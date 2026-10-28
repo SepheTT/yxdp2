@@ -52,6 +52,7 @@ mock("@/lib/api", { ...original,
   createRecordBatchDraft: async (...args: any[]) => { calls.push(['batch-retry', ...args]); return batchRetryFailure
     ? {record_batch_entry:null,record_batch_message:'批量草稿暂未生成：生成服务暂时不可用，可在能力详情点「生成批量草稿」重试'}
     : {record_batch_entry:{skill_id:'batch',version_id:'bv1',editor_url:'/skill-studio/flow/batch?version_id=bv1'}}; },
+  getDecisionRules: async (_s: string, v: string) => { calls.push(['decision',v]); return {decision: {...require('../../../../backend/tests/fixtures/decision_rules/b_record_quality.json'),title:'评分规则-'+v}}; },
   getFeatureFlagsResult: async () => ({ flags: { skill_studio: enabled } }),
   getSkillDetail: async () => { if (failure) throw failure; return detail; },
   getCapabilityEditor: async (_s: string, v: string) => editorOverride || {
@@ -478,4 +479,17 @@ test('release settings switch and rollback use the selected exact version', asyn
 test('viewer and read-only detail cannot change release settings',async()=>{
   reset();role='viewer';await mount();assert.equal(screen.queryByRole('checkbox',{name:'对话自动选用'}),null);
   cleanup(); reset(); await act(async()=>render(<SkillDetailPage readOnly/>));assert.equal(screen.queryByRole('checkbox',{name:'对话自动选用'}),null);
+});
+
+test("rule-only tab uses exact selected version and shows historical published date", async () => {
+  reset(); versions = versions.map(v => ({...v,output_schema:{decision_rules:{schema_version:'decision/v1'}},published_at:'2026-10-29T00:00:00Z'}));
+  await mount(); await tab('评分规则');
+  assert.ok(screen.getByText('评分规则-v1')); assert.deepEqual(calls.filter(c => c[0]==='decision'),[['decision','v1']]);
+  await act(async () => select('v2'));
+  assert.ok(screen.getByText('评分规则-v2')); assert.ok(screen.getByText('正在查看历史版本，现在使用的是 2026-10-29 发布的版本'));
+  assert.equal(screen.queryByText('评分规则-v1'),null); assert.ok(screen.getByRole('link',{name:'继续编辑'}));
+});
+
+test("ordinary skills have no scoring-rules tab", async () => {
+  reset(); await mount(); assert.equal(screen.queryByRole('tab',{name:'评分规则'}),null);
 });

@@ -259,21 +259,21 @@ def get_result_view_endpoint(run_id: str, conn=Depends(get_db),
 
 
 @router.get("/{run_id}/result-view/items")
-def get_result_view_items_endpoint(run_id: str, offset: int = 0, limit: int = 50, display: Optional[str] = None,
+def get_result_view_items_endpoint(run_id: str, offset: int = 0, limit: int = 50, display: Optional[str] = None, problem: Optional[str] = None,
     conn=Depends(get_db), current_user: CurrentUser = Depends(require_role("viewer"))):
     from app.services.skill_result_view_service import ResultViewError, batch_view
     try:
         view = batch_view(conn, run_id, user_id=current_user.user_id, role=current_user.role,
-                          offset=offset, limit=limit, display=display)
+                          offset=offset, limit=limit, display=display, problem=problem)
     except ResultViewError as exc:
         raise HTTPException(status_code=exc.status, detail=exc.code) from exc
     return JSONResponse(ok(view), headers={'Cache-Control': 'private, no-store'})
 
 
 @router.get("/{run_id}/result-view/export")
-def export_result_view_endpoint(run_id: str, conn=Depends(get_db),
+def export_result_view_endpoint(run_id: str, display: Optional[str] = None, problem: Optional[str] = None, conn=Depends(get_db),
     current_user: CurrentUser = Depends(require_role("viewer"))):
-    """Author-shaped results only: one row per object, edited values, the author's columns."""
+    """One row per object; rule results and author-shaped results retain their own columns."""
     from app.services.batch_export_presentation import register_export
     from app.services.skill_result_view_service import ResultViewError, author_rows_xlsx, batch_rows, run_view
     try:
@@ -285,12 +285,28 @@ def export_result_view_endpoint(run_id: str, conn=Depends(get_db),
                 shape = loads_json(fetch_one(conn, 'SELECT author_result_json FROM general_runs WHERE run_id=%s',
                                              (run_id,))['author_result_json'], {})['shape']
                 rows = [dict(label=run_id[:8], display=(view['conclusion'] or {}).get('display') or view['state_label'] or '完成',
-                             state=view['state'], view=view)]
-        if not shape:
+                             state=view['state'], view=view, decision=view.get('decision'))]
+            elif view.get('decision'):
+                d = view['decision']
+                rows = [dict(label=run_id[:8], display=d['conclusion']['label'], decision=d,
+                    effective_conclusion=d['conclusion'], reasons=d['conclusion'].get('reasons') or [], view=None)]
+        if not shape and not any(r.get('decision') or r.get('decision_batch') for r in rows):
             raise ResultViewError('result_not_exportable', 409)
+        from app.services.decision_result_presentation import picked
+        decision_export = any(r.get('decision') or r.get('decision_batch') for r in rows)
+        from app.services.decision_result_presentation import effective_conclusion
+        for row in rows:
+            if row.get('decision') and row.get('view'):
+                row['effective_conclusion'] = effective_conclusion(row['decision'], row['view'])
+        from app.services.decision_result_presentation import batch_rules
+        export_rules = (next((r['decision']['rules'] for r in rows if r.get('decision')), None)
+            or batch_rules(conn, run_id, rows, required=True)) if decision_export else None
+        rows = picked(rows, display, problem)
     except ResultViewError as exc:
         raise HTTPException(status_code=exc.status, detail=exc.code) from exc
-    path = register_export(conn, run_id, author_rows_xlsx(shape, rows), user_id=current_user.user_id, role=current_user.role)
+    from app.services.decision_result_presentation import decision_xlsx
+    data = decision_xlsx(rows, rules=export_rules) if decision_export else author_rows_xlsx(shape, rows)
+    path = register_export(conn, run_id, data, user_id=current_user.user_id, role=current_user.role)
     return FileResponse(path, media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         headers={'Cache-Control': 'private, no-store', 'Content-Disposition': _build_download_disposition('明细总表.xlsx')})
 
@@ -689,3 +705,15 @@ def export_table_review_endpoint(run_id: str, conn=Depends(get_db),
         media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         headers={'Cache-Control': 'private, no-store', 'Content-Disposition': _build_download_disposition(filename),
                  'Access-Control-Expose-Headers': 'Content-Disposition'})
+
+
+@router.post('/{run_id}/batch-check/items/{item_index}/review')
+def mark_decision_review_endpoint(run_id: str, item_index: int, stage: str, result_hash: str,
+    conn=Depends(get_db), current_user: CurrentUser = Depends(require_role('member'))):
+    from app.services.decision_review_service import mark_review
+    from app.services.skill_result_view_service import ResultViewError
+    try:
+        return JSONResponse(ok(mark_review(conn, run_id, item_index, user_id=current_user.user_id,
+            role=current_user.role, stage=stage, result_hash=result_hash)), headers={'Cache-Control': 'private, no-store'})
+    except ResultViewError as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.code) from exc

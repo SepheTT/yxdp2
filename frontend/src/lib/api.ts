@@ -11405,22 +11405,22 @@ export type ResultFieldView = { key: string; label: string; type: 'choice' | 'te
   multi: boolean; value: string | string[]; sources: string[]; unverified: boolean; edit?: ResultEditMark | null };
 export type ResultSectionView = { key: string; title: string; cited: boolean; text: string; sources: string[];
   unverified: boolean; edit?: ResultEditMark | null };
-export type AuthorResultView = { attention?: { text: string; sources: string[]; group?: 'coverage' | 'manual'; originals?: string[] }[]; warning_messages?: string[]; attention_technical?: string[]; result_completion?: import('./check-result-completion').CheckCompletionValue; schema: 'result_view/v1'; source: 'author'; kind: 'row' | 'sections'; show: string;
+export type AuthorResultView = { review_hash?: string; decision?: import('@/components/decision-rules/types').DecisionResult; supplementary_sections?: {key: string; title: string; text: string; sources: string[]}[]; attention?: { text: string; sources: string[]; group?: 'coverage' | 'manual'; originals?: string[] }[]; warning_messages?: string[]; attention_technical?: string[]; result_completion?: import('./check-result-completion').CheckCompletionValue; schema: 'result_view/v1'; source: 'author'; kind: 'row' | 'sections'; show: string;
   state: 'done' | 'manual_required' | 'not_checked'; state_label: string; reasons: string[]; notes: string[];
   conclusion: { label: string; options: string[]; value: string | null; display: string; edit?: ResultEditMark | null } | null;
   fields: ResultFieldView[]; sections: ResultSectionView[]; refs: Record<string, ResultSource>; revision: number;
   stale_edits: string[]; editable: boolean; header?: ResultViewHeader;
   /** False when the run's result could not be arranged into the shape; its original record is then the result. */
   organized?: boolean };
-export type LegacyResultView = { schema: 'result_view/v1'; source: 'legacy'; header: ResultViewHeader; editable: false };
+export type LegacyResultView = { review_hash?: string; decision?: import('@/components/decision-rules/types').DecisionResult; schema: 'result_view/v1'; source: 'legacy'; header: ResultViewHeader; editable: false };
 export type ResultView = AuthorResultView | LegacyResultView;
 export type AuthorShapeValue = { kind: 'row' | 'sections'; conclusion: { label: string; options: string[] } | null;
   fields: { key: string; label: string; type: string; options: string[]; multi: boolean }[];
   sections: { key: string; title: string; cited: boolean }[]; show: string };
-export type BatchResultRow = { started_at?: string | null; ended_at?: string | null; duration_ms?: number | null; result_completion?: import('./check-result-completion').CheckCompletionValue; item_index: number; label: string; child_run_id: string | null;
+export type BatchResultRow = { review_hash?: string; decision?: import('@/components/decision-rules/types').DecisionResult; effective_conclusion?: {id: string; label: string; reasons: string[]}; reviewed?: boolean; started_at?: string | null; ended_at?: string | null; duration_ms?: number | null; result_completion?: import('./check-result-completion').CheckCompletionValue; item_index: number; label: string; child_run_id: string | null;
   state: 'done' | 'manual_required' | 'not_checked' | 'running' | 'legacy'; display: string; summary?: string;
   reasons?: string[]; view: AuthorResultView | null };
-export type BatchResultView = { completion_counts?: import('./check-result-completion').CheckCompletionCounts; schema: 'result_view/v1'; source: 'batch'; run_id: string; total: number;
+export type BatchResultView = { decision_rules_unavailable?: boolean; decision_projection?: import('@/components/decision-rules/types').DecisionProjection; completion_counts?: import('./check-result-completion').CheckCompletionCounts; schema: 'result_view/v1'; source: 'batch'; run_id: string; total: number;
   counts: Record<string, number>; filtered: number; offset: number; rows: BatchResultRow[];
   shape: AuthorShapeValue | null; unfinished: boolean };
 export type ResultEditRequest = { path: string; value: string | string[]; reason?: string | null;
@@ -11428,11 +11428,12 @@ export type ResultEditRequest = { path: string; value: string | string[]; reason
 export function getResultView(runId: string) {
   return requestJson<ResultView>(`/skill-runs/${encodeURIComponent(runId)}/result-view`, { cache: 'no-store' });
 }
-export function getResultViewItems(runId: string, query: { offset?: number; limit?: number; display?: string | null } = {}) {
+export function getResultViewItems(runId: string, query: { offset?: number; limit?: number; display?: string | null; problem?: string | null } = {}) {
   const params = new URLSearchParams();
   if (query.offset) params.set('offset', String(query.offset));
   if (query.limit) params.set('limit', String(query.limit));
   if (query.display) params.set('display', query.display);
+  if (query.problem) params.set('problem', query.problem);
   const suffix = params.toString() ? `?${params}` : '';
   return requestJson<BatchResultView>(`/skill-runs/${encodeURIComponent(runId)}/result-view/items${suffix}`, { cache: 'no-store' });
 }
@@ -11440,8 +11441,8 @@ export function editResultView(runId: string, body: ResultEditRequest) {
   return requestJson<AuthorResultView>(`/skill-runs/${encodeURIComponent(runId)}/result-view/edits`,
     { method: 'PATCH', body: JSON.stringify(body) });
 }
-export async function downloadResultView(runId: string): Promise<Blob & { downloadFilename?: string }> {
-  const response = await fetch(`${API_BASE}/skill-runs/${encodeURIComponent(runId)}/result-view/export`, { headers: userHeaders(), cache: 'no-store' });
+export async function downloadResultView(runId: string, query: {display?: string | null; problem?: string | null} = {}): Promise<Blob & { downloadFilename?: string }> {
+  const response = await fetch(withQuery(`${API_BASE}/skill-runs/${encodeURIComponent(runId)}/result-view/export`, query), { headers: userHeaders(), cache: 'no-store' });
   if (!response.ok) throw new Error('结果导出失败');
   const blob = await response.blob();
   const encoded = /filename\*=UTF-8''([^;]+)/i.exec(response.headers.get('Content-Disposition') || '')?.[1];
@@ -11771,3 +11772,6 @@ export function getBatchReport(runId: string): Promise<BatchReport> {
 export function regenerateBatchReport(runId: string): Promise<BatchReport> {
   return requestJson(`/skill-runs/${encodeURIComponent(runId)}/batch-report`, { method: 'POST' });
 }
+
+export const getDecisionRules = (skillId: string, versionId: string) => requestJson<{decision: import('@/components/decision-rules/types').DecisionRules | null}>(`/skills/${encodeURIComponent(skillId)}/versions/${encodeURIComponent(versionId)}/decision`, {cache:'no-store'});
+export const markDecisionReview = (runId: string, itemIndex: number, stage: 'opened' | 'complete', resultHash: string) => requestJson<{reviewed: boolean}>(`/skill-runs/${encodeURIComponent(runId)}/batch-check/items/${itemIndex}/review?stage=${stage}&result_hash=${encodeURIComponent(resultHash)}`, {method:'POST'});

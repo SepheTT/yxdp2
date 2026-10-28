@@ -1,4 +1,5 @@
 "use client";
+import { DecisionBatchResults, type DecisionBatchFilter } from "@/components/decision-rules/DecisionBatchResults";
 import { isTerminalSkillRunStatus } from "./skillRunStatus";
 import {CheckCompletion} from "./CheckCompletion";
 import {resultVisibility} from "@/lib/result-visibility";
@@ -19,6 +20,8 @@ export function BatchCheckSummary({ runId, runStatus, embedded = false, onReady,
   const request = useRef(0);
   const [summary, setSummary] = useState<BatchSummary | null>(null);
   const [display, setDisplay] = useState<string | null>(null);
+  const [decisionFilter, setDecisionFilter] = useState<DecisionBatchFilter>({display:'',problem:'',offset:0});
+  useEffect(() => {setDecisionFilter({display:'',problem:'',offset:0});}, [runId]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const refresh = useCallback(async () => {
@@ -55,16 +58,16 @@ export function BatchCheckSummary({ runId, runStatus, embedded = false, onReady,
   return <section className="space-y-4 rounded-[10px] border border-faint bg-surface px-6 py-4" data-testid="batch-check-summary">
     <div className="flex flex-wrap items-center gap-2"><h2 className="mr-auto text-base font-semibold">多份运行结果</h2>
       <Button variant="outline" disabled={busy} onClick={() => { setBusy(true); void refresh().finally(() => setBusy(false)); }}>刷新结果</Button>
-      <Button variant="outline" disabled={busy || !summary || !canExecute || summary.can_continue !== true} title={!canExecute ? readOnlyReason : undefined} onClick={() => void action('continue')}>重跑失败的</Button><span className="self-center text-xs text-muted-foreground">只重跑执行失败或未运行的，已保存的报告保留。</span>
+      <Button variant="outline" disabled={busy || !summary || !canExecute || summary.can_continue !== true} title={!canExecute ? readOnlyReason : undefined} onClick={() => void action('continue')}>{summary?.decision_projection ? '只重跑未完成项' : '重跑失败的'}</Button><span className="self-center text-xs text-muted-foreground">只重跑执行失败或未运行的，已保存的报告保留。</span>
       </div>
     {summary ? <BatchReportCard runId={runId} runStatus={status} onDownloadDetails={embedded ? undefined : () => action("export")} /> : null}
     {summary && !canExecute ? <p className="text-sm text-muted-foreground">{readOnlyReason}</p> : null}
     {error ? <p role="alert" className="text-destructive">{error}</p> : null}
     {!summary && !error ? <p role="status">正在读取批次…</p> : null}
     {summary ? <>
-      <BatchResultTable runId={runId} onOverviewChange={onOverviewChange} initialDisplay={display} onDisplayChange={setDisplay} refreshKey={summary}
+      <>{summary.decision_projection ? <DecisionBatchResults runId={runId} canReview={canExecute} refreshKey={summary} filter={decisionFilter} onFilterChange={setDecisionFilter} /> : <BatchResultTable runId={runId} onOverviewChange={onOverviewChange} initialDisplay={display} onDisplayChange={setDisplay} refreshKey={summary}
         legacyDetail={row => { const item = summary.items.find(i => i.item_index === row.item_index);
-          return item ? <RecordItemReport item={item} /> : <p role="status">这一份还没有结果。</p>; }} />
+          return item ? <RecordItemReport item={item} /> : <p role="status">这一份还没有结果。</p>; }} />}</>
     </> : null}
   </section>;
 }

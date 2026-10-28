@@ -17,7 +17,7 @@ function when(at: string) {
 
 function sourceLabel(source: ResultSource | undefined, id: string) {
   if (!source) return id;
-  if (source.source_kind === "record" || source.source_kind === "record_fact") return "病历原文";
+  if (source.source_kind === "record" || source.source_kind === "record_fact") return `${source.document_name || "病历原文"}${source.page_no ? ` 第${source.page_no}页` : ""}`;
   if (source.source_kind === "table_object") return source.row ? `原表第${source.row}行` : "原表";
   if (source.source_kind === "receipt") return source.document_name ? `${source.document_name}${source.page_no ? ` 第${source.page_no}页` : ""}` : "资料出处";
   const page = source.page_no ? ` 第${source.page_no}页` : "";
@@ -48,6 +48,23 @@ const escapeHtml = (text: string) => text.replace(/[&<>"]/g, c => ({ "&": "&amp;
 /** A written result as a Word document: what is shown, edits included, sources listed under each section. */
 export function sectionsWordHtml(view: AuthorResultView): string {
   const parts: string[] = [];
+  if (view.decision) {
+    const d = view.decision;
+    const c = view.conclusion;
+    parts.push(`<h1>${escapeHtml(c?.edit ? c.value || PENDING : d.conclusion.id === 'manual' ? PENDING : d.conclusion.label)}</h1>`);
+    if (c?.edit) parts.push(`<p>人工改判；系统原结论：${escapeHtml(d.conclusion.label)}；${escapeHtml(c.edit.reason || '')}</p>`);
+    parts.push(`<p>${escapeHtml((d.conclusion.reasons || []).join('；'))}</p><table><tr><th>评分项</th><th>得分</th></tr>`);
+    for (const n of d.rules.calculations) {
+      const field = view.fields.find(f => f.key === n.id || f.label === n.label);
+      parts.push(`<tr><td>${escapeHtml(n.label)}</td><td>${escapeHtml(String(field?.edit ? field.value : d.calculations[n.id] ?? PENDING))}</td></tr>`);
+    }
+    parts.push('</table><h2>补充评价说明（不参与评分）</h2>');
+    for (const section of view.supplementary_sections || []) parts.push(`<h3>${escapeHtml(section.title)}</h3><p>${escapeHtml(section.text).replace(/\n/g, '<br>')}</p>`);
+    if (!view.supplementary_sections?.length) parts.push(`<p>${escapeHtml(d.supplementary_output || '')}</p>`);
+    parts.push('<h2>出处</h2>');
+    for (const group of Object.values(d.source_catalog)) for (const source of group) parts.push(`<p>${escapeHtml(source.document_name || '原文')}${source.page_no ? ` 第${escapeHtml(String(source.page_no))}页` : ''}：${escapeHtml(source.quote || source.excerpt || '')}</p>`);
+    return parts.join('\n');
+  }
   const attention = resultAttention(view);
 
   if (view.conclusion) parts.push(`<p><b>${escapeHtml(view.conclusion.label)}：</b>${escapeHtml(view.conclusion.display)}</p>`);
