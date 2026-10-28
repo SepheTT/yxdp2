@@ -29,9 +29,16 @@ export function FindingEvidence({ finding }: { finding: EvidenceFinding }) {
 }
 export function EvidenceFloorPanel({ value }: { value: unknown }) {
   if (!value || typeof value !== 'object' || !('findings' in value) || !Array.isArray(value.findings)) return null;
-  return <section className="space-y-3" aria-label="结论与依据">
-    {value.findings.map((f: EvidenceFinding, i: number) => <article key={i} className="rounded border p-3">
-      <p>{f.verdict} · {f.conclusion || f.reason}</p><FindingEvidence finding={f} />
+  const manual = (value.findings as EvidenceFinding[]).filter(f => f.verdict === '需人工' || f.gap_reasons?.length);
+  const verified = (value.findings as EvidenceFinding[]).filter(f => !manual.includes(f));
+  return <>
+    {verified.length ? <section className="space-y-3" aria-label="结论与依据">
+      {verified.map((f, i) => <article key={i} className="rounded border p-3"><p>{f.verdict} · {f.conclusion || f.reason}</p><FindingEvidence finding={f} /></article>)}
+    </section> : null}
+    {manual.length ? <section className="space-y-3" aria-label="需人工核实">
+    <h2 className="font-semibold">需人工核实</h2>
+    {manual.map((f, i) => <article key={i} className="rounded border p-3">
+      <p>待人工判断 · {f.conclusion || f.reason}</p><FindingEvidence finding={f} />
     </article>)}
-  </section>;
+  </section> : null}</>;
 }
