@@ -266,3 +266,31 @@ class OutputNormalizationTests(unittest.TestCase):
         raw['conclusion']['rows'][0].pop('result')
         with self.assertRaises(ValueError) as caught: remote(raw)
         self.assertIn('result: 缺少必填字段', format_error(caught.exception))
+
+
+class RatioNormalizationTests(unittest.TestCase):
+    def test_compact_and_full_operands_in_change_and_part(self):
+        from app.schemas.decision_authoring import PartOutput
+        raw=dict(id='p_ratio',label='经济性得分',op='ratio',numerator='p_cost',denominator=100,scale=3,max=3,unit='分',basis='费用比×3')
+        fixed=ChangeOutput.model_validate(dict(node=raw)).node
+        self.assertEqual(fixed.numerator.ref,'p_cost')
+        self.assertEqual(fixed.denominator.literal,100)
+        self.assertEqual(fixed.basis.quote,'费用比×3')
+        subtotal=dict(id='p_subtotal',label='小计',op='sum',terms=['p_ratio'],basis='小计')
+        part=PartOutput.model_validate(dict(item_names=['经济性'],calculations=[raw],subtotal=subtotal))
+        self.assertEqual(part.calculations[0],fixed)
+        full=raw | dict(numerator=dict(ref='p_cost'),denominator=dict(literal=100))
+        self.assertEqual(ChangeOutput.model_validate(dict(node=full)).node,fixed)
+        self.assertEqual(raw['numerator'],'p_cost')
+
+    def test_schema_advertises_both_compact_operands_and_strict_storage_does_not(self):
+        from app.schemas.decision import Decision
+        compact=ChangeOutput.model_json_schema()['$defs']['Ratio']['properties']
+        strict=Decision.model_json_schema()['$defs']['Ratio']['properties']
+        for name in ('numerator','denominator'):
+            self.assertTrue(any(s.get('type')=='string' for s in compact[name]['anyOf']))
+            self.assertTrue(any(s.get('type')=='number' for s in compact[name]['anyOf']))
+            self.assertFalse(any(s.get('type')=='string' for s in strict[name]['anyOf']))
+        for value in (True,False,[],{'literal':2,'ref':'x'}):
+            with self.subTest(value=value),self.assertRaises(ValidationError):
+                ChangeOutput.model_validate(dict(node=dict(id='p_score',label='得分',op='ratio',numerator=value,denominator=2)))

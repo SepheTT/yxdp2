@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 import type { AuthorResultView, ResultSource } from '@/lib/api';
 import { SourcePanel } from '@/components/result-view/AuthorResult';
 import { MarkdownRenderer } from '@/components/chat/MarkdownRenderer';
-import { calculationText, conditionText, conclusionRuleText, inputDependencies, inputValueText, ruleIndex, statusText, timeStandardText, operandText } from './presentation';
+import { calculationText, ratioTraceText, conditionText, conclusionRuleText, inputDependencies, inputValueText, ruleIndex, statusText, timeStandardText, operandText } from './presentation';
 import type { DecisionResult, RuleNode, Operand } from './types';
 
 export function DecisionResultView({decision: d, view, objectLabel, children, onProblem, reviewDisabled}: {decision: DecisionResult; view?: AuthorResultView | null; objectLabel?: string; children?: ReactNode; onProblem?: (ruleId: string) => void; reviewDisabled?: boolean}) {
@@ -41,7 +41,7 @@ export function DecisionResultView({decision: d, view, objectLabel, children, on
   const selectedRow = [...d.trace].reverse().find(t => t.step === 'selected' && (t.node_id === 'conclusion' || t.id === 'conclusion'));
   const conclusionRule = d.rules.conclusion.rows.find(r => r.id === selectedRow?.row_id);
   const scores = d.rules.calculations.filter(n => n.unit === '分');
-  const displayedScores = scores.length ? scores : d.rules.calculations.filter(n => ['sum','select'].includes(n.op || ''));
+  const displayedScores = scores.length ? scores : d.rules.calculations.filter(n => ['sum','select','ratio'].includes(n.op || ''));
   const known = displayedScores.filter(n => d.calculations[n.id] != null && !Array.isArray(d.calculations[n.id]));
   const totals = known.filter(n => n.op === 'sum');
   const checkRows = d.rules.checks;
@@ -84,7 +84,7 @@ export function DecisionResultView({decision: d, view, objectLabel, children, on
         return <tr key={n.id} className="border-t"><td className="py-3">{n.label}</td><td>{field?.edit ? <>{String(field.value)}（人工修改；系统原值 {String(d.calculations[n.id] ?? '待人工判断')}）</> : String(d.calculations[n.id] ?? '待人工判断')} / {full ?? '标准未设满分'}</td><td>{itemActions(n)}{inputDependencies(n,d.rules).filter(id=>nodes[id]?.type==='choice' && d.accepted_facts[id]?.status==='value').map(id=><p key={id}>{nodes[id].label}：{inputValueText(nodes[id],d.accepted_facts[id].value)}</p>)}{defaults.filter(t => inputDependencies(n, d.rules).includes(t.id || '')).map((t,i) => <p key={i}>{nodes[t.id || '']?.label}：{defaultReason(t.id || '', t.status)}，按评分标准采用 {inputValueText(nodes[t.id || ''], t.result)}</p>)}{n.basis && <p>{n.basis.quote || n.basis.author_text}</p>}</td></tr>;
       })}</tbody></table>}
       {activeTimes.map(timeCard)}
-      <details className="rounded border p-4"><summary>怎么算的</summary><p>根据本次已核对的内容，按评分规则逐步计算。</p><ol className="list-decimal pl-5">{d.rules.calculations.map(n => <li key={n.id}>{n.label}：{calculationText(n, d.rules)}；本次结果 {String(d.calculations[n.id] ?? '待人工判断')}</li>)}</ol></details>
+      <details className="rounded border p-4"><summary>怎么算的</summary><p>根据本次已核对的内容，按评分规则逐步计算。</p><ol className="list-decimal pl-5">{d.rules.calculations.map(n => <li key={n.id}>{n.label}：{calculationText(n, d.rules)}；本次结果 {String(d.calculations[n.id] ?? '待人工判断')}{n.op === 'ratio' && d.trace.filter(t => t.step === 'ratio' && t.id === n.id).map((t,i) => <p key={i}>{ratioTraceText(t,n.unit)}</p>)}{d.calculation_details?.[n.id]?.reasons?.map((reason,i)=><p key={`reason-${i}`}>{reason}</p>)}</li>)}</ol></details>
       <details className="rounded border p-4"><summary>补充评价说明（不参与评分）</summary>{view?.supplementary_sections?.length ? view.supplementary_sections.map(s => <section key={s.key}><h3>{s.title}</h3><MarkdownRenderer content={s.text} />{sources(s.sources)}</section>) : <><MarkdownRenderer content={d.supplementary_output || '无补充说明'} />{sources(Array.from(new Set(Array.from((d.supplementary_output || '').matchAll(/\[\[source:([^\]\s]+)\]\]/g)).flatMap(m => (d.source_catalog[m[1]] || []).map((_, i) => `${m[1]}:${i}`)))))}</>}</details>
       {children}
     </div><aside className="min-w-0 flex-[1_1_320px] rounded border p-4" aria-label="出处">{onProblem && selected && <nav aria-label="本项原文">{sources(selectedSources)}</nav>}<SourcePanel id={selected} source={selected ? refs[selected] : undefined} refs={refs} /></aside>

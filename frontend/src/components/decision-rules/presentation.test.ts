@@ -30,3 +30,10 @@ test('author card lookup, replacement and summaries share the presenter and leav
   assert.equal(ruleNodes(a).at(-1)?.id,'conclusion');assert.match(ruleSummary(row,a),/得 29 分/);
   assert.match(ruleSummary(a.conclusion.rows[0],a),/目录复评/);
 });
+test('ratio renders named operands, constants, scale, clamps and explicit rounding',()=>{
+  const r=JSON.parse(readFileSync('../backend/tests/fixtures/decision_rules/economy_ratio.json','utf8')) as AuthorRules;
+  assert.equal(calculationText(r.calculations[0],r),'最低治疗费用 ÷ 评价药品治疗费用 × 3，最高 3 分，最低 0 分');
+  assert.deepEqual(inputDependencies(r.calculations[0],r),['lowest_cost','drug_cost']);
+  assert.match(calculationText({...r.calculations[0],numerator:{literal:1},denominator:{literal:8},scale:undefined,round:2},r),/^1 ÷ 8 × 1.*四舍五入保留 2 位小数/);
+  assert.match(ruleSummary(r.calculations[0],r),/最低治疗费用 ÷ 评价药品治疗费用 × 3/);
+});

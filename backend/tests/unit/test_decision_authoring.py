@@ -280,3 +280,21 @@ class DecisionAuthoringTests(unittest.TestCase):
 
 if __name__=='__main__':
     unittest.main()
+
+    def test_ratio_calculate_endpoint_and_plain_language_change_description(self):
+        import json
+        from pathlib import Path
+        decision=json.loads((Path(__file__).resolve().parents[1]/'fixtures/decision_rules/economy_ratio.json').read_text())
+        created=self.create()
+        with self.connection() as conn:
+            for denominator,expected in ((200,1.5),(0,None)):
+                result=service.calculate(conn,form_draft_id=created['form_draft_id'],expected_revision=0,
+                    decision=decision,facts=dict(lowest_cost=dict(status='value',value=100),drug_cost=dict(status='value',value=denominator)),user_id=self.user)
+                self.assertEqual(result['calculations']['economy_score'],expected)
+                self.assertEqual(result['scores'][0]['value'],expected)
+                self.assertIn('最低治疗费用 ÷ 评价药品治疗费用 × 3',result['explanation'])
+                if denominator==0:
+                    self.assertEqual(result['conclusion']['id'],'manual')
+                    self.assertIn('分母为 0',result['explanation'])
+        text='；'.join(service.describe_node(decision['calculations'][0],decision))
+        self.assertIn('最高 3 分',text)

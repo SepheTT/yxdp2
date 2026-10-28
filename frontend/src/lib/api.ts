@@ -4003,8 +4003,9 @@ export type DecisionNode = { id: string; label: string; group?: string; basis?: 
   meaning?: string; precision?: 'day' | 'hour' | 'minute' | 'second'; missing?: DecisionMissing;
   unit?: string; items?: DecisionNode[]; rows?: DecisionNode[]; when?: DecisionCondition;
   value?: number; result?: string; category?: string; each?: string; reason?: string;
-  op?: 'select' | 'sum' | 'elapsed' | 'count'; mode?: 'disjoint' | 'first_match';
+  op?: 'select' | 'sum' | 'elapsed' | 'count' | 'ratio'; mode?: 'disjoint' | 'first_match';
   terms?: { ref?: string; literal?: number; weight?: number }[]; init?: number; min?: number; max?: number;
+  numerator?: DecisionOperand; denominator?: DecisionOperand; scale?: number; round?: number;
   from?: DecisionOperand; to?: DecisionOperand; of?: string; refs?: string[]; where?: DecisionCondition };
 export type DecisionRules = { schema_version: 'decision/v1'; title: string; inputs: DecisionNode[];
   calculations: DecisionNode[]; checks: DecisionNode[]; manual: DecisionNode[];

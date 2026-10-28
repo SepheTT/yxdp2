@@ -615,3 +615,33 @@ PYTHONPATH=backend PYTHONPYCACHEPREFIX=/private/tmp/decision-pycache \
 - Later：真实材料和浏览器视觉验收、实际模型提取质量验收。本次 DOM/隔离 PG 通过不等于真实材料端到端验收。
 - 已知数据限制：旧例子若源运行/事实快照已失效则不能直接确认；原请求也不可恢复时明确要求在上方重新选择材料试跑并保存，不静默跳过。输入含义变化需要真正重新读材料；重新试跑后仍须作者保存新的认定结果。原 PR3 不支持的表格批量规则路径没有在本 PR 扩展。
 - Not needed：新基础设施、模型评测、业务规则变更、check_runner 扩展、生产数据修复、部署。未 commit/push/merge；`frontend/node_modules` 链接未跟踪。
+
+## 2026-10-29 按比例计分交付说明
+
+### 目标与根因
+
+- 分支 `feat/decision-ratio`，基于 `origin/main 4eadc5b27`，保持未提交。完成条件：费用比等连续比例能由宿主确定性计算，创建助手可起草，作者可试算，结果能追到原始操作数和出处，零分母或资料不足明确转人工。
+- 已核对 PR1 与紧凑起草格式：原运算只有 select / sum / elapsed / count，`part.md` 还明确要求除法公式转人工填写。缺口在通用算术表达能力；本次新增 ratio，不创建/接线具体业务 skill，不扩展 checker、其他运行轨或基础设施。
+
+### 契约与接入
+
+- `op=ratio`：`numerator` / `denominator` 是 `{ref}` 或 `{literal}`；`scale` 数值常数默认1；`min` / `max`、`round`、`unit` 可选。先以 Decimal 算分子÷分母×scale，再依次应用 min/max，最后按 round 四舍五入（ROUND_HALF_UP）。round 是非负整数，省略则不舍入；沿用固定80位 Decimal 上下文，后续计算和条件读取内部 Decimal，不从展示浮点数回读。
+- validator 检查两端为单个数值、引用存在及范围、依赖无环、上下限有序；常数分母为0直接阻断。两个引用必须同单位（含均无单位），不自动换算；常数按另一端单位理解。同单位相除后默认无单位，或按 unit 明示“分”“%”等结果单位；scale 不做隐式百分比换算。
+- 运行时零分母返回未知，明确“分母为 0”；未知/非数值操作数保留具体输入原因并说明分子/分母资料不足。trace 保存分子、分母、scale、截取前值、min/max、截取后值、round、最终值与原因。舍入发生在截取后，因而边界也会舍入，例如最高1.25、保留1位，最终为1.3。
+- 新运算沿用 decision/v1；执行器版本升至 `decision-executor/1.2.0`，既有精确版本检查不放宽，旧包需按现有生命周期重新生成，无库迁移。
+- 紧凑格式的 numerator/denominator：字符串展开为 ref，数值展开为 literal；完整对象保留。仅创建助手 envelope 允许紧凑形状，保存/API 的 decision/v1 仍严格。outline / part / change / draft 均给出“最低治疗费用÷评价药品治疗费用×3，最高3分”最小例；删除 part 中已失效的“不支持除法”提示。费用等原始量继续不套最低分默认值。
+- 后端修改对照与只读试算补比例说明；前端共享 presentation 和规则卡概要展示“A ÷ B × 3，最高 3 分”。试算复用当前接口与原始数值输入；结果页“怎么算的”显示宿主保存的实际操作数、截取前后、最终值及未知原因，两个原始输入继续复用出处定位，不在前端重新计算。
+
+### 改动文件
+
+- 后端：`schemas/decision.py`、`schemas/decision_authoring_normalization.py`、`services/decision_rules/{common,validator,executor}.py`、`services/decision_authoring_service.py`、`llm/prompts/decision_authoring/{outline,part,change,draft}.md`。
+- 前端：`lib/api.ts`、`components/decision-rules/{types.ts,presentation.ts,DecisionResultView.tsx}`。
+- 测试：`backend/tests/unit/{test_decision_rules,test_decision_authoring_normalization,test_decision_authoring}.py`；`backend/tests/fixtures/decision_rules/{economy_ratio.json,README.md}`；`frontend/src/components/decision-rules/{presentation.test.ts,DecisionResults.dom.test.tsx}`；`frontend/src/components/skill-studio/authoring-v3/DecisionRules.dom.test.tsx`。
+- 本计划文件追加说明；全局测试入口和 package.json 均未修改。
+
+### 验证
+
+- 后端 **177 项通过**：`test_decision_rules`、`test_decision_runtime`、`test_decision_results`、`test_decision_rules_lifecycle`、`test_decision_rules_lifecycle_pg`、`test_decision_authoring`、`test_decision_authoring_chunks`、`test_decision_authoring_normalization`、`test_decision_authoring_repair`、`test_decision_trial_authoring`。新增12项覆盖人工经济性答案（100/200×3=1.5、满分及封顶3）、零分母、未知/非数值传播、截取、四舍五入、Decimal 精度/上下文隔离/后续条件、默认值、类型/单位/引用/循环、紧凑展开和真实隔离库只读试算调用。
+- 前端 `npm run test:authoring-forms` **285 项通过，0跳过**；`npm run test:result-visibility` **182 项通过，0跳过**。新增4项覆盖共享大白话、两个原始费用试算提交、宿主得分与公式展示、结果代入/截取/双出处与零分母原因；试算 DOM 使用 fake API，不能代替后端计算验证。
+- `npx tsc --noEmit --incremental false`、`git diff --check` 通过。后端使用主工作区虚拟环境、本 worktree 的 `PYTHONPATH`、`/private/tmp/ratio-pycache` 与独立 `decision_ratio_test` 数据库，沿用既有测试隔离；只用合成材料和 fake 模型，无真实模型调用。
+- **Now**：上述通用运算与自动测试完成。**Later**：用真实标准重起草及浏览器/真实材料端到端验收；本次未宣称真实模型效果或临床标准验证。**Not needed**：任意公式、脚本执行、单位自动换算、新服务、大型评测、生产数据改写或部署。未读取/打印 `.env`，未改变全局模型路由，未使用 MiniMax-M2.7，未 commit/push/merge。
