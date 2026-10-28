@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {readFileSync} from 'node:fs';
-import {conditionText,operandText,calculationText,conclusionRuleText,missingText,inputDependencies,findRule,replaceRule,ruleNodes,ruleSummary} from './presentation';
+import {conditionText,operandText,calculationText,conclusionRuleText,missingText,inputDependencies,findRule,replaceRule,ruleNodes,ruleSummary,rowConditionText,authorSentence,proposalDiff,changedText,inputValueText} from './presentation';
 import type {DecisionRules as AuthorRules} from '@/lib/api';
 const a=JSON.parse(readFileSync('../backend/tests/fixtures/decision_rules/a_drug_selection.json','utf8')) as AuthorRules;
 const b=JSON.parse(readFileSync('../backend/tests/fixtures/decision_rules/b_record_quality.json','utf8')) as AuthorRules;
@@ -36,4 +36,35 @@ test('ratio renders named operands, constants, scale, clamps and explicit roundi
   assert.deepEqual(inputDependencies(r.calculations[0],r),['lowest_cost','drug_cost']);
   assert.match(calculationText({...r.calculations[0],numerator:{literal:1},denominator:{literal:8},scale:undefined,round:2},r),/^1 ÷ 8 × 1.*四舍五入保留 2 位小数/);
   assert.match(ruleSummary(r.calculations[0],r),/最低治疗费用 ÷ 评价药品治疗费用 × 3/);
+});
+
+test('walkthrough conditions resolve option values without exposing values or repeating equivalent labels',()=>{
+  const r=structuredClone(a);r.inputs.push({id:'purpose',label:'评价用途',type:'choice',options:[{id:'p1',label:'引进',value:'intro'},{id:'p2',label:'调出',value:'remove'}]});
+  for(const value of ['p1','intro'])assert.equal(conditionText({op:'eq',left:{ref:'purpose'},right:{literal:value}},r),'评价用途为引进');
+  assert.equal(conditionText({op:'eq',left:{literal:'remove'},right:{ref:'purpose'}},r),'评价用途为调出');
+  assert.equal(conditionText({op:'in',left:{ref:'purpose'},right:{literal:['intro','p2']}},r),'评价用途属于引进、调出');
+  assert.equal(inputValueText(r.inputs.at(-1),'intro'),'引进');
+  r.inputs.push({id:'company',label:'生产企业状况',type:'choice',options:[{id:'yes',label:'是',value:true},{id:'no',label:'否',value:false}]});
+  for(const literal of ['no',false])assert.equal(conditionText({op:'eq',left:{ref:'company'},right:{literal}},r),'不是生产企业状况');
+  assert.equal(rowConditionText({id:'r',label:'否',when:{op:'eq',left:{ref:'company'},right:{literal:'no'}}},r),'否');
+  r.inputs.push({id:'boolean_company',label:'生产企业状况',type:'boolean'});
+  assert.equal(rowConditionText({id:'r',label:'否',when:{op:'eq',left:{ref:'boolean_company'},right:{literal:false}}},r),'否');
+  assert.equal(rowConditionText({id:'r',label:'引进',when:{op:'eq',left:{ref:'purpose'},right:{literal:'intro'}}},r),'引进');
+  assert.equal(rowConditionText({id:'r',label:'需额外核对',when:{op:'eq',left:{ref:'purpose'},right:{literal:'intro'}}},r),'需额外核对：评价用途为引进');
+});
+test('walkthrough sums explain operands and known score maximum',()=>{
+  const r=structuredClone(a);r.inputs.push({id:'severity',label:'疾病严重程度',type:'choice',options:[{id:'s1',label:'严重',value:3},{id:'s2',label:'一般',value:0}]},
+    {id:'need',label:'临床必需性',type:'choice',options:[{id:'n1',label:'必需',value:5}]});
+  const n={id:'indication',label:'适应证得分',op:'sum' as const,terms:[{ref:'severity.value'},{ref:'need.value'}]};
+  assert.equal(ruleSummary(n,r),'由 疾病严重程度得分、临床必需性得分 相加，最高 8 分');
+});
+test('walkthrough diff omits unchanged lines and keeps additions deletions and repeated lines',()=>{
+  assert.deepEqual(proposalDiff(['不变','得分：5','保留','删除'],['不变','得分：3','保留','新增']),{removed:['得分：5','删除'],added:['得分：3','新增'],unchanged:['不变','保留']});
+  assert.deepEqual(proposalDiff(['a','a'],['a']),{removed:['a'],added:[],unchanged:['a']});
+  assert.deepEqual(changedText('得分：5分','得分：3分'),{prefix:'得分：',change:'3',suffix:'分'});
+});
+test('walkthrough author quotes are located sentences, never a fallback body',()=>{
+  assert.equal(authorSentence('70 分为强推荐','总分100分。70分为强推荐；其余另议。'),'70分为强推荐；');
+  assert.equal(authorSentence('编造的引文','这是真实作者描述。'),'');
+  assert.equal(authorSentence('整段'.repeat(1000),'整段'.repeat(1000)),'');
 });

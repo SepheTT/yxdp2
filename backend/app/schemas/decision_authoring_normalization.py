@@ -153,7 +153,8 @@ def normalize_output(value):
         for question in value['questions']:
             if isinstance(question, dict) and not question.get('rule_id') and not question.get('path'):
                 question['rule_id'] = 'conclusion'
-    return value
+    from app.schemas.decision_choice import canonical_choices
+    return canonical_choices(value) if isinstance(value, dict) else value
 
 
 def format_error(exc, limit=6):

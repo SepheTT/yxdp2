@@ -271,6 +271,64 @@ def question_target(question, decision):
     return nearest
 
 
+def author_sentence(quote, author_text):
+    """Only a located sentence is author provenance; never substitute the body."""
+    if not quote or not author_text:
+        return ''
+    flat = re.sub(r'\s+', '', quote)
+    if not flat or len(flat) > 400:
+        return ''
+    for sentence in re.split(r'(?<=[。！？!?；;])|\n', author_text):
+        if flat in re.sub(r'\s+', '', sentence) and len(sentence) <= 400:
+            return sentence.strip()
+    return ''
+
+
+def unchanged_answer(question, answer, decision):
+    # Only explicit, offered confirmations have deterministic meaning. Arbitrary
+    # prose and changes to business policy still require a reviewed model diff.
+    if answer not in question.options:
+        return False
+    if answer in ('维持原样', '保持原样', '保持现有规则', '不修改'):
+        return True
+    match = re.fullmatch(r'统一使用(\d+)\s*[/／]\s*(\d+)分界', answer)
+    if question.topic != 'score_thresholds' or not match:
+        return False
+    lookup = {n['id']: n for n in decision.get('inputs', [])}
+    thresholds, groups = [], {}
+    def leaves(c):
+        if 'all' in c:
+            return [leaf for child in c['all'] for leaf in leaves(child)]
+        # A confirmation is only deterministic for the simple table shape we
+        # can inspect completely. Complex boolean conditions still get a diff.
+        if 'op' not in c:
+            raise ValueError('complex condition')
+        return [c]
+    try:
+        for row in decision['conclusion']['rows']:
+            scope, values = [], []
+            for c in leaves(row['when']):
+                left, right = c['left'], c['right']
+                if 'literal' in left and 'ref' in right:
+                    left, right = right, left
+                if 'ref' not in left or 'literal' not in right:
+                    return False
+                literal = right['literal']
+                if type(literal) in (int, float):
+                    thresholds.append((left['ref'], literal))
+                    values.append(literal)
+                elif lookup.get(left['ref'], {}).get('type') == 'choice':
+                    if c['op'] != 'eq' or not isinstance(literal, str):
+                        return False
+                    scope.append((left['ref'], literal))
+            if values:
+                groups.setdefault(tuple(sorted(scope)), set()).update(values)
+    except ValueError:
+        return False
+    expected = {int(match[1]), int(match[2])}
+    return bool(thresholds) and len({ref for ref, _ in thresholds}) == 1 and all(values == expected for values in groups.values())
+
+
 def questions_for(decision, questions, author_text, previous=None):
     """Only business decisions are questions. Technical failures stay in validation."""
     checked, lookup = validate(decision), nodes(data(decision))
@@ -292,9 +350,11 @@ def questions_for(decision, questions, author_text, previous=None):
         node = lookup.get(issue['id'], {})
         key = 'boundary_' + hashlib.sha256(json.dumps(issue, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:20]
         result.append(dict(id=key, rule_id=issue['id'] if issue['id'] in lookup else 'conclusion',
-            question=issue['message'], quote=((node.get('basis') or {}).get('author_text') or author_text or '请核对所选标准原文')[:4000],
+            question=issue['message'], quote=author_sentence((node.get('basis') or {}).get('author_text'), author_text),
             options=['按标准原文补充或调整', '我来说明本院口径'], status='open'))
     checked['valid'] = not checked['errors']
+    for q in result:
+        q['quote'] = author_sentence(q.get('quote'), author_text)
     result = policy.deduplicate_questions(result)
     if len(result) > 256:
         raise forms.AuthoringFormError('业务问题过多，请按章节分开整理；已有问题不会被静默省略')
@@ -324,8 +384,7 @@ def finish_questions(decision, pending_questions, form, declared_policy=None):
             raise forms.AuthoringFormError('待确认问题没有对应评分办法，请重新整理对应部分')
         q['rule_id'] = target
         q.update(status='open', answer=None)
-        if not chunks.quoted(q['quote'], author_text):
-            q['quote'] = (form.checks or form.purpose or form.name)[:4000]
+        q['quote'] = author_sentence(q.get('quote'), author_text)
         missing_question = (q.get('kind') == 'missing' or
             re.search(r'(资料|数据|依据|证据)', q['question']) and
             re.search(r'(缺失|查不到|无数据|无法提供|不能提供|资料不足|找不到)', q['question']))
@@ -339,13 +398,13 @@ def finish_questions(decision, pending_questions, form, declared_policy=None):
     if not missing_policy and material_inputs:
         pending.append(dict(id=policy.GLOBAL_MISSING_ID, rule_id=material_inputs[0]['id'],
             question='评分项目找不到判断依据时，统一怎样处理？单项例外之后仍可修改。',
-            quote=(form.checks or form.purpose or form.name)[:4000], options=[policy.LOWEST, policy.MANUAL], status='open'))
+            quote='', options=[policy.LOWEST, policy.MANUAL], status='open'))
     for node in material_inputs:
         if node['type'] == 'datetime' and not any(q.get('rule_id') == node['id'] and '.meaning' in (q.get('path') or '') for q in pending):
             pending.append(dict(id='time_' + node['id'], rule_id=node['id'], path=node['id'] + '.meaning',
-                question='请确认' + node['label'] + '具体从哪件事、哪个时刻算起？', quote=(form.checks or form.purpose or form.name)[:4000],
+                question='请确认' + node['label'] + '具体从哪件事、哪个时刻算起？', quote='',
                 options=['按“' + node['meaning'] + '”这个时刻', '我来说明本院采用的时刻'], status='open'))
-    return questions_for(decision, pending, form.checks or form.purpose or form.name)
+    return questions_for(decision, pending, author_text)
 
 
 def _persist_progress(conn, args, progress):
@@ -541,7 +600,10 @@ def proposal(conn, *, form_draft_id, expected_revision, target_id, instruction, 
             author_change_request=instruction, author_text=assistant.assemble_body(form)), user_id=user_id, task='change', llm_client=llm_client)
         if not out:
             return dict(status='failed', message='这次没能整理出改法，你写的那句话已保留，请重试')
-        new_node = out['node']
+        from app.schemas.decision_choice import canonical_choices
+        new_node = canonical_choices(dict(node=out['node']), before['inputs'])['node']
+        if old_node.get('group'):
+            new_node['group'] = old_node['group']
         if new_node.get('id') != old_node.get('id'):
             raise forms.AuthoringFormError('助手改动超出了这一部分，请重新说明')
         if part and any(not key.startswith(part['prefix']) for key in chunks.walk_ids(new_node)):
@@ -561,6 +623,10 @@ def proposal(conn, *, form_draft_id, expected_revision, target_id, instruction, 
         if after.get('status') == 'failed':
             return after
     current(conn, form_draft_id, user_id, expected_revision)
+    if question_id and after == before:
+        updated = [q.model_copy(update=dict(status='answered', answer=instruction)) if q.id == question_id else q for q in form.questions]
+        return dict(status='applied', draft=save(conn, form_draft_id=form_draft_id, expected_revision=expected_revision,
+            decision=form.decision, questions=updated, user_id=user_id, is_admin=is_admin))
     result = dict(status='done', revision=expected_revision, target_id=target_id, instruction=instruction,
                   question_id=question_id, decision=after, validation=validate(after),
                   before=[line for target in targets for line in describe_node(nodes(before)[target], before)],
@@ -575,6 +641,10 @@ def answer(conn, *, form_draft_id, question_id, expected_revision, answer, user_
     q = next((q for q in form.questions if q.id == question_id), None)
     if not q:
         raise forms.AuthoringFormError('找不到这个规则问题', 404)
+    if unchanged_answer(q, answer, data(form.decision)):
+        updated = [item.model_copy(update=dict(status='answered', answer=answer)) if item.id == q.id else item for item in form.questions]
+        return dict(status='applied', draft=save(conn, form_draft_id=form_draft_id, expected_revision=expected_revision,
+            decision=form.decision, questions=updated, user_id=user_id, is_admin=is_admin))
     if q.id == policy.GLOBAL_MISSING_ID and answer in (policy.LOWEST, policy.MANUAL):
         decision = data(form.decision)
         policy.apply_missing_policy(decision, dict(action='minimum' if answer == policy.LOWEST else 'manual',
@@ -604,7 +674,7 @@ def answer(conn, *, form_draft_id, question_id, expected_revision, answer, user_
 def save(conn, *, form_draft_id, expected_revision, decision, questions, user_id, is_admin=False):
     row, form = current(conn, form_draft_id, user_id, expected_revision)
     if decision:
-        questions, _ = questions_for(decision, questions, form.checks or form.purpose or form.name)
+        questions, _ = questions_for(decision, questions, assistant.assemble_body(form))
     changed = set((row.get('assist_json') or {}).get('decision_edited_ids') or [])
     if decision and form.decision:
         before = nodes(data(form.decision))
@@ -622,12 +692,17 @@ def describe_condition(condition, decision):
         if 'ref' in value:
             return reference_label(value['ref'], decision)
         literal = value.get('literal')
-        if isinstance(literal, bool):
-            return '是' if literal else '否'
-        for o in lookup.get(related, {}).get('options', []):
-            if o['id'] == literal:
-                return o['label']
-        return str(literal)
+        definition = lookup.get(related, {})
+        def scalar(raw):
+            from app.schemas.decision_choice import choice_id
+            if definition.get('options'):
+                try:
+                    selected = choice_id(definition, raw)
+                    return next(o['label'] for o in definition['options'] if o['id'] == selected)
+                except ValueError:
+                    pass
+            return ('是' if raw else '否') if isinstance(raw, bool) else str(raw)
+        return '、'.join(scalar(v) for v in literal) if isinstance(literal, list) else scalar(literal)
     if 'all' in condition or 'any' in condition:
         key = 'all' if 'all' in condition else 'any'
         return ('，并且' if key == 'all' else '，或者').join(describe_condition(c, decision) for c in condition[key])
@@ -637,7 +712,11 @@ def describe_condition(condition, decision):
         states = dict(value='已有资料', absent='确认没有', incomplete='资料不足', unreadable='看不清', conflict='原文互相矛盾')
         return lookup.get(condition['state_is'], {}).get('label', '这项资料') + states[condition['status']]
     op = dict(eq='为', ne='不是', lt='不足', lte='不超过', gt='超过', gte='达到或超过', **{'in': '属于'})
-    return operand(condition['left'], condition['right'].get('ref')) + op[condition['op']] + operand(condition['right'], condition['left'].get('ref'))
+    left = operand(condition['left'], condition['right'].get('ref'))
+    right = operand(condition['right'], condition['left'].get('ref'))
+    if condition['op'] in ('eq', 'ne') and right in ('是', '否'):
+        return left if (condition['op'] == 'eq') == (right == '是') else '不是' + left
+    return left + op[condition['op']] + right
 
 
 def reference_label(ref, decision):
@@ -660,13 +739,24 @@ def describe_node(node, decision):
     if node.get('meaning'):
         text.append('采用的时间：' + node['meaning'])
     if node.get('when'):
-        text.append(describe_condition(node['when'], decision))
+        condition = describe_condition(node['when'], decision)
+        c = node['when']
+        equivalent = condition == node.get('label')
+        if c.get('op') == 'eq':
+            ref = c['left'].get('ref') or c['right'].get('ref')
+            literal = c['right'].get('literal') if 'literal' in c['right'] else c['left'].get('literal')
+            option = next((o for o in nodes(decision).get(ref, {}).get('options', []) if o['id'] == literal or type(o.get('value')) is type(literal) and o.get('value') == literal), None)
+            equivalent = equivalent or option is not None and option['label'] == node.get('label')
+            if isinstance(literal, bool):
+                equivalent = equivalent or node.get('label') in (('是', '有', '符合') if literal else ('否', '没有', '不符合'))
+        if not equivalent:
+            text.append(condition)
     if 'value' in node:
         text.append('得分：' + str(node['value']))
     if 'result' in node:
         text.append('建议：' + next((o['label'] for o in decision['conclusion']['options'] if o['id'] == node['result']), '待人工判断'))
     for r in node.get('rows', []):
-        text.extend(describe_node(r, decision))
+        text.append('；'.join(describe_node(r, decision)))
     if 'missing' in node:
         missing = node['missing']
         selected = next((o['label'] for o in node.get('options', []) if o['id'] == missing.get('value')), str(missing.get('value')))
@@ -701,6 +791,9 @@ def describe_node(node, decision):
         text.extend(describe_node(child, decision))
     if node.get('reason'):
         text.append(node['reason'])
+    for key, label in [('quote', '标准原文'), ('author_text', '你的原话')]:
+        if (node.get('basis') or {}).get(key):
+            text.append(label + '：' + node['basis'][key])
     return text
 
 

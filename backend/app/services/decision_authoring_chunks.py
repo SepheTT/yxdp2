@@ -1,5 +1,6 @@
 """Bounded source slices and deterministic composition for decision authoring."""
 from copy import deepcopy
+from decimal import Decimal
 import re
 
 MAX_PART_ITEMS = 3
@@ -68,7 +69,7 @@ def plan_parts(outline, standard):
         chunks.append((items, texts))
         for index, (items, texts) in enumerate(chunks, 1):
             result.append(dict(prefix=section['prefix'] + f'b{index}_', section_prefix=section['prefix'],
-                name=section['name'] + (f'（{index}/{len(chunks)}）' if len(chunks) > 1 else ''),
+                name=section['name'],
                 items=items, standard_text='\n'.join(dict.fromkeys(texts))))
     return result
 
@@ -165,6 +166,29 @@ def score_refs(out, global_inputs=()):
                     term['ref'] += '.value'
 
 
+def plain_subtotal(out, global_inputs=()):
+    """Discard only provably redundant transport clamps, never business limits."""
+    from app.services.decision_rules.validator import _range
+    from app.schemas.decision import Sum
+    subtotal = deepcopy(out['subtotal'])
+    limits = {k: subtotal.pop(k) for k in ('min', 'max') if subtotal.get(k) is not None}
+    if not limits:
+        return subtotal
+    lookup = {n['id']: deepcopy(n) for n in [*global_inputs, *out['inputs'], *out['calculations'], *out['checks']]}
+    # Boolean sum terms contribute 0/1; option identities use their numeric score.
+    for node in lookup.values():
+        if node.get('type') == 'boolean':
+            node.update(type='number', domain=dict(min=0, max=1, integer=True))
+    try:
+        expanded = Sum.model_validate(subtotal).model_dump(mode='json', exclude_none=True)
+        lo, hi, _ = _range(expanded, lookup)
+        if ('min' not in limits or lo is not None and lo >= Decimal(str(limits['min']))) and ('max' not in limits or hi is not None and hi <= Decimal(str(limits['max']))):
+            return subtotal
+    except (TypeError, ValueError, KeyError):
+        pass
+    raise ValueError('分块小计只加条目得分；请将有效上下限放在对应条目的计算中')
+
+
 def check_part(out, part, global_inputs=(), author_text=''):
     prefix = part['prefix']
     # The subtotal only adds this part's items; its basis is the part's own heading, set by the host.
@@ -183,6 +207,9 @@ def check_part(out, part, global_inputs=(), author_text=''):
     allowed_refs = set(ids) | {node['id'] for node in global_inputs}
     if any(ref.split('.')[0] not in allowed_refs for ref in references(out)):
         raise ValueError('本部分引用了其他部分或不存在的规则')
+    if any(ref == out['subtotal']['id'] for ref in references({k: out[k] for k in ('inputs', 'calculations', 'checks')})):
+        raise ValueError('条目不能依赖分块小计；请直接引用条目得分')
+    plain_subtotal(out, global_inputs)
     attribute_quotes(out, part['standard_text'], author_text, '每条评分办法必须逐字引用本部分原文或你的原话')
     targets = set()
     for node in out['inputs'] + out['calculations'] + out['checks'] + [out['subtotal']]:
@@ -198,16 +225,28 @@ def assemble(outline, parts, results):
     decision = dict(schema_version='decision/v1', title=outline['title'], inputs=deepcopy(outline['inputs']),
                     calculations=[], checks=[], manual=deepcopy(outline['manual']), conclusion=deepcopy(outline['conclusion']))
     pending = deepcopy(outline['questions'])
+    sections = {s['prefix']: s for s in outline['sections']}
+    subtotal_owners = {results[p['prefix']]['subtotal']['id']: p['section_prefix'] + 'subtotal' for p in parts}
     for part in parts:
         result = results[part['prefix']]
+        group = sections[part['section_prefix']]['name']
         for key in ('inputs', 'calculations', 'checks'):
-            decision[key].extend(deepcopy(result[key]))
-        decision['calculations'].append(deepcopy(result['subtotal']))
-        pending.extend(deepcopy(result['questions']))
+            for node in deepcopy(result[key]):
+                node['group'] = group
+                decision[key].append(node)
+        for question in deepcopy(result['questions']):
+            for key in ('rule_id', 'path'):
+                if question.get(key) in subtotal_owners:
+                    question[key] = subtotal_owners[question[key]]
+            question['related_rule_ids'] = list(dict.fromkeys(subtotal_owners.get(t, t) for t in question.get('related_rule_ids', [])))
+            pending.append(question)
     for section in outline['sections']:
-        members = [p for p in parts if p['section_prefix'] == section['prefix']]
+        members = [plain_subtotal(results[p['prefix']], outline['inputs']) for p in parts if p['section_prefix'] == section['prefix']]
+        # Chunk subtotals are transport envelopes, not business rules. Keep all
+        # real item ids stable, including weighted deductions and fixed offsets.
         subtotal = dict(id=section['prefix'] + 'subtotal', label=section['name'] + '小计', group=section['name'],
-                        op='sum', terms=[dict(ref=p['prefix'] + 'subtotal') for p in members],
+                        op='sum', terms=[deepcopy(t) for m in members for t in ([dict(literal=m['init'])] if m.get('init', 0) else []) + m['terms']],
+                        init=0,
                         basis=dict(quote=section['items'][0]['quote']))
         if section.get('max_score') is not None:
             subtotal['max'] = section['max_score']
