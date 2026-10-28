@@ -84,4 +84,11 @@ def workbook_bytes(projection):
 
 
 def export_batch(conn, run_id, *, user_id):
-    return workbook_bytes(summary(conn, run_id, user_id=user_id))
+    projection = summary(conn, run_id, user_id=user_id)
+    if projection.get('decision_projection') is not None:
+        from app.services.skill_result_view_service import batch_rows
+        from app.services.decision_result_presentation import decision_xlsx, batch_rules
+        from app.services.patient_record_run_context import load_user
+        rows, _ = batch_rows(conn, run_id, user_id=user_id, role=load_user(conn, user_id).role)
+        return decision_xlsx(rows, rules=batch_rules(conn, run_id, rows, required=True))
+    return workbook_bytes(projection)

@@ -429,14 +429,37 @@ def _decision_shape(version, result, shape):
     for f in shape.fields:
         key = f.key if f.key in d['calculations'] else by_label.get(f.label)
         values[f.key] = str(d['calculations'][key]) if key and d['calculations'].get(key) is not None else ([] if f.multi else '')
-    if shape.sections:
-        sections = {s.key: '' for s in shape.sections}
-        sections[shape.sections[0].key] = d.get('supplementary_output', '')
+    # Keep the model's prose and citations separate from the host conclusion/score.
+    # Markdown headings are presentation boundaries, not new judgements.
+    supplement = str(d.get('supplementary_output') or '')
+    chunks = re.split(r'(?m)^#{1,6}\s+(.+)\s*$', supplement)
+    prose = []
+    if chunks[0].strip():
+        prose.append(('补充评价说明', chunks[0].strip()))
+    prose += [(chunks[i].strip(), chunks[i + 1].strip()) for i in range(1, len(chunks) - 1, 2)]
+    section_defs, sources, refs = [], {}, {}
+    catalog = dict(d.get('source_catalog') or {})
+    for source in (result.get('knowledge_grounding') or {}).get('sources') or []:
+        if source.get('source_ref') and source.get('source_ref') not in catalog:
+            catalog[source['source_ref']] = [source]
+    for i, (title, text) in enumerate(prose):
+        key = next((s.key for s in shape.sections if s.title == title and s.key not in sections), f'supplement_{i + 1}')
+        cited = []
+        for ref in MARKER.findall(text):
+            for j, source in enumerate(catalog.get(ref) or []):
+                ident = f'D{i}_{len(cited)}_{j}'
+                refs[ident] = dict(source, quote=source.get('quote') or source.get('excerpt') or '')
+                cited.append(ident)
+        sections[key] = text  # Keep all original citation syntax, including unresolvable references.
+        sources[key] = cited
+        section_defs.append(dict(key=key, title=title, text=text, sources=cited))
+    sections = {section.key: sections.get(section.key, '') for section in shape.sections}
+    base = _base(shape)
     reasons = list(d['conclusion'].get('reasons') or [])
-    return dict(_base(shape), state='manual_required' if d['conclusion']['id'] == 'manual' else 'done',
-        reasons=reasons, notes=[d.get('supplementary_output', '')] if not shape.sections else [],
+    return dict(base, state='manual_required' if d['conclusion']['id'] == 'manual' else 'done',
+        reasons=reasons, notes=[],
         conclusion=d['conclusion']['label'] if shape.conclusion else None, values=values, sections=sections,
-        sources={}, unverified=unverified, refs={}, decision_rules_hash=d['rules_hash'])
+        sources=sources, unverified=unverified, refs=refs, supplementary_sections=section_defs, decision_rules_hash=d['rules_hash'])
 
 
 def organize(version, result, *, call_model) -> dict | None:

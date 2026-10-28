@@ -1,0 +1,97 @@
+import type { Condition, DecisionRules, Operand, RuleNode } from './types';
+export const unitText = (unit?: string | null) => ({hours:'小时',minutes:'分钟',days:'天'}[unit || ''] || unit || '');
+export const statusText: Record<string, string> = { absent: '本次未找到依据', incomplete: '未提供资料或本次未查完', conflict: '原文互相矛盾', unreadable: '看不清或出处未核实', value: '已确认' };
+export function ruleIndex(rules: DecisionRules): Record<string, RuleNode> {
+  return Object.fromEntries([...rules.inputs.flatMap(n => [n, ...(n.items || []).map(i => ({...i, id: `${n.id}.${i.id}`}))]), ...rules.calculations, ...rules.checks].map(n => [n.id, n]));
+}
+const valueText = (v: unknown): string => v === true ? '有' : v === false ? '没有' : Array.isArray(v) ? v.map(valueText).join('、') : String(v ?? '待人工判断');
+export function operandText(value: Operand, rules: DecisionRules): string {
+  if ('literal' in value) return valueText(value.literal);
+  const suffix = /\.(hit_count|unknown_count|hit)$/.exec(value.ref);
+  const key = suffix ? value.ref.slice(0, -suffix[0].length) : value.ref;
+  return (ruleIndex(rules)[key]?.label || key) + (suffix ? ({hit: '是否出现', hit_count: '出现次数', unknown_count: '未核清次数'}[suffix[1]]) : '');
+}
+export function conditionText(c: Condition, rules: DecisionRules): string {
+  if ('all' in c) return c.all.map(i => conditionText(i, rules)).join('，且');
+  if ('any' in c) return c.any.map(i => `（${conditionText(i, rules)}）`).join('，或者');
+  if ('not' in c) {
+    if ('op' in c.not && c.not.op === 'eq' && 'literal' in c.not.right && typeof c.not.right.literal === 'boolean') return conditionText({...c.not, right: {literal: !c.not.right.literal}}, rules);
+    return `不满足“${conditionText(c.not, rules)}”`;
+  }
+  if ('state_is' in c) return `${operandText({ref: c.state_is}, rules)}：${statusText[c.status] || c.status}`;
+  if ('literal' in c.left && 'literal' in c.right && c.op === 'eq' && c.left.literal === true && c.right.literal === true) return '其他情况';
+  if ('literal' in c.left && 'ref' in c.right && c.op !== 'in') {
+    const reverse: Record<string, string> = {gt:'lt', gte:'lte', lt:'gt', lte:'gte', eq:'eq', ne:'ne'};
+    return conditionText({op:reverse[c.op] || c.op, left:c.right, right:c.left}, rules);
+  }
+  const left = operandText(c.left, rules);
+  if ('literal' in c.right && typeof c.right.literal === 'boolean' && ['eq', 'ne'].includes(c.op)) {
+    const yes = c.op === 'eq' ? c.right.literal : !c.right.literal;
+    return yes ? left.replace(/是否/, '') : `没有${left.replace(/是否|有/, '')}`;
+  }
+  const ref = 'ref' in c.left ? ruleIndex(rules)[c.left.ref] : undefined;
+  const option = ref?.options?.find(o => ('value' in o ? o.value : o.id) === ('literal' in c.right ? c.right.literal : undefined));
+  const right = c.op === 'in' && 'literal' in c.right && Array.isArray(c.right.literal)
+    ? c.right.literal.map(v => inputValueText(ref, v)).join('、') : option?.label || operandText(c.right, rules);
+  const unit = ref?.unit ? ` ${unitText(ref.unit)}` : '';
+  const text: Record<string, string> = {eq: `${left}为${right}${unit}`, ne: `${left}不是${right}${unit}`, gte: `${left} ${right}${unit}及以上`, gt: `${left}超过 ${right}${unit}`, lt: `${left}不足 ${right}${unit}`, lte: `${left} ${right}${unit}及以下`, in: `${left}属于${right}`};
+  return text[c.op] || left;
+}
+export function inputValueText(node: RuleNode | undefined, value: unknown): string {
+  return node?.options?.find(o => ('value' in o ? o.value : o.id) === value)?.label || valueText(value);
+}
+export function missingText(node: RuleNode): string {
+  const m = node.missing;
+  return m?.action === 'use_value' ? `${m.statuses.map(s => statusText[s]).join('、')}时，按 ${inputValueText(node, m.value)} 处理；依据：${m.basis?.author_text || m.basis?.quote || ''}` : '找不到判断依据、看不清或原文互相矛盾时，待人工判断';
+}
+export function calculationText(n: RuleNode, rules: DecisionRules): string {
+  if (n.op === 'select') return `${n.mode === 'first_match' ? '按以下顺序，以首个满足的条件计分；后面的不再采用。' : ''}${(n.rows || []).map(r => `${r.when ? conditionText(r.when, rules) : r.label}：${r.value} ${unitText(n.unit)}`).join('；')}`;
+  if (n.op === 'elapsed') return `从${operandText(n.from!, rules)}到${operandText(n.to!, rules)}，按${{hours:'小时', minutes:'分钟', days:'天'}[n.unit || ''] || n.unit}计算相隔时间`;
+  if (n.op === 'count') return `统计${n.of ? operandText({ref:n.of}, rules) : (n.refs || []).map(ref => operandText({ref}, rules)).join('、')}${n.where ? `中${conditionText(n.where, rules)}` : ''}的次数`;
+  const terms = (n.terms || []).map(t => {
+    const weight = t.weight ?? 1;
+    const amount = t.ref ? operandText({ref:t.ref}, rules) : String(t.literal);
+    return `${weight < 0 ? '减去' : '加上'}${amount}${Math.abs(weight) !== 1 ? `的 ${Math.abs(weight)} 倍` : ''}`;
+  });
+  return `从 ${n.init || 0} ${unitText(n.unit)}开始，${terms.join('，')}${n.max != null ? `；${/扣/.test(n.label) ? '每类最多扣' : '最高得'} ${n.max} ${unitText(n.unit)}` : ''}${n.min != null ? `；最低 ${n.min} ${unitText(n.unit)}` : ''}`;
+
+}
+export function conclusionRuleText(n: RuleNode, rules: DecisionRules): string {
+  return `${n.label.includes('否决') ? '单项否决：' : ''}${n.when ? conditionText(n.when, rules) : n.label}，评为${rules.conclusion.options.find(o => o.id === n.result)?.label || n.result}`;
+}
+export function ruleSections(rules: DecisionRules) {
+  return [
+    {title:'要从材料里找的内容', rows:rules.inputs.flatMap(n => [n, ...(n.items || []).map(i => ({...i, id:`${n.id}.${i.id}`, label:`${n.label} · ${i.label}`, group:i.group || n.group}))]).map(n => ({...n, text:`${n.instruction || ''}${n.meaning ? `（${n.meaning}）` : ''}${n.options?.length ? `；可选：${n.options.map(o => o.label).join('、')}` : ''}。${missingText(n)}`}))},
+    {title:'评分 / 扣分标准', rows:rules.calculations.map(n => ({...n, text:calculationText(n, rules)}))},
+    {title:'质控问题', rows:rules.checks.map(n => ({...n, text:n.when ? conditionText(n.when, rules) : ''}))},
+    {title:'等级 / 建议标准（含单项否决）', rows:rules.conclusion.rows.map(n => ({...n, text:conclusionRuleText(n, rules)}))},
+    {title:'哪些情况需要人工判断', rows:[...rules.manual.map(n => ({...n, text:`${n.when ? conditionText(n.when, rules) : ''}：${n.reason}`})), {id:'unmatched', label:'没有符合的等级 / 建议', text:'待人工判断'}]},
+  ];
+}
+
+/** Dependencies are for locating saved sources/default notices, never for evaluating a rule. */
+export function inputDependencies(node: RuleNode, rules: DecisionRules): string[] {
+  const index=ruleIndex(rules);const seen=new Set<string>();const inputs=new Set<string>();
+  function visit(key: string) {
+    key=key.replace(/\.(hit|hit_count|unknown_count)$/, '');
+    if(seen.has(key)) return;seen.add(key);
+    if(rules.inputs.some(n => n.id === key)) inputs.add(key);
+    const n=index[key];if(!n) {if(key.includes('.')) visit(key.split('.')[0]);return;}
+    for(const m of JSON.stringify(n).matchAll(/"ref":"([^"]+)"/g)) visit(m[1]);
+    if(n.each) visit(n.each);if(n.of) visit(n.of);(n.refs || []).forEach(visit);
+    if(n.when) {for(const m of JSON.stringify(n.when).matchAll(/"state_is":"([^"]+)"/g)) visit(m[1]);}
+  }
+  visit(node.id);return [...inputs];
+}
+
+export function timeStandardText(n: RuleNode, rules: DecisionRules): string {
+  const matches = rules.checks.filter(c => JSON.stringify(c.when).includes(`"${n.id}"`));
+  return matches.map(c => {
+    const w=c.when;
+    if(w && 'op' in w && 'ref' in w.left && w.left.ref === n.id && 'literal' in w.right) {
+      const word: Record<string,string>={gt:'不超过',gte:'少于',lt:'至少',lte:'超过'};
+      if(word[w.op]) return `${n.label}${word[w.op]} ${String(w.right.literal)} ${{hours:'小时',minutes:'分钟',days:'天'}[n.unit || ''] || n.unit || ''}`;
+    }
+    return w ? `出现问题的条件：${conditionText(w,rules)}` : c.label;
+  }).join('；') || '见评分标准';
+}

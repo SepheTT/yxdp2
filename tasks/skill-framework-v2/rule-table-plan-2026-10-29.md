@@ -331,6 +331,57 @@ PYTHONPATH=/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-rules2/backend \
 - 测试启动遇到默认测试库旧夹具的无效时间值、临时 DSN 叠加 search_path、并发 schema 迁移锁干扰；失败轮次未计作通过。最终定向轮次通过现有 `TEST_PG_DSN` / `_ensure_test_database` 使用一次性 `_test` 数据库并串行执行，运行后删除该次测试数据库；不修改默认库旧数据，不修改全局测试入口。部分前端 DOM 回归临时复用主工作区 node_modules，结束已移除临时链接。
 - `git diff --check` 通过；无 commit/push/merge/release，无真实模型调用，无生产数据变更。真实材料模型试跑和浏览器验收仍属后续上线验收，不冒充本 PR 已通过证据。
 
+## PR5 交付说明
+
+### 完成条件与范围
+
+- Now：画面 9 单份结果、画面 10 病历批量结果及汇总、画面 11 精确版本评分规则只读展示。正式结论、数字、命中次数全部读取 PR3 的 `output_object.decision`；人工改判来自独立 `result_edits` 的有效 `author_result`，不重跑执行器、不让模型重新判断。
+- 基于 `61420beaa`，分支 `feat/decision-rules-results`。不改 `skill-studio/authoring-v3/`、创建/发布流程、全局测试入口、模型路由或规则执行语义；不提交 `node_modules` 链接，不 commit。
+- 已核对的缺口：原结果壳不消费决策块；补充说明原被塞进首节且丢失出处；批量页没有规则统计/问题筛选/显式核对进度；Word 原由模型生成整份文件。分别在展示投影、独立核对元数据、Word 宿主组装处关闭这些缺口。
+
+### 界面对照与退场清单
+
+| 画面 | 已交付 |
+| --- | --- |
+| 9 使用者运行结果 | 对象与本次评价、宿主结论卡、具体条件理由、待人工时的已确认部分与待核项；缺资料采用默认值的实际原因/标准依据；评分项及满分/上限、文档名与页码可打开现有原文侧栏；质控只展开问题与待人工项，正常项折叠计数及时间明细可抽查；时间起点/终点/相隔/标准要求；“怎么算的”和“补充评价说明（不参与评分）”默认收起；人工改判优先，系统原值与依据保留。 |
+| 10 病历批量 | 总份数/已完成/待人工/未完成分列；每个等级含零份卡片；点击结论份数、问题涉及份数和下拉菜单筛选；问题中文名为主，次数与尚未核清份数分开；解释一份病历可涉及多个问题；病历明细的待处理事项、未核对/已核对；只重跑现有失败/未运行项，保留业务待人工和已完成结果；按当前筛选导出；筛选条件随本页刷新保留；Word 固定统计表与单独说明段。 |
+| 11 能力详情评分规则 | 仅声明规则的版本显示“评分规则”标签；复用顶部版本选择器与 PR2 精确版本 GET；材料查找内容（含事件子字段）、评分/扣分与每类上限、等级/建议与单项否决、待人工规则，按标准章节分块；搜索和章节筛选；历史版本显示当前使用版本的发布日期，继续编辑沿用既有入口。 |
+
+- 退场：规则结果不再以旧检查器/模型正文或作者首节充当正式结论；规则 Word 不再把正式统计表交给模型/沙箱生成。普通无规则能力继续使用其原有结果、批量和报告路径。
+- `author_result_service._decision_shape` 只从宿主填结论/计算字段；补充文字按原 Markdown 标题保留分节，无标题时作为“补充评价说明”。新增 `supplementary_sections` 保存标题、原文、出处；匹配作者原有章节时复用其 key。出处从签封决策目录及本次已有知识出处映射，原引用文字保留，不为未知引用伪造来源。
+- 规则转大白话的纯函数和只读组件集中在 `frontend/src/components/decision-rules/`，PR4 可复用 `presentation.ts`、`types.ts`、`DecisionRulesView.tsx`。支持区间开闭及反向比较、是否条件、选项中文名、首个满足条件、单项否决、缺资料默认值、上限与逐步计算说明；这些函数不执行规则或改变结果。
+
+### 接口与持久化选择
+
+- 复用 `GET /skills/{sid}/versions/{vid}/decision`，不新增规则读取接口。
+- 现有 `GET /skill-runs/{rid}/result-view/items` 增加可选 `problem`，继续支持 `display / offset / limit`；规则响应包含同源 `decision_projection`，逐份增加 `decision / effective_conclusion / reviewed / reviewed_at / reviewed_by / review_hash`。已完成含业务待人工，未完成独立；有效人工改判进入结论卡、筛选、导出和 Word 统计，系统决策不改写。
+- 现有 `GET /skill-runs/{rid}/result-view/export` 增加 `display / problem`，导出当前筛选且不受分页限制。规则 Excel 包含对象、结论、各计算分数、各质控问题的已确认次数和未核清说明、待人工原因、核对状态、系统原结论、出处。只筛选未完成/零行时仍用原精确版本定义保留列。旧病历导出入口同样消费该投影。
+- 新增 `POST /skill-runs/{rid}/batch-check/items/{index}/review?stage=opened|complete&result_hash=...`。只允许批次执行者或管理员，沿用父运行与病历访问权限检查；未打开不可核对，查看者不能写入。`result_hash` 必须匹配用户实际读取的结果；当前结果变化返回 409。
+- **不加表、不迁移 DB**：复用子运行 `general_runs.options_json._decision_review`，记录结果指纹、打开人/时间、完成人/时间。指纹绑定原始输出、author_result 与 result_edits 修订；重跑、结果变化或改判使旧核对状态失效。GET 不会把“已读”自动写成“已核对”。`run_view` 和规则批量行提供 `review_hash` 供上述操作校验。
+- Word：`batch_report_service` 读取同一 `batch_check_service.summary().decision_projection`；宿主用 python-docx 插入总览、结论份数、问题涉及份数/发生次数/尚未核清份数表。模型仅收到统计并返回说明文字，无工具、无修改表格或生成文档的权限。普通报告仍走原链路。改判后的既有 Word 沿用“重新生成”入口更新。
+
+### 改动文件
+
+- 前端新增：`components/decision-rules/{types.ts,presentation.ts,DecisionRulesView.tsx,DecisionResultView.tsx,DecisionBatchResults.tsx,DecisionResults.dom.test.tsx}`。
+- 前端接入：`components/skill-run/{RunResultRenderer.tsx,BatchCheckSummary.tsx,batch-check-types.ts}`、`components/result-view/AuthorResult.tsx`、`components/skills/{SkillDetailPage.tsx,SkillDetailPage.dom.test.tsx}`、`lib/api.ts`。
+- 后端新增：`services/{decision_result_presentation,decision_review_service}.py`、`tests/unit/test_decision_results.py`。
+- 后端接入：`api/v1/skill_runs.py`、`services/{author_result_service,skill_result_view_service,decision_runtime_service,batch_check_service,batch_check_export_service,batch_report_service}.py`。
+
+### 验证结果
+
+- 前端五个指定套件全部通过（均无跳过）：`test:result-visibility` 165、`test:run-ui-batch3` 32、`test:record-skill-path` 208、`test:ability-details` 36、`test:patient-records` 95，合计 536 次用例执行（套件间有重复）。
+- 新增 `node --import tsx --test src/components/decision-rules/DecisionResults.dom.test.tsx`：10 项通过；涵盖确定/待人工/未完成结论、资料不足、人工改判、原文侧栏、时间与正常项折叠、规则搜索/章节、大白话区间开闭/首个满足/单项否决/默认值、批量筛选/导出/显式核对/保存失败、规则 Word 导出。详情页新增精确版本/历史发布日期与普通能力无规则标签测试，包含在上述套件内。
+- `npx tsc --noEmit --incremental false` 通过（等价于要求的 noEmit 检查，避免生成增量文件）；`git diff --check` 通过。
+- 后端分别在独立进程运行以下模块，合计 **142 项通过**：`test_decision_rules` 66、`test_decision_runtime` 17、`test_skill_result_view_pg` 6、`test_batch_report_service` 17、`test_batch_report_contract` 3、`test_batch_check_export` 12、`test_batch_check_summary_pg` 13、`test_decision_results` 8。
+- 命令均使用用户指定工作区的 `PYTHONPATH`、`PYTHONPYCACHEPREFIX=/tmp/pycache-r5` 与主工作区现有虚拟环境；测试使用合成材料、fake model 和隔离 *_test 数据库/临时 schema。首次把多个 PG 模块放在同一进程时遇到既有 schema 初始化锁超时，后续缺表；改为逐模块独立进程后全部通过，未改全局测试基建。未读取 `.env`/密钥文件，未调用真实模型。
+
+### 边界
+
+- Now 完成：以上三处页面与结果投影、核对存储、筛选导出、Word 宿主统计。全部失败且版本规则快照可读取时也保留零份等级与完整导出列。
+- Later：真实材料浏览器视觉验收、实际模型说明文字质量验证；本 PR 没有据此声称通过真实运行或浏览器验收。
+- Not needed：新运行时、规则重算、模型/部署策略变更、新 DB 表、跨环境发布或新增基础设施。
+- 规则未声明可展示的满分/上限时明确显示“标准未设满分”，不从本次得分反推；精确快照损坏/缺失时仍列出未完成病历并提示规则不可读取，无法核实列定义的导出明确拒绝，不回退到最新版本。旧运行已有的补充说明未追溯改写；没有保存的出处不会被补造。
+
 ## PR4a 交付说明
 
 ### 范围与复用

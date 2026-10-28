@@ -613,7 +613,7 @@ def summary(conn, run_id, *, user_id):
     if len(items) != len(marker['inputs']['encounters']):
         raise HTTPException(409, 'BATCH_LEDGER_INCOMPLETE')
     for item in items:
-        child = fetch_one(conn, 'SELECT run_id,parent_run_id,status,output,output_object_json,trace_json,skill_version_id,inputs_json,started_at,ended_at,duration_ms FROM general_runs WHERE run_id=%s',
+        child = fetch_one(conn, 'SELECT run_id,parent_run_id,status,output,output_object_json,trace_json,skill_version_id,inputs_json,started_at,ended_at,duration_ms,author_result_json,options_json FROM general_runs WHERE run_id=%s',
                           (item['child_run_id'],)) if item['child_run_id'] else None
         if child and child['parent_run_id'] != run_id:
             raise HTTPException(409, 'BATCH_CHILD_IDENTITY_INVALID')
@@ -628,6 +628,15 @@ def summary(conn, run_id, *, user_id):
         projected.append(project_item(item, child, loads_json((child or {}).get('output_object_json'), None),
                                       record_label=identity['label']))
         projected[-1]['record_identity'] = identity
+        if projected[-1].get('decision'):
+            from app.services.author_result_edits import run_edits
+            from app.services.skill_result_view_service import author_view
+            from app.services.decision_result_presentation import effective_conclusion, review_state
+            edits = run_edits(conn, child['run_id'])
+            author = loads_json(child.get('author_result_json'), {}) or {}
+            view = author_view(author, edits) if author.get('shape') else None
+            projected[-1]['effective_conclusion'] = effective_conclusion(projected[-1]['decision'], view)
+            projected[-1].update(review_state(child, max((int(e['revision']) for e in edits), default=0)))
     from app.services.check_result_completion import batch_counts
     completion_counts = batch_counts([i['result_completion'] for i in projected])
     counts = {status: sum(item['status'] == status for item in projected)
@@ -643,11 +652,13 @@ def summary(conn, run_id, *, user_id):
         counts_unknown=sum(i['issue_count'] is None for i in projected),
         scope_undetermined=sum(i['expected_complete'] is False for i in projected))
     from app.services.decision_runtime_service import batch_projection
+    from app.services.decision_result_presentation import batch_rules
+    rules = batch_rules(conn, run_id, projected) if marker.get('decision_rules') else None
     return {'kind': 'encounter_batch_summary_v1', 'run_id': run_id, 'status': row['status'],
             'owner_user_id': row['user_id'],
             'wrapper_version_id': marker['wrapper_version_id'], 'counts': counts, 'items': projected,
             'completion_counts': completion_counts,
-            **({'decision_projection': batch_projection(projected)} if marker.get('decision_rules') or any(i.get('decision') for i in projected) else {}),
+            **({'decision_projection': batch_projection(projected, rules=rules)} if marker.get('decision_rules') or any(i.get('decision') for i in projected) else {}),
             'can_continue': row['status'] not in ('queued', 'running') and any(i.get('retry_available') for i in projected),
             'unfinished': row['status'] in ('queued', 'running') or bool(counts['not_run'])
                           or any(i.get('error_code') == CHILD_TIMEOUT_CODE for i in projected)}

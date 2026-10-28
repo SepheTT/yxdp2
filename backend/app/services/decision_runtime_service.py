@@ -351,15 +351,19 @@ def recompute_example(snapshot, new_rules, expected=None):
         calculations_changed=result['calculations'] != snapshot.get('calculations'), result=result)
 
 
-def batch_projection(items):
+def batch_projection(items, *, rules=None):
     projection = dict(schema_version='decision_batch/v1', total=len(items), completed=0, manual=0, unfinished=0, conclusions={}, checks={})
+    for option in (rules or {}).get('conclusion', {}).get('options', []):
+        projection['conclusions'][option['id']] = dict(label=option['label'], count=0)
     for item in items:
         d = item.get('decision')
         if item.get('execution_status') != 'success' or not d or not d.get('completed'):
             projection['unfinished'] += 1
             continue
+        for option in d['rules']['conclusion']['options']:
+            projection['conclusions'].setdefault(option['id'], dict(label=option['label'], count=0))
         projection['completed'] += 1
-        c = d['conclusion']
+        c = item.get('effective_conclusion') or d['conclusion']
         if c['id'] == 'manual': projection['manual'] += 1
         else:
             bucket = projection['conclusions'].setdefault(c['id'], dict(label=c['label'], count=0))

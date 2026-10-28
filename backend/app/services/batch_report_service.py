@@ -62,7 +62,7 @@ def _view(row, report, schema, *, user_id, role):
 
 def get_report(conn, run_id, *, user_id, role):
     row, schema = _parent(conn, run_id, user_id=user_id, role=role)
-    if not schema.get('author_shape'):
+    if not schema.get('author_shape') and not schema.get('decision_rules'):
         return dict(_view(row, None, schema, user_id=user_id, role=role), status='not_supported', can_generate=False,
                     reason='此版本不支持汇总报告')
     # GET is the only recovery owner; no retry cron, no second paid attempt without a click.
@@ -89,7 +89,7 @@ async def enqueue_report(run_id):
 
 def request_report(conn, run_id, *, user_id, role, trigger='manual'):
     row, schema = _parent(conn, run_id, user_id=user_id, role=role, generate=True)
-    if not schema.get('author_shape'):
+    if not schema.get('author_shape') and not schema.get('decision_rules'):
         return dict(_view(row, None, schema, user_id=user_id, role=role), status='not_supported', can_generate=False,
                     reason='此版本不支持汇总报告')
     if not _terminal(row):
@@ -214,9 +214,15 @@ def run_report(run_id):
             rows, shape = batch_rows(conn, run_id, user_id=owner.user_id, role=owner.role)
             # Shape comes from the frozen version even if every object failed before arranging a result.
             shape = schema.get('author_shape') or shape
-            if not shape:
+            if not shape and not schema.get('decision_rules'):
                 raise ValueError('report_shape_missing')
             data = author_rows_xlsx(shape, rows)
+            projection = None
+            if schema.get('decision_rules'):
+                from app.services.batch_check_service import summary
+                projection = summary(conn, run_id, user_id=owner.user_id).get('decision_projection')
+                from app.services.decision_result_presentation import decision_xlsx, batch_rules
+                data = decision_xlsx(rows, rules=batch_rules(conn, run_id, rows, required=True))
             # Hash logical cells, not ZIP timestamps; includes edits and redactions.
             from io import BytesIO
             from openpyxl import load_workbook
@@ -225,7 +231,8 @@ def run_report(run_id):
             digest = hashlib.sha256(json.dumps(snapshot, ensure_ascii=False, separators=(',', ':')).encode()).hexdigest()
             execute(conn, 'UPDATE batch_reports SET row_count=%s,snapshot_hash=%s WHERE parent_run_id=%s', (len(rows), digest, run_id))
             conn.commit()
-        document, model_name = generate_document(run_id, data, report_requirement(schema))
+        document, model_name = (generate_decision_document(run_id, projection, report_requirement(schema)) if projection is not None
+            else generate_document(run_id, data, report_requirement(schema)))
         with get_conn() as conn:
             from app.services.batch_export_presentation import register_export
             from app.core.config import get_settings
@@ -247,3 +254,38 @@ def run_report(run_id):
 
 async def run_batch_report_job(ctx, run_id):
     await asyncio.to_thread(run_report, run_id)
+
+
+def assemble_decision_document(projection, explanation):
+    """The model never supplies table cells, headings or counts."""
+    from io import BytesIO
+    from docx import Document
+    doc = Document()
+    doc.add_heading('病历批量汇总报告', 0)
+    p = projection
+    doc.add_paragraph(f"共 {p['total']} 份：已完成 {p['completed']} 份，其中 {p['manual']} 份待人工判断；未完成 {p['unfinished']} 份")
+    table = doc.add_table(rows=1, cols=2); table.style = 'Table Grid'
+    for cell, text in zip(table.rows[0].cells, ['结论', '份数']): cell.text = text
+    for label, count in [(v['label'], v['count']) for v in p['conclusions'].values()] + [('待人工判断', p['manual']), ('未完成', p['unfinished'])]:
+        cells = table.add_row().cells; cells[0].text = label; cells[1].text = str(count)
+    table = doc.add_table(rows=1, cols=4); table.style = 'Table Grid'
+    for cell, text in zip(table.rows[0].cells, ['质控问题', '涉及病历', '出现次数', '尚未核清病历']): cell.text = text
+    for value in p['checks'].values():
+        cells = table.add_row().cells
+        for cell, text in zip(cells, [value['label'], value['records'], value['occurrences'], value['unknown_records']]): cell.text = str(text)
+    doc.add_paragraph('一份病历可能有多种问题，“涉及病历”相加会超过总数。出现次数仅计已确认的次数。')
+    doc.add_heading('补充说明（不参与统计）', 1)
+    for line in str(explanation or '').splitlines():
+        if line.strip(): doc.add_paragraph(line)
+    stream = BytesIO(); doc.save(stream)
+    return stream.getvalue()
+
+
+def generate_decision_document(run_id, projection, requirement):
+    from app.services.general_task_service import _call_llm_with_tools
+    response = _call_llm_with_tools([
+        dict(role='system', content='你只写病历批量汇总的解释文字。正式统计表由宿主直接插入。不要输出表格、重新计算或修改数字；区分待人工判断与未完成。'),
+        dict(role='user', content=requirement + '\n已核对统计：' + json.dumps(projection, ensure_ascii=False))],
+        [], task_name='generate_report', max_tokens=4096, deadline=time.monotonic() + 180,
+        source_context={'run_id': run_id, 'purpose': 'batch_report'})
+    return assemble_decision_document(projection, response.get('content') or ''), response.get('model_name')

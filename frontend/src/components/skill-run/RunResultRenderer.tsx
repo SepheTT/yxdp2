@@ -1,5 +1,7 @@
 "use client";
 
+import { DecisionResultView } from "@/components/decision-rules/DecisionResultView";
+import type { DecisionResult } from "@/components/decision-rules/types";
 import { useState } from "react";
 import { MarkdownRenderer } from "@/components/chat/MarkdownRenderer";
 import { RunWarningContent } from "./RunWarningContent";
@@ -39,6 +41,7 @@ export function RunResultRenderer({ detail, sourceOwner, runPurpose, markdownOut
   const [edited, setAuthorView] = useState<{ runId: string; view: AuthorResultView } | null>(null);
   const analysis = getSkillRunAnalysisResult(detail);
   const authorView = edited?.runId === detail.run_id ? edited.view : detail.result_view || null;
+  const decision = (analysis.output_object as {decision?: DecisionResult} | undefined)?.decision || authorView?.decision;
   const output = analysis.output;
   const artifacts = getGeneralRunArtifacts(detail);
   const warnings = Array.from(new Set([
@@ -118,7 +121,7 @@ export function RunResultRenderer({ detail, sourceOwner, runPurpose, markdownOut
         </div>
       ) : null}
 
-      {authorView ? <>
+      {decision ? <DecisionResultView decision={decision} view={authorView} objectLabel={detail.object_display_name || "本次对象"} >{authorView?.editable ? <details><summary>人工修改结果</summary><AuthorResult runId={detail.run_id} view={authorView} warnings={warnings} showExport={!headerExports} onChange={view => { setAuthorView({ runId: detail.run_id, view }); onAuthorViewChange?.(view); }} /></details> : null}</DecisionResultView> : authorView ? <>
         <AuthorResult runId={detail.run_id} view={authorView} warnings={warnings} showExport={!headerExports} onChange={view => { setAuthorView({ runId: detail.run_id, view }); onAuthorViewChange?.(view); }} />
       </> : original}
 
