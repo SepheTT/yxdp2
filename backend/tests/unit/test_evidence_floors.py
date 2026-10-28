@@ -51,7 +51,7 @@ class SharedFloorTests(TestCase):
         self.assertEqual(result['output'], fixture['original_output'])
         self.assertEqual(len(result['findings']), 8)
 
-    def test_table_missing_basis_keeps_rows_and_reason_after_table(self):
+    def test_table_missing_basis_marks_first_cell_and_keeps_reasons_in_manual_review(self):
         text = ('| 科室 | 结论 | 来源 |\n|---|---|---|\n'
                 '| 消化内科 | 不合理 | 缺失 |\n'
                 '| 呼吸内科 | 不合理 | 原剂量80mg |\n'
@@ -59,11 +59,13 @@ class SharedFloorTests(TestCase):
         result = audit_evidence_floor(text, records=INPUT)
         self.assertTrue(result['needs_manual'])
         self.assertEqual([bool(f['gap_reasons']) for f in result['findings']], [True, False])
-        self.assertEqual(result['output'], text)
+        self.assertEqual(result['output'], text.replace('| 消化内科 |', '| 【需人工】消化内科 |'))
+        self.assertNotIn('原因：', result['output'])
         self.assertEqual(result['manual_review']['title'], '需人工核实')
         self.assertEqual(len(result['manual_review']['items']), 1)
         self.assertIn('消化内科', result['manual_review']['items'][0]['label'])
         self.assertTrue(result['manual_review']['items'][0]['reasons'])
+        self.assertEqual(result['manual_review']['items'][0]['reasons'], result['findings'][0]['review_reasons'])
 
     def test_tallies_do_not_change_business_verdict(self):
         for text in ('需人工：0', '不合理：8', '结论：不合理\n需人工：0'):
@@ -81,13 +83,17 @@ class SharedFloorTests(TestCase):
         result = audit_evidence_floor(text)
         self.assertEqual(len(result['findings']), 2)
         self.assertTrue(result['needs_manual'])
-        self.assertEqual(result['output'], text)
+        self.assertEqual(result['output'], text.replace('| 甲 |', '| 【需人工】甲 |').replace('| 乙 |', '| 【需人工】乙 |'))
+        self.assertNotIn('原因：', result['output'])
         self.assertEqual(len(result['manual_review']['items']), 2)
+        self.assertEqual([i['reasons'] for i in result['manual_review']['items']],
+                         [f['review_reasons'] for f in result['findings']])
 
-    def test_manual_report_paragraphs_remain_verbatim(self):
+    def test_manual_report_paragraphs_keep_prose_with_local_markers(self):
         text = '## 有效性\n1. 疗效：不合理。\n\n## 安全性\n2. 安全性：不合理。\n\n报告结束'
         result = audit_evidence_floor(text)
-        self.assertEqual(result['output'], text)
+        self.assertEqual(result['output'], text.replace('1. 疗效', '【需人工】1. 疗效').replace('2. 安全性', '【需人工】2. 安全性'))
+        self.assertNotIn('原因：', result['output'])
         self.assertTrue(result['needs_manual'])
         self.assertEqual(len(result['manual_review']['items']), 2)
         self.assertTrue(all(i['reasons'] for i in result['manual_review']['items']))
@@ -100,7 +106,20 @@ class SharedFloorTests(TestCase):
                 self.assertEqual(result['needs_manual'], manual)
                 self.assertEqual(len(result['findings']), 1)
                 self.assertEqual(bool(result['manual_review']['items']), manual)
-                self.assertEqual(result['output'], text)
+                self.assertEqual(result['output'], ('【需人工】' if manual else '') + text)
+                self.assertNotIn('原因：', result['output'])
+                self.assertEqual([i['reasons'] for i in result['manual_review']['items']],
+                                 [f['review_reasons'] for f in result['findings'] if f['gap_reasons']])
+
+    def test_unnumbered_original_text_claim_marks_whole_scoped_answer(self):
+        text = '提取结果\n原文：并不存在的原文。'
+        result = audit_evidence_floor(text, records=INPUT)
+        self.assertTrue(result['needs_manual'])
+        self.assertEqual(result['output'], '【需人工】' + text)
+        self.assertNotIn('原因：', result['output'])
+        self.assertEqual(len(result['findings']), 1)
+        self.assertTrue(result['findings'][0]['review_reasons'])
+        self.assertEqual(result['manual_review']['items'][0]['reasons'], result['findings'][0]['review_reasons'])
 
     def test_tally_lines_are_not_judgements(self):
         # A summary that only counts earlier results has nothing to cite and must not be marked manual.
@@ -498,7 +517,9 @@ class SummaryLineTests(unittest.TestCase):
         text = '总体结论：不合理\n\n1. 剂量：不合理\n理由：剂量过大。\n'
         audit = audit_evidence_floor(text, records={'rows': []})
         self.assertEqual(audit['findings'][0]['gap_reasons'], ['summary_unsupported'])
-        self.assertTrue(audit['output'].startswith('总体结论：不合理'))
+        self.assertTrue(audit['output'].startswith('【需人工】总体结论：不合理'))
         self.assertTrue(audit['manual_review']['items'])
-        self.assertIn('1. 剂量', audit['output'])
-        self.assertNotIn('【需人工】', audit['output'])
+        self.assertIn('【需人工】1. 剂量', audit['output'])
+        self.assertNotIn('原因：', audit['output'])
+        self.assertEqual([i['reasons'] for i in audit['manual_review']['items']],
+                         [f['review_reasons'] for f in audit['findings']])

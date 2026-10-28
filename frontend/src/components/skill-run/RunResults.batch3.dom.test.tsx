@@ -297,16 +297,35 @@ test('normal completed coverage is not displayed as an unchecked gap; remaining 
 });
 
 
-test('trial-style text audit in output_object preserves raw table and displays a manual footer',()=>{
+test('trial-style text audit keeps the manual marker in the first cell and reasons in the footer',()=>{
  const {RunResultRenderer}=require('./RunResultRenderer');
- const raw='| 方面 | 评价 |\n|---|---|\n| 安全性 | 不合理 |\n\n报告结束';
+ const raw='| 方面 | 评价 |\n|---|---|\n| 【需人工】安全性 | 不合理 |\n\n报告结束';
  const box=render(<RunResultRenderer detail={{run_id:'raw-report',runner_scope:'general',status:'success',events:[],analysis_result:{output:raw,
   output_object:{schema_version:'evidence_floor/v1',needs_manual:true,findings:[{conclusion:'安全性',verdict:'需人工',gap_reasons:['basis_missing'],review_reasons:['没有可核对的原文']}]} }}} />);
  const footer=box.getByRole('region',{name:'需人工核实'});
  const body=box.getByText(raw,{exact:true,normalizer:(s:string)=>s});
  assert.equal(body.textContent,raw);
+ assert.equal(body.textContent?.includes('原因：'),false);
+ assert.equal((box.container.textContent?.match(/【需人工】/g)||[]).length,1);
  assert.ok(body.compareDocumentPosition(footer)&Node.DOCUMENT_POSITION_FOLLOWING);
  assert.ok(footer.textContent?.includes('安全性'));
  assert.ok(footer.textContent?.includes('没有可核对的原文'));
  assert.ok(box.getByRole('heading',{name:/结果\s*待人工判断/}));
+});
+
+test('author sections use arranged prose while the marked output stays in the original record',()=>{
+ const {RunResultRenderer}=require('./RunResultRenderer');
+ const text='安全性：不合理';
+ const view:AuthorResultView={...result(),kind:'sections',conclusion:null,fields:[],reasons:[],notes:[],result_completion:undefined,
+  sections:[{key:'s1',title:'安全性',text,sources:[],unverified:true,cited:true}]};
+ const box=render(<RunResultRenderer detail={{run_id:'sections-report',runner_scope:'general',status:'success',events:[],result_view:view,
+  analysis_result:{output:'【需人工】'+text,evidence_floor:{schema_version:'evidence_floor/v1',needs_manual:true,
+   findings:[{conclusion:text,verdict:'需人工',gap_reasons:['basis_missing'],review_reasons:['没有可核对的原文']}]}}}} />);
+ const arranged=box.getByTestId('author-result');
+ assert.equal(within(arranged).getByText(text).textContent,text);
+ assert.equal(arranged.textContent?.includes('【需人工】'),false);
+ assert.equal(within(arranged).getAllByRole('region',{name:'需人工核实'}).length,1);
+ const original=box.getByTestId('original-record');
+ assert.equal(original.hasAttribute('open'),false);
+ assert.ok(within(original).getByText('【需人工】'+text));
 });

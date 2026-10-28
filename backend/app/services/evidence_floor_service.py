@@ -420,6 +420,17 @@ def _answer_floor(text, *, sources, run_id, rejected_claims=()):
                 rejected_citations=rejected, derived_from='text_answer')
 
 
+MANUAL_MARK = '【需人工】'
+
+
+def _mark_manual(section):
+    # Text consumers (chat, exports, batch reports) read output directly, so the
+    # downgraded item keeps a short marker in place; its reasons go to manual_review.
+    if _table_row(section.splitlines()[0]):
+        return re.sub(r'^(\s*\|\s*)', r'\1' + MANUAL_MARK, section)
+    return MANUAL_MARK + section
+
+
 def manual_review(findings):
     """A separate delivery section; never splice platform reasons into model prose."""
     return dict(title='需人工核实', items=[dict(label=f.get('conclusion') or '本次结果',
@@ -448,6 +459,8 @@ def audit_evidence_floor(text: str, *, version=None, records=None, sources=(), r
             continue
         finding = _check(section, config=config, records=records or {'rows': []}, sources=list(sources), run_id=run_id, rejected_claims=rejected_claims)
         findings.append(finding)
+        if finding['gap_reasons']:
+            patches.append((start, end, _mark_manual(section)))
     # A material extraction may have no numbering or judgement keywords. Its
     # explicit original-text claims still need the same two-origin check. An
     # existing source-only QA requirement retains its stricter answer floor.
@@ -456,6 +469,8 @@ def audit_evidence_floor(text: str, *, version=None, records=None, sources=(), r
         finding = _check(scoped, config=config, records=records or {'rows': []}, sources=list(sources),
                          run_id=run_id, rejected_claims=rejected_claims)
         findings.append(finding)
+        if finding['gap_reasons']:
+            patches.append((0, 0, MANUAL_MARK))
     supported = any(not f['gap_reasons'] for f in findings)
     manual = any(f['verdict'] == '需人工' for f in findings)
     negative = any(business_verdict(f['conclusion']) == '不合理' and not f['gap_reasons'] for f in findings)
@@ -468,6 +483,8 @@ def audit_evidence_floor(text: str, *, version=None, records=None, sources=(), r
         if derived and not gaps and (summary_notes or re.search(r'[:：]\s*合理(?:[（(].*)?\s*$', clean_line)):
             rewritten = re.sub(r'([:：])\s*.*$', r'\1' + derived + '（' + REASONS['summary_inconsistent'] + '）', clean_line)
             patches.append((start, start + len(line), rewritten))
+        elif gaps:
+            patches.append((start, start + len(line), _mark_manual(line)))
         findings.insert(0, dict(conclusion=rewritten, reason=rewritten, verdict='需人工' if gaps else '已核对依据',
             require='derived', basis=[], gap_reasons=gaps, review_reasons=[REASONS[g] for g in gaps],
             rejected_citations=[], derived_from='item_judgements', business_verdict=derived))
@@ -479,6 +496,8 @@ def audit_evidence_floor(text: str, *, version=None, records=None, sources=(), r
         finding = _answer_floor(scoped if _has_answer_content(scoped) else raw,
             sources=list(sources), run_id=run_id, rejected_claims=rejected_claims)
         findings.append(finding)
+        if finding['gap_reasons']:
+            patches = [(0, 0, MANUAL_MARK)]
     patches.sort()
     output = raw
     for start, end, replacement in reversed(patches):
