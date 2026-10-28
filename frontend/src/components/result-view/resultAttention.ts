@@ -9,6 +9,7 @@ const words: Record<string, string> = {
   '没查全的地方：有病历事实没对上原文': '部分病历内容没能对上原文，已查出的问题仍保留。',
   patient_record_unreferenced_mentions: '部分病历内容没能对上原文，已查出的问题仍保留。',
   '平台底线规则变化：缺少本次已核对依据的判断改为需人工。': '有些判断缺少核对过的依据，已列为待人工判断。',
+  consistency_review_incomplete: '结论没有完成二次核对，请药师核对。',
 };
 function plain(text: string): string {
   return words[text] || text.replace('病历事实部分未完整核对，需人工核实。', '部分病历内容还没核实清楚')

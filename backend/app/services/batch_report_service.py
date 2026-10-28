@@ -185,7 +185,8 @@ def generate_document(run_id, data, requirement):
                     except (ValueError, TypeError) as exc:
                         output = json.dumps(dict(error=str(exc)[:200]))
                     messages.append(dict(role='tool', tool_call_id=call['id'], content=output))
-    raise TimeoutError('report_round_limit')
+    # Keep the last tool result in the log so a round-limit failure can be diagnosed.
+    raise TimeoutError('report_round_limit: ' + str(messages[-1].get('content') or '')[:500])
 
 
 def run_report(run_id):
