@@ -228,7 +228,7 @@ class ChunkDraftTests(unittest.TestCase):
                 result, meta = super().call_structured_exact(**kwargs)
                 c = kwargs['context']
                 if c['object_type'] == 'part' and c['part']['prefix']=='a_b1_' and not c.get('previous_format_error'):
-                    result['subtotal']['terms']=[dict(ref='a_b1_fact')]
+                    sum_of_time(result)
                 return result, meta
         fake=RepairClient();args,progress=self.begin(self.create(),fake)
         result=self.run_job(args,progress,fake)
@@ -241,8 +241,7 @@ class ChunkDraftTests(unittest.TestCase):
         self.assertFalse(any(q['id'].startswith('validator_') for q in result['draft']['form']['questions']))
 
     def test_repeated_local_sum_error_is_a_retryable_failed_part(self):
-        def invalid(r):r['subtotal']['terms']=[dict(ref=r['inputs'][0]['id'])]
-        fake=ChunkClient(mutate=invalid);args,progress=self.begin(self.create(),fake)
+        fake=ChunkClient(mutate=sum_of_time);args,progress=self.begin(self.create(),fake)
         result=self.run_job(args,progress,fake)
         self.assertEqual(result['status'],'failed');self.assertEqual(progress['results'],{})
         self.assertEqual(len(progress['failed_parts']),2)
@@ -251,6 +250,14 @@ class ChunkDraftTests(unittest.TestCase):
             saved=forms.get_form(conn,form_draft_id=args['form_draft_id'],user_id=self.user)
         self.assertNotIn('decision',saved['form'])
         self.assertNotIn('questions',saved['form'])
+
+
+def sum_of_time(r):
+    """A sum over a time value is still invalid (yes/no terms now count their weight)."""
+    first=r['inputs'][0]
+    when=dict(id=first['id']+'_time',label='记录时间',instruction='填写记录时间',type='datetime',
+              meaning='记录完成时间',precision='minute',basis=first['basis'])
+    r['inputs'].append(when);r['subtotal']['terms']=[dict(ref=when['id'])]
 
 
 class ChunkContractTests(unittest.TestCase):

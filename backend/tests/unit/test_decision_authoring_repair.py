@@ -165,7 +165,8 @@ class FrozenReplayTests(TestCase):
             self.assertTrue(all(e['code']in ('gap','overlap')for e in checked['errors']),checked)
             self.assertLessEqual(len(questions),20)
             self.assertFalse(any(q.id.startswith(('missing_','validator_'))for q in questions))
-            self.assertGreaterEqual(retried,8)
+            # One original part only failed on weighted yes/no terms, which are now valid sums.
+            self.assertGreaterEqual(retried,7)
             self.assertEqual(len(f['parts']),11);self.assertEqual(f,before)
             print('OFFLINE_REPLAY',json.dumps(dict(before=f['baseline'],after=dict(inputs=len(raw['inputs']),calculations=len(raw['calculations']),checks=len(raw['checks']),validator_errors=len(checked['errors']),technical_errors=sum(e['code']not in ('gap','overlap')for e in checked['errors']),questions=len(questions)),retried_parts=retried),ensure_ascii=False))
 

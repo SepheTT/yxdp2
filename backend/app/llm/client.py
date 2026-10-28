@@ -5,6 +5,8 @@ import hashlib
 import json
 import re
 import time
+import types
+import typing
 from functools import lru_cache
 from typing import Any, Callable, Dict, List, Optional, Type
 
@@ -97,8 +99,10 @@ def _decode_stringified_containers(raw: Any, output_model: Any) -> Any:
         key = field.alias or name
         value = decoded.get(key)
         origin = getattr(field.annotation, "__origin__", field.annotation)
-        # Nested models (also when Optional) arrive as JSON object text the same way.
-        members = [origin, *getattr(field.annotation, "__args__", ())]
+        # A nested model (also Optional[Model]) arrives as JSON object text the same way.
+        # list[Model] keeps origin list and is decoded as a list.
+        kind = typing.get_origin(field.annotation)
+        members = list(typing.get_args(field.annotation)) if kind in (typing.Union, types.UnionType) else [field.annotation]
         if any(isinstance(m, type) and issubclass(m, BaseModel) for m in members):
             origin = dict
         if isinstance(value, str) and origin in (list, dict):
