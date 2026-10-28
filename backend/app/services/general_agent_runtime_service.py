@@ -778,6 +778,8 @@ def run_deep_agent(
 
     Returns dict with keys: output, artifacts, warnings, trace, sandbox_session_id.
     """
+    from app.services.decision_rules_lifecycle import declaration as decision_declaration
+    decision_declaration(version_meta or {})
     settings = get_settings()
     image = agent_policy.get("sandbox_image") or settings.sandbox_image
     max_steps = agent_policy.get("max_steps", 60)

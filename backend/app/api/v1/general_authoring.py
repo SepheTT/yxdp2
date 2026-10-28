@@ -266,6 +266,31 @@ def shape_confirm_endpoint(form_draft_id: UUID, payload: ShapeConfirmRequest, co
         raise HTTPException(status_code=422, detail='author_shape_invalid') from exc
 
 
+from app.schemas.authoring_form import SaveDecisionRequest, AnswerDecisionQuestionRequest, ConfirmDecisionRequest
+
+
+@router.put('/forms/{form_draft_id}/decision')
+def save_decision_endpoint(form_draft_id: UUID, payload: SaveDecisionRequest, conn=Depends(get_db),
+                           current_user: CurrentUser = Depends(require_role('member'))):
+    return _form_call(forms.save_decision, conn, current_user, form_draft_id=str(form_draft_id),
+        expected_revision=payload.expected_revision, decision=payload.decision, questions=payload.questions,
+        is_admin=current_user.role == 'admin')
+
+
+@router.put('/forms/{form_draft_id}/decision/questions/{question_id}')
+def answer_decision_endpoint(form_draft_id: UUID, question_id: str, payload: AnswerDecisionQuestionRequest, conn=Depends(get_db),
+                             current_user: CurrentUser = Depends(require_role('member'))):
+    return _form_call(forms.answer_decision_question, conn, current_user, form_draft_id=str(form_draft_id),
+        question_id=question_id, **payload.model_dump(), is_admin=current_user.role == 'admin')
+
+
+@router.post('/forms/{form_draft_id}/decision/confirm')
+def confirm_decision_endpoint(form_draft_id: UUID, payload: ConfirmDecisionRequest, conn=Depends(get_db),
+                              current_user: CurrentUser = Depends(require_role('member'))):
+    return _form_call(forms.confirm_decision, conn, current_user, form_draft_id=str(form_draft_id),
+        **payload.model_dump(), is_admin=current_user.role == 'admin')
+
+
 @router.post('/forms/{form_draft_id}/prepare')
 def prepare_form_endpoint(form_draft_id: UUID, payload: PrepareAuthoringFormRequest, conn=Depends(get_db),
                           current_user: CurrentUser = Depends(require_role('member'))):

@@ -2645,7 +2645,8 @@ def _create_general_version(
     from app.services.patient_record_publish_service import has_encounter_input
     from app.services.patient_record_result_contract import REPORT_FORMAT_NOTICE
     encounter_input = has_encounter_input({"input_schema": input_schema})
-    if encounter_input:
+    from app.services.decision_rules_lifecycle import declaration as decision_declaration
+    if encounter_input or decision_declaration({'output_schema': output_schema, 'skill_config': skill_config}):
         is_published = False
     if output_artifact_contract:
         output_schema["output_artifact_contract"] = output_artifact_contract

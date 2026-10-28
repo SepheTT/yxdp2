@@ -3791,6 +3791,8 @@ def run_tool_runtime_agent(
     global flag is off / the skill didn't declare it). Phase A only accepts it; the
     convergence gate + verifier that consume it land in A4.
     """
+    from app.services.decision_rules_lifecycle import declaration as decision_declaration
+    decision_declaration(version_meta or {})
     from app.services.check_runner.contract import declaration as runner_declaration
     if runner_declaration(version_meta) is not None:
         from app.services.check_runner import run_table_object, run_trial, resolve_trial, _host_object

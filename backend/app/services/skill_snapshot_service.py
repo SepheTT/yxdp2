@@ -170,6 +170,8 @@ def _create_version_snapshot(conn: Any, skill_id: str, version_id: str) -> dict:
     if not version:
         raise ValueError(f"Version {version_id} not found for skill {skill_id}")
 
+    from app.services.decision_rules_lifecycle import read_bundle_rules
+    read_bundle_rules(version)
     snapshot_dir = _version_snapshot_dir(skill_id, version_id)
     source_dir = snapshot_dir / "source"
     compiled_dir = snapshot_dir / "compiled"

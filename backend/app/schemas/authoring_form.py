@@ -6,6 +6,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field, TypeAdapter, model_serializer, model_validator
 from app.schemas.workflow_cards import WorkflowCards, Key
+from app.schemas.decision import Decision
 from app.schemas.author_shape import BatchReportRequirement, AuthorShape, ShapeConfirmation
 
 FormAssetRole = Literal['input_sample', 'output_sample', 'template', 'reference', 'script', 'readme']
@@ -79,6 +80,54 @@ class FormExternalOperation(BaseModel):
     operation_id: FileId
 
 
+class DecisionQuestion(BaseModel):
+    model_config = {'extra': 'forbid'}
+    id: str = Field(strict=True, min_length=1, max_length=128)
+    rule_id: str | None = Field(default=None, min_length=1, max_length=128)
+    path: str | None = Field(default=None, min_length=1, max_length=512)
+    question: str = Field(strict=True, min_length=1, max_length=4000)
+    quote: str = Field(strict=True, min_length=1, max_length=4000)
+    options: list[str] = Field(default_factory=list, max_length=30)
+    status: Literal['open', 'answered', 'skipped'] = 'open'
+    answer: str | None = Field(default=None, min_length=1, max_length=4000)
+
+    @model_validator(mode='after')
+    def validate_question(self):
+        if not (self.rule_id or self.path):
+            raise ValueError('请指明问题对应的规则或位置')
+        if (self.status == 'answered') != bool(self.answer and self.answer.strip()):
+            raise ValueError('已回答的问题需要填写答案；未回答的问题不能携带答案')
+        return self
+
+
+class DecisionConfirmation(BaseModel):
+    model_config = {'extra': 'forbid'}
+    rules_hash: str = Field(pattern=r'^[0-9a-f]{64}$')
+    questions_hash: str = Field(pattern=r'^[0-9a-f]{64}$')
+    confirmed_by: str = Field(min_length=1)
+    confirmed_at: str = Field(min_length=1)
+
+
+class SaveDecisionRequest(BaseModel):
+    model_config = {'extra': 'forbid'}
+    expected_revision: int = Field(ge=0, strict=True)
+    decision: Decision | None = None
+    questions: list[DecisionQuestion] = Field(default_factory=list, max_length=256)
+
+
+class AnswerDecisionQuestionRequest(BaseModel):
+    model_config = {'extra': 'forbid'}
+    expected_revision: int = Field(ge=0, strict=True)
+    status: Literal['answered', 'skipped']
+    answer: str | None = Field(default=None, min_length=1, max_length=4000)
+
+
+class ConfirmDecisionRequest(BaseModel):
+    model_config = {'extra': 'forbid'}
+    expected_revision: int = Field(ge=0, strict=True)
+    rules_hash: str = Field(pattern=r'^[0-9a-f]{64}$')
+
+
 class AuthoringFormInput(CommonFormInput):
     mode: Literal['ability'] = 'ability'
     processing: Literal['material', 'table', 'encounter', 'document'] = 'material'
@@ -93,9 +142,14 @@ class AuthoringFormInput(CommonFormInput):
     batch_report: BatchReportRequirement | None = None
     author_shape: AuthorShape | None = None
     author_shape_confirmation: ShapeConfirmation | None = None
+    decision: Decision | None = None
+    questions: list[DecisionQuestion] = Field(default_factory=list, max_length=256)
+    decision_confirmation: DecisionConfirmation | None = None
 
     @model_validator(mode='after')
     def validate_body(self):
+        if len({q.id for q in self.questions}) != len(self.questions):
+            raise ValueError('规则问题编号不能重复')
         if self.body is not None:
             if '\x00' in self.body:
                 raise ValueError('form_text_invalid_character')
@@ -117,6 +171,14 @@ class AuthoringFormInput(CommonFormInput):
         for key in ('author_shape', 'author_shape_confirmation', 'batch_report'):
             if getattr(self, key) is None:
                 data.pop(key, None)
+        if self.decision is None:
+            data.pop('decision', None)
+        else:
+            data['decision'] = self.decision.model_dump(mode='json', by_alias=True, exclude_none=True)
+        if not self.questions:
+            data.pop('questions', None)
+        if self.decision_confirmation is None:
+            data.pop('decision_confirmation', None)
         return data
 
 

@@ -1782,6 +1782,8 @@ def run_skill_sync(
         skill_row = fetch_one(conn, "SELECT status, archived_at FROM skills WHERE skill_id = %s", (skill_id,))
         _assert_skill_active_published(skill_row)
     version = _enrich_version_with_skill_metadata(conn, version, skill_id=skill_id)
+    from app.services.decision_rules_lifecycle import declaration as decision_declaration
+    decision_declaration(version)
     if effective_run_purpose == "studio_eval":
         from app.services.material_blocks.templates import assert_template_selection
         assert_template_selection(loads_json(version.get("skill_config_json"), {}) or {}, privileged=is_admin)

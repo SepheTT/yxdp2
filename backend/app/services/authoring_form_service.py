@@ -9,6 +9,7 @@ from psycopg.types.json import Jsonb
 from app.core.database import fetch_all, fetch_one, loads_json
 from app.core.knowledge_reference_policy import is_reference_document
 from app.schemas.authoring_form import AuthoringForm, AuthoringFormInput, parse_form
+from app.schemas.decision import Decision
 from app.services.library_file_service import get_file_or_raise
 
 FORM_SCHEMA_VERSION = 'authoring_form_v1'
@@ -37,7 +38,14 @@ def _project(row: dict, *, detail: bool = True) -> dict:
         # Only what the page needs to show the single-prose editor; the anchor stays host-owned.
         result['preserved_runtime'] = {k: deepcopy(preserved.get(k)) for k in ('runtime_mode', 'files')}
     if detail:
-        result['form'] = parse_form(row['form_json']).model_dump()
+        form = parse_form(row['form_json'])
+        result['form'] = form.model_dump()
+        if isinstance(form, AuthoringFormInput):
+            from app.services.decision_rules_lifecycle import validation, confirmation_valid
+            from app.services.decision_rules import rules_hash
+            result['decision_validation'] = validation(form)
+            result['decision_hash'] = rules_hash(form.decision) if form.decision else None
+            result['decision_confirmed'] = confirmation_valid(form)
         result['workflow_return_contexts'] = (row.get('generation_json') or {}).get('workflow_return_contexts', {})
         # The assistant's last look and the author's choices travel with the draft, so a reload keeps them.
         result['assist'] = deepcopy(row.get('assist_json') or {})
@@ -84,6 +92,8 @@ def create_form(conn, *, create_request_id: str, form: AuthoringForm, user_id: s
         # First write wins; retries return the current saved input even after
         # edits, or loss of access to an old file. Never overwrite on POST retry.
         return _project(existing)
+    if isinstance(form, AuthoringFormInput):
+        form = form.model_copy(update={'decision_confirmation': None})
     validate_file_references(conn, form, user_id=user_id, is_admin=is_admin)
     row = fetch_one(conn, '''INSERT INTO authoring_form_drafts
         (form_draft_id,owner_user_id,create_request_id,schema_version,form_json)
@@ -150,7 +160,8 @@ def reopen_version_form(conn, *, skill_id: str, version_id: str, create_request_
     applied = [g for g in (row.get('generation_json') or {}).get('generations', []) if g.get('started') and not g.get('failed')]
     latest = max(applied, key=lambda g: g['source_revision']) if applied else generation
     latest_result = _result(conn, latest, user_id=row['owner_user_id'], is_admin=is_admin)
-    if row['owner_user_id'] == user_id and row['state'] != 'archived' and (not latest_result or latest_result['version_id'] == version_id):
+    from app.services.decision_rules_lifecycle import declaration
+    if not (version.get('snapshot_digest') and declaration(version)) and row['owner_user_id'] == user_id and row['state'] != 'archived' and (not latest_result or latest_result['version_id'] == version_id):
         # Includes editing/generated work that has not yet produced a new version.
         return get_form(conn, form_draft_id=source['form_draft_id'], user_id=user_id, is_admin=is_admin)
     # A different owner or an advanced/archived form needs a private revision.
@@ -169,6 +180,10 @@ def reopen_version_form(conn, *, skill_id: str, version_id: str, create_request_
     # This copied generation is a baseline anchor, not executable current work.
     # Resolve it through the admin-aware exact-session revise lookup even when
     # the original generation created the skill under a different user.
+    from app.services.decision_rules_lifecycle import declaration, read_version_rules
+    if declaration(version):
+        snapshot = snapshot.model_copy(update={'decision': Decision.model_validate(
+            read_version_rules(conn, skill_id=skill_id, version_id=version_id)), 'decision_confirmation': None})
     anchor['base'] = {k: exact[k] for k in ('skill_id', 'version_id')}
     anchor['started'] = True
     anchor.pop('preview_run_id', None)
@@ -222,6 +237,11 @@ def _reopen_preserved(conn, *, skill: dict, version: dict, create_request_id: st
     _, body = split_prose(str(version.get('logic_notes') or ''))
     form = AuthoringFormInput(name=str(skill.get('skill_name') or '未命名能力')[:200], body=body,
                               basis_file_ids=bound_basis_file_ids(conn, skill_id))
+    from app.services.decision_rules_lifecycle import declaration, read_version_rules
+    if declaration(version):
+        proof = (meta.get('form_source') or {}).get('decision_authoring') or {}
+        form = AuthoringFormInput.model_validate({**form.model_dump(), 'decision': read_version_rules(conn, skill_id=skill_id, version_id=version_id),
+            'questions': proof.get('questions', []), 'decision_confirmation': None})
     from app.services.authoring_bundle_asset_service import CONTROL_FILES, asset_summary
     # The kept version's frozen files, so the first edit can delete or replace one by exact target.
     files = [{k: f[k] for k in ('asset_ref', 'path', 'sha256', 'size_bytes')} for f in
@@ -254,8 +274,8 @@ def list_forms(conn, *, user_id: str, page: int = 1, page_size: int = 20) -> dic
 
 
 def update_form(conn, *, form_draft_id: str, expected_revision: int, form: AuthoringForm,
-                user_id: str, is_admin: bool = False, preview_run_id: str | None = None) -> dict:
-    current = _owned(conn, form_draft_id, user_id)
+                user_id: str, is_admin: bool = False, preview_run_id: str | None = None, _decision_confirmation=None) -> dict:
+    current = _owned(conn, form_draft_id, user_id, for_update=True)
     if current['revision'] != expected_revision:
         raise AuthoringFormError('form_revision_conflict', 409)
     if current['state'] == 'archived':
@@ -264,6 +284,15 @@ def update_form(conn, *, form_draft_id: str, expected_revision: int, form: Autho
         raise AuthoringFormError('form_mode_change_requires_new_form', 409)
     if preview_run_id is not None:
         return _attach_preview(conn, current, form=form, run_id=preview_run_id, user_id=user_id, expected_revision=expected_revision)
+    if isinstance(form, AuthoringFormInput):
+        from app.services.decision_rules_lifecycle import questions_hash
+        from app.services.decision_rules import rules_hash
+        old = parse_form(current['form_json'])
+        same = (isinstance(old, AuthoringFormInput)
+            and (rules_hash(old.decision) if old.decision else None) == (rules_hash(form.decision) if form.decision else None)
+            and questions_hash(old.questions) == questions_hash(form.questions))
+        # Public full-form PUT cannot manufacture an author confirmation.
+        form = form.model_copy(update={'decision_confirmation': _decision_confirmation or (old.decision_confirmation if same else None)})
     validate_file_references(conn, form, user_id=user_id, is_admin=is_admin)
     row = fetch_one(conn, '''UPDATE authoring_form_drafts
         SET form_json=%s, revision=revision+1, state='editing', updated_at=now()
@@ -271,6 +300,13 @@ def update_form(conn, *, form_draft_id: str, expected_revision: int, form: Autho
         RETURNING *''', (Jsonb(form.model_dump()), form_draft_id, user_id, expected_revision))
     if row is None:
         raise AuthoringFormError('form_revision_conflict', 409)
+    assist = deepcopy(current.get('assist_json') or {})
+    for trial_round in assist.get('trial_rounds', []):
+        for run in trial_round.get('runs', []):
+            run['stale'] = True
+    if assist:
+        conn.execute('UPDATE authoring_form_drafts SET assist_json=%s WHERE form_draft_id=%s', (Jsonb(assist), form_draft_id))
+        row['assist_json'] = assist
     conn.commit()  # PG revision is authoritative before invalidating temporary results.
     invalidate_analyses(user_id=user_id, form_draft_id=form_draft_id, revision=row['revision'])
     # Preserve the old host generation anchor for recovery of in-flight apply;
@@ -337,3 +373,52 @@ def _attach_preview(conn, current, *, form, run_id, user_id, expected_revision):
     conn.execute('UPDATE authoring_form_drafts SET generation_json=%s WHERE form_draft_id=%s AND owner_user_id=%s',
                  (Jsonb(data), current['form_draft_id'], user_id))
     return _project({**current, 'generation_json': data})
+
+
+def _decision_form(conn, form_draft_id, user_id, expected_revision):
+    row = _owned(conn, form_draft_id, user_id, for_update=True)
+    if row['revision'] != expected_revision or row['state'] == 'archived':
+        raise AuthoringFormError('form_revision_conflict', 409)
+    form = parse_form(row['form_json'])
+    if not isinstance(form, AuthoringFormInput):
+        raise AuthoringFormError('流程请在对应步骤中修改评分规则')
+    return form
+
+
+def save_decision(conn, *, form_draft_id, user_id, expected_revision, decision, questions, is_admin=False):
+    form = _decision_form(conn, form_draft_id, user_id, expected_revision)
+    form = AuthoringFormInput.model_validate({**form.model_dump(), 'decision': decision.model_dump(by_alias=True, exclude_none=True) if decision else None,
+        'questions': [q.model_dump() for q in questions]})
+    return update_form(conn, form_draft_id=form_draft_id, expected_revision=expected_revision,
+                       form=form, user_id=user_id, is_admin=is_admin)
+
+
+def answer_decision_question(conn, *, form_draft_id, question_id, user_id, expected_revision, status, answer=None, is_admin=False):
+    from app.schemas.authoring_form import DecisionQuestion
+    form = _decision_form(conn, form_draft_id, user_id, expected_revision)
+    question = next((q for q in form.questions if q.id == question_id), None)
+    if question is None:
+        raise AuthoringFormError('找不到这个规则问题', 404)
+    try:
+        updated = DecisionQuestion.model_validate({**question.model_dump(), 'status': status, 'answer': answer})
+    except ValueError as exc:
+        raise AuthoringFormError('请填写答案；跳过问题时请清空答案') from exc
+    form = form.model_copy(update={'questions': [updated if q.id == question_id else q for q in form.questions]})
+    return update_form(conn, form_draft_id=form_draft_id, expected_revision=expected_revision, form=form, user_id=user_id, is_admin=is_admin)
+
+
+def confirm_decision(conn, *, form_draft_id, user_id, expected_revision, rules_hash, is_admin=False):
+    from app.schemas.authoring_form import DecisionConfirmation
+    from app.services.decision_rules_lifecycle import validation, questions_hash
+    from app.services.decision_rules import rules_hash as current_hash
+    from app.core.database import utc_now_iso
+    form = _decision_form(conn, form_draft_id, user_id, expected_revision)
+    checked = validation(form)
+    if not form.decision or not checked['valid'] or any(q.status != 'answered' for q in form.questions):
+        raise AuthoringFormError('请先修正评分规则并回答所有问题', detail=dict(message='请先修正评分规则并回答所有问题', **checked))
+    if rules_hash != current_hash(form.decision):
+        raise AuthoringFormError('评分规则已改变，请重新核对', 409)
+    confirmation = DecisionConfirmation(rules_hash=rules_hash, questions_hash=questions_hash(form.questions),
+        confirmed_by=user_id, confirmed_at=utc_now_iso())
+    return update_form(conn, form_draft_id=form_draft_id, expected_revision=expected_revision, form=form,
+                       user_id=user_id, is_admin=is_admin, _decision_confirmation=confirmation)

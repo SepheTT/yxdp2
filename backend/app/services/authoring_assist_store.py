@@ -137,9 +137,15 @@ def save_trial_rounds(conn, *, form_draft_id, user_id, rounds, is_admin=False) -
                     # A run already on record stays on the version it ran on.
                     if known[run['run_id']] != item['version_id']:
                         raise forms.AuthoringFormError('assist_trial_invalid', 422)
-                else:
-                    trial = draft_trial_row(conn, row, run['run_id'], user_id=user_id, is_admin=is_admin)
-                    if str(trial['skill_version_id']) != item['version_id']:
-                        raise forms.AuthoringFormError('assist_trial_invalid', 422)
+                # Always bind on the server, including re-confirmation of a known run.
+                trial = draft_trial_row(conn, row, run['run_id'], user_id=user_id, is_admin=is_admin)
+                if str(trial['skill_version_id']) != item['version_id']:
+                    raise forms.AuthoringFormError('assist_trial_invalid', 422)
+                from app.services.decision_rules_lifecycle import declaration
+                version = fetch_one(conn, 'SELECT output_schema_json,skill_config_json FROM skill_versions WHERE skill_version_id=%s', (item['version_id'],))
+                rule = declaration(version or {})
+                if rule:
+                    run['rules_hash'] = rule['sha256']
+                    run['stale'] = False
         assist['trial_rounds'] = clean
     return _update(conn, form_draft_id, user_id, change)
