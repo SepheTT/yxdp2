@@ -163,7 +163,7 @@ class AccumulatorReviewTests(unittest.TestCase):
         item = acc.item_rows[('o1', 'c1')]
         self.assertEqual((item['conclusion_code'], item['proposed_conclusion_code']), ('manual_required', 'no_concern'))
         self.assertIn('rule_inconsistent', item['gap_reasons'])
-        self.assertEqual(acc.item_correction_pending, {('o1', 'c1')})
+        self.assertEqual(acc.item_correction_pending, {('o1', 'c1'): ['rule_inconsistent']})
         [row] = acc.item_correction_rows()
         self.assertEqual(row['code'], 'rule_inconsistent')
         self.assertEqual(row['gaps'][0]['rule_quote'], RULE)
