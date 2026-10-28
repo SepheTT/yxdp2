@@ -459,3 +459,57 @@ npx tsx src/lib/decision-authoring-api.test.ts
 npx tsx src/components/skill-studio/authoring-v3/ShapeConfirm.dom.test.tsx
 npx tsc --noEmit
 ```
+
+## PR4b 交付说明
+
+### 完成条件与范围
+
+- 基于 `origin/main 913f4e2c0`，分支 `feat/decision-rules-trial-ui`。Now：画面 5 的上次实际材料带入、画面 6 的逐项试跑核对、画面 7 的对照例子，以及大白话展示函数去重。没有创建业务 skill；复用 PR1 执行器、PR3 签封结果/事实快照、现有试跑轮次与例子存储。没有新运行时、数据库迁移、后台服务、模型路由或全局测试入口改动。
+- 完成条件：作者能核对当前精确版本的实际材料，记录逐项反馈并定位规则，保存宿主接受的事实与作者结论；规则变化后用旧事实确定性计算，所有结论/分数差异须确认，输入定义不兼容须重新试跑；当前试跑确认与例子一致共同满足既有发布门禁。普通无规则能力沿用原有整份对错、诊断、例子与发布路径。
+- 观察到的接线缺口：原第四步只有整份对错；PR3 已有无模型重算但没有作者界面/API；例子门禁只比较等级；创建界面与结果界面各有一份条件文字函数；运行的 `inputs_json` 是材料快照而非前端试跑请求格式。分别在第四步、薄 API、共享一致性判定、共享 presenter 和原请求恢复处关闭这些缺口。
+
+### 界面与退场清单
+
+| 画面 | 交付 |
+| --- | --- |
+| 5 试算 | 默认收起并保留示例数据标注；有兼容的成功试跑才显示“使用上次试跑的数据（对象名）”。带入宿主接受的状态和值，明示没有重新读材料；输入定义不兼容时不带入。手工改值后切换为手工填写标注，规则变化清除旧试算结果。 |
+| 6 试跑核对 | 主体复用 `DecisionResultView`；规则技能撤下原整份“对/不对”与重复正文。正式结论采用宿主值；待人工时列已确认分数、待核原因；减分型规则额外提供已确认扣分/暂得分小计，未知继续阻断正式等级。时间卡列具体起止名称和含义、时刻、相隔、标准。每个检查项/评分项只有“查看原文 / 有问题”；正常检查项折叠计数，原文沿用既有出处侧栏。 |
+| 6 反馈与确认 | “有问题”打开真实弹窗，四项不预选：原文取错了 / 判断标准不对 / 漏了内容 / 其他；“正确的应该是”可不填。先保存反馈；标准问题再跳③，清除搜索筛选，展开并定位对应规则。其他反馈留在本次试跑，可展开查看。失败保留选择和原话。底部独立提供“保存为对照例子”与“核对完成”；保存例子默认当前结论，可改等级/建议及关键分数。 |
+| 7 对照例子 | 放在既有④内，进入页面、revision/规则哈希变化和例子保存后自动确定性计算，不调用模型。明示使用旧材料内容，没有重新读材料；默认只展开结论或分数变化，包含“等级没变，分数变了”；给出原先认定→现在、变更原因和规则定位/确认改用按钮。结果没变折叠计数；输入定义变化或无有效快照显示需重跑数量，沿用原试跑启动、版本生成和轮次记录。 |
+
+- `decision-rules/presentation.ts` 保留两边所有被使用的展示/查找/替换函数；条件、选项、布尔值、范围文字统一。相邻同一分数范围显示“60 分及以上、不足 70 分，且没有替代药”。删除 `authoring-v3/decision-presenter.ts`，原展示单测迁入共享 `presentation.test.ts`。
+- 暂得分是宿主生成的展示小计：只累计已确认的非负扣分/次数，处理规则已有上限；不把未核清次数当总次数，不回填正式 `calculations` 或正式等级。无法解释为此类减分的小计时保留原有已确认部分和待核原因，不猜一个分数。
+
+### 接口、版本与持久化
+
+前缀：`POST /api/v1/general-authoring/forms/{form_draft_id}/decision`。全部带 `expected_revision` 与 `version_id`；按当前作者锁定草稿并核对最新已生成版本，旧 revision/版本 409。试跑读取沿用本人/管理员及病历访问检查，修改与例子绑定草稿自己的试跑。
+
+| 后缀 | 行为 |
+| --- | --- |
+| `/trial-data` | 返回最近一次兼容的成功、宿主签封试跑的对象名、接受事实与状态；没有则 `trial=null`。只读。 |
+| `/trials/{run_id}/review` | `action=feedback` 写入逐项 `annotations`（规则 id、选择、说明、时间），撤销该次核对；即使来源核验降级，也允许反馈。“核对完成”用 `action=complete`，必须通过当前规则哈希、精确版本指纹、实际材料、来源核验与 PR3 签封证明检查；写 `verdict=right / rules_hash / stale=false / reviewed_at / reviewed_revision`。 |
+| `/trials/{run_id}/example` | 只从保存的运行读取材料输入和宿主事实快照，客户端不能提交/替换事实；接受作者结论与可选有限数值关键分数。复用 `authoring_examples_service.save_example`，同材料替换原例子。 |
+| `/examples/recompute` | 重新验证源运行签封、事实快照与访问权限，调用 PR3 `recompute_example`。返回差异、原先认定的数值、原因、相关规则及兼容性；比较响应不下发原始事实快照。 |
+| `/examples/{example_id}/accept` | 另带 `expected_rules_hash`；服务器再次计算，不能接受客户端自报的结果。更新作者认定的结论/分数与接受规则哈希，保留原始事实快照和来源运行。不能重新计算的例子拒绝直接确认。 |
+
+- 无新表：逐项反馈与作者核对写在 `authoring_form_drafts.assist_json.trial_rounds`；普通轮次保存保留这些服务器字段。例子的接受事实、认定数值及可恢复的原试跑请求保存在现有 `expected_json`，来源运行不改写。
+- 重跑恢复优先使用运行保存的 `general_input`；文字/文件试跑从原轮次恢复请求并与运行的正文、文件快照核对。重开草稿时可查本人旧草稿轮次；不将整个材料快照误当请求输入。
+- 发布门禁与界面复用同一重算/快照核验函数。结论相同但分数变化、新增/删除计算项仍阻断；作者确认改用后按新认定结果检查。当前精确版本实际材料试跑仍须独立“核对完成”，病历类管理员门禁沿用既有机制。
+
+### 改动文件
+
+- 前端新增：`components/skill-studio/authoring-v3/{DecisionTrialReview.tsx,DecisionExamples.tsx,DecisionTrial.dom.test.tsx}`、`components/decision-rules/presentation.test.ts`。
+- 前端接入：`components/skill-studio/authoring-v3/{DecisionRules.tsx,FormPage.tsx,TrialCompare.tsx,TrialRounds.tsx}`、`components/decision-rules/{presentation.ts,types.ts,DecisionResultView.tsx,DecisionResults.dom.test.tsx}`、`lib/{api.ts,decision-authoring-api.test.ts}`、`package.json`；删除重复 `authoring-v3/decision-presenter.ts`。
+- 后端新增：`services/decision_trial_authoring_service.py`、`tests/unit/test_decision_trial_authoring.py`。
+- 后端接入：`api/v1/general_authoring.py`、`schemas/decision_authoring.py`、`services/{authoring_assist_store,authoring_examples_service,authoring_trial_diagnose_service,decision_rules_lifecycle,decision_runtime_service,decision_result_presentation}.py`。
+- 本计划文件追加本交付说明。
+
+### 验证与边界
+
+- `npm run test:authoring-forms`：**278 项通过**；`npm run test:result-visibility`：**178 项通过**；均无跳过。包括新增第四步 DOM 9 项、共享 presenter 单测 3 项、增加的 API 版本参数用例；原普通能力整份对错、对照例子、试跑发布回归继续通过。两套间的 FormPage 有重复，不作为去重用例总数。
+- `npx tsc --noEmit --incremental false`、`git diff --check` 通过。新 DOM 测试加入 `test:authoring-forms`，共享 presenter 测试加入 `test:result-visibility`；`package.json` 用 Node 读写 JSON 并保留 2 空格缩进。
+- 后端 **147 项通过**，模块：`test_decision_trial_authoring` 10、`test_decision_rules` 66、`test_decision_runtime` 17、`test_decision_rules_lifecycle` 7、`test_decision_rules_lifecycle_pg` 7、`test_decision_authoring` 12、`test_authoring_examples_pg` 2、`test_authoring_assist_store_pg` 4、`test_authoring_form_service` 14、`test_decision_results` 8。新增真实隔离 PG/HTTP 测试覆盖核对证明、反馈与确认分开、来源核验降级仍可反馈、宿主快照保存、分数/等级差异、输入定义变化、确认改用、门禁放行/阻断、revision/版本/作者校验、访问撤销/快照篡改、新增计算项以及扣分小计保留正式未知。
+- 后端使用指定主工作区虚拟环境与本 worktree `PYTHONPATH`、`PYTHONPYCACHEPREFIX=/tmp/pycache-r4b`，通过已有 `TEST_PG_DSN` 指向独立 `rules4b_test`；PG 模块逐进程串行，沿用隔离测试基建，无全局入口修改。全部材料为合成，模型为 fake/不调用模型。没有读取 `.env` 或密钥文件，没有改变模型/供应商路由。
+- Later：真实材料和浏览器视觉验收、实际模型提取质量验收。本次 DOM/隔离 PG 通过不等于真实材料端到端验收。
+- 已知数据限制：旧例子若源运行/事实快照已失效则不能直接确认；原请求也不可恢复时明确要求在上方重新选择材料试跑并保存，不静默跳过。输入含义变化需要真正重新读材料；重新试跑后仍须作者保存新的认定结果。原 PR3 不支持的表格批量规则路径没有在本 PR 扩展。
+- Not needed：新基础设施、模型评测、业务规则变更、check_runner 扩展、生产数据修复、部署。未 commit/push/merge；`frontend/node_modules` 链接未跟踪。

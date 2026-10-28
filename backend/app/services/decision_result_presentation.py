@@ -81,3 +81,51 @@ def batch_rules(conn, parent_run_id, rows, *, required=False):
         if required:
             raise ResultViewError('decision_rules_unavailable', 409) from exc
         return None
+
+
+def confirmed_score_summary(rules, result):
+    """A subtotal of confirmed deductions, never a substitute for the executor's conclusion.
+
+    Only monotone nonnegative deduction sums can use a known occurrence count when
+    some occurrences remain unknown. Other unknown operands remain uncounted.
+    """
+    from decimal import Decimal
+    if result['conclusion']['id'] != 'manual':
+        return None
+    nodes = {n['id']: n for n in rules['calculations']}
+    def known(ref, seen=()):
+        value = result['calculations'].get(ref)
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            return Decimal(str(value))
+        if ref.endswith('.hit_count'):
+            count = result['checks'].get(ref[:-10], {}).get('hit_count')
+            return Decimal(count) if isinstance(count, int) else None
+        n = nodes.get(ref)
+        if not n or n['op'] != 'sum' or ref in seen or n.get('init', 0) < 0 or any(t.get('weight', 1) < 0 for t in n['terms']):
+            return None
+        total = Decimal(str(n.get('init', 0)))
+        for term in n['terms']:
+            v = known(term['ref'], (*seen, ref)) if 'ref' in term else Decimal(str(term['literal']))
+            if v is not None:
+                if v < 0:
+                    return None
+                total += v * Decimal(str(term.get('weight', 1)))
+        if n.get('max') is not None:
+            total = min(total, Decimal(str(n['max'])))
+        return total
+    for n in reversed(rules['calculations']):
+        if n['op'] != 'sum' or n.get('init', 0) <= 0 or not n['terms'] or any(t.get('weight', 1) > 0 for t in n['terms']):
+            continue
+        deduction = Decimal(0)
+        for term in n['terms']:
+            v = known(term['ref']) if 'ref' in term else Decimal(str(term['literal']))
+            if v is not None and v >= 0:
+                deduction -= v * Decimal(str(term.get('weight', 1)))
+        provisional = Decimal(str(n['init'])) - deduction
+        if n.get('min') is not None:
+            provisional = max(provisional, Decimal(str(n['min'])))
+        if n.get('max') is not None:
+            provisional = min(provisional, Decimal(str(n['max'])))
+        return dict(confirmed_deductions=float(deduction), provisional_score=float(provisional),
+                    label=n['label'], message='另有内容尚未核清，可能影响等级，暂不能评定。')
+    return None

@@ -34,3 +34,18 @@ test('a revision conflict is surfaced without retrying or mutating the author in
   try {await assert.rejects(proposeDecisionChange('d',3,'safety',text),(error:unknown)=>error instanceof ApiRequestError && error.status===409);assert.equal(count,1);assert.equal(text,'  缺资料待人工判断  ');}
   finally{globalThis.fetch=original;}
 });
+
+test('rule review, snapshots and comparisons carry the revision/version and encode IDs',async()=>{
+  const {getDecisionTrialData,reviewDecisionTrial,saveDecisionExample,recomputeDecisionExamples,acceptDecisionExample}=await import('./api');
+  const original=globalThis.fetch,calls:{url:string;init:RequestInit}[]=[];
+  globalThis.fetch=async(url,init={})=>{calls.push({url:String(url),init});return new Response(JSON.stringify({success:true,data:{}}),{status:200,headers:{'content-type':'application/json'}});};
+  const context={expected_revision:4,version_id:'version-1'};
+  try{
+    await getDecisionTrialData('a/b',context);await reviewDecisionTrial('a/b','r/1',{...context,action:'complete'});
+    await reviewDecisionTrial('a/b','r/1',{...context,action:'feedback',rule_id:'score',kind:'standard',text:'标准不对'});
+    await saveDecisionExample('a/b','r/1',{...context,label:'材料',conclusion:'甲级',calculations:{score:94}});
+    await recomputeDecisionExamples('a/b',context);await acceptDecisionExample('a/b','e/1',{...context,expected_rules_hash:'a'.repeat(64)});
+    assert.equal(calls.length,6);for(const call of calls){const body=JSON.parse(String(call.init.body));assert.equal(body.expected_revision,4);assert.equal(body.version_id,'version-1');assert.equal(call.init.method,'POST');assert.ok(call.url.includes('/forms/a%2Fb/decision/'));}
+    assert.ok(calls[1].url.endsWith('/trials/r%2F1/review'));assert.ok(calls[3].url.endsWith('/trials/r%2F1/example'));assert.ok(calls[5].url.endsWith('/examples/e%2F1/accept'));
+  }finally{globalThis.fetch=original;}
+});
