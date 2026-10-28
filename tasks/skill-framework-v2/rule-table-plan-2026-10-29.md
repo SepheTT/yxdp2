@@ -459,3 +459,105 @@ npx tsx src/lib/decision-authoring-api.test.ts
 npx tsx src/components/skill-studio/authoring-v3/ShapeConfirm.dom.test.tsx
 npx tsc --noEmit
 ```
+
+## 分块起草交付说明
+
+### 目标、边界与接线
+
+- 关闭的因果链：整份规则输出超过预算/单次长调用超时 → 改为小大纲、按条目分部分、宿主拼装；HTTP 不再等待模型输出。复用 PR1 schema/validator、PR2 `save_decision` 的 revision CAS、创建助手精确路由和逐次审计。没有新增业务 skill、runtime、数据库表、队列或服务，没有改全局模型策略/测试入口。
+- 已读 `AGENTS.md` Required 标准、当前开发指南、`SKILL_CREATION_PROTOCOL.md` 与能力事实源索引。此次是用户明确授权的通用创建助手实现，不创建、迁移或接线具体 skill，具体 skill 库存/临床硬判定义 N/A；所需资料资产从指定本地文件读取并经现行 ACL/解析内容 owner 核实。实现范围就是本次用户列明的分块和后台方案。
+- 退场：HTTP 内同步整稿起草已被替换。`DraftOutput` 仍登记并做请求构造回归，但产品起草入口不再调用它。identify 仍走原单次结构化调用（失败沿用一次格式重试）；change 改为只输出目标节点 `ChangeOutput.node`，宿主把节点合回全份规则，不再要求模型复制整份规则。客户端 proposal 响应仍是原来的完整可确认对照。
+
+### 分块、拼装与证据
+
+- 大纲 `OutlineOutput`：原章节/维度名、互不包含且不占用 `global_` 的前缀、满分、逐条名称、原文起止行及短引文；全局使用者输入、总分配置、结论表、转人工条件和全局问题。大纲调用只传一次带行号正文，不重复附整份正文。
+- 表格单元格内换行规范为空格，保持每个物理表行一个源行。大纲每条的范围必须在所选快照内且引文能逐字定位；不会按字符硬截断标准。部分的源文由这些定位切片组成。
+- 每次最多 **3 个条目或合计 1800 字原文**，先达到者触发再拆。保留原维度归属，分配独立子部分前缀。若单个条目的源文范围仍超过 1800 字，明确拒绝并要求大纲进一步列为独立检查项，不静默丢字或截断分档。
+- 部分 `PartOutput`：逐条名称、inputs/calculations/checks、该部分 subtotal、问题。宿主检查条目清单、至少逐条有输入或检查、全部 id 前缀/唯一性、引用仅限本部分或大纲声明的全局输入、逐节点原文引文、问题指向实际节点。只传概览与本部分源文，不带其他部分源文/结果，不重复附本部分源文。
+- 宿主合并所有成功部分，按原章节汇总小计并保留章节上限，生成总分 sum 的 terms 引用章节小计；结论、全局输入和转人工来自大纲。扣分规则由小计负权重加到原始分，不能由平台猜业务阈值。跑 PR1 validator，复用其错误转问题、缺资料/时间问题合并。机械错误仍可作为未确认草稿保存。
+- 单次输出：大纲 **4000** token、每部分 **6000**、局部修改 **6000**；沿用精确 `general_capability_authoring_v1` 路由。传输超时上限 **180 秒**、该路径不叠加 provider transport retry；仍保留创建助手一次格式重试，每次真实请求均审计，避免原来的多层重试耗时。
+- 不扩展 PR1 执行语义。原 validator 上限仍是输入含子字段 64、条件行 256；大标准超过上限会形成待确认问题，不假称可发布。指南中的比值公式不在现有有限算子能力内，提示词要求明确提问并保留人工输入，不得伪造离散评分替代公式。标准总字数上限仍为 24000。
+
+### 后台机制与恢复
+
+- 复用 `general_task_service._EXECUTOR`（现有创建/试跑调用的通用任务线程池模式），提交 `_background_draft`，后台另取 `get_conn()` 连接。相比新增 arq 任务，它无需增加 worker 部署/任务注册和 Redis 依赖，最贴近现有创建助手服务；不另建线程池。
+- `assist.decision_draft` 保存标准快照、大纲、部分计划和逐部分结果，以及 `stage=outline/parts`、`done/total`、当前部分序号/名称、失败部分列表、request_id、revision、updated_at。请求持表单行锁领取任务，活跃任务防重；各阶段写入刷新进度时间，避免拿总耗时600秒误判长任务。
+- 重试须同一 revision、来源和作者标准输入；复用冻结原文与大纲，跳过已完成部分。显式新起草可替换旧任务；每个检查点同时核对 request_id 与 revision，旧结果不能覆盖新编辑。
+- 最终 `done` 进度和 PR2 规则 CAS 保存放在同一数据库事务。前端复用每2秒 GET 草稿轮询，显示“正在整理第 i/n 部分：××”，完成后进入③评分规则；失败列明部分与中文原因，提供“重试失败的部分”。离页/刷新可读回进度；进程中断不会自动重启付费调用，进度10分钟未刷新后可显式补跑，已完成部分保留。
+
+### 改动文件
+
+- 后端：`schemas/decision_authoring.py`、`services/decision_authoring_service.py`、新增 `services/decision_authoring_chunks.py`、`llm/client.py`、`llm/prompts/decision_authoring/{outline,part,change}.md`。
+- 前端：`components/skill-studio/authoring-v3/DecisionSource.tsx`、`lib/api.ts`。
+- 测试：新增 `tests/unit/test_decision_authoring_chunks.py`；调整 `tests/unit/test_decision_authoring.py`、`DecisionRules.dom.test.tsx`、`decision-authoring-api.test.ts`。此计划文件追加说明。不提交代码或 node_modules 链接，不读取两个 .env 文件。
+
+### 自动验证
+
+- 后端 **172 个不同用例通过**：`test_decision_authoring_chunks` 9、`test_decision_authoring` 12、`test_decision_rules` 66、`test_decision_rules_lifecycle` 7、`test_decision_rules_lifecycle_pg` 7、`test_authoring_assist_service` 20、`test_authoring_assist_store_pg` 4、`test_authoring_form_service` 14、`test_authoring_form_pg` 23、`test_llm_client_determinism` 10。相关 PG 模块逐进程串行，使用已有隔离测试基建，未改全局测试入口。
+- 分块新增用例覆盖：大纲→多部分→拼装→validator→合并问题；只补跑失败部分；越界id/引用/引文拒绝；源范围和切分阈值；正文隔离；防重/旧revision冲突；真实线程池立即返回、后台独立连接并完成保存；局部改动不发送其他部分；真实 LLMClient 构造请求与输出预算/超时/无传输重试。
+- 不依赖模型返回的请求构造检查覆盖五种输出模型；schema 字符数（ensure_ascii=False）：IdentifyOutput **397**、DraftOutput **16980**、ChangeOutput **15337**、OutlineOutput **12964**、PartOutput **14539**，全部 <30000，保留 `$defs` 不内联递归展开。
+- `npm run test:authoring-forms` **270 项通过，0跳过**（新增后台恢复轮询、完成转③、失败部分与冻结来源重试）；`npx tsc --noEmit --incremental false` 与 `git diff --check` 通过。
+
+### 指定资料的真实模型验收
+
+- 脚本：`/private/tmp/claude-501/-Users-ryan-Documents-dev-vscodeprjs-yxdp2/aeffeee6-8a75-49e7-80cb-709792960e12/scratchpad/accept_decision_chunks.py`；报告同目录 `decision-chunks-acceptance.json`。使用本 worktree `PYTHONPATH=backend` 和主仓 venv；脚本逐调用记录秒数、model、source_id，并从 `llm_call_audit` 提取 token/耗时/状态字段。默认强制跳过 `.env`。
+- 已读指定草稿 owner=`default`、revision=0、state=editing；指定指南原文可由现行 owner 读取，**16778 字、343 行**。首次后台路径尝试记录了 failed 状态，未写入任何规则或提升草稿 revision。
+- **环境阻塞，未完成真实模型验收**：当前进程未设置 `SETTINGS_ENCRYPTION_KEY`，精确创建助手路由解密时报 `route_unavailable / EncryptionKeyMissing`。按用户“禁止读取 .env”要求没有加载或查看链接配置文件，没有改路由、换模型或使用禁用模型。
+- 最新前置核对耗时 **0.749 秒**；实际模型调用 **0次**，输入/输出 token 不适用（未发出请求）；最终输入数/规则行数/validator/问题数均 **未取得**。这不是模型起草失败，也不算真实验收通过。已通过异步问题请求用户决定是否仅允许正常配置加载器供该验收使用，未收到授权前不读取。
+- Now：分块和后台实现/自动验证完成。Later：取得凭据加载授权后，用同一脚本对该草稿完成 qwen3.8-27b 验收并追加逐次 token/规模/validator/问题数。Not needed：改变全局路由、扩大执行器规模上限、新任务基础设施或大型评测。
+
+## 2026-10-29 续修：选项身份、分段自检与作者问题负担
+
+### 完成条件与现场根因
+
+本次目标：同分选项保持独立依据链；技术错误在宿主回炉或标为可重试失败；作者只处理业务口径；以指定 assembled.json 和数据库冻结的 11 部分做离线回放。用户 A–F 已明确授权，不创建或接线具体业务 skill，不改变全局测试入口、模型路由或部署，不读取/打印 `.env`，不调用被禁模型，不提交。
+
+只读读取草稿 `e5d4b1e5-d186-42ea-ac4f-a3f587d4cf27` 的 `assist_json`、`form_json`，并在只读事务中冻结到临时文件；没有修改真实草稿或进度。指定 assembled.json 与按库中结果重新拼装的规范 JSON 哈希相同；原始文件及规范 JSON 的 SHA256 已记在回放 fixture 中。
+
+原始拼装为 **52 输入 / 40 计算 / 15 检查**。旧 validator 实测 **45** 错误：类型 29、状态引用 11、重复选项值 3、单位 1、引用 1；`finish_questions` 的 **114** 问包含原模型 23 问、逐输入缺资料 46 问、技术错误转问题 45 问。根因是将选项分值作为事实身份、分段仅检查形状/归属而未做实际规则校验，以及未区分全局缺资料口径、业务问题与技术错误。大纲本身也存在未声明的安全输入和对计算总分使用 `state_is`，因此全局规则也必须自检。
+
+### 实现与退场
+
+- **选项身份**：choice 事实、条件、工具 schema、试算控件、已接受事实/试跑快照和展示均以 option.id 为准；option.value 只保留分值或含义，允许同值。全部选项 value 为数值时，用顶层 `input_id.value` 取选中项分值；裸 `input_id` 仍是选项身份，不能求和，boolean 也不能求和。原有 select 按选项 id 映射仍可用。这个数值入口关闭原样例 29 个直接加 choice 的类型错误，并避免为每项重复展开映射表。事件子字段沿用已有 select，不增加嵌套取值协议。
+- **旧数据边界**：旧事实/默认值/规则常数的 value 能唯一映射时读时转换；同值多选项不猜，运行时明确提示不能唯一识别，例子返回需要重新试跑。例子按旧快照的选项定义识别旧事实，再按新规则取分；改分值可重算，改标签/选项身份/提取含义仍须重跑。执行器版本升为 `decision-executor/1.1.0`；本功能未上线，不做库迁移。旧 1.0 包须重新生成版本，不能绕过文件哈希/精确执行器声明继续运行。
+- **自检回炉**：大纲用总分数值域作覆盖检查桩，另检真实总分计算节点的状态引用；部分只加入大纲全局输入作桩，并使用实际 PR1 validator 检查本部分。出处、id 归属及类型/引用/单位/选项/范围错误一起收敛为最多 **6 条中文**，沿精确创建助手路由重写本次输出，最多 **2 次重试（总计3次）**。仍有技术错误就保存可重试失败部分，不拼装成作者问题；已保存部分在补跑前也重新验出处和局部规则。明确关联业务问题的分界重叠/空档可作为未确认草稿保留，不能借问题绕过类型等错误。
+- **提示词**：独立维度拆输入（贮藏温度、是否避光分别核对）；“均明确1分、一项明确0.5分”等用选择题给分；分值相同不用问是否笔误；选择题的状态不能代替具体档位；`state_is` 只判断原始资料；按原文展开嵌套证据等级，不向作者询问平台怎样编排。
+- **全局缺资料口径**：大纲可返回带作者逐字原话的 `missing_policy`，宿主核对原话；本例明确最低档口径可直接识别。数值评分 choice / 直接填写的数值评分统一采用最低档，`basis.author_text` 留原话，状态仅 absent/incomplete；默认轨迹和结果标注“证据不足”。用途、类别、原始时间/费用/测量值不会伪造为最低分。已有单项明确依据作为例外保留。作者没写只生成一个全局问题，选项为“按最低档计分并标证据不足 / 待人工判断”；确定性回答直接统一应用，再整理时复用已答口径。问句或否定口径不当成授权。
+- **问题分组**：仅业务确认进入计数；旧 `validator_*` 退场，技术错误仍由实际 validator 阻断确认/发布，前端另列“需要调整的地方”，用普通用语直达对应规则。相同 topic、相同选项的问题合并，保留所有 related_rule_ids；一次回答生成覆盖全部关联规则的可审阅修改建议，未确认不落规则。一个共用问题只展示一次，其余位置给跳转。单处先显示最多 **20 问**，超出按章节/其余问题折叠；保留全部未决问题，不靠截断或默认回答过门禁。
+- **容量判定修正**：validator 对 Pydantic 对象计规模时排除可选空字段，与保存的 JSON 表示一致；否则本例应用缺资料默认后会被空字段虚增误报超限。原 64 输入、256 条件行、4096 节点的上限没有提高。
+
+### 离线回放：明确区分原输出与模拟回炉
+
+回放资产：`backend/tests/fixtures/decision_authoring/qwen38_full_replay.json`。包含只读取得的原始大纲/11部分/原文定位、原始 assembled 的哈希，以及**人工核对的假模型重写响应**。后者只证明宿主重试与拼装机制，**不是 qwen3.8-27b 修复后重新生成的结果，也没有代替作者确认业务口径**。没有把人工修正规则当生产自动修复器，没有写回真实库。
+
+| 比较 | 原真实输出（旧实现实测） | 离线模拟回炉后 |
+|---|---:|---:|
+| 输入 / 计算 / 检查 | 52 / 40 / 15 | 54 / 41 / 15 |
+| validator 错误合计 | 45 | 2 |
+| 技术错误 | 45 | 0 |
+| 待作者确认的问题 | 114 | 17 |
+
+原始输出按新契约不会被静默放行：大纲和 **9/11 部分**在当前宿主入口触发回炉（包括原来遗漏的逐节点依据）。新契约下直接重放旧 value 条件仍会报告不支持/歧义；不能只删掉重复值检查就宣称原稿已修好。回放的第二响应使用独立核对的显式 id、数值取分、独立避光输入和完整评分档位，所有部分通过宿主检查。保留的两处 validator 错误均为确需作者决定的原文空档：**未中选集中带量采购时怎样计分、需要遮光/避光时怎样计分**，已关联业务问题，确认/发布仍阻断。保留的问题还包括70分归属、替代药方向、费用比较周期、公式需人工填写、同类证据是否叠加等；没有虚构缺失分值。
+
+### 验证结果
+
+- 相关后端 **225 项通过**（单元、运行时、结果、生命周期、隔离 PG 创建/CAS、LLM 请求构造及原表单回归）。其中新增修复模块 8 项；分块新增两项覆盖真实隔离库中的第一次求和类型错误→第二次改对，以及3次仍错→可重试失败且不生成作者问题；原作者模块新增全局统一回答、共用问题多目标建议测试。覆盖同分选项 validator/执行器/schema/试算/事实快照/例子重算、唯一旧值兼容与歧义拒绝、作者原话默认与人工/矛盾状态、去重和不截断，以及完整11部分离线回放。
+- `npm run test:authoring-forms` **274 项通过，0 跳过**；新增同分选项控件提交 id、技术调整与业务确认分离、25问折叠、不预答、共用问题只展示一次和跳转。
+- `npm run test:result-visibility` **177 项通过，0 跳过**；新增同分条件的实际选项名称展示和 `.value` 分数的出处依赖验证。
+- `npx tsc --noEmit --incremental false`、`git diff --check` 通过。测试入口未改，未启动/重启/部署真实服务，未做本轮真实模型或浏览器视觉验收。
+
+复跑相关后端：
+
+```bash
+PYTHONPATH=backend PYTHONPYCACHEPREFIX=/private/tmp/decision-pycache \
+/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/bin/python -m unittest \
+ backend.tests.unit.test_decision_rules backend.tests.unit.test_decision_runtime \
+ backend.tests.unit.test_decision_results backend.tests.unit.test_decision_rules_lifecycle \
+ backend.tests.unit.test_decision_rules_lifecycle_pg backend.tests.unit.test_decision_authoring \
+ backend.tests.unit.test_decision_authoring_chunks backend.tests.unit.test_decision_authoring_normalization \
+ backend.tests.unit.test_decision_authoring_repair backend.tests.unit.test_authoring_assist_service \
+ backend.tests.unit.test_authoring_assist_store_pg backend.tests.unit.test_authoring_form_service \
+ backend.tests.unit.test_authoring_form_pg backend.tests.unit.test_llm_client_determinism -q
+```
+
+**Now**：A–F 的实现及上述离线/自动测试已完成，保持未提交。**Later**：按新提示词再次实际跑 qwen3.8-27b，检验它能否在预算内稳定修正，而非引用假模型回放当作真模型效果；作者确认剩余业务口径。**Not needed**：迁移未上线包、全局测试入口修改、提高规则容量上限、新服务/队列、全局模型政策或额外大型评测。

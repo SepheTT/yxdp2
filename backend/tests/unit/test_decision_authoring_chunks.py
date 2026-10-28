@@ -1,0 +1,333 @@
+"""Bounded authoring: real isolated PG checkpoints, fake responses, real request construction."""
+from tests.support import test_env  # noqa: F401
+from copy import deepcopy
+from unittest.mock import patch
+from types import SimpleNamespace
+import json
+import unittest
+
+from tests.unit import test_authoring_form_compile_pg as harness
+from app.schemas.decision_authoring import IdentifyOutput, DraftOutput, ChangeOutput, OutlineOutput, PartOutput
+from app.services import decision_authoring_service as service
+from app.services import decision_authoring_chunks as chunks
+from app.services import authoring_form_service as forms
+
+STANDARD = '甲维度\n甲条：是得1分，否得0分\n乙维度\n乙条：是得1分，否得0分'
+
+
+def outline(overlap=False):
+    basis = dict(quote='甲维度')
+    return dict(title='标准', sections=[dict(prefix=p, name=n, max_score=1,
+        items=[dict(name=n[0]+'条',start_line=line,end_line=line,quote=STANDARD.splitlines()[line-1])])
+        for p,n,line in [('a_','甲维度',2),('b_','乙维度',4)]], inputs=[],
+        total=dict(id='global_total',label='总分',op='sum',terms=[dict(literal=0)],max=2,basis=basis),
+        manual=[], questions=([dict(id='global_boundary',rule_id='global_total',question='正好1分按哪一档？',quote='用户能力',options=['高档','低档'])] if overlap else []), conclusion=dict(label='结论',mode='disjoint',unmatched='manual',
+        options=[dict(id='global_yes',label='通过',basis=basis),dict(id='global_no',label='未通过',basis=basis)],
+        rows=[dict(id='global_high',label='达到1分',when=dict(op='gte',left=dict(ref='global_total'),right=dict(literal=1)),result='global_yes',basis=basis),
+              dict(id='global_low',label='不足1分',when=dict(op='lte' if overlap else 'lt',left=dict(ref='global_total'),right=dict(literal=1)),result='global_no',basis=basis)]))
+
+
+def part_output(context):
+    part, quote = context['part'], context['standard_text']
+    p = part['prefix']; basis = dict(quote=quote)
+    return dict(item_names=[i['name'] for i in part['items']],
+        inputs=[dict(id=p+'fact',label=part['items'][0]['name'],instruction='核对是否符合',type='boolean',basis=basis)],
+        calculations=[dict(id=p+'score',label='得分',op='select',mode='disjoint',basis=basis,rows=[
+            dict(id=p+'yes',label='符合',when=dict(op='eq',left=dict(ref=p+'fact'),right=dict(literal=True)),value=1,basis=basis),
+            dict(id=p+'no',label='不符合',when=dict(op='eq',left=dict(ref=p+'fact'),right=dict(literal=False)),value=0,basis=basis)])],
+        checks=[], subtotal=dict(id=p+'subtotal',label='小计',op='sum',terms=[dict(ref=p+'score')],basis=basis),
+        questions=[dict(id=p+'question',rule_id=p+'fact',question='资料不足如何处理？',quote='用户能力',
+                        options=['待人工判断','补充本院标准'],status='open')])
+
+
+class ChunkClient:
+    def __init__(self, *, fail=None, mutate=None, overlap=False):
+        self.contexts=[]; self.fail=fail; self.mutate=mutate; self.overlap=overlap
+
+    def call_structured_exact(self, **kwargs):
+        c=kwargs['context']; self.contexts.append(deepcopy(c))
+        if c['object_type']=='outline':
+            return outline(self.overlap), {}
+        if self.fail==c['part']['prefix']:
+            raise TimeoutError('synthetic timeout')
+        result=part_output(c)
+        if self.mutate:
+            self.mutate(result)
+        return result, {}
+
+
+class ChunkDraftTests(unittest.TestCase):
+    setUpClass = classmethod(harness.FormCompilePGTests.setUpClass.__func__)
+    tearDownClass = classmethod(harness.FormCompilePGTests.tearDownClass.__func__)
+    connection = harness.FormCompilePGTests.connection
+    setUp = harness.FormCompilePGTests.setUp
+    create = harness.FormCompilePGTests.create
+
+    def begin(self, created, fake, retry=False):
+        with self.connection() as conn, patch.object(service,'_submit_draft') as submit:
+            result=service.draft(conn,form_draft_id=created['form_draft_id'],expected_revision=created['revision'],
+                source='text',file_ids=[],text=STANDARD,user_id=self.user,is_admin=True,llm_client=fake,retry_failed=retry)
+            self.assertEqual(result['status'],'running')
+            args, progress, _=submit.call_args.args
+            return args, progress
+
+    def run_job(self, args, progress, fake):
+        with self.connection() as conn:
+            return service.run_draft(conn,args,progress,llm_client=fake)
+
+    def test_background_multi_part_assembly_validation_questions_and_scoped_context(self):
+        created=self.create(); fake=ChunkClient(overlap=True)
+        args,progress=self.begin(created,fake)
+        self.assertEqual(fake.contexts,[]) # HTTP path did no model work.
+        states=[]; original=service._persist_progress
+        def observe(conn,args,progress):
+            states.append(deepcopy(progress)); return original(conn,args,progress)
+        with patch.object(service,'_persist_progress',side_effect=observe):
+            result=self.run_job(args,progress,fake)
+        self.assertEqual(result['status'],'done')
+        saved=result['draft']; d=saved['form']['decision']
+        self.assertEqual(len(d['inputs']),2)
+        total=d['calculations'][-1]
+        self.assertEqual([t['ref'] for t in total['terms']],['a_subtotal','b_subtotal'])
+        self.assertFalse(saved['decision_validation']['valid'])
+        self.assertTrue(any(q['id']=='global_boundary' for q in saved['form']['questions']))
+        self.assertEqual(len([q for q in saved['form']['questions'] if q['id']=='missing_global_policy']),1)
+        self.assertEqual(saved['assist']['decision_draft']['done'],2)
+        self.assertEqual(saved['assist']['decision_draft']['status'],'done')
+        self.assertIn(1,[s['done'] for s in states]); self.assertIn(2,[s['done'] for s in states])
+        self.assertNotIn('standard_text',fake.contexts[0])
+        first,second=fake.contexts[1:]
+        self.assertIn('甲条',first['standard_text']); self.assertNotIn('乙条',json.dumps(first,ensure_ascii=False))
+        self.assertNotIn('甲条',json.dumps(second,ensure_ascii=False)); self.assertNotIn('standard_text',first['part'])
+
+    def test_existing_executor_returns_while_worker_uses_independent_connection(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Event
+        from app.services import general_task_service
+        entered, release = Event(), Event()
+        class SlowClient(ChunkClient):
+            def call_structured_exact(inner, **kwargs):
+                if kwargs['context']['object_type'] == 'outline':
+                    entered.set()
+                    if not release.wait(5): raise TimeoutError('test did not release worker')
+                return super().call_structured_exact(**kwargs)
+        created=self.create()
+        with ThreadPoolExecutor(max_workers=1) as executor, \
+             patch.object(general_task_service,'_EXECUTOR',executor), \
+             patch.object(service,'get_conn',side_effect=self.connection) as connection:
+            try:
+                with self.connection() as conn:
+                    result=service.draft(conn,form_draft_id=created['form_draft_id'],expected_revision=0,
+                        source='text',file_ids=[],text=STANDARD,user_id=self.user,is_admin=True,llm_client=SlowClient())
+                    self.assertEqual(result['status'],'running')
+                self.assertTrue(entered.wait(2))
+                connection.assert_called_once()
+                with self.connection() as conn:
+                    saved=forms.get_form(conn,form_draft_id=created['form_draft_id'],user_id=self.user)
+                    self.assertEqual(saved['assist']['decision_draft']['status'],'running')
+                    self.assertNotIn('decision',saved['form'])
+            finally:
+                release.set()
+                executor.shutdown(wait=True)
+        with self.connection() as conn:
+            saved=forms.get_form(conn,form_draft_id=created['form_draft_id'],user_id=self.user)
+            self.assertEqual(saved['assist']['decision_draft']['status'],'done')
+
+    def test_only_failed_part_retried_and_completed_output_preserved(self):
+        created=self.create(); fake=ChunkClient(fail='b_b1_')
+        args,progress=self.begin(created,fake)
+        result=self.run_job(args,progress,fake)
+        self.assertEqual(result['status'],'failed'); self.assertEqual(progress['done'],1)
+        self.assertEqual([p['prefix'] for p in progress['failed_parts']],['b_b1_'])
+        original=deepcopy(progress['results']['a_b1_'])
+        retry=ChunkClient(); args,progress=self.begin(created,retry,True)
+        result=self.run_job(args,progress,retry)
+        self.assertEqual(result['status'],'done')
+        self.assertEqual(len(retry.contexts),1); self.assertEqual(retry.contexts[0]['part']['prefix'],'b_b1_')
+        self.assertEqual(progress['results']['a_b1_'],original)
+        self.assertTrue(result['draft']['decision_validation']['valid'])
+
+    def test_failed_two_item_part_splits_and_assembles_under_one_section_subtotal(self):
+        whole = outline()
+        whole['sections'][0]['items'] += whole['sections'][1]['items']
+        whole['sections'] = whole['sections'][:1]
+        whole['sections'][0]['max_score'] = 2
+        class SplitClient(ChunkClient):
+            def call_structured_exact(inner, **kwargs):
+                c = kwargs['context']; inner.contexts.append(deepcopy(c))
+                if c['object_type'] == 'outline':
+                    return deepcopy(whole), {}
+                if len(c['part']['items']) == 2:
+                    raise TimeoutError('two items exceeded output budget')
+                return part_output(c), {}
+        fake = SplitClient()
+        args, progress = self.begin(self.create(), fake)
+        result = self.run_job(args, progress, fake)
+        self.assertEqual(result['status'], 'done')
+        self.assertEqual([len(c['part']['items']) for c in fake.contexts[1:]], [2, 2, 2, 1, 1])
+        self.assertEqual([p['prefix'] for p in progress['parts']], ['a_b1_s1_', 'a_b1_s2_'])
+        self.assertEqual((progress['done'], progress['total'], progress['failed_parts']), (2, 2, []))
+        self.assertNotIn('a_b1_', progress['results'])
+        saved = result['draft']; d = saved['form']['decision']
+        self.assertTrue(saved['decision_validation']['valid'])
+        self.assertEqual([n['label'] for n in d['inputs']], ['甲条', '乙条'])
+        section = next(n for n in d['calculations'] if n['id'] == 'a_subtotal')
+        self.assertEqual([t['ref'] for t in section['terms']], ['a_b1_s1_subtotal', 'a_b1_s2_subtotal'])
+        self.assertEqual([t['ref'] for t in d['calculations'][-1]['terms']], ['a_subtotal'])
+        answer = service.execute(d, {n['id']: dict(status='value', value=True, sources=['test']) for n in d['inputs']})
+        self.assertEqual(answer['calculations']['a_subtotal'], 2)
+        self.assertEqual(answer['calculations']['global_total'], 2)
+
+    def test_id_boundary_foreign_reference_and_quote_rejected_without_partial_save(self):
+        for mutate in (lambda r:r['inputs'][0].update(id='b_foreign'),
+                       lambda r:r['calculations'][0]['rows'][0]['when']['left'].update(ref='b_foreign'),
+                       lambda r:r['calculations'][0]['rows'][0]['basis'].update(quote='未提供的原文'),
+                       lambda r:r['questions'][0].update(related_rule_ids=['foreign_rule'])):
+            fake=ChunkClient(mutate=mutate); created=self.create()
+            args,progress=self.begin(created,fake); result=self.run_job(args,progress,fake)
+            self.assertEqual(result['status'],'failed'); self.assertEqual(progress['results'],{})
+
+    def test_duplicate_claim_revision_conflict_and_failed_source_change(self):
+        created=self.create(); args,progress=self.begin(created,ChunkClient())
+        with self.connection() as conn, patch.object(service,'_submit_draft') as submit:
+            result=service.draft(conn,**args,source='text',text=STANDARD,file_ids=[])
+            self.assertEqual(result['status'],'running'); submit.assert_not_called()
+            with self.assertRaises(forms.AuthoringFormError):
+                service.draft(conn,**args,source='text',text='其他标准',file_ids=[],retry_failed=True)
+        # Another user edit during work: stale result cannot overwrite it.
+        with self.connection() as conn:
+            row=forms.get_form(conn,form_draft_id=created['form_draft_id'],user_id=self.user)
+            from app.schemas.authoring_form import AuthoringFormInput
+            forms.update_form(conn,form_draft_id=created['form_draft_id'],expected_revision=0,
+                form=AuthoringFormInput.model_validate(row['form']),user_id=self.user,is_admin=True)
+        result=self.run_job(args,progress,ChunkClient())
+        self.assertEqual(result['status'],'failed')
+        with self.connection() as conn:
+            saved=forms.get_form(conn,form_draft_id=created['form_draft_id'],user_id=self.user)
+            self.assertEqual(saved['revision'],1); self.assertNotIn('decision',saved['form'])
+
+    def test_change_context_is_only_the_current_part_and_only_target_is_applied(self):
+        fake=ChunkClient(); args,progress=self.begin(self.create(),fake)
+        saved=self.run_job(args,progress,fake)['draft']
+        class LocalClient:
+            def call_structured_exact(inner, **kwargs):
+                c=kwargs['context']; inner.context=c
+                local=deepcopy(c['target']); local['instruction']='核对完整原文'
+                return dict(node=local),{}
+        local=LocalClient()
+        with self.connection() as conn:
+            result=service.proposal(conn,form_draft_id=saved['form_draft_id'],expected_revision=1,
+                user_id=self.user,target_id='a_b1_fact',instruction='核对完整原文',llm_client=local)
+        self.assertNotIn('乙条',json.dumps(local.context,ensure_ascii=False))
+        self.assertEqual(result['decision']['inputs'][1],saved['form']['decision']['inputs'][1])
+        self.assertEqual(result['decision']['inputs'][0]['instruction'],'核对完整原文')
+
+    def test_local_sum_type_error_is_rewritten_before_saving_part(self):
+        class RepairClient(ChunkClient):
+            def call_structured_exact(inner, **kwargs):
+                result, meta = super().call_structured_exact(**kwargs)
+                c = kwargs['context']
+                if c['object_type'] == 'part' and c['part']['prefix']=='a_b1_' and not c.get('previous_format_error'):
+                    result['subtotal']['terms']=[dict(ref='a_b1_fact')]
+                return result, meta
+        fake=RepairClient();args,progress=self.begin(self.create(),fake)
+        result=self.run_job(args,progress,fake)
+        self.assertEqual(result['status'],'done')
+        attempts=[c for c in fake.contexts if c['object_type']=='part' and c['part']['prefix']=='a_b1_']
+        self.assertEqual(len(attempts),2)
+        self.assertIn('求和只能',attempts[1]['previous_format_error'])
+        self.assertLessEqual(len(attempts[1]['previous_format_error'].splitlines()),6)
+        self.assertTrue(result['draft']['decision_validation']['valid'])
+        self.assertFalse(any(q['id'].startswith('validator_') for q in result['draft']['form']['questions']))
+
+    def test_repeated_local_sum_error_is_a_retryable_failed_part(self):
+        def invalid(r):r['subtotal']['terms']=[dict(ref=r['inputs'][0]['id'])]
+        fake=ChunkClient(mutate=invalid);args,progress=self.begin(self.create(),fake)
+        result=self.run_job(args,progress,fake)
+        self.assertEqual(result['status'],'failed');self.assertEqual(progress['results'],{})
+        self.assertEqual(len(progress['failed_parts']),2)
+        self.assertEqual(len([c for c in fake.contexts if c['object_type']=='part']),6)
+        with self.connection() as conn:
+            saved=forms.get_form(conn,form_draft_id=args['form_draft_id'],user_id=self.user)
+        self.assertNotIn('decision',saved['form'])
+        self.assertNotIn('questions',saved['form'])
+
+
+class ChunkContractTests(unittest.TestCase):
+    def test_attribute_quotes_standard_author_and_fabricated(self):
+        for quote, expected in [('标准原话', dict(quote='标准原话')),
+                                ('本院按2分', dict(author_text='本院按2分'))]:
+            with self.subTest(quote=quote):
+                node = dict(id='a_fact', basis=dict(quote=quote))
+                chunks.attribute_quotes(node, '这是标准原话', '本院按2分执行', '无真实依据')
+                self.assertEqual(node['basis'], expected)
+        for basis in (dict(quote='未提供的话'), dict(author_text='未提供的话'), None):
+            with self.subTest(basis=basis), self.assertRaisesRegex(ValueError, '无真实依据'):
+                chunks.attribute_quotes(dict(id='a_fact', basis=basis), '标准原话', '本院按2分', '无真实依据')
+        # A choice is supported by the owning node; option metadata is optional.
+        chunks.attribute_quotes(dict(id='a_fact', basis=dict(quote='标准原话'),
+            options=[dict(id='a_fact_option_1', label='一档', value=1)]), '标准原话', '', '无真实依据')
+
+    def test_split_threshold_and_source_location_prefix_checks(self):
+        o=outline(); o['sections']=o['sections'][:1]
+        o['sections'][0]['items']*=7
+        parts=chunks.plan_parts(o,STANDARD)
+        self.assertEqual([len(p['items']) for p in parts],[3,3,1])
+        o=outline(); o['sections'][1]['prefix']='a_b_'
+        with self.assertRaisesRegex(ValueError,'前缀'):
+            chunks.plan_parts(o,STANDARD)
+        # Line numbers are a hint: a quote found once in the standard corrects them ...
+        o=outline(); o['sections'][0]['items'][0]['end_line']=999
+        chunks.plan_parts(o,STANDARD)
+        self.assertLessEqual(o['sections'][0]['items'][0]['end_line'],len(STANDARD.splitlines()))
+        # ... but a quote that is nowhere in the standard is still rejected.
+        o=outline(); o['sections'][0]['items'][0]['quote']='原文中不存在的一句话'
+        with self.assertRaisesRegex(ValueError,'定位'):
+            chunks.plan_parts(o,STANDARD)
+        part=chunks.plan_parts(outline(),STANDARD)[0]
+        result=part_output(dict(part=part,standard_text=part['standard_text']))
+        result['calculations'][0]['rows'][0]['when']['left']['ref']='global_kind'
+        with self.assertRaisesRegex(ValueError,'引用'):
+            chunks.check_part(result,part)
+        chunks.check_part(result,part,[dict(id='global_kind')])
+
+    def test_real_outbound_construction_uses_decision_budget_timeout_and_no_transport_retry(self):
+        import httpx
+        from app.llm.client import LLMClient
+        from tests.unit.test_llm_client_visual_exact import _resolved
+        from dataclasses import replace
+        client=LLMClient(); client.settings=replace(client.settings,llm_retry_attempts=3,llm_timeout_seconds=240)
+        for name,budget in [('outline',8000),('part',6000),('change',6000)]:
+            captured=[]
+            def transport(*args,**kwargs):
+                captured.append(kwargs)
+                raise httpx.ReadTimeout('synthetic timeout before transport')
+            with patch('app.llm.client.guarded_post',side_effect=transport), \
+                 patch.object(client,'_record_attempt_audit'):
+                with self.assertRaises(httpx.ReadTimeout):
+                    client._remote_response(task_name='general_capability_authoring_v1',context={},
+                        response_json_schema={'type':'object'},system_prompt='',task_prompt='',template_prompt='',allowed_tools=[],
+                        resolved=_resolved(capability='chat',task_name='general_capability_authoring_v1'),
+                        structured_tool_name_override='submit_decision_'+name+'_v1')
+            self.assertEqual(len(captured),1)
+            self.assertEqual(captured[0]['json']['max_tokens'],budget)
+            self.assertEqual(captured[0]['timeout'].read,180)
+
+    def test_real_client_constructs_all_registered_prompt_bundles_with_bounded_schemas(self):
+        # No fake model: stop after the real LLMClient builds its prompt bundle,
+        # before transport. An unregistered output model fails before this boundary.
+        from app.llm.client import LLMClient
+        class RequestBuilt(Exception): pass
+        client=LLMClient(); sizes={}
+        def capture(**kwargs):
+            sizes[kwargs['output_model'].__name__]=len(json.dumps(kwargs['response_json_schema'],ensure_ascii=False))
+            self.assertTrue(kwargs['structured_tool_name_override'].startswith('submit_decision_'))
+            raise RequestBuilt()
+        with patch('app.llm.client.assert_exact_resolved_provider',side_effect=lambda task,resolved:resolved), \
+             patch.object(client,'_remote_response',side_effect=capture):
+            for model in (IdentifyOutput,DraftOutput,ChangeOutput,OutlineOutput,PartOutput):
+                with self.assertRaises(RequestBuilt):
+                    client.call_structured_exact(task_name='general_capability_authoring_v1',context={'instruction':'构造请求'},
+                        output_model=model,resolved=SimpleNamespace())
+        self.assertEqual(len(sizes),5)
+        for size in sizes.values(): self.assertLess(size,30000)

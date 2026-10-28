@@ -10,7 +10,7 @@ from pydantic import ValidationError
 
 from app.schemas.decision import Fact
 from .common import (EXECUTOR_VERSION, data, definitions, dependency_order,
-                     deterministic_decimal, option_values, parse_datetime, rules_hash)
+                     deterministic_decimal, parse_datetime, rules_hash)
 
 STATUS_REASON = {'absent': '确认没有资料', 'incomplete': '资料还没查完',
                  'unreadable': '原文看不清', 'conflict': '原文相互矛盾'}
@@ -76,7 +76,7 @@ class _Engine:
             if missing['action'] == 'use_value' and fact.status in missing['statuses']:
                 value = self.typed(node, missing['value'])
                 self.log('default', id=ref, status=fact.status, result=value.value,
-                         reason=reason, basis=missing['basis'], sources=fact.sources, reasons=list(value.reasons))
+                         reason=reason, notice='证据不足', basis=missing['basis'], sources=fact.sources, reasons=list(value.reasons))
                 return value
             self.log('input', id=ref, status=fact.status, result=None, reasons=[reason], sources=fact.sources)
             return unknown(reason)
@@ -102,9 +102,12 @@ class _Engine:
         elif kind == 'boolean':
             valid = isinstance(value, bool)
         elif kind == 'choice':
-            valid = any(isinstance(value, bool) == isinstance(v, bool) and value == v for v in option_values(node))
-            if valid and isinstance(value, (int, float)) and not isinstance(value, bool):
-                value = Decimal(str(value))
+            from app.schemas.decision_choice import choice_id
+            try:
+                value = choice_id(node, value)
+                valid = True
+            except ValueError as exc:
+                return unknown(f'{node["label"]}：{exc}')
         elif kind == 'datetime':
             valid = (node['precision'] in ('minute', 'second') and parse_datetime(value) is not None
                      and (node['precision'] != 'second' or re.match(r'.*[T ]\d{2}:\d{2}:\d{2}', value) is not None))
@@ -139,6 +142,11 @@ class _Engine:
             value = check[field]
             return Cell(Decimal(value) if isinstance(value, int) and not isinstance(value, bool) else value) if value is not None else unknown(*check['reasons'])
         cell = self.values[root]
+        if path == ['value'] and self.nodes[root].get('type') == 'choice':
+            if not cell.known:
+                return cell
+            score = next(o['value'] for o in self.nodes[root]['options'] if o['id'] == cell.value)
+            return Cell(Decimal(str(score)))
         if self.nodes[root].get('each') and context:
             return cell.value[context['index']] if cell.known else cell
         return cell

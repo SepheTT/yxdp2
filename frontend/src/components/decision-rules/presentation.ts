@@ -7,9 +7,9 @@ export function ruleIndex(rules: DecisionRules): Record<string, RuleNode> {
 const valueText = (v: unknown): string => v === true ? '有' : v === false ? '没有' : Array.isArray(v) ? v.map(valueText).join('、') : String(v ?? '待人工判断');
 export function operandText(value: Operand, rules: DecisionRules): string {
   if ('literal' in value) return valueText(value.literal);
-  const suffix = /\.(hit_count|unknown_count|hit)$/.exec(value.ref);
+  const suffix = /\.(hit_count|unknown_count|hit|value)$/.exec(value.ref);
   const key = suffix ? value.ref.slice(0, -suffix[0].length) : value.ref;
-  return (ruleIndex(rules)[key]?.label || key) + (suffix ? ({hit: '是否出现', hit_count: '出现次数', unknown_count: '未核清次数'}[suffix[1]]) : '');
+  return (ruleIndex(rules)[key]?.label || key) + (suffix ? ({hit: '是否出现', hit_count: '出现次数', unknown_count: '未核清次数', value: '得分'}[suffix[1]]) : '');
 }
 export function conditionText(c: Condition, rules: DecisionRules): string {
   if ('all' in c) return c.all.map(i => conditionText(i, rules)).join('，且');
@@ -30,7 +30,7 @@ export function conditionText(c: Condition, rules: DecisionRules): string {
     return yes ? left.replace(/是否/, '') : `没有${left.replace(/是否|有/, '')}`;
   }
   const ref = 'ref' in c.left ? ruleIndex(rules)[c.left.ref] : undefined;
-  const option = ref?.options?.find(o => ('value' in o ? o.value : o.id) === ('literal' in c.right ? c.right.literal : undefined));
+  const option = ref?.options?.find(o => o.id === ('literal' in c.right ? c.right.literal : undefined));
   const right = c.op === 'in' && 'literal' in c.right && Array.isArray(c.right.literal)
     ? c.right.literal.map(v => inputValueText(ref, v)).join('、') : option?.label || operandText(c.right, rules);
   const unit = ref?.unit ? ` ${unitText(ref.unit)}` : '';
@@ -38,7 +38,7 @@ export function conditionText(c: Condition, rules: DecisionRules): string {
   return text[c.op] || left;
 }
 export function inputValueText(node: RuleNode | undefined, value: unknown): string {
-  return node?.options?.find(o => ('value' in o ? o.value : o.id) === value)?.label || valueText(value);
+  return node?.options?.find(o => o.id === value)?.label || valueText(value);
 }
 export function missingText(node: RuleNode): string {
   const m = node.missing;
@@ -73,7 +73,7 @@ export function ruleSections(rules: DecisionRules) {
 export function inputDependencies(node: RuleNode, rules: DecisionRules): string[] {
   const index=ruleIndex(rules);const seen=new Set<string>();const inputs=new Set<string>();
   function visit(key: string) {
-    key=key.replace(/\.(hit|hit_count|unknown_count)$/, '');
+    key=key.replace(/\.(hit|hit_count|unknown_count|value)$/, '');
     if(seen.has(key)) return;seen.add(key);
     if(rules.inputs.some(n => n.id === key)) inputs.add(key);
     const n=index[key];if(!n) {if(key.includes('.')) visit(key.split('.')[0]);return;}

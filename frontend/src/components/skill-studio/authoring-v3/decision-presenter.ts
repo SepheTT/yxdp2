@@ -11,6 +11,7 @@ export function findRule(rules: DecisionRules, id: string): DecisionNode | undef
     if(child)return child;
   }
   const [parent,field]=id.split('.');
+  if(field==='value'){const input=rules.inputs.find(n=>n.id===parent && n.type==='choice');if(input)return {id,label:`${input.label}得分`,type:'number'};}
   const check=rules.checks.find(n=>n.id===parent);
   const suffix=({hit:'是否发生',hit_count:'发生次数',unknown_count:'尚未核清的次数'} as Record<string,string>)[field];
   if(check && suffix)return {id,label:`${check.label}的${suffix}`};
@@ -28,7 +29,7 @@ export function replaceRule(rules: DecisionRules, id: string, value: DecisionNod
 export function operandText(value: DecisionOperand, rules: DecisionRules, related?: string): string {
   if('ref' in value) return findRule(rules,value.ref)?.label || '已核对的内容';
   if(typeof value.literal==='boolean')return value.literal?'是':'否';
-  const option=related?findRule(rules,related)?.options?.find(o=>(o.value??o.id)===value.literal):undefined;
+  const option=related?findRule(rules,related)?.options?.find(o=>o.id===value.literal):undefined;
   return option?.label || String(value.literal);
 }
 export function conditionText(condition: DecisionCondition | undefined, rules: DecisionRules): string {

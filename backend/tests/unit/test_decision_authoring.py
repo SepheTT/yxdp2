@@ -39,10 +39,19 @@ class DecisionAuthoringTests(unittest.TestCase):
     def draft(self, created=None, output=None, **kwargs):
         if created is None:
             created = self.create()
+        # Existing local-edit/lifecycle fixtures exercise PR1 output handling directly;
+        # background outline/part execution has its own end-to-end tests below.
+        from app.schemas.decision_authoring import DraftOutput
         with self.connection() as conn:
-            return service.draft(conn,form_draft_id=created['form_draft_id'], expected_revision=created['revision'],
-                source='text',file_ids=[],text=STANDARD,user_id=self.user,is_admin=True,
-                llm_client=FakeClient(output or dict(decision=rules(),questions=[])),**kwargs)
+            out, error = service._call(conn, DraftOutput, dict(author_text='用户能力', standard_text=STANDARD),
+                user_id=self.user, task='draft', llm_client=kwargs.pop('llm_client', None) or FakeClient(output or dict(decision=rules(),questions=[])))
+            if not out:
+                return dict(status='failed')
+            form = forms.get_form(conn, form_draft_id=created['form_draft_id'], user_id=self.user)['form']
+            questions, _ = service.finish_questions(Decision.model_validate(out['decision']), out['questions'], AuthoringFormInput.model_validate(form))
+            saved = service.save(conn, form_draft_id=created['form_draft_id'], expected_revision=created['revision'],
+                decision=Decision.model_validate(out['decision']), questions=questions, user_id=self.user, is_admin=True)
+            return dict(status='done', draft=saved)
 
     def test_identify_on_existing_exact_route_and_filter_invented_sources(self):
         created=self.create()
@@ -58,14 +67,14 @@ class DecisionAuthoringTests(unittest.TestCase):
                 llm_client=FakeClient(dict(has_fixed_rules=False,reason='只是归纳材料',source_file_ids=[])))
             self.assertFalse(result['has_fixed_rules'])
 
-    def test_draft_keeps_validator_errors_as_unanswered_questions(self):
+    def test_business_boundaries_remain_unanswered_and_block_confirmation(self):
         result=self.draft(output=dict(decision=rules(True),questions=[]))
         self.assertEqual(result['status'],'done')
         saved=result['draft'];self.assertEqual(saved['revision'],1)
         self.assertFalse(saved['decision_validation']['valid'])
         pending=saved['form']['questions']
-        self.assertTrue(any(q['id'].startswith('validator_') for q in pending))
-        self.assertTrue(any(q['id']=='missing_score' for q in pending))
+        self.assertTrue(any(q['id'].startswith('boundary_') for q in pending))
+        self.assertTrue(any(q['id']=='missing_global_policy' for q in pending))
         self.assertTrue(all(q['status']=='open' and q['quote'] and len(q['options'])>=2 for q in pending))
         with self.connection() as conn:
             with self.assertRaises(forms.AuthoringFormError):
@@ -75,13 +84,13 @@ class DecisionAuthoringTests(unittest.TestCase):
         created=self.create()
         fake=FakeClient(ValueError('bad format'),dict(decision=rules(),questions=[]))
         with self.connection() as conn:
-            out=service.draft(conn,form_draft_id=created['form_draft_id'],expected_revision=0,source='text',file_ids=[],text=STANDARD,user_id=self.user,llm_client=fake)
+            out=self.draft(created, llm_client=fake)
             self.assertEqual(out['status'],'done')
             self.assertIn('previous_format_error',fake.contexts[1])
         created=self.create()
         with self.connection() as conn:
-            out=service.draft(conn,form_draft_id=created['form_draft_id'],expected_revision=0,source='text',file_ids=[],text=STANDARD,user_id=self.user,llm_client=FakeClient({},{}))
-            self.assertEqual(out['status'],'failed')
+            with patch.object(service, '_submit_draft', side_effect=lambda args, progress, client: service.run_draft(conn,args,progress,llm_client=client)):
+                service.draft(conn,form_draft_id=created['form_draft_id'],expected_revision=0,source='text',file_ids=[],text=STANDARD,user_id=self.user,llm_client=FakeClient({},{}))
             saved=forms.get_form(conn,form_draft_id=created['form_draft_id'],user_id=self.user)
             self.assertEqual(saved['assist']['decision_draft']['text'],STANDARD)
             self.assertEqual(saved['revision'],0)
@@ -91,31 +100,31 @@ class DecisionAuthoringTests(unittest.TestCase):
         created=self.create();bad=rules();bad['inputs'][0]['basis']['quote']='编造的原文'
         fake=FakeClient(dict(decision=bad,questions=[]),dict(decision=bad,questions=[]))
         with self.connection() as conn:
-            out=service.draft(conn,form_draft_id=created['form_draft_id'],expected_revision=0,source='text',file_ids=[],text=STANDARD,user_id=self.user,llm_client=fake)
+            out=self.draft(created, llm_client=fake)
             self.assertEqual(out['status'],'failed');self.assertEqual(len(fake.contexts),2)
 
     def test_local_change_is_proposal_only_and_rejects_unrelated_changes(self):
         saved=self.draft()['draft'];after=deepcopy(saved['form']['decision']);after['inputs'][0]['instruction']='只填医院确认的总分'
         with self.connection() as conn:
-            out=service.proposal(conn,form_draft_id=saved['form_draft_id'],expected_revision=1,target_id='score',instruction='只填医院确认的总分',user_id=self.user,llm_client=FakeClient(dict(decision=after)))
+            out=service.proposal(conn,form_draft_id=saved['form_draft_id'],expected_revision=1,target_id='score',instruction='只填医院确认的总分',user_id=self.user,llm_client=FakeClient(dict(node=after['inputs'][0])))
             self.assertEqual(out['status'],'done');self.assertIn('只填医院确认的总分',out['after'])
             current=forms.get_form(conn,form_draft_id=saved['form_draft_id'],user_id=self.user)
             self.assertEqual(current['revision'],1)
             self.assertNotEqual(current['form']['decision']['inputs'][0]['instruction'],after['inputs'][0]['instruction'])
-            after['title']='顺便改名'
+            after['inputs'][0]['id']='another_part'
             with self.assertRaisesRegex(forms.AuthoringFormError,'超出'):
-                service.proposal(conn,form_draft_id=saved['form_draft_id'],expected_revision=1,target_id='score',instruction='改总分',user_id=self.user,llm_client=FakeClient(dict(decision=after)))
+                service.proposal(conn,form_draft_id=saved['form_draft_id'],expected_revision=1,target_id='score',instruction='改总分',user_id=self.user,llm_client=FakeClient(dict(node=after['inputs'][0])))
 
     def test_deterministic_answer_applies_and_free_answer_requires_confirmation(self):
         saved=self.draft()['draft']
         with self.connection() as conn:
-            out=service.answer(conn,form_draft_id=saved['form_draft_id'],question_id='missing_score',expected_revision=1,answer='资料不足时待人工判断',user_id=self.user)
+            out=service.answer(conn,form_draft_id=saved['form_draft_id'],question_id='missing_global_policy',expected_revision=1,answer='待人工判断',user_id=self.user)
             self.assertEqual(out['status'],'applied');saved=out['draft'];self.assertEqual(saved['revision'],2)
             self.assertEqual(saved['form']['questions'][0]['status'],'answered')
             confirmed=forms.confirm_decision(conn,form_draft_id=saved['form_draft_id'],expected_revision=2,rules_hash=saved['decision_hash'],user_id=self.user)
             self.assertTrue(confirmed['decision_confirmed'])
             after=deepcopy(saved['form']['decision']);after['inputs'][0]['label']='医院总分'
-            proposed=service.answer(conn,form_draft_id=saved['form_draft_id'],question_id='missing_score',expected_revision=3,answer='名称改为医院总分',user_id=self.user,llm_client=FakeClient(dict(decision=after)))
+            proposed=service.answer(conn,form_draft_id=saved['form_draft_id'],question_id='missing_global_policy',expected_revision=3,answer='名称改为医院总分',user_id=self.user,llm_client=FakeClient(dict(node=after['inputs'][0])))
             self.assertEqual(proposed['status'],'done')
             applied=service.save(conn,form_draft_id=saved['form_draft_id'],expected_revision=3,decision=Decision.model_validate(proposed['decision']),
                 questions=[DecisionQuestion.model_validate(q) for q in saved['form']['questions']],user_id=self.user)
@@ -130,7 +139,47 @@ class DecisionAuthoringTests(unittest.TestCase):
             saved=service.save(conn,form_draft_id=saved['form_draft_id'],expected_revision=1,decision=Decision.model_validate(rules()),
                 questions=[DecisionQuestion.model_validate(q) for q in saved['form']['questions']],user_id=self.user)
         self.assertTrue(saved['decision_validation']['valid'])
-        self.assertFalse(any(q['id'].startswith('validator_') for q in saved['form']['questions']))
+        self.assertFalse(any(q['id'].startswith('boundary_') for q in saved['form']['questions']))
+
+
+    def test_grouped_question_changes_all_targets_in_one_reviewable_proposal(self):
+        saved=self.draft()['draft'];decision=deepcopy(saved['form']['decision'])
+        second=deepcopy(decision['inputs'][0]);second.update(id='second_score',label='第二项总分')
+        decision['inputs'].append(second)
+        question=DecisionQuestion(id='shared_time',rule_id='score',related_rule_ids=['second_score'],
+            topic='same_rule',question='两项采用同一时刻吗？',quote='本院标准',options=['统一','分别确认'])
+        with self.connection() as conn:
+            saved=service.save(conn,form_draft_id=saved['form_draft_id'],expected_revision=1,
+                decision=Decision.model_validate(decision),questions=[question],user_id=self.user)
+        class GroupClient:
+            def __init__(inner):inner.targets=[]
+            def call_structured_exact(inner,**kwargs):
+                c=kwargs['context'];node=deepcopy(c['target']);inner.targets.append(node['id'])
+                node['instruction']='统一按医院核对的时刻填写'
+                return dict(node=node),{}
+        client=GroupClient()
+        with self.connection() as conn:
+            out=service.answer(conn,form_draft_id=saved['form_draft_id'],expected_revision=2,
+                question_id='shared_time',answer='统一按医院核对的时刻填写',user_id=self.user,llm_client=client)
+            current=forms.get_form(conn,form_draft_id=saved['form_draft_id'],user_id=self.user)
+        self.assertEqual(out['status'],'done');self.assertEqual(client.targets,['score','second_score'])
+        self.assertEqual(current['revision'],2) # Still a proposal, not silently applied.
+        self.assertTrue(all(n['instruction']=='统一按医院核对的时刻填写' for n in out['decision']['inputs']))
+
+    def test_answer_global_minimum_updates_all_scoring_inputs_once(self):
+        from tests.unit.test_decision_authoring_repair import same_score_rules
+        from app.services.decision_authoring_policy import GLOBAL_MISSING_ID,LOWEST
+        created=self.create();decision=Decision.model_validate(same_score_rules())
+        questions,_=service.finish_questions(decision,[],AuthoringFormInput(name='用户能力'))
+        with self.connection() as conn:
+            saved=service.save(conn,form_draft_id=created['form_draft_id'],expected_revision=0,
+                decision=decision,questions=questions,user_id=self.user)
+            result=service.answer(conn,form_draft_id=saved['form_draft_id'],expected_revision=1,
+                question_id=GLOBAL_MISSING_ID,answer=LOWEST,user_id=self.user)
+        self.assertEqual(result['status'],'applied');saved=result['draft']
+        self.assertEqual(saved['form']['decision']['inputs'][0]['missing']['value'],'theory')
+        self.assertEqual(saved['form']['questions'][0]['status'],'answered')
+        self.assertEqual(len(saved['form']['questions']),1)
 
     def test_revision_change_during_model_work_does_not_apply_old_proposal(self):
         saved=self.draft()['draft']
@@ -138,7 +187,7 @@ class DecisionAuthoringTests(unittest.TestCase):
             def call_structured_exact(inner,**kwargs):
                 with self.connection() as another:
                     forms.save_decision(another,form_draft_id=saved['form_draft_id'],expected_revision=1,decision=Decision.model_validate(rules()),questions=[],user_id=self.user)
-                return dict(decision=rules()),{}
+                return dict(node=rules()['inputs'][0]),{}
         with self.connection() as conn:
             with self.assertRaises(forms.AuthoringFormError) as caught:
                 service.proposal(conn,form_draft_id=saved['form_draft_id'],expected_revision=1,target_id='score',instruction='保留总分',user_id=self.user,llm_client=ConcurrentClient())
@@ -175,20 +224,22 @@ class DecisionAuthoringTests(unittest.TestCase):
              patch.object(service.assistant,'match_documents',return_value=[]):
             response=client.post(url+'/identify',json=dict(expected_revision=0))
             self.assertEqual(response.status_code,200,response.text)
-        with patch.object(service.assistant,'LLMClient',return_value=FakeClient(dict(decision=rules(),questions=[]))):
+        with patch.object(service, '_submit_draft') as submit:
             response=client.post(url+'/draft',json=dict(expected_revision=0,source='text',text=STANDARD))
             self.assertEqual(response.status_code,200,response.text)
-            saved=response.json()['data']['draft']
+            self.assertEqual(response.json()['data']['status'],'running')
+            submit.assert_called_once()
+        saved=self.draft(created)['draft']
         self.assertEqual(client.post(url+'/draft',json=dict(expected_revision=0,source='text',text=STANDARD)).status_code,409)
         self.assertEqual(client.post(url+'/draft',json=dict(expected_revision=1,source='text',text='字'*24001)).status_code,422)
         after=deepcopy(saved['form']['decision']);after['inputs'][0]['instruction']='填写医院总分'
-        with patch.object(service.assistant,'LLMClient',return_value=FakeClient(dict(decision=after))):
+        with patch.object(service.assistant,'LLMClient',return_value=FakeClient(dict(node=after['inputs'][0]))):
             response=client.post(url+'/proposal',json=dict(expected_revision=1,target_id='score',instruction='填写医院总分'))
             self.assertEqual(response.status_code,200,response.text)
         self.assertEqual(client.get(url.rsplit('/decision',1)[0]).json()['data']['revision'],1)
         response=client.put(url,json=dict(expected_revision=1,decision=response.json()['data']['decision'],questions=saved['form']['questions']))
         self.assertEqual(response.status_code,200,response.text)
-        response=client.post(url+'/questions/missing_score/answer',json=dict(expected_revision=2,answer='资料不足时待人工判断'))
+        response=client.post(url+'/questions/missing_global_policy/answer',json=dict(expected_revision=2,answer='待人工判断'))
         self.assertEqual(response.status_code,200,response.text)
         self.assertEqual(response.json()['data']['status'],'applied')
         response=client.post(url+'/calculate',json=dict(expected_revision=3,decision=after,facts={'score':dict(status='value',value=70)}))

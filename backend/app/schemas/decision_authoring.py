@@ -1,9 +1,12 @@
 """Creation-assistant envelopes; rule content always uses the PR1 schema."""
-from typing import Literal
+from typing import Literal, Union
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
-from app.schemas.decision import Closed, Decision, Fact
+from app.schemas.decision_authoring_normalization import normalize_output, drafting_json_schema
+
+from app.schemas.decision import (Closed, Decision, Fact, Key, Text, Number, Input,
+    Calculation, Check, Sum, Conclusion, Manual, SelectRow, ConclusionRow)
 from app.schemas.authoring_form import DecisionQuestion
 
 
@@ -21,10 +24,62 @@ class DraftRequest(RevisionRequest):
     source: Literal['attachment', 'library', 'text']
     file_ids: list[str] = Field(default_factory=list, max_length=16)
     text: str = Field(default='', max_length=24000)
+    retry_failed: bool = False
+
+
+class RuleOutput(Closed):
+    @classmethod
+    def model_json_schema(cls, **kwargs):
+        return drafting_json_schema(super().model_json_schema(**kwargs))
+
+    @model_validator(mode='before')
+    @classmethod
+    def normalize_shape(cls, value):
+        return normalize_output(value)
 
 
 class DraftOutput(Closed):
     decision: Decision
+    questions: list[DecisionQuestion] = Field(default_factory=list, max_length=256)
+
+
+class OutlineItem(Closed):
+    name: Text
+    start_line: int = Field(ge=1)
+    end_line: int = Field(ge=1)
+    quote: Text
+
+
+class OutlineSection(Closed):
+    prefix: str = Field(pattern=r'^[A-Za-z][A-Za-z0-9_]{0,23}_$')
+    name: Text
+    max_score: Number | None = None
+    items: list[OutlineItem] = Field(min_length=1, max_length=256)
+
+
+class GlobalMissingPolicy(Closed):
+    action: Literal['minimum', 'manual']
+    author_text: Text
+
+
+class OutlineOutput(RuleOutput):
+    title: Text
+    missing_policy: GlobalMissingPolicy | None = None
+    sections: list[OutlineSection] = Field(min_length=1, max_length=64)
+    # Only shared user fields, e.g. evaluation purpose. Section facts belong in parts.
+    inputs: list[Input] = Field(default_factory=list)
+    total: Sum
+    conclusion: Conclusion
+    manual: list[Manual] = Field(default_factory=list)
+    questions: list[DecisionQuestion] = Field(default_factory=list, max_length=256)
+
+
+class PartOutput(RuleOutput):
+    item_names: list[str] = Field(min_length=1)
+    inputs: list[Input] = Field(default_factory=list)
+    calculations: list[Calculation] = Field(default_factory=list)
+    checks: list[Check] = Field(default_factory=list)
+    subtotal: Sum
     questions: list[DecisionQuestion] = Field(default_factory=list, max_length=256)
 
 
@@ -34,10 +89,9 @@ class ChangeRequest(RevisionRequest):
     question_id: str | None = Field(default=None, max_length=128)
 
 
-class ChangeOutput(Closed):
-    # A complete schema permits exact validation, but the host rejects changes
-    # outside target_id. Nothing is written until the author accepts the diff.
-    decision: Decision
+class ChangeOutput(RuleOutput):
+    # Return only the selected node; the host retains all other rules.
+    node: Union[Input, Calculation, Check, Manual, Conclusion, SelectRow, ConclusionRow]
 
 
 class AnswerRequest(RevisionRequest):

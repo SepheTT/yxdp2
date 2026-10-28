@@ -7,12 +7,17 @@ from copy import deepcopy
 from pathlib import Path
 import hashlib
 import json
+import logging
 import re
 from uuid import uuid4
 
 from app.schemas.authoring_form import AuthoringFormInput, DecisionQuestion, parse_form
 from app.schemas.decision import Decision
-from app.schemas.decision_authoring import IdentifyOutput, DraftOutput, ChangeOutput
+from app.schemas.decision_authoring import IdentifyOutput, ChangeOutput, OutlineOutput, PartOutput
+from app.schemas.decision_authoring_normalization import format_error
+from app.services import decision_authoring_chunks as chunks
+from app.services import decision_authoring_policy as policy
+from app.core.database import get_conn, utc_now_iso
 from app.services import authoring_assist_service as assistant
 from app.services import authoring_assist_store as store
 from app.services import authoring_form_service as forms
@@ -55,8 +60,68 @@ def _call(conn, model, context, *, user_id, task, llm_client=None):
             self.client = llm_client or assistant.LLMClient()
 
         def call_structured_exact(self, **kwargs):
+            if task == 'outline':
+                kwargs['context'].pop('standard_text', None)
+            if task == 'part':
+                kwargs['context']['part'].pop('standard_text', None)
+            conn.commit()  # The exact-route lookup is complete; release its read transaction before IO.
             out, meta = self.client.call_structured_exact(**kwargs)
             parsed = model.model_validate(out).model_dump(mode='json', by_alias=True, exclude_none=True)
+            if task == 'outline':
+                chunks.plan_parts(parsed, context['standard_text'])
+                # Unknown facts and unmatched rows already go to manual review by fixed platform rules;
+                # a sourceless catch-all the model added is redundant, not a rule of the standard.
+                parsed['manual'] = [m for m in parsed.get('manual', [])
+                                    if (m.get('basis') or {}).get('quote') or (m.get('basis') or {}).get('author_text')]
+                global_nodes = {k: v for k, v in parsed.items() if k != 'sections' and k != 'questions'}
+                chunks.attribute_quotes(global_nodes, context['standard_text'], context.get('author_text', ''),
+                                        '全局规则必须逐字引用标准原文或你的原话')
+                ids = list(chunks.walk_ids(global_nodes))
+                if any(not key.startswith('global_') for key in ids) or len(ids) != len(set(ids)):
+                    raise ValueError('全局规则 id 必须唯一并使用 global_ 前缀')
+                missing_policy = parsed.get('missing_policy')
+                if missing_policy and missing_policy['author_text'] not in context.get('author_text', ''):
+                    raise ValueError('缺资料口径必须逐字引用作者原话')
+                skeleton = dict(inputs=parsed['inputs'], calculations=[parsed['total']], checks=[],
+                                manual=parsed['manual'], conclusion=parsed['conclusion'])
+                # Question ids and anchors are host bookkeeping: normalize rather than reject.
+                known = nodes(skeleton)
+                for n, q in enumerate(parsed['questions'], 1):
+                    if not q['id'].startswith('global_'):
+                        q['id'] = f"global_q{n}_{q['id']}"[:64]
+                    if question_target(q, skeleton) is None:
+                        q['rule_id'] = 'conclusion'
+                        q.pop('path', None)
+                    if q.get('related_rule_ids'):
+                        q['related_rule_ids'] = [t for t in q['related_rule_ids'] if t in known]
+                question_ids = [q['id'] for q in parsed['questions']]
+                if len(question_ids) != len(set(question_ids)):
+                    raise ValueError('全局问题 id 不得重复')
+                chunks.require_local_valid(parsed, outline=True)
+            if task == 'part':
+                from app.schemas.decision_choice import canonical_choices
+                parsed = canonical_choices(parsed, context['outline']['inputs'])
+                errors = []
+                try:
+                    chunks.check_part(parsed, context['part'], context['outline']['inputs'], context.get('author_text', ''))
+                except ValueError as exc:
+                    errors.append(str(exc))
+                errors.extend(f"{e['id']}：{e['message']}" for e in chunks.local_validation(parsed, context['outline']['inputs']))
+                if errors:
+                    raise chunks.LocalRuleError('\n'.join(e[:220] for e in list(dict.fromkeys(errors))[:6]))
+            if task in ('outline', 'part'):
+                for q in parsed['questions']:
+                    if q.get('kind') == 'format':
+                        raise chunks.LocalRuleError('请直接修正格式问题，不要让作者决定类型、引用或选项的编排')
+                    if not 2 <= len(q['options']) <= 3:
+                        raise ValueError('每个问题需要2到3个选项')
+            if task == 'change':
+                # Current author instruction and unchanged, saved author provenance
+                # are both legitimate; arbitrary new author_text is not.
+                author_words = '\n'.join(filter(None, [context.get('author_text', ''),
+                    context.get('author_change_request', ''), *chunks.quotes(context.get('target'), 'author_text')]))
+                chunks.attribute_quotes(parsed['node'], context['standard_text'], author_words,
+                                        '改后的引文必须来自本部分标准原文或你的原话')
             if task == 'draft':
                 if len({q['id'] for q in parsed['questions']}) != len(parsed['questions']):
                     raise ValueError('待确认问题的 id 不得重复')
@@ -71,11 +136,12 @@ def _call(conn, model, context, *, user_id, task, llm_client=None):
                     if key == 'conclusion':
                         continue
                     quote = (node.get('basis') or {}).get('quote')
-                    if not quote or quote not in context['standard_text']:
+                    if not chunks.quoted(quote, context['standard_text']):
                         raise ValueError('每条评分办法的 basis.quote 必须逐字引用所选标准原文')
             return parsed, meta
 
-    return assistant._call(conn, model, context, user_id=user_id, purpose=task, llm_client=CheckedClient())
+    return assistant._call(conn, model, context, user_id=user_id, purpose=task,
+                           llm_client=CheckedClient(), error_formatter=format_error, format_attempts=3 if task in ('part', 'outline') else 2)
 
 
 def identify(conn, *, form_draft_id, expected_revision, user_id, is_admin=False, llm_client=None):
@@ -141,7 +207,9 @@ def source_text(conn, form, *, source, file_ids, text, user_id, is_admin):
                         for cell in sorted(table.get('cells') or [], key=lambda c: (c.get('row_index', 0), c.get('column_index', 0))):
                             if not lines or lines[-1][0] != cell['row_index']:
                                 lines.append((cell['row_index'], []))
-                            lines[-1][1].append(cell.get('text') or '')
+                            # Keep a physical table row indivisible for outline
+                            # locators, including cells containing line breaks.
+                            lines[-1][1].append(re.sub(r'[\r\n]+', ' ', cell.get('text') or ''))
                         content = '\n'.join('\t'.join(line) for _, line in lines)
                     if item['kind'] not in ('text', 'table'):
                         continue
@@ -204,88 +272,238 @@ def question_target(question, decision):
 
 
 def questions_for(decision, questions, author_text, previous=None):
-    """Mechanical errors can be saved as questions, never disappear on draft failure.
-
-    Recompute mechanical questions after every rule write, removing ones that no
-    longer apply. Author questions remain until actually answered.
-    """
+    """Only business decisions are questions. Technical failures stay in validation."""
     checked, lookup = validate(decision), nodes(data(decision))
     result = [q.model_dump(exclude_none=True) if isinstance(q, DecisionQuestion) else deepcopy(q) for q in questions]
-    result = [q for q in result if not q['id'].startswith('validator_')]
+    # Retire old validator-to-question records. Blocking errors are still visible
+    # and enforced by validation/confirmation/publish, not dismissible questions.
+    result = [q for q in result if not q['id'].startswith(('validator_', 'boundary_'))]
+    for q in result:
+        if any(target not in lookup for target in q.get('related_rule_ids', [])):
+            raise forms.AuthoringFormError('合并的问题引用了不存在的评分办法')
+    if any(q.get('kind') == 'format' for q in result):
+        raise forms.AuthoringFormError('部分评分办法尚未整理好，请重试对应部分')
     for issue in checked['errors']:
-        key = 'validator_' + hashlib.sha256(json.dumps(issue, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:20]
+        if issue['code'] not in ('gap', 'overlap'):
+            continue
+        if any(q.get('rule_id') == issue['id'] or issue['id'] in q.get('related_rule_ids', []) or
+               issue['id'] == 'conclusion' and q.get('rule_id') in {'global_total', 'conclusion'} for q in result):
+            continue
         node = lookup.get(issue['id'], {})
-        quote = (node.get('basis') or {}).get('author_text') or author_text[:4000] or '请核对所选标准原文'
-        q = dict(id=key, rule_id=issue['id'] if issue['id'] in lookup else 'conclusion', path=issue['path'], question=issue['message'],
-                 quote=quote[:4000], options=['按标准原文补充或调整', '我来说明本院口径'], status='open')
-        # A still-blocking mechanical error cannot be dismissed by merely answering.
-        result.append(q)
+        key = 'boundary_' + hashlib.sha256(json.dumps(issue, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:20]
+        result.append(dict(id=key, rule_id=issue['id'] if issue['id'] in lookup else 'conclusion',
+            question=issue['message'], quote=((node.get('basis') or {}).get('author_text') or author_text or '请核对所选标准原文')[:4000],
+            options=['按标准原文补充或调整', '我来说明本院口径'], status='open'))
+    checked['valid'] = not checked['errors']
+    result = policy.deduplicate_questions(result)
     if len(result) > 256:
-        raise forms.AuthoringFormError('待确认问题超过 256 处，请缩小标准范围后重新整理')
+        raise forms.AuthoringFormError('业务问题过多，请按章节分开整理；已有问题不会被静默省略')
     return [DecisionQuestion.model_validate(q) for q in result], checked
 
 
-def draft(conn, *, form_draft_id, expected_revision, source, file_ids, text, user_id, is_admin=False, llm_client=None):
-    row, form = current(conn, form_draft_id, user_id, expected_revision)
-    existing = (row.get('assist_json') or {}).get('decision_draft') or {}
+def finish_questions(decision, pending_questions, form, declared_policy=None):
+    author_text = assistant.assemble_body(form)
+    missing_policy = policy.author_missing_policy(author_text)
+    if not missing_policy and declared_policy:
+        if not chunks.quoted(declared_policy['author_text'], author_text):
+            raise forms.AuthoringFormError('缺资料口径不是作者原话，请重新整理大纲')
+        missing_policy = dict(action=declared_policy['action'], basis=dict(author_text=declared_policy['author_text']))
+    prior_policy = next((q for q in form.questions if q.id == policy.GLOBAL_MISSING_ID and q.status == 'answered' and q.answer in (policy.LOWEST, policy.MANUAL)), None)
+    if not missing_policy and prior_policy:
+        missing_policy = dict(action='minimum' if prior_policy.answer == policy.LOWEST else 'manual', basis=dict(author_text=prior_policy.answer))
+    raw = data(decision)
+    policy.apply_missing_policy(raw, missing_policy)
+    decision.inputs = Decision.model_validate(raw).inputs
+    pending = []
+    if len({q['id'] for q in pending_questions}) != len(pending_questions):
+        raise forms.AuthoringFormError('待确认问题编号重复，请重新整理对应部分')
+    for original in pending_questions:
+        q = deepcopy(original)
+        target = question_target(q, raw)
+        if target is None:
+            raise forms.AuthoringFormError('待确认问题没有对应评分办法，请重新整理对应部分')
+        q['rule_id'] = target
+        q.update(status='open', answer=None)
+        if not chunks.quoted(q['quote'], author_text):
+            q['quote'] = (form.checks or form.purpose or form.name)[:4000]
+        missing_question = (q.get('kind') == 'missing' or
+            re.search(r'(资料|数据|依据|证据)', q['question']) and
+            re.search(r'(缺失|查不到|无数据|无法提供|不能提供|资料不足|找不到)', q['question']))
+        if missing_question and not re.search(r'(为\s*0|为零|除数)', q['question']):
+            # Covered globally; individual exceptions stay editable in step ③.
+            continue
+        pending.append(q)
+    if prior_policy:
+        pending.append(prior_policy.model_dump(exclude_none=True))
+    material_inputs = [n for n in raw['inputs'] if n['source'] == 'material']
+    if not missing_policy and material_inputs:
+        pending.append(dict(id=policy.GLOBAL_MISSING_ID, rule_id=material_inputs[0]['id'],
+            question='评分项目找不到判断依据时，统一怎样处理？单项例外之后仍可修改。',
+            quote=(form.checks or form.purpose or form.name)[:4000], options=[policy.LOWEST, policy.MANUAL], status='open'))
+    for node in material_inputs:
+        if node['type'] == 'datetime' and not any(q.get('rule_id') == node['id'] and '.meaning' in (q.get('path') or '') for q in pending):
+            pending.append(dict(id='time_' + node['id'], rule_id=node['id'], path=node['id'] + '.meaning',
+                question='请确认' + node['label'] + '具体从哪件事、哪个时刻算起？', quote=(form.checks or form.purpose or form.name)[:4000],
+                options=['按“' + node['meaning'] + '”这个时刻', '我来说明本院采用的时刻'], status='open'))
+    return questions_for(decision, pending, form.checks or form.purpose or form.name)
+
+
+def _persist_progress(conn, args, progress):
+    progress['updated_at'] = utc_now_iso()
+    remember(conn, form_draft_id=args['form_draft_id'], user_id=args['user_id'],
+             revision=args['expected_revision'], key='decision_draft', value=progress, token=progress['request_id'])
+
+
+def _failure_message(error):
+    import httpx
+    if isinstance(error, (TimeoutError, httpx.TimeoutException)):
+        return '这部分整理用时过长，已完成的内容仍保留，可以单独重试。'
+    if getattr(error, 'reason_code', None) in ('route_unavailable', 'authoring_model_unqualified'):
+        return '当前创建助手模型还不能使用，请联系管理员检查模型配置后重试。'
+    return '返回的评分办法或原文依据未核对通过，请重试这一部分。'
+
+
+def draft(conn, *, form_draft_id, expected_revision, source, file_ids, text, user_id, is_admin=False,
+          retry_failed=False, llm_client=None):
+    """Claim under the form row lock, then return before any model work."""
     from datetime import datetime, timezone
+    row = forms._owned(conn, form_draft_id, user_id, for_update=True)
+    if row['revision'] != expected_revision or row['state'] == 'archived':
+        raise forms.AuthoringFormError(CONFLICT, 409)
+    existing = (row.get('assist_json') or {}).get('decision_draft') or {}
+    same = (existing.get('revision') == expected_revision and existing.get('source') == source and
+            existing.get('file_ids') == file_ids and existing.get('text') == text)
     if existing.get('status') == 'running' and existing.get('revision') == expected_revision:
-        age = (datetime.now(timezone.utc) - datetime.fromisoformat(existing['started_at'])).total_seconds()
+        age = (datetime.now(timezone.utc) - datetime.fromisoformat(existing.get('updated_at') or existing['started_at'])).total_seconds()
         if age < 600:
-            return dict(status='running', revision=expected_revision)
-    request_id = uuid4().hex
-    progress = dict(status='running', request_id=request_id, revision=expected_revision,
-                    started_at=datetime.now(timezone.utc).isoformat(), source=source, file_ids=file_ids, text=text)
+            if not same:
+                raise forms.AuthoringFormError('正在整理另一份标准，请等待完成或稍后重试', 409)
+            conn.commit()
+            return dict(status='running')
+    if retry_failed and not same:
+        raise forms.AuthoringFormError('标准或需求已变化，请重新整理全部规则')
+    progress = deepcopy(existing) if retry_failed else {}
+    progress.update(status='running', request_id=uuid4().hex, revision=expected_revision, started_at=utc_now_iso(),
+                    updated_at=utc_now_iso(), source=source, file_ids=file_ids, text=text,
+                    stage='parts' if progress.get('outline') else 'outline', message=None, current_part=None)
     remember(conn, form_draft_id=form_draft_id, user_id=user_id, revision=expected_revision,
              key='decision_draft', value=progress)
+    args = dict(form_draft_id=form_draft_id, expected_revision=expected_revision, user_id=user_id, is_admin=is_admin)
     try:
-        standard = source_text(conn, form, source=source, file_ids=file_ids, text=text, user_id=user_id, is_admin=is_admin)
-        conn.commit()  # Do not hold a DB transaction during the model call.
-        out, _ = _call(conn, DraftOutput, dict(author_text=assistant.assemble_body(form), standard_text=standard),
-                       user_id=user_id, task='draft', llm_client=llm_client)
-        if out is None:
-            raise forms.AuthoringFormError('这次没能整理出评分规则，作者输入已保留，可以调整标准后重试')
-        decision = Decision.model_validate(out['decision'])
-        author_text = assistant.assemble_body(form)
-        pending = []
-        for q in out['questions']:
-            # A model may not pre-answer or invent an author's quotation.
-            q.update(status='open', answer=None)
-            if q['quote'] not in author_text:
-                q['quote'] = (form.checks or form.purpose or form.name)[:4000]
-            pending.append(q)
-        for node in data(decision)['inputs']:
-            if not node['missing'].get('basis') and not any(q.get('rule_id') == node['id'] for q in pending):
-                pending.append(dict(id='missing_' + node['id'], rule_id=node['id'], path=node['id'] + '.missing',
-                    question=node['label'] + '找不到判断依据时怎么算？', quote=(form.checks or form.purpose or form.name)[:4000],
-                    options=['资料不足时待人工判断', '我来补充本院的处理办法'], status='open'))
-            if node['type'] == 'datetime' and not any(q.get('rule_id') == node['id'] and '.meaning' in (q.get('path') or '') for q in pending):
-                pending.append(dict(id='time_' + node['id'], rule_id=node['id'], path=node['id'] + '.meaning',
-                    question='请确认' + node['label'] + '具体从哪件事、哪个时刻算起？', quote=(form.checks or form.purpose or form.name)[:4000],
-                    options=['按“' + node['meaning'] + '”这个时刻', '我来说明本院采用的时刻'], status='open'))
-        questions, checked = questions_for(decision, pending, form.checks or form.purpose or form.name)
-        # Keep the recoverable result before applying it. The final PR2 CAS is the
-        # only rule write; a concurrent edit never receives an old model proposal.
-        progress.update(status='done', decision=data(decision), questions=[q.model_dump() for q in questions], validation=checked)
-        remember(conn, form_draft_id=form_draft_id, user_id=user_id, revision=expected_revision,
-                 key='decision_draft', value=progress, token=request_id)
-        saved = forms.save_decision(conn, form_draft_id=form_draft_id, expected_revision=expected_revision,
-                                    decision=decision, questions=questions, user_id=user_id, is_admin=is_admin)
-        conn.commit()
-        return dict(status='done', draft=saved)
-    except forms.AuthoringFormError as exc:
-        if exc.status_code == 409:
-            raise
-        progress.update(status='failed', message=exc.code)
-        remember(conn, form_draft_id=form_draft_id, user_id=user_id, revision=expected_revision,
-                 key='decision_draft', value=progress, token=request_id)
-        return dict(status='failed', message=exc.code)
+        _submit_draft(args, progress, llm_client)
     except Exception:
-        # No raw model/parser error (or author content) in error text/logs.
-        progress.update(status='failed', message='这次整理未完成，作者输入已保留，请稍后重试')
-        remember(conn, form_draft_id=form_draft_id, user_id=user_id, revision=expected_revision,
-                 key='decision_draft', value=progress, token=request_id)
+        progress.update(status='failed', message='后台整理未能启动，请重试；已经完成的部分仍保留。')
+        _persist_progress(conn, args, progress)
         return dict(status='failed', message=progress['message'])
+    return dict(status='running')
+
+
+def _submit_draft(args, progress, llm_client=None):
+    # Existing form trial/general-task pool; no new queue, service or executor.
+    from app.services.general_task_service import _EXECUTOR
+    _EXECUTOR.submit(_background_draft, args, progress, llm_client)
+
+
+def _background_draft(args, progress, llm_client=None):
+    with get_conn() as conn:
+        run_draft(conn, args, progress, llm_client=llm_client)
+
+
+def run_draft(conn, args, progress, *, llm_client=None):
+    """Also callable by the local acceptance script, with the same persisted checkpoints."""
+    try:
+        _, form = current(conn, args['form_draft_id'], args['user_id'], args['expected_revision'])
+        # Freeze the authorized source once. Retries use exactly the same snapshot.
+        if not progress.get('standard_text'):
+            progress['standard_text'] = source_text(conn, form, source=progress['source'], file_ids=progress['file_ids'],
+                text=progress['text'], user_id=args['user_id'], is_admin=args['is_admin'])
+        standard = progress['standard_text']
+        conn.commit()
+        if progress.get('outline') and chunks.local_validation(progress['outline'], outline=True):
+            progress.pop('outline')
+        if not progress.get('outline'):
+            context = dict(author_text=assistant.assemble_body(form),
+                standard_lines='\n'.join(f'{i}: {line}' for i, line in enumerate(standard.splitlines(), 1)))
+            # standard_text is checked by the host, omitted from the actual prompt to avoid duplication.
+            out, error = _call(conn, OutlineOutput, dict(context, standard_text=standard),
+                user_id=args['user_id'], task='outline', llm_client=llm_client)
+            if out is None:
+                raise forms.AuthoringFormError('标准大纲未整理完成。' + _failure_message(error))
+            progress.update(outline=out, parts=chunks.plan_parts(out, standard), results={})
+        parts, results = progress['parts'], progress['results']
+        for part in parts:
+            saved = results.get(part['prefix'])
+            if saved:
+                try:
+                    chunks.check_part(saved, part, progress['outline']['inputs'], assistant.assemble_body(form))
+                    chunks.require_local_valid(saved, progress['outline']['inputs'])
+                except ValueError:
+                    del results[part['prefix']]
+        progress.update(stage='parts', total=len(parts), done=len(results), failed_parts=[])
+        _persist_progress(conn, args, progress)
+        index = 0
+        while index < len(parts):
+            part = parts[index]
+            index += 1
+            if part['prefix'] in results:
+                continue
+            progress.update(current_part=part['name'], current_index=index, total=len(parts))
+            _persist_progress(conn, args, progress)
+            conn.commit()
+            # No other part's source, results or full standard enters this call.
+            overview = {key: value for key, value in progress['outline'].items() if key != 'sections'}
+            overview['missing_policy'] = policy.author_missing_policy(assistant.assemble_body(form)) or progress['outline'].get('missing_policy')
+            overview['sections'] = [dict(name=s['name'], prefix=s['prefix']) for s in progress['outline']['sections']]
+            out, error = _call(conn, PartOutput, dict(author_text=assistant.assemble_body(form), outline=overview,
+                part=part, standard_text=part['standard_text']), user_id=args['user_id'], task='part', llm_client=llm_client)
+            if out is None and not isinstance(error, chunks.LocalRuleError) and len(part['items']) > 1:
+                # Usually an answer that outgrew the output budget: redraft item by item instead of failing.
+                parts[index - 1:index] = chunks.split_part(part, standard)
+                index -= 1
+                progress['total'] = len(parts)
+            elif out is None:
+                progress['failed_parts'].append(dict(prefix=part['prefix'], name=part['name'],
+                    message=_failure_message(error), detail=format_error(error) if error else None))
+            else:
+                results[part['prefix']] = out
+                progress['done'] = len(results)
+            _persist_progress(conn, args, progress)
+        if progress['failed_parts']:
+            progress.update(status='failed', message='部分评分办法还没整理完成，已完成的部分已保存。请重试失败的部分。')
+            _persist_progress(conn, args, progress)
+            return dict(status='failed', message=progress['message'])
+        raw, pending = chunks.assemble(progress['outline'], parts, results)
+        decision = Decision.model_validate(raw)
+        questions, checked = finish_questions(decision, pending, form, progress['outline'].get('missing_policy'))
+        # Hold the row lock across the final CAS and progress save. Never publish done before the rule write.
+        row = forms._owned(conn, args['form_draft_id'], args['user_id'], for_update=True)
+        if (row.get('assist_json') or {}).get('decision_draft', {}).get('request_id') != progress['request_id']:
+            raise forms.AuthoringFormError(CONFLICT, 409)
+        # save_decision commits internally. Write the completion checkpoint in
+        # that same transaction, so observers can never see rules without done.
+        from psycopg.types.json import Jsonb
+        progress.update(status='done', current_part=None, validation=checked, revision=args['expected_revision'] + 1)
+        assist = deepcopy(row.get('assist_json') or {})
+        assist['decision_draft'] = progress
+        conn.execute('UPDATE authoring_form_drafts SET assist_json=%s WHERE form_draft_id=%s',
+                     (Jsonb(assist), args['form_draft_id']))
+        saved = forms.save_decision(conn, form_draft_id=args['form_draft_id'], expected_revision=args['expected_revision'],
+            decision=decision, questions=questions, user_id=args['user_id'], is_admin=args['is_admin'])
+        conn.commit()
+        return dict(status='done', draft=forms.get_form(conn, form_draft_id=args['form_draft_id'], user_id=args['user_id']))
+    except Exception as exc:
+        conn.rollback()
+        if isinstance(exc, forms.AuthoringFormError) and exc.status_code == 409:
+            # A changed form or replaced task owns the new state. Do not overwrite it.
+            return dict(status='failed', message=CONFLICT)
+        message = exc.code if isinstance(exc, forms.AuthoringFormError) else _failure_message(exc)
+        if progress.get('stage') == 'parts':
+            progress['failed_parts'] = [dict(prefix=p['prefix'], name=p['name'], message='这一部分尚未完成，可以重试。')
+                for p in progress.get('parts', []) if p['prefix'] not in progress.get('results', {})]
+        logging.getLogger(__name__).warning('decision_draft_failed exception_type=%s', type(exc).__name__)
+        progress.update(status='failed', message=message, revision=args['expected_revision'])
+        _persist_progress(conn, args, progress)
+        return dict(status='failed', message=message)
 
 
 def proposal(conn, *, form_draft_id, expected_revision, target_id, instruction, user_id, question_id=None,
@@ -298,25 +516,55 @@ def proposal(conn, *, form_draft_id, expected_revision, target_id, instruction, 
         raise forms.AuthoringFormError('找不到需要修改的评分办法', 404)
     if question_id and not any(q.id == question_id for q in form.questions):
         raise forms.AuthoringFormError('找不到这个规则问题', 404)
-    conn.commit()
-    out, _ = _call(conn, ChangeOutput, dict(decision=before, target_id=target_id,
-        author_change_request=instruction, author_text=assistant.assemble_body(form)), user_id=user_id, task='change', llm_client=llm_client)
-    if not out:
-        return dict(status='failed', message='这次没能整理出改法，你写的那句话已保留，请重试')
-    after = data(out['decision'])
-    old_node, new_node = nodes(before)[target_id], nodes(after).get(target_id)
-    if new_node is None:
-        raise forms.AuthoringFormError('助手改动超出了这一部分，请重新说明')
-    allowed = deepcopy(before)
-    selected = nodes(allowed)[target_id]
-    selected.clear()
-    selected.update(deepcopy(new_node))
-    if allowed != after:
-        raise forms.AuthoringFormError('助手改动超出了这一部分，请重新说明')
+    progress = (row.get('assist_json') or {}).get('decision_draft') or {}
+    question = next((q for q in form.questions if q.id == question_id), None)
+    targets = list(dict.fromkeys([target_id, *(question.related_rule_ids if question else [])]))
+    def change_one(base, target_id):
+        part = next((p for p in progress.get('parts', []) if target_id.startswith(p['prefix'])), None)
+        old_node = nodes(base)[target_id]
+        global_target = target_id == 'conclusion' or target_id.startswith('global_')
+        scoped = {}
+        for key in ('inputs', 'calculations', 'checks', 'manual'):
+            scoped[key] = []
+            for node in base[key]:
+                contains_target = (node['id'] == target_id or any(c['id'] == target_id for c in node.get('rows', [])) or
+                    any(node['id'] + '.' + c['id'] == target_id for c in node.get('items', [])))
+                belongs = node['id'].startswith(part['prefix'] if part else 'global_')
+                if (part and belongs) or (not part and progress.get('parts') and global_target and belongs) or (not part and contains_target):
+                    scoped[key].append(deepcopy(node))
+        if target_id == 'conclusion' or any(r['id'] == target_id for r in base['conclusion']['rows']):
+            scoped['conclusion'] = deepcopy(base['conclusion'])
+        standard = part['standard_text'] if part else '\n'.join(dict.fromkeys(
+            q for q in chunks.quotes([scoped, old_node]) if q))
+        conn.commit()
+        out, _ = _call(conn, ChangeOutput, dict(part_rules=scoped, target=old_node, standard_text=standard, target_id=target_id,
+            author_change_request=instruction, author_text=assistant.assemble_body(form)), user_id=user_id, task='change', llm_client=llm_client)
+        if not out:
+            return dict(status='failed', message='这次没能整理出改法，你写的那句话已保留，请重试')
+        new_node = out['node']
+        if new_node.get('id') != old_node.get('id'):
+            raise forms.AuthoringFormError('助手改动超出了这一部分，请重新说明')
+        if part and any(not key.startswith(part['prefix']) for key in chunks.walk_ids(new_node)):
+            raise forms.AuthoringFormError('助手改动超出了这一部分，请重新说明')
+        after = deepcopy(base)
+        selected = nodes(after)[target_id]
+        selected.clear()
+        selected.update(deepcopy(new_node))
+        try:
+            after = data(after)
+        except ValueError as exc:
+            raise forms.AuthoringFormError('助手改法不符合这一条评分办法的格式，请重新说明') from exc
+        return after
+    after = deepcopy(before)
+    for target in targets:
+        after = change_one(after, target)
+        if after.get('status') == 'failed':
+            return after
     current(conn, form_draft_id, user_id, expected_revision)
     result = dict(status='done', revision=expected_revision, target_id=target_id, instruction=instruction,
                   question_id=question_id, decision=after, validation=validate(after),
-                  before=describe_node(old_node, before), after=describe_node(new_node, after), affected_examples=None)
+                  before=[line for target in targets for line in describe_node(nodes(before)[target], before)],
+                  after=[line for target in targets for line in describe_node(nodes(after)[target], after)], affected_examples=None)
     result['assist'] = remember(conn, form_draft_id=form_draft_id, user_id=user_id, revision=expected_revision,
                                 key='decision_proposal', value=result)
     return result
@@ -327,6 +575,13 @@ def answer(conn, *, form_draft_id, question_id, expected_revision, answer, user_
     q = next((q for q in form.questions if q.id == question_id), None)
     if not q:
         raise forms.AuthoringFormError('找不到这个规则问题', 404)
+    if q.id == policy.GLOBAL_MISSING_ID and answer in (policy.LOWEST, policy.MANUAL):
+        decision = data(form.decision)
+        policy.apply_missing_policy(decision, dict(action='minimum' if answer == policy.LOWEST else 'manual',
+            basis=dict(author_text=answer)))
+        updated = [item.model_copy(update=dict(status='answered', answer=answer)) if item.id == q.id else item for item in form.questions]
+        return dict(status='applied', draft=save(conn, form_draft_id=form_draft_id, expected_revision=expected_revision,
+            decision=Decision.model_validate(decision), questions=updated, user_id=user_id, is_admin=is_admin))
     if q.id.startswith('time_') and q.options and answer == q.options[0]:
         updated = [item.model_copy(update=dict(status='answered', answer=answer)) if item.id == q.id else item for item in form.questions]
         return dict(status='applied', draft=save(conn, form_draft_id=form_draft_id, expected_revision=expected_revision,
@@ -370,7 +625,7 @@ def describe_condition(condition, decision):
         if isinstance(literal, bool):
             return '是' if literal else '否'
         for o in lookup.get(related, {}).get('options', []):
-            if (o.get('value') if o.get('value') is not None else o['id']) == literal:
+            if o['id'] == literal:
                 return o['label']
         return str(literal)
     if 'all' in condition or 'any' in condition:
@@ -390,6 +645,8 @@ def reference_label(ref, decision):
     if ref in lookup:
         return lookup[ref].get('label', '已核对的内容')
     parent, _, field = str(ref).rpartition('.')
+    if field == 'value' and lookup.get(parent, {}).get('type') == 'choice':
+        return lookup[parent]['label'] + '得分'
     suffix = dict(hit='是否发生', hit_count='发生次数', unknown_count='尚未核清的次数').get(field)
     if suffix and any(n['id'] == parent for n in decision['checks']):
         return lookup[parent]['label'] + '的' + suffix
@@ -412,7 +669,7 @@ def describe_node(node, decision):
         text.extend(describe_node(r, decision))
     if 'missing' in node:
         missing = node['missing']
-        selected = next((o['label'] for o in node.get('options', []) if (o.get('value') if o.get('value') is not None else o['id']) == missing.get('value')), str(missing.get('value')))
+        selected = next((o['label'] for o in node.get('options', []) if o['id'] == missing.get('value')), str(missing.get('value')))
         text.append('找不到判断依据时：' + ('待人工判断' if missing['action'] == 'unknown' else '按已确认标准使用 ' + selected))
     if node.get('op') == 'sum':
         text.append('从 ' + str(node.get('init', 0)) + ' 开始，' + '；'.join(
@@ -454,8 +711,8 @@ def calculate(conn, *, form_draft_id, expected_revision, decision, facts, user_i
     for step in result['trace']:
         if step.get('step') == 'default':
             node = nodes(d).get(step['id'], {})
-            value = next((o['label'] for o in node.get('options', []) if (o.get('value') if o.get('value') is not None else o['id']) == step['result']), str(step['result']))
-            defaults.append(step['reason'] + '，按已确认标准使用 ' + value)
+            value = next((o['label'] for o in node.get('options', []) if o['id'] == step['result']), str(step['result']))
+            defaults.append(step['reason'] + '（证据不足），按已确认标准使用 ' + value)
     if defaults:
         result['explanation'] += '；' + '；'.join(dict.fromkeys(defaults))
     result['scores'] = [dict(label=n['label'], value=result['calculations'].get(n['id'])) for n in d['calculations']]

@@ -99,3 +99,15 @@ test('unfinished result does not publish a calculated grade as a final conclusio
   const d=decision();d.completed=false;render(<DecisionResultView decision={d}/>);
   const card=screen.getByLabelText('本次评价结论');assert.ok(within(card).getByRole('heading',{name:'未完成'}));assert.doesNotMatch(card.textContent,/弱推荐/);
 });
+
+test('equal scoring options display the selected condition and numeric references keep source dependencies',()=>{
+  const r=structuredClone(a);r.inputs[0].options=[{id:'trial',label:'临床试验',value:2},{id:'experience',label:'人用经验',value:2}];
+  r.calculations=[{id:'score',label:'证据得分',op:'sum',terms:[{ref:`${r.inputs[0].id}.value`}],max:2}];
+  const d=decision(r);d.calculations={score:2};d.accepted_facts={[r.inputs[0].id]:{status:'value',value:'experience',sources:[{source_ref:'doc'}]}};
+  d.trace=[];
+  render(<DecisionResultView decision={d}/>);
+  assert.ok(screen.getByText(`${r.inputs[0].label}：人用经验`));
+  assert.deepEqual(inputDependencies(r.calculations[0],r),[r.inputs[0].id]);
+  assert.match(calculationText(r.calculations[0],r),new RegExp(`${r.inputs[0].label}得分`));
+  assert.match(conditionText({op:'eq',left:{ref:r.inputs[0].id},right:{literal:'experience'}},r),/人用经验/);
+});

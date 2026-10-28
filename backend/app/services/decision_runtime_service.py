@@ -21,6 +21,8 @@ def input_signature(rules):
     keys = ('id', 'type', 'label', 'instruction', 'source', 'binding', 'options', 'unit', 'domain', 'meaning', 'precision', 'evidence')
     def signature(node):
         value = {k: deepcopy(node[k]) for k in keys if k in node}
+        if node.get('options'):
+            value['options'] = [dict(id=o['id'], label=o['label']) for o in node['options']]
         if node['type'] == 'events':
             value['items'] = [signature(n) for n in node['items']]
         return value
@@ -35,7 +37,7 @@ def _description(node):
     if node.get('unit'):
         text += '；单位：' + node['unit']
     if node.get('options'):
-        text += '；可选项：' + '、'.join(f"{o['label']}（提交值{json.dumps(v, ensure_ascii=False)}）" for o, v in zip(node['options'], option_values(node)))
+        text += '；可选项：' + '、'.join(f"{o['label']}（提交选项编号{json.dumps(v, ensure_ascii=False)}）" for o, v in zip(node['options'], option_values(node)))
     return text
 
 
@@ -233,9 +235,12 @@ class DecisionSession:
                     reason = '没有可核对的出处'
             if fact['status'] == 'value':
                 from app.services.decision_rules.executor import _Engine
-                if not _Engine(self.rules, {}).typed(node, fact['value']).known:
+                typed = _Engine(self.rules, {}).typed(node, fact['value'])
+                if not typed.known:
                     fact.update(status='unreadable', value=None)
-                    reason = '值、范围或时间精度不符合要求'
+                    reason = '；'.join(typed.reasons)
+                elif node['type'] == 'choice':
+                    fact['value'] = typed.value
             if node['type'] == 'events' and fact['status'] == 'value':
                 events = []
                 for index, event in enumerate(fact['value']):
@@ -321,18 +326,41 @@ def fact_snapshot(decision):
 
 def recompute_example(snapshot, new_rules, expected=None):
     rules = data(new_rules)
+    def comparable_signature(signature):
+        if not isinstance(signature, list):
+            return signature
+        signature = deepcopy(signature)
+        for node in signature:
+            if not isinstance(node, dict):
+                return None
+            if node.get('options'):
+                node['options'] = [dict(id=o['id'], label=o['label']) for o in node['options']]
+            if node.get('items'):
+                node['items'] = comparable_signature(node['items'])
+        return signature
     if (not isinstance(snapshot, dict) or snapshot.get('schema_version') != 'decision_facts/v1'
-            or snapshot.get('input_signature') != input_signature(rules)
+            or comparable_signature(snapshot.get('input_signature')) != input_signature(rules)
             or not isinstance(snapshot.get('inputs'), dict)
             or set(snapshot['inputs']) != {n['id'] for n in rules['inputs']}):
         return dict(status='needs_trial', message='输入定义有变化或事实快照不完整，需要重新试跑')
-    def complete(nodes, facts):
+    facts = deepcopy(snapshot['inputs'])
+    old_nodes = {n['id']: n for n in snapshot['input_signature']}
+    def complete(nodes, facts, old_definitions):
         for node in nodes:
             raw = facts.get(node['id'])
             try:
                 fact = Fact.model_validate(raw)
             except (ValueError, TypeError):
                 return False
+            if node['type'] == 'choice' and fact.status == 'value':
+                from app.schemas.decision_choice import choice_id
+                try:
+                    prior = old_definitions.get(node['id'], node)
+                    selected = choice_id(prior, fact.value)
+                    choice_id(node, selected)
+                    raw['value'] = selected
+                except ValueError:
+                    return False
             if node['type'] == 'events' and fact.status == 'value':
                 if not isinstance(fact.value, list): return False
                 for raw_event in fact.value:
@@ -340,12 +368,12 @@ def recompute_example(snapshot, new_rules, expected=None):
                         event = Fact.model_validate(raw_event)
                     except (ValueError, TypeError):
                         return False
-                    if event.status == 'value' and (not isinstance(event.value, dict) or not complete(node['items'], event.value)):
+                    if event.status == 'value' and (not isinstance(event.value, dict) or not complete(node['items'], raw_event['value'], {n['id']:n for n in old_definitions.get(node['id'], node).get('items', [])})):
                         return False
         return True
-    if not complete(rules['inputs'], snapshot['inputs']):
-        return dict(status='needs_trial', message='事实快照缺字段，需要重新试跑')
-    result = execute(rules, snapshot['inputs'])
+    if not complete(rules['inputs'], facts, old_nodes):
+        return dict(status='needs_trial', message='事实快照缺字段或旧选项值无法唯一识别，需要重新试跑')
+    result = execute(rules, facts)
     old = expected if expected is not None else (snapshot.get('conclusion') or {}).get('label')
     return dict(status='recomputed', previous_conclusion=old, conclusion_changed=result['conclusion']['label'] != old,
         calculations_changed=result['calculations'] != snapshot.get('calculations'), result=result)

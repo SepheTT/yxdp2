@@ -85,6 +85,9 @@ class DecisionQuestion(BaseModel):
     id: str = Field(strict=True, min_length=1, max_length=128)
     rule_id: str | None = Field(default=None, min_length=1, max_length=128)
     path: str | None = Field(default=None, min_length=1, max_length=512)
+    topic: str | None = Field(default=None, max_length=128)
+    related_rule_ids: list[str] = Field(default_factory=list, max_length=256)
+    kind: Literal['business', 'missing', 'format'] = 'business'
     question: str = Field(strict=True, min_length=1, max_length=4000)
     quote: str = Field(strict=True, min_length=1, max_length=4000)
     options: list[str] = Field(default_factory=list, max_length=30)
