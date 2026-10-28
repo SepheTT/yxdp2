@@ -236,6 +236,9 @@ class BatchReportTests(unittest.TestCase):
             data, name = reports.generate_document(self.parent, b'fake-xlsx', '默认要求')
         self.assertEqual(name, 'stub'); self.assertTrue(data.startswith(b'PK'))
         self.assertTrue(factory.call_args.kwargs['network_disabled']); self.assertEqual(factory.call_args.kwargs['timeout'], 180)
+        # A finished batch's run label would let the janitor remove the sandbox mid-report.
+        self.assertNotIn('run_id', factory.call_args.kwargs)
+        self.assertEqual(factory.call_args.kwargs['sandbox_session_id'], 'batch-report:' + self.parent)
         self.assertEqual([c.kwargs['task_name'] for c in model.call_args_list], ['generate_report', 'generate_report'])
         self.assertLessEqual(session.execute_command.call_args.kwargs['timeout'], 180)
         script, code = session.write_text_file.call_args.args
