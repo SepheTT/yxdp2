@@ -1,4 +1,4 @@
-"""One correction per generic item, with real sent windows and mock closing."""
+"""One correction per item and gap, with real sent windows and mock closing."""
 from tests.support import test_env  # noqa: F401
 from copy import deepcopy
 import json
@@ -88,6 +88,90 @@ class BasisCorrection(unittest.TestCase):
                 self.assertEqual(f.acc.item_rows[key]['reason'], saved['reason'])
                 self.assertEqual(f.acc.item_rows[key]['conclusion_code'], 'manual_required')
 
+    def test_new_gap_after_correction_gets_its_own_attempt(self):
+        for domain in ('table', 'record'):
+            with self.subTest(domain=domain):
+                f = self.fixture(domain)
+                first_gap, next_gap = 'reference_original_basis_missing', 'conclusion_reason_inconsistent'
+                f.append([self.row(f, basis=[f.claim(f.object_ref)])])
+                receipt = f.append([self.row(f, basis=self.full(f), reason='')])
+                self.assertEqual(receipt['correction_rows'][0]['gap_codes'], [next_gap])
+                self.assertEqual(receipt['correction_counts'], {
+                    first_gap: dict(offered=1, attempts=1, successes=1),
+                    next_gap: dict(offered=1, attempts=0, successes=0)})
+                receipt = f.append([self.row(f, basis=self.full(f))])
+                self.assertEqual(receipt['correction_rows'], [])
+                self.assertEqual(receipt['correction_counts'][next_gap], dict(offered=1, attempts=1, successes=1))
+                item = next(iter(f.acc.item_rows.values()))
+                self.assertEqual(item['conclusion_code'], 'issue')
+                self.assertEqual(item['submission_correction']['gap_codes'], [next_gap])
+                self.assertEqual(item['submission_correction']['previous_submission']['submission_correction']['gap_codes'], [first_gap])
+                events = [s for s in f.acc.steps if s['tool'] == 'check_item_correction']
+                self.assertEqual([(s['gap_code'], s['event']) for s in events], [
+                    (first_gap, 'offered'), (first_gap, 'attempted'), (next_gap, 'offered'), (next_gap, 'attempted')])
+                self.assertEqual(f.finish()['output_object']['completion']['correction_counts'], receipt['correction_counts'])
+
+    def test_exhausted_gap_is_not_recounted_with_a_new_gap(self):
+        f = self.fixture('table')
+        old, new = 'reference_original_basis_missing', 'conclusion_reason_inconsistent'
+        f.append([self.row(f, basis=[f.claim(f.object_ref)])])
+        receipt = f.append([self.row(f, basis=[f.claim(f.object_ref)], reason='缺标签')])
+        self.assertEqual(receipt['correction_rows'][0]['gap_codes'], [new])
+        receipt = f.append([self.row(f, basis=[f.claim(f.object_ref)])])
+        self.assertEqual(receipt['correction_rows'], [])
+        self.assertEqual(receipt['correction_counts'], {
+            old: dict(offered=1, attempts=1, successes=0), new: dict(offered=1, attempts=1, successes=1)})
+        self.assertEqual(next(iter(f.acc.item_rows.values()))['gap_reasons'], [old])
+
+    def test_multiple_gaps_are_offered_and_attempted_together(self):
+        f = self.fixture('table')
+        receipt = f.append([self.row(f, basis=[], reason='缺标签')])
+        gaps = {'reference_original_basis_missing', 'object_original_basis_missing', 'conclusion_reason_inconsistent'}
+        self.assertEqual(set(receipt['correction_rows'][0]['gap_codes']), gaps)
+        self.assertEqual(receipt['correction_counts'], {g: dict(offered=1, attempts=0, successes=0) for g in gaps})
+        receipt = f.append([self.row(f, basis=self.full(f))])
+        self.assertEqual(receipt['correction_rows'], [])
+        self.assertEqual(receipt['correction_counts'], {g: dict(offered=1, attempts=1, successes=1) for g in gaps})
+
+    def test_reference_correction_then_late_rule_review_gets_another_attempt(self):
+        # 3cf7c6aa shape: the first evidence correction precedes full coverage/review.
+        f = self.fixture('table')
+        rule = '合成规则：此条件下应判未见可疑。'
+        review_calls = []
+        def reviewer(messages):
+            review_calls.append(messages)
+            return dict(content=json.dumps(dict(items=[
+                dict(key='item0', deciding_rule=rule, rule_conclusion='未见可疑', why='合成规则矛盾'),
+                dict(key='item1', rule_conclusion='未见可疑'), dict(key='item2', rule_conclusion='未见可疑')])))
+        f.acc.reviewer, f.acc.review_rules = reviewer, rule
+        f.append([self.row(f, basis=[f.claim(f.object_ref)])])
+        self.assertEqual(review_calls, [])
+        receipt = f.append([self.row(f, basis=self.full(f)), f.row(check='c1'), f.row(check='c2')])
+        self.assertEqual(len(review_calls), 1)
+        self.assertEqual(receipt['correction_rows'][0]['gap_codes'], ['rule_inconsistent'])
+        receipt = f.append([f.row(basis=self.full(f))])
+        self.assertEqual(receipt['correction_rows'], [])
+        self.assertEqual(f.acc.item_rows['one', 'c0']['conclusion_code'], 'no_concern')
+        self.assertEqual(receipt['correction_counts'], {
+            g: dict(offered=1, attempts=1, successes=1) for g in ('reference_original_basis_missing', 'rule_inconsistent')})
+        self.assertEqual(len(review_calls), 1)
+        self.assertTrue(f.acc.can_finish_items())
+
+    def test_pending_basis_gap_and_review_gap_share_one_resubmission(self):
+        f = self.fixture('table')
+        rule = '合成规则：此条件下应判未见可疑。'
+        f.acc.review_rules = rule
+        f.acc.reviewer = lambda messages: dict(content=json.dumps(dict(items=[
+            dict(key='item0', deciding_rule=rule, rule_conclusion='未见可疑', why='合成规则矛盾'),
+            dict(key='item1', rule_conclusion='未见可疑'), dict(key='item2', rule_conclusion='未见可疑')])))
+        receipt = f.append([self.row(f, basis=[f.claim(f.object_ref)]), f.row(check='c1'), f.row(check='c2')])
+        gaps = {'reference_original_basis_missing', 'rule_inconsistent'}
+        self.assertEqual(set(receipt['correction_rows'][0]['gap_codes']), gaps)
+        self.assertEqual(receipt['correction_counts'], {g: dict(offered=1, attempts=0, successes=0) for g in gaps})
+        receipt = f.append([f.row(basis=self.full(f))])
+        self.assertEqual(receipt['correction_rows'], [])
+        self.assertEqual(receipt['correction_counts'], {g: dict(offered=1, attempts=1, successes=1) for g in gaps})
+
     def test_other_saved_item_cannot_be_rewritten_and_all_checks_rerun(self):
         for domain in ('table', 'record'):
             with self.subTest(domain=domain):
@@ -106,7 +190,11 @@ class BasisCorrection(unittest.TestCase):
                 item = f.acc.item_rows[good['cells']['object_id'], 'c1']
                 self.assertIn('conclusion_reason_inconsistent', item['gap_reasons'])
                 self.assertEqual(item['conclusion_code'], 'manual_required')
+                self.assertEqual(receipt['correction_rows'][0]['gap_codes'], ['conclusion_reason_inconsistent'])
+                correction['cells']['reason'] = good['cells']['reason']
+                receipt = f.append([correction])
                 self.assertEqual(receipt['correction_rows'], [])
+                self.assertEqual(f.acc.item_rows[good['cells']['object_id'], 'c1']['conclusion_code'], 'issue')
 
     def test_manual_alternative_and_shared_label_basis_allowance(self):
         for domain in ('table', 'record'):
@@ -143,6 +231,26 @@ class BasisCorrection(unittest.TestCase):
                 self.assertIn('reference_original_basis_missing', receipt['correction_rows'][0]['gap_codes'])
                 self.assertEqual(next(iter(f.acc.item_rows.values()))['conclusion_code'], 'issue')
                 self.assertEqual(limits, (f.budget.max_input, f.budget.max_seconds, f.budget.max_attempts, f.budget.max_total_input))
+
+    def test_new_gap_in_last_closing_round_stays_manual_without_extra_round(self):
+        f = self.fixture('table')
+        calls = []
+        limits = (f.budget.max_input, f.budget.max_seconds, f.budget.max_attempts, f.budget.max_total_input)
+        def model(messages, tools, **kw):
+            calls.append(deepcopy(messages))
+            self.assertEqual([t['function']['name'] for t in tools], ['append_table_rows'])
+            row = self.row(f, basis=[f.claim(f.object_ref)]) if len(calls) == 1 else self.row(f, basis=self.full(f), reason='')
+            return dict(tool_calls=[dict(id=str(len(calls)), type='function', function=dict(
+                name='append_table_rows', arguments=json.dumps(dict(start_row=len(f.acc.item_rows), columns=COLUMNS, rows=[row]))))])
+        closed = f.budget.finalize([], call_model=model, kwargs={}, reason='max_steps',
+            submission_tools=[builder(f.acc.item_contract).schema], submit_tool=f.acc.append)
+        self.assertEqual(closed['audit']['mode'], 'submit_only')
+        self.assertEqual(closed['audit']['rounds'], 2)
+        self.assertEqual(len(calls), 2)
+        report = f.finish('max_steps')['output_object']
+        self.assertEqual(report['items'][0]['conclusion_code'], 'manual_required')
+        self.assertIn('conclusion_reason_inconsistent', report['items'][0]['gap_reasons'])
+        self.assertEqual(limits, (f.budget.max_input, f.budget.max_seconds, f.budget.max_attempts, f.budget.max_total_input))
 
     def test_object_scope_and_literal_gaps_use_the_same_one_chance(self):
         f = self.fixture('table')

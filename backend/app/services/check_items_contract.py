@@ -73,7 +73,7 @@ def item_prompt(contract):
         + 'quote逐字复制该编号实际交付原文，page_no可选且须一致。只在reason写原文、导航或页码不能替代basis。'
         '判定标准可引用read_skill_rules返回的技能规则原文（作资料原文依据）；规则只说明标准，不证明对象事实。'
         'conclusion_code仅issue/no_concern/manual_required/not_checked/not_applicable/out_of_scope。'
-        'reason必须以对应conclusion_code的中文标签开头：'+json.dumps({c:'【'+LABELS[c]+'】' for c in CODES},ensure_ascii=False)+'。缺标签或标签不一致降为需人工；回执correction_rows给出的项仅可纠正一次。'
+        'reason必须以对应conclusion_code的中文标签开头：'+json.dumps({c:'【'+LABELS[c]+'】' for c in CODES},ensure_ascii=False)+'。缺标签或标签不一致降为需人工；每项每种缺口仅提供一次纠正，以回执correction_rows为准。'
         '结论和原因非空，需人工、问题和未检查须有建议；不适用/范围外须说明理由，只需对象原文依据。'
         + ('表格有问题须对象原文与规范原文；未见问题按该项no_concern_basis_roles要求，默认仅对象原文，声明reference_original时还须资料原文。' if contract['object_collection'] == 'table_objects' else
          '依据角色由宿主确定。有问题和未见可疑都须对象原文与规范原文。') + '每批建议1至10项，start_row按saved_rows。'

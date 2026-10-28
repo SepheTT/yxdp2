@@ -1,0 +1,168 @@
+{
+  "status": "success",
+  "skill_id": "ff216cd0-b6ab-4f45-9242-1db44bbc22fd",
+  "skill_version_id": "d204445a-3adb-4a7e-8dcc-882a826b30fb",
+  "parent_run_id": null,
+  "started_at": null,
+  "ended_at": "2026-10-28T03:54:03.398810+00:00",
+  "duration_ms": 108631,
+  "run_id": "f9d94777-ba6a-48af-bfe2-77140343eb63",
+  "report_present": true,
+  "version_prefix": "4459ee6d",
+  "completion": "completed",
+  "binding_matches_output": true,
+  "record_finding": {
+    "calls": 7,
+    "rejections": 2,
+    "error_codes": {
+      "finding_not_searched": 2
+    },
+    "repeated_rejection_count": 0,
+    "repeated_rejection": false,
+    "unknown_result_count": 0,
+    "dispatch_rejections": 2
+  },
+  "stop_reasons": [
+    "findings_complete"
+  ],
+  "coverage_incomplete_gaps": [],
+  "coverage_incomplete_reasons": {},
+  "issue_evidence_floors": {
+    "需人工": 1,
+    "已核对依据": 1
+  },
+  "issue_partial_count": 0,
+  "sourceless_fact_removed_issue_kept": 0,
+  "result_completion": null,
+  "result_completion_http": 404,
+  "result_completion_unavailable_reason": "studio_eval_excluded_from_production_detail",
+  "result_completion_not_persisted": true,
+  "get_report_unchanged": true,
+  "citations": {
+    "total": 10,
+    "same_record_ok": 10,
+    "verbatim_ok": 10,
+    "delivered_ok": 10,
+    "eligible_ok": 10,
+    "passed": 10,
+    "read_original_citations": 10
+  },
+  "citation_failures": [],
+  "coverage": {
+    "expected_count": 11,
+    "delivered_count": 11,
+    "pending_count": 0,
+    "expected_complete": true,
+    "question_scoped": true,
+    "blocks": [
+      {
+        "block": "record.basics",
+        "coverage": {
+          "expected_count": 4,
+          "delivered_count": 4,
+          "pending_count": 0
+        },
+        "consistent": true,
+        "gap_codes": []
+      },
+      {
+        "block": "record.diagnoses",
+        "coverage": {
+          "expected_count": 7,
+          "delivered_count": 7,
+          "pending_count": 0
+        },
+        "consistent": true,
+        "gap_codes": []
+      }
+    ]
+  },
+  "ledger": {
+    "expected": 0,
+    "actual": 0,
+    "missing": 0,
+    "extra": 0,
+    "duplicates": 0,
+    "verdicts": {},
+    "status": "not_applicable"
+  },
+  "computations": [],
+  "basis": {
+    "total": 2,
+    "passed": 2
+  },
+  "dual_antiplatelet_clause_kept": 1,
+  "issues": {
+    "total": 2,
+    "statuses": {
+      "verified": 2
+    },
+    "missing_fact_ids": 0
+  },
+  "gaps": {
+    "record_evidence_missing": 1
+  },
+  "tools": {
+    "patient_record_medication_list": 1,
+    "patient_record_overview": 1,
+    "patient_record_read_original": 1,
+    "search_skill_kb": 5,
+    "calculate_record_values": 1,
+    "record_finding": 7,
+    "patient_record_search": 2,
+    "finish_findings": 1
+  },
+  "read_original": {
+    "calls": 1,
+    "has_more": 0,
+    "continuation_calls": 0
+  },
+  "tool_errors": [],
+  "contract_rejections": 0,
+  "host_fill_warnings": {
+    "gaps_filled_by_host": 0,
+    "encounter_ref_filled_by_host": 0,
+    "wrapped_output_unwrapped": 0
+  },
+  "reference_normalizations": 0,
+  "report_degradation_reason": null,
+  "contract_exception_types": {},
+  "preserved_manual_findings": 0,
+  "finding_guard": {
+    "blocked_reads": 0,
+    "finalized": 0,
+    "reminders": 0
+  },
+  "indication_absence_phrases": 0,
+  "rejection_reasons": {},
+  "closing": [
+    {
+      "step": "patient_record_final_model_output",
+      "phase": "finalize",
+      "finish_reason": "stop",
+      "raw_output_chars": 2564,
+      "empty_output": false
+    }
+  ],
+  "finalize_audits": [
+    {
+      "reason": "findings_complete"
+    }
+  ],
+  "limits": {
+    "model_name": "qwen3.8-27b",
+    "C": 360000,
+    "C_base": 360000,
+    "C_source": "record_text_formula",
+    "record_text_chars": 710,
+    "formula_matches": true,
+    "independent_bound_parse_chars_match": true
+  },
+  "medication_completion": {
+    "not_checked_rows": 0,
+    "not_checked_dimensions": 0
+  },
+  "json_parse_errors": 0,
+  "kb_omission_reasons": {},
+  "exact_template": true
+}

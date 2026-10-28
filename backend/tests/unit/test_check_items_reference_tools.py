@@ -2,6 +2,7 @@
 qualifies a dependent no-concern item; uncovered drugs and uncalled tools keep it."""
 from tests.support import test_env  # noqa: F401
 from copy import deepcopy
+import json
 import unittest
 from unittest.mock import patch
 
@@ -147,9 +148,37 @@ class ReferenceToolTableCorrection(unittest.TestCase):
         row = self.cited_row()
         row['basis'][1]['quote'] = '未实际交付的合成原文'
         receipt = self.f.append([row])
-        self.assertEqual(receipt['correction_rows'], [])
+        self.assertEqual(receipt['correction_rows'][0]['gap_codes'], ['citation_rejected'])
         self.assertEqual(receipt['correction_counts']['reference_tool_basis_missing']['successes'], 0)
         self.assertIn('citation_rejected', self.report()['items'][0]['gap_reasons'])
+        receipt = self.f.append([self.cited_row()])
+        self.assertEqual(receipt['correction_rows'], [])
+        self.assertEqual(receipt['correction_counts']['reference_tool_basis_missing'], dict(offered=1, attempts=1, successes=0))
+        self.assertEqual(receipt['correction_counts']['citation_rejected'], dict(offered=1, attempts=1, successes=1))
+        self.assertEqual(self.report()['items'][0]['conclusion_code'], 'no_concern')
+
+    def test_rule_correction_then_missing_tool_basis_gets_another_attempt(self):
+        # dfbce8fd shape: rule correction exposes a missing interaction receipt.
+        rule = '合成规则：此条件下应判未见可疑。'
+        calls = []
+        def reviewer(messages):
+            calls.append(messages)
+            return dict(content=json.dumps(dict(items=[dict(key='item0', deciding_rule=rule,
+                rule_conclusion='未见可疑', why='合成规则矛盾')])))
+        self.f.acc.reviewer, self.f.acc.review_rules = reviewer, rule
+        self.observe()
+        receipt = self.f.append([self.f.row(code='issue', basis=self.cited_row()['basis'])])
+        self.assertEqual(receipt['correction_rows'][0]['gap_codes'], ['rule_inconsistent'])
+        receipt = self.f.append([self.f.row()])
+        self.assertEqual(receipt['correction_rows'][0]['gap_codes'], ['reference_tool_basis_missing'])
+        self.assertFalse(self.f.acc.can_finish_items())
+        receipt = self.f.append([self.cited_row()])
+        self.assertEqual(receipt['correction_rows'], [])
+        self.assertEqual(receipt['correction_counts'], {
+            g: dict(offered=1, attempts=1, successes=1) for g in ('rule_inconsistent', 'reference_tool_basis_missing')})
+        self.assertEqual(self.report()['items'][0]['conclusion_code'], 'no_concern')
+        self.assertEqual(len(calls), 1)
+        self.assertTrue(self.f.acc.can_finish_items())
 
     def test_basis_correction_does_not_clear_unverified_library(self):
         self.observe()

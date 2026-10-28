@@ -1,0 +1,273 @@
+{
+  "previous_revision": "3f6e28abd",
+  "current_revision": "44a22bee11078261e54d1e3e3241d7ed5d7f8bd6",
+  "synthetic_differential_cases": [
+    {
+      "case": "dict-source",
+      "previous": {
+        "returned": true,
+        "actually_sent": true,
+        "sent_ranges": [
+          [
+            0,
+            14
+          ]
+        ]
+      },
+      "current": {
+        "returned": true,
+        "actually_sent": true,
+        "sent_ranges": [
+          [
+            0,
+            14
+          ]
+        ]
+      },
+      "old_windows_subset_current": true,
+      "expected_current_range": true
+    },
+    {
+      "case": "string-source",
+      "previous": {
+        "returned": true,
+        "actually_sent": true,
+        "sent_ranges": [
+          [
+            0,
+            14
+          ]
+        ]
+      },
+      "current": {
+        "returned": true,
+        "actually_sent": true,
+        "sent_ranges": [
+          [
+            0,
+            14
+          ]
+        ]
+      },
+      "old_windows_subset_current": true,
+      "expected_current_range": true
+    },
+    {
+      "case": "no-source",
+      "previous": {
+        "returned": true,
+        "actually_sent": true,
+        "sent_ranges": [
+          [
+            0,
+            14
+          ]
+        ]
+      },
+      "current": {
+        "returned": true,
+        "actually_sent": true,
+        "sent_ranges": [
+          [
+            0,
+            14
+          ]
+        ]
+      },
+      "old_windows_subset_current": true,
+      "expected_current_range": true
+    },
+    {
+      "case": "truncated-prefix",
+      "previous": {
+        "returned": true,
+        "actually_sent": true,
+        "sent_ranges": [
+          [
+            0,
+            6
+          ]
+        ]
+      },
+      "current": {
+        "returned": true,
+        "actually_sent": true,
+        "sent_ranges": [
+          [
+            0,
+            6
+          ]
+        ]
+      },
+      "old_windows_subset_current": true,
+      "expected_current_range": true
+    },
+    {
+      "case": "changed-tail",
+      "previous": {
+        "returned": true,
+        "actually_sent": true,
+        "sent_ranges": [
+          [
+            0,
+            6
+          ]
+        ]
+      },
+      "current": {
+        "returned": true,
+        "actually_sent": true,
+        "sent_ranges": [
+          [
+            0,
+            6
+          ]
+        ]
+      },
+      "old_windows_subset_current": true,
+      "expected_current_range": true
+    },
+    {
+      "case": "wrong-text",
+      "previous": {
+        "returned": true,
+        "actually_sent": false,
+        "sent_ranges": []
+      },
+      "current": {
+        "returned": true,
+        "actually_sent": false,
+        "sent_ranges": []
+      },
+      "old_windows_subset_current": true,
+      "expected_current_range": true
+    },
+    {
+      "case": "return-only",
+      "previous": {
+        "returned": true,
+        "actually_sent": false,
+        "sent_ranges": []
+      },
+      "current": {
+        "returned": true,
+        "actually_sent": false,
+        "sent_ranges": []
+      },
+      "old_windows_subset_current": true,
+      "expected_current_range": true
+    }
+  ],
+  "all_previous_windows_preserved": true,
+  "real_runs": [
+    {
+      "run_id": "64f9aad7-421b-4857-93d7-165c59ababe8",
+      "source_run_id": "8c24da06-980d-48ce-af19-83fc643f4f8c",
+      "record_reading_contract": "skill_loop_v1",
+      "adapter": "RecordSkillInput",
+      "document_delivery_actual_send_events": 0,
+      "actually_sent_snapshot_applicable": false,
+      "reason": "冻结资产未选择bound_document；不能把material_*交付审计冒称document_delivery/v1快照。",
+      "initial_packet_previous_windows": 0,
+      "initial_packet_current_windows": 0,
+      "initial_packet_equal": true,
+      "initial_packet_previous_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "initial_packet_current_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "all_actual_ranges_valid": true,
+      "current_unique_actual_ranges": 16,
+      "current_actual_ranges_sha256": "99ff87f9ebe1e37e966db53928b19920a46320d675ca811b75c36109fa4bf304"
+    },
+    {
+      "run_id": "f917bf71-8a7f-41d3-b62d-761195d24998",
+      "source_run_id": "e4d64d5c-cd72-4d21-8b7f-0abd3c7dee0b",
+      "record_reading_contract": "skill_loop_v1",
+      "adapter": "RecordSkillInput",
+      "document_delivery_actual_send_events": 0,
+      "actually_sent_snapshot_applicable": false,
+      "reason": "冻结资产未选择bound_document；不能把material_*交付审计冒称document_delivery/v1快照。",
+      "initial_packet_previous_windows": 0,
+      "initial_packet_current_windows": 0,
+      "initial_packet_equal": true,
+      "initial_packet_previous_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "initial_packet_current_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "all_actual_ranges_valid": true,
+      "current_unique_actual_ranges": 20,
+      "current_actual_ranges_sha256": "ca895612e311905108e44927bf265e7be9218c814918d792731f917e6e98c8f7"
+    },
+    {
+      "run_id": "a7c45604-5a21-4eac-994a-d6f6b3e60840",
+      "source_run_id": "c43d8e1e-b629-45ac-a9b1-335b55c9220a",
+      "record_reading_contract": "skill_loop_v1",
+      "adapter": "RecordSkillInput",
+      "document_delivery_actual_send_events": 0,
+      "actually_sent_snapshot_applicable": false,
+      "reason": "冻结资产未选择bound_document；不能把material_*交付审计冒称document_delivery/v1快照。",
+      "initial_packet_previous_windows": 0,
+      "initial_packet_current_windows": 0,
+      "initial_packet_equal": true,
+      "initial_packet_previous_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "initial_packet_current_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "all_actual_ranges_valid": true,
+      "current_unique_actual_ranges": 1,
+      "current_actual_ranges_sha256": "32a7dca6e00aea3f4cf6b318bf88af8e3568b0f0d13547a778083671290b7b8a"
+    },
+    {
+      "run_id": "f9d94777-ba6a-48af-bfe2-77140343eb63",
+      "source_run_id": "04c5df0c-924e-43bf-a274-d6e950fff860",
+      "record_reading_contract": "skill_loop_v1",
+      "adapter": "RecordSkillInput",
+      "document_delivery_actual_send_events": 0,
+      "actually_sent_snapshot_applicable": false,
+      "reason": "冻结资产未选择bound_document；不能把material_*交付审计冒称document_delivery/v1快照。",
+      "initial_packet_previous_windows": 7,
+      "initial_packet_current_windows": 7,
+      "initial_packet_equal": true,
+      "initial_packet_previous_sha256": "950b29686cb981bf0cb186e3ab334e7f820e906d925afb332963897fc828d1ba",
+      "initial_packet_current_sha256": "950b29686cb981bf0cb186e3ab334e7f820e906d925afb332963897fc828d1ba",
+      "all_actual_ranges_valid": true,
+      "current_unique_actual_ranges": 19,
+      "current_actual_ranges_sha256": "d7a683c47bcfff46526752a754f05a4fd6b062489e08328846277e6543af9c6a"
+    },
+    {
+      "run_id": "06236917-5e00-4b8d-8256-250b68766965",
+      "source_run_id": "d45ef8d2-3b6c-4a4b-a455-6d7eccb2870c",
+      "record_reading_contract": null,
+      "adapter": "run_record_agent",
+      "document_delivery_actual_send_events": 0,
+      "actually_sent_snapshot_applicable": false,
+      "reason": "冻结资产未选择bound_document；不能把material_*交付审计冒称document_delivery/v1快照。",
+      "initial_packet_previous_windows": 34,
+      "initial_packet_current_windows": 34,
+      "initial_packet_equal": true,
+      "initial_packet_previous_sha256": "a11acc73d88c9ac383afeb9fc01dc7390350fd1c727e7bc10e4b460a1657d499",
+      "initial_packet_current_sha256": "a11acc73d88c9ac383afeb9fc01dc7390350fd1c727e7bc10e4b460a1657d499",
+      "all_actual_ranges_valid": true,
+      "current_unique_actual_ranges": 34,
+      "current_actual_ranges_sha256": "a11acc73d88c9ac383afeb9fc01dc7390350fd1c727e7bc10e4b460a1657d499"
+    },
+    {
+      "run_id": "09b1b1a1-b7df-49d7-aadb-c1bd6595fb05",
+      "source_run_id": "4b19399b-60b2-46a4-bfeb-d2391628c64c",
+      "record_reading_contract": null,
+      "adapter": "run_record_agent",
+      "document_delivery_actual_send_events": 0,
+      "actually_sent_snapshot_applicable": false,
+      "reason": "冻结资产未选择bound_document；不能把material_*交付审计冒称document_delivery/v1快照。",
+      "initial_packet_previous_windows": 42,
+      "initial_packet_current_windows": 42,
+      "initial_packet_equal": true,
+      "initial_packet_previous_sha256": "5a40a136dc08a825341a92e16064a1105b0eb80d23eb125e7fe644399577323a",
+      "initial_packet_current_sha256": "5a40a136dc08a825341a92e16064a1105b0eb80d23eb125e7fe644399577323a",
+      "all_actual_ranges_valid": true,
+      "current_unique_actual_ranges": 42,
+      "current_actual_ranges_sha256": "5a40a136dc08a825341a92e16064a1105b0eb80d23eb125e7fe644399577323a"
+    }
+  ],
+  "real_initial_packet_unchanged": true,
+  "new_adapter_real_coverage": false,
+  "method": "真实运行首包交付source范围/源文hash对上轮逐项比较；所有当前真实交付范围回到PG来源验证；所有最终引用另由checks.py核对。DocumentDelivery采用真实HostReceiptRegistry与生产旧/新adapter、紧凑source_ref投影做7组合成同输入差分，returned不授予引用，精确前缀/错误文本/重复发送分开；合成检查不计8项成功。",
+  "limitations": [
+    "模型后续选择读取的页/次数不同，不能用跨运行总窗口数推断交付回归。",
+    "冻结资产不走bound_document/check_items；#1194纠正分支未获当前真实病历运行覆盖，不创建或改资产强行命中。"
+  ]
+}

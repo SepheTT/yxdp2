@@ -1,0 +1,200 @@
+{
+  "previous_revision": "3f6e28abd",
+  "previous_evidence_revision": "f7155c88486c369c71b2c507259e95ac85813d01",
+  "current_revision": "44a22bee11078261e54d1e3e3241d7ed5d7f8bd6",
+  "runs": [
+    {
+      "run_id": "64f9aad7-421b-4857-93d7-165c59ababe8",
+      "source_run_id": "8c24da06-980d-48ce-af19-83fc643f4f8c",
+      "previous": {
+        "check_items_declared": false,
+        "check_items_snapshot_events": 0,
+        "check_items_audit_present": false,
+        "append_table_rows_calls": 0,
+        "correction_events": 0,
+        "correction_counts_field_occurrences": 0,
+        "record_finding_calls": 8,
+        "record_reading_contract": "skill_loop_v1",
+        "prefetch_events": 1
+      },
+      "current": {
+        "check_items_declared": false,
+        "check_items_snapshot_events": 0,
+        "check_items_audit_present": false,
+        "append_table_rows_calls": 0,
+        "correction_events": 0,
+        "correction_counts_field_occurrences": 0,
+        "record_finding_calls": 6,
+        "record_reading_contract": "skill_loop_v1",
+        "prefetch_events": 1
+      },
+      "correction_path_entered": false,
+      "correction_semantics_applicable": false,
+      "reason": "生产declaration返回None，未创建item累积器；无快照/append_table_rows/纠正事件/计数字段。record_finding拒绝和预取report repair是其他路径。"
+    },
+    {
+      "run_id": "f917bf71-8a7f-41d3-b62d-761195d24998",
+      "source_run_id": "e4d64d5c-cd72-4d21-8b7f-0abd3c7dee0b",
+      "previous": {
+        "check_items_declared": false,
+        "check_items_snapshot_events": 0,
+        "check_items_audit_present": false,
+        "append_table_rows_calls": 0,
+        "correction_events": 0,
+        "correction_counts_field_occurrences": 0,
+        "record_finding_calls": 7,
+        "record_reading_contract": "skill_loop_v1",
+        "prefetch_events": 1
+      },
+      "current": {
+        "check_items_declared": false,
+        "check_items_snapshot_events": 0,
+        "check_items_audit_present": false,
+        "append_table_rows_calls": 0,
+        "correction_events": 0,
+        "correction_counts_field_occurrences": 0,
+        "record_finding_calls": 5,
+        "record_reading_contract": "skill_loop_v1",
+        "prefetch_events": 1
+      },
+      "correction_path_entered": false,
+      "correction_semantics_applicable": false,
+      "reason": "生产declaration返回None，未创建item累积器；无快照/append_table_rows/纠正事件/计数字段。record_finding拒绝和预取report repair是其他路径。"
+    },
+    {
+      "run_id": "a7c45604-5a21-4eac-994a-d6f6b3e60840",
+      "source_run_id": "c43d8e1e-b629-45ac-a9b1-335b55c9220a",
+      "previous": {
+        "check_items_declared": false,
+        "check_items_snapshot_events": 0,
+        "check_items_audit_present": false,
+        "append_table_rows_calls": 0,
+        "correction_events": 0,
+        "correction_counts_field_occurrences": 0,
+        "record_finding_calls": 4,
+        "record_reading_contract": "skill_loop_v1",
+        "prefetch_events": 1
+      },
+      "current": {
+        "check_items_declared": false,
+        "check_items_snapshot_events": 0,
+        "check_items_audit_present": false,
+        "append_table_rows_calls": 0,
+        "correction_events": 0,
+        "correction_counts_field_occurrences": 0,
+        "record_finding_calls": 4,
+        "record_reading_contract": "skill_loop_v1",
+        "prefetch_events": 1
+      },
+      "correction_path_entered": false,
+      "correction_semantics_applicable": false,
+      "reason": "生产declaration返回None，未创建item累积器；无快照/append_table_rows/纠正事件/计数字段。record_finding拒绝和预取report repair是其他路径。"
+    },
+    {
+      "run_id": "f9d94777-ba6a-48af-bfe2-77140343eb63",
+      "source_run_id": "04c5df0c-924e-43bf-a274-d6e950fff860",
+      "previous": {
+        "check_items_declared": false,
+        "check_items_snapshot_events": 0,
+        "check_items_audit_present": false,
+        "append_table_rows_calls": 0,
+        "correction_events": 0,
+        "correction_counts_field_occurrences": 0,
+        "record_finding_calls": 4,
+        "record_reading_contract": "skill_loop_v1",
+        "prefetch_events": 1
+      },
+      "current": {
+        "check_items_declared": false,
+        "check_items_snapshot_events": 0,
+        "check_items_audit_present": false,
+        "append_table_rows_calls": 0,
+        "correction_events": 0,
+        "correction_counts_field_occurrences": 0,
+        "record_finding_calls": 7,
+        "record_reading_contract": "skill_loop_v1",
+        "prefetch_events": 1
+      },
+      "correction_path_entered": false,
+      "correction_semantics_applicable": false,
+      "reason": "生产declaration返回None，未创建item累积器；无快照/append_table_rows/纠正事件/计数字段。record_finding拒绝和预取report repair是其他路径。"
+    },
+    {
+      "run_id": "06236917-5e00-4b8d-8256-250b68766965",
+      "source_run_id": "d45ef8d2-3b6c-4a4b-a455-6d7eccb2870c",
+      "previous": {
+        "check_items_declared": false,
+        "check_items_snapshot_events": 0,
+        "check_items_audit_present": false,
+        "append_table_rows_calls": 0,
+        "correction_events": 0,
+        "correction_counts_field_occurrences": 0,
+        "record_finding_calls": 0,
+        "record_reading_contract": null,
+        "prefetch_events": 1
+      },
+      "current": {
+        "check_items_declared": false,
+        "check_items_snapshot_events": 0,
+        "check_items_audit_present": false,
+        "append_table_rows_calls": 0,
+        "correction_events": 0,
+        "correction_counts_field_occurrences": 0,
+        "record_finding_calls": 0,
+        "record_reading_contract": null,
+        "prefetch_events": 1
+      },
+      "correction_path_entered": false,
+      "correction_semantics_applicable": false,
+      "reason": "生产declaration返回None，未创建item累积器；无快照/append_table_rows/纠正事件/计数字段。record_finding拒绝和预取report repair是其他路径。"
+    },
+    {
+      "run_id": "09b1b1a1-b7df-49d7-aadb-c1bd6595fb05",
+      "source_run_id": "4b19399b-60b2-46a4-bfeb-d2391628c64c",
+      "previous": {
+        "check_items_declared": false,
+        "check_items_snapshot_events": 0,
+        "check_items_audit_present": false,
+        "append_table_rows_calls": 0,
+        "correction_events": 0,
+        "correction_counts_field_occurrences": 0,
+        "record_finding_calls": 0,
+        "record_reading_contract": null,
+        "prefetch_events": 1
+      },
+      "current": {
+        "check_items_declared": false,
+        "check_items_snapshot_events": 0,
+        "check_items_audit_present": false,
+        "append_table_rows_calls": 0,
+        "correction_events": 0,
+        "correction_counts_field_occurrences": 0,
+        "record_finding_calls": 0,
+        "record_reading_contract": null,
+        "prefetch_events": 1
+      },
+      "correction_path_entered": false,
+      "correction_semantics_applicable": false,
+      "reason": "生产declaration返回None，未创建item累积器；无快照/append_table_rows/纠正事件/计数字段。record_finding拒绝和预取report repair是其他路径。"
+    }
+  ],
+  "all_real_record_runs_outside_correction_path": true,
+  "count_method_ast_identical": true,
+  "previous_owner_sha256": "eef5b99c95969b8cd795d8a36a6aa70407f304e2b13b6ba205043f8b416a03e0",
+  "current_owner_sha256": "bba34a0579c2468260866182040839729388f3c92c17b2bee53e4df23d369789",
+  "code_semantics": "offered/attempts/successes仍按gap统计；success=本次纠正后该gap消失。_count_item_correction AST完全相同；#1194把资格从object/check扩展到object/check/gap，新出现的gap可另给一次，已提供的gap不再提供。未放宽引用/身份/证据校验，不增加预算。",
+  "owner_refs": [
+    "backend/app/services/deep_agent_tool_runtime_service.py:3872",
+    "backend/app/services/deep_agent_tool_runtime_service.py:4117",
+    "backend/app/services/deep_agent_tool_runtime_service.py:4254",
+    "backend/app/services/deep_agent_tool_runtime_service.py:4277",
+    "backend/app/services/structured_table_result_service.py:737",
+    "backend/app/services/structured_table_result_service.py:749",
+    "backend/app/services/structured_table_result_service.py:895"
+  ],
+  "limitations": [
+    "本轮冻结资产未经过#1194纠正路径；无真实运行的每缺口纠正效果证明。",
+    "计数字段缺失明确记录为缺失，不伪称offered/attempts/successes曾被持久化为0。",
+    "未修改冻结资产强行命中，不访问PPI表格技能，不将静态比较计为当前真实成功。"
+  ]
+}

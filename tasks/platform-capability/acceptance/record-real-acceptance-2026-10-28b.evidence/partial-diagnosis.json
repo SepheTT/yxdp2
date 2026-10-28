@@ -1,0 +1,25 @@
+[
+  {
+    "cause": {
+      "gap_codes": {
+        "record_evidence_missing": 1,
+        "basis_not_found": 8,
+        "coverage_incomplete": 2
+      },
+      "issue_partial_count": 2,
+      "ledger_status": "partial",
+      "deterministic_missing": 50,
+      "contract_rejection_count": 0
+    },
+    "owner": "backend/app/services/patient_record_result_contract.py:1351",
+    "run_id": "09b1b1a1-b7df-49d7-aadb-c1bd6595fb05",
+    "completion": "partial",
+    "contract_rejections": {},
+    "removed_issue_count": 0,
+    "independent_structure_checks": [],
+    "report_unchanged": true,
+    "ledger_not_checked_rows": 0,
+    "ledger_not_checked_dimensions": 11,
+    "conclusion": "按宿主合同，台账未查维度或问题证据partial会使报告partial；具体计数与gap另列；不计完整成功，缺口保留。当前未证实生产代码缺陷。"
+  }
+]
