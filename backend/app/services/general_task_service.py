@@ -2392,7 +2392,7 @@ def run_skill_sync(
         # A4b: ECL write-back is gated on the runtime's explicit active flag (not
         # the shape of the result) so a non-ECL run can never pick up the branch.
         ecl_active = result.get("evidence_convergence_active") is True
-        structured_result_active = (ecl_active or result.get("patient_record_report_active") is True
+        structured_result_active = (result.get("decision_active") is True or ecl_active or result.get("patient_record_report_active") is True
                                     or result.get('check_runner_report_active') is True or result.get('batch_check_active') is True or result.get('table_review_active') is True or result.get('evidence_floor_active') is True)
         run_cancel_row = fetch_one(
             conn,
@@ -5697,6 +5697,9 @@ def _execute_deep_agent(
         # The skill's own rules: citable (read_skill_rules) and the consistency review's standard.
         "logic_notes": version.get("logic_notes"),
     }
+    from app.services.decision_rules_lifecycle import declaration as decision_declaration, version_fingerprint as decision_fingerprint
+    if decision_declaration(version) is not None:
+        version_meta['_decision_version_hash'] = decision_fingerprint(version)
     if 'evidence_required' in version:
         version_meta['evidence_required'] = version['evidence_required']
     if conn is not None:
@@ -6148,7 +6151,7 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
             result_error_stage = str(result.get('error_stage') or 'execution') if final_status == 'failed' else None
             # A4b: ECL write-back gated on the runtime's explicit active flag.
             ecl_active = result.get("evidence_convergence_active") is True
-            structured_result_active = (ecl_active or result.get("patient_record_report_active") is True
+            structured_result_active = (result.get("decision_active") is True or ecl_active or result.get("patient_record_report_active") is True
                                         or result.get('check_runner_report_active') is True or result.get('batch_check_active') is True or result.get('table_review_active') is True or result.get('evidence_floor_active') is True)
             unified_trace = build_general_run_trace_payload(
                 runtime_mode=runtime_mode,

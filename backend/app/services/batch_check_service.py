@@ -160,6 +160,9 @@ def freeze_batch_if_eligible(conn, run_id, definition, inputs, *, user_id, safe_
               'child_wait_seconds': child_seconds, 'concurrency': concurrency,
               'wrapper_version_id': parent.get('skill_version_id'),
               'wrapper_published_at_launch': bool(wrapper and int(wrapper.get('is_published') or 0) == 1)}
+    from app.services.decision_rules_lifecycle import declaration as decision_declaration
+    if decision_declaration(child) is not None:
+        marker['decision_rules'] = decision_declaration(child)
     # Every valid child and binding is frozen before any child may execute.
     # Item-domain errors roll back their savepoint; storage errors abort all.
     with conn.transaction():
@@ -529,6 +532,8 @@ def _project_item(item, child, report, *, record_label=None):
             or child.get('run_id') != item['child_run_id']):
         result.update(status='failed', error_code='workflow_batch_report_identity_invalid', safe_reason='报告身份不一致')
         return result
+    if isinstance(report.get('decision'), dict):
+        return project_decision_item(result, item, child, report)
     if report.get('schema_version') == 'check_items/v1':
         return project_check_items(result,item,child,report)
     saved_trace = loads_json(child.get('trace_json'), {}) or {}
@@ -637,10 +642,12 @@ def summary(conn, run_id, *, user_id):
         ledger_not_applicable=sum(i['ledger_status'] == 'not_applicable' for i in projected),
         counts_unknown=sum(i['issue_count'] is None for i in projected),
         scope_undetermined=sum(i['expected_complete'] is False for i in projected))
+    from app.services.decision_runtime_service import batch_projection
     return {'kind': 'encounter_batch_summary_v1', 'run_id': run_id, 'status': row['status'],
             'owner_user_id': row['user_id'],
             'wrapper_version_id': marker['wrapper_version_id'], 'counts': counts, 'items': projected,
             'completion_counts': completion_counts,
+            **({'decision_projection': batch_projection(projected)} if marker.get('decision_rules') or any(i.get('decision') for i in projected) else {}),
             'can_continue': row['status'] not in ('queued', 'running') and any(i.get('retry_available') for i in projected),
             'unfinished': row['status'] in ('queued', 'running') or bool(counts['not_run'])
                           or any(i.get('error_code') == CHILD_TIMEOUT_CODE for i in projected)}
@@ -821,4 +828,21 @@ def project_check_items(result, item, child, report):
     result['class_confirmation_count']=0
     result['unfinished_scope']=[r['object_name']+' · '+r['check_label']+'：'+r['reason'] for r in rows if r['conclusion_code'] in ('manual_required','not_checked')]
     result['summary_notes']=[f"逐项：{c['resolved_pairs']}/{c['expected_pairs']} 已核对；需人工 {c['counts']['manual_required']}；宿主补缺 {c['host_missing_pairs']}；待药师审核"]
+    return result
+
+
+def project_decision_item(result, item, child, report):
+    from app.services.common_result_exit_service import verify_submission
+    trace = loads_json(child.get('trace_json'), {}) or {}
+    if not verify_submission(dict(output=child.get('output'), output_object=report, trace=trace),
+            run_id=item['child_run_id'], version_id=child.get('skill_version_id')):
+        result.update(status='failed', error_code='workflow_batch_result_submission_invalid', safe_reason='子运行计算结果无法验证')
+        return result
+    d = report['decision']
+    result.update(decision=d, status='partial' if d['conclusion']['id'] == 'manual' else 'success',
+        report_url='/skill-runs/' + child['run_id'], error_code=None, safe_reason=None,
+        issue_count=sum(bool(c['hit_count']) for c in d['checks'].values()),
+        blocked_issue_count=0, not_checked_count=sum(c['unknown_count'] != 0 for c in d['checks'].values()),
+        checked_ok_count=0, not_applicable_count=0, class_confirmation_count=0,
+        analysis_completion='completed', ledger_status='complete', expected_complete=True)
     return result

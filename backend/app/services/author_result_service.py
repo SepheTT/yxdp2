@@ -413,6 +413,27 @@ def not_organized(shape: AuthorShape, state: str, reason: str, *, raw=None) -> d
                 unverified=[], refs={}, organized=False, **({'raw': str(raw)[:4000]} if raw is not None else {}))
 
 
+def _decision_shape(version, result, shape):
+    """Project host numbers and keep prose as prose; no second judgement call."""
+    from app.services.common_result_exit_service import verify_submission
+    d = (result.get('output_object') or {}).get('decision')
+    if not isinstance(d, dict) or not verify_submission(result, run_id=d.get('run_id'), version_id=version.get('skill_version_id')):
+        return not_organized(shape, 'manual_required', '没有可核对的系统计算结果')
+    values, sections, unverified = {}, {}, []
+    by_label = {n['label']: n['id'] for n in d['rules']['calculations']}
+    for f in shape.fields:
+        key = f.key if f.key in d['calculations'] else by_label.get(f.label)
+        values[f.key] = str(d['calculations'][key]) if key and d['calculations'].get(key) is not None else ([] if f.multi else '')
+    if shape.sections:
+        sections = {s.key: '' for s in shape.sections}
+        sections[shape.sections[0].key] = d.get('supplementary_output', '')
+    reasons = list(d['conclusion'].get('reasons') or [])
+    return dict(_base(shape), state='manual_required' if d['conclusion']['id'] == 'manual' else 'done',
+        reasons=reasons, notes=[d.get('supplementary_output', '')] if not shape.sections else [],
+        conclusion=d['conclusion']['label'] if shape.conclusion else None, values=values, sections=sections,
+        sources={}, unverified=unverified, refs={}, decision_rules_hash=d['rules_hash'])
+
+
 def organize(version, result, *, call_model) -> dict | None:
     """The author result of one finished run, or None when the version has no shape.
 
@@ -423,6 +444,9 @@ def organize(version, result, *, call_model) -> dict | None:
         return None
     if str(result.get('status') or 'success') != 'success':
         return not_organized(shape, 'not_checked', '这次运行没有完成')
+    from app.services.decision_rules_lifecycle import declaration
+    if declaration(version) is not None:
+        return _decision_shape(version, result, shape)
     mats, refs = materials(result)
     if mats is None:
         return not_organized(shape, 'manual_required', '这种结果暂不能整理成作者的结果样子，请看原始记录')

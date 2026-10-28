@@ -192,11 +192,26 @@ def trial_evidence(run, *, version_id, rule_hash, version_hash):
     proof = trace.get('decision_trial') or {}
     if not isinstance(proof, dict):
         return False
-    return (str(run.get('skill_version_id')) == str(version_id) and run.get('status') == 'success' and run.get('run_purpose') == 'studio_eval'
-            and proof.get('schema_version') == 'decision_trial/v1'
-            and proof.get('rules_hash') == rule_hash and proof.get('version_hash') == version_hash and proof.get('executor_version') == EXECUTOR_VERSION
-            and proof.get('actual_material') is True and proof.get('sources_verified') is True
-            and proof.get('completed') is True and bool(run.get('input_text') or _object(run.get('inputs_json')) or _object(run.get('input_files_json'))))
+    from app.services.common_result_exit_service import verify_submission
+    from app.services.decision_runtime_service import fact_snapshot
+    try:
+        obj = _object(run.get('output_object_json'))
+        decision = obj.get('decision') if isinstance(obj, dict) else None
+        if (not isinstance(decision, dict) or decision.get('rules_hash') != rule_hash
+                or decision.get('version_hash') != version_hash or not decision.get('completed')
+                or decision.get('sources_verified') is not True or decision.get('actual_material') is not True
+                or (decision.get('conclusion') or {}).get('label') != proof.get('conclusion')
+                or proof.get('fact_snapshot') != fact_snapshot(decision)
+                or not verify_submission(dict(output=run.get('output'), output_object=obj, trace=trace),
+                    run_id=str(run.get('run_id')), version_id=version_id)):
+            return False
+        return (str(run.get('skill_version_id')) == str(version_id) and run.get('status') == 'success' and run.get('run_purpose') == 'studio_eval'
+                and proof.get('schema_version') == 'decision_trial/v1'
+                and proof.get('rules_hash') == rule_hash and proof.get('version_hash') == version_hash and proof.get('executor_version') == EXECUTOR_VERSION
+                and proof.get('actual_material') is True and proof.get('sources_verified') is True
+                and proof.get('completed') is True and bool(run.get('input_text') or _object(run.get('inputs_json')) or _object(run.get('input_files_json'))))
+    except (ValueError, TypeError, KeyError, AttributeError):
+        return False
 
 
 def publish_gate(conn, version):
@@ -251,6 +266,29 @@ def publish_gate(conn, version):
                          (sid, vid, example['owner_user_id']))
         runs = [r for r in runs if _object(r.get('inputs_json')) == example['input_json']]
         expected = _object(example['expected_json']).get('conclusion')
+        snapshot = _object(example['expected_json']).get('decision_facts')
+        if snapshot is not None and valid:
+            from app.services.decision_runtime_service import recompute_example, fact_snapshot
+            source = fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s AND skill_id=%s AND user_id=%s',
+                               (example.get('source_run_id'), sid, example['owner_user_id']))
+            from app.services.common_result_exit_service import verify_submission
+            try:
+                source_obj = _object((source or {}).get('output_object_json'))
+                source_decision = source_obj.get('decision') if isinstance(source_obj, dict) else None
+                if (not source or not source_decision or source.get('status') != 'success'
+                        or snapshot.get('sources_verified') is not True or snapshot.get('completed') is not True
+                        or fact_snapshot(source_decision) != snapshot
+                        or not verify_submission(dict(output=source.get('output'), output_object=source_obj,
+                            trace=_object(source.get('trace_json'))), run_id=str(source['run_id']), version_id=source['skill_version_id'])):
+                    mismatches.append(str(example['example_id']))
+                    continue
+            except (ValueError, TypeError, KeyError, AttributeError):
+                mismatches.append(str(example['example_id']))
+                continue
+            recomputed = recompute_example(snapshot, read_bundle_rules(version), expected)
+            if recomputed['status'] != 'recomputed' or recomputed['conclusion_changed']:
+                mismatches.append(str(example['example_id']))
+            continue
         if not expected or not any(trial_evidence(r, version_id=vid, rule_hash=rule['sha256'], version_hash=version_fingerprint(version))
                 and _object(r['trace_json'])['decision_trial'].get('conclusion') == expected for r in runs):
             mismatches.append(str(example['example_id']))
