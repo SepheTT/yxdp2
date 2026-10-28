@@ -1,0 +1,373 @@
+{
+  "schema_version": "decision/v1",
+  "title": "房颤本院评分（合成验收标准）",
+  "inputs": [
+    {
+      "id": "age",
+      "label": "年龄",
+      "instruction": "从材料中查找年龄",
+      "type": "number",
+      "evidence": "required",
+      "missing": {
+        "action": "unknown"
+      },
+      "domain": {
+        "min": 0,
+        "max": 120
+      }
+    },
+    {
+      "id": "stroke",
+      "label": "卒中史",
+      "instruction": "从材料中查找卒中史",
+      "type": "boolean",
+      "evidence": "required",
+      "missing": {
+        "action": "unknown"
+      }
+    },
+    {
+      "id": "hypertension",
+      "label": "高血压",
+      "instruction": "从材料中查找高血压",
+      "type": "boolean",
+      "evidence": "required",
+      "missing": {
+        "action": "unknown"
+      }
+    },
+    {
+      "id": "diabetes",
+      "label": "糖尿病",
+      "instruction": "从材料中查找糖尿病",
+      "type": "boolean",
+      "evidence": "required",
+      "missing": {
+        "action": "unknown"
+      }
+    },
+    {
+      "id": "special",
+      "label": "特殊病情需会诊",
+      "instruction": "从材料中查找特殊病情需会诊",
+      "type": "boolean",
+      "evidence": "required",
+      "missing": {
+        "action": "unknown"
+      }
+    }
+  ],
+  "calculations": [
+    {
+      "id": "age_score",
+      "label": "年龄得分",
+      "op": "select",
+      "mode": "disjoint",
+      "rows": [
+        {
+          "id": "age_low",
+          "label": "不足65",
+          "when": {
+            "op": "lt",
+            "left": {
+              "ref": "age"
+            },
+            "right": {
+              "literal": 65
+            }
+          },
+          "basis": {
+            "author_text": "PR1 合成标准，仅供验证规则表达与计算，不用于临床判断。",
+            "quote": "见各项评分条件。"
+          },
+          "value": 0
+        },
+        {
+          "id": "age_mid",
+          "label": "65至不足75",
+          "when": {
+            "all": [
+              {
+                "op": "gte",
+                "left": {
+                  "ref": "age"
+                },
+                "right": {
+                  "literal": 65
+                }
+              },
+              {
+                "op": "lt",
+                "left": {
+                  "ref": "age"
+                },
+                "right": {
+                  "literal": 75
+                }
+              }
+            ]
+          },
+          "basis": {
+            "author_text": "PR1 合成标准，仅供验证规则表达与计算，不用于临床判断。",
+            "quote": "见各项评分条件。"
+          },
+          "value": 1
+        },
+        {
+          "id": "age_high",
+          "label": "75及以上",
+          "when": {
+            "op": "gte",
+            "left": {
+              "ref": "age"
+            },
+            "right": {
+              "literal": 75
+            }
+          },
+          "basis": {
+            "author_text": "PR1 合成标准，仅供验证规则表达与计算，不用于临床判断。",
+            "quote": "见各项评分条件。"
+          },
+          "value": 2
+        }
+      ],
+      "unit": "分"
+    },
+    {
+      "id": "stroke_points",
+      "label": "卒中史得分",
+      "op": "select",
+      "mode": "disjoint",
+      "rows": [
+        {
+          "id": "stroke_yes",
+          "label": "有卒中史",
+          "when": {
+            "op": "eq",
+            "left": {
+              "ref": "stroke"
+            },
+            "right": {
+              "literal": true
+            }
+          },
+          "basis": {
+            "author_text": "PR1 合成标准，仅供验证规则表达与计算，不用于临床判断。",
+            "quote": "见各项评分条件。"
+          },
+          "value": 2
+        },
+        {
+          "id": "stroke_no",
+          "label": "无卒中史",
+          "when": {
+            "not": {
+              "op": "eq",
+              "left": {
+                "ref": "stroke"
+              },
+              "right": {
+                "literal": true
+              }
+            }
+          },
+          "basis": {
+            "author_text": "PR1 合成标准，仅供验证规则表达与计算，不用于临床判断。",
+            "quote": "见各项评分条件。"
+          },
+          "value": 0
+        }
+      ],
+      "unit": "分"
+    },
+    {
+      "id": "hypertension_points",
+      "label": "高血压得分",
+      "op": "select",
+      "mode": "disjoint",
+      "rows": [
+        {
+          "id": "hypertension_yes",
+          "label": "有高血压",
+          "when": {
+            "op": "eq",
+            "left": {
+              "ref": "hypertension"
+            },
+            "right": {
+              "literal": true
+            }
+          },
+          "basis": {
+            "author_text": "PR1 合成标准，仅供验证规则表达与计算，不用于临床判断。",
+            "quote": "见各项评分条件。"
+          },
+          "value": 1
+        },
+        {
+          "id": "hypertension_no",
+          "label": "无高血压",
+          "when": {
+            "not": {
+              "op": "eq",
+              "left": {
+                "ref": "hypertension"
+              },
+              "right": {
+                "literal": true
+              }
+            }
+          },
+          "basis": {
+            "author_text": "PR1 合成标准，仅供验证规则表达与计算，不用于临床判断。",
+            "quote": "见各项评分条件。"
+          },
+          "value": 0
+        }
+      ],
+      "unit": "分"
+    },
+    {
+      "id": "diabetes_points",
+      "label": "糖尿病得分",
+      "op": "select",
+      "mode": "disjoint",
+      "rows": [
+        {
+          "id": "diabetes_yes",
+          "label": "有糖尿病",
+          "when": {
+            "op": "eq",
+            "left": {
+              "ref": "diabetes"
+            },
+            "right": {
+              "literal": true
+            }
+          },
+          "basis": {
+            "author_text": "PR1 合成标准，仅供验证规则表达与计算，不用于临床判断。",
+            "quote": "见各项评分条件。"
+          },
+          "value": 1
+        },
+        {
+          "id": "diabetes_no",
+          "label": "无糖尿病",
+          "when": {
+            "not": {
+              "op": "eq",
+              "left": {
+                "ref": "diabetes"
+              },
+              "right": {
+                "literal": true
+              }
+            }
+          },
+          "basis": {
+            "author_text": "PR1 合成标准，仅供验证规则表达与计算，不用于临床判断。",
+            "quote": "见各项评分条件。"
+          },
+          "value": 0
+        }
+      ],
+      "unit": "分"
+    },
+    {
+      "id": "af_total",
+      "label": "本院总分",
+      "op": "sum",
+      "terms": [
+        {
+          "ref": "age_score",
+          "weight": 1
+        },
+        {
+          "ref": "stroke_points",
+          "weight": 1
+        },
+        {
+          "ref": "hypertension_points",
+          "weight": 1
+        },
+        {
+          "ref": "diabetes_points",
+          "weight": 1
+        }
+      ],
+      "unit": "分"
+    }
+  ],
+  "checks": [],
+  "manual": [
+    {
+      "id": "af_manual",
+      "label": "需会诊",
+      "when": {
+        "op": "eq",
+        "left": {
+          "ref": "special"
+        },
+        "right": {
+          "literal": true
+        }
+      },
+      "reason": "特殊病情需人工判断"
+    }
+  ],
+  "conclusion": {
+    "label": "结论",
+    "options": [
+      {
+        "id": "low",
+        "label": "低风险"
+      },
+      {
+        "id": "high",
+        "label": "高风险"
+      }
+    ],
+    "mode": "disjoint",
+    "rows": [
+      {
+        "id": "af_low",
+        "label": "低风险",
+        "when": {
+          "op": "lt",
+          "left": {
+            "ref": "af_total"
+          },
+          "right": {
+            "literal": 2
+          }
+        },
+        "basis": {
+          "author_text": "PR1 合成标准，仅供验证规则表达与计算，不用于临床判断。",
+          "quote": "见各项评分条件。"
+        },
+        "result": "low"
+      },
+      {
+        "id": "af_high",
+        "label": "高风险",
+        "when": {
+          "op": "gte",
+          "left": {
+            "ref": "af_total"
+          },
+          "right": {
+            "literal": 2
+          }
+        },
+        "basis": {
+          "author_text": "PR1 合成标准，仅供验证规则表达与计算，不用于临床判断。",
+          "quote": "见各项评分条件。"
+        },
+        "result": "high"
+      }
+    ],
+    "unmatched": "manual"
+  }
+}

@@ -1,0 +1,171 @@
+{
+  "schema_version": "decision/v1",
+  "title": "不良反应关联性（合成验收标准）",
+  "inputs": [
+    {
+      "id": "temporal",
+      "label": "时间顺序合理",
+      "instruction": "从材料中查找时间顺序合理",
+      "type": "boolean",
+      "evidence": "required",
+      "missing": {
+        "action": "unknown"
+      }
+    },
+    {
+      "id": "dechallenge",
+      "label": "停药改善",
+      "instruction": "从材料中查找停药改善",
+      "type": "boolean",
+      "evidence": "required",
+      "missing": {
+        "action": "unknown"
+      }
+    },
+    {
+      "id": "rechallenge",
+      "label": "再次用药复发",
+      "instruction": "从材料中查找再次用药复发",
+      "type": "boolean",
+      "evidence": "required",
+      "missing": {
+        "action": "unknown"
+      }
+    }
+  ],
+  "calculations": [],
+  "checks": [],
+  "manual": [],
+  "conclusion": {
+    "label": "结论",
+    "options": [
+      {
+        "id": "certain",
+        "label": "肯定有关"
+      },
+      {
+        "id": "probable",
+        "label": "很可能有关"
+      },
+      {
+        "id": "possible",
+        "label": "可能有关"
+      },
+      {
+        "id": "unlikely",
+        "label": "不太可能"
+      }
+    ],
+    "mode": "first_match",
+    "rows": [
+      {
+        "id": "adr_certain",
+        "label": "肯定有关",
+        "when": {
+          "all": [
+            {
+              "op": "eq",
+              "left": {
+                "ref": "temporal"
+              },
+              "right": {
+                "literal": true
+              }
+            },
+            {
+              "op": "eq",
+              "left": {
+                "ref": "dechallenge"
+              },
+              "right": {
+                "literal": true
+              }
+            },
+            {
+              "op": "eq",
+              "left": {
+                "ref": "rechallenge"
+              },
+              "right": {
+                "literal": true
+              }
+            }
+          ]
+        },
+        "basis": {
+          "author_text": "PR1 合成标准，仅供验证规则表达与计算，不用于临床判断。",
+          "quote": "见各项评分条件。"
+        },
+        "result": "certain"
+      },
+      {
+        "id": "adr_probable",
+        "label": "很可能有关",
+        "when": {
+          "all": [
+            {
+              "op": "eq",
+              "left": {
+                "ref": "temporal"
+              },
+              "right": {
+                "literal": true
+              }
+            },
+            {
+              "op": "eq",
+              "left": {
+                "ref": "dechallenge"
+              },
+              "right": {
+                "literal": true
+              }
+            }
+          ]
+        },
+        "basis": {
+          "author_text": "PR1 合成标准，仅供验证规则表达与计算，不用于临床判断。",
+          "quote": "见各项评分条件。"
+        },
+        "result": "probable"
+      },
+      {
+        "id": "adr_possible",
+        "label": "可能有关",
+        "when": {
+          "op": "eq",
+          "left": {
+            "ref": "temporal"
+          },
+          "right": {
+            "literal": true
+          }
+        },
+        "basis": {
+          "author_text": "PR1 合成标准，仅供验证规则表达与计算，不用于临床判断。",
+          "quote": "见各项评分条件。"
+        },
+        "result": "possible"
+      },
+      {
+        "id": "adr_unlikely",
+        "label": "不太可能",
+        "when": {
+          "op": "eq",
+          "left": {
+            "literal": true
+          },
+          "right": {
+            "literal": true
+          }
+        },
+        "basis": {
+          "author_text": "PR1 合成标准，仅供验证规则表达与计算，不用于临床判断。",
+          "quote": "见各项评分条件。"
+        },
+        "result": "unlikely"
+      }
+    ],
+    "unmatched": "manual"
+  }
+}

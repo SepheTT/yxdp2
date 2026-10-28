@@ -1,0 +1,111 @@
+{
+  "schema_version": "decision/v1",
+  "title": "问题规则",
+  "inputs": [
+    {
+      "id": "points",
+      "label": "分数",
+      "instruction": "从材料中查找分数",
+      "type": "number",
+      "evidence": "required",
+      "missing": {
+        "action": "unknown"
+      },
+      "domain": {
+        "min": 0,
+        "max": 100
+      }
+    }
+  ],
+  "calculations": [],
+  "checks": [],
+  "manual": [],
+  "conclusion": {
+    "label": "结论",
+    "options": [
+      {
+        "id": "strong",
+        "label": "强推荐"
+      },
+      {
+        "id": "weak",
+        "label": "弱推荐"
+      },
+      {
+        "id": "no",
+        "label": "不推荐"
+      }
+    ],
+    "mode": "disjoint",
+    "rows": [
+      {
+        "id": "strong_row",
+        "label": "强推荐",
+        "when": {
+          "op": "gte",
+          "left": {
+            "ref": "points"
+          },
+          "right": {
+            "literal": 70
+          }
+        },
+        "basis": {
+          "author_text": "PR1 合成标准，仅供验证规则表达与计算，不用于临床判断。",
+          "quote": "见各项评分条件。"
+        },
+        "result": "nonexistent"
+      },
+      {
+        "id": "weak_row",
+        "label": "弱推荐",
+        "when": {
+          "all": [
+            {
+              "op": "gte",
+              "left": {
+                "ref": "points"
+              },
+              "right": {
+                "literal": 60
+              }
+            },
+            {
+              "op": "lt",
+              "left": {
+                "ref": "points"
+              },
+              "right": {
+                "literal": 70
+              }
+            }
+          ]
+        },
+        "basis": {
+          "author_text": "PR1 合成标准，仅供验证规则表达与计算，不用于临床判断。",
+          "quote": "见各项评分条件。"
+        },
+        "result": "weak"
+      },
+      {
+        "id": "no_row",
+        "label": "不推荐",
+        "when": {
+          "op": "lt",
+          "left": {
+            "ref": "points"
+          },
+          "right": {
+            "literal": 60
+          }
+        },
+        "basis": {
+          "author_text": "PR1 合成标准，仅供验证规则表达与计算，不用于临床判断。",
+          "quote": "见各项评分条件。"
+        },
+        "result": "no"
+      }
+    ],
+    "unmatched": "manual"
+  }
+}
