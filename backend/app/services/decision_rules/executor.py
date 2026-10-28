@@ -216,7 +216,7 @@ class _Engine:
                 if table['mode'] == 'first_match':
                     break
         if pending:
-            return unknown('还有可能命中的条件没核清', *merge(pending))
+            return unknown('还有可能适用的条件没核清', *merge(pending))
         if len(matches) != 1:
             return unknown('没有符合的标准，待人工判断' if not matches else '同时符合多条互斥标准，待人工判断')
         row = matches[0]

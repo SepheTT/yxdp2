@@ -267,12 +267,49 @@ def shape_confirm_endpoint(form_draft_id: UUID, payload: ShapeConfirmRequest, co
 
 
 from app.schemas.authoring_form import SaveDecisionRequest, AnswerDecisionQuestionRequest, ConfirmDecisionRequest
+from app.schemas.decision_authoring import RevisionRequest, DraftRequest, ChangeRequest, AnswerRequest, CalculateRequest
+from app.services import decision_authoring_service as decision_assist
+
+
+@router.post('/forms/{form_draft_id}/decision/identify')
+def identify_decision_endpoint(form_draft_id: UUID, payload: RevisionRequest, conn=Depends(get_db),
+                               current_user: CurrentUser = Depends(require_role('member'))):
+    return _form_call(decision_assist.identify, conn, current_user, form_draft_id=str(form_draft_id),
+                      **payload.model_dump(), is_admin=current_user.role == 'admin')
+
+
+@router.post('/forms/{form_draft_id}/decision/draft')
+def draft_decision_endpoint(form_draft_id: UUID, payload: DraftRequest, conn=Depends(get_db),
+                            current_user: CurrentUser = Depends(require_role('member'))):
+    return _form_call(decision_assist.draft, conn, current_user, form_draft_id=str(form_draft_id),
+                      **payload.model_dump(), is_admin=current_user.role == 'admin')
+
+
+@router.post('/forms/{form_draft_id}/decision/proposal')
+def propose_decision_endpoint(form_draft_id: UUID, payload: ChangeRequest, conn=Depends(get_db),
+                              current_user: CurrentUser = Depends(require_role('member'))):
+    return _form_call(decision_assist.proposal, conn, current_user, form_draft_id=str(form_draft_id),
+                      **payload.model_dump(), is_admin=current_user.role == 'admin')
+
+
+@router.post('/forms/{form_draft_id}/decision/questions/{question_id}/answer')
+def apply_decision_answer_endpoint(form_draft_id: UUID, question_id: str, payload: AnswerRequest, conn=Depends(get_db),
+                                   current_user: CurrentUser = Depends(require_role('member'))):
+    return _form_call(decision_assist.answer, conn, current_user, form_draft_id=str(form_draft_id), question_id=question_id,
+                      **payload.model_dump(), is_admin=current_user.role == 'admin')
+
+
+@router.post('/forms/{form_draft_id}/decision/calculate')
+def calculate_decision_endpoint(form_draft_id: UUID, payload: CalculateRequest, conn=Depends(get_db),
+                                current_user: CurrentUser = Depends(require_role('member'))):
+    return _form_call(decision_assist.calculate, conn, current_user, form_draft_id=str(form_draft_id),
+                      **payload.model_dump(), is_admin=current_user.role == 'admin')
 
 
 @router.put('/forms/{form_draft_id}/decision')
 def save_decision_endpoint(form_draft_id: UUID, payload: SaveDecisionRequest, conn=Depends(get_db),
                            current_user: CurrentUser = Depends(require_role('member'))):
-    return _form_call(forms.save_decision, conn, current_user, form_draft_id=str(form_draft_id),
+    return _form_call(decision_assist.save, conn, current_user, form_draft_id=str(form_draft_id),
         expected_revision=payload.expected_revision, decision=payload.decision, questions=payload.questions,
         is_admin=current_user.role == 'admin')
 

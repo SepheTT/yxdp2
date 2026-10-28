@@ -330,3 +330,81 @@ PYTHONPATH=/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-rules2/backend \
 - 更新 PR2 的 `test_decision_rules_lifecycle_pg`：试跑门禁用真实宿主计算/签封替代合成 trace 自报。既有真实发布、生命周期、普通技能、工具权限、材料回执、表格与批量回归均包含在上述执行范围。
 - 测试启动遇到默认测试库旧夹具的无效时间值、临时 DSN 叠加 search_path、并发 schema 迁移锁干扰；失败轮次未计作通过。最终定向轮次通过现有 `TEST_PG_DSN` / `_ensure_test_database` 使用一次性 `_test` 数据库并串行执行，运行后删除该次测试数据库；不修改默认库旧数据，不修改全局测试入口。部分前端 DOM 回归临时复用主工作区 node_modules，结束已移除临时链接。
 - `git diff --check` 通过；无 commit/push/merge/release，无真实模型调用，无生产数据变更。真实材料模型试跑和浏览器验收仍属后续上线验收，不冒充本 PR 已通过证据。
+
+## PR4a 交付说明
+
+### 范围与复用
+
+- 基于 `05d371a86`，分支 `feat/decision-rules-authoring-ui`。实现设计稿第 2 版画面 **1、2、3、4、5、8**；保留既有四步创建、ShapeConfirm、试跑与发布行为。不是具体 skill 的创建或接线，不新增业务 skill、runtime、数据库迁移、后台服务或全局模型策略。
+- 已将指定 scratchpad 的第 2 版复制覆盖设计稿，逐字比对一致；原跟踪文件已经是同一内容，因此该 HTML 没有产生 Git 差异。
+- 助手统一复用 `authoring_assist_service._call` 的精确创建助手路由、source audit 和两次格式重试。规则 schema、机械校验、试算分别复用 PR1 `Decision / validate / execute`，实际规则写入和确认复用 PR2 CAS 与确认接口。没有扩展 checker 或正式运行接线。
+
+### 新增与调整接口
+
+前缀 `/api/v1/general-authoring/forms/{form_draft_id}/decision`；当前作者权限，所有请求必须带 `expected_revision`。缺草稿/非本人 404，旧 revision 409；不会将旧建议套入新内容。
+
+| 方法与后缀 | 输入 / 输出与写入边界 |
+| --- | --- |
+| `POST /identify` | `{expected_revision}` → `{status, revision, has_fixed_rules, reason, source_file_ids, sources, assist}`；只保存识别记录，不改表单 revision。模型给出的文件 id 限于平台实际提供的来源。 |
+| `POST /draft` | `{expected_revision, source: attachment/library/text, file_ids?, text?}` → `{status: done, draft}` / `{status: running}` / `{status: failed, message}`。保存进度、一次整理完整规则及问题，成功后调用 PR2 保存并返回新 revision。 |
+| `POST /proposal` | `{expected_revision, target_id, instruction, question_id?}` → `{status, revision, target_id, instruction, decision, before, after, validation, affected_examples, assist}`；只保存建议，主机比较前后结构，拒绝目标之外的任何修改。`affected_examples=null` 表示目前不能可靠取得数量，绝不冒充 0。 |
+| `POST /questions/{question_id}/answer` | `{expected_revision, answer}` → `{status: applied, draft}` 或上述修改建议。主机生成的“缺资料待人工判断”、时间含义确认可确定性应用；其他选项/自由文字均先生成对照，确认后才通过 PR2 PUT 写入。 |
+| `POST /calculate` | `{expected_revision, decision, facts}` → 执行器结果加 `{explanation, scores}`。只读，无模型、无表单/试跑/确认写入；资料不足与正式结论分开。理由来自执行器实际采用的条件，并说明实际使用的缺资料处理办法。 |
+
+- `PUT /decision` 保持 PR2 请求/响应契约；在原保存 owner 外加机械问题重整与已改内容标记。已消失的机械错误问题随原因一起撤下；仍存在的错误重新呈现，不能靠把问题标记为 answered 解除阻断。
+- 原 `PUT /questions/{id}` 仍用于“先跳过”；`skipped` 保留为未回答。原 `/confirm`、精确版本 `/decision/publish-gate` 保持 PR2 服务端判定。
+- 标准文本使用现有 `get_file_or_raise` ACL + `document_parsed_content_service` 当前解析正文；包括已核清结构的表格单元格文字，不重新触发 OCR。文本总量上限 **24000 字**，超限明确要求缩小范围，不静默截断。不读取客户端路径、脚本或配置文件作为标准。无可读正文/表格结构未核清时保留作者输入并给中文错误。
+
+### 提示词与校验
+
+- 位置：`backend/app/llm/prompts/decision_authoring/{identify,draft,change}.md`；输出 envelope 在 `backend/app/schemas/decision_authoring.py`，服务 owner 为 `decision_authoring_service.py`。
+- 识别区分固定评分/定级/分类与开放性归纳判断，不把普通检查工作都改成评分工作。起草不得自行编写医院标准；所有展示节点的 `basis.quote` 必须能逐字定位到作者指定的标准正文，否则进入现有格式重试，仍不满足则保留输入、返回大白话错误。
+- 问题 2–3 个选项、不预选，关联实际节点/路径，作者原话经过核对；模型不能预先把问题标为 answered。主机补充 validator 阻断问题、未说明的缺资料处理及时间含义确认。机械重叠/空档不会让可解析草稿丢失。
+- 修改只允许目标节点及其内部结构，输出再次经过 PR1 schema 与 validator；前后对照由主机按实际规则生成，不采用模型自报的差异。完整语义、临床正确性仍须作者核对，PR1 hints 原样保留为提示。
+
+### 界面状态机与画面对照
+
+1. **画面 1 / 第②步**：已保存 → 识别（非固定标准不显示规则界面）→ 作者选择已上传文档 / 资料库 / 本院文字 / 暂存草稿 → 整理中 → 已保存规则或可重试失败。识别为固定标准但尚无标准时保留草稿，不通过生成入口绕过规则整理。
+2. **画面 2 / 第③步**：有规则时步骤名为“确认规则和结果样子”，默认评分规则标签；结果样子保留整个既有编辑器。章节折叠、概要、待确认计数、搜索、全部/待确认/改过的筛选；长条件表有固定表头，概要不展开上百条文字，搜索会检查全部条件。已改内容标记与草稿一起保存。
+3. **画面 3**：“去确认”清空筛选并展开对应卡片、滚动定位。显示作者原话、无预选选项、自由说明、先跳过。确定性回答立即保存；自由回答先展示原来/改后，确认后才更新节点和问题状态。未答与跳过均不能确认。
+4. **画面 4**：原处显示标准原文和有类型的分数/条件/建议/缺资料控件；复杂条件只显示大白话，使用一句话改，不要求公式。助手建议可取消、确认；未保存的控件修改须先保存，避免一句话改覆盖本页手工修改。revision 冲突保留作者那句话，并提供读取最新内容后重新整理的操作。
+5. **画面 5**：默认收起，明确标注示例数据；按输入生成选择、数字、时间、重复事件控件，每项有不清楚/确认没有/看不清/矛盾等状态；试算只调用只读接口。没有实际材料试跑数据时不会假称使用了上次材料，也不会记成正式试跑。
+6. **画面 8**：保留发布名称、使用范围与版本说明，在现有窗口加载并显示 PR2 gate：未完成项展开并附直达操作、已完成项折叠计数、非阻断提示单列。确认发布前重新读取 gate；读取失败、未满足门禁不能发布。普通无规则创建界面和发布流程有原套件回归覆盖。
+
+### 已知限制 / Now、Later、Not needed
+
+- **Now**：上述画面和助手/CAS/问题处理/只读试算/发布检查。起草进度与结果保存在既有 `assist_json.decision_draft`，请求在服务器同步执行，离页后可回来读取已完成结果；进行中页面每 2 秒读取草稿。进程被中断不保证自动续跑，10 分钟后可显式重试，不引入独立任务基础设施。
+- **Later / PR4b（依赖 PR3）**：画面 6、7 的实际材料结论核对、原文反馈、对照例子按新规则计算、影响数量、使用上次已核对的材料。当前 gate 缺少 PR3 的 host 证明时仍如实阻断，未伪造通过。
+- **Later / PR5**：画面 9–11 的正式结果、批量统计与能力详情规则展示。
+- **限制**：“提醒管理员”提供真实版本的管理员核对入口与转交说明，**不自动发送通知**；当前未发现可复用的创建发布提醒接口。标准中的图片/复杂图示没有新增识别能力，须提供可读取的标准正文。机械问题可自动撤下；作者提出的语义问题仍须明确回答。
+- **Not needed**：新规则服务、任务队列/表、全局测试入口改造、全局模型政策变更、真实模型评测、正式运行/批量/Artifact 改造。没有读取环境或密钥文件，没有 commit，没有跟踪或提交 `frontend/node_modules` 软链接。
+
+### 验证
+
+- 后端 **153 项通过**：新增 `test_decision_authoring` 12 项（精确助手 fake 往返、格式重试、引文检查、validator 错误转问题、回答/局部建议、跨连接修改与 CAS、HTTP 权限与请求限制、试算只读、真实采用条件/缺资料说明、正文与表格读取）；并跑 PR1、PR2、现有创建助手/store、表单 service/PG 相关模块。
+- `npm run test:authoring-forms` **253 项通过**，包括新增的 FormPage 规则标签与原结果编辑器集成回归。
+- 新增 `DecisionRules.dom.test.tsx` **13 项通过**；新增 `decision-authoring-api.test.ts` **2 项通过**；现有 `ShapeConfirm.dom.test.tsx` **2 项通过**。覆盖无规则、来源选择、问题/跳过/自由说明、筛选、局部控件与一句话对照、revision 冲突与保留原话、120 条条件搜索、多类型试算、确认禁用、发布阻断/提示与发布前再检查。
+- `npx tsc --noEmit`、`git diff --check` 通过。全部模型调用为 fake，后端数据库使用已有隔离测试基建；未运行真实模型或真实材料、未做浏览器视觉验收，不能据此宣称真实端到端已通过。
+
+复跑：
+
+```bash
+PYTHONPYCACHEPREFIX=/tmp/pycache-r4 \
+PYTHONPATH=/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-rules4/backend \
+/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/bin/python -m unittest \
+  backend.tests.unit.test_decision_authoring \
+  backend.tests.unit.test_decision_rules \
+  backend.tests.unit.test_decision_rules_lifecycle \
+  backend.tests.unit.test_decision_rules_lifecycle_pg \
+  backend.tests.unit.test_authoring_assist_service \
+  backend.tests.unit.test_authoring_assist_store_pg \
+  backend.tests.unit.test_authoring_form_service \
+  backend.tests.unit.test_authoring_form_pg -v
+
+cd frontend
+npm run test:authoring-forms
+npx tsx src/components/skill-studio/authoring-v3/DecisionRules.dom.test.tsx
+npx tsx src/lib/decision-authoring-api.test.ts
+npx tsx src/components/skill-studio/authoring-v3/ShapeConfirm.dom.test.tsx
+npx tsc --noEmit
+```

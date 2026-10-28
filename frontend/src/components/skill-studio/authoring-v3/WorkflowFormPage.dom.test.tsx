@@ -186,6 +186,7 @@ mock("@/lib/api", { ...api,
     stored.generation = { ...prepared(), apply_result: result }; return result;
   },
   getSkillDetail: async () => ({ visibility_scope: "user" }),
+  getDecisionPublishGate: async () => ({ ready: true, items: [] }),
   listSkillVersions: async (id: string) => id === 'ability' ? [
     { skill_version_id: 'v1', version_label: '第一版', is_published: true, published_at: missingPublicationTime ? null : '2026-10-01T10:00:00Z' },
     { skill_version_id: 'v2', version_label: '第二版', is_published: true, published_at: '2026-10-08T10:00:00Z' },

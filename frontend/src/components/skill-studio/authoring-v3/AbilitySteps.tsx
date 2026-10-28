@@ -8,7 +8,8 @@ export type StepState = "done" | "current" | "todo" | "stale";
 const LABELS: Record<AbilityStep, string> = { 1: "① 说需求", 2: "② 助手把关", 3: "③ 确认结果样子", 4: "④ 试跑与发布" };
 
 /** The steps as a path the author walks; each can be opened again, and an older one says so. */
-export function StepNav({ step, states, notes, onOpen }: {
+export function StepNav({ step, states, notes, onOpen, hasRules = false }: {
+  hasRules?: boolean;
   step: AbilityStep; states: Record<AbilityStep, StepState>; notes: Partial<Record<AbilityStep, string>>; onOpen: (step: AbilityStep) => void;
 }) {
   return <nav aria-label="创建步骤" className="flex flex-wrap items-center gap-2 text-sm">
@@ -18,7 +19,7 @@ export function StepNav({ step, states, notes, onOpen }: {
         : state === "stale" ? "border border-warning-border bg-warning-bg text-warning-fg" : "border border-faint text-muted-foreground";
       return <span key={item} className="flex items-center gap-2">{index ? <span aria-hidden="true" className="text-muted-foreground">→</span> : null}
         <button type="button" aria-current={item === step ? "step" : undefined} className={`rounded-full px-3 py-1 ${style}`} onClick={() => onOpen(item)}>
-          {LABELS[item]}{state === "done" ? " ✓" : ""}{notes[item] ? ` · ${notes[item]}` : ""}</button></span>;
+          {item===3 && hasRules ? '③ 确认规则和结果样子' : LABELS[item]}{state === "done" ? " ✓" : ""}{notes[item] ? ` · ${notes[item]}` : ""}</button></span>;
     })}
   </nav>;
 }

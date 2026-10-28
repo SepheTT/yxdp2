@@ -1,0 +1,168 @@
+import assert from 'node:assert/strict';
+import {test,afterEach} from 'node:test';
+import React,{useState} from 'react';
+import {JSDOM} from 'jsdom';
+import type {AuthoringFormDraft,AbilityAuthoringFormInput,DecisionRules,DecisionPublishGate} from '@/lib/api';
+const dom=new JSDOM('<!doctype html><html><body></body></html>',{url:'http://localhost/skill-studio/create?draft_id=d',pretendToBeVisual:true});
+for(const key of ['window','document','navigator','HTMLElement','HTMLInputElement','HTMLTextAreaElement','Element','Node','NodeFilter','DocumentFragment','MutationObserver','Event','MouseEvent','CustomEvent','KeyboardEvent','FocusEvent'] as const)
+  Object.defineProperty(globalThis,key,{value:dom.window[key],configurable:true});
+Object.assign(globalThis,{React,IS_REACT_ACT_ENVIRONMENT:true,getComputedStyle:dom.window.getComputedStyle.bind(dom.window),requestAnimationFrame:dom.window.requestAnimationFrame.bind(dom.window),cancelAnimationFrame:dom.window.cancelAnimationFrame.bind(dom.window)});
+dom.window.HTMLElement.prototype.scrollIntoView=()=>undefined;
+dom.window.HTMLElement.prototype.focus=()=>undefined;
+dom.window.HTMLElement.prototype.hasPointerCapture=()=>false;
+dom.window.HTMLElement.prototype.setPointerCapture=()=>undefined;
+dom.window.HTMLElement.prototype.releasePointerCapture=()=>undefined;
+globalThis.fetch=async()=>{throw new Error('No real network in rules DOM tests');};
+const api=require('@/lib/api');
+const {render,screen,fireEvent,cleanup,waitFor,within}=require('@testing-library/react');
+let saved:AuthoringFormDraft, calls:{name:string;args:any[]}[]=[],fail=false;
+let gate:DecisionPublishGate={ready:true,items:[]};
+function rule():DecisionRules {
+  return {schema_version:'decision/v1',title:'本院评分',inputs:[{id:'score',label:'总分',instruction:'填写医院已核对的总分',type:'number',domain:{min:0,max:100},group:'评分资料',missing:{action:'unknown'},basis:{quote:'总分达到70分为通过'}}],
+    calculations:[{id:'total',label:'计入的总分',op:'sum',terms:[{ref:'score'}],init:0,max:100,group:'评分办法',basis:{quote:'满分100分'}}],checks:[],manual:[],
+    conclusion:{label:'建议',mode:'disjoint',unmatched:'manual',options:[{id:'yes',label:'通过'},{id:'no',label:'不通过'}],rows:[
+      {id:'low',label:'较低分数',when:{op:'lt',left:{ref:'total'},right:{literal:70}},result:'no'},
+      {id:'high',label:'较高分数',when:{op:'gte',left:{ref:'total'},right:{literal:70}},result:'yes'}]}};
+}
+function draft(pending=true):AuthoringFormDraft {
+  return {form_draft_id:'d',schema_version:'authoring_form_v1',revision:1,state:'editing',created_at:'',updated_at:'',decision_hash:'a'.repeat(64),decision_confirmed:false,
+    decision_validation:{valid:true,errors:[],hints:[]},assist:{},form:{name:'评分',purpose:'评分',input:'',checks:'本院标准',steps:'',output:'建议',basis:'',notes:'',assets:[],basis_file_ids:[],decision:rule(),
+      questions:pending?[{id:'missing_score',rule_id:'score',question:'找不到总分时怎么算？',quote:'本院标准',options:['资料不足时待人工判断','按本院办法计分'],status:'open'}]:[]}};
+}
+const clone=<T,>(value:T):T=>structuredClone(value);
+function record(name:string,args:any[]){calls.push({name,args});}
+const fakeApi={...api,
+  identifyDecisionRules:async(...args:any[])=>{record('identify',args);return {status:'done',revision:1,has_fixed_rules:false,assist:{decision_identification:{status:'done',revision:1,has_fixed_rules:false}}};},
+  draftDecisionRules:async(...args:any[])=>{record('draft',args);return {status:'done',draft:saved};},
+  getAuthoringForm:async()=>saved,
+  saveDecisionRules:async(...args:any[])=>{record('save',args);if(fail)throw new api.ApiRequestError(409,'changed');saved={...saved,revision:saved.revision+1,form:{...(saved.form as AbilityAuthoringFormInput),decision:args[2],questions:args[3]},assist:{decision_edited_ids:['score','total']}};return clone(saved);},
+  skipDecisionQuestion:async(...args:any[])=>{record('skip',args);const f=saved.form as AbilityAuthoringFormInput;saved={...saved,revision:saved.revision+1,form:{...f,questions:f.questions?.map(q=>q.id===args[2]?{...q,status:'skipped'}:q)}};return clone(saved);},
+  answerDecisionRule:async(...args:any[])=>{record('answer',args);if(args[3]==='改成医院确认的总分')return {...await fakeApi.proposeDecisionChange('d',args[1],'score',args[3]),question_id:args[2]};const f=saved.form as AbilityAuthoringFormInput;saved={...saved,revision:saved.revision+1,form:{...f,questions:f.questions?.map(q=>q.id===args[2]?{...q,status:'answered',answer:args[3]}:q)}};return {status:'applied',draft:clone(saved)};},
+  proposeDecisionChange:async(...args:any[])=>{record('proposal',args);if(fail)throw new api.ApiRequestError(409,'changed');const decision=clone((saved.form as AbilityAuthoringFormInput).decision!);decision.inputs[0].instruction='按本院已确认的总分填写';
+    return {status:'done',revision:saved.revision,target_id:args[2],instruction:args[3],decision,before:['原先填写总分'],after:['按本院已确认的总分填写'],affected_examples:null,validation:{valid:true,errors:[],hints:[]}};},
+  confirmDecisionRules:async(...args:any[])=>{record('confirm',args);return {...saved,decision_confirmed:true};},
+  calculateDecisionRules:async(...args:any[])=>{record('calculate',args);return {conclusion:{id:args[3].score.status==='value'?'yes':'manual',label:args[3].score.status==='value'?'通过':'待人工判断',reasons:[]},scores:[{label:'总分',value:args[3].score.status==='value'?args[3].score.value:null}],explanation:'总分达到或超过70'};},
+  getSkillDetail:async()=>({visibility_scope:'user'}),listSkillVersions:async()=>[],getDecisionPublishGate:async(...args:any[])=>{record('gate',args);return clone(gate);},
+  publishSkillVersion:async(...args:any[])=>{record('publish',args);return {};},
+};
+require.cache[require.resolve('@/lib/api')]={id:require.resolve('@/lib/api'),filename:require.resolve('@/lib/api'),loaded:true,exports:fakeApi} as any;
+const {DecisionRules:RulesView}=require('./DecisionRules');
+const {DecisionSource}=require('./DecisionSource');
+const {StepNav}=require('./AbilitySteps');
+const {PublishControls}=require('./PublishControls');
+function Harness({pending=true,shapeConfirmed=true}:{pending?:boolean;shapeConfirmed?:boolean}) {
+  const [value,setValue]=useState(()=>{saved=draft(pending);return saved;});
+  return <RulesView draft={value} disabled={false} dirty={false} shapeConfirmed={shapeConfirmed} onSaved={async(v:AuthoringFormDraft)=>{saved=v;setValue(v);}} onNext={()=>record('next',[])}/>;
+}
+afterEach(()=>{cleanup();calls=[];fail=false;gate={ready:true,items:[]};});
+test('ordinary work retains the original step names and has no scoring UI',async()=>{
+  const value=draft(false);delete (value.form as AbilityAuthoringFormInput).decision;
+  render(<><StepNav step={2} states={{1:'done',2:'todo',3:'todo',4:'todo'}} notes={{}} onOpen={()=>{}}/>
+    <DecisionSource draft={value} form={value.form} assist={{decision_identification:{status:'done',revision:1,has_fixed_rules:false}}} dirty={false} disabled={false} names={{}} onAssist={()=>{}} onSaved={async()=>{}} onNext={()=>{}}/></>);
+  assert.ok(screen.getByText('③ 确认结果样子'));assert.equal(screen.queryByText('评分标准从哪里来？'),null);assert.equal(screen.queryByText('评分规则'),null);
+});
+test('step ② lets the author choose a standard and drafts only after a choice',async()=>{
+  saved=draft();const value=clone(saved);delete (value.form as AbilityAuthoringFormInput).decision;
+  render(<DecisionSource draft={value} form={value.form} assist={{decision_identification:{status:'done',revision:1,has_fixed_rules:true,reason:'有固定的总分标准'}}} dirty={false} disabled={false} names={{}} onAssist={()=>{}} onSaved={async()=>record('loaded',[])} onNext={()=>record('next',[])}/>);
+  assert.equal(calls.length,0);assert.equal(screen.getAllByRole('radio').some((r:any)=>r.checked),false);
+  fireEvent.click(screen.getByLabelText('我直接写本院的标准'));
+  fireEvent.change(screen.getByLabelText('本院的评分标准'),{target:{value:'70分及以上通过'}});
+  fireEvent.click(screen.getByRole('button',{name:'整理评分规则'}));
+  await waitFor(()=>assert.ok(calls.some(c=>c.name==='loaded')));
+  assert.equal(calls.find(c=>c.name==='draft')?.args[2].text,'70分及以上通过');
+});
+test('step ③ expands the right question, never preselects, and skipped questions still block',async()=>{
+  render(<Harness/>);const next=screen.getByRole('button',{name:'确认，下一步：试跑与发布'});
+  assert.equal(next.disabled,true);fireEvent.click(screen.getByRole('button',{name:'去确认'}));
+  assert.ok(screen.getByText('你的原话：“本院标准”'));assert.equal(screen.getAllByRole('radio').some((r:any)=>r.checked),false);
+  fireEvent.click(screen.getByRole('button',{name:'先跳过'}));await screen.findByText('已先跳过，仍需要确认。');assert.equal(next.disabled,true);
+  fireEvent.click(screen.getByLabelText('资料不足时待人工判断'));fireEvent.click(screen.getByRole('button',{name:'确定'}));
+  await waitFor(()=>assert.equal(next.disabled,false));fireEvent.click(next);await waitFor(()=>assert.ok(calls.some(c=>c.name==='confirm')));
+  assert.equal(calls.find(c=>c.name==='confirm')?.args[2],'a'.repeat(64));
+});
+test('pending and changed filters, search, and inline typed editing preserve the selected block',async()=>{
+  render(<Harness/>);fireEvent.change(screen.getByLabelText('筛选规则'),{target:{value:'pending'}});
+  assert.equal(screen.queryByRole('region',{name:'评分办法'}),null);assert.ok(screen.getByRole('region',{name:'评分资料'}));
+  fireEvent.change(screen.getByLabelText('筛选规则'),{target:{value:'all'}});
+  fireEvent.change(screen.getByLabelText('搜索规则'),{target:{value:'计入的总分'}});
+  assert.equal(screen.queryByRole('region',{name:'评分资料'}),null);fireEvent.click(screen.getByRole('button',{name:'评分办法 展开'}));
+  fireEvent.click(screen.getByRole('button',{name:'修改'}));assert.ok(screen.getByText('标准原文'));
+  fireEvent.change(screen.getByLabelText('计入的总分的最高分'),{target:{value:'95'}});fireEvent.click(screen.getByRole('button',{name:'保存修改'}));
+  await waitFor(()=>assert.equal((saved.form as AbilityAuthoringFormInput).decision?.calculations[0].max,95));
+  fireEvent.change(screen.getByLabelText('筛选规则'),{target:{value:'edited'}});assert.ok(screen.getByRole('region',{name:'评分办法'}));
+  assert.equal((saved.form as AbilityAuthoringFormInput).decision?.inputs[0].label,'总分');
+});
+test('one-sentence change displays a diff and writes only after author confirmation',async()=>{
+  render(<Harness pending={false}/>);fireEvent.click(screen.getByRole('button',{name:'评分资料 展开'}));fireEvent.click(screen.getByRole('button',{name:'修改'}));
+  fireEvent.change(screen.getByLabelText('一句话改规则'),{target:{value:'按本院已确认的总分填写'}});fireEvent.click(screen.getByRole('button',{name:'照这样改'}));
+  await screen.findByRole('region',{name:'助手建议这样改'});assert.ok(screen.getByText('原来'));assert.ok(screen.getByText('改后'));assert.equal(calls.filter(c=>c.name==='save').length,0);
+  fireEvent.click(screen.getByRole('button',{name:'确认修改'}));await waitFor(()=>assert.equal(calls.filter(c=>c.name==='save').length,1));
+  assert.equal((saved.form as AbilityAuthoringFormInput).decision?.inputs[0].instruction,'按本院已确认的总分填写');
+});
+test('free-text question answers show a proposal and remain unanswered until it is accepted',async()=>{
+  render(<Harness/>);fireEvent.click(screen.getByRole('button',{name:'去确认'}));fireEvent.click(screen.getByLabelText('都不对，我来说明'));
+  fireEvent.change(screen.getByLabelText('说明本院口径'),{target:{value:'改成医院确认的总分'}});fireEvent.click(screen.getByRole('button',{name:'确定'}));
+  await screen.findByRole('region',{name:'助手建议这样改'});assert.equal((saved.form as AbilityAuthoringFormInput).questions?.[0].status,'open');
+  fireEvent.click(screen.getByRole('button',{name:'确认修改'}));await waitFor(()=>assert.equal((saved.form as AbilityAuthoringFormInput).questions?.[0].status,'answered'));
+});
+test('hundreds of conditions stay collapsed and search finds a condition beyond the summary',()=>{
+  const value=draft(false),rules=(value.form as AbilityAuthoringFormInput).decision!;
+  rules.calculations[0]={id:'score_table',label:'评分标准',group:'第一章',op:'select',mode:'disjoint',rows:Array.from({length:120},(_,i)=>({id:`r${i}`,label:`检查内容${i}`,value:i,when:{op:'eq',left:{ref:'score'},right:{literal:i}}}))};
+  render(<RulesView draft={value} disabled={false} dirty={false} shapeConfirmed onSaved={async()=>{}} onNext={()=>{}}/>);
+  assert.equal(screen.queryByText(/检查内容119/),null);fireEvent.change(screen.getByLabelText('搜索规则'),{target:{value:'检查内容119'}});
+  fireEvent.click(screen.getByRole('button',{name:'第一章 展开'}));assert.ok(screen.getByText(/检查内容119：/));
+});
+test('revision conflicts keep the author sentence and do not apply a suggestion',async()=>{
+  render(<Harness pending={false}/>);fireEvent.click(screen.getByRole('button',{name:'评分资料 展开'}));fireEvent.click(screen.getByRole('button',{name:'修改'}));
+  fireEvent.change(screen.getByLabelText('一句话改规则'),{target:{value:'缺资料待人工判断'}});fail=true;fireEvent.click(screen.getByRole('button',{name:'照这样改'}));
+  await screen.findByText('内容刚有修改，请按最新内容重新整理');assert.equal(screen.getByLabelText('一句话改规则').value,'缺资料待人工判断');assert.equal(calls.filter(c=>c.name==='save').length,0);
+  saved={...saved,revision:2};fireEvent.click(screen.getByRole('button',{name:'读取最新内容，保留我写的那句话'}));
+  await waitFor(()=>assert.equal(screen.queryByText('内容刚有修改，请按最新内容重新整理'),null));
+  assert.equal(screen.getByLabelText('一句话改规则').value,'缺资料待人工判断');
+});
+test('calculator labels example data and sends explicit unknown state to the readonly endpoint',async()=>{
+  render(<Harness pending={false}/>);fireEvent.click(screen.getByText('用几个数看看怎么算（可选）'));
+  assert.ok(screen.getByText(/当前为示例数据/));fireEvent.change(screen.getByRole('spinbutton',{name:'总分'}),{target:{value:'70'}});fireEvent.click(screen.getByRole('button',{name:'试算'}));
+  await screen.findByText('试算结果 · 通过');fireEvent.change(screen.getByLabelText('总分的资料状态'),{target:{value:'incomplete'}});fireEvent.click(screen.getByRole('button',{name:'试算'}));
+  await screen.findByText('试算结果 · 待人工判断');assert.equal(calls.filter(c=>c.name==='calculate').slice(-1)[0]?.args[3].score.status,'incomplete');assert.equal(calls.filter(c=>c.name==='save').length,0);
+});
+test('unanswered questions, validator errors and unconfirmed result shape each block confirmation',()=>{
+  const value=draft(false);value.decision_validation={valid:false,errors:[{id:'conclusion',path:'conclusion',code:'gap',message:'70分时没有写怎么处理'}],hints:[]};
+  const view=render(<RulesView draft={value} disabled={false} dirty={false} shapeConfirmed onSaved={async()=>{}} onNext={()=>{}}/>);
+  assert.equal(screen.getByRole('button',{name:'确认，下一步：试跑与发布'}).disabled,true);view.unmount();
+  render(<Harness pending={false} shapeConfirmed={false}/>);assert.equal(screen.getByRole('button',{name:'确认，下一步：试跑与发布'}).disabled,true);
+});
+test('calculator generates choices, booleans, times and repeatable records with explicit unknown states',async()=>{
+  const value=draft(false),rules=(value.form as AbilityAuthoringFormInput).decision!;
+  rules.inputs.push({id:'purpose',label:'评价用途',type:'choice',options:[{id:'in',label:'引进'},{id:'out',label:'调出'}]},
+    {id:'warning',label:'黑框警告',type:'boolean'}, {id:'start',label:'入院时间',type:'datetime',meaning:'正式办理入院的时刻',precision:'minute'},
+    {id:'records',label:'病程记录',type:'events',items:[{id:'hours',label:'延迟小时数',type:'number'}]});
+  render(<RulesView draft={value} disabled={false} dirty={false} shapeConfirmed onSaved={async()=>{}} onNext={()=>{}}/>);
+  fireEvent.click(screen.getByText('用几个数看看怎么算（可选）'));
+  assert.ok(screen.getByRole('combobox',{name:'评价用途'}));assert.ok(screen.getByRole('combobox',{name:'黑框警告'}));
+  assert.equal(screen.getByRole('combobox',{name:'入院时间的资料状态'}).value,'incomplete');
+  fireEvent.change(screen.getByRole('combobox',{name:'入院时间的资料状态'}),{target:{value:'value'}});
+  fireEvent.change(screen.getByLabelText('入院时间',{selector:'input'}),{target:{value:'2026-10-29T08:30'}});
+  fireEvent.change(screen.getByRole('combobox',{name:'病程记录的资料状态'}),{target:{value:'value'}});fireEvent.click(screen.getByRole('button',{name:'添加一次记录'}));
+  fireEvent.change(screen.getByRole('combobox',{name:'延迟小时数的资料状态'}),{target:{value:'value'}});
+  fireEvent.change(screen.getByRole('spinbutton',{name:'延迟小时数'}),{target:{value:'3'}});fireEvent.click(screen.getByRole('button',{name:'试算'}));
+  await waitFor(()=>assert.ok(calls.some(c=>c.name==='calculate')));
+  const facts=calls.find(c=>c.name==='calculate')!.args[3];assert.equal(facts.start.value,'2026-10-29T08:30');assert.equal(facts.records.value[0].value.hours.value,3);
+});
+test('publish window expands blockers, folds completed items and provides direct actions',async()=>{
+  gate={ready:false,items:[{code:'rules_valid',passed:true,message:'评分范围没有重复或遗漏'},{code:'rules_confirmed',passed:false,message:'请先确认当前评分规则'},
+    {code:'record_admin_review',passed:false,message:'还需要管理员核对病历内容和原文'}]};
+  render(<PublishControls version={{skill_id:'s',version_id:'v',editor_url:''}} name="本院评分" detail={null} noSample stale={false} disabled={false}/>);
+  fireEvent.click(screen.getByRole('button',{name:'发布能力'}));await screen.findByText('还有 2 件事要处理才能发布');assert.ok(screen.getByText('已完成 1 项'));
+  assert.equal(screen.getByRole('link',{name:'去看'}).getAttribute('href'),'/skill-studio/create?draft_id=d&authoring_step=3#authoring-rules');
+  fireEvent.click(screen.getByRole('button',{name:'提醒管理员'}));await screen.findByText(/请将“本院评分”/);
+  fireEvent.click(screen.getByRole('checkbox',{name:'我已看过检查项和试跑结果'}));assert.equal(screen.getByRole('button',{name:'确认发布'}).disabled,true);
+});
+test('publish hints do not block, and gate is checked again immediately before publishing',async()=>{
+  gate={ready:true,items:[{code:'suggestion',passed:false,blocking:false,message:'建议多试跑几份'}]};
+  render(<PublishControls version={{skill_id:'s',version_id:'v',editor_url:''}} name="本院评分" detail={null} noSample stale={false} disabled={false}/>);
+  fireEvent.click(screen.getByRole('button',{name:'发布能力'}));await screen.findByText('提示：建议多试跑几份');fireEvent.click(screen.getByRole('checkbox',{name:'我已看过检查项和试跑结果'}));
+  assert.equal(screen.getByRole('button',{name:'确认发布'}).disabled,false);
+  gate={ready:false,items:[{code:'actual_trial_confirmed',passed:false,message:'请重新核对实际材料'}]};fireEvent.click(screen.getByRole('button',{name:'确认发布'}));
+  await screen.findByText('请重新核对实际材料');assert.equal(calls.filter(c=>c.name==='publish').length,0);assert.equal(calls.filter(c=>c.name==='gate').length,2);
+});

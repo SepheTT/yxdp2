@@ -22,6 +22,7 @@ const real={...api};
 mock('@/lib/api',{...real,getCheckRunnerTrialStatus:async()=> delayed ? delayed : status || {skill_id:'skill1',skill_version_id:'version1',list_run:null,fill_run:null},
   getSavedVersionPreview:async()=>detail || snapshot(), getSkillDetail:async()=>({visibility_scope:'user'}),listSkillVersions:async()=>[],
   publishSkillVersion:async()=>{published++;return {};},
+  getDecisionPublishGate:async()=>({ready:true,items:[]}),
   inspectCheckRunnerTrial:async(payload:any)=>{inspectCalls.push(payload);return inspectDelay || inspected();},
   previewCheckRunnerTrial:async(payload:any)=>{previewCalls.push(payload);return {counts:{rows:1,objects:1,missing_group_keys:0},samples:[],ready:true,material_hash:'hash1',mapping_hash:'mapping1',file_hash:'hash1'};}});
 function mock(path:string,exports:any){const id=require.resolve(path);require.cache[id]={id,filename:id,loaded:true,exports} as any;}
@@ -63,7 +64,7 @@ test('list preview carries typed options and late run callback is discarded afte
 test('list completion alone cannot publish',async()=>{const view=await restore();assert.equal(view.getByText('发布能力').disabled,true);});
 test('no sample can publish with acknowledgement and callback',async()=>{
  let callback='';const view=render(<TrialPanel {...props} form={{...form,assets:[]}} onPublished={async(id:string)=>{callback=id;}}/>);
- assert.ok(view.getByText('未经样例试做'));fireEvent.click(view.getByText('发布能力'));fireEvent.click(view.getByLabelText('我已看过检查项和试跑结果'));fireEvent.click(view.getByText('确认发布'));
+ assert.ok(view.getByText('未经样例试做'));fireEvent.click(view.getByText('发布能力'));fireEvent.click(view.getByLabelText('我已看过检查项和试跑结果'));await waitFor(()=>assert.equal(view.getByText('确认发布').disabled,false));fireEvent.click(view.getByText('确认发布'));
  await waitFor(()=>assert.equal(published,1));assert.equal(callback,'version1');
 });
 test('refresh resumes polling the persisted running fill pointer',async()=>{
@@ -95,7 +96,7 @@ test('fill reuses the formal checklist and unchanged basis title with source tex
  status={skill_id:'skill1',skill_version_id:'version1',list_run:{run_id:'list1',output_object:report()},fill_run:{run_id:'fill1',output_object:value}};detail=snapshot(value,'fill1');
  let called='';const view=render(<TrialPanel {...props} onPublished={async(id:string)=>{called=id;}}/>);
  await view.findByText('试填完成');assert.ok(view.getByRole('columnheader',{name:'检查项'}));fireEvent.click(view.getByText('查看出处'));assert.ok(view.getByText('资料一（精确匹配）'));assert.ok(view.getByText('依据原文'));assert.ok(view.getByText('表1 · 第2行'));
- fireEvent.click(view.getByText('发布能力'));fireEvent.click(view.getByLabelText('我已看过检查项和试跑结果'));fireEvent.click(view.getByText('确认发布'));await waitFor(()=>assert.equal(called,'version1'));
+ fireEvent.click(view.getByText('发布能力'));fireEvent.click(view.getByLabelText('我已看过检查项和试跑结果'));await waitFor(()=>assert.equal(view.getByText('确认发布').disabled,false));fireEvent.click(view.getByText('确认发布'));await waitFor(()=>assert.equal(called,'version1'));
 });
 test('fill request refers to the successful list and persists the running pointer',async()=>{
  const value=report();value.coverage.scope_pending=[];const view=await restore();fireEvent.click(view.getByText('确认列对应'));

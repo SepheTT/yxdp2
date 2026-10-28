@@ -32,6 +32,8 @@ import { formError, useAuthoringForm, WORKFLOW_CARRY_KEY } from "./use-authoring
 import { useAuthoringAnalysis } from "./use-authoring-analysis";
 import { AnalysisPanel } from "./AnalysisPanel";
 import { ShapeConfirm } from "./ShapeConfirm";
+import { DecisionSource } from "./DecisionSource";
+import { DecisionRules } from "./DecisionRules";
 import { PreservedBodyFields } from "./PreservedBodyFields";
 import { ExternalOperationSource } from "./ExternalOperationSource";
 import { DescribeSettings, StepFooter, StepNav, type AbilityStep, type StepState } from "./AbilitySteps";
@@ -57,6 +59,7 @@ function FormEntryPage() {
   const [publishedVersion, setPublishedVersion] = useState<string | null>(null);
   // Ability mode walks four screens; the assistant's look and the author's choices come with the draft.
   const [step, setStep] = useState<AbilityStep>(1);
+  const [shapeTab, setShapeTab] = useState('rules');
   const [assist, setAssist] = useState<AuthoringAssist>({});
   const [needRecheck, setNeedRecheck] = useState(false);
   const stepChosen = useRef<string | null>(null);
@@ -220,7 +223,10 @@ function FormEntryPage() {
   const shapeConfirmed = ability && !!form.author_shape && !!form.author_shape_confirmation;
   const shapeRequired = ability && (!revising || !!form.author_shape);
   const shapeMissing = shapeRequired && !shapeConfirmed;
-  const draftStepBlocked = busy || disabled || uploading || pending.length > 0 || missing.length > 0 || shapeMissing || (readyToGenerate
+  const hasRules = !workflow && !!form.decision;
+  const rulesPending = ability && !hasRules && assist.decision_identification?.has_fixed_rules===true;
+  const decisionMissing = rulesPending || hasRules && !state.draft?.decision_confirmed;
+  const draftStepBlocked = busy || disabled || uploading || pending.length > 0 || missing.length > 0 || shapeMissing || decisionMissing || (readyToGenerate
     && (!!prepared?.issues.length || (!workflow && (analysis.mustFix || prepared?.checks_status !== "empty" && !state.reviewed))));
   function runDraftStep() {
     return readyToGenerate ? state.generate().then(result => {
@@ -253,7 +259,7 @@ function FormEntryPage() {
   const stepStates: Record<AbilityStep, StepState> = {
     1: state.draft ? "done" : "todo",
     2: reviewDone ? "done" : "todo",
-    3: shapeConfirmed ? "done" : ability && form.author_shape ? "stale" : "todo",
+    3: shapeConfirmed && !decisionMissing ? "done" : ability && form.author_shape ? "stale" : "todo",
     4: state.generated && publishedVersion === state.generated.version_id && trialFresh ? "done" : state.generated && !trialFresh ? "stale" : "todo",
   };
   const stepNotes: Partial<Record<AbilityStep, string>> = {
@@ -267,7 +273,8 @@ function FormEntryPage() {
     if (!ability || !state.draft || stepChosen.current === state.draft.form_draft_id) return;
     stepChosen.current = state.draft.form_draft_id;
     if (startedBlank.current) { startedBlank.current = false; return; }
-    setStep(state.generated && !state.generationStale ? 4 : 2);
+    const requested=new URL(window.location.href).searchParams.get('authoring_step');
+    setStep(requested==='3'?3:requested==='4'?4:state.generated && !state.generationStale ? 4 : 2);
   }, [state.draft?.form_draft_id, ability]); // eslint-disable-line react-hooks/exhaustive-deps
   // What the author confirmed in ② stands for the same organized checklist at generation time.
   useEffect(() => {
@@ -287,6 +294,7 @@ function FormEntryPage() {
   }
   /** Check and generate in one go from the current text; the version a trial runs on, or null with the reason on screen. */
   async function generateTrialVersion(): Promise<string | null> {
+    if (decisionMissing) { setStep(3);setShapeTab('rules');return null; }
     setNeedRecheck(false);
     const fresh = prepared && !dirty && prepared.source_revision === state.draft?.revision ? prepared : await state.prepare();
     if (!fresh || fresh.issues.length) return null;
@@ -296,7 +304,7 @@ function FormEntryPage() {
     return (abilityProcessing === "document" ? result.document_batch_entry || result : result).version_id;
   }
   function renderAbilityFlow() {
-    const nav = <StepNav step={showDescribe ? 1 : step} states={stepStates} notes={stepNotes}
+    const nav = <StepNav step={showDescribe ? 1 : step} states={stepStates} notes={stepNotes} hasRules={hasRules}
       onOpen={target => { if (!showDescribe && state.draft) setStep(target); }} />;
     if (showDescribe) return <>{modeTabs}{nav}<DescribeFirst disabled={disabled} onFill={fillFromText}
       materials={materialsCard()} onSkip={text => { if (text.trim()) update({ purpose: text }); setDescribing(false); }} /></>;
@@ -306,10 +314,18 @@ function FormEntryPage() {
         <button type="button" className="ml-1 underline" onClick={() => switchToWorkflow(filled.text)}>改用流程模式</button></p>}
       {filled?.fallback && <p role="note" className="rounded-md border p-4 text-sm">{filled.fallback === "model_failed" ? "暂时没能自动分段，原文已放进“用途”，可以直接在下面改。" : "没能自动分段，原文已放进“用途”，可以直接在下面改。"}</p>}
       {materialsCard({ note: materialCopy.review })}
+      <DecisionSource draft={state.draft} form={form as AbilityAuthoringFormInput} assist={assist} dirty={dirty} disabled={disabled || busy}
+        names={names} onAssist={setAssist} onSaved={async value=>{await state.load(value.form_draft_id);}} onNext={()=>{setShapeTab('rules');setStep(3);}} />
       <ReviewStep draft={state.draft} form={form as AbilityAuthoringFormInput} prepared={prepared} assist={assist} dirty={dirty} busy={busy}
+        rulesPending={rulesPending} hasRules={hasRules}
         disabled={disabled} basisNames={names} onAssist={setAssist} onChange={update} onPrepare={options => state.prepare(options)}
         onOpenPicker={() => setPickerOpen(true)} onSelectBasis={selectBasis} onBack={() => setStep(1)} onNext={() => setStep(3)} /></>;
     if (step === 3) return <>{nav}{childReturn}{saveFailed}
+      {rulesPending && <p role="status" className="rounded-md border p-4 text-sm">请先在第②步选定标准并整理评分规则。<Button variant="link" onClick={()=>setStep(2)}>去选评分标准</Button></p>}
+      {hasRules && <Tabs value={shapeTab} onValueChange={setShapeTab}><TabsList><TabsTrigger value="rules">评分规则</TabsTrigger><TabsTrigger value="shape">结果样子</TabsTrigger></TabsList></Tabs>}
+      {hasRules && shapeTab==='rules' && state.draft && <div id="authoring-rules"><DecisionRules draft={state.draft} disabled={busy || disabled} dirty={dirty} shapeConfirmed={shapeConfirmed}
+        onSaved={async value=>{await state.load(value.form_draft_id);}} onNext={()=>setStep(4)}/></div>}
+      <div hidden={hasRules && shapeTab!=='shape'} className="space-y-4">
       {materialsCard({ note: materialCopy.shape, buttons: ["output_sample", "template"], onlyButtons: true })}
       <ShapeConfirm key={state.draft?.form_draft_id || "new"} formDraftId={state.draft?.form_draft_id || null} revision={state.draft?.revision || 0}
         dirty={dirty} disabled={busy || disabled} saved={"author_shape" in form ? form.author_shape : undefined} confirmed={shapeConfirmed}
@@ -318,17 +334,19 @@ function FormEntryPage() {
         onReportRequirement={requirement => update({ batch_report: { requirement } })}
         document={abilityProcessing === "document"} onSave={() => state.save()} onProposal={setAssist}
         proposal={assist.shape_proposal && assist.shape_proposal.revision === state.draft?.revision ? assist.shape_proposal.result : null}
-        onConfirmed={async draft => { await state.load(draft.form_draft_id); setStep(4); }} />
+        onConfirmed={async draft => { await state.load(draft.form_draft_id); if(hasRules || rulesPending){setShapeTab('rules');}else setStep(4); }} />
+      </div>
       <StepFooter back={{ label: "回到 ② 助手把关", onClick: () => setStep(2) }}>
-        {shapeConfirmed && <Button onClick={() => setStep(4)}>下一步：试跑与发布</Button>}</StepFooter></>;
+        {shapeConfirmed && !hasRules && <Button disabled={rulesPending} onClick={() => setStep(4)}>下一步：试跑与发布</Button>}</StepFooter></>;
     return <>{nav}{childReturn}{saveFailed}
       {materialsCard({ note: form.assets.some(a => a.role === "output_sample" || a.role === "template") ? materialCopy.recheckShape : undefined, advanced: true })}
       {issuesCard}
       {needRecheck && <p role="alert" className="rounded-md border p-4 text-sm">检查项整理得和你在 ② 确认的不一样了。<button type="button" className="ml-1 underline" onClick={() => setStep(2)}>回 ② 再确认一次</button></p>}
       {shapeMissing && <p role="alert" className="rounded-md border p-4 text-sm">结果样子还没确认。<button type="button" className="ml-1 underline" onClick={() => setStep(3)}>去 ③ 确认</button></p>}
+      {decisionMissing && <p role="alert" className="rounded-md border p-4 text-sm">评分规则还没确认。<button type="button" className="ml-1 underline" onClick={()=>{setShapeTab('rules');setStep(3);}}>去 ③ 确认规则</button></p>}
       {(!state.generated || state.generationStale) && <Card><CardContent className="flex flex-wrap items-center justify-between gap-3 pt-6">
         <p className="text-sm">{state.generated ? "描述、文件或结果样子改过了，先按现在的内容生成一个试跑版本。" : "按现在的描述和结果样子生成一个试跑版本，然后挑几份材料试跑。"}</p>
-        <Button disabled={busy || disabled || shapeMissing || missing.length > 0} onClick={() => void generateTrialVersion()}>{busy ? "正在生成…" : "生成试跑版本"}</Button>
+        <Button disabled={busy || disabled || shapeMissing || decisionMissing || missing.length > 0} onClick={() => void generateTrialVersion()}>{busy ? "正在生成…" : "生成试跑版本"}</Button>
         {missing.length > 0 && <p className="w-full text-xs text-warning-fg">还缺：{missing.map(item => item.title).join("、")}，回 ② 补上。</p>}</CardContent></Card>}
       {state.generated && trialBlock}
       {state.generated && trialTarget && !trialContract.current?.scoped && state.draft && <TrialRounds formDraftId={state.draft.form_draft_id}

@@ -3835,6 +3835,9 @@ export type AuthoringFormCommonInput = {
   basis_file_ids: string[];
 };
 export type AbilityAuthoringFormInput = AuthoringFormCommonInput & {
+  decision?: DecisionRules | null;
+  questions?: DecisionQuestion[];
+  decision_confirmation?: { rules_hash: string; questions_hash: string; confirmed_by: string; confirmed_at: string } | null;
   mode?: "ability";
   processing?: "material" | "table" | "encounter" | "document";
   record_variant?: "general_record_check" | "medication_review";
@@ -3865,6 +3868,7 @@ export type AuthoringFormSummary = {
   updated_at: string;
 };
 export type AuthoringFormDraft = AuthoringFormSummary & { form: AuthoringFormInput; generation?: AuthoringFormPrepared;
+  decision_hash?: string | null; decision_confirmed?: boolean; decision_validation?: DecisionValidation;
   workflow_return_contexts?: Record<string, WorkflowReturnContext>;
   /** The assistant's last look and the author's choices, kept beside the form (never part of it). */
   assist?: AuthoringAssist;
@@ -3960,6 +3964,10 @@ export type TrialRun = { run_id: string; label: string; input: Record<string, un
   feedback?: { kind: TrialFeedbackKind; text: string } | null; diagnosis?: { cause: string; evidence: string } | null };
 export type TrialRound = { version_id: string; at?: string; change?: string; runs: TrialRun[] };
 export type AuthoringAssist = {
+  decision_identification?: DecisionIdentification;
+  decision_draft?: DecisionDraftProgress;
+  decision_proposal?: DecisionProposal;
+  decision_edited_ids?: string[];
   review?: { revision: number; at: string; result: RequirementReview };
   choices?: Record<string, { choice: AssistChoice; at: string; revision: number }>;
   understanding?: { hash: string; at: string; revision: number };
@@ -3977,6 +3985,70 @@ export type ShapeProposal = { status: "done" | "failed"; reason?: string; elapse
   examples?: Record<string, string>; assist?: AuthoringAssist };
 export type AuthoringFormSectionKey = "purpose" | "input" | "checks" | "steps" | "output" | "basis" | "notes";
 const formPath = (formDraftId: string, rest: string) => `/general-authoring/forms/${encodeURIComponent(formDraftId)}/${rest}`;
+
+export type DecisionOperand = { ref: string } | { literal: string | number | boolean | string[] | number[] };
+export type DecisionCondition = { all: DecisionCondition[] } | { any: DecisionCondition[] } | { not: DecisionCondition }
+  | { state_is: string; status: DecisionFact['status'] }
+  | { op: 'eq' | 'ne' | 'lt' | 'lte' | 'gt' | 'gte' | 'in'; left: DecisionOperand; right: DecisionOperand };
+export type DecisionBasis = { quote?: string; author_text?: string };
+export type DecisionOption = { id: string; label: string; value?: string | number | boolean | null; group?: string; basis?: DecisionBasis };
+export type DecisionMissing = { action: 'unknown' | 'use_value'; statuses?: ('absent' | 'incomplete')[];
+  value?: string | number | boolean | unknown[]; basis?: DecisionBasis };
+/** Optional fields follow the PR1 discriminated schemas; API writes validate the exact schema. */
+export type DecisionNode = { id: string; label: string; group?: string; basis?: DecisionBasis;
+  instruction?: string; type?: 'choice' | 'boolean' | 'number' | 'datetime' | 'events';
+  source?: 'material' | 'user_field'; binding?: string; evidence?: 'required' | 'user_value';
+  options?: DecisionOption[]; domain?: { min?: number; max?: number; integer?: boolean };
+  meaning?: string; precision?: 'day' | 'hour' | 'minute' | 'second'; missing?: DecisionMissing;
+  unit?: string; items?: DecisionNode[]; rows?: DecisionNode[]; when?: DecisionCondition;
+  value?: number; result?: string; category?: string; each?: string; reason?: string;
+  op?: 'select' | 'sum' | 'elapsed' | 'count'; mode?: 'disjoint' | 'first_match';
+  terms?: { ref?: string; literal?: number; weight?: number }[]; init?: number; min?: number; max?: number;
+  from?: DecisionOperand; to?: DecisionOperand; of?: string; refs?: string[]; where?: DecisionCondition };
+export type DecisionRules = { schema_version: 'decision/v1'; title: string; inputs: DecisionNode[];
+  calculations: DecisionNode[]; checks: DecisionNode[]; manual: DecisionNode[];
+  conclusion: { label: string; options: DecisionOption[]; mode: 'disjoint' | 'first_match'; rows: DecisionNode[]; unmatched: 'manual' } };
+export type DecisionQuestion = { id: string; rule_id?: string | null; path?: string | null; question: string; quote: string;
+  options: string[]; status: 'open' | 'answered' | 'skipped'; answer?: string | null };
+export type DecisionIssue = { code: string; id: string; path: string; message: string; row_ids?: string[]; witness?: Record<string, unknown> };
+export type DecisionValidation = { valid: boolean; errors: DecisionIssue[]; hints: DecisionIssue[] };
+export type DecisionIdentification = { status: 'done' | 'failed'; revision: number; has_fixed_rules?: boolean; reason?: string;
+  message?: string; source_file_ids?: string[]; sources?: { file_id: string; source: 'attachment' | 'library'; name?: string }[]; assist?: AuthoringAssist };
+export type DecisionDraftProgress = { status: 'running' | 'done' | 'failed'; revision: number; started_at?: string; request_id?: string;
+  source?: 'attachment' | 'library' | 'text'; file_ids?: string[]; text?: string; message?: string; decision?: DecisionRules; questions?: DecisionQuestion[] };
+export type DecisionProposal = { status: 'done' | 'failed'; revision: number; target_id: string; instruction: string; question_id?: string;
+  decision: DecisionRules; before: string[]; after: string[]; affected_examples: number | null; validation: DecisionValidation; message?: string; assist?: AuthoringAssist };
+export type DecisionFact = { status: 'value' | 'absent' | 'incomplete' | 'unreadable' | 'conflict'; value?: unknown; sources?: unknown[] };
+export type DecisionCalculation = { conclusion: { id: string; label: string; reasons: string[] }; explanation: string;
+  scores: { label: string; value: number | null | unknown[] }[] };
+export type DecisionPublishGate = { ready: boolean; items: { code: string; passed: boolean; message: string; blocking?: boolean }[]; mismatched_example_ids?: string[] };
+export function identifyDecisionRules(id: string, revision: number): Promise<DecisionIdentification> {
+  return requestJson(formPath(id, 'decision/identify'), { method: 'POST', body: JSON.stringify({ expected_revision: revision }) });
+}
+export function draftDecisionRules(id: string, revision: number, source: { source: 'attachment' | 'library' | 'text'; file_ids?: string[]; text?: string }): Promise<{ status: 'done' | 'running' | 'failed'; draft?: AuthoringFormDraft; message?: string }> {
+  return requestJson(formPath(id, 'decision/draft'), { method: 'POST', body: JSON.stringify({ expected_revision: revision, ...source }) });
+}
+export function proposeDecisionChange(id: string, revision: number, target_id: string, instruction: string): Promise<DecisionProposal> {
+  return requestJson(formPath(id, 'decision/proposal'), { method: 'POST', body: JSON.stringify({ expected_revision: revision, target_id, instruction }) });
+}
+export function answerDecisionRule(id: string, revision: number, questionId: string, answer: string): Promise<DecisionProposal | { status: 'applied'; draft: AuthoringFormDraft }> {
+  return requestJson(formPath(id, `decision/questions/${encodeURIComponent(questionId)}/answer`), { method: 'POST', body: JSON.stringify({ expected_revision: revision, answer }) });
+}
+export function skipDecisionQuestion(id: string, revision: number, questionId: string): Promise<AuthoringFormDraft> {
+  return requestJson(formPath(id, `decision/questions/${encodeURIComponent(questionId)}`), { method: 'PUT', body: JSON.stringify({ expected_revision: revision, status: 'skipped' }) });
+}
+export function saveDecisionRules(id: string, revision: number, decision: DecisionRules, questions: DecisionQuestion[]): Promise<AuthoringFormDraft> {
+  return requestJson(formPath(id, 'decision'), { method: 'PUT', body: JSON.stringify({ expected_revision: revision, decision, questions }) });
+}
+export function confirmDecisionRules(id: string, revision: number, rulesHash: string): Promise<AuthoringFormDraft> {
+  return requestJson(formPath(id, 'decision/confirm'), { method: 'POST', body: JSON.stringify({ expected_revision: revision, rules_hash: rulesHash }) });
+}
+export function calculateDecisionRules(id: string, revision: number, decision: DecisionRules, facts: Record<string, DecisionFact>): Promise<DecisionCalculation> {
+  return requestJson(formPath(id, 'decision/calculate'), { method: 'POST', body: JSON.stringify({ expected_revision: revision, decision, facts }) });
+}
+export function getDecisionPublishGate(skillId: string, versionId: string): Promise<DecisionPublishGate> {
+  return requestJson(`/skills/${encodeURIComponent(skillId)}/versions/${encodeURIComponent(versionId)}/decision/publish-gate`, { cache: 'no-store' });
+}
 /** reviewAt names the look the choice answers; a newer look in between refuses it. */
 export function setAssistChoice(formDraftId: string, key: string, choice: AssistChoice | null, reviewAt: string): Promise<{ assist: AuthoringAssist }> {
   return requestJson(formPath(formDraftId, 'assist/choice'), { method: 'PUT', body: JSON.stringify({ key, choice, review_at: reviewAt }) });
