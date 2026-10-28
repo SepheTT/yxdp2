@@ -5,11 +5,11 @@ import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
 import {Textarea} from '@/components/ui/textarea';
 import {Card, CardContent, CardHeader, CardTitle} from '@/components/ui/card';
-import {answerDecisionRule, calculateDecisionRules, confirmDecisionRules, getAuthoringForm, proposeDecisionChange, saveDecisionRules, skipDecisionQuestion,
+import {answerDecisionRule, calculateDecisionRules, confirmDecisionRules, getDecisionTrialData, getAuthoringForm, proposeDecisionChange, saveDecisionRules, skipDecisionQuestion,
   ApiRequestError, type AbilityAuthoringFormInput, type AuthoringFormDraft, type DecisionCalculation, type DecisionCondition,
   type DecisionFact, type DecisionNode, type DecisionProposal, type DecisionQuestion, type DecisionRules as Rules} from '@/lib/api';
 import {formError} from './use-authoring-form';
-import {conditionText, findRule, replaceRule, ruleNodes, ruleSummary} from './decision-presenter';
+import {conditionText, findRule, replaceRule, ruleNodes, ruleSummary} from '@/components/decision-rules/presentation';
 
 const CONFLICT='内容刚有修改，请按最新内容重新整理';
 export const decisionError=(error:unknown)=>error instanceof ApiRequestError && error.status===409?CONFLICT:formError(error);
@@ -88,8 +88,8 @@ function Question({question,busy,onAnswer,onSkip}: {question:DecisionQuestion;bu
   </fieldset>;
 }
 
-export function DecisionRules({draft,disabled,dirty,onSaved,onNext,shapeConfirmed}: {draft:AuthoringFormDraft;disabled:boolean;dirty:boolean;
-  shapeConfirmed:boolean;onSaved:(d:AuthoringFormDraft)=>Promise<void>;onNext:()=>void}) {
+export function DecisionRules({draft,disabled,dirty,onSaved,onNext,shapeConfirmed,focusRule}: {draft:AuthoringFormDraft;disabled:boolean;dirty:boolean;
+  focusRule?:{id:string;seq:number}|null;shapeConfirmed:boolean;onSaved:(d:AuthoringFormDraft)=>Promise<void>;onNext:()=>void}) {
   const form=draft.form as AbilityAuthoringFormInput, rules=form.decision!;
   const questions=form.questions || [], pending=questions.filter(q=>q.status!=='answered');
   const [search,setSearch]=useState(''),[filter,setFilter]=useState('all'),[expanded,setExpanded]=useState<string[]>([]);
@@ -118,6 +118,10 @@ export function DecisionRules({draft,disabled,dirty,onSaved,onNext,shapeConfirme
     if(!proposal || proposal.revision!==draft.revision)return;
     const owner=blocks.find(n=>contains(n,proposal.target_id));if(owner){openNode(owner);setEditing(owner.id);}
   },[proposal?.target_id,proposal?.revision]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(()=>{
+    if(!focusRule)return;
+    setSearch('');setFilter('all');const node=blocks.find(n=>contains(n,focusRule.id));if(node){edit(node);}
+  },[focusRule?.id,focusRule?.seq]); // eslint-disable-line react-hooks/exhaustive-deps
   function goQuestion(q=pending[0]) {
     setSearch('');setFilter('all');const node=questionOwner(q) || blocks.find(n=>n.id==='conclusion');if(node)openNode(node);
   }
@@ -231,12 +235,17 @@ function FactControl({node,fact,onChange}: {node:DecisionNode;fact:DecisionFact;
 }
 export function DecisionCalculator({rules,draft,disabled}: {rules:Rules;draft:AuthoringFormDraft;disabled:boolean}) {
   const [facts,setFacts]=useState(()=>initialFacts(rules)),[result,setResult]=useState<DecisionCalculation|null>(null),[error,setError]=useState(''),[busy,setBusy]=useState(false);
-  const [example,setExample]=useState(true);
+  const [example,setExample]=useState(true),[trialLabel,setTrialLabel]=useState('');
+  const [trial,setTrial]=useState<{label:string;facts:Record<string,DecisionFact>}|null>(null);
+  useEffect(()=>{setFacts(initialFacts(rules));setResult(null);setExample(true);setTrialLabel('');},[draft.decision_hash]); // eslint-disable-line react-hooks/exhaustive-deps
+  const versionId=draft.generation?.apply_result?.version_id || draft.last_applied_generation?.apply_result?.version_id;
+  useEffect(()=>{let alive=true;setTrial(null);if(versionId)void getDecisionTrialData(draft.form_draft_id,{expected_revision:draft.revision,version_id:versionId}).then(value=>{if(alive)setTrial(value.trial);}).catch(()=>undefined);return()=>{alive=false;};},[draft.form_draft_id,draft.revision,versionId]);
   const identity=`${draft.revision}`;const live=useRef(identity);live.current=identity;
   return <details className="rounded-md border p-4"><summary className="cursor-pointer text-sm">用几个数看看怎么算（可选）</summary><div className="mt-3 space-y-3">
-    <p className="text-sm text-muted-foreground">只按下面填的内容计算，不检查实际材料。{example?'当前为示例数据，不代表实际材料。':'当前为你手工填写的数据。'}</p>
+    <p className="text-sm text-muted-foreground">只按下面填的内容计算，不检查实际材料。{example?'当前为示例数据，不代表实际材料。':trialLabel?`当前使用上次试跑的材料内容（${trialLabel}），没有重新读材料。`:'当前为你手工填写的数据。'}</p>
+    {trial && <Button variant="outline" disabled={disabled || busy} onClick={()=>{setFacts(structuredClone(trial.facts));setResult(null);setExample(false);setTrialLabel(trial.label);}}>使用上次试跑的数据（{trial.label}）</Button>}
     <fieldset disabled={disabled || busy} className="grid gap-3 md:grid-cols-2">{rules.inputs.map(node=><FactControl key={node.id} node={node} fact={facts[node.id] || {status:'incomplete'}}
-      onChange={value=>{setFacts(v=>({...v,[node.id]:value}));setResult(null);setExample(false);}}/>)}</fieldset>
+      onChange={value=>{setFacts(v=>({...v,[node.id]:value}));setResult(null);setExample(false);setTrialLabel('');}}/>)}</fieldset>
     <Button disabled={disabled || busy} onClick={async()=>{setBusy(true);setError('');const at=identity;try{const value=await calculateDecisionRules(draft.form_draft_id,draft.revision,rules,facts);if(live.current===at)setResult(value);}
       catch(reason){setError(decisionError(reason));}finally{setBusy(false);}}}>{busy?'正在试算…':'试算'}</Button>
     {result && <div role="status" className="space-y-2 rounded-md border p-3"><b>试算结果 · {result.conclusion.label}</b>

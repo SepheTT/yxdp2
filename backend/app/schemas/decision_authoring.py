@@ -1,7 +1,7 @@
 """Creation-assistant envelopes; rule content always uses the PR1 schema."""
 from typing import Literal, Union
 
-from pydantic import Field, model_validator
+from pydantic import Field, confloat, model_validator
 
 from app.schemas.decision_authoring_normalization import normalize_output, drafting_json_schema
 
@@ -101,3 +101,25 @@ class AnswerRequest(RevisionRequest):
 class CalculateRequest(RevisionRequest):
     decision: Decision
     facts: dict[str, Fact]
+
+
+class TrialVersionRequest(RevisionRequest):
+    version_id: str = Field(min_length=8, max_length=64)
+
+
+class TrialReviewRequest(TrialVersionRequest):
+    action: Literal['complete', 'feedback']
+    rule_id: str | None = Field(default=None, max_length=128)
+    kind: Literal['source', 'standard', 'missed', 'other'] | None = None
+    text: str = Field(default='', max_length=2000)
+
+
+class TrialExampleRequest(TrialVersionRequest):
+    label: str = Field(min_length=1, max_length=200)
+    conclusion: str = Field(min_length=1, max_length=100)
+    calculations: dict[str, confloat(strict=True, allow_inf_nan=False) | None] | None = None
+    note: str = Field(default='', max_length=1000)
+
+
+class AcceptExampleRequest(TrialVersionRequest):
+    expected_rules_hash: str = Field(pattern=r'^[0-9a-f]{64}$')

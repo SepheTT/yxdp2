@@ -3961,6 +3961,7 @@ export type ReviewQuestion = { id: string; key: string; gap: string; section: Au
 export type AssistChoice = "apply" | "self" | "skip";
 export type TrialFeedbackKind = "not_a_problem" | "missed" | "conclusion" | "shape";
 export type TrialRun = { run_id: string; label: string; input: Record<string, unknown>; verdict: "right" | "wrong" | null;
+  annotations?: DecisionItemFeedback[]; reviewed_at?: string | null; rules_hash?: string; stale?: boolean;
   feedback?: { kind: TrialFeedbackKind; text: string } | null; diagnosis?: { cause: string; evidence: string } | null };
 export type TrialRound = { version_id: string; at?: string; change?: string; runs: TrialRun[] };
 export type AuthoringAssist = {
@@ -4069,7 +4070,7 @@ export function diagnoseTrial(formDraftId: string, payload: { run_id: string; ki
   return requestJson(formPath(formDraftId, 'trial-diagnose'), { method: 'POST', body: JSON.stringify(payload) });
 }
 export type AuthoringExample = { example_id: string; skill_id: string; label: string; input: Record<string, unknown>;
-  expected: { conclusion: string; note: string }; source_run_id?: string | null; created_at: string };
+  expected: { conclusion: string; note: string; calculations?: Record<string, unknown>; decision_facts?: unknown }; source_run_id?: string | null; created_at: string };
 export function listAuthoringExamples(formDraftId: string): Promise<{ skill_id: string; examples: AuthoringExample[] }> {
   return requestJson(formPath(formDraftId, 'examples'), { cache: 'no-store' });
 }
@@ -11777,3 +11778,29 @@ export function regenerateBatchReport(runId: string): Promise<BatchReport> {
 
 export const getDecisionRules = (skillId: string, versionId: string) => requestJson<{decision: import('@/components/decision-rules/types').DecisionRules | null}>(`/skills/${encodeURIComponent(skillId)}/versions/${encodeURIComponent(versionId)}/decision`, {cache:'no-store'});
 export const markDecisionReview = (runId: string, itemIndex: number, stage: 'opened' | 'complete', resultHash: string) => requestJson<{reviewed: boolean}>(`/skill-runs/${encodeURIComponent(runId)}/batch-check/items/${itemIndex}/review?stage=${stage}&result_hash=${encodeURIComponent(resultHash)}`, {method:'POST'});
+
+// Rule trials: host facts and deterministic comparisons, bound to the form revision and trial version.
+export type DecisionTrialContext = { expected_revision: number; version_id: string };
+export type DecisionItemFeedback = { rule_id: string; kind: 'source' | 'standard' | 'missed' | 'other'; text: string; at?: string };
+export type DecisionExampleComparison = { status: 'needs_trial' | 'recomputed'; message?: string; changed?: boolean;
+  conclusion_changed?: boolean; calculations_changed?: boolean; previous_conclusion?: string;
+  previous_calculations?: Record<string, unknown>; rule_id?: string; reason?: string;
+  result?: {conclusion: {id: string; label: string}; calculations: Record<string, unknown>} };
+export type DecisionExamples = {revision: number; version_id: string; rules_hash: string;
+  examples: (AuthoringExample & {trial_input?: Record<string,unknown> | null; comparison: DecisionExampleComparison})[]};
+export function getDecisionTrialData(id: string, context: DecisionTrialContext): Promise<{revision: number; version_id: string; rules_hash: string;
+  trial: {run_id: string; label: string; facts: Record<string, DecisionFact>} | null}> {
+  return requestJson(formPath(id, 'decision/trial-data'), {method:'POST', body:JSON.stringify(context)});
+}
+export function reviewDecisionTrial(id: string, runId: string, payload: DecisionTrialContext & ({action:'complete'} | ({action:'feedback'} & DecisionItemFeedback))): Promise<{assist: AuthoringAssist}> {
+  return requestJson(formPath(id, `decision/trials/${encodeURIComponent(runId)}/review`), {method:'POST', body:JSON.stringify(payload)});
+}
+export function saveDecisionExample(id: string, runId: string, payload: DecisionTrialContext & {label: string; conclusion: string; calculations?: Record<string, number | null>; note?: string}): Promise<AuthoringExample> {
+  return requestJson(formPath(id, `decision/trials/${encodeURIComponent(runId)}/example`), {method:'POST', body:JSON.stringify(payload)});
+}
+export function recomputeDecisionExamples(id: string, context: DecisionTrialContext): Promise<DecisionExamples> {
+  return requestJson(formPath(id, 'decision/examples/recompute'), {method:'POST', body:JSON.stringify(context)});
+}
+export function acceptDecisionExample(id: string, exampleId: string, payload: DecisionTrialContext & {expected_rules_hash: string}): Promise<AuthoringExample> {
+  return requestJson(formPath(id, `decision/examples/${encodeURIComponent(exampleId)}/accept`), {method:'POST', body:JSON.stringify(payload)});
+}

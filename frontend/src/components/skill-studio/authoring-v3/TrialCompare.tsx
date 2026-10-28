@@ -257,7 +257,7 @@ export function TrialCompare({ version: singleVersion, form, files, stale, regen
         versionId={version.version_id} entry={batchEntry} message={batchMessage} disabled={disabled || publishing} />}
       <div data-testid="trial-compare" className={`grid min-w-0 gap-4 ${outputSamples.length ? "lg:grid-cols-2" : ""}`}>
         <section aria-label="试跑结果" className="min-w-0 space-y-3 overflow-x-auto"><h3 className="font-medium">试跑结果</h3>
-          {detail ? <RunResultRenderer markdownOutput detail={resultDetail(detail)} sourceOwner={generalRunKnowledgeSourceOwner(detail.run_id)} />
+          {form.decision ? <p>试跑结果在下方“这一轮试跑”中逐项核对。</p> : detail ? <RunResultRenderer markdownOutput detail={resultDetail(detail)} sourceOwner={generalRunKnowledgeSourceOwner(detail.run_id)} />
             : <p role="status" className="text-sm text-muted-foreground">{active ? "正在试跑，结果会从保存的运行记录读取…" : "试跑后在这里查看结果、来源与生成文件。"}</p>}
           <p className="text-xs text-muted-foreground">发布后在对话结果面板可下载 Markdown（.md）、Word（.doc）或 PDF；这里显示试跑正文和实际生成的文件。</p>
           {form.processing === "encounter" && <EncounterTrialReview skillId={version.skill_id} versionId={version.version_id}

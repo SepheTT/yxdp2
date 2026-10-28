@@ -1,3 +1,4 @@
+import type {DecisionNode as AuthorNode, DecisionRules as AuthorRules} from '@/lib/api';
 import type { Condition, DecisionRules, Operand, RuleNode } from './types';
 export const unitText = (unit?: string | null) => ({hours:'小时',minutes:'分钟',days:'天'}[unit || ''] || unit || '');
 export const statusText: Record<string, string> = { absent: '本次未找到依据', incomplete: '未提供资料或本次未查完', conflict: '原文互相矛盾', unreadable: '看不清或出处未核实', value: '已确认' };
@@ -11,8 +12,14 @@ export function operandText(value: Operand, rules: DecisionRules): string {
   const key = suffix ? value.ref.slice(0, -suffix[0].length) : value.ref;
   return (ruleIndex(rules)[key]?.label || key) + (suffix ? ({hit: '是否出现', hit_count: '出现次数', unknown_count: '未核清次数', value: '得分'}[suffix[1]]) : '');
 }
-export function conditionText(c: Condition, rules: DecisionRules): string {
-  if ('all' in c) return c.all.map(i => conditionText(i, rules)).join('，且');
+export function conditionText(c: Condition | undefined, rules: DecisionRules): string {
+  if (!c) return '';
+  if ('all' in c) return c.all.map((item, index) => {
+    const text=conditionText(item,rules), previous=c.all[index-1];
+    const range=(v:Condition | undefined)=>v && 'op' in v && ['lt','lte','gt','gte'].includes(v.op) && 'ref' in v.left ? v.left.ref : null;
+    const key=range(item);
+    return index && key && key===range(previous) ? `、${text.slice(operandText({ref:key},rules).length).trimStart()}` : `${index?'，且':''}${text}`;
+  }).join('');
   if ('any' in c) return c.any.map(i => `（${conditionText(i, rules)}）`).join('，或者');
   if ('not' in c) {
     if ('op' in c.not && c.not.op === 'eq' && 'literal' in c.not.right && typeof c.not.right.literal === 'boolean') return conditionText({...c.not, right: {literal: !c.not.right.literal}}, rules);
@@ -42,7 +49,7 @@ export function inputValueText(node: RuleNode | undefined, value: unknown): stri
 }
 export function missingText(node: RuleNode): string {
   const m = node.missing;
-  return m?.action === 'use_value' ? `${m.statuses.map(s => statusText[s]).join('、')}时，按 ${inputValueText(node, m.value)} 处理；依据：${m.basis?.author_text || m.basis?.quote || ''}` : '找不到判断依据、看不清或原文互相矛盾时，待人工判断';
+  return m?.action === 'use_value' ? `${(m.statuses || []).map(s => statusText[s]).join('、')}时，按 ${inputValueText(node, m.value)} 处理；依据：${m.basis?.author_text || m.basis?.quote || ''}` : '找不到判断依据、看不清或原文互相矛盾时，待人工判断';
 }
 export function calculationText(n: RuleNode, rules: DecisionRules): string {
   if (n.op === 'select') return `${n.mode === 'first_match' ? '按以下顺序，以首个满足的条件计分；后面的不再采用。' : ''}${(n.rows || []).map(r => `${r.when ? conditionText(r.when, rules) : r.label}：${r.value} ${unitText(n.unit)}`).join('；')}`;
@@ -94,4 +101,40 @@ export function timeStandardText(n: RuleNode, rules: DecisionRules): string {
     }
     return w ? `出现问题的条件：${conditionText(w,rules)}` : c.label;
   }).join('；') || '见评分标准';
+}
+
+export function ruleNodes(rules: AuthorRules): AuthorNode[] {
+  return [...rules.inputs,...rules.calculations,...rules.checks,...rules.manual,
+    {id:'conclusion',...rules.conclusion}];
+}
+export function findRule(rules: AuthorRules, id: string): AuthorNode | undefined {
+  for(const node of ruleNodes(rules)) {
+    if(node.id===id)return node;
+    const child=[...(node.rows || [])].find(n=>n.id===id) || node.items?.find(n=>`${node.id}.${n.id}`===id);
+    if(child)return child;
+  }
+  const [parent,field]=id.split('.');
+  const check=rules.checks.find(n=>n.id===parent);
+  const suffix=({hit:'是否发生',hit_count:'发生次数',unknown_count:'尚未核清的次数'} as Record<string,string>)[field];
+  if(check && suffix)return {id,label:`${check.label}的${suffix}`};
+}
+export function replaceRule(rules: AuthorRules, id: string, value: AuthorNode): AuthorRules {
+  const copy=structuredClone(rules);
+  if(id==='conclusion') { const {id:_,...content}=value;copy.conclusion=content as AuthorRules['conclusion'];return copy; }
+  for(const key of ['inputs','calculations','checks','manual'] as const) {
+    copy[key]=copy[key].map(node=>node.id===id?value:{...node,
+      ...(node.rows?{rows:node.rows.map(n=>n.id===id?value:n)}:{}),...(node.items?{items:node.items.map(n=>n.id===id?value:n)}:{})});
+  }
+  copy.conclusion.rows=copy.conclusion.rows.map(n=>n.id===id?value:n);
+  return copy;
+}
+
+export function ruleSummary(node: AuthorNode, rules: AuthorRules): string {
+  if(node.when)return conditionText(node.when,rules)+(node.value!==undefined?`，得 ${node.value} 分`:node.result?`，${rules.conclusion.options.find(o=>o.id===node.result)?.label || ''}`:'');
+  if(node.instruction)return node.instruction;
+  if(node.rows)return node.rows.slice(0,4).map(n=>n.label).join(' · ')+(node.rows.length>4?`等 ${node.rows.length} 种情况`:'');
+  if(node.op==='sum')return `${node.label}${node.max!==undefined?`，最高 ${node.max} 分`:''}${node.min!==undefined?`，最低 ${node.min} 分`:''}`;
+  if(node.op==='elapsed')return `${node.from?operandText(node.from,rules):''}到${node.to?operandText(node.to,rules):''}，按${{minutes:'分钟',hours:'小时',days:'天'}[node.unit as 'hours'] || '实际时间'}计算`;
+  if(node.op==='count')return '按已核对的资料统计次数';
+  return node.reason || node.label;
 }
