@@ -23,7 +23,7 @@ export function MarkdownRenderer({
   content,
   enableArtifactPanel = false,
   onOpenArtifact,
-  className = "prose prose-sm max-w-none",
+  className = "prose max-w-none",
   citationIds,
   onCitationClick,
 }: MarkdownRendererProps) {

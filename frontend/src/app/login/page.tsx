@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useState, type FormEvent } from "react";
+import { Suspense, useEffect, useState, type FormEvent } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Eye, EyeOff, Loader2, LockKeyhole, UserRound } from "lucide-react";
 import { toast } from "sonner";
@@ -18,7 +18,9 @@ import { useBranding } from "@/lib/branding-context";
 import {
   getChatFeatureUnavailableMessage,
   getFeatureFlagsResult,
+  getSsoStatus,
   normalizeAccessProfile,
+  ssoStartUrl,
 } from "@/lib/api";
 
 const API_BASE = (
@@ -43,6 +45,25 @@ function LoginPageInner() {
   const searchParams = useSearchParams();
   const auth = useAuth();
   const { branding, isLoaded: brandingLoaded } = useBranding();
+
+  // LOCAL（非上游）：统一登录开关。开启时本页不再让普通用户输密码，直接跳统一登录页；
+  // 关闭时（默认）本页行为与改动前逐字一致。`?local=1` 是管理员应急入口。
+  const [ssoEnabled, setSsoEnabled] = useState(false);
+  const localLoginRequested = searchParams.get("local") === "1";
+  const ssoUnavailable = searchParams.get("sso") === "unavailable";
+
+  useEffect(() => {
+    if (localLoginRequested) return;
+    let cancelled = false;
+    void getSsoStatus().then((status) => {
+      if (cancelled || !status.enabled) return;
+      setSsoEnabled(true);
+      window.location.replace(ssoStartUrl(searchParams.get("next")));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [localLoginRequested, searchParams]);
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
@@ -122,12 +143,26 @@ function LoginPageInner() {
     );
   }
 
+  // 统一登录开启时，本页只做一次跳转，不再展示密码表单（普通用户永远不该看到它）。
+  // 关闭时（默认）本页与改动前逐字一致：表单立刻可见，不做任何等待。
+  if (!localLoginRequested && ssoEnabled) {
+    return (
+      <main
+        className="flex min-h-[100dvh] flex-col items-center justify-center gap-3 bg-[#F7FAFE]"
+        aria-busy="true"
+        aria-label="正在跳转统一登录"
+      >
+        <Loader2 className="size-6 animate-spin text-[#1B5FE0]" aria-hidden="true" />
+        <p className="text-sm text-[#526681]">正在跳转统一登录…</p>
+      </main>
+    );
+  }
+
   const showInstitutionIdentity = hasInstitutionIdentity(
     branding.institution_name,
     branding.institution_logo_mode,
     branding.institution_logo_url,
   );
-
   return (
     <main className="min-h-[100dvh] bg-white lg:grid lg:grid-cols-[56%_44%]">
       <section
@@ -177,6 +212,19 @@ function LoginPageInner() {
           <h2 className="text-[clamp(34px,3vw,46px)] font-semibold leading-tight tracking-[-0.04em] text-[#10244A] lg:text-[46px]">
             欢迎回来
           </h2>
+
+          {localLoginRequested ? (
+            <p className="mt-6 text-sm text-[#657893]">管理员应急登录入口（统一登录不可用时使用）。</p>
+          ) : null}
+
+          {ssoUnavailable ? (
+            <div
+              className="mt-6 rounded-sm border border-[#F0D9A8] bg-[#FEF7E6] px-4 py-3 text-sm text-[#8A5B00]"
+              role="status"
+            >
+              统一登录暂时不可用（可能尚未配置完成，或服务连不上）；请联系信息中心。
+            </div>
+          ) : null}
 
           <form onSubmit={handleSubmit} className="mt-14 space-y-[44px]">
             <div className="space-y-3">

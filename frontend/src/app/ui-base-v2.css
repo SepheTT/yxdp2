@@ -1,0 +1,143 @@
+/* ═══════════════════════════════════════════════════════════════════════
+   UI v2 · 基础层 —— 把全站基础组件从老"灰蓝洗底"切到新设计语言
+   ═══════════════════════════════════════════════════════════════════════
+
+   动机（用户口径）："那个浅灰色的背景啊，都很丑，先把最基础的 UI 组件先优化了"。
+
+   会话页探针实测（改动前，按面积排序）：
+     --background      #EEF4FB  → 整页灰蓝洗底（BODY + 主滚动容器，5.0M px²）
+     --surface-raised  #F4F8FE  → 「执行过程」卡等 16 处大灰块（2.7M px²）
+     --surface-subtle  #E7EFFA  → 头像 / 用户气泡 / 浅色块 48 处（灰药丸）
+     --border rgba(148,170,200,.55) · --input #D3E0EE → 灰蓝硬边
+     --ring #2BB8CE（青） · --primary #1B5FE0（老深蓝） → 与新品牌蓝 #1978f3 不同源
+
+   为什么单独一层（不逐个改组件文件）：
+     · 基础组件全站共用，逐个文件改会把 diff 摊到 20+ 个文件，回退困难；
+       这里集中成"一个文件 + 一个 import"，不满意删两行即可整块回退。
+     · 选择器用 html body [data-slot=…]（权重 0,2,1）压过 Tailwind 工具类（0,1,0），
+       不依赖加载顺序、不用 !important。
+     · shadcn 组件全部带 data-slot 属性（135 处），是稳定的挂钩点。
+
+   范围：只改**填充 / 描边 / 圆角 / 阴影**；**不动字号、间距、尺寸、布局**
+   （用户此前明确要求过"尺寸复原"，这里一根手指都不碰）。
+   ═══════════════════════════════════════════════════════════════════════ */
+
+:root {
+  /* ── 画布与表面：灰洗 → 纯白（用户口径："背景是不是调成白色了？我一刷新又变成灰色"）── */
+  --background: #ffffff;                  /* 原 #EEF4FB → 上一版 #f8fafe（仍偏灰）→ 现在纯白 */
+  --surface-raised: #ffffff;              /* 原 #F4F8FE：卡片/提示块一律白底 */
+  --surface-subtle: #eef4ff;              /* 原 #E7EFFA：头像/浅块的底，浅两档 */
+  --muted: #f2f6fd;                       /* 原 #E7EFFA */
+  --secondary: #eef4ff;                   /* 原 #E7EFFA */
+  --accent: #e8f2ff;                      /* 原 #E4EEFB */
+
+  /* ── 描边：灰蓝硬线 → 浅蓝细线（与 --ui-line 同源）─────────────── */
+  --border: rgba(123, 151, 198, 0.26);    /* 原 rgba(148,170,200,.55) */
+  --border-faint: rgba(123, 151, 198, 0.20); /* 原 rgba(163,183,210,.46) */
+  --input: rgba(123, 151, 198, 0.30);     /* 原 #D3E0EE */
+
+  /* ── 品牌与焦点：统一到 v2 品牌蓝（原 #1B5FE0 + 青环 #2BB8CE）──── */
+  --primary: #1978f3;
+  --ring: #1978f3;
+}
+
+/* ── 卡片 / 提示块：白底 + 浅蓝描边 + 一层柔阴影 ─────────────────────── */
+html body [data-slot="card"] {
+  background: #ffffff;
+  border-color: var(--ui-line);
+  box-shadow: var(--ui-shadow-card);
+}
+
+/* ── 输入类：白底 + 浅蓝描边（聚焦沿用组件的 ring 规则，ring 已换成品牌蓝）── */
+html body [data-slot="input"],
+html body [data-slot="textarea"],
+html body [data-slot="select-trigger"] {
+  background: #ffffff;
+  border-color: var(--ui-line);
+}
+
+/* ── 浮层：与聊天页浮层（.chat-popover）同一套观感 ─────────────────────
+   注意 bg-popover/bg-card 在本项目里算出来是透明的（老 token 写成裸 hex，
+   Tailwind 用 hsl(var(--x)) 取值失败），所以这里必须写实色白。
+   **tooltip-content 单独一条**：组件自带 bg-primary + 白字，被这条白底规则一压就变成
+   "白底白字的一块"，鼠标悬停发送键时看着莫名其妙（用户报过）。 */
+html body [data-slot="popover-content"],
+html body [data-slot="dropdown-menu-content"],
+html body [data-slot="dropdown-menu-sub-content"],
+html body [data-slot="select-content"] {
+  background: #ffffff;
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius-md);
+  box-shadow: 0 18px 44px rgba(74, 103, 153, 0.16);
+}
+
+/* 提示气泡（hover 发送键等）：深色底 + 白字，和各大平台的提示一致 */
+html body [data-slot="tooltip-content"] {
+  background: #1f2a3d;
+  color: #ffffff;
+  border: 0;
+  border-radius: 8px;
+  padding: 5px 9px;
+  font-size: 12px;
+  line-height: 16px;
+  box-shadow: 0 8px 20px rgba(31, 42, 61, 0.22);
+}
+
+/* ── 弹窗：白底 + 浅蓝描边 + 大一号圆角（内边距/宽度交给各页面自己的类）── */
+html body [data-slot="dialog-content"],
+html body [data-slot="alert-dialog-content"] {
+  background: #ffffff;
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius-lg);
+  box-shadow: 0 24px 60px rgba(74, 103, 153, 0.20);
+}
+
+/* 抽屉是贴边的，圆角只由组件自己按方向给，这里只换底色 */
+html body [data-slot="sheet-content"] {
+  background: #ffffff;
+}
+
+/* ── 表格：表头从灰底换成极浅蓝，格线统一浅蓝，行 hover 用 v2 交互色 ──
+   底色在 thead（[data-slot=table-header]，组件里写的是 bg-surface-raised），
+   字色/格线在 th/td 上，所以三个槽位分别命中。 */
+html body [data-slot="table-header"] {
+  background: #f4f8ff;
+}
+
+html body [data-slot="table-footer"] {
+  background: #f8fafe;
+}
+
+html body [data-slot="table-head"] {
+  color: var(--ui-ink-soft);
+  border-color: var(--ui-line-faint);
+}
+
+html body [data-slot="table-cell"] {
+  border-color: var(--ui-line-faint);
+}
+
+html body [data-slot="table-row"]:hover {
+  background: var(--ui-hover-bg);
+}
+
+/* ── 分隔线 ─────────────────────────────────────────────────────────── */
+html body [data-slot="separator"] {
+  background: var(--ui-line-faint);
+}
+
+/* ── 徽标：按 variant 去掉灰药丸（默认/强调 → v2 蓝；次要/描边 → 白底浅蓝边）──
+   data-variant 由 badge.tsx 输出（cva 的 variant 值）。 */
+html body [data-slot="badge"][data-variant="secondary"],
+html body [data-slot="badge"][data-variant="outline"] {
+  background: rgba(255, 255, 255, 0.72);
+  border-color: var(--ui-line);
+  color: #526889;
+}
+
+html body [data-slot="badge"][data-variant="default"],
+html body [data-slot="badge"][data-variant="accent"] {
+  background: var(--ui-tone-blue-bg);
+  border-color: rgba(25, 124, 240, 0.20);
+  color: var(--ui-tone-blue-fg);
+}

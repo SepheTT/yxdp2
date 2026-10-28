@@ -102,7 +102,9 @@ export function GroundedCitationMarkdown({
   content,
   grounding,
   onSelectSource,
-  className = "prose prose-sm max-w-none overflow-x-hidden prose-table:w-full prose-table:table-fixed prose-th:break-words prose-td:break-words prose-pre:whitespace-pre-wrap prose-pre:break-words prose-code:break-words",
+  // UI 优化：原来是 prose-sm（小一号 → 正文 12.25px、表格 10.5px，实测偏小难读）。
+  // 改回 prose 基准（14px），表格单独提到 13px 并给单元格加内边距；table-fixed 保留，防宽表溢出被裁。
+  className = "prose max-w-none overflow-x-hidden prose-table:w-full prose-table:table-fixed prose-table:text-[13px] prose-th:px-3 prose-th:py-2.5 prose-td:px-3 prose-td:py-2.5 prose-th:break-words prose-td:break-words prose-pre:whitespace-pre-wrap prose-pre:break-words prose-code:break-words",
 }: {
   content: string;
   grounding?: KnowledgeGrounding | null;
@@ -110,7 +112,13 @@ export function GroundedCitationMarkdown({
   className?: string;
 }) {
   const sources = useMemo(() => sourceBindings(grounding), [grounding]);
-  const bindings = useMemo(() => new Map<string, CitationBinding>(), [content, grounding]);
+  // 展示层归一化（不改库里的正文）：把**独占一行的**「依据：《…》第 N 页」并回上一段末尾。
+  // 为什么：模型经常写成"段落 + 空行 + 依据行"，markdown 会把依据行当成独立段落 ——
+  // 渲染出来就是一个孤零零的 [1]（用户口径："这两个一是啥意思？一前一后，好奇怪的排列组合"）；
+  // 而只用一个换行分隔时它又会贴在段尾，于是同一个页面里两种位置混着出现。
+  // 并回段尾后，所有引用都统一落在句末 ✓ 与氢离子/DeepSeek 的行内引用一致。
+  const normalizedContent = useMemo(() => inlineStandaloneCitations(content), [content]);
+  const bindings = useMemo(() => new Map<string, CitationBinding>(), [normalizedContent, grounding]);
   const plugin = useMemo(() => remarkGroundedCitations(sources, bindings), [bindings, sources]);
 
   return (
@@ -134,22 +142,45 @@ export function GroundedCitationMarkdown({
             const token = typeof tokenValue === "string" ? tokenValue : "";
             const binding = token ? bindings.get(token) : undefined;
             if (!binding) return <button {...props}>{children}</button>;
+            // 引用角标按用户口径仿氢离子的**格式**并做成蓝色小胶囊：
+            //   · 蓝色（浅蓝底 + 蓝字 + 淡蓝描边）比灰的更显眼，一眼能看出"这里可点"；
+            //   · 标签只放**去扩展名的文档名**，宽度封顶 7.5em 并出省略号 ——
+            //     注意必须用 inline-block + truncate（inline-flex 上 text-overflow 不生效，
+            //     所以之前文字是"直接溢出"而不是"…"，看着密密麻麻）。
+            //   · 序号与完整文件名挂在 title / aria-label 上。
+            const rawLabel = (binding.source.document_name || "").trim() || String(children ?? "");
+            const label = rawLabel.replace(/\.(pdf|docx?|xlsx?|pptx?|txt|md|csv)$/i, "");
             return (
               <button
                 type="button"
-                className="mx-0.5 inline-flex align-baseline font-medium text-primary underline decoration-primary/35 underline-offset-2 hover:decoration-primary focus-visible:rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="mx-1 inline-block max-w-[107px] truncate rounded-[4px] border border-[#e3e8f0] bg-[#f2f4f8] px-1.5 py-px align-baseline text-[10px] leading-[15px] text-[#5b6b85] transition-colors hover:border-[#d5dce7] hover:bg-[#e9edf4] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                title={`${binding.number}. ${binding.source.document_name}`}
                 aria-label={`查看引用 ${binding.number}：${binding.source.document_name}`}
                 data-testid="pi-inline-citation"
                 onClick={() => onSelectSource?.(binding.source.source_ref)}
               >
-                {children}
+                {label}
               </button>
             );
           },
         }}
       >
-        {content}
+        {normalizedContent}
       </ReactMarkdown>
     </div>
+  );
+}
+
+/**
+ * 把独占一行的引用行（`依据：《文档》第 N 页`，可能还有前导 `+`）并到上一段末尾。
+ *
+ * 只动**整行就是引用**的情况（行首允许空白/`+`/`·`/`-` 这类前缀），
+ * 段落中间本来就写在句末的引用不受影响；正文里其它 `依据：` 字样也不动。
+ */
+export function inlineStandaloneCitations(content: string): string {
+  if (!content || !content.includes("依据")) return content;
+  return content.replace(
+    /\n[ \t]*(?:\n[ \t]*)?(?:[+·\-][ \t]*)?(依据：\s*《[^》\n]*》[^\n]*?第\s*\d+\s*页[^\n]*)\s*$/gm,
+    " $1",
   );
 }

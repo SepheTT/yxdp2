@@ -262,7 +262,16 @@ def _ensure_qdrant_collection(base_url: str, collection: str, *, patient_record:
 
     on_disk = os.getenv("QDRANT_ON_DISK", "true").strip().lower() in {"1", "true", "yes", "on"}
     dim = _get_embed_dim()
-    payload = {"vectors": {"size": dim, "distance": "Cosine", "on_disk": on_disk}}
+    payload = {
+        "vectors": {"size": dim, "distance": "Cosine", "on_disk": on_disk},
+        # ── [LOCAL 本地改动 · 前端分支] 仅供上游合并时参考 ─────────────────────
+        # 必要性：本机向量存磁盘（on_disk）且集合规模中小，Qdrant 默认 20000 的建索引阈值
+        #         使集合长期没有 HNSW 索引 → 每次检索全量冷扫（实测 17455 条 5.5s），
+        #         必然超过检索总预算，语义那一路被降级成词法结果。
+        # 回退：删掉本块里的 optimizers_config 一项即可（其余与上游一致）。
+        # 显式降到 1000，让中小集合也建索引。
+        "optimizers_config": {"indexing_threshold": 1000},
+    }
     if on_disk:
         payload["hnsw_config"] = {"on_disk": True}
     code, data = _qdrant_request("PUT", f"{base_url}/collections/{collection}", payload)

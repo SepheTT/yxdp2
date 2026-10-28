@@ -1,30 +1,19 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
-import { AlertCircle, CornerDownRight, Download, FileText, Loader2 } from "lucide-react";
-import { toast } from "sonner";
+import { AlertCircle } from "lucide-react";
 
 import { userHeaders, type KnowledgeSourceMeta } from "@/lib/api";
 import {
-  downloadKnowledgeSource,
   fetchKnowledgeSourceMeta,
   knowledgeSourceDownloadUrl,
   knowledgeSourceErrorText,
   type KnowledgeSourceOwner,
 } from "@/lib/knowledge-source-preview";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { ScrollArea } from "@/components/ui/scroll-area";
+import { FileTypeBadge } from "@/components/knowledge-sources/FileTypeBadge";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 
 const PdfPageViewer = dynamic(
@@ -42,6 +31,16 @@ type KnowledgeSourcePreviewDialogProps = {
   sourceRef: string | null;
   initialPage?: number | null;
   docTitle?: string | null;
+  /**
+   * 直接给一份文档（不再用 owner+sourceRef 去换元信息）。
+   *
+   * 用户口径（2026-09-26）："查看原文，在我理解就是打开 PDF 原文" ——
+   * 资料问答 / 增强核验这两条的来源不在 owner 那套身份体系里（资料问答只有 doc_id，
+   * 增强核验的引用在 composable evidence 里），所以给它们开这一条直通入口：
+   * url 是取原文件的接口（带鉴权头由 PdfPageViewer 自己 fetch），meta 由调用方给出。
+   * 走这个分支时服务端权限校验、翻页、下载按钮都与既有那条完全一样。
+   */
+  documentSource?: { url: string; meta: KnowledgeSourceMeta } | null;
 };
 
 type PreviewState = "idle" | "loading" | "ready" | "download_only" | "not_found" | "render_error";
@@ -54,19 +53,6 @@ function ownerKey(owner: KnowledgeSourceOwner | null): string {
   return `general_run:${owner.runId}`;
 }
 
-function formatBytes(value?: number | null): string {
-  if (!value || value <= 0) {
-    return "-";
-  }
-  if (value < 1024) {
-    return `${value} B`;
-  }
-  if (value < 1024 * 1024) {
-    return `${(value / 1024).toFixed(1)} KB`;
-  }
-  return `${(value / (1024 * 1024)).toFixed(1)} MB`;
-}
-
 export function KnowledgeSourcePreviewDialog({
   open,
   onOpenChange,
@@ -74,17 +60,12 @@ export function KnowledgeSourcePreviewDialog({
   sourceRef,
   initialPage,
   docTitle,
+  documentSource = null,
 }: KnowledgeSourcePreviewDialogProps) {
   const [meta, setMeta] = useState<KnowledgeSourceMeta | null>(null);
   const [state, setState] = useState<PreviewState>("idle");
   const [errorText, setErrorText] = useState<string | null>(null);
-  const [downloading, setDownloading] = useState(false);
   const [pageNumber, setPageNumber] = useState(Math.max(1, initialPage ?? 1));
-  const [pageInput, setPageInput] = useState(String(Math.max(1, initialPage ?? 1)));
-  const [numPages, setNumPages] = useState<number | null>(null);
-  const viewportRef = useRef<HTMLDivElement | null>(null);
-  const [pageWidth, setPageWidth] = useState<number>(720);
-  const preferredPage = Math.max(1, initialPage ?? 1);
 
   const ownerRef = ownerKey(owner);
   const downloadUrl = useMemo(() => {
@@ -96,27 +77,33 @@ export function KnowledgeSourcePreviewDialog({
 
   useEffect(() => {
     setPageNumber(Math.max(1, initialPage ?? 1));
-    setPageInput(String(Math.max(1, initialPage ?? 1)));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialPage, ownerRef, sourceRef]);
 
   useEffect(() => {
-    setPageInput(String(pageNumber));
-  }, [pageNumber]);
-
-  useEffect(() => {
-    if (!open || !owner || !sourceRef) {
+    // 直通文档模式：元信息由调用方给出，不再请求 owner/sourceRef 那套 meta。
+    if (!open) {
       setMeta(null);
       setState("idle");
       setErrorText(null);
-      setNumPages(null);
+      return;
+    }
+    if (documentSource) {
+      setMeta(null);
+      setErrorText(null);
+      setState(documentSource.meta.preview_supported === "pdf" ? "ready" : "download_only");
+      return;
+    }
+    if (!owner || !sourceRef) {
+      setMeta(null);
+      setState("idle");
+      setErrorText(null);
       return;
     }
 
     let cancelled = false;
     setState("loading");
     setErrorText(null);
-    setNumPages(null);
 
     void fetchKnowledgeSourceMeta(owner, sourceRef)
       .then((result) => {
@@ -136,36 +123,9 @@ export function KnowledgeSourcePreviewDialog({
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, ownerRef, sourceRef]);
-
-  useEffect(() => {
-    if (!open || !viewportRef.current) return;
-    const element = viewportRef.current;
-    const updateWidth = () => {
-      const nextWidth = Math.max(280, Math.floor(element.clientWidth - 24));
-      setPageWidth(nextWidth);
-    };
-    updateWidth();
-    const observer = new ResizeObserver(() => updateWidth());
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [open, state]);
-
-  async function handleDownload() {
-    if (!owner || !sourceRef) return;
-    setDownloading(true);
-    try {
-      await downloadKnowledgeSource(owner, sourceRef);
-    } catch (error) {
-      const mapped = knowledgeSourceErrorText(error);
-      toast.error(mapped.text);
-    } finally {
-      setDownloading(false);
-    }
-  }
+  }, [open, ownerRef, sourceRef, documentSource?.url]);
 
   function handlePdfLoadSuccess(nextNumPages: number | null) {
-    setNumPages(nextNumPages);
     setState("ready");
     setErrorText(null);
     if (nextNumPages) {
@@ -178,123 +138,57 @@ export function KnowledgeSourcePreviewDialog({
     setErrorText(error.message || "该原文无法正常显示");
   }
 
-  function handleJumpToPage() {
-    const raw = Number.parseInt(pageInput, 10);
-    if (Number.isNaN(raw) || raw < 1) {
-      toast.error("请输入有效页码");
-      setPageInput(String(pageNumber));
-      return;
-    }
-    const target = numPages ? Math.min(raw, numPages) : raw;
-    setPageNumber(target);
-  }
+  const effectiveMeta = documentSource?.meta ?? meta;
+  const effectiveUrl = documentSource?.url ?? downloadUrl;
+  const title = effectiveMeta?.original_name || docTitle || "原文预览";
 
-  const title = meta?.original_name || docTitle || "原文预览";
-
+  /* 顶部：用户口径（2026-09-28）"头部这栏删了"，他列出的内容是
+     「知识来源原文预览」（副标题 = DialogDescription）、application/pdf 徽标、大小、「PDF 在线预览」、
+     上一页 / 第 N 页 / 下一页 / 页码输入 / 跳转 / 回到定位页、「下载原文件」—— 这些都删了。
+     但**文件名标题保留**：用户随后明确"pdf 弹窗标题你别给我删呀，我上面发的那些内容可没说有标题"。
+     因此 DialogTitle 仍然是可见的标题行（文件名 + 图标），DialogDescription 保留但 sr-only
+     （Radix 要求 DialogContent 必须有标题与描述，否则无障碍告警；隐藏即不占位、不可见）。
+     关闭按钮由 DialogContent 自带。 */
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         data-testid="knowledge-source-preview-dialog"
-        className="!flex h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] !max-w-[calc(100vw-2rem)] flex-col gap-0 overflow-hidden p-0 sm:h-[min(820px,88vh)] sm:w-[96vw] sm:!max-w-[1100px]"
+        className="!flex h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] !max-w-[calc(100vw-2rem)] flex-col gap-0 overflow-hidden p-0 sm:h-[min(880px,94vh)] sm:w-[96vw] sm:!max-w-[1100px]"
       >
-        <div className="flex min-h-0 flex-1 flex-col">
-          <DialogHeader className="shrink-0 border-b border-faint px-6 py-4">
-            <DialogTitle className="flex items-center gap-2">
-              <FileText className="size-4 text-muted-foreground" />
-              <span className="truncate">{title}</span>
-            </DialogTitle>
-            <DialogDescription>知识来源原文预览</DialogDescription>
-          </DialogHeader>
-
-          <div className="flex shrink-0 flex-col gap-3 border-b border-faint px-6 py-3">
-            <div className="flex flex-wrap items-center gap-2">
-              {meta?.content_type ? <Badge variant="outline">{meta.content_type}</Badge> : null}
-              {meta?.content_length != null ? (
-                <Badge variant="outline">{formatBytes(meta.content_length)}</Badge>
-              ) : null}
-              <span className="text-xs text-muted-foreground">
-                {meta ? (meta.preview_supported === "pdf" ? "PDF 在线预览" : "仅支持下载查看") : "正在加载元信息"}
-              </span>
-            </div>
-            <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
-              {state === "ready" ? (
-                <div className="flex flex-1 flex-wrap items-center gap-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setPageNumber((value) => Math.max(1, value - 1))}
-                    disabled={pageNumber <= 1}
-                  >
-                    上一页
-                  </Button>
-                  <span className="min-w-[88px] text-center text-xs text-muted-foreground">
-                    第 {pageNumber} 页{numPages ? ` / ${numPages}` : ""}
-                  </span>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setPageNumber((value) => Math.min(numPages ?? value + 1, value + 1))}
-                    disabled={numPages !== null && pageNumber >= numPages}
-                  >
-                    下一页
-                  </Button>
-                  <div className="flex items-center gap-2">
-                    <Input
-                      data-testid="knowledge-source-page-input"
-                      inputMode="numeric"
-                      pattern="[0-9]*"
-                      value={pageInput}
-                      onChange={(event) => setPageInput(event.target.value)}
-                      onKeyDown={(event) => {
-                        if (event.key === "Enter") {
-                          event.preventDefault();
-                          handleJumpToPage();
-                        }
-                      }}
-                      className="h-9 w-20"
-                      aria-label="跳转页码"
-                    />
-                    <Button data-testid="knowledge-source-jump-button" type="button" variant="outline" size="sm" onClick={handleJumpToPage}>
-                      <CornerDownRight className="mr-2 size-4" />
-                      跳转
-                    </Button>
-                  </div>
-                  {preferredPage > 1 ? (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => setPageNumber(Math.min(preferredPage, numPages ?? preferredPage))}
-                    >
-                      回到定位页
-                    </Button>
-                  ) : null}
-                </div>
-              ) : null}
-              {state !== "not_found" ? (
-                <Button
-                  data-testid="knowledge-source-download-button"
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => void handleDownload()}
-                  disabled={downloading}
-                >
-                  {downloading ? <Loader2 className="mr-2 size-4 animate-spin" /> : <Download className="mr-2 size-4" />}
-                  下载原文件
-                </Button>
-              ) : null}
-            </div>
-          </div>
-
-          <div ref={viewportRef} className="min-h-0 flex-1 overflow-hidden px-6 py-4">
+        <DialogHeader className="shrink-0 border-b border-faint px-5 py-3">
+          <DialogTitle className="flex items-center gap-2 text-base">
+            {/* 标题前面的图标：用户口径（2026-09-28）"标题前面的图标换成我们新做的图标，
+                就是引用文件的图标" —— 用引用卡片上那枚同一个文件类型徽标（FileTypeBadge），
+                按文件名后缀取色与字样；认不出后缀时它自己回落到灰底文档图标。 */}
+            <FileTypeBadge fileName={title} size="sm" />
+            <span className="truncate">{title}</span>
+          </DialogTitle>
+          <DialogDescription className="sr-only">知识来源原文预览</DialogDescription>
+        </DialogHeader>
+        {/* 用户口径（2026-09-28）："PDF 预览组件层次嵌套好几个 div 里，能不能直接移到最父级然后做适配"
+            —— 原来这一段的层级是【content > 内边距 div(viewportRef) > ScrollArea > 居中的 div > viewer
+            的白色卡 > iframe】，共 5 层，而且 viewer 自带 520px 固定高，弹窗再大 PDF 也只有 520。
+            现在：**PDF 直接作为 DialogContent 的子节点**（viewer 的 fill 模式，去掉白卡/内边距/固定高，
+            跟着弹窗高度铺满），滚动交给 iframe 里的浏览器 PDF 阅读器；只在骨架屏与几种错误态时才需要一个
+            带内边距的容器（同一层，不再往下嵌）。页宽不再用 ResizeObserver 去量，fill 模式由父级宽度决定。 */}
+        {state === "ready" ? (
+          <PdfPageViewer
+            key={`${ownerRef}-${sourceRef ?? "ref"}-${effectiveMeta?.etag ?? "preview"}`}
+            fill
+            url={effectiveUrl}
+            headers={documentHeaders}
+            pageNumber={pageNumber}
+            title={title}
+            onDocumentLoadSuccess={handlePdfLoadSuccess}
+            onDocumentLoadError={handlePdfLoadError}
+          />
+        ) : (
+          <div className="min-h-0 flex-1 space-y-4 overflow-hidden p-4">
             {state === "loading" || state === "idle" ? (
-              <div className="h-full space-y-4">
+              <>
                 <Skeleton className="h-5 w-48" />
                 <Skeleton className="h-[calc(100%-2.25rem)] min-h-[360px] w-full rounded-lg" />
-              </div>
+              </>
             ) : null}
 
             {state === "not_found" ? (
@@ -309,7 +203,7 @@ export function KnowledgeSourcePreviewDialog({
                 <AlertCircle className="size-4" />
                 <AlertTitle>该文件类型暂不支持在线预览</AlertTitle>
                 <AlertDescription className="space-y-3">
-                  <div>请使用"下载原文件"查看完整内容。</div>
+                  <div>只有 PDF 原文能在这里预览，请到资料库下载该文件查看完整内容。</div>
                 </AlertDescription>
               </Alert>
             ) : null}
@@ -321,25 +215,8 @@ export function KnowledgeSourcePreviewDialog({
                 <AlertDescription>{errorText || "请尝试下载原文件后查看。"}</AlertDescription>
               </Alert>
             ) : null}
-
-            {state === "ready" ? (
-              <ScrollArea className="h-full rounded-lg border border-faint bg-secondary/30">
-                <div className="flex justify-center px-3 py-4">
-                  <PdfPageViewer
-                    key={`${ownerRef}-${sourceRef ?? "ref"}-${meta?.etag ?? "preview"}`}
-                    url={downloadUrl}
-                    headers={documentHeaders}
-                    pageNumber={pageNumber}
-                    pageWidth={pageWidth}
-                    title={title}
-                    onDocumentLoadSuccess={handlePdfLoadSuccess}
-                    onDocumentLoadError={handlePdfLoadError}
-                  />
-                </div>
-              </ScrollArea>
-            ) : null}
           </div>
-        </div>
+        )}
       </DialogContent>
     </Dialog>
   );

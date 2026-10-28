@@ -7,11 +7,15 @@ import {
   libraryFileDeleteFailure,
   type LibraryFile, type LibraryFileCategory, type LibraryFolder, type FileDeleteBlocker,
 } from "@/lib/api";
+import { FolderInput, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   AlertDialog, AlertDialogContent, AlertDialogHeader, AlertDialogTitle,
   AlertDialogDescription, AlertDialogFooter, AlertDialogCancel,
 } from "@/components/ui/alert-dialog";
+import {
+  Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
+} from "@/components/ui/dialog";
 
 type FileResult = { file: LibraryFile; success: boolean; reason: string; referenced?: boolean; blockers?: FileDeleteBlocker[] };
 type Props = {
@@ -53,6 +57,11 @@ export default function BatchFileActions({ files, currentUserId, isAdmin, catego
   const [results, setResults] = useState<FileResult[] | null>(null);
   const [actionLabel, setActionLabel] = useState("");
   const [error, setError] = useState("");
+  /** 2026-10-17 用户口径：进度/结果不要挤在筛选条那一行，改成弹窗。 */
+  const [resultOpen, setResultOpen] = useState(false);
+  function closeResult() {
+    setResultOpen(false); setError(""); setResults(null);
+  }
   const targetScope = category === "system_knowledge_base" ? "system" : scope ?? "user";
   const supportsMove = category === "my_files" || category === "system_knowledge_base";
 
@@ -81,7 +90,7 @@ export default function BatchFileActions({ files, currentUserId, isAdmin, catego
         setPlan(checks);
       }
       setDialog(action);
-    } catch (err) { setError(failureReason(err)); onBusyChange(false); }
+    } catch (err) { setError(failureReason(err)); setResultOpen(true); onBusyChange(false); }
     finally { inFlight.current = false; setWorking(false); }
   }
 
@@ -111,6 +120,7 @@ export default function BatchFileActions({ files, currentUserId, isAdmin, catego
         } catch (err) { completed.push({ file, success: false, reason: failureReason(err, action) }); }
       }
       setActionLabel(action === "move" ? "移动" : "删除"); setResults(completed); setDialog(null);
+      setResultOpen(true);
       await onComplete(completed.filter(item => item.success).map(item => item.file.file_id));
     } finally { inFlight.current = false; setWorking(false); onBusyChange(false); }
   }
@@ -141,14 +151,31 @@ export default function BatchFileActions({ files, currentUserId, isAdmin, catego
   }
   const allowedCount = plan.filter(item => item.success).length;
   return <>
-    <Button size="sm" variant="outline" disabled={disabled || !files.length || !supportsMove} title={supportsMove ? undefined : "此分类没有目录，请在我的文件或系统知识库中移动"} onClick={() => void prepare("move")}>移动到目录</Button>
-    <Button size="sm" variant={disabled || !files.length ? "outline" : "destructive"} disabled={disabled || !files.length} onClick={() => void prepare("delete")}>删除</Button>
-    {working && !dialog && <span role="status">正在检查所选文件…</span>}
-    {error && <p role="alert">{error}</p>}
-    {results && <div role="status" className="w-full max-h-40 overflow-y-auto text-sm">
-      <p>{actionLabel}完成：成功 {results.filter(item => item.success).length} 个，失败 {results.filter(item => !item.success).length} 个</p>
-      {results.map(item => <p key={item.file.file_id}>{item.file.original_name}：{item.reason}</p>)}
-    </div>}
+    {/* 2026-10-18 用户口径：名称从「移动到目录」缩成「移动」，并在它后面恢复批量「删除」
+        （10-17 去掉过；这次要和「修改类型 / 移动」并排放在「更多筛选」右边）。
+        删除的确认/执行仍走下面同一套 AlertDialog + 结果弹窗。
+        2026-10-19 用户口径（参考图）：改成"浅色胶囊"——移动=淡青底蓝字、删除=淡粉底红字，
+        圆角 10、无描边；**不再区分选中/未选中外观**（原来选中时描边与文字变蓝的那套去掉）。 */}
+    <Button size="sm" variant="ghost" className="h-[30px] gap-1.5 rounded-[10px] border-0 bg-[#E1F5FC] px-3 text-[12px] font-medium text-[#1D7EFF] shadow-none hover:bg-[#D5F0FA] hover:text-[#1D7EFF]" disabled={disabled || !files.length || !supportsMove} title={supportsMove ? undefined : "此分类没有目录，请在我的知识库或公共知识库中移动"} onClick={() => void prepare("move")}><FolderInput className="size-3.5 shrink-0" aria-hidden="true" />{working && !dialog ? "正在检查…" : "移动"}</Button>
+    <Button size="sm" variant="ghost" className="h-[30px] gap-1.5 rounded-[10px] border-0 bg-[#FDEBEC] px-3 text-[12px] font-medium text-[#FE232A] shadow-none hover:bg-[#FBE0E2] hover:text-[#FE232A]" disabled={disabled || !files.length} onClick={() => void prepare("delete")}><Trash2 className="size-3.5 shrink-0" aria-hidden="true" />{working && !dialog ? "正在检查…" : "删除"}</Button>
+    {/* 进度与结果改成弹窗（原来是一行内联文字，搬进筛选条后会挤） */}
+    <Dialog open={resultOpen} onOpenChange={(open) => { if (!open) closeResult(); }}>
+      <DialogContent className="max-w-lg">
+        <DialogHeader>
+          <DialogTitle>{error ? "操作未完成" : `${actionLabel}完成`}</DialogTitle>
+          <DialogDescription>（结果每行一条，看完点「知道了」关闭。）</DialogDescription>
+        </DialogHeader>
+        {error ? <p role="alert" className="text-sm text-danger-fg">{error}</p> : results ? (
+          <div role="status" className="max-h-60 space-y-1 overflow-y-auto text-sm">
+            <p>{actionLabel}完成：成功 {results.filter(item => item.success).length} 个，失败 {results.filter(item => !item.success).length} 个</p>
+            {results.map(item => <p key={item.file.file_id}>{item.file.original_name}：{item.reason}</p>)}
+          </div>
+        ) : null}
+        <DialogFooter>
+          <Button size="sm" onClick={closeResult}>知道了</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
     <AlertDialog open={dialog !== null} onOpenChange={open => { if (!open) close(); }}>
       <AlertDialogContent>
         <AlertDialogHeader>

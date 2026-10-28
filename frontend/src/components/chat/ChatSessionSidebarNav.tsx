@@ -197,8 +197,9 @@ export function ChatSessionListContent({
         </div>
       </div>
 
-      <div className="flex items-center justify-between px-3 pb-1 pl-4 pt-2 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-        <span>{searchQuery.trim() ? `搜索结果（${filteredSessions.length}）` : "最近任务"}</span>
+      <div className="flex items-center justify-between px-3 pb-1 pl-4 pt-2 text-[12px] font-[450] text-muted-foreground">
+        {/* 合并取舍：样式与「会话记录」文案按本地 UI v2；搜索时显示结果条数是上游新增的行为，保留。 */}
+        <span>{searchQuery.trim() ? `搜索结果（${filteredSessions.length}）` : "会话记录"}</span>
         <DropdownMenu modal={false}>
           <DropdownMenuTrigger asChild>
             <Button
@@ -231,6 +232,9 @@ export function ChatSessionListContent({
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
+
+      {/* UI v2：标题下加一条细分隔线（与 /portal 新设计同款：0.5px / rgba(113,141,184,.18)） */}
+      <div className="mx-3.5 mb-1.5 h-[0.5px] bg-[rgba(113,141,184,.18)]" aria-hidden="true" />
 
       <ScrollArea className="min-h-0 min-w-0 flex-1 [&_[data-slot=scroll-area-viewport]>div]:!block [&_[data-slot=scroll-area-viewport]>div]:!w-full">
         <div className="w-full min-w-0 space-y-0.5 px-2 py-1.5">
@@ -275,13 +279,15 @@ export function ChatSessionListContent({
             const isEditing = editingSessionId === session.session_id;
             const isSaving = savingRenameId === session.session_id;
             const rowClassName = cn(
-              "group relative block rounded-xl px-3 py-2 no-underline transition-colors",
+              // UI v2：整块渐变药丸选中态（原来是"左侧 2px 竖条"），悬停浅蓝
+              "group relative block rounded-[12px] px-3 py-2 no-underline transition-colors",
               embedded ? "hover:!bg-sidebar-accent" : "hover:bg-surface-subtle",
               isActive
                 ? cn(
-                    embedded ? "bg-sidebar-accent" : "bg-surface-subtle",
-                    "before:absolute before:inset-y-2 before:left-1 before:w-0.5 before:rounded-full",
-                    embedded ? "before:bg-sidebar-primary" : "before:bg-primary",
+                    embedded
+                      ? "bg-[linear-gradient(100deg,rgba(216,230,255,.84),rgba(235,238,255,.68))] text-sidebar-accent-foreground"
+                      : "bg-surface-subtle",
+                    "font-[550]",
                   )
                 : "bg-transparent",
             );

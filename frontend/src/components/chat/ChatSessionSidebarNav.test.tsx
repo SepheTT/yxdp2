@@ -240,10 +240,10 @@ async function main() {
   assert.match(source, /clearChatSessions\(\)/);
   assert.match(source, /<DropdownMenuContent align="end" className="w-44">/);
   assert.match(source, /className="whitespace-nowrap text-red-600/);
-  assert.match(
-    source,
-    /搜索结果（\$\{filteredSessions.length\}）/,
-  );
+  // 合并取舍：文案按本地 UI v2（「会话记录」，原来是「最近任务」）；
+  // 搜索时显示结果条数是上游新增的行为，两条都断言。
+  assert.match(source, /会话记录/);
+  assert.match(source, /搜索结果（\$\{filteredSessions.length\}）/);
 
   console.log("ChatSessionSidebarNav tests passed");
 }

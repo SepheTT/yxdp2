@@ -35,7 +35,7 @@ async function main(){
   assert.equal((view.getByRole('checkbox',{name:'选择 共享资料.pdf'}) as HTMLInputElement).disabled,false);
   fireEvent.click(view.getByRole('checkbox',{name:'选择 合成指南.pdf'}));
   fireEvent.click(view.getByRole('checkbox',{name:'选择 合成说明书.pdf'}));
-  fireEvent.click(view.getByRole('button',{name:'修改资料类型'}));
+  fireEvent.click(view.getByRole('button',{name:'修改类型'}));
   const select=view.getByRole('combobox',{name:'批量资料类型'});
   assert.equal(select.querySelectorAll('option').length,6);
   fireEvent.change(select,{target:{value:'guideline'}});
@@ -47,6 +47,8 @@ async function main(){
   assert.deepEqual(requests[0].file_ids,['one','two']);
   assert.equal(requests[0].doc_type,'guideline');
   assert.match(requests[0].batch_id,/^[0-9a-f-]{36}$/);
+  // 结果现在是弹窗（modal），得先关掉才能查到后面的列表状态。
+  fireEvent.click(view.getByRole('button',{name:'知道了'}));
   await waitFor(()=>assert.equal((view.getByRole('checkbox',{name:'选择 合成指南.pdf'}) as HTMLInputElement).checked,false));
   assert.equal((view.getByRole('checkbox',{name:'选择 合成说明书.pdf'}) as HTMLInputElement).checked,true);
   assert.ok(view.getAllByText('指南').length);
@@ -54,7 +56,9 @@ async function main(){
   view=render(<FileTable currentUserId="admin" isAdmin folderId="folder" scope="system" selectedFileId={null} onSelectFile={()=>{}} refreshKey={0}/>);
   await waitFor(()=>assert.equal((view.getByRole('checkbox',{name:'选择 共享资料.pdf'}) as HTMLInputElement).disabled,false));
   fireEvent.click(view.getByRole('checkbox',{name:'全选本页可修改文件'}));
-  assert.match(view.getByText(/已选 3 个文件/).textContent||'',/已选 3/);
+  // 2026-10-17：批量栏里的「已选 N 个文件（每批最多 100 个）」已按用户要求删除。
+  // 2026-10-18：按钮改名「修改类型」，与移动/删除一起排在「更多筛选」右边；断言选中后可点。
+  assert.equal((view.getByRole('button',{name:'修改类型'}) as HTMLButtonElement).disabled,false);
   cleanup();
   console.log('Batch doc type DOM: owner/admin selection, types, confirmation, result counts, reason and refreshed type passed.');
 }

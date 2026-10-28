@@ -45,15 +45,30 @@ function SheetContent({
   className,
   children,
   side = 'right',
+  showOverlay = true,
+  closeClassName,
   ...props
 }: React.ComponentProps<typeof SheetPrimitive.Content> & {
   side?: 'top' | 'right' | 'bottom' | 'left'
+  /**
+   * `false` 时不画那层全屏遮罩（配合 Root 的 `modal={false}` 用）。
+   *
+   * 用户口径（2026-09-30）："平板模式下……点击展开侧边栏无反应" —— 遮罩一旦铺满全屏，
+   * 页面其余部分（侧边栏、左树、其它文件行）就都点不动了。默认仍为 `true`。
+   */
+  showOverlay?: boolean
+  /** 追加到右上角关闭按钮上的类（知识库切片预览要把它放大，用户口径 2026-09-30）。 */
+  closeClassName?: string
 }) {
   return (
     <SheetPortal>
-      <SheetOverlay />
+      {showOverlay ? <SheetOverlay /> : null}
       <SheetPrimitive.Content
         data-slot='sheet-content'
+        /* data-side 给 CSS 用来决定"从哪一侧滑入"（globals.css 里那套弹层动画按它取方向；
+           那些 `data-[state=open]:slide-in-from-end` 类名依赖未安装的 tailwindcss-animate，
+           编译出来是空的）。 */
+        data-side={side}
         className={cn(
           'fixed z-50 flex flex-col gap-4 border-border bg-popover shadow-lg transition ease-in-out data-[state=closed]:animate-out data-[state=closed]:duration-300 data-[state=open]:animate-in data-[state=open]:duration-500',
           side === 'right' &&
@@ -69,7 +84,12 @@ function SheetContent({
         {...props}
       >
         {children}
-        <SheetPrimitive.Close className='absolute end-4 top-4 rounded-xs opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none data-[state=open]:bg-secondary'>
+        <SheetPrimitive.Close
+          className={cn(
+            'absolute end-4 top-4 rounded-xs opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none data-[state=open]:bg-secondary',
+            closeClassName
+          )}
+        >
           <XIcon className='size-4' />
           <span className='sr-only'>关闭</span>
         </SheetPrimitive.Close>

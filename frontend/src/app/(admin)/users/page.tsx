@@ -14,6 +14,7 @@ import {
   setClinicalReviewer,
   resetUserPassword,
   listDepartments,
+  getSsoStatus,
 } from "@/lib/api";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
@@ -110,6 +111,9 @@ export default function UsersPage(): JSX.Element {
   const [page, setPage] = useState(1);
   const pageSize = 15;
   const [departments, setDepartments] = useState<DepartmentItem[]>([]);
+  // 统一登录开启时：账号由统一登录自动开通（JIT），本页不再提供「创建用户」「重置密码」，
+  // 避免出现"在本地建的号登不进去"（规格 §11.2 硬要求）。统一登录关闭时行为完全不变。
+  const [ssoEnabled, setSsoEnabled] = useState(false);
 
   // Create dialog
   const [createOpen, setCreateOpen] = useState(false);
@@ -143,6 +147,9 @@ export default function UsersPage(): JSX.Element {
   useEffect(() => {
     void load();
     void listDepartments().then(setDepartments).catch(() => {});
+    void getSsoStatus()
+      .then((status) => setSsoEnabled(Boolean(status?.enabled)))
+      .catch(() => setSsoEnabled(false));
   }, [page, roleFilter]);
 
   async function load(): Promise<void> {
@@ -317,13 +324,19 @@ export default function UsersPage(): JSX.Element {
 
         <PageSectionCard
           title="用户列表"
-          description="支持分页浏览、角色筛选和弹窗编辑用户信息。"
-          action={(
-            <Button onClick={() => setCreateOpen(true)}>
-              <Plus className="mr-2 h-4 w-4" />
-              创建用户
-            </Button>
-          )}
+          description={
+            ssoEnabled
+              ? "统一登录已启用：账号由统一登录自动开通，本页用于查看账号与调整角色/权限。"
+              : "支持分页浏览、角色筛选和弹窗编辑用户信息。"
+          }
+          action={
+            ssoEnabled ? null : (
+              <Button onClick={() => setCreateOpen(true)}>
+                <Plus className="mr-2 h-4 w-4" />
+                创建用户
+              </Button>
+            )
+          }
         >
           <div className="flex flex-wrap gap-3 border-b border-faint px-6 py-4">
             <div className="relative min-w-[220px] flex-1">
@@ -380,8 +393,12 @@ export default function UsersPage(): JSX.Element {
               <EmptyState
                 icon={<Users className="h-10 w-10" />}
                 title="暂无用户数据"
-                description="可以先创建一个账号，或者调整搜索词和角色筛选条件后重试。"
-                action={<Button onClick={() => setCreateOpen(true)}>创建用户</Button>}
+                description={
+                  ssoEnabled
+                    ? "统一登录已启用，账号会在用户首次登录时自动开通；也可以调整搜索词和角色筛选条件后重试。"
+                    : "可以先创建一个账号，或者调整搜索词和角色筛选条件后重试。"
+                }
+                action={ssoEnabled ? undefined : <Button onClick={() => setCreateOpen(true)}>创建用户</Button>}
               />
             </div>
           ) : (
@@ -448,9 +465,11 @@ export default function UsersPage(): JSX.Element {
                             <Button variant="ghost" size="sm" onClick={() => openEdit(user)} title="编辑">
                               <Pencil className="h-4 w-4" />
                             </Button>
-                            <Button variant="ghost" size="sm" onClick={() => openResetPassword(user)} title="重置密码">
-                              <KeyRound className="h-4 w-4" />
-                            </Button>
+                            {ssoEnabled ? null : (
+                              <Button variant="ghost" size="sm" onClick={() => openResetPassword(user)} title="重置密码">
+                                <KeyRound className="h-4 w-4" />
+                              </Button>
+                            )}
                           </div>
                         </TableCell>
                       </TableRow>

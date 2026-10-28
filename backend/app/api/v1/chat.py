@@ -4201,8 +4201,20 @@ def api_source_qa_source(session_id: str, turn_id: str, source_id: str,
                 raise HTTPException(409, 'label_source_package_changed') from exc
             raise HTTPException(409, "source_qa_source_changed") from exc
         from app.services.label_qa_source_service import public_metadata
-        return {"text": source["text"], "title": source.get("doc_title"), "page": source.get("page_no"), "locator": source.get("paragraph_id"),
-                **(public_metadata(source) if source.get('source_type') == 'label_package' else {})}
+        # 必要性备注（本机改动，2026-09-26，上游合并时请留意）：
+        # 前端「查看原文」要弹出 PDF 原文（复用 KnowledgeSourcePreviewDialog），而它需要文档身份
+        # 才能取到原文件；库里 sources 本来就有 doc_id，只是此前没往外返回，导致前端只能显示该条
+        # 原文片段、无法打开全文。这里补一个只读字段，不改任何校验逻辑（权限/版本仍由上面的
+        # load_turn + revalidate 把关，取文件走 /kb/documents/{doc_id}/download 那套既有校验）。
+        # 上游同步（origin/main）在同一返回值上补了说明书库来源的公开元信息，两边都保留。
+        return {
+            "text": source["text"],
+            "title": source.get("doc_title"),
+            "page": source.get("page_no"),
+            "locator": source.get("paragraph_id"),
+            "doc_id": source.get("doc_id"),
+            **(public_metadata(source) if source.get('source_type') == 'label_package' else {}),
+        }
 
 
 @router.get("/sessions/{session_id}/messages/{message_id}/evidence-sources/{source_ref}")

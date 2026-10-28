@@ -1,0 +1,105 @@
+/* ═══════════════════════════════════════════════════════════════════
+   UI v2 侧栏主题 —— 作用域：.shell-v2（全站生效）
+   ═══════════════════════════════════════════════════════════════════
+
+   目的：在**不改任何组件代码**的前提下，把真实的 shadcn Sidebar / AppSidebar
+   变成 /portal 里那套新设计（白色玻璃 · 46px 药丸项 · 品牌渐变）。
+
+   机制与回滚：
+   - 全部靠覆盖真实 DOM 的属性选择器（shadcn 提供 data-slot / data-sidebar /
+     data-active 钩子）+ AppSidebar 自己写在元素上的 title。
+   - 不碰组件、不改类名、不动 globals.css 的老 token；颜色圆角阴影取 var(--ui-*)。
+   - **回滚**：把 client-layout.tsx 里 AppShell 外面那层 `<div className="shell-v2">`
+     去掉即可，本文件立刻整份失效。
+   - 注意：这个类上绝不能加 transform / filter / backdrop-filter，否则会给内部
+     position:fixed 的侧栏容器造出新的包含块，把布局搞坏。
+
+   已知无法用 CSS 解决、留给组件改的：品牌方块里那个字母「M」是写死在 JSX 里的，
+   这里用 background-image 盖成 logo 并把文字设为透明（属于视觉替换，不是结构替换）。
+   ═══════════════════════════════════════════════════════════════════ */
+
+/* ── 宽度：新设计 230px（原 16rem=256px）；gap/rail 共用这个变量，会一起收窄 ── */
+.shell-v2 [data-slot="sidebar-container"],
+.shell-v2 [data-slot="sidebar-gap"] {
+  --sidebar-width: 230px;
+}
+
+/* ── 面板本体：白色玻璃（原来是深藏青 --sidebar:#0C2743 实心）──────────── */
+.shell-v2 [data-slot="sidebar-inner"] {
+  background: linear-gradient(180deg, var(--ui-glass-from), var(--ui-glass-to));
+  backdrop-filter: blur(var(--ui-glass-blur));
+  -webkit-backdrop-filter: blur(var(--ui-glass-blur));
+  border-right: 0;
+  box-shadow: var(--ui-shadow-sidebar);
+  color: var(--ui-ink);
+}
+.shell-v2 [data-slot="sidebar-container"] { border-right: 0; }
+
+/* ── 头部：品牌方块（字母 M + 暗金）→ 直接用产品 logo 图 ────────────── */
+.shell-v2 [data-slot="sidebar-header"] a > div:first-child {
+  background: url("/portal-logo.svg") center / contain no-repeat;
+  border: 0;
+  color: transparent;                     /* 藏掉写死的字母「M」*/
+  box-shadow: var(--ui-shadow-brand);
+}
+/* 头部里的两个收起/展开按钮：降到低调的次级色（用 title 精确命中，避免误伤别的按钮）*/
+.shell-v2 [data-slot="sidebar-header"] [title="精简侧边栏"],
+.shell-v2 [data-slot="sidebar-header"] [title="展开侧边栏"] {
+  color: var(--ui-ink-muted);
+}
+.shell-v2 [data-slot="sidebar-header"] [title="精简侧边栏"]:hover,
+.shell-v2 [data-slot="sidebar-header"] [title="展开侧边栏"]:hover {
+  background: var(--ui-hover-bg);
+  color: var(--ui-brand);
+}
+/* 「新建任务」按钮（Button asChild，类名落在 <a> 上）→ 品牌渐变主按钮 */
+.shell-v2 [data-slot="sidebar-header"] a[title="新建任务"] {
+  background: var(--ui-brand-gradient);
+  color: var(--ui-ink-inverse);
+  border-radius: var(--ui-radius-sm);
+  box-shadow: var(--ui-shadow-brand);
+}
+.shell-v2 [data-slot="sidebar-header"] a[title="新建任务"]:hover {
+  background: var(--ui-brand-gradient-hover);
+}
+
+/* ── 菜单项：46px 高、15px 圆角、14px/550（原来是 p-2 + rounded-sm）────── */
+.shell-v2 [data-slot="sidebar-menu-button"] {
+  height: 46px;
+  padding: 0 17px 0 14px;
+  gap: 12px;
+  border-radius: 15px;
+  font-size: 14px;
+  font-weight: 550;
+  color: var(--ui-ink-soft);
+}
+.shell-v2 [data-slot="sidebar-menu-button"] svg { width: 20px; height: 20px; }
+.shell-v2 [data-slot="sidebar-menu-button"]:hover {
+  background: var(--ui-hover-bg);
+  color: var(--ui-brand);
+}
+/* 选中态：整块渐变药丸；取消 shadcn 默认的左侧 2px 竖条与阴影 */
+.shell-v2 [data-slot="sidebar-menu-button"][data-active="true"] {
+  background: var(--ui-active-bg);
+  color: var(--ui-brand);
+  border-left: 0;
+  box-shadow: none;
+  font-weight: 550;
+}
+
+/* ── 分组标题 / 分隔线 / 底部账号区 ─────────────────────────────────── */
+.shell-v2 [data-slot="sidebar-group-label"] {
+  color: var(--ui-ink-muted);
+  font-size: 12px;
+  font-weight: 450;
+}
+.shell-v2 [data-slot="sidebar-separator"] { background: var(--ui-line-faint); }
+.shell-v2 [data-slot="sidebar-footer"] { border-top-color: var(--ui-line-faint); }
+
+/* ── 收起成图标窄栏：保持 46×46 方块居中 ─────────────────────────────── */
+.shell-v2 [data-collapsible="icon"] [data-slot="sidebar-menu-button"] {
+  width: 46px;
+  height: 46px;
+  padding: 0;
+  justify-content: center;
+}
