@@ -96,7 +96,7 @@ export function CheckItemsReport({ report, showDiagnostics = true, inProgress = 
     <p>仅表示引文与原文一致，不代表数值计算和推理已核对。</p>
     {showDiagnostics && <p>已交代 {c.addressed_pairs}/{c.expected_pairs} 组合 · 已核对 {c.resolved_pairs} 组合 · 模型提交 {c.model_submitted_pairs} · 宿主补缺 {c.host_missing_pairs}</p>}
     <p>{Object.entries(labels).map(([code,label])=>`${label} ${counts[code] || 0} 项`).join(' · ')}</p>
-    <ReportNotes notes={c.stop_reason ? [`停止原因：${({input_cap:'单次输入已达到模型的有效容量',cumulative_input_cap:'本次累计输入额度已用完',time_cap:'本次检查时间已用完'} as Record<string,string>)[c.stop_reason] || '本次已停止，请查看逐项未完成原因'}`] : []} />
+    <ReportNotes notes={c.stop_reason ? [`停止原因：${({input_cap:'单次输入已达到模型的有效容量',cumulative_input_cap:'本次累计输入额度已用完',time_cap:'本次检查时间已用完'} as Record<string,string>)[c.stop_reason] || '本次已停止，请查看逐项未完成原因'}${table && c.status === 'complete' && c.host_missing_pairs === 0 ? '（各项结论已全部提交）' : ''}`] : []} />
     <section className="space-y-3" aria-label="逐项检查结果">
       {!report.items.length && <p>无对象</p>}
       {notice && <p role="status">{notice}</p>}
