@@ -1,0 +1,362 @@
+{
+  "schema_version": "decision/v1",
+  "title": "B 运行病历质控（合成验收标准）",
+  "inputs": [
+    {
+      "id": "admission",
+      "label": "入院时间",
+      "instruction": "从材料中查找入院时间",
+      "type": "datetime",
+      "evidence": "required",
+      "missing": {
+        "action": "unknown"
+      },
+      "meaning": "入院时间",
+      "precision": "minute"
+    },
+    {
+      "id": "first_note",
+      "label": "首次病程完成时间",
+      "instruction": "从材料中查找首次病程完成时间",
+      "type": "datetime",
+      "evidence": "required",
+      "missing": {
+        "action": "unknown"
+      },
+      "meaning": "首次病程完成时间",
+      "precision": "minute"
+    },
+    {
+      "id": "surgery",
+      "label": "有手术",
+      "instruction": "从材料中查找有手术",
+      "type": "boolean",
+      "evidence": "required",
+      "missing": {
+        "action": "unknown"
+      }
+    },
+    {
+      "id": "consent",
+      "label": "有知情同意书",
+      "instruction": "从材料中查找有知情同意书",
+      "type": "boolean",
+      "evidence": "required",
+      "missing": {
+        "action": "use_value",
+        "statuses": [
+          "absent"
+        ],
+        "value": false,
+        "basis": {
+          "author_text": "PR1 合成标准，仅供验证规则表达与计算，不用于临床判断。",
+          "quote": "见各项评分条件。"
+        }
+      }
+    },
+    {
+      "id": "copies",
+      "label": "复制雷同事件",
+      "instruction": "从材料中查找复制雷同事件",
+      "type": "events",
+      "evidence": "required",
+      "missing": {
+        "action": "unknown"
+      },
+      "items": [
+        {
+          "id": "duplicate",
+          "label": "是否复制雷同",
+          "instruction": "从材料中查找是否复制雷同",
+          "type": "boolean",
+          "evidence": "required",
+          "missing": {
+            "action": "unknown"
+          }
+        }
+      ]
+    },
+    {
+      "id": "notes",
+      "label": "病程记录事件",
+      "instruction": "从材料中查找病程记录事件",
+      "type": "events",
+      "evidence": "required",
+      "missing": {
+        "action": "unknown"
+      },
+      "items": [
+        {
+          "id": "due",
+          "label": "应完成起点",
+          "instruction": "从材料中查找应完成起点",
+          "type": "datetime",
+          "evidence": "required",
+          "missing": {
+            "action": "unknown"
+          },
+          "meaning": "应完成起点",
+          "precision": "minute"
+        },
+        {
+          "id": "done",
+          "label": "实际完成时间",
+          "instruction": "从材料中查找实际完成时间",
+          "type": "datetime",
+          "evidence": "required",
+          "missing": {
+            "action": "unknown"
+          },
+          "meaning": "实际完成时间",
+          "precision": "minute"
+        }
+      ]
+    }
+  ],
+  "calculations": [
+    {
+      "id": "first_hours",
+      "label": "首次病程耗时",
+      "op": "elapsed",
+      "from": {
+        "ref": "admission"
+      },
+      "to": {
+        "ref": "first_note"
+      },
+      "unit": "hours"
+    },
+    {
+      "id": "note_hours",
+      "label": "各次病程耗时",
+      "op": "elapsed",
+      "each": "notes",
+      "from": {
+        "ref": "notes.due"
+      },
+      "to": {
+        "ref": "notes.done"
+      },
+      "unit": "hours"
+    },
+    {
+      "id": "copy_penalty",
+      "label": "复制类扣分",
+      "op": "sum",
+      "terms": [
+        {
+          "ref": "copy_check.hit_count",
+          "weight": 2
+        }
+      ],
+      "max": 15,
+      "unit": "分"
+    },
+    {
+      "id": "time_penalty",
+      "label": "时限类扣分",
+      "op": "sum",
+      "terms": [
+        {
+          "ref": "first_late.hit_count",
+          "weight": 5
+        },
+        {
+          "ref": "note_late.hit_count",
+          "weight": 2
+        }
+      ],
+      "max": 20,
+      "unit": "分"
+    },
+    {
+      "id": "score",
+      "label": "暂得分",
+      "op": "sum",
+      "terms": [
+        {
+          "ref": "copy_penalty",
+          "weight": -1
+        },
+        {
+          "ref": "time_penalty",
+          "weight": -1
+        }
+      ],
+      "init": 100,
+      "min": 0,
+      "unit": "分"
+    }
+  ],
+  "checks": [
+    {
+      "id": "first_late",
+      "label": "首次病程超过8小时",
+      "when": {
+        "op": "gt",
+        "left": {
+          "ref": "first_hours"
+        },
+        "right": {
+          "literal": 8
+        }
+      }
+    },
+    {
+      "id": "copy_check",
+      "label": "复制雷同",
+      "each": "copies",
+      "category": "内容",
+      "when": {
+        "op": "eq",
+        "left": {
+          "ref": "copies.duplicate"
+        },
+        "right": {
+          "literal": true
+        }
+      }
+    },
+    {
+      "id": "note_late",
+      "label": "病程超24小时",
+      "each": "notes",
+      "category": "时限",
+      "when": {
+        "op": "gt",
+        "left": {
+          "ref": "note_hours"
+        },
+        "right": {
+          "literal": 24
+        }
+      }
+    },
+    {
+      "id": "veto",
+      "label": "手术无同意书",
+      "when": {
+        "all": [
+          {
+            "op": "eq",
+            "left": {
+              "ref": "surgery"
+            },
+            "right": {
+              "literal": true
+            }
+          },
+          {
+            "not": {
+              "op": "eq",
+              "left": {
+                "ref": "consent"
+              },
+              "right": {
+                "literal": true
+              }
+            }
+          }
+        ]
+      },
+      "basis": {
+        "author_text": "PR1 合成标准，仅供验证规则表达与计算，不用于临床判断。",
+        "quote": "见各项评分条件。"
+      }
+    }
+  ],
+  "manual": [],
+  "conclusion": {
+    "label": "结论",
+    "options": [
+      {
+        "id": "a",
+        "label": "甲级"
+      },
+      {
+        "id": "b",
+        "label": "乙级"
+      },
+      {
+        "id": "c",
+        "label": "丙级"
+      }
+    ],
+    "mode": "first_match",
+    "rows": [
+      {
+        "id": "b_veto",
+        "label": "单项否决",
+        "when": {
+          "op": "eq",
+          "left": {
+            "ref": "veto.hit"
+          },
+          "right": {
+            "literal": true
+          }
+        },
+        "basis": {
+          "author_text": "PR1 合成标准，仅供验证规则表达与计算，不用于临床判断。",
+          "quote": "见各项评分条件。"
+        },
+        "result": "c"
+      },
+      {
+        "id": "b_a",
+        "label": "甲级",
+        "when": {
+          "op": "gte",
+          "left": {
+            "ref": "score"
+          },
+          "right": {
+            "literal": 90
+          }
+        },
+        "basis": {
+          "author_text": "PR1 合成标准，仅供验证规则表达与计算，不用于临床判断。",
+          "quote": "见各项评分条件。"
+        },
+        "result": "a"
+      },
+      {
+        "id": "b_b",
+        "label": "乙级",
+        "when": {
+          "op": "gte",
+          "left": {
+            "ref": "score"
+          },
+          "right": {
+            "literal": 75
+          }
+        },
+        "basis": {
+          "author_text": "PR1 合成标准，仅供验证规则表达与计算，不用于临床判断。",
+          "quote": "见各项评分条件。"
+        },
+        "result": "b"
+      },
+      {
+        "id": "b_c",
+        "label": "丙级",
+        "when": {
+          "op": "eq",
+          "left": {
+            "literal": true
+          },
+          "right": {
+            "literal": true
+          }
+        },
+        "basis": {
+          "author_text": "PR1 合成标准，仅供验证规则表达与计算，不用于临床判断。",
+          "quote": "见各项评分条件。"
+        },
+        "result": "c"
+      }
+    ],
+    "unmatched": "manual"
+  }
+}

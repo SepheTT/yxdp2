@@ -1,0 +1,191 @@
+{
+  "schema_version": "decision/v1",
+  "title": "处方扣分（合成验收标准）",
+  "inputs": [
+    {
+      "id": "prescriptions",
+      "label": "处方事件",
+      "instruction": "从材料中查找处方事件",
+      "type": "events",
+      "evidence": "required",
+      "missing": {
+        "action": "unknown"
+      },
+      "items": [
+        {
+          "id": "dose_error",
+          "label": "剂量问题",
+          "instruction": "从材料中查找剂量问题",
+          "type": "boolean",
+          "evidence": "required",
+          "missing": {
+            "action": "unknown"
+          }
+        },
+        {
+          "id": "interaction",
+          "label": "相互作用",
+          "instruction": "从材料中查找相互作用",
+          "type": "boolean",
+          "evidence": "required",
+          "missing": {
+            "action": "unknown"
+          }
+        }
+      ]
+    }
+  ],
+  "calculations": [
+    {
+      "id": "rx_count",
+      "label": "处方次数",
+      "op": "count",
+      "of": "prescriptions"
+    },
+    {
+      "id": "error_count",
+      "label": "剂量问题次数",
+      "op": "count",
+      "of": "prescriptions",
+      "where": {
+        "op": "eq",
+        "left": {
+          "ref": "prescriptions.dose_error"
+        },
+        "right": {
+          "literal": true
+        }
+      }
+    },
+    {
+      "id": "dose_penalty",
+      "label": "剂量类最多扣6分",
+      "op": "sum",
+      "terms": [
+        {
+          "ref": "dose_check.hit_count",
+          "weight": 2
+        }
+      ],
+      "max": 6,
+      "unit": "分"
+    },
+    {
+      "id": "interaction_penalty",
+      "label": "配伍类最多扣4分",
+      "op": "sum",
+      "terms": [
+        {
+          "ref": "interaction_check.hit_count",
+          "weight": 3
+        }
+      ],
+      "max": 4,
+      "unit": "分"
+    },
+    {
+      "id": "rx_score",
+      "label": "处方得分",
+      "op": "sum",
+      "terms": [
+        {
+          "ref": "dose_penalty",
+          "weight": -1
+        },
+        {
+          "ref": "interaction_penalty",
+          "weight": -1
+        }
+      ],
+      "init": 100,
+      "min": 0,
+      "unit": "分"
+    }
+  ],
+  "checks": [
+    {
+      "id": "dose_check",
+      "label": "剂量问题",
+      "each": "prescriptions",
+      "category": "剂量",
+      "when": {
+        "op": "eq",
+        "left": {
+          "ref": "prescriptions.dose_error"
+        },
+        "right": {
+          "literal": true
+        }
+      }
+    },
+    {
+      "id": "interaction_check",
+      "label": "相互作用",
+      "each": "prescriptions",
+      "category": "配伍",
+      "when": {
+        "op": "eq",
+        "left": {
+          "ref": "prescriptions.interaction"
+        },
+        "right": {
+          "literal": true
+        }
+      }
+    }
+  ],
+  "manual": [],
+  "conclusion": {
+    "label": "结论",
+    "options": [
+      {
+        "id": "pass",
+        "label": "合格"
+      },
+      {
+        "id": "review",
+        "label": "需复核"
+      }
+    ],
+    "mode": "disjoint",
+    "rows": [
+      {
+        "id": "rx_pass",
+        "label": "合格",
+        "when": {
+          "op": "gte",
+          "left": {
+            "ref": "rx_score"
+          },
+          "right": {
+            "literal": 95
+          }
+        },
+        "basis": {
+          "author_text": "PR1 合成标准，仅供验证规则表达与计算，不用于临床判断。",
+          "quote": "见各项评分条件。"
+        },
+        "result": "pass"
+      },
+      {
+        "id": "rx_review",
+        "label": "需复核",
+        "when": {
+          "op": "lt",
+          "left": {
+            "ref": "rx_score"
+          },
+          "right": {
+            "literal": 95
+          }
+        },
+        "basis": {
+          "author_text": "PR1 合成标准，仅供验证规则表达与计算，不用于临床判断。",
+          "quote": "见各项评分条件。"
+        },
+        "result": "review"
+      }
+    ],
+    "unmatched": "manual"
+  }
+}
