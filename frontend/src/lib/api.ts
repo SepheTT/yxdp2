@@ -11683,3 +11683,19 @@ export function listPendingEncounterTrials(): Promise<{ items: (EncounterTrialRe
 })[] }> {
   return requestJson('/skills/encounter-trials/pending');
 }
+
+export type BatchReport = {
+  parent_run_id: string;
+  status: 'waiting' | 'pending' | 'running' | 'done' | 'failed' | 'not_supported';
+  reason?: string | null; failure_code?: string | null;
+  row_count?: number | null; snapshot_hash?: string | null;
+  docx_path?: string | null; xlsx_path?: string | null;
+  model_name?: string | null; duration_ms?: number | null;
+  can_generate: boolean;
+};
+export function getBatchReport(runId: string): Promise<BatchReport> {
+  return requestJson(`/skill-runs/${encodeURIComponent(runId)}/batch-report`);
+}
+export function regenerateBatchReport(runId: string): Promise<BatchReport> {
+  return requestJson(`/skill-runs/${encodeURIComponent(runId)}/batch-report`, { method: 'POST' });
+}

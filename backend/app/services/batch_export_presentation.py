@@ -171,7 +171,8 @@ def finish_workbook(book, *, last_sheet=None):
     return stream.getvalue()
 
 
-def register_export(conn, run_id, data, *, user_id, role):
+def register_export(conn, run_id, data, *, user_id, role, filename='明细总表.xlsx',
+                    mime_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'):
     """Use the existing artifact validate/persist and run download gates.
 
     Export is a snapshot of the authorized UI projection, never a new verifier.
@@ -186,9 +187,12 @@ def register_export(conn, run_id, data, *, user_id, role):
     from app.services.artifact_file_validation import build_persist_receipt
     from app.services.run_artifact_service import ensure_run_read_access
     ensure_run_read_access(conn, run_id=run_id, user_id=user_id, role=role)
-    relative = 'exports/batch-' + hashlib.sha256(data).hexdigest()[:24] + '.xlsx'
-    candidate = {'path': relative, 'name': '明细总表.xlsx', 'type': 'file',
-                 'mime_type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}
+    suffix = Path(filename).suffix
+    if suffix not in ('.xlsx', '.docx'):
+        raise ValueError('batch_export_format_invalid')
+    relative = 'exports/batch-' + hashlib.sha256(data).hexdigest()[:24] + suffix
+    candidate = {'path': relative, 'name': filename, 'type': 'file',
+                 'mime_type': mime_type}
     with TemporaryDirectory(prefix='batch-export-') as tmp:
         path = Path(tmp) / relative
         path.parent.mkdir(parents=True)

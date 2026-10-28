@@ -170,7 +170,7 @@ export function ShapeConfirm({ formDraftId, revision, dirty, disabled, saved, co
           <tbody>{[0, 1, 2].map(n => <tr key={n} className="border-t border-faint"><td className="px-2 py-1">示例-{n + 1}</td>
             {conclusion ? <td className="px-2 py-1">{n === 2 ? PENDING : conclusion.options[n % conclusion.options.length]}</td> : null}
             {shape.fields.map(f => <td key={f.key} className="px-2 py-1 text-muted-foreground">{f.type === "choice" ? f.options[0] : "……"}</td>)}</tr>)}</tbody></table>
-          <p className="mt-2 text-xs text-muted-foreground">表头上方有按结论的计数，点数字就筛选；导出 Excel 也是这几列。</p></div>
+          <p className="mt-2 text-xs text-muted-foreground">表头上方有按结论的计数，点数字就筛选；明细 Excel 还会带上原表或病历属性。</p></div>
           : <div className="space-y-2">
             {conclusion ? <p><span className="text-muted-foreground">{conclusion.label}：</span><span className="rounded-full bg-secondary px-3 py-0.5 font-medium">{conclusion.options[0]}</span></p> : null}
             {(shape.kind === "row" ? shape.fields.map(f => ({ key: f.key, title: f.label, cited: f.type === "cited_text", choice: f.type === "choice" ? f.options[0] : null }))
