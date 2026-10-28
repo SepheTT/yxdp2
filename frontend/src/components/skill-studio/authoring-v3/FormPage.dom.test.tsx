@@ -293,6 +293,10 @@ async function startTrial() {
 function steps() { return within(screen.getByRole("navigation", { name: "创建步骤", hidden: true })).getAllByRole("button", { hidden: true }); }
 function stepLabels() { return steps().map(item => item.textContent); }
 function currentStep() { return steps().findIndex(item => item.getAttribute("aria-current") === "step") + 1; }
+function openGeneratedContent() {
+  const summary = screen.getByText("查看平台生成的内容");
+  (summary.closest("details") as HTMLDetailsElement).open = true;
+}
 async function goStep(n: number) { fireEvent.click(steps()[n - 1]); await settle(); }
 function reviewStep() { return within(screen.getByTestId("review-step")); }
 function reviewText() { return screen.getByTestId("review-step").textContent || ""; }
@@ -399,9 +403,9 @@ test('imported skill reopens as one prose box with its runtime kept, then checks
     assert.equal(screen.queryByRole('button', { name: '选择依据资料' }), null);
     assert.ok(screen.getByText('依据资料沿用原技能的绑定，这里不能修改。'));
     assert.equal(screen.queryByRole('button', { name: /移除依据/ }), null);
-    assert.equal(!!screen.queryByRole('button', { name: '添加文件' }), runtime_mode === 'deep_agent');
+    assert.equal(!!screen.queryByRole('button', { name: '要处理的材料' }), runtime_mode === 'deep_agent');
     assert.equal(/[A-Za-z_]{4,}/.test(screen.getByText(/这是导入的技能/).textContent || ''), false);
-    if (runtime_mode === 'deep_agent') await click('从新版本删除 scripts/run.py');
+    if (runtime_mode === 'deep_agent') { fireEvent.click(screen.getByText('高级')); await settle(); await click('从新版本删除 run.py'); }
     edit('body', '# 标题\n\n改过的正文\n'); await click('保存草稿');
     const sent = calls.find(c => c.name === 'update')!.args[1].form;
     assert.equal(sent.body, '# 标题\n\n改过的正文\n');
@@ -524,13 +528,14 @@ test("upload on ④ goes through library then explicit role confirmation before 
   assert.equal(calls.find(call => call.name === "upload")!.args[0].library_category, "my_files");
   assert.equal(calls.find(call => call.name === "upload")!.args[0].upload_origin, "authoring_form");
 });
-test("asset role dialog uses the existing Select and displays all six landing paths", async () => {
+test("asset role dialog keeps six roles editable and explains them without directory paths", async () => {
   let selected: unknown;
   render(<AssetRoleDialog files={[{ file_id: "one", original_name: "file.md" }]} onClose={() => undefined} onConfirm={value => { selected = value; }} />);
   for (const role of assetRoles) {
     fireEvent.keyDown(screen.getByRole("combobox"), { key: "ArrowDown" }); await settle();
     fireEvent.click(screen.getByRole("option", { name: role.title })); await settle();
-    assert.ok(screen.getByText(`预定落点：${assetPath(role.key, "file.md")} · 待服务器核对`));
+    assert.ok(screen.getAllByText(role.hint).length);
+    assert.equal(document.body.textContent?.includes(assetPath(role.key, "file.md")), false);
   }
   await click("确认用途"); assert.deepEqual(selected, [{ file_id: "one", role: "readme" }]);
 });
@@ -674,9 +679,10 @@ test("confirmed asset landing paths are consistent before save and after resume 
   fireEvent.change(screen.getByLabelText("上传随附文件"), { target: { files: [new dom.window.File(["text"], "sample.md")] } }); await settle();
   await click("确认用途");
   const path = "assets/samples/input/sample.md";
+  openGeneratedContent();
   const entry = screen.getByRole("button", { name: path });
   assert.ok(entry.querySelector("span")?.className.includes("truncate")); assert.equal(entry.querySelector("span")?.getAttribute("title"), path);
-  await advance(1600); cleanup(); await mount(true); await goStep(4);
+  await advance(1600); cleanup(); await mount(true); await goStep(4); openGeneratedContent();
   assert.ok(screen.getByRole("button", { name: path }));
   assert.equal(screen.queryByText("待确认的随附文件"), null);
 });
@@ -866,7 +872,7 @@ test("publication freezes editing and restored published versions do not offer a
   let resolve!: (value: any) => void; publishDelay = () => new Promise(done => { resolve = done; });
   fireEvent.click(button("确认发布")); await settle();
   // While publishing, the page's own edits on ④ (attached files) are locked.
-  assert.equal((screen.getByRole("button", { name: "添加文件", hidden: true }) as HTMLButtonElement).disabled, true);
+  assert.equal((screen.getByRole("button", { name: "要处理的材料", hidden: true }) as HTMLButtonElement).disabled, true);
   await React.act(async () => resolve({ status: "published" })); await settle(); cleanup();
   versionPublished = true; await mount(true); assert.equal(currentStep(), 4); assert.ok(screen.getByText("已发布。可在能力页查看和使用。"));
   assert.equal(screen.queryByRole("button", { name: "发布能力" }), null);
@@ -1069,9 +1075,11 @@ test("BIN-PR3 directory on ④ uses host binary manifest and does not offer bina
     files: [{ asset_ref: "host-ref", path: "assets/templates/报告.xlsx", size_bytes: 123, sha256: "a".repeat(64), editable: false, source_kind: "library_file", source_file_id: "binary" }] } };
   // ② prepares the saved text by itself; ④ shows what the server checked.
   await mount(true); await goStep(4);
+  openGeneratedContent();
   assert.ok(screen.getByText(/123 bytes · SHA-256 aaaaaaaaaaaa/));
   assert.equal((screen.getByRole("button", { name: /assets\/templates\/报告.xlsx/ }) as HTMLButtonElement).disabled, true);
-  assert.ok(screen.getByText("已核对落点：assets/templates/报告.xlsx"));
+  assert.ok(screen.getByRole("region", { name: "随附文件" }));
+  assert.equal(screen.queryByText("已核对落点：assets/templates/报告.xlsx"), null);
   assert.equal(screen.queryByText("保存在文件库，尚未进入目录"), null);
 });
 
@@ -1086,7 +1094,7 @@ test("BIN-PR3 deletion confirms exact target and hash, invalidates trial and ret
   window.confirm = message => { confirmations.push(message || ""); return false; };
   await mount(true); assert.equal(currentStep(), 4); await click("移除文件 报告.xlsx");
   assert.ok(screen.getByRole("button", {name:"移除文件 报告.xlsx"}));
-  assert.ok(confirmations[0].includes(target.path)); assert.ok(confirmations[0].includes(target.sha256));
+  assert.ok(confirmations[0].includes("报告.xlsx")); assert.equal(confirmations[0].includes("assets/"), false);
   window.confirm = () => true;
   await click("移除文件 报告.xlsx");
   assert.equal(screen.queryByRole("button", {name:"移除文件 报告.xlsx"}),null);
@@ -1111,7 +1119,7 @@ test("BIN-PR3 replacement target survives saved revision and stores explicit old
   // The last generation is older than the text: the draft opens on ②.
   await mount(true); assert.equal(currentStep(), 2); await goStep(4);
   fireEvent.change(screen.getByLabelText("替换目标 报告.xlsx"),{target:{value:target.asset_ref}}); await settle();
-  assert.ok(confirmation.includes(target.path)); assert.ok(confirmation.includes(target.sha256));
+  assert.ok(confirmation.includes("报告.xlsx")); assert.equal(confirmation.includes("assets/"), false);
   await advance(1600);
   const form = calls.filter(c => c.name === "update").at(-1)!.args[1].form;
   assert.deepEqual(form.assets,[{file_id:"binary",role:"template"}]);
@@ -1136,9 +1144,9 @@ test("after generating in this session, file removal and replacement target what
   assert.ok(calls.some(c => c.name === "generate"));
   assert.equal(calls.filter(c => c.name === "get").length, 1);
   const replace = screen.getByLabelText("替换目标 spare.md") as HTMLSelectElement;
-  assert.deepEqual([...replace.options].map(o => o.textContent), ["保留为新增文件", target.path]);
+  assert.deepEqual([...replace.options].map(o => o.textContent), ["保留为新增文件", "报告.xlsx"]);
   await click("移除文件 报告.xlsx");
-  assert.ok(confirmations.at(-1)!.includes(target.path)); assert.ok(confirmations.at(-1)!.includes(target.sha256));
+  assert.ok(confirmations.at(-1)!.includes("报告.xlsx")); assert.equal(confirmations.at(-1)!.includes("assets/"), false);
   await advance(1600);
   const op = calls.filter(c => c.name === "update").at(-1)!.args[1].form.asset_operations[0];
   assert.deepEqual([op.action, op.target_ref, op.before_sha256, op.confirmed], ["delete", target.asset_ref, target.sha256, true]);
@@ -1152,7 +1160,7 @@ test("a delete the server still requires is listed and confirmed in place, then 
   // ② prepares the saved text as it opens; the server names the file it still needs a confirmed delete for.
   await mount(true);
   const alert = screen.getByRole("alert");
-  assert.ok(within(alert).getByText(pending.path)); assert.ok(alert.textContent!.includes("e".repeat(12)));
+  assert.ok(within(alert).getByText("样例.csv")); assert.equal(alert.textContent!.includes("assets/"), false);
   assert.ok(alert.textContent!.includes("请在下方确认从新版本删除"));
   delayedPrepare = null;
   await click("确认删除并重新核对"); await settle();
@@ -1912,4 +1920,101 @@ test('③ single material forms hide batch report requirements', async () => {
   stored = draft({ ...emptyForm, processing: 'material', purpose: '用途', input: '材料', output: '输出' });
   await mount(true); await goStep(3);
   assert.equal(screen.queryByLabelText('批量跑完后的汇总报告要求（可不填，不填就出默认汇总）'), null);
+});
+
+
+// The material controls move forward; the same form, operation log and expiry rules remain in use.
+for (const role of assetRoles.filter(role => ["input_sample", "output_sample", "template", "reference"].includes(role.key))) {
+  test(`homepage accepts ${role.key} before a draft exists and keeps it across all four steps`, async () => {
+    fakeTimers(); describeResult = described();
+    await openNew();
+    const text = "我的需求，上传文件时也要保留";
+    fireEvent.change(describeBox(), { target: { value: text } });
+    const materials = () => within(screen.getByRole("region", { name: "随附文件" }));
+    assert.equal(materials().getAllByRole("button").filter(button => !button.closest("details")).length, 4);
+    await click(role.title);
+    fireEvent.change(screen.getByLabelText("上传随附文件"), { target: { files: [new dom.window.File(["text"], "sample.md")] } }); await settle();
+    const dialog = within(screen.getByRole("dialog"));
+    assert.equal(dialog.getByRole("combobox").textContent, role.title);
+    assert.equal(calls.some(c => c.name === "create"), false);
+    await click("确认用途"); await advance(1600);
+    assert.equal(describeBox().value, text, "saving the first attachment does not close or reset the description");
+    assert.deepEqual(stored.form.assets, [{ file_id: "uploaded", role: role.key }]);
+    assert.equal(new URL(window.location.href).searchParams.get("draft_id"), "draft-one");
+    await click("下一步：让助手看一遍"); await advance(50);
+    assert.equal(currentStep(), 2);
+    assert.ok(screen.getByText("这一步只核对你写的文字要求，不读附件内容。"));
+    assert.ok(materials().getByText("sample.md"));
+    const shapeFile = ["output_sample", "template"].includes(role.key);
+    for (const step of [1, 3, 4]) {
+      await goStep(step);
+      // ③ lists only the files people compare the result shape against.
+      if (step === 3 && !shapeFile) assert.equal(materials().queryByText("sample.md"), null);
+      else {
+        assert.ok(materials().getByText("sample.md"));
+        assert.equal(materials().getByRole("combobox").textContent, role.title);
+      }
+      if (step === 3) {
+        assert.ok(screen.getByText("请自己对照；系统不会自动按模板套格式。"));
+        assert.ok(materials().getByRole("button", { name: "空白表格/报告模板" }));
+        if (["output_sample", "template"].includes(role.key)) {
+          assert.ok(materials().getByRole("button", { name: "预览 sample.md" }));
+          assert.ok(materials().getByRole("button", { name: "下载 sample.md" }));
+        }
+      }
+    }
+    assert.deepEqual(stored.form.assets, [{ file_id: "uploaded", role: role.key }]);
+    const generated = screen.getByText("查看平台生成的内容").closest("details")!;
+    assert.equal(generated.querySelector('[aria-label="随附文件"]'), null);
+    assert.equal(screen.queryByText("更多设置：随附文件、查看平台生成的内容"), null);
+    const advanced = screen.getByText("高级").closest("details")!;
+    assert.equal(advanced.open, false);
+    assert.ok(within(advanced).getByRole("button", { name: "脚本", hidden: true }));
+    assert.ok(within(advanced).getByRole("button", { name: "自定义使用说明（README）", hidden: true }));
+  });
+}
+
+test("changing an attachment role clears prepared state, advances revision and keeps the trial old after save", async () => {
+  fakeTimers();
+  await generate({ assets: [{ file_id: "binary", role: "template" }] });
+  const revision = stored.revision;
+  const card = () => within(screen.getByTestId("authoring-trial"));
+  const materials = within(screen.getByRole("region", { name: "随附文件" }));
+  fireEvent.keyDown(materials.getByRole("combobox"), { key: "ArrowDown" }); await settle();
+  fireEvent.click(screen.getByRole("option", { name: "期望结果示例" })); await settle();
+  assert.ok(card().getByText("草稿已过期，需重新生成后再试跑"));
+  await advance(1600);
+  assert.equal(stored.revision, revision + 1);
+  assert.equal(stored.form.assets[0].role, "output_sample");
+  assert.equal(stored.generation, undefined);
+  assert.ok(card().getByText("草稿已过期，需重新生成后再试跑"));
+  assert.ok(screen.getByText("期望结果示例或模板改过后，请核对③的结果样子。"));
+  assert.equal(calls.filter(c => c.name === "generate").length, 1);
+});
+
+test("unclassified inherited attachments stay visible with explicit deletion and replacement, alongside linked originals", async () => {
+  fakeTimers();
+  const old = { asset_ref: "unknown-ref", path: "old/custom.bin", sha256: "a".repeat(64), size_bytes: 8 };
+  const linked = { ...old, asset_ref: "linked-ref", path: "references/原参考.txt", source_file_id: "old-library" };
+  stored.preserved_runtime = { runtime_mode: "deep_agent", body: "正文", files: [old, linked] } as any;
+  stored.form = { ...emptyForm, body: "正文", assets: [{ file_id: "binary", role: "template" }] };
+  await mount(true);
+  const materials = within(screen.getByRole("region", { name: "随附文件" }));
+  assert.ok(materials.getByText("custom.bin", { selector: "p" }));
+  assert.ok(materials.getByText("原参考.txt", { selector: "p" }));
+  assert.ok(materials.getByText("原有附件", { selector: "span" }));
+  const options = materials.getByLabelText("替换目标 报告.xlsx") as HTMLSelectElement;
+  assert.deepEqual([...options.options].map(o => o.value), ["", old.asset_ref, linked.asset_ref]);
+  await click("从新版本删除 custom.bin"); await advance(1600);
+  assert.equal((stored.form as AbilityAuthoringFormInput).asset_operations?.[0].target_ref, old.asset_ref);
+});
+
+test("an existing library-only file still requires explicit addition to the new version", async () => {
+  fakeTimers();
+  stored = draft(fullForm({ assets: [{ file_id: "binary", role: "template" }] }));
+  prepareResult = { ...prepared(), external_assets: [{ file_id: "binary", role: "template", name: "报告.xlsx", status: "library_only", message: "" }] };
+  await mount(true);
+  await click("显式添加到新版本"); await advance(1600);
+  assert.equal((stored.form as AbilityAuthoringFormInput).asset_operations?.[0].action, "add");
+  assert.equal((stored.form as AbilityAuthoringFormInput).asset_operations?.[0].file_id, "binary");
 });

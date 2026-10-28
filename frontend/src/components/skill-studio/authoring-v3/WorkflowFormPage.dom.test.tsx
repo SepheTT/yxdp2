@@ -450,9 +450,14 @@ test('switching to all clears the obsolete object list and explains the change a
   assert.ok(within(screen.getByRole('region', { name: '步骤 1' })).getByText(/本步的对象列表.*请重新选择来源/));
 });
 test('shared reference picker samples and role dialog remain in workflow form', async () => {
-  install(); await mount(); await click('选择依据资料'); await click('选定指南');
-  fireEvent.change(screen.getByLabelText('上传随附文件'), { target: { files: [new File(['sample'], 'sample.md', { type: 'text/plain' })] } }); await settle(); await click('确认用途');
-  await click('保存草稿'); assert.deepEqual(stored.form.basis_file_ids, ['guide']); assert.equal(stored.form.assets[0].role, 'input_sample');
+  install(); await mount();
+  assert.ok(screen.getByText('流程里的附件不会自动传给各步骤的技能。'));
+  await click('随技能携带的参考材料');
+  fireEvent.change(screen.getByLabelText('上传随附文件'), { target: { files: [new File(['sample'], 'sample.md', { type: 'text/plain' })] } }); await settle();
+  assert.equal(within(screen.getByRole('dialog')).getByRole('combobox').textContent, '随技能携带的参考材料');
+  await click('确认用途');
+  await click('选择依据资料'); await click('选定指南');
+  await click('保存草稿'); assert.deepEqual(stored.form.basis_file_ids, ['guide']); assert.equal(stored.form.assets[0].role, 'reference');
   assert.equal(stored.form.mode, 'workflow'); assert.equal(screen.queryByTestId('authoring-trial'), null);
 });
 test('prepare response edited in flight cannot certify the newer revision', async () => {
