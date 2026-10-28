@@ -42,7 +42,8 @@ def version_shape(version) -> AuthorShape | None:
     raw = (version or {}).get('output_schema') or (version or {}).get('output_schema_json') or {}
     raw = json.loads(raw) if isinstance(raw, str) else raw
     shape = (raw or {}).get('author_shape') if isinstance(raw, dict) else None
-    return AuthorShape.model_validate(shape) if shape else None
+    # Published shapes without show retain the historical default too.
+    return AuthorShape.model_validate({'show': 'problems_only', **shape}) if shape else None
 
 
 def author_output_text(version) -> str:
@@ -220,6 +221,10 @@ def materials(result) -> tuple[dict, _Refs] | tuple[None, None]:
         if floor and obj.get('needs_manual'):
             # Text has no items to carry this verdict; the platform marked the whole answer, so the result follows it.
             mats['blocking'].append('原文里有判断没有可核对的出处，平台已标“需人工”')
+            from app.services.evidence_floor_service import manual_review
+            review = obj.get('manual_review') or manual_review(obj.get('findings') or [])
+            for item in review['items']:
+                mats['notes'].append(item['label'] + '：' + ' '.join(item['reasons']))
         return mats, refs
     return None, None
 

@@ -100,9 +100,9 @@ export function ShapeConfirm({ formDraftId, revision, dirty, disabled, saved, co
         {!document ? <div className="flex flex-wrap gap-2" role="group" aria-label="结果是什么形式">
           {/* Only a real switch converts; pressing the current form again changes nothing. */}
           <Button size="sm" variant={shape.kind === "row" ? "default" : "outline"} disabled={disabled} aria-pressed={shape.kind === "row"}
-            onClick={() => shape.kind !== "row" && edit({ ...shape, kind: "row", fields: shape.sections.map(s => ({ key: s.key, label: s.title, type: s.cited ? "cited_text" : "text", options: [], multi: false })), sections: [] })}>一份对象一行（表格）</Button>
+            onClick={() => shape.kind !== "row" && edit({ ...shape, kind: "row", show: "problems_only", fields: shape.sections.map(s => ({ key: s.key, label: s.title, type: s.cited ? "cited_text" : "text", options: [], multi: false })), sections: [] })}>一份对象一行（表格）</Button>
           <Button size="sm" variant={shape.kind === "sections" ? "default" : "outline"} disabled={disabled} aria-pressed={shape.kind === "sections"}
-            onClick={() => shape.kind !== "sections" && edit({ ...shape, kind: "sections", sections: shape.fields.filter(f => f.type !== "choice").map(f => ({ key: f.key, title: f.label, cited: f.type === "cited_text" })), fields: [] })}>分几节成文</Button>
+            onClick={() => shape.kind !== "sections" && edit({ ...shape, kind: "sections", show: "all", sections: shape.fields.filter(f => f.type !== "choice").map(f => ({ key: f.key, title: f.label, cited: f.type === "cited_text" })), fields: [] })}>分几节成文</Button>
         </div> : <p className="text-xs text-muted-foreground">按文档逐段整理：一段一行，下面的项就是表格的列。</p>}
         <section className="space-y-2"><h3 className="font-medium">结论</h3>
           {conclusion ? <>
@@ -148,11 +148,11 @@ export function ShapeConfirm({ formDraftId, revision, dirty, disabled, saved, co
             ? edit({ ...shape, fields: [...shape.fields, { key: nextKey(shape), label: "新的一项", type: "text", options: [], multi: false }] })
             : edit({ ...shape, sections: [...shape.sections, { key: nextKey(shape), title: "新的一节", cited: true }] })}>＋ 加一{shape.kind === "row" ? "项" : "节"}</Button>
         </section>
-        {shape.kind === "row" ? <section className="space-y-2"><h3 className="font-medium">没问题的方面要写出来吗？</h3>
+        <section className="space-y-2"><h3 className="font-medium">没问题的方面要写出来吗？</h3>
           <div className="flex flex-wrap gap-2">
             <Button size="sm" variant={shape.show !== "all" ? "default" : "outline"} disabled={disabled} onClick={() => edit({ ...shape, show: "problems_only" })}>只写有问题的</Button>
             <Button size="sm" variant={shape.show === "all" ? "default" : "outline"} disabled={disabled} onClick={() => edit({ ...shape, show: "all" })}>每个方面都写</Button>
-          </div></section> : null}
+          </div></section>
         <section className="space-y-2"><label htmlFor="shape-change" className="font-medium">或者用一句话改</label>
           <div className="flex gap-2"><Input id="shape-change" placeholder="比如：再加一项“涉及的药品”" value={request} disabled={disabled || !!busy} onChange={e => setRequest(e.target.value)} />
             <Button variant="outline" disabled={disabled || !!busy || !request.trim() || !formDraftId || dirty} onClick={() => void propose(request.trim())}>{busy === "change" ? "正在改…" : "改"}</Button></div>

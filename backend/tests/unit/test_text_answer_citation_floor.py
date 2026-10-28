@@ -32,7 +32,10 @@ class TextAnswerCitationFloorTests(unittest.TestCase):
         floor = result['trace']['evidence_floor']
         self.assertTrue(floor['needs_manual'])
         self.assertEqual(result['verification_status'], 'needs_manual')
-        self.assertIn('答案没有给出可核对的资料原文', result['output'])
+        self.assertEqual(result['output'], '【需人工】' + FIXTURE['after']['output'])
+        self.assertNotIn('原因：', result['output'])
+        self.assertIn('答案没有给出可核对的资料原文', str(floor['manual_review']))
+        self.assertEqual(floor['manual_review']['items'][0]['reasons'], floor['findings'][0]['review_reasons'])
         self.assertEqual(floor['findings'][0]['basis'], [])
 
     def test_captured_before_answer_preserves_verified_finding(self):
@@ -148,7 +151,11 @@ class TextAnswerCitationFloorTests(unittest.TestCase):
                                          max_steps=20)
         self.assertEqual(starts, 0)
         self.assertTrue(result['trace']['evidence_floor']['needs_manual'])
-        self.assertIn('【需人工】', result['output'])
+        self.assertEqual(result['output'], '【需人工】结论：奥司他韦每次60mg，每日2次、疗程5天。')
+        self.assertNotIn('原因：', result['output'])
+        floor = result['trace']['evidence_floor']
+        self.assertTrue(floor['manual_review']['items'])
+        self.assertEqual(floor['manual_review']['items'][0]['reasons'], floor['findings'][0]['review_reasons'])
         self.assertNotIn('[[source:', result['output'])
 
     def test_runtime_verbatim_answer_is_verified_without_files(self):

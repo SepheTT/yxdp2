@@ -146,6 +146,17 @@ class AuthoringFormInput(CommonFormInput):
     questions: list[DecisionQuestion] = Field(default_factory=list, max_length=256)
     decision_confirmation: DecisionConfirmation | None = None
 
+    @model_validator(mode='before')
+    @classmethod
+    def preserve_confirmed_show(cls, value):
+        # Old confirmations hashed the old default. Fill it before parsing so a
+        # load/save round-trip does not change their shape or confirmation.
+        if isinstance(value, dict) and value.get('author_shape_confirmation'):
+            shape = value.get('author_shape')
+            if isinstance(shape, dict) and 'show' not in shape:
+                return {**value, 'author_shape': {**shape, 'show': 'problems_only'}}
+        return value
+
     @model_validator(mode='after')
     def validate_body(self):
         if len({q.id for q in self.questions}) != len(self.questions):
