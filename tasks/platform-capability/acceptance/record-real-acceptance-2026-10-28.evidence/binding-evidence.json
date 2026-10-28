@@ -1,0 +1,86 @@
+[
+  {
+    "binding_ref": "input.encounter:authoring",
+    "conclusion": "passed",
+    "fresh_success_run_ids": [
+      "8c24da06-980d-48ce-af19-83fc643f4f8c",
+      "e4d64d5c-cd72-4d21-8b7f-0abd3c7dee0b",
+      "c43d8e1e-b629-45ac-a9b1-335b55c9220a",
+      "04c5df0c-924e-43bf-a274-d6e950fff860",
+      "d45ef8d2-3b6c-4a4b-a455-6d7eccb2870c"
+    ],
+    "reused_success_run_ids": [],
+    "reason": "6/6报告宿主绑定一致；5例completed。"
+  },
+  {
+    "binding_ref": "input.list<encounter>:workflow_v2",
+    "conclusion": "passed",
+    "fresh_success_run_ids": [
+      "24ed10ef-b073-4988-9275-5764232f516b"
+    ],
+    "reused_success_run_ids": [],
+    "reason": "原三项顺序/绑定3/3；1轮两个有效子项均success/completed，不存在项明确failed。"
+  },
+  {
+    "binding_ref": "material.compute.medication_math:material_plan",
+    "conclusion": "passed",
+    "fresh_success_run_ids": [
+      "8c24da06-980d-48ce-af19-83fc643f4f8c",
+      "c43d8e1e-b629-45ac-a9b1-335b55c9220a",
+      "04c5df0c-924e-43bf-a274-d6e950fff860"
+    ],
+    "reused_success_run_ids": [],
+    "reason": "预取8个computed逐项来源/复算通过；动态选入4条、保留4条，宿主来源/实际交付/独立复算通过。"
+  },
+  {
+    "binding_ref": "material.record.basics:material_plan",
+    "conclusion": "passed",
+    "fresh_success_run_ids": [
+      "04c5df0c-924e-43bf-a274-d6e950fff860"
+    ],
+    "reused_success_run_ids": [],
+    "reason": "首包4/4，pending=0，原版报告completed。"
+  },
+  {
+    "binding_ref": "material.record.diagnoses:material_plan",
+    "conclusion": "passed",
+    "fresh_success_run_ids": [
+      "04c5df0c-924e-43bf-a274-d6e950fff860"
+    ],
+    "reused_success_run_ids": [],
+    "reason": "首包7/7，pending=0，原版报告completed。"
+  },
+  {
+    "binding_ref": "material.record.medications:material_plan",
+    "conclusion": "passed",
+    "fresh_success_run_ids": [
+      "d45ef8d2-3b6c-4a4b-a455-6d7eccb2870c"
+    ],
+    "reused_success_run_ids": [],
+    "reason": "1例29项台账complete；缺失/多余/重复、行/维度not_checked均0。"
+  },
+  {
+    "binding_ref": "template.check_one_record:v1:general_record_check",
+    "conclusion": "passed",
+    "fresh_success_run_ids": [
+      "8c24da06-980d-48ce-af19-83fc643f4f8c",
+      "e4d64d5c-cd72-4d21-8b7f-0abd3c7dee0b",
+      "c43d8e1e-b629-45ac-a9b1-335b55c9220a",
+      "04c5df0c-924e-43bf-a274-d6e950fff860"
+    ],
+    "reused_success_run_ids": [],
+    "reason": "精确id/version/variant一致；4例当前完整成功。"
+  },
+  {
+    "binding_ref": "tool.patient_record_read_original:deep_agent",
+    "conclusion": "passed",
+    "fresh_success_run_ids": [
+      "8c24da06-980d-48ce-af19-83fc643f4f8c",
+      "e4d64d5c-cd72-4d21-8b7f-0abd3c7dee0b",
+      "c43d8e1e-b629-45ac-a9b1-335b55c9220a",
+      "04c5df0c-924e-43bf-a274-d6e950fff860"
+    ],
+    "reused_success_run_ids": [],
+    "reason": "4例当前完整成功，均有成功原文读取及核实引用。"
+  }
+]

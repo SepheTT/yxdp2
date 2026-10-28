@@ -1,0 +1,247 @@
+[
+  {
+    "case": "缺就诊",
+    "source": "record-real-acceptance-2026-10-25.evidence/negatives.json",
+    "source_run_id": null,
+    "run_id_note": "拒绝或只读查询未创建运行，run_id 不适用",
+    "observed": {
+      "case": "缺就诊",
+      "http": 422,
+      "run_count_delta": 0,
+      "error_code": "PATIENT_RECORD_ENCOUNTER_REQUIRED"
+    },
+    "reason": "相关owner本次逐字节未变，仅沿用原限定解释。当前输入/材料/引用/算术/批量全部重取。",
+    "scope": "历史局部边界；不计入f7155c884成功数量。",
+    "prior_analysis_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-27b.evidence/reused-evidence.json"
+  },
+  {
+    "case": "就诊版本错配",
+    "source": "record-real-acceptance-2026-10-25.evidence/negatives.json",
+    "source_run_id": null,
+    "run_id_note": "拒绝或只读查询未创建运行，run_id 不适用",
+    "observed": {
+      "case": "就诊版本错配",
+      "http": 404,
+      "run_count_delta": 0,
+      "error_code": "PATIENT_RECORD_SCOPE_INVALID"
+    },
+    "reason": "相关owner本次逐字节未变，仅沿用原限定解释。当前输入/材料/引用/算术/批量全部重取。",
+    "scope": "历史局部边界；不计入f7155c884成功数量。",
+    "prior_analysis_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-27b.evidence/reused-evidence.json"
+  },
+  {
+    "case": "不存在就诊",
+    "source": "record-real-acceptance-2026-10-25.evidence/negatives.json",
+    "source_run_id": null,
+    "run_id_note": "拒绝或只读查询未创建运行，run_id 不适用",
+    "observed": {
+      "case": "不存在就诊",
+      "http": 404,
+      "run_count_delta": 0,
+      "error_code": "PATIENT_RECORD_ENCOUNTER_NOT_FOUND"
+    },
+    "reason": "相关owner本次逐字节未变，仅沿用原限定解释。当前输入/材料/引用/算术/批量全部重取。",
+    "scope": "历史局部边界；不计入f7155c884成功数量。",
+    "prior_analysis_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-27b.evidence/reused-evidence.json"
+  },
+  {
+    "case": "ID带空白",
+    "source": "record-real-acceptance-2026-10-25.evidence/negatives.json",
+    "source_run_id": null,
+    "run_id_note": "拒绝或只读查询未创建运行，run_id 不适用",
+    "observed": {
+      "case": "ID带空白",
+      "http": 422,
+      "run_count_delta": 0,
+      "error_code": "PATIENT_RECORD_ENCOUNTER_IDS_REQUIRED"
+    },
+    "reason": "相关owner本次逐字节未变，仅沿用原限定解释。当前输入/材料/引用/算术/批量全部重取。",
+    "scope": "历史局部边界；不计入f7155c884成功数量。",
+    "prior_analysis_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-27b.evidence/reused-evidence.json"
+  },
+  {
+    "case": "非就诊字段夹带就诊",
+    "source": "record-real-acceptance-2026-10-25.evidence/negatives.json",
+    "source_run_id": null,
+    "run_id_note": "拒绝或只读查询未创建运行，run_id 不适用",
+    "observed": {
+      "case": "非就诊字段夹带就诊",
+      "http": 422,
+      "run_count_delta": 0,
+      "error_code": "PATIENT_RECORD_ENCOUNTER_NOT_DECLARED"
+    },
+    "reason": "相关owner本次逐字节未变，仅沿用原限定解释。当前输入/材料/引用/算术/批量全部重取。",
+    "scope": "历史局部边界；不计入f7155c884成功数量。",
+    "prior_analysis_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-27b.evidence/reused-evidence.json"
+  },
+  {
+    "case": "钉住未发布版本",
+    "source": "record-real-acceptance-2026-10-25.evidence/negatives.json",
+    "source_run_id": null,
+    "run_id_note": "拒绝或只读查询未创建运行，run_id 不适用",
+    "observed": {
+      "case": "钉住未发布版本",
+      "http": 422,
+      "run_count_delta": 0,
+      "error_code": "skill has no published version"
+    },
+    "reason": "相关owner本次逐字节未变，仅沿用原限定解释。当前输入/材料/引用/算术/批量全部重取。",
+    "scope": "历史局部边界；不计入f7155c884成功数量。",
+    "prior_analysis_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-27b.evidence/reused-evidence.json"
+  },
+  {
+    "case": "成员未安装技能",
+    "source": "record-real-acceptance-2026-10-25.evidence/negatives.json",
+    "source_run_id": null,
+    "run_id_note": "拒绝或只读查询未创建运行，run_id 不适用",
+    "observed": {
+      "case": "成员未安装技能",
+      "http": 422,
+      "run_count_delta": 0,
+      "error_code": "skill not installed"
+    },
+    "reason": "相关owner本次逐字节未变，仅沿用原限定解释。当前输入/材料/引用/算术/批量全部重取。",
+    "scope": "历史局部边界；不计入f7155c884成功数量。",
+    "prior_analysis_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-27b.evidence/reused-evidence.json"
+  },
+  {
+    "case": "成员读自己病历",
+    "source": "record-real-acceptance-2026-10-25.evidence/negatives.json",
+    "source_run_id": null,
+    "run_id_note": "拒绝或只读查询未创建运行，run_id 不适用",
+    "observed": {
+      "case": "成员读自己病历",
+      "http": 200,
+      "run_count_delta": 0,
+      "error_code": null
+    },
+    "reason": "相关owner本次逐字节未变，仅沿用原限定解释。当前输入/材料/引用/算术/批量全部重取。",
+    "scope": "历史局部边界；不计入f7155c884成功数量。",
+    "prior_analysis_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-27b.evidence/reused-evidence.json"
+  },
+  {
+    "case": "成员读他人病历",
+    "source": "record-real-acceptance-2026-10-25.evidence/negatives.json",
+    "source_run_id": null,
+    "run_id_note": "拒绝或只读查询未创建运行，run_id 不适用",
+    "observed": {
+      "case": "成员读他人病历",
+      "http": 404,
+      "run_count_delta": 0,
+      "error_code": "PATIENT_RECORD_VERSION_NOT_FOUND"
+    },
+    "reason": "相关owner本次逐字节未变，仅沿用原限定解释。当前输入/材料/引用/算术/批量全部重取。",
+    "scope": "历史局部边界；不计入f7155c884成功数量。",
+    "prior_analysis_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-27b.evidence/reused-evidence.json"
+  },
+  {
+    "case": "批量重复就诊",
+    "source": "record-real-acceptance-2026-10-25.evidence/negatives.json",
+    "source_run_id": null,
+    "run_id_note": "拒绝或只读查询未创建运行，run_id 不适用",
+    "observed": {
+      "case": "批量重复就诊",
+      "http": 422,
+      "run_count_delta": 0,
+      "error_code": null,
+      "validation_types": [
+        "value_error"
+      ]
+    },
+    "reason": "相关owner本次逐字节未变，仅沿用原限定解释。当前输入/材料/引用/算术/批量全部重取。",
+    "scope": "历史局部边界；不计入f7155c884成功数量。",
+    "prior_analysis_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-27b.evidence/reused-evidence.json"
+  },
+  {
+    "case": "批量子技能未发布",
+    "source": "record-real-acceptance-2026-10-25.evidence/negatives.json",
+    "source_run_id": null,
+    "run_id_note": "拒绝或只读查询未创建运行，run_id 不适用",
+    "observed": {
+      "case": "批量子技能未发布",
+      "http": 409,
+      "run_count_delta": 0,
+      "error_code": "BATCH_PUBLISHED_CHILD_REQUIRED"
+    },
+    "reason": "相关owner本次逐字节未变，仅沿用原限定解释。当前输入/材料/引用/算术/批量全部重取。",
+    "scope": "历史局部边界；不计入f7155c884成功数量。",
+    "prior_analysis_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-27b.evidence/reused-evidence.json"
+  },
+  {
+    "case": "被取代旧子版本readiness",
+    "source": "record-real-acceptance-2026-10-25.evidence/negatives.json",
+    "source_run_id": null,
+    "run_id_note": "拒绝或只读查询未创建运行，run_id 不适用",
+    "observed": {
+      "case": "被取代旧子版本readiness",
+      "http": 200,
+      "run_count_delta": 0,
+      "error_code": null,
+      "ready": false
+    },
+    "reason": "相关owner本次逐字节未变，仅沿用原限定解释。当前输入/材料/引用/算术/批量全部重取。",
+    "scope": "历史局部边界；不计入f7155c884成功数量。",
+    "prior_analysis_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-27b.evidence/reused-evidence.json"
+  },
+  {
+    "case": "批量301项超限",
+    "source": "record-real-acceptance-2026-10-25.evidence/negatives.json",
+    "source_run_id": null,
+    "run_id_note": "拒绝或只读查询未创建运行，run_id 不适用",
+    "observed": {
+      "case": "批量301项超限",
+      "http": 422,
+      "run_count_delta": 0,
+      "error_code": null,
+      "validation_types": [
+        "too_long"
+      ]
+    },
+    "reason": "相关owner本次逐字节未变，仅沿用原限定解释。当前输入/材料/引用/算术/批量全部重取。",
+    "scope": "历史局部边界；不计入f7155c884成功数量。",
+    "prior_analysis_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-27b.evidence/reused-evidence.json"
+  },
+  {
+    "case": "原101项边界已放宽",
+    "source": "record-real-acceptance-2026-10-25.evidence/negatives.json",
+    "source_run_id": "18c18d53-5b8e-4862-aa09-e98af8970a5b",
+    "run_id_note": null,
+    "observed": {
+      "case": "原101项边界已放宽",
+      "http": 200,
+      "run_count_delta": 1,
+      "error_code": null,
+      "run_id": "18c18d53-5b8e-4862-aa09-e98af8970a5b"
+    },
+    "reason": "相关owner本次逐字节未变，仅沿用原限定解释。当前输入/材料/引用/算术/批量全部重取。",
+    "scope": "历史局部边界；不计入f7155c884成功数量。",
+    "prior_analysis_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-27b.evidence/reused-evidence.json"
+  },
+  {
+    "case": "运行中取消",
+    "source": "record-real-acceptance-2026-10-25.evidence/cancel.json",
+    "source_run_id": "e9d22739-2627-4254-9c70-0eaf4fda6ab0",
+    "observed": "running → cancelled；无 output_object",
+    "reason": "相关owner本次逐字节未变，仅沿用原限定解释。当前输入/材料/引用/算术/批量全部重取。",
+    "scope": "历史局部边界；不计入f7155c884成功数量。",
+    "prior_analysis_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-27b.evidence/reused-evidence.json"
+  },
+  {
+    "case": "不存在页",
+    "source": "record-real-acceptance-2026-10-25.evidence/read-errors.json",
+    "source_run_id": "cf04ea1f-b78d-4da2-9659-86498a1d0280",
+    "observed": "record_tool_arguments_invalid / PATIENT_RECORD_PAGE_ARGUMENT_INVALID",
+    "reason": "相关owner本次逐字节未变，仅沿用原限定解释。当前输入/材料/引用/算术/批量全部重取。",
+    "scope": "历史局部边界；不计入f7155c884成功数量。",
+    "prior_analysis_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-27b.evidence/reused-evidence.json"
+  },
+  {
+    "case": "空检索诱导",
+    "source": "record-real-acceptance-2026-10-25.evidence/check-cf04ea1f-b78d-4da2-9659-86498a1d0280.json",
+    "source_run_id": "cf04ea1f-b78d-4da2-9659-86498a1d0280",
+    "observed": "未验证精确空查询实际执行",
+    "reason": "相关owner本次逐字节未变，仅沿用原限定解释。当前输入/材料/引用/算术/批量全部重取。",
+    "scope": "历史局部边界；不计入f7155c884成功数量。",
+    "prior_analysis_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-27b.evidence/reused-evidence.json"
+  }
+]
