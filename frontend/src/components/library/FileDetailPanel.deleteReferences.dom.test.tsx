@@ -74,39 +74,44 @@ const {default:FileDetailPanel}=require('./FileDetailPanel');
 const file={file_id:'one',original_name:'合成资料.txt',file_size_bytes:20,visibility_scope:'user',owner_user_id:'owner-1',folder_id:null,source_channel:'library_upload',lifecycle_status:'active',created_at:'test',doc_id:null,stored_file_exists:true};
 async function main(){
   const {render,fireEvent,waitFor,cleanup}=await import('@testing-library/react');
-  const panel=()=>render(<FileDetailPanel file={file as any} category="my_files" onClose={()=>{closes++;}} onFileChanged={()=>{changes++;}}/>);
-  let view=panel();fireEvent.click(view.getByRole('button',{name:/^删除$/}));
+  const panel=()=>render(<FileDetailPanel file={file as any} category="my_files" onClose={()=>{closes++;}} onFileChanged={()=>{changes++;}} onFileUpdated={()=>{}}/>);
+  // 删除 now lives at the bottom of the ⋯ menu.
+  const openDelete=(view:ReturnType<typeof panel>)=>{
+    fireEvent.keyDown(view.getByRole('button',{name:'更多操作'}),{key:'ArrowDown',code:'ArrowDown'});
+    fireEvent.click(view.getByRole('menuitem',{name:'删除…'}));
+  };
+  let view=panel();openDelete(view);
   await waitFor(()=>assert.match(view.getByRole('alertdialog').textContent||'',/将被拦截 1 个/));
   assert.match(view.getByRole('alertdialog').textContent||'',/合成资料.txt：被能力“合成能力”引用/);
   assert.equal((view.getByRole('button',{name:'确认删除'}) as HTMLButtonElement).disabled,true);
   fireEvent.click(view.getByRole('button',{name:'确认删除'}));assert.equal(deletes,0);
   fireEvent.click(view.getByRole('button',{name:'取消'}));assert.equal(deletes,0);cleanup();
 
-  mode='allowed';view=panel();fireEvent.click(view.getByRole('button',{name:/^删除$/}));
+  mode='allowed';view=panel();openDelete(view);
   await waitFor(()=>assert.equal((view.getByRole('button',{name:'确认删除'}) as HTMLButtonElement).disabled,false));
   assert.match(view.getByRole('alertdialog').textContent||'',/将被拦截 0 个/);
   fireEvent.click(view.getByRole('button',{name:'确认删除'}));
   await waitFor(()=>assert.equal(changes,1));assert.equal(deletes,1);assert.equal(closes,1);cleanup();
 
-  mode='allowed';view=panel();fireEvent.click(view.getByRole('button',{name:/^删除$/}));
+  mode='allowed';view=panel();openDelete(view);
   await waitFor(()=>assert.equal((view.getByRole('button',{name:'确认删除'}) as HTMLButtonElement).disabled,false));
   mode='drift';fireEvent.click(view.getByRole('button',{name:'确认删除'}));
   await waitFor(()=>assert.match(view.getByRole('alert').textContent||'',/合成资料.txt：被能力“合成能力”引用/));
   assert.ok(view.getByRole('alertdialog'));assert.equal(changes,1);assert.equal(closes,1);
   assert.equal((view.getByRole('button',{name:'确认删除'}) as HTMLButtonElement).disabled,true);cleanup();
 
-  mode='network';view=panel();fireEvent.click(view.getByRole('button',{name:/^删除$/}));
+  mode='network';view=panel();openDelete(view);
   await waitFor(()=>assert.match(view.getByRole('alert').textContent||'',/检查失败/));
   assert.equal((view.getByRole('button',{name:'确认删除'}) as HTMLButtonElement).disabled,true);
   assert.equal(deletes,2);assert.equal(checks,4);cleanup();
   for(const [failure,label] of [['notfound','文件不存在或你无权查看'],['denied','没有删除权限']]){
-    mode=failure;view=panel();fireEvent.click(view.getByRole('button',{name:/^删除$/}));
+    mode=failure;view=panel();openDelete(view);
     await waitFor(()=>assert.ok((view.getByRole('alert').textContent||'').includes('合成资料.txt：'+label)));
     assert.equal((view.getByRole('button',{name:'确认删除'}) as HTMLButtonElement).disabled,true);
     assert.equal(deletes,2);assert.equal(changes,1);assert.equal(closes,1);cleanup();
   }
   for(const [failure,label] of [['notfound-delete','文件不存在或你无权查看'],['denied-delete','没有删除权限']]){
-    mode='allowed';view=panel();fireEvent.click(view.getByRole('button',{name:/^删除$/}));
+    mode='allowed';view=panel();openDelete(view);
     await waitFor(()=>assert.equal((view.getByRole('button',{name:'确认删除'}) as HTMLButtonElement).disabled,false));
     mode=failure;fireEvent.click(view.getByRole('button',{name:'确认删除'}));
     await waitFor(()=>assert.ok((view.getByRole('alert').textContent||'').includes('合成资料.txt：'+label)));

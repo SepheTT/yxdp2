@@ -77,7 +77,7 @@ async function run() {
     <LibraryFilePreviewDialog open onOpenChange={onOpenChange} file={file} initialPage={3} />,
   );
   await waitFor(() => {
-    const dialog = view.getByTestId("library-file-preview-dialog");
+    const dialog = view.getByTestId("library-file-preview-dialog").querySelector("[data-page-number]")!;
     assert.equal(dialog.getAttribute("data-page-number"), "3");
     assert.equal(dialog.getAttribute("data-page-input"), "3");
   });
@@ -89,7 +89,7 @@ async function run() {
     <LibraryFilePreviewDialog open onOpenChange={onOpenChange} file={file} initialPage={5} />,
   );
   await waitFor(() => {
-    const dialog = view.getByTestId("library-file-preview-dialog");
+    const dialog = view.getByTestId("library-file-preview-dialog").querySelector("[data-page-number]")!;
     assert.equal(dialog.getAttribute("data-page-number"), "5");
     assert.equal(dialog.getAttribute("data-page-input"), "5");
   });

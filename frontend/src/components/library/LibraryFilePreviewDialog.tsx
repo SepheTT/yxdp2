@@ -26,6 +26,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { MarkdownRenderer } from "@/components/chat/MarkdownRenderer";
+import { cn } from "@/lib/utils";
 
 const MARKDOWN_EXTENSIONS = new Set([".md", ".markdown"]);
 
@@ -44,6 +45,18 @@ type LibraryFilePreviewDialogProps = {
   onOpenChange: (open: boolean) => void;
   file: LibraryFile | null;
   initialPage?: number;
+};
+
+type LibraryFilePreviewBodyProps = {
+  /** Loads and shows the file only while active (dialog open / drawer open). */
+  active: boolean;
+  file: LibraryFile | null;
+  initialPage?: number;
+  /** Bump to jump to `initialPage` again even when the page number is unchanged. */
+  jumpKey?: number;
+  className?: string;
+  /** Let the PDF frame fill the available height (identity drawer). */
+  fillHeight?: boolean;
 };
 
 const IMAGE_EXTENSIONS = new Set([
@@ -84,12 +97,18 @@ function getPreviewErrorMessage(error: unknown, fallback: string): string {
   return error instanceof Error ? error.message : fallback;
 }
 
-export function LibraryFilePreviewDialog({
-  open,
-  onOpenChange,
+/**
+ * The preview itself (toolbar + viewport), embeddable outside the dialog — the
+ * identity drawer shows it beside the fields so a cited page opens in place.
+ */
+export function LibraryFilePreviewBody({
+  active: open,
   file,
   initialPage,
-}: LibraryFilePreviewDialogProps) {
+  jumpKey = 0,
+  className,
+  fillHeight = false,
+}: LibraryFilePreviewBodyProps) {
   const [state, setState] = useState<PreviewState>("idle");
   const [errorText, setErrorText] = useState<string | null>(null);
   const [binaryUrl, setBinaryUrl] = useState<string | null>(null);
@@ -124,7 +143,7 @@ export function LibraryFilePreviewDialog({
     setPageNumber(initialPage ?? 1);
     setPageInput(String(initialPage ?? 1));
     setNumPages(null);
-  }, [file?.file_id, initialPage, open]);
+  }, [file?.file_id, initialPage, open, jumpKey]);
 
   useEffect(() => {
     setPageInput(String(pageNumber));
@@ -252,11 +271,178 @@ export function LibraryFilePreviewDialog({
   const title = file?.original_name || "文件预览";
 
   return (
+    <div
+      className={cn("flex min-h-0 flex-1 flex-col", className)}
+      data-page-number={pageNumber}
+      data-page-input={pageInput}
+    >
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-faint px-6 py-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge variant="outline">{previewKind === "unsupported" ? "下载查看" : "在线预览"}</Badge>
+          <Badge variant="outline">{formatBytes(file?.file_size_bytes)}</Badge>
+          {textPreview?.content_type ? <Badge variant="outline">{textPreview.content_type}</Badge> : null}
+          {previewKind === "pdf" ? <Badge variant="outline">PDF</Badge> : null}
+          {previewKind === "image" ? <Badge variant="outline">图片</Badge> : null}
+          {previewKind === "text" ? <Badge variant="outline">文本</Badge> : null}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {state === "ready" && previewKind === "pdf" ? (
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setPageNumber((value) => Math.max(1, value - 1))}
+                disabled={pageNumber <= 1}
+              >
+                上一页
+              </Button>
+              <span className="min-w-[88px] text-center text-xs text-muted-foreground">
+                第 {pageNumber} 页{numPages ? ` / ${numPages}` : ""}
+              </span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setPageNumber((value) => Math.min(numPages ?? value + 1, value + 1))}
+                disabled={numPages !== null && pageNumber >= numPages}
+              >
+                下一页
+              </Button>
+              <div className="flex items-center gap-2">
+                <Input
+                  inputMode="numeric"
+                  pattern="[0-9]*"
+                  value={pageInput}
+                  onChange={(event) => setPageInput(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault();
+                      handleJumpToPage();
+                    }
+                  }}
+                  className="h-9 w-20"
+                  aria-label="跳转页码"
+                />
+                <Button type="button" variant="outline" size="sm" onClick={handleJumpToPage}>
+                  跳转
+                </Button>
+              </div>
+            </>
+          ) : null}
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => void handleDownload()}
+            disabled={downloading || !sourceFileAvailable}
+          >
+            {downloading ? <Loader2 className="mr-2 size-4 animate-spin" /> : <Download className="mr-2 size-4" />}
+            下载原文件
+          </Button>
+        </div>
+      </div>
+
+      <div ref={viewportRef} className="min-h-0 flex-1 overflow-hidden px-6 py-4">
+        {state === "loading" || state === "idle" ? (
+          <div className="h-full space-y-4">
+            <Skeleton className="h-5 w-48" />
+            <Skeleton className="h-[calc(100%-2.25rem)] min-h-[360px] w-full rounded-xl" />
+          </div>
+        ) : null}
+
+        {state === "ready" && previewKind === "pdf" && binaryUrl ? (
+          <div className="h-full overflow-auto rounded-lg border border-faint bg-secondary/30">
+            <div className={fillHeight ? "flex h-full justify-center px-3 py-4" : "flex justify-center px-3 py-4"}>
+              <Suspense
+                fallback={
+                  <div className="flex h-full min-h-[360px] items-center justify-center text-sm text-muted-foreground">
+                    正在加载 PDF 组件…
+                  </div>
+                }
+              >
+                <PdfPageViewer
+                  url={binaryUrl}
+                  headers={{}}
+                  pageNumber={pageNumber}
+                  pageWidth={pageWidth}
+                  title={title}
+                  onDocumentLoadSuccess={handlePdfLoadSuccess}
+                  onDocumentLoadError={handlePdfLoadError}
+                  fillHeight={fillHeight}
+                />
+              </Suspense>
+            </div>
+          </div>
+        ) : null}
+
+        {state === "ready" && previewKind === "image" && binaryUrl ? (
+          <div className="flex h-full items-center justify-center overflow-auto rounded-lg bg-surface-raised p-4">
+            <img
+              src={binaryUrl}
+              alt={title}
+              className="max-h-full max-w-full rounded-md object-contain shadow-sm"
+            />
+          </div>
+        ) : null}
+
+        {state === "ready" && previewKind === "text" && textPreview ? (
+          <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-lg border border-faint bg-white">
+            {textPreview.truncated ? (
+              <div className="shrink-0 border-b border-faint bg-surface-raised px-4 py-2 text-xs text-muted-foreground">
+                文本较长，当前仅显示前 200 KB。
+              </div>
+            ) : null}
+            <div className="min-h-0 flex-1 overflow-auto p-4">
+              {isMarkdown ? (
+                <MarkdownRenderer
+                  content={textPreview.content}
+                  className="prose prose-sm max-w-none text-sm"
+                />
+              ) : (
+                <pre className="whitespace-pre-wrap break-words font-mono text-xs leading-6 text-foreground">
+                  {textPreview.content}
+                </pre>
+              )}
+            </div>
+          </div>
+        ) : null}
+
+        {state === "unsupported" ? (
+          <Alert>
+            <AlertCircle className="size-4" />
+            <AlertTitle>当前文件类型暂不支持在线预览</AlertTitle>
+            <AlertDescription>
+              可以继续使用上方的“下载原文件”按钮查看该文件。
+            </AlertDescription>
+          </Alert>
+        ) : null}
+
+        {state === "error" ? (
+          <Alert variant="destructive">
+            <AlertCircle className="size-4" />
+            <AlertTitle>预览加载失败</AlertTitle>
+            <AlertDescription>{errorText || "请稍后重试，或直接下载原文件查看。"}</AlertDescription>
+          </Alert>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+export function LibraryFilePreviewDialog({
+  open,
+  onOpenChange,
+  file,
+  initialPage,
+}: LibraryFilePreviewDialogProps) {
+  const previewKind = file ? inferPreviewKind(file.original_name) : "unsupported";
+  const title = file?.original_name || "文件预览";
+
+  return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         data-testid="library-file-preview-dialog"
-        data-page-number={pageNumber}
-        data-page-input={pageInput}
         className="!flex h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] !max-w-[calc(100vw-2rem)] flex-col gap-0 overflow-hidden p-0 sm:h-[min(820px,88vh)] sm:w-[96vw] sm:!max-w-[1200px]"
       >
         <div className="flex min-h-0 flex-1 flex-col">
@@ -271,156 +457,7 @@ export function LibraryFilePreviewDialog({
             </DialogTitle>
             <DialogDescription>资料库文件预览</DialogDescription>
           </DialogHeader>
-
-          <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-faint px-6 py-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge variant="outline">{previewKind === "unsupported" ? "下载查看" : "在线预览"}</Badge>
-              <Badge variant="outline">{formatBytes(file?.file_size_bytes)}</Badge>
-              {textPreview?.content_type ? <Badge variant="outline">{textPreview.content_type}</Badge> : null}
-              {previewKind === "pdf" ? <Badge variant="outline">PDF</Badge> : null}
-              {previewKind === "image" ? <Badge variant="outline">图片</Badge> : null}
-              {previewKind === "text" ? <Badge variant="outline">文本</Badge> : null}
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              {state === "ready" && previewKind === "pdf" ? (
-                <>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setPageNumber((value) => Math.max(1, value - 1))}
-                    disabled={pageNumber <= 1}
-                  >
-                    上一页
-                  </Button>
-                  <span className="min-w-[88px] text-center text-xs text-muted-foreground">
-                    第 {pageNumber} 页{numPages ? ` / ${numPages}` : ""}
-                  </span>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setPageNumber((value) => Math.min(numPages ?? value + 1, value + 1))}
-                    disabled={numPages !== null && pageNumber >= numPages}
-                  >
-                    下一页
-                  </Button>
-                  <div className="flex items-center gap-2">
-                    <Input
-                      inputMode="numeric"
-                      pattern="[0-9]*"
-                      value={pageInput}
-                      onChange={(event) => setPageInput(event.target.value)}
-                      onKeyDown={(event) => {
-                        if (event.key === "Enter") {
-                          event.preventDefault();
-                          handleJumpToPage();
-                        }
-                      }}
-                      className="h-9 w-20"
-                      aria-label="跳转页码"
-                    />
-                    <Button type="button" variant="outline" size="sm" onClick={handleJumpToPage}>
-                      跳转
-                    </Button>
-                  </div>
-                </>
-              ) : null}
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => void handleDownload()}
-                disabled={downloading || !sourceFileAvailable}
-              >
-                {downloading ? <Loader2 className="mr-2 size-4 animate-spin" /> : <Download className="mr-2 size-4" />}
-                下载原文件
-              </Button>
-            </div>
-          </div>
-
-          <div ref={viewportRef} className="min-h-0 flex-1 overflow-hidden px-6 py-4">
-            {state === "loading" || state === "idle" ? (
-              <div className="h-full space-y-4">
-                <Skeleton className="h-5 w-48" />
-                <Skeleton className="h-[calc(100%-2.25rem)] min-h-[360px] w-full rounded-xl" />
-              </div>
-            ) : null}
-
-            {state === "ready" && previewKind === "pdf" && binaryUrl ? (
-              <div className="h-full overflow-auto rounded-lg border border-faint bg-secondary/30">
-                <div className="flex justify-center px-3 py-4">
-                  <Suspense
-                    fallback={
-                      <div className="flex h-full min-h-[360px] items-center justify-center text-sm text-muted-foreground">
-                        正在加载 PDF 组件…
-                      </div>
-                    }
-                  >
-                    <PdfPageViewer
-                      url={binaryUrl}
-                      headers={{}}
-                      pageNumber={pageNumber}
-                      pageWidth={pageWidth}
-                      title={title}
-                      onDocumentLoadSuccess={handlePdfLoadSuccess}
-                      onDocumentLoadError={handlePdfLoadError}
-                    />
-                  </Suspense>
-                </div>
-              </div>
-            ) : null}
-
-            {state === "ready" && previewKind === "image" && binaryUrl ? (
-              <div className="flex h-full items-center justify-center overflow-auto rounded-lg bg-surface-raised p-4">
-                <img
-                  src={binaryUrl}
-                  alt={title}
-                  className="max-h-full max-w-full rounded-md object-contain shadow-sm"
-                />
-              </div>
-            ) : null}
-
-            {state === "ready" && previewKind === "text" && textPreview ? (
-              <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-lg border border-faint bg-white">
-                {textPreview.truncated ? (
-                  <div className="shrink-0 border-b border-faint bg-surface-raised px-4 py-2 text-xs text-muted-foreground">
-                    文本较长，当前仅显示前 200 KB。
-                  </div>
-                ) : null}
-                <div className="min-h-0 flex-1 overflow-auto p-4">
-                  {isMarkdown ? (
-                    <MarkdownRenderer
-                      content={textPreview.content}
-                      className="prose prose-sm max-w-none text-sm"
-                    />
-                  ) : (
-                    <pre className="whitespace-pre-wrap break-words font-mono text-xs leading-6 text-foreground">
-                      {textPreview.content}
-                    </pre>
-                  )}
-                </div>
-              </div>
-            ) : null}
-
-            {state === "unsupported" ? (
-              <Alert>
-                <AlertCircle className="size-4" />
-                <AlertTitle>当前文件类型暂不支持在线预览</AlertTitle>
-                <AlertDescription>
-                  可以继续使用上方的“下载原文件”按钮查看该文件。
-                </AlertDescription>
-              </Alert>
-            ) : null}
-
-            {state === "error" ? (
-              <Alert variant="destructive">
-                <AlertCircle className="size-4" />
-                <AlertTitle>预览加载失败</AlertTitle>
-                <AlertDescription>{errorText || "请稍后重试，或直接下载原文件查看。"}</AlertDescription>
-              </Alert>
-            ) : null}
-          </div>
+          <LibraryFilePreviewBody active={open} file={file} initialPage={initialPage} />
         </div>
       </DialogContent>
     </Dialog>

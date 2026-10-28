@@ -68,11 +68,17 @@ let referencesFailure = false;
 let currentRole = "admin";
 let parsedTableDetailMode: "empty" | "known_cell" | "unknown_dimensions" = "empty";
 const parsedContentUrls: string[] = [];
+let identityResponse: Record<string, unknown> = {};
+let identityRequests = 0;
 const askedFileIds: string[] = [];
 
 Object.defineProperty(globalThis, "fetch", {
   value: async (input: unknown) => {
     const url = String(input);
+    if (url.includes("/identity")) {
+      identityRequests += 1;
+      return { ok: true, status: 200, json: async () => ({ success: true, data: identityResponse, error: null }) } as unknown as Response;
+    }
     if (referencesFailure && url.includes("/references")) return { ok: false, status: 403, statusText: "Forbidden", json: async () => ({ detail: "FORBIDDEN" }) } as Response;
     if (url.includes("/parsed-content")) parsedContentUrls.push(url);
     const body = url.includes("/document-structure")
@@ -218,12 +224,24 @@ async function run() {
         category={category}
         onClose={() => {}}
         onFileChanged={() => {}}
+        onFileUpdated={() => {}}
         onAskDocument={(fileId) => askedFileIds.push(fileId)}
         documentKnowledgeProjection={projection as never}
       />,
     );
     await waitFor(() => assert.ok(view.container.querySelector(".file-detail-panel")));
     return view;
+  }
+
+  /** Download / 查看系统识别的内容 / 按目标整理 live in the ⋯ menu. */
+  function openMenu(view: Awaited<ReturnType<typeof mount>>) {
+    if (dom.window.document.querySelector('[role="menu"]')) return;
+    fireEvent.keyDown(view.getByRole("button", { name: "更多操作" }), { key: "ArrowDown", code: "ArrowDown" });
+  }
+  const isDisabled = (el: HTMLElement) => el.getAttribute("aria-disabled") === "true" || el.hasAttribute("data-disabled");
+  async function openMaintenance(view: Awaited<ReturnType<typeof mount>>) {
+    fireEvent.click(view.getByTestId("file-detail-maintenance-entry"));
+    return waitFor(() => view.getByTestId("file-maintenance-drawer"));
   }
 
   {
@@ -242,6 +260,8 @@ async function run() {
     assert.equal(view.queryByText("正在确认整理状态…"), null);
     referencesFailure = false;
     fireEvent.click(view.getByRole("button", { name: "重试" }));
+    await waitFor(() => assert.equal(view.queryByText(/加载整理状态失败/), null));
+    openMenu(view);
     await waitFor(() => assert.ok(view.getByTestId("document-knowledge-action")));
     assert.equal(view.queryByText(/加载整理状态失败/), null);
     cleanup();
@@ -281,21 +301,27 @@ async function run() {
         },
       },
     );
+    // One plain-word status card: exactly one 能否问答 answer, no second badge.
+    assert.equal(view.getAllByTestId("file-availability-badge").length, 1);
+    assert.equal(view.getByTestId("file-availability-badge").textContent, "可以问答 · 部分内容待核对");
+    assert.equal(view.getByTestId("file-detail-availability-summary").getAttribute("data-tone"), "warning");
+    assert.doesNotMatch(view.container.textContent || "", /原文问答：|整理结果：/);
+    assert.match(view.getByTestId("file-detail-qa-explanation").textContent || "", /部分内容（如表格）识别没把握/);
+    // Nothing organised yet: no 整理成果 row at all.
+    assert.equal(view.queryByTestId("file-detail-organization-result"), null);
+    assert.doesNotMatch(view.container.textContent || "", /整理成果/);
+    assert.equal(view.getByTestId("library-document-ask-primary").textContent?.includes("问原文"), true);
+    fireEvent.click(view.getByTestId("library-document-ask-primary"));
+    assert.deepEqual(askedFileIds.splice(0), ["file-1"]);
+
+    openMenu(view);
     await waitFor(() => assert.ok(view.getByTestId("document-parsed-content-action")));
     const contentButton = view.getByTestId("document-parsed-content-action");
-    assert.equal(contentButton.textContent?.replace(/\s+/g, ""), "查看解析内容");
+    assert.equal(contentButton.textContent?.replace(/\s+/g, ""), "查看系统识别的内容");
     assert.equal(view.queryByText("查看资料库索引切片"), null);
     assert.equal(view.queryByText("查看原文切片"), null);
     assert.equal(view.queryByText("查看文档知识"), null);
-    // One plain-word status, not a second badge repeating it.
-    assert.equal(view.getByTestId("file-availability-badge").textContent, "可以问答 · 部分内容待核对");
-    assert.equal(view.queryByTestId("file-detail-source-qa-badge"), null);
-    assert.match(view.getByTestId("file-detail-qa-explanation").textContent || "", /部分内容（如表格）识别没把握/);
-    assert.match(view.getByTestId("file-detail-organization-badge").textContent || "", /整理结果：未开始/);
-    assert.equal(view.getByTestId("library-document-ask-primary").textContent?.includes("问原文"), true);
     assert.ok(view.getByTestId("document-knowledge-new-target"));
-    fireEvent.click(view.getByTestId("library-document-ask-primary"));
-    assert.deepEqual(askedFileIds.splice(0), ["file-1"]);
 
     fireEvent.click(contentButton);
     await waitFor(() => assert.ok(view.getByTestId("document-parsed-content-drawer")));
@@ -345,6 +371,7 @@ async function run() {
     parsedTableDetailMode = "known_cell";
     parsedContentUrls.length = 0;
     const view = await mount(makeFile({ active_parse_run_id: "parse-1" }), READY_KNOWLEDGE);
+    openMenu(view);
     fireEvent.click(view.getByTestId("document-parsed-content-action"));
     await waitFor(() => assert.ok(view.getAllByText("1.1 用药原则").length >= 2));
     fireEvent.click(view.getByRole("tab", { name: "原文内容" }));
@@ -363,6 +390,7 @@ async function run() {
     parsedTableDetailMode = "unknown_dimensions";
     parsedContentUrls.length = 0;
     const view = await mount(makeFile({ active_parse_run_id: "parse-1" }), READY_KNOWLEDGE);
+    openMenu(view);
     fireEvent.click(view.getByTestId("document-parsed-content-action"));
     await waitFor(() => assert.ok(view.getAllByText("1.1 用药原则").length >= 2));
     fireEvent.click(view.getByRole("tab", { name: "原文内容" }));
@@ -383,10 +411,13 @@ async function run() {
       makeFile({ source_channel: "library_upload", doc_id: "kb-1", index_status: "success", is_searchable: true, document_source_qa_summary: { state: "available", limitations: [] } }),
       NO_KNOWLEDGE,
     );
-    const contentButton = view.getByTestId("document-parsed-content-action");
-    assert.ok(!contentButton.hasAttribute("disabled"));
-    assert.ok(view.getByTestId("document-index-diagnostics-action"));
     assert.ok(view.getByTestId("library-document-ask-primary"));
+    openMenu(view);
+    const contentButton = view.getByTestId("document-parsed-content-action");
+    assert.ok(!isDisabled(contentButton));
+    fireEvent.keyDown(contentButton, { key: "Escape", code: "Escape" });
+    const maintenance = await openMaintenance(view);
+    assert.ok(maintenance.querySelector('[data-testid="document-index-diagnostics-action"]'));
     assert.equal(view.queryByText("查看资料库索引切片"), null);
     assert.equal(view.queryByText("查看原文切片"), null);
     cleanup();
@@ -421,11 +452,14 @@ async function run() {
   // A file without a document or active parse cannot open an empty drawer.
   {
     const view = await mount(makeFile(), NO_KNOWLEDGE);
-    assert.ok(view.getByTestId("document-parsed-content-action").hasAttribute("disabled"));
     assert.equal(view.getByTestId("file-availability-badge").textContent, "只存档，不参与问答");
     assert.match(view.getByTestId("file-detail-tags").textContent || "", /仅自己可见/);
     assert.equal(view.queryByTestId("file-detail-source-tag"), null);
-    assert.match(view.container.textContent || "", /还没有可读取的活动解析版本/);
+    // Normal or archive-only: no extra explanation, no 需要注意 block.
+    assert.equal(view.queryByTestId("file-detail-qa-explanation"), null);
+    assert.equal(view.queryByTestId("file-detail-attention"), null);
+    openMenu(view);
+    assert.ok(isDisabled(view.getByTestId("document-parsed-content-action")));
     cleanup();
   }
 
@@ -433,10 +467,21 @@ async function run() {
   // a member still gets the unified content view when a generic doc exists.
   {
     currentRole = "member";
-    const view = await mount(makeFile({ source_channel: "library_upload", doc_id: "kb-1" }), NO_KNOWLEDGE);
-    assert.equal(view.queryByTestId("document-knowledge-section"), null);
-    assert.equal(view.queryByTestId("document-index-diagnostics-action"), null);
+    const view = await mount(
+      makeFile({ source_channel: "library_upload", doc_id: "kb-1", document_source_qa_summary: { state: "available", limitations: [] } }),
+      NO_KNOWLEDGE,
+    );
+    // Every role that can see the file can ask its 原文.
+    fireEvent.click(view.getByTestId("library-document-ask-primary"));
+    assert.deepEqual(askedFileIds.splice(0), ["file-1"]);
+    assert.equal(view.queryByTestId("file-detail-admin"), null);
+    assert.equal(view.queryByText(/管理（仅管理员可见）/), null);
+    openMenu(view);
     assert.ok(view.getByTestId("document-parsed-content-action"));
+    assert.equal(view.queryByTestId("document-knowledge-action"), null);
+    assert.equal(view.queryByTestId("document-knowledge-new-target"), null);
+    // Owner of the file: the edit group is offered.
+    assert.ok(view.getByRole("menuitem", { name: "重命名…" }));
     cleanup();
     currentRole = "admin";
   }
@@ -456,11 +501,103 @@ async function run() {
       }),
       NO_KNOWLEDGE,
     );
+    await openMaintenance(view);
     const summary = view.getByTestId("document-structure-summary");
     assert.match(summary.textContent || "", /8 个内容块 · 2 张表格 · 18 个单元格/);
     assert.match(summary.textContent || "", /1 张表格需要限制/);
     assert.doesNotMatch(summary.textContent || "", /LangExtract|AnyDoc|\bLEX\b|\bADX\b/i);
     cleanup();
+  }
+
+  // A real organisation result gets one 整理成果 row that opens it.
+  {
+    const target_summary = {
+      running_count: 0, prepared_count: 0, review_pending_count: 0, saved_count: 0,
+      stale_count: 0, failed_count: 0, target_count: 1, updated_since_current_count: 2,
+      latest_updated_at: null,
+    };
+    const view = await mount(
+      makeFile({ active_parse_run_id: "parse-1", document_knowledge_summary: { availability: "available", chat_status: "ready", document_id: "doc-1" } }),
+      READY_KNOWLEDGE,
+      "my_files",
+      {
+        projection_state: "ready", target_summary, source_task: null, latest_target_task: null, source_qa: null,
+        organization: { headline_state: "published_with_updates", current_version_id: "v1", target_summary },
+      },
+    );
+    await waitFor(() => assert.ok(view.getByTestId("file-detail-organization-result")));
+    assert.equal(view.getByTestId("file-detail-organization-result").textContent, "整理成果：已发布 · 有更新待合并");
+    cleanup();
+  }
+
+  // Identity facts: read once, summarised in 资料信息, flagged in 需要注意, and
+  // reachable from the admin rows with their current state.
+  {
+    const labelCard = {
+      schema_version: 1, source_snapshot: {}, proposed_changes: { doc_type: "drug_label", version_label: null, effective_date: null },
+      publication_year: null, publisher: null, authority_level: "unknown", applicable_departments: [], diseases: [], drugs: [],
+      product: { generic_name: "药片", dosage_form: "片", specifications: ["5mg"], manufacturer: "甲厂" }, issues: [], sections: [],
+    };
+    identityResponse = {
+      doc_id: "kb-label", revision: 3, state: "confirmed", source_snapshot: {}, card: labelCard, draft: null, formal: labelCard.proposed_changes,
+      confirmed_by: "admin", confirmed_at: "2026-10-01T00:00:00Z", document_family_key: "family", source_version_state: "superseded",
+      replaced_by_doc_id: "next", replacement_file_id: "next-file", replacement_target_doc_id: null, default_retrieval_excluded: true,
+      events: [], preferences: { revision: 0, products: {} },
+    };
+    identityRequests = 0;
+    const view = await mount(
+      makeFile({ source_channel: "library_upload", doc_id: "kb-label", doc_type: "drug_label", lifecycle_status: "archived" }),
+      NO_KNOWLEDGE,
+    );
+    await waitFor(() => assert.ok(view.getByTestId("file-detail-superseded")));
+    const attention = view.getByTestId("file-detail-attention").textContent || "";
+    assert.match(attention, /已被新版替代/);
+    assert.match(attention, /不参与默认检索/);
+    assert.match(attention, /已归档，不出现在默认列表/);
+    assert.ok(view.getByRole("button", { name: "恢复" }));
+    assert.equal(view.getByRole("link", { name: "查看新版" }).getAttribute("href"), "/library?file_id=next-file");
+    const info = view.getByTestId("file-detail-info").textContent || "";
+    assert.match(info, /通用名药片/);
+    assert.match(info, /剂型·规格片 · 5mg/);
+    assert.match(info, /生产厂家甲厂/);
+    assert.match(info, /所在目录未归类/);
+    assert.match(info, /上传我/);
+    assert.match(view.getByTestId("file-detail-identity-entry").textContent || "", /已确认/);
+    assert.match(view.getByTestId("file-detail-version-entry").textContent || "", /已被替代/);
+    assert.equal(identityRequests, 1, "identity is read once per file");
+    const maintenance = await openMaintenance(view);
+    assert.match(maintenance.textContent || "", /所有者编号/);
+    assert.doesNotMatch(maintenance.textContent || "", /\bsuccess\b|\bactive\b/);
+    cleanup();
+    identityResponse = {};
+  }
+
+  // A failed file the user may rebuild gets 重新处理 as its primary action.
+  {
+    currentRole = "member";
+    const view = await mount(
+      makeFile({ source_channel: "library_upload", doc_id: "kb-failed", availability_state: "failed", index_status: "failed", parse_status: "failed" }),
+      NO_KNOWLEDGE,
+    );
+    assert.equal(view.getByTestId("file-availability-badge").textContent, "处理失败");
+    assert.equal(view.getByTestId("file-detail-availability-summary").getAttribute("data-tone"), "danger");
+    assert.ok(view.getByTestId("file-detail-reprocess-primary"));
+    assert.equal(view.queryByTestId("library-document-ask-primary"), null);
+    cleanup();
+    currentRole = "admin";
+  }
+
+  // A viewer only gets the read-only menu group.
+  {
+    currentRole = "viewer";
+    const view = await mount(makeFile({ source_channel: "library_upload", doc_id: "kb-1" }), NO_KNOWLEDGE);
+    openMenu(view);
+    assert.ok(view.getByRole("menuitem", { name: "下载原文件" }));
+    for (const name of ["重命名…", "移动到…", "归档", "删除…"]) {
+      assert.equal(view.queryByRole("menuitem", { name }), null, name);
+    }
+    cleanup();
+    currentRole = "admin";
   }
 
   console.log("FileDetailPanel document-content DOM test: passed");

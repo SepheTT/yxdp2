@@ -382,7 +382,7 @@ test.describe("library content overlays", () => {
     await expect(duplicateDialog).not.toBeVisible();
 
     await selectLibraryRow(page, libraryFile.original_name);
-    await expect(page.getByText("引用统计")).toBeVisible();
+    await expect(page.getByText("资料信息")).toBeVisible();
     await page.getByRole("button", { name: /^预览$/ }).click();
     const previewDialog = page.getByTestId("library-file-preview-dialog");
     await expect(previewDialog.getByText("文本较长，当前仅显示前 200 KB。")).toBeVisible();
