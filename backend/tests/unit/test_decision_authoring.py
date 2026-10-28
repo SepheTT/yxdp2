@@ -75,7 +75,7 @@ class DecisionAuthoringTests(unittest.TestCase):
         pending=saved['form']['questions']
         self.assertTrue(any(q['id'].startswith('boundary_') for q in pending))
         self.assertTrue(any(q['id']=='missing_global_policy' for q in pending))
-        self.assertTrue(all(q['status']=='open' and q['quote'] and len(q['options'])>=2 for q in pending))
+        self.assertTrue(all(q['status']=='open' and len(q['options'])>=2 for q in pending))
         with self.connection() as conn:
             with self.assertRaises(forms.AuthoringFormError):
                 forms.confirm_decision(conn,form_draft_id=saved['form_draft_id'],expected_revision=1,rules_hash=saved['decision_hash'],user_id=self.user)
@@ -132,6 +132,35 @@ class DecisionAuthoringTests(unittest.TestCase):
             with self.assertRaises(forms.AuthoringFormError) as caught:
                 service.save(conn,form_draft_id=saved['form_draft_id'],expected_revision=3,decision=Decision.model_validate(after),questions=[],user_id=self.user)
             self.assertEqual(caught.exception.status_code,409)
+
+    def test_keeping_rules_answers_without_model_or_proposal(self):
+        saved=self.draft()['draft']
+        q=DecisionQuestion(id='keep',rule_id='conclusion',topic='score_thresholds',question='是否维持？',
+            quote='',options=['维持原样','另行说明'])
+        with self.connection() as conn:
+            saved=service.save(conn,form_draft_id=saved['form_draft_id'],expected_revision=1,
+                decision=Decision.model_validate(saved['form']['decision']),questions=[q],user_id=self.user)
+            with patch.object(service,'_call',side_effect=AssertionError('must not call model')):
+                result=service.answer(conn,form_draft_id=saved['form_draft_id'],expected_revision=2,
+                    question_id='keep',answer='维持原样',user_id=self.user)
+            self.assertEqual(result['status'],'applied')
+            self.assertEqual(result['draft']['form']['questions'][0]['status'],'answered')
+            self.assertEqual(result['draft']['decision_hash'],saved['decision_hash'])
+            self.assertNotIn('decision_proposal',result['draft']['assist'])
+
+    def test_unchanged_model_answer_is_saved_without_comparison(self):
+        saved=self.draft()['draft']
+        q=DecisionQuestion(id='confirm',rule_id='score',question='核对输入',quote='',options=['确认医院总分','另行说明'])
+        with self.connection() as conn:
+            saved=service.save(conn,form_draft_id=saved['form_draft_id'],expected_revision=1,
+                decision=Decision.model_validate(saved['form']['decision']),questions=[q],user_id=self.user)
+            result=service.answer(conn,form_draft_id=saved['form_draft_id'],expected_revision=2,
+                question_id='confirm',answer='确认医院总分',user_id=self.user,
+                llm_client=FakeClient(dict(node=saved['form']['decision']['inputs'][0])))
+            self.assertEqual(result['status'],'applied')
+            self.assertEqual(result['draft']['form']['questions'][0]['status'],'answered')
+            self.assertEqual(result['draft']['decision_hash'],saved['decision_hash'])
+            self.assertNotIn('decision_proposal',result['draft']['assist'])
 
     def test_blocking_question_disappears_only_when_its_cause_is_fixed(self):
         saved=self.draft(output=dict(decision=rules(True),questions=[]))['draft']

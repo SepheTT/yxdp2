@@ -32,6 +32,20 @@ def strict_error(value):
 
 
 class OutputNormalizationTests(unittest.TestCase):
+    def test_condition_option_values_normalize_only_when_unique_including_globals(self):
+        from app.schemas.decision_choice import canonical_choices
+        node=dict(id='purpose',label='评价用途',type='choice',options=[dict(id='in',label='引进',value='intro'),dict(id='out',label='调出',value='remove')])
+        condition=dict(op='eq',left=dict(ref='purpose'),right=dict(literal='intro'))
+        for raw,extras in [(dict(inputs=[node],checks=[dict(when=condition)]),[]),
+                           (dict(node=dict(when=condition)),[node])]:
+            result=canonical_choices(raw,extras)
+            parsed=result.get('node') or result['checks'][0]
+            self.assertEqual(parsed['when']['right']['literal'],'in')
+        raw=dict(inputs=[node],checks=[dict(when=dict(op='in',left=dict(ref='purpose'),right=dict(literal=['intro','out'])))])
+        self.assertEqual(canonical_choices(raw)['checks'][0]['when']['right']['literal'],['in','out'])
+        node['options'][1]['value']='intro'
+        self.assertEqual(canonical_choices(dict(inputs=[node],checks=[dict(when=condition)]))['checks'][0]['when']['right']['literal'],'intro')
+
     def test_compact_schema_and_expansion_across_all_three_entrypoints(self):
         from jsonschema import Draft202012Validator
         from app.services.decision_rules import validate, execute
@@ -126,7 +140,7 @@ class OutputNormalizationTests(unittest.TestCase):
             self.assertEqual(out['node']['basis']['author_text'], basis if isinstance(basis, str) else basis['author_text'])
             fake.call_structured_exact.assert_called_once()
 
-    def test_real_excerpt_546_errors_fixed_without_other_changes(self):
+    def test_real_excerpt_546_errors_fixed_with_option_identity_normalization(self):
         raw = sample(); original = deepcopy(raw)
         self.assertEqual(strict_error(raw).error_count(), 546)
         expected = deepcopy(raw)
@@ -138,6 +152,10 @@ class OutputNormalizationTests(unittest.TestCase):
         self.assertEqual(comparisons, 24)
         for node in expected['inputs']:
             node['missing'].pop('statuses')
+        option_ids={o['value']:o['id'] for n in expected['inputs'] if n['id']=='global_purpose' for o in n['options']}
+        for row in expected['conclusion']['rows']:
+            for c in row['when']['all']:
+                if c['left']['ref']=='global_purpose': c['right']['literal']=option_ids[c['right']['literal']]
         self.assertEqual(normalize_output(raw), expected)
         self.assertEqual(raw, original)
         self.assertEqual(normalize_output(expected), expected)
@@ -162,17 +180,17 @@ class OutputNormalizationTests(unittest.TestCase):
             facts = dict(global_purpose=purpose, global_total=score, global_has_alternative=alt)
             for before, after in zip(raw['conclusion']['rows'], fixed['conclusion']['rows']):
                 self.assertEqual(all(matches(c, facts, 'ref') for c in before['when']['all']),
-                                 all(matches(c, facts, 'left') for c in after['when']['all']))
+                                 all(matches(c, dict(facts,global_purpose=next(o['id'] for n in raw['inputs'] if n['id']=='global_purpose' for o in n['options'] if o['value']==purpose)), 'left') for c in after['when']['all']))
 
     def test_outline_part_and_change_share_the_same_pre_validation(self):
         raw = sample(); row = raw['conclusion']['rows'][0]
         part = dict(item_names=['示例'], inputs=raw['inputs'], subtotal=raw['total'],
                     checks=[dict(id='check', label='检查', when=row['when'])])
-        self.assertEqual(PartOutput.model_validate(part).checks[0].when,
-                         ChangeOutput.model_validate(dict(node=row)).node.when)
+        changed=normalize_output(dict(inputs=raw['inputs'],checks=[dict(id='check',when=row['when'])]))['checks'][0]['when']
+        self.assertEqual(PartOutput.model_validate(part).checks[0].when.model_dump(mode='json',by_alias=True), changed)
         self.assertEqual(ChangeOutput.model_validate(dict(node=raw['inputs'][0])).node.missing.action, 'unknown')
         self.assertEqual(OutlineOutput.model_validate(raw).conclusion.rows[0].when,
-                         ChangeOutput.model_validate(dict(node=row)).node.when)
+                         PartOutput.model_validate(part).checks[0].when)
         # Saved rules and API inputs still reject the raw shape.
         decision = dict(schema_version='decision/v1', title=raw['title'], inputs=raw['inputs'],
                         calculations=[raw['total']], conclusion=raw['conclusion'])

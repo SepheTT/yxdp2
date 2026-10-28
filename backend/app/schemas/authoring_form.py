@@ -89,7 +89,7 @@ class DecisionQuestion(BaseModel):
     related_rule_ids: list[str] = Field(default_factory=list, max_length=256)
     kind: Literal['business', 'missing', 'format'] = 'business'
     question: str = Field(strict=True, min_length=1, max_length=4000)
-    quote: str = Field(strict=True, min_length=1, max_length=4000)
+    quote: str = Field(default='', strict=True, max_length=4000)
     options: list[str] = Field(default_factory=list, max_length=30)
     status: Literal['open', 'answered', 'skipped'] = 'open'
     answer: str | None = Field(default=None, min_length=1, max_length=4000)

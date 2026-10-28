@@ -262,3 +262,64 @@ test('ratio trial submits both raw costs and displays the host calculation and f
   assert.equal(sent[2].calculations[0].op,'ratio');assert.equal(sent[3].lowest_cost.value,100);assert.equal(sent[3].drug_cost.value,200);
   assert.equal(calls.some(c=>c.name==='save'),false);
 });
+
+test('walkthrough chapters order material, scoring and subtotal and show sum and ratio descriptions',()=>{
+  const value=draft(false),r=(value.form as AbilityAuthoringFormInput).decision!;
+  r.inputs[0].group='有效性';r.calculations[0].group='有效性';
+  r.calculations[0].label='有效性小计';r.calculations.push({id:'formula',label:'费用得分',group:'有效性',op:'ratio',numerator:{ref:'score'},denominator:{literal:100},scale:3,max:3,unit:'分'});
+  render(<RulesView draft={value} disabled={false} dirty={false} shapeConfirmed onSaved={async()=>{}} onNext={()=>{}}/>);
+  fireEvent.click(screen.getByRole('button',{name:'有效性 展开'}));
+  const chapter=screen.getByRole('region',{name:'有效性'});
+  assert.deepEqual([...chapter.querySelectorAll('h4')].map(n=>n.textContent),['要核对的内容','怎么给分','小计']);
+  assert.match(chapter.textContent || '',/总分 ÷ 100 × 3，最高 3 分/);
+  assert.match(chapter.textContent || '',/由 总分 相加/);
+});
+test('walkthrough conclusion heading, legacy option values and equivalent rows are readable',()=>{
+  const value=draft(false),r=(value.form as AbilityAuthoringFormInput).decision!;
+  r.inputs.push({id:'purpose',label:'评价用途',type:'choice',options:[{id:'p1',label:'引进',value:'intro'},{id:'p2',label:'调出',value:'remove'}]});
+  r.conclusion.rows[0].label='引进';r.conclusion.rows[0].when={op:'eq',left:{ref:'purpose'},right:{literal:'intro'}};
+  render(<RulesView draft={value} disabled={false} dirty={false} shapeConfirmed onSaved={async()=>{}} onNext={()=>{}}/>);
+  fireEvent.click(screen.getByRole('button',{name:'最后怎样给建议 展开'}));
+  const chapter=screen.getByRole('region',{name:'最后怎样给建议'});
+  assert.equal(chapter.querySelectorAll('th')[1].textContent,'建议');
+  assert.equal(chapter.querySelector('tbody td')?.textContent,'引进');
+  assert.doesNotMatch(chapter.textContent || '',/intro|评价用途为引进/);
+});
+test('walkthrough missing author quote is omitted and inline editing shows both origins once per block',()=>{
+  const value=draft(),form=value.form as AbilityAuthoringFormInput,r=form.decision!;
+  form.questions![0].quote='编造的句子';
+  form.questions![0].rule_id='total';
+  r.calculations[0]={id:'total',label:'计分',group:'评分办法',op:'select',mode:'disjoint',basis:{quote:'标准规定70分',author_text:'本院按70分'},rows:[
+    {id:'compound1',label:'较高',value:5,when:{all:[{op:'gte',left:{ref:'score'},right:{literal:70}},{op:'lte',left:{ref:'score'},right:{literal:100}}]}},
+    {id:'compound2',label:'较低',value:0,when:{all:[{op:'lt',left:{ref:'score'},right:{literal:70}},{op:'gte',left:{ref:'score'},right:{literal:0}}]}}]};
+  render(<RulesView draft={value} disabled={false} dirty={false} shapeConfirmed onSaved={async()=>{}} onNext={()=>{}}/>);
+  fireEvent.click(screen.getByRole('button',{name:'去确认'}));
+  assert.equal(screen.queryByText(/你的原话：/),null);
+  fireEvent.click(screen.getByRole('button',{name:'修改'}));
+  assert.ok(screen.getByText('标准原文'));assert.ok(screen.getByText('你的原话'));
+  assert.ok(screen.getByText('标准规定70分'));assert.ok(screen.getByText('本院按70分'));
+  assert.equal(screen.getAllByText('多个条件可在下方用一句话说明改法。').length,1);
+  assert.equal(screen.queryByText(/这部分有多个条件，可在下方用一句话说明改法/),null);
+});
+test('walkthrough restored proposals show changed lines with highlights and collapse unchanged rows',async()=>{
+  const value=draft(false),r=(value.form as AbilityAuthoringFormInput).decision!;
+  value.assist={decision_proposal:{status:'done',revision:1,target_id:'score',instruction:'改为3分',decision:r,validation:{valid:true,errors:[],hints:[]},
+    before:['不变的行','得分：5分','删除的行'],after:['不变的行','得分：3分','新增的行'],affected_examples:null}};
+  render(<RulesView draft={value} disabled={false} dirty={false} shapeConfirmed onSaved={async()=>{}} onNext={()=>{}}/>);
+  const proposal=await screen.findByRole('region',{name:'助手建议这样改'});
+  const unchanged=screen.getByText('其他 1 行未变').closest('details');assert.equal(unchanged?.open,false);
+  assert.equal(proposal.querySelectorAll('mark').length,4);
+  assert.match(proposal.textContent || '',/删除的行/);assert.match(proposal.textContent || '',/新增的行/);
+  assert.equal([...proposal.querySelectorAll('p')].filter(n=>n.textContent==='不变的行').length,1);
+});
+test('walkthrough question waits explain model work and an applied answer has no comparison',async()=>{
+  const original=fakeApi.answerDecisionRule;let release!:()=>void;
+  fakeApi.answerDecisionRule=async(...args:any[])=>{await new Promise<void>(resolve=>{release=resolve;});return original(...args);};
+  try {
+    render(<Harness/>);fireEvent.click(screen.getByRole('button',{name:'去确认'}));
+    fireEvent.click(screen.getByLabelText('资料不足时待人工判断'));fireEvent.click(screen.getByRole('button',{name:'确定'}));
+    await screen.findByText('助手正在整理改法…');release();
+    await waitFor(()=>assert.ok(!screen.queryByText('助手正在整理改法…')));
+    assert.equal(screen.queryByRole('region',{name:'助手建议这样改'}),null);
+  } finally {fakeApi.answerDecisionRule=original;}
+});

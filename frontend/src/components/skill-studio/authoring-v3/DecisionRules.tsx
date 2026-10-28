@@ -9,7 +9,7 @@ import {answerDecisionRule, calculateDecisionRules, confirmDecisionRules, getDec
   ApiRequestError, type AbilityAuthoringFormInput, type AuthoringFormDraft, type DecisionCalculation, type DecisionCondition,
   type DecisionFact, type DecisionNode, type DecisionProposal, type DecisionQuestion, type DecisionRules as Rules} from '@/lib/api';
 import {formError} from './use-authoring-form';
-import {conditionText, findRule, replaceRule, ruleNodes, ruleSummary} from '@/components/decision-rules/presentation';
+import {conditionText, findRule, replaceRule, ruleNodes, ruleSummary, rowConditionText, authorSentence, proposalDiff, changedText} from '@/components/decision-rules/presentation';
 
 const CONFLICT='内容刚有修改，请按最新内容重新整理';
 export const decisionError=(error:unknown)=>error instanceof ApiRequestError && error.status===409?CONFLICT:formError(error);
@@ -17,7 +17,7 @@ const selectClass='rounded-md border bg-background px-2 py-2 text-sm';
 
 function SimpleCondition({value,rules,onChange,disabled,label}: {value:DecisionCondition;rules:Rules;onChange:(c:DecisionCondition)=>void;disabled:boolean;label:string}) {
   if(!('op' in value) || !('ref' in value.left) || !('literal' in value.right) || Array.isArray(value.right.literal))
-    return <p className="text-sm">{conditionText(value,rules)}。这部分有多个条件，可在下方用一句话说明改法。</p>;
+    return <p className="text-sm">{conditionText(value,rules)}</p>;
   const ref=value.left.ref, literal=value.right.literal;
   const input=findRule(rules,ref);
   const choices=input?.type==='boolean'?[{id:'true',label:'是'},{id:'false',label:'否'}]:input?.options;
@@ -25,7 +25,7 @@ function SimpleCondition({value,rules,onChange,disabled,label}: {value:DecisionC
     <select className={selectClass} aria-label={`${label}的条件`} disabled={disabled} value={value.op} onChange={e=>onChange({...value,op:e.target.value as typeof value.op})}>
       {(['eq','ne','lt','lte','gt','gte'] as const).map(op=><option key={op} value={op}>{ {eq:'为',ne:'不是',lt:'不足',lte:'不超过',gt:'超过',gte:'达到或超过'}[op]}</option>)}
     </select>
-    {choices?.length?<select className={selectClass} disabled={disabled} aria-label={`${label}的判断值`} value={String(literal)} onChange={e=>{
+    {choices?.length?<select className={selectClass} disabled={disabled} aria-label={`${label}的判断值`} value={String(choices.find(o=>o.id===literal)?.id || choices.find(o=>'value' in o && o.value===literal)?.id || literal)} onChange={e=>{
       const choice=choices.find(o=>String(o.id)===e.target.value);if(choice)onChange({...value,right:{literal:input?.type==='boolean'?choice.id==='true':choice.id}});
     }}>{choices.map(o=><option key={o.id} value={String(o.id)}>{o.label}</option>)}</select>:
       <Input className="w-36" disabled={disabled} type={typeof literal==='number'?'number':'text'} aria-label={`${label}的判断值`} value={String(literal)}
@@ -63,24 +63,34 @@ function NodeControls({node,rules,onChange,disabled}: {node:DecisionNode;rules:R
           onChange={e=>onChange({...node,missing:{...node.missing!,basis:{author_text:e.target.value}}})}/>
       </span>}
     </label>}
-    {node.rows && <div className="max-h-[55vh] overflow-auto rounded-md border"><table className="w-full text-left text-sm"><thead className="sticky top-0 bg-card"><tr><th className="p-2">什么情况</th><th className="p-2">评分办法</th></tr></thead>
+    {node.rows && <div className="max-h-[55vh] overflow-auto rounded-md border"><table className="w-full text-left text-sm"><thead className="sticky top-0 bg-card"><tr><th className="p-2">什么情况</th><th className="p-2">{node.id==='conclusion'?rules.conclusion.label || '建议':'评分办法'}</th></tr></thead>
       <tbody>{node.rows.map((row,i)=><tr key={row.id} className="border-t"><td className="p-2 align-top">{row.label}</td><td className="space-y-2 p-2"><NodeControls node={row} rules={rules} disabled={disabled}
         onChange={value=>onChange({...node,rows:node.rows?.map((r,index)=>index===i?value:r)})}/></td></tr>)}</tbody></table></div>}
   </div>;
 }
 
 function ProposalView({proposal,busy,onCancel,onAccept}: {proposal:DecisionProposal;busy:boolean;onCancel:()=>void;onAccept:()=>void}) {
+  const diff=proposalDiff(proposal.before,proposal.after);
+  function lineText(line:string,index:number,other:string[]) {
+    const parts=changedText(other[index] || '',line);
+    return <p key={index} className="text-sm">{parts.prefix}<mark>{parts.change}</mark>{parts.suffix}</p>;
+  }
   return <section aria-label="助手建议这样改" className="space-y-3 rounded-md border p-3"><h4 className="font-medium">助手建议这样改</h4>
-    <div className="grid gap-3 md:grid-cols-2">{([['原来',proposal.before],['改后',proposal.after]] as const).map(([label,lines])=><div key={label} className="rounded-md bg-secondary p-3"><b>{label}</b>{lines.map((line,i)=><p key={i} className="text-sm">{line}</p>)}</div>)}</div>
+    <div className="grid gap-3 md:grid-cols-2"><div className="rounded-md bg-secondary p-3"><b>原来</b>{diff.removed.map((line,i)=>lineText(line,i,diff.added))}</div>
+      <div className="rounded-md bg-secondary p-3"><b>改后</b>{diff.added.map((line,i)=>lineText(line,i,diff.removed))}</div></div>
+    {!!diff.removed.length && <p className="text-xs">{diff.added.length?'改动 / 删除':'删除'} {diff.removed.length} 行{diff.added.length?`，改动 / 新增 ${diff.added.length} 行`:''}</p>}
+    {!diff.removed.length && !!diff.added.length && <p className="text-xs">新增 {diff.added.length} 行</p>}
+    {!!diff.unchanged.length && <details><summary>其他 {diff.unchanged.length} 行未变</summary>{diff.unchanged.map((line,i)=><p key={i} className="text-sm">{line}</p>)}</details>}
     <p className="text-xs text-muted-foreground">{proposal.affected_examples===null?'对照例子影响数量暂不可得，请在试跑时核对。':`${proposal.affected_examples} 个对照例子的结果会变`}</p>
     <div className="flex justify-end gap-2"><Button variant="ghost" disabled={busy} onClick={onCancel}>取消建议</Button><Button disabled={busy} onClick={onAccept}>确认修改</Button></div>
   </section>;
 }
 
-function Question({question,busy,onAnswer,onSkip}: {question:DecisionQuestion;busy:boolean;onAnswer:(answer:string)=>void;onSkip:()=>void}) {
+function Question({question,authorText,busy,onAnswer,onSkip}: {question:DecisionQuestion;authorText:string;busy:boolean;onAnswer:(answer:string)=>void;onSkip:()=>void}) {
   const [selected,setSelected]=useState(''),[text,setText]=useState('');
+  const quote=authorSentence(question.quote,authorText);
   return <fieldset disabled={busy} className="space-y-2 rounded-md border border-warning-border bg-warning-bg p-3">
-    <legend className="px-1 text-sm font-medium">{question.question}</legend><p className="whitespace-pre-wrap text-sm">你的原话：“{question.quote}”</p>
+    <legend className="px-1 text-sm font-medium">{question.question}</legend>{quote && <p className="whitespace-pre-wrap text-sm">你的原话：“{quote}”</p>}
     {[...question.options,'都不对，我来说明'].map((option,i)=><label key={i} className="flex gap-2 text-sm"><input type="radio" name={`question-${question.id}`} checked={selected===option} onChange={()=>setSelected(option)}/>{option}</label>)}
     {selected==='都不对，我来说明' && <Textarea aria-label="说明本院口径" maxLength={4000} value={text} onChange={e=>setText(e.target.value)}/>}
     {question.status==='skipped' && <p className="text-xs">已先跳过，仍需要确认。</p>}
@@ -96,10 +106,13 @@ export function DecisionRules({draft,disabled,dirty,onSaved,onNext,shapeConfirme
   const [editing,setEditing]=useState<string|null>(null),[edited,setEdited]=useState<DecisionNode|null>(null);
   const prior=draft.assist?.decision_proposal;
   const [instruction,setInstruction]=useState(prior?.revision===draft.revision?prior.instruction:''),[busy,setBusy]=useState(false),[error,setError]=useState('');
+  const [organizing,setOrganizing]=useState(false);
   const [proposal,setProposal]=useState<DecisionProposal|null>(prior?.revision===draft.revision?prior:null);
   const identity=`${draft.form_draft_id}:${draft.revision}`;const current=useRef(identity);current.current=identity;
   const locked=disabled || dirty || busy;
-  const blocks=ruleNodes(rules), validation=draft.decision_validation;
+  const rank=(n:DecisionNode)=>rules.inputs.some(i=>i.id===n.id)?0:/小计$/.test(n.label)?2:1;
+  const blocks=ruleNodes(rules).sort((a,b)=>rank(a)-rank(b)), validation=draft.decision_validation;
+  const authorText=[form.name,form.purpose,form.checks,form.steps,form.notes,form.output,form.input,form.basis].filter(Boolean).join('\n');
   const technicalIssues=(validation?.errors || []).filter(i=>!['gap','overlap'].includes(i.code));
   function adjustmentText(issue:{code:string;id:string;message:string}) {const name=blocks.find(n=>contains(n,issue.id))?.label || '这部分评分办法';const words:Record<string,string>={type:'计分内容还没有整理好，请核对每种情况分别得多少分',reference:'用到了尚未列明的资料，请补充要核对的内容',state_type:'缺资料的判断还没有整理好，请核对要找的原始资料',unit:'分值或计量单位没有统一，请核对',default_type:'缺资料时采用的内容不在评分标准中，请调整',schema:'还有内容未填写完整，请核对',limit:'内容超过了当前可处理的范围，请按章节分开整理'};return words[issue.code]?`${name}：${words[issue.code]}。`:issue.message;}
   const localChanged=!!editing && !!edited && JSON.stringify(edited)!==JSON.stringify(findRule(rules,editing));
@@ -125,7 +138,7 @@ export function DecisionRules({draft,disabled,dirty,onSaved,onNext,shapeConfirme
   function goQuestion(q=pending[0]) {
     setSearch('');setFilter('all');const node=questionOwner(q) || blocks.find(n=>n.id==='conclusion');if(node)openNode(node);
   }
-  async function action(run:()=>Promise<void>) {if(locked)return;setBusy(true);setError('');try{await run();}catch(reason){setError(decisionError(reason));}finally{setBusy(false);}}
+  async function action(run:()=>Promise<void>) {if(locked)return;setBusy(true);setError('');try{await run();}catch(reason){setError(decisionError(reason));}finally{setBusy(false);setOrganizing(false);}}
   async function save(next:Rules, nextQuestions=questions, revision=draft.revision) {
     const value=await saveDecisionRules(draft.form_draft_id,revision,next,nextQuestions);
     await onSaved(value);setEditing(null);setEdited(null);setProposal(null);
@@ -137,12 +150,12 @@ export function DecisionRules({draft,disabled,dirty,onSaved,onNext,shapeConfirme
   });}
   function edit(node:DecisionNode) {setEditing(node.id);setEdited(structuredClone(node));setInstruction('');setProposal(null);openNode(node);}
   function propose() {if(!editing || !instruction.trim())return;const at=identity;void action(async()=>{
-    const value=await proposeDecisionChange(draft.form_draft_id,draft.revision,editing,instruction);
+    setOrganizing(true);const value=await proposeDecisionChange(draft.form_draft_id,draft.revision,editing,instruction);
     if(current.current!==at){setError(CONFLICT);return;}
     if(value.status==='done')setProposal(value);else setError(value.message || '这次没能整理出改法，你写的那句话仍保留在这里。');
   });}
   function answer(q:DecisionQuestion,text:string) {const at=identity;void action(async()=>{
-    const value=await answerDecisionRule(draft.form_draft_id,draft.revision,q.id,text);
+    setOrganizing(true);const value=await answerDecisionRule(draft.form_draft_id,draft.revision,q.id,text);
     if(current.current!==at){setError(CONFLICT);return;}
     if(value.status==='applied')await onSaved(value.draft);
     else if(value.status==='done'){setProposal(value);setInstruction(text);const owner=blocks.find(n=>contains(n,value.target_id));setEditing(owner?.id || value.target_id);setEdited(null);if(owner)openNode(owner);}
@@ -156,6 +169,7 @@ export function DecisionRules({draft,disabled,dirty,onSaved,onNext,shapeConfirme
       <div className="flex flex-wrap gap-2"><Input className="min-w-40 flex-1" placeholder="搜索规则，比如：安全性" aria-label="搜索规则" value={search} onChange={e=>setSearch(e.target.value)}/>
         <select className={selectClass} aria-label="筛选规则" value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">全部</option><option value="pending">只看待确认</option><option value="edited">只看我改过的</option></select></div>
     </div>
+    {organizing && <p role="status" className="text-sm">助手正在整理改法…</p>}
     {!!technicalIssues.length && <section className="space-y-2 rounded-md border p-3" aria-label="需要调整的地方"><p className="font-medium">需要调整的地方（{technicalIssues.length} 处）</p><p className="text-sm">这些评分办法还没有整理好，请调整后再试跑。</p>
       {technicalIssues.map((issue,i)=><div key={i} className="text-sm"><span>{adjustmentText(issue)}</span><Button variant="link" size="sm" onClick={()=>{setSearch('');setFilter('all');const node=blocks.find(n=>contains(n,issue.id)) || blocks.find(n=>n.id==='conclusion');if(node)edit(node);}}>调整这里</Button></div>)}
     </section>}
@@ -175,19 +189,24 @@ export function DecisionRules({draft,disabled,dirty,onSaved,onNext,shapeConfirme
           const related=questions.filter(item=>belongs(node,item) && questionOwner(item)?.id!==node.id && item.status!=='answered');
           const q=questions.filter(item=>questionOwner(item)?.id===node.id);
           const issues=[...(validation?.errors || []),...(validation?.hints || [])].filter(i=>contains(node,i.id));
-          return <Card key={node.id} id={`decision-${node.id}`} className="scroll-mt-32"><CardHeader className="pb-3"><div className="flex items-center justify-between gap-2"><CardTitle className="text-base">{node.label}</CardTitle>
+          const kind=rank(node), previous=visible[visible.indexOf(node)-1];
+          return <div key={node.id} className="space-y-2">{(!previous || rank(previous)!==kind) && <h4 className="text-sm font-medium">{kind===0?'要核对的内容':kind===2?'小计':'怎么给分'}</h4>}<Card id={`decision-${node.id}`} className="scroll-mt-32"><CardHeader className="pb-3"><div className="flex items-center justify-between gap-2"><CardTitle className="text-base">{node.label}</CardTitle>
             <Button size="sm" variant="outline" disabled={locked} onClick={()=>edit(node)}>修改</Button></div><p className="text-sm">{ruleSummary(node,rules)}</p></CardHeader>
             <CardContent className="space-y-3">
-              {node.rows && editing!==node.id && <div className="max-h-96 overflow-auto"><table className="w-full text-left text-sm"><thead className="sticky top-0 bg-card"><tr><th className="p-2">什么情况</th><th className="p-2">评分办法</th></tr></thead>
-                <tbody>{node.rows.map(row=><tr key={row.id} className="border-t"><td className="p-2">{row.label}：{conditionText(row.when,rules)}</td><td className="p-2">{row.value!==undefined?`${row.value} 分`:rules.conclusion.options.find(o=>o.id===row.result)?.label || ''}</td></tr>)}</tbody></table></div>}
+              {node.rows && editing!==node.id && <div className="max-h-96 overflow-auto"><table className="w-full text-left text-sm"><thead className="sticky top-0 bg-card"><tr><th className="p-2">什么情况</th><th className="p-2">{node.id==='conclusion'?rules.conclusion.label || '建议':'评分办法'}</th></tr></thead>
+                <tbody>{node.rows.map(row=><tr key={row.id} className="border-t"><td className="p-2">{rowConditionText(row,rules)}</td><td className="p-2">{row.value!==undefined?`${row.value} 分`:rules.conclusion.options.find(o=>o.id===row.result)?.label || ''}</td></tr>)}</tbody></table></div>}
               {issues.map((issue,i)=><div key={i} className="text-sm"><p>{validation?.errors.includes(issue) && !['gap','overlap'].includes(issue.code)?adjustmentText(issue):issue.message}</p>{validation?.errors.includes(issue) && <Button variant="link" size="sm" onClick={()=>edit(node)}>调整这里</Button>}</div>)}
               {related.map(item=><Button key={item.id} variant="link" onClick={()=>goQuestion(item)}>与{questionOwner(item)?.label}一起确认：{item.question}</Button>)}
-              {q.filter(item=>item.status!=='answered').slice(0,20).map(item=><Question key={`${item.id}:${item.status}`} question={item} busy={locked} onAnswer={text=>answer(item,text)}
+              {q.filter(item=>item.status!=='answered').slice(0,20).map(item=><Question key={`${item.id}:${item.status}`} question={item} authorText={authorText} busy={locked} onAnswer={text=>answer(item,text)}
                 onSkip={()=>void action(async()=>onSaved(await skipDecisionQuestion(draft.form_draft_id,draft.revision,item.id)))}/>)}
-              {q.filter(item=>item.status!=='answered').length>20 && <details><summary>其余 {q.filter(item=>item.status!=='answered').length-20} 处需要确认</summary>{q.filter(item=>item.status!=='answered').slice(20).map(item=><Question key={`${item.id}:${item.status}`} question={item} busy={locked} onAnswer={text=>answer(item,text)} onSkip={()=>void action(async()=>onSaved(await skipDecisionQuestion(draft.form_draft_id,draft.revision,item.id)))}/>)}</details>}
-              {editing===node.id && edited && <div className="grid gap-4 md:grid-cols-2"><aside className="rounded-md bg-secondary p-3 text-sm"><b>标准原文</b>
-                <p className="whitespace-pre-wrap">{node.basis?.quote || node.rows?.map(r=>r.basis?.quote).filter(Boolean).join('\n') || '这一部分没有单独摘录原文，请对照所选标准核对。'}</p></aside>
-                <NodeControls node={edited} rules={rules} disabled={locked} onChange={setEdited}/></div>}
+              {q.filter(item=>item.status!=='answered').length>20 && <details><summary>其余 {q.filter(item=>item.status!=='answered').length-20} 处需要确认</summary>{q.filter(item=>item.status!=='answered').slice(20).map(item=><Question key={`${item.id}:${item.status}`} question={item} authorText={authorText} busy={locked} onAnswer={text=>answer(item,text)} onSkip={()=>void action(async()=>onSaved(await skipDecisionQuestion(draft.form_draft_id,draft.revision,item.id)))}/>)}</details>}
+              {editing===node.id && edited && <div className="grid gap-4 md:grid-cols-2"><aside className="space-y-3 rounded-md bg-secondary p-3 text-sm">
+                {(['quote','author_text'] as const).map(key=>{
+                  const excerpts=[...new Set([node,...(node.rows || []),...(node.items || [])].map(r=>r.basis?.[key]).filter(Boolean))];
+                  return <div key={key}><b>{key==='quote'?'标准原文':'你的原话'}</b><p className="whitespace-pre-wrap">{excerpts.join('\n') || (key==='quote'?'这一部分没有单独摘录标准原文，请对照所选标准核对。':'这一部分没有单独摘录你的原话。')}</p></div>;
+                })}</aside><div className="space-y-3">
+                <p className="text-sm text-muted-foreground">多个条件可在下方用一句话说明改法。</p>
+                <NodeControls node={edited} rules={rules} disabled={locked} onChange={setEdited}/></div></div>}
               {editing===node.id && <div className="space-y-3"><label className="block text-sm">也可以用一句话说要怎么改<Textarea aria-label="一句话改规则" maxLength={4000} value={instruction} disabled={locked} onChange={e=>setInstruction(e.target.value)} placeholder="比如：找不到依据时不计分，待人工判断"/></label>
                 {localChanged && <p className="text-xs text-muted-foreground">请先保存上面的修改，再用一句话调整。</p>}
                 <Button variant="outline" disabled={locked || !instruction.trim() || localChanged} onClick={propose}>照这样改</Button>
@@ -196,7 +215,7 @@ export function DecisionRules({draft,disabled,dirty,onSaved,onNext,shapeConfirme
                   {edited && <Button disabled={locked} onClick={()=>void action(async()=>save(replaceRule(rules,node.id,edited)))}>保存修改</Button>}</div>
               </div>}
               {proposal && proposal.target_id!==editing && (contains(node,proposal.target_id)) && <ProposalView proposal={proposal} busy={locked} onCancel={()=>setProposal(null)} onAccept={acceptProposal}/>}
-            </CardContent></Card>;
+            </CardContent></Card></div>;
         })}</div>}
       </section>;
     })}

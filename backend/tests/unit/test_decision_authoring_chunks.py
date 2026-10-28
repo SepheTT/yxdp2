@@ -172,7 +172,7 @@ class ChunkDraftTests(unittest.TestCase):
         self.assertTrue(saved['decision_validation']['valid'])
         self.assertEqual([n['label'] for n in d['inputs']], ['甲条', '乙条'])
         section = next(n for n in d['calculations'] if n['id'] == 'a_subtotal')
-        self.assertEqual([t['ref'] for t in section['terms']], ['a_b1_s1_subtotal', 'a_b1_s2_subtotal'])
+        self.assertEqual([t['ref'] for t in section['terms']], ['a_b1_s1_score', 'a_b1_s2_score'])
         self.assertEqual([t['ref'] for t in d['calculations'][-1]['terms']], ['a_subtotal'])
         answer = service.execute(d, {n['id']: dict(status='value', value=True, sources=['test']) for n in d['inputs']})
         self.assertEqual(answer['calculations']['a_subtotal'], 2)
@@ -261,6 +261,82 @@ def sum_of_time(r):
 
 
 class ChunkContractTests(unittest.TestCase):
+    def test_assembly_groups_by_outline_flattens_transport_sums_and_recomputes_examples(self):
+        from app.schemas.decision import Decision
+        from app.services.decision_rules import execute
+        from app.services.decision_rules.common import data
+        from app.services.decision_runtime_service import recompute_example
+        o=outline();o['total']['max']=10
+        for section in o['sections']: section['max_score']=5
+        o['conclusion']['rows']=o['conclusion']['rows'][:1];o['conclusion']['rows'][0]['when']=dict(op='eq',left=dict(literal=True),right=dict(literal=True))
+        parts=chunks.plan_parts(o,STANDARD);results={}
+        for part in parts:
+            out=part_output(dict(part=part,standard_text=part['standard_text']))
+            out['subtotal'].update(init=2,terms=[dict(ref=part['prefix']+'score',weight=-1),dict(literal=1)])
+            out['questions']=[dict(id=part['prefix']+'q',rule_id=out['subtotal']['id'],
+                related_rule_ids=[out['subtotal']['id']],question='核对小计',quote='',options=['保持','修改'])]
+            out['inputs'][0]['group']='碎片分组'
+            out['checks']=[dict(id=part['prefix']+'check',label='检查',group='碎片分组',when=dict(op='eq',left=dict(ref=out['inputs'][0]['id']),right=dict(literal=True)))]
+            results[part['prefix']]=out
+        before=deepcopy(results)
+        raw,pending=chunks.assemble(o,parts,results);d=data(Decision.model_validate(raw))
+        self.assertEqual(results,before)
+        for part in parts:
+            section=next(s for s in o['sections'] if s['prefix']==part['section_prefix'])
+            self.assertEqual(next(n for n in d['inputs'] if n['id']==part['prefix']+'fact')['group'],section['name'])
+            self.assertEqual(next(n for n in d['calculations'] if n['id']==part['prefix']+'score')['group'],section['name'])
+            self.assertEqual(next(n for n in d['checks'] if n['id']==part['prefix']+'check')['group'],section['name'])
+            self.assertNotIn(part['prefix']+'subtotal',[n['id'] for n in d['calculations']])
+        self.assertEqual(pending[0]['rule_id'],'a_subtotal')
+        self.assertEqual(pending[0]['related_rule_ids'],['a_subtotal'])
+        facts={n['id']:dict(status='value',value=True,sources=[]) for n in d['inputs']}
+        result=execute(d,facts)
+        self.assertEqual(result['calculations']['a_subtotal'],2) # 2 - 1 + 1
+        self.assertEqual(result['calculations']['global_total'],4)
+        capped=deepcopy(d)
+        next(n for n in capped['calculations'] if n['id']=='a_subtotal')['max']=1
+        self.assertEqual(execute(capped,facts)['calculations']['a_subtotal'],1)
+        snapshot=dict(schema_version='decision_facts/v1',inputs=facts,input_signature=d['inputs'])
+        # Build the canonical signature with the same host owner as PR3.
+        from app.services.decision_runtime_service import input_signature
+        old_inputs=[deepcopy(n) for part in parts for n in results[part['prefix']]['inputs']]
+        snapshot['input_signature']=input_signature(dict(d,inputs=old_inputs))
+        recalc=recompute_example(snapshot,d)
+        self.assertEqual(recalc['status'],'recomputed')
+        self.assertEqual(recalc['result']['calculations'],result['calculations'])
+
+    def test_chunk_initial_amounts_keep_decimal_precision_when_flattened(self):
+        from app.services.decision_rules import execute
+        o=outline();o['sections'][0]['items']+=o['sections'][1]['items'];o['sections']=o['sections'][:1]
+        o['sections'][0]['max_score']=5;o['total']['max']=5
+        parts=chunks.split_part(chunks.plan_parts(o,STANDARD)[0],STANDARD)
+        results={}
+        for part,initial in zip(parts,[0.1,0.2]):
+            out=part_output(dict(part=part,standard_text=part['standard_text']))
+            out['subtotal']['init']=initial;out['questions']=[];results[part['prefix']]=out
+        d,_=chunks.assemble(o,parts,results)
+        facts={n['id']:dict(status='value',value=True) for n in d['inputs']}
+        self.assertEqual(execute(d,facts)['calculations']['a_subtotal'],2.3)
+        self.assertEqual([t['literal'] for t in next(n for n in d['calculations'] if n['id']=='a_subtotal')['terms'] if 'literal' in t],[0.1,0.2])
+
+    def test_chunk_names_and_internal_dependencies_never_enter_author_rules(self):
+        o=outline();o['sections'][0]['items']*=4
+        parts=chunks.plan_parts(o,STANDARD)
+        self.assertTrue(all('（' not in p['name'] for p in parts))
+        part=parts[-1];out=part_output(dict(part=part,standard_text=part['standard_text']))
+        out['calculations'][0]['rows'][0]['when']['left']['ref']=out['subtotal']['id']
+        with self.assertRaisesRegex(ValueError,'不能依赖分块小计'):
+            chunks.check_part(out,part)
+
+    def test_transport_clamps_removed_only_when_proven_redundant(self):
+        part=chunks.plan_parts(outline(),STANDARD)[0]
+        out=part_output(dict(part=part,standard_text=part['standard_text']))
+        out['subtotal'].update(min=0,max=1)
+        self.assertNotIn('max',chunks.plain_subtotal(out))
+        out['subtotal']['max']=0
+        with self.assertRaisesRegex(ValueError,'有效上下限'):
+            chunks.plain_subtotal(out)
+
     def test_attribute_quotes_standard_author_and_fabricated(self):
         for quote, expected in [('标准原话', dict(quote='标准原话')),
                                 ('本院按2分', dict(author_text='本院按2分'))]:

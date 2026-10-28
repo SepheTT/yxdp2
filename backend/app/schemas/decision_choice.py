@@ -23,7 +23,8 @@ def canonical_choices(value, extra_inputs=()):
     """
     value = deepcopy(value)
     inputs = {}
-    for node in list(extra_inputs) + value.get('inputs', []):
+    root = value.get('decision', value)
+    for node in list(extra_inputs) + root.get('inputs', []):
         inputs[node['id']] = node
         for child in node.get('items', []):
             inputs[node['id'] + '.' + child['id']] = child
@@ -48,7 +49,7 @@ def canonical_choices(value, extra_inputs=()):
         for key in ('inputs', 'items', 'calculations', 'checks', 'manual', 'rows', 'all', 'any'):
             for child in node.get(key, []):
                 walk(child)
-        for key in ('when', 'where', 'not', 'subtotal', 'total', 'conclusion'):
+        for key in ('when', 'where', 'not', 'subtotal', 'total', 'conclusion', 'decision', 'node'):
             walk(node.get(key))
     walk(value)
     return value

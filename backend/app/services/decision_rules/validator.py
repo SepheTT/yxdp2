@@ -249,7 +249,7 @@ def validate(decision):
     if not errors:
         for table in [c for c in d['calculations'] if c['op'] == 'select'] + [dict(d['conclusion'], id='conclusion')]:
             _prove_table(table, lookup, nodes, issue)
-    issue('author_meaning_unproved', 'decision', '未能证明：规则是否忠实于原文、出处是否真实、资料提取是否准确，仍需作者核对', hint=True)
+    issue('author_meaning_unproved', 'decision', '请对照原文核对每条规则；平台只能检查规则本身有没有重叠或遗漏。', hint=True)
     return dict(valid=not errors, errors=errors, hints=hints)
 
 

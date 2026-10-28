@@ -32,20 +32,25 @@ export function conditionText(c: Condition | undefined, rules: DecisionRules): s
     return conditionText({op:reverse[c.op] || c.op, left:c.right, right:c.left}, rules);
   }
   const left = operandText(c.left, rules);
-  if ('literal' in c.right && typeof c.right.literal === 'boolean' && ['eq', 'ne'].includes(c.op)) {
+  const ref = 'ref' in c.left ? ruleIndex(rules)[c.left.ref] : undefined;
+  if (ref?.type!=='choice' && 'literal' in c.right && typeof c.right.literal === 'boolean' && ['eq', 'ne'].includes(c.op)) {
     const yes = c.op === 'eq' ? c.right.literal : !c.right.literal;
     return yes ? left.replace(/是否/, '') : `没有${left.replace(/是否|有/, '')}`;
   }
-  const ref = 'ref' in c.left ? ruleIndex(rules)[c.left.ref] : undefined;
-  const option = ref?.options?.find(o => o.id === ('literal' in c.right ? c.right.literal : undefined));
   const right = c.op === 'in' && 'literal' in c.right && Array.isArray(c.right.literal)
-    ? c.right.literal.map(v => inputValueText(ref, v)).join('、') : option?.label || operandText(c.right, rules);
+    ? c.right.literal.map(v => inputValueText(ref, v)).join('、') : 'literal' in c.right ? inputValueText(ref, c.right.literal) : operandText(c.right, rules);
   const unit = ref?.unit ? ` ${unitText(ref.unit)}` : '';
   const text: Record<string, string> = {eq: `${left}为${right}${unit}`, ne: `${left}不是${right}${unit}`, gte: `${left} ${right}${unit}及以上`, gt: `${left}超过 ${right}${unit}`, lt: `${left}不足 ${right}${unit}`, lte: `${left} ${right}${unit}及以下`, in: `${left}属于${right}`};
+  if (['eq','ne'].includes(c.op) && ['是','否'].includes(right)) {
+    const yes=(c.op==='eq')===(right==='是');
+    return yes ? left.replace(/^是否/, '') : `不是${left.replace(/^是否/, '')}`;
+  }
   return text[c.op] || left;
 }
 export function inputValueText(node: RuleNode | undefined, value: unknown): string {
-  return node?.options?.find(o => o.id === value)?.label || valueText(value);
+  const byId=node?.options?.find(o => o.id === value);
+  const byValue=node?.options?.filter(o => o.value !== undefined && typeof o.value === typeof value && o.value === value);
+  return byId?.label || (byValue?.length===1 ? byValue[0].label : valueText(value));
 }
 export function missingText(node: RuleNode): string {
   const m = node.missing;
@@ -56,6 +61,12 @@ export function calculationText(n: RuleNode, rules: DecisionRules): string {
   if (n.op === 'ratio') return `${operandText(n.numerator!, rules)} ÷ ${operandText(n.denominator!, rules)} × ${n.scale ?? 1}${n.max != null ? `，最高 ${n.max} ${unitText(n.unit)}` : ''}${n.min != null ? `，最低 ${n.min} ${unitText(n.unit)}` : ''}${n.round != null ? `，先截取上下限，再四舍五入保留 ${n.round} 位小数` : ''}`;
   if (n.op === 'elapsed') return `从${operandText(n.from!, rules)}到${operandText(n.to!, rules)}，按${{hours:'小时', minutes:'分钟', days:'天'}[n.unit || ''] || n.unit}计算相隔时间`;
   if (n.op === 'count') return `统计${n.of ? operandText({ref:n.of}, rules) : (n.refs || []).map(ref => operandText({ref}, rules)).join('、')}${n.where ? `中${conditionText(n.where, rules)}` : ''}的次数`;
+  if (n.op==='sum' && !(n.init ?? 0) && n.terms?.every(t=>(t.weight ?? 1)===1)) {
+    const derived=simpleSumMaximum(n,rules);
+    const maximum=n.max ?? (derived===undefined?undefined:Math.max(derived,n.min ?? -Infinity));
+    const terms=n.terms.map(t=>t.ref?operandText({ref:t.ref},rules):String(t.literal)).join('、');
+    return `由 ${terms} 相加${maximum!=null?`，最高 ${maximum} ${unitText(n.unit) || '分'}`:''}${n.min!=null?`，最低 ${n.min} ${unitText(n.unit) || '分'}`:''}`;
+  }
   const terms = (n.terms || []).map(t => {
     const weight = t.weight ?? 1;
     const amount = t.ref ? operandText({ref:t.ref}, rules) : String(t.literal);
@@ -64,6 +75,20 @@ export function calculationText(n: RuleNode, rules: DecisionRules): string {
   return `从 ${n.init || 0} ${unitText(n.unit)}开始，${terms.join('，')}${n.max != null ? `；${/扣/.test(n.label) ? '每类最多扣' : '最高得'} ${n.max} ${unitText(n.unit)}` : ''}${n.min != null ? `；最低 ${n.min} ${unitText(n.unit)}` : ''}`;
 
 }
+function simpleSumMaximum(n:RuleNode,rules:DecisionRules):number | undefined {
+  const index=ruleIndex(rules), seen=new Set<string>();
+  let total=0;
+  for(const t of n.terms || []) {
+    if(t.literal!==undefined){total+=t.literal;continue;}
+    if(!t.ref || seen.has(t.ref))return;
+    seen.add(t.ref);const node=index[t.ref.replace(/\.value$/,'')];
+    const values=t.ref.endsWith('.value')?node?.options?.map(o=>o.value):node?.op==='select'?node.rows?.map(r=>r.value):undefined;
+    if(!values?.length || values.some(v=>typeof v!=='number'))return;
+    total+=Math.max(...values as number[]);
+  }
+  return total;
+}
+
 export function ratioTraceText(t: {numerator?: number | null; denominator?: number | null; scale?: number; raw_result?: number | null; clipped_result?: number | null; result?: unknown; reasons?: string[]}, unit?: string | null): string {
   const value = (v: unknown) => v == null ? '待人工判断' : String(v);
   return `本次代入：${value(t.numerator)} ÷ ${value(t.denominator)} × ${t.scale ?? 1}；计算值 ${value(t.raw_result)}；截取后 ${value(t.clipped_result)}；最终 ${value(t.result)} ${unitText(unit)}${t.reasons?.length ? `；${t.reasons.join('；')}` : ''}`;
@@ -139,8 +164,50 @@ export function ruleSummary(node: AuthorNode, rules: AuthorRules): string {
   if(node.instruction)return node.instruction;
   if(node.rows)return node.rows.slice(0,4).map(n=>n.label).join(' · ')+(node.rows.length>4?`等 ${node.rows.length} 种情况`:'');
   if(node.op==='ratio')return calculationText(node,rules);
-  if(node.op==='sum')return `${node.label}${node.max!==undefined?`，最高 ${node.max} 分`:''}${node.min!==undefined?`，最低 ${node.min} 分`:''}`;
+  if(node.op==='sum')return calculationText(node,rules);
   if(node.op==='elapsed')return `${node.from?operandText(node.from,rules):''}到${node.to?operandText(node.to,rules):''}，按${{minutes:'分钟',hours:'小时',days:'天'}[node.unit as 'hours'] || '实际时间'}计算`;
   if(node.op==='count')return '按已核对的资料统计次数';
   return node.reason || node.label;
+}
+
+export function rowConditionText(row: AuthorNode, rules: AuthorRules): string {
+  const text=conditionText(row.when,rules), label=row.label.trim();
+  const flat=(v:string)=>v.replace(/[\s，,：:。；;]/g,'');
+  if(!text || flat(label)===flat(text))return label || text;
+  const c=row.when;
+  if(c && 'op' in c && c.op==='eq') {
+    const ref='ref' in c.left?c.left.ref:'ref' in c.right?c.right.ref:undefined;
+    const literal='literal' in c.right?c.right.literal:'literal' in c.left?c.left.literal:undefined;
+    if(ref && flat(label)===flat(inputValueText(ruleIndex(rules)[ref],literal)))return label;
+    if(typeof literal==='boolean' && (literal?['是','有','符合']:['否','没有','不符合']).includes(label))return label;
+  }
+  return `${label}：${text}`;
+}
+
+export function authorSentence(quote:string | undefined, authorText:string):string {
+  if(!quote || quote.replace(/\s/g,'').length>400)return '';
+  const flat=quote.replace(/\s/g,'');
+  return authorText.split(/(?<=[。！？!?；;])|\n/).find(s=>s.length<=400 && s.replace(/\s/g,'').includes(flat))?.trim() || '';
+}
+
+/** LCS keeps repeated and reordered lines accurate; no rule evaluation here. */
+export function proposalDiff(before:string[], after:string[]) {
+  const dp=Array.from({length:before.length+1},()=>new Uint32Array(after.length+1));
+  for(let i=before.length-1;i>=0;i--)for(let j=after.length-1;j>=0;j--)
+    dp[i][j]=before[i]===after[j]?dp[i+1][j+1]+1:Math.max(dp[i+1][j],dp[i][j+1]);
+  const removed:string[]=[], added:string[]=[], unchanged:string[]=[];
+  let i=0,j=0;
+  while(i<before.length || j<after.length) {
+    if(i<before.length && j<after.length && before[i]===after[j]){unchanged.push(before[i++]);j++;}
+    else if(i<before.length && (j===after.length || dp[i+1][j]>=dp[i][j+1]))removed.push(before[i++]);
+    else added.push(after[j++]);
+  }
+  return {removed,added,unchanged};
+}
+
+export function changedText(oldText:string,newText:string) {
+  let start=0,end=0;
+  while(start<oldText.length && start<newText.length && oldText[start]===newText[start])start++;
+  while(end<oldText.length-start && end<newText.length-start && oldText.at(-1-end)===newText.at(-1-end))end++;
+  return {prefix:newText.slice(0,start),change:newText.slice(start,newText.length-end),suffix:end?newText.slice(-end):''};
 }

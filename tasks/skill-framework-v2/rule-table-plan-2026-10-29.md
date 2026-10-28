@@ -645,3 +645,41 @@ PYTHONPATH=backend PYTHONPYCACHEPREFIX=/private/tmp/decision-pycache \
 - 前端 `npm run test:authoring-forms` **285 项通过，0跳过**；`npm run test:result-visibility` **182 项通过，0跳过**。新增4项覆盖共享大白话、两个原始费用试算提交、宿主得分与公式展示、结果代入/截取/双出处与零分母原因；试算 DOM 使用 fake API，不能代替后端计算验证。
 - `npx tsc --noEmit --incremental false`、`git diff --check` 通过。后端使用主工作区虚拟环境、本 worktree 的 `PYTHONPATH`、`/private/tmp/ratio-pycache` 与独立 `decision_ratio_test` 数据库，沿用既有测试隔离；只用合成材料和 fake 模型，无真实模型调用。
 - **Now**：上述通用运算与自动测试完成。**Later**：用真实标准重起草及浏览器/真实材料端到端验收；本次未宣称真实模型效果或临床标准验证。**Not needed**：任意公式、脚本执行、单位自动换算、新服务、大型评测、生产数据改写或部署。未读取/打印 `.env`，未改变全局模型路由，未使用 MiniMax-M2.7，未 commit/push/merge。
+
+
+## 走查修复（第③步）
+
+### 目标、证据与范围
+
+- 基于 `origin/main` 的 `8f29c8c8a`，工作分支 `fix/decision-authoring-ux`。只修复普通药师走查列出的11项创建体验问题；不创建或接线具体业务 skill，不改模型路由、全局测试入口、数据库结构或现有真实草稿。
+- 以只读事务核对本地草稿 `e5d4b1e5-d186-42ea-ac4f-a3f587d4cf27` 的 `form_json.decision/questions`：52个输入、36个计算，确有节点无章节分组、分块小计名称外露和整段作者描述回退。其经济性问题来自 ratio 上线前的已保存草稿；本次不改写历史问题和规则。
+- 因果链：拼装未继承大纲章节且保留传输小计 → 类型回退分组和分块痕迹；概要不读算式、选项只按id查找、行名重复拼接 → 规则难读；所有业务回答进入改写、全文对照、失配引文回退 → 无效等待与大段重复。
+
+### 逐项实现与退场
+
+1. 宿主以大纲 `section.name` 覆盖每部分 inputs/calculations/checks 的 group；章节内按“要核对的内容 → 怎么给分 → 小计”展示。
+2. 章节小计直接相加各条目 terms；保留权重、固定初始量与章节上限，删除最终规则中的分块小计，不生成带“（i/n）”的部分名称。条目/选项/章节/总分id保留；问题的分块小计锚点映射到章节小计。分块上下限仅在现行范围推导能证明冗余时去掉；有效限制要求模型放到对应实际得分计算，不能静默丢失。固定初始量作为 literal 项合入，避免宿主浮点相加改变分值。
+3. 求和/比例概要复用共享 `calculationText`；明确操作数、系数、上下限，直接选项取分相加可显示已知最高分。
+4. 创建页结论表（含编辑状态）右列显示结论label/“建议”；展示优先按id、其次按唯一value查选项中文。起草规范化复用 `canonical_choices`，覆盖大纲、部分与局部修改已知输入；同分或同value的歧义不猜选项。
+5. 行名与条件或选项原文等价时只显示一次；“X为否”改用选项原文或“不是X”。后端对照的条件行同样去重。
+6. 已提供的“维持原样”等明确确认、经现规则核实一致的“统一使用60/70分界”，直接保存问题答案，不调用模型。其他回答仍生成可确认改法；规范化后的模型结果完全相同时直接结题，不保存假对照。局部改写保留原章节group。前端等待期间显示“助手正在整理改法…”。
+7. 对照按条件行组织并做序列差异，只展示改动/新增/删除，突出变化片段；未变内容折叠为“其他N行未变”。引文变化也进入对照，避免来源改动被误当无变化。
+8. 问题引文只展示在作者描述中能定位的一句；定位不到或仅有过长整段时不显示。“quote”允许为空，不再回退整段作者描述。前端对已保存旧问题同样核对，真实草稿不改写。
+9. 原处编辑左侧同时展示“标准原文”和“你的原话”，汇集节点及其行/子字段依据并去重；多条件说明只在编辑区块顶部出现一次。
+10. 原文核对提示改为：“请对照原文核对每条规则；平台只能检查规则本身有没有重叠或遗漏。”
+11. outline/part 强调比例优先使用ratio，修正条件示例里的选项value引用；用提示词内实际ratio示例验证100÷200×3=1.5，不再要求作者先算比值。
+
+### 改动文件
+
+- 后端：`schemas/{authoring_form,decision_authoring_normalization,decision_choice}.py`；`services/{decision_authoring_chunks,decision_authoring_service}.py`；`services/decision_rules/validator.py`；`llm/prompts/decision_authoring/{outline,part}.md`。
+- 前端：`components/decision-rules/presentation.ts`；`components/skill-studio/authoring-v3/DecisionRules.tsx`。
+- 回归：`backend/tests/unit/test_decision_authoring{,_chunks,_normalization,_repair}.py`；`frontend/src/components/decision-rules/presentation.test.ts`；`frontend/src/components/skill-studio/authoring-v3/DecisionRules.dom.test.tsx`；本计划追加说明。
+
+### 验证与边界
+
+- 后端运行 `test_decision_authoring*`、`test_decision_results`、`test_decision_runtime`，并覆盖 `test_decision_rules`、`test_decision_rules_lifecycle{,_pg}`、`test_decision_trial_authoring`。使用本worktree源码、主工作区venv、独立 `decision_authoring_ux_test` 数据库与既有测试隔离；fake模型，无真实模型请求。新增回归覆盖章节/小计/权重/例子重算、选项身份、无变化回答、引文缺省、提示词ratio与大白话提示。
+- 前端运行 `npm run test:authoring-forms`、`npm run test:result-visibility`、`npx tsc --noEmit --incremental false`。DOM使用fake API，后端另行验证真实计算与隔离库保存；不把DOM或冻结回放称为真实浏览器/真实模型验收。
+- Now：本次11项修复和上述回归。Later：按新代码重新起草并以普通作者做浏览器验收；原有草稿的分组/分块节点/过时经济性问题不会被本次代码自动迁移。Not needed：全局模型策略、新服务、大型评测、运行时协议扩展、真实数据改写、部署。
+- 未读取/打印 `.env`，未使用禁用模型，未commit/push/merge。
+
+最终自动验证：后端上述10个模块共 **188项通过**；`test:authoring-forms` **290项通过、0跳过**；`test:result-visibility` **186项通过、0跳过**；`npx tsc --noEmit --incremental false` 与 `git diff --check` 通过。真实草稿decision/questions前后两次只读比对一致。尚未做本分支的真实浏览器或真实模型重新起草验收。

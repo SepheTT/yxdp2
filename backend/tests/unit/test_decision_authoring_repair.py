@@ -136,7 +136,9 @@ class FrozenReplayTests(TestCase):
         f=json.loads(FIXTURE.read_text());before=deepcopy(f)
         original,_=chunks.assemble(f['original']['outline'],f['parts'],f['original']['results'])
         digest=hashlib.sha256(json.dumps(original,sort_keys=True,ensure_ascii=False,separators=(',',':')).encode()).hexdigest()
-        self.assertEqual(digest,f['assembled_canonical_sha256'])
+        # Assembly now removes redundant chunk nodes and stamps original chapters.
+        self.assertEqual(digest,'07ccc044fabdf34f8a1f4026f9cafd1c2ab58fa2d78987f5abe2b5e73bf61a42')
+        self.assertNotEqual(digest,f['assembled_canonical_sha256'])
         class ReplayClient:
             def __init__(self,original,rewritten):self.values=[original,rewritten];self.contexts=[]
             def call_structured_exact(inner,**kwargs):
@@ -178,3 +180,57 @@ class FrozenReplayTests(TestCase):
         self.assertIsNone(out);self.assertEqual(fake.call_structured_exact.call_count,3)
         self.assertIsNotNone(error)
         self.assertLessEqual(len(fake.call_structured_exact.call_args.kwargs['context']['previous_format_error'].splitlines()),6)
+
+class WalkthroughTests(TestCase):
+    def test_author_quotes_are_located_sentences_or_empty(self):
+        author='评分共100分。正好70分按强推荐；不足70分另议。'
+        self.assertEqual(service.author_sentence('70分按强推荐',author),'正好70分按强推荐；')
+        self.assertEqual(service.author_sentence('没有提供的话',author),'')
+        rules=Decision.model_validate(same_score_rules())
+        q=dict(id='quote',rule_id='evidence',question='采用哪种口径？',quote='不在作者描述中',options=['现行口径','另行说明'])
+        questions,_=service.finish_questions(rules,[q],AuthoringFormInput(name='合成评分',checks=author))
+        self.assertEqual(next(q for q in questions if q.id=='quote').quote,'')
+
+    def test_offered_threshold_confirmation_requires_same_existing_thresholds(self):
+        from app.schemas.authoring_form import DecisionQuestion
+        rules=same_score_rules()
+        rules['conclusion']['rows'][0]['when']=dict(op='gte',left=dict(ref='score'),right=dict(literal=70))
+        rules['conclusion']['rows'][1]['when']=dict(op='gte',left=dict(ref='score'),right=dict(literal=60))
+        q=DecisionQuestion(id='threshold',rule_id='conclusion',topic='score_thresholds',question='统一吗？',
+            options=['统一使用60/70分界','不同用途不同分界'])
+        self.assertTrue(service.unchanged_answer(q,'统一使用60/70分界',rules))
+        rules['conclusion']['rows'][1]['when']['right']['literal']=65
+        self.assertFalse(service.unchanged_answer(q,'统一使用60/70分界',rules))
+        self.assertFalse(service.unchanged_answer(q,'维持原样',rules))
+        rules['inputs'].append(dict(id='purpose',type='choice',options=[dict(id='intro',label='引进'),dict(id='remove',label='调出')]))
+        for row, value, purpose in zip(rules['conclusion']['rows'], [60,70], ['intro','remove']):
+            row['when']=dict(all=[dict(op='eq',left=dict(ref='purpose'),right=dict(literal=purpose)),
+                dict(op='gte',left=dict(ref='score'),right=dict(literal=value))])
+        self.assertFalse(service.unchanged_answer(q,'统一使用60/70分界',rules)) # each purpose currently differs
+
+
+    def test_prompt_ratio_examples_are_executable_and_do_not_request_manual_division(self):
+        import re
+        for name in ('outline','part'):
+            prompt=(service.PROMPTS/(name+'.md')).read_text()
+            examples=[json.loads(line[line.index('{'):line.rindex('}')+1]) for line in prompt.splitlines()
+                if '最小例：最低治疗费用' in line]
+            self.assertEqual(len(examples),1)
+            example=examples[0]
+            self.assertEqual(example['op'],'ratio')
+            self.assertEqual((example['scale'],example['max']),(3,3))
+            # A minimal current rule exercises the prompt's actual operands/limits.
+            d=same_score_rules();d['inputs']=[dict(id=k,label=k,instruction='核对费用',type='number',unit='元') for k in (example['numerator'],example['denominator'])]
+            d['calculations']=[dict(example,basis=dict(quote=example['basis']),numerator=dict(ref=example['numerator']),denominator=dict(ref=example['denominator']))]
+            d['conclusion']['rows']=[dict(id='always',label='建议',when=dict(op='eq',left=dict(literal=True),right=dict(literal=True)),result='yes')]
+            result=execute(d,{example['numerator']:dict(status='value',value=100),example['denominator']:dict(status='value',value=200)})
+            self.assertEqual(result['calculations'][example['id']],1.5)
+            self.assertIn('不得产生“当前规则格式不支持自动除法”',prompt)
+
+    def test_validator_author_notice_uses_plain_language(self):
+        rules=same_score_rules()
+        rules['inputs'].append(dict(id='company',label='生产企业状况',type='boolean'))
+        self.assertEqual(service.describe_condition(dict(op='eq',left=dict(ref='company'),right=dict(literal=False)),data(Decision.model_validate(dict(rules,inputs=[dict(n,instruction='核对') for n in rules['inputs']])))), '不是生产企业状况')
+        report=validate(same_score_rules())
+        self.assertEqual(next(h['message'] for h in report['hints'] if h['code']=='author_meaning_unproved'),
+            '请对照原文核对每条规则；平台只能检查规则本身有没有重叠或遗漏。')
