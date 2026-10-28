@@ -81,6 +81,18 @@ test('old results only replace header; unknown publication number hides technica
  assert.match(screen.getByRole('link',{name:'用这份材料再跑一次'}).getAttribute('href')||'',/file_id=file-1/);
 });
 
+test('table rerun link carries source run, original file and exact capability version', async()=>{
+ author=result();rows=batchRows();batch={kind:'user_table_review/v1',owner_user_id:'owner',status:'success',counts:{total:3},items:[]};
+ detail={...run(),result_view:null,material_encounter_id:null,material_record_version_id:null,material_file_id:'file-1',analysis_result:{table_review_summary:batch}};
+ render(<SkillRunDetailPage runId="r"/>);
+ const link=await screen.findByRole('link',{name:'用这份材料再跑一次'});
+ const url=new URL(link.getAttribute('href')!,'http://localhost');
+ assert.equal(url.pathname,'/skills/single/run');
+ assert.equal(url.searchParams.get('skill_version_id'),'v3');
+ assert.equal(url.searchParams.get('file_id'),'file-1');
+ assert.equal(url.searchParams.get('from_run'),'r');
+});
+
 test('one attention box deduplicates exact text while keeping coverage, per-problem manual reasons, unverified and edits',()=>{
  render(<AuthorResult runId="r" view={result()}/>);
  const box=screen.getByRole('region',{name:'需要你看一下的'});

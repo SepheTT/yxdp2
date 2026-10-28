@@ -18,6 +18,7 @@ export function runAgainHref(detail: SkillRunDetail): string | null {
     query.set('record_version_id', detail.material_record_version_id);
   }
   if (!detail.material_encounter_id && detail.material_file_id) query.set('file_id', detail.material_file_id);
+  if (batchResultKind(detail) === 'table') query.set('from_run', detail.run_id);
   // Text or multiple files have no round-trip selection contract.
   return `/skills/${encodeURIComponent(skill)}/run${query.size ? `?${query}` : ''}`;
 }
