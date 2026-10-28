@@ -169,11 +169,12 @@ class TableRowAccumulator:
         self.reference_tools_called = set()
         self.reference_tools_hit = set()
         self.reference_tools_unverified = {}
-        self.item_correction_pending = set()
+        self.item_correction_pending = {}
         # Bound by the runtime for item ledgers: one fresh-context consistency review.
         self.reviewer, self.review_rules, self.reviewed = None, '', False
         self.warnings = []
-        self.item_corrected = set()
+        # Each (object, check, gap) can be offered once, including gaps found later.
+        self.item_correction_offered = set()
         self.item_correction_counts = {}
         self.item_revalidate = None
         self.table = None
@@ -315,9 +316,7 @@ class TableRowAccumulator:
             item.setdefault('proposed_conclusion', item['conclusion'])
             item.update(conclusion_code='manual_required', evidence_floor_verdict='需人工')
             record.update(gap_reasons=list(item['gap_reasons']), review_reasons=list(item['review_reasons']), verdict='需人工')
-            if key not in self.item_corrected:
-                self.item_correction_pending.add(key)
-                self._count_item_correction(key, ['rule_inconsistent'])
+            self._offer_item_correction(key, ['rule_inconsistent'])
         self.steps.append(step)
 
     def items_remaining(self):
@@ -707,12 +706,12 @@ class TableRowAccumulator:
         self.item_revalidate = lambda: revalidate(record_input.conn, record_input.context)
 
     def item_correction_rows(self):
-        from app.services.check_items_contract import LABELS, CORRECTABLE_ITEM_GAPS, CITATION_CORRECTION_REASONS
+        from app.services.check_items_contract import LABELS, CITATION_CORRECTION_REASONS
         from app.services.evidence_floor_service import ITEM_REASONS
         rows = []
         for o,c in sorted(self.item_correction_pending):
             item = self.item_rows[o,c]
-            codes = [g for g in item['gap_reasons'] if g in CORRECTABLE_ITEM_GAPS]
+            codes = list(self.item_correction_pending[o,c])
             gaps = [dict(code=g, reason=ITEM_REASONS[g]) for g in codes]
             for gap in gaps:
                 if gap['code'] == 'citation_rejected':
@@ -732,8 +731,20 @@ class TableRowAccumulator:
             rows.append(dict(object_id=o, check_id=c, code=codes[0], gap_codes=codes, gaps=gaps,
                 expected_prefix='【'+LABELS[item.get('proposed_conclusion_code',item['conclusion_code'])]+'】',
                 reason=item['reason'],
-                fix='按上述缺口补读并引用对应对象/资料原文后重交，或改判需人工并说明缺口；reason须以所选结论对应中文标签开头。仅可纠正一次，重新提交完整cells与basis，全部依据重新核验；仅提交收尾禁止补读，只能引用此前实际交付原文。start_row使用next_start_row，其他已保存项不可改写。'))
+                fix='按上述缺口补读并引用对应对象/资料原文后重交，或改判需人工并说明缺口；reason须以所选结论对应中文标签开头。每项每种缺口仅提供一次纠正，重新提交完整cells与basis，全部依据重新核验；仅提交收尾禁止补读，只能引用此前实际交付原文。start_row使用next_start_row，其他已保存项不可改写。'))
         return rows
+
+    def _offer_item_correction(self, key, gaps):
+        from app.services.check_items_contract import CORRECTABLE_ITEM_GAPS
+        offered = []
+        for gap in gaps:
+            identity = (*key, gap)
+            if gap in CORRECTABLE_ITEM_GAPS and identity not in self.item_correction_offered:
+                self.item_correction_offered.add(identity)
+                offered.append(gap)
+        if offered:
+            self.item_correction_pending.setdefault(key, []).extend(offered)
+            self._count_item_correction(key, offered)
 
     def _count_item_correction(self, key, gaps, *, corrected=None):
         for gap in gaps:
@@ -748,7 +759,7 @@ class TableRowAccumulator:
                        if corrected is not None else {})))
 
     def _append_items(self, args):
-        from app.services.check_items_contract import COLUMNS, CODES, CORRECTABLE_ITEM_GAPS, digest, validate_snapshot, ItemIdentityError, resolve_item_basis, literal_gaps, reason_object_claims, observed_reference_checks
+        from app.services.check_items_contract import COLUMNS, CODES, digest, validate_snapshot, ItemIdentityError, resolve_item_basis, literal_gaps, reason_object_claims, observed_reference_checks
         from app.services.evidence_floor_service import qualify_item
         if self.item_snapshot is None:
             raise ItemIdentityError('check_items_snapshot_missing')
@@ -882,19 +893,13 @@ class TableRowAccumulator:
                             reference_tools_hit=self.reference_tools_hit)
                     item,finding = qualify_item(draft,checks[key[1]],basis,bad,gaps,scope_gaps)
                     if correcting:
-                        self.item_correction_pending.remove(key)
-                        self.item_corrected.add(key)
-                        offered = [g for g in previous['gap_reasons'] if g in CORRECTABLE_ITEM_GAPS]
+                        offered = self.item_correction_pending.pop(key)
                         item['submission_correction'] = dict(previous_submission=previous, attempts=1,
                             gap_codes=offered, cleared_gap_codes=[g for g in offered if g not in item['gap_reasons']])
                         if 'conclusion_reason_inconsistent' in offered:
                             item['reason_correction'] = deepcopy(item['submission_correction'])
                         self._count_item_correction(key, offered, corrected=item)
-                    elif key not in self.item_corrected:
-                        offered = [g for g in item['gap_reasons'] if g in CORRECTABLE_ITEM_GAPS]
-                        if offered:
-                            self.item_correction_pending.add(key)
-                            self._count_item_correction(key, offered)
+                    self._offer_item_correction(key, item['gap_reasons'])
                     self.item_rows[key],self.item_findings[key],self.item_digests[key] = item,finding,row_digest
                     self.submitted_refs.update(b['source_ref'] for b in basis)
                     accepted.append(dict(object_id=key[0],check_id=key[1]))
