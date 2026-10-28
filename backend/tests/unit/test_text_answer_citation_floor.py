@@ -32,7 +32,8 @@ class TextAnswerCitationFloorTests(unittest.TestCase):
         floor = result['trace']['evidence_floor']
         self.assertTrue(floor['needs_manual'])
         self.assertEqual(result['verification_status'], 'needs_manual')
-        self.assertIn('答案没有给出可核对的资料原文', result['output'])
+        self.assertEqual(result['output'], FIXTURE['after']['output'])
+        self.assertIn('答案没有给出可核对的资料原文', str(floor['manual_review']))
         self.assertEqual(floor['findings'][0]['basis'], [])
 
     def test_captured_before_answer_preserves_verified_finding(self):
@@ -148,7 +149,8 @@ class TextAnswerCitationFloorTests(unittest.TestCase):
                                          max_steps=20)
         self.assertEqual(starts, 0)
         self.assertTrue(result['trace']['evidence_floor']['needs_manual'])
-        self.assertIn('【需人工】', result['output'])
+        self.assertNotIn('【需人工】', result['output'])
+        self.assertTrue(result['trace']['evidence_floor']['manual_review']['items'])
         self.assertNotIn('[[source:', result['output'])
 
     def test_runtime_verbatim_answer_is_verified_without_files(self):

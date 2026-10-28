@@ -13,8 +13,9 @@ class SummaryConsistency(unittest.TestCase):
         for item in ('2. 相互作用：需人工核实，资料未提及。', '2. 剂量：不合理，无依据。'):
             text = '总体结论：合理\n1. 结论：合理，原剂量80mg。\n' + item
             result = floor.audit_evidence_floor(text, records={'rows':[{'row':1,'fields':{'剂量':'80mg'}}]})
-            self.assertTrue(result['output'].startswith('总体结论：需人工'))
-            self.assertIn('平台按逐项结果', result['output'])
+            self.assertEqual(result['output'], text)
+            self.assertEqual(result['findings'][0]['business_verdict'], '需人工')
+            self.assertTrue(result['manual_review']['items'])
             self.assertTrue(result['needs_manual'])
 
     def test_supported_negative_and_positive_with_markdown(self):
@@ -27,7 +28,9 @@ class SummaryConsistency(unittest.TestCase):
     def test_original_reproduction_with_positive_conclusion_then_manual_prose(self):
         text = '总体结论：合理\n检查项1：每日剂量\n- 结论：合理\n- 理由：原剂量80mg。\n检查项2：相互作用\n- 结论：合理\n- 关于同用药：资料未提及，需人工核实。'
         result = floor.audit_evidence_floor(text, records={'rows':[{'row':1,'fields':{'剂量':'80mg'}}]})
-        self.assertTrue(result['output'].startswith('总体结论：需人工'))
+        self.assertEqual(result['output'], text)
+        self.assertEqual(result['findings'][0]['business_verdict'], '需人工')
+        self.assertTrue(result['manual_review']['items'])
 
     def test_quote_and_negated_negative_do_not_become_item_verdict(self):
         records = {'rows':[{'row':1,'fields':{'剂量':'80mg'}}]}

@@ -63,7 +63,7 @@ class AuthorShape(BaseModel):
     conclusion: ShapeConclusion | None = None
     fields: list[ShapeField] = Field(default_factory=list, max_length=20)
     sections: list[ShapeSection] = Field(default_factory=list, max_length=20)
-    show: Literal['problems_only', 'all'] = 'problems_only'
+    show: Literal['problems_only', 'all'] = Field(default_factory=lambda data: 'all' if data.get('kind') == 'sections' else 'problems_only')
 
     @model_validator(mode='after')
     def check(self):

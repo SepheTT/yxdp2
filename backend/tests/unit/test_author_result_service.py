@@ -39,6 +39,26 @@ def reply(args):
 
 
 class ShapeTests(unittest.TestCase):
+    def test_new_sections_default_all_row_default_unchanged(self):
+        shape = AuthorShape.model_validate(dict(kind='sections', sections=[dict(key='s1', title='评价')]))
+        self.assertEqual(shape.show, 'all')
+        self.assertNotIn('只写记录里判为问题提示', svc.platform_rules(shape))
+        self.assertEqual(AuthorShape.model_validate(ROW).show, 'problems_only')
+        self.assertIn('只写记录里判为问题提示', svc.platform_rules(AuthorShape.model_validate(ROW)))
+
+    def test_saved_sections_and_confirmations_keep_old_show_and_hash(self):
+        raw = dict(kind='sections', sections=[dict(key='s1', title='评价')], show='problems_only')
+        shape = AuthorShape.model_validate(raw)
+        confirmation = dict(shape_hash=shape_hash(shape), output_hash=output_hash('报告'))
+        for value in (raw, {k: v for k, v in raw.items() if k != 'show'}):
+            form = AuthoringFormInput(author_shape=value, author_shape_confirmation=confirmation, output='报告')
+            restored = AuthoringFormInput.model_validate(form.model_dump())
+            self.assertIsNotNone(confirmed_shape(restored.author_shape, restored.author_shape_confirmation, '报告'))
+            self.assertEqual(restored.author_shape.show, 'problems_only')
+            self.assertEqual(svc.version_shape(version(value)).show, 'problems_only')
+        changed = shape.model_copy(update=dict(show='all'))
+        self.assertIsNone(confirmed_shape(changed, confirmation, '报告'))
+
     def test_reserved_and_duplicate_labels_are_rejected(self):
         with self.assertRaises(ValidationError):
             AuthorShape.model_validate(dict(kind='row', conclusion=dict(options=['合理', PENDING])))
@@ -63,6 +83,24 @@ class ShapeTests(unittest.TestCase):
 
 
 class OrganizeTests(unittest.TestCase):
+    def test_text_manual_reasons_survive_arrangement_and_excel_without_entering_body(self):
+        from io import BytesIO
+        from openpyxl import load_workbook
+        from app.services.evidence_floor_service import apply_evidence_floor
+        from app.services.skill_result_view_service import author_view, author_rows_xlsx
+        raw = '1. 安全性：不合理。\n\n报告结束'
+        result = apply_evidence_floor(dict(output=raw))
+        shape = dict(kind='sections', sections=[dict(key='s1', title='安全性', cited=False)], show='all')
+        out = svc.organize(version(shape), result, call_model=lambda m, t: reply({'安全性': raw}))
+        self.assertEqual(out['sections']['s1'], raw)
+        self.assertEqual(out['state'], 'manual_required')
+        view = author_view(out)
+        book = load_workbook(BytesIO(author_rows_xlsx(shape, [dict(label='报告', display=PENDING, view=view)])))
+        rows = list(book.active.values)
+        self.assertEqual(rows[0][3], '需人工核实')
+        self.assertEqual(rows[1][2], raw)
+        self.assertIn(result['output_object']['manual_review']['items'][0]['reasons'][0], rows[1][3])
+
     def test_version_without_shape_is_untouched(self):
         self.assertIsNone(svc.organize(dict(output_schema_json='{}'), dict(status='success', output='x'),
                                        call_model=lambda *a: self.fail('no model call')))

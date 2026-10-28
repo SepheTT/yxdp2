@@ -127,6 +127,7 @@ class ShapeTests(unittest.TestCase):
             sections=[dict(title='需要特别注意的药物', example='华法林：……'), dict(title='免责声明')])
         shape, notes, examples = assist.shape_from_definition(definition, one_object=True)
         self.assertEqual(shape.kind, 'sections')
+        self.assertEqual(shape.show, 'all')
         self.assertEqual([x.title for x in shape.sections], ['药物清单总览', '需要特别注意的药物', '免责声明'])
         self.assertEqual(notes, [])
         self.assertEqual(examples[shape.sections[0].key], '药名：阿托伐他汀钙片；什么时候吃：每晚睡前')
@@ -149,6 +150,7 @@ class ShapeTests(unittest.TestCase):
             tables=[dict(title='结论', row_unit='本份材料', columns=[dict(name='申诉结论', options=['成立', '不成立'])])],
             sections=[dict(title='申诉理由'), dict(title='附件说明')]))
         self.assertEqual(shape.kind, 'sections')
+        self.assertEqual(shape.show, 'all')
         self.assertEqual(shape.conclusion.label, '申诉结论')
         self.assertEqual([s.title for s in shape.sections], ['申诉理由', '附件说明'])
 

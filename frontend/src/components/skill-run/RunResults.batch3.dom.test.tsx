@@ -295,3 +295,18 @@ test('normal completed coverage is not displayed as an unchecked gap; remaining 
  assert.equal(within(box).queryByRole('heading',{name:'没查全的地方（需要人工核对）'}),null);
  assert.ok(within(box).getByText('第1条：缺少原文'));
 });
+
+
+test('trial-style text audit in output_object preserves raw table and displays a manual footer',()=>{
+ const {RunResultRenderer}=require('./RunResultRenderer');
+ const raw='| 方面 | 评价 |\n|---|---|\n| 安全性 | 不合理 |\n\n报告结束';
+ const box=render(<RunResultRenderer detail={{run_id:'raw-report',runner_scope:'general',status:'success',events:[],analysis_result:{output:raw,
+  output_object:{schema_version:'evidence_floor/v1',needs_manual:true,findings:[{conclusion:'安全性',verdict:'需人工',gap_reasons:['basis_missing'],review_reasons:['没有可核对的原文']}]} }}} />);
+ const footer=box.getByRole('region',{name:'需人工核实'});
+ const body=box.getByText(raw,{exact:true,normalizer:(s:string)=>s});
+ assert.equal(body.textContent,raw);
+ assert.ok(body.compareDocumentPosition(footer)&Node.DOCUMENT_POSITION_FOLLOWING);
+ assert.ok(footer.textContent?.includes('安全性'));
+ assert.ok(footer.textContent?.includes('没有可核对的原文'));
+ assert.ok(box.getByRole('heading',{name:/结果\s*待人工判断/}));
+});

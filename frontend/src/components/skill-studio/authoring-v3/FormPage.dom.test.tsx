@@ -100,7 +100,7 @@ function shape(): any {
 }
 // The server validates the confirmed shape and stores it with every default filled in.
 function serverShape(value: any): any {
-  return { version: 1, show: "problems_only", ...clone(value),
+  return { version: 1, show: value.kind === "sections" ? "all" : "problems_only", ...clone(value),
     fields: value.fields.map((f: any) => ({ options: [], multi: false, allow_empty: true, ...clone(f) })) };
 }
 function shaped<T extends AbilityAuthoringFormInput>(form: T): T {
@@ -2017,4 +2017,20 @@ test("an existing library-only file still requires explicit addition to the new 
   await click("显式添加到新版本"); await advance(1600);
   assert.equal((stored.form as AbilityAuthoringFormInput).asset_operations?.[0].action, "add");
   assert.equal((stored.form as AbilityAuthoringFormInput).asset_operations?.[0].file_id, "binary");
+});
+
+
+test("sections offer show-all by default and the same visibility choice; changing it requires confirmation", async () => {
+  stored = draft(shaped({ ...emptyForm, name: "报告能力", output: "分节报告" }));
+  (stored.form as any).author_shape = { ...shape(), kind: "sections", show: "all", fields: [], sections: [{ key: "s1", title: "综合评价", cited: true }] };
+  await mount(true);
+  fireEvent.click(screen.getByRole("button", { name: /③ 确认结果样子/ })); await settle();
+  const card = within(screen.getByTestId("shape-confirm"));
+  assert.ok(card.getByText("没问题的方面要写出来吗？"));
+  assert.ok(card.getByRole("button", { name: "每个方面都写" }).className.includes("bg-primary"));
+  assert.ok(card.getByText("结果样子已确认。改动后要重新确认。"));
+  fireEvent.click(card.getByRole("button", { name: "只写有问题的" }));
+  assert.ok(card.getByRole("button", { name: "样子对了，确认" }));
+  fireEvent.click(card.getByRole("button", { name: "样子对了，确认" })); await settle();
+  assert.equal(calls.filter(c => c.name === "confirm-shape").at(-1)!.args[2].show, "problems_only");
 });

@@ -59,12 +59,11 @@ class SharedFloorTests(TestCase):
         result = audit_evidence_floor(text, records=INPUT)
         self.assertTrue(result['needs_manual'])
         self.assertEqual([bool(f['gap_reasons']) for f in result['findings']], [True, False])
-        lines = result['output'].splitlines()
-        self.assertTrue(all(line.startswith('|') for line in lines[:5]))
-        self.assertEqual(lines[1], '|---|---|---|')
-        self.assertEqual(lines[2], '| 【需人工】消化内科 | 不合理 | 缺失 |')
-        self.assertEqual(lines[3], '| 呼吸内科 | 不合理 | 原剂量80mg |')
-        self.assertGreater(result['output'].index('原因：'), result['output'].index('| 其他'))
+        self.assertEqual(result['output'], text)
+        self.assertEqual(result['manual_review']['title'], '需人工核实')
+        self.assertEqual(len(result['manual_review']['items']), 1)
+        self.assertIn('消化内科', result['manual_review']['items'][0]['label'])
+        self.assertTrue(result['manual_review']['items'][0]['reasons'])
 
     def test_tallies_do_not_change_business_verdict(self):
         for text in ('需人工：0', '不合理：8', '结论：不合理\n需人工：0'):
@@ -82,10 +81,16 @@ class SharedFloorTests(TestCase):
         result = audit_evidence_floor(text)
         self.assertEqual(len(result['findings']), 2)
         self.assertTrue(result['needs_manual'])
-        self.assertIn('| 【需人工】甲 | 不合理 | 无 |\n| 【需人工】乙 | 不合理 | 无 |', result['output'])
-        self.assertEqual(result['output'].count('原因：'), 2)
-        self.assertGreater(result['output'].index('原因：'), result['output'].index('| 【需人工】乙'))
-        self.assertIsNone(business_verdict(table.split('| 甲')[0]))
+        self.assertEqual(result['output'], text)
+        self.assertEqual(len(result['manual_review']['items']), 2)
+
+    def test_manual_report_paragraphs_remain_verbatim(self):
+        text = '## 有效性\n1. 疗效：不合理。\n\n## 安全性\n2. 安全性：不合理。\n\n报告结束'
+        result = audit_evidence_floor(text)
+        self.assertEqual(result['output'], text)
+        self.assertTrue(result['needs_manual'])
+        self.assertEqual(len(result['manual_review']['items']), 2)
+        self.assertTrue(all(i['reasons'] for i in result['manual_review']['items']))
 
     def test_matrix(self):
         for name, text, version, manual in CASES:
@@ -94,7 +99,8 @@ class SharedFloorTests(TestCase):
                     sources=delivered_sources(registry()), run_id='floor-run')
                 self.assertEqual(result['needs_manual'], manual)
                 self.assertEqual(len(result['findings']), 1)
-                self.assertEqual('【需人工】' in result['output'], manual)
+                self.assertEqual(bool(result['manual_review']['items']), manual)
+                self.assertEqual(result['output'], text)
 
     def test_tally_lines_are_not_judgements(self):
         # A summary that only counts earlier results has nothing to cite and must not be marked manual.
@@ -215,7 +221,7 @@ class WorkflowTests(TestCase):
             result=run(record, graph)
         self.assertTrue(result['evidence_floor_active'])
         self.assertTrue(result['trace']['evidence_floor']['needs_manual'])
-        self.assertIn('需人工',result['output'])
+        self.assertTrue(result['trace']['evidence_floor']['needs_manual'])
         self.assertTrue(any(n.get('evidence_floor') for n in result['workflow_trace']['nodes']))
 
 class DeepRuntimeTests(TestCase):
@@ -313,7 +319,7 @@ class WorkflowSkillTests(TestCase):
         with workflow_v2_harness() as harness,_child_skill(child):
             result=run(harness,graph,workflow_inputs={'question':'输入'})
         self.assertTrue(result['trace']['evidence_floor']['needs_manual'])
-        self.assertIn('需人工',result['output'])
+        self.assertTrue(result['trace']['evidence_floor']['needs_manual'])
 
 class AuthoringConfigTests(TestCase):
     def test_schema_diff_and_apply_preserve_requirements(self):
@@ -411,7 +417,7 @@ class AdditionalBoundaryTests(TestCase):
         resolver=ValueResolver(outputs={'start':{'question':RuntimeValue('输入',refs=frozenset([r.receipts[0].source_ref]))}})
         result=exec_llm(ctx,llm_node('llm'),resolver)
         self.assertIn('citation_rejected',result.trace['evidence_floor']['findings'][0]['gap_reasons'])
-        self.assertIn('需人工',result.outputs['text'].value)
+        self.assertTrue(result.trace['evidence_floor']['needs_manual'])
 
 class PersistedVersionTests(TestCase):
     @classmethod
@@ -492,5 +498,7 @@ class SummaryLineTests(unittest.TestCase):
         text = '总体结论：不合理\n\n1. 剂量：不合理\n理由：剂量过大。\n'
         audit = audit_evidence_floor(text, records={'rows': []})
         self.assertEqual(audit['findings'][0]['gap_reasons'], ['summary_unsupported'])
-        self.assertTrue(audit['output'].startswith('【需人工】总体结论：不合理'))
-        self.assertIn('【需人工】1. 剂量', audit['output'])
+        self.assertTrue(audit['output'].startswith('总体结论：不合理'))
+        self.assertTrue(audit['manual_review']['items'])
+        self.assertIn('1. 剂量', audit['output'])
+        self.assertNotIn('【需人工】', audit['output'])

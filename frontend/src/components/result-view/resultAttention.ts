@@ -50,6 +50,8 @@ export function resultAttention(view: AuthorResultView, warnings: unknown[] = []
     if (view.state !== 'done') view.reasons.forEach(r => add(r, 'reasons'));
     view.warning_messages?.forEach(w => add(w, 'warnings', w === words.patient_record_unreferenced_mentions ? 'coverage' : 'manual'));
   }
+  if (view.kind === 'sections') view.sections.filter(s => s.unverified).forEach(s =>
+    add(`${s.title}：这一段的出处没有对上本次已核对的依据`, 'unverified'));
   const raws = warnings.map(w => typeof w === 'string' ? w : JSON.stringify(w));
   raws.forEach(raw => {
     if (silentWarning(raw, raws)) return;

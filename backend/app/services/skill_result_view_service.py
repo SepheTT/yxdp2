@@ -100,6 +100,10 @@ def attention_messages(view):
     for i, warning in enumerate(view.get('warning_messages') or []):
         raw = (view.get('warning_originals') or [])[i:i+1]
         add(warning, 'warnings', 'coverage' if warning == ATTENTION_WORDS['patient_record_unreferenced_mentions'] else 'manual', raw)
+    if view.get('kind') == 'sections':
+        for section in view.get('sections') or []:
+            if section.get('unverified'):
+                add(section['title'] + '：这一段的出处没有对上本次已核对的依据', 'unverified')
     return list(messages.values())
 
 
@@ -434,7 +438,7 @@ def _author_sheet(book, title, shape, rows):
     header = ['对象'] + ([shape.conclusion.label] if shape.conclusion else ['状态']) + [label for _, label in parts]
     with_completion = any(r.get('result_completion') or (r.get('view') or {}).get('result_completion') for r in rows)
     attributes = list(dict.fromkeys(key for row in rows for key in row.get('object_attributes', {})))
-    append_row(sheet, header + ['说明', '出处', '人工修改'] + (['检查完成情况'] if with_completion else []) + attributes)
+    append_row(sheet, header + ['需人工核实' if shape.kind == 'sections' else '说明', '出处', '人工修改'] + (['检查完成情况'] if with_completion else []) + attributes)
     for row in rows:
         view = row.get('view')
         attribute_values = [_cell(row.get('object_attributes', {}).get(key)) for key in attributes]

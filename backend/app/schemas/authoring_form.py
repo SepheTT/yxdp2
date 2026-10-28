@@ -94,6 +94,17 @@ class AuthoringFormInput(CommonFormInput):
     author_shape: AuthorShape | None = None
     author_shape_confirmation: ShapeConfirmation | None = None
 
+    @model_validator(mode='before')
+    @classmethod
+    def preserve_confirmed_show(cls, value):
+        # Old confirmations hashed the old default. Fill it before parsing so a
+        # load/save round-trip does not change their shape or confirmation.
+        if isinstance(value, dict) and value.get('author_shape_confirmation'):
+            shape = value.get('author_shape')
+            if isinstance(shape, dict) and 'show' not in shape:
+                return {**value, 'author_shape': {**shape, 'show': 'problems_only'}}
+        return value
+
     @model_validator(mode='after')
     def validate_body(self):
         if self.body is not None:
