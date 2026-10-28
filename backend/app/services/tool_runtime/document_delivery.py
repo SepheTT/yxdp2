@@ -24,6 +24,13 @@ def nodes(value):
             yield from nodes(child)
 
 
+def envelope(item):
+    # Label hits carry a display string in `source` (本院说明书/数据包); only a
+    # dict is an identity envelope, otherwise the hit itself holds source_ref.
+    source = item.get('source')
+    return source if isinstance(source, dict) else item
+
+
 class DocumentDelivery:
     def __init__(self, registry, budget, steps):
         self.registry, self.loop_budget, self.steps = registry, budget, steps
@@ -89,8 +96,8 @@ class DocumentDelivery:
     def returned(self, name, payload, args=None):
         self.prepared(payload)
         for item in nodes(payload):
-            source = item.get('source', item)
-            ref = source.get('source_ref') if isinstance(source, dict) else None
+            source = envelope(item)
+            ref = source.get('source_ref')
             if ref in self.registry.delivery_windows:
                 self.registry.return_window(ref)
         self.pending[self.digest(payload)] = (name, deepcopy(payload))
@@ -115,9 +122,7 @@ class DocumentDelivery:
             for item in nodes(payload):
                 if item.get('previously_delivered_original'):
                     continue
-                source = item.get('source', item)
-                if not isinstance(source, dict):
-                    continue
+                source = envelope(item)
                 from app.services.table_submission_codec import original_ref
                 ref = original_ref(self.registry, source.get('source_ref'))
                 w = self.registry.delivery_windows.get(ref)
