@@ -73,7 +73,7 @@ def validate(decision):
     size = sum(1 + len(i.get('items', [])) for i in d['inputs'])
     rows = len(d['conclusion']['rows']) + sum(len(c.get('rows', [])) for c in d['calculations'])
     if size > MAX_INPUTS or rows > MAX_ROWS or len(seen) > MAX_NODES:
-        issue('limit', 'decision', f'规则超过规模上限：输入含子字段最多 {MAX_INPUTS} 项，表格合计最多 {MAX_ROWS} 行')
+        issue('limit', 'decision', f'规则超过规模上限：输入含子字段最多 {MAX_INPUTS} 项，条件合计最多 {MAX_ROWS} 条')
     nodes = definitions(d)
     inputs = {i['id']: i for i in d['inputs']}
     checks = {i['id'] for i in d['checks']}
@@ -315,7 +315,7 @@ def _prove_table(table, lookup, nodes, issue):
         if len(matches) > 1 and table['mode'] == 'disjoint' and 'overlap' not in reported:
             names = '和'.join(f'“{r["label"]}”' for r in matches[:2])
             issue('coverage_unproved' if approximate else 'overlap', table['id'],
-                  ('未能证明：推导范围中的这些值未必实际可达，' if approximate else '') + f'{describe} 同时符合{names}两行',
+                  ('未能证明：推导范围中的这些值未必实际可达，' if approximate else '') + f'{describe} 同时符合{names}两种情况',
                   witness=witness, row_ids=[r['id'] for r in matches], hint=bool(approximate))
             reported.add('overlap')
         reached.update(r['id'] for r in (matches[:1] if table['mode'] == 'first_match' else matches))
