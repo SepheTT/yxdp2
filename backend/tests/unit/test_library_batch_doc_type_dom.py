@@ -12,7 +12,8 @@ class LibraryBatchDocTypeDomTests(unittest.TestCase):
         for name in (
             'src/components/library/FileTable.batchDocType.dom.test.tsx',
             'src/components/library/UploadDialog.dom.test.tsx',
-            'src/components/library/DocumentIdentitySection.dom.test.tsx',
+            'src/components/library/DocumentIdentityDrawer.dom.test.tsx',
+            'src/components/library/DocumentVersionDrawer.dom.test.tsx',
             'src/components/skill-editor/EnhancedFilePicker.folder-list.dom.test.tsx',
             'src/app/(admin)/library/LibraryDocumentKnowledgeEntry.dom.test.tsx',
         ):

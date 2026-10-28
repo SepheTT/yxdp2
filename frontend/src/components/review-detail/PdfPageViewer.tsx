@@ -10,6 +10,8 @@ type PdfPageViewerProps = {
   title: string;
   onDocumentLoadSuccess: (numPages: number | null) => void;
   onDocumentLoadError: (error: Error) => void;
+  /** Fill the parent's height instead of the fixed 520px frame. */
+  fillHeight?: boolean;
 };
 
 function isDirectObjectUrl(url: string): boolean {
@@ -24,6 +26,7 @@ export function PdfPageViewer({
   title,
   onDocumentLoadSuccess,
   onDocumentLoadError,
+  fillHeight = false,
 }: PdfPageViewerProps) {
   const [objectUrl, setObjectUrl] = useState<string | null>(() => (isDirectObjectUrl(url) ? url : null));
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
@@ -81,7 +84,7 @@ export function PdfPageViewer({
   return (
     <div
       data-testid="document-source-pdf-frame"
-      className="flex min-h-[520px] w-full justify-center rounded-lg bg-white p-3"
+      className={fillHeight ? "flex h-full min-h-[520px] w-full justify-center rounded-lg bg-white p-3" : "flex min-h-[520px] w-full justify-center rounded-lg bg-white p-3"}
     >
       {viewerUrl ? (
         <iframe
@@ -91,7 +94,7 @@ export function PdfPageViewer({
           ref={iframeRef}
           title={title}
           src={viewerUrl}
-          className="h-[520px] w-full rounded-md border border-faint bg-white"
+          className={fillHeight ? "h-full min-h-[520px] w-full rounded-md border border-faint bg-white" : "h-[520px] w-full rounded-md border border-faint bg-white"}
           style={{ maxWidth: `${pageWidth}px` }}
           onLoad={() => onDocumentLoadSuccess(null)}
         />

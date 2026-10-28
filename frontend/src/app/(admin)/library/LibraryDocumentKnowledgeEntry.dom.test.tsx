@@ -184,6 +184,23 @@ const libraryFile = {
   document_source_qa_summary: { state: "available", limitations: [], reason: null },
 };
 
+// Identity card of file-1, served once per selection and updated by POSTs.
+const identityCard = {
+  schema_version: 1, source_snapshot: { parse_run_id: "p" },
+  proposed_changes: { doc_type: "guideline", version_label: null, effective_date: null },
+  publication_year: null, publisher: null, authority_level: "unknown",
+  applicable_departments: [], diseases: [], drugs: [], product: {}, issues: [], sections: [], provenance: {},
+};
+let identityView: Record<string, unknown> = {
+  doc_id: "kb-1", revision: 1, state: "pending", source_snapshot: { parse_run_id: "p" },
+  card: null, draft: identityCard, formal: identityCard.proposed_changes,
+  confirmed_by: null, confirmed_at: null, document_family_key: "family-1", source_version_state: "current",
+  replaced_by_doc_id: null, replacement_target_doc_id: null, default_retrieval_excluded: false,
+  events: [], preferences: { revision: 0, products: {} },
+};
+const identityPosts: Record<string, unknown>[] = [];
+let detailFetches = 0;
+
 Object.defineProperty(globalThis, "fetch", {
   value: async (input: unknown, init?: RequestInit) => {
     const url = String(input);
@@ -218,8 +235,16 @@ Object.defineProperty(globalThis, "fetch", {
     if (url.includes("/references")) {
       return ok({ file_id: "file-1", skill_count: 0, chat_count: 0, review_count: 0, ...currentRefs });
     }
+    if (url.includes("/library/files/file-1/identity")) {
+      if (init?.method === "POST") {
+        identityPosts.push(JSON.parse(String(init.body)));
+        identityView = { ...identityView, revision: Number(identityView.revision) + 1 };
+      }
+      return ok(identityView);
+    }
     const detail = url.match(/\/library\/files\/(file-\d+)(\?|$)/);
     if (detail) {
+      if (detail[1] === "file-1") detailFetches += 1;
       return ok(
         detail[1] === "file-1"
           ? libraryFile
@@ -237,6 +262,16 @@ async function run() {
   const { act, cleanup, fireEvent, render, waitFor } = await import("@testing-library/react");
   const { default: LibraryPage } = await import("./page");
 
+  /** 按目标整理 and its recovery live in the detail's ⋯ menu: open it when closed. */
+  function menuAction(view: ReturnType<typeof render>) {
+    if (!dom.window.document.querySelector('[data-testid="document-knowledge-action"]')) {
+      const trigger = view.queryByRole("button", { name: "更多操作" });
+      if (trigger) fireEvent.keyDown(trigger, { key: "ArrowDown", code: "ArrowDown" });
+    }
+    return view.getByTestId("document-knowledge-action");
+  }
+  const isDisabled = (el: HTMLElement) => el.getAttribute("aria-disabled") === "true" || el.hasAttribute("data-disabled");
+
   async function mount(refs: Refs) {
     currentRefs = refs;
     intakeCalls.length = 0;
@@ -248,7 +283,7 @@ async function run() {
     toastErrors.length = 0;
     const view = render(<LibraryPage />);
     await waitFor(() => assert.ok(fileListQueries.some(url => new URL(url).searchParams.get("folder_id") === "synthetic-folder")));
-    await waitFor(() => assert.ok(view.getByTestId("document-knowledge-action")));
+    await waitFor(() => assert.ok(menuAction(view)));
     return view;
   }
 
@@ -331,7 +366,7 @@ async function run() {
     });
     await waitFor(() =>
       assert.equal(
-        (view.getByTestId("document-knowledge-action") as HTMLButtonElement).disabled,
+        isDisabled(menuAction(view)),
         true,
         "the action must go busy for this file while its recovery is in flight",
       ),
@@ -377,7 +412,7 @@ async function run() {
     );
     // The failure stays on the page instead of a toast that disappears.
     assert.equal(
-      (view.getByTestId("document-knowledge-action") as HTMLButtonElement).disabled,
+      isDisabled(menuAction(view)),
       false,
       "the failed attempt releases the action again",
     );
@@ -437,8 +472,8 @@ async function run() {
     searchParamString = "category=my_files&file_id=file-2";
     view.rerender(<LibraryPage />);
     await waitFor(() => {
-      const action = view.getByTestId("document-knowledge-action") as HTMLButtonElement;
-      assert.equal(action.disabled, false, "the new file starts with no pending window of its own");
+      const action = menuAction(view);
+      assert.equal(isDisabled(action), false, "the new file starts with no pending window of its own");
     });
     await act(async () => {
       fireEvent.click(view.getByTestId("document-knowledge-action"));
@@ -527,6 +562,27 @@ async function run() {
     assert.equal(chatCalls, 1);
     assert.equal(toastErrors[0], expected);
     assert.doesNotMatch(toastErrors[0], /[A-Z_]{4,}/, "internal error codes must stay server-side");
+    cleanup();
+  }
+
+  // ── 10. 校对身份保存后：刷新列表和详情，但详情不关 ────────────────────
+  {
+    const view = await mount(UNLINKED);
+    await waitFor(() => assert.match(view.getByTestId("file-detail-identity-entry").textContent || "", /待核对/));
+    fireEvent.click(view.getByTestId("file-detail-identity-entry"));
+    await waitFor(() => assert.ok(view.getByLabelText("核对说明")));
+    fireEvent.change(view.getByLabelText("核对说明"), { target: { value: "逐项对照原文" } });
+    const detailsBefore = detailFetches;
+    const listsBefore = fileListQueries.length;
+    await act(async () => {
+      fireEvent.click(view.getByRole("button", { name: "保存草稿" }));
+      await Promise.resolve();
+    });
+    await waitFor(() => assert.equal(identityPosts.length, 1));
+    await waitFor(() => assert.ok(detailFetches > detailsBefore, "the selected file's detail is re-read"));
+    await waitFor(() => assert.ok(fileListQueries.length > listsBefore, "the list is refreshed"));
+    assert.ok(view.getByLabelText("关闭详情"), "saving the identity must keep the detail open");
+    assert.ok(view.getByTestId("document-identity-drawer"), "and keep the admin on the same drawer");
     cleanup();
   }
 

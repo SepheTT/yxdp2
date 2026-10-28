@@ -180,6 +180,15 @@ async function run() {
   const { act, cleanup, fireEvent, render, waitFor } = await import("@testing-library/react");
   const { default: FileDetailPanel } = await import("./FileDetailPanel");
 
+  /** The 按目标整理 action lives in the ⋯ menu: open it when it is closed. */
+  async function menuAction(view: ReturnType<typeof render>) {
+    if (!dom.window.document.querySelector('[data-testid="document-knowledge-action"]')) {
+      fireEvent.keyDown(view.getByRole("button", { name: "更多操作" }), { key: "ArrowDown", code: "ArrowDown" });
+    }
+    return waitFor(() => view.getByTestId("document-knowledge-action"));
+  }
+  const isDisabled = (el: HTMLElement) => el.getAttribute("aria-disabled") === "true" || el.hasAttribute("data-disabled");
+
   /** Fire every poll tick the panel has scheduled, once. */
   async function tick() {
     const pending = pollTicks;
@@ -198,10 +207,11 @@ async function run() {
         category="my_files"
         onClose={() => {}}
         onFileChanged={() => {}}
+        onFileUpdated={() => {}}
         onOpenDocumentKnowledge={() => {}}
       />,
     );
-    const action = await waitFor(() => view.getByTestId("document-knowledge-action"));
+    const action = await menuAction(view);
     assert.equal(action.getAttribute("data-action-kind"), "recover", "a retryable run offers recovery");
     await act(async () => {
       fireEvent.click(action);
@@ -225,7 +235,7 @@ async function run() {
     );
     assert.equal(view.queryByTestId("document-source-run-notice"), null);
     assert.equal(
-      (view.getByTestId("document-knowledge-action") as HTMLButtonElement).disabled,
+      isDisabled(await menuAction(view)),
       true,
       "waiting must disable the action so one click cannot become a stream of retries",
     );
@@ -269,7 +279,7 @@ async function run() {
     );
     assert.equal(view.queryByTestId("document-source-run-pending"), null);
     assert.equal(
-      (view.getByTestId("document-knowledge-action") as HTMLButtonElement).disabled,
+      isDisabled(await menuAction(view)),
       false,
       "the user may try again once the window closed",
     );
@@ -313,10 +323,11 @@ async function run() {
         category="my_files"
         onClose={() => {}}
         onFileChanged={() => {}}
+        onFileUpdated={() => {}}
         onOpenDocumentKnowledge={() => {}}
       />,
     );
-    const action = await waitFor(() => view.getByTestId("document-knowledge-action"));
+    const action = await menuAction(view);
     await act(async () => {
       fireEvent.click(action);
       await Promise.resolve();
@@ -330,6 +341,7 @@ async function run() {
         category="my_files"
         onClose={() => {}}
         onFileChanged={() => {}}
+        onFileUpdated={() => {}}
         onOpenDocumentKnowledge={() => {}}
       />,
     );
@@ -346,7 +358,7 @@ async function run() {
     assert.ok(queued >= 0);
     await waitFor(() => assert.ok(refsRequests > requestsBeforeSwitch), { timeout: 2000 });
     assert.equal(
-      (view.getByTestId("document-knowledge-action") as HTMLButtonElement).disabled,
+      isDisabled(await menuAction(view)),
       false,
       "the new file starts with no pending window of its own",
     );

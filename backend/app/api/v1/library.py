@@ -1102,8 +1102,13 @@ def create_library_document_chat_session(
     file_id: str,
     body: CreateLibraryDocumentChatBody,
     conn=Depends(get_db),
-    current_user: CurrentUser = Depends(require_role("admin")),
+    current_user: CurrentUser = Depends(require_role("viewer")),
 ):
+    # Anyone who can see the file may ask it; visibility is enforced by
+    # get_file_or_raise and the KB-readable intersection below.
+    is_admin = current_user.role == "admin"
+    if body.controlled_excerpt_experiment and not is_admin:
+        raise HTTPException(status_code=403, detail="requires admin role")
     try:
         # File visibility locates file -> doc.  The chat resolver then applies
         # the KB-readable intersection and freezes the active parse/projection.
@@ -1111,13 +1116,13 @@ def create_library_document_chat_session(
             conn,
             file_id=file_id,
             user_id=current_user.user_id,
-            is_admin=True,
+            is_admin=is_admin,
         )
         context = resolve_library_document_chat_context(
             conn,
             file_id=file_id,
             user_id=current_user.user_id,
-            is_admin=True,
+            is_admin=is_admin,
             bind_controlled_excerpt_experiment=body.controlled_excerpt_experiment,
         )
         if not body.controlled_excerpt_experiment:
@@ -1145,7 +1150,7 @@ def create_library_document_chat_session(
                 chat_session_id=str(session["session_id"]),
                 actor_user_id=current_user.user_id,
                 file_id=file_id,
-                is_admin=True,
+                is_admin=is_admin,
             )
             session = {
                 **session,

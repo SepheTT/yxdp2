@@ -31,22 +31,30 @@ Object.defineProperty(globalThis,'fetch',{value:async(input:unknown,init?:Reques
 },configurable:true});
 async function main(){
   const {render,fireEvent,waitFor,cleanup}=await import('@testing-library/react');
-  const {DocumentIdentitySection}=await import('./DocumentIdentitySection');
-  const r=render(<DocumentIdentitySection fileId="new-file" isAdmin onPreviewPage={()=>{}}/>);
-  fireEvent.click(r.getByText('文档身份'));
-  await waitFor(()=>assert.ok(r.getByText('原文版本与重复副本')));
-  fireEvent.click(r.getByText('原文版本与重复副本'));
-  assert.ok((r.getByRole('button',{name:'作为新版替代…'}) as HTMLButtonElement).disabled);
-  fireEvent.change(r.getByLabelText('核对依据'),{target:{value:'核对同一系列与适用范围'}});
+  const {DocumentVersionDrawer}=await import('./DocumentVersionDrawer');
+  const {useDocumentIdentity}=await import('./useDocumentIdentity');
+  let changed=0;
+  function Harness(){
+    const identity=useDocumentIdentity('new-file',true);
+    return <DocumentVersionDrawer open onOpenChange={()=>{}} fileId="new-file" fileName="新指南.pdf" view={identity.view} loadError={identity.error} onApply={identity.apply} onChanged={()=>{changed++;}}/>;
+  }
+  const r=render(<Harness/>);
+  await waitFor(()=>assert.ok(r.getByTestId('source-version-status')));
+  assert.match(r.getByTestId('version-tech-info').textContent||'',/文档系列编号：new/);
+  assert.ok((r.getByRole('button',{name:'设为新版，替代它…'}) as HTMLButtonElement).disabled);
+  fireEvent.change(r.getByLabelText('核对说明'),{target:{value:'核对同一系列与适用范围'}});
   fireEvent.change(r.getByLabelText('替代目标文件编号'),{target:{value:'old-file'}});
-  fireEvent.click(r.getByRole('button',{name:'核对目标身份卡'}));
+  fireEvent.click(r.getByRole('button',{name:'核对这份文件'}));
   await waitFor(()=>assert.ok(r.getByTestId('version-target').textContent?.includes('旧指南')));
   assert.ok(r.getByTestId('version-target').textContent?.includes('同一学会'));
-  fireEvent.click(r.getByRole('button',{name:'作为新版替代…'}));
+  // Plain words, not raw state or type codes.
+  assert.doesNotMatch(r.getByTestId('version-target').textContent||'',/current|guideline/);
+  fireEvent.click(r.getByRole('button',{name:'设为新版，替代它…'}));
   await waitFor(()=>assert.ok(r.getByTestId('source-version-status').textContent?.includes('待发布新版')));
   assert.equal(posts[0].body.target_revision,4);assert.equal(posts[0].body.target_file_id,'old-file');assert.equal(posts[0].headers['If-Match'],'2');
+  assert.equal(changed,1);
   assert.ok((r.getByRole('button',{name:'发布新版并替代旧版'}) as HTMLButtonElement).disabled);
-  fireEvent.click(r.getByRole('button',{name:'核对目标身份卡'}));
+  fireEvent.click(r.getByRole('button',{name:'核对这份文件'}));
   await waitFor(()=>assert.ok(!(r.getByRole('button',{name:'发布新版并替代旧版'}) as HTMLButtonElement).disabled));
   assert.ok(r.getByTestId('version-impact').textContent?.includes('旧文档 1 篇退出'));
   assert.ok(r.getByTestId('version-impact').textContent?.includes('新文档 1 篇进入'));
@@ -54,20 +62,22 @@ async function main(){
   fireEvent.click(r.getByRole('button',{name:'发布新版并替代旧版'}));
   await waitFor(()=>assert.ok(r.getByRole('alert')));
   assert.ok(r.getByTestId('source-version-status').textContent?.includes('待发布新版'));
+  assert.equal(changed,1,'a rejected publish changes nothing');
   reject=false;
   fireEvent.click(r.getByRole('button',{name:'发布新版并替代旧版'}));
   await waitFor(()=>assert.ok(r.getByTestId('source-version-status').textContent?.includes('当前原文')));
-  fireEvent.click(r.getByRole('button',{name:'重复副本 / 内部资料，默认不检索'}));
-  await waitFor(()=>assert.ok(r.getByTestId('source-version-status').textContent?.includes('默认不检索')));
+  fireEvent.click(r.getByRole('button',{name:'不参与默认检索'}));
+  await waitFor(()=>assert.ok(r.getByTestId('source-version-status').textContent?.includes('不参与默认检索')));
   assert.equal(posts.at(-1)!.body.action,'exclude');
+  assert.ok(r.getByRole('button',{name:'恢复默认检索'}));
+  assert.ok(r.getByRole('button',{name:'设为重复副本'}));
   cleanup();
   current={...current,source_version_state:'superseded',replaced_by_doc_id:'next',replacement_file_id:'next-file'};
-  const viewer=render(<DocumentIdentitySection fileId="new-file" isAdmin={false} onPreviewPage={()=>{}}/>);
-  fireEvent.click(viewer.getByText('文档身份'));
-  await waitFor(()=>assert.ok(viewer.getByTestId('source-version-status').textContent?.includes('已替代')));
-  assert.equal(viewer.getByRole('link',{name:'查看新版'}).getAttribute('href'),'/library?file_id=next-file');
-  assert.equal(viewer.queryByText('原文版本与重复副本'),null);
+  const old=render(<Harness/>);
+  await waitFor(()=>assert.ok(old.getByTestId('source-version-status').textContent?.includes('已被替代')));
+  assert.equal(old.getByRole('link',{name:'查看新版'}).getAttribute('href'),'/library?file_id=next-file');
+  assert.doesNotMatch(document.body.textContent||'',/next(?!-file)/);
   cleanup();
-  console.log('Document source version DOM passed: target preview, CAS, stage, publish conflict, exclusion, historical banner/link, viewer gate');
+  console.log('DocumentVersionDrawer DOM passed: target preview, CAS, stage, publish conflict, exclusion, superseded banner/link');
 }
 void main().catch(e=>{console.error(e);process.exitCode=1;});

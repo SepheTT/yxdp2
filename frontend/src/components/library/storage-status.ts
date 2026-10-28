@@ -154,7 +154,7 @@ type AvailabilityLike = StorageLike & Pick<LibraryFile, "lifecycle_status">;
  * actually asks of a row: can I use this file right now?
  *
  * It changes *display* only. 生命周期 / 存储状态 / 索引状态 stay three independent
- * filters, and every raw value is still shown in the detail panel's 更多元数据.
+ * filters, and every raw value is still shown in the detail's 诊断与维护 drawer.
  */
 export function getFileAvailabilityLabel(file: AvailabilityLike): {
   label: string;

@@ -78,7 +78,6 @@ export default function LibraryPage() {
   const [folderLabel, setFolderLabel] = useState("");
   const [selectedFile, setSelectedFileState] = useState<LibraryFile | null>(null);
   const [selectedDocumentProjection, setSelectedDocumentProjection] = useState<LibraryDocumentProjection | null>(null);
-  const [selectedProjectionState, setSelectedProjectionState] = useState({ loading: false, failed: false });
   const [refreshKey, setRefreshKey] = useState(0);
   const [uploadOpen, setUploadOpen] = useState(false);
   const [duplicateManagerOpen, setDuplicateManagerOpen] = useState(false);
@@ -115,7 +114,6 @@ export default function LibraryPage() {
     selectedFileIdRef.current = next?.file_id ?? null;
     setSelectedFileState(next);
     setSelectedDocumentProjection(null);
-    setSelectedProjectionState({ loading: false, failed: false });
   }, []);
   // Unfinished-task counts, delivered by the *same* projection response the file
   // table already requested. A second workbench scan per page load was the price
@@ -445,6 +443,25 @@ export default function LibraryPage() {
     selectFile(null);
   }
 
+  /**
+   * The selected file changed but still exists (renamed, moved, archived,
+   * identity or version edited, reprocessed): refresh the list and re-read this
+   * file's detail, keeping it selected. Only a delete closes the detail.
+   */
+  const handleSelectedFileUpdated = useCallback(() => {
+    setRefreshKey((k) => k + 1);
+    const fileId = selectedFileIdRef.current;
+    if (!fileId) return;
+    void getLibraryFile(fileId)
+      .then((detail) => {
+        if (selectedFileIdRef.current !== fileId) return;
+        setSelectedFileState((current) => (current?.file_id === fileId ? detail : current));
+      })
+      .catch(() => {
+        // Keep the current record; the list refresh still shows the change.
+      });
+  }, []);
+
   // Upload is enabled when a scope or folder is selected,
   // but not for foreign personal folders (user scope where owner != current user)
   const currentUserId = getUserId();
@@ -485,6 +502,7 @@ export default function LibraryPage() {
       category={activeCategory}
       onClose={() => selectFile(null)}
       onFileChanged={handleFileChanged}
+      onFileUpdated={handleSelectedFileUpdated}
       onOpenDocumentKnowledge={handleOpenDocumentKnowledge}
       documentKnowledgeRecoveryBusy={recoveringFileIds.includes(selectedFile.file_id)}
       documentKnowledgeRecoveryError={recoveryErrors[selectedFile.file_id] ?? null}
@@ -492,8 +510,6 @@ export default function LibraryPage() {
       onOrganizeByTarget={handleOrganizeByTarget}
       askDocumentBusy={openingChat}
       documentKnowledgeProjection={selectedDocumentProjection}
-      documentKnowledgeProjectionLoading={selectedProjectionState.loading}
-      documentKnowledgeProjectionFailed={selectedProjectionState.failed}
     />
   ) : (
     <div className="file-detail-empty">
@@ -640,10 +656,7 @@ export default function LibraryPage() {
               locationTitle={locationTitle}
               enableDocumentKnowledgeProjection={!!isAdmin}
               onDocumentTaskActivity={setTaskActivity}
-              onSelectedDocumentProjection={(projection, state) => {
-                setSelectedDocumentProjection(projection);
-                setSelectedProjectionState(state);
-              }}
+              onSelectedDocumentProjection={(projection) => setSelectedDocumentProjection(projection)}
             />
           </main>
 

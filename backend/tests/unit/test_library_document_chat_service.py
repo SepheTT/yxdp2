@@ -329,6 +329,27 @@ class LibraryDocumentChatRouteTest(unittest.TestCase):
         provision.assert_called_once()
         self.assertEqual("session-1", response["data"]["session_id"])
 
+    def test_member_asks_with_own_visibility(self) -> None:
+        member = CurrentUser(user_id="member-1", role="member", display_name="Member", auth_method="jwt")
+        with (
+            patch.object(library_api, "get_file_or_raise") as get_file,
+            patch.object(library_api, "resolve_library_document_chat_context", return_value={"document_title": "a.pdf"}) as resolve,
+            patch.object(library_api, "create_session", return_value={"session_id": "s-2", "runtime_kind": "legacy"}),
+            patch("app.services.document_composable_chat_service.require_available"),
+            patch("app.services.document_composable_chat_service.bind_document_context", side_effect=lambda c: c),
+        ):
+            library_api.create_library_document_chat_session(
+                "file-1", library_api.CreateLibraryDocumentChatBody(), conn=MagicMock(), current_user=member,
+            )
+        self.assertFalse(get_file.call_args.kwargs["is_admin"])
+        self.assertFalse(resolve.call_args.kwargs["is_admin"])
+        with self.assertRaises(HTTPException) as raised:
+            library_api.create_library_document_chat_session(
+                "file-1", library_api.CreateLibraryDocumentChatBody(controlled_excerpt_experiment=True),
+                conn=MagicMock(), current_user=member,
+            )
+        self.assertEqual(403, raised.exception.status_code)
+
     def test_not_ready_maps_to_conflict(self) -> None:
         with (
             patch.object(library_api, "get_file_or_raise"),

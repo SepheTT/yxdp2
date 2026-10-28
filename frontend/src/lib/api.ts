@@ -11436,7 +11436,7 @@ export type DocumentIdentityView = {
 export type DocumentIdentityMutation = {
   action: 'extract' | 'edit' | 'precheck' | 'confirm' | 'preference';
   operation_id: string; reason?: string; patch?: Record<string, unknown>;
-  reviewer_kind?: 'human' | 'claude_delegate'; uncertainties?: string[];
+  reviewer_kind?: 'human'; uncertainties?: string[];
   preferences_revision?: number; hospital_id?: string; enabled?: boolean;
 };
 export function getDocumentIdentity(fileId: string): Promise<DocumentIdentityView> {
