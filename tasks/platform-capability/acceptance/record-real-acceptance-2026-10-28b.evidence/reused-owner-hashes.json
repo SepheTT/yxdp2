@@ -1,0 +1,140 @@
+[
+  {
+    "path": "backend/app/services/patient_record_skill_input.py",
+    "previous_sha256": "49758c724e51b8a4f45a8f17e152aadc5b7e71cd77c6e7f420e9956f3f450e09",
+    "current_sha256": "49758c724e51b8a4f45a8f17e152aadc5b7e71cd77c6e7f420e9956f3f450e09",
+    "unchanged": true
+  },
+  {
+    "path": "backend/app/services/patient_record_run_context.py",
+    "previous_sha256": "c1a8b5d272905509238c9e1692f8aa8e396a4be7a98731804455176ae413533b",
+    "current_sha256": "c1a8b5d272905509238c9e1692f8aa8e396a4be7a98731804455176ae413533b",
+    "unchanged": true
+  },
+  {
+    "path": "backend/app/services/patient_record_access.py",
+    "previous_sha256": "84b730e6abe63e7f74527b4f4161a38c35d146a9089449df479079c4b6eb18cc",
+    "current_sha256": "84b730e6abe63e7f74527b4f4161a38c35d146a9089449df479079c4b6eb18cc",
+    "unchanged": true
+  },
+  {
+    "path": "backend/app/services/skill_runtime_policy.py",
+    "previous_sha256": "2fb751e1d6977df5b2a3a35c5c7f825928821bc956fe2e9d78923a74e0bd7cab",
+    "current_sha256": "2fb751e1d6977df5b2a3a35c5c7f825928821bc956fe2e9d78923a74e0bd7cab",
+    "unchanged": true
+  },
+  {
+    "path": "backend/app/services/patient_record_slim_tools.py",
+    "previous_sha256": "5a44aea1ee7c864ab620ac2d8b21b7011f60907b39ef541bfe41182c92cf9e5a",
+    "current_sha256": "5a44aea1ee7c864ab620ac2d8b21b7011f60907b39ef541bfe41182c92cf9e5a",
+    "unchanged": true
+  },
+  {
+    "path": "backend/app/services/patient_record_result_contract.py",
+    "previous_sha256": "f8a87645837c797dcf9f488da4a3b004328e06061d8ad0cbdf0860e3b3f38076",
+    "current_sha256": "f8a87645837c797dcf9f488da4a3b004328e06061d8ad0cbdf0860e3b3f38076",
+    "unchanged": true
+  },
+  {
+    "path": "backend/app/services/material_blocks/compute.py",
+    "previous_sha256": "954cc1610d74085a1c1bcd21666ba01254cbaf398840c933203d5a41ac219f61",
+    "current_sha256": "954cc1610d74085a1c1bcd21666ba01254cbaf398840c933203d5a41ac219f61",
+    "unchanged": true
+  },
+  {
+    "path": "backend/app/services/material_blocks/assembly.py",
+    "previous_sha256": "bb0ecfd8092e9afa9eb055116858d94ebd4b875c616abfc84bd4bb9f7d0c8645",
+    "current_sha256": "bb0ecfd8092e9afa9eb055116858d94ebd4b875c616abfc84bd4bb9f7d0c8645",
+    "unchanged": true
+  },
+  {
+    "path": "backend/app/services/material_blocks/registry.py",
+    "previous_sha256": "a16abf3cd6483baef945db5c377a5e8d7dd3bbf66f64feb12a25c56f7e2a990e",
+    "current_sha256": "a16abf3cd6483baef945db5c377a5e8d7dd3bbf66f64feb12a25c56f7e2a990e",
+    "unchanged": true
+  },
+  {
+    "path": "backend/app/services/material_blocks/templates.py",
+    "previous_sha256": "41cc9cede96838f53193375179000afeeab8495ba0ec2f4092b24abe71430675",
+    "current_sha256": "41cc9cede96838f53193375179000afeeab8495ba0ec2f4092b24abe71430675",
+    "unchanged": true
+  },
+  {
+    "path": "backend/app/services/material_blocks/run_budget.py",
+    "previous_sha256": "7ebb425b511cfcf073aae5901232eee26d44a36d21ef4c4503734c1e0f7fbfa3",
+    "current_sha256": "7ebb425b511cfcf073aae5901232eee26d44a36d21ef4c4503734c1e0f7fbfa3",
+    "unchanged": true
+  },
+  {
+    "path": "backend/app/services/tool_loop_budget.py",
+    "previous_sha256": "e9046a22fb4eb55eba7655631fa9470620ae1591a5d9225ee3531bab989dc154",
+    "current_sha256": "e9046a22fb4eb55eba7655631fa9470620ae1591a5d9225ee3531bab989dc154",
+    "unchanged": true
+  },
+  {
+    "path": "backend/app/services/batch_check_service.py",
+    "previous_sha256": "6aa1c3b1ca9b6e87cfce240c8cffabb805d00b4cb45f80dacda581a28a963948",
+    "current_sha256": "6aa1c3b1ca9b6e87cfce240c8cffabb805d00b4cb45f80dacda581a28a963948",
+    "unchanged": true
+  },
+  {
+    "path": "backend/app/services/general_task_service.py",
+    "previous_sha256": "267dc9639f86950f3a2ed1eea91315c23679f852af3d98435c9541c6f4d01460",
+    "current_sha256": "267dc9639f86950f3a2ed1eea91315c23679f852af3d98435c9541c6f4d01460",
+    "unchanged": true
+  },
+  {
+    "path": "backend/app/services/skill_run_router_service.py",
+    "previous_sha256": "3b3c956ad543357242a168f3bd246a8349c62e03d5c91ec38e709589a4c4d9ba",
+    "current_sha256": "3b3c956ad543357242a168f3bd246a8349c62e03d5c91ec38e709589a4c4d9ba",
+    "unchanged": true
+  },
+  {
+    "path": "backend/app/services/general_workflow_v2_service.py",
+    "previous_sha256": "35a155c098a690c3305d7dc50dc65e2c5c7282a067920943d4c1a2e20de89bed",
+    "current_sha256": "35a155c098a690c3305d7dc50dc65e2c5c7282a067920943d4c1a2e20de89bed",
+    "unchanged": true
+  },
+  {
+    "path": "backend/app/services/general_workflow_v2_runtime.py",
+    "previous_sha256": "2fb60ba45febeb9cf48f0969fa9f4f99842430ce923370390742014a732d6746",
+    "current_sha256": "2fb60ba45febeb9cf48f0969fa9f4f99842430ce923370390742014a732d6746",
+    "unchanged": true
+  },
+  {
+    "path": "backend/app/services/general_workflow_v2_executors.py",
+    "previous_sha256": "7bb159fb3ed65019f525c21efca69924743ad4b218fcf63a3100233a2a451a5d",
+    "current_sha256": "7bb159fb3ed65019f525c21efca69924743ad4b218fcf63a3100233a2a451a5d",
+    "unchanged": true
+  },
+  {
+    "path": "backend/app/services/tool_runtime/patient_record_tool_catalog.py",
+    "previous_sha256": "eb719a687a09eb12d9c6a91709a134ef859716ac1ecab4c2c1374ea58936dab6",
+    "current_sha256": "eb719a687a09eb12d9c6a91709a134ef859716ac1ecab4c2c1374ea58936dab6",
+    "unchanged": true
+  },
+  {
+    "path": "backend/app/services/tool_runtime/search_skill_kb_tool.py",
+    "previous_sha256": "e349c2551c639acb365437a492c63abe963b793b7aa3b1717fc1e54d30131ade",
+    "current_sha256": "e349c2551c639acb365437a492c63abe963b793b7aa3b1717fc1e54d30131ade",
+    "unchanged": true
+  },
+  {
+    "path": "backend/app/services/material_blocks/skill_input.py",
+    "previous_sha256": "478623aab5cea7904a90cc2774978e56bd8b4400bb1f1dd7c1cdb51f97194e67",
+    "current_sha256": "478623aab5cea7904a90cc2774978e56bd8b4400bb1f1dd7c1cdb51f97194e67",
+    "unchanged": true
+  },
+  {
+    "path": "backend/app/services/material_blocks/runtime.py",
+    "previous_sha256": "a2a55b8efcfe5848de702c503c852b2941a7875ab596dc3220c83738ef97acc6",
+    "current_sha256": "a2a55b8efcfe5848de702c503c852b2941a7875ab596dc3220c83738ef97acc6",
+    "unchanged": true
+  },
+  {
+    "path": "backend/app/schemas/skill_runs.py",
+    "previous_sha256": "0426b4b8b4d3d67a97694cedd1ad38322093f04d44d641381d6e41a4a4ad90e8",
+    "current_sha256": "0426b4b8b4d3d67a97694cedd1ad38322093f04d44d641381d6e41a4a4ad90e8",
+    "unchanged": true
+  }
+]
