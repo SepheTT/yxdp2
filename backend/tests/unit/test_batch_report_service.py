@@ -243,6 +243,31 @@ class BatchReportTests(unittest.TestCase):
         self.assertEqual(session.execute_command.call_args.args[0], 'python3 ' + script)
         self.assertEqual([t['function']['name'] for t in model.call_args.args[1]], ['run_python'])
 
+    def test_ending_without_report_file_gets_one_reminder_then_fails(self):
+        session = unittest.mock.MagicMock()
+        saved = []
+        def collect(directory):
+            p = Path(directory); p.mkdir(exist_ok=True)
+            if saved:
+                (p/'report.docx').write_bytes(docx_bytes()); return [dict(path='report.docx')]
+            return [dict(path='汇总报告.docx')]
+        session.collect_output_artifacts.side_effect = collect
+        sandbox = unittest.mock.MagicMock(); sandbox.__enter__.return_value = session
+        def answer(messages, tools, **kwargs):
+            if messages[-1]['role'] == 'user' and '没有找到 /output/report.docx' in messages[-1]['content']:
+                self.assertIn('汇总报告.docx', messages[-1]['content'])
+                saved.append(1)
+            return dict(content='已完成', model_name='stub')
+        with patch('app.services.sandbox_backend_adapter.create_sandbox_session', return_value=sandbox), \
+             patch('app.services.general_task_service._call_llm_with_tools', side_effect=answer) as model:
+            data, _ = reports.generate_document(self.parent, b'fake-xlsx', '默认要求')
+        self.assertTrue(data.startswith(b'PK')); self.assertEqual(model.call_count, 2)
+        saved.clear()
+        with patch('app.services.sandbox_backend_adapter.create_sandbox_session', return_value=sandbox), \
+             patch('app.services.general_task_service._call_llm_with_tools', return_value=dict(content='写好了', model_name='stub')), \
+             self.assertRaisesRegex(ValueError, 'report_docx_missing: 写好了'):
+            reports.generate_document(self.parent, b'fake-xlsx', '默认要求')
+
     def test_get_and_post_routes(self):
         from app.api.v1.skill_runs import router
         from app.api.deps import get_current_user, get_db

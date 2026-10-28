@@ -142,7 +142,7 @@ def generate_document(run_id, data, requirement):
     settings.storage_root.mkdir(parents=True, exist_ok=True)
     deadline = time.monotonic() + 900
     messages = [dict(role='system', content=(PROMPTS / 'batch_report_system.md').read_text()), dict(role='user', content=requirement)]
-    model_name = None
+    model_name, reminded = None, False
     with TemporaryDirectory(prefix='batch-report-', dir=settings.storage_root) as tmp:
         root = Path(tmp); input_dir = root / 'input'; input_dir.mkdir(); output_dir = root / 'output'
         (input_dir / '明细总表.xlsx').write_bytes(data)
@@ -159,7 +159,14 @@ def generate_document(run_id, data, requirement):
                 if not calls:
                     artifacts = session.collect_output_artifacts(str(output_dir))
                     if not any(a.get('path') == 'report.docx' for a in artifacts):
-                        raise ValueError('report_docx_missing')
+                        # The model sometimes ends after saving under another name; one reminder, then fail.
+                        if reminded:
+                            raise ValueError('report_docx_missing: ' + str(response.get('content') or '')[:500])
+                        reminded = True
+                        names = '、'.join(str(a.get('path')) for a in artifacts) or '没有文件'
+                        messages.append(dict(role='user', content=f'没有找到 /output/report.docx（/output 里现有：{names}）。'
+                                             '请把报告保存为 /output/report.docx，重新打开自查后再结束。'))
+                        continue
                     path = output_dir / 'report.docx'
                     if path.is_symlink() or not path.is_file():
                         raise ValueError('report_docx_invalid')
