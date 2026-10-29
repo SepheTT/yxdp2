@@ -97,6 +97,8 @@ class TestDefaultAgentKbScopeWiring(unittest.TestCase):
             tool_set = _build_tool_runtime_tool_set(run_ctx=_run_ctx(), dispatch_ctx=ctx)
 
         self.assertIn("search_skill_kb", tool_set.executors)
+        self.assertNotIn("read_skill_kb_section", tool_set.executors)
+        self.assertNotIn("read_skill_kb_section", {s['function']['name'] for s in tool_set.schemas})
         mock_resolve.assert_called_once()
         # runtime_file_ids intentionally NOT forwarded (inherited files must not narrow)
         self.assertIsNone(mock_resolve.call_args.kwargs["runtime_file_ids"])

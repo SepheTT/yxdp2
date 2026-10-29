@@ -78,6 +78,8 @@ class TestToolRuntimeHostSearchKb(unittest.TestCase):
             )
 
         self.assertIn("search_skill_kb", tool_set.executors)
+        self.assertIn("read_skill_kb_section", tool_set.executors)
+        self.assertIn("read_skill_kb_section", {s['function']['name'] for s in tool_set.schemas})
         self.assertEqual(tool_set.dispatch("search_skill_kb", {"query": "ppi"}).payload["total"], 1)
         self.assertIsNone(mock_build.call_args.kwargs["kb_scope"])
 

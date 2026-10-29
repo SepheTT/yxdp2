@@ -40,7 +40,8 @@ class FormAssemblerTests(unittest.TestCase):
         self.assertEqual([c['no_concern_basis_roles'] for c in contract['checks']],
                          [['object_original'], ['object_original', 'reference_original']])
         self.assertEqual({tuple(c['assessed_basis_roles']) for c in contract['checks']}, {('object_original', 'reference_original')})
-        self.assertLessEqual({'check_drug_interactions', 'read_drug_label', 'read_skill_kb_section'}, set(spec['tool_runtime_tools']))
+        self.assertLessEqual({'search_skill_kb', 'check_drug_interactions', 'read_drug_label'}, set(spec['tool_runtime_tools']))
+        self.assertNotIn('read_skill_kb_section', spec['tool_runtime_tools'])  # supplied by the runtime
         with self.assertRaises(ValueError):
             self.table_candidate([])
 

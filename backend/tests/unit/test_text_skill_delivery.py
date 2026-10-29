@@ -64,7 +64,7 @@ class TextSkillDeliveryTests(unittest.TestCase):
                     {"tool_calls": [_tool_call("search_skill_kb", {"query": "question"})]},
                     {"content": "资料未提及，需人工核实", "tool_calls": []}])
                 names = {s["function"]["name"] for s in seen[0][1]}
-                self.assertEqual(names, {"search_skill_kb"})
+                self.assertEqual(names, {"search_skill_kb", "read_skill_kb_section"})
                 prompt = seen[0][0][0]["content"]
                 self.assertIn("最终回复", prompt)
                 self.assertNotIn("/output", prompt)
@@ -85,7 +85,7 @@ class TextSkillDeliveryTests(unittest.TestCase):
     def test_unavailable_backend_removes_file_tools_and_keeps_diagnostics_out_of_body(self):
         result, seen, starts = self.run_agent(meta("file"), "none", [
             {"content": "资料未提及，需人工核实", "tool_calls": []}])
-        self.assertEqual({s["function"]["name"] for s in seen[0][1]}, {"search_skill_kb"})
+        self.assertEqual({s["function"]["name"] for s in seen[0][1]}, {"search_skill_kb", "read_skill_kb_section"})
         self.assertEqual(starts, 0)
         self.assertIn("tool_runtime_file_operations_unavailable", result["warnings"])
         self.assertNotIn("沙箱", result["output"])
