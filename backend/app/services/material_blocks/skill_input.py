@@ -1176,9 +1176,22 @@ class RecordSkillInput:
                 version_id=self.context['version_id'], parse_run_id=self.context['parse_run_id'],
                 source_kind='mda_medcase'), delivery) for uid in doc['unit_ids'])
         delivered = self.delivered_sources() if delivery is None else [s for payload in self._coordinates(delivery) for s in payload]
+        physical = []
+        for source in delivered:
+            if not source.get('physical_spans'):
+                physical.append(source)
+                continue
+            # Delivery windows use fragment offsets; coverage still names the
+            # stored units. Only the actually sent intersection covers a line.
+            for span in source['physical_spans']:
+                start, end = max(source['start'], span['chunk_start']), min(source['end'], span['chunk_end'])
+                if start < end:
+                    physical.append({**source, 'unit_id':span['unit_id'],
+                        'start':span['start']+start-span['chunk_start'],
+                        'end':span['start']+end-span['chunk_start']})
         # A compact snapshot source has no locator: its unit_id already names
         # the detail segment within this version/parse, so that match suffices.
-        sources = [s for s in delivered if all(s.get(k) == loc.get(k)
+        sources = [s for s in physical if all(s.get(k) == loc.get(k)
             for k in ('page_no','unit_id','version_id','parse_run_id','locator')
             if loc.get(k) is not None and (k != 'locator' or 'locator' in s))]
         end = loc.get('end') if type(loc.get('end')) is int else max((s.get('unit_length', 0) for s in sources), default=0)
