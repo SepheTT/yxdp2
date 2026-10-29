@@ -1,0 +1,13 @@
+{
+  "modules": [
+    "test_runtime_capability_catalog",
+    "test_runtime_capability_catalog_acceptance"
+  ],
+  "tests_run": 22,
+  "failures": 0,
+  "errors": 0,
+  "skipped": 0,
+  "successful": true,
+  "elapsed_seconds": 4.761,
+  "raw_log_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-29b.evidence/registration-unit-tests.log"
+}

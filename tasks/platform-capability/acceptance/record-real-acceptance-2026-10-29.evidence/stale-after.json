@@ -1,0 +1,18 @@
+{
+  "script": "/Users/ryan/.yxdp2/ops/stale_acceptance.py",
+  "script_sha256": "e4171d3ee32ae0f104f5242bdd878e77ebd30a30070226db8987b30b0110118c",
+  "method": "原脚本；get_settings 替换为三个目录开关和事实开关的内存数据类，未调用真实配置加载；敏感文件读取审计门禁开启；指纹另与真实 API 核对",
+  "stale_bindings": [
+    "input.encounter:authoring",
+    "input.list<encounter>:workflow_v2",
+    "material.compute.medication_math:material_plan",
+    "material.record.basics:material_plan",
+    "material.record.diagnoses:material_plan",
+    "material.record.medications:material_plan",
+    "template.check_one_record:v1:general_record_check",
+    "tool.patient_record_read_original:deep_agent"
+  ],
+  "stale_count": 8,
+  "raw_stdout": "input.encounter:authoring input.list<encounter>:workflow_v2 material.compute.medication_math:material_plan material.record.basics:material_plan material.record.diagnoses:material_plan material.record.medications:material_plan template.check_one_record:v1:general_record_check tool.patient_record_read_original:deep_agent\n",
+  "all_binding_hashes_match_live_api": true
+}

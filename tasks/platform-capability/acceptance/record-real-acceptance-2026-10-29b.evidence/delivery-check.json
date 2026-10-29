@@ -1,0 +1,67 @@
+{
+  "verdict": "READY",
+  "ready_bindings": 8,
+  "not_ready_bindings": 0,
+  "stale_before": 8,
+  "stale_after": 0,
+  "formal_updated_record_count": 8,
+  "other_acceptance_records_unchanged": true,
+  "old_29_preserved_file_count": 76,
+  "old_29_all_hashes_unchanged": true,
+  "production_logic_diff_empty": true,
+  "staged_diff_empty": true,
+  "head_branch_unchanged": true,
+  "frontend_symlink_unchanged": true,
+  "new_files_confined_to_task": true,
+  "privacy_scans_passed": true,
+  "schema_valid": true,
+  "front_back_snapshot_equal": true,
+  "frozen_assets_unchanged": true,
+  "listener_unchanged": true,
+  "main_checkout_registry_unchanged": true,
+  "report_sha256": "89f019abcaa97d8bc65914767038456f2514c444cc43769ec2fa2dc1b6fae8de",
+  "formal_sha256": "e32a6a0eed47bc1eab0dc5c9e2acee8f4c78dc2d2551305a7e06a9f7537a4c87",
+  "test_result": {
+    "modules": [
+      "test_runtime_capability_catalog",
+      "test_runtime_capability_catalog_acceptance",
+      "test_record_skill_path",
+      "test_record_skill_input",
+      "test_patient_record_material_compute",
+      "test_patient_record_material_blocks",
+      "test_patient_record_reading",
+      "test_patient_record_result_contract",
+      "test_patient_record_templates",
+      "test_patient_record_tool_catalog",
+      "test_general_skill_kb_section_and_repeat",
+      "test_decision_runtime"
+    ],
+    "tests_run": 230,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 1,
+    "successful": true,
+    "elapsed_seconds": 10.769,
+    "raw_log_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-29b.evidence/unit-tests.log"
+  },
+  "registration_tests": {
+    "modules": [
+      "test_runtime_capability_catalog",
+      "test_runtime_capability_catalog_acceptance"
+    ],
+    "tests_run": 22,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0,
+    "successful": true,
+    "elapsed_seconds": 4.761,
+    "raw_log_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-29b.evidence/registration-unit-tests.log"
+  },
+  "created_run_count": 10,
+  "model_totals": {
+    "calls": 73,
+    "minimax_calls": 0,
+    "non_qwen_calls": 0,
+    "missing_raw_endpoint": 0
+  }
+}

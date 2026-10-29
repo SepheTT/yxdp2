@@ -1,0 +1,71 @@
+{
+  "previous_revision": "c666ecbc803a7d032949518d4e6c66991e1ac632",
+  "current_revision": "566ddc8d360ca0a640ca4a5f7e952fe835963045",
+  "cases": [
+    {
+      "case": "search",
+      "channel": "search_skill_kb",
+      "windowed_delivery": false,
+      "previous_accepted": true,
+      "previous_error": null,
+      "current_accepted": true,
+      "current_error": null,
+      "expected": true
+    },
+    {
+      "case": "section",
+      "channel": "read_skill_kb_section",
+      "windowed_delivery": false,
+      "previous_accepted": false,
+      "previous_error": "basis_not_returned_this_run",
+      "current_accepted": true,
+      "current_error": null,
+      "expected": true
+    },
+    {
+      "case": "foreign-run",
+      "channel": "read_skill_kb_section",
+      "windowed_delivery": false,
+      "previous_accepted": false,
+      "previous_error": "basis_not_returned_this_run",
+      "current_accepted": false,
+      "current_error": "basis_not_returned_this_run",
+      "expected": false
+    },
+    {
+      "case": "unknown-channel",
+      "channel": "free_text",
+      "windowed_delivery": false,
+      "previous_accepted": false,
+      "previous_error": "basis_not_returned_this_run",
+      "current_accepted": false,
+      "current_error": "basis_not_returned_this_run",
+      "expected": false
+    },
+    {
+      "case": "absent-receipt",
+      "channel": "read_skill_kb_section",
+      "windowed_delivery": false,
+      "previous_accepted": false,
+      "previous_error": "basis_not_returned_this_run",
+      "current_accepted": false,
+      "current_error": "basis_not_returned_this_run",
+      "expected": false
+    },
+    {
+      "case": "window-not-sent",
+      "channel": "read_skill_kb_section",
+      "windowed_delivery": true,
+      "previous_accepted": false,
+      "previous_error": "basis_not_returned_this_run",
+      "current_accepted": false,
+      "current_error": "basis_not_returned_this_run",
+      "expected": false
+    }
+  ],
+  "production_validators": true,
+  "same_input": true,
+  "configuration_files_read": false,
+  "model_calls": 0,
+  "conclusion": "仅旧病历轨整节合法receipt由拒绝变为接受；search、跨run、未知通道、缺receipt和window未交付语义不变。合成合同检查，不计真实成功。"
+}

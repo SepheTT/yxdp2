@@ -1,0 +1,109 @@
+[
+  {
+    "cause": {
+      "gap_codes": {
+        "coverage_incomplete": 2,
+        "record_evidence_missing": 1
+      },
+      "issue_partial_count": 1,
+      "ledger_status": "partial",
+      "deterministic_missing": 0,
+      "contract_rejection_count": 2
+    },
+    "owner": "backend/app/services/patient_record_result_contract.py:1351",
+    "run_id": "4bcc109c-ae37-40a5-a6e6-4c64e966d604",
+    "completion": "partial",
+    "contract_rejections": {
+      "basis_not_returned_this_run": 1,
+      "issue_invalid_placeholder_or_text": 1
+    },
+    "removed_issue_count": 1,
+    "independent_structure_checks": [
+      {
+        "invalid_fields": [
+          {
+            "field": "reasoning",
+            "flags": [
+              "undeclared_placeholder"
+            ]
+          }
+        ]
+      }
+    ],
+    "report_unchanged": true,
+    "ledger_not_checked_rows": 0,
+    "ledger_not_checked_dimensions": 0,
+    "conclusion": "按宿主合同，台账未查维度或问题证据partial会使报告partial；具体计数与gap另列；不计完整成功，缺口保留。当前未证实生产代码缺陷。"
+  },
+  {
+    "cause": {
+      "gap_codes": {
+        "coverage_incomplete": 2,
+        "record_evidence_missing": 1,
+        "basis_not_found": 1
+      },
+      "issue_partial_count": 1,
+      "ledger_status": "partial",
+      "deterministic_missing": 0,
+      "contract_rejection_count": 1
+    },
+    "owner": "backend/app/services/patient_record_result_contract.py:1351",
+    "run_id": "27b98fa4-ecdc-47d7-a724-5b2e3f1c4110",
+    "completion": "partial",
+    "contract_rejections": {
+      "basis_not_returned_this_run": 1
+    },
+    "removed_issue_count": 0,
+    "independent_structure_checks": [],
+    "report_unchanged": true,
+    "ledger_not_checked_rows": 0,
+    "ledger_not_checked_dimensions": 0,
+    "conclusion": "按宿主合同，台账未查维度或问题证据partial会使报告partial；具体计数与gap另列；不计完整成功，缺口保留。当前未证实生产代码缺陷。"
+  },
+  {
+    "cause": {
+      "gap_codes": {
+        "record_evidence_missing": 1,
+        "coverage_incomplete": 2,
+        "basis_not_found": 16
+      },
+      "issue_partial_count": 0,
+      "ledger_status": "partial",
+      "deterministic_missing": 132,
+      "contract_rejection_count": 0
+    },
+    "owner": "backend/app/services/patient_record_result_contract.py:1351",
+    "run_id": "49d97c8f-1e86-46e6-bf08-f88511a81c96",
+    "completion": "partial",
+    "contract_rejections": {},
+    "removed_issue_count": 0,
+    "independent_structure_checks": [],
+    "report_unchanged": true,
+    "ledger_not_checked_rows": 1,
+    "ledger_not_checked_dimensions": 10,
+    "conclusion": "按宿主合同，台账未查维度或问题证据partial会使报告partial；具体计数与gap另列；不计完整成功，缺口保留。当前未证实生产代码缺陷。"
+  },
+  {
+    "cause": {
+      "gap_codes": {
+        "record_evidence_missing": 1,
+        "basis_not_found": 8,
+        "coverage_incomplete": 2
+      },
+      "issue_partial_count": 2,
+      "ledger_status": "partial",
+      "deterministic_missing": 50,
+      "contract_rejection_count": 0
+    },
+    "owner": "backend/app/services/patient_record_result_contract.py:1351",
+    "run_id": "937cd530-d32d-4d6d-b2d9-bd9b02cf9151",
+    "completion": "partial",
+    "contract_rejections": {},
+    "removed_issue_count": 0,
+    "independent_structure_checks": [],
+    "report_unchanged": true,
+    "ledger_not_checked_rows": 0,
+    "ledger_not_checked_dimensions": 12,
+    "conclusion": "按宿主合同，台账未查维度或问题证据partial会使报告partial；具体计数与gap另列；不计完整成功，缺口保留。当前未证实生产代码缺陷。"
+  }
+]

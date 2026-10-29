@@ -1,0 +1,387 @@
+{
+  "method": "根 patient_record_result_contract 审计 warning 逐项计数；calculation_rejections 统计 reason/code 含 calculation 的拒绝，所有拒绝原因另列。计算 payload 精确 hash 同时匹配 tool_return 和 actual-send，逐输入原文字面与宿主引用范围核对，datetime/Decimal 独立复算。",
+  "runs": [
+    {
+      "run_id": "bfa2cc8a-83fa-45ce-8c01-7a0572959baa",
+      "calculation_calls": [],
+      "computed_tool_returns": 0,
+      "missing_tool_returns": 0,
+      "calculation_facts_retained": 0,
+      "all_successful_tool_calculations_retained": true,
+      "calculation_refs_from_host": 0,
+      "calculation_rejections": 0,
+      "calculation_source_binding_mismatch": 0,
+      "all_rejection_reasons": {},
+      "calculation_facts": [],
+      "nested_batch_audits": 0,
+      "final_raw_report_available": false,
+      "model_selected_calculations": 0,
+      "all_model_selected_calculations_retained": null,
+      "successful_tool_calculations_not_selected": 0,
+      "selection_comparison_applicable": false,
+      "computed_selection_unknown": 0,
+      "model_selected_calculations_without_refs": 0
+    },
+    {
+      "run_id": "c0998122-61dd-4ffe-814c-ce09e3e99049",
+      "calculation_calls": [
+        {
+          "operation": "days_between",
+          "status": "computed",
+          "missing": [],
+          "input_format_labels": [
+            "YYYY-MM-DD"
+          ],
+          "input_formats_serialized_and_capped": true,
+          "trace_values_absent": true
+        }
+      ],
+      "computed_tool_returns": 1,
+      "missing_tool_returns": 0,
+      "calculation_facts_retained": 1,
+      "all_successful_tool_calculations_retained": true,
+      "calculation_refs_from_host": 0,
+      "calculation_rejections": 0,
+      "calculation_source_binding_mismatch": 0,
+      "all_rejection_reasons": {},
+      "calculation_facts": [
+        {
+          "index": 0,
+          "operation": "days_between",
+          "source_count": 2,
+          "verified_source_type": true,
+          "verified_status": true,
+          "host_refs_equal": true,
+          "assertion_from_host": true,
+          "inputs_literal_and_bound": true,
+          "date_inputs_digits_preserved_whitespace_equivalent": true,
+          "payload_hash_matches_tool_return": true,
+          "payload_hash_matches_actual_send": true,
+          "independently_recomputed": true,
+          "glued_datetime_source_inputs": 0,
+          "glued_datetime_values": 0,
+          "datetime_inputs_old_literal_gate_rejected": 0
+        }
+      ],
+      "nested_batch_audits": 0,
+      "final_raw_report_available": true,
+      "model_selected_calculations": 1,
+      "all_model_selected_calculations_retained": true,
+      "successful_tool_calculations_not_selected": 0,
+      "selection_comparison_applicable": true,
+      "computed_selection_unknown": 0,
+      "model_selected_calculations_without_refs": 1
+    },
+    {
+      "run_id": "4bcc109c-ae37-40a5-a6e6-4c64e966d604",
+      "calculation_calls": [
+        {
+          "operation": "days_between",
+          "status": "computed",
+          "missing": [],
+          "input_format_labels": [
+            "YYYY-MM-DD"
+          ],
+          "input_formats_serialized_and_capped": true,
+          "trace_values_absent": true
+        }
+      ],
+      "computed_tool_returns": 1,
+      "missing_tool_returns": 0,
+      "calculation_facts_retained": 0,
+      "all_successful_tool_calculations_retained": false,
+      "calculation_refs_from_host": 0,
+      "calculation_rejections": 0,
+      "calculation_source_binding_mismatch": 0,
+      "all_rejection_reasons": {
+        "basis_not_returned_this_run": 1,
+        "issue_invalid_placeholder_or_text": 1
+      },
+      "calculation_facts": [],
+      "nested_batch_audits": 0,
+      "final_raw_report_available": true,
+      "model_selected_calculations": 0,
+      "all_model_selected_calculations_retained": true,
+      "successful_tool_calculations_not_selected": 1,
+      "selection_comparison_applicable": true,
+      "computed_selection_unknown": 0,
+      "model_selected_calculations_without_refs": 0
+    },
+    {
+      "run_id": "ff1b8e9e-aea9-4d70-aae2-5e0433c38cdb",
+      "calculation_calls": [],
+      "computed_tool_returns": 0,
+      "missing_tool_returns": 0,
+      "calculation_facts_retained": 0,
+      "all_successful_tool_calculations_retained": true,
+      "calculation_refs_from_host": 0,
+      "calculation_rejections": 0,
+      "calculation_source_binding_mismatch": 0,
+      "all_rejection_reasons": {},
+      "calculation_facts": [],
+      "nested_batch_audits": 0,
+      "final_raw_report_available": false,
+      "model_selected_calculations": 0,
+      "all_model_selected_calculations_retained": null,
+      "successful_tool_calculations_not_selected": 0,
+      "selection_comparison_applicable": false,
+      "computed_selection_unknown": 0,
+      "model_selected_calculations_without_refs": 0
+    },
+    {
+      "run_id": "ed78297a-593d-4f61-9047-41c22f31bde6",
+      "calculation_calls": [
+        {
+          "operation": "multiply",
+          "status": "computed",
+          "missing": [],
+          "input_format_labels": [
+            "other"
+          ],
+          "input_formats_serialized_and_capped": true,
+          "trace_values_absent": true
+        },
+        {
+          "operation": "multiply",
+          "status": "computed",
+          "missing": [],
+          "input_format_labels": [
+            "other"
+          ],
+          "input_formats_serialized_and_capped": true,
+          "trace_values_absent": true
+        }
+      ],
+      "computed_tool_returns": 2,
+      "missing_tool_returns": 0,
+      "calculation_facts_retained": 0,
+      "all_successful_tool_calculations_retained": false,
+      "calculation_refs_from_host": 0,
+      "calculation_rejections": 0,
+      "calculation_source_binding_mismatch": 0,
+      "all_rejection_reasons": {},
+      "calculation_facts": [],
+      "nested_batch_audits": 0,
+      "final_raw_report_available": true,
+      "model_selected_calculations": 0,
+      "all_model_selected_calculations_retained": true,
+      "successful_tool_calculations_not_selected": 2,
+      "selection_comparison_applicable": true,
+      "computed_selection_unknown": 0,
+      "model_selected_calculations_without_refs": 0
+    },
+    {
+      "run_id": "27b98fa4-ecdc-47d7-a724-5b2e3f1c4110",
+      "calculation_calls": [],
+      "computed_tool_returns": 0,
+      "missing_tool_returns": 0,
+      "calculation_facts_retained": 0,
+      "all_successful_tool_calculations_retained": true,
+      "calculation_refs_from_host": 0,
+      "calculation_rejections": 0,
+      "calculation_source_binding_mismatch": 0,
+      "all_rejection_reasons": {
+        "basis_not_returned_this_run": 1
+      },
+      "calculation_facts": [],
+      "nested_batch_audits": 0,
+      "final_raw_report_available": true,
+      "model_selected_calculations": 0,
+      "all_model_selected_calculations_retained": true,
+      "successful_tool_calculations_not_selected": 0,
+      "selection_comparison_applicable": true,
+      "computed_selection_unknown": 0,
+      "model_selected_calculations_without_refs": 0
+    },
+    {
+      "run_id": "02d8d39e-7bd7-4e80-9081-ec23fcbb69bd",
+      "calculation_calls": [
+        {
+          "operation": "hours_between",
+          "status": "computed",
+          "missing": [],
+          "input_format_labels": [
+            "YYYY-MM-DD HH:MM"
+          ],
+          "input_formats_serialized_and_capped": true,
+          "trace_values_absent": true
+        },
+        {
+          "operation": "days_between",
+          "status": "computed",
+          "missing": [],
+          "input_format_labels": [
+            "YYYY-MM-DD HH:MM"
+          ],
+          "input_formats_serialized_and_capped": true,
+          "trace_values_absent": true
+        }
+      ],
+      "computed_tool_returns": 2,
+      "missing_tool_returns": 0,
+      "calculation_facts_retained": 2,
+      "all_successful_tool_calculations_retained": true,
+      "calculation_refs_from_host": 0,
+      "calculation_rejections": 0,
+      "calculation_source_binding_mismatch": 0,
+      "all_rejection_reasons": {},
+      "calculation_facts": [
+        {
+          "index": 0,
+          "operation": "hours_between",
+          "source_count": 2,
+          "verified_source_type": true,
+          "verified_status": true,
+          "host_refs_equal": true,
+          "assertion_from_host": true,
+          "inputs_literal_and_bound": true,
+          "date_inputs_digits_preserved_whitespace_equivalent": true,
+          "payload_hash_matches_tool_return": true,
+          "payload_hash_matches_actual_send": true,
+          "independently_recomputed": true,
+          "glued_datetime_source_inputs": 2,
+          "glued_datetime_values": 0,
+          "datetime_inputs_old_literal_gate_rejected": 2
+        },
+        {
+          "index": 1,
+          "operation": "days_between",
+          "source_count": 2,
+          "verified_source_type": true,
+          "verified_status": true,
+          "host_refs_equal": true,
+          "assertion_from_host": true,
+          "inputs_literal_and_bound": true,
+          "date_inputs_digits_preserved_whitespace_equivalent": true,
+          "payload_hash_matches_tool_return": true,
+          "payload_hash_matches_actual_send": true,
+          "independently_recomputed": true,
+          "glued_datetime_source_inputs": 2,
+          "glued_datetime_values": 0,
+          "datetime_inputs_old_literal_gate_rejected": 2
+        }
+      ],
+      "nested_batch_audits": 0,
+      "final_raw_report_available": true,
+      "model_selected_calculations": 2,
+      "all_model_selected_calculations_retained": true,
+      "successful_tool_calculations_not_selected": 0,
+      "selection_comparison_applicable": true,
+      "computed_selection_unknown": 0,
+      "model_selected_calculations_without_refs": 2
+    },
+    {
+      "run_id": "b8c65be4-59be-45af-99c8-1ce0a2684c48",
+      "calculation_calls": [],
+      "computed_tool_returns": 0,
+      "missing_tool_returns": 0,
+      "calculation_facts_retained": 0,
+      "all_successful_tool_calculations_retained": true,
+      "calculation_refs_from_host": 0,
+      "calculation_rejections": 0,
+      "calculation_source_binding_mismatch": 0,
+      "all_rejection_reasons": {},
+      "calculation_facts": [],
+      "nested_batch_audits": 0,
+      "final_raw_report_available": true,
+      "model_selected_calculations": 0,
+      "all_model_selected_calculations_retained": true,
+      "successful_tool_calculations_not_selected": 0,
+      "selection_comparison_applicable": true,
+      "computed_selection_unknown": 0,
+      "model_selected_calculations_without_refs": 0
+    },
+    {
+      "run_id": "49d97c8f-1e86-46e6-bf08-f88511a81c96",
+      "calculation_calls": [],
+      "computed_tool_returns": 0,
+      "missing_tool_returns": 0,
+      "calculation_facts_retained": 0,
+      "all_successful_tool_calculations_retained": true,
+      "calculation_refs_from_host": 0,
+      "calculation_rejections": 0,
+      "calculation_source_binding_mismatch": 0,
+      "all_rejection_reasons": {},
+      "calculation_facts": [],
+      "nested_batch_audits": 0,
+      "final_raw_report_available": false,
+      "model_selected_calculations": 0,
+      "all_model_selected_calculations_retained": null,
+      "successful_tool_calculations_not_selected": 0,
+      "selection_comparison_applicable": false,
+      "computed_selection_unknown": 0,
+      "model_selected_calculations_without_refs": 0
+    },
+    {
+      "run_id": "937cd530-d32d-4d6d-b2d9-bd9b02cf9151",
+      "calculation_calls": [],
+      "computed_tool_returns": 0,
+      "missing_tool_returns": 0,
+      "calculation_facts_retained": 0,
+      "all_successful_tool_calculations_retained": true,
+      "calculation_refs_from_host": 0,
+      "calculation_rejections": 0,
+      "calculation_source_binding_mismatch": 0,
+      "all_rejection_reasons": {},
+      "calculation_facts": [],
+      "nested_batch_audits": 0,
+      "final_raw_report_available": false,
+      "model_selected_calculations": 0,
+      "all_model_selected_calculations_retained": null,
+      "successful_tool_calculations_not_selected": 0,
+      "selection_comparison_applicable": false,
+      "computed_selection_unknown": 0,
+      "model_selected_calculations_without_refs": 0
+    },
+    {
+      "run_id": "b0d2af16-7cd9-4252-b240-1bc71cb83883",
+      "calculation_calls": [],
+      "computed_tool_returns": 0,
+      "missing_tool_returns": 0,
+      "calculation_facts_retained": 0,
+      "all_successful_tool_calculations_retained": true,
+      "calculation_refs_from_host": 0,
+      "calculation_rejections": 0,
+      "calculation_source_binding_mismatch": 0,
+      "all_rejection_reasons": {},
+      "calculation_facts": [],
+      "nested_batch_audits": 0,
+      "final_raw_report_available": false,
+      "model_selected_calculations": 0,
+      "all_model_selected_calculations_retained": null,
+      "successful_tool_calculations_not_selected": 0,
+      "selection_comparison_applicable": false,
+      "computed_selection_unknown": 0,
+      "model_selected_calculations_without_refs": 0
+    }
+  ],
+  "total_computed_tool_returns": 6,
+  "total_calculation_facts_retained": 3,
+  "all_calculations_retained": false,
+  "calculation_refs_from_host": 0,
+  "calculation_rejections": 0,
+  "calculation_source_binding_mismatch": 0,
+  "total_model_selected_calculations": 3,
+  "all_model_selected_calculations_retained": true,
+  "successful_tool_calculations_not_selected": 3,
+  "model_selected_calculations_without_refs": 3,
+  "total_calls": 6,
+  "total_missing_tool_returns": 0,
+  "missing_reasons": {},
+  "input_format_labels": [
+    "YYYY-MM-DD",
+    "YYYY-MM-DD HH:MM",
+    "other"
+  ],
+  "operations": {
+    "days_between": 3,
+    "multiply": 2,
+    "hours_between": 1
+  },
+  "time_difference_computed": 4,
+  "computed_selection_unknown": 0,
+  "selection_unavailable_run_ids": [],
+  "glued_datetime_source_inputs": 4,
+  "datetime_inputs_old_literal_gate_rejected": 4,
+  "glued_calculation_facts_retained": 2
+}
