@@ -138,6 +138,38 @@ class RecordDerivedDeploymentTests(unittest.TestCase):
         self.assertIn('生成批量草稿', proof['message'])
         self.assertTrue(fetch_one(self.conn, 'SELECT is_published FROM skill_versions WHERE skill_version_id=%s', (single['target_refs']['skill_version_id'],))['is_published'])
 
+    def test_managed_upgrade_without_backlink_revises_local_system_wrapper(self):
+        from app.services.content_release_contract import sha256_uri
+        dep, single = self.ready()
+        old = self.activate(dep)
+        first = old['receipt']['record_batch_derivations'][0]['entry']
+        self.payload['version']['logic_notes'] += '\nUpdated source instructions.'
+        self.assertNotIn('record_batch_entry', self.payload['version']['authoring_meta'])
+        base = dict(desired_state_hash=old['desired_state_hash'], receipt_id=old['receipt']['receipt_id'])
+        backup = dict(status='verified', target_environment_key=self.target, backup_id='fixture-backup',
+            manifest_hash=sha256_uri(b'backup'), current_release_id=old['release_id'],
+            current_desired_state_hash=old['desired_state_hash'], current_receipt_id=old['receipt']['receipt_id'])
+        dep = self.upload(self.archive(based_on=base))
+        self.assertEqual(self.preflight(dep, backup)['status'], 'preflight_passed')
+        result = self.install(dep)
+        self.assertEqual(result['status'], 'validation_required', result)
+        upgraded = self.single(result)
+        refs = upgraded['target_refs']
+        self.assertEqual(refs['skill_id'], single['target_refs']['skill_id'])
+        self.assertNotIn('record_batch_entry', loads_json(fetch_one(self.conn,
+            'SELECT authoring_meta_json FROM skill_versions WHERE skill_version_id=%s',
+            (refs['skill_version_id'],))['authoring_meta_json'], {}))
+        self.assertEqual(self.validate(dep, upgraded, self.proof(dep, upgraded))['status'], 'ready_to_activate')
+        result = self.activate(dep)
+        second = result['receipt']['record_batch_derivations'][0]['entry']
+        self.assertEqual(first['skill_id'], second['skill_id'])
+        self.assertNotEqual(first['version_id'], second['version_id'])
+        self.assertEqual(second['single_version_id'], refs['skill_version_id'])
+        self.assertEqual(len(records.record_batch_wrapper_versions(self.conn, skill_id=refs['skill_id'])), 1)
+        self.assertEqual(fetch_one(self.conn, 'SELECT visibility_scope FROM skills WHERE skill_id=%s',
+            (second['skill_id'],))['visibility_scope'], 'system')
+        deployment._check_general_target(self.conn, upgraded, refs, published=True)
+
     def test_wrapper_publish_gate_failure_keeps_single_and_draft_retry(self):
         dep, single = self.ready()
         from app.services.skill_service import publish_version

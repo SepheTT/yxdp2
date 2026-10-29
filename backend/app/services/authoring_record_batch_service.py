@@ -6,12 +6,44 @@ from app.core.database import execute, fetch_one, fetch_all, loads_json, dumps_j
 logger = logging.getLogger(__name__)
 
 
+def record_batch_wrapper_versions(conn, *, skill_id):
+    """Latest versions of active wrappers registered by any single version.
+
+    Release payloads intentionally omit the backlink, so an upgrade must also
+    look through the single's local history. Never revive an archived wrapper.
+    """
+    return fetch_all(conn, '''SELECT latest.*,s.status,s.visibility_scope,s.department_id,s.owner_user_id
+        FROM skills s JOIN LATERAL (
+            SELECT * FROM skill_versions WHERE skill_id=s.skill_id
+            ORDER BY created_at DESC,skill_version_id DESC LIMIT 1
+        ) latest ON TRUE
+        WHERE s.status IN ('published','draft') AND NULLIF(s.archived_at,'') IS NULL
+        AND NULLIF(s.replaced_by_skill_id,'') IS NULL
+        AND EXISTS (SELECT 1 FROM skill_versions source WHERE source.skill_id=%s
+            AND COALESCE(NULLIF(source.authoring_meta_json,''),'{}')::jsonb
+                #>> '{record_batch_entry,skill_id}' = s.skill_id)
+        ORDER BY latest.created_at DESC,latest.skill_version_id DESC''', (skill_id,))
+
+
+def generated_record_batch_child(conn, version):
+    """Both platform provenance and an unchanged fixed shell are required."""
+    from app.services.batch_check_service import fixed_batch_child
+    if not version or version.get('runtime_mode') != 'workflow':
+        return None
+    child = fixed_batch_child(conn, loads_json(version.get('compiled_dsl_json'), {}))
+    meta = loads_json(version.get('authoring_meta_json'), {}) or {}
+    if child and meta.get('general_authoring_draft_id') == f"record-batch:{child['skill_version_id']}":
+        return child
+    return None
+
+
 def published_record_batch(conn, *, skill_id, version_id, visibility_scope=None, owner=None):
     """Match the real template/frozen child, including manually published shells."""
     from app.services.batch_check_service import fixed_batch_child
     rows = fetch_all(conn, '''SELECT sv.*,s.visibility_scope,s.owner_user_id FROM skill_versions sv
         JOIN skills s ON s.skill_id=sv.skill_id
         WHERE sv.runtime_mode='workflow' AND sv.is_published=1 AND s.status='published'
+        AND NULLIF(s.archived_at,'') IS NULL AND NULLIF(s.replaced_by_skill_id,'') IS NULL
         AND COALESCE(NULLIF(sv.compiled_dsl_json,''),'{}')::jsonb
             #>> '{frozen_dependencies,skills,check_record,skill_id}' = %s
         AND COALESCE(NULLIF(sv.compiled_dsl_json,''),'{}')::jsonb
@@ -52,7 +84,10 @@ def materialize_record_batch_after_publish(conn, *, skill_id, version_id, publis
     from app.services.patient_record_publish_service import has_encounter_input
     from app.services.skill_brief import batch_candidate_for
     from app.services.general_workflow_v2_service import child_external_binding_snapshot
-    from app.services.general_authoring_service import apply_general_workflow_v2_draft, _find_existing_apply, _editor_contract
+    from app.services.general_authoring_service import (
+        apply_general_workflow_v2_draft, revise_general_workflow_v2_version,
+        _find_existing_apply, _find_existing_revise_apply, _editor_contract,
+    )
 
     # Match publish_version's lock order: skill, then version. Local publication
     # calls after commit; content activation owns the containing transaction.
@@ -74,19 +109,36 @@ def materialize_record_batch_after_publish(conn, *, skill_id, version_id, publis
         meta['record_batch_entry'] = entry
         execute(conn, 'UPDATE skill_versions SET authoring_meta_json=%s WHERE skill_version_id=%s', (dumps_json(meta), version_id))
         return entry
-    # authoring_meta is inherited by later versions; an entry pinned to another
-    # version is not this version's batch draft.
-    if (meta.get('record_batch_entry') or {}).get('single_version_id') == version_id:
-        _match_distribution(conn, skill_id, meta['record_batch_entry']['skill_id'])
-        _follow_publish(conn, meta['record_batch_entry'], owner=row.get('owner_user_id'), publish_warnings=publish_warnings)
-        return meta['record_batch_entry']
     owner = row.get('owner_user_id')
     if not owner:
         raise ValueError('record_batch_owner_required')
     draft_id = f'record-batch:{version_id}'
     actor = fetch_one(conn, 'SELECT role FROM users WHERE user_id=%s', (owner,)) or {}
     is_admin = actor.get('role') == 'admin'
-    result = _find_existing_apply(conn, draft_id=draft_id, user_id=owner)
+    wrappers = record_batch_wrapper_versions(conn, skill_id=skill_id)
+    inherited_id = (meta.get('record_batch_entry') or {}).get('skill_id')
+    previous = next((w for w in wrappers if w['skill_id'] == inherited_id), None)
+    previous = previous or next(iter(wrappers), None)
+    if previous:
+        wrapper_id = previous['skill_id']
+        fetch_one(conn, 'SELECT skill_id FROM skills WHERE skill_id=%s FOR UPDATE', (wrapper_id,))
+        previous = fetch_one(conn, '''SELECT * FROM skill_versions WHERE skill_id=%s
+            ORDER BY created_at DESC,skill_version_id DESC LIMIT 1 FOR UPDATE''', (wrapper_id,))
+        child = generated_record_batch_child(conn, previous)
+        if not child or child['skill_id'] != skill_id:
+            if publish_warnings is not None:
+                publish_warnings.append('病历批量入口已由作者修改，未自动跟随单份新版本；请在工作流编辑器中核对并更新')
+            return dict(skill_id=wrapper_id, version_id=previous['skill_version_id'],
+                **_editor_contract('workflow', wrapper_id, previous['skill_version_id'],
+                    'general_workflow_v2', is_admin=is_admin))
+        # A failed follow-publish leaves a draft. Reuse it on retry; never add
+        # another version or publish an older draft over an author's later edit.
+        result = _find_existing_revise_apply(conn, draft_id=draft_id,
+            skill_id=wrapper_id, user_id=owner, is_admin=is_admin)
+        if result is None and child['skill_version_id'] == version_id:
+            result = dict(skill_id=wrapper_id, version_id=previous['skill_version_id'])
+    else:
+        result = _find_existing_apply(conn, draft_id=draft_id, user_id=owner)
     if result is None:
         # Only structural eligibility here: runtime readiness is enforced when
         # a batch actually runs (eligible_child). A
@@ -102,7 +154,11 @@ def materialize_record_batch_after_publish(conn, *, skill_id, version_id, publis
             raise
         draft = dict(candidate, draft_id=draft_id, general_authoring_session_id=draft_id,
             request_id=draft_id, workflow_format='general_workflow_v2', authoring_model={})
-        result = apply_general_workflow_v2_draft(conn, draft=draft, user_id=owner, is_admin=is_admin)
+        if previous:
+            result = revise_general_workflow_v2_version(conn, draft=draft, base=previous,
+                user_id=owner, is_admin=is_admin)
+        else:
+            result = apply_general_workflow_v2_draft(conn, draft=draft, user_id=owner, is_admin=is_admin)
     meta['record_batch_entry'] = dict(skill_id=result['skill_id'], version_id=result['version_id'],
         single_version_id=version_id, **_editor_contract('workflow', result['skill_id'], result['version_id'],
             'general_workflow_v2', is_admin=is_admin))
