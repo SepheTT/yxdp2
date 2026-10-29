@@ -110,6 +110,33 @@ test('text, field file and workflow own inputs use the existing run API and navi
  fireEvent.change(document.getElementById('workflow-file-doc')!,{target:{files:[new File(['synthetic'],'synthetic.txt')]}});fireEvent.click(screen.getByRole('button',{name:'开始运行'}));await waitFor(()=>assert.ok(pushes.includes('/skill-runs/one')));assert.deepEqual(calls.find(c=>c.name==='single')!.args[0].general_input,{doc:'uploaded-file'});reset();
 });
 
+test('decision fields render labels, retain false and zero, omit blanks and reach single and batch payloads', async()=>{
+ const fields = [
+  {key:'request.kind',label:'类别',type:'select',decision_input:'kind',options:[{value:'opt_1',label:'类别甲'}],description:'选择类别'},
+  {key:'flag',label:'是否存在',type:'select',decision_input:'flag',options:[{value:'true',label:'是'},{value:'false',label:'否'}]},
+  {key:'cost',label:'费用',type:'number',decision_input:'cost',step:'any'},
+  {key:'time',label:'时刻',type:'date',format:'datetime-local',decision_input:'time'},
+  {key:'blank',label:'未填写',type:'select',decision_input:'blank',options:[{value:'false',label:'否'}]},
+ ];
+ for (const mode of ['single','batch','wrapper']) {
+  config={...base,...(mode==='wrapper'?{workflow_format:'general_workflow_v2'}:{}),input_schema:{fields:[
+   ...(mode==='single'?[]:mode==='batch'?base.input_schema.fields:[{key:'encounters',label:'就诊清单',type:'list<encounter>',required:true}]),...fields]}};
+  if(mode!=='single') sessionStorage.setItem('batch-check-selection:decision',JSON.stringify([0,2].map(i=>({encounter_id:`e${i}`,version_id:`v${i}`}))));
+  render(<UnifiedSkillRunPage skillId="s" versionId="sv" {...(mode==='single'?{}:{batchSelectionKey:'decision'})}/>);
+  await waitFor(()=>assert.ok(screen.getByLabelText('类别')));
+  assert.equal((screen.getByLabelText('是否存在') as HTMLSelectElement).value,'');
+  assert.equal(screen.getByRole('option',{name:'类别甲'}).getAttribute('value'),'opt_1');
+  assert.equal(screen.getByLabelText('时刻').getAttribute('type'),'datetime-local');
+  for(const [label,value] of [['类别','opt_1'],['是否存在','false'],['费用','0'],['时刻','2026-10-30T09:15']]) fireEvent.change(screen.getByLabelText(label),{target:{value}});
+  await waitFor(()=>assert.equal((screen.getByTestId('create-run-button') as HTMLButtonElement).disabled,false));
+  fireEvent.click(screen.getByTestId('create-run-button'));
+  await waitFor(()=>assert.equal(pushes.length,1));
+  const input=calls.find(c=>c.name===(mode==='batch'?'batch':'single'))!.args[0].general_input;
+  assert.equal(input['request.kind'],'opt_1');assert.equal(input.flag,'false');assert.equal(input.cost,'0');assert.equal(input.time,'2026-10-30T09:15');assert.equal('blank' in input,false);
+  reset();
+ }
+});
+
 test('table child opens its registered wrapper, confirms hash, invalidates after edit and navigates',async()=>{
  config={...base,table_object_skill:true,table_batch_entry:{skill_id:'wrapper',skill_version_id:'wv'},input_schema:{fields:[{key:'text',label:'旧单张文本',type:'textarea'}]}};
  render(<UnifiedSkillRunPage skillId="s" preselectedFileId="attached"/>);

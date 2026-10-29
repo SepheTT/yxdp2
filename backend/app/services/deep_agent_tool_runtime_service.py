@@ -2434,6 +2434,35 @@ def _model_tool_payload(runtime_tool_set: RuntimeToolSet, name: str, payload: di
     return payload
 
 
+def _append_decision_fact_prompt(prompt, *, dispatch_ctx, patient_report_bound):
+    # Record adapters own their prompts. Do not add a second instruction there.
+    session = getattr(dispatch_ctx, 'decision_session', None)
+    if patient_report_bound or session is None:
+        return prompt
+    def compact(value, limit):
+        text = ' '.join(value.split())
+        return text if len(text) <= limit else text[:limit] + '…（完整说明见工具字段）'
+    lines = []
+    def add(node, prefix=''):
+        if node['source'] == 'user_field':
+            return
+        key = prefix + node['id']
+        lines.append(f"- {key} | {compact(node['label'], 60)} | {compact(node['instruction'], 120)}")
+        for child in node.get('items', []):
+            add(child, key + '.')
+    for node in session.rules['inputs']:
+        add(node)
+    return prompt + ('\n【规则包事实采集】\n'
+        '本次任务是按清单逐项查明事实并附出处，必须通过 submit_decision_inputs 提交；'
+        '可以分批补交，同一项以最后一次为准。用户表单项由系统绑定，不要提交。'
+        '不要自行查找或解读评分规则，不要计算分数、定级或下结论；规则计算由系统完成。'
+        '找不到资料时按各项说明提交缺失状态：absent=确认没有，incomplete=没有查完或资料不足，'
+        'unreadable=看不清，conflict=相互矛盾；不得把没找到猜成否。'
+        '有值使用status=value；value与sources按工具字段说明填写。'
+        '当前输入正文source_ref=run_input；上传文件使用decision_source_ref；资料和病历使用工具返回的source_ref。\n'
+        '需提交的事实项（编号 | 名称 | 采集说明）：\n' + '\n'.join(lines))
+
+
 def _build_tool_runtime_tool_set(
     *,
     run_ctx: "RunToolContext",
@@ -4250,6 +4279,8 @@ def run_tool_runtime_agent(
                 prompt,
                 dispatch_ctx.capability_decision_state.frozen_target,
             )
+            prompt = _append_decision_fact_prompt(prompt, dispatch_ctx=dispatch_ctx,
+                                                  patient_report_bound=patient_report_bound)
             from app.services.result_display import display_instruction, display_from_version, is_check_contract
             result_schema = _load_version_meta_object(version_meta, "output_schema") or {}
             if is_check_contract(result_schema.get('result_contract') or {}) and (not patient_report_bound or record_skill_loop):

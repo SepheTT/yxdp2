@@ -191,11 +191,11 @@ class DecisionSession:
         return False
 
     def _binding(self, node):
-        value = self.run_inputs.get('general_input', self.run_inputs)
-        for key in (node.get('binding') or node['id']).split('.'):
-            if not isinstance(value, dict) or key not in value:
-                return dict(status='incomplete', sources=[])
-            value = value[key]
+        from app.services.decision_input_fields import bound_value, scalar_value
+        inputs = self.run_inputs.get('general_input', self.run_inputs)
+        value = scalar_value(node, bound_value(inputs, node.get('binding') or node['id']))
+        if value is None:
+            return dict(status='incomplete', sources=[])
         def host_fact(definition, raw):
             if definition['type'] == 'events' and isinstance(raw, list):
                 raw = [dict(status='value', value={n['id']: host_fact(n, event[n['id']])

@@ -37,20 +37,33 @@ class AuthoringFieldOption(BaseModel):
 class AuthoringField(BaseModel):
     model_config = {"extra": "forbid"}
 
-    key: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z][A-Za-z0-9_]*$")
+    key: str = Field(min_length=1, max_length=4000)
     label: str = Field(min_length=1)
     type: Literal["text", "number", "textarea", "select", "date", "switch", "encounter"]
     required: bool = False
     description: str | None = Field(default=None)
     options: list[AuthoringFieldOption] = Field(default_factory=list)
+    decision_input: str | None = None
+    step: Literal['any'] | int | None = None
+    format: Literal['datetime-local'] | None = None
 
     @model_validator(mode="after")
     def validate_options(self) -> "AuthoringField":
+        if not self.decision_input and (len(self.key) > 64 or not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]*', self.key)):
+            raise ValueError('field key must be an identifier')
         if self.type == "select" and not self.options:
             raise ValueError("select field requires options")
         if self.type != "select" and self.options:
             raise ValueError("only select fields may declare options")
         return self
+
+    @model_serializer(mode='wrap')
+    def serialize(self, handler):
+        value = handler(self)
+        for key in ('decision_input', 'step', 'format'):
+            if value.get(key) is None:
+                value.pop(key, None)
+        return value
 
 
 class AuthoringOutputField(AuthoringField):

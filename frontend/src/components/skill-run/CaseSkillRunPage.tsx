@@ -1780,7 +1780,7 @@ export function CaseSkillRunPage({
                             ) : (
                               <Input
                                 id={`case-inline-${field.key}`}
-                                type={field.type === "date" ? "date" : field.type === "number" ? "number" : "text"}
+                                type={field.format || (field.type === "date" ? "date" : field.type === "number" ? "number" : "text")}
                                 value={String(generalInputs[field.key] ?? "")}
                                 placeholder={field.placeholder || ""}
                                 onChange={(event) => updateGeneralInput(field, event.target.value)}
