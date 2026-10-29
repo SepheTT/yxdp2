@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {readFileSync} from 'node:fs';
-import {conditionText,operandText,calculationText,conclusionRuleText,missingText,inputDependencies,findRule,replaceRule,ruleNodes,ruleSummary,rowConditionText,authorSentence,proposalDiff,changedText,inputValueText} from './presentation';
+import {conditionText,operandText,calculationText,conclusionRuleText,missingText,inputDependencies,findRule,replaceRule,ruleNodes,ruleSummary,rowConditionText,authorSentence,proposalDiff,changedText,inputValueText,simpleSumMaximum} from './presentation';
 import type {DecisionRules as AuthorRules} from '@/lib/api';
 const a=JSON.parse(readFileSync('../backend/tests/fixtures/decision_rules/a_drug_selection.json','utf8')) as AuthorRules;
 const b=JSON.parse(readFileSync('../backend/tests/fixtures/decision_rules/b_record_quality.json','utf8')) as AuthorRules;
@@ -91,4 +91,17 @@ test('boolean labels phrased as a question read as question and answer',()=>{
  const c={op:'eq' as const,left:{ref:'alt'},right:{literal:false}};
  assert.equal(conditionText(c,r),'临床是否有替代治疗药物：否');
  assert.equal(conditionText({...c,right:{literal:true}},r),'临床是否有替代治疗药物：是');
+});
+
+test('chapter maximum follows nested sums and score references',()=>{
+ const r={schema:'decision/v1',inputs:[{id:'route',label:'途径',type:'choice',options:[{id:'iv',label:'静脉',value:'iv'},{id:'po',label:'口服',value:'po'}]},
+  {id:'a',label:'A',type:'choice',options:[{id:'a1',label:'好',value:3},{id:'a2',label:'差',value:1}]},{id:'t',label:'有试验',type:'boolean'}],
+  calculations:[
+   {id:'chem',label:'化药',op:'select',mode:'disjoint',rows:[{id:'c1',label:'好',when:{op:'eq',left:{ref:'a'},right:{literal:'a1'}},value:5},{id:'c2',label:'差',when:{op:'eq',left:{ref:'a'},right:{literal:'a2'}},value:1}]},
+   {id:'tcm',label:'中成药',op:'sum',terms:[{ref:'t',weight:2},{ref:'a.value'}],max:4},
+   {id:'iv_s',label:'静脉',op:'sum',terms:[{ref:'a.value'},{literal:2}]},
+   {id:'pick',label:'取分',op:'select',mode:'disjoint',rows:[{id:'p1',label:'静脉',when:{op:'eq',left:{ref:'route'},right:{literal:'iv'}},value:{ref:'iv_s'}},{id:'p2',label:'口服',when:{op:'eq',left:{ref:'route'},right:{literal:'po'}},value:2}]},
+   {id:'sub',label:'小计',op:'sum',terms:[{ref:'chem'},{ref:'tcm'},{ref:'pick'}],max:10}],
+  checks:[],manual:[],conclusion:{label:'结论',options:[],rows:[],mode:'first_match'}} as any;
+ assert.equal(simpleSumMaximum(r.calculations[4],r),5+4+5);
 });
