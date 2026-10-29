@@ -12,7 +12,7 @@ from app.services import patient_record_access as access, patient_record_search 
 from app.services import patient_record_processing as processing, patient_record_qa_evidence as evidence
 from app.services import patient_record_tools as originals
 from app.services.patient_record_line_groups import (
-    TextWindow, joins_native_line, group_native_lines, joined_fragment)
+    TextWindow, group_native_lines, joined_fragment, native_page_bounds)
 
 CONTRACT = 'bound_document_v1'
 
@@ -172,18 +172,20 @@ class BoundRecordReader:
         budget = int(args.get('max_chars', 12000))
         if not 1 <= budget <= 12000 or representation not in ('full_text', 'table_text'):
             raise ValueError('record_read_limit_or_representation_invalid')
-        pending, pages = [], {}
-        group_chars = 0
+        pending, pages, bounds = [], {}, {}
         owners = {uid: s['document_id'] for s in self.sections(context) for uid in s['unit_ids']}
         while index < len(selected) and budget:
             number, uid = selected[index]
             if context.get('source_kind')=='mda_medcase':
                 content=access.unit_content(self.conn,version,run,uid)
                 page=dict(units=content['units'],page={'quality_grade':'snapshot_original'})
+                page_bounds = None
             else:
                 if number not in pages:
                     pages[number] = self.page(context, version, run, number)
+                    bounds[number] = native_page_bounds(pages[number]['units'])
                 page = pages[number]
+                page_bounds = bounds[number]
             position, unit = next(((i, u) for i, u in enumerate(page['units']) if u['unit_id'] == uid), (None, None))
             if unit is None:
                 raise HTTPException(404, 'PATIENT_RECORD_SOURCE_INVALID')
@@ -195,18 +197,10 @@ class BoundRecordReader:
                 rep = 'table_text'
                 text = search.physical_text(unit, rep)
             document = owners.get(uid)
-            candidate = TextWindow(number, unit, text, rep, offset,
-                min(len(text), offset + max(0, budget-1)), document, position)
-            join = bool(pending and context.get('source_kind') != 'mda_medcase'
-                and joins_native_line(pending[-1], candidate, group_chars=group_chars, max_chars=12000))
-            separator = 1 if join and len(text) > offset else 0
-            if separator and budget <= separator:
-                break
-            end = min(len(text), offset + budget - separator)
+            end = min(len(text), offset + budget)
             if end > offset:
-                pending.append(TextWindow(number, unit, text, rep, offset, end, document, position))
-                group_chars = group_chars + end-offset+separator if join else end-offset
-                budget -= end-offset+separator
+                pending.append(TextWindow(number, unit, text, rep, offset, end, document, position, page_bounds=page_bounds))
+                budget -= end-offset
             index, offset = (index+1, 0) if end == len(text) else (index, end)
         # All selected reads and live authorization succeed before any receipt
         # is registered. Use the existing domain receipt owner until step 2.
