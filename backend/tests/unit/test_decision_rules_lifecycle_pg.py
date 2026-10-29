@@ -39,6 +39,9 @@ class DecisionLifecyclePGTests(unittest.TestCase):
 
     def confirm(self, draft):
         with self.connection() as conn:
+            for chapter in draft['decision_chapters'] if all(q['status'] == 'answered' for q in draft['form'].get('questions', [])) else []:
+                draft = forms.review_decision_chapter(conn, form_draft_id=draft['form_draft_id'], user_id=self.user,
+                    expected_revision=draft['revision'], chapter_id=chapter['id'], content_hash=chapter['content_hash'], reviewed=True)
             return forms.confirm_decision(conn, form_draft_id=draft['form_draft_id'], user_id=self.user,
                 expected_revision=draft['revision'], rules_hash=draft['decision_hash'])
 
@@ -260,7 +263,13 @@ class DecisionLifecyclePGTests(unittest.TestCase):
         self.assertEqual(client.put(url+'/questions/q',json=dict(expected_revision=data['revision'],status='answered',answer='标准一')).status_code,409)
         answered=client.put(url+'/questions/q',json=dict(expected_revision=skipped.json()['data']['revision'],status='answered',answer='标准一'))
         self.assertEqual(answered.status_code,200,answered.text)
-        confirmed=client.post(url+'/confirm',json=dict(expected_revision=answered.json()['data']['revision'],rules_hash=data['decision_hash']))
+        reviewed=answered.json()['data']
+        self.assertEqual(client.post(url+'/confirm',json=dict(expected_revision=reviewed['revision'],rules_hash=data['decision_hash'])).status_code,422)
+        for chapter in reviewed['decision_chapters']:
+            response=client.put(url+'/chapter-review',json=dict(expected_revision=reviewed['revision'],chapter_id=chapter['id'],content_hash=chapter['content_hash'],reviewed=True))
+            self.assertEqual(response.status_code,200,response.text)
+            reviewed=response.json()['data']
+        confirmed=client.post(url+'/confirm',json=dict(expected_revision=reviewed['revision'],rules_hash=data['decision_hash']))
         self.assertEqual(confirmed.status_code,200,confirmed.text)
         self.assertTrue(confirmed.json()['data']['decision_confirmed'])
         self.assertEqual(client.put(url,json=dict(expected_revision=-1)).status_code,422)

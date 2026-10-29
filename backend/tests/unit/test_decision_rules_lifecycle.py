@@ -18,6 +18,7 @@ class DecisionLifecycleTests(unittest.TestCase):
     def setUp(self):
         self.rule = json.loads((FIXTURES/'a_drug_selection.json').read_text())
         self.form = AuthoringFormInput(decision=self.rule)
+        self.form.decision_chapter_reviews = {c['id']: c['content_hash'] for c in lifecycle.chapters(self.form)}
         self.form.decision_confirmation = DecisionConfirmation(rules_hash=rules_hash(self.rule),
             questions_hash=lifecycle.questions_hash([]),confirmed_by='author',confirmed_at='now')
         self.spec = dict(bundle_files=[],output_schema={})

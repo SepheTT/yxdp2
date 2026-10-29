@@ -335,6 +335,16 @@ def confirm_decision_endpoint(form_draft_id: UUID, payload: ConfirmDecisionReque
         **payload.model_dump(), is_admin=current_user.role == 'admin')
 
 
+from app.schemas.authoring_form import ReviewDecisionChapterRequest
+
+
+@router.put('/forms/{form_draft_id}/decision/chapter-review')
+def review_decision_chapter_endpoint(form_draft_id: UUID, payload: ReviewDecisionChapterRequest, conn=Depends(get_db),
+                                    current_user: CurrentUser = Depends(require_role('member'))):
+    return _form_call(forms.review_decision_chapter, conn, current_user, form_draft_id=str(form_draft_id),
+        **payload.model_dump(), is_admin=current_user.role == 'admin')
+
+
 @router.post('/forms/{form_draft_id}/prepare')
 def prepare_form_endpoint(form_draft_id: UUID, payload: PrepareAuthoringFormRequest, conn=Depends(get_db),
                           current_user: CurrentUser = Depends(require_role('member'))):

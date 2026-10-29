@@ -35,7 +35,8 @@ export function conditionText(c: Condition | undefined, rules: DecisionRules): s
   const ref = 'ref' in c.left ? ruleIndex(rules)[c.left.ref] : undefined;
   if (ref?.type!=='choice' && 'literal' in c.right && typeof c.right.literal === 'boolean' && ['eq', 'ne'].includes(c.op)) {
     const yes = c.op === 'eq' ? c.right.literal : !c.right.literal;
-    return yes ? left.replace(/是否/, '') : `没有${left.replace(/是否|有/, '')}`;
+    const label=left.replace(/^是否/, '');
+    return yes ? label : /^有/.test(label) ? `不存在“${label}”的情况` : `没有${label}`;
   }
   const right = c.op === 'in' && 'literal' in c.right && Array.isArray(c.right.literal)
     ? c.right.literal.map(v => inputValueText(ref, v)).join('、') : 'literal' in c.right ? inputValueText(ref, c.right.literal) : operandText(c.right, rules);

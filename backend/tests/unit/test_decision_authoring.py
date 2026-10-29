@@ -151,12 +151,15 @@ class DecisionAuthoringTests(unittest.TestCase):
             out=service.answer(conn,form_draft_id=saved['form_draft_id'],question_id='missing_global_policy',expected_revision=1,answer='待人工判断',user_id=self.user)
             self.assertEqual(out['status'],'applied');saved=out['draft'];self.assertEqual(saved['revision'],2)
             self.assertEqual(saved['form']['questions'][0]['status'],'answered')
-            confirmed=forms.confirm_decision(conn,form_draft_id=saved['form_draft_id'],expected_revision=2,rules_hash=saved['decision_hash'],user_id=self.user)
+            for chapter in saved['decision_chapters']:
+                saved=forms.review_decision_chapter(conn,form_draft_id=saved['form_draft_id'],expected_revision=saved['revision'],user_id=self.user,
+                    chapter_id=chapter['id'],content_hash=chapter['content_hash'],reviewed=True)
+            confirmed=forms.confirm_decision(conn,form_draft_id=saved['form_draft_id'],expected_revision=saved['revision'],rules_hash=saved['decision_hash'],user_id=self.user)
             self.assertTrue(confirmed['decision_confirmed'])
             after=deepcopy(saved['form']['decision']);after['inputs'][0]['label']='医院总分'
-            proposed=service.answer(conn,form_draft_id=saved['form_draft_id'],question_id='missing_global_policy',expected_revision=3,answer='名称改为医院总分',user_id=self.user,llm_client=FakeClient(dict(node=after['inputs'][0])))
+            proposed=service.answer(conn,form_draft_id=saved['form_draft_id'],question_id='missing_global_policy',expected_revision=confirmed['revision'],answer='名称改为医院总分',user_id=self.user,llm_client=FakeClient(dict(node=after['inputs'][0])))
             self.assertEqual(proposed['status'],'done')
-            applied=service.save(conn,form_draft_id=saved['form_draft_id'],expected_revision=3,decision=Decision.model_validate(proposed['decision']),
+            applied=service.save(conn,form_draft_id=saved['form_draft_id'],expected_revision=confirmed['revision'],decision=Decision.model_validate(proposed['decision']),
                 questions=[DecisionQuestion.model_validate(q) for q in saved['form']['questions']],user_id=self.user)
             self.assertFalse(applied['decision_confirmed']);self.assertIn('score',applied['assist']['decision_edited_ids'])
             with self.assertRaises(forms.AuthoringFormError) as caught:

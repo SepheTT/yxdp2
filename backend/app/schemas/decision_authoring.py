@@ -54,6 +54,7 @@ class OutlineSection(Closed):
     prefix: str = Field(pattern=r'^[A-Za-z][A-Za-z0-9_]{0,23}_$')
     name: Text
     max_score: Number | None = Field(default=None, description='标准明示的章节满分；必须提取，原文未说明时为 null，不猜测')
+    max_deduction: Number | None = Field(default=None, gt=0, description='每章最多扣分的正数额度N；与正向满分区分，宿主生成min=-N')
     basis: Basis | None = None
     items: list[OutlineItem] = Field(min_length=1, max_length=256)
 
@@ -67,7 +68,7 @@ class OutlineOutput(RuleOutput):
     title: Text
     missing_policy: GlobalMissingPolicy | None = None
     sections: list[OutlineSection] = Field(min_length=1, max_length=64)
-    # Only shared user fields, e.g. evaluation purpose. Section facts belong in parts.
+    # Shared facts (e.g. admission time) and shared user fields live here.
     inputs: list[Input] = Field(default_factory=list)
     total: Sum
     conclusion: Conclusion

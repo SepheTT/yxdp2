@@ -8,7 +8,7 @@ const b=JSON.parse(readFileSync('../backend/tests/fixtures/decision_rules/b_reco
 test('one presenter renders ranges, reverse bounds, booleans and choice labels in the same style',()=>{
   const r=structuredClone(a);r.calculations.find(n=>n.id==='total')!.unit='分';
   const text=conditionText({all:[{op:'gte',left:{ref:'total'},right:{literal:60}},{op:'lt',left:{ref:'total'},right:{literal:70}},{op:'eq',left:{ref:'alternative'},right:{literal:false}}]},r);
-  assert.match(text,/60 分及以上、不足 70 分，且没有替代药/);
+  assert.match(text,/60 分及以上、不足 70 分，且不存在“有替代药”的情况/);
   assert.match(conditionText({op:'lte',left:{literal:60},right:{ref:'total'}},r),/60 分及以上/);
   assert.match(conditionText({op:'lte',left:{ref:'total'},right:{literal:70}},r),/70 分及以下/);
   assert.match(conditionText({op:'gt',left:{ref:'total'},right:{literal:60}},r),/超过 60 分/);
@@ -76,4 +76,12 @@ test('conditional score references read plainly and retain every cited input dep
   assert.match(calculationText(route,r),/使用途径为静脉时，取 药剂学与使用方法\(静脉\)得分/);
   assert.match(ruleSummary(route.rows![0],r),/使用途径为静脉，取 药剂学与使用方法\(静脉\)得分/);
   assert.deepEqual(new Set(inputDependencies(route,r)),new Set(['route','iv_score','non_iv_score']));
+});
+
+test('negative boolean labels describe absence without double negation or deleting the first 有',()=>{
+ const r=structuredClone(b);r.inputs.push({id:'surgery_consent',label:'有手术但没有手术知情同意书',type:'boolean'});
+ const c={op:'eq' as const,left:{ref:'surgery_consent'},right:{literal:false}};
+ assert.equal(conditionText(c,r),'不存在“有手术但没有手术知情同意书”的情况');
+ assert.equal(conditionText({not:{...c,right:{literal:true}}},r),'不存在“有手术但没有手术知情同意书”的情况');
+ assert.equal(conditionText({...c,op:'ne',right:{literal:true}},r),'不存在“有手术但没有手术知情同意书”的情况');
 });

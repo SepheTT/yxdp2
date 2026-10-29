@@ -16,8 +16,9 @@ def author_missing_policy(author_text):
                 and re.search(r'按最低(档|分).*(赋分|计分|评分|处理)', sentence)
                 and not re.search(r'(不|勿|不能|不得|不应|禁止).{0,4}按最低', sentence)):
             return dict(action='minimum', basis=dict(author_text=sentence.strip()))
-        if (re.search(r'(资料|数据|证据|依据).*(不足|缺失|找不到|不全|未找到)', sentence)
-                and re.search(r'(待人工判断|转人工|人工核对)', sentence)):
+        if (re.search(r'(资料|数据|证据|依据).*(不足|缺失|找不到|不全|未找到)|看不清|找不到|前后矛盾|相互矛盾', sentence)
+                and re.search(r'(待人工|转人工|人工核对|交人工判断)', sentence)
+                and not re.search(r'(不(?!足)|勿|不能|不得|不应|禁止).{0,3}(待人工|转人工|人工核对|交人工判断)', sentence)):
             return dict(action='manual', basis=dict(author_text=sentence.strip()))
     return None
 

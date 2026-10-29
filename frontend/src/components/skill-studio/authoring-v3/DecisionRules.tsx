@@ -5,7 +5,7 @@ import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
 import {Textarea} from '@/components/ui/textarea';
 import {Card, CardContent, CardHeader, CardTitle} from '@/components/ui/card';
-import {answerDecisionRule, calculateDecisionRules, confirmDecisionRules, getDecisionTrialData, getAuthoringForm, cancelDecisionProposal, proposeDecisionChange, saveDecisionRules, skipDecisionQuestion,
+import {answerDecisionRule, calculateDecisionRules, confirmDecisionRules, reviewDecisionChapter, getDecisionTrialData, getAuthoringForm, cancelDecisionProposal, proposeDecisionChange, saveDecisionRules, skipDecisionQuestion,
   ApiRequestError, type AbilityAuthoringFormInput, type AuthoringFormDraft, type DecisionCalculation, type DecisionCondition,
   type DecisionFact, type DecisionNode, type DecisionProposal, type DecisionQuestion, type DecisionRules as Rules} from '@/lib/api';
 import {formError} from './use-authoring-form';
@@ -123,7 +123,9 @@ export function DecisionRules({draft,disabled,dirty,onSaved,onNext,shapeConfirme
   function questionOwner(q:DecisionQuestion){return blocks.find(n=>contains(n,q.rule_id)) || blocks.find(n=>contains(n,q.path?.split('.')[0])) || blocks.find(n=>belongs(n,q));}
   function groupName(n:DecisionNode){return n.group || (rules.inputs.some(i=>i.id===n.id)?'需要核对的资料':n.id==='conclusion'?'最后怎样给建议':rules.manual.some(i=>i.id===n.id)?'哪些情况需要人工判断':'评分办法');}
   function searchText(n:DecisionNode):string {return [n.label,n.instruction,n.basis?.quote,ruleSummary(n,rules),...[...(n.rows || []),...(n.items || [])].map(searchText)].join(' ');}
-  const groups=[...new Set(blocks.map(groupName))];
+  const groups=[...new Set([...blocks.map(groupName),'哪些情况需要人工判断'])];
+  const chapters=draft.decision_chapters || [];
+  const allReviewed=chapters.length>0 && chapters.every(c=>c.reviewed) && groups.every(g=>chapters.some(c=>c.id===g));
   function openNode(node:DecisionNode) {
     setExpanded(ids=>[...new Set([...ids,groupName(node),node.id])]);
     window.setTimeout(()=>document.getElementById(`decision-${node.id}`)?.scrollIntoView?.({block:'center',behavior:'smooth'}),0);
@@ -170,8 +172,9 @@ export function DecisionRules({draft,disabled,dirty,onSaved,onNext,shapeConfirme
     else if(value.status==='done'){setProposal(value);setInstruction(text);const owner=blocks.find(n=>contains(n,value.target_id));setEditing(owner?.id || value.target_id);setEdited(null);if(owner)openNode(owner);}
     else setError(value.message || '这次没能整理出改法，请重试。');
   });}
-  const canConfirm=!pending.length && validation?.valid===true && !!draft.decision_hash && !locked && shapeConfirmed;
+  const canConfirm=!pending.length && validation?.valid===true && !!draft.decision_hash && !locked && shapeConfirmed && allReviewed;
   return <div className="space-y-4" aria-label="评分规则">
+    <p className="text-sm text-muted-foreground">助手整理的规则可能有漏译或理解偏差，请逐章对照原文核对后勾选。</p>
     <div className="sticky top-0 z-10 space-y-3 rounded-md border bg-card p-3">
       <div className="flex flex-wrap items-center justify-between gap-2"><p role="status" className="text-sm">{pending.length?`还有 ${pending.length} 处需要确认，确认完才能去试跑`:technicalIssues.length?`还有 ${technicalIssues.length} 处评分办法需要调整`:'评分规则中的问题已处理，请核对结果样子后继续。'}</p>
         {!!pending.length && <Button variant="outline" onClick={()=>goQuestion()}>去确认</Button>}</div>
@@ -189,17 +192,20 @@ export function DecisionRules({draft,disabled,dirty,onSaved,onNext,shapeConfirme
       const all=blocks.filter(n=>groupName(n)===group);
       const visible=all.filter(n=>(!search || [searchText(n),group,...questions.filter(q=>belongs(n,q)).map(q=>q.question)].join(' ').includes(search)) &&
         (filter!=='pending' || pending.some(q=>questionOwner(q)?.id===n.id)) && (filter!=='edited' || changed.some(id=>contains(n,id))));
-      if(!visible.length)return null;
+      if(!visible.length && (all.length || search || filter!=='all'))return null;
+      const chapter=chapters.find(c=>c.id===group);
       const count=pending.filter(q=>{const owner=questionOwner(q);return owner && groupName(owner)===group;}).length;
       const relatedGroups=[...new Set(pending.filter(q=>all.some(n=>belongs(n,q))).map(q=>questionOwner(q)).filter((n):n is DecisionNode=>!!n && groupName(n)!==group).map(groupName))];
-      return <section key={group} className="rounded-md border" aria-label={group}><button type="button" className="flex w-full items-center justify-between gap-3 p-4 text-left font-medium" aria-expanded={expanded.includes(group)}
+      return <section key={group} className="rounded-md border" aria-label={group}><div className="flex flex-wrap items-center gap-2 pr-4"><button type="button" className="flex flex-1 items-center justify-between gap-3 p-4 text-left font-medium" aria-expanded={expanded.includes(group)}
         onClick={()=>setExpanded(ids=>ids.includes(group)?ids.filter(id=>id!==group):[...ids,group])}><span>{group}</span><span className="text-sm">{count?`${count} 处待确认 · `:''}{expanded.includes(group)?'收起':'展开'}</span></button>
+        <label className="inline-flex items-center gap-2 text-sm"><input type="checkbox" aria-label={`${group}：我已对照原文核对这一章`} checked={!!chapter?.reviewed && !(localChanged && all.some(n=>contains(n,editing)))} disabled={locked || !!editing || !!proposal || !chapter}
+          onChange={e=>{const reviewed=e.target.checked;if(chapter)void action(async()=>onSaved(await reviewDecisionChapter(draft.form_draft_id,draft.revision,chapter.id,chapter.content_hash,reviewed)));}}/>我已对照原文核对这一章</label></div>
         <p className="px-4 pb-3 text-sm text-muted-foreground">{visible.slice(0,6).map(n=>n.label).join(' · ')}{visible.length>6?`等 ${visible.length} 项`:''}</p>
         {!!relatedGroups.length && <p className="px-4 pb-3 text-sm text-muted-foreground">相关问题见{relatedGroups.join('、')}</p>}
         {expanded.includes(group) && <div className="space-y-3 p-3 pt-0">{visible.map(node=>{
           const related=questions.filter(item=>belongs(node,item) && questionOwner(item)?.id!==node.id && item.status!=='answered');
           const q=questions.filter(item=>questionOwner(item)?.id===node.id);
-          const issues=[...(validation?.errors || []),...(validation?.hints || [])].filter(i=>contains(node,i.id));
+          const issues=(validation?.errors || []).filter(i=>contains(node,i.id));
           const kind=rank(node), previous=visible[visible.indexOf(node)-1];
           const hasContent=!!node.rows?.length && editing!==node.id || issues.length>0 || related.length>0 || q.some(item=>item.status!=='answered') || editing===node.id;
           return <div key={node.id} className="space-y-2">{(!previous || rank(previous)!==kind) && <h4 className="text-sm font-medium">{kind===0?'要核对的内容':kind===2?'小计':'怎么给分'}</h4>}<Card id={`decision-${node.id}`} className="scroll-mt-32"><CardHeader className={hasContent?'pb-3':'border-b-0 pb-3'}><div className="flex items-center justify-between gap-2"><CardTitle className="text-base">{node.label}</CardTitle>
@@ -228,11 +234,10 @@ export function DecisionRules({draft,disabled,dirty,onSaved,onNext,shapeConfirme
               </div>}
               {proposal && proposal.target_id!==editing && (contains(node,proposal.target_id)) && <ProposalView proposal={proposal} busy={locked} onCancel={cancelProposal} onAccept={acceptProposal}/>}
             </CardContent>}</Card></div>;
-        })}</div>}
+        })}{!all.length && <p className="text-sm text-muted-foreground">找不到判断依据、看不清或原文互相矛盾时，待人工判断。</p>}</div>}
       </section>;
     })}
     {filter==='edited' && !changed.length && <p className="text-sm">还没有修改过评分规则。</p>}
-    {(validation?.hints || []).filter(i=>!blocks.some(n=>contains(n,i.id))).map((i,index)=><p key={index} className="text-xs text-muted-foreground">{i.message}</p>)}
     {validation && !validation.valid && <p role="status" className="text-sm">评分规则还有需要处理的地方，处理后才能继续。</p>}
     <DecisionCalculator key={draft.decision_hash} rules={rules} draft={draft} disabled={locked || validation?.valid!==true}/>
     {error && <div role="alert" className="space-y-2 text-sm"><p>{error}</p>{error===CONFLICT && <Button variant="outline" disabled={busy} onClick={()=>void action(async()=>{

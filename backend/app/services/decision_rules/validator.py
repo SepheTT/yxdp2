@@ -263,10 +263,35 @@ def validate(decision):
             issue('conclusion_option', row['id'], f'结论“{row["result"]}”不在可选结论中')
 
     if not errors:
+        for node in d['calculations']:
+            if (node['op'] == 'sum' and node['init'] == 0 and node.get('max', 0) > 0
+                    and 'min' not in node and nonpositive_terms(node, nodes, lookup)):
+                cap = node['max']
+                issue('deduction_cap', node['id'], f'这一类扣分都是负数，“最高 {cap} 分”不会起作用；“最多扣 {cap} 分”应写成最低 -{cap} 分', path=node['id'] + '.max')
+    if not errors:
         for table in [c for c in d['calculations'] if c['op'] == 'select'] + [dict(d['conclusion'], id='conclusion')]:
             _prove_table(table, lookup, nodes, issue)
     issue('author_meaning_unproved', 'decision', '请对照原文核对每条规则；平台只能检查规则本身有没有重叠或遗漏。', hint=True)
     return dict(valid=not errors, errors=errors, hints=hints)
+
+
+def nonpositive_terms(node, nodes, lookup):
+    """Prove each weighted term <= 0, including unbounded event counts."""
+    for term in node['terms']:
+        weight = Decimal(str(term['weight']))
+        if weight == 0:
+            continue
+        if 'literal' in term:
+            lo = hi = Decimal(str(term['literal']))
+        else:
+            target = lookup(term['ref'])
+            if target is None:
+                return False
+            lo, hi, _ = (0, 1, True) if target.get('type') == 'boolean' else _range(target, nodes)
+        bound = hi if weight > 0 else lo
+        if bound is None or Decimal(str(bound)) * weight > 0:
+            return False
+    return True
 
 
 def _prove_table(table, lookup, nodes, issue):

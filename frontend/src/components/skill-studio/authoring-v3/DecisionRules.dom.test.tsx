@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 import {test,afterEach} from 'node:test';
 import React,{useState} from 'react';
 import {JSDOM} from 'jsdom';
@@ -26,9 +27,32 @@ function rule():DecisionRules {
       {id:'high',label:'较高分数',when:{op:'gte',left:{ref:'total'},right:{literal:70}},result:'yes'}]}};
 }
 function draft(pending=true):AuthoringFormDraft {
-  return {form_draft_id:'d',schema_version:'authoring_form_v1',revision:1,state:'editing',created_at:'',updated_at:'',decision_hash:'a'.repeat(64),decision_confirmed:false,
+  return projectChapters({form_draft_id:'d',schema_version:'authoring_form_v1',revision:1,state:'editing',created_at:'',updated_at:'',decision_hash:'a'.repeat(64),decision_confirmed:false,
     decision_validation:{valid:true,errors:[],hints:[]},assist:{},form:{name:'评分',purpose:'评分',input:'',checks:'本院标准',steps:'',output:'建议',basis:'',notes:'',assets:[],basis_file_ids:[],decision:rule(),
-      questions:pending?[{id:'missing_score',rule_id:'score',question:'找不到总分时怎么算？',quote:'本院标准',options:['资料不足时待人工判断','按本院办法计分'],status:'open'}]:[]}};
+      questions:pending?[{id:'missing_score',rule_id:'score',question:'找不到总分时怎么算？',quote:'本院标准',options:['资料不足时待人工判断','按本院办法计分'],status:'open'}]:[]}});
+}
+function projectChapters(d:AuthoringFormDraft):AuthoringFormDraft {
+  const r=(d.form as AbilityAuthoringFormInput).decision!;
+  const groups:Record<string,any[]>={};
+  const lookup:Record<string,any>={};
+  for(const key of ['inputs','calculations','checks','manual'] as const) for(const n of r[key]) {
+    const group=n.group || (key==='inputs'?'需要核对的资料':key==='manual'?'哪些情况需要人工判断':'评分办法');
+    (groups[group] ||= []).push(n);lookup[n.id]=n;
+  }
+  groups['哪些情况需要人工判断'] ||= [];
+  (groups['最后怎样给建议'] ||= []).push(r.conclusion);
+  function refs(v:any):string[]{return Array.isArray(v)?v.flatMap(refs):v && typeof v==='object'?Object.entries(v).flatMap(([k,c])=>k==='ref' && typeof c==='string'?[c.split('.')[0]]:refs(c)):[];}
+  return {...d,decision_chapters:Object.entries(groups).map(([id,nodes])=>{
+    const deps:Record<string,any>={},pending=refs(nodes);
+    while(pending.length){const key=pending.pop()!;if(lookup[key] && !deps[key]){deps[key]=lookup[key];pending.push(...refs(lookup[key]));}}
+    const content_hash=createHash('sha256').update(JSON.stringify([nodes,deps])).digest('hex');
+    return {id,content_hash,reviewed:d.decision_chapters?.some(c=>c.id===id && c.content_hash===content_hash && c.reviewed) || false};
+  })};
+}
+async function checkAllChapters(){
+  for(const box of screen.getAllByRole('checkbox',{name:/我已对照原文核对这一章/})){
+    if(!(box as HTMLInputElement).checked){fireEvent.click(box);await waitFor(()=>assert.equal((box as HTMLInputElement).checked,true));}
+  }
 }
 const clone=<T,>(value:T):T=>structuredClone(value);
 function record(name:string,args:any[]){calls.push({name,args});}
@@ -40,12 +64,13 @@ const fakeApi={...api,
   identifyDecisionRules:async(...args:any[])=>{record('identify',args);return {status:'done',revision:1,has_fixed_rules:false,assist:{decision_identification:{status:'done',revision:1,has_fixed_rules:false}}};},
   draftDecisionRules:async(...args:any[])=>{record('draft',args);return {status:'done',draft:saved};},
   getAuthoringForm:async()=>saved,
-  saveDecisionRules:async(...args:any[])=>{record('save',args);if(fail)throw new api.ApiRequestError(409,'changed');saved={...saved,revision:saved.revision+1,form:{...(saved.form as AbilityAuthoringFormInput),decision:args[2],questions:args[3]},assist:{decision_edited_ids:['score','total']}};return clone(saved);},
+  saveDecisionRules:async(...args:any[])=>{record('save',args);if(fail)throw new api.ApiRequestError(409,'changed');saved=projectChapters({...saved,revision:saved.revision+1,form:{...(saved.form as AbilityAuthoringFormInput),decision:args[2],questions:args[3]},assist:{decision_edited_ids:['score','total']}});return clone(saved);},
   skipDecisionQuestion:async(...args:any[])=>{record('skip',args);const f=saved.form as AbilityAuthoringFormInput;saved={...saved,revision:saved.revision+1,form:{...f,questions:f.questions?.map(q=>q.id===args[2]?{...q,status:'skipped'}:q)}};return clone(saved);},
   answerDecisionRule:async(...args:any[])=>{record('answer',args);if(args[3]==='改成医院确认的总分')return {...await fakeApi.proposeDecisionChange('d',args[1],'score',args[3]),question_id:args[2]};const f=saved.form as AbilityAuthoringFormInput;saved={...saved,revision:saved.revision+1,form:{...f,questions:f.questions?.map(q=>q.id===args[2]?{...q,status:'answered',answer:args[3]}:q)}};return {status:'applied',draft:clone(saved)};},
   proposeDecisionChange:async(...args:any[])=>{record('proposal',args);if(fail)throw new api.ApiRequestError(409,'changed');const decision=clone((saved.form as AbilityAuthoringFormInput).decision!);decision.inputs[0].instruction='按本院已确认的总分填写';
     return {status:'done',revision:saved.revision,target_id:args[2],instruction:args[3],decision,before:['原先填写总分'],after:['按本院已确认的总分填写'],affected_examples:null,validation:{valid:true,errors:[],hints:[]}};},
   cancelDecisionProposal:async(...args:any[])=>{record('cancel-proposal',args);if(fail)throw new api.ApiRequestError(409,'changed');saved=clone(saved);delete saved.assist?.decision_proposal;return clone(saved);},
+  reviewDecisionChapter:async(...args:any[])=>{record('chapter',args);if(fail)throw new api.ApiRequestError(409,'changed');saved={...saved,revision:saved.revision+1,decision_chapters:saved.decision_chapters?.map(c=>c.id===args[2]?{...c,reviewed:args[4]}:c)};return clone(saved);},
   confirmDecisionRules:async(...args:any[])=>{record('confirm',args);return {...saved,decision_confirmed:true};},
   calculateDecisionRules:async(...args:any[])=>{record('calculate',args);if(args[2].calculations[0]?.op==='ratio') return {conclusion:{id:'low',label:'未达满分',reasons:[]},scores:[{label:'经济性得分',value:1.5}],explanation:'最低治疗费用 ÷ 评价药品治疗费用 × 3，最高 3 分；本次结果 1.5'};return {conclusion:{id:args[3].score.status==='value'?'yes':'manual',label:args[3].score.status==='value'?'通过':'待人工判断',reasons:[]},scores:[{label:'总分',value:args[3].score.status==='value'?args[3].score.value:null}],explanation:'总分达到或超过70'};},
   getSkillDetail:async()=>({visibility_scope:'user'}),listSkillVersions:async()=>[],getDecisionPublishGate:async(...args:any[])=>{record('gate',args);return clone(gate);},
@@ -175,6 +200,7 @@ test('step ③ expands the right question, never preselects, and skipped questio
   assert.ok(screen.getByText('你的原话：“本院标准”'));assert.equal(screen.getAllByRole('radio').some((r:any)=>r.checked),false);
   fireEvent.click(screen.getByRole('button',{name:'先跳过'}));await screen.findByText('已先跳过，仍需要确认。');assert.equal(next.disabled,true);
   fireEvent.click(screen.getByLabelText('资料不足时待人工判断'));fireEvent.click(screen.getByRole('button',{name:'确定'}));
+  await waitFor(()=>assert.equal((saved.form as AbilityAuthoringFormInput).questions?.[0].status,'answered'));assert.equal(next.disabled,true);await checkAllChapters();
   await waitFor(()=>assert.equal(next.disabled,false));fireEvent.click(next);await waitFor(()=>assert.ok(calls.some(c=>c.name==='confirm')));
   assert.equal(calls.find(c=>c.name==='confirm')?.args[2],'a'.repeat(64));
 });
@@ -494,4 +520,44 @@ test('select references display named scores in author rows and editing without 
   assert.match(card.textContent,/取 药剂学与使用方法\(静脉\)得分/);
   assert.equal(screen.queryByText(/\[object Object\]/),null);
   assert.equal(within(card).queryByRole('spinbutton'),null);
+});
+
+test('chapter reviews persist on remount and edits invalidate the changed and dependent chapters',async()=>{
+  const view=render(<Harness pending={false}/>);
+  const next=screen.getByRole('button',{name:'确认，下一步：试跑与发布'});
+  assert.equal(next.disabled,true);assert.equal(screen.getAllByRole('checkbox',{name:/我已对照原文核对这一章/}).length,4);
+  assert.ok(screen.getByText('助手整理的规则可能有漏译或理解偏差，请逐章对照原文核对后勾选。'));
+  await checkAllChapters();assert.equal(next.disabled,false);
+  const frozen=clone(saved);view.unmount();
+  const loaded=render(<RulesView draft={frozen} disabled={false} dirty={false} shapeConfirmed onSaved={async(v:AuthoringFormDraft)=>{saved=v;}} onNext={()=>{}}/>);
+  assert.equal(screen.getAllByRole('checkbox',{name:/我已对照原文核对这一章/}).every((n:any)=>n.checked),true);loaded.unmount();
+  render(<Harness pending={false}/>);await checkAllChapters();
+  fireEvent.click(screen.getByRole('button',{name:'评分资料 展开'}));fireEvent.click(within(screen.getByRole('region',{name:'评分资料'})).getByRole('button',{name:'修改'}));
+  fireEvent.change(screen.getByLabelText('一句话改规则'),{target:{value:'修改取总分的说明'}});fireEvent.click(screen.getByRole('button',{name:'照这样改'}));
+  await screen.findByRole('region',{name:'助手建议这样改'});fireEvent.click(screen.getByRole('button',{name:'确认修改'}));
+  await waitFor(()=>assert.equal((screen.getByLabelText('评分资料：我已对照原文核对这一章') as HTMLInputElement).checked,false));
+  assert.equal((screen.getByLabelText('最后怎样给建议：我已对照原文核对这一章') as HTMLInputElement).checked,false);
+  assert.equal((screen.getByLabelText('哪些情况需要人工判断：我已对照原文核对这一章') as HTMLInputElement).checked,true);
+  assert.equal(screen.getByRole('button',{name:'确认，下一步：试跑与发布'}).disabled,true);
+});
+test('chapter review conflict does not check a box and technical hints stay out of the author view',async()=>{
+  const value=draft(false);saved=value;
+  value.decision_validation!.hints=[{id:'total',path:'total',code:'coverage_unproved',message:'未能证明：4096种组合'}, {id:'decision',path:'decision',code:'author_meaning_unproved',message:'请对照原文核对每条规则'}];
+  render(<RulesView draft={value} disabled={false} dirty={false} shapeConfirmed onSaved={async()=>{}} onNext={()=>{}}/>);
+  assert.equal(screen.queryByText(/4096/),null);fireEvent.click(screen.getByRole('button',{name:'评分办法 展开'}));assert.equal(screen.queryByText(/4096/),null);
+  fail=true;fireEvent.click(screen.getByLabelText('评分资料：我已对照原文核对这一章'));
+  await screen.findByRole('alert');assert.equal((screen.getByLabelText('评分资料：我已对照原文核对这一章') as HTMLInputElement).checked,false);
+});
+
+test('direct editing immediately clears that chapter and saving leaves unchanged chapters checked',async()=>{
+  render(<Harness pending={false}/>);await checkAllChapters();
+  fireEvent.click(screen.getByRole('button',{name:'评分办法 展开'}));
+  fireEvent.click(within(screen.getByRole('region',{name:'评分办法'})).getByRole('button',{name:'修改'}));
+  fireEvent.change(screen.getByLabelText('计入的总分的最高分'),{target:{value:'95'}});
+  assert.equal((screen.getByLabelText('评分办法：我已对照原文核对这一章') as HTMLInputElement).checked,false);
+  fireEvent.click(screen.getByRole('button',{name:'保存修改'}));
+  await waitFor(()=>assert.equal((saved.form as AbilityAuthoringFormInput).decision!.calculations[0].max,95));
+  assert.equal((screen.getByLabelText('评分办法：我已对照原文核对这一章') as HTMLInputElement).checked,false);
+  assert.equal((screen.getByLabelText('评分资料：我已对照原文核对这一章') as HTMLInputElement).checked,true);
+  assert.equal((screen.getByLabelText('最后怎样给建议：我已对照原文核对这一章') as HTMLInputElement).checked,false);
 });
