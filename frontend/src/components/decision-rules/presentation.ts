@@ -5,6 +5,33 @@ export const statusText: Record<string, string> = { absent: '本次未找到依�
 export function ruleIndex(rules: DecisionRules): Record<string, RuleNode> {
   return Object.fromEntries([...rules.inputs.flatMap(n => [n, ...(n.items || []).map(i => ({...i, id: `${n.id}.${i.id}`}))]), ...rules.calculations, ...rules.checks].map(n => [n.id, n]));
 }
+
+/** Structural refs only: labels, instructions and basis text never establish dependencies. */
+export function calculationReferences(value: unknown): string[] {
+  if (Array.isArray(value)) return value.flatMap(calculationReferences);
+  if (!value || typeof value !== 'object') return [];
+  return Object.entries(value).flatMap(([key, child]) =>
+    (key === 'ref' || key === 'state_is') && typeof child === 'string' ? [child.split('.')[0]]
+      : key === 'refs' && Array.isArray(child) ? child.map(ref => String(ref).split('.')[0])
+      : ['when', 'all', 'any', 'not', 'left', 'right', 'rows', 'value', 'terms', 'numerator', 'denominator', 'from', 'to', 'where'].includes(key) ? calculationReferences(child) : []);
+}
+
+/** decision/v1 has no output-role flag. Use explicit score bounds and the dependency graph,
+ * with the same group strings used by ruleSections/DecisionRulesView as chapter boundaries.
+ * A total is a sum referenced by the conclusion, or an ungrouped terminal sum. Chapter
+ * subtotals are grouped sums not consumed inside their own group. No label/ID matching.
+ */
+export function resultScoreNodes(rules: DecisionRules): {summary: RuleNode[]; totals: RuleNode[]; details: RuleNode[]} {
+  const candidates = rules.calculations.filter(n => !n.each && (n.unit === '分' || ['sum', 'select', 'ratio'].includes(n.op || '')));
+  const refs = new Map(rules.calculations.map(n => [n.id, calculationReferences(n)]));
+  const conclusionRefs = new Set(calculationReferences(rules.conclusion));
+  const totals = candidates.filter(n => n.op === 'sum' && (conclusionRefs.has(n.id) ||
+    (!n.group && !rules.calculations.some(parent => refs.get(parent.id)?.includes(n.id)))));
+  const totalRefs = new Set(totals.flatMap(n => refs.get(n.id) || []));
+  const summary = candidates.filter(n => n.max != null || totals.includes(n) || conclusionRefs.has(n.id) || totalRefs.has(n.id) ||
+    (n.op === 'sum' && !!n.group && !rules.calculations.some(parent => parent.group === n.group && refs.get(parent.id)?.includes(n.id))));
+  return {summary, totals, details: rules.calculations.filter(n => !summary.includes(n))};
+}
 const valueText = (v: unknown): string => v === true ? '有' : v === false ? '没有' : Array.isArray(v) ? v.map(valueText).join('、') : String(v ?? '待人工判断');
 export function operandText(value: Operand, rules: DecisionRules): string {
   if ('literal' in value) return valueText(value.literal);
