@@ -1,0 +1,133 @@
+{
+  "method": "显式source_run_id；批量子项按旧父运行+同病历版本唯一匹配。输入及material/kb/context/contract字段逐字段相等；完整快照差异另列，不归一化原始字段。",
+  "runs": [
+    {
+      "run_id": "f9677130-7315-4cf3-96f4-3c002ec7bf4f",
+      "source_run_id": "ff1b8e9e-aea9-4d70-aae2-5e0433c38cdb",
+      "same_general_input": true,
+      "same_material_context_contract_fields": true,
+      "field_names": [],
+      "old_projection_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+      "current_projection_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+      "whole_snapshot_equal": true,
+      "changed_top_level_fields": []
+    },
+    {
+      "run_id": "ff81b3f8-5f46-4b93-be22-d7c75d8974df",
+      "source_run_id": "ed78297a-593d-4f61-9047-41c22f31bde6",
+      "same_general_input": true,
+      "same_material_context_contract_fields": true,
+      "field_names": [
+        "_material_plan_snapshot"
+      ],
+      "old_projection_sha256": "ac63879d2be06b4cf75eb7d20950a3cb2b6cf04f2b8e5cc3c20092fe9b026587",
+      "current_projection_sha256": "ac63879d2be06b4cf75eb7d20950a3cb2b6cf04f2b8e5cc3c20092fe9b026587",
+      "whole_snapshot_equal": true,
+      "changed_top_level_fields": []
+    },
+    {
+      "run_id": "945958f9-d70b-4792-8aec-fd55c726425e",
+      "source_run_id": "27b98fa4-ecdc-47d7-a724-5b2e3f1c4110",
+      "same_general_input": true,
+      "same_material_context_contract_fields": true,
+      "field_names": [
+        "_material_plan_snapshot"
+      ],
+      "old_projection_sha256": "ac63879d2be06b4cf75eb7d20950a3cb2b6cf04f2b8e5cc3c20092fe9b026587",
+      "current_projection_sha256": "ac63879d2be06b4cf75eb7d20950a3cb2b6cf04f2b8e5cc3c20092fe9b026587",
+      "whole_snapshot_equal": true,
+      "changed_top_level_fields": []
+    },
+    {
+      "run_id": "53332c06-569e-471c-98ed-21a386e552e1",
+      "source_run_id": "ff1b8e9e-aea9-4d70-aae2-5e0433c38cdb",
+      "same_general_input": true,
+      "same_material_context_contract_fields": true,
+      "field_names": [],
+      "old_projection_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+      "current_projection_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+      "whole_snapshot_equal": true,
+      "changed_top_level_fields": []
+    },
+    {
+      "run_id": "2098b66f-cb57-4320-9a4b-93a2be6700a5",
+      "source_run_id": "ed78297a-593d-4f61-9047-41c22f31bde6",
+      "same_general_input": true,
+      "same_material_context_contract_fields": true,
+      "field_names": [
+        "_material_plan_snapshot"
+      ],
+      "old_projection_sha256": "ac63879d2be06b4cf75eb7d20950a3cb2b6cf04f2b8e5cc3c20092fe9b026587",
+      "current_projection_sha256": "ac63879d2be06b4cf75eb7d20950a3cb2b6cf04f2b8e5cc3c20092fe9b026587",
+      "whole_snapshot_equal": true,
+      "changed_top_level_fields": []
+    },
+    {
+      "run_id": "b878a911-fe65-4020-bbb7-f9d966973006",
+      "source_run_id": "27b98fa4-ecdc-47d7-a724-5b2e3f1c4110",
+      "same_general_input": true,
+      "same_material_context_contract_fields": true,
+      "field_names": [
+        "_material_plan_snapshot"
+      ],
+      "old_projection_sha256": "ac63879d2be06b4cf75eb7d20950a3cb2b6cf04f2b8e5cc3c20092fe9b026587",
+      "current_projection_sha256": "ac63879d2be06b4cf75eb7d20950a3cb2b6cf04f2b8e5cc3c20092fe9b026587",
+      "whole_snapshot_equal": true,
+      "changed_top_level_fields": []
+    },
+    {
+      "run_id": "5fe71af5-018e-4a7b-8c67-09bbad2abe25",
+      "source_run_id": "02d8d39e-7bd7-4e80-9081-ec23fcbb69bd",
+      "same_general_input": true,
+      "same_material_context_contract_fields": true,
+      "field_names": [
+        "_material_plan_snapshot"
+      ],
+      "old_projection_sha256": "ac63879d2be06b4cf75eb7d20950a3cb2b6cf04f2b8e5cc3c20092fe9b026587",
+      "current_projection_sha256": "ac63879d2be06b4cf75eb7d20950a3cb2b6cf04f2b8e5cc3c20092fe9b026587",
+      "whole_snapshot_equal": true,
+      "changed_top_level_fields": []
+    },
+    {
+      "run_id": "b8b4cdb9-bbd3-46fe-ad8c-a8b2bebddc7a",
+      "source_run_id": "b8c65be4-59be-45af-99c8-1ce0a2684c48",
+      "same_general_input": true,
+      "same_material_context_contract_fields": true,
+      "field_names": [
+        "_material_plan_snapshot"
+      ],
+      "old_projection_sha256": "559fe8be2122607e10106ec70514a47fb7a433a7fa57b490183f1f9efdfc5838",
+      "current_projection_sha256": "559fe8be2122607e10106ec70514a47fb7a433a7fa57b490183f1f9efdfc5838",
+      "whole_snapshot_equal": true,
+      "changed_top_level_fields": []
+    },
+    {
+      "run_id": "56c7388a-dc68-431a-b28e-da526fcf568b",
+      "source_run_id": "b0d2af16-7cd9-4252-b240-1bc71cb83883",
+      "same_general_input": true,
+      "same_material_context_contract_fields": true,
+      "field_names": [
+        "_material_plan_snapshot"
+      ],
+      "old_projection_sha256": "8d5e5f0387f4f83d5589d6b11e1240bcaabd08eb4f24c5dae1b3ab2002fc5cfc",
+      "current_projection_sha256": "8d5e5f0387f4f83d5589d6b11e1240bcaabd08eb4f24c5dae1b3ab2002fc5cfc",
+      "whole_snapshot_equal": true,
+      "changed_top_level_fields": []
+    },
+    {
+      "run_id": "3dccf711-8e3e-490c-b964-30a478acadc5",
+      "source_run_id": "937cd530-d32d-4d6d-b2d9-bd9b02cf9151",
+      "same_general_input": true,
+      "same_material_context_contract_fields": true,
+      "field_names": [
+        "_material_plan_snapshot"
+      ],
+      "old_projection_sha256": "8d5e5f0387f4f83d5589d6b11e1240bcaabd08eb4f24c5dae1b3ab2002fc5cfc",
+      "current_projection_sha256": "8d5e5f0387f4f83d5589d6b11e1240bcaabd08eb4f24c5dae1b3ab2002fc5cfc",
+      "whole_snapshot_equal": true,
+      "changed_top_level_fields": []
+    }
+  ],
+  "all_general_inputs_equal": true,
+  "all_material_context_contract_fields_equal": true
+}

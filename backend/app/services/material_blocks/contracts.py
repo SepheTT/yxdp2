@@ -28,7 +28,7 @@ def validate_plan(plan, input_schema, *, runtime_mode='deep_agent', execution_pr
         if isinstance(value, dict) and set(value) == {'input_ref'}:
             if not isinstance(value['input_ref'], str): fail('input_ref_type')
             field = fields.get(value['input_ref'])
-            if not field or field.get('type') not in ('string', 'text', 'enum') or expected not in ('string', None):
+            if not field or field.get('type') not in ('string', 'text', 'textarea', 'enum') or expected not in ('string', None):
                 fail('input_ref_type')
             return ''
         if isinstance(value, dict) and set(value) == {'material_ref'}:

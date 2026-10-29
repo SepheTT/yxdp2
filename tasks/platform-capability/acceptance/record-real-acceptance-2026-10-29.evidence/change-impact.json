@@ -1,0 +1,459 @@
+{
+  "previous_revision": "44a22bee11078261e54d1e3e3241d7ed5d7f8bd6",
+  "current_revision": "c666ecbc803a7d032949518d4e6c66991e1ac632",
+  "changed_files": [
+    "backend/app/api/v1/general_authoring.py",
+    "backend/app/api/v1/skill_runs.py",
+    "backend/app/api/v1/skills.py",
+    "backend/app/core/database_pg.py",
+    "backend/app/llm/client.py",
+    "backend/app/llm/prompts/tasks/batch_report_default.md",
+    "backend/app/llm/prompts/tasks/batch_report_system.md",
+    "backend/app/schemas/author_shape.py",
+    "backend/app/schemas/authoring_assist.py",
+    "backend/app/schemas/authoring_form.py",
+    "backend/app/schemas/decision.py",
+    "backend/app/schemas/decision_authoring.py",
+    "backend/app/schemas/decision_choice.py",
+    "backend/app/schemas/decision_declaration.py",
+    "backend/app/schemas/general_authoring.py",
+    "backend/app/services/author_result_service.py",
+    "backend/app/services/authoring_assist_service.py",
+    "backend/app/services/authoring_assist_store.py",
+    "backend/app/services/authoring_bundle_asset_service.py",
+    "backend/app/services/authoring_examples_service.py",
+    "backend/app/services/authoring_form_assembler.py",
+    "backend/app/services/authoring_form_compile_service.py",
+    "backend/app/services/authoring_form_service.py",
+    "backend/app/services/authoring_trial_diagnose_service.py",
+    "backend/app/services/batch_check_export_service.py",
+    "backend/app/services/batch_check_service.py",
+    "backend/app/services/batch_export_presentation.py",
+    "backend/app/services/batch_report_service.py",
+    "backend/app/services/check_result_completion.py",
+    "backend/app/services/common_result_exit_service.py",
+    "backend/app/services/compatibility_scanner.py",
+    "backend/app/services/consistency_review_service.py",
+    "backend/app/services/content_deployment_service.py",
+    "backend/app/services/decision_authoring_service.py",
+    "backend/app/services/decision_result_presentation.py",
+    "backend/app/services/decision_review_service.py",
+    "backend/app/services/decision_rules/__init__.py",
+    "backend/app/services/decision_rules/common.py",
+    "backend/app/services/decision_rules/executor.py",
+    "backend/app/services/decision_rules/validator.py",
+    "backend/app/services/decision_rules_lifecycle.py",
+    "backend/app/services/decision_runtime_service.py",
+    "backend/app/services/decision_trial_authoring_service.py",
+    "backend/app/services/deep_agent_tool_runtime_service.py",
+    "backend/app/services/document_section_organize.py",
+    "backend/app/services/evidence_floor_service.py",
+    "backend/app/services/general_agent_runtime_service.py",
+    "backend/app/services/general_authoring_service.py",
+    "backend/app/services/general_skill_release_codec.py",
+    "backend/app/services/general_task_service.py",
+    "backend/app/services/local_skill_package_service.py",
+    "backend/app/services/runtime_capability_acceptance.json",
+    "backend/app/services/sandbox_backend_adapter.py",
+    "backend/app/services/skill_normalizer/publish_gate.py",
+    "backend/app/services/skill_result_view_service.py",
+    "backend/app/services/skill_run_service.py",
+    "backend/app/services/skill_service.py",
+    "backend/app/services/skill_snapshot_service.py",
+    "backend/app/services/table_review_service.py",
+    "backend/app/services/tool_runtime/registry.py",
+    "backend/app/services/trace_view_service.py",
+    "backend/app/services/user_table_review.py",
+    "backend/app/worker.py",
+    "backend/tests/fixtures/decision_authoring/README.md",
+    "backend/tests/fixtures/decision_rules/README.md",
+    "backend/tests/fixtures/decision_rules/a_drug_selection.json",
+    "backend/tests/fixtures/decision_rules/adverse_reaction.json",
+    "backend/tests/fixtures/decision_rules/atrial_fibrillation.json",
+    "backend/tests/fixtures/decision_rules/b_record_quality.json",
+    "backend/tests/fixtures/decision_rules/bad_conclusion_option.json",
+    "backend/tests/fixtures/decision_rules/bad_cycle.json",
+    "backend/tests/fixtures/decision_rules/bad_interval_gap.json",
+    "backend/tests/fixtures/decision_rules/bad_overlap_70.json",
+    "backend/tests/fixtures/decision_rules/bad_reference.json",
+    "backend/tests/fixtures/decision_rules/bad_shadowed.json",
+    "backend/tests/fixtures/decision_rules/economy_ratio.json",
+    "backend/tests/fixtures/decision_rules/prescription_deductions.json",
+    "backend/tests/fixtures/decision_rules/renal_gap.json",
+    "backend/tests/fixtures/decision_rules/select_branch_score.json",
+    "backend/tests/fixtures/decision_rules/stress_ulcer.json",
+    "backend/tests/unit/test_author_result_service.py",
+    "backend/tests/unit/test_authoring_assist_service.py",
+    "backend/tests/unit/test_authoring_form_assembler.py",
+    "backend/tests/unit/test_authoring_form_compile_pg.py",
+    "backend/tests/unit/test_authoring_form_pg.py",
+    "backend/tests/unit/test_batch_report_contract.py",
+    "backend/tests/unit/test_batch_report_service.py",
+    "backend/tests/unit/test_check_result_completion.py",
+    "backend/tests/unit/test_consistency_review.py",
+    "backend/tests/unit/test_content_general_install.py",
+    "backend/tests/unit/test_content_release_general_export.py",
+    "backend/tests/unit/test_decision_authoring.py",
+    "backend/tests/unit/test_decision_authoring_repair.py",
+    "backend/tests/unit/test_decision_batch4.py",
+    "backend/tests/unit/test_decision_results.py",
+    "backend/tests/unit/test_decision_rules.py",
+    "backend/tests/unit/test_decision_rules_lifecycle.py",
+    "backend/tests/unit/test_decision_rules_lifecycle_pg.py",
+    "backend/tests/unit/test_decision_runtime.py",
+    "backend/tests/unit/test_decision_trial_authoring.py",
+    "backend/tests/unit/test_ecl_error_stage.py",
+    "backend/tests/unit/test_ecl_writeback.py",
+    "backend/tests/unit/test_evidence_floors.py",
+    "backend/tests/unit/test_general_skill_kb_section_and_repeat.py",
+    "backend/tests/unit/test_llm_client_determinism.py",
+    "backend/tests/unit/test_record_calc_missing_loop.py",
+    "backend/tests/unit/test_run_ui_batch3.py",
+    "backend/tests/unit/test_skill_runs_routing_diagnostic.py",
+    "backend/tests/unit/test_small_batch2.py",
+    "backend/tests/unit/test_table_append_stall.py",
+    "backend/tests/unit/test_text_answer_citation_floor.py",
+    "backend/tests/unit/test_text_skill_delivery.py",
+    "backend/tests/unit/test_tool_runtime_default_agent_kb_scope.py",
+    "backend/tests/unit/test_tool_runtime_host_search_kb.py",
+    "frontend/package.json",
+    "frontend/src/components/decision-rules/DecisionBatchResults.tsx",
+    "frontend/src/components/decision-rules/DecisionResultView.tsx",
+    "frontend/src/components/decision-rules/DecisionResults.dom.test.tsx",
+    "frontend/src/components/decision-rules/DecisionRulesView.tsx",
+    "frontend/src/components/decision-rules/presentation.test.ts",
+    "frontend/src/components/decision-rules/presentation.ts",
+    "frontend/src/components/decision-rules/types.ts",
+    "frontend/src/components/result-view/AuthorResult.dom.test.tsx",
+    "frontend/src/components/result-view/AuthorResult.tsx",
+    "frontend/src/components/result-view/resultAttention.ts",
+    "frontend/src/components/skill-editor/EnhancedFilePicker.tsx",
+    "frontend/src/components/skill-run/BatchCheckSummary.dom.test.tsx",
+    "frontend/src/components/skill-run/BatchCheckSummary.tsx",
+    "frontend/src/components/skill-run/BatchReportCard.dom.test.tsx",
+    "frontend/src/components/skill-run/BatchReportCard.tsx",
+    "frontend/src/components/skill-run/CheckItemsReport.dom.test.tsx",
+    "frontend/src/components/skill-run/CheckItemsReport.tsx",
+    "frontend/src/components/skill-run/EvidenceFloorPanel.tsx",
+    "frontend/src/components/skill-run/RunResultRenderer.tsx",
+    "frontend/src/components/skill-run/RunResults.batch3.dom.test.tsx",
+    "frontend/src/components/skill-run/UserTableReviewSummary.dom.test.tsx",
+    "frontend/src/components/skill-run/UserTableReviewSummary.tsx",
+    "frontend/src/components/skill-run/batch-check-types.ts",
+    "frontend/src/components/skill-studio/authoring-v3/AbilitySteps.tsx",
+    "frontend/src/components/skill-studio/authoring-v3/AssetRoleDialog.tsx",
+    "frontend/src/components/skill-studio/authoring-v3/AttachedMaterials.tsx",
+    "frontend/src/components/skill-studio/authoring-v3/DecisionExamples.tsx",
+    "frontend/src/components/skill-studio/authoring-v3/DecisionRules.dom.test.tsx",
+    "frontend/src/components/skill-studio/authoring-v3/DecisionRules.tsx",
+    "frontend/src/components/skill-studio/authoring-v3/DecisionSource.tsx",
+    "frontend/src/components/skill-studio/authoring-v3/DecisionTrial.dom.test.tsx",
+    "frontend/src/components/skill-studio/authoring-v3/DecisionTrialReview.tsx",
+    "frontend/src/components/skill-studio/authoring-v3/DescribeFirst.tsx",
+    "frontend/src/components/skill-studio/authoring-v3/FormPage.dom.test.tsx",
+    "frontend/src/components/skill-studio/authoring-v3/FormPage.tsx",
+    "frontend/src/components/skill-studio/authoring-v3/PreservedBodyFields.tsx",
+    "frontend/src/components/skill-studio/authoring-v3/PublishControls.tsx",
+    "frontend/src/components/skill-studio/authoring-v3/ResumeFormsDialog.tsx",
+    "frontend/src/components/skill-studio/authoring-v3/ReviewStep.tsx",
+    "frontend/src/components/skill-studio/authoring-v3/ShapeConfirm.dom.test.tsx",
+    "frontend/src/components/skill-studio/authoring-v3/ShapeConfirm.tsx",
+    "frontend/src/components/skill-studio/authoring-v3/TrialCompare.tsx",
+    "frontend/src/components/skill-studio/authoring-v3/TrialPanel.dom.test.tsx",
+    "frontend/src/components/skill-studio/authoring-v3/TrialRounds.tsx",
+    "frontend/src/components/skill-studio/authoring-v3/WorkflowFormPage.dom.test.tsx",
+    "frontend/src/components/skill-studio/authoring-v3/form-content.ts",
+    "frontend/src/components/skill-studio/authoring-v3/use-authoring-form.ts",
+    "frontend/src/components/skills/SkillDetailPage.dom.test.tsx",
+    "frontend/src/components/skills/SkillDetailPage.tsx",
+    "frontend/src/lib/api.ts",
+    "frontend/src/lib/decision-authoring-api.test.ts"
+  ],
+  "changed_dependencies": [
+    "tool_runtime/registry.py",
+    "document_section_organize.py",
+    "user_table_review.py"
+  ],
+  "bindings": [
+    {
+      "binding": "input.encounter:authoring",
+      "old_hash": "451f0a293c8f871438eaf596f2c55b4b711da3417a280f9b22e081ab0c0ad7ac",
+      "current_hash": "269fca9fa39528d71ec4d3575d4cfa1c76274633e1b682f828cbe11bef6d20ad",
+      "changed": true
+    },
+    {
+      "binding": "input.list<encounter>:workflow_v2",
+      "old_hash": "dd525525e455d654bfc9743a521e3709642f09778a70c0961338a2549ae1589a",
+      "current_hash": "40a69435f4affb8a80cbdffc90fbb9e2117172d78224e29d2ee2d95c54426f9b",
+      "changed": true
+    },
+    {
+      "binding": "material.compute.medication_math:material_plan",
+      "old_hash": "f79b2473e042e8202eaf639b51c41728de209e1796ce0d8f7f850de213b8cc80",
+      "current_hash": "ad4360e9e2589707f5c3a510b4699f55688313c5988699ed34e867c418b28fe3",
+      "changed": true
+    },
+    {
+      "binding": "material.record.basics:material_plan",
+      "old_hash": "6f6854e98f8070ff53c91f90f7d3b822745ca730fa83b4e11daccb93cf9cc44b",
+      "current_hash": "8fa7eabff8548dcc32ba3d8f194136063b283faf09dbb5b57c1f29f8c4a863d4",
+      "changed": true
+    },
+    {
+      "binding": "material.record.diagnoses:material_plan",
+      "old_hash": "3d0a805c8a70d59d85eb7e9c43200f4d931d193f56126b471984ba24b099d12f",
+      "current_hash": "3704215003c6f0a8ed4cf7b11e00c19855ec14d910f58fd1ab0ff449dfe51ac3",
+      "changed": true
+    },
+    {
+      "binding": "material.record.medications:material_plan",
+      "old_hash": "5f330ca2b0326a2d9a6b2a3f32b1f0317fed67883163d5c0689859b2b58371e3",
+      "current_hash": "eee0693263e1e2ac2042ab7b10d659ec6d065c0c90e30ea0f626800c58142a2c",
+      "changed": true
+    },
+    {
+      "binding": "template.check_one_record:v1:general_record_check",
+      "old_hash": "e9289063db65534f47895ed947560af1bd4ec0d908feb43efb352616ef1e5b75",
+      "current_hash": "9f71d11f6b2dcddea8488d7c0e80cd50f4d3a848346f364c263f85edb80ee291",
+      "changed": true
+    },
+    {
+      "binding": "tool.patient_record_read_original:deep_agent",
+      "old_hash": "cadce40b8d99893947c0f5bdb7721b8f3a57f341e394d6a0a59c8c9473fd286e",
+      "current_hash": "a8eac5b6b579f904c5b14f97423d976c57fcb57bde98ad11f58f61f372d34dcc",
+      "changed": true
+    }
+  ],
+  "dependency_base_checks": [
+    {
+      "path": "runtime_capability_catalog_sources.py",
+      "previous_sha256": "67b6311584a5aca47c8c5012d82a8f689f28d21d8e0d3c95fc8429b34d4e2c30",
+      "current_sha256": "67b6311584a5aca47c8c5012d82a8f689f28d21d8e0d3c95fc8429b34d4e2c30",
+      "unchanged": true
+    },
+    {
+      "path": "tool_runtime/patient_record_tool_catalog.py",
+      "previous_sha256": "eb719a687a09eb12d9c6a91709a134ef859716ac1ecab4c2c1374ea58936dab6",
+      "current_sha256": "eb719a687a09eb12d9c6a91709a134ef859716ac1ecab4c2c1374ea58936dab6",
+      "unchanged": true
+    },
+    {
+      "path": "tool_runtime/search_skill_kb_tool.py",
+      "previous_sha256": "e349c2551c639acb365437a492c63abe963b793b7aa3b1717fc1e54d30131ade",
+      "current_sha256": "e349c2551c639acb365437a492c63abe963b793b7aa3b1717fc1e54d30131ade",
+      "unchanged": true
+    },
+    {
+      "path": "tool_runtime/registry.py",
+      "previous_sha256": "1e617a1390fc591d4bfe0f5664606e662f6761b2f50dae28545705c7ed0c8efe",
+      "current_sha256": "da3b7f161cb6e85d776cc6337b8ba47e729b5b2e39ca3a734936a77b66a796da",
+      "unchanged": false
+    },
+    {
+      "path": "tool_runtime/tool_authority.py",
+      "previous_sha256": "ae594260b9067877deff08a69165718cc68d031586934f5bd6d2733ad9f88b27",
+      "current_sha256": "ae594260b9067877deff08a69165718cc68d031586934f5bd6d2733ad9f88b27",
+      "unchanged": true
+    },
+    {
+      "path": "tool_runtime/read_skill_kb_section_tool.py",
+      "previous_sha256": "9356e12dcede33c4a3eadc7bb616869e614db4ff4aebcc36fdcebb472b1f393a",
+      "current_sha256": "9356e12dcede33c4a3eadc7bb616869e614db4ff4aebcc36fdcebb472b1f393a",
+      "unchanged": true
+    },
+    {
+      "path": "structured_table_result_service.py",
+      "previous_sha256": "bba34a0579c2468260866182040839729388f3c92c17b2bee53e4df23d369789",
+      "current_sha256": "bba34a0579c2468260866182040839729388f3c92c17b2bee53e4df23d369789",
+      "unchanged": true
+    },
+    {
+      "path": "patient_record_output_budget.py",
+      "previous_sha256": "de914f1483f234f81d5b5381dd61eacb1715dcb2ad0ba1af828fa6063373368f",
+      "current_sha256": "de914f1483f234f81d5b5381dd61eacb1715dcb2ad0ba1af828fa6063373368f",
+      "unchanged": true
+    },
+    {
+      "path": "patient_record_slim_tools.py",
+      "previous_sha256": "5a44aea1ee7c864ab620ac2d8b21b7011f60907b39ef541bfe41182c92cf9e5a",
+      "current_sha256": "5a44aea1ee7c864ab620ac2d8b21b7011f60907b39ef541bfe41182c92cf9e5a",
+      "unchanged": true
+    },
+    {
+      "path": "patient_record_medication_tool.py",
+      "previous_sha256": "2e694d9336c077eb7783338b16c036037b6f0b382f5b0b23ec4a212064647207",
+      "current_sha256": "2e694d9336c077eb7783338b16c036037b6f0b382f5b0b23ec4a212064647207",
+      "unchanged": true
+    },
+    {
+      "path": "patient_record_result_contract.py",
+      "previous_sha256": "f8a87645837c797dcf9f488da4a3b004328e06061d8ad0cbdf0860e3b3f38076",
+      "current_sha256": "f8a87645837c797dcf9f488da4a3b004328e06061d8ad0cbdf0860e3b3f38076",
+      "unchanged": true
+    },
+    {
+      "path": "patient_record_qa_contract.py",
+      "previous_sha256": "d4b7699d94b7557b6ac37406e1fc5b64433c5823d1ba7a2849cd2dc6968ce420",
+      "current_sha256": "d4b7699d94b7557b6ac37406e1fc5b64433c5823d1ba7a2849cd2dc6968ce420",
+      "unchanged": true
+    },
+    {
+      "path": "patient_record_run_context.py",
+      "previous_sha256": "c1a8b5d272905509238c9e1692f8aa8e396a4be7a98731804455176ae413533b",
+      "current_sha256": "c1a8b5d272905509238c9e1692f8aa8e396a4be7a98731804455176ae413533b",
+      "unchanged": true
+    },
+    {
+      "path": "material_blocks/registry.py",
+      "previous_sha256": "a16abf3cd6483baef945db5c377a5e8d7dd3bbf66f64feb12a25c56f7e2a990e",
+      "current_sha256": "a16abf3cd6483baef945db5c377a5e8d7dd3bbf66f64feb12a25c56f7e2a990e",
+      "unchanged": true
+    },
+    {
+      "path": "material_blocks/templates.py",
+      "previous_sha256": "41cc9cede96838f53193375179000afeeab8495ba0ec2f4092b24abe71430675",
+      "current_sha256": "41cc9cede96838f53193375179000afeeab8495ba0ec2f4092b24abe71430675",
+      "unchanged": true
+    },
+    {
+      "path": "material_blocks/assembly.py",
+      "previous_sha256": "bb0ecfd8092e9afa9eb055116858d94ebd4b875c616abfc84bd4bb9f7d0c8645",
+      "current_sha256": "bb0ecfd8092e9afa9eb055116858d94ebd4b875c616abfc84bd4bb9f7d0c8645",
+      "unchanged": true
+    },
+    {
+      "path": "material_blocks/compute.py",
+      "previous_sha256": "954cc1610d74085a1c1bcd21666ba01254cbaf398840c933203d5a41ac219f61",
+      "current_sha256": "954cc1610d74085a1c1bcd21666ba01254cbaf398840c933203d5a41ac219f61",
+      "unchanged": true
+    },
+    {
+      "path": "material_blocks/run_budget.py",
+      "previous_sha256": "7ebb425b511cfcf073aae5901232eee26d44a36d21ef4c4503734c1e0f7fbfa3",
+      "current_sha256": "7ebb425b511cfcf073aae5901232eee26d44a36d21ef4c4503734c1e0f7fbfa3",
+      "unchanged": true
+    },
+    {
+      "path": "material_blocks/contracts.py",
+      "previous_sha256": "54710ddbb961f10523eeaa9c323a14d59c0a19d7107a16f10ebae1f3bb04c512",
+      "current_sha256": "54710ddbb961f10523eeaa9c323a14d59c0a19d7107a16f10ebae1f3bb04c512",
+      "unchanged": true
+    },
+    {
+      "path": "general_workflow_v2_registry.py",
+      "previous_sha256": "f982ad355c2f120736e52e4e64991bc0742b12f3d5750b5a708ae007b2604416",
+      "current_sha256": "f982ad355c2f120736e52e4e64991bc0742b12f3d5750b5a708ae007b2604416",
+      "unchanged": true
+    },
+    {
+      "path": "general_workflow_v2_executors.py",
+      "previous_sha256": "7bb159fb3ed65019f525c21efca69924743ad4b218fcf63a3100233a2a451a5d",
+      "current_sha256": "7bb159fb3ed65019f525c21efca69924743ad4b218fcf63a3100233a2a451a5d",
+      "unchanged": true
+    },
+    {
+      "path": "general_workflow_v2_service.py",
+      "previous_sha256": "35a155c098a690c3305d7dc50dc65e2c5c7282a067920943d4c1a2e20de89bed",
+      "current_sha256": "35a155c098a690c3305d7dc50dc65e2c5c7282a067920943d4c1a2e20de89bed",
+      "unchanged": true
+    },
+    {
+      "path": "general_workflow_v2_runtime.py",
+      "previous_sha256": "2fb60ba45febeb9cf48f0969fa9f4f99842430ce923370390742014a732d6746",
+      "current_sha256": "2fb60ba45febeb9cf48f0969fa9f4f99842430ce923370390742014a732d6746",
+      "unchanged": true
+    },
+    {
+      "path": "agent_controlled_excerpt_contract_service.py",
+      "previous_sha256": "230dfd6d23cd6250e9d49d2434115e209009930bb2f57f753dfc600bb82c38c9",
+      "current_sha256": "230dfd6d23cd6250e9d49d2434115e209009930bb2f57f753dfc600bb82c38c9",
+      "unchanged": true
+    },
+    {
+      "path": "document_section_organize.py",
+      "previous_sha256": "381cf73b56bd6b7eaeeac8c358084deefd679359d62235d0501e7074ee8b94c2",
+      "current_sha256": "4c77fbff7570f273fb83c29bea5cd021bccfdb34604155b8d66d3c905e38d523",
+      "unchanged": false
+    },
+    {
+      "path": "user_table_review.py",
+      "previous_sha256": "ffe10922fada4082d4483ea9bb3739a43bb1df89da9f102068dfb4052cf59e63",
+      "current_sha256": "664bdcdcf2639f2bc5abce3fcd925e0a0ab66b4f5ca7b08a4a2838f91e0e53dd",
+      "unchanged": false
+    },
+    {
+      "path": "table_prescription_material.py",
+      "previous_sha256": "a99d22eedd779d1cc0ddc50cd8a2d2ad51e7d26c1ed367542cdf32f320ccd42b",
+      "current_sha256": "a99d22eedd779d1cc0ddc50cd8a2d2ad51e7d26c1ed367542cdf32f320ccd42b",
+      "unchanged": true
+    },
+    {
+      "path": "table_review_result_contract.py",
+      "previous_sha256": "281ab882ce89d63e46d5d6e2c5a15f7b35a4dc7fd98edeba1793cf33f1c21fd3",
+      "current_sha256": "281ab882ce89d63e46d5d6e2c5a15f7b35a4dc7fd98edeba1793cf33f1c21fd3",
+      "unchanged": true
+    },
+    {
+      "path": "table_supply_days.py",
+      "previous_sha256": "18a9d8be69b41acbf5dd925a7c31554503493a4375f0e0ce96b26b7878e5a946",
+      "current_sha256": "18a9d8be69b41acbf5dd925a7c31554503493a4375f0e0ce96b26b7878e5a946",
+      "unchanged": true
+    }
+  ],
+  "current_record_successes_reused": 0,
+  "first_stale_commit": "61420beaa1bfc95d3bd2af370c539441371b921c",
+  "substantive_runtime_changes": true,
+  "fingerprint_reason": "3/29共享依赖变化触发8项stale；不是8个能力owner分别变化。",
+  "focus": [
+    {
+      "path": "backend/app/services/tool_runtime/registry.py",
+      "dependency": true,
+      "effect": "仅有decision声明及同run的session才能启用submit_decision_inputs；旧资产声明需现场验证。"
+    },
+    {
+      "path": "backend/app/services/user_table_review.py",
+      "dependency": true,
+      "effect": "表格批量拒绝decision子项及结果；本次是病历批量，非该入口。"
+    },
+    {
+      "path": "backend/app/services/document_section_organize.py",
+      "dependency": true,
+      "effect": "文档蒸馏冻结时table matrix改为TABLE_MATRIX_SAFE；冻结病历能力不走该输入轨。"
+    },
+    {
+      "path": "backend/app/services/deep_agent_tool_runtime_service.py",
+      "dependency": false,
+      "effect": "#1207条件decision分支；#1223运行时给search_skill_kb版本增加read_skill_kb_section，真实扩展工具列表，需当前重放。普通技能重复收尾分支要求无record_input且无patient_report_bound，本次不满足。"
+    },
+    {
+      "path": "backend/app/services/common_result_exit_service.py",
+      "dependency": false,
+      "effect": "submit_result先解析decision声明，无声明沿用_submit_result；有声明另算结论，不用历史声明推定当前状态。"
+    },
+    {
+      "path": "backend/app/services/batch_check_service.py",
+      "dependency": false,
+      "effect": "只在decision声明/结果存在时派生评分字段；真实批量冻结与输出核查缺失分支。"
+    },
+    {
+      "path": "backend/app/services/general_task_service.py",
+      "dependency": false,
+      "effect": "decision结构化结果写回与批量报告触发；沿用原批量无报告要求需现场验证，不扩展到报告验收。"
+    }
+  ],
+  "blocking_regression": {
+    "introduced_by": "76021775c (#1223)",
+    "path": "旧RecordSkillInput非windowed依据校验",
+    "observed_runs": [
+      "4bcc109c-ae37-40a5-a6e6-4c64e966d604",
+      "27b98fa4-ecdc-47d7-a724-5b2e3f1c4110"
+    ],
+    "error_code": "basis_not_returned_this_run",
+    "evidence_refs": [
+      "section-basis-diagnosis.json",
+      "section-basis-contract-proof.json"
+    ],
+    "cause": "新增read_skill_kb_section可调用；receipt.channel不在非windowed _REFERENCE_CHANNELS白名单；已实际交付的依据被拒绝。",
+    "disposition": "停止批量重试，不续签登记，不改生产代码。"
+  }
+}

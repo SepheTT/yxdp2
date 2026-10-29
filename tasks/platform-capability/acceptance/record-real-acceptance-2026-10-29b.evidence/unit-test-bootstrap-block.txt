@@ -1,0 +1,3 @@
+First test invocation used env -i PATH=/usr/bin:/bin:/usr/sbin:/sbin. Suite loading stopped before executing tests.
+FileNotFoundError: [Errno 2] No such file or directory: 'redis-server'
+Corrected only the invocation PATH by adding /opt/homebrew/bin, then reran the unchanged test driver. Final raw output: unit-tests.log. No production changes.
