@@ -570,6 +570,26 @@ def run_draft(conn, args, progress, *, llm_client=None):
         return dict(status='failed', message=message)
 
 
+def _executable(decision):
+    """The rules without provenance text: what the executor would actually compute."""
+    def strip(value):
+        if isinstance(value, dict):
+            return {k: strip(v) for k, v in value.items() if k != 'basis'}
+        if isinstance(value, list):
+            return [strip(v) for v in value]
+        return value
+    return strip(decision)
+
+
+def _restore_basis(after, before):
+    old = nodes(before)
+    for key, node in nodes(after).items():
+        if key in old and 'basis' in old[key]:
+            node['basis'] = deepcopy(old[key]['basis'])
+        elif key in old:
+            node.pop('basis', None)
+
+
 def proposal(conn, *, form_draft_id, expected_revision, target_id, instruction, user_id, question_id=None,
              is_admin=False, llm_client=None):
     row, form = current(conn, form_draft_id, user_id, expected_revision)
@@ -628,7 +648,10 @@ def proposal(conn, *, form_draft_id, expected_revision, target_id, instruction, 
         if after.get('status') == 'failed':
             return after
     current(conn, form_draft_id, user_id, expected_revision)
-    if question_id and after == before:
+    if question_id:
+        # An answer may change rules, never rewrite where an existing rule came from.
+        _restore_basis(after, before)
+    if question_id and _executable(after) == _executable(before):
         updated = [q.model_copy(update=dict(status='answered', answer=instruction)) if q.id == question_id else q for q in form.questions]
         return dict(status='applied', draft=save(conn, form_draft_id=form_draft_id, expected_revision=expected_revision,
             decision=form.decision, questions=updated, user_id=user_id, is_admin=is_admin))
