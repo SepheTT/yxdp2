@@ -325,3 +325,11 @@ class ScoreUnitTests(unittest.TestCase):
             dict(id='a_cost', label='费用比', op='ratio', unit='元', numerator='x', denominator='y')]))
         self.assertNotIn('unit', out['calculations'][0])
         self.assertEqual(out['calculations'][1]['unit'], '元')
+
+
+class DatetimeDefaultTests(unittest.TestCase):
+    def test_time_input_gets_meaning_from_label_and_minute_precision(self):
+        out = normalize_output(dict(inputs=[dict(id='p_first', label='首次病程记录完成时间', type='datetime'),
+                                            dict(id='p_admit', label='入院时间', type='datetime', meaning='办理入院时间', precision='hour')]))
+        self.assertEqual((out['inputs'][0]['meaning'], out['inputs'][0]['precision']), ('首次病程记录完成时间', 'minute'))
+        self.assertEqual((out['inputs'][1]['meaning'], out['inputs'][1]['precision']), ('办理入院时间', 'hour'))
