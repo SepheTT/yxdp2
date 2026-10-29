@@ -391,12 +391,21 @@ test('waiting is saved against the current revision and stale context survives u
   await waitFor(()=>assert.ok(calls.some(c=>c.name==='wait')));
   assert.deepEqual(calls.find(c=>c.name==='wait')?.args,['d',1]);
   await screen.findByText('等待规则包，拿到后在这里上传。');
+  assert.equal(screen.queryByRole('button',{name:'我已找开发人员整理，稍后上传'}),null);
   choosePackage();await waitFor(()=>assert.ok(calls.some(c=>c.name==='next')));
   assert.equal(saved.assist?.decision_package_wait,undefined);
 });
 test('uploads and waiting are disabled while form edits are unsaved',()=>{
   const value=draft(false);
   render(<DecisionSource draft={value} disabled={false} dirty={true} onSaved={async()=>{}} onNext={()=>{}}/>);
+  fireEvent.click(screen.getByRole('button',{name:'需要按固定评分标准打分？上传开发人员整理的规则包'}));
   assert.equal(screen.getByRole('button',{name:'选择规则包文件'}).disabled,true);
   assert.equal(screen.getByRole('button',{name:'我已找开发人员整理，稍后上传'}).disabled,true);
+});
+
+test('the rule package entry stays one line until opened, so ordinary skills are not cluttered',()=>{
+  render(<PackageHarness/>);
+  assert.equal(screen.queryByText('上传规则包（由开发人员整理）'),null);
+  fireEvent.click(screen.getByRole('button',{name:'需要按固定评分标准打分？上传开发人员整理的规则包'}));
+  assert.ok(screen.getByText('上传规则包（由开发人员整理）'));
 });
