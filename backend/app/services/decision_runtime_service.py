@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 import json
+import re
 
 from app.schemas.decision import Fact
 from app.services.decision_rules import execute
@@ -14,6 +15,31 @@ from app.services import decision_rules_lifecycle as lifecycle
 
 NAME = 'submit_decision_inputs'
 STATUSES = ['value', 'absent', 'incomplete', 'unreadable', 'conflict']
+
+
+def _quote_range(text, quote):
+    """Ordered literal excerpts, with only whitespace and ellipsis gaps ignored.
+
+    Keep original offsets: a match must still fit inside the delivered range.
+    No punctuation, case, Unicode-width or mathematical notation conversion.
+    """
+    if not quote:
+        return 0, len(text)
+    offsets = [i for i, char in enumerate(text) if not char.isspace()]
+    compact = ''.join(text[i] for i in offsets)
+    parts = [''.join(part.split()) for part in re.split(r'…{2,}|\.{3,}', quote)]
+    parts = [part for part in parts if part]
+    if not parts:
+        return None
+    cursor, first = 0, None
+    for part in parts:
+        found = compact.find(part, cursor)
+        if found < 0:
+            return None
+        if first is None:
+            first = found
+        cursor = found + len(part)
+    return offsets[first], offsets[cursor - 1] + 1
 
 
 def input_signature(rules):
@@ -60,9 +86,16 @@ def _fact_schema(node):
             for src, dst in (('min', 'minimum'), ('max', 'maximum')):
                 if domain.get(src) is not None:
                     value[dst] = domain[src]
+    value['description'] = {
+        'boolean': '提交 JSON true 或 false，不要写字符串。',
+        'number': '提交 JSON 数字，单位见本项说明，不要把单位写入 value。',
+        'datetime': '提交完整日期和时刻，格式 YYYY-MM-DDTHH:mm[:ss]，精度见本项说明。',
+        'choice': '原样提交可选项编号，不要提交标签或自行创造选项。',
+        'events': '逐次提交事件，每次按 status、value（各子项事实）、sources 填写。',
+    }[kind]
     return dict(type='object', description=_description(node), properties=dict(
-        status=dict(type='string', enum=STATUSES, description='value有值、absent确认没有、incomplete没查完、unreadable看不清、conflict相互矛盾'),
-        value=value, sources=dict(type='array', items=_source_schema(), description='本次已读到的材料编号；可附原文或已交付起止位置')),
+        status=dict(type='string', enum=STATUSES, description='仅限 value有值、absent确认没有、incomplete没查完或资料不足、unreadable看不清、conflict相互矛盾；no_data不是合法状态。选项编号写入value，不能写入status。'),
+        value=value, sources=dict(type='array', items=_source_schema(), description='本次已读到的材料编号；quote须逐字摘录，可忽略空白或用……/...省略中间文字，各段必须在同一已交付材料内按原文顺序出现；不要改写符号。subrange是原文字符起止位置。')),
         required=['status'], additionalProperties=False)
 
 
@@ -86,6 +119,7 @@ class DecisionSession:
         self.materials = {}
         self.material_metadata = {}
         self.source_catalog = {}
+        self.delivery = None
         if original_text:
             self.materials['run_input'] = str(original_text)
             self.material_metadata['run_input'] = dict(source_kind='run_input')
@@ -125,46 +159,86 @@ class DecisionSession:
             entries.append(deepcopy(value))
         return True
 
+    def bind_delivery(self, loop_budget, steps):
+        """Observe the same transport boundary as record/table consumers."""
+        from app.services.knowledge_source_projection_service import HostReceiptRegistry, SCOPE_SKILL_KB
+        from app.services.tool_runtime.document_delivery import DocumentDelivery
+        registry = self.dispatch.knowledge_receipt_registry
+        if registry is None:
+            registry = HostReceiptRegistry(request_id=self.run_id, run_id=self.run_id, scope=SCOPE_SKILL_KB)
+            self.dispatch.knowledge_receipt_registry = registry
+        registry.windowed_delivery = True
+        self.delivery = DocumentDelivery(registry, loop_budget, steps)
+        loop_budget.bind_delivery(self.delivery)
+
     def source_valid(self, source):
+        return self.source_error(source) is None
+
+    def source_error(self, source):
         if not isinstance(source, dict) or not isinstance(source.get('source_ref'), str):
-            return False
+            return '出处格式不正确，必须有 source_ref'
         ref, quote, span = source['source_ref'], source.get('quote'), source.get('subrange')
         if (set(source) - {'source_ref', 'quote', 'subrange'} or quote is not None and not isinstance(quote, str)
                 or span is not None and (not isinstance(span, dict) or set(span) != {'start', 'end'}
                     or type(span['start']) is not int or type(span['end']) is not int or not 0 <= span['start'] < span['end'])):
-            return False
+            return '出处格式不正确，quote须为文本，subrange须为有效字符起止位置'
         def in_text(text):
             if span is not None:
                 if (not isinstance(span, dict) or type(span.get('start')) is not int or type(span.get('end')) is not int
                         or not 0 <= span['start'] < span['end'] <= len(text)):
                     return False
-                return not quote or quote in text[span['start']:span['end']]
-            return not quote or quote in text
+                return _quote_range(text[span['start']:span['end']], quote) is not None
+            return _quote_range(text, quote) is not None
         if ref in self.materials:
             text = self.materials[ref]
-            if not in_text(text): return False
+            if span is not None and span['end'] > len(text):
+                return '引用区间超出本次已读材料'
+            if not in_text(text):
+                return '引文与本次已交付原文不匹配（仅忽略空白并允许按序省略）'
             start, end = (span['start'], span['end']) if span else (0, len(text))
-            return self._remember_source(ref, dict(self.material_metadata[ref], source_ref=ref,
+            self._remember_source(ref, dict(self.material_metadata[ref], source_ref=ref,
                 start=start, end=end, excerpt=text[start:end]))
+            return None
         ctx = self.dispatch
         if ctx is None:
-            return False
+            return '出处未在本次运行登记'
         registry = getattr(ctx, 'knowledge_receipt_registry', None)
-        if registry is not None and registry.run_id == self.run_id:
-            if ref in registry.delivery_windows:
+        if registry is not None:
+            if registry.run_id != self.run_id:
+                return '出处登记属于其他运行，不能跨运行引用'
+            window = registry.delivery_windows.get(ref)
+            if window is not None and window['source'].get('source_kind') != 'record':
+                from app.services.knowledge_source_projection_service import SCOPE_SKILL_KB
+                from app.services.patient_record_result_contract import _REFERENCE_CHANNELS
+                meta = window['source']
+                if (registry.scope != SCOPE_SKILL_KB or meta.get('origin_run_id') != self.run_id
+                        or meta.get('source_role') != 'reference' or meta.get('runtime_owner') != 'tool_runtime'
+                        or meta.get('channel') not in _REFERENCE_CHANNELS):
+                    return '出处的运行、用途或工具通道不受本次运行接受'
+                if not window['actually_sent']:
+                    return '材料已登记但尚未实际发送给模型'
                 if span is None:
-                    window = registry.delivery_windows[ref]
-                    matched = [registry.resolve_window(ref, start=a, end=b, quote=quote)[0]
-                               for a, b in window['sent_ranges']]
-                    return any(self._remember_source(ref, piece) for piece in matched if piece is not None)
+                    for a, b in window['sent_ranges']:
+                        piece, error = registry.resolve_window(ref, start=a, end=b)
+                        if piece is not None and not error and in_text(piece['excerpt']):
+                            self._remember_source(ref, piece)
+                            return None
+                    return '引文与本次已交付原文不匹配（仅忽略空白并允许按序省略）'
                 resolved, error = registry.resolve_window(ref,
-                    start=span.get('start') if isinstance(span, dict) else None,
-                    end=span.get('end') if isinstance(span, dict) else None, quote=quote)
-                return resolved is not None and not error and self._remember_source(ref, resolved)
+                    start=span['start'], end=span['end'])
+                if error or resolved is None:
+                    return '引用区间超出本次实际交付范围'
+                if _quote_range(resolved['excerpt'], quote) is None:
+                    return '引文与引用区间内的已交付原文不匹配'
+                self._remember_source(ref, resolved)
+                return None
             from app.services.patient_record_result_contract import _basis_ref
             receipt, error = _basis_ref(registry, self.run_id, dict(source_ref=ref))
             if receipt is not None and not error:
-                return in_text(receipt.get('excerpt') or '') and self._remember_source(ref, receipt)
+                if not in_text(receipt.get('excerpt') or ''):
+                    return '引文或引用区间与本次回执原文不匹配'
+                self._remember_source(ref, receipt)
+                return None
         record = getattr(ctx, 'decision_record_input', None)
         delivery = getattr(record, 'delivery', None)
         if delivery is not None and delivery.ranges.get(ref):
@@ -174,24 +248,24 @@ class DecisionSession:
                 claim['subrange'] = span
             resolved, error = _record_ref(record.conn, self.run_id, claim, model_delivery=delivery)
             if error or resolved is None:
-                return False
-            if quote:
-                pos = resolved['excerpt'].find(quote)
-                while pos >= 0:
-                    start = resolved['start'] + pos
-                    if delivery.allows(ref, start, start + len(quote)):
-                        return self._remember_source(ref, dict(resolved, start=start, end=start+len(quote), excerpt=quote))
-                    pos = resolved['excerpt'].find(quote, pos + 1)
-                return False
-            if span is not None:
-                return delivery.allows(ref, resolved['start'], resolved['end']) and self._remember_source(ref, resolved)
+                return '病历出处未通过本次运行的原文核对：' + str(error)
+            if span is not None and not delivery.allows(ref, resolved['start'], resolved['end']):
+                return '病历引用区间超出本次实际交付范围'
             accepted = False
             for a, b in delivery.ranges[ref]:
-                if resolved['start'] <= a < b <= resolved['end']:
-                    piece = dict(resolved, start=a, end=b, excerpt=resolved['excerpt'][a-resolved['start']:b-resolved['start']])
-                    accepted = self._remember_source(ref, piece)
-            return accepted
-        return False
+                a, b = max(a, resolved['start']), min(b, resolved['end'])
+                if a >= b:
+                    continue
+                text = resolved['excerpt'][a-resolved['start']:b-resolved['start']]
+                match = _quote_range(text, quote)
+                if match is not None:
+                    start, end = match
+                    accepted = self._remember_source(ref, dict(resolved, start=a+start,
+                        end=a+end, excerpt=text[start:end]))
+            return None if accepted else '引文与本次已交付病历区间不匹配'
+        if registry is not None and registry.get(ref) is not None:
+            return '出处的运行、用途或工具通道不受本次运行接受，或材料尚未实际交付'
+        return '出处未在本次运行登记（可能来自其他运行或未交付材料）'
 
     def _binding(self, node):
         from app.services.decision_input_fields import bound_value, scalar_value
@@ -213,6 +287,7 @@ class DecisionSession:
         def accept(node, raw, path, inherited=(), host_bound=False):
             reported = None if host_bound else deepcopy(raw)
             reason = None
+            source_errors = []
             if node['source'] == 'user_field' and not host_bound:
                 raw = self._binding(node)
                 host_bound = True
@@ -221,17 +296,22 @@ class DecisionSession:
                 reason = '模型未提交事实' if self.needs_submission() else '没有提交这项事实'
             try:
                 fact = Fact.model_validate(raw).model_dump()
-            except (ValueError, TypeError):
+            except (ValueError, TypeError) as exc:
                 fact = dict(status='unreadable', value=None, sources=[])
                 reason = '提交的事实格式不正确'
+                if isinstance(raw, dict) and raw.get('status') not in STATUSES:
+                    reason += '：status 仅允许 ' + '、'.join(STATUSES) + '，收到 ' + str(raw.get('status'))
+                elif hasattr(exc, 'errors'):
+                    reason += '：' + '；'.join('.'.join(map(str, e['loc'])) + ' ' + e['msg'] for e in exc.errors())
             sources = fact['sources'] or list(inherited)
             fact['sources'] = deepcopy(sources)
             if node['evidence'] != 'user_value' and not host_bound:
                 # Missing submissions remain incomplete; an explicit absent must
                 # also be grounded, otherwise defaults would conceal bad refs.
-                if sources and not all(self.source_valid(s) for s in sources):
+                source_errors = self._source_errors(sources)
+                if source_errors:
                     fact.update(status='unreadable', value=None)
-                    reason = '出处不是本次真实交付的材料或超出已读区间'
+                    reason = self._source_reason(source_errors)
                 elif (not sources and fact['status'] in ('value', 'absent')
                       and not (node['type'] == 'events' and fact['status'] == 'value' and isinstance(fact['value'], list) and fact['value'])):
                     fact.update(status='unreadable', value=None)
@@ -261,17 +341,31 @@ class DecisionSession:
                     elif event['status'] == 'value':
                         event.update(status='unreadable', value=None)
                         event_reason = '事件没有按项提交事实'
-                    if event['sources'] and not all(self.source_valid(s) for s in event['sources']):
+                    event_source_errors = self._source_errors(event['sources'])
+                    if event_source_errors:
                         event.update(status='unreadable', value=None)
-                        event_reason = '事件出处不是本次真实交付的材料'
+                        event_reason = self._source_reason(event_source_errors)
                     audits.append(dict(input_id=f'{path}[{index}]', reported=reported_event,
-                        accepted=deepcopy(event), degradation_reason=event_reason))
+                        accepted=deepcopy(event), degradation_reason=event_reason, source_errors=event_source_errors))
                     events.append(event)
                 fact['value'] = events
-            audits.append(dict(input_id=path, reported=reported, accepted=deepcopy(fact), degradation_reason=reason))
+            audits.append(dict(input_id=path, reported=reported, accepted=deepcopy(fact), degradation_reason=reason,
+                               source_errors=source_errors))
             return fact
         facts = {n['id']: accept(n, self.submitted.get(n['id']), n['id']) for n in self.rules['inputs']}
         return facts, audits
+
+    def _source_errors(self, sources):
+        errors = []
+        for source in sources:
+            error = self.source_error(source)
+            if error:
+                errors.append(dict(source_ref=source.get('source_ref') if isinstance(source, dict) else None, reason=error))
+        return errors
+
+    @staticmethod
+    def _source_reason(errors):
+        return '出处未核实：' + '；'.join(str(e['source_ref'] or '未提供编号') + '：' + e['reason'] for e in errors)
 
     def calculate(self):
         facts, audit = self.facts()
