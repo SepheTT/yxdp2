@@ -284,6 +284,19 @@ test("[flow] a required field that is still empty is not submitted", async () =>
   assert.equal(calls.some((call) => call.name === "create-run"), false, "no run is created without 用户问题");
 });
 
+test("[record batch] the child's label and a multiline box are rendered from the start schema", async () => {
+  for (const label of ["医保疑点", undefined]) {
+    await mount({ ...FLOW_CONFIG, input_schema: { source: "workflow_v2_start", fields: [
+      { key: "encounters", label: "就诊清单", type: "list<encounter>", required: true },
+      { key: "focus", type: "text", ...(label ? { label } : {}), required: false },
+    ] } });
+    const control = container.querySelector("#workflow-input-focus");
+    assert.equal(control?.tagName, "TEXTAREA");
+    assert.equal(container.querySelector('label[for="workflow-input-focus"]')?.textContent, label || "关注范围");
+    if (label) cleanup();
+  }
+});
+
 test("[skill] an ordinary general Skill keeps its own page", async () => {
   await mount(SKILL_CONFIG);
 

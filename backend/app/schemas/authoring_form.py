@@ -143,6 +143,7 @@ class AuthoringFormInput(CommonFormInput):
     mode: Literal['ability'] = 'ability'
     processing: Literal['material', 'table', 'encounter', 'document'] = 'material'
     record_variant: Literal['general_record_check', 'medication_review'] = 'general_record_check'
+    focus_scope_label: str = Field(default='', strict=True, max_length=100, pattern=r'^[^\r\n\x00]*$')
     asset_operations: list[FormAssetOperation] = Field(default_factory=list, max_length=256)
     operation: FormExternalOperation | None = None
     # The whole prose of a version the form did not build, edited as one text.
@@ -191,6 +192,8 @@ class AuthoringFormInput(CommonFormInput):
             data.pop('operation', None)
         if not self.show_normal_items:
             data.pop('show_normal_items', None)
+        if not self.focus_scope_label:
+            data.pop('focus_scope_label', None)
         for key in ('author_shape', 'author_shape_confirmation', 'batch_report'):
             if getattr(self, key) is None:
                 data.pop(key, None)
