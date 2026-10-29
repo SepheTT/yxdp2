@@ -14,6 +14,8 @@ from app.services.decision_rules.common import data, EXECUTOR_VERSION
 
 RULE_PATH = 'rules/decision.json'
 SUPPORTED_SCHEMAS = frozenset({'decision/v1'})
+# 1.3 adds ref-valued selects; existing 1.2 literal-only packages remain readable.
+SUPPORTED_EXECUTORS = frozenset({EXECUTOR_VERSION, 'decision-executor/1.2.0'})
 
 
 def canonical_json(value):
@@ -79,7 +81,7 @@ def declaration(version):
         rule = DecisionRulesDeclaration.model_validate(rule).model_dump()
     except ValueError as exc:
         raise ValueError('评分规则声明不完整，请重新生成技能版本') from exc
-    if rule['schema_version'] not in SUPPORTED_SCHEMAS or rule['executor_version'] != EXECUTOR_VERSION:
+    if rule['schema_version'] not in SUPPORTED_SCHEMAS or rule['executor_version'] not in SUPPORTED_EXECUTORS:
         raise ValueError('当前执行器不支持这个评分规则版本，请升级执行器后再运行')
     if rule['path'] != RULE_PATH:
         raise ValueError('评分规则文件位置不正确')
@@ -94,6 +96,10 @@ def verify_file(version, payload):
         return None
     try:
         obj = json.loads(payload)
+        if rule['executor_version'] != EXECUTOR_VERSION and any(
+                isinstance(row.get('value'), dict) for node in obj.get('calculations', [])
+                if node.get('op') == 'select' for row in node.get('rows', [])):
+            raise ValueError('按条件取分需要新版执行器声明')
         if obj.get('schema_version') != rule['schema_version'] or rules_hash(obj) != rule['sha256']:
             raise ValueError('hash')
         canonical = canonical_json(data(obj)).encode('utf-8')

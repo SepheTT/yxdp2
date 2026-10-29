@@ -6,7 +6,7 @@ import {Card, CardContent, CardHeader, CardTitle} from '@/components/ui/card';
 import {AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle} from '@/components/ui/alert-dialog';
 import {Textarea} from '@/components/ui/textarea';
 import EnhancedFilePicker from '@/components/skill-editor/EnhancedFilePicker';
-import {draftDecisionRules, getAuthoringForm, identifyDecisionRules,
+import {draftDecisionRules, getAuthoringForm, getLibraryFile, identifyDecisionRules,
   type AbilityAuthoringFormInput, type AuthoringAssist, type AuthoringFormDraft} from '@/lib/api';
 import {formError} from './use-authoring-form';
 
@@ -37,6 +37,19 @@ export function DecisionSource({draft, form, assist, dirty, disabled, names, onA
   const identify=assist.decision_identification;
   const running=prior?.status==='running' && prior.revision===draft?.revision &&
     (!prior.updated_at && !prior.started_at || Date.now()-Date.parse(prior.updated_at || prior.started_at!)<600000);
+  const fileKey=fileIds.join(',');
+  useEffect(()=>{
+    let stopped=false;
+    const missing=fileIds.filter(id=>!selectedNames[id] && !names[id] && !identify?.sources?.some(s=>s.file_id===id && s.name));
+    if(missing.length)void Promise.allSettled(missing.map(id=>getLibraryFile(id))).then(results=>{
+      if(stopped)return;
+      const resolved:Record<string,string>={};
+      results.forEach((r,i)=>{if(r.status==='fulfilled')resolved[missing[i]]=r.value.original_name;});
+      setSelectedNames(previous=>({...previous,...resolved}));
+    });
+    return ()=>{stopped=true;};
+  },[fileKey,identity]); // eslint-disable-line react-hooks/exhaustive-deps
+  function fileName(id:string) {return selectedNames[id] || names[id] || identify?.sources?.find(s=>s.file_id===id)?.name || '标准文件名暂未读到';}
   async function check() {
     if(!draft || dirty || disabled || checking)return;
     const at=identity;setChecking(true);
@@ -90,11 +103,14 @@ export function DecisionSource({draft, form, assist, dirty, disabled, names, onA
   const locked=disabled || dirty || busy || running;
   const outlineFailed=prior?.stage==='outline';
   const outlineReason=outlineFailureReason(prior?.message,prior?.outline_detail || '');
+  const failedLatest=!running && prior?.revision===draft?.revision && (prior?.status==='failed' || prior?.status==='running');
+  const savedAt=prior?.saved_at || (prior?.status==='done'?prior.updated_at:undefined);
+  const savedTime=savedAt && !Number.isNaN(Date.parse(savedAt))?new Date(savedAt).toLocaleString('zh-CN',{hour12:false}):'此前';
   const attachments=form.assets.filter(a=>['reference','input_sample','output_sample','template'].includes(a.role));
   return <Card><CardHeader><CardTitle className="text-base">助手发现：这项工作有固定的评分标准</CardTitle>
     <p className="text-sm">{identify?.reason || '下一步会整理成评分规则，请你核对。确认后每份材料按同一套标准计算。'}</p></CardHeader>
     <CardContent className="space-y-3">
-      {form.decision && <><p>评分规则已保存，可以在第③步继续核对。</p><div className="flex flex-wrap gap-2"><Button variant="outline" disabled={locked} onClick={onNext}>去确认评分规则</Button>
+      {form.decision && <>{!failedLatest && <p>评分规则已保存，可以在第③步继续核对。</p>}<div className="flex flex-wrap gap-2"><Button variant="outline" disabled={locked} onClick={onNext}>去确认评分规则</Button>
         <Button variant="outline" disabled={locked} onClick={()=>setReselect(true)}>重新整理评分规则</Button></div></>}
       {(!form.decision || reselect) && <>
         {!!found.length && <div className="space-y-2 rounded-md border p-3"><p>助手找到：{found.map(s=>`《${s.name || names[s.file_id] || '评分标准'}》`).join('、')}</p>
@@ -105,10 +121,10 @@ export function DecisionSource({draft, form, assist, dirty, disabled, names, onA
             <label key={key} className="flex gap-2 text-sm"><input type="radio" name="decision-source" value={key} checked={source===key}
               onChange={()=>{if(key==='library')chooseLibrary();else {setSource(key);setFileIds(key==='attachment'?found.filter(s=>s.source==='attachment').map(s=>s.file_id):[]);}}}/>{label}</label>)}
           {source==='attachment' && <div className="space-y-2 pl-5">{attachments.length ? attachments.map(a=><label key={a.file_id} className="flex gap-2 text-sm">
-            <input type="checkbox" checked={fileIds.includes(a.file_id)} onChange={e=>setFileIds(ids=>e.target.checked?[...ids,a.file_id]:ids.filter(id=>id!==a.file_id))}/>{names[a.file_id] || '已上传的标准文件'}</label>)
+            <input type="checkbox" checked={fileIds.includes(a.file_id)} onChange={e=>setFileIds(ids=>e.target.checked?[...ids,a.file_id]:ids.filter(id=>id!==a.file_id))}/>{fileName(a.file_id)}</label>)
             : <p className="text-sm">请先上传标准文档。</p>}</div>}
           {source==='library' && <><Button variant="outline" onClick={()=>setPicker(true)}>选择标准文件</Button>
-            {fileIds.map(id=><p key={id} className="text-sm">{selectedNames[id] || names[id] || '已选择标准文件'}</p>)}</>}
+            {fileIds.map(id=><p key={id} className="text-sm">{fileName(id)}</p>)}</>}
           {source==='text' && <label className="block text-sm">本院的评分标准<Textarea aria-label="本院的评分标准" value={text} maxLength={24000} onChange={e=>setText(e.target.value)} /></label>}
         </fieldset>
         {source==='later' ? <p role="status" className="text-sm">需求已保存为草稿。准备好标准后回来继续，助手不会代写本院口径。</p> :
@@ -117,14 +133,15 @@ export function DecisionSource({draft, form, assist, dirty, disabled, names, onA
       {(busy || running) && <p role="status" className="text-sm">{prior?.stage==='parts' ?
         `正在整理第 ${prior.current_index || (prior.done || 0)+1}/${prior.total} 部分：${prior.current_part || '准备中'}（已完成 ${prior.done || 0} 部分）` :
         '正在整理标准大纲…'}。可以离开页面，回来继续。</p>}
-      {!running && prior?.revision===draft?.revision && (prior?.status==='failed' || prior?.status==='running') && <div role="status" className="space-y-2 text-sm">
-        <p>{prior.status==='running'?'上次整理已中断，已完成的部分仍保留。':outlineFailed?outlineReason:prior.message}</p>
-        {prior.failed_parts?.map(p=><p key={p.prefix}>{p.name}：{p.message}</p>)}
-        {(prior.outline_detail || prior.failed_parts?.some(p=>p.detail)) && <details><summary>技术详情</summary>
-          {prior.outline_detail && <pre className="whitespace-pre-wrap break-words">{prior.outline_detail}</pre>}
-          {prior.failed_parts?.filter(p=>p.detail).map(p=><div key={p.prefix}><b>{p.name}</b><pre className="whitespace-pre-wrap break-words">{p.detail}</pre></div>)}
+      {failedLatest && <div role="status" className="space-y-2 text-sm">
+        {form.decision && <p>当前使用的是 {savedTime} 整理好的规则；最近一次重新整理没有完成：原因如下。</p>}
+        <p>{prior!.status==='running'?'上次整理已中断，已完成的部分仍保留。':outlineFailed?outlineReason:prior!.message}</p>
+        {prior!.failed_parts?.map(p=><p key={p.prefix}>{p.name}：{p.message}</p>)}
+        {(prior!.outline_detail || prior!.failed_parts?.some(p=>p.detail)) && <details><summary>技术详情</summary>
+          {prior!.outline_detail && <pre className="whitespace-pre-wrap break-words">{prior!.outline_detail}</pre>}
+          {prior!.failed_parts?.filter(p=>p.detail).map(p=><div key={p.prefix}><b>{p.name}</b><pre className="whitespace-pre-wrap break-words">{p.detail}</pre></div>)}
         </details>}
-        <Button variant="outline" disabled={disabled || dirty || busy} onClick={()=>void start(true)}>{outlineFailed?'重试':'重试失败的部分'}</Button>
+        <Button variant="outline" disabled={disabled || dirty || busy} onClick={()=>void start(true)}>{form.decision || outlineFailed?'重试':'重试失败的部分'}</Button>
       </div>}
       {error && <p role="alert" className="text-sm">{error}</p>}
     </CardContent>

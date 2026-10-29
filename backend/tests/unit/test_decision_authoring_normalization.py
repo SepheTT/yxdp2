@@ -325,3 +325,40 @@ class ScoreUnitTests(unittest.TestCase):
             dict(id='a_cost', label='费用比', op='ratio', unit='元', numerator='x', denominator='y')]))
         self.assertNotIn('unit', out['calculations'][0])
         self.assertEqual(out['calculations'][1]['unit'], '元')
+
+
+class SelectReferenceNormalizationTests(unittest.TestCase):
+    def test_compact_select_values_only_expand_declared_nodes_and_value_paths(self):
+        from app.schemas.decision import Decision
+        from app.services.decision_rules import execute
+        raw=json.loads((FIXTURE.parents[1] / 'decision_rules/select_branch_score.json').read_text())
+        raw['calculations'][2]['rows'][0]['value']='iv_score'
+        raw['calculations'][1]['rows'][1]['value']='evidence.value'
+        expanded=normalize_output({'decision':raw})['decision']
+        self.assertEqual(expanded['calculations'][2]['rows'][0]['value'],{'ref':'iv_score'})
+        self.assertEqual(expanded['calculations'][1]['rows'][1]['value'],{'ref':'evidence.value'})
+        self.assertEqual(raw['calculations'][2]['rows'][0]['value'],'iv_score')
+        Decision.model_validate(expanded)
+        r=execute(expanded,dict(category={'status':'value','value':'tcm'},route={'status':'value','value':'iv'},
+            evidence={'status':'value','value':'full'},iv_score={'status':'value','value':4}))
+        self.assertEqual(r['calculations']['total'],10)
+        for value in ['undeclared','7','满分']:
+            raw['calculations'][2]['rows'][0]['value']=value
+            self.assertEqual(normalize_output({'decision':raw})['decision']['calculations'][2]['rows'][0]['value'],value)
+            with self.assertRaises(ValidationError):
+                Decision.model_validate(normalize_output({'decision':raw})['decision'])
+
+    def test_compact_change_row_uses_only_host_declared_nodes(self):
+        row=dict(id='p_row',label='静脉',when=['route','eq','iv'],value='iv_score')
+        self.assertEqual(normalize_output(dict(node=row))['node']['value'],'iv_score')
+        result=normalize_output(dict(node=row),known_nodes=[dict(inputs=[dict(id='iv_score',type='number')])])
+        self.assertEqual(ChangeOutput.model_validate(result).node.value.ref,'iv_score')
+        from jsonschema import Draft202012Validator
+        Draft202012Validator(ChangeOutput.model_json_schema()).validate(dict(node=row))
+
+    def test_all_prompts_teach_branch_selection_and_subtotal_exclusion(self):
+        prompt_root=Path(__file__).resolve().parents[2] / 'app/llm/prompts/decision_authoring'
+        for name in ['outline','part','change']:
+            text=(prompt_root/(name+'.md')).read_text()
+            for phrase in ['化药/生物制品','三结合证据','静脉','非静脉','小计只加','不再同时加','只有声明过的节点']:
+                self.assertIn(phrase,text)

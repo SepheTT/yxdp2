@@ -170,6 +170,17 @@ export function useAuthoringForm() {
     setForm(next); setPreviewRunId(null); setGenerationStale(true); setPrepared(null); setReviewed(false); setError(null); setPendingDeletes([]);
   }, []);
 
+  const receiveSaved = useCallback((next: AuthoringFormDraft) => {
+    current.current = next.form; saved.current = next; epoch.current += 1;
+    setForm(next.form); setDraft(next);
+    setPrepared(next.generation?.source_revision === next.revision ? next.generation : null);
+    setGenerated(next.generation?.source_revision === next.revision ? next.generation?.apply_result || next.last_applied_generation?.apply_result || null : next.last_applied_generation?.apply_result || null);
+    setGenerationAttempt(value => value + 1);
+    setGenerationStale(!!next.recovery_reason || (!!next.last_applied_generation && next.last_applied_generation.source_revision !== next.revision));
+    setPreviewRunId(next.generation?.preview_run_id || null);
+    setReviewed(false); setConflict(false); setError(null); setLoadFailedId(null); setPendingDeletes([]);
+  }, []);
+
   const load = useCallback(async (id: string) => {
     if (operation.current) return;
     operation.current = true; setLoading(true); setError(null); setPendingDeletes([]);
@@ -179,12 +190,7 @@ export function useAuthoringForm() {
       const next = id === 'version'
         ? await reopenAuthoringForm({ skill_id: params.get('skill_id') || '', version_id: params.get('version_id') || '', create_request_id: reopenRequestId.current })
         : await getAuthoringForm(id);
-      current.current = next.form; saved.current = next; epoch.current += 1;
-      setForm(next.form); setDraft(next);
-      setPrepared(next.generation?.source_revision === next.revision ? next.generation : null);
-      setGenerated(next.generation?.source_revision === next.revision ? next.generation?.apply_result || next.last_applied_generation?.apply_result || null : next.last_applied_generation?.apply_result || null); setGenerationAttempt(value => value + 1); setGenerationStale(!!next.recovery_reason || (!!next.last_applied_generation && next.last_applied_generation.source_revision !== next.revision));
-      setPreviewRunId(next.generation?.preview_run_id || null);
-      setReviewed(false); setConflict(false);
+      receiveSaved(next);
       if (next.recovery_reason) setError("保存的文件准备已失效，原稿仍保留；请重新核对文件并试跑。");
       const url = new URL(window.location.href); url.searchParams.set("draft_id", next.form_draft_id);
       url.searchParams.delete('skill_id'); url.searchParams.delete('version_id');
@@ -192,7 +198,7 @@ export function useAuthoringForm() {
       setLoadFailedId(null);
     } catch (err) { setError(formError(err)); setLoadFailedId(id); }
     finally { operation.current = false; setLoading(false); }
-  }, []);
+  }, [receiveSaved]);
 
   useEffect(() => {
     if (initialized.current) return;
@@ -322,7 +328,7 @@ export function useAuthoringForm() {
 
   useAuthoringLeaveGuard(dirty);
 
-  return { form, draft, prepared, reviewed, setReviewed, generated, generationAttempt, generationStale, previewRunId, generate, recordPreview, change, switchMode, dirty, busy, loading, loadFailedId, error, conflict, pendingDeletes, load, save, prepare };
+  return { form, draft, prepared, reviewed, setReviewed, generated, generationAttempt, generationStale, previewRunId, generate, recordPreview, change, switchMode, dirty, busy, loading, loadFailedId, error, conflict, pendingDeletes, load, receiveSaved, save, prepare };
 }
 
 export function useAuthoringLeaveGuard(dirty: boolean) {

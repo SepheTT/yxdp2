@@ -316,7 +316,7 @@ function FormEntryPage() {
       {filled?.fallback && <p role="note" className="rounded-md border p-4 text-sm">{filled.fallback === "model_failed" ? "暂时没能自动分段，原文已放进“用途”，可以直接在下面改。" : "没能自动分段，原文已放进“用途”，可以直接在下面改。"}</p>}
       {materialsCard({ note: materialCopy.review })}
       <DecisionSource draft={state.draft} form={form as AbilityAuthoringFormInput} assist={assist} dirty={dirty} disabled={disabled || busy}
-        names={names} onAssist={setAssist} onSaved={async value=>{await state.load(value.form_draft_id);}} onNext={()=>{setShapeTab('rules');setStep(3);}} />
+        names={names} onAssist={setAssist} onSaved={async value=>{state.receiveSaved(value);setAssist(value.assist || {});}} onNext={()=>{setShapeTab('rules');setStep(3);}} />
       <ReviewStep draft={state.draft} form={form as AbilityAuthoringFormInput} prepared={prepared} assist={assist} dirty={dirty} busy={busy}
         rulesPending={rulesPending} hasRules={hasRules}
         disabled={disabled} basisNames={names} onAssist={setAssist} onChange={update} onPrepare={options => state.prepare(options)}
@@ -325,7 +325,7 @@ function FormEntryPage() {
       {rulesPending && <p role="status" className="rounded-md border p-4 text-sm">请先在第②步选定标准并整理评分规则。<Button variant="link" onClick={()=>setStep(2)}>去选评分标准</Button></p>}
       {hasRules && <Tabs value={shapeTab} onValueChange={setShapeTab}><TabsList><TabsTrigger value="rules">评分规则</TabsTrigger><TabsTrigger value="shape">结果样子</TabsTrigger></TabsList></Tabs>}
       {hasRules && shapeTab==='rules' && state.draft && <div id="authoring-rules"><DecisionRules draft={state.draft} disabled={busy || disabled} dirty={dirty} shapeConfirmed={shapeConfirmed} focusRule={ruleFocus}
-        onSaved={async value=>{await state.load(value.form_draft_id);}} onNext={()=>setStep(4)}/></div>}
+        onSaved={async value=>{state.receiveSaved(value);setAssist(value.assist || {});}} onNext={()=>setStep(4)}/></div>}
       <div hidden={hasRules && shapeTab!=='shape'} className="space-y-4">
       {materialsCard({ note: materialCopy.shape, buttons: ["output_sample", "template"], onlyButtons: true })}
       <ShapeConfirm key={state.draft?.form_draft_id || "new"} formDraftId={state.draft?.form_draft_id || null} revision={state.draft?.revision || 0}

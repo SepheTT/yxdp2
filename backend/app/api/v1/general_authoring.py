@@ -292,6 +292,13 @@ def propose_decision_endpoint(form_draft_id: UUID, payload: ChangeRequest, conn=
                       **payload.model_dump(), is_admin=current_user.role == 'admin')
 
 
+@router.post('/forms/{form_draft_id}/decision/proposal/cancel')
+def cancel_decision_proposal_endpoint(form_draft_id: UUID, payload: RevisionRequest, conn=Depends(get_db),
+                                      current_user: CurrentUser = Depends(require_role('member'))):
+    return _form_call(decision_assist.cancel_proposal, conn, current_user, form_draft_id=str(form_draft_id),
+                      **payload.model_dump(), is_admin=current_user.role == 'admin')
+
+
 @router.post('/forms/{form_draft_id}/decision/questions/{question_id}/answer')
 def apply_decision_answer_endpoint(form_draft_id: UUID, question_id: str, payload: AnswerRequest, conn=Depends(get_db),
                                    current_user: CurrentUser = Depends(require_role('member'))):

@@ -395,7 +395,7 @@ class DecisionRulesTests(unittest.TestCase):
         payload=Decision.model_validate(d).model_dump(mode='json',by_alias=True,exclude_none=True)
         expected=hashlib.sha256(json.dumps(payload,ensure_ascii=False,sort_keys=True,separators=(',',':'),allow_nan=False).encode()).hexdigest()
         self.assertEqual(one['rules_hash'],expected)
-        self.assertEqual(one['executor_version'],'decision-executor/1.2.0')
+        self.assertEqual(one['executor_version'],'decision-executor/1.3.0')
         d['inputs'][0]['label']='改名'; self.assertNotEqual(rules_hash(d),one['rules_hash'])
         json.dumps(one,ensure_ascii=False,allow_nan=False)
 
@@ -682,3 +682,95 @@ class RatioTests(unittest.TestCase):
         d['calculations'].append(dict(id='base_cost',label='核对费用',op='sum',terms=[dict(ref='lowest_cost')],unit='元'))
         self.assertEqual(execute(d,dict(lowest_cost=fact(100),drug_cost=fact(200)))['calculations']['economy_score'],1.5)
         self.assertEqual(execute(d,dict(drug_cost=fact(200)))['conclusion']['id'],'manual')
+
+
+class SelectReferenceTests(unittest.TestCase):
+    def rules(self):
+        return load('select_branch_score')
+
+    def facts(self):
+        return dict(category=fact('chem'), route=fact('iv'), process=fact(7), iv_score=fact(4),
+                    non_iv_score=fact(2), evidence=fact('full'))
+
+    def test_selects_calculation_number_and_choice_score_with_forward_dependencies(self):
+        for category, route, total in [('chem','iv',11),('bio','other',9),('tcm','iv',10),('tcm','other',8)]:
+            with self.subTest(category=category,route=route):
+                f=self.facts();f.update(category=fact(category),route=fact(route))
+                r=execute(self.rules(),f)
+                self.assertEqual(r['calculations']['total'],total)
+                selected=next(t for t in r['trace'] if t['step']=='selected' and t['id']=='category_score')
+                self.assertEqual(selected['selected_ref'],'evidence.value' if category=='tcm' else 'process_score')
+                self.assertEqual(selected['result'],6 if category=='tcm' else 7)
+                self.assertEqual(selected['row_id'],'tcm_row' if category=='tcm' else 'chem_row')
+
+    def test_unselected_unknown_branch_does_not_poison_selected_score(self):
+        f=self.facts();f.update(non_iv_score=fact(status='incomplete'),evidence=fact(status='unreadable'))
+        r=execute(self.rules(),f)
+        self.assertEqual(r['calculations']['total'],11)
+        self.assertEqual(r['conclusion']['id'],'pass')
+
+    def test_selected_branch_unknown_propagates_with_trace(self):
+        for status in ['absent','incomplete','unreadable','conflict']:
+            with self.subTest(status=status):
+                f=self.facts();f['iv_score']=fact(status=status)
+                r=execute(self.rules(),f)
+                self.assertIsNone(r['calculations']['total'])
+                self.assertEqual(r['conclusion']['id'],'manual')
+                t=next(t for t in r['trace'] if t['step']=='selected' and t['id']=='route_score')
+                self.assertEqual(t['selected_ref'],'iv_score');self.assertIsNone(t['result']);self.assertTrue(t['reasons'])
+        f=self.facts();f.update(category=fact('tcm'),evidence=fact(status='conflict'))
+        r=execute(self.rules(),f)
+        self.assertIsNone(r['calculations']['category_score']);self.assertIsNone(r['calculations']['total'])
+
+    def test_unknown_selector_never_chooses_a_branch(self):
+        for mode in ['disjoint','first_match']:
+            d=self.rules();d['calculations'][2]['mode']=mode
+            f=self.facts();f['route']=fact(status='incomplete')
+            r=execute(d,f)
+            self.assertIsNone(r['calculations']['route_score'])
+            self.assertFalse(any(t['step']=='selected' and t.get('id')=='route_score' for t in r['trace']))
+
+    def test_mixed_literal_and_reference_rows(self):
+        d=self.rules();d['calculations'][2]['rows'][1]['value']=0
+        f=self.facts();f['route']=fact('other')
+        self.assertEqual(execute(d,f)['calculations']['total'],7)
+
+    def test_references_reject_missing_non_numeric_choice_identity_and_events(self):
+        for ref,code in [('missing','reference'),('category','type'),('category.value','reference'),('route','type')]:
+            with self.subTest(ref=ref):
+                d=self.rules();d['calculations'][2]['rows'][0]['value']={'ref':ref}
+                self.assertIn(code,{e['code'] for e in validate(d)['errors']})
+        d=self.rules();d['inputs'].append(dict(id='flag',label='是否',instruction='测试',type='boolean'))
+        d['calculations'][2]['rows'][0]['value']={'ref':'flag'}
+        self.assertIn('type',{e['code'] for e in validate(d)['errors']})
+        d['inputs'].append(dict(id='events',label='事件',instruction='测试',type='events',items=[dict(id='flag',label='是否',instruction='测试',type='boolean')]))
+        d['calculations'][2]['rows'][0]['value']={'ref':'events'}
+        self.assertIn('type',{e['code'] for e in validate(d)['errors']})
+
+    def test_reference_cycles_self_and_indirect_are_blocked(self):
+        for ref in ['route_score','total']:
+            d=self.rules();d['calculations'][2]['rows'][0]['value']={'ref':ref}
+            self.assertIn('cycle',{e['code'] for e in validate(d)['errors']})
+
+    def test_direct_branch_and_selector_in_same_sum_is_blocked(self):
+        for ref in ['iv_score','non_iv_score','evidence.value','process_score']:
+            d=self.rules();d['calculations'][0]['terms'].append({'ref':ref})
+            report=validate(d)
+            self.assertFalse(report['valid'])
+            issue=next(e for e in report['errors'] if e['code']=='duplicate_score')
+            self.assertEqual(issue['id'],'total');self.assertIn('可能重复计分',issue['message'])
+        d['calculations'][0]['terms'][-1]['weight']=0
+        self.assertNotIn('duplicate_score',{e['code'] for e in validate(d)['errors']})
+
+    def test_reference_output_domains_work_for_finite_and_unbounded_scores(self):
+        d=self.rules();d['calculations'][2]['rows'][0]['value']={'ref':'evidence.value'}
+        self.assertTrue(validate(d)['valid'],validate(d))
+        for n in d['inputs']:
+            n.pop('domain',None)
+        self.assertTrue(validate(d)['valid'],validate(d))
+        self.assertEqual(execute(d,self.facts())['calculations']['total'],13)
+
+    def test_saved_schema_does_not_accept_string_values_or_booleans(self):
+        for v in ['iv_score','3',True,{'ref':'iv_score','extra':1}]:
+            d=self.rules();d['calculations'][2]['rows'][0]['value']=v
+            self.assertFalse(validate(d)['valid'])

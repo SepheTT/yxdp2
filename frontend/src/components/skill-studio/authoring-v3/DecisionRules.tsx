@@ -5,11 +5,11 @@ import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
 import {Textarea} from '@/components/ui/textarea';
 import {Card, CardContent, CardHeader, CardTitle} from '@/components/ui/card';
-import {answerDecisionRule, calculateDecisionRules, confirmDecisionRules, getDecisionTrialData, getAuthoringForm, proposeDecisionChange, saveDecisionRules, skipDecisionQuestion,
+import {answerDecisionRule, calculateDecisionRules, confirmDecisionRules, getDecisionTrialData, getAuthoringForm, cancelDecisionProposal, proposeDecisionChange, saveDecisionRules, skipDecisionQuestion,
   ApiRequestError, type AbilityAuthoringFormInput, type AuthoringFormDraft, type DecisionCalculation, type DecisionCondition,
   type DecisionFact, type DecisionNode, type DecisionProposal, type DecisionQuestion, type DecisionRules as Rules} from '@/lib/api';
 import {formError} from './use-authoring-form';
-import {conditionText, findRule, replaceRule, ruleNodes, ruleSummary, rowConditionText, authorSentence, proposalDiff, changedText} from '@/components/decision-rules/presentation';
+import {conditionText, findRule, replaceRule, ruleNodes, ruleSummary, rowConditionText, scoreValueText, authorSentence, proposalDiff, changedText} from '@/components/decision-rules/presentation';
 
 const CONFLICT='内容刚有修改，请按最新内容重新整理';
 export const decisionError=(error:unknown)=>error instanceof ApiRequestError && error.status===409?CONFLICT:formError(error);
@@ -36,11 +36,12 @@ function SimpleCondition({value,rules,onChange,disabled,label}: {value:DecisionC
 function NodeControls({node,rules,onChange,disabled}: {node:DecisionNode;rules:Rules;onChange:(v:DecisionNode)=>void;disabled:boolean}) {
   function number(key:'value'|'init'|'min'|'max',label:string) {
     return <label className="block text-sm" key={key}>{label}<Input type="number" aria-label={`${node.label}的${label}`} disabled={disabled}
-      value={node[key]??''} onChange={e=>{const v={...node};if(e.target.value==='')delete v[key];else v[key]=Number(e.target.value);onChange(v);}}/></label>;
+      value={typeof node[key]==='number'?node[key]:''} onChange={e=>{const v={...node};if(e.target.value==='')delete v[key];else v[key]=Number(e.target.value);onChange(v);}}/></label>;
   }
   return <div className="space-y-3">
     {node.when && <SimpleCondition value={node.when} rules={rules} label={node.label} disabled={disabled} onChange={when=>onChange({...node,when})}/>}
-    {node.value!==undefined && number('value','得分')}
+    {typeof node.value==='number' && number('value','得分')}
+    {typeof node.value==='object' && node.value!==null && <p className="text-sm">{scoreValueText(node.value,rules)}；可用下面的一句话调整取分项。</p>}
     {node.result && <label className="block text-sm">建议<select className={`${selectClass} ml-2`} aria-label={`${node.label}的建议`} disabled={disabled} value={node.result} onChange={e=>onChange({...node,result:e.target.value})}>
       {rules.conclusion.options.map(o=><option key={o.id} value={o.id}>{o.label}</option>)}</select></label>}
     {node.op==='sum' && <>{number('init','开始时的分数')}{number('min','最低分')}{number('max','最高分')}
@@ -128,6 +129,10 @@ export function DecisionRules({draft,disabled,dirty,onSaved,onNext,shapeConfirme
     window.setTimeout(()=>document.getElementById(`decision-${node.id}`)?.scrollIntoView?.({block:'center',behavior:'smooth'}),0);
   }
   useEffect(()=>{
+    const next=draft.assist?.decision_proposal;
+    setProposal(next?.revision===draft.revision?next:null);
+  },[draft.form_draft_id,draft.revision,draft.assist?.decision_proposal]);
+  useEffect(()=>{
     if(!proposal || proposal.revision!==draft.revision)return;
     const owner=blocks.find(n=>contains(n,proposal.target_id));if(owner){openNode(owner);setEditing(owner.id);}
   },[proposal?.target_id,proposal?.revision]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -148,6 +153,10 @@ export function DecisionRules({draft,disabled,dirty,onSaved,onNext,shapeConfirme
     const updated=questions.map(q=>q.id===proposal.question_id?{...q,status:'answered' as const,answer:proposal.instruction}:q);
     await save(proposal.decision,updated,proposal.revision);
   });}
+  function cancelProposal() {void action(async()=>{
+    const next=await cancelDecisionProposal(draft.form_draft_id,draft.revision);
+    setProposal(null);setEditing(null);setEdited(null);await onSaved(next);
+  });}
   function edit(node:DecisionNode) {setEditing(node.id);setEdited(structuredClone(node));setInstruction('');setProposal(null);openNode(node);}
   function propose() {if(!editing || !instruction.trim())return;const at=identity;void action(async()=>{
     setOrganizing(true);const value=await proposeDecisionChange(draft.form_draft_id,draft.revision,editing,instruction);
@@ -157,7 +166,7 @@ export function DecisionRules({draft,disabled,dirty,onSaved,onNext,shapeConfirme
   function answer(q:DecisionQuestion,text:string) {const at=identity;void action(async()=>{
     setOrganizing(true);const value=await answerDecisionRule(draft.form_draft_id,draft.revision,q.id,text);
     if(current.current!==at){setError(CONFLICT);return;}
-    if(value.status==='applied')await onSaved(value.draft);
+    if(value.status==='applied'){setProposal(null);setEditing(null);setEdited(null);setInstruction('');await onSaved(value.draft);}
     else if(value.status==='done'){setProposal(value);setInstruction(text);const owner=blocks.find(n=>contains(n,value.target_id));setEditing(owner?.id || value.target_id);setEdited(null);if(owner)openNode(owner);}
     else setError(value.message || '这次没能整理出改法，请重试。');
   });}
@@ -174,17 +183,19 @@ export function DecisionRules({draft,disabled,dirty,onSaved,onNext,shapeConfirme
       {technicalIssues.map((issue,i)=><div key={i} className="text-sm"><span>{adjustmentText(issue)}</span><Button variant="link" size="sm" onClick={()=>{setSearch('');setFilter('all');const node=blocks.find(n=>contains(n,issue.id)) || blocks.find(n=>n.id==='conclusion');if(node)edit(node);}}>调整这里</Button></div>)}
     </section>}
     {pending.length>20 && <details className="rounded-md border p-3"><summary>共 {pending.length} 处需要确认，按章节查看（每组先显示 20 处）</summary>
-      {groups.map(group=><div key={group}><b>{group}</b>{pending.filter(q=>blocks.filter(n=>groupName(n)===group).some(n=>belongs(n,q))).map(q=><div key={q.id}><Button variant="link" onClick={()=>goQuestion(q)}>{q.question}</Button></div>)}</div>)}
+      {groups.filter(group=>pending.some(q=>{const owner=questionOwner(q);return owner && groupName(owner)===group;})).map(group=><div key={group}><b>{group}</b>{pending.filter(q=>{const owner=questionOwner(q);return owner && groupName(owner)===group;}).map(q=><div key={q.id}><Button variant="link" onClick={()=>goQuestion(q)}>{q.question}</Button></div>)}</div>)}
     </details>}
     {groups.map(group=>{
       const all=blocks.filter(n=>groupName(n)===group);
       const visible=all.filter(n=>(!search || [searchText(n),group,...questions.filter(q=>belongs(n,q)).map(q=>q.question)].join(' ').includes(search)) &&
-        (filter!=='pending' || pending.some(q=>belongs(n,q))) && (filter!=='edited' || changed.some(id=>contains(n,id))));
+        (filter!=='pending' || pending.some(q=>questionOwner(q)?.id===n.id)) && (filter!=='edited' || changed.some(id=>contains(n,id))));
       if(!visible.length)return null;
-      const count=pending.filter(q=>all.some(n=>belongs(n,q))).length;
+      const count=pending.filter(q=>{const owner=questionOwner(q);return owner && groupName(owner)===group;}).length;
+      const relatedGroups=[...new Set(pending.filter(q=>all.some(n=>belongs(n,q))).map(q=>questionOwner(q)).filter((n):n is DecisionNode=>!!n && groupName(n)!==group).map(groupName))];
       return <section key={group} className="rounded-md border" aria-label={group}><button type="button" className="flex w-full items-center justify-between gap-3 p-4 text-left font-medium" aria-expanded={expanded.includes(group)}
         onClick={()=>setExpanded(ids=>ids.includes(group)?ids.filter(id=>id!==group):[...ids,group])}><span>{group}</span><span className="text-sm">{count?`${count} 处待确认 · `:''}{expanded.includes(group)?'收起':'展开'}</span></button>
         <p className="px-4 pb-3 text-sm text-muted-foreground">{visible.slice(0,6).map(n=>n.label).join(' · ')}{visible.length>6?`等 ${visible.length} 项`:''}</p>
+        {!!relatedGroups.length && <p className="px-4 pb-3 text-sm text-muted-foreground">相关问题见{relatedGroups.join('、')}</p>}
         {expanded.includes(group) && <div className="space-y-3 p-3 pt-0">{visible.map(node=>{
           const related=questions.filter(item=>belongs(node,item) && questionOwner(item)?.id!==node.id && item.status!=='answered');
           const q=questions.filter(item=>questionOwner(item)?.id===node.id);
@@ -195,7 +206,7 @@ export function DecisionRules({draft,disabled,dirty,onSaved,onNext,shapeConfirme
             <Button size="sm" variant="outline" disabled={locked} onClick={()=>edit(node)}>修改</Button></div><p className="text-sm">{ruleSummary(node,rules)}</p></CardHeader>
             {hasContent && <CardContent className="space-y-3">
               {node.rows && editing!==node.id && <div className="max-h-96 overflow-auto"><table className="w-full text-left text-sm"><thead className="sticky top-0 bg-card"><tr><th className="p-2">什么情况</th><th className="p-2">{node.id==='conclusion'?rules.conclusion.label || '建议':'评分办法'}</th></tr></thead>
-                <tbody>{node.rows.map(row=><tr key={row.id} className="border-t"><td className="p-2">{rowConditionText(row,rules)}</td><td className="p-2">{row.value!==undefined?`${row.value} 分`:rules.conclusion.options.find(o=>o.id===row.result)?.label || ''}</td></tr>)}</tbody></table></div>}
+                <tbody>{node.rows.map(row=><tr key={row.id} className="border-t"><td className="p-2">{rowConditionText(row,rules)}</td><td className="p-2">{row.value!==undefined?scoreValueText(row.value,rules):rules.conclusion.options.find(o=>o.id===row.result)?.label || ''}</td></tr>)}</tbody></table></div>}
               {issues.map((issue,i)=><div key={i} className="text-sm"><p>{validation?.errors.includes(issue) && !['gap','overlap'].includes(issue.code)?adjustmentText(issue):issue.message}</p>{validation?.errors.includes(issue) && <Button variant="link" size="sm" onClick={()=>edit(node)}>调整这里</Button>}</div>)}
               {related.map(item=><Button key={item.id} variant="link" onClick={()=>goQuestion(item)}>与{questionOwner(item)?.label}一起确认：{item.question}</Button>)}
               {q.filter(item=>item.status!=='answered').slice(0,20).map(item=><Question key={`${item.id}:${item.status}`} question={item} authorText={authorText} busy={locked} onAnswer={text=>answer(item,text)}
@@ -211,11 +222,11 @@ export function DecisionRules({draft,disabled,dirty,onSaved,onNext,shapeConfirme
               {editing===node.id && <div className="space-y-3"><label className="block text-sm">也可以用一句话说要怎么改<Textarea aria-label="一句话改规则" maxLength={4000} value={instruction} disabled={locked} onChange={e=>setInstruction(e.target.value)} placeholder="比如：找不到依据时不计分，待人工判断"/></label>
                 {localChanged && <p className="text-xs text-muted-foreground">请先保存上面的修改，再用一句话调整。</p>}
                 <Button variant="outline" disabled={locked || !instruction.trim() || localChanged} onClick={propose}>照这样改</Button>
-                {proposal && proposal.target_id===node.id && <ProposalView proposal={proposal} busy={locked} onCancel={()=>setProposal(null)} onAccept={acceptProposal}/>}
-                <div className="flex justify-end gap-2"><Button variant="ghost" disabled={busy} onClick={()=>{setEditing(null);setEdited(null);setProposal(null);}}>取消</Button>
+                {proposal && proposal.target_id===node.id && <ProposalView proposal={proposal} busy={locked} onCancel={cancelProposal} onAccept={acceptProposal}/>}
+                <div className="flex justify-end gap-2"><Button variant="ghost" disabled={busy} onClick={()=>{if(proposal){cancelProposal();return;}setEditing(null);setEdited(null);}}>取消</Button>
                   {edited && <Button disabled={locked} onClick={()=>void action(async()=>save(replaceRule(rules,node.id,edited)))}>保存修改</Button>}</div>
               </div>}
-              {proposal && proposal.target_id!==editing && (contains(node,proposal.target_id)) && <ProposalView proposal={proposal} busy={locked} onCancel={()=>setProposal(null)} onAccept={acceptProposal}/>}
+              {proposal && proposal.target_id!==editing && (contains(node,proposal.target_id)) && <ProposalView proposal={proposal} busy={locked} onCancel={cancelProposal} onAccept={acceptProposal}/>}
             </CardContent>}</Card></div>;
         })}</div>}
       </section>;

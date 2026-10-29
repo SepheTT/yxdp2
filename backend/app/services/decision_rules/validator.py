@@ -199,6 +199,15 @@ def validate(decision):
             condition(c, owner, scope)
         if node.get('where'):
             condition(node['where'], owner, scope)
+        if node.get('op') == 'select':
+            for row in node['rows']:
+                value = row['value']
+                if isinstance(value, dict):
+                    target = lookup(value['ref'])
+                    if typ(target) != 'number':
+                        issue('type', owner, '按条件取分只能引用单个数值；选择题须用 .value 取分', path=row['id'] + '.value')
+                    if target and target.get('unit') != node.get('unit'):
+                        issue('unit', owner, '取分项的单位与结果单位不一致', path=row['id'] + '.value')
         if node.get('op') == 'sum':
             for term in node['terms']:
                 if term.get('ref'):
@@ -208,6 +217,13 @@ def validate(decision):
                         issue('type', owner, '求和只能引用单个数值或是否值；选择题用 .value 取分或先映射为数值')
                     if target and target.get('unit') and target.get('unit') != node.get('unit'):
                         issue('unit', owner, '求和项的单位与结果单位不一致')
+            direct = {t['ref'] for t in node['terms'] if t.get('ref') and t['weight'] != 0}
+            for selected in d['calculations']:
+                if selected['op'] != 'select' or selected['id'] not in direct:
+                    continue
+                branches = {r['value']['ref'] for r in selected['rows'] if isinstance(r['value'], dict)}
+                for ref in sorted(direct & branches):
+                    issue('duplicate_score', owner, f'可能重复计分：“{selected["label"]}”已按条件取“{lookup(ref).get("label", ref) if lookup(ref) else ref}”的分，同一求和不能再直接加这个分支', path=owner + '.terms')
         if node.get('op') == 'ratio':
             units = []
             for name in ('numerator', 'denominator'):
@@ -294,9 +310,6 @@ def _prove_table(table, lookup, nodes, issue):
             axis = [(False, '否'), (True, '是')]
         elif node.get('type') == 'choice':
             axis = [(v, str(v)) for v in option_values(node)]
-        elif node.get('op') == 'select':
-            vals = sorted({Decimal(str(r['value'])) for r in node['rows']})
-            axis = [(v, f'正好 {v}') for v in vals]
         elif node.get('type') == 'number' or node.get('op') or ref.endswith(('.hit_count', '.unknown_count')):
             finite = _finite_numeric(node, nodes)
             if finite is not None:
@@ -380,7 +393,16 @@ def _finite_numeric(node, nodes, active=None):
         return None
     active = active | {key}
     if node.get('op') == 'select':
-        return {Decimal(str(r['value'])) for r in node['rows']}
+        values = set()
+        for row in node['rows']:
+            value = row['value']
+            vals = _finite_numeric(nodes.get(value['ref'].split('.')[0], {}), nodes, active) if isinstance(value, dict) else {Decimal(str(value))}
+            if vals is None:
+                return None
+            values.update(vals)
+            if len(values) > MAX_COMBINATIONS:
+                return None
+        return values
     if node.get('op') != 'sum':
         return None
     axes, dependencies = [], set()
@@ -438,8 +460,11 @@ def _range(node, nodes, active=None, cache=None):
         vals = [o['value'] for o in node['options']]
         lo, hi, integer = min(vals), max(vals), all(v % 1 == 0 for v in vals)
     elif node.get('op') == 'select':
-        vals = [r['value'] for r in node['rows']]
-        lo, hi, integer = min(vals), max(vals), all(v % 1 == 0 for v in vals)
+        ranges = [_range(nodes.get(r['value']['ref'].split('.')[0], {}), nodes, active, cache)
+                  if isinstance(r['value'], dict) else (r['value'], r['value'], r['value'] % 1 == 0) for r in node['rows']]
+        lo = min(a for a, _, _ in ranges) if all(a is not None for a, _, _ in ranges) else None
+        hi = max(b for _, b, _ in ranges) if all(b is not None for _, b, _ in ranges) else None
+        integer = all(i for _, _, i in ranges)
     elif node.get('op') == 'count':
         lo, hi, integer = 0, len(node['refs']) if node.get('refs') else None, True
     elif node.get('op') == 'ratio':

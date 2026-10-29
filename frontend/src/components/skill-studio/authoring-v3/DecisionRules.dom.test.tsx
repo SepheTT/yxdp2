@@ -45,6 +45,7 @@ const fakeApi={...api,
   answerDecisionRule:async(...args:any[])=>{record('answer',args);if(args[3]==='改成医院确认的总分')return {...await fakeApi.proposeDecisionChange('d',args[1],'score',args[3]),question_id:args[2]};const f=saved.form as AbilityAuthoringFormInput;saved={...saved,revision:saved.revision+1,form:{...f,questions:f.questions?.map(q=>q.id===args[2]?{...q,status:'answered',answer:args[3]}:q)}};return {status:'applied',draft:clone(saved)};},
   proposeDecisionChange:async(...args:any[])=>{record('proposal',args);if(fail)throw new api.ApiRequestError(409,'changed');const decision=clone((saved.form as AbilityAuthoringFormInput).decision!);decision.inputs[0].instruction='按本院已确认的总分填写';
     return {status:'done',revision:saved.revision,target_id:args[2],instruction:args[3],decision,before:['原先填写总分'],after:['按本院已确认的总分填写'],affected_examples:null,validation:{valid:true,errors:[],hints:[]}};},
+  cancelDecisionProposal:async(...args:any[])=>{record('cancel-proposal',args);if(fail)throw new api.ApiRequestError(409,'changed');saved=clone(saved);delete saved.assist?.decision_proposal;return clone(saved);},
   confirmDecisionRules:async(...args:any[])=>{record('confirm',args);return {...saved,decision_confirmed:true};},
   calculateDecisionRules:async(...args:any[])=>{record('calculate',args);if(args[2].calculations[0]?.op==='ratio') return {conclusion:{id:'low',label:'未达满分',reasons:[]},scores:[{label:'经济性得分',value:1.5}],explanation:'最低治疗费用 ÷ 评价药品治疗费用 × 3，最高 3 分；本次结果 1.5'};return {conclusion:{id:args[3].score.status==='value'?'yes':'manual',label:args[3].score.status==='value'?'通过':'待人工判断',reasons:[]},scores:[{label:'总分',value:args[3].score.status==='value'?args[3].score.value:null}],explanation:'总分达到或超过70'};},
   getSkillDetail:async()=>({visibility_scope:'user'}),listSkillVersions:async()=>[],getDecisionPublishGate:async(...args:any[])=>{record('gate',args);return clone(gate);},
@@ -420,4 +421,77 @@ test('walkthrough question waits explain model work and an applied answer has no
     await waitFor(()=>assert.ok(!screen.queryByText('助手正在整理改法…')));
     assert.equal(screen.queryByRole('region',{name:'助手建议这样改'}),null);
   } finally {fakeApi.answerDecisionRule=original;}
+});
+
+
+test('third walkthrough cancels the persisted suggestion with revision and it stays gone after remount',async()=>{
+  saved=draft();saved.assist={decision_proposal:await fakeApi.proposeDecisionChange('d',1,'score','调整说明')};
+  function Persisted(){const [value,setValue]=useState(saved);return <RulesView draft={value} disabled={false} dirty={false} shapeConfirmed onSaved={async(v:AuthoringFormDraft)=>{saved=v;setValue(v);}} onNext={()=>{}}/>;}
+  const mounted=render(<Persisted/>);
+  assert.ok(await screen.findByRole('region',{name:'助手建议这样改'}));
+  fireEvent.click(screen.getByRole('button',{name:'取消建议'}));
+  await waitFor(()=>assert.ok(!screen.queryByRole('region',{name:'助手建议这样改'})));
+  assert.deepEqual(calls.find(c=>c.name==='cancel-proposal')?.args,['d',1]);
+  mounted.unmount();render(<Persisted/>);
+  assert.equal(screen.queryByRole('region',{name:'助手建议这样改'}),null);
+  assert.equal(saved.revision,1);
+});
+test('third walkthrough cancel revision conflict retains the suggestion',async()=>{
+  saved=draft();saved.assist={decision_proposal:await fakeApi.proposeDecisionChange('d',1,'score','调整说明')};fail=true;
+  render(<RulesView draft={saved} disabled={false} dirty={false} shapeConfirmed onSaved={async()=>{}} onNext={()=>{}}/>);
+  fireEvent.click(await screen.findByRole('button',{name:'取消建议'}));
+  await screen.findByText('内容刚有修改，请按最新内容重新整理');
+  assert.ok(screen.getByRole('region',{name:'助手建议这样改'}));
+});
+test('third walkthrough applied answer clears an older suggestion and updates the header immediately',async()=>{
+  saved=draft();saved.assist={decision_proposal:await fakeApi.proposeDecisionChange('d',1,'score','旧建议')};
+  function Persisted(){const [value,setValue]=useState(saved);return <RulesView draft={value} disabled={false} dirty={false} shapeConfirmed onSaved={async(v:AuthoringFormDraft)=>{saved=v;setValue(v);}} onNext={()=>{}}/>;}
+  render(<Persisted/>);
+  await screen.findByRole('region',{name:'助手建议这样改'});
+  fireEvent.click(screen.getByLabelText('资料不足时待人工判断'));fireEvent.click(screen.getByRole('button',{name:'确定'}));
+  await screen.findByText('评分规则中的问题已处理，请核对结果样子后继续。');
+  assert.equal(screen.queryByRole('region',{name:'助手建议这样改'}),null);
+  assert.equal(screen.queryByText(/还有 1 处/),null);assert.equal(saved.revision,2);
+});
+test('third walkthrough question counts belong to the primary chapter and pending filter hides related and clear chapters',()=>{
+  const value=draft(),f=value.form as AbilityAuthoringFormInput;
+  f.questions![0].related_rule_ids=['total','low'];
+  render(<RulesView draft={value} disabled={false} dirty={false} shapeConfirmed onSaved={async()=>{}} onNext={()=>{}}/>);
+  const chapters=screen.getAllByRole('region');
+  assert.equal(chapters.filter((n:any)=>n.textContent.includes('1 处待确认')).length,1);
+  assert.match(screen.getByRole('region',{name:'评分资料'}).textContent,/1 处待确认/);
+  assert.ok(screen.getAllByText('相关问题见评分资料').length===2);
+  fireEvent.change(screen.getByLabelText('筛选规则'),{target:{value:'pending'}});
+  assert.ok(screen.getByRole('region',{name:'评分资料'}));
+  assert.equal(screen.queryByRole('region',{name:'评分办法'}),null);
+  assert.equal(screen.queryByRole('region',{name:'最后怎样给建议'}),null);
+  fireEvent.click(screen.getByRole('button',{name:'评分资料 1 处待确认 · 展开'}));
+  assert.equal(screen.getAllByText('找不到总分时怎么算？').length,1);
+});
+test('third walkthrough selected standard filename survives reload without parent names',async()=>{
+  saved=draft();saved.assist={decision_draft:{status:'done',revision:1,source:'library',file_ids:['guide'],updated_at:'2026-10-29T01:02:03Z'}};
+  render(<DecisionSource draft={saved} form={saved.form} assist={saved.assist} names={{}} dirty={false} disabled={false} onAssist={()=>{}} onSaved={async()=>{}} onNext={()=>{}}/>);
+  fireEvent.click(screen.getByRole('button',{name:'重新整理评分规则'}));
+  assert.ok(await screen.findByText(standardFile.original_name));
+  assert.equal(screen.queryByText('已选择标准文件'),null);assert.deepEqual(calls.find(c=>c.name==='file')?.args,['guide']);
+});
+test('third walkthrough failed reorganization names the saved rules time and latest failure with retry',()=>{
+  saved=draft();saved.assist={decision_draft:{status:'failed',revision:1,source:'text',text:'新标准',stage:'outline',message:'超时',saved_at:'2026-10-29T01:02:03Z'}};
+  render(<DecisionSource draft={saved} form={saved.form} assist={saved.assist} names={{}} dirty={false} disabled={false} onAssist={()=>{}} onSaved={async()=>{}} onNext={()=>{}}/>);
+  assert.ok(screen.getByText(/当前使用的是 .*2026.*整理好的规则；最近一次重新整理没有完成/));
+  assert.ok(screen.getByText('整理评分章节用时过长，请重试。'));
+  assert.equal(screen.queryByText('评分规则已保存，可以在第③步继续核对。'),null);
+  assert.ok(screen.getByRole('button',{name:'重试'}));
+});
+test('select references display named scores in author rows and editing without object text or numeric inputs',()=>{
+  const value=draft(false),f=value.form as AbilityAuthoringFormInput;
+  f.decision=require('../../../../../backend/tests/fixtures/decision_rules/select_branch_score.json');
+  render(<RulesView draft={value} disabled={false} dirty={false} shapeConfirmed onSaved={async()=>{}} onNext={()=>{}}/>);
+  fireEvent.click(screen.getByRole('button',{name:'评分办法 展开'}));
+  assert.ok(screen.getByText('取 药剂学与使用方法(静脉)得分'));
+  const card=screen.getByText('药剂学与使用方法得分').closest('[id]')!;
+  fireEvent.click(within(card).getByRole('button',{name:'修改'}));
+  assert.match(card.textContent,/取 药剂学与使用方法\(静脉\)得分/);
+  assert.equal(screen.queryByText(/\[object Object\]/),null);
+  assert.equal(within(card).queryByRole('spinbutton'),null);
 });

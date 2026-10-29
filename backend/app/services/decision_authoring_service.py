@@ -51,7 +51,7 @@ def remember(conn, *, form_draft_id, user_id, revision, key, value, token=None):
     return store._update(conn, form_draft_id, user_id, change)
 
 
-def _call(conn, model, context, *, user_id, task, llm_client=None):
+def _call(conn, model, context, *, user_id, task, llm_client=None, known_nodes=()):
     context = dict(context, object_type=task, instruction=(PROMPTS / (task + '.md')).read_text())
     # assistant._call preserves resolver, exact route, source audit and format retry.
     # Validate fake as well as real responses inside the retry boundary.
@@ -66,6 +66,9 @@ def _call(conn, model, context, *, user_id, task, llm_client=None):
                 kwargs['context']['part'].pop('standard_text', None)
             conn.commit()  # The exact-route lookup is complete; release its read transaction before IO.
             out, meta = self.client.call_structured_exact(**kwargs)
+            from app.schemas.decision_authoring_normalization import normalize_output
+            known = context.get('part_rules', {}) if task == 'change' else context.get('outline', {}) if task == 'part' else {}
+            out = normalize_output(out, known_nodes=[known, *known_nodes]) if task in ('change', 'part') else out
             parsed = model.model_validate(out).model_dump(mode='json', by_alias=True, exclude_none=True)
             if task == 'outline':
                 chunks.plan_parts(parsed, context['standard_text'])
@@ -442,6 +445,8 @@ def draft(conn, *, form_draft_id, expected_revision, source, file_ids, text, use
     if retry_failed and not same:
         raise forms.AuthoringFormError('标准或需求已变化，请重新整理全部规则')
     progress = deepcopy(existing) if retry_failed else {}
+    if not retry_failed:
+        progress['saved_at'] = existing.get('saved_at') or (existing.get('updated_at') if existing.get('status') == 'done' else None)
     progress.update(status='running', request_id=uuid4().hex, revision=expected_revision, started_at=utc_now_iso(),
                     updated_at=utc_now_iso(), source=source, file_ids=file_ids, text=text,
                     stage='parts' if progress.get('outline') else 'outline', message=None, current_part=None)
@@ -546,7 +551,7 @@ def run_draft(conn, args, progress, *, llm_client=None):
         # save_decision commits internally. Write the completion checkpoint in
         # that same transaction, so observers can never see rules without done.
         from psycopg.types.json import Jsonb
-        progress.update(status='done', current_part=None, validation=checked, revision=args['expected_revision'] + 1)
+        progress.update(status='done', current_part=None, validation=checked, revision=args['expected_revision'] + 1, saved_at=utc_now_iso())
         assist = deepcopy(row.get('assist_json') or {})
         assist['decision_draft'] = progress
         conn.execute('UPDATE authoring_form_drafts SET assist_json=%s WHERE form_draft_id=%s',
@@ -622,7 +627,7 @@ def proposal(conn, *, form_draft_id, expected_revision, target_id, instruction, 
             q for q in chunks.quotes([scoped, old_node]) if q))
         conn.commit()
         out, _ = _call(conn, ChangeOutput, dict(part_rules=scoped, target=old_node, standard_text=standard, target_id=target_id,
-            author_change_request=instruction, author_text=assistant.assemble_body(form)), user_id=user_id, task='change', llm_client=llm_client)
+            author_change_request=instruction, author_text=assistant.assemble_body(form)), user_id=user_id, task='change', llm_client=llm_client, known_nodes=[before])
         if not out:
             return dict(status='failed', message='这次没能整理出改法，你写的那句话已保留，请重试')
         from app.schemas.decision_choice import canonical_choices
@@ -662,6 +667,17 @@ def proposal(conn, *, form_draft_id, expected_revision, target_id, instruction, 
     result['assist'] = remember(conn, form_draft_id=form_draft_id, user_id=user_id, revision=expected_revision,
                                 key='decision_proposal', value=result)
     return result
+
+
+def cancel_proposal(conn, *, form_draft_id, expected_revision, user_id, is_admin=False):
+    # The assist store locks the row and checks the revision in that same lock.
+    current(conn, form_draft_id, user_id, expected_revision)
+    def change(assist, row):
+        if row['revision'] != expected_revision:
+            raise forms.AuthoringFormError(CONFLICT, 409)
+        assist.pop('decision_proposal', None)
+    store._update(conn, form_draft_id, user_id, change)
+    return forms.get_form(conn, form_draft_id=form_draft_id, user_id=user_id, is_admin=is_admin)
 
 
 def answer(conn, *, form_draft_id, question_id, expected_revision, answer, user_id, is_admin=False, llm_client=None):
@@ -707,11 +723,18 @@ def save(conn, *, form_draft_id, expected_revision, decision, questions, user_id
     if decision and form.decision:
         before = nodes(data(form.decision))
         changed.update(key for key, node in nodes(data(decision)).items() if before.get(key) != node)
-    result = forms.save_decision(conn, form_draft_id=form_draft_id, expected_revision=expected_revision,
+    # Clear the settled suggestion in the same revision-CAS transaction as the form.
+    row = forms._owned(conn, form_draft_id, user_id, for_update=True)
+    if row['revision'] != expected_revision:
+        raise forms.AuthoringFormError(CONFLICT, 409)
+    assist = deepcopy(row.get('assist_json') or {})
+    assist['decision_edited_ids'] = sorted(changed)
+    assist.pop('decision_proposal', None)
+    from psycopg.types.json import Jsonb
+    conn.execute('UPDATE authoring_form_drafts SET assist_json=%s WHERE form_draft_id=%s',
+                 (Jsonb(assist), form_draft_id))
+    return forms.save_decision(conn, form_draft_id=form_draft_id, expected_revision=expected_revision,
                                decision=decision, questions=questions, user_id=user_id, is_admin=is_admin)
-    result['assist'] = remember(conn, form_draft_id=form_draft_id, user_id=user_id, revision=result['revision'],
-                                key='decision_edited_ids', value=sorted(changed))
-    return result
 
 
 def describe_condition(condition, decision):
@@ -780,7 +803,8 @@ def describe_node(node, decision):
         if not equivalent:
             text.append(condition)
     if 'value' in node:
-        text.append('得分：' + str(node['value']))
+        value = node['value']
+        text.append('取 ' + reference_label(value['ref'], decision) + '的分' if isinstance(value, dict) else '得分：' + str(value))
     if 'result' in node:
         text.append('建议：' + next((o['label'] for o in decision['conclusion']['options'] if o['id'] == node['result']), '待人工判断'))
     for r in node.get('rows', []):

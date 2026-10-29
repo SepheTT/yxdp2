@@ -159,7 +159,7 @@ for _cls in (All, AnyOf, Not):
 
 class SelectRow(Display):
     when: Condition
-    value: Number
+    value: Union[Number, Ref]
 
 
 class Select(Display):
