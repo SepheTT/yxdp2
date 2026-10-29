@@ -1,0 +1,10 @@
+{
+  "written": false,
+  "reason": "已证实运行回归，续签前提不成立，不能声称stale为0。",
+  "code_revision": "c666ecbc803a7d032949518d4e6c66991e1ac632",
+  "formal_sha256": "f579f6023c3901f627ac08ccb455b8b3c35ff6c325d15248536ed116bd7fee99",
+  "formal_unchanged": true,
+  "ready_count": 6,
+  "not_ready_count": 2,
+  "approved_by_not_reassigned": true
+}
