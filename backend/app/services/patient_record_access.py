@@ -18,8 +18,11 @@ def require_reader(user):
         raise HTTPException(403, 'patient records are unavailable for this user')
 
 
-def version(conn, version_id: str, user: CurrentUser, *, lock: bool = False) -> dict:
+def version(conn, version_id: str, user: CurrentUser, *, lock: bool = False, shared_lock: bool = False) -> dict:
     require_reader(user)
+    # Readers freeze all version fields too: KEY SHARE would allow status,
+    # revision, parse and facts-pointer updates. Writers keep FOR UPDATE.
+    lock_clause = (" FOR SHARE OF v" if shared_lock else " FOR UPDATE OF v") if lock else ""
     row = fetch_one(conn, f"""
         SELECT v.*, f.original_name, f.file_size_bytes, f.storage_backend,
                f.storage_key, f.stored_path, f.source_channel, d.owner_kind
@@ -28,7 +31,7 @@ def version(conn, version_id: str, user: CurrentUser, *, lock: bool = False) -> 
         JOIN files f ON f.file_id = v.file_id
         WHERE v.version_id = %s AND d.owner_kind = 'encounter'
           AND {patient_source_pair()}
-    """ + (" FOR UPDATE OF v" if lock else ""), (version_id,))
+    """ + lock_clause, (version_id,))
     if not row or (not user.is_admin and row["uploaded_by"] != user.user_id):
         raise HTTPException(404, "PATIENT_RECORD_VERSION_NOT_FOUND")
     return row

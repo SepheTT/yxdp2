@@ -206,8 +206,8 @@ def tool_catalog(names=PATIENT_RECORD_TOOL_NAMES, *, bound_observability=False):
                     if host is not dispatch_ctx.host_conn:
                         raise HTTPException(404,'PATIENT_RECORD_SCOPE_INVALID')
                     # Planned material batches are synchronous on the owning
-                    # thread. Keep FOR UPDATE + receipt writes on that same
-                    # connection; a second writer waits on our earlier gate.
+                    # thread. Keep the shared version freeze + receipt writes
+                    # on that same connection; version writers still wait.
                     # The caller alone owns commit/rollback.
                     def read():
                         context,_,_=start_run_context(host,run_ctx.run_id)

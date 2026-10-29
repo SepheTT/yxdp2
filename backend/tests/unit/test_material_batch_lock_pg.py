@@ -50,8 +50,8 @@ class MaterialBatchLockPG(unittest.TestCase):
             conn.execute("SET LOCAL statement_timeout='3s'")
             yield conn
 
-    def tools(self, conn):
-        run = SimpleNamespace(run_id=self.run_id, user_id=self.owner)
+    def tools(self, conn, run_id=None):
+        run = SimpleNamespace(run_id=run_id or self.run_id, user_id=self.owner)
         dispatch = SimpleNamespace(host_conn=conn)
         builders = catalog.tool_catalog({'patient_record_overview', 'patient_record_read_original',
                                          'patient_record_medication_list'})
@@ -63,45 +63,49 @@ class MaterialBatchLockPG(unittest.TestCase):
                      facts=[], issues=[], ledger=[], gaps=[])
         self.assertEqual(gate.validate_report(conn, self.run_id, draft)['status'], 'success')
 
-    def test_old_secondary_connection_waits_on_primary_gate_transaction(self):
-        with self.connection() as host, self.connection() as monitor:
+    def test_two_readonly_runs_share_freeze_without_an_active_budget(self):
+        with self.connection() as setup:
+            second_run = self.launch(setup, True)
+        with self.bounded_connection() as first, self.bounded_connection() as second:
+            # Match startup prefetch: a budget object exists but is not activated.
+            # Both sessions keep their freeze and receipt writes uncommitted.
+            replies = []
+            for conn, run_id in ((first, self.run_id), (second, second_run)):
+                with material_connection_scope(conn):
+                    context, _, _ = contexts.start_run_context(conn, run_id)
+                    prep = Preparation(self.tools(conn, run_id).dispatch, RunBudget(), DeliverySet(context))
+                    replies.append(prep.call('patient_record_overview', {}))
+            self.assertEqual([r['general_run_id'] for r in replies], [self.run_id, second_run])
+            self.assertNotEqual(replies[0]['qa_run_id'], replies[1]['qa_run_id'])
+            for conn, run_id in ((first, self.run_id), (second, second_run)):
+                rows = conn.execute('SELECT general_run_id FROM patient_record_qa_runs '
+                    'WHERE general_run_id=ANY(%s)', ([self.run_id, second_run],)).fetchall()
+                self.assertEqual([r['general_run_id'] for r in rows], [run_id])
+            with self.connection() as writer:
+                writer.execute("SET LOCAL lock_timeout='100ms'")
+                actor = contexts.host_user(writer, self.run_id)
+                # A revision/status/parse/facts-pointer UPDATE takes NO KEY UPDATE;
+                # it must also conflict, not just an explicit FOR UPDATE writer.
+                with self.assertRaises(psycopg.errors.LockNotAvailable), writer.transaction():
+                    writer.execute('UPDATE encounter_versions SET revision=revision+1 WHERE version_id=%s', (self.vid,))
+                first.rollback()
+                with self.assertRaises(psycopg.errors.LockNotAvailable), writer.transaction():
+                    contexts.access.version(writer, self.vid, actor, lock=True)
+                second.rollback()
+                contexts.access.version(writer, self.vid, actor, lock=True)
+                writer.rollback()
+        with self.connection() as check:
+            self.assertEqual(check.execute('SELECT count(*) AS n FROM patient_record_qa_runs '
+                'WHERE general_run_id=ANY(%s)', ([self.run_id, second_run],)).fetchone()['n'], 0)
+
+    def test_secondary_reader_can_share_primary_gate_transaction(self):
+        with self.connection() as host:
             self.first_gate(host)
-            # Match the real last statement on the idle-in-transaction holder.
-            host.execute('SELECT status,cancel_requested_at FROM general_runs WHERE run_id=%s', (self.run_id,))
-            waiting_pid, errors = [], []
-            entered = threading.Event()
-            def old_read():
-                try:
-                    with self.bounded_connection() as other:
-                        waiting_pid.append(other.info.backend_pid)
-                        entered.set()
-                        catalog.execute_general_tool(other, self.run_id, 'patient_record_overview', {})
-                except Exception as exc:
-                    errors.append(exc)
-            thread = threading.Thread(target=old_read, daemon=True)
-            thread.start()
-            try:
-                self.assertTrue(entered.wait(2))
-                deadline = time.monotonic()+.6
-                blocked = None
-                while time.monotonic()<deadline:
-                    blocked = monitor.execute('SELECT wait_event_type,wait_event,pg_blocking_pids(pid) AS blockers '
-                        'FROM pg_stat_activity WHERE pid=%s', (waiting_pid[0],)).fetchone()
-                    monitor.commit()
-                    if blocked and blocked['wait_event_type']=='Lock':
-                        break
-                    time.sleep(.01)
-                self.assertEqual(blocked['wait_event'], 'transactionid')
-                self.assertIn(host.info.backend_pid, blocked['blockers'])
-                holder = monitor.execute('SELECT state FROM pg_stat_activity WHERE pid=%s',
-                    (host.info.backend_pid,)).fetchone()
-                self.assertEqual(holder['state'], 'idle in transaction')
-            finally:
-                thread.join(4)
-                host.rollback()
-            self.assertFalse(thread.is_alive(), 'bounded old reproduction must exit')
-            self.assertEqual(len(errors), 1)
-            self.assertIsInstance(errors[0], psycopg.errors.LockNotAvailable)
+            with self.bounded_connection() as other:
+                result = catalog.execute_general_tool(other, self.run_id, 'patient_record_overview', {})
+                self.assertEqual(result['general_run_id'], self.run_id)
+                other.rollback()
+            host.rollback()
 
     def test_next_batch_read_uses_host_without_committing_or_releasing_freeze(self):
         with self.connection() as host, patch.object(catalog, 'get_conn', self.bounded_connection):
@@ -115,7 +119,7 @@ class MaterialBatchLockPG(unittest.TestCase):
                 self.assertEqual(other.execute('SELECT count(*) AS n FROM patient_record_qa_runs '
                     'WHERE general_run_id=%s', (self.run_id,)).fetchone()['n'], 0)
                 with self.assertRaises(psycopg.errors.LockNotAvailable):
-                    contexts.start_run_context(other, self.run_id, lock=True)
+                    other.execute('SELECT version_id FROM encounter_versions WHERE version_id=%s FOR UPDATE', (self.vid,))
             host.rollback()
         with self.connection() as check:
             self.assertEqual(check.execute('SELECT count(*) AS n FROM patient_record_qa_runs '
@@ -176,7 +180,7 @@ class MaterialBatchLockPG(unittest.TestCase):
 
     def test_external_lock_timeout_is_explained_and_host_transaction_recovers(self):
         with self.connection() as blocker, self.connection() as host:
-            contexts.start_run_context(blocker, self.run_id, lock=True)
+            blocker.execute('SELECT version_id FROM encounter_versions WHERE version_id=%s FOR UPDATE', (self.vid,))
             host.execute("SET LOCAL lock_timeout='5s'")
             before = time.monotonic()
             with self.assertRaisesRegex(RuntimeError, 'PATIENT_RECORD_MATERIAL_LOCK_TIMEOUT'):
@@ -235,7 +239,7 @@ class MaterialBatchLockPG(unittest.TestCase):
     def test_failed_attempt_receipt_writes_rollback_and_cancel_during_backoff(self):
         for cancel in (False, True):
             with self.subTest(cancel=cancel), self.connection() as blocker, self.connection() as host:
-                contexts.start_run_context(blocker, self.run_id, lock=True)
+                blocker.execute('SELECT version_id FROM encounter_versions WHERE version_id=%s FOR UPDATE', (self.vid,))
                 probes, attempts = [], []
                 def cancelled():
                     # Observe attempt failure, then cancel during the backoff.
@@ -289,7 +293,7 @@ class MaterialBatchLockPG(unittest.TestCase):
                         cancelled=lambda: _general_run_cancel_requested(conn, self.run_id),
                         started_at=time.monotonic()-899.8 if scenario=='deadline' else None)[0]
                 with self.connection() as blocker:
-                    contexts.start_run_context(blocker, self.run_id, lock=True)
+                    blocker.execute('SELECT version_id FROM encounter_versions WHERE version_id=%s FOR UPDATE', (self.vid,))
                     if canceller:
                         canceller.start()
                     before = time.monotonic()
