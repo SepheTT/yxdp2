@@ -153,7 +153,7 @@ def validate(decision):
         elif 'state_is' in c:
             ref = c['state_is']
             if ref.split('.')[0] not in inputs or lookup(ref, scope) is None:
-                issue('state_type', owner, f'状态判断“{ref}”必须引用当前范围内的一项原始资料')
+                issue('state_type', owner, f'状态判断“{ref}”必须引用当前范围内的一项原始资料；要表示“有某情况就交人工”，请声明一个是否输入并用比较条件判断它，计算结果未知时平台会自动转人工')
         else:
             left, right = c['left'], c['right']
             ln = lookup(left['ref'], scope) if 'ref' in left else None
