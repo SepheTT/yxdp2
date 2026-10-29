@@ -443,6 +443,19 @@ class PatientRecordResultContracts(unittest.TestCase):
             draft=copy.deepcopy(self.report); draft[target][0][key]=value
             self.assertEqual(self.validate(draft)['status'],'failed')
 
+    def test_legacy_receipt_basis_accepts_section_reads_but_not_foreign_or_unknown_channels(self):
+        def receipt(channel, run_id='run'):
+            return self.registry.mint(document_id='kb', document_name='指南', chunk_id=channel + run_id,
+                page_no=2, excerpt='应核对用药', runtime_owner='tool_runtime', usage='citation',
+                origin_run_id=run_id, channel=channel)
+        self.assertFalse(self.registry.windowed_delivery)
+        for channel in ('search_skill_kb', 'read_skill_kb_section'):
+            ref, reason = gate._basis_ref(self.registry, 'run', {'source_ref': receipt(channel).source_ref})
+            self.assertIsNone(reason, channel); self.assertEqual(ref['excerpt'], '应核对用药')
+        for basis in (receipt('read_skill_kb_section', 'other'), receipt('free_text')):
+            self.assertEqual(gate._basis_ref(self.registry, 'run', {'source_ref': basis.source_ref}),
+                             (None, 'basis_not_returned_this_run'))
+
     def test_unverified_kb_no_kb_and_empty_basis(self):
         for registry in (None, HostReceiptRegistry(request_id='other',run_id='other',scope='skill_kb'),
                          HostReceiptRegistry(request_id='run',run_id='run',scope='system_kb')):
