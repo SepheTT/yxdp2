@@ -122,7 +122,8 @@ def _call(conn, model, context, *, user_id, task, llm_client=None, known_nodes=(
                 # Current author instruction and unchanged, saved author provenance
                 # are both legitimate; arbitrary new author_text is not.
                 author_words = '\n'.join(filter(None, [context.get('author_text', ''),
-                    context.get('author_change_request', ''), *chunks.quotes(context.get('target'), 'author_text')]))
+                    context.get('author_answer', context.get('author_change_request', '')),
+                    *chunks.quotes(context.get('target'), 'author_text')]))
                 chunks.attribute_quotes(parsed['node'], context['standard_text'], author_words,
                                         '改后的引文必须来自本部分标准原文或你的原话')
             if task == 'draft':
@@ -339,6 +340,21 @@ def questions_for(decision, questions, author_text, previous=None):
     # Retire old validator-to-question records. Blocking errors are still visible
     # and enforced by validation/confirmation/publish, not dismissible questions.
     result = [q for q in result if not q['id'].startswith(('validator_', 'boundary_'))]
+    if previous:
+        # Split rows and retired placeholders must not leave dangling question anchors.
+        aliases = {}
+        removed_manual = {n['id'] for n in previous['manual']} - set(lookup)
+        for key in nodes(previous):
+            owner = change_target(key, previous)
+            if key not in lookup and owner != key and owner in lookup:
+                aliases[key] = owner
+        for q in result:
+            old_target = question_target(q, previous)
+            if old_target in aliases or old_target in removed_manual:
+                q['rule_id'] = aliases.get(old_target, 'conclusion')
+                q.pop('path', None)
+            q['related_rule_ids'] = list(dict.fromkeys(aliases.get(t, t) for t in q.get('related_rule_ids', [])
+                                                      if t not in removed_manual))
     for q in result:
         if any(target not in lookup for target in q.get('related_rule_ids', [])):
             raise forms.AuthoringFormError('合并的问题引用了不存在的评分办法')
@@ -604,6 +620,14 @@ def _restore_basis(after, before):
             node.pop('basis', None)
 
 
+def change_target(target_id, decision):
+    # A row cannot split itself while retaining its id; edit its owning table.
+    for key, node in nodes(decision).items():
+        if any(row['id'] == target_id for row in node.get('rows', [])):
+            return key
+    return target_id
+
+
 def proposal(conn, *, form_draft_id, expected_revision, target_id, instruction, user_id, question_id=None,
              is_admin=False, llm_client=None):
     row, form = current(conn, form_draft_id, user_id, expected_revision)
@@ -616,7 +640,11 @@ def proposal(conn, *, form_draft_id, expected_revision, target_id, instruction, 
         raise forms.AuthoringFormError('找不到这个规则问题', 404)
     progress = (row.get('assist_json') or {}).get('decision_draft') or {}
     question = next((q for q in form.questions if q.id == question_id), None)
-    targets = list(dict.fromkeys([target_id, *(question.related_rule_ids if question else [])]))
+    targets = list(dict.fromkeys(change_target(t, before) for t in
+        [target_id, *(question.related_rule_ids if question else [])]))
+    target_id = targets[0]
+    request = (f'问题：{question.question}\n原文：{question.quote or ""}\n作者回答：{instruction}'
+               if question else instruction)
     def change_one(base, target_id):
         part = next((p for p in progress.get('parts', []) if target_id.startswith(p['prefix'])), None)
         old_node = nodes(base)[target_id]
@@ -628,7 +656,7 @@ def proposal(conn, *, form_draft_id, expected_revision, target_id, instruction, 
                 contains_target = (node['id'] == target_id or any(c['id'] == target_id for c in node.get('rows', [])) or
                     any(node['id'] + '.' + c['id'] == target_id for c in node.get('items', [])))
                 belongs = node['id'].startswith(part['prefix'] if part else 'global_')
-                if (part and belongs) or (not part and progress.get('parts') and global_target and belongs) or (not part and contains_target):
+                if (part and belongs) or (not part and global_target and belongs) or (not part and contains_target):
                     scoped[key].append(deepcopy(node))
         if target_id == 'conclusion' or any(r['id'] == target_id for r in base['conclusion']['rows']):
             scoped['conclusion'] = deepcopy(base['conclusion'])
@@ -636,7 +664,7 @@ def proposal(conn, *, form_draft_id, expected_revision, target_id, instruction, 
             q for q in chunks.quotes([scoped, old_node]) if q))
         conn.commit()
         out, _ = _call(conn, ChangeOutput, dict(part_rules=scoped, target=old_node, standard_text=standard, target_id=target_id,
-            author_change_request=instruction, author_text=assistant.assemble_body(form)), user_id=user_id, task='change', llm_client=llm_client, known_nodes=[before])
+            author_change_request=request, author_answer=instruction, author_text=assistant.assemble_body(form)), user_id=user_id, task='change', llm_client=llm_client, known_nodes=[before])
         if not out:
             return dict(status='failed', message='这次没能整理出改法，你写的那句话已保留，请重试')
         from app.schemas.decision_choice import canonical_choices
@@ -647,10 +675,14 @@ def proposal(conn, *, form_draft_id, expected_revision, target_id, instruction, 
             raise forms.AuthoringFormError('助手改动超出了这一部分，请重新说明')
         if part and any(not key.startswith(part['prefix']) for key in chunks.walk_ids(new_node)):
             raise forms.AuthoringFormError('助手改动超出了这一部分，请重新说明')
+        remove_manual = set(out.get('remove_manual', []))
+        if not remove_manual <= {node['id'] for node in scoped['manual']}:
+            raise forms.AuthoringFormError('助手改动超出了这一部分，请重新说明')
         after = deepcopy(base)
         selected = nodes(after)[target_id]
         selected.clear()
         selected.update(deepcopy(new_node))
+        after['manual'] = [node for node in after['manual'] if node['id'] not in remove_manual]
         try:
             after = data(after)
         except ValueError as exc:
@@ -658,6 +690,8 @@ def proposal(conn, *, form_draft_id, expected_revision, target_id, instruction, 
         return after
     after = deepcopy(before)
     for target in targets:
+        if target not in nodes(after):  # A previous change removed this scoped manual placeholder.
+            continue
         after = change_one(after, target)
         if after.get('status') == 'failed':
             return after
@@ -665,14 +699,16 @@ def proposal(conn, *, form_draft_id, expected_revision, target_id, instruction, 
     if question_id:
         # An answer may change rules, never rewrite where an existing rule came from.
         _restore_basis(after, before)
-    if question_id and _executable(after) == _executable(before):
-        updated = [q.model_copy(update=dict(status='answered', answer=instruction)) if q.id == question_id else q for q in form.questions]
-        return dict(status='applied', draft=save(conn, form_draft_id=form_draft_id, expected_revision=expected_revision,
-            decision=form.decision, questions=updated, user_id=user_id, is_admin=is_admin))
+    unchanged = bool(question_id and _executable(after) == _executable(before))
+    if unchanged:
+        after = deepcopy(before)
+    removed = [node['id'] for node in before['manual'] if node['id'] not in nodes(after)]
+    compared = list(dict.fromkeys([*targets, *removed]))
     result = dict(status='done', revision=expected_revision, target_id=target_id, instruction=instruction,
-                  question_id=question_id, decision=after, validation=validate(after),
-                  before=[line for target in targets for line in describe_node(nodes(before)[target], before)],
-                  after=[line for target in targets for line in describe_node(nodes(after)[target], after)], affected_examples=None)
+                  question_id=question_id, unchanged=unchanged, decision=after, validation=validate(after),
+                  before=[line for target in compared for line in describe_node(nodes(before)[target], before)],
+                  after=[line for target in compared if target in nodes(after)
+                         for line in describe_node(nodes(after)[target], after)], affected_examples=None)
     result['assist'] = remember(conn, form_draft_id=form_draft_id, user_id=user_id, revision=expected_revision,
                                 key='decision_proposal', value=result)
     return result
@@ -727,7 +763,8 @@ def answer(conn, *, form_draft_id, question_id, expected_revision, answer, user_
 def save(conn, *, form_draft_id, expected_revision, decision, questions, user_id, is_admin=False):
     row, form = current(conn, form_draft_id, user_id, expected_revision)
     if decision:
-        questions, _ = questions_for(decision, questions, assistant.assemble_body(form))
+        questions, _ = questions_for(decision, questions, assistant.assemble_body(form),
+                                    previous=data(form.decision) if form.decision else None)
     changed = set((row.get('assist_json') or {}).get('decision_edited_ids') or [])
     if decision and form.decision:
         before = nodes(data(form.decision))
@@ -775,7 +812,10 @@ def describe_condition(condition, decision):
     left = operand(condition['left'], condition['right'].get('ref'))
     right = operand(condition['right'], condition['left'].get('ref'))
     if condition['op'] in ('eq', 'ne') and right in ('是', '否'):
-        return left if (condition['op'] == 'eq') == (right == '是') else '不是' + left
+        yes = (condition['op'] == 'eq') == (right == '是')
+        if '是否' in left:
+            return f"{left}：{'是' if yes else '否'}"
+        return left if yes else '不是' + left
     return left + op[condition['op']] + right
 
 

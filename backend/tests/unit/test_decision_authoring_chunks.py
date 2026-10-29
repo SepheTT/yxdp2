@@ -317,6 +317,41 @@ class ChunkDraftTests(unittest.TestCase):
         self.assertNotIn('decision',saved['form'])
         self.assertNotIn('questions',saved['form'])
 
+    def test_boolean_and_choice_availability_conditions_are_rewritten_inside_outline_retry(self):
+        from tests.unit.test_authoring_assist_service import FakeClient
+        for kind,location in (('boolean','manual'),('choice','conclusion')):
+            with self.subTest(kind=kind,location=location):
+                bad=outline()
+                field=dict(id='global_black_box',label='黑框警告',instruction='核对是否有黑框警告',type=kind,basis=dict(quote='甲维度'))
+                literal=True
+                if kind=='choice':
+                    field['options']=[dict(id='global_box_yes',label='是',value=1),dict(id='global_box_no',label='否',value=0)]
+                    literal='global_box_yes'
+                bad['inputs']=[field]
+                condition=dict(all=[dict(state_is='global_black_box',status='value')])
+                row=dict(id='global_manual_black_box',label='黑框警告转人工',when=condition,basis=dict(quote='甲维度'))
+                if location=='manual':
+                    row['reason']='有警告需人工确认';bad['manual']=[row]
+                else:
+                    row['result']='global_no';bad['conclusion']['rows'].insert(0,row);bad['conclusion']['mode']='first_match'
+                good=deepcopy(bad)
+                target=good['manual'][0] if location=='manual' else good['conclusion']['rows'][0]
+                target['when']=dict(op='eq',left=dict(ref='global_black_box'),right=dict(literal=literal))
+                client=FakeClient(deepcopy(bad),deepcopy(bad),good)
+                with self.connection() as conn:
+                    result,error=service._call(conn,OutlineOutput,dict(author_text='用户能力',standard_text=STANDARD),
+                        user_id=self.user,task='outline',llm_client=client)
+                self.assertIsNone(error);self.assertIsNotNone(result);self.assertEqual(len(client.contexts),3)
+                for context in client.contexts[1:]:
+                    self.assertIn('‘黑框警告’有资料就转人工，回答‘否’也会触发；判断是否发生请写 等于 是',context['previous_format_error'])
+                self.assertEqual(chunks.value_condition_errors(result),[])
+                repeated=FakeClient(deepcopy(bad),deepcopy(bad),deepcopy(bad))
+                with self.connection() as conn:
+                    result,error=service._call(conn,OutlineOutput,dict(author_text='用户能力',standard_text=STANDARD),
+                        user_id=self.user,task='outline',llm_client=repeated)
+                self.assertIsNone(result);self.assertEqual(len(repeated.contexts),3)
+                self.assertIsInstance(error,chunks.LocalRuleError)
+
 
 def sum_of_time(r):
     """A sum over a time value is still invalid (yes/no terms now count their weight)."""
@@ -324,6 +359,7 @@ def sum_of_time(r):
     when=dict(id=first['id']+'_time',label='记录时间',instruction='填写记录时间',type='datetime',
               meaning='记录完成时间',precision='minute',basis=first['basis'])
     r['inputs'].append(when);r['subtotal']['terms']=[dict(ref=when['id'])]
+
 
 
 class ChunkContractTests(unittest.TestCase):
@@ -546,3 +582,15 @@ class ChunkContractTests(unittest.TestCase):
                         output_model=model,resolved=SimpleNamespace())
         self.assertEqual(len(sizes),5)
         for size in sizes.values(): self.assertLess(size,30000)
+
+
+    def test_value_condition_guard_only_checks_boolean_choice_manual_and_conclusion(self):
+        out=outline()
+        out['inputs']=[dict(id='global_flag',label='警告',type='boolean'),dict(id='global_number',label='总分',type='number')]
+        out['manual']=[dict(id='global_missing',when=dict(state_is='global_flag',status='absent')),
+                       dict(id='global_present_number',when=dict(state_is='global_number',status='value')),
+                       dict(id='global_positive',when=dict(op='eq',left=dict(ref='global_flag'),right=dict(literal=True)))]
+        self.assertEqual(chunks.value_condition_errors(out),[])
+        out['conclusion']['rows'][0]['when']={'not':dict(state_is='global_flag',status='value')}
+        errors=chunks.value_condition_errors(out)
+        self.assertEqual([e['id'] for e in errors],['global_high'])

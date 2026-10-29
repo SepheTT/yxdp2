@@ -348,6 +348,27 @@ class LocalRuleError(ValueError):
     pass
 
 
+def value_condition_errors(out, global_inputs=()):
+    """Drafting mistake only: availability is not an affirmative answer."""
+    inputs = {n['id']: n for n in [*global_inputs, *out.get('inputs', [])]}
+    def states(condition):
+        if 'state_is' in condition:
+            yield condition
+        for key in ('all', 'any'):
+            for child in condition.get(key, []):
+                yield from states(child)
+        if 'not' in condition:
+            yield from states(condition['not'])
+    errors = []
+    for row in [*out.get('manual', []), *out.get('conclusion', {}).get('rows', [])]:
+        for condition in states(row['when']):
+            node = inputs.get(condition['state_is'])
+            if condition['status'] == 'value' and node and node.get('type') in ('boolean', 'choice'):
+                errors.append(dict(code='state_value', id=row['id'], message=
+                    f"‘{node['label']}’有资料就转人工，回答‘否’也会触发；判断是否发生请写 等于 是"))
+    return errors
+
+
 def local_validation(out, global_inputs=(), *, outline=False):
     """Use the real validator with declared globals as stubs, no other part's rules."""
     from app.services.decision_rules import validate
@@ -372,6 +393,7 @@ def local_validation(out, global_inputs=(), *, outline=False):
         own_ids = set(walk_ids(out)) | {'decision'}
     report = validate(probe)
     errors = [e for e in report['errors'] if e['id'] in own_ids]
+    errors.extend(value_condition_errors(out, global_inputs))
     if outline:
         original = dict(probe, inputs=out['inputs'], calculations=[out['total']])
         static = validate(original)['errors']

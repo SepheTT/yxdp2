@@ -85,3 +85,10 @@ test('negative boolean labels describe absence without double negation or deleti
  assert.equal(conditionText({not:{...c,right:{literal:true}}},r),'不存在“有手术但没有手术知情同意书”的情况');
  assert.equal(conditionText({...c,op:'ne',right:{literal:true}},r),'不存在“有手术但没有手术知情同意书”的情况');
 });
+
+test('boolean labels phrased as a question read as question and answer',()=>{
+ const r=structuredClone(b);r.inputs.push({id:'alt',label:'临床是否有替代治疗药物',type:'boolean'});
+ const c={op:'eq' as const,left:{ref:'alt'},right:{literal:false}};
+ assert.equal(conditionText(c,r),'临床是否有替代治疗药物：否');
+ assert.equal(conditionText({...c,right:{literal:true}},r),'临床是否有替代治疗药物：是');
+});

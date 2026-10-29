@@ -4023,7 +4023,7 @@ export type DecisionDraftProgress = { status: 'running' | 'done' | 'failed'; rev
   outline_detail?: string | null; failed_parts?: { prefix: string; name: string; message: string; detail?: string | null }[];
   source?: 'attachment' | 'library' | 'text'; file_ids?: string[]; text?: string; message?: string; decision?: DecisionRules; questions?: DecisionQuestion[] };
 export type DecisionProposal = { status: 'done' | 'failed'; revision: number; target_id: string; instruction: string; question_id?: string;
-  decision: DecisionRules; before: string[]; after: string[]; affected_examples: number | null; validation: DecisionValidation; message?: string; assist?: AuthoringAssist };
+  unchanged?: boolean; decision: DecisionRules; before: string[]; after: string[]; affected_examples: number | null; validation: DecisionValidation; message?: string; assist?: AuthoringAssist };
 export type DecisionFact = { status: 'value' | 'absent' | 'incomplete' | 'unreadable' | 'conflict'; value?: unknown; sources?: unknown[] };
 export type DecisionCalculation = { conclusion: { id: string; label: string; reasons: string[] }; explanation: string;
   scores: { label: string; value: number | null | unknown[] }[] };
