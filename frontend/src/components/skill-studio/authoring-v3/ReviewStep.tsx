@@ -163,7 +163,8 @@ export function ReviewStep({ draft, form, prepared, assist, dirty, busy, disable
       </div></CardHeader>
       <CardContent className="grid gap-x-8 gap-y-2 text-sm md:grid-cols-2">
         <p><span className="text-muted-foreground">处理什么　</span>{processing?.title}</p>
-        <p><span className="text-muted-foreground">结论有几种　</span>{conclusion?.quote ? `“${conclusion.quote}”` : review ? "描述里没写结论有哪几种" : "助手看完后显示"}</p>
+        <p><span className="text-muted-foreground">结论有几种　</span>{form.decision ? `规则包已定义：${form.decision.conclusion.options.map(o => o.label).join("、")}` : conclusion?.quote ? `“${conclusion.quote}”` : review ? "描述里没写结论有哪几种" : "助手看完后显示"}</p>
+        {form.decision && <p className="md:col-span-2" aria-label="规则包审阅上下文">助手审阅时会一并读取规则包的结论选项、章节与条目、使用者填写项；这些已定义的内容无需重复补写。{assist.review && <span>如仍显示旧审阅建议，可点“让助手再看一遍”更新。</span>}</p>}
         <div className="md:col-span-2"><span className="text-muted-foreground">查哪几方面　</span>
           {!form.checks.trim() ? "描述里没写检查项" : checks ? checks.map(c => c.label).join(" · ")
             : prepared?.checks_status === "failed" && preparedNow ? <span className="text-warning-fg">检查项没整理成，生成时按原文核对</span> : "正在整理检查项…"}
