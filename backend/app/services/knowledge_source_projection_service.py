@@ -1235,6 +1235,7 @@ def project_visible_citations(
 def project_marker_citations(
     registry: HostReceiptRegistry,
     text: Any,
+    *, allowed_source_refs: set[str] | None = None,
 ) -> tuple[str, dict[str, Any], dict[str, Any]]:
     """One-call marker path: final text → (display text, projection, host trace).
 
@@ -1244,6 +1245,12 @@ def project_marker_citations(
     display_text, refs = extract_source_markers(text)
     claims, _ = parse_citation_claims(refs)
     validation = validate_citation_claims(registry, claims)
+    if allowed_source_refs is not None:
+        withheld = [r for r in validation.accepted if r.source_ref not in allowed_source_refs]
+        validation = CitationValidation(
+            accepted=tuple(r for r in validation.accepted if r.source_ref in allowed_source_refs),
+            rejected=(*validation.rejected, *(dict(source_ref=r.source_ref, reason='source_not_actually_sent') for r in withheld)),
+            ignored_model_fields=validation.ignored_model_fields)
     return (
         display_text,
         project_knowledge_grounding(registry, validation),

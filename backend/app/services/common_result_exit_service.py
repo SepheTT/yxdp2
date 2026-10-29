@@ -176,7 +176,7 @@ def _patient_floor(result, version):
 
 
 def submit_result(result, *, version=None, original_input=None, registry=None, refs=None,
-                  sources=None, run_id='', rejected_claims=(), source_required=None, item_accumulator=None, item_stop_reason=None,
+                  sources=None, run_id='', rejected_claims=(), source_required=None, allow_source_markers=False, item_accumulator=None, item_stop_reason=None,
                   check_runner_binding=None, check_runner_object=None, decision_session=None):
     """All early exits pass here before the final decision-bearing seal."""
     from app.services.decision_rules_lifecycle import declaration, version_fingerprint
@@ -193,7 +193,7 @@ def submit_result(result, *, version=None, original_input=None, registry=None, r
             return seal_submission(result, run_id=run_id, version=version, original_input=original_input)
     result = _submit_result(result, version=version, original_input=original_input, registry=registry,
         refs=refs, sources=sources, run_id=run_id, rejected_claims=rejected_claims,
-        source_required=source_required, item_accumulator=item_accumulator, item_stop_reason=item_stop_reason,
+        source_required=source_required, allow_source_markers=allow_source_markers, item_accumulator=item_accumulator, item_stop_reason=item_stop_reason,
         check_runner_binding=check_runner_binding, check_runner_object=check_runner_object)
     if rule is None:
         return result
@@ -208,7 +208,7 @@ def submit_result(result, *, version=None, original_input=None, registry=None, r
 
 
 def _submit_result(result, *, version=None, original_input=None, registry=None, refs=None,
-                  sources=None, run_id='', rejected_claims=(), source_required=None, item_accumulator=None, item_stop_reason=None,
+                  sources=None, run_id='', rejected_claims=(), source_required=None, allow_source_markers=False, item_accumulator=None, item_stop_reason=None,
                   check_runner_binding=None, check_runner_object=None):
     """Submit normal, budget, recovered or failed output before it is published.
 
@@ -318,7 +318,7 @@ def _submit_result(result, *, version=None, original_input=None, registry=None, 
             sources = [s for s in sources if s.get('origin_run_id') == (run_id or getattr(registry, 'run_id', ''))]
         result = apply_evidence_floor(result, version=version, original_input=original_input,
             registry=registry, refs=refs, sources=sources, run_id=run_id,
-            rejected_claims=rejected_claims, source_required=source_required)
+            rejected_claims=rejected_claims, source_required=source_required, allow_source_markers=allow_source_markers)
         obj = result.get('output_object')
         if isinstance(obj, (dict, list)) and not (isinstance(obj, dict) and obj.get('schema_version') == 'evidence_floor/v1'):
             from app.services.evidence_floor_service import delivered_sources

@@ -2416,6 +2416,18 @@ def _uses_inline_result(version_meta: dict[str, Any]) -> bool:
     return completion.get("status") == "valid_v3" and completion.get("kind") == "text"
 
 
+def _ordinary_text_skill_policy(run_ctx, dispatch_ctx):
+    from app.services.structured_table_result_service import table_contract
+    schema = _load_version_meta_object(dispatch_ctx.version_meta, 'output_schema') or {}
+    kind = (schema.get('result_contract') or {}).get('kind')
+    return (not run_ctx.encounter_context
+        and not _is_default_agent_chat_substrate(dispatch_ctx.version_meta)
+        and not table_contract(dispatch_ctx.version_meta)
+        and getattr(dispatch_ctx, 'table_row_accumulator', None) is None
+        and kind in (None, 'text')
+        and (dispatch_ctx.version_meta.get('completion_contract') or {}).get('kind') in (None, 'text'))
+
+
 def _model_tool_payload(runtime_tool_set: RuntimeToolSet, name: str, payload: dict) -> dict:
     """Keep sandbox implementation errors in trace, outside model answer context."""
     spec = runtime_tool_set.spec_table.get(name)
@@ -4220,6 +4232,13 @@ def run_tool_runtime_agent(
                 dispatch_ctx=dispatch_ctx,
                 evidence_convergence=evidence_convergence,
             )
+            dispatch_ctx.ordinary_text_policy = _ordinary_text_skill_policy(run_tool_context, dispatch_ctx)
+            if dispatch_ctx.ordinary_text_policy and dispatch_ctx.knowledge_receipt_registry is not None:
+                from app.services.tool_runtime.general_skill_text import GeneralSkillTextDelivery
+                dispatch_ctx.general_text_delivery = GeneralSkillTextDelivery(
+                    dispatch_ctx.knowledge_receipt_registry, loop_budget, [])
+                # No record-history compactor: ordinary text retains all originals.
+                loop_budget.input_observer = dispatch_ctx.general_text_delivery.input_sent
             counters = dispatch_ctx.counters
             tool_schemas = runtime_tool_set.schemas
             prompt = _build_tool_runtime_prompt(
@@ -5916,6 +5935,8 @@ def run_tool_runtime_agent(
                             ok=bool(tool_payload.get("ok")),
                             preview=result_preview,
                         )
+                    if getattr(dispatch_ctx, 'general_text_delivery', None) is not None:
+                        dispatch_ctx.general_text_delivery.returned(tool_name, tool_payload, tool_args)
                     model_payload = _model_tool_payload(runtime_tool_set, tool_name, tool_payload)
                     if (tool_name == 'append_table_rows' and tool_payload.get('ok')
                             and not (items_contract is not None and items_contract['object_collection'] == 'table_objects')):
@@ -6241,6 +6262,12 @@ def run_tool_runtime_agent(
             from app.services.common_result_exit_service import submit_result
             # Encounter reports already bind each issue to host facts/source receipts.
             # Their rendered prose deliberately omits internal receipt markers.
+            ordinary_sources = None
+            if getattr(dispatch_ctx, 'ordinary_text_policy', False):
+                from app.services.tool_runtime.general_skill_text import actually_sent_sources, normalize_short_source_markers
+                ordinary_sources = actually_sent_sources(dispatch_ctx.knowledge_receipt_registry)
+                output_text, ref_mapping = normalize_short_source_markers(output_text, ordinary_sources)
+            # Normalize once: floor and grounding consume the same marker body.
             floor_result = {"output": output_text, "warnings": []}
             if table_rows is not None:
                 floor_result = close_table(output_text, table_output_stop_reason)
@@ -6253,6 +6280,7 @@ def run_tool_runtime_agent(
                 floor_result = submit_result(floor_result,
                     version=version_meta, decision_session=getattr(dispatch_ctx, 'decision_session', None), original_input=original_input_records,
                     registry=dispatch_ctx.knowledge_receipt_registry, run_id=run_id,
+                    sources=ordinary_sources, allow_source_markers=ordinary_sources is not None,
                     source_required=(False if _is_default_agent_chat_substrate(version_meta) or sandbox_available
                         else True if bound_files or 'search_skill_kb' in _tool_names_from_schemas(tool_schemas)
                         else None))
@@ -6337,7 +6365,13 @@ def run_tool_runtime_agent(
                 display_text, generic_grounding, generic_trace = project_marker_citations(
                     registry,
                     output_text,
+                    allowed_source_refs=({s['source_ref'] for s in ordinary_sources}
+                        if ordinary_sources is not None else None),
                 )
+                if ordinary_sources is not None:
+                    delivery = getattr(dispatch_ctx, 'general_text_delivery', None)
+                    generic_trace.update(short_source_ref_mapping=ref_mapping,
+                        delivery_events=delivery.steps if delivery is not None else [])
                 output_text = display_text
                 kb_audit_outcome = audit_kb_citations(output_text, dispatch_ctx.kb_search_audit,
                     registry=dispatch_ctx.knowledge_receipt_registry, records=original_input_records)
