@@ -2085,16 +2085,31 @@ test("sections offer show-all by default and the same visibility choice; changin
   assert.equal(calls.filter(c => c.name === "confirm-shape").at(-1)!.args[2].show, "problems_only");
 });
 
-test('a rules draft renames step ③ and keeps the complete result-shape editor in its own tab', async () => {
+test('a rules draft reviews package context and confirms its readonly result layout without a prose proposal', async () => {
   stored=draft(shaped({...emptyForm,name:'本院评分',output:'报告'}));
-  (stored.form as AbilityAuthoringFormInput).decision={schema_version:'decision/v1',title:'本院规则',inputs:[{id:'score',label:'总分',type:'number'}],calculations:[],checks:[],manual:[],
+  (stored.form as AbilityAuthoringFormInput).decision={schema_version:'decision/v1',title:'本院规则',inputs:[{id:'score',label:'总分',type:'number',source:'user_field'}],calculations:[{id:'subtotal',label:'某章小计',group:'某章',op:'sum',terms:[{ref:'score'}],max:100}],checks:[],manual:[],
     conclusion:{label:'建议',options:[{id:'yes',label:'通过'}],mode:'disjoint',unmatched:'manual',rows:[{id:'r',label:'达到70分',when:{op:'gte',left:{ref:'score'},right:{literal:70}},result:'yes'}]}};
   stored.decision_validation={valid:true,errors:[],hints:[]};stored.decision_hash='a'.repeat(64);
-  await mount(true);fireEvent.click(screen.getByRole('button',{name:/③ 确认规则和结果样子/}));await settle();
+  stored.assist={shape_proposal:{revision:0,at:'earlier',result:{status:'done',shape:shape(),notes:[],suggestions:['作者没写推荐建议的固定选项，也没说按哪些维度逐项给分']}}} as any;
+  await mount(true);
+  assert.ok(screen.getByText('规则包已定义：通过'));
+  assert.match(screen.getByLabelText('规则包审阅上下文').textContent,/章节与条目、使用者填写项/);
+  assert.deepEqual(calls.filter(c=>c.name==='review').map(c=>c.args),[['draft-one',0]]);
+  fireEvent.click(screen.getByRole('button',{name:/③ 确认规则和结果样子/}));await settle();
   assert.ok(screen.getByRole('tab',{name:'评分规则'}));assert.ok(screen.getByRole('tab',{name:'结果样子'}));
   assert.ok(screen.getByRole('button',{name:'确认，下一步：试跑与发布'}));
-  fireEvent.click(screen.getByRole('tab',{name:'结果样子'}));await settle();
-  assert.ok(within(screen.getByTestId('shape-confirm')).getByText('结果样子已确认。改动后要重新确认。'));
+  fireEvent.mouseDown(screen.getByRole('tab',{name:'结果样子'}),{button:0,ctrlKey:false});await settle();
+  const card=within(screen.getByTestId('shape-confirm'));
+  assert.match(card.getByLabelText('规则包结果样子').textContent,/结论选项：通过.*某章小计（满分 100）/);
+  assert.equal(card.queryByText(/作者没写推荐建议/),null);
+  assert.equal(card.queryByRole('textbox'),null);
+  assert.equal(card.queryByRole('button',{name:'按描述排结果样子'}),null);
+  assert.equal(calls.some(c=>c.name==='propose'),false);
+  fireEvent.click(card.getByRole('button',{name:'样子对了，确认'}));await settle();
+  assert.equal(calls.filter(c=>c.name==='confirm-shape').length,1);
+  assert.deepEqual(calls.find(c=>c.name==='confirm-shape')!.args[2].sections.map((s:any)=>s.title),['结论','各章小计与总分','转人工原因与出处','计算明细']);
+  fireEvent.mouseDown(screen.getByRole('tab',{name:'结果样子'}),{button:0,ctrlKey:false});await settle();
+  assert.ok(within(screen.getByTestId('shape-confirm')).getByText('结果样子已确认。'));
 });
 
 

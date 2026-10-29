@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {readFileSync} from 'node:fs';
-import {conditionText,operandText,calculationText,conclusionRuleText,missingText,inputDependencies,findRule,replaceRule,ruleNodes,ruleSummary,rowConditionText,authorSentence,inputValueText,simpleSumMaximum} from './presentation';
+import {conditionText,operandText,calculationText,conclusionRuleText,missingText,inputDependencies,findRule,replaceRule,ruleNodes,ruleSummary,rowConditionText,authorSentence,inputValueText,simpleSumMaximum,resultScoreNodes,calculationReferences} from './presentation';
 import type {DecisionRules as AuthorRules} from '@/lib/api';
 const a=JSON.parse(readFileSync('../backend/tests/fixtures/decision_rules/a_drug_selection.json','utf8')) as AuthorRules;
 const b=JSON.parse(readFileSync('../backend/tests/fixtures/decision_rules/b_record_quality.json','utf8')) as AuthorRules;
@@ -101,4 +101,27 @@ test('chapter maximum follows nested sums and score references',()=>{
    {id:'sub',label:'小计',op:'sum',terms:[{ref:'chem'},{ref:'tcm'},{ref:'pick'}],max:10}],
   checks:[],manual:[],conclusion:{label:'结论',options:[],rows:[],mode:'first_match'}} as any;
  assert.equal(simpleSumMaximum(r.calculations[4],r),5+4+5);
+});
+
+
+test('summary selection uses bounds, direct conclusion/total refs and terminal chapter sums without label heuristics',()=>{
+  const r=structuredClone(a);
+  r.calculations=[
+    {id:'x',label:'总分（只是中间节点的名字）',op:'sum',terms:[],group:'G'},
+    {id:'y',label:'二选一',op:'select',rows:[{id:'row',label:'采用',value:{ref:'x'}}],group:'G'},
+    {id:'z',label:'任意章节名',op:'sum',terms:[{ref:'y'}],group:'G'},
+    {id:'cap',label:'带满分',op:'ratio',numerator:{literal:1},denominator:{literal:1},max:0},
+    {id:'direct',label:'结论直接使用',op:'select',rows:[]},
+    {id:'t',label:'任意总和名',op:'sum',terms:[{ref:'z'}]},
+    {id:'orphan',label:'无界孤立比例',op:'ratio',numerator:{literal:1},denominator:{literal:1},basis:{author_text:'"ref":"t"'}},
+  ];
+  r.conclusion.rows=[{id:'c',label:'结果',when:{all:[{op:'gte',left:{ref:'t'},right:{literal:0}},{state_is:'direct',status:'value'}]},result:'strong'}];
+  const nodes=resultScoreNodes(r);
+  assert.deepEqual(nodes.summary.map(n=>n.id),['z','cap','direct','t']);
+  assert.deepEqual(nodes.totals.map(n=>n.id),['t']);
+  assert.deepEqual(nodes.details.map(n=>n.id),['x','y','orphan']);
+  // A chapter sum without an explicit maximum or a conclusion reference is still a subtotal.
+  r.conclusion.rows=[];r.calculations=r.calculations.filter(n=>n.id!=='t');
+  assert.ok(resultScoreNodes(r).summary.some(n=>n.id==='z'));
+  assert.deepEqual(calculationReferences({basis:{quote:'"ref":"invented"'},when:{op:'eq',left:{ref:'direct'},right:{literal:{ref:'not_a_reference'}}}}),['direct']);
 });

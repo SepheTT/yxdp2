@@ -40,7 +40,7 @@ test('certain result, concrete reason, missing-data notice and clickable source 
   assert.ok(screen.getByRole('heading',{name:'弱推荐'}));assert.match(screen.getByLabelText('本次评价结论').textContent,/总分 62分/);
   assert.match(screen.getByLabelText('本次评价结论').textContent,/本次未找到依据.*按评分标准/);
   fireEvent.click(screen.getAllByRole('button',{name:'说明书 第6页'})[0]);assert.ok(within(screen.getByRole('complementary',{name:'出处'})).getByText('合成临床试验原文'));
-  assert.equal((screen.getByText('怎么算的').closest('details') as HTMLDetailsElement).open,false);
+  assert.equal((screen.getByText('计算明细').closest('details') as HTMLDetailsElement).open,false);
   assert.equal((screen.getByText('补充评价说明（不参与评分）').closest('details') as HTMLDetailsElement).open,false);
 });
 test('manual result never wears a definite grade; confirmed part and missing item stay visible',()=>{
@@ -108,11 +108,11 @@ test('ratio scores show saved actual operands, clipping and both cited inputs',(
   d.source_catalog={low:[{document_name:'最低费用原文',excerpt:'同周期费用200元'}],drug:[{document_name:'评价费用原文',excerpt:'同周期费用100元'}]};
   render(<DecisionResultView decision={d}/>);
   assert.ok(screen.getByText('3 / 3'));
-  const how=screen.getByText('怎么算的').closest('details');fireEvent.click(how.querySelector('summary'));
+  const how=screen.getByText('计算明细').closest('details');fireEvent.click(how.querySelector('summary'));
   assert.match(how.textContent,/最低治疗费用 ÷ 评价药品治疗费用 × 3，最高 3 分/);
   assert.match(how.textContent,/本次代入：200 ÷ 100 × 3；计算值 6；截取后 3；最终 3 分/);
-  fireEvent.click(screen.getByRole('button',{name:'最低费用原文'}));assert.ok(within(screen.getByRole('complementary',{name:'出处'})).getByText('同周期费用200元'));
-  fireEvent.click(screen.getByRole('button',{name:'评价费用原文'}));assert.ok(within(screen.getByRole('complementary',{name:'出处'})).getByText('同周期费用100元'));
+  fireEvent.click(within(screen.getByRole('table',{name:'各章小计与总分'})).getByRole('button',{name:'最低费用原文'}));assert.ok(within(screen.getByRole('complementary',{name:'出处'})).getByText('同周期费用200元'));
+  fireEvent.click(within(screen.getByRole('table',{name:'各章小计与总分'})).getByRole('button',{name:'评价费用原文'}));assert.ok(within(screen.getByRole('complementary',{name:'出处'})).getByText('同周期费用100元'));
 });
 test('ratio unknown reasons appear in how-it-was-calculated without a fabricated score',()=>{
   const r=require('../../../../backend/tests/fixtures/decision_rules/economy_ratio.json') as DecisionRules;
@@ -121,7 +121,7 @@ test('ratio unknown reasons appear in how-it-was-calculated without a fabricated
   d.trace=[{step:'ratio',id:'economy_score',numerator:100,denominator:0,scale:3,raw_result:null,clipped_result:null,result:null,reasons:['经济性得分：分母为 0']}];
   render(<DecisionResultView decision={d}/>);
   assert.ok(screen.getByText('待人工判断 / 3'));
-  const how=screen.getByText('怎么算的').closest('details');assert.match(how.textContent,/100 ÷ 0 × 3.*最终 待人工判断 分.*分母为 0/);
+  const how=screen.getByText('计算明细').closest('details');assert.match(how.textContent,/100 ÷ 0 × 3.*最终 待人工判断 分.*分母为 0/);
 });
 
 
@@ -130,10 +130,43 @@ test('how-it-was-calculated shows the saved selected branch and score including 
   const d=decision(r);d.calculations={route_score:4,total:11};
   d.trace=[{step:'selected',node_id:'route_score',id:'route_score',row_id:'iv_row',selected_ref:'iv_score',result:4,reasons:[]}];
   const mounted=render(<DecisionResultView decision={d}/>);
-  const how=screen.getByText('怎么算的').closest('details');
+  const how=screen.getByText('计算明细').closest('details');
   assert.match(how.textContent,/本次：使用途径为静脉时，取 药剂学与使用方法\(静脉\)得分；取到 4 分/);
   assert.doesNotMatch(how.textContent,/\[object Object\]|NaN/);
   mounted.unmount();d.calculations={route_score:null,total:null};d.trace[0]={...d.trace[0],result:null,reasons:['静脉组资料不足']};
   render(<DecisionResultView decision={d}/>);
-  assert.match(screen.getByText('怎么算的').closest('details').textContent,/取到 待人工判断 分；静脉组资料不足/);
+  assert.match(screen.getByText('计算明细').closest('details').textContent,/取到 待人工判断 分；静脉组资料不足/);
+});
+
+
+test('only structural summaries stay expanded; intermediate reasons and sources remain accessible',()=>{
+  const r=structuredClone(a);
+  r.calculations=[
+    {id:'raw',label:'费用原式',op:'ratio',numerator:{ref:'efficacy'},denominator:{literal:1},group:'费用章'},
+    {id:'effective',label:'有效比例',op:'select',rows:[{id:'take',label:'采用',value:{ref:'raw'}}],group:'费用章'},
+    {id:'subtotal',label:'费用章小计',op:'sum',terms:[{ref:'effective'}],group:'费用章'},
+    {id:'bounded',label:'有标称满分的项目',op:'select',rows:[],max:5},
+    {id:'total',label:'总分',op:'sum',terms:[{ref:'subtotal'}]},
+  ];
+  const d=decision(r);d.calculations={raw:null,effective:null,subtotal:null,bounded:3,total:null};
+  d.conclusion={id:'manual',label:'待人工判断',reasons:['费用需核对']};
+  d.calculation_details={raw:{status:'unknown',reasons:['费用原文存在冲突']}};
+  render(<DecisionResultView decision={d}/>);
+  const table=screen.getByRole('table',{name:'各章小计与总分'});
+  assert.ok(within(table).getByText('费用章小计'));assert.ok(within(table).getByText('总分'));
+  assert.ok(within(table).getByText('有标称满分的项目'));
+  assert.equal(within(table).queryByText('费用原式'),null);assert.equal(within(table).queryByText('有效比例'),null);
+  const details=screen.getByText('计算明细').closest('details');assert.equal(details.open,false);
+  assert.match(details.textContent,/费用原式.*有效比例/);
+  const warning=screen.getByRole('region',{name:'计算待人工原因'});
+  assert.match(warning.textContent,/费用原文存在冲突/);assert.equal(warning.closest('details'),null);
+  fireEvent.click(within(warning).getByRole('button',{name:'说明书 第6页'}));
+  assert.ok(within(screen.getByRole('complementary',{name:'出处'})).getByText('合成临床试验原文'));
+  fireEvent.click(details.querySelector('summary'));assert.equal(details.open,true);
+});
+
+test('batch detail uses the same collapsed calculation view',async()=>{
+  await act(async()=>render(<DecisionBatchResults runId="batch"/>));
+  await act(async()=>fireEvent.click(screen.getByRole('button',{name:'住院号 0418'})));
+  assert.equal(screen.getByText('计算明细').closest('details').open,false);
 });

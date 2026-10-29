@@ -327,6 +327,7 @@ function FormEntryPage() {
       <div hidden={hasRules && shapeTab!=='shape'} className="space-y-4">
       {materialsCard({ note: materialCopy.shape, buttons: ["output_sample", "template"], onlyButtons: true })}
       <ShapeConfirm key={state.draft?.form_draft_id || "new"} formDraftId={state.draft?.form_draft_id || null} revision={state.draft?.revision || 0}
+        decision={"decision" in form ? form.decision : undefined}
         dirty={dirty} disabled={busy || disabled} saved={"author_shape" in form ? form.author_shape : undefined} confirmed={shapeConfirmed}
         batchCapable={abilityProcessing === "table" || abilityProcessing === "encounter"}
         reportRequirement={"batch_report" in form ? form.batch_report?.requirement || "" : ""}

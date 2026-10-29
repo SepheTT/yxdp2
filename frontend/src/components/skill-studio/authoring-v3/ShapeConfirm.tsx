@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ComponentProps } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { confirmAuthoringShape, proposeAuthoringShape, type AuthorShapeValue, type AuthoringAssist, type AuthoringFormDraft, type ShapeProposal } from "@/lib/api";
+import { confirmAuthoringShape, proposeAuthoringShape, type AuthorShapeValue, type AuthoringAssist, type AuthoringFormDraft, type ShapeProposal, type DecisionRules } from "@/lib/api";
+import { resultScoreNodes } from "@/components/decision-rules/presentation";
 import { formError } from "./use-authoring-form";
 
 type Field = AuthorShapeValue["fields"][number] & { allow_empty?: boolean };
@@ -26,7 +27,7 @@ const sameShape = (a?: AuthorShapeValue | null, b?: AuthorShapeValue | null) =>
   JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
 /** Step ③: the result's look, drafted from the description; the author edits and confirms it. */
-export function ShapeConfirm({ formDraftId, revision, dirty, disabled, saved, confirmed, document, batchCapable, reportRequirement, onReportRequirement, proposal, onProposal, onSave, onConfirmed }: {
+function DescriptionShapeConfirm({ formDraftId, revision, dirty, disabled, saved, confirmed, document, batchCapable, reportRequirement, onReportRequirement, proposal, onProposal, onSave, onConfirmed }: {
   formDraftId: string | null; revision: number; dirty: boolean; disabled: boolean;
   batchCapable?: boolean; reportRequirement?: string; onReportRequirement?: (value: string) => void;
   saved: AuthorShapeValue | undefined; confirmed: boolean; document: boolean;
@@ -188,5 +189,51 @@ export function ShapeConfirm({ formDraftId, revision, dirty, disabled, saved, co
         : <Button disabled={disabled || !!busy || (!formDraftId && !dirty)} onClick={() => void confirm()}>{busy === "confirm" ? "正在确认…" : "样子对了，确认"}</Button>}
       {!isConfirmed && saved && confirmed ? <p className="text-xs text-warning-fg">样子改过了，确认后才生效。</p> : null}
     </div> : null}
+  </CardContent></Card>;
+}
+
+type ShapeProps = ComponentProps<typeof DescriptionShapeConfirm> & { decision?: DecisionRules | null };
+
+export function ShapeConfirm(props: ShapeProps) {
+  return props.decision ? <RuleShapeConfirm {...props} decision={props.decision} /> : <DescriptionShapeConfirm {...props} />;
+}
+
+/** The decision result component owns these sections. Never propose a second layout from prose.
+ * Keep the normal shape confirmation contract; rule/option content stays in decision/v1, so its
+ * unrestricted labels and option counts do not have to fit the generic shape editor's limits.
+ */
+function RuleShapeConfirm({ decision, formDraftId, revision, dirty, disabled, saved, confirmed, batchCapable, reportRequirement, onReportRequirement, onSave, onConfirmed }: ShapeProps & { decision: DecisionRules }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const shape: AuthorShapeValue & { version: 1 } = { version: 1, kind: "sections", show: "all", conclusion: null, fields: [],
+    sections: ["结论", "各章小计与总分", "转人工原因与出处", "计算明细"].map((title, i) => ({ key: `decision_${i}`, title, cited: true })) };
+  const nodes = resultScoreNodes(decision).summary;
+  const isConfirmed = confirmed && !!saved && saved.kind === shape.kind && saved.show === shape.show &&
+    saved.conclusion === null && saved.fields.length === 0 && saved.sections.length === shape.sections.length &&
+    saved.sections.every((s, i) => s.key === shape.sections[i].key && s.title === shape.sections[i].title && s.cited === shape.sections[i].cited);
+  async function confirm() {
+    if (busy) return;
+    setBusy(true); setError(null);
+    try {
+      const draft = dirty ? await onSave() : undefined;
+      if (dirty && !draft) return;
+      const id = draft?.form_draft_id || formDraftId;
+      if (id) await onConfirmed(await confirmAuthoringShape(id, draft?.revision ?? revision, shape));
+    } catch (err) { setError(formError(err)); }
+    finally { setBusy(false); }
+  }
+  return <Card data-testid="shape-confirm"><CardHeader><CardTitle className="text-base">确认结果样子</CardTitle>
+    <p className="text-sm text-muted-foreground">结果样子由规则包决定。以下内容只读；要改结论选项或评分项，请到“评分规则”修改，再确认规则。</p>
+  </CardHeader><CardContent className="space-y-4 text-sm">
+    <section aria-label="规则包结果样子" className="space-y-3">
+      <h3 className="font-medium">{decision.conclusion.label}</h3>
+      <p>结论选项：{decision.conclusion.options.map(o => o.label).join("、")}；资料不足或需人工处理时显示“待人工判断”。</p>
+      <p>各章小计与总分：{nodes.length ? nodes.map(n => `${n.label}${n.max != null ? `（满分 ${n.max}）` : ""}`).join("；") : "规则包未定义评分小计，按规则显示结论和检查问题。"}</p>
+      <p>默认展示各章小计、总分与结论；其余中间计算放在默认收起的“计算明细”。转人工原因与出处入口保持可见。</p>
+    </section>
+    {batchCapable && <section className="space-y-2"><label htmlFor="rule-batch-report">批量跑完后的汇总报告要求（可不填，不填就出默认汇总）</label>
+      <Textarea id="rule-batch-report" value={reportRequirement || ""} disabled={disabled} onChange={e => onReportRequirement?.(e.target.value)} /></section>}
+    {error && <p role="alert">{error}</p>}
+    {isConfirmed ? <p role="status">结果样子已确认。</p> : <Button disabled={disabled || busy || (!formDraftId && !dirty)} onClick={() => void confirm()}>{busy ? "正在确认…" : "样子对了，确认"}</Button>}
   </CardContent></Card>;
 }
