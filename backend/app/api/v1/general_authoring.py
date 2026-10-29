@@ -267,12 +267,12 @@ def shape_confirm_endpoint(form_draft_id: UUID, payload: ShapeConfirmRequest, co
 
 
 from app.schemas.authoring_form import SaveDecisionRequest, AnswerDecisionQuestionRequest, ConfirmDecisionRequest
-from app.schemas.decision_authoring import RevisionRequest, DraftRequest, ChangeRequest, AnswerRequest, CalculateRequest
+from app.schemas.decision_authoring import RevisionRequest, IdentifyRequest, DraftRequest, ChangeRequest, AnswerRequest, CalculateRequest
 from app.services import decision_authoring_service as decision_assist
 
 
 @router.post('/forms/{form_draft_id}/decision/identify')
-def identify_decision_endpoint(form_draft_id: UUID, payload: RevisionRequest, conn=Depends(get_db),
+def identify_decision_endpoint(form_draft_id: UUID, payload: IdentifyRequest, conn=Depends(get_db),
                                current_user: CurrentUser = Depends(require_role('member'))):
     return _form_call(decision_assist.identify, conn, current_user, form_draft_id=str(form_draft_id),
                       **payload.model_dump(), is_admin=current_user.role == 'admin')

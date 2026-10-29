@@ -67,6 +67,22 @@ class DecisionAuthoringTests(unittest.TestCase):
                 llm_client=FakeClient(dict(has_fixed_rules=False,reason='只是归纳材料',source_file_ids=[])))
             self.assertFalse(result['has_fixed_rules'])
 
+    def test_identify_not_needed_records_author_choice_without_model_on_this_revision(self):
+        created=self.create();client=FakeClient(dict(has_fixed_rules=True,reason='结论三选一',source_file_ids=[]))
+        with self.connection() as conn:
+            result=service.identify(conn,form_draft_id=created['form_draft_id'],expected_revision=0,user_id=self.user,
+                llm_client=client,not_needed=True)
+            self.assertEqual(client.contexts,[])
+            self.assertFalse(result['has_fixed_rules'])
+            self.assertTrue(result['author_declined'])
+            stored=forms.get_form(conn,form_draft_id=created['form_draft_id'],user_id=self.user)
+            self.assertEqual(stored['revision'],0)
+            self.assertEqual(stored['assist']['decision_identification']['revision'],0)
+            self.assertTrue(stored['assist']['decision_identification']['author_declined'])
+            with self.assertRaises(forms.AuthoringFormError) as error:
+                service.identify(conn,form_draft_id=created['form_draft_id'],expected_revision=1,user_id=self.user,not_needed=True)
+            self.assertEqual(error.exception.status_code,409)
+
     def test_cancel_proposal_persists_without_changing_rules_and_checks_revision(self):
         saved=self.draft()['draft'];node=deepcopy(saved['form']['decision']['inputs'][0]);node['instruction']='只填核对过的分值'
         with self.connection() as conn:
@@ -327,6 +343,9 @@ class DecisionAuthoringTests(unittest.TestCase):
              patch.object(service.assistant,'match_documents',return_value=[]):
             response=client.post(url+'/identify',json=dict(expected_revision=0))
             self.assertEqual(response.status_code,200,response.text)
+        response=client.post(url+'/identify',json=dict(expected_revision=0,not_needed=True))
+        self.assertEqual(response.status_code,200,response.text)
+        self.assertTrue(response.json()['data']['author_declined'])
         with patch.object(service, '_submit_draft') as submit:
             response=client.post(url+'/draft',json=dict(expected_revision=0,source='text',text=STANDARD))
             self.assertEqual(response.status_code,200,response.text)

@@ -50,10 +50,10 @@ export function DecisionSource({draft, form, assist, dirty, disabled, names, onA
     return ()=>{stopped=true;};
   },[fileKey,identity]); // eslint-disable-line react-hooks/exhaustive-deps
   function fileName(id:string) {return selectedNames[id] || names[id] || identify?.sources?.find(s=>s.file_id===id)?.name || '标准文件名暂未读到';}
-  async function check() {
+  async function check(notNeeded=false) {
     if(!draft || dirty || disabled || checking)return;
-    const at=identity;setChecking(true);
-    try { const result=await identifyDecisionRules(draft.form_draft_id,draft.revision);
+    const at=identity;setChecking(true);setError('');
+    try { const result=await identifyDecisionRules(draft.form_draft_id,draft.revision,notNeeded);
       if(liveIdentity.current===at && result.assist)onAssist(result.assist);
     } catch(reason) { if(liveIdentity.current===at)setError(formError(reason)); }
     finally {setChecking(false);}
@@ -88,6 +88,8 @@ export function DecisionSource({draft, form, assist, dirty, disabled, names, onA
     finally{setBusy(false);}
   }
   if(!form.decision && !(identify?.has_fixed_rules && identify.revision===draft?.revision) && !running && prior?.revision!==draft?.revision) {
+    if(identify?.author_declined && identify.revision===draft?.revision && !error)return <p role="status" className="text-sm">{identify.reason}
+      <Button variant="ghost" disabled={checking || disabled || dirty} onClick={()=>void check()}>请助手重新识别</Button></p>;
     return identify?.status==='failed' || error ? <p role="status" className="text-sm">{error || identify?.message}
       <Button variant="ghost" disabled={checking || disabled || dirty} onClick={()=>void check()}>重新核对</Button></p> : null;
   }
@@ -129,6 +131,8 @@ export function DecisionSource({draft, form, assist, dirty, disabled, names, onA
         </fieldset>
         {source==='later' ? <p role="status" className="text-sm">需求已保存为草稿。准备好标准后回来继续，助手不会代写本院口径。</p> :
           <Button disabled={disabled || dirty || busy || running || !source || (source==='text'?!text.trim():!fileIds.length)} onClick={()=>requestStart()}>{busy || running?'正在整理评分规则…':'整理评分规则'}</Button>}
+        {!form.decision && <div className="space-y-1 border-t pt-3 text-sm"><p>助手判断不对？要判断的条件每次随输入变化时，用不上规则表。</p>
+          <Button variant="outline" disabled={locked || checking} onClick={()=>void check(true)}>这个技能不需要规则表（按我的描述判断）</Button></div>}
       </>}
       {(busy || running) && <p role="status" className="text-sm">{prior?.stage==='parts' ?
         `正在整理第 ${prior.current_index || (prior.done || 0)+1}/${prior.total} 部分：${prior.current_part || '准备中'}（已完成 ${prior.done || 0} 部分）` :
