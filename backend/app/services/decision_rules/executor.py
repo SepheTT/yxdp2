@@ -228,8 +228,12 @@ class _Engine:
         if len(matches) != 1:
             return unknown('没有符合的标准，待人工判断' if not matches else '同时符合多条互斥标准，待人工判断')
         row = matches[0]
-        self.log('selected', id=table.get('id', 'conclusion'), row_id=row['id'], result=row[value_key])
-        return Cell(Decimal(str(row[value_key])) if value_key == 'value' else row[value_key])
+        value = row[value_key]
+        result = self.ref(value['ref']) if isinstance(value, dict) else Cell(Decimal(str(value)) if value_key == 'value' else value)
+        self.log('selected', id=table.get('id', 'conclusion'), row_id=row['id'],
+                 **({'selected_ref': value['ref']} if isinstance(value, dict) else {}),
+                 result=result.value, reasons=list(result.reasons))
+        return result
 
     def events(self, each):
         cell = self.values[each]

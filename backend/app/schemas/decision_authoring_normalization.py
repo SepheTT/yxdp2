@@ -39,6 +39,8 @@ def drafting_json_schema(schema):
         for name in ('numerator', 'denominator'):
             operand = definitions['Ratio']['properties'][name]
             operand['anyOf'].extend([{'type': 'string', 'minLength': 1}, {'type': 'number'}])
+    if 'SelectRow' in definitions:
+        definitions['SelectRow']['properties']['value']['anyOf'].append({'type': 'string', 'minLength': 1, 'description': '已声明的数值节点 id 或选择题 id.value'})
     # Conditions occur in rows, checks, event filters and recursively in all/any/not.
     compact_compare = {'type': 'array', 'minItems': 3, 'maxItems': 3,
                        'prefixItems': [{'type': 'string', 'minLength': 1},
@@ -55,13 +57,27 @@ def drafting_json_schema(schema):
     return schema
 
 
-def normalize_output(value):
+def normalize_output(value, known_nodes=()):
     """Expand compact proposals and unambiguous aliases in rule-bearing positions.
 
     Never recurse into JSON literals, option values, quotes or question text.
     Conflicting left/ref, unknown keys and missing business rules stay invalid.
     """
     value = deepcopy(value)
+    declared = set()
+    def declarations(node):
+        if isinstance(node, dict):
+            if isinstance(node.get('id'), str) and ('op' in node or 'type' in node):
+                declared.add(node['id'])
+                if node.get('type') == 'choice':
+                    declared.add(node['id'] + '.value')
+            for key in ('inputs', 'calculations', 'node', 'decision', 'subtotal', 'total'):
+                child = node.get(key)
+                for item in child if isinstance(child, list) else [child]:
+                    declarations(item)
+    declarations(value)
+    for node in known_nodes:
+        declarations(node)
 
     def condition(node):
         if (isinstance(node, list) and len(node) == 3 and isinstance(node[0], str)
@@ -119,6 +135,8 @@ def normalize_output(value):
                     node[key] = dict(ref=operand)
                 elif type(operand) in (int, float):
                     node[key] = dict(literal=operand)
+        if 'when' in node and isinstance(node.get('value'), str) and node['value'] in declared:
+            node['value'] = dict(ref=node['value'])
         # A conclusion has no id in decision/v1. Its reserved owning id is global_conclusion.
         conclusion = conclusion or ('options' in node and 'rows' in node and 'type' not in node and 'op' not in node)
         owner = 'global_conclusion' if conclusion else node.get('id')

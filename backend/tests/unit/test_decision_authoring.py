@@ -67,6 +67,36 @@ class DecisionAuthoringTests(unittest.TestCase):
                 llm_client=FakeClient(dict(has_fixed_rules=False,reason='只是归纳材料',source_file_ids=[])))
             self.assertFalse(result['has_fixed_rules'])
 
+    def test_cancel_proposal_persists_without_changing_rules_and_checks_revision(self):
+        saved=self.draft()['draft'];node=deepcopy(saved['form']['decision']['inputs'][0]);node['instruction']='只填核对过的分值'
+        with self.connection() as conn:
+            service.proposal(conn,form_draft_id=saved['form_draft_id'],expected_revision=1,target_id='score',
+                instruction='只填核对过的分值',user_id=self.user,llm_client=FakeClient(dict(node=node)))
+            with self.assertRaises(forms.AuthoringFormError) as error:
+                service.cancel_proposal(conn,form_draft_id=saved['form_draft_id'],expected_revision=0,user_id=self.user)
+            self.assertEqual(error.exception.status_code,409)
+            conn.rollback()
+            self.assertIn('decision_proposal',forms.get_form(conn,form_draft_id=saved['form_draft_id'],user_id=self.user)['assist'])
+            result=service.cancel_proposal(conn,form_draft_id=saved['form_draft_id'],expected_revision=1,user_id=self.user)
+            self.assertEqual(result['revision'],1);self.assertNotIn('decision_proposal',result['assist'])
+            self.assertEqual(result['form']['decision'],saved['form']['decision'])
+        with self.connection() as conn:
+            reread=forms.get_form(conn,form_draft_id=saved['form_draft_id'],user_id=self.user)
+            self.assertNotIn('decision_proposal',reread['assist'])
+
+    def test_applied_answer_clears_old_proposal_and_returns_fresh_question_counts(self):
+        saved=self.draft()['draft']
+        with self.connection() as conn:
+            service.remember(conn,form_draft_id=saved['form_draft_id'],user_id=self.user,revision=1,
+                key='decision_proposal',value=dict(revision=1,instruction='旧建议'))
+            q=next(q for q in saved['form']['questions'] if q['id']=='missing_global_policy')
+            result=service.answer(conn,form_draft_id=saved['form_draft_id'],expected_revision=1,question_id=q['id'],
+                answer='待人工判断',user_id=self.user)
+            self.assertEqual(result['status'],'applied');self.assertEqual(result['draft']['revision'],2)
+            self.assertEqual(next(q for q in result['draft']['form']['questions'] if q['id']=='missing_global_policy')['status'],'answered')
+            self.assertNotIn('decision_proposal',result['draft']['assist'])
+            self.assertNotIn('decision_proposal',forms.get_form(conn,form_draft_id=saved['form_draft_id'],user_id=self.user)['assist'])
+
     def test_business_boundaries_remain_unanswered_and_block_confirmation(self):
         result=self.draft(output=dict(decision=rules(True),questions=[]))
         self.assertEqual(result['status'],'done')
@@ -294,7 +324,13 @@ class DecisionAuthoringTests(unittest.TestCase):
             response=client.post(url+'/proposal',json=dict(expected_revision=1,target_id='score',instruction='填写医院总分'))
             self.assertEqual(response.status_code,200,response.text)
         self.assertEqual(client.get(url.rsplit('/decision',1)[0]).json()['data']['revision'],1)
-        response=client.put(url,json=dict(expected_revision=1,decision=response.json()['data']['decision'],questions=saved['form']['questions']))
+        proposed=response.json()['data']['decision']
+        self.assertEqual(client.post(url+'/proposal/cancel',json=dict(expected_revision=0)).status_code,409)
+        cancelled=client.post(url+'/proposal/cancel',json=dict(expected_revision=1))
+        self.assertEqual(cancelled.status_code,200,cancelled.text)
+        self.assertEqual(cancelled.json()['data']['revision'],1)
+        self.assertNotIn('decision_proposal',cancelled.json()['data']['assist'])
+        response=client.put(url,json=dict(expected_revision=1,decision=proposed,questions=saved['form']['questions']))
         self.assertEqual(response.status_code,200,response.text)
         response=client.post(url+'/questions/missing_global_policy/answer',json=dict(expected_revision=2,answer='待人工判断'))
         self.assertEqual(response.status_code,200,response.text)
@@ -304,6 +340,7 @@ class DecisionAuthoringTests(unittest.TestCase):
         self.assertIn('70',response.json()['data']['explanation'])
         app.dependency_overrides[get_current_user]=lambda:CurrentUser('other','member','test','test','standard')
         self.assertEqual(client.post(url+'/calculate',json=dict(expected_revision=3,decision=after,facts={})).status_code,404)
+        self.assertEqual(client.post(url+'/proposal/cancel',json=dict(expected_revision=3)).status_code,404)
 
     def test_calculation_explains_the_selected_condition_and_used_default(self):
         created=self.create();decision=rules()

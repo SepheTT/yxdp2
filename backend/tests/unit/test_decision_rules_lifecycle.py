@@ -34,6 +34,22 @@ class DecisionLifecycleTests(unittest.TestCase):
             f=AuthoringFormInput(decision=obj)
             self.assertEqual(rules_hash(AuthoringFormInput.model_validate(f.model_dump()).decision),rules_hash(obj))
 
+    def test_previous_executor_packages_still_read_but_ref_select_requires_new_declaration(self):
+        from app.services.decision_rules_lifecycle import verify_file, canonical_json
+        from app.services.decision_rules.common import data, rules_hash, EXECUTOR_VERSION
+        for fixture in ['a_drug_selection','select_branch_score']:
+            rules=json.loads((FIXTURES/(fixture+'.json')).read_text())
+            version={'output_schema':{'decision_rules':dict(schema_version='decision/v1',path=lifecycle.RULE_PATH,
+                sha256=rules_hash(rules),executor_version='decision-executor/1.2.0')}}
+            payload=canonical_json(data(rules))
+            if fixture=='a_drug_selection':
+                self.assertEqual(verify_file(version,payload),data(rules))
+            else:
+                with self.assertRaises(ValueError):
+                    verify_file(version,payload)
+                version['output_schema']['decision_rules']['executor_version']=EXECUTOR_VERSION
+                self.assertEqual(verify_file(version,payload),data(rules))
+
     def test_missing_tampered_undeclared_and_unsupported_rejected(self):
         for payload in (None,b'{}',b'not json'):
             with self.subTest(payload=payload), self.assertRaises(ValueError):

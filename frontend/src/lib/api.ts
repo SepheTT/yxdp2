@@ -4002,7 +4002,7 @@ export type DecisionNode = { id: string; label: string; group?: string; basis?: 
   options?: DecisionOption[]; domain?: { min?: number; max?: number; integer?: boolean };
   meaning?: string; precision?: 'day' | 'hour' | 'minute' | 'second'; missing?: DecisionMissing;
   unit?: string; items?: DecisionNode[]; rows?: DecisionNode[]; when?: DecisionCondition;
-  value?: number; result?: string; category?: string; each?: string; reason?: string;
+  value?: number | {ref: string}; result?: string; category?: string; each?: string; reason?: string;
   op?: 'select' | 'sum' | 'elapsed' | 'count' | 'ratio'; mode?: 'disjoint' | 'first_match';
   terms?: { ref?: string; literal?: number; weight?: number }[]; init?: number; min?: number; max?: number;
   numerator?: DecisionOperand; denominator?: DecisionOperand; scale?: number; round?: number;
@@ -4017,7 +4017,7 @@ export type DecisionValidation = { valid: boolean; errors: DecisionIssue[]; hint
 export type DecisionIdentification = { status: 'done' | 'failed'; revision: number; has_fixed_rules?: boolean; reason?: string;
   message?: string; source_file_ids?: string[]; sources?: { file_id: string; source: 'attachment' | 'library'; name?: string }[]; assist?: AuthoringAssist };
 export type DecisionDraftProgress = { status: 'running' | 'done' | 'failed'; revision: number; started_at?: string; request_id?: string;
-  updated_at?: string; stage?: 'outline' | 'parts'; done?: number; total?: number; current_part?: string; current_index?: number;
+  updated_at?: string; saved_at?: string | null; stage?: 'outline' | 'parts'; done?: number; total?: number; current_part?: string; current_index?: number;
   outline_detail?: string | null; failed_parts?: { prefix: string; name: string; message: string; detail?: string | null }[];
   source?: 'attachment' | 'library' | 'text'; file_ids?: string[]; text?: string; message?: string; decision?: DecisionRules; questions?: DecisionQuestion[] };
 export type DecisionProposal = { status: 'done' | 'failed'; revision: number; target_id: string; instruction: string; question_id?: string;
@@ -4034,6 +4034,9 @@ export function draftDecisionRules(id: string, revision: number, source: { sourc
 }
 export function proposeDecisionChange(id: string, revision: number, target_id: string, instruction: string): Promise<DecisionProposal> {
   return requestJson(formPath(id, 'decision/proposal'), { method: 'POST', body: JSON.stringify({ expected_revision: revision, target_id, instruction }) });
+}
+export function cancelDecisionProposal(id: string, revision: number): Promise<AuthoringFormDraft> {
+  return requestJson(formPath(id, 'decision/proposal/cancel'), { method: 'POST', body: JSON.stringify({ expected_revision: revision }) });
 }
 export function answerDecisionRule(id: string, revision: number, questionId: string, answer: string): Promise<DecisionProposal | { status: 'applied'; draft: AuthoringFormDraft }> {
   return requestJson(formPath(id, `decision/questions/${encodeURIComponent(questionId)}/answer`), { method: 'POST', body: JSON.stringify({ expected_revision: revision, answer }) });

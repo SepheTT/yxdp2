@@ -56,8 +56,16 @@ export function missingText(node: RuleNode): string {
   const m = node.missing;
   return m?.action === 'use_value' ? `${(m.statuses || []).map(s => statusText[s]).join('、')}时，按 ${inputValueText(node, m.value)} 处理；依据：${m.basis?.author_text || m.basis?.quote || ''}` : '找不到判断依据、看不清或原文互相矛盾时，待人工判断';
 }
+export function scoreValueText(value: RuleNode['value'], rules: DecisionRules): string {
+  if (value && typeof value === 'object') return `取 ${operandText(value, rules)}${value.ref.endsWith('.value') || /得分$/.test(operandText(value,rules)) ? '' : '得分'}`;
+  return `${value} 分`;
+}
+export function selectedScoreText(t: {row_id?: string; selected_ref?: string; result?: unknown; reasons?: string[]}, node: RuleNode, rules: DecisionRules): string {
+  const row=node.rows?.find(r=>r.id===t.row_id);
+  return `本次${row?.when ? `：${conditionText(row.when,rules)}时，` : '：'}${t.selected_ref ? scoreValueText({ref:t.selected_ref},rules) : `得 ${String(t.result ?? '待人工判断')} 分`}；取到 ${String(t.result ?? '待人工判断')} 分${t.reasons?.length ? `；${t.reasons.join('；')}` : ''}`;
+}
 export function calculationText(n: RuleNode, rules: DecisionRules): string {
-  if (n.op === 'select') return `${n.mode === 'first_match' ? '按以下顺序，以首个满足的条件计分；后面的不再采用。' : ''}${(n.rows || []).map(r => `${r.when ? conditionText(r.when, rules) : r.label}：${r.value} ${unitText(n.unit)}`).join('；')}`;
+  if (n.op === 'select') return `${n.mode === 'first_match' ? '按以下顺序，以首个满足的条件计分；后面的不再采用。' : ''}${(n.rows || []).map(r => `${r.when ? conditionText(r.when, rules) : r.label}时，${typeof r.value==='object'?scoreValueText(r.value,rules):`${r.value} ${unitText(n.unit) || '分'}`}`).join('；')}`;
   if (n.op === 'ratio') return `${operandText(n.numerator!, rules)} ÷ ${operandText(n.denominator!, rules)} × ${n.scale ?? 1}${n.max != null ? `，最高 ${n.max} ${unitText(n.unit)}` : ''}${n.min != null ? `，最低 ${n.min} ${unitText(n.unit)}` : ''}${n.round != null ? `，先截取上下限，再四舍五入保留 ${n.round} 位小数` : ''}`;
   if (n.op === 'elapsed') return `从${operandText(n.from!, rules)}到${operandText(n.to!, rules)}，按${{hours:'小时', minutes:'分钟', days:'天'}[n.unit || ''] || n.unit}计算相隔时间`;
   if (n.op === 'count') return `统计${n.of ? operandText({ref:n.of}, rules) : (n.refs || []).map(ref => operandText({ref}, rules)).join('、')}${n.where ? `中${conditionText(n.where, rules)}` : ''}的次数`;
@@ -160,7 +168,7 @@ export function replaceRule(rules: AuthorRules, id: string, value: AuthorNode): 
 }
 
 export function ruleSummary(node: AuthorNode, rules: AuthorRules): string {
-  if(node.when)return conditionText(node.when,rules)+(node.value!==undefined?`，得 ${node.value} 分`:node.result?`，${rules.conclusion.options.find(o=>o.id===node.result)?.label || ''}`:'');
+  if(node.when)return conditionText(node.when,rules)+(node.value!==undefined?`，${typeof node.value==='number'?`得 ${node.value} 分`:scoreValueText(node.value,rules)}`:node.result?`，${rules.conclusion.options.find(o=>o.id===node.result)?.label || ''}`:'');
   if(node.instruction)return node.instruction;
   if(node.rows)return node.rows.slice(0,4).map(n=>n.label).join(' · ')+(node.rows.length>4?`等 ${node.rows.length} 种情况`:'');
   if(node.op==='ratio')return calculationText(node,rules);

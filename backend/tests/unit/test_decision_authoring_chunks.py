@@ -154,6 +154,27 @@ class ChunkDraftTests(unittest.TestCase):
         self.assertEqual([c['object_type'] for c in retry.contexts],['outline','part','part'])
         self.assertNotIn('outline_detail',result['draft']['assist']['decision_draft'])
 
+    def test_failed_redraft_preserves_last_success_time_and_saved_rules(self):
+        created=self.create();args,progress=self.begin(created,ChunkClient())
+        first=self.run_job(args,progress,ChunkClient())['draft']
+        saved_at=first['assist']['decision_draft']['saved_at']
+        self.assertTrue(saved_at)
+        class FailedOutline(ChunkClient):
+            def call_structured_exact(self, **kwargs):
+                raise TimeoutError('synthetic redraft timeout')
+        bad=FailedOutline();args,progress=self.begin(first,bad)
+        self.assertEqual(progress['saved_at'],saved_at)
+        self.assertEqual(self.run_job(args,progress,bad)['status'],'failed')
+        with self.connection() as conn:
+            failed=forms.get_form(conn,form_draft_id=first['form_draft_id'],user_id=self.user)
+        self.assertEqual(failed['form']['decision'],first['form']['decision'])
+        self.assertEqual(failed['assist']['decision_draft']['saved_at'],saved_at)
+        args,retry=self.begin(failed,ChunkClient(),True)
+        self.assertEqual(retry['saved_at'],saved_at)
+        result=self.run_job(args,retry,ChunkClient())
+        self.assertEqual(result['status'],'done')
+        self.assertGreaterEqual(result['draft']['assist']['decision_draft']['saved_at'],saved_at)
+
     def test_redraft_does_not_reuse_old_question_answers(self):
         from app.schemas.authoring_form import DecisionQuestion
         from app.schemas.decision import Decision

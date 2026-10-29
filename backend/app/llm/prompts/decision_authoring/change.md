@@ -27,3 +27,6 @@ questions 只放作者必须决定的业务口径（分界、用途、替代药�
 
 - 按比例计分使用 ratio，不要求作者人工先算比值。numerator/denominator 可写引用 id 字符串或数值常数，平台展开为 ref/literal；完整对象也可。scale 为常数默认1，min/max 可选，round 为非负整数小数位（默认不舍入，指定时四舍五入），unit 声明结果单位。先分子÷分母×scale，再截取 min/max，最后舍入。两端都必须是数值，引用的单位须一致（同单位相除后无单位，或用 unit 声明结果单位）；费用等原始量不得伪造最低档。分母为0或资料不足时待人工；常数分母0是技术错误，须修正。
 - 最小例：最低治疗费用÷评价药品治疗费用×3，最高3分：{"id":"p_economy_score","label":"经济性得分","op":"ratio","numerator":"p_lowest_cost","denominator":"p_drug_cost","scale":3,"max":3,"unit":"分","basis":"最低治疗费用/评价药品治疗费用×3，最高3分"}。必须声明两个 number 输入（如相同单位元）；id 前缀、分值、引文均换为本次真实内容。大纲只列章节，具体 ratio 留给该部分起草；总分/小计仍用 sum。
+
+按条件取另一项得分时，select.rows[].value 可写数字或 {"ref":"已声明的计算id或数值输入id或选择题id.value"}；紧凑格式可直接写该引用字符串，只有声明过的节点 id（或选择题 .value）才当引用，不写表达式。类别/途径/人群决定取哪个分支时，不得把所有分支一起计分。
+例如：化药/生物制品取“化学药品体内过程得分”，中成药取“中成药三结合证据得分”；静脉取“药剂学与使用方法(静脉)得分”，非静脉取“药剂学与使用方法(非静脉)得分”。先声明药品类别/使用途径和各分支计算，再用 select 按条件取分，如 {"id":"p_route_score","label":"药剂学与使用方法得分","op":"select","mode":"disjoint","rows":[{"id":"p_iv_row","label":"静脉","when":["global_route","eq","iv"],"value":"p_iv_score"},{"id":"p_non_iv_row","label":"非静脉","when":["global_route","eq","non_iv"],"value":{"ref":"p_non_iv_score"}}]}。id、选项和引文换为本次实际声明。小计只加这个“取分”节点 p_route_score，不再同时加两组分支 p_iv_score/p_non_iv_score，否则重复计分。不要用“静脉→0分/非静脉→0分”占位。

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {identifyDecisionRules,draftDecisionRules,proposeDecisionChange,answerDecisionRule,skipDecisionQuestion,
+import {identifyDecisionRules,draftDecisionRules,proposeDecisionChange,cancelDecisionProposal,answerDecisionRule,skipDecisionQuestion,
   saveDecisionRules,confirmDecisionRules,calculateDecisionRules,getDecisionPublishGate,ApiRequestError,type DecisionRules} from './api';
 
 test('all rules endpoints preserve the exact form revision and encode route identifiers',async()=>{
@@ -48,5 +48,17 @@ test('rule review, snapshots and comparisons carry the revision/version and enco
     await recomputeDecisionExamples('a/b',context);await acceptDecisionExample('a/b','e/1',{...context,expected_rules_hash:'a'.repeat(64)});
     assert.equal(calls.length,6);for(const call of calls){const body=JSON.parse(String(call.init.body));assert.equal(body.expected_revision,4);assert.equal(body.version_id,'version-1');assert.equal(call.init.method,'POST');assert.ok(call.url.includes('/forms/a%2Fb/decision/'));}
     assert.ok(calls[1].url.endsWith('/trials/r%2F1/review'));assert.ok(calls[3].url.endsWith('/trials/r%2F1/example'));assert.ok(calls[5].url.endsWith('/examples/e%2F1/accept'));
+  }finally{globalThis.fetch=original;}
+});
+
+
+test('cancel decision suggestion carries revision to the persisted cancellation endpoint',async()=>{
+  const original=globalThis.fetch;let request:{url:string;init:RequestInit}|undefined;
+  globalThis.fetch=async(url,init={})=>{request={url:String(url),init};return new Response(JSON.stringify({success:true,data:{revision:4,assist:{}}}),{status:200});};
+  try {
+    const result=await cancelDecisionProposal('a/b',4);
+    assert.ok(request?.url.endsWith('/forms/a%2Fb/decision/proposal/cancel'));
+    assert.equal(request?.init.method,'POST');assert.deepEqual(JSON.parse(String(request?.init.body)),{expected_revision:4});
+    assert.equal(result.revision,4);assert.deepEqual(result.assist,{});
   }finally{globalThis.fetch=original;}
 });

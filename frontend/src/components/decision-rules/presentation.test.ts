@@ -68,3 +68,12 @@ test('walkthrough author quotes are located sentences, never a fallback body',()
   assert.equal(authorSentence('编造的引文','这是真实作者描述。'),'');
   assert.equal(authorSentence('整段'.repeat(1000),'整段'.repeat(1000)),'');
 });
+
+
+test('conditional score references read plainly and retain every cited input dependency',()=>{
+  const r=JSON.parse(readFileSync('../backend/tests/fixtures/decision_rules/select_branch_score.json','utf8')) as AuthorRules;
+  const route=r.calculations.find(n=>n.id==='route_score')!;
+  assert.match(calculationText(route,r),/使用途径为静脉时，取 药剂学与使用方法\(静脉\)得分/);
+  assert.match(ruleSummary(route.rows![0],r),/使用途径为静脉，取 药剂学与使用方法\(静脉\)得分/);
+  assert.deepEqual(new Set(inputDependencies(route,r)),new Set(['route','iv_score','non_iv_score']));
+});

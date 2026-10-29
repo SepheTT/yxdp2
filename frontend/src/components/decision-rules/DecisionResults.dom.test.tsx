@@ -123,3 +123,17 @@ test('ratio unknown reasons appear in how-it-was-calculated without a fabricated
   assert.ok(screen.getByText('待人工判断 / 3'));
   const how=screen.getByText('怎么算的').closest('details');assert.match(how.textContent,/100 ÷ 0 × 3.*最终 待人工判断 分.*分母为 0/);
 });
+
+
+test('how-it-was-calculated shows the saved selected branch and score including unknown propagation',()=>{
+  const r=require('../../../../backend/tests/fixtures/decision_rules/select_branch_score.json') as DecisionRules;
+  const d=decision(r);d.calculations={route_score:4,total:11};
+  d.trace=[{step:'selected',node_id:'route_score',id:'route_score',row_id:'iv_row',selected_ref:'iv_score',result:4,reasons:[]}];
+  const mounted=render(<DecisionResultView decision={d}/>);
+  const how=screen.getByText('怎么算的').closest('details');
+  assert.match(how.textContent,/本次：使用途径为静脉时，取 药剂学与使用方法\(静脉\)得分；取到 4 分/);
+  assert.doesNotMatch(how.textContent,/\[object Object\]|NaN/);
+  mounted.unmount();d.calculations={route_score:null,total:null};d.trace[0]={...d.trace[0],result:null,reasons:['静脉组资料不足']};
+  render(<DecisionResultView decision={d}/>);
+  assert.match(screen.getByText('怎么算的').closest('details').textContent,/取到 待人工判断 分；静脉组资料不足/);
+});

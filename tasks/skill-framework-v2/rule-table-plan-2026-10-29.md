@@ -716,3 +716,41 @@ PYTHONPATH=backend PYTHONPYCACHEPREFIX=/private/tmp/decision-pycache \
 - 单独运行 `EnhancedFilePicker.folder-list.dom.test.tsx` 通过，覆盖247/33文件的分页、搜索、目录计数、三类来源和旧请求响应处理。`npx tsc --noEmit --incremental false`、`git diff --check` 通过。未修改 package.json 或全局测试入口。
 - **Now**：本次5项修复与上述自动验证完成。**Later**：普通药师浏览器复验、真实标准重新起草；DOM、fake模型和冻结回放不等于真实浏览器/真实模型验收。现存草稿不会被自动改写，需使用“重新整理评分规则”生成新版。**Not needed**：新服务、数据库结构、全局模型策略、大型评测、其他运行轨/治理扩展、真实数据迁移、部署。
 - 未使用 MiniMax-M2.7，未commit/push/merge。
+
+## 按条件取分 + 走查修复（第三批）
+
+### 目标、因果链与范围
+
+- 分支 `feat/decision-select-ref`，基线 `origin/main 9dac784cc`；开始时工作区干净，不 commit。完成条件：按类别/途径取对应分支分值，未知正确传播，重复计分被阻断；六项走查问题有服务端或页面回归，指定测试全部通过。
+- 已读 AGENTS.md 决策标准、当前开发指南、本计划、设计稿 `rule-table-design-2026-10-29.html` 与 skill 创建协议。本次扩展现有通用规则平台，不创建或接线具体业务 skill；具体 skill/资产库存、临床硬判定义为 N/A。复用 decision/v1、依赖图、执行 trace、草稿 revision CAS、原资料 ACL 和现有结果页，不新增执行轨或服务。
+- 表达缺口：select 行值只能是数字，无法按类别选择另一项计算结果，导致零分占位和两分支同时求和。走查根因：取消只改本地 state；结题后重取草稿且旧建议 state 未清；筛选把关联规则也算待确认，章节重复按关联计数；资料库选择只保存 id 而来源区未补名称；起草进度覆盖上次成功时间，保存提示与失败提示独立显示。
+
+### 逐项改法
+
+1. **按条件取分**：`SelectRow.value` 接受数字或 `{ref: ...}`。执行器按既有 DAG 支持前向引用，仅采用命中分支的数值；未选分支未知不污染本次得分，选中分支或选择条件未知则传播未知。`selected` trace 保存 `row_id / selected_ref / result / reasons`，回答“取了哪项的分”。
+2. **校验**：沿用引用存在、全局数值类型/选择题 `.value`、单位、无环检查；补齐引用型 select 的有限输出集合和保守范围推导。某 select 与其引用的分支得分同时作为同一个 sum 的非零项时，以 `duplicate_score` 阻断并提示“可能重复计分”；不扩展为任意间接算式分析。
+3. **紧凑起草**：只把已经声明的节点 id 或选择题 `.value` 字符串展开为 ref；未知字符串和数字字符串不猜测转换。部分起草与局部修改使用宿主已知节点进行规范化，保存的 decision/v1 仍严格要求 ref 对象。outline/part/change 均补充化药/生物制品取体内过程、中成药取三结合、静脉/非静脉取对应组分的示例；明确小计只加取分节点。
+4. **展示**：作者规则行、原处编辑、共享规则描述和结果页使用中文名称，例如“使用途径为静脉时，取 药剂学与使用方法(静脉)得分”。引用行不再进入数字输入框；“怎么算的”读取保存的命中 trace，显示本次选中的分支和取到的分值/未知原因。引用型 select 无法直接确定满分时显示“标准未设满分”，避免对引用对象求 Math.max 得到 NaN。
+5. **取消建议**：增加原草稿下的 `decision/proposal/cancel`，在行锁内核对 expected_revision 后删除 assist.decision_proposal，不改变规则或问题 revision。前端成功后采用返回的草稿；冲突时保留建议并提示读取最新内容。保存/直接结题时，旧建议与规则 CAS 在同一事务中清除。
+6. **回答后直接结题**：applied 分支清除本地 proposal/editing/instruction，FormPage 直接采用接口返回的完整新草稿，更新 form/revision/questions/assist 以及生成状态，不再靠重新 GET 和重新挂载组件刷新。顶部剩余数立即变化。
+7. **筛选**：“只看待确认”仅显示问题主规则所在的章节和卡片；没有主问题的相关章节不混入。超过20处的分组目录同样只列有主问题的章节。
+8. **统一计数**：顶部按唯一问题计数，章节只统计归属于主规则的问题；关联章节显示“相关问题见××”且不计数，原卡片仍可跳转到主问题。
+9. **标准文件名**：优先显示选择结果、父页面名称或识别结果中的名称；恢复页面只剩 file_ids 时通过原 getLibraryFile 补读名称，保留失效请求清理，不再显示“已选择标准文件”占位。
+10. **保存与重整失败**：起草进度保留最近成功整理的 saved_at，失败/重试不覆盖它。存在已保存规则且最近一次失败时，合并说明“当前使用的是 [时间] 整理好的规则；最近一次重新整理没有完成”，随后显示可读原因与“重试”，隐藏冲突的“评分规则已保存”提示。历史记录缺少成功时间时如实显示“此前”，不伪造时间。
+11. **执行器声明**：新执行 trace 版本为 `decision-executor/1.3.0`。原包门禁精确比较执行器版本，直接升级会使既有1.2规则包无法读取，因此仅补充1.2常数型 select 包的读取兼容；引用型 select 仍须新版声明。未知版本、哈希、规范化字节与原机械校验继续拦截，试跑证明仍核对当前执行器版本。
+
+### 改动文件
+
+- 后端：`backend/app/schemas/{decision,decision_authoring_normalization}.py`；`backend/app/services/decision_rules/{common,executor,validator}.py`；`backend/app/services/{decision_authoring_service,decision_rules_lifecycle}.py`；`backend/app/api/v1/general_authoring.py`；`backend/app/llm/prompts/decision_authoring/{outline,part,change}.md`。
+- 前端：`frontend/src/components/decision-rules/{types.ts,presentation.ts,DecisionResultView.tsx}`；`frontend/src/components/skill-studio/authoring-v3/{DecisionRules,DecisionSource,FormPage}.tsx`、`use-authoring-form.ts`；`frontend/src/lib/api.ts`。
+- 回归：`backend/tests/unit/test_decision_{rules,authoring,authoring_chunks,authoring_normalization,rules_lifecycle}.py`；`backend/tests/fixtures/decision_rules/{select_branch_score.json,README.md}`；`frontend/src/components/decision-rules/{presentation.test.ts,DecisionResults.dom.test.tsx}`；`frontend/src/components/skill-studio/authoring-v3/{DecisionRules,FormPage}.dom.test.tsx`；`frontend/src/lib/decision-authoring-api.test.ts`；本计划追加。
+
+### 验证与边界
+
+- `python -m unittest discover -s backend/tests -p 'test_decision*.py' -v`：**213项通过，无失败或跳过**。覆盖取计算/数值输入/选择题分值、前向依赖、两种选择模式、选中及未选中分支未知、类型/引用/环/重复计分、规范化、真实隔离PG的取消和409/404、直接结题清建议、HTTP接线、成功时间保留及失败重试、1.2包兼容与新版声明约束。
+- `npm run test:authoring-forms`：**307项通过，0失败、0跳过**；`npm run test:result-visibility`：**189项通过，0失败、0跳过**。两套含重复用例，不合计冒充去重总数。新增覆盖取消并重新进入、取消冲突、旧建议下直接结题、FormPage采用返回草稿而不重GET、筛选/主章节计数/相关章节提示、恢复文件名、失败与保存时间、引用取分行和“怎么算的”。
+- `npx tsc --noEmit --incremental false`、`git diff --check` 通过；package.json 和全局测试入口均未修改。
+- 后端使用主工作区venv、本worktree源码、独立 `decision_selref_test` 数据库、现有测试网络/Redis/文件隔离和 `/private/tmp/select-ref-pycache`。模型使用fake，取分分值为合成回归材料，不能视为真实指南临床标准或真实模型起草效果；DOM不代替真实浏览器验收。
+- **Now**：本次通用取分与六项走查修复和自动回归。**Later**：用真实指南重新起草、普通作者浏览器复验；历史草稿中的零分占位/重复求和不会被自动改写，需重新整理并确认。**Not needed**：任意公式/脚本、跨运行取分、新服务、全局模型/部署策略、大型评测、真实业务数据迁移、发布部署。
+- 未读取或打印 `.env`，未使用禁用模型，未修改全局测试入口，未commit/push/merge。
+- 最终复跑记录：并行验证时，未改动的 `TrialTransport.dom.test.tsx` 有一次在固定30ms等待后未获得 `error` 状态而失败；单独重跑完整 `test:authoring-forms` 后307项全部通过。保留此观察，未据此改动无关测试或全局测试入口。

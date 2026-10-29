@@ -2048,3 +2048,29 @@ test('a rules draft renames step ③ and keeps the complete result-shape editor 
   fireEvent.click(screen.getByRole('tab',{name:'结果样子'}));await settle();
   assert.ok(within(screen.getByTestId('shape-confirm')).getByText('结果样子已确认。改动后要重新确认。'));
 });
+
+
+test('rule answer applied adopts returned revision without refetch and removes persisted old suggestion',async()=>{
+  stored=draft(shaped({...emptyForm,name:'本院评分',output:'报告'}));
+  const f=stored.form as AbilityAuthoringFormInput;
+  f.decision={schema_version:'decision/v1',title:'本院规则',inputs:[{id:'score',label:'总分',instruction:'填写总分',type:'number'}],calculations:[],checks:[],manual:[],
+    conclusion:{label:'建议',options:[{id:'yes',label:'通过'}],mode:'disjoint',unmatched:'manual',rows:[{id:'r',label:'达到70分',when:{op:'gte',left:{ref:'score'},right:{literal:70}},result:'yes'}]}};
+  f.questions=[{id:'confirm_score',rule_id:'score',question:'是否保持现有规则？',quote:'',options:['维持原样','调整'],status:'open'}];
+  stored.decision_validation={valid:true,errors:[],hints:[]};stored.decision_hash='a'.repeat(64);
+  const mockApi=require('@/lib/api'),original=mockApi.answerDecisionRule;
+  mockApi.answerDecisionRule=async(...args:any[])=>{
+    calls.push({name:'rule-answer',args});
+    const next=clone(stored);next.revision+=1;(next.form as AbilityAuthoringFormInput).questions![0]={...f.questions![0],status:'answered',answer:'维持原样'};
+    // GET deliberately remains old: the action response is authoritative.
+    return {status:'applied',draft:next};
+  };
+  try {
+    await mount(true);fireEvent.click(screen.getByRole('button',{name:/③ 确认规则和结果样子/}));await settle();
+    fireEvent.click(screen.getByRole('button',{name:'去确认'}));
+    const before=calls.filter(c=>c.name==='get').length;
+    fireEvent.click(screen.getByLabelText('维持原样'));fireEvent.click(screen.getByRole('button',{name:'确定'}));await settle();
+    assert.ok(screen.getByText('评分规则中的问题已处理，请核对结果样子后继续。'));
+    assert.equal(screen.queryByText(/还有 1 处需要确认/),null);
+    assert.equal(calls.filter(c=>c.name==='get').length,before);
+  }finally{mockApi.answerDecisionRule=original;}
+});
