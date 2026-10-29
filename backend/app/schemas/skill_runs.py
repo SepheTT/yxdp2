@@ -87,6 +87,7 @@ class BatchCheckCreateRequest(BaseModel):
     skill_version_id: StrictStr = Field(min_length=1, max_length=160)
     encounters: list[EncounterInput] = Field(min_length=1, max_length=BATCH_OBJECT_MAX)
     focus: StrictStr = Field(default="", max_length=4000)
+    general_input: dict[str, Any] = Field(default_factory=dict)
     trial: StrictBool = False
 
     @model_validator(mode="after")

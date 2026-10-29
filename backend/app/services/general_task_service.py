@@ -1246,7 +1246,7 @@ def _create_general_task_internal(
         input_files=payload.get("input_files", []),
         options=task_options,
     )
-    if encounter_input or (raw_inputs and resource_workflow):
+    if encounter_input or raw_inputs:
         inputs_snapshot["general_input"] = raw_inputs
     inputs_snapshot_json = dumps_json(inputs_snapshot)
 

@@ -196,6 +196,8 @@ class DecisionRuntimeTests(TestCase):
         rounds = []
         def call(messages, tools, **kw):
             rounds.append(deepcopy(tools))
+            self.assertIn('【规则包事实采集】', messages[0]['content'])
+            self.assertIn('不要自行查找或解读评分规则', messages[0]['content'])
             self.assertIn(NAME, [s['function']['name'] for s in tools])
             self.assertNotIn('execute_command', [s['function']['name'] for s in tools])
             if len(rounds) == 1: return reply(NAME, dict(inputs=sources(a_facts())))
@@ -208,6 +210,20 @@ class DecisionRuntimeTests(TestCase):
         self.assertEqual(result['output_object']['decision']['conclusion']['id'], 'strong')
         self.assertTrue(verify_submission(result, run_id='run'))
         self.assertEqual(len(rounds), 2)
+
+    def test_fact_prompt_no_declaration_record_skip_compact_rows_and_no_user_fields(self):
+        from app.services.deep_agent_tool_runtime_service import _append_decision_fact_prompt as append
+        self.assertEqual(append('base', dispatch_ctx=SimpleNamespace(), patient_report_bound=False), 'base')
+        ctx = SimpleNamespace(decision_session=self.session)
+        self.assertEqual(append('base', dispatch_ctx=ctx, patient_report_bound=True), 'base')
+        self.session.rules['inputs'][-1].update(source='user_field', label='用户填写不应列出')
+        self.session.rules['inputs'][0]['instruction'] = '长说明' * 2000
+        prompt = append('base', dispatch_ctx=ctx, patient_report_bound=False)
+        self.assertIn('submit_decision_inputs', prompt)
+        self.assertIn('最后一次为准', prompt)
+        self.assertIn('incomplete=', prompt)
+        self.assertNotIn('用户填写不应列出', prompt)
+        self.assertLess(len(prompt), 2400)
 
     def test_event_level_sources_and_host_bound_event_lists(self):
         v = version_at(self.temp.name, 'b_record_quality')
@@ -281,6 +297,7 @@ class RecordDecisionPG(TestCase):
         calls = []
         def call(messages, tools, **kw):
             calls.append(deepcopy(messages))
+            self.assertNotIn('【规则包事实采集】', messages[0]['content'])
             names = [s['function']['name'] for s in tools]
             self.assertIn(NAME, names)
             if len(calls) == 1: return reply('patient_record_read_original', dict(page_no=1), 'read')
@@ -420,6 +437,43 @@ class DecisionBatchPG(TestCase):
             _, _, self.definition = v2.compile_workflow_v2_for_version(conn, parent_skill=self.skill,
                 workflow_definition=fixed_batch_definition(self.version), user_id=self.owner, is_admin=False, freeze_dependencies=True)
             conn.execute('UPDATE skill_versions SET compiled_dsl_json=%s WHERE skill_version_id=%s', (json.dumps(self.definition), self.wrapper_id))
+
+    def test_shared_user_fields_freeze_into_every_child_and_replay_detects_drift(self):
+        from app.services import general_workflow_v2_service as v2, batch_check_service as batch
+        from app.services.decision_input_fields import merge_schema
+        from app.services.encounter_batch_workflow import fixed_batch_definition
+        rule = load('b_record_quality')
+        node = next(n for n in rule['inputs'] if n['id'] == 'surgery')
+        node.update(source='user_field', binding='request.surgery')
+        version = version_at(self.temp.name, rule=rule)
+        self.version.update(output_schema_json=json.dumps(version['output_schema']),
+            input_schema_json=json.dumps(merge_schema(json.loads(self.version['input_schema_json']), lifecycle.data(rule))))
+        with self.connection() as conn, patch.object(v2, 'require_workflow_v2_enabled'):
+            conn.execute('UPDATE skill_versions SET input_schema_json=%s,output_schema_json=%s WHERE skill_version_id=%s',
+                (self.version['input_schema_json'], self.version['output_schema_json'], self.svid))
+            _, _, self.definition = v2.compile_workflow_v2_for_version(conn, parent_skill=self.skill,
+                workflow_definition=fixed_batch_definition(self.version), user_id=self.owner, is_admin=False, freeze_dependencies=True)
+            conn.execute('UPDATE skill_versions SET compiled_dsl_json=%s WHERE skill_version_id=%s', (json.dumps(self.definition), self.wrapper_id))
+            conn.execute('UPDATE general_runs SET inputs_json=%s WHERE run_id=%s',
+                (json.dumps(dict(general_input={'request.surgery': 'false'})), self.parent))
+            from app.services.skill_run_service import _parse_input_schema
+            projected = _parse_input_schema(dict(compiled_dsl_json=json.dumps(self.definition), runtime_mode='workflow'), conn=conn)
+            self.assertEqual(next(f['key'] for f in projected['fields'] if f.get('decision_input')), 'request.surgery')
+        resources = self.freeze()
+        with self.connection() as conn:
+            for item in self.rows():
+                row = conn.execute('SELECT inputs_json FROM general_runs WHERE run_id=%s', (item['child_run_id'],)).fetchone()
+                inputs = json.loads(row['inputs_json'])
+                self.assertEqual(inputs['general_input']['request.surgery'], 'false')
+                session = DecisionSession(self.version, run_id=item['child_run_id'], run_inputs=inputs)
+                self.assertIs(session._binding(node)['value'], False)
+            parent = conn.execute('SELECT inputs_json FROM general_runs WHERE run_id=%s', (self.parent,)).fetchone()
+            inputs = json.loads(parent['inputs_json'])
+            self.assertEqual(inputs['_batch_check']['decision_inputs'], {'request.surgery': 'false'})
+            inputs['general_input']['request.surgery'] = 'true'
+            conn.execute('UPDATE general_runs SET inputs_json=%s WHERE run_id=%s', (json.dumps(inputs), self.parent))
+            with self.assertRaisesRegex(ValueError, 'freeze_drift'):
+                batch.freeze_batch_if_eligible(conn, self.parent, self.definition, {'encounters': resources, 'focus': '固定范围'}, user_id=self.owner)
 
     def test_three_persisted_children_and_summary_host_counts_and_rejected_tampering(self):
         from app.services import general_task_service as tasks, batch_check_service as batch

@@ -806,7 +806,8 @@ def _projected_field(raw: Any) -> dict[str, Any] | None:
     if not isinstance(raw, dict):
         return None
     key = str(raw.get("key") or raw.get("name") or "").strip()
-    if not _AUTHORING_FIELD_KEY.fullmatch(key) or len(key) > 64:
+    valid_key = bool(key) and len(key) <= 4000 if raw.get('decision_input') else bool(_AUTHORING_FIELD_KEY.fullmatch(key)) and len(key) <= 64
+    if not valid_key:
         return None
     field_type = str(raw.get("type") or "text")
     if field_type not in _AUTHORING_FIELD_TYPES:
@@ -836,6 +837,9 @@ def _projected_field(raw: Any) -> dict[str, Any] | None:
         field["description"] = description
     if field_type == "select":
         field["options"] = options
+    for name in ('decision_input', 'step', 'format'):
+        if raw.get(name) is not None:
+            field[name] = raw[name]
     return field
 
 

@@ -127,6 +127,10 @@ def freeze_batch_if_eligible(conn, run_id, definition, inputs, *, user_id, safe_
                       (frozen['skill_id'], frozen['skill_version_id']))
     if not child or version_fingerprint(child) != frozen['content_hash']:
         raise ValueError('workflow_skill_version_drift')
+    from app.services.patient_record_skill_input import schema_fields
+    shared = {f['key']: saved_inputs.get('general_input', {})[f['key']]
+              for f in schema_fields(child) if f.get('decision_input')
+              and f['key'] in saved_inputs.get('general_input', {})}
     child_seconds = child_wait_budget(child)
     concurrency = (existing['concurrency'] if existing and 'concurrency' in existing
                    else min(len(resources), batch_concurrency()))
@@ -135,6 +139,7 @@ def freeze_batch_if_eligible(conn, run_id, definition, inputs, *, user_id, safe_
     wrapper_hash = version_fingerprint(wrapper) if wrapper else None
     if existing:
         if (existing['hashes'] != hashes or existing['inputs'] != inputs
+                or existing.get('decision_inputs', {}) != shared
                 or existing.get('wrapper_content_hash') != wrapper_hash):
             raise ValueError('workflow_batch_freeze_drift')
         if len(store.items(conn, run_id)) != len(resources):
@@ -163,6 +168,7 @@ def freeze_batch_if_eligible(conn, run_id, definition, inputs, *, user_id, safe_
     from app.services.decision_rules_lifecycle import declaration as decision_declaration
     if decision_declaration(child) is not None:
         marker['decision_rules'] = decision_declaration(child)
+        marker['decision_inputs'] = shared
     # Every valid child and binding is frozen before any child may execute.
     # Item-domain errors roll back their savepoint; storage errors abort all.
     with conn.transaction():
@@ -172,6 +178,7 @@ def freeze_batch_if_eligible(conn, run_id, definition, inputs, *, user_id, safe_
                 with conn.transaction():
                     child_inputs = {key: resource if ref['scope'] == 'iteration' else inputs.get(ref['output_key'], '')
                                     for key, ref in mapping.items()}
+                    child_inputs.update(shared)
                     child_id = launch.create_child(conn, skill_id=frozen['skill_id'], version_id=frozen['skill_version_id'],
                         inputs=child_inputs, user_id=user_id, parent_run_id=run_id, content_hash=frozen['content_hash'],
                         safe_mode=safe_mode, commit_launch=False)['run_id']
@@ -698,9 +705,15 @@ def create_batch(conn, payload, *, user_id):
     from app.services.patient_record_run_context import load_user
     actor = load_user(conn, user_id)
     wrapper = available_wrapper(conn, skill_id=payload.skill_id, version_id=payload.skill_version_id, user_id=user_id, trial=payload.trial)
+    from app.services.patient_record_skill_input import schema_fields
+    child = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_id=%s AND skill_version_id=%s',
+                      (payload.skill_id, payload.skill_version_id)) if payload.general_input else None
+    allowed = {f['key'] for f in schema_fields(child or {}) if f.get('decision_input')}
+    if set(payload.general_input) - allowed or set(payload.general_input) & {'encounters', 'focus'}:
+        raise HTTPException(422, 'BATCH_USER_INPUT_NOT_DECLARED')
     try:
         return _create_general_task_internal(conn, {'skill_id': wrapper['skill_id'],
-            'general_input': {'encounters': [item.model_dump() for item in payload.encounters], 'focus': payload.focus}},
+            'general_input': {**payload.general_input, 'encounters': [item.model_dump() for item in payload.encounters], 'focus': payload.focus}},
             user_id=user_id, is_admin=actor.role == 'admin', skill_version_id=wrapper['skill_version_id'], batch_trial=payload.trial)
     except ValueError as exc:
         raise HTTPException(409, 'BATCH_INPUT_OR_SKILL_UNAVAILABLE') from exc

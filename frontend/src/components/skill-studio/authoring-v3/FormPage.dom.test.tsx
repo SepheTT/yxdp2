@@ -83,6 +83,7 @@ let pickerProps: any;
 let runnerProps: any;
 let sourceProps: any;
 let versionPublished = false;
+let savedDecisionFields: Record<string, unknown>[] = [];
 let preview = trial();
 let chatUploadReady = true;
 let publishFailure: Error | null = null;
@@ -217,7 +218,8 @@ mock("@/lib/api", { ...api,
   approveEncounterTrial: async (...args: any[]) => { calls.push({name:'approve-record', args}); encounterApproved = true; },
   getSkillDetail: async () => { if (professionalReadFailure) throw new Error("unavailable"); return { skill_id: "skill-one", visibility_scope: "user" }; },
   getDecisionPublishGate: async () => ({ ready: true, items: [] }),
-  listSkillVersions: async () => versionPublished ? [{ skill_version_id: "version-one", is_published: true }] : [],
+  listSkillVersions: async () => versionPublished || savedDecisionFields.length ? [{ skill_version_id: "version-one", is_published: versionPublished,
+    input_schema: { fields: [...savedDecisionFields] } }] : [],
   downloadChatArtifact: async (...args: any[]) => { calls.push({ name: "artifact", args }); },
   getSavedVersionPreview: async (...args: any[]) => { calls.push({ name: "preview", args }); if (previewFailure) throw previewFailure; return clone(preview); },
   getLibraryFileTextPreview: async (id: string) => ({ file_id: id, original_name: "样例.md", content: "期望的样例正文", truncated: false }),
@@ -335,6 +337,7 @@ function checklist() {
 }
 const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 afterEach(() => {
+  savedDecisionFields = [];
   sourceOperations = []; sourceFailure = false; sourceRecordNote = ""; encounterApproved = false; batchMissing = false;
   cleanup(); describeResult = null; describeError = null; describeDelay = null; professionalReadFailure = false; trialRole = "admin"; calls.length = 0; stored = draft(); analysisResult = null; targetFailure = null; analysisDelay = null; beginDelay = null; refreshFailure = null; generationFailure = null; generateDelay = null; scrollTargets = []; saveError = null; loadError = null; delayedSave = null;
   normalizeServer = false; delayedPrepare = null; prepareResult = null; checksHash = "checks-hash"; preview = trial(); publishFailure = null; previewFailure = null; publishDelay = null; versionPublished = false; chatUploadReady = true; dom.window.confirm = () => true;
@@ -704,6 +707,28 @@ test("a material trial with no text and no file does not start", async () => {
   assert.ok(screen.getByText(/还没有试跑材料/)); assert.equal(runnerProps.autoRunToken, 0);
   assert.equal(screen.queryByRole("button", { name: "发布能力" }), null);
   assert.ok(screen.getByText(/PDF、Word \.docx、文本 \.txt\/\.md/));
+});
+test('trial renders rule user fields with labels and submits exact binding keys while blanks stay absent', async () => {
+  savedDecisionFields = [
+    { key: 'request.kind', label: '类别', description: '选择本次类别', type: 'select', decision_input: 'kind', options: [{ value: 'opt_1', label: '类别甲' }] },
+    { key: 'flag', label: '是否存在', type: 'select', decision_input: 'flag', options: [{ value: 'true', label: '是' }, { value: 'false', label: '否' }] },
+    { key: 'cost', label: '费用', type: 'number', decision_input: 'cost', step: 'any' },
+    { key: 'time', label: '时刻', type: 'date', format: 'datetime-local', decision_input: 'time' },
+    { key: 'unanswered', label: '未填写', type: 'select', decision_input: 'unanswered', options: [{ value: 'false', label: '否' }] },
+  ];
+  await generate();
+  assert.ok(screen.getByLabelText('类别'));
+  assert.ok(screen.getByText('选择本次类别'));
+  assert.equal(screen.getByRole('option', { name: '类别甲' }).getAttribute('value'), 'opt_1');
+  assert.equal((screen.getByLabelText('是否存在') as HTMLSelectElement).value, '');
+  assert.equal(screen.getByLabelText('费用').getAttribute('type'), 'number');
+  assert.equal(screen.getByLabelText('时刻').getAttribute('type'), 'datetime-local');
+  for (const [label, value] of [['类别', 'opt_1'], ['是否存在', 'false'], ['费用', '0'], ['时刻', '2026-10-30T09:15']]) {
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  }
+  fireEvent.change(screen.getByLabelText('本次输入文字'), { target: { value: '合成事实材料' } });
+  await startTrial();
+  assert.deepEqual(runnerProps.inputs, { input: '合成事实材料', 'request.kind': 'opt_1', flag: 'false', cost: '0', time: '2026-10-30T09:15' });
 });
 test("no sample renders only real results; binary output sample stays file preview and download", async () => {
   await generate(); await startTrial(); assert.equal(screen.queryByRole("region", { name: "输出样例" }), null);
