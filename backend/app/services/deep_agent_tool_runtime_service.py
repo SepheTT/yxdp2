@@ -2435,9 +2435,8 @@ def _model_tool_payload(runtime_tool_set: RuntimeToolSet, name: str, payload: di
 
 
 def _append_decision_fact_prompt(prompt, *, dispatch_ctx, patient_report_bound):
-    # Record adapters own their prompts. Do not add a second instruction there.
     session = getattr(dispatch_ctx, 'decision_session', None)
-    if patient_report_bound or session is None:
+    if session is None:
         return prompt
     def compact(value, limit):
         text = ' '.join(value.split())
@@ -2459,7 +2458,8 @@ def _append_decision_fact_prompt(prompt, *, dispatch_ctx, patient_report_bound):
         '找不到资料时按各项说明提交缺失状态：absent=确认没有，incomplete=没有查完或资料不足，'
         'unreadable=看不清，conflict=相互矛盾；不得把没找到猜成否。'
         '有值使用status=value；value与sources按工具字段说明填写。'
-        '当前输入正文source_ref=run_input；上传文件使用decision_source_ref；资料和病历使用工具返回的source_ref。\n'
+        + ('病历事实使用读取工具返回的source_ref。\n' if patient_report_bound else
+           '当前输入正文source_ref=run_input；上传文件使用decision_source_ref；资料和病历使用工具返回的source_ref。\n') +
         '需提交的事实项（编号 | 名称 | 采集说明）：\n' + '\n'.join(lines))
 
 
@@ -2519,7 +2519,8 @@ def _build_tool_runtime_tool_set(
     from app.services.material_blocks.skill_input import enabled as record_skill_loop_enabled, read_tools
     from app.services.tool_runtime.bound_record_reader import enabled as bound_record_enabled, BoundRecordReader
     record_reader = None
-    if run_ctx.encounter_context and record_skill_loop_enabled(dispatch_ctx.version_meta):
+    if run_ctx.encounter_context and (record_skill_loop_enabled(dispatch_ctx.version_meta)
+                                      or decision_declaration(dispatch_ctx.version_meta) is not None):
         # New encounter versions have default input readers, no user mode switch.
         enabled_tools.update(read_tools(dispatch_ctx.version_meta) | {'search_skill_kb'})
         if bound_record_enabled(dispatch_ctx.version_meta):
@@ -3922,8 +3923,10 @@ def run_tool_runtime_agent(
     patient_report = None
     patient_report_bound = bool(run_tool_context and run_tool_context.encounter_context)
     from app.services.material_blocks.skill_input import enabled as record_skill_loop_enabled
-    record_skill_loop = patient_report_bound and record_skill_loop_enabled(version_meta)
     decision_rule_active = decision_declaration(version_meta or {}) is not None
+    # The legacy report adapter suppresses tools for planned material. Decision
+    # packages need the existing tool loop to submit their facts on every record.
+    record_skill_loop = patient_report_bound and (record_skill_loop_enabled(version_meta) or decision_rule_active)
     from app.services.check_items_contract import declaration as items_declaration
     items_contract = items_declaration(version_meta)
     from app.services.document_section_organize import section_version, SectionIdentityError
@@ -4809,6 +4812,18 @@ def run_tool_runtime_agent(
                 )
 
             table_execution_active = table_rows is not None
+            decision_session = getattr(dispatch_ctx, 'decision_session', None)
+            if decision_session is not None:
+                from app.services.decision_runtime_service import NAME as decision_tool_name
+                if decision_tool_name not in _tool_names_from_schemas(tool_schemas):
+                    raise DeepAgentError('decision_submission_tool_missing')
+                if '【规则包事实采集】' not in messages[0]['content']:
+                    raise DeepAgentError('decision_fact_prompt_missing')
+                trace_steps.append(dict(tool='decision_fact_contract',
+                    path='record_skill_loop' if record_skill_loop else 'text',
+                    prompt_injected='【规则包事实采集】' in messages[0]['content'],
+                    submission_tool=decision_tool_name,
+                    fact_ids=list(decision_session.schema()['function']['parameters']['properties']['inputs']['properties'])))
             for round_idx in range(0 if patient_report_bound and not record_skill_loop else 4 if section_active else max_steps + 6):
                 if section_active:
                     output_text=''
@@ -5170,6 +5185,8 @@ def run_tool_runtime_agent(
 
                 if not tool_calls and decision_rule_active:
                     output_text = content
+                    if decision_session.needs_submission():
+                        budget_stop_reason = 'decision_inputs_missing'
                     break
 
                 if not tool_calls:
@@ -6197,6 +6214,9 @@ def run_tool_runtime_agent(
 
             if section_active and budget_stop_reason:
                 table_output_stop_reason = budget_stop_reason
+            decision_closing = decision_session is not None and decision_session.needs_submission()
+            if decision_closing:
+                budget_stop_reason = budget_stop_reason or 'decision_inputs_missing'
             if (budget_stop_reason and (not section_active or budget_stop_reason in ('tool_call_repeated', 'findings_required'))
                     and (not patient_report_bound or record_skill_loop)):
                 def submit_closing_rows(args):
@@ -6209,6 +6229,14 @@ def run_tool_runtime_agent(
                         result_preview=json.dumps(payload, ensure_ascii=False)))
                     return payload
 
+                def submit_closing_facts(args):
+                    if _general_run_cancel_requested(host_conn, run_id):
+                        raise HTTPException(409, 'PATIENT_RECORD_RUN_CANCELLED')
+                    payload = runtime_tool_set.dispatch(decision_tool_name, args).payload
+                    trace_steps.append(dict(tool=decision_tool_name, phase='submit_only_finalize',
+                        result_preview=json.dumps(payload, ensure_ascii=False)))
+                    return payload
+
                 if table_rows is not None:
                     table_rows.submission_closing = True
                 closing = loop_budget.finalize(
@@ -6216,9 +6244,16 @@ def run_tool_runtime_agent(
                     kwargs={**llm_kwargs, "source_context": llm_source_context},
                     reason=budget_stop_reason,
                     preserve_partial_output=table_rows is not None,
-                    submission_tools=([s for s in tool_schemas if s['function']['name'] == 'append_table_rows']
+                    submission_tools=([s for s in tool_schemas if s['function']['name'] == decision_tool_name]
+                                      if decision_closing else [s for s in tool_schemas if s['function']['name'] == 'append_table_rows']
                                       if table_rows is not None else None),
-                    submit_tool=submit_closing_rows if table_rows is not None else None,
+                    submit_tool=submit_closing_facts if decision_closing else submit_closing_rows if table_rows is not None else None,
+                    submission_instruction=(
+                        '[宿主事实提交补救] 你尚未提交任何事实。现在停止读取，仅有这一次补交机会。'
+                        '必须调用submit_decision_inputs，按系统提示中的事实清单提交已查到的事实和真实出处；'
+                        '未查明的项如实提交incomplete，不能猜测、计算分数或只写报告。'
+                        if decision_closing else None),
+                    max_submission_rounds=1 if decision_closing else 2,
                     preserve_submission_arguments=(items_contract is not None
                         and items_contract['object_collection'] == 'table_objects'),
                 )

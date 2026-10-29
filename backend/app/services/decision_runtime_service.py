@@ -106,6 +106,9 @@ class DecisionSession:
         self.submission_count += 1
         return dict(ok=True, accepted_input_ids=list(inputs), notice='事实已收下，系统会核对出处并计算；这不是结论提交。')
 
+    def needs_submission(self):
+        return not self.submitted and any(n['source'] != 'user_field' for n in self.rules['inputs'])
+
     def read_upload(self, executor, args):
         payload = json.loads(executor(args))
         if payload.get('ok') is True and payload.get('content'):
@@ -215,7 +218,7 @@ class DecisionSession:
                 host_bound = True
             if raw is None:
                 raw = dict(status='incomplete', sources=[])
-                reason = '没有提交这项事实'
+                reason = '模型未提交事实' if self.needs_submission() else '没有提交这项事实'
             try:
                 fact = Fact.model_validate(raw).model_dump()
             except (ValueError, TypeError):
@@ -273,6 +276,10 @@ class DecisionSession:
     def calculate(self):
         facts, audit = self.facts()
         result = execute(self.rules, facts)
+        if self.needs_submission():
+            result['conclusion'] = dict(id='manual', label='待人工判断', reasons=['模型未提交事实，无法按规则完成判断'])
+            result['trace'].append(dict(step='fact_submission_gate', node_id='conclusion',
+                result=deepcopy(result['conclusion'])))
         from app.services.decision_result_presentation import confirmed_score_summary
         result['confirmed_summary'] = confirmed_score_summary(self.rules, result)
         record = getattr(self.dispatch, 'decision_record_input', None)

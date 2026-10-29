@@ -211,11 +211,11 @@ class DecisionRuntimeTests(TestCase):
         self.assertTrue(verify_submission(result, run_id='run'))
         self.assertEqual(len(rounds), 2)
 
-    def test_fact_prompt_no_declaration_record_skip_compact_rows_and_no_user_fields(self):
+    def test_fact_prompt_no_declaration_record_included_compact_rows_and_no_user_fields(self):
         from app.services.deep_agent_tool_runtime_service import _append_decision_fact_prompt as append
         self.assertEqual(append('base', dispatch_ctx=SimpleNamespace(), patient_report_bound=False), 'base')
         ctx = SimpleNamespace(decision_session=self.session)
-        self.assertEqual(append('base', dispatch_ctx=ctx, patient_report_bound=True), 'base')
+        self.assertIn('【规则包事实采集】', append('base', dispatch_ctx=ctx, patient_report_bound=True))
         self.session.rules['inputs'][-1].update(source='user_field', label='用户填写不应列出')
         self.session.rules['inputs'][0]['instruction'] = '长说明' * 2000
         prompt = append('base', dispatch_ctx=ctx, patient_report_bound=False)
@@ -224,6 +224,41 @@ class DecisionRuntimeTests(TestCase):
         self.assertIn('incomplete=', prompt)
         self.assertNotIn('用户填写不应列出', prompt)
         self.assertLess(len(prompt), 2400)
+
+    def test_host_only_rules_do_not_require_model_submission(self):
+        rule = load('a_drug_selection')
+        for node in rule['inputs']:
+            node.update(source='user_field', binding=node['id'], evidence='user_value')
+        self.version = version_at(self.temp.name, rule=rule)
+        self.session = DecisionSession(self.version, run_id='run',
+            run_inputs=dict(general_input={k: f['value'] for k, f in a_facts().items()}))
+        self.assertFalse(self.session.needs_submission())
+        self.assertEqual(self.finish()['output_object']['decision']['conclusion']['id'], 'strong')
+
+    def test_input_cap_closing_compacts_history_and_accepts_facts_in_one_round(self):
+        from app.services.tool_loop_budget import ToolLoopBudget
+        from app.services.material_blocks.run_budget import estimate_tokens
+        budget = ToolLoopBudget(SimpleNamespace(skill_tool_loop_max_input_tokens=16000))
+        messages = [dict(role='system', content='按事实清单提交'), dict(role='user', content='合成材料')]
+        for index in range(16):
+            call = reply('read_skill_kb_section', {}, str(index))['tool_calls'][0]
+            messages.extend([dict(role='assistant', content=None, tool_calls=[call]),
+                dict(role='tool', tool_call_id=str(index), content=json.dumps(dict(
+                    ok=True, results=[dict(source_ref='read-'+str(index), content='合成资料原文。' * 300)]), ensure_ascii=False))])
+        calls = []
+        def model(history, tools, **kwargs):
+            calls.append(deepcopy(history))
+            self.assertEqual([s['function']['name'] for s in tools], [NAME])
+            self.assertLessEqual(estimate_tokens(budget.payload(history, tools, kwargs)), budget.max_input)
+            return reply(NAME, dict(inputs=sources(a_facts())))
+        self.assertGreater(estimate_tokens(budget.payload(messages, [self.session.schema()], {})), budget.max_input)
+        closing = budget.finalize(messages, call_model=model, kwargs={}, reason='input_cap',
+            submission_tools=[self.session.schema()], submit_tool=self.session.submit,
+            submission_instruction='仅此一次补交事实，不得继续读取。', max_submission_rounds=1)
+        self.assertEqual(len(calls), 1, closing)
+        self.assertEqual(closing['audit']['submitted_batches'], 1, closing)
+        self.assertGreater(closing['audit']['compressed_results'], 0)
+        self.assertEqual(self.finish()['output_object']['decision']['conclusion']['id'], 'strong')
 
     def test_event_level_sources_and_host_bound_event_lists(self):
         v = version_at(self.temp.name, 'b_record_quality')
@@ -297,7 +332,7 @@ class RecordDecisionPG(TestCase):
         calls = []
         def call(messages, tools, **kw):
             calls.append(deepcopy(messages))
-            self.assertNotIn('【规则包事实采集】', messages[0]['content'])
+            self.assertIn('【规则包事实采集】', messages[0]['content'])
             names = [s['function']['name'] for s in tools]
             self.assertIn(NAME, names)
             if len(calls) == 1: return reply('patient_record_read_original', dict(page_no=1), 'read')
