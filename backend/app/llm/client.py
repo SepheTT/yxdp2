@@ -126,6 +126,8 @@ def _loads_jsonish_object(text: str) -> dict[str, Any]:
     last = content.rfind("}")
     if 0 <= first < last:
         candidates.append(content[first:last + 1])
+    # A closing bracket of the wrong kind (e.g. "{"all": [[..]]]") is a typo with one reading.
+    candidates += [fixed for fixed in map(_fix_mismatched_closers, list(candidates)) if fixed]
     for candidate in candidates:
         if not candidate:
             continue
@@ -136,6 +138,33 @@ def _loads_jsonish_object(text: str) -> dict[str, Any]:
         if isinstance(parsed, dict):
             return parsed
     raise json.JSONDecodeError("No JSON object found", content, 0)
+
+
+def _fix_mismatched_closers(text: str) -> str | None:
+    """Swap a closer that does not match the innermost open container; None when nothing changed.
+
+    Strings are skipped; brackets are never added or removed, so truncated output stays invalid.
+    """
+    out, stack, in_string, escaped, changed = [], [], False, False, False
+    for ch in text:
+        if in_string:
+            if ch == '"' and not escaped:
+                in_string = False
+            escaped = ch == "\\" and not escaped
+            out.append(ch)
+            continue
+        if ch == '"':
+            in_string, escaped = True, False
+        elif ch in "{[":
+            stack.append(ch)
+        elif ch in "}]":
+            if not stack:
+                return None
+            want = "}" if stack.pop() == "{" else "]"
+            if ch != want:
+                ch, changed = want, True
+        out.append(ch)
+    return "".join(out) if changed and not stack else None
 
 
 def _expand_local_json_schema_refs(

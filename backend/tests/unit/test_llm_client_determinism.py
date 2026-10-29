@@ -392,3 +392,14 @@ class TestLLMClientDeterminism(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MismatchedCloserRepairTests(unittest.TestCase):
+    def test_wrong_kind_closer_is_swapped_strings_and_truncation_untouched(self):
+        from app.llm.client import _loads_jsonish_object, _fix_mismatched_closers
+        # Real qwen3.8-27b outline typo: a list-closer where the object should close.
+        self.assertEqual(_loads_jsonish_object('{"when": {"all": [["a","eq",1],["b","gte",70]]], "x": "a]b}c"}'),
+                         {'when': {'all': [['a', 'eq', 1], ['b', 'gte', 70]]}, 'x': 'a]b}c'})
+        self.assertIsNone(_fix_mismatched_closers('{"s": "q\\"]x"}'))   # brackets inside strings are text
+        self.assertIsNone(_fix_mismatched_closers('{"a": [1, 2'))        # truncated output is not completed
+        self.assertIsNone(_fix_mismatched_closers('{"a": [1, 2]}'))      # nothing to fix
