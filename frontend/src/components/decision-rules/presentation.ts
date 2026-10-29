@@ -1,5 +1,5 @@
 import type {DecisionNode as AuthorNode, DecisionRules as AuthorRules} from '@/lib/api';
-import type { Condition, DecisionRules, Operand, RuleNode } from './types';
+import type { Condition, DecisionResult, DecisionRules, Operand, RuleNode } from './types';
 export const unitText = (unit?: string | null) => ({hours:'小时',minutes:'分钟',days:'天'}[unit || ''] || unit || '');
 export const statusText: Record<string, string> = { absent: '本次未找到依据', incomplete: '未提供资料或本次未查完', conflict: '原文互相矛盾', unreadable: '看不清或出处未核实', value: '已有资料' };
 export function ruleIndex(rules: DecisionRules): Record<string, RuleNode> {
@@ -12,8 +12,80 @@ export function calculationReferences(value: unknown): string[] {
   if (!value || typeof value !== 'object') return [];
   return Object.entries(value).flatMap(([key, child]) =>
     (key === 'ref' || key === 'state_is') && typeof child === 'string' ? [child.split('.')[0]]
+      : (key === 'each' || key === 'of') && typeof child === 'string' ? [child.split('.')[0]]
       : key === 'refs' && Array.isArray(child) ? child.map(ref => String(ref).split('.')[0])
       : ['when', 'all', 'any', 'not', 'left', 'right', 'rows', 'value', 'terms', 'numerator', 'denominator', 'from', 'to', 'where'].includes(key) ? calculationReferences(child) : []);
+}
+
+/** Project saved execution evidence, without evaluating conditions or changing scores.
+ * A selected row is decisive even when its referenced score is still unknown.
+ * Reachability protects shared dependencies and independent outputs from being hidden.
+ */
+export function decisionApplicability(d: DecisionResult) {
+  const nodes: RuleNode[] = [...d.rules.inputs, ...d.rules.calculations, ...d.rules.checks,
+    ...d.rules.manual, {id:'conclusion', ...d.rules.conclusion}];
+  const structural = new Map(nodes.map(n => [n.id, calculationReferences(n)]));
+  const dependencies = new Map(structural);
+  for (const n of d.rules.calculations.filter(n => n.op === 'select')) {
+    const selected = d.trace.filter(t => t.step === 'selected' && (t.node_id || t.id) === n.id && t.event_index == null);
+    if (selected.length !== 1) continue;
+    const t = selected[0], row = n.rows?.find(r => r.id === t.row_id);
+    if (!row || (t.selected_ref && (typeof row.value !== 'object' || row.value.ref !== t.selected_ref))) continue;
+    const rows = n.mode === 'first_match' ? n.rows!.slice(0, n.rows!.indexOf(row) + 1) : n.rows!;
+    dependencies.set(n.id, calculationReferences({...n, rows:rows.map(r => r === row ? r : {...r, value:undefined})}));
+  }
+  const consumed = new Set([...structural.values()].flat());
+  const roots = [...d.rules.calculations.filter(n => !consumed.has(n.id)), ...d.rules.checks,
+    ...d.rules.manual, {id:'conclusion'}];
+  const active = new Set<string>();
+  function visit(id: string) {
+    if (active.has(id)) return;
+    active.add(id); (dependencies.get(id) || []).forEach(visit);
+  }
+  roots.forEach(n => visit(n.id));
+  return {active, dependencies, inactive:new Set(d.rules.calculations.filter(n => !active.has(n.id)).map(n => n.id))};
+}
+
+export type DecisionWarning = {key: string; node: RuleNode; reasons: string[]; affected: RuleNode[]};
+
+/** Executor input trace IDs establish fact identity; identical labels never do.
+ * Non-fact diagnostics (e.g. a zero denominator) remain visible as distinct reasons.
+ */
+export function decisionWarnings(d: DecisionResult, context = decisionApplicability(d)) {
+  const index = ruleIndex(d.rules);
+  const inputs = d.trace.filter(t => t.step === 'input' && t.id && t.reasons?.length).map(t => ({
+    key:`fact:${t.id}:${t.event_index ?? ''}`, id:t.id!, node:index[t.id!] || index[t.id!.split('.')[0]], reasons:t.reasons!,
+  })).filter(t => t.node);
+  const warnings = new Map<string, DecisionWarning>();
+  function add(key: string, node: RuleNode, reasons: string[], affected: RuleNode) {
+    const item = warnings.get(key) || {key, node, reasons:[], affected:[]};
+    item.reasons = [...new Set([...item.reasons, ...reasons])];
+    if (!item.affected.some(n => n.id === affected.id)) item.affected.push(affected);
+    warnings.set(key, item);
+  }
+  function collect(node: RuleNode, reasons: string[]) {
+    const dependencies = new Set(inputDependencies(node, d.rules, context.dependencies));
+    for (const reason of reasons) {
+      const facts = inputs.filter(t => dependencies.has(t.id.split('.')[0]) && t.reasons.includes(reason));
+      if (facts.length) facts.forEach(t => add(t.key, t.node, [reason], node));
+      else add(`reason:${reason}`, node, [reason], node);
+    }
+  }
+  d.rules.calculations.filter(n => !context.inactive.has(n.id)).forEach(n => collect(n, d.calculation_details?.[n.id]?.reasons || []));
+  d.rules.checks.forEach(n => collect(n, d.checks[n.id]?.reasons || []));
+  const covered = new Set<string>();
+  d.rules.manual.forEach(n => d.trace.filter(t => t.step === 'manual' && (t.node_id || t.id) === n.id && t.result == null && t.reasons?.length).forEach(t => {
+    collect(n, t.reasons!);
+    // The executor wraps these same fact reasons in a manual-rule sentence.
+    covered.add(`${n.label}还没核清：${t.reasons!.join('；')}`);
+  }));
+  d.trace.filter(t => t.step === 'row' && t.node_id === 'conclusion' && t.result == null && t.reasons?.length)
+    .forEach(t => collect({id:'conclusion', ...d.rules.conclusion}, t.reasons!));
+  const reasons = new Set([...warnings.values()].flatMap(w => w.reasons));
+  const inactiveReasons = new Set(inputs.filter(t => !context.active.has(t.id.split('.')[0])).flatMap(t => t.reasons));
+  const summary = [...warnings.values()].map(w => w.reasons.join('；'));
+  summary.push(...new Set(d.conclusion.reasons.filter(r => !covered.has(r) && !reasons.has(r) && !inactiveReasons.has(r))));
+  return {warnings:[...warnings.values()], summary};
 }
 
 /** decision/v1 has no output-role flag. Use explicit score bounds and the dependency graph,
@@ -166,16 +238,14 @@ export function ruleSections(rules: DecisionRules) {
 }
 
 /** Dependencies are for locating saved sources/default notices, never for evaluating a rule. */
-export function inputDependencies(node: RuleNode, rules: DecisionRules): string[] {
-  const index=ruleIndex(rules);const seen=new Set<string>();const inputs=new Set<string>();
+export function inputDependencies(node: RuleNode, rules: DecisionRules, dependencies?: Map<string, string[]>): string[] {
+  const index={...ruleIndex(rules), [node.id]:node};const seen=new Set<string>();const inputs=new Set<string>();
   function visit(key: string) {
     key=key.replace(/\.(hit|hit_count|unknown_count|value)$/, '');
     if(seen.has(key)) return;seen.add(key);
     if(rules.inputs.some(n => n.id === key)) inputs.add(key);
     const n=index[key];if(!n) {if(key.includes('.')) visit(key.split('.')[0]);return;}
-    for(const m of JSON.stringify(n).matchAll(/"ref":"([^"]+)"/g)) visit(m[1]);
-    if(n.each) visit(n.each);if(n.of) visit(n.of);(n.refs || []).forEach(visit);
-    if(n.when) {for(const m of JSON.stringify(n.when).matchAll(/"state_is":"([^"]+)"/g)) visit(m[1]);}
+    (dependencies?.get(key) || calculationReferences(n)).forEach(visit);
   }
   visit(node.id);return [...inputs];
 }

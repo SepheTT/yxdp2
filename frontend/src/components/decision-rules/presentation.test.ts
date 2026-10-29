@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {readFileSync} from 'node:fs';
-import {conditionText,operandText,calculationText,conclusionRuleText,missingText,inputDependencies,findRule,replaceRule,ruleNodes,ruleSummary,rowConditionText,authorSentence,inputValueText,simpleSumMaximum,resultScoreNodes,calculationReferences} from './presentation';
+import {conditionText,operandText,calculationText,conclusionRuleText,missingText,inputDependencies,findRule,replaceRule,ruleNodes,ruleSummary,rowConditionText,authorSentence,inputValueText,simpleSumMaximum,resultScoreNodes,calculationReferences,decisionApplicability,decisionWarnings} from './presentation';
 import type {DecisionRules as AuthorRules} from '@/lib/api';
+import type {DecisionResult} from './types';
+const walkthrough = JSON.parse(readFileSync('src/components/decision-rules/__fixtures__/decision-result-walkthrough.json','utf8'));
+const realDecision = () => structuredClone(walkthrough.decision) as DecisionResult;
 const a=JSON.parse(readFileSync('../backend/tests/fixtures/decision_rules/a_drug_selection.json','utf8')) as AuthorRules;
 const b=JSON.parse(readFileSync('../backend/tests/fixtures/decision_rules/b_record_quality.json','utf8')) as AuthorRules;
 test('one presenter renders ranges, reverse bounds, booleans and choice labels in the same style',()=>{
@@ -124,4 +127,116 @@ test('summary selection uses bounds, direct conclusion/total refs and terminal c
   r.conclusion.rows=[];r.calculations=r.calculations.filter(n=>n.id!=='t');
   assert.ok(resultScoreNodes(r).summary.some(n=>n.id==='z'));
   assert.deepEqual(calculationReferences({basis:{quote:'"ref":"invented"'},when:{op:'eq',left:{ref:'direct'},right:{literal:{ref:'not_a_reference'}}}}),['direct']);
+});
+
+test('saved walkthrough deduplicates 83 calculation warnings into 23 facts and 3 diagnostic reasons',()=>{
+  const d=realDecision(), before=structuredClone(d);
+  assert.equal(Object.values(d.calculation_details!).reduce((count,v)=>count+v.reasons.length,0),83);
+  const context=decisionApplicability(d), {warnings,summary}=decisionWarnings(d,context);
+  assert.deepEqual([...context.inactive],['score_tcm','score_iv_dose','score_iv_light','score_iv_method']);
+  assert.equal(warnings.length,26);assert.equal(warnings.filter(w=>w.key.startsWith('fact:')).length,23);
+  const packaging=warnings.find(w=>w.key==='fact:packaging:')!;
+  assert.deepEqual(packaging.reasons,['规格与包装对临床应用及剂量调整的适宜情况：资料还没查完']);
+  assert.deepEqual(packaging.affected.map(n=>n.id),['score_noniv_method','score_method','score_pharmacy','score_total','conclusion']);
+  for(const id of ['black_box','major_notice','withdraw_recall'])assert.ok(warnings.some(w=>w.key===`fact:${id}:`));
+  for(const w of warnings.filter(w=>w.key.startsWith('fact:')))assert.equal(summary.filter(r=>r===w.reasons[0]).length,1);
+  assert.doesNotMatch(summary.join('；'),/中成药注册审评|静脉注射剂型|特殊输液器|避光输注/);
+  assert.equal(summary.filter(r=>r==='还有可能适用的条件没核清').length,1);
+  assert.deepEqual(d,before);
+});
+
+test('selected unknown score still excludes alternatives; missing or inconsistent selection evidence excludes nothing',()=>{
+  const d=realDecision();assert.equal(d.calculations.score_method,null);
+  assert.ok(decisionApplicability(d).inactive.has('score_iv_method'));
+  // Old trace with only a row ID still has an unambiguous reference in frozen rules.
+  delete d.trace.find(t=>t.step==='selected' && t.node_id==='score_method')!.selected_ref;
+  assert.ok(decisionApplicability(d).inactive.has('score_iv_method'));
+  d.trace.find(t=>t.step==='selected' && t.node_id==='score_method')!.selected_ref='score_iv_method';
+  assert.equal(decisionApplicability(d).inactive.has('score_iv_method'),false);
+  d.trace=d.trace.filter(t=>t.step!=='selected');
+  d.accepted_facts.route={status:'incomplete'};d.accepted_facts.drug_class={status:'incomplete'};
+  const c=decisionApplicability(d);assert.equal(c.inactive.size,0);
+  assert.ok(decisionWarnings(d,c).warnings.some(w=>w.key==='fact:tcm_trial:'));
+  assert.ok(decisionWarnings(d,c).warnings.some(w=>w.key==='fact:iv_form:'));
+});
+
+test('independent output, check, manual or condition consumers keep a rejected branch dependency applicable',()=>{
+  for(const consumer of ['output','check','manual','condition']) {
+    const d=realDecision();
+    const when={op:'gt',left:{ref:'score_tcm'},right:{literal:0}};
+    if(consumer==='output')d.rules.calculations.push({id:'independent',label:'独立输出',op:'sum',terms:[{ref:'score_tcm'}]});
+    if(consumer==='check')d.rules.checks.push({id:'independent',label:'独立检查',when});
+    if(consumer==='manual')d.rules.manual.push({id:'independent',label:'独立人工规则',when,reason:'另行判断'});
+    if(consumer==='condition')d.rules.calculations.find(n=>n.id==='score_process')!.rows![1].when=when;
+    const c=decisionApplicability(d);
+    assert.equal(c.inactive.has('score_tcm'),false,consumer);
+    assert.ok(decisionWarnings(d,c).warnings.some(w=>w.key==='fact:tcm_trial:'),consumer);
+  }
+});
+
+test('nested selection and first-match short circuit use trace, not labels, scores or unvisited conditions',()=>{
+  const d=realDecision();
+  const route=d.rules.calculations.find(n=>n.id==='score_method')!;
+  route.mode='first_match';route.rows![1].when={op:'gt',left:{ref:'score_tcm'},right:{literal:0}};
+  // This later row was never evaluated in first-match mode.
+  assert.ok(decisionApplicability(d).inactive.has('score_tcm'));
+  d.rules.calculations.push({id:'outer',label:'任意名字',op:'select',mode:'first_match',rows:[
+    {id:'outer_take',label:'当前分支',value:{ref:'score_total'}},{id:'outer_skip',label:'后备分支',value:{ref:'unused'}}]});
+  d.rules.calculations.push({id:'unused',label:'另一个任意名字',op:'sum',terms:[]});
+  d.trace.push({step:'selected',node_id:'outer',row_id:'outer_take',selected_ref:'score_total',result:null});
+  assert.ok(decisionApplicability(d).inactive.has('unused'));
+  const ids=new Map([...d.rules.inputs,...d.rules.calculations,...d.rules.manual].map((n,i)=>[n.id,`n${i}`]));
+  function rename(value: unknown): unknown {
+    if(typeof value==='string') {const [root,...path]=value.split('.');return ids.has(root)?[ids.get(root),...path].join('.'):value;}
+    if(Array.isArray(value))return value.map(rename);
+    if(value && typeof value==='object')return Object.fromEntries(Object.entries(value).map(([k,v])=>[ids.get(k) || k,k==='label'?'匿名节点':rename(v)]));
+    return value;
+  }
+  const renamed=rename(d) as DecisionResult;
+  assert.deepEqual([...decisionApplicability(renamed).inactive],[...decisionApplicability(d).inactive].map(id=>ids.get(id)));
+});
+
+test('facts sharing text remain distinct by input ID; arithmetic errors and custom manual reasons survive',()=>{
+  const d=realDecision();
+  const first=d.trace.find(t=>t.step==='input' && t.id==='same_min_cost')!;
+  const second=d.trace.find(t=>t.step==='input' && t.id==='same_eval_cost')!;
+  const old=second.reasons![0];second.reasons=first.reasons;
+  for(const detail of Object.values(d.calculation_details!))detail.reasons=detail.reasons.map(r=>r===old?first.reasons![0]:r);
+  d.conclusion.reasons=['人工另行确认'];
+  d.calculation_details!.raw_economy_same.reasons.push('费用计算：分母为 0');
+  const {warnings,summary}=decisionWarnings(d);
+  assert.ok(warnings.some(w=>w.key==='fact:same_min_cost:'));assert.ok(warnings.some(w=>w.key==='fact:same_eval_cost:'));
+  assert.ok(warnings.some(w=>w.reasons.includes('费用计算：分母为 0')));
+  assert.ok(summary.includes('人工另行确认'));
+});
+
+test('missing provenance falls back to exact reason deduplication without inventing facts',()=>{
+  const d=realDecision();d.trace=[];
+  const {warnings}=decisionWarnings(d);
+  assert.equal(warnings.some(w=>w.key.startsWith('fact:')),false);
+  const reasons=warnings.flatMap(w=>w.reasons);assert.equal(new Set(reasons).size,reasons.length);
+});
+
+test('absent, unreadable, conflicting and unsubmitted facts each retain their own reason once',()=>{
+  const statuses=['absent','unreadable','conflict','incomplete'];
+  const inputs=statuses.map((status,i)=>({id:`fact${i}`,label:`事实${i}`,type:'number'}));
+  const reasons=statuses.map((status,i)=>`事实${i}：${status}`);
+  const d:DecisionResult={schema_version:'decision_result/v1',completed:true,
+    rules:{schema_version:'decision/v1',title:'缺失事实',inputs,checks:[],manual:[],calculations:[
+      {id:'subtotal',label:'小计',op:'sum',terms:inputs.map(n=>({ref:n.id}))},
+      {id:'total',label:'总分',op:'sum',terms:[{ref:'subtotal'}]}],
+      conclusion:{label:'结论',mode:'first_match',options:[],rows:[]}},
+    calculations:{subtotal:null,total:null},calculation_details:{subtotal:{status:'unknown',reasons},total:{status:'unknown',reasons}},
+    conclusion:{id:'manual',label:'待人工判断',reasons},checks:{},source_catalog:{},
+    accepted_facts:Object.fromEntries(statuses.map((status,i)=>[`fact${i}`,{status}])),
+    trace:statuses.map((status,i)=>({step:'input',id:`fact${i}`,node_id:`fact${i}`,status,reasons:[reasons[i]]}))};
+  const {warnings,summary}=decisionWarnings(d);
+  assert.equal(warnings.length,4);assert.deepEqual(summary,reasons);
+  warnings.forEach(w=>assert.deepEqual(w.affected.map(n=>n.id),['subtotal','total']));
+  // Two occurrences of an event subfield are separate facts, even with equal text.
+  d.rules.inputs=[{id:'events',label:'事件',type:'events',items:[{id:'amount',label:'次数',type:'number'}]}];
+  d.rules.calculations[0].terms=[{ref:'events.amount'}];
+  d.calculation_details!.subtotal.reasons=['次数：原文看不清'];d.calculation_details!.total.reasons=['次数：原文看不清'];
+  d.trace=[0,1].map(event_index=>({step:'input',id:'events.amount',event_index,reasons:['次数：原文看不清']}));
+  assert.deepEqual(decisionWarnings(d).warnings.map(w=>w.key),['fact:events.amount:0','fact:events.amount:1']);
 });
