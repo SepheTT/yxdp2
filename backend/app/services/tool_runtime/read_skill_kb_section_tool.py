@@ -97,10 +97,13 @@ def ordered_children(conn, exact):
 
 
 def build_read_skill_kb_section_tool(conn, *, receipt_minter, record_reader=None, bound_document_id=None,
-                                   max_units=8):
+                                   max_units=8, ordinary_text=False):
     cursors = {}
     supplemental_admitted = set()
     schema = deepcopy(SCHEMA)
+    if ordinary_text:
+        from app.services.tool_runtime.general_skill_payload import CITATION_NOTICE
+        schema['function']['description'] += ' ' + CITATION_NOTICE
     if record_reader is not None:
         schema['function']['description'] += (' 本版本也读取运行绑定病历：source_kind=record；'
             'operation=directory按level documents/sections/pages/units导航，cursor/page_size翻页；'
@@ -319,8 +322,13 @@ def build_read_skill_kb_section_tool(conn, *, receipt_minter, record_reader=None
                 remaining = sum(p['end']-p['start'] for p in ranges)
             metadata = fetch_one(conn, 'SELECT doc_title FROM kb_documents WHERE doc_id=%s', (exact.doc_id,))
             results, pending_hits = [], []
-            unit_cap = len(ids) if prefetch else CONTAINER_MAX_UNITS if read_scope else max_units
-            while index < len(ids) and remaining > 0 and len(results) < unit_cap:
+            ordinary_paging = bool(ordinary_text and max_units == 8 and not section_item and not read_scope
+                and (state.get('ordinary_paging') if state else not args.get('source_chunk_id')))
+            unit_cap = len(ids) if prefetch else CONTAINER_MAX_UNITS if read_scope or ordinary_paging else max_units
+            visited_units = 0
+            while (index < len(ids) and remaining > 0 and len(results) < unit_cap
+                    and (not ordinary_paging or visited_units < CONTAINER_MAX_UNITS)):
+                visited_units += 1
                 hits = open_canonical_children(conn, resolved_scope=scope, exact_scope=exact, chunk_ids=[ids[index]])
                 if len(hits) != 1:
                     raise ValueError('section_child_unavailable')
@@ -333,6 +341,40 @@ def build_read_skill_kb_section_tool(conn, *, receipt_minter, record_reader=None
                     item = dict(doc_title=metadata['doc_title'], page_no=hit['page_no'], content=served,
                         source_chunk_id=hit['chunk_id'], section_path=_list(hit.get('section_path_json')),
                         delivered_start=offset, delivered_end=end, **figure_text_notice(hit))
+                    if ordinary_paging:
+                        from app.services.tool_runtime.general_skill_payload import project_section_result, MODEL_RESULT_MAX_CHARS
+                        # Reserve identifiers without minting them. These are longer
+                        # than this runtime's real refs/tokens; originals and exact
+                        # windows are fixed before any receipt is signed.
+                        def fits(length):
+                            candidate = {**item, 'content': served[:length], 'delivered_end': offset + length}
+                            provisional = [{**r, 'source_ref': 'src' + '9'*10 + '-' + 'x'*32,
+                                **({'evidence_token_id': 'evtk_' + 'x'*20} if dispatch.evidence_ledger is not None else {})}
+                                for r in [*results, candidate]]
+                            preview = dict(ok=True, results=provisional, total=len(provisional),
+                                continuation='x'*32, complete=False,
+                                delivered_chars=sum(len(r['content']) for r in provisional),
+                                reading_progress=dict(document_id=exact.doc_id, document_name=metadata['doc_title'],
+                                    start_page_no=start_page, last_delivered_page_no=hit['page_no'],
+                                    next_page_no=hit['page_no'], next_offset=offset + length,
+                                    complete=False, notice='x'*120, scope='section' if section else 'document_tail'))
+                            projected = project_section_result(preview)
+                            if len(json.dumps(projected, ensure_ascii=False)) + 512 > MODEL_RESULT_MAX_CHARS:
+                                return False
+                            request_fits = getattr(dispatch, 'ordinary_text_result_fits', None)
+                            return request_fits is None or request_fits(projected)
+                        if not fits(len(served)):
+                            low, high = 0, len(served)
+                            while low < high:
+                                middle = (low + high + 1) // 2
+                                if fits(middle):
+                                    low = middle
+                                else:
+                                    high = middle - 1
+                            if not low:
+                                break
+                            served, end = served[:low], offset + low
+                            item.update(content=served, delivered_end=end)
                     results.append(item)
                     pending_hits.append({**hit, 'doc_title': metadata['doc_title'], 'text': served, 'chunk_text': served,
                                          'delivered_start':offset, 'delivered_end':end})
@@ -342,6 +384,8 @@ def build_read_skill_kb_section_tool(conn, *, receipt_minter, record_reader=None
                     offset=ranges[index]['start'] if ranges and index<len(ids) else 0
                 else:
                     offset = end
+                    if ordinary_paging:
+                        break  # This window hit a character/serialization/request cap.
             # Failed reads above cannot register a withheld partial result.
             for i, (item, hit) in enumerate(zip(results, pending_hits)):
                 ref = receipt_minter(hit)
@@ -354,7 +398,7 @@ def build_read_skill_kb_section_tool(conn, *, receipt_minter, record_reader=None
             if index < len(ids):
                 continuation = uuid.uuid4().hex
                 cursors[continuation] = dict(exact=asdict(exact), ids=ids, index=index, offset=offset, units=units, start_page=start_page, section=section,ranges=ranges,
-                    read_scope=read_scope,
+                    read_scope=read_scope, ordinary_paging=ordinary_paging,
                     primary=state.get('primary') if state else not args.get('supplemental'))
             if token:
                 cursors.pop(token, None)
@@ -364,6 +408,8 @@ def build_read_skill_kb_section_tool(conn, *, receipt_minter, record_reader=None
             notice = '已读完本次范围' if complete else (
                 f'未读完：第{last_page}页之后（从第{next_page}页续读）' if next_page > last_page
                 else f'未读完：第{next_page}页内仍有未交付原文')
+            if ordinary_paging and not results and continuation:
+                notice = '本次交付上限内未能交付原文；未读范围保留continuation，需继续读取或人工续查。'
             progress = dict(document_id=exact.doc_id, document_name=metadata['doc_title'],
                 start_page_no=start_page, last_delivered_page_no=last_page,
                 next_page_no=next_page, next_offset=offset, complete=complete, notice=notice)

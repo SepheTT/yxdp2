@@ -2439,7 +2439,11 @@ def _model_tool_payload(runtime_tool_set: RuntimeToolSet, name: str, payload: di
         if payload.get("code") or payload.get("terminal"):
             return payload
         return {"ok": False, "error": "当前操作暂不可用，请使用已获得的资料继续；不要在答复正文描述工具错误。"}
-    acc = getattr(getattr(runtime_tool_set, 'dispatch_context', None), 'table_row_accumulator', None)
+    dispatch = getattr(runtime_tool_set, 'dispatch_context', None)
+    if getattr(dispatch, 'ordinary_text_policy', False) and name == 'read_skill_kb_section':
+        from app.services.tool_runtime.general_skill_payload import project_section_result
+        return project_section_result(payload)
+    acc = getattr(dispatch, 'table_row_accumulator', None)
     if acc is not None and acc.item_contract is not None and acc.item_contract['object_collection'] == 'table_objects':
         from app.services.table_submission_codec import source_refs
         return source_refs(payload, acc.registry, compact=True)
@@ -2674,7 +2678,8 @@ def _build_tool_runtime_tool_set(
                 # originals longer than the legacy 4,000-character excerpt.
                 preserve_delivery_window=not run_ctx.encounter_context
                     and getattr(dispatch_ctx, 'table_row_accumulator', None) is None),
-            record_reader=record_reader)
+            record_reader=record_reader,
+            ordinary_text=_ordinary_text_skill_policy(run_ctx, dispatch_ctx))
     accumulator = getattr(dispatch_ctx, 'table_row_accumulator', None)
     if (run_ctx.encounter_context or getattr(accumulator, 'item_contract', None) is not None) and \
             str(dispatch_ctx.version_meta.get('logic_notes') or '').strip():
@@ -4233,6 +4238,7 @@ def run_tool_runtime_agent(
                 evidence_convergence=evidence_convergence,
             )
             dispatch_ctx.ordinary_text_policy = _ordinary_text_skill_policy(run_tool_context, dispatch_ctx)
+            loop_budget.ordinary_text_policy = dispatch_ctx.ordinary_text_policy
             if dispatch_ctx.ordinary_text_policy and dispatch_ctx.knowledge_receipt_registry is not None:
                 from app.services.tool_runtime.general_skill_text import GeneralSkillTextDelivery
                 dispatch_ctx.general_text_delivery = GeneralSkillTextDelivery(
@@ -5737,6 +5743,11 @@ def run_tool_runtime_agent(
 
                     try:
                         with loop_budget.activate():
+                            if dispatch_ctx.ordinary_text_policy:
+                                from app.services.tool_runtime.general_skill_payload import fits_remaining_request
+                                dispatch_ctx.ordinary_text_result_fits = lambda payload: fits_remaining_request(
+                                    loop_budget, messages, round_tool_schemas, effective_llm_kwargs,
+                                    tool_call['id'], payload)
                             read_block = table_rows.before_read(tool_name, tool_args) if table_rows is not None else None
                             if table_rows is not None and table_rows.is_read(tool_name):
                                 round_reads += 1
