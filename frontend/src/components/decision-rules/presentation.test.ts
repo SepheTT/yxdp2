@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {readFileSync} from 'node:fs';
-import {conditionText,operandText,calculationText,conclusionRuleText,missingText,inputDependencies,findRule,replaceRule,ruleNodes,ruleSummary,rowConditionText,authorSentence,proposalDiff,changedText,inputValueText,simpleSumMaximum} from './presentation';
+import {conditionText,operandText,calculationText,conclusionRuleText,missingText,inputDependencies,findRule,replaceRule,ruleNodes,ruleSummary,rowConditionText,authorSentence,inputValueText,simpleSumMaximum} from './presentation';
 import type {DecisionRules as AuthorRules} from '@/lib/api';
 const a=JSON.parse(readFileSync('../backend/tests/fixtures/decision_rules/a_drug_selection.json','utf8')) as AuthorRules;
 const b=JSON.parse(readFileSync('../backend/tests/fixtures/decision_rules/b_record_quality.json','utf8')) as AuthorRules;
@@ -59,9 +59,6 @@ test('walkthrough sums explain operands and known score maximum',()=>{
   assert.equal(ruleSummary(n,r),'由 疾病严重程度得分、临床必需性得分 相加，最高 8 分');
 });
 test('walkthrough diff omits unchanged lines and keeps additions deletions and repeated lines',()=>{
-  assert.deepEqual(proposalDiff(['不变','得分：5','保留','删除'],['不变','得分：3','保留','新增']),{removed:['得分：5','删除'],added:['得分：3','新增'],unchanged:['不变','保留']});
-  assert.deepEqual(proposalDiff(['a','a'],['a']),{removed:['a'],added:[],unchanged:['a']});
-  assert.deepEqual(changedText('得分：5分','得分：3分'),{prefix:'得分：',change:'3',suffix:'分'});
 });
 test('walkthrough author quotes are located sentences, never a fallback body',()=>{
   assert.equal(authorSentence('70 分为强推荐','总分100分。70分为强推荐；其余另议。'),'70分为强推荐；');

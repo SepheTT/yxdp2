@@ -225,8 +225,7 @@ function FormEntryPage() {
   const shapeRequired = ability && (!revising || !!form.author_shape);
   const shapeMissing = shapeRequired && !shapeConfirmed;
   const hasRules = !workflow && !!form.decision;
-  const rulesPending = ability && !hasRules && assist.decision_identification?.has_fixed_rules===true;
-  const decisionMissing = rulesPending || hasRules && !state.draft?.decision_confirmed;
+  const decisionMissing = hasRules && !state.draft?.decision_confirmed;
   const draftStepBlocked = busy || disabled || uploading || pending.length > 0 || missing.length > 0 || shapeMissing || decisionMissing || (readyToGenerate
     && (!!prepared?.issues.length || (!workflow && (analysis.mustFix || prepared?.checks_status !== "empty" && !state.reviewed))));
   function runDraftStep() {
@@ -271,12 +270,14 @@ function FormEntryPage() {
   useEffect(() => { if (state.draft) setAssist(state.draft.assist || {}); }, [state.draft?.form_draft_id, state.draft?.revision]); // eslint-disable-line react-hooks/exhaustive-deps
   // A saved draft opens where its work stands: a current trial on ④, otherwise on the assistant's look.
   useEffect(() => {
-    if (!ability || !state.draft || stepChosen.current === state.draft.form_draft_id) return;
+    if (workflow || !state.draft || stepChosen.current === state.draft.form_draft_id) return;
     stepChosen.current = state.draft.form_draft_id;
     if (startedBlank.current) { startedBlank.current = false; return; }
     const requested=new URL(window.location.href).searchParams.get('authoring_step');
-    setStep(requested==='3'?3:requested==='4'?4:state.generated && !state.generationStale ? 4 : 2);
-  }, [state.draft?.form_draft_id, ability]); // eslint-disable-line react-hooks/exhaustive-deps
+    const waiting=!!state.draft.assist?.decision_package_wait;
+    if(waiting) window.setTimeout(()=>document.getElementById('authoring-rule-package')?.focus(),0);
+    setStep(waiting?2:requested==='3'?3:requested==='4'?4:state.generated && !state.generationStale ? 4 : 2);
+  }, [state.draft?.form_draft_id, workflow]); // eslint-disable-line react-hooks/exhaustive-deps
   // What the author confirmed in ② stands for the same organized checklist at generation time.
   useEffect(() => {
     if (ability && prepared?.checks_review_hash && assist.understanding?.hash === prepared.checks_review_hash && !state.reviewed) state.setReviewed(true);
@@ -315,14 +316,11 @@ function FormEntryPage() {
         <button type="button" className="ml-1 underline" onClick={() => switchToWorkflow(filled.text)}>改用流程模式</button></p>}
       {filled?.fallback && <p role="note" className="rounded-md border p-4 text-sm">{filled.fallback === "model_failed" ? "暂时没能自动分段，原文已放进“用途”，可以直接在下面改。" : "没能自动分段，原文已放进“用途”，可以直接在下面改。"}</p>}
       {materialsCard({ note: materialCopy.review })}
-      <DecisionSource draft={state.draft} form={form as AbilityAuthoringFormInput} assist={assist} dirty={dirty} disabled={disabled || busy}
-        names={names} onAssist={setAssist} onSaved={async value=>{state.receiveSaved(value);setAssist(value.assist || {});}} onNext={()=>{setShapeTab('rules');setStep(3);}} />
       <ReviewStep draft={state.draft} form={form as AbilityAuthoringFormInput} prepared={prepared} assist={assist} dirty={dirty} busy={busy}
-        rulesPending={rulesPending} hasRules={hasRules}
+        hasRules={hasRules}
         disabled={disabled} basisNames={names} onAssist={setAssist} onChange={update} onPrepare={options => state.prepare(options)}
         onOpenPicker={() => setPickerOpen(true)} onSelectBasis={selectBasis} onBack={() => setStep(1)} onNext={() => setStep(3)} /></>;
     if (step === 3) return <>{nav}{childReturn}{saveFailed}
-      {rulesPending && <p role="status" className="rounded-md border p-4 text-sm">请先在第②步选定标准并整理评分规则。<Button variant="link" onClick={()=>setStep(2)}>去选评分标准</Button></p>}
       {hasRules && <Tabs value={shapeTab} onValueChange={setShapeTab}><TabsList><TabsTrigger value="rules">评分规则</TabsTrigger><TabsTrigger value="shape">结果样子</TabsTrigger></TabsList></Tabs>}
       {hasRules && shapeTab==='rules' && state.draft && <div id="authoring-rules"><DecisionRules draft={state.draft} disabled={busy || disabled} dirty={dirty} shapeConfirmed={shapeConfirmed} focusRule={ruleFocus}
         onSaved={async value=>{state.receiveSaved(value);setAssist(value.assist || {});}} onNext={()=>setStep(4)}/></div>}
@@ -335,10 +333,10 @@ function FormEntryPage() {
         onReportRequirement={requirement => update({ batch_report: { requirement } })}
         document={abilityProcessing === "document"} onSave={() => state.save()} onProposal={setAssist}
         proposal={assist.shape_proposal && assist.shape_proposal.revision === state.draft?.revision ? assist.shape_proposal.result : null}
-        onConfirmed={async draft => { await state.load(draft.form_draft_id); if(hasRules || rulesPending){setShapeTab('rules');}else setStep(4); }} />
+        onConfirmed={async draft => { await state.load(draft.form_draft_id); if(hasRules){setShapeTab('rules');}else setStep(4); }} />
       </div>
       <StepFooter back={{ label: "回到 ② 助手把关", onClick: () => setStep(2) }}>
-        {shapeConfirmed && !hasRules && <Button disabled={rulesPending} onClick={() => setStep(4)}>下一步：试跑与发布</Button>}</StepFooter></>;
+        {shapeConfirmed && !hasRules && <Button onClick={() => setStep(4)}>下一步：试跑与发布</Button>}</StepFooter></>;
     return <>{nav}{childReturn}{saveFailed}
       {materialsCard({ note: form.assets.some(a => a.role === "output_sample" || a.role === "template") ? materialCopy.recheckShape : undefined, advanced: true })}
       {issuesCard}
@@ -466,6 +464,11 @@ function FormEntryPage() {
           }}>重新加载服务器内容</Button><p className="text-xs text-muted-foreground">不重新加载时，可以继续查看、复制本页原文。</p>
         </div>}
       </div>}
+      {!workflow && !showDescribe && <DecisionSource draft={state.draft} dirty={dirty} disabled={disabled || busy}
+        onSaved={async value=>{state.receiveSaved(value);setAssist(value.assist || {});}}
+        onNext={()=>{setShapeTab('rules');setStep(3);window.setTimeout(()=>document.getElementById('authoring-rules')?.scrollIntoView?.({block:'start'}),0);}} />}
+      {preserved && hasRules && state.draft && <div id="authoring-rules"><DecisionRules draft={state.draft} disabled={busy || disabled} dirty={dirty} shapeConfirmed={true}
+        onSaved={async value=>{state.receiveSaved(value);setAssist(value.assist || {});}} onNext={()=>trialRef.current?.focus()} /></div>}
       {ability ? abilityFlow : <>
       {modeTabs}
       {childReturn}

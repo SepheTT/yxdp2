@@ -3858,6 +3858,8 @@ export type WorkflowAuthoringFormInput = AuthoringFormCommonInput & {
 };
 export type AuthoringFormInput = AbilityAuthoringFormInput | WorkflowAuthoringFormInput;
 export type AuthoringFormSummary = {
+  waiting_for_rule_package?: boolean;
+  rule_package_wait_stale?: boolean;
   name?: string;
   mode?: "ability" | "workflow";
   processing?: AbilityAuthoringFormInput["processing"];
@@ -3967,9 +3969,8 @@ export type TrialRun = { run_id: string; label: string; input: Record<string, un
   feedback?: { kind: TrialFeedbackKind; text: string } | null; diagnosis?: { cause: string; evidence: string } | null };
 export type TrialRound = { version_id: string; at?: string; change?: string; runs: TrialRun[] };
 export type AuthoringAssist = {
-  decision_identification?: DecisionIdentification;
-  decision_draft?: DecisionDraftProgress;
-  decision_proposal?: DecisionProposal;
+  decision_package_wait?: { revision: number; at: string; stale: boolean };
+  decision_package?: { revision: number; imported_at: string; metadata: unknown };
   decision_edited_ids?: string[];
   review?: { revision: number; at: string; result: RequirementReview };
   choices?: Record<string, { choice: AssistChoice; at: string; revision: number }>;
@@ -4016,32 +4017,18 @@ export type DecisionQuestion = { id: string; topic?: string | null; related_rule
   options: string[]; status: 'open' | 'answered' | 'skipped'; answer?: string | null };
 export type DecisionIssue = { code: string; id: string; path: string; message: string; row_ids?: string[]; witness?: Record<string, unknown> };
 export type DecisionValidation = { valid: boolean; errors: DecisionIssue[]; hints: DecisionIssue[] };
-export type DecisionIdentification = { status: 'done' | 'failed'; revision: number; has_fixed_rules?: boolean; author_declined?: boolean; reason?: string;
-  message?: string; source_file_ids?: string[]; sources?: { file_id: string; source: 'attachment' | 'library'; name?: string }[]; assist?: AuthoringAssist };
-export type DecisionDraftProgress = { status: 'running' | 'done' | 'failed'; revision: number; started_at?: string; request_id?: string;
-  updated_at?: string; saved_at?: string | null; stage?: 'outline' | 'parts'; done?: number; total?: number; current_part?: string; current_index?: number;
-  outline_detail?: string | null; failed_parts?: { prefix: string; name: string; message: string; detail?: string | null }[];
-  source?: 'attachment' | 'library' | 'text'; file_ids?: string[]; text?: string; message?: string; decision?: DecisionRules; questions?: DecisionQuestion[] };
-export type DecisionProposal = { status: 'done' | 'failed'; revision: number; target_id: string; instruction: string; question_id?: string;
-  unchanged?: boolean; decision: DecisionRules; before: string[]; after: string[]; affected_examples: number | null; validation: DecisionValidation; message?: string; assist?: AuthoringAssist };
 export type DecisionFact = { status: 'value' | 'absent' | 'incomplete' | 'unreadable' | 'conflict'; value?: unknown; sources?: unknown[] };
 export type DecisionCalculation = { conclusion: { id: string; label: string; reasons: string[] }; explanation: string;
   scores: { label: string; value: number | null | unknown[] }[] };
 export type DecisionPublishGate = { ready: boolean; items: { code: string; passed: boolean; message: string; blocking?: boolean }[]; mismatched_example_ids?: string[] };
-export function identifyDecisionRules(id: string, revision: number, notNeeded = false): Promise<DecisionIdentification> {
-  return requestJson(formPath(id, 'decision/identify'), { method: 'POST', body: JSON.stringify({ expected_revision: revision, ...(notNeeded ? { not_needed: true } : {}) }) });
+export function importDecisionPackage(id: string, revision: number, rulePackage: Record<string, unknown>, confirmedReplace = false): Promise<AuthoringFormDraft> {
+  return requestJson(formPath(id, 'decision/import'), { method: 'POST', body: JSON.stringify({ expected_revision: revision, package: rulePackage, confirmed_replace: confirmedReplace }) });
 }
-export function draftDecisionRules(id: string, revision: number, source: { source: 'attachment' | 'library' | 'text'; file_ids?: string[]; text?: string; retry_failed?: boolean }): Promise<{ status: 'done' | 'running' | 'failed'; draft?: AuthoringFormDraft; message?: string }> {
-  return requestJson(formPath(id, 'decision/draft'), { method: 'POST', body: JSON.stringify({ expected_revision: revision, ...source }) });
+export function waitForDecisionPackage(id: string, revision: number): Promise<AuthoringFormDraft> {
+  return requestJson(formPath(id, 'decision/wait'), { method: 'POST', body: JSON.stringify({ expected_revision: revision }) });
 }
-export function proposeDecisionChange(id: string, revision: number, target_id: string, instruction: string): Promise<DecisionProposal> {
-  return requestJson(formPath(id, 'decision/proposal'), { method: 'POST', body: JSON.stringify({ expected_revision: revision, target_id, instruction }) });
-}
-export function cancelDecisionProposal(id: string, revision: number): Promise<AuthoringFormDraft> {
-  return requestJson(formPath(id, 'decision/proposal/cancel'), { method: 'POST', body: JSON.stringify({ expected_revision: revision }) });
-}
-export function answerDecisionRule(id: string, revision: number, questionId: string, answer: string): Promise<DecisionProposal | { status: 'applied'; draft: AuthoringFormDraft }> {
-  return requestJson(formPath(id, `decision/questions/${encodeURIComponent(questionId)}/answer`), { method: 'POST', body: JSON.stringify({ expected_revision: revision, answer }) });
+export function setDecisionQuestionAnswer(id: string, revision: number, questionId: string, answer: string): Promise<AuthoringFormDraft> {
+  return requestJson(formPath(id, `decision/questions/${encodeURIComponent(questionId)}`), { method: 'PUT', body: JSON.stringify({ expected_revision: revision, status: 'answered', answer }) });
 }
 export function skipDecisionQuestion(id: string, revision: number, questionId: string): Promise<AuthoringFormDraft> {
   return requestJson(formPath(id, `decision/questions/${encodeURIComponent(questionId)}`), { method: 'PUT', body: JSON.stringify({ expected_revision: revision, status: 'skipped' }) });

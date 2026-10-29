@@ -221,25 +221,3 @@ export function authorSentence(quote:string | undefined, authorText:string):stri
   const flat=quote.replace(/\s/g,'');
   return authorText.split(/(?<=[。！？!?；;])|\n/).find(s=>s.length<=400 && s.replace(/\s/g,'').includes(flat))?.trim() || '';
 }
-
-/** LCS keeps repeated and reordered lines accurate; no rule evaluation here. */
-export function proposalDiff(before:string[], after:string[]) {
-  const dp=Array.from({length:before.length+1},()=>new Uint32Array(after.length+1));
-  for(let i=before.length-1;i>=0;i--)for(let j=after.length-1;j>=0;j--)
-    dp[i][j]=before[i]===after[j]?dp[i+1][j+1]+1:Math.max(dp[i+1][j],dp[i][j+1]);
-  const removed:string[]=[], added:string[]=[], unchanged:string[]=[];
-  let i=0,j=0;
-  while(i<before.length || j<after.length) {
-    if(i<before.length && j<after.length && before[i]===after[j]){unchanged.push(before[i++]);j++;}
-    else if(i<before.length && (j===after.length || dp[i+1][j]>=dp[i][j+1]))removed.push(before[i++]);
-    else added.push(after[j++]);
-  }
-  return {removed,added,unchanged};
-}
-
-export function changedText(oldText:string,newText:string) {
-  let start=0,end=0;
-  while(start<oldText.length && start<newText.length && oldText[start]===newText[start])start++;
-  while(end<oldText.length-start && end<newText.length-start && oldText.at(-1-end)===newText.at(-1-end))end++;
-  return {prefix:newText.slice(0,start),change:newText.slice(start,newText.length-end),suffix:end?newText.slice(-end):''};
-}

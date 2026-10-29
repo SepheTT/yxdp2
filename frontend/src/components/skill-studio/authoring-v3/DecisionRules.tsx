@@ -5,11 +5,11 @@ import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
 import {Textarea} from '@/components/ui/textarea';
 import {Card, CardContent, CardHeader, CardTitle} from '@/components/ui/card';
-import {answerDecisionRule, calculateDecisionRules, confirmDecisionRules, reviewDecisionChapter, getDecisionTrialData, getAuthoringForm, cancelDecisionProposal, proposeDecisionChange, saveDecisionRules, skipDecisionQuestion,
+import {setDecisionQuestionAnswer, calculateDecisionRules, confirmDecisionRules, reviewDecisionChapter, getDecisionTrialData, getAuthoringForm, saveDecisionRules, skipDecisionQuestion,
   ApiRequestError, type AbilityAuthoringFormInput, type AuthoringFormDraft, type DecisionCalculation, type DecisionCondition,
-  type DecisionFact, type DecisionNode, type DecisionProposal, type DecisionQuestion, type DecisionRules as Rules} from '@/lib/api';
+  type DecisionFact, type DecisionNode, type DecisionQuestion, type DecisionRules as Rules} from '@/lib/api';
 import {formError} from './use-authoring-form';
-import {conditionText, findRule, replaceRule, ruleNodes, ruleSummary, rowConditionText, scoreValueText, authorSentence, proposalDiff, changedText, simpleSumMaximum} from '@/components/decision-rules/presentation';
+import {conditionText, findRule, replaceRule, ruleNodes, ruleSummary, rowConditionText, scoreValueText, authorSentence, simpleSumMaximum} from '@/components/decision-rules/presentation';
 
 const CONFLICT='内容刚有修改，请按最新内容重新整理';
 export const decisionError=(error:unknown)=>error instanceof ApiRequestError && error.status===409?CONFLICT:formError(error);
@@ -41,7 +41,7 @@ function NodeControls({node,rules,onChange,disabled}: {node:DecisionNode;rules:R
   return <div className="space-y-3">
     {node.when && <SimpleCondition value={node.when} rules={rules} label={node.label} disabled={disabled} onChange={when=>onChange({...node,when})}/>}
     {typeof node.value==='number' && number('value','得分')}
-    {typeof node.value==='object' && node.value!==null && <p className="text-sm">{scoreValueText(node.value,rules)}；可用下面的一句话调整取分项。</p>}
+    {typeof node.value==='object' && node.value!==null && <p className="text-sm">{scoreValueText(node.value,rules)}。需要调整取分项时，请开发人员修改规则包后重新上传。</p>}
     {node.result && <label className="block text-sm">建议<select className={`${selectClass} ml-2`} aria-label={`${node.label}的建议`} disabled={disabled} value={node.result} onChange={e=>onChange({...node,result:e.target.value})}>
       {rules.conclusion.options.map(o=><option key={o.id} value={o.id}>{o.label}</option>)}</select></label>}
     {node.op==='sum' && <>{number('init','开始时的分数')}{number('min','最低分')}{number('max','最高分')}
@@ -70,33 +70,11 @@ function NodeControls({node,rules,onChange,disabled}: {node:DecisionNode;rules:R
   </div>;
 }
 
-function ProposalView({proposal,busy,onCancel,onAccept}: {proposal:DecisionProposal;busy:boolean;onCancel:()=>void;onAccept:()=>void}) {
-  const diff=proposalDiff(proposal.before,proposal.after);
-  if(proposal.unchanged)return <section aria-label="助手建议这样改" className="space-y-3 rounded-md border p-3">
-    <p className="font-medium">助手认为现有规则已经符合你的回答，请核对：</p>
-    {proposal.before.map((line,i)=><p key={i} className="text-sm">{line}</p>)}
-    <div className="flex justify-end gap-2"><Button variant="ghost" disabled={busy} onClick={onCancel}>不对，取消</Button><Button disabled={busy} onClick={onAccept}>对，就是这样</Button></div>
-  </section>;
-  function lineText(line:string,index:number,other:string[]) {
-    const parts=changedText(other[index] || '',line);
-    return <p key={index} className="text-sm">{parts.prefix}<mark>{parts.change}</mark>{parts.suffix}</p>;
-  }
-  return <section aria-label="助手建议这样改" className="space-y-3 rounded-md border p-3"><h4 className="font-medium">助手建议这样改</h4>
-    <div className="grid gap-3 md:grid-cols-2"><div className="rounded-md bg-secondary p-3"><b>原来</b>{diff.removed.map((line,i)=>lineText(line,i,diff.added))}</div>
-      <div className="rounded-md bg-secondary p-3"><b>改后</b>{diff.added.map((line,i)=>lineText(line,i,diff.removed))}</div></div>
-    {!!diff.removed.length && <p className="text-xs">{diff.added.length?'改动 / 删除':'删除'} {diff.removed.length} 行{diff.added.length?`，改动 / 新增 ${diff.added.length} 行`:''}</p>}
-    {!diff.removed.length && !!diff.added.length && <p className="text-xs">新增 {diff.added.length} 行</p>}
-    {!!diff.unchanged.length && <details><summary>其他 {diff.unchanged.length} 行未变</summary>{diff.unchanged.map((line,i)=><p key={i} className="text-sm">{line}</p>)}</details>}
-    <p className="text-xs text-muted-foreground">{proposal.affected_examples===null?'对照例子影响数量暂不可得，请在试跑时核对。':`${proposal.affected_examples} 个对照例子的结果会变`}</p>
-    <div className="flex justify-end gap-2"><Button variant="ghost" disabled={busy} onClick={onCancel}>取消建议</Button><Button disabled={busy} onClick={onAccept}>确认修改</Button></div>
-  </section>;
-}
-
 function Question({question,authorText,busy,onAnswer,onSkip}: {question:DecisionQuestion;authorText:string;busy:boolean;onAnswer:(answer:string)=>void;onSkip:()=>void}) {
   const [selected,setSelected]=useState(''),[text,setText]=useState('');
   const quote=authorSentence(question.quote,authorText);
   return <fieldset disabled={busy} className="space-y-2 rounded-md border border-warning-border bg-warning-bg p-3">
-    <legend className="px-1 text-sm font-medium">{question.question}</legend>{quote && <p className="whitespace-pre-wrap text-sm">你的原话：“{quote}”</p>}
+    <legend className="px-1 text-sm font-medium">{question.question}</legend><p className="text-sm">请先在规则中落实口径，再记录答案；填写答案不会自动修改规则。</p>{quote && <p className="whitespace-pre-wrap text-sm">你的原话：“{quote}”</p>}
     {[...question.options,'都不对，我来说明'].map((option,i)=><label key={i} className="flex gap-2 text-sm"><input type="radio" name={`question-${question.id}`} checked={selected===option} onChange={()=>setSelected(option)}/>{option}</label>)}
     {selected==='都不对，我来说明' && <Textarea aria-label="说明本院口径" maxLength={4000} value={text} onChange={e=>setText(e.target.value)}/>}
     {question.status==='skipped' && <p className="text-xs">已先跳过，仍需要确认。</p>}
@@ -110,11 +88,7 @@ export function DecisionRules({draft,disabled,dirty,onSaved,onNext,shapeConfirme
   const questions=form.questions || [], pending=questions.filter(q=>q.status!=='answered');
   const [search,setSearch]=useState(''),[filter,setFilter]=useState('all'),[expanded,setExpanded]=useState<string[]>([]);
   const [editing,setEditing]=useState<string|null>(null),[edited,setEdited]=useState<DecisionNode|null>(null);
-  const prior=draft.assist?.decision_proposal;
-  const [instruction,setInstruction]=useState(prior?.revision===draft.revision?prior.instruction:''),[busy,setBusy]=useState(false),[error,setError]=useState('');
-  const [organizing,setOrganizing]=useState(false);
-  const [proposal,setProposal]=useState<DecisionProposal|null>(prior?.revision===draft.revision?prior:null);
-  const identity=`${draft.form_draft_id}:${draft.revision}`;const current=useRef(identity);current.current=identity;
+  const [busy,setBusy]=useState(false),[error,setError]=useState('');
   const locked=disabled || dirty || busy;
   const rank=(n:DecisionNode)=>rules.inputs.some(i=>i.id===n.id)?0:/小计$/.test(n.label)?2:1;
   const blocks=ruleNodes(rules).sort((a,b)=>rank(a)-rank(b)), validation=draft.decision_validation;
@@ -136,57 +110,28 @@ export function DecisionRules({draft,disabled,dirty,onSaved,onNext,shapeConfirme
     window.setTimeout(()=>document.getElementById(`decision-${node.id}`)?.scrollIntoView?.({block:'center',behavior:'smooth'}),0);
   }
   useEffect(()=>{
-    const next=draft.assist?.decision_proposal;
-    setProposal(next?.revision===draft.revision?next:null);
-  },[draft.form_draft_id,draft.revision,draft.assist?.decision_proposal]);
-  useEffect(()=>{
-    if(!proposal || proposal.revision!==draft.revision)return;
-    const owner=blocks.find(n=>contains(n,proposal.target_id));if(owner){openNode(owner);setEditing(owner.id);}
-  },[proposal?.target_id,proposal?.revision]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(()=>{
     if(!focusRule)return;
     setSearch('');setFilter('all');const node=blocks.find(n=>contains(n,focusRule.id));if(node){edit(node);}
   },[focusRule?.id,focusRule?.seq]); // eslint-disable-line react-hooks/exhaustive-deps
   function goQuestion(q=pending[0]) {
     setSearch('');setFilter('all');const node=questionOwner(q) || blocks.find(n=>n.id==='conclusion');if(node)openNode(node);
   }
-  async function action(run:()=>Promise<void>) {if(locked)return;setBusy(true);setError('');try{await run();}catch(reason){setError(decisionError(reason));}finally{setBusy(false);setOrganizing(false);}}
+  async function action(run:()=>Promise<void>) {if(locked)return;setBusy(true);setError('');try{await run();}catch(reason){setError(decisionError(reason));}finally{setBusy(false);}}
   async function save(next:Rules, nextQuestions=questions, revision=draft.revision) {
     const value=await saveDecisionRules(draft.form_draft_id,revision,next,nextQuestions);
-    await onSaved(value);setEditing(null);setEdited(null);setProposal(null);
+    await onSaved(value);setEditing(null);setEdited(null);
   }
-  function acceptProposal() {if(!proposal)return;void action(async()=>{
-    if(proposal.revision!==draft.revision)throw new ApiRequestError(409,CONFLICT);
-    const updated=questions.map(q=>q.id===proposal.question_id?{...q,status:'answered' as const,answer:proposal.instruction}:q);
-    await save(proposal.decision,updated,proposal.revision);
-  });}
-  function cancelProposal() {void action(async()=>{
-    const next=await cancelDecisionProposal(draft.form_draft_id,draft.revision);
-    setProposal(null);setEditing(null);setEdited(null);await onSaved(next);
-  });}
-  function edit(node:DecisionNode) {setEditing(node.id);setEdited(structuredClone(node));setInstruction('');setProposal(null);openNode(node);}
-  function propose() {if(!editing || !instruction.trim())return;const at=identity;void action(async()=>{
-    setOrganizing(true);const value=await proposeDecisionChange(draft.form_draft_id,draft.revision,editing,instruction);
-    if(current.current!==at){setError(CONFLICT);return;}
-    if(value.status==='done')setProposal(value);else setError(value.message || '这次没能整理出改法，你写的那句话仍保留在这里。');
-  });}
-  function answer(q:DecisionQuestion,text:string) {const at=identity;void action(async()=>{
-    setOrganizing(true);const value=await answerDecisionRule(draft.form_draft_id,draft.revision,q.id,text);
-    if(current.current!==at){setError(CONFLICT);return;}
-    if(value.status==='applied'){setProposal(null);setEditing(null);setEdited(null);setInstruction('');await onSaved(value.draft);}
-    else if(value.status==='done'){setProposal(value);setInstruction(text);const owner=blocks.find(n=>contains(n,value.target_id));setEditing(owner?.id || value.target_id);setEdited(null);if(owner)openNode(owner);}
-    else setError(value.message || '这次没能整理出改法，请重试。');
-  });}
+  function edit(node:DecisionNode) {setEditing(node.id);setEdited(structuredClone(node));openNode(node);}
+  function answer(q:DecisionQuestion,text:string) {void action(async()=>onSaved(await setDecisionQuestionAnswer(draft.form_draft_id,draft.revision,q.id,text)));}
   const canConfirm=!pending.length && validation?.valid===true && !!draft.decision_hash && !locked && shapeConfirmed && allReviewed;
   return <div className="space-y-4" aria-label="评分规则">
-    <p className="text-sm text-muted-foreground">助手整理的规则可能有漏译或理解偏差，请逐章对照原文核对后勾选。</p>
+    <p className="text-sm text-muted-foreground">请逐章对照原文核对导入的评分规则后勾选。</p>
     <div className="sticky top-0 z-10 space-y-3 rounded-md border bg-card p-3">
       <div className="flex flex-wrap items-center justify-between gap-2"><p role="status" className="text-sm">{pending.length?`还有 ${pending.length} 处需要确认，确认完才能去试跑`:technicalIssues.length?`还有 ${technicalIssues.length} 处评分办法需要调整`:'评分规则中的问题已处理，请核对结果样子后继续。'}</p>
         {!!pending.length && <Button variant="outline" onClick={()=>goQuestion()}>去确认</Button>}</div>
       <div className="flex flex-wrap gap-2"><Input className="min-w-40 flex-1" placeholder="搜索规则，比如：安全性" aria-label="搜索规则" value={search} onChange={e=>setSearch(e.target.value)}/>
         <select className={selectClass} aria-label="筛选规则" value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">全部</option><option value="pending">只看待确认</option><option value="edited">只看我改过的</option></select></div>
     </div>
-    {organizing && <p role="status" className="text-sm">助手正在整理改法…</p>}
     {!!technicalIssues.length && <section className="space-y-2 rounded-md border p-3" aria-label="需要调整的地方"><p className="font-medium">需要调整的地方（{technicalIssues.length} 处）</p><p className="text-sm">这些评分办法还没有整理好，请调整后再试跑。</p>
       {technicalIssues.map((issue,i)=><div key={i} className="text-sm"><span>{adjustmentText(issue)}</span><Button variant="link" size="sm" onClick={()=>{setSearch('');setFilter('all');const node=blocks.find(n=>contains(n,issue.id)) || blocks.find(n=>n.id==='conclusion');if(node)edit(node);}}>调整这里</Button></div>)}
     </section>}
@@ -205,7 +150,7 @@ export function DecisionRules({draft,disabled,dirty,onSaved,onNext,shapeConfirme
       const relatedGroups=[...new Set(pending.filter(q=>all.some(n=>belongs(n,q))).map(q=>questionOwner(q)).filter((n):n is DecisionNode=>!!n && groupName(n)!==group).map(groupName))];
       return <section key={group} className="rounded-md border" aria-label={group}><div className="flex flex-wrap items-center gap-2 pr-4"><button type="button" className="flex flex-1 items-center justify-between gap-3 p-4 text-left font-medium" aria-expanded={expanded.includes(group)}
         onClick={()=>setExpanded(ids=>ids.includes(group)?ids.filter(id=>id!==group):[...ids,group])}><span>{group}</span><span className="text-sm">{count?`${count} 处待确认 · `:''}{expanded.includes(group)?'收起':'展开'}</span></button>
-        <label className="inline-flex items-center gap-2 text-sm"><input type="checkbox" aria-label={`${group}：我已对照原文核对这一章`} checked={!!chapter?.reviewed && !(localChanged && all.some(n=>contains(n,editing)))} disabled={locked || !!editing || !!proposal || !chapter}
+        <label className="inline-flex items-center gap-2 text-sm"><input type="checkbox" aria-label={`${group}：我已对照原文核对这一章`} checked={!!chapter?.reviewed && !(localChanged && all.some(n=>contains(n,editing)))} disabled={locked || !!editing || !chapter}
           onChange={e=>{const reviewed=e.target.checked;if(chapter)void action(async()=>onSaved(await reviewDecisionChapter(draft.form_draft_id,draft.revision,chapter.id,chapter.content_hash,reviewed)));}}/>我已对照原文核对这一章</label></div>
         <p className="px-4 pb-3 text-sm text-muted-foreground">{visible.slice(0,6).map(n=>n.label).join(' · ')}{visible.length>6?`等 ${visible.length} 项`:''}</p>
         {maximum!=null && subtotal?.max!=null && maximum>subtotal.max && <p className="px-4 pb-3 text-sm">本章各项满分合计 {maximum} 分，超过本章满分 {subtotal.max} 分，可能有二选一的条目，请核对</p>}
@@ -231,16 +176,10 @@ export function DecisionRules({draft,disabled,dirty,onSaved,onNext,shapeConfirme
                   const excerpts=[...new Set([node,...(node.rows || []),...(node.items || [])].map(r=>r.basis?.[key]).filter(Boolean))];
                   return <div key={key}><b>{key==='quote'?'标准原文':'你的原话'}</b><p className="whitespace-pre-wrap">{excerpts.join('\n') || (key==='quote'?'这一部分没有单独摘录标准原文，请对照所选标准核对。':'这一部分没有单独摘录你的原话。')}</p></div>;
                 })}</aside><div className="space-y-3">
-                <p className="text-sm text-muted-foreground">多个条件可在下方用一句话说明改法。</p>
+                <p className="text-sm text-muted-foreground">可直接修改分值和条件；结构调整请开发人员修改规则包后重新上传。</p>
                 <NodeControls node={edited} rules={rules} disabled={locked} onChange={setEdited}/></div></div>}
-              {editing===node.id && <div className="space-y-3"><label className="block text-sm">也可以用一句话说要怎么改<Textarea aria-label="一句话改规则" maxLength={4000} value={instruction} disabled={locked} onChange={e=>setInstruction(e.target.value)} placeholder="比如：找不到依据时不计分，待人工判断"/></label>
-                {localChanged && <p className="text-xs text-muted-foreground">请先保存上面的修改，再用一句话调整。</p>}
-                <Button variant="outline" disabled={locked || !instruction.trim() || localChanged} onClick={propose}>照这样改</Button>
-                {proposal && proposal.target_id===node.id && <ProposalView proposal={proposal} busy={locked} onCancel={cancelProposal} onAccept={acceptProposal}/>}
-                <div className="flex justify-end gap-2"><Button variant="ghost" disabled={busy} onClick={()=>{if(proposal){cancelProposal();return;}setEditing(null);setEdited(null);}}>取消</Button>
-                  {edited && <Button disabled={locked} onClick={()=>void action(async()=>save(replaceRule(rules,node.id,edited)))}>保存修改</Button>}</div>
-              </div>}
-              {proposal && proposal.target_id!==editing && (contains(node,proposal.target_id)) && <ProposalView proposal={proposal} busy={locked} onCancel={cancelProposal} onAccept={acceptProposal}/>}
+              {editing===node.id && <div className="flex justify-end gap-2"><Button variant="ghost" disabled={busy} onClick={()=>{setEditing(null);setEdited(null);}}>取消</Button>
+                {edited && <Button disabled={locked} onClick={()=>void action(async()=>save(replaceRule(rules,node.id,edited)))}>保存修改</Button>}</div>}
             </CardContent>}</Card></div>;
         })}{!all.length && <p className="text-sm text-muted-foreground">找不到判断依据、看不清或原文互相矛盾时，待人工判断。</p>}</div>}
       </section>;
@@ -249,10 +188,10 @@ export function DecisionRules({draft,disabled,dirty,onSaved,onNext,shapeConfirme
     {validation && !validation.valid && <p role="status" className="text-sm">评分规则还有需要处理的地方，处理后才能继续。</p>}
     <DecisionCalculator key={draft.decision_hash} rules={rules} draft={draft} disabled={locked || validation?.valid!==true}/>
     {error && <div role="alert" className="space-y-2 text-sm"><p>{error}</p>{error===CONFLICT && <Button variant="outline" disabled={busy} onClick={()=>void action(async()=>{
-      const latest=await getAuthoringForm(draft.form_draft_id);setProposal(null);setEdited(null);await onSaved(latest);
-    })}>读取最新内容，保留我写的那句话</Button>}</div>}
+      const latest=await getAuthoringForm(draft.form_draft_id);setEdited(null);await onSaved(latest);
+    })}>读取最新内容</Button>}</div>}
     {!shapeConfirmed && <p className="text-sm">请在“结果样子”标签确认输出内容。</p>}
-    <div className="flex justify-end"><Button disabled={!canConfirm || !!editing || !!proposal} onClick={()=>void action(async()=>{
+    <div className="flex justify-end"><Button disabled={!canConfirm || !!editing} onClick={()=>void action(async()=>{
       const value=await confirmDecisionRules(draft.form_draft_id,draft.revision,draft.decision_hash!);await onSaved(value);onNext();
     })}>{busy?'正在保存…':'确认，下一步：试跑与发布'}</Button></div>
   </div>;

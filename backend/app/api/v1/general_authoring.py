@@ -267,42 +267,21 @@ def shape_confirm_endpoint(form_draft_id: UUID, payload: ShapeConfirmRequest, co
 
 
 from app.schemas.authoring_form import SaveDecisionRequest, AnswerDecisionQuestionRequest, ConfirmDecisionRequest
-from app.schemas.decision_authoring import RevisionRequest, IdentifyRequest, DraftRequest, ChangeRequest, AnswerRequest, CalculateRequest
+from app.schemas.decision_authoring import RevisionRequest, ImportDecisionRequest, CalculateRequest
 from app.services import decision_authoring_service as decision_assist
 
 
-@router.post('/forms/{form_draft_id}/decision/identify')
-def identify_decision_endpoint(form_draft_id: UUID, payload: IdentifyRequest, conn=Depends(get_db),
-                               current_user: CurrentUser = Depends(require_role('member'))):
-    return _form_call(decision_assist.identify, conn, current_user, form_draft_id=str(form_draft_id),
+@router.post('/forms/{form_draft_id}/decision/import')
+def import_decision_endpoint(form_draft_id: UUID, payload: ImportDecisionRequest, conn=Depends(get_db),
+                             current_user: CurrentUser = Depends(require_role('member'))):
+    return _form_call(decision_assist.import_package, conn, current_user, form_draft_id=str(form_draft_id),
                       **payload.model_dump(), is_admin=current_user.role == 'admin')
 
 
-@router.post('/forms/{form_draft_id}/decision/draft')
-def draft_decision_endpoint(form_draft_id: UUID, payload: DraftRequest, conn=Depends(get_db),
-                            current_user: CurrentUser = Depends(require_role('member'))):
-    return _form_call(decision_assist.draft, conn, current_user, form_draft_id=str(form_draft_id),
-                      **payload.model_dump(), is_admin=current_user.role == 'admin')
-
-
-@router.post('/forms/{form_draft_id}/decision/proposal')
-def propose_decision_endpoint(form_draft_id: UUID, payload: ChangeRequest, conn=Depends(get_db),
-                              current_user: CurrentUser = Depends(require_role('member'))):
-    return _form_call(decision_assist.proposal, conn, current_user, form_draft_id=str(form_draft_id),
-                      **payload.model_dump(), is_admin=current_user.role == 'admin')
-
-
-@router.post('/forms/{form_draft_id}/decision/proposal/cancel')
-def cancel_decision_proposal_endpoint(form_draft_id: UUID, payload: RevisionRequest, conn=Depends(get_db),
-                                      current_user: CurrentUser = Depends(require_role('member'))):
-    return _form_call(decision_assist.cancel_proposal, conn, current_user, form_draft_id=str(form_draft_id),
-                      **payload.model_dump(), is_admin=current_user.role == 'admin')
-
-
-@router.post('/forms/{form_draft_id}/decision/questions/{question_id}/answer')
-def apply_decision_answer_endpoint(form_draft_id: UUID, question_id: str, payload: AnswerRequest, conn=Depends(get_db),
-                                   current_user: CurrentUser = Depends(require_role('member'))):
-    return _form_call(decision_assist.answer, conn, current_user, form_draft_id=str(form_draft_id), question_id=question_id,
+@router.post('/forms/{form_draft_id}/decision/wait')
+def wait_decision_endpoint(form_draft_id: UUID, payload: RevisionRequest, conn=Depends(get_db),
+                           current_user: CurrentUser = Depends(require_role('member'))):
+    return _form_call(decision_assist.wait_for_package, conn, current_user, form_draft_id=str(form_draft_id),
                       **payload.model_dump(), is_admin=current_user.role == 'admin')
 
 

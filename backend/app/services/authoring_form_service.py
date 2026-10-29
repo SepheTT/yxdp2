@@ -31,6 +31,9 @@ def _project(row: dict, *, detail: bool = True) -> dict:
     result['name'] = data.get('name') or ('未命名流程' if data.get('mode') == 'workflow' else '未命名能力')
     result['mode'] = data.get('mode') or 'ability'
     result['processing'] = data.get('processing') or 'material'
+    waiting = (row.get('assist_json') or {}).get('decision_package_wait')
+    result['waiting_for_rule_package'] = bool(waiting)
+    result['rule_package_wait_stale'] = bool(waiting and waiting.get('stale'))
     for key in ('created_at', 'updated_at'):
         result[key] = row[key].isoformat()
     preserved = (row.get('generation_json') or {}).get('preserved_runtime')
@@ -268,6 +271,7 @@ def list_forms(conn, *, user_id: str, page: int = 1, page_size: int = 20) -> dic
     where = "owner_user_id=%s AND state NOT IN ('published','archived')"
     total = fetch_one(conn, f'SELECT count(*) AS total FROM authoring_form_drafts WHERE {where}', (user_id,))['total']
     rows = fetch_all(conn, f'''SELECT form_draft_id,schema_version,revision,state,created_at,updated_at,
+        jsonb_build_object('decision_package_wait',assist_json->'decision_package_wait') AS assist_json,
         jsonb_build_object('name',form_json->'name','processing',form_json->'processing','mode',form_json->'mode') AS form_json
         FROM authoring_form_drafts WHERE {where}
         ORDER BY updated_at DESC, form_draft_id DESC LIMIT %s OFFSET %s''',
@@ -311,6 +315,15 @@ def update_form(conn, *, form_draft_id: str, expected_revision: int, form: Autho
     if row is None:
         raise AuthoringFormError('form_revision_conflict', 409)
     assist = deepcopy(current.get('assist_json') or {})
+    waiting = assist.get('decision_package_wait')
+    if waiting:
+        # Rule edits/review confirmations do not change the requested job; prose/material edits do.
+        excluded = {'decision', 'questions', 'decision_confirmation', 'decision_chapter_reviews',
+                    'author_shape', 'author_shape_confirmation'}
+        old_requirement = {k: v for k, v in current['form_json'].items() if k not in excluded}
+        new_requirement = {k: v for k, v in form.model_dump().items() if k not in excluded}
+        if old_requirement != new_requirement:
+            waiting['stale'] = True
     for trial_round in assist.get('trial_rounds', []):
         for run in trial_round.get('runs', []):
             run['stale'] = True
