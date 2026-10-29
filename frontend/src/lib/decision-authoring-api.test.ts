@@ -62,3 +62,15 @@ test('cancel decision suggestion carries revision to the persisted cancellation 
     assert.equal(result.revision,4);assert.deepEqual(result.assist,{});
   }finally{globalThis.fetch=original;}
 });
+
+test('chapter review saves exact revision and chapter hash and preserves Chinese chapter names',async()=>{
+  const {reviewDecisionChapter}=await import('./api');const original=globalThis.fetch;
+  let sent:{url:string;init:RequestInit}|undefined;
+  globalThis.fetch=async(url,init={})=>{sent={url:String(url),init};return new Response(JSON.stringify({success:true,data:{revision:8}}),{status:200});};
+  try {
+    await reviewDecisionChapter('a/b',7,'需要核对的资料','b'.repeat(64),true);
+    assert.ok(sent?.url.endsWith('/forms/a%2Fb/decision/chapter-review'));
+    assert.equal(sent?.init.method,'PUT');
+    assert.deepEqual(JSON.parse(String(sent?.init.body)),{expected_revision:7,chapter_id:'需要核对的资料',content_hash:'b'.repeat(64),reviewed:true});
+  }finally{globalThis.fetch=original;}
+});

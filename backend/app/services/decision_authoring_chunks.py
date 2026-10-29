@@ -230,7 +230,8 @@ def check_part(out, part, global_inputs=(), author_text=''):
     score_refs(out, global_inputs)
     if out['item_names'] != [item['name'] for item in part['items']]:
         raise ValueError('本部分的条目没有逐一完整整理')
-    if len(out['inputs']) + len(out['checks']) < len(part['items']):
+    used_globals = {ref.split('.')[0] for ref in references(out)} & {n['id'] for n in global_inputs}
+    if len(out['inputs']) + len(out['checks']) + len(used_globals) < len(part['items']):
         raise ValueError('每个条目至少需要一个选档输入或检查')
     ids = list(walk_ids(out))
     if any(not key.startswith(prefix) for key in ids) or len(ids) != len(set(ids)):
@@ -283,6 +284,9 @@ def assemble(outline, parts, results):
                         basis=deepcopy(section.get('basis') or dict(quote=section['items'][0]['quote'])))
         if section.get('max_score') is not None:
             subtotal['max'] = section['max_score']
+        if section.get('max_deduction') is not None:
+            subtotal['min'] = -section['max_deduction']
+            subtotal.pop('max', None)
         decision['calculations'].append(subtotal)
     fill_total_max(outline)
     total = deepcopy(outline['total'])
@@ -291,7 +295,53 @@ def assemble(outline, parts, results):
     ids = list(walk_ids(decision))
     if len(ids) != len(set(ids)):
         raise ValueError('全局和部分 id 冲突，请重新整理大纲')
+    merge_shared_inputs(decision, pending)
     return decision, pending
+
+
+def merge_shared_inputs(decision, questions):
+    """Exact semantics only. Keep the first id (globals first, then source order).
+
+    Display/provenance may differ between chapters. Constraints/defaults must
+    agree; without an explicit meaning, instructions must agree as well.
+    """
+    import json
+    seen, aliases, inputs = {}, {}, []
+    for node in decision['inputs']:
+        signature = {k: v for k, v in node.items() if k not in ('id', 'group', 'basis', 'instruction')}
+        if not node.get('meaning'):
+            signature['instruction'] = node.get('instruction')
+        key = json.dumps(signature, sort_keys=True, ensure_ascii=False)
+        if key in seen:
+            prior = seen[key]
+            aliases[node['id']] = prior['id']
+            if prior.get('group') != node.get('group'):
+                prior.pop('group', None)
+        else:
+            seen[key] = node
+            inputs.append(node)
+    decision['inputs'] = inputs
+
+    def ref(value):
+        root, dot, tail = value.partition('.')
+        return aliases.get(root, root) + (dot + tail if dot else '')
+
+    def rewrite(value):
+        if isinstance(value, list):
+            for child in value:
+                rewrite(child)
+        elif isinstance(value, dict):
+            for key, child in value.items():
+                if key in ('ref', 'state_is', 'each', 'of', 'rule_id', 'path') and isinstance(child, str):
+                    value[key] = ref(child)
+                elif key in ('refs', 'related_rule_ids'):
+                    value[key] = list(dict.fromkeys(ref(r) for r in child))
+                elif key not in ('literal', 'value', 'basis', 'options'):
+                    rewrite(child)
+                elif key == 'value' and isinstance(child, dict) and set(child) == {'ref'}:
+                    rewrite(child)
+    rewrite(decision)
+    rewrite(questions)
 
 
 class LocalRuleError(ValueError):

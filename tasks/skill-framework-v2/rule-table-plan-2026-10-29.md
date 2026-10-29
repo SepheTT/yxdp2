@@ -754,3 +754,42 @@ PYTHONPATH=backend PYTHONPYCACHEPREFIX=/private/tmp/decision-pycache \
 - **Now**：本次通用取分与六项走查修复和自动回归。**Later**：用真实指南重新起草、普通作者浏览器复验；历史草稿中的零分占位/重复求和不会被自动改写，需重新整理并确认。**Not needed**：任意公式/脚本、跨运行取分、新服务、全局模型/部署策略、大型评测、真实业务数据迁移、发布部署。
 - 未读取或打印 `.env`，未使用禁用模型，未修改全局测试入口，未commit/push/merge。
 - 最终复跑记录：并行验证时，未改动的 `TrialTransport.dom.test.tsx` 有一次在固定30ms等待后未获得 `error` 状态而失败；单独重跑完整 `test:authoring-forms` 后307项全部通过。保留此观察，未据此改动无关测试或全局测试入口。
+
+## 第四批 + 逐章核对（2026-10-29，feat/decision-review-ux4）
+
+### 目标、根因与范围
+
+- 用户新增最高优先原则：创建过程保持简单；机械错误由平台静默拦截并回炉，翻译是否忠于原文由作者逐章核对，只询问真正有歧义的业务口径。不新增创建步骤。
+- 本批在 `origin/main 173b8b901` 的独立 worktree 实施。复用现有 decision/v1、创建助手分段重试、草稿 revision CAS、form_json、评分规则界面及确认门禁；不创建或接线具体业务 skill，具体 skill/临床硬判/资产库存为 N/A。
+- 已观察根因：原确认只绑定整张规则哈希，没有逐章核对记录；负扣分被配正 max，章节满分与最多扣分在拼装层混用；共享事实允许局部重复；时间输入无条件生成含义问题；缺资料正则未涵盖“交人工判断”；界面直接展示技术 hints；否定“有…”标签时机械拼字。
+- 完成条件：逐章核对可保存/刷新恢复，任意保存入口的规则变化清除相关核对，未逐章核对不能通过后端 confirm；第四批七项修复有对应回归，指定前后端测试和 tsc 通过。
+
+### 逐项改法
+
+1. **A 逐章核对**：所有当前章节标题旁增加“我已对照原文核对这一章”；没有显式人工条件时仍显示“哪些情况需要人工判断”及默认资料不清转人工说明。页首仅增加指定说明：“助手整理的规则可能有漏译或理解偏差，请逐章对照原文核对后勾选。”全部章节核对且原有规则/问题/结果样子门禁满足才可下一步。
+2. **A 保存与失效**：草稿 `decision_chapter_reviews` 保存章节名→内容 sha256；服务端返回 `decision_chapters`（章节名、当前哈希、是否核对）。哈希包含本章完整内容及其传递依赖，共享事实改变会同时清除使用它的章节核对。直接改、一句话改/问题回答的实际规则写入、重新整理和完整表单 PUT 都通过同一保存边界过滤旧核对。改回原内容也不能复活已清除的核对。直接编辑未保存时前端即取消该章的勾选显示；取消编辑保留原保存状态。
+3. **A 后端门禁**：新增 owner + revision CAS 的 `PUT decision/chapter-review`，请求携带章节哈希及勾选值；旧 revision/章节内容哈希返回409，confirm未全部核对返回422。完整表单 PUT 和新建不能伪造核对；取消勾选撤销整体确认，复制/重新打开形成新草稿时不继承另一份草稿的核对。
+4. **B1 扣分封顶**：validator 对 init=0、无 min、有正 max，且每个加权项都可证明≤0的 sum 报 `deduction_cap` 阻断，提示“最多扣N分应写成最低-N分”；覆盖 select、数值档位和负权重次数。沿用本部分的自动重试，把错误回传模型，不能变成作者问题。大纲新增 `max_deduction=N`，章节拼装生成 min=-N，与正向 `max_score` 分开，避免宿主再次写反方向。
+5. **B2 正负号**：outline/part/change 提示词统一“扣分一律写负数，小计直接相加”，补负select与min=-15例子；不强改既有正数扣分配负权重的合法规则。
+6. **B3 共享事实**：大纲可声明 global_ 共享材料事实及使用者输入，单项否决事实也可直接供全局结论引用；部分只引用共享输入时不会因条目覆盖计数被要求重复声明。拼装后对同名、同类型、同含义且约束/默认策略一致的输入去重；无 meaning 时还要求 instruction 一致。优先保留大纲原 id，否则保留按标准/部分顺序首次出现的 id，不随机生成或改名；重写计算/条件/状态/事件及问题锚点引用，literal和引文不改。不同时间含义、精度、source等不合并。
+7. **B4 减少问题**：datetime 的 meaning 或 label 已在作者原话/所选标准中逐字出现时，不再生成通用“从哪个时刻算起”问题；真正未说明的时间仍保留问题。“看不清、找不到或前后矛盾…交人工判断/待人工”识别为 manual，不再问统一缺资料口径；疑问句和明确否定不算授权。补回归避免把“资料不足”中的“不”误判成否定人工判断。
+8. **B5 技术提示**：作者页不渲染 coverage_unproved 等 hints，保留页首统一核对说明；validator/API内仍保留技术提示供诊断，不修改校验结论。
+9. **B6 单项否决**：三个起草/修改提示词明确直接进结论优先行，不另造0分扣分节点。
+10. **B7 否定文案**：共享 presentation 将“有…”标签的否定显示为“不存在‘…’的情况”，不再拼成“没有有手术…”或删掉标签内有意义的“有”；eq/ne/not一致。
+
+### 改动文件
+
+- 后端契约/API：`backend/app/schemas/authoring_form.py`、`backend/app/schemas/decision_authoring.py`、`backend/app/api/v1/general_authoring.py`。
+- 后端实现：`backend/app/services/authoring_form_service.py`、`backend/app/services/decision_rules_lifecycle.py`、`backend/app/services/decision_rules/validator.py`、`backend/app/services/decision_authoring_chunks.py`、`backend/app/services/decision_authoring_policy.py`、`backend/app/services/decision_authoring_service.py`。
+- 提示词：`backend/app/llm/prompts/decision_authoring/{outline,part,change}.md`。
+- 前端：`frontend/src/components/skill-studio/authoring-v3/DecisionRules.tsx`、`frontend/src/components/decision-rules/presentation.ts`、`frontend/src/lib/api.ts`。
+- 回归：新增 `backend/tests/unit/test_decision_batch4.py`；调整 `backend/tests/unit/test_decision_{authoring,rules_lifecycle,rules_lifecycle_pg}.py` 的确认前提/动态revision；扩充 `frontend/src/components/skill-studio/authoring-v3/DecisionRules.dom.test.tsx`、`frontend/src/components/decision-rules/presentation.test.ts`、`frontend/src/lib/decision-authoring-api.test.ts`；本计划追加。用户原有未跟踪 `batch4_findings.md` 未修改。
+
+### 验证与边界
+
+- 后端：`YXDP2_TEST_MODE=1 TEST_PG_DSN=postgresql://postgres:postgres@127.0.0.1:5432/decision_ux4_test PYTHONPYCACHEPREFIX=/private/tmp/ux4-pycache PYTHONPATH="$PWD/backend" /Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/bin/python -m unittest discover -s backend/tests -p 'test_decision*.py' -v`。使用本 worktree 源码、独立测试数据库、现有测试隔离/私有Redis及文件空间；不读取 `.env`。
+- 前端：`npm run test:authoring-forms`、`npm run test:result-visibility`、`npx tsc --noEmit --incremental false`；`git diff --check`。
+- Now：本批平台修复和自动回归。Later：普通作者在真实浏览器中复验，并用27b重新起草真实标准核对；历史错误草稿不会被自动改写。Not needed：新服务、全局模型或部署策略、任意代码表达式、大型评测、业务数据迁移、commit/push/merge/部署。
+- 测试使用fake模型、隔离PG和DOM，不能作为真实27b起草或真实业务浏览器验收。未读取/打印 `.env`，未修改全局测试入口，未使用禁用模型。
+
+- 本批最终结果：后端 `test_decision*.py` **223项通过，0失败/0跳过**；`test:authoring-forms` **311项通过，0失败/0跳过**；`test:result-visibility` **190项通过，0失败/0跳过**（两套前端含重复用例，不合并为去重总数）；tsc和`git diff --check`通过。新增实测覆盖包括勾选/取消、刷新读回、直接修改即时取消勾选、后端未核对拒绝、接口CAS/哈希拒绝、公共PUT防伪、改回旧规则不复活、共享依赖失效、一句话改/回答问题/重新整理、扣分封顶自动回炉、共享输入引用及保守合并、明确时间/缺资料口径减问、技术hint隐藏与否定文案。

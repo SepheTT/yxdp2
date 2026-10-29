@@ -26,10 +26,51 @@ def questions_hash(questions):
     return hashlib.sha256(canonical_json([q.model_dump() if hasattr(q, 'model_dump') else q for q in questions]).encode()).hexdigest()
 
 
+def chapters(form):
+    """Match the author's visible chapters; bind reviews to content, not revision.
+
+    Referenced nodes are included so changing a shared fact also invalidates the
+    chapters that use it. A reverted edit cannot resurrect a deleted review.
+    """
+    if not form.decision:
+        return []
+    from app.services.decision_rules.common import references
+    d = data(form.decision)
+    groups, lookup = {}, {}
+    for key in ('inputs', 'calculations', 'checks', 'manual'):
+        for node in d[key]:
+            name = node.get('group') or ('需要核对的资料' if key == 'inputs' else
+                '哪些情况需要人工判断' if key == 'manual' else '评分办法')
+            groups.setdefault(name, []).append(node)
+            lookup[node['id']] = node
+    groups.setdefault('哪些情况需要人工判断', [])
+    groups.setdefault('最后怎样给建议', []).append(dict(d['conclusion'], id='conclusion'))
+    result = []
+    for name, nodes in groups.items():
+        dependencies, pending = {}, list(references(nodes))
+        while pending:
+            root = pending.pop().split('.')[0]
+            if root not in dependencies and root in lookup:
+                dependencies[root] = lookup[root]
+                pending.extend(references(lookup[root]))
+        content = dict(nodes=nodes, dependencies=dependencies)
+        digest = hashlib.sha256(canonical_json(content).encode()).hexdigest()
+        result.append(dict(id=name, content_hash=digest,
+            reviewed=form.decision_chapter_reviews.get(name) == digest))
+    return result
+
+
+def retained_chapter_reviews(old, form):
+    previous = {c['id']: c['content_hash'] for c in chapters(old) if c['reviewed']}
+    return {c['id']: c['content_hash'] for c in chapters(form)
+            if previous.get(c['id']) == c['content_hash']}
+
+
 def confirmation_valid(form):
     c = form.decision_confirmation
     return bool(form.decision and c and c.rules_hash == rules_hash(form.decision)
                 and c.questions_hash == questions_hash(form.questions)
+                and all(chapter['reviewed'] for chapter in chapters(form))
                 and not any(q.status != 'answered' for q in form.questions))
 
 

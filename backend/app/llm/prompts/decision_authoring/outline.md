@@ -1,7 +1,7 @@
 根据作者需求 author_text 和带行号的 standard_lines，列出标准的评分章节/维度及每章条目，不要起草条目规则。
 sections 的 name 必须逐字采用原文维度名称，prefix 使用互不包含的英文短前缀并以 _ 结尾。每条 item 写名称、原文起止行号（从1开始，含两端）和可在该范围逐字找到的短 quote。范围必须包括该条所有分档条件/分值；表格相邻续行属于同一条目，不得漏掉。全书背景/参考文献不列为评分条目。必须列齐所有条目，不可用“等”代替。
-每个 section 必须写 max_score：提取标准明确写出的章节满分，包括“安全性(27)”或“经济性（10）”这类章节标题中的数字；basis.quote 逐字引用这处满分依据。原文未说明满分才写 null，不得用某个条目的分值猜章节满分。总分满分及其依据同样要提取到 total.max / total.basis。
-inputs 只列用途、是否有替代药等跨部分的使用者输入，不列任何章节内评分事实。用户输入 source=user_field，evidence=user_value。全局 id 使用 global_ 前缀。
+每个 section 必须写 max_score：提取标准明确写出的章节满分，包括“安全性(27)”或“经济性（10）”这类章节标题中的数字；basis.quote 逐字引用这处满分依据。原文未说明满分才写 null，不得用某个条目的分值猜章节满分。“每类最多扣N分”是 max_deduction=N（正数额度），max_score 写 null，宿主生成章节小计 min=-N；不得把扣分额度写成 max_score。总分满分及其依据同样要提取到 total.max / total.basis。
+inputs 列跨章节共享事实（如多章都用的入院时间）以及用途、是否有替代药等共享使用者输入；同一个事实只声明一次，部分起草只引用它。单项否决用到的事实也声明为全局输入，使结论表可以直接引用。事实 source=material、evidence=required；用户输入 source=user_field、evidence=user_value。全局 id 使用 global_ 前缀。仅在单章使用的评分事实留给部分起草。
 total 使用 id=global_total，op=sum，terms 暂填 [0]（平台会替换为各章节小计），写明 init（打分通常0、扣分通常100）、原文有的上下限和依据。
 conclusion 写完整结论选项、分档行，条件只引用 global_total 和全局 inputs；manual 写全局转人工条件。所有全局节点（不含平台生成的选项 id，含表行）用 global_ 前缀。无法确定的阈值/用途/人工条件写 questions，不得编造临床标准。未知或未匹配走 manual，不丢弃可解析草稿。
 全局每个规则节点（选项除外）附 basis，必须逐字引用 standard_lines 中去掉行号的原文或 author_text 中作者原话；questions 的 quote 引用作者原话，关联实际全局节点，2–3个选项，status=open，不预选。名称和展示文字用大白话。
@@ -42,3 +42,7 @@ questions 只放作者必须决定的业务口径（分界、用途、替代药�
 
 按条件取另一项得分时，select.rows[].value 可写数字或 {"ref":"已声明的计算id或数值输入id或选择题id.value"}；紧凑格式可直接写该引用字符串，只有声明过的节点 id（或选择题 .value）才当引用，不写表达式。类别/途径/人群决定取哪个分支时，不得把所有分支一起计分。
 例如：化药/生物制品取“化学药品体内过程得分”，中成药取“中成药三结合证据得分”；静脉取“药剂学与使用方法(静脉)得分”，非静脉取“药剂学与使用方法(非静脉)得分”。先声明药品类别/使用途径和各分支计算，再用 select 按条件取分，如 {"id":"p_route_score","label":"药剂学与使用方法得分","op":"select","mode":"disjoint","rows":[{"id":"p_iv_row","label":"静脉","when":["global_route","eq","iv"],"value":"p_iv_score"},{"id":"p_non_iv_row","label":"非静脉","when":["global_route","eq","non_iv"],"value":{"ref":"p_non_iv_score"}}]}。id、选项和引文换为本次实际声明。小计只加这个“取分”节点 p_route_score，不再同时加两组分支 p_iv_score/p_non_iv_score，否则重复计分。不要用“静脉→0分/非静脉→0分”占位。
+
+扣分一律写负数，小计直接相加；已经是负数的得分不得再乘-1。每类最多扣N分使用最低-N分（min=-N），不是最高N分（max=N）。例如缺一次扣5分：select 行 value=-5/0；该类最多扣15分：sum terms=["p_score"]、init=0、min=-15。章节扣分封顶写在大纲 max_deduction=15，分块 subtotal 仍只做传输汇总，不加封顶。
+单项否决不需要单独的扣分节点，不生成0分占位，直接在结论表优先行引用是否发生该情况。多章共享事实只引用大纲已声明的 global_ 输入，不在各章重复声明。
+时间的 meaning/label 在作者原话或标准原文已逐字写明时，不再问“从哪个时刻算起”；“看不清、找不到或前后矛盾的项目交人工判断”是明确的 manual 缺资料口径，不再提问。

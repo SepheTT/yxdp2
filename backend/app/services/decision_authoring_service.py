@@ -364,9 +364,12 @@ def questions_for(decision, questions, author_text, previous=None):
     return [DecisionQuestion.model_validate(q) for q in result], checked
 
 
-def finish_questions(decision, pending_questions, form, declared_policy=None):
+def finish_questions(decision, pending_questions, form, declared_policy=None, standard_text=''):
     author_text = assistant.assemble_body(form)
     missing_policy = policy.author_missing_policy(author_text)
+    standard_policy = policy.author_missing_policy(standard_text)
+    if not missing_policy and standard_policy and standard_policy['action'] == 'manual':
+        missing_policy = standard_policy
     if not missing_policy and declared_policy:
         if not chunks.quoted(declared_policy['author_text'], author_text):
             raise forms.AuthoringFormError('缺资料口径不是作者原话，请重新整理大纲')
@@ -403,7 +406,13 @@ def finish_questions(decision, pending_questions, form, declared_policy=None):
             question='评分项目找不到判断依据时，统一怎样处理？单项例外之后仍可修改。',
             quote='', options=[policy.LOWEST, policy.MANUAL], status='open'))
     for node in material_inputs:
-        if node['type'] == 'datetime' and not any(q.get('rule_id') == node['id'] and '.meaning' in (q.get('path') or '') for q in pending):
+        grounded_time = node['type'] == 'datetime' and any(
+            text and text in source for text in (node.get('meaning'), node.get('label'))
+            for source in (author_text, standard_text, (node.get('basis') or {}).get('quote', '')))
+        if grounded_time:
+            pending = [q for q in pending if not (q.get('rule_id') == node['id'] and
+                (q['id'].startswith('time_') or (q.get('path') or '').endswith('.meaning')))]
+        if node['type'] == 'datetime' and not grounded_time and not any(q.get('rule_id') == node['id'] and '.meaning' in (q.get('path') or '') for q in pending):
             pending.append(dict(id='time_' + node['id'], rule_id=node['id'], path=node['id'] + '.meaning',
                 question='请确认' + node['label'] + '具体从哪件事、哪个时刻算起？', quote='',
                 options=['按“' + node['meaning'] + '”这个时刻', '我来说明本院采用的时刻'], status='open'))
@@ -543,7 +552,7 @@ def run_draft(conn, args, progress, *, llm_client=None):
         decision = Decision.model_validate(raw)
         # A new draft replaces the rules. Old answers, including the shared
         # missing-data choice, must be checked again against the new standard.
-        questions, checked = finish_questions(decision, pending, form.model_copy(update={'questions': []}), progress['outline'].get('missing_policy'))
+        questions, checked = finish_questions(decision, pending, form.model_copy(update={'questions': []}), progress['outline'].get('missing_policy'), standard)
         # Hold the row lock across the final CAS and progress save. Never publish done before the rule write.
         row = forms._owned(conn, args['form_draft_id'], args['user_id'], for_update=True)
         if (row.get('assist_json') or {}).get('decision_draft', {}).get('request_id') != progress['request_id']:

@@ -3838,6 +3838,7 @@ export type AbilityAuthoringFormInput = AuthoringFormCommonInput & {
   decision?: DecisionRules | null;
   questions?: DecisionQuestion[];
   decision_confirmation?: { rules_hash: string; questions_hash: string; confirmed_by: string; confirmed_at: string } | null;
+  decision_chapter_reviews?: Record<string, string>;
   mode?: "ability";
   processing?: "material" | "table" | "encounter" | "document";
   record_variant?: "general_record_check" | "medication_review";
@@ -3869,6 +3870,7 @@ export type AuthoringFormSummary = {
 };
 export type AuthoringFormDraft = AuthoringFormSummary & { form: AuthoringFormInput; generation?: AuthoringFormPrepared;
   decision_hash?: string | null; decision_confirmed?: boolean; decision_validation?: DecisionValidation;
+  decision_chapters?: {id: string; content_hash: string; reviewed: boolean}[];
   workflow_return_contexts?: Record<string, WorkflowReturnContext>;
   /** The assistant's last look and the author's choices, kept beside the form (never part of it). */
   assist?: AuthoringAssist;
@@ -4049,6 +4051,9 @@ export function saveDecisionRules(id: string, revision: number, decision: Decisi
 }
 export function confirmDecisionRules(id: string, revision: number, rulesHash: string): Promise<AuthoringFormDraft> {
   return requestJson(formPath(id, 'decision/confirm'), { method: 'POST', body: JSON.stringify({ expected_revision: revision, rules_hash: rulesHash }) });
+}
+export function reviewDecisionChapter(id: string, revision: number, chapterId: string, contentHash: string, reviewed: boolean): Promise<AuthoringFormDraft> {
+  return requestJson(formPath(id, 'decision/chapter-review'), { method: 'PUT', body: JSON.stringify({ expected_revision: revision, chapter_id: chapterId, content_hash: contentHash, reviewed }) });
 }
 export function calculateDecisionRules(id: string, revision: number, decision: DecisionRules, facts: Record<string, DecisionFact>): Promise<DecisionCalculation> {
   return requestJson(formPath(id, 'decision/calculate'), { method: 'POST', body: JSON.stringify({ expected_revision: revision, decision, facts }) });

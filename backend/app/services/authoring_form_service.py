@@ -41,11 +41,12 @@ def _project(row: dict, *, detail: bool = True) -> dict:
         form = parse_form(row['form_json'])
         result['form'] = form.model_dump()
         if isinstance(form, AuthoringFormInput):
-            from app.services.decision_rules_lifecycle import validation, confirmation_valid
+            from app.services.decision_rules_lifecycle import validation, confirmation_valid, chapters
             from app.services.decision_rules import rules_hash
             result['decision_validation'] = validation(form)
             result['decision_hash'] = rules_hash(form.decision) if form.decision else None
             result['decision_confirmed'] = confirmation_valid(form)
+            result['decision_chapters'] = chapters(form)
         result['workflow_return_contexts'] = (row.get('generation_json') or {}).get('workflow_return_contexts', {})
         # The assistant's last look and the author's choices travel with the draft, so a reload keeps them.
         result['assist'] = deepcopy(row.get('assist_json') or {})
@@ -93,7 +94,7 @@ def create_form(conn, *, create_request_id: str, form: AuthoringForm, user_id: s
         # edits, or loss of access to an old file. Never overwrite on POST retry.
         return _project(existing)
     if isinstance(form, AuthoringFormInput):
-        form = form.model_copy(update={'decision_confirmation': None})
+        form = form.model_copy(update={'decision_confirmation': None, 'decision_chapter_reviews': {}})
     validate_file_references(conn, form, user_id=user_id, is_admin=is_admin)
     row = fetch_one(conn, '''INSERT INTO authoring_form_drafts
         (form_draft_id,owner_user_id,create_request_id,schema_version,form_json)
@@ -183,7 +184,8 @@ def reopen_version_form(conn, *, skill_id: str, version_id: str, create_request_
     from app.services.decision_rules_lifecycle import declaration, read_version_rules
     if declaration(version):
         snapshot = snapshot.model_copy(update={'decision': Decision.model_validate(
-            read_version_rules(conn, skill_id=skill_id, version_id=version_id)), 'decision_confirmation': None})
+            read_version_rules(conn, skill_id=skill_id, version_id=version_id)), 'decision_confirmation': None,
+            'decision_chapter_reviews': {}})
     anchor['base'] = {k: exact[k] for k in ('skill_id', 'version_id')}
     anchor['started'] = True
     anchor.pop('preview_run_id', None)
@@ -274,7 +276,8 @@ def list_forms(conn, *, user_id: str, page: int = 1, page_size: int = 20) -> dic
 
 
 def update_form(conn, *, form_draft_id: str, expected_revision: int, form: AuthoringForm,
-                user_id: str, is_admin: bool = False, preview_run_id: str | None = None, _decision_confirmation=None) -> dict:
+                user_id: str, is_admin: bool = False, preview_run_id: str | None = None, _decision_confirmation=None,
+                _chapter_reviews=None) -> dict:
     current = _owned(conn, form_draft_id, user_id, for_update=True)
     if current['revision'] != expected_revision:
         raise AuthoringFormError('form_revision_conflict', 409)
@@ -293,6 +296,13 @@ def update_form(conn, *, form_draft_id: str, expected_revision: int, form: Autho
             and questions_hash(old.questions) == questions_hash(form.questions))
         # Public full-form PUT cannot manufacture an author confirmation.
         form = form.model_copy(update={'decision_confirmation': _decision_confirmation or (old.decision_confirmation if same else None)})
+        from app.services.decision_rules_lifecycle import retained_chapter_reviews
+        reviews = retained_chapter_reviews(old, form) if isinstance(old, AuthoringFormInput) else {}
+        # Public PUT cannot forge chapter reviews or keep one after a content edit.
+        form = form.model_copy(update={'decision_chapter_reviews': reviews if _chapter_reviews is None else _chapter_reviews})
+        from app.services.decision_rules_lifecycle import chapters
+        if not all(c['reviewed'] for c in chapters(form)):
+            form = form.model_copy(update={'decision_confirmation': None})
     validate_file_references(conn, form, user_id=user_id, is_admin=is_admin)
     row = fetch_one(conn, '''UPDATE authoring_form_drafts
         SET form_json=%s, revision=revision+1, state='editing', updated_at=now()
@@ -418,7 +428,29 @@ def confirm_decision(conn, *, form_draft_id, user_id, expected_revision, rules_h
         raise AuthoringFormError('请先修正评分规则并回答所有问题', detail=dict(message='请先修正评分规则并回答所有问题', **checked))
     if rules_hash != current_hash(form.decision):
         raise AuthoringFormError('评分规则已改变，请重新核对', 409)
+    from app.services.decision_rules_lifecycle import chapters
+    if not all(c['reviewed'] for c in chapters(form)):
+        raise AuthoringFormError('请逐章对照原文核对后勾选')
     confirmation = DecisionConfirmation(rules_hash=rules_hash, questions_hash=questions_hash(form.questions),
         confirmed_by=user_id, confirmed_at=utc_now_iso())
     return update_form(conn, form_draft_id=form_draft_id, expected_revision=expected_revision, form=form,
                        user_id=user_id, is_admin=is_admin, _decision_confirmation=confirmation)
+
+
+def review_decision_chapter(conn, *, form_draft_id, user_id, expected_revision, chapter_id,
+                            content_hash, reviewed, is_admin=False):
+    from app.services.decision_rules_lifecycle import chapters
+    form = _decision_form(conn, form_draft_id, user_id, expected_revision)
+    chapter = next((c for c in chapters(form) if c['id'] == chapter_id), None)
+    if not chapter or chapter['content_hash'] != content_hash:
+        raise AuthoringFormError('这一章已改变，请重新核对', 409)
+    reviews = {c['id']: c['content_hash'] for c in chapters(form) if c['reviewed']}
+    if reviewed:
+        reviews[chapter_id] = content_hash
+    else:
+        reviews.pop(chapter_id, None)
+    # Unchecking a chapter revokes an existing overall confirmation too.
+    if not reviewed:
+        form = form.model_copy(update={'decision_confirmation': None})
+    return update_form(conn, form_draft_id=form_draft_id, expected_revision=expected_revision,
+        form=form, user_id=user_id, is_admin=is_admin, _chapter_reviews=reviews)

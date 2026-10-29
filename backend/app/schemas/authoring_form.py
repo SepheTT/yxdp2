@@ -131,6 +131,14 @@ class ConfirmDecisionRequest(BaseModel):
     rules_hash: str = Field(pattern=r'^[0-9a-f]{64}$')
 
 
+class ReviewDecisionChapterRequest(BaseModel):
+    model_config = {'extra': 'forbid'}
+    expected_revision: int = Field(ge=0, strict=True)
+    chapter_id: str = Field(min_length=1, max_length=4000)
+    content_hash: str = Field(pattern=r'^[0-9a-f]{64}$')
+    reviewed: bool = Field(strict=True)
+
+
 class AuthoringFormInput(CommonFormInput):
     mode: Literal['ability'] = 'ability'
     processing: Literal['material', 'table', 'encounter', 'document'] = 'material'
@@ -148,6 +156,7 @@ class AuthoringFormInput(CommonFormInput):
     decision: Decision | None = None
     questions: list[DecisionQuestion] = Field(default_factory=list, max_length=256)
     decision_confirmation: DecisionConfirmation | None = None
+    decision_chapter_reviews: dict[str, str] = Field(default_factory=dict, max_length=256)
 
     @model_validator(mode='before')
     @classmethod
@@ -193,6 +202,8 @@ class AuthoringFormInput(CommonFormInput):
             data.pop('questions', None)
         if self.decision_confirmation is None:
             data.pop('decision_confirmation', None)
+        if not self.decision_chapter_reviews:
+            data.pop('decision_chapter_reviews', None)
         return data
 
 
