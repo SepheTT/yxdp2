@@ -1,7 +1,7 @@
 import type {DecisionNode as AuthorNode, DecisionRules as AuthorRules} from '@/lib/api';
 import type { Condition, DecisionRules, Operand, RuleNode } from './types';
 export const unitText = (unit?: string | null) => ({hours:'小时',minutes:'分钟',days:'天'}[unit || ''] || unit || '');
-export const statusText: Record<string, string> = { absent: '本次未找到依据', incomplete: '未提供资料或本次未查完', conflict: '原文互相矛盾', unreadable: '看不清或出处未核实', value: '已确认' };
+export const statusText: Record<string, string> = { absent: '本次未找到依据', incomplete: '未提供资料或本次未查完', conflict: '原文互相矛盾', unreadable: '看不清或出处未核实', value: '已有资料' };
 export function ruleIndex(rules: DecisionRules): Record<string, RuleNode> {
   return Object.fromEntries([...rules.inputs.flatMap(n => [n, ...(n.items || []).map(i => ({...i, id: `${n.id}.${i.id}`}))]), ...rules.calculations, ...rules.checks].map(n => [n.id, n]));
 }
@@ -88,15 +88,35 @@ export function calculationText(n: RuleNode, rules: DecisionRules): string {
 }
 export function simpleSumMaximum(n:RuleNode,rules:DecisionRules):number | undefined {
   if(n.op!=='sum' || (n.init ?? 0)!==0 || !n.terms?.every(t=>(t.weight ?? 1)===1))return;
-  const index=ruleIndex(rules), seen=new Set<string>();
+  const index=ruleIndex(rules);
+  // Highest reachable score, following score references; undefined when not provable.
+  const highest=(ref:string,seen:Set<string>):number | undefined=>{
+    const id=ref.replace(/\.value$/,''), node=index[id];
+    if(!node || seen.has(id))return;
+    const next=new Set(seen).add(id);
+    if(ref.endsWith('.value')){const v=node.options?.map(o=>o.value);return v?.length && v.every(x=>typeof x==='number')?Math.max(...v as number[]):undefined;}
+    if(node.type==='boolean')return 1;
+    let value:number | undefined;
+    if(node.op==='select'){
+      const v=(node.rows || []).map(r=>typeof r.value==='number'?r.value:r.value && typeof r.value==='object' && 'ref' in r.value?highest(String(r.value.ref),next):undefined);
+      value=v.length && v.every(x=>x!==undefined)?Math.max(...v as number[]):undefined;
+    } else if(node.op==='sum'){
+      let total=node.init ?? 0;
+      for(const t of node.terms || []){
+        const w=t.weight ?? 1, x=t.literal!==undefined?t.literal:t.ref?highest(t.ref,next):undefined;
+        if(x===undefined || w<0){total=NaN;break;}
+        total+=w*x;
+      }
+      value=Number.isNaN(total)?undefined:total;
+    }
+    if(node.max!=null)return value===undefined?node.max:Math.min(value,node.max);
+    return value;
+  };
   let total=0;
-  for(const t of n.terms || []) {
-    if(t.literal!==undefined){total+=t.literal;continue;}
-    if(!t.ref || seen.has(t.ref))return;
-    seen.add(t.ref);const node=index[t.ref.replace(/\.value$/,'')];
-    const values=t.ref.endsWith('.value')?node?.options?.map(o=>o.value):node?.op==='select'?node.rows?.map(r=>r.value):undefined;
-    if(!values?.length || values.some(v=>typeof v!=='number'))return;
-    total+=Math.max(...values as number[]);
+  for(const t of n.terms){
+    const x=t.literal!==undefined?t.literal:t.ref?highest(t.ref,new Set([n.id])):undefined;
+    if(x===undefined)return;
+    total+=x;
   }
   return total;
 }
