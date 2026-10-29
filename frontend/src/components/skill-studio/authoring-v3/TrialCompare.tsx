@@ -17,6 +17,7 @@ import { generalRunKnowledgeSourceOwner } from "@/lib/knowledge-source-preview";
 import { ApiRequestError, cancelSavedVersionPreview, downloadLibraryFile, getLibraryFileTextPreview,
   getPublishGateReadinessFromError, getSavedVersionPreview, listSkillVersions,
   uploadChatFiles, type AuthoringFormApplyResult, type AbilityAuthoringFormInput, type LibraryFile, type SavedVersionPreviewDetail, type SkillRunDetail } from "@/lib/api";
+import { GeneralInputFields, decisionUserFields, type GeneralValues } from "@/components/skill-run/GeneralInputFields";
 import { savedVersionPreviewErrorMessage } from "@/components/skill-editor/saved-version-preview-error";
 
 export function trialMatches(detail: SavedVersionPreviewDetail | null, version: AuthoringFormApplyResult) {
@@ -104,6 +105,8 @@ export function TrialCompare({ version: singleVersion, form, files, stale, regen
   const [error, setError] = useState<string | null>(null);
   const [publishing, setPublishing] = useState(false);
   const [published, setPublished] = useState(false);
+  const [fields, setFields] = useState<Record<string, unknown>[]>([]);
+  const [values, setValues] = useState<GeneralValues>({});
   const [focusLabel, setFocusLabel] = useState("关注范围");
   const [publishWarnings, setPublishWarnings] = useState<string[]>([]);
   useEffect(() => { onPublishedChange?.(published); }, [published]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -120,7 +123,8 @@ export function TrialCompare({ version: singleVersion, form, files, stale, regen
   const record = useRef(recordPreview); record.current = recordPreview;
   const started = useRef(onTrialStarted); started.current = onTrialStarted;
   const valid = !obsolete && !disabled && !active && !linking && trialCanPublish(detail, version);
-  const inputs: Record<string, string | EncounterInput | null> = form.processing === "encounter" ? { encounter, focus_scope: input } : form.processing === "document" ? { notes: input } : { input };
+  const baseInputs: Record<string, string | EncounterInput | null> = form.processing === "encounter" ? { encounter, focus_scope: input } : form.processing === "document" ? { notes: input } : { input };
+  const inputs = { ...baseInputs, ...Object.fromEntries(Object.entries(values).filter(([, value]) => String(value).trim()).map(([key, value]) => [key, String(value)])) };
   // Only a material run reads a file; a table skill reads one object's text, so a file would be silently ignored.
   const inputFiles = form.processing === "material" && inputFile ? [inputFile] : [];
   const runInput = useRef({ inputs, inputFiles, label: "" });
@@ -140,11 +144,12 @@ export function TrialCompare({ version: singleVersion, form, files, stale, regen
 
   useEffect(() => {
     let live = true;
-    setPublished(false); setBatchEntry(null); setBatchMessage(null); setPublishWarnings([]); setFocusLabel("关注范围");
+    setFields([]); setValues({}); setPublished(false); setBatchEntry(null); setBatchMessage(null); setPublishWarnings([]); setFocusLabel("关注范围");
     void listSkillVersions(version.skill_id).then(versions => {
       if (live) {
         const saved = versions.find(item => item.skill_version_id === version.version_id);
         const fields = saved?.input_schema?.fields as { key: string; label?: string }[] | undefined;
+        setFields(decisionUserFields(saved?.input_schema?.fields as Record<string, unknown>[] | undefined));
         setFocusLabel(fields?.find(field => field.key === "focus_scope")?.label?.trim() || "关注范围");
         if (saved?.is_published) setPublished(true);
         const entry = saved?.authoring_meta?.record_batch_entry as import('@/lib/api').RecordBatchEntry | undefined;
@@ -238,6 +243,8 @@ export function TrialCompare({ version: singleVersion, form, files, stale, regen
               finally { setUploadingInput(false); }
             }} />
         </label>}
+        <GeneralInputFields fields={fields} values={values} disabled={stale || active || publishing || disabled}
+          onChange={(key, value) => changeInput(() => setValues(previous => ({ ...previous, [key]: value })))} />
         <TestRunner runtimeMode={documentEntry ? "workflow" : "deep_agent"} promptTemplate="" inputs={inputs} inputFiles={inputFiles} modelConfig={{ model: "", temperature: 0, max_tokens: 0 }}
           skillId={version.skill_id} skillVersionId={version.version_id} savedVersionPreview hideControls autoRunToken={token}
           beforeRun={() => {

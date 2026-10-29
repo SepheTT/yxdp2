@@ -1276,7 +1276,7 @@ def _deep_agent_package_uploads(draft, *, declarations=None):
     preserved = (draft.get('form_source') or {}).get('preserved_runtime')
     if preserved:
         from app.services.decision_rules_lifecycle import with_rule_declaration
-        declarations = with_rule_declaration(declarations or {}, spec.get('output_schema'))
+        declarations = with_rule_declaration(declarations or {}, spec.get('output_schema'), spec.get('input_schema'))
         skill_md = str(spec.get('system_prompt' if spec.get('runtime_mode') == 'deep_agent' else 'prompt_template') or '')
     elif draft.get('form_source'):
         from app.services.authoring_form_assembler import serialize_form_skill_md
@@ -1452,7 +1452,7 @@ def _revise_preserved_skill(
     prompt = str(spec.get("system_prompt" if deep else "prompt_template") or "")
     package_id: str | None = None
     from app.services.decision_rules_lifecycle import with_rule_declaration, declaration
-    declarations = with_rule_declaration(version_declarations(original), spec.get('output_schema'))
+    declarations = with_rule_declaration(version_declarations(original), spec.get('output_schema'), spec.get('input_schema'))
     rules_changed = declaration(original) is not None or declaration(declarations) is not None
     try:
         package_id, bundle_root = _stage_deep_agent_package(
@@ -1482,6 +1482,7 @@ def _revise_preserved_skill(
             "dryrun_approved_at": None, "created_at": utc_now_iso(),
         }
         if rules_changed:
+            changed['input_schema_json'] = dumps_json(declarations['input_schema'])
             changed['output_schema_json'] = dumps_json(declarations['output_schema'])
             changed['skill_config_json'] = dumps_json(declarations['skill_config'])
         bundle = loads_json(original.get("authoring_bundle_json"), None)

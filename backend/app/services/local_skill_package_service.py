@@ -610,7 +610,10 @@ def materialize_local_skill_package(
     assert_network_policy_edit_allowed(agent_policy, caller_is_admin=is_admin)
 
     from app.services.decision_rules_lifecycle import verify_file
-    verify_file(overrides, bundle_files.get('rules/decision.json'))
+    rules = verify_file(overrides, bundle_files.get('rules/decision.json'))
+    if rules is not None:
+        from app.services.decision_input_fields import merge_schema
+        overrides['input_schema'] = merge_schema(overrides.get('input_schema'), rules)
     result = create_skill_from_markdown(
         conn,
         file_name="SKILL.md",
