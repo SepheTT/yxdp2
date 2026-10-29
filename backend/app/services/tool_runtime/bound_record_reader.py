@@ -11,14 +11,10 @@ from app.services import patient_record_run_context as contexts
 from app.services import patient_record_access as access, patient_record_search as search
 from app.services import patient_record_processing as processing, patient_record_qa_evidence as evidence
 from app.services import patient_record_tools as originals
+from app.services.patient_record_line_groups import (
+    TextWindow, joins_native_line, group_native_lines, joined_fragment)
 
 CONTRACT = 'bound_document_v1'
-
-
-def native_line(unit, representation):
-    return (representation == 'full_text' and unit.get('unit_type') in ('paragraph', 'text')
-            and unit.get('source', {}).get('method') == 'text_layer'
-            and unit.get('source', {}).get('collection') == 'blocks')
 
 
 def enabled(version):
@@ -177,6 +173,7 @@ class BoundRecordReader:
         if not 1 <= budget <= 12000 or representation not in ('full_text', 'table_text'):
             raise ValueError('record_read_limit_or_representation_invalid')
         pending, pages = [], {}
+        group_chars = 0
         owners = {uid: s['document_id'] for s in self.sections(context) for uid in s['unit_ids']}
         while index < len(selected) and budget:
             number, uid = selected[index]
@@ -198,21 +195,17 @@ class BoundRecordReader:
                 rep = 'table_text'
                 text = search.physical_text(unit, rep)
             document = owners.get(uid)
-            previous = pending[-1][-1] if pending else None
-            join = (context.get('source_kind') != 'mda_medcase' and previous is not None
-                    and previous[0] == number and document is not None and previous[7] == document
-                    and previous[8] + 1 == position
-                    and native_line(previous[1], previous[4]) and native_line(unit, rep))
+            candidate = TextWindow(number, unit, text, rep, offset,
+                min(len(text), offset + max(0, budget-1)), document, position)
+            join = bool(pending and context.get('source_kind') != 'mda_medcase'
+                and joins_native_line(pending[-1], candidate, group_chars=group_chars, max_chars=12000))
             separator = 1 if join and len(text) > offset else 0
             if separator and budget <= separator:
                 break
             end = min(len(text), offset + budget - separator)
             if end > offset:
-                window = (number, unit, page, text, rep, offset, end, document, position)
-                if join:
-                    pending[-1].append(window)
-                else:
-                    pending.append([window])
+                pending.append(TextWindow(number, unit, text, rep, offset, end, document, position))
+                group_chars = group_chars + end-offset+separator if join else end-offset
                 budget -= end-offset+separator
             index, offset = (index+1, 0) if end == len(text) else (index, end)
         # All selected reads and live authorization succeed before any receipt
@@ -221,25 +214,12 @@ class BoundRecordReader:
         qa, _, _ = contexts.new_qa_context(self.conn, self.run_id)
         call_id = str(uuid.uuid4())
         items, results = [], []
-        for group in pending:
-            number, unit, page, text, rep, lo, hi, record_document_id, _ = group[0]
-            provenance = {}
-            if len(group) > 1:
-                # Same fragment coordinates as Source QA: start/end belong to
-                # each physical unit; chunk_start/end belong to the joined text.
-                text, spans, restrictions = '', [], []
-                for _, member, _, original, member_rep, start, end, _, _ in group:
-                    if text:
-                        text += '\n'
-                    pos = len(text)
-                    text += original[start:end]
-                    spans.append(dict(unit_id=member['unit_id'], representation=member_rep,
-                        start=start, end=end, chunk_start=pos, chunk_end=len(text)))
-                    restrictions.extend(member.get('usage_restrictions') or [])
-                unit = {**unit, 'unit_id': 'record-fragment:' + uuid.uuid4().hex, 'coordinates': None,
-                        'usage_restrictions': list(dict.fromkeys(restrictions))}
-                rep, lo, hi = 'sourceqa_fragment', 0, len(text)
-                provenance['physical_spans'] = spans
+        for group in group_native_lines(pending, max_chars=12000):
+            first = group[0]
+            number, page, record_document_id = first.page_no, pages.get(first.page_no), first.document_id
+            if page is None:  # Snapshot units have no physical page.
+                page = dict(page={'quality_grade':'snapshot_original'})
+            unit, text, rep, lo, hi, provenance = joined_fragment(group)
             source = evidence.register(self.conn, qa, call_id, unit_id=unit['unit_id'], page_no=number,
                 representation=rep, start=lo, end=hi, text=text, citation_eligible=True,
                 **provenance,
