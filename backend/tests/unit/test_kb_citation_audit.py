@@ -9,6 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from app.services.tool_runtime.kb_citation_audit import (  # noqa: E402
     KB_CITATION_UNVERIFIED_NOTICE,
     KB_CITATION_UNVERIFIED_WARNING,
+    _normalize_title,
     audit_kb_citations,
 )
 
@@ -19,6 +20,42 @@ def _success(*items: tuple[str, int | None]) -> dict:
         "status": "success",
         "results": [{"doc_title": title, "page_no": page} for title, page in items],
     }
+
+
+class TestKbCitationAuditMisnamedDocument(unittest.TestCase):
+    """A delivered quote names its document; a stripped basis says it needs review."""
+
+    LABEL = "托莱西单抗注射液-信达生物制药（苏州）有限公司-150mg.pdf"
+
+    def setUp(self) -> None:
+        from app.services.knowledge_source_projection_service import HostReceiptRegistry
+        self.registry = HostReceiptRegistry(request_id="r", run_id="r", scope="skill_kb")
+        self.registry.mint(document_id="d1", document_name=self.LABEL, chunk_id="c1", page_no=4,
+            excerpt="常见不良反应为上呼吸道感染、尿路感染和注射部位反应。", runtime_owner="tool_runtime",
+            usage="citation", origin_run_id="r", channel="confirmed_label")
+
+    def test_misnamed_title_with_delivered_quote_keeps_basis_under_real_title(self) -> None:
+        text = '依据：《托莱西单抗注射液说明书》第4页；原文："常见不良反应为上呼吸道感染、尿路感染和注射部位反应"'
+        outcome = audit_kb_citations(text, [], registry=self.registry)
+        self.assertEqual(outcome.warnings, [])
+        self.assertEqual(outcome.new_text, text.replace("托莱西单抗注射液说明书", self.LABEL))
+        self.assertEqual(outcome.verified, ({"doc_title": _normalize_title(self.LABEL), "page_no": 4},))
+
+    def test_misnamed_title_needs_a_delivered_quote_on_the_cited_page(self) -> None:
+        for text in ("依据：《托莱西单抗注射液说明书》第4页",
+                     '依据：《托莱西单抗注射液说明书》第9页；原文："常见不良反应为上呼吸道感染、尿路感染和注射部位反应"',
+                     '依据：《托莱西单抗注射液说明书》第4页；原文："编造的原文"'):
+            outcome = audit_kb_citations(text + "\n结论。", [], registry=self.registry)
+            self.assertNotIn("托莱西单抗注射液说明书", outcome.new_text, text)
+            self.assertNotIn(self.LABEL, outcome.new_text, text)
+
+    def test_stripped_basis_line_is_marked_for_review_not_left_empty(self) -> None:
+        text = ('依据：《国家基本药物目录(2026年版)》；原文："未收录"\n\n'
+                '依据：《托莱西单抗注射液说明书》第4-6页；原文："编造" ；原文："另一句"\n原文：\n正文。')
+        outcome = audit_kb_citations(text, [], registry=self.registry)
+        self.assertEqual(outcome.warnings, [KB_CITATION_UNVERIFIED_WARNING])
+        self.assertEqual(outcome.new_text, f"{KB_CITATION_UNVERIFIED_NOTICE}\n\n依据：出处未核实，待人工核对\n\n"
+                                           "依据：出处未核实，待人工核对\n正文。")
 
 
 class TestKbCitationAudit(unittest.TestCase):
