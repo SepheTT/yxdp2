@@ -143,7 +143,7 @@ def normalize_output(value):
             for row in node.get('rows', []):
                 if isinstance(row, dict) and isinstance(row.get('result'), str):
                     row['result'] = aliases.get(row['result'], row['result'])
-        for key in ('inputs', 'calculations', 'checks', 'manual', 'rows', 'items'):
+        for key in ('inputs', 'calculations', 'checks', 'manual', 'rows', 'items', 'sections'):
             if isinstance(node.get(key), list):
                 for child in node[key]:
                     rules(child)

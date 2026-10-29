@@ -4018,7 +4018,7 @@ export type DecisionIdentification = { status: 'done' | 'failed'; revision: numb
   message?: string; source_file_ids?: string[]; sources?: { file_id: string; source: 'attachment' | 'library'; name?: string }[]; assist?: AuthoringAssist };
 export type DecisionDraftProgress = { status: 'running' | 'done' | 'failed'; revision: number; started_at?: string; request_id?: string;
   updated_at?: string; stage?: 'outline' | 'parts'; done?: number; total?: number; current_part?: string; current_index?: number;
-  failed_parts?: { prefix: string; name: string; message: string }[];
+  outline_detail?: string | null; failed_parts?: { prefix: string; name: string; message: string; detail?: string | null }[];
   source?: 'attachment' | 'library' | 'text'; file_ids?: string[]; text?: string; message?: string; decision?: DecisionRules; questions?: DecisionQuestion[] };
 export type DecisionProposal = { status: 'done' | 'failed'; revision: number; target_id: string; instruction: string; question_id?: string;
   decision: DecisionRules; before: string[]; after: string[]; affected_examples: number | null; validation: DecisionValidation; message?: string; assist?: AuthoringAssist };

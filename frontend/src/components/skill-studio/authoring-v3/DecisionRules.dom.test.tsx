@@ -16,6 +16,7 @@ globalThis.fetch=async()=>{throw new Error('No real network in rules DOM tests')
 const api=require('@/lib/api');
 const {render,screen,fireEvent,cleanup,waitFor,within}=require('@testing-library/react');
 let saved:AuthoringFormDraft, calls:{name:string;args:any[]}[]=[],fail=false;
+let listedFiles:any[]=[], unavailableFile=false;
 let gate:DecisionPublishGate={ready:true,items:[]};
 function rule():DecisionRules {
   return {schema_version:'decision/v1',title:'本院评分',inputs:[{id:'score',label:'总分',instruction:'填写医院已核对的总分',type:'number',domain:{min:0,max:100},group:'评分资料',missing:{action:'unknown'},basis:{quote:'总分达到70分为通过'}}],
@@ -31,7 +32,11 @@ function draft(pending=true):AuthoringFormDraft {
 }
 const clone=<T,>(value:T):T=>structuredClone(value);
 function record(name:string,args:any[]){calls.push({name,args});}
+const standardFile={file_id:'guide',original_name:'中国医疗机构药品评价与遴选快速指南(第三版)',lifecycle_status:'active',doc_type:'guideline',availability_state:'ready',is_searchable:true};
 const fakeApi={...api,
+  getFeatureFlags:async()=>({system_kb_tab:false}),listLibraryFolders:async()=>({folders:[]}),
+  listLibraryFiles:async()=>({items:listedFiles,total:listedFiles.length,page:1,page_size:20}),
+  getLibraryFile:async(id:string)=>{record('file',[id]);if(unavailableFile)throw new Error('access revoked');return {...standardFile,file_id:id};},
   identifyDecisionRules:async(...args:any[])=>{record('identify',args);return {status:'done',revision:1,has_fixed_rules:false,assist:{decision_identification:{status:'done',revision:1,has_fixed_rules:false}}};},
   draftDecisionRules:async(...args:any[])=>{record('draft',args);return {status:'done',draft:saved};},
   getAuthoringForm:async()=>saved,
@@ -54,7 +59,7 @@ function Harness({pending=true,shapeConfirmed=true}:{pending?:boolean;shapeConfi
   const [value,setValue]=useState(()=>{saved=draft(pending);return saved;});
   return <RulesView draft={value} disabled={false} dirty={false} shapeConfirmed={shapeConfirmed} onSaved={async(v:AuthoringFormDraft)=>{saved=v;setValue(v);}} onNext={()=>record('next',[])}/>;
 }
-afterEach(()=>{cleanup();calls=[];fail=false;gate={ready:true,items:[]};});
+afterEach(()=>{cleanup();calls=[];fail=false;listedFiles=[];unavailableFile=false;gate={ready:true,items:[]};});
 test('ordinary work retains the original step names and has no scoring UI',async()=>{
   const value=draft(false);delete (value.form as AbilityAuthoringFormInput).decision;
   render(<><StepNav step={2} states={{1:'done',2:'todo',3:'todo',4:'todo'}} notes={{}} onOpen={()=>{}}/>
@@ -70,6 +75,98 @@ test('step ② lets the author choose a standard and drafts only after a choice'
   fireEvent.click(screen.getByRole('button',{name:'整理评分规则'}));
   await waitFor(()=>assert.ok(calls.some(c=>c.name==='loaded')));
   assert.equal(calls.find(c=>c.name==='draft')?.args[2].text,'70分及以上通过');
+});
+test('saved rules can choose a new source, cancel replacement, then explicitly redraft',async()=>{
+  saved=draft();const value=clone(saved);
+  render(<DecisionSource draft={value} form={value.form} assist={{}} dirty={false} disabled={false} names={{}} onAssist={()=>{}} onSaved={async()=>record('loaded',[])} onNext={()=>record('next',[])}/>);
+  fireEvent.click(screen.getByRole('button',{name:'重新整理评分规则'}));
+  fireEvent.click(screen.getByLabelText('我直接写本院的标准'));
+  fireEvent.change(screen.getByLabelText('本院的评分标准'),{target:{value:'新版标准'}});
+  fireEvent.click(screen.getByRole('button',{name:'整理评分规则'}));
+  assert.ok(screen.getByText('会替换当前评分规则，已回答的问题和已存的对照例子需要重新核对。'));
+  assert.equal(calls.some(c=>c.name==='draft'),false);
+  fireEvent.click(screen.getByRole('button',{name:'取消'}));
+  assert.equal(calls.some(c=>c.name==='draft'),false);
+  fireEvent.click(screen.getByRole('button',{name:'整理评分规则'}));
+  fireEvent.click(screen.getByRole('button',{name:'确认重新整理'}));
+  await waitFor(()=>assert.ok(calls.some(c=>c.name==='loaded')));
+  assert.deepEqual(calls.find(c=>c.name==='draft')!.args,['d',1,{source:'text',text:'新版标准',file_ids:[]}]);
+});
+function identifiedSource() {
+  const value=draft();delete (value.form as AbilityAuthoringFormInput).decision;
+  value.assist={decision_identification:{status:'done',revision:1,has_fixed_rules:true,source_file_ids:['guide'],
+    sources:[{file_id:'guide',source:'library',name:standardFile.original_name}]}};
+  return value;
+}
+test('assistant-found standard drafts in one click without opening the picker',async()=>{
+  const value=identifiedSource();saved=draft(false);
+  render(<DecisionSource draft={value} form={value.form} assist={value.assist} dirty={false} disabled={false} names={{}} onAssist={()=>{}} onSaved={async()=>record('loaded',[])} onNext={()=>{}}/>);
+  assert.ok(screen.getByText(`助手找到：《${standardFile.original_name}》`));
+  fireEvent.click(screen.getByRole('button',{name:'用这份'}));
+  await waitFor(()=>assert.ok(calls.some(c=>c.name==='loaded')));
+  assert.deepEqual(calls.find(c=>c.name==='draft')!.args[2],{source:'library',file_ids:['guide'],text:''});
+  assert.equal(screen.queryByRole('dialog'),null);
+});
+for(const entry of ['换一份','从资料库选择']) test(`${entry} preselects the found standard even outside the current page`,async()=>{
+  const value=identifiedSource();saved=draft(false);
+  render(<DecisionSource draft={value} form={value.form} assist={value.assist} dirty={false} disabled={false} names={{}} onAssist={()=>{}} onSaved={async()=>{}} onNext={()=>{}}/>);
+  fireEvent.click(entry==='换一份'?screen.getByRole('button',{name:entry}):screen.getByLabelText(entry));
+  const dialog=await screen.findByRole('dialog');
+  await waitFor(()=>assert.ok(within(dialog).getByText(/已选 1/)));
+  assert.ok(within(dialog).getByText(standardFile.original_name));
+  assert.equal(calls.some(c=>c.name==='draft'),false);
+  fireEvent.click(within(dialog).getByRole('button',{name:'确认附加'}));
+  fireEvent.click(screen.getByRole('button',{name:'整理评分规则'}));
+  await waitFor(()=>assert.ok(calls.some(c=>c.name==='draft')));
+  assert.deepEqual(calls.find(c=>c.name==='draft')!.args[2].file_ids,['guide']);
+});
+test('preselected row can be unchecked and replaced without reselecting the found file',async()=>{
+  const value=identifiedSource();saved=draft(false);
+  listedFiles=[standardFile,{...standardFile,file_id:'new-guide',original_name:'新版标准'}];
+  render(<DecisionSource draft={value} form={value.form} assist={value.assist} dirty={false} disabled={false} names={{}} onAssist={()=>{}} onSaved={async()=>{}} onNext={()=>{}}/>);
+  fireEvent.click(screen.getByRole('button',{name:'换一份'}));
+  const dialog=await screen.findByRole('dialog');
+  const list=within(dialog).getByTestId('picker-file-list');
+  const row=await within(list).findByRole('button',{name:new RegExp(standardFile.original_name.replace(/[()]/g,'.'))});
+  await waitFor(()=>assert.ok(row.textContent.includes('✓')));
+  fireEvent.click(row);
+  assert.equal(row.textContent.includes('✓'),false);
+  fireEvent.click(within(list).getByRole('button',{name:/新版标准/}));
+  fireEvent.click(within(dialog).getByRole('button',{name:'确认附加'}));
+  fireEvent.click(screen.getByRole('button',{name:'整理评分规则'}));
+  await waitFor(()=>assert.ok(calls.some(c=>c.name==='draft')));
+  assert.deepEqual(calls.find(c=>c.name==='draft')!.args[2].file_ids,['new-guide']);
+});
+test('unavailable preselected file is reported and cannot be silently confirmed',async()=>{
+  const value=identifiedSource();unavailableFile=true;
+  render(<DecisionSource draft={value} form={value.form} assist={value.assist} dirty={false} disabled={false} names={{}} onAssist={()=>{}} onSaved={async()=>{}} onNext={()=>{}}/>);
+  fireEvent.click(screen.getByRole('button',{name:'换一份'}));
+  const dialog=await screen.findByRole('dialog');
+  await within(dialog).findByText('部分预选文件当前无法读取，请重新选择标准文件。');
+  assert.equal(within(dialog).getByRole('button',{name:'确认附加'}).disabled,true);
+  assert.equal(calls.some(c=>c.name==='draft'),false);
+});
+test('collapsed rule content has no empty frame, while editing still renders',async()=>{
+  render(<Harness pending={false}/>);
+  fireEvent.click(screen.getByRole('button',{name:'评分资料 展开'}));
+  const card=document.getElementById('decision-score')!;
+  assert.equal(card.querySelector('[data-slot="card-content"]'),null);
+  fireEvent.click(within(card).getByRole('button',{name:'修改'}));
+  assert.ok(card.querySelector('[data-slot="card-content"]'));
+  assert.ok(within(card).getByText('标准原文'));
+});
+test('outline failure explains plainly, hides technical details and retries the saved request',async()=>{
+  const value=identifiedSource();value.assist!.decision_draft={status:'failed',revision:1,source:'text',text:'冻结的标准',stage:'outline',
+    message:'标准大纲未整理完成。返回的评分办法或原文依据未核对通过。',outline_detail:'总分 70 同时符合“高档”和“低档”两种情况'};
+  saved=draft(false);
+  render(<DecisionSource draft={value} form={value.form} assist={value.assist} dirty={false} disabled={false} names={{}} onAssist={()=>{}} onSaved={async()=>{}} onNext={()=>{}}/>);
+  assert.ok(screen.getByText('助手把最后怎样给建议的分数范围写重了，请重试。'));
+  const details=screen.getByText('技术详情').closest('details')!;
+  assert.equal(details.open,false);fireEvent.click(screen.getByText('技术详情'));
+  assert.ok(within(details).getByText('总分 70 同时符合“高档”和“低档”两种情况'));
+  fireEvent.click(screen.getByRole('button',{name:'重试',exact:true}));
+  await waitFor(()=>assert.ok(calls.some(c=>c.name==='draft')));
+  assert.deepEqual(calls.find(c=>c.name==='draft')!.args[2],{source:'text',text:'冻结的标准',file_ids:undefined,retry_failed:true});
 });
 test('step ③ expands the right question, never preselects, and skipped questions still block',async()=>{
   render(<Harness/>);const next=screen.getByRole('button',{name:'确认，下一步：试跑与发布'});
@@ -187,10 +284,11 @@ test('background draft shows persisted part progress, polls after returning, and
 test('failed draft names failed parts and retries using the saved source snapshot',async()=>{
   const value=draft();delete (value.form as AbilityAuthoringFormInput).decision;
   value.assist={decision_identification:{status:'done',revision:1,has_fixed_rules:true},decision_draft:{status:'failed',revision:1,source:'text',text:'原标准',stage:'parts',done:1,total:2,
-    failed_parts:[{prefix:'s_',name:'安全性',message:'这一部分还没整理完成'}],message:'已完成部分已保存'}};
+    failed_parts:[{prefix:'s_',name:'安全性',message:'这一部分还没整理完成',detail:'synthetic part detail'}],message:'已完成部分已保存'}};
   saved=draft(false);
   render(<DecisionSource draft={value} form={value.form} assist={value.assist} dirty={false} disabled={false} names={{}} onAssist={()=>{}} onSaved={async()=>{}} onNext={()=>{}}/>);
   assert.ok(screen.getByText('安全性：这一部分还没整理完成'));
+  assert.equal(screen.getByText('技术详情').closest('details')!.open,false);assert.ok(screen.getByText('synthetic part detail'));
   fireEvent.change(screen.getByLabelText('本院的评分标准'),{target:{value:'本页另外输入的标准'}});
   fireEvent.click(screen.getByRole('button',{name:'重试失败的部分'}));
   await waitFor(()=>assert.ok(calls.some(c=>c.name==='draft')));

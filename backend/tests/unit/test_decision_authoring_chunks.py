@@ -133,6 +133,51 @@ class ChunkDraftTests(unittest.TestCase):
             saved=forms.get_form(conn,form_draft_id=created['form_draft_id'],user_id=self.user)
             self.assertEqual(saved['assist']['decision_draft']['status'],'done')
 
+    def test_outline_failure_keeps_details_and_retry_reuses_source_snapshot(self):
+        created=self.create()
+        class BadOutline(ChunkClient):
+            def call_structured_exact(self, **kwargs):
+                self.contexts.append(deepcopy(kwargs['context']))
+                raise ValueError('synthetic outline mismatch')
+        bad=BadOutline();args,progress=self.begin(created,bad)
+        failed=self.run_job(args,progress,bad)
+        self.assertEqual(failed['status'],'failed')
+        self.assertEqual(progress['stage'],'outline')
+        self.assertIn('synthetic outline mismatch',progress['outline_detail'])
+        self.assertNotIn('outline',progress)
+        self.assertEqual(len(bad.contexts),3)
+        retry=ChunkClient();args,restarted=self.begin(created,retry,True)
+        self.assertEqual(restarted['standard_text'],progress['standard_text'])
+        self.assertEqual(retry.contexts,[])
+        result=self.run_job(args,restarted,retry)
+        self.assertEqual(result['status'],'done')
+        self.assertEqual([c['object_type'] for c in retry.contexts],['outline','part','part'])
+        self.assertNotIn('outline_detail',result['draft']['assist']['decision_draft'])
+
+    def test_redraft_does_not_reuse_old_question_answers(self):
+        from app.schemas.authoring_form import DecisionQuestion
+        from app.schemas.decision import Decision
+        from app.services import decision_authoring_policy as policy
+        created=self.create();args,progress=self.begin(created,ChunkClient())
+        first=self.run_job(args,progress,ChunkClient())['draft']
+        form=first['form'];old=[DecisionQuestion.model_validate(q) for q in form['questions']]
+        for q in old:
+            q.status='answered';q.answer=policy.LOWEST if q.id==policy.GLOBAL_MISSING_ID else q.options[0]
+        with self.connection() as conn:
+            saved=forms.save_decision(conn,form_draft_id=first['form_draft_id'],expected_revision=first['revision'],
+                user_id=self.user,decision=Decision.model_validate(form['decision']),questions=old)
+        original=deepcopy(saved['form']['decision'])
+        fake=ChunkClient();args,progress=self.begin(saved,fake)
+        with self.connection() as conn:
+            in_flight=forms.get_form(conn,form_draft_id=saved['form_draft_id'],user_id=self.user)
+        self.assertEqual(in_flight['form']['decision'],original)
+        self.assertNotIn('outline',progress)  # full redraft, never the frozen old standard
+        result=self.run_job(args,progress,fake)
+        self.assertEqual(result['status'],'done')
+        self.assertTrue(result['draft']['form']['questions'])
+        self.assertTrue(all(q['status']=='open' and not q.get('answer') for q in result['draft']['form']['questions']))
+        self.assertFalse(result['draft']['decision_confirmed'])
+
     def test_only_failed_part_retried_and_completed_output_preserved(self):
         created=self.create(); fake=ChunkClient(fail='b_b1_')
         args,progress=self.begin(created,fake)
@@ -261,6 +306,72 @@ def sum_of_time(r):
 
 
 class ChunkContractTests(unittest.TestCase):
+    def test_compact_section_basis_and_missing_scores_are_recovered_inside_outline_call(self):
+        from unittest.mock import MagicMock
+        value=outline();value['total'].pop('max')
+        standard=STANDARD.replace('甲维度','甲维度(27)').replace('乙维度','乙维度（73）')
+        for section,name in zip(value['sections'],['甲维度(27)','乙维度（73）']):
+            section.update(name=name,basis=name)
+            section.pop('max_score')
+        value['sections'][0]['name']='甲维度'  # max appears only in its source basis
+        fake=MagicMock();fake.call_structured_exact.return_value=(value,{})
+        with patch.object(service.assistant.sessions,'_assert_route_stable',return_value=SimpleNamespace()):
+            parsed,error=service._call(MagicMock(),OutlineOutput,dict(author_text='用户能力',standard_text=standard),
+                user_id='test',task='outline',llm_client=fake)
+        self.assertIsNone(error)
+        self.assertEqual(fake.call_structured_exact.call_count,1)
+        self.assertEqual([s['max_score'] for s in parsed['sections']],[27,73])
+        self.assertEqual(parsed['total']['max'],100)
+        self.assertEqual(parsed['sections'][0]['basis'],dict(quote='甲维度(27)'))
+
+    def test_heading_max_scores_reach_subtotals_total_and_traceable_basis(self):
+        from app.services.decision_rules import execute, validate
+        o=outline();o['total'].pop('max')
+        standard='安全性(27)\n甲条：是得27分，否得0分\n经济性（10）\n乙条：是得10分，否得0分\n有效性(63)\n丙条：是得63分，否得0分'
+        o['sections']=[dict(prefix=p,name=name,items=[dict(name=item,start_line=line,end_line=line,
+            quote=standard.splitlines()[line-1])]) for p,name,item,line in [
+            ('a_','安全性(27)','甲条',2),('b_','经济性（10）','乙条',4),('c_','有效性(63)','丙条',6)]]
+        parts=chunks.plan_parts(o,standard)
+        self.assertEqual([s['max_score'] for s in o['sections']],[27,10,63])
+        self.assertEqual(o['total']['max'],100)
+        results={}
+        for p in parts:
+            result=part_output(dict(part=p,standard_text=p['standard_text']))
+            section=next(s for s in o['sections'] if s['prefix']==p['section_prefix'])
+            result['calculations'][0]['rows'][0]['value']=section['max_score']
+            results[p['prefix']]=result
+        raw,_=chunks.assemble(o,parts,results)
+        self.assertTrue(validate(raw)['valid'],validate(raw))
+        for calc,section in zip(raw['calculations'][-4:-1],o['sections']):
+            self.assertEqual(calc['max'],section['max_score'])
+            self.assertEqual(calc['basis']['quote'],section['name'])
+            self.assertIn(calc['basis']['quote'],standard)
+        computed=execute(raw,{p['prefix']+'fact':dict(status='value',value=True) for p in parts})
+        self.assertEqual(computed['calculations']['global_total'],100)
+
+    def test_max_score_inference_is_unique_section_specific_and_never_overwrites(self):
+        for name,quote,expected in [
+            ('安全性','安全性(27)：甲条得1分',27),
+            ('安全性','安全性（2.5）：甲条得1分',2.5),
+            ('安全性','安全性(27)；安全性(25)：甲条得1分',None),
+            ('安全性','安全性：甲条(27)得1分',None),
+            ('安全性','不安全性(27)：甲条得1分',None),
+        ]:
+            with self.subTest(quote=quote):
+                o=outline();o['sections']=o['sections'][:1]
+                section=o['sections'][0];section.update(name=name,items=[dict(name='甲条',start_line=2,end_line=2,quote=quote)])
+                section.pop('max_score');o['total'].pop('max')
+                chunks.plan_parts(o,name+'\n'+quote)
+                self.assertEqual(section.get('max_score'),expected)
+                self.assertNotIn('max',o['total'])
+        o=outline();o['sections'][0]['max_score']=0
+        chunks.plan_parts(o,STANDARD)
+        self.assertEqual(o['sections'][0]['max_score'],0)
+        self.assertEqual(o['total']['max'],2)
+        o=outline();o['sections'][0]['basis']=dict(quote='杜撰的满分100')
+        with self.assertRaisesRegex(ValueError,'章节满分依据'):
+            chunks.plan_parts(o,STANDARD)
+
     def test_assembly_groups_by_outline_flattens_transport_sums_and_recomputes_examples(self):
         from app.schemas.decision import Decision
         from app.services.decision_rules import execute
