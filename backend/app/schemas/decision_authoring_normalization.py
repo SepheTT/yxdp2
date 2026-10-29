@@ -107,6 +107,13 @@ def normalize_output(value, known_nodes=()):
         # A score is a plain number: "分" is a label, not a measuring unit; mixed use broke sum unit checks.
         if node.get('op') in ('sum', 'select', 'ratio') and node.get('unit') in SCORE_UNITS:
             del node['unit']
+        # A time input's label already says which moment it is ("首次病程记录完成时间"); the record
+        # standards here use hour limits, so minute precision is the comparable default. A record
+        # that only has a date still fails that precision and goes to manual review.
+        if node.get('type') == 'datetime':
+            if not node.get('meaning') and isinstance(node.get('label'), str):
+                node['meaning'] = node['label']
+            node.setdefault('precision', 'minute')
         missing = node.get('missing')
         if isinstance(missing, dict) and isinstance(missing.get('basis'), str):
             missing['basis'] = dict(quote=missing['basis'])
