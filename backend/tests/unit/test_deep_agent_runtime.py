@@ -5238,7 +5238,7 @@ class TestToolRuntimeRunner(unittest.TestCase):
         # Generic runtime now runs the same kb_citation_audit as Default Agent:
         # the fabricated title is not in the returned hits, so it is removed and
         # the answer is prefixed with the unverified notice.
-        self.assertEqual(result["output"], f"{KB_CITATION_UNVERIFIED_NOTICE}\n\n结论。")
+        self.assertEqual(result["output"], f"{KB_CITATION_UNVERIFIED_NOTICE}\n\n结论。\n依据：出处未核实，待人工核对")
         self.assertIn(KB_CITATION_UNVERIFIED_WARNING, result["warnings"])
         audit_steps = [step for step in result["trace"]["steps"] if step.get("step") == "kb_citation_audit"]
         self.assertEqual(len(audit_steps), 1)
