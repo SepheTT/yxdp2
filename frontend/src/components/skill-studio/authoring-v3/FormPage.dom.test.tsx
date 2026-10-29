@@ -216,7 +216,6 @@ mock("@/lib/api", { ...api,
     can_approve: trialRole === 'admin', reason: null, message_zh: null, publish_reason: 'encounter_trial_run_required', publish_message_zh: '等待管理员核对批准。' }),
   approveEncounterTrial: async (...args: any[]) => { calls.push({name:'approve-record', args}); encounterApproved = true; },
   getSkillDetail: async () => { if (professionalReadFailure) throw new Error("unavailable"); return { skill_id: "skill-one", visibility_scope: "user" }; },
-  identifyDecisionRules: async () => ({ status: 'done', has_fixed_rules: false, reason: '不是固定评分', revision: stored.revision }),
   getDecisionPublishGate: async () => ({ ready: true, items: [] }),
   listSkillVersions: async () => versionPublished ? [{ skill_version_id: "version-one", is_published: true }] : [],
   downloadChatArtifact: async (...args: any[]) => { calls.push({ name: "artifact", args }); },
@@ -2050,19 +2049,19 @@ test('a rules draft renames step ③ and keeps the complete result-shape editor 
 });
 
 
-test('rule answer applied adopts returned revision without refetch and removes persisted old suggestion',async()=>{
+test('deterministic rule answer adopts returned revision without refetch',async()=>{
   stored=draft(shaped({...emptyForm,name:'本院评分',output:'报告'}));
   const f=stored.form as AbilityAuthoringFormInput;
   f.decision={schema_version:'decision/v1',title:'本院规则',inputs:[{id:'score',label:'总分',instruction:'填写总分',type:'number'}],calculations:[],checks:[],manual:[],
     conclusion:{label:'建议',options:[{id:'yes',label:'通过'}],mode:'disjoint',unmatched:'manual',rows:[{id:'r',label:'达到70分',when:{op:'gte',left:{ref:'score'},right:{literal:70}},result:'yes'}]}};
   f.questions=[{id:'confirm_score',rule_id:'score',question:'是否保持现有规则？',quote:'',options:['维持原样','调整'],status:'open'}];
   stored.decision_validation={valid:true,errors:[],hints:[]};stored.decision_hash='a'.repeat(64);
-  const mockApi=require('@/lib/api'),original=mockApi.answerDecisionRule;
-  mockApi.answerDecisionRule=async(...args:any[])=>{
+  const mockApi=require('@/lib/api'),original=mockApi.setDecisionQuestionAnswer;
+  mockApi.setDecisionQuestionAnswer=async(...args:any[])=>{
     calls.push({name:'rule-answer',args});
     const next=clone(stored);next.revision+=1;(next.form as AbilityAuthoringFormInput).questions![0]={...f.questions![0],status:'answered',answer:'维持原样'};
     // GET deliberately remains old: the action response is authoritative.
-    return {status:'applied',draft:next};
+    return next;
   };
   try {
     await mount(true);fireEvent.click(screen.getByRole('button',{name:/③ 确认规则和结果样子/}));await settle();
@@ -2072,5 +2071,23 @@ test('rule answer applied adopts returned revision without refetch and removes p
     assert.ok(screen.getByText('评分规则中的问题已处理，请核对结果样子后继续。'));
     assert.equal(screen.queryByText(/还有 1 处需要确认/),null);
     assert.equal(calls.filter(c=>c.name==='get').length,before);
-  }finally{mockApi.answerDecisionRule=original;}
+  }finally{mockApi.setDecisionQuestionAnswer=original;}
+});
+
+test('waiting draft resumes at upload even with a generated version and the list shows its stale marker',async()=>{
+  stored=draft(fullForm());stored.assist={decision_package_wait:{revision:0,at:'earlier',stale:true}};
+  stored.waiting_for_rule_package=true;stored.rule_package_wait_stale=true;
+  stored.generation=prepared();stored.generation.apply_result={skill_id:'skill-one',version_id:'version-one',editor_url:'/skills/skill-one/edit'};
+  await mount(true);await settle();
+  assert.ok(screen.getByText('上传规则包（由开发人员整理）'));
+  assert.ok(screen.getByText(/之前请人整理的规则包可能过期/));
+  assert.ok(screen.getByRole('button',{name:/② 助手把关/}).getAttribute('aria-current'));
+  await click('继续填写');assert.ok(screen.getByRole('button',{name:/等待规则包（可能过期）/}));
+});
+
+test('waiting for a package does not block ordinary generation and trial',async()=>{
+  stored=draft(fullForm());stored.assist={understanding:{hash:checksHash,at:'earlier',revision:0},decision_package_wait:{revision:0,at:'earlier',stale:true}};
+  await mount(true);await goStep(4);await click('生成试跑版本');
+  assert.ok(calls.some(c=>c.name==='generate'));
+  await startTrial();assert.ok(button('发布能力'));
 });

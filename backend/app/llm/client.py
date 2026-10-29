@@ -272,10 +272,6 @@ def _general_authoring_tool_schema(
     return expanded
 
 
-_DECISION_OUTPUT_BUDGETS = {"submit_decision_outline_v1": 8000, "submit_decision_part_v1": 6000,
-                            "submit_decision_change_v1": 6000}
-
-
 def _task_max_tokens(task_name: str, default_value: int) -> int:
     # Some structured extraction tasks intentionally need more completion space
     # than the global default. Treat these as explicit per-task budgets rather
@@ -819,16 +815,6 @@ class LLMClient:
                 else:
                     structured_tool_name = "submit_trial_diagnosis_v1"
                     task_prompt = load_prompt("tasks", "authoring_trial_diagnosis_v1")
-            elif output_model.__module__ == "app.schemas.decision_authoring":
-                # Rule-table identify / draft / change: own tool. Keep $defs — inlining the
-                # recursive rule schema grows it ~8x (17K -> 129K chars).
-                task = {"IdentifyOutput": "identify", "DraftOutput": "draft", "ChangeOutput": "change",
-                        "OutlineOutput": "outline", "PartOutput": "part"}.get(output_model.__name__)
-                if task is None:
-                    raise ProviderNotConfigured("unsupported_authoring_output_model")
-                structured_tool_name = f"submit_decision_{task}_v1"
-                # The full task prompt travels in context.instruction (format retries rely on it).
-                task_prompt = "按 context.instruction 的要求完成，只调用提供的工具提交结果。"
             else:
                 raise ProviderNotConfigured("unsupported_authoring_output_model")
         prompt_bundle = {
@@ -881,7 +867,7 @@ class LLMClient:
                 "top_p": controls["top_p"],
                 "seed": controls["seed"],
                 "deterministic": controls["deterministic"],
-                "max_tokens": _DECISION_OUTPUT_BUDGETS.get(structured_tool_name, _task_max_tokens(task_name, self.settings.llm_max_tokens)),
+                "max_tokens": _task_max_tokens(task_name, self.settings.llm_max_tokens),
             },
         }
 
@@ -1005,9 +991,6 @@ class LLMClient:
 
         controls = generation_controls or _generation_controls(self.settings)
         max_tokens = _task_max_tokens(task_name, self.settings.llm_max_tokens)
-        decision_budget = _DECISION_OUTPUT_BUDGETS.get(structured_tool_name_override)
-        if decision_budget:
-            max_tokens = decision_budget
         payload: Dict[str, Any] = {
             "model": resolved.model_name if resolved else (model_override or self.settings.llm_model_name),
             "messages": [
@@ -1134,13 +1117,9 @@ class LLMClient:
 
         from app.services.material_blocks.run_budget import ACTIVE
         material_budget = ACTIVE.get()
-        if decision_budget:
-            attempts = 1  # The assistant owns the single format retry; no nested 18-minute retries.
         for attempt in range(attempts):
             reserved = material_budget.reserve(payload, outer=False) if material_budget else None
             request_options = {}
-            if decision_budget:
-                request_options["timeout"] = httpx.Timeout(min(self.settings.llm_timeout_seconds, 180), connect=10.0)
             if material_budget:
                 remaining = material_budget.remaining()
                 request_options["timeout"] = httpx.Timeout(min(self.settings.llm_timeout_seconds, remaining), connect=min(10.0, remaining))

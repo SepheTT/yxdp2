@@ -60,8 +60,8 @@ function Marked({ text, marks }: { text: string; marks: { quote: string; no: num
   return <p className="whitespace-pre-wrap break-words leading-7">{parts}</p>;
 }
 
-export function ReviewStep({ draft, form, prepared, assist, dirty, busy, disabled, basisNames, onAssist, onChange, onPrepare, onOpenPicker, onSelectBasis, onBack, onNext, rulesPending = false, hasRules = false }: {
-  rulesPending?: boolean; hasRules?: boolean;
+export function ReviewStep({ draft, form, prepared, assist, dirty, busy, disabled, basisNames, onAssist, onChange, onPrepare, onOpenPicker, onSelectBasis, onBack, onNext, hasRules = false }: {
+  hasRules?: boolean;
   draft: AuthoringFormDraft | null; form: AbilityAuthoringFormInput; prepared: AuthoringFormPrepared | null; assist: AuthoringAssist;
   dirty: boolean; busy: boolean; disabled: boolean; basisNames: Record<string, string>;
   onAssist: (next: AuthoringAssist) => void; onChange: (next: Partial<AbilityAuthoringFormInput>) => void;
@@ -266,8 +266,7 @@ export function ReviewStep({ draft, form, prepared, assist, dirty, busy, disable
       <Button variant="ghost" onClick={onBack}>← 回到 ① 说需求</Button>
       <div className="flex flex-wrap items-center gap-3">
         <p role="status" className="text-xs text-muted-foreground">{dirty ? "正在保存…" : !understood ? "先确认上面“平台是这样理解的”" : open ? `还有 ${open} 条没选（选“先不管”也算）` : review?.status === "failed" ? "助手这次没看成，可以先往下走" : "都选过了；“先不管”的会在发布前再提醒一次"}</p>
-        {rulesPending && <p className="text-xs">请先选定评分标准并整理规则；暂时没有标准时可保存草稿，回来继续。</p>}
-        <Button disabled={!ready || dirty || busy || rulesPending} onClick={onNext}>{hasRules?'处理完了，下一步：确认规则和结果样子':'处理完了，下一步：确认结果样子'}</Button>
+        <Button disabled={!ready || dirty || busy} onClick={onNext}>{hasRules?'处理完了，下一步：确认规则和结果样子':'处理完了，下一步：确认结果样子'}</Button>
       </div>
     </div>
   </div>;

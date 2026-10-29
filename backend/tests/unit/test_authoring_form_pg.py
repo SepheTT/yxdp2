@@ -290,7 +290,7 @@ class AuthoringFormPGTests(unittest.TestCase):
         self.assertEqual(first['total'], 2)
         self.assertEqual(len(first['items']), 1)
         self.assertNotEqual(first['items'][0]['form_draft_id'], second['items'][0]['form_draft_id'])
-        self.assertEqual(set(first['items'][0]), {'form_draft_id', 'schema_version', 'revision', 'state', 'created_at', 'updated_at', 'name', 'processing', 'mode'})
+        self.assertEqual(set(first['items'][0]), {'form_draft_id', 'schema_version', 'revision', 'state', 'created_at', 'updated_at', 'name', 'processing', 'mode', 'waiting_for_rule_package', 'rule_package_wait_stale'})
         for query in ('page=0', 'page_size=101', 'page_size=0'):
             self.assertEqual(self.client().get('/api/v1/general-authoring/forms?' + query).status_code, 422)
 
