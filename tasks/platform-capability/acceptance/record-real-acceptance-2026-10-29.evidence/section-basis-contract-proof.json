@@ -1,0 +1,37 @@
+{
+  "cases": [
+    {
+      "channel": "search_skill_kb",
+      "windowed_delivery": false,
+      "receipt_present": true,
+      "same_run": true,
+      "same_registry": true,
+      "runtime_owner": "tool_runtime",
+      "basis_accepted": true,
+      "error_code": null,
+      "channel_allowed": true
+    },
+    {
+      "channel": "read_skill_kb_section",
+      "windowed_delivery": false,
+      "receipt_present": true,
+      "same_run": true,
+      "same_registry": true,
+      "runtime_owner": "tool_runtime",
+      "basis_accepted": false,
+      "error_code": "basis_not_returned_this_run",
+      "channel_allowed": false
+    }
+  ],
+  "production_validator": true,
+  "only_channel_changed": true,
+  "configuration_files_read": false,
+  "model_calls": 0,
+  "conclusion": "新增整节读取返回的非windowed宿主receipt被生产_basis_ref通道白名单拒绝；对照search通道在相同条件通过。与两轮真实已交付依据拒绝互证。",
+  "owner_refs": [
+    "backend/app/services/deep_agent_tool_runtime_service.py:2505",
+    "backend/app/services/deep_agent_tool_runtime_service.py:2659",
+    "backend/app/services/patient_record_result_contract.py:287",
+    "backend/app/services/patient_record_result_contract.py:309"
+  ]
+}

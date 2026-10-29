@@ -1,0 +1,73 @@
+{
+  "runs": [
+    {
+      "run_id": "4bcc109c-ae37-40a5-a6e6-4c64e966d604",
+      "completion": "partial",
+      "basis_not_returned": [
+        {
+          "path": "issues[0].basis_refs",
+          "rejection_field_names": [
+            "path",
+            "reason"
+          ],
+          "candidate_count": 2,
+          "claims": [
+            {
+              "ref_sha256": "fbdc4e8de9cefa90d56f57f2cb061ad735f9ed733987cb178969bec2242791cd",
+              "returned_by": null,
+              "first_actual_delivery_tool": "search_skill_kb",
+              "in_actual_delivery": true
+            },
+            {
+              "ref_sha256": "c7c07ff319f8de1b11a9e0d21662677e1d9b561ca2e8ed6fa3037b50489870c0",
+              "returned_by": null,
+              "first_actual_delivery_tool": "read_skill_kb_section",
+              "in_actual_delivery": true
+            }
+          ]
+        }
+      ],
+      "source_counts": {},
+      "delivered_basis_count": 70
+    },
+    {
+      "run_id": "27b98fa4-ecdc-47d7-a724-5b2e3f1c4110",
+      "completion": "partial",
+      "basis_not_returned": [
+        {
+          "path": "issues[1].basis_refs",
+          "rejection_field_names": [
+            "path",
+            "reason"
+          ],
+          "candidate_count": 1,
+          "claims": [
+            {
+              "ref_sha256": "d0446e97982fac2fa4aa95626295f3db9c950fc76cb48b58d79d8e8624c2c99f",
+              "returned_by": null,
+              "first_actual_delivery_tool": "read_skill_kb_section",
+              "in_actual_delivery": true
+            }
+          ]
+        }
+      ],
+      "source_counts": {},
+      "delivered_basis_count": 62
+    },
+    {
+      "run_id": "49d97c8f-1e86-46e6-bf08-f88511a81c96",
+      "completion": "partial",
+      "basis_not_returned": [],
+      "source_counts": {},
+      "delivered_basis_count": 24
+    },
+    {
+      "run_id": "937cd530-d32d-4d6d-b2d9-bd9b02cf9151",
+      "completion": "partial",
+      "basis_not_returned": [],
+      "source_counts": {},
+      "delivered_basis_count": 14
+    }
+  ],
+  "limitation": "仅能从未截断且可解析的result_preview与最终raw模型输出追踪；缺失时不推定未返回。"
+}

@@ -1,0 +1,42 @@
+[
+  {
+    "ran": null,
+    "http": 200,
+    "total": 12,
+    "selectable_count": 12,
+    "returned_count": 12,
+    "items_match_returned_count": true,
+    "frozen_records_in_result": [
+      "R1",
+      "R2",
+      "R3",
+      "R4"
+    ],
+    "identity_only": true
+  },
+  {
+    "ran": "yes",
+    "http": 200,
+    "total": 10,
+    "selectable_count": 10,
+    "returned_count": 10,
+    "items_match_returned_count": true,
+    "frozen_records_in_result": [
+      "R1",
+      "R2",
+      "R3",
+      "R4"
+    ],
+    "identity_only": true
+  },
+  {
+    "ran": "no",
+    "http": 200,
+    "total": 2,
+    "selectable_count": 2,
+    "returned_count": 2,
+    "items_match_returned_count": true,
+    "frozen_records_in_result": [],
+    "identity_only": true
+  }
+]
