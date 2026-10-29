@@ -19,6 +19,20 @@ FIXTURES = Path(__file__).parents[1] / 'fixtures' / 'authoring_form'
 
 
 class FormAssemblerTests(unittest.TestCase):
+    def test_record_focus_label_is_author_controlled_and_defaults_without_template_mutation(self):
+        from app.services.material_blocks.templates import INPUT
+        for variant in ('general_record_check', 'medication_review'):
+            for name, expected in (('医保疑点', '医保疑点'), ('', '关注范围'), ('  ', '关注范围')):
+                with self.subTest(variant=variant, name=name):
+                    form = AuthoringFormInput(processing='encounter', record_variant=variant, name='核查',
+                        purpose='核查', input='病历', output='报告', focus_scope_label=name)
+                    candidate = assembler.assemble_form_candidate(form, checks=[],
+                        bundle_files=[dict(path='README.md', content='说明')], resources=[])
+                    focus = candidate['skill_spec']['input_schema']['fields'][1]
+                    self.assertEqual(focus, dict(key='focus_scope', label=expected, type='textarea', required=False))
+        self.assertEqual(INPUT['fields'][1]['label'], '关注范围')
+        self.assertNotIn('focus_scope_label', AuthoringFormInput().model_dump())
+
     TABLE_CHECKS = [dict(check_id='check_1', label='核对一', instruction='按要点一核对', source_quote='要点一',
                          no_concern_basis_roles=['object_original']),
                     dict(check_id='check_2', label='核对二', instruction='按要点二核对', source_quote='要点二',

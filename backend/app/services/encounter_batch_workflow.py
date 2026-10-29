@@ -25,16 +25,16 @@ def fixed_batch_definition(child):
                 'target': target, 'target_port': 'control'}
 
     mapping = {encounters[0]['key']: {'scope': 'iteration', 'output_key': 'item', 'path': []}}
-    if any(f.get('key') == 'focus_scope' and f.get('type') in ('text', 'textarea') for f in schema_fields(child)):
-        mapping['focus_scope'] = ref('start', 'focus')
-    elif any(f.get('key') == 'focus' and f.get('type') in ('text', 'textarea') for f in schema_fields(child)):
-        mapping['focus'] = ref('start', 'focus')
+    focus = next((f for key in ('focus_scope', 'focus') for f in schema_fields(child)
+                  if f.get('key') == key and f.get('type') in ('text', 'string', 'textarea')), None)
+    if focus:
+        mapping[focus['key']] = ref('start', 'focus')
     return {
         'format': 'general_workflow_v2', 'schema_version': 1,
         'nodes': [
             node('start', 'start_input', {'fields': [
                 {'key': 'encounters', 'label': '就诊清单', 'type': 'list<encounter>', 'required': True},
-                {'key': 'focus', 'label': '关注范围', 'type': 'text', 'required': False},
+                {'key': 'focus', 'label': ((focus or {}).get('label') or '').strip() or '关注范围', 'type': 'text', 'required': False},
             ]}),
             node('check_records', 'iteration', {'items_ref': ref('start', 'encounters'),
                 'max_concurrency': 1, 'body': {'nodes': [node('check_record', 'skill', {

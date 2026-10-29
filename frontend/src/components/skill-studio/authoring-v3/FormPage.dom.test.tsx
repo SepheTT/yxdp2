@@ -83,6 +83,7 @@ let pickerProps: any;
 let runnerProps: any;
 let sourceProps: any;
 let versionPublished = false;
+let savedFocusLabel: string | undefined;
 let preview = trial();
 let chatUploadReady = true;
 let publishFailure: Error | null = null;
@@ -217,7 +218,8 @@ mock("@/lib/api", { ...api,
   approveEncounterTrial: async (...args: any[]) => { calls.push({name:'approve-record', args}); encounterApproved = true; },
   getSkillDetail: async () => { if (professionalReadFailure) throw new Error("unavailable"); return { skill_id: "skill-one", visibility_scope: "user" }; },
   getDecisionPublishGate: async () => ({ ready: true, items: [] }),
-  listSkillVersions: async () => versionPublished ? [{ skill_version_id: "version-one", is_published: true }] : [],
+  listSkillVersions: async () => versionPublished || savedFocusLabel !== undefined ? [{ skill_version_id: "version-one", is_published: versionPublished,
+    input_schema: { fields: [{ key: "focus_scope", label: savedFocusLabel, type: "textarea" }] } }] : [],
   downloadChatArtifact: async (...args: any[]) => { calls.push({ name: "artifact", args }); },
   getSavedVersionPreview: async (...args: any[]) => { calls.push({ name: "preview", args }); if (previewFailure) throw previewFailure; return clone(preview); },
   getLibraryFileTextPreview: async (id: string) => ({ file_id: id, original_name: "样例.md", content: "期望的样例正文", truncated: false }),
@@ -335,6 +337,7 @@ function checklist() {
 }
 const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 afterEach(() => {
+  savedFocusLabel = undefined;
   sourceOperations = []; sourceFailure = false; sourceRecordNote = ""; encounterApproved = false; batchMissing = false;
   cleanup(); describeResult = null; describeError = null; describeDelay = null; professionalReadFailure = false; trialRole = "admin"; calls.length = 0; stored = draft(); analysisResult = null; targetFailure = null; analysisDelay = null; beginDelay = null; refreshFailure = null; generationFailure = null; generateDelay = null; scrollTargets = []; saveError = null; loadError = null; delayedSave = null;
   normalizeServer = false; delayedPrepare = null; prepareResult = null; checksHash = "checks-hash"; preview = trial(); publishFailure = null; previewFailure = null; publishDelay = null; versionPublished = false; chatUploadReady = true; dom.window.confirm = () => true;
@@ -509,6 +512,18 @@ test("all three processing choices on ① persist and the cards support the keyb
   assert.equal(currentStep(), 1);
   fireEvent.keyDown(screen.getByRole("radio", { name: /一份材料/ }), { key: "ArrowRight" }); await settle();
   assert.equal(screen.getByRole("radio", { name: /表格逐行或分组/ }).getAttribute("aria-checked"), "true");
+});
+test("only record skills offer an optional name for the extra input and save the author's choice", async () => {
+  fakeTimers(); await mount(true); await goStep(1);
+  const label = "病历之外要用户填的内容叫什么（选填，默认“关注范围”）";
+  assert.equal(screen.queryByLabelText(label), null);
+  fireEvent.click(screen.getByRole("radio", { name: /一次住院病历/ })); await settle();
+  const control = screen.getByLabelText(label) as HTMLInputElement;
+  assert.equal(control.tagName, "INPUT"); assert.equal(control.value, "");
+  fireEvent.change(control, { target: { value: "医保疑点" } }); await advance(1600);
+  assert.equal(calls.filter(call => call.name === "update").at(-1)!.args[1].form.focus_scope_label, "医保疑点");
+  fireEvent.click(screen.getByRole("radio", { name: /一份材料/ })); await settle();
+  assert.equal(screen.queryByLabelText(label), null);
 });
 test("six asset roles restore on ④ with the correct planned paths, without declaring binary materialized", async () => {
   stored = draft({ ...emptyForm, assets: assetRoles.map(role => ({ file_id: role.key, role: role.key })) }); await mount(true); await goStep(4);
@@ -846,10 +861,21 @@ test("material trial with an evidence object renders as normal output and stays 
 });
 test("encounter trial sends the fixed record version and keeps the existing patient report renderer", async () => {
   await generate({ processing: "encounter" }); await click("选择固定病历");
+  assert.equal(screen.getByLabelText("关注范围（选填）").tagName, "TEXTAREA");
   preview = trial({ output: null, output_object: { encounter_ref: { encounter_id: "record-one", version_id: "record-v1" },
     facts: [], issues: [], gaps: [], record_identity: { label: "合成病历" }, record_evidence_status: "verified", basis_status: "unverified", clinical_review_status: "pending" } });
   await startTrial(); assert.deepEqual(runnerProps.inputs.encounter, { encounter_id: "record-one", version_id: "record-v1" });
   assert.deepEqual(runnerProps.inputFiles, []); assert.ok(screen.getByText("合成病历"));
+});
+test("record trial takes the saved schema's custom label and preserves a long multiline input", async () => {
+  savedFocusLabel = "医保疑点";
+  await generate({ processing: "encounter", focus_scope_label: "尚未保存的名称" });
+  const control = screen.getByLabelText("医保疑点（选填）") as HTMLTextAreaElement;
+  assert.equal(control.tagName, "TEXTAREA"); assert.ok(control.rows >= 4);
+  const finding = "疑点项目：合成检查项目\n疑点问题：" + "合成疑点说明".repeat(60) + "\n请核查原文依据。";
+  fireEvent.change(control, { target: { value: finding } });
+  await click("选择固定病历"); await startTrial();
+  assert.equal(runnerProps.inputs.focus_scope, finding);
 });
 test("changing trial input expires review and a fresh trial restores eligibility", async () => {
   await generate(); await startTrial(); fireEvent.change(screen.getByLabelText("本次输入文字"), { target: { value: "新的试跑输入" } });

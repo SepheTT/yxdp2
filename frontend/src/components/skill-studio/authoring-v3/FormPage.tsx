@@ -152,7 +152,7 @@ function FormEntryPage() {
     window.location.assign(workflowHref);
   }
   const workflowHref = `/skill-studio/create?${new URLSearchParams({ mode: "workflow", ...(returnTo !== "/skill-studio" ? { return_to: returnTo } : {}) })}`;
-  function update(next: Partial<AuthoringFormCommonInput> & Partial<Pick<AbilityAuthoringFormInput, "processing" | "record_variant" | "body" | "show_normal_items" | "batch_report">>) {
+  function update(next: Partial<AuthoringFormCommonInput> & Partial<Pick<AbilityAuthoringFormInput, "processing" | "record_variant" | "focus_scope_label" | "body" | "show_normal_items" | "batch_report">>) {
     const merged = { ...formRef.current, ...next, ...(next.processing === "document" ? { operation: undefined } : {}) };
     // A confirmed result shape belongs to the output text it was confirmed with.
     if (merged.mode !== "workflow" && (("output" in next && next.output !== formRef.current.output) || "batch_report" in next) && merged.author_shape_confirmation) {
@@ -388,6 +388,9 @@ function FormEntryPage() {
               <SelectTrigger id="record-report" className="w-full sm:w-64"><SelectValue /></SelectTrigger><SelectContent>
                 <SelectItem value="general_record_check">病历逐项检查</SelectItem><SelectItem value="medication_review">用药点评报告</SelectItem>
               </SelectContent></Select>
+            <label htmlFor="focus-scope-label" className="block text-sm">病历之外要用户填的内容叫什么（选填，默认“关注范围”）</label>
+            <Input id="focus-scope-label" maxLength={100} value={form.focus_scope_label || ""} disabled={disabled}
+              onChange={event => update({ focus_scope_label: event.target.value })} />
           </div>}
           {form.processing === "document" ? <p className="text-sm">资料从哪来：使用下方依据资料中选定的文档，运行时只补充说明。</p> : <ExternalOperationSource form={form} disabled={disabled || busy} onChange={operation => {
             const { operation: previous, ...rest } = form;

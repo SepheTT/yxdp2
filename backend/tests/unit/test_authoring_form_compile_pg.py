@@ -79,6 +79,24 @@ class FormCompilePGTests(unittest.TestCase):
         with self.connection() as conn:
             return conn.execute('SELECT * FROM skill_versions WHERE skill_version_id=%s', (result['version_id'],)).fetchone()
 
+    def test_record_focus_label_persists_through_compile_and_reopen(self):
+        draft = self.create('encounter', focus_scope_label='医保疑点')
+        prepared = self.prepare(draft)
+        result = self.generate(draft, prepared)
+        version = self.row(result)
+        schema = version['input_schema_json']
+        if isinstance(schema, str):
+            schema = json.loads(schema)
+        self.assertEqual(schema['fields'][1],
+            dict(key='focus_scope', label='医保疑点', type='textarea', required=False))
+        from app.services.encounter_batch_workflow import fixed_batch_definition
+        start = fixed_batch_definition(version)['nodes'][0]['config']['fields']
+        self.assertEqual(start[1]['label'], '医保疑点')
+        with self.connection() as conn:
+            reopened = forms.reopen_version_form(conn, skill_id=result['skill_id'], version_id=result['version_id'],
+                create_request_id=str(uuid4()), user_id=self.user, is_admin=True)
+        self.assertEqual(reopened['form']['focus_scope_label'], '医保疑点')
+
     def test_batch_report_create_publish_reopen_roundtrip(self):
         draft = self.create('table', batch_report={'requirement': '按科室和结论统计'})
         prepared = self.prepare(draft)

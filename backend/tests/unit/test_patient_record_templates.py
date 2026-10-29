@@ -31,6 +31,19 @@ def config(variant=0):
 
 
 class Templates(unittest.TestCase):
+    def test_focus_accepts_multiline_and_unchanged_legacy_schemas(self):
+        self.assertEqual(INPUT['fields'][1]['type'], 'textarea')
+        for kind in ('text', 'string', 'textarea'):
+            with self.subTest(kind=kind):
+                schema = deepcopy(INPUT)
+                schema['fields'][1].update(type=kind, label='医保疑点')
+                before = deepcopy(schema)
+                normalize_material_config(config(), schema)
+                self.assertEqual(schema, before)
+                schema['fields'][1]['required'] = True
+                with self.assertRaisesRegex(ValueError, 'input_skeleton'):
+                    normalize_material_config(config(), schema)
+
     def test_positive_default_skeleton_and_lower_limits(self):
         value = normalize_material_config({'template':{'id':'check_one_record','version':1}}, INPUT)
         self.assertEqual(value, config())
