@@ -28,7 +28,7 @@ def parent(text, his=False):
 
 
 class FactDelivery(unittest.TestCase):
-    def prepare(self, question, category='medication_order', cap=24000, generation='g', his=False, text=None, fragment=False):
+    def prepare(self, question, category='medication_order', cap=24000, generation='g', his=False, text=None, fragment=False, separator='\n'):
         text = text or '合成药 开始：2026-10-01 12:00 停止：2026-10-03 06:00'
         p = parent(text, his)
         ctx = dict(user_id='user', session_id='s', qa_run_id='q', encounter_id='e', version_id='v',
@@ -37,9 +37,10 @@ class FactDelivery(unittest.TestCase):
         source = dict(source_ref='receipt', page_no=p['page_no'], unit_id='u', representation='full_text',
                       start=0, end=len(text), citation_eligible=True)
         if fragment:
-            left, right = text.split('\n', 1)
+            boundary = text.index('停止')
+            left, right = text[:boundary].removesuffix(separator), text[boundary:]
             spans = [dict(unit_id='u',representation='full_text',start=0,end=len(left),chunk_start=0,chunk_end=len(left)),
-                dict(unit_id='u2',representation='full_text',start=0,end=len(right),chunk_start=len(left)+1,chunk_end=len(text))]
+                dict(unit_id='u2',representation='full_text',start=0,end=len(right),chunk_start=boundary,chunk_end=len(text))]
             p.update(physical_spans=spans)
             p['source_identity']['physical_spans'] = spans
             source.update(unit_id='record-fragment:synthetic',representation='sourceqa_fragment',physical_spans=spans)
@@ -79,16 +80,18 @@ class FactDelivery(unittest.TestCase):
                 self.assertEqual(payload['facts'][0]['dimension'], 'record.medications')
 
     def test_slim_fragment_maps_to_canonical_physical_units_with_literal_checks(self):
-        text = '合成药 开始：2026-10-01 12:00\n停止：2026-10-03 06:00'
-        units, audit = self.prepare('用了哪些药，各用了多久？',text=text,fragment=True)
-        self.assertEqual(audit['facts'],1)
-        self.assertEqual('\n'.join(u['evidence_text'] for u in units),text)
-        self.assertEqual([u['physical_spans'][0]['unit_id'] for u in units],['u','u2'])
-        payload = facts.model_materials({f'S{i+1}':u for i,u in enumerate(units)})
-        self.assertEqual(payload['platform_calculations'][0]['citations'],['S1','S2'])
-        with patch.object(index,'bounded_unit',side_effect=lambda p,*args:{**p,'evidence_text':'unread'}):
-            with self.assertRaisesRegex(ValueError,'ORIGINAL_CHANGED'):
-                self.prepare('用了哪些药？',text=text,fragment=True)
+        for separator in ('', '\n'):
+            with self.subTest(separator=separator):
+                text = separator.join(('合成药 开始：2026-10-01 12:00', '停止：2026-10-03 06:00'))
+                units, audit = self.prepare('用了哪些药，各用了多久？',text=text,fragment=True,separator=separator)
+                self.assertEqual(audit['facts'],1)
+                self.assertEqual(separator.join(u['evidence_text'] for u in units),text)
+                self.assertEqual([u['physical_spans'][0]['unit_id'] for u in units],['u','u2'])
+                payload = facts.model_materials({f'S{i+1}':u for i,u in enumerate(units)})
+                self.assertEqual(payload['platform_calculations'][0]['citations'],['S1','S2'])
+                with patch.object(index,'bounded_unit',side_effect=lambda p,*args:{**p,'evidence_text':'unread'}):
+                    with self.assertRaisesRegex(ValueError,'ORIGINAL_CHANGED'):
+                        self.prepare('用了哪些药？',text=text,fragment=True,separator=separator)
 
     def test_same_mechanism_delivers_other_dimensions(self):
         for question, dimension in [('主要诊断是什么？','diagnoses'), ('过敏信息是什么？','basics'),

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import math
 import uuid
 
 
@@ -15,12 +16,47 @@ class TextWindow:
     end: int
     document_id: str | None
     position: int
+    page_bounds: tuple[float, float] | None = None
 
 
 def native_line(unit, representation):
     return (representation == 'full_text' and unit.get('unit_type') in ('paragraph', 'text')
             and (unit.get('source') or {}).get('method') == 'text_layer'
             and (unit.get('source') or {}).get('collection') == 'blocks')
+
+
+def line_bbox(unit):
+    coordinates = unit.get('coordinates')
+    bbox = coordinates.get('bbox') if isinstance(coordinates, dict) else None
+    if not isinstance(bbox, (list, tuple)) or len(bbox) != 4:
+        return None
+    try:
+        x0, y0, x1, y1 = map(float, bbox)
+    except (TypeError, ValueError):
+        return None
+    if not all(math.isfinite(v) for v in (x0, y0, x1, y1)) or x1 <= x0 or y1 <= y0:
+        return None
+    return x0, y0, x1, y1
+
+
+def native_page_bounds(units):
+    """Use the entire physical page, even when the reader selects only a range."""
+    boxes = [bbox for unit in units if native_line(unit, 'full_text')
+             if (bbox := line_bbox(unit)) is not None]
+    return (min(b[0] for b in boxes), max(b[2] for b in boxes)) if boxes else None
+
+
+def wrapped_native_line(previous, current):
+    before, after = line_bbox(previous.unit), line_bbox(current.unit)
+    if before is None or after is None or previous.page_bounds is None:
+        return False
+    left, right = previous.page_bounds
+    # Native CJK glyphs are roughly square: two line heights allow about two
+    # characters of right-edge slack. Both lines must occupy the body column;
+    # a right-aligned barcode/field is not a wrapped body line.
+    tolerance = 2 * (before[3] - before[1])
+    return (before[2] >= right - tolerance
+            and before[0] <= left + tolerance and after[0] <= left + tolerance)
 
 
 def joins_native_line(previous, current, *, group_chars, max_chars):
@@ -33,7 +69,8 @@ def joins_native_line(previous, current, *, group_chars, max_chars):
             and native_line(previous.unit, previous.representation)
             and native_line(current.unit, current.representation)
             and bool(tail) and tail[-1] not in '。！？；;!?：:'
-            and group_chars + 1 + current.end - current.start <= max_chars)
+            and wrapped_native_line(previous, current)
+            and group_chars + current.end - current.start <= max_chars)
 
 
 def group_native_lines(windows, *, max_chars):
@@ -42,7 +79,7 @@ def group_native_lines(windows, *, max_chars):
     for window in windows:
         if groups and joins_native_line(groups[-1][-1], window, group_chars=chars, max_chars=max_chars):
             groups[-1].append(window)
-            chars += 1 + window.end - window.start
+            chars += window.end - window.start
         else:
             groups.append([window])
             chars = window.end - window.start
@@ -50,14 +87,12 @@ def group_native_lines(windows, *, max_chars):
 
 
 def joined_fragment(group):
-    """Single windows retain their exact receipt; joined windows use PR #1228 coordinates."""
+    """Physical wraps add no characters; spans retain exact stored-unit offsets."""
     first = group[0]
     if len(group) == 1:
         return first.unit, first.text, first.representation, first.start, first.end, {}
     text, spans, restrictions = '', [], []
     for window in group:
-        if text:
-            text += '\n'
         start = len(text)
         text += window.text[window.start:window.end]
         spans.append(dict(unit_id=window.unit['unit_id'], representation=window.representation,
