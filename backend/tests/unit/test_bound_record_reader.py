@@ -262,12 +262,12 @@ class BoundRecordReaderTests(context_fixture.RunContextTests):
         self.assertEqual(len(payload['items']), 20)
         self.assertTrue(all('physical_spans' not in i['source'] for i in payload['items']))
 
-    def test_missing_document_boundaries_and_snapshot_units_are_not_joined(self):
+    def test_unknown_documents_group_within_page_but_snapshot_units_are_not_joined(self):
         units = self.native_lines(['甲', '乙'])
         self.context['directory']['document_structure']['status'] = 'partial'
         self.bound['context_json'] = json.dumps(self.context)
         self.reader.snapshot = copy.deepcopy(self.context)
-        self.assertEqual(len(self.reader.read(dict(page_no=1))['items']), 2)
+        self.assertEqual(len(self.reader.read(dict(page_no=1))['items']), 1)
         context = {**self.context, 'source_kind':'mda_medcase'}
         qa = {**context, 'qa_run_id':'snapshot-qa'}
         with patch.object(self.reader, 'authorize', return_value=(context, {}, {})), \

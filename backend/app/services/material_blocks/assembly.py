@@ -269,7 +269,7 @@ class Preparation:
 
 
 # Source fields a facts-first model request carries; the rest is receipt host state.
-SENT_SOURCE_FIELDS = ('source_ref','start','end','page_no','unit_id','unit_length','version_id','parse_run_id','locator','citation_eligible')
+SENT_SOURCE_FIELDS = ('source_ref','start','end','page_no','unit_id','unit_length','version_id','parse_run_id','locator','citation_eligible','physical_spans')
 
 
 def sent_original(original):
