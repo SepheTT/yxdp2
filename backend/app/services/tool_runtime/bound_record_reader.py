@@ -11,6 +11,8 @@ from app.services import patient_record_run_context as contexts
 from app.services import patient_record_access as access, patient_record_search as search
 from app.services import patient_record_processing as processing, patient_record_qa_evidence as evidence
 from app.services import patient_record_tools as originals
+from app.services.patient_record_line_groups import (
+    TextWindow, joins_native_line, group_native_lines, joined_fragment)
 
 CONTRACT = 'bound_document_v1'
 
@@ -170,14 +172,19 @@ class BoundRecordReader:
         budget = int(args.get('max_chars', 12000))
         if not 1 <= budget <= 12000 or representation not in ('full_text', 'table_text'):
             raise ValueError('record_read_limit_or_representation_invalid')
-        pending = []
-        while index < len(selected) and budget and len(pending) < 8:
+        pending, pages = [], {}
+        group_chars = 0
+        owners = {uid: s['document_id'] for s in self.sections(context) for uid in s['unit_ids']}
+        while index < len(selected) and budget:
             number, uid = selected[index]
             if context.get('source_kind')=='mda_medcase':
                 content=access.unit_content(self.conn,version,run,uid)
                 page=dict(units=content['units'],page={'quality_grade':'snapshot_original'})
-            else: page = self.page(context, version, run, number)
-            unit = next((u for u in page['units'] if u['unit_id'] == uid), None)
+            else:
+                if number not in pages:
+                    pages[number] = self.page(context, version, run, number)
+                page = pages[number]
+            position, unit = next(((i, u) for i, u in enumerate(page['units']) if u['unit_id'] == uid), (None, None))
             if unit is None:
                 raise HTTPException(404, 'PATIENT_RECORD_SOURCE_INVALID')
             rep = representation
@@ -187,10 +194,19 @@ class BoundRecordReader:
             if unit.get('unit_type') == 'table' and not text:
                 rep = 'table_text'
                 text = search.physical_text(unit, rep)
-            end = min(len(text), offset + budget)
+            document = owners.get(uid)
+            candidate = TextWindow(number, unit, text, rep, offset,
+                min(len(text), offset + max(0, budget-1)), document, position)
+            join = bool(pending and context.get('source_kind') != 'mda_medcase'
+                and joins_native_line(pending[-1], candidate, group_chars=group_chars, max_chars=12000))
+            separator = 1 if join and len(text) > offset else 0
+            if separator and budget <= separator:
+                break
+            end = min(len(text), offset + budget - separator)
             if end > offset:
-                pending.append((number, unit, page, text, rep, offset, end))
-                budget -= end-offset
+                pending.append(TextWindow(number, unit, text, rep, offset, end, document, position))
+                group_chars = group_chars + end-offset+separator if join else end-offset
+                budget -= end-offset+separator
             index, offset = (index+1, 0) if end == len(text) else (index, end)
         # All selected reads and live authorization succeed before any receipt
         # is registered. Use the existing domain receipt owner until step 2.
@@ -198,11 +214,15 @@ class BoundRecordReader:
         qa, _, _ = contexts.new_qa_context(self.conn, self.run_id)
         call_id = str(uuid.uuid4())
         items, results = [], []
-        for number, unit, page, text, rep, lo, hi in pending:
-            record_document_id = next((s['document_id'] for s in self.sections(context)
-                                       if unit['unit_id'] in s['unit_ids']), None)
+        for group in group_native_lines(pending, max_chars=12000):
+            first = group[0]
+            number, page, record_document_id = first.page_no, pages.get(first.page_no), first.document_id
+            if page is None:  # Snapshot units have no physical page.
+                page = dict(page={'quality_grade':'snapshot_original'})
+            unit, text, rep, lo, hi, provenance = joined_fragment(group)
             source = evidence.register(self.conn, qa, call_id, unit_id=unit['unit_id'], page_no=number,
                 representation=rep, start=lo, end=hi, text=text, citation_eligible=True,
+                **provenance,
                 record_document_id=record_document_id,
                 quality=unit.get('quality') or page['page']['quality_grade'],
                 **({'recognition':'ocr'} if originals.unit_recognition(unit, page['page'], rep, physical=True)=='ocr' else {}),
@@ -225,7 +245,7 @@ class BoundRecordReader:
                 page_no=number, record_document_id=record_document_id,
                 delivered_start=lo, delivered_end=hi, source_role='object',
                 source_kind='record', page_url=item['page_url'], table_rows=item['table_rows'],
-                **{k:source[k] for k in ('locator','locators','original_source_url','original_source_urls') if k in source}))
+                **{k:source[k] for k in ('locator','locators','original_source_url','original_source_urls','physical_spans') if k in source}))
         continuation = uuid.uuid4().hex if index < len(selected) else None
         response = dict(ok=True, source_kind='record', source_role='object', **self.identity(context),
             qa_run_id=qa['qa_run_id'], tool_call_id=call_id, items=items, results=results,

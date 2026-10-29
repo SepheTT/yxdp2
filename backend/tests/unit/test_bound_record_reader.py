@@ -149,6 +149,162 @@ class BoundRecordReaderTests(context_fixture.RunContextTests):
             with self.assertRaises(HTTPException):self.reader.read(dict(page_no=1))
             mint.assert_not_called()
 
+    def native_lines(self, texts, page_no=1):
+        units = [dict(unit_id=f'{page_no}:blocks:{i}', unit_type='paragraph', order_index=i,
+            full_text=text, source=dict(method='text_layer', collection='blocks'),
+            coordinates=dict(bbox=[0, i*10, 100, i*10+10]), quality={'page_grade':'native'},
+            usage_restrictions=[]) for i, text in enumerate(texts)]
+        self.pages[page_no]['units'] = units
+        self.context['directory']['items'][page_no-1]['unit_ids'] = [u['unit_id'] for u in units]
+        self.bound['context_json'] = json.dumps(self.context)
+        self.reader.snapshot = copy.deepcopy(self.context)
+        return units
+
+    def test_joined_sentence_is_one_literal_receipt_and_survives_delivery_report_and_restore(self):
+        from app.services import patient_record_result_contract as gate
+        from app.services.knowledge_source_projection_service import HostReceiptRegistry
+        from app.services.tool_runtime.document_delivery import DocumentDelivery
+        from app.services.tool_runtime.bound_document_input import BoundDocumentInput
+        from app.services.tool_loop_budget import ToolLoopBudget
+        units = self.native_lines(['建议予新活素0.5mg 持', '续静脉泵注，监测血压。'])
+        text = '\n'.join(u['full_text'] for u in units)
+        registry = HostReceiptRegistry(request_id='run', run_id='run', scope='skill_kb')
+        registry.windowed_delivery = True
+        self.reader.registry = registry
+        payload = self.reader.read(dict(page_no=1))
+        self.assertEqual(len(payload['items']), 1)
+        item = payload['items'][0]
+        source = item['source']
+        ref = source['source_ref']
+        self.assertEqual(item['text'], text)
+        self.assertEqual(source['representation'], 'sourceqa_fragment')
+        split = len(units[0]['full_text'])
+        self.assertEqual(source['physical_spans'], [
+            dict(unit_id=units[0]['unit_id'], representation='full_text', start=0, end=split,
+                 chunk_start=0, chunk_end=split),
+            dict(unit_id=units[1]['unit_id'], representation='full_text', start=0, end=len(units[1]['full_text']),
+                 chunk_start=split+1, chunk_end=len(text))])
+        self.assertEqual(payload['results'][0]['physical_spans'], source['physical_spans'])
+        self.assertIsNone(item['coordinates'])
+        receipt = copy.deepcopy(registry.delivery_windows[ref]['source'])
+        claim = dict(source_ref=ref, excerpt=text)
+        kwargs = dict(qa_run_id=source['qa_run_id'], user_id='owner', general_run_id='run')
+        self.assertTrue(adapter.evidence.valid_subset(receipt, claim, **kwargs))
+        self.assertIsNone(adapter.evidence.resolve_excerpt(receipt,
+            dict(source_ref=ref, excerpt=text.replace('\n', '')), **kwargs)[0])
+        delivery = DocumentDelivery(registry, ToolLoopBudget(SimpleNamespace()), [])
+        coverage = BoundDocumentInput.__new__(BoundDocumentInput)
+        coverage.delivery, coverage.context = delivery, self.context
+        locations = [dict(page_no=1, unit_id=u['unit_id'], start=0, end=len(u['full_text'])) for u in units]
+        delivery.returned('read_skill_kb_section', payload)
+        self.assertFalse(delivery.allows(ref, 0, len(text)))
+        self.assertFalse(coverage._location_delivered(locations[0]))
+        prefix = dict(results=[dict(source_ref=ref, content=text[:split], delivered_start=0)])
+        delivery.input_sent([dict(role='tool', content=json.dumps(prefix))])
+        self.assertTrue(delivery.allows(ref, 0, split))
+        self.assertFalse(delivery.allows(ref, 0, len(text)))
+        self.assertTrue(coverage._location_delivered(locations[0]))
+        self.assertFalse(coverage._location_delivered(locations[1]))
+        delivery.input_sent([dict(role='tool', content=json.dumps(payload))])
+        self.assertTrue(delivery.allows(ref, 0, len(text)))
+        self.assertTrue(coverage._location_delivered(locations[1]))
+        report = dict(encounter_ref={k:self.context[k] for k in ('encounter_id','version_id')},
+            facts=[dict(fact_id='f1', dimension='medication', assertion=text,
+                raw_fields=dict(dose='0.5mg', route='持\n续静脉泵注'), record_refs=[claim])], issues=[], gaps=[])
+        restored = HostReceiptRegistry(request_id='replay', run_id='run', scope='skill_kb')
+        restored.restore_delivery_windows(json.loads(json.dumps(registry.export_delivery_windows())))
+        for host in (registry, restored):
+            with self.subTest(restored=host is restored), \
+                    patch.object(gate.contexts, 'receipt_context', return_value=(self.qas[source['qa_run_id']], {}, {})), \
+                    patch.object(gate.evidence, 'lookup', return_value=json.loads(json.dumps(receipt))):
+                observer = DocumentDelivery(host, ToolLoopBudget(SimpleNamespace()), [])
+                result = gate.validate_report(None, 'run', json.dumps(report), host, model_delivery=observer)
+                self.assertEqual(result['status'], 'success', result['audit'])
+                fact = result['output_object']['facts'][0]
+                self.assertEqual(fact['record_evidence_status'], 'verified')
+                self.assertEqual(fact['model_text_status'], 'verified')
+                self.assertEqual(fact['assertion'], text)
+                self.assertEqual(fact['record_refs'][0]['physical_spans'], source['physical_spans'])
+                self.assertIn('原文：第 1 页', result['output'])
+                self.assertIn('引文：'+text, result['output'])
+
+    def test_groups_stop_at_pages_documents_tables_and_nonconsecutive_units(self):
+        units = self.native_lines(['甲', '乙', '表格', '丙', '丁', '戊'])
+        units[2].update(unit_type='table', full_text='', table_ref={'raw_structure':{'rows':[['列'], ['值']]}})
+        self.native_lines(['另一页'], page_no=2)
+        self.context['directory']['items'][0]['unit_ids'] = [u['unit_id'] for u in units[:-1]]
+        self.context['directory']['items'].append(dict(document_id='other', start_page=1, end_page=1,
+            unit_ids=[units[-1]['unit_id']]))
+        self.bound['context_json'] = json.dumps(self.context)
+        self.reader.snapshot = copy.deepcopy(self.context)
+        with patch.object(self.reader, 'selection', return_value=[(1,u['unit_id']) for u in units]+[(2,'2:blocks:0')]):
+            items = self.reader.read({})['items']
+        self.assertEqual([i['text'] for i in items], ['甲\n乙', '列\n值', '丙\n丁', '戊', '另一页'])
+        self.assertEqual(items[1]['source']['unit_id'], units[2]['unit_id'])
+        self.assertNotIn('physical_spans', items[1]['source'])
+        self.assertEqual(items[1]['table_rows'][1]['cells'], ['值'])
+        with patch.object(self.reader, 'selection', return_value=[(1,units[i]['unit_id']) for i in (0,3)]):
+            self.assertEqual(len(self.reader.read({})['items']), 2)
+
+    def test_more_than_eight_lines_fit_the_character_budget(self):
+        units = self.native_lines([f'原文{i}' for i in range(20)])
+        text = '\n'.join(u['full_text'] for u in units)
+        payload = self.reader.read(dict(page_no=1, max_chars=len(text)))
+        self.assertTrue(payload['complete'])
+        self.assertEqual(payload['delivered_chars'], len(text))
+        self.assertEqual(payload['items'][0]['text'], text)
+        self.assertEqual(len(payload['items'][0]['source']['physical_spans']), 20)
+        # Layout OCR blocks retain their individual receipts, without the old cap.
+        for unit in units:
+            unit['source']['method'] = 'ocr'
+        payload = self.reader.read(dict(page_no=1))
+        self.assertTrue(payload['complete'])
+        self.assertEqual(len(payload['items']), 20)
+        self.assertTrue(all('physical_spans' not in i['source'] for i in payload['items']))
+
+    def test_unknown_documents_group_within_page_but_snapshot_units_are_not_joined(self):
+        units = self.native_lines(['甲', '乙'])
+        self.context['directory']['document_structure']['status'] = 'partial'
+        self.bound['context_json'] = json.dumps(self.context)
+        self.reader.snapshot = copy.deepcopy(self.context)
+        self.assertEqual(len(self.reader.read(dict(page_no=1))['items']), 1)
+        context = {**self.context, 'source_kind':'mda_medcase'}
+        qa = {**context, 'qa_run_id':'snapshot-qa'}
+        with patch.object(self.reader, 'authorize', return_value=(context, {}, {})), \
+                patch.object(self.reader, 'selection', return_value=[(None, u['unit_id']) for u in units]), \
+                patch.object(adapter.access, 'unit_content', return_value=dict(units=units)), \
+                patch.object(adapter.contexts, 'new_qa_context', return_value=(qa, {}, {})), \
+                patch.object(adapter.contexts, 'revalidate'), \
+                patch('app.services.patient_record_runtime_source.receipt_provenance',
+                      return_value={'locator':{'kind':'snapshot_detail'}}):
+            items = self.reader.read({})['items']
+        self.assertEqual([i['text'] for i in items], ['甲', '乙'])
+        self.assertTrue(all('physical_spans' not in i['source'] for i in items))
+        self.assertTrue(all(i['source']['page_no'] is None for i in items))
+        self.assertTrue(all(i['source']['locator'] == {'kind':'snapshot_detail'} for i in items))
+
+    def test_budget_counts_separators_and_continuation_keeps_physical_offsets(self):
+        self.native_lines(['abcd', 'efgh', 'ijkl'])
+        first = self.reader.read(dict(page_no=1, max_chars=7))
+        self.assertEqual(first['items'][0]['text'], 'abcd\nef')
+        self.assertEqual(first['delivered_chars'], 7)
+        tail = self.reader.read(dict(continuation=first['continuation'], max_chars=7))
+        self.assertTrue(tail['complete'])
+        self.assertEqual(tail['items'][0]['text'], 'gh\nijkl')
+        self.assertEqual(tail['items'][0]['source']['physical_spans'][0]['start'], 2)
+        first = self.reader.read(dict(page_no=1, max_chars=5))
+        self.assertEqual(first['items'][0]['text'], 'abcd')
+        self.assertEqual(self.reader.read(dict(continuation=first['continuation']))['items'][0]['text'], 'efgh\nijkl')
+
+    def test_old_single_unit_receipt_keeps_offsets_and_verifies(self):
+        self.native_lines(['旧单元原文'])
+        source = self.reader.read(dict(page_no=1, unit_id='1:blocks:0'))['items'][0]['source']
+        self.assertEqual((source['unit_id'], source['representation']), ('1:blocks:0', 'full_text'))
+        self.assertNotIn('physical_spans', source)
+        restored = json.loads(json.dumps(source))
+        self.assertTrue(adapter.evidence.valid_subset(restored, dict(source_ref=source['source_ref']),
+            qa_run_id=source['qa_run_id'], user_id='owner', general_run_id='run'))
+
 
 class CompatibilityTests(unittest.TestCase):
     def test_explicit_new_contract_preserved_and_old_schema_unchanged(self):

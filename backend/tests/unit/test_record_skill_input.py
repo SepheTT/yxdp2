@@ -214,6 +214,38 @@ class RecordSkillInputTests(unittest.TestCase):
         reader.input_sent([message])
         self.assertTrue(reader.delivery.allows('record', 0, self.source['end']))
 
+    def test_slim_fragment_actual_send_covers_both_physical_lines_and_record_finding(self):
+        from app.services import patient_record_tools as old
+        from app.services.tool_runtime.patient_record_tool_catalog import execute_general_tool
+        from app.services.material_blocks.assembly import sent_original
+        units = [dict(unit_id=f'1:blocks:{i}', unit_type='paragraph', full_text=text,
+            source=dict(method='text_layer',collection='blocks')) for i,text in enumerate(
+                ['建议予新活素0.5mg 持','续静脉泵注。'])]
+        page = dict(page=dict(status='success',quality_grade='native'),units=units)
+        def write(conn, sql, params):
+            if 'INSERT' in sql:
+                self.sources[params[0]] = json.loads(params[2])
+            else:
+                for ref in params[1]: self.sources[ref]['returned'] = True
+        with patch.object(gate.contexts,'new_qa_context',return_value=(self.context,{},dict(parse_run_id='p'))), \
+                patch.object(gate.contexts,'revalidate'), patch.object(gate.evidence,'execute',side_effect=write), \
+                patch.object(old.access,'page_content',return_value=page):
+            payload = execute_general_tool(None,'run','patient_record_read_original',dict(page_no=1))
+        reader = self.make(findings_enabled=True)
+        reader.tool_set.executors['patient_record_read_original'] = lambda _:ToolDispatchResult(payload)
+        _, message = self.sent_tool(reader,'patient_record_read_original',dict(page_no=1))
+        locations = [dict(page_no=1,unit_id=u['unit_id'],start=0,end=len(u['full_text'])) for u in units]
+        self.assertTrue(all(not reader._location_delivered(loc) for loc in locations))
+        reader.input_sent([message])
+        self.assertTrue(all(reader._location_delivered(loc) for loc in locations))
+        item = payload['items'][0]; ref = item['source']['source_ref']
+        finding = reader.dispatch('record_finding',dict(label='线索',status='supported',
+            source_ref=ref,quote=item['text'])).payload
+        self.assertTrue(finding['ok'],finding)
+        originals, _ = reader.preparation.original(dict(page_no=1))
+        projected = sent_original(originals[0])
+        self.assertEqual(projected['source']['physical_spans'],item['source']['physical_spans'])
+
     def test_identity_reference_requests_cannot_select_unknown_object_or_own_scope(self):
         reader = self.make()
         with self.assertRaises(HTTPException): reader.reference(dict(entry_id='foreign', sections=['用法用量']))

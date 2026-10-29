@@ -104,6 +104,7 @@ export function TrialCompare({ version: singleVersion, form, files, stale, regen
   const [error, setError] = useState<string | null>(null);
   const [publishing, setPublishing] = useState(false);
   const [published, setPublished] = useState(false);
+  const [focusLabel, setFocusLabel] = useState("关注范围");
   const [publishWarnings, setPublishWarnings] = useState<string[]>([]);
   useEffect(() => { onPublishedChange?.(published); }, [published]); // eslint-disable-line react-hooks/exhaustive-deps
   const [approval, setApproval] = useState<import('@/lib/api').EncounterTrialReadiness | null>(null);
@@ -139,10 +140,12 @@ export function TrialCompare({ version: singleVersion, form, files, stale, regen
 
   useEffect(() => {
     let live = true;
-    setPublished(false); setBatchEntry(null); setBatchMessage(null); setPublishWarnings([]);
+    setPublished(false); setBatchEntry(null); setBatchMessage(null); setPublishWarnings([]); setFocusLabel("关注范围");
     void listSkillVersions(version.skill_id).then(versions => {
       if (live) {
         const saved = versions.find(item => item.skill_version_id === version.version_id);
+        const fields = saved?.input_schema?.fields as { key: string; label?: string }[] | undefined;
+        setFocusLabel(fields?.find(field => field.key === "focus_scope")?.label?.trim() || "关注范围");
         if (saved?.is_published) setPublished(true);
         const entry = saved?.authoring_meta?.record_batch_entry as import('@/lib/api').RecordBatchEntry | undefined;
         if (entry) setBatchEntry(entry);
@@ -210,8 +213,8 @@ export function TrialCompare({ version: singleVersion, form, files, stale, regen
       {published && <PublishHandoff skillId={version.skill_id} versionId={version.version_id} processing={form.processing || "material"} />}
       {published ? <p role="status">已发布。可在能力页查看和使用。</p> : <>
         {form.processing === "encounter" && !stale && <EncounterSelector id="authoring-trial" value={encounter} onLabel={setEncounterLabel} onChange={value => changeInput(() => setEncounter(value))} />}
-        <label className="block space-y-2 text-sm">{form.processing === "encounter" ? "本次关注范围（选填）" : form.processing === "document" ? "补充说明（可选）" : "本次输入文字"}
-          <Textarea ref={inputText} value={input} disabled={stale || active || publishing || disabled} onChange={event => changeInput(() => setInput(event.target.value))} /></label>
+        <label className="block space-y-2 text-sm">{form.processing === "encounter" ? `${focusLabel}（选填）` : form.processing === "document" ? "补充说明（可选）" : "本次输入文字"}
+          <Textarea ref={inputText} rows={form.processing === "encounter" ? 4 : undefined} value={input} disabled={stale || active || publishing || disabled} onChange={event => changeInput(() => setInput(event.target.value))} /></label>
         {form.processing === "table" && <p className="text-sm text-muted-foreground">这里只试跑一个对象：粘贴表格中的一行，或同一编号的几行。整张 Excel/CSV 请发布后用自动生成的“·表格批量”入口运行。</p>}
         {form.processing === "material" && <label className="block space-y-2 text-sm">输入样例文件
           <select aria-label="输入样例文件" className="h-10 w-full min-w-0 rounded-md border bg-background px-3" value={inputFile}

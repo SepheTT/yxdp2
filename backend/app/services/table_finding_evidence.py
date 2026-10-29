@@ -408,7 +408,7 @@ def _inline_quotes(segment):
                       r'[“「"]([^”」"]+)[”」"]', segment)
 
 
-def child_basis(text, sources, child_run_id, *, read_windows=()):
+def child_basis(text, sources, child_run_id, *, read_windows=(), quote_names_document=False):
     from app.services.tool_runtime.kb_citation_audit import _canonical_title
 
     # Treat bare filenames exactly like book-title citations, including unknown
@@ -443,13 +443,26 @@ def child_basis(text, sources, child_run_id, *, read_windows=()):
     # Titles and optional pages identify only this finding's deliveries. Never
     # fall back to all child sources when there is no citation.
     citations = list(re.finditer(r'《([^》]{1,160})》(?:\s*[,，]?\s*第\s*(\d+)\s*页)?', text))
+    cited_documents = {}
+
+    def documents_for(citation, suffix):
+        named = [s for s in sources if _same_document(citation.group(1), s['document_name'], _canonical_title)]
+        if named or not quote_names_document:
+            return named
+        # A misspelled title still names the one delivered document whose
+        # passage it quotes; titles and pages never match on their own.
+        quotes = [*_inline_quotes(suffix.split('\n')[0]),
+                  *(_explicit_quote(q.group(1)) for q in ORIGINAL_QUOTE_LINE.finditer(suffix))]
+        owners = {s['document_name'] for s in sources for q in quotes if delivered_quote_basis(q, s, read_windows)}
+        return [s for s in sources if s['document_name'] in owners] if len(owners) == 1 else []
+
     for index, citation in enumerate(citations):
         end = citations[index+1].start() if index+1 < len(citations) else len(text)
         suffix = text[citation.end():end]
+        document_sources = cited_documents[citation.start()] = documents_for(citation, suffix)
         if _unavailable(text[:citation.start()], suffix):
             continue
         title, page = citation.group(1), citation.group(2)
-        document_sources = [s for s in sources if _same_document(title, s['document_name'], _canonical_title)]
         candidates = [s for s in document_sources if page is None or s['page_no'] == int(page)]
         first_line = suffix.split('\n')[0]
         quoted_here = bool(_inline_quotes(first_line)) or bool(
@@ -496,8 +509,8 @@ def child_basis(text, sources, child_run_id, *, read_windows=()):
         if prior:
             citation = prior[-1]
             if not _unavailable(text[:citation.start()], text[citation.end():quote_match.start()]):
-                candidates = [s for s in sources if _same_document(citation.group(1), s['document_name'], _canonical_title)
-                              and (citation.group(2) is None or s['page_no'] == int(citation.group(2)))]
+                candidates = [s for s in cited_documents[citation.start()]
+                              if citation.group(2) is None or s['page_no'] == int(citation.group(2))]
         bind(candidates, [quote])
 
     # Literal excerpts without a file locator can identify returned passages.

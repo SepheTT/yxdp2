@@ -1,0 +1,22 @@
+{
+  "written": true,
+  "ready_count": 8,
+  "not_ready_count": 0,
+  "code_revision": "566ddc8d360ca0a640ca4a5f7e952fe835963045",
+  "approved_by": "Ryan（Claude 代审，10-24 用户授权）",
+  "approval_authority": "本次用户明确授权全READY后更新；沿用指定既有审批标签，不声明新增Claude复核。",
+  "modified_record_ids": [
+    "acceptance:template.check_one_record:v1:general_record_check",
+    "acceptance:material.compute.medication_math:material_plan",
+    "acceptance:input.encounter:authoring",
+    "acceptance:tool.patient_record_read_original:deep_agent",
+    "acceptance:material.record.basics:material_plan",
+    "acceptance:material.record.diagnoses:material_plan",
+    "acceptance:material.record.medications:material_plan",
+    "acceptance:input.list<encounter>:workflow_v2"
+  ],
+  "other_records_unchanged": true,
+  "formal_sha256": "e32a6a0eed47bc1eab0dc5c9e2acee8f4c78dc2d2551305a7e06a9f7537a4c87",
+  "report_sha256": "89f019abcaa97d8bc65914767038456f2514c444cc43769ec2fa2dc1b6fae8de",
+  "main_checkout_unchanged": true
+}

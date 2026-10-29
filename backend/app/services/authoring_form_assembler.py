@@ -66,7 +66,11 @@ def form_input_schema(form):
         return document_section_candidate('', resources=[])['skill_spec']['input_schema']
     if form.processing == 'encounter':
         from app.services.material_blocks.templates import resolve_template
-        return resolve_template(dict(id='check_one_record', version=1, variant=form.record_variant)).catalog(privileged=True)['input_schema']
+        schema = resolve_template(dict(id='check_one_record', version=1, variant=form.record_variant)).catalog(privileged=True)['input_schema']
+        for field in schema['fields']:
+            if field['key'] == 'focus_scope':
+                field['label'] = form.focus_scope_label.strip() or '关注范围'
+        return schema
     from app.services.general_authoring_service import _input_schema
     return _input_schema(dict(fields=[dict(key='input', label='本次输入文字',
         type='text' if form.processing == 'table' else 'textarea', required=form.processing == 'table')]))

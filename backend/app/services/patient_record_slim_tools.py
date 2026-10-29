@@ -3,6 +3,7 @@ from fastapi import HTTPException
 from app.services import patient_record_tools as old, patient_record_qa_evidence as evidence
 from app.services import patient_record_search as search
 from app.services.patient_record_fact_schema import SCHEMAS
+from app.services.patient_record_line_groups import TextWindow, group_native_lines, joined_fragment
 from app.services.patient_record_output_budget import paginate, size, BUDGETS, ENVELOPE_RESERVE
 
 COMPACT_FIELDS = dict(
@@ -205,7 +206,7 @@ def read_original(conn, ctx, version, run, args, call_id):
         return snapshot_read_original(conn, ctx, version, run, args, call_id)
     page = args.page_no; uid = args.unit_id; start = 0; rep = args.representation
     cursor = args.cursor; first = args.start_unit_id; last = args.end_unit_id; page_size = args.page_size
-    window_end = None; provenance = {}; source = None
+    window_end = None; provenance = {}; source = None; fragment_spans = []
     if args.source_ref or args.continuation:
         source = evidence.lookup(conn, ctx, args.continuation or args.source_ref)
         if not source:
@@ -222,6 +223,7 @@ def read_original(conn, ctx, version, run, args, call_id):
                 first, last, cursor = saved['first'], saved['last'], saved['cursor']
                 page_size = saved['page_size']
                 window_end = saved['window_end']
+                fragment_spans = saved.get('physical_spans', [])
             else:
                 location = source.get('next_location')
                 if not location:
@@ -230,6 +232,11 @@ def read_original(conn, ctx, version, run, args, call_id):
                 if page_mode:
                     first, uid = uid, None
                 window_end = source.get('window_end')
+        elif source.get('physical_spans'):
+            # Fragment IDs are receipt identities, never stored unit IDs.
+            fragment_spans = source['physical_spans']
+            first, last = fragment_spans[0]['unit_id'], fragment_spans[-1]['unit_id']
+            uid, start = None, fragment_spans[0]['start']
     if not page:
         raise HTTPException(422, 'PATIENT_RECORD_LOCATION_REQUIRED')
     # Keep stored physical unit identities/offsets; a UI reading projection may
@@ -244,6 +251,10 @@ def read_original(conn, ctx, version, run, args, call_id):
         raise HTTPException(409, 'PATIENT_RECORD_PAGE_UNAVAILABLE')
     units = content['units']
     ids = [u['unit_id'] for u in units]
+    directory = ctx.get('directory') or {}
+    owners = {u: d['document_id'] for d in directory.get('items', []) for u in d['unit_ids']} \
+        if directory.get('document_structure', {}).get('status') == 'complete' else {}
+    positions = {u: i for i, u in enumerate(ids)}
     if uid or first or last:
         if any(value not in ids for value in (uid, first, last) if value):
             raise HTTPException(404, 'PATIENT_RECORD_SOURCE_INVALID')
@@ -251,6 +262,13 @@ def read_original(conn, ctx, version, run, args, call_id):
         b = ids.index(uid or last) if uid or last else len(ids) - 1
         if a > b:
             raise HTTPException(422, 'PATIENT_RECORD_UNIT_RANGE_INVALID')
+        if uid and not args.match_context and not start and window_end is None:
+            # A single-line locator extends forward only to finish its wrapped
+            # sentence, within the same 2400-character item limit as page reads.
+            candidates = [TextWindow(page, u, search.physical_text(u, rep), rep, 0,
+                len(search.physical_text(u, rep)), owners.get(u['unit_id']), positions[u['unit_id']])
+                for u in units[a:]]
+            b = group_native_lines(candidates, max_chars=2400)[0][-1].position
         units = units[a:b + 1]
     plans = []
     for index, unit in enumerate(units):
@@ -262,6 +280,9 @@ def read_original(conn, ctx, version, run, args, call_id):
             representation = 'table_text'; text = search.physical_text(unit, representation)
         lo = start if index == 0 else 0
         hi = min(len(text), window_end) if window_end is not None else len(text)
+        if fragment_spans:
+            span = next(s for s in fragment_spans if s['unit_id'] == unit['unit_id'])
+            lo, hi = max(lo, span['start']), min(hi, span['end'])
         if args.match_context and source and not args.continuation:
             if source.get('match_start') is None or source.get('match_end') is None:
                 raise HTTPException(422, 'PATIENT_RECORD_MATCH_REQUIRED')
@@ -294,6 +315,54 @@ def read_original(conn, ctx, version, run, args, call_id):
                 end = right; item['text'] = text[lo:end]
                 item['source'] = placeholder(end)
             plans.append((item, unit, text, lo, end, representation, flags)); lo = end
+    # Group before pagination: one wrapped sentence is one item and receipt.
+    # Keep single-unit plans byte-for-byte, including their existing size splits.
+    windows = [TextWindow(page, unit, text, representation, lo, end,
+        owners.get(unit['unit_id']), positions[unit['unit_id']])
+        for _, unit, text, lo, end, representation, _ in plans]
+    original_plans = {id(w): p for w, p in zip(windows, plans)}
+    groups = [[w] for w in windows] if args.match_context else group_native_lines(windows, max_chars=2400)
+    plans = []
+    def plan_group(group):
+        if len(group) == 1:
+            plans.append((*original_plans[id(group[0])], group[-1]))
+            return
+        unit, text, representation, lo, end, physical = joined_fragment(group)
+        flags = {**original_plans[id(group[0])][-1], **physical}
+        item = dict(text=text,
+            **({'usage_restrictions':unit['usage_restrictions']} if unit.get('usage_restrictions') else {}),
+            **({'structure_defect':unit['structure_defect']} if unit.get('structure_defect') is not None else {}),
+            source=compact_source('0'*36, unit['unit_id'], representation, lo, end, len(text), flags))
+        if size(item) > BUDGETS[args.tool] - ENVELOPE_RESERVE - 1000:
+            # Many tiny lines can exhaust metadata before text. Split at a
+            # physical boundary, never truncate spans or raise the size limit.
+            middle = len(group)//2
+            plan_group(group[:middle]); plan_group(group[middle:])
+            return
+        plans.append((item, unit, text, lo, end, representation, flags, group[-1]))
+    for group in groups:
+        plan_group(group)
+    if args.continuation and source.get('slim_read') and source.get('next_location'):
+        location = source['next_location'][:4]
+        def physical_end(window):
+            return [page, window.unit['unit_id'], window.representation, window.end]
+        if not (0 < cursor <= len(plans) and physical_end(plans[cursor-1][-1]) == location):
+            # Persisted pre-grouping slim cursors count line items. Resolve
+            # their physical boundary instead of treating that count as groups.
+            boundary = next((i for i,w in enumerate(windows) if physical_end(w) == location), None)
+            if boundary is None:
+                raise HTTPException(422, 'PATIENT_RECORD_CONTINUATION_INVALID')
+            windows = windows[boundary+1:]
+            plans = []
+            for group in group_native_lines(windows, max_chars=2400):
+                plan_group(group)
+            cursor = 0
+            if windows:
+                start = windows[0].start
+                if uid:
+                    uid = windows[0].unit['unit_id']
+                else:
+                    first = windows[0].unit['unit_id']
     meta = dict(status='complete' if plans else 'empty_page', page_no=page, quality=content['page']['quality_grade'],
                 citation_eligible=True, **({'page_handwriting_signal': True} if old.page_handwriting_signal(content['page']) else {}),
                 notice='每个 source_ref 仅证明对应 unit 的已交付区间；请核对原页，扫描/手写可能漏字，表格结构有风险时不可猜测错位含义。')
@@ -303,14 +372,15 @@ def read_original(conn, ctx, version, run, args, call_id):
         raise ValueError('PATIENT_RECORD_ORIGINAL_METADATA_TOO_LARGE')
     selected = plans[cursor:cursor + len(result['items'])]
     saved = dict(unit_id=uid, start=start, representation=rep, first=first, last=last,
-                 cursor=result['next_cursor'], window_end=window_end, page_size=page_size)
-    for item, unit, text, lo, end, representation, flags in selected:
+                 cursor=result['next_cursor'], window_end=window_end, page_size=page_size,
+                 **({'physical_spans':fragment_spans} if fragment_spans else {}))
+    for item, unit, text, lo, end, representation, flags, tail in selected:
         receipt = evidence.register(conn, ctx, call_id, unit_id=unit['unit_id'], page_no=page,
             representation=representation, start=lo, end=end, text=text,
             quality=unit.get('quality') or content['page']['quality_grade'], citation_eligible=True,
             **provenance, **flags,
             **({'page_handwriting_signal': True} if old.page_handwriting_signal(content['page']) else {}),
-            **({'slim_read': saved, 'next_location': [page, unit['unit_id'], representation, end, uid is None]}
+            **({'slim_read': saved, 'next_location': [page, tail.unit['unit_id'], tail.representation, tail.end, uid is None]}
                if result['has_more'] and item is selected[-1][0] else {}))
         item['source']['source_ref'] = receipt['source_ref']
     result['continuation'] = result['items'][-1]['source']['source_ref'] if result['has_more'] else None

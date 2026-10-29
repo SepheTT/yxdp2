@@ -1,0 +1,164 @@
+{
+  "status": "success",
+  "skill_id": "e6464651-3081-4614-b897-7a834fab11c6",
+  "skill_version_id": "ae9587b5-6b83-4637-a610-aadbd3a3220a",
+  "parent_run_id": "53332c06-569e-471c-98ed-21a386e552e1",
+  "started_at": "2026-10-29T15:52:00.754983+00:00",
+  "ended_at": "2026-10-29T15:53:38.530712+00:00",
+  "duration_ms": 97773,
+  "run_id": "2098b66f-cb57-4320-9a4b-93a2be6700a5",
+  "report_present": true,
+  "version_prefix": "975afb2d",
+  "completion": "completed",
+  "binding_matches_output": true,
+  "record_finding": {
+    "calls": 8,
+    "rejections": 1,
+    "error_codes": {
+      "finding_not_searched": 1
+    },
+    "repeated_rejection_count": 0,
+    "repeated_rejection": false,
+    "unknown_result_count": 0,
+    "dispatch_rejections": 1
+  },
+  "stop_reasons": [
+    "findings_complete"
+  ],
+  "coverage_incomplete_gaps": [],
+  "coverage_incomplete_reasons": {},
+  "issue_evidence_floors": {
+    "需人工": 2
+  },
+  "issue_partial_count": 1,
+  "sourceless_fact_removed_issue_kept": 0,
+  "result_completion": {
+    "state": "coverage_unknown",
+    "label": "结果已生成，覆盖范围待核对"
+  },
+  "result_completion_http": 200,
+  "result_completion_unavailable_reason": null,
+  "result_completion_not_persisted": true,
+  "get_report_unchanged": true,
+  "citations": {
+    "total": 7,
+    "same_record_ok": 7,
+    "verbatim_ok": 7,
+    "delivered_ok": 7,
+    "eligible_ok": 7,
+    "passed": 7,
+    "read_original_citations": 7
+  },
+  "citation_failures": [],
+  "coverage": {
+    "expected_count": 0,
+    "delivered_count": 0,
+    "pending_count": 0,
+    "expected_complete": true,
+    "question_scoped": true,
+    "blocks": [
+      {
+        "block": "record.original_pages",
+        "coverage": {
+          "expected_count": 1,
+          "delivered_count": 0,
+          "pending_count": 1
+        },
+        "consistent": true,
+        "gap_codes": [
+          "material_empty",
+          "material_pending",
+          "original_navigation_only"
+        ]
+      }
+    ]
+  },
+  "ledger": {
+    "expected": 0,
+    "actual": 0,
+    "missing": 0,
+    "extra": 0,
+    "duplicates": 0,
+    "verdicts": {},
+    "status": "not_applicable"
+  },
+  "computations": [],
+  "basis": {
+    "total": 4,
+    "passed": 4
+  },
+  "dual_antiplatelet_clause_kept": 0,
+  "issues": {
+    "total": 2,
+    "statuses": {
+      "partial": 1,
+      "verified": 1
+    },
+    "missing_fact_ids": 0
+  },
+  "gaps": {},
+  "tools": {
+    "patient_record_overview": 1,
+    "prepare_record_materials": 1,
+    "patient_record_search": 2,
+    "patient_record_read_original": 2,
+    "search_skill_kb": 2,
+    "read_skill_kb_section": 1,
+    "calculate_record_values": 1,
+    "record_finding": 8,
+    "finish_findings": 1
+  },
+  "read_original": {
+    "calls": 2,
+    "has_more": 0,
+    "continuation_calls": 0
+  },
+  "tool_errors": [],
+  "contract_rejections": 0,
+  "host_fill_warnings": {
+    "gaps_filled_by_host": 0,
+    "encounter_ref_filled_by_host": 0,
+    "wrapped_output_unwrapped": 0
+  },
+  "reference_normalizations": 0,
+  "report_degradation_reason": null,
+  "contract_exception_types": {},
+  "preserved_manual_findings": 0,
+  "finding_guard": {
+    "blocked_reads": 0,
+    "finalized": 0,
+    "reminders": 0
+  },
+  "indication_absence_phrases": 0,
+  "rejection_reasons": {},
+  "closing": [
+    {
+      "step": "patient_record_final_model_output",
+      "phase": "finalize",
+      "finish_reason": "stop",
+      "raw_output_chars": 2379,
+      "empty_output": false
+    }
+  ],
+  "finalize_audits": [
+    {
+      "reason": "findings_complete"
+    }
+  ],
+  "limits": {
+    "model_name": "qwen3.8-27b",
+    "C": 360000,
+    "C_base": 360000,
+    "C_source": "record_text_formula",
+    "record_text_chars": 571,
+    "formula_matches": true,
+    "independent_bound_parse_chars_match": true
+  },
+  "medication_completion": {
+    "not_checked_rows": 0,
+    "not_checked_dimensions": 0
+  },
+  "json_parse_errors": 0,
+  "kb_omission_reasons": {},
+  "exact_template": true
+}

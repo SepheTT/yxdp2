@@ -1,0 +1,235 @@
+{
+  "code_revision": "c666ecbc803a7d032949518d4e6c66991e1ac632",
+  "service_revision": "c666ecbc803a7d032949518d4e6c66991e1ac632",
+  "catalog_revision": "a839781441319c536ebe9ba1f7257283e46406ea62e473ffdcf03f37f1a8a6e8",
+  "dependencies": {
+    "runtime_capability_catalog_sources.py": "67b6311584a5aca47c8c5012d82a8f689f28d21d8e0d3c95fc8429b34d4e2c30",
+    "tool_runtime/patient_record_tool_catalog.py": "eb719a687a09eb12d9c6a91709a134ef859716ac1ecab4c2c1374ea58936dab6",
+    "tool_runtime/search_skill_kb_tool.py": "e349c2551c639acb365437a492c63abe963b793b7aa3b1717fc1e54d30131ade",
+    "tool_runtime/registry.py": "da3b7f161cb6e85d776cc6337b8ba47e729b5b2e39ca3a734936a77b66a796da",
+    "tool_runtime/tool_authority.py": "ae594260b9067877deff08a69165718cc68d031586934f5bd6d2733ad9f88b27",
+    "tool_runtime/read_skill_kb_section_tool.py": "9356e12dcede33c4a3eadc7bb616869e614db4ff4aebcc36fdcebb472b1f393a",
+    "structured_table_result_service.py": "bba34a0579c2468260866182040839729388f3c92c17b2bee53e4df23d369789",
+    "patient_record_output_budget.py": "de914f1483f234f81d5b5381dd61eacb1715dcb2ad0ba1af828fa6063373368f",
+    "patient_record_slim_tools.py": "5a44aea1ee7c864ab620ac2d8b21b7011f60907b39ef541bfe41182c92cf9e5a",
+    "patient_record_medication_tool.py": "2e694d9336c077eb7783338b16c036037b6f0b382f5b0b23ec4a212064647207",
+    "patient_record_result_contract.py": "f8a87645837c797dcf9f488da4a3b004328e06061d8ad0cbdf0860e3b3f38076",
+    "patient_record_qa_contract.py": "d4b7699d94b7557b6ac37406e1fc5b64433c5823d1ba7a2849cd2dc6968ce420",
+    "patient_record_run_context.py": "c1a8b5d272905509238c9e1692f8aa8e396a4be7a98731804455176ae413533b",
+    "material_blocks/registry.py": "a16abf3cd6483baef945db5c377a5e8d7dd3bbf66f64feb12a25c56f7e2a990e",
+    "material_blocks/templates.py": "41cc9cede96838f53193375179000afeeab8495ba0ec2f4092b24abe71430675",
+    "material_blocks/assembly.py": "bb0ecfd8092e9afa9eb055116858d94ebd4b875c616abfc84bd4bb9f7d0c8645",
+    "material_blocks/compute.py": "954cc1610d74085a1c1bcd21666ba01254cbaf398840c933203d5a41ac219f61",
+    "material_blocks/run_budget.py": "7ebb425b511cfcf073aae5901232eee26d44a36d21ef4c4503734c1e0f7fbfa3",
+    "material_blocks/contracts.py": "54710ddbb961f10523eeaa9c323a14d59c0a19d7107a16f10ebae1f3bb04c512",
+    "general_workflow_v2_registry.py": "f982ad355c2f120736e52e4e64991bc0742b12f3d5750b5a708ae007b2604416",
+    "general_workflow_v2_executors.py": "7bb159fb3ed65019f525c21efca69924743ad4b218fcf63a3100233a2a451a5d",
+    "general_workflow_v2_service.py": "35a155c098a690c3305d7dc50dc65e2c5c7282a067920943d4c1a2e20de89bed",
+    "general_workflow_v2_runtime.py": "2fb60ba45febeb9cf48f0969fa9f4f99842430ce923370390742014a732d6746",
+    "agent_controlled_excerpt_contract_service.py": "230dfd6d23cd6250e9d49d2434115e209009930bb2f57f753dfc600bb82c38c9",
+    "document_section_organize.py": "4c77fbff7570f273fb83c29bea5cd021bccfdb34604155b8d66d3c905e38d523",
+    "user_table_review.py": "664bdcdcf2639f2bc5abce3fcd925e0a0ab66b4f5ca7b08a4a2838f91e0e53dd",
+    "table_prescription_material.py": "a99d22eedd779d1cc0ddc50cd8a2d2ad51e7d26c1ed367542cdf32f320ccd42b",
+    "table_review_result_contract.py": "281ab882ce89d63e46d5d6e2c5a15f7b35a4dc7fd98edeba1793cf33f1c21fd3",
+    "table_supply_days.py": "18a9d8be69b41acbf5dd925a7c31554503493a4375f0e0ce96b26b7878e5a946"
+  },
+  "dependencies_hash": "e0bf3207f568ed28108532cd0e82d599a62449033e4d94713998090ac0eff377",
+  "bindings": {
+    "tool.patient_record_read_original:deep_agent": {
+      "entry_ref": {
+        "id": "tool.patient_record_read_original",
+        "version": "catalog_metadata_v1"
+      },
+      "implementation_hash": "a8eac5b6b579f904c5b14f97423d976c57fcb57bde98ad11f58f61f372d34dcc",
+      "status": null,
+      "acceptance_status": [
+        "stale"
+      ]
+    },
+    "input.encounter:authoring": {
+      "entry_ref": {
+        "id": "input.encounter",
+        "version": "catalog_metadata_v1"
+      },
+      "implementation_hash": "269fca9fa39528d71ec4d3575d4cfa1c76274633e1b682f828cbe11bef6d20ad",
+      "status": null,
+      "acceptance_status": [
+        "stale"
+      ]
+    },
+    "input.list<encounter>:workflow_v2": {
+      "entry_ref": {
+        "id": "input.list<encounter>",
+        "version": "catalog_metadata_v1"
+      },
+      "implementation_hash": "40a69435f4affb8a80cbdffc90fbb9e2117172d78224e29d2ee2d95c54426f9b",
+      "status": null,
+      "acceptance_status": [
+        "stale"
+      ]
+    },
+    "material.record.medications:material_plan": {
+      "entry_ref": {
+        "id": "material.record.medications",
+        "version": 1
+      },
+      "implementation_hash": "eee0693263e1e2ac2042ab7b10d659ec6d065c0c90e30ea0f626800c58142a2c",
+      "status": null,
+      "acceptance_status": [
+        "stale"
+      ]
+    },
+    "material.record.basics:material_plan": {
+      "entry_ref": {
+        "id": "material.record.basics",
+        "version": 1
+      },
+      "implementation_hash": "8fa7eabff8548dcc32ba3d8f194136063b283faf09dbb5b57c1f29f8c4a863d4",
+      "status": null,
+      "acceptance_status": [
+        "stale"
+      ]
+    },
+    "material.record.diagnoses:material_plan": {
+      "entry_ref": {
+        "id": "material.record.diagnoses",
+        "version": 1
+      },
+      "implementation_hash": "3704215003c6f0a8ed4cf7b11e00c19855ec14d910f58fd1ab0ff449dfe51ac3",
+      "status": null,
+      "acceptance_status": [
+        "stale"
+      ]
+    },
+    "material.compute.medication_math:material_plan": {
+      "entry_ref": {
+        "id": "material.compute.medication_math",
+        "version": 1
+      },
+      "implementation_hash": "ad4360e9e2589707f5c3a510b4699f55688313c5988699ed34e867c418b28fe3",
+      "status": null,
+      "acceptance_status": [
+        "stale"
+      ]
+    },
+    "template.check_one_record:v1:general_record_check": {
+      "entry_ref": {
+        "id": "template.check_one_record",
+        "version": 1,
+        "variant": "general_record_check"
+      },
+      "implementation_hash": "9f71d11f6b2dcddea8488d7c0e80cd50f4d3a848346f364c263f85edb80ee291",
+      "status": null,
+      "acceptance_status": [
+        "stale"
+      ]
+    }
+  },
+  "service_dependency_bytes_match": true,
+  "runtime_code_hashes": {
+    "backend/app/api/v1/chat.py": "3c0f4d565cb64ff43493f8c360fff6c7e95105e405aa1d8aea34e87fff1f3061",
+    "backend/app/api/v1/general_authoring.py": "9835b34bcbf225e1369e4e28e695f3e419b1e484c0afb349cb4cbf81a3a60ced",
+    "backend/app/api/v1/patient_records.py": "37431a39c424b56f7276f7b6b46ac9175f55f0ecafb14bc2ce9b0be2906c89d4",
+    "backend/app/api/v1/skill_runs.py": "07242b2b667eecc6becf08e3c10031ea2e65eaf998a2c773fb1bf8cec678678f",
+    "backend/app/api/v1/skills.py": "1f8b378180399730f1dd883d3a728dd2b6bd1065cc4c0b3b3c381b1b5af03c60",
+    "backend/app/core/database_pg.py": "cac19f444efabdc8138009c9c9c47d4509c524dab813daf2de38488383cfb8b2",
+    "backend/app/llm/client.py": "8a401e2522835bc530d93c1531cd50bff08c74e5df3b4b6a648790ca3322774d",
+    "backend/app/llm/prompts/tasks/batch_report_default.md": "9a5f675392ea8036dc86047bfcfddb8b3d2a34556547b0b29610e530d0af4257",
+    "backend/app/llm/prompts/tasks/batch_report_system.md": "e66ec5f4a04087201d72b63097f188317064bed407f67a64085163c1cff74563",
+    "backend/app/schemas/author_shape.py": "03c0a9eddf96db11c454b5e1dc8a0887cef7109891e469dec70c5444004f1c08",
+    "backend/app/schemas/authoring_assist.py": "9d12d00bc3fb92e4e0dd981e43ab6e193fb8577390737b11ed1364cbb24bd3b6",
+    "backend/app/schemas/authoring_form.py": "38d819aeb6426e94767be9cb9c8381ff2f8c5c781f06af15d7cea3a8f5f64aea",
+    "backend/app/schemas/decision.py": "9dbbe2a99c4ca1ee1b1481df19b29e6b83e1fa0ee79893cb90a05e9218c3cb0d",
+    "backend/app/schemas/decision_authoring.py": "19f8673528cd27687071f0af8b8d7b1f90c3f3e6bbd5b6ed0c81c11700423c03",
+    "backend/app/schemas/decision_choice.py": "9dbf16b74e8b3297ef331de442b76e2085e707b92b4565ffcbef86eb25eedbfb",
+    "backend/app/schemas/decision_declaration.py": "bcb8a70fdebc5e3ea9d43abac520dc6e2beed37019df181b3045027d99e518d6",
+    "backend/app/schemas/general_authoring.py": "dbc57e6e97b11c5e7bb337ccef465cb52f1a4db5b20fddc56c1976a685097548",
+    "backend/app/services/agent_controlled_excerpt_contract_service.py": "230dfd6d23cd6250e9d49d2434115e209009930bb2f57f753dfc600bb82c38c9",
+    "backend/app/services/author_result_service.py": "75ba0accb3548d23782c8ebef7842c72884bfa18a461a9afba2ad13997fe410d",
+    "backend/app/services/authoring_assist_service.py": "f394877e54081ddca070895f92796c06262c89c06b218e5cc9d8a07c8d183582",
+    "backend/app/services/authoring_assist_store.py": "2657b8da11f7df4876dfb3484dac85c307bfeeab37c130d0c328a7d6a266175c",
+    "backend/app/services/authoring_bundle_asset_service.py": "4a3b76563ec4e9d586de16285ce51a000bb5f1ff259fdf2a876cbe743b9854b5",
+    "backend/app/services/authoring_examples_service.py": "c49c66fd0ab2ef4fd164d00850de3a5eaa68dca8c02b019fbfc2e7c79a5ed5cd",
+    "backend/app/services/authoring_form_assembler.py": "9cf68c62fdee3a3f39b34d33ffd7b504704ff60b9e1e30b742c435450c95c96a",
+    "backend/app/services/authoring_form_compile_service.py": "fb62738b2c7293a76989aa7790d5b6ee9b0805ce4538610ed4211e5f184f1de4",
+    "backend/app/services/authoring_form_service.py": "1995d040066ed82f796c0b10e0939b0d67661739f8aecd606c50e26eac887526",
+    "backend/app/services/authoring_record_batch_service.py": "5260371f55e22f5789476f2128affd04585390e576d027f1f25f4610b5c1b7ee",
+    "backend/app/services/authoring_trial_diagnose_service.py": "d24df4d2410d0c2e78e925cf0ed7568679def14f108afda90ae4c73376282028",
+    "backend/app/services/batch_check_export_service.py": "753472724398eab663435a0833bfb92f40e9feac8bfd62a9d906d66d19898c3b",
+    "backend/app/services/batch_check_service.py": "c0e705baf79d710fed94510d6b82ef595bd3b2eb37509f7691f134bd68be44a9",
+    "backend/app/services/batch_export_presentation.py": "4b682c2594727283dcce27b5aa05291462cdf41ee1563eab28163b42a2e3e919",
+    "backend/app/services/batch_report_service.py": "7ff080b28724efe031fbe48d9dbb9bd6a91e6c9bdb7b6e844a8ed3cc335872d6",
+    "backend/app/services/check_result_completion.py": "b8d0401fd694dd6d623fd38f84790db4e946b4e2d29de258480d3c80c7d21033",
+    "backend/app/services/common_result_exit_service.py": "b737471074fdf7bb83fae033d5339acae0f8b9ca53d46fb06ed41075ba7a7152",
+    "backend/app/services/compatibility_scanner.py": "89b116b2893110ac1a955dae26d0b2976e1fbf0ded66dd19ead7aa4ea4ae8ecc",
+    "backend/app/services/consistency_review_service.py": "5b8e584d0346504e97f6958c649885e4b7f325bda56299643852d9b240633ed4",
+    "backend/app/services/content_deployment_service.py": "302d6bb432d89dfb513acf836391dfbeb7dd9701a89c33fe053d69ea80b2d470",
+    "backend/app/services/content_release_service.py": "03319fe3a8a3098623039d0f1f98da96b89da7f17205876a4fedee2400a4175d",
+    "backend/app/services/decision_authoring_service.py": "8172827b595fb6719df4c9d4fde0591c6719fa871cbfb229d15d2d7f29abe3ce",
+    "backend/app/services/decision_result_presentation.py": "2f00c27872f53efcb95f29a1b1c3c03b04d44754ccd408589ce1894cc2c63391",
+    "backend/app/services/decision_review_service.py": "6ee175e1352261292ab8ef2108df3163f478cbb625b8502a514a02b1d5e80dbb",
+    "backend/app/services/decision_rules/__init__.py": "08a445d854985d896a0d863a2fb8d4db21e0e96383bc917b2c51b3ffde43cf8c",
+    "backend/app/services/decision_rules/common.py": "cd212ad8b7ee8520ec011ecf7f7949d542d2e67aca55c671d0c7659ec57118ee",
+    "backend/app/services/decision_rules/executor.py": "3b5f50dafcd2d1d46e7c6c283e0ee97dfd55dd6c16e075389b6737815e8cfa99",
+    "backend/app/services/decision_rules/validator.py": "6aa78ebed2bee4934769b7de100685b8f4eabd78312f8ef1d84665a156ac1fcc",
+    "backend/app/services/decision_rules_lifecycle.py": "fe10821e15bf176eef567cad1f2b9130988179057cc447ba7dca68ac4f76826b",
+    "backend/app/services/decision_runtime_service.py": "adc0d91f9dcb1355fcbc82d1d69bafa21407daaea2ba19754d65e88009fcb198",
+    "backend/app/services/decision_trial_authoring_service.py": "afaf60379add406ee7eb24085967ddedda16c5cd8aa08b00ca722d8828dad1c3",
+    "backend/app/services/deep_agent_tool_runtime_service.py": "f20e562683ff92d3f88e5fa7c1dc3da3eefd19a51203686125a573b87a733fa1",
+    "backend/app/services/document_section_organize.py": "4c77fbff7570f273fb83c29bea5cd021bccfdb34604155b8d66d3c905e38d523",
+    "backend/app/services/encounter_skill_run_launch.py": "c4c4c2a964d3d49bb07ad85ecaa6ea64594c56a73df053bb1d9c2e33b63d09a4",
+    "backend/app/services/evidence_floor_service.py": "dc19d08c4baf1816c010462389d6c61620e7df4c70ab921b2d7c9edcde88a688",
+    "backend/app/services/general_agent_runtime_service.py": "e6442f5455d802ccf194a0f4c33ac020cfe824158def71467c571d7d0dd4870d",
+    "backend/app/services/general_authoring_service.py": "92586d799593e24f55d2e4ebbcf81442a2520c013841ef3ef0be9aaae241b650",
+    "backend/app/services/general_skill_release_codec.py": "473dbcaae626b4c83493ef827385b49277ef7d849acaef519abcaee571cda0e4",
+    "backend/app/services/general_task_service.py": "997f1e63899cd17e99a18b7ddbf8a53767a47c2ee1de491ffb6a48064ec13052",
+    "backend/app/services/general_workflow_v2_executors.py": "7bb159fb3ed65019f525c21efca69924743ad4b218fcf63a3100233a2a451a5d",
+    "backend/app/services/general_workflow_v2_registry.py": "f982ad355c2f120736e52e4e64991bc0742b12f3d5750b5a708ae007b2604416",
+    "backend/app/services/general_workflow_v2_runtime.py": "2fb60ba45febeb9cf48f0969fa9f4f99842430ce923370390742014a732d6746",
+    "backend/app/services/general_workflow_v2_service.py": "35a155c098a690c3305d7dc50dc65e2c5c7282a067920943d4c1a2e20de89bed",
+    "backend/app/services/library_document_chat_service.py": "45e2f36b0d4dcae204bba3f6c56dd98b929433be1a4d052c17a461d27b9f4591",
+    "backend/app/services/local_skill_package_service.py": "1692d52ce2f18cbec685a860854a21f565f23748662ed8a66b3f2b9f9f9846d1",
+    "backend/app/services/material_blocks/assembly.py": "bb0ecfd8092e9afa9eb055116858d94ebd4b875c616abfc84bd4bb9f7d0c8645",
+    "backend/app/services/material_blocks/compute.py": "954cc1610d74085a1c1bcd21666ba01254cbaf398840c933203d5a41ac219f61",
+    "backend/app/services/material_blocks/contracts.py": "54710ddbb961f10523eeaa9c323a14d59c0a19d7107a16f10ebae1f3bb04c512",
+    "backend/app/services/material_blocks/registry.py": "a16abf3cd6483baef945db5c377a5e8d7dd3bbf66f64feb12a25c56f7e2a990e",
+    "backend/app/services/material_blocks/run_budget.py": "7ebb425b511cfcf073aae5901232eee26d44a36d21ef4c4503734c1e0f7fbfa3",
+    "backend/app/services/material_blocks/runtime.py": "a2a55b8efcfe5848de702c503c852b2941a7875ab596dc3220c83738ef97acc6",
+    "backend/app/services/material_blocks/skill_input.py": "478623aab5cea7904a90cc2774978e56bd8b4400bb1f1dd7c1cdb51f97194e67",
+    "backend/app/services/material_blocks/templates.py": "41cc9cede96838f53193375179000afeeab8495ba0ec2f4092b24abe71430675",
+    "backend/app/services/patient_record_medication_tool.py": "2e694d9336c077eb7783338b16c036037b6f0b382f5b0b23ec4a212064647207",
+    "backend/app/services/patient_record_medication_vocabulary.py": "4e92fab2b53466712b99e26cb116f2761e3511b795db466b040891a405ce8cc2",
+    "backend/app/services/patient_record_output_budget.py": "de914f1483f234f81d5b5381dd61eacb1715dcb2ad0ba1af828fa6063373368f",
+    "backend/app/services/patient_record_qa_contract.py": "d4b7699d94b7557b6ac37406e1fc5b64433c5823d1ba7a2849cd2dc6968ce420",
+    "backend/app/services/patient_record_result_contract.py": "f8a87645837c797dcf9f488da4a3b004328e06061d8ad0cbdf0860e3b3f38076",
+    "backend/app/services/patient_record_run_access.py": "f3008af0aa2a6202d2fdfdd79880f65bb81493b7b5b5e5117f648309375d8421",
+    "backend/app/services/patient_record_run_context.py": "c1a8b5d272905509238c9e1692f8aa8e396a4be7a98731804455176ae413533b",
+    "backend/app/services/patient_record_slim_tools.py": "5a44aea1ee7c864ab620ac2d8b21b7011f60907b39ef541bfe41182c92cf9e5a",
+    "backend/app/services/platform_batch_wrapper.py": "d0874edb278526d1e428e6fb9a0786dbe5104f796852a20700e921c16262feb1",
+    "backend/app/services/runtime_capability_acceptance.json": "f579f6023c3901f627ac08ccb455b8b3c35ff6c325d15248536ed116bd7fee99",
+    "backend/app/services/runtime_capability_catalog_sources.py": "67b6311584a5aca47c8c5012d82a8f689f28d21d8e0d3c95fc8429b34d4e2c30",
+    "backend/app/services/runtime_limits.py": "6936d98588375136c3466cd5623c1836f44dc4c59ef6205a91fb68bbc96c2b95",
+    "backend/app/services/sandbox_backend_adapter.py": "6115abb26dbbed2ccd35ba284473a40cafa84151f1c790636069cc99635d7950",
+    "backend/app/services/skill_normalizer/publish_gate.py": "69cb7cdd0f3ebc6f31017ccb70f69b7994521cd5128c2150f7b6ed541df55295",
+    "backend/app/services/skill_result_view_service.py": "7ec6a1c31b46370c8a6073125c36a6763983fd47f6aa1eb7d786538cde072778",
+    "backend/app/services/skill_run_router_service.py": "3b3c956ad543357242a168f3bd246a8349c62e03d5c91ec38e709589a4c4d9ba",
+    "backend/app/services/skill_run_service.py": "d7b1111600214578f020eb9288a1886b87132ada0c3b78f16fbda79212bfa4b4",
+    "backend/app/services/skill_service.py": "f881607674263ba015b1eaf6819ee4946d1f4c4caab0a526d24a7b5b6e0ce35b",
+    "backend/app/services/skill_snapshot_service.py": "8fc877157d16b9f50fd8c760b125b61b6e4529e8d80d6f838b999890d0fb884f",
+    "backend/app/services/structured_table_result_service.py": "bba34a0579c2468260866182040839729388f3c92c17b2bee53e4df23d369789",
+    "backend/app/services/table_prescription_material.py": "a99d22eedd779d1cc0ddc50cd8a2d2ad51e7d26c1ed367542cdf32f320ccd42b",
+    "backend/app/services/table_review_result_contract.py": "281ab882ce89d63e46d5d6e2c5a15f7b35a4dc7fd98edeba1793cf33f1c21fd3",
+    "backend/app/services/table_review_service.py": "e784054266a48adfbbf543de4e80a9b0db4c409f0ace432d3001965baade0ee9",
+    "backend/app/services/table_supply_days.py": "18a9d8be69b41acbf5dd925a7c31554503493a4375f0e0ce96b26b7878e5a946",
+    "backend/app/services/tool_loop_budget.py": "e9046a22fb4eb55eba7655631fa9470620ae1591a5d9225ee3531bab989dc154",
+    "backend/app/services/tool_runtime/bound_document_input.py": "0655f640d859e1e7a82ca8856aa90b4dbfd87e88781b1f873f498795ffc645b7",
+    "backend/app/services/tool_runtime/patient_record_tool_catalog.py": "eb719a687a09eb12d9c6a91709a134ef859716ac1ecab4c2c1374ea58936dab6",
+    "backend/app/services/tool_runtime/read_skill_kb_section_tool.py": "9356e12dcede33c4a3eadc7bb616869e614db4ff4aebcc36fdcebb472b1f393a",
+    "backend/app/services/tool_runtime/registry.py": "da3b7f161cb6e85d776cc6337b8ba47e729b5b2e39ca3a734936a77b66a796da",
+    "backend/app/services/tool_runtime/search_skill_kb_tool.py": "e349c2551c639acb365437a492c63abe963b793b7aa3b1717fc1e54d30131ade",
+    "backend/app/services/tool_runtime/tool_authority.py": "ae594260b9067877deff08a69165718cc68d031586934f5bd6d2733ad9f88b27",
+    "backend/app/services/trace_view_service.py": "fbc98c1e2b03067cdafeb906bbb214634b1a57c4203b5f05f66207a7de06f275",
+    "backend/app/services/user_table_review.py": "664bdcdcf2639f2bc5abce3fcd925e0a0ab66b4f5ca7b08a4a2838f91e0e53dd",
+    "backend/app/worker.py": "84996dce1b918cc4a19f983b399d33d3383e6826219d8424afd7d0e367b0c002"
+  }
+}
