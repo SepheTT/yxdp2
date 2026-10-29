@@ -109,7 +109,7 @@ class RecordDerivedDeploymentTests(unittest.TestCase):
         encounters = [SimpleNamespace(model_dump=lambda i=i: dict(encounter_id=f'encounter-{i}', version_id=f'v-{i}')) for i in range(2)]
         with patch('app.services.general_task_service._create_general_task_internal', return_value={'run_id': 'synthetic-queued'}) as launch:
             create_batch(self.conn, SimpleNamespace(skill_id=refs['skill_id'], skill_version_id=refs['skill_version_id'],
-                trial=False, focus='', encounters=encounters), user_id='crwrap-member')
+                trial=False, focus='', encounters=encounters, general_input={}), user_id='crwrap-member')
         self.assertEqual(len(launch.call_args.args[1]['general_input']['encounters']), 2)
         self.assertEqual(launch.call_args.kwargs['skill_version_id'], entry['version_id'])
         deployment._check_general_target(self.conn, single, refs, published=True)
