@@ -2326,7 +2326,7 @@ def _build_default_agent_kb_receipt_minter(
 
 def _build_generic_kb_receipt_minter(
     registry: HostReceiptRegistry,
-    *, channel: str = 'search_skill_kb',
+    *, channel: str = 'search_skill_kb', preserve_delivery_window: bool = False,
 ) -> Callable[[dict[str, Any]], str | None]:
     """Mint a grounding receipt per returned KB hit for a generic (non-Default) skill.
 
@@ -2389,7 +2389,7 @@ def _build_generic_kb_receipt_minter(
                 channel=channel,
                 delivery_window=(int(hit.get('delivered_start', 0)),
                     int(hit.get('delivered_end', len(hit.get('text') or hit.get('chunk_text') or ''))))
-                    if registry.windowed_delivery else None,
+                    if registry.windowed_delivery or preserve_delivery_window else None,
             )
         except ValueError:
             return None
@@ -2479,12 +2479,15 @@ def _build_tool_runtime_tool_set(
         # New encounter versions have default input readers, no user mode switch.
         enabled_tools.update(read_tools(dispatch_ctx.version_meta) | {'search_skill_kb'})
         if bound_record_enabled(dispatch_ctx.version_meta):
-            enabled_tools.add('read_skill_kb_section')
             if dispatch_ctx.knowledge_receipt_registry is None:
                 dispatch_ctx.knowledge_receipt_registry = HostReceiptRegistry(request_id=run_ctx.run_id,
                     scope=SCOPE_SKILL_KB, run_id=run_ctx.run_id)
             dispatch_ctx.knowledge_receipt_registry.windowed_delivery = True
             record_reader = BoundRecordReader(dispatch_ctx.host_conn, run_ctx, dispatch_ctx.knowledge_receipt_registry)
+    # Expand at execution time so already-published search-only versions can
+    # read the container of a hit without republishing. Chat has its own reader.
+    if 'search_skill_kb' in enabled_tools and not _is_default_agent_chat_substrate(dispatch_ctx.version_meta):
+        enabled_tools.add('read_skill_kb_section')
     # S1 has no producer of encounter_context. S2 will load the host binding.
     if run_ctx.encounter_context:
         from app.services.tool_runtime.patient_record_tool_catalog import PATIENT_RECORD_TOOL_NAMES, tool_specs, tool_catalog
@@ -2638,7 +2641,12 @@ def _build_tool_runtime_tool_set(
                 scope=SCOPE_SKILL_KB, run_id=run_ctx.run_id)
         specs.append(SPEC)
         catalog[SPEC.name] = build_read_skill_kb_section_tool(dispatch_ctx.host_conn,
-            receipt_minter=_build_generic_kb_receipt_minter(dispatch_ctx.knowledge_receipt_registry, channel=SPEC.name),
+            receipt_minter=_build_generic_kb_receipt_minter(dispatch_ctx.knowledge_receipt_registry, channel=SPEC.name,
+                # Ordinary text citation audits consume served receipts directly.
+                # Keep each delivered window, including late continuations and
+                # originals longer than the legacy 4,000-character excerpt.
+                preserve_delivery_window=not run_ctx.encounter_context
+                    and getattr(dispatch_ctx, 'table_row_accumulator', None) is None),
             record_reader=record_reader)
     accumulator = getattr(dispatch_ctx, 'table_row_accumulator', None)
     if (run_ctx.encounter_context or getattr(accumulator, 'item_contract', None) is not None) and \
@@ -5503,8 +5511,10 @@ def run_tool_runtime_agent(
 
                 # ── Repeated tool-call stall detection ──
                 # If LLM keeps calling the exact same tool with same args,
-                # Stop work early and drain existing record/table results.
+                # Stop work early and finalize using already-delivered results.
                 _MAX_REPEATED_CALLS = 5
+                ordinary_skill_run = (record_input is None and not patient_report_bound and table_rows is None
+                    and not _is_default_agent_chat_substrate(version_meta))
                 repeat_notice = None
                 finding_notices = []
                 if len(tool_calls) == 1 and not (record_findings_active
@@ -5524,11 +5534,20 @@ def run_tool_runtime_agent(
                         counters._tc_repeat_count = 1
                     if counters._tc_repeat_count >= _MAX_REPEATED_CALLS:
                         _stall_tool = tool_calls[0].get("function", {}).get("name", "unknown")
-                        if record_input is not None or (table_rows is not None and any(
+                        if ordinary_skill_run or record_input is not None or (table_rows is not None and any(
                                 s['function']['name'] == 'append_table_rows' for s in tool_schemas)):
                             budget_stop_reason = 'tool_call_repeated'
                             trace_steps.append(dict(tool='tool_call_repeat_stop', repeated_tool=_stall_tool,
-                                repeat_count=counters._tc_repeat_count, disposition='submit_only_finalize'))
+                                repeat_count=counters._tc_repeat_count,
+                                disposition='finalize' if ordinary_skill_run else 'submit_only_finalize'))
+                            if ordinary_skill_run:
+                                gaps = [p['document_name'] + '：' + p['notice']
+                                    for p in dispatch_ctx.kb_read_progress.values() if not p['complete']]
+                                warnings.extend(gaps)
+                                messages.append(dict(role='system', content=(
+                                    '[宿主收尾] 相同工具和参数连续重复，已停止工具调用。复用已交付原文完成答复；'
+                                    '必须说明哪些所需资料或范围尚未读到，相关部分标为需人工，禁止编造。'
+                                    + ('已知未读完范围：' + '；'.join(gaps) if gaps else ''))))
                             break
                         raise DeepAgentError(
                             f"工具调用陷入循环: {_stall_tool} 连续重复 {_MAX_REPEATED_CALLS} 次",
@@ -5538,11 +5557,13 @@ def run_tool_runtime_agent(
                             table_rows is not None and table_rows.is_read(tool_calls[0]['function']['name'])
                             # Record report loop: every tool is a read and the stop above
                             # applies to all of them, so the warning does too.
-                            or table_rows is None and record_input is not None):
+                            or table_rows is None and record_input is not None or ordinary_skill_run):
                         repeat_notice = dict(role='system', content=(
                             '[宿主重复检索提醒] 相同工具和参数已检索过，请复用已实际交付的原文，'
                             + ('用append_table_rows提交能核对的项' if table_rows is not None
-                               else '按报告格式提交能判断的结论')
+                               else ('可用read_skill_kb_section按source_chunk_id读取整表/整节，再按任务格式写结论'
+                                     if ordinary_skill_run and 'read_skill_kb_section' in _tool_names_from_schemas(tool_schemas)
+                                     else '按报告格式提交能判断的结论'))
                             + '；依据不足明确说明缺口，禁止编造。继续重复将停止读取并进入仅提交收尾。'))
                         trace_steps.append(dict(tool='tool_call_repeat_warning',
                             repeated_tool=tool_calls[0]['function']['name'], repeat_count=counters._tc_repeat_count))
