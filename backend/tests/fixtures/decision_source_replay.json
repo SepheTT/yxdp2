@@ -1,0 +1,1488 @@
+{
+  "provenance": {
+    "run_id": "55fb95bc-f471-4efb-9ec8-6f4fd48d1057",
+    "note": "公开说明书原文及原提交摘录；已去除账号、技能版本、文档物理标识、输入表单和评分标准。sources 的 token 替换为 replay。32 次章节读取离线重建，266 条回执总数及 trace 中存留定位一致。"
+  },
+  "input_definitions": [
+    {
+      "id": "drug_class",
+      "label": "评价药品类别",
+      "type": "choice",
+      "source": "user_field",
+      "evidence": "user_value",
+      "instruction": "回放原提交，不推断或改写值",
+      "options": [
+        {
+          "id": "chemical",
+          "label": "chemical"
+        },
+        {
+          "id": "biologic",
+          "label": "biologic"
+        },
+        {
+          "id": "tcm",
+          "label": "tcm"
+        }
+      ]
+    },
+    {
+      "id": "route",
+      "label": "评价给药途径",
+      "type": "choice",
+      "source": "user_field",
+      "evidence": "user_value",
+      "instruction": "回放原提交，不推断或改写值",
+      "options": [
+        {
+          "id": "iv",
+          "label": "iv"
+        },
+        {
+          "id": "non_iv",
+          "label": "non_iv"
+        }
+      ]
+    },
+    {
+      "id": "purpose",
+      "label": "评价用途",
+      "type": "choice",
+      "source": "user_field",
+      "evidence": "user_value",
+      "instruction": "回放原提交，不推断或改写值",
+      "options": [
+        {
+          "id": "introduce",
+          "label": "introduce"
+        },
+        {
+          "id": "remove",
+          "label": "remove"
+        }
+      ]
+    },
+    {
+      "id": "primary_indication",
+      "label": "本次评价的主要适应证（使用者已明确填写唯一原文）",
+      "type": "boolean",
+      "source": "user_field",
+      "evidence": "user_value",
+      "binding": "运行输入：本次评价的主要适应证（原文见sources.quote）",
+      "instruction": "回放原提交，不推断或改写值"
+    },
+    {
+      "id": "has_alternative",
+      "label": "主要适应证临床是否有替代治疗药物",
+      "type": "boolean",
+      "source": "user_field",
+      "evidence": "user_value",
+      "instruction": "回放原提交，不推断或改写值"
+    },
+    {
+      "id": "disease_severity",
+      "label": "评价适应证疾病的自然进展与生命威胁",
+      "type": "choice",
+      "source": "material",
+      "evidence": "required",
+      "instruction": "回放原提交，不推断或改写值",
+      "options": [
+        {
+          "id": "extreme",
+          "label": "extreme"
+        },
+        {
+          "id": "high",
+          "label": "high"
+        },
+        {
+          "id": "low",
+          "label": "low"
+        }
+      ]
+    },
+    {
+      "id": "ven",
+      "label": "评价适应证的临床必需性和用药顺位",
+      "type": "choice",
+      "source": "material",
+      "evidence": "required",
+      "instruction": "回放原提交，不推断或改写值",
+      "options": [
+        {
+          "id": "vital",
+          "label": "vital"
+        },
+        {
+          "id": "essential",
+          "label": "essential"
+        },
+        {
+          "id": "nonessential",
+          "label": "nonessential"
+        }
+      ]
+    },
+    {
+      "id": "guideline",
+      "label": "规范或指南的推荐强度、证据等级及发布组织",
+      "type": "choice",
+      "source": "material",
+      "evidence": "required",
+      "instruction": "回放原提交，不推断或改写值",
+      "options": [
+        {
+          "id": "strong_a",
+          "label": "strong_a"
+        },
+        {
+          "id": "strong_b",
+          "label": "strong_b"
+        },
+        {
+          "id": "strong_c",
+          "label": "strong_c"
+        },
+        {
+          "id": "strong_other",
+          "label": "strong_other"
+        },
+        {
+          "id": "weak_a",
+          "label": "weak_a"
+        },
+        {
+          "id": "weak_b",
+          "label": "weak_b"
+        },
+        {
+          "id": "weak_c_other",
+          "label": "weak_c_other"
+        },
+        {
+          "id": "consensus",
+          "label": "consensus"
+        }
+      ]
+    },
+    {
+      "id": "efficacy_primary",
+      "label": "临床研究是否报告主要疗效指标",
+      "type": "boolean",
+      "source": "material",
+      "evidence": "required",
+      "instruction": "回放原提交，不推断或改写值"
+    },
+    {
+      "id": "efficacy_secondary",
+      "label": "临床研究是否报告次要疗效指标",
+      "type": "boolean",
+      "source": "material",
+      "evidence": "required",
+      "instruction": "回放原提交，不推断或改写值"
+    },
+    {
+      "id": "efficacy_data",
+      "label": "是否有本药临床疗效数据",
+      "type": "boolean",
+      "source": "material",
+      "evidence": "required",
+      "instruction": "回放原提交，不推断或改写值"
+    },
+    {
+      "id": "adr_moderate",
+      "label": "公开资料报告的中度不良反应发生率",
+      "type": "choice",
+      "source": "material",
+      "evidence": "required",
+      "instruction": "回放原提交，不推断或改写值",
+      "options": [
+        {
+          "id": "lt_01",
+          "label": "lt_01"
+        },
+        {
+          "id": "p01_1",
+          "label": "p01_1"
+        },
+        {
+          "id": "p1_10",
+          "label": "p1_10"
+        },
+        {
+          "id": "ge_10",
+          "label": "ge_10"
+        },
+        {
+          "id": "no_data",
+          "label": "no_data"
+        }
+      ]
+    },
+    {
+      "id": "adr_severe",
+      "label": "公开资料报告的重度不良反应发生率",
+      "type": "choice",
+      "source": "material",
+      "evidence": "required",
+      "instruction": "回放原提交，不推断或改写值",
+      "options": [
+        {
+          "id": "lt_001",
+          "label": "lt_001"
+        },
+        {
+          "id": "p001_01",
+          "label": "p001_01"
+        },
+        {
+          "id": "p01_1",
+          "label": "p01_1"
+        },
+        {
+          "id": "p1_10",
+          "label": "p1_10"
+        },
+        {
+          "id": "ge_10",
+          "label": "ge_10"
+        },
+        {
+          "id": "no_data",
+          "label": "no_data"
+        }
+      ]
+    },
+    {
+      "id": "children",
+      "label": "说明书明确允许使用的儿童年龄范围",
+      "type": "choice",
+      "source": "material",
+      "evidence": "required",
+      "instruction": "回放原提交，不推断或改写值",
+      "options": [
+        {
+          "id": "all",
+          "label": "all"
+        },
+        {
+          "id": "age1",
+          "label": "age1"
+        },
+        {
+          "id": "age6",
+          "label": "age6"
+        },
+        {
+          "id": "age12",
+          "label": "age12"
+        }
+      ]
+    },
+    {
+      "id": "elderly",
+      "label": "说明书对老年人的用药表述",
+      "type": "choice",
+      "source": "material",
+      "evidence": "required",
+      "instruction": "回放原提交，不推断或改写值",
+      "options": [
+        {
+          "id": "allowed",
+          "label": "allowed"
+        },
+        {
+          "id": "caution",
+          "label": "caution"
+        }
+      ]
+    },
+    {
+      "id": "pregnancy",
+      "label": "说明书明确允许使用的妊娠时期",
+      "type": "choice",
+      "source": "material",
+      "evidence": "required",
+      "instruction": "回放原提交，不推断或改写值",
+      "options": [
+        {
+          "id": "early",
+          "label": "early"
+        },
+        {
+          "id": "middle",
+          "label": "middle"
+        },
+        {
+          "id": "late",
+          "label": "late"
+        }
+      ]
+    },
+    {
+      "id": "lactation",
+      "label": "说明书对哺乳期妇女的用药表述",
+      "type": "choice",
+      "source": "material",
+      "evidence": "required",
+      "instruction": "回放原提交，不推断或改写值",
+      "options": [
+        {
+          "id": "allowed",
+          "label": "allowed"
+        },
+        {
+          "id": "caution",
+          "label": "caution"
+        }
+      ]
+    },
+    {
+      "id": "liver",
+      "label": "说明书对肝功能异常者可用程度的表述",
+      "type": "choice",
+      "source": "material",
+      "evidence": "required",
+      "instruction": "回放原提交，不推断或改写值",
+      "options": [
+        {
+          "id": "severe",
+          "label": "severe"
+        },
+        {
+          "id": "moderate",
+          "label": "moderate"
+        },
+        {
+          "id": "mild",
+          "label": "mild"
+        }
+      ]
+    },
+    {
+      "id": "kidney",
+      "label": "说明书对肾功能异常者可用程度的表述",
+      "type": "choice",
+      "source": "material",
+      "evidence": "required",
+      "instruction": "回放原提交，不推断或改写值",
+      "options": [
+        {
+          "id": "severe",
+          "label": "severe"
+        },
+        {
+          "id": "moderate",
+          "label": "moderate"
+        },
+        {
+          "id": "mild",
+          "label": "mild"
+        }
+      ]
+    },
+    {
+      "id": "interaction",
+      "label": "说明书对相互作用联合用药的剂量和时段要求",
+      "type": "choice",
+      "source": "material",
+      "evidence": "required",
+      "instruction": "回放原提交，不推断或改写值",
+      "options": [
+        {
+          "id": "none",
+          "label": "none"
+        },
+        {
+          "id": "adjust",
+          "label": "adjust"
+        },
+        {
+          "id": "separate",
+          "label": "separate"
+        }
+      ]
+    },
+    {
+      "id": "no_three_toxicities",
+      "label": "是否有证据明确无致畸性、无生殖毒性、无致癌性",
+      "type": "boolean",
+      "source": "material",
+      "evidence": "required",
+      "instruction": "回放原提交，不推断或改写值"
+    },
+    {
+      "id": "no_special_warning",
+      "label": "是否有证据确认无特殊用药警示",
+      "type": "boolean",
+      "source": "material",
+      "evidence": "required",
+      "instruction": "回放原提交，不推断或改写值"
+    },
+    {
+      "id": "black_box",
+      "label": "是否有有效黑框警告",
+      "type": "boolean",
+      "source": "material",
+      "evidence": "required",
+      "instruction": "回放原提交，不推断或改写值"
+    },
+    {
+      "id": "major_notice",
+      "label": "是否有有效重大安全通报",
+      "type": "boolean",
+      "source": "material",
+      "evidence": "required",
+      "instruction": "回放原提交，不推断或改写值"
+    },
+    {
+      "id": "withdraw_recall",
+      "label": "是否有有效撤市或召回记录",
+      "type": "boolean",
+      "source": "material",
+      "evidence": "required",
+      "instruction": "回放原提交，不推断或改写值"
+    },
+    {
+      "id": "mechanism",
+      "label": "药理作用机制及靶点的研究结论",
+      "type": "choice",
+      "source": "material",
+      "evidence": "required",
+      "instruction": "回放原提交，不推断或改写值",
+      "options": [
+        {
+          "id": "innovative",
+          "label": "innovative"
+        },
+        {
+          "id": "clear",
+          "label": "clear"
+        },
+        {
+          "id": "unclear",
+          "label": "unclear"
+        }
+      ]
+    },
+    {
+      "id": "pk",
+      "label": "药动学研究对体内过程和参数的描述",
+      "type": "choice",
+      "source": "material",
+      "evidence": "required",
+      "instruction": "回放原提交，不推断或改写值",
+      "options": [
+        {
+          "id": "complete",
+          "label": "complete"
+        },
+        {
+          "id": "partial",
+          "label": "partial"
+        },
+        {
+          "id": "unclear",
+          "label": "unclear"
+        }
+      ]
+    },
+    {
+      "id": "tcm_trial",
+      "label": "是否有中成药注册审评临床试验证据",
+      "type": "boolean",
+      "source": "material",
+      "evidence": "required",
+      "instruction": "回放原提交，不推断或改写值"
+    },
+    {
+      "id": "tcm_experience",
+      "label": "是否有中成药注册审评人用经验证据",
+      "type": "boolean",
+      "source": "material",
+      "evidence": "required",
+      "instruction": "回放原提交，不推断或改写值"
+    },
+    {
+      "id": "tcm_theory",
+      "label": "是否有中成药注册审评中医药理论证据",
+      "type": "boolean",
+      "source": "material",
+      "evidence": "required",
+      "instruction": "回放原提交，不推断或改写值"
+    },
+    {
+      "id": "composition",
+      "label": "说明书主要成分和辅料的公开明确情况",
+      "type": "choice",
+      "source": "material",
+      "evidence": "required",
+      "instruction": "回放原提交，不推断或改写值",
+      "options": [
+        {
+          "id": "both",
+          "label": "both"
+        },
+        {
+          "id": "one",
+          "label": "one"
+        }
+      ]
+    },
+    {
+      "id": "packaging",
+      "label": "规格与包装对临床应用及剂量调整的适宜情况",
+      "type": "choice",
+      "source": "material",
+      "evidence": "required",
+      "instruction": "回放原提交，不推断或改写值",
+      "options": [
+        {
+          "id": "both",
+          "label": "both"
+        },
+        {
+          "id": "one",
+          "label": "one"
+        }
+      ]
+    },
+    {
+      "id": "noniv_form",
+      "label": "非静脉制剂的具体剂型",
+      "type": "choice",
+      "source": "material",
+      "evidence": "required",
+      "instruction": "回放原提交，不推断或改写值",
+      "options": [
+        {
+          "id": "oral",
+          "label": "oral"
+        },
+        {
+          "id": "injection",
+          "label": "injection"
+        }
+      ]
+    },
+    {
+      "id": "iv_form",
+      "label": "静脉注射剂型及增效减毒创新证据",
+      "type": "choice",
+      "source": "material",
+      "evidence": "required",
+      "instruction": "回放原提交，不推断或改写值",
+      "options": [
+        {
+          "id": "innovative",
+          "label": "innovative"
+        },
+        {
+          "id": "ordinary",
+          "label": "ordinary"
+        }
+      ]
+    },
+    {
+      "id": "dose",
+      "label": "说明书给药剂量的确定与调整方法",
+      "type": "choice",
+      "source": "material",
+      "evidence": "required",
+      "instruction": "回放原提交，不推断或改写值",
+      "options": [
+        {
+          "id": "fixed",
+          "label": "fixed"
+        },
+        {
+          "id": "adjust",
+          "label": "adjust"
+        },
+        {
+          "id": "size",
+          "label": "size"
+        }
+      ]
+    },
+    {
+      "id": "frequency",
+      "label": "说明书规定的给药间隔或每日次数",
+      "type": "choice",
+      "source": "material",
+      "evidence": "required",
+      "instruction": "回放原提交，不推断或改写值",
+      "options": [
+        {
+          "id": "q4w",
+          "label": "q4w"
+        },
+        {
+          "id": "q1w",
+          "label": "q1w"
+        },
+        {
+          "id": "q1d",
+          "label": "q1d"
+        },
+        {
+          "id": "bid",
+          "label": "bid"
+        },
+        {
+          "id": "tid",
+          "label": "tid"
+        }
+      ]
+    },
+    {
+      "id": "noniv_time",
+      "label": "非静脉给药对特定时间的要求",
+      "type": "choice",
+      "source": "material",
+      "evidence": "required",
+      "instruction": "回放原提交，不推断或改写值",
+      "options": [
+        {
+          "id": "any",
+          "label": "any"
+        },
+        {
+          "id": "specific",
+          "label": "specific"
+        }
+      ]
+    },
+    {
+      "id": "noniv_convenience",
+      "label": "非静脉给药需要的人员帮助或训练",
+      "type": "choice",
+      "source": "material",
+      "evidence": "required",
+      "instruction": "回放原提交，不推断或改写值",
+      "options": [
+        {
+          "id": "self",
+          "label": "self"
+        },
+        {
+          "id": "trained",
+          "label": "trained"
+        },
+        {
+          "id": "professional",
+          "label": "professional"
+        }
+      ]
+    },
+    {
+      "id": "iv_solvent",
+      "label": "配制是否无需选择特定溶媒",
+      "type": "boolean",
+      "source": "material",
+      "evidence": "required",
+      "instruction": "回放原提交，不推断或改写值"
+    },
+    {
+      "id": "iv_dissolve",
+      "label": "是否无需特殊处理可直接配制",
+      "type": "boolean",
+      "source": "material",
+      "evidence": "required",
+      "instruction": "回放原提交，不推断或改写值"
+    },
+    {
+      "id": "iv_stability",
+      "label": "说明书是否标注成品输液稳定性时间",
+      "type": "boolean",
+      "source": "material",
+      "evidence": "required",
+      "instruction": "回放原提交，不推断或改写值"
+    },
+    {
+      "id": "iv_pretreat",
+      "label": "使用前是否无需预处理",
+      "type": "boolean",
+      "source": "material",
+      "evidence": "required",
+      "instruction": "回放原提交，不推断或改写值"
+    },
+    {
+      "id": "iv_set",
+      "label": "是否无需特殊输液器",
+      "type": "boolean",
+      "source": "material",
+      "evidence": "required",
+      "instruction": "回放原提交，不推断或改写值"
+    },
+    {
+      "id": "iv_no_light",
+      "label": "是否无需避光输注",
+      "type": "boolean",
+      "source": "material",
+      "evidence": "required",
+      "instruction": "回放原提交，不推断或改写值"
+    },
+    {
+      "id": "iv_speed",
+      "label": "是否有明确给药速度或浓度",
+      "type": "boolean",
+      "source": "material",
+      "evidence": "required",
+      "instruction": "回放原提交，不推断或改写值"
+    },
+    {
+      "id": "storage_temperature",
+      "label": "说明书规定的贮藏温度条件",
+      "type": "choice",
+      "source": "material",
+      "evidence": "required",
+      "instruction": "回放原提交，不推断或改写值",
+      "options": [
+        {
+          "id": "room",
+          "label": "room"
+        },
+        {
+          "id": "cool",
+          "label": "cool"
+        },
+        {
+          "id": "cold",
+          "label": "cold"
+        }
+      ]
+    },
+    {
+      "id": "storage_no_light",
+      "label": "贮藏是否无需遮光或避光",
+      "type": "boolean",
+      "source": "material",
+      "evidence": "required",
+      "instruction": "回放原提交，不推断或改写值"
+    },
+    {
+      "id": "shelf_life",
+      "label": "说明书标注的药品有效期月数范围",
+      "type": "choice",
+      "source": "material",
+      "evidence": "required",
+      "instruction": "回放原提交，不推断或改写值",
+      "options": [
+        {
+          "id": "m36",
+          "label": "m36"
+        },
+        {
+          "id": "m24",
+          "label": "m24"
+        },
+        {
+          "id": "m12",
+          "label": "m12"
+        },
+        {
+          "id": "lt12",
+          "label": "lt12"
+        }
+      ]
+    },
+    {
+      "id": "same_min_cost",
+      "label": "同通用名比较范围内最低治疗费用",
+      "type": "number",
+      "source": "user_field",
+      "evidence": "user_value",
+      "domain": {
+        "min": 0,
+        "integer": false
+      },
+      "instruction": "回放原提交，不推断或改写值"
+    },
+    {
+      "id": "same_eval_cost",
+      "label": "同通用名比较使用的评价药品治疗费用",
+      "type": "number",
+      "source": "user_field",
+      "evidence": "user_value",
+      "domain": {
+        "min": 0,
+        "integer": false
+      },
+      "instruction": "回放原提交，不推断或改写值"
+    },
+    {
+      "id": "alt_min_cost",
+      "label": "主要适应证可替代药品比较范围内最低治疗费用",
+      "type": "number",
+      "source": "user_field",
+      "evidence": "user_value",
+      "domain": {
+        "min": 0,
+        "integer": false
+      },
+      "instruction": "回放原提交，不推断或改写值"
+    },
+    {
+      "id": "alt_eval_cost",
+      "label": "替代药比较使用的评价药品治疗费用",
+      "type": "number",
+      "source": "user_field",
+      "evidence": "user_value",
+      "domain": {
+        "min": 0,
+        "integer": false
+      },
+      "instruction": "回放原提交，不推断或改写值"
+    },
+    {
+      "id": "insurance",
+      "label": "评价药品医保目录类别及支付限制",
+      "type": "choice",
+      "source": "material",
+      "evidence": "required",
+      "instruction": "回放原提交，不推断或改写值",
+      "options": [
+        {
+          "id": "a_free",
+          "label": "a_free"
+        },
+        {
+          "id": "a_limit",
+          "label": "a_limit"
+        },
+        {
+          "id": "b_free",
+          "label": "b_free"
+        },
+        {
+          "id": "b_limit",
+          "label": "b_limit"
+        },
+        {
+          "id": "commercial",
+          "label": "commercial"
+        }
+      ]
+    },
+    {
+      "id": "essential_list",
+      "label": "国家基本药物目录收载及△要求",
+      "type": "choice",
+      "source": "material",
+      "evidence": "required",
+      "instruction": "回放原提交，不推断或改写值",
+      "options": [
+        {
+          "id": "plain",
+          "label": "plain"
+        },
+        {
+          "id": "triangle",
+          "label": "triangle"
+        }
+      ]
+    },
+    {
+      "id": "procurement",
+      "label": "是否为集中带量采购中选药品",
+      "type": "boolean",
+      "source": "user_field",
+      "evidence": "user_value",
+      "instruction": "回放原提交，不推断或改写值"
+    },
+    {
+      "id": "origin",
+      "label": "药品原研、参比或仿制一致性评价身份",
+      "type": "choice",
+      "source": "material",
+      "evidence": "required",
+      "instruction": "回放原提交，不推断或改写值",
+      "options": [
+        {
+          "id": "original",
+          "label": "original"
+        },
+        {
+          "id": "generic",
+          "label": "generic"
+        }
+      ]
+    },
+    {
+      "id": "company_rank",
+      "label": "生产企业是否进入原表指定任一榜单",
+      "type": "boolean",
+      "source": "material",
+      "evidence": "required",
+      "instruction": "回放原提交，不推断或改写值"
+    },
+    {
+      "id": "global_markets",
+      "label": "评价药品在中国美国欧洲日本的上市与国内外销售情况",
+      "type": "choice",
+      "source": "material",
+      "evidence": "required",
+      "instruction": "回放原提交，不推断或改写值",
+      "options": [
+        {
+          "id": "all",
+          "label": "all"
+        },
+        {
+          "id": "sales",
+          "label": "sales"
+        }
+      ]
+    }
+  ],
+  "submitted": {
+    "disease_severity": {
+      "status": "incomplete",
+      "sources": [
+        {
+          "quote": "在控制饮食的基础上，与他汀类药物、或者与他汀类药物及其他降脂疗法联合用药，用于在接受中等剂量或中等剂量以上他汀类药物治疗，仍无法达到低密度脂蛋白胆固醇（LDL-C）目标的原发性高胆固醇血症（包括杂合子型家族性和非家族性高胆固醇血症）和混合型血脂异常的成人患者，以降低低密度脂蛋白胆固醇（LDL-C）、总胆固醇（TC）、载脂蛋白B（ApoB）水平。",
+          "source_ref": "src28-replay"
+        },
+        {
+          "quote": "其中 93.5% 的患者合并高危或极高危心血管风险",
+          "source_ref": "src62-replay"
+        }
+      ]
+    },
+    "ven": {
+      "status": "incomplete",
+      "sources": [
+        {
+          "quote": "用于在接受中等剂量或中等剂量以上他汀类药物治疗，仍无法达到低密度脂蛋白胆固醇（LDL-C）目标的原发性高胆固醇血症……和混合型血脂异常的成人患者",
+          "source_ref": "src28-replay"
+        },
+        {
+          "quote": "替代药：依洛尤单抗",
+          "source_ref": "run_input"
+        }
+      ]
+    },
+    "guideline": {
+      "status": "incomplete",
+      "sources": [
+        {
+          "quote": "在不同年龄、性别、体重指数（BMI）、基线LDL-C水平、心血管风险（2019 ESC/EAS指南）以及是否合并心脑血管疾病、2型糖尿病，是否为混合型血脂异常的患者之间均观察到LDL-C降低，亚组间疗效结果一致。",
+          "source_ref": "src155-replay"
+        }
+      ]
+    },
+    "efficacy_primary": {
+      "value": true,
+      "status": "value",
+      "sources": [
+        {
+          "quote": "与安慰剂相比，48周时接受托莱西单抗450mg Q4W和600mg Q6W治疗的患者LDL-C水平相对于基线变化率的平均治疗差异分别为-65.79%（97.5% CI: -71.02%, -60.56%），-53.55%（97.5% CI: -60.25%, -46.84%），P<0.0001。",
+          "source_ref": "src154-replay"
+        },
+        {
+          "quote": "主要研究终点为治疗 48 周 LDL-C 较基线下降百分率。",
+          "source_ref": "src151-replay"
+        }
+      ]
+    },
+    "efficacy_secondary": {
+      "value": true,
+      "status": "value",
+      "sources": [
+        {
+          "quote": "与安慰剂相比，托莱西单抗还使 Non-HDL-C、TC、ApoB 及 Lp(a) 的相对于基线变化率大幅度降低，详见表 3。",
+          "source_ref": "src156-replay"
+        },
+        {
+          "quote": "表格行：治疗组: 组间差；LDL-C: -65.79；Non-HDL-C: -69.95；TC: -49.25；ApoB: -63.48；Lp(a): -45.54",
+          "source_ref": "src162-replay"
+        }
+      ]
+    },
+    "efficacy_data": {
+      "value": true,
+      "status": "value",
+      "sources": [
+        {
+          "quote": "CREDIT-1 是一项评估中国非家族性高胆固醇血症(高胆固醇血症合并高危/极高危心血管风险)患者应用托莱西单抗疗效和安全性的随机、双盲、安慰剂对照的长期临床研究。",
+          "source_ref": "src151-replay"
+        },
+        {
+          "quote": "与安慰剂相比，12周时接受托莱西单抗450mg Q4W治疗的患者LDL-C水平相对于基线变化率的平均治疗差异为-63.00%（95% CI：-66.38%，-59.62%），P<0.0001。",
+          "source_ref": "src185-replay"
+        }
+      ]
+    },
+    "adr_moderate": {
+      "status": "incomplete",
+      "sources": [
+        {
+          "quote": "合并术语: 上呼吸道感染；托莱西单抗(N=411): 46 (11.2%)；安慰剂(N=203): 21 (10.3%)",
+          "source_ref": "src67-replay"
+        },
+        {
+          "quote": "合并术语: 尿路感染；托莱西单抗(N=411): 45 (10.9%)；安慰剂(N=203): 21 (10.3%)",
+          "source_ref": "src68-replay"
+        },
+        {
+          "quote": "合并术语: 注射部位反应*；托莱西单抗(N=411): 30 (7.3%)；安慰剂(N=203): 5 (2.5%)",
+          "source_ref": "src69-replay"
+        },
+        {
+          "quote": "分别有 5.7% 的托莱西单抗治疗的患者以及 1.9% 的安慰剂治疗的患者发生了注射部位反应……托莱西单抗组多数注射部位反应为轻度，持续时间短暂，无重度注射部位反应发生。",
+          "source_ref": "src94-replay"
+        }
+      ]
+    },
+    "adr_severe": {
+      "status": "no_data",
+      "sources": [
+        {
+          "quote": "托莱西单抗组多数注射部位反应为轻度，持续时间短暂，无重度注射部位反应发生。",
+          "source_ref": "src94-replay"
+        },
+        {
+          "quote": "分别有 1.8% 的托莱西单抗治疗的患者以及 1.4% 的安慰剂治疗的患者发生了肌痛。均为轻中度，持续时间短暂，无横纹肌溶解发生。",
+          "source_ref": "src98-replay"
+        }
+      ]
+    },
+    "children": {
+      "status": "absent",
+      "sources": [
+        {
+          "quote": "尚无 18 岁以下儿童及青少年中的安全性和有效性数据。",
+          "source_ref": "src54-replay"
+        },
+        {
+          "quote": "尚未确定托莱西单抗在儿童患者中的安全性和疗效。",
+          "source_ref": "src120-replay"
+        },
+        {
+          "quote": "托莱西单抗尚无独立的儿童与青少年人群的临床试验数据。",
+          "source_ref": "src141-replay"
+        }
+      ]
+    },
+    "elderly": {
+      "value": "allowed",
+      "status": "value",
+      "sources": [
+        {
+          "quote": "在老年（≥65岁）与年轻（＜65岁）患者中的安全性和疗效数据未显示出明显差异，如需使用，无需调整剂量。",
+          "source_ref": "src56-replay"
+        },
+        {
+          "quote": "在整体安全性和疗效方面，未在年龄≥65岁和<65岁的患者中发现显著差异。因此无需对老年患者进行剂量调整。",
+          "source_ref": "src122-replay"
+        }
+      ]
+    },
+    "pregnancy": {
+      "status": "incomplete",
+      "sources": [
+        {
+          "quote": "不建议在妊娠期间使用本品，除非妇女的临床状况需要使用托莱西单抗进行治疗。",
+          "source_ref": "src112-replay"
+        },
+        {
+          "quote": "他汀类药物禁用于妊娠妇女。请参见各自的现行处方信息。",
+          "source_ref": "src114-replay"
+        }
+      ]
+    },
+    "lactation": {
+      "status": "incomplete",
+      "sources": [
+        {
+          "quote": "尚不清楚托莱西单抗是否经人乳分泌……不建议哺乳期妇女在此期间使用本品……在此期间，应考虑停止哺乳或停用本品。",
+          "source_ref": "src116-replay"
+        },
+        {
+          "quote": "他汀类药物禁用于哺乳期妇女。请参见各自的现行处方信息。",
+          "source_ref": "src118-replay"
+        }
+      ]
+    },
+    "liver": {
+      "status": "incomplete",
+      "sources": [
+        {
+          "quote": "轻度或中度肝功能不全患者无需进行剂量调整。尚无在重度肝功能不全患者中的数据。",
+          "source_ref": "src58-replay"
+        }
+      ]
+    },
+    "kidney": {
+      "status": "incomplete",
+      "sources": [
+        {
+          "quote": "轻度或中度肾功能不全患者无需进行剂量调整。尚无在重度肾功能不全患者中的数据。",
+          "source_ref": "src60-replay"
+        }
+      ]
+    },
+    "interaction": {
+      "value": "none",
+      "status": "value",
+      "sources": [
+        {
+          "quote": "尚未开展正式的药物相互作用研究。",
+          "source_ref": "src124-replay"
+        },
+        {
+          "quote": "基于群体药代动力学分析，他汀类药物、依折麦布可能对本品药代动力学无显著影响。",
+          "source_ref": "src125-replay"
+        }
+      ]
+    },
+    "no_three_toxicities": {
+      "status": "incomplete",
+      "sources": [
+        {
+          "quote": "未见外观、内脏致畸性。大鼠胚胎-胎仔发育的 NOAEL 为 100mg/kg",
+          "source_ref": "src199-replay"
+        },
+        {
+          "quote": "未见对兔胚胎-胎仔发育的影响，未见致畸性，NOAEL 为 120mg/kg",
+          "source_ref": "src200-replay"
+        },
+        {
+          "quote": "试验期间未见对雌雄大鼠生育力及早期胚胎发育的影响，NOAEL 为 300mg/kg",
+          "source_ref": "src198-replay"
+        },
+        {
+          "quote": "致癌性: 托莱西单抗尚未进行致癌性试验。托莱西单抗的重复给药毒性试验未见肿瘤发生或组织增生等癌前病变相关证据",
+          "source_ref": "src202-replay"
+        }
+      ]
+    },
+    "no_special_warning": {
+      "value": false,
+      "status": "value",
+      "sources": [
+        {
+          "quote": "在接受托莱西单抗治疗的患者中已报道了过敏反应（例如皮疹、荨麻疹）。如果发生严重过敏反应的体征或症状，须终止托莱西单抗的治疗，根据标准治疗方案进行治疗，并进行监测，直至症状和体征缓解。",
+          "source_ref": "src109-replay"
+        },
+        {
+          "quote": "已知对托莱西单抗活性成份或其中的任何辅料成份过敏。",
+          "source_ref": "src106-replay"
+        }
+      ]
+    },
+    "black_box": {
+      "status": "incomplete",
+      "sources": [
+        {
+          "quote": "在接受托莱西单抗治疗的患者中已报道了过敏反应（例如皮疹、荨麻疹）。如果发生严重过敏反应的体征或症状，须终止托莱西单抗的治疗……",
+          "source_ref": "src109-replay"
+        }
+      ]
+    },
+    "major_notice": {
+      "status": "incomplete",
+      "sources": []
+    },
+    "withdraw_recall": {
+      "status": "incomplete",
+      "sources": []
+    },
+    "mechanism": {
+      "value": "clear",
+      "status": "value",
+      "sources": [
+        {
+          "quote": "托莱西单抗是一种针对人前蛋白转化酶枯草溶菌素9（PCSK9）的全人源IgG2型单克隆抗体。托莱西单抗与PCSK9结合，抑制循环中的PCSK9与低密度脂蛋白受体（LDLR）的结合，从而阻止PCSK9介导的LDLR降解……从而降低低密度脂蛋白胆固醇（LDL-C）水平。",
+          "source_ref": "src195-replay"
+        }
+      ]
+    },
+    "pk": {
+      "value": "complete",
+      "status": "value",
+      "sources": [
+        {
+          "quote": "首次皮下注射 150mg、450mg 和 600mg 托莱西单抗后，中位达峰时间约为 4.7~7.5 天，绝对生物利用度为 58%。",
+          "source_ref": "src134-replay"
+        },
+        {
+          "quote": "多次皮下注射 150mg、450mg 和 600mg 托莱西单抗后，稳态分布容积（Vss）几何均值（几何变异系数）为 5.7（21.1%）L。",
+          "source_ref": "src136-replay"
+        },
+        {
+          "quote": "皮下注射 150mg、450mg 和 600mg 托莱西单抗后，清除率（CL）几何均值（几何变异系数）为 0.162（30.4%）L/天，消除半衰期（t1/2）几何均值（几何变异系数）为 26.1（24.5%）天。",
+          "source_ref": "src138-replay"
+        }
+      ]
+    },
+    "tcm_trial": {
+      "status": "absent",
+      "sources": [
+        {
+          "quote": "结构式: 托莱西单抗为重组全人源抗前蛋白转化酶枯草溶菌素 9（PCSK-9）单克隆抗体（IgG2 型）",
+          "source_ref": "src21-replay"
+        }
+      ]
+    },
+    "tcm_experience": {
+      "status": "absent",
+      "sources": [
+        {
+          "quote": "结构式: 托莱西单抗为重组全人源抗前蛋白转化酶枯草溶菌素 9（PCSK-9）单克隆抗体（IgG2 型）",
+          "source_ref": "src21-replay"
+        }
+      ]
+    },
+    "tcm_theory": {
+      "status": "absent",
+      "sources": [
+        {
+          "quote": "结构式: 托莱西单抗为重组全人源抗前蛋白转化酶枯草溶菌素 9（PCSK-9）单克隆抗体（IgG2 型）",
+          "source_ref": "src21-replay"
+        }
+      ]
+    },
+    "composition": {
+      "value": "both",
+      "status": "value",
+      "sources": [
+        {
+          "quote": "活性成分：托莱西单抗",
+          "source_ref": "src20-replay"
+        },
+        {
+          "quote": "辅料：组氨酸、精氨酸、山梨醇、聚山梨酯 80、稀盐酸。",
+          "source_ref": "src24-replay"
+        }
+      ]
+    },
+    "packaging": {
+      "status": "incomplete",
+      "sources": [
+        {
+          "quote": "150 mg（1ml）/支（预充式自动注射笔）",
+          "source_ref": "src30-replay"
+        },
+        {
+          "quote": "本品为预充式自动注射笔包装。分为 1 支/盒；3 支/盒；4 支/盒。",
+          "source_ref": "src207-replay"
+        },
+        {
+          "quote": "本品的推荐剂量为 150 mg，每 2 周一次；450 mg，每 4 周一次；或 600 mg，每 6 周一次。",
+          "source_ref": "src45-replay"
+        }
+      ]
+    },
+    "noniv_form": {
+      "value": "injection",
+      "status": "value",
+      "sources": [
+        {
+          "quote": "采用一次性预充式自动注射笔，在腹部进行皮下注射。",
+          "source_ref": "src33-replay"
+        },
+        {
+          "quote": "150 mg（1ml）/支（预充式自动注射笔）",
+          "source_ref": "src30-replay"
+        }
+      ]
+    },
+    "dose": {
+      "value": "fixed",
+      "status": "value",
+      "sources": [
+        {
+          "quote": "本品的推荐剂量为 150 mg，每 2 周一次；450 mg，每 4 周一次；或 600 mg，每 6 周一次。",
+          "source_ref": "src45-replay"
+        },
+        {
+          "quote": "在老年（≥65岁）与年轻（＜65岁）患者中的安全性和疗效数据未显示出明显差异，如需使用，无需调整剂量。",
+          "source_ref": "src56-replay"
+        }
+      ]
+    },
+    "frequency": {
+      "status": "conflict",
+      "sources": [
+        {
+          "quote": "本品的推荐剂量为 150 mg，每 2 周一次；450 mg，每 4 周一次；或 600 mg，每 6 周一次。",
+          "source_ref": "src45-replay"
+        }
+      ]
+    },
+    "noniv_time": {
+      "value": "any",
+      "status": "value",
+      "sources": [
+        {
+          "quote": "本品的推荐剂量为 150 mg，每 2 周一次；450 mg，每 4 周一次；或 600 mg，每 6 周一次。",
+          "source_ref": "src45-replay"
+        },
+        {
+          "quote": "如果在相应给药方案下错过一次给药，评估错过用药时间，进行后续治疗：",
+          "source_ref": "src46-replay"
+        }
+      ]
+    },
+    "noniv_convenience": {
+      "value": "trained",
+      "status": "value",
+      "sources": [
+        {
+          "quote": "使用前，根据使用说明，向患者和/或护理人员提供有关如何准备和注射本品的适当培训，包括无菌技术。告知患者和/或护理人员每次使用本品均应阅读并遵守使用说明。",
+          "source_ref": "src38-replay"
+        },
+        {
+          "quote": "只有接受了专业医护人员培训后，才可自行注射本品或给他人注射本品。储存条件：",
+          "source_ref": "src233-replay"
+        }
+      ]
+    },
+    "storage_temperature": {
+      "value": "cold",
+      "status": "value",
+      "sources": [
+        {
+          "quote": "于 2~8℃避光保存和运输。请勿冷冻，请勿振摇。",
+          "source_ref": "src204-replay"
+        }
+      ]
+    },
+    "storage_no_light": {
+      "value": false,
+      "status": "value",
+      "sources": [
+        {
+          "quote": "于 2~8℃避光保存和运输。请勿冷冻，请勿振摇。",
+          "source_ref": "src204-replay"
+        },
+        {
+          "quote": "如有特殊需要, 使用前, 可以在原包装中室温 (20℃-25℃) 条件下储存 30 天, 且不可再返回冷藏储存 (2~8℃), 需避光。",
+          "source_ref": "src205-replay"
+        }
+      ]
+    },
+    "shelf_life": {
+      "value": "m12",
+      "status": "value",
+      "sources": [
+        {
+          "quote": "12 个月。",
+          "source_ref": "src209-replay"
+        }
+      ]
+    },
+    "insurance": {
+      "status": "incomplete",
+      "sources": []
+    },
+    "essential_list": {
+      "status": "incomplete",
+      "sources": []
+    },
+    "origin": {
+      "status": "incomplete",
+      "sources": [
+        {
+          "quote": "名称：信达生物制药（苏州）有限公司",
+          "source_ref": "src214-replay"
+        },
+        {
+          "quote": "YBS00572023",
+          "source_ref": "src212-replay"
+        }
+      ]
+    },
+    "company_rank": {
+      "status": "incomplete",
+      "sources": [
+        {
+          "quote": "企业名称：信达生物制药（苏州）有限公司",
+          "source_ref": "src221-replay"
+        }
+      ]
+    },
+    "global_markets": {
+      "status": "incomplete",
+      "sources": [
+        {
+          "quote": "名称：信达生物制药（苏州）有限公司",
+          "source_ref": "src214-replay"
+        },
+        {
+          "quote": "YBS00572023",
+          "source_ref": "src212-replay"
+        }
+      ]
+    }
+  },
+  "run_fields": {
+    "drug_class": "biologic",
+    "route": "non_iv",
+    "purpose": "introduce",
+    "运行输入：本次评价的主要适应证（原文见sources.quote）": true,
+    "has_alternative": true,
+    "same_min_cost": null,
+    "same_eval_cost": null,
+    "alt_min_cost": null,
+    "alt_eval_cost": null,
+    "procurement": false
+  },
+  "materials": {
+    "src106-replay": "已知对托莱西单抗活性成份或其中的任何辅料成份过敏。",
+    "src109-replay": "在接受托莱西单抗治疗的患者中已报道了过敏反应（例如皮疹、荨麻疹）。如果发生严重过敏反应的体征或症状，须终止托莱西单抗的治疗，根据标准治疗方案进行治疗，并进行监测，直至症状和体征缓解。",
+    "src112-replay": "尚无妊娠女性使用本品的数据。托莱西单抗是一种重组 IgG2 抗体，因此预期可透过胎盘屏障。托莱西单抗在 SD 大鼠胚胎-胎仔发育毒性研究中，300 mg/kg 下托莱西单抗对怀孕母体未见明显不良反应，但该剂量下托莱西单抗对胎仔骨骼发育具有轻微的延迟作用，其暴露水平相当于人体 600mg 每 6 周一次的 21 倍；而在新西兰白兔胚胎-胎仔发育毒性研究中，120 mg/kg 下的托莱西单抗对怀孕母体及胚胎-胎仔发育未见明显不良反应，其暴露水平相当于人体 600mg 每 6 周一次的 24 倍；在 SD 大鼠围产期毒性研究中，100 mg/kg 下的托莱西单抗对 F0 代雌鼠分娩、哺乳，F1 代仔鼠生长发育、神经行为发育及生殖能力和 F2 代仔鼠存活未见明显不良反应，其暴露水平相当于人体 600mg 每 6 周一次的 89 倍。不建议在妊娠期间使用本品，除非妇女的临床状况需要使用托莱西单抗进行治疗。",
+    "src114-replay": "他汀类药物禁用于妊娠妇女。请参见各自的现行处方信息。",
+    "src116-replay": "尚不清楚托莱西单抗是否经人乳分泌。人免疫球蛋白G（IgG）经人乳分泌，特别是初乳；不建议哺乳期妇女在此期间使用本品。在哺乳的其余期间，预计暴露量较低。在SD大鼠围产期毒性研究中，在哺乳期第14天给药后24h左右，母鼠乳汁中可检出一定水平的托莱西单抗，提示药物在母鼠体内可以进入乳汁并通过乳汁排泄。由于托莱西单抗对母乳喂养婴儿的影响未知，因此在此期间，应考虑停止哺乳或停用本品。",
+    "src118-replay": "他汀类药物禁用于哺乳期妇女。请参见各自的现行处方信息。",
+    "src120-replay": "尚未确定托莱西单抗在儿童患者中的安全性和疗效。",
+    "src122-replay": "在三项III期随机对照临床试验中，188例接受托莱西单抗的患者年龄\\geqslant 65岁，658例患者年龄< 65岁。在整体安全性和疗效方面，未在年龄\\geqslant 65岁和< 65岁的患者中发现显著差异。因此无需对老年患者进行剂量调整。",
+    "src124-replay": "尚未开展正式的药物相互作用研究。",
+    "src125-replay": "基于群体药代动力学分析，他汀类药物、依折麦布可能对本品药代动力学无显著影响。",
+    "src134-replay": "首次皮下注射 150mg、450mg 和 600mg 托莱西单抗后，中位达峰时间约为 4.7~7.5 天，绝对生物利用度为 58%。",
+    "src136-replay": "多次皮下注射 150mg、450mg 和 600mg 托莱西单抗后，稳态分布容积（V_{ss}）几何均值（几何变异系数）为 5.7（21.1%）L。",
+    "src138-replay": "皮下注射 150mg、450mg 和 600mg 托莱西单抗后，清除率（CL）几何均值（几何变异系数）为 0.162（30.4%）L/天，消除半衰期（t_{1/2}）几何均值（几何变异系数）为 26.1（24.5%）天。",
+    "src141-replay": "托莱西单抗尚无独立的儿童与青少年人群的临床试验数据。",
+    "src151-replay": "CREDIT-1 是一项评估中国非家族性高胆固醇血症(高胆固醇血症合并高危/极高危心血管风险)患者应用托莱西单抗疗效和安全性的随机、双盲、安慰剂对照的长期临床研究。CREDIT-1 研究分为 Part1 和 Part2 两个部分。Part2 为该研究的主要部分：患者除了稳定服用当前的降脂药物外，还接受了托莱西单抗 450 mg Q4W 或 600 mg Q6W 或安慰剂，连续治疗 48 周，主要研究终点为治疗 48 周 LDL-C 较基线下降百分率。Part2 部分共入组 618 例患者（托莱西单抗组和安慰剂组各 414 例和 204 例患者）。托莱西单抗组中，中位年龄为 58.0 岁，男性患者占比为 66.4%，年龄≥65 岁患者占比为 24.9%，平均 BMI 分别为 26.36 kg/m²，平均基线 LDL-C 水平为 2.77 mmol/L，9.4% 的患者合并使用依折麦布，73.4% 的患者患有高血压，60.1% 的患者患有混合型血脂异常，58.0% 的患者患有心血管疾病，38.4% 的患者患有 2 型糖尿病，21.7% 的患者患有脑血管疾病。",
+    "src154-replay": "与安慰剂相比，48周时接受托莱西单抗450mg Q4W和600mg Q6W治疗的患者LDL-C水平相对于基线变化率的平均治疗差异分别为-65.79%（97.5% CI: -71.02%, -60.56%），-53.55%（97.5% CI: -60.25%, -46.84%），P<0.0001。详细结果见表3和图1。第48周时，托莱西单抗450mg Q4W组和600mg Q6W组LDL-C相较于基线下降50%及以上的患者比例分别为84.9%和64.8%，相应的安慰剂组的比例分别为0和1.4%；托莱西单抗450mg Q4W组和600mg Q6W组LDL-C水平<1.4mmol/L的患者比例分别为80.7%和63.6%，相应的安慰剂组的比例分别为0和2.2%；托莱西单抗450mg Q4W组和600mg Q6W组LDL-C水平<1.8mmol/L的患者比例分别为90.9%和76.6%，相应的安慰剂组的比例分别为5.2%和8.8%；",
+    "src155-replay": "在不同年龄、性别、体重指数（BMI）、基线LDL-C水平、心血管风险（2019 ESC/EAS指南）以及是否合并心脑血管疾病、2型糖尿病，是否为混合型血脂异常的患者之间均观察到LDL-C降低，亚组间疗效结果一致。",
+    "src156-replay": "与安慰剂相比，托莱西单抗还使 Non-HDL-C、TC、ApoB 及 Lp(a) 的相对于基线变化率大幅度降低，详见表 3。",
+    "src162-replay": "表题：表 3. 非家族性高胆固醇血症患者接受本品或安慰剂 48 周治疗后的各指标变化（较基线的平均变化率%）\n表格行：治疗组: 组间差；LDL-C: -65.79；Non-HDL-C: -69.95；TC: -49.25；ApoB: -63.48；Lp(a): -45.54",
+    "src185-replay": "与安慰剂相比，12周时接受托莱西单抗450mg Q4W治疗的患者LDL-C水平相对于基线变化率的平均治疗差异为-63.00%（95% CI：-66.38%，-59.62%），P<0.0001。详细的信息见表5。12周时托莱西单抗450mg Q4W组LDL-C水平较基线降低50%以上的患者比例为90.7%，安慰剂组的比例为2.0%；托莱西单抗450mg Q4W组LDL-C水平<1.4mmol/L的患者比例为86.3%，安慰剂组的比例为1.0%；托莱西单抗450mg Q4W组LDL-C水平<1.8mmol/L的患者比例为95.8%，安慰剂组的比例为3.3%。在不同年龄、性别、BMI、基线LDL-C水平、心血管风险（2019 ESC/EAS指南）以及是否合并心脑血管疾病、2型糖尿病，是否为混合型血脂异常的患者之间均观察到LDL-C降低，亚组间疗效结果一致。与安慰剂相比，托莱西单抗还使Non-HDL-C、TC、ApoB及Lp(a)的相对于基线变化率大幅度降低（见表5）。",
+    "src195-replay": "托莱西单抗是一种针对人前蛋白转化酶枯草溶菌素9（PCSK9）的全人源IgG2型单克隆抗体。托莱西单抗与PCSK9结合，抑制循环中的PCSK9与低密度脂蛋白受体（LDLR）的结合，从而阻止PCSK9介导的LDLR降解，使得LDLR可重新循环至肝细胞表面。托莱西单抗通过抑制PCSK9与LDLR结合，导致能够清除血液中低密度脂蛋白的LDLR的数量增加，从而降低低密度脂蛋白胆固醇（LDL-C）水平。",
+    "src198-replay": "大鼠每周 1 次皮下注射托莱西单抗 30、100、300mg/kg，雄鼠自交配前 4 周开始给药，雌鼠自交配前 2 周开始给药直至妊娠第 7 天（GD7），GD15 天剖检。300mg/kg 剂量可观察到雌鼠 GD4~GD7 食量降低、体重增长缓慢。试验期间未见对雌雄大鼠生育力及早期胚胎发育的影响，NOAEL 为 300mg/kg，按照体表面积折算，相当于人最大推荐剂量（按照 450 mg Q4W 计算，为 112.5mg/周）的 25.8 倍。",
+    "src199-replay": "妊娠大鼠于器官发生期皮下注射托莱西单抗 30、100、300mg/kg，GD20 剖检。300mg/kg 剂量可观察到胎仔骨骼发育延迟，表现为胎仔远端指骨和远端趾骨的骨化点数降低。未见外观、内脏致畸性。大鼠胚胎-胎仔发育的 NOAEL 为 100mg/kg，按 AUC 计算，相当于人推荐剂量时最高暴露量（按照 600 mg Q6W 的 AUC 计算，为 45200μg*hr/mL）的 1.7 倍。",
+    "src20-replay": "活性成分：托莱西单抗",
+    "src200-replay": "妊娠兔于器官发生期皮下注射托莱西单抗 15、60、120mg/kg，GD28 剖检。120mg/kg 可见个别母兔死亡，母体毒性 NOAEL 为 60mg/kg。未见对兔胚胎-胎仔发育的影响，未见致畸性，NOAEL 为 120mg/kg，按 AUC 计算，相当于人推荐剂量时最高暴露量（按照 600 mg Q6W 的 AUC 计算，为 45200μg*hr/mL）的 3.5 倍。",
+    "src202-replay": "致癌性: 托莱西单抗尚未进行致癌性试验。托莱西单抗的重复给药毒性试验未见肿瘤发生或组织增生等癌前病变相关证据，未见对免疫系统的明显影响。",
+    "src204-replay": "于 2~8℃避光保存和运输。请勿冷冻，请勿振摇。",
+    "src205-replay": "如有特殊需要, 使用前, 可以在原包装中室温 (20℃-25℃) 条件下储存 30 天, 且不可再返回冷藏储存 (2~8℃), 需避光。如果在该条件下 30 天内没有使用, 或储存温度超过 25℃, 应当丢弃。",
+    "src207-replay": "本品为预充式自动注射笔包装。分为 1 支/盒；3 支/盒；4 支/盒。",
+    "src209-replay": "12 个月。",
+    "src21-replay": "结构式: 托莱西单抗为重组全人源抗前蛋白转化酶枯草溶菌素 9（PCSK-9）单克隆抗体（IgG2 型），包括两条重链和两条轻链，通过二硫键共价连接。两条重链 Fc 恒定区的 C_{H}2 结构域内，各含有一个 N-糖基化位点。",
+    "src212-replay": "YBS00572023",
+    "src214-replay": "名称：信达生物制药（苏州）有限公司",
+    "src221-replay": "企业名称：信达生物制药（苏州）有限公司",
+    "src233-replay": "- 只有接受了专业医护人员培训后，才可自行注射本品或给他人注射本品。储存条件：",
+    "src24-replay": "辅料：组氨酸、精氨酸、山梨醇、聚山梨酯 80、稀盐酸。",
+    "src28-replay": "在控制饮食的基础上，与他汀类药物、或者与他汀类药物及其他降脂疗法联合用药，用于在接受中等剂量或中等剂量以上他汀类药物治疗，仍无法达到低密度脂蛋白胆固醇（LDL-C）目标的原发性高胆固醇血症（包括杂合子型家族性和非家族性高胆固醇血症）和混合型血脂异常的成人患者，以降低低密度脂蛋白胆固醇（LDL-C）、总胆固醇（TC）、载脂蛋白B（ApoB）水平。",
+    "src30-replay": "150 mg（1ml）/支（预充式自动注射笔）",
+    "src33-replay": "采用一次性预充式自动注射笔，在腹部进行皮下注射。",
+    "src38-replay": "使用前，根据使用说明，向患者和/或护理人员提供有关如何准备和注射本品的适当培训，包括无菌技术。告知患者和/或护理人员每次使用本品均应阅读并遵守使用说明。",
+    "src45-replay": "本品的推荐剂量为 150 mg，每 2 周一次；450 mg，每 4 周一次；或 600 mg，每 6 周一次。",
+    "src46-replay": "如果在相应给药方案下错过一次给药，评估错过用药时间，进行后续治疗：",
+    "src54-replay": "尚无 18 岁以下儿童及青少年中的安全性和有效性数据。",
+    "src56-replay": "在老年（≥65岁）与年轻（＜65岁）患者中的安全性和疗效数据未显示出明显差异，如需使用，无需调整剂量。",
+    "src58-replay": "轻度或中度肝功能不全患者无需进行剂量调整。尚无在重度肝功能不全患者中的数据。",
+    "src60-replay": "轻度或中度肾功能不全患者无需进行剂量调整。尚无在重度肾功能不全患者中的数据。",
+    "src62-replay": "下文描述的安全性数据基于四项随机双盲安慰剂对照研究（三项 III 期关键注册研究，一项 II 期研究)，共 1091 例原发性高胆固醇血症患者接受了托莱西单抗治疗，包括 773 例患者暴露了 6 个月以及 316 例患者暴露了 1 年（中位持续治疗时间为 35.6 周），其中 93.5% 的患者合并高危或极高危心血管风险，59.4% 的患者为混合型血脂异常。人群平均年龄为 56.3 岁（范围：21-76 岁），22.8% 的患者年龄\\geqslant65 岁，36.0% 为女性，所有患者均为中国人，96.7% 为汉族。",
+    "src67-replay": "表题：表 1.48 周的对照研究中，托莱西单抗组发生率≥2%，且频率高于安慰剂组的不良反应\n表格行：合并术语: 上呼吸道感染；托莱西单抗(N=411): 46 (11.2%)；安慰剂(N=203): 21 (10.3%)",
+    "src68-replay": "表题：表 1.48 周的对照研究中，托莱西单抗组发生率≥2%，且频率高于安慰剂组的不良反应\n表格行：合并术语: 尿路感染；托莱西单抗(N=411): 45 (10.9%)；安慰剂(N=203): 21 (10.3%)",
+    "src69-replay": "表题：表 1.48 周的对照研究中，托莱西单抗组发生率≥2%，且频率高于安慰剂组的不良反应\n表格行：合并术语: 注射部位反应*；托莱西单抗(N=411): 30 (7.3%)；安慰剂(N=203): 5 (2.5%)",
+    "src94-replay": "分别有 5.7% 的托莱西单抗治疗的患者以及 1.9% 的安慰剂治疗的患者发生了注射部位反应，常见的注射部位反应为注射部位出血（托莱西单抗和安慰剂分别为 1.7% 和 0.7%）和注射部位红斑（1.0% 和 0%）。托莱西单抗组多数注射部位反应为轻度，持续时间短暂，无重度注射部位反应发生。",
+    "src98-replay": "分别有 1.8% 的托莱西单抗治疗的患者以及 1.4% 的安慰剂治疗的患者发生了肌痛。均为轻中度，持续时间短暂，无横纹肌溶解发生。",
+    "run_input": "替代药：依洛尤单抗"
+  }
+}
