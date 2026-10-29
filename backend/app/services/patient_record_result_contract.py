@@ -282,9 +282,10 @@ def _visible_record_claims(conn, run_id, claim, delivery):
             for a, b in windows if ref['start'] <= a < b <= ref['end']] or [claim]
 
 
-# Host channels whose served text is a citable reference: KB search, confirmed
-# hospital label cards and the generic drug reference tools.
-_REFERENCE_CHANNELS = frozenset({'search_skill_kb', 'confirmed_label', 'read_skill_rules'}) | REFERENCE_DATA_TOOLS
+# Host channels whose served text is a citable reference: KB search and section
+# reads, confirmed hospital label cards and the generic drug reference tools.
+_REFERENCE_CHANNELS = frozenset({'search_skill_kb', 'read_skill_kb_section', 'confirmed_label',
+    'read_skill_rules'}) | REFERENCE_DATA_TOOLS
 
 
 def _basis_ref(registry, run_id, claim):
@@ -297,7 +298,7 @@ def _basis_ref(registry, run_id, claim):
         if (not window or window['source'].get('source_role') != 'reference'
                 or window['source'].get('origin_run_id') != run_id
                 or window['source'].get('runtime_owner') != 'tool_runtime'
-                or window['source'].get('channel') not in _REFERENCE_CHANNELS | {'read_skill_kb_section'}):
+                or window['source'].get('channel') not in _REFERENCE_CHANNELS):
             return None, 'basis_not_returned_this_run'
         if not window['sent_ranges']:
             return None, 'basis_not_delivered_to_model'
