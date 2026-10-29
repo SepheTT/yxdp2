@@ -162,6 +162,34 @@ class DecisionAuthoringTests(unittest.TestCase):
             self.assertEqual(result['draft']['decision_hash'],saved['decision_hash'])
             self.assertNotIn('decision_proposal',result['draft']['assist'])
 
+    def test_answer_that_only_rewrites_basis_is_answered_and_keeps_provenance(self):
+        # Real qwen3.8-27b: answering a boundary question replaced every row's quote with the answer text.
+        saved=self.draft()['draft']
+        q=DecisionQuestion(id='confirm',rule_id='score',question='核对输入',quote='',options=['确认医院总分','另行说明'])
+        with self.connection() as conn:
+            saved=service.save(conn,form_draft_id=saved['form_draft_id'],expected_revision=1,
+                decision=Decision.model_validate(saved['form']['decision']),questions=[q],user_id=self.user)
+            node=deepcopy(saved['form']['decision']['inputs'][0]);node['basis']=dict(author_text='确认医院总分')
+            result=service.answer(conn,form_draft_id=saved['form_draft_id'],expected_revision=2,
+                question_id='confirm',answer='确认医院总分',user_id=self.user,llm_client=FakeClient(dict(node=node)))
+            self.assertEqual(result['status'],'applied')
+            self.assertEqual(result['draft']['decision_hash'],saved['decision_hash'])
+
+    def test_answer_changing_rules_cannot_rewrite_existing_basis(self):
+        saved=self.draft()['draft']
+        q=DecisionQuestion(id='confirm',rule_id='score',question='核对输入',quote='',options=['改名为医院总分','另行说明'])
+        with self.connection() as conn:
+            saved=service.save(conn,form_draft_id=saved['form_draft_id'],expected_revision=1,
+                decision=Decision.model_validate(saved['form']['decision']),questions=[q],user_id=self.user)
+            original=deepcopy(saved['form']['decision']['inputs'][0].get('basis'))
+            node=deepcopy(saved['form']['decision']['inputs'][0]);node['label']='医院总分';node['basis']=dict(author_text='改名为医院总分')
+            result=service.answer(conn,form_draft_id=saved['form_draft_id'],expected_revision=2,
+                question_id='confirm',answer='改名为医院总分',user_id=self.user,llm_client=FakeClient(dict(node=node)))
+            self.assertEqual(result['status'],'done')
+            changed=result['decision']['inputs'][0]
+            self.assertEqual(changed['label'],'医院总分')
+            self.assertEqual(changed.get('basis'),original)
+
     def test_blocking_question_disappears_only_when_its_cause_is_fixed(self):
         saved=self.draft(output=dict(decision=rules(True),questions=[]))['draft']
         with self.connection() as conn:
