@@ -1,5 +1,5 @@
 import { BATCH_OBJECT_MAX, getPatientRecordEncounter, listPatientRecordEncounterVersions, listRunnableEncounters } from "@/lib/api";
-import { patientRecordRunReady } from "@/lib/patient-records";
+import { patientRecordRunReady, patientRecordNotReadyReason } from "@/lib/patient-records";
 import type { BatchResource } from "./batch-check-types";
 import type { SelectedRecord } from "./RecordPicker";
 
@@ -32,7 +32,8 @@ export async function hydrateRunPreselection(resources: BatchResource[], skillId
     const group = await Promise.all(resources.slice(i, i + 10).map(async resource => {
       const record = records.get(resource.encounter_id) || await getPatientRecordEncounter(resource.encounter_id);
       const versions = await listPatientRecordEncounterVersions(resource.encounter_id);
-      if (!patientRecordRunReady(versions.items.find(row => row.version_id === resource.version_id))) throw new Error("预选病历版本还在整理或已不可用，请重新选择病历。");
+      const version = versions.items.find(row => row.version_id === resource.version_id);
+      if (!patientRecordRunReady(version)) throw new Error(`预选病历暂不可运行：${patientRecordNotReadyReason(version)}，请重新选择病历。`);
       return { ...resource, record };
     }));
     selected.push(...group);

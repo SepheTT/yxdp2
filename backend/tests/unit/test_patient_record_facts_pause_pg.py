@@ -3,6 +3,8 @@ from tests.support import test_env  # noqa: F401
 import asyncio
 import json
 import unittest
+from contextlib import ExitStack
+from pathlib import Path
 from unittest.mock import AsyncMock, patch
 from tests.unit import test_patient_record_facts_storage as pdf_tests
 from tests.unit import test_his_snapshot_facts_pg as his_tests
@@ -14,7 +16,47 @@ def paused():
     return patch.object(store, 'facts_enabled', return_value=False)
 
 
+def light_list_item(test, version_id):
+    from app.services import patient_record_processing as parsing, patient_record_versions as versions
+    from app.services import patient_record_snapshots as snapshots, patient_record_structure_storage as structures
+    from app.services import patient_record_sourceqa_jobs as sourceqa
+    with ExitStack() as stack:
+        for module, name in ((parsing, 'progress'), (versions, 'processing_view'),
+                             (snapshots, 'load_snapshot'), (snapshots, 'progress'),
+                             (structures, 'read_artifact'), (sourceqa, 'progress'),
+                             (store, 'current_for_run')):
+            stack.enter_context(patch.object(module, name, side_effect=AssertionError('heavy list path: ' + name)))
+        response = test.client().get('/api/v1/patient-records/versions?status=active&limit=200')
+    test.assertEqual(response.status_code, 200, response.text)
+    return next(v for v in response.json()['data']['items'] if v['version_id'] == version_id)
+
+
 class PausedPdfFactsTests(pdf_tests.FactStorageTests):
+    def test_list_paused_directory_running_then_complete_without_heavy_progress(self):
+        with paused():
+            v, run, sid = self.create()
+            with self.connection() as conn:
+                conn.execute("UPDATE patient_record_structures SET status='running' WHERE structure_id=%s", (sid,))
+            processing = light_list_item(self, v)['processing']
+            self.assertEqual(processing['directory']['status'], 'running')
+            self.assertEqual(processing['classification'], {'status': 'paused', 'has_published': False, 'run_ready': False})
+            with self.connection() as conn:
+                conn.execute("UPDATE patient_record_structures SET status='pending' WHERE structure_id=%s", (sid,))
+            self.assertEqual(self.drain(sid)['status'], 'complete')
+            self.assertTrue(light_list_item(self, v)['processing']['classification']['run_ready'])
+            self.assertEqual(self.classification(v), ('paused', False, True))
+
+    def test_list_enabled_unpublished_and_published_facts_keep_current_structure_binding(self):
+        v, run, gid = self.create_facts()
+        self.assertFalse(light_list_item(self, v)['processing']['classification']['run_ready'])
+        self.assertEqual(self.drain_facts(gid)['status'], 'published')
+        classification = light_list_item(self, v)['processing']['classification']
+        self.assertEqual(classification, {'status': 'published', 'has_published': True, 'run_ready': True})
+        self.assertEqual(self.classification(v), ('published', True, True))
+        with self.connection() as conn:
+            conn.execute("UPDATE patient_record_structures SET status='failed' WHERE version_id=%s", (v,))
+        self.assertFalse(light_list_item(self, v)['processing']['classification']['run_ready'])
+
     def generations(self, v):
         with self.connection() as conn:
             return conn.execute('SELECT * FROM encounter_fact_generations WHERE version_id=%s', (v,)).fetchall()
@@ -82,6 +124,19 @@ class PausedPdfFactsTests(pdf_tests.FactStorageTests):
 
 
 class PausedHisFactsTests(his_tests.HisFactsPGTests):
+    def test_list_snapshot_readiness_without_loading_snapshot_and_missing_original_is_not_ready(self):
+        with paused():
+            _, version, gid = self.create(detail('m'))
+            self.assertIsNone(gid)
+            with self.connection() as conn:
+                self.assertTrue(store.run_ready(conn, version, store.parsing.bound_run(conn, version)))
+            self.assertTrue(light_list_item(self, version['version_id'])['processing']['classification']['run_ready'])
+            with patch('app.core.storage.require_local_path', return_value=Path('/tmp/absent-synthetic-record-original.json')):
+                self.assertFalse(light_list_item(self, version['version_id'])['processing']['classification']['run_ready'])
+            with self.connection() as conn:
+                conn.execute("UPDATE document_parse_runs SET parse_status='running' WHERE parse_run_id=%s", (version['parse_run_id'],))
+            self.assertFalse(light_list_item(self, version['version_id'])['processing']['classification']['run_ready'])
+
     def v2(self, *rows):
         source = self.seed(empty=True)
         with self.connection() as c:

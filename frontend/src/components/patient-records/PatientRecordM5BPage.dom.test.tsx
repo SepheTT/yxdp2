@@ -215,11 +215,11 @@ test("record detail blocks unready runs and unlocks after published facts", asyn
   const { render, screen, waitFor, act, cleanup } = await import("@testing-library/react");
   const { default: Page } = await import("../../app/(reviewer)/patient-records/[encounterId]/page");
   render(<Page />);
-  await waitFor(() => assert.ok(screen.getByText("病历分类信息还在整理，完成后再运行")));
+  await waitFor(() => assert.ok(screen.getByText("病历还在整理，完成后可运行")));
   assert.equal((screen.getByRole("button", {name:"运行能力"}) as HTMLButtonElement).disabled, true);
   versionList[0] = {...versionList[0], processing: {classification:{status:"published",has_published:true}}};
   await act(async () => progressUpdate?.({updated_at:"new",document_structure:{status:"complete"},facts:{status:"published"}}));
   await waitFor(() => assert.equal((screen.getByRole("button", {name:"运行能力"}) as HTMLButtonElement).disabled, false));
-  assert.equal(screen.queryByText("病历分类信息还在整理，完成后再运行"), null);
+  assert.equal(screen.queryByText("病历还在整理，完成后可运行"), null);
   cleanup();
 });

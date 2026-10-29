@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { BATCH_OBJECT_MAX, listRunnableEncounters, type EncounterRunFilters, type PatientRecordEncounter } from "@/lib/api";
-import { encounterLocationDisplay, encounterLocationValues, patientRecordDisplay } from "@/lib/patient-records";
+import { encounterLocationDisplay, encounterLocationValues, patientRecordDisplay, patientRecordNotReadyReason } from "@/lib/patient-records";
 import { encounterDate } from "@/lib/encounter-date";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { localTime } from "@/lib/local-time";
@@ -34,6 +34,7 @@ export function RecordPicker({ open, onOpenChange, skillId, value, onConfirm, ma
   const [page, setPage] = useState(0);
   const [items, setItems] = useState<PatientRecordEncounter[]>([]);
   const [locations, setLocations] = useState<string[]>([]);
+  const [organizingCount, setOrganizingCount] = useState(0);
   const [counts, setCounts] = useState({ total: 0, selectable: 0, returned: 0 });
   const [loading, setLoading] = useState(false);
   const [selecting, setSelecting] = useState(false);
@@ -45,11 +46,13 @@ export function RecordPicker({ open, onOpenChange, skillId, value, onConfirm, ma
   useEffect(() => {
     if (!open) return;
     let live = true;
+    setOrganizingCount(0);
     void (async () => {
       const values = new Set<string>();
       let offset = 0;
       while (live) {
         const result = await listRunnableEncounters({}, { limit: 200, offset });
+        if (live) setOrganizingCount(result.total - result.selectable_count);
         result.items.forEach(row => ["hospital", "source"].forEach(field => encounterLocationValues(row, field as "hospital" | "source").forEach(v => values.add(v))));
         offset += result.items.length;
         if (!result.items.length || offset >= result.total) break;
@@ -129,13 +132,15 @@ export function RecordPicker({ open, onOpenChange, skillId, value, onConfirm, ma
       {period === "custom" ? <><Input className="w-auto" type="date" aria-label="就诊开始日期" value={from} onChange={e => changeFilter(() => setFrom(e.target.value))} /><span>至</span><Input className="w-auto" type="date" aria-label="就诊结束日期" value={to} onChange={e => changeFilter(() => setTo(e.target.value))} /></> : null}
     </div>
     {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
+    {ready && !loading && !q.trim() && !location && period === "all" && !ran && organizingCount > 0
+      ? <p role="status" className="text-sm text-muted-foreground">另有 {organizingCount} 份病历尚未就绪，准备完成后才能选</p> : null}
     <div className="overflow-x-auto rounded-md border" aria-busy={loading}><table className="w-full text-left text-sm"><thead className="bg-muted"><tr>
       <th className="p-3"><input type="checkbox" aria-label="全选本页" disabled={loading || selecting || !selectable.length} checked={selectable.length > 0 && selectable.every(row => selectedIds.has(row.encounter_id))} onChange={e => toggle(selectable, e.target.checked)} /></th>
       {["病历", "病案号", "医院 / 来源", "就诊时间", "这个能力"].map(label => <th key={label} className="p-3 font-medium">{label}</th>)}</tr></thead>
       <tbody>{!loading && items.map(row => {
         const runnable = Boolean(selectedRecord(row)); const title = patientRecordDisplay(row).title; const latest = row.latest_skill_run;
-        return <tr key={row.encounter_id} className={`border-t ${runnable ? "" : "text-muted-foreground"}`}><td className="p-3"><input type="checkbox" aria-label={runnable ? `选择${title}` : `${title} 还在整理，暂不能选`} disabled={!runnable || selecting} checked={selectedIds.has(row.encounter_id)} onChange={e => toggle([row], e.target.checked)} /></td>
-          <td className="p-3">{title}</td><td className="p-3">{row.identifier_summary.find(v => v.identifier_type === "medical_record_no")?.raw_value || "—"}</td><td className="p-3">{encounterLocationDisplay(row) || "—"}</td><td className="p-3">{encounterDate(row.encounter_time) || "—"}</td><td className="p-3">{!runnable ? "病历还在整理，暂不能运行" : latest ? `这个能力最近一次：${localTime(latest.created_at)} · ${latest.conclusion || ({failed:"失败",cancelled:"已取消",running:"运行中",queued:"排队中"}[latest.status] || "暂无结论")}` : "没跑过"}</td></tr>;
+        return <tr key={row.encounter_id} className={`border-t ${runnable ? "" : "text-muted-foreground"}`}><td className="p-3"><input type="checkbox" aria-label={runnable ? `选择${title}` : `${title} ${patientRecordNotReadyReason()}`} disabled={!runnable || selecting} checked={selectedIds.has(row.encounter_id)} onChange={e => toggle([row], e.target.checked)} /></td>
+          <td className="p-3">{title}</td><td className="p-3">{row.identifier_summary.find(v => v.identifier_type === "medical_record_no")?.raw_value || "—"}</td><td className="p-3">{encounterLocationDisplay(row) || "—"}</td><td className="p-3">{encounterDate(row.encounter_time) || "—"}</td><td className="p-3">{!runnable ? patientRecordNotReadyReason() : latest ? `这个能力最近一次：${localTime(latest.created_at)} · ${latest.conclusion || ({failed:"失败",cancelled:"已取消",running:"运行中",queued:"排队中"}[latest.status] || "暂无结论")}` : "没跑过"}</td></tr>;
       })}</tbody></table>{loading ? <p role="status" className="p-4">正在加载病历…</p> : !items.length ? <p className="p-4 text-sm">没有符合条件的病历</p> : null}</div>
     <div className="flex items-center justify-between text-sm text-muted-foreground"><span>共 {counts.total} 份 · 第 {page + 1} / {Math.max(1, Math.ceil(counts.total / PAGE_SIZE))} 页</span><div className="flex gap-2"><Button variant="outline" disabled={page === 0 || loading || selecting} onClick={() => setPage(p => p - 1)}>上一页</Button><Button variant="outline" disabled={(page + 1) * PAGE_SIZE >= counts.total || loading || selecting} onClick={() => setPage(p => p + 1)}>下一页</Button></div></div>
     <Button className="justify-start px-0" variant="link" disabled={loading || selecting || !counts.selectable} onClick={() => void selectAll()}>把筛选出来的 {counts.total} 份全部选上</Button>

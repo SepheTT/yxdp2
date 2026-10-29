@@ -3,10 +3,10 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { BATCH_OBJECT_MAX, listSkills, type SkillItem } from '@/lib/api';
-import { PATIENT_RECORD_FACTS_NOT_READY } from "@/lib/patient-records";
+import { patientRecordNotReadyReason } from "@/lib/patient-records";
 import type { BatchResource } from '@/components/skill-run/batch-check-types';
 
-export function BatchRecordLaunch({ resources, disabled = false }: { resources: BatchResource[]; disabled?: boolean }) {
+export function BatchRecordLaunch({ resources, disabled = false, unavailableReason }: { resources: BatchResource[]; disabled?: boolean; unavailableReason?: string }) {
   const router = useRouter();
   const [skills, setSkills] = useState<SkillItem[]>([]);
   const [skillId, setSkillId] = useState('');
@@ -33,7 +33,7 @@ export function BatchRecordLaunch({ resources, disabled = false }: { resources: 
         <option value="">选择已发布的检查能力</option>
         {skills.map((s) => <option key={s.skill_id} value={s.skill_id}>{s.skill_name} · {s.runnable_version_number ? `第 ${s.runnable_version_number} 版` : "已发布"}</option>)}
       </select><Button disabled={disabled || !skillId || !resources.length || resources.length > BATCH_OBJECT_MAX} onClick={launch}>批量检查</Button></div>
-    {disabled ? <p role="status">{PATIENT_RECORD_FACTS_NOT_READY}</p> : null}
+    {disabled ? <p role="status">{unavailableReason || patientRecordNotReadyReason()}</p> : null}
     {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
   </div>;
 }
