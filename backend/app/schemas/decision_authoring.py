@@ -14,6 +14,11 @@ class RevisionRequest(Closed):
     expected_revision: int = Field(ge=0, strict=True)
 
 
+class IdentifyRequest(RevisionRequest):
+    # The author's own answer: this skill needs no rule table (judged as described).
+    not_needed: bool = False
+
+
 class IdentifyOutput(Closed):
     has_fixed_rules: bool = Field(strict=True)
     reason: str = Field(min_length=1, max_length=500)

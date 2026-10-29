@@ -148,8 +148,15 @@ def _call(conn, model, context, *, user_id, task, llm_client=None, known_nodes=(
                            llm_client=CheckedClient(), error_formatter=format_error, format_attempts=3 if task in ('part', 'outline') else 2)
 
 
-def identify(conn, *, form_draft_id, expected_revision, user_id, is_admin=False, llm_client=None):
+def identify(conn, *, form_draft_id, expected_revision, user_id, is_admin=False, llm_client=None, not_needed=False):
     row, form = current(conn, form_draft_id, user_id, expected_revision)
+    if not_needed:
+        # Bound to this revision: editing the description identifies again and drops the choice.
+        result = dict(status='done', revision=expected_revision, has_fixed_rules=False, author_declined=True,
+                      reason='你选择了不用规则表，按描述判断。', source_file_ids=[])
+        result['assist'] = remember(conn, form_draft_id=form_draft_id, user_id=user_id, revision=expected_revision,
+                                    key='decision_identification', value=result)
+        return result
     available = [{'file_id': a.file_id, 'source': 'attachment'} for a in form.assets if a.role in DOCUMENT_ROLES]
     available += [{'file_id': f, 'source': 'library'} for f in form.basis_file_ids]
     named = assistant.match_documents(conn, re.findall(r'《([^》]+)》', assistant.assemble_body(form)),

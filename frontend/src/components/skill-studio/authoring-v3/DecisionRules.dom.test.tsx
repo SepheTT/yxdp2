@@ -102,6 +102,17 @@ test('step ② lets the author choose a standard and drafts only after a choice'
   await waitFor(()=>assert.ok(calls.some(c=>c.name==='loaded')));
   assert.equal(calls.find(c=>c.name==='draft')?.args[2].text,'70分及以上通过');
 });
+test('step ② lets the author declare no rule table is needed, bound to this revision',async()=>{
+  saved=draft();const value=clone(saved);delete (value.form as AbilityAuthoringFormInput).decision;let assist:any=null;
+  const view=render(<DecisionSource draft={value} form={value.form} assist={{decision_identification:{status:'done',revision:1,has_fixed_rules:true,reason:'结论三选一'}}} dirty={false} disabled={false} names={{}} onAssist={(a:any)=>{assist=a;}} onSaved={async()=>{}} onNext={()=>{}}/>);
+  fireEvent.click(screen.getByRole('button',{name:'这个技能不需要规则表（按我的描述判断）'}));
+  await waitFor(()=>assert.ok(assist));
+  const call=calls.find(c=>c.name==='identify');assert.deepEqual(call?.args,['d',1,true]);
+  view.rerender(<DecisionSource draft={value} form={value.form} assist={{decision_identification:{status:'done',revision:1,has_fixed_rules:false,author_declined:true,reason:'你选择了不用规则表，按描述判断。'}}} dirty={false} disabled={false} names={{}} onAssist={()=>{}} onSaved={async()=>{}} onNext={()=>{}}/>);
+  assert.ok(screen.getByText('你选择了不用规则表，按描述判断。'));assert.equal(screen.queryByText('评分标准从哪里来？'),null);
+  calls=[];fireEvent.click(screen.getByRole('button',{name:'请助手重新识别'}));
+  await waitFor(()=>assert.ok(calls.some(c=>c.name==='identify')));assert.deepEqual(calls.find(c=>c.name==='identify')?.args,['d',1,false]);
+});
 test('saved rules can choose a new source, cancel replacement, then explicitly redraft',async()=>{
   saved=draft();const value=clone(saved);
   render(<DecisionSource draft={value} form={value.form} assist={{}} dirty={false} disabled={false} names={{}} onAssist={()=>{}} onSaved={async()=>record('loaded',[])} onNext={()=>record('next',[])}/>);

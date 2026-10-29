@@ -4016,7 +4016,7 @@ export type DecisionQuestion = { id: string; topic?: string | null; related_rule
   options: string[]; status: 'open' | 'answered' | 'skipped'; answer?: string | null };
 export type DecisionIssue = { code: string; id: string; path: string; message: string; row_ids?: string[]; witness?: Record<string, unknown> };
 export type DecisionValidation = { valid: boolean; errors: DecisionIssue[]; hints: DecisionIssue[] };
-export type DecisionIdentification = { status: 'done' | 'failed'; revision: number; has_fixed_rules?: boolean; reason?: string;
+export type DecisionIdentification = { status: 'done' | 'failed'; revision: number; has_fixed_rules?: boolean; author_declined?: boolean; reason?: string;
   message?: string; source_file_ids?: string[]; sources?: { file_id: string; source: 'attachment' | 'library'; name?: string }[]; assist?: AuthoringAssist };
 export type DecisionDraftProgress = { status: 'running' | 'done' | 'failed'; revision: number; started_at?: string; request_id?: string;
   updated_at?: string; saved_at?: string | null; stage?: 'outline' | 'parts'; done?: number; total?: number; current_part?: string; current_index?: number;
@@ -4028,8 +4028,8 @@ export type DecisionFact = { status: 'value' | 'absent' | 'incomplete' | 'unread
 export type DecisionCalculation = { conclusion: { id: string; label: string; reasons: string[] }; explanation: string;
   scores: { label: string; value: number | null | unknown[] }[] };
 export type DecisionPublishGate = { ready: boolean; items: { code: string; passed: boolean; message: string; blocking?: boolean }[]; mismatched_example_ids?: string[] };
-export function identifyDecisionRules(id: string, revision: number): Promise<DecisionIdentification> {
-  return requestJson(formPath(id, 'decision/identify'), { method: 'POST', body: JSON.stringify({ expected_revision: revision }) });
+export function identifyDecisionRules(id: string, revision: number, notNeeded = false): Promise<DecisionIdentification> {
+  return requestJson(formPath(id, 'decision/identify'), { method: 'POST', body: JSON.stringify({ expected_revision: revision, ...(notNeeded ? { not_needed: true } : {}) }) });
 }
 export function draftDecisionRules(id: string, revision: number, source: { source: 'attachment' | 'library' | 'text'; file_ids?: string[]; text?: string; retry_failed?: boolean }): Promise<{ status: 'done' | 'running' | 'failed'; draft?: AuthoringFormDraft; message?: string }> {
   return requestJson(formPath(id, 'decision/draft'), { method: 'POST', body: JSON.stringify({ expected_revision: revision, ...source }) });
