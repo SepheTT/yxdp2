@@ -1793,7 +1793,7 @@ def _hydrate_structural_refs(conn: Any, candidates: list[dict[str, Any]]) -> Non
             continue
         if parse_run_id not in loaded_by_parse:
             try:
-                loaded_by_parse[parse_run_id] = load_document_ir_view(conn, parse_run_id)
+                loaded_by_parse[parse_run_id] = load_document_ir_view(conn, parse_run_id, shared=True)
             except DocumentIrRepositoryError:
                 loaded_by_parse[parse_run_id] = None
         loaded = loaded_by_parse[parse_run_id]
@@ -1840,7 +1840,12 @@ def _hydrate_structural_refs(conn: Any, candidates: list[dict[str, Any]]) -> Non
             continue
         if unit_kind == "table_row":
             unit_id = str(structural_ref.get("table_id") or "")
-            row_ir = table_row_context_view(ir, structural_ref)
+            # The shared view memoises its continuation view per evidence kind.
+            context_views = loaded.setdefault("table_row_context_views", {})
+            view_kind = str(structural_ref.get("serialized_evidence_kind") or "")
+            if view_kind not in context_views:
+                context_views[view_kind] = table_row_context_view(ir, structural_ref)
+            row_ir = context_views[view_kind]
             table = next(
                 (value for value in row_ir.get("tables") or [] if str(value.get("table_id") or "") == unit_id),
                 None,

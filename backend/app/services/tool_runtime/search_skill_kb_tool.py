@@ -503,7 +503,7 @@ def _table_titles(conn: Any, hits: list[dict[str, Any]]) -> dict[str, str]:
     captions: dict[tuple[str, str, str], str] = {}
     for doc_id, parse_run_id in {(d, p) for d, p, _t in wanted.values()}:
         try:
-            loaded = load_document_ir_view(conn, parse_run_id)
+            loaded = load_document_ir_view(conn, parse_run_id, shared=True)
         except Exception:  # noqa: BLE001 - optional locator label
             continue
         if not doc_id or str(loaded.get("source_document_id") or "") != doc_id:

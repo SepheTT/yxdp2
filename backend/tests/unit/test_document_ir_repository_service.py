@@ -148,6 +148,58 @@ class TestDocumentIrRepositoryService(unittest.TestCase):
 
         self.assertEqual(loaded["document_ir"], document_ir)
 
+    def test_shared_ir_view_is_reused_until_file_or_identity_changes(self) -> None:
+        import os
+        from app.services import document_ir_repository_service as repo
+
+        document_ir = {"schema_version": "document_ir/v3", "ir_hash": "base-ir"}
+        with tempfile.TemporaryDirectory() as temp_dir, patch.dict(
+            "os.environ", {"DOCUMENT_IR_STORAGE_ROOT": temp_dir}
+        ), patch.object(repo, "_SHARED_VIEWS", repo.OrderedDict()), patch.object(repo, "_shared_view_bytes", 0):
+            paths = repo.persist_document_ir(source_document_id="doc-1", parse_run_id="run-1",
+                projection_write_token="token-1", manifest={}, source_packet={},
+                document_ir=document_ir, raw_ocr_payload={})["artifact_paths"]
+            row = {"parse_run_id": "run-1", "source_document_id": "doc-1", "document_ir_hash": "base-ir",
+                   "artifact_paths_json": json.dumps(paths)}
+            ir_path = Path(paths["files"][repo.DOCUMENT_IR_FILE])
+            with patch.object(repo, "fetch_one", return_value=row), \
+                    patch.object(repo, "_read_json", wraps=repo._read_json) as read:
+                first = repo.load_document_ir_view(object(), "run-1", shared=True)
+                self.assertIs(repo.load_document_ir_view(object(), "run-1", shared=True), first)
+                self.assertIsNot(repo.load_document_ir_view(object(), "run-1"), first)
+                self.assertEqual(read.call_count, 2)
+                # A rewritten file is re-verified, so tampering still fails closed.
+                ir_path.write_text(json.dumps({**document_ir, "extra": 1}), encoding="utf-8")
+                os.utime(ir_path, ns=(1, 1))
+                with self.assertRaisesRegex(repo.DocumentIrRepositoryError, "artifact_hash_mismatch"):
+                    repo.load_document_ir_view(object(), "run-1", shared=True)
+            with patch.object(repo, "fetch_one", return_value={**row, "document_ir_hash": "other-ir"}):
+                with self.assertRaisesRegex(repo.DocumentIrRepositoryError, "artifact_hash_mismatch"):
+                    repo.load_document_ir_view(object(), "run-1", shared=True)
+
+    def test_shared_ir_cache_evicts_oldest_over_budget(self) -> None:
+        from app.services import document_ir_repository_service as repo
+
+        with tempfile.TemporaryDirectory() as temp_dir, patch.dict(
+            "os.environ", {"DOCUMENT_IR_STORAGE_ROOT": temp_dir}
+        ), patch.object(repo, "_SHARED_VIEWS", repo.OrderedDict()), patch.object(repo, "_shared_view_bytes", 0):
+            rows = {}
+            for index in range(3):
+                run = f"run-{index}"
+                ir = {"schema_version": "document_ir/v3", "ir_hash": run, "pad": "x" * 100}
+                paths = repo.persist_document_ir(source_document_id="doc", parse_run_id=run,
+                    projection_write_token=run, manifest={}, source_packet={}, document_ir=ir,
+                    raw_ocr_payload={})["artifact_paths"]
+                rows[run] = {"parse_run_id": run, "source_document_id": "doc", "document_ir_hash": run,
+                             "artifact_paths_json": json.dumps(paths)}
+            size = Path(json.loads(rows["run-0"]["artifact_paths_json"])["files"][repo.DOCUMENT_IR_FILE]).stat().st_size
+            with patch.object(repo, "_SHARED_VIEWS_MAX_FILE_BYTES", size * 2), \
+                    patch.object(repo, "fetch_one", side_effect=lambda _c, _q, args: rows[args[0]]):
+                for run in rows:
+                    repo.load_document_ir_view(object(), run, shared=True)
+                self.assertEqual([key[0] for key in repo._SHARED_VIEWS], ["run-1", "run-2"])
+                self.assertLessEqual(repo._shared_view_bytes, size * 2)
+
 
 if __name__ == "__main__":
     unittest.main()
