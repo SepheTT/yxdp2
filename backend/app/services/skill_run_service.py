@@ -825,8 +825,9 @@ async def stream_skill_run(
         input_files=runtime_file_ids,
         options=options_payload,
     )
-    if encounter_input or (runtime_mode == "workflow" and resources):
-        inputs_snapshot["general_input"] = inputs
+    # Text rendering is for the model; host bindings need the original values
+    # on every entry point, including the saved-version Studio preview.
+    inputs_snapshot["general_input"] = inputs
     inputs_snapshot_json = json.dumps(inputs_snapshot, ensure_ascii=False)
 
     from app.services.encounter_skill_run_launch import freeze_run
@@ -897,6 +898,7 @@ async def stream_skill_run(
                             skill_id=skill_id,
                             version=version,
                             input_text=input_text,
+                            general_input=inputs,
                             user_id=user_id,
                             is_admin=is_admin,
                             safe_mode=safe_mode,

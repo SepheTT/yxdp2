@@ -212,12 +212,14 @@ class ToolLoopBudget:
             ACTIVE_TOOL_LOOP_BUDGET.reset(token)
 
     def finalize(self, messages, *, call_model, kwargs, reason, preserve_partial_output=False,
-                 submission_tools=None, submit_tool=None, preserve_submission_arguments=False):
+                 submission_tools=None, submit_tool=None, preserve_submission_arguments=False,
+                 submission_instruction=None, max_submission_rounds=2):
         if submission_tools:
             return self._finalize_submissions(messages, call_model=call_model, kwargs=kwargs,
                 reason=reason, tools=submission_tools, submit_tool=submit_tool,
                 preserve_partial_output=preserve_partial_output,
-                preserve_submission_arguments=preserve_submission_arguments)
+                preserve_submission_arguments=preserve_submission_arguments,
+                instruction=submission_instruction, max_rounds=max_submission_rounds)
         """Never send oversized input or execute a tool during finalization."""
         if self.message_compactor is not None:
             self.message_compactor(messages, [], kwargs, force=True)
@@ -294,7 +296,8 @@ class ToolLoopBudget:
             self.finalizing = False
 
     def _finalize_submissions(self, messages, *, call_model, kwargs, reason, tools, submit_tool,
-                              preserve_partial_output=False, preserve_submission_arguments=False):
+                              preserve_partial_output=False, preserve_submission_arguments=False,
+                              instruction=None, max_rounds=2):
         """Drain conclusions into the existing validator, within reserved budgets."""
         from fastapi import HTTPException
         from app.services.check_items_contract import ItemIdentityError
@@ -304,12 +307,12 @@ class ToolLoopBudget:
                      compressed_results=0, input_tokens_before=estimate_tokens(self.payload(messages, tools, kwargs)))
         final_kwargs = {**kwargs, 'max_tokens': self.output_limit(max(int(kwargs.get('max_tokens') or 0), self.final_output_tokens))}
         self.finalizing = True
-        content = '{"complete":true}'
+        content = '' if instruction else '{"complete":true}'
         try:
             if self.message_compactor is not None:
                 self.message_compactor(messages, tools, final_kwargs, force=True)
             final_messages = copy.deepcopy(messages)
-            final_messages.append(dict(role='system', content=(
+            final_messages.append(dict(role='system', content=instruction or (
                 f'[宿主仅提交收尾] 已停止读取（{reason}）。最多两轮，仅开放append_table_rows。'
                 '请立即提交此前实际读到且能下结论的项/行；重复历史可能压缩，宿主保留完整交付记录。'
                 '只能引用此前实际交付的逐字原文，不能据回执猜测。不得继续读取。'
@@ -318,7 +321,8 @@ class ToolLoopBudget:
             # Unsent results must retain exact prefixes, never become receipts
             # that claim prior delivery. The transport observer grants only the
             # prefix actually sent in this reserved request.
-            for round_index in range(2):
+            allowed_tools = {tool['function']['name'] for tool in tools}
+            for round_index in range(max_rounds):
                 # Leave room for a rejected call and its actionable receipt in
                 # round two, without changing the request/time/attempt ceilings.
                 target = self.max_input - min(self.final_output_tokens + 1024, self.max_input // 4)
@@ -356,18 +360,18 @@ class ToolLoopBudget:
                 final_messages.append(dict(role='assistant', content=response.get('content'), tool_calls=calls))
                 rejected = False
                 for call, args in zip(calls, response['parsed_tool_args']):
-                    if call['function']['name'] != 'append_table_rows':
+                    if call['function']['name'] not in allowed_tools:
                         payload = dict(ok=False, error='submit_only_finalize', notice='仅允许提交，禁止读取。')
                     else:
                         payload = submit_tool(args)
                         audit['submitted_batches'] += int(bool(payload.get('ok')))
                         rejected = rejected or not payload.get('ok') or bool(payload.get('rejected_rows')) or bool(payload.get('correction_rows'))
-                        if payload.get('ok') and not preserve_submission_arguments:
+                        if payload.get('ok') and call['function']['name'] == 'append_table_rows' and not preserve_submission_arguments:
                             call['function']['arguments'] = json.dumps(dict(start_row=args['start_row'],
                                 columns=args['columns'], rows=[], saved_rows=payload['saved_rows']))
                     final_messages.append(dict(role='tool', tool_call_id=call['id'],
                         content=json.dumps(payload, ensure_ascii=False)))
-                if rejected and round_index == 0:
+                if rejected and round_index + 1 < max_rounds:
                     audit['correction_offered'] = True
                     final_messages.append(dict(role='system', content=(
                         '[宿主提交纠正] 提交合同拒绝了上批全部或部分项。仅剩一次收尾机会；'
