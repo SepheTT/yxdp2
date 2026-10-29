@@ -133,7 +133,8 @@ class DecisionRuntimeTests(TestCase):
     def test_prepared_returned_and_foreign_windows_do_not_count_as_sent_material(self):
         from app.services.knowledge_source_projection_service import HostReceiptRegistry
         registry = HostReceiptRegistry(request_id='run', run_id='run', scope='skill_kb')
-        registry.prepare_window('r', start=10, end=16, text='abcdef', source=dict(origin_run_id='run'))
+        registry.prepare_window('r', start=10, end=16, text='abcdef', source=dict(origin_run_id='run',
+            source_role='reference', runtime_owner='tool_runtime', channel='read_skill_kb_section'))
         self.session.dispatch = SimpleNamespace(knowledge_receipt_registry=registry)
         self.assertFalse(self.session.source_valid(dict(source_ref='r')))
         registry.return_window('r'); registry.send_window('r', 10, 'abc')

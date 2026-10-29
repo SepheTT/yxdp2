@@ -2457,7 +2457,7 @@ def _append_decision_fact_prompt(prompt, *, dispatch_ctx, patient_report_bound):
         '不要自行查找或解读评分规则，不要计算分数、定级或下结论；规则计算由系统完成。'
         '找不到资料时按各项说明提交缺失状态：absent=确认没有，incomplete=没有查完或资料不足，'
         'unreadable=看不清，conflict=相互矛盾；不得把没找到猜成否。'
-        '有值使用status=value；value与sources按工具字段说明填写。'
+        '有值使用status=value；no_data不是合法状态，选项编号写入value。value与sources按工具字段说明填写。'
         + ('病历事实使用读取工具返回的source_ref。\n' if patient_report_bound else
            '当前输入正文source_ref=run_input；上传文件使用decision_source_ref；资料和病历使用工具返回的source_ref。\n') +
         '需提交的事实项（编号 | 名称 | 采集说明）：\n' + '\n'.join(lines))
@@ -4376,6 +4376,10 @@ def run_tool_runtime_agent(
                     return result
                 llm_kwargs['max_tokens'] = max(int(llm_kwargs.get('max_tokens') or 0), loop_budget.final_output_tokens)
 
+            decision_session = getattr(dispatch_ctx, 'decision_session', None)
+            if decision_session is not None and record_input is None and table_rows is None:
+                decision_session.bind_delivery(loop_budget, trace_steps)
+
             table_original_message = None
             if table_items:
                 from app.services.check_items_contract import table_host_input, bind_table_input, item_prompt
@@ -5979,6 +5983,8 @@ def run_tool_runtime_agent(
                         table_rows.returned(tool_name, tool_payload, tool_args)
                     if record_input is not None:
                         record_input.returned(tool_name, tool_payload, tool_args)
+                    if decision_session is not None and decision_session.delivery is not None:
+                        decision_session.delivery.returned(tool_name, tool_payload, tool_args)
                     messages.append(
                         {
                             "role": "tool",
