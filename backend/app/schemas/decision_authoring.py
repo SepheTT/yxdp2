@@ -94,6 +94,7 @@ class ChangeRequest(RevisionRequest):
 class ChangeOutput(RuleOutput):
     # Return only the selected node; the host retains all other rules.
     node: Union[Input, Calculation, Check, Manual, Conclusion, SelectRow, ConclusionRow]
+    remove_manual: list[str] = Field(default_factory=list)
 
 
 class AnswerRequest(RevisionRequest):

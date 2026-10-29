@@ -35,6 +35,8 @@ export function conditionText(c: Condition | undefined, rules: DecisionRules): s
   const ref = 'ref' in c.left ? ruleIndex(rules)[c.left.ref] : undefined;
   if (ref?.type!=='choice' && 'literal' in c.right && typeof c.right.literal === 'boolean' && ['eq', 'ne'].includes(c.op)) {
     const yes = c.op === 'eq' ? c.right.literal : !c.right.literal;
+    // "临床是否有替代药" reads naturally only as a question with an answer.
+    if (/是否/.test(left.replace(/^是否/, ''))) return `${left}：${yes ? '是' : '否'}`;
     const label=left.replace(/^是否/, '');
     return yes ? label : /^有/.test(label) ? `不存在“${label}”的情况` : `没有${label}`;
   }
@@ -84,7 +86,8 @@ export function calculationText(n: RuleNode, rules: DecisionRules): string {
   return `从 ${n.init || 0} ${unitText(n.unit)}开始，${terms.join('，')}${n.max != null ? `；${/扣/.test(n.label) ? '每类最多扣' : '最高得'} ${n.max} ${unitText(n.unit)}` : ''}${n.min != null ? `；最低 ${n.min} ${unitText(n.unit)}` : ''}`;
 
 }
-function simpleSumMaximum(n:RuleNode,rules:DecisionRules):number | undefined {
+export function simpleSumMaximum(n:RuleNode,rules:DecisionRules):number | undefined {
+  if(n.op!=='sum' || (n.init ?? 0)!==0 || !n.terms?.every(t=>(t.weight ?? 1)===1))return;
   const index=ruleIndex(rules), seen=new Set<string>();
   let total=0;
   for(const t of n.terms || []) {

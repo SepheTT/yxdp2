@@ -561,3 +561,69 @@ test('direct editing immediately clears that chapter and saving leaves unchanged
   assert.equal((screen.getByLabelText('评分资料：我已对照原文核对这一章') as HTMLInputElement).checked,true);
   assert.equal((screen.getByLabelText('最后怎样给建议：我已对照原文核对这一章') as HTMLInputElement).checked,false);
 });
+
+test('unchanged answer proposal stays pending until explicit acceptance and keeps the original rules',async()=>{
+  saved=draft();const original=clone((saved.form as AbilityAuthoringFormInput).decision!);
+  const proposal=await fakeApi.proposeDecisionChange('d',1,'score','确认现有规则');
+  saved.assist={decision_proposal:{...proposal,question_id:'missing_score',unchanged:true,decision:original,
+    before:['找不到总分时：待人工判断'],after:['找不到总分时：待人工判断']}};
+  function Review(){const [value,setValue]=useState(saved);return <RulesView draft={value} disabled={false} dirty={false} shapeConfirmed onSaved={async(v:AuthoringFormDraft)=>{saved=v;setValue(v);}} onNext={()=>{}}/>;}
+  render(<Review/>);
+  const region=await screen.findByRole('region',{name:'助手建议这样改'});
+  assert.ok(within(region).getByText('助手认为现有规则已经符合你的回答，请核对：'));
+  assert.ok(within(region).getByText('找不到总分时：待人工判断'));
+  assert.equal(within(region).queryByText('原来'),null);assert.equal(within(region).queryByText('其他 1 行未变'),null);
+  assert.equal((saved.form as AbilityAuthoringFormInput).questions![0].status,'open');
+  assert.equal(calls.filter(c=>c.name==='save').length,0);
+  fireEvent.click(within(region).getByRole('button',{name:'对，就是这样'}));
+  await waitFor(()=>assert.equal((saved.form as AbilityAuthoringFormInput).questions![0].status,'answered'));
+  assert.equal((saved.form as AbilityAuthoringFormInput).questions![0].answer,'确认现有规则');
+  assert.deepEqual((saved.form as AbilityAuthoringFormInput).decision,original);
+  assert.equal(screen.queryByRole('region',{name:'助手建议这样改'}),null);
+});
+
+test('rejecting an unchanged answer cancels the stored proposal and keeps the question open after remount',async()=>{
+  saved=draft();const original=clone((saved.form as AbilityAuthoringFormInput).decision!);
+  saved.assist={decision_proposal:{...await fakeApi.proposeDecisionChange('d',1,'score','确认现有规则'),
+    question_id:'missing_score',unchanged:true,decision:original,before:['资料不足时待人工判断'],after:['资料不足时待人工判断']}};
+  function Review(){const [value,setValue]=useState(saved);return <RulesView draft={value} disabled={false} dirty={false} shapeConfirmed onSaved={async(v:AuthoringFormDraft)=>{saved=v;setValue(v);}} onNext={()=>{}}/>;}
+  const view=render(<Review/>);await screen.findByRole('region',{name:'助手建议这样改'});
+  fireEvent.click(screen.getByRole('button',{name:'不对，取消'}));
+  await waitFor(()=>assert.equal(!!screen.queryByRole('region',{name:'助手建议这样改'}),false));
+  assert.equal((saved.form as AbilityAuthoringFormInput).questions![0].status,'open');assert.equal(saved.revision,1);
+  assert.deepEqual((saved.form as AbilityAuthoringFormInput).decision,original);
+  assert.equal(calls.filter(c=>c.name==='save').length,0);assert.equal(calls.filter(c=>c.name==='cancel-proposal').length,1);
+  view.unmount();render(<Review/>);assert.equal(screen.queryByRole('region',{name:'助手建议这样改'}),null);
+  assert.ok(screen.getByText('还有 1 处需要确认，确认完才能去试跑'));
+});
+
+test('chapter maximum hint reuses known item maxima and does not guess when a branch refers to another score',()=>{
+  const value=draft(false),r=(value.form as AbilityAuthoringFormInput).decision!;
+  r.inputs.push({id:'choice',label:'项目一',type:'choice',group:'有效性',options:[{id:'a',label:'高档',value:3},{id:'b',label:'低档',value:0}]});
+  r.calculations=[{id:'item',label:'项目二',group:'有效性',op:'select',mode:'disjoint',rows:[
+    {id:'item_a',label:'高档',when:{op:'gte',left:{ref:'score'},right:{literal:70}},value:4},
+    {id:'item_b',label:'低档',when:{op:'lt',left:{ref:'score'},right:{literal:70}},value:0}]},
+    {id:'subtotal',label:'有效性小计',group:'有效性',op:'sum',terms:[{ref:'choice.value'},{ref:'item'}],max:5}];
+  const renderRules=()=>render(<RulesView draft={clone(value)} disabled={false} dirty={false} shapeConfirmed onSaved={async()=>{}} onNext={()=>{}}/>);
+  let view=renderRules();
+  assert.ok(within(screen.getByRole('region',{name:'有效性'})).getByText('本章各项满分合计 7 分，超过本章满分 5 分，可能有二选一的条目，请核对'));
+  view.unmount();r.calculations[1].max=8;view=renderRules();assert.equal(screen.queryByText(/本章各项满分合计/),null);
+  view.unmount();r.calculations[1].max=5;r.calculations[0].rows![0].value={ref:'score'};view=renderRules();
+  assert.equal(screen.queryByText(/本章各项满分合计/),null);assert.doesNotMatch(document.body.textContent || '',/NaN/);
+});
+
+test('removed manual placeholder appears only in the before column and is saved only on acceptance',async()=>{
+  saved=draft();const original=(saved.form as AbilityAuthoringFormInput).decision!;
+  original.manual=[{id:'global_manual_mid_range',label:'中间档临时转人工',when:{op:'lt',left:{ref:'score'},right:{literal:70}},reason:'待作者说明替代药口径'}];
+  const changed=clone(original);changed.manual=[];
+  saved.assist={decision_proposal:{status:'done',revision:1,target_id:'conclusion',question_id:'missing_score',instruction:'有替代药时不推荐',
+    decision:changed,before:['中间档临时转人工：待作者说明替代药口径'],after:['有替代药时不推荐'],affected_examples:null,validation:{valid:true,errors:[],hints:[]}}};
+  function Review(){const [value,setValue]=useState(saved);return <RulesView draft={value} disabled={false} dirty={false} shapeConfirmed onSaved={async(v:AuthoringFormDraft)=>{saved=v;setValue(v);}} onNext={()=>{}}/>;}
+  render(<Review/>);const region=await screen.findByRole('region',{name:'助手建议这样改'});
+  assert.match(within(region).getByText('原来').parentElement!.textContent || '',/中间档临时转人工/);
+  assert.doesNotMatch(within(region).getByText('改后').parentElement!.textContent || '',/中间档临时转人工/);
+  assert.equal(original.manual.length,1);assert.equal(calls.filter(c=>c.name==='save').length,0);
+  fireEvent.click(within(region).getByRole('button',{name:'确认修改'}));
+  await waitFor(()=>assert.equal((saved.form as AbilityAuthoringFormInput).decision!.manual.length,0));
+  assert.equal((saved.form as AbilityAuthoringFormInput).questions![0].answer,'有替代药时不推荐');
+});

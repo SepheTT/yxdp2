@@ -181,7 +181,7 @@ class DecisionAuthoringTests(unittest.TestCase):
             self.assertEqual(result['draft']['decision_hash'],saved['decision_hash'])
             self.assertNotIn('decision_proposal',result['draft']['assist'])
 
-    def test_unchanged_model_answer_is_saved_without_comparison(self):
+    def test_unchanged_model_answer_requires_confirmation_and_can_be_cancelled(self):
         saved=self.draft()['draft']
         q=DecisionQuestion(id='confirm',rule_id='score',question='核对输入',quote='',options=['确认医院总分','另行说明'])
         with self.connection() as conn:
@@ -190,12 +190,18 @@ class DecisionAuthoringTests(unittest.TestCase):
             result=service.answer(conn,form_draft_id=saved['form_draft_id'],expected_revision=2,
                 question_id='confirm',answer='确认医院总分',user_id=self.user,
                 llm_client=FakeClient(dict(node=saved['form']['decision']['inputs'][0])))
-            self.assertEqual(result['status'],'applied')
-            self.assertEqual(result['draft']['form']['questions'][0]['status'],'answered')
-            self.assertEqual(result['draft']['decision_hash'],saved['decision_hash'])
-            self.assertNotIn('decision_proposal',result['draft']['assist'])
+            self.assertEqual(result['status'],'done');self.assertTrue(result['unchanged'])
+            self.assertEqual(result['before'],result['after']);self.assertTrue(result['before'])
+            pending=forms.get_form(conn,form_draft_id=saved['form_draft_id'],user_id=self.user)
+            self.assertEqual(pending['revision'],2)
+            self.assertEqual(pending['form']['questions'][0]['status'],'open')
+            self.assertTrue(pending['assist']['decision_proposal']['unchanged'])
+            cancelled=service.cancel_proposal(conn,form_draft_id=saved['form_draft_id'],expected_revision=2,user_id=self.user)
+            self.assertEqual(cancelled['form']['questions'][0]['status'],'open')
+            self.assertEqual(cancelled['decision_hash'],saved['decision_hash'])
+            self.assertNotIn('decision_proposal',cancelled['assist'])
 
-    def test_answer_that_only_rewrites_basis_is_answered_and_keeps_provenance(self):
+    def test_answer_that_only_rewrites_basis_is_proposed_and_confirmed_without_rule_changes(self):
         # Real qwen3.8-27b: answering a boundary question replaced every row's quote with the answer text.
         saved=self.draft()['draft']
         q=DecisionQuestion(id='confirm',rule_id='score',question='核对输入',quote='',options=['确认医院总分','另行说明'])
@@ -205,8 +211,15 @@ class DecisionAuthoringTests(unittest.TestCase):
             node=deepcopy(saved['form']['decision']['inputs'][0]);node['basis']=dict(author_text='确认医院总分')
             result=service.answer(conn,form_draft_id=saved['form_draft_id'],expected_revision=2,
                 question_id='confirm',answer='确认医院总分',user_id=self.user,llm_client=FakeClient(dict(node=node)))
-            self.assertEqual(result['status'],'applied')
-            self.assertEqual(result['draft']['decision_hash'],saved['decision_hash'])
+            self.assertEqual(result['status'],'done');self.assertTrue(result['unchanged'])
+            self.assertEqual(result['decision'],saved['form']['decision'])
+            accepted=service.save(conn,form_draft_id=saved['form_draft_id'],expected_revision=2,
+                decision=Decision.model_validate(result['decision']),
+                questions=[q.model_copy(update=dict(status='answered',answer=result['instruction']))],user_id=self.user)
+            self.assertEqual(accepted['decision_hash'],saved['decision_hash'])
+            self.assertEqual(accepted['form']['questions'][0]['answer'],'确认医院总分')
+            self.assertEqual(accepted['form']['questions'][0]['status'],'answered')
+            self.assertNotIn('decision_proposal',accepted['assist'])
 
     def test_answer_changing_rules_cannot_rewrite_existing_basis(self):
         saved=self.draft()['draft']
@@ -375,6 +388,105 @@ class DecisionAuthoringTests(unittest.TestCase):
             self.assertIn('评分标准\t70分通过',text);self.assertNotIn('matrix_status',text)
 
 
+
+    def test_answer_splits_conclusion_rows_once_and_retires_scoped_manual_on_accept(self):
+        quote='60～70分区间，有替代药时给什么建议？'
+        answer='有替代药→不推荐/调出，无替代药→弱推荐/暂时保留'
+        created=self.create(notes=quote)
+        decision=rules()
+        decision['inputs'].append(dict(id='global_has_alternative',label='有替代药',instruction='确认有无替代药',
+            type='boolean',source='user_field',evidence='user_value',basis=dict(author_text=quote)))
+        decision['conclusion']['options'][0]['label']='弱推荐/暂时保留'
+        decision['conclusion']['options'][1]['label']='不推荐/调出'
+        mid=dict(all=[dict(op='gte',left=dict(ref='score'),right=dict(literal=60)),
+                      dict(op='lt',left=dict(ref='score'),right=dict(literal=70))])
+        decision['conclusion']['rows'][0]['when']['right']['literal']=60
+        decision['conclusion']['rows'].insert(1,dict(id='global_mid',label='60～70分',when=mid,result='yes',basis=dict(quote=STANDARD)))
+        decision['manual']=[dict(id='global_manual_mid_range',label='中间档临时转人工',when=mid,reason='待作者说明替代药口径',basis=dict(quote=STANDARD))]
+        question=DecisionQuestion(id='global_q_mid',rule_id='global_mid',related_rule_ids=['high','global_mid','global_manual_mid_range'],
+            question=quote,quote=quote,options=[answer,'另行说明'])
+        with self.connection() as conn:
+            saved=service.save(conn,form_draft_id=created['form_draft_id'],expected_revision=0,
+                decision=Decision.model_validate(decision),questions=[question],user_id=self.user)
+            changed=deepcopy(saved['form']['decision']['conclusion'])
+            changed['rows']=[r for r in changed['rows'] if r['id']!='global_mid']
+            for has_alternative,result in ((True,'no'),(False,'yes')):
+                changed['rows'].append(dict(id='global_mid_'+str(has_alternative),label='中间档按替代药判断',
+                    when=dict(all=[mid,dict(op='eq',left=dict(ref='global_has_alternative'),right=dict(literal=has_alternative))]),
+                    result=result,basis=dict(author_text=answer)))
+            client=FakeClient(dict(node=changed,remove_manual=['global_manual_mid_range']))
+            result=service.answer(conn,form_draft_id=created['form_draft_id'],expected_revision=1,
+                question_id=question.id,answer=answer,user_id=self.user,llm_client=client)
+            self.assertEqual(len(client.contexts),1)
+            context=client.contexts[0]
+            self.assertEqual(context['target_id'],'conclusion')
+            self.assertIn('问题：'+quote,context['author_change_request'])
+            self.assertIn('原文：'+quote,context['author_change_request'])
+            self.assertIn('作者回答：'+answer,context['author_change_request'])
+            self.assertEqual(result['instruction'],answer)
+            self.assertFalse(result['unchanged']);self.assertTrue(result['validation']['valid'],result['validation'])
+            self.assertTrue(any('中间档临时转人工' in line for line in result['before']))
+            self.assertFalse(any('中间档临时转人工' in line for line in result['after']))
+            pending=forms.get_form(conn,form_draft_id=created['form_draft_id'],user_id=self.user)
+            self.assertEqual(len(pending['form']['decision']['manual']),1)
+            self.assertEqual(pending['form']['questions'][0]['status'],'open')
+            for row in result['decision']['conclusion']['rows'][-2:]:
+                self.assertEqual(row['basis'],dict(author_text=answer))
+            accepted=service.save(conn,form_draft_id=created['form_draft_id'],expected_revision=1,
+                decision=Decision.model_validate(result['decision']),
+                questions=[question.model_copy(update=dict(status='answered',answer=answer))],user_id=self.user)
+            self.assertEqual(accepted['form']['decision']['manual'],[])
+            q=accepted['form']['questions'][0]
+            self.assertEqual(q['answer'],answer);self.assertEqual(q['status'],'answered')
+            self.assertEqual(q['rule_id'],'conclusion');self.assertEqual(q['related_rule_ids'],['high','conclusion'])
+            for has_alternative,expected in ((True,'no'),(False,'yes')):
+                execution=service.execute(accepted['form']['decision'],dict(score=dict(status='value',value=65,sources=[dict(quote='合成总分65')]),
+                    global_has_alternative=dict(status='value',value=has_alternative)))
+                self.assertEqual(execution['conclusion']['id'],expected)
+
+    def test_select_row_targets_map_to_parent_and_deduplicate_in_order(self):
+        decision=rules()
+        select=dict(id='global_select',label='分档',op='select',mode='disjoint',basis=dict(quote=STANDARD),rows=[
+            dict(id='global_select_low',label='低档',when=deepcopy(decision['conclusion']['rows'][0]['when']),value=0,basis=dict(quote=STANDARD)),
+            dict(id='global_select_high',label='高档',when=deepcopy(decision['conclusion']['rows'][1]['when']),value=1,basis=dict(quote=STANDARD))])
+        decision['calculations']=[select]
+        created=self.create()
+        q=DecisionQuestion(id='split',rule_id='global_select_low',related_rule_ids=['global_select_high','score','global_select_low'],
+            question='调整分档吗？',quote='',options=['低档改为2分','另行说明'])
+        class Client:
+            def __init__(inner):inner.targets=[]
+            def call_structured_exact(inner,**kwargs):
+                c=kwargs['context'];inner.targets.append(c['target_id']);node=deepcopy(c['target'])
+                if node.get('rows'):node['rows'][0]['value']=2
+                return dict(node=node),{}
+        client=Client()
+        with self.connection() as conn:
+            saved=service.save(conn,form_draft_id=created['form_draft_id'],expected_revision=0,
+                decision=Decision.model_validate(decision),questions=[q],user_id=self.user)
+            result=service.answer(conn,form_draft_id=created['form_draft_id'],expected_revision=1,
+                question_id=q.id,answer=q.options[0],user_id=self.user,llm_client=client)
+            self.assertEqual(client.targets,['global_select','score'])
+            self.assertEqual(result['target_id'],'global_select')
+            self.assertEqual(result['decision']['calculations'][0]['rows'][0]['value'],2)
+
+    def test_remove_manual_rejects_unknown_nonmanual_and_other_part_ids(self):
+        decision=rules()
+        for key in ('global_placeholder','other_placeholder'):
+            decision['manual'].append(dict(id=key,label=key,when=deepcopy(decision['conclusion']['rows'][0]['when']),
+                reason='占位待确认',basis=dict(quote=STANDARD)))
+        created=self.create()
+        with self.connection() as conn:
+            saved=service.save(conn,form_draft_id=created['form_draft_id'],expected_revision=0,
+                decision=Decision.model_validate(decision),questions=[],user_id=self.user)
+            for removed in ('invented','score','other_placeholder','/not-a-rule-id'):
+                with self.subTest(removed=removed),self.assertRaisesRegex(forms.AuthoringFormError,'助手改动超出了这一部分'):
+                    service.proposal(conn,form_draft_id=created['form_draft_id'],expected_revision=1,target_id='conclusion',
+                        instruction='补充中间档口径',user_id=self.user,
+                        llm_client=FakeClient(dict(node=saved['form']['decision']['conclusion'],remove_manual=[removed])))
+            reread=forms.get_form(conn,form_draft_id=created['form_draft_id'],user_id=self.user)
+            self.assertEqual(reread['form']['decision'],saved['form']['decision'])
+            self.assertNotIn('decision_proposal',reread['assist'])
+
 if __name__=='__main__':
     unittest.main()
 
@@ -395,3 +507,14 @@ if __name__=='__main__':
                     self.assertIn('分母为 0',result['explanation'])
         text='；'.join(service.describe_node(decision['calculations'][0],decision))
         self.assertIn('最高 3 分',text)
+
+
+class BooleanQuestionLabelTests(unittest.TestCase):
+    def test_question_label_reads_as_answer(self):
+        from app.services.decision_authoring_service import describe_condition
+        decision = {'inputs': [{'id': 'alt', 'label': '临床是否有替代治疗药物', 'type': 'boolean'}],
+                    'calculations': [], 'checks': [], 'manual': [], 'conclusion': {'rows': []}}
+        cond = {'op': 'eq', 'left': {'ref': 'alt'}, 'right': {'literal': False}}
+        self.assertEqual(describe_condition(cond, decision), '临床是否有替代治疗药物：否')
+        cond['right']['literal'] = True
+        self.assertEqual(describe_condition(cond, decision), '临床是否有替代治疗药物：是')

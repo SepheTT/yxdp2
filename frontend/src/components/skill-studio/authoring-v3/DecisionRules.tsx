@@ -9,7 +9,7 @@ import {answerDecisionRule, calculateDecisionRules, confirmDecisionRules, review
   ApiRequestError, type AbilityAuthoringFormInput, type AuthoringFormDraft, type DecisionCalculation, type DecisionCondition,
   type DecisionFact, type DecisionNode, type DecisionProposal, type DecisionQuestion, type DecisionRules as Rules} from '@/lib/api';
 import {formError} from './use-authoring-form';
-import {conditionText, findRule, replaceRule, ruleNodes, ruleSummary, rowConditionText, scoreValueText, authorSentence, proposalDiff, changedText} from '@/components/decision-rules/presentation';
+import {conditionText, findRule, replaceRule, ruleNodes, ruleSummary, rowConditionText, scoreValueText, authorSentence, proposalDiff, changedText, simpleSumMaximum} from '@/components/decision-rules/presentation';
 
 const CONFLICT='内容刚有修改，请按最新内容重新整理';
 export const decisionError=(error:unknown)=>error instanceof ApiRequestError && error.status===409?CONFLICT:formError(error);
@@ -72,6 +72,11 @@ function NodeControls({node,rules,onChange,disabled}: {node:DecisionNode;rules:R
 
 function ProposalView({proposal,busy,onCancel,onAccept}: {proposal:DecisionProposal;busy:boolean;onCancel:()=>void;onAccept:()=>void}) {
   const diff=proposalDiff(proposal.before,proposal.after);
+  if(proposal.unchanged)return <section aria-label="助手建议这样改" className="space-y-3 rounded-md border p-3">
+    <p className="font-medium">助手认为现有规则已经符合你的回答，请核对：</p>
+    {proposal.before.map((line,i)=><p key={i} className="text-sm">{line}</p>)}
+    <div className="flex justify-end gap-2"><Button variant="ghost" disabled={busy} onClick={onCancel}>不对，取消</Button><Button disabled={busy} onClick={onAccept}>对，就是这样</Button></div>
+  </section>;
   function lineText(line:string,index:number,other:string[]) {
     const parts=changedText(other[index] || '',line);
     return <p key={index} className="text-sm">{parts.prefix}<mark>{parts.change}</mark>{parts.suffix}</p>;
@@ -190,6 +195,8 @@ export function DecisionRules({draft,disabled,dirty,onSaved,onNext,shapeConfirme
     </details>}
     {groups.map(group=>{
       const all=blocks.filter(n=>groupName(n)===group);
+      const subtotal=all.find(n=>rank(n)===2 && n.op==='sum' && n.max!=null);
+      const maximum=subtotal && simpleSumMaximum(subtotal,rules);
       const visible=all.filter(n=>(!search || [searchText(n),group,...questions.filter(q=>belongs(n,q)).map(q=>q.question)].join(' ').includes(search)) &&
         (filter!=='pending' || pending.some(q=>questionOwner(q)?.id===n.id)) && (filter!=='edited' || changed.some(id=>contains(n,id))));
       if(!visible.length && (all.length || search || filter!=='all'))return null;
@@ -201,6 +208,7 @@ export function DecisionRules({draft,disabled,dirty,onSaved,onNext,shapeConfirme
         <label className="inline-flex items-center gap-2 text-sm"><input type="checkbox" aria-label={`${group}：我已对照原文核对这一章`} checked={!!chapter?.reviewed && !(localChanged && all.some(n=>contains(n,editing)))} disabled={locked || !!editing || !!proposal || !chapter}
           onChange={e=>{const reviewed=e.target.checked;if(chapter)void action(async()=>onSaved(await reviewDecisionChapter(draft.form_draft_id,draft.revision,chapter.id,chapter.content_hash,reviewed)));}}/>我已对照原文核对这一章</label></div>
         <p className="px-4 pb-3 text-sm text-muted-foreground">{visible.slice(0,6).map(n=>n.label).join(' · ')}{visible.length>6?`等 ${visible.length} 项`:''}</p>
+        {maximum!=null && subtotal?.max!=null && maximum>subtotal.max && <p className="px-4 pb-3 text-sm">本章各项满分合计 {maximum} 分，超过本章满分 {subtotal.max} 分，可能有二选一的条目，请核对</p>}
         {!!relatedGroups.length && <p className="px-4 pb-3 text-sm text-muted-foreground">相关问题见{relatedGroups.join('、')}</p>}
         {expanded.includes(group) && <div className="space-y-3 p-3 pt-0">{visible.map(node=>{
           const related=questions.filter(item=>belongs(node,item) && questionOwner(item)?.id!==node.id && item.status!=='answered');
