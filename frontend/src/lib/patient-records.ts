@@ -2,7 +2,17 @@ import type { PatientRecordEncounter, PatientRecordVersion } from "./api";
 
 export const PATIENT_RECORD_FACTS_NOT_READY = "病历分类信息还在整理，完成后再运行";
 export const PATIENT_RECORD_FACTS_PAUSED = "分类信息已暂停整理，此技能需要分类信息，请改用只读原文的版本";
-export const PATIENT_RECORD_FACTS_PAUSED_STATUS = "分类信息已暂停整理，原文仍可查阅";
+export const PATIENT_RECORD_FACTS_PAUSED_STATUS = "分类信息整理已停用；文书目录完成后即可运行，原文仍可查阅";
+export function patientRecordNotReadyReason(version?: Pick<PatientRecordVersion, "processing"> | null): string {
+  const classification = version?.processing?.classification;
+  if (classification?.status === "paused") {
+    if (version?.processing?.directory?.status === "complete" && classification.run_ready === false)
+      return "病历暂不可运行，请查看详情";
+    return "文书目录还在整理，完成后可运行";
+  }
+  return classification && classification.status !== "unavailable"
+    ? PATIENT_RECORD_FACTS_NOT_READY : "病历还在整理，完成后可运行";
+}
 export function patientRecordRunReady(version: PatientRecordVersion | null | undefined): boolean {
   const classification = version?.processing?.classification;
   return version?.status === "active" && (classification?.run_ready ?? classification?.has_published) === true;
@@ -346,7 +356,7 @@ export function patientRecordError(error: unknown): string {
       detail.includes("PATIENT_RECORD_FACTS_NOT_READY") ||
       (typeof error === "object" && error !== null && "detail" in error &&
        typeof error.detail === "object" && error.detail !== null && "code" in error.detail &&
-       error.detail.code === "PATIENT_RECORD_FACTS_NOT_READY")) return PATIENT_RECORD_FACTS_NOT_READY;
+       error.detail.code === "PATIENT_RECORD_FACTS_NOT_READY")) return patientRecordNotReadyReason();
   if ((typeof error === "object" && error !== null && "error_code" in error && error.error_code === "PATIENT_RECORD_FACTS_PAUSED") ||
       detail.includes("PATIENT_RECORD_FACTS_PAUSED") ||
       (typeof error === "object" && error !== null && "detail" in error &&

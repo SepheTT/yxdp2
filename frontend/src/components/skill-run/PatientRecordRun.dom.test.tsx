@@ -175,7 +175,7 @@ async function run() {
   const readyProjection = versions[0].processing;
   versions[0].processing = { classification: { status: "pending", has_published: false } };
   render(React.createElement(UnifiedSkillRunPage, { skillId: "skill_1", versionId: "sv1", fixedEncounter: {encounter_id:"e1",version_id:"v1"} }));
-  await waitFor(() => assert.match(document.body.textContent || "", /预选病历版本还在整理/));
+  await waitFor(() => assert.match(document.body.textContent || "", /预选病历暂不可运行/));
   assert.equal((screen.getByRole("button", {name:"开始运行"}) as HTMLButtonElement).disabled, true);
   fireEvent.click(screen.getByRole("button", {name:"开始运行"}));
   assert.equal(calls.filter(c=>c.name==='create-run').length,0);

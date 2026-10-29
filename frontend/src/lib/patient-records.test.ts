@@ -15,6 +15,7 @@ import {
   patientRecordDisplay,
   patientRecordError,
   patientRecordRunReady,
+  patientRecordNotReadyReason,
   versionStatusLabel,
   PATIENT_RECORD_FACTS_PAUSED,
   uniqueIdentifiers,
@@ -217,6 +218,10 @@ test("paused classification: runnable when the directory is ready, and the pause
   // Older payloads without run_ready keep the published-facts rule.
   assert.equal(patientRecordRunReady(version({ status: "published", has_published: true })), true);
   assert.equal(patientRecordRunReady(version({ status: "pending", has_published: false })), false);
+  assert.equal(patientRecordNotReadyReason(version({ status: "paused", has_published: false, run_ready: false })), "文书目录还在整理，完成后可运行");
+  assert.equal(patientRecordNotReadyReason(version({ status: "pending", has_published: false })), "病历分类信息还在整理，完成后再运行");
+  assert.equal(patientRecordNotReadyReason(), "病历还在整理，完成后可运行");
+  assert.equal(patientRecordNotReadyReason({processing:{directory:{status:"complete"},classification:{status:"paused",run_ready:false}}}), "病历暂不可运行，请查看详情");
   assert.equal(versionStatusLabel(version({ status: "paused", has_published: false, run_ready: true })), "可运行（分类信息已暂停）");
   assert.equal(patientRecordError({ status: 409, detail: { code: "PATIENT_RECORD_FACTS_PAUSED" } }), PATIENT_RECORD_FACTS_PAUSED);
   assert.equal(patientRecordError({ status: 409, detail: "PATIENT_RECORD_FACTS_PAUSED" }), PATIENT_RECORD_FACTS_PAUSED);

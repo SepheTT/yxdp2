@@ -1,5 +1,5 @@
 "use client";
-import { patientRecordRunReady, PATIENT_RECORD_FACTS_NOT_READY } from "@/lib/patient-records";
+import { patientRecordRunReady, patientRecordNotReadyReason } from "@/lib/patient-records";
 
 import React from "react";
 import { RecordRunEntry, RecordRunResults } from "@/components/patient-records/RecordRunSection";
@@ -213,7 +213,7 @@ export default function PatientRecordDetailPage() {
                 <RecordRunEntry key={version.version_id}
                   encounterId={encounter.resolved_encounter_id || encounter.encounter_id}
                   versionId={version.version_id} disabled={!canWrite || version.status !== "active" || switching}
-                  unavailableReason={!patientRecordRunReady(version) ? PATIENT_RECORD_FACTS_NOT_READY : undefined} />
+                  unavailableReason={!patientRecordRunReady(version) ? patientRecordNotReadyReason(version) : undefined} />
                 <Button ref={versionTrigger} variant="outline" onClick={() => setPanelOpen(true)}>
                   上传版本 · 第 {version.upload_sequence} 版
                 </Button>
