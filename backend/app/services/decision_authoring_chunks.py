@@ -58,6 +58,8 @@ def plan_parts(outline, standard):
     for section in outline['sections']:
         if section['name'] not in standard:
             raise ValueError('部分名称必须使用标准原章节或维度名')
+        if section.get('basis') and (not quoted(section['basis'].get('quote'), standard) or section['basis'].get('author_text')):
+            raise ValueError('章节满分依据必须逐字引用标准原文')
         chunks, items, texts = [], [], []
         for item in section['items']:
             text = item_text(item, lines)
@@ -71,7 +73,38 @@ def plan_parts(outline, standard):
             result.append(dict(prefix=section['prefix'] + f'b{index}_', section_prefix=section['prefix'],
                 name=section['name'],
                 items=items, standard_text='\n'.join(dict.fromkeys(texts))))
+    fill_outline_scores(outline, standard)
     return result
+
+
+def fill_outline_scores(outline, standard):
+    """Recover only a unique, verbatim section-heading score, never item scores."""
+    for section in outline['sections']:
+        if section.get('max_score') is not None:
+            continue
+        name = section['name']
+        base = re.sub(r'\s*[（(]\s*\d+(?:\.\d+)?\s*[)）]\s*$', '', name).strip()
+        if not base:
+            continue
+        pattern = r'(?<!\w)' + re.escape(base) + r'\s*[（(]\s*(\d+(?:\.\d+)?)\s*[)）]'
+        candidates = {}
+        for text in [name, (section.get('basis') or {}).get('quote'), *[item['quote'] for item in section['items']]]:
+            if not quoted(text, standard):
+                continue
+            for match in re.finditer(pattern, text):
+                candidates[Decimal(match[1])] = match[0]
+        if len(candidates) == 1:
+            score, quote = next(iter(candidates.items()))
+            section['max_score'] = int(score) if score == int(score) else float(score)
+            section['basis'] = dict(quote=quote)
+    fill_total_max(outline)
+
+
+def fill_total_max(outline):
+    scores = [s.get('max_score') for s in outline['sections']]
+    if (outline['total'].get('max') is None and scores and all(s is not None for s in scores)
+            and sum(Decimal(str(s)) for s in scores) == 100):
+        outline['total']['max'] = 100
 
 
 def split_part(part, standard):
@@ -247,10 +280,11 @@ def assemble(outline, parts, results):
         subtotal = dict(id=section['prefix'] + 'subtotal', label=section['name'] + '小计', group=section['name'],
                         op='sum', terms=[deepcopy(t) for m in members for t in ([dict(literal=m['init'])] if m.get('init', 0) else []) + m['terms']],
                         init=0,
-                        basis=dict(quote=section['items'][0]['quote']))
+                        basis=deepcopy(section.get('basis') or dict(quote=section['items'][0]['quote'])))
         if section.get('max_score') is not None:
             subtotal['max'] = section['max_score']
         decision['calculations'].append(subtotal)
+    fill_total_max(outline)
     total = deepcopy(outline['total'])
     total['terms'] = [dict(ref=s['prefix'] + 'subtotal') for s in outline['sections']]
     decision['calculations'].append(total)

@@ -5,7 +5,7 @@ from pydantic import Field, confloat, model_validator
 
 from app.schemas.decision_authoring_normalization import normalize_output, drafting_json_schema
 
-from app.schemas.decision import (Closed, Decision, Fact, Key, Text, Number, Input,
+from app.schemas.decision import (Closed, Decision, Fact, Key, Text, Number, Input, Basis,
     Calculation, Check, Sum, Conclusion, Manual, SelectRow, ConclusionRow)
 from app.schemas.authoring_form import DecisionQuestion
 
@@ -53,7 +53,8 @@ class OutlineItem(Closed):
 class OutlineSection(Closed):
     prefix: str = Field(pattern=r'^[A-Za-z][A-Za-z0-9_]{0,23}_$')
     name: Text
-    max_score: Number | None = None
+    max_score: Number | None = Field(default=None, description='标准明示的章节满分；必须提取，原文未说明时为 null，不猜测')
+    basis: Basis | None = None
     items: list[OutlineItem] = Field(min_length=1, max_length=256)
 
 

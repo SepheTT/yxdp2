@@ -190,9 +190,10 @@ export function DecisionRules({draft,disabled,dirty,onSaved,onNext,shapeConfirme
           const q=questions.filter(item=>questionOwner(item)?.id===node.id);
           const issues=[...(validation?.errors || []),...(validation?.hints || [])].filter(i=>contains(node,i.id));
           const kind=rank(node), previous=visible[visible.indexOf(node)-1];
-          return <div key={node.id} className="space-y-2">{(!previous || rank(previous)!==kind) && <h4 className="text-sm font-medium">{kind===0?'要核对的内容':kind===2?'小计':'怎么给分'}</h4>}<Card id={`decision-${node.id}`} className="scroll-mt-32"><CardHeader className="pb-3"><div className="flex items-center justify-between gap-2"><CardTitle className="text-base">{node.label}</CardTitle>
+          const hasContent=!!node.rows?.length && editing!==node.id || issues.length>0 || related.length>0 || q.some(item=>item.status!=='answered') || editing===node.id;
+          return <div key={node.id} className="space-y-2">{(!previous || rank(previous)!==kind) && <h4 className="text-sm font-medium">{kind===0?'要核对的内容':kind===2?'小计':'怎么给分'}</h4>}<Card id={`decision-${node.id}`} className="scroll-mt-32"><CardHeader className={hasContent?'pb-3':'border-b-0 pb-3'}><div className="flex items-center justify-between gap-2"><CardTitle className="text-base">{node.label}</CardTitle>
             <Button size="sm" variant="outline" disabled={locked} onClick={()=>edit(node)}>修改</Button></div><p className="text-sm">{ruleSummary(node,rules)}</p></CardHeader>
-            <CardContent className="space-y-3">
+            {hasContent && <CardContent className="space-y-3">
               {node.rows && editing!==node.id && <div className="max-h-96 overflow-auto"><table className="w-full text-left text-sm"><thead className="sticky top-0 bg-card"><tr><th className="p-2">什么情况</th><th className="p-2">{node.id==='conclusion'?rules.conclusion.label || '建议':'评分办法'}</th></tr></thead>
                 <tbody>{node.rows.map(row=><tr key={row.id} className="border-t"><td className="p-2">{rowConditionText(row,rules)}</td><td className="p-2">{row.value!==undefined?`${row.value} 分`:rules.conclusion.options.find(o=>o.id===row.result)?.label || ''}</td></tr>)}</tbody></table></div>}
               {issues.map((issue,i)=><div key={i} className="text-sm"><p>{validation?.errors.includes(issue) && !['gap','overlap'].includes(issue.code)?adjustmentText(issue):issue.message}</p>{validation?.errors.includes(issue) && <Button variant="link" size="sm" onClick={()=>edit(node)}>调整这里</Button>}</div>)}
@@ -215,7 +216,7 @@ export function DecisionRules({draft,disabled,dirty,onSaved,onNext,shapeConfirme
                   {edited && <Button disabled={locked} onClick={()=>void action(async()=>save(replaceRule(rules,node.id,edited)))}>保存修改</Button>}</div>
               </div>}
               {proposal && proposal.target_id!==editing && (contains(node,proposal.target_id)) && <ProposalView proposal={proposal} busy={locked} onCancel={()=>setProposal(null)} onAccept={acceptProposal}/>}
-            </CardContent></Card></div>;
+            </CardContent>}</Card></div>;
         })}</div>}
       </section>;
     })}

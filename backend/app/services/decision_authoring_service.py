@@ -490,6 +490,7 @@ def run_draft(conn, args, progress, *, llm_client=None):
                 # Keep the technical reason for diagnosis (not shown as author text).
                 progress['outline_detail'] = format_error(error) if error else None
                 raise forms.AuthoringFormError('标准大纲未整理完成。' + _failure_message(error))
+            progress.pop('outline_detail', None)
             progress.update(outline=out, parts=chunks.plan_parts(out, standard), results={})
         parts, results = progress['parts'], progress['results']
         for part in parts:
@@ -535,7 +536,9 @@ def run_draft(conn, args, progress, *, llm_client=None):
             return dict(status='failed', message=progress['message'])
         raw, pending = chunks.assemble(progress['outline'], parts, results)
         decision = Decision.model_validate(raw)
-        questions, checked = finish_questions(decision, pending, form, progress['outline'].get('missing_policy'))
+        # A new draft replaces the rules. Old answers, including the shared
+        # missing-data choice, must be checked again against the new standard.
+        questions, checked = finish_questions(decision, pending, form.model_copy(update={'questions': []}), progress['outline'].get('missing_policy'))
         # Hold the row lock across the final CAS and progress save. Never publish done before the rule write.
         row = forms._owned(conn, args['form_draft_id'], args['user_id'], for_update=True)
         if (row.get('assist_json') or {}).get('decision_draft', {}).get('request_id') != progress['request_id']:

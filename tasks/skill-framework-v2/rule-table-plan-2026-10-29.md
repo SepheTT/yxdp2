@@ -683,3 +683,36 @@ PYTHONPATH=backend PYTHONPYCACHEPREFIX=/private/tmp/decision-pycache \
 - 未读取/打印 `.env`，未使用禁用模型，未commit/push/merge。
 
 最终自动验证：后端上述10个模块共 **188项通过**；`test:authoring-forms` **290项通过、0跳过**；`test:result-visibility` **186项通过、0跳过**；`npx tsc --noEmit --incremental false` 与 `git diff --check` 通过。真实草稿decision/questions前后两次只读比对一致。尚未做本分支的真实浏览器或真实模型重新起草验收。
+
+## 走查修复（第二批）
+
+### 目标、根因与范围
+
+- 分支 `fix/decision-authoring-ux2`，基于 `origin/main cd629b648`；开始时工作区无改动。完成条件：第②步可重新选标准并确认替换、可一键采用助手找到的标准且文件窗口预选；第③步无空内容框；章节满分可追溯地进入小计和总分；大纲失败可读、可重试、技术详情默认收起。
+- 已读 `AGENTS.md` 决策标准、当前开发指南、本计划（含“走查修复（第③步）”）与 `rule-table-design-2026-10-29.html`。本次修复通用创建助手，不创建或接线具体业务 skill；具体 skill 库存与临床硬判定义 N/A。继续复用既有识别、资料 ACL、后台起草/进度、规则校验及 revision CAS，不新增执行轨或服务。
+- 因果链：已保存规则分支隐藏来源区 → 无法重整；识别文件 id 没有接入来源确认和窗口初始选择，窗口每次打开还会清空选择 → 作者重复找文件；无条件渲染 CardContent → 空白框；大纲未强调章节满分、宿主未补标题中的明确满分 → 小计 max 空缺；大纲失败提示笼统、前端未声明诊断字段 → 无法区分可重试问题与技术原因。
+
+### 逐项改法
+
+1. **重新整理评分规则**：识别卡片保留“去确认评分规则”，增加“重新整理评分规则”，展开原来源选择。选择完再次起草时用现有确认对话框明确说明：“会替换当前评分规则，已回答的问题和已存的对照例子需要重新核对”。取消不发起起草；确认后启动全新后台起草，重新读取所选标准正文，沿用进度轮询。成功前保留原规则；新规则不沿用旧问题答案（包括原先已回答的统一缺资料口径），并沿用原确认/试跑/对照例子门禁。
+2. **助手找到的标准**：按当前 revision 的 `source_file_ids / sources` 显示“助手找到：《××》”，可点“用这份”直接起草，或“换一份”打开原窗口。选择“从资料库选择”同样预选识别结果。`EnhancedFilePicker` 新增可选 `initialFileIds`，打开时读取预选文件，跨分页仍保留已选状态；作者可以取消勾选、更换文件。预选读取期间禁用确认，文件失效/无法读取时提示，其他调用方不传该参数时行为不变。
+3. **去掉空框**：规则卡仅在有条件行、问题、提示、关联问题或编辑内容时渲染 CardContent；纯概要卡同时去掉无意义的底部分隔线。已有问题和原处编辑继续显示。
+4. **章节与总分满分**：大纲提示和字段说明明确要求提取 `section.max_score`，无明确依据才为 null；新增可选章节 basis 并支持紧凑字符串规范化。缺失时只从已核对的章节名、章节引文或条目引文中找同名“名称(数字)”/“名称（数字）”；只有唯一分值才补，保留对应原文到章节 basis，再带入小计 basis/max。不同满分有冲突、只有其他条目的数字、原文无法定位时不猜；已给 max 不覆盖。各章满分均已知且 Decimal 求和为100、total 未设 max 时补100。执行器和 decision/v1 契约不变。
+5. **失败与重试**：大纲失败显示大白话原因（建议分档重叠、漏写情况、原文不对应、超时或其他未整理完整），按钮用“重试”。继续调用既有 `retry_failed=true`，复用冻结标准，仅重做失败的大纲，成功后正常进入分部分整理；已有部分失败仍只补失败部分。`outline_detail` / `failed_parts.detail` 在“技术详情”折叠中展示，默认收起；大纲重试成功后清除旧 outline_detail。
+
+### 改动文件
+
+- 后端：`backend/app/schemas/{decision_authoring,decision_authoring_normalization}.py`；`backend/app/services/{decision_authoring_chunks,decision_authoring_service}.py`；`backend/app/llm/prompts/decision_authoring/outline.md`。
+- 前端：`frontend/src/components/skill-studio/authoring-v3/{DecisionSource,DecisionRules}.tsx`；`frontend/src/components/skill-editor/EnhancedFilePicker.tsx`；`frontend/src/lib/api.ts`。
+- 回归：`backend/tests/unit/test_decision_authoring_chunks.py`（新增5项）；`frontend/src/components/skill-studio/authoring-v3/DecisionRules.dom.test.tsx`（新增8项，并检查部分失败详情）；本计划文件。
+- 退场：已保存规则后无重新整理入口、丢失识别结果的重复找文件、空 CardContent 均在原组件内替换；不保留第二套流程。
+
+### 验证与边界
+
+- `npm run test:authoring-forms`：**298项通过，0失败、0跳过**。新增覆盖重新选择/取消/确认替换、一键采用标准、两个资料库入口跨分页预选、取消预选并换用新文件、不可读文件阻断确认、空框与编辑、失败原因与默认折叠；原部分失败用例增加技术详情检查。
+- `npm run test:result-visibility`：**186项通过，0失败、0跳过**。上述套件间有重复 FormPage 用例，不将二者相加冒充去重总数。
+- `python -m unittest discover -s backend/tests -p 'test_decision*.py' -v`：**194项通过，无跳过**，覆盖10个 decision 模块。新增5项验证真实隔离PG内的大纲3次失败与冻结快照重试、重新起草不沿用旧答案、模型输出边界内补满分/紧凑章节basis、章节上限/总分100/宿主实际算分、歧义和非同名数字拒绝/已有上限不覆盖。
+- 后端使用主工作区venv、本worktree源码、`PYTHONPYCACHEPREFIX=/private/tmp/ux2-pycache`、独立 `decision_authoring_ux2_test` 数据库和既有测试隔离；模型为fake、材料为合成或既有冻结回放，无真实模型调用。既有bootstrap设置测试模式，未读取或打印 `.env`。
+- 单独运行 `EnhancedFilePicker.folder-list.dom.test.tsx` 通过，覆盖247/33文件的分页、搜索、目录计数、三类来源和旧请求响应处理。`npx tsc --noEmit --incremental false`、`git diff --check` 通过。未修改 package.json 或全局测试入口。
+- **Now**：本次5项修复与上述自动验证完成。**Later**：普通药师浏览器复验、真实标准重新起草；DOM、fake模型和冻结回放不等于真实浏览器/真实模型验收。现存草稿不会被自动改写，需使用“重新整理评分规则”生成新版。**Not needed**：新服务、数据库结构、全局模型策略、大型评测、其他运行轨/治理扩展、真实数据迁移、部署。
+- 未使用 MiniMax-M2.7，未commit/push/merge。

@@ -1,5 +1,6 @@
 根据作者需求 author_text 和带行号的 standard_lines，列出标准的评分章节/维度及每章条目，不要起草条目规则。
 sections 的 name 必须逐字采用原文维度名称，prefix 使用互不包含的英文短前缀并以 _ 结尾。每条 item 写名称、原文起止行号（从1开始，含两端）和可在该范围逐字找到的短 quote。范围必须包括该条所有分档条件/分值；表格相邻续行属于同一条目，不得漏掉。全书背景/参考文献不列为评分条目。必须列齐所有条目，不可用“等”代替。
+每个 section 必须写 max_score：提取标准明确写出的章节满分，包括“安全性(27)”或“经济性（10）”这类章节标题中的数字；basis.quote 逐字引用这处满分依据。原文未说明满分才写 null，不得用某个条目的分值猜章节满分。总分满分及其依据同样要提取到 total.max / total.basis。
 inputs 只列用途、是否有替代药等跨部分的使用者输入，不列任何章节内评分事实。用户输入 source=user_field，evidence=user_value。全局 id 使用 global_ 前缀。
 total 使用 id=global_total，op=sum，terms 暂填 [0]（平台会替换为各章节小计），写明 init（打分通常0、扣分通常100）、原文有的上下限和依据。
 conclusion 写完整结论选项、分档行，条件只引用 global_total 和全局 inputs；manual 写全局转人工条件。所有全局节点（不含平台生成的选项 id，含表行）用 global_ 前缀。无法确定的阈值/用途/人工条件写 questions，不得编造临床标准。未知或未匹配走 manual，不丢弃可解析草稿。
