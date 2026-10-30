@@ -212,7 +212,8 @@ class GeneralLifecyclePGTests(unittest.TestCase):
 
     def test_pending_without_durable_publish_cannot_blind_retry(self):
         dep,result=self.start(batch=True);single=self.single(result);self.validate(dep,single,self.proof(dep,single))
-        refs=single['target_refs'];refs['publication']=dict(stage='publish_pending',before=[],after=refs['skill_version_id'])
+        refs=single['target_refs'];refs['publication']=dict(stage='publish_pending',before=[],after=refs['skill_version_id'],
+            deployment_id=dep,generation=result['job_generation'])
         service._save_general_refs(self.conn,dep,single,refs,result['job_generation']);self.conn.commit()
         with self.assertRaisesRegex(ContentReleaseError,'pending_reconciliation_required'):service.prepare_general_batch(self.conn,dep)
 

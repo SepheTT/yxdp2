@@ -57,7 +57,11 @@ class RecordDerivedDeploymentTests(unittest.TestCase):
     install = install.GeneralInstallPGTests.install
     single = lifecycle.GeneralLifecyclePGTests.single
     proof = lifecycle.GeneralLifecyclePGTests.proof
-    validate = lifecycle.GeneralLifecyclePGTests.validate
+    def validate(self, dep, item, run_id):
+        # These receipts isolate wrapper derivation. Real target trial approval
+        # and the publish gate are exercised by test_content_deployment_record_approval.
+        with patch('app.services.patient_record_publish_service.approve_encounter_trial'):
+            return lifecycle.GeneralLifecyclePGTests.validate(self, dep, item, run_id)
 
     def ready(self):
         from app.services.skill_service import create_skill_version

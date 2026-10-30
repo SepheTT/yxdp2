@@ -26,3 +26,15 @@ PY
     docker compose "${args[@]}" --env-file "$ENV_FILE" "$@"
   )
 }
+
+# Patient-record workers exist only when the record compose override is in
+# MEDAI_COMPOSE_ARGS; list the ones this compose config actually defines.
+record_worker_services() {
+  local defined
+  defined="$(compose config --services 2>/dev/null)" || return 0
+  local service
+  for service in patient-record-worker patient-record-facts-worker; do
+    grep -qx "$service" <<< "$defined" && printf '%s\n' "$service"
+  done
+  return 0
+}
