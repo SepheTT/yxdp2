@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {readFileSync} from 'node:fs';
-import {conditionText,operandText,calculationText,conclusionRuleText,missingText,inputDependencies,findRule,replaceRule,ruleNodes,ruleSummary,rowConditionText,authorSentence,inputValueText,simpleSumMaximum,resultScoreNodes,calculationReferences,decisionApplicability,decisionWarnings} from './presentation';
+import {conditionText,operandText,calculationText,conclusionRuleText,missingText,inputDependencies,findRule,replaceRule,ruleNodes,ruleSummary,rowConditionText,authorSentence,inputValueText,simpleSumMaximum,resultScoreNodes,calculationReferences,decisionApplicability,decisionWarnings,decisionGaps,gapSummary,decisionScoreChapters,ruleSections} from './presentation';
 import type {DecisionRules as AuthorRules} from '@/lib/api';
 import type {DecisionResult} from './types';
 const walkthrough = JSON.parse(readFileSync('src/components/decision-rules/__fixtures__/decision-result-walkthrough.json','utf8'));
@@ -239,4 +239,100 @@ test('absent, unreadable, conflicting and unsubmitted facts each retain their ow
   d.calculation_details!.subtotal.reasons=['次数：原文看不清'];d.calculation_details!.total.reasons=['次数：原文看不清'];
   d.trace=[0,1].map(event_index=>({step:'input',id:'events.amount',event_index,reasons:['次数：原文看不清']}));
   assert.deepEqual(decisionWarnings(d).warnings.map(w=>w.key),['fact:events.amount:0','fact:events.amount:1']);
+});
+
+
+for (const name of ['128f7824','632ffc69']) test(`PR5 historical ${name}: public gaps, branch coverage and saved scores`,()=>{
+  const d=JSON.parse(readFileSync(`src/components/decision-rules/__fixtures__/${name}.json`,'utf8')).decision as DecisionResult;
+  const before=structuredClone(d), gaps=decisionGaps(d), chapters=decisionScoreChapters(d);
+  assert.equal(gaps.filter(g=>g.node.id==='elderly')[0].category,'submission');
+  assert.equal(gaps.filter(g=>g.node.id==='adr_severe')[0].category,'submission');
+  assert.doesNotMatch(gaps.map(g=>g.message).join('；'),/U\d{2}|Q\d{2}|author-answers|提交 incomplete|原文看不清/);
+  assert.ok(['black_box','major_notice','withdraw_recall'].includes(gaps[0].node.id));
+  assert.equal(new Set(gaps.map(g=>g.key)).size,gaps.length);
+  assert.ok(!gaps.some(g=>['tcm_trial','iv_form'].includes(g.node.id)));
+  const lines=chapters.flatMap(c=>c.lines);
+  assert.ok(lines.some(l=>l.node.id==='efficacy_primary' && l.score===5));
+  assert.ok(lines.some(l=>l.node.id==='efficacy_secondary' && l.score===3));
+  assert.ok(lines.some(l=>l.node.id==='efficacy_data' && l.score===2));
+  assert.ok(lines.some(l=>l.node.id==='score_effectiveness' && l.kind==='chapter'));
+  assert.ok(!lines.some(l=>l.node.id.startsWith('raw_economy')));
+  assert.equal(lines.find(l=>l.node.id==='score_total')!.score,null);
+  assert.equal(lines.find(l=>l.node.id==='packaging')!.score,null);
+  assert.deepEqual(d,before);
+});
+
+test('PR2 audit categories are used verbatim; excluded facts never count, even without a trace',()=>{
+  const d=realDecision();
+  const categories=['author_material','user_input','author_policy','submission','execution','unreadable'] as const;
+  const ids=['ven','guideline','pregnancy','elderly','packaging','lactation'];
+  d.input_audit=ids.map((input_id,i)=>({input_id,reported:null,accepted:{status:'incomplete'},
+    reason_category:categories[i],reason_detail:'需要补齐的具体内容',priority:i===4?'safety':'normal'}));
+  const gaps=decisionGaps(d);
+  assert.equal(gaps[0].node.id,'packaging');
+  ids.forEach((id,i)=>assert.equal(gaps.find(g=>g.node.id===id)!.category,categories[i]));
+  d.input_audit[4].applicability='not_applicable';d.input_audit[4].applicability_reason='宿主已确认不适用';
+  assert.ok(!decisionGaps(d).some(g=>g.node.id==='packaging'));
+  assert.doesNotMatch(gapSummary(d),/execution/);
+  d.trace=d.trace.filter(t=>!(t.step==='input' && t.id==='ven'));
+  assert.ok(decisionGaps(d).some(g=>g.node.id==='ven' && g.category==='author_material'));
+});
+
+test('legacy wording is never used to infer responsibility or OCR failure',()=>{
+  const d=realDecision();d.input_audit=[];
+  const n=d.rules.inputs.find(n=>n.id==='packaging')!;n.label='作者补资料，原文确实不可读';
+  assert.equal(decisionGaps(d).find(g=>g.node.id==='packaging')!.category,'unclassified');
+});
+
+test('rule standards keep literal source text; technical instructions have a separate field',()=>{
+  const d=realDecision(), n=d.rules.inputs[0];
+  n.instruction='U01/Q04 input/private.md：提交 incomplete';n.basis={quote:'标准 U01 的原文需要保留',author_text:'Q04：作者技术口径'};
+  const row=ruleSections(d.rules)[0].rows.find(r=>r.id===n.id)!;
+  assert.doesNotMatch(row.text,/U01|Q04|private.md|提交/);
+  assert.equal(row.basis?.quote,'标准 U01 的原文需要保留');
+  assert.equal(row.instruction,n.instruction);
+});
+
+test('a selected reference is one contribution; missing saved operands never become zeros or guessed scores',()=>{
+  const d=realDecision();
+  const lines=decisionScoreChapters(d).flatMap(c=>c.lines);
+  assert.equal(lines.filter(l=>l.node.id==='pk').length,0); // chosen input is represented by its selector
+  assert.equal(lines.filter(l=>l.node.id==='score_process').length,1);
+  d.trace=d.trace.filter(t=>t.step!=='sum');
+  assert.ok(decisionScoreChapters(d).flatMap(c=>c.lines).filter(l=>l.kind==='item' && l.node.id==='efficacy_primary').every(l=>l.score===null));
+});
+
+
+test('a genuine zero denominator survives missing-fact deduplication; the host supplies semantic chapter effects',()=>{
+  const d=realDecision();
+  d.trace.push({step:'ratio',node_id:'raw_economy_same',id:'raw_economy_same',numerator:null,denominator:0,reasons:['分母为零']});
+  d.trace=d.trace.filter(t=>t.step!=='ratio' || t.node_id!=='raw_economy_same' || t.denominator===0);
+  d.calculation_details!.raw_economy_same.reasons.push('分母为零');
+  assert.ok(decisionGaps(d).some(g=>g.reasons.includes('分母为零')));
+  d.input_audit=[{input_id:'black_box',reported:null,accepted:{status:'incomplete'},reason_category:'author_material',
+    priority:'safety',affected_chapters:['安全性','综合结论']}];
+  assert.deepEqual(decisionGaps(d)[0].chapters,['安全性','综合结论']);
+});
+
+test('score tiers use the selected input option, and bounded guarded ratios remain intermediate',()=>{
+  const d=realDecision();
+  d.rules.calculations.find(n=>n.id==='raw_economy_same')!.max=3;
+  assert.ok(!resultScoreNodes(d.rules).summary.some(n=>n.id==='raw_economy_same'));
+  const tier=decisionScoreChapters(d).flatMap(c=>c.lines).find(l=>l.node.id==='score_process')!;
+  assert.equal(tier.tier,inputValueText(d.rules.inputs.find(n=>n.id==='pk'),d.accepted_facts.pk.value));
+  const selected=d.trace.find(t=>t.step==='selected' && t.node_id==='score_process')!;
+  selected.selected_ref='score_tcm';
+  assert.equal(decisionScoreChapters(d).flatMap(c=>c.lines).find(l=>l.node.id==='score_process')!.tier,'');
+});
+
+
+test('excluding the only unknown fact does not manufacture a replacement conclusion gap',()=>{
+  const d=realDecision(), reason='规格与包装：本次未查完';
+  d.rules.calculations=[{id:'one',label:'唯一章节',group:'章节',op:'sum',terms:[{ref:'packaging.value'}]}];
+  d.rules.manual=[];d.rules.conclusion.rows=[];
+  d.trace=[{step:'input',id:'packaging',status:'incomplete',reasons:[reason]}];
+  d.calculation_details={one:{status:'unknown',reasons:[reason]}};
+  d.conclusion={id:'manual',label:'待人工判断',reasons:[reason]};
+  d.input_audit=[{input_id:'packaging',reported:null,accepted:{status:'incomplete'},applicability:'not_applicable'}];
+  assert.equal(decisionGaps(d).length,0);
 });
