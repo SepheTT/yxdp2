@@ -2616,6 +2616,7 @@ def _build_tool_runtime_tool_set(
                     scope=SCOPE_SKILL_KB,
                     run_id=str(run_ctx.run_id or "") or None,
                 )
+            from app.services.skill_reference_scope_service import trial_doc_ids, candidate as reference_candidate
             builder = build_search_skill_kb_runtime_tool(
                 dispatch_ctx.host_conn,
                 skill_id=skill_id,
@@ -2623,6 +2624,8 @@ def _build_tool_runtime_tool_set(
                 is_admin=run_ctx.is_admin,
                 kb_scope=run_ctx.kb_scope,
                 linearrag_trace=dispatch_ctx.linearrag_trace,
+                bound_doc_ids=trial_doc_ids(dispatch_ctx.host_conn, run_id=run_ctx.run_id,
+                    user_id=run_ctx.user_id, skill_id=skill_id) if reference_candidate(dispatch_ctx.version_meta) is not None else None,
                 receipt_minter=_build_generic_kb_receipt_minter(
                     dispatch_ctx.knowledge_receipt_registry
                 ),

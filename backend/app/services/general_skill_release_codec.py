@@ -65,6 +65,7 @@ _META_HOST = frozenset("""
     general_authoring_draft_id general_authoring_session_id request_id confirmation_id
     model_id model_alias provider_id config_version prompt_hash created_at generated_at
     content_release bundle_assets encounter_trial_approval
+    reference_basis published_reference_basis
 """.split())
 # Explicit v1 inventory: these are target-local platform derivatives, never
 # author content/dependencies. Adding/removing a backlink must not change hashes.

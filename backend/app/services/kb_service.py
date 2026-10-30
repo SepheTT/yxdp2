@@ -1826,7 +1826,7 @@ def check_kb_readiness(conn, skill_ids: list[str]) -> dict:
 
 
 def bind_docs_to_skill(conn, skill_id: str, document_ids: list[str], binding_scope: str) -> int:
-    if not fetch_one(conn, "SELECT skill_id FROM skills WHERE skill_id = %s", (skill_id,)):
+    if not fetch_one(conn, "SELECT skill_id FROM skills WHERE skill_id = %s FOR UPDATE", (skill_id,)):
         raise ValueError("skill not found")
 
     inserted = 0
@@ -2214,7 +2214,7 @@ def bind_existing_doc(
     binding_role: str = "reference",
 ) -> dict:
     """Bind an existing KB document to a skill. DB unique constraint prevents duplicates."""
-    if not fetch_one(conn, "SELECT skill_id FROM skills WHERE skill_id = %s", (skill_id,)):
+    if not fetch_one(conn, "SELECT skill_id FROM skills WHERE skill_id = %s FOR UPDATE", (skill_id,)):
         raise ValueError("skill not found")
     if not fetch_one(conn, f"SELECT doc_id FROM kb_documents d WHERE doc_id = %s AND {LIVE_SOURCE_FILE_SQL}", (doc_id,)):
         raise ValueError("doc not found")
@@ -2289,6 +2289,7 @@ def _assert_binding_not_required_by_published_workflow(
 
 def update_binding(conn, skill_id: str, binding_id: str, *, enabled=None, priority=None) -> dict:
     """Update a binding's enabled/priority. Validates (binding_id, skill_id) ownership."""
+    fetch_one(conn, 'SELECT skill_id FROM skills WHERE skill_id=%s FOR UPDATE', (skill_id,))
     row = fetch_one(
         conn,
         "SELECT * FROM skill_kb_bindings WHERE binding_id = %s AND skill_id = %s",
@@ -2332,6 +2333,7 @@ def update_binding(conn, skill_id: str, binding_id: str, *, enabled=None, priori
 
 def delete_binding(conn, skill_id: str, binding_id: str) -> dict:
     """Delete a binding. Validates (binding_id, skill_id) ownership."""
+    fetch_one(conn, 'SELECT skill_id FROM skills WHERE skill_id=%s FOR UPDATE', (skill_id,))
     row = fetch_one(
         conn,
         "SELECT * FROM skill_kb_bindings WHERE binding_id = %s AND skill_id = %s",

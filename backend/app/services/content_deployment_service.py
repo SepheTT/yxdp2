@@ -846,7 +846,17 @@ def _general_target_payload(conn: Any, refs: Mapping[str, Any]) -> dict:
                 if not isinstance(target_meta, dict) or target_meta.get(key) != expected:
                     raise ContentReleaseError("general_skill_pending_batch_drift")
                 target_meta[key] = deepcopy(original_meta[key])
-    bindings = fetch_all(conn, "SELECT * FROM skill_kb_bindings WHERE skill_id=%s", (refs["skill_id"],))
+    from app.services.skill_reference_scope_service import candidate, meta as reference_meta, current, scope_hash
+    basis = candidate(row['version'])
+    if basis is not None and not row['version'].get('is_published'):
+        if scope_hash(current(conn, refs['skill_id'])) != basis['baseline']['hash']:
+            raise ContentReleaseError('general_skill_live_reference_baseline_drift')
+        bindings = basis['members']
+    else:
+        bindings = fetch_all(conn, "SELECT * FROM skill_kb_bindings WHERE skill_id=%s", (refs["skill_id"],))
+        if basis is not None and (reference_meta(row['version']).get('published_reference_basis') != basis
+                or scope_hash(current(conn, refs['skill_id'])) != basis['hash']):
+            raise ContentReleaseError('general_skill_published_reference_drift')
     inverse = {doc: key for key, doc in target_docs.items()}
     if len(inverse) != len(target_docs) or any(b["doc_id"] not in inverse for b in bindings):
         raise ContentReleaseError("general_skill_binding_drift")
@@ -905,8 +915,14 @@ def _check_general_upgrade(conn: Any, manifest: Mapping[str, Any], asset: Mappin
     new = project_general_skill_content(payload)
     old_docs = [d for d in old["dependencies"] if d["family"] == "uploaded_knowledge"]
     new_docs = [d for d in new["dependencies"] if d["family"] == "uploaded_knowledge"]
-    if old["bindings"] != new["bindings"] or old_docs != new_docs:
-        raise ContentReleaseError("general_skill_upgrade_bindings_changed")
+    # The v1 general closure supports only reference bindings. New membership
+    # is staged on the imported candidate and becomes live in publish_version.
+    from app.services.skill_reference_scope_service import supports_trial
+    if not supports_trial(payload['version']):
+        old_active = {b['asset_key'] for b in old['bindings'] if b['enabled']}
+        new_active = {b['asset_key'] for b in new['bindings'] if b['enabled']}
+        if old_active != new_active or [d for d in old_docs if d['asset_key'] in old_active] != [d for d in new_docs if d['asset_key'] in new_active]:
+            raise ContentReleaseError('general_skill_reference_change_runtime_unsupported')
     _check_general_metadata_upgrade(conn, old["skill"], new["skill"], refs["skill_id"])
     if fetch_one(conn, "SELECT 1 FROM general_runs WHERE skill_id=%s AND status IN ('queued','running','pending') LIMIT 1",
                  (refs["skill_id"],)):
@@ -1047,6 +1063,8 @@ def _materialize_general_skill(conn: Any, *, deployment_id: str, item: Mapping[s
             target_meta['form_source'] = project_form_source(target_meta['form_source'])
     for target_meta in (meta, nested_meta):
         if isinstance(target_meta, dict):
+            target_meta.pop('reference_basis', None)
+            target_meta.pop('published_reference_basis', None)
             for key in ("table_batch_intent", "table_batch_entry"):
                 target_meta.pop(key, None)
     release_meta = dict(schema_version="content_release_general_install/v1", deployment_id=deployment_id,
@@ -1108,24 +1126,48 @@ def _materialize_general_skill(conn: Any, *, deployment_id: str, item: Mapping[s
 
 
 def _rebuild_general_skill_kb_bindings(conn: Any, *, deployment_id: str, generation: int, owner_token: str, item_refs: list) -> None:
-    from app.services.kb_service import bind_existing_doc
+    from app.services import skill_reference_scope_service as references
     for item, refs in item_refs:
         if item["family"] != "general_skill":
+            continue
+        if refs.get('unchanged'):
             continue
         _renew_content_install_lease_or_raise(conn, deployment_id, generation=generation, owner_token=owner_token)
         expected = []
         for binding in refs["source_payload"]["bindings"]:
             doc_id = refs["document_map"][binding["asset_key"]]
-            stored = fetch_one(conn, "SELECT * FROM skill_kb_bindings WHERE skill_id=%s AND doc_id=%s", (refs["skill_id"], doc_id))
             values = dict(binding_role=binding["role"], binding_scope=binding["scope"], enabled=binding["enabled"], priority=binding["priority"])
-            if stored:
-                if any(stored[k] != v for k, v in values.items()):
-                    raise ContentReleaseError("general_skill_binding_semantics_conflict")
-            else:
-                stored = bind_existing_doc(conn, refs["skill_id"], doc_id, **values)
-            expected.append(stored["binding_id"])
+            if values.pop('binding_role') != 'reference':
+                raise ContentReleaseError('general_skill_binding_unsupported')
+            expected.append(references.member(conn, doc_id, **values))
+        fetch_one(conn, 'SELECT skill_id FROM skills WHERE skill_id=%s FOR UPDATE', (refs['skill_id'],))
+        version = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_version_id=%s FOR UPDATE', (refs['skill_version_id'],))
+        value = references.meta(version)
+        if references.candidate(version) is None:
+            base = references.baseline(conn, refs['skill_id'])
+            members = references.canonical(expected)
+            child_scope = references.uses_child_reference_scope(version)
+            if child_scope or (not references.supports_trial(version) and base['version_id'] is None and any(m['enabled'] for m in members)):
+                # Keep the original first-install wiring for runtimes outside
+                # the candidate tool track. No published object exists yet.
+                from app.services.kb_service import bind_existing_doc
+                for m in members:
+                    stored = fetch_one(conn, 'SELECT * FROM skill_kb_bindings WHERE skill_id=%s AND doc_id=%s', (refs['skill_id'],m['doc_id']))
+                    if not stored:
+                        bind_existing_doc(conn,refs['skill_id'],m['doc_id'],**{k:m[k] for k in ('binding_scope','binding_role','enabled','priority')})
+                    elif child_scope and any(stored[k] != m[k] for k in ('binding_scope','binding_role','enabled','priority')):
+                        raise ContentReleaseError('general_skill_binding_semantics_conflict')
+                if not child_scope:
+                    base = references.baseline(conn, refs['skill_id'])
+            if not child_scope:
+                value['reference_basis'] = dict(schema_version=references.SCHEMA, members=members, hash=references.scope_hash(members),
+                    baseline=base, source=dict(kind='content_release', deployment_id=deployment_id, asset_key=item['asset_key'], pending_readiness=True))
+                conn.execute('UPDATE skill_versions SET authoring_meta_json=%s WHERE skill_version_id=%s',
+                    (dumps_json(value), refs['skill_version_id']))
+            refs['restore_anchor'] = dict(deployment_id=deployment_id, skill_id=refs['skill_id'], version_id=base['version_id'],
+                members=base['members'], hash=base['hash'])
         _check_general_target(conn, item, refs)
-        refs.update(binding_refs=expected, install_stage="content_verified")
+        refs.update(install_stage="content_verified")
         conn.execute("""UPDATE content_deployment_items SET target_refs_json=%s
             WHERE import_id=%s AND asset_key=%s AND job_generation=%s AND job_id=%s""",
             (dumps_json(refs), deployment_id, item["asset_key"], generation, owner_token))
@@ -2136,6 +2178,18 @@ def _verify_general_run(conn: Any, item: Mapping, refs: Mapping, run_id: str | N
         raise ContentReleaseError("general_saved_version_proof_content_mismatch")
     if not inputs or stamp.get("material_hash") != _general_material_fingerprint(conn, inputs):
         raise ContentReleaseError("general_saved_version_proof_material_mismatch")
+    from app.services.skill_reference_scope_service import candidate, trial_doc_ids
+    version = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_version_id=%s', (refs['skill_version_id'],))
+    basis = candidate(version or {})
+    if basis is not None:
+        if snapshot.get('reference_basis_hash') != basis['hash']:
+            raise ContentReleaseError('general_saved_version_reference_proof_mismatch')
+        try:
+            docs = trial_doc_ids(conn, run_id=run_id, user_id=run['user_id'], skill_id=refs['skill_id'], version_id=refs['skill_version_id'])
+        except ValueError as exc:
+            raise ContentReleaseError('general_saved_version_reference_proof_mismatch', detail=str(exc)) from exc
+        if docs != [m['doc_id'] for m in basis['members'] if m['enabled']]:
+            raise ContentReleaseError('general_saved_version_reference_proof_mismatch')
     from app.services.common_result_exit_service import verify_submission
     result = dict(output=run.get("output"), output_object=loads_json(run.get("output_object_json"), None),
                   trace=loads_json(run.get("agent_trace_json"), {}) or {})
@@ -2173,7 +2227,22 @@ def _general_saved_run_proof(conn: Any, item: Mapping, refs: Mapping, run_id: st
         row = fetch_one(conn, "SELECT index_status,is_searchable,availability_state FROM kb_documents WHERE doc_id=%s", (doc,))
         if not row or row["index_status"] != "success" or not row["is_searchable"] or row["availability_state"] not in {"ready", "ready_with_warnings"}:
             raise ContentReleaseError("general_proof_knowledge_not_ready")
-    return _verify_general_run(conn, item, refs, run_id)
+    proof = _verify_general_run(conn, item, refs, run_id)
+    if item.get('status') in ('validated', 'activated'):
+        from app.services.skill_reference_scope_service import candidate
+        version = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_version_id=%s', (refs['skill_version_id'],))
+        basis = candidate(version or {})
+        review = loads_json(item.get('proof_refs_json'), {}) or {}
+        if basis is not None and (review.get('result_correct') is not True or review.get('run_id') != run_id
+                or review.get('reference_basis_hash') != basis['hash']
+                or not _general_reviewer(conn, review.get('reviewer_user_id'))):
+            raise ContentReleaseError('general_saved_version_result_confirmation_required')
+    return proof
+
+
+def _general_reviewer(conn: Any, user_id: str | None) -> bool:
+    row = fetch_one(conn, 'SELECT role,is_active FROM users WHERE user_id=%s', (user_id,)) if user_id else None
+    return bool(row and row.get('role') == 'admin' and row.get('is_active'))
 
 
 def _published_versions(conn: Any, skill_id: str) -> list[dict]:
@@ -2296,6 +2365,10 @@ def prepare_general_batch(conn: Any, deployment_id: str, *, actor_user_id: str |
             publication = dict(stage="publish_pending", before=_published_versions(conn, refs["skill_id"]),
                 after=refs["skill_version_id"], actor=actor, deployment_id=deployment_id,
                 generation=generation, started_at=utc_now_iso())
+            from app.services.skill_reference_scope_service import baseline, candidate
+            observed = baseline(conn, refs['skill_id'])
+            version = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_version_id=%s', (refs['skill_version_id'],))
+            publication.update(before_reference_hash=observed['hash'], after_reference_hash=(candidate(version) or {}).get('hash', observed['hash']))
             refs["publication"] = publication
             _save_general_refs(conn, deployment_id, single, refs, generation)
             conn.commit()
@@ -2383,11 +2456,9 @@ def _rollback_general_publications(conn: Any, row: Mapping) -> None:
         try:
             if len(before) != 1:
                 raise ValueError("general_rollback_baseline_missing_or_ambiguous")
-            matches = fetch_all(conn, "SELECT skill_version_id FROM skill_versions WHERE skill_id=%s AND version_label=%s", (refs["skill_id"], before[0]["version_label"]))
-            if [v["skill_version_id"] for v in matches] != [before[0]["skill_version_id"]]:
-                raise ValueError("general_rollback_version_label_ambiguous")
             with conn.transaction():
-                rollback_skill(conn, refs["skill_id"], before[0]["version_label"])
+                rollback_skill(conn, refs["skill_id"], before[0]["skill_version_id"], user_id=row.get('created_by') or 'system',
+                    is_admin=True, _content_restore_deployment_id=row['import_id'])
                 if [v["skill_version_id"] for v in _published_versions(conn, refs["skill_id"])] != [before[0]["skill_version_id"]]:
                     raise ValueError("general_rollback_exact_version_mismatch")
             entry["status"] = "rolled_back"
@@ -2450,6 +2521,9 @@ def validate_content_deployment_asset(
     asset_key: str,
     proof_run_id: str | None,
     actor_user_id: str | None = None,
+    result_correct: bool = False,
+    reviewed_version_id: str | None = None,
+    reviewed_basis_hash: str | None = None,
 ) -> dict[str, Any]:
     row = _load_deployment(conn, deployment_id, lock=True)
     status = str(row.get("status") or "")
@@ -2475,15 +2549,29 @@ def validate_content_deployment_asset(
     try:
         if family == "general_skill":
             proof = _general_saved_run_proof(conn, item, refs, proof_run_id)
+            from app.services.skill_reference_scope_service import candidate, trial_doc_ids
+            candidate_version = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_version_id=%s', (refs['skill_version_id'],))
+            basis = candidate(candidate_version or {})
+            if basis is not None:
+                if not result_correct or reviewed_version_id != refs['skill_version_id'] or reviewed_basis_hash != basis['hash']:
+                    raise ContentReleaseError('general_saved_version_result_confirmation_required')
+                docs = trial_doc_ids(conn, run_id=proof_run_id, user_id=refs['owner_user_id'], skill_id=refs['skill_id'], version_id=reviewed_version_id)
+                if docs != [m['doc_id'] for m in basis['members'] if m['enabled']]:
+                    raise ContentReleaseError('general_saved_version_reference_proof_mismatch')
             from app.services.patient_record_publish_service import has_encounter_input, approve_encounter_trial
             version = fetch_one(conn, "SELECT input_schema_json FROM skill_versions WHERE skill_id=%s AND skill_version_id=%s",
                                 (refs["skill_id"], refs["skill_version_id"]))
-            if version and has_encounter_input(version):
-                try:
-                    approve_encounter_trial(conn, skill_id=refs["skill_id"], version_id=refs["skill_version_id"],
-                        run_id=proof_run_id, user_id=actor_user_id or row["created_by"])
-                except (ValueError, PermissionError) as exc:
-                    raise ContentReleaseError("content_encounter_trial_approval_failed", detail=str(exc)) from exc
+            with conn.transaction():
+                if version and has_encounter_input(version):
+                    try:
+                        approve_encounter_trial(conn, skill_id=refs["skill_id"], version_id=refs["skill_version_id"],
+                            run_id=proof_run_id, user_id=actor_user_id or row["created_by"])
+                    except (ValueError, PermissionError) as exc:
+                        raise ContentReleaseError("content_encounter_trial_approval_failed", detail=str(exc)) from exc
+                if basis is not None:
+                    if not _general_reviewer(conn, actor_user_id):
+                        raise ContentReleaseError('general_saved_version_result_reviewer_forbidden')
+                    proof.update(result_correct=True, reviewer_user_id=actor_user_id, run_user_id=refs['owner_user_id'], reference_basis_hash=basis['hash'])
         elif family == "general_workflow_v2":
             if refs.get("install_stage") == "awaiting_single_publish":
                 raise ContentReleaseError("general_batch_prepare_required")
@@ -3039,6 +3127,8 @@ def _activate_content_deployment(conn: Any, deployment_id: str, *,
             _check_general_target(conn, item, refs, published=True)
             continue
         before = _published_versions(conn, refs.get("skill_id"))
+        from app.services.skill_reference_scope_service import baseline as reference_baseline
+        before_reference = reference_baseline(conn, refs['skill_id']) if item['family'] == 'general_skill' else None
         try:
             publish_version(
                 conn,
@@ -3055,7 +3145,9 @@ def _activate_content_deployment(conn: Any, deployment_id: str, *,
                 _check_general_batch_target(conn, item, refs, published=True)
             if item["family"] == "general_skill" or refs.get("source_payload"):
                 activation_snapshot.setdefault("publications", []).append(dict(asset_key=item["asset_key"],
-                    before=before, after=refs["skill_version_id"], actor=row.get("created_by"), generation=row["job_generation"]))
+                    before=before, after=refs["skill_version_id"], actor=row.get("created_by"), generation=row["job_generation"],
+                    **(dict(before_reference_hash=before_reference['hash'],
+                            after_reference_hash=reference_baseline(conn, refs['skill_id'])['hash']) if before_reference else {})))
         except Exception as exc:
             raise ContentReleaseError("content_asset_publish_gate_failed", detail=str(exc)) from exc
     # Derive record wrappers only after exact single publication is verified,

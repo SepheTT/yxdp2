@@ -15,7 +15,7 @@ from app.services.document_retrieval_gateway import (
 from app.services.tool_runtime.registry import ToolBuilder, ToolDispatchResult, ToolSpec, Realm
 from app.services.tool_runtime.kb_delivery import figure_text_notice
 from app.services.tool_runtime.search_skill_kb_tool import (
-    _resolve_bound_doc_ids, redact_search_skill_kb_trace_payload, remember_returned)
+    redact_search_skill_kb_trace_payload, remember_returned)
 
 
 def redact_result(payload):
@@ -134,8 +134,9 @@ def build_read_skill_kb_section_tool(conn, *, receipt_minter, record_reader=None
             if section_item and not args.get('continuation') and not args.get('source_chunk_id'):
                 metadata=fetch_one(conn,'SELECT doc_title FROM kb_documents WHERE doc_id=%s',(section_item['identity']['exact']['doc_id'],))
                 args={**args,'document_name':metadata['doc_title']}
-            docs = _resolve_bound_doc_ids(conn, skill_id=dispatch.version_meta['skill_id'],
-                user_id=run_ctx.user_id, is_admin=run_ctx.is_admin, kb_scope=run_ctx.kb_scope)
+            from app.services.skill_reference_scope_service import resolve_run_doc_ids
+            docs = resolve_run_doc_ids(conn, run_id=run_ctx.run_id, skill_id=dispatch.version_meta['skill_id'],
+                user_id=run_ctx.user_id, is_admin=run_ctx.is_admin, kb_scope=run_ctx.kb_scope, version=dispatch.version_meta)
             scope = resolve_retrieval_scope(conn, AuthorizationContext(kind='skill_run', actor_user_id=run_ctx.user_id,
                 persisted_run_id=run_ctx.run_id), RequestedScope(requested_doc_ids=tuple(docs)))
             if record_reader is not None and args.get('operation') == 'directory':

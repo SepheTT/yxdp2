@@ -62,6 +62,17 @@ def snapshot(root, skill, version, bundle=None):
 
 
 class GeneralExportTests(unittest.TestCase):
+    def test_reference_snapshots_are_host_only_in_both_transport_mirrors(self):
+        meta = json.loads(self.version['authoring_meta_json'])
+        meta.update(reference_basis={'doc_id':'local-only'}, published_reference_basis={'file_id':'local-only'})
+        self.version['authoring_meta_json'] = dumps_json(meta)
+        self.version['authoring_bundle_json'] = dumps_json({'authoring_meta':deepcopy(meta)})
+        snapshot(self.root, self.skill, self.version)
+        item = service._portable_general_skill(None,self.selection,knowledge=[],bindings=[],exported_at='test')
+        payload=json.loads(item.files[item.manifest['payload_prefix']+'/asset.json'])
+        for value in (payload['version']['authoring_meta'],payload['version']['authoring_bundle']['authoring_meta']):
+            self.assertNotIn('reference_basis',value);self.assertNotIn('published_reference_basis',value)
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)

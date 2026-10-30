@@ -84,6 +84,9 @@ class ContentDeploymentInstallRequest(ContentDeploymentDecisionsRequest):
 
 class ContentDeploymentValidationRequest(BaseModel):
     proof_run_id: Optional[str] = None
+    result_correct: bool = False
+    reviewed_version_id: Optional[str] = None
+    reviewed_basis_hash: Optional[str] = None
 
 
 class ContentConnectionMappingsRequest(BaseModel):
@@ -337,6 +340,8 @@ def validate_content_deployment_asset_endpoint(
         return validate_content_deployment_asset(
             conn, deployment_id, asset_key=asset_key, proof_run_id=payload.proof_run_id,
             actor_user_id=current_user.user_id,
+            result_correct=payload.result_correct, reviewed_version_id=payload.reviewed_version_id,
+            reviewed_basis_hash=payload.reviewed_basis_hash,
         )
     except ContentReleaseError as exc:
         _raise_content_error(exc)
