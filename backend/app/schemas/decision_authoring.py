@@ -22,6 +22,28 @@ class TrialVersionRequest(RevisionRequest):
     version_id: str = Field(min_length=8, max_length=64)
 
 
+class TrialConditionsRequest(TrialVersionRequest):
+    inputs: dict
+    input_files: list[str] = Field(default_factory=list, max_length=32)
+
+
+class RequestPackageFile(Closed):
+    name: Literal['requirements.txt', 'author-notes.txt', 'standard-items.txt']
+    content: str = Field(max_length=1048576)
+
+
+class AuthorizedStandard(Closed):
+    file_id: str = Field(min_length=1, max_length=64)
+    sha256: str = Field(pattern=r'^[0-9a-f]{64}$')
+    public_source: str = Field(pattern=r'^https?://[^\s]+$', max_length=2000)
+
+
+class RequestPackageDownload(RevisionRequest):
+    files: list[RequestPackageFile] = Field(default_factory=list, max_length=3)
+    standards: list[AuthorizedStandard] = Field(default_factory=list, max_length=100)
+    privacy_confirmed: Literal[True]
+
+
 class TrialReviewRequest(TrialVersionRequest):
     action: Literal['complete', 'feedback']
     rule_id: str | None = Field(default=None, max_length=128)

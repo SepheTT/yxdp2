@@ -317,12 +317,13 @@ def update_form(conn, *, form_draft_id: str, expected_revision: int, form: Autho
     assist = deepcopy(current.get('assist_json') or {})
     waiting = assist.get('decision_package_wait')
     if waiting:
-        # Rule edits/review confirmations do not change the requested job; prose/material edits do.
+        # A downloaded package is tied to the exact revision, including rule edits.
+        # Otherwise rule edits/review confirmations do not change the requested job.
         excluded = {'decision', 'questions', 'decision_confirmation', 'decision_chapter_reviews',
                     'author_shape', 'author_shape_confirmation'}
         old_requirement = {k: v for k, v in current['form_json'].items() if k not in excluded}
         new_requirement = {k: v for k, v in form.model_dump().items() if k not in excluded}
-        if old_requirement != new_requirement:
+        if old_requirement != new_requirement or waiting.get('downloaded'):
             waiting['stale'] = True
     for trial_round in assist.get('trial_rounds', []):
         for run in trial_round.get('runs', []):

@@ -58,6 +58,124 @@ class DecisionTrialAuthoringTests(unittest.TestCase):
             store.save_trial_rounds(conn,form_draft_id=self.draft['form_draft_id'],user_id=self.user,rounds=rounds)
         return rid,host
 
+    def freeze(self, rid, snapshot):
+        with self.connection() as conn:
+            conn.execute('UPDATE general_runs SET inputs_json=%s WHERE run_id=%s',
+                (Jsonb(dict(general_input=snapshot['inputs'], input_files=[],
+                    options={service.SNAPSHOT_KEY:snapshot})), rid))
+
+    def test_pr6_complete_input_identity_and_file_revision_not_rendered_text(self):
+        from app.services.decision_request_export import digest
+        inputs={'input':'same rendered text','cost':0,'flag':False,'object':{'b':2,'a':1}}
+        file=dict(file_sha256='a'*64,active_parse_run_id='parse-1')
+        with self.connection() as conn, patch('app.services.tool_runtime.search_skill_kb_tool._resolve_bound_doc_ids',return_value=[]), patch('app.services.library_file_service.get_file_or_raise',return_value=file):
+            def snapshot(values=inputs):
+                return service.conditions_snapshot(conn,version=self.version,inputs=values,input_files=['file'],user_id=self.user)
+            a=snapshot()
+            b=snapshot(dict(object={'a':1,'b':2},flag=False,cost=0,input='same rendered text'))
+            self.assertEqual(digest(a),digest(b))
+            for key,value in [('cost',1),('flag',0),('input','另一适应证')]:
+                self.assertNotEqual(digest(a),digest(snapshot(dict(inputs,**{key:value}))))
+            file['file_sha256']='b'*64
+            self.assertNotEqual(digest(a),digest(snapshot()))
+            file.update(file_sha256='a'*64,active_parse_run_id='parse-2')
+            self.assertNotEqual(digest(a),digest(snapshot()))
+            from app.services.document_version_scope_service import DocumentVersionScope
+            reference=dict(doc_id='doc',file_sha256='c'*64,active_parse_run_id='p1',active_retrieval_projection_id='projection1')
+            with patch('app.services.tool_runtime.search_skill_kb_tool._resolve_bound_doc_ids',return_value=['doc']), patch('app.services.document_version_scope_service.resolve_document_version_scope',return_value=DocumentVersionScope()), patch.object(service,'fetch_all',return_value=[reference]):
+                original=digest(snapshot())
+                reference['active_parse_run_id']='p2'
+                self.assertNotEqual(original,digest(snapshot()))
+            changed_version=dict(self.version,logic_notes='修改版本内容')
+            other=service.conditions_snapshot(conn,version=changed_version,inputs=inputs,input_files=['file'],user_id=self.user)
+            self.assertNotEqual(digest(a),digest(other))
+            self.freeze(self.rid,a)
+            with patch.object(service,'conditions_snapshot',return_value=b):
+                found=service.trial_conditions(conn,**self.context,inputs=inputs,input_files=['file'])
+                self.assertEqual(found['matches'][0]['run_id'],self.rid)
+            with patch.object(service,'conditions_snapshot',return_value=b):
+                frozen=service.freeze_trial_conditions(conn,version=self.version,inputs=inputs,input_files=['file'],
+                    user_id=self.user,authoring_trial=dict(form_draft_id=self.draft['form_draft_id'],expected_revision=self.draft['revision'],identity=digest(b)))
+                self.assertEqual(frozen,b)
+                with self.assertRaisesRegex(forms.AuthoringFormError,'条件已有变化'):
+                    service.freeze_trial_conditions(conn,version=self.version,inputs=inputs,input_files=[],user_id=self.user,
+                        authoring_trial=dict(form_draft_id=self.draft['form_draft_id'],expected_revision=self.draft['revision'],identity='0'*64))
+
+    def test_pr6_preview_launch_overwrites_client_snapshot_and_only_starts_one_run(self):
+        import asyncio
+        from unittest.mock import AsyncMock
+        from app.api.v1 import skill_test
+        from app.schemas.auth import CurrentUser
+        from app.services.decision_request_export import digest
+        snapshot=dict(schema='authoring_trial_conditions/v1',inputs={'input':'完整输入','flag':False,'cost':0})
+        options=dict(authoring_trial=dict(form_draft_id=self.draft['form_draft_id'],expected_revision=self.draft['revision'],identity=digest(snapshot)),
+                     **{service.SNAPSHOT_KEY:dict(forged=True)})
+        req=skill_test.SavedVersionPreviewRequest(inputs=snapshot['inputs'],runtime_options=options)
+        async def stream():
+            yield 'offline'
+        with self.connection() as conn, patch.object(skill_test,'fetch_one',side_effect=[dict(skill_id=self.version['skill_id'],owner_user_id=self.user),self.version]), \
+             patch.object(service,'conditions_snapshot',return_value=snapshot), \
+             patch('app.services.skill_run_service.validate_inputs',return_value=[]), \
+             patch('app.services.skill_run_service.stream_skill_run',new_callable=AsyncMock,return_value=('new-run',stream())) as start:
+            loop=asyncio.new_event_loop()
+            try:
+                loop.run_until_complete(skill_test.api_preview_saved_version(self.version['skill_id'],self.version['skill_version_id'],req,conn=conn,
+                    current_user=CurrentUser(self.user,'member','fixture','fixture','standard')))
+            finally:
+                loop.close()
+            start.assert_awaited_once()
+            self.assertEqual(start.call_args.kwargs['runtime_options'][service.SNAPSHOT_KEY],snapshot)
+            self.assertEqual(start.call_args.kwargs['run_purpose'],'studio_eval')
+            self.assertNotIn('authoring_trial',start.call_args.kwargs['runtime_options'])
+
+    def test_pr6_independent_trials_compare_facts_then_scores_ignoring_sources(self):
+        snapshot=dict(schema='authoring_trial_conditions/v1',inputs={'input':'完整材料'},files=[])
+        self.freeze(self.rid,snapshot)
+        second,_=self.trial(self.version)
+        self.freeze(second,snapshot)
+        with self.connection() as conn:
+            got=service.compare_trials(conn,**self.context,run_id=second)
+            self.assertEqual(got['status'],'compared');self.assertEqual(got['facts'],[])
+            self.assertEqual(got['scores'],[]);self.assertFalse(got['conclusion_changed'])
+            # A random source identifier never participates in semantic comparison.
+            host=deepcopy(self.host['output_object']['decision'])
+            before=deepcopy(host)
+            host['accepted_facts'][next(iter(host['accepted_facts']))]['sources']=[dict(source_ref='random-number')]
+            with patch.object(service,'_decision',side_effect=[before,host]):
+                self.assertEqual(service.compare_trials(conn,**self.context,run_id=second)['facts'],[])
+            before['accepted_facts']['events']=dict(status='value',value=[dict(status='value',sources=[dict(source_ref='a')],value={'child':dict(status='value',value=False,sources=[dict(source_ref='a')])})])
+            host['accepted_facts']['events']=deepcopy(before['accepted_facts']['events'])
+            host['accepted_facts']['events']['value'][0]['sources']=[dict(source_ref='b')]
+            host['accepted_facts']['events']['value'][0]['value']['child']['sources']=[dict(source_ref='b')]
+            with patch.object(service,'_decision',side_effect=[before,host]):
+                self.assertEqual(service.compare_trials(conn,**self.context,run_id=second)['facts'],[])
+            key=next(iter(host['accepted_facts']))
+            host['accepted_facts'][key]['status']='incomplete'
+            score=next(iter(host['calculations']))
+            host['calculations'][score]=123
+            with patch.object(service,'_decision',side_effect=[before,host]):
+                got=service.compare_trials(conn,**self.context,run_id=second)
+                self.assertEqual(got['facts'][0]['id'],key);self.assertEqual(got['scores'][0]['after'],123)
+            audited=dict(snapshot,model_registry_revision=1)
+            self.freeze(self.rid,audited);self.freeze(second,audited)
+            with patch.object(service,'fetch_all',return_value=[]):
+                self.assertEqual(service.compare_trials(conn,**self.context,run_id=second)['status'],'unknown')
+            audit=dict(config_version=1,model_id='synthetic-model',generation_params_json={'temperature':0.1})
+            with patch.object(service,'fetch_all',side_effect=[[audit],[dict(audit,generation_params_json={'temperature':0.2})]]):
+                self.assertEqual(service.compare_trials(conn,**self.context,run_id=second)['status'],'different')
+            alternate=dict(audit,generation_params_json=dict(audit['generation_params_json'],finish_reason='tool_calls',audit_metadata={'random_id':'not-a-condition'}))
+            with patch.object(service,'fetch_all',side_effect=[[audit],[alternate]]):
+                self.assertEqual(service.compare_trials(conn,**self.context,run_id=second)['status'],'compared')
+            with patch.object(service,'fetch_all',return_value=[audit]):
+                self.assertEqual(service.compare_trials(conn,**self.context,run_id=second)['status'],'compared')
+            self.freeze(self.rid,snapshot);self.freeze(second,snapshot)
+            conn.execute("UPDATE general_runs SET status='running' WHERE run_id=%s",(second,))
+            self.assertEqual(service.compare_trials(conn,**self.context,run_id=second)['status'],'running')
+            conn.execute("UPDATE general_runs SET status='failed' WHERE run_id=%s",(second,))
+            self.assertEqual(service.compare_trials(conn,**self.context,run_id=second)['status'],'unavailable')
+            conn.execute('UPDATE general_runs SET inputs_json=%s WHERE run_id=%s',(Jsonb({}),second))
+            self.assertEqual(service.compare_trials(conn,**self.context,run_id=second)['message'],'无法确认同条件')
+
     def save_example(self, conclusion=None, **kwargs):
         with self.connection() as conn:
             return service.save_example(conn,**self.context,run_id=self.rid,label='对照材料',

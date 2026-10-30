@@ -15,9 +15,10 @@ import { LibraryFilePreviewDialog } from "@/components/library/LibraryFilePrevie
 import { MarkdownRenderer } from "@/components/chat/MarkdownRenderer";
 import { generalRunKnowledgeSourceOwner } from "@/lib/knowledge-source-preview";
 import { ApiRequestError, cancelSavedVersionPreview, downloadLibraryFile, getLibraryFileTextPreview,
-  getPublishGateReadinessFromError, getSavedVersionPreview, listSkillVersions,
+  getPublishGateReadinessFromError, getSavedVersionPreview, listSkillVersions, getTrialConditions, type TrialConditions,
   uploadChatFiles, type AuthoringFormApplyResult, type AbilityAuthoringFormInput, type LibraryFile, type SavedVersionPreviewDetail, type SkillRunDetail } from "@/lib/api";
 import { GeneralInputFields, decisionUserFields, type GeneralValues } from "@/components/skill-run/GeneralInputFields";
+import {serviceInterrupted,interruptionMessage} from "@/lib/run-interruption";
 import { savedVersionPreviewErrorMessage } from "@/components/skill-editor/saved-version-preview-error";
 
 export function trialMatches(detail: SavedVersionPreviewDetail | null, version: AuthoringFormApplyResult) {
@@ -76,8 +77,8 @@ export function OutputSample({ file, id }: { file?: LibraryFile; id: string }) {
 
 export type StartedTrial = { runId: string; versionId: string; label: string; input: { inputs: Record<string, unknown>; input_files: string[] } };
 
-export function TrialCompare({ version: singleVersion, form, files, stale, regenerate, previewRunId, recordPreview, disabled, onPublishingChange, onPublished, onPublishedChange, checklist = [], onTrialStarted }: {
-  version: AuthoringFormApplyResult; form: AbilityAuthoringFormInput; files: Record<string, LibraryFile>;
+export function TrialCompare({ formDraftId, revision, version: singleVersion, form, files, stale, regenerate, previewRunId, recordPreview, disabled, onPublishingChange, onPublished, onPublishedChange, checklist = [], onTrialStarted }: {
+  formDraftId?: string; revision?: number; version: AuthoringFormApplyResult; form: AbilityAuthoringFormInput; files: Record<string, LibraryFile>;
   stale: boolean;
   /** The page's own next step towards a fresh draft (check, then generate); an expired trial offers it in place. */
   regenerate: { ready: boolean; blocked: boolean; run: () => Promise<unknown> };
@@ -91,6 +92,10 @@ export function TrialCompare({ version: singleVersion, form, files, stale, regen
 }) {
   const documentEntry = form.processing === "document" ? singleVersion.document_batch_entry : undefined;
   const version = documentEntry || singleVersion;
+  const [conditions, setConditions] = useState<TrialConditions | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [trialOptions, setTrialOptions] = useState<Record<string, unknown>>({});
+  const starting = useRef(false);
   const [input, setInput] = useState("");
   const [uploadedInput, setUploadedInput] = useState<Pick<LibraryFile, "file_id" | "original_name"> | null>(null);
   const [uploadingInput, setUploadingInput] = useState(false);
@@ -100,6 +105,7 @@ export function TrialCompare({ version: singleVersion, form, files, stale, regen
   const [detail, setDetail] = useState<SavedVersionPreviewDetail | null>(null);
   const [linking, setLinking] = useState(false);
   const [running, setRunning] = useState(false);
+  const [runnerStopped, setRunnerStopped] = useState(false);
   const [token, setToken] = useState(0);
   const [inputStale, setInputStale] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -114,7 +120,7 @@ export function TrialCompare({ version: singleVersion, form, files, stale, regen
   const [batchEntry, setBatchEntry] = useState<import('@/lib/api').RecordBatchEntry | null>(null);
   const [batchMessage, setBatchMessage] = useState<string | null>(null);
   const obsolete = stale || inputStale || form.processing === "document" && !documentEntry;
-  const active = uploadingInput || running || detail?.status === "running" || detail?.status === "queued";
+  const active = checking || uploadingInput || running || detail?.status === "running" || detail?.status === "queued";
   const current = useRef({ obsolete, disabled, form }); current.current = { obsolete, disabled, form };
   const runEpoch = useRef(0);
   const inputText = useRef<HTMLTextAreaElement>(null);
@@ -134,12 +140,25 @@ export function TrialCompare({ version: singleVersion, form, files, stale, regen
     : (firstLine.trim().replace(/\s+/g, " ").slice(0, 24) || files[inputFile]?.original_name || uploadedInput?.original_name || "") };
   const outputSamples = form.assets.filter(a => a.role === "output_sample");
   // A trial with nothing to read only asks for material; its "success" must not become the publish evidence.
-  const startTrial = () => {
+  const startTrial = async (repeat = false) => {
+    if (starting.current || active || disabled || stale) return;
     if (form.processing !== "encounter" && form.processing !== "document" && !input.trim() && !inputFiles.length) {
       // The alert sits above this field; focusing it brings both into view from the buttons below.
       setError("还没有试跑材料：请填写本次输入文字，或选择、上传输入文件后再试跑。"); inputText.current?.focus(); return;
     }
-    hasRun.current = true; setDetail(null); setError(null); setInputStale(false); runEpoch.current += 1; setToken(v => v + 1);
+    starting.current = true; setChecking(true); setError(null);
+    try {
+      if (form.decision && formDraftId && revision !== undefined) {
+        const found = await getTrialConditions(formDraftId, {expected_revision:revision,version_id:version.version_id,inputs,input_files:inputFiles});
+        setConditions(found);
+        if (found.matches.some(r=>['running','queued'].includes(r.status))) {setError('同条件试跑仍在运行，请等待完成后查看。');starting.current=false;return;}
+        if (found.matches.length && !repeat) {starting.current=false;return;}
+        setTrialOptions({authoring_trial:{form_draft_id:formDraftId,expected_revision:revision,identity:found.identity}});
+      }
+    } catch (err) {setError(err instanceof Error ? err.message : '无法核对试跑条件，请重试。');starting.current=false;return;}
+    finally {setChecking(false);}
+    setConditions(null);
+    hasRun.current = true; setRunnerStopped(false); setDetail(null); setError(null); setInputStale(false); runEpoch.current += 1; setToken(v => v + 1);
   };
 
   useEffect(() => {
@@ -168,21 +187,32 @@ export function TrialCompare({ version: singleVersion, form, files, stale, regen
     }).catch(() => { if (live) setError("无法恢复保存的试跑结果，请重新试跑。"); });
     return () => { live = false; };
   }, [previewRunId, version]);
-  // A dropped stream may leave a real run in flight. Re-read the existing persisted owner.
+  // After a dropped stream (or restoring a pending run), reconcile once, never poll indefinitely.
+  const pendingRunId = !running && detail && ["running", "queued"].includes(detail.status) ? detail.run_id : null;
   useEffect(() => {
-    if (running || !detail || !["running", "queued"].includes(detail.status)) return;
+    if (!pendingRunId) return;
     let live = true;
-    const timer = setInterval(() => void getSavedVersionPreview(detail.run_id).then(value => {
-      if (live && trialMatches(value, version)) setDetail(value);
-    }).catch(() => { if (live) setError("暂时无法读取试跑状态，请稍后重试。"); }), 1000);
-    return () => { live = false; clearInterval(timer); };
-  }, [running, detail, version]);
+    const unavailable = () => {
+      if (!live) return;
+      setRunnerStopped(true); setRunning(false); starting.current = false; setDetail(null);
+      setError("无法确认试跑最终状态；本页已停止自动读取，本次结果不能用于发布。");
+    };
+    const timer = setTimeout(() => void getSavedVersionPreview(pendingRunId).then(value => {
+      if (!live) return;
+      if (!trialMatches(value, version) || ["running", "queued"].includes(value.status)) { unavailable(); return; }
+      setDetail(value); setRunnerStopped(true); setRunning(false); starting.current = false;
+    }).catch(unavailable), 1000);
+    return () => { live = false; clearTimeout(timer); };
+  }, [pendingRunId, version.skill_id, version.version_id]); // eslint-disable-line react-hooks/exhaustive-deps
   function changeInput(action: () => void) {
     if (active || publishing) return;
     action(); if (detail || hasRun.current) setInputStale(true);
   }
   const onRunChange = useCallback((snapshot: { runId: string | null; running: boolean; detail: SavedVersionPreviewDetail | null; error?: string | null }) => {
-    setRunning(snapshot.running);
+    if(token!==runEpoch.current)return;
+    const pending=snapshot.running && (!snapshot.detail || ['running','queued'].includes(snapshot.detail.status));
+    setRunning(pending);
+    if (!pending) { starting.current=false; setRunnerStopped(true); }
     if (snapshot.detail && !trialMatches(snapshot.detail, version)) {
       setDetail(null); setError("返回的试跑与当前版本不一致，请重新试跑。"); return;
     }
@@ -197,7 +227,7 @@ export function TrialCompare({ version: singleVersion, form, files, stale, regen
       void record.current(snapshot.runId).catch(() => setError("试跑已保留，但未能关联到填写草稿，重新打开时可能无法恢复；当页仍可核对真实结果。"))
         .finally(() => setLinking(false));
     }
-  }, [version]);
+  }, [version,token]);
   return <Card className="min-w-0" data-testid="authoring-trial"><CardHeader><CardTitle className="text-base">试跑与发布</CardTitle>
     <p className="text-sm text-muted-foreground">草稿已保存。使用实际输入试跑，对照结果后再发布。</p>
     {form.processing === "document" && <div className="space-y-2 text-sm" aria-label="文档逐段入口">
@@ -209,6 +239,12 @@ export function TrialCompare({ version: singleVersion, form, files, stale, regen
     </CardHeader>
     <CardContent className="min-w-0 space-y-4">
       {obsolete && <p role="status" className="rounded-md border p-3 text-sm">{stale ? "草稿已过期，需重新生成后再试跑" : "试跑输入已改，结果已过期，请重新试跑"}</p>}
+      {conditions && <section aria-label="重复试跑提醒" className="space-y-2 text-sm">
+        {conditions.matches.length > 0 && <><p>已有同条件试跑，可查看或再跑一次核对稳定性</p>
+          {conditions.matches.map(r=><a key={r.run_id} className="mr-3 underline" href={`#trial-${r.run_id}`}>查看{r.label || '已有试跑'}</a>)}
+          <Button disabled={active || disabled || conditions.matches.some(r=>['running','queued'].includes(r.status))} onClick={()=>void startTrial(true)}>再跑一次核对稳定性</Button></>}
+        {!!conditions.unknown.length && <p>旧运行缺少完整快照，无法确认同条件。</p>}
+      </section>}
       {error && <p role="alert" className="whitespace-pre-wrap break-words text-sm text-danger-fg">{error}</p>}
       {published && publishWarnings.length > 0 && <p role="status" className="text-sm">{publishWarnings.join('；')}</p>}
       {!published && checklist.length > 0 && <section aria-label="发布前" className="space-y-1 rounded-md border border-faint p-3 text-sm">
@@ -245,22 +281,22 @@ export function TrialCompare({ version: singleVersion, form, files, stale, regen
         </label>}
         <GeneralInputFields fields={fields} values={values} disabled={stale || active || publishing || disabled}
           onChange={(key, value) => changeInput(() => setValues(previous => ({ ...previous, [key]: value })))} />
-        <TestRunner runtimeMode={documentEntry ? "workflow" : "deep_agent"} promptTemplate="" inputs={inputs} inputFiles={inputFiles} modelConfig={{ model: "", temperature: 0, max_tokens: 0 }}
+        {!runnerStopped && <TestRunner key={token} runtimeMode={documentEntry ? "workflow" : "deep_agent"} promptTemplate="" inputs={inputs} inputFiles={inputFiles} modelConfig={{ model: "", temperature: 0, max_tokens: 0 }}
           skillId={version.skill_id} skillVersionId={version.version_id} savedVersionPreview hideControls autoRunToken={token}
-          beforeRun={() => {
+          runtimeOptions={trialOptions} beforeRun={() => {
             if (current.current.obsolete) { setError("草稿已过期，试跑没有开始。请先重新生成。"); return false; }
             return !current.current.disabled;
-          }} onSavedVersionRunChange={onRunChange} />
+          }} onSavedVersionRunChange={onRunChange} />}
         <div className="flex flex-wrap gap-2">
           {active ? <Button variant="outline" disabled={!detail?.run_id} onClick={() => {
             if (detail) void cancelSavedVersionPreview(detail.run_id).then(() => getSavedVersionPreview(detail.run_id)).then(setDetail).catch(() => setError("停止请求未完成，请稍后重试。"));
           }}>停止试跑</Button> : valid ? <><PublishControls version={version} name={form.name} detail={detail} stale={obsolete} disabled={disabled || active || linking || form.processing === "encounter" && !approval?.approved}
               formatError={publishError} onPublishingChange={value => { setPublishing(value); onPublishingChange?.(value); }}
               onPublished={async (id, entry, message, warnings) => { setBatchEntry(entry || null); setBatchMessage(message || null); setPublishWarnings(warnings || []); setPublished(true); await onPublished?.(id); }} />
-            <Button variant="outline" disabled={linking} onClick={startTrial}>重新试跑</Button></>
+            <Button variant="outline" disabled={linking} onClick={() => void startTrial()}>重新试跑</Button></>
             : stale ? <Button disabled={regenerate.blocked || publishing || linking} onClick={() => void regenerate.run()}>
               {regenerate.ready ? "重新生成" : "重新核对并准备草稿"}</Button>
-            : <Button disabled={disabled || publishing || linking} onClick={startTrial}>开始试跑</Button>}
+            : <Button disabled={disabled || publishing || linking} onClick={() => void startTrial()}>开始试跑</Button>}
         </div>
       </>}
       {published && form.processing === 'encounter' && <RecordBatchDraft key={`${version.skill_id}:${version.version_id}`} skillId={version.skill_id}
@@ -272,6 +308,8 @@ export function TrialCompare({ version: singleVersion, form, files, stale, regen
           <p className="text-xs text-muted-foreground">发布后在对话结果面板可下载 Markdown（.md）、Word（.doc）或 PDF；这里显示试跑正文和实际生成的文件。</p>
           {form.processing === "encounter" && <EncounterTrialReview skillId={version.skill_id} versionId={version.version_id}
             runId={detail?.run_id} revision={detail?.status} disabled={obsolete || active || disabled || publishing || !trialCanPublish(detail, version)} onChange={setApproval} />}
+          {detail && serviceInterrupted(detail.status,detail.error_text) && <p role="status">{interruptionMessage}；用下方“这一轮试跑”中的原输入入口重跑。</p>}
+          {runnerStopped && !detail && token > 0 && <p role="status">{interruptionMessage}；无法确认试跑结果，本次结果不能用于发布。</p>}
           {detail?.status === "cancelled" && <p role="status">试跑已停止，请重新试跑。</p>}
         </section>
         {outputSamples.length > 0 && <section aria-label="输出样例" className="min-w-0 space-y-3"><h3 className="font-medium">输出样例</h3>

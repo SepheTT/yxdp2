@@ -1,13 +1,13 @@
 "use client";
 
-import {useRef, useState} from 'react';
+import {useEffect, useRef, useState} from 'react';
 import {Button} from '@/components/ui/button';
 import {Dialog, DialogContent, DialogTitle} from '@/components/ui/dialog';
 import {Input} from '@/components/ui/input';
 import {Textarea} from '@/components/ui/textarea';
 import {DecisionResultView} from '@/components/decision-rules/DecisionResultView';
 import type {DecisionResult} from '@/components/decision-rules/types';
-import {reviewDecisionTrial, saveDecisionExample, type AuthoringAssist, type DecisionItemFeedback, type SavedVersionPreviewDetail, type TrialRun} from '@/lib/api';
+import {compareDecisionTrial, type TrialComparison, reviewDecisionTrial, saveDecisionExample, type AuthoringAssist, type DecisionItemFeedback, type SavedVersionPreviewDetail, type TrialRun} from '@/lib/api';
 import {decisionError} from './DecisionRules';
 
 const choices: {key:DecisionItemFeedback['kind'];label:string}[]=[{key:'source',label:'原文取错了'}, {key:'standard',label:'判断标准不对'}, {key:'missed',label:'漏了内容'}, {key:'other',label:'其他'}];
@@ -20,6 +20,23 @@ export function DecisionTrialReview({formDraftId,revision,versionId,run,detail,d
   onAssist:(assist:AuthoringAssist)=>void;onGoRule:(id:string)=>void;onExampleSaved:()=>void;
 }) {
   const d=decisionOf(detail)!;
+  const labels=Object.fromEntries(d.rules.inputs.flatMap(n=>[n,...(n.items || [])]).map(n=>[n.id,n.label]));
+  function comparisonText(value:unknown):string {
+    if(value===null || value===undefined)return '未提供';
+    if(typeof value==='boolean')return value?'是':'否';
+    if(Array.isArray(value))return value.map(comparisonText).join('；');
+    if(typeof value==='object'){
+      const item=value as Record<string,unknown>;
+      if(typeof item.status==='string'){
+        const states:Record<string,string>={value:'已确认',absent:'确认没有',incomplete:'资料不足',unreadable:'看不清',conflict:'原文互相矛盾'};
+        return `${states[item.status] || '未提供'}${item.value!==null && item.value!==undefined?'：'+comparisonText(item.value):''}`;
+      }
+      return Object.entries(item).map(([key,v])=>`${labels[key] || '子项'}：${comparisonText(v)}`).join('；');
+    }
+    return String(value);
+  }
+  const [comparison,setComparison]=useState<TrialComparison|null>(null);
+  useEffect(()=>{let alive=true;setComparison(null);void compareDecisionTrial(formDraftId,run.run_id,{expected_revision:revision,version_id:versionId}).then(v=>{if(alive)setComparison(v);}).catch(()=>{if(alive)setComparison({status:'unknown',message:'无法确认同条件，请稍后重试'});});return()=>{alive=false;};},[formDraftId,revision,versionId,run.run_id,detail.status]);
   const [problem,setProblem]=useState<string|null>(null),[kind,setKind]=useState<DecisionItemFeedback['kind']|''>(''),[text,setText]=useState('');
   const [saving,setSaving]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[example,setExample]=useState(false);
   const [conclusion,setConclusion]=useState(d.conclusion.label),[scores,setScores]=useState<Record<string,string>>({});
@@ -27,7 +44,13 @@ export function DecisionTrialReview({formDraftId,revision,versionId,run,detail,d
   const context={expected_revision:revision,version_id:versionId};
   const locked=disabled || saving || detail.status!=='success';
   async function action(fn:()=>Promise<void>) {if(locked)return;const at=identity;setSaving(true);setError('');try{await fn();}catch(err){if(at===live.current)setError(decisionError(err));}finally{if(at===live.current)setSaving(false);}}
-  return <section aria-label={`试跑核对 ${run.label}`} className="space-y-3">
+  return <section id={`trial-${run.run_id}`} aria-label={`试跑核对 ${run.label}`} className="space-y-3">
+    {comparison && <section aria-label="同条件试跑比较" className="rounded border p-3 text-sm">
+      {comparison.status!=='compared'?<p>{comparison.message}</p>:<><p>同条件独立试跑比较：{!comparison.facts?.length && !comparison.scores?.length && !comparison.conclusion_changed?'事实、计分与结论一致':'存在差异'}。两次一致不替代作者核对。</p>
+        {comparison.facts?.map(f=><p key={f.id}>{f.label}：{comparisonText(f.before)} → {comparisonText(f.after)}</p>)}
+        {comparison.scores?.map(f=><p key={f.id}>{f.label}：{comparisonText(f.before)} → {comparisonText(f.after)}{typeof f.before==='number' && typeof f.after==='number'?`（变化 ${f.after-f.before}）`:''}</p>)}
+        {comparison.conclusion_changed && <p>结论：{comparison.before_conclusion} → {comparison.after_conclusion}</p>}</>}
+    </section>}
     <DecisionResultView decision={d} view={detail.result_view?.source==='author'?detail.result_view:undefined} objectLabel={run.label} reviewDisabled={locked}
       onProblem={id=>{setProblem(id);setKind('');setText('');setNotice('');}}/>
     {error && !problem && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}

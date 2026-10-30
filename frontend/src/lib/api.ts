@@ -3970,7 +3970,7 @@ export type TrialRun = { run_id: string; label: string; input: Record<string, un
   feedback?: { kind: TrialFeedbackKind; text: string } | null; diagnosis?: { cause: string; evidence: string } | null };
 export type TrialRound = { version_id: string; at?: string; change?: string; runs: TrialRun[] };
 export type AuthoringAssist = {
-  decision_package_wait?: { revision: number; at: string; stale: boolean };
+  decision_package_wait?: { revision: number; at: string; stale: boolean; downloaded?: boolean };
   decision_package?: { revision: number; imported_at: string; metadata: unknown };
   decision_edited_ids?: string[];
   review?: { revision: number; at: string; result: RequirementReview };
@@ -11778,6 +11778,28 @@ export const markDecisionReview = (runId: string, itemIndex: number, stage: 'ope
 
 // Rule trials: host facts and deterministic comparisons, bound to the form revision and trial version.
 export type DecisionTrialContext = { expected_revision: number; version_id: string };
+export type TrialConditions = {identity: string; matches: {run_id: string; status: string; label: string}[]; unknown: string[]};
+export function getTrialConditions(id: string, payload: DecisionTrialContext & {inputs: Record<string, unknown>; input_files: string[]}): Promise<TrialConditions> {
+  return requestJson(formPath(id, 'decision/trial-conditions'), {method:'POST', body:JSON.stringify(payload)});
+}
+export type TrialComparison = {status: string; message?: string; before_run_id?: string;
+  facts?: {id:string;label:string;before:unknown;after:unknown}[]; scores?: {id:string;label:string;before:unknown;after:unknown}[];
+  conclusion_changed?:boolean; before_conclusion?:string; after_conclusion?:string};
+export function compareDecisionTrial(id: string, runId: string, context: DecisionTrialContext): Promise<TrialComparison> {
+  return requestJson(formPath(id, `decision/trials/${encodeURIComponent(runId)}/comparison`), {method:'POST', body:JSON.stringify(context)});
+}
+export type RequestPackageFile = {name:'requirements.txt'|'author-notes.txt'|'standard-items.txt';content:string};
+export type RequestPackagePreview = {revision:number;files:RequestPackageFile[];standards:{file_id:string;title:string;sha256:string}[]};
+export function previewRuleRequest(id:string, expected_revision:number):Promise<RequestPackagePreview> {
+  return requestJson(formPath(id, 'decision/request-package/preview'), {method:'POST',body:JSON.stringify({expected_revision})});
+}
+export async function downloadRuleRequest(id:string, payload:{expected_revision:number;files:RequestPackageFile[];
+  standards:{file_id:string;sha256:string;public_source:string}[];privacy_confirmed:true}):Promise<void> {
+  const response=await fetch(`${API_BASE}${formPath(id, 'decision/request-package/download')}`, {
+    method:'POST',headers:{...userHeaders(),'Content-Type':'application/json'},body:JSON.stringify(payload)});
+  if(!response.ok){const error=await response.json().catch(()=>({}));throw new ApiRequestError(response.status,'下载未完成',undefined,typeof error.detail==='string'?error.detail:undefined);}
+  const url=URL.createObjectURL(await response.blob());const a=document.createElement('a');a.href=url;a.download='rule-request.zip';a.click();URL.revokeObjectURL(url);
+}
 export type DecisionItemFeedback = { rule_id: string; kind: 'source' | 'standard' | 'missed' | 'other'; text: string; at?: string };
 export type DecisionExampleComparison = { status: 'needs_trial' | 'recomputed'; message?: string; changed?: boolean;
   conclusion_changed?: boolean; calculations_changed?: boolean; previous_conclusion?: string;
