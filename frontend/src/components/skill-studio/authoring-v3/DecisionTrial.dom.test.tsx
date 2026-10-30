@@ -45,7 +45,7 @@ test('rule trial uses the host manual conclusion, confirmed deductions, concrete
 });
 test('source, missed and other feedback record the choice without calling a model or navigating',async()=>{
   for(const label of ['原文取错了','漏了内容','其他']){
-    const rendered=view();fireEvent.click(screen.getAllByRole('button',{name:'有问题'})[0]);const dialog=screen.getByRole('dialog',{name:'这一项哪里不对？'});
+    const rendered=view();const check=screen.getByRole('heading',{name:'首次病程记录超时 · 已确认 1 次'}).closest('article');fireEvent.click(within(check).getByRole('button',{name:'有问题'}));const dialog=screen.getByRole('dialog',{name:'这一项哪里不对？'});
     assert.equal(within(dialog).getAllByRole('radio').some((e:HTMLInputElement)=>e.checked),false);
     fireEvent.click(within(dialog).getByLabelText(label));fireEvent.click(within(dialog).getByRole('button',{name:'提交'}));await screen.findByText('已记入本次试跑反馈');
     assert.equal(calls.at(-2)?.name,'review');assert.equal(calls.filter(c=>c.name==='go').length,0);rendered.unmount();
@@ -53,10 +53,15 @@ test('source, missed and other feedback record the choice without calling a mode
   assert.deepEqual(calls.filter(c=>c.name==='review').map(c=>c.args[2].kind),['source','missed','other']);
 });
 test('standard feedback persists first, then opens the corresponding rule; CAS failure preserves the explanation',async()=>{
-  view();fireEvent.click(screen.getAllByRole('button',{name:'有问题'})[0]);fireEvent.click(screen.getByLabelText('判断标准不对'));fireEvent.change(screen.getByLabelText('正确的应该是（可选）'),{target:{value:'按入院后8小时'}});
+  view();const check=screen.getByRole('heading',{name:'首次病程记录超时 · 已确认 1 次'}).closest('article');fireEvent.click(within(check).getByRole('button',{name:'有问题'}));fireEvent.click(screen.getByLabelText('判断标准不对'));fireEvent.change(screen.getByLabelText('正确的应该是（可选）'),{target:{value:'按入院后8小时'}});
   fail=true;fireEvent.click(screen.getByRole('button',{name:'提交'}));await screen.findByRole('alert');assert.equal(calls.some(c=>c.name==='go'),false);assert.equal(screen.getByLabelText('正确的应该是（可选）').value,'按入院后8小时');
   fail=false;fireEvent.click(screen.getByRole('button',{name:'提交'}));await waitFor(()=>assert.equal(calls.find(c=>c.name==='go')?.args[0],'late'));
-  const request=calls.find(c=>c.name==='review')!.args[2];assert.equal(request.expected_revision,3);assert.equal(request.version_id,'version-1');assert.equal(request.kind,'standard');
+  const request=calls.find(c=>c.name==='review')!.args[2];assert.equal(request.expected_revision,3);assert.equal(request.version_id,'version-1');assert.equal(request.kind,'standard');assert.equal(request.rule_id,'late');
+});
+test('standard feedback on the overall conclusion persists first, then opens the conclusion rule',async()=>{
+  view();const conclusion=screen.getByText('综合结论的判断依据尚未核清').closest('li');fireEvent.click(within(conclusion).getByRole('button',{name:'有问题'}));
+  fireEvent.click(screen.getByLabelText('判断标准不对'));fireEvent.click(screen.getByRole('button',{name:'提交'}));await waitFor(()=>assert.equal(calls.find(c=>c.name==='go')?.args[0],'conclusion'));
+  assert.equal(calls.find(c=>c.name==='review')!.args[2].rule_id,'conclusion');assert.deepEqual(calls.map(c=>c.name),['review','assist','go']);
 });
 test('save example offers author conclusion and optional key score; completion is a separate write',async()=>{
   view();fireEvent.click(screen.getByRole('button',{name:'保存为对照例子'}));assert.equal(screen.getByLabelText('你认定的结论').value,'待人工判断');
