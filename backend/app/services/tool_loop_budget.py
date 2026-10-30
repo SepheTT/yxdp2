@@ -97,6 +97,7 @@ class ToolLoopBudget:
         self.reserve_seconds = min(self.max_seconds, _positive(
             getattr(settings, "skill_tool_loop_finalize_reserve_seconds", None), 120))
         self.finalizing = False
+        self.ordinary_text_policy = False
         self.final_output_tokens = int(_positive(getattr(settings, "skill_tool_loop_final_output_tokens", None), 8192))
         self.max_output = None
         self.frozen_limits = None
@@ -233,6 +234,10 @@ class ToolLoopBudget:
             'runtime_limits':copy.deepcopy(self.frozen_limits),'cumulative_input_estimated':self.total_input}
         content = ''
         try:
+            if self.ordinary_text_policy:
+                _lossless_general_text_results(final_messages, audit)
+                audit['input_tokens_after_lossless'] = estimate_tokens(self.payload(final_messages, [], kwargs))
+            compression_source = copy.deepcopy(final_messages) if self.ordinary_text_policy else messages
             # Earlier results are reduced first. Protocol pairs and host metadata
             # remain intact; referenced evidence objects are never truncated.
             protected = "\n".join(str(m.get("content") or "") for m in messages
@@ -243,11 +248,13 @@ class ToolLoopBudget:
                         break
                     if message.get("role") != "tool":
                         continue
-                    original = str(messages[index].get("content") or "")
+                    original = str(compression_source[index].get("content") or "")
                     reduced = _compact_result(original, limit, protected)
                     if reduced != message.get("content"):
                         message["content"] = reduced
                         audit["compressed_results"] += 1
+                        if self.ordinary_text_policy:
+                            audit['lossy_compressed_results'] = audit.get('lossy_compressed_results', 0) + 1
             audit["input_tokens_after"] = estimate_tokens(self.payload(final_messages, [], kwargs))
             self.finalizing = True
             # The final answer must cover every requested item at once; the
@@ -392,7 +399,25 @@ class ToolLoopBudget:
             self.finalizing = False
 
 
-def _deduplicate_tool_results(messages, audit):
+def _lossless_general_text_results(messages, audit):
+    """Reduce only transport metadata; retain one exact identity/window/body."""
+    from app.services.tool_runtime.general_skill_payload import project_section_result
+    names = {call['id']: call.get('function', {}).get('name')
+        for message in messages for call in message.get('tool_calls') or []}
+    for message in messages:
+        if message.get('role') != 'tool':
+            continue
+        try:
+            payload = json.loads(message.get('content') or '')
+        except (ValueError, TypeError):
+            continue
+        if names.get(message.get('tool_call_id')) == 'read_skill_kb_section':
+            payload = project_section_result(payload)
+        message['content'] = json.dumps(payload, ensure_ascii=False, separators=(',', ':'))
+    _deduplicate_tool_results(messages, audit, include_groups=True)
+
+
+def _deduplicate_tool_results(messages, audit, *, include_groups=False):
     """Keep protocol pairs and one exact result, including its original text."""
     latest = {}
     for message in reversed(messages):
@@ -406,7 +431,7 @@ def _deduplicate_tool_results(messages, audit):
         except ValueError:
             continue
         if (not isinstance(payload, dict) or not payload.get('ok')
-                or not (payload.get('results') or payload.get('items'))):
+                or not (payload.get('results') or payload.get('items') or include_groups and payload.get('groups'))):
             continue  # Submission/error receipts remain individually actionable.
         if content in latest:
             reduced = json.dumps(dict(same_result_as_tool_call_id=latest[content],
