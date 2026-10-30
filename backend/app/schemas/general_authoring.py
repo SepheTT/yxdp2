@@ -46,6 +46,9 @@ class AuthoringField(BaseModel):
     decision_input: str | None = None
     step: Literal['any'] | int | None = None
     format: Literal['datetime-local'] | None = None
+    # Rule-owned user inputs: text length cap and the run form section.
+    maxLength: int | None = Field(default=None, ge=1, le=500)
+    ui_section: Literal['evaluation', 'costs'] | None = None
 
     @model_validator(mode="after")
     def validate_options(self) -> "AuthoringField":
@@ -60,7 +63,7 @@ class AuthoringField(BaseModel):
     @model_serializer(mode='wrap')
     def serialize(self, handler):
         value = handler(self)
-        for key in ('decision_input', 'step', 'format'):
+        for key in ('decision_input', 'step', 'format', 'maxLength', 'ui_section'):
             if value.get(key) is None:
                 value.pop(key, None)
         return value
