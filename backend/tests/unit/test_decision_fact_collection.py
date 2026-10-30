@@ -67,6 +67,27 @@ class CollectionReplay(TestCase):
         self.assertEqual(excluded, {'tcm_trial','tcm_experience','tcm_theory','iv_form','iv_solvent',
             'iv_dissolve','iv_stability','iv_pretreat','iv_set','iv_no_light','iv_speed'})
         self.assertTrue(all(coverage[k]['selected_rows'] for k in excluded))
+        decision = self.session.calculate()
+        audit = {a['input_id']: a for a in decision['input_audit']}
+        self.assertEqual({k for k, a in audit.items() if a['applicability'] == 'not_applicable'}, excluded)
+        for key in excluded:
+            self.assertTrue(audit[key]['applicability_reason'])
+            self.assertNotIn('reason_category', audit[key])
+            self.assertNotIn('reason_detail', audit[key])
+            self.assertEqual(decision['collection']['coverage'][key], coverage[key])
+        costs = {'same_min_cost', 'same_eval_cost', 'alt_min_cost', 'alt_eval_cost'}
+        self.assertEqual({k for k, a in audit.items() if a.get('reason_category') == 'user_input'}, costs)
+        for key in costs:
+            self.assertEqual(audit[key]['applicability'], 'applicable')
+            self.assertIn(next(n['label'] for n in self.session.rules['inputs'] if n['id'] == key),
+                          audit[key]['reason_detail'])
+            self.assertEqual(audit[key]['priority'], 'safety')
+            self.assertEqual(audit[key]['affected_chapters'], ['经济性', '综合结论'])
+        for a in audit.values():
+            self.assertIn(a['applicability'], ('applicable', 'not_applicable', 'undetermined'))
+            if a['accepted']['status'] == 'value':
+                self.assertNotIn('reason_category', a)
+                self.assertNotIn('reason_detail', a)
         shared = deepcopy(self.session.rules)
         shared['calculations'].append(dict(id='shared_output', label='独立输出仍消费该事实', op='sum', init=0,
             terms=[dict(ref='tcm_trial', weight=1)]))
@@ -77,6 +98,71 @@ class CollectionReplay(TestCase):
         facts, _ = self.session.facts()
         facts['drug_class'] = dict(status='incomplete', value=None, sources=[])
         self.assertTrue(applicability(self.session.rules, facts)['tcm_trial']['applicable'])
+
+    def test_gap_categories_are_public_prose_and_keep_original_diagnostics_in_coverage(self):
+        payload = self.read()
+        original_reason = 'U01/Q04：调用 submit_decision_inputs，使用 source_ref=src-test；按模型指令提交'
+        for kind, status, category in (
+                ('material_missing', 'incomplete', 'author_material'),
+                ('author_judgement', 'incomplete', 'author_policy'),
+                ('conflict', 'conflict', 'author_policy'),
+                ('unreadable', 'unreadable', 'unreadable')):
+            with self.subTest(kind=kind):
+                gap = dict(kind=kind, reason=original_reason,
+                           observation_ids=[payload['decision_observation_id']])
+                receipt = self.session.submit(dict(inputs=dict(ven=dict(status=status, sources=[], gap=gap))))
+                self.assertTrue(receipt['ok'], receipt)
+                decision = self.session.calculate()
+                item = next(a for a in decision['input_audit'] if a['input_id'] == 'ven')
+                self.assertEqual(item['reason_category'], category)
+                self.assertIn('评价适应证的临床必需性和用药顺位', item['reason_detail'])
+                for diagnostic in ('U01', 'Q04', 'submit_decision_inputs', 'source_ref', 'src-test', '模型指令'):
+                    self.assertNotIn(diagnostic, item['reason_detail'])
+                self.assertEqual(decision['collection']['coverage']['ven']['gap'], gap)
+
+    def test_pending_needs_correction_and_stalled_are_not_reported_as_material_gaps(self):
+        def item():
+            return next(a for a in self.session.calculate()['input_audit'] if a['input_id'] == 'ven')
+        self.assertEqual(item()['reason_category'], 'execution')
+        receipt = self.session.submit(dict(inputs=dict(ven=dict(status='value', value='not_an_option',
+            sources=[dict(source_ref='unknown-source')]))))
+        self.assertFalse(receipt['ok'])
+        self.assertEqual(self.collection.coverage()['ven']['state'], 'needs_correction')
+        self.assertEqual(item()['reason_category'], 'submission')
+        self.assertNotIn('unknown-source', item()['reason_detail'])
+        self.prepare()
+        self.assertIn('ven', self.collection.current)
+        for _ in range(3):
+            self.collection.after_action()
+        self.assertEqual(self.collection.coverage()['ven']['state'], 'stalled')
+        self.assertEqual(item()['reason_category'], 'execution')
+
+    def test_input_impact_follows_transitive_rule_structure_and_ignores_labels(self):
+        rule = deepcopy(self.replay['rules'])
+        for node in rule['inputs']:
+            if node['id'] == 'same_min_cost':
+                node['label'] = '普通项目'
+            elif node['id'] == 'alt_min_cost':
+                node['label'] = '危险安全黑框警告'
+        # The immediate consumer has no group: keep walking to grouped ancestors.
+        next(n for n in rule['calculations'] if n['id'] == 'raw_economy_same').pop('group')
+        rule['calculations'].extend([
+            dict(id='cost_review', label='重复章名', group='经济性', op='sum', terms=[dict(ref='raw_economy_same')]),
+            dict(id='cost_policy', label='中间计算', group='费用复核', op='sum', terms=[dict(ref='cost_review')]),
+        ])
+        rule['manual'] = [dict(id='manual_indirect', label='普通人工规则',
+            when=dict(op='gt', left=dict(ref='cost_policy'), right=dict(literal=0)), reason='需人工确认')]
+        session = DecisionSession(version_at(self.root.name, rule=rule), run_id='impact',
+                                  run_inputs=dict(general_input=self.replay['run_fields']))
+        audit = {a['input_id']: a for a in session.calculate()['input_audit']}
+        for key in ('same_min_cost', 'same_eval_cost'):
+            self.assertEqual(audit[key]['priority'], 'safety')
+            self.assertEqual(audit[key]['affected_chapters'], ['经济性', '费用复核', '综合结论'])
+        self.assertEqual(audit['alt_min_cost']['priority'], 'normal')
+        self.assertEqual(audit['alt_min_cost']['affected_chapters'], ['经济性', '综合结论'])
+        self.assertEqual(audit['no_three_toxicities']['priority'], 'normal')
+        self.assertEqual(audit['no_three_toxicities']['affected_chapters'], ['安全性', '综合结论'])
+        self.assertEqual(audit['purpose']['affected_chapters'], ['综合结论'])
 
     def test_real_status_and_elderly_quote_errors_return_immediately_and_can_be_corrected(self):
         self.read()

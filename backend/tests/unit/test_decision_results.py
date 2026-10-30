@@ -51,7 +51,10 @@ class DecisionPresentationPG(TestCase):
             context, _, _ = start_run_context(kw['conn'], run_id)
             session = DecisionSession(version, run_id=run_id, original_text='合成材料')
             facts = sources(b_facts(copies=2))
-            if len(called) == 2: facts.pop('first_note')
+            if len(called) == 2:
+                # A verified absence completes collection but needs judgement;
+                # omitting the fact now correctly leaves the PR2 run unfinished.
+                facts['first_note'] = dict(status='absent', sources=[dict(source_ref='run_input')])
             session.submit(dict(inputs=facts))
             return submit_result(dict(status='success', output='## 用药说明\n这是补充内容 [[source:run_input]]\n## 后续建议\n请继续随访', artifacts=[],
                 output_object=dict(schema_version='decision_record/v1', encounter_ref={k:context[k] for k in ('encounter_id','version_id')})),

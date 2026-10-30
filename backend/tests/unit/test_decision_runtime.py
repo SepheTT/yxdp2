@@ -118,6 +118,14 @@ class DecisionRuntimeTests(TestCase):
         self.assertEqual(check['hit_count'], 1)
         self.assertEqual(check['unknown_count'], 1)
         self.assertEqual(d['conclusion']['id'], 'manual')
+        children = [a for a in d['input_audit'] if a['input_id'] == 'copies.duplicate']
+        self.assertEqual([a['event_index'] for a in children], [0, 1])
+        self.assertTrue(all(a['applicability'] == 'applicable' for a in children))
+        self.assertNotIn('reason_category', children[0])
+        self.assertEqual(children[1]['reason_category'], 'submission')
+        self.assertIn('是否复制雷同', children[1]['reason_detail'])
+        self.assertNotIn('foreign', children[1]['reason_detail'])
+        self.assertFalse(d['sources_verified'])
         snapshot = fact_snapshot(d)
         snapshot['inputs']['copies']['value'][0] = {}
         self.assertEqual(recompute_example(snapshot, load('b_record_quality'))['status'], 'needs_trial')

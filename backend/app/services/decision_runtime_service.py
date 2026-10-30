@@ -433,8 +433,8 @@ class DecisionSession:
         facts, audit = self.facts()
         result = execute(self.rules, facts)
         coverage = self.collection.coverage(facts, audit)
-        for item in audit:
-            item['applicability'] = deepcopy(coverage[item['input_id'].split('[')[0].split('.')[0]])
+        from app.services.decision_fact_collection import project_input_audit
+        audit = project_input_audit(self.rules, audit, coverage)
         if self.needs_submission():
             result['conclusion'] = dict(id='manual', label='待人工判断', reasons=[
                 '适用事实尚未核验完成：' + '、'.join(self.collection.pending())])
@@ -454,7 +454,7 @@ class DecisionSession:
             collection=self.collection.audit(),
             input_signature=input_signature(self.rules), submission_count=self.submission_count,
             version_hash=self.version_hash,
-            sources_verified=not any(a['degradation_reason'] and a['applicability']['applicable'] for a in audit)
+            sources_verified=not any(a['degradation_reason'] and a['applicability'] != 'not_applicable' for a in audit)
                 and not any(v['applicable'] and v['state'] in ('pending', 'needs_correction', 'stalled') for v in coverage.values()),
             actual_material=material_delivered)
 

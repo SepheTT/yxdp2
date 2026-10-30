@@ -5,6 +5,7 @@ batches; it never interprets labels or supplies business judgements.
 """
 from copy import deepcopy
 import json
+import re
 
 from app.services.decision_rules.common import references
 from app.services.material_blocks.run_budget import estimate_tokens
@@ -61,6 +62,81 @@ def applicability(rules, facts):
     return {n['id']: dict(applicable=n['id'] in active,
                          **({} if n['id'] in active else dict(reason='unselected_rule_branch', selected_rows=selected)))
             for n in rules['inputs']}
+
+
+def project_input_audit(rules, audit, coverage):
+    """Public result fields; raw collection/validation diagnostics stay in coverage.
+
+    Impact follows all structural references, including unselected branches.
+    Labels and model-authored gap prose never decide priority or responsibility.
+    """
+    inputs = {n['id']: n for n in rules['inputs']}
+    nodes = [n for section in ('calculations', 'checks', 'manual') for n in rules.get(section, [])]
+    dependents = {}
+    for node in nodes + [dict(rules.get('conclusion', {}), id='conclusion')]:
+        for ref in references(node):
+            dependents.setdefault(ref.split('.')[0], set()).add(node['id'])
+    manual_ids = {n['id'] for n in rules.get('manual', [])}
+    impacts = {}
+    for key in inputs:
+        reached, pending = set(), [key]
+        while pending:
+            for parent in dependents.get(pending.pop(), ()):
+                if parent not in reached:
+                    reached.add(parent)
+                    pending.append(parent)
+        chapters = list(dict.fromkeys(n['group'] for n in rules.get('calculations', [])
+                                     if n['id'] in reached and n.get('group')))
+        if reached & (manual_ids | {'conclusion'}):
+            if '综合结论' not in chapters:
+                chapters.append('综合结论')
+        impacts[key] = dict(priority='safety' if reached & manual_ids else 'normal', affected_chapters=chapters)
+
+    for item in audit:
+        path = item['input_id']
+        key = path.split('[')[0].split('.')[0]
+        node, state = inputs[key], coverage[key]
+        # Match executor trace identities used by the result page, while facts()
+        # retains its indexed paths for submission validation.
+        event = re.search(r'\[(\d+)\]', path)
+        if event:
+            item['event_index'] = int(event[1])
+            item['input_id'] = re.sub(r'\[\d+\]', '', path)
+        item.update(deepcopy(impacts[key]))
+        item['applicability'] = 'applicable' if state['applicable'] else 'not_applicable'
+        item['applicability_reason'] = ('本次规则需要核对该项。' if state['applicable']
+                                        else '本次已选用其他规则分支，该项不适用。')
+        if not state['applicable'] or item['accepted']['status'] == 'value':
+            continue
+        label = node['label']
+        if '.' in item['input_id']:
+            label = next((n['label'] for n in node.get('items', [])
+                          if n['id'] == item['input_id'].split('.', 1)[1]), label)
+        kind = (state.get('gap') or {}).get('kind')
+        if node['source'] == 'user_field':
+            category, detail = 'user_input', f'请填写或修正“{label}”。'
+        elif state['state'] == 'stalled':
+            category, detail = 'execution', f'“{label}”多次查证仍未完成，本次未取得有效结果。'
+        elif (item['source_errors'] or item['degradation_reason'] and item['reported'] is not None
+              or state['state'] == 'needs_correction'):
+            category, detail = 'submission', f'“{label}”的事实格式或引用尚未通过核对。'
+        elif state['state'] == 'gap':
+            category = dict(material_missing='author_material', author_judgement='author_policy',
+                            conflict='author_policy', unreadable='unreadable')[kind]
+            detail = {
+                'material_missing': f'已查阅的资料未提供“{label}”所需的依据。',
+                'author_judgement': f'“{label}”的判断标准尚未明确，需作者补充。',
+                'conflict': f'“{label}”的现有依据相互矛盾，需作者明确采用口径。',
+                'unreadable': f'“{label}”所需的原文无法清楚辨认。',
+            }[kind]
+        elif state['state'] == 'accepted' and item['accepted']['status'] == 'absent':
+            category, detail = 'author_material', f'已核对资料，但未找到“{label}”所需的内容。'
+        else:
+            category, detail = 'execution', f'本次尚未完成“{label}”的查证。'
+        # Never expose author IDs, tool instructions or source diagnostics from
+        # gap.reason here; the collection audit preserves that original detail.
+        item.update(reason_category=category, reason_detail=detail)
+    return audit
 
 
 GAP_SCHEMA = dict(type='object', properties=dict(
