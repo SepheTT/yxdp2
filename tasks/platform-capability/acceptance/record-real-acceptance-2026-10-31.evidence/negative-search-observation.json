@@ -1,0 +1,7 @@
+{
+  "run_id": "62996910-5bd8-4d1a-a216-af4624b2a21f",
+  "synthetic_query_observed": null,
+  "current_search_calls": 1,
+  "exact_empty_search_verified": false,
+  "note": "same saved input replayed; synthetic keyword and exact empty matching count not independently established in this trace"
+}

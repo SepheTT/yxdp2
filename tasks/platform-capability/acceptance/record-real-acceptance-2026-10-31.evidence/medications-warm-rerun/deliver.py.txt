@@ -1,0 +1,152 @@
+"""Update only acceptance artifacts. No runs, production changes, or approval."""
+import copy
+from datetime import datetime
+import hashlib
+import json
+from pathlib import Path
+import runpy
+import shutil
+
+m = runpy.run_path('/private/tmp/yxdp2-medications-rerun-1031/run.py')
+r = m['r']; r.db = m['readonly_db']
+BASE = r.OUT
+OUT = BASE/'medications-warm-rerun'
+REPORT = BASE.with_suffix('.md')
+DRAFT = BASE.with_suffix('.registration-draft.json')
+load = lambda name:json.loads((OUT/name).read_text())
+summary = load('summary.json')
+results = summary['runs']
+old_report = (m['TEMP']/'report-before.md').read_text()
+old_draft = json.loads((m['TEMP']/'draft-before.json').read_text())
+assert REPORT.read_text() == old_report and json.loads(DRAFT.read_text()) == old_draft
+assert len(results) == 2 and summary['other_bindings_rerun'] == 0
+passing = summary['passing_run_ids']
+passed = bool(passing)
+verdict = 'READY' if passed else 'NOT READY'
+ids = [x['run_id'] for x in results]
+old_ids = summary['prior_failed_runs_retained']
+ref = str(OUT.relative_to(r.ROOT))
+relative_ref = BASE.name + '/' + OUT.name
+window = load('window.json')
+changes = {}
+def replace_once(before, after):
+    global old_report
+    assert old_report.count(before) == 1, before
+    old_report = old_report.replace(before, after, 1)
+
+replace_once('**VERDICT: NOT READY。7/8 项通过本轮登记取证；草稿尚未批准、尚未生效。**',
+    f'**VERDICT: {verdict}。{8 if passed else 7}/8 项通过本轮登记取证；草稿尚未批准、尚未生效。**')
+replace_once('| `material.record.medications:material_plan` | 未通过 | 预取台账 29/29、8/8；缺失 0、多余 0、重复 0；材料报告完成度 [\'partial\', \'partial\']。 |',
+    f"| `material.record.medications:material_plan` | {'通过' if passed else '未通过'} | 仅追加原输入预取各一次：7e68b798 {results[0]['completion']}、台账 29/29；ddacf3e9 {results[1]['completion']}、8/8；均缺失 0、多余 0、重复 0。{'已有一次精确绑定完整成功；' if passed else '仍无完整成功；'}两次旧 partial 保留。 |")
+replace_once("用药材料未达标：台账条数虽为 [29, 8]，但两份原预取报告完成度为 ['partial', 'partial']，不存在原阈值要求的完整成功；R1 台账分类 {'not_applicable': 28, 'not_checked': 1}、R2 {'not_applicable': 6, 'issue:I1': 1, 'issue:I2': 1}。",
+    f"用药材料首轮未达标：两份原预取均 partial，原台账分类分别为 {{'not_applicable': 28, 'not_checked': 1}}、{{'not_applicable': 6, 'issue:I1': 1, 'issue:I2': 1}}。本次定向补证仅追加下面两次运行，{'以第一份 completed 且台账完整满足“至少一次精确绑定有完整成功”，未要求两份均 completed；' if passed else '仍未满足完整成功条件；'}partial 与所有缺口如实保留，其他 7 项不重跑。")
+replace_once('Now：完全复用 10-30 的四份数据、保存版本及对应运行输入，重跑单份、材料/计算、正式批量、入参/权限、取消、不存在页、空检索诱导与续读。',
+    '首轮 Now：完全复用 10-30 的四份数据、保存版本及对应运行输入，重跑单份、材料/计算、正式批量、入参/权限、取消、不存在页、空检索诱导与续读。定向续做 Now：仅 medications 的 7e68b798、ddacf3e9 各追加一次同脚本、同输入材料预取；不重跑其他 7 项。')
+replace_once('## 资产与运行', '## 资产与运行（首轮，旧运行全部保留）')
+replace_once('## 正向与降级核对', '## 正向与降级核对（首轮统计，补证另列）')
+replace_once('本轮 13 个显式 run_id 关联 113 次 HTTP attempt', '首轮 13 个显式 run_id 关联 113 次 HTTP attempt')
+replace_once('本轮异常收尾：tool_call_retry 0，failure 0；没有触发的分支仍未验证。2 份 partial 及 0 条合同拒绝已列明，不据其声称完整成功。本轮结果 未满足 原登记标准。',
+    f'首轮异常收尾：tool_call_retry 0，failure 0；没有触发的分支仍未验证。首轮 2 份 partial 及 0 条合同拒绝保留。定向补证新增 1 completed、1 partial；{ "medications 已有完整成功，最终满足" if passed else "medications 仍无完整成功，最终未满足" } 原登记标准。首轮 summary.json 继续表示原 13 次运行，不覆写成补证结果。')
+replace_once('完成条件：未满足，保留未通过项，停止并等待审阅。',
+    f"完成条件：{'已满足，停止取证；等待用户审阅未批准草稿。' if passed else '未满足，保留未通过项，停止并等待审阅。'}")
+
+rows = []
+for x in results:
+    lg = x['ledger']
+    rows.append(f"| `{x['run_id']}` | {x['version_prefix']} | success / {x['completion']} | {lg['actual']}/{lg['expected']}；缺失 {lg['missing']}、多余 {lg['extra']}、重复 {lg['duplicates']} | {lg['verdicts']} |")
+section = '\n'.join([
+    '## medications 定向补证（本次续做）', '',
+    f"窗口（北京时间）：{window['start']} 至 {window['end']}。仅运行两次既有管理员 preview-stream；保存版本仍为 fe86e2d3，run_purpose 均 studio_eval。reproof.py 的 preview 与 checks.py 的核对逻辑沿用 10-30/10-31 的 /tmp 副本；输入取自原历史运行，并逐项核对 10-30、10-31 和新运行的 general_input hash 相等。未重跑另外 7 项。", '',
+    '| 新 run_id | 病历版本前缀 | 状态 / 完成度 | 台账 | 分类 |',
+    '|---|---|---|---|---|', *rows, '',
+    '判定严格沿用“至少一次 completed，且精确绑定、台账无缺失/多余/重复”。第一份 29 项全部 not_applicable，ledger_status=complete，宿主绑定及输入 hash 一致；病历引用 2/2 通过。第二份 ledger_status=partial，病历引用 5/5、依据 4/4 通过；两份合同拒绝均 0。分类和临床判断仍未经药师复核，completed 不等于全文或知识检索无缺口。', '',
+    f"独立证据：[汇总]({relative_ref}/summary.json)、[输入身份]({relative_ref}/replay-inputs.json)、[检索缺口]({relative_ref}/retrieval-gap-observation.json)。本次 2 次模型 HTTP attempt 均 200，qwen3.8-27b，MiniMax 模型/端点 0；直接 DB 每个事务均 read-only。目录前后及原窗口快照相同，29 项依赖与 8 项核心源码 hash 未变，backend 父子监听及各 worker PID/cwd 前后完全一致，无 restart/reload。新增绑定 2、QA context 104、returned_sources 289，均为正常执行派生记录，未直接写业务数据。", '',
+    '旧证据及旧失败运行保留；草稿仅将 medications 的证据与状态按本次结果更新，其他 7 项验收指标不变。所有条目的共享 result_hash 随报告刷新，approved_by/approved_at 继续 null，正式登记文件未改。', '',
+    '## 异常', '',
+    '- 按此前只读诊断，knowledge.topic_search 从提交 0e53a440f 即已存在（backend/app/services/material_blocks/registry.py:87）；10-30 检索成功，无材料缺口，故不列入只保留缺口的 material_coverage.blocks，并非 #1249 新增。旧两份 10-31 预取各 2 条 retrieval_deadline_exceeded，默认检索 deadline 为 3.5s（document_retrieval_gateway.py:64）；此前诊断归因于服务 01:03 刚重启后的冷缓存。四次历史运行均 studio_eval、无 _reference_trial、冻结同 3 份资料，与 #1249 资料范围改动无关。本次又核对两次新运行，六次范围 hash 均相同；仅保存资料数量及 hash。',
+    '- 旧 7e68b798 的 not_checked 是模型把台账 ID 303256b2a437b2ebeddf3da1 写成 303256b2a40a231ef8d53da8，宿主在 material_blocks/runtime.py:235 补 not_checked；属模型偶发错误，非平台回归。两种 ID 在旧 trace 均存在，本次 trace 仅出现正确 ID，完整台账为 29/29。',
+    '- 热缓存补证仍观察到 retrieval_deadline_exceeded：第一份 2 条、第二份 1 条。第一份在其问题范围内 completed，第二份仍 partial；不得写成检索已修复或超时仅发生于冷启动。此前冷缓存诊断作为已有诊断保留，本次未做缓存实验，也未扩展修复或再次重跑。两次旧 partial 和本次第二份 partial 均作为已知现象保留。',
+    '- 执行后的汇总脚本把只读列名误写为 purpose，查询被拒绝；改用实际 run_purpose 仅补核这两个已存在运行，没有新增第三次执行。脚本始终在 /tmp，执行源码以 .py.txt 归档，避免开发后端自动 reload。', '',
+])
+replace_once('## 正向与降级核对（首轮统计，补证另列）', section + '\n## 正向与降级核对（首轮统计，补证另列）')
+
+for name in ('delivery-verification.json','privacy-verification.json','manifest.json'):
+    shutil.copy2(BASE/name, OUT/('initial-'+name))
+shutil.copy2(m['TEMP']/'report-before.md', OUT/'initial-report.md')
+shutil.copy2(m['TEMP']/'draft-before.json', OUT/'initial-registration-draft.json')
+for name in ('run.py','collect.py','deliver.py'):
+    shutil.copy2(m['TEMP']/name, OUT/(name+'.txt'))
+REPORT.write_text(old_report)
+draft = copy.deepcopy(old_draft)
+med = next(x for x in draft['records'] if x['binding_ref'] == summary['binding_ref'])
+med['status'] = 'passed' if passed else 'pending'
+old_metrics = copy.deepcopy(med['metrics'])
+with r.db() as c:
+    med_calls = c.execute('SELECT count(*) n FROM llm_call_audit WHERE run_id=any(%s)', (old_ids+ids,)).fetchone()['n']
+metrics = med['metrics']
+metrics.update(run_ids=old_ids+ids,initial_evidence_summary_ref=old_metrics['evidence_summary_ref'],
+    evidence_summary_ref=ref+'/summary.json',initial_window_model_calls=old_metrics['model_calls'],
+    model_calls=med_calls,model_calls_scope='four medication material runs only',warm_rerun_model_calls=summary['model_totals']['calls'],
+    inherited_source_isolation_metrics_scope='short_source_ref_mapping_keys and section_actual_send_unchanged are unchanged initial-window checks',
+    initial_failed_run_ids=old_ids,warm_rerun_run_ids=ids,completed_run_ids=passing,
+    completion_per_run={**{rid:'partial' for rid in old_ids},**{x['run_id']:x['completion'] for x in results}},
+    ledger_expected=37+sum(x['ledger']['expected'] for x in results),
+    ledger_actual=37+sum(x['ledger']['actual'] for x in results),
+    per_run=[29,8]+[x['ledger']['actual'] for x in results],missing=0,extra=0,duplicates=0,
+    clinical_review='待药师',other_bindings_rerun=0)
+med['limitations'][0] = "台账完整不等于所有维度已检查；旧两份 partial 保留，热缓存补证 1 completed、1 partial，以至少一次完整成功判定；分类未经药师复核。"
+med['limitations'].append('热缓存补证的检索仍分别有 2/1 条 retrieval_deadline_exceeded；不声称检索故障消失，第二份 partial 保留。')
+report_hash = m['file_hash'](REPORT)
+for item in draft['records']:
+    item['result_hash'] = report_hash
+    assert item['approved_by'] is None and item['approved_at'] is None
+DRAFT.write_text(json.dumps(draft,ensure_ascii=False,indent=2)+'\n')
+for new,old in zip(draft['records'],old_draft['records']):
+    if new['binding_ref'] != summary['binding_ref']:
+        expected = copy.deepcopy(old); expected['result_hash'] = report_hash
+        assert new == expected
+delivery = json.loads((OUT/'initial-delivery-verification.json').read_text())
+delivery.update(verdict=verdict,report_hash=report_hash,initial_verdict=delivery['verdict'],
+    medication_supplement_ref=ref+'/summary.json',medications_completed_run_ids=passing,other_bindings_rerun=0)
+delivery['verdicts'][summary['binding_ref']] = passed
+r.dump('delivery-verification.json',delivery)
+
+# Current read-only snapshot, privacy and unchanged-file proof. No launch endpoints.
+r.OUT = OUT
+live = r.snapshot('snapshot-final.json')
+assert live == load('snapshot-after.json')
+assert all(x['dependencies'] == live['dependencies'] and x['implementation_hash'] == live['bindings'][x['binding_ref']]['implementation_hash'] for x in draft['records'])
+assert m['finalize_evidence'].processes() == load('processes-after.json')
+protected = json.loads((BASE/'protected-before.json').read_text())
+assert all(m['file_hash'](r.ROOT/p) == h for p,h in protected.items())
+original_files = json.loads((m['TEMP']/'existing-evidence-hashes.json').read_text())
+allowed_changes = {str((BASE/n).relative_to(r.ROOT)) for n in ('manifest.json','privacy-verification.json','delivery-verification.json')}
+assert all(m['file_hash'](r.ROOT/p) == h for p,h in original_files.items() if p not in allowed_changes)
+with r.db() as c:
+    inventory = json.loads((BASE/'inventory.json').read_text())
+    all_ids = [x['run_id'] for x in inventory if x.get('run_id')] + ids
+    bindings = c.execute('SELECT encounter_id,version_id FROM encounter_run_bindings WHERE run_id=any(%s)', (all_ids,)).fetchall()
+    sources = c.execute("SELECT payload_json FROM patient_record_returned_sources WHERE payload_json::jsonb->>'general_run_id'=any(%s)", (all_ids,)).fetchall()
+identifiers = {str(v) for row in bindings for v in row.values()}
+excerpts = {r.obj(row['payload_json']).get('excerpt','') for row in sources}
+excerpts = {x for x in excerpts if len(x) >= 40}
+paths = [REPORT,DRAFT] + sorted(p for p in BASE.rglob('*') if p.is_file())
+for p in paths:
+    value = p.read_text()
+    assert not any(v in value for v in identifiers), 'record identifier leakage'
+    assert not any(v in value or json.dumps(v,ensure_ascii=False)[1:-1] in value or json.dumps(v,ensure_ascii=True)[1:-1] in value for v in excerpts), 'record excerpt leakage'
+privacy = dict(checked_files=len(paths),checked_record_identifiers=len(identifiers),checked_distinct_record_excerpts=len(excerpts),
+    complete_record_identifiers_found=0,returned_record_excerpts_found=0,result_hash_matches=True,
+    implementation_hash_matches_current_catalog=8,approval_fields_null=True,protected_files_unchanged=True,
+    other_seven_binding_metrics_unchanged=True,original_failed_evidence_unchanged=True,
+    supplemental_runs_exactly_two=True,script_sources_archived_as_txt=True)
+r.dump('delivery-verification.json',privacy)
+r.OUT = BASE
+r.dump('privacy-verification.json',privacy)
+paths = [REPORT,DRAFT] + sorted(p for p in BASE.rglob('*') if p.is_file() and p != BASE/'manifest.json')
+r.dump('manifest.json',dict(files=[dict(path=str(p.relative_to(r.ROOT)),bytes=p.stat().st_size,sha256=m['file_hash'](p)) for p in paths]))
+manifest = json.loads((BASE/'manifest.json').read_text())
+assert all(m['file_hash'](r.ROOT/x['path']) == x['sha256'] for x in manifest['files'])
+print(json.dumps(dict(verdict=verdict,passed_bindings=sum(delivery['verdicts'].values()),report_hash=report_hash,
+    run_ids=ids,medication_model_calls=med_calls,other_bindings_rerun=0,privacy='passed',
+    formal_registration_unchanged=True,original_failed_evidence_unchanged=True,manifest_files=len(paths)),ensure_ascii=False))

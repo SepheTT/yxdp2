@@ -1,0 +1,66 @@
+[
+  {
+    "name": "原版正常入口-975afb2d",
+    "http": 409,
+    "skill_id": "ff216cd0-b6ab-4f45-9242-1db44bbc22fd",
+    "skill_version_id": "d204445a-3adb-4a7e-8dcc-882a826b30fb",
+    "error_code": "archived"
+  },
+  {
+    "name": "原版正常入口-4459ee6d",
+    "http": 409,
+    "skill_id": "ff216cd0-b6ab-4f45-9242-1db44bbc22fd",
+    "skill_version_id": "d204445a-3adb-4a7e-8dcc-882a826b30fb",
+    "error_code": "archived"
+  },
+  {
+    "name": "当前单跑-975afb2d",
+    "http": 200,
+    "skill_id": "e6464651-3081-4614-b897-7a834fab11c6",
+    "skill_version_id": "ae9587b5-6b83-4637-a610-aadbd3a3220a",
+    "run_id": "7d588f16-970b-4d70-9379-55a26daa7c20"
+  },
+  {
+    "name": "当前单跑-4459ee6d",
+    "http": 200,
+    "skill_id": "e6464651-3081-4614-b897-7a834fab11c6",
+    "skill_version_id": "ae9587b5-6b83-4637-a610-aadbd3a3220a",
+    "run_id": "b554bf39-61d5-474a-bff6-85d079fdb85c"
+  },
+  {
+    "name": "材料计算-7e68b798",
+    "http": 200,
+    "run_id": "b50c1064-4365-4eea-86e2-ab7e910cb357",
+    "skill_id": "2b37e769-dfcf-42e3-8e2c-32dddb510e1c",
+    "skill_version_id": "fe86e2d3-27b3-4fd2-ba9a-bbdeeaf16516",
+    "purpose": "studio_eval"
+  },
+  {
+    "name": "材料计算-ddacf3e9",
+    "http": 200,
+    "run_id": "f01dacde-a6c6-49df-b3f6-f40675c4d923",
+    "skill_id": "2b37e769-dfcf-42e3-8e2c-32dddb510e1c",
+    "skill_version_id": "fe86e2d3-27b3-4fd2-ba9a-bbdeeaf16516",
+    "purpose": "studio_eval"
+  },
+  {
+    "name": "101项边界-全不存在记录",
+    "run_id": "3d588771-4a3a-4b7c-aeb1-c38e356c8c13",
+    "skill_id": "e6464651-3081-4614-b897-7a834fab11c6",
+    "skill_version_id": "ae9587b5-6b83-4637-a610-aadbd3a3220a"
+  },
+  {
+    "name": "取消用例",
+    "http": 200,
+    "skill_id": "e6464651-3081-4614-b897-7a834fab11c6",
+    "skill_version_id": "ae9587b5-6b83-4637-a610-aadbd3a3220a",
+    "run_id": "f5377169-072d-4fd2-839a-279e2c5f2269"
+  },
+  {
+    "name": "正式批量-975afb2d-不存在-4459ee6d",
+    "http": 200,
+    "run_id": "3dc0f9ad-c753-48e0-b9ae-abc15f18896c",
+    "skill_id": "26048a75-1d23-44af-902e-6760df2d9f2f",
+    "skill_version_id": "68076410-96c1-4f5b-bc7a-930b1a5695d1"
+  }
+]

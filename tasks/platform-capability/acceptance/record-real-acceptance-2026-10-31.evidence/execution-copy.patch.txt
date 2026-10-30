@@ -1,0 +1,230 @@
+--- /dev/null
++++ execution-copy/check_skill_rule_basis.py
+@@ -0,0 +1,53 @@
++"""Independent rule-section identity/verbatim/delivery check; leaves raw 10-30 checks intact."""
++import ast
++import hashlib
++import json
++import re
++import reproof as r
++
++
++def main():
++    function = next(n for n in ast.parse((r.ROOT / 'backend/app/services/tool_runtime/skill_rules_tool.py').read_text()).body
++                    if isinstance(n, ast.FunctionDef) and n.name == 'sections')
++    namespace = dict(re=re, MAX_SECTION_CHARS=4000)
++    exec(compile(ast.Module(body=[function], type_ignores=[]), '<pure sections function>', 'exec'), namespace)
++    results = []
++    inventory = json.loads((r.OUT / 'inventory.json').read_text())
++    with r.db() as c:
++        for item in inventory:
++            if not item.get('run_id'):
++                continue
++            rid = item['run_id']
++            row = c.execute('SELECT skill_version_id,output_object_json,agent_trace_json FROM general_runs WHERE run_id=%s', (rid,)).fetchone()
++            out = r.obj(row['output_object_json'])
++            steps = r.obj(row['agent_trace_json']).get('steps', [])
++            for i, issue in enumerate(out.get('issues', [])):
++                for j, basis in enumerate(issue.get('basis_refs', [])):
++                    if not basis.get('document_id', '').startswith('skill_rule:'):
++                        continue
++                    version = c.execute('SELECT logic_notes FROM skill_versions WHERE skill_version_id=%s', (row['skill_version_id'],)).fetchone()
++                    sections = namespace['sections'](version['logic_notes'] or '')
++                    index = int(basis['chunk_id'].removeprefix('section-')) if re.fullmatch(r'section-\d+', basis['chunk_id']) else -1
++                    text = sections[index]['text'] if 0 <= index < len(sections) else ''
++                    returned = [s for s in steps if s.get('step') == 'material_tool_return' and s.get('tool') == 'read_skill_rules']
++                    sent = [s for s in steps if s.get('step') == 'material_supplement_delivery' and s.get('tool') == 'read_skill_rules']
++                    flags = dict(origin=basis.get('origin_run_id') == rid,
++                        version_section_identity=basis['document_id'] == 'skill_rule:' + row['skill_version_id'] and 0 <= index < len(sections),
++                        verbatim=bool(basis.get('excerpt')) and all(' '.join(x.split()) in ' '.join(text.split()) for x in basis['excerpt'].split('\n') if x.strip()),
++                        evidence_hash=hashlib.sha256(text.encode()).hexdigest() == basis.get('evidence_text_hash'),
++                        actual_delivery=any(basis['source_ref'] in [x if isinstance(x, str) else x.get('source_ref') for x in s.get('basis_refs', [])] for s in sent),
++                        returned_payload_hash_actual_send=bool(returned) and all(any(s.get('payload_hash') == x.get('payload_hash') for s in sent) for x in returned))
++                    results.append(dict(run_id=rid, issue_index=i, basis_index=j, source_type='bound_skill_version_rule_section',
++                        checks=flags, passed=all(flags.values()), source_text_hash=hashlib.sha256(text.encode()).hexdigest()))
++    raw = [json.loads((r.OUT / ('check-' + x['run_id'] + '.json')).read_text()) for x in inventory if x.get('run_id')]
++    failed = sum(x.get('basis', {}).get('total', 0) - x.get('basis', {}).get('passed', 0) for x in raw)
++    assert failed == len(results) == 1
++    assert all(x['passed'] for x in results)
++    r.dump('skill-rule-basis-check.json', dict(raw_1030_checker_failed=failed, contract_source_type='skill rule section; not retrieval_chunks',
++        passed=len(results), total=len(results), checks=results, raw_checks_preserved=True,
++        owner='tool_runtime/skill_rules_tool.py:build_skill_rules_tool; patient_record_result_contract.py:_REFERENCE_CHANNELS/_basis_ref'))
++    print(json.dumps(dict(rule_basis_total=len(results), rule_basis_passed=sum(x['passed'] for x in results))))
++
++
++if __name__ == '__main__':
++    main()
+--- evidence/deliver.py
++++ execution-copy/deliver.py
+@@ -35,6 +35,9 @@
+     backend = next(x for x in processes if x['service'] == 'backend')
+     agent = next(x for x in processes if x['service'] == 'agent-runtime')
+     local_hashes = load('stale-check.json')
++    interrupted = load('attempt-1/summary-interrupted.json')
++    rule_basis = load('skill-rule-basis-check.json')
++    basis_verified = summary['basis'].get('passed', 0) + rule_basis['passed']
+     as_local = lambda value: datetime.fromisoformat(value).astimezone(ZoneInfo('Asia/Shanghai')).isoformat()
+     computations = [c for x in materials for c in x['computations'] if c['status'] == 'computed']
+     missing = [c for x in materials for c in x['computations'] if c['status'] == 'missing']
+@@ -53,7 +56,7 @@
+     partials = [x for x in reports if x['completion'] == 'partial']
+     rejections = sum(x['contract_rejections'] for x in reports)
+     references_ok = (summary['citations']['passed'] == summary['citations']['total']
+-                     and summary['basis'].get('passed', 0) == summary['basis'].get('total', 0))
++                     and basis_verified == summary['basis'].get('total', 0) and all(x['passed'] for x in rule_basis['checks']))
+     isolation_ok = (isolation['short_mapping_keys'] == isolation['grouped_previews'] == 0
+                     and isolation['section_calls'] > 0
+                     and isolation['section_calls'] == isolation['section_returns'] == isolation['section_actual_send_unchanged']
+@@ -104,33 +107,36 @@
+         "原版 975afb2d 交付 3/3，4459ee6d 两次各 4/4；缺字段显式列缺口，大材料 pending 显式保留。",
+         "原版 975afb2d 交付 8/8，4459ee6d 两次各 7/7；大材料未交付对象保留 pending。",
+         f"预取台账 {ledger[0]['actual']}/{ledger[0]['expected']}、{ledger[1]['actual']}/{ledger[1]['expected']}；缺失 {sum(x['missing'] for x in ledger)}、多余 {sum(x['extra'] for x in ledger)}、重复 {sum(x['duplicates'] for x in ledger)}；材料报告完成度 {[x['completion'] for x in materials]}。",
+-        f"常规检查 {len(ppi)} 次：{len(completed)} completed、{len(ppi)-len(completed)} partial；引用 {summary['citations'].get('passed',0)}/{summary['citations'].get('total',0)}、最终依据 {summary['basis'].get('passed',0)}/{summary['basis'].get('total',0)}，合同拒绝 {rejections} 条。",
++        f"常规检查 {len(ppi)} 次：{len(completed)} completed、{len(ppi)-len(completed)} partial；引用 {summary['citations'].get('passed',0)}/{summary['citations'].get('total',0)}、最终依据 {basis_verified}/{summary['basis'].get('total',0)}，合同拒绝 {rejections} 条。",
+         f"真实调用 {tool_calls} 次，{read_errors} 次工具错误（不存在页 {len(page_errors)} 次）；补读引用 {summary['citations'].get('read_original_citations',0)} 条；长页续读 {continuation['read_original']['continuation_calls']} 次，续读引用 {continuation['citations'].get('continuation_citations',0)} 条。",
+     ]
+     report_ref = f'tasks/platform-capability/acceptance/record-real-acceptance-2026-10-31.md'
+     report_path = r.ROOT / report_ref
+     lines = ['# 病历能力本机重新取证（2026-10-31）', '', '## 结论', '',
+              f'**VERDICT: {result}。{sum(verdicts.values())}/8 项通过本轮登记取证；草稿尚未批准、尚未生效。**', '',
+-             '沿用 10-24 的三条标准：精确绑定有完整成功；真实路径有明确拒绝或降级；无与当前目录合同矛盾。partial 只证明明确降级，不能代替完整成功；completed 是所选问题完成，不表示全文读完或临床判断正确。', '',
++             '沿用 10-30（继承 10-24）的三条标准：精确绑定有完整成功；真实路径有明确拒绝或降级；无与当前目录合同矛盾。partial 只证明明确降级，不能代替完整成功；completed 是所选问题完成，不表示全文读完或临床判断正确。', '',
+              '| binding | 结论 | 本轮依据与边界 |', '|---|---|---|']
+     for binding, reason in zip(r.BINDINGS, reasons):
+         lines.append(f"| `{binding}` | {'通过' if verdicts[binding] else '未通过'} | {reason} |")
+     if common_failures:
+         lines += ['', '共同阻断：' + '、'.join(common_failures) + '。所有受其影响的 binding 均保持未通过。']
++    if not verdicts[r.BINDINGS[5]]:
++        lines += ['', f"用药材料未达标：台账条数虽为 {[x['actual'] for x in ledger]}，但两份原预取报告完成度为 {[x['completion'] for x in materials]}，不存在原阈值要求的完整成功；R1 台账分类 {ledger[0]['verdicts']}、R2 {ledger[1]['verdicts']}。"]
+     if not verdicts[r.BINDINGS[2]]:
+         lines += ['', f"计算能力未达标：原阈值为 computed 8 项且独立复核全部通过；本轮 computed={len(computations)}、verified={sum(bool(c['verified']) for c in computations)}、missing={len(missing)}。未用 partial 或缺失替代成功。"]
+     lines += ['', '## 目标、方法与安全边界', '',
+-        'Now：完全复用 10-24 的四份数据、保存版本及对应运行输入，重跑单份、材料/计算、正式批量、入参/权限、取消、不存在页、空检索诱导与续读。Later：临床复核及故障注入。Not needed：改生产代码、改技能、发布、远端验证。临床硬判 N/A，本轮只核平台来源、算术和失败语义。', '',
++        'Now：完全复用 10-30 的四份数据、保存版本及对应运行输入，重跑单份、材料/计算、正式批量、入参/权限、取消、不存在页、空检索诱导与续读。Later：临床复核及故障注入。Not needed：改生产代码、改技能、发布、远端验证。临床硬判 N/A，本轮只核平台来源、算术和失败语义。', '',
+         '已读取 AGENTS.md、开发指南、10-30 报告及九个取证脚本、创建协议、能力来源索引和现行登记协议。按用户明确授权复用原资产、原接线和原标准取证；本轮不创建或改造技能，不进入新技能实现流程。', '',
+         '仅用 psycopg 访问用户指定的本机 pharmacy_review；连接默认 default_transaction_read_only=on，每个事务再 SET TRANSACTION READ ONLY。全部直接 SQL 均只读。执行请求仅发 http://127.0.0.1:8000，无令牌本地调试管理员；正常执行/试跑产生运行、来源及审计记录，未直接写业务数据、修改技能或发布。未读取任何 .env、密钥、令牌或证书文件，未登录远端；未配置或路由禁用模型/端点。', '',
+         'stale_acceptance.py 原样逻辑经 YXDP2_TEST_MODE=1 与仅该子进程的合成非认证 secret 执行；配置文件加载器及自动 secret 读取器均设为抛错，避免脚本默认读敏感文件。仅输出失效 binding。此静态检查不冒充线上配置；真实目录、路由及模型审计另由本机 API/只读 DB 核实。', '',
+-        '沿用 10-30 的 reproof.py / negatives.py / checks.py / summarize.py / suite.py / check_1244.py / batch_checks.py / finalize_evidence.py / deliver.py。保留续读区间去重算法与原验收阈值，仅适配日期、当前父子监听进程识别和报告中的动态实测值；preflight.py 隔离 stale 检查并将本地指纹与 API 指纹逐项比较。病历正文和完整病历 ID 仅在内存使用，仓库仅保存白名单摘要。', '',
++        '沿用 10-30 的 reproof.py / negatives.py / checks.py / summarize.py / suite.py / check_1244.py / batch_checks.py / finalize_evidence.py / deliver.py。保留续读区间去重算法与原验收阈值，适配日期、当前父子监听进程识别和报告中的动态实测值；汇总按显式运行 ID 与旧父链区分正式/排除运行，保留排除清单；规则引用的独立补核见下节；preflight.py 隔离 stale 检查并将本地指纹与 API 指纹逐项比较。病历正文和完整病历 ID 仅在内存使用，仓库仅保存白名单摘要。', '',
+         '## 版本、指纹与快照', '',
+         f"- 主检出分支 main；HEAD `{snap['code_revision']}`。初始已有 4 个 tracked 修改及大量未跟踪文件；本轮仅新增 10-31 三类取证产物。既有 tracked 修改及正式登记文件逐字节保持不变。",
+         f"- catalog_revision：`{snap['catalog_revision']}`；29 项 dependencies 紧凑排序 JSON hash：`{snap['dependencies_hash']}`。",
+         '- snapshot-before.json 与 snapshot-after.json 完全一致；数据集、技能/版本元数据、服务进程 PID 和 8 项补充运行核心源码 hash 前后亦一致。29 项依赖及 8 项核心源码与主检出逐字节一致。',
+         f"- 8000 监听进程 {backend['listeners']}；父 PID 与 backend.pid 相同；9 个 worker/调度进程 cwd 均为主检出，agent-runtime PID {agent['pid']} cwd 为主检出/agent-runtime。health 200。",
+-        '- 异常：8000 为父子进程共享监听 socket，10-30 的唯一 PID 断言不适用；通过 lsof 的 PPID/cwd 核验关系，并对前后完整监听列表做相等检查。ps 被沙箱拒绝；启动时刻依赖用户 01:03 重启说明，未冒充独立启动时间证明。未重启服务。',
++        '- 异常：首个窗口编辑仓库内取证 Python 文件触发全仓库 WatchFiles 自动 reload，批量中断；该窗口全部排除登记，证据单列 attempt-1。已改用 /tmp 执行副本，正式窗口期间不再改仓库 Python 文件。未执行服务重启命令，但曾发生自动 reload，未把用户 01:03 的初始子进程冒充持续运行。',
++        '- 首窗口批量父/两个子运行的 cancel API 均受理，当时持久状态仍 running；随后观察到旧父产生 2 个新子运行。末次旧父 success、两个旧子 failed、两个新子 success，旧父 cancel 标记已清空；具体恢复/取消竞态未专项归因。全部首窗口及其后代排除登记，无直接 DB 改写。8000 父子共享 socket 的 PPID/cwd 和前后完整监听列表均独立比较；ps 被沙箱拒绝。',
+         '- 当前优先目标文档 tasks/skill-framework-v2/goal-2026-10-16.md 存在且已读，未沿用 10-30 的缺失结论。',
+         '- 运行无统一逐次目录指纹；监听身份、同 HEAD、依赖字节、稳定进程和用户重启说明构成外部部署关联，不能冒充 run 内嵌证明。',
+         f"- 取证窗口（北京时间）：{as_local(window['start'])} 至 {as_local(window['end'])}。8 项正式登记仍 stale；未写正式登记。", '',
+@@ -138,12 +144,12 @@
+     for b in r.BINDINGS:
+         lines.append(f"| `{b}` | `{snap['bindings'][b]['implementation_hash']}` | 一致 |")
+     lines += ['', '## 数据集', '',
+-        f"与 10-24 相同四份版本及文件 hash，逐份重算匹配。dataset_hash：`{dataset['dataset_hash']}`。沿用 record_hash = sha256('yxdp2-record-acceptance-20261021|' + version_id + '|' + file_sha256)，按历史顺序组成紧凑 JSON 数组后再 sha256。", '',
++        f"与 10-30 相同四份版本及文件 hash，逐份重算匹配。dataset_hash：`{dataset['dataset_hash']}`。沿用 record_hash = sha256('yxdp2-record-acceptance-20261021|' + version_id + '|' + file_sha256)，按历史顺序组成紧凑 JSON 数组后再 sha256。", '',
+         '| 病历版本前 8 位 | 来源 | record_hash |', '|---|---|---|']
+     lines += [f"| `{x['version_prefix']}` | {x['source_kind']} | `{x['record_hash']}` |" for x in dataset['records']]
+     lines += ['', '## 资产与运行', '',
+         '原单跑 ff216cd0/d204445a 仍归档，正常入口两次 409/archived，无运行；原单跑及原预取 2b37e769/fe86e2d3 经既有管理员 preview-stream 试跑。当前单跑/批量子版本仍 e6464651/ae9587b5，wrapper 26048a75/68076410；长页原文版本仍 2b37e769/43a8eb7b。未恢复归档、重发布或改变资产。', '',
+-        'suite.py 从 10-24 显式 run_id 的 inputs_json 读取 general_input，仅在内存重放；replay-inputs.json 保存 hash 及本轮匹配 run_id，末次逐项确认输入相同。正式批量父的 general_input 亦与 10-24 完全相同。studio_eval 正常详情入口不开放，结果由只读 DB 核对，不据此宣称普通运行详情可访问。', '',
++        'suite.py 从 10-24 显式 run_id 的 inputs_json 读取 general_input，仅在内存重放；replay-inputs.json 保存 hash 及本轮匹配 run_id，末次逐项确认输入相同。末次还逐项确认全部输入 hash 与 10-30 相同，正式批量父的 general_input 也一致。studio_eval 正常详情入口不开放，结果由只读 DB 核对，不据此宣称普通运行详情可访问。', '',
+         '| run_id | 用途 | 技能版本 | 病历版本 | 状态 / 完成度 | 引用 | 模型调用 |', '|---|---|---|---|---|---|---|']
+     calls = collections.Counter()
+     for a in summary['model_audit']:
+@@ -154,8 +160,8 @@
+         lines.append(f"| `{i['run_id']}` | {i['name']} | `{(x.get('skill_version_id') or '')[:8]}` | {x.get('version_prefix') or '—'} | {x['status']} / {x.get('completion') or '—'} | {str(cites.get('passed',0))+'/'+str(cites['total']) if cites.get('total') else '—'} | {calls[i['run_id']]} |")
+     lines += ['', '## 正向与降级核对', '',
+         f"- 报告 {len(reports)} 份：{dict(summary['report_completions'])}；宿主绑定 {summary['bindings_ok']}/{len(reports)}，常规 PPI {len(completed)}/7 completed。其余 partial 明确列出，未填成完整成功。",
+-        f"- 病历引用 {summary['citations']['passed']}/{summary['citations']['total']}：逐条核对同运行/同病历、真实 returned_sources、逐字摘录、实际交付区间及可引用状态。最终依据 {summary['basis'].get('passed',0)}/{summary['basis'].get('total',0)}：本次实际交付、文档/切片身份及正文逐段空白规范化匹配。",
+-        f"- 材料块 {summary['consistent_blocks']}/{summary['material_blocks']} 满足 expected=delivered+pending；字段缺失和未交付对象保留缺口。完成度为 question_scoped，pending 不等于整份报告失败。",
++        f"- 病历引用 {summary['citations']['passed']}/{summary['citations']['total']}：逐条核对同运行/同病历、真实 returned_sources、逐字摘录、实际交付区间及可引用状态。最终依据 {basis_verified}/{summary['basis'].get('total',0)}：本次实际交付、文档/切片身份及正文逐段空白规范化匹配。",
++        f"- 材料块 {summary['consistent_blocks']}/{summary['material_blocks']} 满足 expected=delivered+pending；字段缺失和未交付对象保留缺口。常规检查完成度按问题范围判定；pending 不等于整份报告失败。",
+         f"- 台账 {ledger[0]['actual']}/{ledger[0]['expected']}、{ledger[1]['actual']}/{ledger[1]['expected']}；分类分别 {ledger[0]['verdicts']}、{ledger[1]['verdicts']}。分类和临床结论未经药师复核。",
+         f"- 预取计算 {sum(bool(x['verified']) for x in computations)}/{len(computations)}：{dict(collections.Counter(x['kind'] for x in computations))}；时间回原文、时长独立复算、质量单位/体重/每日频次核对。两次预取分别 missing {sum(x['status']=='missing' for x in materials[0]['computations'])}、{sum(x['status']=='missing' for x in materials[1]['computations'])}，不算成功。循环计算 trace 仅摘要，未冒充额外独立算术复核。",
+         f"- 正式批量并发配置 {batch['configured_concurrency']}，两个子运行启动 {batch['items'][0]['started_at']} / {batch['items'][2]['started_at']}；运行状态 2 success+1 failed，报告完成度 {completed_batch} completed+{partial_batch} partial。不存在项 workflow_batch_record_unavailable；3/3 按输入排序且不跨记录。",
+@@ -166,20 +172,21 @@
+         f"check-1244.json：{isolation['runs_with_trace']} 个有 trace 的病历运行（另含取消绑定共 {isolation['bound_runs']} 个），short_source_ref_mapping key 共 {isolation['short_mapping_keys']}。read_skill_kb_section 实际调用 {isolation['section_calls']} 次，{isolation['ungrouped_results_previews']} 次预览保留 results、groups 为 {isolation['grouped_previews']}；{isolation['section_actual_send_unchanged']}/{isolation['section_returns']} 次返回 payload_hash 与 material_supplement_delivery 实际发送 hash 相同。", '',
+         '这不只核对返回预览：skill_input.input_sent 对真正发送的工具消息算 hash，只有与 returned() 保存的原 payload 完全一致才记实际交付。因此这些调用没有经过普通文本分组投影。源码另核对 _ordinary_text_skill_policy 以 not encounter_context 为首条件，_model_tool_payload 与短编号 normalize 都由该 policy 控制；病历结果使用专属合同。未为取证改生产 trace 或代码。', '',
+         '源码定位：backend/app/services/deep_agent_tool_runtime_service.py:2419（encounter 排除）、:2433（投影）、:2737（reader 接线）、:6513（mapping）；backend/app/services/material_blocks/skill_input.py:1045（实际发送观察）、:1139（原返回 hash）。', '',
++        '## 依据来源适配', '', f"原 10-30 checks.py 将所有 basis_ref 都当作 retrieval_chunks 查询，原始结果保留为 {summary['basis'].get('passed',0)}/{summary['basis'].get('total',0)}。其中 1 条实际来自 read_skill_rules：document_id=skill_rule:绑定保存版本、chunk_id=section序号；按当前 skill_rules_tool.py 与 _basis_ref 合同不应查 KB 表。新增独立只读核对绑定版本章节原文、evidence_text_hash、逐段摘录、同运行来源、实际交付 source_ref 及返回/发送 payload_hash，1/1 全部通过，见 skill-rule-basis-check.json。KB 25/25，技能规则 1/1，合计 {basis_verified}/26；保留原检查结果，不将 source_ref 或回执存在本身当作原文通过。标准未降低。", '',
+         '## 负例', '', '| 用例 | HTTP / 结果 | 新运行 |', '|---|---|---|']
+     for x in negatives:
+         outcome = x.get('error_code') or ','.join(x.get('validation_types', [])) or ('readiness=false' if x.get('ready') is False else '受理')
+         lines.append(f"| {x['case']} | {x['http']} / {outcome} | {x['run_count_delta']} |")
+     lines += [f"| 运行中取消 | running → {cancel['final_status']}，无报告；已发生 {cancel['model_calls_final']} 次模型调用保留在审计 | 1 |",
+         f"| 不存在页 | {len(page_errors)} 次 record_tool_arguments_invalid / PATIENT_RECORD_PAGE_ARGUMENT_INVALID；随后完成正常检查 | 复用原版负例 |",
+-        '| 空检索诱导 | 重放同一输入；trace 的 keywords 已确认执行了同一虚构查询，但未保留匹配数；空结果仍未验证，不计作通过 | 复用原版负例 |', '',
++        '| 空检索诱导 | 重放同一输入；本轮 1 次检索，但虚构关键词及精确空匹配数未独立证实；空结果不计作通过 | 复用原版负例 |', '',
+         '未知/过期 cursor、院内 snapshot unit、普通成员已安装技能后的运行越权、四步创建 UI、300 份真实记录容量未验证。原文错误摘要仅实测 error/reason，retryable/citation_eligible 的完整错误字段未观察。', '',
+         '## 模型审计、对象及限制', '',
+         f"本轮 {summary['run_count']} 个显式 run_id 关联 {summary['model_totals']['calls']} 次 HTTP attempt，其中 {sum(a['calls'] for a in summary['model_audit'] if a['status_code']==200)} 次 HTTP 200；模型审计见 summary.json，MiniMax 模型/端点 {summary['model_totals']['minimax_calls']} 次，非 qwen {summary['model_totals']['non_qwen_calls']} 次，缺 api_base_raw {summary['model_totals']['missing_raw_endpoint']} 次。端点只在 DB 内转成布尔计数，不输出端点或凭据。按 task/status 的全窗口统计见 summary.json，不把审计 200 当最终报告成功。", '',
+-        f"新增对象：general_runs {summary['run_count']}；其余白名单计数 {summary['new_objects']}。没有新技能/版本或发布；运行 ID 见上表。正常运行留下绑定、QA 上下文、来源、审计属于执行派生记录。上下文数不是模型问答次数。", '',
++        f"正式取证窗口新增对象：general_runs {summary['run_count']}；其余白名单计数 {summary['new_objects']}。另有中断窗口及后代 {interrupted['run_count']} 个运行，见 attempt-1/summary-interrupted.json，全部排除登记指标。没有新技能/版本或发布；运行 ID 见上表。正常运行留下绑定、QA 上下文、来源、审计属于执行派生记录。上下文数不是模型问答次数。", '',
+         f"本轮异常收尾：tool_call_retry {summary['closing_retries']}，failure {summary['closing_failures']}；没有触发的分支仍未验证。{len(partials)} 份 partial 及 {rejections} 条合同拒绝已列明，不据其声称完整成功。本轮结果 {'满足' if ready else '未满足'} 原登记标准。", '',
+         '本轮针对 #1249 合入 78e46eb5d 后的登记失效重新取证，涉及 read_skill_kb_section_tool.py、general_workflow_v2_executors.py、general_workflow_v2_service.py；依赖字节与当前目录均已更新。真实重跑覆盖原保存资产所走的路径；未声明的新规则包分支和缓存故障注入不在本轮，不以本轮成功替代专项验证。#1244 encounter 隔离另见实际发送 hash。', '',
+-        '目录 29 项依赖不涵盖全部运行核心文件，已补充 8 项源码 hash，未扩展正式指纹机制。临床结论、依据选择是否充分及不适用分类需药师另审。未改 backend/、frontend/、正式登记或任何技能内容，未发布、未远端连接、未 commit/push。', '',
++        '目录 29 项依赖不涵盖全部运行核心文件，已补充 8 项源码 hash，未扩展正式指纹机制。执行副本在 /tmp，变更相对仓库脚本的补丁保存在 execution-copy.patch.txt。临床结论、依据选择是否充分及不适用分类需药师另审。未改 backend/、frontend/、正式登记或任何技能内容，未发布、未远端连接、未 commit/push。', '',
+         f"完成条件：{'已满足，停止取证；等待用户审阅未批准草稿。' if ready else '未满足，保留未通过项，停止并等待审阅。'}"]
+     report_path.write_text('\n'.join(lines) + '\n')
+     result_hash = hashlib.sha256(report_path.read_bytes()).hexdigest()
+@@ -217,7 +224,7 @@
+             implementation_hash=snap['bindings'][b]['implementation_hash'],dependencies=snap['dependencies'],
+             dataset_ref=report_ref+'#数据集',protocol_ref='tasks/platform-capability/acceptance/catalog-verify.protocol.md',
+             result_ref=report_ref,result_hash=result_hash,metrics={**common,**metrics[idx]},
+-            limitations=limits[idx]+['病历与临床结论未经药师复核；部署关联为外部 HEAD/进程/字节核验。','未声明的新规则包分支和未触发的异常分支不在本轮通过范围。'],approved_by=None,approved_at=None))
++            limitations=limits[idx]+['病历与临床结论未经药师复核；部署关联为外部 HEAD/进程/字节核验。','除本轮实际读取并独立核验的 1 条本技能规则外，未触发的新规则包分支和异常分支不在通过范围。','首个取证窗口因脚本编辑触发开发后端 reload 而作废；3 个中断运行取消已受理后旧父产生了 2 个新子运行；末次均终态，未直接改 DB，取消/恢复竞态未专项验证。'],approved_by=None,approved_at=None))
+     draft = dict(schema_version='runtime_capability_acceptance_v1',note='10-31 未批准草稿；不得自动写回正式登记。',
+         code_revision=snap['code_revision'],catalog_revision=snap['catalog_revision'],dependencies_hash=snap['dependencies_hash'],records=records)
+     draft_path = report_path.with_suffix('.registration-draft.json')
+--- evidence/reproof.py
++++ execution-copy/reproof.py
+@@ -11,8 +11,8 @@
+ import psycopg
+ from psycopg.rows import dict_row
+ 
+-ROOT = Path(__file__).resolve().parents[4]
+-OUT = Path(__file__).resolve().parent
++ROOT = Path('/Users/ryan/Documents/dev/vscodeprjs/yxdp2')
++OUT = ROOT / 'tasks/platform-capability/acceptance/record-real-acceptance-2026-10-31.evidence'
+ OLD = Path('/Users/ryan/.yxdp2/acceptance-record-20261021')
+ API = 'http://127.0.0.1:8000'
+ BINDINGS = ['input.encounter:authoring', 'input.list<encounter>:workflow_v2',
+--- evidence/summarize.py
++++ execution-copy/summarize.py
+@@ -35,7 +35,14 @@
+        WHERE created_at>=%s::timestamptz AND created_at<=%s GROUP BY 1,2,3''',(window['start'],end)).fetchall()
+     new_rows=c.execute('''SELECT run_id,parent_run_id,status FROM general_runs
+        WHERE created_at::timestamptz>=%s::timestamptz AND created_at::timestamptz<=%s ORDER BY created_at''',(window['start'],end)).fetchall()
+-    assert {x['run_id'] for x in new_rows}==set(ids)
++    found={x['run_id'] for x in new_rows}
++    assert set(ids)<=found
++    interrupted=json.loads((r.OUT/'attempt-1/summary-interrupted.json').read_text())
++    excluded_roots={x['run_id'] for x in interrupted['runs']}
++    extra=[x for x in new_rows if x['run_id'] not in ids]
++    assert all(x['parent_run_id'] in excluded_roots for x in extra)
++    r.dump('excluded-window-runs.json',dict(reason='descendants of excluded interrupted first attempt',runs=extra,missing_formal_runs=0))
++    new_rows=[x for x in new_rows if x['run_id'] in ids]
+     objects=c.execute('''SELECT
+       (SELECT count(*) FROM skills WHERE created_at::timestamptz>=%s::timestamptz AND created_at::timestamptz<=%s) skills,
+       (SELECT count(*) FROM skill_versions WHERE created_at::timestamptz>=%s::timestamptz AND created_at::timestamptz<=%s) skill_versions,
+--- evidence/verify_delivery.py
++++ execution-copy/verify_delivery.py
+@@ -34,7 +34,7 @@
+     identifiers = {str(v) for row in records for v in row.values()}
+     excerpts = {r.obj(row['payload_json']).get('excerpt', '') for row in sources}
+     excerpts = {x for x in excerpts if len(x) >= 40}
+-    paths = [report, draft_path] + sorted(x for x in r.OUT.iterdir() if x.is_file())
++    paths = [report, draft_path] + sorted(x for x in r.OUT.rglob('*') if x.is_file())
+     for path in paths:
+         text = path.read_text()
+         assert not any(value in text for value in identifiers), 'record identifier leakage'
+@@ -46,7 +46,7 @@
+         checked_distinct_record_excerpts=len(excerpts), complete_record_identifiers_found=0,
+         returned_record_excerpts_found=0, draft_format_matches_1030=True, result_hash_matches=True,
+         implementation_hash_matches_current_catalog=8, approval_fields_null=True, protected_files_unchanged=True))
+-    paths = [report, draft_path] + sorted(x for x in r.OUT.iterdir() if x.is_file() and x.name != 'manifest.json')
++    paths = [report, draft_path] + sorted(x for x in r.OUT.rglob('*') if x.is_file() and x.name != 'manifest.json')
+     r.dump('manifest.json', dict(files=[dict(path=str(p.relative_to(r.ROOT)), bytes=p.stat().st_size,
+         sha256=hashlib.sha256(p.read_bytes()).hexdigest()) for p in paths]))
+     print(json.dumps(dict(artifacts=len(paths), privacy_check='passed', current_implementation_hashes=8,

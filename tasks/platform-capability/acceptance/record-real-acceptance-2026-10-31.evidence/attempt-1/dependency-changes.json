@@ -1,0 +1,29 @@
+{
+  "baseline_revision": "9acda8a2ad1478e4342692455d196fea1b68e773",
+  "current_revision": "78e46eb5de97572950d342b9a556da7d98f10efb",
+  "changed_dependency_count": 3,
+  "changed_dependencies": {
+    "tool_runtime/read_skill_kb_section_tool.py": {
+      "before": "fcb525505b96317b1aef56e33a209b37387e8eb408cb403ada13633c82a14e38",
+      "after": "33d9bfd33458f49441536d1dcae9a2f4a280a92618df882623d49de42aecbb8c"
+    },
+    "general_workflow_v2_executors.py": {
+      "before": "7bb159fb3ed65019f525c21efca69924743ad4b218fcf63a3100233a2a451a5d",
+      "after": "44296a6e0f64a3a2b3f84022a59f8c89de18c88f4a2ea347f5e384412a6ba552"
+    },
+    "general_workflow_v2_service.py": {
+      "before": "35a155c098a690c3305d7dc50dc65e2c5c7282a067920943d4c1a2e20de89bed",
+      "after": "f7bc9f16f82410a610518c07e568a9441378b297a77ef17e1d8bd6d59860f376"
+    }
+  },
+  "changed_bindings": [
+    "tool.patient_record_read_original:deep_agent",
+    "input.encounter:authoring",
+    "input.list<encounter>:workflow_v2",
+    "material.record.medications:material_plan",
+    "material.record.basics:material_plan",
+    "material.record.diagnoses:material_plan",
+    "material.compute.medication_math:material_plan",
+    "template.check_one_record:v1:general_record_check"
+  ]
+}
