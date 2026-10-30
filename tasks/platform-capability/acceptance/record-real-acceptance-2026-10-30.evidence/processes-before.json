@@ -1,0 +1,82 @@
+[
+  {
+    "service": "backend",
+    "pid": 91626,
+    "cwd": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2",
+    "cwd_matches": true,
+    "lsof_status": 1,
+    "pid_file_stale": true,
+    "listener_pid": 91571,
+    "listener_cwd_verified": true
+  },
+  {
+    "service": "review-worker",
+    "pid": 91670,
+    "cwd": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2",
+    "cwd_matches": true,
+    "lsof_status": 0
+  },
+  {
+    "service": "kb-worker",
+    "pid": 91690,
+    "cwd": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2",
+    "cwd_matches": true,
+    "lsof_status": 0
+  },
+  {
+    "service": "external-worker",
+    "pid": 91770,
+    "cwd": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2",
+    "cwd_matches": true,
+    "lsof_status": 0
+  },
+  {
+    "service": "document-distillation-worker",
+    "pid": 91745,
+    "cwd": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2",
+    "cwd_matches": true,
+    "lsof_status": 0
+  },
+  {
+    "service": "patient-record-worker",
+    "pid": 91710,
+    "cwd": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2",
+    "cwd_matches": true,
+    "lsof_status": 0
+  },
+  {
+    "service": "patient-record-facts-worker",
+    "pid": 91729,
+    "cwd": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2",
+    "cwd_matches": true,
+    "lsof_status": 0
+  },
+  {
+    "service": "sandbox-build-worker",
+    "pid": 91805,
+    "cwd": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2",
+    "cwd_matches": true,
+    "lsof_status": 0
+  },
+  {
+    "service": "scheduled-worker",
+    "pid": 91786,
+    "cwd": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2",
+    "cwd_matches": true,
+    "lsof_status": 0
+  },
+  {
+    "service": "scheduler-main",
+    "pid": 91833,
+    "cwd": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2",
+    "cwd_matches": true,
+    "lsof_status": 0
+  },
+  {
+    "service": "agent-runtime",
+    "pid": 91937,
+    "cwd": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/agent-runtime",
+    "cwd_matches": true,
+    "lsof_status": 0
+  }
+]

@@ -1,0 +1,28 @@
+{
+  "snapshot_equal": true,
+  "dataset_equal": true,
+  "asset_metadata_equal": true,
+  "process_identity_equal": true,
+  "dependency_files": 29,
+  "dependency_bytes_match": true,
+  "supplemental_runtime_files": 8,
+  "supplemental_bytes_equal": true,
+  "db_transaction_read_only": "on",
+  "backend_pid_file_stale": true,
+  "actual_listener_verified": true,
+  "stale_bindings": [
+    "input.encounter:authoring",
+    "input.list<encounter>:workflow_v2",
+    "material.compute.medication_math:material_plan",
+    "material.record.basics:material_plan",
+    "material.record.diagnoses:material_plan",
+    "material.record.medications:material_plan",
+    "template.check_one_record:v1:general_record_check",
+    "tool.patient_record_read_original:deep_agent"
+  ],
+  "stale_check_skipped_sensitive_files": true,
+  "stale_check_settings_not_live": true,
+  "stale_check_note": "stale_acceptance.py used YXDP2_TEST_MODE=1 plus synthetic non-auth secret and fail-closed sensitive-file helper patches; live catalog separately obtained from local API",
+  "ps_unavailable": "sandbox operation not permitted; process identity from lsof and user restart assertion",
+  "priority_goal_document": "tasks/skill-framework-v2/goal-2026-10-16.md missing; current AGENTS and developer guide read"
+}

@@ -1,0 +1,13 @@
+{
+  "draft_records": 8,
+  "approved_fields_null": true,
+  "schema_valid": true,
+  "result_hash_matches": true,
+  "implementation_hashes_match": true,
+  "dependency_maps_match": true,
+  "python_syntax_valid": true,
+  "json_valid": true,
+  "tracked_diff_empty": true,
+  "staged_diff_empty": true,
+  "full_patient_id_leaking_files": 0
+}
