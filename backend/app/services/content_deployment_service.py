@@ -1683,6 +1683,8 @@ def install_content_deployment(
             elif managed and managed.get("current_content_hash") == item.get("content_hash"):
                 unchanged = True
                 refs = loads_json(managed.get("target_refs_json"), {}) or {}
+                # Managed refs describe the target, not this deployment's writes.
+                refs.pop("publication", None)
             else:
                 unchanged = False
             if not staged_refs and not unchanged and item["family"] == "general_skill":
@@ -2178,6 +2180,14 @@ def _published_versions(conn: Any, skill_id: str) -> list[dict]:
     return fetch_all(conn, "SELECT skill_version_id,version_label FROM skill_versions WHERE skill_id=%s AND is_published=1", (skill_id,))
 
 
+def _owns_general_publication(row: Mapping, refs: Mapping) -> bool:
+    publication = refs.get("publication") or {}
+    return bool(not refs.get("unchanged")
+        and publication.get("deployment_id") == row["import_id"]
+        and publication.get("generation") == row["job_generation"]
+        and publication.get("after") == refs.get("skill_version_id"))
+
+
 def _assert_general_inactive(conn: Any, items: list[dict]) -> None:
     for item in items:
         refs = loads_json(item.get("target_refs_json"), {}) or {}
@@ -2262,6 +2272,14 @@ def prepare_general_batch(conn: Any, deployment_id: str, *, actor_user_id: str |
             raise ContentReleaseError("general_batch_single_validated_proof_required")
         _general_saved_run_proof(conn, single, refs, (loads_json(single["proof_refs_json"], {}) or {}).get("run_id"))
         publication = refs.get("publication") or {}
+        if refs.get("unchanged"):
+            # Also sanitize deployments installed before this ownership guard.
+            refs.pop("publication", None)
+            publication = {}
+            _check_general_target(conn, single, refs, published=True)
+            _save_general_refs(conn, deployment_id, single, refs, generation)
+        if publication and not _owns_general_publication(row, refs):
+            raise ContentReleaseError("general_publication_owner_mismatch", category="remediation_required")
         if batch_refs.get("skill_version_id"):
             _check_general_target(conn, single, refs, published=True)
             _check_general_batch_target(conn, batch, batch_refs)
@@ -2274,9 +2292,10 @@ def prepare_general_batch(conn: Any, deployment_id: str, *, actor_user_id: str |
                 raise ContentReleaseError("general_publish_pending_reconciliation_required", category="remediation_required")
             _check_general_target(conn, single, refs, published=True)
             publication["stage"] = "published"
-        if publication.get("stage") != "published":
+        if not refs.get("unchanged") and publication.get("stage") != "published":
             publication = dict(stage="publish_pending", before=_published_versions(conn, refs["skill_id"]),
-                after=refs["skill_version_id"], actor=actor, generation=generation, started_at=utc_now_iso())
+                after=refs["skill_version_id"], actor=actor, deployment_id=deployment_id,
+                generation=generation, started_at=utc_now_iso())
             refs["publication"] = publication
             _save_general_refs(conn, deployment_id, single, refs, generation)
             conn.commit()
@@ -2302,7 +2321,7 @@ def prepare_general_batch(conn: Any, deployment_id: str, *, actor_user_id: str |
                 live = fetch_one(conn, "SELECT is_published,snapshot_digest FROM skill_versions WHERE skill_version_id=%s", (refs["skill_version_id"],))
                 stage = "batch_prepare_failed" if live and live["is_published"] and live["snapshot_digest"] else "publish_failed"
                 return _general_stage_failed(conn, deployment_id, single, refs, generation, stage, exc)
-        else:
+        elif _owns_general_publication(row, refs):
             refs["publication"] = publication
             _save_general_refs(conn, deployment_id, single, refs, generation)
             result = loads_json(row["result_json"], {}) or {}
@@ -2339,8 +2358,9 @@ def _general_stage_failed(conn: Any, deployment_id: str, item: Mapping, refs: di
     row = _load_deployment(conn, deployment_id, lock=True)
     if int(row["job_generation"]) != generation:
         raise ContentReleaseError("content_install_owner_lost")
-    refs["publication"]["stage"] = "failed" if stage == "publish_failed" else "published"
-    refs["publication"].update(error_stage=stage, error=str(exc), failed_at=utc_now_iso())
+    if _owns_general_publication(row, refs):
+        refs["publication"]["stage"] = "failed" if stage == "publish_failed" else "published"
+        refs["publication"].update(error_stage=stage, error=str(exc), failed_at=utc_now_iso())
     _save_general_refs(conn, deployment_id, item, refs, generation)
     conn.execute("""UPDATE skill_asset_imports SET status='validation_failed',error_code=%s,error_detail=%s,
         row_version=row_version+1,updated_at=%s WHERE import_id=%s""", (stage, str(exc), utc_now_iso(), deployment_id))
@@ -2356,7 +2376,7 @@ def _rollback_general_publications(conn: Any, row: Mapping) -> None:
     for item in sorted(_items(conn, row["import_id"]), key=lambda i: i["family"] == "general_workflow_v2"):
         refs = loads_json(item.get("target_refs_json"), {}) or {}
         publication = refs.get("publication") or {}
-        if publication.get("stage") != "published":
+        if publication.get("stage") != "published" or not _owns_general_publication(row, refs):
             continue
         before = publication.get("before") or []
         entry = dict(asset_key=item["asset_key"], before=before, after=refs.get("skill_version_id"))
@@ -2417,7 +2437,8 @@ def activate_content_deployment(conn: Any, deployment_id: str, *,
         if row["status"] != "ready_to_activate":
             raise
         _rollback_general_publications(conn, row)
-        conn.execute("UPDATE skill_asset_imports SET error_detail=%s WHERE import_id=%s", (str(exc), deployment_id))
+        detail = exc.detail if isinstance(exc, ContentReleaseError) else str(exc)
+        conn.execute("UPDATE skill_asset_imports SET error_detail=%s WHERE import_id=%s", (detail, deployment_id))
         conn.commit()
         return get_content_deployment(conn, deployment_id)
 
@@ -2428,6 +2449,7 @@ def validate_content_deployment_asset(
     *,
     asset_key: str,
     proof_run_id: str | None,
+    actor_user_id: str | None = None,
 ) -> dict[str, Any]:
     row = _load_deployment(conn, deployment_id, lock=True)
     status = str(row.get("status") or "")
@@ -2453,6 +2475,15 @@ def validate_content_deployment_asset(
     try:
         if family == "general_skill":
             proof = _general_saved_run_proof(conn, item, refs, proof_run_id)
+            from app.services.patient_record_publish_service import has_encounter_input, approve_encounter_trial
+            version = fetch_one(conn, "SELECT input_schema_json FROM skill_versions WHERE skill_id=%s AND skill_version_id=%s",
+                                (refs["skill_id"], refs["skill_version_id"]))
+            if version and has_encounter_input(version):
+                try:
+                    approve_encounter_trial(conn, skill_id=refs["skill_id"], version_id=refs["skill_version_id"],
+                        run_id=proof_run_id, user_id=actor_user_id or row["created_by"])
+                except (ValueError, PermissionError) as exc:
+                    raise ContentReleaseError("content_encounter_trial_approval_failed", detail=str(exc)) from exc
         elif family == "general_workflow_v2":
             if refs.get("install_stage") == "awaiting_single_publish":
                 raise ContentReleaseError("general_batch_prepare_required")
