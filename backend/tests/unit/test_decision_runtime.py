@@ -125,7 +125,14 @@ class DecisionRuntimeTests(TestCase):
     def test_upload_receipts_grant_only_actual_returned_content(self):
         p = self.session.read_upload(lambda args: json.dumps(dict(ok=True, content='前段材料', file_id='f')), {})
         ref = p['decision_source_ref']
+        self.assertFalse(self.session.source_valid(dict(source_ref=ref, quote='前段')))
+        from app.services.tool_loop_budget import ToolLoopBudget
+        budget = ToolLoopBudget(SimpleNamespace())
+        self.session.collection.bind(budget, [])
+        p['content'] = '前段'
+        budget.input_sent([dict(role='tool', content=json.dumps(p))])
         self.assertTrue(self.session.source_valid(dict(source_ref=ref, quote='前段')))
+        self.assertFalse(self.session.source_valid(dict(source_ref=ref, quote='材料')))
         self.assertFalse(self.session.source_valid(dict(source_ref=ref, quote='后段')))
         self.assertFalse(self.session.source_valid(dict(source_ref='f')))
         self.assertFalse(self.session.source_valid(dict(source_ref=ref, subrange=dict(start=0, end=100))))
@@ -189,7 +196,7 @@ class DecisionRuntimeTests(TestCase):
         manual = self.finish(sources(a_facts(), 'invalid'))['output_object']['decision']
         p = batch_projection([dict(execution_status='success', decision=normal), dict(execution_status='success', decision=manual),
                               dict(execution_status='failed', decision=normal)])
-        self.assertEqual((p['total'], p['completed'], p['manual'], p['unfinished']), (3, 2, 1, 1))
+        self.assertEqual((p['total'], p['completed'], p['manual'], p['unfinished']), (3, 1, 0, 2))
         self.assertEqual(p['conclusions']['strong']['count'], 1)
 
     def test_text_a_actual_tool_loop_fake_model(self):
@@ -382,7 +389,8 @@ class RecordDecisionPG(TestCase):
                     self.assertTrue(verify_submission(dict(output=row['output'], output_object=obj, trace=trace), run_id=run_id, version_id=self.svid))
                     self.assertEqual(trace['decision_trial']['conclusion'], d['conclusion']['label'])
                     self.assertEqual(trace['decision_trial']['fact_snapshot']['inputs'], d['accepted_facts'])
-                    self.assertEqual(len(calls), 3)
+                    self.assertEqual(d['completed'], mode == 'normal')
+                    self.assertEqual(len(calls), 3 if mode == 'normal' else 5)
 
     def test_a_text_sync_async_and_host_snapshot_saved_in_example(self):
         from app.services import general_task_service as tasks, authoring_form_service as forms, authoring_examples_service as examples
@@ -532,13 +540,13 @@ class DecisionBatchPG(TestCase):
         with self.connection() as conn:
             summary = batch.summary(conn, self.parent, user_id=self.owner)
             p = summary['decision_projection']
-            self.assertEqual((p['total'],p['completed'],p['manual'],p['unfinished']), (3,2,1,1))
-            check = next(c for c in p['checks'].values() if c['occurrences'] == 4)
-            self.assertEqual(check['records'], 2)
+            self.assertEqual((p['total'],p['completed'],p['manual'],p['unfinished']), (3,1,0,2))
+            check = next(c for c in p['checks'].values() if c['occurrences'] == 3)
+            self.assertEqual(check['records'], 1)
             # Host stats read only signed child results; DB corruption becomes unfinished.
             child = summary['items'][0]['child_run_id']
             row = conn.execute('SELECT output_object_json FROM general_runs WHERE run_id=%s', (child,)).fetchone()
             obj = json.loads(row['output_object_json']); obj['decision']['conclusion']['id'] = 'forged'
             conn.execute('UPDATE general_runs SET output_object_json=%s WHERE run_id=%s', (json.dumps(obj), child)); conn.commit()
             changed = batch.summary(conn, self.parent, user_id=self.owner)['decision_projection']
-            self.assertEqual(changed['unfinished'], 2)
+            self.assertEqual(changed['unfinished'], 3)

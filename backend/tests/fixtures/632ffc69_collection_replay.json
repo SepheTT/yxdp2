@@ -1,0 +1,4015 @@
+{
+  "provenance": "632ffc69.json decision.rules/input_audit/source_catalog; 632ffc69.trace.json tool summaries only; no complete model payload was exported",
+  "rules": {
+    "schema_version": "decision/v1",
+    "title": "单药临床综合评价：作者第二轮口径定稿",
+    "inputs": [
+      {
+        "id": "drug_class",
+        "label": "评价药品类别",
+        "group": "运行输入",
+        "basis": {
+          "author_text": "U12：由使用者注明唯一评价类别。",
+          "quote": "化学药品；生物制品；中成药"
+        },
+        "instruction": "使用者注明本次药品的唯一类别。 使用者必须明确填写唯一选项；不得由资料推断。",
+        "source": "user_field",
+        "type": "choice",
+        "options": [
+          {
+            "id": "chemical",
+            "label": "化学药品"
+          },
+          {
+            "id": "biologic",
+            "label": "生物制品"
+          },
+          {
+            "id": "tcm",
+            "label": "中成药"
+          }
+        ],
+        "evidence": "user_value",
+        "missing": {
+          "action": "unknown",
+          "statuses": []
+        }
+      },
+      {
+        "id": "route",
+        "label": "评价给药途径",
+        "group": "运行输入",
+        "basis": {
+          "author_text": "U12：由使用者注明给药途径。",
+          "quote": "静脉；非静脉"
+        },
+        "instruction": "使用者注明本次评价剂型的唯一给药途径。 使用者必须明确填写唯一选项；不得由资料推断。",
+        "source": "user_field",
+        "type": "choice",
+        "options": [
+          {
+            "id": "iv",
+            "label": "静脉"
+          },
+          {
+            "id": "non_iv",
+            "label": "非静脉"
+          }
+        ],
+        "evidence": "user_value",
+        "missing": {
+          "action": "unknown",
+          "statuses": []
+        }
+      },
+      {
+        "id": "purpose",
+        "label": "评价用途",
+        "group": "运行输入",
+        "basis": {
+          "author_text": "作者原话：用于新品种引进或药品调出；按 brief 的 U12 要求来源为 user_field。",
+          "quote": "新品种引进；药品调出"
+        },
+        "instruction": "使用者注明本次评价用途。 使用者必须明确填写唯一选项；不得由资料推断。",
+        "source": "user_field",
+        "type": "choice",
+        "options": [
+          {
+            "id": "introduce",
+            "label": "新品种引进"
+          },
+          {
+            "id": "remove",
+            "label": "药品调出"
+          }
+        ],
+        "evidence": "user_value",
+        "missing": {
+          "action": "unknown",
+          "statuses": []
+        }
+      },
+      {
+        "id": "primary_indication",
+        "label": "本次评价的主要适应证（使用者已明确填写唯一原文）",
+        "group": "运行输入",
+        "basis": {
+          "author_text": "input/author-answers-round2.md Q02=A：使用者填写本次评价的主要适应证（user_field），不同适应证分别运行；未填按必填缺失转人工。"
+        },
+        "instruction": "使用者必须明确填写本次评价的一个主要适应证，原文完整保留在本项sources的quote中。仅在用户已填写唯一、明确、非空且不是“未知”的适应证时填value=true；未填写、空白、未知或填写多个尚未选定时填incomplete（显式未确定可填value=false），不得从说明书首项或其他资料代选。评不同适应证分别运行。当前decision/v1无自由文本类型，本布尔项只承接用户已填原文的事实，不是适应证名称本身。",
+        "source": "user_field",
+        "binding": "运行输入：本次评价的主要适应证（原文见sources.quote）",
+        "type": "boolean",
+        "options": [],
+        "evidence": "user_value",
+        "missing": {
+          "action": "unknown",
+          "statuses": []
+        }
+      },
+      {
+        "id": "has_alternative",
+        "label": "主要适应证临床是否有替代治疗药物",
+        "group": "运行输入",
+        "basis": {
+          "author_text": "U08：中段有替代→不推荐/调出，无替代→弱推荐/暂时保留；brief 要求使用者注明。 input/author-answers-round2.md Q02=A：本项资料、替代药及费用围绕使用者指定的本次主要适应证，不跨适应证混用。"
+        },
+        "instruction": "使用者明确填写本次主要适应证有无临床替代治疗药物。 Q02：本项必须围绕使用者在“本次评价的主要适应证”中明确填写的同一适应证；未填写或混用了不同适应证时附原因报incomplete，不得从说明书首项代选或挑最高分；不同适应证分别运行。",
+        "source": "user_field",
+        "type": "boolean",
+        "options": [],
+        "evidence": "user_value",
+        "missing": {
+          "action": "unknown",
+          "statuses": []
+        }
+      },
+      {
+        "id": "disease_severity",
+        "label": "评价适应证疾病的自然进展与生命威胁",
+        "group": "有效性",
+        "basis": {
+          "author_text": "input/author-answers-round2.md Q01=A：所有单药评价计疾病严重程度（原表3/2/1），满分100；去掉是否主题遴选门控。 input/author-answers-round2.md Q02=A：本项资料、替代药及费用围绕使用者指定的本次主要适应证，不跨适应证混用。",
+          "quote": "极高危,疾病可能随时危及患者生命；高危,疾病进展可危及患者生命或造成永久损害；低危,疾病可自愈或进展缓慢,对患者预期寿命影响较小"
+        },
+        "instruction": "查证本次评价适应证的疾病严重程度原文；不得在多个适应证间自行择优。所有单药评价均按原表疾病严重程度计分，不再区分主题遴选。 只报唯一事实选项编号并附原文位置；表外描述、零命中或多命中不擅自归档，报 incomplete/conflict 交人工。 Q02：本项必须围绕使用者在“本次评价的主要适应证”中明确填写的同一适应证；未填写或混用了不同适应证时附原因报incomplete，不得从说明书首项代选或挑最高分；不同适应证分别运行。 absent默认只用于评分，不代表实际命中该选项；结果须标“证据不足”，不能凭默认值宣称可用、指南推荐、入目录或已通过一致性评价等事实。",
+        "source": "material",
+        "type": "choice",
+        "options": [
+          {
+            "id": "extreme",
+            "label": "极高危,疾病可能随时危及患者生命",
+            "value": 3
+          },
+          {
+            "id": "high",
+            "label": "高危,疾病进展可危及患者生命或造成永久损害",
+            "value": 2
+          },
+          {
+            "id": "low",
+            "label": "低危,疾病可自愈或进展缓慢,对患者预期寿命影响较小",
+            "value": 1
+          }
+        ],
+        "evidence": "required",
+        "missing": {
+          "action": "use_value",
+          "statuses": [
+            "absent"
+          ],
+          "value": "low",
+          "basis": {
+            "author_text": "U09/U10：完整查阅绑定资料后确认查不到，才按本组合最低有效档；标注“证据不足”。未查完、冲突、不可读不适用。"
+          }
+        }
+      },
+      {
+        "id": "ven",
+        "label": "评价适应证的临床必需性和用药顺位",
+        "group": "有效性",
+        "basis": {
+          "author_text": "input/author-answers-round2.md Q02=A：本项资料、替代药及费用围绕使用者指定的本次主要适应证，不跨适应证混用。",
+          "quote": "临床必需,首选(vital drugs)；临床需要,次选(essential drugs)；可选药品较多(nonessential drugs)"
+        },
+        "instruction": "查证该药对本次评价适应证的临床必需性、首选或次选地位。 只报唯一事实选项编号并附原文位置；表外描述、零命中或多命中不擅自归档，报 incomplete/conflict 交人工。 Q02：本项必须围绕使用者在“本次评价的主要适应证”中明确填写的同一适应证；未填写或混用了不同适应证时附原因报incomplete，不得从说明书首项代选或挑最高分；不同适应证分别运行。 absent默认只用于评分，不代表实际命中该选项；结果须标“证据不足”，不能凭默认值宣称可用、指南推荐、入目录或已通过一致性评价等事实。",
+        "source": "material",
+        "type": "choice",
+        "options": [
+          {
+            "id": "vital",
+            "label": "临床必需,首选(vital drugs)",
+            "value": 5
+          },
+          {
+            "id": "essential",
+            "label": "临床需要,次选(essential drugs)",
+            "value": 3
+          },
+          {
+            "id": "nonessential",
+            "label": "可选药品较多(nonessential drugs)",
+            "value": 1
+          }
+        ],
+        "evidence": "required",
+        "missing": {
+          "action": "use_value",
+          "statuses": [
+            "absent"
+          ],
+          "value": "nonessential",
+          "basis": {
+            "author_text": "U09/U10：完整查阅绑定资料后确认查不到，才按本组合最低有效档；标注“证据不足”。未查完、冲突、不可读不适用。"
+          }
+        }
+      },
+      {
+        "id": "guideline",
+        "label": "规范或指南的推荐强度、证据等级及发布组织",
+        "group": "有效性",
+        "basis": {
+          "author_text": "U18：指南冲突或无证据评级交人工，覆盖表内“其他”可能被误用的情况；U09：完整检索无公开证据按最低档并标不足。 input/author-answers-round2.md Q02=A：本项资料、替代药及费用围绕使用者指定的本次主要适应证，不跨适应证混用。",
+          "quote": "强推荐:诊疗规范、国家卫生行政部门发布共识/管理办法等、指南I级推荐(A级证据10,B级证据9,C级证据8,其他7)；强推荐:诊疗规范、国家卫生行政部门发布共识/管理办法等、指南I级推荐(A级证据10,B级证据9,C级证据8,其他7)；强推荐:诊疗规范、国家卫生行政部门发布共识/管理办法等、指南I级推荐(A级证据10,B级证据9,C级证据8,其他7)；强推荐:诊疗规范、国家卫生行政部门发布共识/管理办法等、指南I级推荐(A级证据10,B级证据9,C级证据8,其他7)；弱推荐(A级证据6,B级证据5,C级证据及其他4)；弱推荐(A级证据6,B级证据5,C级证据及其他4)；弱推荐(A级证据6,B级证据5,C级证据及其他4)；专家共识推荐(国家级学会组织发布共识)"
+        },
+        "instruction": "分别查证推荐强度、明确证据评级和发布组织，再报对应编号：strong_a/b/c/other、weak_a/b/c_other、consensus。已有指南却未给证据评级（不能把未评级当“其他”）报 incomplete；指南冲突报 conflict。只有查完绑定资料完全没有公开推荐证据才报 absent。 只报唯一事实选项编号并附原文位置；表外描述、零命中或多命中不擅自归档，报 incomplete/conflict 交人工。 Q02：本项必须围绕使用者在“本次评价的主要适应证”中明确填写的同一适应证；未填写或混用了不同适应证时附原因报incomplete，不得从说明书首项代选或挑最高分；不同适应证分别运行。 absent默认只用于评分，不代表实际命中该选项；结果须标“证据不足”，不能凭默认值宣称可用、指南推荐、入目录或已通过一致性评价等事实。",
+        "source": "material",
+        "type": "choice",
+        "options": [
+          {
+            "id": "strong_a",
+            "label": "强推荐:诊疗规范、国家卫生行政部门发布共识/管理办法等、指南I级推荐(A级证据10,B级证据9,C级证据8,其他7)",
+            "basis": {
+              "quote": "A级证据10"
+            },
+            "value": 10
+          },
+          {
+            "id": "strong_b",
+            "label": "强推荐:诊疗规范、国家卫生行政部门发布共识/管理办法等、指南I级推荐(A级证据10,B级证据9,C级证据8,其他7)",
+            "basis": {
+              "quote": "B级证据9"
+            },
+            "value": 9
+          },
+          {
+            "id": "strong_c",
+            "label": "强推荐:诊疗规范、国家卫生行政部门发布共识/管理办法等、指南I级推荐(A级证据10,B级证据9,C级证据8,其他7)",
+            "basis": {
+              "quote": "C级证据8"
+            },
+            "value": 8
+          },
+          {
+            "id": "strong_other",
+            "label": "强推荐:诊疗规范、国家卫生行政部门发布共识/管理办法等、指南I级推荐(A级证据10,B级证据9,C级证据8,其他7)",
+            "basis": {
+              "quote": "其他7"
+            },
+            "value": 7
+          },
+          {
+            "id": "weak_a",
+            "label": "弱推荐(A级证据6,B级证据5,C级证据及其他4)",
+            "basis": {
+              "quote": "A级证据6"
+            },
+            "value": 6
+          },
+          {
+            "id": "weak_b",
+            "label": "弱推荐(A级证据6,B级证据5,C级证据及其他4)",
+            "basis": {
+              "quote": "B级证据5"
+            },
+            "value": 5
+          },
+          {
+            "id": "weak_c_other",
+            "label": "弱推荐(A级证据6,B级证据5,C级证据及其他4)",
+            "basis": {
+              "quote": "C级证据及其他4"
+            },
+            "value": 4
+          },
+          {
+            "id": "consensus",
+            "label": "专家共识推荐(国家级学会组织发布共识)",
+            "basis": {
+              "quote": "专家共识推荐(国家级学会组织发布共识)"
+            },
+            "value": 3
+          }
+        ],
+        "evidence": "required",
+        "missing": {
+          "action": "use_value",
+          "statuses": [
+            "absent"
+          ],
+          "value": "consensus",
+          "basis": {
+            "author_text": "U09/U10：完整查阅绑定资料后确认查不到，才按本组合最低有效档；标注“证据不足”。未查完、冲突、不可读不适用。"
+          }
+        }
+      },
+      {
+        "id": "efficacy_primary",
+        "label": "临床研究是否报告主要疗效指标",
+        "group": "有效性",
+        "basis": {
+          "author_text": "input/author-answers-round2.md Q02=A：本项资料、替代药及费用围绕使用者指定的本次主要适应证，不跨适应证混用。",
+          "quote": "以主要疗效指标评分"
+        },
+        "instruction": "查证研究是否报告可用于本药评价的主要疗效指标，提供对应数据及出处。 absent默认只用于评分，不代表实际命中该选项；结果须标“证据不足”，不能凭默认值宣称可用、指南推荐、入目录或已通过一致性评价等事实。 Q02：本项必须围绕使用者在“本次评价的主要适应证”中明确填写的同一适应证；未填写或混用了不同适应证时附原因报incomplete，不得从说明书首项代选或挑最高分；不同适应证分别运行。",
+        "source": "material",
+        "type": "boolean",
+        "options": [],
+        "evidence": "required",
+        "missing": {
+          "action": "use_value",
+          "statuses": [
+            "absent"
+          ],
+          "value": false,
+          "basis": {
+            "author_text": "U09/U10：完整查完绑定资料仍无公开证据时，本相加子项不获加分，标“证据不足”；未查完、矛盾、不可读不能默认。"
+          }
+        }
+      },
+      {
+        "id": "efficacy_secondary",
+        "label": "临床研究是否报告次要疗效指标",
+        "group": "有效性",
+        "basis": {
+          "author_text": "input/author-answers-round2.md Q02=A：本项资料、替代药及费用围绕使用者指定的本次主要适应证，不跨适应证混用。",
+          "quote": "以次要疗效指标评分"
+        },
+        "instruction": "查证研究是否报告可用于本药评价的次要疗效指标，提供数据及出处。 absent默认只用于评分，不代表实际命中该选项；结果须标“证据不足”，不能凭默认值宣称可用、指南推荐、入目录或已通过一致性评价等事实。 Q02：本项必须围绕使用者在“本次评价的主要适应证”中明确填写的同一适应证；未填写或混用了不同适应证时附原因报incomplete，不得从说明书首项代选或挑最高分；不同适应证分别运行。",
+        "source": "material",
+        "type": "boolean",
+        "options": [],
+        "evidence": "required",
+        "missing": {
+          "action": "use_value",
+          "statuses": [
+            "absent"
+          ],
+          "value": false,
+          "basis": {
+            "author_text": "U09/U10：完整查完绑定资料仍无公开证据时，本相加子项不获加分，标“证据不足”；未查完、矛盾、不可读不能默认。"
+          }
+        }
+      },
+      {
+        "id": "efficacy_data",
+        "label": "是否有本药临床疗效数据",
+        "group": "有效性",
+        "basis": {
+          "author_text": "input/author-answers-round2.md Q02=A：本项资料、替代药及费用围绕使用者指定的本次主要适应证，不跨适应证混用。",
+          "quote": "能提供临床疗效数据"
+        },
+        "instruction": "查证资料中是否提供本药临床疗效数据，附原文和位置；不要求与前两项互斥。 absent默认只用于评分，不代表实际命中该选项；结果须标“证据不足”，不能凭默认值宣称可用、指南推荐、入目录或已通过一致性评价等事实。 Q02：本项必须围绕使用者在“本次评价的主要适应证”中明确填写的同一适应证；未填写或混用了不同适应证时附原因报incomplete，不得从说明书首项代选或挑最高分；不同适应证分别运行。",
+        "source": "material",
+        "type": "boolean",
+        "options": [],
+        "evidence": "required",
+        "missing": {
+          "action": "use_value",
+          "statuses": [
+            "absent"
+          ],
+          "value": false,
+          "basis": {
+            "author_text": "U09/U10：完整查完绑定资料仍无公开证据时，本相加子项不获加分，标“证据不足”；未查完、矛盾、不可读不能默认。"
+          }
+        }
+      },
+      {
+        "id": "adr_moderate",
+        "label": "公开资料报告的中度不良反应发生率",
+        "group": "安全性",
+        "basis": {
+          "quote": "发生率<0.1%；发生率≥0.1%~<1%；发生率≥1%~<10%；发生率≥10%；不能提供不良反应/发生率数据"
+        },
+        "instruction": "查证中度不良反应发生率原文，百分比边界依原表；已明确不能提供数据可报 no_data。 只报唯一事实选项编号并附原文位置；表外描述、零命中或多命中不擅自归档，报 incomplete/conflict 交人工。 absent默认只用于评分，不代表实际命中该选项；结果须标“证据不足”，不能凭默认值宣称可用、指南推荐、入目录或已通过一致性评价等事实。",
+        "source": "material",
+        "type": "choice",
+        "options": [
+          {
+            "id": "lt_01",
+            "label": "发生率<0.1%",
+            "value": 4
+          },
+          {
+            "id": "p01_1",
+            "label": "发生率≥0.1%~<1%",
+            "value": 3
+          },
+          {
+            "id": "p1_10",
+            "label": "发生率≥1%~<10%",
+            "value": 2
+          },
+          {
+            "id": "ge_10",
+            "label": "发生率≥10%",
+            "value": 1
+          },
+          {
+            "id": "no_data",
+            "label": "不能提供不良反应/发生率数据",
+            "value": 0
+          }
+        ],
+        "evidence": "required",
+        "missing": {
+          "action": "use_value",
+          "statuses": [
+            "absent"
+          ],
+          "value": "no_data",
+          "basis": {
+            "author_text": "U09/U10：完整查阅绑定资料后确认查不到，才按本组合最低有效档；标注“证据不足”。未查完、冲突、不可读不适用。"
+          }
+        }
+      },
+      {
+        "id": "adr_severe",
+        "label": "公开资料报告的重度不良反应发生率",
+        "group": "安全性",
+        "basis": {
+          "quote": "发生率<0.01%；发生率≥0.01%~<0.1%；发生率≥0.1%~<1%；发生率≥1%~<10%；发生率≥10%；不能提供不良反应/发生率数据"
+        },
+        "instruction": "查证重度不良反应发生率原文，不能混用中度发生率；边界依原表。 只报唯一事实选项编号并附原文位置；表外描述、零命中或多命中不擅自归档，报 incomplete/conflict 交人工。 不得未经作者定义把“严重不良反应”直接等同于“重度”；查完仍无重度发生率数据可按原表no_data=0，不把严重程度不明的数字当重度发生率。 absent默认只用于评分，不代表实际命中该选项；结果须标“证据不足”，不能凭默认值宣称可用、指南推荐、入目录或已通过一致性评价等事实。",
+        "source": "material",
+        "type": "choice",
+        "options": [
+          {
+            "id": "lt_001",
+            "label": "发生率<0.01%",
+            "value": 5
+          },
+          {
+            "id": "p001_01",
+            "label": "发生率≥0.01%~<0.1%",
+            "value": 4
+          },
+          {
+            "id": "p01_1",
+            "label": "发生率≥0.1%~<1%",
+            "value": 3
+          },
+          {
+            "id": "p1_10",
+            "label": "发生率≥1%~<10%",
+            "value": 2
+          },
+          {
+            "id": "ge_10",
+            "label": "发生率≥10%",
+            "value": 1
+          },
+          {
+            "id": "no_data",
+            "label": "不能提供不良反应/发生率数据",
+            "value": 0
+          }
+        ],
+        "evidence": "required",
+        "missing": {
+          "action": "use_value",
+          "statuses": [
+            "absent"
+          ],
+          "value": "no_data",
+          "basis": {
+            "author_text": "U09/U10：完整查阅绑定资料后确认查不到，才按本组合最低有效档；标注“证据不足”。未查完、冲突、不可读不适用。"
+          }
+        }
+      },
+      {
+        "id": "children",
+        "label": "说明书明确允许使用的儿童年龄范围",
+        "group": "安全性",
+        "basis": {
+          "author_text": "input/author-answers-round2.md Q04=B：完整查完且仅有尚不明确/未进行该项研究类表述、无可用/禁用/矛盾结论时按无证据；U03其余表外措辞不放宽。",
+          "quote": "均可用；1岁以上可用；6岁以上可用；12岁以上可用"
+        },
+        "instruction": "逐字查证儿童可用年龄，不把禁用、慎用或无推荐剂量换算为上述表述。 Q04特例优先：完整查完本项全部绑定资料后，若只有“尚不明确/未进行该项研究”类无研究表述，且没有可用、禁用、矛盾结论或其他表外用药指示，按无证据报absent，并在sources保留原文、位置及已完整查完的依据；由missing代入本项原表最低有效档并标“证据不足”，不新增0分档。其余情况仍按U02/U03：仅接受唯一表内事实选项并附原文位置；明确禁用、儿童/妊娠/肝肾慎用、权衡利弊、经验有限、谨慎选择剂量等表外表述报incomplete，多个表内选项或资料矛盾报conflict；资料未查完报incomplete、不可读报unreadable，均不得冒充absent。老人/哺乳明确“慎用”有表内0.5分，按该事实选项。无证据默认值只用于评分，不证明临床可用或慎用，也不代表原文命中该选项。完整查无任何公开证据仍按U09/U10使用absent。",
+        "source": "material",
+        "type": "choice",
+        "options": [
+          {
+            "id": "all",
+            "label": "均可用",
+            "value": 2
+          },
+          {
+            "id": "age1",
+            "label": "1岁以上可用",
+            "value": 1.5
+          },
+          {
+            "id": "age6",
+            "label": "6岁以上可用",
+            "value": 1
+          },
+          {
+            "id": "age12",
+            "label": "12岁以上可用",
+            "value": 0.5
+          }
+        ],
+        "evidence": "required",
+        "missing": {
+          "action": "use_value",
+          "statuses": [
+            "absent"
+          ],
+          "value": "age12",
+          "basis": {
+            "author_text": "U09/U10：完整查阅绑定资料后确认查不到，才按本组合最低有效档；标注“证据不足”。未查完、冲突、不可读不适用。 input/author-answers-round2.md Q04=B：本项完整查完且仅有尚不明确/未进行该项研究类无研究表述时也适用absent；仍用原表最低有效档并标证据不足，不新增0分。"
+          }
+        }
+      },
+      {
+        "id": "elderly",
+        "label": "说明书对老年人的用药表述",
+        "group": "安全性",
+        "basis": {
+          "author_text": "input/author-answers-round2.md Q04=B：完整查完且仅有尚不明确/未进行该项研究类表述、无可用/禁用/矛盾结论时按无证据；U03其余表外措辞不放宽。",
+          "quote": "可用；慎用"
+        },
+        "instruction": "查证老人可用或慎用的明确原文。 Q04特例优先：完整查完本项全部绑定资料后，若只有“尚不明确/未进行该项研究”类无研究表述，且没有可用、禁用、矛盾结论或其他表外用药指示，按无证据报absent，并在sources保留原文、位置及已完整查完的依据；由missing代入本项原表最低有效档并标“证据不足”，不新增0分档。其余情况仍按U02/U03：仅接受唯一表内事实选项并附原文位置；明确禁用、儿童/妊娠/肝肾慎用、权衡利弊、经验有限、谨慎选择剂量等表外表述报incomplete，多个表内选项或资料矛盾报conflict；资料未查完报incomplete、不可读报unreadable，均不得冒充absent。老人/哺乳明确“慎用”有表内0.5分，按该事实选项。无证据默认值只用于评分，不证明临床可用或慎用，也不代表原文命中该选项。完整查无任何公开证据仍按U09/U10使用absent。",
+        "source": "material",
+        "type": "choice",
+        "options": [
+          {
+            "id": "allowed",
+            "label": "可用",
+            "value": 1
+          },
+          {
+            "id": "caution",
+            "label": "慎用",
+            "value": 0.5
+          }
+        ],
+        "evidence": "required",
+        "missing": {
+          "action": "use_value",
+          "statuses": [
+            "absent"
+          ],
+          "value": "caution",
+          "basis": {
+            "author_text": "U09/U10：完整查阅绑定资料后确认查不到，才按本组合最低有效档；标注“证据不足”。未查完、冲突、不可读不适用。 input/author-answers-round2.md Q04=B：本项完整查完且仅有尚不明确/未进行该项研究类无研究表述时也适用absent；仍用原表最低有效档并标证据不足，不新增0分。"
+          }
+        }
+      },
+      {
+        "id": "pregnancy",
+        "label": "说明书明确允许使用的妊娠时期",
+        "group": "安全性",
+        "basis": {
+          "author_text": "input/author-answers-round2.md Q04=B：完整查完且仅有尚不明确/未进行该项研究类表述、无可用/禁用/矛盾结论时按无证据；U03其余表外措辞不放宽。",
+          "quote": "妊娠早期可用；妊娠中期可用；妊娠晚期可用"
+        },
+        "instruction": "查证妊娠期可用时期；不得推导早期可用意味着其他时期均可用，出现多个原表选项按U02交人工。 Q04特例优先：完整查完本项全部绑定资料后，若只有“尚不明确/未进行该项研究”类无研究表述，且没有可用、禁用、矛盾结论或其他表外用药指示，按无证据报absent，并在sources保留原文、位置及已完整查完的依据；由missing代入本项原表最低有效档并标“证据不足”，不新增0分档。其余情况仍按U02/U03：仅接受唯一表内事实选项并附原文位置；明确禁用、儿童/妊娠/肝肾慎用、权衡利弊、经验有限、谨慎选择剂量等表外表述报incomplete，多个表内选项或资料矛盾报conflict；资料未查完报incomplete、不可读报unreadable，均不得冒充absent。老人/哺乳明确“慎用”有表内0.5分，按该事实选项。无证据默认值只用于评分，不证明临床可用或慎用，也不代表原文命中该选项。完整查无任何公开证据仍按U09/U10使用absent。",
+        "source": "material",
+        "type": "choice",
+        "options": [
+          {
+            "id": "early",
+            "label": "妊娠早期可用",
+            "value": 1
+          },
+          {
+            "id": "middle",
+            "label": "妊娠中期可用",
+            "value": 0.8
+          },
+          {
+            "id": "late",
+            "label": "妊娠晚期可用",
+            "value": 0.5
+          }
+        ],
+        "evidence": "required",
+        "missing": {
+          "action": "use_value",
+          "statuses": [
+            "absent"
+          ],
+          "value": "late",
+          "basis": {
+            "author_text": "U09/U10：完整查阅绑定资料后确认查不到，才按本组合最低有效档；标注“证据不足”。未查完、冲突、不可读不适用。 input/author-answers-round2.md Q04=B：本项完整查完且仅有尚不明确/未进行该项研究类无研究表述时也适用absent；仍用原表最低有效档并标证据不足，不新增0分。"
+          }
+        }
+      },
+      {
+        "id": "lactation",
+        "label": "说明书对哺乳期妇女的用药表述",
+        "group": "安全性",
+        "basis": {
+          "author_text": "input/author-answers-round2.md Q04=B：完整查完且仅有尚不明确/未进行该项研究类表述、无可用/禁用/矛盾结论时按无证据；U03其余表外措辞不放宽。",
+          "quote": "可用；慎用"
+        },
+        "instruction": "查证哺乳期妇女可用或慎用的原文。 Q04特例优先：完整查完本项全部绑定资料后，若只有“尚不明确/未进行该项研究”类无研究表述，且没有可用、禁用、矛盾结论或其他表外用药指示，按无证据报absent，并在sources保留原文、位置及已完整查完的依据；由missing代入本项原表最低有效档并标“证据不足”，不新增0分档。其余情况仍按U02/U03：仅接受唯一表内事实选项并附原文位置；明确禁用、儿童/妊娠/肝肾慎用、权衡利弊、经验有限、谨慎选择剂量等表外表述报incomplete，多个表内选项或资料矛盾报conflict；资料未查完报incomplete、不可读报unreadable，均不得冒充absent。老人/哺乳明确“慎用”有表内0.5分，按该事实选项。无证据默认值只用于评分，不证明临床可用或慎用，也不代表原文命中该选项。完整查无任何公开证据仍按U09/U10使用absent。",
+        "source": "material",
+        "type": "choice",
+        "options": [
+          {
+            "id": "allowed",
+            "label": "可用",
+            "value": 1
+          },
+          {
+            "id": "caution",
+            "label": "慎用",
+            "value": 0.5
+          }
+        ],
+        "evidence": "required",
+        "missing": {
+          "action": "use_value",
+          "statuses": [
+            "absent"
+          ],
+          "value": "caution",
+          "basis": {
+            "author_text": "U09/U10：完整查阅绑定资料后确认查不到，才按本组合最低有效档；标注“证据不足”。未查完、冲突、不可读不适用。 input/author-answers-round2.md Q04=B：本项完整查完且仅有尚不明确/未进行该项研究类无研究表述时也适用absent；仍用原表最低有效档并标证据不足，不新增0分。"
+          }
+        }
+      },
+      {
+        "id": "liver",
+        "label": "说明书对肝功能异常者可用程度的表述",
+        "group": "安全性",
+        "basis": {
+          "author_text": "input/author-answers-round2.md Q04=B：完整查完且仅有尚不明确/未进行该项研究类表述、无可用/禁用/矛盾结论时按无证据；U03其余表外措辞不放宽。",
+          "quote": "重度异常可用；中度异常可用；轻度异常可用"
+        },
+        "instruction": "查证肝功能异常可用程度；同一资料明确多个选项且不能唯一选定时交人工，不自行取最高。 Q04特例优先：完整查完本项全部绑定资料后，若只有“尚不明确/未进行该项研究”类无研究表述，且没有可用、禁用、矛盾结论或其他表外用药指示，按无证据报absent，并在sources保留原文、位置及已完整查完的依据；由missing代入本项原表最低有效档并标“证据不足”，不新增0分档。其余情况仍按U02/U03：仅接受唯一表内事实选项并附原文位置；明确禁用、儿童/妊娠/肝肾慎用、权衡利弊、经验有限、谨慎选择剂量等表外表述报incomplete，多个表内选项或资料矛盾报conflict；资料未查完报incomplete、不可读报unreadable，均不得冒充absent。老人/哺乳明确“慎用”有表内0.5分，按该事实选项。无证据默认值只用于评分，不证明临床可用或慎用，也不代表原文命中该选项。完整查无任何公开证据仍按U09/U10使用absent。",
+        "source": "material",
+        "type": "choice",
+        "options": [
+          {
+            "id": "severe",
+            "label": "重度异常可用",
+            "value": 4
+          },
+          {
+            "id": "moderate",
+            "label": "中度异常可用",
+            "value": 3
+          },
+          {
+            "id": "mild",
+            "label": "轻度异常可用",
+            "value": 2
+          }
+        ],
+        "evidence": "required",
+        "missing": {
+          "action": "use_value",
+          "statuses": [
+            "absent"
+          ],
+          "value": "mild",
+          "basis": {
+            "author_text": "U09/U10：完整查阅绑定资料后确认查不到，才按本组合最低有效档；标注“证据不足”。未查完、冲突、不可读不适用。 input/author-answers-round2.md Q04=B：本项完整查完且仅有尚不明确/未进行该项研究类无研究表述时也适用absent；仍用原表最低有效档并标证据不足，不新增0分。"
+          }
+        }
+      },
+      {
+        "id": "kidney",
+        "label": "说明书对肾功能异常者可用程度的表述",
+        "group": "安全性",
+        "basis": {
+          "author_text": "input/author-answers-round2.md Q04=B：完整查完且仅有尚不明确/未进行该项研究类表述、无可用/禁用/矛盾结论时按无证据；U03其余表外措辞不放宽。",
+          "quote": "重度异常可用；中度异常可用；轻度异常可用"
+        },
+        "instruction": "查证肾功能异常可用程度；不能把肾功能数值自行转为表外可用结论。 Q04特例优先：完整查完本项全部绑定资料后，若只有“尚不明确/未进行该项研究”类无研究表述，且没有可用、禁用、矛盾结论或其他表外用药指示，按无证据报absent，并在sources保留原文、位置及已完整查完的依据；由missing代入本项原表最低有效档并标“证据不足”，不新增0分档。其余情况仍按U02/U03：仅接受唯一表内事实选项并附原文位置；明确禁用、儿童/妊娠/肝肾慎用、权衡利弊、经验有限、谨慎选择剂量等表外表述报incomplete，多个表内选项或资料矛盾报conflict；资料未查完报incomplete、不可读报unreadable，均不得冒充absent。老人/哺乳明确“慎用”有表内0.5分，按该事实选项。无证据默认值只用于评分，不证明临床可用或慎用，也不代表原文命中该选项。完整查无任何公开证据仍按U09/U10使用absent。",
+        "source": "material",
+        "type": "choice",
+        "options": [
+          {
+            "id": "severe",
+            "label": "重度异常可用",
+            "value": 4
+          },
+          {
+            "id": "moderate",
+            "label": "中度异常可用",
+            "value": 3
+          },
+          {
+            "id": "mild",
+            "label": "轻度异常可用",
+            "value": 2
+          }
+        ],
+        "evidence": "required",
+        "missing": {
+          "action": "use_value",
+          "statuses": [
+            "absent"
+          ],
+          "value": "mild",
+          "basis": {
+            "author_text": "U09/U10：完整查阅绑定资料后确认查不到，才按本组合最低有效档；标注“证据不足”。未查完、冲突、不可读不适用。 input/author-answers-round2.md Q04=B：本项完整查完且仅有尚不明确/未进行该项研究类无研究表述时也适用absent；仍用原表最低有效档并标证据不足，不新增0分。"
+          }
+        }
+      },
+      {
+        "id": "interaction",
+        "label": "说明书对相互作用联合用药的剂量和时段要求",
+        "group": "安全性",
+        "basis": {
+          "quote": "无需调整用药剂量；需要调整用药剂量；禁止在同一时段使用"
+        },
+        "instruction": "查证与其他药物相互作用时的调整要求；多条不一致报 conflict，不自行择高或择低。 只报唯一事实选项编号并附原文位置；表外描述、零命中或多命中不擅自归档，报 incomplete/conflict 交人工。 absent默认只用于评分，不代表实际命中该选项；结果须标“证据不足”，不能凭默认值宣称可用、指南推荐、入目录或已通过一致性评价等事实。",
+        "source": "material",
+        "type": "choice",
+        "options": [
+          {
+            "id": "none",
+            "label": "无需调整用药剂量",
+            "value": 3
+          },
+          {
+            "id": "adjust",
+            "label": "需要调整用药剂量",
+            "value": 2
+          },
+          {
+            "id": "separate",
+            "label": "禁止在同一时段使用",
+            "value": 1
+          }
+        ],
+        "evidence": "required",
+        "missing": {
+          "action": "use_value",
+          "statuses": [
+            "absent"
+          ],
+          "value": "separate",
+          "basis": {
+            "author_text": "U09/U10：完整查阅绑定资料后确认查不到，才按本组合最低有效档；标注“证据不足”。未查完、冲突、不可读不适用。"
+          }
+        }
+      },
+      {
+        "id": "no_three_toxicities",
+        "label": "是否有证据明确无致畸性、无生殖毒性、无致癌性",
+        "group": "安全性",
+        "basis": {
+          "quote": "无致畸性、无生殖毒性、无致癌性"
+        },
+        "instruction": "三种均有明确无毒性依据才报 true；任一种明确有该毒性报 false；只是未查到不能声称无毒性，完整查完无证据报 absent。 absent默认只用于评分，不代表实际命中该选项；结果须标“证据不足”，不能凭默认值宣称可用、指南推荐、入目录或已通过一致性评价等事实。",
+        "source": "material",
+        "type": "boolean",
+        "options": [],
+        "evidence": "required",
+        "missing": {
+          "action": "use_value",
+          "statuses": [
+            "absent"
+          ],
+          "value": false,
+          "basis": {
+            "author_text": "U09/U10：完整查完绑定资料仍无公开证据时，本相加子项不获加分，标“证据不足”；未查完、矛盾、不可读不能默认。"
+          }
+        }
+      },
+      {
+        "id": "no_special_warning",
+        "label": "是否有证据确认无特殊用药警示",
+        "group": "安全性",
+        "basis": {
+          "quote": "无特殊用药警示"
+        },
+        "instruction": "查证特殊用药警示；完整核查明确无警示报 true，有警示报 false；查无公开依据报 absent。此项不替代下面三类安全事件。 absent默认只用于评分，不代表实际命中该选项；结果须标“证据不足”，不能凭默认值宣称可用、指南推荐、入目录或已通过一致性评价等事实。",
+        "source": "material",
+        "type": "boolean",
+        "options": [],
+        "evidence": "required",
+        "missing": {
+          "action": "use_value",
+          "statuses": [
+            "absent"
+          ],
+          "value": false,
+          "basis": {
+            "author_text": "U09/U10：完整查完绑定资料仍无公开证据时，本相加子项不获加分，标“证据不足”；未查完、矛盾、不可读不能默认。"
+          }
+        }
+      },
+      {
+        "id": "black_box",
+        "label": "是否有有效黑框警告",
+        "group": "安全事件",
+        "basis": {
+          "author_text": "U22：任一有效事件触发；U23/U24：安全评分与综合等级交人工，不擅自给减分数。 input/author-answers-round2.md Q03=A：仅对本药当前仍适用、仍有效的安全事件触发；已解除或不再适用的历史事件只作文字披露；有效性查不清仍人工。"
+        },
+        "instruction": "查证对应安全事件原文、发布者、日期、适用药品/剂型/企业/批次和当前有效状态。只有对本药当前仍适用且仍有效的事件才报value=true。完整查完并核清无此类当前有效事件，或确认只有已解除/不再适用于本药的历史事件时，报value=false，并在sources保留历史事件、解除或不再适用的依据，运行报告文字说明仍须披露。仅有“召回已完成”而不能核清本药当前适用性/有效性，不得直接报false。未查完、无依据或有效性查不清报incomplete；原文冲突报conflict、看不清报unreadable，均转人工。absent不能证明事件不存在（U13）。",
+        "source": "material",
+        "type": "boolean",
+        "options": [],
+        "evidence": "required",
+        "missing": {
+          "action": "unknown",
+          "statuses": []
+        }
+      },
+      {
+        "id": "major_notice",
+        "label": "是否有有效重大安全通报",
+        "group": "安全事件",
+        "basis": {
+          "author_text": "U22：任一有效事件触发；U23/U24：安全评分与综合等级交人工，不擅自给减分数。 input/author-answers-round2.md Q03=A：仅对本药当前仍适用、仍有效的安全事件触发；已解除或不再适用的历史事件只作文字披露；有效性查不清仍人工。"
+        },
+        "instruction": "查证对应安全事件原文、发布者、日期、适用药品/剂型/企业/批次和当前有效状态。只有对本药当前仍适用且仍有效的事件才报value=true。完整查完并核清无此类当前有效事件，或确认只有已解除/不再适用于本药的历史事件时，报value=false，并在sources保留历史事件、解除或不再适用的依据，运行报告文字说明仍须披露。仅有“召回已完成”而不能核清本药当前适用性/有效性，不得直接报false。未查完、无依据或有效性查不清报incomplete；原文冲突报conflict、看不清报unreadable，均转人工。absent不能证明事件不存在（U13）。",
+        "source": "material",
+        "type": "boolean",
+        "options": [],
+        "evidence": "required",
+        "missing": {
+          "action": "unknown",
+          "statuses": []
+        }
+      },
+      {
+        "id": "withdraw_recall",
+        "label": "是否有有效撤市或召回记录",
+        "group": "安全事件",
+        "basis": {
+          "author_text": "U22：任一有效事件触发；U23/U24：安全评分与综合等级交人工，不擅自给减分数。 input/author-answers-round2.md Q03=A：仅对本药当前仍适用、仍有效的安全事件触发；已解除或不再适用的历史事件只作文字披露；有效性查不清仍人工。"
+        },
+        "instruction": "查证对应安全事件原文、发布者、日期、适用药品/剂型/企业/批次和当前有效状态。只有对本药当前仍适用且仍有效的事件才报value=true。完整查完并核清无此类当前有效事件，或确认只有已解除/不再适用于本药的历史事件时，报value=false，并在sources保留历史事件、解除或不再适用的依据，运行报告文字说明仍须披露。仅有“召回已完成”而不能核清本药当前适用性/有效性，不得直接报false。未查完、无依据或有效性查不清报incomplete；原文冲突报conflict、看不清报unreadable，均转人工。absent不能证明事件不存在（U13）。",
+        "source": "material",
+        "type": "boolean",
+        "options": [],
+        "evidence": "required",
+        "missing": {
+          "action": "unknown",
+          "statuses": []
+        }
+      },
+      {
+        "id": "mechanism",
+        "label": "药理作用机制及靶点的研究结论",
+        "group": "药学特性",
+        "basis": {
+          "quote": "作用机制明确,作用机制或作用靶点有创新性；作用机制明确；作用机制不明确"
+        },
+        "instruction": "查证作用机制、靶点及创新性的明确研究结论。 只报唯一事实选项编号并附原文位置；表外描述、零命中或多命中不擅自归档，报 incomplete/conflict 交人工。 absent默认只用于评分，不代表实际命中该选项；结果须标“证据不足”，不能凭默认值宣称可用、指南推荐、入目录或已通过一致性评价等事实。",
+        "source": "material",
+        "type": "choice",
+        "options": [
+          {
+            "id": "innovative",
+            "label": "作用机制明确,作用机制或作用靶点有创新性",
+            "value": 5
+          },
+          {
+            "id": "clear",
+            "label": "作用机制明确",
+            "value": 3
+          },
+          {
+            "id": "unclear",
+            "label": "作用机制不明确",
+            "value": 1
+          }
+        ],
+        "evidence": "required",
+        "missing": {
+          "action": "use_value",
+          "statuses": [
+            "absent"
+          ],
+          "value": "unclear",
+          "basis": {
+            "author_text": "U09/U10：完整查阅绑定资料后确认查不到，才按本组合最低有效档；标注“证据不足”。未查完、冲突、不可读不适用。"
+          }
+        }
+      },
+      {
+        "id": "pk",
+        "label": "药动学研究对体内过程和参数的描述",
+        "group": "药学特性",
+        "basis": {
+          "quote": "体内过程明确,药动学参数完整；体内过程明确,药动学参数不完整；体内过程尚不明确,或无药动学相关研究"
+        },
+        "instruction": "仅化学药品或生物制品适用，查证体内过程及药动学参数完整性；中成药可不提供本项。 只报唯一事实选项编号并附原文位置；表外描述、零命中或多命中不擅自归档，报 incomplete/conflict 交人工。 absent默认只用于评分，不代表实际命中该选项；结果须标“证据不足”，不能凭默认值宣称可用、指南推荐、入目录或已通过一致性评价等事实。",
+        "source": "material",
+        "type": "choice",
+        "options": [
+          {
+            "id": "complete",
+            "label": "体内过程明确,药动学参数完整",
+            "value": 5
+          },
+          {
+            "id": "partial",
+            "label": "体内过程明确,药动学参数不完整",
+            "value": 3
+          },
+          {
+            "id": "unclear",
+            "label": "体内过程尚不明确,或无药动学相关研究",
+            "value": 1
+          }
+        ],
+        "evidence": "required",
+        "missing": {
+          "action": "use_value",
+          "statuses": [
+            "absent"
+          ],
+          "value": "unclear",
+          "basis": {
+            "author_text": "U09/U10：完整查阅绑定资料后确认查不到，才按本组合最低有效档；标注“证据不足”。未查完、冲突、不可读不适用。"
+          }
+        }
+      },
+      {
+        "id": "tcm_trial",
+        "label": "是否有中成药注册审评临床试验证据",
+        "group": "药学特性",
+        "basis": {
+          "quote": "临床试验"
+        },
+        "instruction": "仅中成药适用；查证三结合注册审评资料中对应证据是否存在，附原文；化药/生物制品可不提供。 absent默认只用于评分，不代表实际命中该选项；结果须标“证据不足”，不能凭默认值宣称可用、指南推荐、入目录或已通过一致性评价等事实。",
+        "source": "material",
+        "type": "boolean",
+        "options": [],
+        "evidence": "required",
+        "missing": {
+          "action": "use_value",
+          "statuses": [
+            "absent"
+          ],
+          "value": false,
+          "basis": {
+            "author_text": "U09/U10：完整查完绑定资料仍无公开证据时，本相加子项不获加分，标“证据不足”；未查完、矛盾、不可读不能默认。"
+          }
+        }
+      },
+      {
+        "id": "tcm_experience",
+        "label": "是否有中成药注册审评人用经验证据",
+        "group": "药学特性",
+        "basis": {
+          "quote": "人用经验"
+        },
+        "instruction": "仅中成药适用；查证三结合注册审评资料中对应证据是否存在，附原文；化药/生物制品可不提供。 absent默认只用于评分，不代表实际命中该选项；结果须标“证据不足”，不能凭默认值宣称可用、指南推荐、入目录或已通过一致性评价等事实。",
+        "source": "material",
+        "type": "boolean",
+        "options": [],
+        "evidence": "required",
+        "missing": {
+          "action": "use_value",
+          "statuses": [
+            "absent"
+          ],
+          "value": false,
+          "basis": {
+            "author_text": "U09/U10：完整查完绑定资料仍无公开证据时，本相加子项不获加分，标“证据不足”；未查完、矛盾、不可读不能默认。"
+          }
+        }
+      },
+      {
+        "id": "tcm_theory",
+        "label": "是否有中成药注册审评中医药理论证据",
+        "group": "药学特性",
+        "basis": {
+          "quote": "中医药理论"
+        },
+        "instruction": "仅中成药适用；查证三结合注册审评资料中对应证据是否存在，附原文；化药/生物制品可不提供。 absent默认只用于评分，不代表实际命中该选项；结果须标“证据不足”，不能凭默认值宣称可用、指南推荐、入目录或已通过一致性评价等事实。",
+        "source": "material",
+        "type": "boolean",
+        "options": [],
+        "evidence": "required",
+        "missing": {
+          "action": "use_value",
+          "statuses": [
+            "absent"
+          ],
+          "value": false,
+          "basis": {
+            "author_text": "U09/U10：完整查完绑定资料仍无公开证据时，本相加子项不获加分，标“证据不足”；未查完、矛盾、不可读不能默认。"
+          }
+        }
+      },
+      {
+        "id": "composition",
+        "label": "说明书主要成分和辅料的公开明确情况",
+        "group": "药学特性",
+        "basis": {
+          "quote": "均明确；一项明确"
+        },
+        "instruction": "查证主要成分和辅料各自是否明确；均不明确属于表外描述，交人工。 只报唯一事实选项编号并附原文位置；表外描述、零命中或多命中不擅自归档，报 incomplete/conflict 交人工。 absent默认只用于评分，不代表实际命中该选项；结果须标“证据不足”，不能凭默认值宣称可用、指南推荐、入目录或已通过一致性评价等事实。",
+        "source": "material",
+        "type": "choice",
+        "options": [
+          {
+            "id": "both",
+            "label": "均明确",
+            "value": 1
+          },
+          {
+            "id": "one",
+            "label": "一项明确",
+            "value": 0.5
+          }
+        ],
+        "evidence": "required",
+        "missing": {
+          "action": "use_value",
+          "statuses": [
+            "absent"
+          ],
+          "value": "one",
+          "basis": {
+            "author_text": "U09/U10：完整查阅绑定资料后确认查不到，才按本组合最低有效档；标注“证据不足”。未查完、冲突、不可读不适用。"
+          }
+        }
+      },
+      {
+        "id": "packaging",
+        "label": "规格与包装对临床应用及剂量调整的适宜情况",
+        "group": "药学特性",
+        "basis": {
+          "author_text": "input/author-answers-round2.md Q02=A：本项资料、替代药及费用围绕使用者指定的本次主要适应证，不跨适应证混用。",
+          "quote": "均适宜临床应用/剂量调整；一项适宜"
+        },
+        "instruction": "查证规格与包装对临床应用/剂量调整的适宜性及依据，不直接报分数。 只报唯一事实选项编号并附原文位置；表外描述、零命中或多命中不擅自归档，报 incomplete/conflict 交人工。 absent默认只用于评分，不代表实际命中该选项；结果须标“证据不足”，不能凭默认值宣称可用、指南推荐、入目录或已通过一致性评价等事实。 Q02：本项必须围绕使用者在“本次评价的主要适应证”中明确填写的同一适应证；未填写或混用了不同适应证时附原因报incomplete，不得从说明书首项代选或挑最高分；不同适应证分别运行。",
+        "source": "material",
+        "type": "choice",
+        "options": [
+          {
+            "id": "both",
+            "label": "均适宜临床应用/剂量调整",
+            "value": 1
+          },
+          {
+            "id": "one",
+            "label": "一项适宜",
+            "value": 0.5
+          }
+        ],
+        "evidence": "required",
+        "missing": {
+          "action": "use_value",
+          "statuses": [
+            "absent"
+          ],
+          "value": "one",
+          "basis": {
+            "author_text": "U09/U10：完整查阅绑定资料后确认查不到，才按本组合最低有效档；标注“证据不足”。未查完、冲突、不可读不适用。"
+          }
+        }
+      },
+      {
+        "id": "noniv_form",
+        "label": "非静脉制剂的具体剂型",
+        "group": "药学特性",
+        "basis": {
+          "quote": "口服/吸入/外用制剂；皮下/肌内注射剂"
+        },
+        "instruction": "仅非静脉适用；查证具体剂型，静脉路径无需提供。 只报唯一事实选项编号并附原文位置；表外描述、零命中或多命中不擅自归档，报 incomplete/conflict 交人工。 absent默认只用于评分，不代表实际命中该选项；结果须标“证据不足”，不能凭默认值宣称可用、指南推荐、入目录或已通过一致性评价等事实。",
+        "source": "material",
+        "type": "choice",
+        "options": [
+          {
+            "id": "oral",
+            "label": "口服/吸入/外用制剂",
+            "value": 1
+          },
+          {
+            "id": "injection",
+            "label": "皮下/肌内注射剂",
+            "value": 0.5
+          }
+        ],
+        "evidence": "required",
+        "missing": {
+          "action": "use_value",
+          "statuses": [
+            "absent"
+          ],
+          "value": "injection",
+          "basis": {
+            "author_text": "U09/U10：完整查阅绑定资料后确认查不到，才按本组合最低有效档；标注“证据不足”。未查完、冲突、不可读不适用。"
+          }
+        }
+      },
+      {
+        "id": "iv_form",
+        "label": "静脉注射剂型及增效减毒创新证据",
+        "group": "药学特性",
+        "basis": {
+          "quote": "具有创新性、有增效减毒作用的注射剂型；普通注射剂"
+        },
+        "instruction": "仅静脉适用；查证注射剂型及明确创新、增效减毒依据，非静脉无需提供。 只报唯一事实选项编号并附原文位置；表外描述、零命中或多命中不擅自归档，报 incomplete/conflict 交人工。 absent默认只用于评分，不代表实际命中该选项；结果须标“证据不足”，不能凭默认值宣称可用、指南推荐、入目录或已通过一致性评价等事实。",
+        "source": "material",
+        "type": "choice",
+        "options": [
+          {
+            "id": "innovative",
+            "label": "具有创新性、有增效减毒作用的注射剂型",
+            "value": 1
+          },
+          {
+            "id": "ordinary",
+            "label": "普通注射剂",
+            "value": 0.5
+          }
+        ],
+        "evidence": "required",
+        "missing": {
+          "action": "use_value",
+          "statuses": [
+            "absent"
+          ],
+          "value": "ordinary",
+          "basis": {
+            "author_text": "U09/U10：完整查阅绑定资料后确认查不到，才按本组合最低有效档；标注“证据不足”。未查完、冲突、不可读不适用。"
+          }
+        }
+      },
+      {
+        "id": "dose",
+        "label": "说明书给药剂量的确定与调整方法",
+        "group": "药学特性",
+        "basis": {
+          "author_text": "U10/U12：先定给药途径再取对应最低有效档。此输入.value为非静脉分值；静脉分值另映射。 input/author-answers-round2.md Q02=A：本项资料、替代药及费用围绕使用者指定的本次主要适应证，不跨适应证混用。",
+          "quote": "固定剂量；使用过程中需调整用药剂量；根据体质量或体表面积计算用药剂量"
+        },
+        "instruction": "查证剂量是固定、使用中调整还是按体质量/体表面积计算；两种途径共用事实，分值由规则分别计算。 只报唯一事实选项编号并附原文位置；表外描述、零命中或多命中不擅自归档，报 incomplete/conflict 交人工。 absent默认只用于评分，不代表实际命中该选项；结果须标“证据不足”，不能凭默认值宣称可用、指南推荐、入目录或已通过一致性评价等事实。 Q02：本项必须围绕使用者在“本次评价的主要适应证”中明确填写的同一适应证；未填写或混用了不同适应证时附原因报incomplete，不得从说明书首项代选或挑最高分；不同适应证分别运行。",
+        "source": "material",
+        "type": "choice",
+        "options": [
+          {
+            "id": "fixed",
+            "label": "固定剂量",
+            "value": 2
+          },
+          {
+            "id": "adjust",
+            "label": "使用过程中需调整用药剂量",
+            "value": 1.5
+          },
+          {
+            "id": "size",
+            "label": "根据体质量或体表面积计算用药剂量",
+            "value": 1
+          }
+        ],
+        "evidence": "required",
+        "missing": {
+          "action": "use_value",
+          "statuses": [
+            "absent"
+          ],
+          "value": "size",
+          "basis": {
+            "author_text": "U09/U10：完整查阅绑定资料后确认查不到，才按本组合最低有效档；标注“证据不足”。未查完、冲突、不可读不适用。"
+          }
+        }
+      },
+      {
+        "id": "frequency",
+        "label": "说明书规定的给药间隔或每日次数",
+        "group": "药学特性",
+        "basis": {
+          "author_text": "U19优先于原表区间重叠：每4周及以上2；每1周至不足4周1.8；每天1次至不足每周1.5；每天2次1；每天≥3次0.5。 input/author-answers-round2.md Q02=A：本项资料、替代药及费用围绕使用者指定的本次主要适应证，不跨适应证混用。",
+          "quote": "每4周及以上1次；每1~4周1次；每1d~1周1次；每天2次；每天≥3次"
+        },
+        "instruction": "查证实际给药间隔/每日次数。按U19边界：≥4周=q4w；≥1周且<4周=q1w；≥1天且<1周=q1d；每天2次=bid；每天≥3次=tid。其他间隔表外交人工。不得把“每4周”同时报两个选项。 只报唯一事实选项编号并附原文位置；表外描述、零命中或多命中不擅自归档，报 incomplete/conflict 交人工。 absent默认只用于评分，不代表实际命中该选项；结果须标“证据不足”，不能凭默认值宣称可用、指南推荐、入目录或已通过一致性评价等事实。 Q02：本项必须围绕使用者在“本次评价的主要适应证”中明确填写的同一适应证；未填写或混用了不同适应证时附原因报incomplete，不得从说明书首项代选或挑最高分；不同适应证分别运行。",
+        "source": "material",
+        "type": "choice",
+        "options": [
+          {
+            "id": "q4w",
+            "label": "每4周及以上1次",
+            "value": 2
+          },
+          {
+            "id": "q1w",
+            "label": "每1~4周1次",
+            "value": 1.8
+          },
+          {
+            "id": "q1d",
+            "label": "每1d~1周1次",
+            "value": 1.5
+          },
+          {
+            "id": "bid",
+            "label": "每天2次",
+            "value": 1
+          },
+          {
+            "id": "tid",
+            "label": "每天≥3次",
+            "value": 0.5
+          }
+        ],
+        "evidence": "required",
+        "missing": {
+          "action": "use_value",
+          "statuses": [
+            "absent"
+          ],
+          "value": "tid",
+          "basis": {
+            "author_text": "U09/U10：完整查阅绑定资料后确认查不到，才按本组合最低有效档；标注“证据不足”。未查完、冲突、不可读不适用。"
+          }
+        }
+      },
+      {
+        "id": "noniv_time",
+        "label": "非静脉给药对特定时间的要求",
+        "group": "药学特性",
+        "basis": {
+          "author_text": "input/author-answers-round2.md Q02=A：本项资料、替代药及费用围绕使用者指定的本次主要适应证，不跨适应证混用。",
+          "quote": "无需按特定时间给药；需按特定时间给药"
+        },
+        "instruction": "仅非静脉适用；查证是否需按特定时间给药。 只报唯一事实选项编号并附原文位置；表外描述、零命中或多命中不擅自归档，报 incomplete/conflict 交人工。 absent默认只用于评分，不代表实际命中该选项；结果须标“证据不足”，不能凭默认值宣称可用、指南推荐、入目录或已通过一致性评价等事实。 Q02：本项必须围绕使用者在“本次评价的主要适应证”中明确填写的同一适应证；未填写或混用了不同适应证时附原因报incomplete，不得从说明书首项代选或挑最高分；不同适应证分别运行。",
+        "source": "material",
+        "type": "choice",
+        "options": [
+          {
+            "id": "any",
+            "label": "无需按特定时间给药",
+            "value": 2
+          },
+          {
+            "id": "specific",
+            "label": "需按特定时间给药",
+            "value": 1
+          }
+        ],
+        "evidence": "required",
+        "missing": {
+          "action": "use_value",
+          "statuses": [
+            "absent"
+          ],
+          "value": "specific",
+          "basis": {
+            "author_text": "U09/U10：完整查阅绑定资料后确认查不到，才按本组合最低有效档；标注“证据不足”。未查完、冲突、不可读不适用。"
+          }
+        }
+      },
+      {
+        "id": "noniv_convenience",
+        "label": "非静脉给药需要的人员帮助或训练",
+        "group": "药学特性",
+        "basis": {
+          "author_text": "input/author-answers-round2.md Q02=A：本项资料、替代药及费用围绕使用者指定的本次主要适应证，不跨适应证混用。",
+          "quote": "无需辅助、可自行给药；无需辅助、在他人帮助或训练后自行给药；医务人员给药"
+        },
+        "instruction": "仅非静脉适用；查证给药是否可自行完成、需帮助/训练或需医务人员。 只报唯一事实选项编号并附原文位置；表外描述、零命中或多命中不擅自归档，报 incomplete/conflict 交人工。 absent默认只用于评分，不代表实际命中该选项；结果须标“证据不足”，不能凭默认值宣称可用、指南推荐、入目录或已通过一致性评价等事实。 Q02：本项必须围绕使用者在“本次评价的主要适应证”中明确填写的同一适应证；未填写或混用了不同适应证时附原因报incomplete，不得从说明书首项代选或挑最高分；不同适应证分别运行。",
+        "source": "material",
+        "type": "choice",
+        "options": [
+          {
+            "id": "self",
+            "label": "无需辅助、可自行给药",
+            "value": 3
+          },
+          {
+            "id": "trained",
+            "label": "无需辅助、在他人帮助或训练后自行给药",
+            "value": 2
+          },
+          {
+            "id": "professional",
+            "label": "医务人员给药",
+            "value": 1
+          }
+        ],
+        "evidence": "required",
+        "missing": {
+          "action": "use_value",
+          "statuses": [
+            "absent"
+          ],
+          "value": "professional",
+          "basis": {
+            "author_text": "U09/U10：完整查阅绑定资料后确认查不到，才按本组合最低有效档；标注“证据不足”。未查完、冲突、不可读不适用。"
+          }
+        }
+      },
+      {
+        "id": "iv_solvent",
+        "label": "配制是否无需选择特定溶媒",
+        "group": "药学特性",
+        "basis": {
+          "quote": "无需选择特定溶媒"
+        },
+        "instruction": "仅静脉适用；查证说明书该条件。符合label的原文报 true；明确相反报 false；非静脉无需提供。 absent默认只用于评分，不代表实际命中该选项；结果须标“证据不足”，不能凭默认值宣称可用、指南推荐、入目录或已通过一致性评价等事实。",
+        "source": "material",
+        "type": "boolean",
+        "options": [],
+        "evidence": "required",
+        "missing": {
+          "action": "use_value",
+          "statuses": [
+            "absent"
+          ],
+          "value": false,
+          "basis": {
+            "author_text": "U09/U10：完整查完绑定资料仍无公开证据时，本相加子项不获加分，标“证据不足”；未查完、矛盾、不可读不能默认。"
+          }
+        }
+      },
+      {
+        "id": "iv_dissolve",
+        "label": "是否无需特殊处理可直接配制",
+        "group": "药学特性",
+        "basis": {
+          "quote": "无需特殊处理可直接配制"
+        },
+        "instruction": "仅静脉适用；查证说明书该条件。符合label的原文报 true；明确相反报 false；非静脉无需提供。 absent默认只用于评分，不代表实际命中该选项；结果须标“证据不足”，不能凭默认值宣称可用、指南推荐、入目录或已通过一致性评价等事实。",
+        "source": "material",
+        "type": "boolean",
+        "options": [],
+        "evidence": "required",
+        "missing": {
+          "action": "use_value",
+          "statuses": [
+            "absent"
+          ],
+          "value": false,
+          "basis": {
+            "author_text": "U09/U10：完整查完绑定资料仍无公开证据时，本相加子项不获加分，标“证据不足”；未查完、矛盾、不可读不能默认。"
+          }
+        }
+      },
+      {
+        "id": "iv_stability",
+        "label": "说明书是否标注成品输液稳定性时间",
+        "group": "药学特性",
+        "basis": {
+          "quote": "说明书标注稳定性时间"
+        },
+        "instruction": "仅静脉适用；查证说明书该条件。符合label的原文报 true；明确相反报 false；非静脉无需提供。 absent默认只用于评分，不代表实际命中该选项；结果须标“证据不足”，不能凭默认值宣称可用、指南推荐、入目录或已通过一致性评价等事实。",
+        "source": "material",
+        "type": "boolean",
+        "options": [],
+        "evidence": "required",
+        "missing": {
+          "action": "use_value",
+          "statuses": [
+            "absent"
+          ],
+          "value": false,
+          "basis": {
+            "author_text": "U09/U10：完整查完绑定资料仍无公开证据时，本相加子项不获加分，标“证据不足”；未查完、矛盾、不可读不能默认。"
+          }
+        }
+      },
+      {
+        "id": "iv_pretreat",
+        "label": "使用前是否无需预处理",
+        "group": "药学特性",
+        "basis": {
+          "quote": "无需预处理"
+        },
+        "instruction": "仅静脉适用；查证说明书该条件。符合label的原文报 true；明确相反报 false；非静脉无需提供。 absent默认只用于评分，不代表实际命中该选项；结果须标“证据不足”，不能凭默认值宣称可用、指南推荐、入目录或已通过一致性评价等事实。",
+        "source": "material",
+        "type": "boolean",
+        "options": [],
+        "evidence": "required",
+        "missing": {
+          "action": "use_value",
+          "statuses": [
+            "absent"
+          ],
+          "value": false,
+          "basis": {
+            "author_text": "U09/U10：完整查完绑定资料仍无公开证据时，本相加子项不获加分，标“证据不足”；未查完、矛盾、不可读不能默认。"
+          }
+        }
+      },
+      {
+        "id": "iv_set",
+        "label": "是否无需特殊输液器",
+        "group": "药学特性",
+        "basis": {
+          "quote": "无需特殊输液器"
+        },
+        "instruction": "仅静脉适用；查证说明书该条件。符合label的原文报 true；明确相反报 false；非静脉无需提供。 absent默认只用于评分，不代表实际命中该选项；结果须标“证据不足”，不能凭默认值宣称可用、指南推荐、入目录或已通过一致性评价等事实。",
+        "source": "material",
+        "type": "boolean",
+        "options": [],
+        "evidence": "required",
+        "missing": {
+          "action": "use_value",
+          "statuses": [
+            "absent"
+          ],
+          "value": false,
+          "basis": {
+            "author_text": "U09/U10：完整查完绑定资料仍无公开证据时，本相加子项不获加分，标“证据不足”；未查完、矛盾、不可读不能默认。"
+          }
+        }
+      },
+      {
+        "id": "iv_no_light",
+        "label": "是否无需避光输注",
+        "group": "药学特性",
+        "basis": {
+          "quote": "无需避光输注"
+        },
+        "instruction": "仅静脉适用；查证说明书该条件。符合label的原文报 true；明确相反报 false；非静脉无需提供。 absent默认只用于评分，不代表实际命中该选项；结果须标“证据不足”，不能凭默认值宣称可用、指南推荐、入目录或已通过一致性评价等事实。",
+        "source": "material",
+        "type": "boolean",
+        "options": [],
+        "evidence": "required",
+        "missing": {
+          "action": "use_value",
+          "statuses": [
+            "absent"
+          ],
+          "value": false,
+          "basis": {
+            "author_text": "U09/U10：完整查完绑定资料仍无公开证据时，本相加子项不获加分，标“证据不足”；未查完、矛盾、不可读不能默认。"
+          }
+        }
+      },
+      {
+        "id": "iv_speed",
+        "label": "是否有明确给药速度或浓度",
+        "group": "药学特性",
+        "basis": {
+          "quote": "有明确的给药速度/浓度"
+        },
+        "instruction": "仅静脉适用；查证说明书该条件。符合label的原文报 true；明确相反报 false；非静脉无需提供。 absent默认只用于评分，不代表实际命中该选项；结果须标“证据不足”，不能凭默认值宣称可用、指南推荐、入目录或已通过一致性评价等事实。",
+        "source": "material",
+        "type": "boolean",
+        "options": [],
+        "evidence": "required",
+        "missing": {
+          "action": "use_value",
+          "statuses": [
+            "absent"
+          ],
+          "value": false,
+          "basis": {
+            "author_text": "U09/U10：完整查完绑定资料仍无公开证据时，本相加子项不获加分，标“证据不足”；未查完、矛盾、不可读不能默认。"
+          }
+        }
+      },
+      {
+        "id": "storage_temperature",
+        "label": "说明书规定的贮藏温度条件",
+        "group": "药学特性",
+        "basis": {
+          "author_text": "U20：温度三档只取一项；U03：只接受表内原话。",
+          "quote": "常温贮藏；阴凉贮藏；冷藏/冷冻贮藏"
+        },
+        "instruction": "查证说明书贮藏温度原文，仅接受三个原表表述；只有温度数字但未写这些表述时不自创温度阈值，交人工。 只报唯一事实选项编号并附原文位置；表外描述、零命中或多命中不擅自归档，报 incomplete/conflict 交人工。 absent默认只用于评分，不代表实际命中该选项；结果须标“证据不足”，不能凭默认值宣称可用、指南推荐、入目录或已通过一致性评价等事实。",
+        "source": "material",
+        "type": "choice",
+        "options": [
+          {
+            "id": "room",
+            "label": "常温贮藏",
+            "value": 2
+          },
+          {
+            "id": "cool",
+            "label": "阴凉贮藏",
+            "value": 1.5
+          },
+          {
+            "id": "cold",
+            "label": "冷藏/冷冻贮藏",
+            "value": 1
+          }
+        ],
+        "evidence": "required",
+        "missing": {
+          "action": "use_value",
+          "statuses": [
+            "absent"
+          ],
+          "value": "cold",
+          "basis": {
+            "author_text": "U09/U10：完整查阅绑定资料后确认查不到，才按本组合最低有效档；标注“证据不足”。未查完、冲突、不可读不适用。"
+          }
+        }
+      },
+      {
+        "id": "storage_no_light",
+        "label": "贮藏是否无需遮光或避光",
+        "group": "药学特性",
+        "basis": {
+          "quote": "无需遮光/避光"
+        },
+        "instruction": "查证说明书是否无需遮光/避光；明确需遮光或避光报 false，明确无需报 true。 absent默认只用于评分，不代表实际命中该选项；结果须标“证据不足”，不能凭默认值宣称可用、指南推荐、入目录或已通过一致性评价等事实。",
+        "source": "material",
+        "type": "boolean",
+        "options": [],
+        "evidence": "required",
+        "missing": {
+          "action": "use_value",
+          "statuses": [
+            "absent"
+          ],
+          "value": false,
+          "basis": {
+            "author_text": "U09/U10：完整查完绑定资料仍无公开证据时，本相加子项不获加分，标“证据不足”；未查完、矛盾、不可读不能默认。"
+          }
+        }
+      },
+      {
+        "id": "shelf_life",
+        "label": "说明书标注的药品有效期月数范围",
+        "group": "药学特性",
+        "basis": {
+          "quote": "≥36个月；≥24~<36个月；≥12~<24个月；<12个月"
+        },
+        "instruction": "查证说明书药品有效期月数，按原表明确区间报告唯一编号，保留原始月数出处。 只报唯一事实选项编号并附原文位置；表外描述、零命中或多命中不擅自归档，报 incomplete/conflict 交人工。 absent默认只用于评分，不代表实际命中该选项；结果须标“证据不足”，不能凭默认值宣称可用、指南推荐、入目录或已通过一致性评价等事实。",
+        "source": "material",
+        "type": "choice",
+        "options": [
+          {
+            "id": "m36",
+            "label": "≥36个月",
+            "value": 2
+          },
+          {
+            "id": "m24",
+            "label": "≥24~<36个月",
+            "value": 1.5
+          },
+          {
+            "id": "m12",
+            "label": "≥12~<24个月",
+            "value": 1
+          },
+          {
+            "id": "lt12",
+            "label": "<12个月",
+            "value": 0.5
+          }
+        ],
+        "evidence": "required",
+        "missing": {
+          "action": "use_value",
+          "statuses": [
+            "absent"
+          ],
+          "value": "lt12",
+          "basis": {
+            "author_text": "U09/U10：完整查阅绑定资料后确认查不到，才按本组合最低有效档；标注“证据不足”。未查完、冲突、不可读不适用。"
+          }
+        }
+      },
+      {
+        "id": "same_min_cost",
+        "label": "同通用名比较范围内最低治疗费用",
+        "group": "经济性",
+        "basis": {
+          "author_text": "U04：使用者提供已核实的同口径费用；U05：异常费用交人工。U30：仅接受已核实标准单位有效数值。 input/author-answers-round2.md Q02=A：本项资料、替代药及费用围绕使用者指定的本次主要适应证，不跨适应证混用。"
+        },
+        "instruction": "使用者提供已核实的本项治疗费用，统一人民币元、日均/疗程/年中同一周期、同一适应证与可比治疗方案。不得让模型计算或猜测单价到费用的换算。最低费用不得大于对应评价药费用；无可比费用报 incomplete，即使临床无替代药也不得自动补7分。 Q02：本项必须围绕使用者在“本次评价的主要适应证”中明确填写的同一适应证；未填写或混用了不同适应证时附原因报incomplete，不得从说明书首项代选或挑最高分；不同适应证分别运行。",
+        "source": "user_field",
+        "type": "number",
+        "options": [],
+        "unit": "元/同一已核实治疗周期",
+        "domain": {
+          "min": 0,
+          "integer": false
+        },
+        "evidence": "user_value",
+        "missing": {
+          "action": "unknown",
+          "statuses": []
+        }
+      },
+      {
+        "id": "same_eval_cost",
+        "label": "同通用名比较使用的评价药品治疗费用",
+        "group": "经济性",
+        "basis": {
+          "author_text": "U04：使用者提供已核实的同口径费用；U05：异常费用交人工。U30：仅接受已核实标准单位有效数值。 input/author-answers-round2.md Q02=A：本项资料、替代药及费用围绕使用者指定的本次主要适应证，不跨适应证混用。"
+        },
+        "instruction": "使用者提供已核实的本项治疗费用，统一人民币元、日均/疗程/年中同一周期、同一适应证与可比治疗方案。不得让模型计算或猜测单价到费用的换算。最低费用不得大于对应评价药费用；无可比费用报 incomplete，即使临床无替代药也不得自动补7分。 Q02：本项必须围绕使用者在“本次评价的主要适应证”中明确填写的同一适应证；未填写或混用了不同适应证时附原因报incomplete，不得从说明书首项代选或挑最高分；不同适应证分别运行。",
+        "source": "user_field",
+        "type": "number",
+        "options": [],
+        "unit": "元/同一已核实治疗周期",
+        "domain": {
+          "min": 0,
+          "integer": false
+        },
+        "evidence": "user_value",
+        "missing": {
+          "action": "unknown",
+          "statuses": []
+        }
+      },
+      {
+        "id": "alt_min_cost",
+        "label": "主要适应证可替代药品比较范围内最低治疗费用",
+        "group": "经济性",
+        "basis": {
+          "author_text": "U04：使用者提供已核实的同口径费用；U05：异常费用交人工。U30：仅接受已核实标准单位有效数值。 input/author-answers-round2.md Q02=A：本项资料、替代药及费用围绕使用者指定的本次主要适应证，不跨适应证混用。"
+        },
+        "instruction": "使用者提供已核实的本项治疗费用，统一人民币元、日均/疗程/年中同一周期、同一适应证与可比治疗方案。不得让模型计算或猜测单价到费用的换算。最低费用不得大于对应评价药费用；无可比费用报 incomplete，即使临床无替代药也不得自动补7分。 Q02：本项必须围绕使用者在“本次评价的主要适应证”中明确填写的同一适应证；未填写或混用了不同适应证时附原因报incomplete，不得从说明书首项代选或挑最高分；不同适应证分别运行。",
+        "source": "user_field",
+        "type": "number",
+        "options": [],
+        "unit": "元/同一已核实治疗周期",
+        "domain": {
+          "min": 0,
+          "integer": false
+        },
+        "evidence": "user_value",
+        "missing": {
+          "action": "unknown",
+          "statuses": []
+        }
+      },
+      {
+        "id": "alt_eval_cost",
+        "label": "替代药比较使用的评价药品治疗费用",
+        "group": "经济性",
+        "basis": {
+          "author_text": "U04：使用者提供已核实的同口径费用；U05：异常费用交人工。U30：仅接受已核实标准单位有效数值。 input/author-answers-round2.md Q02=A：本项资料、替代药及费用围绕使用者指定的本次主要适应证，不跨适应证混用。"
+        },
+        "instruction": "使用者提供已核实的本项治疗费用，统一人民币元、日均/疗程/年中同一周期、同一适应证与可比治疗方案。不得让模型计算或猜测单价到费用的换算。最低费用不得大于对应评价药费用；无可比费用报 incomplete，即使临床无替代药也不得自动补7分。 Q02：本项必须围绕使用者在“本次评价的主要适应证”中明确填写的同一适应证；未填写或混用了不同适应证时附原因报incomplete，不得从说明书首项代选或挑最高分；不同适应证分别运行。",
+        "source": "user_field",
+        "type": "number",
+        "options": [],
+        "unit": "元/同一已核实治疗周期",
+        "domain": {
+          "min": 0,
+          "integer": false
+        },
+        "evidence": "user_value",
+        "missing": {
+          "action": "unknown",
+          "statuses": []
+        }
+      },
+      {
+        "id": "insurance",
+        "label": "评价药品医保目录类别及支付限制",
+        "group": "其他属性",
+        "basis": {
+          "quote": "国家医保甲类,没有支付限制条件；国家医保甲类,有支付限制条件；国家医保乙类,没有支付限制条件；国家医保乙类,有支付限制条件；商业健康保险创新药目录药品"
+        },
+        "instruction": "核对评价药品目录类别及支付限制；乙类有支付限制2.5照原表保留。确证不在所列目录属表外，交人工；不要用 absent 代替已确认不在目录。 只报唯一事实选项编号并附原文位置；表外描述、零命中或多命中不擅自归档，报 incomplete/conflict 交人工。 absent默认只用于评分，不代表实际命中该选项；结果须标“证据不足”，不能凭默认值宣称可用、指南推荐、入目录或已通过一致性评价等事实。",
+        "source": "material",
+        "type": "choice",
+        "options": [
+          {
+            "id": "a_free",
+            "label": "国家医保甲类,没有支付限制条件",
+            "value": 3
+          },
+          {
+            "id": "a_limit",
+            "label": "国家医保甲类,有支付限制条件",
+            "value": 2.5
+          },
+          {
+            "id": "b_free",
+            "label": "国家医保乙类,没有支付限制条件",
+            "value": 2
+          },
+          {
+            "id": "b_limit",
+            "label": "国家医保乙类,有支付限制条件",
+            "value": 2.5
+          },
+          {
+            "id": "commercial",
+            "label": "商业健康保险创新药目录药品",
+            "value": 1
+          }
+        ],
+        "evidence": "required",
+        "missing": {
+          "action": "use_value",
+          "statuses": [
+            "absent"
+          ],
+          "value": "commercial",
+          "basis": {
+            "author_text": "U09/U10：完整查阅绑定资料后确认查不到，才按本组合最低有效档；标注“证据不足”。未查完、冲突、不可读不适用。"
+          }
+        }
+      },
+      {
+        "id": "essential_list",
+        "label": "国家基本药物目录收载及△要求",
+        "group": "其他属性",
+        "basis": {
+          "quote": "国家基本药物,没有△要求；国家基本药物,有△要求"
+        },
+        "instruction": "核对国家基本药物收载及△要求；明确非基本药物不映射为任何现有选项，交人工。 只报唯一事实选项编号并附原文位置；表外描述、零命中或多命中不擅自归档，报 incomplete/conflict 交人工。 absent默认只用于评分，不代表实际命中该选项；结果须标“证据不足”，不能凭默认值宣称可用、指南推荐、入目录或已通过一致性评价等事实。",
+        "source": "material",
+        "type": "choice",
+        "options": [
+          {
+            "id": "plain",
+            "label": "国家基本药物,没有△要求",
+            "value": 1
+          },
+          {
+            "id": "triangle",
+            "label": "国家基本药物,有△要求",
+            "value": 0.5
+          }
+        ],
+        "evidence": "required",
+        "missing": {
+          "action": "use_value",
+          "statuses": [
+            "absent"
+          ],
+          "value": "triangle",
+          "basis": {
+            "author_text": "U09/U10：完整查阅绑定资料后确认查不到，才按本组合最低有效档；标注“证据不足”。未查完、冲突、不可读不适用。"
+          }
+        }
+      },
+      {
+        "id": "procurement",
+        "label": "是否为集中带量采购中选药品",
+        "group": "其他属性",
+        "basis": {
+          "author_text": "作者原话输入包括“是否集采”；U11：受影响部分交人工。"
+        },
+        "instruction": "使用者填写本企业本品规是否为集中带量采购中选药品，只接收已核实的true/false；未填写、未核实或矛盾交人工，不能由模型代填。",
+        "source": "user_field",
+        "type": "boolean",
+        "options": [],
+        "evidence": "user_value",
+        "missing": {
+          "action": "unknown",
+          "statuses": []
+        }
+      },
+      {
+        "id": "origin",
+        "label": "药品原研、参比或仿制一致性评价身份",
+        "group": "其他属性",
+        "basis": {
+          "quote": "原研药品/参比药品；通过一致性评价仿制药品"
+        },
+        "instruction": "核对本企业本剂型的原研/参比或通过一致性评价的身份；其他身份交人工。 只报唯一事实选项编号并附原文位置；表外描述、零命中或多命中不擅自归档，报 incomplete/conflict 交人工。 absent默认只用于评分，不代表实际命中该选项；结果须标“证据不足”，不能凭默认值宣称可用、指南推荐、入目录或已通过一致性评价等事实。",
+        "source": "material",
+        "type": "choice",
+        "options": [
+          {
+            "id": "original",
+            "label": "原研药品/参比药品",
+            "value": 1
+          },
+          {
+            "id": "generic",
+            "label": "通过一致性评价仿制药品",
+            "value": 0.5
+          }
+        ],
+        "evidence": "required",
+        "missing": {
+          "action": "use_value",
+          "statuses": [
+            "absent"
+          ],
+          "value": "generic",
+          "basis": {
+            "author_text": "U09/U10：完整查阅绑定资料后确认查不到，才按本组合最低有效档；标注“证据不足”。未查完、冲突、不可读不适用。"
+          }
+        }
+      },
+      {
+        "id": "company_rank",
+        "label": "生产企业是否进入原表指定任一榜单",
+        "group": "其他属性",
+        "basis": {
+          "quote": "世界销量前50的制药企业/工业和信息化部医药工业百强榜企业"
+        },
+        "instruction": "核对生产企业是否属于世界销量前50的制药企业或工业和信息化部医药工业百强榜企业，附榜单年份与位置；任一满足 true，均明确不满足 false。 absent默认只用于评分，不代表实际命中该选项；结果须标“证据不足”，不能凭默认值宣称可用、指南推荐、入目录或已通过一致性评价等事实。",
+        "source": "material",
+        "type": "boolean",
+        "options": [],
+        "evidence": "required",
+        "missing": {
+          "action": "use_value",
+          "statuses": [
+            "absent"
+          ],
+          "value": false,
+          "basis": {
+            "author_text": "U09/U10：完整查完绑定资料仍无公开证据时，本相加子项不获加分，标“证据不足”；未查完、矛盾、不可读不能默认。"
+          }
+        }
+      },
+      {
+        "id": "global_markets",
+        "label": "评价药品在中国美国欧洲日本的上市与国内外销售情况",
+        "group": "其他属性",
+        "basis": {
+          "quote": "中国、美国、欧洲、日本均已上市；国内外有销售"
+        },
+        "instruction": "核对中国、美国、欧洲、日本上市及国内外销售原文。若资料同时命中两项而不能唯一核定，按U02交人工，不能自行选较高分；选择all时必须有全部地区依据且已核定唯一选项。 只报唯一事实选项编号并附原文位置；表外描述、零命中或多命中不擅自归档，报 incomplete/conflict 交人工。 absent默认只用于评分，不代表实际命中该选项；结果须标“证据不足”，不能凭默认值宣称可用、指南推荐、入目录或已通过一致性评价等事实。",
+        "source": "material",
+        "type": "choice",
+        "options": [
+          {
+            "id": "all",
+            "label": "中国、美国、欧洲、日本均已上市",
+            "value": 1
+          },
+          {
+            "id": "sales",
+            "label": "国内外有销售",
+            "value": 0.5
+          }
+        ],
+        "evidence": "required",
+        "missing": {
+          "action": "use_value",
+          "statuses": [
+            "absent"
+          ],
+          "value": "sales",
+          "basis": {
+            "author_text": "U09/U10：完整查阅绑定资料后确认查不到，才按本组合最低有效档；标注“证据不足”。未查完、冲突、不可读不适用。"
+          }
+        }
+      }
+    ],
+    "calculations": [
+      {
+        "id": "score_indication",
+        "label": "适应证小计",
+        "group": "有效性",
+        "basis": {
+          "author_text": "input/author-answers-round2.md Q01=A：所有单药评价均计疾病严重程度，满分100，不另作97分或比例折算。",
+          "quote": "适应证(8)：疾病严重程度(3)，VEN 分析(5)"
+        },
+        "op": "sum",
+        "terms": [
+          {
+            "ref": "disease_severity.value",
+            "weight": 1
+          },
+          {
+            "ref": "ven.value",
+            "weight": 1
+          }
+        ],
+        "init": 0,
+        "max": 8
+      },
+      {
+        "id": "score_efficacy",
+        "label": "临床疗效小计",
+        "group": "有效性",
+        "basis": {
+          "author_text": "U01：三项逐项相加，标题10分作为上限。"
+        },
+        "op": "sum",
+        "terms": [
+          {
+            "ref": "efficacy_primary",
+            "weight": 5
+          },
+          {
+            "ref": "efficacy_secondary",
+            "weight": 3
+          },
+          {
+            "ref": "efficacy_data",
+            "weight": 2
+          }
+        ],
+        "init": 0,
+        "max": 10
+      },
+      {
+        "id": "score_effectiveness",
+        "label": "有效性小计",
+        "group": "有效性",
+        "basis": {
+          "author_text": "input/author-answers-round2.md Q01=A：所有单药评价均计疾病严重程度，满分100，不另作97分或比例折算。",
+          "quote": "有效性(28)"
+        },
+        "op": "sum",
+        "terms": [
+          {
+            "ref": "score_indication",
+            "weight": 1
+          },
+          {
+            "ref": "guideline.value",
+            "weight": 1
+          },
+          {
+            "ref": "score_efficacy",
+            "weight": 1
+          }
+        ],
+        "init": 0,
+        "max": 28
+      },
+      {
+        "id": "score_adverse",
+        "label": "不良反应小计",
+        "group": "安全性",
+        "op": "sum",
+        "terms": [
+          {
+            "ref": "adr_moderate.value",
+            "weight": 1
+          },
+          {
+            "ref": "adr_severe.value",
+            "weight": 1
+          }
+        ],
+        "init": 0,
+        "max": 9
+      },
+      {
+        "id": "score_population",
+        "label": "特殊人群小计",
+        "group": "安全性",
+        "op": "sum",
+        "terms": [
+          {
+            "ref": "children.value",
+            "weight": 1
+          },
+          {
+            "ref": "elderly.value",
+            "weight": 1
+          },
+          {
+            "ref": "pregnancy.value",
+            "weight": 1
+          },
+          {
+            "ref": "lactation.value",
+            "weight": 1
+          },
+          {
+            "ref": "liver.value",
+            "weight": 1
+          },
+          {
+            "ref": "kidney.value",
+            "weight": 1
+          }
+        ],
+        "init": 0,
+        "max": 13
+      },
+      {
+        "id": "score_safety_other",
+        "label": "其他安全属性小计",
+        "group": "安全性",
+        "op": "sum",
+        "terms": [
+          {
+            "ref": "no_three_toxicities",
+            "weight": 1
+          },
+          {
+            "ref": "no_special_warning",
+            "weight": 1
+          }
+        ],
+        "init": 0,
+        "max": 2
+      },
+      {
+        "id": "score_safety",
+        "label": "安全性表内暂算小计（安全事件下调待人工）",
+        "group": "安全性",
+        "basis": {
+          "author_text": "U23/U24：安全事件触发时不自动下调本数值；本数值不可作为最终安全评分。"
+        },
+        "op": "sum",
+        "terms": [
+          {
+            "ref": "score_adverse",
+            "weight": 1
+          },
+          {
+            "ref": "score_population",
+            "weight": 1
+          },
+          {
+            "ref": "interaction.value",
+            "weight": 1
+          },
+          {
+            "ref": "score_safety_other",
+            "weight": 1
+          }
+        ],
+        "init": 0,
+        "max": 27
+      },
+      {
+        "id": "score_tcm",
+        "label": "中成药三结合证据小计",
+        "group": "药学特性",
+        "basis": {
+          "author_text": "U01：三结合三项逐项相加，上限5分。"
+        },
+        "op": "sum",
+        "terms": [
+          {
+            "ref": "tcm_trial",
+            "weight": 2
+          },
+          {
+            "ref": "tcm_experience",
+            "weight": 2
+          },
+          {
+            "ref": "tcm_theory",
+            "weight": 1
+          }
+        ],
+        "init": 0,
+        "max": 5
+      },
+      {
+        "id": "score_process",
+        "label": "化药/生物制品体内过程与中成药三结合二选一",
+        "group": "药学特性",
+        "basis": {
+          "author_text": "U12及原表：按使用者类别仅取适用组合。"
+        },
+        "op": "select",
+        "mode": "disjoint",
+        "rows": [
+          {
+            "id": "score_process_r1",
+            "label": "化学药品或生物制品",
+            "when": {
+              "op": "in",
+              "left": {
+                "ref": "drug_class"
+              },
+              "right": {
+                "literal": [
+                  "chemical",
+                  "biologic"
+                ]
+              }
+            },
+            "value": {
+              "ref": "pk.value"
+            }
+          },
+          {
+            "id": "score_process_r2",
+            "label": "中成药",
+            "when": {
+              "op": "eq",
+              "left": {
+                "ref": "drug_class"
+              },
+              "right": {
+                "literal": "tcm"
+              }
+            },
+            "value": {
+              "ref": "score_tcm"
+            }
+          }
+        ]
+      },
+      {
+        "id": "score_iv_dose",
+        "label": "静脉给药剂量",
+        "group": "药学特性",
+        "op": "select",
+        "mode": "disjoint",
+        "rows": [
+          {
+            "id": "score_iv_dose_r1",
+            "label": "固定剂量",
+            "when": {
+              "op": "eq",
+              "left": {
+                "ref": "dose"
+              },
+              "right": {
+                "literal": "fixed"
+              }
+            },
+            "value": 1
+          },
+          {
+            "id": "score_iv_dose_r2",
+            "label": "使用过程中需调整用药剂量",
+            "when": {
+              "op": "eq",
+              "left": {
+                "ref": "dose"
+              },
+              "right": {
+                "literal": "adjust"
+              }
+            },
+            "value": 0.8
+          },
+          {
+            "id": "score_iv_dose_r3",
+            "label": "根据体质量或体表面积计算用药剂量",
+            "when": {
+              "op": "eq",
+              "left": {
+                "ref": "dose"
+              },
+              "right": {
+                "literal": "size"
+              }
+            },
+            "value": 0.5
+          }
+        ]
+      },
+      {
+        "id": "score_iv_light",
+        "label": "静脉避光输注分",
+        "group": "药学特性",
+        "basis": {
+          "quote": "无需避光输注1,需避光输注0.5"
+        },
+        "op": "sum",
+        "terms": [
+          {
+            "ref": "iv_no_light",
+            "weight": 0.5
+          },
+          {
+            "literal": 0.5,
+            "weight": 1
+          }
+        ],
+        "init": 0
+      },
+      {
+        "id": "score_noniv_method",
+        "label": "非静脉药剂学与使用方法小计",
+        "group": "药学特性",
+        "basis": {
+          "author_text": "U01：逐项相加，标题12分为上限。"
+        },
+        "op": "sum",
+        "terms": [
+          {
+            "ref": "composition.value",
+            "weight": 1
+          },
+          {
+            "ref": "packaging.value",
+            "weight": 1
+          },
+          {
+            "ref": "noniv_form.value",
+            "weight": 1
+          },
+          {
+            "ref": "dose.value",
+            "weight": 1
+          },
+          {
+            "ref": "frequency.value",
+            "weight": 1
+          },
+          {
+            "ref": "noniv_time.value",
+            "weight": 1
+          },
+          {
+            "ref": "noniv_convenience.value",
+            "weight": 1
+          }
+        ],
+        "init": 0,
+        "max": 12
+      },
+      {
+        "id": "score_iv_method",
+        "label": "静脉药剂学与使用方法小计",
+        "group": "药学特性",
+        "basis": {
+          "author_text": "U01：逐项相加，标题12分为上限。"
+        },
+        "op": "sum",
+        "terms": [
+          {
+            "ref": "composition.value",
+            "weight": 1
+          },
+          {
+            "ref": "packaging.value",
+            "weight": 1
+          },
+          {
+            "ref": "iv_form.value",
+            "weight": 1
+          },
+          {
+            "ref": "score_iv_dose",
+            "weight": 1
+          },
+          {
+            "ref": "frequency.value",
+            "weight": 1
+          },
+          {
+            "ref": "iv_solvent",
+            "weight": 0.5
+          },
+          {
+            "ref": "iv_dissolve",
+            "weight": 0.5
+          },
+          {
+            "ref": "iv_stability",
+            "weight": 1
+          },
+          {
+            "ref": "iv_pretreat",
+            "weight": 1
+          },
+          {
+            "ref": "iv_set",
+            "weight": 1
+          },
+          {
+            "ref": "score_iv_light",
+            "weight": 1
+          },
+          {
+            "ref": "iv_speed",
+            "weight": 1
+          }
+        ],
+        "init": 0,
+        "max": 12
+      },
+      {
+        "id": "score_method",
+        "label": "静脉/非静脉使用方法二选一",
+        "group": "药学特性",
+        "basis": {
+          "author_text": "按U12使用者注明的唯一途径选择，不相加两个分支。"
+        },
+        "op": "select",
+        "mode": "disjoint",
+        "rows": [
+          {
+            "id": "score_method_r1",
+            "label": "非静脉",
+            "when": {
+              "op": "eq",
+              "left": {
+                "ref": "route"
+              },
+              "right": {
+                "literal": "non_iv"
+              }
+            },
+            "value": {
+              "ref": "score_noniv_method"
+            }
+          },
+          {
+            "id": "score_method_r2",
+            "label": "静脉",
+            "when": {
+              "op": "eq",
+              "left": {
+                "ref": "route"
+              },
+              "right": {
+                "literal": "iv"
+              }
+            },
+            "value": {
+              "ref": "score_iv_method"
+            }
+          }
+        ]
+      },
+      {
+        "id": "score_storage",
+        "label": "贮藏条件小计",
+        "group": "药学特性",
+        "basis": {
+          "author_text": "U20：温度单选，再加无需遮光/避光1分。"
+        },
+        "op": "sum",
+        "terms": [
+          {
+            "ref": "storage_temperature.value",
+            "weight": 1
+          },
+          {
+            "ref": "storage_no_light",
+            "weight": 1
+          }
+        ],
+        "init": 0,
+        "max": 3
+      },
+      {
+        "id": "score_pharmacy",
+        "label": "药学特性小计",
+        "group": "药学特性",
+        "basis": {
+          "quote": "药学特性(27)"
+        },
+        "op": "sum",
+        "terms": [
+          {
+            "ref": "mechanism.value",
+            "weight": 1
+          },
+          {
+            "ref": "score_process",
+            "weight": 1
+          },
+          {
+            "ref": "score_method",
+            "weight": 1
+          },
+          {
+            "ref": "score_storage",
+            "weight": 1
+          },
+          {
+            "ref": "shelf_life.value",
+            "weight": 1
+          }
+        ],
+        "init": 0,
+        "max": 27
+      },
+      {
+        "id": "raw_economy_same",
+        "label": "费用原式计算值（异常时仅供追溯，不是有效分数）",
+        "group": "经济性",
+        "basis": {
+          "author_text": "U04/U05：费用由使用者核实，异常交人工；U06：计算不四舍五入。",
+          "quote": "最低治疗费用/评价药品治疗费用×3"
+        },
+        "op": "ratio",
+        "numerator": {
+          "ref": "same_min_cost"
+        },
+        "denominator": {
+          "ref": "same_eval_cost"
+        },
+        "scale": 3
+      },
+      {
+        "id": "raw_economy_alt",
+        "label": "费用原式计算值（异常时仅供追溯，不是有效分数）",
+        "group": "经济性",
+        "basis": {
+          "author_text": "U04/U05：费用由使用者核实，异常交人工；U06：计算不四舍五入。",
+          "quote": "最低治疗费用/评价药品治疗费用×7"
+        },
+        "op": "ratio",
+        "numerator": {
+          "ref": "alt_min_cost"
+        },
+        "denominator": {
+          "ref": "alt_eval_cost"
+        },
+        "scale": 7
+      },
+      {
+        "id": "score_economy",
+        "label": "经济性小计",
+        "group": "经济性",
+        "basis": {
+          "quote": "经济性(10)：同通用名(3)，主要适应证可替代药品(7)"
+        },
+        "op": "sum",
+        "terms": [
+          {
+            "ref": "score_economy_same",
+            "weight": 1
+          },
+          {
+            "ref": "score_economy_alt",
+            "weight": 1
+          }
+        ],
+        "init": 0
+      },
+      {
+        "id": "score_other",
+        "label": "其他属性小计",
+        "group": "其他属性",
+        "basis": {
+          "quote": "其他属性(8)"
+        },
+        "op": "sum",
+        "terms": [
+          {
+            "ref": "insurance.value",
+            "weight": 1
+          },
+          {
+            "ref": "essential_list.value",
+            "weight": 1
+          },
+          {
+            "ref": "procurement",
+            "weight": 1
+          },
+          {
+            "ref": "origin.value",
+            "weight": 1
+          },
+          {
+            "ref": "company_rank",
+            "weight": 1
+          },
+          {
+            "ref": "global_markets.value",
+            "weight": 1
+          }
+        ],
+        "init": 0,
+        "max": 8
+      },
+      {
+        "id": "score_total",
+        "label": "表内暂算总分（人工事项存在时不作终局）",
+        "basis": {
+          "author_text": "总分100；U06按精确值比较60/70，展示两位小数不反哺计算。U11/U14：未决事项存在时仅暂算。 input/author-answers-round2.md Q01=A：所有单药评价均计疾病严重程度，满分100，不另作97分或比例折算。"
+        },
+        "op": "sum",
+        "terms": [
+          {
+            "ref": "score_effectiveness",
+            "weight": 1
+          },
+          {
+            "ref": "score_safety",
+            "weight": 1
+          },
+          {
+            "ref": "score_pharmacy",
+            "weight": 1
+          },
+          {
+            "ref": "score_economy",
+            "weight": 1
+          },
+          {
+            "ref": "score_other",
+            "weight": 1
+          }
+        ],
+        "init": 0
+      },
+      {
+        "id": "score_economy_same",
+        "label": "有效费用比例分（费用异常则未知）",
+        "basis": {
+          "author_text": "U05/U11/U14：异常费用的受影响部分交人工；已知的其他章保留暂算。有效费用严格用原表公式，不封顶掩盖异常。"
+        },
+        "op": "select",
+        "mode": "disjoint",
+        "rows": [
+          {
+            "id": "valid_cost_same",
+            "label": "两项费用为正且最低费用不高于评价费用",
+            "when": {
+              "all": [
+                {
+                  "op": "gt",
+                  "left": {
+                    "ref": "same_min_cost"
+                  },
+                  "right": {
+                    "literal": 0
+                  }
+                },
+                {
+                  "op": "gt",
+                  "left": {
+                    "ref": "same_eval_cost"
+                  },
+                  "right": {
+                    "literal": 0
+                  }
+                },
+                {
+                  "op": "lte",
+                  "left": {
+                    "ref": "same_min_cost"
+                  },
+                  "right": {
+                    "ref": "same_eval_cost"
+                  }
+                }
+              ]
+            },
+            "value": {
+              "ref": "raw_economy_same"
+            }
+          }
+        ]
+      },
+      {
+        "id": "score_economy_alt",
+        "label": "有效费用比例分（费用异常则未知）",
+        "basis": {
+          "author_text": "U05/U11/U14：异常费用的受影响部分交人工；已知的其他章保留暂算。有效费用严格用原表公式，不封顶掩盖异常。"
+        },
+        "op": "select",
+        "mode": "disjoint",
+        "rows": [
+          {
+            "id": "valid_cost_alt",
+            "label": "两项费用为正且最低费用不高于评价费用",
+            "when": {
+              "all": [
+                {
+                  "op": "gt",
+                  "left": {
+                    "ref": "alt_min_cost"
+                  },
+                  "right": {
+                    "literal": 0
+                  }
+                },
+                {
+                  "op": "gt",
+                  "left": {
+                    "ref": "alt_eval_cost"
+                  },
+                  "right": {
+                    "literal": 0
+                  }
+                },
+                {
+                  "op": "lte",
+                  "left": {
+                    "ref": "alt_min_cost"
+                  },
+                  "right": {
+                    "ref": "alt_eval_cost"
+                  }
+                }
+              ]
+            },
+            "value": {
+              "ref": "raw_economy_alt"
+            }
+          }
+        ]
+      }
+    ],
+    "checks": [],
+    "manual": [
+      {
+        "id": "manual_indication_required",
+        "label": "本次评价的主要适应证必须由使用者明确填写",
+        "basis": {
+          "author_text": "input/author-answers-round2.md Q02=A：主要适应证由使用者明确填写；缺失、未知或多适应证未选定时不得自动作终局。"
+        },
+        "when": {
+          "not": {
+            "op": "eq",
+            "left": {
+              "ref": "primary_indication"
+            },
+            "right": {
+              "literal": true
+            }
+          }
+        },
+        "reason": "Q02：使用者未明确填写唯一的本次评价主要适应证，按必填缺失转人工；已知结果仅供暂算。"
+      },
+      {
+        "id": "manual_alternative_required",
+        "label": "临床替代药物信息必须填写",
+        "basis": {
+          "author_text": "brief：类别、途径、用途、有无替代药均由使用者注明。"
+        },
+        "when": {
+          "not": {
+            "any": [
+              {
+                "op": "eq",
+                "left": {
+                  "ref": "has_alternative"
+                },
+                "right": {
+                  "literal": true
+                }
+              },
+              {
+                "op": "eq",
+                "left": {
+                  "ref": "has_alternative"
+                },
+                "right": {
+                  "literal": false
+                }
+              }
+            ]
+          }
+        },
+        "reason": "使用者尚未明确有无临床替代治疗药物。"
+      },
+      {
+        "id": "manual_safety_event",
+        "label": "当前适用且有效的安全事件需人工下调",
+        "basis": {
+          "author_text": "U22/U23/U24：任一有效安全事件触发后，安全评分和综合等级交人工；U11/U14：保留已知结果但不作终局。 input/author-answers-round2.md Q03=A：已解除/不再适用的历史事件不触发，仅披露；有效性查不清仍人工。"
+        },
+        "when": {
+          "any": [
+            {
+              "op": "eq",
+              "left": {
+                "ref": "black_box"
+              },
+              "right": {
+                "literal": true
+              }
+            },
+            {
+              "op": "eq",
+              "left": {
+                "ref": "major_notice"
+              },
+              "right": {
+                "literal": true
+              }
+            },
+            {
+              "op": "eq",
+              "left": {
+                "ref": "withdraw_recall"
+              },
+              "right": {
+                "literal": true
+              }
+            }
+          ]
+        },
+        "reason": "Q03：对本药当前仍适用且仍有效的安全事件触发人工下调；适用性或有效性未核清也交人工。安全性分数及总分仅为表内暂算，安全下调幅度与综合等级由人决定。"
+      },
+      {
+        "id": "manual_cost_same",
+        "label": "同通用名药品费用异常，需人工核对",
+        "basis": {
+          "author_text": "U04/U05：已核实同口径费用；异常费用情形交人工。"
+        },
+        "when": {
+          "any": [
+            {
+              "op": "lte",
+              "left": {
+                "ref": "same_min_cost"
+              },
+              "right": {
+                "literal": 0
+              }
+            },
+            {
+              "op": "lte",
+              "left": {
+                "ref": "same_eval_cost"
+              },
+              "right": {
+                "literal": 0
+              }
+            },
+            {
+              "op": "gt",
+              "left": {
+                "ref": "same_min_cost"
+              },
+              "right": {
+                "ref": "same_eval_cost"
+              }
+            }
+          ]
+        },
+        "reason": "费用缺失、非正数或最低费用高于评价费用，经济性及综合结论交人工；不得用封顶掩盖费用异常。"
+      },
+      {
+        "id": "manual_cost_alt",
+        "label": "可替代药品费用异常，需人工核对",
+        "basis": {
+          "author_text": "U04/U05：已核实同口径费用；异常费用情形交人工。"
+        },
+        "when": {
+          "any": [
+            {
+              "op": "lte",
+              "left": {
+                "ref": "alt_min_cost"
+              },
+              "right": {
+                "literal": 0
+              }
+            },
+            {
+              "op": "lte",
+              "left": {
+                "ref": "alt_eval_cost"
+              },
+              "right": {
+                "literal": 0
+              }
+            },
+            {
+              "op": "gt",
+              "left": {
+                "ref": "alt_min_cost"
+              },
+              "right": {
+                "ref": "alt_eval_cost"
+              }
+            }
+          ]
+        },
+        "reason": "费用缺失、非正数或最低费用高于评价费用，经济性及综合结论交人工；不得用封顶掩盖费用异常。"
+      }
+    ],
+    "conclusion": {
+      "label": "按用途给出推荐建议（人工规则优先）",
+      "options": [
+        {
+          "id": "strong",
+          "label": "强推荐"
+        },
+        {
+          "id": "weak",
+          "label": "弱推荐"
+        },
+        {
+          "id": "not_recommend",
+          "label": "不推荐"
+        },
+        {
+          "id": "retain",
+          "label": "保留"
+        },
+        {
+          "id": "temporary",
+          "label": "暂时保留"
+        },
+        {
+          "id": "remove",
+          "label": "调出"
+        }
+      ],
+      "mode": "disjoint",
+      "rows": [
+        {
+          "id": "conclusion_intro_high",
+          "label": "新品种引进：70分及以上，强推荐",
+          "basis": {
+            "author_text": "U07：60归中段，70归高段；U08：中段有替代→不推荐/调出，无替代→弱推荐/暂时保留。"
+          },
+          "when": {
+            "all": [
+              {
+                "op": "eq",
+                "left": {
+                  "ref": "purpose"
+                },
+                "right": {
+                  "literal": "introduce"
+                }
+              },
+              {
+                "op": "gte",
+                "left": {
+                  "ref": "score_total"
+                },
+                "right": {
+                  "literal": 70
+                }
+              }
+            ]
+          },
+          "result": "strong"
+        },
+        {
+          "id": "conclusion_intro_mid_yes",
+          "label": "新品种引进：60～70分且有替代药，不推荐",
+          "basis": {
+            "author_text": "U07：60归中段，70归高段；U08：中段有替代→不推荐/调出，无替代→弱推荐/暂时保留。"
+          },
+          "when": {
+            "all": [
+              {
+                "op": "eq",
+                "left": {
+                  "ref": "purpose"
+                },
+                "right": {
+                  "literal": "introduce"
+                }
+              },
+              {
+                "all": [
+                  {
+                    "op": "gte",
+                    "left": {
+                      "ref": "score_total"
+                    },
+                    "right": {
+                      "literal": 60
+                    }
+                  },
+                  {
+                    "op": "lt",
+                    "left": {
+                      "ref": "score_total"
+                    },
+                    "right": {
+                      "literal": 70
+                    }
+                  }
+                ]
+              },
+              {
+                "op": "eq",
+                "left": {
+                  "ref": "has_alternative"
+                },
+                "right": {
+                  "literal": true
+                }
+              }
+            ]
+          },
+          "result": "not_recommend"
+        },
+        {
+          "id": "conclusion_intro_mid_no",
+          "label": "新品种引进：60～70分且无替代药，弱推荐",
+          "basis": {
+            "author_text": "U07：60归中段，70归高段；U08：中段有替代→不推荐/调出，无替代→弱推荐/暂时保留。"
+          },
+          "when": {
+            "all": [
+              {
+                "op": "eq",
+                "left": {
+                  "ref": "purpose"
+                },
+                "right": {
+                  "literal": "introduce"
+                }
+              },
+              {
+                "all": [
+                  {
+                    "op": "gte",
+                    "left": {
+                      "ref": "score_total"
+                    },
+                    "right": {
+                      "literal": 60
+                    }
+                  },
+                  {
+                    "op": "lt",
+                    "left": {
+                      "ref": "score_total"
+                    },
+                    "right": {
+                      "literal": 70
+                    }
+                  }
+                ]
+              },
+              {
+                "op": "eq",
+                "left": {
+                  "ref": "has_alternative"
+                },
+                "right": {
+                  "literal": false
+                }
+              }
+            ]
+          },
+          "result": "weak"
+        },
+        {
+          "id": "conclusion_intro_low",
+          "label": "新品种引进：不足60分，不推荐",
+          "basis": {
+            "author_text": "U07：60归中段，70归高段；U08：中段有替代→不推荐/调出，无替代→弱推荐/暂时保留。"
+          },
+          "when": {
+            "all": [
+              {
+                "op": "eq",
+                "left": {
+                  "ref": "purpose"
+                },
+                "right": {
+                  "literal": "introduce"
+                }
+              },
+              {
+                "op": "lt",
+                "left": {
+                  "ref": "score_total"
+                },
+                "right": {
+                  "literal": 60
+                }
+              }
+            ]
+          },
+          "result": "not_recommend"
+        },
+        {
+          "id": "conclusion_remove_high",
+          "label": "药品调出：70分及以上，保留",
+          "basis": {
+            "author_text": "U07：60归中段，70归高段；U08：中段有替代→不推荐/调出，无替代→弱推荐/暂时保留。"
+          },
+          "when": {
+            "all": [
+              {
+                "op": "eq",
+                "left": {
+                  "ref": "purpose"
+                },
+                "right": {
+                  "literal": "remove"
+                }
+              },
+              {
+                "op": "gte",
+                "left": {
+                  "ref": "score_total"
+                },
+                "right": {
+                  "literal": 70
+                }
+              }
+            ]
+          },
+          "result": "retain"
+        },
+        {
+          "id": "conclusion_remove_mid_yes",
+          "label": "药品调出：60～70分且有替代药，调出",
+          "basis": {
+            "author_text": "U07：60归中段，70归高段；U08：中段有替代→不推荐/调出，无替代→弱推荐/暂时保留。"
+          },
+          "when": {
+            "all": [
+              {
+                "op": "eq",
+                "left": {
+                  "ref": "purpose"
+                },
+                "right": {
+                  "literal": "remove"
+                }
+              },
+              {
+                "all": [
+                  {
+                    "op": "gte",
+                    "left": {
+                      "ref": "score_total"
+                    },
+                    "right": {
+                      "literal": 60
+                    }
+                  },
+                  {
+                    "op": "lt",
+                    "left": {
+                      "ref": "score_total"
+                    },
+                    "right": {
+                      "literal": 70
+                    }
+                  }
+                ]
+              },
+              {
+                "op": "eq",
+                "left": {
+                  "ref": "has_alternative"
+                },
+                "right": {
+                  "literal": true
+                }
+              }
+            ]
+          },
+          "result": "remove"
+        },
+        {
+          "id": "conclusion_remove_mid_no",
+          "label": "药品调出：60～70分且无替代药，暂时保留",
+          "basis": {
+            "author_text": "U07：60归中段，70归高段；U08：中段有替代→不推荐/调出，无替代→弱推荐/暂时保留。"
+          },
+          "when": {
+            "all": [
+              {
+                "op": "eq",
+                "left": {
+                  "ref": "purpose"
+                },
+                "right": {
+                  "literal": "remove"
+                }
+              },
+              {
+                "all": [
+                  {
+                    "op": "gte",
+                    "left": {
+                      "ref": "score_total"
+                    },
+                    "right": {
+                      "literal": 60
+                    }
+                  },
+                  {
+                    "op": "lt",
+                    "left": {
+                      "ref": "score_total"
+                    },
+                    "right": {
+                      "literal": 70
+                    }
+                  }
+                ]
+              },
+              {
+                "op": "eq",
+                "left": {
+                  "ref": "has_alternative"
+                },
+                "right": {
+                  "literal": false
+                }
+              }
+            ]
+          },
+          "result": "temporary"
+        },
+        {
+          "id": "conclusion_remove_low",
+          "label": "药品调出：不足60分，调出",
+          "basis": {
+            "author_text": "U07：60归中段，70归高段；U08：中段有替代→不推荐/调出，无替代→弱推荐/暂时保留。"
+          },
+          "when": {
+            "all": [
+              {
+                "op": "eq",
+                "left": {
+                  "ref": "purpose"
+                },
+                "right": {
+                  "literal": "remove"
+                }
+              },
+              {
+                "op": "lt",
+                "left": {
+                  "ref": "score_total"
+                },
+                "right": {
+                  "literal": 60
+                }
+              }
+            ]
+          },
+          "result": "remove"
+        }
+      ],
+      "unmatched": "manual"
+    }
+  },
+  "run_fields": {
+    "drug_class": "biologic",
+    "route": "non_iv",
+    "purpose": "introduce",
+    "运行输入：本次评价的主要适应证（原文见sources.quote）": true,
+    "has_alternative": true,
+    "procurement": false
+  },
+  "submitted": {
+    "disease_severity": {
+      "status": "incomplete",
+      "sources": [
+        {
+          "source_ref": "src39-e334c4330926",
+          "quote": "用于在接受中等剂量或中等剂量以上他汀类药物治疗，仍无法达到低密度脂蛋白胆固醇（LDL-C）目标的原发性高胆固醇血症……和混合型血脂异常的成人患者"
+        },
+        {
+          "source_ref": "src184-e334c4330926",
+          "quote": "限在接受中等剂量或中等剂量以上他汀类药物治疗,仍无法达到低密度脂蛋白胆固醇(LDL-C)目标的原发性高胆固醇血症(包括杂合子型家族性和非家族性高胆固醇血症)和混合型血脂异常的成人患者"
+        }
+      ]
+    },
+    "ven": {
+      "status": "incomplete",
+      "sources": [
+        {
+          "source_ref": "src39-e334c4330926",
+          "quote": "与他汀类药物、或者与他汀类药物及其他降脂疗法联合用药，用于……原发性高胆固醇血症……和混合型血脂异常的成人患者"
+        },
+        {
+          "source_ref": "src189-e334c4330926",
+          "quote": "依洛尤单抗注射液；*；限:1.降低心血管事件的风险……2.原发性高胆固醇血症(包括杂合子型家族性高胆固醇血症)和混合型血脂异常"
+        }
+      ]
+    },
+    "guideline": {
+      "status": "incomplete",
+      "sources": [
+        {
+          "source_ref": "src199-e334c4330926",
+          "quote": "指标: 指南推荐(10)；细则: ☐10 强推荐:诊疗规范、国家卫生行政部门发布共识/管理办法等、指南I级推荐(A级证据10,B级证据9,C级证据8,其他7)☐6 弱推荐(A级证据6,B级证据5,C级证据及其他4)☐3 专家共识推荐(国家级学会组织发布共识)"
+        }
+      ]
+    },
+    "efficacy_primary": {
+      "status": "value",
+      "value": true,
+      "sources": [
+        {
+          "source_ref": "src135-e334c4330926",
+          "quote": "主要研究终点为治疗 48 周 LDL-C 较基线下降百分率"
+        },
+        {
+          "source_ref": "src138-e334c4330926",
+          "quote": "与安慰剂相比，48周时接受托莱西单抗450mg Q4W和600mg Q6W治疗的患者LDL-C水平相对于基线变化率的平均治疗差异分别为-65.79%（97.5% CI: -71.02%, -60.56%），-53.55%（97.5% CI: -60.25%, -46.84%），P<0.0001"
+        }
+      ]
+    },
+    "efficacy_secondary": {
+      "status": "value",
+      "value": true,
+      "sources": [
+        {
+          "source_ref": "src140-e334c4330926",
+          "quote": "与安慰剂相比，托莱西单抗还使 Non-HDL-C、TC、ApoB 及 Lp(a) 的相对于基线变化率大幅度降低，详见表 3。"
+        },
+        {
+          "source_ref": "src146-e334c4330926",
+          "quote": "组间差；LDL-C: -65.79；Non-HDL-C: -69.95；TC: -49.25；ApoB: -63.48；Lp(a): -45.54"
+        }
+      ]
+    },
+    "efficacy_data": {
+      "status": "value",
+      "value": true,
+      "sources": [
+        {
+          "source_ref": "src41-e334c4330926",
+          "quote": "下文描述的安全性数据基于四项随机双盲安慰剂对照研究（三项 III 期关键注册研究，一项 II 期研究)，共 1091 例原发性高胆固醇血症患者接受了托莱西单抗治疗"
+        },
+        {
+          "source_ref": "src138-e334c4330926",
+          "quote": "第48周时，托莱西单抗450mg Q4W组和600mg Q6W组LDL-C相较于基线下降50%及以上的患者比例分别为84.9%和64.8%"
+        }
+      ]
+    },
+    "adr_moderate": {
+      "status": "incomplete",
+      "sources": [
+        {
+          "source_ref": "src46-e334c4330926",
+          "quote": "合并术语: 上呼吸道感染；托莱西单抗(N=411): 46 (11.2%)；安慰剂(N=203): 21 (10.3%)"
+        },
+        {
+          "source_ref": "src48-e334c4330926",
+          "quote": "合并术语: 注射部位反应*；托莱西单抗(N=411): 30 (7.3%)；安慰剂(N=203): 5 (2.5%)"
+        },
+        {
+          "source_ref": "src73-e334c4330926",
+          "quote": "分别有 5.7% 的托莱西单抗治疗的患者以及 1.9% 的安慰剂治疗的患者发生了注射部位反应……托莱西单抗组多数注射部位反应为轻度，持续时间短暂，无重度注射部位反应发生。"
+        }
+      ]
+    },
+    "adr_severe": {
+      "status": "no_data",
+      "sources": [
+        {
+          "source_ref": "src73-e334c4330926",
+          "quote": "托莱西单抗组多数注射部位反应为轻度，持续时间短暂，无重度注射部位反应发生。"
+        },
+        {
+          "source_ref": "src77-e334c4330926",
+          "quote": "均为轻中度，持续时间短暂，无横纹肌溶解发生。"
+        }
+      ]
+    },
+    "children": {
+      "status": "absent",
+      "sources": [
+        {
+          "source_ref": "src24-e334c4330926",
+          "quote": "尚无 18 岁以下儿童及青少年中的安全性和有效性数据。"
+        },
+        {
+          "source_ref": "src32-e334c4330926",
+          "quote": "尚未确定托莱西单抗在儿童患者中的安全性和疗效。"
+        },
+        {
+          "source_ref": "src125-e334c4330926",
+          "quote": "托莱西单抗尚无独立的儿童与青少年人群的临床试验数据。"
+        }
+      ]
+    },
+    "elderly": {
+      "status": "value",
+      "value": "allowed",
+      "sources": [
+        {
+          "source_ref": "src94-e334c4330926",
+          "quote": "在整体安全性和疗效方面，未在年龄≥65岁和< 65岁的患者中发现显著差异。因此无需对老年患者进行剂量调整。"
+        },
+        {
+          "source_ref": "src26-e334c4330926",
+          "quote": "在老年（≥65岁）与年轻（＜65岁）患者中的安全性和疗效数据未显示出明显差异，如需使用，无需调整剂量。"
+        }
+      ]
+    },
+    "pregnancy": {
+      "status": "incomplete",
+      "sources": [
+        {
+          "source_ref": "src86-e334c4330926",
+          "quote": "不建议在妊娠期间使用本品，除非妇女的临床状况需要使用托莱西单抗进行治疗。"
+        },
+        {
+          "source_ref": "src88-e334c4330926",
+          "quote": "他汀类药物禁用于妊娠妇女。请参见各自的现行处方信息。"
+        }
+      ]
+    },
+    "lactation": {
+      "status": "incomplete",
+      "sources": [
+        {
+          "source_ref": "src90-e334c4330926",
+          "quote": "不建议哺乳期妇女在此期间使用本品。……由于托莱西单抗对母乳喂养婴儿的影响未知，因此在此期间，应考虑停止哺乳或停用本品。"
+        },
+        {
+          "source_ref": "src92-e334c4330926",
+          "quote": "他汀类药物禁用于哺乳期妇女。请参见各自的现行处方信息。"
+        }
+      ]
+    },
+    "liver": {
+      "status": "value",
+      "value": "moderate",
+      "sources": [
+        {
+          "source_ref": "src28-e334c4330926",
+          "quote": "轻度或中度肝功能不全患者无需进行剂量调整。尚无在重度肝功能不全患者中的数据。"
+        }
+      ]
+    },
+    "kidney": {
+      "status": "value",
+      "value": "moderate",
+      "sources": [
+        {
+          "source_ref": "src30-e334c4330926",
+          "quote": "轻度或中度肾功能不全患者无需进行剂量调整。尚无在重度肾功能不全患者中的数据。"
+        }
+      ]
+    },
+    "interaction": {
+      "status": "value",
+      "value": "none",
+      "sources": [
+        {
+          "source_ref": "src36-e334c4330926",
+          "quote": "尚未开展正式的药物相互作用研究。"
+        },
+        {
+          "source_ref": "src37-e334c4330926",
+          "quote": "基于群体药代动力学分析，他汀类药物、依折麦布可能对本品药代动力学无显著影响。"
+        }
+      ]
+    },
+    "no_three_toxicities": {
+      "status": "incomplete",
+      "sources": [
+        {
+          "source_ref": "src101-e334c4330926",
+          "quote": "未见外观、内脏致畸性。大鼠胚胎-胎仔发育的 NOAEL 为 100mg/kg"
+        },
+        {
+          "source_ref": "src100-e334c4330926",
+          "quote": "试验期间未见对雌雄大鼠生育力及早期胚胎发育的影响，NOAEL 为 300mg/kg"
+        },
+        {
+          "source_ref": "src104-e334c4330926",
+          "quote": "致癌性: 托莱西单抗尚未进行致癌性试验。托莱西单抗的重复给药毒性试验未见肿瘤发生或组织增生等癌前病变相关证据"
+        }
+      ]
+    },
+    "no_special_warning": {
+      "status": "incomplete",
+      "sources": [
+        {
+          "source_ref": "src109-e334c4330926",
+          "quote": "在接受托莱西单抗治疗的患者中已报道了过敏反应（例如皮疹、荨麻疹）。如果发生严重过敏反应的体征或症状，须终止托莱西单抗的治疗"
+        },
+        {
+          "source_ref": "src86-e334c4330926",
+          "quote": "不建议在妊娠期间使用本品，除非妇女的临床状况需要使用托莱西单抗进行治疗。"
+        }
+      ]
+    },
+    "black_box": {
+      "status": "incomplete",
+      "sources": []
+    },
+    "major_notice": {
+      "status": "incomplete",
+      "sources": []
+    },
+    "withdraw_recall": {
+      "status": "incomplete",
+      "sources": []
+    },
+    "mechanism": {
+      "status": "value",
+      "value": "clear",
+      "sources": [
+        {
+          "source_ref": "src97-e334c4330926",
+          "quote": "托莱西单抗是一种针对人前蛋白转化酶枯草溶菌素9（PCSK9）的全人源IgG2型单克隆抗体。托莱西单抗与PCSK9结合，抑制循环中的PCSK9与低密度脂蛋白受体（LDLR）的结合，从而阻止PCSK9介导的LDLR降解……从而降低低密度脂蛋白胆固醇（LDL-C）水平。"
+        }
+      ]
+    },
+    "pk": {
+      "status": "value",
+      "value": "complete",
+      "sources": [
+        {
+          "source_ref": "src118-e334c4330926",
+          "quote": "首次皮下注射 150mg、450mg 和 600mg 托莱西单抗后，中位达峰时间约为 4.7~7.5 天，绝对生物利用度为 58%。"
+        },
+        {
+          "source_ref": "src120-e334c4330926",
+          "quote": "稳态分布容积（V_{ss}）几何均值（几何变异系数）为 5.7（21.1%）L。"
+        },
+        {
+          "source_ref": "src122-e334c4330926",
+          "quote": "清除率（CL）几何均值（几何变异系数）为 0.162（30.4%）L/天，消除半衰期（t_{1/2}）几何均值（几何变异系数）为 26.1（24.5%）天。"
+        }
+      ]
+    },
+    "composition": {
+      "status": "incomplete",
+      "sources": [
+        {
+          "source_ref": "src34-e334c4330926",
+          "quote": "已知对托莱西单抗活性成份或其中的任何辅料成份过敏。"
+        }
+      ]
+    },
+    "packaging": {
+      "status": "incomplete",
+      "sources": [
+        {
+          "source_ref": "src106-e334c4330926",
+          "quote": "150 mg（1ml）/支（预充式自动注射笔）"
+        },
+        {
+          "source_ref": "src181-e334c4330926",
+          "quote": "本品为预充式自动注射笔包装。分为 1 支/盒；3 支/盒；4 支/盒。"
+        },
+        {
+          "source_ref": "src15-e334c4330926",
+          "quote": "本品的推荐剂量为 150 mg，每 2 周一次；450 mg，每 4 周一次；或 600 mg，每 6 周一次。"
+        }
+      ]
+    },
+    "noniv_form": {
+      "status": "value",
+      "value": "injection",
+      "sources": [
+        {
+          "source_ref": "src3-e334c4330926",
+          "quote": "采用一次性预充式自动注射笔，在腹部进行皮下注射。"
+        }
+      ]
+    },
+    "dose": {
+      "status": "value",
+      "value": "fixed",
+      "sources": [
+        {
+          "source_ref": "src15-e334c4330926",
+          "quote": "本品的推荐剂量为 150 mg，每 2 周一次；450 mg，每 4 周一次；或 600 mg，每 6 周一次。"
+        },
+        {
+          "source_ref": "src26-e334c4330926",
+          "quote": "如需使用，无需调整剂量。"
+        }
+      ]
+    },
+    "frequency": {
+      "status": "incomplete",
+      "sources": [
+        {
+          "source_ref": "src15-e334c4330926",
+          "quote": "本品的推荐剂量为 150 mg，每 2 周一次；450 mg，每 4 周一次；或 600 mg，每 6 周一次。"
+        }
+      ]
+    },
+    "noniv_time": {
+      "status": "incomplete",
+      "sources": [
+        {
+          "source_ref": "src15-e334c4330926",
+          "quote": "本品的推荐剂量为 150 mg，每 2 周一次；450 mg，每 4 周一次；或 600 mg，每 6 周一次。"
+        }
+      ]
+    },
+    "noniv_convenience": {
+      "status": "value",
+      "value": "trained",
+      "sources": [
+        {
+          "source_ref": "src8-e334c4330926",
+          "quote": "使用前，根据使用说明，向患者和/或护理人员提供有关如何准备和注射本品的适当培训，包括无菌技术。告知患者和/或护理人员每次使用本品均应阅读并遵守使用说明。"
+        },
+        {
+          "source_ref": "src3-e334c4330926",
+          "quote": "采用一次性预充式自动注射笔，在腹部进行皮下注射。"
+        }
+      ]
+    },
+    "storage_temperature": {
+      "status": "value",
+      "value": "cold",
+      "sources": [
+        {
+          "source_ref": "src178-e334c4330926",
+          "quote": "于 2~8℃避光保存和运输。请勿冷冻，请勿振摇。"
+        }
+      ]
+    },
+    "storage_no_light": {
+      "status": "value",
+      "value": false,
+      "sources": [
+        {
+          "source_ref": "src178-e334c4330926",
+          "quote": "于 2~8℃避光保存和运输。请勿冷冻，请勿振摇。"
+        },
+        {
+          "source_ref": "src179-e334c4330926",
+          "quote": "可以在原包装中室温 (20℃-25℃) 条件下储存 30 天,且不可再返回冷藏储存 (2~8℃), 需避光。"
+        }
+      ]
+    },
+    "shelf_life": {
+      "status": "value",
+      "value": "m12",
+      "sources": [
+        {
+          "source_ref": "src183-e334c4330926",
+          "quote": "12 个月。"
+        }
+      ]
+    },
+    "insurance": {
+      "status": "value",
+      "value": "b_limit",
+      "sources": [
+        {
+          "source_ref": "src184-e334c4330926",
+          "quote": "乙乙；8788；托莱西单抗注射液英克司兰钠注射液；**；限在接受中等剂量或中等剂量以上他汀类药物治疗,仍无法达到低密度脂蛋白胆固醇(LDL-C)目标的原发性高胆固醇血症(包括杂合子型家族性和非家族性高胆固醇血症)和混合型血脂异常的成人患者。"
+        }
+      ]
+    },
+    "essential_list": {
+      "status": "incomplete",
+      "sources": [
+        {
+          "source_ref": "src196-e334c4330926",
+          "quote": "(六)调脂及抗动脉粥样硬化药"
+        },
+        {
+          "source_ref": "src202-e334c4330926",
+          "quote": "200；辛伐他汀Simvastatin；片剂:10mg、20mg"
+        },
+        {
+          "source_ref": "src206-e334c4330926",
+          "quote": "204；依折麦布Ezetimibe；片剂:10mg"
+        }
+      ]
+    },
+    "origin": {
+      "status": "incomplete",
+      "sources": [
+        {
+          "source_ref": "src97-e334c4330926",
+          "quote": "托莱西单抗是一种针对人前蛋白转化酶枯草溶菌素9（PCSK9）的全人源IgG2型单克隆抗体。"
+        }
+      ]
+    },
+    "company_rank": {
+      "status": "incomplete",
+      "sources": []
+    },
+    "global_markets": {
+      "status": "incomplete",
+      "sources": [
+        {
+          "source_ref": "src184-e334c4330926",
+          "quote": "乙乙；8788；托莱西单抗注射液英克司兰钠注射液；**；限在接受中等剂量或中等剂量以上他汀类药物治疗……2025年1月1日至2026年12月31日"
+        }
+      ]
+    }
+  },
+  "materials": {
+    "src39-e334c4330926": [
+      {
+        "start": 0,
+        "end": 173,
+        "excerpt": "在控制饮食的基础上，与他汀类药物、或者与他汀类药物及其他降脂疗法联合用药，用于在接受中等剂量或中等剂量以上他汀类药物治疗，仍无法达到低密度脂蛋白胆固醇（LDL-C）目标的原发性高胆固醇血症（包括杂合子型家族性和非家族性高胆固醇血症）和混合型血脂异常的成人患者，以降低低密度脂蛋白胆固醇（LDL-C）、总胆固醇（TC）、载脂蛋白B（ApoB）水平。",
+        "document_name": "托莱西单抗注射液-信达生物制药（苏州）有限公司-150mg.pdf",
+        "page_no": 2,
+        "channel": "confirmed_label"
+      }
+    ],
+    "src184-e334c4330926": [
+      {
+        "start": 0,
+        "end": 265,
+        "excerpt": "表格行：乙乙；8788；托莱西单抗注射液英克司兰钠注射液；**；限在接受中等剂量或中等剂量以上他汀类药物治疗,仍无法达到低密度脂蛋白胆固醇(LDL-C)目标的原发性高胆固醇血症(包括杂合子型家族性和非家族性高胆固醇血症)和混合型血脂异常的成人患者。限成人原发性高胆固醇血症(杂合子型家族性和非家族性)或混合型血脂异常患者以下情况方予支付:1.接受最大耐受剂量的他汀类药物治疗仍无法达到LDL-C目标的患者;2.他汀类药物不耐受或禁忌使用的患者。；2025年1月1日至2026年12月31日2026年1月1日至2027年12月31日",
+        "document_name": "医保目录2025.pdf",
+        "page_no": 134,
+        "channel": "search_skill_kb"
+      }
+    ],
+    "src189-e334c4330926": [
+      {
+        "start": 0,
+        "end": 359,
+        "excerpt": "表格行：乙；86；依洛尤单抗注射液；*；限:1.降低心血管事件的风险:在已有动脉粥样硬化性心血管疾病的成人患者中,降低心肌梗死、卒中以及冠脉血运重建的风险。通过:与最大耐受剂量的他汀类药物联合用药,伴随或不伴随其他降脂疗法,或者在他汀类药物不耐受或禁忌使用的患者中,单独用药或与其他降脂疗法联合用药;2.原发性高胆固醇血症(包括杂合子型家族性高胆固醇血症)和混合型血脂异常:可作为饮食的辅助疗法,用于成人原发性高胆固醇血症(杂合子家族性和非家族性)或混合型血脂异常患者的治疗,以降低低密度脂蛋白胆固醇(LDL-C)水平:在接受最大耐受剂量的他汀类药物治疗仍无法达到LDL-C目标的患者中,与他汀类药物、或者与他汀类药物及其他降脂疗法联合用药,或者在他汀类药物不耐受或禁忌使用的患者中,单独用药或与其他降脂疗法联合用药;",
+        "document_name": "医保目录2025.pdf",
+        "page_no": 134,
+        "channel": "search_skill_kb"
+      }
+    ],
+    "src199-e334c4330926": [
+      {
+        "start": 0,
+        "end": 256,
+        "excerpt": "表题：表 1 医疗机构药品评价与遴选量化记录Tab.1 Quantitative record form for drug evaluation and selection in medical institutions\n表格行：指标: 指南推荐(10)；细则: ☐10 强推荐:诊疗规范、国家卫生行政部门发布共识/管理办法等、指南I级推荐(A级证据10,B级证据9,C级证据8,其他7)☐6 弱推荐(A级证据6,B级证据5,C级证据及其他4)☐3 专家共识推荐(国家级学会组织发布共识)；维度: 有效性(28)",
+        "document_name": "中国医疗机构药品评价与遴选快速指南(第三版)_赵志刚.pdf",
+        "page_no": 5,
+        "channel": "search_skill_kb"
+      }
+    ],
+    "src135-e334c4330926": [
+      {
+        "start": 0,
+        "end": 484,
+        "excerpt": "CREDIT-1 是一项评估中国非家族性高胆固醇血症(高胆固醇血症合并高危/极高危心血管风险)患者应用托莱西单抗疗效和安全性的随机、双盲、安慰剂对照的长期临床研究。CREDIT-1 研究分为 Part1 和 Part2 两个部分。Part2 为该研究的主要部分：患者除了稳定服用当前的降脂药物外，还接受了托莱西单抗 450 mg Q4W 或 600 mg Q6W 或安慰剂，连续治疗 48 周，主要研究终点为治疗 48 周 LDL-C 较基线下降百分率。Part2 部分共入组 618 例患者（托莱西单抗组和安慰剂组各 414 例和 204 例患者）。托莱西单抗组中，中位年龄为 58.0 岁，男性患者占比为 66.4%，年龄≥65 岁患者占比为 24.9%，平均 BMI 分别为 26.36 kg/m²，平均基线 LDL-C 水平为 2.77 mmol/L，9.4% 的患者合并使用依折麦布，73.4% 的患者患有高血压，60.1% 的患者患有混合型血脂异常，58.0% 的患者患有心血管疾病，38.4% 的患者患有 2 型糖尿病，21.7% 的患者患有脑血管疾病。",
+        "document_name": "托莱西单抗注射液-信达生物制药（苏州）有限公司-150mg.pdf",
+        "page_no": 9,
+        "channel": "confirmed_label"
+      }
+    ],
+    "src138-e334c4330926": [
+      {
+        "start": 0,
+        "end": 418,
+        "excerpt": "与安慰剂相比，48周时接受托莱西单抗450mg Q4W和600mg Q6W治疗的患者LDL-C水平相对于基线变化率的平均治疗差异分别为-65.79%（97.5% CI: -71.02%, -60.56%），-53.55%（97.5% CI: -60.25%, -46.84%），P<0.0001。详细结果见表3和图1。第48周时，托莱西单抗450mg Q4W组和600mg Q6W组LDL-C相较于基线下降50%及以上的患者比例分别为84.9%和64.8%，相应的安慰剂组的比例分别为0和1.4%；托莱西单抗450mg Q4W组和600mg Q6W组LDL-C水平<1.4mmol/L的患者比例分别为80.7%和63.6%，相应的安慰剂组的比例分别为0和2.2%；托莱西单抗450mg Q4W组和600mg Q6W组LDL-C水平<1.8mmol/L的患者比例分别为90.9%和76.6%，相应的安慰剂组的比例分别为5.2%和8.8%；",
+        "document_name": "托莱西单抗注射液-信达生物制药（苏州）有限公司-150mg.pdf",
+        "page_no": 10,
+        "channel": "confirmed_label"
+      }
+    ],
+    "src140-e334c4330926": [
+      {
+        "start": 0,
+        "end": 62,
+        "excerpt": "与安慰剂相比，托莱西单抗还使 Non-HDL-C、TC、ApoB 及 Lp(a) 的相对于基线变化率大幅度降低，详见表 3。",
+        "document_name": "托莱西单抗注射液-信达生物制药（苏州）有限公司-150mg.pdf",
+        "page_no": 10,
+        "channel": "confirmed_label"
+      }
+    ],
+    "src146-e334c4330926": [
+      {
+        "start": 0,
+        "end": 137,
+        "excerpt": "表题：表 3. 非家族性高胆固醇血症患者接受本品或安慰剂 48 周治疗后的各指标变化（较基线的平均变化率%）\n表格行：治疗组: 组间差；LDL-C: -65.79；Non-HDL-C: -69.95；TC: -49.25；ApoB: -63.48；Lp(a): -45.54",
+        "document_name": "托莱西单抗注射液-信达生物制药（苏州）有限公司-150mg.pdf",
+        "page_no": 11,
+        "channel": "confirmed_label"
+      }
+    ],
+    "src41-e334c4330926": [
+      {
+        "start": 0,
+        "end": 262,
+        "excerpt": "下文描述的安全性数据基于四项随机双盲安慰剂对照研究（三项 III 期关键注册研究，一项 II 期研究)，共 1091 例原发性高胆固醇血症患者接受了托莱西单抗治疗，包括 773 例患者暴露了 6 个月以及 316 例患者暴露了 1 年（中位持续治疗时间为 35.6 周），其中 93.5% 的患者合并高危或极高危心血管风险，59.4% 的患者为混合型血脂异常。人群平均年龄为 56.3 岁（范围：21-76 岁），22.8% 的患者年龄\\geqslant65 岁，36.0% 为女性，所有患者均为中国人，96.7% 为汉族。",
+        "document_name": "托莱西单抗注射液-信达生物制药（苏州）有限公司-150mg.pdf",
+        "page_no": 3,
+        "channel": "confirmed_label"
+      }
+    ],
+    "src46-e334c4330926": [
+      {
+        "start": 0,
+        "end": 110,
+        "excerpt": "表题：表 1.48 周的对照研究中，托莱西单抗组发生率≥2%，且频率高于安慰剂组的不良反应\n表格行：合并术语: 上呼吸道感染；托莱西单抗(N=411): 46 (11.2%)；安慰剂(N=203): 21 (10.3%)",
+        "document_name": "托莱西单抗注射液-信达生物制药（苏州）有限公司-150mg.pdf",
+        "page_no": 4,
+        "channel": "confirmed_label"
+      }
+    ],
+    "src48-e334c4330926": [
+      {
+        "start": 0,
+        "end": 108,
+        "excerpt": "表题：表 1.48 周的对照研究中，托莱西单抗组发生率≥2%，且频率高于安慰剂组的不良反应\n表格行：合并术语: 注射部位反应*；托莱西单抗(N=411): 30 (7.3%)；安慰剂(N=203): 5 (2.5%)",
+        "document_name": "托莱西单抗注射液-信达生物制药（苏州）有限公司-150mg.pdf",
+        "page_no": 4,
+        "channel": "confirmed_label"
+      }
+    ],
+    "src73-e334c4330926": [
+      {
+        "start": 0,
+        "end": 145,
+        "excerpt": "分别有 5.7% 的托莱西单抗治疗的患者以及 1.9% 的安慰剂治疗的患者发生了注射部位反应，常见的注射部位反应为注射部位出血（托莱西单抗和安慰剂分别为 1.7% 和 0.7%）和注射部位红斑（1.0% 和 0%）。托莱西单抗组多数注射部位反应为轻度，持续时间短暂，无重度注射部位反应发生。",
+        "document_name": "托莱西单抗注射液-信达生物制药（苏州）有限公司-150mg.pdf",
+        "page_no": 5,
+        "channel": "confirmed_label"
+      }
+    ],
+    "src24-e334c4330926": [
+      {
+        "start": 0,
+        "end": 27,
+        "excerpt": "尚无 18 岁以下儿童及青少年中的安全性和有效性数据。",
+        "document_name": "托莱西单抗注射液-信达生物制药（苏州）有限公司-150mg.pdf",
+        "page_no": 3,
+        "channel": "confirmed_label"
+      }
+    ],
+    "src32-e334c4330926": [
+      {
+        "start": 0,
+        "end": 23,
+        "excerpt": "尚未确定托莱西单抗在儿童患者中的安全性和疗效。",
+        "document_name": "托莱西单抗注射液-信达生物制药（苏州）有限公司-150mg.pdf",
+        "page_no": 7,
+        "channel": "confirmed_label"
+      }
+    ],
+    "src125-e334c4330926": [
+      {
+        "start": 0,
+        "end": 26,
+        "excerpt": "托莱西单抗尚无独立的儿童与青少年人群的临床试验数据。",
+        "document_name": "托莱西单抗注射液-信达生物制药（苏州）有限公司-150mg.pdf",
+        "page_no": 9,
+        "channel": "confirmed_label"
+      }
+    ],
+    "src26-e334c4330926": [
+      {
+        "start": 0,
+        "end": 51,
+        "excerpt": "在老年（≥65岁）与年轻（＜65岁）患者中的安全性和疗效数据未显示出明显差异，如需使用，无需调整剂量。",
+        "document_name": "托莱西单抗注射液-信达生物制药（苏州）有限公司-150mg.pdf",
+        "page_no": 3,
+        "channel": "confirmed_label"
+      }
+    ],
+    "src86-e334c4330926": [
+      {
+        "start": 0,
+        "end": 403,
+        "excerpt": "尚无妊娠女性使用本品的数据。托莱西单抗是一种重组 IgG2 抗体，因此预期可透过胎盘屏障。托莱西单抗在 SD 大鼠胚胎-胎仔发育毒性研究中，300 mg/kg 下托莱西单抗对怀孕母体未见明显不良反应，但该剂量下托莱西单抗对胎仔骨骼发育具有轻微的延迟作用，其暴露水平相当于人体 600mg 每 6 周一次的 21 倍；而在新西兰白兔胚胎-胎仔发育毒性研究中，120 mg/kg 下的托莱西单抗对怀孕母体及胚胎-胎仔发育未见明显不良反应，其暴露水平相当于人体 600mg 每 6 周一次的 24 倍；在 SD 大鼠围产期毒性研究中，100 mg/kg 下的托莱西单抗对 F0 代雌鼠分娩、哺乳，F1 代仔鼠生长发育、神经行为发育及生殖能力和 F2 代仔鼠存活未见明显不良反应，其暴露水平相当于人体 600mg 每 6 周一次的 89 倍。不建议在妊娠期间使用本品，除非妇女的临床状况需要使用托莱西单抗进行治疗。",
+        "document_name": "托莱西单抗注射液-信达生物制药（苏州）有限公司-150mg.pdf",
+        "page_no": 7,
+        "channel": "confirmed_label"
+      }
+    ],
+    "src88-e334c4330926": [
+      {
+        "start": 0,
+        "end": 26,
+        "excerpt": "他汀类药物禁用于妊娠妇女。请参见各自的现行处方信息。",
+        "document_name": "托莱西单抗注射液-信达生物制药（苏州）有限公司-150mg.pdf",
+        "page_no": 7,
+        "channel": "confirmed_label"
+      }
+    ],
+    "src90-e334c4330926": [
+      {
+        "start": 0,
+        "end": 188,
+        "excerpt": "尚不清楚托莱西单抗是否经人乳分泌。人免疫球蛋白G（IgG）经人乳分泌，特别是初乳；不建议哺乳期妇女在此期间使用本品。在哺乳的其余期间，预计暴露量较低。在SD大鼠围产期毒性研究中，在哺乳期第14天给药后24h左右，母鼠乳汁中可检出一定水平的托莱西单抗，提示药物在母鼠体内可以进入乳汁并通过乳汁排泄。由于托莱西单抗对母乳喂养婴儿的影响未知，因此在此期间，应考虑停止哺乳或停用本品。",
+        "document_name": "托莱西单抗注射液-信达生物制药（苏州）有限公司-150mg.pdf",
+        "page_no": 7,
+        "channel": "confirmed_label"
+      }
+    ],
+    "src92-e334c4330926": [
+      {
+        "start": 0,
+        "end": 27,
+        "excerpt": "他汀类药物禁用于哺乳期妇女。请参见各自的现行处方信息。",
+        "document_name": "托莱西单抗注射液-信达生物制药（苏州）有限公司-150mg.pdf",
+        "page_no": 7,
+        "channel": "confirmed_label"
+      }
+    ],
+    "src28-e334c4330926": [
+      {
+        "start": 0,
+        "end": 38,
+        "excerpt": "轻度或中度肝功能不全患者无需进行剂量调整。尚无在重度肝功能不全患者中的数据。",
+        "document_name": "托莱西单抗注射液-信达生物制药（苏州）有限公司-150mg.pdf",
+        "page_no": 3,
+        "channel": "confirmed_label"
+      }
+    ],
+    "src30-e334c4330926": [
+      {
+        "start": 0,
+        "end": 38,
+        "excerpt": "轻度或中度肾功能不全患者无需进行剂量调整。尚无在重度肾功能不全患者中的数据。",
+        "document_name": "托莱西单抗注射液-信达生物制药（苏州）有限公司-150mg.pdf",
+        "page_no": 3,
+        "channel": "confirmed_label"
+      }
+    ],
+    "src36-e334c4330926": [
+      {
+        "start": 0,
+        "end": 16,
+        "excerpt": "尚未开展正式的药物相互作用研究。",
+        "document_name": "托莱西单抗注射液-信达生物制药（苏州）有限公司-150mg.pdf",
+        "page_no": 7,
+        "channel": "confirmed_label"
+      }
+    ],
+    "src37-e334c4330926": [
+      {
+        "start": 0,
+        "end": 38,
+        "excerpt": "基于群体药代动力学分析，他汀类药物、依折麦布可能对本品药代动力学无显著影响。",
+        "document_name": "托莱西单抗注射液-信达生物制药（苏州）有限公司-150mg.pdf",
+        "page_no": 8,
+        "channel": "confirmed_label"
+      }
+    ],
+    "src101-e334c4330926": [
+      {
+        "start": 0,
+        "end": 200,
+        "excerpt": "妊娠大鼠于器官发生期皮下注射托莱西单抗 30、100、300mg/kg，GD20 剖检。300mg/kg 剂量可观察到胎仔骨骼发育延迟，表现为胎仔远端指骨和远端趾骨的骨化点数降低。未见外观、内脏致畸性。大鼠胚胎-胎仔发育的 NOAEL 为 100mg/kg，按 AUC 计算，相当于人推荐剂量时最高暴露量（按照 600 mg Q6W 的 AUC 计算，为 45200μg*hr/mL）的 1.7 倍。",
+        "document_name": "托莱西单抗注射液-信达生物制药（苏州）有限公司-150mg.pdf",
+        "page_no": 14,
+        "channel": "confirmed_label"
+      }
+    ],
+    "src100-e334c4330926": [
+      {
+        "start": 0,
+        "end": 225,
+        "excerpt": "大鼠每周 1 次皮下注射托莱西单抗 30、100、300mg/kg，雄鼠自交配前 4 周开始给药，雌鼠自交配前 2 周开始给药直至妊娠第 7 天（GD7），GD15 天剖检。300mg/kg 剂量可观察到雌鼠 GD4~GD7 食量降低、体重增长缓慢。试验期间未见对雌雄大鼠生育力及早期胚胎发育的影响，NOAEL 为 300mg/kg，按照体表面积折算，相当于人最大推荐剂量（按照 450 mg Q4W 计算，为 112.5mg/周）的 25.8 倍。",
+        "document_name": "托莱西单抗注射液-信达生物制药（苏州）有限公司-150mg.pdf",
+        "page_no": 14,
+        "channel": "confirmed_label"
+      }
+    ],
+    "src104-e334c4330926": [
+      {
+        "start": 0,
+        "end": 68,
+        "excerpt": "致癌性: 托莱西单抗尚未进行致癌性试验。托莱西单抗的重复给药毒性试验未见肿瘤发生或组织增生等癌前病变相关证据，未见对免疫系统的明显影响。",
+        "document_name": "托莱西单抗注射液-信达生物制药（苏州）有限公司-150mg.pdf",
+        "page_no": 15,
+        "channel": "confirmed_label"
+      }
+    ],
+    "src109-e334c4330926": [
+      {
+        "start": 0,
+        "end": 91,
+        "excerpt": "在接受托莱西单抗治疗的患者中已报道了过敏反应（例如皮疹、荨麻疹）。如果发生严重过敏反应的体征或症状，须终止托莱西单抗的治疗，根据标准治疗方案进行治疗，并进行监测，直至症状和体征缓解。",
+        "document_name": "托莱西单抗注射液-信达生物制药（苏州）有限公司-150mg.pdf",
+        "page_no": 6,
+        "channel": "confirmed_label"
+      }
+    ],
+    "src97-e334c4330926": [
+      {
+        "start": 0,
+        "end": 197,
+        "excerpt": "托莱西单抗是一种针对人前蛋白转化酶枯草溶菌素9（PCSK9）的全人源IgG2型单克隆抗体。托莱西单抗与PCSK9结合，抑制循环中的PCSK9与低密度脂蛋白受体（LDLR）的结合，从而阻止PCSK9介导的LDLR降解，使得LDLR可重新循环至肝细胞表面。托莱西单抗通过抑制PCSK9与LDLR结合，导致能够清除血液中低密度脂蛋白的LDLR的数量增加，从而降低低密度脂蛋白胆固醇（LDL-C）水平。",
+        "document_name": "托莱西单抗注射液-信达生物制药（苏州）有限公司-150mg.pdf",
+        "page_no": 14,
+        "channel": "confirmed_label"
+      }
+    ],
+    "src118-e334c4330926": [
+      {
+        "start": 0,
+        "end": 66,
+        "excerpt": "首次皮下注射 150mg、450mg 和 600mg 托莱西单抗后，中位达峰时间约为 4.7~7.5 天，绝对生物利用度为 58%。",
+        "document_name": "托莱西单抗注射液-信达生物制药（苏州）有限公司-150mg.pdf",
+        "page_no": 8,
+        "channel": "confirmed_label"
+      }
+    ],
+    "src120-e334c4330926": [
+      {
+        "start": 0,
+        "end": 74,
+        "excerpt": "多次皮下注射 150mg、450mg 和 600mg 托莱西单抗后，稳态分布容积（V_{ss}）几何均值（几何变异系数）为 5.7（21.1%）L。",
+        "document_name": "托莱西单抗注射液-信达生物制药（苏州）有限公司-150mg.pdf",
+        "page_no": 8,
+        "channel": "confirmed_label"
+      }
+    ],
+    "src122-e334c4330926": [
+      {
+        "start": 0,
+        "end": 110,
+        "excerpt": "皮下注射 150mg、450mg 和 600mg 托莱西单抗后，清除率（CL）几何均值（几何变异系数）为 0.162（30.4%）L/天，消除半衰期（t_{1/2}）几何均值（几何变异系数）为 26.1（24.5%）天。",
+        "document_name": "托莱西单抗注射液-信达生物制药（苏州）有限公司-150mg.pdf",
+        "page_no": 8,
+        "channel": "confirmed_label"
+      }
+    ],
+    "src34-e334c4330926": [
+      {
+        "start": 0,
+        "end": 25,
+        "excerpt": "已知对托莱西单抗活性成份或其中的任何辅料成份过敏。",
+        "document_name": "托莱西单抗注射液-信达生物制药（苏州）有限公司-150mg.pdf",
+        "page_no": 6,
+        "channel": "confirmed_label"
+      }
+    ],
+    "src106-e334c4330926": [
+      {
+        "start": 0,
+        "end": 23,
+        "excerpt": "150 mg（1ml）/支（预充式自动注射笔）",
+        "document_name": "托莱西单抗注射液-信达生物制药（苏州）有限公司-150mg.pdf",
+        "page_no": 2,
+        "channel": "confirmed_label"
+      }
+    ],
+    "src181-e334c4330926": [
+      {
+        "start": 0,
+        "end": 35,
+        "excerpt": "本品为预充式自动注射笔包装。分为 1 支/盒；3 支/盒；4 支/盒。",
+        "document_name": "托莱西单抗注射液-信达生物制药（苏州）有限公司-150mg.pdf",
+        "page_no": 15,
+        "channel": "confirmed_label"
+      }
+    ],
+    "src15-e334c4330926": [
+      {
+        "start": 0,
+        "end": 56,
+        "excerpt": "本品的推荐剂量为 150 mg，每 2 周一次；450 mg，每 4 周一次；或 600 mg，每 6 周一次。",
+        "document_name": "托莱西单抗注射液-信达生物制药（苏州）有限公司-150mg.pdf",
+        "page_no": 3,
+        "channel": "confirmed_label"
+      }
+    ],
+    "src3-e334c4330926": [
+      {
+        "start": 0,
+        "end": 24,
+        "excerpt": "采用一次性预充式自动注射笔，在腹部进行皮下注射。",
+        "document_name": "托莱西单抗注射液-信达生物制药（苏州）有限公司-150mg.pdf",
+        "page_no": 2,
+        "channel": "confirmed_label"
+      }
+    ],
+    "src8-e334c4330926": [
+      {
+        "start": 0,
+        "end": 76,
+        "excerpt": "使用前，根据使用说明，向患者和/或护理人员提供有关如何准备和注射本品的适当培训，包括无菌技术。告知患者和/或护理人员每次使用本品均应阅读并遵守使用说明。",
+        "document_name": "托莱西单抗注射液-信达生物制药（苏州）有限公司-150mg.pdf",
+        "page_no": 2,
+        "channel": "confirmed_label"
+      }
+    ],
+    "src178-e334c4330926": [
+      {
+        "start": 0,
+        "end": 24,
+        "excerpt": "于 2~8℃避光保存和运输。请勿冷冻，请勿振摇。",
+        "document_name": "托莱西单抗注射液-信达生物制药（苏州）有限公司-150mg.pdf",
+        "page_no": 15,
+        "channel": "confirmed_label"
+      }
+    ],
+    "src179-e334c4330926": [
+      {
+        "start": 0,
+        "end": 104,
+        "excerpt": "如有特殊需要, 使用前, 可以在原包装中室温 (20℃-25℃) 条件下储存 30 天,且不可再返回冷藏储存 (2~8℃), 需避光。如果在该条件下 30 天内没有使用, 或储存温度超过 25℃, 应当丢弃。",
+        "document_name": "托莱西单抗注射液-信达生物制药（苏州）有限公司-150mg.pdf",
+        "page_no": 15,
+        "channel": "confirmed_label"
+      }
+    ],
+    "src183-e334c4330926": [
+      {
+        "start": 0,
+        "end": 6,
+        "excerpt": "12 个月。",
+        "document_name": "托莱西单抗注射液-信达生物制药（苏州）有限公司-150mg.pdf",
+        "page_no": 15,
+        "channel": "confirmed_label"
+      }
+    ],
+    "src196-e334c4330926": [
+      {
+        "start": 0,
+        "end": 18,
+        "excerpt": "表格行：(六)调脂及抗动脉粥样硬化药",
+        "document_name": "国家基本药物目录（2026年版）.pdf",
+        "page_no": 43,
+        "channel": "search_skill_kb"
+      }
+    ],
+    "src202-e334c4330926": [
+      {
+        "start": 0,
+        "end": 36,
+        "excerpt": "表格行：200；辛伐他汀Simvastatin；片剂:10mg、20mg",
+        "document_name": "国家基本药物目录（2026年版）.pdf",
+        "page_no": 43,
+        "channel": "read_skill_kb_section"
+      }
+    ],
+    "src206-e334c4330926": [
+      {
+        "start": 0,
+        "end": 29,
+        "excerpt": "表格行：204；依折麦布Ezetimibe；片剂:10mg",
+        "document_name": "国家基本药物目录（2026年版）.pdf",
+        "page_no": 43,
+        "channel": "read_skill_kb_section"
+      }
+    ]
+  },
+  "original_trace_measurements": [
+    {
+      "step": "document_context_compaction",
+      "messages": 1,
+      "input_tokens_before": 88241,
+      "input_tokens_after": 88085
+    },
+    {
+      "step": "document_context_compaction",
+      "messages": 1,
+      "input_tokens_before": 91319,
+      "input_tokens_after": 91015
+    },
+    {
+      "tool": "tool_loop_finalize",
+      "reason": "input_cap",
+      "submitted_batches": 1,
+      "input_tokens_before": 99625,
+      "input_tokens_after": 99605
+    }
+  ]
+}

@@ -117,17 +117,34 @@ class DecisionSession:
         self.submitted = {}
         self.submission_count = 0
         self.materials = {}
+        self.material_sent = {}
         self.material_metadata = {}
         self.source_catalog = {}
         self.delivery = None
         if original_text:
             self.materials['run_input'] = str(original_text)
             self.material_metadata['run_input'] = dict(source_kind='run_input')
+        from app.services.decision_fact_collection import DecisionFactCollection
+        self.collection = DecisionFactCollection(self)
 
-    def schema(self):
-        props = {n['id']: _fact_schema(n) for n in self.rules['inputs'] if n['source'] != 'user_field'}
+    def schema(self, input_ids=None):
+        from app.services.decision_fact_collection import GAP_SCHEMA
+        props = {n['id']: _fact_schema(n) for n in self.rules['inputs'] if n['source'] != 'user_field'
+                 and (input_ids is None or n['id'] in input_ids)}
+        for prop in props.values():
+            prop['properties']['gap'] = deepcopy(GAP_SCHEMA)
+        def shared_descriptions(value):
+            if isinstance(value, dict):
+                for key, child in value.items():
+                    if key in ('status', 'sources') and isinstance(child, dict):
+                        child.pop('description', None)
+                    shared_descriptions(child)
+            elif isinstance(value, list):
+                for child in value:
+                    shared_descriptions(child)
+        shared_descriptions(props)
         return dict(type='function', function=dict(name=NAME,
-            description='提交查到的事实和出处。只报事实和出处，不要自己算分、定级或下结论。每项按说明填写；事件逐次列出。用户填写的项由系统绑定，不要提交。可分次补交，同一项以最后一次为准。当前输入正文的材料编号为 run_input；上传文件使用读取结果的 decision_source_ref；病历/知识资料使用工具返回的 source_ref。',
+            description='提交查到的事实和出处。只报事实和出处，不要自己算分、定级或下结论。每项按说明填写；事件逐次列出。用户填写的项由系统绑定，不要提交。可分次补交，同一项以最后一次核验通过为准。status仅限value/absent/incomplete/unreadable/conflict，选项编号写入value。sources.quote逐字摘录，只忽略空白并允许……/...按序省略；subrange为原文字符起止位置。当前输入正文的材料编号为 run_input；上传文件使用读取结果的 decision_source_ref；病历/知识资料使用工具返回的 source_ref。',
             parameters=dict(type='object', properties=dict(inputs=dict(type='object', properties=props, additionalProperties=False)),
                             required=['inputs'], additionalProperties=False)))
 
@@ -136,12 +153,53 @@ class DecisionSession:
         allowed = {n['id'] for n in self.rules['inputs'] if n['source'] != 'user_field'}
         if not isinstance(inputs, dict) or set(inputs) - allowed:
             return dict(ok=False, error='请只提交本工具列出的事实项，用户填写项由系统绑定')
-        self.submitted.update(deepcopy(inputs))
+        previous = deepcopy(self.submitted)
+        previous_facts, previous_audit = self.facts()
+        prior_errors = {a['input_id'].split('[')[0].split('.')[0] for a in previous_audit if a['degradation_reason']}
+        gaps = {key: raw.get('gap') for key, raw in inputs.items() if isinstance(raw, dict) and 'gap' in raw}
+        self.submitted.update({key: {k: deepcopy(v) for k, v in raw.items() if k != 'gap'}
+                               if isinstance(raw, dict) else deepcopy(raw) for key, raw in inputs.items()})
         self.submission_count += 1
-        return dict(ok=True, accepted_input_ids=list(inputs), notice='事实已收下，系统会核对出处并计算；这不是结论提交。')
+        facts, audit = self.facts()
+        errors, accepted = {}, []
+        for key in inputs:
+            issues = [a for a in audit if a['degradation_reason'] and
+                      (a['input_id'] == key or a['input_id'].startswith((key+'.', key+'[')))]
+            gap_error = self.collection.gap_error(gaps[key]) if key in gaps else None
+            if gap_error:
+                issues.append(dict(input_id=key, degradation_reason=gap_error, source_errors=[]))
+            if issues:
+                errors[key] = issues
+                self.collection.corrections[key] = issues
+                # Failed corrections never destroy a previously verified value.
+                if key in previous and key not in prior_errors:
+                    self.submitted[key] = previous[key]
+            else:
+                accepted.append(key)
+                corrected = key in self.collection.corrections
+                self.collection.corrections.pop(key, None)
+                self.collection.stalled.pop(key, None)
+                if key in gaps and facts[key]['status'] in ('incomplete', 'unreadable', 'conflict'):
+                    if key not in self.collection.gaps or corrected:
+                        self.collection.revision += 1
+                    self.collection.gaps[key] = deepcopy(gaps[key])
+                else:
+                    self.collection.gaps.pop(key, None)
+                if facts[key]['status'] in ('value', 'absent') and (
+                        corrected or key in prior_errors or any(previous_facts[key].get(field) != facts[key].get(field)
+                                                               for field in ('status', 'value'))):
+                    self.collection.revision += 1
+        self.collection.attempts.append(dict(submission=self.submission_count,
+            before={key: previous.get(key) for key in inputs},
+            reported=deepcopy(inputs), after={key: deepcopy(self.submitted[key]) for key in inputs},
+            accepted_input_ids=accepted, errors=deepcopy(errors)))
+        coverage = self.collection.coverage()
+        return dict(ok=not bool(errors), accepted_input_ids=accepted, errors=errors,
+            pending_input_ids=[k for k, v in coverage.items() if v['state'] in ('pending', 'needs_correction', 'stalled')],
+            coverage=coverage, notice='已逐项核对；修正错误后继续当前批，未查完不能作为真实缺口结束。')
 
     def needs_submission(self):
-        return not self.submitted and any(n['source'] != 'user_field' for n in self.rules['inputs'])
+        return bool(self.collection.pending())
 
     def read_upload(self, executor, args):
         payload = json.loads(executor(args))
@@ -191,6 +249,10 @@ class DecisionSession:
             return _quote_range(text, quote) is not None
         if ref in self.materials:
             text = self.materials[ref]
+            if ref != 'run_input':
+                text = text[:self.material_sent.get(ref, 0)]
+                if not text:
+                    return '上传材料尚未实际发送给模型'
             if span is not None and span['end'] > len(text):
                 return '引用区间超出本次已读材料'
             if not in_text(text):
@@ -293,7 +355,7 @@ class DecisionSession:
                 host_bound = True
             if raw is None:
                 raw = dict(status='incomplete', sources=[])
-                reason = '模型未提交事实' if self.needs_submission() else '没有提交这项事实'
+                reason = '模型未提交事实' if not self.submitted else '没有提交这项事实'
             try:
                 fact = Fact.model_validate(raw).model_dump()
             except (ValueError, TypeError) as exc:
@@ -370,8 +432,12 @@ class DecisionSession:
     def calculate(self):
         facts, audit = self.facts()
         result = execute(self.rules, facts)
+        coverage = self.collection.coverage(facts, audit)
+        for item in audit:
+            item['applicability'] = deepcopy(coverage[item['input_id'].split('[')[0].split('.')[0]])
         if self.needs_submission():
-            result['conclusion'] = dict(id='manual', label='待人工判断', reasons=['模型未提交事实，无法按规则完成判断'])
+            result['conclusion'] = dict(id='manual', label='待人工判断', reasons=[
+                '适用事实尚未核验完成：' + '、'.join(self.collection.pending())])
             result['trace'].append(dict(step='fact_submission_gate', node_id='conclusion',
                 result=deepcopy(result['conclusion'])))
         from app.services.decision_result_presentation import confirmed_score_summary
@@ -380,14 +446,16 @@ class DecisionSession:
         ranges = getattr(getattr(record, 'delivery', None), 'ranges', {})
         registry = getattr(self.dispatch, 'knowledge_receipt_registry', None)
         from app.services.evidence_floor_service import delivered_sources
-        material_delivered = bool(self.materials or ranges or (registry is not None and registry.run_id == self.run_id
+        material_delivered = bool(self.materials.get('run_input') or any(self.material_sent.values()) or ranges or (registry is not None and registry.run_id == self.run_id
             and (any(w['actually_sent'] for w in registry.delivery_windows.values()) or
                  not registry.windowed_delivery and delivered_sources(registry))))
         return dict(schema_version='decision_result/v1', **result,
             rules=deepcopy(self.rules), accepted_facts=facts, input_audit=audit, source_catalog=deepcopy(self.source_catalog),
+            collection=self.collection.audit(),
             input_signature=input_signature(self.rules), submission_count=self.submission_count,
             version_hash=self.version_hash,
-            sources_verified=not any(a['degradation_reason'] for a in audit),
+            sources_verified=not any(a['degradation_reason'] and a['applicability']['applicable'] for a in audit)
+                and not any(v['applicable'] and v['state'] in ('pending', 'needs_correction', 'stalled') for v in coverage.values()),
             actual_material=material_delivered)
 
 
@@ -398,7 +466,7 @@ def attach_decision(result, session):
     prior = obj.get('decision') or {}
     supplement = prior.get('supplementary_output', result.get('output') or '')
     decision['supplementary_output'] = supplement
-    decision['completed'] = result.get('status', 'success') == 'success'
+    decision['completed'] = result.get('status', 'success') == 'success' and session.collection.complete()
     decision['run_id'] = session.run_id
     decision['skill_version_id'] = session.version.get('skill_version_id')
     obj['decision'] = decision

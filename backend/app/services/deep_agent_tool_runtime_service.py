@@ -2442,6 +2442,9 @@ def _model_tool_payload(runtime_tool_set: RuntimeToolSet, name: str, payload: di
             return payload
         return {"ok": False, "error": "当前操作暂不可用，请使用已获得的资料继续；不要在答复正文描述工具错误。"}
     dispatch = getattr(runtime_tool_set, 'dispatch_context', None)
+    decision = getattr(dispatch, 'decision_session', None)
+    if decision is not None:
+        return decision.collection.project(name, payload)
     if getattr(dispatch, 'ordinary_text_policy', False) and name == 'read_skill_kb_section':
         from app.services.tool_runtime.general_skill_payload import project_section_result
         return project_section_result(payload)
@@ -2456,19 +2459,6 @@ def _append_decision_fact_prompt(prompt, *, dispatch_ctx, patient_report_bound):
     session = getattr(dispatch_ctx, 'decision_session', None)
     if session is None:
         return prompt
-    def compact(value, limit):
-        text = ' '.join(value.split())
-        return text if len(text) <= limit else text[:limit] + '…（完整说明见工具字段）'
-    lines = []
-    def add(node, prefix=''):
-        if node['source'] == 'user_field':
-            return
-        key = prefix + node['id']
-        lines.append(f"- {key} | {compact(node['label'], 60)} | {compact(node['instruction'], 120)}")
-        for child in node.get('items', []):
-            add(child, key + '.')
-    for node in session.rules['inputs']:
-        add(node)
     return prompt + ('\n【规则包事实采集】\n'
         '本次任务是按清单逐项查明事实并附出处，必须通过 submit_decision_inputs 提交；'
         '可以分批补交，同一项以最后一次为准。用户表单项由系统绑定，不要提交。'
@@ -2478,7 +2468,10 @@ def _append_decision_fact_prompt(prompt, *, dispatch_ctx, patient_report_bound):
         '有值使用status=value；no_data不是合法状态，选项编号写入value。value与sources按工具字段说明填写。'
         + ('病历事实使用读取工具返回的source_ref。\n' if patient_report_bound else
            '当前输入正文source_ref=run_input；上传文件使用decision_source_ref；资料和病历使用工具返回的source_ref。\n') +
-        '需提交的事实项（编号 | 名称 | 采集说明）：\n' + '\n'.join(lines))
+        '宿主每批指定少量事实，完整采集说明与选项见当前提交工具字段；不要跨批一次提交全部事实。'
+        '提交后逐项改正回执中的类型或引文错误。只有核验通过才释放该批历史。'
+        '真实缺口使用gap填写kind、具体reason和已查阅工具回执中的observation_ids；'
+        'incomplete而无明确缺口仍须继续查。旧批需复核时重新读取，不能猜测被移出的原文。')
 
 
 def _build_tool_runtime_tool_set(
@@ -4406,6 +4399,8 @@ def run_tool_runtime_agent(
             decision_session = getattr(dispatch_ctx, 'decision_session', None)
             if decision_session is not None and record_input is None and table_rows is None:
                 decision_session.bind_delivery(loop_budget, trace_steps)
+            if decision_session is not None:
+                decision_session.collection.bind(loop_budget, trace_steps)
 
             table_original_message = None
             if table_items:
@@ -4964,7 +4959,18 @@ def run_tool_runtime_agent(
                     if next_tool_response_max_tokens is not None:
                         effective_llm_kwargs["max_tokens"] = next_tool_response_max_tokens
                         next_tool_response_max_tokens = None
-                    budget_stop_reason = loop_budget.stop_reason(messages, round_tool_schemas, effective_llm_kwargs)
+                    if decision_session is not None:
+                        previous_batch = decision_session.collection.batch_number
+                        round_tool_schemas, budget_stop_reason = decision_session.collection.prepare(
+                            messages, round_tool_schemas, effective_llm_kwargs)
+                        if previous_batch != decision_session.collection.batch_number:
+                            counters._last_tc_sig, counters._tc_repeat_count = None, 0
+                            incomplete_tool_calls.clear()
+                            empty_tool_repeats.clear()
+                        if not budget_stop_reason and decision_session.needs_submission() and not decision_session.collection.current:
+                            budget_stop_reason = 'decision_collection_stalled'
+                    if not budget_stop_reason:
+                        budget_stop_reason = loop_budget.stop_reason(messages, round_tool_schemas, effective_llm_kwargs)
                     if not budget_stop_reason and round_tool_schemas and counters.tool_calls_executed >= max_steps:
                         budget_stop_reason = "max_steps"
                     if budget_stop_reason:
@@ -5217,7 +5223,11 @@ def run_tool_runtime_agent(
                 if not tool_calls and decision_rule_active:
                     output_text = content
                     if decision_session.needs_submission():
-                        budget_stop_reason = 'decision_inputs_missing'
+                        decision_session.collection.after_action()
+                        messages.append(dict(role='user', content='宿主核对：还有适用事实未处理，请继续当前批并通过提交工具交付事实或有查阅依据的具体缺口。'))
+                        trace_steps.append(dict(tool='decision_premature_finish_rejected',
+                            pending_input_ids=decision_session.collection.pending()))
+                        continue
                     break
 
                 if not tool_calls:
@@ -6016,7 +6026,7 @@ def run_tool_runtime_agent(
                         table_rows.registry = dispatch_ctx.knowledge_receipt_registry
                         table_rows.returned(tool_name, tool_payload, tool_args)
                     if record_input is not None:
-                        record_input.returned(tool_name, tool_payload, tool_args)
+                        record_input.returned(tool_name, model_payload if decision_session is not None else tool_payload, tool_args)
                     if decision_session is not None and decision_session.delivery is not None:
                         decision_session.delivery.returned(tool_name, tool_payload, tool_args)
                     messages.append(
@@ -6026,6 +6036,8 @@ def run_tool_runtime_agent(
                             "content": tool_result,
                         }
                     )
+                    if decision_session is not None:
+                        decision_session.collection.after_action()
                     if patient_report_bound and tool_name == "patient_record_medication_list":
                         patient_medication_deliveries.append(json.loads(tool_result))
                     if tool_payload.get("ok"):
@@ -6254,10 +6266,16 @@ def run_tool_runtime_agent(
 
             if section_active and budget_stop_reason:
                 table_output_stop_reason = budget_stop_reason
-            decision_closing = decision_session is not None and decision_session.needs_submission()
-            if decision_closing:
+            if decision_session is not None and decision_session.needs_submission():
                 budget_stop_reason = budget_stop_reason or 'decision_inputs_missing'
-            if (budget_stop_reason and (not section_active or budget_stop_reason in ('tool_call_repeated', 'findings_required'))
+            if budget_stop_reason and decision_session is not None:
+                # The batch host already enforced the request and action caps.
+                # Persist partial coverage; a final model call cannot turn a
+                # budget interruption into verified fact completion.
+                warnings.append(f'tool_loop_{budget_stop_reason}_reached')
+                trace_steps.append(dict(tool='decision_collection_stopped', reason=budget_stop_reason,
+                    pending_input_ids=decision_session.collection.pending()))
+            if (budget_stop_reason and decision_session is None and (not section_active or budget_stop_reason in ('tool_call_repeated', 'findings_required'))
                     and (not patient_report_bound or record_skill_loop)):
                 def submit_closing_rows(args):
                     if _general_run_cancel_requested(host_conn, run_id):
@@ -6269,14 +6287,6 @@ def run_tool_runtime_agent(
                         result_preview=json.dumps(payload, ensure_ascii=False)))
                     return payload
 
-                def submit_closing_facts(args):
-                    if _general_run_cancel_requested(host_conn, run_id):
-                        raise HTTPException(409, 'PATIENT_RECORD_RUN_CANCELLED')
-                    payload = runtime_tool_set.dispatch(decision_tool_name, args).payload
-                    trace_steps.append(dict(tool=decision_tool_name, phase='submit_only_finalize',
-                        result_preview=json.dumps(payload, ensure_ascii=False)))
-                    return payload
-
                 if table_rows is not None:
                     table_rows.submission_closing = True
                 closing = loop_budget.finalize(
@@ -6284,16 +6294,9 @@ def run_tool_runtime_agent(
                     kwargs={**llm_kwargs, "source_context": llm_source_context},
                     reason=budget_stop_reason,
                     preserve_partial_output=table_rows is not None,
-                    submission_tools=([s for s in tool_schemas if s['function']['name'] == decision_tool_name]
-                                      if decision_closing else [s for s in tool_schemas if s['function']['name'] == 'append_table_rows']
+                    submission_tools=([s for s in tool_schemas if s['function']['name'] == 'append_table_rows']
                                       if table_rows is not None else None),
-                    submit_tool=submit_closing_facts if decision_closing else submit_closing_rows if table_rows is not None else None,
-                    submission_instruction=(
-                        '[宿主事实提交补救] 你尚未提交任何事实。现在停止读取，仅有这一次补交机会。'
-                        '必须调用submit_decision_inputs，按系统提示中的事实清单提交已查到的事实和真实出处；'
-                        '未查明的项如实提交incomplete，不能猜测、计算分数或只写报告。'
-                        if decision_closing else None),
-                    max_submission_rounds=1 if decision_closing else 2,
+                    submit_tool=submit_closing_rows if table_rows is not None else None,
                     preserve_submission_arguments=(items_contract is not None
                         and items_contract['object_collection'] == 'table_objects'),
                 )
