@@ -187,6 +187,10 @@ class DecisionFactCollection:
         self.sent_observations = set()
         self.archived_messages = []
         self.no_progress = 0
+        self.submit_only_round = 0
+        self.submit_only_pending = False
+        self.submit_only_attempted = False
+        self.submit_only_revision = 0
         self.revision = 0
         self.round_revision = 0
         self.boundary = None
@@ -362,6 +366,30 @@ class DecisionFactCollection:
 
     def prepare(self, messages, tools, kwargs):
         """Project this batch's schema and enforce <80% S before every request."""
+        submission_notice = False
+        if self.submit_only_pending:
+            # Judge a whole model response, after every tool receipt is present.
+            # Parallel rejected calls are not the model's correction opportunity.
+            self.submit_only_pending = False
+            if self.revision != self.submit_only_revision:
+                self.submit_only_round = 0
+                self.no_progress = 0
+            elif self.submit_only_attempted and self.submit_only_round == 1:
+                self.submit_only_round = 2
+                submission_notice = True
+            else:
+                coverage = self.coverage()
+                stalled = {}
+                for key in self.current:
+                    if coverage[key]['state'] in ('pending', 'needs_correction'):
+                        stalled[key] = dict(code='three_actions_without_fact_progress',
+                            detail=coverage[key]['reason'], last_action=self.last_action,
+                            submission_rounds=self.submit_only_round)
+                self.stalled.update(stalled)
+                if stalled:
+                    self.steps.append(dict(step='decision_batch_stalled', batch_number=self.batch_number,
+                                           facts=deepcopy(stalled)))
+                self.submit_only_round = 0
         coverage = self.coverage()
         if self.boundary is None:
             self.summary_index = len(messages)
@@ -372,16 +400,54 @@ class DecisionFactCollection:
             if not any(coverage[k]['state'] == 'stalled' for k in self.current):
                 self._release(messages)
             self.current = []
+        instruction_index = None
         if not self.current:
             self.current = [k for k, v in coverage.items() if v['state'] in ('pending', 'needs_correction')][:self.batch_size]
             if self.current:
                 self.batch_number += 1
                 self.no_progress = 0
+                self.submit_only_round = 0
+                instruction_index = len(messages)
+                messages.append(dict(role='user', content=''))
+        if self.current and self.no_progress >= 3 and not self.submit_only_round:
+            self.submit_only_round = 1
+            submission_notice = True
+        submission_index = None
+        if submission_notice:
+            submission_index = len(messages)
+            messages.append(dict(role='user', content=''))
+        if self.submit_only_round:
+            self.submit_only_revision = self.revision
+            self.submit_only_attempted = False
         self.round_revision = self.revision
         while True:
             messages[self.summary_index]['content'] = json.dumps(self._summary(), ensure_ascii=False)
             schema = self.session.schema(self.current)
-            projected = [schema if s['function']['name'] == 'submit_decision_inputs' else s for s in tools]
+            if instruction_index is not None:
+                nodes = {n['id']: n for n in self.session.rules['inputs']}
+                def brief(node):
+                    text = node['instruction']
+                    if len(text) <= 240:
+                        return text
+                    end = max(text.rfind(mark, 0, 240) + 1 for mark in ('。', '\n'))
+                    return text[:end or 240] + '…（完整采集说明见本项工具字段）'
+                messages[instruction_index]['content'] = (
+                    f'[宿主事实采集第{self.batch_number}批] '
+                    + ('上一批已结束，不再查上一批的话题。' if self.batch_number > 1 else '现在开始首批事实采集。')
+                    + '现在只查本批事实（编号 | 名称 | 采集说明）：\n'
+                    + '\n'.join(f"{key} | {nodes[key]['label']} | {brief(nodes[key])}" for key in self.current)
+                    + '\n查完本批即调用 submit_decision_inputs，按提交工具字段填写。'
+                    '这条消息是宿主指令，不是原文证据。')
+            if submission_index is not None:
+                messages[submission_index]['content'] = (
+                    '[宿主本批只提交] ' + ('上次提交未取得有效事实进展，请按工具回执改正一次。' if self.submit_only_round == 2
+                                        else '本批已连续三次动作无事实进展，现在停止读取。')
+                    + '只能调用 submit_decision_inputs，逐项提交本批：' + '、'.join(self.current) + '。'
+                    '按已读内容，有依据用 value 并附 sources；确认没有用 absent；没查完用 incomplete 并给 gap。'
+                    'gap 的 kind/reason/observation_ids 沿用现有规则，只能引用已实际交付的查阅，不得编造来源或缺口。'
+                    '这条消息是宿主指令，不是原文证据。')
+            projected = ([schema] if self.submit_only_round else
+                         [schema if s['function']['name'] == 'submit_decision_inputs' else s for s in tools])
             size = estimate_tokens(self.budget.payload(messages, projected, kwargs))
             if size < self.budget.max_input * .8:
                 self.request_room = max(256, int(self.budget.max_input * .8) - size - 1024)
@@ -389,10 +455,16 @@ class DecisionFactCollection:
                 self.steps.append(dict(step='decision_batch_request', batch_number=self.batch_number,
                     input_ids=list(self.current), input_tokens=size, max_input=self.budget.max_input,
                     components=request_components(messages, projected)))
+                if submission_notice:
+                    self.steps.append(dict(step='decision_batch_submit_only', batch_number=self.batch_number,
+                                           input_ids=list(self.current), submission_round=self.submit_only_round))
                 return projected, None
             if len(self.current) > 1:
                 self.batch_size = max(1, len(self.current)//2)
                 self.current = self.current[:self.batch_size]
+                if instruction_index is None:
+                    instruction_index = len(messages)
+                    messages.append(dict(role='user', content=''))
                 continue
             # Retain unresolved original history. A small submit-only request is
             # preferable to filling S; if even that cannot fit, stop honestly.
@@ -403,19 +475,13 @@ class DecisionFactCollection:
                 return projected, None
             return projected, 'decision_batch_input_cap'
 
-    def after_action(self):
+    def after_action(self, tool_name=None):
+        if self.submit_only_round:
+            self.submit_only_pending = True
+            self.submit_only_attempted |= tool_name == 'submit_decision_inputs'
+            return
         self.no_progress = 0 if self.revision != self.round_revision else self.no_progress + 1
         self.round_revision = self.revision
-        if self.no_progress < 3:
-            return
-        coverage = self.coverage()
-        for key in self.current:
-            if coverage[key]['state'] in ('pending', 'needs_correction'):
-                self.stalled[key] = dict(code='three_actions_without_fact_progress',
-                    detail=coverage[key]['reason'], last_action=self.last_action)
-        if self.stalled:
-            self.steps.append(dict(step='decision_batch_stalled', batch_number=self.batch_number,
-                                   facts=deepcopy(self.stalled)))
 
     def audit(self):
         return dict(schema_version='decision_collection/v1', coverage=self.coverage(),

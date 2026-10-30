@@ -14,6 +14,8 @@ from app.api.deps import get_current_user, get_db
 from app.api.v1 import skill_test
 from app.schemas.auth import CurrentUser
 from app.services import general_task_service as tasks, skill_run_service as streams
+from app.services import deep_agent_tool_runtime_service as runtime
+from app.services.tool_runtime.registry import ToolDispatchResult
 from app.services.decision_runtime_service import NAME
 from app.services.decision_input_fields import merge_schema
 from app.services.decision_rules.common import data
@@ -84,9 +86,28 @@ class DecisionPreviewPG(TestCase):
                 summary = next(json.loads(m['content']) for m in messages if m['role'] == 'system'
                                and m['content'].startswith('{') and 'current_batch' in json.loads(m['content']))
                 self.assertEqual(list(props), summary['current_batch'])
+                if props:
+                    instruction = next(m['content'] for m in reversed(messages)
+                                       if m['role'] == 'user' and m['content'].startswith('[宿主事实采集第'))
+                    for key in props:
+                        node = next(n for n in self.rule['inputs'] if n['id'] == key)
+                        self.assertIn(f"{key} | {node['label']} | {node['instruction']}", instruction)
+                    if summary['batch_number'] > 1:
+                        self.assertIn('上一批已结束，不再查上一批的话题', instruction)
                 self.assertLessEqual(len(props), 6)
                 self.assertTrue(set(props).issubset(facts))
                 self.assertTrue(all('gap' in prop['properties'] for prop in props.values()))
+                if mode.startswith('read_then_') and props:
+                    if [s['function']['name'] for s in tools] == [NAME]:
+                        self.assertIn('[宿主本批只提交]', messages[-1]['content'])
+                        if mode == 'read_then_submit' or (mode == 'read_then_correct'
+                                and '按工具回执改正一次' in messages[-1]['content']):
+                            return reply(NAME, dict(inputs={key: facts[key] for key in props}), f'submit-{len(calls)}')
+                        if mode == 'read_then_correct':
+                            return reply(NAME, dict(inputs={key: dict(status='invalid') for key in props}),
+                                         f'rejected-{len(calls)}')
+                        return dict(content='仍然不提交')
+                    return reply('read_drug_label', dict(name='合成药品'), f'read-{len(calls)}')
                 if mode in ('direct', 'budget') or (mode == 'recover' and len(calls) > 1):
                     if props:
                         return reply(NAME, dict(inputs={key: facts[key] for key in props}), f'batch-{len(calls)}')
@@ -110,8 +131,19 @@ class DecisionPreviewPG(TestCase):
             with self.connection() as conn:
                 yield conn
         app.dependency_overrides[get_db] = db
+        original_build = runtime._build_tool_runtime_tool_set
+        def build(**kwargs):
+            result = original_build(**kwargs)
+            if mode.startswith('read_then_'):
+                result.schemas.append(dict(type='function', function=dict(name='read_drug_label',
+                    description='读取合成材料', parameters=dict(type='object',
+                        properties=dict(name=dict(type='string')), required=['name']))))
+                result.executors['read_drug_label'] = lambda args: ToolDispatchResult(
+                    dict(ok=True, content='合成材料'))
+            return result
         with patch.object(streams, 'get_conn', self.connection), \
              patch.object(tasks, '_call_llm_with_tools', side_effect=model), \
+             patch.object(runtime, '_build_tool_runtime_tool_set', side_effect=build), \
              patch('app.services.sandbox_backend_adapter.create_sandbox_session', side_effect=AssertionError('no sandbox')):
             response = TestClient(app).post(
                 f'/api/v1/skill-editor/{self.sid}/versions/{self.svid}/preview-stream',
@@ -179,7 +211,8 @@ class DecisionPreviewPG(TestCase):
         for mode in ('never', 'empty'):
             with self.subTest(mode=mode):
                 row, decision, calls = self.preview(mode)
-                self.assertEqual(len(calls), 6)
+                # Each batch gets three actions plus one submit-only response.
+                self.assertEqual(len(calls), 8)
                 self.assertEqual(decision['submission_count'], 0 if mode == 'never' else 1)
                 attempts = decision['collection']['submissions']
                 self.assertEqual([a['accepted_input_ids'] for a in attempts], [] if mode == 'never' else [[]])
@@ -201,6 +234,49 @@ class DecisionPreviewPG(TestCase):
                 stopped = next(s for s in steps if s.get('tool') == 'decision_collection_stopped')
                 self.assertEqual((stopped['reason'], stopped['pending_input_ids']), ('decision_collection_stalled', pending))
                 self.assertFalse(any(s.get('tool') == 'tool_loop_finalize' for s in steps))
+
+    def test_read_only_model_is_asked_to_submit_and_valid_facts_are_accepted(self):
+        self.version['agent_policy_json'] = json.dumps(dict(allow_code_execution=False, max_steps=12))
+        self.save_version()
+        for mode in ('read_then_submit', 'read_then_correct'):
+            with self.subTest(mode=mode):
+                row, decision, calls = self.preview(mode)
+                self.assertTrue(decision['completed'], decision['collection'])
+                self.assertTrue(decision['sources_verified'])
+                self.assertEqual(decision['conclusion']['id'], 'strong')
+                self.assertEqual(decision['accepted_facts']['efficacy'], sources(a_facts())['efficacy'])
+                self.assertFalse(any(v['state'] == 'stalled' for v in decision['collection']['coverage'].values()))
+                steps = json.loads(row['agent_trace_json'])['steps']
+                self.assertEqual(sum(s.get('tool') == 'read_drug_label' and isinstance(s.get('step'), int)
+                                     for s in steps), 6)
+                forced = [s for s in steps if s.get('step') == 'decision_batch_submit_only']
+                self.assertEqual([s['submission_round'] for s in forced],
+                                 [1, 2, 1, 2] if mode == 'read_then_correct' else [1, 1])
+                self.assertTrue(any(s.get('tool') == 'tool_call_repeat_warning' for s in steps))
+                if mode == 'read_then_correct':
+                    for call in calls:
+                        if '按工具回执改正一次' in call['messages'][-1].get('content', ''):
+                            receipt = next(json.loads(m['content']) for m in reversed(call['messages']) if m['role'] == 'tool')
+                            self.assertFalse(receipt['ok'])
+                            self.assertTrue(receipt['errors'])
+
+    def test_read_only_model_stalls_only_after_ignoring_submit_only_response(self):
+        self.version['agent_policy_json'] = json.dumps(dict(allow_code_execution=False, max_steps=12))
+        self.save_version()
+        row, decision, calls = self.preview('read_then_never')
+        self.assertEqual(len(calls), 8)
+        self.assertEqual(decision['submission_count'], 0)
+        pending = list(sources(a_facts()))[:-1]
+        coverage = decision['collection']['coverage']
+        self.assertTrue(all(coverage[key]['state'] == 'stalled' for key in pending))
+        steps = json.loads(row['agent_trace_json'])['steps']
+        for batch in (1, 2):
+            forced_index = next(i for i, s in enumerate(steps)
+                                if s.get('step') == 'decision_batch_submit_only' and s['batch_number'] == batch)
+            stalled_index = next(i for i, s in enumerate(steps)
+                                 if s.get('step') == 'decision_batch_stalled' and s['batch_number'] == batch)
+            self.assertLess(forced_index, stalled_index)
+        self.assertEqual(sum([s['function']['name'] for s in call['tools']] == [NAME] for call in calls), 2)
 
     def test_budget_stop_preserves_verified_batch_without_reserved_closing(self):
         self.version['agent_policy_json'] = json.dumps(dict(allow_code_execution=False, max_steps=1))
