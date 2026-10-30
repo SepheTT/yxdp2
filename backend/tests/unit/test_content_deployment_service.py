@@ -34,6 +34,42 @@ class _Conn:
 
 
 class ContentDeploymentServiceTests(unittest.TestCase):
+    def test_validation_endpoint_passes_submitting_admin_identity(self):
+        from types import SimpleNamespace
+        from app.api.v1 import skill_assets as api
+        conn = MagicMock()
+        with patch.object(api, 'validate_content_deployment_asset', return_value={'status': 'validated'}) as validate:
+            api.validate_content_deployment_asset_endpoint('dep', 'skill:s',
+                api.ContentDeploymentValidationRequest(proof_run_id='target-run'),
+                conn=conn, current_user=SimpleNamespace(user_id='reviewing-admin'))
+        validate.assert_called_once_with(conn, 'dep', asset_key='skill:s', proof_run_id='target-run',
+                                         actor_user_id='reviewing-admin')
+
+    def test_rollback_requires_this_deployment_generation_and_actual_publication(self):
+        from app.services import content_deployment_service as service
+        row = dict(import_id='current', job_generation=2, result_json='{}')
+        before = [dict(skill_version_id='previous', version_label='v1')]
+        owned = dict(stage='published', deployment_id='current', generation=2, before=before, after='new')
+        cases = [
+            (owned, False, True),
+            ({**owned, 'deployment_id': 'older-deployment'}, False, False),
+            ({**owned, 'generation': 1}, False, False),
+            ({k: v for k, v in owned.items() if k != 'deployment_id'}, False, False),
+            ({**owned, 'after': 'another-version'}, False, False),
+            (owned, True, False),
+        ]
+        for publication, unchanged, should_rollback in cases:
+            with self.subTest(publication=publication, unchanged=unchanged):
+                item = dict(asset_key='skill:s', family='general_skill', target_refs_json=json.dumps(dict(
+                    skill_id='s', skill_version_id='new', publication=publication, unchanged=unchanged)))
+                with patch.object(service, '_items', return_value=[item]), \
+                     patch.object(service, '_restore_replacements'), \
+                     patch.object(service, 'fetch_all', return_value=[dict(skill_version_id='previous')]), \
+                     patch.object(service, '_published_versions', return_value=before), \
+                     patch('app.services.skill_service.rollback_skill') as rollback:
+                    service._rollback_general_publications(MagicMock(), row)
+                self.assertEqual(rollback.call_count, int(should_rollback))
+
     @patch("app.services.content_deployment_service._set_content_write_fence")
     @patch("app.services.content_deployment_service.fetch_one")
     def test_write_fence_release_is_owner_locked(self, fetch, set_fence) -> None:

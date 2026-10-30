@@ -156,6 +156,7 @@ def _materialize_content_release_batch(conn, *, meta, deployment, single, single
         if managed['current_content_hash'] == batch['content_hash'] and before.get('judge_refs') == dict(skill_id=single_refs['skill_id'], skill_version_id=single_refs['skill_version_id']):
             owner._check_general_batch_target(conn, batch, before, published=True)
             before['unchanged'] = True
+            before.pop('publication', None)
             owner._save_general_refs(conn, deployment_id, batch, before, generation)
             conn.execute("UPDATE content_deployment_items SET status='validation_required' WHERE import_id=%s AND asset_key=%s", (deployment_id, batch['asset_key']))
             return meta.get('table_batch_entry')
