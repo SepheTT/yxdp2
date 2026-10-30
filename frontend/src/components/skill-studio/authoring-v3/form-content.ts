@@ -22,13 +22,44 @@ export const processingOptions = [
   { key: "document", title: "按文档逐段整理", hint: "整理下方依据资料中选定的文档，自动切段、逐段整理，再汇总导出。" },
 ] as const;
 export const assetRoles: { key: AuthoringFormAssetRole; title: string; folder: string; hint: string }[] = [
-  { key: "input_sample", title: "输入样例", folder: "assets/samples/input/", hint: "展示使用时会提供的材料" },
-  { key: "output_sample", title: "输出样例", folder: "assets/samples/output/", hint: "展示期望的结果，供以后对照" },
-  { key: "template", title: "模板", folder: "assets/templates/", hint: "表头或报告格式" },
-  { key: "reference", title: "参考文件", folder: "references/", hint: "随能力附带的参考材料，原文件放进目录，不作为知识库依据" },
+  { key: "input_sample", title: "要处理的材料", folder: "assets/samples/input/", hint: "使用时要处理的文件，可以用来试跑" },
+  { key: "output_sample", title: "期望结果示例", folder: "assets/samples/output/", hint: "展示期望的结果，供以后对照" },
+  { key: "template", title: "空白表格/报告模板", folder: "assets/templates/", hint: "供自己对照表头或报告格式，系统不会自动套用" },
+  { key: "reference", title: "随技能携带的参考材料", folder: "references/", hint: "随技能带走、供读取，不能检索、不出页码" },
   { key: "script", title: "脚本", folder: "scripts/", hint: "已有的文字脚本" },
-  { key: "readme", title: "使用说明", folder: "README.md", hint: "告诉使用者上传什么、怎么看结果，只能有一份" },
+  { key: "readme", title: "自定义使用说明（README）", folder: "README.md", hint: "告诉使用者上传什么、怎么看结果，只能有一份" },
 ];
+export const materialCopy = {
+  title: "有现成材料？可以一起放进来（可选）",
+  basis: "要查原文、标出处，选依据资料（进知识库，可以引用页码）；只是随技能带走、供读取的，放参考材料（不能检索、不出页码）。",
+  review: "这一步只核对你写的文字要求，不读附件内容。",
+  shape: "请自己对照；系统不会自动按模板套格式。",
+  workflow: "流程里的附件不会自动传给各步骤的技能。",
+  empty: "还没有随附文件，可以先保存文字。",
+  inherited: "原有附件会自动保留；需要时再添加新文件。",
+  advanced: "高级",
+  generated: "查看平台生成的内容",
+  label: "随附文件",
+  unavailable: "文件信息暂不可用",
+  uploading: "正在上传…",
+  downloadError: "下载未完成，请重试。",
+  external: "文件已保存，尚未加入技能。",
+  preview: "预览",
+  download: "下载",
+  replaceTarget: "选择替换目标",
+  newFile: "保留为新增文件",
+  replace: "替换",
+  remove: "移除文件",
+  add: "显式添加到新版本",
+  roleChangeBlocked: "请先确认移除原有文件，再按新用途添加。",
+  roleDialog: "文件已保存在文件库，选好用途再加入本次填写；参考材料不会自动成为依据资料。",
+  recheckShape: "期望结果示例或模板改过后，请核对③的结果样子。",
+};
+export const mainAssetRoles: AuthoringFormAssetRole[] = ["input_sample", "output_sample", "template", "reference"];
+export function inheritedAssetRole(path: string) {
+  return assetRoles.find(role => role.key === "readme" ? path === role.folder : path.startsWith(role.folder))?.key;
+}
+export function assetName(path: string) { return path.split("/").pop() || path; }
 export function assetPath(role: AuthoringFormAssetRole, name: string) {
   return role === "readme" ? "README.md" : assetRoles.find(item => item.key === role)!.folder + name;
 }

@@ -1,0 +1,66 @@
+[
+  {
+    "binding_ref": "input.encounter:authoring",
+    "current_success_reused": false,
+    "historical_scope": "旧报告仅作回归对照，当前全部重新取证。",
+    "changed_dependencies": [
+      "patient_record_result_contract.py"
+    ]
+  },
+  {
+    "binding_ref": "input.list<encounter>:workflow_v2",
+    "current_success_reused": false,
+    "historical_scope": "旧报告仅作回归对照，当前全部重新取证。",
+    "changed_dependencies": [
+      "patient_record_result_contract.py"
+    ]
+  },
+  {
+    "binding_ref": "material.compute.medication_math:material_plan",
+    "current_success_reused": false,
+    "historical_scope": "旧报告仅作回归对照，当前全部重新取证。",
+    "changed_dependencies": [
+      "patient_record_result_contract.py"
+    ]
+  },
+  {
+    "binding_ref": "material.record.basics:material_plan",
+    "current_success_reused": false,
+    "historical_scope": "旧报告仅作回归对照，当前全部重新取证。",
+    "changed_dependencies": [
+      "patient_record_result_contract.py"
+    ]
+  },
+  {
+    "binding_ref": "material.record.diagnoses:material_plan",
+    "current_success_reused": false,
+    "historical_scope": "旧报告仅作回归对照，当前全部重新取证。",
+    "changed_dependencies": [
+      "patient_record_result_contract.py"
+    ]
+  },
+  {
+    "binding_ref": "material.record.medications:material_plan",
+    "current_success_reused": false,
+    "historical_scope": "旧报告仅作回归对照，当前全部重新取证。",
+    "changed_dependencies": [
+      "patient_record_result_contract.py"
+    ]
+  },
+  {
+    "binding_ref": "template.check_one_record:v1:general_record_check",
+    "current_success_reused": false,
+    "historical_scope": "旧报告仅作回归对照，当前全部重新取证。",
+    "changed_dependencies": [
+      "patient_record_result_contract.py"
+    ]
+  },
+  {
+    "binding_ref": "tool.patient_record_read_original:deep_agent",
+    "current_success_reused": false,
+    "historical_scope": "旧报告仅作回归对照，当前全部重新取证。",
+    "changed_dependencies": [
+      "patient_record_result_contract.py"
+    ]
+  }
+]

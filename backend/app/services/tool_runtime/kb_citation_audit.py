@@ -21,6 +21,10 @@ _SAFE_RELEASE_PREFIX_RE = re.compile(
     r"(?:发布|修订|更新|版)\s*(?:】|\])\s*"
 )
 _DOCUMENT_EXTENSION_RE = re.compile(r"\.(?:pdf|md|docx?|txt)$", re.IGNORECASE)
+# What is left of a basis line once its unverified locator and quotes are removed.
+_EMPTY_LOCATOR_LINE_RE = re.compile(
+    r"\s*(?:(?:依据|参考|来源|根据|出自|原文|引用原文)\s*[:：]?|第\s*\d+(?:\s*[-–—~至]\s*\d+)?\s*页|[\s、，,；;])*")
+_STRIPPED_BASIS_NOTE = "依据：出处未核实，待人工核对"
 
 
 @dataclass(frozen=True)
@@ -43,7 +47,7 @@ def audit_kb_citations(output_text: str, audit_events: list[dict[str, Any]] | No
     Never re-read the full chunk to validate text the model was not served.
     """
     from app.services.table_finding_evidence import (
-        child_basis, _unavailable, object_original_quotes, ORIGINAL_QUOTE_LINE, ITEM_HEADING_LINE,
+        child_basis, _same_document, _unavailable, object_original_quotes, ORIGINAL_QUOTE_LINE, ITEM_HEADING_LINE,
     )
     from app.services.evidence_floor_service import delivered_sources
 
@@ -60,7 +64,7 @@ def audit_kb_citations(output_text: str, audit_events: list[dict[str, Any]] | No
     # Keep the original text offsets: identical locators can have one genuine
     # quote and one forged quote, and must not be stripped as a title/page set.
     matches = list(_CITATION_RE.finditer(text))
-    cited, verified, stripped, mentions, patches = [], [], [], [], []
+    cited, verified, stripped, mentions, patches, renames = [], [], [], [], [], []
     claim_ranges = []
     for index, match in enumerate(matches):
         end = matches[index + 1].start() if index + 1 < len(matches) else len(text)
@@ -77,7 +81,7 @@ def audit_kb_citations(output_text: str, audit_events: list[dict[str, Any]] | No
         if _unavailable(text[:match.start()], segment[match.end() - match.start():]):
             basis, rejected = [], []
         else:
-            basis, rejected = child_basis(claim, sources, getattr(registry, "run_id", ""))
+            basis, rejected = child_basis(claim, sources, getattr(registry, "run_id", ""), quote_names_document=True)
         cited.append(item)
         if rejected:
             stripped.append(item)
@@ -90,6 +94,13 @@ def audit_kb_citations(output_text: str, audit_events: list[dict[str, Any]] | No
                 patches.append((match.start() + quote.start(), match.start() + quote.end()))
         elif basis:
             verified.append(item)
+            names = {b["document_name"] for b in basis}
+            name = next(iter(names))
+            if len(names) == 1 and not _same_document(match.group(1), name, _canonical_title):
+                # The quote identified a delivered document the model misnamed;
+                # show its real title so the citation resolves to its receipt.
+                renames.append((match.start(1), match.end(1), name))
+                item["doc_title"] = _normalize_title(name)
         else:
             mentions.append(item)
     # Explicit quotes outside locator paragraphs still need delivery support.
@@ -108,6 +119,8 @@ def audit_kb_citations(output_text: str, audit_events: list[dict[str, Any]] | No
         if mentions:
             trace_step["mentions"] = mentions
     if not patches:
+        for start, end, name in reversed(renames):
+            text = text[:start] + name + text[end:]
         return AuditOutcome(text, [], trace_step, tuple(verified))
     # Union overlapping ranges before deleting them.
     merged = []
@@ -117,10 +130,17 @@ def audit_kb_citations(output_text: str, audit_events: list[dict[str, Any]] | No
         else:
             merged.append((start, end))
     cleaned = text
-    for start, end in reversed(merged):
-        cleaned = cleaned[:start] + cleaned[end:]
-    cleaned = "\n".join(line for line in cleaned.splitlines() if not re.fullmatch(
-        r'\s*(?:依据|参考|来源|根据|出自|原文|引用原文)\s*[:：]?\s*[、，,；;]*\s*', line)).strip()
+    edits = [(start, end, "") for start, end in merged] + renames
+    for start, end, replacement in sorted(edits, reverse=True):
+        cleaned = cleaned[:start] + replacement + cleaned[end:]
+    lines = []
+    for line in cleaned.splitlines():
+        if _EMPTY_LOCATOR_LINE_RE.fullmatch(line) and line.strip():
+            if "依据" not in line:
+                continue
+            line = _STRIPPED_BASIS_NOTE
+        lines.append(line)
+    cleaned = "\n".join(lines).strip()
     if KB_CITATION_UNVERIFIED_NOTICE not in cleaned:
         cleaned = f"{KB_CITATION_UNVERIFIED_NOTICE}\n\n{cleaned.lstrip()}"
     return AuditOutcome(cleaned, [KB_CITATION_UNVERIFIED_WARNING], trace_step, tuple(verified))

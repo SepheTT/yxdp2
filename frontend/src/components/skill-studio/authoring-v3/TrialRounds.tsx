@@ -6,10 +6,13 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
 import { archiveAuthoringExample, diagnoseTrial, getSavedVersionPreview, listAuthoringExamples, requestSavedVersionPreviewStream, saveAuthoringExample, saveTrialRounds,
   type AuthorShapeValue, type AuthoringAssist, type AuthoringExample, type ReviewEdit, type SavedVersionPreviewDetail,
-  type TrialDiagnosis, type TrialFeedbackKind, type TrialRound, type TrialRun } from "@/lib/api";
+  type DecisionRules, type TrialDiagnosis, type TrialFeedbackKind, type TrialRound, type TrialRun } from "@/lib/api";
 import { sections } from "./form-content";
 import { formError } from "./use-authoring-form";
 import type { StartedTrial } from "./TrialCompare";
+
+import {DecisionTrialReview, decisionOf} from './DecisionTrialReview';
+import {DecisionExamples} from './DecisionExamples';
 
 const FEEDBACK: { key: TrialFeedbackKind; label: string }[] = [
   { key: "not_a_problem", label: "这条问题不成立" }, { key: "missed", label: "漏了问题" },
@@ -55,9 +58,9 @@ export function trialSummary(detail?: SavedVersionPreviewDetail | null): { concl
 const conclusionOf = (detail?: SavedVersionPreviewDetail | null) =>
   detail?.result_view && detail.result_view.source === "author" ? detail.result_view.conclusion?.display || detail.result_view.conclusion?.value || null : null;
 
-export function TrialRounds({ formDraftId, versionId, skillId, shape, assist, stale, disabled, onAssist, onApplyEdit, onRegenerate, onGoReview, onGoShape, onOpenPicker, register, onRunStarted }: {
+export function TrialRounds({ formDraftId, versionId, skillId, shape, assist, stale, disabled, onAssist, onApplyEdit, onRegenerate, onGoReview, onGoShape, onOpenPicker, register, onRunStarted, decision, revision, rulesHash, onGoRule }: {
   formDraftId: string; versionId: string; skillId: string; shape: AuthorShapeValue | null | undefined; assist: AuthoringAssist;
-  stale: boolean; disabled: boolean;
+  stale: boolean; disabled: boolean; decision?: DecisionRules | null; revision?: number; rulesHash?: string | null; onGoRule?: (id:string)=>void;
   onAssist: (next: AuthoringAssist) => void; onApplyEdit: (edit: ReviewEdit) => boolean;
   /** Prepares and generates the current text; resolves with the new version id. */
   onRegenerate: () => Promise<string | null>;
@@ -68,6 +71,8 @@ export function TrialRounds({ formDraftId, versionId, skillId, shape, assist, st
   onRunStarted?: (runId: string) => void;
 }) {
   const rounds = assist.trial_rounds || [];
+  const [exampleRefresh,setExampleRefresh]=useState(0);
+  const [roundsSaving,setRoundsSaving]=useState(false);
   const [details, setDetails] = useState<Record<string, SavedVersionPreviewDetail>>({});
   const [fixing, setFixing] = useState<string | null>(null);
   const [kind, setKind] = useState<TrialFeedbackKind>("not_a_problem");
@@ -95,10 +100,10 @@ export function TrialRounds({ formDraftId, versionId, skillId, shape, assist, st
   /** Saves go out in order and only the newest answer is applied, so an older reply never undoes a newer mark. */
   function persist(next: TrialRound[]) {
     const seq = ++saveSeq.current;
-    inFlight.current += 1;
+    inFlight.current += 1;setRoundsSaving(true);
     saving.current = saving.current.then(() => saveTrialRounds(formDraftId, next)).then(result => {
       if (seq === saveSeq.current) onAssist(result.assist);
-    }).catch(err => setError(formError(err))).finally(() => { inFlight.current -= 1; });
+    }).catch(err => setError(formError(err))).finally(() => { inFlight.current -= 1;if(!inFlight.current)setRoundsSaving(false); });
     return saving.current;
   }
   function addRun(trial: StartedTrial, change?: string) {
@@ -129,6 +134,7 @@ export function TrialRounds({ formDraftId, versionId, skillId, shape, assist, st
 
   useEffect(() => {
     let alive = true;
+    if(decision)return;
     void listAuthoringExamples(formDraftId).then(value => { if (alive) setExamples(value.examples); }).catch(() => undefined);
     return () => { alive = false; };
   }, [formDraftId, versionId]);
@@ -213,11 +219,11 @@ export function TrialRounds({ formDraftId, versionId, skillId, shape, assist, st
 
   return <Card className="min-w-0" data-testid="trial-rounds"><CardHeader>
     <CardTitle className="text-base">这一轮试跑{rounds.length > 1 ? `（第 ${rounds.length} 轮）` : ""}</CardTitle>
-    <p className="text-sm text-muted-foreground">挑 2–3 份试跑：一份你认为没问题的，一份有问题的。每份标一下对不对；不对的让助手看看原因。</p>
+    <p className="text-sm text-muted-foreground">{decision?'对照实际材料核对每一项，有问题时指出原因；核对后可以保存为对照例子。':'挑 2–3 份试跑：一份你认为没问题的，一份有问题的。每份标一下对不对；不对的让助手看看原因。'}</p>
   </CardHeader><CardContent className="min-w-0 space-y-4 text-sm">
     {error && <p role="alert" className="text-danger-fg">{error}</p>}
     {!current?.runs.length && <p className="text-muted-foreground">用上面的面板试跑一份，就会出现在这里。</p>}
-    {compared.length > 0 && <section aria-label="前后对比" className="space-y-2">
+    {!decision && compared.length > 0 && <section aria-label="前后对比" className="space-y-2">
       <h3 className="font-medium">改完重跑，前后对比{current?.change ? `：${current.change}` : ""}</h3>
       <div className="overflow-x-auto"><table className="w-full text-xs"><thead><tr className="bg-secondary text-left">
         <th className="px-2 py-1">材料</th><th className="px-2 py-1">上一轮</th><th className="px-2 py-1">这一轮</th><th className="px-2 py-1">变化</th></tr></thead>
@@ -230,7 +236,11 @@ export function TrialRounds({ formDraftId, versionId, skillId, shape, assist, st
             <td className="px-2 py-1">{!after ? "—" : changed ? "变了" : TERMINAL.has(details[after.run_id]?.status || "") ? "没变" : "…"}</td></tr>;
         })}</tbody></table></div></section>}
     {(current?.runs || []).map(run => {
-      const summary = trialSummary(details[run.run_id]);
+      const detail=details[run.run_id];
+      if(decision && detail && decisionOf(detail))return <DecisionTrialReview key={run.run_id} formDraftId={formDraftId} revision={revision!} versionId={versionId} run={run} detail={detail}
+        disabled={disabled || stale || roundsSaving} onAssist={onAssist} onGoRule={onGoRule!} onExampleSaved={()=>setExampleRefresh(v=>v+1)}/>;
+      if(decision)return <p key={run.run_id} role="status">{run.label}：{detail && TERMINAL.has(detail.status)?'这次没形成可核对的规则结果，请重新试跑。':'正在读取试跑结果…'}</p>;
+      const summary = trialSummary(detail);
       const settled = details[run.run_id] && TERMINAL.has(details[run.run_id].status);
       return <article key={run.run_id} aria-label={`试跑 ${run.label}`} className={`space-y-2 rounded-md border p-3 ${run.verdict === "wrong" ? "border-danger-border" : ""}`}>
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -269,22 +279,22 @@ export function TrialRounds({ formDraftId, versionId, skillId, shape, assist, st
         </div>}
       </article>;
     })}
-    {(baseline?.runs.length || 0) > 0 && <div className="flex flex-wrap items-center gap-3 rounded-md border border-warning-border bg-warning-bg p-3">
+    {!decision && (baseline?.runs.length || 0) > 0 && <div className="flex flex-wrap items-center gap-3 rounded-md border border-warning-border bg-warning-bg p-3">
       <p className="text-warning-fg">描述改过了，上面的试跑是按改之前跑的。</p>
       <Button size="sm" disabled={disabled || !!working} onClick={() => void rerunRound(wrong.length ? `按试跑改了 ${wrong.length} 处` : "描述改过")}>
         {working === "rerun" ? "正在生成并重跑…" : `用新描述重跑这 ${baseline?.runs.length} 份，前后对比`}</Button></div>}
 
-    <section aria-label="对照例子" className="space-y-2 border-t border-faint pt-3">
+    {!decision && <section aria-label="对照例子" className="space-y-2 border-t border-faint pt-3">
       <h3 className="font-medium">对照例子</h3>
       <p className="text-xs text-muted-foreground">把你标过对错的试跑存下来，连同你认定的结论。以后改描述或发新版前跑一遍，结论和你认定的不一样就会标出来。</p>
-      {verdictCount > 0 && <div className="space-y-2">
+      {!decision && verdictCount > 0 && <div className="space-y-2">
         {wrong.filter(r => options.length).map(run => <label key={run.run_id} className="flex flex-wrap items-center gap-2 text-xs">{run.label} 你认定的结论
           <select aria-label={`${run.label} 你认定的结论`} className="h-8 rounded-md border px-2" value={expected[run.run_id] || ""}
             onChange={event => setExpected(value => ({ ...value, [run.run_id]: event.target.value }))}>
             <option value="">请选</option>{[...options, "待人工判断"].map(o => <option key={o} value={o}>{o}</option>)}</select></label>)}
         <Button size="sm" variant="outline" disabled={disabled || working === "examples" || wrong.some(r => options.length && !expected[r.run_id])}
           onClick={() => void saveExamples()}>{working === "examples" ? "正在保存…" : `存为对照例子（${verdictCount} 份）`}</Button></div>}
-      {examples.length > 0 && <div className="space-y-1">
+      {!decision && examples.length > 0 && <div className="space-y-1">
         {examples.map(example => {
           const result = exampleResults[example.example_id];
           const got = result && result !== "running" ? conclusionOf(result) : null;
@@ -298,7 +308,9 @@ export function TrialRounds({ formDraftId, versionId, skillId, shape, assist, st
         })}
         <Button size="sm" variant="outline" disabled={disabled || stale || working === "examples-run"} onClick={() => void runExamples()}>
           {working === "examples-run" ? "正在跑对照例子…" : `用当前版本跑对照例子（${examples.length} 份）`}</Button></div>}
-    </section>
+    </section>}
+    {decision && rulesHash && revision!==undefined && <DecisionExamples formDraftId={formDraftId} revision={revision} versionId={versionId} rules={decision} rulesHash={rulesHash}
+      refresh={exampleRefresh} disabled={disabled || working!==null} onGoRule={onGoRule!} onRerun={runs=>rerunRound('输入定义有变化，重新读取材料',runs)}/>}
   </CardContent></Card>;
 }
 

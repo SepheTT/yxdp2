@@ -66,6 +66,13 @@ def assert_child_completion_contract(
             (rule_version['skill_version_id'],))
         rule_version.update(row or {})
     try:
+        from app.services.decision_rules_lifecycle import assert_publish_ready
+        # Every publication caller passes here, including import, rollback and promotion.
+        if conn is not None and rule_version.get('skill_version_id'):
+            full = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_version_id=%s', (rule_version['skill_version_id'],))
+            if full:
+                rule_version.update(full)
+        assert_publish_ready(conn, rule_version)
         validate_rule_declaration(rule_version)
         assert_encounter_publish_ready(conn, version or {})
     except ValueError as exc:

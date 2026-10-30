@@ -206,7 +206,7 @@ def freeze_form_assets(conn, form, generation, candidate, *, previous, user_id, 
         uploaded_paths = {a.path for a in (op.upload for op in operations) if a}
         changed_paths = {entries[f['path']].path for f in prior_files if f['path'] in entries and entries[f['path']].asset_ref in targets}
         candidate['skill_spec']['bundle_files'] = [f for f in candidate['skill_spec']['bundle_files']
-            if f['path'] not in uploaded_paths | changed_paths and (not generation['base'] or f['path'] not in entries)]
+            if f['path'] not in uploaded_paths | changed_paths and (f['path'] == 'rules/decision.json' or not generation['base'] or f['path'] not in entries)]
         declarations = None
         if preserved:
             # The kept runtime's own declarations, never the form's.
@@ -388,6 +388,11 @@ def deterministic_form_checks(form, catalog, resources, *, bundle, asset_errors,
     if form.processing != 'document' and not form.basis.strip() and not form.basis_file_ids and not form.checks.strip() and not form.assets:
         notices.append(NO_BASIS_NOTICE)
     errors += operation_errors
+    from app.services.decision_rules_lifecycle import require_confirmed
+    try:
+        require_confirmed(form)
+    except ValueError as exc:
+        errors.append(dict(code='decision_confirmation_required', sections=['decision'], message_template=str(exc)))
     candidate = None
     if checks is not None:
         if form.processing == 'table' and not checks:
@@ -534,9 +539,16 @@ def prepare_form(conn, *, form_draft_id, expected_revision, user_id, is_admin=Fa
                     c['no_concern_requires_tools'] = normalize_required_reference_tools(tools)
                 except ValueError as exc:
                     raise forms.AuthoringFormError('form_check_selection_invalid') from exc
+    from app.services.decision_rules_lifecycle import require_confirmed, compile_rules
+    try:
+        require_confirmed(form)
+    except ValueError as exc:
+        asset_errors.append(dict(code='decision_confirmation_required', sections=['decision'], message_template=str(exc)))
     if preserved:
         errors, candidate = preserved_form_checks(conn, form, generation['base'], user_id=user_id, is_admin=is_admin)
         errors, notices, brief = asset_errors + errors, [], dict(route=None)
+        if candidate and not errors:
+            compile_rules(form, candidate['skill_spec'])
     else:
         errors, notices, brief, candidate = deterministic_form_checks(form, catalog, resources,
             bundle=bundle, asset_errors=asset_errors, checks=checks)
@@ -636,6 +648,10 @@ def generate_form(conn, *, form_draft_id, expected_revision, prepared_hash, chec
         checks_source=g['checks_status'] if review_mode != 'raw_only' else 'raw_only',
         checks_review_hash=checks_review_hash, external_assets=g['external_assets'],
         prepared_asset_digest=(g.get('bundle_assets') or {}).get('prepared_asset_digest'), confirmed=True)
+    from app.services.decision_rules_lifecycle import authoring_proof
+    proof = authoring_proof(form)
+    if proof:
+        source['decision_authoring'] = proof
     if preserved:
         # Run/publish behaviour stays the kept version's own (see behavior_meta).
         source['preserved_runtime'] = {k: preserved.get(k) for k in ('skill_id', 'version_id', 'schema_version')}

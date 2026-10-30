@@ -183,7 +183,7 @@ test("confirmed HIS version uses snapshot workspace and blocks unready skill ent
     assert.ok(workspaceRenders>before);
     assert.equal(document.querySelectorAll("img").length,0);
     assert.equal((screen.getByRole("button",{name:"运行能力"}) as HTMLButtonElement).disabled,true);
-    assert.ok(screen.getByText("病历分类信息还在整理，完成后再运行"));
+    assert.ok(screen.getByText("病历还在整理，完成后可运行"));
     fireEvent.click(screen.getByRole('button',{name:/返回病历中心/}));
     assert.equal(routes.at(-1),'/patient-records?tab=his&hisPage=2');
   } finally {cleanup();Object.assign(version,old);delete version.source_kind;user.role="viewer";searchParams.delete('version');searchParams.delete('from');}

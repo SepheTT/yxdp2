@@ -575,9 +575,15 @@ def _output_schema(spec: dict[str, Any]) -> dict[str, Any]:
         "model_config": dict(raw.get("model_config") or {}),
         "result_contract": dict(raw.get("result_contract") or {}),
     }
+    if raw.get("batch_report") is not None:
+        from app.schemas.author_shape import BatchReportRequirement
+        schema["batch_report"] = BatchReportRequirement.model_validate(raw["batch_report"]).model_dump()
     if raw.get("author_shape") is not None:
         from app.schemas.author_shape import AuthorShape
         schema["author_shape"] = AuthorShape.model_validate(raw["author_shape"]).model_dump()
+    if raw.get('decision_rules') is not None:
+        from app.services.decision_rules_lifecycle import declaration
+        schema['decision_rules'] = declaration({'output_schema': raw})
     normalize_result_contract(spec.get("input_schema"), schema)
     from app.services.result_display import normalize_display
     normalize_display(schema["result_contract"])
@@ -1269,6 +1275,8 @@ def _deep_agent_package_uploads(draft, *, declarations=None):
     skill_md = '---\n' + yaml.safe_dump(header, allow_unicode=True, sort_keys=False) + '---\n\n' + str(spec.get('system_prompt') or '').strip() + '\n'
     preserved = (draft.get('form_source') or {}).get('preserved_runtime')
     if preserved:
+        from app.services.decision_rules_lifecycle import with_rule_declaration
+        declarations = with_rule_declaration(declarations or {}, spec.get('output_schema'), spec.get('input_schema'))
         skill_md = str(spec.get('system_prompt' if spec.get('runtime_mode') == 'deep_agent' else 'prompt_template') or '')
     elif draft.get('form_source'):
         from app.services.authoring_form_assembler import serialize_form_skill_md
@@ -1285,6 +1293,10 @@ def _deep_agent_package_uploads(draft, *, declarations=None):
         files = composed.files
     else:
         files = {'SKILL.md': skill_md.encode('utf-8'), **{f['path']: f['content'].encode('utf-8') for f in text_files}}
+    if not composed and spec.get('output_schema', {}).get('decision_rules'):
+        import json
+        files['skill.pkg.json'] = json.dumps(dict(pack_format='deep_agent_bundle', runtime_mode='deep_agent',
+            execution_protocol=header['execution_protocol'], output_schema=_output_schema(spec)), ensure_ascii=False, sort_keys=True).encode('utf-8')
     return [LocalPackageUpload(filename=PurePosixPath(p).name, relative_path=p, content=b) for p,b in files.items()], composed
 
 
@@ -1439,9 +1451,12 @@ def _revise_preserved_skill(
     spec = draft.get("skill_spec") or {}
     prompt = str(spec.get("system_prompt" if deep else "prompt_template") or "")
     package_id: str | None = None
+    from app.services.decision_rules_lifecycle import with_rule_declaration, declaration
+    declarations = with_rule_declaration(version_declarations(original), spec.get('output_schema'), spec.get('input_schema'))
+    rules_changed = declaration(original) is not None or declaration(declarations) is not None
     try:
         package_id, bundle_root = _stage_deep_agent_package(
-            conn, draft=draft, user_id=user_id, declarations=version_declarations(original) if deep else None)
+            conn, draft=draft, user_id=user_id, declarations=declarations if deep else None)
         meta = {k: v for k, v in (loads_json(original.get("authoring_meta_json"), {}) or {}).items()
                 if k not in ("bundle_assets", "encounter_trial_approval")}
         meta.update({k: v for k, v in _authoring_meta(draft).items()
@@ -1466,6 +1481,10 @@ def _revise_preserved_skill(
             "snapshot_digest": None, "snapshot_path": None, "last_dryrun_run_id": None,
             "dryrun_approved_at": None, "created_at": utc_now_iso(),
         }
+        if rules_changed:
+            changed['input_schema_json'] = dumps_json(declarations['input_schema'])
+            changed['output_schema_json'] = dumps_json(declarations['output_schema'])
+            changed['skill_config_json'] = dumps_json(declarations['skill_config'])
         bundle = loads_json(original.get("authoring_bundle_json"), None)
         if "table_batch_intent" in meta and isinstance(bundle, dict) and isinstance(bundle.get("authoring_meta"), dict):
             bundle["authoring_meta"]["table_batch_intent"] = deepcopy(meta["table_batch_intent"])

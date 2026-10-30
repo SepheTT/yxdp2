@@ -301,7 +301,134 @@ class TrialGatePG(unittest.TestCase):
         self.assertEqual(retried.status_code, 200)
         self.assertTrue(retried.json()['data']['record_batch_entry']['editor_url'])
 
-    def test_entry_inherited_from_an_older_version_is_not_reused(self):
+    def new_single_version(self):
+        from app.services.local_skill_package_service import LocalPackageUpload, import_local_skill_package, get_skill_package
+        with self.connection() as conn:
+            imported = import_local_skill_package(conn, owner_user_id=self.owner, files=[LocalPackageUpload(
+                filename='SKILL.md', content=b'---\nname: fixture\nexecution_profile: general_flexible\nruntime_mode: deep_agent\n---\n\nRevised single.')])
+            package = get_skill_package(conn, imported['package_id'], owner_user_id=self.owner, is_admin=True)
+            return skills.create_skill_version(conn, self.sid, dict(
+                version_label='v2', runtime_mode='deep_agent', runtime_adapter='deep_agent',
+                execution_protocol='tool_runtime_v1', bundle_root_path=package['bundle_root_path'], package_id=imported['package_id'],
+                input_schema=json.loads(self.version['input_schema_json']), logic_notes='Revised single',
+                output_schema={'result_contract': {'kind': 'text'}}),
+                caller_is_admin=True, caller_user_id=self.owner)
+
+    def publish_next_single(self, version_id):
+        # Clinical readiness has separate real-trial coverage above. Only that
+        # boundary is synthetic; API, compiler, wrapper proof and PG are real.
+        with patch.object(gate, 'assert_encounter_publish_ready'), \
+             patch.object(gate, 'encounter_publish_readiness', return_value=None):
+            response = self.client(role='admin').post(f'/api/v1/skills/{self.sid}/publish', json={'version_id': version_id})
+        self.assertEqual(response.status_code, 200, response.text)
+        return response.json()['data']
+
+    def test_publish_v2_revises_same_wrapper_and_preserves_history(self):
+        self.publish_for_batch()
+        first = self.publish_next_single(self.svid)['record_batch_entry']
+        v2 = self.new_single_version()
+        second = self.publish_next_single(v2)['record_batch_entry']
+        self.assertEqual(first['skill_id'], second['skill_id'])
+        self.assertNotEqual(first['version_id'], second['version_id'])
+        from app.services import authoring_record_batch_service as batch
+        with self.connection() as conn:
+            versions = conn.execute('SELECT * FROM skill_versions WHERE skill_id=%s', (first['skill_id'],)).fetchall()
+            self.assertEqual(len(versions), 2)
+            published = [v for v in versions if v['is_published']]
+            self.assertEqual([v['skill_version_id'] for v in published], [second['version_id']])
+            self.assertEqual(batch.generated_record_batch_child(conn, published[0])['skill_version_id'], v2)
+            old = next(v for v in versions if v['skill_version_id'] == first['version_id'])
+            self.assertEqual(batch.generated_record_batch_child(conn, old)['skill_version_id'], self.svid)
+            wrappers = batch.record_batch_wrapper_versions(conn, skill_id=self.sid)
+            self.assertEqual(len(wrappers), 1)
+            self.assertEqual(wrappers[0]['visibility_scope'], 'system')
+        again = self.publish_next_single(v2)['record_batch_entry']
+        self.assertEqual(again, second)
+
+    def test_latest_author_edited_draft_is_preserved_with_warning(self):
+        self.publish_for_batch()
+        first = self.publish_next_single(self.svid)['record_batch_entry']
+        v2 = self.new_single_version()
+        with self.connection() as conn:
+            baseline = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_version_id=%s', (first['version_id'],))
+            graph = json.loads(baseline['compiled_dsl_json'])
+            graph['nodes'][2]['config']['fields'][0]['key'] = 'author_reports'
+            edited = skills.create_skill_version(conn, first['skill_id'], dict(
+                version_label='author-edit', runtime_mode='workflow', workflow_definition=graph,
+                input_schema=json.loads(baseline['input_schema_json']),
+                output_schema=json.loads(baseline['output_schema_json'])),
+                caller_is_admin=True, caller_user_id=self.owner)
+        for published in (False, True):
+            with self.subTest(published=published):
+                with self.connection() as conn:
+                    if published:
+                        # Synthetic author's publish proof: check both an edited
+                        # draft and an edited published head without model calls.
+                        conn.execute('UPDATE skill_versions SET is_published=0 WHERE skill_id=%s', (first['skill_id'],))
+                        conn.execute('UPDATE skill_versions SET is_published=1 WHERE skill_version_id=%s', (edited,))
+                    before = conn.execute('SELECT * FROM skill_versions WHERE skill_id=%s ORDER BY skill_version_id', (first['skill_id'],)).fetchall()
+                data = self.publish_next_single(v2)
+                self.assertIn('已由作者修改', data['record_batch_message'])
+                self.assertEqual(data['record_batch_entry']['version_id'], edited)
+                with self.connection() as conn:
+                    after = conn.execute('SELECT * FROM skill_versions WHERE skill_id=%s ORDER BY skill_version_id', (first['skill_id'],)).fetchall()
+                    self.assertEqual(before, after)
+                    self.assertEqual(fetch_one(conn, 'SELECT count(*) AS n FROM skills WHERE owner_user_id=%s', (self.owner,))['n'], 2)
+
+    def test_v2_publish_failure_retries_same_revised_wrapper_draft(self):
+        self.publish_for_batch()
+        first = self.publish_next_single(self.svid)['record_batch_entry']
+        v2 = self.new_single_version()
+        real = skills.publish_version
+        def reject_wrapper(conn, sid, vid, note, **kwargs):
+            if kwargs.get('record_batch_follow_single_version_id'):
+                raise ValueError('synthetic wrapper rejection')
+            return real(conn, sid, vid, note, **kwargs)
+        with patch.object(skills, 'publish_version', side_effect=reject_wrapper):
+            failed = self.publish_next_single(v2)
+        draft = failed['record_batch_entry']
+        self.assertEqual(draft['skill_id'], first['skill_id'])
+        self.assertIn('暂未发布', failed['record_batch_message'])
+        retry = self.publish_next_single(v2)
+        self.assertEqual(retry['record_batch_entry'], draft)
+        with self.connection() as conn:
+            self.assertEqual(fetch_one(conn, 'SELECT count(*) AS n FROM skill_versions WHERE skill_id=%s', (draft['skill_id'],))['n'], 2)
+
+    def test_duplicate_repair_archives_only_old_shell_and_is_idempotent(self):
+        from app.services import authoring_record_batch_service as batch
+        from scripts.ops.repair_duplicate_record_batch_wrappers import scan, repair
+        self.publish_for_batch()
+        first = self.publish_next_single(self.svid)['record_batch_entry']
+        v2 = self.new_single_version()
+        # Reproduce the old publisher's missing history lookup in the test DB.
+        with patch.object(batch, 'record_batch_wrapper_versions', return_value=[]):
+            second = self.publish_next_single(v2)['record_batch_entry']
+        self.assertNotEqual(first['skill_id'], second['skill_id'])
+        with self.connection() as conn:
+            before = conn.execute('SELECT skill_version_id FROM skill_versions ORDER BY skill_version_id').fetchall()
+            plan = scan(conn, self.sid)
+            self.assertEqual(plan[0]['keep']['skill_id'], second['skill_id'])
+            self.assertEqual([w['skill_id'] for w in plan[0]['archive']], [first['skill_id']])
+            self.assertEqual(fetch_one(conn, 'SELECT status FROM skills WHERE skill_id=%s', (first['skill_id'],))['status'], 'published')
+            with conn.transaction(force_rollback=True):
+                graph = json.loads(fetch_one(conn, 'SELECT compiled_dsl_json FROM skill_versions WHERE skill_version_id=%s',
+                    (first['version_id'],))['compiled_dsl_json'])
+                graph['nodes'][2]['config']['fields'][0]['key'] = 'author_reports'
+                conn.execute('UPDATE skill_versions SET compiled_dsl_json=%s WHERE skill_version_id=%s', (dumps_json(graph), first['version_id']))
+                protected = scan(conn, self.sid)[0]
+                self.assertEqual(protected['archive'], [])
+                self.assertEqual(protected['skipped'][0]['reason'], 'author_edited_or_not_generated')
+            self.assertEqual(repair(conn, self.sid), plan)
+            old = fetch_one(conn, 'SELECT * FROM skills WHERE skill_id=%s', (first['skill_id'],))
+            self.assertEqual(old['status'], 'archived')
+            self.assertTrue(old['archived_at'])
+            self.assertTrue(old['archived_reason'])
+            self.assertEqual(old['replaced_by_skill_id'], second['skill_id'])
+            self.assertEqual(scan(conn, self.sid), [])
+            self.assertEqual(repair(conn, self.sid), [])
+            self.assertEqual(before, conn.execute('SELECT skill_version_id FROM skill_versions ORDER BY skill_version_id').fetchall())
+
+    def test_dangling_entry_from_an_older_version_creates_first_real_wrapper(self):
         self.publish_for_batch()
         path = f'/api/v1/skills/{self.sid}/versions/{self.svid}/record-batch-draft'
         with self.connection() as conn:

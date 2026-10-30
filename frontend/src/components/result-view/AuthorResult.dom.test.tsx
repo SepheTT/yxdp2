@@ -90,3 +90,43 @@ test("confirming the arranged conclusion is a real edit that starts from what pe
     [["run-1", "conclusion", "不合理", "药师确认", 0]]);
   assert.equal(changed.at(-1).conclusion.display, "不合理");
 });
+
+test("a recovered protocol slip or a spent input budget adds no unexplained notice", () => {
+  const { resultAttention } = require("@/components/result-view/resultAttention");
+  const done = { ...view(), state: "done", state_label: "", reasons: [] };
+  assert.deepEqual(resultAttention(done, ["tool_runtime_protocol_error:tool_call_incomplete_finish_reason",
+    "tool_call_protocol_recovered", "tool_loop_cumulative_input_cap_reached"]), []);
+  assert.equal(resultAttention(done, ["tool_runtime_protocol_error:tool_call_incomplete_finish_reason"])[0].text,
+    "运行留下了一条未说明原因的提示，请联系管理员查看。");
+});
+
+
+test("a report keeps prose and tables intact and collects manual reasons after its last section and in Word", () => {
+  const report = written();
+  report.sections[0].unverified = true;
+  report.sections[0].text = "| 方面 | 评价 |\n|---|---|\n| 有效性 | 合理 |";
+  report.sections.push({ key: "s2", title: "总结", text: "最后一段原文", sources: [], unverified: false });
+  const box = render(<AuthorResult runId="run-1" view={report} />);
+  const footer = box.getByRole("region", { name: "需人工核实" });
+  const body = box.getByText(report.sections[0].text, { exact: true, normalizer: (s: string) => s });
+  assert.equal(body.textContent, report.sections[0].text);
+  assert.ok(body.closest("section")!.querySelector("h3")!.parentElement!.textContent!.includes("待人工判断"));
+  assert.ok(box.getByText("最后一段原文").compareDocumentPosition(footer) & Node.DOCUMENT_POSITION_FOLLOWING);
+  assert.ok(footer.textContent!.includes("申诉理由：这一段的出处没有对上本次已核对的依据"));
+  const { sectionsWordHtml } = require("./AuthorResult");
+  const html = sectionsWordHtml(report);
+  assert.ok(html.indexOf("需人工核实") > html.indexOf("最后一段原文"));
+  assert.ok(html.includes("申诉理由 · 待人工判断"));
+});
+
+test("text floor reasons are shown in a separate manual review footer", () => {
+  const { EvidenceFloorPanel } = require("@/components/skill-run/EvidenceFloorPanel");
+  const box = render(<><p>表格后的最后一段</p><EvidenceFloorPanel value={{ findings: [
+    { conclusion: "有效性", verdict: "已核对依据", gap_reasons: [] },
+    { conclusion: "安全性", verdict: "需人工", gap_reasons: ["basis_missing"], review_reasons: ["缺少原文依据"] }
+  ] }} /></>);
+  const footer = box.getByRole("region", { name: "需人工核实" });
+  assert.ok(footer.textContent!.includes("待人工判断 · 安全性"));
+  assert.ok(footer.textContent!.includes("缺少原文依据"));
+  assert.equal(footer.textContent!.includes("有效性"), false);
+});

@@ -199,6 +199,17 @@ class GeneralInstallPGTests(unittest.TestCase):
         with patch('app.services.kb_service.enqueue_canonical_ingest'),patch('app.services.kb_service._sync_enqueue'):
             return service.install_content_deployment(self.conn,dep,maintenance_confirmed=True)
 
+    def test_batch_report_requirement_archive_import_roundtrip(self):
+        expected = {'requirement': '分号多值拆开计数；按科室统计'}
+        self.payload['version']['output_schema']['batch_report'] = expected
+        path = self.archive(); dep = self.upload(path)
+        pre = self.preflight(dep); self.assertEqual(pre['status'], 'preflight_passed', pre)
+        result = self.install(dep); self.assertEqual(result['status'], 'validation_required', result)
+        refs = result['items'][0]['target_refs']
+        version = fetch_one(self.conn, 'SELECT output_schema_json FROM skill_versions WHERE skill_version_id=%s', (refs['skill_version_id'],))
+        self.assertEqual(json.loads(version['output_schema_json'])['batch_report'], expected)
+        service._check_general_target(self.conn, self.asset, refs)
+
     def test_default_install_roundtrip_replay_unpublished(self):
         path=self.archive();dep=self.upload(path)
         pre=self.preflight(dep);self.assertEqual(pre['status'],'preflight_passed',pre)

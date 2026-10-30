@@ -1,0 +1,50 @@
+{
+  "verdict": "NOT READY",
+  "ready_bindings": 6,
+  "not_ready_bindings": 2,
+  "stale_before": 8,
+  "stale_after": 8,
+  "formal_acceptance_unchanged": true,
+  "production_diff_empty": true,
+  "staged_diff_empty": true,
+  "head_branch_unchanged": true,
+  "frontend_symlink_unchanged": true,
+  "new_files_confined_to_task": true,
+  "privacy_scans_passed": true,
+  "schema_valid": true,
+  "front_back_snapshot_equal": true,
+  "frozen_assets_unchanged": true,
+  "listener_unchanged": true,
+  "report_sha256": "4356a4c88b4b295724920ad854c7cc676b7626a29ecffd0bab81db278f67fbfc",
+  "formal_sha256": "f579f6023c3901f627ac08ccb455b8b3c35ff6c325d15248536ed116bd7fee99",
+  "test_result": {
+    "modules": [
+      "test_runtime_capability_catalog",
+      "test_runtime_capability_catalog_acceptance",
+      "test_record_skill_path",
+      "test_record_skill_input",
+      "test_patient_record_material_compute",
+      "test_patient_record_material_blocks",
+      "test_patient_record_reading",
+      "test_patient_record_result_contract",
+      "test_patient_record_templates",
+      "test_patient_record_tool_catalog",
+      "test_general_skill_kb_section_and_repeat",
+      "test_decision_runtime"
+    ],
+    "tests_run": 229,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 1,
+    "successful": true,
+    "elapsed_seconds": 10.563,
+    "raw_log_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-29.evidence/unit-tests.log"
+  },
+  "created_run_count": 11,
+  "model_totals": {
+    "calls": 84,
+    "minimax_calls": 0,
+    "non_qwen_calls": 0,
+    "missing_raw_endpoint": 0
+  }
+}

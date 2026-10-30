@@ -83,6 +83,8 @@ let pickerProps: any;
 let runnerProps: any;
 let sourceProps: any;
 let versionPublished = false;
+let savedFocusLabel: string | undefined;
+let savedDecisionFields: Record<string, unknown>[] = [];
 let preview = trial();
 let chatUploadReady = true;
 let publishFailure: Error | null = null;
@@ -100,7 +102,7 @@ function shape(): any {
 }
 // The server validates the confirmed shape and stores it with every default filled in.
 function serverShape(value: any): any {
-  return { version: 1, show: "problems_only", ...clone(value),
+  return { version: 1, show: value.kind === "sections" ? "all" : "problems_only", ...clone(value),
     fields: value.fields.map((f: any) => ({ options: [], multi: false, allow_empty: true, ...clone(f) })) };
 }
 function shaped<T extends AbilityAuthoringFormInput>(form: T): T {
@@ -216,7 +218,9 @@ mock("@/lib/api", { ...api,
     can_approve: trialRole === 'admin', reason: null, message_zh: null, publish_reason: 'encounter_trial_run_required', publish_message_zh: '等待管理员核对批准。' }),
   approveEncounterTrial: async (...args: any[]) => { calls.push({name:'approve-record', args}); encounterApproved = true; },
   getSkillDetail: async () => { if (professionalReadFailure) throw new Error("unavailable"); return { skill_id: "skill-one", visibility_scope: "user" }; },
-  listSkillVersions: async () => versionPublished ? [{ skill_version_id: "version-one", is_published: true }] : [],
+  getDecisionPublishGate: async () => ({ ready: true, items: [] }),
+  listSkillVersions: async () => versionPublished || savedFocusLabel !== undefined || savedDecisionFields.length ? [{ skill_version_id: "version-one", is_published: versionPublished,
+    input_schema: { fields: [{ key: "focus_scope", label: savedFocusLabel, type: "textarea" }, ...savedDecisionFields] } }] : [],
   downloadChatArtifact: async (...args: any[]) => { calls.push({ name: "artifact", args }); },
   getSavedVersionPreview: async (...args: any[]) => { calls.push({ name: "preview", args }); if (previewFailure) throw previewFailure; return clone(preview); },
   getLibraryFileTextPreview: async (id: string) => ({ file_id: id, original_name: "样例.md", content: "期望的样例正文", truncated: false }),
@@ -293,6 +297,10 @@ async function startTrial() {
 function steps() { return within(screen.getByRole("navigation", { name: "创建步骤", hidden: true })).getAllByRole("button", { hidden: true }); }
 function stepLabels() { return steps().map(item => item.textContent); }
 function currentStep() { return steps().findIndex(item => item.getAttribute("aria-current") === "step") + 1; }
+function openGeneratedContent() {
+  const summary = screen.getByText("查看平台生成的内容");
+  (summary.closest("details") as HTMLDetailsElement).open = true;
+}
 async function goStep(n: number) { fireEvent.click(steps()[n - 1]); await settle(); }
 function reviewStep() { return within(screen.getByTestId("review-step")); }
 function reviewText() { return screen.getByTestId("review-step").textContent || ""; }
@@ -330,6 +338,7 @@ function checklist() {
 }
 const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 afterEach(() => {
+  savedFocusLabel = undefined; savedDecisionFields = [];
   sourceOperations = []; sourceFailure = false; sourceRecordNote = ""; encounterApproved = false; batchMissing = false;
   cleanup(); describeResult = null; describeError = null; describeDelay = null; professionalReadFailure = false; trialRole = "admin"; calls.length = 0; stored = draft(); analysisResult = null; targetFailure = null; analysisDelay = null; beginDelay = null; refreshFailure = null; generationFailure = null; generateDelay = null; scrollTargets = []; saveError = null; loadError = null; delayedSave = null;
   normalizeServer = false; delayedPrepare = null; prepareResult = null; checksHash = "checks-hash"; preview = trial(); publishFailure = null; previewFailure = null; publishDelay = null; versionPublished = false; chatUploadReady = true; dom.window.confirm = () => true;
@@ -399,9 +408,9 @@ test('imported skill reopens as one prose box with its runtime kept, then checks
     assert.equal(screen.queryByRole('button', { name: '选择依据资料' }), null);
     assert.ok(screen.getByText('依据资料沿用原技能的绑定，这里不能修改。'));
     assert.equal(screen.queryByRole('button', { name: /移除依据/ }), null);
-    assert.equal(!!screen.queryByRole('button', { name: '添加文件' }), runtime_mode === 'deep_agent');
+    assert.equal(!!screen.queryByRole('button', { name: '要处理的材料' }), runtime_mode === 'deep_agent');
     assert.equal(/[A-Za-z_]{4,}/.test(screen.getByText(/这是导入的技能/).textContent || ''), false);
-    if (runtime_mode === 'deep_agent') await click('从新版本删除 scripts/run.py');
+    if (runtime_mode === 'deep_agent') { fireEvent.click(screen.getByText('高级')); await settle(); await click('从新版本删除 run.py'); }
     edit('body', '# 标题\n\n改过的正文\n'); await click('保存草稿');
     const sent = calls.find(c => c.name === 'update')!.args[1].form;
     assert.equal(sent.body, '# 标题\n\n改过的正文\n');
@@ -505,6 +514,18 @@ test("all three processing choices on ① persist and the cards support the keyb
   fireEvent.keyDown(screen.getByRole("radio", { name: /一份材料/ }), { key: "ArrowRight" }); await settle();
   assert.equal(screen.getByRole("radio", { name: /表格逐行或分组/ }).getAttribute("aria-checked"), "true");
 });
+test("only record skills offer an optional name for the extra input and save the author's choice", async () => {
+  fakeTimers(); await mount(true); await goStep(1);
+  const label = "病历之外要用户填的内容叫什么（选填，默认“关注范围”）";
+  assert.equal(screen.queryByLabelText(label), null);
+  fireEvent.click(screen.getByRole("radio", { name: /一次住院病历/ })); await settle();
+  const control = screen.getByLabelText(label) as HTMLInputElement;
+  assert.equal(control.tagName, "INPUT"); assert.equal(control.value, "");
+  fireEvent.change(control, { target: { value: "医保疑点" } }); await advance(1600);
+  assert.equal(calls.filter(call => call.name === "update").at(-1)!.args[1].form.focus_scope_label, "医保疑点");
+  fireEvent.click(screen.getByRole("radio", { name: /一份材料/ })); await settle();
+  assert.equal(screen.queryByLabelText(label), null);
+});
 test("six asset roles restore on ④ with the correct planned paths, without declaring binary materialized", async () => {
   stored = draft({ ...emptyForm, assets: assetRoles.map(role => ({ file_id: role.key, role: role.key })) }); await mount(true); await goStep(4);
   for (const role of assetRoles) assert.ok(screen.getAllByText(new RegExp(escapeRegExp(assetPath(role.key, `${role.key}.md`)))).length > 0);
@@ -524,13 +545,14 @@ test("upload on ④ goes through library then explicit role confirmation before 
   assert.equal(calls.find(call => call.name === "upload")!.args[0].library_category, "my_files");
   assert.equal(calls.find(call => call.name === "upload")!.args[0].upload_origin, "authoring_form");
 });
-test("asset role dialog uses the existing Select and displays all six landing paths", async () => {
+test("asset role dialog keeps six roles editable and explains them without directory paths", async () => {
   let selected: unknown;
   render(<AssetRoleDialog files={[{ file_id: "one", original_name: "file.md" }]} onClose={() => undefined} onConfirm={value => { selected = value; }} />);
   for (const role of assetRoles) {
     fireEvent.keyDown(screen.getByRole("combobox"), { key: "ArrowDown" }); await settle();
     fireEvent.click(screen.getByRole("option", { name: role.title })); await settle();
-    assert.ok(screen.getByText(`预定落点：${assetPath(role.key, "file.md")} · 待服务器核对`));
+    assert.ok(screen.getAllByText(role.hint).length);
+    assert.equal(document.body.textContent?.includes(assetPath(role.key, "file.md")), false);
   }
   await click("确认用途"); assert.deepEqual(selected, [{ file_id: "one", role: "readme" }]);
 });
@@ -674,9 +696,10 @@ test("confirmed asset landing paths are consistent before save and after resume 
   fireEvent.change(screen.getByLabelText("上传随附文件"), { target: { files: [new dom.window.File(["text"], "sample.md")] } }); await settle();
   await click("确认用途");
   const path = "assets/samples/input/sample.md";
+  openGeneratedContent();
   const entry = screen.getByRole("button", { name: path });
   assert.ok(entry.querySelector("span")?.className.includes("truncate")); assert.equal(entry.querySelector("span")?.getAttribute("title"), path);
-  await advance(1600); cleanup(); await mount(true); await goStep(4);
+  await advance(1600); cleanup(); await mount(true); await goStep(4); openGeneratedContent();
   assert.ok(screen.getByRole("button", { name: path }));
   assert.equal(screen.queryByText("待确认的随附文件"), null);
 });
@@ -697,6 +720,28 @@ test("a material trial with no text and no file does not start", async () => {
   assert.ok(screen.getByText(/还没有试跑材料/)); assert.equal(runnerProps.autoRunToken, 0);
   assert.equal(screen.queryByRole("button", { name: "发布能力" }), null);
   assert.ok(screen.getByText(/PDF、Word \.docx、文本 \.txt\/\.md/));
+});
+test('trial renders rule user fields with labels and submits exact binding keys while blanks stay absent', async () => {
+  savedDecisionFields = [
+    { key: 'request.kind', label: '类别', description: '选择本次类别', type: 'select', decision_input: 'kind', options: [{ value: 'opt_1', label: '类别甲' }] },
+    { key: 'flag', label: '是否存在', type: 'select', decision_input: 'flag', options: [{ value: 'true', label: '是' }, { value: 'false', label: '否' }] },
+    { key: 'cost', label: '费用', type: 'number', decision_input: 'cost', step: 'any' },
+    { key: 'time', label: '时刻', type: 'date', format: 'datetime-local', decision_input: 'time' },
+    { key: 'unanswered', label: '未填写', type: 'select', decision_input: 'unanswered', options: [{ value: 'false', label: '否' }] },
+  ];
+  await generate();
+  assert.ok(screen.getByLabelText('类别'));
+  assert.ok(screen.getByText('选择本次类别'));
+  assert.equal(screen.getByRole('option', { name: '类别甲' }).getAttribute('value'), 'opt_1');
+  assert.equal((screen.getByLabelText('是否存在') as HTMLSelectElement).value, '');
+  assert.equal(screen.getByLabelText('费用').getAttribute('type'), 'number');
+  assert.equal(screen.getByLabelText('时刻').getAttribute('type'), 'datetime-local');
+  for (const [label, value] of [['类别', 'opt_1'], ['是否存在', 'false'], ['费用', '0'], ['时刻', '2026-10-30T09:15']]) {
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  }
+  fireEvent.change(screen.getByLabelText('本次输入文字'), { target: { value: '合成事实材料' } });
+  await startTrial();
+  assert.deepEqual(runnerProps.inputs, { input: '合成事实材料', 'request.kind': 'opt_1', flag: 'false', cost: '0', time: '2026-10-30T09:15' });
 });
 test("no sample renders only real results; binary output sample stays file preview and download", async () => {
   await generate(); await startTrial(); assert.equal(screen.queryByRole("region", { name: "输出样例" }), null);
@@ -839,10 +884,21 @@ test("material trial with an evidence object renders as normal output and stays 
 });
 test("encounter trial sends the fixed record version and keeps the existing patient report renderer", async () => {
   await generate({ processing: "encounter" }); await click("选择固定病历");
+  assert.equal(screen.getByLabelText("关注范围（选填）").tagName, "TEXTAREA");
   preview = trial({ output: null, output_object: { encounter_ref: { encounter_id: "record-one", version_id: "record-v1" },
     facts: [], issues: [], gaps: [], record_identity: { label: "合成病历" }, record_evidence_status: "verified", basis_status: "unverified", clinical_review_status: "pending" } });
   await startTrial(); assert.deepEqual(runnerProps.inputs.encounter, { encounter_id: "record-one", version_id: "record-v1" });
   assert.deepEqual(runnerProps.inputFiles, []); assert.ok(screen.getByText("合成病历"));
+});
+test("record trial takes the saved schema's custom label and preserves a long multiline input", async () => {
+  savedFocusLabel = "医保疑点";
+  await generate({ processing: "encounter", focus_scope_label: "尚未保存的名称" });
+  const control = screen.getByLabelText("医保疑点（选填）") as HTMLTextAreaElement;
+  assert.equal(control.tagName, "TEXTAREA"); assert.ok(control.rows >= 4);
+  const finding = "疑点项目：合成检查项目\n疑点问题：" + "合成疑点说明".repeat(60) + "\n请核查原文依据。";
+  fireEvent.change(control, { target: { value: finding } });
+  await click("选择固定病历"); await startTrial();
+  assert.equal(runnerProps.inputs.focus_scope, finding);
 });
 test("changing trial input expires review and a fresh trial restores eligibility", async () => {
   await generate(); await startTrial(); fireEvent.change(screen.getByLabelText("本次输入文字"), { target: { value: "新的试跑输入" } });
@@ -866,7 +922,7 @@ test("publication freezes editing and restored published versions do not offer a
   let resolve!: (value: any) => void; publishDelay = () => new Promise(done => { resolve = done; });
   fireEvent.click(button("确认发布")); await settle();
   // While publishing, the page's own edits on ④ (attached files) are locked.
-  assert.equal((screen.getByRole("button", { name: "添加文件", hidden: true }) as HTMLButtonElement).disabled, true);
+  assert.equal((screen.getByRole("button", { name: "要处理的材料", hidden: true }) as HTMLButtonElement).disabled, true);
   await React.act(async () => resolve({ status: "published" })); await settle(); cleanup();
   versionPublished = true; await mount(true); assert.equal(currentStep(), 4); assert.ok(screen.getByText("已发布。可在能力页查看和使用。"));
   assert.equal(screen.queryByRole("button", { name: "发布能力" }), null);
@@ -1069,9 +1125,11 @@ test("BIN-PR3 directory on ④ uses host binary manifest and does not offer bina
     files: [{ asset_ref: "host-ref", path: "assets/templates/报告.xlsx", size_bytes: 123, sha256: "a".repeat(64), editable: false, source_kind: "library_file", source_file_id: "binary" }] } };
   // ② prepares the saved text by itself; ④ shows what the server checked.
   await mount(true); await goStep(4);
+  openGeneratedContent();
   assert.ok(screen.getByText(/123 bytes · SHA-256 aaaaaaaaaaaa/));
   assert.equal((screen.getByRole("button", { name: /assets\/templates\/报告.xlsx/ }) as HTMLButtonElement).disabled, true);
-  assert.ok(screen.getByText("已核对落点：assets/templates/报告.xlsx"));
+  assert.ok(screen.getByRole("region", { name: "随附文件" }));
+  assert.equal(screen.queryByText("已核对落点：assets/templates/报告.xlsx"), null);
   assert.equal(screen.queryByText("保存在文件库，尚未进入目录"), null);
 });
 
@@ -1086,7 +1144,7 @@ test("BIN-PR3 deletion confirms exact target and hash, invalidates trial and ret
   window.confirm = message => { confirmations.push(message || ""); return false; };
   await mount(true); assert.equal(currentStep(), 4); await click("移除文件 报告.xlsx");
   assert.ok(screen.getByRole("button", {name:"移除文件 报告.xlsx"}));
-  assert.ok(confirmations[0].includes(target.path)); assert.ok(confirmations[0].includes(target.sha256));
+  assert.ok(confirmations[0].includes("报告.xlsx")); assert.equal(confirmations[0].includes("assets/"), false);
   window.confirm = () => true;
   await click("移除文件 报告.xlsx");
   assert.equal(screen.queryByRole("button", {name:"移除文件 报告.xlsx"}),null);
@@ -1111,7 +1169,7 @@ test("BIN-PR3 replacement target survives saved revision and stores explicit old
   // The last generation is older than the text: the draft opens on ②.
   await mount(true); assert.equal(currentStep(), 2); await goStep(4);
   fireEvent.change(screen.getByLabelText("替换目标 报告.xlsx"),{target:{value:target.asset_ref}}); await settle();
-  assert.ok(confirmation.includes(target.path)); assert.ok(confirmation.includes(target.sha256));
+  assert.ok(confirmation.includes("报告.xlsx")); assert.equal(confirmation.includes("assets/"), false);
   await advance(1600);
   const form = calls.filter(c => c.name === "update").at(-1)!.args[1].form;
   assert.deepEqual(form.assets,[{file_id:"binary",role:"template"}]);
@@ -1136,9 +1194,9 @@ test("after generating in this session, file removal and replacement target what
   assert.ok(calls.some(c => c.name === "generate"));
   assert.equal(calls.filter(c => c.name === "get").length, 1);
   const replace = screen.getByLabelText("替换目标 spare.md") as HTMLSelectElement;
-  assert.deepEqual([...replace.options].map(o => o.textContent), ["保留为新增文件", target.path]);
+  assert.deepEqual([...replace.options].map(o => o.textContent), ["保留为新增文件", "报告.xlsx"]);
   await click("移除文件 报告.xlsx");
-  assert.ok(confirmations.at(-1)!.includes(target.path)); assert.ok(confirmations.at(-1)!.includes(target.sha256));
+  assert.ok(confirmations.at(-1)!.includes("报告.xlsx")); assert.equal(confirmations.at(-1)!.includes("assets/"), false);
   await advance(1600);
   const op = calls.filter(c => c.name === "update").at(-1)!.args[1].form.asset_operations[0];
   assert.deepEqual([op.action, op.target_ref, op.before_sha256, op.confirmed], ["delete", target.asset_ref, target.sha256, true]);
@@ -1152,7 +1210,7 @@ test("a delete the server still requires is listed and confirmed in place, then 
   // ② prepares the saved text as it opens; the server names the file it still needs a confirmed delete for.
   await mount(true);
   const alert = screen.getByRole("alert");
-  assert.ok(within(alert).getByText(pending.path)); assert.ok(alert.textContent!.includes("e".repeat(12)));
+  assert.ok(within(alert).getByText("样例.csv")); assert.equal(alert.textContent!.includes("assets/"), false);
   assert.ok(alert.textContent!.includes("请在下方确认从新版本删除"));
   delayedPrepare = null;
   await click("确认删除并重新核对"); await settle();
@@ -1894,4 +1952,206 @@ test("a brand-new draft's first autosave on ① keeps the author on ①", async 
   fireEvent.click(screen.getByRole("radio", { name: /表格逐行或分组/ })); await advance(1600);
   assert.ok(calls.some(c => c.name === "create"));
   assert.equal(currentStep(), 1);
+});
+
+test('③ batch report requirement is saved on batch-capable forms and editing it voids confirmation', async () => {
+  fakeTimers();
+  stored = draft(shaped({ ...emptyForm, processing: 'table', purpose: '用途', input: '表格', output: '输出' }));
+  await mount(true); await goStep(3);
+  const label = '批量跑完后的汇总报告要求（可不填，不填就出默认汇总）';
+  fireEvent.change(screen.getByLabelText(label), { target: { value: '按科室统计' } }); await settle();
+  await advance(1600);
+  assert.deepEqual((stored.form as AbilityAuthoringFormInput).batch_report, { requirement: '按科室统计' });
+  assert.equal((stored.form as AbilityAuthoringFormInput).author_shape_confirmation, undefined);
+  assert.ok(within(screen.getByTestId('shape-confirm')).getByRole('button', { name: '样子对了，确认' }));
+});
+
+test('③ single material forms hide batch report requirements', async () => {
+  stored = draft({ ...emptyForm, processing: 'material', purpose: '用途', input: '材料', output: '输出' });
+  await mount(true); await goStep(3);
+  assert.equal(screen.queryByLabelText('批量跑完后的汇总报告要求（可不填，不填就出默认汇总）'), null);
+});
+
+
+// The material controls move forward; the same form, operation log and expiry rules remain in use.
+for (const role of assetRoles.filter(role => ["input_sample", "output_sample", "template", "reference"].includes(role.key))) {
+  test(`homepage accepts ${role.key} before a draft exists and keeps it across all four steps`, async () => {
+    fakeTimers(); describeResult = described();
+    await openNew();
+    const text = "我的需求，上传文件时也要保留";
+    fireEvent.change(describeBox(), { target: { value: text } });
+    const materials = () => within(screen.getByRole("region", { name: "随附文件" }));
+    assert.equal(materials().getAllByRole("button").filter(button => !button.closest("details")).length, 4);
+    await click(role.title);
+    fireEvent.change(screen.getByLabelText("上传随附文件"), { target: { files: [new dom.window.File(["text"], "sample.md")] } }); await settle();
+    const dialog = within(screen.getByRole("dialog"));
+    assert.equal(dialog.getByRole("combobox").textContent, role.title);
+    assert.equal(calls.some(c => c.name === "create"), false);
+    await click("确认用途"); await advance(1600);
+    assert.equal(describeBox().value, text, "saving the first attachment does not close or reset the description");
+    assert.deepEqual(stored.form.assets, [{ file_id: "uploaded", role: role.key }]);
+    assert.equal(new URL(window.location.href).searchParams.get("draft_id"), "draft-one");
+    await click("下一步：让助手看一遍"); await advance(50);
+    assert.equal(currentStep(), 2);
+    assert.ok(screen.getByText("这一步只核对你写的文字要求，不读附件内容。"));
+    assert.ok(materials().getByText("sample.md"));
+    const shapeFile = ["output_sample", "template"].includes(role.key);
+    for (const step of [1, 3, 4]) {
+      await goStep(step);
+      // ③ lists only the files people compare the result shape against.
+      if (step === 3 && !shapeFile) assert.equal(materials().queryByText("sample.md"), null);
+      else {
+        assert.ok(materials().getByText("sample.md"));
+        assert.equal(materials().getByRole("combobox").textContent, role.title);
+      }
+      if (step === 3) {
+        assert.ok(screen.getByText("请自己对照；系统不会自动按模板套格式。"));
+        assert.ok(materials().getByRole("button", { name: "空白表格/报告模板" }));
+        if (["output_sample", "template"].includes(role.key)) {
+          assert.ok(materials().getByRole("button", { name: "预览 sample.md" }));
+          assert.ok(materials().getByRole("button", { name: "下载 sample.md" }));
+        }
+      }
+    }
+    assert.deepEqual(stored.form.assets, [{ file_id: "uploaded", role: role.key }]);
+    const generated = screen.getByText("查看平台生成的内容").closest("details")!;
+    assert.equal(generated.querySelector('[aria-label="随附文件"]'), null);
+    assert.equal(screen.queryByText("更多设置：随附文件、查看平台生成的内容"), null);
+    const advanced = screen.getByText("高级").closest("details")!;
+    assert.equal(advanced.open, false);
+    assert.ok(within(advanced).getByRole("button", { name: "脚本", hidden: true }));
+    assert.ok(within(advanced).getByRole("button", { name: "自定义使用说明（README）", hidden: true }));
+  });
+}
+
+test("changing an attachment role clears prepared state, advances revision and keeps the trial old after save", async () => {
+  fakeTimers();
+  await generate({ assets: [{ file_id: "binary", role: "template" }] });
+  const revision = stored.revision;
+  const card = () => within(screen.getByTestId("authoring-trial"));
+  const materials = within(screen.getByRole("region", { name: "随附文件" }));
+  fireEvent.keyDown(materials.getByRole("combobox"), { key: "ArrowDown" }); await settle();
+  fireEvent.click(screen.getByRole("option", { name: "期望结果示例" })); await settle();
+  assert.ok(card().getByText("草稿已过期，需重新生成后再试跑"));
+  await advance(1600);
+  assert.equal(stored.revision, revision + 1);
+  assert.equal(stored.form.assets[0].role, "output_sample");
+  assert.equal(stored.generation, undefined);
+  assert.ok(card().getByText("草稿已过期，需重新生成后再试跑"));
+  assert.ok(screen.getByText("期望结果示例或模板改过后，请核对③的结果样子。"));
+  assert.equal(calls.filter(c => c.name === "generate").length, 1);
+});
+
+test("unclassified inherited attachments stay visible with explicit deletion and replacement, alongside linked originals", async () => {
+  fakeTimers();
+  const old = { asset_ref: "unknown-ref", path: "old/custom.bin", sha256: "a".repeat(64), size_bytes: 8 };
+  const linked = { ...old, asset_ref: "linked-ref", path: "references/原参考.txt", source_file_id: "old-library" };
+  stored.preserved_runtime = { runtime_mode: "deep_agent", body: "正文", files: [old, linked] } as any;
+  stored.form = { ...emptyForm, body: "正文", assets: [{ file_id: "binary", role: "template" }] };
+  await mount(true);
+  const materials = within(screen.getByRole("region", { name: "随附文件" }));
+  assert.ok(materials.getByText("custom.bin", { selector: "p" }));
+  assert.ok(materials.getByText("原参考.txt", { selector: "p" }));
+  assert.ok(materials.getByText("原有附件", { selector: "span" }));
+  const options = materials.getByLabelText("替换目标 报告.xlsx") as HTMLSelectElement;
+  assert.deepEqual([...options.options].map(o => o.value), ["", old.asset_ref, linked.asset_ref]);
+  await click("从新版本删除 custom.bin"); await advance(1600);
+  assert.equal((stored.form as AbilityAuthoringFormInput).asset_operations?.[0].target_ref, old.asset_ref);
+});
+
+test("an existing library-only file still requires explicit addition to the new version", async () => {
+  fakeTimers();
+  stored = draft(fullForm({ assets: [{ file_id: "binary", role: "template" }] }));
+  prepareResult = { ...prepared(), external_assets: [{ file_id: "binary", role: "template", name: "报告.xlsx", status: "library_only", message: "" }] };
+  await mount(true);
+  await click("显式添加到新版本"); await advance(1600);
+  assert.equal((stored.form as AbilityAuthoringFormInput).asset_operations?.[0].action, "add");
+  assert.equal((stored.form as AbilityAuthoringFormInput).asset_operations?.[0].file_id, "binary");
+});
+
+
+test("sections offer show-all by default and the same visibility choice; changing it requires confirmation", async () => {
+  stored = draft(shaped({ ...emptyForm, name: "报告能力", output: "分节报告" }));
+  (stored.form as any).author_shape = { ...shape(), kind: "sections", show: "all", fields: [], sections: [{ key: "s1", title: "综合评价", cited: true }] };
+  await mount(true);
+  fireEvent.click(screen.getByRole("button", { name: /③ 确认结果样子/ })); await settle();
+  const card = within(screen.getByTestId("shape-confirm"));
+  assert.ok(card.getByText("没问题的方面要写出来吗？"));
+  assert.ok(card.getByRole("button", { name: "每个方面都写" }).className.includes("bg-primary"));
+  assert.ok(card.getByText("结果样子已确认。改动后要重新确认。"));
+  fireEvent.click(card.getByRole("button", { name: "只写有问题的" }));
+  assert.ok(card.getByRole("button", { name: "样子对了，确认" }));
+  fireEvent.click(card.getByRole("button", { name: "样子对了，确认" })); await settle();
+  assert.equal(calls.filter(c => c.name === "confirm-shape").at(-1)!.args[2].show, "problems_only");
+});
+
+test('a rules draft reviews package context and confirms its readonly result layout without a prose proposal', async () => {
+  stored=draft(shaped({...emptyForm,name:'本院评分',output:'报告'}));
+  (stored.form as AbilityAuthoringFormInput).decision={schema_version:'decision/v1',title:'本院规则',inputs:[{id:'score',label:'总分',type:'number',source:'user_field'}],calculations:[{id:'subtotal',label:'某章小计',group:'某章',op:'sum',terms:[{ref:'score'}],max:100}],checks:[],manual:[],
+    conclusion:{label:'建议',options:[{id:'yes',label:'通过'}],mode:'disjoint',unmatched:'manual',rows:[{id:'r',label:'达到70分',when:{op:'gte',left:{ref:'score'},right:{literal:70}},result:'yes'}]}};
+  stored.decision_validation={valid:true,errors:[],hints:[]};stored.decision_hash='a'.repeat(64);
+  stored.assist={shape_proposal:{revision:0,at:'earlier',result:{status:'done',shape:shape(),notes:[],suggestions:['作者没写推荐建议的固定选项，也没说按哪些维度逐项给分']}}} as any;
+  await mount(true);
+  assert.ok(screen.getByText('规则包已定义：通过'));
+  assert.match(screen.getByLabelText('规则包审阅上下文').textContent,/章节与条目、使用者填写项/);
+  assert.deepEqual(calls.filter(c=>c.name==='review').map(c=>c.args),[['draft-one',0]]);
+  fireEvent.click(screen.getByRole('button',{name:/③ 确认规则和结果样子/}));await settle();
+  assert.ok(screen.getByRole('tab',{name:'评分规则'}));assert.ok(screen.getByRole('tab',{name:'结果样子'}));
+  assert.ok(screen.getByRole('button',{name:'确认，下一步：试跑与发布'}));
+  fireEvent.mouseDown(screen.getByRole('tab',{name:'结果样子'}),{button:0,ctrlKey:false});await settle();
+  const card=within(screen.getByTestId('shape-confirm'));
+  assert.match(card.getByLabelText('规则包结果样子').textContent,/结论选项：通过.*某章小计（满分 100）/);
+  assert.equal(card.queryByText(/作者没写推荐建议/),null);
+  assert.equal(card.queryByRole('textbox'),null);
+  assert.equal(card.queryByRole('button',{name:'按描述排结果样子'}),null);
+  assert.equal(calls.some(c=>c.name==='propose'),false);
+  fireEvent.click(card.getByRole('button',{name:'样子对了，确认'}));await settle();
+  assert.equal(calls.filter(c=>c.name==='confirm-shape').length,1);
+  assert.deepEqual(calls.find(c=>c.name==='confirm-shape')!.args[2].sections.map((s:any)=>s.title),['结论','各章小计与总分','转人工原因与出处','计算明细']);
+  fireEvent.mouseDown(screen.getByRole('tab',{name:'结果样子'}),{button:0,ctrlKey:false});await settle();
+  assert.ok(within(screen.getByTestId('shape-confirm')).getByText('结果样子已确认。'));
+});
+
+
+test('deterministic rule answer adopts returned revision without refetch',async()=>{
+  stored=draft(shaped({...emptyForm,name:'本院评分',output:'报告'}));
+  const f=stored.form as AbilityAuthoringFormInput;
+  f.decision={schema_version:'decision/v1',title:'本院规则',inputs:[{id:'score',label:'总分',instruction:'填写总分',type:'number'}],calculations:[],checks:[],manual:[],
+    conclusion:{label:'建议',options:[{id:'yes',label:'通过'}],mode:'disjoint',unmatched:'manual',rows:[{id:'r',label:'达到70分',when:{op:'gte',left:{ref:'score'},right:{literal:70}},result:'yes'}]}};
+  f.questions=[{id:'confirm_score',rule_id:'score',question:'是否保持现有规则？',quote:'',options:['维持原样','调整'],status:'open'}];
+  stored.decision_validation={valid:true,errors:[],hints:[]};stored.decision_hash='a'.repeat(64);
+  const mockApi=require('@/lib/api'),original=mockApi.setDecisionQuestionAnswer;
+  mockApi.setDecisionQuestionAnswer=async(...args:any[])=>{
+    calls.push({name:'rule-answer',args});
+    const next=clone(stored);next.revision+=1;(next.form as AbilityAuthoringFormInput).questions![0]={...f.questions![0],status:'answered',answer:'维持原样'};
+    // GET deliberately remains old: the action response is authoritative.
+    return next;
+  };
+  try {
+    await mount(true);fireEvent.click(screen.getByRole('button',{name:/③ 确认规则和结果样子/}));await settle();
+    fireEvent.click(screen.getByRole('button',{name:'去确认'}));
+    const before=calls.filter(c=>c.name==='get').length;
+    fireEvent.click(screen.getByLabelText('维持原样'));fireEvent.click(screen.getByRole('button',{name:'确定'}));await settle();
+    assert.ok(screen.getByText('评分规则中的问题已处理，请核对结果样子后继续。'));
+    assert.equal(screen.queryByText(/还有 1 处需要确认/),null);
+    assert.equal(calls.filter(c=>c.name==='get').length,before);
+  }finally{mockApi.setDecisionQuestionAnswer=original;}
+});
+
+test('waiting draft resumes at upload even with a generated version and the list shows its stale marker',async()=>{
+  stored=draft(fullForm());stored.assist={decision_package_wait:{revision:0,at:'earlier',stale:true}};
+  stored.waiting_for_rule_package=true;stored.rule_package_wait_stale=true;
+  stored.generation=prepared();stored.generation.apply_result={skill_id:'skill-one',version_id:'version-one',editor_url:'/skills/skill-one/edit'};
+  await mount(true);await settle();
+  assert.ok(screen.getByText('上传规则包（由开发人员整理）'));
+  assert.ok(screen.getByText(/之前请人整理的规则包可能过期/));
+  assert.ok(screen.getByRole('button',{name:/② 助手把关/}).getAttribute('aria-current'));
+  await click('继续填写');assert.ok(screen.getByRole('button',{name:/等待规则包（可能过期）/}));
+});
+
+test('waiting for a package does not block ordinary generation and trial',async()=>{
+  stored=draft(fullForm());stored.assist={understanding:{hash:checksHash,at:'earlier',revision:0},decision_package_wait:{revision:0,at:'earlier',stale:true}};
+  await mount(true);await goStep(4);await click('生成试跑版本');
+  assert.ok(calls.some(c=>c.name==='generate'));
+  await startTrial();assert.ok(button('发布能力'));
 });

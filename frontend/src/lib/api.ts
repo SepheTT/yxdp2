@@ -4070,15 +4070,21 @@ export type AuthoringFormCommonInput = {
   basis_file_ids: string[];
 };
 export type AbilityAuthoringFormInput = AuthoringFormCommonInput & {
+  decision?: DecisionRules | null;
+  questions?: DecisionQuestion[];
+  decision_confirmation?: { rules_hash: string; questions_hash: string; confirmed_by: string; confirmed_at: string } | null;
+  decision_chapter_reviews?: Record<string, string>;
   mode?: "ability";
   processing?: "material" | "table" | "encounter" | "document";
   record_variant?: "general_record_check" | "medication_review";
+  focus_scope_label?: string;
   asset_operations?: FormAssetOperation[];
   operation?: { connection_id: string; operation_id: string } | null;
   /** Whole prose of a skill the form did not build (e.g. imported); absent on ordinary forms. */
   body?: string;
   show_normal_items?: boolean;
   /** The result shape the author confirmed; absent on older forms. */
+  batch_report?: { requirement: string };
   author_shape?: AuthorShapeValue;
   author_shape_confirmation?: { shape_hash: string; output_hash: string };
 };
@@ -4088,6 +4094,8 @@ export type WorkflowAuthoringFormInput = AuthoringFormCommonInput & {
 };
 export type AuthoringFormInput = AbilityAuthoringFormInput | WorkflowAuthoringFormInput;
 export type AuthoringFormSummary = {
+  waiting_for_rule_package?: boolean;
+  rule_package_wait_stale?: boolean;
   name?: string;
   mode?: "ability" | "workflow";
   processing?: AbilityAuthoringFormInput["processing"];
@@ -4099,6 +4107,8 @@ export type AuthoringFormSummary = {
   updated_at: string;
 };
 export type AuthoringFormDraft = AuthoringFormSummary & { form: AuthoringFormInput; generation?: AuthoringFormPrepared;
+  decision_hash?: string | null; decision_confirmed?: boolean; decision_validation?: DecisionValidation;
+  decision_chapters?: {id: string; content_hash: string; reviewed: boolean}[];
   workflow_return_contexts?: Record<string, WorkflowReturnContext>;
   /** The assistant's last look and the author's choices, kept beside the form (never part of it). */
   assist?: AuthoringAssist;
@@ -4191,9 +4201,13 @@ export type ReviewQuestion = { id: string; key: string; gap: string; section: Au
 export type AssistChoice = "apply" | "self" | "skip";
 export type TrialFeedbackKind = "not_a_problem" | "missed" | "conclusion" | "shape";
 export type TrialRun = { run_id: string; label: string; input: Record<string, unknown>; verdict: "right" | "wrong" | null;
+  annotations?: DecisionItemFeedback[]; reviewed_at?: string | null; rules_hash?: string; stale?: boolean;
   feedback?: { kind: TrialFeedbackKind; text: string } | null; diagnosis?: { cause: string; evidence: string } | null };
 export type TrialRound = { version_id: string; at?: string; change?: string; runs: TrialRun[] };
 export type AuthoringAssist = {
+  decision_package_wait?: { revision: number; at: string; stale: boolean };
+  decision_package?: { revision: number; imported_at: string; metadata: unknown };
+  decision_edited_ids?: string[];
   review?: { revision: number; at: string; result: RequirementReview };
   choices?: Record<string, { choice: AssistChoice; at: string; revision: number }>;
   understanding?: { hash: string; at: string; revision: number };
@@ -4206,11 +4220,70 @@ export type RequirementReview = { status: "done" | "failed"; reason?: string; el
   job?: { what: string; object: string }; split?: { needed: boolean; parts: string[] };
   written?: Record<string, ReviewWritten>; issues?: ReviewIssue[]; questions?: ReviewQuestion[]; documents?: ReviewDocument[] };
 export type ShapeProposal = { status: "done" | "failed"; reason?: string; elapsed_s: number; revision: number;
-  shape?: AuthorShapeValue; suggestions?: string[]; notes?: string[];
+  batch_report_requirement?: string; shape?: AuthorShapeValue; suggestions?: string[]; notes?: string[];
   /** One example value per item key, for the preview only. */
   examples?: Record<string, string>; assist?: AuthoringAssist };
 export type AuthoringFormSectionKey = "purpose" | "input" | "checks" | "steps" | "output" | "basis" | "notes";
 const formPath = (formDraftId: string, rest: string) => `/general-authoring/forms/${encodeURIComponent(formDraftId)}/${rest}`;
+
+export type DecisionOperand = { ref: string } | { literal: string | number | boolean | string[] | number[] };
+export type DecisionCondition = { all: DecisionCondition[] } | { any: DecisionCondition[] } | { not: DecisionCondition }
+  | { state_is: string; status: DecisionFact['status'] }
+  | { op: 'eq' | 'ne' | 'lt' | 'lte' | 'gt' | 'gte' | 'in'; left: DecisionOperand; right: DecisionOperand };
+export type DecisionBasis = { quote?: string; author_text?: string };
+export type DecisionOption = { id: string; label: string; value?: string | number | boolean | null; group?: string; basis?: DecisionBasis };
+export type DecisionMissing = { action: 'unknown' | 'use_value'; statuses?: ('absent' | 'incomplete')[];
+  value?: string | number | boolean | unknown[]; basis?: DecisionBasis };
+/** Optional fields follow the PR1 discriminated schemas; API writes validate the exact schema. */
+export type DecisionNode = { id: string; label: string; group?: string; basis?: DecisionBasis;
+  instruction?: string; type?: 'choice' | 'boolean' | 'number' | 'datetime' | 'events';
+  source?: 'material' | 'user_field'; binding?: string; evidence?: 'required' | 'user_value';
+  options?: DecisionOption[]; domain?: { min?: number; max?: number; integer?: boolean };
+  meaning?: string; precision?: 'day' | 'hour' | 'minute' | 'second'; missing?: DecisionMissing;
+  unit?: string; items?: DecisionNode[]; rows?: DecisionNode[]; when?: DecisionCondition;
+  value?: number | {ref: string}; result?: string; category?: string; each?: string; reason?: string;
+  op?: 'select' | 'sum' | 'elapsed' | 'count' | 'ratio'; mode?: 'disjoint' | 'first_match';
+  terms?: { ref?: string; literal?: number; weight?: number }[]; init?: number; min?: number; max?: number;
+  numerator?: DecisionOperand; denominator?: DecisionOperand; scale?: number; round?: number;
+  from?: DecisionOperand; to?: DecisionOperand; of?: string; refs?: string[]; where?: DecisionCondition };
+export type DecisionRules = { schema_version: 'decision/v1'; title: string; inputs: DecisionNode[];
+  calculations: DecisionNode[]; checks: DecisionNode[]; manual: DecisionNode[];
+  conclusion: { label: string; options: DecisionOption[]; mode: 'disjoint' | 'first_match'; rows: DecisionNode[]; unmatched: 'manual' } };
+export type DecisionQuestion = { id: string; topic?: string | null; related_rule_ids?: string[]; kind?: 'business' | 'missing' | 'format'; rule_id?: string | null; path?: string | null; question: string; quote: string;
+  options: string[]; status: 'open' | 'answered' | 'skipped'; answer?: string | null };
+export type DecisionIssue = { code: string; id: string; path: string; message: string; row_ids?: string[]; witness?: Record<string, unknown> };
+export type DecisionValidation = { valid: boolean; errors: DecisionIssue[]; hints: DecisionIssue[] };
+export type DecisionFact = { status: 'value' | 'absent' | 'incomplete' | 'unreadable' | 'conflict'; value?: unknown; sources?: unknown[] };
+export type DecisionCalculation = { conclusion: { id: string; label: string; reasons: string[] }; explanation: string;
+  scores: { label: string; value: number | null | unknown[] }[] };
+export type DecisionPublishGate = { ready: boolean; items: { code: string; passed: boolean; message: string; blocking?: boolean }[]; mismatched_example_ids?: string[] };
+export function importDecisionPackage(id: string, revision: number, rulePackage: Record<string, unknown>, confirmedReplace = false): Promise<AuthoringFormDraft> {
+  return requestJson(formPath(id, 'decision/import'), { method: 'POST', body: JSON.stringify({ expected_revision: revision, package: rulePackage, confirmed_replace: confirmedReplace }) });
+}
+export function waitForDecisionPackage(id: string, revision: number): Promise<AuthoringFormDraft> {
+  return requestJson(formPath(id, 'decision/wait'), { method: 'POST', body: JSON.stringify({ expected_revision: revision }) });
+}
+export function setDecisionQuestionAnswer(id: string, revision: number, questionId: string, answer: string): Promise<AuthoringFormDraft> {
+  return requestJson(formPath(id, `decision/questions/${encodeURIComponent(questionId)}`), { method: 'PUT', body: JSON.stringify({ expected_revision: revision, status: 'answered', answer }) });
+}
+export function skipDecisionQuestion(id: string, revision: number, questionId: string): Promise<AuthoringFormDraft> {
+  return requestJson(formPath(id, `decision/questions/${encodeURIComponent(questionId)}`), { method: 'PUT', body: JSON.stringify({ expected_revision: revision, status: 'skipped' }) });
+}
+export function saveDecisionRules(id: string, revision: number, decision: DecisionRules, questions: DecisionQuestion[]): Promise<AuthoringFormDraft> {
+  return requestJson(formPath(id, 'decision'), { method: 'PUT', body: JSON.stringify({ expected_revision: revision, decision, questions }) });
+}
+export function confirmDecisionRules(id: string, revision: number, rulesHash: string): Promise<AuthoringFormDraft> {
+  return requestJson(formPath(id, 'decision/confirm'), { method: 'POST', body: JSON.stringify({ expected_revision: revision, rules_hash: rulesHash }) });
+}
+export function reviewDecisionChapter(id: string, revision: number, chapterId: string, contentHash: string, reviewed: boolean): Promise<AuthoringFormDraft> {
+  return requestJson(formPath(id, 'decision/chapter-review'), { method: 'PUT', body: JSON.stringify({ expected_revision: revision, chapter_id: chapterId, content_hash: contentHash, reviewed }) });
+}
+export function calculateDecisionRules(id: string, revision: number, decision: DecisionRules, facts: Record<string, DecisionFact>): Promise<DecisionCalculation> {
+  return requestJson(formPath(id, 'decision/calculate'), { method: 'POST', body: JSON.stringify({ expected_revision: revision, decision, facts }) });
+}
+export function getDecisionPublishGate(skillId: string, versionId: string): Promise<DecisionPublishGate> {
+  return requestJson(`/skills/${encodeURIComponent(skillId)}/versions/${encodeURIComponent(versionId)}/decision/publish-gate`, { cache: 'no-store' });
+}
 /** reviewAt names the look the choice answers; a newer look in between refuses it. */
 export function setAssistChoice(formDraftId: string, key: string, choice: AssistChoice | null, reviewAt: string): Promise<{ assist: AuthoringAssist }> {
   return requestJson(formPath(formDraftId, 'assist/choice'), { method: 'PUT', body: JSON.stringify({ key, choice, review_at: reviewAt }) });
@@ -4229,7 +4302,7 @@ export function diagnoseTrial(formDraftId: string, payload: { run_id: string; ki
   return requestJson(formPath(formDraftId, 'trial-diagnose'), { method: 'POST', body: JSON.stringify(payload) });
 }
 export type AuthoringExample = { example_id: string; skill_id: string; label: string; input: Record<string, unknown>;
-  expected: { conclusion: string; note: string }; source_run_id?: string | null; created_at: string };
+  expected: { conclusion: string; note: string; calculations?: Record<string, unknown>; decision_facts?: unknown }; source_run_id?: string | null; created_at: string };
 export function listAuthoringExamples(formDraftId: string): Promise<{ skill_id: string; examples: AuthoringExample[] }> {
   return requestJson(formPath(formDraftId, 'examples'), { cache: 'no-store' });
 }
@@ -11585,7 +11658,7 @@ export function getBatchCheckReadiness(skillId: string, versionId: string, trial
 // Mirrors backend BATCH_OBJECT_MAX (schemas/skill_runs.py): objects per table or record batch.
 export const BATCH_OBJECT_MAX = 300;
 export function createBatchCheck(payload: { skill_id: string; skill_version_id: string;
-  encounters: import('@/components/skill-run/batch-check-types').BatchResource[]; focus: string; trial?: boolean }) {
+  encounters: import('@/components/skill-run/batch-check-types').BatchResource[]; focus: string; trial?: boolean; general_input?: Record<string, unknown> }) {
   return requestJson<{ run_id: string }>('/skill-runs/batch-check', { method: 'POST', body: JSON.stringify(payload) });
 }
 export function getBatchCheckSummary(runId: string) {
@@ -11657,22 +11730,22 @@ export type ResultFieldView = { key: string; label: string; type: 'choice' | 'te
   multi: boolean; value: string | string[]; sources: string[]; unverified: boolean; edit?: ResultEditMark | null };
 export type ResultSectionView = { key: string; title: string; cited: boolean; text: string; sources: string[];
   unverified: boolean; edit?: ResultEditMark | null };
-export type AuthorResultView = { attention?: { text: string; sources: string[]; group?: 'coverage' | 'manual'; originals?: string[] }[]; warning_messages?: string[]; attention_technical?: string[]; result_completion?: import('./check-result-completion').CheckCompletionValue; schema: 'result_view/v1'; source: 'author'; kind: 'row' | 'sections'; show: string;
+export type AuthorResultView = { review_hash?: string; decision?: import('@/components/decision-rules/types').DecisionResult; supplementary_sections?: {key: string; title: string; text: string; sources: string[]}[]; attention?: { text: string; sources: string[]; group?: 'coverage' | 'manual'; originals?: string[] }[]; warning_messages?: string[]; attention_technical?: string[]; result_completion?: import('./check-result-completion').CheckCompletionValue; schema: 'result_view/v1'; source: 'author'; kind: 'row' | 'sections'; show: string;
   state: 'done' | 'manual_required' | 'not_checked'; state_label: string; reasons: string[]; notes: string[];
   conclusion: { label: string; options: string[]; value: string | null; display: string; edit?: ResultEditMark | null } | null;
   fields: ResultFieldView[]; sections: ResultSectionView[]; refs: Record<string, ResultSource>; revision: number;
   stale_edits: string[]; editable: boolean; header?: ResultViewHeader;
   /** False when the run's result could not be arranged into the shape; its original record is then the result. */
   organized?: boolean };
-export type LegacyResultView = { schema: 'result_view/v1'; source: 'legacy'; header: ResultViewHeader; editable: false };
+export type LegacyResultView = { review_hash?: string; decision?: import('@/components/decision-rules/types').DecisionResult; schema: 'result_view/v1'; source: 'legacy'; header: ResultViewHeader; editable: false };
 export type ResultView = AuthorResultView | LegacyResultView;
 export type AuthorShapeValue = { kind: 'row' | 'sections'; conclusion: { label: string; options: string[] } | null;
   fields: { key: string; label: string; type: string; options: string[]; multi: boolean }[];
   sections: { key: string; title: string; cited: boolean }[]; show: string };
-export type BatchResultRow = { started_at?: string | null; ended_at?: string | null; duration_ms?: number | null; result_completion?: import('./check-result-completion').CheckCompletionValue; item_index: number; label: string; child_run_id: string | null;
+export type BatchResultRow = { review_hash?: string; decision?: import('@/components/decision-rules/types').DecisionResult; effective_conclusion?: {id: string; label: string; reasons: string[]}; reviewed?: boolean; started_at?: string | null; ended_at?: string | null; duration_ms?: number | null; result_completion?: import('./check-result-completion').CheckCompletionValue; item_index: number; label: string; child_run_id: string | null;
   state: 'done' | 'manual_required' | 'not_checked' | 'running' | 'legacy'; display: string; summary?: string;
   reasons?: string[]; view: AuthorResultView | null };
-export type BatchResultView = { completion_counts?: import('./check-result-completion').CheckCompletionCounts; schema: 'result_view/v1'; source: 'batch'; run_id: string; total: number;
+export type BatchResultView = { decision_rules_unavailable?: boolean; decision_projection?: import('@/components/decision-rules/types').DecisionProjection; completion_counts?: import('./check-result-completion').CheckCompletionCounts; schema: 'result_view/v1'; source: 'batch'; run_id: string; total: number;
   counts: Record<string, number>; filtered: number; offset: number; rows: BatchResultRow[];
   shape: AuthorShapeValue | null; unfinished: boolean };
 export type ResultEditRequest = { path: string; value: string | string[]; reason?: string | null;
@@ -11680,11 +11753,12 @@ export type ResultEditRequest = { path: string; value: string | string[]; reason
 export function getResultView(runId: string) {
   return requestJson<ResultView>(`/skill-runs/${encodeURIComponent(runId)}/result-view`, { cache: 'no-store' });
 }
-export function getResultViewItems(runId: string, query: { offset?: number; limit?: number; display?: string | null } = {}) {
+export function getResultViewItems(runId: string, query: { offset?: number; limit?: number; display?: string | null; problem?: string | null } = {}) {
   const params = new URLSearchParams();
   if (query.offset) params.set('offset', String(query.offset));
   if (query.limit) params.set('limit', String(query.limit));
   if (query.display) params.set('display', query.display);
+  if (query.problem) params.set('problem', query.problem);
   const suffix = params.toString() ? `?${params}` : '';
   return requestJson<BatchResultView>(`/skill-runs/${encodeURIComponent(runId)}/result-view/items${suffix}`, { cache: 'no-store' });
 }
@@ -11692,8 +11766,8 @@ export function editResultView(runId: string, body: ResultEditRequest) {
   return requestJson<AuthorResultView>(`/skill-runs/${encodeURIComponent(runId)}/result-view/edits`,
     { method: 'PATCH', body: JSON.stringify(body) });
 }
-export async function downloadResultView(runId: string): Promise<Blob & { downloadFilename?: string }> {
-  const response = await fetch(`${API_BASE}/skill-runs/${encodeURIComponent(runId)}/result-view/export`, { headers: userHeaders(), cache: 'no-store' });
+export async function downloadResultView(runId: string, query: {display?: string | null; problem?: string | null} = {}): Promise<Blob & { downloadFilename?: string }> {
+  const response = await fetch(withQuery(`${API_BASE}/skill-runs/${encodeURIComponent(runId)}/result-view/export`, query), { headers: userHeaders(), cache: 'no-store' });
   if (!response.ok) throw new Error('结果导出失败');
   const blob = await response.blob();
   const encoded = /filename\*=UTF-8''([^;]+)/i.exec(response.headers.get('Content-Disposition') || '')?.[1];
@@ -12006,4 +12080,49 @@ export function listPendingEncounterTrials(): Promise<{ items: (EncounterTrialRe
   skill_id: string; version_id: string; skill_name: string; version_label: string;
 })[] }> {
   return requestJson('/skills/encounter-trials/pending');
+}
+
+export type BatchReport = {
+  parent_run_id: string;
+  status: 'waiting' | 'pending' | 'running' | 'done' | 'failed' | 'not_supported';
+  reason?: string | null; failure_code?: string | null;
+  row_count?: number | null; snapshot_hash?: string | null;
+  docx_path?: string | null; xlsx_path?: string | null;
+  model_name?: string | null; duration_ms?: number | null;
+  can_generate: boolean;
+};
+export function getBatchReport(runId: string): Promise<BatchReport> {
+  return requestJson(`/skill-runs/${encodeURIComponent(runId)}/batch-report`);
+}
+export function regenerateBatchReport(runId: string): Promise<BatchReport> {
+  return requestJson(`/skill-runs/${encodeURIComponent(runId)}/batch-report`, { method: 'POST' });
+}
+
+export const getDecisionRules = (skillId: string, versionId: string) => requestJson<{decision: import('@/components/decision-rules/types').DecisionRules | null}>(`/skills/${encodeURIComponent(skillId)}/versions/${encodeURIComponent(versionId)}/decision`, {cache:'no-store'});
+export const markDecisionReview = (runId: string, itemIndex: number, stage: 'opened' | 'complete', resultHash: string) => requestJson<{reviewed: boolean}>(`/skill-runs/${encodeURIComponent(runId)}/batch-check/items/${itemIndex}/review?stage=${stage}&result_hash=${encodeURIComponent(resultHash)}`, {method:'POST'});
+
+// Rule trials: host facts and deterministic comparisons, bound to the form revision and trial version.
+export type DecisionTrialContext = { expected_revision: number; version_id: string };
+export type DecisionItemFeedback = { rule_id: string; kind: 'source' | 'standard' | 'missed' | 'other'; text: string; at?: string };
+export type DecisionExampleComparison = { status: 'needs_trial' | 'recomputed'; message?: string; changed?: boolean;
+  conclusion_changed?: boolean; calculations_changed?: boolean; previous_conclusion?: string;
+  previous_calculations?: Record<string, unknown>; rule_id?: string; reason?: string;
+  result?: {conclusion: {id: string; label: string}; calculations: Record<string, unknown>} };
+export type DecisionExamples = {revision: number; version_id: string; rules_hash: string;
+  examples: (AuthoringExample & {trial_input?: Record<string,unknown> | null; comparison: DecisionExampleComparison})[]};
+export function getDecisionTrialData(id: string, context: DecisionTrialContext): Promise<{revision: number; version_id: string; rules_hash: string;
+  trial: {run_id: string; label: string; facts: Record<string, DecisionFact>} | null}> {
+  return requestJson(formPath(id, 'decision/trial-data'), {method:'POST', body:JSON.stringify(context)});
+}
+export function reviewDecisionTrial(id: string, runId: string, payload: DecisionTrialContext & ({action:'complete'} | ({action:'feedback'} & DecisionItemFeedback))): Promise<{assist: AuthoringAssist}> {
+  return requestJson(formPath(id, `decision/trials/${encodeURIComponent(runId)}/review`), {method:'POST', body:JSON.stringify(payload)});
+}
+export function saveDecisionExample(id: string, runId: string, payload: DecisionTrialContext & {label: string; conclusion: string; calculations?: Record<string, number | null>; note?: string}): Promise<AuthoringExample> {
+  return requestJson(formPath(id, `decision/trials/${encodeURIComponent(runId)}/example`), {method:'POST', body:JSON.stringify(payload)});
+}
+export function recomputeDecisionExamples(id: string, context: DecisionTrialContext): Promise<DecisionExamples> {
+  return requestJson(formPath(id, 'decision/examples/recompute'), {method:'POST', body:JSON.stringify(context)});
+}
+export function acceptDecisionExample(id: string, exampleId: string, payload: DecisionTrialContext & {expected_rules_hash: string}): Promise<AuthoringExample> {
+  return requestJson(formPath(id, `decision/examples/${encodeURIComponent(exampleId)}/accept`), {method:'POST', body:JSON.stringify(payload)});
 }

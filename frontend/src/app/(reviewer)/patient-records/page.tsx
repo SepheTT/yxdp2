@@ -1,5 +1,5 @@
 "use client";
-import { patientRecordRunReady, PATIENT_RECORD_FACTS_NOT_READY } from "@/lib/patient-records";
+import { patientRecordRunReady, patientRecordNotReadyReason } from "@/lib/patient-records";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -105,10 +105,15 @@ export default function PatientRecordsPage() {
   const canWrite = canWritePatientRecords(user);
   const tab = canWrite && filters.tab === "his" ? "his" : "mine";
   const isAdmin = user?.role === "admin";
+  const hasUser = Boolean(user);
+  const userId = user?.user_id;
+  const userRole = user?.role;
+  const accessProfile = user?.access_profile;
   const [query, setQuery] = useState("");
   const [uploaderDraft, setUploaderDraft] = useState(filters.uploader);
   const [rows, setRows] = useState<Row[]>([]);
   const [readyVersionIds, setReadyVersionIds] = useState<Set<string>>(new Set());
+  const [versionsById, setVersionsById] = useState<Map<string, PatientRecordVersion>>(new Map());
   const [batchResources, setBatchResources] = useState<BatchResource[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -138,7 +143,7 @@ export default function PatientRecordsPage() {
     return () => window.clearTimeout(timer);
   }, [filters.uploader, isAdmin, update, uploaderDraft]);
   useEffect(() => {
-    if (!user || tab !== "mine") return;
+    if (!hasUser || tab !== "mine") return;
     let active = true;
     setLoading(true);
     setError("");
@@ -151,6 +156,7 @@ export default function PatientRecordsPage() {
       .then(([versions, activeEncounters, voidedEncounters]) => {
         if (!active) return;
         setReadyVersionIds(new Set(versions.filter(patientRecordRunReady).map((v) => v.version_id)));
+        setVersionsById(new Map(versions.map(v => [v.version_id, v])));
         const known = new Map(
           [...activeEncounters, ...voidedEncounters].map((item) => [item.encounter_id, item]),
         );
@@ -187,7 +193,7 @@ export default function PatientRecordsPage() {
     return () => {
       active = false;
     };
-  }, [filters.status, filters.uploader, isAdmin, revision, user, tab]);
+  }, [filters.status, filters.uploader, isAdmin, revision, hasUser, userId, userRole, accessProfile, tab]);
   const visible = rows.filter((row) => {
     const pending = row.kind === "version" && !row.version.encounter_id;
     if (filters.processing === "pending" && !pending) return false;
@@ -266,7 +272,8 @@ export default function PatientRecordsPage() {
               onPageChange={(hisPage) => update({ hisPage })} />
           </TabsContent> : null}
           <TabsContent value="mine" className="space-y-5">
-        {canWrite ? <BatchRecordLaunch resources={batchResources} disabled={batchResources.some((v) => !readyVersionIds.has(v.version_id))} /> : null}
+        {canWrite ? <BatchRecordLaunch resources={batchResources} disabled={batchResources.some((v) => !readyVersionIds.has(v.version_id))}
+          unavailableReason={patientRecordNotReadyReason(versionsById.get(batchResources.find(v => !readyVersionIds.has(v.version_id))?.version_id || ''))} /> : null}
         <div className="flex flex-wrap gap-3 rounded-lg border border-border bg-card p-4">
           <label className="min-w-56 flex-1 text-sm">
             搜索姓名、医院或号码
@@ -379,7 +386,7 @@ export default function PatientRecordsPage() {
                           setBatchResources((prev) => prev.some((v) => v.encounter_id === id) ? prev.filter((v) => v.encounter_id !== id)
                             : [...prev, { encounter_id: id, version_id: row.encounter.default_readable_version_id! }]);
                         }} />{row.kind === 'encounter' && !readyVersionIds.has(row.encounter.default_readable_version_id || '')
-                          ? <span className="text-xs">{PATIENT_RECORD_FACTS_NOT_READY}</span> : null}</TableCell> : null}
+                          ? <span className="text-xs">{patientRecordNotReadyReason(versionsById.get(row.encounter.default_readable_version_id || row.encounter.latest_active_version_id || ''))}</span> : null}</TableCell> : null}
                       <TableCell className="font-medium">
                         <div>{rowName(row)}</div>
                         {display?.subtitle ? (

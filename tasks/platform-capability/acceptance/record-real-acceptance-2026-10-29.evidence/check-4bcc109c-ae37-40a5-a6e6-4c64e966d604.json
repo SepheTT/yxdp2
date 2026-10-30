@@ -1,0 +1,185 @@
+{
+  "status": "success",
+  "skill_id": "e6464651-3081-4614-b897-7a834fab11c6",
+  "skill_version_id": "ae9587b5-6b83-4637-a610-aadbd3a3220a",
+  "parent_run_id": "bfa2cc8a-83fa-45ce-8c01-7a0572959baa",
+  "started_at": "2026-10-29T15:25:41.161611+00:00",
+  "ended_at": "2026-10-29T15:27:13.307267+00:00",
+  "duration_ms": 92144,
+  "run_id": "4bcc109c-ae37-40a5-a6e6-4c64e966d604",
+  "report_present": true,
+  "version_prefix": "4459ee6d",
+  "completion": "partial",
+  "binding_matches_output": true,
+  "record_finding": {
+    "calls": 7,
+    "rejections": 1,
+    "error_codes": {
+      "finding_source_quote_required": 1
+    },
+    "repeated_rejection_count": 0,
+    "repeated_rejection": false,
+    "unknown_result_count": 0,
+    "dispatch_rejections": 1
+  },
+  "stop_reasons": [
+    "findings_complete"
+  ],
+  "coverage_incomplete_gaps": [
+    {
+      "reasons": [],
+      "has_reasons": false,
+      "manual_only_text_matches": false
+    },
+    {
+      "reasons": [
+        "degraded_to_manual"
+      ],
+      "has_reasons": true,
+      "manual_only_text_matches": true
+    }
+  ],
+  "coverage_incomplete_reasons": {
+    "degraded_to_manual": 1
+  },
+  "issue_evidence_floors": {
+    "需人工": 1
+  },
+  "issue_partial_count": 1,
+  "sourceless_fact_removed_issue_kept": 0,
+  "result_completion": {
+    "state": "coverage_unknown",
+    "label": "结果已生成，覆盖范围待核对"
+  },
+  "result_completion_http": 200,
+  "result_completion_unavailable_reason": null,
+  "result_completion_not_persisted": true,
+  "get_report_unchanged": true,
+  "citations": {
+    "total": 6,
+    "same_record_ok": 6,
+    "verbatim_ok": 6,
+    "delivered_ok": 6,
+    "eligible_ok": 6,
+    "passed": 6,
+    "read_original_citations": 6
+  },
+  "citation_failures": [],
+  "coverage": {
+    "expected_count": 0,
+    "delivered_count": 0,
+    "pending_count": 0,
+    "expected_complete": true,
+    "question_scoped": true,
+    "blocks": [
+      {
+        "block": "record.original_pages",
+        "coverage": {
+          "expected_count": 1,
+          "delivered_count": 0,
+          "pending_count": 1
+        },
+        "consistent": true,
+        "gap_codes": [
+          "material_empty",
+          "material_pending",
+          "original_navigation_only"
+        ]
+      }
+    ]
+  },
+  "ledger": {
+    "expected": 0,
+    "actual": 0,
+    "missing": 0,
+    "extra": 0,
+    "duplicates": 0,
+    "verdicts": {},
+    "status": "partial"
+  },
+  "computations": [],
+  "basis": {
+    "total": 1,
+    "passed": 1
+  },
+  "dual_antiplatelet_clause_kept": 1,
+  "issues": {
+    "total": 1,
+    "statuses": {
+      "partial": 1
+    },
+    "missing_fact_ids": 0
+  },
+  "gaps": {
+    "coverage_incomplete": 2,
+    "record_evidence_missing": 1
+  },
+  "tools": {
+    "patient_record_overview": 1,
+    "prepare_record_materials": 1,
+    "patient_record_search": 1,
+    "patient_record_read_original": 2,
+    "search_skill_kb": 3,
+    "read_skill_kb_section": 1,
+    "read_skill_rules": 1,
+    "calculate_record_values": 1,
+    "record_finding": 7,
+    "finish_findings": 1
+  },
+  "read_original": {
+    "calls": 2,
+    "has_more": 0,
+    "continuation_calls": 0
+  },
+  "tool_errors": [],
+  "contract_rejections": 2,
+  "host_fill_warnings": {
+    "gaps_filled_by_host": 0,
+    "encounter_ref_filled_by_host": 0,
+    "wrapped_output_unwrapped": 0
+  },
+  "reference_normalizations": 0,
+  "report_degradation_reason": null,
+  "contract_exception_types": {},
+  "preserved_manual_findings": 0,
+  "finding_guard": {
+    "blocked_reads": 0,
+    "finalized": 0,
+    "reminders": 0
+  },
+  "indication_absence_phrases": 0,
+  "rejection_reasons": {
+    "basis_not_returned_this_run": 1,
+    "issue_invalid_placeholder_or_text": 1
+  },
+  "closing": [
+    {
+      "step": "patient_record_final_model_output",
+      "phase": "finalize",
+      "finish_reason": "stop",
+      "raw_output_chars": 2366,
+      "empty_output": false
+    }
+  ],
+  "finalize_audits": [
+    {
+      "reason": "findings_complete"
+    }
+  ],
+  "limits": {
+    "model_name": "qwen3.8-27b",
+    "C": 360000,
+    "C_base": 360000,
+    "C_source": "record_text_formula",
+    "record_text_chars": 710,
+    "formula_matches": true,
+    "independent_bound_parse_chars_match": true
+  },
+  "medication_completion": {
+    "not_checked_rows": 0,
+    "not_checked_dimensions": 0
+  },
+  "json_parse_errors": 0,
+  "kb_omission_reasons": {},
+  "exact_template": true
+}

@@ -23,6 +23,7 @@ export type BatchItem = BatchResource & {
   manual_required_pairs?: number; out_of_scope_pairs?: number;
 };
 export type BatchSummary = {
+  decision_projection?: import('@/components/decision-rules/types').DecisionProjection;
   owner_user_id?: string;
   kind: 'encounter_batch_summary_v1'; run_id: string; status: string; unfinished: boolean;
   can_continue?: boolean;

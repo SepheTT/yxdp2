@@ -176,7 +176,39 @@ def _patient_floor(result, version):
 
 
 def submit_result(result, *, version=None, original_input=None, registry=None, refs=None,
-                  sources=None, run_id='', rejected_claims=(), source_required=None, item_accumulator=None, item_stop_reason=None,
+                  sources=None, run_id='', rejected_claims=(), source_required=None, allow_source_markers=False, item_accumulator=None, item_stop_reason=None,
+                  check_runner_binding=None, check_runner_object=None, decision_session=None):
+    """All early exits pass here before the final decision-bearing seal."""
+    from app.services.decision_rules_lifecycle import declaration, version_fingerprint
+    rule = declaration(version or {})
+    if rule is not None and decision_session is None:
+        obj = result.get('output_object')
+        decision = obj.get('decision') if isinstance(obj, dict) else None
+        if (isinstance(decision, dict) and decision.get('rules_hash') == rule['sha256']
+                and decision.get('version_hash') == version_fingerprint(version)
+                and verify_submission(result, run_id=run_id, version_id=version.get('skill_version_id'))):
+            # A second terminal writer adopts the host calculation, never model prose.
+            result = deepcopy(result)
+            result['decision_active'] = True
+            return seal_submission(result, run_id=run_id, version=version, original_input=original_input)
+    result = _submit_result(result, version=version, original_input=original_input, registry=registry,
+        refs=refs, sources=sources, run_id=run_id, rejected_claims=rejected_claims,
+        source_required=source_required, allow_source_markers=allow_source_markers, item_accumulator=item_accumulator, item_stop_reason=item_stop_reason,
+        check_runner_binding=check_runner_binding, check_runner_object=check_runner_object)
+    if rule is None:
+        return result
+    from app.services.decision_runtime_service import DecisionSession, attach_decision
+    if decision_session is None:
+        # A model that omitted the tool still gets a deterministic unknown result.
+        decision_session = DecisionSession(version, run_id=run_id)
+    if decision_session.run_id != run_id or decision_session.version != version:
+        raise ValueError('评分事实与本次运行不一致')
+    result = attach_decision(result, decision_session)
+    return seal_submission(result, run_id=run_id, version=version, original_input=original_input)
+
+
+def _submit_result(result, *, version=None, original_input=None, registry=None, refs=None,
+                  sources=None, run_id='', rejected_claims=(), source_required=None, allow_source_markers=False, item_accumulator=None, item_stop_reason=None,
                   check_runner_binding=None, check_runner_object=None):
     """Submit normal, budget, recovered or failed output before it is published.
 
@@ -286,7 +318,7 @@ def submit_result(result, *, version=None, original_input=None, registry=None, r
             sources = [s for s in sources if s.get('origin_run_id') == (run_id or getattr(registry, 'run_id', ''))]
         result = apply_evidence_floor(result, version=version, original_input=original_input,
             registry=registry, refs=refs, sources=sources, run_id=run_id,
-            rejected_claims=rejected_claims, source_required=source_required)
+            rejected_claims=rejected_claims, source_required=source_required, allow_source_markers=allow_source_markers)
         obj = result.get('output_object')
         if isinstance(obj, (dict, list)) and not (isinstance(obj, dict) and obj.get('schema_version') == 'evidence_floor/v1'):
             from app.services.evidence_floor_service import delivered_sources

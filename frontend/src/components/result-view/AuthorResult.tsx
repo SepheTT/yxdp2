@@ -17,7 +17,7 @@ function when(at: string) {
 
 function sourceLabel(source: ResultSource | undefined, id: string) {
   if (!source) return id;
-  if (source.source_kind === "record" || source.source_kind === "record_fact") return "病历原文";
+  if (source.source_kind === "record" || source.source_kind === "record_fact") return `${source.document_name || "病历原文"}${source.page_no ? ` 第${source.page_no}页` : ""}`;
   if (source.source_kind === "table_object") return source.row ? `原表第${source.row}行` : "原表";
   if (source.source_kind === "receipt") return source.document_name ? `${source.document_name}${source.page_no ? ` 第${source.page_no}页` : ""}` : "资料出处";
   const page = source.page_no ? ` 第${source.page_no}页` : "";
@@ -48,14 +48,31 @@ const escapeHtml = (text: string) => text.replace(/[&<>"]/g, c => ({ "&": "&amp;
 /** A written result as a Word document: what is shown, edits included, sources listed under each section. */
 export function sectionsWordHtml(view: AuthorResultView): string {
   const parts: string[] = [];
+  if (view.decision) {
+    const d = view.decision;
+    const c = view.conclusion;
+    parts.push(`<h1>${escapeHtml(c?.edit ? c.value || PENDING : d.conclusion.id === 'manual' ? PENDING : d.conclusion.label)}</h1>`);
+    if (c?.edit) parts.push(`<p>人工改判；系统原结论：${escapeHtml(d.conclusion.label)}；${escapeHtml(c.edit.reason || '')}</p>`);
+    parts.push(`<p>${escapeHtml((d.conclusion.reasons || []).join('；'))}</p><table><tr><th>评分项</th><th>得分</th></tr>`);
+    for (const n of d.rules.calculations) {
+      const field = view.fields.find(f => f.key === n.id || f.label === n.label);
+      parts.push(`<tr><td>${escapeHtml(n.label)}</td><td>${escapeHtml(String(field?.edit ? field.value : d.calculations[n.id] ?? PENDING))}</td></tr>`);
+    }
+    parts.push('</table><h2>补充评价说明（不参与评分）</h2>');
+    for (const section of view.supplementary_sections || []) parts.push(`<h3>${escapeHtml(section.title)}</h3><p>${escapeHtml(section.text).replace(/\n/g, '<br>')}</p>`);
+    if (!view.supplementary_sections?.length) parts.push(`<p>${escapeHtml(d.supplementary_output || '')}</p>`);
+    parts.push('<h2>出处</h2>');
+    for (const group of Object.values(d.source_catalog)) for (const source of group) parts.push(`<p>${escapeHtml(source.document_name || '原文')}${source.page_no ? ` 第${escapeHtml(String(source.page_no))}页` : ''}：${escapeHtml(source.quote || source.excerpt || '')}</p>`);
+    return parts.join('\n');
+  }
   const attention = resultAttention(view);
-  if (attention.length) parts.push(`<h2>需要你看一下的</h2>${attentionGroups(attention).map(g => `<h3>${escapeHtml(g.title)}</h3><ul>${g.items.map(item => `<li>${escapeHtml(item.text)}</li>`).join("")}</ul>`).join("")}`);
+
   if (view.conclusion) parts.push(`<p><b>${escapeHtml(view.conclusion.label)}：</b>${escapeHtml(view.conclusion.display)}</p>`);
   if (view.conclusion?.edit && view.conclusion.value !== view.conclusion.display) {
     parts.push(`<p>人工修改结论：${escapeHtml(view.conclusion.value || '')}（检查覆盖情况另列）</p>`);
   }
   for (const section of view.sections) {
-    parts.push(`<h2>${escapeHtml(section.title)}</h2>`,
+    parts.push(`<h2>${escapeHtml(section.title)}${section.unverified ? " · 待人工判断" : ""}</h2>`,
       `<p>${escapeHtml(section.text || "—").replace(/\n/g, "<br>")}</p>`);
     const cited = section.sources.map(id => view.refs[id]).filter(Boolean).map(source => {
       // A record fact is a restatement; the record's own words come through its linked excerpts, as in the source panel.
@@ -68,6 +85,7 @@ export function sectionsWordHtml(view: AuthorResultView): string {
     if (cited.length) parts.push(`<p style="font-size:12px;color:#555">出处：${cited.map(escapeHtml).join("；")}</p>`);
   }
 
+  if (attention.length) parts.push(`<h2>需人工核实</h2>${attentionGroups(attention).map(g => `<h3>${escapeHtml(g.title)}</h3><ul>${g.items.map(item => `<li>${escapeHtml(item.text)}</li>`).join("")}</ul>`).join("")}`);
   return parts.join("\n");
 }
 
@@ -127,6 +145,13 @@ export function AuthorResult({ runId, view, onChange, showExport = true, warning
   const attention = resultAttention(view, warnings);
   const stateBadge = view.state === "done" ? null
     : <Badge variant={view.state === "not_checked" ? "danger" : "warning"}>{view.state_label || PENDING}</Badge>;
+  const attentionPanel = attention.length ? <section aria-label={view.kind === "sections" ? "需人工核实" : "需要你看一下的"} className="rounded-lg border border-warning-border bg-warning-bg px-4 py-3 text-sm leading-7">
+        <h2 className="font-semibold">{view.kind === "sections" ? "需人工核实" : "需要你看一下的"}</h2>
+        {attentionGroups(attention).map(group => <div key={group.title} className="mt-2">
+          <h3 className="font-medium">{group.title}</h3><ul className="list-disc pl-5">{group.items.map((item, i) => <li key={i} data-sources={item.sources.join(',')}>{item.text}</li>)}</ul>
+        </div>)}
+        {view.attention_technical?.length ? <details className="mt-3 border-t border-warning-border pt-2 text-xs"><summary className="cursor-pointer">技术详情</summary><pre className="whitespace-pre-wrap break-all">{view.attention_technical.join('\n')}</pre></details> : null}
+      </section> : null;
   return <div className="flex flex-wrap items-start gap-4" data-testid="author-result">
     <div className="min-w-0 flex-[999_1_560px] space-y-5">
 
@@ -144,13 +169,7 @@ export function AuthorResult({ runId, view, onChange, showExport = true, warning
         {editor("conclusion", [...view.conclusion.options, PENDING])}
         <EditNote mark={view.conclusion.edit} />
       </div> : stateBadge}
-      {attention.length ? <section aria-label="需要你看一下的" className="rounded-lg border border-warning-border bg-warning-bg px-4 py-3 text-sm leading-7">
-        <h2 className="font-semibold">需要你看一下的</h2>
-        {attentionGroups(attention).map(group => <div key={group.title} className="mt-2">
-          <h3 className="font-medium">{group.title}</h3><ul className="list-disc pl-5">{group.items.map((item, i) => <li key={i} data-sources={item.sources.join(',')}>{item.text}</li>)}</ul>
-        </div>)}
-        {view.attention_technical?.length ? <details className="mt-3 border-t border-warning-border pt-2 text-xs"><summary className="cursor-pointer">技术详情</summary><pre className="whitespace-pre-wrap break-all">{view.attention_technical.join('\n')}</pre></details> : null}
-      </section> : null}
+      {view.kind === "row" ? attentionPanel : null}
       {view.fields.map(field => {
         const path = `values.${field.key}`;
         const value = Array.isArray(field.value) ? field.value : field.value ? [field.value] : [];
@@ -169,15 +188,15 @@ export function AuthorResult({ runId, view, onChange, showExport = true, warning
       {view.sections.map(section => {
         const path = `sections.${section.key}`;
         return <section key={section.key} className="space-y-1">
-          <div className="flex items-center gap-2"><h3 className="text-base font-semibold">{section.title}</h3><SourceChips ids={section.sources} refs={view.refs} selected={selected} onSelect={setSelected} />
+          <div className="flex items-center gap-2"><h3 className="text-base font-semibold">{section.title}</h3>{section.unverified ? <Badge variant="warning">待人工判断</Badge> : null}<SourceChips ids={section.sources} refs={view.refs} selected={selected} onSelect={setSelected} />
             {view.editable && editing?.path !== path ? <button type="button" className="text-xs text-primary underline" onClick={() =>
               setEditing({ path, value: section.text, reason: "" })}>改这一段</button> : null}</div>
           {editing?.path === path ? editor(path) : <p className="whitespace-pre-wrap break-words text-[15px] leading-8">{section.text || <span className="text-muted-foreground">—</span>}
 </p>}
-          {section.unverified ? <p className="text-xs text-warning-fg">这一段的出处没有对上本次已核对的依据</p> : null}
           <EditNote mark={section.edit} />
         </section>;
       })}
+      {view.kind === "sections" ? attentionPanel : null}
       {view.show === "problems_only" && view.kind === "row" ? <p className="border-t border-faint pt-3 text-xs text-muted-foreground">按作者设定只写有问题的方面。</p> : null}
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
       {edited ? <p className="text-xs text-muted-foreground">有人工修改；导出和计数都用改后的内容。</p> : null}

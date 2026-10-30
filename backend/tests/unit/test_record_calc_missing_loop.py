@@ -18,6 +18,7 @@ from app.services.tool_runtime.run_tool_context import RunToolContext
 from app.services.tool_runtime.table_rows_tool import builder
 from app.services.check_items_contract import COLUMNS
 from tests.unit import test_record_skill_input as record_fixture
+from tests.unit.test_patient_record_material_blocks import plan
 from tests.unit.test_check_items_contract import version as items_version
 from tests.unit.test_items_gate_submit_finalize import call
 
@@ -200,9 +201,10 @@ class RecordRepeatTests(unittest.TestCase):
                                  classification='drug', sources=(
                                      [dict(page_no=1, unit_id='unit')] if complete_report else []))]
         version = items_version(3) if ledger else dict(skill_version_id='sv',
-            skill_config=dict(record_reading_contract=CONTRACT))
+            # This synthetic loop supplies medication readers, not the full
+            # record navigation required by today's default material plan.
+            skill_config=dict(record_reading_contract=CONTRACT, material_plan=plan()))
         if complete_report:
-            from tests.unit.test_patient_record_material_blocks import plan
             version['skill_config']['material_plan'] = plan()
         version['input_schema'] = record_fixture.INPUT
         requests, dispatched = [], []

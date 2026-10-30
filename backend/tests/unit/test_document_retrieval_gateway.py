@@ -200,7 +200,7 @@ class TypedDocumentScopeTests(unittest.TestCase):
         self.assertEqual(candidates[0]["structural_ref"]["structure_raw"], html)
         self.assertEqual(candidates[1]["structural_ref"]["structure_raw"], html)
         self.assertEqual(candidates[1]["structural_ref"]["structure_hydration_status"], "exact")
-        load_ir.assert_called_once_with(ANY, "parse-1")
+        load_ir.assert_called_once_with(ANY, "parse-1", shared=True)
 
     @patch("app.services.document_retrieval_gateway.load_document_ir_view")
     def test_structure_hydration_drops_only_the_tampered_structural_hit(self, load_ir) -> None:

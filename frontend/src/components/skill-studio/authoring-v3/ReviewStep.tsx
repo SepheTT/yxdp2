@@ -1,6 +1,7 @@
 "use client";
 
 import { Fragment, useEffect, useRef, useState } from "react";
+import { materialCopy } from "./form-content";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -59,7 +60,8 @@ function Marked({ text, marks }: { text: string; marks: { quote: string; no: num
   return <p className="whitespace-pre-wrap break-words leading-7">{parts}</p>;
 }
 
-export function ReviewStep({ draft, form, prepared, assist, dirty, busy, disabled, basisNames, onAssist, onChange, onPrepare, onOpenPicker, onSelectBasis, onBack, onNext }: {
+export function ReviewStep({ draft, form, prepared, assist, dirty, busy, disabled, basisNames, onAssist, onChange, onPrepare, onOpenPicker, onSelectBasis, onBack, onNext, hasRules = false }: {
+  hasRules?: boolean;
   draft: AuthoringFormDraft | null; form: AbilityAuthoringFormInput; prepared: AuthoringFormPrepared | null; assist: AuthoringAssist;
   dirty: boolean; busy: boolean; disabled: boolean; basisNames: Record<string, string>;
   onAssist: (next: AuthoringAssist) => void; onChange: (next: Partial<AbilityAuthoringFormInput>) => void;
@@ -161,7 +163,8 @@ export function ReviewStep({ draft, form, prepared, assist, dirty, busy, disable
       </div></CardHeader>
       <CardContent className="grid gap-x-8 gap-y-2 text-sm md:grid-cols-2">
         <p><span className="text-muted-foreground">处理什么　</span>{processing?.title}</p>
-        <p><span className="text-muted-foreground">结论有几种　</span>{conclusion?.quote ? `“${conclusion.quote}”` : review ? "描述里没写结论有哪几种" : "助手看完后显示"}</p>
+        <p><span className="text-muted-foreground">结论有几种　</span>{form.decision ? `规则包已定义：${form.decision.conclusion.options.map(o => o.label).join("、")}` : conclusion?.quote ? `“${conclusion.quote}”` : review ? "描述里没写结论有哪几种" : "助手看完后显示"}</p>
+        {form.decision && <p className="md:col-span-2" aria-label="规则包审阅上下文">助手审阅时会一并读取规则包的结论选项、章节与条目、使用者填写项；这些已定义的内容无需重复补写。{assist.review && <span>如仍显示旧审阅建议，可点“让助手再看一遍”更新。</span>}</p>}
         <div className="md:col-span-2"><span className="text-muted-foreground">查哪几方面　</span>
           {!form.checks.trim() ? "描述里没写检查项" : checks ? checks.map(c => c.label).join(" · ")
             : prepared?.checks_status === "failed" && preparedNow ? <span className="text-warning-fg">检查项没整理成，生成时按原文核对</span> : "正在整理检查项…"}
@@ -191,7 +194,7 @@ export function ReviewStep({ draft, form, prepared, assist, dirty, busy, disable
               : doc.status === "not_ready" ? <span className="text-warning-fg">还没处理好</span>
               : doc.candidates.length === 1 ? <button type="button" className="ml-1 underline" onClick={() => onSelectBasis([doc.candidates[0].file_id])}>选上</button>
               : <button type="button" className="ml-1 underline" onClick={onOpenPicker}>有几份相近的，去选</button>}</span>)}
-          <button type="button" className="ml-2 underline" onClick={onOpenPicker}>选资料</button></div>
+          <button type="button" className="ml-2 underline" onClick={onOpenPicker}>选资料</button><p className="mt-2 text-xs text-muted-foreground">{materialCopy.basis}</p></div>
         {review?.split?.needed && <p className="text-warning-fg md:col-span-2">像是几件不同时间或不同用途的事，建议拆成：{review.split.parts.join("；")}</p>}
       </CardContent></Card>
 
@@ -264,7 +267,7 @@ export function ReviewStep({ draft, form, prepared, assist, dirty, busy, disable
       <Button variant="ghost" onClick={onBack}>← 回到 ① 说需求</Button>
       <div className="flex flex-wrap items-center gap-3">
         <p role="status" className="text-xs text-muted-foreground">{dirty ? "正在保存…" : !understood ? "先确认上面“平台是这样理解的”" : open ? `还有 ${open} 条没选（选“先不管”也算）` : review?.status === "failed" ? "助手这次没看成，可以先往下走" : "都选过了；“先不管”的会在发布前再提醒一次"}</p>
-        <Button disabled={!ready || dirty || busy} onClick={onNext}>处理完了，下一步：确认结果样子</Button>
+        <Button disabled={!ready || dirty || busy} onClick={onNext}>{hasRules?'处理完了，下一步：确认规则和结果样子':'处理完了，下一步：确认结果样子'}</Button>
       </div>
     </div>
   </div>;

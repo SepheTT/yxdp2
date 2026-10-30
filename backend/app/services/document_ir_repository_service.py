@@ -17,7 +17,9 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import threading
 import uuid
+from collections import OrderedDict
 from pathlib import Path
 from typing import Any
 
@@ -287,7 +289,7 @@ def load_document_ir(conn: Any, parse_run_id: str) -> dict[str, Any]:
     }
 
 
-def load_document_ir_view(conn: Any, parse_run_id: str) -> dict[str, Any]:
+def load_document_ir_view(conn: Any, parse_run_id: str, *, shared: bool = False) -> dict[str, Any]:
     """Load only the immutable Document IR needed by retrieval hydration.
 
     The full repository loader verifies every parse artifact, including the raw
@@ -296,6 +298,10 @@ def load_document_ir_view(conn: Any, parse_run_id: str) -> dict[str, Any]:
     request is both unnecessary and unsafe for availability. This lightweight
     view remains fail-closed: the DB-pinned file hash and the IR identity stored
     on ``document_parse_runs`` must both match.
+
+    ``shared=True`` returns a per-process cached view keyed by the DB-pinned
+    identity and the file's mtime/size, so retrieval stops re-reading and
+    re-hashing large IRs on every query. Shared views are read-only for callers.
     """
     run_key = str(parse_run_id or "").strip()
     if not run_key:
@@ -315,18 +321,49 @@ def load_document_ir_view(conn: Any, parse_run_id: str) -> dict[str, Any]:
     expected_file_hash = str((hashes or {}).get(DOCUMENT_IR_FILE) or "").strip()
     if not document_ir_path or not expected_file_hash:
         raise DocumentIrRepositoryError("document_ir_artifact_identity_missing")
+    expected_ir_hash = str(row.get("document_ir_hash") or "").strip()
+    cache_key = None
+    if shared:
+        try:
+            stat = Path(document_ir_path).stat()
+        except OSError:
+            stat = None
+        if stat is not None:
+            cache_key = (run_key, str(row.get("source_document_id") or ""), document_ir_path,
+                         expected_file_hash, expected_ir_hash, stat.st_mtime_ns, stat.st_size)
+            with _SHARED_VIEWS_LOCK:
+                cached = _SHARED_VIEWS.get(cache_key)
+                if cached is not None:
+                    _SHARED_VIEWS.move_to_end(cache_key)
+                    return cached[0]
     document_ir = _read_json(Path(document_ir_path))
     if canonical_hash(document_ir) != expected_file_hash:
         raise DocumentIrRepositoryError(f"artifact_hash_mismatch:{DOCUMENT_IR_FILE}")
-    expected_ir_hash = str(row.get("document_ir_hash") or "").strip()
     if expected_ir_hash and str(document_ir.get("ir_hash") or "") != expected_ir_hash:
         raise DocumentIrRepositoryError("document_ir_hash_mismatch")
-    return {
+    view = {
         "parse_run_id": run_key,
         "source_document_id": row.get("source_document_id"),
         "document_ir": document_ir,
         "artifact_paths": artifact_paths,
     }
+    if cache_key is not None and cache_key[-1] <= _SHARED_VIEWS_MAX_FILE_BYTES:
+        global _shared_view_bytes
+        with _SHARED_VIEWS_LOCK:
+            if cache_key not in _SHARED_VIEWS:
+                _SHARED_VIEWS[cache_key] = (view, cache_key[-1])
+                _shared_view_bytes += cache_key[-1]
+            while _shared_view_bytes > _SHARED_VIEWS_MAX_FILE_BYTES:
+                _, (_, size) = _SHARED_VIEWS.popitem(last=False)
+                _shared_view_bytes -= size
+    return view
+
+
+# Budget by IR file size; parsed views take about twice that in memory.
+_SHARED_VIEWS_MAX_FILE_BYTES = int(os.environ.get("DOCUMENT_IR_SHARED_CACHE_MB", "128")) * 1024 * 1024
+_SHARED_VIEWS: OrderedDict[tuple, tuple[dict[str, Any], int]] = OrderedDict()
+_SHARED_VIEWS_LOCK = threading.Lock()
+_shared_view_bytes = 0
 
 
 def artifact_paths_json(artifact_paths: dict[str, Any]) -> str:

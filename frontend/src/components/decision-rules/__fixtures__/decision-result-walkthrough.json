@@ -1,0 +1,6533 @@
+{
+  "origin": {
+    "run_id": "89f9967c-1b32-47d3-95ad-e2c11d2e6300",
+    "note": "只读 PG 摘录；保留完整依赖、事实值/状态、计算结果与原因；去除材料原文、身份与作者说明。",
+    "original_calculation_warning_rows": 83
+  },
+  "decision": {
+    "rules": {
+      "title": "单药临床综合评价：作者第二轮口径定稿",
+      "checks": [],
+      "inputs": [
+        {
+          "id": "drug_class",
+          "type": "choice",
+          "group": "运行输入",
+          "label": "评价药品类别",
+          "source": "user_field",
+          "missing": {
+            "action": "unknown",
+            "statuses": []
+          },
+          "options": [
+            {
+              "id": "chemical",
+              "label": "化学药品"
+            },
+            {
+              "id": "biologic",
+              "label": "生物制品"
+            },
+            {
+              "id": "tcm",
+              "label": "中成药"
+            }
+          ],
+          "evidence": "user_value"
+        },
+        {
+          "id": "route",
+          "type": "choice",
+          "group": "运行输入",
+          "label": "评价给药途径",
+          "source": "user_field",
+          "missing": {
+            "action": "unknown",
+            "statuses": []
+          },
+          "options": [
+            {
+              "id": "iv",
+              "label": "静脉"
+            },
+            {
+              "id": "non_iv",
+              "label": "非静脉"
+            }
+          ],
+          "evidence": "user_value"
+        },
+        {
+          "id": "purpose",
+          "type": "choice",
+          "group": "运行输入",
+          "label": "评价用途",
+          "source": "user_field",
+          "missing": {
+            "action": "unknown",
+            "statuses": []
+          },
+          "options": [
+            {
+              "id": "introduce",
+              "label": "新品种引进"
+            },
+            {
+              "id": "remove",
+              "label": "药品调出"
+            }
+          ],
+          "evidence": "user_value"
+        },
+        {
+          "id": "primary_indication",
+          "type": "boolean",
+          "group": "运行输入",
+          "label": "本次评价的主要适应证（使用者已明确填写唯一原文）",
+          "source": "user_field",
+          "binding": "运行输入：本次评价的主要适应证（原文见sources.quote）",
+          "missing": {
+            "action": "unknown",
+            "statuses": []
+          },
+          "options": [],
+          "evidence": "user_value"
+        },
+        {
+          "id": "has_alternative",
+          "type": "boolean",
+          "group": "运行输入",
+          "label": "主要适应证临床是否有替代治疗药物",
+          "source": "user_field",
+          "missing": {
+            "action": "unknown",
+            "statuses": []
+          },
+          "options": [],
+          "evidence": "user_value"
+        },
+        {
+          "id": "disease_severity",
+          "type": "choice",
+          "group": "有效性",
+          "label": "评价适应证疾病的自然进展与生命威胁",
+          "source": "material",
+          "missing": {
+            "value": "low",
+            "action": "use_value",
+            "statuses": [
+              "absent"
+            ]
+          },
+          "options": [
+            {
+              "id": "extreme",
+              "label": "极高危,疾病可能随时危及患者生命",
+              "value": 3
+            },
+            {
+              "id": "high",
+              "label": "高危,疾病进展可危及患者生命或造成永久损害",
+              "value": 2
+            },
+            {
+              "id": "low",
+              "label": "低危,疾病可自愈或进展缓慢,对患者预期寿命影响较小",
+              "value": 1
+            }
+          ],
+          "evidence": "required"
+        },
+        {
+          "id": "ven",
+          "type": "choice",
+          "group": "有效性",
+          "label": "评价适应证的临床必需性和用药顺位",
+          "source": "material",
+          "missing": {
+            "value": "nonessential",
+            "action": "use_value",
+            "statuses": [
+              "absent"
+            ]
+          },
+          "options": [
+            {
+              "id": "vital",
+              "label": "临床必需,首选(vital drugs)",
+              "value": 5
+            },
+            {
+              "id": "essential",
+              "label": "临床需要,次选(essential drugs)",
+              "value": 3
+            },
+            {
+              "id": "nonessential",
+              "label": "可选药品较多(nonessential drugs)",
+              "value": 1
+            }
+          ],
+          "evidence": "required"
+        },
+        {
+          "id": "guideline",
+          "type": "choice",
+          "group": "有效性",
+          "label": "规范或指南的推荐强度、证据等级及发布组织",
+          "source": "material",
+          "missing": {
+            "value": "consensus",
+            "action": "use_value",
+            "statuses": [
+              "absent"
+            ]
+          },
+          "options": [
+            {
+              "id": "strong_a",
+              "label": "强推荐:诊疗规范、国家卫生行政部门发布共识/管理办法等、指南I级推荐(A级证据10,B级证据9,C级证据8,其他7)",
+              "value": 10
+            },
+            {
+              "id": "strong_b",
+              "label": "强推荐:诊疗规范、国家卫生行政部门发布共识/管理办法等、指南I级推荐(A级证据10,B级证据9,C级证据8,其他7)",
+              "value": 9
+            },
+            {
+              "id": "strong_c",
+              "label": "强推荐:诊疗规范、国家卫生行政部门发布共识/管理办法等、指南I级推荐(A级证据10,B级证据9,C级证据8,其他7)",
+              "value": 8
+            },
+            {
+              "id": "strong_other",
+              "label": "强推荐:诊疗规范、国家卫生行政部门发布共识/管理办法等、指南I级推荐(A级证据10,B级证据9,C级证据8,其他7)",
+              "value": 7
+            },
+            {
+              "id": "weak_a",
+              "label": "弱推荐(A级证据6,B级证据5,C级证据及其他4)",
+              "value": 6
+            },
+            {
+              "id": "weak_b",
+              "label": "弱推荐(A级证据6,B级证据5,C级证据及其他4)",
+              "value": 5
+            },
+            {
+              "id": "weak_c_other",
+              "label": "弱推荐(A级证据6,B级证据5,C级证据及其他4)",
+              "value": 4
+            },
+            {
+              "id": "consensus",
+              "label": "专家共识推荐(国家级学会组织发布共识)",
+              "value": 3
+            }
+          ],
+          "evidence": "required"
+        },
+        {
+          "id": "efficacy_primary",
+          "type": "boolean",
+          "group": "有效性",
+          "label": "临床研究是否报告主要疗效指标",
+          "source": "material",
+          "missing": {
+            "value": false,
+            "action": "use_value",
+            "statuses": [
+              "absent"
+            ]
+          },
+          "options": [],
+          "evidence": "required"
+        },
+        {
+          "id": "efficacy_secondary",
+          "type": "boolean",
+          "group": "有效性",
+          "label": "临床研究是否报告次要疗效指标",
+          "source": "material",
+          "missing": {
+            "value": false,
+            "action": "use_value",
+            "statuses": [
+              "absent"
+            ]
+          },
+          "options": [],
+          "evidence": "required"
+        },
+        {
+          "id": "efficacy_data",
+          "type": "boolean",
+          "group": "有效性",
+          "label": "是否有本药临床疗效数据",
+          "source": "material",
+          "missing": {
+            "value": false,
+            "action": "use_value",
+            "statuses": [
+              "absent"
+            ]
+          },
+          "options": [],
+          "evidence": "required"
+        },
+        {
+          "id": "adr_moderate",
+          "type": "choice",
+          "group": "安全性",
+          "label": "公开资料报告的中度不良反应发生率",
+          "source": "material",
+          "missing": {
+            "value": "no_data",
+            "action": "use_value",
+            "statuses": [
+              "absent"
+            ]
+          },
+          "options": [
+            {
+              "id": "lt_01",
+              "label": "发生率<0.1%",
+              "value": 4
+            },
+            {
+              "id": "p01_1",
+              "label": "发生率≥0.1%~<1%",
+              "value": 3
+            },
+            {
+              "id": "p1_10",
+              "label": "发生率≥1%~<10%",
+              "value": 2
+            },
+            {
+              "id": "ge_10",
+              "label": "发生率≥10%",
+              "value": 1
+            },
+            {
+              "id": "no_data",
+              "label": "不能提供不良反应/发生率数据",
+              "value": 0
+            }
+          ],
+          "evidence": "required"
+        },
+        {
+          "id": "adr_severe",
+          "type": "choice",
+          "group": "安全性",
+          "label": "公开资料报告的重度不良反应发生率",
+          "source": "material",
+          "missing": {
+            "value": "no_data",
+            "action": "use_value",
+            "statuses": [
+              "absent"
+            ]
+          },
+          "options": [
+            {
+              "id": "lt_001",
+              "label": "发生率<0.01%",
+              "value": 5
+            },
+            {
+              "id": "p001_01",
+              "label": "发生率≥0.01%~<0.1%",
+              "value": 4
+            },
+            {
+              "id": "p01_1",
+              "label": "发生率≥0.1%~<1%",
+              "value": 3
+            },
+            {
+              "id": "p1_10",
+              "label": "发生率≥1%~<10%",
+              "value": 2
+            },
+            {
+              "id": "ge_10",
+              "label": "发生率≥10%",
+              "value": 1
+            },
+            {
+              "id": "no_data",
+              "label": "不能提供不良反应/发生率数据",
+              "value": 0
+            }
+          ],
+          "evidence": "required"
+        },
+        {
+          "id": "children",
+          "type": "choice",
+          "group": "安全性",
+          "label": "说明书明确允许使用的儿童年龄范围",
+          "source": "material",
+          "missing": {
+            "value": "age12",
+            "action": "use_value",
+            "statuses": [
+              "absent"
+            ]
+          },
+          "options": [
+            {
+              "id": "all",
+              "label": "均可用",
+              "value": 2
+            },
+            {
+              "id": "age1",
+              "label": "1岁以上可用",
+              "value": 1.5
+            },
+            {
+              "id": "age6",
+              "label": "6岁以上可用",
+              "value": 1
+            },
+            {
+              "id": "age12",
+              "label": "12岁以上可用",
+              "value": 0.5
+            }
+          ],
+          "evidence": "required"
+        },
+        {
+          "id": "elderly",
+          "type": "choice",
+          "group": "安全性",
+          "label": "说明书对老年人的用药表述",
+          "source": "material",
+          "missing": {
+            "value": "caution",
+            "action": "use_value",
+            "statuses": [
+              "absent"
+            ]
+          },
+          "options": [
+            {
+              "id": "allowed",
+              "label": "可用",
+              "value": 1
+            },
+            {
+              "id": "caution",
+              "label": "慎用",
+              "value": 0.5
+            }
+          ],
+          "evidence": "required"
+        },
+        {
+          "id": "pregnancy",
+          "type": "choice",
+          "group": "安全性",
+          "label": "说明书明确允许使用的妊娠时期",
+          "source": "material",
+          "missing": {
+            "value": "late",
+            "action": "use_value",
+            "statuses": [
+              "absent"
+            ]
+          },
+          "options": [
+            {
+              "id": "early",
+              "label": "妊娠早期可用",
+              "value": 1
+            },
+            {
+              "id": "middle",
+              "label": "妊娠中期可用",
+              "value": 0.8
+            },
+            {
+              "id": "late",
+              "label": "妊娠晚期可用",
+              "value": 0.5
+            }
+          ],
+          "evidence": "required"
+        },
+        {
+          "id": "lactation",
+          "type": "choice",
+          "group": "安全性",
+          "label": "说明书对哺乳期妇女的用药表述",
+          "source": "material",
+          "missing": {
+            "value": "caution",
+            "action": "use_value",
+            "statuses": [
+              "absent"
+            ]
+          },
+          "options": [
+            {
+              "id": "allowed",
+              "label": "可用",
+              "value": 1
+            },
+            {
+              "id": "caution",
+              "label": "慎用",
+              "value": 0.5
+            }
+          ],
+          "evidence": "required"
+        },
+        {
+          "id": "liver",
+          "type": "choice",
+          "group": "安全性",
+          "label": "说明书对肝功能异常者可用程度的表述",
+          "source": "material",
+          "missing": {
+            "value": "mild",
+            "action": "use_value",
+            "statuses": [
+              "absent"
+            ]
+          },
+          "options": [
+            {
+              "id": "severe",
+              "label": "重度异常可用",
+              "value": 4
+            },
+            {
+              "id": "moderate",
+              "label": "中度异常可用",
+              "value": 3
+            },
+            {
+              "id": "mild",
+              "label": "轻度异常可用",
+              "value": 2
+            }
+          ],
+          "evidence": "required"
+        },
+        {
+          "id": "kidney",
+          "type": "choice",
+          "group": "安全性",
+          "label": "说明书对肾功能异常者可用程度的表述",
+          "source": "material",
+          "missing": {
+            "value": "mild",
+            "action": "use_value",
+            "statuses": [
+              "absent"
+            ]
+          },
+          "options": [
+            {
+              "id": "severe",
+              "label": "重度异常可用",
+              "value": 4
+            },
+            {
+              "id": "moderate",
+              "label": "中度异常可用",
+              "value": 3
+            },
+            {
+              "id": "mild",
+              "label": "轻度异常可用",
+              "value": 2
+            }
+          ],
+          "evidence": "required"
+        },
+        {
+          "id": "interaction",
+          "type": "choice",
+          "group": "安全性",
+          "label": "说明书对相互作用联合用药的剂量和时段要求",
+          "source": "material",
+          "missing": {
+            "value": "separate",
+            "action": "use_value",
+            "statuses": [
+              "absent"
+            ]
+          },
+          "options": [
+            {
+              "id": "none",
+              "label": "无需调整用药剂量",
+              "value": 3
+            },
+            {
+              "id": "adjust",
+              "label": "需要调整用药剂量",
+              "value": 2
+            },
+            {
+              "id": "separate",
+              "label": "禁止在同一时段使用",
+              "value": 1
+            }
+          ],
+          "evidence": "required"
+        },
+        {
+          "id": "no_three_toxicities",
+          "type": "boolean",
+          "group": "安全性",
+          "label": "是否有证据明确无致畸性、无生殖毒性、无致癌性",
+          "source": "material",
+          "missing": {
+            "value": false,
+            "action": "use_value",
+            "statuses": [
+              "absent"
+            ]
+          },
+          "options": [],
+          "evidence": "required"
+        },
+        {
+          "id": "no_special_warning",
+          "type": "boolean",
+          "group": "安全性",
+          "label": "是否有证据确认无特殊用药警示",
+          "source": "material",
+          "missing": {
+            "value": false,
+            "action": "use_value",
+            "statuses": [
+              "absent"
+            ]
+          },
+          "options": [],
+          "evidence": "required"
+        },
+        {
+          "id": "black_box",
+          "type": "boolean",
+          "group": "安全事件",
+          "label": "是否有有效黑框警告",
+          "source": "material",
+          "missing": {
+            "action": "unknown",
+            "statuses": []
+          },
+          "options": [],
+          "evidence": "required"
+        },
+        {
+          "id": "major_notice",
+          "type": "boolean",
+          "group": "安全事件",
+          "label": "是否有有效重大安全通报",
+          "source": "material",
+          "missing": {
+            "action": "unknown",
+            "statuses": []
+          },
+          "options": [],
+          "evidence": "required"
+        },
+        {
+          "id": "withdraw_recall",
+          "type": "boolean",
+          "group": "安全事件",
+          "label": "是否有有效撤市或召回记录",
+          "source": "material",
+          "missing": {
+            "action": "unknown",
+            "statuses": []
+          },
+          "options": [],
+          "evidence": "required"
+        },
+        {
+          "id": "mechanism",
+          "type": "choice",
+          "group": "药学特性",
+          "label": "药理作用机制及靶点的研究结论",
+          "source": "material",
+          "missing": {
+            "value": "unclear",
+            "action": "use_value",
+            "statuses": [
+              "absent"
+            ]
+          },
+          "options": [
+            {
+              "id": "innovative",
+              "label": "作用机制明确,作用机制或作用靶点有创新性",
+              "value": 5
+            },
+            {
+              "id": "clear",
+              "label": "作用机制明确",
+              "value": 3
+            },
+            {
+              "id": "unclear",
+              "label": "作用机制不明确",
+              "value": 1
+            }
+          ],
+          "evidence": "required"
+        },
+        {
+          "id": "pk",
+          "type": "choice",
+          "group": "药学特性",
+          "label": "药动学研究对体内过程和参数的描述",
+          "source": "material",
+          "missing": {
+            "value": "unclear",
+            "action": "use_value",
+            "statuses": [
+              "absent"
+            ]
+          },
+          "options": [
+            {
+              "id": "complete",
+              "label": "体内过程明确,药动学参数完整",
+              "value": 5
+            },
+            {
+              "id": "partial",
+              "label": "体内过程明确,药动学参数不完整",
+              "value": 3
+            },
+            {
+              "id": "unclear",
+              "label": "体内过程尚不明确,或无药动学相关研究",
+              "value": 1
+            }
+          ],
+          "evidence": "required"
+        },
+        {
+          "id": "tcm_trial",
+          "type": "boolean",
+          "group": "药学特性",
+          "label": "是否有中成药注册审评临床试验证据",
+          "source": "material",
+          "missing": {
+            "value": false,
+            "action": "use_value",
+            "statuses": [
+              "absent"
+            ]
+          },
+          "options": [],
+          "evidence": "required"
+        },
+        {
+          "id": "tcm_experience",
+          "type": "boolean",
+          "group": "药学特性",
+          "label": "是否有中成药注册审评人用经验证据",
+          "source": "material",
+          "missing": {
+            "value": false,
+            "action": "use_value",
+            "statuses": [
+              "absent"
+            ]
+          },
+          "options": [],
+          "evidence": "required"
+        },
+        {
+          "id": "tcm_theory",
+          "type": "boolean",
+          "group": "药学特性",
+          "label": "是否有中成药注册审评中医药理论证据",
+          "source": "material",
+          "missing": {
+            "value": false,
+            "action": "use_value",
+            "statuses": [
+              "absent"
+            ]
+          },
+          "options": [],
+          "evidence": "required"
+        },
+        {
+          "id": "composition",
+          "type": "choice",
+          "group": "药学特性",
+          "label": "说明书主要成分和辅料的公开明确情况",
+          "source": "material",
+          "missing": {
+            "value": "one",
+            "action": "use_value",
+            "statuses": [
+              "absent"
+            ]
+          },
+          "options": [
+            {
+              "id": "both",
+              "label": "均明确",
+              "value": 1
+            },
+            {
+              "id": "one",
+              "label": "一项明确",
+              "value": 0.5
+            }
+          ],
+          "evidence": "required"
+        },
+        {
+          "id": "packaging",
+          "type": "choice",
+          "group": "药学特性",
+          "label": "规格与包装对临床应用及剂量调整的适宜情况",
+          "source": "material",
+          "missing": {
+            "value": "one",
+            "action": "use_value",
+            "statuses": [
+              "absent"
+            ]
+          },
+          "options": [
+            {
+              "id": "both",
+              "label": "均适宜临床应用/剂量调整",
+              "value": 1
+            },
+            {
+              "id": "one",
+              "label": "一项适宜",
+              "value": 0.5
+            }
+          ],
+          "evidence": "required"
+        },
+        {
+          "id": "noniv_form",
+          "type": "choice",
+          "group": "药学特性",
+          "label": "非静脉制剂的具体剂型",
+          "source": "material",
+          "missing": {
+            "value": "injection",
+            "action": "use_value",
+            "statuses": [
+              "absent"
+            ]
+          },
+          "options": [
+            {
+              "id": "oral",
+              "label": "口服/吸入/外用制剂",
+              "value": 1
+            },
+            {
+              "id": "injection",
+              "label": "皮下/肌内注射剂",
+              "value": 0.5
+            }
+          ],
+          "evidence": "required"
+        },
+        {
+          "id": "iv_form",
+          "type": "choice",
+          "group": "药学特性",
+          "label": "静脉注射剂型及增效减毒创新证据",
+          "source": "material",
+          "missing": {
+            "value": "ordinary",
+            "action": "use_value",
+            "statuses": [
+              "absent"
+            ]
+          },
+          "options": [
+            {
+              "id": "innovative",
+              "label": "具有创新性、有增效减毒作用的注射剂型",
+              "value": 1
+            },
+            {
+              "id": "ordinary",
+              "label": "普通注射剂",
+              "value": 0.5
+            }
+          ],
+          "evidence": "required"
+        },
+        {
+          "id": "dose",
+          "type": "choice",
+          "group": "药学特性",
+          "label": "说明书给药剂量的确定与调整方法",
+          "source": "material",
+          "missing": {
+            "value": "size",
+            "action": "use_value",
+            "statuses": [
+              "absent"
+            ]
+          },
+          "options": [
+            {
+              "id": "fixed",
+              "label": "固定剂量",
+              "value": 2
+            },
+            {
+              "id": "adjust",
+              "label": "使用过程中需调整用药剂量",
+              "value": 1.5
+            },
+            {
+              "id": "size",
+              "label": "根据体质量或体表面积计算用药剂量",
+              "value": 1
+            }
+          ],
+          "evidence": "required"
+        },
+        {
+          "id": "frequency",
+          "type": "choice",
+          "group": "药学特性",
+          "label": "说明书规定的给药间隔或每日次数",
+          "source": "material",
+          "missing": {
+            "value": "tid",
+            "action": "use_value",
+            "statuses": [
+              "absent"
+            ]
+          },
+          "options": [
+            {
+              "id": "q4w",
+              "label": "每4周及以上1次",
+              "value": 2
+            },
+            {
+              "id": "q1w",
+              "label": "每1~4周1次",
+              "value": 1.8
+            },
+            {
+              "id": "q1d",
+              "label": "每1d~1周1次",
+              "value": 1.5
+            },
+            {
+              "id": "bid",
+              "label": "每天2次",
+              "value": 1
+            },
+            {
+              "id": "tid",
+              "label": "每天≥3次",
+              "value": 0.5
+            }
+          ],
+          "evidence": "required"
+        },
+        {
+          "id": "noniv_time",
+          "type": "choice",
+          "group": "药学特性",
+          "label": "非静脉给药对特定时间的要求",
+          "source": "material",
+          "missing": {
+            "value": "specific",
+            "action": "use_value",
+            "statuses": [
+              "absent"
+            ]
+          },
+          "options": [
+            {
+              "id": "any",
+              "label": "无需按特定时间给药",
+              "value": 2
+            },
+            {
+              "id": "specific",
+              "label": "需按特定时间给药",
+              "value": 1
+            }
+          ],
+          "evidence": "required"
+        },
+        {
+          "id": "noniv_convenience",
+          "type": "choice",
+          "group": "药学特性",
+          "label": "非静脉给药需要的人员帮助或训练",
+          "source": "material",
+          "missing": {
+            "value": "professional",
+            "action": "use_value",
+            "statuses": [
+              "absent"
+            ]
+          },
+          "options": [
+            {
+              "id": "self",
+              "label": "无需辅助、可自行给药",
+              "value": 3
+            },
+            {
+              "id": "trained",
+              "label": "无需辅助、在他人帮助或训练后自行给药",
+              "value": 2
+            },
+            {
+              "id": "professional",
+              "label": "医务人员给药",
+              "value": 1
+            }
+          ],
+          "evidence": "required"
+        },
+        {
+          "id": "iv_solvent",
+          "type": "boolean",
+          "group": "药学特性",
+          "label": "配制是否无需选择特定溶媒",
+          "source": "material",
+          "missing": {
+            "value": false,
+            "action": "use_value",
+            "statuses": [
+              "absent"
+            ]
+          },
+          "options": [],
+          "evidence": "required"
+        },
+        {
+          "id": "iv_dissolve",
+          "type": "boolean",
+          "group": "药学特性",
+          "label": "是否无需特殊处理可直接配制",
+          "source": "material",
+          "missing": {
+            "value": false,
+            "action": "use_value",
+            "statuses": [
+              "absent"
+            ]
+          },
+          "options": [],
+          "evidence": "required"
+        },
+        {
+          "id": "iv_stability",
+          "type": "boolean",
+          "group": "药学特性",
+          "label": "说明书是否标注成品输液稳定性时间",
+          "source": "material",
+          "missing": {
+            "value": false,
+            "action": "use_value",
+            "statuses": [
+              "absent"
+            ]
+          },
+          "options": [],
+          "evidence": "required"
+        },
+        {
+          "id": "iv_pretreat",
+          "type": "boolean",
+          "group": "药学特性",
+          "label": "使用前是否无需预处理",
+          "source": "material",
+          "missing": {
+            "value": false,
+            "action": "use_value",
+            "statuses": [
+              "absent"
+            ]
+          },
+          "options": [],
+          "evidence": "required"
+        },
+        {
+          "id": "iv_set",
+          "type": "boolean",
+          "group": "药学特性",
+          "label": "是否无需特殊输液器",
+          "source": "material",
+          "missing": {
+            "value": false,
+            "action": "use_value",
+            "statuses": [
+              "absent"
+            ]
+          },
+          "options": [],
+          "evidence": "required"
+        },
+        {
+          "id": "iv_no_light",
+          "type": "boolean",
+          "group": "药学特性",
+          "label": "是否无需避光输注",
+          "source": "material",
+          "missing": {
+            "value": false,
+            "action": "use_value",
+            "statuses": [
+              "absent"
+            ]
+          },
+          "options": [],
+          "evidence": "required"
+        },
+        {
+          "id": "iv_speed",
+          "type": "boolean",
+          "group": "药学特性",
+          "label": "是否有明确给药速度或浓度",
+          "source": "material",
+          "missing": {
+            "value": false,
+            "action": "use_value",
+            "statuses": [
+              "absent"
+            ]
+          },
+          "options": [],
+          "evidence": "required"
+        },
+        {
+          "id": "storage_temperature",
+          "type": "choice",
+          "group": "药学特性",
+          "label": "说明书规定的贮藏温度条件",
+          "source": "material",
+          "missing": {
+            "value": "cold",
+            "action": "use_value",
+            "statuses": [
+              "absent"
+            ]
+          },
+          "options": [
+            {
+              "id": "room",
+              "label": "常温贮藏",
+              "value": 2
+            },
+            {
+              "id": "cool",
+              "label": "阴凉贮藏",
+              "value": 1.5
+            },
+            {
+              "id": "cold",
+              "label": "冷藏/冷冻贮藏",
+              "value": 1
+            }
+          ],
+          "evidence": "required"
+        },
+        {
+          "id": "storage_no_light",
+          "type": "boolean",
+          "group": "药学特性",
+          "label": "贮藏是否无需遮光或避光",
+          "source": "material",
+          "missing": {
+            "value": false,
+            "action": "use_value",
+            "statuses": [
+              "absent"
+            ]
+          },
+          "options": [],
+          "evidence": "required"
+        },
+        {
+          "id": "shelf_life",
+          "type": "choice",
+          "group": "药学特性",
+          "label": "说明书标注的药品有效期月数范围",
+          "source": "material",
+          "missing": {
+            "value": "lt12",
+            "action": "use_value",
+            "statuses": [
+              "absent"
+            ]
+          },
+          "options": [
+            {
+              "id": "m36",
+              "label": "≥36个月",
+              "value": 2
+            },
+            {
+              "id": "m24",
+              "label": "≥24~<36个月",
+              "value": 1.5
+            },
+            {
+              "id": "m12",
+              "label": "≥12~<24个月",
+              "value": 1
+            },
+            {
+              "id": "lt12",
+              "label": "<12个月",
+              "value": 0.5
+            }
+          ],
+          "evidence": "required"
+        },
+        {
+          "id": "same_min_cost",
+          "type": "number",
+          "unit": "元/同一已核实治疗周期",
+          "group": "经济性",
+          "label": "同通用名比较范围内最低治疗费用",
+          "domain": {
+            "min": 0,
+            "integer": false
+          },
+          "source": "user_field",
+          "missing": {
+            "action": "unknown",
+            "statuses": []
+          },
+          "options": [],
+          "evidence": "user_value"
+        },
+        {
+          "id": "same_eval_cost",
+          "type": "number",
+          "unit": "元/同一已核实治疗周期",
+          "group": "经济性",
+          "label": "同通用名比较使用的评价药品治疗费用",
+          "domain": {
+            "min": 0,
+            "integer": false
+          },
+          "source": "user_field",
+          "missing": {
+            "action": "unknown",
+            "statuses": []
+          },
+          "options": [],
+          "evidence": "user_value"
+        },
+        {
+          "id": "alt_min_cost",
+          "type": "number",
+          "unit": "元/同一已核实治疗周期",
+          "group": "经济性",
+          "label": "主要适应证可替代药品比较范围内最低治疗费用",
+          "domain": {
+            "min": 0,
+            "integer": false
+          },
+          "source": "user_field",
+          "missing": {
+            "action": "unknown",
+            "statuses": []
+          },
+          "options": [],
+          "evidence": "user_value"
+        },
+        {
+          "id": "alt_eval_cost",
+          "type": "number",
+          "unit": "元/同一已核实治疗周期",
+          "group": "经济性",
+          "label": "替代药比较使用的评价药品治疗费用",
+          "domain": {
+            "min": 0,
+            "integer": false
+          },
+          "source": "user_field",
+          "missing": {
+            "action": "unknown",
+            "statuses": []
+          },
+          "options": [],
+          "evidence": "user_value"
+        },
+        {
+          "id": "insurance",
+          "type": "choice",
+          "group": "其他属性",
+          "label": "评价药品医保目录类别及支付限制",
+          "source": "material",
+          "missing": {
+            "value": "commercial",
+            "action": "use_value",
+            "statuses": [
+              "absent"
+            ]
+          },
+          "options": [
+            {
+              "id": "a_free",
+              "label": "国家医保甲类,没有支付限制条件",
+              "value": 3
+            },
+            {
+              "id": "a_limit",
+              "label": "国家医保甲类,有支付限制条件",
+              "value": 2.5
+            },
+            {
+              "id": "b_free",
+              "label": "国家医保乙类,没有支付限制条件",
+              "value": 2
+            },
+            {
+              "id": "b_limit",
+              "label": "国家医保乙类,有支付限制条件",
+              "value": 2.5
+            },
+            {
+              "id": "commercial",
+              "label": "商业健康保险创新药目录药品",
+              "value": 1
+            }
+          ],
+          "evidence": "required"
+        },
+        {
+          "id": "essential_list",
+          "type": "choice",
+          "group": "其他属性",
+          "label": "国家基本药物目录收载及△要求",
+          "source": "material",
+          "missing": {
+            "value": "triangle",
+            "action": "use_value",
+            "statuses": [
+              "absent"
+            ]
+          },
+          "options": [
+            {
+              "id": "plain",
+              "label": "国家基本药物,没有△要求",
+              "value": 1
+            },
+            {
+              "id": "triangle",
+              "label": "国家基本药物,有△要求",
+              "value": 0.5
+            }
+          ],
+          "evidence": "required"
+        },
+        {
+          "id": "procurement",
+          "type": "boolean",
+          "group": "其他属性",
+          "label": "是否为集中带量采购中选药品",
+          "source": "user_field",
+          "missing": {
+            "action": "unknown",
+            "statuses": []
+          },
+          "options": [],
+          "evidence": "user_value"
+        },
+        {
+          "id": "origin",
+          "type": "choice",
+          "group": "其他属性",
+          "label": "药品原研、参比或仿制一致性评价身份",
+          "source": "material",
+          "missing": {
+            "value": "generic",
+            "action": "use_value",
+            "statuses": [
+              "absent"
+            ]
+          },
+          "options": [
+            {
+              "id": "original",
+              "label": "原研药品/参比药品",
+              "value": 1
+            },
+            {
+              "id": "generic",
+              "label": "通过一致性评价仿制药品",
+              "value": 0.5
+            }
+          ],
+          "evidence": "required"
+        },
+        {
+          "id": "company_rank",
+          "type": "boolean",
+          "group": "其他属性",
+          "label": "生产企业是否进入原表指定任一榜单",
+          "source": "material",
+          "missing": {
+            "value": false,
+            "action": "use_value",
+            "statuses": [
+              "absent"
+            ]
+          },
+          "options": [],
+          "evidence": "required"
+        },
+        {
+          "id": "global_markets",
+          "type": "choice",
+          "group": "其他属性",
+          "label": "评价药品在中国美国欧洲日本的上市与国内外销售情况",
+          "source": "material",
+          "missing": {
+            "value": "sales",
+            "action": "use_value",
+            "statuses": [
+              "absent"
+            ]
+          },
+          "options": [
+            {
+              "id": "all",
+              "label": "中国、美国、欧洲、日本均已上市",
+              "value": 1
+            },
+            {
+              "id": "sales",
+              "label": "国内外有销售",
+              "value": 0.5
+            }
+          ],
+          "evidence": "required"
+        }
+      ],
+      "manual": [
+        {
+          "id": "manual_indication_required",
+          "when": {
+            "not": {
+              "op": "eq",
+              "left": {
+                "ref": "primary_indication"
+              },
+              "right": {
+                "literal": true
+              }
+            }
+          },
+          "label": "本次评价的主要适应证必须由使用者明确填写",
+          "reason": "Q02：使用者未明确填写唯一的本次评价主要适应证，按必填缺失转人工；已知结果仅供暂算。"
+        },
+        {
+          "id": "manual_alternative_required",
+          "when": {
+            "not": {
+              "any": [
+                {
+                  "op": "eq",
+                  "left": {
+                    "ref": "has_alternative"
+                  },
+                  "right": {
+                    "literal": true
+                  }
+                },
+                {
+                  "op": "eq",
+                  "left": {
+                    "ref": "has_alternative"
+                  },
+                  "right": {
+                    "literal": false
+                  }
+                }
+              ]
+            }
+          },
+          "label": "临床替代药物信息必须填写",
+          "reason": "使用者尚未明确有无临床替代治疗药物。"
+        },
+        {
+          "id": "manual_safety_event",
+          "when": {
+            "any": [
+              {
+                "op": "eq",
+                "left": {
+                  "ref": "black_box"
+                },
+                "right": {
+                  "literal": true
+                }
+              },
+              {
+                "op": "eq",
+                "left": {
+                  "ref": "major_notice"
+                },
+                "right": {
+                  "literal": true
+                }
+              },
+              {
+                "op": "eq",
+                "left": {
+                  "ref": "withdraw_recall"
+                },
+                "right": {
+                  "literal": true
+                }
+              }
+            ]
+          },
+          "label": "当前适用且有效的安全事件需人工下调",
+          "reason": "Q03：对本药当前仍适用且仍有效的安全事件触发人工下调；适用性或有效性未核清也交人工。安全性分数及总分仅为表内暂算，安全下调幅度与综合等级由人决定。"
+        },
+        {
+          "id": "manual_cost_same",
+          "when": {
+            "any": [
+              {
+                "op": "lte",
+                "left": {
+                  "ref": "same_min_cost"
+                },
+                "right": {
+                  "literal": 0
+                }
+              },
+              {
+                "op": "lte",
+                "left": {
+                  "ref": "same_eval_cost"
+                },
+                "right": {
+                  "literal": 0
+                }
+              },
+              {
+                "op": "gt",
+                "left": {
+                  "ref": "same_min_cost"
+                },
+                "right": {
+                  "ref": "same_eval_cost"
+                }
+              }
+            ]
+          },
+          "label": "核对same费用异常",
+          "reason": "费用缺失、非正数或最低费用高于评价费用，经济性及综合结论交人工；不得用封顶掩盖费用异常。"
+        },
+        {
+          "id": "manual_cost_alt",
+          "when": {
+            "any": [
+              {
+                "op": "lte",
+                "left": {
+                  "ref": "alt_min_cost"
+                },
+                "right": {
+                  "literal": 0
+                }
+              },
+              {
+                "op": "lte",
+                "left": {
+                  "ref": "alt_eval_cost"
+                },
+                "right": {
+                  "literal": 0
+                }
+              },
+              {
+                "op": "gt",
+                "left": {
+                  "ref": "alt_min_cost"
+                },
+                "right": {
+                  "ref": "alt_eval_cost"
+                }
+              }
+            ]
+          },
+          "label": "核对alt费用异常",
+          "reason": "费用缺失、非正数或最低费用高于评价费用，经济性及综合结论交人工；不得用封顶掩盖费用异常。"
+        }
+      ],
+      "conclusion": {
+        "mode": "disjoint",
+        "rows": [
+          {
+            "id": "conclusion_intro_high",
+            "when": {
+              "all": [
+                {
+                  "op": "eq",
+                  "left": {
+                    "ref": "purpose"
+                  },
+                  "right": {
+                    "literal": "introduce"
+                  }
+                },
+                {
+                  "op": "gte",
+                  "left": {
+                    "ref": "score_total"
+                  },
+                  "right": {
+                    "literal": 70
+                  }
+                }
+              ]
+            },
+            "label": "intro_high",
+            "result": "strong"
+          },
+          {
+            "id": "conclusion_intro_mid_yes",
+            "when": {
+              "all": [
+                {
+                  "op": "eq",
+                  "left": {
+                    "ref": "purpose"
+                  },
+                  "right": {
+                    "literal": "introduce"
+                  }
+                },
+                {
+                  "all": [
+                    {
+                      "op": "gte",
+                      "left": {
+                        "ref": "score_total"
+                      },
+                      "right": {
+                        "literal": 60
+                      }
+                    },
+                    {
+                      "op": "lt",
+                      "left": {
+                        "ref": "score_total"
+                      },
+                      "right": {
+                        "literal": 70
+                      }
+                    }
+                  ]
+                },
+                {
+                  "op": "eq",
+                  "left": {
+                    "ref": "has_alternative"
+                  },
+                  "right": {
+                    "literal": true
+                  }
+                }
+              ]
+            },
+            "label": "intro_mid_yes",
+            "result": "not_recommend"
+          },
+          {
+            "id": "conclusion_intro_mid_no",
+            "when": {
+              "all": [
+                {
+                  "op": "eq",
+                  "left": {
+                    "ref": "purpose"
+                  },
+                  "right": {
+                    "literal": "introduce"
+                  }
+                },
+                {
+                  "all": [
+                    {
+                      "op": "gte",
+                      "left": {
+                        "ref": "score_total"
+                      },
+                      "right": {
+                        "literal": 60
+                      }
+                    },
+                    {
+                      "op": "lt",
+                      "left": {
+                        "ref": "score_total"
+                      },
+                      "right": {
+                        "literal": 70
+                      }
+                    }
+                  ]
+                },
+                {
+                  "op": "eq",
+                  "left": {
+                    "ref": "has_alternative"
+                  },
+                  "right": {
+                    "literal": false
+                  }
+                }
+              ]
+            },
+            "label": "intro_mid_no",
+            "result": "weak"
+          },
+          {
+            "id": "conclusion_intro_low",
+            "when": {
+              "all": [
+                {
+                  "op": "eq",
+                  "left": {
+                    "ref": "purpose"
+                  },
+                  "right": {
+                    "literal": "introduce"
+                  }
+                },
+                {
+                  "op": "lt",
+                  "left": {
+                    "ref": "score_total"
+                  },
+                  "right": {
+                    "literal": 60
+                  }
+                }
+              ]
+            },
+            "label": "intro_low",
+            "result": "not_recommend"
+          },
+          {
+            "id": "conclusion_remove_high",
+            "when": {
+              "all": [
+                {
+                  "op": "eq",
+                  "left": {
+                    "ref": "purpose"
+                  },
+                  "right": {
+                    "literal": "remove"
+                  }
+                },
+                {
+                  "op": "gte",
+                  "left": {
+                    "ref": "score_total"
+                  },
+                  "right": {
+                    "literal": 70
+                  }
+                }
+              ]
+            },
+            "label": "remove_high",
+            "result": "retain"
+          },
+          {
+            "id": "conclusion_remove_mid_yes",
+            "when": {
+              "all": [
+                {
+                  "op": "eq",
+                  "left": {
+                    "ref": "purpose"
+                  },
+                  "right": {
+                    "literal": "remove"
+                  }
+                },
+                {
+                  "all": [
+                    {
+                      "op": "gte",
+                      "left": {
+                        "ref": "score_total"
+                      },
+                      "right": {
+                        "literal": 60
+                      }
+                    },
+                    {
+                      "op": "lt",
+                      "left": {
+                        "ref": "score_total"
+                      },
+                      "right": {
+                        "literal": 70
+                      }
+                    }
+                  ]
+                },
+                {
+                  "op": "eq",
+                  "left": {
+                    "ref": "has_alternative"
+                  },
+                  "right": {
+                    "literal": true
+                  }
+                }
+              ]
+            },
+            "label": "remove_mid_yes",
+            "result": "remove"
+          },
+          {
+            "id": "conclusion_remove_mid_no",
+            "when": {
+              "all": [
+                {
+                  "op": "eq",
+                  "left": {
+                    "ref": "purpose"
+                  },
+                  "right": {
+                    "literal": "remove"
+                  }
+                },
+                {
+                  "all": [
+                    {
+                      "op": "gte",
+                      "left": {
+                        "ref": "score_total"
+                      },
+                      "right": {
+                        "literal": 60
+                      }
+                    },
+                    {
+                      "op": "lt",
+                      "left": {
+                        "ref": "score_total"
+                      },
+                      "right": {
+                        "literal": 70
+                      }
+                    }
+                  ]
+                },
+                {
+                  "op": "eq",
+                  "left": {
+                    "ref": "has_alternative"
+                  },
+                  "right": {
+                    "literal": false
+                  }
+                }
+              ]
+            },
+            "label": "remove_mid_no",
+            "result": "temporary"
+          },
+          {
+            "id": "conclusion_remove_low",
+            "when": {
+              "all": [
+                {
+                  "op": "eq",
+                  "left": {
+                    "ref": "purpose"
+                  },
+                  "right": {
+                    "literal": "remove"
+                  }
+                },
+                {
+                  "op": "lt",
+                  "left": {
+                    "ref": "score_total"
+                  },
+                  "right": {
+                    "literal": 60
+                  }
+                }
+              ]
+            },
+            "label": "remove_low",
+            "result": "remove"
+          }
+        ],
+        "label": "按用途给出推荐建议（人工规则优先）",
+        "options": [
+          {
+            "id": "strong",
+            "label": "强推荐"
+          },
+          {
+            "id": "weak",
+            "label": "弱推荐"
+          },
+          {
+            "id": "not_recommend",
+            "label": "不推荐"
+          },
+          {
+            "id": "retain",
+            "label": "保留"
+          },
+          {
+            "id": "temporary",
+            "label": "暂时保留"
+          },
+          {
+            "id": "remove",
+            "label": "调出"
+          }
+        ],
+        "unmatched": "manual"
+      },
+      "calculations": [
+        {
+          "id": "score_indication",
+          "op": "sum",
+          "max": 8,
+          "init": 0,
+          "group": "有效性",
+          "label": "适应证小计",
+          "terms": [
+            {
+              "ref": "disease_severity.value",
+              "weight": 1
+            },
+            {
+              "ref": "ven.value",
+              "weight": 1
+            }
+          ]
+        },
+        {
+          "id": "score_efficacy",
+          "op": "sum",
+          "max": 10,
+          "init": 0,
+          "group": "有效性",
+          "label": "临床疗效小计",
+          "terms": [
+            {
+              "ref": "efficacy_primary",
+              "weight": 5
+            },
+            {
+              "ref": "efficacy_secondary",
+              "weight": 3
+            },
+            {
+              "ref": "efficacy_data",
+              "weight": 2
+            }
+          ]
+        },
+        {
+          "id": "score_effectiveness",
+          "op": "sum",
+          "max": 28,
+          "init": 0,
+          "group": "有效性",
+          "label": "有效性小计",
+          "terms": [
+            {
+              "ref": "score_indication",
+              "weight": 1
+            },
+            {
+              "ref": "guideline.value",
+              "weight": 1
+            },
+            {
+              "ref": "score_efficacy",
+              "weight": 1
+            }
+          ]
+        },
+        {
+          "id": "score_adverse",
+          "op": "sum",
+          "max": 9,
+          "init": 0,
+          "group": "安全性",
+          "label": "不良反应小计",
+          "terms": [
+            {
+              "ref": "adr_moderate.value",
+              "weight": 1
+            },
+            {
+              "ref": "adr_severe.value",
+              "weight": 1
+            }
+          ]
+        },
+        {
+          "id": "score_population",
+          "op": "sum",
+          "max": 13,
+          "init": 0,
+          "group": "安全性",
+          "label": "特殊人群小计",
+          "terms": [
+            {
+              "ref": "children.value",
+              "weight": 1
+            },
+            {
+              "ref": "elderly.value",
+              "weight": 1
+            },
+            {
+              "ref": "pregnancy.value",
+              "weight": 1
+            },
+            {
+              "ref": "lactation.value",
+              "weight": 1
+            },
+            {
+              "ref": "liver.value",
+              "weight": 1
+            },
+            {
+              "ref": "kidney.value",
+              "weight": 1
+            }
+          ]
+        },
+        {
+          "id": "score_safety_other",
+          "op": "sum",
+          "max": 2,
+          "init": 0,
+          "group": "安全性",
+          "label": "其他安全属性小计",
+          "terms": [
+            {
+              "ref": "no_three_toxicities",
+              "weight": 1
+            },
+            {
+              "ref": "no_special_warning",
+              "weight": 1
+            }
+          ]
+        },
+        {
+          "id": "score_safety",
+          "op": "sum",
+          "max": 27,
+          "init": 0,
+          "group": "安全性",
+          "label": "安全性表内暂算小计（安全事件下调待人工）",
+          "terms": [
+            {
+              "ref": "score_adverse",
+              "weight": 1
+            },
+            {
+              "ref": "score_population",
+              "weight": 1
+            },
+            {
+              "ref": "interaction.value",
+              "weight": 1
+            },
+            {
+              "ref": "score_safety_other",
+              "weight": 1
+            }
+          ]
+        },
+        {
+          "id": "score_tcm",
+          "op": "sum",
+          "max": 5,
+          "init": 0,
+          "group": "药学特性",
+          "label": "中成药三结合证据小计",
+          "terms": [
+            {
+              "ref": "tcm_trial",
+              "weight": 2
+            },
+            {
+              "ref": "tcm_experience",
+              "weight": 2
+            },
+            {
+              "ref": "tcm_theory",
+              "weight": 1
+            }
+          ]
+        },
+        {
+          "id": "score_process",
+          "op": "select",
+          "mode": "disjoint",
+          "rows": [
+            {
+              "id": "score_process_r1",
+              "when": {
+                "op": "in",
+                "left": {
+                  "ref": "drug_class"
+                },
+                "right": {
+                  "literal": [
+                    "chemical",
+                    "biologic"
+                  ]
+                }
+              },
+              "label": "化学药品或生物制品",
+              "value": {
+                "ref": "pk.value"
+              }
+            },
+            {
+              "id": "score_process_r2",
+              "when": {
+                "op": "eq",
+                "left": {
+                  "ref": "drug_class"
+                },
+                "right": {
+                  "literal": "tcm"
+                }
+              },
+              "label": "中成药",
+              "value": {
+                "ref": "score_tcm"
+              }
+            }
+          ],
+          "group": "药学特性",
+          "label": "化药/生物制品体内过程与中成药三结合二选一"
+        },
+        {
+          "id": "score_iv_dose",
+          "op": "select",
+          "mode": "disjoint",
+          "rows": [
+            {
+              "id": "score_iv_dose_r1",
+              "when": {
+                "op": "eq",
+                "left": {
+                  "ref": "dose"
+                },
+                "right": {
+                  "literal": "fixed"
+                }
+              },
+              "label": "固定剂量",
+              "value": 1
+            },
+            {
+              "id": "score_iv_dose_r2",
+              "when": {
+                "op": "eq",
+                "left": {
+                  "ref": "dose"
+                },
+                "right": {
+                  "literal": "adjust"
+                }
+              },
+              "label": "使用过程中需调整用药剂量",
+              "value": 0.8
+            },
+            {
+              "id": "score_iv_dose_r3",
+              "when": {
+                "op": "eq",
+                "left": {
+                  "ref": "dose"
+                },
+                "right": {
+                  "literal": "size"
+                }
+              },
+              "label": "根据体质量或体表面积计算用药剂量",
+              "value": 0.5
+            }
+          ],
+          "group": "药学特性",
+          "label": "静脉给药剂量"
+        },
+        {
+          "id": "score_iv_light",
+          "op": "sum",
+          "init": 0,
+          "group": "药学特性",
+          "label": "静脉避光输注分",
+          "terms": [
+            {
+              "ref": "iv_no_light",
+              "weight": 0.5
+            },
+            {
+              "weight": 1,
+              "literal": 0.5
+            }
+          ]
+        },
+        {
+          "id": "score_noniv_method",
+          "op": "sum",
+          "max": 12,
+          "init": 0,
+          "group": "药学特性",
+          "label": "非静脉药剂学与使用方法小计",
+          "terms": [
+            {
+              "ref": "composition.value",
+              "weight": 1
+            },
+            {
+              "ref": "packaging.value",
+              "weight": 1
+            },
+            {
+              "ref": "noniv_form.value",
+              "weight": 1
+            },
+            {
+              "ref": "dose.value",
+              "weight": 1
+            },
+            {
+              "ref": "frequency.value",
+              "weight": 1
+            },
+            {
+              "ref": "noniv_time.value",
+              "weight": 1
+            },
+            {
+              "ref": "noniv_convenience.value",
+              "weight": 1
+            }
+          ]
+        },
+        {
+          "id": "score_iv_method",
+          "op": "sum",
+          "max": 12,
+          "init": 0,
+          "group": "药学特性",
+          "label": "静脉药剂学与使用方法小计",
+          "terms": [
+            {
+              "ref": "composition.value",
+              "weight": 1
+            },
+            {
+              "ref": "packaging.value",
+              "weight": 1
+            },
+            {
+              "ref": "iv_form.value",
+              "weight": 1
+            },
+            {
+              "ref": "score_iv_dose",
+              "weight": 1
+            },
+            {
+              "ref": "frequency.value",
+              "weight": 1
+            },
+            {
+              "ref": "iv_solvent",
+              "weight": 0.5
+            },
+            {
+              "ref": "iv_dissolve",
+              "weight": 0.5
+            },
+            {
+              "ref": "iv_stability",
+              "weight": 1
+            },
+            {
+              "ref": "iv_pretreat",
+              "weight": 1
+            },
+            {
+              "ref": "iv_set",
+              "weight": 1
+            },
+            {
+              "ref": "score_iv_light",
+              "weight": 1
+            },
+            {
+              "ref": "iv_speed",
+              "weight": 1
+            }
+          ]
+        },
+        {
+          "id": "score_method",
+          "op": "select",
+          "mode": "disjoint",
+          "rows": [
+            {
+              "id": "score_method_r1",
+              "when": {
+                "op": "eq",
+                "left": {
+                  "ref": "route"
+                },
+                "right": {
+                  "literal": "non_iv"
+                }
+              },
+              "label": "非静脉",
+              "value": {
+                "ref": "score_noniv_method"
+              }
+            },
+            {
+              "id": "score_method_r2",
+              "when": {
+                "op": "eq",
+                "left": {
+                  "ref": "route"
+                },
+                "right": {
+                  "literal": "iv"
+                }
+              },
+              "label": "静脉",
+              "value": {
+                "ref": "score_iv_method"
+              }
+            }
+          ],
+          "group": "药学特性",
+          "label": "静脉/非静脉使用方法二选一"
+        },
+        {
+          "id": "score_storage",
+          "op": "sum",
+          "max": 3,
+          "init": 0,
+          "group": "药学特性",
+          "label": "贮藏条件小计",
+          "terms": [
+            {
+              "ref": "storage_temperature.value",
+              "weight": 1
+            },
+            {
+              "ref": "storage_no_light",
+              "weight": 1
+            }
+          ]
+        },
+        {
+          "id": "score_pharmacy",
+          "op": "sum",
+          "max": 27,
+          "init": 0,
+          "group": "药学特性",
+          "label": "药学特性小计",
+          "terms": [
+            {
+              "ref": "mechanism.value",
+              "weight": 1
+            },
+            {
+              "ref": "score_process",
+              "weight": 1
+            },
+            {
+              "ref": "score_method",
+              "weight": 1
+            },
+            {
+              "ref": "score_storage",
+              "weight": 1
+            },
+            {
+              "ref": "shelf_life.value",
+              "weight": 1
+            }
+          ]
+        },
+        {
+          "id": "raw_economy_same",
+          "op": "ratio",
+          "group": "经济性",
+          "label": "费用原式计算值（异常时仅供追溯，不是有效分数）",
+          "scale": 3,
+          "numerator": {
+            "ref": "same_min_cost"
+          },
+          "denominator": {
+            "ref": "same_eval_cost"
+          }
+        },
+        {
+          "id": "raw_economy_alt",
+          "op": "ratio",
+          "group": "经济性",
+          "label": "费用原式计算值（异常时仅供追溯，不是有效分数）",
+          "scale": 7,
+          "numerator": {
+            "ref": "alt_min_cost"
+          },
+          "denominator": {
+            "ref": "alt_eval_cost"
+          }
+        },
+        {
+          "id": "score_economy",
+          "op": "sum",
+          "init": 0,
+          "group": "经济性",
+          "label": "经济性小计",
+          "terms": [
+            {
+              "ref": "score_economy_same",
+              "weight": 1
+            },
+            {
+              "ref": "score_economy_alt",
+              "weight": 1
+            }
+          ]
+        },
+        {
+          "id": "score_other",
+          "op": "sum",
+          "max": 8,
+          "init": 0,
+          "group": "其他属性",
+          "label": "其他属性小计",
+          "terms": [
+            {
+              "ref": "insurance.value",
+              "weight": 1
+            },
+            {
+              "ref": "essential_list.value",
+              "weight": 1
+            },
+            {
+              "ref": "procurement",
+              "weight": 1
+            },
+            {
+              "ref": "origin.value",
+              "weight": 1
+            },
+            {
+              "ref": "company_rank",
+              "weight": 1
+            },
+            {
+              "ref": "global_markets.value",
+              "weight": 1
+            }
+          ]
+        },
+        {
+          "id": "score_total",
+          "op": "sum",
+          "init": 0,
+          "label": "表内暂算总分（人工事项存在时不作终局）",
+          "terms": [
+            {
+              "ref": "score_effectiveness",
+              "weight": 1
+            },
+            {
+              "ref": "score_safety",
+              "weight": 1
+            },
+            {
+              "ref": "score_pharmacy",
+              "weight": 1
+            },
+            {
+              "ref": "score_economy",
+              "weight": 1
+            },
+            {
+              "ref": "score_other",
+              "weight": 1
+            }
+          ]
+        },
+        {
+          "id": "score_economy_same",
+          "op": "select",
+          "mode": "disjoint",
+          "rows": [
+            {
+              "id": "valid_cost_same",
+              "when": {
+                "all": [
+                  {
+                    "op": "gt",
+                    "left": {
+                      "ref": "same_min_cost"
+                    },
+                    "right": {
+                      "literal": 0
+                    }
+                  },
+                  {
+                    "op": "gt",
+                    "left": {
+                      "ref": "same_eval_cost"
+                    },
+                    "right": {
+                      "literal": 0
+                    }
+                  },
+                  {
+                    "op": "lte",
+                    "left": {
+                      "ref": "same_min_cost"
+                    },
+                    "right": {
+                      "ref": "same_eval_cost"
+                    }
+                  }
+                ]
+              },
+              "label": "两项费用为正且最低费用不高于评价费用",
+              "value": {
+                "ref": "raw_economy_same"
+              }
+            }
+          ],
+          "label": "有效费用比例分（费用异常则未知）"
+        },
+        {
+          "id": "score_economy_alt",
+          "op": "select",
+          "mode": "disjoint",
+          "rows": [
+            {
+              "id": "valid_cost_alt",
+              "when": {
+                "all": [
+                  {
+                    "op": "gt",
+                    "left": {
+                      "ref": "alt_min_cost"
+                    },
+                    "right": {
+                      "literal": 0
+                    }
+                  },
+                  {
+                    "op": "gt",
+                    "left": {
+                      "ref": "alt_eval_cost"
+                    },
+                    "right": {
+                      "literal": 0
+                    }
+                  },
+                  {
+                    "op": "lte",
+                    "left": {
+                      "ref": "alt_min_cost"
+                    },
+                    "right": {
+                      "ref": "alt_eval_cost"
+                    }
+                  }
+                ]
+              },
+              "label": "两项费用为正且最低费用不高于评价费用",
+              "value": {
+                "ref": "raw_economy_alt"
+              }
+            }
+          ],
+          "label": "有效费用比例分（费用异常则未知）"
+        }
+      ],
+      "schema_version": "decision/v1"
+    },
+    "trace": [
+      {
+        "id": "drug_class",
+        "step": "input",
+        "result": "biologic",
+        "status": "value",
+        "node_id": "drug_class",
+        "reasons": [],
+        "operands": [
+          "biologic"
+        ]
+      },
+      {
+        "id": "route",
+        "step": "input",
+        "result": "non_iv",
+        "status": "value",
+        "node_id": "route",
+        "reasons": [],
+        "operands": [
+          "non_iv"
+        ]
+      },
+      {
+        "id": "purpose",
+        "step": "input",
+        "result": "introduce",
+        "status": "value",
+        "node_id": "purpose",
+        "reasons": [],
+        "operands": [
+          "introduce"
+        ]
+      },
+      {
+        "id": "primary_indication",
+        "step": "input",
+        "result": true,
+        "status": "value",
+        "node_id": "primary_indication",
+        "reasons": [],
+        "operands": [
+          true
+        ]
+      },
+      {
+        "id": "has_alternative",
+        "step": "input",
+        "result": true,
+        "status": "value",
+        "node_id": "has_alternative",
+        "reasons": [],
+        "operands": [
+          true
+        ]
+      },
+      {
+        "id": "disease_severity",
+        "step": "input",
+        "result": null,
+        "status": "incomplete",
+        "node_id": "disease_severity",
+        "reasons": [
+          "评价适应证疾病的自然进展与生命威胁：资料还没查完"
+        ]
+      },
+      {
+        "id": "ven",
+        "step": "input",
+        "result": null,
+        "status": "incomplete",
+        "node_id": "ven",
+        "reasons": [
+          "评价适应证的临床必需性和用药顺位：资料还没查完"
+        ]
+      },
+      {
+        "id": "guideline",
+        "step": "input",
+        "result": null,
+        "status": "incomplete",
+        "node_id": "guideline",
+        "reasons": [
+          "规范或指南的推荐强度、证据等级及发布组织：资料还没查完"
+        ]
+      },
+      {
+        "id": "efficacy_primary",
+        "step": "input",
+        "result": true,
+        "status": "value",
+        "node_id": "efficacy_primary",
+        "reasons": [],
+        "operands": [
+          true
+        ]
+      },
+      {
+        "id": "efficacy_secondary",
+        "step": "input",
+        "result": true,
+        "status": "value",
+        "node_id": "efficacy_secondary",
+        "reasons": [],
+        "operands": [
+          true
+        ]
+      },
+      {
+        "id": "efficacy_data",
+        "step": "input",
+        "result": true,
+        "status": "value",
+        "node_id": "efficacy_data",
+        "reasons": [],
+        "operands": [
+          true
+        ]
+      },
+      {
+        "id": "adr_moderate",
+        "step": "input",
+        "result": null,
+        "status": "incomplete",
+        "node_id": "adr_moderate",
+        "reasons": [
+          "公开资料报告的中度不良反应发生率：资料还没查完"
+        ]
+      },
+      {
+        "id": "adr_severe",
+        "step": "input",
+        "result": null,
+        "status": "incomplete",
+        "node_id": "adr_severe",
+        "reasons": [
+          "公开资料报告的重度不良反应发生率：资料还没查完"
+        ]
+      },
+      {
+        "id": "children",
+        "step": "default",
+        "reason": "说明书明确允许使用的儿童年龄范围：确认没有资料",
+        "result": "age12",
+        "status": "absent",
+        "node_id": "children",
+        "reasons": []
+      },
+      {
+        "id": "elderly",
+        "step": "input",
+        "result": "allowed",
+        "status": "value",
+        "node_id": "elderly",
+        "reasons": [],
+        "operands": [
+          "allowed"
+        ]
+      },
+      {
+        "id": "pregnancy",
+        "step": "input",
+        "result": null,
+        "status": "unreadable",
+        "node_id": "pregnancy",
+        "reasons": [
+          "说明书明确允许使用的妊娠时期：原文看不清"
+        ]
+      },
+      {
+        "id": "lactation",
+        "step": "input",
+        "result": null,
+        "status": "incomplete",
+        "node_id": "lactation",
+        "reasons": [
+          "说明书对哺乳期妇女的用药表述：资料还没查完"
+        ]
+      },
+      {
+        "id": "liver",
+        "step": "input",
+        "result": "moderate",
+        "status": "value",
+        "node_id": "liver",
+        "reasons": [],
+        "operands": [
+          "moderate"
+        ]
+      },
+      {
+        "id": "kidney",
+        "step": "input",
+        "result": "moderate",
+        "status": "value",
+        "node_id": "kidney",
+        "reasons": [],
+        "operands": [
+          "moderate"
+        ]
+      },
+      {
+        "id": "interaction",
+        "step": "input",
+        "result": "none",
+        "status": "value",
+        "node_id": "interaction",
+        "reasons": [],
+        "operands": [
+          "none"
+        ]
+      },
+      {
+        "id": "no_three_toxicities",
+        "step": "input",
+        "result": null,
+        "status": "incomplete",
+        "node_id": "no_three_toxicities",
+        "reasons": [
+          "是否有证据明确无致畸性、无生殖毒性、无致癌性：资料还没查完"
+        ]
+      },
+      {
+        "id": "no_special_warning",
+        "step": "input",
+        "result": false,
+        "status": "value",
+        "node_id": "no_special_warning",
+        "reasons": [],
+        "operands": [
+          false
+        ]
+      },
+      {
+        "id": "black_box",
+        "step": "input",
+        "result": null,
+        "status": "incomplete",
+        "node_id": "black_box",
+        "reasons": [
+          "是否有有效黑框警告：资料还没查完"
+        ]
+      },
+      {
+        "id": "major_notice",
+        "step": "input",
+        "result": null,
+        "status": "incomplete",
+        "node_id": "major_notice",
+        "reasons": [
+          "是否有有效重大安全通报：资料还没查完"
+        ]
+      },
+      {
+        "id": "withdraw_recall",
+        "step": "input",
+        "result": null,
+        "status": "incomplete",
+        "node_id": "withdraw_recall",
+        "reasons": [
+          "是否有有效撤市或召回记录：资料还没查完"
+        ]
+      },
+      {
+        "id": "mechanism",
+        "step": "input",
+        "result": "clear",
+        "status": "value",
+        "node_id": "mechanism",
+        "reasons": [],
+        "operands": [
+          "clear"
+        ]
+      },
+      {
+        "id": "pk",
+        "step": "input",
+        "result": "complete",
+        "status": "value",
+        "node_id": "pk",
+        "reasons": [],
+        "operands": [
+          "complete"
+        ]
+      },
+      {
+        "id": "tcm_trial",
+        "step": "input",
+        "result": null,
+        "status": "unreadable",
+        "node_id": "tcm_trial",
+        "reasons": [
+          "是否有中成药注册审评临床试验证据：原文看不清"
+        ]
+      },
+      {
+        "id": "tcm_experience",
+        "step": "input",
+        "result": null,
+        "status": "unreadable",
+        "node_id": "tcm_experience",
+        "reasons": [
+          "是否有中成药注册审评人用经验证据：原文看不清"
+        ]
+      },
+      {
+        "id": "tcm_theory",
+        "step": "input",
+        "result": null,
+        "status": "unreadable",
+        "node_id": "tcm_theory",
+        "reasons": [
+          "是否有中成药注册审评中医药理论证据：原文看不清"
+        ]
+      },
+      {
+        "id": "composition",
+        "step": "input",
+        "result": "both",
+        "status": "value",
+        "node_id": "composition",
+        "reasons": [],
+        "operands": [
+          "both"
+        ]
+      },
+      {
+        "id": "packaging",
+        "step": "input",
+        "result": null,
+        "status": "incomplete",
+        "node_id": "packaging",
+        "reasons": [
+          "规格与包装对临床应用及剂量调整的适宜情况：资料还没查完"
+        ]
+      },
+      {
+        "id": "noniv_form",
+        "step": "input",
+        "result": "injection",
+        "status": "value",
+        "node_id": "noniv_form",
+        "reasons": [],
+        "operands": [
+          "injection"
+        ]
+      },
+      {
+        "id": "iv_form",
+        "step": "input",
+        "result": null,
+        "status": "unreadable",
+        "node_id": "iv_form",
+        "reasons": [
+          "静脉注射剂型及增效减毒创新证据：原文看不清"
+        ]
+      },
+      {
+        "id": "dose",
+        "step": "input",
+        "result": "fixed",
+        "status": "value",
+        "node_id": "dose",
+        "reasons": [],
+        "operands": [
+          "fixed"
+        ]
+      },
+      {
+        "id": "frequency",
+        "step": "input",
+        "result": null,
+        "status": "incomplete",
+        "node_id": "frequency",
+        "reasons": [
+          "说明书规定的给药间隔或每日次数：资料还没查完"
+        ]
+      },
+      {
+        "id": "noniv_time",
+        "step": "input",
+        "result": null,
+        "status": "incomplete",
+        "node_id": "noniv_time",
+        "reasons": [
+          "非静脉给药对特定时间的要求：资料还没查完"
+        ]
+      },
+      {
+        "id": "noniv_convenience",
+        "step": "input",
+        "result": "trained",
+        "status": "value",
+        "node_id": "noniv_convenience",
+        "reasons": [],
+        "operands": [
+          "trained"
+        ]
+      },
+      {
+        "id": "iv_solvent",
+        "step": "input",
+        "result": null,
+        "status": "unreadable",
+        "node_id": "iv_solvent",
+        "reasons": [
+          "配制是否无需选择特定溶媒：原文看不清"
+        ]
+      },
+      {
+        "id": "iv_dissolve",
+        "step": "input",
+        "result": null,
+        "status": "unreadable",
+        "node_id": "iv_dissolve",
+        "reasons": [
+          "是否无需特殊处理可直接配制：原文看不清"
+        ]
+      },
+      {
+        "id": "iv_stability",
+        "step": "input",
+        "result": null,
+        "status": "unreadable",
+        "node_id": "iv_stability",
+        "reasons": [
+          "说明书是否标注成品输液稳定性时间：原文看不清"
+        ]
+      },
+      {
+        "id": "iv_pretreat",
+        "step": "input",
+        "result": null,
+        "status": "unreadable",
+        "node_id": "iv_pretreat",
+        "reasons": [
+          "使用前是否无需预处理：原文看不清"
+        ]
+      },
+      {
+        "id": "iv_set",
+        "step": "input",
+        "result": null,
+        "status": "unreadable",
+        "node_id": "iv_set",
+        "reasons": [
+          "是否无需特殊输液器：原文看不清"
+        ]
+      },
+      {
+        "id": "iv_no_light",
+        "step": "input",
+        "result": null,
+        "status": "unreadable",
+        "node_id": "iv_no_light",
+        "reasons": [
+          "是否无需避光输注：原文看不清"
+        ]
+      },
+      {
+        "id": "iv_speed",
+        "step": "input",
+        "result": null,
+        "status": "unreadable",
+        "node_id": "iv_speed",
+        "reasons": [
+          "是否有明确给药速度或浓度：原文看不清"
+        ]
+      },
+      {
+        "id": "storage_temperature",
+        "step": "input",
+        "result": "cold",
+        "status": "value",
+        "node_id": "storage_temperature",
+        "reasons": [],
+        "operands": [
+          "cold"
+        ]
+      },
+      {
+        "id": "storage_no_light",
+        "step": "input",
+        "result": false,
+        "status": "value",
+        "node_id": "storage_no_light",
+        "reasons": [],
+        "operands": [
+          false
+        ]
+      },
+      {
+        "id": "shelf_life",
+        "step": "input",
+        "result": "m12",
+        "status": "value",
+        "node_id": "shelf_life",
+        "reasons": [],
+        "operands": [
+          "m12"
+        ]
+      },
+      {
+        "id": "same_min_cost",
+        "step": "input",
+        "result": null,
+        "status": "incomplete",
+        "node_id": "same_min_cost",
+        "reasons": [
+          "同通用名比较范围内最低治疗费用：资料还没查完"
+        ]
+      },
+      {
+        "id": "same_eval_cost",
+        "step": "input",
+        "result": null,
+        "status": "incomplete",
+        "node_id": "same_eval_cost",
+        "reasons": [
+          "同通用名比较使用的评价药品治疗费用：资料还没查完"
+        ]
+      },
+      {
+        "id": "alt_min_cost",
+        "step": "input",
+        "result": null,
+        "status": "incomplete",
+        "node_id": "alt_min_cost",
+        "reasons": [
+          "主要适应证可替代药品比较范围内最低治疗费用：资料还没查完"
+        ]
+      },
+      {
+        "id": "alt_eval_cost",
+        "step": "input",
+        "result": null,
+        "status": "incomplete",
+        "node_id": "alt_eval_cost",
+        "reasons": [
+          "替代药比较使用的评价药品治疗费用：资料还没查完"
+        ]
+      },
+      {
+        "id": "insurance",
+        "step": "input",
+        "result": null,
+        "status": "incomplete",
+        "node_id": "insurance",
+        "reasons": [
+          "评价药品医保目录类别及支付限制：资料还没查完"
+        ]
+      },
+      {
+        "id": "essential_list",
+        "step": "input",
+        "result": null,
+        "status": "incomplete",
+        "node_id": "essential_list",
+        "reasons": [
+          "国家基本药物目录收载及△要求：资料还没查完"
+        ]
+      },
+      {
+        "id": "procurement",
+        "step": "input",
+        "result": false,
+        "status": "value",
+        "node_id": "procurement",
+        "reasons": [],
+        "operands": [
+          false
+        ]
+      },
+      {
+        "id": "origin",
+        "step": "input",
+        "result": null,
+        "status": "incomplete",
+        "node_id": "origin",
+        "reasons": [
+          "药品原研、参比或仿制一致性评价身份：资料还没查完"
+        ]
+      },
+      {
+        "id": "company_rank",
+        "step": "input",
+        "result": null,
+        "status": "incomplete",
+        "node_id": "company_rank",
+        "reasons": [
+          "生产企业是否进入原表指定任一榜单：资料还没查完"
+        ]
+      },
+      {
+        "id": "global_markets",
+        "step": "input",
+        "result": null,
+        "status": "incomplete",
+        "node_id": "global_markets",
+        "reasons": [
+          "评价药品在中国美国欧洲日本的上市与国内外销售情况：资料还没查完"
+        ]
+      },
+      {
+        "id": "score_indication",
+        "max": 8,
+        "min": null,
+        "step": "sum",
+        "result": null,
+        "node_id": "score_indication",
+        "reasons": [
+          "评价适应证疾病的自然进展与生命威胁：资料还没查完",
+          "评价适应证的临床必需性和用药顺位：资料还没查完"
+        ],
+        "operands": [
+          {
+            "ref": "disease_severity.value",
+            "value": null,
+            "weight": 1
+          },
+          {
+            "ref": "ven.value",
+            "value": null,
+            "weight": 1
+          }
+        ]
+      },
+      {
+        "id": "score_efficacy",
+        "max": 10,
+        "min": null,
+        "step": "sum",
+        "result": 10,
+        "node_id": "score_efficacy",
+        "reasons": [],
+        "operands": [
+          {
+            "ref": "efficacy_primary",
+            "value": true,
+            "weight": 5
+          },
+          {
+            "ref": "efficacy_secondary",
+            "value": true,
+            "weight": 3
+          },
+          {
+            "ref": "efficacy_data",
+            "value": true,
+            "weight": 2
+          }
+        ]
+      },
+      {
+        "id": "score_effectiveness",
+        "max": 28,
+        "min": null,
+        "step": "sum",
+        "result": null,
+        "node_id": "score_effectiveness",
+        "reasons": [
+          "评价适应证疾病的自然进展与生命威胁：资料还没查完",
+          "评价适应证的临床必需性和用药顺位：资料还没查完",
+          "规范或指南的推荐强度、证据等级及发布组织：资料还没查完"
+        ],
+        "operands": [
+          {
+            "ref": "score_indication",
+            "value": null,
+            "weight": 1
+          },
+          {
+            "ref": "guideline.value",
+            "value": null,
+            "weight": 1
+          },
+          {
+            "ref": "score_efficacy",
+            "value": 10,
+            "weight": 1
+          }
+        ]
+      },
+      {
+        "id": "score_adverse",
+        "max": 9,
+        "min": null,
+        "step": "sum",
+        "result": null,
+        "node_id": "score_adverse",
+        "reasons": [
+          "公开资料报告的中度不良反应发生率：资料还没查完",
+          "公开资料报告的重度不良反应发生率：资料还没查完"
+        ],
+        "operands": [
+          {
+            "ref": "adr_moderate.value",
+            "value": null,
+            "weight": 1
+          },
+          {
+            "ref": "adr_severe.value",
+            "value": null,
+            "weight": 1
+          }
+        ]
+      },
+      {
+        "id": "score_population",
+        "max": 13,
+        "min": null,
+        "step": "sum",
+        "result": null,
+        "node_id": "score_population",
+        "reasons": [
+          "说明书明确允许使用的妊娠时期：原文看不清",
+          "说明书对哺乳期妇女的用药表述：资料还没查完"
+        ],
+        "operands": [
+          {
+            "ref": "children.value",
+            "value": 0.5,
+            "weight": 1
+          },
+          {
+            "ref": "elderly.value",
+            "value": 1,
+            "weight": 1
+          },
+          {
+            "ref": "pregnancy.value",
+            "value": null,
+            "weight": 1
+          },
+          {
+            "ref": "lactation.value",
+            "value": null,
+            "weight": 1
+          },
+          {
+            "ref": "liver.value",
+            "value": 3,
+            "weight": 1
+          },
+          {
+            "ref": "kidney.value",
+            "value": 3,
+            "weight": 1
+          }
+        ]
+      },
+      {
+        "id": "score_safety_other",
+        "max": 2,
+        "min": null,
+        "step": "sum",
+        "result": null,
+        "node_id": "score_safety_other",
+        "reasons": [
+          "是否有证据明确无致畸性、无生殖毒性、无致癌性：资料还没查完"
+        ],
+        "operands": [
+          {
+            "ref": "no_three_toxicities",
+            "value": null,
+            "weight": 1
+          },
+          {
+            "ref": "no_special_warning",
+            "value": false,
+            "weight": 1
+          }
+        ]
+      },
+      {
+        "id": "score_safety",
+        "max": 27,
+        "min": null,
+        "step": "sum",
+        "result": null,
+        "node_id": "score_safety",
+        "reasons": [
+          "公开资料报告的中度不良反应发生率：资料还没查完",
+          "公开资料报告的重度不良反应发生率：资料还没查完",
+          "说明书明确允许使用的妊娠时期：原文看不清",
+          "说明书对哺乳期妇女的用药表述：资料还没查完",
+          "是否有证据明确无致畸性、无生殖毒性、无致癌性：资料还没查完"
+        ],
+        "operands": [
+          {
+            "ref": "score_adverse",
+            "value": null,
+            "weight": 1
+          },
+          {
+            "ref": "score_population",
+            "value": null,
+            "weight": 1
+          },
+          {
+            "ref": "interaction.value",
+            "value": 3,
+            "weight": 1
+          },
+          {
+            "ref": "score_safety_other",
+            "value": null,
+            "weight": 1
+          }
+        ]
+      },
+      {
+        "id": "score_tcm",
+        "max": 5,
+        "min": null,
+        "step": "sum",
+        "result": null,
+        "node_id": "score_tcm",
+        "reasons": [
+          "是否有中成药注册审评临床试验证据：原文看不清",
+          "是否有中成药注册审评人用经验证据：原文看不清",
+          "是否有中成药注册审评中医药理论证据：原文看不清"
+        ],
+        "operands": [
+          {
+            "ref": "tcm_trial",
+            "value": null,
+            "weight": 2
+          },
+          {
+            "ref": "tcm_experience",
+            "value": null,
+            "weight": 2
+          },
+          {
+            "ref": "tcm_theory",
+            "value": null,
+            "weight": 1
+          }
+        ]
+      },
+      {
+        "id": "score_process_r1",
+        "step": "row",
+        "result": true,
+        "row_id": "score_process_r1",
+        "node_id": "score_process",
+        "reasons": [],
+        "operands": [
+          true
+        ]
+      },
+      {
+        "id": "score_process_r2",
+        "step": "row",
+        "result": false,
+        "row_id": "score_process_r2",
+        "node_id": "score_process",
+        "reasons": [],
+        "operands": [
+          false
+        ]
+      },
+      {
+        "id": "score_process",
+        "step": "selected",
+        "result": 5,
+        "row_id": "score_process_r1",
+        "node_id": "score_process",
+        "reasons": [],
+        "selected_ref": "pk.value"
+      },
+      {
+        "id": "score_iv_dose_r1",
+        "step": "row",
+        "result": true,
+        "row_id": "score_iv_dose_r1",
+        "node_id": "score_iv_dose",
+        "reasons": [],
+        "operands": [
+          true
+        ]
+      },
+      {
+        "id": "score_iv_dose_r2",
+        "step": "row",
+        "result": false,
+        "row_id": "score_iv_dose_r2",
+        "node_id": "score_iv_dose",
+        "reasons": [],
+        "operands": [
+          false
+        ]
+      },
+      {
+        "id": "score_iv_dose_r3",
+        "step": "row",
+        "result": false,
+        "row_id": "score_iv_dose_r3",
+        "node_id": "score_iv_dose",
+        "reasons": [],
+        "operands": [
+          false
+        ]
+      },
+      {
+        "id": "score_iv_dose",
+        "step": "selected",
+        "result": 1,
+        "row_id": "score_iv_dose_r1",
+        "node_id": "score_iv_dose",
+        "reasons": []
+      },
+      {
+        "id": "score_iv_light",
+        "max": null,
+        "min": null,
+        "step": "sum",
+        "result": null,
+        "node_id": "score_iv_light",
+        "reasons": [
+          "是否无需避光输注：原文看不清"
+        ],
+        "operands": [
+          {
+            "ref": "iv_no_light",
+            "value": null,
+            "weight": 0.5
+          },
+          {
+            "ref": null,
+            "value": 0.5,
+            "weight": 1
+          }
+        ]
+      },
+      {
+        "id": "score_noniv_method",
+        "max": 12,
+        "min": null,
+        "step": "sum",
+        "result": null,
+        "node_id": "score_noniv_method",
+        "reasons": [
+          "规格与包装对临床应用及剂量调整的适宜情况：资料还没查完",
+          "说明书规定的给药间隔或每日次数：资料还没查完",
+          "非静脉给药对特定时间的要求：资料还没查完"
+        ],
+        "operands": [
+          {
+            "ref": "composition.value",
+            "value": 1,
+            "weight": 1
+          },
+          {
+            "ref": "packaging.value",
+            "value": null,
+            "weight": 1
+          },
+          {
+            "ref": "noniv_form.value",
+            "value": 0.5,
+            "weight": 1
+          },
+          {
+            "ref": "dose.value",
+            "value": 2,
+            "weight": 1
+          },
+          {
+            "ref": "frequency.value",
+            "value": null,
+            "weight": 1
+          },
+          {
+            "ref": "noniv_time.value",
+            "value": null,
+            "weight": 1
+          },
+          {
+            "ref": "noniv_convenience.value",
+            "value": 2,
+            "weight": 1
+          }
+        ]
+      },
+      {
+        "id": "score_iv_method",
+        "max": 12,
+        "min": null,
+        "step": "sum",
+        "result": null,
+        "node_id": "score_iv_method",
+        "reasons": [
+          "规格与包装对临床应用及剂量调整的适宜情况：资料还没查完",
+          "静脉注射剂型及增效减毒创新证据：原文看不清",
+          "说明书规定的给药间隔或每日次数：资料还没查完",
+          "配制是否无需选择特定溶媒：原文看不清",
+          "是否无需特殊处理可直接配制：原文看不清",
+          "说明书是否标注成品输液稳定性时间：原文看不清",
+          "使用前是否无需预处理：原文看不清",
+          "是否无需特殊输液器：原文看不清",
+          "是否无需避光输注：原文看不清",
+          "是否有明确给药速度或浓度：原文看不清"
+        ],
+        "operands": [
+          {
+            "ref": "composition.value",
+            "value": 1,
+            "weight": 1
+          },
+          {
+            "ref": "packaging.value",
+            "value": null,
+            "weight": 1
+          },
+          {
+            "ref": "iv_form.value",
+            "value": null,
+            "weight": 1
+          },
+          {
+            "ref": "score_iv_dose",
+            "value": 1,
+            "weight": 1
+          },
+          {
+            "ref": "frequency.value",
+            "value": null,
+            "weight": 1
+          },
+          {
+            "ref": "iv_solvent",
+            "value": null,
+            "weight": 0.5
+          },
+          {
+            "ref": "iv_dissolve",
+            "value": null,
+            "weight": 0.5
+          },
+          {
+            "ref": "iv_stability",
+            "value": null,
+            "weight": 1
+          },
+          {
+            "ref": "iv_pretreat",
+            "value": null,
+            "weight": 1
+          },
+          {
+            "ref": "iv_set",
+            "value": null,
+            "weight": 1
+          },
+          {
+            "ref": "score_iv_light",
+            "value": null,
+            "weight": 1
+          },
+          {
+            "ref": "iv_speed",
+            "value": null,
+            "weight": 1
+          }
+        ]
+      },
+      {
+        "id": "score_method_r1",
+        "step": "row",
+        "result": true,
+        "row_id": "score_method_r1",
+        "node_id": "score_method",
+        "reasons": [],
+        "operands": [
+          true
+        ]
+      },
+      {
+        "id": "score_method_r2",
+        "step": "row",
+        "result": false,
+        "row_id": "score_method_r2",
+        "node_id": "score_method",
+        "reasons": [],
+        "operands": [
+          false
+        ]
+      },
+      {
+        "id": "score_method",
+        "step": "selected",
+        "result": null,
+        "row_id": "score_method_r1",
+        "node_id": "score_method",
+        "reasons": [
+          "规格与包装对临床应用及剂量调整的适宜情况：资料还没查完",
+          "说明书规定的给药间隔或每日次数：资料还没查完",
+          "非静脉给药对特定时间的要求：资料还没查完"
+        ],
+        "selected_ref": "score_noniv_method"
+      },
+      {
+        "id": "score_storage",
+        "max": 3,
+        "min": null,
+        "step": "sum",
+        "result": 1,
+        "node_id": "score_storage",
+        "reasons": [],
+        "operands": [
+          {
+            "ref": "storage_temperature.value",
+            "value": 1,
+            "weight": 1
+          },
+          {
+            "ref": "storage_no_light",
+            "value": false,
+            "weight": 1
+          }
+        ]
+      },
+      {
+        "id": "score_pharmacy",
+        "max": 27,
+        "min": null,
+        "step": "sum",
+        "result": null,
+        "node_id": "score_pharmacy",
+        "reasons": [
+          "规格与包装对临床应用及剂量调整的适宜情况：资料还没查完",
+          "说明书规定的给药间隔或每日次数：资料还没查完",
+          "非静脉给药对特定时间的要求：资料还没查完"
+        ],
+        "operands": [
+          {
+            "ref": "mechanism.value",
+            "value": 3,
+            "weight": 1
+          },
+          {
+            "ref": "score_process",
+            "value": 5,
+            "weight": 1
+          },
+          {
+            "ref": "score_method",
+            "value": null,
+            "weight": 1
+          },
+          {
+            "ref": "score_storage",
+            "value": 1,
+            "weight": 1
+          },
+          {
+            "ref": "shelf_life.value",
+            "value": 1,
+            "weight": 1
+          }
+        ]
+      },
+      {
+        "id": "raw_economy_same",
+        "max": null,
+        "min": null,
+        "step": "ratio",
+        "round": null,
+        "scale": 3,
+        "result": null,
+        "node_id": "raw_economy_same",
+        "reasons": [
+          "同通用名比较范围内最低治疗费用：资料还没查完",
+          "同通用名比较使用的评价药品治疗费用：资料还没查完",
+          "费用原式计算值（异常时仅供追溯，不是有效分数）：分子资料不足",
+          "费用原式计算值（异常时仅供追溯，不是有效分数）：分母资料不足"
+        ],
+        "operands": [
+          null,
+          null
+        ],
+        "numerator": null,
+        "raw_result": null,
+        "denominator": null,
+        "clipped_result": null
+      },
+      {
+        "id": "raw_economy_alt",
+        "max": null,
+        "min": null,
+        "step": "ratio",
+        "round": null,
+        "scale": 7,
+        "result": null,
+        "node_id": "raw_economy_alt",
+        "reasons": [
+          "主要适应证可替代药品比较范围内最低治疗费用：资料还没查完",
+          "替代药比较使用的评价药品治疗费用：资料还没查完",
+          "费用原式计算值（异常时仅供追溯，不是有效分数）：分子资料不足",
+          "费用原式计算值（异常时仅供追溯，不是有效分数）：分母资料不足"
+        ],
+        "operands": [
+          null,
+          null
+        ],
+        "numerator": null,
+        "raw_result": null,
+        "denominator": null,
+        "clipped_result": null
+      },
+      {
+        "id": "valid_cost_same",
+        "step": "row",
+        "result": null,
+        "row_id": "valid_cost_same",
+        "node_id": "score_economy_same",
+        "reasons": [
+          "同通用名比较范围内最低治疗费用：资料还没查完",
+          "同通用名比较使用的评价药品治疗费用：资料还没查完"
+        ],
+        "operands": [
+          null
+        ]
+      },
+      {
+        "id": "valid_cost_alt",
+        "step": "row",
+        "result": null,
+        "row_id": "valid_cost_alt",
+        "node_id": "score_economy_alt",
+        "reasons": [
+          "主要适应证可替代药品比较范围内最低治疗费用：资料还没查完",
+          "替代药比较使用的评价药品治疗费用：资料还没查完"
+        ],
+        "operands": [
+          null
+        ]
+      },
+      {
+        "id": "score_economy",
+        "max": null,
+        "min": null,
+        "step": "sum",
+        "result": null,
+        "node_id": "score_economy",
+        "reasons": [
+          "还有可能适用的条件没核清",
+          "同通用名比较范围内最低治疗费用：资料还没查完",
+          "同通用名比较使用的评价药品治疗费用：资料还没查完",
+          "主要适应证可替代药品比较范围内最低治疗费用：资料还没查完",
+          "替代药比较使用的评价药品治疗费用：资料还没查完"
+        ],
+        "operands": [
+          {
+            "ref": "score_economy_same",
+            "value": null,
+            "weight": 1
+          },
+          {
+            "ref": "score_economy_alt",
+            "value": null,
+            "weight": 1
+          }
+        ]
+      },
+      {
+        "id": "score_other",
+        "max": 8,
+        "min": null,
+        "step": "sum",
+        "result": null,
+        "node_id": "score_other",
+        "reasons": [
+          "评价药品医保目录类别及支付限制：资料还没查完",
+          "国家基本药物目录收载及△要求：资料还没查完",
+          "药品原研、参比或仿制一致性评价身份：资料还没查完",
+          "生产企业是否进入原表指定任一榜单：资料还没查完",
+          "评价药品在中国美国欧洲日本的上市与国内外销售情况：资料还没查完"
+        ],
+        "operands": [
+          {
+            "ref": "insurance.value",
+            "value": null,
+            "weight": 1
+          },
+          {
+            "ref": "essential_list.value",
+            "value": null,
+            "weight": 1
+          },
+          {
+            "ref": "procurement",
+            "value": false,
+            "weight": 1
+          },
+          {
+            "ref": "origin.value",
+            "value": null,
+            "weight": 1
+          },
+          {
+            "ref": "company_rank",
+            "value": null,
+            "weight": 1
+          },
+          {
+            "ref": "global_markets.value",
+            "value": null,
+            "weight": 1
+          }
+        ]
+      },
+      {
+        "id": "score_total",
+        "max": null,
+        "min": null,
+        "step": "sum",
+        "result": null,
+        "node_id": "score_total",
+        "reasons": [
+          "评价适应证疾病的自然进展与生命威胁：资料还没查完",
+          "评价适应证的临床必需性和用药顺位：资料还没查完",
+          "规范或指南的推荐强度、证据等级及发布组织：资料还没查完",
+          "公开资料报告的中度不良反应发生率：资料还没查完",
+          "公开资料报告的重度不良反应发生率：资料还没查完",
+          "说明书明确允许使用的妊娠时期：原文看不清",
+          "说明书对哺乳期妇女的用药表述：资料还没查完",
+          "是否有证据明确无致畸性、无生殖毒性、无致癌性：资料还没查完",
+          "规格与包装对临床应用及剂量调整的适宜情况：资料还没查完",
+          "说明书规定的给药间隔或每日次数：资料还没查完",
+          "非静脉给药对特定时间的要求：资料还没查完",
+          "还有可能适用的条件没核清",
+          "同通用名比较范围内最低治疗费用：资料还没查完",
+          "同通用名比较使用的评价药品治疗费用：资料还没查完",
+          "主要适应证可替代药品比较范围内最低治疗费用：资料还没查完",
+          "替代药比较使用的评价药品治疗费用：资料还没查完",
+          "评价药品医保目录类别及支付限制：资料还没查完",
+          "国家基本药物目录收载及△要求：资料还没查完",
+          "药品原研、参比或仿制一致性评价身份：资料还没查完",
+          "生产企业是否进入原表指定任一榜单：资料还没查完",
+          "评价药品在中国美国欧洲日本的上市与国内外销售情况：资料还没查完"
+        ],
+        "operands": [
+          {
+            "ref": "score_effectiveness",
+            "value": null,
+            "weight": 1
+          },
+          {
+            "ref": "score_safety",
+            "value": null,
+            "weight": 1
+          },
+          {
+            "ref": "score_pharmacy",
+            "value": null,
+            "weight": 1
+          },
+          {
+            "ref": "score_economy",
+            "value": null,
+            "weight": 1
+          },
+          {
+            "ref": "score_other",
+            "value": null,
+            "weight": 1
+          }
+        ]
+      },
+      {
+        "id": "manual_indication_required",
+        "step": "manual",
+        "result": false,
+        "node_id": "manual_indication_required",
+        "reasons": [],
+        "operands": [
+          false
+        ]
+      },
+      {
+        "id": "manual_alternative_required",
+        "step": "manual",
+        "result": false,
+        "node_id": "manual_alternative_required",
+        "reasons": [],
+        "operands": [
+          false
+        ]
+      },
+      {
+        "id": "manual_safety_event",
+        "step": "manual",
+        "result": null,
+        "node_id": "manual_safety_event",
+        "reasons": [
+          "是否有有效黑框警告：资料还没查完",
+          "是否有有效重大安全通报：资料还没查完",
+          "是否有有效撤市或召回记录：资料还没查完"
+        ],
+        "operands": [
+          null
+        ]
+      },
+      {
+        "id": "manual_cost_same",
+        "step": "manual",
+        "result": null,
+        "node_id": "manual_cost_same",
+        "reasons": [
+          "同通用名比较范围内最低治疗费用：资料还没查完",
+          "同通用名比较使用的评价药品治疗费用：资料还没查完"
+        ],
+        "operands": [
+          null
+        ]
+      },
+      {
+        "id": "manual_cost_alt",
+        "step": "manual",
+        "result": null,
+        "node_id": "manual_cost_alt",
+        "reasons": [
+          "主要适应证可替代药品比较范围内最低治疗费用：资料还没查完",
+          "替代药比较使用的评价药品治疗费用：资料还没查完"
+        ],
+        "operands": [
+          null
+        ]
+      },
+      {
+        "id": "conclusion_intro_high",
+        "step": "row",
+        "result": null,
+        "row_id": "conclusion_intro_high",
+        "node_id": "conclusion",
+        "reasons": [
+          "评价适应证疾病的自然进展与生命威胁：资料还没查完",
+          "评价适应证的临床必需性和用药顺位：资料还没查完",
+          "规范或指南的推荐强度、证据等级及发布组织：资料还没查完",
+          "公开资料报告的中度不良反应发生率：资料还没查完",
+          "公开资料报告的重度不良反应发生率：资料还没查完",
+          "说明书明确允许使用的妊娠时期：原文看不清",
+          "说明书对哺乳期妇女的用药表述：资料还没查完",
+          "是否有证据明确无致畸性、无生殖毒性、无致癌性：资料还没查完",
+          "规格与包装对临床应用及剂量调整的适宜情况：资料还没查完",
+          "说明书规定的给药间隔或每日次数：资料还没查完",
+          "非静脉给药对特定时间的要求：资料还没查完",
+          "还有可能适用的条件没核清",
+          "同通用名比较范围内最低治疗费用：资料还没查完",
+          "同通用名比较使用的评价药品治疗费用：资料还没查完",
+          "主要适应证可替代药品比较范围内最低治疗费用：资料还没查完",
+          "替代药比较使用的评价药品治疗费用：资料还没查完",
+          "评价药品医保目录类别及支付限制：资料还没查完",
+          "国家基本药物目录收载及△要求：资料还没查完",
+          "药品原研、参比或仿制一致性评价身份：资料还没查完",
+          "生产企业是否进入原表指定任一榜单：资料还没查完",
+          "评价药品在中国美国欧洲日本的上市与国内外销售情况：资料还没查完"
+        ],
+        "operands": [
+          null
+        ]
+      },
+      {
+        "id": "conclusion_intro_mid_yes",
+        "step": "row",
+        "result": null,
+        "row_id": "conclusion_intro_mid_yes",
+        "node_id": "conclusion",
+        "reasons": [
+          "评价适应证疾病的自然进展与生命威胁：资料还没查完",
+          "评价适应证的临床必需性和用药顺位：资料还没查完",
+          "规范或指南的推荐强度、证据等级及发布组织：资料还没查完",
+          "公开资料报告的中度不良反应发生率：资料还没查完",
+          "公开资料报告的重度不良反应发生率：资料还没查完",
+          "说明书明确允许使用的妊娠时期：原文看不清",
+          "说明书对哺乳期妇女的用药表述：资料还没查完",
+          "是否有证据明确无致畸性、无生殖毒性、无致癌性：资料还没查完",
+          "规格与包装对临床应用及剂量调整的适宜情况：资料还没查完",
+          "说明书规定的给药间隔或每日次数：资料还没查完",
+          "非静脉给药对特定时间的要求：资料还没查完",
+          "还有可能适用的条件没核清",
+          "同通用名比较范围内最低治疗费用：资料还没查完",
+          "同通用名比较使用的评价药品治疗费用：资料还没查完",
+          "主要适应证可替代药品比较范围内最低治疗费用：资料还没查完",
+          "替代药比较使用的评价药品治疗费用：资料还没查完",
+          "评价药品医保目录类别及支付限制：资料还没查完",
+          "国家基本药物目录收载及△要求：资料还没查完",
+          "药品原研、参比或仿制一致性评价身份：资料还没查完",
+          "生产企业是否进入原表指定任一榜单：资料还没查完",
+          "评价药品在中国美国欧洲日本的上市与国内外销售情况：资料还没查完"
+        ],
+        "operands": [
+          null
+        ]
+      },
+      {
+        "id": "conclusion_intro_mid_no",
+        "step": "row",
+        "result": false,
+        "row_id": "conclusion_intro_mid_no",
+        "node_id": "conclusion",
+        "reasons": [],
+        "operands": [
+          false
+        ]
+      },
+      {
+        "id": "conclusion_intro_low",
+        "step": "row",
+        "result": null,
+        "row_id": "conclusion_intro_low",
+        "node_id": "conclusion",
+        "reasons": [
+          "评价适应证疾病的自然进展与生命威胁：资料还没查完",
+          "评价适应证的临床必需性和用药顺位：资料还没查完",
+          "规范或指南的推荐强度、证据等级及发布组织：资料还没查完",
+          "公开资料报告的中度不良反应发生率：资料还没查完",
+          "公开资料报告的重度不良反应发生率：资料还没查完",
+          "说明书明确允许使用的妊娠时期：原文看不清",
+          "说明书对哺乳期妇女的用药表述：资料还没查完",
+          "是否有证据明确无致畸性、无生殖毒性、无致癌性：资料还没查完",
+          "规格与包装对临床应用及剂量调整的适宜情况：资料还没查完",
+          "说明书规定的给药间隔或每日次数：资料还没查完",
+          "非静脉给药对特定时间的要求：资料还没查完",
+          "还有可能适用的条件没核清",
+          "同通用名比较范围内最低治疗费用：资料还没查完",
+          "同通用名比较使用的评价药品治疗费用：资料还没查完",
+          "主要适应证可替代药品比较范围内最低治疗费用：资料还没查完",
+          "替代药比较使用的评价药品治疗费用：资料还没查完",
+          "评价药品医保目录类别及支付限制：资料还没查完",
+          "国家基本药物目录收载及△要求：资料还没查完",
+          "药品原研、参比或仿制一致性评价身份：资料还没查完",
+          "生产企业是否进入原表指定任一榜单：资料还没查完",
+          "评价药品在中国美国欧洲日本的上市与国内外销售情况：资料还没查完"
+        ],
+        "operands": [
+          null
+        ]
+      },
+      {
+        "id": "conclusion_remove_high",
+        "step": "row",
+        "result": false,
+        "row_id": "conclusion_remove_high",
+        "node_id": "conclusion",
+        "reasons": [],
+        "operands": [
+          false
+        ]
+      },
+      {
+        "id": "conclusion_remove_mid_yes",
+        "step": "row",
+        "result": false,
+        "row_id": "conclusion_remove_mid_yes",
+        "node_id": "conclusion",
+        "reasons": [],
+        "operands": [
+          false
+        ]
+      },
+      {
+        "id": "conclusion_remove_mid_no",
+        "step": "row",
+        "result": false,
+        "row_id": "conclusion_remove_mid_no",
+        "node_id": "conclusion",
+        "reasons": [],
+        "operands": [
+          false
+        ]
+      },
+      {
+        "id": "conclusion_remove_low",
+        "step": "row",
+        "result": false,
+        "row_id": "conclusion_remove_low",
+        "node_id": "conclusion",
+        "reasons": [],
+        "operands": [
+          false
+        ]
+      },
+      {
+        "step": "conclusion",
+        "result": {
+          "id": "manual",
+          "label": "待人工判断",
+          "reasons": [
+            "当前适用且有效的安全事件需人工下调还没核清：是否有有效黑框警告：资料还没查完；是否有有效重大安全通报：资料还没查完；是否有有效撤市或召回记录：资料还没查完",
+            "核对same费用异常还没核清：同通用名比较范围内最低治疗费用：资料还没查完；同通用名比较使用的评价药品治疗费用：资料还没查完",
+            "核对alt费用异常还没核清：主要适应证可替代药品比较范围内最低治疗费用：资料还没查完；替代药比较使用的评价药品治疗费用：资料还没查完",
+            "还有可能适用的条件没核清",
+            "评价适应证疾病的自然进展与生命威胁：资料还没查完",
+            "评价适应证的临床必需性和用药顺位：资料还没查完",
+            "规范或指南的推荐强度、证据等级及发布组织：资料还没查完",
+            "公开资料报告的中度不良反应发生率：资料还没查完",
+            "公开资料报告的重度不良反应发生率：资料还没查完",
+            "说明书明确允许使用的妊娠时期：原文看不清",
+            "说明书对哺乳期妇女的用药表述：资料还没查完",
+            "是否有证据明确无致畸性、无生殖毒性、无致癌性：资料还没查完",
+            "规格与包装对临床应用及剂量调整的适宜情况：资料还没查完",
+            "说明书规定的给药间隔或每日次数：资料还没查完",
+            "非静脉给药对特定时间的要求：资料还没查完",
+            "同通用名比较范围内最低治疗费用：资料还没查完",
+            "同通用名比较使用的评价药品治疗费用：资料还没查完",
+            "主要适应证可替代药品比较范围内最低治疗费用：资料还没查完",
+            "替代药比较使用的评价药品治疗费用：资料还没查完",
+            "评价药品医保目录类别及支付限制：资料还没查完",
+            "国家基本药物目录收载及△要求：资料还没查完",
+            "药品原研、参比或仿制一致性评价身份：资料还没查完",
+            "生产企业是否进入原表指定任一榜单：资料还没查完",
+            "评价药品在中国美国欧洲日本的上市与国内外销售情况：资料还没查完"
+          ]
+        },
+        "row_id": "conclusion_remove_low",
+        "node_id": "conclusion"
+      }
+    ],
+    "checks": {},
+    "completed": true,
+    "conclusion": {
+      "id": "manual",
+      "label": "待人工判断",
+      "reasons": [
+        "当前适用且有效的安全事件需人工下调还没核清：是否有有效黑框警告：资料还没查完；是否有有效重大安全通报：资料还没查完；是否有有效撤市或召回记录：资料还没查完",
+        "核对same费用异常还没核清：同通用名比较范围内最低治疗费用：资料还没查完；同通用名比较使用的评价药品治疗费用：资料还没查完",
+        "核对alt费用异常还没核清：主要适应证可替代药品比较范围内最低治疗费用：资料还没查完；替代药比较使用的评价药品治疗费用：资料还没查完",
+        "还有可能适用的条件没核清",
+        "评价适应证疾病的自然进展与生命威胁：资料还没查完",
+        "评价适应证的临床必需性和用药顺位：资料还没查完",
+        "规范或指南的推荐强度、证据等级及发布组织：资料还没查完",
+        "公开资料报告的中度不良反应发生率：资料还没查完",
+        "公开资料报告的重度不良反应发生率：资料还没查完",
+        "说明书明确允许使用的妊娠时期：原文看不清",
+        "说明书对哺乳期妇女的用药表述：资料还没查完",
+        "是否有证据明确无致畸性、无生殖毒性、无致癌性：资料还没查完",
+        "规格与包装对临床应用及剂量调整的适宜情况：资料还没查完",
+        "说明书规定的给药间隔或每日次数：资料还没查完",
+        "非静脉给药对特定时间的要求：资料还没查完",
+        "同通用名比较范围内最低治疗费用：资料还没查完",
+        "同通用名比较使用的评价药品治疗费用：资料还没查完",
+        "主要适应证可替代药品比较范围内最低治疗费用：资料还没查完",
+        "替代药比较使用的评价药品治疗费用：资料还没查完",
+        "评价药品医保目录类别及支付限制：资料还没查完",
+        "国家基本药物目录收载及△要求：资料还没查完",
+        "药品原研、参比或仿制一致性评价身份：资料还没查完",
+        "生产企业是否进入原表指定任一榜单：资料还没查完",
+        "评价药品在中国美国欧洲日本的上市与国内外销售情况：资料还没查完"
+      ]
+    },
+    "input_audit": [
+      {
+        "input_id": "drug_class",
+        "reported": null,
+        "accepted": {
+          "value": "biologic",
+          "status": "value",
+          "sources": []
+        },
+        "degradation_reason": null
+      },
+      {
+        "input_id": "route",
+        "reported": null,
+        "accepted": {
+          "value": "non_iv",
+          "status": "value",
+          "sources": []
+        },
+        "degradation_reason": null
+      },
+      {
+        "input_id": "purpose",
+        "reported": null,
+        "accepted": {
+          "value": "introduce",
+          "status": "value",
+          "sources": []
+        },
+        "degradation_reason": null
+      },
+      {
+        "input_id": "primary_indication",
+        "reported": null,
+        "accepted": {
+          "value": true,
+          "status": "value",
+          "sources": []
+        },
+        "degradation_reason": null
+      },
+      {
+        "input_id": "has_alternative",
+        "reported": null,
+        "accepted": {
+          "value": true,
+          "status": "value",
+          "sources": []
+        },
+        "degradation_reason": null
+      },
+      {
+        "input_id": "disease_severity",
+        "reported": {
+          "status": "incomplete",
+          "sources": [
+            {
+              "source_ref": "source_4",
+              "quote": "脱敏摘录"
+            }
+          ]
+        },
+        "accepted": {
+          "value": null,
+          "status": "incomplete",
+          "sources": [
+            {
+              "source_ref": "source_4",
+              "quote": "脱敏摘录"
+            }
+          ]
+        },
+        "degradation_reason": null
+      },
+      {
+        "input_id": "ven",
+        "reported": {
+          "status": "incomplete",
+          "sources": [
+            {
+              "source_ref": "source_4",
+              "quote": "脱敏摘录"
+            }
+          ]
+        },
+        "accepted": {
+          "value": null,
+          "status": "incomplete",
+          "sources": [
+            {
+              "source_ref": "source_4",
+              "quote": "脱敏摘录"
+            }
+          ]
+        },
+        "degradation_reason": null
+      },
+      {
+        "input_id": "guideline",
+        "reported": {
+          "status": "incomplete",
+          "sources": []
+        },
+        "accepted": {
+          "value": null,
+          "status": "incomplete",
+          "sources": []
+        },
+        "degradation_reason": null
+      },
+      {
+        "input_id": "efficacy_primary",
+        "reported": {
+          "value": true,
+          "status": "value",
+          "sources": [
+            {
+              "source_ref": "source_33",
+              "quote": "脱敏摘录"
+            },
+            {
+              "source_ref": "source_35",
+              "quote": "脱敏摘录"
+            },
+            {
+              "source_ref": "source_36",
+              "quote": "脱敏摘录"
+            }
+          ]
+        },
+        "accepted": {
+          "value": true,
+          "status": "value",
+          "sources": [
+            {
+              "source_ref": "source_33",
+              "quote": "脱敏摘录"
+            },
+            {
+              "source_ref": "source_35",
+              "quote": "脱敏摘录"
+            },
+            {
+              "source_ref": "source_36",
+              "quote": "脱敏摘录"
+            }
+          ]
+        },
+        "degradation_reason": null
+      },
+      {
+        "input_id": "efficacy_secondary",
+        "reported": {
+          "value": true,
+          "status": "value",
+          "sources": [
+            {
+              "source_ref": "source_40",
+              "quote": "脱敏摘录"
+            }
+          ]
+        },
+        "accepted": {
+          "value": true,
+          "status": "value",
+          "sources": [
+            {
+              "source_ref": "source_40",
+              "quote": "脱敏摘录"
+            }
+          ]
+        },
+        "degradation_reason": null
+      },
+      {
+        "input_id": "efficacy_data",
+        "reported": {
+          "value": true,
+          "status": "value",
+          "sources": [
+            {
+              "source_ref": "source_31",
+              "quote": "脱敏摘录"
+            },
+            {
+              "source_ref": "source_32",
+              "quote": "脱敏摘录"
+            },
+            {
+              "source_ref": "source_33",
+              "quote": "脱敏摘录"
+            }
+          ]
+        },
+        "accepted": {
+          "value": true,
+          "status": "value",
+          "sources": [
+            {
+              "source_ref": "source_31",
+              "quote": "脱敏摘录"
+            },
+            {
+              "source_ref": "source_32",
+              "quote": "脱敏摘录"
+            },
+            {
+              "source_ref": "source_33",
+              "quote": "脱敏摘录"
+            }
+          ]
+        },
+        "degradation_reason": null
+      },
+      {
+        "input_id": "adr_moderate",
+        "reported": {
+          "status": "incomplete",
+          "sources": [
+            {
+              "source_ref": "source_29",
+              "quote": "脱敏摘录"
+            },
+            {
+              "source_ref": "source_30",
+              "quote": "脱敏摘录"
+            },
+            {
+              "source_ref": "source_21",
+              "quote": "脱敏摘录"
+            }
+          ]
+        },
+        "accepted": {
+          "value": null,
+          "status": "incomplete",
+          "sources": [
+            {
+              "source_ref": "source_29",
+              "quote": "脱敏摘录"
+            },
+            {
+              "source_ref": "source_30",
+              "quote": "脱敏摘录"
+            },
+            {
+              "source_ref": "source_21",
+              "quote": "脱敏摘录"
+            }
+          ]
+        },
+        "degradation_reason": null
+      },
+      {
+        "input_id": "adr_severe",
+        "reported": {
+          "status": "incomplete",
+          "sources": [
+            {
+              "source_ref": "source_21",
+              "quote": "脱敏摘录"
+            },
+            {
+              "source_ref": "source_22",
+              "quote": "脱敏摘录"
+            }
+          ]
+        },
+        "accepted": {
+          "value": null,
+          "status": "incomplete",
+          "sources": [
+            {
+              "source_ref": "source_21",
+              "quote": "脱敏摘录"
+            },
+            {
+              "source_ref": "source_22",
+              "quote": "脱敏摘录"
+            }
+          ]
+        },
+        "degradation_reason": null
+      },
+      {
+        "input_id": "children",
+        "reported": {
+          "status": "absent",
+          "sources": [
+            {
+              "source_ref": "source_11",
+              "quote": "脱敏摘录"
+            },
+            {
+              "source_ref": "source_12",
+              "quote": "脱敏摘录"
+            },
+            {
+              "source_ref": "source_13",
+              "quote": "脱敏摘录"
+            }
+          ]
+        },
+        "accepted": {
+          "value": null,
+          "status": "absent",
+          "sources": [
+            {
+              "source_ref": "source_11",
+              "quote": "脱敏摘录"
+            },
+            {
+              "source_ref": "source_12",
+              "quote": "脱敏摘录"
+            },
+            {
+              "source_ref": "source_13",
+              "quote": "脱敏摘录"
+            }
+          ]
+        },
+        "degradation_reason": null
+      },
+      {
+        "input_id": "elderly",
+        "reported": {
+          "value": "allowed",
+          "status": "value",
+          "sources": [
+            {
+              "source_ref": "source_9",
+              "quote": "脱敏摘录"
+            },
+            {
+              "source_ref": "source_10",
+              "quote": "脱敏摘录"
+            }
+          ]
+        },
+        "accepted": {
+          "value": "allowed",
+          "status": "value",
+          "sources": [
+            {
+              "source_ref": "source_9",
+              "quote": "脱敏摘录"
+            },
+            {
+              "source_ref": "source_10",
+              "quote": "脱敏摘录"
+            }
+          ]
+        },
+        "degradation_reason": null
+      },
+      {
+        "input_id": "pregnancy",
+        "reported": {
+          "status": "incomplete",
+          "sources": [
+            {
+              "source_ref": "source_19",
+              "quote": "脱敏摘录"
+            },
+            {
+              "source_ref": "source_20",
+              "quote": "脱敏摘录"
+            }
+          ]
+        },
+        "accepted": {
+          "value": null,
+          "status": "unreadable",
+          "sources": [
+            {
+              "source_ref": "source_19",
+              "quote": "脱敏摘录"
+            },
+            {
+              "source_ref": "source_20",
+              "quote": "脱敏摘录"
+            }
+          ]
+        },
+        "degradation_reason": "出处未核实（脱敏）"
+      },
+      {
+        "input_id": "lactation",
+        "reported": {
+          "status": "incomplete",
+          "sources": [
+            {
+              "source_ref": "source_14",
+              "quote": "脱敏摘录"
+            },
+            {
+              "source_ref": "source_15",
+              "quote": "脱敏摘录"
+            }
+          ]
+        },
+        "accepted": {
+          "value": null,
+          "status": "incomplete",
+          "sources": [
+            {
+              "source_ref": "source_14",
+              "quote": "脱敏摘录"
+            },
+            {
+              "source_ref": "source_15",
+              "quote": "脱敏摘录"
+            }
+          ]
+        },
+        "degradation_reason": null
+      },
+      {
+        "input_id": "liver",
+        "reported": {
+          "value": "moderate",
+          "status": "value",
+          "sources": [
+            {
+              "source_ref": "source_6",
+              "quote": "脱敏摘录"
+            }
+          ]
+        },
+        "accepted": {
+          "value": "moderate",
+          "status": "value",
+          "sources": [
+            {
+              "source_ref": "source_6",
+              "quote": "脱敏摘录"
+            }
+          ]
+        },
+        "degradation_reason": null
+      },
+      {
+        "input_id": "kidney",
+        "reported": {
+          "value": "moderate",
+          "status": "value",
+          "sources": [
+            {
+              "source_ref": "source_7",
+              "quote": "脱敏摘录"
+            }
+          ]
+        },
+        "accepted": {
+          "value": "moderate",
+          "status": "value",
+          "sources": [
+            {
+              "source_ref": "source_7",
+              "quote": "脱敏摘录"
+            }
+          ]
+        },
+        "degradation_reason": null
+      },
+      {
+        "input_id": "interaction",
+        "reported": {
+          "value": "none",
+          "status": "value",
+          "sources": [
+            {
+              "source_ref": "source_27",
+              "quote": "脱敏摘录"
+            },
+            {
+              "source_ref": "source_28",
+              "quote": "脱敏摘录"
+            }
+          ]
+        },
+        "accepted": {
+          "value": "none",
+          "status": "value",
+          "sources": [
+            {
+              "source_ref": "source_27",
+              "quote": "脱敏摘录"
+            },
+            {
+              "source_ref": "source_28",
+              "quote": "脱敏摘录"
+            }
+          ]
+        },
+        "degradation_reason": null
+      },
+      {
+        "input_id": "no_three_toxicities",
+        "reported": {
+          "status": "incomplete",
+          "sources": [
+            {
+              "source_ref": "source_42",
+              "quote": "脱敏摘录"
+            },
+            {
+              "source_ref": "source_43",
+              "quote": "脱敏摘录"
+            },
+            {
+              "source_ref": "source_44",
+              "quote": "脱敏摘录"
+            },
+            {
+              "source_ref": "source_45",
+              "quote": "脱敏摘录"
+            }
+          ]
+        },
+        "accepted": {
+          "value": null,
+          "status": "incomplete",
+          "sources": [
+            {
+              "source_ref": "source_42",
+              "quote": "脱敏摘录"
+            },
+            {
+              "source_ref": "source_43",
+              "quote": "脱敏摘录"
+            },
+            {
+              "source_ref": "source_44",
+              "quote": "脱敏摘录"
+            },
+            {
+              "source_ref": "source_45",
+              "quote": "脱敏摘录"
+            }
+          ]
+        },
+        "degradation_reason": null
+      },
+      {
+        "input_id": "no_special_warning",
+        "reported": {
+          "value": false,
+          "status": "value",
+          "sources": [
+            {
+              "source_ref": "source_41",
+              "quote": "脱敏摘录"
+            }
+          ]
+        },
+        "accepted": {
+          "value": false,
+          "status": "value",
+          "sources": [
+            {
+              "source_ref": "source_41",
+              "quote": "脱敏摘录"
+            }
+          ]
+        },
+        "degradation_reason": null
+      },
+      {
+        "input_id": "black_box",
+        "reported": {
+          "status": "incomplete",
+          "sources": []
+        },
+        "accepted": {
+          "value": null,
+          "status": "incomplete",
+          "sources": []
+        },
+        "degradation_reason": null
+      },
+      {
+        "input_id": "major_notice",
+        "reported": {
+          "status": "incomplete",
+          "sources": []
+        },
+        "accepted": {
+          "value": null,
+          "status": "incomplete",
+          "sources": []
+        },
+        "degradation_reason": null
+      },
+      {
+        "input_id": "withdraw_recall",
+        "reported": {
+          "status": "incomplete",
+          "sources": []
+        },
+        "accepted": {
+          "value": null,
+          "status": "incomplete",
+          "sources": []
+        },
+        "degradation_reason": null
+      },
+      {
+        "input_id": "mechanism",
+        "reported": {
+          "value": "clear",
+          "status": "value",
+          "sources": [
+            {
+              "source_ref": "source_16",
+              "quote": "脱敏摘录"
+            }
+          ]
+        },
+        "accepted": {
+          "value": "clear",
+          "status": "value",
+          "sources": [
+            {
+              "source_ref": "source_16",
+              "quote": "脱敏摘录"
+            }
+          ]
+        },
+        "degradation_reason": null
+      },
+      {
+        "input_id": "pk",
+        "reported": {
+          "value": "complete",
+          "status": "value",
+          "sources": [
+            {
+              "source_ref": "source_1",
+              "quote": "脱敏摘录"
+            },
+            {
+              "source_ref": "source_2",
+              "quote": "脱敏摘录"
+            },
+            {
+              "source_ref": "source_3",
+              "quote": "脱敏摘录"
+            }
+          ]
+        },
+        "accepted": {
+          "value": "complete",
+          "status": "value",
+          "sources": [
+            {
+              "source_ref": "source_1",
+              "quote": "脱敏摘录"
+            },
+            {
+              "source_ref": "source_2",
+              "quote": "脱敏摘录"
+            },
+            {
+              "source_ref": "source_3",
+              "quote": "脱敏摘录"
+            }
+          ]
+        },
+        "degradation_reason": null
+      },
+      {
+        "input_id": "tcm_trial",
+        "reported": {
+          "status": "absent",
+          "sources": []
+        },
+        "accepted": {
+          "value": null,
+          "status": "unreadable",
+          "sources": []
+        },
+        "degradation_reason": "出处未核实（脱敏）"
+      },
+      {
+        "input_id": "tcm_experience",
+        "reported": {
+          "status": "absent",
+          "sources": []
+        },
+        "accepted": {
+          "value": null,
+          "status": "unreadable",
+          "sources": []
+        },
+        "degradation_reason": "出处未核实（脱敏）"
+      },
+      {
+        "input_id": "tcm_theory",
+        "reported": {
+          "status": "absent",
+          "sources": []
+        },
+        "accepted": {
+          "value": null,
+          "status": "unreadable",
+          "sources": []
+        },
+        "degradation_reason": "出处未核实（脱敏）"
+      },
+      {
+        "input_id": "composition",
+        "reported": {
+          "value": "both",
+          "status": "value",
+          "sources": [
+            {
+              "source_ref": "source_25",
+              "quote": "脱敏摘录"
+            },
+            {
+              "source_ref": "source_26",
+              "quote": "脱敏摘录"
+            }
+          ]
+        },
+        "accepted": {
+          "value": "both",
+          "status": "value",
+          "sources": [
+            {
+              "source_ref": "source_25",
+              "quote": "脱敏摘录"
+            },
+            {
+              "source_ref": "source_26",
+              "quote": "脱敏摘录"
+            }
+          ]
+        },
+        "degradation_reason": null
+      },
+      {
+        "input_id": "packaging",
+        "reported": {
+          "status": "incomplete",
+          "sources": [
+            {
+              "source_ref": "source_17",
+              "quote": "脱敏摘录"
+            },
+            {
+              "source_ref": "source_18",
+              "quote": "脱敏摘录"
+            }
+          ]
+        },
+        "accepted": {
+          "value": null,
+          "status": "incomplete",
+          "sources": [
+            {
+              "source_ref": "source_17",
+              "quote": "脱敏摘录"
+            },
+            {
+              "source_ref": "source_18",
+              "quote": "脱敏摘录"
+            }
+          ]
+        },
+        "degradation_reason": null
+      },
+      {
+        "input_id": "noniv_form",
+        "reported": {
+          "value": "injection",
+          "status": "value",
+          "sources": [
+            {
+              "source_ref": "source_23",
+              "quote": "脱敏摘录"
+            }
+          ]
+        },
+        "accepted": {
+          "value": "injection",
+          "status": "value",
+          "sources": [
+            {
+              "source_ref": "source_23",
+              "quote": "脱敏摘录"
+            }
+          ]
+        },
+        "degradation_reason": null
+      },
+      {
+        "input_id": "iv_form",
+        "reported": {
+          "status": "absent",
+          "sources": []
+        },
+        "accepted": {
+          "value": null,
+          "status": "unreadable",
+          "sources": []
+        },
+        "degradation_reason": "出处未核实（脱敏）"
+      },
+      {
+        "input_id": "dose",
+        "reported": {
+          "value": "fixed",
+          "status": "value",
+          "sources": [
+            {
+              "source_ref": "source_5",
+              "quote": "脱敏摘录"
+            }
+          ]
+        },
+        "accepted": {
+          "value": "fixed",
+          "status": "value",
+          "sources": [
+            {
+              "source_ref": "source_5",
+              "quote": "脱敏摘录"
+            }
+          ]
+        },
+        "degradation_reason": null
+      },
+      {
+        "input_id": "frequency",
+        "reported": {
+          "status": "incomplete",
+          "sources": [
+            {
+              "source_ref": "source_5",
+              "quote": "脱敏摘录"
+            }
+          ]
+        },
+        "accepted": {
+          "value": null,
+          "status": "incomplete",
+          "sources": [
+            {
+              "source_ref": "source_5",
+              "quote": "脱敏摘录"
+            }
+          ]
+        },
+        "degradation_reason": null
+      },
+      {
+        "input_id": "noniv_time",
+        "reported": {
+          "status": "incomplete",
+          "sources": [
+            {
+              "source_ref": "source_5",
+              "quote": "脱敏摘录"
+            }
+          ]
+        },
+        "accepted": {
+          "value": null,
+          "status": "incomplete",
+          "sources": [
+            {
+              "source_ref": "source_5",
+              "quote": "脱敏摘录"
+            }
+          ]
+        },
+        "degradation_reason": null
+      },
+      {
+        "input_id": "noniv_convenience",
+        "reported": {
+          "value": "trained",
+          "status": "value",
+          "sources": [
+            {
+              "source_ref": "source_38",
+              "quote": "脱敏摘录"
+            },
+            {
+              "source_ref": "source_39",
+              "quote": "脱敏摘录"
+            }
+          ]
+        },
+        "accepted": {
+          "value": "trained",
+          "status": "value",
+          "sources": [
+            {
+              "source_ref": "source_38",
+              "quote": "脱敏摘录"
+            },
+            {
+              "source_ref": "source_39",
+              "quote": "脱敏摘录"
+            }
+          ]
+        },
+        "degradation_reason": null
+      },
+      {
+        "input_id": "iv_solvent",
+        "reported": {
+          "status": "absent",
+          "sources": []
+        },
+        "accepted": {
+          "value": null,
+          "status": "unreadable",
+          "sources": []
+        },
+        "degradation_reason": "出处未核实（脱敏）"
+      },
+      {
+        "input_id": "iv_dissolve",
+        "reported": {
+          "status": "absent",
+          "sources": []
+        },
+        "accepted": {
+          "value": null,
+          "status": "unreadable",
+          "sources": []
+        },
+        "degradation_reason": "出处未核实（脱敏）"
+      },
+      {
+        "input_id": "iv_stability",
+        "reported": {
+          "status": "absent",
+          "sources": []
+        },
+        "accepted": {
+          "value": null,
+          "status": "unreadable",
+          "sources": []
+        },
+        "degradation_reason": "出处未核实（脱敏）"
+      },
+      {
+        "input_id": "iv_pretreat",
+        "reported": {
+          "status": "absent",
+          "sources": []
+        },
+        "accepted": {
+          "value": null,
+          "status": "unreadable",
+          "sources": []
+        },
+        "degradation_reason": "出处未核实（脱敏）"
+      },
+      {
+        "input_id": "iv_set",
+        "reported": {
+          "status": "absent",
+          "sources": []
+        },
+        "accepted": {
+          "value": null,
+          "status": "unreadable",
+          "sources": []
+        },
+        "degradation_reason": "出处未核实（脱敏）"
+      },
+      {
+        "input_id": "iv_no_light",
+        "reported": {
+          "status": "absent",
+          "sources": []
+        },
+        "accepted": {
+          "value": null,
+          "status": "unreadable",
+          "sources": []
+        },
+        "degradation_reason": "出处未核实（脱敏）"
+      },
+      {
+        "input_id": "iv_speed",
+        "reported": {
+          "status": "absent",
+          "sources": []
+        },
+        "accepted": {
+          "value": null,
+          "status": "unreadable",
+          "sources": []
+        },
+        "degradation_reason": "出处未核实（脱敏）"
+      },
+      {
+        "input_id": "storage_temperature",
+        "reported": {
+          "value": "cold",
+          "status": "value",
+          "sources": [
+            {
+              "source_ref": "source_37",
+              "quote": "脱敏摘录"
+            }
+          ]
+        },
+        "accepted": {
+          "value": "cold",
+          "status": "value",
+          "sources": [
+            {
+              "source_ref": "source_37",
+              "quote": "脱敏摘录"
+            }
+          ]
+        },
+        "degradation_reason": null
+      },
+      {
+        "input_id": "storage_no_light",
+        "reported": {
+          "value": false,
+          "status": "value",
+          "sources": [
+            {
+              "source_ref": "source_37",
+              "quote": "脱敏摘录"
+            }
+          ]
+        },
+        "accepted": {
+          "value": false,
+          "status": "value",
+          "sources": [
+            {
+              "source_ref": "source_37",
+              "quote": "脱敏摘录"
+            }
+          ]
+        },
+        "degradation_reason": null
+      },
+      {
+        "input_id": "shelf_life",
+        "reported": {
+          "value": "m12",
+          "status": "value",
+          "sources": [
+            {
+              "source_ref": "source_24",
+              "quote": "脱敏摘录"
+            }
+          ]
+        },
+        "accepted": {
+          "value": "m12",
+          "status": "value",
+          "sources": [
+            {
+              "source_ref": "source_24",
+              "quote": "脱敏摘录"
+            }
+          ]
+        },
+        "degradation_reason": null
+      },
+      {
+        "input_id": "same_min_cost",
+        "reported": null,
+        "accepted": {
+          "value": null,
+          "status": "incomplete",
+          "sources": []
+        },
+        "degradation_reason": null
+      },
+      {
+        "input_id": "same_eval_cost",
+        "reported": null,
+        "accepted": {
+          "value": null,
+          "status": "incomplete",
+          "sources": []
+        },
+        "degradation_reason": null
+      },
+      {
+        "input_id": "alt_min_cost",
+        "reported": null,
+        "accepted": {
+          "value": null,
+          "status": "incomplete",
+          "sources": []
+        },
+        "degradation_reason": null
+      },
+      {
+        "input_id": "alt_eval_cost",
+        "reported": null,
+        "accepted": {
+          "value": null,
+          "status": "incomplete",
+          "sources": []
+        },
+        "degradation_reason": null
+      },
+      {
+        "input_id": "insurance",
+        "reported": {
+          "status": "incomplete",
+          "sources": []
+        },
+        "accepted": {
+          "value": null,
+          "status": "incomplete",
+          "sources": []
+        },
+        "degradation_reason": null
+      },
+      {
+        "input_id": "essential_list",
+        "reported": {
+          "status": "incomplete",
+          "sources": []
+        },
+        "accepted": {
+          "value": null,
+          "status": "incomplete",
+          "sources": []
+        },
+        "degradation_reason": null
+      },
+      {
+        "input_id": "procurement",
+        "reported": null,
+        "accepted": {
+          "value": false,
+          "status": "value",
+          "sources": []
+        },
+        "degradation_reason": null
+      },
+      {
+        "input_id": "origin",
+        "reported": {
+          "status": "incomplete",
+          "sources": [
+            {
+              "source_ref": "source_8",
+              "quote": "脱敏摘录"
+            }
+          ]
+        },
+        "accepted": {
+          "value": null,
+          "status": "incomplete",
+          "sources": [
+            {
+              "source_ref": "source_8",
+              "quote": "脱敏摘录"
+            }
+          ]
+        },
+        "degradation_reason": null
+      },
+      {
+        "input_id": "company_rank",
+        "reported": {
+          "status": "incomplete",
+          "sources": []
+        },
+        "accepted": {
+          "value": null,
+          "status": "incomplete",
+          "sources": []
+        },
+        "degradation_reason": null
+      },
+      {
+        "input_id": "global_markets",
+        "reported": {
+          "status": "incomplete",
+          "sources": [
+            {
+              "source_ref": "source_34",
+              "quote": "脱敏摘录"
+            }
+          ]
+        },
+        "accepted": {
+          "value": null,
+          "status": "incomplete",
+          "sources": [
+            {
+              "source_ref": "source_34",
+              "quote": "脱敏摘录"
+            }
+          ]
+        },
+        "degradation_reason": null
+      }
+    ],
+    "calculations": {
+      "score_tcm": null,
+      "score_other": null,
+      "score_total": null,
+      "score_method": null,
+      "score_safety": null,
+      "score_adverse": null,
+      "score_economy": null,
+      "score_iv_dose": 1,
+      "score_process": 5,
+      "score_storage": 1,
+      "score_efficacy": 10,
+      "score_iv_light": null,
+      "score_pharmacy": null,
+      "raw_economy_alt": null,
+      "score_iv_method": null,
+      "raw_economy_same": null,
+      "score_indication": null,
+      "score_population": null,
+      "score_economy_alt": null,
+      "score_economy_same": null,
+      "score_noniv_method": null,
+      "score_safety_other": null,
+      "score_effectiveness": null
+    },
+    "accepted_facts": {
+      "pk": {
+        "value": "complete",
+        "status": "value",
+        "sources": [
+          {
+            "source_ref": "source_1",
+            "quote": "脱敏摘录"
+          },
+          {
+            "source_ref": "source_2",
+            "quote": "脱敏摘录"
+          },
+          {
+            "source_ref": "source_3",
+            "quote": "脱敏摘录"
+          }
+        ]
+      },
+      "ven": {
+        "value": null,
+        "status": "incomplete",
+        "sources": [
+          {
+            "source_ref": "source_4",
+            "quote": "脱敏摘录"
+          }
+        ]
+      },
+      "dose": {
+        "value": "fixed",
+        "status": "value",
+        "sources": [
+          {
+            "source_ref": "source_5",
+            "quote": "脱敏摘录"
+          }
+        ]
+      },
+      "liver": {
+        "value": "moderate",
+        "status": "value",
+        "sources": [
+          {
+            "source_ref": "source_6",
+            "quote": "脱敏摘录"
+          }
+        ]
+      },
+      "route": {
+        "value": "non_iv",
+        "status": "value",
+        "sources": []
+      },
+      "iv_set": {
+        "value": null,
+        "status": "unreadable",
+        "sources": []
+      },
+      "kidney": {
+        "value": "moderate",
+        "status": "value",
+        "sources": [
+          {
+            "source_ref": "source_7",
+            "quote": "脱敏摘录"
+          }
+        ]
+      },
+      "origin": {
+        "value": null,
+        "status": "incomplete",
+        "sources": [
+          {
+            "source_ref": "source_8",
+            "quote": "脱敏摘录"
+          }
+        ]
+      },
+      "elderly": {
+        "value": "allowed",
+        "status": "value",
+        "sources": [
+          {
+            "source_ref": "source_9",
+            "quote": "脱敏摘录"
+          },
+          {
+            "source_ref": "source_10",
+            "quote": "脱敏摘录"
+          }
+        ]
+      },
+      "iv_form": {
+        "value": null,
+        "status": "unreadable",
+        "sources": []
+      },
+      "purpose": {
+        "value": "introduce",
+        "status": "value",
+        "sources": []
+      },
+      "children": {
+        "value": null,
+        "status": "absent",
+        "sources": [
+          {
+            "source_ref": "source_11",
+            "quote": "脱敏摘录"
+          },
+          {
+            "source_ref": "source_12",
+            "quote": "脱敏摘录"
+          },
+          {
+            "source_ref": "source_13",
+            "quote": "脱敏摘录"
+          }
+        ]
+      },
+      "iv_speed": {
+        "value": null,
+        "status": "unreadable",
+        "sources": []
+      },
+      "black_box": {
+        "value": null,
+        "status": "incomplete",
+        "sources": []
+      },
+      "frequency": {
+        "value": null,
+        "status": "incomplete",
+        "sources": [
+          {
+            "source_ref": "source_5",
+            "quote": "脱敏摘录"
+          }
+        ]
+      },
+      "guideline": {
+        "value": null,
+        "status": "incomplete",
+        "sources": []
+      },
+      "insurance": {
+        "value": null,
+        "status": "incomplete",
+        "sources": []
+      },
+      "lactation": {
+        "value": null,
+        "status": "incomplete",
+        "sources": [
+          {
+            "source_ref": "source_14",
+            "quote": "脱敏摘录"
+          },
+          {
+            "source_ref": "source_15",
+            "quote": "脱敏摘录"
+          }
+        ]
+      },
+      "mechanism": {
+        "value": "clear",
+        "status": "value",
+        "sources": [
+          {
+            "source_ref": "source_16",
+            "quote": "脱敏摘录"
+          }
+        ]
+      },
+      "packaging": {
+        "value": null,
+        "status": "incomplete",
+        "sources": [
+          {
+            "source_ref": "source_17",
+            "quote": "脱敏摘录"
+          },
+          {
+            "source_ref": "source_18",
+            "quote": "脱敏摘录"
+          }
+        ]
+      },
+      "pregnancy": {
+        "value": null,
+        "status": "unreadable",
+        "sources": [
+          {
+            "source_ref": "source_19",
+            "quote": "脱敏摘录"
+          },
+          {
+            "source_ref": "source_20",
+            "quote": "脱敏摘录"
+          }
+        ]
+      },
+      "tcm_trial": {
+        "value": null,
+        "status": "unreadable",
+        "sources": []
+      },
+      "adr_severe": {
+        "value": null,
+        "status": "incomplete",
+        "sources": [
+          {
+            "source_ref": "source_21",
+            "quote": "脱敏摘录"
+          },
+          {
+            "source_ref": "source_22",
+            "quote": "脱敏摘录"
+          }
+        ]
+      },
+      "drug_class": {
+        "value": "biologic",
+        "status": "value",
+        "sources": []
+      },
+      "iv_solvent": {
+        "value": null,
+        "status": "unreadable",
+        "sources": []
+      },
+      "noniv_form": {
+        "value": "injection",
+        "status": "value",
+        "sources": [
+          {
+            "source_ref": "source_23",
+            "quote": "脱敏摘录"
+          }
+        ]
+      },
+      "noniv_time": {
+        "value": null,
+        "status": "incomplete",
+        "sources": [
+          {
+            "source_ref": "source_5",
+            "quote": "脱敏摘录"
+          }
+        ]
+      },
+      "shelf_life": {
+        "value": "m12",
+        "status": "value",
+        "sources": [
+          {
+            "source_ref": "source_24",
+            "quote": "脱敏摘录"
+          }
+        ]
+      },
+      "tcm_theory": {
+        "value": null,
+        "status": "unreadable",
+        "sources": []
+      },
+      "composition": {
+        "value": "both",
+        "status": "value",
+        "sources": [
+          {
+            "source_ref": "source_25",
+            "quote": "脱敏摘录"
+          },
+          {
+            "source_ref": "source_26",
+            "quote": "脱敏摘录"
+          }
+        ]
+      },
+      "interaction": {
+        "value": "none",
+        "status": "value",
+        "sources": [
+          {
+            "source_ref": "source_27",
+            "quote": "脱敏摘录"
+          },
+          {
+            "source_ref": "source_28",
+            "quote": "脱敏摘录"
+          }
+        ]
+      },
+      "iv_dissolve": {
+        "value": null,
+        "status": "unreadable",
+        "sources": []
+      },
+      "iv_no_light": {
+        "value": null,
+        "status": "unreadable",
+        "sources": []
+      },
+      "iv_pretreat": {
+        "value": null,
+        "status": "unreadable",
+        "sources": []
+      },
+      "procurement": {
+        "value": false,
+        "status": "value",
+        "sources": []
+      },
+      "adr_moderate": {
+        "value": null,
+        "status": "incomplete",
+        "sources": [
+          {
+            "source_ref": "source_29",
+            "quote": "脱敏摘录"
+          },
+          {
+            "source_ref": "source_30",
+            "quote": "脱敏摘录"
+          },
+          {
+            "source_ref": "source_21",
+            "quote": "脱敏摘录"
+          }
+        ]
+      },
+      "alt_min_cost": {
+        "value": null,
+        "status": "incomplete",
+        "sources": []
+      },
+      "company_rank": {
+        "value": null,
+        "status": "incomplete",
+        "sources": []
+      },
+      "iv_stability": {
+        "value": null,
+        "status": "unreadable",
+        "sources": []
+      },
+      "major_notice": {
+        "value": null,
+        "status": "incomplete",
+        "sources": []
+      },
+      "alt_eval_cost": {
+        "value": null,
+        "status": "incomplete",
+        "sources": []
+      },
+      "efficacy_data": {
+        "value": true,
+        "status": "value",
+        "sources": [
+          {
+            "source_ref": "source_31",
+            "quote": "脱敏摘录"
+          },
+          {
+            "source_ref": "source_32",
+            "quote": "脱敏摘录"
+          },
+          {
+            "source_ref": "source_33",
+            "quote": "脱敏摘录"
+          }
+        ]
+      },
+      "same_min_cost": {
+        "value": null,
+        "status": "incomplete",
+        "sources": []
+      },
+      "essential_list": {
+        "value": null,
+        "status": "incomplete",
+        "sources": []
+      },
+      "global_markets": {
+        "value": null,
+        "status": "incomplete",
+        "sources": [
+          {
+            "source_ref": "source_34",
+            "quote": "脱敏摘录"
+          }
+        ]
+      },
+      "same_eval_cost": {
+        "value": null,
+        "status": "incomplete",
+        "sources": []
+      },
+      "tcm_experience": {
+        "value": null,
+        "status": "unreadable",
+        "sources": []
+      },
+      "has_alternative": {
+        "value": true,
+        "status": "value",
+        "sources": []
+      },
+      "withdraw_recall": {
+        "value": null,
+        "status": "incomplete",
+        "sources": []
+      },
+      "disease_severity": {
+        "value": null,
+        "status": "incomplete",
+        "sources": [
+          {
+            "source_ref": "source_4",
+            "quote": "脱敏摘录"
+          }
+        ]
+      },
+      "efficacy_primary": {
+        "value": true,
+        "status": "value",
+        "sources": [
+          {
+            "source_ref": "source_33",
+            "quote": "脱敏摘录"
+          },
+          {
+            "source_ref": "source_35",
+            "quote": "脱敏摘录"
+          },
+          {
+            "source_ref": "source_36",
+            "quote": "脱敏摘录"
+          }
+        ]
+      },
+      "storage_no_light": {
+        "value": false,
+        "status": "value",
+        "sources": [
+          {
+            "source_ref": "source_37",
+            "quote": "脱敏摘录"
+          }
+        ]
+      },
+      "noniv_convenience": {
+        "value": "trained",
+        "status": "value",
+        "sources": [
+          {
+            "source_ref": "source_38",
+            "quote": "脱敏摘录"
+          },
+          {
+            "source_ref": "source_39",
+            "quote": "脱敏摘录"
+          }
+        ]
+      },
+      "efficacy_secondary": {
+        "value": true,
+        "status": "value",
+        "sources": [
+          {
+            "source_ref": "source_40",
+            "quote": "脱敏摘录"
+          }
+        ]
+      },
+      "no_special_warning": {
+        "value": false,
+        "status": "value",
+        "sources": [
+          {
+            "source_ref": "source_41",
+            "quote": "脱敏摘录"
+          }
+        ]
+      },
+      "primary_indication": {
+        "value": true,
+        "status": "value",
+        "sources": []
+      },
+      "no_three_toxicities": {
+        "value": null,
+        "status": "incomplete",
+        "sources": [
+          {
+            "source_ref": "source_42",
+            "quote": "脱敏摘录"
+          },
+          {
+            "source_ref": "source_43",
+            "quote": "脱敏摘录"
+          },
+          {
+            "source_ref": "source_44",
+            "quote": "脱敏摘录"
+          },
+          {
+            "source_ref": "source_45",
+            "quote": "脱敏摘录"
+          }
+        ]
+      },
+      "storage_temperature": {
+        "value": "cold",
+        "status": "value",
+        "sources": [
+          {
+            "source_ref": "source_37",
+            "quote": "脱敏摘录"
+          }
+        ]
+      }
+    },
+    "schema_version": "decision_result/v1",
+    "calculation_details": {
+      "score_tcm": {
+        "status": "unknown",
+        "reasons": [
+          "是否有中成药注册审评临床试验证据：原文看不清",
+          "是否有中成药注册审评人用经验证据：原文看不清",
+          "是否有中成药注册审评中医药理论证据：原文看不清"
+        ]
+      },
+      "score_other": {
+        "status": "unknown",
+        "reasons": [
+          "评价药品医保目录类别及支付限制：资料还没查完",
+          "国家基本药物目录收载及△要求：资料还没查完",
+          "药品原研、参比或仿制一致性评价身份：资料还没查完",
+          "生产企业是否进入原表指定任一榜单：资料还没查完",
+          "评价药品在中国美国欧洲日本的上市与国内外销售情况：资料还没查完"
+        ]
+      },
+      "score_total": {
+        "status": "unknown",
+        "reasons": [
+          "评价适应证疾病的自然进展与生命威胁：资料还没查完",
+          "评价适应证的临床必需性和用药顺位：资料还没查完",
+          "规范或指南的推荐强度、证据等级及发布组织：资料还没查完",
+          "公开资料报告的中度不良反应发生率：资料还没查完",
+          "公开资料报告的重度不良反应发生率：资料还没查完",
+          "说明书明确允许使用的妊娠时期：原文看不清",
+          "说明书对哺乳期妇女的用药表述：资料还没查完",
+          "是否有证据明确无致畸性、无生殖毒性、无致癌性：资料还没查完",
+          "规格与包装对临床应用及剂量调整的适宜情况：资料还没查完",
+          "说明书规定的给药间隔或每日次数：资料还没查完",
+          "非静脉给药对特定时间的要求：资料还没查完",
+          "还有可能适用的条件没核清",
+          "同通用名比较范围内最低治疗费用：资料还没查完",
+          "同通用名比较使用的评价药品治疗费用：资料还没查完",
+          "主要适应证可替代药品比较范围内最低治疗费用：资料还没查完",
+          "替代药比较使用的评价药品治疗费用：资料还没查完",
+          "评价药品医保目录类别及支付限制：资料还没查完",
+          "国家基本药物目录收载及△要求：资料还没查完",
+          "药品原研、参比或仿制一致性评价身份：资料还没查完",
+          "生产企业是否进入原表指定任一榜单：资料还没查完",
+          "评价药品在中国美国欧洲日本的上市与国内外销售情况：资料还没查完"
+        ]
+      },
+      "score_method": {
+        "status": "unknown",
+        "reasons": [
+          "规格与包装对临床应用及剂量调整的适宜情况：资料还没查完",
+          "说明书规定的给药间隔或每日次数：资料还没查完",
+          "非静脉给药对特定时间的要求：资料还没查完"
+        ]
+      },
+      "score_safety": {
+        "status": "unknown",
+        "reasons": [
+          "公开资料报告的中度不良反应发生率：资料还没查完",
+          "公开资料报告的重度不良反应发生率：资料还没查完",
+          "说明书明确允许使用的妊娠时期：原文看不清",
+          "说明书对哺乳期妇女的用药表述：资料还没查完",
+          "是否有证据明确无致畸性、无生殖毒性、无致癌性：资料还没查完"
+        ]
+      },
+      "score_adverse": {
+        "status": "unknown",
+        "reasons": [
+          "公开资料报告的中度不良反应发生率：资料还没查完",
+          "公开资料报告的重度不良反应发生率：资料还没查完"
+        ]
+      },
+      "score_economy": {
+        "status": "unknown",
+        "reasons": [
+          "还有可能适用的条件没核清",
+          "同通用名比较范围内最低治疗费用：资料还没查完",
+          "同通用名比较使用的评价药品治疗费用：资料还没查完",
+          "主要适应证可替代药品比较范围内最低治疗费用：资料还没查完",
+          "替代药比较使用的评价药品治疗费用：资料还没查完"
+        ]
+      },
+      "score_iv_dose": {
+        "status": "value",
+        "reasons": []
+      },
+      "score_process": {
+        "status": "value",
+        "reasons": []
+      },
+      "score_storage": {
+        "status": "value",
+        "reasons": []
+      },
+      "score_efficacy": {
+        "status": "value",
+        "reasons": []
+      },
+      "score_iv_light": {
+        "status": "unknown",
+        "reasons": [
+          "是否无需避光输注：原文看不清"
+        ]
+      },
+      "score_pharmacy": {
+        "status": "unknown",
+        "reasons": [
+          "规格与包装对临床应用及剂量调整的适宜情况：资料还没查完",
+          "说明书规定的给药间隔或每日次数：资料还没查完",
+          "非静脉给药对特定时间的要求：资料还没查完"
+        ]
+      },
+      "raw_economy_alt": {
+        "status": "unknown",
+        "reasons": [
+          "主要适应证可替代药品比较范围内最低治疗费用：资料还没查完",
+          "替代药比较使用的评价药品治疗费用：资料还没查完",
+          "费用原式计算值（异常时仅供追溯，不是有效分数）：分子资料不足",
+          "费用原式计算值（异常时仅供追溯，不是有效分数）：分母资料不足"
+        ]
+      },
+      "score_iv_method": {
+        "status": "unknown",
+        "reasons": [
+          "规格与包装对临床应用及剂量调整的适宜情况：资料还没查完",
+          "静脉注射剂型及增效减毒创新证据：原文看不清",
+          "说明书规定的给药间隔或每日次数：资料还没查完",
+          "配制是否无需选择特定溶媒：原文看不清",
+          "是否无需特殊处理可直接配制：原文看不清",
+          "说明书是否标注成品输液稳定性时间：原文看不清",
+          "使用前是否无需预处理：原文看不清",
+          "是否无需特殊输液器：原文看不清",
+          "是否无需避光输注：原文看不清",
+          "是否有明确给药速度或浓度：原文看不清"
+        ]
+      },
+      "raw_economy_same": {
+        "status": "unknown",
+        "reasons": [
+          "同通用名比较范围内最低治疗费用：资料还没查完",
+          "同通用名比较使用的评价药品治疗费用：资料还没查完",
+          "费用原式计算值（异常时仅供追溯，不是有效分数）：分子资料不足",
+          "费用原式计算值（异常时仅供追溯，不是有效分数）：分母资料不足"
+        ]
+      },
+      "score_indication": {
+        "status": "unknown",
+        "reasons": [
+          "评价适应证疾病的自然进展与生命威胁：资料还没查完",
+          "评价适应证的临床必需性和用药顺位：资料还没查完"
+        ]
+      },
+      "score_population": {
+        "status": "unknown",
+        "reasons": [
+          "说明书明确允许使用的妊娠时期：原文看不清",
+          "说明书对哺乳期妇女的用药表述：资料还没查完"
+        ]
+      },
+      "score_economy_alt": {
+        "status": "unknown",
+        "reasons": [
+          "还有可能适用的条件没核清",
+          "主要适应证可替代药品比较范围内最低治疗费用：资料还没查完",
+          "替代药比较使用的评价药品治疗费用：资料还没查完"
+        ]
+      },
+      "score_economy_same": {
+        "status": "unknown",
+        "reasons": [
+          "还有可能适用的条件没核清",
+          "同通用名比较范围内最低治疗费用：资料还没查完",
+          "同通用名比较使用的评价药品治疗费用：资料还没查完"
+        ]
+      },
+      "score_noniv_method": {
+        "status": "unknown",
+        "reasons": [
+          "规格与包装对临床应用及剂量调整的适宜情况：资料还没查完",
+          "说明书规定的给药间隔或每日次数：资料还没查完",
+          "非静脉给药对特定时间的要求：资料还没查完"
+        ]
+      },
+      "score_safety_other": {
+        "status": "unknown",
+        "reasons": [
+          "是否有证据明确无致畸性、无生殖毒性、无致癌性：资料还没查完"
+        ]
+      },
+      "score_effectiveness": {
+        "status": "unknown",
+        "reasons": [
+          "评价适应证疾病的自然进展与生命威胁：资料还没查完",
+          "评价适应证的临床必需性和用药顺位：资料还没查完",
+          "规范或指南的推荐强度、证据等级及发布组织：资料还没查完"
+        ]
+      }
+    },
+    "source_catalog": {
+      "source_1": [
+        {
+          "document_name": "脱敏资料 source_1",
+          "page_no": 1,
+          "excerpt": "脱敏原文 source_1"
+        }
+      ],
+      "source_2": [
+        {
+          "document_name": "脱敏资料 source_2",
+          "page_no": 2,
+          "excerpt": "脱敏原文 source_2"
+        }
+      ],
+      "source_3": [
+        {
+          "document_name": "脱敏资料 source_3",
+          "page_no": 3,
+          "excerpt": "脱敏原文 source_3"
+        }
+      ],
+      "source_4": [
+        {
+          "document_name": "脱敏资料 source_4",
+          "page_no": 4,
+          "excerpt": "脱敏原文 source_4"
+        }
+      ],
+      "source_5": [
+        {
+          "document_name": "脱敏资料 source_5",
+          "page_no": 5,
+          "excerpt": "脱敏原文 source_5"
+        }
+      ],
+      "source_6": [
+        {
+          "document_name": "脱敏资料 source_6",
+          "page_no": 6,
+          "excerpt": "脱敏原文 source_6"
+        }
+      ],
+      "source_7": [
+        {
+          "document_name": "脱敏资料 source_7",
+          "page_no": 7,
+          "excerpt": "脱敏原文 source_7"
+        }
+      ],
+      "source_8": [
+        {
+          "document_name": "脱敏资料 source_8",
+          "page_no": 8,
+          "excerpt": "脱敏原文 source_8"
+        }
+      ],
+      "source_9": [
+        {
+          "document_name": "脱敏资料 source_9",
+          "page_no": 9,
+          "excerpt": "脱敏原文 source_9"
+        }
+      ],
+      "source_10": [
+        {
+          "document_name": "脱敏资料 source_10",
+          "page_no": 10,
+          "excerpt": "脱敏原文 source_10"
+        }
+      ],
+      "source_11": [
+        {
+          "document_name": "脱敏资料 source_11",
+          "page_no": 11,
+          "excerpt": "脱敏原文 source_11"
+        }
+      ],
+      "source_12": [
+        {
+          "document_name": "脱敏资料 source_12",
+          "page_no": 12,
+          "excerpt": "脱敏原文 source_12"
+        }
+      ],
+      "source_13": [
+        {
+          "document_name": "脱敏资料 source_13",
+          "page_no": 13,
+          "excerpt": "脱敏原文 source_13"
+        }
+      ],
+      "source_14": [
+        {
+          "document_name": "脱敏资料 source_14",
+          "page_no": 14,
+          "excerpt": "脱敏原文 source_14"
+        }
+      ],
+      "source_15": [
+        {
+          "document_name": "脱敏资料 source_15",
+          "page_no": 15,
+          "excerpt": "脱敏原文 source_15"
+        }
+      ],
+      "source_16": [
+        {
+          "document_name": "脱敏资料 source_16",
+          "page_no": 16,
+          "excerpt": "脱敏原文 source_16"
+        }
+      ],
+      "source_17": [
+        {
+          "document_name": "脱敏资料 source_17",
+          "page_no": 17,
+          "excerpt": "脱敏原文 source_17"
+        }
+      ],
+      "source_18": [
+        {
+          "document_name": "脱敏资料 source_18",
+          "page_no": 18,
+          "excerpt": "脱敏原文 source_18"
+        }
+      ],
+      "source_19": [
+        {
+          "document_name": "脱敏资料 source_19",
+          "page_no": 19,
+          "excerpt": "脱敏原文 source_19"
+        }
+      ],
+      "source_20": [
+        {
+          "document_name": "脱敏资料 source_20",
+          "page_no": 20,
+          "excerpt": "脱敏原文 source_20"
+        }
+      ],
+      "source_21": [
+        {
+          "document_name": "脱敏资料 source_21",
+          "page_no": 21,
+          "excerpt": "脱敏原文 source_21"
+        }
+      ],
+      "source_22": [
+        {
+          "document_name": "脱敏资料 source_22",
+          "page_no": 22,
+          "excerpt": "脱敏原文 source_22"
+        }
+      ],
+      "source_23": [
+        {
+          "document_name": "脱敏资料 source_23",
+          "page_no": 23,
+          "excerpt": "脱敏原文 source_23"
+        }
+      ],
+      "source_24": [
+        {
+          "document_name": "脱敏资料 source_24",
+          "page_no": 24,
+          "excerpt": "脱敏原文 source_24"
+        }
+      ],
+      "source_25": [
+        {
+          "document_name": "脱敏资料 source_25",
+          "page_no": 25,
+          "excerpt": "脱敏原文 source_25"
+        }
+      ],
+      "source_26": [
+        {
+          "document_name": "脱敏资料 source_26",
+          "page_no": 26,
+          "excerpt": "脱敏原文 source_26"
+        }
+      ],
+      "source_27": [
+        {
+          "document_name": "脱敏资料 source_27",
+          "page_no": 27,
+          "excerpt": "脱敏原文 source_27"
+        }
+      ],
+      "source_28": [
+        {
+          "document_name": "脱敏资料 source_28",
+          "page_no": 28,
+          "excerpt": "脱敏原文 source_28"
+        }
+      ],
+      "source_29": [
+        {
+          "document_name": "脱敏资料 source_29",
+          "page_no": 29,
+          "excerpt": "脱敏原文 source_29"
+        }
+      ],
+      "source_30": [
+        {
+          "document_name": "脱敏资料 source_30",
+          "page_no": 30,
+          "excerpt": "脱敏原文 source_30"
+        }
+      ],
+      "source_31": [
+        {
+          "document_name": "脱敏资料 source_31",
+          "page_no": 31,
+          "excerpt": "脱敏原文 source_31"
+        }
+      ],
+      "source_32": [
+        {
+          "document_name": "脱敏资料 source_32",
+          "page_no": 32,
+          "excerpt": "脱敏原文 source_32"
+        }
+      ],
+      "source_33": [
+        {
+          "document_name": "脱敏资料 source_33",
+          "page_no": 33,
+          "excerpt": "脱敏原文 source_33"
+        }
+      ],
+      "source_34": [
+        {
+          "document_name": "脱敏资料 source_34",
+          "page_no": 34,
+          "excerpt": "脱敏原文 source_34"
+        }
+      ],
+      "source_35": [
+        {
+          "document_name": "脱敏资料 source_35",
+          "page_no": 35,
+          "excerpt": "脱敏原文 source_35"
+        }
+      ],
+      "source_36": [
+        {
+          "document_name": "脱敏资料 source_36",
+          "page_no": 36,
+          "excerpt": "脱敏原文 source_36"
+        }
+      ],
+      "source_37": [
+        {
+          "document_name": "脱敏资料 source_37",
+          "page_no": 37,
+          "excerpt": "脱敏原文 source_37"
+        }
+      ],
+      "source_38": [
+        {
+          "document_name": "脱敏资料 source_38",
+          "page_no": 38,
+          "excerpt": "脱敏原文 source_38"
+        }
+      ],
+      "source_39": [
+        {
+          "document_name": "脱敏资料 source_39",
+          "page_no": 39,
+          "excerpt": "脱敏原文 source_39"
+        }
+      ],
+      "source_40": [
+        {
+          "document_name": "脱敏资料 source_40",
+          "page_no": 40,
+          "excerpt": "脱敏原文 source_40"
+        }
+      ],
+      "source_41": [
+        {
+          "document_name": "脱敏资料 source_41",
+          "page_no": 41,
+          "excerpt": "脱敏原文 source_41"
+        }
+      ],
+      "source_42": [
+        {
+          "document_name": "脱敏资料 source_42",
+          "page_no": 42,
+          "excerpt": "脱敏原文 source_42"
+        }
+      ],
+      "source_43": [
+        {
+          "document_name": "脱敏资料 source_43",
+          "page_no": 43,
+          "excerpt": "脱敏原文 source_43"
+        }
+      ],
+      "source_44": [
+        {
+          "document_name": "脱敏资料 source_44",
+          "page_no": 44,
+          "excerpt": "脱敏原文 source_44"
+        }
+      ],
+      "source_45": [
+        {
+          "document_name": "脱敏资料 source_45",
+          "page_no": 45,
+          "excerpt": "脱敏原文 source_45"
+        }
+      ]
+    }
+  }
+}

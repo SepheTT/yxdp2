@@ -55,7 +55,9 @@ class TestEclErrorStageThreeWay(unittest.TestCase):
             ).fetchone()
             if not ver:
                 raise unittest.SkipTest("no ready deep_agent version for FK")
-            cls.version = dict(ver)
+            # Borrowed only for the FK: whatever skill other tests left behind, run it as a
+            # plain deep_agent version (no record input, no authoring result contract).
+            cls.version = dict(ver, input_schema_json=None, output_schema_json=None, authoring_meta_json=None)
             cls.skill_id = ver["skill_id"]
 
     def setUp(self):

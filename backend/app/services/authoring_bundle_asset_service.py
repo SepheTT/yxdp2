@@ -222,7 +222,13 @@ def _controls(files: Mapping[str, bytes], declarations: Mapping[str, Any]) -> No
             if any(k in manifest[key] and declared[k] != value.get(k) for k in IMPORT_POLICY_OVERRIDABLE):
                 raise BundleAssetError('asset_manifest_conflict', key)
         elif key in manifest and manifest[key] != value:
-            raise BundleAssetError('asset_manifest_conflict', key)
+            comparable = value
+            if key == 'output_schema' and isinstance(manifest[key], dict) and manifest[key].get('decision_rules') and isinstance(value, dict):
+                comparable = dict(value)
+                if 'skill_meta' not in manifest[key] and not (value.get('skill_meta') or {}).get('declared_patterns'):
+                    comparable.pop('skill_meta', None)
+            if manifest[key] != comparable:
+                raise BundleAssetError('asset_manifest_conflict', key)
     # Reuse the ban owner; never copy a prohibited runtime declaration silently.
     def check_policy(value: Any, key: str = '') -> None:
         if isinstance(value, dict):
@@ -536,6 +542,10 @@ def compose_bundle(baseline: FrozenBundle, *, skill_md: bytes, text_files: Mappi
                           file_id=op.upload.file_id if op.upload else None, role=op.upload.role if op.upload else None,
                           before_sha256=op.before_sha256, after_sha256=origins[path].sha256 if path in origins else None,
                           actor=op.actor, revision=op.revision))
+    from app.services.decision_rules_lifecycle import RULE_PATH, declaration, verify_file
+    if declarations is not None and declaration(declarations) is None:
+        files.pop(RULE_PATH, None)
+        origins.pop(RULE_PATH, None)
     text_files = text_files or {}
     validate_paths(list(text_files))
     if len(text_files) > MAX_TEXT_FILES:
@@ -561,6 +571,16 @@ def compose_bundle(baseline: FrozenBundle, *, skill_md: bytes, text_files: Mappi
     if files.get('SKILL.md') != skill_md:
         files['SKILL.md'] = skill_md
         origins['SKILL.md'] = _asset('SKILL.md', skill_md, 'host_generated', ref=origins['SKILL.md'].asset_ref if 'SKILL.md' in origins else _digest(['host', baseline.version_id, 'SKILL.md']))
+    if declarations is not None:
+        old_manifest = json.loads(files.get('skill.pkg.json', b'{}'))
+        old_rule = (old_manifest.get('output_schema') or {}).get('decision_rules')
+        if declaration(declarations) or old_rule:
+            old_manifest.update(pack_format=old_manifest.get('pack_format', 'deep_agent_bundle'),
+                runtime_mode='deep_agent', execution_protocol=declarations.get('execution_protocol', 'tool_runtime_v1'),
+                output_schema=declarations.get('output_schema') or {})
+            files['skill.pkg.json'] = json.dumps(old_manifest, ensure_ascii=False, sort_keys=True, separators=(',', ':')).encode('utf-8')
+            origins['skill.pkg.json'] = _asset('skill.pkg.json', files['skill.pkg.json'], 'host_generated', ref=_digest(['host', baseline.version_id, 'skill.pkg.json']))
+        verify_file(declarations, files.get(RULE_PATH))
     if 'checksums.json' in files:
         checksums = build_checksums_manifest(files)
         if checksums != json.loads(files['checksums.json']):

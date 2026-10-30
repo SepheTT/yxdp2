@@ -12,7 +12,7 @@ import logging
 import time
 from typing import Any
 
-from arq import cron
+from arq import cron, func
 from arq.constants import default_queue_name
 
 try:  # Optional metrics backend with log fallback.
@@ -321,6 +321,7 @@ async def run_agent_runtime_tool_job(ctx: dict[str, Any], invocation_id: str) ->
 
 
 from app.services.source_qa_service import run_source_qa_job, reconcile_source_qa_turns
+from app.services.batch_report_service import run_batch_report_job
 
 
 class WorkerSettings:
@@ -333,6 +334,7 @@ class WorkerSettings:
     """
 
     functions = [
+        func(run_batch_report_job, keep_result=0, timeout=960),
         run_patient_record_identity,
         run_source_qa_job,
         index_kb_document,

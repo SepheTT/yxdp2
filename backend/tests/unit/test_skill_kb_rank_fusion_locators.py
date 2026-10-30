@@ -78,7 +78,7 @@ class LocatorContextTests(unittest.TestCase):
         from app.services.tool_runtime.search_skill_kb_tool import build_search_skill_kb_payload_executor
         with patch("app.services.document_retrieval_gateway.search", return_value=_bundle(hits)), \
                 patch("app.services.document_ir_repository_service.load_document_ir_view",
-                      side_effect=ir if callable(ir) else (lambda conn, parse_run_id: ir)):
+                      side_effect=ir if callable(ir) else (lambda conn, parse_run_id, **_: ir)):
             execute = build_search_skill_kb_payload_executor(
                 object(), skill_id="s", bound_doc_ids=["guide"], linearrag_trace=[],
                 receipt_minter=minter, actor_user_id="u")
@@ -95,7 +95,7 @@ class LocatorContextTests(unittest.TestCase):
         self.assertNotIn("table_title", row)
 
     def test_title_lookup_failure_or_foreign_ir_omits_only_the_label(self):
-        def boom(conn, parse_run_id):
+        def boom(conn, parse_run_id, **_):
             raise RuntimeError("ir unavailable")
         for ir in (boom, {**IR, "source_document_id": "other"}):
             with self.subTest(ir=ir):

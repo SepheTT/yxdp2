@@ -438,6 +438,19 @@ def retry_snapshot(conn,operation_id,actor_id,*,admin=False):
     return operation_view(conn,operation_id,actor_id,admin=admin)
 
 
+def presentation_structure(conn, version, run):
+    """The completed directory bound to the persisted snapshot manifest, without reading artifacts."""
+    paths=json.loads(run['artifact_paths_json'] or '{}')
+    if run['parse_status']!='success' or not paths.get('manifest',{}).get('sha256'):
+        return None
+    input_hash=digest({'snapshot':version['file_sha256'],'manifest':paths['manifest']['sha256'],
+                       'ruleset':DIRECTORY_RULESET,'mapping':MAPPING_VERSION,'segments':SEGMENT_VERSION})
+    return fetch_one(conn,"""SELECT structure_id,status,artifact_path,result_json::json->'coverage' AS coverage
+        FROM patient_record_structures WHERE version_id=%s AND parse_run_id=%s
+        AND input_hash=%s AND status='complete'""",
+        (version['version_id'],run['parse_run_id'],input_hash))
+
+
 def presentation_summary(conn, version, run):
     """Persisted display status, not an integrity check or runtime admission.
 
@@ -449,16 +462,10 @@ def presentation_summary(conn, version, run):
     summary=paths.get('summary') or {}
     directory={'status':'waiting'}
     coverage={}
-    if run['parse_status']=='success' and paths.get('manifest',{}).get('sha256'):
-        input_hash=digest({'snapshot':version['file_sha256'],'manifest':paths['manifest']['sha256'],
-                           'ruleset':DIRECTORY_RULESET,'mapping':MAPPING_VERSION,'segments':SEGMENT_VERSION})
-        row=fetch_one(conn,"""SELECT result_json::json->'coverage' AS coverage
-            FROM patient_record_structures WHERE version_id=%s AND parse_run_id=%s
-            AND input_hash=%s AND status='complete'""",
-            (version['version_id'],run['parse_run_id'],input_hash))
-        if row:
-            coverage=row['coverage'] or {}
-            directory={'status':'complete','label':'整理文书目录','completed_windows':1,'total_windows':1}
+    row=presentation_structure(conn,version,run)
+    if row:
+        coverage=row['coverage'] or {}
+        directory={'status':'complete','label':'整理文书目录','completed_windows':1,'total_windows':1}
     count=summary.get('detail_count', version['source_metadata_json'].get('detail_count',coverage.get('detail_count')))
     unit_count=summary.get('unit_count',coverage.get('covered'))
     if unit_count is None and run['parse_status']=='success':

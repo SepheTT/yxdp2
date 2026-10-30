@@ -61,7 +61,7 @@ def _scope(user: CurrentUser, uploaded_by: str | None) -> str | None:
 
 
 
-def _version_view(row: dict, *, page_count: int | None = None, conn=None, default_id=None) -> dict:
+def _version_view(row: dict, *, page_count: int | None = None, conn=None, default_id=None, list_view=False) -> dict:
     result = {
         "version_id": row["version_id"], "encounter_id": row["encounter_id"],
         "document_id": row["document_id"], "uploaded_by": row["uploaded_by"],
@@ -80,6 +80,16 @@ def _version_view(row: dict, *, page_count: int | None = None, conn=None, defaul
                       source_record_number=meta['source'].get('mc_code'))
     if 'layer2_readable' in row:
         result['is_readable'] = bool(row['layer2_readable'])
+    if conn is not None and list_view:
+        # The centre reads readiness and unbound/voided upload metadata, not progress.
+        if row['encounter_id']:
+            result['resolved_encounter_id'] = versioning.resolve(conn, row['encounter_id'])
+        result['is_valid'] = row['status'] == 'active'
+        result['processing'] = versioning.list_processing_view(conn, row)
+        result['processing_status'] = result['processing']['recognition']['status']
+        if result['source_kind'] == 'mda_medcase':
+            result['is_readable'] = result['processing']['recognition'].get('is_readable', False)
+        return result
     if conn is not None:
         if row['encounter_id']:
             resolved = versioning.resolve(conn, row['encounter_id'])
@@ -266,11 +276,11 @@ def list_versions(
     total = fetch_one(conn, "SELECT count(*) AS n FROM encounter_versions v JOIN documents d "
                       "ON d.document_id=v.document_id JOIN files f ON f.file_id=v.file_id WHERE " + where,
                       tuple(params))["n"]
-    rows = fetch_all(conn, "SELECT v.*,f.original_name,f.file_size_bytes FROM encounter_versions v "
+    rows = fetch_all(conn, "SELECT v.*,f.original_name,f.file_size_bytes,f.stored_path,f.storage_backend,f.storage_key FROM encounter_versions v "
                      "JOIN documents d ON d.document_id=v.document_id JOIN files f ON f.file_id=v.file_id WHERE "
                      + where + " ORDER BY v.created_at DESC,v.version_id DESC LIMIT %s OFFSET %s",
                      tuple(params + [limit, offset]))
-    return ok({"items": [_version_view(row, conn=conn) for row in rows], "total": total})
+    return ok({"items": [_version_view(row, conn=conn, list_view=True) for row in rows], "total": total})
 
 
 @router.get("/versions/{version_id}")

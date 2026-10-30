@@ -1,5 +1,6 @@
 "use client";
 
+import { assetName, assetRoles, inheritedAssetRole } from "./form-content";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
@@ -37,15 +38,15 @@ const CONTROL_FILES = ["SKILL.md", "skill.pkg.json", "checksums.json"];
 export function InheritedFiles({ files, operations, disabled, onChange }: {
   files: InheritedFile[]; operations: FormAssetOperation[]; disabled: boolean; onChange: (operations: FormAssetOperation[]) => void;
 }) {
-  const own = files.filter(f => !f.source_file_id && !CONTROL_FILES.includes(f.path));
+  const own = files.filter(f => !CONTROL_FILES.includes(f.path));
   if (!own.length) return null;
   return <div className="space-y-2"><p className="text-sm font-medium">原有附件</p>
     {own.map(f => {
       const pending = operations.find(o => o.target_ref === f.asset_ref);
       return <div key={f.asset_ref} className="flex min-w-0 items-center gap-2 rounded-md border p-3 text-sm">
-        <p className="min-w-0 flex-1 break-all">{f.path}{pending && <span className="ml-2 text-xs text-muted-foreground">{pending.action === "delete" ? "将从新版本删除" : "将被替换"}</span>}</p>
+        <p className="min-w-0 flex-1 break-all">{assetName(f.path)}<span className="ml-2 text-xs text-muted-foreground">{assetRoles.find(role => role.key === inheritedAssetRole(f.path))?.title || "原有附件"}</span>{pending && <span className="ml-2 text-xs text-muted-foreground">{pending.action === "delete" ? "将从新版本删除" : "将被替换"}</span>}</p>
         {pending ? <Button variant="ghost" size="sm" disabled={disabled} onClick={() => onChange(operations.filter(o => o !== pending))}>撤销</Button>
-          : <Button variant="outline" size="sm" disabled={disabled} aria-label={`从新版本删除 ${f.path}`} onClick={() => onChange([...operations, {
+          : <Button variant="outline" size="sm" disabled={disabled} aria-label={`从新版本删除 ${assetName(f.path)}`} onClick={() => onChange([...operations, {
             operation_id: crypto.randomUUID(), action: "delete", target_ref: f.asset_ref, before_sha256: f.sha256, confirmed: true }])}>从新版本删除</Button>}
       </div>;
     })}

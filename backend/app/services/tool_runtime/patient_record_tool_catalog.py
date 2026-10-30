@@ -163,7 +163,7 @@ _TOOLS = (
                 ('category','cursor','page_size','fields','query','detail'),required=('category',)),
     _definition('patient_record_search','搜索病历','搜索本版病历；返回有上限、可翻页；PDF按页、院内快照按unit或文书读原文。命中只是候选。',
                 ('keywords','cursor','page_size','include_other_text'),required=('keywords',)),
-    _definition('patient_record_read_original','病历原文','PDF按页、院内快照用unit_id或record_document_id读原文：page_no 读整页，start_unit_id/end_unit_id 读页内连续单元范围；unit_id 保留单单元读取。返回有上限、可翻页；优先使用 continuation，成功交付的每个 unit 区间可引用。',
+    _definition('patient_record_read_original','病历原文','PDF按页、院内快照用unit_id或record_document_id读原文：page_no 读整页，start_unit_id/end_unit_id 读页内连续单元范围；PDF原生文本的 unit_id 定位会向后补齐当前折行句。返回有上限、可翻页；优先使用 continuation，每个 source_ref 仅证明已交付区间。',
                 ('source_ref','page_no','unit_id','record_document_id','representation','continuation','match_context','cursor','page_size','start_unit_id','end_unit_id'),eligible=True),
     PatientRecordTool('patient_record_qa','病历问答','仅回答绑定病历事实问题；返回有上限、可翻页（continuation+cursor 复用已保存结果）；PDF按页、院内快照按unit或文书读原文。保留增强核验、缺口和手写提示。',
                       QAInput.model_json_schema(),_execute_qa,mints_evidence=True),
@@ -206,8 +206,8 @@ def tool_catalog(names=PATIENT_RECORD_TOOL_NAMES, *, bound_observability=False):
                     if host is not dispatch_ctx.host_conn:
                         raise HTTPException(404,'PATIENT_RECORD_SCOPE_INVALID')
                     # Planned material batches are synchronous on the owning
-                    # thread. Keep FOR UPDATE + receipt writes on that same
-                    # connection; a second writer waits on our earlier gate.
+                    # thread. Keep the shared version freeze + receipt writes
+                    # on that same connection; version writers still wait.
                     # The caller alone owns commit/rollback.
                     def read():
                         context,_,_=start_run_context(host,run_ctx.run_id)

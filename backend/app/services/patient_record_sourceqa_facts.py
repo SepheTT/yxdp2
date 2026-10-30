@@ -179,6 +179,24 @@ def prepare(conn, frozen, version, run, budget, check, *, entry_ids=None):
         source = original['source']; page = source['page_no']
         if page not in pages:
             pages[page] = index.page_units(conn, context, version, run, page)
+        if source.get('physical_spans'):
+            # A read-time fragment ID is not a stored unit. Reuse the existing
+            # literal physical-window mapper for each delivered intersection.
+            matches = []; cursor = source['start']
+            for span in source['physical_spans']:
+                a, b = max(source['start'],span['chunk_start']), min(source['end'],span['chunk_end'])
+                if a >= b: continue
+                gap = original['text'][cursor-source['start']:a-source['start']]
+                if gap not in ('', '\n'):
+                    raise ValueError('PATIENT_RECORD_FACT_ORIGINAL_NOT_MAPPED')
+                physical = {k:v for k,v in source.items() if k != 'physical_spans'}
+                physical.update(unit_id=span['unit_id'],representation=span['representation'],
+                    start=span['start']+a-span['chunk_start'],end=span['start']+b-span['chunk_start'])
+                matches.extend(units_for(dict(text=original['text'][a-source['start']:b-source['start']],source=physical)))
+                cursor = b
+            if original['text'][cursor-source['start']:] not in ('', '\n'):
+                raise ValueError('PATIENT_RECORD_FACT_ORIGINAL_NOT_MAPPED')
+            return matches
         matches = []
         for parent in pages[page]:
             for span in parent.get('locators') or parent.get('physical_spans', []):

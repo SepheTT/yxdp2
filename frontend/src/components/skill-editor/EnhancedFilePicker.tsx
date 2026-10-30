@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Loader2, Search, Upload, X } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { getFeatureFlags, listLibraryFiles } from "@/lib/api";
+import { getFeatureFlags, getLibraryFile, listLibraryFiles } from "@/lib/api";
 import type { LibraryFile, LibraryFileCategory } from "@/lib/api";
 import {
   availabilityBadge,
@@ -52,6 +52,8 @@ type EnhancedFilePickerProps = {
   excludeFileIds?: Set<string>;
   /** Max total files (including exclude), default 8 */
   maxFiles?: number;
+  /** Preselect these authorized files, including files outside the current page. */
+  initialFileIds?: string[];
 };
 
 const DEFAULT_MAX_FILES = 8;
@@ -67,9 +69,12 @@ export default function EnhancedFilePicker({
   maxFiles = DEFAULT_MAX_FILES,
   referenceDocumentsOnly = false,
   authoringBindableOnly = false,
+  initialFileIds = [],
 }: EnhancedFilePickerProps) {
   // ── Selection state (persists across pages/folders) ──
   const [selectedFiles, setSelectedFiles] = useState<Map<string, SelectedFileWithRole>>(new Map());
+  const [seeding, setSeeding] = useState(false);
+  const [seedError, setSeedError] = useState('');
 
   // ── Navigation state ──
   const [scope, setScope] = useState<string | null>(null);
@@ -103,8 +108,24 @@ export default function EnhancedFilePicker({
 
   // ── Reset on open ──
   useEffect(() => {
+    let cancelled = false;
     if (open) {
       setSelectedFiles(new Map());
+      setSeedError('');
+      const ids = [...new Set(initialFileIds)].filter(id => !excludeFileIds.has(id)).slice(0, Math.max(0, maxFiles - excludeFileIds.size));
+      setSeeding(ids.length > 0);
+      if (ids.length) void Promise.allSettled(ids.map(id => getLibraryFile(id))).then(results => {
+        if (cancelled) return;
+        const selected = new Map<string, SelectedFileWithRole>();
+        for (const result of results) {
+          if (result.status === 'fulfilled' && result.value.lifecycle_status === 'active') {
+            selected.set(result.value.file_id, {file: result.value, role: 'reference'});
+          }
+        }
+        setSelectedFiles(selected);
+        if (selected.size < ids.length) setSeedError('部分预选文件当前无法读取，请重新选择标准文件。');
+        setSeeding(false);
+      });
       setCategory("all");
       setScope(null);
       setFolderId(null);
@@ -112,6 +133,9 @@ export default function EnhancedFilePicker({
       setSearchInput("");
       setPage(1);
     }
+    return () => { cancelled = true; };
+    // Seed once per opening; later navigation and deselection belong to the author.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
   useEffect(() => {
@@ -229,6 +253,7 @@ export default function EnhancedFilePicker({
   }
 
   function toggleFile(file: LibraryFile) {
+    if (seeding) return;
     setSelectedFiles((prev) => {
       const next = new Map(prev);
       if (next.has(file.file_id)) {
@@ -464,7 +489,7 @@ export default function EnhancedFilePicker({
                   {files.map((file, idx) => {
                     const isExcluded = excludeFileIds.has(file.file_id);
                     const isSelected = selectedFiles.has(file.file_id);
-                    const canSelect = !isExcluded && (isSelected || !atLimit);
+                    const canSelect = !seeding && !isExcluded && (isSelected || !atLimit);
                     const isFocused = idx === focusedIndex;
                     const availability = resolveAvailabilityState(file);
                     const notReady = !canQueryDocument(file);
@@ -595,12 +620,14 @@ export default function EnhancedFilePicker({
           </div>
           <Button
             size="sm"
-            disabled={selectedFiles.size === 0}
+            disabled={seeding || selectedFiles.size === 0}
             onClick={handleConfirm}
           >
             确认附加
           </Button>
         </div>
+
+        {seedError && <p role="alert" className="text-sm">{seedError}</p>}
 
         {/* Upload dialog (nested) */}
         {uploadOpen && (

@@ -1,0 +1,1878 @@
+{
+  "provenance": "r79 src100 through src307: 208 served fragments in receipt order; section paths unavailable in export, represented as empty; no seals",
+  "doc_title": "中国医疗机构药品评价与遴选快速指南(第三版)_赵志刚.pdf",
+  "units": [
+    {
+      "source_ref": "src100-1946b73195bc",
+      "source_chunk_id": "kbc_a28ee7539da0b7f8584e91e6b370066358e736ea",
+      "page_no": 1,
+      "content": "医药导报 2026 年 1 月第 45 卷第 1 期",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 26
+    },
+    {
+      "source_ref": "src101-1946b73195bc",
+      "source_chunk_id": "kbc_9240b0bd7e0b982394fc398c8f48ef067bc96497",
+      "page_no": 1,
+      "content": "· 规范、指南、共识 ·",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 12
+    },
+    {
+      "source_ref": "src102-1946b73195bc",
+      "source_chunk_id": "kbc_f2f9c2cf4bf3348bf894dc1d84156222f626bb96",
+      "page_no": 1,
+      "content": "1",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 1
+    },
+    {
+      "source_ref": "src103-1946b73195bc",
+      "source_chunk_id": "kbc_98c747640712210e14c1c08eb9256a8c63b48903",
+      "page_no": 1,
+      "content": "编者按 近年来,我国医药卫生事业持续发展,创新药物不断涌现,为临床诊疗注入了新的活力。同时,医保支付改革深化、国家药品集中带量采购常态化、医保目录动态调整等政策变革,对医疗机构药事管理构成了前所未有的挑战,构建科学、规范、透明的药品遴选机制,以实现医院内药品结构的动态优化与目录的精准调整,已成为当务之急。在此背景下,《中国医疗机构药品评价与遴选快速指南(第三版)》(简称《指南》)应运而生。《指南》在继承第一、二版宝贵实践经验的基础上,紧密结合最新政策导向与临床用药需求,对评价体系与量化记录表进行了系统性优化与更新。通过结构性调整权重分配、精细化评分细则,并创新性地引入差异化评价指标,旨在更精准地评价不同药品的临床价值。",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 313
+    },
+    {
+      "source_ref": "src104-1946b73195bc",
+      "source_chunk_id": "kbc_e90da4a8a7f57d4717689535880b162477733ef0",
+      "page_no": 1,
+      "content": "《指南》通过多方通力合作，在以赵志刚、董占军、刘建平等为代表的专家们的共同努力下编写完成，致力于为医疗机构建立一套科学、规范、透明的药品遴选技术框架，从而切实保障患者用药权益，推动提升合理用药水平，助力我国医疗机构药事管理迈向新台阶。",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 117
+    },
+    {
+      "source_ref": "src105-1946b73195bc",
+      "source_chunk_id": "kbc_cc842b209b2891cd074c93844f61801295642256",
+      "page_no": 1,
+      "content": "中国医疗机构药品评价与遴选快速指南(第三版)",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 22
+    },
+    {
+      "source_ref": "src106-1946b73195bc",
+      "source_chunk_id": "kbc_94de0a5ce93b970c7b586426aa44e1ae4eca9a09",
+      "page_no": 1,
+      "content": "赵志刚^{1}, 董占军^{2}, 刘建平^{3}",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 25
+    },
+    {
+      "source_ref": "src107-1946b73195bc",
+      "source_chunk_id": "kbc_71bec1b2be3e164c75f7e45e6cbc9b6a210f7477",
+      "page_no": 1,
+      "content": "(1.首都医科大学附属北京天坛医院药学部, 北京 100050; 2.河北省人民医院药学部, 石家庄 050051; 3.北京中医药大学循证医学中心, 北京 100105)",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 86
+    },
+    {
+      "source_ref": "src108-1946b73195bc",
+      "source_chunk_id": "kbc_db4b2d1e5c098e65bc7b7289f2f36255caeb1d72",
+      "page_no": 1,
+      "content": "摘要随着中国医药卫生行业不断发展，医疗机构药品评价与遴选的科学性、合规性要求显著提升。基于近年药学领域发展成果与国家药品政策调整方向，《中国医疗机构药品评价与遴选快速指南(第三版)》（简称《指南》）在第一、二版基础上，对药品的评价指标进行了修订与细化，一方面通过量化评分体系强化药品在医疗机构内的优先级区分度，确保评价标准与国家政策导向深度契合；另一方面进一步细化评分条目表述，更便于操作，降低临床应用中的执行难度。《指南》通过有效性(28分)、安全性(27分)、药学特性(27分)、经济性(10分)和其他属性(8分)5个维度对药品进行量化评分，促进药品评价重心回归临床价值，有助于医疗机构对药品进行客观遴选与评价。",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 308
+    },
+    {
+      "source_ref": "src109-1946b73195bc",
+      "source_chunk_id": "kbc_b80ae9e26c4eac26da2e1dea767ecad9d1c489e0",
+      "page_no": 1,
+      "content": "关键词 医疗机构;药品评价;药品遴选;快速指南",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 23
+    },
+    {
+      "source_ref": "src110-1946b73195bc",
+      "source_chunk_id": "kbc_0ff99aaa2437f5535b459c42cadc067df50a0231",
+      "page_no": 1,
+      "content": "中图分类号 R951;R969.3 文献标识码 A 文章编号 1004-0781(2026)01-0001-09",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 56
+    },
+    {
+      "source_ref": "src111-1946b73195bc",
+      "source_chunk_id": "kbc_33d12e8410d846da2f0187dfb55da9f567ad0956",
+      "page_no": 1,
+      "content": "DOI 10.3870/j.issn.1004-0781.2026.01.001",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 40
+    },
+    {
+      "source_ref": "src112-1946b73195bc",
+      "source_chunk_id": "kbc_21be0ad67d3a6cba9b566aef899da71658c89f04",
+      "page_no": 1,
+      "content": "开放科学(资源服务)标识码(OSID)",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 19
+    },
+    {
+      "source_ref": "src113-1946b73195bc",
+      "source_chunk_id": "kbc_6d9409c692339699886ee05de05c81ffd1ef9fd9",
+      "page_no": 1,
+      "content": "A Quick Guideline for Drug Evaluation and Selection in Chinese Medical Institutions (the Third Edition)",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 103
+    },
+    {
+      "source_ref": "src114-1946b73195bc",
+      "source_chunk_id": "kbc_788d7d63ed3044b8ab0034b168ccb397d3ff507d",
+      "page_no": 1,
+      "content": "ZHAO Zhigang^{1}, DONG Zhanjun^{2}, LIU Jianping^{3}(1. Department of Pharmacy, Beijing Tiantan Hospital, Capital Medical University, Beijing 100050, China; 2. Department of Pharmacy, Hebei General Hospital, Shijiazhuang 050051, China; 3. Center for Evidence-Based Medicine, Beijing University of Chinese Medicine, Beijing 100105, China)",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 337
+    },
+    {
+      "source_ref": "src115-1946b73195bc",
+      "source_chunk_id": "kbc_c12602286e33bfa7d1eb17091613757e3995025f",
+      "page_no": 1,
+      "content": "ABSTRACT With the continuous development of China's medical and health sector, the demands for scientific rigor and regulatory compliance in drug evaluation and selection within medical institutions have markedly increased. Building upon recent advancements in the pharmaceutical field and evolving national drug policies, the Quick Guideline for Drug Evaluation and Selection in Chinese Medical Institutions (the Third Edition), hereinafter referred to as the “Guide”, revises and refines the drug evaluation indicators based on its first and second editions. On one hand, it employs a quantitative scoring system to enhance the differentiation of drug priorities within medical institutions, ensuring that evaluation criteria are closely aligned with national policy directions. On the other hand, it further details the scoring criteria, thereby improving operational feasibility and reducing implementation complexity in clinical practice. The Guide facilitates a quantitative scoring of drugs across five dimensions: effectiveness (28 points), safety (27 points), pharmaceutical characteristics (27 points), economy (10 points), and other attributes (8 points). This approach shifts the focus of drug evaluation back to clinical value, assisting medical institutions in conducting objective drug selection and evaluation.",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 1326
+    },
+    {
+      "source_ref": "src116-1946b73195bc",
+      "source_chunk_id": "kbc_c3185d2107af6bf3414ea5dea57f064149d0c46a",
+      "page_no": 1,
+      "content": "KEY WORDS Medical institution; Drug evaluation; Drug selection; Quick guideline",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 79
+    },
+    {
+      "source_ref": "src117-1946b73195bc",
+      "source_chunk_id": "kbc_fc0ee1e762811a86ac244cd9af971d203e80684c",
+      "page_no": 1,
+      "content": "近年来医药卫生事业持续发展,大量创新与迭代药品不断上市,为临床诊疗提供了更丰富的选择;与此同时,医保支付方式改革全面推进、国家药品集中带量采购常态化执行、医保目录动态调整机制逐步完善,对医疗机构药事管理提出了更高的要求与挑战，亟需通过科学、规范、透明的药品遴选流程，及时优化医院内药品结构、动态调整药品目录[1-2]。基于此，《中国医疗机构药品评价与遴选快速指南(第三版)》（简称《指南》）在第一、二版制订与实践经验[3-4]基础上，结合最新政策导向与临床用药特点，对药品评价与遴选量化记录表的权重分配及评分细则进行优化更新，修订后的《指南》进一步强化以临床价值为核心的评价导向，突出药品的安全性、有效性、经济性与适宜性，以保障患者用药权益，促进临床合理用药，同时控制医疗费用不合理增长。",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 344
+    },
+    {
+      "source_ref": "src118-1946b73195bc",
+      "source_chunk_id": "kbc_ea1b868a17c6ace4f225a5d112c2c49617f1dc99",
+      "page_no": 2,
+      "content": "2",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 1
+    },
+    {
+      "source_ref": "src119-1946b73195bc",
+      "source_chunk_id": "kbc_d980247fed587630f6a6b8c4e0ddd167dc33f0a1",
+      "page_no": 2,
+      "content": "1 目的",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 4
+    },
+    {
+      "source_ref": "src120-1946b73195bc",
+      "source_chunk_id": "kbc_c9c84ee8f5ac0d701668d0fcf8bc1668e9866908",
+      "page_no": 2,
+      "content": "为医疗机构开展药品评价与遴选工作提供基本原则、技术指导、评价方法及遴选量化记录表；作为医疗机构制订本机构内《基本用药供应目录》和《药品处方集》的技术参考。",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 77
+    },
+    {
+      "source_ref": "src121-1946b73195bc",
+      "source_chunk_id": "kbc_930917ee16730f87683f93b68424ff224d06d256",
+      "page_no": 2,
+      "content": "2 制订单位",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 6
+    },
+    {
+      "source_ref": "src122-1946b73195bc",
+      "source_chunk_id": "kbc_6db1ec7fdbdef22af0b61da3ed13bf53a0b7af4b",
+      "page_no": 2,
+      "content": "由健康中国研究中心药品与健康产品专家委员会、中国药理学会治疗药物监测研究专业委员会、中国药师协会居家药学服务药师分会、中国健康促进基金会医药知识管理专项基金专家委员会、中国毒理学会临床毒理专业委员会、中华中医药学会医院药学分会、中国心胸血管麻醉学会心血管药学分会、北京医学奖励基金会药学专业委员会联合相关专家和社会有关方面代表共同制订。",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 168
+    },
+    {
+      "source_ref": "src123-1946b73195bc",
+      "source_chunk_id": "kbc_1c115df40c31f1ce6139864c2ee0bc6dc25a8680",
+      "page_no": 2,
+      "content": "3 适用范围",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 6
+    },
+    {
+      "source_ref": "src124-1946b73195bc",
+      "source_chunk_id": "kbc_b94140e1e714ba0c78c60552197644e34e262776",
+      "page_no": 2,
+      "content": "《指南》适用于各级医疗机构引进《国家基本药物目录》《国家基本医疗保险、工伤保险和生育保险药品目录》(简称《国家医保目录》)内的药品以及新上市药品进行评价与遴选。",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 80
+    },
+    {
+      "source_ref": "src125-1946b73195bc",
+      "source_chunk_id": "kbc_d2bbd80ab0bde061dd262bf090e8cf251cd25c7d",
+      "page_no": 2,
+      "content": "4 组织管理与制订过程等",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 12
+    },
+    {
+      "source_ref": "src126-1946b73195bc",
+      "source_chunk_id": "kbc_9c43b9f8f676395831653f5e549b8e34c61a6bbc",
+      "page_no": 2,
+      "content": "4.1 《指南》制订工作组织管理和形成过程 《指南》制订团队设指导组、专家组及秘书组。指导组由药学、医学、医疗保险及循证医学方法学等多学科专家和社",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 73
+    },
+    {
+      "source_ref": "src127-1946b73195bc",
+      "source_chunk_id": "kbc_53d7f98cf2f55bd70297b427f71b25714236df09",
+      "page_no": 2,
+      "content": "收稿日期 2025-10-12 修回日期 2025-10-20",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 31
+    },
+    {
+      "source_ref": "src128-1946b73195bc",
+      "source_chunk_id": "kbc_d865e16c875a756a5b2b32d7c66ca1dfa17924e7",
+      "page_no": 2,
+      "content": "作者简介 赵志刚(1966-),男,湖南永州人,教授,主任药师,博士生导师,博士,研究方向:临床药学、药事管理。ORCID:0000-0003-0281-2259,电话:010-59978036,E-mail:1022zzg@sina.com。",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 122
+    },
+    {
+      "source_ref": "src129-1946b73195bc",
+      "source_chunk_id": "kbc_0fa32e78ec3fd08e914789ab31423649d1510cba",
+      "page_no": 2,
+      "content": "作者简介 董占军(1967-),男,河北石家庄人,主任药师,硕士,研究方向:临床药学、药事管理。ORCID:0000-0003-4367-1202,电话:0311-85988064,E-mail:13313213656@126.com。",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 118
+    },
+    {
+      "source_ref": "src130-1946b73195bc",
+      "source_chunk_id": "kbc_377e6f39387d5d66bb066d1f6a1cca0b7c2a4f29",
+      "page_no": 2,
+      "content": "作者简介 刘建平(1961-),男,山东莱西人,教授,博士生导师,博士,研究方向:循证医学。ORCID:0000-0002-0320-061X,电话:010-64287002,E-mail:jianping_l@hotmail.com。",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 118
+    },
+    {
+      "source_ref": "src131-1946b73195bc",
+      "source_chunk_id": "kbc_a7c461b321da4367d4e55d728084489f3a8dd376",
+      "page_no": 2,
+      "content": "Herald of Medicine Vol. 45 No. 1 January 2026",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 45
+    },
+    {
+      "source_ref": "src132-1946b73195bc",
+      "source_chunk_id": "kbc_eecefcaa56f8892a3582d3f661deb8cc5e059706",
+      "page_no": 2,
+      "content": "会代表共同组成,主要负责确定《指南》的主题与适用范围,管理利益冲突声明,全程监督《指南》制订过程,审核并批准推荐意见;专家组核心任务为确定纳入文献的人群、干预措施、对照和结局,为初稿的撰写提供证据,针对无确切循证证据的争议性问题,采用德尔菲法达成共识,形成统一推荐意见;秘书组承担证据检索与分析,包括现有临床证据及系统综述,完成系统评价与证据分级,并提交给专家组参考;同时负责详细记录《指南》制订的全流程,进行数据收集与整理分析,撰写《指南》初稿。",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 224
+    },
+    {
+      "source_ref": "src133-1946b73195bc",
+      "source_chunk_id": "kbc_5936d6e5ec650ad8dec51a935760986ef5c8f5a7",
+      "page_no": 2,
+      "content": "4.2 《指南》相关证据的检索与评价 检索内容:医疗机构药品评价、遴选原则、评价标准、实施流程、方法等。类型:①指南、共识;②由卫生行政部门、行业协会、学术组织或科研机构发布的文件;③来源于数据库的研究文献(包括方法介绍或研究、有参考价值的综述),世界卫生组织(World Health Organization, WHO)基本药物制度^{[5-6]}(目录)。语言:中文、英文。排除重复发表或无法获取的文献。",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 205
+    },
+    {
+      "source_ref": "src134-1946b73195bc",
+      "source_chunk_id": "kbc_24d3aa0ffc6e014bee6d212496b805780d88d82e",
+      "page_no": 2,
+      "content": "检索范围:①中、英文文献数据库,如中国国家知识基础设施(China National Knowledge Infrastructure, CNKI)、万方数据库(Wanfang Database)、维普中文科技期刊数据库(VIP Database for Chinese Technical Periodicals, VIP)、中文生物医学文献数据库、PubMed、The Cochrane Library、Embase等,检索时限均为各数据库建库至2025年9月。②指南数据库,如美国国立临床诊疗指南数据库(National Guideline Clearinghouse,NGC)、国际指南协作网(Guidelines International Network,GIN)、循证医学数据库(Turning Research Into Practice,TRIP)、英国国家卫生与临床卓越研究所(National Institute for Health and Care Excellence,NICE)。③官方网站,如国际和各国卫生行政部门、国家药品监督管理局或相关行业协会官方网站。④工具书,如《马丁代尔药物大典》《新编药物学》《国家处方集》等。",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 527
+    },
+    {
+      "source_ref": "src135-1946b73195bc",
+      "source_chunk_id": "kbc_4f7a2a1a9f85d3b802dd3c3d4690c42e791076c4",
+      "page_no": 2,
+      "content": "4.3 注册《指南》在国际实践指南注册与透明化平台(http://www.guidelines-registry.cn/)完成中英文双版本注册(注册编号:PREPARE-2025CN1164)。",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 97
+    },
+    {
+      "source_ref": "src136-1946b73195bc",
+      "source_chunk_id": "kbc_ee183652e651551a64d2a3f8ce5b2a5871d70db6",
+      "page_no": 2,
+      "content": "4.4 《指南》形成《指南》参考循证研究结果,结合部分单位使用第一、二版《指南》开展评分工作后的反馈意见和建议,运用多属性评分工具,建立包含有效性、安全性、药学特性、经济性及其他属性五大方面的药品评价体系,评价的维度及权重分配由《指南》指导组和专家组通过德尔菲法投票确定。",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 136
+    },
+    {
+      "source_ref": "src137-1946b73195bc",
+      "source_chunk_id": "kbc_6ee1cbf913634ab5c61e033793878ea2a47ddf8f",
+      "page_no": 2,
+      "content": "5 药品评价与遴选的维度、要素、权重分配及内涵",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 23
+    },
+    {
+      "source_ref": "src138-1946b73195bc",
+      "source_chunk_id": "kbc_2d4c10017e4203cf38bdf6c83476a283feb4f566",
+      "page_no": 2,
+      "content": "5.1 有效性(28 分) 有效性评价指对患者用药后的实际疗效进行评价,是待遴选药品的核心属性。重点评价其在特定适应证下,依据诊疗规范、临床指南、专家共识等权威资料的推荐级别、证据级别,以及药品实际应用中的临床疗效。",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 108
+    },
+    {
+      "source_ref": "src139-1946b73195bc",
+      "source_chunk_id": "kbc_cdb7b673990c73854909738bcb81b7cc47c88a2e",
+      "page_no": 3,
+      "content": "医药导报 2026 年 1 月第 45 卷第 1 期",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 26
+    },
+    {
+      "source_ref": "src140-1946b73195bc",
+      "source_chunk_id": "kbc_9e21dcbca79437bc3d1643cb5ad4f4198009bf27",
+      "page_no": 3,
+      "content": "5.1.1 适应证(8 分) 评价目的:考察待遴选药品所治疗疾病的严重程度及其在对应疾病治疗中的临床应用地位。对比待遴选药品与主要适应证可替代药品的差异,明确其在临床药物治疗选择中的优先级水平。",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 97
+    },
+    {
+      "source_ref": "src141-1946b73195bc",
+      "source_chunk_id": "kbc_7436f3ca9b615e036ea23fdf5ff5b30b6e54999b",
+      "page_no": 3,
+      "content": "资料来源:药品说明书,药品注册资料,国家卫生行政机构发布的诊疗规范、指南、临床路径。",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 42
+    },
+    {
+      "source_ref": "src142-1946b73195bc",
+      "source_chunk_id": "kbc_5c77f08492455604880e55742c002bbbb7f9ae1e",
+      "page_no": 3,
+      "content": "说明: 相比第二版, 本指标分值比重有所提升。本指标分为疾病严重程度和药品临床需求程度两部分。",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 47
+    },
+    {
+      "source_ref": "src143-1946b73195bc",
+      "source_chunk_id": "kbc_5272e945ec991066896d21c5913603566df66863",
+      "page_no": 3,
+      "content": "①治疗疾病严重程度评价:区分急危重症治疗用药、常规疾病用药、保健、康复需求用药。结合疾病进展阶段(危险期、稳定期、康复期)，明确待遴选药品纳入医疗机构基本用药目录的必要性^{[7]}。",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 92
+    },
+    {
+      "source_ref": "src144-1946b73195bc",
+      "source_chunk_id": "kbc_f47307c19586d5d925db2f91ee32adfd9cf176cf",
+      "page_no": 3,
+      "content": "②临床应用地位评价:将待遴选药品与现有治疗药物/金标准对比,明确其在临床药物治疗选择中所处的地位,直接体现待遴选药品进入医疗机构基本用药目录的重要程度。应用药品 VEN 分析法^{[8]},综合国家卫生行政机构发布的诊疗规范、权威指南等,根据其临床治疗学地位赋分。若同类药品归为同一档位,可依据重要程度在档位内差异化赋分。",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 161
+    },
+    {
+      "source_ref": "src145-1946b73195bc",
+      "source_chunk_id": "kbc_5cadd6aae5eadd70c49e5c0a1341d19590d72b7c",
+      "page_no": 3,
+      "content": "5.1.2 《指南》推荐(10 分) 评价目的:通过评价待遴选药品在诊疗规范、指南、专家共识的推荐级别及证据级别,判断其临床应用价值。",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 67
+    },
+    {
+      "source_ref": "src146-1946b73195bc",
+      "source_chunk_id": "kbc_61c95cb4cb979f559d70dac9bd34e127438cedfc",
+      "page_no": 3,
+      "content": "资料来源: 国家卫生行政机构、权威学会/组织制订的诊疗规范、管理办法等。",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 36
+    },
+    {
+      "source_ref": "src147-1946b73195bc",
+      "source_chunk_id": "kbc_132566c4403c916e97b8cb06bf0c7f0101948766",
+      "page_no": 3,
+      "content": "说明:相比第二版,本指标分值比重有所降低。诊疗规范、管理办法等特指由国家卫生行政机构出台的相关用药指导性文件;临床指南应为权威学会/组织制订的临床借鉴性高的指导文件;专家共识指由各专业学会发布,若为国家政府机构发布的专家共识则归为诊疗规范,质量高、临床应用广泛的专家共识可考虑升级。评分需根据资料中的推荐级别、证据级别执行。",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 162
+    },
+    {
+      "source_ref": "src148-1946b73195bc",
+      "source_chunk_id": "kbc_49f7888db93f8d4f57ea83e8f5a68d3a52d4560c",
+      "page_no": 3,
+      "content": "5.1.3 临床疗效(10 分) 评价目的:通过分析待遴选药品适应证下的疗效指标改善程度,量化评价其有效性。",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 54
+    },
+    {
+      "source_ref": "src149-1946b73195bc",
+      "source_chunk_id": "kbc_67e9a3be11a0574c1607b57f18d391c2b6fc1e91",
+      "page_no": 3,
+      "content": "资料来源:药品说明书,药品注册资料,诊疗规范、指南,系统综述、随机对照试验数据等。",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 41
+    },
+    {
+      "source_ref": "src150-1946b73195bc",
+      "source_chunk_id": "kbc_cd8c43cf91b694aa4d9b9837af315825ddf43851",
+      "page_no": 3,
+      "content": "说明:评价时应区分待遴选药品适应证下的主要疗效指标与次要疗效指标,应根据现有的循证医学证据,优先考虑直接比较证据,次要考虑间接比较证据,并优先选择规范的大样本真实世界研究结果、临床试验数据等作为赋分依据。本指标中第1、2条细则不区分生产厂家，第3条“能提供临床疗效数据(2分)”为可选择项，对于不同厂家的同通用名药品，原研药品等能完整提供本厂家临床疗效数据者得2分，仿制药品、生物类似物等提供本厂家部分数据者酌情赋分，无法提供数据者不得分。",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 220
+    },
+    {
+      "source_ref": "src151-1946b73195bc",
+      "source_chunk_id": "kbc_35a72c02e8c4cc3fc7b9ca12b2085275b6a5620c",
+      "page_no": 3,
+      "content": "3",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 1
+    },
+    {
+      "source_ref": "src152-1946b73195bc",
+      "source_chunk_id": "kbc_af12528648f739dbe19a4cf3789b4bba57dca39b",
+      "page_no": 3,
+      "content": "5.2 安全性(27 分) 安全性评价指对患者用药安全进行评价,包括不良反应、特殊人群、药物相互作用、其他 4 个指标,全面评价待遴选药品的临床安全属性。",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 77
+    },
+    {
+      "source_ref": "src153-1946b73195bc",
+      "source_chunk_id": "kbc_c422313a03e1d3e51ba51573daa80bb71f420693",
+      "page_no": 3,
+      "content": "5.2.1 不良反应(9 分) 评价目的:通过评价待遴选药品的中、重度不良反应严重程度及发生率,评价其安全性。",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 55
+    },
+    {
+      "source_ref": "src154-1946b73195bc",
+      "source_chunk_id": "kbc_2446691da813074eaf59d5e262ff039215efb2c7",
+      "page_no": 3,
+      "content": "资料来源:药品说明书、药品注册资料、《马丁代尔药物大典》《新编药物学》《临床用药须知》《国家处方集》、中/英文文献数据库、合理用药软件等。",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 69
+    },
+    {
+      "source_ref": "src155-1946b73195bc",
+      "source_chunk_id": "kbc_d5d7d3bc9f161e841f6ce499d311263290f3df7b",
+      "page_no": 3,
+      "content": "说明:相比第二版,本指标分值比重有所提升。评价时需要结合多渠道信息:汇总药品说明书中的不良反应、注意事项、文献报道、官方通报的安全性信息,药品临床研究及上市后研究的安全性内容,参照不良事件通用术语标准(Common Terminology Criteria for Adverse Events, CTCAE)分级,从临床实际应用角度出发,重点关注临床常见不良反应和严重不良反应。为纠正原研与仿制药说明书信息差异导致的评分偏差,若仿制药说明书数据不完善,可参考同通用名原研药数据评分。药品说明书中未提及不良反应发生数据的不得分。",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 264
+    },
+    {
+      "source_ref": "src156-1946b73195bc",
+      "source_chunk_id": "kbc_33383e03a4e06928aa0c5acdc68f224dcc09f9b5",
+      "page_no": 3,
+      "content": "5.2.2 特殊人群(13 分) 评价目的:通过评价待遴选药品在特殊人群(儿童、老人、孕妇、哺乳期妇女、肝功能异常患者和肾功能异常患者)中的使用安全性数据,评价其安全性。",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 85
+    },
+    {
+      "source_ref": "src157-1946b73195bc",
+      "source_chunk_id": "kbc_ab4ba3be72fd2e0f1c4ecbc64c24e3b604f1a02c",
+      "page_no": 3,
+      "content": "资料来源:药品说明书、药品注册资料、中/英文文献数据库、合理用药软件、国内外政府网站发布的药品安全性信息。",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 53
+    },
+    {
+      "source_ref": "src158-1946b73195bc",
+      "source_chunk_id": "kbc_9d974d116a430f0b666e21205bb84bf8f827cd8f",
+      "page_no": 3,
+      "content": "说明: 相比第二版, 本指标分值比重有所提升, 为多选项评分。权重分配体现风险差异: 肝功能、肾功能异常为病理状态, 药物选择及用药影响较复杂, 权重最高; 儿童、老年人、孕妇与哺乳期妇女为自然生长阶段特殊人群, 权重次之。评价需结合说明书、指南、共识中的使用限制。无相关资料者不得分。",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 143
+    },
+    {
+      "source_ref": "src159-1946b73195bc",
+      "source_chunk_id": "kbc_b430f774293491e60cfc5584826f3429de7e20bf",
+      "page_no": 3,
+      "content": "5.2.3 药物相互作用(3 分) 评价目的:通过考察待遴选药品与其他药品联用可能引发的风险事件,评价相互作用安全性。",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 59
+    },
+    {
+      "source_ref": "src160-1946b73195bc",
+      "source_chunk_id": "kbc_f9a1c1fc48077fb0a0d00992481ad8267eb522b8",
+      "page_no": 3,
+      "content": "资料来源:药品说明书、药品注册资料、《马丁代尔药物大典》《新编药物学》、中/英文文献数据库、合",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 47
+    },
+    {
+      "source_ref": "src161-1946b73195bc",
+      "source_chunk_id": "kbc_74790766780aa3848c03dee9b4814074e68f4322",
+      "page_no": 4,
+      "content": "4",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 1
+    },
+    {
+      "source_ref": "src162-1946b73195bc",
+      "source_chunk_id": "kbc_26fac1fdd249ecf5d0906c4208be216f76c34f30",
+      "page_no": 4,
+      "content": "理用药软件等。",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 7
+    },
+    {
+      "source_ref": "src163-1946b73195bc",
+      "source_chunk_id": "kbc_1490e6ac88406aeabaa1b818446d67e80c2ab35a",
+      "page_no": 4,
+      "content": "说明:汇总待遴选药品药物相互作用和药物禁忌等,需结合药品代谢特点(如代谢酶系,酶诱导或抑制作用,蛋白结合率等),重点关注有临床意义的药物相互作用及用药建议。",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 78
+    },
+    {
+      "source_ref": "src164-1946b73195bc",
+      "source_chunk_id": "kbc_a27eb967d2eaae84d343687a11c0a8fe5cb32e8c",
+      "page_no": 4,
+      "content": "5.2.4 其他(2 分) 评价目的:通过考察待遴选药品其他方面内容(致畸性、生殖毒性、致癌性、特殊用药警示),评价药品安全性。",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 64
+    },
+    {
+      "source_ref": "src165-1946b73195bc",
+      "source_chunk_id": "kbc_7c48623a75ce48077aedfa8a52de3688c0d19b6e",
+      "page_no": 4,
+      "content": "资料来源:药品说明书、药品注册资料、《马丁代尔药物大典》《新编药物学》、中/英文文献数据库、合理用药软件、国内外政府网站发布的药品安全性信息。",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 71
+    },
+    {
+      "source_ref": "src166-1946b73195bc",
+      "source_chunk_id": "kbc_baae01e5cc24abbe315638fb99caa87fb889e791",
+      "page_no": 4,
+      "content": "说明: 相比第二版, 本指标分值比重有所降低, 为多选项评分。需汇总待遴选药品安全信息, 根据细则逐一赋分。",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 54
+    },
+    {
+      "source_ref": "src167-1946b73195bc",
+      "source_chunk_id": "kbc_20b60104ed0aa90e3c957aeb8fea61c84c86ee6a",
+      "page_no": 4,
+      "content": "5.3 药学特性(27 分) 药学特性评价指从药理作用、体内过程(化学药品及生物制品)/中成药三结合注册审评证据体系(中成药)、药剂学与使用方法、贮藏条件、药品有效期 5 项指标,全面评价待遴选药品的药学特性。",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 105
+    },
+    {
+      "source_ref": "src168-1946b73195bc",
+      "source_chunk_id": "kbc_0f5f40d0506c920faf33e574b2119bf017737457",
+      "page_no": 4,
+      "content": "5.3.1 药理作用(5 分) 评价目的:考察待遴选药品作用机制的明确性,作用机制或作用靶点的创新性。",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 51
+    },
+    {
+      "source_ref": "src169-1946b73195bc",
+      "source_chunk_id": "kbc_5182263ee014eb2c3060a3fad6b56d0f64ed08da",
+      "page_no": 4,
+      "content": "资料来源:药品说明书,药品注册资料,《马丁代尔药物大典》《新编药物学》《临床用药须知》《国家处方集》,中/英文文献数据库,合理用药软件等。",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 69
+    },
+    {
+      "source_ref": "src170-1946b73195bc",
+      "source_chunk_id": "kbc_1bef0e2cbb0928077f9ad77f961f4113ce4d1871",
+      "page_no": 4,
+      "content": "说明:作用机制明确、作用靶点/机制具有创新性的药品可以获得更高的评分。",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 35
+    },
+    {
+      "source_ref": "src171-1946b73195bc",
+      "source_chunk_id": "kbc_67f519d227d6aaa506b278738c5737882a6219da",
+      "page_no": 4,
+      "content": "5.3.2 化学药品(含生物制品)体内过程(5分) 评价目的:考察待遴选化学药品(含生物制品)体内过程(吸收、分布、代谢、排泄)的明确性及主要药动学参数的完整性。",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 81
+    },
+    {
+      "source_ref": "src172-1946b73195bc",
+      "source_chunk_id": "kbc_807a21221f02c79c19965948df09c1914987d2a8",
+      "page_no": 4,
+      "content": "资料来源:药品说明书,药品注册资料,《马丁代尔药物大典》《新编药物学》《临床用药须知》《国家处方集》,中/英文文献数据库,合理用药软件等。",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 69
+    },
+    {
+      "source_ref": "src173-1946b73195bc",
+      "source_chunk_id": "kbc_c251bffbf3c3f27fa1edafca5e5b1811e26ac6ba",
+      "page_no": 4,
+      "content": "说明:评价需明确药品在机体内的变化规律及过程是否清晰、明确,汇总核心药动学参数是否完整,包括达峰时间、峰浓度、药物浓度-时间曲线下面积、生物利用度、表观分布容积、血浆蛋白结合率、半衰期、清除率、代谢酶、排泄途径及占比等。根据体内过程的明确程度(明确或尚不明确)及药动学参数完整程度(完整、不完整或无药动学相关研究)赋分。仿制药不能提供本厂家药品的药动学参数者,按无药动学相关研究处理。",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 192
+    },
+    {
+      "source_ref": "src174-1946b73195bc",
+      "source_chunk_id": "kbc_f912106c41604dc8b835d27949b08bb76b3c1f32",
+      "page_no": 4,
+      "content": "5.3.3 中成药三结合注册审评证据体系(5 分) 评价目的: 考察待遴选中成药的中医药理论基础、人用经验",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 53
+    },
+    {
+      "source_ref": "src175-1946b73195bc",
+      "source_chunk_id": "kbc_6141cfc9a0db7ca82f7616d88a987249f103b0bf",
+      "page_no": 4,
+      "content": "Herald of Medicine Vol. 45 No. 1 January 2026",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 45
+    },
+    {
+      "source_ref": "src176-1946b73195bc",
+      "source_chunk_id": "kbc_3a7f5ba1b309ec1864f608c300d9258ec3e93121",
+      "page_no": 4,
+      "content": "及临床试验数据的完整性。",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 12
+    },
+    {
+      "source_ref": "src177-1946b73195bc",
+      "source_chunk_id": "kbc_8959b45124479d85346d72d5028260f0a9111ca1",
+      "page_no": 4,
+      "content": "资料来源:药品说明书、药品注册资料、中/英文文献数据库、合理用药软件等。",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 36
+    },
+    {
+      "source_ref": "src178-1946b73195bc",
+      "source_chunk_id": "kbc_4550f4d28b8fcfe33360e9496984e41b7de311fc",
+      "page_no": 4,
+      "content": "说明:本指标为多选项评分。中医药理论是基础,人用经验的获得及临床试验的实施均不能脱离中医药理论的指导。人用经验是践行中医药理论的结果,包含中成药的处方组成、临床定位、适用人群、剂量、疗程、安全性等重要因素,为后续的临床试验设计提供研究基础。临床试验为去除各种混杂因素,结果可靠度高,三者相辅相成,根据待遴选药品实际情况赋分^{[9]}。",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 168
+    },
+    {
+      "source_ref": "src179-1946b73195bc",
+      "source_chunk_id": "kbc_630eb4f3b7bcfd65e5dcee153c3e54de8c5e1e91",
+      "page_no": 4,
+      "content": "5.3.4 药剂学与使用方法(非静脉药物,12分) 评价目的:考察待遴选非静脉药物的主要成分、辅料及药物剂型的临床适宜性及规格包装、给药剂量、给药频次及使用方法的临床优势与使用便利性。",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 92
+    },
+    {
+      "source_ref": "src180-1946b73195bc",
+      "source_chunk_id": "kbc_f1e1867d181dc3582d2f4ecb9f796296b9932739",
+      "page_no": 4,
+      "content": "资料来源:药品说明书、药品注册资料、《中国药典》《马丁代尔药物大典》《新编药物学》、中/英文文献数据库、合理用药软件等。",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 60
+    },
+    {
+      "source_ref": "src181-1946b73195bc",
+      "source_chunk_id": "kbc_a59cab983fd99bdf4a3c5ef50d40ec8fc2f6e2b3",
+      "page_no": 4,
+      "content": "说明:本指标为多选项评分。评分时需结合临床药剂学知识,判断药品成分的获益与风险,判断剂型的临床治疗优势,评价其满足临床需求及使用便利的程度。",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 70
+    },
+    {
+      "source_ref": "src182-1946b73195bc",
+      "source_chunk_id": "kbc_2b87e459b6a3fec0d78074c97fd2066a5d607891",
+      "page_no": 4,
+      "content": "5.3.5 药剂学与使用方法(静脉药物,12分) 评价目的:考察待遴选静脉药物的主要成分、辅料的临床适宜性,是否为增效减毒的特殊注射剂型,其规格包装、给药剂量、给药频次临床使用的便利性,药品调配的临床可操作性。",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 105
+    },
+    {
+      "source_ref": "src183-1946b73195bc",
+      "source_chunk_id": "kbc_08d339e450f6a8848e32c7fdeaa86189eb3cbba3",
+      "page_no": 4,
+      "content": "资料来源:药品说明书、药品注册资料、《中国药典》《马丁代尔药物大典》《新编药物学》、中/英文文献数据库、合理用药软件等。",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 60
+    },
+    {
+      "source_ref": "src184-1946b73195bc",
+      "source_chunk_id": "kbc_af4cf94ec7eafb568242df0fb83840ea07f7dea8",
+      "page_no": 4,
+      "content": "说明:本指标为多选项评分。需结合静脉给药的特点,重点评价药品的溶解方法、成品输液稳定性、给药速度、溶媒选择、与包材的相容性;特殊使用条件(需要特定输液器、特殊给药通路、预处理要求等)。评分时需结合临床药剂学知识,判断药品成分的获益与风险,临床治疗的需求程度及临床使用便利性^{[10]}。",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 144
+    },
+    {
+      "source_ref": "src185-1946b73195bc",
+      "source_chunk_id": "kbc_7ac7855711973ffb60c894b747ff4362d815ceed",
+      "page_no": 4,
+      "content": "5.3.6 贮藏条件(3 分) 评价目的:考察待遴选药品贮藏条件,评价其稳定性及管理的便利性。",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 47
+    },
+    {
+      "source_ref": "src186-1946b73195bc",
+      "source_chunk_id": "kbc_df2f051dea17af8dca7059b5802e020f5e5212d1",
+      "page_no": 4,
+      "content": "资料来源:药品说明书。",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 11
+    },
+    {
+      "source_ref": "src187-1946b73195bc",
+      "source_chunk_id": "kbc_5f71e2633e39547e20d5059ff564fad47bd35481",
+      "page_no": 4,
+      "content": "说明:相比第二版,本指标分值比重有所降低。根据贮藏条件相应赋分,第4条细则“无需遮光/避光(1分)”为可选项,满足条件者得1分。",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 64
+    },
+    {
+      "source_ref": "src188-1946b73195bc",
+      "source_chunk_id": "kbc_efc1636e8350d870c53e12e6fd4c04aa9e3e8dc0",
+      "page_no": 4,
+      "content": "5.3.7 药品有效期(2 分) 评价目的:考察待遴选药品有效期,评价其稳定性及药品管理的便利性。",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 49
+    },
+    {
+      "source_ref": "src189-1946b73195bc",
+      "source_chunk_id": "kbc_b4f35db8a0d8c3e27dd5b3bd45d387e925aceb2d",
+      "page_no": 4,
+      "content": "资料来源:药品说明书。",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 11
+    },
+    {
+      "source_ref": "src190-1946b73195bc",
+      "source_chunk_id": "kbc_c565837829524481c559712a9126ee8415ca68d1",
+      "page_no": 5,
+      "content": "医药导报 2026 年 1 月第 45 卷第 1 期",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 26
+    },
+    {
+      "source_ref": "src191-1946b73195bc",
+      "source_chunk_id": "kbc_eb7ff3433c78135162b2e3be6898d222d89da220",
+      "page_no": 5,
+      "content": "说明: 按药品实际有效期对应层级赋分。",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 19
+    },
+    {
+      "source_ref": "src192-1946b73195bc",
+      "source_chunk_id": "kbc_a70d07c3f8004b0a8da97aa72c7f15676ae2b5e3",
+      "page_no": 5,
+      "content": "5.4 经济性(10 分) 经济性评价指对比待遴选药品与同通用名药品、主要适应证可替代药品的日均治疗费用、疗程费用及年治疗费用差异。",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 66
+    },
+    {
+      "source_ref": "src193-1946b73195bc",
+      "source_chunk_id": "kbc_16585e48c0cbac9e17639d8cd517fcf550d5e3a3",
+      "page_no": 5,
+      "content": "资料来源: 国家/省市药品集中采购平台、阳光采购平台。",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 27
+    },
+    {
+      "source_ref": "src194-1946b73195bc",
+      "source_chunk_id": "kbc_004a99c74cdbba04d37ba863e5889d065cdfe3b6",
+      "page_no": 5,
+      "content": "说明:本指标考察待遴选药物在2个不同范畴(同通用名药品、主要适应证可替代药品)与其他同类药品的日均治疗费用的差异,根据对应的计算公式,获得相应分数。同通用名药物评分细则下,若无相同通用名药品,该细则可赋满分;可替代药品应选择医疗机构内主要适应证可替代药品、同类/同作用机制药品或标准治疗方案。不同给药途径分类的药品,原则上不宜直接作为对照药品进行比较。对需要按疗程服用或用药频次不同的药品,通过计算日均治疗费用比较更为直观。",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 212
+    },
+    {
+      "source_ref": "src195-1946b73195bc",
+      "source_chunk_id": "kbc_2177ddde7bab624a9491c20753798651a571a3ba",
+      "page_no": 5,
+      "content": "5.5 其他属性(8 分) 其他属性评价指待遴选药品的国家政策属性(包括国家医保目录、国家基本药物目录的收录情况);是否为国家集中带量采购药品、原研药/参比制剂或是否通过一致性评价,生产企业状况以及全球使用情况。",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 106
+    },
+    {
+      "source_ref": "src196-1946b73195bc",
+      "source_chunk_id": "kbc_b8bf34aa6a68d6934143dc4fe02c1bc2910e7d84",
+      "page_no": 5,
+      "content": "5.5.1 国家医保(3 分) 评价目的:考察待遴选药品的国家医保目录收录情况及支付限制条件。",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 47
+    },
+    {
+      "source_ref": "src197-1946b73195bc",
+      "source_chunk_id": "kbc_c57b3343af88760f4a7d06f30131448ff9d0d8d4",
+      "page_no": 5,
+      "content": "说明:根据最新版《国家医保目录》,对待遴选药品是否纳入、纳入类别及支付限制条件赋分。",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 42
+    },
+    {
+      "source_ref": "src198-1946b73195bc",
+      "source_chunk_id": "kbc_bf3c3309b24a64b86e31a42b83f691163fd5f0c8",
+      "page_no": 5,
+      "content": "5.5.2 国家基本药物(1 分) 评价目的:考察待遴选",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 28
+    },
+    {
+      "source_ref": "src199-1946b73195bc",
+      "source_chunk_id": "kbc_d6d13c9591b807ccd49e48ec5ad5c1466a74b5f7",
+      "page_no": 5,
+      "content": "5",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 1
+    },
+    {
+      "source_ref": "src200-1946b73195bc",
+      "source_chunk_id": "kbc_e8130c7cb405da144c0092f7da674a91187d096c",
+      "page_no": 5,
+      "content": "药品是否为国家基本药物。",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 12
+    },
+    {
+      "source_ref": "src201-1946b73195bc",
+      "source_chunk_id": "kbc_34288d5e759ecd670f6a68d0e3c26a1de362684c",
+      "page_no": 5,
+      "content": "说明:相比第二版,本指标分值比重有所降低。根据最新版《国家基本药物目录》,对待遴选药品是否纳入及使用限制条件赋分。",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 57
+    },
+    {
+      "source_ref": "src202-1946b73195bc",
+      "source_chunk_id": "kbc_47745142645cf9dc618ce9a7bdb9098fa9641b7e",
+      "page_no": 5,
+      "content": "5.5.3 集中带量采购药品(1 分) 评价目的:考察待遴选药品是否为集中带量采购中标药品。",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 46
+    },
+    {
+      "source_ref": "src203-1946b73195bc",
+      "source_chunk_id": "kbc_bc4f463c0ce00bd52dee97f29bfadd7b0d53929d",
+      "page_no": 5,
+      "content": "说明:根据本地区现行各批次集中带量采购药品目录的收录情况赋分,进入该目录的药品往往具有价格优势,有一定政策倾斜。",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 56
+    },
+    {
+      "source_ref": "src204-1946b73195bc",
+      "source_chunk_id": "kbc_6d7a83fbe6a92cc58d835044835771acc9e3a564",
+      "page_no": 5,
+      "content": "5.5.4 原研/参比/一致性评价(1 分) 评价目的:考察待遴选药品是否为原研药品/参比制剂、通过一致性评价仿制药品或其他药品。",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 65
+    },
+    {
+      "source_ref": "src205-1946b73195bc",
+      "source_chunk_id": "kbc_efbe688cbc6111ff56d4e689d4a83fd4b9e0802f",
+      "page_no": 5,
+      "content": "说明:根据药品包装/说明书、中国上市药品目录集、国家药品监督管理局药品评审中心网站公示公告等资料赋分。",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 51
+    },
+    {
+      "source_ref": "src206-1946b73195bc",
+      "source_chunk_id": "kbc_151257757f44fa240921cc919e00b9a8dbec4298",
+      "page_no": 5,
+      "content": "5.5.5 生产企业状况(1 分) 评价目的:考察待遴选药品生产厂家排名,评价药品生产企业状况。",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 48
+    },
+    {
+      "source_ref": "src207-1946b73195bc",
+      "source_chunk_id": "kbc_05902b44c0f7fd61817c781ae5652c2ff6843ec0",
+      "page_no": 5,
+      "content": "说明:根据《制药经理人》发布的最新版世界销量前50制药企业或我国工业和信息化部最新发布的医药工业百强榜,根据排名顺序赋分。",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 61
+    },
+    {
+      "source_ref": "src208-1946b73195bc",
+      "source_chunk_id": "kbc_42761c1085d20bdbc3ee9d06293530a0ed05c08c",
+      "page_no": 5,
+      "content": "5.5.6 全球使用情况(1 分) 评价目的:考察待遴选药品的全球(以中国、美国、欧洲、日本为代表)的使用情况,评价药品应用范围。",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 65
+    },
+    {
+      "source_ref": "src209-1946b73195bc",
+      "source_chunk_id": "kbc_7c92a39c18176b58e7f975172e7b1e16a872704c",
+      "page_no": 5,
+      "content": "说明:根据各国/地区药品监督管理局或相关政府部门官方网站记录的药品审评审批、上市信息赋分。",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 45
+    },
+    {
+      "source_ref": "src210-1946b73195bc",
+      "source_chunk_id": "kbc_0e10a709b557b981a04a002c08f985a4e5f349ec",
+      "page_no": 5,
+      "content": "药品评价与遴选量化记录见表1。",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 15
+    },
+    {
+      "source_ref": "src211-1946b73195bc",
+      "source_chunk_id": "kbc_ddb88bf4bcbf3cd9297ff6dff60ab7919479a1c9",
+      "page_no": 5,
+      "content": "表题：表 1 医疗机构药品评价与遴选量化记录Tab.1 Quantitative record form for drug evaluation and selection in medical institutions",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 110
+    },
+    {
+      "source_ref": "src212-1946b73195bc",
+      "source_chunk_id": "kbc_f3c412cba8dcbd5aa11e8b420ae884cffa5562f9",
+      "page_no": 5,
+      "content": "表题：表 1 医疗机构药品评价与遴选量化记录Tab.1 Quantitative record form for drug evaluation and selection in medical institutions\n表格行：维度；指标；细则",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 123
+    },
+    {
+      "source_ref": "src213-1946b73195bc",
+      "source_chunk_id": "kbc_37f8918ea66e75bea571e05faa74b13987587c92",
+      "page_no": 5,
+      "content": "表题：表 1 医疗机构药品评价与遴选量化记录Tab.1 Quantitative record form for drug evaluation and selection in medical institutions\n表格行：维度: 有效性(28)；指标: 适应证(8)；细则: 疾病严重程度(3)(主题遴选)☐3 极高危,疾病可能随时危及患者生命☐2 高危,疾病进展可危及患者生命或造成永久损害☐1 低危,疾病可自愈或进展缓慢,对患者预期寿命影响较小VEN 分析(5)☐5 临床必需,首选(vital drugs)☐3 临床需要,次选(essential drugs)☐1 可选药品较多(nonessential drugs)",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 316
+    },
+    {
+      "source_ref": "src214-1946b73195bc",
+      "source_chunk_id": "kbc_1143be8806448aa38620e1413b0e701987e2a8f1",
+      "page_no": 5,
+      "content": "表题：表 1 医疗机构药品评价与遴选量化记录Tab.1 Quantitative record form for drug evaluation and selection in medical institutions\n表格行：指标: 指南推荐(10)；细则: ☐10 强推荐:诊疗规范、国家卫生行政部门发布共识/管理办法等、指南I级推荐(A级证据10,B级证据9,C级证据8,其他7)☐6 弱推荐(A级证据6,B级证据5,C级证据及其他4)☐3 专家共识推荐(国家级学会组织发布共识)；维度: 有效性(28)",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 256
+    },
+    {
+      "source_ref": "src215-1946b73195bc",
+      "source_chunk_id": "kbc_c6f29d9f68f1d5edd16e9b73bca9dafda1d5c348",
+      "page_no": 5,
+      "content": "表题：表 1 医疗机构药品评价与遴选量化记录Tab.1 Quantitative record form for drug evaluation and selection in medical institutions\n表格行：指标: 临床疗效(10)；细则: ☐5 以主要疗效指标评分☐3 以次要疗效指标评分☐2 能提供临床疗效数据；维度: 有效性(28)",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 180
+    },
+    {
+      "source_ref": "src216-1946b73195bc",
+      "source_chunk_id": "kbc_3ee9b29f6eeec6a0b2df4072f6e87c7b7dcbd5da",
+      "page_no": 6,
+      "content": "6",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 1
+    },
+    {
+      "source_ref": "src217-1946b73195bc",
+      "source_chunk_id": "kbc_4167e15842a4953eb87879e79fb7a661ef3bcbc3",
+      "page_no": 6,
+      "content": "Herald of Medicine Vol. 45 No. 1 January 2026",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 45
+    },
+    {
+      "source_ref": "src218-1946b73195bc",
+      "source_chunk_id": "kbc_3ce5cb715ddbac50002fc4c2bf367ff41e170a86",
+      "page_no": 6,
+      "content": "表题：续表 1 医疗机构药品评价与遴选量化记录Tab.1 Quantitative record form for drug evaluation and selection in medical institutions",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 111
+    },
+    {
+      "source_ref": "src219-1946b73195bc",
+      "source_chunk_id": "kbc_f77157a1de366c0f5e11651384f31db93e1bb9e4",
+      "page_no": 6,
+      "content": "表题：续表 1 医疗机构药品评价与遴选量化记录Tab.1 Quantitative record form for drug evaluation and selection in medical institutions\n表格行：维度；指标；细则",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 124
+    },
+    {
+      "source_ref": "src220-1946b73195bc",
+      "source_chunk_id": "kbc_2984ef7c7fefb5e0bc7ebb7e91c54fb68cbcb8f4",
+      "page_no": 6,
+      "content": "表题：续表 1 医疗机构药品评价与遴选量化记录Tab.1 Quantitative record form for drug evaluation and selection in medical institutions\n表格行：维度: 安全性(27)；指标: 不良反应(9)；细则: 中度不良反应(4)",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 153
+    },
+    {
+      "source_ref": "src221-1946b73195bc",
+      "source_chunk_id": "kbc_1c14e064ea6924108efd038e264d7f3cf184514b",
+      "page_no": 6,
+      "content": "表题：续表 1 医疗机构药品评价与遴选量化记录Tab.1 Quantitative record form for drug evaluation and selection in medical institutions\n表格行：细则: ☐4发生率<0.1%；维度: 安全性(27)；指标: 不良反应(9)",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 154
+    },
+    {
+      "source_ref": "src222-1946b73195bc",
+      "source_chunk_id": "kbc_150e70625373e3fb6cd4adc6c24b215ebb9a58f9",
+      "page_no": 6,
+      "content": "表题：续表 1 医疗机构药品评价与遴选量化记录Tab.1 Quantitative record form for drug evaluation and selection in medical institutions\n表格行：细则: ☐3发生率≥0.1%~<1%；维度: 安全性(27)；指标: 不良反应(9)",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 158
+    },
+    {
+      "source_ref": "src223-1946b73195bc",
+      "source_chunk_id": "kbc_37ec5e3a20780b3252300ab5724b8f2d2484ea05",
+      "page_no": 6,
+      "content": "表题：续表 1 医疗机构药品评价与遴选量化记录Tab.1 Quantitative record form for drug evaluation and selection in medical institutions\n表格行：细则: ☐2发生率≥1%~<10%；维度: 安全性(27)；指标: 不良反应(9)",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 157
+    },
+    {
+      "source_ref": "src224-1946b73195bc",
+      "source_chunk_id": "kbc_f7aeb1cb0a42b089573b56daf1b1fae5b4f31bf1",
+      "page_no": 6,
+      "content": "表题：续表 1 医疗机构药品评价与遴选量化记录Tab.1 Quantitative record form for drug evaluation and selection in medical institutions\n表格行：细则: ☐1发生率≥10%；维度: 安全性(27)；指标: 不良反应(9)",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 153
+    },
+    {
+      "source_ref": "src225-1946b73195bc",
+      "source_chunk_id": "kbc_8affedff9fc931b8bc52cf2df883d76979076afb",
+      "page_no": 6,
+      "content": "表题：续表 1 医疗机构药品评价与遴选量化记录Tab.1 Quantitative record form for drug evaluation and selection in medical institutions\n表格行：细则: ☐0不能提供不良反应/发生率数据；维度: 安全性(27)；指标: 不良反应(9)",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 160
+    },
+    {
+      "source_ref": "src226-1946b73195bc",
+      "source_chunk_id": "kbc_a8e4eca1f419ed4b0ccc6e0b766787ee02f8b147",
+      "page_no": 6,
+      "content": "表题：续表 1 医疗机构药品评价与遴选量化记录Tab.1 Quantitative record form for drug evaluation and selection in medical institutions\n表格行：细则: 重度不良反应(5)；维度: 安全性(27)；指标: 不良反应(9)",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 153
+    },
+    {
+      "source_ref": "src227-1946b73195bc",
+      "source_chunk_id": "kbc_aa884a4629772ebe2d68b4d225e00eb2df7457b1",
+      "page_no": 6,
+      "content": "表题：续表 1 医疗机构药品评价与遴选量化记录Tab.1 Quantitative record form for drug evaluation and selection in medical institutions\n表格行：细则: ☐5发生率<0.01%；维度: 安全性(27)；指标: 不良反应(9)",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 155
+    },
+    {
+      "source_ref": "src228-1946b73195bc",
+      "source_chunk_id": "kbc_1d257907730ceb3acc2e4923f27027643a4380f8",
+      "page_no": 6,
+      "content": "表题：续表 1 医疗机构药品评价与遴选量化记录Tab.1 Quantitative record form for drug evaluation and selection in medical institutions\n表格行：细则: ☐4发生率≥0.01%~<0.1%；维度: 安全性(27)；指标: 不良反应(9)",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 161
+    },
+    {
+      "source_ref": "src229-1946b73195bc",
+      "source_chunk_id": "kbc_2553ddda1dfafebe534c634758676d5446b720c6",
+      "page_no": 6,
+      "content": "表题：续表 1 医疗机构药品评价与遴选量化记录Tab.1 Quantitative record form for drug evaluation and selection in medical institutions\n表格行：细则: ☐3发生率≥0.1%~<1%；维度: 安全性(27)；指标: 不良反应(9)",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 158
+    },
+    {
+      "source_ref": "src230-1946b73195bc",
+      "source_chunk_id": "kbc_b00aa3e089e271c3cbbd4bfaa5f4a61cbd4d2f54",
+      "page_no": 6,
+      "content": "表题：续表 1 医疗机构药品评价与遴选量化记录Tab.1 Quantitative record form for drug evaluation and selection in medical institutions\n表格行：细则: ☐2发生率≥1%~<10%；维度: 安全性(27)；指标: 不良反应(9)",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 157
+    },
+    {
+      "source_ref": "src231-1946b73195bc",
+      "source_chunk_id": "kbc_930ab731a20f6d628164ec18502a7a120cffd965",
+      "page_no": 6,
+      "content": "表题：续表 1 医疗机构药品评价与遴选量化记录Tab.1 Quantitative record form for drug evaluation and selection in medical institutions\n表格行：细则: ☐1发生率≥10%；维度: 安全性(27)；指标: 不良反应(9)",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 153
+    },
+    {
+      "source_ref": "src232-1946b73195bc",
+      "source_chunk_id": "kbc_debd8a2fa9386b2abc6fa6eb933d559ce0ab13d8",
+      "page_no": 6,
+      "content": "表题：续表 1 医疗机构药品评价与遴选量化记录Tab.1 Quantitative record form for drug evaluation and selection in medical institutions\n表格行：细则: ☐0不能提供不良反应/发生率数据；维度: 安全性(27)；指标: 不良反应(9)",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 160
+    },
+    {
+      "source_ref": "src233-1946b73195bc",
+      "source_chunk_id": "kbc_46a11456ca3ec10fdd09c3415f4f651043e0b81e",
+      "page_no": 6,
+      "content": "表题：续表 1 医疗机构药品评价与遴选量化记录Tab.1 Quantitative record form for drug evaluation and selection in medical institutions\n表格行：指标: 特殊人群(13)；细则: ☐2儿童可用(均可用2,1岁以上可用1.5,6岁以上可用1.0,12岁以上可用0.5)；维度: 安全性(27)",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 188
+    },
+    {
+      "source_ref": "src234-1946b73195bc",
+      "source_chunk_id": "kbc_e1c402abaee2cec5ca37070ec26583721132dd9b",
+      "page_no": 6,
+      "content": "表题：续表 1 医疗机构药品评价与遴选量化记录Tab.1 Quantitative record form for drug evaluation and selection in medical institutions\n表格行：细则: ☐1老人可用(可用1,慎用0.5)；维度: 安全性(27)；指标: 特殊人群(13)",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 162
+    },
+    {
+      "source_ref": "src235-1946b73195bc",
+      "source_chunk_id": "kbc_ee38d098bc2667375e2ff0f2354e181f3fbafa45",
+      "page_no": 6,
+      "content": "表题：续表 1 医疗机构药品评价与遴选量化记录Tab.1 Quantitative record form for drug evaluation and selection in medical institutions\n表格行：细则: ☐1妊娠期妇女可用(妊娠早期可用1,妊娠中期可用0.8,妊娠晚期可用0.5)；维度: 安全性(27)；指标: 特殊人群(13)",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 183
+    },
+    {
+      "source_ref": "src236-1946b73195bc",
+      "source_chunk_id": "kbc_6f3c67f69ad61e44449a912a931f2b77ba50f7d0",
+      "page_no": 6,
+      "content": "表题：续表 1 医疗机构药品评价与遴选量化记录Tab.1 Quantitative record form for drug evaluation and selection in medical institutions\n表格行：细则: ☐1哺乳期妇女可用(可用1,慎用0.5)；维度: 安全性(27)；指标: 特殊人群(13)",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 165
+    },
+    {
+      "source_ref": "src237-1946b73195bc",
+      "source_chunk_id": "kbc_52dacc73db337596d5f64a3be391548930dad7f3",
+      "page_no": 6,
+      "content": "表题：续表 1 医疗机构药品评价与遴选量化记录Tab.1 Quantitative record form for drug evaluation and selection in medical institutions\n表格行：细则: ☐4肝功能异常可用(重度异常可用4,中度异常可用3,轻度异常可用2)；维度: 安全性(27)；指标: 特殊人群(13)",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 179
+    },
+    {
+      "source_ref": "src238-1946b73195bc",
+      "source_chunk_id": "kbc_5a6254f38290d10f7828733a786699df0d99e0e3",
+      "page_no": 6,
+      "content": "表题：续表 1 医疗机构药品评价与遴选量化记录Tab.1 Quantitative record form for drug evaluation and selection in medical institutions\n表格行：细则: ☐4肾功能异常可用(重度异常可用4,中度异常可用3,轻度异常可用2)；维度: 安全性(27)；指标: 特殊人群(13)",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 179
+    },
+    {
+      "source_ref": "src239-1946b73195bc",
+      "source_chunk_id": "kbc_d5c46bce7d744b7b93d0670317d36ee0cee018dd",
+      "page_no": 6,
+      "content": "表题：续表 1 医疗机构药品评价与遴选量化记录Tab.1 Quantitative record form for drug evaluation and selection in medical institutions\n表格行：指标: 药物相互作用(3)；细则: ☐3无需调整用药剂量；维度: 安全性(27)",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 156
+    },
+    {
+      "source_ref": "src240-1946b73195bc",
+      "source_chunk_id": "kbc_f93cd75616f95bce93ee780aae7bee0cab129d28",
+      "page_no": 6,
+      "content": "表题：续表 1 医疗机构药品评价与遴选量化记录Tab.1 Quantitative record form for drug evaluation and selection in medical institutions\n表格行：细则: ☐2需要调整用药剂量；维度: 安全性(27)；指标: 药物相互作用(3)",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 156
+    },
+    {
+      "source_ref": "src241-1946b73195bc",
+      "source_chunk_id": "kbc_9d902a87c1f9a4173eb5fb2dd198c1511f70051a",
+      "page_no": 6,
+      "content": "表题：续表 1 医疗机构药品评价与遴选量化记录Tab.1 Quantitative record form for drug evaluation and selection in medical institutions\n表格行：细则: ☐1禁止在同一时段使用；维度: 安全性(27)；指标: 药物相互作用(3)",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 157
+    },
+    {
+      "source_ref": "src242-1946b73195bc",
+      "source_chunk_id": "kbc_b237e78b447551b19bdaa9777720b5c5b7b62394",
+      "page_no": 6,
+      "content": "表题：续表 1 医疗机构药品评价与遴选量化记录Tab.1 Quantitative record form for drug evaluation and selection in medical institutions\n表格行：指标: 其他(2)；细则: ☐1无致畸性、无生殖毒性、无致癌性；维度: 安全性(27)",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 159
+    },
+    {
+      "source_ref": "src243-1946b73195bc",
+      "source_chunk_id": "kbc_c3a5b94c11443d37eea93af0787a5e280473756d",
+      "page_no": 6,
+      "content": "表题：续表 1 医疗机构药品评价与遴选量化记录Tab.1 Quantitative record form for drug evaluation and selection in medical institutions\n表格行：细则: ☐1无特殊用药警示；维度: 安全性(27)；指标: 其他(2)",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 151
+    },
+    {
+      "source_ref": "src244-1946b73195bc",
+      "source_chunk_id": "kbc_070044647cbae7ebd75ebe6c102fe4ba86116886",
+      "page_no": 6,
+      "content": "表题：续表 1 医疗机构药品评价与遴选量化记录Tab.1 Quantitative record form for drug evaluation and selection in medical institutions\n表格行：维度: 药学特性(27)；指标: 药理作用(5)；细则: ☐5作用机制明确,作用机制或作用靶点有创新性",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 167
+    },
+    {
+      "source_ref": "src245-1946b73195bc",
+      "source_chunk_id": "kbc_f78bfc471de9cd220a91ae482952b1bbfe7f74fc",
+      "page_no": 6,
+      "content": "表题：续表 1 医疗机构药品评价与遴选量化记录Tab.1 Quantitative record form for drug evaluation and selection in medical institutions\n表格行：细则: ☐3作用机制明确；维度: 药学特性(27)；指标: 药理作用(5)",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 153
+    },
+    {
+      "source_ref": "src246-1946b73195bc",
+      "source_chunk_id": "kbc_8cc092a38953c1ba3b2f6c8065e23d5cfb43738d",
+      "page_no": 6,
+      "content": "表题：续表 1 医疗机构药品评价与遴选量化记录Tab.1 Quantitative record form for drug evaluation and selection in medical institutions\n表格行：细则: ☐1作用机制不明确；维度: 药学特性(27)；指标: 药理作用(5)",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 154
+    },
+    {
+      "source_ref": "src247-1946b73195bc",
+      "source_chunk_id": "kbc_c251abf4f085012281cad506ccc127a203d19cb7",
+      "page_no": 6,
+      "content": "表题：续表 1 医疗机构药品评价与遴选量化记录Tab.1 Quantitative record form for drug evaluation and selection in medical institutions\n表格行：指标: 化学药品(含生物制品)体内过程(5)；细则: ☐5体内过程明确,药动学参数完整；维度: 药学特性(27)",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 172
+    },
+    {
+      "source_ref": "src248-1946b73195bc",
+      "source_chunk_id": "kbc_0cc2e6611ab714e596a9166dbfddce51f3f490af",
+      "page_no": 6,
+      "content": "表题：续表 1 医疗机构药品评价与遴选量化记录Tab.1 Quantitative record form for drug evaluation and selection in medical institutions\n表格行：细则: ☐3体内过程明确,药动学参数不完整；维度: 药学特性(27)；指标: 化学药品(含生物制品)体内过程(5)",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 173
+    },
+    {
+      "source_ref": "src249-1946b73195bc",
+      "source_chunk_id": "kbc_4512162130a1f4733494429f0d28fe0f3cfbe16f",
+      "page_no": 6,
+      "content": "表题：续表 1 医疗机构药品评价与遴选量化记录Tab.1 Quantitative record form for drug evaluation and selection in medical institutions\n表格行：细则: ☐1体内过程尚不明确,或无药动学相关研究；维度: 药学特性(27)；指标: 化学药品(含生物制品)体内过程(5)",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 176
+    },
+    {
+      "source_ref": "src250-1946b73195bc",
+      "source_chunk_id": "kbc_89a51184cd6dffca354ab37429967cdd833bc554",
+      "page_no": 6,
+      "content": "表题：续表 1 医疗机构药品评价与遴选量化记录Tab.1 Quantitative record form for drug evaluation and selection in medical institutions\n表格行：指标: 中成药三结合注册审评证据体系(5)；细则: ☐2临床试验；维度: 药学特性(27)",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 161
+    },
+    {
+      "source_ref": "src251-1946b73195bc",
+      "source_chunk_id": "kbc_d374cffefd7765ca575255c236e497ce93b0a938",
+      "page_no": 6,
+      "content": "表题：续表 1 医疗机构药品评价与遴选量化记录Tab.1 Quantitative record form for drug evaluation and selection in medical institutions\n表格行：细则: ☐2人用经验；维度: 药学特性(27)；指标: 中成药三结合注册审评证据体系(5)",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 161
+    },
+    {
+      "source_ref": "src252-1946b73195bc",
+      "source_chunk_id": "kbc_f2e507b9afb438e1eef7cfb42ea6827289b7ad62",
+      "page_no": 6,
+      "content": "表题：续表 1 医疗机构药品评价与遴选量化记录Tab.1 Quantitative record form for drug evaluation and selection in medical institutions\n表格行：细则: ☐1中医药理论；维度: 药学特性(27)；指标: 中成药三结合注册审评证据体系(5)",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 162
+    },
+    {
+      "source_ref": "src253-1946b73195bc",
+      "source_chunk_id": "kbc_62d9800ec8e33673ab6a24de5a0861a82dbc2812",
+      "page_no": 6,
+      "content": "表题：续表 1 医疗机构药品评价与遴选量化记录Tab.1 Quantitative record form for drug evaluation and selection in medical institutions\n表格行：指标: 药剂学与使用方法(非静脉药物)(12)；细则: ☐1主要成分与辅料(均明确1,一项明确0.5)；维度: 药学特性(27)",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 180
+    },
+    {
+      "source_ref": "src254-1946b73195bc",
+      "source_chunk_id": "kbc_5924818de5f0444c4e9faa9fcfb406fe116c46da",
+      "page_no": 6,
+      "content": "表题：续表 1 医疗机构药品评价与遴选量化记录Tab.1 Quantitative record form for drug evaluation and selection in medical institutions\n表格行：细则: ☐1规格与包装(均适宜临床应用/剂量调整1,一项适宜0.5)；维度: 药学特性(27)；指标: 药剂学与使用方法(非静脉药物)(12)",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 187
+    },
+    {
+      "source_ref": "src255-1946b73195bc",
+      "source_chunk_id": "kbc_6e72180d7e2ed53a2ea49a2c1d0d5d546762e276",
+      "page_no": 6,
+      "content": "表题：续表 1 医疗机构药品评价与遴选量化记录Tab.1 Quantitative record form for drug evaluation and selection in medical institutions\n表格行：细则: ☐1剂型(口服/吸入/外用制剂1,皮下/肌内注射剂0.5)；维度: 药学特性(27)；指标: 药剂学与使用方法(非静脉药物)(12)",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 186
+    },
+    {
+      "source_ref": "src256-1946b73195bc",
+      "source_chunk_id": "kbc_bd8b4ce2f6a18beba3d74d01af0fc92739a68523",
+      "page_no": 6,
+      "content": "表题：续表 1 医疗机构药品评价与遴选量化记录Tab.1 Quantitative record form for drug evaluation and selection in medical institutions\n表格行：细则: ☐2给药剂量(固定剂量2,使用过程中需调整用药剂量1.5,根据体质量或体表面积计算用药剂量1)；维度: 药学特性(27)；指标: 药剂学与使用方法(非静脉药物)(12)",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 204
+    },
+    {
+      "source_ref": "src257-1946b73195bc",
+      "source_chunk_id": "kbc_1eb071f75a9563a86044d8d26694ee63473660aa",
+      "page_no": 6,
+      "content": "表题：续表 1 医疗机构药品评价与遴选量化记录Tab.1 Quantitative record form for drug evaluation and selection in medical institutions\n表格行：细则: ☐2给药频次(每4周及以上1次2,每1~4周1次1.8,每1d~1周1次1.5,每天2次1,每天≥3次0.5)；维度: 药学特性(27)；指标: 药剂学与使用方法(非静脉药物)(12)",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 212
+    },
+    {
+      "source_ref": "src258-1946b73195bc",
+      "source_chunk_id": "kbc_282bd5c536af56bdfc661a6a59d8778716b6f537",
+      "page_no": 6,
+      "content": "表题：续表 1 医疗机构药品评价与遴选量化记录Tab.1 Quantitative record form for drug evaluation and selection in medical institutions\n表格行：细则: ☐2给药时间(无需按特定时间给药2,需按特定时间给药1)；维度: 药学特性(27)；指标: 药剂学与使用方法(非静脉药物)(12)",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 185
+    },
+    {
+      "source_ref": "src259-1946b73195bc",
+      "source_chunk_id": "kbc_48cacf581554eca574cefd3aad0388e20d8796a4",
+      "page_no": 6,
+      "content": "表题：续表 1 医疗机构药品评价与遴选量化记录Tab.1 Quantitative record form for drug evaluation and selection in medical institutions\n表格行：细则: ☐3使用方便(无需辅助、可自行给药3,无需辅助、在他人帮助或训练后自行给药2,医务人员给药1)；维度: 药学特性(27)；指标: 药剂学与使用方法(非静脉药物)(12)",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 204
+    },
+    {
+      "source_ref": "src260-1946b73195bc",
+      "source_chunk_id": "kbc_0f67799bf26fcb92bd4a1e3448055df752b71edc",
+      "page_no": 6,
+      "content": "表题：续表 1 医疗机构药品评价与遴选量化记录Tab.1 Quantitative record form for drug evaluation and selection in medical institutions\n表格行：指标: 药剂学与使用方法(静脉药物)(12)；细则: ☐1主要成分与辅料(均明确1,一项明确0.5)；维度: 药学特性(27)",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 179
+    },
+    {
+      "source_ref": "src261-1946b73195bc",
+      "source_chunk_id": "kbc_dbd2bd9c01c6d036d10cf0d762ac8c01c5b6ef93",
+      "page_no": 6,
+      "content": "表题：续表 1 医疗机构药品评价与遴选量化记录Tab.1 Quantitative record form for drug evaluation and selection in medical institutions\n表格行：细则: ☐1规格与包装(均适宜临床应用/剂量调整1,一项适宜0.5)；维度: 药学特性(27)；指标: 药剂学与使用方法(静脉药物)(12)",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 186
+    },
+    {
+      "source_ref": "src262-1946b73195bc",
+      "source_chunk_id": "kbc_5735561f9ac1814723b66b37def38dbc50f5629c",
+      "page_no": 6,
+      "content": "表题：续表 1 医疗机构药品评价与遴选量化记录Tab.1 Quantitative record form for drug evaluation and selection in medical institutions\n表格行：细则: ☐1剂型(具有创新性、有增效减毒作用的注射剂型1,普通注射剂0.5)；维度: 药学特性(27)；指标: 药剂学与使用方法(静脉药物)(12)",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 190
+    },
+    {
+      "source_ref": "src263-1946b73195bc",
+      "source_chunk_id": "kbc_7db6e5fb0ea22b8bc824d7e78ef969a1b28e7e54",
+      "page_no": 6,
+      "content": "表题：续表 1 医疗机构药品评价与遴选量化记录Tab.1 Quantitative record form for drug evaluation and selection in medical institutions\n表格行：细则: ☐1给药剂量(固定剂量1,使用过程中需调整用药剂量0.8,根据体质量或体表面积计算用药剂量0.5)；维度: 药学特性(27)；指标: 药剂学与使用方法(静脉药物)(12)",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 205
+    },
+    {
+      "source_ref": "src264-1946b73195bc",
+      "source_chunk_id": "kbc_135a6fcfe6e50c08b990f8d2cf3598613cf4d8d5",
+      "page_no": 6,
+      "content": "表题：续表 1 医疗机构药品评价与遴选量化记录Tab.1 Quantitative record form for drug evaluation and selection in medical institutions\n表格行：细则: ☐2给药频次(每4周及以上1次2,每1~4周1次1.8,每1d~1周1次1.5,每天2次1,每天≥3次0.5)；维度: 药学特性(27)；指标: 药剂学与使用方法(静脉药物)(12)",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 211
+    },
+    {
+      "source_ref": "src265-1946b73195bc",
+      "source_chunk_id": "kbc_38539360f79dcc5f4c08103ee6d1bf54afa57833",
+      "page_no": 7,
+      "content": "医药导报 2026 年 1 月第 45 卷第 1 期",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 26
+    },
+    {
+      "source_ref": "src266-1946b73195bc",
+      "source_chunk_id": "kbc_8f7cd482dd71919ae5c4d515d7126fa84a7f79c8",
+      "page_no": 7,
+      "content": "6 说明",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 4
+    },
+    {
+      "source_ref": "src267-1946b73195bc",
+      "source_chunk_id": "kbc_ed8c1d563adc5b9cac1f8e72155296f917d880b4",
+      "page_no": 7,
+      "content": "表题：续表 1 医疗机构药品评价与遴选量化记录Tab.1 Quantitative record form for drug evaluation and selection in medical institutions\n表格行：细则: □0.5溶媒(无需选择特定溶媒0.5,需选择特定溶媒0)",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 148
+    },
+    {
+      "source_ref": "src268-1946b73195bc",
+      "source_chunk_id": "kbc_735f23bffb345c5b6edd3e9854ac5c16196a00a5",
+      "page_no": 7,
+      "content": "表题：续表 1 医疗机构药品评价与遴选量化记录Tab.1 Quantitative record form for drug evaluation and selection in medical institutions\n表格行：细则: □0.5溶解方法(无需特殊处理可直接配制0.5,需仪器辅助溶解0)",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 153
+    },
+    {
+      "source_ref": "src269-1946b73195bc",
+      "source_chunk_id": "kbc_e937415d0be3a912f42c53bc491a8d4bd95f1e9e",
+      "page_no": 7,
+      "content": "表题：续表 1 医疗机构药品评价与遴选量化记录Tab.1 Quantitative record form for drug evaluation and selection in medical institutions\n表格行：细则: □1成品输液稳定性(说明书标注稳定性时间1,未标注0)",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 147
+    },
+    {
+      "source_ref": "src270-1946b73195bc",
+      "source_chunk_id": "kbc_176a51d2d1d1caddfc20749dec68318cc619a664",
+      "page_no": 7,
+      "content": "表题：续表 1 医疗机构药品评价与遴选量化记录Tab.1 Quantitative record form for drug evaluation and selection in medical institutions\n表格行：细则: □1使用前预处理(无需预处理1,需预处理0)",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 142
+    },
+    {
+      "source_ref": "src271-1946b73195bc",
+      "source_chunk_id": "kbc_2c71fb3f442a803643fffeeb3fdb46d12ba792a0",
+      "page_no": 7,
+      "content": "表题：续表 1 医疗机构药品评价与遴选量化记录Tab.1 Quantitative record form for drug evaluation and selection in medical institutions\n表格行：细则: □1特殊输液器(无需特殊输液器1,需使用特殊输液器0)",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 147
+    },
+    {
+      "source_ref": "src272-1946b73195bc",
+      "source_chunk_id": "kbc_080cd9ef6e787f94b6b64917da09186006c1e78e",
+      "page_no": 7,
+      "content": "表题：续表 1 医疗机构药品评价与遴选量化记录Tab.1 Quantitative record form for drug evaluation and selection in medical institutions\n表格行：细则: □1避光输注(无需避光输注1,需避光输注0.5)",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 144
+    },
+    {
+      "source_ref": "src273-1946b73195bc",
+      "source_chunk_id": "kbc_e3c9e465e4769cd41cecf92583f0af3ece507948",
+      "page_no": 7,
+      "content": "表题：续表 1 医疗机构药品评价与遴选量化记录Tab.1 Quantitative record form for drug evaluation and selection in medical institutions\n表格行：细则: □1给药速度(有明确的给药速度/浓度1,无明确的给药速度/浓度0)",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 153
+    },
+    {
+      "source_ref": "src274-1946b73195bc",
+      "source_chunk_id": "kbc_f942b2a4b6677fc8a88e68f990dbbae6cf08af93",
+      "page_no": 7,
+      "content": "表题：续表 1 医疗机构药品评价与遴选量化记录Tab.1 Quantitative record form for drug evaluation and selection in medical institutions\n表格行：指标: 贮藏条件(3)；细则: □2常温贮藏",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 138
+    },
+    {
+      "source_ref": "src275-1946b73195bc",
+      "source_chunk_id": "kbc_6d377af433cd13428dcc7b6de189213fda5fadba",
+      "page_no": 7,
+      "content": "表题：续表 1 医疗机构药品评价与遴选量化记录Tab.1 Quantitative record form for drug evaluation and selection in medical institutions\n表格行：细则: □1.5阴凉贮藏；指标: 贮藏条件(3)",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 140
+    },
+    {
+      "source_ref": "src276-1946b73195bc",
+      "source_chunk_id": "kbc_ec69bdf64f8b18b21cf45c8fd4b830dfd29f24f8",
+      "page_no": 7,
+      "content": "表题：续表 1 医疗机构药品评价与遴选量化记录Tab.1 Quantitative record form for drug evaluation and selection in medical institutions\n表格行：细则: □1冷藏/冷冻贮藏；指标: 贮藏条件(3)",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 141
+    },
+    {
+      "source_ref": "src277-1946b73195bc",
+      "source_chunk_id": "kbc_4267c8a0954a10677823c0071be32932c2e6c987",
+      "page_no": 7,
+      "content": "表题：续表 1 医疗机构药品评价与遴选量化记录Tab.1 Quantitative record form for drug evaluation and selection in medical institutions\n表格行：细则: □1无需遮光/避光；指标: 贮藏条件(3)",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 141
+    },
+    {
+      "source_ref": "src278-1946b73195bc",
+      "source_chunk_id": "kbc_6ead73d9ba9676c7d11e7e5137cfb6eb19b8d8ff",
+      "page_no": 7,
+      "content": "表题：续表 1 医疗机构药品评价与遴选量化记录Tab.1 Quantitative record form for drug evaluation and selection in medical institutions\n表格行：指标: 药品有效期(2)；细则: □2≥36个月",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 140
+    },
+    {
+      "source_ref": "src279-1946b73195bc",
+      "source_chunk_id": "kbc_3b677fdb1e212ff186cd3414a8b14bff70cc3e0a",
+      "page_no": 7,
+      "content": "表题：续表 1 医疗机构药品评价与遴选量化记录Tab.1 Quantitative record form for drug evaluation and selection in medical institutions\n表格行：细则: □1.5≥24~<36个月；指标: 药品有效期(2)",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 146
+    },
+    {
+      "source_ref": "src280-1946b73195bc",
+      "source_chunk_id": "kbc_c9077c521576d79d205c0463bd406d8a2ad4c468",
+      "page_no": 7,
+      "content": "表题：续表 1 医疗机构药品评价与遴选量化记录Tab.1 Quantitative record form for drug evaluation and selection in medical institutions\n表格行：细则: □1≥12~<24个月；指标: 药品有效期(2)",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 144
+    },
+    {
+      "source_ref": "src281-1946b73195bc",
+      "source_chunk_id": "kbc_401404dcc6699a9ec161417b9f543df54d7aa48e",
+      "page_no": 7,
+      "content": "表题：续表 1 医疗机构药品评价与遴选量化记录Tab.1 Quantitative record form for drug evaluation and selection in medical institutions\n表格行：细则: □0.5<12个月；指标: 药品有效期(2)",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 142
+    },
+    {
+      "source_ref": "src282-1946b73195bc",
+      "source_chunk_id": "kbc_7fc63f483cdee790dce5a466c0f3f64799034315",
+      "page_no": 7,
+      "content": "表题：续表 1 医疗机构药品评价与遴选量化记录Tab.1 Quantitative record form for drug evaluation and selection in medical institutions\n表格行：维度: 经济性(10)；指标: 同通用名药品(3)；细则: □3评价方法:日均/疗程/年治疗费用最低的药品为3分,评价药品评分=最低治疗费用/评价药品治疗费用×3。",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 198
+    },
+    {
+      "source_ref": "src283-1946b73195bc",
+      "source_chunk_id": "kbc_5f7a649ce8e04fc20aade4712f2a052d4d7ace35",
+      "page_no": 7,
+      "content": "表题：续表 1 医疗机构药品评价与遴选量化记录Tab.1 Quantitative record form for drug evaluation and selection in medical institutions\n表格行：指标: 主要适应证可替代药品(7)；细则: □7评价方法:日均/疗程/年治疗费用最低的药品为7分,评价药品评分=最低治疗费用/评价药品治疗费用×7。；维度: 经济性(10)",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 202
+    },
+    {
+      "source_ref": "src284-1946b73195bc",
+      "source_chunk_id": "kbc_0dd0a9acc9ceba8a9db85f3040b0216cafcb4507",
+      "page_no": 7,
+      "content": "表题：续表 1 医疗机构药品评价与遴选量化记录Tab.1 Quantitative record form for drug evaluation and selection in medical institutions\n表格行：维度: 其他属性(8)；指标: 国家医保(3)；细则: □3国家医保甲类,没有支付限制条件",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 161
+    },
+    {
+      "source_ref": "src285-1946b73195bc",
+      "source_chunk_id": "kbc_192e9b1e2402eb0d172c07e91d6a0bf413e9f773",
+      "page_no": 7,
+      "content": "表题：续表 1 医疗机构药品评价与遴选量化记录Tab.1 Quantitative record form for drug evaluation and selection in medical institutions\n表格行：细则: □2.5国家医保甲类,有支付限制条件；维度: 其他属性(8)；指标: 国家医保(3)",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 162
+    },
+    {
+      "source_ref": "src286-1946b73195bc",
+      "source_chunk_id": "kbc_52ae2d06ad1ac112e916934bbf6211692ab53233",
+      "page_no": 7,
+      "content": "表题：续表 1 医疗机构药品评价与遴选量化记录Tab.1 Quantitative record form for drug evaluation and selection in medical institutions\n表格行：细则: □2国家医保乙类,没有支付限制条件；维度: 其他属性(8)；指标: 国家医保(3)",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 161
+    },
+    {
+      "source_ref": "src287-1946b73195bc",
+      "source_chunk_id": "kbc_b7c531968fe6ffe8281bdf8db115133132e600a2",
+      "page_no": 7,
+      "content": "表题：续表 1 医疗机构药品评价与遴选量化记录Tab.1 Quantitative record form for drug evaluation and selection in medical institutions\n表格行：细则: □2.5国家医保乙类,有支付限制条件；维度: 其他属性(8)；指标: 国家医保(3)",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 162
+    },
+    {
+      "source_ref": "src288-1946b73195bc",
+      "source_chunk_id": "kbc_cc144e9910d143f61dee316d7ade6974a816679d",
+      "page_no": 7,
+      "content": "表题：续表 1 医疗机构药品评价与遴选量化记录Tab.1 Quantitative record form for drug evaluation and selection in medical institutions\n表格行：细则: □1商业健康保险创新药目录药品；维度: 其他属性(8)；指标: 国家医保(3)",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 159
+    },
+    {
+      "source_ref": "src289-1946b73195bc",
+      "source_chunk_id": "kbc_86a106266e327e09deca9de72b8800ab2ba2b9ee",
+      "page_no": 7,
+      "content": "表题：续表 1 医疗机构药品评价与遴选量化记录Tab.1 Quantitative record form for drug evaluation and selection in medical institutions\n表格行：指标: 国家基本药物(1)；细则: □1国家基本药物,没有△要求；维度: 其他属性(8)",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 160
+    },
+    {
+      "source_ref": "src290-1946b73195bc",
+      "source_chunk_id": "kbc_f89674b026b8f6654ae0a42a6490ddaa2312e3c7",
+      "page_no": 7,
+      "content": "表题：续表 1 医疗机构药品评价与遴选量化记录Tab.1 Quantitative record form for drug evaluation and selection in medical institutions\n表格行：细则: □0.5国家基本药物,有△要求；维度: 其他属性(8)；指标: 国家基本药物(1)",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 161
+    },
+    {
+      "source_ref": "src291-1946b73195bc",
+      "source_chunk_id": "kbc_a2e27b11f288b150eb0e34dd9c30310a7273d5c8",
+      "page_no": 7,
+      "content": "表题：续表 1 医疗机构药品评价与遴选量化记录Tab.1 Quantitative record form for drug evaluation and selection in medical institutions\n表格行：指标: 集中带量采购药品(1)；细则: □1集中带量采购中选药品；维度: 其他属性(8)",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 160
+    },
+    {
+      "source_ref": "src292-1946b73195bc",
+      "source_chunk_id": "kbc_8f5c974928366110d0483800be47c0e5f65f5e0d",
+      "page_no": 7,
+      "content": "表题：续表 1 医疗机构药品评价与遴选量化记录Tab.1 Quantitative record form for drug evaluation and selection in medical institutions\n表格行：指标: 原研/参比/一致性评价(1)；细则: □1原研药品/参比药品；维度: 其他属性(8)",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 162
+    },
+    {
+      "source_ref": "src293-1946b73195bc",
+      "source_chunk_id": "kbc_ebab9d30ef12e28a7929e26a29b69d15db5341e2",
+      "page_no": 7,
+      "content": "表题：续表 1 医疗机构药品评价与遴选量化记录Tab.1 Quantitative record form for drug evaluation and selection in medical institutions\n表格行：细则: □0.5通过一致性评价仿制药品；维度: 其他属性(8)；指标: 原研/参比/一致性评价(1)",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 166
+    },
+    {
+      "source_ref": "src294-1946b73195bc",
+      "source_chunk_id": "kbc_eb3d682efac6610bc05a34338b375b9ee3a89d93",
+      "page_no": 7,
+      "content": "表题：续表 1 医疗机构药品评价与遴选量化记录Tab.1 Quantitative record form for drug evaluation and selection in medical institutions\n表格行：指标: 生产企业状况(1)；细则: □1世界销量前50的制药企业/工业和信息化部医药工业百强榜企业；维度: 其他属性(8)",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 177
+    },
+    {
+      "source_ref": "src295-1946b73195bc",
+      "source_chunk_id": "kbc_8949a2583fcd953550399e145bf658eafc6a2d86",
+      "page_no": 7,
+      "content": "表题：续表 1 医疗机构药品评价与遴选量化记录Tab.1 Quantitative record form for drug evaluation and selection in medical institutions\n表格行：指标: 全球使用情况(1)；细则: □1中国、美国、欧洲、日本均已上市；维度: 其他属性(8)",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 163
+    },
+    {
+      "source_ref": "src296-1946b73195bc",
+      "source_chunk_id": "kbc_5591f2999be9c9e46217dbd79df8e3dae73ea219",
+      "page_no": 7,
+      "content": "表题：续表 1 医疗机构药品评价与遴选量化记录Tab.1 Quantitative record form for drug evaluation and selection in medical institutions\n表格行：细则: □0.5国内外有销售；维度: 其他属性(8)；指标: 全球使用情况(1)",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 156
+    },
+    {
+      "source_ref": "src297-1946b73195bc",
+      "source_chunk_id": "kbc_6df9d20536ebb568883390b807171ffa211f5474",
+      "page_no": 7,
+      "content": "6.1 更新要点",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 8
+    },
+    {
+      "source_ref": "src298-1946b73195bc",
+      "source_chunk_id": "kbc_529d1b39a1ee90b99db611c86939acc38e53d6ae",
+      "page_no": 7,
+      "content": "6.1.1 创新体系结构《指南》首次明确划分“通用指标”与“差异化指标”，以提升评价的精准性与适用性。通用指标是评价所有类型药品均需遵循的共同标准，差异化指标则根据药品的内在属性和临床使用特点进行针对性设置。具体体现在：根据药品类别区分，在“药学特性”维度下，化学药品（含生物制品）评价其“体内过程”，中成药则评价其“三结合注册审评证据体系”；根据给药途径区分，在“药剂学与使用方法”指标上，非静脉药物与静脉药物按照专属评价条目执行。",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 217
+    },
+    {
+      "source_ref": "src299-1946b73195bc",
+      "source_chunk_id": "kbc_b8953385d90a97a1864e443ef2c4188ebd99da11",
+      "page_no": 7,
+      "content": "6.1.2 调整权重分配 为强化以临床价值为核心的评价导向，《指南》对评价体系中的权重分配进行关键性调整。在五大维度层面，有效性与安全性的权重分别由第二版的27分和25分提升至28分和27分，而其他属性的权重则由10分降至8分，药学特性权重微调至27分。在具体指标层面，“适应证”指标分值由5分提升至8分，“特殊人群”指标分值由11分提升至13分，“指南推荐”“贮藏条件”及“国家基本药物”等指标分值则相应降低。",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 206
+    },
+    {
+      "source_ref": "src300-1946b73195bc",
+      "source_chunk_id": "kbc_6acf6ed0259306edaec3854c758199e2c7316ba2",
+      "page_no": 7,
+      "content": "7",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 1
+    },
+    {
+      "source_ref": "src301-1946b73195bc",
+      "source_chunk_id": "kbc_c20394194d44fc0c5537741ae0f289d915ef0274",
+      "page_no": 7,
+      "content": "6.1.3 深化指标内涵 在权重调整的基础上，《指南》对多个核心指标的内涵进行深化与细化，使其更精准、更具操作性。“适应证”指标创新性地分为“疾病严重程度”与“临床应用地位(VEN分析)”两部分，突出临床治疗中的实际地位与刚性需求。“不良反应”指标更强调数据完整性，明确说明书中未提及不良反应及发生率数据的不得分，提升评价的严谨性。“药剂学与使用方法”指标在区分给药途径的基础上，对静脉药物的溶解方法、成品输液稳定性、给药速度、特殊输液器使用等关键环节增设评价细则，更贴合临床实际操作。",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 243
+    },
+    {
+      "source_ref": "src302-1946b73195bc",
+      "source_chunk_id": "kbc_f5cfe316e2c866cc8e044f497221076383388dc3",
+      "page_no": 8,
+      "content": "8",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 1
+    },
+    {
+      "source_ref": "src303-1946b73195bc",
+      "source_chunk_id": "kbc_fb696bf093347d50c8b5f1c5b540de9d022e86d8",
+      "page_no": 8,
+      "content": "6.2 其他说明 ①本评价体系是基于多维度证据支持的综合判断,随着相关证据的更新,需定期或在必要时更新评价结果;②本体系强调对相同适应证可替代药品/方案(包括中成药)的横向对比,以凸显其相对优势;③评价结果应以得到临床验证为准;④评价结果与评价者专业技术水平密切相关;⑤医疗机构可在评价过程中根据实际需求对评价细则及权重分配做出适当调整。",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 169
+    },
+    {
+      "source_ref": "src304-1946b73195bc",
+      "source_chunk_id": "kbc_1fef39b8d9664e14b3012adf82f65dcde58e73ce",
+      "page_no": 8,
+      "content": "《中国医疗机构药品评价与遴选快速指南（第三版）》编写委员会",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 29
+    },
+    {
+      "source_ref": "src305-1946b73195bc",
+      "source_chunk_id": "kbc_c2d17504b379eea3f76f8a1ca146c4c594f8a40e",
+      "page_no": 8,
+      "content": "执笔人",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 3
+    },
+    {
+      "source_ref": "src306-1946b73195bc",
+      "source_chunk_id": "kbc_25a8be0664a63ca76cec60bc097c0aa4a457cf38",
+      "page_no": 8,
+      "content": "赵志刚 首都医科大学附属北京天坛医院",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 18
+    },
+    {
+      "source_ref": "src307-1946b73195bc",
+      "source_chunk_id": "kbc_0b12466432010df6eec6f9fa441370ea6a7338bc",
+      "page_no": 8,
+      "content": "董占军 河北省人民医院",
+      "section_path": [],
+      "delivered_start": 0,
+      "delivered_end": 11
+    }
+  ]
+}

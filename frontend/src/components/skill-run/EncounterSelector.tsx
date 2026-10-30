@@ -5,7 +5,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { getPatientRecordEncounter, listPatientRecordEncounters, listPatientRecordEncounterVersions,
   type PatientRecordEncounter, type PatientRecordVersion } from "@/lib/api";
-import { patientRecordDisplay, patientRecordError, patientRecordRunReady, PATIENT_RECORD_FACTS_NOT_READY } from "@/lib/patient-records";
+import { patientRecordDisplay, patientRecordError, patientRecordRunReady, patientRecordNotReadyReason } from "@/lib/patient-records";
 
 export type EncounterInput = { encounter_id: string; version_id: string };
 const selectClass = "h-10 w-full rounded-md border border-border bg-background px-3 text-sm";
@@ -109,7 +109,7 @@ export function EncounterSelector({ id, value, onChange, fixed, onReadinessChang
       {versions.map((v) => <option key={v.version_id} value={v.version_id}>第 {v.upload_sequence} 版 · {localTime(v.created_at)}</option>)}
     </select>
     {selectedVersion && !loading && !patientRecordRunReady(versions.find((v) => v.version_id === selectedVersion))
-      ? <p role="status" className="text-sm">{PATIENT_RECORD_FACTS_NOT_READY}</p> : null}
+      ? <p role="status" className="text-sm">{patientRecordNotReadyReason(versions.find(v => v.version_id === selectedVersion))}</p> : null}
     {fixed ? <p className="text-xs text-muted-foreground">已固定病历详情页的版本，后续上传不会改变本次输入。</p> : null}
     {loading ? <p role="status" className="text-sm">正在读取可选病历…</p> : null}
     {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}

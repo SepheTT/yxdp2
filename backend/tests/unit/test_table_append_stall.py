@@ -128,6 +128,8 @@ class TableStallPG(unittest.TestCase):
             def model(messages, tools, **kwargs):
                 nonlocal batch
                 requests.append(copy.deepcopy(messages))
+                if mode == 'non_table' and not tools:
+                    return dict(content='已读到的原文：合成原文。其余资料未读到，需人工核对。')
                 if len(requests) == 1 or mode == 'non_table':
                     return dict(tool_calls=[fixture._tool_call('read_skill_kb_section',dict(
                         document_name=fixture.TITLE, page_no=1))])
@@ -202,10 +204,11 @@ class TableStallPG(unittest.TestCase):
                     self.assertEqual(json.loads(saved['agent_trace_json'])['steps'],result['trace']['steps'])
                     self.assertTrue(json.loads(saved['trace_json'])['agent_trace']['steps'])
                 elif mode == 'non_table':
-                    with self.assertRaisesRegex(DeepAgentError,'工具调用陷入循环') as failure:
-                        execute()
-                    self.assertEqual(len(requests),5)
-                    self.assertEqual(len(failure.exception.partial_trace['steps']),4)
+                    result = execute()
+                    self.assertEqual(len(requests),6)
+                    stop = [s for s in result['trace']['steps'] if s.get('tool') == 'tool_call_repeat_stop']
+                    self.assertEqual([s['disposition'] for s in stop], ['finalize'])
+                    self.assertIn('需人工核对', result['output'])
                     return
                 else:
                     result = execute()
@@ -255,7 +258,7 @@ class TableStallPG(unittest.TestCase):
             with self.subTest(mode=mode):
                 self.exercise(mode,worker=True)
 
-    def test_non_table_loop_still_raises_after_five_identical_calls(self):
+    def test_non_table_loop_finalizes_after_five_identical_calls(self):
         self.exercise('non_table')
 
     def test_stream_persists_partial_rows_and_steps(self):

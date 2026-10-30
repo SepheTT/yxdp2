@@ -1246,7 +1246,7 @@ def _create_general_task_internal(
         input_files=payload.get("input_files", []),
         options=task_options,
     )
-    if encounter_input or (raw_inputs and resource_workflow):
+    if encounter_input or raw_inputs:
         inputs_snapshot["general_input"] = raw_inputs
     inputs_snapshot_json = dumps_json(inputs_snapshot)
 
@@ -1717,6 +1717,7 @@ def run_skill_sync(
     input_text: str,
     lifecycle_enforcement: LifecycleEnforcement,
     run_purpose: str,
+    general_input: dict[str, Any] | None = None,
     user_id: str = "system",
     is_admin: bool = False,
     safe_mode: bool = False,
@@ -1782,6 +1783,8 @@ def run_skill_sync(
         skill_row = fetch_one(conn, "SELECT status, archived_at FROM skills WHERE skill_id = %s", (skill_id,))
         _assert_skill_active_published(skill_row)
     version = _enrich_version_with_skill_metadata(conn, version, skill_id=skill_id)
+    from app.services.decision_rules_lifecycle import declaration as decision_declaration
+    decision_declaration(version)
     if effective_run_purpose == "studio_eval":
         from app.services.material_blocks.templates import assert_template_selection
         assert_template_selection(loads_json(version.get("skill_config_json"), {}) or {}, privileged=is_admin)
@@ -1982,7 +1985,7 @@ def run_skill_sync(
             for key in ('_runtime_input_pool','_workflow_runtime_limits','_resume_attempts'):
                 options_override.pop(key,None)
         prev_artifact_dir = (options_override or {}).pop("_prev_artifact_dir", None)
-        existing = fetch_one(conn, "SELECT run_id, options_json FROM general_runs WHERE run_id = %s", (run_id,))
+        existing = fetch_one(conn, "SELECT run_id, options_json, inputs_json FROM general_runs WHERE run_id = %s", (run_id,))
         if existing:
             saved_scope = loads_json(existing.get('options_json'), {}).get('_object_scope')
             if saved_scope is not None:
@@ -2006,6 +2009,10 @@ def run_skill_sync(
             if old_limits is not None:
                 version_snapshot["_runtime_limits"] = old_limits
         inputs_snapshot = build_inputs_snapshot(input_text=input_text, input_files=runtime_file_ids, options=options_override)
+        structured_inputs = general_input if general_input is not None else (loads_json(
+            (existing or {}).get('inputs_json'), {}) or {}).get('general_input')
+        if structured_inputs is not None:
+            inputs_snapshot['general_input'] = structured_inputs
         from app.services.content_deployment_service import capture_content_release_run_proof
         release_proof = capture_content_release_run_proof(conn, version, inputs_snapshot)
         if release_proof:
@@ -2390,7 +2397,7 @@ def run_skill_sync(
         # A4b: ECL write-back is gated on the runtime's explicit active flag (not
         # the shape of the result) so a non-ECL run can never pick up the branch.
         ecl_active = result.get("evidence_convergence_active") is True
-        structured_result_active = (ecl_active or result.get("patient_record_report_active") is True
+        structured_result_active = (result.get("decision_active") is True or ecl_active or result.get("patient_record_report_active") is True
                                     or result.get('check_runner_report_active') is True or result.get('batch_check_active') is True or result.get('table_review_active') is True or result.get('evidence_floor_active') is True)
         run_cancel_row = fetch_one(
             conn,
@@ -2450,6 +2457,8 @@ def run_skill_sync(
             )
             conn.commit()
             if won is not None:
+                from app.services.batch_report_service import ensure_batch_report
+                ensure_batch_report(run_id)
                 append_general_run_event(
                     conn,
                     run_id,
@@ -2508,6 +2517,8 @@ def run_skill_sync(
             conn.commit()
 
             if won is not None:
+                from app.services.batch_report_service import ensure_batch_report
+                ensure_batch_report(run_id)
                 append_general_run_event(
                     conn,
                     run_id,
@@ -2581,6 +2592,8 @@ def run_skill_sync(
         conn.commit()
 
         if won is not None:
+            from app.services.batch_report_service import ensure_batch_report
+            ensure_batch_report(run_id)
             append_general_run_event(
                 conn,
                 run_id,
@@ -2625,6 +2638,8 @@ def run_skill_sync(
         if isinstance(exc, GeneralRunCancelled) or (isinstance(exc, ValueError) and str(exc) == 'CANCELLED'):
             conn.rollback()
             mark_run_terminal(run_id, 'cancelled', 'user_stop')
+            from app.services.batch_report_service import ensure_batch_report
+            ensure_batch_report(run_id)
             return {'run_id': run_id, 'status': 'cancelled', 'output': '', 'artifacts': [], 'warnings': []}
         if frozen_record_object_run_id:
             # SQL preparation errors abort this child's transaction. Roll back
@@ -4750,6 +4765,7 @@ def _call_llm_with_tools(
     tools: list[dict[str, Any]],
     *,
     model: str = "",
+    task_name: str = "general_task",
     temperature: float | None = None,
     max_tokens: int | None = None,
     force_tool: bool = False,
@@ -4793,7 +4809,7 @@ def _call_llm_with_tools(
 
     if not patient_record_run_id:
         target = resolve_chat_completion_target(
-            task_name="general_task",
+            task_name=task_name,
             model_override=model,
             source_context=source_context,
             settings=settings,
@@ -4996,6 +5012,7 @@ def _call_llm_with_tools(
                 if material_budget:
                     material_budget.reconcile(reserved, parsed_response.get("usage"))
                 record_pool_usage(pool_reservation, parsed_response.get("usage"))
+                parsed_response["model_name"] = target.model_name
                 return parsed_response
             except (
                 httpx.TimeoutException,
@@ -5685,6 +5702,9 @@ def _execute_deep_agent(
         # The skill's own rules: citable (read_skill_rules) and the consistency review's standard.
         "logic_notes": version.get("logic_notes"),
     }
+    from app.services.decision_rules_lifecycle import declaration as decision_declaration, version_fingerprint as decision_fingerprint
+    if decision_declaration(version) is not None:
+        version_meta['_decision_version_hash'] = decision_fingerprint(version)
     if 'evidence_required' in version:
         version_meta['evidence_required'] = version['evidence_required']
     if conn is not None:
@@ -6136,7 +6156,7 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
             result_error_stage = str(result.get('error_stage') or 'execution') if final_status == 'failed' else None
             # A4b: ECL write-back gated on the runtime's explicit active flag.
             ecl_active = result.get("evidence_convergence_active") is True
-            structured_result_active = (ecl_active or result.get("patient_record_report_active") is True
+            structured_result_active = (result.get("decision_active") is True or ecl_active or result.get("patient_record_report_active") is True
                                         or result.get('check_runner_report_active') is True or result.get('batch_check_active') is True or result.get('table_review_active') is True or result.get('evidence_floor_active') is True)
             unified_trace = build_general_run_trace_payload(
                 runtime_mode=runtime_mode,
@@ -6193,6 +6213,8 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
             )
             conn.commit()
             if won is not None:
+                from app.services.batch_report_service import ensure_batch_report
+                ensure_batch_report(run_id)
                 if final_status == "success":
                     append_general_run_event(
                         conn,
@@ -6239,6 +6261,8 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
     except Exception as exc:
         if isinstance(exc, GeneralRunCancelled) or (isinstance(exc, ValueError) and str(exc) == 'CANCELLED'):
             mark_run_terminal(run_id, 'cancelled', 'user_stop')
+            from app.services.batch_report_service import ensure_batch_report
+            ensure_batch_report(run_id)
             return
         logger.exception("General task %s failed", run_id)
         partial_trace = getattr(exc, "partial_trace", None)

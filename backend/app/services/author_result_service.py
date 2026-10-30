@@ -42,7 +42,8 @@ def version_shape(version) -> AuthorShape | None:
     raw = (version or {}).get('output_schema') or (version or {}).get('output_schema_json') or {}
     raw = json.loads(raw) if isinstance(raw, str) else raw
     shape = (raw or {}).get('author_shape') if isinstance(raw, dict) else None
-    return AuthorShape.model_validate(shape) if shape else None
+    # Published shapes without show retain the historical default too.
+    return AuthorShape.model_validate({'show': 'problems_only', **shape}) if shape else None
 
 
 def author_output_text(version) -> str:
@@ -220,6 +221,10 @@ def materials(result) -> tuple[dict, _Refs] | tuple[None, None]:
         if floor and obj.get('needs_manual'):
             # Text has no items to carry this verdict; the platform marked the whole answer, so the result follows it.
             mats['blocking'].append('原文里有判断没有可核对的出处，平台已标“需人工”')
+            from app.services.evidence_floor_service import manual_review
+            review = obj.get('manual_review') or manual_review(obj.get('findings') or [])
+            for item in review['items']:
+                mats['notes'].append(item['label'] + '：' + ' '.join(item['reasons']))
         return mats, refs
     return None, None
 
@@ -413,6 +418,50 @@ def not_organized(shape: AuthorShape, state: str, reason: str, *, raw=None) -> d
                 unverified=[], refs={}, organized=False, **({'raw': str(raw)[:4000]} if raw is not None else {}))
 
 
+def _decision_shape(version, result, shape):
+    """Project host numbers and keep prose as prose; no second judgement call."""
+    from app.services.common_result_exit_service import verify_submission
+    d = (result.get('output_object') or {}).get('decision')
+    if not isinstance(d, dict) or not verify_submission(result, run_id=d.get('run_id'), version_id=version.get('skill_version_id')):
+        return not_organized(shape, 'manual_required', '没有可核对的系统计算结果')
+    values, sections, unverified = {}, {}, []
+    by_label = {n['label']: n['id'] for n in d['rules']['calculations']}
+    for f in shape.fields:
+        key = f.key if f.key in d['calculations'] else by_label.get(f.label)
+        values[f.key] = str(d['calculations'][key]) if key and d['calculations'].get(key) is not None else ([] if f.multi else '')
+    # Keep the model's prose and citations separate from the host conclusion/score.
+    # Markdown headings are presentation boundaries, not new judgements.
+    supplement = str(d.get('supplementary_output') or '')
+    chunks = re.split(r'(?m)^#{1,6}\s+(.+)\s*$', supplement)
+    prose = []
+    if chunks[0].strip():
+        prose.append(('补充评价说明', chunks[0].strip()))
+    prose += [(chunks[i].strip(), chunks[i + 1].strip()) for i in range(1, len(chunks) - 1, 2)]
+    section_defs, sources, refs = [], {}, {}
+    catalog = dict(d.get('source_catalog') or {})
+    for source in (result.get('knowledge_grounding') or {}).get('sources') or []:
+        if source.get('source_ref') and source.get('source_ref') not in catalog:
+            catalog[source['source_ref']] = [source]
+    for i, (title, text) in enumerate(prose):
+        key = next((s.key for s in shape.sections if s.title == title and s.key not in sections), f'supplement_{i + 1}')
+        cited = []
+        for ref in MARKER.findall(text):
+            for j, source in enumerate(catalog.get(ref) or []):
+                ident = f'D{i}_{len(cited)}_{j}'
+                refs[ident] = dict(source, quote=source.get('quote') or source.get('excerpt') or '')
+                cited.append(ident)
+        sections[key] = text  # Keep all original citation syntax, including unresolvable references.
+        sources[key] = cited
+        section_defs.append(dict(key=key, title=title, text=text, sources=cited))
+    sections = {section.key: sections.get(section.key, '') for section in shape.sections}
+    base = _base(shape)
+    reasons = list(d['conclusion'].get('reasons') or [])
+    return dict(base, state='manual_required' if d['conclusion']['id'] == 'manual' else 'done',
+        reasons=reasons, notes=[],
+        conclusion=d['conclusion']['label'] if shape.conclusion else None, values=values, sections=sections,
+        sources=sources, unverified=unverified, refs=refs, supplementary_sections=section_defs, decision_rules_hash=d['rules_hash'])
+
+
 def organize(version, result, *, call_model) -> dict | None:
     """The author result of one finished run, or None when the version has no shape.
 
@@ -423,6 +472,9 @@ def organize(version, result, *, call_model) -> dict | None:
         return None
     if str(result.get('status') or 'success') != 'success':
         return not_organized(shape, 'not_checked', '这次运行没有完成')
+    from app.services.decision_rules_lifecycle import declaration
+    if declaration(version) is not None:
+        return _decision_shape(version, result, shape)
     mats, refs = materials(result)
     if mats is None:
         return not_organized(shape, 'manual_required', '这种结果暂不能整理成作者的结果样子，请看原始记录')

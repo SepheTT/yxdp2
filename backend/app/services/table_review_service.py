@@ -132,6 +132,9 @@ def cancel_table(conn, run_id, *, user_id):
             status=CASE WHEN status='queued' THEN 'cancelled' ELSE status END WHERE run_id=%s""", (utc_now_iso(), run_id))
     current = fetch_one(conn, 'SELECT status,cancel_requested_at FROM general_runs WHERE run_id=%s', (run_id,))
     conn.commit()
+    if current['status'] == 'cancelled' and row['status'] == 'queued':
+        from app.services.batch_report_service import ensure_batch_report
+        ensure_batch_report(run_id)
     return {'run_id': run_id, 'status': current['status'], 'cancel_requested': bool(current['cancel_requested_at'])}
 
 def active_long_table(row, now=None):

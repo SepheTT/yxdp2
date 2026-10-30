@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from pathlib import Path
 
 from app.core.database import execute, fetch_all, fetch_one
 from app.core.private_file_sources import patient_source_pair
@@ -75,6 +76,55 @@ def refresh_local(conn, eid, *, bump=True):
     execute(conn, 'UPDATE encounters SET latest_active_version_id=%s,default_readable_version_id=%s' +
             (',revision=revision+1' if bump else '') + ' WHERE encounter_id=%s',
             (selected['latest_active_version_id'], selected['default_readable_version_id'], eid))
+
+
+def list_processing_view(conn, row):
+    """Persisted list readiness; content integrity is checked on detail/read/run paths.
+
+    Match the facts gate's published-generation/paused-directory rules without
+    source-QA progress or reading directory/snapshot artifacts. PDF current_row
+    binds the structure to the current page manifest; HIS uses its SQL projection.
+    """
+    from app.services import patient_record_processing as parsing
+    from app.services import patient_record_facts_storage as facts
+    from app.services import patient_record_structure_storage as structures
+
+    unavailable = {'recognition': {'status': 'missing'}, 'directory': {'status': 'unavailable'},
+                   'classification': {'status': 'unavailable', 'has_published': False, 'run_ready': False}}
+    try:
+        run = parsing.bound_run(conn, row)
+        recognition = {'status': run['parse_status']}
+        if row.get('source_kind') == 'mda_medcase':
+            from app.core.storage import require_local_path
+            from app.services.patient_record_snapshots import presentation_structure
+            structure = presentation_structure(conn, row, run)
+            directory = structure or {'status': 'waiting'}
+            paths = json.loads(run['artifact_paths_json'] or '{}')
+            # A persisted complete row must not advertise a deleted snapshot as runnable.
+            available = bool(structure and require_local_path(row).is_file()
+                             and all(Path(paths[k]['path']).is_file() for k in ('normalized', 'manifest'))
+                             and Path(structure['artifact_path']).is_file())
+            directory_ready = available and bool((structure.get('coverage') or {}).get('covered'))
+            recognition['is_readable'] = bool(directory_ready)
+        else:
+            structure = structures.current_row(conn, row['version_id'], run['parse_run_id'])
+            directory = {'status': structure['status'], 'structure_id': structure['structure_id']} if structure else {'status': 'waiting'}
+            directory_ready = directory['status'] == 'complete'
+        # Frozen fact snapshots can be megabytes; the list needs only the binding.
+        generation = fetch_one(conn, """SELECT structure_id FROM encounter_fact_generations
+            WHERE generation_id=%s AND version_id=%s AND parse_run_id=%s AND status='published'""",
+            (row['current_fact_generation_id'], row['version_id'], run['parse_run_id'])) if row.get('current_fact_generation_id') else None
+        has_published = bool(generation and directory['status'] == 'complete'
+                             and generation['structure_id'] == directory.get('structure_id'))
+        if row.get('source_kind') == 'mda_medcase' and not available:
+            has_published = False
+        enabled = facts.facts_enabled()
+        return {'recognition': recognition, 'directory': {'status': directory['status']},
+                'classification': {'status': ('published' if has_published else 'not_started') if enabled else 'paused',
+                                   'has_published': has_published,
+                                   'run_ready': has_published or (not enabled and bool(directory_ready))}}
+    except (ValueError, OSError, KeyError, TypeError):
+        return unavailable
 
 
 def processing_view(conn, row):

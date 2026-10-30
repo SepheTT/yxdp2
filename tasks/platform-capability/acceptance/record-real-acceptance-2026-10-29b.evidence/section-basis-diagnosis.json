@@ -1,0 +1,266 @@
+{
+  "previous_revision": "c666ecbc803a7d032949518d4e6c66991e1ac632",
+  "current_revision": "566ddc8d360ca0a640ca4a5f7e952fe835963045",
+  "runs": [
+    {
+      "phase": "previous",
+      "run_id": "4bcc109c-ae37-40a5-a6e6-4c64e966d604",
+      "attempt": 1,
+      "status": "success",
+      "completion": "partial",
+      "version_prefix": "4459ee6d",
+      "basis_not_returned": [
+        {
+          "path": "issues[0].basis_refs",
+          "claims": [
+            {
+              "ref_sha256": "fbdc4e8de9cefa90d56f57f2cb061ad735f9ed733987cb178969bec2242791cd",
+              "first_actual_delivery_tool": "search_skill_kb",
+              "in_actual_delivery": true
+            },
+            {
+              "ref_sha256": "c7c07ff319f8de1b11a9e0d21662677e1d9b561ca2e8ed6fa3037b50489870c0",
+              "first_actual_delivery_tool": "read_skill_kb_section",
+              "in_actual_delivery": true
+            }
+          ]
+        }
+      ],
+      "rejection_reasons": {
+        "basis_not_returned_this_run": 1,
+        "issue_invalid_placeholder_or_text": 1
+      },
+      "section_read_calls": 1,
+      "delivered_basis_by_first_tool": {
+        "search_skill_kb": 20,
+        "read_skill_kb_section": 42,
+        "read_skill_rules": 8
+      },
+      "retained_basis": [
+        {
+          "ref_sha256": "91a559bb31f381a46c130f53f1f9894e43520390bbaf75d586136038261c0ddd",
+          "first_actual_delivery_tool": "search_skill_kb",
+          "in_actual_delivery": true,
+          "same_run": true
+        }
+      ],
+      "retained_section_first_count": 0,
+      "general_input_sha256": "3017dadfefec6e45e2b634314d8069130794b74bfa429c249c99a3e81839fe7b"
+    },
+    {
+      "phase": "previous",
+      "run_id": "27b98fa4-ecdc-47d7-a724-5b2e3f1c4110",
+      "attempt": 2,
+      "status": "success",
+      "completion": "partial",
+      "version_prefix": "4459ee6d",
+      "basis_not_returned": [
+        {
+          "path": "issues[1].basis_refs",
+          "claims": [
+            {
+              "ref_sha256": "d0446e97982fac2fa4aa95626295f3db9c950fc76cb48b58d79d8e8624c2c99f",
+              "first_actual_delivery_tool": "read_skill_kb_section",
+              "in_actual_delivery": true
+            }
+          ]
+        }
+      ],
+      "rejection_reasons": {
+        "basis_not_returned_this_run": 1
+      },
+      "section_read_calls": 2,
+      "delivered_basis_by_first_tool": {
+        "search_skill_kb": 14,
+        "read_skill_kb_section": 48
+      },
+      "retained_basis": [
+        {
+          "ref_sha256": "80a9d0e5046ca8daa5a564ef887e7d347a899d5b6f1915978f89bc5f00968c78",
+          "first_actual_delivery_tool": "search_skill_kb",
+          "in_actual_delivery": true,
+          "same_run": true
+        }
+      ],
+      "retained_section_first_count": 0,
+      "general_input_sha256": "3017dadfefec6e45e2b634314d8069130794b74bfa429c249c99a3e81839fe7b"
+    },
+    {
+      "phase": "current",
+      "run_id": "ff81b3f8-5f46-4b93-be22-d7c75d8974df",
+      "attempt": 1,
+      "status": "success",
+      "completion": "completed",
+      "version_prefix": "975afb2d",
+      "basis_not_returned": [],
+      "rejection_reasons": {},
+      "section_read_calls": 1,
+      "delivered_basis_by_first_tool": {
+        "search_skill_kb": 8,
+        "read_skill_kb_section": 6
+      },
+      "retained_basis": [
+        {
+          "ref_sha256": "be0c65b21133a0d9a95fafbecafb6287a6b7a0dce34cf94602fee2cbea909f60",
+          "first_actual_delivery_tool": "read_skill_kb_section",
+          "in_actual_delivery": true,
+          "same_run": true
+        },
+        {
+          "ref_sha256": "eb06fcdef17f726174237247a8a536a2b32f45f605dec3303f67744185a56051",
+          "first_actual_delivery_tool": "search_skill_kb",
+          "in_actual_delivery": true,
+          "same_run": true
+        },
+        {
+          "ref_sha256": "be0c65b21133a0d9a95fafbecafb6287a6b7a0dce34cf94602fee2cbea909f60",
+          "first_actual_delivery_tool": "read_skill_kb_section",
+          "in_actual_delivery": true,
+          "same_run": true
+        },
+        {
+          "ref_sha256": "eb06fcdef17f726174237247a8a536a2b32f45f605dec3303f67744185a56051",
+          "first_actual_delivery_tool": "search_skill_kb",
+          "in_actual_delivery": true,
+          "same_run": true
+        }
+      ],
+      "retained_section_first_count": 2,
+      "general_input_sha256": "612cd54d6f6b116ccf3d96f6eb5024e956acdc95f2bd229113aabfb4cde9a915"
+    },
+    {
+      "phase": "current",
+      "run_id": "945958f9-d70b-4792-8aec-fd55c726425e",
+      "attempt": 1,
+      "status": "success",
+      "completion": "completed",
+      "version_prefix": "4459ee6d",
+      "basis_not_returned": [],
+      "rejection_reasons": {},
+      "section_read_calls": 1,
+      "delivered_basis_by_first_tool": {
+        "search_skill_kb": 22,
+        "read_skill_kb_section": 40
+      },
+      "retained_basis": [
+        {
+          "ref_sha256": "4846e48c30439cb78a59727dd3f82ded9ec40f91085c8424f8317d7241539e39",
+          "first_actual_delivery_tool": "search_skill_kb",
+          "in_actual_delivery": true,
+          "same_run": true
+        },
+        {
+          "ref_sha256": "921ff0a36359d85bdc7219d3ea49b85aa247f35d58f6d40c04da9fabf982d279",
+          "first_actual_delivery_tool": "search_skill_kb",
+          "in_actual_delivery": true,
+          "same_run": true
+        },
+        {
+          "ref_sha256": "2dd1adc56f70e699fabef45d81d28965912ae7c5f0845e7164ffec466c3b0d14",
+          "first_actual_delivery_tool": "search_skill_kb",
+          "in_actual_delivery": true,
+          "same_run": true
+        },
+        {
+          "ref_sha256": "25d7cdfe34c49472f411a238014221746823d9b63f200556911043383ec9d79a",
+          "first_actual_delivery_tool": "search_skill_kb",
+          "in_actual_delivery": true,
+          "same_run": true
+        },
+        {
+          "ref_sha256": "b8f26fd375140599752ebed89828768a2b1810d2286db82f8073036bab9e75ad",
+          "first_actual_delivery_tool": "search_skill_kb",
+          "in_actual_delivery": true,
+          "same_run": true
+        },
+        {
+          "ref_sha256": "2097e17edab305df5372c31041dfca378686c107682396b25b22d06c3b2a0d40",
+          "first_actual_delivery_tool": "read_skill_kb_section",
+          "in_actual_delivery": true,
+          "same_run": true
+        }
+      ],
+      "retained_section_first_count": 1,
+      "general_input_sha256": "3017dadfefec6e45e2b634314d8069130794b74bfa429c249c99a3e81839fe7b"
+    },
+    {
+      "phase": "current",
+      "run_id": "2098b66f-cb57-4320-9a4b-93a2be6700a5",
+      "attempt": 2,
+      "status": "success",
+      "completion": "completed",
+      "version_prefix": "975afb2d",
+      "basis_not_returned": [],
+      "rejection_reasons": {},
+      "section_read_calls": 1,
+      "delivered_basis_by_first_tool": {
+        "search_skill_kb": 10,
+        "read_skill_kb_section": 7
+      },
+      "retained_basis": [
+        {
+          "ref_sha256": "853d5cc9b08084a206886eab4d122e68c81d705852ca133302647fc143cd2ced",
+          "first_actual_delivery_tool": "read_skill_kb_section",
+          "in_actual_delivery": true,
+          "same_run": true
+        },
+        {
+          "ref_sha256": "535be26ecd03d690bdb4d54beb6f55305e0676cff3a3e6ff06ed435e2ee6f4cf",
+          "first_actual_delivery_tool": "search_skill_kb",
+          "in_actual_delivery": true,
+          "same_run": true
+        },
+        {
+          "ref_sha256": "8479b2ee53e7d38a221efd185f2a795fedc9bf7ee503e63ec0ca80b4e9128bb0",
+          "first_actual_delivery_tool": "search_skill_kb",
+          "in_actual_delivery": true,
+          "same_run": true
+        },
+        {
+          "ref_sha256": "535be26ecd03d690bdb4d54beb6f55305e0676cff3a3e6ff06ed435e2ee6f4cf",
+          "first_actual_delivery_tool": "search_skill_kb",
+          "in_actual_delivery": true,
+          "same_run": true
+        }
+      ],
+      "retained_section_first_count": 1,
+      "general_input_sha256": "612cd54d6f6b116ccf3d96f6eb5024e956acdc95f2bd229113aabfb4cde9a915"
+    },
+    {
+      "phase": "current",
+      "run_id": "b878a911-fe65-4020-bbb7-f9d966973006",
+      "attempt": 2,
+      "status": "success",
+      "completion": "completed",
+      "version_prefix": "4459ee6d",
+      "basis_not_returned": [],
+      "rejection_reasons": {},
+      "section_read_calls": 0,
+      "delivered_basis_by_first_tool": {
+        "search_skill_kb": 20
+      },
+      "retained_basis": [
+        {
+          "ref_sha256": "c8ff41042eb8fa58958780b9354d80af3871019c158436f3d6610b7f912bf524",
+          "first_actual_delivery_tool": "search_skill_kb",
+          "in_actual_delivery": true,
+          "same_run": true
+        },
+        {
+          "ref_sha256": "c8ff41042eb8fa58958780b9354d80af3871019c158436f3d6610b7f912bf524",
+          "first_actual_delivery_tool": "search_skill_kb",
+          "in_actual_delivery": true,
+          "same_run": true
+        }
+      ],
+      "retained_section_first_count": 0,
+      "general_input_sha256": "3017dadfefec6e45e2b634314d8069130794b74bfa429c249c99a3e81839fe7b"
+    }
+  ],
+  "previous_two_failures_confirmed": true,
+  "current_two_4459_inputs_identical": true,
+  "current_two_4459_complete": true,
+  "current_basis_not_returned_count": 0,
+  "current_retained_section_first_count": 4,
+  "method": "完整原输入与最终引用只在内存比较；basis source_ref仅hash落盘；实际交付来源按首次material交付事件认定，引用回源逐字另见check文件。模型选择可能不同，不把未选择工具当作该工具成功覆盖。"
+}

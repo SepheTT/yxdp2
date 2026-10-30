@@ -127,6 +127,10 @@ def freeze_batch_if_eligible(conn, run_id, definition, inputs, *, user_id, safe_
                       (frozen['skill_id'], frozen['skill_version_id']))
     if not child or version_fingerprint(child) != frozen['content_hash']:
         raise ValueError('workflow_skill_version_drift')
+    from app.services.patient_record_skill_input import schema_fields
+    shared = {f['key']: saved_inputs.get('general_input', {})[f['key']]
+              for f in schema_fields(child) if f.get('decision_input')
+              and f['key'] in saved_inputs.get('general_input', {})}
     child_seconds = child_wait_budget(child)
     concurrency = (existing['concurrency'] if existing and 'concurrency' in existing
                    else min(len(resources), batch_concurrency()))
@@ -135,6 +139,7 @@ def freeze_batch_if_eligible(conn, run_id, definition, inputs, *, user_id, safe_
     wrapper_hash = version_fingerprint(wrapper) if wrapper else None
     if existing:
         if (existing['hashes'] != hashes or existing['inputs'] != inputs
+                or existing.get('decision_inputs', {}) != shared
                 or existing.get('wrapper_content_hash') != wrapper_hash):
             raise ValueError('workflow_batch_freeze_drift')
         if len(store.items(conn, run_id)) != len(resources):
@@ -160,6 +165,10 @@ def freeze_batch_if_eligible(conn, run_id, definition, inputs, *, user_id, safe_
               'child_wait_seconds': child_seconds, 'concurrency': concurrency,
               'wrapper_version_id': parent.get('skill_version_id'),
               'wrapper_published_at_launch': bool(wrapper and int(wrapper.get('is_published') or 0) == 1)}
+    from app.services.decision_rules_lifecycle import declaration as decision_declaration
+    if decision_declaration(child) is not None:
+        marker['decision_rules'] = decision_declaration(child)
+        marker['decision_inputs'] = shared
     # Every valid child and binding is frozen before any child may execute.
     # Item-domain errors roll back their savepoint; storage errors abort all.
     with conn.transaction():
@@ -169,6 +178,7 @@ def freeze_batch_if_eligible(conn, run_id, definition, inputs, *, user_id, safe_
                 with conn.transaction():
                     child_inputs = {key: resource if ref['scope'] == 'iteration' else inputs.get(ref['output_key'], '')
                                     for key, ref in mapping.items()}
+                    child_inputs.update(shared)
                     child_id = launch.create_child(conn, skill_id=frozen['skill_id'], version_id=frozen['skill_version_id'],
                         inputs=child_inputs, user_id=user_id, parent_run_id=run_id, content_hash=frozen['content_hash'],
                         safe_mode=safe_mode, commit_launch=False)['run_id']
@@ -529,6 +539,8 @@ def _project_item(item, child, report, *, record_label=None):
             or child.get('run_id') != item['child_run_id']):
         result.update(status='failed', error_code='workflow_batch_report_identity_invalid', safe_reason='报告身份不一致')
         return result
+    if isinstance(report.get('decision'), dict):
+        return project_decision_item(result, item, child, report)
     if report.get('schema_version') == 'check_items/v1':
         return project_check_items(result,item,child,report)
     saved_trace = loads_json(child.get('trace_json'), {}) or {}
@@ -608,7 +620,7 @@ def summary(conn, run_id, *, user_id):
     if len(items) != len(marker['inputs']['encounters']):
         raise HTTPException(409, 'BATCH_LEDGER_INCOMPLETE')
     for item in items:
-        child = fetch_one(conn, 'SELECT run_id,parent_run_id,status,output,output_object_json,trace_json,skill_version_id,inputs_json,started_at,ended_at,duration_ms FROM general_runs WHERE run_id=%s',
+        child = fetch_one(conn, 'SELECT run_id,parent_run_id,status,output,output_object_json,trace_json,skill_version_id,inputs_json,started_at,ended_at,duration_ms,author_result_json,options_json FROM general_runs WHERE run_id=%s',
                           (item['child_run_id'],)) if item['child_run_id'] else None
         if child and child['parent_run_id'] != run_id:
             raise HTTPException(409, 'BATCH_CHILD_IDENTITY_INVALID')
@@ -623,6 +635,15 @@ def summary(conn, run_id, *, user_id):
         projected.append(project_item(item, child, loads_json((child or {}).get('output_object_json'), None),
                                       record_label=identity['label']))
         projected[-1]['record_identity'] = identity
+        if projected[-1].get('decision'):
+            from app.services.author_result_edits import run_edits
+            from app.services.skill_result_view_service import author_view
+            from app.services.decision_result_presentation import effective_conclusion, review_state
+            edits = run_edits(conn, child['run_id'])
+            author = loads_json(child.get('author_result_json'), {}) or {}
+            view = author_view(author, edits) if author.get('shape') else None
+            projected[-1]['effective_conclusion'] = effective_conclusion(projected[-1]['decision'], view)
+            projected[-1].update(review_state(child, max((int(e['revision']) for e in edits), default=0)))
     from app.services.check_result_completion import batch_counts
     completion_counts = batch_counts([i['result_completion'] for i in projected])
     counts = {status: sum(item['status'] == status for item in projected)
@@ -637,10 +658,14 @@ def summary(conn, run_id, *, user_id):
         ledger_not_applicable=sum(i['ledger_status'] == 'not_applicable' for i in projected),
         counts_unknown=sum(i['issue_count'] is None for i in projected),
         scope_undetermined=sum(i['expected_complete'] is False for i in projected))
+    from app.services.decision_runtime_service import batch_projection
+    from app.services.decision_result_presentation import batch_rules
+    rules = batch_rules(conn, run_id, projected) if marker.get('decision_rules') else None
     return {'kind': 'encounter_batch_summary_v1', 'run_id': run_id, 'status': row['status'],
             'owner_user_id': row['user_id'],
             'wrapper_version_id': marker['wrapper_version_id'], 'counts': counts, 'items': projected,
             'completion_counts': completion_counts,
+            **({'decision_projection': batch_projection(projected, rules=rules)} if marker.get('decision_rules') or any(i.get('decision') for i in projected) else {}),
             'can_continue': row['status'] not in ('queued', 'running') and any(i.get('retry_available') for i in projected),
             'unfinished': row['status'] in ('queued', 'running') or bool(counts['not_run'])
                           or any(i.get('error_code') == CHILD_TIMEOUT_CODE for i in projected)}
@@ -680,9 +705,15 @@ def create_batch(conn, payload, *, user_id):
     from app.services.patient_record_run_context import load_user
     actor = load_user(conn, user_id)
     wrapper = available_wrapper(conn, skill_id=payload.skill_id, version_id=payload.skill_version_id, user_id=user_id, trial=payload.trial)
+    from app.services.patient_record_skill_input import schema_fields
+    child = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_id=%s AND skill_version_id=%s',
+                      (payload.skill_id, payload.skill_version_id)) if payload.general_input else None
+    allowed = {f['key'] for f in schema_fields(child or {}) if f.get('decision_input')}
+    if set(payload.general_input) - allowed or set(payload.general_input) & {'encounters', 'focus'}:
+        raise HTTPException(422, 'BATCH_USER_INPUT_NOT_DECLARED')
     try:
         return _create_general_task_internal(conn, {'skill_id': wrapper['skill_id'],
-            'general_input': {'encounters': [item.model_dump() for item in payload.encounters], 'focus': payload.focus}},
+            'general_input': {**payload.general_input, 'encounters': [item.model_dump() for item in payload.encounters], 'focus': payload.focus}},
             user_id=user_id, is_admin=actor.role == 'admin', skill_version_id=wrapper['skill_version_id'], batch_trial=payload.trial)
     except ValueError as exc:
         raise HTTPException(409, 'BATCH_INPUT_OR_SKILL_UNAVAILABLE') from exc
@@ -751,6 +782,9 @@ def cancel_batch(conn, run_id, *, user_id):
                         WHERE run_id=%s AND status='running' ''', (utc_now_iso(), item['child_run_id']))
         current = fetch_one(conn, 'SELECT status,cancel_requested_at FROM general_runs WHERE run_id=%s', (run_id,))
     conn.commit()
+    if current['status'] == 'cancelled' and row['status'] == 'queued':
+        from app.services.batch_report_service import ensure_batch_report
+        ensure_batch_report(run_id)
     return {'run_id': run_id, 'status': current['status'], 'cancel_requested': bool(current['cancel_requested_at'])}
 
 
@@ -818,4 +852,21 @@ def project_check_items(result, item, child, report):
     result['class_confirmation_count']=0
     result['unfinished_scope']=[r['object_name']+' · '+r['check_label']+'：'+r['reason'] for r in rows if r['conclusion_code'] in ('manual_required','not_checked')]
     result['summary_notes']=[f"逐项：{c['resolved_pairs']}/{c['expected_pairs']} 已核对；需人工 {c['counts']['manual_required']}；宿主补缺 {c['host_missing_pairs']}；待药师审核"]
+    return result
+
+
+def project_decision_item(result, item, child, report):
+    from app.services.common_result_exit_service import verify_submission
+    trace = loads_json(child.get('trace_json'), {}) or {}
+    if not verify_submission(dict(output=child.get('output'), output_object=report, trace=trace),
+            run_id=item['child_run_id'], version_id=child.get('skill_version_id')):
+        result.update(status='failed', error_code='workflow_batch_result_submission_invalid', safe_reason='子运行计算结果无法验证')
+        return result
+    d = report['decision']
+    result.update(decision=d, status='partial' if d['conclusion']['id'] == 'manual' else 'success',
+        report_url='/skill-runs/' + child['run_id'], error_code=None, safe_reason=None,
+        issue_count=sum(bool(c['hit_count']) for c in d['checks'].values()),
+        blocked_issue_count=0, not_checked_count=sum(c['unknown_count'] != 0 for c in d['checks'].values()),
+        checked_ok_count=0, not_applicable_count=0, class_confirmation_count=0,
+        analysis_completion='completed', ledger_status='complete', expected_complete=True)
     return result

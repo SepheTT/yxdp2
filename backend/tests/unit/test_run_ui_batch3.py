@@ -132,6 +132,16 @@ class BrowserRecheckProjectionTests(unittest.TestCase):
         self.assertEqual(views.with_run_warnings(v,warnings,admin=True)['attention_technical'],warnings)
         self.assertEqual(views.attention_explanation(got).count('需要人工核对的问题'),1)
 
+    def test_recovered_protocol_slip_and_spent_budget_are_not_shown_to_users(self):
+        v=dict(state='done',notes=[],reasons=[],result_completion=dict(state='complete',label='已完成',scope_note=None,pending=[],manual=[],stop_reasons=[]))
+        quiet=['tool_runtime_protocol_error:tool_call_incomplete_finish_reason','tool_call_protocol_recovered','tool_loop_cumulative_input_cap_reached']
+        self.assertEqual(views.with_run_warnings(v,quiet)['attention'],[])
+        self.assertEqual(views.with_run_warnings(v,quiet,admin=True)['attention_technical'],quiet)
+        unrecovered=views.with_run_warnings(v,['tool_runtime_protocol_error:tool_call_incomplete_finish_reason'])
+        self.assertEqual([m['text'] for m in unrecovered['attention']],['运行留下了一条未说明原因的提示，请联系管理员查看。'])
+        no_docs=views.with_run_warnings(v,['tool_runtime_search_skill_kb_no_readable_docs'])
+        self.assertIn('还没有可查的依据资料',no_docs['attention'][0]['text'])
+
     def test_normal_completion_is_not_presented_as_an_unchecked_gap(self):
         v=dict(state='done',notes=[],reasons=[],result_completion=dict(state='complete',label='已完成',scope_note=None,pending=[],manual=[],stop_reasons=[]))
         self.assertEqual(views.attention_messages(v),[])
