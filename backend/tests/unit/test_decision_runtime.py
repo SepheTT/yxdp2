@@ -212,6 +212,8 @@ class DecisionRuntimeTests(TestCase):
         self.assertNotIn('decision_trial', plain['trace'])
 
     def test_three_record_projection_separates_manual_and_technical_failure(self):
+        # This fixture represents production collection, not a preview snapshot.
+        self.session.collection.active = True
         normal = self.finish(sources(a_facts()))['output_object']['decision']
         manual = self.finish(sources(a_facts(), 'invalid'))['output_object']['decision']
         p = batch_projection([dict(execution_status='success', decision=normal), dict(execution_status='success', decision=manual),
@@ -549,6 +551,8 @@ class DecisionBatchPG(TestCase):
             if len(count) == 3: raise RuntimeError('合成技术失败')
             context, _, _ = start_run_context(kw['conn'], run_id)
             session = DecisionSession(version, run_id=run_id, original_text='合成材料')
+            # The stub bypasses the real loop that enables production collection.
+            session.collection.active = True
             facts = sources(b_facts(copies=3 if len(count) == 1 else 1))
             if len(count) == 2: facts.pop('first_note')
             session.submit(dict(inputs=facts))

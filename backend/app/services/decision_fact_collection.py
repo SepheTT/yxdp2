@@ -192,6 +192,7 @@ class DecisionFactCollection:
         self.boundary = None
         self.summary_index = None
         self.budget = None
+        self.active = False
         self.steps = []
         self.last_action = '尚未提交当前批事实'
         self.request_room = None
@@ -243,7 +244,15 @@ class DecisionFactCollection:
         return None
 
     def bind(self, budget, steps):
+        self.active = True
         self.budget, self.steps = budget, steps
+        self.observe_delivery(budget)
+        # Do not run the generic length-triggered original-text compactor on
+        # unverified batches. Only our verified checkpoint may release them.
+        budget.message_compactor = self.compact_history
+
+    def observe_delivery(self, budget):
+        """Track actual sends even when this session does not use batching."""
         observer = budget.input_observer
         def sent(messages):
             if observer is not None:
@@ -264,9 +273,6 @@ class DecisionFactCollection:
                     if isinstance(text, str) and text and self.session.materials[ref].startswith(text):
                         self.session.material_sent[ref] = max(self.session.material_sent.get(ref, 0), len(text))
         budget.input_observer = sent
-        # Do not run the generic length-triggered original-text compactor on
-        # unverified batches. Only our verified checkpoint may release them.
-        budget.message_compactor = self.compact_history
 
     def project(self, name, payload):
         if not name.startswith(('read_', 'search_', 'patient_record_')):
