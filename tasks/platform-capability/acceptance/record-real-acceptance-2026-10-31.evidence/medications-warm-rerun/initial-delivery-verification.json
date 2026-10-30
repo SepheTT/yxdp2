@@ -1,0 +1,17 @@
+{
+  "verdict": "NOT READY",
+  "verdicts": {
+    "input.encounter:authoring": true,
+    "input.list<encounter>:workflow_v2": true,
+    "material.compute.medication_math:material_plan": true,
+    "material.record.basics:material_plan": true,
+    "material.record.diagnoses:material_plan": true,
+    "material.record.medications:material_plan": false,
+    "template.check_one_record:v1:general_record_check": true,
+    "tool.patient_record_read_original:deep_agent": true
+  },
+  "common_failures": [],
+  "local_hash_matches_live": true,
+  "report_hash": "c457b353d990a82d5d64ab183959ccdd632c520e0df526444bece4e457cced35",
+  "approval_fields_null": true
+}

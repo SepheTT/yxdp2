@@ -1,0 +1,27 @@
+{
+  "raw_1030_checker_failed": 1,
+  "contract_source_type": "skill rule section; not retrieval_chunks",
+  "passed": 1,
+  "total": 1,
+  "checks": [
+    {
+      "run_id": "8e24f3c7-4aaf-4db4-a786-d10aea7e6517",
+      "issue_index": 0,
+      "basis_index": 0,
+      "source_type": "bound_skill_version_rule_section",
+      "checks": {
+        "origin": true,
+        "version_section_identity": true,
+        "verbatim": true,
+        "evidence_hash": true,
+        "actual_delivery": true,
+        "returned_payload_hash_actual_send": true
+      },
+      "passed": true,
+      "source_text_hash": "400207e93d1e7cac9485a1963c1497c4a2c8ae682803e8cc22bd213accdeda03"
+    }
+  ],
+  "raw_checks_preserved": true,
+  "owner": "tool_runtime/skill_rules_tool.py:build_skill_rules_tool; patient_record_result_contract.py:_REFERENCE_CHANNELS/_basis_ref",
+  "owner_source_sha256": "21e43f9baad1d54d07641cff5241087978b8230390e8017471f319f9dbec4c16"
+}

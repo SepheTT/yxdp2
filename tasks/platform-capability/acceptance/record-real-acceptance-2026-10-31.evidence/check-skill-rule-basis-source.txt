@@ -1,0 +1,53 @@
+"""Independent rule-section identity/verbatim/delivery check; leaves raw 10-30 checks intact."""
+import ast
+import hashlib
+import json
+import re
+import reproof as r
+
+
+def main():
+    function = next(n for n in ast.parse((r.ROOT / 'backend/app/services/tool_runtime/skill_rules_tool.py').read_text()).body
+                    if isinstance(n, ast.FunctionDef) and n.name == 'sections')
+    namespace = dict(re=re, MAX_SECTION_CHARS=4000)
+    exec(compile(ast.Module(body=[function], type_ignores=[]), '<pure sections function>', 'exec'), namespace)
+    results = []
+    inventory = json.loads((r.OUT / 'inventory.json').read_text())
+    with r.db() as c:
+        for item in inventory:
+            if not item.get('run_id'):
+                continue
+            rid = item['run_id']
+            row = c.execute('SELECT skill_version_id,output_object_json,agent_trace_json FROM general_runs WHERE run_id=%s', (rid,)).fetchone()
+            out = r.obj(row['output_object_json'])
+            steps = r.obj(row['agent_trace_json']).get('steps', [])
+            for i, issue in enumerate(out.get('issues', [])):
+                for j, basis in enumerate(issue.get('basis_refs', [])):
+                    if not basis.get('document_id', '').startswith('skill_rule:'):
+                        continue
+                    version = c.execute('SELECT logic_notes FROM skill_versions WHERE skill_version_id=%s', (row['skill_version_id'],)).fetchone()
+                    sections = namespace['sections'](version['logic_notes'] or '')
+                    index = int(basis['chunk_id'].removeprefix('section-')) if re.fullmatch(r'section-\d+', basis['chunk_id']) else -1
+                    text = sections[index]['text'] if 0 <= index < len(sections) else ''
+                    returned = [s for s in steps if s.get('step') == 'material_tool_return' and s.get('tool') == 'read_skill_rules']
+                    sent = [s for s in steps if s.get('step') == 'material_supplement_delivery' and s.get('tool') == 'read_skill_rules']
+                    flags = dict(origin=basis.get('origin_run_id') == rid,
+                        version_section_identity=basis['document_id'] == 'skill_rule:' + row['skill_version_id'] and 0 <= index < len(sections),
+                        verbatim=bool(basis.get('excerpt')) and all(' '.join(x.split()) in ' '.join(text.split()) for x in basis['excerpt'].split('\n') if x.strip()),
+                        evidence_hash=hashlib.sha256(text.encode()).hexdigest() == basis.get('evidence_text_hash'),
+                        actual_delivery=any(basis['source_ref'] in [x if isinstance(x, str) else x.get('source_ref') for x in s.get('basis_refs', [])] for s in sent),
+                        returned_payload_hash_actual_send=bool(returned) and all(any(s.get('payload_hash') == x.get('payload_hash') for s in sent) for x in returned))
+                    results.append(dict(run_id=rid, issue_index=i, basis_index=j, source_type='bound_skill_version_rule_section',
+                        checks=flags, passed=all(flags.values()), source_text_hash=hashlib.sha256(text.encode()).hexdigest()))
+    raw = [json.loads((r.OUT / ('check-' + x['run_id'] + '.json')).read_text()) for x in inventory if x.get('run_id')]
+    failed = sum(x.get('basis', {}).get('total', 0) - x.get('basis', {}).get('passed', 0) for x in raw)
+    assert failed == len(results) == 1
+    assert all(x['passed'] for x in results)
+    r.dump('skill-rule-basis-check.json', dict(raw_1030_checker_failed=failed, contract_source_type='skill rule section; not retrieval_chunks',
+        passed=len(results), total=len(results), checks=results, raw_checks_preserved=True,
+        owner='tool_runtime/skill_rules_tool.py:build_skill_rules_tool; patient_record_result_contract.py:_REFERENCE_CHANNELS/_basis_ref'))
+    print(json.dumps(dict(rule_basis_total=len(results), rule_basis_passed=sum(x['passed'] for x in results))))
+
+
+if __name__ == '__main__':
+    main()

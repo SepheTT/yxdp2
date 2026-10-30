@@ -1,0 +1,12 @@
+{
+  "script_path": "/private/tmp/yxdp2-medications-rerun-1031/run.py",
+  "script_sha256": "b32cf2a6b410c85b79b049d6156de908160a0037b6c39a27dc759c4d684bfbb2",
+  "helper_sha256": {
+    "reproof.py": "483b257ff463d7d8379ce9e3528f593f38455305f32ae53855d3af1c829e03b6",
+    "checks.py": "b6e2772288e56f0454a49efca5df8e3baedfc059466c678fa11455c5ce37e05c"
+  },
+  "helpers_unchanged": true,
+  "database_connection_safety": "default_transaction_read_only=on; SET TRANSACTION READ ONLY; sslmode=disable; passfile=/dev/null",
+  "production_python_files_edited": false,
+  "preview_requests_authorized": 2
+}

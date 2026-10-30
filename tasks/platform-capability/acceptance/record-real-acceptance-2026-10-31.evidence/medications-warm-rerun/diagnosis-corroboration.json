@@ -1,0 +1,95 @@
+{
+  "prior_diagnosis_source": "User-supplied read-only diagnosis; corroborated code and frozen scopes",
+  "scopes": [
+    {
+      "run_id": "8d906e3d-608a-448b-b105-d3bb04d039b8",
+      "run_purpose": "studio_eval",
+      "reference_trial_present": false,
+      "frozen_document_count": 3,
+      "frozen_document_ids_hash": "0582f357bc919c750c1d7fd12e8d2ab164dfc0d38b98785e244ba3700eb7ea9c",
+      "material_plan_has_topic_search": true,
+      "expected_ledger_id_seen": true,
+      "mistyped_ledger_id_seen": false,
+      "completion": "completed",
+      "prior_gap_counts": null
+    },
+    {
+      "run_id": "20ac99fe-37c8-4c9f-bb22-6853bbaafc55",
+      "run_purpose": "studio_eval",
+      "reference_trial_present": false,
+      "frozen_document_count": 3,
+      "frozen_document_ids_hash": "0582f357bc919c750c1d7fd12e8d2ab164dfc0d38b98785e244ba3700eb7ea9c",
+      "material_plan_has_topic_search": true,
+      "expected_ledger_id_seen": false,
+      "mistyped_ledger_id_seen": false,
+      "completion": "partial",
+      "prior_gap_counts": null
+    },
+    {
+      "run_id": "6e0a2304-1973-4239-8183-d668bb237afe",
+      "run_purpose": "studio_eval",
+      "reference_trial_present": false,
+      "frozen_document_count": 3,
+      "frozen_document_ids_hash": "0582f357bc919c750c1d7fd12e8d2ab164dfc0d38b98785e244ba3700eb7ea9c",
+      "material_plan_has_topic_search": true,
+      "expected_ledger_id_seen": true,
+      "mistyped_ledger_id_seen": false,
+      "completion": "completed",
+      "prior_gap_counts": null
+    },
+    {
+      "run_id": "c7c24148-f4bf-4677-8c1c-08c5cb40360b",
+      "run_purpose": "studio_eval",
+      "reference_trial_present": false,
+      "frozen_document_count": 3,
+      "frozen_document_ids_hash": "0582f357bc919c750c1d7fd12e8d2ab164dfc0d38b98785e244ba3700eb7ea9c",
+      "material_plan_has_topic_search": true,
+      "expected_ledger_id_seen": false,
+      "mistyped_ledger_id_seen": false,
+      "completion": "partial",
+      "prior_gap_counts": null
+    },
+    {
+      "run_id": "0bc48f06-149f-451e-8486-628e1d9dab6e",
+      "run_purpose": "studio_eval",
+      "reference_trial_present": false,
+      "frozen_document_count": 3,
+      "frozen_document_ids_hash": "0582f357bc919c750c1d7fd12e8d2ab164dfc0d38b98785e244ba3700eb7ea9c",
+      "material_plan_has_topic_search": true,
+      "expected_ledger_id_seen": true,
+      "mistyped_ledger_id_seen": true,
+      "completion": "partial",
+      "prior_gap_counts": {
+        "record_evidence_missing": 1,
+        "coverage_incomplete": 2,
+        "basis_not_found": 16
+      }
+    },
+    {
+      "run_id": "a8338ac7-9a69-44e3-b59f-4eb1bb91f794",
+      "run_purpose": "studio_eval",
+      "reference_trial_present": false,
+      "frozen_document_count": 3,
+      "frozen_document_ids_hash": "0582f357bc919c750c1d7fd12e8d2ab164dfc0d38b98785e244ba3700eb7ea9c",
+      "material_plan_has_topic_search": true,
+      "expected_ledger_id_seen": false,
+      "mistyped_ledger_id_seen": false,
+      "completion": "partial",
+      "prior_gap_counts": {
+        "record_evidence_missing": 1,
+        "basis_not_found": 8,
+        "coverage_incomplete": 2
+      }
+    }
+  ],
+  "original_failures_cause": "existing knowledge.topic_search retrieval_deadline_exceeded after cold restart; first record also one model ledger-ID typo",
+  "related_to_1249": false,
+  "default_retrieval_deadline_seconds": 3.5,
+  "cold_cache_causation": "Prior diagnostic conclusion supplied by user, not a new cache fault-injection experiment",
+  "code_locations": [
+    "material_blocks/registry.py:87",
+    "material_blocks/runtime.py:235",
+    "document_retrieval_gateway.py:64"
+  ],
+  "introduced_commit": "0e53a440f"
+}
