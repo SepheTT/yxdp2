@@ -2417,12 +2417,14 @@ def _uses_inline_result(version_meta: dict[str, Any]) -> bool:
 
 
 def _ordinary_text_skill_policy(run_ctx, dispatch_ctx):
+    from app.services.decision_rules_lifecycle import declaration as decision_declaration
     from app.services.structured_table_result_service import table_contract
     schema = _load_version_meta_object(dispatch_ctx.version_meta, 'output_schema') or {}
     kind = (schema.get('result_contract') or {}).get('kind')
     return (not run_ctx.encounter_context
         and not _is_default_agent_chat_substrate(dispatch_ctx.version_meta)
         and not table_contract(dispatch_ctx.version_meta)
+        and decision_declaration(dispatch_ctx.version_meta) is None
         and getattr(dispatch_ctx, 'table_row_accumulator', None) is None
         and kind in (None, 'text')
         and (dispatch_ctx.version_meta.get('completion_contract') or {}).get('kind') in (None, 'text'))
