@@ -1,0 +1,87 @@
+{
+  "schema_version": "decision/v1",
+  "title": "经济性比例计分（合成验收）",
+  "inputs": [
+    {
+      "id": "lowest_cost",
+      "label": "最低治疗费用",
+      "instruction": "填写同一治疗周期已核对的费用",
+      "type": "number",
+      "unit": "元"
+    },
+    {
+      "id": "drug_cost",
+      "label": "评价药品治疗费用",
+      "instruction": "填写同一治疗周期已核对的费用",
+      "type": "number",
+      "unit": "元"
+    }
+  ],
+  "calculations": [
+    {
+      "id": "economy_score",
+      "label": "经济性得分",
+      "op": "ratio",
+      "numerator": {
+        "ref": "lowest_cost"
+      },
+      "denominator": {
+        "ref": "drug_cost"
+      },
+      "scale": 3,
+      "min": 0,
+      "max": 3,
+      "unit": "分",
+      "basis": {
+        "author_text": "最低治疗费用÷评价药品治疗费用×3，最高3分"
+      }
+    }
+  ],
+  "checks": [],
+  "manual": [],
+  "conclusion": {
+    "label": "经济性",
+    "mode": "disjoint",
+    "options": [
+      {
+        "id": "high",
+        "label": "达到满分"
+      },
+      {
+        "id": "low",
+        "label": "未达满分"
+      }
+    ],
+    "rows": [
+      {
+        "id": "full",
+        "label": "达到满分",
+        "when": {
+          "op": "gte",
+          "left": {
+            "ref": "economy_score"
+          },
+          "right": {
+            "literal": 3
+          }
+        },
+        "result": "high"
+      },
+      {
+        "id": "partial",
+        "label": "未达满分",
+        "when": {
+          "op": "lt",
+          "left": {
+            "ref": "economy_score"
+          },
+          "right": {
+            "literal": 3
+          }
+        },
+        "result": "low"
+      }
+    ],
+    "unmatched": "manual"
+  }
+}

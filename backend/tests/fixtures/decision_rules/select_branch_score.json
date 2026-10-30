@@ -1,0 +1,250 @@
+{
+  "schema_version": "decision/v1",
+  "title": "按类别与使用途径取分（合成回归）",
+  "inputs": [
+    {
+      "id": "category",
+      "label": "药品类别",
+      "instruction": "合成取分测试",
+      "type": "choice",
+      "options": [
+        {
+          "id": "chem",
+          "label": "化药",
+          "value": "chem"
+        },
+        {
+          "id": "bio",
+          "label": "生物制品",
+          "value": "bio"
+        },
+        {
+          "id": "tcm",
+          "label": "中成药",
+          "value": "tcm"
+        }
+      ]
+    },
+    {
+      "id": "route",
+      "label": "使用途径",
+      "instruction": "合成取分测试",
+      "type": "choice",
+      "options": [
+        {
+          "id": "iv",
+          "label": "静脉",
+          "value": "iv"
+        },
+        {
+          "id": "other",
+          "label": "非静脉",
+          "value": "other"
+        }
+      ]
+    },
+    {
+      "id": "process",
+      "label": "化学药品体内过程得分",
+      "instruction": "已核对的分支得分",
+      "type": "number",
+      "domain": {
+        "min": 0,
+        "max": 10
+      }
+    },
+    {
+      "id": "iv_score",
+      "label": "药剂学与使用方法(静脉)得分",
+      "instruction": "已核对的分支得分",
+      "type": "number",
+      "domain": {
+        "min": 0,
+        "max": 10
+      }
+    },
+    {
+      "id": "non_iv_score",
+      "label": "药剂学与使用方法(非静脉)得分",
+      "instruction": "已核对的分支得分",
+      "type": "number",
+      "domain": {
+        "min": 0,
+        "max": 10
+      }
+    },
+    {
+      "id": "evidence",
+      "label": "中成药三结合证据",
+      "instruction": "合成取分测试",
+      "type": "choice",
+      "options": [
+        {
+          "id": "full",
+          "label": "三结合充分",
+          "value": 6
+        },
+        {
+          "id": "partial",
+          "label": "三结合部分",
+          "value": 3
+        }
+      ]
+    }
+  ],
+  "calculations": [
+    {
+      "id": "total",
+      "label": "药学特性小计",
+      "op": "sum",
+      "terms": [
+        {
+          "ref": "category_score"
+        },
+        {
+          "ref": "route_score"
+        }
+      ]
+    },
+    {
+      "id": "category_score",
+      "label": "按药品类别取分",
+      "op": "select",
+      "mode": "disjoint",
+      "rows": [
+        {
+          "id": "chem_row",
+          "label": "化药或生物制品",
+          "when": {
+            "op": "in",
+            "left": {
+              "ref": "category"
+            },
+            "right": {
+              "literal": [
+                "chem",
+                "bio"
+              ]
+            }
+          },
+          "value": {
+            "ref": "process_score"
+          }
+        },
+        {
+          "id": "tcm_row",
+          "label": "中成药",
+          "when": {
+            "op": "eq",
+            "left": {
+              "ref": "category"
+            },
+            "right": {
+              "literal": "tcm"
+            }
+          },
+          "value": {
+            "ref": "evidence.value"
+          }
+        }
+      ]
+    },
+    {
+      "id": "route_score",
+      "label": "药剂学与使用方法得分",
+      "op": "select",
+      "mode": "disjoint",
+      "rows": [
+        {
+          "id": "iv_row",
+          "label": "静脉",
+          "when": {
+            "op": "eq",
+            "left": {
+              "ref": "route"
+            },
+            "right": {
+              "literal": "iv"
+            }
+          },
+          "value": {
+            "ref": "iv_score"
+          }
+        },
+        {
+          "id": "other_row",
+          "label": "非静脉",
+          "when": {
+            "op": "eq",
+            "left": {
+              "ref": "route"
+            },
+            "right": {
+              "literal": "other"
+            }
+          },
+          "value": {
+            "ref": "non_iv_score"
+          }
+        }
+      ]
+    },
+    {
+      "id": "process_score",
+      "label": "化学药品体内过程得分",
+      "op": "sum",
+      "terms": [
+        {
+          "ref": "process"
+        }
+      ]
+    }
+  ],
+  "checks": [],
+  "manual": [],
+  "conclusion": {
+    "label": "建议",
+    "mode": "disjoint",
+    "unmatched": "manual",
+    "options": [
+      {
+        "id": "pass",
+        "label": "达到10分"
+      },
+      {
+        "id": "low",
+        "label": "不足10分"
+      }
+    ],
+    "rows": [
+      {
+        "id": "pass_row",
+        "label": "达到10分",
+        "when": {
+          "op": "gte",
+          "left": {
+            "ref": "total"
+          },
+          "right": {
+            "literal": 10
+          }
+        },
+        "result": "pass"
+      },
+      {
+        "id": "low_row",
+        "label": "不足10分",
+        "when": {
+          "op": "lt",
+          "left": {
+            "ref": "total"
+          },
+          "right": {
+            "literal": 10
+          }
+        },
+        "result": "low"
+      }
+    ]
+  }
+}

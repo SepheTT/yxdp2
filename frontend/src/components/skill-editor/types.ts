@@ -6,6 +6,7 @@ export type FieldSchema = {
   type: "text" | "number" | "textarea" | "select" | "date" | "switch" | "encounter";
   required?: boolean;
   placeholder?: string;
+  format?: "datetime-local";
   description?: string;
   defaultValue?: unknown;
   options?: { label: string; value: string }[];

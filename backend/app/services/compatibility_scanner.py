@@ -59,7 +59,7 @@ DYNAMIC_INSTALL_KEYWORDS = frozenset({
     "requirements.txt", "install_dependencies",
 })
 
-BUNDLE_DIRS = frozenset({"scripts", "references", "assets"})
+BUNDLE_DIRS = frozenset({"scripts", "references", "assets", "rules"})
 
 # JS/MJS/CJS file extensions eligible for content-aware scanning
 _JS_EXTS = {".mjs", ".js", ".cjs"}
@@ -179,6 +179,7 @@ def scan_bundle(
     has_scripts = False
     has_references = False
     has_assets = False
+    has_rules = False
     has_root_executables = False
     _EXEC_EXTS = {".py", ".sh", ".js", ".mjs", ".cjs"}
     _SKIP_ROOT = {"SKILL.md", "README.md", "LICENSE", ".gitignore"}
@@ -194,6 +195,8 @@ def scan_bundle(
             has_references = True
         elif top_dir == "assets":
             has_assets = True
+        elif top_dir == "rules":
+            has_rules = True
         elif not top_dir and filename not in _SKIP_ROOT and not filename.startswith("."):
             ext = "." + filename.rsplit(".", 1)[-1] if "." in filename else ""
             if ext.lower() in _EXEC_EXTS:
@@ -303,12 +306,14 @@ def scan_bundle(
     elif has_references or has_assets:
         report.suggested_runtime_mode = "deep_agent"
         report.required_capabilities.append("bundle_mount")
+    elif has_rules:
+        report.suggested_runtime_mode = "deep_agent"
     else:
         report.suggested_runtime_mode = "default"
 
-    is_bundle = has_scripts or has_references or has_assets or has_root_executables
+    is_bundle = has_scripts or has_references or has_assets or has_rules or has_root_executables
     if report.suggested_runtime_mode == "deep_agent" and is_bundle:
-        if report.script_manifest:
+        if report.script_manifest or has_rules:
             report.suggested_execution_protocol = "tool_runtime_v1"
         elif _frontmatter_has_tool_call_tools(frontmatter_text):
             report.suggested_execution_protocol = "tool_runtime_v1"

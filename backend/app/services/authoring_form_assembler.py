@@ -66,7 +66,11 @@ def form_input_schema(form):
         return document_section_candidate('', resources=[])['skill_spec']['input_schema']
     if form.processing == 'encounter':
         from app.services.material_blocks.templates import resolve_template
-        return resolve_template(dict(id='check_one_record', version=1, variant=form.record_variant)).catalog(privileged=True)['input_schema']
+        schema = resolve_template(dict(id='check_one_record', version=1, variant=form.record_variant)).catalog(privileged=True)['input_schema']
+        for field in schema['fields']:
+            if field['key'] == 'focus_scope':
+                field['label'] = form.focus_scope_label.strip() or '关注范围'
+        return schema
     from app.services.general_authoring_service import _input_schema
     return _input_schema(dict(fields=[dict(key='input', label='本次输入文字',
         type='text' if form.processing == 'table' else 'textarea', required=form.processing == 'table')]))
@@ -75,7 +79,7 @@ def form_input_schema(form):
 def form_shape(form: AuthoringFormInput):
     """The author-confirmed result shape, or None while unconfirmed or stale."""
     from app.schemas.author_shape import confirmed_shape
-    return confirmed_shape(form.author_shape, form.author_shape_confirmation, form.output)
+    return confirmed_shape(form.author_shape, form.author_shape_confirmation, form.output, form.batch_report)
 
 
 def document_columns(form: AuthoringFormInput) -> list[str]:
@@ -93,6 +97,8 @@ def assemble_form_candidate(form: AuthoringFormInput, *, checks: list, bundle_fi
     from app.services.general_authoring_service import _output_schema, _normalized_draft_tools
     from app.services.general_authoring_session_service import validate_skill_candidate
     from app.services.material_blocks.templates import resolve_template
+    from app.services.decision_rules_lifecycle import require_confirmed, compile_rules
+    require_confirmed(form)
     shape = form_shape(form)
     if form.processing == 'document':
         from app.services.skill_brief import document_section_candidate
@@ -101,6 +107,7 @@ def assemble_form_candidate(form: AuthoringFormInput, *, checks: list, bundle_fi
         # The confirmed shape only fixes the columns here (document_columns); each section's own
         # structured table is already the author's columns, so nothing is arranged per section.
         candidate['skill_spec']['bundle_files'] += deepcopy(bundle_files)
+        compile_rules(form, candidate['skill_spec'])
         blocking = validate_skill_candidate(candidate, inherited_bundle=inherited_bundle)
         if blocking:
             raise ValueError('candidate_invalid: ' + '; '.join(blocking))
@@ -136,17 +143,19 @@ def assemble_form_candidate(form: AuthoringFormInput, *, checks: list, bundle_fi
     if form.processing == 'table':
         if authoring_enabled():
             spec['check_runner'] = {'version': 1}
-        spec['tool_runtime_tools'].append('read_skill_kb_section')
     # Label and interaction data are generic tools: a material (a discharge list, a prescription text) may
     # need them as much as a table row or a record; the model calls them only when the work needs them.
     if form.processing in ('table', 'encounter', 'material'):
         from app.services.tool_runtime.reference_data_tools import DRUG_INTERACTION_TOOL, DRUG_LABEL_TOOL
         spec['tool_runtime_tools'] += [DRUG_INTERACTION_TOOL, DRUG_LABEL_TOOL]
     spec['tool_runtime_tools'] = (_normalized_draft_tools(spec) or {}).get('enabled_tools', [])
+    if form.processing in ('table', 'encounter') and form.batch_report is not None:
+        spec['output_schema']['batch_report'] = form.batch_report.model_dump()
     if shape:
         spec['output_schema']['author_shape'] = shape.model_dump()
     candidate = dict(object_type='skill', display_name=form.name, description=form.purpose, skill_spec=spec,
                      resources=deepcopy(resources), environment_requirements=[], open_questions=[])
+    compile_rules(form, candidate['skill_spec'])
     blocking = validate_skill_candidate(candidate, inherited_bundle=inherited_bundle)
     if blocking:
         raise ValueError('candidate_invalid: ' + '; '.join(blocking))

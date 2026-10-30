@@ -9,7 +9,14 @@ const words: Record<string, string> = {
   '没查全的地方：有病历事实没对上原文': '部分病历内容没能对上原文，已查出的问题仍保留。',
   patient_record_unreferenced_mentions: '部分病历内容没能对上原文，已查出的问题仍保留。',
   '平台底线规则变化：缺少本次已核对依据的判断改为需人工。': '有些判断缺少核对过的依据，已列为待人工判断。',
+  consistency_review_incomplete: '结论没有完成二次核对，请药师核对。',
+  tool_runtime_search_skill_kb_no_readable_docs: '这个技能还没有可查的依据资料，查资料这一步没有结果；请在技能里选好依据资料。',
 };
+// Mirrors backend SILENT_WARNINGS: recovered protocol slips and a spent input budget the stop reason already states.
+const SILENT = new Set(['tool_call_protocol_recovered', 'tool_loop_cumulative_input_cap_reached']);
+function silentWarning(raw: string, raws: string[]): boolean {
+  return SILENT.has(raw) || (raw.startsWith('tool_runtime_protocol_error:') && raws.includes('tool_call_protocol_recovered'));
+}
 function plain(text: string): string {
   return words[text] || text.replace('病历事实部分未完整核对，需人工核实。', '部分病历内容还没核实清楚')
     .replace(/独立复核发现结论与技能规则或所引原文矛盾，需按规则重判或改判(?:需人工|人工)。?/g, '再次核对时发现判断与检查要求或所引原文不一致，需要重新判断。')
@@ -43,8 +50,11 @@ export function resultAttention(view: AuthorResultView, warnings: unknown[] = []
     if (view.state !== 'done') view.reasons.forEach(r => add(r, 'reasons'));
     view.warning_messages?.forEach(w => add(w, 'warnings', w === words.patient_record_unreferenced_mentions ? 'coverage' : 'manual'));
   }
-  warnings.forEach(w => {
-    const raw = typeof w === 'string' ? w : JSON.stringify(w);
+  if (view.kind === 'sections') view.sections.filter(s => s.unverified).forEach(s =>
+    add(`${s.title}：这一段的出处没有对上本次已核对的依据`, 'unverified'));
+  const raws = warnings.map(w => typeof w === 'string' ? w : JSON.stringify(w));
+  raws.forEach(raw => {
+    if (silentWarning(raw, raws)) return;
     add(words[raw] || (/[\u3400-\u9fff]/.test(raw) ? raw : '运行留下了一条未说明原因的提示，请联系管理员查看。'), 'warnings', raw === 'patient_record_unreferenced_mentions' ? 'coverage' : 'manual', [raw]);
   });
   return [...messages.values()];

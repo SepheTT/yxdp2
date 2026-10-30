@@ -158,6 +158,7 @@ class TestGeneralWorkflowRuntime(unittest.TestCase):
         self.assertEqual(result["output"], "child output")
         self.assertEqual(run_child.call_args.kwargs["version"]["skill_version_id"], "child-v1")
         self.assertEqual(run_child.call_args.kwargs["lifecycle_enforcement"], "allow_non_active")
+        self.assertEqual(run_child.call_args.kwargs['general_input'], {'input': 'hello'})
 
     @patch("app.services.general_workflow_runtime.fetch_one", return_value={"status": "cancelled"})
     def test_cancelled_parent_starts_no_node(self, _status):

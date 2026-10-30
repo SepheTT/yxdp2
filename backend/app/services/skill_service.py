@@ -1957,6 +1957,9 @@ def create_skill_version(
     explicit_bundle = str(payload.get("bundle_root_path") or "").strip() or None
     effective_bundle = explicit_bundle or prev_bundle
 
+    from app.services.decision_rules_lifecycle import compile_input_schema
+    payload['input_schema'] = compile_input_schema({**payload, 'bundle_root_path': effective_bundle}, payload.get('input_schema') or {})
+
     execution_protocol = payload.get("execution_protocol") or prev_protocol or "code_block_v1"
     if runtime_mode != "deep_agent" or execution_protocol not in ("code_block_v1", "tool_runtime_v1"):
         execution_protocol = "code_block_v1"
@@ -2645,7 +2648,8 @@ def _create_general_version(
     from app.services.patient_record_publish_service import has_encounter_input
     from app.services.patient_record_result_contract import REPORT_FORMAT_NOTICE
     encounter_input = has_encounter_input({"input_schema": input_schema})
-    if encounter_input:
+    from app.services.decision_rules_lifecycle import declaration as decision_declaration
+    if encounter_input or decision_declaration({'output_schema': output_schema, 'skill_config': skill_config}):
         is_published = False
     if output_artifact_contract:
         output_schema["output_artifact_contract"] = output_artifact_contract

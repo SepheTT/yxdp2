@@ -266,6 +266,64 @@ def shape_confirm_endpoint(form_draft_id: UUID, payload: ShapeConfirmRequest, co
         raise HTTPException(status_code=422, detail='author_shape_invalid') from exc
 
 
+from app.schemas.authoring_form import SaveDecisionRequest, AnswerDecisionQuestionRequest, ConfirmDecisionRequest
+from app.schemas.decision_authoring import RevisionRequest, ImportDecisionRequest, CalculateRequest
+from app.services import decision_authoring_service as decision_assist
+
+
+@router.post('/forms/{form_draft_id}/decision/import')
+def import_decision_endpoint(form_draft_id: UUID, payload: ImportDecisionRequest, conn=Depends(get_db),
+                             current_user: CurrentUser = Depends(require_role('member'))):
+    return _form_call(decision_assist.import_package, conn, current_user, form_draft_id=str(form_draft_id),
+                      **payload.model_dump(), is_admin=current_user.role == 'admin')
+
+
+@router.post('/forms/{form_draft_id}/decision/wait')
+def wait_decision_endpoint(form_draft_id: UUID, payload: RevisionRequest, conn=Depends(get_db),
+                           current_user: CurrentUser = Depends(require_role('member'))):
+    return _form_call(decision_assist.wait_for_package, conn, current_user, form_draft_id=str(form_draft_id),
+                      **payload.model_dump(), is_admin=current_user.role == 'admin')
+
+
+@router.post('/forms/{form_draft_id}/decision/calculate')
+def calculate_decision_endpoint(form_draft_id: UUID, payload: CalculateRequest, conn=Depends(get_db),
+                                current_user: CurrentUser = Depends(require_role('member'))):
+    return _form_call(decision_assist.calculate, conn, current_user, form_draft_id=str(form_draft_id),
+                      **payload.model_dump(), is_admin=current_user.role == 'admin')
+
+
+@router.put('/forms/{form_draft_id}/decision')
+def save_decision_endpoint(form_draft_id: UUID, payload: SaveDecisionRequest, conn=Depends(get_db),
+                           current_user: CurrentUser = Depends(require_role('member'))):
+    return _form_call(decision_assist.save, conn, current_user, form_draft_id=str(form_draft_id),
+        expected_revision=payload.expected_revision, decision=payload.decision, questions=payload.questions,
+        is_admin=current_user.role == 'admin')
+
+
+@router.put('/forms/{form_draft_id}/decision/questions/{question_id}')
+def answer_decision_endpoint(form_draft_id: UUID, question_id: str, payload: AnswerDecisionQuestionRequest, conn=Depends(get_db),
+                             current_user: CurrentUser = Depends(require_role('member'))):
+    return _form_call(forms.answer_decision_question, conn, current_user, form_draft_id=str(form_draft_id),
+        question_id=question_id, **payload.model_dump(), is_admin=current_user.role == 'admin')
+
+
+@router.post('/forms/{form_draft_id}/decision/confirm')
+def confirm_decision_endpoint(form_draft_id: UUID, payload: ConfirmDecisionRequest, conn=Depends(get_db),
+                              current_user: CurrentUser = Depends(require_role('member'))):
+    return _form_call(forms.confirm_decision, conn, current_user, form_draft_id=str(form_draft_id),
+        **payload.model_dump(), is_admin=current_user.role == 'admin')
+
+
+from app.schemas.authoring_form import ReviewDecisionChapterRequest
+
+
+@router.put('/forms/{form_draft_id}/decision/chapter-review')
+def review_decision_chapter_endpoint(form_draft_id: UUID, payload: ReviewDecisionChapterRequest, conn=Depends(get_db),
+                                    current_user: CurrentUser = Depends(require_role('member'))):
+    return _form_call(forms.review_decision_chapter, conn, current_user, form_draft_id=str(form_draft_id),
+        **payload.model_dump(), is_admin=current_user.role == 'admin')
+
+
 @router.post('/forms/{form_draft_id}/prepare')
 def prepare_form_endpoint(form_draft_id: UUID, payload: PrepareAuthoringFormRequest, conn=Depends(get_db),
                           current_user: CurrentUser = Depends(require_role('member'))):
@@ -651,3 +709,42 @@ def apply_session_endpoint(
         )
     except Exception as exc:  # noqa: BLE001
         _raise_session_error(exc)
+
+
+# Actual-material review uses PR3 host results; these endpoints never call a model.
+from app.schemas.decision_authoring import TrialVersionRequest, TrialReviewRequest, TrialExampleRequest, AcceptExampleRequest
+from app.services import decision_trial_authoring_service as decision_trials
+
+
+@router.post('/forms/{form_draft_id}/decision/trial-data')
+def decision_trial_data_endpoint(form_draft_id: UUID, payload: TrialVersionRequest, conn=Depends(get_db),
+                                 current_user: CurrentUser = Depends(require_role('member'))):
+    return _form_call(decision_trials.trial_data, conn, current_user, form_draft_id=str(form_draft_id),
+                      **payload.model_dump(), is_admin=current_user.role == 'admin')
+
+
+@router.post('/forms/{form_draft_id}/decision/trials/{run_id}/review')
+def decision_trial_review_endpoint(form_draft_id: UUID, run_id: UUID, payload: TrialReviewRequest, conn=Depends(get_db),
+                                   current_user: CurrentUser = Depends(require_role('member'))):
+    return _form_call(decision_trials.review_trial, conn, current_user, form_draft_id=str(form_draft_id), run_id=str(run_id),
+                      **payload.model_dump(), is_admin=current_user.role == 'admin')
+
+
+@router.post('/forms/{form_draft_id}/decision/trials/{run_id}/example')
+def decision_trial_example_endpoint(form_draft_id: UUID, run_id: UUID, payload: TrialExampleRequest, conn=Depends(get_db),
+                                    current_user: CurrentUser = Depends(require_role('member'))):
+    return _form_call(decision_trials.save_example, conn, current_user, form_draft_id=str(form_draft_id), run_id=str(run_id),
+                      **payload.model_dump(), is_admin=current_user.role == 'admin')
+
+
+@router.post('/forms/{form_draft_id}/decision/examples/recompute')
+def decision_examples_recompute_endpoint(form_draft_id: UUID, payload: TrialVersionRequest, conn=Depends(get_db),
+                                         current_user: CurrentUser = Depends(require_role('member'))):
+    return _form_call(decision_trials.recompute_examples, conn, current_user, form_draft_id=str(form_draft_id), **payload.model_dump())
+
+
+@router.post('/forms/{form_draft_id}/decision/examples/{example_id}/accept')
+def decision_example_accept_endpoint(form_draft_id: UUID, example_id: UUID, payload: AcceptExampleRequest, conn=Depends(get_db),
+                                     current_user: CurrentUser = Depends(require_role('member'))):
+    return _form_call(decision_trials.accept_example, conn, current_user, form_draft_id=str(form_draft_id),
+                      example_id=str(example_id), **payload.model_dump())

@@ -1,0 +1,23 @@
+{
+  "modules": [
+    "test_runtime_capability_catalog",
+    "test_runtime_capability_catalog_acceptance",
+    "test_record_skill_path",
+    "test_record_skill_input",
+    "test_patient_record_material_compute",
+    "test_patient_record_material_blocks",
+    "test_patient_record_reading",
+    "test_patient_record_result_contract",
+    "test_patient_record_templates",
+    "test_patient_record_tool_catalog",
+    "test_general_skill_kb_section_and_repeat",
+    "test_decision_runtime"
+  ],
+  "tests_run": 230,
+  "failures": 0,
+  "errors": 0,
+  "skipped": 1,
+  "successful": true,
+  "elapsed_seconds": 10.769,
+  "raw_log_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-29b.evidence/unit-tests.log"
+}

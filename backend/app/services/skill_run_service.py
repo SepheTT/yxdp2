@@ -499,7 +499,7 @@ def get_run_config_v2(
         "workflow_format": workflow_format,
         "table_review_profile": table_profile,
         "table_object_skill": table_object_skill,
-        "input_schema": _parse_input_schema(version) if version else None,
+        "input_schema": _parse_input_schema(version, conn=conn) if version else None,
         "can_run": can_run,
         "block_reason": block_reason,
         "block_message": block_message,
@@ -546,7 +546,7 @@ def _workflow_projection(version: dict | None) -> tuple[Optional[str], Optional[
     return workflow_format, projected["input_schema"], projected["output_schema"]
 
 
-def _parse_input_schema(version: dict) -> Optional[dict]:
+def _parse_input_schema(version: dict, *, conn=None) -> Optional[dict]:
     """Parse input_schema_json, never exposing raw internal fields.
 
     A ``general_workflow_v2`` Version answers from its graph instead: the start
@@ -556,6 +556,13 @@ def _parse_input_schema(version: dict) -> Optional[dict]:
     """
     workflow_format, projected, _ = _workflow_projection(version)
     if workflow_format == "general_workflow_v2" and projected is not None:
+        if conn is not None:
+            from app.services.batch_check_service import fixed_batch_child
+            frozen = fixed_batch_child(conn, _compiled_definition(version))
+            if frozen:
+                from app.services.patient_record_skill_input import schema_fields
+                child = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_version_id=%s', (frozen['skill_version_id'],))
+                projected['fields'].extend(f for f in schema_fields(child or {}) if f.get('decision_input'))
         return projected
     raw = version.get("input_schema_json")
     if not raw:
@@ -818,8 +825,9 @@ async def stream_skill_run(
         input_files=runtime_file_ids,
         options=options_payload,
     )
-    if encounter_input or (runtime_mode == "workflow" and resources):
-        inputs_snapshot["general_input"] = inputs
+    # Text rendering is for the model; host bindings need the original values
+    # on every entry point, including the saved-version Studio preview.
+    inputs_snapshot["general_input"] = inputs
     inputs_snapshot_json = json.dumps(inputs_snapshot, ensure_ascii=False)
 
     from app.services.encounter_skill_run_launch import freeze_run
@@ -890,6 +898,7 @@ async def stream_skill_run(
                             skill_id=skill_id,
                             version=version,
                             input_text=input_text,
+                            general_input=inputs,
                             user_id=user_id,
                             is_admin=is_admin,
                             safe_mode=safe_mode,
@@ -1301,7 +1310,7 @@ def _update_run_success(
                     error_stage=error_stage,
                     knowledge_grounding=result.get("knowledge_grounding"),
                 )
-                report_active = (result.get("patient_record_report_active") is True
+                report_active = (result.get("decision_active") is True or result.get("patient_record_report_active") is True
                                  or result.get("check_runner_report_active") is True
                                  or result.get("evidence_floor_active") is True)
                 report_set = ", output_object_json = %s" if report_active else ""

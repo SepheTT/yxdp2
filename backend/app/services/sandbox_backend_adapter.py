@@ -24,6 +24,30 @@ from typing import Optional
 
 logger = logging.getLogger(__name__)
 
+def _model_skill_view(skill_dir):
+    """Private disposable view: no rules or symlink aliases can reach the model."""
+    if not skill_dir:
+        return None, None
+    root = Path(skill_dir)
+    if not root.is_dir() or not (root / 'rules').exists():
+        # Only rule-table skills need a filtered copy; others keep the direct read-only mount.
+        return skill_dir, None
+    from app.core.config import get_settings
+    view_root = Path(get_settings().sandbox_staged_dir) / 'skill-views'
+    view_root.mkdir(parents=True, exist_ok=True)
+    view = tempfile.TemporaryDirectory(prefix='skill-', dir=view_root)
+    target_root = Path(view.name)
+    for source in root.rglob('*'):
+        rel = source.relative_to(root)
+        if rel.parts[0] == 'rules' or source.is_symlink() or any((root / Path(*rel.parts[:i])).is_symlink() for i in range(1, len(rel.parts))):
+            continue
+        if source.is_file():
+            target = target_root / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, target)
+    return view.name, view
+
+
 _WRITABLE_RUNTIME_PREFIXES = ("/work", "/output")
 
 
@@ -192,7 +216,8 @@ class DockerSandboxSession(SandboxSession):
         self.image = image
         # Path mapping inside adapter — caller passes raw paths
         self.input_dir = _to_host_path(input_dir)
-        self.skill_dir = _to_host_path(skill_dir) if skill_dir else None
+        visible_skill, self._skill_view = _model_skill_view(skill_dir)
+        self.skill_dir = _to_host_path(visible_skill) if visible_skill else None
         self.timeout = timeout
         self.network_disabled = network_disabled
         self.memory_limit = memory_limit
@@ -262,6 +287,8 @@ class DockerSandboxSession(SandboxSession):
 
     def __exit__(self, *args) -> None:
         self._remove_container("session_exit", timeout=15, poison=False)
+        if self._skill_view:
+            self._skill_view.cleanup()
 
     def _remove_container(self, reason: str, *, timeout: int, poison: bool) -> bool:
         if poison:
@@ -596,7 +623,7 @@ class NsjailSandboxSession(SandboxSession):
         self.rootfs = settings.nsjail_rootfs
         # Raw paths — nsjail runs natively, no DinD mapping needed
         self.input_dir = input_dir
-        self.skill_dir = skill_dir
+        self.skill_dir, self._skill_view = _model_skill_view(skill_dir)
         self.timeout = timeout
         self.network_disabled = network_disabled
         self.memory_limit = memory_limit
@@ -621,6 +648,8 @@ class NsjailSandboxSession(SandboxSession):
         return self
 
     def __exit__(self, *args) -> None:
+        if self._skill_view:
+            self._skill_view.cleanup()
         disposable = [self._tmp_dir]
         if self._owns_workspace:
             disposable.extend([self._work_dir, self._output_dir])

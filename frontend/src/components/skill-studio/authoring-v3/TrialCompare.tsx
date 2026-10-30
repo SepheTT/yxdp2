@@ -17,6 +17,7 @@ import { generalRunKnowledgeSourceOwner } from "@/lib/knowledge-source-preview";
 import { ApiRequestError, cancelSavedVersionPreview, downloadLibraryFile, getLibraryFileTextPreview,
   getPublishGateReadinessFromError, getSavedVersionPreview, listSkillVersions,
   uploadChatFiles, type AuthoringFormApplyResult, type AbilityAuthoringFormInput, type LibraryFile, type SavedVersionPreviewDetail, type SkillRunDetail } from "@/lib/api";
+import { GeneralInputFields, decisionUserFields, type GeneralValues } from "@/components/skill-run/GeneralInputFields";
 import { savedVersionPreviewErrorMessage } from "@/components/skill-editor/saved-version-preview-error";
 
 export function trialMatches(detail: SavedVersionPreviewDetail | null, version: AuthoringFormApplyResult) {
@@ -104,6 +105,9 @@ export function TrialCompare({ version: singleVersion, form, files, stale, regen
   const [error, setError] = useState<string | null>(null);
   const [publishing, setPublishing] = useState(false);
   const [published, setPublished] = useState(false);
+  const [fields, setFields] = useState<Record<string, unknown>[]>([]);
+  const [values, setValues] = useState<GeneralValues>({});
+  const [focusLabel, setFocusLabel] = useState("关注范围");
   const [publishWarnings, setPublishWarnings] = useState<string[]>([]);
   useEffect(() => { onPublishedChange?.(published); }, [published]); // eslint-disable-line react-hooks/exhaustive-deps
   const [approval, setApproval] = useState<import('@/lib/api').EncounterTrialReadiness | null>(null);
@@ -119,7 +123,8 @@ export function TrialCompare({ version: singleVersion, form, files, stale, regen
   const record = useRef(recordPreview); record.current = recordPreview;
   const started = useRef(onTrialStarted); started.current = onTrialStarted;
   const valid = !obsolete && !disabled && !active && !linking && trialCanPublish(detail, version);
-  const inputs: Record<string, string | EncounterInput | null> = form.processing === "encounter" ? { encounter, focus_scope: input } : form.processing === "document" ? { notes: input } : { input };
+  const baseInputs: Record<string, string | EncounterInput | null> = form.processing === "encounter" ? { encounter, focus_scope: input } : form.processing === "document" ? { notes: input } : { input };
+  const inputs = { ...baseInputs, ...Object.fromEntries(Object.entries(values).filter(([, value]) => String(value).trim()).map(([key, value]) => [key, String(value)])) };
   // Only a material run reads a file; a table skill reads one object's text, so a file would be silently ignored.
   const inputFiles = form.processing === "material" && inputFile ? [inputFile] : [];
   const runInput = useRef({ inputs, inputFiles, label: "" });
@@ -139,10 +144,13 @@ export function TrialCompare({ version: singleVersion, form, files, stale, regen
 
   useEffect(() => {
     let live = true;
-    setPublished(false); setBatchEntry(null); setBatchMessage(null); setPublishWarnings([]);
+    setFields([]); setValues({}); setPublished(false); setBatchEntry(null); setBatchMessage(null); setPublishWarnings([]); setFocusLabel("关注范围");
     void listSkillVersions(version.skill_id).then(versions => {
       if (live) {
         const saved = versions.find(item => item.skill_version_id === version.version_id);
+        const fields = saved?.input_schema?.fields as { key: string; label?: string }[] | undefined;
+        setFields(decisionUserFields(saved?.input_schema?.fields as Record<string, unknown>[] | undefined));
+        setFocusLabel(fields?.find(field => field.key === "focus_scope")?.label?.trim() || "关注范围");
         if (saved?.is_published) setPublished(true);
         const entry = saved?.authoring_meta?.record_batch_entry as import('@/lib/api').RecordBatchEntry | undefined;
         if (entry) setBatchEntry(entry);
@@ -210,8 +218,8 @@ export function TrialCompare({ version: singleVersion, form, files, stale, regen
       {published && <PublishHandoff skillId={version.skill_id} versionId={version.version_id} processing={form.processing || "material"} />}
       {published ? <p role="status">已发布。可在能力页查看和使用。</p> : <>
         {form.processing === "encounter" && !stale && <EncounterSelector id="authoring-trial" value={encounter} onLabel={setEncounterLabel} onChange={value => changeInput(() => setEncounter(value))} />}
-        <label className="block space-y-2 text-sm">{form.processing === "encounter" ? "本次关注范围（选填）" : form.processing === "document" ? "补充说明（可选）" : "本次输入文字"}
-          <Textarea ref={inputText} value={input} disabled={stale || active || publishing || disabled} onChange={event => changeInput(() => setInput(event.target.value))} /></label>
+        <label className="block space-y-2 text-sm">{form.processing === "encounter" ? `${focusLabel}（选填）` : form.processing === "document" ? "补充说明（可选）" : "本次输入文字"}
+          <Textarea ref={inputText} rows={form.processing === "encounter" ? 4 : undefined} value={input} disabled={stale || active || publishing || disabled} onChange={event => changeInput(() => setInput(event.target.value))} /></label>
         {form.processing === "table" && <p className="text-sm text-muted-foreground">这里只试跑一个对象：粘贴表格中的一行，或同一编号的几行。整张 Excel/CSV 请发布后用自动生成的“·表格批量”入口运行。</p>}
         {form.processing === "material" && <label className="block space-y-2 text-sm">输入样例文件
           <select aria-label="输入样例文件" className="h-10 w-full min-w-0 rounded-md border bg-background px-3" value={inputFile}
@@ -235,6 +243,8 @@ export function TrialCompare({ version: singleVersion, form, files, stale, regen
               finally { setUploadingInput(false); }
             }} />
         </label>}
+        <GeneralInputFields fields={fields} values={values} disabled={stale || active || publishing || disabled}
+          onChange={(key, value) => changeInput(() => setValues(previous => ({ ...previous, [key]: value })))} />
         <TestRunner runtimeMode={documentEntry ? "workflow" : "deep_agent"} promptTemplate="" inputs={inputs} inputFiles={inputFiles} modelConfig={{ model: "", temperature: 0, max_tokens: 0 }}
           skillId={version.skill_id} skillVersionId={version.version_id} savedVersionPreview hideControls autoRunToken={token}
           beforeRun={() => {
@@ -257,7 +267,7 @@ export function TrialCompare({ version: singleVersion, form, files, stale, regen
         versionId={version.version_id} entry={batchEntry} message={batchMessage} disabled={disabled || publishing} />}
       <div data-testid="trial-compare" className={`grid min-w-0 gap-4 ${outputSamples.length ? "lg:grid-cols-2" : ""}`}>
         <section aria-label="试跑结果" className="min-w-0 space-y-3 overflow-x-auto"><h3 className="font-medium">试跑结果</h3>
-          {detail ? <RunResultRenderer markdownOutput detail={resultDetail(detail)} sourceOwner={generalRunKnowledgeSourceOwner(detail.run_id)} />
+          {form.decision ? <p>试跑结果在下方“这一轮试跑”中逐项核对。</p> : detail ? <RunResultRenderer markdownOutput detail={resultDetail(detail)} sourceOwner={generalRunKnowledgeSourceOwner(detail.run_id)} />
             : <p role="status" className="text-sm text-muted-foreground">{active ? "正在试跑，结果会从保存的运行记录读取…" : "试跑后在这里查看结果、来源与生成文件。"}</p>}
           <p className="text-xs text-muted-foreground">发布后在对话结果面板可下载 Markdown（.md）、Word（.doc）或 PDF；这里显示试跑正文和实际生成的文件。</p>
           {form.processing === "encounter" && <EncounterTrialReview skillId={version.skill_id} versionId={version.version_id}

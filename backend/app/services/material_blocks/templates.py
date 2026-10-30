@@ -19,7 +19,7 @@ JUDGEMENT = (
 SKILL_LOOP_INSTRUCTIONS = tuple(SKILL_LOOP_JUDGEMENT if s == TOPICS_JUDGEMENT else s for s in JUDGEMENT)
 INPUT = {'fields': [
     {'key':'encounter', 'label':'一次就诊', 'type':'encounter', 'required':True},
-    {'key':'focus_scope', 'label':'关注范围', 'type':'text', 'required':False},
+    {'key':'focus_scope', 'label':'关注范围', 'type':'textarea', 'required':False},
 ]}
 REPORT = {'fields': [], 'result_contract': {'kind':'patient_record_report',
     'description':'系统核对事实来源和逐项检查台账，所有临床提示待药师审核。', 'required_keys':[]}}
@@ -163,7 +163,7 @@ def normalize_material_config(config, input_schema, *, runtime_mode='deep_agent'
         if fields.get('encounter', {}).get('type') != 'encounter' or fields['encounter'].get('required') is not True:
             raise ValueError('material_template_invalid:encounter_skeleton')
         if set(fields) - {'encounter','focus_scope'} or ('focus_scope' in fields and
-                (fields['focus_scope'].get('type') not in ('text','string') or fields['focus_scope'].get('required') is True)):
+                (fields['focus_scope'].get('type') not in ('text','string','textarea') or fields['focus_scope'].get('required') is True)):
             raise ValueError('material_template_invalid:input_skeleton')
         result['template'] = template.reference()
     plan = result.get('material_plan')

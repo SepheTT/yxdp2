@@ -38,7 +38,7 @@ CAPABILITY = '''平台现在能做的（运行一个技能时）：
 - 检索资料库：用户自己上传的指南、说明书、院内规定等，答案可以标出处。
 - 查药品说明书库、药物相互作用库。
 - 在沙箱里运行程序做计算（打分求和、查表、单位换算、统计）；用户上传的大表格（如几千行的结算明细）可以用程序整体统计汇总。
-- 批量：对一批表格行或一批已导入的病历逐个运行，结果一行一个对象出一张表。
+- 批量：对一批表格行或一批已导入的病历逐个运行，结果一行一个对象出一张明细 Excel；跑完自动生成汇总 Word，作者可写报告要求，不填用默认汇总。
 - 结果可以是：表格、分节文字、生成的文件（Word/Excel/图片），每条结论可附原文出处。
 - 普通对话：可以问答，可按资料库作答，可调用已发布的技能。
 - 定时任务：只能定时运行不需要病历或表格输入的技能（输入是固定文字）。
@@ -56,6 +56,11 @@ CAPABILITY = '''平台现在能做的（运行一个技能时）：
 REVIEW_INSTRUCTION = (
     '你是技能创建助手。作者写了一个需求，在把它做成技能之前，你要像一位认真、克制的同事那样把关：只指出确实会让结果出错或做不出来的事。'
     '宁可少提，不提没把握的；写得完整的需求通常不需要提问。依据 platform_capability 判断平台能做什么、不能做什么。'
+    '如果有 rule_package_summary，它是当前草稿已上传的 decision/v1 规则包摘要，与 author_text 一起审阅。'
+    '其中的结论选项、章节与条目、使用者填写项及资料来源已由规则包定义，不要再询问推荐建议如何分级、按哪些维度评分、这些已定义的评价信息从哪来。'
+    'source=user_field 的项由使用者运行时填写，source=material 的项从本次材料中核对；不能把使用者已填写的费用等信息改成只从指南检索。'
+    '规则包随技能版本保存，计算、阈值及结论匹配由程序执行；不要建议作者每次上传规则包，也不要把已定义的计算再建议交给模型或沙箱。'
+    '只问摘要与原文都未覆盖、且确实阻断任务的缺口；原文与规则包存在真实冲突时明确指出。没有摘要时照常审阅原文。'
     '按下面顺序做：'
     '1. job：每次运行处理什么对象，一句话说要做什么。'
     '2. split：需求里是几件在不同时间运行或给不同人用的事（如入院一次、每天一次、出院一次；或专业评估、床边速查、家属宣教几种模式），needed=true 并列出拆法；一件事分几步不算。'
@@ -96,7 +101,8 @@ DEFINITION_INSTRUCTION = (
     '作者要求的每一项都要落到某张表的列或某一节；不增不减，不改作者的用词。'
     '“检查项/判断规则/处理步骤”里的检查步骤是做事的方法，不是列；只有作者要求在结果里写出来的才是列。'
     '以下由平台自动完成，不要做成列或节：每格的原文出处链接（作者明确要求写出“依据在哪”这类文字时可以保留为列）、'
-    '批量跑完的汇总表和数量统计、导出 Word/Excel、截图和红框、患者或处方抬头。'
+    '批量跑完自动生成汇总 Word 和明细 Excel；作者可写报告要求，空白用默认汇总。患者或处方抬头由平台提供。'
+    '表格或病历技能请根据作者需求起草 batch_report_requirement；要统计的分类最好定义成结果选项列。其他输入留空。'
     '不要自己加“需人工”“待人工判断”选项，平台会统一加；作者自己写了就照抄。'
     '说明里对平台格式的写法（facts、issues、notes、JSON、宿主、台账字段、cells/basis 等）不是作者要的列，'
     '按作者真正要给读者看的内容整理。'
@@ -112,7 +118,7 @@ DEFINITION_INSTRUCTION = (
     '每个检查项做成一列（列名用检查项名，options 用作者给的结论词）；没有这样要求时，检查项只是做事的方法，不做成列，查出的问题写进“存在问题”这类列。'
     '不要做“检查项、结论、理由”这种一个检查项一行的表。'
     '只处理一份材料或一份病历时，材料里的明细（如每种药一行、每个条款一行）也不是处理对象：写成成文的一节（节里可以逐条列出），不要做成表。'
-    '（5）作者对平台的要求（截图、导出、汇总数量、正常的只计数、引用原文）不是列也不是节。'
+    '（5）汇总报告要求放 batch_report_requirement；导出、正常的只计数、引用原文不是列或节。'
     '（6）结果有哪些项，以“输出要求”一段为准：只有输出要求里要的、或作者在别处明确说“结果/报告里写出”的才做成列或节。'
     '“信息提取”“提取以下信息”“逐一校验以下维度”这类是做事的方法：提取的数据、逐项的判断过程都不做成列；查出的问题写进“存在问题”这类列。'
     '提醒②的例子：表格逐张点评，却要求每张输出包含摘要、分析、结论、建议的完整报告。'
@@ -130,13 +136,13 @@ def _norm(value) -> str:
     return ''.join(str(value or '').split())
 
 
-def _call(conn, output_model, context, *, user_id, purpose, llm_client=None):
-    """Two tries on the exact authoring route; the second sees the first one's format error."""
+def _call(conn, output_model, context, *, user_id, purpose, llm_client=None, error_formatter=None, format_attempts=2):
+    """Bounded tries on the exact route; subsequent tries see compact format feedback."""
     resolved = sessions._assert_route_stable(conn, {})
     client = llm_client or LLMClient()
     source = dict(source_kind='sandbox', source_id=f'general_authoring:{purpose}_{uuid4().hex}', user_id=user_id)
     last = None
-    for _ in range(2):
+    for _ in range(format_attempts):
         try:
             output, _ = client.call_structured_exact(task_name=sessions.GENERAL_AUTHORING_TASK, resolved=resolved,
                 output_model=output_model, context=deepcopy(context), source_context=source)
@@ -144,7 +150,7 @@ def _call(conn, output_model, context, *, user_id, purpose, llm_client=None):
         except Exception as exc:  # the author's text stays as written; the caller shows "没检查成"
             last = exc
             logger.warning('%s_failed exception_type=%s', purpose, type(exc).__name__)
-            context = dict(context, previous_format_error=str(exc)[:600], instruction=context['instruction'] +
+            context = dict(context, previous_format_error=error_formatter(exc) if error_formatter else str(exc)[:600], instruction=context['instruction'] +
                 '上次提交的结果不符合格式要求（见 previous_format_error），请只按 response_json_schema 的字段重新提交完整结果，不要自创字段。')
     return None, last
 
@@ -285,6 +291,25 @@ def library_facts(conn, text, *, user_id, is_admin) -> list[dict]:
     return facts
 
 
+def rule_package_summary(form):
+    """Names and input provenance from the actual package, not inferred from prose."""
+    if form.decision is None:
+        return None
+    rules = form.decision.model_dump(exclude_none=True)
+    chapters = {}
+    for key in ('inputs', 'calculations', 'checks', 'manual'):
+        for node in rules[key]:
+            group = node.get('group') or ('需要核对的资料' if key == 'inputs' else
+                '哪些情况需要人工判断' if key == 'manual' else '评分办法')
+            chapters.setdefault(group, []).append(dict(id=node['id'], label=node['label'], kind=key,
+                **({'items': [dict(id=i['id'], label=i['label']) for i in node['items']]} if node.get('items') else {})))
+    inputs = [{k: n[k] for k in ('id', 'label', 'group', 'source', 'binding', 'instruction', 'options') if k in n}
+              for n in rules['inputs']]
+    return dict(title=rules['title'], conclusion={k: rules['conclusion'][k] for k in ('label', 'options')},
+        chapters=[dict(label=group, items=items) for group, items in chapters.items()],
+        inputs=inputs, user_fields=[n for n in inputs if n['source'] == 'user_field'])
+
+
 def review_requirement(conn, form, *, user_id, is_admin, llm_client=None) -> dict:
     """One whole-text review of the current form; a model failure returns status=failed, never blocks."""
     text = assemble_body(form)
@@ -293,6 +318,9 @@ def review_requirement(conn, form, *, user_id, is_admin, llm_client=None) -> dic
     logger.info('requirement_review_library_lookup ms=%d documents=%d', (time.monotonic() - started) * 1000, len(library))
     context = dict(object_type='skill_requirement_review', author_text=text, platform_capability=CAPABILITY,
                    library_documents=library, instruction=REVIEW_INSTRUCTION)
+    summary = rule_package_summary(form)
+    if summary is not None:
+        context['rule_package_summary'] = summary
     out, error = _call(conn, RequirementReviewOutput, context, user_id=user_id, purpose='requirement_review',
                        llm_client=llm_client)
     elapsed = round(time.monotonic() - started, 1)
@@ -300,6 +328,9 @@ def review_requirement(conn, form, *, user_id, is_admin, llm_client=None) -> dic
         reason = 'output_invalid' if isinstance(error, ValidationError) else 'model_failed'
         return dict(status='failed', reason=reason, elapsed_s=elapsed)
     out = _filtered(out, form)
+    if summary is not None:
+        out['written']['结论选项'] = dict(status='写了', verified=True,
+            quote='、'.join(o['label'] for o in summary['conclusion']['options']))
     out['documents'] = match_documents(conn, out.get('documents') or [], user_id=user_id, is_admin=is_admin,
                                        selected_file_ids=form.basis_file_ids)
     # Whether a named document is uploaded is the library lookup's answer, not the model's guess.
@@ -461,6 +492,7 @@ def propose_shape(conn, form, *, user_id, change_request=None, base=None, llm_cl
         shape = _keep_author_choices(shape, base)
     keys = {item.key for item in [*shape.fields, *shape.sections]}
     return dict(status='done', elapsed_s=round(time.monotonic() - started, 1), shape=shape.model_dump(),
+                batch_report_requirement=str(out.get('batch_report_requirement') or '') if form.processing in ('table', 'encounter') else '',
                 suggestions=list(out.get('suggestions') or [])[:3], notes=notes,
                 examples={k: v for k, v in examples.items() if k in keys})
 
@@ -512,6 +544,6 @@ def confirm_form_shape(conn, *, form_draft_id, expected_revision, shape, user_id
     form = _current_form(conn, form_draft_id=form_draft_id, expected_revision=expected_revision, user_id=user_id)
     shape = AuthorShape.model_validate(shape)
     confirmed = form.model_copy(update=dict(author_shape=shape, author_shape_confirmation=ShapeConfirmation(
-        shape_hash=shape_hash(shape), output_hash=output_hash(form.output))))
+        shape_hash=shape_hash(shape), output_hash=output_hash(form.output, form.batch_report))))
     return forms.update_form(conn, form_draft_id=form_draft_id, expected_revision=expected_revision, form=confirmed,
                              user_id=user_id, is_admin=is_admin)

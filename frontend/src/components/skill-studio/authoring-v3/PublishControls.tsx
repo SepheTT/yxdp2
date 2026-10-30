@@ -6,7 +6,8 @@ import {Button} from '@/components/ui/button';
 import {Checkbox} from '@/components/ui/checkbox';
 import {Textarea} from '@/components/ui/textarea';
 import {Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle} from '@/components/ui/dialog';
-import {getSavedVersionPreview, getSkillDetail, listSkillVersions, publishSkillVersion, getPublishGateReadinessFromError,
+import {getSavedVersionPreview, getSkillDetail, listSkillVersions, publishSkillVersion, getPublishGateReadinessFromError, getDecisionPublishGate,
+  type DecisionPublishGate,
   type AuthoringFormApplyResult, type SavedVersionPreviewDetail as PreviewDetail} from '@/lib/api';
 
 type SavedVersionPreviewDetail = PreviewDetail<unknown>;
@@ -28,6 +29,7 @@ export function PublishControls({version, name, detail, stale, disabled, noSampl
 }) {
   const [open,setOpen]=useState(false), [checked,setChecked]=useState(false), [busy,setBusy]=useState(false);
   const [published,setPublished]=useState(false), [note,setNote]=useState(''), [scope,setScope]=useState('正在读取使用范围…'), [error,setError]=useState('');
+  const [gate,setGate]=useState<DecisionPublishGate|null>(null), [checking,setChecking]=useState(false), [gateError,setGateError]=useState(''), [reminder,setReminder]=useState(false);
   const inputKey=`${version.skill_id}:${version.version_id}:${detail?.run_id}:${stale}:${disabled}:${noSample}`;
   const epoch=useRef({key:inputKey,value:0});
   if(epoch.current.key!==inputKey)epoch.current={key:inputKey,value:epoch.current.value+1};
@@ -36,15 +38,37 @@ export function PublishControls({version, name, detail, stale, disabled, noSampl
   const valid=!stale && !disabled && (noSample || previewCanPublish(detail,version,requireFill));
   useEffect(()=>{setChecked(false);setOpen(false);},[identity]);
   useEffect(()=>{
+    if(!open)return;
+    let live=true;setGate(null);setChecking(true);setGateError('');setReminder(false);
+    void getDecisionPublishGate(version.skill_id,version.version_id).then(value=>{if(live)setGate(value);})
+      .catch(()=>{if(live)setGateError('暂时无法读取发布检查，请重试。');}).finally(()=>{if(live)setChecking(false);});
+    return ()=>{live=false;};
+  },[open,identity,version.skill_id,version.version_id]);
+  const outstanding=gate?.items.filter(i=>!i.passed && i.blocking!==false) || [];
+  const completed=gate?.items.filter(i=>i.passed) || [];
+  const gateReady=!!gate && !outstanding.length && gate.ready;
+  function actionHref(code:string) {
+    const url=new URL(window.location.href);
+    if(url.searchParams.has('draft_id')) {
+      url.searchParams.set('authoring_step',['rules_valid','rules_confirmed','questions_answered'].includes(code)?'3':'4');
+      return url.pathname+url.search+'#'+(['rules_valid','rules_confirmed','questions_answered'].includes(code)?'authoring-rules':'authoring-trial');
+    }
+    return `/skills/${encodeURIComponent(version.skill_id)}?version_id=${encodeURIComponent(version.version_id)}`;
+  }
+  useEffect(()=>{
     let live=true;setPublished(false);
     void getSkillDetail(version.skill_id).then(s=>{if(live)setScope(({user:'仅本人',shared:'共享',system:'系统'} as Record<string,string>)[s.visibility_scope || ''] || '请核对使用范围');}).catch(()=>{if(live)setScope('暂时无法读取使用范围');});
     void listSkillVersions(version.skill_id).then(items=>{if(live)setPublished(items.some(v=>v.skill_version_id===version.version_id && v.is_published));}).catch(()=>{});
     return ()=>{live=false;};
   },[version.skill_id,version.version_id]);
   async function publish() {
-    if(!checked || !valid || busy)return;
+    if(!checked || !valid || !gateReady || busy)return;
     const source=current.current;setBusy(true);onPublishingChange?.(true);setError('');
     try {
+      const latestGate=await getDecisionPublishGate(version.skill_id,version.version_id);
+      if(current.current!==source)return;
+      setGate(latestGate);
+      if(!latestGate.ready || latestGate.items.some(i=>!i.passed && i.blocking!==false)){setChecked(false);return;}
       if(!noSample) {
         const latest=await getSavedVersionPreview(detail!.run_id);
         if(!previewCanPublish(latest,version,requireFill) || current.current!==source) {setError('试跑结果已失效，请重新试跑并核对。');return;}
@@ -66,8 +90,21 @@ export function PublishControls({version, name, detail, stale, disabled, noSampl
       <DialogHeader><DialogTitle>确认发布能力</DialogTitle><DialogDescription>发布的是当前已保存版本。平台仍会检查发布条件。</DialogDescription></DialogHeader>
       <p>{name} · 使用范围：{scope}</p>
       <label>版本说明（选填）<Textarea value={note} disabled={busy} onChange={e=>setNote(e.target.value)}/></label>
+      <section aria-label="发布检查" className="space-y-3">
+        {checking && <p role="status">正在检查发布条件…</p>}
+        {gateError && <p role="alert">{gateError}<Button variant="link" onClick={()=>{setOpen(false);window.setTimeout(()=>setOpen(true),0);}}>重新检查</Button></p>}
+        {!!outstanding.length && <p role="status">还有 {outstanding.length} 件事要处理才能发布</p>}
+        {outstanding.map(item=><div key={item.code} className="space-y-2 rounded-md border p-3 text-sm"><p>{item.message}</p>
+          {item.code==='record_admin_review'?<><Button variant="outline" size="sm" onClick={()=>setReminder(true)}>提醒管理员</Button>
+            {reminder && <p role="status">请将“{name}”的能力链接与当前版本交给管理员，在能力详情核对病历内容和原文。</p>}
+            <a className="ml-2 underline" href={`/skills/${encodeURIComponent(version.skill_id)}?version_id=${encodeURIComponent(version.version_id)}`}>去看管理员核对</a></>:
+            <a className="underline" href={actionHref(item.code)}>去看</a>}</div>)}
+        {!!completed.length && <details className="rounded-md border p-3 text-sm"><summary className="cursor-pointer">已完成 {completed.length} 项</summary>
+          <ul className="mt-2 space-y-1">{completed.map(item=><li key={item.code}>{item.message}</li>)}</ul></details>}
+        {gate?.items.filter(i=>!i.passed && i.blocking===false).map(i=><p key={i.code} className="text-sm text-muted-foreground">提示：{i.message}</p>)}
+      </section>
       <label className="flex items-start gap-2 text-sm"><Checkbox aria-label="我已看过检查项和试跑结果" checked={checked} disabled={busy} onCheckedChange={value=>setChecked(value===true)}/>我已看过检查项和试跑结果</label>
-      <DialogFooter><Button disabled={!checked || !valid || busy} onClick={()=>void publish()}>{busy ? '正在发布…' : '确认发布'}</Button></DialogFooter>
+      <DialogFooter><Button disabled={!checked || !valid || !gateReady || checking || busy} onClick={()=>void publish()}>{busy ? '正在发布…' : '确认发布'}</Button></DialogFooter>
     </DialogContent></Dialog>
   </div>;
 }

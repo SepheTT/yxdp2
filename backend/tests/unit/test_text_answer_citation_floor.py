@@ -32,7 +32,10 @@ class TextAnswerCitationFloorTests(unittest.TestCase):
         floor = result['trace']['evidence_floor']
         self.assertTrue(floor['needs_manual'])
         self.assertEqual(result['verification_status'], 'needs_manual')
-        self.assertIn('答案没有给出可核对的资料原文', result['output'])
+        self.assertEqual(result['output'], '【需人工】' + FIXTURE['after']['output'])
+        self.assertNotIn('原因：', result['output'])
+        self.assertIn('答案没有给出可核对的资料原文', str(floor['manual_review']))
+        self.assertEqual(floor['manual_review']['items'][0]['reasons'], floor['findings'][0]['review_reasons'])
         self.assertEqual(floor['findings'][0]['basis'], [])
 
     def test_captured_before_answer_preserves_verified_finding(self):
@@ -50,13 +53,50 @@ class TextAnswerCitationFloorTests(unittest.TestCase):
         self.assertEqual(result['findings'][0]['verdict'], '已核对依据')
         self.assertEqual(result['findings'][0]['basis'][0]['quote'], QUOTE)
 
-    def test_marker_or_locator_without_verbatim_text_is_not_enough(self):
+    def test_locator_without_verbatim_text_is_not_enough(self):
         ref = self.sources()[0]['source_ref']
-        for citation in (f'[[source:{ref}]]', f'《{TITLE}》第8页', f'《{TITLE}》'):
+        for citation in (f'《{TITLE}》第8页', f'《{TITLE}》'):
             with self.subTest(citation=citation):
                 result = audit_evidence_floor('结论：奥司他韦每次60mg。' + citation,
                                              version=VERSION, sources=self.sources())
                 self.assertTrue(result['needs_manual'])
+
+    def test_sent_marker_is_finding_local_and_keeps_host_quote(self):
+        source = {**self.sources()[0], 'actually_sent': True}
+        text = f"1. 第一项：建议给药。[[source:{source['source_ref']}]]\n2. 第二项：建议给药。"
+        result = audit_evidence_floor(text, version=VERSION, sources=[source],
+            run_id='text-delivery', allow_source_markers=True)
+        self.assertEqual([f['verdict'] for f in result['findings']], ['已核对依据', '需人工'])
+        self.assertEqual(result['findings'][0]['basis'][0]['quote'], source['excerpt'])
+        self.assertEqual(result['findings'][1]['basis'], [])
+
+    def test_marker_in_answer_table_only_supports_its_own_data_row(self):
+        source = {**self.sources()[0], 'actually_sent': True}
+        text = f"| 检查项 | 建议 |\n|---|---|\n| 甲 | 建议给药。[[source:{source['source_ref']}]] |\n| 乙 | 建议加药。 |"
+        result = audit_evidence_floor(text, version=VERSION, sources=[source],
+            run_id='text-delivery', allow_source_markers=True)
+        self.assertEqual([f['verdict'] for f in result['findings']], ['已核对依据', '需人工'])
+
+    def test_unsent_foreign_and_unknown_markers_are_not_basis(self):
+        original = self.sources()[0]
+        for source in (original, {**original, 'actually_sent': False},
+                       {**original, 'actually_sent': True, 'origin_run_id': 'other'}):
+            for ref in (source['source_ref'], 'src999-unknown'):
+                with self.subTest(source=source.get('actually_sent'), ref=ref):
+                    result = audit_evidence_floor(f'建议给药。[[source:{ref}]]', version=VERSION,
+                        sources=[source], run_id='text-delivery', allow_source_markers=True)
+                    self.assertTrue(result['needs_manual'])
+                    self.assertEqual(result['findings'][0]['basis'], [])
+
+    def test_valid_marker_does_not_rescue_false_title_page_or_quote(self):
+        source = {**self.sources()[0], 'actually_sent': True}
+        for claim in ('《捏造指南》', '第999页', '《捏造指南》第7页', f'《{TITLE}》第999页', '原文：“每日10000mg”'):
+            text = f"建议给药。[[source:{source['source_ref']}]]\n{claim}"
+            with self.subTest(claim=claim):
+                result = audit_evidence_floor(text, version=VERSION, sources=[source],
+                    run_id='text-delivery', allow_source_markers=True)
+                self.assertTrue(result['needs_manual'])
+                self.assertIn('citation_rejected', result['findings'][0]['gap_reasons'])
 
     def test_wrong_page_and_fabricated_quote_remain_manual(self):
         for page, quote in ((99, QUOTE), (7, '建议剂量10000mg，每日99次。')):
@@ -133,7 +173,7 @@ class TextAnswerCitationFloorTests(unittest.TestCase):
              patch.object(search, 'build_search_skill_kb_payload_executor', side_effect=payload_builder):
             return search.build_search_skill_kb_runtime_tool(conn, **kwargs)
 
-    def test_ten_successful_searches_without_visible_quotes_is_manual(self):
+    def test_ten_successful_searches_with_sent_markers_are_supported(self):
         def finish(observation):
             messages, _ = observation
             payloads = [json.loads(m['content']) for m in messages if m['role'] == 'tool']
@@ -147,9 +187,36 @@ class TextAnswerCitationFloorTests(unittest.TestCase):
         result, _, starts = self.run_agent(meta(), 'none', [response, finish], search_builder=self.builder,
                                          max_steps=20)
         self.assertEqual(starts, 0)
-        self.assertTrue(result['trace']['evidence_floor']['needs_manual'])
-        self.assertIn('【需人工】', result['output'])
+        self.assertFalse(result['trace']['evidence_floor']['needs_manual'])
+        self.assertEqual(result['output'], '结论：奥司他韦每次60mg，每日2次、疗程5天。')
+        self.assertNotIn('原因：', result['output'])
+        floor = result['trace']['evidence_floor']
+        self.assertEqual(floor['manual_review']['items'], [])
+        self.assertEqual(floor['findings'][0]['basis'][0]['quote'], QUOTE)
         self.assertNotIn('[[source:', result['output'])
+
+    def test_short_marker_is_normalized_before_floor_and_grounding(self):
+        def finish(observation):
+            payload = json.loads([m for m in observation[0] if m['role'] == 'tool'][-1]['content'])
+            ref = payload['results'][0]['source_ref']
+            return {'content': '结论：应尽早给予单一药物治疗。[[source:' + ref.split('-')[0] + ']]'}
+        result, _, _ = self.run_agent(meta(), 'none', [
+            {'tool_calls': [_tool_call('search_skill_kb', {'query': '治疗'})]}, finish], search_builder=self.builder)
+        floor = result['trace']['evidence_floor']
+        self.assertFalse(floor['needs_manual'])
+        mapping = result['trace']['knowledge_grounding_audit']['short_source_ref_mapping']
+        self.assertEqual(len(mapping), 1)
+        full_ref = next(iter(mapping.values()))
+        self.assertIn('[[source:' + full_ref + ']]', floor['original_output'])
+        self.assertEqual(result['knowledge_grounding']['sources'][0]['source_ref'], full_ref)
+        self.assertNotIn('[[source:', result['output'])
+
+    def test_paragraphs_are_independent_and_headings_do_not_need_own_receipts(self):
+        source = {**self.sources()[0], 'actually_sent': True}
+        text = f"# 用药建议\n\n建议给药。[[source:{source['source_ref']}]]\n\n另一项建议加药。"
+        result = audit_evidence_floor(text, version=VERSION, sources=[source],
+            run_id='text-delivery', allow_source_markers=True)
+        self.assertEqual([f['verdict'] for f in result['findings']], ['已核对依据', '需人工'])
 
     def test_runtime_verbatim_answer_is_verified_without_files(self):
         text = f'结论：应尽早给予单一药物抗病毒治疗。\n依据：《{TITLE}》第7页\n原文：“{QUOTE}”'

@@ -999,6 +999,7 @@ async def api_test_prompt(
                                 run_id=runtime_run_id,
                                 system_prompt=resolved,
                                 user_input=runtime_user_input,
+                                evidence_input=dict(general_input=req.inputs),
                                 bound_files=bound_files,
                                 agent_policy=resolved_policy,
                                 version_meta=version_meta,

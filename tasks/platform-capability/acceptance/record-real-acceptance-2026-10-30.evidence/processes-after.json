@@ -1,0 +1,90 @@
+[
+  {
+    "service": "backend",
+    "pid": 91571,
+    "pid_file": 91626,
+    "pid_file_stale": true,
+    "cwd": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2",
+    "cwd_matches": true
+  },
+  {
+    "service": "review-worker",
+    "pid": 91670,
+    "pid_file": 91670,
+    "pid_file_stale": false,
+    "cwd": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2",
+    "cwd_matches": true
+  },
+  {
+    "service": "kb-worker",
+    "pid": 91690,
+    "pid_file": 91690,
+    "pid_file_stale": false,
+    "cwd": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2",
+    "cwd_matches": true
+  },
+  {
+    "service": "external-worker",
+    "pid": 91770,
+    "pid_file": 91770,
+    "pid_file_stale": false,
+    "cwd": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2",
+    "cwd_matches": true
+  },
+  {
+    "service": "document-distillation-worker",
+    "pid": 91745,
+    "pid_file": 91745,
+    "pid_file_stale": false,
+    "cwd": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2",
+    "cwd_matches": true
+  },
+  {
+    "service": "patient-record-worker",
+    "pid": 91710,
+    "pid_file": 91710,
+    "pid_file_stale": false,
+    "cwd": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2",
+    "cwd_matches": true
+  },
+  {
+    "service": "patient-record-facts-worker",
+    "pid": 91729,
+    "pid_file": 91729,
+    "pid_file_stale": false,
+    "cwd": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2",
+    "cwd_matches": true
+  },
+  {
+    "service": "sandbox-build-worker",
+    "pid": 91805,
+    "pid_file": 91805,
+    "pid_file_stale": false,
+    "cwd": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2",
+    "cwd_matches": true
+  },
+  {
+    "service": "scheduled-worker",
+    "pid": 91786,
+    "pid_file": 91786,
+    "pid_file_stale": false,
+    "cwd": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2",
+    "cwd_matches": true
+  },
+  {
+    "service": "scheduler-main",
+    "pid": 91833,
+    "pid_file": 91833,
+    "pid_file_stale": false,
+    "cwd": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2",
+    "cwd_matches": true
+  },
+  {
+    "service": "agent-runtime",
+    "pid": 91937,
+    "pid_file": 91937,
+    "pid_file_stale": false,
+    "cwd": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/agent-runtime",
+    "cwd_matches": true
+  }
+]

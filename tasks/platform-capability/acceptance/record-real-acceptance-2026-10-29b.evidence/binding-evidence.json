@@ -1,0 +1,103 @@
+[
+  {
+    "binding_ref": "input.encounter:authoring",
+    "conclusion": "READY",
+    "fresh_success_run_ids": [
+      "ff81b3f8-5f46-4b93-be22-d7c75d8974df",
+      "945958f9-d70b-4792-8aec-fd55c726425e",
+      "2098b66f-cb57-4320-9a4b-93a2be6700a5",
+      "b878a911-fe65-4020-bbb7-f9d966973006",
+      "5fe71af5-018e-4a7b-8c67-09bbad2abe25",
+      "b8b4cdb9-bbd3-46fe-ad8c-a8b2bebddc7a",
+      "56c7388a-dc68-431a-b28e-da526fcf568b"
+    ],
+    "reused_success_run_ids": [],
+    "reason": "8/8份报告宿主绑定一致，7份success/completed。",
+    "code_revision": "566ddc8d360ca0a640ca4a5f7e952fe835963045"
+  },
+  {
+    "binding_ref": "input.list<encounter>:workflow_v2",
+    "conclusion": "READY",
+    "fresh_success_run_ids": [
+      "f9677130-7315-4cf3-96f4-3c002ec7bf4f",
+      "53332c06-569e-471c-98ed-21a386e552e1"
+    ],
+    "reused_success_run_ids": [],
+    "reason": "2/2轮批量两个有效子项均completed；顺序/绑定均3/3，不存在项明确failed且无子运行。",
+    "code_revision": "566ddc8d360ca0a640ca4a5f7e952fe835963045"
+  },
+  {
+    "binding_ref": "material.compute.medication_math:material_plan",
+    "conclusion": "READY",
+    "fresh_success_run_ids": [
+      "ff81b3f8-5f46-4b93-be22-d7c75d8974df",
+      "945958f9-d70b-4792-8aec-fd55c726425e",
+      "2098b66f-cb57-4320-9a4b-93a2be6700a5",
+      "5fe71af5-018e-4a7b-8c67-09bbad2abe25",
+      "b8b4cdb9-bbd3-46fe-ad8c-a8b2bebddc7a"
+    ],
+    "reused_success_run_ids": [],
+    "reason": "预取8项computed回源并独立复算；动态选入6条、最终保留6条，payload匹配实际交付。",
+    "code_revision": "566ddc8d360ca0a640ca4a5f7e952fe835963045"
+  },
+  {
+    "binding_ref": "material.record.basics:material_plan",
+    "conclusion": "READY",
+    "fresh_success_run_ids": [
+      "b8b4cdb9-bbd3-46fe-ad8c-a8b2bebddc7a"
+    ],
+    "reused_success_run_ids": [],
+    "reason": "首包4/4，pending=0，原版报告completed。",
+    "code_revision": "566ddc8d360ca0a640ca4a5f7e952fe835963045"
+  },
+  {
+    "binding_ref": "material.record.diagnoses:material_plan",
+    "conclusion": "READY",
+    "fresh_success_run_ids": [
+      "b8b4cdb9-bbd3-46fe-ad8c-a8b2bebddc7a"
+    ],
+    "reused_success_run_ids": [],
+    "reason": "首包7/7，pending=0，原版报告completed。",
+    "code_revision": "566ddc8d360ca0a640ca4a5f7e952fe835963045"
+  },
+  {
+    "binding_ref": "material.record.medications:material_plan",
+    "conclusion": "READY",
+    "fresh_success_run_ids": [
+      "56c7388a-dc68-431a-b28e-da526fcf568b"
+    ],
+    "reused_success_run_ids": [],
+    "reason": "1份29项台账complete，缺失/多余/重复及行/维度not_checked均0。",
+    "code_revision": "566ddc8d360ca0a640ca4a5f7e952fe835963045"
+  },
+  {
+    "binding_ref": "template.check_one_record:v1:general_record_check",
+    "conclusion": "READY",
+    "fresh_success_run_ids": [
+      "ff81b3f8-5f46-4b93-be22-d7c75d8974df",
+      "945958f9-d70b-4792-8aec-fd55c726425e",
+      "2098b66f-cb57-4320-9a4b-93a2be6700a5",
+      "b878a911-fe65-4020-bbb7-f9d966973006",
+      "5fe71af5-018e-4a7b-8c67-09bbad2abe25",
+      "b8b4cdb9-bbd3-46fe-ad8c-a8b2bebddc7a"
+    ],
+    "reused_success_run_ids": [],
+    "reason": "精确模板6例当前完整成功；两轮原输入误拒归零，首次由整节交付且最终保留依据4条。",
+    "code_revision": "566ddc8d360ca0a640ca4a5f7e952fe835963045"
+  },
+  {
+    "binding_ref": "tool.patient_record_read_original:deep_agent",
+    "conclusion": "READY",
+    "fresh_success_run_ids": [
+      "ff81b3f8-5f46-4b93-be22-d7c75d8974df",
+      "945958f9-d70b-4792-8aec-fd55c726425e",
+      "2098b66f-cb57-4320-9a4b-93a2be6700a5",
+      "b878a911-fe65-4020-bbb7-f9d966973006",
+      "5fe71af5-018e-4a7b-8c67-09bbad2abe25",
+      "b8b4cdb9-bbd3-46fe-ad8c-a8b2bebddc7a"
+    ],
+    "reused_success_run_ids": [],
+    "reason": "6例当前完整成功，有成功原文读取及核实引用。",
+    "code_revision": "566ddc8d360ca0a640ca4a5f7e952fe835963045"
+  }
+]

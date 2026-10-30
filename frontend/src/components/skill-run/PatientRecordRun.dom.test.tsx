@@ -156,11 +156,26 @@ async function addSupplement() {
 }
 
 async function run() {
+  for (const [kind, label] of [["text", "关注范围"], ["string", undefined], ["textarea", "医保疑点"]] as const) {
+    runConfig = { ...base, input_schema: { fields: [base.input_schema!.fields![0],
+      { key: "focus_scope", type: kind, ...(label ? { label } : {}) }] } } as RunConfig;
+    render(React.createElement(UnifiedSkillRunPage, { skillId: "skill_1", versionId: "sv1", fixedEncounter: { encounter_id: "e1", version_id: "v1" } }));
+    await waitFor(() => assert.equal((screen.getByRole("button", { name: "开始运行" }) as HTMLButtonElement).disabled, false));
+    const control = screen.getByLabelText(label || "关注范围");
+    assert.equal(control.tagName, "TEXTAREA");
+    const finding = "疑点项目：合成项目\n疑点问题：" + "合成说明".repeat(80);
+    fireEvent.change(control, { target: { value: finding } });
+    fireEvent.click(screen.getByRole("button", { name: "开始运行" }));
+    await waitFor(() => assert.equal(calls.filter(c => c.name === "create-run").length, 1));
+    assert.equal((calls.find(c => c.name === "create-run")!.args[0] as any).general_input.focus_scope, finding);
+    cleanup(); calls.length = 0;
+  }
+  pushes.length = 0;
   runConfig = base;
   const readyProjection = versions[0].processing;
   versions[0].processing = { classification: { status: "pending", has_published: false } };
   render(React.createElement(UnifiedSkillRunPage, { skillId: "skill_1", versionId: "sv1", fixedEncounter: {encounter_id:"e1",version_id:"v1"} }));
-  await waitFor(() => assert.match(document.body.textContent || "", /预选病历版本还在整理/));
+  await waitFor(() => assert.match(document.body.textContent || "", /预选病历暂不可运行/));
   assert.equal((screen.getByRole("button", {name:"开始运行"}) as HTMLButtonElement).disabled, true);
   fireEvent.click(screen.getByRole("button", {name:"开始运行"}));
   assert.equal(calls.filter(c=>c.name==='create-run').length,0);

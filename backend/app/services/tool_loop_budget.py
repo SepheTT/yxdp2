@@ -97,6 +97,7 @@ class ToolLoopBudget:
         self.reserve_seconds = min(self.max_seconds, _positive(
             getattr(settings, "skill_tool_loop_finalize_reserve_seconds", None), 120))
         self.finalizing = False
+        self.ordinary_text_policy = False
         self.final_output_tokens = int(_positive(getattr(settings, "skill_tool_loop_final_output_tokens", None), 8192))
         self.max_output = None
         self.frozen_limits = None
@@ -212,12 +213,14 @@ class ToolLoopBudget:
             ACTIVE_TOOL_LOOP_BUDGET.reset(token)
 
     def finalize(self, messages, *, call_model, kwargs, reason, preserve_partial_output=False,
-                 submission_tools=None, submit_tool=None, preserve_submission_arguments=False):
+                 submission_tools=None, submit_tool=None, preserve_submission_arguments=False,
+                 submission_instruction=None, max_submission_rounds=2):
         if submission_tools:
             return self._finalize_submissions(messages, call_model=call_model, kwargs=kwargs,
                 reason=reason, tools=submission_tools, submit_tool=submit_tool,
                 preserve_partial_output=preserve_partial_output,
-                preserve_submission_arguments=preserve_submission_arguments)
+                preserve_submission_arguments=preserve_submission_arguments,
+                instruction=submission_instruction, max_rounds=max_submission_rounds)
         """Never send oversized input or execute a tool during finalization."""
         if self.message_compactor is not None:
             self.message_compactor(messages, [], kwargs, force=True)
@@ -231,6 +234,10 @@ class ToolLoopBudget:
             'runtime_limits':copy.deepcopy(self.frozen_limits),'cumulative_input_estimated':self.total_input}
         content = ''
         try:
+            if self.ordinary_text_policy:
+                _lossless_general_text_results(final_messages, audit)
+                audit['input_tokens_after_lossless'] = estimate_tokens(self.payload(final_messages, [], kwargs))
+            compression_source = copy.deepcopy(final_messages) if self.ordinary_text_policy else messages
             # Earlier results are reduced first. Protocol pairs and host metadata
             # remain intact; referenced evidence objects are never truncated.
             protected = "\n".join(str(m.get("content") or "") for m in messages
@@ -241,11 +248,13 @@ class ToolLoopBudget:
                         break
                     if message.get("role") != "tool":
                         continue
-                    original = str(messages[index].get("content") or "")
+                    original = str(compression_source[index].get("content") or "")
                     reduced = _compact_result(original, limit, protected)
                     if reduced != message.get("content"):
                         message["content"] = reduced
                         audit["compressed_results"] += 1
+                        if self.ordinary_text_policy:
+                            audit['lossy_compressed_results'] = audit.get('lossy_compressed_results', 0) + 1
             audit["input_tokens_after"] = estimate_tokens(self.payload(final_messages, [], kwargs))
             self.finalizing = True
             # The final answer must cover every requested item at once; the
@@ -294,7 +303,8 @@ class ToolLoopBudget:
             self.finalizing = False
 
     def _finalize_submissions(self, messages, *, call_model, kwargs, reason, tools, submit_tool,
-                              preserve_partial_output=False, preserve_submission_arguments=False):
+                              preserve_partial_output=False, preserve_submission_arguments=False,
+                              instruction=None, max_rounds=2):
         """Drain conclusions into the existing validator, within reserved budgets."""
         from fastapi import HTTPException
         from app.services.check_items_contract import ItemIdentityError
@@ -304,12 +314,12 @@ class ToolLoopBudget:
                      compressed_results=0, input_tokens_before=estimate_tokens(self.payload(messages, tools, kwargs)))
         final_kwargs = {**kwargs, 'max_tokens': self.output_limit(max(int(kwargs.get('max_tokens') or 0), self.final_output_tokens))}
         self.finalizing = True
-        content = '{"complete":true}'
+        content = '' if instruction else '{"complete":true}'
         try:
             if self.message_compactor is not None:
                 self.message_compactor(messages, tools, final_kwargs, force=True)
             final_messages = copy.deepcopy(messages)
-            final_messages.append(dict(role='system', content=(
+            final_messages.append(dict(role='system', content=instruction or (
                 f'[宿主仅提交收尾] 已停止读取（{reason}）。最多两轮，仅开放append_table_rows。'
                 '请立即提交此前实际读到且能下结论的项/行；重复历史可能压缩，宿主保留完整交付记录。'
                 '只能引用此前实际交付的逐字原文，不能据回执猜测。不得继续读取。'
@@ -318,7 +328,8 @@ class ToolLoopBudget:
             # Unsent results must retain exact prefixes, never become receipts
             # that claim prior delivery. The transport observer grants only the
             # prefix actually sent in this reserved request.
-            for round_index in range(2):
+            allowed_tools = {tool['function']['name'] for tool in tools}
+            for round_index in range(max_rounds):
                 # Leave room for a rejected call and its actionable receipt in
                 # round two, without changing the request/time/attempt ceilings.
                 target = self.max_input - min(self.final_output_tokens + 1024, self.max_input // 4)
@@ -356,18 +367,18 @@ class ToolLoopBudget:
                 final_messages.append(dict(role='assistant', content=response.get('content'), tool_calls=calls))
                 rejected = False
                 for call, args in zip(calls, response['parsed_tool_args']):
-                    if call['function']['name'] != 'append_table_rows':
+                    if call['function']['name'] not in allowed_tools:
                         payload = dict(ok=False, error='submit_only_finalize', notice='仅允许提交，禁止读取。')
                     else:
                         payload = submit_tool(args)
                         audit['submitted_batches'] += int(bool(payload.get('ok')))
                         rejected = rejected or not payload.get('ok') or bool(payload.get('rejected_rows')) or bool(payload.get('correction_rows'))
-                        if payload.get('ok') and not preserve_submission_arguments:
+                        if payload.get('ok') and call['function']['name'] == 'append_table_rows' and not preserve_submission_arguments:
                             call['function']['arguments'] = json.dumps(dict(start_row=args['start_row'],
                                 columns=args['columns'], rows=[], saved_rows=payload['saved_rows']))
                     final_messages.append(dict(role='tool', tool_call_id=call['id'],
                         content=json.dumps(payload, ensure_ascii=False)))
-                if rejected and round_index == 0:
+                if rejected and round_index + 1 < max_rounds:
                     audit['correction_offered'] = True
                     final_messages.append(dict(role='system', content=(
                         '[宿主提交纠正] 提交合同拒绝了上批全部或部分项。仅剩一次收尾机会；'
@@ -388,7 +399,25 @@ class ToolLoopBudget:
             self.finalizing = False
 
 
-def _deduplicate_tool_results(messages, audit):
+def _lossless_general_text_results(messages, audit):
+    """Reduce only transport metadata; retain one exact identity/window/body."""
+    from app.services.tool_runtime.general_skill_payload import project_section_result
+    names = {call['id']: call.get('function', {}).get('name')
+        for message in messages for call in message.get('tool_calls') or []}
+    for message in messages:
+        if message.get('role') != 'tool':
+            continue
+        try:
+            payload = json.loads(message.get('content') or '')
+        except (ValueError, TypeError):
+            continue
+        if names.get(message.get('tool_call_id')) == 'read_skill_kb_section':
+            payload = project_section_result(payload)
+        message['content'] = json.dumps(payload, ensure_ascii=False, separators=(',', ':'))
+    _deduplicate_tool_results(messages, audit, include_groups=True)
+
+
+def _deduplicate_tool_results(messages, audit, *, include_groups=False):
     """Keep protocol pairs and one exact result, including its original text."""
     latest = {}
     for message in reversed(messages):
@@ -402,7 +431,7 @@ def _deduplicate_tool_results(messages, audit):
         except ValueError:
             continue
         if (not isinstance(payload, dict) or not payload.get('ok')
-                or not (payload.get('results') or payload.get('items'))):
+                or not (payload.get('results') or payload.get('items') or include_groups and payload.get('groups'))):
             continue  # Submission/error receipts remain individually actionable.
         if content in latest:
             reduced = json.dumps(dict(same_result_as_tool_call_id=latest[content],

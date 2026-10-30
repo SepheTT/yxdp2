@@ -1,0 +1,1252 @@
+{
+  "schema_version": "decision/v1",
+  "title": "A 药品遴选评分（合成验收标准）",
+  "inputs": [
+    {
+      "id": "efficacy",
+      "label": "有效性",
+      "instruction": "从材料中查找有效性",
+      "type": "choice",
+      "evidence": "required",
+      "missing": {
+        "action": "use_value",
+        "statuses": [
+          "absent",
+          "incomplete"
+        ],
+        "value": "low",
+        "basis": {
+          "author_text": "PR1 合成标准，仅供验证规则表达与计算，不用于临床判断。",
+          "quote": "见各项评分条件。"
+        }
+      },
+      "options": [
+        {
+          "id": "high",
+          "label": "显著获益"
+        },
+        {
+          "id": "medium",
+          "label": "中等获益"
+        },
+        {
+          "id": "low",
+          "label": "获益有限"
+        }
+      ],
+      "group": "六项评分",
+      "basis": {
+        "author_text": "PR1 合成标准，仅供验证规则表达与计算，不用于临床判断。",
+        "quote": "见各项评分条件。"
+      }
+    },
+    {
+      "id": "safety",
+      "label": "安全性",
+      "instruction": "从材料中查找安全性",
+      "type": "choice",
+      "evidence": "required",
+      "missing": {
+        "action": "use_value",
+        "statuses": [
+          "absent",
+          "incomplete"
+        ],
+        "value": "low",
+        "basis": {
+          "author_text": "PR1 合成标准，仅供验证规则表达与计算，不用于临床判断。",
+          "quote": "见各项评分条件。"
+        }
+      },
+      "options": [
+        {
+          "id": "high",
+          "label": "耐受良好"
+        },
+        {
+          "id": "medium",
+          "label": "需常规监测"
+        },
+        {
+          "id": "low",
+          "label": "风险较高"
+        }
+      ],
+      "group": "六项评分",
+      "basis": {
+        "author_text": "PR1 合成标准，仅供验证规则表达与计算，不用于临床判断。",
+        "quote": "见各项评分条件。"
+      }
+    },
+    {
+      "id": "economy",
+      "label": "经济性",
+      "instruction": "从材料中查找经济性",
+      "type": "choice",
+      "evidence": "required",
+      "missing": {
+        "action": "use_value",
+        "statuses": [
+          "absent",
+          "incomplete"
+        ],
+        "value": "low",
+        "basis": {
+          "author_text": "PR1 合成标准，仅供验证规则表达与计算，不用于临床判断。",
+          "quote": "见各项评分条件。"
+        }
+      },
+      "options": [
+        {
+          "id": "high",
+          "label": "成本优势"
+        },
+        {
+          "id": "medium",
+          "label": "成本相当"
+        },
+        {
+          "id": "low",
+          "label": "未见优势"
+        }
+      ],
+      "group": "六项评分",
+      "basis": {
+        "author_text": "PR1 合成标准，仅供验证规则表达与计算，不用于临床判断。",
+        "quote": "见各项评分条件。"
+      }
+    },
+    {
+      "id": "access",
+      "label": "可及性",
+      "instruction": "从材料中查找可及性",
+      "type": "choice",
+      "evidence": "required",
+      "missing": {
+        "action": "use_value",
+        "statuses": [
+          "absent",
+          "incomplete"
+        ],
+        "value": "low",
+        "basis": {
+          "author_text": "PR1 合成标准，仅供验证规则表达与计算，不用于临床判断。",
+          "quote": "见各项评分条件。"
+        }
+      },
+      "options": [
+        {
+          "id": "high",
+          "label": "易获得"
+        },
+        {
+          "id": "medium",
+          "label": "有限可及"
+        },
+        {
+          "id": "low",
+          "label": "难获得"
+        }
+      ],
+      "group": "六项评分",
+      "basis": {
+        "author_text": "PR1 合成标准，仅供验证规则表达与计算，不用于临床判断。",
+        "quote": "见各项评分条件。"
+      }
+    },
+    {
+      "id": "suitability",
+      "label": "适宜性",
+      "instruction": "从材料中查找适宜性",
+      "type": "choice",
+      "evidence": "required",
+      "missing": {
+        "action": "use_value",
+        "statuses": [
+          "absent",
+          "incomplete"
+        ],
+        "value": "low",
+        "basis": {
+          "author_text": "PR1 合成标准，仅供验证规则表达与计算，不用于临床判断。",
+          "quote": "见各项评分条件。"
+        }
+      },
+      "options": [
+        {
+          "id": "high",
+          "label": "适用"
+        },
+        {
+          "id": "medium",
+          "label": "部分适用"
+        },
+        {
+          "id": "low",
+          "label": "不便使用"
+        }
+      ],
+      "group": "六项评分",
+      "basis": {
+        "author_text": "PR1 合成标准，仅供验证规则表达与计算，不用于临床判断。",
+        "quote": "见各项评分条件。"
+      }
+    },
+    {
+      "id": "innovation",
+      "label": "创新性",
+      "instruction": "从材料中查找创新性",
+      "type": "choice",
+      "evidence": "required",
+      "missing": {
+        "action": "use_value",
+        "statuses": [
+          "absent",
+          "incomplete"
+        ],
+        "value": "low",
+        "basis": {
+          "author_text": "PR1 合成标准，仅供验证规则表达与计算，不用于临床判断。",
+          "quote": "见各项评分条件。"
+        }
+      },
+      "options": [
+        {
+          "id": "high",
+          "label": "明显创新"
+        },
+        {
+          "id": "medium",
+          "label": "一定创新"
+        },
+        {
+          "id": "low",
+          "label": "无创新"
+        }
+      ],
+      "group": "六项评分",
+      "basis": {
+        "author_text": "PR1 合成标准，仅供验证规则表达与计算，不用于临床判断。",
+        "quote": "见各项评分条件。"
+      }
+    },
+    {
+      "id": "black_box",
+      "label": "黑框警告",
+      "instruction": "从材料中查找黑框警告",
+      "type": "boolean",
+      "evidence": "required",
+      "missing": {
+        "action": "unknown"
+      }
+    },
+    {
+      "id": "alternative",
+      "label": "有替代药",
+      "instruction": "从材料中查找有替代药",
+      "type": "boolean",
+      "evidence": "required",
+      "missing": {
+        "action": "unknown"
+      }
+    },
+    {
+      "id": "purpose",
+      "label": "用途",
+      "instruction": "从材料中查找用途",
+      "type": "choice",
+      "evidence": "required",
+      "missing": {
+        "action": "unknown"
+      },
+      "options": [
+        {
+          "id": "introduce",
+          "label": "药品引进"
+        },
+        {
+          "id": "review",
+          "label": "目录复评"
+        }
+      ]
+    }
+  ],
+  "calculations": [
+    {
+      "id": "efficacy_score",
+      "label": "有效性得分",
+      "op": "select",
+      "mode": "disjoint",
+      "rows": [
+        {
+          "id": "efficacy_high",
+          "label": "显著获益",
+          "when": {
+            "op": "eq",
+            "left": {
+              "ref": "efficacy"
+            },
+            "right": {
+              "literal": "high"
+            }
+          },
+          "basis": {
+            "author_text": "PR1 合成标准，仅供验证规则表达与计算，不用于临床判断。",
+            "quote": "见各项评分条件。"
+          },
+          "value": 30
+        },
+        {
+          "id": "efficacy_medium",
+          "label": "中等获益",
+          "when": {
+            "op": "eq",
+            "left": {
+              "ref": "efficacy"
+            },
+            "right": {
+              "literal": "medium"
+            }
+          },
+          "basis": {
+            "author_text": "PR1 合成标准，仅供验证规则表达与计算，不用于临床判断。",
+            "quote": "见各项评分条件。"
+          },
+          "value": 20
+        },
+        {
+          "id": "efficacy_low",
+          "label": "获益有限",
+          "when": {
+            "op": "eq",
+            "left": {
+              "ref": "efficacy"
+            },
+            "right": {
+              "literal": "low"
+            }
+          },
+          "basis": {
+            "author_text": "PR1 合成标准，仅供验证规则表达与计算，不用于临床判断。",
+            "quote": "见各项评分条件。"
+          },
+          "value": 10
+        }
+      ],
+      "unit": "分"
+    },
+    {
+      "id": "efficacy_missing",
+      "label": "有效性资料不足数",
+      "op": "select",
+      "mode": "disjoint",
+      "rows": [
+        {
+          "id": "efficacy_missing_yes",
+          "label": "资料不足",
+          "when": {
+            "any": [
+              {
+                "state_is": "efficacy",
+                "status": "absent"
+              },
+              {
+                "state_is": "efficacy",
+                "status": "incomplete"
+              }
+            ]
+          },
+          "basis": {
+            "author_text": "PR1 合成标准，仅供验证规则表达与计算，不用于临床判断。",
+            "quote": "见各项评分条件。"
+          },
+          "value": 1
+        },
+        {
+          "id": "efficacy_missing_no",
+          "label": "资料齐全",
+          "when": {
+            "not": {
+              "any": [
+                {
+                  "state_is": "efficacy",
+                  "status": "absent"
+                },
+                {
+                  "state_is": "efficacy",
+                  "status": "incomplete"
+                }
+              ]
+            }
+          },
+          "basis": {
+            "author_text": "PR1 合成标准，仅供验证规则表达与计算，不用于临床判断。",
+            "quote": "见各项评分条件。"
+          },
+          "value": 0
+        }
+      ]
+    },
+    {
+      "id": "safety_score",
+      "label": "安全性得分",
+      "op": "select",
+      "mode": "disjoint",
+      "rows": [
+        {
+          "id": "safety_high",
+          "label": "耐受良好",
+          "when": {
+            "op": "eq",
+            "left": {
+              "ref": "safety"
+            },
+            "right": {
+              "literal": "high"
+            }
+          },
+          "basis": {
+            "author_text": "PR1 合成标准，仅供验证规则表达与计算，不用于临床判断。",
+            "quote": "见各项评分条件。"
+          },
+          "value": 25
+        },
+        {
+          "id": "safety_medium",
+          "label": "需常规监测",
+          "when": {
+            "op": "eq",
+            "left": {
+              "ref": "safety"
+            },
+            "right": {
+              "literal": "medium"
+            }
+          },
+          "basis": {
+            "author_text": "PR1 合成标准，仅供验证规则表达与计算，不用于临床判断。",
+            "quote": "见各项评分条件。"
+          },
+          "value": 18
+        },
+        {
+          "id": "safety_low",
+          "label": "风险较高",
+          "when": {
+            "op": "eq",
+            "left": {
+              "ref": "safety"
+            },
+            "right": {
+              "literal": "low"
+            }
+          },
+          "basis": {
+            "author_text": "PR1 合成标准，仅供验证规则表达与计算，不用于临床判断。",
+            "quote": "见各项评分条件。"
+          },
+          "value": 10
+        }
+      ],
+      "unit": "分"
+    },
+    {
+      "id": "safety_missing",
+      "label": "安全性资料不足数",
+      "op": "select",
+      "mode": "disjoint",
+      "rows": [
+        {
+          "id": "safety_missing_yes",
+          "label": "资料不足",
+          "when": {
+            "any": [
+              {
+                "state_is": "safety",
+                "status": "absent"
+              },
+              {
+                "state_is": "safety",
+                "status": "incomplete"
+              }
+            ]
+          },
+          "basis": {
+            "author_text": "PR1 合成标准，仅供验证规则表达与计算，不用于临床判断。",
+            "quote": "见各项评分条件。"
+          },
+          "value": 1
+        },
+        {
+          "id": "safety_missing_no",
+          "label": "资料齐全",
+          "when": {
+            "not": {
+              "any": [
+                {
+                  "state_is": "safety",
+                  "status": "absent"
+                },
+                {
+                  "state_is": "safety",
+                  "status": "incomplete"
+                }
+              ]
+            }
+          },
+          "basis": {
+            "author_text": "PR1 合成标准，仅供验证规则表达与计算，不用于临床判断。",
+            "quote": "见各项评分条件。"
+          },
+          "value": 0
+        }
+      ]
+    },
+    {
+      "id": "economy_score",
+      "label": "经济性得分",
+      "op": "select",
+      "mode": "disjoint",
+      "rows": [
+        {
+          "id": "economy_high",
+          "label": "成本优势",
+          "when": {
+            "op": "eq",
+            "left": {
+              "ref": "economy"
+            },
+            "right": {
+              "literal": "high"
+            }
+          },
+          "basis": {
+            "author_text": "PR1 合成标准，仅供验证规则表达与计算，不用于临床判断。",
+            "quote": "见各项评分条件。"
+          },
+          "value": 15
+        },
+        {
+          "id": "economy_medium",
+          "label": "成本相当",
+          "when": {
+            "op": "eq",
+            "left": {
+              "ref": "economy"
+            },
+            "right": {
+              "literal": "medium"
+            }
+          },
+          "basis": {
+            "author_text": "PR1 合成标准，仅供验证规则表达与计算，不用于临床判断。",
+            "quote": "见各项评分条件。"
+          },
+          "value": 8
+        },
+        {
+          "id": "economy_low",
+          "label": "未见优势",
+          "when": {
+            "op": "eq",
+            "left": {
+              "ref": "economy"
+            },
+            "right": {
+              "literal": "low"
+            }
+          },
+          "basis": {
+            "author_text": "PR1 合成标准，仅供验证规则表达与计算，不用于临床判断。",
+            "quote": "见各项评分条件。"
+          },
+          "value": 2
+        }
+      ],
+      "unit": "分"
+    },
+    {
+      "id": "economy_missing",
+      "label": "经济性资料不足数",
+      "op": "select",
+      "mode": "disjoint",
+      "rows": [
+        {
+          "id": "economy_missing_yes",
+          "label": "资料不足",
+          "when": {
+            "any": [
+              {
+                "state_is": "economy",
+                "status": "absent"
+              },
+              {
+                "state_is": "economy",
+                "status": "incomplete"
+              }
+            ]
+          },
+          "basis": {
+            "author_text": "PR1 合成标准，仅供验证规则表达与计算，不用于临床判断。",
+            "quote": "见各项评分条件。"
+          },
+          "value": 1
+        },
+        {
+          "id": "economy_missing_no",
+          "label": "资料齐全",
+          "when": {
+            "not": {
+              "any": [
+                {
+                  "state_is": "economy",
+                  "status": "absent"
+                },
+                {
+                  "state_is": "economy",
+                  "status": "incomplete"
+                }
+              ]
+            }
+          },
+          "basis": {
+            "author_text": "PR1 合成标准，仅供验证规则表达与计算，不用于临床判断。",
+            "quote": "见各项评分条件。"
+          },
+          "value": 0
+        }
+      ]
+    },
+    {
+      "id": "access_score",
+      "label": "可及性得分",
+      "op": "select",
+      "mode": "disjoint",
+      "rows": [
+        {
+          "id": "access_high",
+          "label": "易获得",
+          "when": {
+            "op": "eq",
+            "left": {
+              "ref": "access"
+            },
+            "right": {
+              "literal": "high"
+            }
+          },
+          "basis": {
+            "author_text": "PR1 合成标准，仅供验证规则表达与计算，不用于临床判断。",
+            "quote": "见各项评分条件。"
+          },
+          "value": 10
+        },
+        {
+          "id": "access_medium",
+          "label": "有限可及",
+          "when": {
+            "op": "eq",
+            "left": {
+              "ref": "access"
+            },
+            "right": {
+              "literal": "medium"
+            }
+          },
+          "basis": {
+            "author_text": "PR1 合成标准，仅供验证规则表达与计算，不用于临床判断。",
+            "quote": "见各项评分条件。"
+          },
+          "value": 6
+        },
+        {
+          "id": "access_low",
+          "label": "难获得",
+          "when": {
+            "op": "eq",
+            "left": {
+              "ref": "access"
+            },
+            "right": {
+              "literal": "low"
+            }
+          },
+          "basis": {
+            "author_text": "PR1 合成标准，仅供验证规则表达与计算，不用于临床判断。",
+            "quote": "见各项评分条件。"
+          },
+          "value": 0
+        }
+      ],
+      "unit": "分"
+    },
+    {
+      "id": "access_missing",
+      "label": "可及性资料不足数",
+      "op": "select",
+      "mode": "disjoint",
+      "rows": [
+        {
+          "id": "access_missing_yes",
+          "label": "资料不足",
+          "when": {
+            "any": [
+              {
+                "state_is": "access",
+                "status": "absent"
+              },
+              {
+                "state_is": "access",
+                "status": "incomplete"
+              }
+            ]
+          },
+          "basis": {
+            "author_text": "PR1 合成标准，仅供验证规则表达与计算，不用于临床判断。",
+            "quote": "见各项评分条件。"
+          },
+          "value": 1
+        },
+        {
+          "id": "access_missing_no",
+          "label": "资料齐全",
+          "when": {
+            "not": {
+              "any": [
+                {
+                  "state_is": "access",
+                  "status": "absent"
+                },
+                {
+                  "state_is": "access",
+                  "status": "incomplete"
+                }
+              ]
+            }
+          },
+          "basis": {
+            "author_text": "PR1 合成标准，仅供验证规则表达与计算，不用于临床判断。",
+            "quote": "见各项评分条件。"
+          },
+          "value": 0
+        }
+      ]
+    },
+    {
+      "id": "suitability_score",
+      "label": "适宜性得分",
+      "op": "select",
+      "mode": "disjoint",
+      "rows": [
+        {
+          "id": "suitability_high",
+          "label": "适用",
+          "when": {
+            "op": "eq",
+            "left": {
+              "ref": "suitability"
+            },
+            "right": {
+              "literal": "high"
+            }
+          },
+          "basis": {
+            "author_text": "PR1 合成标准，仅供验证规则表达与计算，不用于临床判断。",
+            "quote": "见各项评分条件。"
+          },
+          "value": 10
+        },
+        {
+          "id": "suitability_medium",
+          "label": "部分适用",
+          "when": {
+            "op": "eq",
+            "left": {
+              "ref": "suitability"
+            },
+            "right": {
+              "literal": "medium"
+            }
+          },
+          "basis": {
+            "author_text": "PR1 合成标准，仅供验证规则表达与计算，不用于临床判断。",
+            "quote": "见各项评分条件。"
+          },
+          "value": 5
+        },
+        {
+          "id": "suitability_low",
+          "label": "不便使用",
+          "when": {
+            "op": "eq",
+            "left": {
+              "ref": "suitability"
+            },
+            "right": {
+              "literal": "low"
+            }
+          },
+          "basis": {
+            "author_text": "PR1 合成标准，仅供验证规则表达与计算，不用于临床判断。",
+            "quote": "见各项评分条件。"
+          },
+          "value": 0
+        }
+      ],
+      "unit": "分"
+    },
+    {
+      "id": "suitability_missing",
+      "label": "适宜性资料不足数",
+      "op": "select",
+      "mode": "disjoint",
+      "rows": [
+        {
+          "id": "suitability_missing_yes",
+          "label": "资料不足",
+          "when": {
+            "any": [
+              {
+                "state_is": "suitability",
+                "status": "absent"
+              },
+              {
+                "state_is": "suitability",
+                "status": "incomplete"
+              }
+            ]
+          },
+          "basis": {
+            "author_text": "PR1 合成标准，仅供验证规则表达与计算，不用于临床判断。",
+            "quote": "见各项评分条件。"
+          },
+          "value": 1
+        },
+        {
+          "id": "suitability_missing_no",
+          "label": "资料齐全",
+          "when": {
+            "not": {
+              "any": [
+                {
+                  "state_is": "suitability",
+                  "status": "absent"
+                },
+                {
+                  "state_is": "suitability",
+                  "status": "incomplete"
+                }
+              ]
+            }
+          },
+          "basis": {
+            "author_text": "PR1 合成标准，仅供验证规则表达与计算，不用于临床判断。",
+            "quote": "见各项评分条件。"
+          },
+          "value": 0
+        }
+      ]
+    },
+    {
+      "id": "innovation_score",
+      "label": "创新性得分",
+      "op": "select",
+      "mode": "disjoint",
+      "rows": [
+        {
+          "id": "innovation_high",
+          "label": "明显创新",
+          "when": {
+            "op": "eq",
+            "left": {
+              "ref": "innovation"
+            },
+            "right": {
+              "literal": "high"
+            }
+          },
+          "basis": {
+            "author_text": "PR1 合成标准，仅供验证规则表达与计算，不用于临床判断。",
+            "quote": "见各项评分条件。"
+          },
+          "value": 10
+        },
+        {
+          "id": "innovation_medium",
+          "label": "一定创新",
+          "when": {
+            "op": "eq",
+            "left": {
+              "ref": "innovation"
+            },
+            "right": {
+              "literal": "medium"
+            }
+          },
+          "basis": {
+            "author_text": "PR1 合成标准，仅供验证规则表达与计算，不用于临床判断。",
+            "quote": "见各项评分条件。"
+          },
+          "value": 5
+        },
+        {
+          "id": "innovation_low",
+          "label": "无创新",
+          "when": {
+            "op": "eq",
+            "left": {
+              "ref": "innovation"
+            },
+            "right": {
+              "literal": "low"
+            }
+          },
+          "basis": {
+            "author_text": "PR1 合成标准，仅供验证规则表达与计算，不用于临床判断。",
+            "quote": "见各项评分条件。"
+          },
+          "value": 0
+        }
+      ],
+      "unit": "分"
+    },
+    {
+      "id": "innovation_missing",
+      "label": "创新性资料不足数",
+      "op": "select",
+      "mode": "disjoint",
+      "rows": [
+        {
+          "id": "innovation_missing_yes",
+          "label": "资料不足",
+          "when": {
+            "any": [
+              {
+                "state_is": "innovation",
+                "status": "absent"
+              },
+              {
+                "state_is": "innovation",
+                "status": "incomplete"
+              }
+            ]
+          },
+          "basis": {
+            "author_text": "PR1 合成标准，仅供验证规则表达与计算，不用于临床判断。",
+            "quote": "见各项评分条件。"
+          },
+          "value": 1
+        },
+        {
+          "id": "innovation_missing_no",
+          "label": "资料齐全",
+          "when": {
+            "not": {
+              "any": [
+                {
+                  "state_is": "innovation",
+                  "status": "absent"
+                },
+                {
+                  "state_is": "innovation",
+                  "status": "incomplete"
+                }
+              ]
+            }
+          },
+          "basis": {
+            "author_text": "PR1 合成标准，仅供验证规则表达与计算，不用于临床判断。",
+            "quote": "见各项评分条件。"
+          },
+          "value": 0
+        }
+      ]
+    },
+    {
+      "id": "total",
+      "label": "总分",
+      "op": "sum",
+      "terms": [
+        {
+          "ref": "efficacy_score",
+          "weight": 1
+        },
+        {
+          "ref": "safety_score",
+          "weight": 1
+        },
+        {
+          "ref": "economy_score",
+          "weight": 1
+        },
+        {
+          "ref": "access_score",
+          "weight": 1
+        },
+        {
+          "ref": "suitability_score",
+          "weight": 1
+        },
+        {
+          "ref": "innovation_score",
+          "weight": 1
+        },
+        {
+          "ref": "safety_warning.hit_count",
+          "weight": -10
+        }
+      ],
+      "min": 0,
+      "max": 100,
+      "unit": "分"
+    },
+    {
+      "id": "missing_count",
+      "label": "资料不足项数",
+      "op": "sum",
+      "terms": [
+        {
+          "ref": "efficacy_missing",
+          "weight": 1
+        },
+        {
+          "ref": "safety_missing",
+          "weight": 1
+        },
+        {
+          "ref": "economy_missing",
+          "weight": 1
+        },
+        {
+          "ref": "access_missing",
+          "weight": 1
+        },
+        {
+          "ref": "suitability_missing",
+          "weight": 1
+        },
+        {
+          "ref": "innovation_missing",
+          "weight": 1
+        }
+      ]
+    }
+  ],
+  "checks": [
+    {
+      "id": "safety_warning",
+      "label": "安全扣分",
+      "when": {
+        "op": "eq",
+        "left": {
+          "ref": "black_box"
+        },
+        "right": {
+          "literal": true
+        }
+      },
+      "basis": {
+        "author_text": "PR1 合成标准，仅供验证规则表达与计算，不用于临床判断。",
+        "quote": "见各项评分条件。"
+      }
+    }
+  ],
+  "manual": [
+    {
+      "id": "missing_manual",
+      "label": "资料不足三项",
+      "when": {
+        "op": "gte",
+        "left": {
+          "ref": "missing_count"
+        },
+        "right": {
+          "literal": 3
+        }
+      },
+      "reason": "三项及以上资料不足，需人工判断"
+    }
+  ],
+  "conclusion": {
+    "label": "结论",
+    "options": [
+      {
+        "id": "review",
+        "label": "目录复评"
+      },
+      {
+        "id": "strong",
+        "label": "强推荐"
+      },
+      {
+        "id": "weak",
+        "label": "弱推荐"
+      },
+      {
+        "id": "no",
+        "label": "不推荐"
+      }
+    ],
+    "mode": "disjoint",
+    "rows": [
+      {
+        "id": "a_review",
+        "label": "目录复评",
+        "when": {
+          "op": "eq",
+          "left": {
+            "ref": "purpose"
+          },
+          "right": {
+            "literal": "review"
+          }
+        },
+        "basis": {
+          "author_text": "PR1 合成标准，仅供验证规则表达与计算，不用于临床判断。",
+          "quote": "见各项评分条件。"
+        },
+        "result": "review"
+      },
+      {
+        "id": "a_strong",
+        "label": "强推荐",
+        "when": {
+          "all": [
+            {
+              "op": "eq",
+              "left": {
+                "ref": "purpose"
+              },
+              "right": {
+                "literal": "introduce"
+              }
+            },
+            {
+              "op": "gte",
+              "left": {
+                "ref": "total"
+              },
+              "right": {
+                "literal": 70
+              }
+            }
+          ]
+        },
+        "basis": {
+          "author_text": "PR1 合成标准，仅供验证规则表达与计算，不用于临床判断。",
+          "quote": "见各项评分条件。"
+        },
+        "result": "strong"
+      },
+      {
+        "id": "a_weak",
+        "label": "弱推荐",
+        "when": {
+          "all": [
+            {
+              "op": "eq",
+              "left": {
+                "ref": "purpose"
+              },
+              "right": {
+                "literal": "introduce"
+              }
+            },
+            {
+              "op": "gte",
+              "left": {
+                "ref": "total"
+              },
+              "right": {
+                "literal": 60
+              }
+            },
+            {
+              "op": "lt",
+              "left": {
+                "ref": "total"
+              },
+              "right": {
+                "literal": 70
+              }
+            },
+            {
+              "not": {
+                "op": "eq",
+                "left": {
+                  "ref": "alternative"
+                },
+                "right": {
+                  "literal": true
+                }
+              }
+            }
+          ]
+        },
+        "basis": {
+          "author_text": "PR1 合成标准，仅供验证规则表达与计算，不用于临床判断。",
+          "quote": "见各项评分条件。"
+        },
+        "result": "weak"
+      },
+      {
+        "id": "a_no",
+        "label": "不推荐",
+        "when": {
+          "all": [
+            {
+              "op": "eq",
+              "left": {
+                "ref": "purpose"
+              },
+              "right": {
+                "literal": "introduce"
+              }
+            },
+            {
+              "any": [
+                {
+                  "op": "lt",
+                  "left": {
+                    "ref": "total"
+                  },
+                  "right": {
+                    "literal": 60
+                  }
+                },
+                {
+                  "all": [
+                    {
+                      "op": "lt",
+                      "left": {
+                        "ref": "total"
+                      },
+                      "right": {
+                        "literal": 70
+                      }
+                    },
+                    {
+                      "op": "eq",
+                      "left": {
+                        "ref": "alternative"
+                      },
+                      "right": {
+                        "literal": true
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "basis": {
+          "author_text": "PR1 合成标准，仅供验证规则表达与计算，不用于临床判断。",
+          "quote": "见各项评分条件。"
+        },
+        "result": "no"
+      }
+    ],
+    "unmatched": "manual"
+  }
+}

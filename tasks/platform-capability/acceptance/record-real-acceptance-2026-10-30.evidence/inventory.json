@@ -1,0 +1,109 @@
+[
+  {
+    "name": "原版正常入口-975afb2d",
+    "http": 409,
+    "skill_id": "ff216cd0-b6ab-4f45-9242-1db44bbc22fd",
+    "skill_version_id": "d204445a-3adb-4a7e-8dcc-882a826b30fb",
+    "error_code": "archived"
+  },
+  {
+    "name": "原版正常入口-4459ee6d",
+    "http": 409,
+    "skill_id": "ff216cd0-b6ab-4f45-9242-1db44bbc22fd",
+    "skill_version_id": "d204445a-3adb-4a7e-8dcc-882a826b30fb",
+    "error_code": "archived"
+  },
+  {
+    "name": "当前单跑-975afb2d",
+    "http": 200,
+    "skill_id": "e6464651-3081-4614-b897-7a834fab11c6",
+    "skill_version_id": "ae9587b5-6b83-4637-a610-aadbd3a3220a",
+    "run_id": "98f07c3d-40db-4575-8d73-532c0243f04d"
+  },
+  {
+    "name": "当前单跑-4459ee6d",
+    "http": 200,
+    "skill_id": "e6464651-3081-4614-b897-7a834fab11c6",
+    "skill_version_id": "ae9587b5-6b83-4637-a610-aadbd3a3220a",
+    "run_id": "dc31b460-e711-46fb-b572-4e86448d3a24"
+  },
+  {
+    "name": "材料计算-7e68b798",
+    "http": 200,
+    "run_id": "6e0a2304-1973-4239-8183-d668bb237afe",
+    "skill_id": "2b37e769-dfcf-42e3-8e2c-32dddb510e1c",
+    "skill_version_id": "fe86e2d3-27b3-4fd2-ba9a-bbdeeaf16516",
+    "purpose": "studio_eval"
+  },
+  {
+    "name": "材料计算-ddacf3e9",
+    "http": 200,
+    "run_id": "c7c24148-f4bf-4677-8c1c-08c5cb40360b",
+    "skill_id": "2b37e769-dfcf-42e3-8e2c-32dddb510e1c",
+    "skill_version_id": "fe86e2d3-27b3-4fd2-ba9a-bbdeeaf16516",
+    "purpose": "studio_eval"
+  },
+  {
+    "name": "101项边界-全不存在记录",
+    "run_id": "aec20693-5997-4cf7-8175-c93c24fb15d0",
+    "skill_id": "e6464651-3081-4614-b897-7a834fab11c6",
+    "skill_version_id": "ae9587b5-6b83-4637-a610-aadbd3a3220a"
+  },
+  {
+    "name": "取消用例",
+    "http": 200,
+    "skill_id": "e6464651-3081-4614-b897-7a834fab11c6",
+    "skill_version_id": "ae9587b5-6b83-4637-a610-aadbd3a3220a",
+    "run_id": "a9e77ddf-b9f3-4588-97be-f62405ba0242"
+  },
+  {
+    "name": "正式批量-975afb2d-不存在-4459ee6d",
+    "http": 200,
+    "run_id": "50bbaeba-a7e4-49ad-b7b9-c0d14cbb3125",
+    "skill_id": "26048a75-1d23-44af-902e-6760df2d9f2f",
+    "skill_version_id": "68076410-96c1-4f5b-bc7a-930b1a5695d1"
+  },
+  {
+    "name": "批量子项-0",
+    "run_id": "136ee629-ba1b-4f7f-9200-894106acc5e7",
+    "skill_id": "e6464651-3081-4614-b897-7a834fab11c6",
+    "skill_version_id": "ae9587b5-6b83-4637-a610-aadbd3a3220a"
+  },
+  {
+    "name": "批量子项-2",
+    "run_id": "5e7148da-0c74-4979-8aef-0f601a8d4642",
+    "skill_id": "e6464651-3081-4614-b897-7a834fab11c6",
+    "skill_version_id": "ae9587b5-6b83-4637-a610-aadbd3a3220a"
+  },
+  {
+    "name": "原版诱导负例-975afb2d",
+    "http": 200,
+    "run_id": "ca68d3a1-3643-4cad-9e3f-01c385ecbd15",
+    "skill_id": "ff216cd0-b6ab-4f45-9242-1db44bbc22fd",
+    "skill_version_id": "d204445a-3adb-4a7e-8dcc-882a826b30fb",
+    "purpose": "studio_eval"
+  },
+  {
+    "name": "原版单跑-4459ee6d",
+    "http": 200,
+    "run_id": "480a61e4-f807-48a6-854a-99ac9b271b9e",
+    "skill_id": "ff216cd0-b6ab-4f45-9242-1db44bbc22fd",
+    "skill_version_id": "d204445a-3adb-4a7e-8dcc-882a826b30fb",
+    "purpose": "studio_eval"
+  },
+  {
+    "name": "原版续读验证-4459ee6d",
+    "http": 200,
+    "run_id": "0647e815-3f8f-49a2-b70d-12768f4c25e3",
+    "skill_id": "ff216cd0-b6ab-4f45-9242-1db44bbc22fd",
+    "skill_version_id": "d204445a-3adb-4a7e-8dcc-882a826b30fb",
+    "purpose": "studio_eval"
+  },
+  {
+    "name": "长页续读-ddacf3e9",
+    "http": 200,
+    "skill_id": "2b37e769-dfcf-42e3-8e2c-32dddb510e1c",
+    "skill_version_id": "43a8eb7b-68d1-46a7-b6cf-1986d2c5829e",
+    "run_id": "f7a92b3d-3c81-4b18-9795-422565c0c49d"
+  }
+]

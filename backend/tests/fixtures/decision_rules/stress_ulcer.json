@@ -1,0 +1,223 @@
+{
+  "schema_version": "decision/v1",
+  "title": "应激性溃疡指征（合成验收标准）",
+  "inputs": [
+    {
+      "id": "major_bleed",
+      "label": "既往出血",
+      "instruction": "从材料中查找既往出血",
+      "type": "boolean",
+      "evidence": "required",
+      "missing": {
+        "action": "unknown"
+      }
+    },
+    {
+      "id": "major_coagulation",
+      "label": "凝血障碍",
+      "instruction": "从材料中查找凝血障碍",
+      "type": "boolean",
+      "evidence": "required",
+      "missing": {
+        "action": "unknown"
+      }
+    },
+    {
+      "id": "minor_sepsis",
+      "label": "脓毒症",
+      "instruction": "从材料中查找脓毒症",
+      "type": "boolean",
+      "evidence": "required",
+      "missing": {
+        "action": "unknown"
+      }
+    },
+    {
+      "id": "minor_steroid",
+      "label": "激素",
+      "instruction": "从材料中查找激素",
+      "type": "boolean",
+      "evidence": "required",
+      "missing": {
+        "action": "unknown"
+      }
+    },
+    {
+      "id": "minor_icu",
+      "label": "ICU",
+      "instruction": "从材料中查找ICU",
+      "type": "boolean",
+      "evidence": "required",
+      "missing": {
+        "action": "unknown"
+      }
+    },
+    {
+      "id": "vent_start",
+      "label": "通气开始",
+      "instruction": "从材料中查找通气开始",
+      "type": "datetime",
+      "evidence": "required",
+      "missing": {
+        "action": "unknown"
+      },
+      "meaning": "通气开始",
+      "precision": "minute"
+    },
+    {
+      "id": "vent_end",
+      "label": "通气结束",
+      "instruction": "从材料中查找通气结束",
+      "type": "datetime",
+      "evidence": "required",
+      "missing": {
+        "action": "unknown"
+      },
+      "meaning": "通气结束",
+      "precision": "minute"
+    }
+  ],
+  "calculations": [
+    {
+      "id": "minor_count",
+      "label": "次要因素数",
+      "op": "count",
+      "refs": [
+        "minor_sepsis",
+        "minor_steroid",
+        "minor_icu"
+      ]
+    },
+    {
+      "id": "vent_hours",
+      "label": "通气小时",
+      "op": "elapsed",
+      "from": {
+        "ref": "vent_start"
+      },
+      "to": {
+        "ref": "vent_end"
+      },
+      "unit": "hours"
+    }
+  ],
+  "checks": [],
+  "manual": [],
+  "conclusion": {
+    "label": "结论",
+    "options": [
+      {
+        "id": "yes",
+        "label": "有指征"
+      },
+      {
+        "id": "no",
+        "label": "无指征"
+      }
+    ],
+    "mode": "disjoint",
+    "rows": [
+      {
+        "id": "stress_yes",
+        "label": "有指征",
+        "when": {
+          "any": [
+            {
+              "op": "eq",
+              "left": {
+                "ref": "major_bleed"
+              },
+              "right": {
+                "literal": true
+              }
+            },
+            {
+              "op": "eq",
+              "left": {
+                "ref": "major_coagulation"
+              },
+              "right": {
+                "literal": true
+              }
+            },
+            {
+              "op": "gte",
+              "left": {
+                "ref": "minor_count"
+              },
+              "right": {
+                "literal": 2
+              }
+            },
+            {
+              "op": "gt",
+              "left": {
+                "ref": "vent_hours"
+              },
+              "right": {
+                "literal": 48
+              }
+            }
+          ]
+        },
+        "basis": {
+          "author_text": "PR1 合成标准，仅供验证规则表达与计算，不用于临床判断。",
+          "quote": "见各项评分条件。"
+        },
+        "result": "yes"
+      },
+      {
+        "id": "stress_no",
+        "label": "无指征",
+        "when": {
+          "not": {
+            "any": [
+              {
+                "op": "eq",
+                "left": {
+                  "ref": "major_bleed"
+                },
+                "right": {
+                  "literal": true
+                }
+              },
+              {
+                "op": "eq",
+                "left": {
+                  "ref": "major_coagulation"
+                },
+                "right": {
+                  "literal": true
+                }
+              },
+              {
+                "op": "gte",
+                "left": {
+                  "ref": "minor_count"
+                },
+                "right": {
+                  "literal": 2
+                }
+              },
+              {
+                "op": "gt",
+                "left": {
+                  "ref": "vent_hours"
+                },
+                "right": {
+                  "literal": 48
+                }
+              }
+            ]
+          }
+        },
+        "basis": {
+          "author_text": "PR1 合成标准，仅供验证规则表达与计算，不用于临床判断。",
+          "quote": "见各项评分条件。"
+        },
+        "result": "no"
+      }
+    ],
+    "unmatched": "manual"
+  }
+}

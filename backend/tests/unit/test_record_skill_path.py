@@ -76,7 +76,7 @@ class RecordBatchMaterializationTests(unittest.TestCase):
         with patch.object(batch, '_follow_publish') as follow, patch.object(batch, 'fetch_one', side_effect=fetch), patch.object(batch, 'fetch_all', return_value=[]), patch.object(batch, 'execute', side_effect=persist), \
              patch('app.services.patient_record_publish_service.version_fingerprint', return_value='hash'), \
              patch('app.services.general_workflow_v2_service.child_external_binding_snapshot', return_value=[]), \
-             patch('app.services.general_authoring_service._find_existing_apply', return_value=None), \
+             patch('app.services.general_authoring_service._find_existing_apply', side_effect=[None, {'skill_id':'batch','version_id':'batch-v1'}]), \
              patch('app.services.general_authoring_service.apply_general_workflow_v2_draft', return_value={'skill_id':'batch','version_id':'batch-v1'}) as apply:
             entry = batch.materialize_record_batch_after_publish(None, skill_id='child', version_id='v1')
             again = batch.materialize_record_batch_after_publish(None, skill_id='child', version_id='v1')
@@ -87,7 +87,7 @@ class RecordBatchMaterializationTests(unittest.TestCase):
         self.assertEqual(apply.call_args.kwargs['draft']['workflow_spec']['workflow_definition'], fixed_batch_definition(row))
         self.assertEqual(apply.call_args.kwargs['draft']['display_name'], '合成能力·病历批量')
         self.assertTrue(entry['editor_url'])
-        self.assertEqual(sum('UPDATE skill_versions' in w for w in writes), 1)
+        self.assertEqual(sum('UPDATE skill_versions' in w for w in writes), 2)
         self.assertEqual(sum('visibility_scope' in w for w in writes), 2)  # draft and retry match the single
         self.assertEqual(follow.call_count, 2)  # retries also retry publication, not only generation
 

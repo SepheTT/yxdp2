@@ -895,7 +895,7 @@ class TestApiTestPromptDeepAgent(unittest.TestCase):
             "/skill-editor/test-prompt",
             json={
                 "prompt_template": "analyze data",
-                "inputs": {},
+                "inputs": {"purpose": "introduce", "cost": "0"},
                 "runtime_mode": "deep_agent",
                 "skill_id": "s1",
                 "skill_version_id": "sv1",
@@ -904,6 +904,8 @@ class TestApiTestPromptDeepAgent(unittest.TestCase):
         )
         self.assertEqual(resp.status_code, 200)
         self.assertTrue(mock_run_tool_runtime.called)
+        self.assertEqual(mock_run_tool_runtime.call_args.kwargs['evidence_input'],
+                         dict(general_input=dict(purpose='introduce', cost='0')))
 
     @patch("app.api.v1.skill_test.run_tool_runtime_agent")
     @patch("app.api.v1.skill_test.resolve_bound_files")

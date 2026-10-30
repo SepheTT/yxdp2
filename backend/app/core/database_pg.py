@@ -3410,6 +3410,22 @@ general_runs = Table(
     ),
 )
 
+# One replaceable report per parent; previous content-addressed files stay on disk.
+batch_reports = Table(
+    'batch_reports', metadata,
+    Column('parent_run_id', String, ForeignKey('general_runs.run_id'), primary_key=True),
+    Column('status', String, nullable=False),
+    Column('failure_code', String), Column('reason', Text),
+    Column('trigger', String, nullable=False),
+    Column('row_count', Integer), Column('snapshot_hash', String),
+    Column('docx_path', Text), Column('xlsx_path', Text),
+    Column('model_name', String), Column('duration_ms', Integer),
+    Column('started_at', String, nullable=False), Column('ended_at', String),
+    Column('requested_by', String, nullable=False),
+    CheckConstraint("status IN ('pending','running','done','failed','not_supported')", name='ck_batch_reports_status'),
+    CheckConstraint("trigger IN ('auto','manual')", name='ck_batch_reports_trigger'),
+)
+
 # Human edits over an author result; the result itself is never rewritten.
 result_edits = Table(
     "result_edits",

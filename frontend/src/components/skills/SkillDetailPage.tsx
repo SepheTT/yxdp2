@@ -1,5 +1,8 @@
 "use client";
 
+import { DecisionRulesView } from "@/components/decision-rules/DecisionRulesView";
+import type { DecisionRules } from "@/components/decision-rules/types";
+import { getDecisionRules } from "@/lib/api";
 import Link from "next/link";
 import { EncounterTrialReview } from "./EncounterTrialReview";
 import { RecordBatchDraft } from "./RecordBatchDraft";
@@ -55,9 +58,11 @@ export function SkillDetailPage({ readOnly = false }: { readOnly?: boolean } = {
   const [versionId, setVersionId] = useState("");
   const [editor, setEditor] = useState<{ versionId: string; contract: CapabilityLibraryItem['authoring'] } | null>(null);
   const [editorError, setEditorError] = useState<string | null>(null);
-  const [tab, setTab] = useState(query.get("tab") === "runs" ? "runs" : "files");
+  const [tab, setTab] = useState(["runs", "decision"].includes(query.get("tab") || "") ? query.get("tab")! : "files");
   const [error, setError] = useState<string | null>(null);
   const [retry, setRetry] = useState(0);
+  const [decision, setDecision] = useState<DecisionRules | null>(null);
+  const [decisionError, setDecisionError] = useState('');
   const [resources, setResources] = useState<SkillResourcesResponse | null>(null);
   const [resourceError, setResourceError] = useState<string | null>(null);
   const [runs, setRuns] = useState<ReviewListResponse | null>(null);
@@ -122,6 +127,14 @@ export function SkillDetailPage({ readOnly = false }: { readOnly?: boolean } = {
       .catch(err => { if (active) setResourceError(message(err)); });
     return () => { active = false; };
   }, [skillId, versionId, retry, isWorkflow]);
+
+  const hasDecision = !!version?.output_schema?.decision_rules;
+  useEffect(() => { if(versionId && !hasDecision && tab === 'decision') setTab('files'); }, [versionId, hasDecision, tab]);
+  useEffect(() => {
+    let active = true; setDecision(null); setDecisionError('');
+    if (versionId && hasDecision) void getDecisionRules(skillId, versionId).then(value => {if(active) setDecision(value.decision);}).catch(() => {if(active) setDecisionError('无法读取所选版本的评分规则，请重试。');});
+    return () => {active=false;};
+  }, [skillId, versionId, hasDecision, retry]);
 
   useEffect(() => {
     let active = true;
@@ -245,10 +258,14 @@ export function SkillDetailPage({ readOnly = false }: { readOnly?: boolean } = {
         {versionId && canAuthor && ((version?.input_schema?.fields || []) as {type?: string}[]).some(field => field.type === 'encounter') &&
           <EncounterTrialReview key={versionId} skillId={skillId} versionId={versionId} showResult disabled={readOnly} />}
         {!versionId ? <EmptyState title="还没有保存的版本" description="保存版本后可查看能力文件与运行记录。" /> : <Tabs value={tab} onValueChange={setTab}>
-          <TabsList className="w-full sm:w-fit"><TabsTrigger className="flex-1" value="files">{isWorkflow ? '流程步骤' : '能力文件'}</TabsTrigger><TabsTrigger className="flex-1" value="versions">版本</TabsTrigger><TabsTrigger className="flex-1" value="runs">运行记录</TabsTrigger></TabsList>
+          <TabsList className="w-full sm:w-fit"><TabsTrigger className="flex-1" value="files">{isWorkflow ? '流程步骤' : '能力文件'}</TabsTrigger>{hasDecision && <TabsTrigger className="flex-1" value="decision">评分规则</TabsTrigger>}<TabsTrigger className="flex-1" value="versions">版本</TabsTrigger><TabsTrigger className="flex-1" value="runs">运行记录</TabsTrigger></TabsList>
           <TabsContent value="files"><Card className="min-w-0 gap-3 p-4">
             {isWorkflow ? <><p className="mb-3 text-sm text-muted-foreground">流程按已保存的步骤调用固定版本能力，不使用能力目录包。</p><WorkflowCardDetail snapshot={version?.workflow_cards_display_snapshot} definition={canAuthor ? version?.compiled_dsl : undefined} /></> : resourceError ? <p role="alert">{resourceError}</p> : !resources ? <p role="status">正在加载文件…</p> : <SkillResourceTree key={versionId} skillName={skill.skill_name} versionLabel={version ? versionOptionLabel(version) : versionId} resources={resources} onOpenFile={openFile} />}
           </Card></TabsContent>
+          {hasDecision && <TabsContent value="decision"><Card className="p-4 space-y-3">
+            {version && !version.is_published && version.snapshot_digest && versions.some(v => v.is_published) && <p role="status">正在查看历史版本，现在使用的是 {String(versions.find(v => v.is_published)?.published_at || versions.find(v => v.is_published)?.created_at).slice(0, 10)} 发布的版本</p>}
+            {decisionError ? <p role="alert">{decisionError}</p> : decision ? <DecisionRulesView key={versionId} rules={decision} /> : <p role="status">正在读取评分规则…</p>}
+          </Card></TabsContent>}
           <TabsContent value="versions"><Card className="min-w-0 p-4">
             <div className="mb-4 flex flex-wrap gap-2"><select aria-label="对比版本" className="max-w-full rounded-md border bg-surface px-3 text-sm" value={compareId} onChange={event => setCompareId(event.target.value)}><option value="">选择已发布版本</option>{versions.filter(item => item.snapshot_digest && item.skill_version_id !== versionId).map(item => <option key={item.skill_version_id} value={item.skill_version_id}>{versionOptionLabel(item)}</option>)}</select><Button variant="outline" disabled={!compareId || !version?.snapshot_digest || compareId === versionId || user?.role === "viewer" || !canRead} onClick={() => void compare()}>对比当前版本</Button></div>
             <Table className="table-fixed"><TableHeader><TableRow><TableHead>版本</TableHead><TableHead className="w-28 text-right">操作</TableHead></TableRow></TableHeader><TableBody>{versions.map(item => <TableRow key={item.skill_version_id}><TableCell className="min-w-0"><p className="break-words text-sm font-medium">{item.version_label}</p><Badge variant={item.is_published ? "success" : "secondary"}>{versionState(item)}</Badge><p className="mt-1 break-words text-xs text-muted-foreground">{versionDate(item.created_at)}{item.release_note ? ` · ${item.release_note}` : ""}</p></TableCell><TableCell className="text-right"><Button size="sm" variant="ghost" onClick={() => { selectVersion(item.skill_version_id); setTab("files"); }}>{isWorkflow ? '查看步骤' : '查看文件'}</Button></TableCell></TableRow>)}</TableBody></Table>

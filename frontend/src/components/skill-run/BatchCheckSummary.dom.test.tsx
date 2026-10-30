@@ -37,7 +37,7 @@ function resultView() {
   return { schema: "result_view/v1", source: "batch", run_id: "batch", total: rows.length, counts, filtered: rows.length,
     offset: 0, rows, shape: null, unfinished: false };
 }
-mock("@/lib/api", { getBatchCheckSummary: async () => { if (denied) throw new Error("revoked"); return summary; },
+mock("@/lib/api", { getBatchReport: async () => ({status: "not_supported", can_generate: false}), getBatchCheckSummary: async () => { if (denied) throw new Error("revoked"); return summary; },
   getResultViewItems: async () => resultView() });
 mock("next/link", { __esModule: true, default: ({ href, children }: any) => <a href={href}>{children}</a> });
 const { canExecuteOwnedRun } = require('@/lib/auth-context');
@@ -46,6 +46,8 @@ const { BatchCheckSummary } = require("./BatchCheckSummary");
 const { render, cleanup, waitFor, fireEvent, screen, within } = require("@testing-library/react");
 void (async () => {
   const view = render(<BatchCheckSummary runId="batch" />);
+  await waitFor(() => assert.ok(view.getByRole("region", { name: "汇总报告" })));
+  assert.equal(view.getAllByRole("button", { name: "下载明细总表 Excel" }).length, 1);
   const rows = () => view.container.querySelectorAll("tbody tr").length;
   // Each record's full report opens in the side sheet; the sheet closes before the next one opens.
   async function openRecord(label: string) {

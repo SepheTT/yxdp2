@@ -242,7 +242,7 @@ test("paused classification without published facts says the original stays read
   Object.defineProperty(window, "setInterval", { configurable: true, value: (...args: unknown[]) => { intervals.push(args); return 0; } });
   try {
     render(<RecordFacts versionId="paused" onLocate={() => {}} onPage={() => {}} />);
-    await waitFor(() => assert.ok(screen.getByText("分类信息已暂停整理，原文仍可查阅")));
+    await waitFor(() => assert.ok(screen.getByText("分类信息整理已停用；文书目录完成后即可运行，原文仍可查阅")));
     assert.equal(screen.queryByText("文书目录整理完成后会自动开始。"), null);
     assert.equal(intervals.length, 0);
   } finally {

@@ -1,0 +1,112 @@
+{
+  "schema_version": "decision/v1",
+  "title": "肾功能剂量分档（故意漏写15～30）",
+  "inputs": [
+    {
+      "id": "crcl",
+      "label": "肌酐清除率",
+      "instruction": "从材料中查找肌酐清除率",
+      "type": "number",
+      "evidence": "required",
+      "missing": {
+        "action": "unknown"
+      },
+      "domain": {
+        "min": 0,
+        "max": 150
+      },
+      "unit": "mL/min"
+    }
+  ],
+  "calculations": [],
+  "checks": [],
+  "manual": [],
+  "conclusion": {
+    "label": "结论",
+    "options": [
+      {
+        "id": "avoid",
+        "label": "避免使用"
+      },
+      {
+        "id": "half",
+        "label": "半量"
+      },
+      {
+        "id": "usual",
+        "label": "常规量"
+      }
+    ],
+    "mode": "disjoint",
+    "rows": [
+      {
+        "id": "renal_avoid",
+        "label": "避免使用",
+        "when": {
+          "op": "lt",
+          "left": {
+            "ref": "crcl"
+          },
+          "right": {
+            "literal": 15
+          }
+        },
+        "basis": {
+          "author_text": "PR1 合成标准，仅供验证规则表达与计算，不用于临床判断。",
+          "quote": "见各项评分条件。"
+        },
+        "result": "avoid"
+      },
+      {
+        "id": "renal_half",
+        "label": "半量",
+        "when": {
+          "all": [
+            {
+              "op": "gte",
+              "left": {
+                "ref": "crcl"
+              },
+              "right": {
+                "literal": 30
+              }
+            },
+            {
+              "op": "lt",
+              "left": {
+                "ref": "crcl"
+              },
+              "right": {
+                "literal": 60
+              }
+            }
+          ]
+        },
+        "basis": {
+          "author_text": "PR1 合成标准，仅供验证规则表达与计算，不用于临床判断。",
+          "quote": "见各项评分条件。"
+        },
+        "result": "half"
+      },
+      {
+        "id": "renal_usual",
+        "label": "常规量",
+        "when": {
+          "op": "gte",
+          "left": {
+            "ref": "crcl"
+          },
+          "right": {
+            "literal": 60
+          }
+        },
+        "basis": {
+          "author_text": "PR1 合成标准，仅供验证规则表达与计算，不用于临床判断。",
+          "quote": "见各项评分条件。"
+        },
+        "result": "usual"
+      }
+    ],
+    "unmatched": "manual"
+  }
+}

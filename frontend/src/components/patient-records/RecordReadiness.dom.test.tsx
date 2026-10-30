@@ -16,7 +16,7 @@ const record = {encounter_id:'e',uploaded_by:'u',display_summary:'合成病历',
   default_readable_version_id:'v1',default_run_ready:false,version_count:2,active_version_count:2,voided_version_count:0,voided:false};
 const makeVersion = (id: string, ready: boolean) => ({version_id:id,encounter_id:'e',status:'active',uploaded_by:'u',
   upload_sequence:id==='v1'?1:2,created_at:'2026-10-20',revision:1,processing_status:'success',
-  processing:{classification:{status:ready?'published':'pending',has_published:ready}}});
+  processing:{classification:{status:ready?'published':'pending',has_published:ready,run_ready:ready}}});
 let versionList = [makeVersion('v1',false),makeVersion('v2',true)];
 let dispatched = 0;
 const apiPath = require.resolve('@/lib/api');
@@ -70,7 +70,7 @@ test('batch preselection cannot dispatch unreadied facts',async()=>{
   dispatched=0;record.default_run_ready=false;versionList[0]=makeVersion('v1',false);
   sessionStorage.setItem('batch-check-selection:test',JSON.stringify([{encounter_id:'e',version_id:'v1'}]));
   render(<UnifiedSkillRunPage skillId="s" versionId="sv" batchSelectionKey="test"/>);
-  await waitFor(()=>assert.match(document.body.textContent || '',/预选病历版本还在整理/));
+  await waitFor(()=>assert.match(document.body.textContent || '',/预选病历暂不可运行/));
   const submit=screen.getByRole('button',{name:'开始运行'}) as HTMLButtonElement;
   assert.equal(submit.disabled,true);fireEvent.click(submit);assert.equal(dispatched,0);
   cleanup();sessionStorage.clear();
@@ -82,7 +82,28 @@ test('batch preselection cannot dispatch unreadied facts',async()=>{
   cleanup();sessionStorage.clear();
 });
 
-test('readiness API code keeps the same Chinese explanation',()=>{
+test('readiness API error without stage data uses the shared generic explanation',()=>{
   const {patientRecordError}=require('@/lib/patient-records');
-  assert.equal(patientRecordError({status:409,error_code:'PATIENT_RECORD_FACTS_NOT_READY',detail:message}),message);
+  assert.equal(patientRecordError({status:409,error_code:'PATIENT_RECORD_FACTS_NOT_READY',detail:message}),'病历还在整理，完成后可运行');
+});
+
+test('paused classification names the pending directory in centre and EncounterSelector, then enables selection',async()=>{
+  const {EncounterSelector}=require('../skill-run/EncounterSelector');
+  const pending={...makeVersion('v1',false),processing:{classification:{status:'paused',has_published:false,run_ready:false}}};
+  versionList=[pending];record.default_run_ready=false;
+  render(<Centre/>);
+  await waitFor(()=>assert.ok(screen.getByText('文书目录还在整理，完成后可运行')));
+  assert.equal(screen.queryByText(message),null);
+  cleanup();
+  const changes: unknown[]=[];
+  render(<EncounterSelector id="paused" value={null} fixed={{encounter_id:'e',version_id:'v1'}} onChange={(v:unknown)=>changes.push(v)}/>);
+  await waitFor(()=>assert.ok(screen.getByText('文书目录还在整理，完成后可运行')));
+  assert.equal(changes.at(-1),null);
+  cleanup();
+  versionList=[{...pending,processing:{classification:{...pending.processing.classification,run_ready:true}}}];
+  record.default_run_ready=true;
+  render(<EncounterSelector id="ready" value={null} fixed={{encounter_id:'e',version_id:'v1'}} onChange={(v:unknown)=>changes.push(v)}/>);
+  await waitFor(()=>assert.deepEqual(changes.at(-1),{encounter_id:'e',version_id:'v1'}));
+  assert.equal(screen.queryByText('文书目录还在整理，完成后可运行'),null);
+  cleanup();
 });

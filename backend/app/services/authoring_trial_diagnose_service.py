@@ -128,7 +128,7 @@ def _trial_row(conn, run_id, *, user_id, is_admin):
     from app.services import authoring_form_service as forms
     from app.services.patient_record_run_access import bound_run_read_access
     row = fetch_one(conn, '''SELECT run_id, skill_id, skill_version_id, user_id, status, run_purpose, output, output_object_json,
-        author_result_json, agent_trace_json, trace_json FROM general_runs WHERE run_id=%s''', (run_id,))
+        author_result_json, agent_trace_json, trace_json, input_text, inputs_json, input_files_json FROM general_runs WHERE run_id=%s''', (run_id,))
     if not row or row.get('run_purpose') != 'studio_eval' or (not is_admin and str(row.get('user_id') or '') != user_id):
         raise forms.AuthoringFormError('trial_run_not_found', 404)
     _, error = bound_run_read_access(conn, run_id, user_id)

@@ -49,14 +49,16 @@ test('record picker: five filters, page selection, pagination, cancel and latest
  let confirmed:any[]=[];let closed=false;
  render(<RecordPicker open skillId="s" value={[]} onOpenChange={(v:boolean)=>{closed=!v;}} onConfirm={(v:any[])=>{confirmed=v;}}/>);
  await waitFor(()=>assert.ok(screen.getByLabelText('选择合成病历0')));
+ assert.ok(screen.getByText('另有 1 份病历尚未就绪，准备完成后才能选'));
+ assert.equal(calls.filter(c=>c.name==='list'&&!c.args[0].skill_id).length,2); // existing location pages only
  assert.match(screen.getByRole('table').textContent||'',/这个能力最近一次：.*部分合理/);
  assert.match(screen.getByRole('table').textContent||'',/没跑过/);
  fireEvent.click(screen.getByLabelText('全选本页'));assert.ok(screen.getByRole('button',{name:'确定（50 份）'}));
  fireEvent.click(screen.getByRole('button',{name:'下一页'}));await waitFor(()=>assert.ok(screen.getByLabelText('选择合成病历51')));
  fireEvent.click(screen.getByRole('button',{name:'上一页'}));await waitFor(()=>assert.ok(screen.getByLabelText('选择合成病历0')));
  assert.equal((screen.getByLabelText('选择合成病历0') as HTMLInputElement).checked,true);
- fireEvent.click(screen.getByLabelText('只看能运行的'));await waitFor(()=>assert.ok(screen.getByLabelText('合成病历1 还在整理，暂不能选')));
- assert.equal((screen.getByLabelText('合成病历1 还在整理，暂不能选') as HTMLInputElement).disabled,true);
+ fireEvent.click(screen.getByLabelText('只看能运行的'));await waitFor(()=>assert.ok(screen.getByLabelText('合成病历1 病历还在整理，完成后可运行')));
+ assert.equal((screen.getByLabelText('合成病历1 病历还在整理，完成后可运行') as HTMLInputElement).disabled,true);
  fireEvent.change(screen.getByLabelText('医院或来源'),{target:{value:'合成医院'}});
  fireEvent.change(screen.getByLabelText('就诊时间'),{target:{value:'custom'}});
  fireEvent.change(screen.getByLabelText('就诊开始日期'),{target:{value:'2026-01-01'}});fireEvent.change(screen.getByLabelText('就诊结束日期'),{target:{value:'2026-10-26'}});
@@ -106,6 +108,33 @@ test('text, field file and workflow own inputs use the existing run API and navi
  config={...base,workflow_format:'general_workflow_v2',input_schema:{fields:[{key:'doc',label:'材料',type:'file',required:true}]}};
  render(<UnifiedSkillRunPage skillId="s"/>);await waitFor(()=>assert.ok(screen.getByLabelText('材料 *')));
  fireEvent.change(document.getElementById('workflow-file-doc')!,{target:{files:[new File(['synthetic'],'synthetic.txt')]}});fireEvent.click(screen.getByRole('button',{name:'开始运行'}));await waitFor(()=>assert.ok(pushes.includes('/skill-runs/one')));assert.deepEqual(calls.find(c=>c.name==='single')!.args[0].general_input,{doc:'uploaded-file'});reset();
+});
+
+test('decision fields render labels, retain false and zero, omit blanks and reach single and batch payloads', async()=>{
+ const fields = [
+  {key:'request.kind',label:'类别',type:'select',decision_input:'kind',options:[{value:'opt_1',label:'类别甲'}],description:'选择类别'},
+  {key:'flag',label:'是否存在',type:'select',decision_input:'flag',options:[{value:'true',label:'是'},{value:'false',label:'否'}]},
+  {key:'cost',label:'费用',type:'number',decision_input:'cost',step:'any'},
+  {key:'time',label:'时刻',type:'date',format:'datetime-local',decision_input:'time'},
+  {key:'blank',label:'未填写',type:'select',decision_input:'blank',options:[{value:'false',label:'否'}]},
+ ];
+ for (const mode of ['single','batch','wrapper']) {
+  config={...base,...(mode==='wrapper'?{workflow_format:'general_workflow_v2'}:{}),input_schema:{fields:[
+   ...(mode==='single'?[]:mode==='batch'?base.input_schema.fields:[{key:'encounters',label:'就诊清单',type:'list<encounter>',required:true}]),...fields]}};
+  if(mode!=='single') sessionStorage.setItem('batch-check-selection:decision',JSON.stringify([0,2].map(i=>({encounter_id:`e${i}`,version_id:`v${i}`}))));
+  render(<UnifiedSkillRunPage skillId="s" versionId="sv" {...(mode==='single'?{}:{batchSelectionKey:'decision'})}/>);
+  await waitFor(()=>assert.ok(screen.getByLabelText('类别')));
+  assert.equal((screen.getByLabelText('是否存在') as HTMLSelectElement).value,'');
+  assert.equal(screen.getByRole('option',{name:'类别甲'}).getAttribute('value'),'opt_1');
+  assert.equal(screen.getByLabelText('时刻').getAttribute('type'),'datetime-local');
+  for(const [label,value] of [['类别','opt_1'],['是否存在','false'],['费用','0'],['时刻','2026-10-30T09:15']]) fireEvent.change(screen.getByLabelText(label),{target:{value}});
+  await waitFor(()=>assert.equal((screen.getByTestId('create-run-button') as HTMLButtonElement).disabled,false));
+  fireEvent.click(screen.getByTestId('create-run-button'));
+  await waitFor(()=>assert.equal(pushes.length,1));
+  const input=calls.find(c=>c.name===(mode==='batch'?'batch':'single'))!.args[0].general_input;
+  assert.equal(input['request.kind'],'opt_1');assert.equal(input.flag,'false');assert.equal(input.cost,'0');assert.equal(input.time,'2026-10-30T09:15');assert.equal('blank' in input,false);
+  reset();
+ }
 });
 
 test('table child opens its registered wrapper, confirms hash, invalidates after edit and navigates',async()=>{
@@ -195,9 +224,9 @@ test('picker and summary share date normalisation and retain unknown or invalid 
   render(<RecordPicker open skillId="s" value={[]} onOpenChange={()=>{}} onConfirm={()=>{}}/>);
   await waitFor(()=>assert.ok(screen.getByLabelText('选择合成病历0')));
   fireEvent.click(screen.getByLabelText('只看能运行的'));
-  await waitFor(()=>assert.ok(screen.getByLabelText('合成病历1 还在整理，暂不能选')));
+  await waitFor(()=>assert.ok(screen.getByLabelText('合成病历1 病历还在整理，完成后可运行')));
   for(const [i,expected] of ['2026-05-17','2026-01-29','2026-01-20','日期待核对'].entries()){
-   const row=screen.getByLabelText(i===1?'合成病历1 还在整理，暂不能选':`选择合成病历${i}`).closest('tr')!;
+   const row=screen.getByLabelText(i===1?'合成病历1 病历还在整理，完成后可运行':`选择合成病历${i}`).closest('tr')!;
    assert.equal(row.querySelectorAll('td')[4].textContent,expected);
   }
   cleanup();
@@ -249,8 +278,8 @@ test('rerun handoff rejects frozen versions that are no longer runnable without 
  const resources=[{encounter_id:'e0',version_id:'retired-frozen-version'},{encounter_id:'e2',version_id:'v2'}];
  prepareRunAgain({run_id:'parent',material_encounters:resources} as any);
  await openRun({batchSelectionKey:'rerun-parent'});
- await screen.findByText('预选病历版本还在整理或已不可用，请重新选择病历。');
+ await screen.findByText('预选病历暂不可运行：病历还在整理，完成后可运行，请重新选择病历。');
  assert.equal((screen.getByRole('button',{name:'开始运行'}) as HTMLButtonElement).disabled,true);
  assert.equal(calls.filter(c=>['single','batch'].includes(c.name)).length,0);
- await assert.rejects(hydrateRunPreselection(resources,'s'),/预选病历版本还在整理或已不可用/);
+ await assert.rejects(hydrateRunPreselection(resources,'s'),/预选病历暂不可运行/);
 });

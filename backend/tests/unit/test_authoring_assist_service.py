@@ -71,6 +71,37 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(client.contexts[0]['object_type'], 'skill_requirement_review')
         self.assertIn('一次最多 300 个对象', client.contexts[0]['platform_capability'])
 
+    def test_review_receives_package_options_chapters_and_input_provenance(self):
+        import json
+        from pathlib import Path
+        from app.schemas.decision import Decision
+        rules = json.loads((Path(__file__).parents[1] / 'fixtures/decision_rules/economy_ratio.json').read_text())
+        rules['inputs'][0].update(source='user_field', binding='cost', group='费用资料')
+        rules['inputs'][1].update(source='material', group='费用资料')
+        rules['calculations'][0]['group'] = '经济性'
+        form = FORM.model_copy(update={'decision': Decision.model_validate(rules)})
+        before = form.model_dump()
+        client = FakeClient(review_output())
+        out = assist.review_requirement(object(), form, user_id='u', is_admin=False, llm_client=client)
+        summary = client.contexts[0]['rule_package_summary']
+        self.assertEqual(summary['conclusion']['options'], rules['conclusion']['options'])
+        self.assertEqual(summary['chapters'][0]['label'], '费用资料')
+        self.assertEqual([n['label'] for n in summary['chapters'][0]['items']], ['最低治疗费用', '评价药品治疗费用'])
+        self.assertEqual(summary['chapters'][1]['items'][0]['label'], '经济性得分')
+        self.assertEqual([n['id'] for n in summary['user_fields']], ['lowest_cost'])
+        self.assertEqual(summary['user_fields'][0]['instruction'], rules['inputs'][0]['instruction'])
+        self.assertEqual(summary['inputs'][1]['source'], 'material')
+        self.assertIn('不要再询问推荐建议如何分级', client.contexts[0]['instruction'])
+        self.assertIn('不要建议作者每次上传规则包', client.contexts[0]['instruction'])
+        self.assertTrue(out['written']['结论选项']['verified'])
+        self.assertEqual(out['written']['结论选项']['quote'], '达到满分、未达满分')
+        self.assertEqual(form.model_dump(), before)
+
+    def test_plain_requirement_does_not_invent_a_rule_package(self):
+        client = FakeClient(review_output())
+        assist.review_requirement(object(), FORM, user_id='u', is_admin=False, llm_client=client)
+        self.assertNotIn('rule_package_summary', client.contexts[0])
+
     def test_named_documents_match_only_the_same_edition(self):
         out = assist.review_requirement(object(), FORM, user_id='u', is_admin=False, llm_client=FakeClient(review_output()))
         docs = {d['name']: d for d in out['documents']}
@@ -127,6 +158,7 @@ class ShapeTests(unittest.TestCase):
             sections=[dict(title='需要特别注意的药物', example='华法林：……'), dict(title='免责声明')])
         shape, notes, examples = assist.shape_from_definition(definition, one_object=True)
         self.assertEqual(shape.kind, 'sections')
+        self.assertEqual(shape.show, 'all')
         self.assertEqual([x.title for x in shape.sections], ['药物清单总览', '需要特别注意的药物', '免责声明'])
         self.assertEqual(notes, [])
         self.assertEqual(examples[shape.sections[0].key], '药名：阿托伐他汀钙片；什么时候吃：每晚睡前')
@@ -149,6 +181,7 @@ class ShapeTests(unittest.TestCase):
             tables=[dict(title='结论', row_unit='本份材料', columns=[dict(name='申诉结论', options=['成立', '不成立'])])],
             sections=[dict(title='申诉理由'), dict(title='附件说明')]))
         self.assertEqual(shape.kind, 'sections')
+        self.assertEqual(shape.show, 'all')
         self.assertEqual(shape.conclusion.label, '申诉结论')
         self.assertEqual([s.title for s in shape.sections], ['申诉理由', '附件说明'])
 

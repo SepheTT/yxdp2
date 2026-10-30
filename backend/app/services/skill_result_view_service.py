@@ -18,6 +18,9 @@ STATE_LABEL = dict(done='', manual_required=PENDING, not_checked=NOT_CHECKED)
 def completion_view(view, report, *, status=None, trace=None, completion=None):
     """Attach scope beside the author's fields and human edit marks, never save it."""
     from app.services.check_result_completion import derive, is_check_result
+    if isinstance(report, dict) and isinstance(report.get('decision'), dict):
+        # PR3's completed/manual contract owns decision results, not the legacy checker.
+        return with_attention({**view, 'decision': report['decision']})
     if not is_check_result(report) and completion is None:
         return with_attention(view)
     c = completion or derive(report, status=status, trace=trace)
@@ -36,6 +39,8 @@ ATTENTION_WORDS = {
     '没查全的地方：有病历事实没对上原文': '部分病历内容没能对上原文，已查出的问题仍保留。',
     'patient_record_unreferenced_mentions': '部分病历内容没能对上原文，已查出的问题仍保留。',
     '平台底线规则变化：缺少本次已核对依据的判断改为需人工。': '有些判断缺少核对过的依据，已列为待人工判断。',
+    'consistency_review_incomplete': '结论没有完成二次核对，请药师核对。',
+    'tool_runtime_search_skill_kb_no_readable_docs': '这个技能还没有可查的依据资料，查资料这一步没有结果；请在技能里选好依据资料。',
 }
 
 
@@ -98,6 +103,10 @@ def attention_messages(view):
     for i, warning in enumerate(view.get('warning_messages') or []):
         raw = (view.get('warning_originals') or [])[i:i+1]
         add(warning, 'warnings', 'coverage' if warning == ATTENTION_WORDS['patient_record_unreferenced_mentions'] else 'manual', raw)
+    if view.get('kind') == 'sections':
+        for section in view.get('sections') or []:
+            if section.get('unverified'):
+                add(section['title'] + '：这一段的出处没有对上本次已核对的依据', 'unverified')
     return list(messages.values())
 
 
@@ -105,12 +114,23 @@ def with_attention(view):
     return {**view, 'attention': attention_messages(view)}
 
 
+# Run events the user needs no word for: a recovered model-protocol slip, and a spent input
+# budget that the completion stop reason already states. Admins still see them.
+SILENT_WARNINGS = {'tool_call_protocol_recovered', 'tool_loop_cumulative_input_cap_reached'}
+
+
+def silent_warning(warning, warnings):
+    return warning in SILENT_WARNINGS or (warning.startswith('tool_runtime_protocol_error:')
+                                          and 'tool_call_protocol_recovered' in warnings)
+
+
 def with_run_warnings(view, warnings, *, admin=False):
     import re
     warnings = list(dict.fromkeys(str(w) for w in warnings or [] if w))
+    shown = [w for w in warnings if not silent_warning(w, warnings)]
     plain = [attention_text(w) if re.search(r'[\u3400-\u9fff]', w) or w in ATTENTION_WORDS
-             else '运行留下了一条未说明原因的提示，请联系管理员查看。' for w in warnings]
-    return with_attention({**view, 'warning_messages': plain, 'warning_originals': warnings,
+             else '运行留下了一条未说明原因的提示，请联系管理员查看。' for w in shown]
+    return with_attention({**view, 'warning_messages': plain, 'warning_originals': shown,
                            'attention_technical': warnings if admin else []})
 
 
@@ -142,7 +162,8 @@ def author_view(author_result, edits=(), *, editable=False) -> dict:
                      edit=view['edits'].get('sections.' + s.key)) for s in shape.sections]
     return with_attention(dict(schema=VIEW_SCHEMA, source='author', kind=shape.kind, show=shape.show, state=state,
                 state_label=STATE_LABEL.get(state, ''), reasons=list(view.get('reasons') or []),
-                notes=list(view.get('notes') or []), conclusion=conclusion,
+                notes=list(view.get('notes') or []), conclusion=conclusion, supplementary_sections=[dict(s, text=(view.get('sections') or {}).get(s['key'], s['text']),
+                    edit=view['edits'].get('sections.' + s['key'])) for s in view.get('supplementary_sections') or []],
                 fields=fields, sections=sections, refs=view.get('refs') or {}, revision=view['revision'],
                 stale_edits=view['stale_edits'], editable=editable, organized=view.get('organized') is not False))
 
@@ -167,8 +188,15 @@ def run_view(conn, run_id, *, user_id, role) -> dict:
         editable = role == 'admin' or run['user_id'] == user_id
         view = completion_view(author_view(author_result, run_edits(conn, run_id), editable=editable),
             loads_json(run.get('output_object_json'), {}), completion=for_saved_run(run))
-        return dict(with_run_warnings(view, loads_json(run.get('warnings_json'), []), admin=role == 'admin'), header=header)
-    return dict(schema=VIEW_SCHEMA, source='legacy', header=header, state=None, editable=False)
+        from app.services.decision_result_presentation import review_fingerprint
+        return dict(with_run_warnings(view, loads_json(run.get('warnings_json'), []), admin=role == 'admin'), header=header,
+            **({'review_hash': review_fingerprint(run, view['revision'])} if view.get('decision') else {}))
+    output_object = loads_json(run.get('output_object_json'), {})
+    decision = output_object.get('decision') if isinstance(output_object, dict) else None
+    from app.services.decision_result_presentation import review_fingerprint
+    revision = max((int(e['revision']) for e in run_edits(conn, run_id)), default=0) if decision else 0
+    return dict(schema=VIEW_SCHEMA, source='legacy', header=header, state=None, editable=False,
+        **({'decision': decision, 'review_hash': review_fingerprint(run, revision)} if decision else {}))
 
 
 BATCH_PROFILES = ('user_table_review/v1', 'encounter_batch_v1')
@@ -211,6 +239,25 @@ def _row(item, child, edits, *, label, readable=True, parent_status=None) -> dic
     from app.services.check_result_completion import derive, is_check_result
     row = _raw_row(item, child, edits, label=label, readable=readable)
     report = loads_json((child or {}).get('output_object_json'), {}) if readable else {}
+    if readable and isinstance(report, dict) and isinstance(report.get('decision'), dict):
+        from app.services.common_result_exit_service import verify_submission
+        from app.services.decision_result_presentation import effective_conclusion, review_state, review_fingerprint
+        valid = (item.get('status') == 'success' and (child or {}).get('status') == 'success'
+            and report.get('encounter_ref') == {k: item.get(k) for k in ('encounter_id', 'version_id')} and verify_submission(
+            dict(output=child.get('output'), output_object=report, trace=loads_json(child.get('trace_json'), {})),
+            run_id=child['run_id'], version_id=child.get('skill_version_id')))
+        if valid and report['decision'].get('completed'):
+            d = report['decision']
+            c = effective_conclusion(d, row.get('view'))
+            row.update(decision=d, effective_conclusion=c, display=c['label'], execution_status='success',
+                state='manual_required' if c['id'] == 'manual' else 'done', reasons=c.get('reasons') or [])
+            if row.get('view'):
+                row['view']['decision'] = d
+            revision = max((int(e['revision']) for e in edits), default=0)
+            row.update(review_state(child, revision), review_hash=review_fingerprint(child, revision))
+            return row
+        row.update(state='not_checked', display='未完成', view=None, reasons=['没有有效的已完成计算结果'])
+        return row
     # Old table batches store their check contract on the iteration item.
     saved = loads_json(item.get('result_json'), {}) or {}
     nested = saved.get('result') or {}
@@ -302,7 +349,7 @@ def batch_rows(conn, parent_run_id, *, user_id, role) -> tuple[list[dict], dict 
         WHERE parent_run_id=%s AND profile = ANY(%s) ORDER BY item_index''',
         (parent_run_id, list(BATCH_PROFILES)))
     ids = [i['child_id'] for i in items if i['child_id']]
-    children = {r['run_id']: r for r in fetch_all(conn, '''SELECT run_id, parent_run_id, status, author_result_json, warnings_json, skill_version_id, output_object_json, started_at, ended_at, duration_ms,
+    children = {r['run_id']: r for r in fetch_all(conn, '''SELECT run_id, parent_run_id, status, author_result_json, warnings_json, skill_version_id, output_object_json, output, trace_json, options_json, started_at, ended_at, duration_ms,
         options_json::json->'_table_object_binding'->>'item_key' AS bound_item_key,
         options_json::json->'_table_object_binding'->>'parent_run_id' AS bound_parent_run_id,
         CASE WHEN author_result_json IS NULL AND output_object_json IS NOT NULL THEN
@@ -324,7 +371,9 @@ def batch_rows(conn, parent_run_id, *, user_id, role) -> tuple[list[dict], dict 
         edits.setdefault(edit['run_id'], []).append(edit)
     actor = None
     rows, shape = [], None
-    parent_status = (fetch_one(conn, 'SELECT status FROM general_runs WHERE run_id=%s', (parent_run_id,)) or {}).get('status')
+    parent_row = fetch_one(conn, 'SELECT status,inputs_json FROM general_runs WHERE run_id=%s', (parent_run_id,)) or {}
+    parent_status = parent_row.get('status')
+    decision_batch = bool(((loads_json(parent_row.get('inputs_json'), {}) or {}).get('_batch_check') or {}).get('decision_rules'))
     frozen = _frozen_child_versions(conn, parent_run_id) if children else {}
     for item in items:
         child = children.get(item['child_id'])
@@ -336,33 +385,60 @@ def batch_rows(conn, parent_run_id, *, user_id, role) -> tuple[list[dict], dict 
             from app.services.patient_record_report_presentation import record_identity
             actor = actor or load_user(conn, user_id)
             readable = item_record_readable(conn, dict(item, child_run_id=item['child_id']), actor, user_id)
-            label = record_identity(conn, item['version_id'])['label'] if readable else '病历不可查看'
+            identity = record_identity(conn, item['version_id']) if readable else {}
+            label = identity.get('label', '病历不可查看')
         else:
             readable, label = True, _object_label(item)
         row = _row(item, child, edits.get(item['child_id'], []), label=label, readable=readable, parent_status=parent_status)
+        row['object_attributes'] = (
+            {label: _cell(identity.get(key)) for key, label in [('record_number', '病案号'), ('admission_date', '入院日期'), ('hospital', '医院')]}
+            if item['profile'] == 'encounter_batch_v1' and readable else
+            table_object_attributes(loads_json(item.get('frozen_input_json'), {}) or {}) if item['profile'] == 'user_table_review/v1' else {})
         if row['view'] and shape is None:
             shape = loads_json(child['author_result_json'], {})['shape']
+        if decision_batch:
+            row['decision_batch'] = True
+            if not row.get('decision'):
+                row.update(display='未完成', state='not_checked', reviewed=False)
         rows.append(row)
     return rows, shape
 
 
-def batch_view(conn, parent_run_id, *, user_id, role, offset=0, limit=50, display=None) -> dict:
+def batch_view(conn, parent_run_id, *, user_id, role, offset=0, limit=50, display=None, problem=None) -> dict:
     rows, shape = batch_rows(conn, parent_run_id, user_id=user_id, role=role)
     counts = {}
     for row in rows:
         counts[row['display']] = counts.get(row['display'], 0) + 1
-    picked = [r for r in rows if display is None or r['display'] == display]
+    from app.services.decision_result_presentation import picked as filter_rows
+    picked = filter_rows(rows, display, problem)
     offset, limit = max(0, int(offset)), max(1, min(int(limit), 200))
     from app.services.check_result_completion import batch_counts
     completion_counts = batch_counts([r['result_completion'] for r in rows]) if all('result_completion' in r for r in rows) else None
+    from app.services.decision_runtime_service import batch_projection
+    decision = any(r.get('decision') or r.get('decision_batch') for r in rows)
+    from app.services.decision_result_presentation import batch_rules
+    rules = batch_rules(conn, parent_run_id, rows) if decision else None
     return dict(schema=VIEW_SCHEMA, source='batch', run_id=parent_run_id, total=len(rows), counts=counts,
+                **({'decision_projection': batch_projection(rows, rules=rules), 'decision_rules_unavailable': rules is None} if decision else {}),
                 completion_counts=completion_counts,
                 filtered=len(picked), offset=offset, rows=picked[offset:offset + limit], shape=shape,
                 unfinished=any(r['state'] == 'running' for r in rows))
 
 
 def _cell(value) -> str:
-    return '、'.join(value) if isinstance(value, list) else str(value or '')
+    return '；'.join(_cell(v) for v in value) if isinstance(value, (list, tuple)) else '' if value is None else str(value)
+
+
+def table_object_attributes(frozen):
+    obj = frozen.get('object') if isinstance(frozen.get('object'), dict) else frozen
+    columns = {}
+    for row in obj.get('rows') or []:
+        for key, value in (row.get('fields') or {}).items():
+            values = columns.setdefault('原表·' + key, [])
+            value = _cell(value)
+            if value not in values:
+                values.append(value)
+    return {key: '；'.join(values) for key, values in columns.items()}
 
 
 def _source_text(view, sources) -> str:
@@ -388,11 +464,14 @@ def attention_explanation(view):
 
 def author_rows_xlsx(shape: dict, rows: list[dict]) -> bytes:
     """One row per object; the author's columns in order, edited values, sources last."""
+    if any(r.get('decision') or r.get('decision_batch') for r in rows):
+        from app.services.decision_result_presentation import decision_xlsx
+        return decision_xlsx(rows)
     from openpyxl import Workbook
     from app.services.batch_export_presentation import finish_workbook
     book = Workbook()
     book.remove(book.active)
-    _author_sheet(book, '结果', shape, rows)
+    _author_sheet(book, '明细', shape, rows)
     return finish_workbook(book)
 
 
@@ -403,15 +482,17 @@ def _author_sheet(book, title, shape, rows):
     parts = [(f.key, f.label) for f in shape.fields] or [(s.key, s.title) for s in shape.sections]
     header = ['对象'] + ([shape.conclusion.label] if shape.conclusion else ['状态']) + [label for _, label in parts]
     with_completion = any(r.get('result_completion') or (r.get('view') or {}).get('result_completion') for r in rows)
-    append_row(sheet, header + ['说明', '出处', '人工修改'] + (['检查完成情况'] if with_completion else []))
+    attributes = list(dict.fromkeys(key for row in rows for key in row.get('object_attributes', {})))
+    append_row(sheet, header + ['需人工核实' if shape.kind == 'sections' else '说明', '出处', '人工修改'] + (['检查完成情况'] if with_completion else []) + attributes)
     for row in rows:
         view = row.get('view')
+        attribute_values = [_cell(row.get('object_attributes', {}).get(key)) for key in attributes]
         from app.services.check_result_completion import explanation
         c = row.get('result_completion') or (view or {}).get('result_completion')
         completion_text = explanation(c) if c else ''
         if not view:
             append_row(sheet, [row['label'], row['display']] + [''] * len(parts) + ['；'.join(row.get('reasons') or []), '', '']
-                + ([completion_text] if with_completion else []))
+                + ([completion_text] if with_completion else []) + attribute_values)
             continue
         if c:
             completion_text = '；'.join([c['label'], *[m['text'] for m in attention_messages(view) if m['group'] == 'coverage']])
@@ -425,7 +506,7 @@ def _author_sheet(book, title, shape, rows):
         if conclusion.get('edit') and conclusion.get('value') != conclusion.get('display'):
             note += '；人工修改结论：' + str(conclusion.get('value') or '') + '（覆盖情况另列）'
         append_row(sheet, [row['label'], row['display']] + cells + [note, sources, '、'.join(
-            '结论' if p == 'conclusion' else p for p in edited)] + ([completion_text] if with_completion else []))
+            '结论' if p == 'conclusion' else p for p in edited)] + ([completion_text] if with_completion else []) + attribute_values)
     return sheet
 
 

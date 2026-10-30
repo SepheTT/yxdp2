@@ -1,5 +1,7 @@
 "use client";
 
+import { DecisionResultView } from "@/components/decision-rules/DecisionResultView";
+import type { DecisionResult } from "@/components/decision-rules/types";
 import { useState } from "react";
 import { MarkdownRenderer } from "@/components/chat/MarkdownRenderer";
 import { RunWarningContent } from "./RunWarningContent";
@@ -39,6 +41,7 @@ export function RunResultRenderer({ detail, sourceOwner, runPurpose, markdownOut
   const [edited, setAuthorView] = useState<{ runId: string; view: AuthorResultView } | null>(null);
   const analysis = getSkillRunAnalysisResult(detail);
   const authorView = edited?.runId === detail.run_id ? edited.view : detail.result_view || null;
+  const decision = (analysis.output_object as {decision?: DecisionResult} | undefined)?.decision || authorView?.decision;
   const output = analysis.output;
   const artifacts = getGeneralRunArtifacts(detail);
   const warnings = Array.from(new Set([
@@ -57,12 +60,13 @@ export function RunResultRenderer({ detail, sourceOwner, runPurpose, markdownOut
   const patientReport = (analysis.patient_record_report || (analysis.output_object as {schema_version?: string} | undefined)?.schema_version === "check_items/v1") && analysis.output_object
     ? (analysis.patient_record_report_view || analysis.output_object) as PatientRecordReportValue | CheckItemsReportValue : null;
 
+  const evidenceFloor = analysis.evidence_floor || ((analysis.output_object as { schema_version?: string } | undefined)?.schema_version === 'evidence_floor/v1' ? analysis.output_object : undefined);
   const original = <>
       {documentSections ? <DocumentSectionResult value={{...(documentSections as Record<string, unknown>),result_completion:detail.result_completion}} />
         : runnerReport ? <CheckRunnerReport report={{...runnerReport,result_completion:detail.result_completion}}/>
         : patientReport ? <PatientRecordReport report={{...patientReport,result_completion:detail.result_completion || patientReport.result_completion}} /> : hasOutput ? (
         <section className="space-y-3" aria-labelledby="run-result-output-heading">
-          <h2 id="run-result-output-heading" className="text-base font-semibold text-primary">结果</h2>
+          <h2 id="run-result-output-heading" className="text-base font-semibold text-primary">结果{(evidenceFloor as { needs_manual?: boolean } | undefined)?.needs_manual ? <Badge variant="warning" className="ml-2">待人工判断</Badge> : null}</h2>
           {typeof output === "string" ? (
             <div className="whitespace-pre-wrap rounded-[10px] border border-faint bg-secondary px-4 py-4 text-sm leading-7 text-foreground">
               {markdownOutput ? <><MarkdownRenderer content={patientRecordReportText(output)} />
@@ -82,7 +86,7 @@ export function RunResultRenderer({ detail, sourceOwner, runPurpose, markdownOut
 
 
 
-      {!runnerReport && !patientReport && !documentSections && <EvidenceFloorPanel value={analysis.evidence_floor} />}
+      {!runnerReport && !patientReport && !documentSections && <EvidenceFloorPanel value={evidenceFloor} />}
 
       <AnswerSourcesWithPreview
         grounding={detail.knowledge_grounding}
@@ -117,7 +121,7 @@ export function RunResultRenderer({ detail, sourceOwner, runPurpose, markdownOut
         </div>
       ) : null}
 
-      {authorView ? <>
+      {decision ? <DecisionResultView decision={decision} view={authorView} objectLabel={detail.object_display_name || "本次对象"} >{authorView?.editable ? <details><summary>人工修改结果</summary><AuthorResult runId={detail.run_id} view={authorView} warnings={warnings} showExport={!headerExports} onChange={view => { setAuthorView({ runId: detail.run_id, view }); onAuthorViewChange?.(view); }} /></details> : null}</DecisionResultView> : authorView ? <>
         <AuthorResult runId={detail.run_id} view={authorView} warnings={warnings} showExport={!headerExports} onChange={view => { setAuthorView({ runId: detail.run_id, view }); onAuthorViewChange?.(view); }} />
       </> : original}
 

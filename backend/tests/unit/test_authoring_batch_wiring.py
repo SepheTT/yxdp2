@@ -41,6 +41,19 @@ def candidate():
 
 
 class BatchWiringContract(TestCase):
+    def test_batch_copies_child_focus_label_with_default_and_legacy_type_mapping(self):
+        for key in ('focus_scope', 'focus'):
+            for kind in ('text', 'string', 'textarea'):
+                for name, expected in (('医保疑点', '医保疑点'), ('', '关注范围'), (None, '关注范围')):
+                    with self.subTest(key=key, kind=kind, name=name):
+                        item = child()
+                        item['input_schema']['fields'][1] = dict(key=key, type=kind, label=name)
+                        graph = fixed_batch_definition(item)
+                        self.assertEqual(graph['nodes'][0]['config']['fields'][1],
+                            dict(key='focus', label=expected, type='text', required=False))
+                        mapping = graph['nodes'][1]['config']['body']['nodes'][0]['config']['input_mapping']
+                        self.assertEqual(mapping[key]['output_key'], 'focus')
+
     def test_batch_routes_to_workflow_without_multiple_steps_and_report_surface(self):
         b = batch_brief()
         self.assertEqual(b['route']['object_type'], 'workflow')

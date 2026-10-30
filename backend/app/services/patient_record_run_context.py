@@ -37,7 +37,9 @@ def host_user(conn, run_id):
 
 def authorized_version(conn, encounter_id, version_id, user, *, lock=False):
     encounter=access.encounter(conn,encounter_id,user)
-    version=access.version(conn,version_id,user,lock=lock)
+    # Binding, material reads and report gates only read the version. Keep it
+    # frozen until the caller ends its transaction, without excluding peers.
+    version=access.version(conn,version_id,user,lock=lock,shared_lock=True)
     if versions.resolve(conn,encounter['encounter_id']) != versions.resolve(conn,version['encounter_id']):
         raise HTTPException(404,'PATIENT_RECORD_SCOPE_INVALID')
     if version['status'] != 'active':raise HTTPException(409,'PATIENT_RECORD_VERSION_VOIDED')

@@ -31,6 +31,8 @@ def build_general_run_trace_payload(
         payload["agent_trace"] = agent_trace
     if isinstance(agent_trace, dict) and agent_trace.get("patient_record_report") is not None:
         payload["patient_record_report"] = agent_trace["patient_record_report"]
+    if isinstance(agent_trace, dict) and isinstance(agent_trace.get('decision_trial'), dict):
+        payload['decision_trial'] = agent_trace['decision_trial']
     if workflow_trace is not None:
         payload["workflow_trace"] = workflow_trace
     if warnings:

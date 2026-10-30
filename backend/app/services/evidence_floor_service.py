@@ -291,7 +291,7 @@ def _judgement(text, config):
     return False
 
 
-def _sections(text, config):
+def _sections(text, config, *, answer_mode=False):
     # A numbered heading always starts a new check, including a neutral one:
     # its citations may never support the previous negative check.
     lines = text.splitlines(keepends=True)
@@ -299,13 +299,13 @@ def _sections(text, config):
     has_summary = any(SUMMARY_LINE.match(re.sub(r'\*\*|__|`', '', line)) for line in lines)
     def judgement(value):
         return _judgement(value, config) or (has_summary and business_verdict(value) == '需人工')
-    starts = []
+    starts = [0] if answer_mode and text.strip() and not _table_row(lines[0]) else []
     table_boundaries = []
     offset = 0
     for index, line in enumerate(lines):
         if _table_row(line):
             table_boundaries.extend((offset, offset + len(line)))
-            if index not in structure and judgement(line):
+            if index not in structure and (judgement(line) or answer_mode and _has_answer_content(line)):
                 starts.append(offset)
             offset += len(line)
             continue
@@ -319,6 +319,11 @@ def _sections(text, config):
         is_basis = bool(re.match(r'^\s*(?:[-*]\s*)?(?:(?:依据(?:原文)?|引用原文|原文|审核对象原文|理由(?:/依据)?|检查项|说明|补充说明|辅助资料)(?:[（(][^）)]*[）)])?\s*[:：]|(?:原表)?第\s*\d+\s*(?:[–—\-~～至]\s*\d+\s*)?行)', clean))
         if is_basis:
             is_heading = False
+        if answer_mode and not is_basis and (re.match(r'^\s*#{1,6}\s+', clean)
+                or index and not lines[index-1].strip() and clean.strip()
+                    and not re.match(r'^\s*#{1,6}\s+', next(
+                        (v for v in reversed(lines[:index]) if v.strip()), ''))):
+            starts.append(offset)
         if is_heading or (judgement(clean) and not is_basis):
             # Distinct judgement sentences on one line remain distinct checks.
             pieces = list(re.finditer(r'[^。；;\n]+[。；;]?', line))
@@ -337,6 +342,8 @@ def _sections(text, config):
         end = min((p for p in table_boundaries if start < p < end), default=end)
         end = start + len(text[start:end].rstrip())
         section = text[start:end].strip()
+        if not section:
+            continue
         if _table_row(section.splitlines()[0]):
             check_start = None
         numbered = bool(re.match(r'^\s*(?:#{1,6}\s*)?\d+[.、)）]\s*', section))
@@ -344,7 +351,7 @@ def _sections(text, config):
             check_start = start
         # Extraction entries also carry independently claimed original text.
         # Verify each quoted bullet even when its heading has no verdict term.
-        if judgement(section.splitlines()[0]) or (re.match(r'^\s*(?:#{1,6}\s*)?(?:\d+[.、)）]|[-*]\s)', section)
+        if (answer_mode and _has_answer_content(re.sub(r'(?m)^\s*(?:#{1,6}\s+[^\n]*|[-*_]{3,}\s*)$', '', section))) or judgement(section.splitlines()[0]) or (re.match(r'^\s*(?:#{1,6}\s*)?(?:\d+[.、)）]|[-*]\s)', section)
                                                   and ORIGINAL_QUOTE_LINE.search(section)):
             if check_start is not None:
                 start = check_start
@@ -403,13 +410,19 @@ def _has_answer_content(text):
     return any(c.strip() and not no_answer.fullmatch(c.strip()) for c in clauses)
 
 
-def _answer_floor(text, *, sources, run_id, rejected_claims=()):
-    # Private refs and a bare locator can bind receipts in existing item checks,
-    # but cannot supply the verbatim text required of a visible QA answer.
+def _answer_floor(text, *, sources, run_id, rejected_claims=(), allow_source_markers=False):
+    # Legacy routes retain their visible-verbatim floor. Ordinary text may also
+    # bind a marker to a complete receipt window actually sent in this run.
     visible = re.sub(r'\[\[source:[^\]]+\]\]', '', text)
     basis, rejected = child_basis(visible, sources, run_id)
     compact = re.sub(r'\s+', '', visible)
     basis = [b for b in basis if re.sub(r'\s+', '', b['quote']) in compact]
+    if allow_source_markers:
+        sent = [s for s in sources if s.get('actually_sent') is True and s.get('origin_run_id') == run_id]
+        marker_basis, marker_rejected = child_basis(text, sent, run_id)
+        refs = set(re.findall(r'\[\[source:([^\]]+)\]\]', text))
+        basis.extend(b for b in marker_basis if b['source_ref'] in refs and b not in basis)
+        rejected.extend(r for r in marker_rejected if r not in rejected)
     rejected.extend(rejected_claims)
     gaps = ['citation_rejected'] if rejected else []
     if not basis:
@@ -420,11 +433,48 @@ def _answer_floor(text, *, sources, run_id, rejected_claims=()):
                 rejected_citations=rejected, derived_from='text_answer')
 
 
+def _ordinary_explicit_claim_rejections(text, sources):
+    # A valid marker proves a delivered origin, never a false visible locator.
+    from app.services.table_finding_evidence import _same_document
+    from app.services.tool_runtime.kb_citation_audit import _canonical_title
+    rejected = []
+    citations = list(re.finditer(r'《([^》]{1,160})》(?:\s*[,，]?\s*第\s*(\d+)\s*页)?', text))
+    for citation in citations:
+        if not any(_same_document(citation[1], s['document_name'], _canonical_title) for s in sources):
+            rejected.append(dict(document_name=citation[1], reason='child_visible_citation_rejected'))
+    marker_refs = set(re.findall(r'\[\[source:([^\]]+)\]\]', text))
+    marked = [s for s in sources if s['source_ref'] in marker_refs]
+    for page in re.finditer(r'第\s*(\d+)\s*页', text):
+        if not any(c.start() <= page.start() < c.end() for c in citations) and marked:
+            if not any(s['page_no'] == int(page[1]) for s in marked):
+                rejected.append(dict(page_no=int(page[1]), reason='child_visible_citation_rejected'))
+    return rejected
+
+
+MANUAL_MARK = '【需人工】'
+
+
+def _mark_manual(section):
+    # Text consumers (chat, exports, batch reports) read output directly, so the
+    # downgraded item keeps a short marker in place; its reasons go to manual_review.
+    if _table_row(section.splitlines()[0]):
+        return re.sub(r'^(\s*\|\s*)', r'\1' + MANUAL_MARK, section)
+    return MANUAL_MARK + section
+
+
+def manual_review(findings):
+    """A separate delivery section; never splice platform reasons into model prose."""
+    return dict(title='需人工核实', items=[dict(label=f.get('conclusion') or '本次结果',
+        reasons=list(f.get('review_reasons') or [])) for f in findings if f.get('gap_reasons')])
+
+
 def audit_evidence_floor(text: str, *, version=None, records=None, sources=(), run_id='', rejected_claims=(),
-                         source_required=None) -> dict:
+                         source_required=None, allow_source_markers=False) -> dict:
     config = evidence_config(version)
     # Invalid historical configs cannot silently weaken the floor.
     validate_evidence_config(config)
+    if allow_source_markers:
+        sources = [s for s in sources if s.get('actually_sent') is True and s.get('origin_run_id') == run_id]
     raw = str(text or '')
     note_ranges = _scope_notes(raw, version)
     summary_notes = [{'text': section} for _, _, section in note_ranges]
@@ -434,26 +484,30 @@ def audit_evidence_floor(text: str, *, version=None, records=None, sources=(), r
     findings = []
     patches = [(start, end, '附注（不参与总体结论）：\n' + section + '\n') for start, end, section in note_ranges]
     summaries = []
-    for start, end, section in _sections(scoped, config):
+    for start, end, section in _sections(scoped, config,
+            answer_mode=allow_source_markers and bool(source_required or any(
+                e['require'] == 'source_text' for e in config.get('evidence_requirements', [])))):
         if SUMMARY_LINE.match(re.sub(r'\*\*|__|`', '', section.splitlines()[0])):
             # An overall line summarises the item judgements below it; it is
             # supported by them, not by a citation of its own.
             summaries.append((start, end, section))
             continue
-        finding = _check(section, config=config, records=records or {'rows': []}, sources=list(sources), run_id=run_id, rejected_claims=rejected_claims)
+        local_rejected = [*rejected_claims, *_ordinary_explicit_claim_rejections(section, sources)] if allow_source_markers else rejected_claims
+        if (allow_source_markers and not _judgement(section.splitlines()[0], config)
+                and not object_original_quotes(section, records or {})):
+            finding = _answer_floor(section, sources=list(sources), run_id=run_id,
+                rejected_claims=local_rejected, allow_source_markers=True)
+        else:
+            finding = _check(section, config=config, records=records or {'rows': []}, sources=list(sources), run_id=run_id, rejected_claims=local_rejected)
+        if allow_source_markers:
+            source_by_ref = {s['source_ref']: s for s in sources}
+            for basis in finding['basis']:
+                source = source_by_ref.get(basis.get('source_ref'))
+                if source is not None:
+                    basis.update(chunk_id=source.get('chunk_id'), delivery_window=source.get('delivery_window'))
         findings.append(finding)
         if finding['gap_reasons']:
-            reason = '\n原因：' + ' '.join(finding['review_reasons']) + '\n'
-            if _table_row(section.splitlines()[0]):
-                patches.append((start, end, re.sub(r'^(\s*\|\s*)', r'\1【需人工】', section)))
-                table_end = start
-                for line in raw[start:].splitlines(keepends=True):
-                    if not _table_row(line):
-                        break
-                    table_end += len(line)
-                patches.append((table_end, table_end, '\n' + reason))
-            else:
-                patches.append((start, end, '【需人工】' + section + reason))
+            patches.append((start, end, _mark_manual(section)))
     # A material extraction may have no numbering or judgement keywords. Its
     # explicit original-text claims still need the same two-origin check. An
     # existing source-only QA requirement retains its stricter answer floor.
@@ -463,7 +517,7 @@ def audit_evidence_floor(text: str, *, version=None, records=None, sources=(), r
                          run_id=run_id, rejected_claims=rejected_claims)
         findings.append(finding)
         if finding['gap_reasons']:
-            patches.append((0, len(raw), '【需人工】' + raw + '\n原因：' + ' '.join(finding['review_reasons']) + '\n'))
+            patches.append((0, 0, MANUAL_MARK))
     supported = any(not f['gap_reasons'] for f in findings)
     manual = any(f['verdict'] == '需人工' for f in findings)
     negative = any(business_verdict(f['conclusion']) == '不合理' and not f['gap_reasons'] for f in findings)
@@ -473,11 +527,11 @@ def audit_evidence_floor(text: str, *, version=None, records=None, sources=(), r
         gaps = ['summary_unsupported'] if not supported else ['item_manual'] if manual else []
         clean_line = re.sub(r'\*\*|__|`', '', line)
         rewritten = line
-        if derived and (summary_notes or re.search(r'[:：]\s*合理(?:[（(].*)?\s*$', clean_line)):
+        if derived and not gaps and (summary_notes or re.search(r'[:：]\s*合理(?:[（(].*)?\s*$', clean_line)):
             rewritten = re.sub(r'([:：])\s*.*$', r'\1' + derived + '（' + REASONS['summary_inconsistent'] + '）', clean_line)
             patches.append((start, start + len(line), rewritten))
         elif gaps:
-            patches.append((start, start + len(line), '【需人工】' + line + '（原因：' + REASONS[gaps[0]] + '）'))
+            patches.append((start, start + len(line), _mark_manual(line)))
         findings.insert(0, dict(conclusion=rewritten, reason=rewritten, verdict='需人工' if gaps else '已核对依据',
             require='derived', basis=[], gap_reasons=gaps, review_reasons=[REASONS[g] for g in gaps],
             rejected_citations=[], derived_from='item_judgements', business_verdict=derived))
@@ -487,23 +541,24 @@ def audit_evidence_floor(text: str, *, version=None, records=None, sources=(), r
         source_required = any(e['require'] == 'source_text' for e in config.get('evidence_requirements', []))
     if not findings and source_required and (_has_answer_content(scoped) or summary_notes):
         finding = _answer_floor(scoped if _has_answer_content(scoped) else raw,
-            sources=list(sources), run_id=run_id, rejected_claims=rejected_claims)
+            sources=list(sources), run_id=run_id, rejected_claims=rejected_claims, allow_source_markers=allow_source_markers)
         findings.append(finding)
         if finding['gap_reasons']:
-            patches = [(0, len(raw), '【需人工】' + raw + '\n原因：' + ' '.join(finding['review_reasons']) + '\n')]
+            patches = [(0, 0, MANUAL_MARK)]
     patches.sort()
     output = raw
     for start, end, replacement in reversed(patches):
         output = output[:start] + replacement + output[end:]
     result = {'schema_version': 'evidence_floor/v1', 'output': output, 'findings': findings,
-              'needs_manual': any(f['gap_reasons'] for f in findings)}
+              'needs_manual': any(f['gap_reasons'] for f in findings),
+              'manual_review': manual_review(findings)}
     if summary_notes:
         result['summary_notes'] = summary_notes
     return result
 
 
 def apply_evidence_floor(result: dict, *, version=None, original_input=None, registry=None, refs=None,
-                         sources=None, run_id='', rejected_claims=(), source_required=None) -> dict:
+                         sources=None, run_id='', rejected_claims=(), source_required=None, allow_source_markers=False) -> dict:
     text_before = result.get('output') or ''
     records = original_records(original_input)
     served = delivered_sources(registry, refs) if sources is None else sources
@@ -518,13 +573,15 @@ def apply_evidence_floor(result: dict, *, version=None, original_input=None, reg
     else:
         audit = audit_evidence_floor(text_before, version=version, records=records, sources=served,
             run_id=run_id or getattr(registry, 'run_id', ''), rejected_claims=rejected_claims,
-            source_required=source_required)
+            source_required=source_required, allow_source_markers=allow_source_markers)
     if audit['findings'] or audit.get('summary_notes'):
         result['output'] = audit.pop('output')
         audit['original_output'] = str(text_before)
         result.setdefault('trace', {})['evidence_floor'] = audit
         if registry is not None:
-            result['trace'].setdefault('knowledge_grounding_audit', {})['served_sources'] = delivered_sources(registry, refs)
+            result['trace'].setdefault('knowledge_grounding_audit', {})['served_sources'] = (
+                [{k: v for k, v in source.items() if k != 'actually_sent'} for source in served]
+                if allow_source_markers else delivered_sources(registry, refs))
         result['evidence_floor_active'] = True
         # Preserve existing structured/business result contracts.
         if not result.get('output_object'):

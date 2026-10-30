@@ -8,7 +8,8 @@ from typing import Annotated, Any, Literal
 from pydantic import AfterValidator, BaseModel, Field, ValidationInfo, RootModel, field_validator, model_validator, model_serializer
 
 
-from app.schemas.author_shape import AuthorShape
+from app.schemas.decision_declaration import DecisionRulesDeclaration
+from app.schemas.author_shape import BatchReportRequirement, AuthorShape
 from app.core.general_authoring_limits import AUTHORING_MAX_MESSAGE_CHARS, validate_authoring_message
 from app.services.per_check_packet_contract import PacketCheckFields, PacketExecution, LocalRule, ObjectScope, CHECK_FIELDS
 from app.services.check_runner.contract import CheckDeclaration as RunnerCheckDeclaration, ScopeDeclaration, CheckRunnerMarker
@@ -36,20 +37,33 @@ class AuthoringFieldOption(BaseModel):
 class AuthoringField(BaseModel):
     model_config = {"extra": "forbid"}
 
-    key: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z][A-Za-z0-9_]*$")
+    key: str = Field(min_length=1, max_length=4000)
     label: str = Field(min_length=1)
     type: Literal["text", "number", "textarea", "select", "date", "switch", "encounter"]
     required: bool = False
     description: str | None = Field(default=None)
     options: list[AuthoringFieldOption] = Field(default_factory=list)
+    decision_input: str | None = None
+    step: Literal['any'] | int | None = None
+    format: Literal['datetime-local'] | None = None
 
     @model_validator(mode="after")
     def validate_options(self) -> "AuthoringField":
+        if not self.decision_input and (len(self.key) > 64 or not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]*', self.key)):
+            raise ValueError('field key must be an identifier')
         if self.type == "select" and not self.options:
             raise ValueError("select field requires options")
         if self.type != "select" and self.options:
             raise ValueError("only select fields may declare options")
         return self
+
+    @model_serializer(mode='wrap')
+    def serialize(self, handler):
+        value = handler(self)
+        for key in ('decision_input', 'step', 'format'):
+            if value.get(key) is None:
+                value.pop(key, None)
+        return value
 
 
 class AuthoringOutputField(AuthoringField):
@@ -219,11 +233,17 @@ class AuthoringOutputSchema(BaseModel):
     fields: list[AuthoringOutputField] = Field(default_factory=list)
     model_config_values: dict[str, Any] = Field(default_factory=dict, alias="model_config")
     result_contract: ResultContract
+    batch_report: BatchReportRequirement | None = None
     author_shape: AuthorShape | None = None
+    decision_rules: DecisionRulesDeclaration | None = None
 
     @model_serializer(mode='wrap')
     def serialize(self, handler):
         value = handler(self)
+        if value.get('batch_report') is None:
+            value.pop('batch_report', None)
+        if value.get('decision_rules') is None:
+            value.pop('decision_rules', None)
         if value.get('author_shape') is None:
             value.pop('author_shape', None)
         return value
