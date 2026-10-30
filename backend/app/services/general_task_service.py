@@ -427,6 +427,10 @@ def build_skill_version_snapshot(version: dict[str, Any], *, conn=None, packet_s
         "clinical_intent": version.get("clinical_intent"),
         "published_at": version.get("published_at"),
     }
+    from app.services.skill_reference_scope_service import candidate
+    reference_basis = candidate(version)
+    if reference_basis is not None:
+        snapshot['reference_basis_hash'] = reference_basis['hash']
     from app.services.workflow_cards_service import workflow_cards_display_snapshot
     cards_display = workflow_cards_display_snapshot(version, conn=conn)
     if cards_display:
@@ -1004,7 +1008,7 @@ def _create_general_task_internal(
             raise ValueError("NO_MATCHING_SKILL")
 
     # Gate 1: skill exists
-    skill = fetch_one(conn, "SELECT * FROM skills WHERE skill_id = %s", (skill_id,))
+    skill = fetch_one(conn, "SELECT * FROM skills WHERE skill_id = %s FOR SHARE", (skill_id,))
     if not skill:
         raise ValueError(f"skill not found: {skill_id}")
 
@@ -1207,20 +1211,17 @@ def _create_general_task_internal(
     }
 
     task_options = dict(payload.get("options") or {})
+    from app.services.skill_reference_scope_service import reject_external
+    reject_external(task_options)
     # Host-owned run state never seeds another run (pools, limits, resume count).
     for key in ('_runtime_input_pool','_workflow_runtime_limits','_resume_attempts'):
         task_options.pop(key,None)
     task_options.pop("label_catalog_scope", None)
     task_options["_match_method"] = skill_match_method
-    from app.services.tool_runtime.search_skill_kb_tool import _resolve_bound_doc_ids
-
-    frozen_kb_doc_ids = _resolve_bound_doc_ids(
-        conn,
-        skill_id=skill_id,
-        user_id=user_id,
-        is_admin=is_admin,
-        kb_scope=explicit_kb_scope,
-    )
+    from app.services.skill_reference_scope_service import freeze as freeze_references
+    frozen_kb_doc_ids, _ = freeze_references(conn, skill_id=skill_id, version=version,
+        user_id=user_id, is_admin=is_admin, run_purpose='studio_eval' if batch_trial else 'production_review', options=task_options,
+        run_id=run_id, requested_scope=explicit_kb_scope, candidate_trial=False)
     task_options["kb_scope"] = {
         "doc_ids": list(dict.fromkeys(frozen_kb_doc_ids)),
         "collection_ids": [],
@@ -1881,6 +1882,11 @@ def run_skill_sync(
     else:
         has_bundle = bool(version.get("bundle_root_path"))
         bound_files_snapshot = None
+        from app.services.skill_reference_scope_service import freeze as freeze_references
+        options_override = dict(options_override or {})
+        frozen_kb_doc_ids, reference_doc_ids = freeze_references(conn, skill_id=skill_id, version=version,
+            user_id=user_id, is_admin=is_admin, run_purpose=effective_run_purpose, options=options_override,
+            run_id=run_id, requested_scope=explicit_kb_scope)
         if runtime_mode == "deep_agent":
             from app.services.general_agent_runtime_service import (
                 freeze_bound_files_snapshot,
@@ -1893,6 +1899,7 @@ def run_skill_sync(
                 is_admin=is_admin,
                 selected_doc_ids=explicit_kb_scope["doc_ids"],
                 selected_collection_ids=explicit_kb_scope["collection_ids"],
+                reference_doc_ids=reference_doc_ids,
             )
             runtime_files: list[dict] = []
             runtime_file_warnings: list[str] = []
@@ -1928,6 +1935,7 @@ def run_skill_sync(
             selected_doc_ids=explicit_kb_scope["doc_ids"],
             selected_doc_collection_ids=explicit_kb_scope["collection_ids"],
             selected_table_ids=explicit_data_source_scope["table_ids"],
+            reference_doc_ids=reference_doc_ids,
         )
         file_role_context = frc.get("system", "") if isinstance(frc, dict) else frc
         sample_data_context = frc.get("data", "") if isinstance(frc, dict) else ""
@@ -1964,15 +1972,6 @@ def run_skill_sync(
         # Freeze the actual readable binding scope into the persisted run. On
         # retries the previous doc_ids become the requested scope, so current ACL
         # may only retain or narrow it; it can never expand to a newly bound doc.
-        from app.services.tool_runtime.search_skill_kb_tool import _resolve_bound_doc_ids
-
-        frozen_kb_doc_ids = _resolve_bound_doc_ids(
-            conn,
-            skill_id=skill_id,
-            user_id=user_id,
-            is_admin=is_admin,
-            kb_scope=explicit_kb_scope,
-        )
         if options_override is None:
             options_override = {}
         options_override["kb_scope"] = {
@@ -6526,6 +6525,7 @@ def _build_file_role_context(
     selected_doc_ids: list[str] | None = None,
     selected_doc_collection_ids: list[str] | None = None,
     selected_table_ids: list[str] | None = None,
+    reference_doc_ids: list[str] | None = None,
 ) -> str:
     """Build file-role context for a skill, grouped by role.
 
@@ -6582,7 +6582,14 @@ def _build_file_role_context(
         for item in (selected_doc_collection_ids or [])
         if str(item or "").strip()
     }
-    if selected_doc_id_set:
+    if reference_doc_ids is not None:
+        kb_rows = [r for r in kb_rows if r.get('binding_role') not in (None, 'reference')]
+        if reference_doc_ids:
+            kb_rows += _fetch_all(conn, '''SELECT 'reference' AS binding_role,d.doc_id,f.file_id,
+                COALESCE(f.original_name,d.doc_title) AS display_name,f.stored_path,f.storage_backend,
+                f.storage_key,f.folder_id FROM kb_documents d JOIN files f ON f.file_id=d.source_file_id
+                WHERE d.doc_id=ANY(%s)''', (reference_doc_ids,))
+    elif selected_doc_id_set:
         kb_rows = [row for row in kb_rows if str(row.get("doc_id") or "") in selected_doc_id_set]
     elif selected_doc_collection_id_set:
         kb_rows = [

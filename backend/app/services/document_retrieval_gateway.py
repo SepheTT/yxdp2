@@ -1119,6 +1119,14 @@ def _resolve_run_constraints(
             frozen_scope.get("doc_ids"),
             error="run_scope_malformed",
         )
+        from app.services.skill_reference_scope_service import trial_doc_ids
+        try:
+            trial_docs = trial_doc_ids(conn, run_id=run_id, user_id=actor_user_id,
+                skill_id=skill_id, version_id=db_skill_version_id) if '_reference_trial' in payload else None
+        except ValueError as exc:
+            raise DocumentRetrievalGatewayError(str(exc)) from exc
+        if trial_docs is not None:
+            return pinned & set(trial_docs), db_skill_version_id
         readable_bound = set(
             resolve_readable_doc_ids_for_skill(
                 conn,

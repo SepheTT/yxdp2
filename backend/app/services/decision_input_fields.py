@@ -10,7 +10,10 @@ def user_fields(rules):
             continue
         kind = node['type']
         field = dict(key=node.get('binding') or node['id'], label=node['label'],
-                     description=node['instruction'], required=False, decision_input=node['id'])
+                     description=node.get('help') or '', required=False, decision_input=node['id'])
+        for key in ('group', 'ui_section'):
+            if node.get(key) is not None:
+                field[key] = node[key]
         if kind == 'choice':
             field.update(type='select', options=[dict(value=o['id'], label=o['label']) for o in node['options']])
         elif kind == 'boolean':
@@ -20,6 +23,8 @@ def user_fields(rules):
             field.update(type='date', format='datetime-local', step={'second': 1, 'minute': 60, 'hour': 3600, 'day': 86400}[node['precision']])
         elif kind == 'number':
             field.update(type='number', step=1 if (node.get('domain') or {}).get('integer') else 'any')
+        elif kind == 'text':
+            field.update(type='text', maxLength=node['max_length'])
         else:
             # Event lists already have a host binding; retain the same JSON value shape.
             field.update(type='textarea')

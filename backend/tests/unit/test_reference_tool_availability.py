@@ -265,7 +265,8 @@ class ReferencePublishWarningsTests(unittest.TestCase):
             with self.subTest(tool=name), patch(loader, return_value=None), \
                     patch('app.services.material_blocks.label_catalog.inventory', return_value=[]):
                 meta = dict(version(name), skill_version_id='v-1', validation_result='ok',
-                    origin_listing_id=None, compiled_dsl_json=None, logic_notes=None, bundle_root_path='/tmp/bundle')
+                    origin_listing_id=None, compiled_dsl_json=None, logic_notes=None, bundle_root_path='/tmp/bundle',
+                    authoring_meta_json=json.dumps({'editor_notes': {'text': '合成要求'}, 'evidence_required': True}))
                 skill = dict(skill_id='skill-1', skill_code='reference-skill', status='draft', archived_at=None,
                     execution_profile='general_flexible', visibility_scope='private', owner_user_id='author-1',
                     updated_by='author-1', publish_restricted=0, applicable_review_type='general', capability_type='general')
@@ -277,4 +278,13 @@ class ReferencePublishWarningsTests(unittest.TestCase):
                 preflight.assert_called_once()
                 gate.assert_called_once()
                 readiness.assert_called_once()
-                self.assertEqual(meta, before)
+                after = deepcopy(meta)
+                after_authoring = json.loads(after.pop('authoring_meta_json'))
+                before_authoring = json.loads(before.pop('authoring_meta_json'))
+                self.assertEqual(set(after_authoring), set(before_authoring) | {'published_reference_basis'})
+                published_basis = after_authoring.pop('published_reference_basis')
+                self.assertEqual(published_basis['source'], {'kind': 'publish'})
+                self.assertEqual(after_authoring, before_authoring)
+                self.assertEqual(set(after), set(before))
+                for key, value in before.items():
+                    self.assertEqual(after[key], value, key)

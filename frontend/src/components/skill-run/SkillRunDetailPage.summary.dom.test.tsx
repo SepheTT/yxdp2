@@ -210,6 +210,14 @@ void (async () => {
   artifactDownloadError = false;
   cleanup();
   console.log("PASS partial Excel download and retry error");
+  detail={...batchDetail,status:'failed',error:'服务重启或进程中断，运行已终止，可重新运行',analysis_result:null};
+  const interruptedView=render(<SkillRunDetailPage runId={detail.run_id}/>);
+  await waitFor(()=>assert.ok(interruptedView.getByText('服务中断，已结束，可重新运行')));
+  assert.ok(interruptedView.getByRole('button',{name:'重跑'}));
+  assert.equal(interruptedView.queryByRole('link',{name:'用这份材料再跑一次'}),null);
+  assert.equal(interruptedView.queryByText('正在准备材料'),null);
+  cleanup();
+  console.log('PASS interrupted terminal page exposes original-input rerun and no active spinner');
   await batchCase();
   await queuedBatchCase();
   await ordinaryCase();

@@ -1,5 +1,6 @@
 "use client";
 
+import {serviceInterrupted,interruptionMessage} from "@/lib/run-interruption";
 import { DecisionResultView } from "@/components/decision-rules/DecisionResultView";
 import type { DecisionResult } from "@/components/decision-rules/types";
 import { useState } from "react";
@@ -107,7 +108,7 @@ export function RunResultRenderer({ detail, sourceOwner, runPurpose, markdownOut
       {detail.error ? (
         <Alert variant="destructive">
           <AlertDescription>
-            {detail.error_stage === "provider_quota_exhausted" ? "模型账号额度不足，已暂停，充值后可继续" : <>{detail.error_stage ? `${detail.error_stage}：` : ""}{detail.error}</>}
+            {serviceInterrupted(String(detail.status),detail.error) ? interruptionMessage : detail.error_stage === "provider_quota_exhausted" ? "模型账号额度不足，已暂停，充值后可继续" : <>{detail.error_stage ? `${detail.error_stage}：` : ""}{detail.error}</>}
           </AlertDescription>
         </Alert>
       ) : null}

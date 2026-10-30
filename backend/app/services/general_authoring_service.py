@@ -1458,7 +1458,7 @@ def _revise_preserved_skill(
         package_id, bundle_root = _stage_deep_agent_package(
             conn, draft=draft, user_id=user_id, declarations=declarations if deep else None)
         meta = {k: v for k, v in (loads_json(original.get("authoring_meta_json"), {}) or {}).items()
-                if k not in ("bundle_assets", "encounter_trial_approval")}
+                if k not in ("bundle_assets", "encounter_trial_approval", "reference_basis", "published_reference_basis")}
         meta.update({k: v for k, v in _authoring_meta(draft).items()
                      if k not in ("evidence_required", "environment_requirements", "bundle_assets")})
         # Carry the baseline identity, never its completed child-version backlink.
@@ -1490,6 +1490,10 @@ def _revise_preserved_skill(
             bundle["authoring_meta"]["table_batch_intent"] = deepcopy(meta["table_batch_intent"])
             bundle["authoring_meta"].pop("table_batch_entry", None)
             changed["authoring_bundle_json"] = dumps_json(bundle)
+        if isinstance(bundle, dict) and isinstance(bundle.get('authoring_meta'), dict):
+            for key in ('reference_basis', 'published_reference_basis'):
+                bundle['authoring_meta'].pop(key, None)
+            changed['authoring_bundle_json'] = dumps_json(bundle)
         copied = [c.name for c in skill_versions.columns if c.name not in changed]
         execute(
             conn,
@@ -1516,7 +1520,14 @@ def _revise_preserved_skill(
 def apply_session_candidate(conn, *, session, user_id, is_admin):
     draft = _session_draft_payload(session)
     try:
-        return _apply_session_candidate(conn, session=session, user_id=user_id, is_admin=is_admin, draft=draft)
+        with conn.transaction():
+            result = _apply_session_candidate(conn, session=session, user_id=user_id, is_admin=is_admin, draft=draft)
+            source = draft.get('form_source') or {}
+            if source.get('form_draft_id') and source.get('mode', 'ability') == 'ability':
+                from app.services.skill_reference_scope_service import attach_candidate
+                attach_candidate(conn, skill_id=result['skill_id'], version_id=result['version_id'],
+                    source=source, user_id=user_id, is_admin=is_admin)
+            return result
     except Exception:
         if draft.get('_staged_package_id'):
             try:
@@ -1631,7 +1642,8 @@ def _apply_session_candidate(
                 result = _apply_default_skill(conn, draft=draft, user_id=user_id, is_admin=is_admin)
         else:
             base = session.get("base") if isinstance(session.get("base"), dict) else {}
-            _assert_baseline_unchanged(conn, base=base, user_id=user_id, is_admin=is_admin, bundle_asset_state=session.get("bundle_asset_state"))
+            _assert_baseline_unchanged(conn, base=base, user_id=user_id, is_admin=is_admin, bundle_asset_state=session.get("bundle_asset_state"),
+                allow_publication_relocation=bool(draft.get('form_source')))
             # revise never writes skill-level bindings: they are shared with the
             # currently published version.
             if object_type == "workflow":
@@ -1661,7 +1673,8 @@ def _apply_session_candidate(
     }
 
 
-def _assert_baseline_unchanged(conn, *, base: dict[str, Any], user_id: str, is_admin: bool, bundle_asset_state=None) -> None:
+def _assert_baseline_unchanged(conn, *, base: dict[str, Any], user_id: str, is_admin: bool, bundle_asset_state=None,
+                               allow_publication_relocation=False) -> None:
     """Re-check the baseline right before Apply; never auto-rebase."""
     from app.services.general_authoring_session_service import (
         AuthoringError,
@@ -1689,7 +1702,19 @@ def _assert_baseline_unchanged(conn, *, base: dict[str, Any], user_id: str, is_a
             frozen = restore_bundle(state)
             return replace(frozen, files=tuple(replace(f, source_file_id=None) for f in frozen.files)).state()
         if source_facts(projected['bundle_asset_state']) != source_facts(bundle_asset_state):
-            raise ValueError('asset_baseline_drift')
+            before, after = restore_bundle(bundle_asset_state), restore_bundle(projected['bundle_asset_state'])
+            relocated = (allow_publication_relocation and before.source_kind == 'exact_version_bundle'
+                         and after.source_kind == 'exact_snapshot')
+            if relocated:
+                from app.services.authoring_bundle_asset_service import _load_baseline
+                _load_baseline(before)
+                _load_baseline(after)
+                def content(frozen):
+                    return (frozen.skill_id, frozen.version_id, frozen.asset_revision, frozen.text_projection,
+                        [{k:v for k,v in f.summary().items() if k not in ('source_kind','source_file_id')} for f in frozen.files])
+                relocated = content(before) == content(after)
+            if not relocated:
+                raise ValueError('asset_baseline_drift')
     if projected["base"]["snapshot_hash"] != str(base.get("snapshot_hash") or ""):
         raise ValueError("base_version_conflict")
 

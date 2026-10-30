@@ -116,7 +116,9 @@ test('decision fields render labels, retain false and zero, omit blanks and reac
   {key:'flag',label:'是否存在',type:'select',decision_input:'flag',options:[{value:'true',label:'是'},{value:'false',label:'否'}]},
   {key:'cost',label:'费用',type:'number',decision_input:'cost',step:'any'},
   {key:'time',label:'时刻',type:'date',format:'datetime-local',decision_input:'time'},
-  {key:'blank',label:'未填写',type:'select',decision_input:'blank',options:[{value:'false',label:'否'}]},
+ {key:'blank',label:'未填写',type:'select',decision_input:'blank',options:[{value:'false',label:'否'}]},
+  {key:'indication',label:'主要适应证',type:'text',decision_input:'indication',maxLength:500},
+  {key:'blank_text',label:'留空说明',type:'text',decision_input:'blank_text',maxLength:500},
  ];
  for (const mode of ['single','batch','wrapper']) {
   config={...base,...(mode==='wrapper'?{workflow_format:'general_workflow_v2'}:{}),input_schema:{fields:[
@@ -127,12 +129,16 @@ test('decision fields render labels, retain false and zero, omit blanks and reac
   assert.equal((screen.getByLabelText('是否存在') as HTMLSelectElement).value,'');
   assert.equal(screen.getByRole('option',{name:'类别甲'}).getAttribute('value'),'opt_1');
   assert.equal(screen.getByLabelText('时刻').getAttribute('type'),'datetime-local');
+  assert.equal(screen.getByLabelText('主要适应证').getAttribute('maxlength'),'500');
+  fireEvent.change(screen.getByLabelText('主要适应证'),{target:{value:'  原发性高胆固醇血症（高危）  '}});
+  fireEvent.change(screen.getByLabelText('留空说明'),{target:{value:'   '}});
   for(const [label,value] of [['类别','opt_1'],['是否存在','false'],['费用','0'],['时刻','2026-10-30T09:15']]) fireEvent.change(screen.getByLabelText(label),{target:{value}});
   await waitFor(()=>assert.equal((screen.getByTestId('create-run-button') as HTMLButtonElement).disabled,false));
   fireEvent.click(screen.getByTestId('create-run-button'));
   await waitFor(()=>assert.equal(pushes.length,1));
   const input=calls.find(c=>c.name===(mode==='batch'?'batch':'single'))!.args[0].general_input;
   assert.equal(input['request.kind'],'opt_1');assert.equal(input.flag,'false');assert.equal(input.cost,'0');assert.equal(input.time,'2026-10-30T09:15');assert.equal('blank' in input,false);
+  assert.equal(input.indication,'  原发性高胆固醇血症（高危）  ');assert.equal('blank_text' in input,false);
   reset();
  }
 });

@@ -102,8 +102,19 @@ class PreservedFormEditPGTests(unittest.TestCase):
         skill = self.skill_row(result)
         self.assertEqual({k: v for k, v in infer_launch_contract(skill=skill, version=new).items()},
                          {k: v for k, v in infer_launch_contract(skill=skill, version=old).items()})
-        # 3. publish preflight failure: the original's (warning, not error), then publishable.
+        # 3. Legacy tracks retain warning semantics. The new reference contract
+        # blocks a failed preflight and can publish after a successful retry.
         from app.services import skill_service
+        from app.services.skill_reference_scope_service import candidate
+        if candidate(new) is not None:
+            with patch.object(skill_service,'_run_deep_agent_preflight',return_value=('failed','offline')):
+                with self.assertRaisesRegex(ValueError,'preflight failed'),self.connection() as conn:
+                    skill_service.publish_version(conn,result['skill_id'],result['version_id'],None,user_id=self.user,is_admin=True)
+            self.assertFalse(self.row(result)['is_published'])
+            with self.connection() as conn,patch.object(skill_service,'_run_deep_agent_preflight',return_value=('ready',None)):
+                skill_service.publish_version(conn,result['skill_id'],result['version_id'],None,user_id=self.user,is_admin=True)
+            self.assertTrue(self.row(result)['is_published'])
+            return
         with self.connection() as conn, patch.object(skill_service, '_run_deep_agent_preflight', return_value=('failed', 'offline')):
             warnings = skill_service.publish_version(conn, result['skill_id'], result['version_id'], None,
                                                      user_id=self.user, is_admin=True)
@@ -260,13 +271,23 @@ class PreservedFormEditPGTests(unittest.TestCase):
         self.assertEqual(files['references/通知格式.md'], (PACKAGES / 'with_references' / 'references' / '通知格式.md').read_bytes())
         self.assertEqual(kept(self.row(result)), kept(self.row(original)))
 
-    def test_bindings_stay_skill_level(self):
+    def test_other_published_runtime_keeps_its_reference_change_protection(self):
         original = self.import_package('with_references')
+        with self.connection() as conn:
+            conn.execute('UPDATE skill_versions SET is_published=1 WHERE skill_version_id=%s',(original['version_id'],))
+            conn.execute("UPDATE skills SET status='published' WHERE skill_id=%s",(original['skill_id'],))
         draft = self.reopen(original)
         self.assertEqual(draft['form']['basis_file_ids'], [])
-        with patch.object(forms, 'bound_basis_file_ids', return_value=['some-file']):
-            with self.assertRaisesRegex(forms.AuthoringFormError, 'resource_change_requires_new_object'):
-                self.prepare(draft)
+        fid=self.asset('依据.md','正式依据'.encode())
+        with self.connection() as conn:
+            conn.execute('''INSERT INTO kb_documents(doc_id,source_file_id,doc_title,doc_type,source_channel,owner_user_id,
+                index_status,is_searchable,created_at,upload_status,parse_status) VALUES(%s,%s,'正式依据','guideline','library_upload',%s,
+                'success',true,'test','success','success')''',(str(uuid4()),fid,self.user))
+        saved=self.save(draft,basis_file_ids=[fid]);prepared=self.prepare(saved)
+        with self.assertRaisesRegex(ValueError,'reference_change_runtime_unsupported'):
+            self.generate(saved,prepared)
+        with self.connection() as conn:
+            self.assertEqual(forms.bound_basis_file_ids(conn,original['skill_id']),[])
 
     def test_managed_and_workflow_versions_keep_their_editors(self):
         original = self.import_package('plain_md')

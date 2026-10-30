@@ -43,7 +43,7 @@ class ContentDeploymentServiceTests(unittest.TestCase):
                 api.ContentDeploymentValidationRequest(proof_run_id='target-run'),
                 conn=conn, current_user=SimpleNamespace(user_id='reviewing-admin'))
         validate.assert_called_once_with(conn, 'dep', asset_key='skill:s', proof_run_id='target-run',
-                                         actor_user_id='reviewing-admin')
+                actor_user_id='reviewing-admin', result_correct=False, reviewed_version_id=None, reviewed_basis_hash=None)
 
     def test_rollback_requires_this_deployment_generation_and_actual_publication(self):
         from app.services import content_deployment_service as service

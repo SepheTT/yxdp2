@@ -422,6 +422,37 @@ test('imported skill reopens as one prose box with its runtime kept, then checks
     cleanup(); calls.length = 0;
   }
 });
+
+test('C1 shows actual formal basis and preserves a draft removal across reloads', async () => {
+  stored = draft({ ...emptyForm, purpose: '用途', input: '输入', output: '输出', basis_file_ids: ['guide'] });
+  stored.reference_scope = {current:[{doc_id:'formal-guide',file_id:'guide',status:'可用'},
+    {doc_id:'legacy-without-file',file_id:null,status:'无文件映射，不能编辑'}],
+    added_file_ids:[],removed_file_ids:[],pending:false,baseline_version_id:'released'};
+  await mount(true); await goStep(1);
+  assert.ok(screen.getByText('当前正式依据 2 份；草稿依据 1 份。'));
+  assert.ok(screen.getByText(/legacy-without-file：无文件映射/));
+  fireEvent.click(screen.getByRole('button',{name:/移除依据/})); await settle();
+  assert.ok(screen.getByText('待发布：新增 0 份，移除 1 份。'));
+  await React.act(async()=>{await new Promise(resolve=>setTimeout(resolve,1700));});
+  assert.deepEqual(stored.form.basis_file_ids,[]);
+  await React.act(async()=>cleanup()); await mount(true); await goStep(1);
+  assert.equal(screen.queryByRole('button',{name:/移除依据/}),null);
+  assert.ok(screen.getByText('待发布：新增 0 份，移除 1 份。'));
+});
+
+test('preserved tool runtime can edit its draft reference membership', async () => {
+  stored = draft({...emptyForm,name:'导入能力',body:'原正文',basis_file_ids:['guide']});
+  stored.preserved_runtime = {runtime_mode:'deep_agent',reference_editable:true,files:[]};
+  stored.reference_scope = {current:[{doc_id:'guide-doc',file_id:'guide',status:'资料不可用：已停用'}],
+    added_file_ids:[],removed_file_ids:[],pending:false,baseline_version_id:'published'};
+  window.history.replaceState(null,'','/skill-studio/create?skill_id=skill-one&version_id=imported-version');
+  render(<FormPage/>); await settle();
+  assert.ok(screen.getByRole('button',{name:'选择依据资料'}));
+  assert.ok(screen.getByText(/资料不可用：已停用/));
+  fireEvent.click(screen.getByRole('button',{name:/移除依据/})); await settle();
+  await click('保存草稿'); assert.deepEqual(stored.form.basis_file_ids,[]);
+  assert.equal(calls.some(c=>c.name==='publish'),false);
+});
 test('failed version recovery blocks writes and retries the same reopen request', async () => {
   loadError = new api.ApiRequestError(404, 'missing');
   window.history.replaceState(null, '', '/skill-studio/create?skill_id=skill-one&version_id=version-old');

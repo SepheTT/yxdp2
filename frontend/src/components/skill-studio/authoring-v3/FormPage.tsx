@@ -238,6 +238,13 @@ function FormEntryPage() {
     <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm">知识库中的指南 / 共识 / 说明书</p>
       <Button variant="outline" size="sm" disabled={disabled} onClick={() => setPickerOpen(true)}>选择依据资料</Button></div>
     <p className="text-xs leading-5 text-muted-foreground">{materialCopy.basis}</p>
+    {state.draft?.reference_scope && <div className="space-y-1 text-xs" role="status">
+      <p>当前正式依据 {state.draft.reference_scope.current.length} 份；草稿依据 {new Set(form.basis_file_ids).size} 份。</p>
+      <p>资料变更在发布时生效。生成后先用草稿资料试跑；发布前的正式运行、批量和流程继续使用当前正式依据。发布时请避开仍在执行的旧任务。</p>
+      {state.draft.reference_scope.baseline_changed && <p>正式版本或资料已有变化，请保留草稿原文，从当前已发布版重新核对资料后生成。</p>}
+      <p>待发布：新增 {form.basis_file_ids.filter(id => !state.draft!.reference_scope!.current.some(item => item.file_id === id)).length} 份，移除 {state.draft.reference_scope.current.filter(item => item.file_id && !form.basis_file_ids.includes(item.file_id)).length} 份。</p>
+      {state.draft.reference_scope.current.filter(item => item.status !== '可用').map(item => <p key={item.doc_id}>{item.file_id ? names[item.file_id] || item.file_id : item.doc_id}：{item.status}</p>)}
+    </div>}
     {form.basis_file_ids.map(id => <div key={id} className="flex min-w-0 items-start gap-2 rounded-md bg-secondary p-3 text-xs">
       <FileText className="size-4 shrink-0" /><div className="min-w-0 flex-1"><p className="break-all">{names[id] || "文件信息暂不可用"}</p>
         <p className="mt-1 text-muted-foreground">{files[id] ? availabilityBadge(files[id]).label : "未能读取资料状态，准备时会重新检查"}</p></div>
@@ -421,7 +428,7 @@ function FormEntryPage() {
   const issuesCard = !!prepared?.issues.length && <Card><CardHeader><CardTitle className="text-base">需要核对</CardTitle></CardHeader><CardContent className="space-y-3 text-sm">
             {prepared.issues.map((issue, index) => <p key={index} className="break-words">{"message_template" in issue ? issue.message_template : "流程卡片需要调整，请检查后重新核对。"}</p>)}</CardContent></Card>;
   const trialBlock = !workflow && state.generated && <div ref={trialRef} id="authoring-trial" tabIndex={-1} className="scroll-mt-20 outline-none">{trialContract.current?.scoped ? <TrialPanel key={`${state.draft?.form_draft_id}:${state.generated.version_id}:${state.generationAttempt}`} version={state.generated} form={form} files={files}
-        revision={state.draft?.revision || 0} onNotesChange={notes => update({ notes })} stale={state.generationStale || dirty || pending.length > 0 || uploading} previewRunId={state.previewRunId} recordPreview={state.recordPreview} disabled={loading || conflict || !!state.loadFailedId || busy} onPublishingChange={setPublishing} onPublished={async id => { setPublishedVersion(id); if (returning.childContext) await returning.finish("complete", id); }} /> : <TrialCompare key={`${state.draft?.form_draft_id}:${state.generated.version_id}:${state.generationAttempt}`} version={state.generated} form={form} files={files}
+        revision={state.draft?.revision || 0} onNotesChange={notes => update({ notes })} stale={state.generationStale || dirty || pending.length > 0 || uploading} previewRunId={state.previewRunId} recordPreview={state.recordPreview} disabled={loading || conflict || !!state.loadFailedId || busy} onPublishingChange={setPublishing} onPublished={async id => { setPublishedVersion(id); if (returning.childContext) await returning.finish("complete", id); }} /> : <TrialCompare formDraftId={state.draft?.form_draft_id} revision={state.draft?.revision} key={`${state.draft?.form_draft_id}:${state.generated.version_id}:${state.generationAttempt}`} version={state.generated} form={form} files={files}
         stale={state.generationStale || dirty || pending.length > 0 || uploading}
         regenerate={ability ? { ready: true, blocked: busy || disabled, run: generateTrialVersion } : { ready: readyToGenerate, blocked: draftStepBlocked, run: runDraftStep }}
         onTrialStarted={ability ? trial => addTrial.current?.(trial) : undefined}
@@ -492,6 +499,7 @@ function FormEntryPage() {
         <div className="min-w-0 space-y-4">
           {nameCard}
           {preserved ? <PreservedBodyFields body={body} disabled={disabled} hasDirectory={preserved.runtime_mode === "deep_agent"}
+            basis={preserved.reference_editable ? basisField : undefined}
             basisNames={form.basis_file_ids.map(id => names[id] || "文件信息暂不可用")}
             onChange={body => update({ body })} /> : <SectionFields form={form} disabled={disabled} analysis={analysis}
             stepsSlot={workflow ? <WorkflowCardForm analysis={analysis} cards={form.cards} disabled={disabled || busy || uploading || pending.length > 0} onChange={cards => state.change({ ...form, cards })} onCreateAbility={id => void returning.create(id)} /> : undefined} onChange={(key, value) => update({ [key]: value })}

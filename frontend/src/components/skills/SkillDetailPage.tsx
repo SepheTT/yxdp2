@@ -244,7 +244,8 @@ export function SkillDetailPage({ readOnly = false }: { readOnly?: boolean } = {
           <p className="text-sm text-muted-foreground">开启后，对话可以自动选择这个已发布版本。不能开启时，请先确认能力已发布且可以用于对话。</p>
           {!version.is_published && version.snapshot_digest && <div className="flex flex-wrap items-center gap-2">
             <input aria-label="回滚原因" placeholder="回滚原因（选填）" className="rounded border p-2 text-sm" value={rollbackReason} onChange={event => setRollbackReason(event.target.value)} />
-            <Button variant="outline" disabled={releaseBusy} onClick={() => { if (window.confirm(`确定回滚到 ${version.version_label}？`)) void changeRelease("rollback"); }}>回滚到此版本</Button>
+            <p className="text-xs text-muted-foreground">回滚会同时恢复该版的依据资料。无可验证资料快照的旧版需创建草稿、确认资料并重新试跑发布。</p>
+            <Button variant="outline" disabled={releaseBusy} onClick={() => { if (window.confirm(`确定回滚到 ${version.version_label} 并恢复该版依据资料？`)) void changeRelease("rollback"); }}>回滚到此版本</Button>
           </div>}
         </Card>}
         {actionError && <p role="alert" className="break-words text-sm text-danger-fg">{actionError}</p>}

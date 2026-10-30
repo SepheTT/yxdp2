@@ -1,0 +1,624 @@
+"""Reference membership lifecycle against real isolated PG, without models."""
+from tests.support import test_env  # noqa: F401
+
+import asyncio
+from concurrent.futures import ThreadPoolExecutor
+from copy import deepcopy
+import json
+from pathlib import Path
+from threading import Barrier, Event
+import unittest
+from unittest.mock import patch
+from uuid import uuid4
+
+from psycopg.types.json import Jsonb
+
+from app.schemas.authoring_form import AuthoringFormInput
+from app.services import authoring_form_service as forms, skill_reference_scope_service as scopes
+from app.services import skill_service as skills
+from app.services.skill_run_service import stream_skill_run
+from tests.unit import test_authoring_form_compile_pg as harness
+
+
+class LegacyReferenceScopeTests(unittest.TestCase):
+    def test_legacy_resolution_needs_no_run_snapshot_or_database_context(self):
+        conn = object()
+        requested = {'doc_ids': ['legacy-doc']}
+        for context in ({}, {'run_id': 'run', 'version': {'runtime_mode': 'default'}},
+                        {'run_id': 'run', 'version': {'runtime_mode': 'deep_agent', 'execution_protocol': 'tool_runtime_v1'}}):
+            with self.subTest(context=context), patch.object(scopes, 'trial_doc_ids') as trial, \
+                    patch('app.services.tool_runtime.search_skill_kb_tool._resolve_bound_doc_ids',
+                          return_value=['legacy-doc']) as bound:
+                self.assertEqual(scopes.resolve_run_doc_ids(conn, skill_id='skill', user_id='user',
+                    is_admin=False, kb_scope=requested, **context), ['legacy-doc'])
+                trial.assert_not_called()
+                bound.assert_called_once_with(conn, skill_id='skill', user_id='user',
+                    is_admin=False, kb_scope=requested)
+
+
+class ReferenceScopePGTests(unittest.TestCase):
+    setUpClass = classmethod(harness.FormCompilePGTests.setUpClass.__func__)
+    tearDownClass = classmethod(harness.FormCompilePGTests.tearDownClass.__func__)
+    connection = harness.FormCompilePGTests.connection
+    setUp = harness.FormCompilePGTests.setUp
+    create = harness.FormCompilePGTests.create
+    prepare = harness.FormCompilePGTests.prepare
+    generate = harness.FormCompilePGTests.generate
+    asset = harness.FormCompilePGTests.asset
+    row = harness.FormCompilePGTests.row
+
+    def document(self, title):
+        fid = self.asset(title + '.md', (title + '合成原文').encode())
+        doc = str(uuid4())
+        with self.connection() as conn:
+            conn.execute('''INSERT INTO kb_documents(doc_id,source_file_id,doc_title,doc_type,source_channel,
+                owner_user_id,index_status,is_searchable,created_at,upload_status,parse_status)
+                VALUES(%s,%s,%s,'guideline','library_upload',%s,'success',true,'test','success','success')''',
+                (doc, fid, title, self.user))
+        return fid, doc
+
+    def publish(self, result, conn=None):
+        if conn is not None:
+            return skills.publish_version(conn, result['skill_id'], result['version_id'], None, user_id=self.user, is_admin=True)
+        with self.connection() as conn:
+            return self.publish(result, conn)
+
+    def released(self):
+        a, da = self.document('正式A')
+        b, db = self.document('候选B')
+        draft = self.create(basis_file_ids=[a])
+        result = self.generate(draft, self.prepare(draft))
+        self.publish(result)
+        return result, a, da, b, db
+
+    def reopen(self, result):
+        with self.connection() as conn:
+            return forms.reopen_version_form(conn, skill_id=result['skill_id'], version_id=result['version_id'],
+                create_request_id=str(uuid4()), user_id=self.user, is_admin=True)
+
+    def revise(self, result, ids):
+        draft = self.reopen(result)
+        form = AuthoringFormInput(**draft['form'])
+        form.basis_file_ids = ids
+        with self.connection() as conn:
+            draft = forms.update_form(conn, form_draft_id=draft['form_draft_id'], expected_revision=draft['revision'],
+                form=form, user_id=self.user, is_admin=True)
+        return draft, self.generate(draft, self.prepare(draft))
+
+    def live(self, result):
+        with self.connection() as conn:
+            version = conn.execute('SELECT skill_version_id FROM skill_versions WHERE skill_id=%s AND is_published=1',
+                (result['skill_id'],)).fetchone()
+            return version['skill_version_id'], forms.bound_basis_file_ids(conn, result['skill_id'])
+
+    def forget_reference_record(self, result, *, keep_candidate=False):
+        with self.connection() as conn:
+            value = scopes.meta(self.row(result))
+            value.pop('published_reference_basis', None)
+            if not keep_candidate:
+                value.pop('reference_basis', None)
+            conn.execute('UPDATE skill_versions SET authoring_meta_json=%s WHERE skill_version_id=%s',
+                (json.dumps(value), result['version_id']))
+
+    def trial(self, result, *, user=None, options=None):
+        with self.connection() as conn:
+            skill = conn.execute('SELECT * FROM skills WHERE skill_id=%s', (result['skill_id'],)).fetchone()
+            version = conn.execute('SELECT * FROM skill_versions WHERE skill_version_id=%s', (result['version_id'],)).fetchone()
+            run, _ = asyncio.run(stream_skill_run(conn, skill, version, user_id=user or self.user, is_admin=False,
+                inputs={'input':'合成材料'}, run_purpose='studio_eval', runtime_options=options))
+            return conn.execute('SELECT * FROM general_runs WHERE run_id=%s', (run,)).fetchone()
+
+    def test_c1_initial_reconciliation_and_reopen_preserves_removal_and_history(self):
+        first, a, da, b, db = self.released()
+        with self.connection() as conn:
+            original = conn.execute('SELECT generation_json FROM authoring_form_drafts WHERE form_draft_id=%s',
+                (scopes.candidate(self.row(first))['source']['form_draft_id'],)).fetchone()['generation_json']
+            from app.services.file_binding_service import create_file_binding
+            create_file_binding(conn, skill_id=first['skill_id'], file_id=b, user_id=self.user, is_admin=True)
+        draft = self.reopen(first)
+        self.assertEqual(set(draft['form']['basis_file_ids']), {a, b})
+        self.assertFalse(draft['reference_scope']['pending'])
+        form = AuthoringFormInput(**draft['form']); form.basis_file_ids = [a]
+        with self.connection() as conn:
+            saved = forms.update_form(conn, form_draft_id=draft['form_draft_id'], expected_revision=draft['revision'], form=form, user_id=self.user)
+        reopened = self.reopen(first)
+        self.assertEqual(reopened['form_draft_id'], draft['form_draft_id'])
+        self.assertEqual(reopened['form']['basis_file_ids'], [a])
+        self.assertTrue(saved['reference_scope']['pending'])
+        with self.connection() as conn:
+            now = conn.execute('SELECT generation_json FROM authoring_form_drafts WHERE form_draft_id=%s',
+                (scopes.candidate(self.row(first))['source']['form_draft_id'],)).fetchone()['generation_json']
+        self.assertEqual(original, now)
+
+    def test_trial_uses_B_mount_names_scope_and_formal_freeze_stays_A(self):
+        first, a, da, b, db = self.released()
+        draft, second = self.revise(first, [b])
+        self.assertEqual(self.live(first), (first['version_id'], [a]))
+        run = self.trial(second)
+        options = json.loads(run['options_json'])
+        self.assertEqual(options['kb_scope']['doc_ids'], [db])
+        mounted = json.loads(run['bound_files_snapshot_json'])
+        self.assertEqual([f['file_id'] for f in mounted], [b])
+        context = json.loads(run['file_role_context_snapshot'])['system']
+        self.assertIn('候选B', context); self.assertNotIn('正式A', context)
+        with self.connection() as conn:
+            self.assertEqual(scopes.trial_doc_ids(conn, run_id=run['run_id'], user_id=self.user), [db])
+            for purpose in ('production_review', 'batch_review', 'workflow_child'):
+                opts = {}
+                docs, override = scopes.freeze(conn, skill_id=first['skill_id'], version=self.row(first), user_id=self.user,
+                    is_admin=True, run_purpose=purpose, options=opts, run_id=str(uuid4()))
+                self.assertEqual(docs, [da]); self.assertIsNone(override)
+            opts = {'run_purpose':'studio_eval', 'kb_scope':{'doc_ids':[db]}}
+            docs, override = scopes.freeze(conn, skill_id=first['skill_id'], version=self.row(first), user_id=self.user,
+                is_admin=True, run_purpose='production_review', options=opts, run_id=str(uuid4()), requested_scope={'doc_ids':[db]})
+            self.assertEqual(docs, []); self.assertIsNone(override)
+        self.assertEqual(self.live(first), (first['version_id'], [a]))
+
+    def test_explicit_empty_trial_never_falls_back_to_A(self):
+        first, a, da, b, db = self.released()
+        _, second = self.revise(first, [])
+        run = self.trial(second)
+        self.assertEqual(json.loads(run['options_json'])['kb_scope']['doc_ids'], [])
+        self.assertIsNone(run['bound_files_snapshot_json'])
+        self.assertNotIn('正式A', run['file_role_context_snapshot'] or '')
+        self.assertEqual(self.live(first), (first['version_id'], [a]))
+        self.publish(second)
+        self.assertEqual(self.live(first), (second['version_id'], []))
+
+    def test_preserved_first_revision_uses_new_basis_without_touching_A(self):
+        first, a, da, b, db = self.released()
+        with self.connection() as conn:
+            value = scopes.meta(self.row(first)); value.pop('form_source')
+            conn.execute('UPDATE skill_versions SET authoring_meta_json=%s WHERE skill_version_id=%s',
+                (json.dumps(value), first['version_id']))
+        draft = self.reopen(first)
+        self.assertTrue(draft['preserved_runtime']['reference_editable'])
+        form = AuthoringFormInput(**draft['form']); form.basis_file_ids = [b]
+        with self.connection() as conn:
+            draft = forms.update_form(conn, form_draft_id=draft['form_draft_id'], expected_revision=draft['revision'],
+                form=form, user_id=self.user, is_admin=True)
+        second = self.generate(draft, self.prepare(draft))
+        self.assertEqual(self.live(first), (first['version_id'], [a]))
+        self.assertEqual(json.loads(self.trial(second)['options_json'])['kb_scope']['doc_ids'], [db])
+
+    def test_generation_after_a_concurrent_legacy_publication_only_stages_B(self):
+        a,da=self.document('竞态A');b,db=self.document('竞态B')
+        draft=self.create(basis_file_ids=[a]);first=self.generate(draft,self.prepare(draft))
+        with self.connection() as conn:
+            # Legacy candidate: unlike a new-protocol candidate it has no source
+            # revision gate, so publication can land after a later prepare.
+            value=scopes.meta(self.row(first));value.pop('reference_basis')
+            conn.execute('UPDATE skill_versions SET authoring_meta_json=%s WHERE skill_version_id=%s',(json.dumps(value),first['version_id']))
+            form=AuthoringFormInput(**draft['form']);form.basis_file_ids=[b]
+            changed=forms.update_form(conn,form_draft_id=draft['form_draft_id'],expected_revision=draft['revision'],form=form,user_id=self.user)
+        prepared=self.prepare(changed)
+        from app.services import authoring_form_compile_service as compile
+        from app.services import general_authoring_session_service as sessions
+        with self.connection() as conn:
+            catalog=sessions._brief_catalog(conn,user_id=self.user,is_admin=True)
+        real_sync=compile.sync_basis_bindings
+        def publish_after_prechecks(conn,**kwargs):
+            self.publish(first)
+            return real_sync(conn,**kwargs)
+        # Isolate the binding race from the independent live resource-inventory
+        # revision gate. Its rejection behavior remains covered by compile PG.
+        with patch.object(sessions,'_brief_catalog',return_value=catalog), patch.object(compile,'sync_basis_bindings',side_effect=publish_after_prechecks):
+            second=self.generate(changed,prepared)
+        self.assertEqual(first['skill_id'],second['skill_id'])
+        self.assertEqual(self.live(first),(first['version_id'],[a]))
+        self.assertEqual([m['doc_id'] for m in scopes.candidate(self.row(second))['members']],[db])
+
+    def test_c1_unmapped_and_inactive_references_remain_visible_samples_stay_separate(self):
+        first, a, da, b, db = self.released()
+        with self.connection() as conn:
+            conn.execute('UPDATE kb_documents SET source_file_id=NULL WHERE doc_id=%s', (da,))
+            from app.services.file_binding_service import create_file_binding
+            create_file_binding(conn, skill_id=first['skill_id'], file_id=b, user_id=self.user, is_admin=True, binding_role='sample')
+        draft = self.reopen(first)
+        self.assertEqual(draft['form']['basis_file_ids'], [])
+        self.assertEqual(draft['reference_scope']['current'], [dict(doc_id=da,file_id=None,status='无文件映射，不能编辑')])
+        with self.assertRaisesRegex(ValueError, 'mapping_unavailable'):
+            self.prepare(draft)
+        with self.connection() as conn:
+            conn.execute('UPDATE kb_documents SET source_file_id=%s WHERE doc_id=%s', (a, da))
+            conn.execute("UPDATE files SET lifecycle_status='archived' WHERE file_id=%s", (a,))
+            state = forms.get_form(conn, form_draft_id=draft['form_draft_id'], user_id=self.user, is_admin=True)
+        self.assertIn('资料不可用',state['reference_scope']['current'][0]['status'])
+        self.assertTrue(state['reference_scope']['baseline_changed'])
+
+    def test_c1_inactive_or_inaccessible_reference_does_not_disappear(self):
+        first, a, da, b, db = self.released()
+        with self.connection() as conn:
+            conn.execute("UPDATE files SET lifecycle_status='archived' WHERE file_id=%s", (a,))
+        draft = self.reopen(first)
+        self.assertEqual(draft['form']['basis_file_ids'],[a])
+        self.assertIn('资料不可用',draft['reference_scope']['current'][0]['status'])
+
+    def test_real_tool_builders_share_gateway_trial_scope_and_reader_receipts(self):
+        from types import SimpleNamespace
+        from app.services import document_retrieval_gateway as gateway
+        from app.services import deep_agent_tool_runtime_service as runtime
+        from app.services.tool_runtime import read_skill_kb_section_tool as reader
+        from app.services.tool_runtime.run_tool_context import RunToolContext
+        from app.services.document_version_scope_service import CanonicalDocumentScope, DocumentVersionScope
+        from tests.support.document_source_qualification import mock_current_sources
+        from tests.unit.test_tool_runtime_host_search_kb import _dispatch_ctx
+        mock_current_sources(self)
+        first, a, da, b, db = self.released()
+        _, second = self.revise(first, [b]); run = self.trial(second)
+        raw = '候选B合成原文' * 1000
+        def identities(conn, ids, **kwargs):
+            return DocumentVersionScope(canonical_pairs=tuple((d,'parse') for d in ids),
+                canonical_scopes=tuple(CanonicalDocumentScope(d,'parse','projection') for d in ids))
+        seen = []
+        def offline_search(conn, **kwargs):
+            # Keep actual gateway authorization/ACL/run-snapshot resolution;
+            # only projection hydration and the retrieval corpus are synthetic.
+            scope = gateway.resolve_retrieval_scope(conn,kwargs['authorization_context'],kwargs['requested_scope'])
+            seen.append([s.doc_id for s in scope.canonical_scopes])
+            return SimpleNamespace(candidates=[dict(doc_id=s.doc_id,doc_title='候选B',chunk_id='b-chunk',
+                parse_run_id='parse',projection_id='projection',text=raw,page_no=1) for s in scope.canonical_scopes],
+                trace={},receipt={},limitations=[])
+        with self.connection() as conn, patch.object(gateway,'resolve_document_version_scope',side_effect=identities), \
+                patch.object(gateway,'_resolve_authoritative_display_metadata',return_value=()), \
+                patch.object(gateway,'search',side_effect=offline_search), \
+                patch.object(reader,'ordered_children',return_value=[dict(kb_chunk_id='b-chunk',source_unit_id='unit',
+                    page_no=1,section_path_json=['正文'],source_ref_json={},ir_order=0)]), \
+                patch.object(reader,'open_canonical_children',return_value=[dict(doc_id=db,chunk_id='b-chunk',
+                    page_no=1,text=raw,parse_run_id='parse',projection_id='projection')]):
+            version = self.row(second)
+            dispatch = _dispatch_ctx(version,host_conn=conn)
+            ctx = RunToolContext(run_id=run['run_id'],user_id=self.user,is_admin=True,kb_scope={'doc_ids':[db]})
+            tools = runtime._build_tool_runtime_tool_set(run_ctx=ctx,dispatch_ctx=dispatch)
+            result = tools.dispatch('search_skill_kb',{'query':'合成原文'}).payload
+            self.assertTrue(result['ok'],result);self.assertEqual(seen,[[db]])
+            first_page = tools.dispatch('read_skill_kb_section',{'document_name':'候选B','max_chars':4500}).payload
+            self.assertTrue(first_page['ok'],first_page)
+            self.assertTrue(first_page['results'][0]['source_ref'])
+            rest = tools.dispatch('read_skill_kb_section',{'continuation':first_page['continuation']}).payload
+            self.assertTrue(rest['ok'],rest)
+            denied = tools.dispatch('read_skill_kb_section',{'document_name':'正式A'}).payload
+            self.assertFalse(denied['ok'])
+            scope = gateway.resolve_retrieval_scope(conn,gateway.AuthorizationContext(kind='skill_run',actor_user_id=self.user,
+                persisted_run_id=run['run_id']),gateway.RequestedScope(requested_doc_ids=(da,db)))
+            self.assertEqual([s.doc_id for s in scope.canonical_scopes],[db])
+            self.assertEqual(scope.denied_requested_ids,(da,))
+            directory = reader.build_read_skill_kb_section_tool(conn, receipt_minter=lambda hit:'ref',record_reader=object())
+            execute = directory.build_executor(ctx,dispatch)
+            self.assertEqual([i['document_id'] for i in execute({'source_kind':'reference','operation':'directory'}).payload['items']],[db])
+
+    def test_publish_is_invisible_until_commit_and_rollback_restores_both(self):
+        first, a, da, b, db = self.released()
+        _, second = self.revise(first, [b])
+        with self.connection() as writer:
+            self.publish(second, writer)
+            self.assertEqual(self.live(first), (first['version_id'], [a]))
+            writer.commit()
+        self.assertEqual(self.live(first), (second['version_id'], [b]))
+        self.assertEqual(self.publish(second), [])  # Lost response retry.
+        with self.connection() as conn:
+            skills.rollback_skill(conn, first['skill_id'], first['version_id'], user_id=self.user, is_admin=True)
+        self.assertEqual(self.live(first), (first['version_id'], [a]))
+
+    def test_content_export_contains_only_the_current_published_reference_closure(self):
+        from app.services.content_release_service import _resolve_general_release_closure
+        first, a, da, b, db = self.released()
+        with self.connection() as conn:
+            conn.execute("UPDATE files SET visibility_scope='system' WHERE file_id=ANY(%s)",([a,b],))
+            conn.execute("UPDATE kb_documents SET visibility_scope='system',kb_tier='system',availability_state='ready' WHERE doc_id=ANY(%s)",([da,db],))
+        _, second = self.revise(first,[b])
+        with self.connection() as conn:
+            closure,_ = _resolve_general_release_closure(conn,dict(skill_id=first['skill_id'],skill_version_id=first['version_id']),exported_at='test')
+            docs=[item.manifest['source_identity']['doc_id'] for item in closure if item.manifest['family']=='uploaded_knowledge']
+            self.assertEqual(docs,[da])
+        self.publish(second)
+        with self.connection() as conn:
+            closure,_ = _resolve_general_release_closure(conn,dict(skill_id=second['skill_id'],skill_version_id=second['version_id']),exported_at='test')
+            docs=[item.manifest['source_identity']['doc_id'] for item in closure if item.manifest['family']=='uploaded_knowledge']
+            self.assertEqual(docs,[db])
+
+    def test_publish_failures_leave_A_and_V1(self):
+        first, a, da, b, db = self.released()
+        _, second = self.revise(first, [b])
+        for target, values in (
+            ('app.services.skill_normalizer.publish_gate.validate_skill_publish', {'side_effect':ValueError('gate failure')}),
+            ('app.services.skill_snapshot_service.create_version_snapshot', {'side_effect':ValueError('snapshot failure')}),
+            ('app.services.skill_service._run_deep_agent_preflight', {'return_value':('failed','preflight failure')}),
+            ('app.services.kb_service.bind_existing_doc', {'side_effect':ValueError('binding failure')}),
+        ):
+            with self.subTest(target=target), patch(target, **values):
+                with self.assertRaises(ValueError), self.connection() as conn:
+                    self.publish(second, conn)
+            self.assertEqual(self.live(first), (first['version_id'], [a]))
+        # A kept/imported runtime may carry a different authoring schema; the
+        # new reference contract still makes preflight a blocking gate.
+        with self.connection() as conn:
+            value=scopes.meta(self.row(second));value['schema_version']='foreign_apply_v1'
+            conn.execute('UPDATE skill_versions SET authoring_meta_json=%s WHERE skill_version_id=%s',(json.dumps(value),second['version_id']))
+        with patch('app.services.skill_service._run_deep_agent_preflight',return_value=('failed','preflight failure')):
+            with self.assertRaisesRegex(ValueError,'preflight failed'), self.connection() as conn:
+                self.publish(second,conn)
+        self.assertEqual(self.live(first),(first['version_id'],[a]))
+
+    def test_legacy_versions_without_switch_roll_back_without_touching_bindings(self):
+        first, a, da, b, db = self.released()
+        self.forget_reference_record(first)
+        _, second = self.revise(first, [a])
+        self.publish(second)
+        self.forget_reference_record(second)
+        with self.connection() as conn:
+            before = conn.execute('SELECT * FROM skill_kb_bindings WHERE skill_id=%s', (first['skill_id'],)).fetchall()
+            skills.rollback_skill(conn, first['skill_id'], first['version_id'], user_id=self.user, is_admin=True)
+            after = conn.execute('SELECT * FROM skill_kb_bindings WHERE skill_id=%s', (first['skill_id'],)).fetchall()
+            self.assertEqual(after, before)
+        self.assertEqual(self.live(first), (first['version_id'], [a]))
+
+    def test_legacy_target_uses_unchanged_successor_publication_baseline(self):
+        first, a, da, b, db = self.released()
+        self.forget_reference_record(first)
+        _, second = self.revise(first, [a])
+        self.forget_reference_record(second)
+        self.publish(second)
+        self.assertEqual(scopes.published_basis(self.row(second))['baseline']['version_id'], first['version_id'])
+        with self.connection() as conn:
+            skills.rollback_skill(conn, first['skill_id'], first['version_id'], user_id=self.user, is_admin=True)
+        self.assertEqual(self.live(first), (first['version_id'], [a]))
+
+    def test_legacy_target_after_reference_switch_is_refused_with_reason(self):
+        first, a, da, b, db = self.released()
+        self.forget_reference_record(first)
+        _, second = self.revise(first, [b])
+        self.publish(second)
+        reason = '该版本发布后资料已变更，且该版本没有资料记录，无法安全回滚资料'
+        with self.assertRaisesRegex(ValueError, '^' + reason + '$'), self.connection() as conn:
+            skills.rollback_skill(conn, first['skill_id'], first['version_id'], user_id=self.user, is_admin=True)
+        self.assertEqual(self.live(first), (second['version_id'], [b]))
+
+    def test_legacy_target_detects_later_switch_across_a_legacy_publication(self):
+        first, a, da, b, db = self.released()
+        self.forget_reference_record(first)
+        _, second = self.revise(first, [a])
+        self.publish(second)
+        self.forget_reference_record(second)
+        _, third = self.revise(second, [b])
+        self.publish(third)
+        with self.assertRaisesRegex(ValueError, '该版本发布后资料已变更'), self.connection() as conn:
+            skills.rollback_skill(conn, first['skill_id'], first['version_id'], user_id=self.user, is_admin=True)
+        self.assertEqual(self.live(first), (third['version_id'], [b]))
+
+    def test_reference_switch_before_legacy_target_does_not_block_rollback(self):
+        first, a, da, b, db = self.released()
+        _, second = self.revise(first, [b])
+        self.publish(second)
+        _, third = self.revise(second, [b])
+        self.publish(third)
+        self.forget_reference_record(third)
+        _, fourth = self.revise(third, [b])
+        self.publish(fourth)
+        with self.connection() as conn:
+            skills.rollback_skill(conn, third['skill_id'], third['version_id'], user_id=self.user, is_admin=True)
+        self.assertEqual(self.live(third), (third['version_id'], [b]))
+
+    def test_missing_publication_order_falls_back_to_target_candidate_hash(self):
+        first, a, da, b, db = self.released()
+        self.forget_reference_record(first, keep_candidate=True)
+        with self.connection() as conn:
+            conn.execute('UPDATE skill_versions SET snapshot_path=NULL WHERE skill_version_id=%s', (first['version_id'],))
+            skills.rollback_skill(conn, first['skill_id'], first['version_id'], user_id=self.user, is_admin=True)
+        self.assertEqual(self.live(first), (first['version_id'], [a]))
+        with self.connection() as conn:
+            binding = conn.execute('SELECT binding_id FROM skill_kb_bindings WHERE skill_id=%s', (first['skill_id'],)).fetchone()
+            conn.execute('UPDATE skill_kb_bindings SET priority=42 WHERE binding_id=%s', (binding['binding_id'],))
+        with self.assertRaisesRegex(ValueError, '该版本发布后资料已变更'), self.connection() as conn:
+            skills.rollback_skill(conn, first['skill_id'], first['version_id'], user_id=self.user, is_admin=True)
+
+    def test_plain_publications_record_scope_for_every_runtime_without_candidate(self):
+        for processing in ('material', 'table', 'encounter'):
+            for with_reference in (False, True):
+                with self.subTest(processing=processing, with_reference=with_reference):
+                    a, da = self.document('普通发布资料')
+                    draft = self.create(processing, basis_file_ids=[a] if with_reference else [])
+                    result = self.generate(draft, self.prepare(draft))
+                    self.forget_reference_record(result)
+                    with self.connection() as conn:
+                        before = scopes.current(conn, result['skill_id'])
+                    # Record approval is a separate gate; no real-model proof
+                    # is manufactured for this reference-snapshot regression.
+                    with patch('app.services.patient_record_publish_service.encounter_publish_readiness', return_value=None), \
+                            patch.object(scopes, 'validate_source', side_effect=AssertionError('ordinary publication is record-only')), \
+                            patch.object(scopes, 'replace_bindings', side_effect=AssertionError('ordinary publication must keep bindings')):
+                        self.publish(result)
+                    row = self.row(result)
+                    self.assertIsNone(scopes.candidate(row))
+                    saved = scopes.published_basis(row)
+                    self.assertEqual(saved['members'], before)
+                    self.assertEqual(saved['hash'], scopes.scope_hash(before))
+                    with self.connection() as conn:
+                        options = {}
+                        _, override = scopes.freeze(conn, skill_id=result['skill_id'], version=row, user_id=self.user,
+                            is_admin=True, run_purpose='studio_eval', options=options, run_id=str(uuid4()))
+                        self.assertIsNone(override)
+                        self.assertNotIn(scopes.RUN_KEY, options)
+
+    def test_plain_publication_snapshot_restores_bindings_without_candidate(self):
+        first, a, da, b, db = self.released()
+        _, second = self.revise(first, [a])
+        self.forget_reference_record(second)
+        self.publish(second)
+        _, third = self.revise(second, [b])
+        self.publish(third)
+        self.assertIsNone(scopes.candidate(self.row(second)))
+        with self.connection() as conn:
+            skills.rollback_skill(conn, second['skill_id'], second['version_id'], user_id=self.user, is_admin=True)
+        self.assertEqual(self.live(second), (second['version_id'], [a]))
+
+    def test_published_trial_uses_snapshot_after_source_draft_edit(self):
+        first, a, da, b, db = self.released()
+        basis = scopes.candidate(self.row(first))
+        with self.connection() as conn:
+            draft = forms.get_form(conn, form_draft_id=basis['source']['form_draft_id'], user_id=self.user)
+            form = AuthoringFormInput(**draft['form']); form.basis_file_ids = [b]; form.notes = '发布后继续编辑'
+            forms.update_form(conn, form_draft_id=draft['form_draft_id'], expected_revision=draft['revision'],
+                form=form, user_id=self.user, is_admin=True)
+            with self.assertRaisesRegex(ValueError, 'reference_source_changed_regenerate_required'):
+                scopes.validate_source(conn, basis)
+        with patch.object(scopes, 'validate_source', side_effect=AssertionError('published trial must use snapshot')):
+            run = self.trial(first)
+        self.assertEqual(json.loads(run['options_json'])['kb_scope']['doc_ids'], [da])
+        with self.connection() as conn:
+            self.assertEqual(scopes.trial_doc_ids(conn, run_id=run['run_id'], user_id=self.user), [da])
+        self.assertEqual(self.live(first), (first['version_id'], [a]))
+
+    def test_retry_reuses_only_a_matching_immutable_reference_snapshot(self):
+        from app.services.skill_snapshot_service import _version_snapshot_dir
+        first, a, da, b, db = self.released();_,second=self.revise(first,[b])
+        with patch('app.services.skill_service._run_deep_agent_preflight',return_value=('failed','injected')):
+            with self.assertRaises(ValueError),self.connection() as conn:self.publish(second,conn)
+        self.assertEqual(self.live(first),(first['version_id'],[a]))
+        # Retry adopts the same verified bytes and restores DB snapshot pointers.
+        self.publish(second);self.assertTrue(self.row(second)['snapshot_digest'])
+        with self.connection() as conn:skills.rollback_skill(conn,first['skill_id'],first['version_id'],user_id=self.user,is_admin=True)
+        _,third=self.revise(first,[b])
+        with patch('app.services.skill_service._run_deep_agent_preflight',return_value=('failed','injected')):
+            with self.assertRaises(ValueError),self.connection() as conn:self.publish(third,conn)
+        path=_version_snapshot_dir(third['skill_id'],third['version_id'])/'source'/'authoring_meta.json'
+        path.write_text('{}')
+        with self.assertRaises(ValueError),self.connection() as conn:self.publish(third,conn)
+        self.assertEqual(self.live(first),(first['version_id'],[a]))
+
+    def test_source_edit_and_direct_binding_change_conflict_at_publish(self):
+        first, a, da, b, db = self.released()
+        draft, second = self.revise(first, [b])
+        with self.connection() as conn:
+            form = AuthoringFormInput(**draft['form']); form.notes = '继续编辑'
+            forms.update_form(conn, form_draft_id=draft['form_draft_id'], expected_revision=draft['revision'], form=form, user_id=self.user)
+        with self.assertRaisesRegex(ValueError, 'reference_source_changed'), self.connection() as conn:
+            self.publish(second, conn)
+        # An independent edit gets its own baseline and conflicts with direct binding management.
+        _, third = self.revise(first, [b])
+        with self.connection() as conn:
+            from app.services.kb_service import update_binding
+            binding = conn.execute('SELECT * FROM skill_kb_bindings WHERE skill_id=%s', (first['skill_id'],)).fetchone()
+            update_binding(conn, first['skill_id'], binding['binding_id'], priority=42)
+        with self.assertRaisesRegex(ValueError, 'reference_published_baseline_changed'), self.connection() as conn:
+            self.publish(third, conn)
+        self.assertEqual(self.live(first), (first['version_id'], [a]))
+
+    def test_forged_descriptor_foreign_run_and_revoked_document_fail_closed(self):
+        first, a, da, b, db = self.released()
+        _, second = self.revise(first, [b])
+        run = self.trial(second)
+        with self.assertRaisesRegex(ValueError,'entry_unsupported'), self.connection() as conn:
+            scopes.freeze(conn,skill_id=second['skill_id'],version=self.row(second),user_id=self.user,is_admin=True,
+                run_purpose='studio_eval',options={},run_id=str(uuid4()),candidate_trial=False)
+        for value in ({scopes.RUN_KEY: {}}, {'nested':{'reference_basis':{}}}):
+            with self.assertRaisesRegex(ValueError, 'host_owned'):
+                self.trial(second, options=value)
+        with self.assertRaisesRegex(ValueError, 'identity_mismatch'), self.connection() as conn:
+            scopes.trial_doc_ids(conn, run_id=run['run_id'], user_id='other')
+        with self.connection() as conn:
+            conn.execute("UPDATE files SET lifecycle_status='archived' WHERE file_id=%s", (b,))
+        with self.assertRaises(ValueError): self.trial(second)
+        with self.assertRaises(ValueError), self.connection() as conn: self.publish(second, conn)
+        self.assertEqual(self.live(first), (first['version_id'], [a]))
+
+    def test_live_signature_or_ambiguous_mapping_requires_regeneration(self):
+        first, a, da, b, db = self.released()
+        _, second = self.revise(first, [b])
+        with self.connection() as conn:
+            row = conn.execute('SELECT stored_path FROM files WHERE file_id=%s', (b,)).fetchone()
+        path = Path(row['stored_path']); original = path.read_bytes(); path.write_bytes(b'changed')
+        with self.assertRaisesRegex(ValueError, 'content_changed'): self.trial(second)
+        path.write_bytes(original)
+        with self.connection() as conn:
+            conn.execute('''INSERT INTO kb_documents(doc_id,source_file_id,doc_title,doc_type,index_status,is_searchable,
+                upload_status,parse_status,created_at) VALUES(%s,%s,'ambiguous','guideline','success',true,'success','success','test')''', (str(uuid4()), b))
+        with self.assertRaisesRegex(ValueError, 'mapping_ambiguous'): self.trial(second)
+
+    def test_published_workflow_dependency_still_blocks_removal_and_rollback(self):
+        first, a, da, b, db = self.released()
+        _, second = self.revise(first, [b])
+        with patch('app.services.general_workflow_v2_service.published_workflow_v2_doc_usage',
+                return_value=[dict(skill_version_id='fixed-workflow')]):
+            with self.assertRaisesRegex(ValueError, 'binding_in_use'), self.connection() as conn:
+                self.publish(second, conn)
+        self.assertEqual(self.live(first), (first['version_id'], [a]))
+
+    def test_launch_shared_lock_blocks_publication_without_holding_it_during_execution(self):
+        first, a, da, b, db = self.released()
+        _, second = self.revise(first, [b])
+        started = Event()
+        def publish_other():
+            started.set()
+            self.publish(second)
+        with self.connection() as reader, ThreadPoolExecutor(max_workers=1) as executor:
+            opts = {}
+            docs, _ = scopes.freeze(reader, skill_id=first['skill_id'], version=self.row(first), user_id=self.user,
+                is_admin=True, run_purpose='production_review', options=opts, run_id=str(uuid4()))
+            future = executor.submit(publish_other)
+            self.assertTrue(started.wait(2))
+            with self.connection() as observer:
+                observer.execute("SET statement_timeout='2s'")
+                blocked = observer.execute("SELECT count(*) AS n FROM pg_stat_activity WHERE wait_event_type='Lock' AND query LIKE '%%FROM skills%%'").fetchone()['n']
+            # The state visible to a new reader is still the complete old pair.
+            self.assertEqual(docs, [da]); self.assertEqual(self.live(first), (first['version_id'], [a]))
+            reader.commit()
+            future.result(timeout=10)
+        self.assertEqual(self.live(first), (second['version_id'], [b]))
+
+    def test_two_candidates_publishing_the_same_baseline_have_one_winner(self):
+        from app.core.database_pg import skill_versions
+        first, a, da, b, db = self.released()
+        draft, second = self.revise(first,[b])
+        third = dict(skill_id=first['skill_id'],version_id=str(uuid4()))
+        form_id = str(uuid4())
+        with self.connection() as conn:
+            conn.execute('''INSERT INTO authoring_form_drafts(form_draft_id,owner_user_id,create_request_id,schema_version,form_json,revision)
+                SELECT %s,owner_user_id,%s,schema_version,form_json,revision FROM authoring_form_drafts WHERE form_draft_id=%s''',
+                (form_id,str(uuid4()),draft['form_draft_id']))
+            value = scopes.meta(self.row(second))
+            value['reference_basis']['source']['form_draft_id'] = form_id
+            value['form_source']['form_draft_id'] = form_id
+            columns=[c.name for c in skill_versions.columns if c.name not in ('skill_version_id','authoring_meta_json')]
+            conn.execute(f'''INSERT INTO skill_versions(skill_version_id,authoring_meta_json,{','.join(columns)})
+                SELECT %s,%s,{','.join(columns)} FROM skill_versions WHERE skill_version_id=%s''',
+                (third['version_id'],json.dumps(value),second['version_id']))
+        barrier=Barrier(2)
+        def attempt(result):
+            barrier.wait(timeout=5)
+            try: self.publish(result);return 'published'
+            except ValueError as exc: return str(exc)
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            futures=[executor.submit(attempt,result) for result in (second,third)]
+            outcomes=[f.result(timeout=15) for f in futures]
+        self.assertEqual(outcomes.count('published'),1,outcomes)
+        self.assertIn('reference_published_baseline_changed',outcomes)
+        self.assertEqual(self.live(first)[1],[b])
+
+    def test_direct_binding_writer_serializes_with_publication_and_forces_conflict(self):
+        from app.services.kb_service import update_binding
+        first, a, da, b, db = self.released()
+        _, second = self.revise(first,[b])
+        started=Event()
+        def attempt():
+            started.set()
+            self.publish(second)
+        with self.connection() as writer, ThreadPoolExecutor(max_workers=1) as executor:
+            binding=writer.execute('SELECT binding_id FROM skill_kb_bindings WHERE skill_id=%s',(first['skill_id'],)).fetchone()
+            update_binding(writer,first['skill_id'],binding['binding_id'],priority=21)
+            future=executor.submit(attempt)
+            self.assertTrue(started.wait(2));self.assertFalse(future.done())
+            writer.commit()
+            with self.assertRaisesRegex(ValueError,'reference_published_baseline_changed'):
+                future.result(timeout=10)
+        self.assertEqual(self.live(first),(first['version_id'],[a]))
+
+    def test_candidate_normalizes_file_duplicates_and_member_order(self):
+        first, a, da, b, db = self.released()
+        original=scopes.candidate(self.row(first))
+        with self.connection() as conn:
+            value=scopes.build_candidate(conn,skill_id=first['skill_id'],file_ids=[a,a],source=original['source'],user_id=self.user,is_admin=True)
+            self.assertEqual(value['hash'],original['hash'])
+            other=scopes.member(conn,db)
+        self.assertEqual(scopes.scope_hash([*original['members'],other]),scopes.scope_hash([other,*original['members']]))
+        self.assertEqual(self.live(first),(first['version_id'],[a]))

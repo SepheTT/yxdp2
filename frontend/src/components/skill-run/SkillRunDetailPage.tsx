@@ -6,6 +6,7 @@ import { downloadBlob, wrapWordHtml } from "@/lib/artifact-export";
 import { sectionsWordHtml } from "@/components/result-view/AuthorResult";
 import { batchResultKind, runAgainHref, prepareRunAgain, exportRunExcel } from "./runResultActions";
 import { pairProcessCalls, runDuration } from "./runProcess";
+import {serviceInterrupted} from "@/lib/run-interruption";
 import { RunControls } from "./RunControls";
 import { normalizeRunReturnHref } from "@/lib/skill-studio-navigation";
 
@@ -145,7 +146,8 @@ export function SkillRunDetailPage({ runId }: SkillRunDetailPageProps): JSX.Elem
   const current = [...calls].reverse().find(c => c.state === 'active');
   const start = detail.started_at || detail.created_at;
   const elapsed = active && start ? Math.max(0, now - new Date(start).getTime()) : detail.duration_ms;
-  const href = runAgainHref(detail);
+  const interrupted = serviceInterrupted(String(detail.status),detail.error);
+  const href = interrupted ? null : runAgainHref(detail);
   async function excel() {
     if (!detail || exporting) return;
     setExporting(true); setExportError('');
@@ -170,7 +172,7 @@ export function SkillRunDetailPage({ runId }: SkillRunDetailPageProps): JSX.Elem
             try { prepareRunAgain(detail); }
             catch { event.preventDefault(); setExportError('无法保存选择清单，请在能力运行页重新选择病历。'); }
           }}>用这份材料再跑一次</Link></Button> : null}
-          <RunControls runId={runId} status={detail.status} onRefresh={() => void load(true)} stopOnly />
+          <RunControls runId={runId} status={detail.status} onRefresh={() => void load(true)} stopOnly={!interrupted} />
         </>}
         workspace={<><RunResultRenderer detail={detail} headerExports onBatchReadyChange={setBatchReady} onBatchOverviewChange={setBatchOverview} onAuthorViewChange={view => setDetail(prev => prev ? {...prev, result_view: view} : prev)} />{exportError ? <p role="alert" className="mt-3 text-sm text-danger-fg">{exportError}</p> : null}</>}
         records={<RunExecutionLog runId={runId} events={events} runStatus={detail.status} durationMs={elapsed} eventCount={eventCount} technicalAccess={technicalAccess} batchParent={!!batchKind} />}
