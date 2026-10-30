@@ -81,6 +81,10 @@ ensure_directories() {
 
 application_layer_services() {
   local services=(backend frontend worker document-distillation-worker kb-worker external-worker nginx)
+  local record_service
+  while IFS= read -r record_service; do
+    [[ -n "$record_service" ]] && services+=("$record_service")
+  done < <(record_worker_services)
   if agent_runtime_enabled; then
     services+=(agent-runtime)
   fi
@@ -98,6 +102,10 @@ application_layer_services() {
 
 runtime_services() {
   local services=(frontend worker document-distillation-worker kb-worker external-worker)
+  local record_service
+  while IFS= read -r record_service; do
+    [[ -n "$record_service" ]] && services+=("$record_service")
+  done < <(record_worker_services)
   if env_true "${FEATURE_SCHEDULER:-false}"; then
     services+=(scheduler scheduled-worker)
   fi
