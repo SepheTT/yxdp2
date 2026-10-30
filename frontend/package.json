@@ -9,7 +9,7 @@
     "prebuild": "node scripts/copy-pdf-worker.mjs",
     "dev": "node scripts/start-next-dev.mjs",
     "dev:clean": "node scripts/start-next-dev.mjs",
-    "build": "rm -rf .next .next-build && NEXT_DIST_DIR=.next-build next build",
+    "build": "rm -rf .next .next-build && NEXT_PUBLIC_API_BASE_URL=${NEXT_PUBLIC_API_BASE_URL:-/api/v1} NEXT_DIST_DIR=.next-build next build",
     "start": "NEXT_DIST_DIR=.next-build next start --hostname 0.0.0.0 --port 3000",
     "test:e2e": "playwright test",
     "test:e2e:capability-center": "playwright test --config playwright.capability-center.config.ts",
