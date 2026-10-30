@@ -230,7 +230,7 @@ def freeze(conn, *, skill_id, version, user_id, is_admin, run_purpose, options, 
     reject_external(options)
     skill = fetch_one(conn, 'SELECT * FROM skills WHERE skill_id=%s FOR SHARE', (skill_id,))
     exact = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_id=%s AND skill_version_id=%s',
-        (skill_id, version.get('skill_version_id')))
+        (skill_id, version.get('skill_version_id'))) if run_purpose == 'studio_eval' else None
     basis = _trial_basis(exact or version) if run_purpose == 'studio_eval' else None
     if basis is not None:
         if not candidate_trial:
@@ -262,9 +262,8 @@ def freeze(conn, *, skill_id, version, user_id, is_admin, run_purpose, options, 
         options[RUN_KEY] = dict(schema_version=SCHEMA, run_id=run_id, skill_id=skill_id,
             version_id=version['skill_version_id'], user_id=user_id, basis_hash=basis['hash'], source=basis['source'])
         return docs, docs
-    if run_purpose != 'studio_eval' and exact:
-        if not exact.get('is_published') or not skill or skill.get('status') != 'published' or skill.get('archived_at'):
-            raise ValueError('skill_not_active_published')
+    # Launch/runtime policy owns lifecycle authorization, including saved-version
+    # and pinned workflow calls. Freezing references must not add a publish gate.
     return _resolve_bound_doc_ids(conn, skill_id=skill_id, user_id=user_id, is_admin=is_admin, kb_scope=requested_scope), None
 
 
@@ -296,8 +295,8 @@ def trial_doc_ids(conn, *, run_id, user_id, skill_id=None, version_id=None):
     return docs
 
 
-def resolve_run_doc_ids(conn, *, run_id, skill_id, user_id, is_admin, kb_scope=None, version=None):
-    docs = trial_doc_ids(conn, run_id=run_id, user_id=user_id, skill_id=skill_id) if version is None or candidate(version) is not None else None
+def resolve_run_doc_ids(conn, *, run_id=None, skill_id, user_id, is_admin, kb_scope=None, version=None):
+    docs = trial_doc_ids(conn, run_id=run_id, user_id=user_id, skill_id=skill_id) if run_id and (version is None or candidate(version) is not None) else None
     if docs is not None:
         return docs
     from app.services.tool_runtime.search_skill_kb_tool import _resolve_bound_doc_ids

@@ -276,6 +276,7 @@ class DefaultAgentStructuredTargetTests(unittest.TestCase):
 
 
 class PublishMutationLockOrderTests(unittest.TestCase):
+    @patch("app.services.skill_reference_scope_service.restore")
     @patch("app.services.skill_normalizer.publish_gate.validate_skill_publish")
     @patch("app.services.skill_service.execute")
     @patch("app.services.skill_service.fetch_one")
@@ -284,6 +285,7 @@ class PublishMutationLockOrderTests(unittest.TestCase):
         mock_fetch_one,
         _mock_execute,
         _mock_validate,
+        mock_restore,
     ) -> None:
         from app.services.skill_service import rollback_skill
 
@@ -301,6 +303,10 @@ class PublishMutationLockOrderTests(unittest.TestCase):
         self.assertIn("FOR UPDATE", mock_fetch_one.call_args_list[0].args[1])
         self.assertIn("FROM skill_versions", mock_fetch_one.call_args_list[1].args[1])
         self.assertIn("FOR UPDATE", mock_fetch_one.call_args_list[1].args[1])
+        mock_restore.assert_called_once_with(
+            mock_fetch_one.call_args_list[0].args[0], skill_id="skill-1",
+            version={"skill_version_id": "version-1"}, user_id="system", is_admin=True,
+        )
 
 
 

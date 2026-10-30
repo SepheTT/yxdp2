@@ -20,6 +20,22 @@ from app.services.skill_run_service import stream_skill_run
 from tests.unit import test_authoring_form_compile_pg as harness
 
 
+class LegacyReferenceScopeTests(unittest.TestCase):
+    def test_legacy_resolution_needs_no_run_snapshot_or_database_context(self):
+        conn = object()
+        requested = {'doc_ids': ['legacy-doc']}
+        for context in ({}, {'run_id': 'run', 'version': {'runtime_mode': 'default'}},
+                        {'run_id': 'run', 'version': {'runtime_mode': 'deep_agent', 'execution_protocol': 'tool_runtime_v1'}}):
+            with self.subTest(context=context), patch.object(scopes, 'trial_doc_ids') as trial, \
+                    patch('app.services.tool_runtime.search_skill_kb_tool._resolve_bound_doc_ids',
+                          return_value=['legacy-doc']) as bound:
+                self.assertEqual(scopes.resolve_run_doc_ids(conn, skill_id='skill', user_id='user',
+                    is_admin=False, kb_scope=requested, **context), ['legacy-doc'])
+                trial.assert_not_called()
+                bound.assert_called_once_with(conn, skill_id='skill', user_id='user',
+                    is_admin=False, kb_scope=requested)
+
+
 class ReferenceScopePGTests(unittest.TestCase):
     setUpClass = classmethod(harness.FormCompilePGTests.setUpClass.__func__)
     tearDownClass = classmethod(harness.FormCompilePGTests.tearDownClass.__func__)

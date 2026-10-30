@@ -48,9 +48,16 @@ class DecisionTrialAuthoringTests(unittest.TestCase):
         session.submit(dict(inputs=facts))
         host=submit_result(dict(output='补充说明'),version=version,original_input='试跑材料',run_id=rid,decision_session=session)
         with self.connection() as conn:
+            # Mirror the host launch boundary: a candidate trial must record the
+            # exact reference scope even when its reference membership is empty.
+            from app.services.skill_reference_scope_service import freeze
+            options = {}
+            docs, _ = freeze(conn, skill_id=version['skill_id'], version=version, user_id=self.user,
+                is_admin=True, run_purpose='studio_eval', options=options, run_id=rid)
+            options['kb_scope'] = dict(doc_ids=docs, collection_ids=[])
             conn.execute('''INSERT INTO general_runs(run_id,skill_id,skill_version_id,user_id,input_text,inputs_json,status,
-              run_purpose,created_at,trace_json,output,output_object_json) VALUES(%s,%s,%s,%s,'试跑材料',%s,'success','studio_eval',%s,%s,%s,%s)''',
-              (rid,version['skill_id'],version['skill_version_id'],self.user,Jsonb({'input_text':'input: 试跑材料','input_files':[],'options':{}}),utc_now_iso(),Jsonb(host['trace']),host['output'],Jsonb(host['output_object'])))
+              run_purpose,created_at,trace_json,output,output_object_json,options_json) VALUES(%s,%s,%s,%s,'试跑材料',%s,'success','studio_eval',%s,%s,%s,%s,%s)''',
+              (rid,version['skill_id'],version['skill_version_id'],self.user,Jsonb({'input_text':'input: 试跑材料','input_files':[],'options':{}}),utc_now_iso(),Jsonb(host['trace']),host['output'],Jsonb(host['output_object']),Jsonb(options)))
         with self.connection() as conn:
             draft=forms._owned(conn,self.draft['form_draft_id'],self.user)
             rounds=deepcopy((draft.get('assist_json') or {}).get('trial_rounds',[]))
