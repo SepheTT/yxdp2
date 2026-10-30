@@ -75,6 +75,15 @@ class ReferenceScopePGTests(unittest.TestCase):
                 (result['skill_id'],)).fetchone()
             return version['skill_version_id'], forms.bound_basis_file_ids(conn, result['skill_id'])
 
+    def forget_reference_record(self, result, *, keep_candidate=False):
+        with self.connection() as conn:
+            value = scopes.meta(self.row(result))
+            value.pop('published_reference_basis', None)
+            if not keep_candidate:
+                value.pop('reference_basis', None)
+            conn.execute('UPDATE skill_versions SET authoring_meta_json=%s WHERE skill_version_id=%s',
+                (json.dumps(value), result['version_id']))
+
     def trial(self, result, *, user=None, options=None):
         with self.connection() as conn:
             skill = conn.execute('SELECT * FROM skills WHERE skill_id=%s', (result['skill_id'],)).fetchone()
@@ -315,14 +324,133 @@ class ReferenceScopePGTests(unittest.TestCase):
                 self.publish(second,conn)
         self.assertEqual(self.live(first),(first['version_id'],[a]))
 
-    def test_old_version_without_reliable_snapshot_is_refused(self):
+    def test_legacy_versions_without_switch_roll_back_without_touching_bindings(self):
         first, a, da, b, db = self.released()
+        self.forget_reference_record(first)
+        _, second = self.revise(first, [a])
+        self.publish(second)
+        self.forget_reference_record(second)
         with self.connection() as conn:
-            value = scopes.meta(self.row(first)); value.pop('published_reference_basis')
-            conn.execute('UPDATE skill_versions SET authoring_meta_json=%s WHERE skill_version_id=%s',
-                (json.dumps(value), first['version_id']))
-        with self.assertRaisesRegex(ValueError, '无可验证资料快照'), self.connection() as conn:
+            before = conn.execute('SELECT * FROM skill_kb_bindings WHERE skill_id=%s', (first['skill_id'],)).fetchall()
             skills.rollback_skill(conn, first['skill_id'], first['version_id'], user_id=self.user, is_admin=True)
+            after = conn.execute('SELECT * FROM skill_kb_bindings WHERE skill_id=%s', (first['skill_id'],)).fetchall()
+            self.assertEqual(after, before)
+        self.assertEqual(self.live(first), (first['version_id'], [a]))
+
+    def test_legacy_target_uses_unchanged_successor_publication_baseline(self):
+        first, a, da, b, db = self.released()
+        self.forget_reference_record(first)
+        _, second = self.revise(first, [a])
+        self.forget_reference_record(second)
+        self.publish(second)
+        self.assertEqual(scopes.published_basis(self.row(second))['baseline']['version_id'], first['version_id'])
+        with self.connection() as conn:
+            skills.rollback_skill(conn, first['skill_id'], first['version_id'], user_id=self.user, is_admin=True)
+        self.assertEqual(self.live(first), (first['version_id'], [a]))
+
+    def test_legacy_target_after_reference_switch_is_refused_with_reason(self):
+        first, a, da, b, db = self.released()
+        self.forget_reference_record(first)
+        _, second = self.revise(first, [b])
+        self.publish(second)
+        reason = '该版本发布后资料已变更，且该版本没有资料记录，无法安全回滚资料'
+        with self.assertRaisesRegex(ValueError, '^' + reason + '$'), self.connection() as conn:
+            skills.rollback_skill(conn, first['skill_id'], first['version_id'], user_id=self.user, is_admin=True)
+        self.assertEqual(self.live(first), (second['version_id'], [b]))
+
+    def test_legacy_target_detects_later_switch_across_a_legacy_publication(self):
+        first, a, da, b, db = self.released()
+        self.forget_reference_record(first)
+        _, second = self.revise(first, [a])
+        self.publish(second)
+        self.forget_reference_record(second)
+        _, third = self.revise(second, [b])
+        self.publish(third)
+        with self.assertRaisesRegex(ValueError, '该版本发布后资料已变更'), self.connection() as conn:
+            skills.rollback_skill(conn, first['skill_id'], first['version_id'], user_id=self.user, is_admin=True)
+        self.assertEqual(self.live(first), (third['version_id'], [b]))
+
+    def test_reference_switch_before_legacy_target_does_not_block_rollback(self):
+        first, a, da, b, db = self.released()
+        _, second = self.revise(first, [b])
+        self.publish(second)
+        _, third = self.revise(second, [b])
+        self.publish(third)
+        self.forget_reference_record(third)
+        _, fourth = self.revise(third, [b])
+        self.publish(fourth)
+        with self.connection() as conn:
+            skills.rollback_skill(conn, third['skill_id'], third['version_id'], user_id=self.user, is_admin=True)
+        self.assertEqual(self.live(third), (third['version_id'], [b]))
+
+    def test_missing_publication_order_falls_back_to_target_candidate_hash(self):
+        first, a, da, b, db = self.released()
+        self.forget_reference_record(first, keep_candidate=True)
+        with self.connection() as conn:
+            conn.execute('UPDATE skill_versions SET snapshot_path=NULL WHERE skill_version_id=%s', (first['version_id'],))
+            skills.rollback_skill(conn, first['skill_id'], first['version_id'], user_id=self.user, is_admin=True)
+        self.assertEqual(self.live(first), (first['version_id'], [a]))
+        with self.connection() as conn:
+            binding = conn.execute('SELECT binding_id FROM skill_kb_bindings WHERE skill_id=%s', (first['skill_id'],)).fetchone()
+            conn.execute('UPDATE skill_kb_bindings SET priority=42 WHERE binding_id=%s', (binding['binding_id'],))
+        with self.assertRaisesRegex(ValueError, '该版本发布后资料已变更'), self.connection() as conn:
+            skills.rollback_skill(conn, first['skill_id'], first['version_id'], user_id=self.user, is_admin=True)
+
+    def test_plain_publications_record_scope_for_every_runtime_without_candidate(self):
+        for processing in ('material', 'table', 'encounter'):
+            for with_reference in (False, True):
+                with self.subTest(processing=processing, with_reference=with_reference):
+                    a, da = self.document('普通发布资料')
+                    draft = self.create(processing, basis_file_ids=[a] if with_reference else [])
+                    result = self.generate(draft, self.prepare(draft))
+                    self.forget_reference_record(result)
+                    with self.connection() as conn:
+                        before = scopes.current(conn, result['skill_id'])
+                    # Record approval is a separate gate; no real-model proof
+                    # is manufactured for this reference-snapshot regression.
+                    with patch('app.services.patient_record_publish_service.encounter_publish_readiness', return_value=None), \
+                            patch.object(scopes, 'validate_source', side_effect=AssertionError('ordinary publication is record-only')), \
+                            patch.object(scopes, 'replace_bindings', side_effect=AssertionError('ordinary publication must keep bindings')):
+                        self.publish(result)
+                    row = self.row(result)
+                    self.assertIsNone(scopes.candidate(row))
+                    saved = scopes.published_basis(row)
+                    self.assertEqual(saved['members'], before)
+                    self.assertEqual(saved['hash'], scopes.scope_hash(before))
+                    with self.connection() as conn:
+                        options = {}
+                        _, override = scopes.freeze(conn, skill_id=result['skill_id'], version=row, user_id=self.user,
+                            is_admin=True, run_purpose='studio_eval', options=options, run_id=str(uuid4()))
+                        self.assertIsNone(override)
+                        self.assertNotIn(scopes.RUN_KEY, options)
+
+    def test_plain_publication_snapshot_restores_bindings_without_candidate(self):
+        first, a, da, b, db = self.released()
+        _, second = self.revise(first, [a])
+        self.forget_reference_record(second)
+        self.publish(second)
+        _, third = self.revise(second, [b])
+        self.publish(third)
+        self.assertIsNone(scopes.candidate(self.row(second)))
+        with self.connection() as conn:
+            skills.rollback_skill(conn, second['skill_id'], second['version_id'], user_id=self.user, is_admin=True)
+        self.assertEqual(self.live(second), (second['version_id'], [a]))
+
+    def test_published_trial_uses_snapshot_after_source_draft_edit(self):
+        first, a, da, b, db = self.released()
+        basis = scopes.candidate(self.row(first))
+        with self.connection() as conn:
+            draft = forms.get_form(conn, form_draft_id=basis['source']['form_draft_id'], user_id=self.user)
+            form = AuthoringFormInput(**draft['form']); form.basis_file_ids = [b]; form.notes = '发布后继续编辑'
+            forms.update_form(conn, form_draft_id=draft['form_draft_id'], expected_revision=draft['revision'],
+                form=form, user_id=self.user, is_admin=True)
+            with self.assertRaisesRegex(ValueError, 'reference_source_changed_regenerate_required'):
+                scopes.validate_source(conn, basis)
+        with patch.object(scopes, 'validate_source', side_effect=AssertionError('published trial must use snapshot')):
+            run = self.trial(first)
+        self.assertEqual(json.loads(run['options_json'])['kb_scope']['doc_ids'], [da])
+        with self.connection() as conn:
+            self.assertEqual(scopes.trial_doc_ids(conn, run_id=run['run_id'], user_id=self.user), [da])
         self.assertEqual(self.live(first), (first['version_id'], [a]))
 
     def test_retry_reuses_only_a_matching_immutable_reference_snapshot(self):
