@@ -5256,7 +5256,8 @@ def run_tool_runtime_agent(
                     if decision_session.needs_submission():
                         if decision_collection is not None:
                             decision_collection.after_action()
-                            messages.append(dict(role='user', content='宿主核对：还有适用事实未处理，请继续当前批并通过提交工具交付事实或有查阅依据的具体缺口。'))
+                            if not decision_collection.submit_only_round:
+                                messages.append(dict(role='user', content='宿主核对：还有适用事实未处理，请继续当前批并通过提交工具交付事实或有查阅依据的具体缺口。'))
                             trace_steps.append(dict(tool='decision_premature_finish_rejected',
                                 pending_input_ids=decision_collection.pending()))
                             continue
@@ -6070,7 +6071,7 @@ def run_tool_runtime_agent(
                         }
                     )
                     if decision_collection is not None:
-                        decision_collection.after_action()
+                        decision_collection.after_action(tool_name)
                     if patient_report_bound and tool_name == "patient_record_medication_list":
                         patient_medication_deliveries.append(json.loads(tool_result))
                     if tool_payload.get("ok"):

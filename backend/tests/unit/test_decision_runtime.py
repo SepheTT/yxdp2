@@ -412,7 +412,11 @@ class RecordDecisionPG(TestCase):
                     self.assertEqual(trace['decision_trial']['conclusion'], d['conclusion']['label'])
                     self.assertEqual(trace['decision_trial']['fact_snapshot']['inputs'], d['accepted_facts'])
                     self.assertEqual(d['completed'], mode == 'normal')
-                    self.assertEqual(len(calls), 3 if mode == 'normal' else 5)
+                    # This fixture has a reading contract: unresolved facts now
+                    # get one submit-only response after three no-progress actions.
+                    self.assertEqual(len(calls), 3 if mode == 'normal' else 6)
+                    if mode != 'normal':
+                        self.assertIn('[宿主本批只提交]', calls[-1][-1]['content'])
 
     def test_a_text_sync_async_and_host_snapshot_saved_in_example(self):
         from app.services import general_task_service as tasks, authoring_form_service as forms, authoring_examples_service as examples

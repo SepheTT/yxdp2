@@ -43,6 +43,13 @@ class CollectionTextInputs(TestCase):
                 self.assertEqual(summary['saved_facts']['indication']['value'], text)
                 props = projected[0]['function']['parameters']['properties']['inputs']['properties']
                 self.assertEqual(set(props), {key})
+                instruction = messages[-1]
+                self.assertEqual(instruction['role'], 'user')
+                self.assertIn(f'{key} | {key} | 查证', instruction['content'])
+                self.assertIn('查完本批即调用 submit_decision_inputs', instruction['content'])
+                self.assertIn('不是原文证据', instruction['content'])
+                self.assertIn('首批' if key == 'first' else '上一批已结束，不再查上一批的话题', instruction['content'])
+                self.assertFalse(session.source_valid(dict(source_ref=instruction['content'])))
                 messages.extend([dict(role='assistant', content='合成已查原文'), dict(role='tool', content='合成原文')])
                 self.assertTrue(session.submit(dict(inputs={key: dict(status='value', value=False)}))['ok'])
             collection.prepare(messages, tools, {})
@@ -165,6 +172,11 @@ class CollectionReplay(TestCase):
         self.assertIn('ven', self.collection.current)
         for _ in range(3):
             self.collection.after_action()
+        # Three actions now reserve a submit-only response before stalling.
+        self.prepare()
+        self.assertEqual(self.collection.coverage()['ven']['state'], 'needs_correction')
+        self.collection.after_action()
+        self.prepare()
         self.assertEqual(self.collection.coverage()['ven']['state'], 'stalled')
         self.assertEqual(item()['reason_category'], 'execution')
 
@@ -276,16 +288,67 @@ class CollectionReplay(TestCase):
         self.assertEqual(self.collection.coverage()['ven']['state'], 'gap')
         self.assertTrue(self.session.needs_submission())
 
-    def test_three_no_progress_actions_stop_only_this_batch_and_record_fact_reasons(self):
+    def test_three_no_progress_actions_require_submission_then_stop_only_this_batch(self):
         self.prepare()
         first = list(self.collection.current)
         for _ in range(3):
             self.collection.after_action()
         self.prepare()
+        self.assertEqual(self.collection.current, first)
+        self.assertEqual(self.collection.submit_only_round, 1)
+        self.assertFalse(self.collection.stalled)
+        self.assertIn('[宿主本批只提交]', self.messages[-1]['content'])
+        self.collection.after_action()  # The submit-only response still makes no submission.
+        self.prepare()
         self.assertTrue(set(first).isdisjoint(self.collection.current))
         for key in first:
             self.assertEqual(self.collection.coverage()[key]['reason']['code'], 'three_actions_without_fact_progress')
+            self.assertEqual(self.collection.coverage()[key]['reason']['submission_rounds'], 1)
         self.assertTrue(self.session.needs_submission())
+
+    def test_submit_only_accepts_grounded_gaps_without_stalling_or_adding_evidence(self):
+        self.prepare()
+        keys = list(self.collection.current)
+        for _ in range(3):
+            payload = self.read()
+            self.collection.after_action('read_skill_kb_section')
+        observations = deepcopy(self.collection.observations)
+        read_schema = dict(type='function', function=dict(name='read_skill_kb_section'))
+        tools, stop = self.collection.prepare(self.messages, [read_schema, self.session.schema()], {})
+        self.assertIsNone(stop)
+        self.assertEqual([s['function']['name'] for s in tools], [NAME])
+        self.assertEqual(self.collection.observations, observations)
+        self.assertFalse(self.collection.stalled)
+        receipt = self.session.submit(dict(inputs={key: dict(status='incomplete', sources=[], gap=dict(
+            kind='author_judgement', reason='合成回放尚未作判断',
+            observation_ids=[payload['decision_observation_id']])) for key in keys}))
+        self.assertTrue(receipt['ok'], receipt)
+        self.collection.after_action(NAME)
+        self.prepare()
+        self.assertFalse(self.collection.stalled)
+        self.assertTrue(all(self.collection.coverage()[key]['state'] == 'gap' for key in keys))
+        self.assertEqual(self.collection.batch_number, 2)
+
+    def test_rejected_submit_only_calls_get_one_response_to_correct_before_stalling(self):
+        self.prepare()
+        keys = list(self.collection.current)
+        for _ in range(3):
+            self.collection.after_action()
+        self.prepare()
+        for _ in range(2):  # Parallel rejected calls must not consume the correction response.
+            receipt = self.session.submit(dict(inputs={keys[0]: dict(status='not_a_status')}))
+            self.assertFalse(receipt['ok'])
+            self.collection.after_action(NAME)
+        self.prepare()
+        self.assertEqual(self.collection.submit_only_round, 2)
+        self.assertFalse(self.collection.stalled)
+        self.assertIn('按工具回执改正一次', self.messages[-1]['content'])
+        receipt = self.session.submit(dict(inputs={keys[0]: dict(status='not_a_status')}))
+        self.assertFalse(receipt['ok'])
+        self.collection.after_action(NAME)
+        self.prepare()
+        self.assertTrue(all(self.collection.coverage()[key]['state'] == 'stalled' for key in keys))
+        self.assertEqual(self.collection.coverage()[keys[0]]['reason']['submission_rounds'], 2)
 
     def test_projection_bounds_many_short_long_table_and_empty_results_without_granting_unsent_tail(self):
         self.prepare()
@@ -308,13 +371,18 @@ class CollectionReplay(TestCase):
     def test_batch_schema_shrinks_for_size_and_never_raises_S(self):
         self.prepare()
         self.budget.max_input = 10000
-        # Larger field descriptions force the initial six down to fewer fields.
+        # Leave room for the required user batch notice, while descriptions
+        # still force six fields down to fewer fields under the same 10k S.
         for node in self.session.rules['inputs']:
             if node['source'] == 'material':
-                node['instruction'] += '完整选项边界不得截断。' * 180
-        self.prepare()
+                node['instruction'] += '完整选项边界不得截断。' * 120
+        props = self.prepare()
         self.assertLess(len(self.collection.current), 6)
         self.assertEqual(self.budget.max_input, 10000)
+        key = self.collection.current[0]
+        instruction = next(n['instruction'] for n in self.session.rules['inputs'] if n['id'] == key)
+        self.assertIn(instruction, props[key]['description'])  # Only the user notice is abbreviated.
+        self.assertIn('完整采集说明见本项工具字段', self.messages[-1]['content'])
 
     def test_shrinking_an_open_batch_cannot_release_its_unresolved_siblings(self):
         self.prepare()
