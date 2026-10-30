@@ -10,7 +10,7 @@ def user_fields(rules):
             continue
         kind = node['type']
         field = dict(key=node.get('binding') or node['id'], label=node['label'],
-                     description=node['instruction'], required=False, decision_input=node['id'])
+                     description=node.get('help') or '', required=False, decision_input=node['id'])
         for key in ('group', 'ui_section'):
             if node.get(key) is not None:
                 field[key] = node[key]

@@ -73,6 +73,8 @@ class Missing(Closed):
 
 class ScalarInput(Display):
     instruction: Text
+    # Plain-language note for people (run form, result page); instruction is for the model.
+    help: Text | None = None
     source: Literal['material', 'user_field'] = 'material'
     binding: Text | None = None
     type: Literal['choice', 'boolean', 'number', 'datetime', 'text']
@@ -112,6 +114,7 @@ class ScalarInput(Display):
 
 class EventsInput(Display):
     instruction: Text
+    help: Text | None = None
     source: Literal['material', 'user_field'] = 'material'
     binding: Text | None = None
     type: Literal['events']

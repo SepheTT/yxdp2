@@ -95,7 +95,8 @@ class DecisionRunInputs(TestCase):
         for field, node in zip(fields[1:], [self.rules['inputs'][-4], *self.rules['inputs'][-3:]]):
             self.assertFalse(field['required'])
             self.assertNotIn('defaultValue', field)
-            self.assertEqual((field['label'], field['description']), (node['label'], node['instruction']))
+            # The model instruction never reaches the person filling the form.
+            self.assertEqual((field['label'], field['description']), (node['label'], node.get('help') or ''))
         original = deepcopy(spec)
         lifecycle.compile_rules(self.form, spec)
         self.assertEqual(spec, original)
