@@ -629,6 +629,19 @@ async def api_preview_saved_version(
     )
     if not version:
         raise HTTPException(status_code=404, detail="Skill version not found")
+    # Studio-only host snapshot. Never trust a client-supplied historical identity.
+    from app.services import decision_trial_authoring_service as decision_trials
+    options = dict(req.runtime_options or {})
+    options.pop(decision_trials.SNAPSHOT_KEY, None)
+    authoring_trial = options.pop('authoring_trial', None)
+    if authoring_trial is not None:
+        try:
+            options[decision_trials.SNAPSHOT_KEY] = decision_trials.freeze_trial_conditions(
+                conn, authoring_trial=authoring_trial, version=dict(version), inputs=req.inputs,
+                input_files=req.input_files, user_id=current_user.user_id, is_admin=current_user.role == 'admin')
+        except (ValueError, KeyError, TypeError) as exc:
+            raise HTTPException(status_code=getattr(exc, 'status_code', 422), detail=str(exc)) from exc
+    req.runtime_options = options
     if isinstance(req.runtime_options, dict) and 'check_runner_trial' in req.runtime_options:
         from app.services.check_runner import trial_inputs
         try:

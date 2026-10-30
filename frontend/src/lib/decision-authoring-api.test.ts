@@ -62,3 +62,20 @@ test('chapter review saves exact revision and chapter hash and preserves Chinese
     assert.deepEqual(JSON.parse(String(sent?.init.body)),{expected_revision:7,chapter_id:'需要核对的资料',content_hash:'b'.repeat(64),reviewed:true});
   }finally{globalThis.fetch=original;}
 });
+
+
+test('PR6 condition and comparison APIs send full input and revisions, and package download surfaces conflicts',async()=>{
+  const {getTrialConditions,compareDecisionTrial,previewRuleRequest,downloadRuleRequest}=await import('./api');
+  const original=globalThis.fetch,calls:{url:string;init:RequestInit}[]=[];
+  globalThis.fetch=async(url,init={})=>{calls.push({url:String(url),init});return new Response(JSON.stringify({success:true,data:{}}),{status:200});};
+  const context={expected_revision:4,version_id:'version-1'};
+  try{
+    await getTrialConditions('a/b',{...context,inputs:{cost:0,flag:false,indication:'中文适应证',nested:{a:1}},input_files:['f1']});
+    await compareDecisionTrial('a/b','r/1',context);await previewRuleRequest('a/b',4);
+    assert.deepEqual(JSON.parse(String(calls[0].init.body)).inputs,{cost:0,flag:false,indication:'中文适应证',nested:{a:1}});
+    assert.ok(calls[1].url.endsWith('/trials/r%2F1/comparison'));assert.ok(calls[2].url.endsWith('/request-package/preview'));
+    globalThis.fetch=async()=>new Response(JSON.stringify({detail:'内容刚有修改，请按最新内容重新整理'}),{status:409});
+    await assert.rejects(downloadRuleRequest('a/b',{expected_revision:4,files:[],standards:[],privacy_confirmed:true}),
+      (e:unknown)=>e instanceof ApiRequestError && e.status===409 && e.detail==='内容刚有修改，请按最新内容重新整理');
+  }finally{globalThis.fetch=original;}
+});
