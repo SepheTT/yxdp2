@@ -101,6 +101,8 @@ class _Engine:
                     valid = False
         elif kind == 'boolean':
             valid = isinstance(value, bool)
+        elif kind == 'text':
+            valid = isinstance(value, str) and bool(value.strip()) and len(value) <= node['max_length']
         elif kind == 'choice':
             from app.schemas.decision_choice import choice_id
             try:
@@ -181,8 +183,18 @@ class _Engine:
                 raw = event.value.get(path[0], dict(status='incomplete'))
             try:
                 fact = Fact.model_validate(raw)
-                result = Cell(fact.status == c['status'])
                 status = fact.status
+                node = self.nodes[root]
+                if path and context and node.get('type') == 'events':
+                    node = next(n for n in node['items'] if n['id'] == path[0])
+                if node.get('type') == 'text' and status == 'value':
+                    if isinstance(fact.value, str) and not fact.value.strip():
+                        status = 'incomplete'
+                    elif not self.typed(node, fact.value).known:
+                        result = unknown(f'{ref}：文字类型或长度不符合声明')
+                        self.log('state_is', id=ref, operands=['invalid', c['status']], result=None, reasons=list(result.reasons))
+                        return result
+                result = Cell(status == c['status'])
             except (ValidationError, TypeError):
                 result, status = unknown(f'{ref}：资料格式不正确'), 'invalid'
             self.log('state_is', id=ref, operands=[status, c['status']], result=result.value, reasons=list(result.reasons))

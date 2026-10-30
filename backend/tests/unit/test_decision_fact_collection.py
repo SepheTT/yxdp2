@@ -14,9 +14,40 @@ from app.services.knowledge_source_projection_service import HostReceiptRegistry
 from app.services.tool_loop_budget import ToolLoopBudget
 from app.services.material_blocks.run_budget import estimate_tokens
 from tests.unit.test_decision_runtime import version_at, reply
+from tests.unit.test_decision_rules import text_rule
 
 
 FIXTURE = Path(__file__).parents[1] / 'fixtures' / '632ffc69_collection_replay.json'
+
+
+class CollectionTextInputs(TestCase):
+    def test_original_user_text_survives_batch_release_in_model_task_context(self):
+        rules = text_rule()
+        rules['inputs'] += [dict(id=key, label=key, instruction='查证', type='boolean',
+                                evidence='user_value') for key in ['first', 'second']]
+        text = '  中文适应证\n（本次危险分层）  '
+        with TemporaryDirectory() as root:
+            session = DecisionSession(version_at(root, rule=rules), run_id='text',
+                run_inputs=dict(general_input=dict(indication=text)))
+            collection = session.collection
+            collection.batch_size = 1
+            budget = ToolLoopBudget(SimpleNamespace(skill_tool_loop_max_input_tokens=100000))
+            steps = []
+            collection.bind(budget, steps)
+            messages = [dict(role='system', content='仅合成回放'), dict(role='user', content='本次任务')]
+            tools = [session.schema()]
+            for key in ['first', 'second']:
+                projected, stop = collection.prepare(messages, tools, {})
+                self.assertIsNone(stop)
+                summary = json.loads(messages[collection.summary_index]['content'])
+                self.assertEqual(summary['saved_facts']['indication']['value'], text)
+                props = projected[0]['function']['parameters']['properties']['inputs']['properties']
+                self.assertEqual(set(props), {key})
+                messages.extend([dict(role='assistant', content='合成已查原文'), dict(role='tool', content='合成原文')])
+                self.assertTrue(session.submit(dict(inputs={key: dict(status='value', value=False)}))['ok'])
+            collection.prepare(messages, tools, {})
+            self.assertEqual(json.loads(messages[collection.summary_index]['content'])['saved_facts']['indication']['value'], text)
+            self.assertTrue(any(step['step'] == 'decision_batch_context_released' for step in steps))
 
 
 class CollectionReplay(TestCase):

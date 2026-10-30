@@ -4001,7 +4001,8 @@ export type DecisionMissing = { action: 'unknown' | 'use_value'; statuses?: ('ab
   value?: string | number | boolean | unknown[]; basis?: DecisionBasis };
 /** Optional fields follow the PR1 discriminated schemas; API writes validate the exact schema. */
 export type DecisionNode = { id: string; label: string; group?: string; basis?: DecisionBasis;
-  instruction?: string; type?: 'choice' | 'boolean' | 'number' | 'datetime' | 'events';
+  instruction?: string; type?: 'choice' | 'boolean' | 'number' | 'datetime' | 'events' | 'text';
+  max_length?: number; ui_section?: 'evaluation' | 'costs';
   source?: 'material' | 'user_field'; binding?: string; evidence?: 'required' | 'user_value';
   options?: DecisionOption[]; domain?: { min?: number; max?: number; integer?: boolean };
   meaning?: string; precision?: 'day' | 'hour' | 'minute' | 'second'; missing?: DecisionMissing;

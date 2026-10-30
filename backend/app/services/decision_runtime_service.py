@@ -44,7 +44,7 @@ def _quote_range(text, quote):
 
 def input_signature(rules):
     # Include extraction semantics, options and units, exclude scoring/defaults.
-    keys = ('id', 'type', 'label', 'instruction', 'source', 'binding', 'options', 'unit', 'domain', 'meaning', 'precision', 'evidence')
+    keys = ('id', 'type', 'label', 'instruction', 'source', 'binding', 'options', 'unit', 'domain', 'meaning', 'precision', 'evidence', 'max_length')
     def signature(node):
         value = {k: deepcopy(node[k]) for k in keys if k in node}
         if node.get('options'):

@@ -84,6 +84,30 @@ test('calculator hides prior-material action without a trial; otherwise fills ac
   assert.equal(screen.getByLabelText('入院时间的资料状态').value,'conflict');assert.equal(screen.getByLabelText('首次病程记录完成',{selector:'input'}).value,'2026-10-04T02:20');assert.match(screen.getByText(/当前使用上次试跑/).textContent,/没有重新读材料/);
   fireEvent.click(screen.getByRole('button',{name:'试算'}));await screen.findByText('试算结果 · 甲级');assert.deepEqual(calls.find(c=>c.name==='calculate')!.args[3],trialData.facts);
 });
+test('calculator has raw text inputs, blank means missing, costs fold and prior text refreshes exactly',async()=>{
+  const r=rules();r.inputs.push({id:'indication',label:'主要适应证',instruction:'填写本次明确适应证',type:'text',source:'user_field',max_length:500},
+    {id:'amount',label:'比较金额',instruction:'同周期费用',type:'number',source:'user_field',ui_section:'costs'});
+  const d=draft();if('decision' in d.form)d.form.decision=r;
+  const text='  原发性高胆固醇血症（高危）  ';
+  trialData={label:'文字快照',facts:{indication:{status:'value',value:text,sources:[]},alternative:{status:'value',value:false},amount:{status:'value',value:0}}};
+  render(<DecisionCalculator rules={r} draft={d} disabled={false}/>);
+  fireEvent.click(screen.getByText('用几个数看看怎么算（可选）'));
+  const input=screen.getByLabelText('主要适应证') as HTMLInputElement;
+  assert.equal(input.type,'text');assert.equal(input.maxLength,500);assert.equal(input.value,'');
+  assert.equal(screen.getByText('费用比较（可选）').closest('details').open,false);
+  assert.ok(screen.getByText('不填费用可先查看其他章节，暂不形成完整总分。'));
+  fireEvent.click(await screen.findByRole('button',{name:'使用上次试跑的数据（文字快照）'}));
+  assert.equal(input.value,text);assert.equal(screen.getByRole('combobox',{name:'有替代药'}).value,'false');
+  assert.equal(screen.getByLabelText('比较金额',{selector:'input'}).value,'0');
+  fireEvent.click(screen.getByRole('button',{name:'试算'}));await waitFor(()=>assert.equal(calls.filter(c=>c.name==='calculate').length,1));
+  assert.equal(calls.find(c=>c.name==='calculate')!.args[3].indication.value,text);
+  fireEvent.change(input,{target:{value:'   '}});fireEvent.click(screen.getByRole('button',{name:'试算'}));
+  await waitFor(()=>assert.equal(calls.filter(c=>c.name==='calculate').length,2));
+  assert.equal(calls.filter(c=>c.name==='calculate')[1].args[3].indication.status,'incomplete');
+  fireEvent.change(input,{target:{value:text}});fireEvent.click(screen.getByRole('button',{name:'试算'}));
+  await waitFor(()=>assert.equal(calls.filter(c=>c.name==='calculate').length,3));
+  assert.deepEqual(calls.filter(c=>c.name==='calculate')[2].args[3].indication,{status:'value',value:text,sources:[]});
+});
 test('returning from problem feedback opens and locates the corresponding rule card',async()=>{
   render(<RulesView draft={draft()} disabled={false} dirty={false} shapeConfirmed={true} focusRule={{id:'late',seq:1}} onSaved={async()=>{}} onNext={()=>{}}/>);
   assert.ok(screen.getByLabelText('首次病程记录超时的条件'));assert.ok(document.getElementById('decision-late'));assert.ok(screen.getByRole('button',{name:'保存修改'}));await act(async()=>{});

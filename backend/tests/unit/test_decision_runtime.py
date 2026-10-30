@@ -15,7 +15,7 @@ from app.services.decision_rules import rules_hash
 from app.services.decision_rules.common import data, EXECUTOR_VERSION
 from app.services.decision_runtime_service import DecisionSession, NAME, fact_snapshot, recompute_example, batch_projection
 from app.services.common_result_exit_service import submit_result, verify_submission
-from tests.unit.test_decision_rules import load, a_facts, b_facts
+from tests.unit.test_decision_rules import load, a_facts, b_facts, text_rule
 
 
 def version_at(root, name='a_drug_selection', rule=None):
@@ -56,6 +56,18 @@ class DecisionRuntimeTests(TestCase):
         if facts is not None: self.session.submit(dict(inputs=facts))
         return submit_result(dict(output='模型写：不选用。8维度说明。', **raw), version=self.version,
             run_id='run', original_input='合成材料', decision_session=self.session)
+
+    def test_text_user_input_cannot_be_declared_or_replaced_by_model(self):
+        self.version = version_at(self.temp.name, rule=text_rule())
+        text = '  原发性高胆固醇血症（高危）  '
+        self.session = DecisionSession(self.version, run_id='run', run_inputs=dict(general_input=dict(indication=text)))
+        props = self.session.schema()['function']['parameters']['properties']['inputs']['properties']
+        self.assertNotIn('indication', props)
+        self.assertFalse(self.session.submit(dict(inputs=dict(indication=dict(status='value', value='模型改写'))))['ok'])
+        result = self.finish()['output_object']['decision']
+        self.assertEqual(result['accepted_facts']['indication']['value'], text)
+        self.assertEqual(result['conclusion']['id'], 'ready')
+        self.assertEqual(result['submission_count'], 0)
 
     def test_host_conclusion_sealed_and_repeated_exit_does_not_recalculate_or_lose_prose(self):
         result = self.finish(sources(a_facts()))
