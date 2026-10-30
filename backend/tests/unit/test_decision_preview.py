@@ -69,22 +69,37 @@ class DecisionPreviewPG(TestCase):
             calls.append(dict(messages=deepcopy(messages), tools=deepcopy(tools)))
             prompt = messages[0]['content']
             self.assertIn('【规则包事实采集】', prompt)
-            self.assertIn('efficacy |', prompt)
             self.assertNotIn('request.purpose |', prompt)
             self.assertIn(NAME, [s['function']['name'] for s in tools])
+            schema = next(s['function'] for s in tools if s['function']['name'] == NAME)
+            props = schema['parameters']['properties']['inputs']['properties']
+            if fields is not None:
+                # Encounters without a reading contract keep the original loop.
+                self.assertIn('efficacy |', prompt)
+                self.assertEqual(set(props), set(facts))
+            else:
+                self.assertIn('宿主每批指定少量事实', prompt)
+                self.assertIn('不要跨批一次提交全部事实', prompt)
+                self.assertNotIn('需提交的事实项（编号 | 名称 | 采集说明）', prompt)
+                summary = next(json.loads(m['content']) for m in messages if m['role'] == 'system'
+                               and m['content'].startswith('{') and 'current_batch' in json.loads(m['content']))
+                self.assertEqual(list(props), summary['current_batch'])
+                self.assertLessEqual(len(props), 6)
+                self.assertTrue(set(props).issubset(facts))
+                self.assertTrue(all('gap' in prop['properties'] for prop in props.values()))
+                if mode in ('direct', 'budget') or (mode == 'recover' and len(calls) > 1):
+                    if props:
+                        return reply(NAME, dict(inputs={key: facts[key] for key in props}), f'batch-{len(calls)}')
+                elif mode == 'empty' and len(calls) == 1:
+                    return reply(NAME, dict(inputs={}))
+                return dict(content='合成补充说明')
             if '宿主事实提交补救' in messages[-1].get('content', ''):
                 self.assertEqual([s['function']['name'] for s in tools], [NAME])
-                if mode in ('recover', 'budget'):
-                    return reply(NAME, dict(inputs=facts), 'recovery')
-            elif mode == 'direct' and len(calls) == 1:
-                return reply(NAME, dict(inputs=facts))
             elif mode == 'record' and len(calls) == 1:
                 return reply('patient_record_read_original', dict(page_no=1), 'read')
             elif mode == 'record' and len(calls) == 2:
                 payload = json.loads(messages[-1]['content'])
                 return reply(NAME, dict(inputs=sources(facts, payload['items'][0]['source']['source_ref'])))
-            elif mode in ('budget', 'empty') and len(calls) == 1:
-                return reply(NAME, dict(inputs={}))
             return dict(content='合成补充说明')
 
         app = FastAPI()
@@ -121,39 +136,91 @@ class DecisionPreviewPG(TestCase):
         self.assertEqual(decision['accepted_facts']['efficacy']['value'], a_facts()['efficacy']['value'])
         self.assertEqual(decision['calculations']['total'], 100)
         self.assertEqual(decision['conclusion']['id'], 'strong')
-        self.assertEqual(len(calls), 2)
+        self.assertEqual(len(calls), 3)
+        self.assertEqual(decision['submission_count'], 2)
+        self.assertTrue(decision['sources_verified'])
+        expected = sources(a_facts())
+        expected.pop('purpose')
+        self.assertEqual({key: decision['accepted_facts'][key] for key in expected}, expected)
+        self.assertTrue(all(not attempt['errors'] for attempt in decision['collection']['submissions']))
         contract = next(s for s in json.loads(row['agent_trace_json'])['steps'] if s.get('tool') == 'decision_fact_contract')
         self.assertEqual((contract['path'], contract['prompt_injected'], contract['submission_tool']), ('text', True, NAME))
 
-    def test_plain_text_exit_recovers_facts_once(self):
-        row, decision, calls = self.preview('recover')
-        self.assertEqual(len(calls), 2)
-        self.assertEqual(decision['conclusion']['id'], 'strong')
-        self.assertEqual(decision['submission_count'], 1)
-        closing = next(s for s in json.loads(row['agent_trace_json'])['steps'] if s.get('tool') == 'tool_loop_finalize')
-        self.assertEqual((closing['mode'], closing['rounds'], closing['submitted_batches']), ('submit_only', 1, 1))
+    def test_studio_eval_preview_requests_only_current_batch(self):
+        row, decision, calls = self.preview('direct')
+        self.assertEqual(row['run_purpose'], 'studio_eval')
+        self.assertEqual(json.loads(row['inputs_json'])['options']['_source'], 'skill_studio_preview')
+        expected = [['efficacy', 'safety', 'economy', 'access', 'suitability', 'innovation'],
+                    ['black_box', 'alternative'], []]
+        requests = [s for s in json.loads(row['agent_trace_json'])['steps']
+                    if s.get('step') == 'decision_batch_request']
+        self.assertEqual([s['input_ids'] for s in requests], expected)
+        self.assertEqual([s['batch_number'] for s in requests], [1, 2, 2])
+        schemas = [next(s['function'] for s in call['tools'] if s['function']['name'] == NAME) for call in calls]
+        self.assertEqual([list(s['parameters']['properties']['inputs']['properties']) for s in schemas], expected)
+        self.assertEqual([s['accepted_input_ids'] for s in decision['collection']['submissions']], expected[:2])
+        self.assertEqual(decision['collection']['batches'], 2)
 
-    def test_never_submits_reports_model_failure_after_one_recovery(self):
+    def test_plain_text_exit_resumes_current_batch_without_reserved_recovery(self):
+        row, decision, calls = self.preview('recover')
+        self.assertEqual(len(calls), 4)
+        self.assertEqual(decision['conclusion']['id'], 'strong')
+        self.assertEqual(decision['submission_count'], 2)
+        self.assertTrue(decision['sources_verified'])
+        steps = json.loads(row['agent_trace_json'])['steps']
+        rejected = [s for s in steps if s.get('tool') == 'decision_premature_finish_rejected']
+        self.assertEqual(len(rejected), 1)
+        self.assertEqual(rejected[0]['pending_input_ids'], list(sources(a_facts()))[:-1])
+        self.assertIn('还有适用事实未处理', calls[1]['messages'][-1]['content'])
+        self.assertEqual(calls[0]['tools'], calls[1]['tools'])
+        self.assertFalse(any(s.get('tool') == 'tool_loop_finalize' for s in steps))
+
+    def test_missing_or_empty_submission_stalls_batches_without_claiming_material_gap(self):
         for mode in ('never', 'empty'):
             with self.subTest(mode=mode):
                 row, decision, calls = self.preview(mode)
-                self.assertEqual(len(calls), 2 if mode == 'never' else 3)
-                self.assertEqual(sum('宿主事实提交补救' in c['messages'][-1].get('content', '') for c in calls), 1)
+                self.assertEqual(len(calls), 6)
+                self.assertEqual(decision['submission_count'], 0 if mode == 'never' else 1)
+                attempts = decision['collection']['submissions']
+                self.assertEqual([a['accepted_input_ids'] for a in attempts], [] if mode == 'never' else [[]])
                 self.assertEqual(decision['conclusion']['id'], 'manual')
                 self.assertEqual(decision['accepted_facts']['purpose']['value'], 'introduce')
-                self.assertIn('模型未提交事实', row['output'])
-                self.assertNotIn('资料还没查完', row['output'])
+                self.assertFalse(decision['sources_verified'])
+                coverage = decision['collection']['coverage']
+                pending = list(sources(a_facts()))[:-1]
+                self.assertEqual({key for key, value in coverage.items() if value['state'] == 'stalled'}, set(pending))
+                self.assertTrue(all(coverage[key]['reason']['code'] == 'three_actions_without_fact_progress'
+                                    and 'gap' not in coverage[key] for key in pending))
+                self.assertEqual(decision['conclusion']['reasons'], ['适用事实尚未核验完成：' + '、'.join(pending)])
                 audit = next(a for a in decision['input_audit'] if a['input_id'] == 'efficacy')
                 self.assertEqual(audit['degradation_reason'], '模型未提交事实')
+                self.assertEqual(audit['reason_category'], 'execution')
+                self.assertEqual(audit['reason_detail'], '“有效性”多次查证仍未完成，本次未取得有效结果。')
+                steps = json.loads(row['agent_trace_json'])['steps']
+                self.assertEqual(sum(s.get('step') == 'decision_batch_stalled' for s in steps), 2)
+                stopped = next(s for s in steps if s.get('tool') == 'decision_collection_stopped')
+                self.assertEqual((stopped['reason'], stopped['pending_input_ids']), ('decision_collection_stalled', pending))
+                self.assertFalse(any(s.get('tool') == 'tool_loop_finalize' for s in steps))
 
-    def test_budget_stop_retains_submission_tool_in_reserved_closing(self):
+    def test_budget_stop_preserves_verified_batch_without_reserved_closing(self):
         self.version['agent_policy_json'] = json.dumps(dict(allow_code_execution=False, max_steps=1))
         self.save_version()
         row, decision, calls = self.preview('budget')
-        self.assertEqual(len(calls), 2)
-        self.assertEqual(decision['conclusion']['id'], 'strong')
-        closing = next(s for s in json.loads(row['agent_trace_json'])['steps'] if s.get('tool') == 'tool_loop_finalize')
-        self.assertEqual(closing['reason'], 'max_steps')
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(decision['submission_count'], 1)
+        self.assertEqual(decision['conclusion']['id'], 'manual')
+        self.assertFalse(decision['sources_verified'])
+        coverage = decision['collection']['coverage']
+        for key in ('efficacy', 'safety', 'economy', 'access', 'suitability', 'innovation'):
+            self.assertEqual(coverage[key]['state'], 'accepted')
+            self.assertEqual(decision['accepted_facts'][key], sources(a_facts())[key])
+        for key in ('black_box', 'alternative'):
+            self.assertEqual(coverage[key]['state'], 'pending')
+            self.assertEqual(decision['accepted_facts'][key]['status'], 'incomplete')
+        steps = json.loads(row['agent_trace_json'])['steps']
+        stopped = next(s for s in steps if s.get('tool') == 'decision_collection_stopped')
+        self.assertEqual((stopped['reason'], stopped['pending_input_ids']), ('max_steps', ['black_box', 'alternative']))
+        self.assertFalse(any(s.get('tool') == 'tool_loop_finalize' for s in steps))
 
     def test_record_without_reading_contract_uses_fact_enabled_loop(self):
         schema = merge_schema(dict(fields=[dict(key='record', type='encounter', required=True)]), self.rule)
@@ -176,6 +243,12 @@ class DecisionPreviewPG(TestCase):
     def test_sync_fields_and_precreated_snapshot_reach_host_binding(self):
         facts = sources(a_facts())
         facts.pop('purpose')
+
+        def model(messages, tools, **kwargs):
+            schema = next(s['function'] for s in tools if s['function']['name'] == NAME)
+            props = schema['parameters']['properties']['inputs']['properties']
+            return reply(NAME, dict(inputs={key: facts[key] for key in props})) if props else dict(content='合成补充说明')
+
         for precreated in (False, True):
             with self.subTest(precreated=precreated):
                 run_id = str(uuid4())
@@ -186,16 +259,17 @@ class DecisionPreviewPG(TestCase):
                             VALUES(%s,%s,%s,%s,'合成材料',%s,'queued','studio_eval',NOW())""",
                             (run_id, self.sid, self.svid, self.owner, json.dumps(dict(general_input=self.fields))))
                         conn.commit()
-                    with patch.object(tasks, '_call_llm_with_tools', side_effect=[
-                            reply(NAME, dict(inputs=facts)), dict(content='合成补充说明')]):
+                    with patch.object(tasks, '_call_llm_with_tools', side_effect=model) as call_model:
                         tasks.run_skill_sync(conn, skill_id=self.sid, version=self.version, input_text='合成材料',
                             user_id=self.owner, run_id_override=run_id, lifecycle_enforcement='allow_non_active',
                             run_purpose='studio_eval', **({} if precreated else dict(general_input=self.fields)))
                     row = conn.execute('SELECT * FROM general_runs WHERE run_id=%s', (run_id,)).fetchone()
                 self.assertEqual(row['status'], 'success', row.get('error_text'))
+                self.assertEqual(call_model.call_count, 3)
                 self.assertEqual(json.loads(row['inputs_json'])['general_input'], self.fields)
                 decision = json.loads(row['output_object_json'])['decision']
                 self.assertEqual(decision['accepted_facts']['purpose']['value'], 'introduce')
                 self.assertIs(decision['accepted_facts']['flag']['value'], False)
                 self.assertEqual(decision['accepted_facts']['cost']['value'], 0)
                 self.assertEqual(decision['conclusion']['id'], 'strong')
+                self.assertEqual(decision['submission_count'], 2)

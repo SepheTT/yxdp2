@@ -2509,12 +2509,9 @@ def _build_tool_runtime_tool_set(
             run_inputs=getattr(dispatch_ctx, 'decision_run_inputs', {}),
             original_text=getattr(dispatch_ctx, 'decision_original_text', ''), dispatch=dispatch_ctx)
         from app.services.material_blocks.skill_input import enabled as record_skill_loop_enabled
-        # Authoring preview and encounters without a reading contract retain
-        # their original fact loop and single reserved submission recovery.
-        session.collection.active = (
-            getattr(dispatch_ctx, 'decision_run_purpose', None) != 'studio_eval'
-            and (session.run_inputs.get('options') or {}).get('_source') != 'skill_studio_preview'
-            and (not run_ctx.encounter_context or record_skill_loop_enabled(dispatch_ctx.version_meta)))
+        # Studio trials use the same collection loop as production. Only
+        # encounters without a reading contract retain the original fact loop.
+        session.collection.active = (not run_ctx.encounter_context or record_skill_loop_enabled(dispatch_ctx.version_meta))
         dispatch_ctx.decision_session = session
         specs.append(ToolSpec(name=NAME, realm=Realm.HOST_CONTEXT, access='write', side_effect=False, mints_evidence=False))
         catalog[NAME] = ToolBuilder(schema=session.schema(),
