@@ -86,6 +86,27 @@ compose up -d 'service with spaces'
             self.assertIsNone(payload)
             self.assertIn('MEDAI_COMPOSE_ARGS', result.stderr)
 
+    def record_worker_lists(self, compose_body):
+        helper = shell_function('scripts/lib/backup-restore-compose.sh', 'record_worker_services')
+        out = {}
+        for path, name in (('scripts/backup.sh', 'application_layer_services'),
+                           ('scripts/backup.sh', 'runtime_services'), ('scripts/restore.sh', 'runtime_services')):
+            result = run_shell('compose() { ' + compose_body + ' }\n' + helper + '\n' + shell_function(path, name)
+                               + '\n' + name)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            out[(path, name)] = result.stdout.split()
+        return out
+
+    def test_record_workers_join_stop_and_start_lists_when_defined(self):
+        defined = "[[ \"$*\" == 'config --services' ]] && printf '%s\\n' backend worker patient-record-worker patient-record-facts-worker;"
+        for services in self.record_worker_lists(defined).values():
+            self.assertIn('patient-record-worker', services)
+            self.assertIn('patient-record-facts-worker', services)
+        for body in ("printf '%s\\n' backend worker;", 'return 1;'):
+            for services in self.record_worker_lists(body).values():
+                self.assertNotIn('patient-record-worker', services)
+                self.assertIn('worker', services)
+
     def test_both_scripts_source_the_same_compose_owner(self):
         for path in ('scripts/backup.sh', 'scripts/restore.sh'):
             source = (ROOT / path).read_text()
