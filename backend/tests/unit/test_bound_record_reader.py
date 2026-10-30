@@ -167,7 +167,7 @@ class BoundRecordReaderTests(context_fixture.RunContextTests):
         from app.services.tool_runtime.bound_document_input import BoundDocumentInput
         from app.services.tool_loop_budget import ToolLoopBudget
         units = self.native_lines(['建议予新活素0.5mg 持', '续静脉泵注，监测血压。'])
-        text = '\n'.join(u['full_text'] for u in units)
+        text = ''.join(u['full_text'] for u in units)
         registry = HostReceiptRegistry(request_id='run', run_id='run', scope='skill_kb')
         registry.windowed_delivery = True
         self.reader.registry = registry
@@ -183,7 +183,7 @@ class BoundRecordReaderTests(context_fixture.RunContextTests):
             dict(unit_id=units[0]['unit_id'], representation='full_text', start=0, end=split,
                  chunk_start=0, chunk_end=split),
             dict(unit_id=units[1]['unit_id'], representation='full_text', start=0, end=len(units[1]['full_text']),
-                 chunk_start=split+1, chunk_end=len(text))])
+                 chunk_start=split, chunk_end=len(text))])
         self.assertEqual(payload['results'][0]['physical_spans'], source['physical_spans'])
         self.assertIsNone(item['coordinates'])
         receipt = copy.deepcopy(registry.delivery_windows[ref]['source'])
@@ -191,7 +191,7 @@ class BoundRecordReaderTests(context_fixture.RunContextTests):
         kwargs = dict(qa_run_id=source['qa_run_id'], user_id='owner', general_run_id='run')
         self.assertTrue(adapter.evidence.valid_subset(receipt, claim, **kwargs))
         self.assertIsNone(adapter.evidence.resolve_excerpt(receipt,
-            dict(source_ref=ref, excerpt=text.replace('\n', '')), **kwargs)[0])
+            dict(source_ref=ref, excerpt=text.replace('持', '持\n')), **kwargs)[0])
         delivery = DocumentDelivery(registry, ToolLoopBudget(SimpleNamespace()), [])
         coverage = BoundDocumentInput.__new__(BoundDocumentInput)
         coverage.delivery, coverage.context = delivery, self.context
@@ -210,7 +210,7 @@ class BoundRecordReaderTests(context_fixture.RunContextTests):
         self.assertTrue(coverage._location_delivered(locations[1]))
         report = dict(encounter_ref={k:self.context[k] for k in ('encounter_id','version_id')},
             facts=[dict(fact_id='f1', dimension='medication', assertion=text,
-                raw_fields=dict(dose='0.5mg', route='持\n续静脉泵注'), record_refs=[claim])], issues=[], gaps=[])
+                raw_fields=dict(dose='0.5mg', route='持续静脉泵注'), record_refs=[claim])], issues=[], gaps=[])
         restored = HostReceiptRegistry(request_id='replay', run_id='run', scope='skill_kb')
         restored.restore_delivery_windows(json.loads(json.dumps(registry.export_delivery_windows())))
         for host in (registry, restored):
@@ -239,7 +239,7 @@ class BoundRecordReaderTests(context_fixture.RunContextTests):
         self.reader.snapshot = copy.deepcopy(self.context)
         with patch.object(self.reader, 'selection', return_value=[(1,u['unit_id']) for u in units]+[(2,'2:blocks:0')]):
             items = self.reader.read({})['items']
-        self.assertEqual([i['text'] for i in items], ['甲\n乙', '列\n值', '丙\n丁', '戊', '另一页'])
+        self.assertEqual([i['text'] for i in items], ['甲乙', '列\n值', '丙丁', '戊', '另一页'])
         self.assertEqual(items[1]['source']['unit_id'], units[2]['unit_id'])
         self.assertNotIn('physical_spans', items[1]['source'])
         self.assertEqual(items[1]['table_rows'][1]['cells'], ['值'])
@@ -248,7 +248,7 @@ class BoundRecordReaderTests(context_fixture.RunContextTests):
 
     def test_more_than_eight_lines_fit_the_character_budget(self):
         units = self.native_lines([f'原文{i}' for i in range(20)])
-        text = '\n'.join(u['full_text'] for u in units)
+        text = ''.join(u['full_text'] for u in units)
         payload = self.reader.read(dict(page_no=1, max_chars=len(text)))
         self.assertTrue(payload['complete'])
         self.assertEqual(payload['delivered_chars'], len(text))
@@ -261,6 +261,28 @@ class BoundRecordReaderTests(context_fixture.RunContextTests):
         self.assertTrue(payload['complete'])
         self.assertEqual(len(payload['items']), 20)
         self.assertTrue(all('physical_spans' not in i['source'] for i in payload['items']))
+
+    def test_short_fields_use_full_page_bounds_in_selection_and_continuation(self):
+        units = self.native_lines(['全宽正文。', '项目名称', '氨基末端脑钠肽前体', '床号:16'])
+        for unit, right in zip(units[1:], (30, 50, 40)):
+            unit['coordinates']['bbox'][2] = right
+        selection = [(1, u['unit_id']) for u in units[1:3]]
+        with patch.object(self.reader, 'selection', return_value=selection):
+            items = self.reader.read({})['items']
+        self.assertEqual([i['text'] for i in items], ['项目名称', '氨基末端脑钠肽前体'])
+        first = self.reader.read(dict(page_no=1, max_chars=len(units[0]['full_text'])))
+        tail = self.reader.read(dict(continuation=first['continuation']))
+        self.assertEqual([i['text'] for i in tail['items']], [u['full_text'] for u in units[1:]])
+        self.assertTrue(all('physical_spans' not in i['source'] for i in tail['items']))
+
+    def test_missing_coordinates_on_either_line_keep_single_line_receipts(self):
+        for index in (0, 1):
+            with self.subTest(index=index):
+                units = self.native_lines(['未完', '继续。'])
+                units[index].pop('coordinates')
+                items = self.reader.read(dict(page_no=1))['items']
+                self.assertEqual([i['text'] for i in items], ['未完', '继续。'])
+                self.assertTrue(all('physical_spans' not in i['source'] for i in items))
 
     def test_unknown_documents_group_within_page_but_snapshot_units_are_not_joined(self):
         units = self.native_lines(['甲', '乙'])
@@ -283,18 +305,18 @@ class BoundRecordReaderTests(context_fixture.RunContextTests):
         self.assertTrue(all(i['source']['page_no'] is None for i in items))
         self.assertTrue(all(i['source']['locator'] == {'kind':'snapshot_detail'} for i in items))
 
-    def test_budget_counts_separators_and_continuation_keeps_physical_offsets(self):
+    def test_budget_counts_only_text_and_continuation_keeps_physical_offsets(self):
         self.native_lines(['abcd', 'efgh', 'ijkl'])
         first = self.reader.read(dict(page_no=1, max_chars=7))
-        self.assertEqual(first['items'][0]['text'], 'abcd\nef')
+        self.assertEqual(first['items'][0]['text'], 'abcdefg')
         self.assertEqual(first['delivered_chars'], 7)
         tail = self.reader.read(dict(continuation=first['continuation'], max_chars=7))
         self.assertTrue(tail['complete'])
-        self.assertEqual(tail['items'][0]['text'], 'gh\nijkl')
-        self.assertEqual(tail['items'][0]['source']['physical_spans'][0]['start'], 2)
+        self.assertEqual(tail['items'][0]['text'], 'hijkl')
+        self.assertEqual(tail['items'][0]['source']['physical_spans'][0]['start'], 3)
         first = self.reader.read(dict(page_no=1, max_chars=5))
-        self.assertEqual(first['items'][0]['text'], 'abcd')
-        self.assertEqual(self.reader.read(dict(continuation=first['continuation']))['items'][0]['text'], 'efgh\nijkl')
+        self.assertEqual(first['items'][0]['text'], 'abcde')
+        self.assertEqual(self.reader.read(dict(continuation=first['continuation']))['items'][0]['text'], 'fghijkl')
 
     def test_old_single_unit_receipt_keeps_offsets_and_verifies(self):
         self.native_lines(['旧单元原文'])

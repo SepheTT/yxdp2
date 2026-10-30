@@ -4,13 +4,16 @@ import type { ReactNode } from 'react';
 import type { AuthorResultView, ResultSource } from '@/lib/api';
 import { SourcePanel } from '@/components/result-view/AuthorResult';
 import { MarkdownRenderer } from '@/components/chat/MarkdownRenderer';
-import { calculationText, ratioTraceText, selectedScoreText, conditionText, conclusionRuleText, inputDependencies, inputValueText, ruleIndex, statusText, timeStandardText, operandText } from './presentation';
+import { calculationText, ratioTraceText, selectedScoreText, conditionText, conclusionRuleText, inputDependencies, inputValueText, ruleIndex, statusText, timeStandardText, operandText, resultScoreNodes, decisionApplicability, decisionWarnings } from './presentation';
 import type { DecisionResult, RuleNode, Operand } from './types';
 
 export function DecisionResultView({decision: d, view, objectLabel, children, onProblem, reviewDisabled}: {decision: DecisionResult; view?: AuthorResultView | null; objectLabel?: string; children?: ReactNode; onProblem?: (ruleId: string) => void; reviewDisabled?: boolean}) {
   const [selected, setSelected] = useState<string | null>(null);
   const [selectedSources,setSelectedSources]=useState<string[]>([]);
   const nodes = ruleIndex(d.rules);
+  const applicability = decisionApplicability(d);
+  const {warnings, summary} = decisionWarnings(d, applicability);
+  const dependencies = (node: RuleNode) => inputDependencies(node, d.rules, applicability.dependencies);
   const refs: Record<string, ResultSource> = {...view?.refs};
   Object.entries(d.source_catalog || {}).forEach(([key, values]) => values.forEach((s, i) => {refs[`${key}:${i}`] = {...s, quote:s.quote || s.excerpt};}));
   const sourceIds = (node: RuleNode): string[] => {
@@ -22,7 +25,7 @@ export function DecisionResultView({decision: d, view, objectLabel, children, on
       if (Array.isArray(item.sources)) item.sources.forEach(s => { if (s && typeof s.source_ref === 'string') (d.source_catalog[s.source_ref] || []).forEach((_, i) => found.add(`${s.source_ref}:${i}`)); });
       if (item.value && typeof item.value === 'object') Object.values(item.value).forEach(collect);
     }
-    inputDependencies(node, d.rules).forEach(id => collect(d.accepted_facts[id]));return [...found];
+    dependencies(node).forEach(id => collect(d.accepted_facts[id]));return [...found];
   };
   function defaultReason(id: string, status?: string) {
     const audit=d.input_audit?.find(a => a.input_id===id);
@@ -34,23 +37,25 @@ export function DecisionResultView({decision: d, view, objectLabel, children, on
   }
   function itemActions(n: RuleNode) {
     const ids=sourceIds(n);
-    return onProblem ? <div className="flex gap-3 pt-2"><button type="button" className="text-primary underline" onClick={()=>{setSelectedSources(ids);setSelected(ids[0] || `missing:${n.id}`);}}>查看原文</button><button type="button" className="text-primary underline" disabled={reviewDisabled} onClick={()=>onProblem(n.id)}>有问题</button></div> : sources(ids);
+    const openSource = () => {setSelectedSources(ids);setSelected(ids[0] || `missing:${n.id}`);};
+    return onProblem ? <div className="flex gap-3 pt-2"><button type="button" className="text-primary underline" onClick={openSource}>查看原文</button><button type="button" className="text-primary underline" disabled={reviewDisabled} onClick={()=>onProblem(n.id)}>有问题</button></div>
+      : ids.length ? sources(ids) : <button type="button" className="text-primary underline" onClick={openSource}>查看原文</button>;
   }
   const manual = d.conclusion.id === 'manual';
   const edit = view?.conclusion?.edit;
   const selectedRow = [...d.trace].reverse().find(t => t.step === 'selected' && (t.node_id === 'conclusion' || t.id === 'conclusion'));
   const conclusionRule = d.rules.conclusion.rows.find(r => r.id === selectedRow?.row_id);
-  const scores = d.rules.calculations.filter(n => n.unit === '分');
-  const displayedScores = scores.length ? scores : d.rules.calculations.filter(n => ['sum','select','ratio'].includes(n.op || ''));
+  const scoreNodes = resultScoreNodes(d.rules);
+  const displayedScores = scoreNodes.summary.filter(n => !applicability.inactive.has(n.id));
   const known = displayedScores.filter(n => d.calculations[n.id] != null && !Array.isArray(d.calculations[n.id]));
-  const totals = known.filter(n => n.op === 'sum');
+  const totals = known.filter(n => scoreNodes.totals.includes(n));
   const checkRows = d.rules.checks;
   const good = checkRows.filter(n => d.checks[n.id]?.hit === false && d.checks[n.id]?.unknown_count === 0);
   const attention = checkRows.filter(n => !good.includes(n));
-  const defaults = d.trace.filter(t => t.step === 'default');
+  const defaults = d.trace.filter(t => t.step === 'default' && applicability.active.has((t.id || '').split('.')[0]));
   const title = objectLabel || '本次对象';
   function checkCard(n: RuleNode) { const c=d.checks[n.id];return <article key={n.id} className="rounded border p-3"><h3 className="font-medium">{n.label} {c?.hit_count ? `· 已确认 ${c.hit_count} 次` : ''}{c?.unknown_count !== 0 || c?.hit == null ? ' · 待人工判断' : ''}</h3><p>{n.when ? conditionText(n.when, d.rules) : ''}</p>{c?.reasons?.length ? <p>{c.reasons.join('；')}</p> : null}{itemActions(n)}</article>; }
-  const times = d.rules.calculations.filter(n => n.op === 'elapsed');
+  const times = d.rules.calculations.filter(n => n.op === 'elapsed' && !applicability.inactive.has(n.id));
   function normalTime(n: RuleNode) {
     const related = checkRows.filter(c => JSON.stringify(c.when).includes(`"${n.id}"`));
     return related.length > 0 && related.every(c => good.includes(c));
@@ -73,20 +78,22 @@ export function DecisionResultView({decision: d, view, objectLabel, children, on
       <section className="rounded-xl border bg-secondary p-5" aria-label="本次评价结论"><p className="text-sm text-muted-foreground">{title} · 本次{d.rules.title}</p>
         {edit ? <><p>人工改判</p><h2 className="text-3xl font-semibold">{view?.conclusion?.value || '待人工判断'}</h2><p>{edit.reason}</p><p>系统计算原值：{manual ? '待人工判断' : d.conclusion.label}；原值和依据保留如下。</p></>
           : <h2 className="text-3xl font-semibold">{!d.completed ? '未完成' : manual ? '待人工判断' : d.conclusion.label}</h2>}
-        {!d.completed ? <p>本次运行未完成，已保存的计算仅供核对，尚未形成正式结论。</p> : manual ? <>{d.confirmed_summary && <p>已确认扣分 {d.confirmed_summary.confirmed_deductions} 分，暂得 {d.confirmed_summary.provisional_score} 分；{d.confirmed_summary.message}</p>}<p>{edit ? '系统当时已确认部分：' : '已确认部分：'}{known.length ? known.map(n => `${n.label} ${d.calculations[n.id]}${n.unit || ''}`).join('；') : '尚无可确认的分数'}</p><p>{edit ? '系统当时待核对：' : '还需核对：'}{d.conclusion.reasons?.join('；') || '有判断依据尚未核清'}</p></>
+        {!d.completed ? <p>本次运行未完成，已保存的计算仅供核对，尚未形成正式结论。</p> : manual ? <>{d.confirmed_summary && <p>已确认扣分 {d.confirmed_summary.confirmed_deductions} 分，暂得 {d.confirmed_summary.provisional_score} 分；{d.confirmed_summary.message}</p>}<p>{edit ? '系统当时已确认部分：' : '已确认部分：'}{known.length ? known.map(n => `${n.label} ${d.calculations[n.id]}${n.unit || ''}`).join('；') : '尚无可确认的分数'}</p><p>{edit ? '系统当时待核对：' : '还需核对：'}{summary.join('；') || '有判断依据尚未核清'}</p></>
           : <p>{edit ? '系统计算依据：' : ''}{(totals.length ? totals : known).slice(-2).map(n => `${n.label} ${d.calculations[n.id]}${n.unit || ''}`).join('；')}{conclusionRule ? `；${conclusionRuleText(conclusionRule, d.rules)}` : ''}</p>}
         {defaults.map((t, i) => <p key={i} className="mt-2 text-warning-fg">{nodes[t.id || '']?.label || '本项'}：{defaultReason(t.id || '', t.status)}（证据不足），按评分标准采用 {inputValueText(nodes[t.id || ''], t.result)}。{t.basis?.author_text || t.basis?.quote}</p>)}
       </section>
+      {warnings.length > 0 && <section aria-label="计算待人工原因" className="rounded border p-3"><h3>还需核对</h3><ul className="space-y-3">{warnings.map(({key,node,reasons,affected}) => <li key={key} data-warning-key={key}><p>{reasons.join('；')}</p><p className="text-sm text-muted-foreground">影响：{affected.map(n => n.label).join('、')}</p>{itemActions(node)}</li>)}</ul></section>}
       {checkRows.length ? <section aria-label="质控问题" className="space-y-2">{attention.map(checkCard)}<details className="rounded border p-3"><summary>已检查，未发现问题 {good.length} 项（可展开抽查）</summary>{good.map(checkCard)}{times.filter(normalTime).map(timeCard)}</details></section> : null}
-      {displayedScores.length > 0 && <table className="w-full text-left text-sm"><thead><tr><th>评分项</th><th>得分 / 满分</th><th>依据</th></tr></thead><tbody>{displayedScores.filter(n => !/扣/.test(n.label) || d.calculations[n.id] !== 0).map(n => {
+      {displayedScores.length > 0 && <table aria-label="各章小计与总分" className="w-full text-left text-sm"><thead><tr><th>评分项</th><th>得分 / 满分</th><th>依据</th></tr></thead><tbody>{displayedScores.filter(n => !/扣/.test(n.label) || d.calculations[n.id] !== 0).map(n => {
         const field = view?.fields.find(f => f.key === n.id || f.label === n.label);
         const full = n.max ?? (n.op === 'select' ? n.rows?.length && n.rows.every(r=>typeof r.value==='number') ? Math.max(...n.rows.map(r => r.value as number)) : null : n.init && n.terms?.every(t => (t.weight ?? 1) < 0) ? n.init : null);
-        return <tr key={n.id} className="border-t"><td className="py-3">{n.label}</td><td>{field?.edit ? <>{String(field.value)}（人工修改；系统原值 {String(d.calculations[n.id] ?? '待人工判断')}）</> : String(d.calculations[n.id] ?? '待人工判断')} / {full ?? '标准未设满分'}</td><td>{itemActions(n)}{inputDependencies(n,d.rules).filter(id=>nodes[id]?.type==='choice' && d.accepted_facts[id]?.status==='value').map(id=><p key={id}>{nodes[id].label}：{inputValueText(nodes[id],d.accepted_facts[id].value)}</p>)}{defaults.filter(t => inputDependencies(n, d.rules).includes(t.id || '')).map((t,i) => <p key={i}>{nodes[t.id || '']?.label}：{defaultReason(t.id || '', t.status)}，按评分标准采用 {inputValueText(nodes[t.id || ''], t.result)}</p>)}{n.basis && <p>{n.basis.quote || n.basis.author_text}</p>}</td></tr>;
+        return <tr key={n.id} className="border-t"><td className="py-3">{n.label}</td><td>{field?.edit ? <>{String(field.value)}（人工修改；系统原值 {String(d.calculations[n.id] ?? '待人工判断')}）</> : String(d.calculations[n.id] ?? '待人工判断')} / {full ?? '标准未设满分'}</td><td>{itemActions(n)}{dependencies(n).filter(id=>nodes[id]?.type==='choice' && d.accepted_facts[id]?.status==='value').map(id=><p key={id}>{nodes[id].label}：{inputValueText(nodes[id],d.accepted_facts[id].value)}</p>)}{defaults.filter(t => dependencies(n).includes(t.id || '')).map((t,i) => <p key={i}>{nodes[t.id || '']?.label}：{defaultReason(t.id || '', t.status)}，按评分标准采用 {inputValueText(nodes[t.id || ''], t.result)}</p>)}{n.basis && <p>{n.basis.quote || n.basis.author_text}</p>}</td></tr>;
       })}</tbody></table>}
       {activeTimes.map(timeCard)}
-      <details className="rounded border p-4"><summary>怎么算的</summary><p>根据本次已核对的内容，按评分规则逐步计算。</p><ol className="list-decimal pl-5">{d.rules.calculations.map(n => <li key={n.id}>{n.label}：{calculationText(n, d.rules)}；本次结果 {String(d.calculations[n.id] ?? '待人工判断')}{n.op === 'select' && d.trace.filter(t=>t.step==='selected' && (t.node_id===n.id || t.id===n.id)).map((t,i)=><p key={`select-${i}`}>{selectedScoreText(t,n,d.rules)}</p>)}{n.op === 'ratio' && d.trace.filter(t => t.step === 'ratio' && t.id === n.id).map((t,i) => <p key={i}>{ratioTraceText(t,n.unit)}</p>)}{d.calculation_details?.[n.id]?.reasons?.map((reason,i)=><p key={`reason-${i}`}>{reason}</p>)}</li>)}</ol></details>
+      <details className="rounded border p-4"><summary>计算明细</summary><p>根据本次已核对的内容，按评分规则逐步计算。</p><ol className="list-decimal pl-5">{d.rules.calculations.filter(n => !applicability.inactive.has(n.id)).map(n => <li key={n.id}>{n.label}：{calculationText(n, d.rules)}；本次结果 {String(d.calculations[n.id] ?? '待人工判断')}{n.op === 'select' && d.trace.filter(t=>t.step==='selected' && (t.node_id===n.id || t.id===n.id)).map((t,i)=><p key={`select-${i}`}>{selectedScoreText(t,n,d.rules)}</p>)}{n.op === 'ratio' && d.trace.filter(t => t.step === 'ratio' && t.id === n.id).map((t,i) => <p key={i}>{ratioTraceText(t,n.unit)}</p>)}{d.calculation_details?.[n.id]?.reasons?.map((reason,i)=><p key={`reason-${i}`}>{reason}</p>)}{itemActions(n)}</li>)}</ol></details>
+      {applicability.inactive.size > 0 && <details className="rounded border p-4" aria-label="本次不适用的评分项"><summary>不适用 {applicability.inactive.size} 项（可展开查看）</summary><ul>{d.rules.calculations.filter(n => applicability.inactive.has(n.id)).map(n => <li key={n.id}>{n.label}：不适用（本次未采用此分支）<p>{calculationText(n, d.rules)}</p>{itemActions(n)}</li>)}</ul></details>}
       <details className="rounded border p-4"><summary>补充评价说明（不参与评分）</summary>{view?.supplementary_sections?.length ? view.supplementary_sections.map(s => <section key={s.key}><h3>{s.title}</h3><MarkdownRenderer content={s.text} />{sources(s.sources)}</section>) : <><MarkdownRenderer content={d.supplementary_output || '无补充说明'} />{sources(Array.from(new Set(Array.from((d.supplementary_output || '').matchAll(/\[\[source:([^\]\s]+)\]\]/g)).flatMap(m => (d.source_catalog[m[1]] || []).map((_, i) => `${m[1]}:${i}`)))))}</>}</details>
       {children}
-    </div><aside className="min-w-0 flex-[1_1_320px] rounded border p-4" aria-label="出处">{onProblem && selected && <nav aria-label="本项原文">{sources(selectedSources)}</nav>}<SourcePanel id={selected} source={selected ? refs[selected] : undefined} refs={refs} /></aside>
+    </div><aside className="min-w-0 flex-[1_1_320px] rounded border p-4" aria-label="出处">{onProblem && selected && <nav aria-label="本项原文">{sources(selectedSources)}</nav>}{selected?.startsWith('missing:') ? <p>本项未提供可定位的原文出处。</p> : <SourcePanel id={selected} source={selected ? refs[selected] : undefined} refs={refs} />}</aside>
   </div>;
 }

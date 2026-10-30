@@ -38,6 +38,8 @@ export function workflowV2RunFields(config: SkillRunConfigV2 | null | undefined)
   const raw = Array.isArray(config?.input_schema?.fields) ? config?.input_schema?.fields ?? [] : [];
   const fields: WorkflowV2RunField[] = [];
   for (const item of raw) {
+    // Shared decision fields belong to each pinned child, not the workflow graph.
+    if (item.decision_input) continue;
     const key = String((item as Record<string, unknown>).key ?? "").trim();
     const type = String((item as Record<string, unknown>).type ?? "") as WorkflowV2FieldType;
     if (!key || !FIELD_TYPES.includes(type)) continue;

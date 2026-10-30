@@ -56,6 +56,11 @@ CAPABILITY = '''平台现在能做的（运行一个技能时）：
 REVIEW_INSTRUCTION = (
     '你是技能创建助手。作者写了一个需求，在把它做成技能之前，你要像一位认真、克制的同事那样把关：只指出确实会让结果出错或做不出来的事。'
     '宁可少提，不提没把握的；写得完整的需求通常不需要提问。依据 platform_capability 判断平台能做什么、不能做什么。'
+    '如果有 rule_package_summary，它是当前草稿已上传的 decision/v1 规则包摘要，与 author_text 一起审阅。'
+    '其中的结论选项、章节与条目、使用者填写项及资料来源已由规则包定义，不要再询问推荐建议如何分级、按哪些维度评分、这些已定义的评价信息从哪来。'
+    'source=user_field 的项由使用者运行时填写，source=material 的项从本次材料中核对；不能把使用者已填写的费用等信息改成只从指南检索。'
+    '规则包随技能版本保存，计算、阈值及结论匹配由程序执行；不要建议作者每次上传规则包，也不要把已定义的计算再建议交给模型或沙箱。'
+    '只问摘要与原文都未覆盖、且确实阻断任务的缺口；原文与规则包存在真实冲突时明确指出。没有摘要时照常审阅原文。'
     '按下面顺序做：'
     '1. job：每次运行处理什么对象，一句话说要做什么。'
     '2. split：需求里是几件在不同时间运行或给不同人用的事（如入院一次、每天一次、出院一次；或专业评估、床边速查、家属宣教几种模式），needed=true 并列出拆法；一件事分几步不算。'
@@ -286,6 +291,25 @@ def library_facts(conn, text, *, user_id, is_admin) -> list[dict]:
     return facts
 
 
+def rule_package_summary(form):
+    """Names and input provenance from the actual package, not inferred from prose."""
+    if form.decision is None:
+        return None
+    rules = form.decision.model_dump(exclude_none=True)
+    chapters = {}
+    for key in ('inputs', 'calculations', 'checks', 'manual'):
+        for node in rules[key]:
+            group = node.get('group') or ('需要核对的资料' if key == 'inputs' else
+                '哪些情况需要人工判断' if key == 'manual' else '评分办法')
+            chapters.setdefault(group, []).append(dict(id=node['id'], label=node['label'], kind=key,
+                **({'items': [dict(id=i['id'], label=i['label']) for i in node['items']]} if node.get('items') else {})))
+    inputs = [{k: n[k] for k in ('id', 'label', 'group', 'source', 'binding', 'instruction', 'options') if k in n}
+              for n in rules['inputs']]
+    return dict(title=rules['title'], conclusion={k: rules['conclusion'][k] for k in ('label', 'options')},
+        chapters=[dict(label=group, items=items) for group, items in chapters.items()],
+        inputs=inputs, user_fields=[n for n in inputs if n['source'] == 'user_field'])
+
+
 def review_requirement(conn, form, *, user_id, is_admin, llm_client=None) -> dict:
     """One whole-text review of the current form; a model failure returns status=failed, never blocks."""
     text = assemble_body(form)
@@ -294,6 +318,9 @@ def review_requirement(conn, form, *, user_id, is_admin, llm_client=None) -> dic
     logger.info('requirement_review_library_lookup ms=%d documents=%d', (time.monotonic() - started) * 1000, len(library))
     context = dict(object_type='skill_requirement_review', author_text=text, platform_capability=CAPABILITY,
                    library_documents=library, instruction=REVIEW_INSTRUCTION)
+    summary = rule_package_summary(form)
+    if summary is not None:
+        context['rule_package_summary'] = summary
     out, error = _call(conn, RequirementReviewOutput, context, user_id=user_id, purpose='requirement_review',
                        llm_client=llm_client)
     elapsed = round(time.monotonic() - started, 1)
@@ -301,6 +328,9 @@ def review_requirement(conn, form, *, user_id, is_admin, llm_client=None) -> dic
         reason = 'output_invalid' if isinstance(error, ValidationError) else 'model_failed'
         return dict(status='failed', reason=reason, elapsed_s=elapsed)
     out = _filtered(out, form)
+    if summary is not None:
+        out['written']['结论选项'] = dict(status='写了', verified=True,
+            quote='、'.join(o['label'] for o in summary['conclusion']['options']))
     out['documents'] = match_documents(conn, out.get('documents') or [], user_id=user_id, is_admin=is_admin,
                                        selected_file_ids=form.basis_file_ids)
     # Whether a named document is uploaded is the library lookup's answer, not the model's guess.

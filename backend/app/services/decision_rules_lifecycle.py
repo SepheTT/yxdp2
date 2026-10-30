@@ -87,6 +87,9 @@ def require_confirmed(form):
 
 def compile_rules(form, spec):
     require_confirmed(form)
+    from app.services.decision_input_fields import merge_schema
+    if form.decision or any(f.get('decision_input') for f in (spec.get('input_schema') or {}).get('fields', [])):
+        spec['input_schema'] = merge_schema(spec.get('input_schema'), data(form.decision) if form.decision else None)
     if not form.decision:
         spec.get('output_schema', {}).pop('decision_rules', None)
         spec['bundle_files'] = [f for f in spec.get('bundle_files', []) if f['path'] != RULE_PATH]
@@ -153,7 +156,7 @@ def verify_file(version, payload):
     return data(obj)
 
 
-def with_rule_declaration(version_declarations, output_schema):
+def with_rule_declaration(version_declarations, output_schema, input_schema=None):
     """Preserved-runtime edits change only the rule pointer, keeping other settings."""
     from copy import deepcopy
     result = deepcopy(version_declarations)
@@ -165,6 +168,8 @@ def with_rule_declaration(version_declarations, output_schema):
     result.setdefault('skill_config', {}).pop('decision_rules', None)
     if new is not None:
         result['output_schema']['decision_rules'] = deepcopy(new)
+    if input_schema is not None:
+        result['input_schema'] = deepcopy(input_schema)
     declaration(result)
     return result
 
@@ -181,6 +186,14 @@ def read_bundle_rules(version):
         if path.is_file():
             payload = path.read_bytes()
     return verify_file(version, payload)
+
+
+def compile_input_schema(version, schema):
+    """Version creation/import also compiles user fields from the verified rule file."""
+    if declaration(version) is None:
+        return schema
+    from app.services.decision_input_fields import merge_schema
+    return merge_schema(schema, read_bundle_rules(version))
 
 
 def read_version_rules(conn, *, skill_id, version_id):

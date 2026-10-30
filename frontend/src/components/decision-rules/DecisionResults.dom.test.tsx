@@ -13,6 +13,9 @@ const b = require('../../../../backend/tests/fixtures/decision_rules/b_record_qu
 const calls: unknown[][]=[];
 let reviewed=false;
 let failReview=false;
+let batchDecision: DecisionResult | null=null;
+const walkthrough = require('./__fixtures__/decision-result-walkthrough.json');
+const realDecision = () => structuredClone(walkthrough.decision) as DecisionResult;
 const actual=require('@/lib/api');const id=require.resolve('@/lib/api');
 require.cache[id]={id,filename:id,loaded:true,exports:{...actual,
   getResultViewItems:async (_:string,q: {display?:string;problem?:string})=>{calls.push(['list',q]);return batch(q);},
@@ -29,18 +32,19 @@ function decision(rules=a):DecisionResult {
   return {schema_version:'decision_result/v1',rules,completed:true,conclusion:{id:'weak',label:'弱推荐',reasons:[]},calculations:{efficacy_score:20,economy_score:2,total:62},checks:{},trace:[{step:'selected',node_id:'conclusion',row_id:'a_weak',result:'weak'},{step:'default',id:'economy',status:'absent',result:'low',basis:{author_text:'缺资料按最低档计分'}}],source_catalog:{doc:[{document_name:'说明书',page_no:6,excerpt:'合成临床试验原文'}]},accepted_facts:{efficacy:{status:'value',value:'high',sources:[{source_ref:'doc'}]}},supplementary_output:'## 后续建议\n补充内容不参与评分'};
 }
 function batch(q: {display?:string;problem?:string}={}) {
-  const d=decision(b);d.conclusion={id:'a',label:'甲级',reasons:[]};d.checks={copy_check:{hit:true,hit_count:2,unknown_count:0}};
-  const rows=[{item_index:0,label:'住院号 0418',display:'甲级',state:'done',child_run_id:'child',decision:d,reviewed,reasons:[],view:null}, {item_index:1,label:'住院号 0533',display:'待人工判断',state:'manual_required',child_run_id:'manual',decision:{...d,conclusion:{id:'manual',label:'待人工判断',reasons:['查房时间两处记录不一致']}},reviewed:false,reasons:['查房时间两处记录不一致'],view:null},{item_index:2,label:'住院号 0611',display:'未完成',state:'not_checked',child_run_id:null,reviewed:false,reasons:['运行未完成'],view:null}];
+  const d=batchDecision ? structuredClone(batchDecision) : decision(b);
+  if(!batchDecision){d.conclusion={id:'a',label:'甲级',reasons:[]};d.checks={copy_check:{hit:true,hit_count:2,unknown_count:0}};}
+  const rows=[{item_index:0,label:'住院号 0418',display:'甲级',state:'done',child_run_id:'child',decision:d,reviewed,reasons:batchDecision ? d.conclusion.reasons : [],view:null}, {item_index:1,label:'住院号 0533',display:'待人工判断',state:'manual_required',child_run_id:'manual',decision:{...d,conclusion:{id:'manual',label:'待人工判断',reasons:['查房时间两处记录不一致']}},reviewed:false,reasons:['查房时间两处记录不一致'],view:null},{item_index:2,label:'住院号 0611',display:'未完成',state:'not_checked',child_run_id:null,reviewed:false,reasons:['运行未完成'],view:null}];
   const picked=rows.filter(r=>(!q.display || r.display===q.display)&&(!q.problem || r.item_index===0));
   return {run_id:'batch',rows:picked,total:3,filtered:picked.length,offset:0,counts:{甲级:1,待人工判断:1,未完成:1},shape:null,unfinished:false,decision_projection:{total:3,completed:2,manual:1,unfinished:1,conclusions:{a:{label:'甲级',count:1}},checks:{copy_check:{label:'复制雷同',records:1,occurrences:2,unknown_records:0}}}};
 }
-afterEach(()=>{cleanup();calls.length=0;reviewed=false;failReview=false;});
+afterEach(()=>{cleanup();calls.length=0;reviewed=false;failReview=false;batchDecision=null;});
 test('certain result, concrete reason, missing-data notice and clickable source panel',()=>{
   render(<DecisionResultView decision={decision()} objectLabel="托莱西单抗"/>);
   assert.ok(screen.getByRole('heading',{name:'弱推荐'}));assert.match(screen.getByLabelText('本次评价结论').textContent,/总分 62分/);
   assert.match(screen.getByLabelText('本次评价结论').textContent,/本次未找到依据.*按评分标准/);
   fireEvent.click(screen.getAllByRole('button',{name:'说明书 第6页'})[0]);assert.ok(within(screen.getByRole('complementary',{name:'出处'})).getByText('合成临床试验原文'));
-  assert.equal((screen.getByText('怎么算的').closest('details') as HTMLDetailsElement).open,false);
+  assert.equal((screen.getByText('计算明细').closest('details') as HTMLDetailsElement).open,false);
   assert.equal((screen.getByText('补充评价说明（不参与评分）').closest('details') as HTMLDetailsElement).open,false);
 });
 test('manual result never wears a definite grade; confirmed part and missing item stay visible',()=>{
@@ -108,11 +112,11 @@ test('ratio scores show saved actual operands, clipping and both cited inputs',(
   d.source_catalog={low:[{document_name:'最低费用原文',excerpt:'同周期费用200元'}],drug:[{document_name:'评价费用原文',excerpt:'同周期费用100元'}]};
   render(<DecisionResultView decision={d}/>);
   assert.ok(screen.getByText('3 / 3'));
-  const how=screen.getByText('怎么算的').closest('details');fireEvent.click(how.querySelector('summary'));
+  const how=screen.getByText('计算明细').closest('details');fireEvent.click(how.querySelector('summary'));
   assert.match(how.textContent,/最低治疗费用 ÷ 评价药品治疗费用 × 3，最高 3 分/);
   assert.match(how.textContent,/本次代入：200 ÷ 100 × 3；计算值 6；截取后 3；最终 3 分/);
-  fireEvent.click(screen.getByRole('button',{name:'最低费用原文'}));assert.ok(within(screen.getByRole('complementary',{name:'出处'})).getByText('同周期费用200元'));
-  fireEvent.click(screen.getByRole('button',{name:'评价费用原文'}));assert.ok(within(screen.getByRole('complementary',{name:'出处'})).getByText('同周期费用100元'));
+  fireEvent.click(within(screen.getByRole('table',{name:'各章小计与总分'})).getByRole('button',{name:'最低费用原文'}));assert.ok(within(screen.getByRole('complementary',{name:'出处'})).getByText('同周期费用200元'));
+  fireEvent.click(within(screen.getByRole('table',{name:'各章小计与总分'})).getByRole('button',{name:'评价费用原文'}));assert.ok(within(screen.getByRole('complementary',{name:'出处'})).getByText('同周期费用100元'));
 });
 test('ratio unknown reasons appear in how-it-was-calculated without a fabricated score',()=>{
   const r=require('../../../../backend/tests/fixtures/decision_rules/economy_ratio.json') as DecisionRules;
@@ -121,7 +125,7 @@ test('ratio unknown reasons appear in how-it-was-calculated without a fabricated
   d.trace=[{step:'ratio',id:'economy_score',numerator:100,denominator:0,scale:3,raw_result:null,clipped_result:null,result:null,reasons:['经济性得分：分母为 0']}];
   render(<DecisionResultView decision={d}/>);
   assert.ok(screen.getByText('待人工判断 / 3'));
-  const how=screen.getByText('怎么算的').closest('details');assert.match(how.textContent,/100 ÷ 0 × 3.*最终 待人工判断 分.*分母为 0/);
+  const how=screen.getByText('计算明细').closest('details');assert.match(how.textContent,/100 ÷ 0 × 3.*最终 待人工判断 分.*分母为 0/);
 });
 
 
@@ -130,10 +134,104 @@ test('how-it-was-calculated shows the saved selected branch and score including 
   const d=decision(r);d.calculations={route_score:4,total:11};
   d.trace=[{step:'selected',node_id:'route_score',id:'route_score',row_id:'iv_row',selected_ref:'iv_score',result:4,reasons:[]}];
   const mounted=render(<DecisionResultView decision={d}/>);
-  const how=screen.getByText('怎么算的').closest('details');
+  const how=screen.getByText('计算明细').closest('details');
   assert.match(how.textContent,/本次：使用途径为静脉时，取 药剂学与使用方法\(静脉\)得分；取到 4 分/);
   assert.doesNotMatch(how.textContent,/\[object Object\]|NaN/);
   mounted.unmount();d.calculations={route_score:null,total:null};d.trace[0]={...d.trace[0],result:null,reasons:['静脉组资料不足']};
   render(<DecisionResultView decision={d}/>);
-  assert.match(screen.getByText('怎么算的').closest('details').textContent,/取到 待人工判断 分；静脉组资料不足/);
+  assert.match(screen.getByText('计算明细').closest('details').textContent,/取到 待人工判断 分；静脉组资料不足/);
+});
+
+
+test('only structural summaries stay expanded; intermediate reasons and sources remain accessible',()=>{
+  const r=structuredClone(a);
+  r.calculations=[
+    {id:'raw',label:'费用原式',op:'ratio',numerator:{ref:'efficacy'},denominator:{literal:1},group:'费用章'},
+    {id:'effective',label:'有效比例',op:'select',rows:[{id:'take',label:'采用',value:{ref:'raw'}}],group:'费用章'},
+    {id:'subtotal',label:'费用章小计',op:'sum',terms:[{ref:'effective'}],group:'费用章'},
+    {id:'bounded',label:'有标称满分的项目',op:'select',rows:[],max:5},
+    {id:'total',label:'总分',op:'sum',terms:[{ref:'subtotal'}]},
+  ];
+  const d=decision(r);d.calculations={raw:null,effective:null,subtotal:null,bounded:3,total:null};
+  d.conclusion={id:'manual',label:'待人工判断',reasons:['费用需核对']};
+  d.calculation_details={raw:{status:'unknown',reasons:['费用原文存在冲突']}};
+  render(<DecisionResultView decision={d}/>);
+  const table=screen.getByRole('table',{name:'各章小计与总分'});
+  assert.ok(within(table).getByText('费用章小计'));assert.ok(within(table).getByText('总分'));
+  assert.ok(within(table).getByText('有标称满分的项目'));
+  assert.equal(within(table).queryByText('费用原式'),null);assert.equal(within(table).queryByText('有效比例'),null);
+  const details=screen.getByText('计算明细').closest('details');assert.equal(details.open,false);
+  assert.match(details.textContent,/费用原式.*有效比例/);
+  const warning=screen.getByRole('region',{name:'计算待人工原因'});
+  assert.match(warning.textContent,/费用原文存在冲突/);assert.equal(warning.closest('details'),null);
+  fireEvent.click(within(warning).getByRole('button',{name:'说明书 第6页'}));
+  assert.ok(within(screen.getByRole('complementary',{name:'出处'})).getByText('合成临床试验原文'));
+  fireEvent.click(details.querySelector('summary'));assert.equal(details.open,true);
+});
+
+test('batch detail uses the same collapsed calculation view',async()=>{
+  await act(async()=>render(<DecisionBatchResults runId="batch"/>));
+  await act(async()=>fireEvent.click(screen.getByRole('button',{name:'住院号 0418'})));
+  assert.equal(screen.getByText('计算明细').closest('details').open,false);
+});
+
+function assertWalkthroughResult() {
+  const warning=screen.getByRole('region',{name:'计算待人工原因'});
+  assert.equal(within(warning).getAllByRole('listitem').length,26);
+  assert.equal(warning.querySelectorAll('[data-warning-key^="fact:"]').length,23);
+  const packaging=warning.querySelector('[data-warning-key="fact:packaging:"]')!;
+  assert.match(packaging.textContent!,/规格与包装.*影响：非静脉药剂学与使用方法小计、静脉\/非静脉使用方法二选一、药学特性小计、表内暂算总分/);
+  const top=screen.getByLabelText('本次评价结论').textContent!;
+  assert.equal(top.split('规格与包装对临床应用及剂量调整的适宜情况：资料还没查完').length-1,1);
+  assert.equal(top.split('同通用名比较范围内最低治疗费用：资料还没查完').length-1,1);
+  assert.match(top,/是否有有效黑框警告/);
+  assert.doesNotMatch(warning.textContent!,/中成药注册审评|静脉注射剂型|特殊输液器|避光输注/);
+  assert.doesNotMatch(top,/中成药注册审评|静脉注射剂型|特殊输液器|避光输注/);
+  const inactive=screen.getByLabelText('本次不适用的评分项') as HTMLDetailsElement;
+  assert.equal(inactive.open,false);assert.equal(inactive.querySelectorAll('li').length,4);
+  assert.match(inactive.textContent!,/中成药三结合证据小计：不适用/);
+  assert.match(inactive.textContent!,/静脉药剂学与使用方法小计：不适用/);
+  assert.doesNotMatch(inactive.textContent!,/待人工判断|原文看不清/);
+  const table=screen.getByRole('table',{name:'各章小计与总分'});
+  assert.equal(within(table).queryByText('中成药三结合证据小计'),null);
+  assert.equal(within(table).queryByText('静脉药剂学与使用方法小计'),null);
+  return warning;
+}
+
+test('real walkthrough groups missing facts, keeps their source, and collapses only unselected branches',()=>{
+  render(<DecisionResultView decision={realDecision()}/>);
+  const warning=assertWalkthroughResult();
+  const pregnancy=warning.querySelector('[data-warning-key="fact:pregnancy:"]')!;
+  fireEvent.click(within(pregnancy).getAllByRole('button')[0]);
+  assert.match(screen.getByRole('complementary',{name:'出处'}).textContent!,/脱敏原文/);
+  const missing=warning.querySelector('[data-warning-key="fact:same_min_cost:"]')!;
+  fireEvent.click(within(missing).getByRole('button',{name:'查看原文'}));
+  assert.match(screen.getByRole('complementary',{name:'出处'}).textContent!,/本项未提供可定位的原文出处/);
+  const inactive=screen.getByLabelText('本次不适用的评分项') as HTMLDetailsElement;
+  fireEvent.click(inactive.querySelector('summary')!);assert.equal(inactive.open,true);
+});
+
+test('real walkthrough batch detail uses the same deduplication and applicability rules',async()=>{
+  batchDecision=realDecision();
+  await act(async()=>render(<DecisionBatchResults runId="batch"/>));
+  const row=screen.getByRole('button',{name:'住院号 0418'}).closest('tr')!;
+  assert.equal(row.textContent!.split('同通用名比较范围内最低治疗费用：资料还没查完').length-1,1);
+  assert.doesNotMatch(row.textContent!,/中成药注册审评|静脉注射剂型|特殊输液器|避光输注/);
+  await act(async()=>fireEvent.click(screen.getByRole('button',{name:'住院号 0418'})));
+  assertWalkthroughResult();
+});
+
+test('uncertain selection keeps branch facts requiring manual review; fact actions target the fact once',()=>{
+  const d=realDecision();d.trace=d.trace.filter(t=>t.step!=='selected');
+  d.accepted_facts.route={status:'incomplete'};d.accepted_facts.drug_class={status:'incomplete'};
+  const problems:string[]=[];
+  render(<DecisionResultView decision={d} onProblem={(id:string)=>problems.push(id)}/>);
+  assert.equal(screen.queryByLabelText('本次不适用的评分项'),null);
+  const warning=screen.getByRole('region',{name:'计算待人工原因'});
+  assert.equal(warning.querySelectorAll('[data-warning-key="fact:tcm_trial:"]').length,1);
+  assert.equal(warning.querySelectorAll('[data-warning-key="fact:iv_form:"]').length,1);
+  const pregnancy=warning.querySelector('[data-warning-key="fact:pregnancy:"]')!;
+  fireEvent.click(within(pregnancy).getByRole('button',{name:'查看原文'}));
+  assert.match(screen.getByRole('complementary',{name:'出处'}).textContent!,/脱敏原文/);
+  fireEvent.click(within(pregnancy).getByRole('button',{name:'有问题'}));assert.deepEqual(problems,['pregnancy']);
 });

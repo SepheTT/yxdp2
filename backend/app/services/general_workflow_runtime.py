@@ -503,6 +503,7 @@ def execute_general_workflow(
                     skill_id=str(frozen["skill_id"]),
                     version=dict(child_version),
                     input_text=child_input,
+                    general_input=mapping,
                     user_id=user_id,
                     is_admin=is_admin,
                     safe_mode=safe_mode,

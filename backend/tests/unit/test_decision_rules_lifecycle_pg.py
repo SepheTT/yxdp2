@@ -45,6 +45,28 @@ class DecisionLifecyclePGTests(unittest.TestCase):
             return forms.confirm_decision(conn, form_draft_id=draft['form_draft_id'], user_id=self.user,
                 expected_revision=draft['revision'], rules_hash=draft['decision_hash'])
 
+    def test_user_fields_compiled_to_saved_version_and_text_run_inputs_persist(self):
+        from app.services import general_task_service as tasks
+        from app.services.decision_runtime_service import DecisionSession
+        rule = lifecycle.data(self.fixture())
+        rule['inputs'][-1].update(source='user_field', binding='request.purpose', evidence='user_value')
+        draft = self.confirm(self.save(self.create(), decision=Decision.model_validate(rule)))
+        result = self.generate(draft, self.prepare(draft))
+        version = self.row(result)
+        field = next(f for f in json.loads(version['input_schema_json'])['fields'] if f.get('decision_input'))
+        self.assertEqual(field['key'], 'request.purpose')
+        values = {field['key']: 'introduce', 'input': '合成实际材料'}
+        with self.connection() as conn:
+            conn.execute("UPDATE skills SET status='published' WHERE skill_id=%s", (result['skill_id'],))
+            with patch.object(tasks, '_assert_skill_active_published'), patch.object(tasks, 'resolve_runtime_policy', return_value=dict(can_run=True, version=version)):
+                run = tasks._create_general_task_internal(conn, dict(skill_id=result['skill_id'], general_input=values),
+                    user_id=self.user, is_admin=True, skill_version_id=result['version_id'], defer_execution=True)
+            saved = conn.execute('SELECT inputs_json FROM general_runs WHERE run_id=%s', (run['run_id'],)).fetchone()
+        inputs = json.loads(saved['inputs_json'])
+        self.assertEqual(inputs['general_input'], values)
+        session = DecisionSession(version, run_id=run['run_id'], run_inputs=inputs)
+        self.assertEqual(session._binding(session.rules['inputs'][-1])['value'], 'introduce')
+
     def test_70d43910_drug_structure_draft_confirm_compile_snapshot_readback(self):
         draft = self.save(self.create(), questions=[DecisionQuestion(id='q-source',rule_id='efficacy',question='标准来源？',
             quote='按给定评分标准',status='answered',answer='PR1合成验收标准')])

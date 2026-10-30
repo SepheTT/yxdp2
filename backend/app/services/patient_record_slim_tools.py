@@ -3,7 +3,7 @@ from fastapi import HTTPException
 from app.services import patient_record_tools as old, patient_record_qa_evidence as evidence
 from app.services import patient_record_search as search
 from app.services.patient_record_fact_schema import SCHEMAS
-from app.services.patient_record_line_groups import TextWindow, group_native_lines, joined_fragment
+from app.services.patient_record_line_groups import TextWindow, group_native_lines, joined_fragment, native_page_bounds
 from app.services.patient_record_output_budget import paginate, size, BUDGETS, ENVELOPE_RESERVE
 
 COMPACT_FIELDS = dict(
@@ -250,6 +250,7 @@ def read_original(conn, ctx, version, run, args, call_id):
     if content['page']['status'] not in old.processing.SUCCESS:
         raise HTTPException(409, 'PATIENT_RECORD_PAGE_UNAVAILABLE')
     units = content['units']
+    page_bounds = native_page_bounds(units)
     ids = [u['unit_id'] for u in units]
     directory = ctx.get('directory') or {}
     owners = {u: d['document_id'] for d in directory.get('items', []) for u in d['unit_ids']} \
@@ -266,7 +267,7 @@ def read_original(conn, ctx, version, run, args, call_id):
             # A single-line locator extends forward only to finish its wrapped
             # sentence, within the same 2400-character item limit as page reads.
             candidates = [TextWindow(page, u, search.physical_text(u, rep), rep, 0,
-                len(search.physical_text(u, rep)), owners.get(u['unit_id']), positions[u['unit_id']])
+                len(search.physical_text(u, rep)), owners.get(u['unit_id']), positions[u['unit_id']], page_bounds=page_bounds)
                 for u in units[a:]]
             b = group_native_lines(candidates, max_chars=2400)[0][-1].position
         units = units[a:b + 1]
@@ -318,7 +319,7 @@ def read_original(conn, ctx, version, run, args, call_id):
     # Group before pagination: one wrapped sentence is one item and receipt.
     # Keep single-unit plans byte-for-byte, including their existing size splits.
     windows = [TextWindow(page, unit, text, representation, lo, end,
-        owners.get(unit['unit_id']), positions[unit['unit_id']])
+        owners.get(unit['unit_id']), positions[unit['unit_id']], page_bounds=page_bounds)
         for _, unit, text, lo, end, representation, _ in plans]
     original_plans = {id(w): p for w, p in zip(windows, plans)}
     groups = [[w] for w in windows] if args.match_context else group_native_lines(windows, max_chars=2400)

@@ -22,7 +22,8 @@ class SlimLineGroupsTests(CatalogFixture):
 
     def lines(self, texts):
         units = [dict(unit_id=f'1:blocks:{i}', unit_type='paragraph', page_no=1, order_index=i,
-            full_text=t, source=dict(method='text_layer', collection='blocks')) for i,t in enumerate(texts)]
+            full_text=t, coordinates=dict(bbox=[42, i*17, 552, i*17+12]),
+            source=dict(method='text_layer', collection='blocks')) for i,t in enumerate(texts)]
         self.page['units'] = units
         self.ctx['directory'] = dict(document_structure=dict(status='complete'),
             items=[dict(document_id='doc', unit_ids=[u['unit_id'] for u in units])])
@@ -39,18 +40,18 @@ class SlimLineGroupsTests(CatalogFixture):
         payload = self.call(page_no=1)
         self.assertEqual(len(payload['items']), 2)
         item = payload['items'][0]; source = item['source']; text = item['text']
-        self.assertEqual(text, '\n'.join(u['full_text'] for u in units[:2]))
+        self.assertEqual(text, ''.join(u['full_text'] for u in units[:2]))
         self.assertEqual(source['representation'], 'sourceqa_fragment')
         self.assertTrue(source['unit_id'].startswith('record-fragment:'))
         self.assertEqual([s['unit_id'] for s in source['physical_spans']], [u['unit_id'] for u in units[:2]])
         self.assertTrue(evidence.validate_citation(None, self.ctx, dict(source_ref=source['source_ref'], excerpt=text)))
-        self.assertFalse(evidence.validate_citation(None, self.ctx, dict(source_ref=source['source_ref'], excerpt=text.replace('\n',''))))
+        self.assertFalse(evidence.validate_citation(None, self.ctx, dict(source_ref=source['source_ref'], excerpt=text.replace('持','持\n'))))
         delivery = DeliverySet(self.ctx)
         self.assertFalse(delivery.allows(source['source_ref'], 0, len(text)))
         delivery.receive('patient_record_read_original', payload)
         self.assertTrue(delivery.allows(source['source_ref'], 0, len(text)))
         report = dict(encounter_ref=dict(encounter_id='e', version_id='v'), facts=[dict(fact_id='f1',
-            dimension='medication', assertion=text, raw_fields=dict(dose='0.5mg', route='持\n续静脉泵注'),
+            dimension='medication', assertion=text, raw_fields=dict(dose='0.5mg', route='持续静脉泵注'),
             record_refs=[dict(source_ref=source['source_ref'], excerpt=text)])], issues=[], gaps=[])
         with patch.object(gate.contexts,'start_run_context',return_value=(self.ctx,{},{})):
             result = gate.validate_report(None, 'run', report, model_delivery=delivery)
@@ -59,6 +60,24 @@ class SlimLineGroupsTests(CatalogFixture):
         self.assertEqual(fact['record_evidence_status'], 'verified')
         self.assertEqual(fact['record_refs'][0]['physical_spans'], source['physical_spans'])
         self.assertIn(text, result['output'])
+
+    def test_stored_newline_fragment_still_verifies_only_its_literal_quote_unchanged(self):
+        units = self.lines(['左耻骨病', '损切除术'])
+        payload = self.call(page_no=1)
+        ref = payload['items'][0]['source']['source_ref']
+        stored = self.receipts[ref]
+        # Model a receipt persisted before separator-free wrapping.
+        stored['excerpt'] = '\n'.join(u['full_text'] for u in units)
+        stored['end'] = len(stored['excerpt'])
+        stored['content_hash'] = evidence.digest(stored['excerpt'])
+        stored['physical_spans'][1]['chunk_start'] += 1
+        stored['physical_spans'][1]['chunk_end'] += 1
+        before = copy.deepcopy(stored)
+        self.assertTrue(evidence.validate_citation(None, self.ctx,
+            dict(source_ref=ref, excerpt='左耻骨病\n损切除术')))
+        self.assertFalse(evidence.validate_citation(None, self.ctx,
+            dict(source_ref=ref, excerpt='左耻骨病损切除术')))
+        self.assertEqual(stored, before)
 
     def test_sentence_ends_and_closing_quotes_stop_groups(self):
         for ending in ('。','！','？','；',';','!','?', '：', ':', '。”', '！）', ';\"'):
@@ -70,6 +89,26 @@ class SlimLineGroupsTests(CatalogFixture):
         self.lines(['未结束，', '继续。'])
         self.assertEqual(len(self.call(page_no=1)['items']), 1)
 
+    def test_short_fields_use_full_page_bounds_even_for_unit_or_range_reads(self):
+        units = self.lines(['全宽正文。', '项目名称', '氨基末端脑钠肽前体', '床号:16'])
+        for unit, right in zip(units[1:], (74, 127, 232)):
+            unit['coordinates']['bbox'][2] = right
+        for args in (dict(page_no=1), dict(page_no=1, unit_id=units[1]['unit_id']),
+                     dict(page_no=1, start_unit_id=units[1]['unit_id'], end_unit_id=units[2]['unit_id'])):
+            with self.subTest(args=args):
+                items = self.call(**args)['items']
+                self.assertTrue(all('physical_spans' not in i['source'] for i in items))
+                self.assertTrue(all('\n' not in i['text'] for i in items))
+
+    def test_missing_coordinates_on_either_line_keep_single_line_receipts(self):
+        for index in (0, 1):
+            with self.subTest(index=index):
+                units = self.lines(['未完', '继续。'])
+                units[index].pop('coordinates')
+                items = self.call(page_no=1)['items']
+                self.assertEqual([i['text'] for i in items], ['未完', '继续。'])
+                self.assertTrue(all('physical_spans' not in i['source'] for i in items))
+
     def test_page_table_document_ocr_and_gaps_are_boundaries(self):
         units = self.lines(['甲', '乙', '表格', '丙', '丁', '戊', '己'])
         units[2].update(unit_type='table', full_text='', table_ref=dict(raw_structure=dict(rows=[['列'], ['值']])))
@@ -77,7 +116,7 @@ class SlimLineGroupsTests(CatalogFixture):
         self.ctx['directory']['items'] = [dict(document_id='a',unit_ids=[u['unit_id'] for u in units[:4]]),
             dict(document_id='b',unit_ids=[u['unit_id'] for u in units[4:]])]
         items = self.call(page_no=1)['items']
-        self.assertEqual([i['text'] for i in items], ['甲\n乙', '列\n值', '丙', '丁', '戊', '己'])
+        self.assertEqual([i['text'] for i in items], ['甲乙', '列\n值', '丙', '丁', '戊', '己'])
         self.assertEqual(items[1]['source']['representation'], 'table_text')
         self.assertEqual(items[4]['source']['recognition'], 'ocr')
         windows = [TextWindow(1, units[0], '甲', 'full_text',0,1,'a',0),
@@ -93,7 +132,7 @@ class SlimLineGroupsTests(CatalogFixture):
         self.assertEqual(receipt['slim_read']['cursor'], 1)
         second = self.call(continuation=first['continuation'])
         by_cursor = self.call(page_no=1, page_size=1, cursor=first['next_cursor'])
-        self.assertEqual(second['items'][0]['text'], '丙未完\n丁结束。')
+        self.assertEqual(second['items'][0]['text'], '丙未完丁结束。')
         self.assertEqual(by_cursor['items'][0]['text'], second['items'][0]['text'])
         tail = self.call(continuation=second['continuation'])
         self.assertEqual(tail['items'][0]['text'], '戊。')
@@ -101,12 +140,12 @@ class SlimLineGroupsTests(CatalogFixture):
         legacy = copy.deepcopy(receipt); legacy.pop('slim_read')
         with patch.object(evidence, 'lookup', return_value=legacy):
             resumed = self.call(continuation=first['continuation'])
-        self.assertEqual([i['text'] for i in resumed['items']], ['丙未完\n丁结束。', '戊。'])
+        self.assertEqual([i['text'] for i in resumed['items']], ['丙未完丁结束。', '戊。'])
 
     def test_unit_and_old_line_source_ref_extend_forward_fragment_ref_rereads(self):
         units = self.lines(['前句。', '建议予新活素0.5mg 持', '续静脉泵注。', '后句。'])
         one = self.call(page_no=1, unit_id=units[1]['unit_id'])
-        text = '建议予新活素0.5mg 持\n续静脉泵注。'
+        text = '建议予新活素0.5mg 持续静脉泵注。'
         self.assertEqual([i['text'] for i in one['items']], [text])
         reread = self.call(source_ref=one['items'][0]['source']['source_ref'])
         self.assertEqual([i['text'] for i in reread['items']], [text])

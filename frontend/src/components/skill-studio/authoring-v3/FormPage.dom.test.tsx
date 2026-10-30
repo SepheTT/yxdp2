@@ -84,6 +84,7 @@ let runnerProps: any;
 let sourceProps: any;
 let versionPublished = false;
 let savedFocusLabel: string | undefined;
+let savedDecisionFields: Record<string, unknown>[] = [];
 let preview = trial();
 let chatUploadReady = true;
 let publishFailure: Error | null = null;
@@ -218,8 +219,8 @@ mock("@/lib/api", { ...api,
   approveEncounterTrial: async (...args: any[]) => { calls.push({name:'approve-record', args}); encounterApproved = true; },
   getSkillDetail: async () => { if (professionalReadFailure) throw new Error("unavailable"); return { skill_id: "skill-one", visibility_scope: "user" }; },
   getDecisionPublishGate: async () => ({ ready: true, items: [] }),
-  listSkillVersions: async () => versionPublished || savedFocusLabel !== undefined ? [{ skill_version_id: "version-one", is_published: versionPublished,
-    input_schema: { fields: [{ key: "focus_scope", label: savedFocusLabel, type: "textarea" }] } }] : [],
+  listSkillVersions: async () => versionPublished || savedFocusLabel !== undefined || savedDecisionFields.length ? [{ skill_version_id: "version-one", is_published: versionPublished,
+    input_schema: { fields: [{ key: "focus_scope", label: savedFocusLabel, type: "textarea" }, ...savedDecisionFields] } }] : [],
   downloadChatArtifact: async (...args: any[]) => { calls.push({ name: "artifact", args }); },
   getSavedVersionPreview: async (...args: any[]) => { calls.push({ name: "preview", args }); if (previewFailure) throw previewFailure; return clone(preview); },
   getLibraryFileTextPreview: async (id: string) => ({ file_id: id, original_name: "样例.md", content: "期望的样例正文", truncated: false }),
@@ -337,7 +338,7 @@ function checklist() {
 }
 const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 afterEach(() => {
-  savedFocusLabel = undefined;
+  savedFocusLabel = undefined; savedDecisionFields = [];
   sourceOperations = []; sourceFailure = false; sourceRecordNote = ""; encounterApproved = false; batchMissing = false;
   cleanup(); describeResult = null; describeError = null; describeDelay = null; professionalReadFailure = false; trialRole = "admin"; calls.length = 0; stored = draft(); analysisResult = null; targetFailure = null; analysisDelay = null; beginDelay = null; refreshFailure = null; generationFailure = null; generateDelay = null; scrollTargets = []; saveError = null; loadError = null; delayedSave = null;
   normalizeServer = false; delayedPrepare = null; prepareResult = null; checksHash = "checks-hash"; preview = trial(); publishFailure = null; previewFailure = null; publishDelay = null; versionPublished = false; chatUploadReady = true; dom.window.confirm = () => true;
@@ -719,6 +720,28 @@ test("a material trial with no text and no file does not start", async () => {
   assert.ok(screen.getByText(/还没有试跑材料/)); assert.equal(runnerProps.autoRunToken, 0);
   assert.equal(screen.queryByRole("button", { name: "发布能力" }), null);
   assert.ok(screen.getByText(/PDF、Word \.docx、文本 \.txt\/\.md/));
+});
+test('trial renders rule user fields with labels and submits exact binding keys while blanks stay absent', async () => {
+  savedDecisionFields = [
+    { key: 'request.kind', label: '类别', description: '选择本次类别', type: 'select', decision_input: 'kind', options: [{ value: 'opt_1', label: '类别甲' }] },
+    { key: 'flag', label: '是否存在', type: 'select', decision_input: 'flag', options: [{ value: 'true', label: '是' }, { value: 'false', label: '否' }] },
+    { key: 'cost', label: '费用', type: 'number', decision_input: 'cost', step: 'any' },
+    { key: 'time', label: '时刻', type: 'date', format: 'datetime-local', decision_input: 'time' },
+    { key: 'unanswered', label: '未填写', type: 'select', decision_input: 'unanswered', options: [{ value: 'false', label: '否' }] },
+  ];
+  await generate();
+  assert.ok(screen.getByLabelText('类别'));
+  assert.ok(screen.getByText('选择本次类别'));
+  assert.equal(screen.getByRole('option', { name: '类别甲' }).getAttribute('value'), 'opt_1');
+  assert.equal((screen.getByLabelText('是否存在') as HTMLSelectElement).value, '');
+  assert.equal(screen.getByLabelText('费用').getAttribute('type'), 'number');
+  assert.equal(screen.getByLabelText('时刻').getAttribute('type'), 'datetime-local');
+  for (const [label, value] of [['类别', 'opt_1'], ['是否存在', 'false'], ['费用', '0'], ['时刻', '2026-10-30T09:15']]) {
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  }
+  fireEvent.change(screen.getByLabelText('本次输入文字'), { target: { value: '合成事实材料' } });
+  await startTrial();
+  assert.deepEqual(runnerProps.inputs, { input: '合成事实材料', 'request.kind': 'opt_1', flag: 'false', cost: '0', time: '2026-10-30T09:15' });
 });
 test("no sample renders only real results; binary output sample stays file preview and download", async () => {
   await generate(); await startTrial(); assert.equal(screen.queryByRole("region", { name: "输出样例" }), null);
@@ -2062,16 +2085,31 @@ test("sections offer show-all by default and the same visibility choice; changin
   assert.equal(calls.filter(c => c.name === "confirm-shape").at(-1)!.args[2].show, "problems_only");
 });
 
-test('a rules draft renames step ③ and keeps the complete result-shape editor in its own tab', async () => {
+test('a rules draft reviews package context and confirms its readonly result layout without a prose proposal', async () => {
   stored=draft(shaped({...emptyForm,name:'本院评分',output:'报告'}));
-  (stored.form as AbilityAuthoringFormInput).decision={schema_version:'decision/v1',title:'本院规则',inputs:[{id:'score',label:'总分',type:'number'}],calculations:[],checks:[],manual:[],
+  (stored.form as AbilityAuthoringFormInput).decision={schema_version:'decision/v1',title:'本院规则',inputs:[{id:'score',label:'总分',type:'number',source:'user_field'}],calculations:[{id:'subtotal',label:'某章小计',group:'某章',op:'sum',terms:[{ref:'score'}],max:100}],checks:[],manual:[],
     conclusion:{label:'建议',options:[{id:'yes',label:'通过'}],mode:'disjoint',unmatched:'manual',rows:[{id:'r',label:'达到70分',when:{op:'gte',left:{ref:'score'},right:{literal:70}},result:'yes'}]}};
   stored.decision_validation={valid:true,errors:[],hints:[]};stored.decision_hash='a'.repeat(64);
-  await mount(true);fireEvent.click(screen.getByRole('button',{name:/③ 确认规则和结果样子/}));await settle();
+  stored.assist={shape_proposal:{revision:0,at:'earlier',result:{status:'done',shape:shape(),notes:[],suggestions:['作者没写推荐建议的固定选项，也没说按哪些维度逐项给分']}}} as any;
+  await mount(true);
+  assert.ok(screen.getByText('规则包已定义：通过'));
+  assert.match(screen.getByLabelText('规则包审阅上下文').textContent,/章节与条目、使用者填写项/);
+  assert.deepEqual(calls.filter(c=>c.name==='review').map(c=>c.args),[['draft-one',0]]);
+  fireEvent.click(screen.getByRole('button',{name:/③ 确认规则和结果样子/}));await settle();
   assert.ok(screen.getByRole('tab',{name:'评分规则'}));assert.ok(screen.getByRole('tab',{name:'结果样子'}));
   assert.ok(screen.getByRole('button',{name:'确认，下一步：试跑与发布'}));
-  fireEvent.click(screen.getByRole('tab',{name:'结果样子'}));await settle();
-  assert.ok(within(screen.getByTestId('shape-confirm')).getByText('结果样子已确认。改动后要重新确认。'));
+  fireEvent.mouseDown(screen.getByRole('tab',{name:'结果样子'}),{button:0,ctrlKey:false});await settle();
+  const card=within(screen.getByTestId('shape-confirm'));
+  assert.match(card.getByLabelText('规则包结果样子').textContent,/结论选项：通过.*某章小计（满分 100）/);
+  assert.equal(card.queryByText(/作者没写推荐建议/),null);
+  assert.equal(card.queryByRole('textbox'),null);
+  assert.equal(card.queryByRole('button',{name:'按描述排结果样子'}),null);
+  assert.equal(calls.some(c=>c.name==='propose'),false);
+  fireEvent.click(card.getByRole('button',{name:'样子对了，确认'}));await settle();
+  assert.equal(calls.filter(c=>c.name==='confirm-shape').length,1);
+  assert.deepEqual(calls.find(c=>c.name==='confirm-shape')!.args[2].sections.map((s:any)=>s.title),['结论','各章小计与总分','转人工原因与出处','计算明细']);
+  fireEvent.mouseDown(screen.getByRole('tab',{name:'结果样子'}),{button:0,ctrlKey:false});await settle();
+  assert.ok(within(screen.getByTestId('shape-confirm')).getByText('结果样子已确认。'));
 });
 
 

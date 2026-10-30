@@ -11333,7 +11333,7 @@ export function getBatchCheckReadiness(skillId: string, versionId: string, trial
 // Mirrors backend BATCH_OBJECT_MAX (schemas/skill_runs.py): objects per table or record batch.
 export const BATCH_OBJECT_MAX = 300;
 export function createBatchCheck(payload: { skill_id: string; skill_version_id: string;
-  encounters: import('@/components/skill-run/batch-check-types').BatchResource[]; focus: string; trial?: boolean }) {
+  encounters: import('@/components/skill-run/batch-check-types').BatchResource[]; focus: string; trial?: boolean; general_input?: Record<string, unknown> }) {
   return requestJson<{ run_id: string }>('/skill-runs/batch-check', { method: 'POST', body: JSON.stringify(payload) });
 }
 export function getBatchCheckSummary(runId: string) {

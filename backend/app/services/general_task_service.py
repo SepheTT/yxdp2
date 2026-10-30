@@ -1246,7 +1246,7 @@ def _create_general_task_internal(
         input_files=payload.get("input_files", []),
         options=task_options,
     )
-    if encounter_input or (raw_inputs and resource_workflow):
+    if encounter_input or raw_inputs:
         inputs_snapshot["general_input"] = raw_inputs
     inputs_snapshot_json = dumps_json(inputs_snapshot)
 
@@ -1717,6 +1717,7 @@ def run_skill_sync(
     input_text: str,
     lifecycle_enforcement: LifecycleEnforcement,
     run_purpose: str,
+    general_input: dict[str, Any] | None = None,
     user_id: str = "system",
     is_admin: bool = False,
     safe_mode: bool = False,
@@ -1984,7 +1985,7 @@ def run_skill_sync(
             for key in ('_runtime_input_pool','_workflow_runtime_limits','_resume_attempts'):
                 options_override.pop(key,None)
         prev_artifact_dir = (options_override or {}).pop("_prev_artifact_dir", None)
-        existing = fetch_one(conn, "SELECT run_id, options_json FROM general_runs WHERE run_id = %s", (run_id,))
+        existing = fetch_one(conn, "SELECT run_id, options_json, inputs_json FROM general_runs WHERE run_id = %s", (run_id,))
         if existing:
             saved_scope = loads_json(existing.get('options_json'), {}).get('_object_scope')
             if saved_scope is not None:
@@ -2008,6 +2009,10 @@ def run_skill_sync(
             if old_limits is not None:
                 version_snapshot["_runtime_limits"] = old_limits
         inputs_snapshot = build_inputs_snapshot(input_text=input_text, input_files=runtime_file_ids, options=options_override)
+        structured_inputs = general_input if general_input is not None else (loads_json(
+            (existing or {}).get('inputs_json'), {}) or {}).get('general_input')
+        if structured_inputs is not None:
+            inputs_snapshot['general_input'] = structured_inputs
         from app.services.content_deployment_service import capture_content_release_run_proof
         release_proof = capture_content_release_run_proof(conn, version, inputs_snapshot)
         if release_proof:
