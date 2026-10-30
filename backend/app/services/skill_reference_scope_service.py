@@ -158,6 +158,19 @@ def candidate(version):
     return value
 
 
+def published_basis(version):
+    value = meta(version).get('published_reference_basis')
+    if value is not None and (not isinstance(value, dict) or value.get('schema_version') != SCHEMA
+            or value.get('hash') != scope_hash(value.get('members', []))):
+        raise ValueError('reference_basis_malformed')
+    return value
+
+
+def _trial_basis(version):
+    basis = candidate(version)
+    return (published_basis(version) or basis) if basis is not None else None
+
+
 def validate_source(conn, basis, *, lock=False):
     source = basis['source']
     if source.get('kind') == 'content_release':
@@ -218,7 +231,7 @@ def freeze(conn, *, skill_id, version, user_id, is_admin, run_purpose, options, 
     skill = fetch_one(conn, 'SELECT * FROM skills WHERE skill_id=%s FOR SHARE', (skill_id,))
     exact = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_id=%s AND skill_version_id=%s',
         (skill_id, version.get('skill_version_id')))
-    basis = candidate(exact or version) if run_purpose == 'studio_eval' else None
+    basis = _trial_basis(exact or version) if run_purpose == 'studio_eval' else None
     if basis is not None:
         if not candidate_trial:
             raise ValueError('reference_trial_entry_unsupported')
@@ -242,7 +255,8 @@ def freeze(conn, *, skill_id, version, user_id, is_admin, run_purpose, options, 
             execute(conn, 'UPDATE skill_versions SET authoring_meta_json=%s WHERE skill_version_id=%s',
                 (dumps_json(value), version['skill_version_id']))
             version['authoring_meta_json'] = dumps_json(value)
-        validate_source(conn, basis)
+        if published_basis(exact or version) is None:
+            validate_source(conn, basis)
         validate_members(conn, basis['members'], user_id=user_id, is_admin=is_admin)
         docs = [m['doc_id'] for m in basis['members'] if m['enabled']]
         options[RUN_KEY] = dict(schema_version=SCHEMA, run_id=run_id, skill_id=skill_id,
@@ -267,7 +281,7 @@ def trial_doc_ids(conn, *, run_id, user_id, skill_id=None, version_id=None):
                 raise ValueError('reference_trial_snapshot_required')
         return None
     version = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_version_id=%s', (run['skill_version_id'],))
-    basis = candidate(version or {})
+    basis = _trial_basis(version or {})
     expected = dict(schema_version=SCHEMA, run_id=str(run_id), skill_id=run['skill_id'],
         version_id=run['skill_version_id'], user_id=run['user_id'], basis_hash=(basis or {}).get('hash'), source=(basis or {}).get('source'))
     docs = [m['doc_id'] for m in (basis or {}).get('members', []) if m['enabled']]
@@ -316,19 +330,23 @@ def replace_bindings(conn, *, skill_id, members, user_id, is_admin):
 
 def publish(conn, *, skill_id, version, user_id, is_admin):
     basis = candidate(version)
-    if basis is None:
-        return False
     value = meta(version)
     published = value.get('published_reference_basis')
     live = baseline(conn, skill_id)
-    if published:
+    if basis is None:
+        # Record the scope for every runtime without opting into candidate
+        # trials, source validation or version-scoped production retrieval.
+        basis = dict(schema_version=SCHEMA, members=live['members'], hash=live['hash'],
+            baseline=live, source=dict(kind='publish'))
+    elif published:
         if live['version_id'] == version['skill_version_id'] and live['hash'] == basis['hash'] and published == basis:
             return True
         raise ValueError('reference_candidate_already_published')
-    validate_source(conn, basis, lock=True)
-    if (live['version_id'], live['hash']) != (basis['baseline']['version_id'], basis['baseline']['hash']):
-        raise ValueError('reference_published_baseline_changed')
-    replace_bindings(conn, skill_id=skill_id, members=basis['members'], user_id=user_id, is_admin=is_admin)
+    else:
+        validate_source(conn, basis, lock=True)
+        if (live['version_id'], live['hash']) != (basis['baseline']['version_id'], basis['baseline']['hash']):
+            raise ValueError('reference_published_baseline_changed')
+        replace_bindings(conn, skill_id=skill_id, members=basis['members'], user_id=user_id, is_admin=is_admin)
     value['published_reference_basis'] = deepcopy(basis)
     execute(conn, 'UPDATE skill_versions SET authoring_meta_json=%s WHERE skill_version_id=%s',
         (dumps_json(value), version['skill_version_id']))
@@ -352,11 +370,59 @@ def verify_published_snapshot(skill_id, version_id, basis, manifest):
         raise ValueError('reference_publish_snapshot_mismatch') from exc
 
 
+def _legacy_scope_unchanged(conn, *, skill_id, version):
+    from app.services.skill_snapshot_service import get_version_snapshot
+
+    def published_at(row):
+        if row.get('snapshot_path'):
+            try:
+                snapshot = get_version_snapshot(skill_id, row['skill_version_id']) or {}
+                if snapshot.get('skill_id') == skill_id and snapshot.get('version_id') == row['skill_version_id']:
+                    return snapshot.get('published_at')
+            except (OSError, ValueError):
+                pass
+        return None
+
+    target_id = version['skill_version_id']
+    target_time = published_at(version)
+    target_hash = (candidate(version) or {}).get('hash')
+    snapshots = [(row, published_basis(row)) for row in fetch_all(conn,
+        'SELECT skill_version_id,authoring_meta_json,snapshot_path FROM skill_versions WHERE skill_id=%s', (skill_id,))
+        if row['skill_version_id'] != target_id and meta(row).get('published_reference_basis')]
+    # Baseline links establish publication order even without filesystem dates.
+    later = {target_id}
+    while True:
+        linked = {row['skill_version_id'] for row, basis in snapshots
+            if (basis.get('baseline') or {}).get('version_id') in later}
+        if linked <= later:
+            break
+        later.update(linked)
+    uncertain_change = False
+    for row, basis in snapshots:
+        before = basis.get('baseline') or {}
+        if before.get('version_id') == target_id:
+            target_hash = before.get('hash')  # Observed before-state beats a draft candidate.
+        stamp = published_at(row)
+        changed = before.get('hash') != basis['hash']
+        if row['skill_version_id'] in later or (target_time and stamp and stamp > target_time):
+            if changed:
+                return False
+        elif changed and not (target_time and stamp):
+            uncertain_change = True
+    if target_hash is not None:
+        return scope_hash(current(conn, skill_id)) == target_hash
+    # Legacy publications only used skill-level bindings. With no recorded
+    # switch there is nothing for a version rollback to restore.
+    return not uncertain_change
+
+
 def restore(conn, *, skill_id, version, user_id, is_admin):
-    value = meta(version).get('published_reference_basis')
-    if not value or value != candidate(version):
-        raise ValueError('无可验证资料快照：请基于该版创建草稿、确认资料并重新试跑发布')
-    replace_bindings(conn, skill_id=skill_id, members=value['members'], user_id=user_id, is_admin=is_admin)
+    value = published_basis(version)
+    if value is None:
+        if not _legacy_scope_unchanged(conn, skill_id=skill_id, version=version):
+            raise ValueError('该版本发布后资料已变更，且该版本没有资料记录，无法安全回滚资料')
+    elif scope_hash(current(conn, skill_id)) != value['hash']:
+        replace_bindings(conn, skill_id=skill_id, members=value['members'], user_id=user_id, is_admin=is_admin)
 
 
 def restore_deployment(conn, *, skill_id, version, deployment_id, user_id, is_admin):
