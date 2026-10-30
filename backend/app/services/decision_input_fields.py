@@ -11,9 +11,8 @@ def user_fields(rules):
         kind = node['type']
         field = dict(key=node.get('binding') or node['id'], label=node['label'],
                      description=node.get('help') or '', required=False, decision_input=node['id'])
-        for key in ('group', 'ui_section'):
-            if node.get(key) is not None:
-                field[key] = node[key]
+        if node.get('ui_section') is not None:
+            field['ui_section'] = node['ui_section']
         if kind == 'choice':
             field.update(type='select', options=[dict(value=o['id'], label=o['label']) for o in node['options']])
         elif kind == 'boolean':

@@ -6,6 +6,7 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase
 
 from app.schemas.authoring_form import AuthoringFormInput, DecisionConfirmation
+from app.schemas.general_authoring import AuthoringInputSchema
 from app.services import decision_rules_lifecycle as lifecycle
 from app.services.decision_input_fields import merge_schema
 from app.services.decision_rules import rules_hash
@@ -27,9 +28,12 @@ class DecisionRunInputs(TestCase):
             version = version_at(root, rule=rules)
             schema = lifecycle.compile_input_schema(version, {})
             field = schema['fields'][0]
-            self.assertEqual((field['type'], field['maxLength'], field['ui_section'], field['group']),
-                             ('text', 500, 'evaluation', '评价背景'))
+            self.assertEqual((field['type'], field['maxLength'], field['ui_section']), ('text', 500, 'evaluation'))
             self.assertEqual(schema['fields'][-1]['ui_section'], 'costs')
+            # Trial-version generation validates the merged form with the authoring field model.
+            checked = AuthoringInputSchema.model_validate(schema).model_dump()['fields']
+            self.assertEqual([(f.get('maxLength'), f.get('ui_section')) for f in checked],
+                             [(f.get('maxLength'), f.get('ui_section')) for f in schema['fields']])
             saved = json.loads(json.dumps(inputs, ensure_ascii=False))
             first = DecisionSession(version, run_id='first', run_inputs=saved)
             # Persisted request and host input are not aliases of caller-owned data.
