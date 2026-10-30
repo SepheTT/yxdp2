@@ -36,8 +36,10 @@ class TrialGatePG(unittest.TestCase):
             conn.execute("UPDATE skill_versions SET is_published=0,authoring_meta_json=%s,validation_result='pass' WHERE skill_version_id=%s",
                          (json.dumps({'evidence_required':True}),self.svid))
             self.version=fetch_one(conn,'SELECT * FROM skill_versions WHERE skill_version_id=%s',(self.svid,))
-            self.run_id=self.launch(conn,True)
-            conn.execute("UPDATE general_runs SET run_purpose='studio_eval' WHERE run_id=%s", (self.run_id,))
+            from app.services.skill_run_service import stream_skill_run
+            import asyncio
+            self.run_id=asyncio.run(stream_skill_run(conn,self.skill,self.version,user_id=self.owner,is_admin=False,
+                inputs=self.raw(),run_purpose='studio_eval',lifecycle_enforcement='allow_non_active'))[0]
 
     def valid_report(self, conn, run_id=None):
         from app.services.patient_record_result_contract import validate_report

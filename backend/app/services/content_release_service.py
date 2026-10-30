@@ -421,6 +421,7 @@ def _workflow_nodes(graph: Mapping[str, Any]) -> Iterable[dict[str, Any]]:
 
 
 def _general_rows(conn: Any, selection: Mapping[str, Any]) -> tuple[dict, dict]:
+    fetch_one(conn, 'SELECT skill_id FROM skills WHERE skill_id=%s FOR SHARE', (selection['skill_id'],))
     row = fetch_one(conn, """SELECT row_to_json(s) AS skill, row_to_json(v) AS version
         FROM skills s JOIN skill_versions v ON v.skill_id=s.skill_id
         WHERE s.skill_id=%s AND v.skill_version_id=%s""",
@@ -590,7 +591,7 @@ def _portable_general_skill(conn: Any, selection: Mapping[str, Any], *, knowledg
         for meta in (container.get("authoring_meta"),
                      nested.get("authoring_meta") if isinstance(nested, dict) else None):
             if isinstance(meta, dict):
-                for key in general_codec.GENERAL_SKILL_DERIVED_META | {'encounter_trial_approval'}:
+                for key in general_codec.GENERAL_SKILL_DERIVED_META | {'encounter_trial_approval', 'reference_basis', 'published_reference_basis'}:
                     meta.pop(key, None)
     if snapshot_content.get('compiled_dsl') == {"rules": [], "compile_meta": {"general_skill": True}}:
         snapshot_content.pop('compiled_dsl')
@@ -655,6 +656,11 @@ def _portable_general_skill(conn: Any, selection: Mapping[str, Any], *, knowledg
 def _resolve_general_release_closure(conn: Any, selection: Mapping[str, Any], *, exported_at: str,
                                      pinned_batches: dict | None = None) -> tuple[list[ContentAssetPayload], dict]:
     skill, version = _general_rows(conn, selection)
+    from app.services.skill_reference_scope_service import candidate, current, meta, scope_hash
+    basis = candidate(version)
+    if basis is not None and (meta(version).get('published_reference_basis') != basis
+            or scope_hash(current(conn, skill['skill_id'])) != basis['hash']):
+        raise ContentReleaseError('general_skill_published_reference_drift')
     # Any opaque data-source binding is outside this bounded release.
     if fetch_one(conn, "SELECT table_id FROM skill_data_tables WHERE skill_id=%s LIMIT 1", (skill["skill_id"],)):
         raise ContentReleaseError("general_skill_dependency_unsupported", detail="data_source")

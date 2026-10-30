@@ -39,7 +39,7 @@ def _project(row: dict, *, detail: bool = True) -> dict:
     preserved = (row.get('generation_json') or {}).get('preserved_runtime')
     if preserved:
         # Only what the page needs to show the single-prose editor; the anchor stays host-owned.
-        result['preserved_runtime'] = {k: deepcopy(preserved.get(k)) for k in ('runtime_mode', 'files')}
+        result['preserved_runtime'] = {k: deepcopy(preserved.get(k)) for k in ('runtime_mode', 'files', 'reference_editable')}
     if detail:
         form = parse_form(row['form_json'])
         result['form'] = form.model_dump()
@@ -113,6 +113,10 @@ def create_form(conn, *, create_request_id: str, form: AuthoringForm, user_id: s
 def get_form(conn, *, form_draft_id: str, user_id: str, is_admin: bool = False) -> dict:
     row = _owned(conn, form_draft_id, user_id)
     result = _project(row)
+    from app.services.skill_reference_scope_service import project_draft
+    scope = project_draft(conn, row, user_id=user_id, is_admin=is_admin)
+    if scope is not None:
+        result['reference_scope'] = scope
     from app.services.authoring_form_compile_service import _generation, _result
     generation = _generation(row, row['revision'])
     if generation and generation.get('started'):
@@ -140,7 +144,7 @@ def reopen_version_form(conn, *, skill_id: str, version_id: str, create_request_
     """Resume current work or fork the exact saved source, using existing apply anchors."""
     from app.services.capability_library_service import content_edit_managed_sql, form_version_source, preserved_form_version
     from app.services.authoring_form_compile_service import _generation, _result
-    skill = fetch_one(conn, f"SELECT s.*, {content_edit_managed_sql('s.skill_id')} AS content_edit_managed FROM skills s WHERE s.skill_id=%s", (skill_id,))
+    skill = fetch_one(conn, f"SELECT s.*, {content_edit_managed_sql('s.skill_id')} AS content_edit_managed FROM skills s WHERE s.skill_id=%s FOR SHARE", (skill_id,))
     if not skill or not (is_admin or (skill.get('owner_user_id') or skill.get('updated_by')) == user_id):
         raise AuthoringFormError('form_not_found', 404)
     if skill.get('content_edit_managed'):
@@ -165,20 +169,37 @@ def reopen_version_form(conn, *, skill_id: str, version_id: str, create_request_
     latest = max(applied, key=lambda g: g['source_revision']) if applied else generation
     latest_result = _result(conn, latest, user_id=row['owner_user_id'], is_admin=is_admin)
     from app.services.decision_rules_lifecycle import declaration
-    if not (version.get('snapshot_digest') and declaration(version)) and row['owner_user_id'] == user_id and row['state'] != 'archived' and (not latest_result or latest_result['version_id'] == version_id):
+    if (version.get('is_published') and row['owner_user_id'] == user_id and row['state'] not in ('published', 'archived')
+            and row['revision'] > source.get('source_revision', -1) and latest_result and latest_result['version_id'] == version_id):
+        # Work already in progress wins. Add host display context, never merge
+        # the live basis into a form the author has edited.
+        if not (row.get('generation_json') or {}).get('reference_baseline'):
+            from app.services.skill_reference_scope_service import baseline
+            state = deepcopy(row.get('generation_json') or {})
+            state['reference_baseline'] = baseline(conn, skill_id)
+            conn.execute('UPDATE authoring_form_drafts SET generation_json=%s WHERE form_draft_id=%s',
+                (Jsonb(state), row['form_draft_id']))
+        return get_form(conn, form_draft_id=str(row['form_draft_id']), user_id=user_id, is_admin=is_admin)
+    if not version.get('is_published') and not (version.get('snapshot_digest') and declaration(version)) and row['owner_user_id'] == user_id and row['state'] != 'archived' and (not latest_result or latest_result['version_id'] == version_id):
         # Includes editing/generated work that has not yet produced a new version.
         return get_form(conn, form_draft_id=source['form_draft_id'], user_id=user_id, is_admin=is_admin)
     # A different owner or an advanced/archived form needs a private revision.
     # Only the exact generation's source_form is copied; unfinished prose stays
     # with its author. prepare_form already knows how to revise this baseline.
-    existing = fetch_one(conn, 'SELECT * FROM authoring_form_drafts WHERE owner_user_id=%s AND create_request_id=%s',
-                         (user_id, create_request_id))
+    existing = fetch_one(conn, '''SELECT * FROM authoring_form_drafts WHERE owner_user_id=%s
+        AND (create_request_id=%s OR (generation_json->'reference_baseline'->>'skill_id'=%s
+          AND generation_json->'reference_baseline'->>'version_id'=%s AND state NOT IN ('published','archived')))
+        ORDER BY updated_at DESC LIMIT 1''', (user_id, create_request_id, skill_id, version_id))
     if existing:
         anchors = (existing.get('generation_json') or {}).get('generations', [])
         if not anchors or anchors[0].get('session_id') != generation['session_id']:
             raise AuthoringFormError('form_revision_conflict', 409)
         return get_form(conn, form_draft_id=str(existing['form_draft_id']), user_id=user_id, is_admin=is_admin)
     snapshot = parse_form(generation['source_form'])
+    from app.services.skill_reference_scope_service import baseline
+    reference_baseline = baseline(conn, skill_id)
+    snapshot = snapshot.model_copy(update={'basis_file_ids': list(dict.fromkeys(
+        m['file_id'] for m in reference_baseline['members'] if m['enabled'] and m['file_id']))})
     anchor = deepcopy(generation)
     anchor['apply_result'] = exact
     # This copied generation is a baseline anchor, not executable current work.
@@ -198,11 +219,11 @@ def reopen_version_form(conn, *, skill_id: str, version_id: str, create_request_
         VALUES (%s,%s,%s,%s,%s,%s,%s) ON CONFLICT (owner_user_id,create_request_id)
         DO NOTHING RETURNING *''', (str(uuid4()), user_id, create_request_id, FORM_SCHEMA_VERSION,
         Jsonb(snapshot.model_dump()), generation['source_revision'] + 1,
-        Jsonb({'generations': [anchor], **({'preserved_runtime': kept} if kept else {})})))
+        Jsonb({'generations': [anchor], 'reference_baseline': reference_baseline, **({'preserved_runtime': kept} if kept else {})})))
     if fork is None:
         return reopen_version_form(conn, skill_id=skill_id, version_id=version_id, create_request_id=create_request_id,
                                    user_id=user_id, is_admin=is_admin)
-    return _project(fork)
+    return get_form(conn, form_draft_id=str(fork['form_draft_id']), user_id=user_id, is_admin=is_admin)
 
 
 def bound_basis_file_ids(conn, skill_id: str) -> list[str]:
@@ -239,6 +260,8 @@ def _reopen_preserved(conn, *, skill: dict, version: dict, create_request_id: st
             raise AuthoringFormError('form_revision_conflict', 409)
         return get_form(conn, form_draft_id=str(existing['form_draft_id']), user_id=user_id, is_admin=is_admin)
     meta = loads_json(version.get('authoring_meta_json'), {}) or {}
+    from app.services.skill_reference_scope_service import baseline, supports_trial
+    reference_baseline = baseline(conn, skill_id)
     _, body = split_prose(str(version.get('logic_notes') or ''))
     form = AuthoringFormInput(name=str(skill.get('skill_name') or '未命名能力')[:200], body=body,
                               basis_file_ids=bound_basis_file_ids(conn, skill_id))
@@ -253,16 +276,17 @@ def _reopen_preserved(conn, *, skill: dict, version: dict, create_request_id: st
              (asset_summary(projected['bundle_asset_state'])['files'] if projected.get('bundle_asset_state') else [])
              if f['path'] not in CONTROL_FILES]
     kept = dict(skill_id=skill_id, version_id=version_id, runtime_mode=str(version.get('runtime_mode') or 'default'),
+                reference_editable=supports_trial(version),
                 schema_version=meta.get('schema_version') if isinstance(meta, dict) else None, files=files)
     row = fetch_one(conn, '''INSERT INTO authoring_form_drafts
         (form_draft_id,owner_user_id,create_request_id,schema_version,form_json,generation_json)
         VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT (owner_user_id,create_request_id) DO NOTHING RETURNING *''',
         (str(uuid4()), user_id, create_request_id, FORM_SCHEMA_VERSION, Jsonb(form.model_dump()),
-         Jsonb({'generations': [], 'preserved_runtime': kept})))
+         Jsonb({'generations': [], 'preserved_runtime': kept, 'reference_baseline': reference_baseline})))
     if row is None:
         return _reopen_preserved(conn, skill=skill, version=version, create_request_id=create_request_id,
                                  user_id=user_id, is_admin=is_admin)
-    return _project(row)
+    return get_form(conn, form_draft_id=str(row['form_draft_id']), user_id=user_id, is_admin=is_admin)
 
 
 def list_forms(conn, *, user_id: str, page: int = 1, page_size: int = 20) -> dict:
@@ -334,7 +358,12 @@ def update_form(conn, *, form_draft_id: str, expected_revision: int, form: Autho
     invalidate_analyses(user_id=user_id, form_draft_id=form_draft_id, revision=row['revision'])
     # Preserve the old host generation anchor for recovery of in-flight apply;
     # its source_revision cannot qualify the newly saved input (PR2 owner).
-    return _project(row)
+    result = _project(row)
+    from app.services.skill_reference_scope_service import project_draft
+    scope = project_draft(conn, row, user_id=user_id, is_admin=is_admin)
+    if scope is not None:
+        result['reference_scope'] = scope
+    return result
 
 
 def archive_form(conn, *, form_draft_id: str, expected_revision: int, user_id: str) -> dict:

@@ -273,11 +273,13 @@ class FanoutEntriesPG(unittest.TestCase):
                 run_id=response.headers['X-Run-Id']
             else:
                 with self.connection() as conn:
-                    with patch.object(tasks,'resolve_runtime_policy',return_value={'can_run':True,'skill':self.skill,'version':self.version}):
-                        run_id=tasks.create_general_task(conn,dict(skill_id=self.sid,general_input={
-                            'encounter':dict(encounter_id=self.eid,version_id=self.vid)}),user_id=self.owner,is_admin=True,
-                            skill_version_id=self.version_id)['run_id']
-                    conn.execute("UPDATE general_runs SET run_purpose='studio_eval' WHERE run_id=%s",(run_id,));conn.commit()
+                    from app.services.skill_run_service import stream_skill_run
+                    import asyncio
+                    run_id=asyncio.run(stream_skill_run(conn,self.skill,self.version,user_id=self.owner,is_admin=True,
+                        inputs={'encounter':dict(encounter_id=self.eid,version_id=self.vid)},run_purpose='studio_eval',
+                        lifecycle_enforcement='allow_non_active'))[0]
+                    conn.execute("UPDATE general_runs SET status='queued' WHERE run_id=%s",(run_id,))
+                    conn.commit()
                     row=conn.execute('SELECT input_text,options_json FROM general_runs WHERE run_id=%s',(run_id,)).fetchone()
                     if entry == 'worker':
                         conn.commit()

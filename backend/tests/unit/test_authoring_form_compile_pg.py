@@ -699,6 +699,15 @@ class FormCompilePGTests(unittest.TestCase):
         with self.connection() as conn:
             self.assertEqual(forms.bound_basis_file_ids(conn, first['skill_id']), [fid])
 
+    def test_rejected_publish_attempt_does_not_freeze_unreleased_bindings(self):
+        first, updated, fid = self.switch_basis_after_first_generation()
+        with self.connection() as conn:
+            conn.execute('''INSERT INTO publish_attempt_audit(attempt_id,skill_id,skill_version_id,caller,decision,ts)
+                VALUES(%s,%s,%s,'test','rejected',NOW())''',(str(uuid4()),first['skill_id'],first['version_id']))
+        self.generate(updated,self.prepare(updated))
+        with self.connection() as conn:
+            self.assertEqual(forms.bound_basis_file_ids(conn,first['skill_id']),[fid])
+
     def test_a_document_bound_for_another_use_does_not_pass_for_the_basis(self):
         from app.services.file_binding_service import create_file_binding
         first, updated, fid = self.switch_basis_after_first_generation()
@@ -709,12 +718,16 @@ class FormCompilePGTests(unittest.TestCase):
         with self.assertRaisesRegex(forms.AuthoringFormError, 'basis_bound_with_other_role'):
             self.generate(updated, prepared)
 
-    def test_a_released_skill_keeps_its_bindings_for_the_professional_binding_owner(self):
+    def test_a_released_skill_stages_basis_without_changing_live_bindings(self):
         first, updated, _ = self.switch_basis_after_first_generation()
         with self.connection() as conn:
             conn.execute('UPDATE skill_versions SET is_published=1 WHERE skill_version_id=%s', (first['version_id'],))
-        with self.assertRaisesRegex(forms.AuthoringFormError, 'resource_change_requires_new_object'):
-            self.prepare(updated)
+        revised = self.generate(updated, self.prepare(updated))
+        self.assertEqual(revised['skill_id'], first['skill_id'])
+        from app.services.skill_reference_scope_service import candidate
+        self.assertEqual([m['file_id'] for m in candidate(self.row(revised))['members']], updated['form']['basis_file_ids'])
+        with self.connection() as conn:
+            self.assertEqual(forms.bound_basis_file_ids(conn, first['skill_id']), [])
 
     def test_professional_binary_in_exact_baseline_is_frozen_and_drift_is_refused(self):
         draft = self.create()

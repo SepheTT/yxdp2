@@ -3872,6 +3872,8 @@ export type AuthoringFormSummary = {
   updated_at: string;
 };
 export type AuthoringFormDraft = AuthoringFormSummary & { form: AuthoringFormInput; generation?: AuthoringFormPrepared;
+  reference_scope?: {current: {doc_id: string; file_id: string | null; status: string}[];
+    added_file_ids: string[]; removed_file_ids: string[]; pending: boolean; baseline_version_id: string | null; baseline_changed?: boolean};
   decision_hash?: string | null; decision_confirmed?: boolean; decision_validation?: DecisionValidation;
   decision_chapters?: {id: string; content_hash: string; reviewed: boolean}[];
   workflow_return_contexts?: Record<string, WorkflowReturnContext>;
@@ -3879,7 +3881,7 @@ export type AuthoringFormDraft = AuthoringFormSummary & { form: AuthoringFormInp
   assist?: AuthoringAssist;
   last_applied_generation?: AuthoringFormPrepared; recovery_reason?: string;
   /** Set when the form edits a skill it did not build: only prose, files and basis change. */
-  preserved_runtime?: { runtime_mode: "default" | "deep_agent";
+  preserved_runtime?: { runtime_mode: "default" | "deep_agent"; reference_editable?: boolean;
     /** The kept version's own files, targetable by delete/replace on the first edit. */
     files?: (Pick<AuthoringBundleAsset, "asset_ref" | "path" | "sha256" | "size_bytes"> & Partial<AuthoringBundleAsset>)[] } };
 export type AuthoringFormApplyResult = {
@@ -4972,10 +4974,11 @@ export async function validateContentDeploymentAsset(
   deploymentId: string,
   assetKey: string,
   proofRunId?: string | null,
+  review?: {result_correct: boolean; reviewed_version_id: string; reviewed_basis_hash?: string},
 ): Promise<ContentDeployment> {
   return requestJson<ContentDeployment>(
     `/skill-assets/content-deployments/${encodeURIComponent(deploymentId)}/validations/${encodeURIComponent(assetKey)}`,
-    { method: "POST", body: JSON.stringify({ proof_run_id: proofRunId ?? null }) },
+    { method: "POST", body: JSON.stringify({ proof_run_id: proofRunId ?? null, ...review }) },
   );
 }
 
@@ -6833,7 +6836,7 @@ export async function cancelSavedVersionPreview(runId: string): Promise<{
  */
 export type SavedVersionPreviewDetail<TOutput = import("@/components/skill-run/PatientRecordReport").PatientRecordReportValue | import("@/components/skill-run/CheckItemsReport").CheckItemsReportValue> = {
   result_view?: AuthorResultView | null;
-  skill_version_snapshot?: { skill_id?: string; skill_version_id?: string; version_label?: string; workflow_cards_display_snapshot?: WorkflowCardsDisplaySnapshot } | null;
+  skill_version_snapshot?: { skill_id?: string; skill_version_id?: string; version_label?: string; reference_basis_hash?: string; workflow_cards_display_snapshot?: WorkflowCardsDisplaySnapshot } | null;
   output_object?: TOutput | null;
   run_id: string;
   skill_id: string;
