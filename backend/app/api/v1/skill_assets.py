@@ -333,10 +333,10 @@ def validate_content_deployment_asset_endpoint(
     conn=Depends(get_db),
     current_user: CurrentUser = Depends(require_role("admin")),
 ):
-    del current_user
     try:
         return validate_content_deployment_asset(
-            conn, deployment_id, asset_key=asset_key, proof_run_id=payload.proof_run_id
+            conn, deployment_id, asset_key=asset_key, proof_run_id=payload.proof_run_id,
+            actor_user_id=current_user.user_id,
         )
     except ContentReleaseError as exc:
         _raise_content_error(exc)
