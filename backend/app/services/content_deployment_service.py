@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import time
 import os
 import shutil
 import subprocess
@@ -1923,6 +1924,7 @@ def reconcile_content_deployment(
     failed: ContentReleaseError | None = None
     pending = False
     from app.services.document_retrieval_gateway import (
+        MAX_RETRIEVAL_DEADLINE_SECONDS,
         AuthorizationContext,
         RequestedScope,
         search as search_documents,
@@ -2003,6 +2005,9 @@ def reconcile_content_deployment(
                 ),
                 candidate_budget=5,
                 context_token_budget=0,
+                # The 3.5 s interactive default fails large documents intermittently; an install
+                # check is not interactive, so allow what skill runs allow.
+                deadline_monotonic=time.monotonic() + MAX_RETRIEVAL_DEADLINE_SECONDS,
             )
             hits = list(bundle.candidates)
         except Exception as exc:
