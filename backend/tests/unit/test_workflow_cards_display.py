@@ -91,10 +91,12 @@ class CardsDisplayTests(unittest.TestCase):
         from fastapi import HTTPException
         from app.api.v1.skill_test import _project_saved_version_preview
         row=dict(run_id='trial', user_id='u', skill_id='parent',skill_version_id='parent-v1',run_purpose='studio_eval',
-            skill_version_snapshot_json=json.dumps(dict(build_skill_version_snapshot(self.version()), _runtime_limits={'private':True})))
+            skill_version_snapshot_json=json.dumps(dict(build_skill_version_snapshot(self.version()), _runtime_limits={'private':True}, reference_basis_hash='basis')))
         with patch('app.api.v1.skill_test.fetch_one',return_value=row), patch('app.services.patient_record_run_access.bound_run_read_access',return_value=(None,None)):
             result=_project_saved_version_preview(object(),'trial',user_id='u',is_admin=False)
             self.assertIn('workflow_cards_display_snapshot',result['skill_version_snapshot'])
             self.assertNotIn('_runtime_limits',result['skill_version_snapshot'])
+            # Content-release validation in the UI submits this hash with "结果正确".
+            self.assertEqual(result['skill_version_snapshot']['reference_basis_hash'],'basis')
             with self.assertRaises(HTTPException) as error: _project_saved_version_preview(object(),'trial',user_id='other',is_admin=False)
             self.assertEqual(error.exception.status_code,404)
