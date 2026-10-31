@@ -1738,7 +1738,8 @@ def get_file_text_preview(
 
 class FilePatchBody(BaseModel):
     display_name: Optional[str] = None
-    folder_id: Optional[str] = ...  # type: ignore[assignment]
+    # Absent = keep the folder, null = move to 未归类; told apart via model_fields_set.
+    folder_id: Optional[str] = None
     lifecycle_action: Optional[str] = None
 
 
@@ -1785,7 +1786,7 @@ def patch_file(
             user_id=user_id,
             is_admin=is_admin,
             display_name=body.display_name,
-            folder_id=body.folder_id,
+            folder_id=body.folder_id if "folder_id" in body.model_fields_set else ...,
             lifecycle_action=body.lifecycle_action,
         )
     except ValueError as e:

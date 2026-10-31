@@ -2418,3 +2418,36 @@ class TestFolderWritePermission(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestPatchFileRoute(unittest.TestCase):
+    """Rename/archive send no folder_id; that must keep the folder, while an explicit null moves to 未归类."""
+
+    def _patch(self, body):
+        app = _make_library_app(user=_ADMIN_USER, conn=_mock_conn())
+        client = TestClient(app, raise_server_exceptions=False)
+        with patch("app.api.v1.library._ensure_system_kb_file_write_enabled", return_value=_user_file("admin-1")), \
+                patch("app.api.v1.library.patch_library_file", return_value=_user_file("admin-1")) as svc:
+            resp = client.patch("/api/v1/library/files/f1", json=body)
+        return resp, svc
+
+    def test_rename_without_folder_id_keeps_folder(self):
+        resp, svc = self._patch({"display_name": "新名字.pdf"})
+        self.assertEqual(resp.status_code, 200, resp.text)
+        self.assertIs(svc.call_args.kwargs["folder_id"], ...)
+        self.assertEqual(svc.call_args.kwargs["display_name"], "新名字.pdf")
+
+    def test_archive_without_folder_id_keeps_folder(self):
+        resp, svc = self._patch({"lifecycle_action": "archive"})
+        self.assertEqual(resp.status_code, 200, resp.text)
+        self.assertIs(svc.call_args.kwargs["folder_id"], ...)
+
+    def test_explicit_null_folder_moves_to_unfiled(self):
+        resp, svc = self._patch({"folder_id": None})
+        self.assertEqual(resp.status_code, 200, resp.text)
+        self.assertIsNone(svc.call_args.kwargs["folder_id"])
+
+    def test_folder_id_moves(self):
+        resp, svc = self._patch({"folder_id": "folder-9"})
+        self.assertEqual(resp.status_code, 200, resp.text)
+        self.assertEqual(svc.call_args.kwargs["folder_id"], "folder-9")
