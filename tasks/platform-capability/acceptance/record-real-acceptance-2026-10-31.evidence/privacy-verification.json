@@ -1,0 +1,15 @@
+{
+  "checked_files": 112,
+  "checked_record_identifiers": 8,
+  "checked_distinct_record_excerpts": 81,
+  "complete_record_identifiers_found": 0,
+  "returned_record_excerpts_found": 0,
+  "result_hash_matches": true,
+  "implementation_hash_matches_current_catalog": 8,
+  "approval_fields_null": true,
+  "protected_files_unchanged": true,
+  "other_seven_binding_metrics_unchanged": true,
+  "original_failed_evidence_unchanged": true,
+  "supplemental_runs_exactly_two": true,
+  "script_sources_archived_as_txt": true
+}

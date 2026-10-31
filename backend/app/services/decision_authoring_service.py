@@ -84,12 +84,57 @@ def import_package(conn, *, form_draft_id, expected_revision, package, user_id, 
                 decision=decision, questions=[], user_id=user_id, is_admin=is_admin)
 
 
-def wait_for_package(conn, *, form_draft_id, expected_revision, user_id, is_admin=False):
+def wait_for_package(conn, *, form_draft_id, expected_revision, user_id, is_admin=False, downloaded=False):
     def change(assist, row):
         current(conn, form_draft_id, user_id, expected_revision)
         assist['decision_package_wait'] = dict(revision=expected_revision, at=utc_now_iso(), stale=False)
+        if downloaded:
+            assist['decision_package_wait']['downloaded'] = True
     store._update(conn, form_draft_id, user_id, change)
     return forms.get_form(conn, form_draft_id=form_draft_id, user_id=user_id)
+
+
+def request_package_preview(conn, *, form_draft_id, expected_revision, user_id, is_admin=False):
+    from app.services.decision_request_export import project_files
+    from app.services.library_file_service import get_file_or_raise
+    row, form = current(conn, form_draft_id, user_id, expected_revision)
+    names = []
+    if form.decision:
+        d = data(form.decision)
+        names = [n['label'] for key in ('inputs', 'calculations', 'checks', 'manual') for n in d[key]]
+    standards = []
+    for fid in form.basis_file_ids:
+        try:
+            f = get_file_or_raise(conn, file_id=fid, user_id=user_id, is_admin=is_admin)
+        except ValueError as exc:
+            raise forms.AuthoringFormError('资料权限已变化，请重新选择资料', 403) from exc
+        standards.append(dict(file_id=fid, title=f['original_name'], sha256=f['file_sha256']))
+    requirement = '\n\n'.join(f'{label}\n{getattr(form, key)}' for key, label in (
+        ('purpose', '需求描述'), ('input', '输入要求'), ('checks', '判断要求'),
+        ('steps', '处理要求'), ('output', '输出要求'), ('basis', '依据说明')))
+    return dict(revision=row['revision'], files=project_files(requirement=requirement,
+                author_notes=form.notes, item_names=names), standards=standards)
+
+
+def download_request_package(conn, *, files, standards, privacy_confirmed, **kwargs):
+    from app.services.decision_request_export import archive
+    # Lock revision through ACL check and projection; never reuse a stale preview.
+    forms._owned(conn, kwargs['form_draft_id'], kwargs['user_id'], for_update=True)
+    preview = request_package_preview(conn, **kwargs)
+    available = {s['file_id']: s for s in preview['standards']}
+    selected = []
+    for s in standards:
+        if s['file_id'] not in available or available[s['file_id']]['sha256'] != s['sha256']:
+            raise forms.AuthoringFormError('资料已变化，请重新预览申请文件', 409)
+        selected.append(dict(available[s['file_id']], public_source=s['public_source']))
+    if privacy_confirmed is not True or not (files or selected):
+        raise forms.AuthoringFormError('请逐文件核对并确认不含私密信息', 422)
+    try:
+        result = archive(revision=preview['revision'], files=files, standards=selected)
+    except ValueError as exc:
+        raise forms.AuthoringFormError(str(exc), 422) from exc
+    wait_for_package(conn, downloaded=True, **kwargs)
+    return result
 
 
 def describe_condition(condition, decision):

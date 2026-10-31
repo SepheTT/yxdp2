@@ -154,12 +154,16 @@ def validate(decision):
             ref = c['state_is']
             if ref.split('.')[0] not in inputs or lookup(ref, scope) is None:
                 issue('state_type', owner, f'状态判断“{ref}”必须引用当前范围内的一项原始资料；要表示“有某情况就交人工”，请声明一个是否输入并用比较条件判断它，计算结果未知时平台会自动转人工')
+            elif typ(lookup(ref, scope)) == 'text' and c['status'] not in ('value', 'incomplete'):
+                issue('state_type', owner, '文字输入只允许检查已填写（value）或未填写（incomplete）')
         else:
             left, right = c['left'], c['right']
             ln = lookup(left['ref'], scope) if 'ref' in left else None
             rn = lookup(right['ref'], scope) if 'ref' in right else None
             lt = typ(ln) if 'ref' in left else primitive(left['literal'])
             rt = typ(rn) if 'ref' in right else primitive(right['literal'])
+            if 'text' in (lt, rt):
+                issue('type', owner, '文字输入只能用 state_is 检查已填写或未填写，不能参与比较或计分')
             if lt == 'datetime' or rt == 'datetime':
                 issue('type', owner, '时间比较请先计算时间差，再比较数值')
             # Choice domains may contain numeric/boolean ids; literal membership is checked below.

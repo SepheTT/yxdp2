@@ -1,0 +1,16 @@
+{
+  "reason": "descendants of excluded interrupted first attempt",
+  "runs": [
+    {
+      "run_id": "b360685d-7965-4db0-bacc-d30b37ce6724",
+      "parent_run_id": "3dc0f9ad-c753-48e0-b9ae-abc15f18896c",
+      "status": "success"
+    },
+    {
+      "run_id": "de21ecec-dba2-4f25-811e-2d0eeff586d5",
+      "parent_run_id": "3dc0f9ad-c753-48e0-b9ae-abc15f18896c",
+      "status": "success"
+    }
+  ],
+  "missing_formal_runs": 0
+}

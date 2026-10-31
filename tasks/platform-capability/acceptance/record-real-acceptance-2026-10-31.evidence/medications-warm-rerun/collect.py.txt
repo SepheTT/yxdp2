@@ -1,0 +1,109 @@
+"""Read-only post-run collection. Never launches/retries any run."""
+import collections
+import hashlib
+import json
+from pathlib import Path
+import runpy
+
+m = runpy.run_path('/private/tmp/yxdp2-medications-rerun-1031/run.py')
+r = m['r']
+BASE = r.OUT
+r.OUT = BASE / 'medications-warm-rerun'
+r.db = m['readonly_db']
+results = []
+items = json.loads((r.OUT / 'inventory.json').read_text())
+replay = json.loads((r.OUT / 'replay-inputs.json').read_text())
+assert len(items) == len(replay) == 2
+ids = [x['run_id'] for x in items]
+with r.db() as c:
+    states = c.execute('SELECT run_id,status FROM general_runs WHERE run_id=any(%s)', (ids,)).fetchall()
+assert len(states) == 2 and all(x['status'] not in ('running','queued','pending') for x in states)
+results = [m['checks'].check(x) for x in ids]
+with r.db() as c:
+    for result, identity in zip(results, replay):
+        row = c.execute('SELECT inputs_json,options_json,run_purpose,skill_version_snapshot_json FROM general_runs WHERE run_id=%s', (result['run_id'],)).fetchone()
+        result['input_hash_matches'] = m['digest'](r.obj(row['inputs_json'])['general_input']) == identity['general_input_hash']
+        result['run_purpose'] = row['run_purpose']
+        binding = c.execute('SELECT encounter_id,version_id FROM encounter_run_bindings WHERE run_id=%s', (result['run_id'],)).fetchone()
+        result['version_prefix_matches'] = binding['version_id'][:8] == identity['version_prefix']
+        limits = r.obj(row['skill_version_snapshot_json']).get('_runtime_limits', {})
+        chars = c.execute('SELECT sum(char_length(full_text)) chars FROM document_content_units WHERE parse_run_id=%s', (limits.get('record_text_parse_run_id'),)).fetchone()['chars']
+        result['limits']['independent_bound_parse_chars_match'] = chars == limits.get('record_text_chars')
+        assert result['input_hash_matches'] and result['version_prefix_matches'] and row['run_purpose'] == 'studio_eval'
+        assert result['binding_matches_output'] and result['limits']['independent_bound_parse_chars_match'] and result['limits']['formula_matches']
+        r.dump('check-' + result['run_id'] + '.json', result)
+    model_totals = c.execute("""SELECT count(*) calls,
+        count(*) FILTER (WHERE lower(a.model_name) LIKE '%%minimax%%' OR lower(coalesce(a.api_base_raw,p.api_base,'')) LIKE '%%minimax%%') minimax_calls,
+        count(*) FILTER (WHERE a.model_name<>'qwen3.8-27b') non_qwen_calls,
+        count(*) FILTER (WHERE a.api_base_raw IS NULL) missing_raw_endpoint,
+        count(*) FILTER (WHERE a.status_code=200) http_200
+        FROM llm_call_audit a LEFT JOIN llm_provider p USING(provider_id) WHERE a.run_id=any(%s)""", (ids,)).fetchone()
+    audit = c.execute('SELECT run_id,task_name,model_name,status_code,count(*) calls FROM llm_call_audit WHERE run_id=any(%s) GROUP BY 1,2,3,4 ORDER BY 1,2,3,4', (ids,)).fetchall()
+    evidence_ids = list(dict.fromkeys(x[k] for x in replay for k in ('prior_1030_run_id','prior_failed_1031_run_id','new_run_id')))
+    scope_rows = c.execute('SELECT run_id,run_purpose,options_json,inputs_json,agent_trace_json,output_object_json FROM general_runs WHERE run_id=any(%s)', (evidence_ids,)).fetchall()
+    scopes = []
+    for row in scope_rows:
+        inputs = r.obj(row['inputs_json']); options = r.obj(row['options_json'])
+        payload = {**inputs, **options}
+        docs = sorted(payload['kb_scope']['doc_ids'])
+        trace = r.obj(row['agent_trace_json'])
+        prefetch = next(s for s in trace.get('steps', []) if s.get('step') == 'material_prefetch')
+        raw_trace = json.dumps(trace, ensure_ascii=False)
+        output = r.obj(row['output_object_json'])
+        old_check = json.loads((BASE/('check-' + row['run_id'] + '.json')).read_text()) if (BASE/('check-' + row['run_id'] + '.json')).exists() else None
+        scopes.append(dict(run_id=row['run_id'],run_purpose=row['run_purpose'],reference_trial_present='_reference_trial' in payload,
+            frozen_document_count=len(docs),frozen_document_ids_hash=m['digest'](docs),
+            material_plan_has_topic_search=any(b.get('block_id') == 'knowledge.topic_search' for b in prefetch.get('blocks',[])),
+            expected_ledger_id_seen='303256b2a437b2ebeddf3da1' in raw_trace,
+            mistyped_ledger_id_seen='303256b2a40a231ef8d53da8' in raw_trace,
+            completion=output.get('analysis_completion'),
+            prior_gap_counts=old_check.get('gaps') if old_check else None))
+    assert len(scopes) == 6
+    assert len({x['frozen_document_ids_hash'] for x in scopes}) == 1
+    assert all(x['frozen_document_count'] == 3 and x['run_purpose'] == 'studio_eval' and not x['reference_trial_present'] for x in scopes)
+    end = c.execute('SELECT now() t').fetchone()['t']
+    readonly = dict(default_transaction_read_only=c.execute('SHOW default_transaction_read_only').fetchone()['default_transaction_read_only'],
+        transaction_read_only=c.execute('SHOW transaction_read_only').fetchone()['transaction_read_only'])
+    counts = c.execute('''SELECT
+        (SELECT count(*) FROM encounter_run_bindings WHERE run_id=any(%s)) encounter_run_bindings,
+        (SELECT count(*) FROM patient_record_qa_runs WHERE general_run_id=any(%s)) qa_contexts,
+        (SELECT count(*) FROM patient_record_returned_sources WHERE payload_json::jsonb->>'general_run_id'=any(%s)) returned_sources''', (ids,ids,ids)).fetchone()
+r.dump('model-audit.json', dict(totals=model_totals, per_run=audit))
+r.dump('diagnosis-corroboration.json', dict(prior_diagnosis_source='User-supplied read-only diagnosis; corroborated code and frozen scopes', scopes=scopes,
+    original_failures_cause='existing knowledge.topic_search retrieval_deadline_exceeded after cold restart; first record also one model ledger-ID typo',
+    related_to_1249=False,default_retrieval_deadline_seconds=3.5,
+    cold_cache_causation='Prior diagnostic conclusion supplied by user, not a new cache fault-injection experiment',
+    code_locations=['material_blocks/registry.py:87','material_blocks/runtime.py:235','document_retrieval_gateway.py:64'],
+    introduced_commit='0e53a440f'))
+assert model_totals['minimax_calls'] == model_totals['non_qwen_calls'] == model_totals['missing_raw_endpoint'] == 0
+snap = r.snapshot('snapshot-after.json')
+assert snap == json.loads((r.OUT/'snapshot-before.json').read_text()) == json.loads((BASE/'snapshot-after.json').read_text())
+after_processes = m['finalize_evidence'].processes()
+r.dump('processes-after.json', after_processes)
+assert after_processes == json.loads((r.OUT/'processes-before.json').read_text())
+runtime = json.loads((BASE/'runtime-code-before.json').read_text())
+assert all(m['file_hash'](r.ROOT/'backend/app/services'/p) == h for p,h in runtime.items())
+original_files = json.loads((m['TEMP']/'existing-evidence-hashes.json').read_text())
+assert all(m['file_hash'](r.ROOT/p) == h for p,h in original_files.items())
+protected = json.loads((BASE/'protected-before.json').read_text())
+assert all(m['file_hash'](r.ROOT/p) == h for p,h in protected.items())
+assert r.api('/health')[0] == 200
+window = json.loads((r.OUT/'window.json').read_text()); window['end'] = end
+r.dump('window.json',window)
+passing = [x['run_id'] for x in results if x['status'] == 'success' and x['completion'] == 'completed'
+    and x['binding_matches_output'] and x['input_hash_matches'] and x['version_prefix_matches']
+    and x['ledger']['expected'] == x['ledger']['actual'] > 0
+    and all(x['ledger'][k] == 0 for k in ('missing','extra','duplicates'))]
+assert all(x['citations'].get('passed',0) == x['citations'].get('total',0) and x['basis'].get('passed',0) == x['basis'].get('total',0) and x['contract_rejections'] == 0 for x in results)
+summary = dict(binding_ref='material.record.medications:material_plan',run_count=2,
+    runs=[{k:x[k] for k in ('run_id','version_prefix','status','completion','binding_matches_output','input_hash_matches','ledger','gaps','citations','basis','contract_rejections')} for x in results],
+    passing_run_ids=passing,medications_passed=bool(passing),verdict='READY' if passing else 'NOT READY',
+    other_bindings_rerun=0,prior_failed_runs_retained=[x[1] for x in m['PRIOR']],
+    model_totals=model_totals,new_objects=counts,direct_database_access=readonly,
+    snapshots_equal=True,process_identity_equal=True,runtime_bytes_unchanged=True,
+    original_evidence_unchanged_before_delivery=True,formal_registration_unchanged=True,
+    clinical_review='待药师',
+    collection_note='Post-run read-only query used incorrect purpose column; corrected to run_purpose and collected existing two runs without replay')
+r.dump('summary.json',summary)
+r.dump('collection-script-provenance.json',dict(script_sha256=m['file_hash'](Path(__file__)),launch_requests=0))
+print(json.dumps(summary, ensure_ascii=False),flush=True)

@@ -641,6 +641,7 @@ async def stream_skill_run(
     )
 
     skill_id = skill["skill_id"]
+    _validate_launch_contract_runtime_files(conn, version, list(input_files or []))
     if run_purpose == "studio_eval":
         from app.services.material_blocks.templates import assert_template_selection
         assert_template_selection(loads_json(version.get("skill_config_json"), {}) or {}, privileged=is_admin)
@@ -653,6 +654,7 @@ async def stream_skill_run(
         supplementary_files=supplementary_files, case_id=case_id,
     )
     runtime_payload = dict(runtime_options) if isinstance(runtime_options, dict) else {}
+    run_id = str(uuid.uuid4())
     from app.services.per_check_packet_contract import reject_external_packet_options
     reject_external_packet_options(runtime_payload)
     skill_run_context = runtime_payload.get("skill_run_context") if isinstance(runtime_payload.get("skill_run_context"), dict) else {}
@@ -678,14 +680,10 @@ async def stream_skill_run(
     # authorizes Skill retrieval against this persisted snapshot; without it,
     # runs launched from /skills/{id}/run-stream could see the tool but every
     # search failed with run_scope_unavailable and fell back to full-file reads.
-    from app.services.tool_runtime.search_skill_kb_tool import _resolve_bound_doc_ids
-
-    frozen_kb_doc_ids = _resolve_bound_doc_ids(
-        conn,
-        skill_id=skill_id,
-        user_id=user_id,
-        is_admin=is_admin,
-        kb_scope={
+    from app.services.skill_reference_scope_service import freeze as freeze_references
+    frozen_kb_doc_ids, reference_doc_ids = freeze_references(
+        conn, skill_id=skill_id, version=version, user_id=user_id, is_admin=is_admin,
+        run_purpose=run_purpose, options=runtime_payload, run_id=run_id, requested_scope={
             "doc_ids": selected_doc_ids,
             "collection_ids": selected_doc_collection_ids,
         },
@@ -726,6 +724,7 @@ async def stream_skill_run(
         selected_doc_ids=selected_doc_ids,
         selected_doc_collection_ids=selected_doc_collection_ids,
         selected_table_ids=selected_table_ids,
+        reference_doc_ids=reference_doc_ids,
     )
     file_role_context_snapshot = json.dumps(frc, ensure_ascii=False) if (frc.get("system") or frc.get("data")) else None
 
@@ -740,6 +739,7 @@ async def stream_skill_run(
             is_admin=is_admin,
             selected_doc_ids=selected_doc_ids,
             selected_collection_ids=selected_doc_collection_ids,
+            reference_doc_ids=reference_doc_ids,
         )
         has_data_tables = bool(fetch_one(
             conn,
@@ -765,7 +765,6 @@ async def stream_skill_run(
     effective_execution_protocol = _resolve_execution_protocol(dict(version))
 
     # Create audit record
-    run_id = str(uuid.uuid4())
     now = utc_now_iso()
     skill_snapshot = {
         "skill_id": skill_id,

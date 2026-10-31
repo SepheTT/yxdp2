@@ -5,14 +5,16 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
 import type { AuthoringBundleAsset, FormAssetOperation } from "@/lib/api";
+import type { ReactNode } from 'react';
 
 /** A skill the form did not build (e.g. imported): one prose box instead of the seven sections. */
-export function PreservedBodyFields({ body, onChange, basisNames, disabled, hasDirectory }: {
+export function PreservedBodyFields({ body, onChange, basisNames, basis, disabled, hasDirectory }: {
   body: string; onChange: (body: string) => void; basisNames: string[]; disabled: boolean; hasDirectory: boolean;
+  basis?: ReactNode;
 }) {
   return <>
     <p role="note" className="rounded-md border p-4 text-sm leading-6 text-muted-foreground">
-      这是导入的技能，运行方式沿用导入时的设置，只会改你改动的正文和附件；名称和依据资料沿用原技能。
+      这是导入的技能，运行方式沿用导入时的设置，名称不变。可修改正文和附件。{basis ? '依据资料先在草稿中修改并试跑，发布时切换。' : '依据资料沿用原技能。'}
       {hasDirectory ? "原有附件会自动带到新版本，也可以在下方删除或替换。" : "这个技能导入时只有正文，没有附件。"}
     </p>
     <Card className="min-w-0">
@@ -23,11 +25,11 @@ export function PreservedBodyFields({ body, onChange, basisNames, disabled, hasD
       <CardContent><Textarea id="form-body" aria-label="正文" aria-required readOnly={disabled} value={body} rows={18}
         className="min-h-80 font-mono text-sm leading-6" onChange={event => { if (!disabled) onChange(event.target.value); }} /></CardContent>
     </Card>
-    <Card className="min-w-0"><CardHeader><CardTitle className="text-base">依据资料</CardTitle>
+    {basis || <Card className="min-w-0"><CardHeader><CardTitle className="text-base">依据资料</CardTitle>
       <p className="text-sm text-muted-foreground">依据资料沿用原技能的绑定，这里不能修改。</p></CardHeader>
       <CardContent className="space-y-2 text-sm">{basisNames.length ? basisNames.map((name, index) =>
         <p key={index} className="break-all rounded-md bg-secondary p-3 text-xs">{name}</p>) : <p className="text-muted-foreground">原技能没有绑定依据资料。</p>}</CardContent>
-    </Card>
+    </Card>}
   </>;
 }
 

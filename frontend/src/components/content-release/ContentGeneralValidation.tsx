@@ -25,6 +25,8 @@ export function ContentGeneralValidation({ deploymentId, item, disabled, onChang
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
   const [repeatConfirmed, setRepeatConfirmed] = useState(false);
+  const [review, setReview] = useState<{runId: string; versionId: string; basisHash?: string; output: string} | null>(null);
+  const [resultCorrect, setResultCorrect] = useState(false);
   const payload = item.target_refs.source_payload as { version?: { input_schema?: { fields?: Array<{ key: string; label?: string; type?: string; required?: boolean }> } } } | undefined;
   const fields = payload?.version?.input_schema?.fields || [];
   const terminalFailed = ["failed", "blocked", "cancelled"].includes(status);
@@ -49,7 +51,11 @@ export function ContentGeneralValidation({ deploymentId, item, disabled, onChang
         },
       });
       setStatus("success");
-      onChange(await validateContentDeploymentAsset(deploymentId, item.asset_key, proof));
+      const detail = await getSavedVersionPreview(proof);
+      if (detail.run_id !== proof || detail.skill_id !== skillId || detail.skill_version_id !== versionId || detail.status !== 'success') throw new Error('试跑结果与当前候选不一致。');
+      setReview({runId: proof, versionId, basisHash: detail.skill_version_snapshot?.reference_basis_hash,
+        output: detail.output || JSON.stringify(detail.output_object || {}, null, 2)});
+      setResultCorrect(false);
     } catch (caught) {
       if (!activeId && caught instanceof ApiRequestError && caught.status >= 400 && caught.status < 500) {
         setStartPending(false); localStorage.removeItem(storageKey + ":pending");
@@ -93,6 +99,17 @@ export function ContentGeneralValidation({ deploymentId, item, disabled, onChang
       </div>
       {terminalFailed ? <div className="space-y-2"><label className="flex gap-2 text-sm"><input type="checkbox" checked={repeatConfirmed} onChange={e => setRepeatConfirmed(e.target.checked)} />原运行已结束，我确认用当前材料重新试跑</label>
         <Button variant="outline" disabled={!repeatConfirmed || busy || disabled} onClick={() => void validate(true)}>重新试跑</Button></div> : null}
+      {review && review.versionId === versionId && review.runId === runId && <div className="space-y-2">
+        <pre className="max-h-96 overflow-auto whitespace-pre-wrap text-xs">{review.output}</pre>
+        <label className="flex gap-2 text-sm"><input type="checkbox" checked={resultCorrect} onChange={e => setResultCorrect(e.target.checked)} />我已核对本次试跑结果，结果正确</label>
+        <Button disabled={!resultCorrect || busy || disabled} onClick={async () => {
+          setBusy(true); setError('');
+          try { onChange(await validateContentDeploymentAsset(deploymentId, item.asset_key, review.runId,
+            {result_correct: true, reviewed_version_id: review.versionId, reviewed_basis_hash: review.basisHash})); }
+          catch (caught) { setError(caught instanceof Error ? caught.message : '结果核对未保存。'); }
+          finally { setBusy(false); }
+        }}>确认结果并提交验证</Button>
+      </div>}
     </>}
     {error ? <p role="alert" className="break-words text-sm text-destructive">{error}</p> : null}
   </section>;

@@ -447,6 +447,7 @@ def resolve_bound_files(
     is_admin: bool = False,
     selected_doc_ids: list[str] | None = None,
     selected_collection_ids: list[str] | None = None,
+    reference_doc_ids: list[str] | None = None,
 ) -> list[dict]:
     """Resolve bound files for a skill: skill_kb_bindings → kb_documents → files.
 
@@ -458,7 +459,7 @@ def resolve_bound_files(
     # Get doc_ids the caller can actually read AND that are bound to this skill
     readable_doc_ids = resolve_readable_doc_ids_for_skill(
         conn, user_id=user_id, is_admin=is_admin, skill_id=skill_id,
-    )
+    ) if reference_doc_ids is None else reference_doc_ids
     selected_doc_id_set = {
         str(item or "").strip()
         for item in (selected_doc_ids or [])
@@ -470,7 +471,7 @@ def resolve_bound_files(
         if str(item or "").strip()
     }
 
-    if selected_doc_id_set:
+    if selected_doc_id_set and reference_doc_ids is None:
         readable_doc_ids = [doc_id for doc_id in readable_doc_ids if doc_id in selected_doc_id_set]
     if not readable_doc_ids:
         return []
@@ -490,7 +491,7 @@ def resolve_bound_files(
     result = []
     for r in rows:
         d = dict(r)
-        if selected_collection_id_set and not selected_doc_id_set and str(d.get("folder_id") or "") not in selected_collection_id_set:
+        if reference_doc_ids is None and selected_collection_id_set and not selected_doc_id_set and str(d.get("folder_id") or "") not in selected_collection_id_set:
             continue
         d["stored_path"] = str(require_local_path(d))
         result.append(d)

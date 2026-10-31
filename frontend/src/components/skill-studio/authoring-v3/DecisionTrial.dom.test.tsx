@@ -45,7 +45,7 @@ test('rule trial uses the host manual conclusion, confirmed deductions, concrete
 });
 test('source, missed and other feedback record the choice without calling a model or navigating',async()=>{
   for(const label of ['原文取错了','漏了内容','其他']){
-    const rendered=view();fireEvent.click(screen.getAllByRole('button',{name:'有问题'})[0]);const dialog=screen.getByRole('dialog',{name:'这一项哪里不对？'});
+    const rendered=view();const check=screen.getByRole('heading',{name:'首次病程记录超时 · 已确认 1 次'}).closest('article');fireEvent.click(within(check).getByRole('button',{name:'有问题'}));const dialog=screen.getByRole('dialog',{name:'这一项哪里不对？'});
     assert.equal(within(dialog).getAllByRole('radio').some((e:HTMLInputElement)=>e.checked),false);
     fireEvent.click(within(dialog).getByLabelText(label));fireEvent.click(within(dialog).getByRole('button',{name:'提交'}));await screen.findByText('已记入本次试跑反馈');
     assert.equal(calls.at(-2)?.name,'review');assert.equal(calls.filter(c=>c.name==='go').length,0);rendered.unmount();
@@ -53,10 +53,15 @@ test('source, missed and other feedback record the choice without calling a mode
   assert.deepEqual(calls.filter(c=>c.name==='review').map(c=>c.args[2].kind),['source','missed','other']);
 });
 test('standard feedback persists first, then opens the corresponding rule; CAS failure preserves the explanation',async()=>{
-  view();fireEvent.click(screen.getAllByRole('button',{name:'有问题'})[0]);fireEvent.click(screen.getByLabelText('判断标准不对'));fireEvent.change(screen.getByLabelText('正确的应该是（可选）'),{target:{value:'按入院后8小时'}});
+  view();const check=screen.getByRole('heading',{name:'首次病程记录超时 · 已确认 1 次'}).closest('article');fireEvent.click(within(check).getByRole('button',{name:'有问题'}));fireEvent.click(screen.getByLabelText('判断标准不对'));fireEvent.change(screen.getByLabelText('正确的应该是（可选）'),{target:{value:'按入院后8小时'}});
   fail=true;fireEvent.click(screen.getByRole('button',{name:'提交'}));await screen.findByRole('alert');assert.equal(calls.some(c=>c.name==='go'),false);assert.equal(screen.getByLabelText('正确的应该是（可选）').value,'按入院后8小时');
   fail=false;fireEvent.click(screen.getByRole('button',{name:'提交'}));await waitFor(()=>assert.equal(calls.find(c=>c.name==='go')?.args[0],'late'));
-  const request=calls.find(c=>c.name==='review')!.args[2];assert.equal(request.expected_revision,3);assert.equal(request.version_id,'version-1');assert.equal(request.kind,'standard');
+  const request=calls.find(c=>c.name==='review')!.args[2];assert.equal(request.expected_revision,3);assert.equal(request.version_id,'version-1');assert.equal(request.kind,'standard');assert.equal(request.rule_id,'late');
+});
+test('standard feedback on the overall conclusion persists first, then opens the conclusion rule',async()=>{
+  view();const conclusion=screen.getByText('综合结论的判断依据尚未核清').closest('li');fireEvent.click(within(conclusion).getByRole('button',{name:'有问题'}));
+  fireEvent.click(screen.getByLabelText('判断标准不对'));fireEvent.click(screen.getByRole('button',{name:'提交'}));await waitFor(()=>assert.equal(calls.find(c=>c.name==='go')?.args[0],'conclusion'));
+  assert.equal(calls.find(c=>c.name==='review')!.args[2].rule_id,'conclusion');assert.deepEqual(calls.map(c=>c.name),['review','assist','go']);
 });
 test('save example offers author conclusion and optional key score; completion is a separate write',async()=>{
   view();fireEvent.click(screen.getByRole('button',{name:'保存为对照例子'}));assert.equal(screen.getByLabelText('你认定的结论').value,'待人工判断');
@@ -83,6 +88,30 @@ test('calculator hides prior-material action without a trial; otherwise fills ac
   render(<DecisionCalculator rules={rules()} draft={draft()} disabled={false}/>);fireEvent.click(screen.getByText('用几个数看看怎么算（可选）'));fireEvent.click(await screen.findByRole('button',{name:'使用上次试跑的数据（5512）'}));
   assert.equal(screen.getByLabelText('入院时间的资料状态').value,'conflict');assert.equal(screen.getByLabelText('首次病程记录完成',{selector:'input'}).value,'2026-10-04T02:20');assert.match(screen.getByText(/当前使用上次试跑/).textContent,/没有重新读材料/);
   fireEvent.click(screen.getByRole('button',{name:'试算'}));await screen.findByText('试算结果 · 甲级');assert.deepEqual(calls.find(c=>c.name==='calculate')!.args[3],trialData.facts);
+});
+test('calculator has raw text inputs, blank means missing, costs fold and prior text refreshes exactly',async()=>{
+  const r=rules();r.inputs.push({id:'indication',label:'主要适应证',instruction:'填写本次明确适应证',type:'text',source:'user_field',max_length:500},
+    {id:'amount',label:'比较金额',instruction:'同周期费用',type:'number',source:'user_field',ui_section:'costs'});
+  const d=draft();if('decision' in d.form)d.form.decision=r;
+  const text='  原发性高胆固醇血症（高危）  ';
+  trialData={label:'文字快照',facts:{indication:{status:'value',value:text,sources:[]},alternative:{status:'value',value:false},amount:{status:'value',value:0}}};
+  render(<DecisionCalculator rules={r} draft={d} disabled={false}/>);
+  fireEvent.click(screen.getByText('用几个数看看怎么算（可选）'));
+  const input=screen.getByLabelText('主要适应证') as HTMLInputElement;
+  assert.equal(input.type,'text');assert.equal(input.maxLength,500);assert.equal(input.value,'');
+  assert.equal(screen.getByText('费用比较（可选）').closest('details').open,false);
+  assert.ok(screen.getByText('不填费用可先查看其他章节，暂不形成完整总分。'));
+  fireEvent.click(await screen.findByRole('button',{name:'使用上次试跑的数据（文字快照）'}));
+  assert.equal(input.value,text);assert.equal(screen.getByRole('combobox',{name:'有替代药'}).value,'false');
+  assert.equal(screen.getByLabelText('比较金额',{selector:'input'}).value,'0');
+  fireEvent.click(screen.getByRole('button',{name:'试算'}));await waitFor(()=>assert.equal(calls.filter(c=>c.name==='calculate').length,1));
+  assert.equal(calls.find(c=>c.name==='calculate')!.args[3].indication.value,text);
+  fireEvent.change(input,{target:{value:'   '}});fireEvent.click(screen.getByRole('button',{name:'试算'}));
+  await waitFor(()=>assert.equal(calls.filter(c=>c.name==='calculate').length,2));
+  assert.equal(calls.filter(c=>c.name==='calculate')[1].args[3].indication.status,'incomplete');
+  fireEvent.change(input,{target:{value:text}});fireEvent.click(screen.getByRole('button',{name:'试算'}));
+  await waitFor(()=>assert.equal(calls.filter(c=>c.name==='calculate').length,3));
+  assert.deepEqual(calls.filter(c=>c.name==='calculate')[2].args[3].indication,{status:'value',value:text,sources:[]});
 });
 test('returning from problem feedback opens and locates the corresponding rule card',async()=>{
   render(<RulesView draft={draft()} disabled={false} dirty={false} shapeConfirmed={true} focusRule={{id:'late',seq:1}} onSaved={async()=>{}} onNext={()=>{}}/>);

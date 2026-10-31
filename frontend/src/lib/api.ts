@@ -4107,6 +4107,8 @@ export type AuthoringFormSummary = {
   updated_at: string;
 };
 export type AuthoringFormDraft = AuthoringFormSummary & { form: AuthoringFormInput; generation?: AuthoringFormPrepared;
+  reference_scope?: {current: {doc_id: string; file_id: string | null; status: string}[];
+    added_file_ids: string[]; removed_file_ids: string[]; pending: boolean; baseline_version_id: string | null; baseline_changed?: boolean};
   decision_hash?: string | null; decision_confirmed?: boolean; decision_validation?: DecisionValidation;
   decision_chapters?: {id: string; content_hash: string; reviewed: boolean}[];
   workflow_return_contexts?: Record<string, WorkflowReturnContext>;
@@ -4114,7 +4116,7 @@ export type AuthoringFormDraft = AuthoringFormSummary & { form: AuthoringFormInp
   assist?: AuthoringAssist;
   last_applied_generation?: AuthoringFormPrepared; recovery_reason?: string;
   /** Set when the form edits a skill it did not build: only prose, files and basis change. */
-  preserved_runtime?: { runtime_mode: "default" | "deep_agent";
+  preserved_runtime?: { runtime_mode: "default" | "deep_agent"; reference_editable?: boolean;
     /** The kept version's own files, targetable by delete/replace on the first edit. */
     files?: (Pick<AuthoringBundleAsset, "asset_ref" | "path" | "sha256" | "size_bytes"> & Partial<AuthoringBundleAsset>)[] } };
 export type AuthoringFormApplyResult = {
@@ -4205,7 +4207,7 @@ export type TrialRun = { run_id: string; label: string; input: Record<string, un
   feedback?: { kind: TrialFeedbackKind; text: string } | null; diagnosis?: { cause: string; evidence: string } | null };
 export type TrialRound = { version_id: string; at?: string; change?: string; runs: TrialRun[] };
 export type AuthoringAssist = {
-  decision_package_wait?: { revision: number; at: string; stale: boolean };
+  decision_package_wait?: { revision: number; at: string; stale: boolean; downloaded?: boolean };
   decision_package?: { revision: number; imported_at: string; metadata: unknown };
   decision_edited_ids?: string[];
   review?: { revision: number; at: string; result: RequirementReview };
@@ -4236,7 +4238,8 @@ export type DecisionMissing = { action: 'unknown' | 'use_value'; statuses?: ('ab
   value?: string | number | boolean | unknown[]; basis?: DecisionBasis };
 /** Optional fields follow the PR1 discriminated schemas; API writes validate the exact schema. */
 export type DecisionNode = { id: string; label: string; group?: string; basis?: DecisionBasis;
-  instruction?: string; type?: 'choice' | 'boolean' | 'number' | 'datetime' | 'events';
+  instruction?: string; type?: 'choice' | 'boolean' | 'number' | 'datetime' | 'events' | 'text';
+  max_length?: number; ui_section?: 'evaluation' | 'costs';
   source?: 'material' | 'user_field'; binding?: string; evidence?: 'required' | 'user_value';
   options?: DecisionOption[]; domain?: { min?: number; max?: number; integer?: boolean };
   meaning?: string; precision?: 'day' | 'hour' | 'minute' | 'second'; missing?: DecisionMissing;
@@ -5207,10 +5210,11 @@ export async function validateContentDeploymentAsset(
   deploymentId: string,
   assetKey: string,
   proofRunId?: string | null,
+  review?: {result_correct: boolean; reviewed_version_id: string; reviewed_basis_hash?: string},
 ): Promise<ContentDeployment> {
   return requestJson<ContentDeployment>(
     `/skill-assets/content-deployments/${encodeURIComponent(deploymentId)}/validations/${encodeURIComponent(assetKey)}`,
-    { method: "POST", body: JSON.stringify({ proof_run_id: proofRunId ?? null }) },
+    { method: "POST", body: JSON.stringify({ proof_run_id: proofRunId ?? null, ...review }) },
   );
 }
 
@@ -7076,7 +7080,7 @@ export async function cancelSavedVersionPreview(runId: string): Promise<{
  */
 export type SavedVersionPreviewDetail<TOutput = import("@/components/skill-run/PatientRecordReport").PatientRecordReportValue | import("@/components/skill-run/CheckItemsReport").CheckItemsReportValue> = {
   result_view?: AuthorResultView | null;
-  skill_version_snapshot?: { skill_id?: string; skill_version_id?: string; version_label?: string; workflow_cards_display_snapshot?: WorkflowCardsDisplaySnapshot } | null;
+  skill_version_snapshot?: { skill_id?: string; skill_version_id?: string; version_label?: string; reference_basis_hash?: string; workflow_cards_display_snapshot?: WorkflowCardsDisplaySnapshot } | null;
   output_object?: TOutput | null;
   run_id: string;
   skill_id: string;
@@ -12103,6 +12107,28 @@ export const markDecisionReview = (runId: string, itemIndex: number, stage: 'ope
 
 // Rule trials: host facts and deterministic comparisons, bound to the form revision and trial version.
 export type DecisionTrialContext = { expected_revision: number; version_id: string };
+export type TrialConditions = {identity: string; matches: {run_id: string; status: string; label: string}[]; unknown: string[]};
+export function getTrialConditions(id: string, payload: DecisionTrialContext & {inputs: Record<string, unknown>; input_files: string[]}): Promise<TrialConditions> {
+  return requestJson(formPath(id, 'decision/trial-conditions'), {method:'POST', body:JSON.stringify(payload)});
+}
+export type TrialComparison = {status: string; message?: string; before_run_id?: string;
+  facts?: {id:string;label:string;before:unknown;after:unknown}[]; scores?: {id:string;label:string;before:unknown;after:unknown}[];
+  conclusion_changed?:boolean; before_conclusion?:string; after_conclusion?:string};
+export function compareDecisionTrial(id: string, runId: string, context: DecisionTrialContext): Promise<TrialComparison> {
+  return requestJson(formPath(id, `decision/trials/${encodeURIComponent(runId)}/comparison`), {method:'POST', body:JSON.stringify(context)});
+}
+export type RequestPackageFile = {name:'requirements.txt'|'author-notes.txt'|'standard-items.txt';content:string};
+export type RequestPackagePreview = {revision:number;files:RequestPackageFile[];standards:{file_id:string;title:string;sha256:string}[]};
+export function previewRuleRequest(id:string, expected_revision:number):Promise<RequestPackagePreview> {
+  return requestJson(formPath(id, 'decision/request-package/preview'), {method:'POST',body:JSON.stringify({expected_revision})});
+}
+export async function downloadRuleRequest(id:string, payload:{expected_revision:number;files:RequestPackageFile[];
+  standards:{file_id:string;sha256:string;public_source:string}[];privacy_confirmed:true}):Promise<void> {
+  const response=await fetch(`${API_BASE}${formPath(id, 'decision/request-package/download')}`, {
+    method:'POST',headers:{...userHeaders(),'Content-Type':'application/json'},body:JSON.stringify(payload)});
+  if(!response.ok){const error=await response.json().catch(()=>({}));throw new ApiRequestError(response.status,'下载未完成',undefined,typeof error.detail==='string'?error.detail:undefined);}
+  const url=URL.createObjectURL(await response.blob());const a=document.createElement('a');a.href=url;a.download='rule-request.zip';a.click();URL.revokeObjectURL(url);
+}
 export type DecisionItemFeedback = { rule_id: string; kind: 'source' | 'standard' | 'missed' | 'other'; text: string; at?: string };
 export type DecisionExampleComparison = { status: 'needs_trial' | 'recomputed'; message?: string; changed?: boolean;
   conclusion_changed?: boolean; calculations_changed?: boolean; previous_conclusion?: string;

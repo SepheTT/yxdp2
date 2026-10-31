@@ -15,6 +15,18 @@ FIXTURES = Path(__file__).resolve().parents[1] / 'fixtures' / 'decision_rules'
 
 
 class DecisionLifecycleTests(unittest.TestCase):
+    def test_reference_membership_hash_qualifies_only_new_protocol_fingerprints(self):
+        from app.services.skill_reference_scope_service import SCHEMA, scope_hash
+        legacy = lifecycle.version_fingerprint(self.version)
+        harmless = {**self.version, 'authoring_meta': {'unrelated_audit':'value'}}
+        self.assertEqual(lifecycle.version_fingerprint(harmless), legacy)
+        basis = dict(schema_version=SCHEMA, members=[], hash=scope_hash([]), source={}, baseline={})
+        new = {**self.version, 'authoring_meta':{'reference_basis':basis}}
+        self.assertNotEqual(lifecycle.version_fingerprint(new), legacy)
+        m = dict(doc_id='new',file_id='file',identity='signature',binding_role='reference',binding_scope='specific_skill',enabled=True,priority=0)
+        other = deepcopy(new); other['authoring_meta']['reference_basis'].update(members=[m],hash=scope_hash([m]))
+        self.assertNotEqual(lifecycle.version_fingerprint(other), lifecycle.version_fingerprint(new))
+
     def setUp(self):
         self.rule = json.loads((FIXTURES/'a_drug_selection.json').read_text())
         self.form = AuthoringFormInput(decision=self.rule)

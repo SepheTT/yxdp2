@@ -1809,12 +1809,14 @@ def exec_skill(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResol
         else:
             from app.services.skill_run_service import _build_input_text, validate_inputs
 
+            general_input = {key: encoded[key] if key in encoded else item.value
+                             for key, item in mapping.items()}
             string_mapping = {
-                key: encoded[key] if key in encoded else (
-                    json.dumps(item.value, ensure_ascii=False) if isinstance(item.value, (dict, list))
-                    else ("" if item.value is None else str(item.value))
+                key: (
+                    json.dumps(value, ensure_ascii=False) if isinstance(value, (dict, list, bool))
+                    else ("" if value is None else str(value))
                 )
-                for key, item in mapping.items()
+                for key, value in general_input.items()
             }
             if validate_inputs(dict(child_version), string_mapping):
                 raise NodeFailure("workflow_skill_input_invalid", "传给该能力的输入不完整")
@@ -1850,6 +1852,7 @@ def exec_skill(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResol
                     skill_id=str(frozen["skill_id"]),
                     version=dict(child_version),
                     input_text=child_input,
+                    general_input=general_input,
                     user_id=ctx.user_id,
                     is_admin=ctx.is_admin,
                     safe_mode=ctx.safe_mode,

@@ -303,8 +303,10 @@ def _result(conn, generation, *, user_id, is_admin):
 
 
 def ever_published(conn, skill_id) -> bool:
-    return bool(fetch_one(conn, '''SELECT 1 AS present FROM skill_versions WHERE skill_id=%s AND is_published=1
-        UNION ALL SELECT 1 FROM publish_attempt_audit WHERE skill_id=%s LIMIT 1''', (skill_id, skill_id)))
+    return bool(fetch_one(conn, '''SELECT 1 AS present FROM skill_versions v WHERE v.skill_id=%s
+        AND (v.is_published=1 OR (v.snapshot_digest IS NOT NULL AND EXISTS (
+            SELECT 1 FROM publish_attempt_audit a WHERE a.skill_version_id=v.skill_version_id
+            AND a.skill_id=v.skill_id AND a.decision='allowed'))) LIMIT 1''', (skill_id,)))
 
 
 def sync_basis_bindings(conn, *, skill_id, file_ids, user_id, is_admin) -> None:
@@ -314,7 +316,7 @@ def sync_basis_bindings(conn, *, skill_id, file_ids, user_id, is_admin) -> None:
     # Same lock the publish path takes first, so a publish cannot land between this check and the change.
     fetch_one(conn, 'SELECT skill_id FROM skills WHERE skill_id=%s FOR UPDATE', (skill_id,))
     if ever_published(conn, skill_id):
-        raise forms.AuthoringFormError('resource_change_requires_new_object', 409)
+        return  # Published references change only inside publish_version.
     current = forms.bound_basis_file_ids(conn, skill_id)
     for file_id in [f for f in file_ids if f not in current]:
         try:
@@ -437,10 +439,8 @@ def prepare_form(conn, *, form_draft_id, expected_revision, user_id, is_admin=Fa
         if not base and not previous.get('failed'):
             raise forms.AuthoringFormError('form_previous_generation_pending', 409)
         previous_form = AuthoringFormInput.model_validate(previous['source_form'])
-        if base and previous_form.basis_file_ids != form.basis_file_ids:
+        if base and set(previous_form.basis_file_ids) != set(form.basis_file_ids):
             # Bindings belong to the whole skill; only one never released may follow the draft's basis.
-            if ever_published(conn, base['skill_id']):
-                raise forms.AuthoringFormError('resource_change_requires_new_object', 409)
             rebind = True
         base = {k: base[k] for k in ('skill_id', 'version_id')} if base else None
     preserved = _preserved(row)
@@ -448,8 +448,7 @@ def prepare_form(conn, *, form_draft_id, expected_revision, user_id, is_admin=Fa
         # The first generation revises the anchored version. Bindings are skill-level
         # and shared with its published version, so a revise keeps them as they are.
         base = {k: preserved[k] for k in ('skill_id', 'version_id')}
-        if sorted(form.basis_file_ids) != sorted(forms.bound_basis_file_ids(conn, preserved['skill_id'])):
-            raise forms.AuthoringFormError('resource_change_requires_new_object', 409)
+        rebind = set(form.basis_file_ids) != set(forms.bound_basis_file_ids(conn, preserved['skill_id']))
     if generation and generation.get('started') and not generation.get('failed'):
         conn.commit()
         return project_generation(generation)
@@ -460,7 +459,7 @@ def prepare_form(conn, *, form_draft_id, expected_revision, user_id, is_admin=Fa
         _persist(conn, form_draft_id=form_draft_id, user_id=user_id, generation=generation)
     else:
         conn.commit()
-    resources = apply_owner._resolve_resources(conn, resources=[dict(file_id=f, role='reference') for f in form.basis_file_ids], user_id=user_id, is_admin=is_admin)
+    resources = apply_owner._resolve_resources(conn, resources=[dict(file_id=f, role='reference') for f in dict.fromkeys(form.basis_file_ids)], user_id=user_id, is_admin=is_admin)
     bundle, external, asset_errors = read_assets(conn, form, user_id=user_id, is_admin=is_admin, preserved=bool(preserved))
     checks, status, checks_error = generation.get('checks') or [], generation.get('checks_status', 'empty'), generation.get('checks_error')
     reuse = False
@@ -568,8 +567,13 @@ def prepare_form(conn, *, form_draft_id, expected_revision, user_id, is_admin=Fa
         else dict(body=assemble_body(form), skill_md=serialize_form_skill_md(form.name,
             candidate['skill_spec']['system_prompt'] if form.processing == 'document' and candidate else assemble_body(form)), bundle_files=bundle),
         checks_review_hash=digest(dict(raw=form.checks, checks=checks, status=status)))
+    if base:
+        from app.services.skill_reference_scope_service import build_candidate
+        generation['reference_basis'] = build_candidate(conn, skill_id=base['skill_id'], file_ids=form.basis_file_ids,
+            source=dict(form_draft_id=form_draft_id, source_revision=expected_revision, source_hash=generation['source_hash']),
+            base=(row.get('generation_json') or {}).get('reference_baseline'), user_id=user_id, is_admin=is_admin)
     generation['prepared_hash'] = digest({k: generation.get(k) for k in ('source_hash', 'assembler_version', 'catalog_revision',
-        'checks_review_hash', 'candidate', 'external_assets', 'issues', 'bundle_assets')})
+        'checks_review_hash', 'candidate', 'external_assets', 'issues', 'bundle_assets', 'reference_basis')})
     # A competing prepare may finish first. Never replace a started generation.
     row = fetch_one(conn, 'SELECT * FROM authoring_form_drafts WHERE form_draft_id=%s AND owner_user_id=%s FOR UPDATE', (form_draft_id, user_id))
     current = _generation(row, expected_revision)
@@ -620,6 +624,15 @@ def generate_form(conn, *, form_draft_id, expected_revision, prepared_hash, chec
     form = AuthoringFormInput.model_validate(row['form_json'])
     if digest(form.model_dump()) != g['source_hash']:
         raise forms.AuthoringFormError('form_source_changed', 409)
+    if g.get('reference_basis'):
+        from app.services.skill_reference_scope_service import validate_members, supports_trial
+        validate_members(conn, g['reference_basis']['members'], user_id=user_id, is_admin=is_admin)
+        base_version = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_version_id=%s', (g['base']['version_id'],))
+        if not supports_trial(base_version or {}) and ever_published(conn, g['base']['skill_id']):
+            wanted = {m['doc_id'] for m in g['reference_basis']['members'] if m['enabled']}
+            prior = {m['doc_id'] for m in g['reference_basis']['baseline']['members'] if m['enabled']}
+            if wanted != prior:
+                raise forms.AuthoringFormError('reference_change_runtime_unsupported', 409)
     forms.validate_file_references(conn, form, user_id=user_id, is_admin=is_admin)
     try:
         catalog = sessions._brief_catalog(conn, user_id=user_id, is_admin=is_admin)
@@ -627,7 +640,7 @@ def generate_form(conn, *, form_draft_id, expected_revision, prepared_hash, chec
         raise forms.AuthoringFormError('form_catalog_unavailable', 503) from exc
     if catalog['catalog_revision'] != g['catalog_revision']:
         raise forms.AuthoringFormError('form_catalog_changed', 409)
-    resources = apply_owner._resolve_resources(conn, resources=[dict(file_id=f, role='reference') for f in form.basis_file_ids], user_id=user_id, is_admin=is_admin)
+    resources = apply_owner._resolve_resources(conn, resources=[dict(file_id=f, role='reference') for f in dict.fromkeys(form.basis_file_ids)], user_id=user_id, is_admin=is_admin)
     preserved = _preserved(row)
     bundle, external, errors = read_assets(conn, form, user_id=user_id, is_admin=is_admin, preserved=bool(preserved))
     if preserved:

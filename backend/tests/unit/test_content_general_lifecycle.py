@@ -34,15 +34,153 @@ class GeneralLifecyclePGTests(unittest.TestCase):
     def single(self, result):
         return next(i for i in result['items'] if i['family']=='general_skill')
 
+    def formal_reference(self, title):
+        from app.services.content_release_contract import canonical_json_bytes, sha256_uri
+        metadata=self.knowledge(data=(title+self.target).encode(),title=title)
+        metadata['doc_type']='guideline'
+        asset,files,_=self.documents[-1]
+        files[asset['payload_prefix']+'/asset.json']=canonical_json_bytes(metadata)
+        asset['content_hash']=sha256_uri(canonical_json_bytes(metadata)+b'\n'+files[asset['payload_prefix']+'/original.txt'])
+        self.payload['dependencies'][-1]['content_hash']=asset['content_hash']
+        self.payload['bindings'][-1]['enabled']=True
+
+    def ready_reference_documents(self, dep):
+        # Simulate completed ingest/probe, never a model or an indexing worker.
+        result=service.get_content_deployment(self.conn,dep)
+        for item in result['items']:
+            if item['family']=='uploaded_knowledge':
+                self.conn.execute("UPDATE kb_documents SET index_status='success',is_searchable=true,availability_state='ready' WHERE doc_id=%s",(item['target_refs']['kb_doc_id'],))
+                self.conn.execute("UPDATE content_deployment_items SET status='validated' WHERE import_id=%s AND asset_key=%s",(dep,item['asset_key']))
+        self.conn.execute("UPDATE skill_asset_imports SET status='validation_required' WHERE import_id=%s",(dep,));self.conn.commit()
+        return service.get_content_deployment(self.conn,dep)
+
+    def reference_upgrade(self, *, legacy=False):
+        self.payload=self.make_payload(deep=True)
+        from app.services.general_authoring_service import _new_deep_agent_policy
+        self.payload['version']['agent_policy']=_new_deep_agent_policy({'execution_protocol':'tool_runtime_v1','output_schema':{'result_contract':{'kind':'text'}}})
+        self.payload['version']['input_schema']={'fields':[dict(key='input',type='text',required=True)]}
+        self.payload['version']['output_schema']['result_contract']={'kind':'text'}
+        self.bundle={'SKILL.md':b'# Public tool skill'}
+        self.formal_reference('Reference A')
+        dep=self.upload();self.assertEqual(self.preflight(dep)['status'],'preflight_passed')
+        self.install(dep);result=self.ready_reference_documents(dep);single=self.single(result)
+        result=self.validate(dep,single,self.proof(dep,single));self.assertEqual(result['status'],'ready_to_activate',result)
+        old=service.activate_content_deployment(self.conn,dep);self.conn.commit();self.assertEqual(old['status'],'activated',old)
+        before=self.single(old)['target_refs']
+        if legacy:
+            from app.services.skill_reference_scope_service import meta
+            version=fetch_one(self.conn,'SELECT * FROM skill_versions WHERE skill_version_id=%s',(before['skill_version_id'],))
+            value=meta(version);value.pop('reference_basis');value.pop('published_reference_basis')
+            self.conn.execute('UPDATE skill_versions SET authoring_meta_json=%s WHERE skill_version_id=%s',(dumps_json(value),before['skill_version_id']));self.conn.commit()
+        self.base=dict(desired_state_hash=old['desired_state_hash'],receipt_id=old['receipt']['receipt_id'])
+        from app.services.content_release_contract import sha256_uri
+        self.backup=dict(status='verified',target_environment_key=self.target,backup_id='fixture-backup',manifest_hash=sha256_uri(b'backup'),
+            current_release_id=old['release_id'],current_desired_state_hash=old['desired_state_hash'],current_receipt_id=old['receipt']['receipt_id'])
+        self.payload['bindings'][0]['enabled']=False
+        self.formal_reference('Reference B')
+        dep=self.upload(self.archive(based_on=self.base));pre=self.preflight(dep,self.backup)
+        self.assertEqual(pre['status'],'preflight_passed',pre)
+        result=self.install(dep);self.assertEqual(result['status'],'indexing',result)
+        return old,dep,self.ready_reference_documents(dep)
+
+    def test_reference_upgrade_maps_target_ids_trials_B_keeps_A_until_publish(self):
+        from app.services import skill_reference_scope_service as references
+        old,dep,result=self.reference_upgrade()
+        before=self.single(old)['target_refs'];single=self.single(result);refs=single['target_refs']
+        self.assertEqual(before['skill_id'],refs['skill_id'])
+        live=references.current(self.conn,refs['skill_id'])
+        self.assertEqual([m['doc_id'] for m in live if m['enabled']],list(before['document_map'].values()))
+        run=self.proof(dep,single)
+        candidate=references.candidate(fetch_one(self.conn,'SELECT * FROM skill_versions WHERE skill_version_id=%s',(refs['skill_version_id'],)))
+        docs=references.trial_doc_ids(self.conn,run_id=run,user_id='pr3-owner')
+        self.assertEqual(docs,[m['doc_id'] for m in candidate['members'] if m['enabled']])
+        self.assertTrue(all(d in refs['document_map'].values() for d in docs))
+        # A successful run alone, and a mismatched reviewed range, both fail.
+        failed=service.validate_content_deployment_asset(self.conn,dep,asset_key=single['asset_key'],proof_run_id=run,actor_user_id='pr3-owner')
+        self.assertEqual(failed['error_code'],'general_saved_version_result_confirmation_required')
+        failed=service.validate_content_deployment_asset(self.conn,dep,asset_key=single['asset_key'],proof_run_id=run,
+            actor_user_id='pr3-owner',result_correct=True,reviewed_version_id=refs['skill_version_id'],reviewed_basis_hash='old-range')
+        self.assertEqual(failed['error_code'],'general_saved_version_result_confirmation_required')
+        result=self.validate(dep,single,run);self.assertEqual(result['status'],'ready_to_activate',result)
+        self.assertEqual(references.current(self.conn,refs['skill_id']),live)
+        result=service.activate_content_deployment(self.conn,dep);self.conn.commit();self.assertEqual(result['status'],'activated',result)
+        self.assertEqual([m['doc_id'] for m in references.current(self.conn,refs['skill_id']) if m['enabled']],docs)
+
+    def test_content_restore_anchor_recovers_legacy_A_without_writing_old_metadata(self):
+        from app.services import skill_reference_scope_service as references
+        from app.services.skill_service import publish_version
+        old,dep,result=self.reference_upgrade(legacy=True)
+        before=self.single(old)['target_refs'];single=self.single(result);refs=single['target_refs']
+        run=self.proof(dep,single);self.validate(dep,single,run)
+        version=fetch_one(self.conn,'SELECT * FROM skill_versions WHERE skill_version_id=%s',(refs['skill_version_id'],))
+        row=service._load_deployment(self.conn,dep,lock=True)
+        refs['publication']=dict(stage='published',before=service._published_versions(self.conn,refs['skill_id']),after=refs['skill_version_id'],
+            deployment_id=dep,generation=row['job_generation'],after_reference_hash=references.candidate(version)['hash'])
+        publish_version(self.conn,refs['skill_id'],refs['skill_version_id'],None,user_id='pr3-owner',is_admin=True)
+        service._save_general_refs(self.conn,dep,single,refs,row['job_generation']);self.conn.commit()
+        service._rollback_general_publications(self.conn,row);self.conn.commit()
+        self.assertEqual(service._published_versions(self.conn,refs['skill_id'])[0]['skill_version_id'],before['skill_version_id'])
+        self.assertEqual([m['doc_id'] for m in references.current(self.conn,refs['skill_id']) if m['enabled']],list(before['document_map'].values()))
+        original=fetch_one(self.conn,'SELECT * FROM skill_versions WHERE skill_version_id=%s',(before['skill_version_id'],))
+        self.assertNotIn('published_reference_basis',references.meta(original))
+
+    def test_imported_rule_package_requires_target_result_review_and_exact_basis_proof(self):
+        from app.schemas.authoring_form import AuthoringFormInput, DecisionConfirmation
+        from app.services import decision_rules_lifecycle as lifecycle
+        from app.services.decision_rules import rules_hash
+        from app.services.decision_runtime_service import DecisionSession
+        from app.services.common_result_exit_service import submit_result
+        from app.services.general_authoring_service import _new_deep_agent_policy
+        from tests.unit.test_decision_rules import a_facts
+        rule=json.loads((Path(__file__).resolve().parents[1]/'fixtures/decision_rules/a_drug_selection.json').read_text())
+        form=AuthoringFormInput(decision=rule)
+        form.decision_chapter_reviews={c['id']:c['content_hash'] for c in lifecycle.chapters(form)}
+        form.decision_confirmation=DecisionConfirmation(rules_hash=rules_hash(rule),questions_hash=lifecycle.questions_hash([]),confirmed_by='source-author',confirmed_at='test')
+        self.payload=self.make_payload(deep=True)
+        spec=dict(output_schema={'result_contract':{'kind':'text'}},input_schema={'fields':[dict(key='input',type='text')]},bundle_files=[])
+        lifecycle.compile_rules(form,spec)
+        self.payload['version'].update(output_schema=spec['output_schema'],input_schema=spec['input_schema'],agent_policy=_new_deep_agent_policy({'execution_protocol':'tool_runtime_v1','output_schema':spec['output_schema']}))
+        self.payload['version']['authoring_meta']['form_source']={'assembler_version':'test','decision_authoring':lifecycle.authoring_proof(form)}
+        self.payload['version']['output_schema']['skill_meta']={'declared_patterns':[]}
+        self.payload['version']['authoring_bundle']['authoring_meta']=deepcopy(self.payload['version']['authoring_meta'])
+        self.bundle={'SKILL.md':b'# Public rules',lifecycle.RULE_PATH:spec['bundle_files'][0]['content'].encode()}
+        from app.services.content_release_contract import canonical_json_bytes
+        self.bundle['skill.pkg.json']=canonical_json_bytes({'output_schema':spec['output_schema']})
+        dep=self.upload();self.assertEqual(self.preflight(dep)['status'],'preflight_passed')
+        result=self.install(dep);self.assertEqual(result['status'],'validation_required',result.get('error_detail'))
+        single=self.single(result);refs=single['target_refs']
+        run=self.proof(dep,single)
+        version=fetch_one(self.conn,'SELECT * FROM skill_versions WHERE skill_version_id=%s',(refs['skill_version_id'],))
+        session=DecisionSession(version,run_id=run,original_text='Public input')
+        facts=a_facts()
+        for fact in facts.values():fact['sources']=[dict(source_ref='run_input')]
+        session.submit(dict(inputs=facts))
+        host=submit_result(dict(output='Public result'),version=version,original_input='Public input',run_id=run,decision_session=session)
+        self.conn.execute('UPDATE general_runs SET output=%s,output_object_json=%s,agent_trace_json=%s,trace_json=%s WHERE run_id=%s',
+            (host['output'],dumps_json(host['output_object']),dumps_json(host['trace']),dumps_json(host['trace']),run));self.conn.commit()
+        self.assertFalse(lifecycle.publish_gate(self.conn,version)['ready'])
+        result=self.validate(dep,single,run);self.assertEqual(result['status'],'ready_to_activate',result)
+        self.assertTrue(lifecycle.publish_gate(self.conn,version)['ready'])
+        result=service.activate_content_deployment(self.conn,dep);self.conn.commit();self.assertEqual(result['status'],'activated',result)
+
     def batch(self, result):
         return next(i for i in result['items'] if i['family']=='general_workflow_v2')
 
     def proof(self, dep, item, parent=None, workflow=False):
         refs=item['target_refs'];run_id=str(uuid.uuid4())
         version=fetch_one(self.conn,'SELECT * FROM skill_versions WHERE skill_version_id=%s',(refs['skill_version_id'],))
-        inputs=dict(input_text='Public input',input_files=[],options={})
+        from app.services.skill_reference_scope_service import candidate, freeze
+        options = {}
+        basis = candidate(version)
+        if basis is not None:
+            docs, _ = freeze(self.conn, skill_id=refs['skill_id'], version=version, user_id='pr3-owner', is_admin=True,
+                run_purpose='studio_eval', options=options, run_id=run_id)
+            options['kb_scope'] = dict(doc_ids=docs, collection_ids=[])
+        inputs=dict(input_text='Public input',input_files=[],options=options)
         stamp=service.capture_content_release_run_proof(self.conn,version,inputs)
         snapshot=dict(content_release_proof=stamp)
+        if basis is not None:
+            snapshot['reference_basis_hash'] = candidate(version)['hash']
         if workflow:
             from app.services.general_workflow_v2_service import build_workflow_v2_run_proof,workflow_v2_hashes
             definition=loads_json(version['compiled_dsl_json'],{})
@@ -50,15 +188,19 @@ class GeneralLifecyclePGTests(unittest.TestCase):
                 hashes=workflow_v2_hashes(definition),run_purpose='studio_eval',external_write_test_mode='real',model_snapshot={'used':False})
         result=seal_submission(dict(output='Public result',trace={}),run_id=run_id,version=version,original_input='Public input')
         self.conn.execute('''INSERT INTO general_runs(run_id,skill_id,skill_version_id,user_id,input_text,status,
-            inputs_json,skill_version_snapshot_json,output,agent_trace_json,run_purpose,created_at,ended_at,parent_run_id)
-            VALUES(%s,%s,%s,'pr3-owner','Public input','success',%s,%s,%s,%s,'studio_eval','fixture','fixture',%s)''',
-            (run_id,refs['skill_id'],refs['skill_version_id'],dumps_json(inputs),dumps_json(snapshot),result['output'],dumps_json(result['trace']),parent))
+            inputs_json,skill_version_snapshot_json,output,agent_trace_json,options_json,run_purpose,created_at,ended_at,parent_run_id)
+            VALUES(%s,%s,%s,'pr3-owner','Public input','success',%s,%s,%s,%s,%s,'studio_eval','fixture','fixture',%s)''',
+            (run_id,refs['skill_id'],refs['skill_version_id'],dumps_json(inputs),dumps_json(snapshot),result['output'],dumps_json(result['trace']),dumps_json(options),parent))
         if workflow:
             self.proof(dep,self.single(service.get_content_deployment(self.conn,dep)),parent=run_id)
         self.conn.commit();return run_id
 
     def validate(self, dep, item, run_id):
-        result=service.validate_content_deployment_asset(self.conn,dep,asset_key=item['asset_key'],proof_run_id=run_id)
+        from app.services.skill_reference_scope_service import candidate
+        version = fetch_one(self.conn, 'SELECT * FROM skill_versions WHERE skill_version_id=%s', (item['target_refs'].get('skill_version_id'),))
+        basis = candidate(version or {})
+        result=service.validate_content_deployment_asset(self.conn,dep,asset_key=item['asset_key'],proof_run_id=run_id,
+            actor_user_id='pr3-owner', result_correct=True, reviewed_version_id=item['target_refs'].get('skill_version_id'), reviewed_basis_hash=(basis or {}).get('hash'))
         self.conn.commit();return result
 
     def prepared(self):
@@ -318,14 +460,16 @@ class GeneralLifecyclePGTests(unittest.TestCase):
         with self.assertRaisesRegex(ContentReleaseError,'hash_mismatch'):
             service.reconcile_content_restore_evidence(self.conn,target_environment_key=self.target,handoff=handoff,backup_receipt=self.backup,restore_result={})
 
-    def test_rollback_ambiguous_label_does_not_choose_version(self):
+    def test_rollback_uses_exact_journal_version_even_with_duplicate_labels(self):
         old,dep,result=self.upgrade_prepared();before=self.single(old)['target_refs']
         current=self.single(result)['target_refs']
         label=service._published_versions(self.conn,current['skill_id'])[0]['version_label']
         self.conn.execute('UPDATE skill_versions SET version_label=%s WHERE skill_version_id=%s',(label,before['skill_version_id']));self.conn.commit()
-        with patch('app.services.skill_service.rollback_skill',side_effect=AssertionError('ambiguous rollback')) as rollback:
+        from app.services.skill_service import rollback_skill
+        with patch('app.services.skill_service.rollback_skill',wraps=rollback_skill) as rollback:
             path=service.prepare_content_restore_handoff(self.conn,dep)
-        self.conn.commit();rollback.assert_not_called();self.assertTrue(path.exists())
+        self.conn.commit();self.assertEqual(rollback.call_args.args[2],before['skill_version_id']);self.assertTrue(path.exists())
+        self.assertEqual(service._published_versions(self.conn,current['skill_id'])[0]['skill_version_id'],before['skill_version_id'])
 
     def test_final_active_run_blocks_without_rollback(self):
         dep,result=self.ready();run=self.proof(dep,self.single(result))

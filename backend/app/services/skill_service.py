@@ -3198,14 +3198,27 @@ def publish_version(
                facts_contract_id, catalog_id, catalog_version, catalog_hash, report_template_id,
                authoring_bundle_json, launch_contract_json, evidence_convergence_json,
                tool_runtime_tools_json, authoring_meta_json, output_schema_json,
-               skill_config_json, compatibility_report_json
+               skill_config_json, compatibility_report_json, is_published, skill_id
         FROM skill_versions
         WHERE skill_id = %s AND skill_version_id = %s
+        FOR UPDATE
         """,
         (skill_id, version_id),
     )
     if not version:
         raise ValueError("version not found")
+
+    from app.services import skill_reference_scope_service as references
+    reference_basis = references.candidate(version)
+    if reference_basis is not None:
+        live = references.baseline(conn, skill_id)
+        if references.meta(version).get('published_reference_basis'):
+            if (version['is_published'] and live['version_id'] == version_id and live['hash'] == reference_basis['hash']
+                    and references.meta(version)['published_reference_basis'] == reference_basis):
+                return []  # Exact committed retry, including a lost response.
+            raise ValueError('reference_candidate_already_published')
+        references.validate_source(conn, reference_basis, lock=True)
+        references.validate_members(conn, reference_basis['members'], user_id=actor_user_id, is_admin=actor_is_admin)
 
     from app.services.per_check_packet_contract import validate_packet_declaration
     validate_packet_declaration(version)
@@ -3356,6 +3369,7 @@ def publish_version(
         verify_result_bundle(resolve_legacy_stored_path(_resolve_version_bundle_root(conn, version)).resolve(),
                              bundle_assets_meta["bundle_assets"])
 
+    references.publish(conn, skill_id=skill_id, version=version, user_id=actor_user_id, is_admin=actor_is_admin)
     execute(conn, "UPDATE skill_versions SET is_published = 0 WHERE skill_id = %s", (skill_id,))
     refreshed_launch_contract = _refresh_launch_contract_for_publish(skill_row or {}, version)
     execute(
@@ -3380,6 +3394,8 @@ def publish_version(
     try:
         from app.services.skill_snapshot_service import create_version_snapshot
         snapshot_manifest = create_version_snapshot(conn, skill_id, version_id)
+        if reference_basis is not None:
+            references.verify_published_snapshot(skill_id, version_id, reference_basis, snapshot_manifest)
         snapshot_bundle_root = str(snapshot_manifest.get("bundle_root_path") or "").strip()
         if snapshot_bundle_root:
             execute(
@@ -3399,7 +3415,7 @@ def publish_version(
 
     except Exception as exc:
         logger.warning("Snapshot creation failed for %s/%s: %s", skill_id[:8], version_id[:8], exc)
-        if "bundle_assets" in bundle_assets_meta or _referenced_skill_scripts(version.get("logic_notes")):
+        if reference_basis is not None or "bundle_assets" in bundle_assets_meta or _referenced_skill_scripts(version.get("logic_notes")):
             raise ValueError(f"cannot publish: bundle snapshot failed: {exc}") from exc
 
     # Deep agent preflight: run on publish for deep_agent versions
@@ -3425,7 +3441,7 @@ def publish_version(
     if preflight_error:
         from app.services.authoring_form_assembler import behavior_meta
         authoring_meta = behavior_meta(loads_json(version.get("authoring_meta_json"), {}))
-        if (
+        if reference_basis is not None or (
             isinstance(authoring_meta, dict)
             and authoring_meta.get("schema_version") == "general_authoring_apply_v1"
         ):
@@ -3545,7 +3561,8 @@ def assert_workflow_v2_publish_route(
     )
 
 
-def rollback_skill(conn, skill_id: str, target_version: str) -> None:
+def rollback_skill(conn, skill_id: str, target_version: str, *, user_id: str = 'system', is_admin: bool = True,
+                   _content_restore_deployment_id: str | None = None) -> None:
     from app.services.skill_normalizer.publish_gate import validate_skill_publish
 
     skill_row = fetch_one(
@@ -3557,7 +3574,7 @@ def rollback_skill(conn, skill_id: str, target_version: str) -> None:
     _assert_can_transition_to_published(skill_row)
     row = fetch_one(
         conn,
-        """SELECT skill_version_id FROM skill_versions
+        """SELECT * FROM skill_versions
              WHERE skill_id = %s AND (skill_version_id = %s OR version_label = %s)
              ORDER BY (skill_version_id = %s) DESC FOR UPDATE""",
         (skill_id, target_version, target_version, target_version),
@@ -3569,8 +3586,8 @@ def rollback_skill(conn, skill_id: str, target_version: str) -> None:
         skill_id,
         str(row["skill_version_id"]),
         caller="rollback_skill",
-        user_id="system",
-        is_admin=True,
+        user_id=user_id,
+        is_admin=is_admin,
         prefetched_skill=skill_row,
     )
     assert_workflow_v2_publish_route(
@@ -3579,6 +3596,13 @@ def rollback_skill(conn, skill_id: str, target_version: str) -> None:
         version_id=str(row["skill_version_id"]),
         caller="rollback_skill",
     )
+
+    from app.services.skill_reference_scope_service import restore, restore_deployment
+    if _content_restore_deployment_id:
+        restore_deployment(conn, skill_id=skill_id, version=row, deployment_id=_content_restore_deployment_id,
+            user_id=user_id, is_admin=is_admin)
+    else:
+        restore(conn, skill_id=skill_id, version=row, user_id=user_id, is_admin=is_admin)
 
     execute(conn, "UPDATE skill_versions SET is_published = 0 WHERE skill_id = %s", (skill_id,))
     execute(conn, "UPDATE skill_versions SET is_published = 1 WHERE skill_version_id = %s", (row["skill_version_id"],))

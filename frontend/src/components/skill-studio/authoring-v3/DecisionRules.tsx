@@ -4,6 +4,7 @@ import {useEffect, useRef, useState} from 'react';
 import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
 import {Textarea} from '@/components/ui/textarea';
+import {RunInputSections} from '@/components/skill-run/GeneralInputFields';
 import {Card, CardContent, CardHeader, CardTitle} from '@/components/ui/card';
 import {setDecisionQuestionAnswer, calculateDecisionRules, confirmDecisionRules, reviewDecisionChapter, getDecisionTrialData, getAuthoringForm, saveDecisionRules, skipDecisionQuestion,
   ApiRequestError, type AbilityAuthoringFormInput, type AuthoringFormDraft, type DecisionCalculation, type DecisionCondition,
@@ -51,7 +52,7 @@ function NodeControls({node,rules,onChange,disabled}: {node:DecisionNode;rules:R
     {node.type==='datetime' && <label className="block text-sm">时间从哪件事、哪个时刻算起<Input aria-label={`${node.label}的时间含义`} disabled={disabled} value={node.meaning || ''} onChange={e=>onChange({...node,meaning:e.target.value})}/></label>}
     {node.missing && <label className="block text-sm">找不到判断依据时<select className={`${selectClass} ml-2`} aria-label={`${node.label}找不到判断依据时`} disabled={disabled} value={node.missing.action}
       onChange={e=>onChange({...node,missing:e.target.value==='unknown'?{action:'unknown'}:{action:'use_value',statuses:['absent','incomplete'],value:node.type==='boolean'?false:node.type==='choice'?(node.options?.[0]?.id??''):node.type==='events'?[]:0,basis:{author_text:''}}})}>
-      <option value="unknown">待人工判断</option>{node.type!=='datetime' && <option value="use_value">按本院明确的处理办法计分</option>}</select>
+      <option value="unknown">待人工判断</option>{node.type!=='datetime' && node.type!=='text' && <option value="use_value">按本院明确的处理办法计分</option>}</select>
       {node.missing.action==='use_value' && <span className="mt-2 block space-y-2">
         {node.type==='choice' || node.type==='boolean'?<select aria-label={`${node.label}缺资料时采用的内容`} className={selectClass} disabled={disabled} value={String(node.missing.value)} onChange={e=>{
           const value=node.type==='boolean'?e.target.value==='true':e.target.value;
@@ -198,12 +199,16 @@ export function DecisionRules({draft,disabled,dirty,onSaved,onNext,shapeConfirme
 }
 
 function initialFacts(rules:Rules):Record<string,DecisionFact> {
-  return Object.fromEntries(rules.inputs.map(i=>[i.id,i.type==='events' || i.type==='datetime'?{status:'incomplete'}:{status:'value',value:i.type==='choice'?(i.options?.[0]?.id):i.type==='boolean'?false:i.domain?.min??0,sources:[]}]));
+  return Object.fromEntries(rules.inputs.map(i=>[i.id,i.type==='events' || i.type==='datetime' || i.type==='text'?{status:'incomplete'}:{status:'value',value:i.type==='choice'?(i.options?.[0]?.id):i.type==='boolean'?false:i.domain?.min??0,sources:[]}]));
 }
 function FactControl({node,fact,onChange}: {node:DecisionNode;fact:DecisionFact;onChange:(v:DecisionFact)=>void}) {
   const state=fact.status || 'incomplete';
   const [rawNumber,setRawNumber]=useState('');
   const known=(value:unknown)=>onChange({status:'value',value,sources:[]});
+  if(node.type==='text') return <div className="space-y-2 rounded-md border p-3"><label className="block text-sm font-medium">{node.label}
+    <Input aria-label={node.label} type="text" maxLength={node.max_length ?? 500} value={typeof fact.value==='string'?fact.value:''}
+      onChange={e=>onChange({status:e.target.value.trim()?'value':'incomplete',value:e.target.value,sources:[]})}/></label>
+    {node.instruction && <p className="text-xs text-muted-foreground">{node.instruction}</p>}</div>;
   return <div className="space-y-2 rounded-md border p-3"><label className="block text-sm font-medium">{node.label}<select className={`${selectClass} ml-2`} aria-label={`${node.label}的资料状态`} value={state} onChange={e=>onChange({status:e.target.value as DecisionFact['status'],...(e.target.value==='value'?{value:node.type==='events'?[]:node.type==='boolean'?false:node.type==='choice'?(node.options?.[0]?.id):node.type==='number'?node.domain?.min??0:''}:{})})}>
     <option value="value">有资料</option><option value="incomplete">不清楚（资料不足）</option><option value="absent">确认没有</option><option value="unreadable">看不清</option><option value="conflict">原文互相矛盾</option></select></label>
     {state==='value' && (node.type==='choice' || node.type==='boolean'?<select className={selectClass} aria-label={node.label} value={String(fact.value)} onChange={e=>known(node.type==='boolean'?e.target.value==='true':e.target.value)}>
@@ -227,8 +232,8 @@ export function DecisionCalculator({rules,draft,disabled}: {rules:Rules;draft:Au
   return <details className="rounded-md border p-4"><summary className="cursor-pointer text-sm">用几个数看看怎么算（可选）</summary><div className="mt-3 space-y-3">
     <p className="text-sm text-muted-foreground">只按下面填的内容计算，不检查实际材料。{example?'当前为示例数据，不代表实际材料。':trialLabel?`当前使用上次试跑的材料内容（${trialLabel}），没有重新读材料。`:'当前为你手工填写的数据。'}</p>
     {trial && <Button variant="outline" disabled={disabled || busy} onClick={()=>{setFacts(structuredClone(trial.facts));setResult(null);setExample(false);setTrialLabel(trial.label);}}>使用上次试跑的数据（{trial.label}）</Button>}
-    <fieldset disabled={disabled || busy} className="grid gap-3 md:grid-cols-2">{rules.inputs.map(node=><FactControl key={node.id} node={node} fact={facts[node.id] || {status:'incomplete'}}
-      onChange={value=>{setFacts(v=>({...v,[node.id]:value}));setResult(null);setExample(false);setTrialLabel('');}}/>)}</fieldset>
+    <fieldset disabled={disabled || busy} className="space-y-3"><RunInputSections fields={rules.inputs} enabled={rules.inputs.some(n=>n.source==='user_field')} renderField={node=><FactControl key={node.id} node={node} fact={facts[node.id] || {status:'incomplete'}}
+      onChange={value=>{setFacts(v=>({...v,[node.id]:value}));setResult(null);setExample(false);setTrialLabel('');}}/>} /></fieldset>
     <Button disabled={disabled || busy} onClick={async()=>{setBusy(true);setError('');const at=identity;try{const value=await calculateDecisionRules(draft.form_draft_id,draft.revision,rules,facts);if(live.current===at)setResult(value);}
       catch(reason){setError(decisionError(reason));}finally{setBusy(false);}}}>{busy?'正在试算…':'试算'}</Button>
     {result && <div role="status" className="space-y-2 rounded-md border p-3"><b>试算结果 · {result.conclusion.label}</b>

@@ -197,7 +197,7 @@ class BatchLaunchPG(unittest.TestCase):
                 conn.execute('UPDATE skill_versions SET is_published=0 WHERE skill_version_id=%s', (self.svid,))
                 return parsed
             with patch('app.services.patient_record_skill_input.parse_input', side_effect=unpublish_after_parse):
-                with self.assertRaisesRegex(ValueError, 'version_drift'): self.create(conn)
+                with self.assertRaisesRegex(ValueError, 'workflow_skill_version_drift'): self.create(conn)
             self.assertEqual(conn.execute('SELECT count(*) AS n FROM general_runs').fetchone()['n'], before)
 
     def test_compiler_pins_old_published_version_and_rejects_wrong_or_ineligible_child(self):

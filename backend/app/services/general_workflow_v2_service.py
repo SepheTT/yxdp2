@@ -862,6 +862,7 @@ class _Validator:
         field: str,
         min_items: int,
         max_items: int,
+        literal_keys: bool = False,
     ) -> dict[str, str]:
         resolved: dict[str, str] = {}
         if not isinstance(raw, dict):
@@ -870,7 +871,9 @@ class _Validator:
         if not min_items <= len(raw) <= max_items:
             self.fail(CODE_NODE_INVALID, f"{field} requires {min_items}-{max_items} entries", node_id=node_id, field=field)
         for key, ref in raw.items():
-            if not _KEY_RE.fullmatch(str(key)):
+            # Skill targets are literal child form keys, including dotted and Chinese bindings.
+            valid_key = isinstance(key, str) and bool(key.strip()) if literal_keys else bool(_KEY_RE.fullmatch(str(key)))
+            if not valid_key:
                 self.fail(CODE_NODE_INVALID, f"invalid variable name: {key!r}", node_id=node_id, field=field)
                 continue
             resolved[str(key)] = self.value_ref_type(ref, scope=scope, owner_node_id=node_id, field=f"{field}.{key}")
@@ -1881,6 +1884,7 @@ def _v_skill(validator, node, spec, config, scope) -> dict[str, OutputField]:
         skill_id = ""
     mapping = validator.value_ref_map(
         config.get("input_mapping"), scope=scope, node_id=node_id, field="input_mapping", min_items=0, max_items=30,
+        literal_keys=True,
     )
     try:
         encodings = skill_input_encodings(config, mapping)
@@ -1925,6 +1929,12 @@ def _v_skill(validator, node, spec, config, scope) -> dict[str, OutputField]:
                 if expected is None or actual == TYPE_UNKNOWN:
                     # The child never declared a usable type for this input, so
                     # there is no contract to check; the runtime still validates.
+                    continue
+                # Enum values are already text. Boolean form selects also accept
+                # JSON booleans, which the executor renders as true/false.
+                if expected == TYPE_TEXT and (actual == TYPE_ENUM or (
+                    actual == TYPE_BOOLEAN and _child_boolean_select(resolved.get("input_schema"), key)
+                )):
                     continue
                 if not _types_compatible(actual, expected):
                     validator.fail(
@@ -1990,6 +2000,18 @@ def workflow_v2_child_input_fields(raw: Any) -> list[dict[str, Any]]:
     return [{"key": key, "label": str(metadata[key].get("label") or key),
              "required": key in required, "type": types.get(key),
              "raw_type": metadata[key].get("type")} for key in sorted(declared)]
+
+
+def _child_boolean_select(raw: Any, key: str) -> bool:
+    fields = raw.get("fields") if isinstance(raw, dict) else None
+    for field in fields if isinstance(fields, list) else []:
+        if (not isinstance(field, dict) or (field.get("key") or field.get("name")) != key
+                or field.get("type") not in ("select", "enum")):
+            continue
+        options = field.get("options")
+        values = [o.get("value") if isinstance(o, dict) else o for o in options] if isinstance(options, list) else []
+        return len(values) == 2 and "true" in values and "false" in values
+    return False
 
 
 def _child_schema_fields(raw: Any) -> tuple[set[str], set[str], dict[str, str]]:

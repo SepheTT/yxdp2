@@ -62,6 +62,80 @@ def numeric_rule():
     return d
 
 
+def text_rule():
+    return dict(schema_version='decision/v1', title='本次评价输入', inputs=[dict(
+        id='indication', label='主要适应证', instruction='填写本次明确适应证',
+        type='text', source='user_field', evidence='user_value')], calculations=[],
+        checks=[dict(id='filled', label='已填写', when=dict(state_is='indication', status='value')),
+                dict(id='blank', label='未填写', when=dict(state_is='indication', status='incomplete'))],
+        manual=[], conclusion=dict(label='输入检查', mode='first_match',
+            options=[dict(id='ready', label='可以评价')], rows=[dict(id='provided', label='已提供适应证',
+                when=dict(state_is='indication', status='value'), result='ready')]))
+
+
+class TextInputRulesTests(unittest.TestCase):
+    def test_existing_choice_score_state_checks_still_read_the_original_fact_status(self):
+        d = load('a_drug_selection')
+        for score, option in enumerate(d['inputs'][0]['options']):
+            option['value'] = score
+        d['checks'].append(dict(id='score_provided', label='评分资料状态',
+                               when=dict(state_is='efficacy.value', status='value')))
+        self.assertTrue(validate(d)['valid'])
+        self.assertTrue(execute(d, a_facts())['checks']['score_provided']['hit'])
+
+    def test_text_state_checks_preserve_original_and_reject_invalid_values(self):
+        d = text_rule()
+        self.assertTrue(validate(d)['valid'], validate(d))
+        self.assertEqual(Decision.model_validate(d).inputs[0].max_length, 500)
+        for value in ['  原发性高胆固醇血症\n（高危）  ', '中' * 500]:
+            result = execute(d, dict(indication=fact(value)))
+            self.assertEqual(result['conclusion']['id'], 'ready')
+            self.assertTrue(result['checks']['filled']['hit'])
+            self.assertFalse(result['checks']['blank']['hit'])
+            self.assertEqual(next(t for t in result['trace'] if t['step'] == 'input')['result'], value)
+        for value in ['', ' \t\n\u3000']:
+            result = execute(d, dict(indication=fact(value)))
+            self.assertFalse(result['checks']['filled']['hit'])
+            self.assertTrue(result['checks']['blank']['hit'])
+        for value in [True, False, 0, 1, [], {}, '中' * 501]:
+            result = execute(d, dict(indication=fact(value)))
+            self.assertIsNone(result['checks']['filled']['hit'])
+            self.assertEqual(result['conclusion']['id'], 'manual')
+
+    def test_text_declarations_and_defaults_are_bounded(self):
+        for change in [dict(source='material'), dict(max_length=0), dict(max_length=501),
+                       dict(max_length=True), dict(max_length=1.5),
+                       dict(missing=dict(action='use_value', statuses=['incomplete'],
+                                         value='未填写', basis=dict(author_text='本院规定')))]:
+            with self.subTest(change=change):
+                d = text_rule(); d['inputs'][0].update(change)
+                self.assertFalse(validate(d)['valid'])
+        d = text_rule(); d['inputs'][0]['max_length'] = 20
+        self.assertTrue(validate(d)['valid'])
+        d['inputs'][0].update(type='boolean')
+        self.assertFalse(validate(d)['valid'])
+
+    def test_text_cannot_compare_or_enter_arithmetic(self):
+        for op in ['eq', 'ne', 'lt', 'lte', 'gt', 'gte', 'in']:
+            for right in [dict(literal=['甲']) if op == 'in' else dict(literal='甲'), dict(ref='indication')]:
+                d = text_rule()
+                d['checks'][0]['when'] = dict(op=op, left=dict(ref='indication'), right=right)
+                self.assertFalse(validate(d)['valid'], (op, right))
+        for calc in [dict(op='sum', terms=[dict(ref='indication')]),
+                     dict(op='ratio', numerator=dict(ref='indication'), denominator=dict(literal=1)),
+                     dict(op='ratio', numerator=dict(literal=1), denominator=dict(ref='indication')),
+                     dict(op='count', refs=['indication']),
+                     dict(op='elapsed', **{'from': dict(ref='indication')}, to=dict(ref='indication'), unit='days'),
+                     dict(op='select', mode='first_match', rows=[dict(id='row', label='取分',
+                          when=always(), value=dict(ref='indication'))])]:
+            with self.subTest(calc=calc):
+                d = text_rule(); d['calculations'] = [dict(id='score', label='得分', **calc)]
+                self.assertFalse(validate(d)['valid'])
+        for status in ['absent', 'unreadable', 'conflict']:
+            d = text_rule(); d['checks'][0]['when']['status'] = status
+            self.assertFalse(validate(d)['valid'])
+
+
 class DecisionRulesTests(unittest.TestCase):
     def result(self, name, facts, conclusion, calculations=None):
         result = execute(load(name), facts)
