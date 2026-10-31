@@ -414,6 +414,10 @@ def batch_view(conn, parent_run_id, *, user_id, role, offset=0, limit=50, displa
     offset, limit = max(0, int(offset)), max(1, min(int(limit), 200))
     from app.services.check_result_completion import batch_counts
     completion_counts = batch_counts([r['result_completion'] for r in rows]) if all('result_completion' in r for r in rows) else None
+    if completion_counts:
+        # "manual" counts objects with any manual item; split off those whose conclusion itself awaits a person.
+        completion_counts['manual_conclusion'] = sum(r.get('state') == 'manual_required' and r['result_completion']['state'] == 'complete'
+                                                     and bool(r['result_completion']['manual_count']) for r in rows)
     from app.services.decision_runtime_service import batch_projection
     decision = any(r.get('decision') or r.get('decision_batch') for r in rows)
     from app.services.decision_result_presentation import batch_rules
