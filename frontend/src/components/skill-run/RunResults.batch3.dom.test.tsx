@@ -174,6 +174,11 @@ function batchRows():BatchResultView{return {schema:'result_view/v1',source:'bat
  rows:[{item_index:0,label:'病历 A',display:'不合理',state:'legacy',summary:'合成问题',child_run_id:null,view:null,duration_ms:130000},
  {item_index:1,label:'病历 B',display:'待人工判断',state:'manual_required',child_run_id:null,view:null},
  {item_index:2,label:'病历 C',display:'没查成',state:'not_checked',child_run_id:null,view:null}]};}
+test('batch notice separates manual conclusions from decided objects that still have manual items',async()=>{
+ rows=batchRows();rows.completion_counts={...rows.completion_counts!,manual:3,incomplete:0,manual_conclusion:1};
+ render(<BatchResultTable runId="batch" legacyDetail={()=>null}/>);await screen.findByText('病历 A');
+ assert.ok(screen.getByText(/3 份有需人工核对的内容（其中 1 份结论待人工判断，2 份结论已出、个别项需人工）/));
+});
 test('batch table has server conclusion counts/filtering, separate manual and coverage counts, one problem summary and child timing',async()=>{
  rows=batchRows();render(<BatchResultTable runId="batch" legacyDetail={()=>null}/>);await screen.findByText('病历 A');
  for(const name of ['不合理 1','待人工判断 1','没查成 1'])assert.ok(screen.getByRole('button',{name}));

@@ -110,6 +110,8 @@ class ResultViewTests(unittest.TestCase):
             view = views.batch_view(conn, self.parent, user_id='u1', role='reviewer')
             single = views.run_view(conn, self.children[1], user_id='u1', role='reviewer')
         self.assertEqual(view['counts'], {'不适宜处方': 1, '待人工判断': 2, '运行中': 1})
+        # Only objects already counted under "manual" can be split off as manual conclusions.
+        self.assertEqual(view['completion_counts']['manual_conclusion'], 0)
         self.assertEqual((single['conclusion']['display'], single['conclusion']['value']), ('待人工判断', '合理'))
 
     def test_a_row_never_shows_another_objects_child(self):
