@@ -1,7 +1,7 @@
 "use client";
 import {useEffect, useRef, useState} from 'react';
 import {Button} from '@/components/ui/button';
-import {acceptDecisionExample, recomputeDecisionExamples, type DecisionExamples as Comparison, type TrialRun, type DecisionRules} from '@/lib/api';
+import {acceptDecisionExample, archiveAuthoringExample, recomputeDecisionExamples, type DecisionExamples as Comparison, type TrialRun, type DecisionRules} from '@/lib/api';
 import {decisionError} from './DecisionRules';
 
 export function DecisionExamples({formDraftId,revision,versionId,rules,rulesHash,refresh,disabled,onGoRule,onRerun}: {
@@ -20,6 +20,12 @@ export function DecisionExamples({formDraftId,revision,versionId,rules,rulesHash
   const changed=data?.examples.filter(e=>e.comparison.status==='recomputed' && e.comparison.changed) || [];
   const same=data?.examples.filter(e=>e.comparison.status==='recomputed' && !e.comparison.changed) || [];
   const needs=data?.examples.filter(e=>e.comparison.status==='needs_trial') || [];
+  async function drop(id:string) {
+    const at=identity;setWorking(true);setError('');
+    try{await archiveAuthoringExample(formDraftId,id);if(live.current===at)setReload(v=>v+1);}
+    catch(err){if(live.current===at)setError(decisionError(err));}finally{setWorking(false);}
+  }
+  const dropButton=(id:string)=><Button variant="link" disabled={disabled || working} onClick={()=>void drop(id)}>不要了</Button>;
   function scores(values?:Record<string,unknown>) {return Object.entries(values || {}).filter(([,v])=>typeof v==='number').map(([id,v])=>`${rules.calculations.find(n=>n.id===id)?.label || '分数'} ${v} 分`).join('；');}
   return <section aria-label="对照例子" className="space-y-3 rounded border p-4"><h3 className="font-medium">对照例子</h3>
     {error && <p role="alert">{error}<Button variant="link" onClick={()=>setReload(v=>v+1)}>重试读取对照例子</Button></p>}
@@ -32,11 +38,12 @@ export function DecisionExamples({formDraftId,revision,versionId,rules,rulesHash
         <Button variant="outline" disabled={working} onClick={()=>onGoRule(e.comparison.rule_id || 'conclusion')}>规则改错了，回去修改</Button>
         <Button disabled={disabled || working} onClick={async()=>{const at=identity;setWorking(true);setError('');try{
           await acceptDecisionExample(formDraftId,e.example_id,{expected_revision:revision,version_id:versionId,expected_rules_hash:data.rules_hash});if(live.current===at)setReload(v=>v+1);
-        }catch(err){if(live.current===at)setError(decisionError(err));}finally{setWorking(false);}}}>确认改用这个结果</Button>
+        }catch(err){if(live.current===at)setError(decisionError(err));}finally{setWorking(false);}}}>确认改用这个结果</Button>{dropButton(e.example_id)}
       </article>)}
       {!!needs.length && <section className="rounded border p-3"><p>{needs.length} 个例子需要重新试跑</p>{[...new Set(needs.map(e=>e.comparison.message))].map((m,i)=><p key={i}>{m}</p>)}
+        {needs.map(e=><p key={e.example_id}>{e.label}{dropButton(e.example_id)}</p>)}
         <Button disabled={disabled || working} onClick={async()=>{setWorking(true);setError('');try{if(needs.some(e=>!e.trial_input))throw new Error('原试跑输入暂不可恢复，请在上方重新选择这些材料试跑，再保存为对照例子。');await onRerun(needs.map(e=>({run_id:e.source_run_id || e.example_id,label:e.label,input:e.trial_input!,verdict:null})));}catch(err){setError(err instanceof Error?err.message:decisionError(err));}finally{setWorking(false);}}}>重新试跑这 {needs.length} 份</Button></section>}
-      {!!same.length && <details><summary>结果没变 {same.length} 个</summary>{same.map(e=><p key={e.example_id}>{e.label} · {e.expected.conclusion} {scores(e.expected.calculations)}</p>)}</details>}
+      {!!same.length && <details><summary>结果没变 {same.length} 个</summary>{same.map(e=><p key={e.example_id}>{e.label} · {e.expected.conclusion} {scores(e.expected.calculations)}{dropButton(e.example_id)}</p>)}</details>}
     </>}
   </section>;
 }

@@ -122,12 +122,13 @@ def project_input_audit(rules, audit, coverage):
             category, detail = 'submission', f'“{label}”的事实格式或引用尚未通过核对。'
         elif state['state'] == 'gap':
             category = dict(material_missing='author_material', author_judgement='author_policy',
-                            conflict='author_policy', unreadable='unreadable')[kind]
+                            conflict='author_policy', unreadable='unreadable', needs_user_input='user_input')[kind]
             detail = {
                 'material_missing': f'已查阅的资料未提供“{label}”所需的依据。',
                 'author_judgement': f'“{label}”的判断标准尚未明确，需作者补充。',
                 'conflict': f'“{label}”的现有依据相互矛盾，需作者明确采用口径。',
                 'unreadable': f'“{label}”所需的原文无法清楚辨认。',
+                'needs_user_input': f'“{label}”要等使用者填好本次输入后才能判断。',
             }[kind]
         elif state['state'] == 'accepted' and item['accepted']['status'] == 'absent':
             category, detail = 'author_material', f'已核对资料，但未找到“{label}”所需的内容。'
@@ -140,7 +141,9 @@ def project_input_audit(rules, audit, coverage):
 
 
 GAP_SCHEMA = dict(type='object', properties=dict(
-    kind=dict(type='string', enum=['material_missing', 'author_judgement', 'unreadable', 'conflict']),
+    kind=dict(type='string', enum=['material_missing', 'author_judgement', 'unreadable', 'conflict', 'needs_user_input'],
+              description='material_missing资料里没有；author_judgement评分标准本身没说清；unreadable原文看不清；'
+                          'conflict依据相互矛盾；needs_user_input要等使用者填写的输入（如适应证、给药方案）才能判断。'),
     reason=dict(type='string', minLength=1),
     observation_ids=dict(type='array', items=dict(type='string'), minItems=1)),
     required=['kind', 'reason', 'observation_ids'], additionalProperties=False)

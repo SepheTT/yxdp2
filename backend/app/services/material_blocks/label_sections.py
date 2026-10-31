@@ -207,7 +207,8 @@ class LabelReader:
         return [h for h, doc in zip(hits, identities) if doc in allowed]
 
     def card_fragments(self, doc, sections=None):
-        requested_sections = sections
+        from app.services.label_library import section_aliases
+        wanted = PRIORITY if sections is None else {alias for name in sections for alias in section_aliases(name)}
         from app.services.material_blocks import label_catalog as cards
         from app.services.document_retrieval_gateway import AuthorizationContext, RequestedScope, resolve_retrieval_scope, fetch_evidence
         from app.services.document_retrieval_projection_service import chunk_text_hash
@@ -232,7 +233,7 @@ class LabelReader:
         sections = sorted(live['identity_card_json'].get('sections', []), key=lambda s: PRIORITY.index(s['section_name']) if s['section_name'] in PRIORITY else len(PRIORITY))
         for section in sections:
             name = section['section_name']
-            if name not in (PRIORITY if requested_sections is None else requested_sections):
+            if name not in wanted:
                 continue
             if section['state'] != 'ready' or not section.get('fragments'):
                 reasons.extend(section.get('reason_codes') or ['label_section_' + section['state']])

@@ -144,7 +144,8 @@ class CollectionReplay(TestCase):
                 ('material_missing', 'incomplete', 'author_material'),
                 ('author_judgement', 'incomplete', 'author_policy'),
                 ('conflict', 'conflict', 'author_policy'),
-                ('unreadable', 'unreadable', 'unreadable')):
+                ('unreadable', 'unreadable', 'unreadable'),
+                ('needs_user_input', 'incomplete', 'user_input')):
             with self.subTest(kind=kind):
                 gap = dict(kind=kind, reason=original_reason,
                            observation_ids=[payload['decision_observation_id']])
