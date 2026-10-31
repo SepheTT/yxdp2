@@ -37,6 +37,13 @@ class ContentInstallProbeWaitTests(unittest.TestCase):
                                          trace={"retrieval_status": "complete"}, receipt={}),
         ))
 
+    def test_probe_uses_the_skill_run_retrieval_deadline(self):
+        from app.services.document_retrieval_gateway import MAX_RETRIEVAL_DEADLINE_SECONDS
+        self.refs.pop("ingest_request_id")
+        with patch.object(service.time, "monotonic", return_value=100.0):
+            self.reconcile()
+        self.assertEqual(self.search.call_args.kwargs["deadline_monotonic"], 100.0 + MAX_RETRIEVAL_DEADLINE_SECONDS)
+
     def items(self, *args):
         return [{**self.item, "target_refs_json": json.dumps(self.refs)}]
 
