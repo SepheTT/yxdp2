@@ -95,6 +95,10 @@ class ToolResultTests(unittest.TestCase):
             out = tools.label_sections(dict(name='合成药片'), self.registry)
         self.assertEqual((out['results'], out['reason_codes']), ([], ['label_package_unavailable']))
 
+    def test_package_answers_another_spelling_of_the_heading(self):
+        [section] = tools.label_sections(dict(name='合成药片', sections=['适应证']), self.registry)['results']
+        self.assertEqual((section['section_name'], section['content']), ('适应证', '合成适应症原文'))
+
     def test_citation_holds_only_while_the_same_version_is_installed(self):
         ref = tools.interactions(dict(drugs=['合成甲', '合成乙']), self.registry)['results'][0]['source_ref']
         label = tools.label_sections(dict(name='合成药片', sections=['适应症']), self.registry)['results'][0]['source_ref']
@@ -310,6 +314,17 @@ class ConfirmedLabelToolTests(unittest.TestCase):
         by_section = {h['section_name']: h for h in out['results']}
         self.assertEqual((by_section['用法用量']['content'], by_section['用法用量']['source']), ('【用法用量】本院用法。', '本院说明书'))
         self.assertEqual((by_section['适应症']['content'], by_section['适应症']['source']), ('合成适应症原文', '数据包'))
+
+    def test_hospital_heading_spelled_differently_is_the_same_section(self):
+        from tests.unit.test_label_catalog import document
+        args = dict(name='合成药片', spec='10mg', sections=['成分'])
+        with self.hospital([document(name='合成药片', specs=['10mg'], text='【成份】本院成份原文。')], args) as reader, \
+                patch.object(tools, 'label_package') as package:
+            out = self.read(reader, args)
+        [section] = out['results']
+        self.assertEqual((section['section_name'], section['source']), ('成份', '本院说明书'))
+        self.assertNotIn('label_section_missing:成分', out['reason_codes'])
+        package.assert_not_called()
 
     def test_explicit_product_constraints_do_not_read_another_product(self):
         from tests.unit.test_label_catalog import document

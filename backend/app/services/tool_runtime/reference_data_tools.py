@@ -210,7 +210,7 @@ def label_sections(args, registry, *, conn=None, run_id=None, actor=None):
         hospital = LabelReader(conn, run_id, actor, registry).read_product(product, sections)
         results = [dict(hit, provider='hospital', source='本院说明书') for hit in hospital['results']]
         reasons, selection = hospital['reason_codes'], hospital['selection']
-    missing = [s for s in sections if not any(h['section_name'] == s and h.get('section_complete', True) for h in results)]
+    missing = [s for s in sections if not any(h['section_name'] in label_library.section_aliases(s) and h.get('section_complete', True) for h in results)]
     if hospital.get('matched_doc_ids'):
         reasons = [*reasons, *('label_section_missing:' + s for s in missing)]
     package = None

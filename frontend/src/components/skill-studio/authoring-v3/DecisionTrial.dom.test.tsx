@@ -16,6 +16,7 @@ const fake={...api,
   reviewDecisionTrial:async(...args:any[])=>{record('review',args);if(fail)throw new api.ApiRequestError(409,'changed');return {assist:{trial_rounds:[]}};},
   saveDecisionExample:async(...args:any[])=>{record('save',args);return {};},
   recomputeDecisionExamples:async(...args:any[])=>{record('recompute',args);return structuredClone(rows);},
+  archiveAuthoringExample:async(...args:any[])=>{record('archive',args);rows.examples=rows.examples.filter(e=>e.example_id!==args[1]);return {example_id:args[1],archived:true};},
   acceptDecisionExample:async(...args:any[])=>{record('accept',args);if(fail)throw new api.ApiRequestError(409,'changed');rows.examples=rows.examples.map(e=>e.example_id===args[1]?{...e,comparison:{...e.comparison,changed:false}}:e);return {};},
   getDecisionTrialData:async(...args:any[])=>{record('data',args);return {revision:3,trial:trialData};},
   calculateDecisionRules:async(...args:any[])=>{record('calculate',args);return {conclusion:{label:'甲级'},scores:[],explanation:'按已核对数据'};},
@@ -77,6 +78,12 @@ test('examples automatically compare with changes and score-only changes visible
   fireEvent.click(screen.getByRole('button',{name:'重新试跑这 1 份'}));await waitFor(()=>assert.equal(calls.find(c=>c.name==='rerun')!.args[0][0].label,'材料needs'));
   await waitFor(()=>assert.equal(screen.getAllByRole('button',{name:'确认改用这个结果'})[0].disabled,false));fireEvent.click(screen.getAllByRole('button',{name:'确认改用这个结果'})[0]);await waitFor(()=>assert.equal(!!screen.queryByText('材料changed · 结果变了'),false));
   assert.equal(calls.find(c=>c.name==='accept')!.args[2].expected_rules_hash,'a'.repeat(64));
+});
+test('an example that can no longer be rerun can be dropped and stops blocking',async()=>{
+  rows=examples();exampleView();await screen.findByText('材料needs');
+  fireEvent.click(within(screen.getByText('材料needs').closest('p')).getByRole('button',{name:'不要了'}));
+  await waitFor(()=>assert.equal(!!screen.queryByText('材料needs'),false));
+  assert.deepEqual(calls.find(c=>c.name==='archive')!.args,['d','needs']);assert.equal(!!screen.queryByRole('button',{name:/重新试跑/}),false);
 });
 test('acceptance conflict leaves the changed example for review',async()=>{
   rows=examples();fail=true;exampleView();await screen.findByText('材料changed · 结果变了');fireEvent.click(screen.getAllByRole('button',{name:'确认改用这个结果'})[0]);await screen.findByRole('alert');assert.ok(screen.getByText('材料changed · 结果变了'));

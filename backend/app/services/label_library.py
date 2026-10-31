@@ -104,6 +104,12 @@ BROWSE_SECTION_ORDER = (
     ('包装',), ('有效期',), ('执行标准',), ('批准文号',), ('上市许可持有人',),
     ('生产企业',), ('核准日期',), ('修改日期',),
 )
+_SECTION_ALIASES = {name: group for group in BROWSE_SECTION_ORDER for name in group}
+
+
+def section_aliases(name):
+    """Every spelling of one label heading (成份/成分); an unknown name stands alone."""
+    return _SECTION_ALIASES.get(name, (name,))
 
 
 def _browse_table(table):
@@ -310,7 +316,8 @@ class Package:
             level = 'ingredient'
         if not candidates:
             return empty
-        content = {p['label_id']: {section: format_section(self.section(p['label_id'], section))
+        content = {p['label_id']: {section: next((text for text in (format_section(self.section(p['label_id'], alias))
+                                                                    for alias in section_aliases(section)) if text), '')
                                  for section in sections} for p in candidates}
 
         def order(product):
