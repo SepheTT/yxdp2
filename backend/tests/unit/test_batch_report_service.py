@@ -198,6 +198,23 @@ class BatchReportTests(unittest.TestCase):
                 resolve_accessible_artifact_path(conn, run_id=self.parent, artifact_path='exports/batch-snapshot.docx', user_id=self.owner, role='member')
             access.assert_called_once_with(conn, self.parent, self.owner)
 
+    def test_one_dropped_connection_while_reading_is_retried(self):
+        import psycopg
+        rows = [dict(label='001', display='通过', object_attributes={})]
+        dropped = [psycopg.OperationalError('server closed the connection unexpectedly')]
+        def read(*args, **kwargs):
+            if dropped:
+                raise dropped.pop()
+            return rows, SHAPE
+        with patch.object(reports, 'batch_rows', side_effect=read), patch.object(reports.time, 'sleep') as pause, \
+             patch.object(reports, 'generate_document', return_value=(docx_bytes(), 'test-model')):
+            self.request(); reports.run_report(self.parent)
+        self.assertEqual(self.get()['status'], 'done'); pause.assert_called_once_with(5)
+        # A second failure in a row is not transient: the report fails as before.
+        with patch.object(reports, 'batch_rows', side_effect=psycopg.OperationalError('down')), patch.object(reports.time, 'sleep'):
+            self.request(); reports.run_report(self.parent)
+        self.assertEqual(self.get()['status'], 'failed')
+
     def test_worker_failure_does_not_change_batch_status(self):
         self.request()
         with patch.object(reports, 'batch_rows', return_value=([], SHAPE)), patch.object(reports, 'generate_document', side_effect=TimeoutError()):

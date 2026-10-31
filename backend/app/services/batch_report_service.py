@@ -10,6 +10,8 @@ import shlex
 from tempfile import TemporaryDirectory
 import time
 
+import psycopg
+
 from app.core.database import fetch_one, execute, loads_json, get_conn, utc_now_iso
 from app.services.skill_result_view_service import ResultViewError, _frozen_child_versions, batch_rows, author_rows_xlsx
 from app.services.run_artifact_service import ensure_run_read_access
@@ -222,31 +224,41 @@ def run_report(run_id):
         if not claimed:
             return
     try:
-        with get_conn() as conn:
-            parent = fetch_one(conn, 'SELECT user_id FROM general_runs WHERE run_id=%s', (run_id,))
-            from app.services.patient_record_run_context import load_user
-            owner = load_user(conn, parent['user_id'])
-            _, schema = _parent(conn, run_id, user_id=owner.user_id, role=owner.role)
-            rows, shape = batch_rows(conn, run_id, user_id=owner.user_id, role=owner.role)
-            # Shape comes from the frozen version even if every object failed before arranging a result.
-            shape = schema.get('author_shape') or shape
-            if not shape and not schema.get('decision_rules'):
-                raise ValueError('report_shape_missing')
-            data = author_rows_xlsx(shape, rows)
-            projection = None
-            if schema.get('decision_rules'):
-                from app.services.batch_check_service import summary
-                projection = summary(conn, run_id, user_id=owner.user_id).get('decision_projection')
-                from app.services.decision_result_presentation import decision_xlsx, batch_rules
-                data = decision_xlsx(rows, rules=batch_rules(conn, run_id, rows, required=True))
-            # Hash logical cells, not ZIP timestamps; includes edits and redactions.
-            from io import BytesIO
-            from openpyxl import load_workbook
-            book = load_workbook(BytesIO(data), read_only=True)
-            snapshot = [[list(r) for r in sheet.values] for sheet in book]; book.close()
-            digest = hashlib.sha256(json.dumps(snapshot, ensure_ascii=False, separators=(',', ':')).encode()).hexdigest()
-            execute(conn, 'UPDATE batch_reports SET row_count=%s,snapshot_hash=%s WHERE parent_run_id=%s', (len(rows), digest, run_id))
-            conn.commit()
+        # Reading the batch is plain database work; one dropped connection (seen locally as
+        # "No buffer space available") should not fail the report, so read once more on a new one.
+        for attempt in range(2):
+            try:
+                with get_conn() as conn:
+                    parent = fetch_one(conn, 'SELECT user_id FROM general_runs WHERE run_id=%s', (run_id,))
+                    from app.services.patient_record_run_context import load_user
+                    owner = load_user(conn, parent['user_id'])
+                    _, schema = _parent(conn, run_id, user_id=owner.user_id, role=owner.role)
+                    rows, shape = batch_rows(conn, run_id, user_id=owner.user_id, role=owner.role)
+                    # Shape comes from the frozen version even if every object failed before arranging a result.
+                    shape = schema.get('author_shape') or shape
+                    if not shape and not schema.get('decision_rules'):
+                        raise ValueError('report_shape_missing')
+                    data = author_rows_xlsx(shape, rows)
+                    projection = None
+                    if schema.get('decision_rules'):
+                        from app.services.batch_check_service import summary
+                        projection = summary(conn, run_id, user_id=owner.user_id).get('decision_projection')
+                        from app.services.decision_result_presentation import decision_xlsx, batch_rules
+                        data = decision_xlsx(rows, rules=batch_rules(conn, run_id, rows, required=True))
+                    # Hash logical cells, not ZIP timestamps; includes edits and redactions.
+                    from io import BytesIO
+                    from openpyxl import load_workbook
+                    book = load_workbook(BytesIO(data), read_only=True)
+                    snapshot = [[list(r) for r in sheet.values] for sheet in book]; book.close()
+                    digest = hashlib.sha256(json.dumps(snapshot, ensure_ascii=False, separators=(',', ':')).encode()).hexdigest()
+                    execute(conn, 'UPDATE batch_reports SET row_count=%s,snapshot_hash=%s WHERE parent_run_id=%s', (len(rows), digest, run_id))
+                    conn.commit()
+                break
+            except psycopg.OperationalError:
+                if attempt:
+                    raise
+                log.warning('batch report read retried after a database connection error: %s', run_id)
+                time.sleep(5)
         document, model_name = (generate_decision_document(run_id, projection, report_requirement(schema)) if projection is not None
             else generate_document(run_id, data, report_requirement(schema)))
         with get_conn() as conn:
