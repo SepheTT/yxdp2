@@ -142,7 +142,7 @@ def generate_document(run_id, data, requirement):
     settings.storage_root.mkdir(parents=True, exist_ok=True)
     deadline = time.monotonic() + 900
     messages = [dict(role='system', content=(PROMPTS / 'batch_report_system.md').read_text()), dict(role='user', content=requirement)]
-    model_name, reminded = None, False
+    model_name, reminded, ran, repeats, temperature = None, False, {}, 0, None
     with TemporaryDirectory(prefix='batch-report-', dir=settings.storage_root) as tmp:
         root = Path(tmp); input_dir = root / 'input'; input_dir.mkdir(); output_dir = root / 'output'
         (input_dir / '明细总表.xlsx').write_bytes(data)
@@ -153,10 +153,26 @@ def generate_document(run_id, data, requirement):
             for _ in range(30):
                 if time.monotonic() >= deadline:
                     raise TimeoutError('report_deadline')
-                response = _call_llm_with_tools(messages, TOOLS, task_name='generate_report', max_tokens=8192,
+                response = _call_llm_with_tools(messages, TOOLS, task_name='generate_report', max_tokens=8192, temperature=temperature,
                     deadline=deadline, source_context={'run_id': run_id, 'purpose': 'batch_report'})
                 model_name = response.get('model_name') or model_name
                 calls = response.get('tool_calls') or []
+                codes = [_code(c) for c in calls]
+                seen = [ran[c] for c in codes if c in ran]
+                if seen:
+                    # At low temperature qwen can resubmit identical code until rounds run out, ignoring notes in
+                    # tool results. Drop the repeat, remind as the user, and sample more freely from then on.
+                    repeats += 1
+                    if repeats >= 3:
+                        raise TimeoutError('report_repeating: 模型反复提交相同代码')
+                    messages.append(dict(role='user', content=f'你准备运行的代码和之前第 {seen[0]} 段完全相同，结果已经在上面，'
+                                         '重复运行不会有新信息。请换一步：数据已看清就直接生成 /output/report.docx；'
+                                         '还缺什么，就写不同的代码去查。'))
+                    temperature = 0.7
+                    continue
+                for code in codes:
+                    if code is not None:
+                        ran[code] = len(ran) + 1
                 messages.append(dict(role='assistant', content=response.get('content') or '', **({'tool_calls': calls} if calls else {})))
                 if not calls:
                     artifacts = session.collect_output_artifacts(str(output_dir))
@@ -250,6 +266,13 @@ def run_report(run_id):
                 duration_ms=%s,ended_at=%s WHERE parent_run_id=%s AND status='running'""",
                 (int((time.monotonic()-started)*1000), utc_now_iso(), run_id))
             conn.commit()
+
+
+def _code(call):
+    try:
+        return json.loads((call.get('function') or {}).get('arguments') or '{}').get('code')
+    except (ValueError, AttributeError):
+        return None
 
 
 async def run_batch_report_job(ctx, run_id):

@@ -271,6 +271,27 @@ class BatchReportTests(unittest.TestCase):
              self.assertRaisesRegex(ValueError, 'report_docx_missing: 写好了'):
             reports.generate_document(self.parent, b'fake-xlsx', '默认要求')
 
+    def test_repeated_code_is_retracted_with_reminder_then_stops(self):
+        session = unittest.mock.MagicMock()
+        session.write_text_file.return_value = (True, None)
+        session.execute_command.return_value = (0, '63', '')
+        sandbox = unittest.mock.MagicMock(); sandbox.__enter__.return_value = session
+        seen, temps = [], []
+        def answer(messages, tools, **kwargs):
+            seen.append([dict(m) for m in messages]); temps.append(kwargs.get('temperature'))
+            return dict(content='', model_name='stub', tool_calls=[dict(id=f'c{len(seen)}', function=dict(
+                name='run_python', arguments=json.dumps(dict(code='print(63)'))))])
+        with patch('app.services.sandbox_backend_adapter.create_sandbox_session', return_value=sandbox), \
+             patch('app.services.general_task_service._call_llm_with_tools', side_effect=answer), \
+             self.assertRaisesRegex(TimeoutError, 'report_repeating'):
+            reports.generate_document(self.parent, b'fake-xlsx', '默认要求')
+        self.assertEqual(session.execute_command.call_count, 1)
+        self.assertEqual(len(seen), 4)
+        # The repeated call is never answered as a tool result; the reminder comes from the user.
+        self.assertEqual(seen[2][-1]['role'], 'user'); self.assertIn('完全相同', seen[2][-1]['content'])
+        self.assertNotIn('tool_calls', seen[2][-2])
+        self.assertEqual(temps, [None, None, 0.7, 0.7])
+
     def test_get_and_post_routes(self):
         from app.api.v1.skill_runs import router
         from app.api.deps import get_current_user, get_db
