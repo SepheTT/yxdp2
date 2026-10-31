@@ -7,7 +7,7 @@ export type CheckCompletionValue = {
   stop_reasons: string[]; can_claim_clear: boolean;
 };
 export type CheckCompletionCounts = {total: number; completed: number; manual: number; incomplete: number;
-  processing: number; coverage_unknown: number; label: string};
+  processing: number; coverage_unknown: number; label: string; manual_conclusion?: number};
 
 export function completionText(value?: CheckCompletionValue): string {
   if (!value) return '覆盖未确认/历史结果';
