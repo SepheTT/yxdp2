@@ -267,8 +267,28 @@ def shape_confirm_endpoint(form_draft_id: UUID, payload: ShapeConfirmRequest, co
 
 
 from app.schemas.authoring_form import SaveDecisionRequest, AnswerDecisionQuestionRequest, ConfirmDecisionRequest
-from app.schemas.decision_authoring import RevisionRequest, ImportDecisionRequest, CalculateRequest
+from app.schemas.decision_authoring import RevisionRequest, ImportDecisionRequest, CalculateRequest, TrialConditionsRequest, RequestPackageDownload
 from app.services import decision_authoring_service as decision_assist
+
+
+@router.post('/forms/{form_draft_id}/decision/request-package/preview')
+def request_package_preview_endpoint(form_draft_id: UUID, payload: RevisionRequest, conn=Depends(get_db),
+                                     current_user: CurrentUser = Depends(require_role('member'))):
+    return _form_call(decision_assist.request_package_preview, conn, current_user, form_draft_id=str(form_draft_id),
+                      **payload.model_dump(), is_admin=current_user.role == 'admin')
+
+
+@router.post('/forms/{form_draft_id}/decision/request-package/download')
+def request_package_download_endpoint(form_draft_id: UUID, payload: RequestPackageDownload, conn=Depends(get_db),
+                                      current_user: CurrentUser = Depends(require_role('member'))):
+    from fastapi.responses import Response
+    try:
+        content = decision_assist.download_request_package(conn, form_draft_id=str(form_draft_id),
+            user_id=current_user.user_id, is_admin=current_user.role == 'admin', **payload.model_dump())
+    except forms.AuthoringFormError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+    return Response(content, media_type='application/zip', headers={
+        'Content-Disposition': 'attachment; filename="rule-request.zip"', 'Cache-Control': 'no-store'})
 
 
 @router.post('/forms/{form_draft_id}/decision/import')
@@ -714,6 +734,20 @@ def apply_session_endpoint(
 # Actual-material review uses PR3 host results; these endpoints never call a model.
 from app.schemas.decision_authoring import TrialVersionRequest, TrialReviewRequest, TrialExampleRequest, AcceptExampleRequest
 from app.services import decision_trial_authoring_service as decision_trials
+
+
+@router.post('/forms/{form_draft_id}/decision/trial-conditions')
+def decision_trial_conditions_endpoint(form_draft_id: UUID, payload: TrialConditionsRequest, conn=Depends(get_db),
+                                      current_user: CurrentUser = Depends(require_role('member'))):
+    return _form_call(decision_trials.trial_conditions, conn, current_user, form_draft_id=str(form_draft_id),
+                      **payload.model_dump(), is_admin=current_user.role == 'admin')
+
+
+@router.post('/forms/{form_draft_id}/decision/trials/{run_id}/comparison')
+def decision_trial_comparison_endpoint(form_draft_id: UUID, run_id: UUID, payload: TrialVersionRequest,
+                                       conn=Depends(get_db), current_user: CurrentUser = Depends(require_role('member'))):
+    return _form_call(decision_trials.compare_trials, conn, current_user, form_draft_id=str(form_draft_id),
+        run_id=str(run_id), **payload.model_dump(), is_admin=current_user.role == 'admin')
 
 
 @router.post('/forms/{form_draft_id}/decision/trial-data')

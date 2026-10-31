@@ -50,7 +50,7 @@ test('certain result, concrete reason, missing-data notice and clickable source 
 test('manual result never wears a definite grade; confirmed part and missing item stay visible',()=>{
   const d=decision();d.conclusion={id:'manual',label:'强推荐',reasons:['替代药资料还没核清']};
   render(<DecisionResultView decision={d}/>);const card=screen.getByLabelText('本次评价结论');
-  assert.ok(within(card).getByRole('heading',{name:'待人工判断'}));assert.doesNotMatch(card.textContent,/强推荐/);assert.match(card.textContent,/已确认部分.*总分 62分/);assert.match(card.textContent,/还需核对.*替代药资料/);
+  assert.ok(within(card).getByRole('heading',{name:'待人工判断'}));assert.doesNotMatch(card.textContent,/强推荐/);assert.match(card.textContent,/已确认部分.*总分 62分/);assert.match(card.textContent,/还需核对.*原因尚未分类/);
 });
 test('human override comes first with system original retained',()=>{
   const view={conclusion:{value:'不选用',edit:{reason:'人工核对确认',at:'now'}},fields:[],refs:{}};
@@ -99,7 +99,7 @@ test('equal scoring options display the selected condition and numeric reference
   const d=decision(r);d.calculations={score:2};d.accepted_facts={[r.inputs[0].id]:{status:'value',value:'experience',sources:[{source_ref:'doc'}]}};
   d.trace=[];
   render(<DecisionResultView decision={d}/>);
-  assert.ok(screen.getByText(`${r.inputs[0].label}：人用经验`));
+  assert.ok(within(screen.getByRole('table',{name:'各章小计与总分'})).getByText(`${r.inputs[0].label}：人用经验`));
   assert.deepEqual(inputDependencies(r.calculations[0],r),[r.inputs[0].id]);
   assert.match(calculationText(r.calculations[0],r),new RegExp(`${r.inputs[0].label}得分`));
   assert.match(conditionText({op:'eq',left:{ref:r.inputs[0].id},right:{literal:'experience'}},r),/人用经验/);
@@ -163,7 +163,7 @@ test('only structural summaries stay expanded; intermediate reasons and sources 
   const details=screen.getByText('计算明细').closest('details');assert.equal(details.open,false);
   assert.match(details.textContent,/费用原式.*有效比例/);
   const warning=screen.getByRole('region',{name:'计算待人工原因'});
-  assert.match(warning.textContent,/费用原文存在冲突/);assert.equal(warning.closest('details'),null);
+  assert.match(warning.textContent,/计算条件尚未核清/);assert.equal(warning.closest('details'),null);
   fireEvent.click(within(warning).getByRole('button',{name:'说明书 第6页'}));
   assert.ok(within(screen.getByRole('complementary',{name:'出处'})).getByText('合成临床试验原文'));
   fireEvent.click(details.querySelector('summary'));assert.equal(details.open,true);
@@ -177,14 +177,14 @@ test('batch detail uses the same collapsed calculation view',async()=>{
 
 function assertWalkthroughResult() {
   const warning=screen.getByRole('region',{name:'计算待人工原因'});
-  assert.equal(within(warning).getAllByRole('listitem').length,26);
+  assert.equal(within(warning).getAllByRole('listitem').length,24);
   assert.equal(warning.querySelectorAll('[data-warning-key^="fact:"]').length,23);
   const packaging=warning.querySelector('[data-warning-key="fact:packaging:"]')!;
-  assert.match(packaging.textContent!,/规格与包装.*影响：非静脉药剂学与使用方法小计、静脉\/非静脉使用方法二选一、药学特性小计、表内暂算总分/);
+  assert.match(packaging.textContent!,/规格与包装.*影响：药学特性、表内暂算总分/);
   const top=screen.getByLabelText('本次评价结论').textContent!;
-  assert.equal(top.split('规格与包装对临床应用及剂量调整的适宜情况：资料还没查完').length-1,1);
-  assert.equal(top.split('同通用名比较范围内最低治疗费用：资料还没查完').length-1,1);
-  assert.match(top,/是否有有效黑框警告/);
+  assert.match(top,/还需核对.*项/);
+  assert.doesNotMatch(top,/原文看不清/);
+  assert.match(warning.textContent!,/是否有有效黑框警告/);
   assert.doesNotMatch(warning.textContent!,/中成药注册审评|静脉注射剂型|特殊输液器|避光输注/);
   assert.doesNotMatch(top,/中成药注册审评|静脉注射剂型|特殊输液器|避光输注/);
   const inactive=screen.getByLabelText('本次不适用的评分项') as HTMLDetailsElement;
@@ -215,7 +215,7 @@ test('real walkthrough batch detail uses the same deduplication and applicabilit
   batchDecision=realDecision();
   await act(async()=>render(<DecisionBatchResults runId="batch"/>));
   const row=screen.getByRole('button',{name:'住院号 0418'}).closest('tr')!;
-  assert.equal(row.textContent!.split('同通用名比较范围内最低治疗费用：资料还没查完').length-1,1);
+  assert.match(row.textContent!,/原因尚未分类.*项/);
   assert.doesNotMatch(row.textContent!,/中成药注册审评|静脉注射剂型|特殊输液器|避光输注/);
   await act(async()=>fireEvent.click(screen.getByRole('button',{name:'住院号 0418'})));
   assertWalkthroughResult();
@@ -234,4 +234,53 @@ test('uncertain selection keeps branch facts requiring manual review; fact actio
   fireEvent.click(within(pregnancy).getByRole('button',{name:'查看原文'}));
   assert.match(screen.getByRole('complementary',{name:'出处'}).textContent!,/脱敏原文/);
   fireEvent.click(within(pregnancy).getByRole('button',{name:'有问题'}));assert.deepEqual(problems,['pregnancy']);
+});
+
+
+function publicText(element: HTMLElement): string {
+  const copy=element.cloneNode(true) as HTMLElement;
+  copy.querySelectorAll('details:not([open])').forEach(detail=>{
+    const summary=detail.querySelector('summary')?.cloneNode(true);detail.replaceChildren(...(summary?[summary]:[]));
+  });
+  return copy.textContent || '';
+}
+for (const name of ['128f7824','632ffc69']) test(`PR5 ${name}: user-facing screen hides author prose and shows item scores and evidence`,()=>{
+  const d=structuredClone(require(`./__fixtures__/${name}.json`).decision) as DecisionResult;
+  render(<DecisionResultView decision={d}/>);
+  const visible=publicText(screen.getByTestId('decision-result'));
+  assert.doesNotMatch(visible,/U\d{2}|Q\d{2}|author-answers|提交 incomplete|作者第二轮口径/);
+  const warning=screen.getByRole('region',{name:'计算待人工原因'});
+  assert.doesNotMatch(warning.textContent!,/原文看不清|U\d{2}|Q\d{2}|author-answers/);
+  assert.match(warning.textContent!,/提交或引用需修正.*事实格式或引用尚未通过核对/);
+  const table=screen.getByLabelText('逐项得分表');
+  assert.match(table.textContent!,/实际档位.*得分.*上限.*事实原文与标准依据/);
+  assert.ok(table.querySelector('[data-score-kind="item"] [data-score-value="5"]'));
+  assert.ok(table.querySelector('[data-score-value=""]'));
+  assert.doesNotMatch(table.textContent!,/费用原式计算值/);
+  assert.match(table.textContent!,/证据不足.*非已确认事实/);
+  assert.doesNotMatch(visible,/暂得100分/);
+  const audit=screen.getByText('作者核对记录与技术说明').closest('details')!;
+  assert.equal(audit.open,false);assert.match(audit.textContent!,/U09|Q04/);
+});
+
+test('PR5 author standards remain readable and technical instructions remain intact in a closed disclosure',()=>{
+  const r=structuredClone(a);r.inputs[0].basis={quote:'标准 U01 的原文需要保留',author_text:'Q04：内部口径'};
+  r.inputs[0].instruction='U01 input/private.md：提交 incomplete';
+  render(<DecisionRulesView rules={r}/>);
+  const article=screen.getByText('标准依据：标准 U01 的原文需要保留').closest('article')!;
+  const disclosure=within(article).getByText('作者口径与技术采集说明').closest('details')!;
+  assert.equal(disclosure.open,false);
+  assert.match(publicText(article),/标准 U01 的原文需要保留/);
+  assert.doesNotMatch(publicText(article),/Q04|private.md|提交 incomplete/);
+  fireEvent.click(disclosure.querySelector('summary')!);
+  assert.match(publicText(article),/Q04.*U01 input\/private.md：提交 incomplete/);
+});
+
+test('PR2 applicability excludes a gap and preserves its host-provided reason for inspection',()=>{
+  const d=realDecision();
+  d.input_audit=[{input_id:'packaging',reported:null,accepted:{status:'incomplete'},applicability:'not_applicable',applicability_reason:'本次范围已排除'}];
+  render(<DecisionResultView decision={d}/>);
+  const warning=screen.getByRole('region',{name:'计算待人工原因'});
+  assert.equal(warning.querySelector('[data-warning-key="fact:packaging:"]'),null);
+  const inactive=screen.getByLabelText('本次不适用的评分项');assert.match(inactive.textContent!,/本次范围已排除/);
 });

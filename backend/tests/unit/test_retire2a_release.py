@@ -20,8 +20,11 @@ class ExactRollbackTests(unittest.TestCase):
         def execute(c,sql,params=()): return c.execute(sql.replace('%s','?'),params)
         with patch.object(skill_service,'fetch_one',one), patch.object(skill_service,'execute',execute), \
              patch('app.services.skill_normalizer.publish_gate.validate_skill_publish'), \
+             patch('app.services.skill_reference_scope_service.restore') as restore, \
              patch.object(skill_service,'assert_workflow_v2_publish_route'):
             skill_service.rollback_skill(conn,'s','selected')
+        self.assertEqual(restore.call_args.kwargs['skill_id'], 's')
+        self.assertEqual(restore.call_args.kwargs['version']['skill_version_id'], 'selected')
         self.assertEqual([r[0] for r in conn.execute('SELECT skill_version_id FROM skill_versions WHERE is_published=1 ORDER BY skill_id')], ['other-version','selected'])
 
     def test_retired_public_run_stream_route_is_absent(self):

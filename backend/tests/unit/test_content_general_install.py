@@ -22,6 +22,14 @@ from tests.unit.test_general_skill_release_codec import fixture
 
 
 class GeneralInstallUnitTests(unittest.TestCase):
+    def test_record_child_track_retains_its_existing_binding_authority(self):
+        from app.services.skill_reference_scope_service import supports_trial, uses_child_reference_scope
+        version=dict(runtime_mode='deep_agent',execution_protocol='tool_runtime_v1',
+            skill_config={'record_reading_contract':'bound_document_items_per_object_v1'})
+        self.assertTrue(uses_child_reference_scope(version))
+        self.assertFalse(supports_trial(version))
+        self.assertTrue(supports_trial({**version,'skill_config':{}}))
+
     def candidate(self, rows, **metadata):
         with patch.object(service, 'fetch_all', return_value=rows):
             return service._general_document_candidate(None, dict(source_sha256=sha256_uri(b'x'), doc_title='title', doc_type='other', **metadata), 'admin')
@@ -61,13 +69,17 @@ class GeneralInstallUnitTests(unittest.TestCase):
         with self.assertRaisesRegex(ContentReleaseError, 'hash_mismatch'):
             service._check_general_target(None, dict(content_hash='a'), dict(content_projection_hash='b'))
 
-    def test_binding_existing_different_semantics_blocks(self):
+    def test_install_stages_binding_semantics_without_changing_live_binding(self):
         conn = MagicMock()
-        refs = dict(skill_id='s', document_map={'kb:a':'d'}, source_payload=dict(bindings=[dict(asset_key='kb:a',role='reference',scope='specific_skill',enabled=False,priority=2)]))
-        with patch.object(service, '_renew_content_install_lease_or_raise'), patch.object(service,'fetch_one',return_value=dict(binding_role='reference',binding_scope='specific_skill',enabled=True,priority=2)):
-            with self.assertRaisesRegex(ContentReleaseError, 'semantics_conflict'):
-                service._rebuild_general_skill_kb_bindings(conn,deployment_id='i',generation=1,owner_token='o',item_refs=[(dict(family='general_skill'),refs)])
-        conn.commit.assert_not_called()
+        refs = dict(skill_id='s', skill_version_id='v', document_map={'kb:a':'d'}, source_payload=dict(bindings=[dict(asset_key='kb:a',role='reference',scope='specific_skill',enabled=False,priority=2)]))
+        from app.services import skill_reference_scope_service as scopes
+        m = dict(doc_id='d',file_id='f',identity='hash',binding_role='reference',binding_scope='specific_skill',enabled=False,priority=2)
+        with patch.object(service, '_renew_content_install_lease_or_raise'), patch.object(service,'fetch_one',return_value={}), \
+             patch.object(scopes,'member',return_value=m), patch.object(scopes,'baseline',return_value=dict(version_id=None,members=[],hash=scopes.scope_hash([]))), \
+             patch.object(service,'_check_general_target'), patch('app.services.kb_service.bind_existing_doc') as bind:
+            service._rebuild_general_skill_kb_bindings(conn,deployment_id='i',generation=1,owner_token='o',item_refs=[(dict(family='general_skill',asset_key='skill:s'),refs)])
+        bind.assert_not_called()
+        self.assertFalse(any('UPDATE skill_kb_bindings' in call.args[0] for call in conn.execute.call_args_list))
 
     def test_missing_source_identity_fails_closed(self):
         for source in ({}, {'skill_id':'s'}, {'skill_id':'','skill_version_id':'v'}):
@@ -242,7 +254,10 @@ class GeneralInstallPGTests(unittest.TestCase):
             self.assertEqual(i['target_refs'].get('kb_doc_id'),original[i['asset_key']].get('kb_doc_id'))
         self.assertEqual(retried['job_generation'],2)
         binding=fetch_one(self.conn,'SELECT * FROM skill_kb_bindings WHERE skill_id=%s',(original[self.asset['asset_key']]['skill_id'],))
-        self.assertFalse(binding['enabled']);self.assertEqual(binding['priority'],3)
+        self.assertIsNone(binding)
+        from app.services.skill_reference_scope_service import candidate
+        version=fetch_one(self.conn,'SELECT * FROM skill_versions WHERE skill_version_id=%s',(original[self.asset['asset_key']]['skill_version_id'],))
+        self.assertFalse(candidate(version)['members'][0]['enabled']);self.assertEqual(candidate(version)['members'][0]['priority'],3)
         self.assertEqual(service.reconcile_content_deployment(self.conn,dep,generation=1)['status'],'stale_generation_ignored')
         self.assertEqual(service.reconcile_content_deployment(self.conn,dep,generation=2,owner_token='wrong')['status'],'stale_owner_ignored')
 
@@ -266,6 +281,14 @@ class GeneralInstallPGTests(unittest.TestCase):
         for item in result['items']:
             refs=item['target_refs']
             if refs.get('skill_version_id'):
+                from app.services import skill_reference_scope_service as scopes
+                version=fetch_one(self.conn,'SELECT * FROM skill_versions WHERE skill_version_id=%s',(refs['skill_version_id'],))
+                value=scopes.meta(version)
+                if scopes.candidate(version) is not None:
+                    value['reference_basis']['source'].pop('pending_readiness',None)
+                    version['authoring_meta_json']=dumps_json(value)
+                    self.conn.execute('UPDATE skill_versions SET authoring_meta_json=%s WHERE skill_version_id=%s', (dumps_json(value),refs['skill_version_id']))
+                    scopes.publish(self.conn,skill_id=refs['skill_id'],version=version,user_id='pr3-owner',is_admin=True)
                 self.conn.execute("UPDATE skill_versions SET is_published=1,runtime_status='ready' WHERE skill_version_id=%s",(refs['skill_version_id'],))
             self.conn.execute("""INSERT INTO content_managed_assets(target_environment_key,asset_type,asset_key,current_content_hash,target_refs_json,
                 managed_release_id,managed_desired_state_hash,last_import_id,lifecycle_state,row_version,created_at,updated_at)
@@ -313,11 +336,13 @@ class GeneralInstallPGTests(unittest.TestCase):
         with self.assertRaisesRegex(ContentReleaseError,'source_collision'):
             service._check_general_upgrade(self.conn,self.manifest,self.asset,self.payload,None)
 
-    def test_binding_change_upgrade_blocked_before_writes(self):
+    def test_binding_change_upgrade_is_staged_until_publication(self):
         old=self.baseline(knowledge=True)
         self.payload['bindings'][0]['priority']=4
         dep=self.upload(self.archive(based_on=self.base));pre=self.preflight(dep,self.backup)
-        self.assertIn('general_skill_upgrade_bindings_changed',[b['code'] for b in pre['blockers']])
+        self.assertEqual(pre['status'],'preflight_passed',pre)
+        staged=self.install(dep)
+        self.assertIn(staged['status'],('indexing','validation_required'),staged)
         oldref=next(i['target_refs'] for i in old['items'] if i['family']=='general_skill')
         binding=fetch_one(self.conn,'SELECT priority FROM skill_kb_bindings WHERE skill_id=%s',(oldref['skill_id'],))
         self.assertEqual(binding['priority'],3)

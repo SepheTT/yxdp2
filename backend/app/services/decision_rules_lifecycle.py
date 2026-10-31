@@ -234,6 +234,9 @@ def version_fingerprint(version):
         values[key] = version.get(key) or ''
     meta = _object(version.get('authoring_meta') or version.get('authoring_meta_json'))
     values['bundle_digest'] = (meta.get('bundle_assets') or {}).get('result_digest')
+    if 'reference_basis' in meta:
+        from app.services.skill_reference_scope_service import candidate
+        values['reference_basis_hash'] = candidate(version)['hash']
     return hashlib.sha256(canonical_json(values).encode()).hexdigest()
 
 
@@ -316,8 +319,25 @@ def publish_gate(conn, version):
                     continue
                 run = fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s AND skill_id=%s AND skill_version_id=%s AND user_id=%s',
                                 (r['run_id'], sid, vid, draft['owner_user_id']))
-                if run and trial_evidence(run, version_id=vid, rule_hash=rule['sha256'], version_hash=version_fingerprint(version)):
+                if run and trial_evidence(run, version_id=vid, rule_hash=rule['sha256'], version_hash=version_fingerprint(version)) and _reference_trial_matches(conn, version, run):
                     accepted.append(run)
+    release = meta.get('content_release') or {}
+    if release and vid:
+        item = fetch_one(conn, '''SELECT * FROM content_deployment_items WHERE import_id=%s AND asset_key=%s''',
+            (release.get('deployment_id'), release.get('asset_key')))
+        review = _object((item or {}).get('proof_refs_json'))
+        from app.services.content_deployment_service import _general_reviewer
+        if (review.get('result_correct') is True and review.get('reviewer_user_id')
+                and review.get('skill_version_id') == vid and _general_reviewer(conn, review['reviewer_user_id'])):
+            run = fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s AND skill_id=%s AND skill_version_id=%s AND user_id=%s',
+                (review.get('run_id'), sid, vid, review.get('run_user_id') or _object(item['target_refs_json']).get('owner_user_id')))
+            if run and trial_evidence(run, version_id=vid, rule_hash=rule['sha256'], version_hash=version_fingerprint(version)) and _reference_trial_matches(conn, version, run):
+                from app.services.content_deployment_service import _verify_general_run
+                try:
+                    _verify_general_run(conn, item, _object(item['target_refs_json']), run['run_id'])
+                    accepted.append(run)
+                except ValueError:
+                    pass
     check('actual_trial_confirmed', accepted, '已用实际材料试跑并核对' if accepted else '请用当前版本和实际材料试跑，再核对结果')
     examples = fetch_all(conn, 'SELECT * FROM authoring_examples WHERE skill_id=%s AND archived_at IS NULL', (sid,)) if sid else []
     mismatches = []
@@ -338,6 +358,18 @@ def publish_gate(conn, version):
             mismatches.append(str(example['example_id']))
     check('examples_match', not mismatches, '对照例子与原先认定一致' if not mismatches else '对照例子有变化或还没核对，请先处理')
     return dict(ready=all(i['passed'] for i in items), items=items, mismatched_example_ids=mismatches)
+
+
+def _reference_trial_matches(conn, version, run):
+    from app.services.skill_reference_scope_service import candidate, trial_doc_ids
+    basis = candidate(version)
+    if basis is None:
+        return True
+    try:
+        return trial_doc_ids(conn, run_id=run['run_id'], user_id=run['user_id'],
+            skill_id=run['skill_id'], version_id=run['skill_version_id']) == [m['doc_id'] for m in basis['members'] if m['enabled']]
+    except ValueError:
+        return False
 
 
 def assert_publish_ready(conn, version):

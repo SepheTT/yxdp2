@@ -1,0 +1,52 @@
+{
+  "reload_events": 7,
+  "events": [
+    {
+      "changed_evidence_files": [
+        "suite.py",
+        "reproof.py",
+        "check_1244.py",
+        "negatives.py",
+        "batch_checks.py",
+        "summarize.py",
+        "deliver.py",
+        "checks.py",
+        "finalize_evidence.py"
+      ]
+    },
+    {
+      "changed_evidence_files": [
+        "preflight.py"
+      ]
+    },
+    {
+      "changed_evidence_files": [
+        "finalize_evidence.py"
+      ]
+    },
+    {
+      "changed_evidence_files": [
+        "deliver.py"
+      ]
+    },
+    {
+      "changed_evidence_files": [
+        "deliver.py",
+        "finalize_evidence.py"
+      ]
+    },
+    {
+      "changed_evidence_files": [
+        "finalize_evidence.py"
+      ]
+    },
+    {
+      "changed_evidence_files": [
+        "verify_delivery.py"
+      ]
+    }
+  ],
+  "interrupted_window_excluded": true,
+  "execution_copies": "/tmp/yxdp2-record-acceptance-1031",
+  "no_restart_command_executed": true
+}

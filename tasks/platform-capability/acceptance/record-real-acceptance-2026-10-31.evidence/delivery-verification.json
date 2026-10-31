@@ -1,0 +1,23 @@
+{
+  "verdict": "READY",
+  "verdicts": {
+    "input.encounter:authoring": true,
+    "input.list<encounter>:workflow_v2": true,
+    "material.compute.medication_math:material_plan": true,
+    "material.record.basics:material_plan": true,
+    "material.record.diagnoses:material_plan": true,
+    "material.record.medications:material_plan": true,
+    "template.check_one_record:v1:general_record_check": true,
+    "tool.patient_record_read_original:deep_agent": true
+  },
+  "common_failures": [],
+  "local_hash_matches_live": true,
+  "report_hash": "d9001845aa04ae5da0ade350d1d7450033eebaa3ff0039277ae80a2c0a4ccc90",
+  "approval_fields_null": true,
+  "initial_verdict": "NOT READY",
+  "medication_supplement_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-31.evidence/medications-warm-rerun/summary.json",
+  "medications_completed_run_ids": [
+    "8d906e3d-608a-448b-b105-d3bb04d039b8"
+  ],
+  "other_bindings_rerun": 0
+}

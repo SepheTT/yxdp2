@@ -1,0 +1,161 @@
+"""Exactly two medication prefetch previews using unchanged 10-30/31 helpers.
+No application imports, no request bodies or patient text written to disk.
+"""
+import collections
+from contextlib import contextmanager
+import hashlib
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import time
+import urllib.request
+
+sys.path.insert(0, '/private/tmp/yxdp2-record-acceptance-1031')
+import reproof as r
+import checks
+import finalize_evidence
+import psycopg
+from psycopg.rows import dict_row
+
+BASE = r.OUT
+OUT = BASE / 'medications-warm-rerun'
+TEMP = Path(__file__).resolve().parent
+PRIOR = [('7e68b798', '0bc48f06-149f-451e-8486-628e1d9dab6e', 'a4c60427-b0f1-402b-b5cc-a39ef5203d7f'),
+         ('ddacf3e9', 'a8338ac7-9a69-44e3-b59f-4eb1bb91f794', '7783c457-4ac6-4e8e-8925-9a13ca659b78')]
+
+def digest(value):
+    return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(',', ':'), ensure_ascii=False).encode()).hexdigest()
+
+def file_hash(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+@contextmanager
+def readonly_db():
+    with psycopg.connect('postgresql://postgres:postgres@127.0.0.1:5432/pharmacy_review',
+            row_factory=dict_row, options='-c default_transaction_read_only=on',
+            sslmode='disable', passfile='/dev/null', connect_timeout=5) as conn:
+        conn.execute('SET TRANSACTION READ ONLY')
+        assert conn.execute('SHOW default_transaction_read_only').fetchone()['default_transaction_read_only'] == 'on'
+        assert conn.execute('SHOW transaction_read_only').fetchone()['transaction_read_only'] == 'on'
+        yield conn
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise RuntimeError('redirect refused')
+
+def main():
+    assert not OUT.exists(), 'Do not overwrite a previous retry or launch additional runs'
+    OUT.mkdir()
+    shutil.copy2(BASE.with_suffix('.md'), TEMP / 'report-before.md')
+    shutil.copy2(BASE.with_suffix('.registration-draft.json'), TEMP / 'draft-before.json')
+    original_files = {str(p.relative_to(r.ROOT)):file_hash(p) for p in BASE.rglob('*') if p.is_file()}
+    protected = json.loads((BASE / 'protected-before.json').read_text())
+    assert all(file_hash(r.ROOT / p) == h for p, h in protected.items())
+    (TEMP / 'existing-evidence-hashes.json').write_text(json.dumps(original_files, indent=2) + '\n')
+    r.OUT = OUT
+    r.db = readonly_db
+    urllib.request.install_opener(urllib.request.build_opener(NoRedirect()))
+    r.dump('inventory.json', [])
+    r.dump('script-provenance.json', dict(script_path=str(Path(__file__)), script_sha256=file_hash(Path(__file__)),
+        helper_sha256={p:file_hash(Path('/private/tmp/yxdp2-record-acceptance-1031')/p) for p in ('reproof.py','checks.py')},
+        helpers_unchanged=True, database_connection_safety='default_transaction_read_only=on; SET TRANSACTION READ ONLY; sslmode=disable; passfile=/dev/null',
+        production_python_files_edited=False, preview_requests_authorized=2))
+    snap = r.snapshot('snapshot-before.json')
+    assert snap == json.loads((BASE / 'snapshot-after.json').read_text())
+    before_processes = finalize_evidence.processes()
+    r.dump('processes-before.json', before_processes)
+    assert all(x['cwd_matches'] for x in before_processes)
+    runtime = json.loads((BASE / 'runtime-code-before.json').read_text())
+    assert all(file_hash(r.ROOT/'backend/app/services'/p) == h for p, h in runtime.items())
+    assert r.api('/health')[0] == 200
+    r.route_check()
+    requests = []
+    replay = []
+    old_inventory = json.loads((BASE.with_name('record-real-acceptance-2026-10-30.evidence')/'inventory.json').read_text())
+    with r.db() as c:
+        start = c.execute('SELECT now() t').fetchone()['t']
+        for prefix, failed_id, original_id in PRIOR:
+            ids = [failed_id, original_id]
+            old_id = next(x['run_id'] for x in old_inventory if x['name'] == '材料计算-' + prefix)
+            ids.append(old_id)
+            rows = c.execute('SELECT run_id,skill_id,skill_version_id,inputs_json,skill_version_snapshot_json FROM general_runs WHERE run_id=any(%s)', (ids,)).fetchall()
+            by_id = {x['run_id']:x for x in rows}
+            row = by_id[original_id]
+            value = r.obj(row['inputs_json'])['general_input']
+            assert all(x['skill_id'] == row['skill_id'] and x['skill_version_id'] == row['skill_version_id']
+                and r.obj(x['inputs_json'])['general_input'] == value for x in rows)
+            assert len(rows) == 3
+            identity = dict(version_prefix=prefix, original_run_id=original_id, prior_1030_run_id=old_id,
+                prior_failed_1031_run_id=failed_id, skill_id=row['skill_id'], skill_version_id=row['skill_version_id'],
+                general_input_hash=digest(value), exact_inputs_match_1030_1031=True)
+            replay.append(identity)
+            requests.append(dict(skill_id=row['skill_id'], skill_version_id=row['skill_version_id'], general_input=value))
+        readonly = dict(default_transaction_read_only=c.execute('SHOW default_transaction_read_only').fetchone()['default_transaction_read_only'],
+            transaction_read_only=c.execute('SHOW transaction_read_only').fetchone()['transaction_read_only'])
+    r.dump('replay-inputs.json', replay)
+    r.dump('window.json', dict(start=start))
+    for (prefix, _, _), request, identity in zip(PRIOR, requests, replay):
+        r.preview('用药材料热缓存复跑-' + prefix, request)
+        items = json.loads((OUT/'inventory.json').read_text())
+        item = items[-1]
+        assert item['name'] == '用药材料热缓存复跑-' + prefix
+        identity['new_run_id'] = item['run_id']
+        r.dump('replay-inputs.json', replay)
+    items = json.loads((OUT/'inventory.json').read_text())
+    assert len(items) == 2
+    ids = [x['run_id'] for x in items]
+    deadline = time.monotonic() + 120
+    while True:
+        with r.db() as c:
+            states = c.execute('SELECT run_id,status FROM general_runs WHERE run_id=any(%s)', (ids,)).fetchall()
+        if all(x['status'] not in ('running','queued','pending') for x in states):
+            break
+        assert time.monotonic() < deadline, 'Terminal state not yet observed; do not run again'
+        time.sleep(2)
+    results = [checks.check(x) for x in ids]
+    with r.db() as c:
+        for result, identity, request in zip(results, replay, requests):
+            row = c.execute('SELECT inputs_json,purpose,skill_version_snapshot_json,agent_trace_json FROM general_runs WHERE run_id=%s', (result['run_id'],)).fetchone()
+            result['input_hash_matches'] = digest(r.obj(row['inputs_json'])['general_input']) == identity['general_input_hash']
+            result['purpose'] = row['purpose']
+            binding = c.execute('SELECT encounter_id,version_id FROM encounter_run_bindings WHERE run_id=%s', (result['run_id'],)).fetchone()
+            result['version_prefix_matches'] = binding['version_id'][:8] == identity['version_prefix']
+            assert result['input_hash_matches'] and result['version_prefix_matches'] and row['purpose'] == 'studio_eval'
+            r.dump('check-' + result['run_id'] + '.json', result)
+        model_totals = c.execute("""SELECT count(*) calls,
+            count(*) FILTER (WHERE lower(a.model_name) LIKE '%%minimax%%' OR lower(coalesce(a.api_base_raw,p.api_base,'')) LIKE '%%minimax%%') minimax_calls,
+            count(*) FILTER (WHERE a.model_name<>'qwen3.8-27b') non_qwen_calls,
+            count(*) FILTER (WHERE a.api_base_raw IS NULL) missing_raw_endpoint,
+            count(*) FILTER (WHERE a.status_code=200) http_200
+            FROM llm_call_audit a LEFT JOIN llm_provider p USING(provider_id) WHERE a.run_id=any(%s)""", (ids,)).fetchone()
+        audit = c.execute('SELECT run_id,task_name,model_name,status_code,count(*) calls FROM llm_call_audit WHERE run_id=any(%s) GROUP BY 1,2,3,4 ORDER BY 1,2,3,4', (ids,)).fetchall()
+        end = c.execute('SELECT now() t').fetchone()['t']
+    r.dump('model-audit.json', dict(totals=model_totals, per_run=audit))
+    assert model_totals['minimax_calls'] == model_totals['non_qwen_calls'] == model_totals['missing_raw_endpoint'] == 0
+    assert r.snapshot('snapshot-after.json') == snap
+    after_processes = finalize_evidence.processes()
+    r.dump('processes-after.json', after_processes)
+    assert after_processes == before_processes
+    assert all(file_hash(r.ROOT/'backend/app/services'/p) == h for p,h in runtime.items())
+    assert all(file_hash(r.ROOT/p) == h for p,h in original_files.items())
+    assert all(file_hash(r.ROOT/p) == h for p,h in protected.items())
+    r.dump('window.json', dict(start=start, end=end))
+    passing = [x['run_id'] for x in results if x['status'] == 'success' and x['completion'] == 'completed'
+        and x['binding_matches_output'] and x['input_hash_matches'] and x['version_prefix_matches']
+        and x['ledger']['expected'] == x['ledger']['actual'] > 0
+        and all(x['ledger'][k] == 0 for k in ('missing','extra','duplicates'))]
+    summary = dict(binding_ref='material.record.medications:material_plan', run_count=2,
+        runs=[{k:x[k] for k in ('run_id','version_prefix','status','completion','binding_matches_output','input_hash_matches','ledger','gaps','citations','basis','contract_rejections')} for x in results],
+        passing_run_ids=passing, medications_passed=bool(passing), verdict='READY' if passing else 'NOT READY',
+        other_bindings_rerun=0, prior_failed_runs_retained=[x[1] for x in PRIOR],
+        model_totals=model_totals, direct_database_access=readonly,
+        snapshots_equal=True, process_identity_equal=True, runtime_bytes_unchanged=True,
+        original_evidence_unchanged=True, formal_registration_unchanged=True,
+        clinical_review='待药师')
+    r.dump('summary.json', summary)
+    print(json.dumps(summary, ensure_ascii=False), flush=True)
+
+if __name__ == '__main__':
+    main()

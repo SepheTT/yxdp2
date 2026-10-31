@@ -462,6 +462,9 @@ def _raise_for_value_error(exc: ValueError) -> None:
         "skill_drift_repair_required",
         "skill_not_active_published",
         "skill_not_in_drift",
+        "reference_published_baseline_changed",
+        "reference_source_changed_regenerate_required",
+        "reference_candidate_already_published",
     }:
         raise HTTPException(status_code=409, detail=raw) from exc
     publish_gate_detail = readiness_http_detail_for_publish_gate_error(exc)
@@ -3286,6 +3289,9 @@ def create_skill_version_item(
 ):
     _require_skill_authoring_access(conn, skill_id, current_user)
     try:
+        from app.services.skill_reference_scope_service import reject_external
+        reject_external(payload.authoring_meta)
+        reject_external((payload.authoring_bundle or {}).get('authoring_meta'))
         version_id = create_skill_version(
             conn,
             skill_id,
@@ -3309,6 +3315,9 @@ def save_and_publish_version(
     """Atomic create + publish for InlineSkillEditor."""
     _require_skill_authoring_access(conn, skill_id, current_user)
     try:
+        from app.services.skill_reference_scope_service import reject_external
+        reject_external(payload.authoring_meta)
+        reject_external((payload.authoring_bundle or {}).get('authoring_meta'))
         version_id = create_skill_version(
             conn,
             skill_id,
@@ -3555,7 +3564,7 @@ def rollback_skill_version(
 ):
     _require_skill_authoring_access(conn, skill_id, current_user)
     try:
-        rollback_skill(conn, skill_id, payload.target_version)
+        rollback_skill(conn, skill_id, payload.target_version, user_id=current_user.user_id, is_admin=current_user.role == 'admin')
     except ValueError as exc:
         _raise_for_value_error(exc)
     return ok({"skill_id": skill_id, "target_version": payload.target_version, "status": "rolled_back"})

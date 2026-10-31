@@ -151,6 +151,68 @@ class DecisionPackageTests(unittest.TestCase):
             self.assertEqual(client.post(url+'/wait',json=dict(expected_revision=2)).status_code,404)
             self.assertEqual(client.post(url+'/import',json=dict(expected_revision=2,package=rules(),confirmed_replace=True)).status_code,404)
 
+    def test_pr6_request_zip_allowlist_and_revision_permission(self):
+        import io
+        import zipfile
+        from psycopg.types.json import Jsonb
+        from app.api.deps import get_current_user
+        from app.schemas.auth import CurrentUser
+        d=self.create();client,app=self.client()
+        url='/api/v1/general-authoring/forms/'+d['form_draft_id']+'/decision/request-package'
+        with self.connection() as conn:
+            package=rules();package['inputs'][0]['basis']['quote']='PRIVATE_RULE_QUOTE'
+            d=service.import_package(conn,package=package,**self.args(d))
+            f=AuthoringFormInput.model_validate(dict(d['form'],purpose='公开的需求描述',notes='PRIVATE_AUTHOR_NOTES'))
+            d=forms.update_form(conn,form=f,**self.args(d))
+            conn.execute('UPDATE authoring_form_drafts SET assist_json=%s WHERE form_draft_id=%s',
+                (Jsonb(dict(input='PRIVATE_INPUT',accepted_facts='PRIVATE_VALUES',scores='PRIVATE_SCORES',
+                    trace='PRIVATE_TRACE',source_catalog='PRIVATE_CATALOG',samples='PRIVATE_SAMPLES')),d['form_draft_id']))
+        preview=client.post(url+'/preview',json=dict(expected_revision=d['revision']))
+        self.assertEqual(preview.status_code,200,preview.text)
+        candidates=preview.json()['data']
+        self.assertEqual({f['name'] for f in candidates['files']},{'requirements.txt','author-notes.txt','standard-items.txt'})
+        self.assertNotIn('PRIVATE_INPUT',preview.text)
+        self.assertNotIn('PRIVATE_RULE_QUOTE',preview.text)
+        self.assertEqual(next(f['content'] for f in candidates['files'] if f['name']=='standard-items.txt'),'总分')
+        payload=dict(expected_revision=d['revision'],files=[dict(name='requirements.txt',content='公开的需求描述'),
+            dict(name='author-notes.txt',content='已在预览中删除私密作者说明')],standards=[],privacy_confirmed=True)
+        exported=client.post(url+'/download',json=payload)
+        self.assertEqual(exported.status_code,200,exported.text if exported.status_code!=200 else '')
+        with zipfile.ZipFile(io.BytesIO(exported.content)) as bundle:
+            self.assertEqual(bundle.namelist(),['request.json','requirements.txt','author-notes.txt'])
+            text=''.join(bundle.read(name).decode() for name in bundle.namelist())
+            self.assertNotIn('PRIVATE_',text);self.assertIn('公开的需求描述',text)
+        self.assertEqual(client.post(url+'/download',json=dict(payload,privacy_confirmed=False)).status_code,422)
+        self.assertEqual(client.post(url+'/download',json=dict(payload,files=[dict(name='trace.json',content='PRIVATE_TRACE')])).status_code,422)
+        self.assertEqual(client.post(url+'/download',json=dict(payload,assist_json={})).status_code,422)
+        with self.connection() as conn:
+            changed=service.save(conn,decision=Decision.model_validate(dict(rules(),title='修订标准条目')),questions=[],**self.args(d))
+            self.assertTrue(changed['rule_package_wait_stale'])
+        self.assertEqual(client.post(url+'/download',json=payload).status_code,409)
+        app.dependency_overrides[get_current_user]=lambda:CurrentUser('other','member','test','test','standard')
+        self.assertEqual(client.post(url+'/preview',json=dict(expected_revision=changed['revision'])).status_code,404)
+        self.assertEqual(client.post(url+'/download',json=dict(payload,expected_revision=changed['revision'])).status_code,404)
+
+    def test_pr6_authorized_standard_hash_and_acl_rechecked_without_binary_export(self):
+        from app.schemas.decision_authoring import RequestPackageDownload
+        d=self.create()
+        candidate=dict(file_id='f1',title='公开标准',sha256='a'*64)
+        kwargs=dict(self.args(d),files=[],standards=[dict(file_id='f1',sha256='a'*64,public_source='https://example.org/standard')],privacy_confirmed=True)
+        with self.connection() as conn, patch.object(service,'request_package_preview',return_value=dict(revision=d['revision'],standards=[candidate])):
+            content=service.download_request_package(conn,**kwargs)
+            import io,zipfile
+            with zipfile.ZipFile(io.BytesIO(content)) as bundle:
+                self.assertEqual(bundle.namelist(),['request.json','authorized-standards.json'])
+                self.assertIn(b'public_source',bundle.read('authorized-standards.json'))
+            candidate['sha256']='b'*64
+            with self.assertRaisesRegex(forms.AuthoringFormError,'资料已变化'):
+                service.download_request_package(conn,**kwargs)
+        with self.connection() as conn, patch.object(service,'request_package_preview',side_effect=forms.AuthoringFormError('资料权限已变化',403)):
+            with self.assertRaisesRegex(forms.AuthoringFormError,'权限'):
+                service.download_request_package(conn,**kwargs)
+        with self.assertRaises(ValueError):
+            RequestPackageDownload.model_validate(dict(expected_revision=0,files=[],standards=[dict(file_id='f1',sha256='a'*64,public_source='file:///private')],privacy_confirmed=True))
+
     def test_readonly_calculate_interface_and_unknown_states(self):
         created=self.create()
         from app.api.v1.general_authoring import calculate_decision_endpoint

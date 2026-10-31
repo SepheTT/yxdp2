@@ -1253,10 +1253,12 @@ class _TypedChildResolver(StubResolver):
 class TestChildSkillInputContract(unittest.TestCase):
     """The graph, not the child run, is where a wrong input type is caught."""
 
-    def _validate(self, mapping: dict, fields: list[dict]):
+    def _validate(self, mapping: dict, fields: list[dict], *, source: dict | None = None):
         middle = node("child", "skill", {"skill_id": "child-1", "input_mapping": mapping})
         extra = [node("num", "llm", llm_config({"q": ref("start", "question")}, "object", _OBJECT_SCHEMA))]
         wired = linear_graph(middle, ref("child", "text"))
+        if source is not None:
+            wired["nodes"][0]["config"]["fields"] = [dict(key="question", label="问题", required=True, **source)]
         wired["nodes"].insert(1, extra[0])
         wired["edges"] = [
             edge("e1", "start", "num"),
@@ -1302,6 +1304,36 @@ class TestChildSkillInputContract(unittest.TestCase):
             [{"key": "input", "required": True}],
         )
         self.assertEqual((status, codes(issues)), ("pass", []))
+
+    def test_child_binding_keys_are_literal_and_still_checked_against_schema(self) -> None:
+        for key in ("request.主要适应证", "实际费用"):
+            with self.subTest(key=key):
+                status, issues, _ = self._validate(
+                    {key: ref("start", "question")}, [{"key": key, "type": "text"}])
+                self.assertEqual((status, codes(issues)), ("pass", []))
+        for key in ("未声明", "", 12):
+            with self.subTest(key=key):
+                status, issues, _ = self._validate(
+                    {key: ref("start", "question")}, [{"key": "input", "type": "text"}])
+                self.assertEqual(status, "error")
+
+    def test_select_accepts_text_enum_and_boolean_only_for_boolean_options(self) -> None:
+        boolean_select = dict(key="input", type="select", decision_input="flag",
+            options=[dict(value="true", label="是"), dict(value="false", label="否")])
+        for source in (dict(type="text"), dict(type="enum", options=["true", "false"]), dict(type="boolean")):
+            with self.subTest(source=source):
+                status, issues, _ = self._validate(
+                    {"input": ref("start", "question")}, [boolean_select], source=source)
+                self.assertEqual((status, codes(issues)), ("pass", []))
+        for field in (dict(key="input", type="text"),
+                      dict(key="input", type="select", options=[dict(value="high"), dict(value="low")]),
+                      {**boolean_select, "options": [dict(value="true")]},
+                      {**boolean_select, "options": None}):
+            with self.subTest(field=field):
+                status, issues, _ = self._validate(
+                    {"input": ref("start", "question")}, [field], source=dict(type="boolean"))
+                self.assertEqual(status, "error")
+                self.assertIn("workflow_skill_input_invalid", codes(issues))
 
 
 class _OperationResolver(StubResolver):

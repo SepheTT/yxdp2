@@ -73,9 +73,13 @@ class Missing(Closed):
 
 class ScalarInput(Display):
     instruction: Text
+    # Plain-language note for people (run form, result page); instruction is for the model.
+    help: Text | None = None
     source: Literal['material', 'user_field'] = 'material'
     binding: Text | None = None
-    type: Literal['choice', 'boolean', 'number', 'datetime']
+    type: Literal['choice', 'boolean', 'number', 'datetime', 'text']
+    max_length: int | None = Field(default=None, strict=True, ge=1, le=500)
+    ui_section: Literal['evaluation', 'costs'] | None = None
     options: list[Option] = Field(default_factory=list)
     unit: Text | None = None
     domain: Domain | None = None
@@ -86,6 +90,15 @@ class ScalarInput(Display):
 
     @model_validator(mode='after')
     def shape(self):
+        if self.type == 'text':
+            if self.source != 'user_field':
+                raise ValueError('文字输入只能由使用者填写')
+            if self.missing.action != 'unknown':
+                raise ValueError('文字输入不能采用缺失默认值或默认得分')
+            if self.max_length is None:
+                self.max_length = 500
+        elif self.max_length is not None:
+            raise ValueError('只有文字输入可以声明文字长度上限')
         if self.type == 'choice' and not self.options:
             raise ValueError('选项输入必须列出可选值')
         if self.type != 'choice' and self.options:
@@ -101,6 +114,7 @@ class ScalarInput(Display):
 
 class EventsInput(Display):
     instruction: Text
+    help: Text | None = None
     source: Literal['material', 'user_field'] = 'material'
     binding: Text | None = None
     type: Literal['events']

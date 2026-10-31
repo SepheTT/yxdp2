@@ -15,7 +15,7 @@ from app.services.decision_rules import rules_hash
 from app.services.decision_rules.common import data, EXECUTOR_VERSION
 from app.services.decision_runtime_service import DecisionSession, NAME, fact_snapshot, recompute_example, batch_projection
 from app.services.common_result_exit_service import submit_result, verify_submission
-from tests.unit.test_decision_rules import load, a_facts, b_facts
+from tests.unit.test_decision_rules import load, a_facts, b_facts, text_rule
 
 
 def version_at(root, name='a_drug_selection', rule=None):
@@ -56,6 +56,18 @@ class DecisionRuntimeTests(TestCase):
         if facts is not None: self.session.submit(dict(inputs=facts))
         return submit_result(dict(output='模型写：不选用。8维度说明。', **raw), version=self.version,
             run_id='run', original_input='合成材料', decision_session=self.session)
+
+    def test_text_user_input_cannot_be_declared_or_replaced_by_model(self):
+        self.version = version_at(self.temp.name, rule=text_rule())
+        text = '  原发性高胆固醇血症（高危）  '
+        self.session = DecisionSession(self.version, run_id='run', run_inputs=dict(general_input=dict(indication=text)))
+        props = self.session.schema()['function']['parameters']['properties']['inputs']['properties']
+        self.assertNotIn('indication', props)
+        self.assertFalse(self.session.submit(dict(inputs=dict(indication=dict(status='value', value='模型改写'))))['ok'])
+        result = self.finish()['output_object']['decision']
+        self.assertEqual(result['accepted_facts']['indication']['value'], text)
+        self.assertEqual(result['conclusion']['id'], 'ready')
+        self.assertEqual(result['submission_count'], 0)
 
     def test_host_conclusion_sealed_and_repeated_exit_does_not_recalculate_or_lose_prose(self):
         result = self.finish(sources(a_facts()))
@@ -118,6 +130,14 @@ class DecisionRuntimeTests(TestCase):
         self.assertEqual(check['hit_count'], 1)
         self.assertEqual(check['unknown_count'], 1)
         self.assertEqual(d['conclusion']['id'], 'manual')
+        children = [a for a in d['input_audit'] if a['input_id'] == 'copies.duplicate']
+        self.assertEqual([a['event_index'] for a in children], [0, 1])
+        self.assertTrue(all(a['applicability'] == 'applicable' for a in children))
+        self.assertNotIn('reason_category', children[0])
+        self.assertEqual(children[1]['reason_category'], 'submission')
+        self.assertIn('是否复制雷同', children[1]['reason_detail'])
+        self.assertNotIn('foreign', children[1]['reason_detail'])
+        self.assertFalse(d['sources_verified'])
         snapshot = fact_snapshot(d)
         snapshot['inputs']['copies']['value'][0] = {}
         self.assertEqual(recompute_example(snapshot, load('b_record_quality'))['status'], 'needs_trial')
@@ -125,7 +145,14 @@ class DecisionRuntimeTests(TestCase):
     def test_upload_receipts_grant_only_actual_returned_content(self):
         p = self.session.read_upload(lambda args: json.dumps(dict(ok=True, content='前段材料', file_id='f')), {})
         ref = p['decision_source_ref']
+        self.assertFalse(self.session.source_valid(dict(source_ref=ref, quote='前段')))
+        from app.services.tool_loop_budget import ToolLoopBudget
+        budget = ToolLoopBudget(SimpleNamespace())
+        self.session.collection.bind(budget, [])
+        p['content'] = '前段'
+        budget.input_sent([dict(role='tool', content=json.dumps(p))])
         self.assertTrue(self.session.source_valid(dict(source_ref=ref, quote='前段')))
+        self.assertFalse(self.session.source_valid(dict(source_ref=ref, quote='材料')))
         self.assertFalse(self.session.source_valid(dict(source_ref=ref, quote='后段')))
         self.assertFalse(self.session.source_valid(dict(source_ref='f')))
         self.assertFalse(self.session.source_valid(dict(source_ref=ref, subrange=dict(start=0, end=100))))
@@ -185,11 +212,13 @@ class DecisionRuntimeTests(TestCase):
         self.assertNotIn('decision_trial', plain['trace'])
 
     def test_three_record_projection_separates_manual_and_technical_failure(self):
+        # This fixture represents production collection, not a preview snapshot.
+        self.session.collection.active = True
         normal = self.finish(sources(a_facts()))['output_object']['decision']
         manual = self.finish(sources(a_facts(), 'invalid'))['output_object']['decision']
         p = batch_projection([dict(execution_status='success', decision=normal), dict(execution_status='success', decision=manual),
                               dict(execution_status='failed', decision=normal)])
-        self.assertEqual((p['total'], p['completed'], p['manual'], p['unfinished']), (3, 2, 1, 1))
+        self.assertEqual((p['total'], p['completed'], p['manual'], p['unfinished']), (3, 1, 0, 2))
         self.assertEqual(p['conclusions']['strong']['count'], 1)
 
     def test_text_a_actual_tool_loop_fake_model(self):
@@ -382,7 +411,12 @@ class RecordDecisionPG(TestCase):
                     self.assertTrue(verify_submission(dict(output=row['output'], output_object=obj, trace=trace), run_id=run_id, version_id=self.svid))
                     self.assertEqual(trace['decision_trial']['conclusion'], d['conclusion']['label'])
                     self.assertEqual(trace['decision_trial']['fact_snapshot']['inputs'], d['accepted_facts'])
-                    self.assertEqual(len(calls), 3)
+                    self.assertEqual(d['completed'], mode == 'normal')
+                    # This fixture has a reading contract: unresolved facts now
+                    # get one submit-only response after three no-progress actions.
+                    self.assertEqual(len(calls), 3 if mode == 'normal' else 6)
+                    if mode != 'normal':
+                        self.assertIn('[宿主本批只提交]', calls[-1][-1]['content'])
 
     def test_a_text_sync_async_and_host_snapshot_saved_in_example(self):
         from app.services import general_task_service as tasks, authoring_form_service as forms, authoring_examples_service as examples
@@ -521,6 +555,8 @@ class DecisionBatchPG(TestCase):
             if len(count) == 3: raise RuntimeError('合成技术失败')
             context, _, _ = start_run_context(kw['conn'], run_id)
             session = DecisionSession(version, run_id=run_id, original_text='合成材料')
+            # The stub bypasses the real loop that enables production collection.
+            session.collection.active = True
             facts = sources(b_facts(copies=3 if len(count) == 1 else 1))
             if len(count) == 2: facts.pop('first_note')
             session.submit(dict(inputs=facts))
@@ -532,13 +568,13 @@ class DecisionBatchPG(TestCase):
         with self.connection() as conn:
             summary = batch.summary(conn, self.parent, user_id=self.owner)
             p = summary['decision_projection']
-            self.assertEqual((p['total'],p['completed'],p['manual'],p['unfinished']), (3,2,1,1))
-            check = next(c for c in p['checks'].values() if c['occurrences'] == 4)
-            self.assertEqual(check['records'], 2)
+            self.assertEqual((p['total'],p['completed'],p['manual'],p['unfinished']), (3,1,0,2))
+            check = next(c for c in p['checks'].values() if c['occurrences'] == 3)
+            self.assertEqual(check['records'], 1)
             # Host stats read only signed child results; DB corruption becomes unfinished.
             child = summary['items'][0]['child_run_id']
             row = conn.execute('SELECT output_object_json FROM general_runs WHERE run_id=%s', (child,)).fetchone()
             obj = json.loads(row['output_object_json']); obj['decision']['conclusion']['id'] = 'forged'
             conn.execute('UPDATE general_runs SET output_object_json=%s WHERE run_id=%s', (json.dumps(obj), child)); conn.commit()
             changed = batch.summary(conn, self.parent, user_id=self.owner)['decision_projection']
-            self.assertEqual(changed['unfinished'], 2)
+            self.assertEqual(changed['unfinished'], 3)

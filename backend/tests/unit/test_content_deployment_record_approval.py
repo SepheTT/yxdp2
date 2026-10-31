@@ -146,7 +146,9 @@ class RecordDeploymentApprovalTests(unittest.TestCase):
         self.conn.execute("""INSERT INTO users(user_id,username,password_hash,role,is_active,created_at,updated_at)
             VALUES('cr-reviewer','cr-reviewer','fixture','admin',TRUE,'fixture','fixture') ON CONFLICT DO NOTHING""")
         result = service.validate_content_deployment_asset(self.conn, dep, asset_key=record['asset_key'],
-                                                         proof_run_id=run, actor_user_id='cr-reviewer')
+            proof_run_id=run, actor_user_id='cr-reviewer', result_correct=True,
+            reviewed_version_id=record['target_refs']['skill_version_id'], reviewed_basis_hash=loads_json(fetch_one(self.conn,
+                'SELECT authoring_meta_json FROM skill_versions WHERE skill_version_id=%s',(record['target_refs']['skill_version_id'],))['authoring_meta_json'],{})['reference_basis']['hash'])
         self.conn.commit()
         self.assertEqual(result['status'], 'ready_to_activate', result)
         result = service.activate_content_deployment(self.conn, dep)
@@ -197,7 +199,9 @@ class RecordDeploymentApprovalTests(unittest.TestCase):
         self.conn.execute("""INSERT INTO users(user_id,username,password_hash,role,is_active,created_at,updated_at)
             VALUES('cr-member','cr-member','fixture','member',TRUE,'fixture','fixture') ON CONFLICT DO NOTHING""")
         result = service.validate_content_deployment_asset(self.conn, dep, asset_key=record['asset_key'],
-                                                         proof_run_id=run, actor_user_id='cr-member')
+            proof_run_id=run, actor_user_id='cr-member', result_correct=True,
+            reviewed_version_id=record['target_refs']['skill_version_id'], reviewed_basis_hash=loads_json(fetch_one(self.conn,
+                'SELECT authoring_meta_json FROM skill_versions WHERE skill_version_id=%s',(record['target_refs']['skill_version_id'],))['authoring_meta_json'],{})['reference_basis']['hash'])
         self.assertEqual(result['status'], 'validation_failed', result)
         self.assertEqual(result['error_detail'], 'encounter_trial_admin_approval_required')
         version = fetch_one(self.conn, 'SELECT * FROM skill_versions WHERE skill_version_id=%s', (record['target_refs']['skill_version_id'],))

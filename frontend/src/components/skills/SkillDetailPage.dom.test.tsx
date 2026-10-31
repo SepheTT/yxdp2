@@ -68,7 +68,7 @@ mock("@/lib/api", { ...original,
   diffSkillVersionSnapshots: async (...args: any[]) => { calls.push(["compare", ...args]); return { added_files: ["README.md"], removed_files: [], changed_files: [] }; },
   getAuthoringForm: async () => ({ generation: { apply_result: { skill_id: "s", version_id: trialVersion }, preview_run_id: "preview" } }),
   getSavedVersionPreview: async (id: string) => { calls.push(["preview", id]); if (previewDelay) return previewDelay(); if (trialFailure) throw new Error("403"); return { run_id: "preview", skill_id: "s", skill_version_id: trialVersion, status: "failed", error_text: "缺少输入", run_purpose: "studio_eval", output: "试跑原结果", artifacts: [], warnings: [] }; },
-  rollbackSkillVersion: async (...args: any[]) => { calls.push(['rollback', ...args]); versions = versions.map(v => ({...v,is_published:v.skill_version_id===args[1]})); },
+  rollbackSkillVersion: async (...args: any[]) => { calls.push(['rollback', ...args]); if (failure) throw failure; versions = versions.map(v => ({...v,is_published:v.skill_version_id===args[1]})); },
   updateDefaultAgentAutoSelect: async (...args: any[]) => { calls.push(['auto',...args]); versions = versions.map(v=>v.skill_version_id===args[1]?{...v,default_agent_auto_select_enabled:args[2]}:v); },
   listSkills: async () => [detail],
   listCapabilityLibrary: async () => ({ items: [] }),
@@ -479,6 +479,14 @@ test('release settings switch and rollback use the selected exact version', asyn
 test('viewer and read-only detail cannot change release settings',async()=>{
   reset();role='viewer';await mount();assert.equal(screen.queryByRole('checkbox',{name:'对话自动选用'}),null);
   cleanup(); reset(); await act(async()=>render(<SkillDetailPage readOnly/>));assert.equal(screen.queryByRole('checkbox',{name:'对话自动选用'}),null);
+});
+test('rollback refusal keeps the current release and explains missing reference snapshot',async()=>{
+  reset();await mount();await act(async()=>select('v2'));window.confirm=()=>true;
+  assert.ok(screen.getByText(/回滚会同时恢复该版的依据资料/));
+  failure=new Error('无可验证资料快照：请基于该版创建草稿、确认资料并重新试跑发布');
+  await act(async()=>fireEvent.click(screen.getByRole('button',{name:'回滚到此版本'})));
+  assert.ok(screen.getByRole('alert').textContent.includes('无可验证资料快照'));
+  assert.equal(versions.find(v=>v.is_published).skill_version_id,'v1');
 });
 
 test("rule-only tab uses exact selected version and shows historical published date", async () => {

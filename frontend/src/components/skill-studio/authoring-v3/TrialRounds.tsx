@@ -4,9 +4,10 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
-import { archiveAuthoringExample, diagnoseTrial, getSavedVersionPreview, listAuthoringExamples, requestSavedVersionPreviewStream, saveAuthoringExample, saveTrialRounds,
+import { archiveAuthoringExample, diagnoseTrial, getTrialConditions, getSavedVersionPreview, listAuthoringExamples, requestSavedVersionPreviewStream, saveAuthoringExample, saveTrialRounds,
   type AuthorShapeValue, type AuthoringAssist, type AuthoringExample, type ReviewEdit, type SavedVersionPreviewDetail,
   type DecisionRules, type TrialDiagnosis, type TrialFeedbackKind, type TrialRound, type TrialRun } from "@/lib/api";
+import { serviceInterrupted, interruptionMessage } from "@/lib/run-interruption";
 import { sections } from "./form-content";
 import { formError } from "./use-authoring-form";
 import type { StartedTrial } from "./TrialCompare";
@@ -21,9 +22,9 @@ const TERMINAL = new Set(["success", "failed", "cancelled", "error", "timeout"])
 const sectionTitle = (key: string) => sections.find(item => item.key === key)?.title.split(" · ")[0] || key;
 
 /** Starts one trial on the saved version with a given input; the stream is drained, the saved run is the record. */
-export async function startTrialRun(skillId: string, versionId: string, input: TrialRun["input"]): Promise<string> {
+export async function startTrialRun(skillId: string, versionId: string, input: TrialRun["input"], runtimeOptions?: Record<string, unknown>): Promise<string> {
   const response = await requestSavedVersionPreviewStream(skillId, versionId, { inputs: (input.inputs || {}) as Record<string, unknown>,
-    input_files: (input.input_files as string[] | undefined) || [] });
+    input_files: (input.input_files as string[] | undefined) || [], runtime_options:runtimeOptions });
   const runId = response.ok ? response.headers.get("X-Run-Id") : null;
   if (!runId) throw new Error(response.ok ? "trial_run_id_missing" : `trial_http_${response.status}`);
   void response.body?.pipeTo(new WritableStream()).catch(() => undefined);
@@ -45,6 +46,7 @@ export async function waitTrial(runId: string, signal?: { cancelled: boolean }):
 export function trialSummary(detail?: SavedVersionPreviewDetail | null): { conclusion: string | null; text: string } {
   if (!detail) return { conclusion: null, text: "正在读取…" };
   if (!TERMINAL.has(detail.status)) return { conclusion: null, text: "正在试跑…" };
+  if (serviceInterrupted(detail.status,detail.error_text)) return {conclusion:null,text:interruptionMessage};
   if (detail.status !== "success") return { conclusion: null, text: "这次没跑成" };
   const view = detail.result_view && detail.result_view.source === "author" ? detail.result_view : null;
   if (view) {
@@ -78,6 +80,7 @@ export function TrialRounds({ formDraftId, versionId, skillId, shape, assist, st
   const [kind, setKind] = useState<TrialFeedbackKind>("not_a_problem");
   const [text, setText] = useState("");
   const [diagnosis, setDiagnosis] = useState<TrialDiagnosis | null>(null);
+  const rerunning=useRef(false);
   const [working, setWorking] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [examples, setExamples] = useState<AuthoringExample[]>([]);
@@ -158,23 +161,31 @@ export function TrialRounds({ formDraftId, versionId, skillId, shape, assist, st
   }
   /** Runs the baseline round's materials again on the current version, as a new round to compare. */
   async function rerunRound(change: string, source: TrialRun[] = baseline?.runs || []) {
-    if (!source.length) return;
+    if (!source.length || rerunning.current) return;
+    rerunning.current=true;
     setWorking("rerun"); setError(null);
     try {
       let version = versionId;
       if (stale) {
         const fresh = await onRegenerate();
-        if (!fresh) { setWorking(null); return; }
+        if (!fresh) { return; }
         version = fresh;
       }
       for (const run of source) {
-        const runId = await startTrialRun(skillId, version, run.input);
+        let runtimeOptions:Record<string,unknown>|undefined;
+        if(decision && revision!==undefined){
+          const found=await getTrialConditions(formDraftId,{expected_revision:revision,version_id:version,inputs:(run.input.inputs || {}) as Record<string,unknown>,input_files:(run.input.input_files || []) as string[]});
+          if(found.matches.some(r=>['queued','running'].includes(r.status))){setError('同条件试跑仍在运行，请等待完成后查看。');return;}
+          if(found.matches.length && !window.confirm('已有同条件试跑，可查看或再跑一次核对稳定性。继续再跑一次？'))return;
+          runtimeOptions={authoring_trial:{form_draft_id:formDraftId,expected_revision:revision,identity:found.identity}};
+        }
+        const runId = await startTrialRun(skillId, version, run.input,runtimeOptions);
         // The rerun is this version's trial too: publishing reads it like one started above.
         onRunStarted?.(runId);
         addRef.current({ runId, versionId: version, label: run.label, input: run.input as StartedTrial["input"] }, change);
       }
     } catch (err) { setError(err instanceof Error && err.message.startsWith("trial_") ? "重跑没有开始，请稍后再试。" : formError(err)); }
-    finally { setWorking(null); }
+    finally { setWorking(null); rerunning.current=false; }
   }
   function takeFix(edit: ReviewEdit) {
     if (!onApplyEdit(edit)) { setError("描述已经改过，这条改法对不上了。请去 ② 自己改。"); return; }
@@ -237,12 +248,13 @@ export function TrialRounds({ formDraftId, versionId, skillId, shape, assist, st
         })}</tbody></table></div></section>}
     {(current?.runs || []).map(run => {
       const detail=details[run.run_id];
-      if(decision && detail && decisionOf(detail))return <DecisionTrialReview key={run.run_id} formDraftId={formDraftId} revision={revision!} versionId={versionId} run={run} detail={detail}
+      if(decision && detail?.status === "success" && decisionOf(detail))return <DecisionTrialReview key={run.run_id} formDraftId={formDraftId} revision={revision!} versionId={versionId} run={run} detail={detail}
         disabled={disabled || stale || roundsSaving} onAssist={onAssist} onGoRule={onGoRule!} onExampleSaved={()=>setExampleRefresh(v=>v+1)}/>;
-      if(decision)return <p key={run.run_id} role="status">{run.label}：{detail && TERMINAL.has(detail.status)?'这次没形成可核对的规则结果，请重新试跑。':'正在读取试跑结果…'}</p>;
+      if(decision)return <article id={`trial-${run.run_id}`} key={run.run_id}><p role="status">{run.label}：{detail && TERMINAL.has(detail.status)?serviceInterrupted(detail.status,detail.error_text)?interruptionMessage:'这次没形成可核对的规则结果，请重新试跑。':'正在读取试跑结果…'}</p>
+        {detail && TERMINAL.has(detail.status) && <Button disabled={disabled || stale || !!working} onClick={()=>void rerunRound('原输入重新试跑',[run])}>用原输入重新试跑</Button>}</article>;
       const summary = trialSummary(detail);
       const settled = details[run.run_id] && TERMINAL.has(details[run.run_id].status);
-      return <article key={run.run_id} aria-label={`试跑 ${run.label}`} className={`space-y-2 rounded-md border p-3 ${run.verdict === "wrong" ? "border-danger-border" : ""}`}>
+      return <article id={`trial-${run.run_id}`} key={run.run_id} aria-label={`试跑 ${run.label}`} className={`space-y-2 rounded-md border p-3 ${run.verdict === "wrong" ? "border-danger-border" : ""}`}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p><span className="font-medium">{run.label}</span>　{summary.conclusion ? <span className="rounded-full bg-secondary px-2">{summary.conclusion}</span> : null} <span className="text-muted-foreground">{summary.text}</span></p>
           <div className="flex items-center gap-2"><span className="text-xs text-muted-foreground">结果对吗？</span>
@@ -250,6 +262,7 @@ export function TrialRounds({ formDraftId, versionId, skillId, shape, assist, st
               onClick={() => mark(run, run.verdict === "right" ? null : "right", null, null)}>对</Button>
             <Button size="sm" variant={run.verdict === "wrong" ? "default" : "outline"} disabled={disabled || !settled}
               onClick={() => { if (run.verdict !== "wrong") mark(run, "wrong"); setFixing(run.run_id); setDiagnosis(null); setKind(run.feedback?.kind || "not_a_problem"); setText(run.feedback?.text || ""); }}>不对</Button></div></div>
+        {detail && serviceInterrupted(detail.status,detail.error_text) && <Button disabled={disabled || stale || !!working} onClick={()=>void rerunRound("原输入重新试跑",[run])}>用原输入重新试跑</Button>}
         {run.verdict === "wrong" && run.diagnosis && fixing !== run.run_id && <p className="text-xs text-muted-foreground">助手判断：{run.diagnosis.cause}。{run.diagnosis.evidence}</p>}
         {fixing === run.run_id && <div className="space-y-2 rounded-md bg-secondary p-3">
           <div role="radiogroup" aria-label="哪里不对" className="flex flex-wrap gap-2">

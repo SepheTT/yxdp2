@@ -17,6 +17,7 @@ import threading
 import time
 import unittest
 from contextlib import contextmanager
+from tempfile import TemporaryDirectory
 from unittest.mock import MagicMock, patch
 
 from tests.support.workflow_v2_graphs import (
@@ -1762,6 +1763,158 @@ class TestListOperator(unittest.TestCase):
         with workflow_v2_harness() as harness, _kb(_search_payload(*hits)):
             result = run(harness, graph)
         self.assertEqual(result["output_object"]["answer"], 1)
+
+
+class TestChildSkillStructuredInputs(unittest.TestCase):
+    def _graph(self, fields, mapping, *, config=None):
+        return definition([
+            start(fields=fields),
+            node("skill", "skill", {"skill_id": "skill", "input_mapping": mapping, **(config or {})}),
+            output(value=ref("skill", "text")),
+        ], [edge("e1", "start", "skill"), edge("e2", "skill", "out")],
+            frozen={"skills": {"skill": {"skill_id": "skill", "skill_version_id": "version"}}})
+
+    @contextmanager
+    def _child(self, version, execute=None):
+        with patch("app.services.general_workflow_service._accessible_frozen_child", return_value=version), \
+             patch(f"{_TASK}.run_skill_sync", side_effect=execute, return_value={
+                 "run_id": "child", "status": "success", "output": "子结果", "artifacts": [],
+             }) as child_run, \
+             patch("app.services.general_workflow_runtime._remint_child_grounding", return_value=set()), \
+             patch(f"{_EXTERNAL}.unconfirmed_external_writes", return_value=[]):
+            yield child_run
+
+    def test_direct_and_workflow_rule_inputs_facts_and_calculations_match(self):
+        from app.services.decision_runtime_service import DecisionSession
+        from app.services.decision_rules_lifecycle import compile_input_schema
+        from app.services.general_workflow_v2_service import validate_general_workflow_v2_definition
+        from tests.unit.test_decision_rules import a_facts, load
+        from tests.unit.test_decision_runtime import version_at
+
+        rules = load("a_drug_selection")
+        values = {key: fact["value"] for key, fact in a_facts().items()}
+        rules["inputs"] += [
+            dict(id="indication", label="主要适应证", instruction="本次适应证", type="text"),
+            dict(id="zero", label="比较费用", instruction="同周期", type="number"),
+            dict(id="fee", label="实际费用", instruction="同周期", type="number"),
+            dict(id="blank", label="留空", instruction="未填写", type="text"),
+            dict(id="missing", label="未映射", instruction="未提供", type="number"),
+        ]
+        values.update(indication="  原发性高胆固醇血症\n（高危）  ", zero=0, fee=123.45, blank=None)
+        rules["calculations"].append(dict(id="cost_total", label="费用合计", op="sum",
+            terms=[dict(ref="zero", weight=1), dict(ref="fee", weight=1)]))
+        fields, mapping, supplied = [], {}, {}
+        for item in rules["inputs"]:
+            key = "request.主要适应证" if item["id"] == "indication" else item["id"]
+            item.update(source="user_field", binding=key, evidence="user_value")
+            if item["id"] not in values:
+                continue
+            field = dict(key=item["id"], label=item["label"], required=False,
+                         type={"choice": "enum", "text": "text", "number": "number", "boolean": "boolean"}[item["type"]])
+            if item["type"] == "choice":
+                field["options"] = [o["id"] for o in item["options"]]
+            fields.append(field)
+            mapping[key] = ref("start", item["id"])
+            supplied[key] = values[item["id"]]
+
+        with TemporaryDirectory() as root:
+            version = version_at(root, rule=rules)
+            schema = compile_input_schema(version, {})
+            version["input_schema_json"] = json.dumps(schema, ensure_ascii=False)
+            resolver = MagicMock()
+            resolver.resolve_skill.return_value = {**version, "input_schema": schema}
+            status, issues, graph = validate_general_workflow_v2_definition(
+                workflow_definition=self._graph(fields, mapping), dependency_resolver=resolver,
+                freeze_dependencies=True)
+            self.assertEqual((status, issues), ("pass", []))
+            snapshots, decisions = [], []
+
+            def fake_run(conn, **kwargs):
+                # Fake the run boundary, including its JSON snapshot; no model is called.
+                snapshot = json.loads(json.dumps(dict(input_text=kwargs["input_text"],
+                    general_input=kwargs.get("general_input")), ensure_ascii=False))
+                snapshots.append(snapshot)
+                decisions.append(DecisionSession(kwargs["version"], run_id="child",
+                    run_inputs=snapshot, original_text=snapshot["input_text"]).calculate())
+                return dict(run_id="child", status="success", output="子结果", artifacts=[])
+
+            fake_run(None, version=version, input_text="直接运行", general_input=supplied)
+            with workflow_v2_harness() as harness, self._child(version, fake_run):
+                run(harness, graph, workflow_inputs=values)
+            self.assertEqual(snapshots[1]["general_input"], snapshots[0]["general_input"])
+            self.assertIs(snapshots[1]["general_input"]["black_box"], False)
+            self.assertIs(type(snapshots[1]["general_input"]["zero"]), int)
+            self.assertNotIn("missing", snapshots[1]["general_input"])
+            self.assertEqual(decisions[1]["accepted_facts"], decisions[0]["accepted_facts"])
+            self.assertEqual(decisions[1]["calculations"], decisions[0]["calculations"])
+            self.assertEqual(decisions[1]["calculations"]["total"], 100)
+            self.assertEqual(decisions[1]["calculations"]["cost_total"], 123.45)
+            self.assertIs(decisions[1]["accepted_facts"]["black_box"]["value"], False)
+            self.assertEqual(decisions[1]["accepted_facts"]["indication"]["value"], values["indication"])
+            for key in ("blank", "missing"):
+                self.assertEqual(decisions[1]["accepted_facts"][key]["status"], "incomplete")
+            self.assertIn("black_box: false", snapshots[1]["input_text"])
+            self.assertIn("zero: 0", snapshots[1]["input_text"])
+            self.assertIn(values["indication"], snapshots[1]["input_text"])
+
+    def test_required_false_and_zero_are_present_but_empty_is_rejected(self):
+        from app.services.general_workflow_v2_runtime import WorkflowV2RunError
+
+        fields = [dict(key="flag", label="是否", type="boolean", required=False),
+                  dict(key="cost", label="费用", type="number", required=False)]
+        version = dict(input_schema_json=json.dumps(dict(fields=[{**f, "required": True} for f in fields])))
+        graph = self._graph(fields, {f["key"]: ref("start", f["key"]) for f in fields})
+        with workflow_v2_harness() as harness, self._child(version) as child:
+            run(harness, graph, workflow_inputs=dict(flag=False, cost=0))
+            self.assertEqual(child.call_args.kwargs["general_input"], dict(flag=False, cost=0))
+        for values in (dict(flag=None, cost=0), dict(flag=False, cost=None)):
+            with self.subTest(values=values), workflow_v2_harness() as harness, self._child(version) as child:
+                with self.assertRaises(WorkflowV2RunError) as error:
+                    run(harness, graph, workflow_inputs=values)
+                self.assertEqual(error.exception.code, "workflow_skill_input_invalid")
+                child.assert_not_called()
+
+    def test_json_text_is_encoded_once_in_both_inputs(self):
+        value = dict(note="中文", flag=False, cost=0)
+        graph = self._graph([dict(key="question", label="问题", type="text", required=True)],
+            {"input": ref("llm", "object")}, config=dict(input_encoding={"input": "json_text"}))
+        graph["nodes"].insert(1, llm_node("llm", mode="object", json_schema={"type": "object", "properties": {
+            "note": {"type": "string"}, "flag": {"type": "boolean"}, "cost": {"type": "number"}}}))
+        graph["edges"] = [edge("e1", "start", "llm"), edge("e2", "llm", "skill"), edge("e3", "skill", "out")]
+        for kind in ("text", "number"):
+            version = dict(input_schema_json=json.dumps(dict(fields=[dict(key="input", type=kind)])))
+            with self.subTest(kind=kind), workflow_v2_harness() as harness, self._child(version) as child, \
+                 _llm(json.dumps(value, ensure_ascii=False)):
+                if kind == "number":
+                    from app.services.general_workflow_v2_runtime import WorkflowV2RunError
+                    with self.assertRaises(WorkflowV2RunError) as error:
+                        run(harness, graph)
+                    self.assertEqual(error.exception.code, "workflow_skill_input_invalid")
+                    child.assert_not_called()
+                else:
+                    run(harness, graph)
+                    encoded = json.dumps(value, ensure_ascii=False)
+                    self.assertEqual(child.call_args.kwargs["general_input"], dict(input=encoded))
+                    self.assertEqual(child.call_args.kwargs["input_text"], "input: " + encoded)
+
+    def test_encounter_child_keeps_structured_create_child_path(self):
+        record = dict(encounter_id="encounter", version_id="record-version")
+        fields = [dict(key="record", label="病历", type="encounter", required=True),
+                  dict(key="flag", label="是否", type="boolean", required=True)]
+        version = dict(input_schema_json=json.dumps(dict(fields=fields)))
+        graph = self._graph(fields, {f["key"]: ref("start", f["key"]) for f in fields})
+        graph["nodes"][-1] = output(value=ref("skill", "object"))
+        with workflow_v2_harness() as harness, self._child(version) as child, \
+             patch("app.services.encounter_skill_run_launch.create_child", return_value={"run_id": "record-child"}) as create, \
+             patch("app.services.encounter_skill_run_launch.execute_child", return_value={
+                 "run_id": "record-child", "status": "success", "output": "病历结果",
+             }) as execute, patch("app.services.skill_run_service.validate_inputs") as validate:
+            run(harness, graph, workflow_inputs=dict(record=record, flag=False))
+            self.assertEqual(create.call_args.kwargs["inputs"], dict(record=record, flag=False))
+            self.assertEqual(create.call_args.kwargs["version_id"], "version")
+            execute.assert_called_once_with(harness["worker_conn"], "record-child")
+            validate.assert_not_called()
+            child.assert_not_called()
 
 
 if __name__ == "__main__":

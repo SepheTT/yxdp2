@@ -1,0 +1,77 @@
+{
+  "acceptance_eligible": false,
+  "reason": "evidence-script watcher reload interrupted batch; all descendants excluded",
+  "run_count": 11,
+  "runs": [
+    {
+      "run_id": "7d588f16-970b-4d70-9379-55a26daa7c20",
+      "parent_run_id": null,
+      "status": "success",
+      "cancel_requested_at": null
+    },
+    {
+      "run_id": "b554bf39-61d5-474a-bff6-85d079fdb85c",
+      "parent_run_id": null,
+      "status": "success",
+      "cancel_requested_at": null
+    },
+    {
+      "run_id": "b50c1064-4365-4eea-86e2-ab7e910cb357",
+      "parent_run_id": null,
+      "status": "success",
+      "cancel_requested_at": null
+    },
+    {
+      "run_id": "f01dacde-a6c6-49df-b3f6-f40675c4d923",
+      "parent_run_id": null,
+      "status": "success",
+      "cancel_requested_at": null
+    },
+    {
+      "run_id": "3d588771-4a3a-4b7c-aeb1-c38e356c8c13",
+      "parent_run_id": null,
+      "status": "success",
+      "cancel_requested_at": null
+    },
+    {
+      "run_id": "f5377169-072d-4fd2-839a-279e2c5f2269",
+      "parent_run_id": null,
+      "status": "cancelled",
+      "cancel_requested_at": "2026-10-31 01:10:02.859894+08:00"
+    },
+    {
+      "run_id": "3dc0f9ad-c753-48e0-b9ae-abc15f18896c",
+      "parent_run_id": null,
+      "status": "success",
+      "cancel_requested_at": null
+    },
+    {
+      "run_id": "8be5591e-74ba-41b7-8190-4e28ed07f486",
+      "parent_run_id": "3dc0f9ad-c753-48e0-b9ae-abc15f18896c",
+      "status": "failed",
+      "cancel_requested_at": "2026-10-31 01:17:08.043509+08:00"
+    },
+    {
+      "run_id": "bb096473-218d-444c-86dc-29dab63dbb46",
+      "parent_run_id": "3dc0f9ad-c753-48e0-b9ae-abc15f18896c",
+      "status": "failed",
+      "cancel_requested_at": "2026-10-31 01:17:08.043649+08:00"
+    },
+    {
+      "run_id": "b360685d-7965-4db0-bacc-d30b37ce6724",
+      "parent_run_id": "3dc0f9ad-c753-48e0-b9ae-abc15f18896c",
+      "status": "success",
+      "cancel_requested_at": null
+    },
+    {
+      "run_id": "de21ecec-dba2-4f25-811e-2d0eeff586d5",
+      "parent_run_id": "3dc0f9ad-c753-48e0-b9ae-abc15f18896c",
+      "status": "success",
+      "cancel_requested_at": null
+    }
+  ],
+  "model_totals": {
+    "calls": 86,
+    "minimax_calls": 0
+  }
+}

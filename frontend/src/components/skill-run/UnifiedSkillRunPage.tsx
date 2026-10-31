@@ -24,7 +24,7 @@ import { SkillRunsMaintenanceNotice, useSkillRunsMaintenanceStatus } from "./Ski
 import SupplementaryFilesControl, { supplementaryRequest, type SupplementarySelection } from "./SupplementaryFilesControl";
 import { isWorkflowV2RunConfig, workflowV2DefaultValues, workflowV2InvalidNumberFields, workflowV2MissingFields, workflowV2RunFields, workflowV2RunInput, workflowV2UploadPlan, type WorkflowV2FileSelection, type WorkflowV2Resources } from "./workflow-v2-run-form";
 import type { BatchResource } from "./batch-check-types";
-import { GeneralInputFields, decisionUserFields, RunValueInput } from "./GeneralInputFields";
+import { GeneralInputFields, decisionUserFields, RunValueInput, RunInputSections } from "./GeneralInputFields";
 import type { TableMapping } from "./table-review-types";
 
 type Props = { skillId: string; versionId?: string | null; preselectedFileId?: string | null; fromRunId?: string | null; fixedEncounter?: BatchResource | null; batchSelectionKey?: string | null; batchInitiallyOpen?: boolean };
@@ -161,7 +161,7 @@ function RunForm({ skillId, config, fixedEncounter = null, batchSelectionKey = n
             const value = values[key];
             if (field.required && field.type !== "switch" && !String(value ?? "").trim() && !(!recordField && (carriedFileId || files._attachments?.length) && config.launch_contract?.accepts_file_types?.length)) throw new Error(`请先填写：${field.label || key}`);
             if (field.type === "switch") generalInput[key] = Boolean(value);
-            else if (String(value ?? "").trim()) generalInput[key] = String(value).trim();
+            else if (String(value ?? "").trim()) generalInput[key] = field.decision_input ? value : String(value).trim();
           }
           const attached = files._attachments || [];
           if (config.launch_contract?.requires_upload && !attached.length && !carriedFileId) throw new Error("请上传本次运行需要的文件。");
@@ -209,7 +209,7 @@ function RunForm({ skillId, config, fixedEncounter = null, batchSelectionKey = n
         : recordField ? <RecordSelectionSummary records={records} onEdit={() => setPickerField(String(recordField.key))} onClear={() => clearRecords(String(recordField.key))} /> : null}
       {!table && carriedFileId ? <div className="space-y-2 rounded-md border p-3 text-sm"><p>已带入对话中的文件，将作为本次运行材料。<Button variant="link" onClick={() => setCarriedFileId("")}>移除带入文件</Button></p>{fileFields.length > 1 ? <label>文件用于<select aria-label="带入文件用于" className={selectClass} value={carriedFileKey} onChange={e => setCarriedFileKey(e.target.value)}><option value="">请选择输入</option>{fileFields.map(field => <option key={String(field.key)} value={String(field.key)}>{String(field.label || field.key)}</option>)}</select></label> : null}</div> : null}
       {!table ? <div className="space-y-4" data-testid={flow ? "workflow-input-fields" : "general-input-fields"}>
-        {(flow ? workflowFields : fields.filter(f => f.type !== "encounter")).map(raw => {
+        <RunInputSections fields={flow ? workflowFields : fields.filter(f => f.type !== "encounter")} enabled={!flow && decisionUserFields(fields).length > 0} renderField={raw => {
           const field = raw as Record<string, unknown>; const key = String(field.key);
           const recordFocus = (key === "focus_scope" || key === "focus") && (recordField || flow && workflowFields.some(f => f.type === "encounter" || f.type === "list<encounter>"));
           const type = recordFocus ? "textarea" : String(field.type); const id = flow ? (type === "file" || type === "list<file>" ? `workflow-file-${key}` : `workflow-input-${key}`) : key;
@@ -218,7 +218,7 @@ function RunForm({ skillId, config, fixedEncounter = null, batchSelectionKey = n
               : type === "file" || type === "list<file>" ? <Input id={flow ? `workflow-file-${key}` : id} type="file" multiple={type === "list<file>"} onChange={e => { if (key === carriedFileKey) setCarriedFileId(""); setFiles(v => ({ ...v, [key]: Array.from(e.target.files || []) })); }} />
               : <RunValueInput id={id} field={{ ...field, type: flow && type === "text" ? "textarea" : type }} value={values[key]} onChange={value => setValues(v => ({ ...v, [key]: value }))} />}
             {field.description ? <p className="text-xs text-muted-foreground">{String(field.description)}</p> : null}</div>;
-        })}
+        }} />
         {flow ? <GeneralInputFields fields={decisionUserFields(fields)} values={values} onChange={(key, value) => setValues(v => ({ ...v, [key]: value }))} /> : null}
         {!flow && !recordField && !fields.length ? <div><Label htmlFor="general-input-text">输入内容</Label><Textarea id="general-input-text" value={String(values._text || "")} onChange={e => setValues(v => ({ ...v, _text: e.target.value }))} /></div> : null}
         {!flow && !recordField && (config.launch_contract?.accepts_file_types?.length || config.launch_contract?.requires_upload) ? <div><Label htmlFor="general-files">输入文件</Label><Input id="general-files" type="file" accept={config.launch_contract?.accepts_file_types?.map(t => `.${t.replace(/^\./, "")}`).join(",")} onChange={e => { setCarriedFileId(""); setFiles(v => ({ ...v, _attachments: Array.from(e.target.files || []) })); }} /></div> : null}

@@ -58,6 +58,7 @@ class DecisionLifecyclePGTests(unittest.TestCase):
         values = {field['key']: 'introduce', 'input': '合成实际材料'}
         with self.connection() as conn:
             conn.execute("UPDATE skills SET status='published' WHERE skill_id=%s", (result['skill_id'],))
+            conn.execute('UPDATE skill_versions SET is_published=1 WHERE skill_version_id=%s', (result['version_id'],))
             with patch.object(tasks, '_assert_skill_active_published'), patch.object(tasks, 'resolve_runtime_policy', return_value=dict(can_run=True, version=version)):
                 run = tasks._create_general_task_internal(conn, dict(skill_id=result['skill_id'], general_input=values),
                     user_id=self.user, is_admin=True, skill_version_id=result['version_id'], defer_execution=True)
@@ -230,14 +231,23 @@ class DecisionLifecyclePGTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, '实际材料'):
                 publish_version(conn, sid, vid, None, user_id=self.user, is_admin=True)
         with self.connection() as conn:
+            from app.services.skill_reference_scope_service import freeze
+            options = {}
+            docs, _ = freeze(conn, skill_id=sid, version=version, user_id=self.user, is_admin=True,
+                run_purpose='studio_eval', options=options, run_id=rid)
+            options['kb_scope'] = dict(doc_ids=docs, collection_ids=[])
             conn.execute('''INSERT INTO general_runs(run_id,skill_id,skill_version_id,user_id,input_text,inputs_json,status,
-                run_purpose,created_at,trace_json,output,output_object_json) VALUES(%s,%s,%s,%s,'试跑材料',%s,'success','studio_eval',%s,%s,%s,%s)''',
-                (rid,sid,vid,self.user,json.dumps({'input':'试跑材料'}),utc_now_iso(),json.dumps(host_trace),host['output'],json.dumps(host['output_object'])))
+                run_purpose,created_at,trace_json,output,output_object_json,options_json) VALUES(%s,%s,%s,%s,'试跑材料',%s,'success','studio_eval',%s,%s,%s,%s,%s)''',
+                (rid,sid,vid,self.user,json.dumps({'input':'试跑材料'}),utc_now_iso(),json.dumps(host_trace),host['output'],json.dumps(host['output_object']),json.dumps(options)))
         with self.connection() as conn, patch('app.services.patient_record_run_access.bound_run_read_access', return_value=(True,None)):
             saved = assist.save_trial_rounds(conn, form_draft_id=draft['form_draft_id'], user_id=self.user,
                 rounds=[dict(version_id=vid, runs=[dict(run_id=rid,verdict='right',rules_hash='forged')])])
             self.assertEqual(saved['trial_rounds'][0]['runs'][0]['rules_hash'], draft['decision_hash'])
             self.assertTrue(lifecycle.publish_gate(conn, version)['ready'])
+            altered = deepcopy(options); altered['_reference_trial']['basis_hash'] = 'old-scope'
+            conn.execute('UPDATE general_runs SET options_json=%s WHERE run_id=%s', (json.dumps(altered),rid))
+            self.assertFalse(lifecycle.publish_gate(conn, version)['ready'])
+            conn.execute('UPDATE general_runs SET options_json=%s WHERE run_id=%s', (json.dumps(options),rid))
             conn.execute('UPDATE general_runs SET trace_json=%s WHERE run_id=%s', (json.dumps({'conclusion':'强推荐'}),rid))
             self.assertFalse(lifecycle.publish_gate(conn, version)['ready'])
             conn.execute('UPDATE general_runs SET trace_json=%s WHERE run_id=%s', (json.dumps(host_trace),rid))

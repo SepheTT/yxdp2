@@ -14,6 +14,148 @@ from app.services.decision_rules import rules_hash
 from app.services.decision_rules.common import data
 from app.services.decision_runtime_service import fact_snapshot, input_signature, recompute_example
 from app.services.authoring_trial_diagnose_service import draft_trial_row
+from app.services.decision_request_export import digest
+
+
+SNAPSHOT_KEY = '_authoring_trial_conditions'
+
+
+def conditions_snapshot(conn, *, version, inputs, input_files, user_id, is_admin=False):
+    """Capture at launch, never infer historical conditions from today's files."""
+    from app.services.library_file_service import get_file_or_raise
+    from app.services.tool_runtime.search_skill_kb_tool import _resolve_bound_doc_ids
+    from app.services.document_version_scope_service import resolve_document_version_scope
+    from dataclasses import asdict
+    from app.services.general_task_service import extract_model_config
+    files = []
+    for fid in input_files:
+        f = get_file_or_raise(conn, file_id=fid, user_id=user_id, is_admin=is_admin)
+        files.append(dict(file_id=fid, sha256=f['file_sha256'], parse_run=f.get('active_parse_run_id')))
+    docs = sorted(_resolve_bound_doc_ids(conn, skill_id=version['skill_id'], user_id=user_id,
+                                        is_admin=is_admin, kb_scope={}))
+    references = fetch_all(conn, '''SELECT d.doc_id,f.file_sha256,d.active_parse_run_id,d.active_retrieval_projection_id
+        FROM kb_documents d LEFT JOIN files f ON f.file_id=d.source_file_id
+        WHERE d.doc_id=ANY(%s) ORDER BY d.doc_id''', (docs,)) if docs else []
+    registry = fetch_one(conn, 'SELECT version FROM llm_config_version WHERE singleton=true')
+    return dict(schema='authoring_trial_conditions/v1', version_id=str(version['skill_version_id']),
+        version_hash=lifecycle.version_fingerprint(version), rules_hash=(lifecycle.declaration(version) or {}).get('sha256'),
+        inputs=deepcopy(inputs), input_files=files, references=references,
+        document_scope=asdict(resolve_document_version_scope(conn, docs)) if docs else {},
+        model_parameters=extract_model_config(version),
+        model_registry_revision=registry['version'] if registry else None)
+
+
+def saved_conditions(run):
+    snapshot = ((loads_json(run.get('inputs_json'), {}) or {}).get('options') or {}).get(SNAPSHOT_KEY)
+    return snapshot if isinstance(snapshot, dict) and snapshot.get('schema') == 'authoring_trial_conditions/v1' else None
+
+
+def trial_conditions(conn, *, inputs, input_files, is_admin=False, **kwargs):
+    row, rules, version = context(conn, **kwargs)
+    try:
+        snapshot = conditions_snapshot(conn, version=version, inputs=inputs, input_files=input_files,
+                                       user_id=kwargs['user_id'], is_admin=is_admin)
+    except ValueError as exc:
+        raise forms.AuthoringFormError('无法读取试跑资料，请检查输入文件及权限', 403) from exc
+    matches, unknown = [], []
+    for rd in (row.get('assist_json') or {}).get('trial_rounds', []):
+        if rd['version_id'] != kwargs['version_id']:
+            continue
+        for item in rd.get('runs', []):
+            run = draft_trial_row(conn, row, item['run_id'], user_id=kwargs['user_id'], is_admin=is_admin)
+            saved = saved_conditions(run)
+            if not saved:
+                unknown.append(str(run['run_id']))
+            elif digest(saved) == digest(snapshot):
+                matches.append(dict(run_id=str(run['run_id']), status=run['status'], label=item.get('label')))
+    return dict(identity=digest(snapshot), matches=matches, unknown=unknown)
+
+
+def freeze_trial_conditions(conn, *, authoring_trial, version, inputs, input_files, user_id, is_admin=False):
+    row, _, current_version = context(conn, form_draft_id=authoring_trial['form_draft_id'],
+        expected_revision=authoring_trial['expected_revision'], version_id=str(version['skill_version_id']), user_id=user_id)
+    snapshot = conditions_snapshot(conn, version=current_version, inputs=inputs, input_files=input_files,
+                                   user_id=user_id, is_admin=is_admin)
+    if digest(snapshot) != authoring_trial.get('identity'):
+        raise forms.AuthoringFormError('试跑条件已有变化，请重新核对后试跑', 409)
+    return snapshot
+
+
+def compare_trials(conn, *, run_id, before_run_id=None, is_admin=False, **kwargs):
+    row, _, _ = context(conn, **kwargs)
+    if before_run_id is None:
+        run = draft_trial_row(conn, row, run_id, user_id=kwargs['user_id'], is_admin=is_admin)
+        snapshot = saved_conditions(run)
+        if not snapshot:
+            return dict(status='unknown', message='无法确认同条件')
+        prior = []
+        for rd in (row.get('assist_json') or {}).get('trial_rounds', []):
+            for item in rd.get('runs', []):
+                if item['run_id'] == str(run_id):
+                    break
+                prior.append(item)
+            else:
+                continue
+            break
+        for item in reversed(prior):
+            candidate = draft_trial_row(conn, row, item['run_id'], user_id=kwargs['user_id'], is_admin=is_admin)
+            if saved_conditions(candidate) and digest(saved_conditions(candidate)) == digest(snapshot):
+                before_run_id = item['run_id']
+                break
+        if before_run_id is None:
+            return dict(status='first', message='暂无同条件的独立试跑可比较')
+    runs = [draft_trial_row(conn, row, rid, user_id=kwargs['user_id'], is_admin=is_admin)
+            for rid in (before_run_id, run_id)]
+    snapshots = [saved_conditions(r) for r in runs]
+    if not all(snapshots):
+        return dict(status='unknown', message='无法确认同条件')
+    if digest(snapshots[0]) != digest(snapshots[1]) or run_id == before_run_id:
+        return dict(status='different', message='试跑条件不同，不能作为稳定性比较')
+    if any(r['status'] in ('running', 'queued') for r in runs):
+        return dict(status='running', message='同条件试跑仍在运行')
+    try:
+        a, b = [_decision(r) for r in runs]
+    except forms.AuthoringFormError:
+        return dict(status='unavailable', message='试跑未形成完整结果，不能比较稳定性')
+    if snapshots[0].get('model_registry_revision') is not None:
+        # Routing can change after launch. Read the existing per-attempt audit,
+        # without changing routing or treating missing audit as proof of stability.
+        actual = [fetch_all(conn, '''SELECT config_version,provider_id,model_id,generation_params_json
+            FROM llm_call_audit WHERE run_id=%s OR (source_kind='general_run' AND source_id=%s)''',
+            (str(r['run_id']), str(r['run_id']))) for r in runs]
+        if any(not calls or any(c['config_version'] != snapshots[0]['model_registry_revision'] for c in calls)
+               for calls in actual):
+            return dict(status='unknown', message='模型运行参数快照不完整或已变化，无法确认同条件')
+        def model_identity(call):
+            params = loads_json(call.get('generation_params_json'), {}) or {}
+            controls = ('temperature', 'top_p', 'seed', 'deterministic', 'max_tokens',
+                        'qwen36_thinking_mode', 'qwen36_thinking_transport')
+            return digest(dict(model_id=call['model_id'], provider_id=call.get('provider_id'),
+                               parameters={k: params.get(k) for k in controls}))
+        if {model_identity(c) for c in actual[0]} != {model_identity(c) for c in actual[1]}:
+            return dict(status='different', message='实际模型运行参数不同，不能作为稳定性比较')
+    def state(f):
+        # Event facts contain nested facts; provenance at every level is excluded.
+        def value(v):
+            if isinstance(v, list):
+                return [value(x) for x in v]
+            if isinstance(v, dict):
+                return state(v) if 'status' in v else {k: value(x) for k, x in v.items()}
+            return v
+        return dict(status=f.get('status'), value=value(f.get('value')))
+    differences = []
+    labels = {n['id']: n['label'] for n in b['rules']['inputs']}
+    for key in sorted(set(a['accepted_facts']) | set(b['accepted_facts'])):
+        av, bv = state(a['accepted_facts'].get(key, {})), state(b['accepted_facts'].get(key, {}))
+        if digest(av) != digest(bv):
+            differences.append(dict(id=key, label=labels.get(key, key), before=av, after=bv))
+    scores = [dict(id=k, label=next((n['label'] for n in b['rules']['calculations'] if n['id']==k), k),
+                   before=a['calculations'].get(k), after=b['calculations'].get(k))
+              for k in sorted(set(a['calculations']) | set(b['calculations']))
+              if a['calculations'].get(k) != b['calculations'].get(k)]
+    return dict(status='compared', before_run_id=str(before_run_id), facts=differences, scores=scores,
+        conclusion_changed=a['conclusion']['id'] != b['conclusion']['id'],
+        before_conclusion=a['conclusion']['label'], after_conclusion=b['conclusion']['label'])
 
 
 def context(conn, *, form_draft_id, user_id, expected_revision, version_id, **_):
