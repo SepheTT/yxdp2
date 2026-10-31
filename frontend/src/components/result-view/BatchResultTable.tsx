@@ -125,8 +125,8 @@ export function BatchResultOverview({data, display, pick}: {data: BatchResultVie
   const done = data.completion_counts ? data.total - data.completion_counts.processing : data.total - (data.counts['运行中'] || 0);
   const c = data.completion_counts;
   // "manual" counts objects with any manual item; the conclusion filter only counts manual conclusions.
-  const split = c && typeof c.manual_conclusion === 'number' && c.manual_conclusion < c.manual;
-  const manual = split ? `份有需人工核对的内容（其中 ${c.manual_conclusion} 份结论待人工判断，${c.manual - c.manual_conclusion} 份结论已出、个别项需人工）` : '份需人工判断';
+  const conclusions = c && typeof c.manual_conclusion === 'number' && c.manual_conclusion < c.manual ? c.manual_conclusion : null;
+  const manual = c && conclusions !== null ? `份有需人工核对的内容（其中 ${conclusions} 份结论待人工判断，${c.manual - conclusions} 份结论已出、个别项需人工）` : '份需人工判断';
   const notices = c ? [[c.manual, manual], [c.incomplete, '份没查完'], [c.coverage_unknown, '份无法确认是否查全']].filter(([n]) => Number(n) > 0).map(([n, label]) => `${n} ${label}`) : [];
   return <div className="space-y-3" data-testid="batch-result-overview">
     {notices.length ? <p role="status">{notices.join('，')}；请逐份查看原因，补资料或人工核对，已保存的报告不会自动重跑。</p> : null}
