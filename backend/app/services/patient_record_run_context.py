@@ -98,8 +98,8 @@ def bind_run(conn, run_id, encounter_id, version_id):
     context=dict(general_run_id=run_id,user_id=user.user_id,encounter_id=encounter_id,version_id=version_id,
         document_id=version['document_id'],file_id=version['file_id'],file_sha256=version['file_sha256'],
         parse_run_id=run['parse_run_id'],version_revision=version['revision'],page_manifest=chat.page_manifest(conn,run),
-        # A plan that declared no classification need is bound without facts: originals only.
-        generation_id=generation['generation_id'] if generation and required else None,
+        # Optional classification reads use this same frozen generation throughout the run.
+        generation_id=generation['generation_id'] if generation else None,
         structure_id=structure_id,
         directory=directory)
     from app.services.patient_record_terminology import restore, LEGACY_REF

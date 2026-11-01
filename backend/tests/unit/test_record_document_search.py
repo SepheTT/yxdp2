@@ -162,3 +162,46 @@ class SearchRunTests(CatalogFixture):
         reader.returned('patient_record_search',payload)
         self.assertEqual(reader.steps[-1]['logical_result_count'],1)
 
+
+class OptionalReadTests(CatalogFixture):
+    def test_both_unavailable_tools_return_nonfatal_uncitable_navigation(self):
+        from app.services import patient_record_medication_tool as medication
+        self.ctx['generation_id'] = None
+        with patch.object(medication,'load_list',side_effect=AssertionError('no generation')):
+            for name,args in (('patient_record_list_records',dict(category='diagnosis')),
+                              ('patient_record_medication_list',{})):
+                result = catalog.execute_general_tool(None,'run',name,args)
+                self.assertEqual(result['status'],'classification_unavailable')
+                self.assertFalse(result['citation_eligible'])
+                self.assertEqual(result['items'],[])
+                self.assertIsNone(result['total'])
+                self.assertIn('未就绪，请读原文',result['notice'])
+        self.assertFalse(self.receipts)
+        self.check.assert_called()
+
+    def test_existing_generation_authority_and_corruption_errors_stay_fatal(self):
+        from app.services import patient_record_medication_tool as medication
+        for error in ('medication_generation_scope_mismatch','medication_source_scope_mismatch',
+                      'SNAPSHOT_ARTIFACT_CORRUPT'):
+            with self.subTest(error=error), patch.object(medication,'material_list',side_effect=ValueError(error)):
+                with self.assertRaisesRegex(ValueError,error):
+                    catalog.execute_general_tool(None,'run','patient_record_medication_list',{})
+        with patch.object(old.facts,'list_facts',side_effect=ValueError('PATIENT_RECORD_GENERATION_CHANGED')):
+            with self.assertRaisesRegex(ValueError,'PATIENT_RECORD_GENERATION_CHANGED'):
+                catalog.execute_general_tool(None,'run','patient_record_list_records',dict(category='diagnosis'))
+
+    def test_unavailable_or_empty_envelope_cannot_close_enumeration(self):
+        from tests.unit.test_record_skill_input import RecordSkillInputTests
+        for name,args,block in (('patient_record_list_records',dict(category='diagnosis'),'record.diagnoses'),
+                               ('patient_record_medication_list',{},'record.medications')):
+            for payload in ({},dict(ok=True,items=[],has_more=False),
+                            dict(ok=True,status='classification_unavailable',items=[],has_more=False),
+                            dict(ok=True,status='unavailable',items=[],has_more=False)):
+                with self.subTest(name=name,payload=payload):
+                    fixture = RecordSkillInputTests(); fixture.setUp(); self.addCleanup(fixture.doCleanups)
+                    reader = fixture.make()
+                    reader.preparation.enumeration_complete.clear()
+                    reader.delivery.expected_complete = False
+                    reader.returned(name,payload,args)
+                    self.assertFalse(reader.preparation.enumeration_complete.get(block))
+                    self.assertFalse(reader.delivery.expected_complete)

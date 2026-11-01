@@ -114,15 +114,8 @@ def default_plan():
 
 
 def read_tools(version):
-    """Classification tools only for plans that read facts; same rule as the run's facts gate."""
-    from app.services.material_blocks.registry import FACT_TOOLS, plan_needs_facts
-    settings = config(version)
-    try:
-        needs = settings.get('record_reading_contract') != CONTRACT or plan_needs_facts(
-            settings.get('material_plan') or default_plan())
-    except (KeyError, TypeError, AttributeError):
-        needs = True
-    return READ_TOOLS if needs else READ_TOOLS - FACT_TOOLS
+    """Read-only navigation is always available; required facts gate the binding."""
+    return READ_TOOLS
 
 
 def skill_report_prompt(context, *, facts_first=True, ledger=True, findings_enabled=False):
@@ -1123,7 +1116,11 @@ class RecordSkillInput:
                         self.delivery.expected.setdefault(key, {k:row.get(k) for k in MED_FIELDS})
                 # Only a contiguous unfiltered enumeration from cursor zero can
                 # close the catalogue. A search/late page cannot prove coverage.
-                if not (args or {}).get('query'):
+                available = (payload.get('ok') is True and isinstance(payload.get('items'), list)
+                    and 'has_more' in payload and (bool(payload['items']) or
+                        payload.get('status') in ('complete','partial')) and payload.get('status') not in
+                    ('unavailable','classification_unavailable','not_ready'))
+                if available and not (args or {}).get('query'):
                     pages = self.enumeration_pages.setdefault(block, {})
                     pages[(args or {}).get('cursor', 0)] = payload.get('next_cursor') if payload.get('has_more') else None
                     cursor, seen = 0, set()

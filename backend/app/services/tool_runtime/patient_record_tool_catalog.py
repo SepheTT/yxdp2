@@ -99,7 +99,15 @@ def execute_general_tool(conn, run_id, name, params):
         context,version,run=contexts.receipt_context(conn,run_id,args.continuation or args.source_ref)
     else:context,version,run=contexts.new_qa_context(conn,run_id)
     call_id=str(uuid.uuid4())
-    if name=='patient_record_medication_list':
+    if name in ('patient_record_list_records','patient_record_medication_list') and not context.get('generation_id'):
+        from app.services.patient_record_output_budget import paginate
+        if name == 'patient_record_list_records' and args.category not in DIMENSIONS:
+            raise HTTPException(422,'PATIENT_RECORD_CATEGORY_REQUIRED')
+        label = '分类清单' if name == 'patient_record_list_records' else '用药清单'
+        result = paginate(name, [], dict(status='classification_unavailable', total=None,
+            citation_eligible=False, generation_id=None,
+            notice=label + '未就绪，请读原文；清单可能不完整，未就绪不代表没有记录。'), args.cursor, args.page_size)
+    elif name=='patient_record_medication_list':
         from app.services.patient_record_medication_tool import bounded_list, material_list
         from app.services.material_blocks.assembly import MATERIAL_FETCH
         result=bounded_list(material_list(context),args,material_sources=MATERIAL_FETCH.get())
