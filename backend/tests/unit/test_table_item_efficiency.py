@@ -22,8 +22,11 @@ class FairShareTests(unittest.TestCase):
 
     def test_one_object_of_a_batch_gets_its_share_of_the_pool(self):
         loop, frozen = self.loop(60)
-        self.assertEqual(frozen['C'], 12000000)
-        self.assertEqual(loop.max_total_input, 200000)
+        self.assertEqual(loop.max_total_input, -(-frozen['C'] // 60))
+        # A larger batch never shrinks each object's share (no batch-wide ceiling).
+        big, big_frozen = self.loop(300)
+        self.assertEqual(big.max_total_input, loop.max_total_input)
+        self.assertEqual(big_frozen['C'], 5 * frozen['C'])
 
     def test_single_object_run_keeps_the_whole_budget(self):
         loop, frozen = self.loop(1)

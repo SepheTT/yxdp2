@@ -247,7 +247,7 @@ def prepare(ctx, inputs):
         if marker.get('runtime_limits'):
             budgets=list(marker['runtime_limits'].values())
             freeze_pool(conn,ctx.parent_run_id,{**budgets[0], 'T':marker['budget_seconds'],
-                'C':min(12000000,sum(b['C'] for b in budgets))})
+                'C':sum(b['C'] for b in budgets)})
         conn.commit()
     from app.services.workflow_item_dispatch import remaining_budget
     ctx.user_table_limits = marker.get('runtime_limits', {})
