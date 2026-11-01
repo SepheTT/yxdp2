@@ -77,6 +77,39 @@ class TextAnswerCitationFloorTests(unittest.TestCase):
             run_id='text-delivery', allow_source_markers=True)
         self.assertEqual([f['verdict'] for f in result['findings']], ['已核对依据', '需人工'])
 
+    def test_totals_and_to_verify_list_need_no_citation_of_their_own(self):
+        source = {**self.sources()[0], 'actually_sent': True}
+        ref = source['source_ref']
+        text = (f"## 1. 总览\n\n- **综合得分**：68分\n\n## 2. 明细\n\n| 项 | 分 |\n|---|---|\n"
+                f"| 甲 | 3分。[[source:{ref}]] |\n| 乙 | 2分，资料未写。 |\n\n### 总分汇总\n\n| 维度 | 得分 |\n|---|---|\n"
+                f"| 合计 | 5 |\n| 小计 | 见《不存在的指南》第3页 |\n\n## 3. 经济性\n\n年费用约一万元。\n\n## 4. 结论与建议\n\n"
+                f"### 4.1 核心结论\n\n建议有条件入院。\n\n### 4.2 需人工核实事项\n\n1. 《另一本指南》中的推荐级别\n")
+        result = audit_evidence_floor(text, version=VERSION, sources=[source],
+            run_id='text-delivery', allow_source_markers=True)
+        manual = [f['reason'].strip() for f in result['findings'] if f['gap_reasons']]
+        # Item rows, new facts, conclusions and false citations still need checking.
+        self.assertEqual(len(manual), 4, manual)
+        for expected in ('乙', '不存在的指南', '年费用', '有条件入院'):
+            self.assertTrue(any(expected in m for m in manual), expected)
+        self.assertEqual(sorted(d['kind'] for d in result['derived_sections']), ['derived', 'derived', 'todo'])
+        output = result['output']
+        self.assertIn('## 1. 总览\n\n【推算】- **综合得分**', output)
+        self.assertIn('### 总分汇总（本节为推算，未逐句核对出处）', output)
+        self.assertIn('| 合计 | 5 |', output)
+        self.assertIn('\n1. 《另一本指南》', output)
+        self.assertNotIn('结论与建议（', output)
+        # A total that carries its own verified source keeps its checked finding.
+        verified = audit_evidence_floor(f"- **合计**：5分。[[source:{ref}]]", version=VERSION, sources=[source],
+            run_id='text-delivery', allow_source_markers=True)
+        self.assertEqual([f['verdict'] for f in verified['findings']], ['已核对依据'])
+        self.assertNotIn('【推算】', verified['output'])
+
+    def test_computed_exemption_is_only_for_ordinary_text(self):
+        text = '## 总分汇总\n\n合计 5 分。'
+        result = audit_evidence_floor(text, version=VERSION, sources=self.sources())
+        self.assertTrue(result['needs_manual'])
+        self.assertNotIn('derived_sections', result)
+
     def test_unsent_foreign_and_unknown_markers_are_not_basis(self):
         original = self.sources()[0]
         for source in (original, {**original, 'actually_sent': False},
