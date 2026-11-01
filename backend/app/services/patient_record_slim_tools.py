@@ -97,13 +97,13 @@ def records(conn, ctx, version, run, args, call_id):
 def snapshot_search(conn, version, keywords, allowed):
     """Merge real overlapping positions before projecting their unit intersections."""
     from app.services.patient_record_runtime_source import snapshot_material
-    snap, _ = snapshot_material(conn, version)
+    snap, directory = snapshot_material(conn, version)
     units = [u for u in snap['units'] if u['unit_id'] in allowed]
     details = {}
     for unit in units:
         details.setdefault(unit['source']['locator']['detail_id'], []).append(unit)
     identity = snap['units'][0]['source']['locator'] if snap['units'] else {}
-    shared = {k:identity[k] for k in ('version_id','parse_run_id','snapshot_sha256','manifest_sha256') if k in identity}
+    shared_keys = ('version_id','parse_run_id','snapshot_sha256','manifest_sha256')
     items = []; match_count = 0
     for selected in details.values():
         selected.sort(key=lambda u:u['source']['locator']['detail_start'])
@@ -125,8 +125,7 @@ def snapshot_search(conn, version, keywords, allowed):
                 a, b = max(lo,loc['detail_start']), min(hi,loc['detail_end'])
                 if a >= b:
                     continue
-                shared = {k:loc[k] for k in ('version_id','parse_run_id','snapshot_sha256','manifest_sha256') if k in loc}
-                locators.append({k:v for k,v in loc.items() if k not in (*shared,'start','end')}
+                locators.append({k:v for k,v in loc.items() if k not in (*shared_keys,'start','end')}
                     | dict(start=a-loc['detail_start'], end=b-loc['detail_start']))
             if not locators:
                 continue
@@ -141,8 +140,10 @@ def snapshot_search(conn, version, keywords, allowed):
             group['locators'].extend(locators)
             match_count += 1
         items.extend(groups.values())
+    # Same completeness rule as the shared snapshot scanner.
     return dict(items=items, match_count=match_count, unsearched_pages=[],
-        source_identity={k:v for k,v in shared.items() if k not in ('version_id','parse_run_id')})
+        completeness=search.completeness([], directory['document_structure'], manifest=snap['manifest']),
+        source_identity={k:identity[k] for k in ('snapshot_sha256','manifest_sha256') if k in identity})
 
 
 def search_records(conn, ctx, version, run, args, call_id):
@@ -173,12 +174,13 @@ def search_records(conn, ctx, version, run, args, call_id):
             physical=True, merge_windows=True, allowed_unit_ids=set(documents) if limited else None)
         items = [{k:m.get(k) for k in ('page_no','unit_id','representation','snippet','quality_grade',
             'recognition','scan_origin','page_handwriting_signal')} for m in scanned['items']]
+    unfinished = bool(scanned['unsearched_pages']) or scanned.get('completeness',{}).get('status') not in (None,'complete')
     return navigation_page(args, ctx, items, dict(
-        status='partial' if scanned['unsearched_pages'] else 'complete', total=len(items),
+        status='partial' if unfinished else 'complete', total=len(items),
         match_count=scanned['match_count'], unsearched_pages=scanned['unsearched_pages'], search_scope=scope,
         **({'source_identity':scanned['source_identity']} if 'source_identity' in scanned else {}),
         citation_eligible=False, notice=(('限定范围内' if limited else '整份病历范围') +
-            ('检索尚未完成。' if scanned['unsearched_pages'] else '完成检索。')) + NAVIGATION_NOTICE),
+            ('检索尚未完成。' if unfinished else '完成检索。')) + NAVIGATION_NOTICE),
         dict(**scope, keywords=words, include_other_text=args.include_other_text))
 
 

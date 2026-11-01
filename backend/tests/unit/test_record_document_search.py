@@ -83,6 +83,12 @@ class DocumentSearchTests(CatalogFixture):
             self.call('patient_record_overview', document_type='unknown', page_size=1,
                       cursor=first['next_cursor'])
 
+    def test_snapshot_search_reports_partial_when_structure_is_incomplete(self):
+        self.directory['document_structure'] = dict(status='partial')
+        result = self.call(keywords=['目标字'])
+        self.assertEqual(result['status'], 'partial')
+        self.assertIn('检索尚未完成', result['notice'])
+
     def test_pdf_filters_units_before_scanning(self):
         self.ctx.pop('source_kind'); self.version.pop('source_kind')
         self.ctx['directory']['items'] = [dict(document_id='a',document_type='甲',unit_ids=['u'],start_page=1,end_page=1),
