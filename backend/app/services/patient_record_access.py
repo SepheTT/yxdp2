@@ -106,7 +106,7 @@ def page_content(conn, version, run, page_no, view='reading', version_id=None):
 
 def scan_search(conn, version, run, rows, keywords, *, include_other_text=False,
                 strict=False, reader=None, document_by_unit=None, physical=False,
-                merge_windows=False):
+                merge_windows=False, allowed_unit_ids=None):
     """Scan ALL pages once for a keyword batch. Old API uses strict errors."""
     if version.get('source_kind')=='mda_medcase':
         return scan_snapshot(conn,version,run,keywords,strict=strict)
@@ -132,6 +132,8 @@ def scan_search(conn, version, run, rows, keywords, *, include_other_text=False,
                 units = [u for u in units if u.get('source',{}).get('method') == content.get('selected_source')]
         else:
             units = content['units'] + (content.get('other_text', []) if include_other_text else [])
+        if allowed_unit_ids is not None:
+            units = [u for u in units if u['unit_id'] in allowed_unit_ids]
         for keyword in keywords:
             for unit in units:
                 representation, _ = search.search_representation(unit, keyword, physical=physical)

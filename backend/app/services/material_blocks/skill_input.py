@@ -272,6 +272,7 @@ class RecordSkillInput:
         # not_found means looked up and not seen: reading a few pages, or searching for
         # something else, is not looking this up.
         self.searched = []
+        self.search_scopes = []
         self.delivery = DeliverySet(self.context)
         self.delivery.skill_defined_scope = True
         self.delivery.facts_first = config(version).get('record_reading_contract') == CONTRACT
@@ -415,8 +416,9 @@ class RecordSkillInput:
         self.steps.append(dict(step='record_loop_budget', max_input=loop_budget.max_input,
             max_attempts=loop_budget.max_attempts, max_total_input=loop_budget.max_total_input,
             supplement_reserve_tokens=min(12000, loop_budget.max_input // 4),
-            search_page_size=20, search_output_chars=min(40000, loop_budget.max_input // 2),
-            search_budget_policy='up_to_10_x_4000_chars; quarter_request_tokens; shared_ranked_prefixes'))
+            record_search_page_size=20, record_search_response_chars=4000,
+            kb_search_content_chars=min(40000, loop_budget.max_input // 2),
+            kb_search_budget_policy='up_to_10_x_4000_chars; quarter_request_tokens; shared_ranked_prefixes'))
 
     def _choose_input_mode(self, prompt, user_input):
         """Fast path unless the first request would exceed half the per-call cap.
@@ -708,7 +710,12 @@ class RecordSkillInput:
                 raise HTTPException(404, 'PATIENT_RECORD_SCOPE_INVALID')
             if name == 'patient_record_search':
                 words = args.get('keywords')
-                self.searched += [w.strip() for w in (words if isinstance(words, list) else re.split(r'[\s,，、;；]+', str(words or '')))
+                self.search_scopes.append(dict(
+                    document_types=list(args.get('document_types') or []),
+                    record_document_ids=list(args.get('record_document_ids') or []),
+                    status=payload.get('status'), keywords=words))
+                if not args.get('document_types') and not args.get('record_document_ids') and payload.get('status') == 'complete':
+                    self.searched += [w.strip() for w in (words if isinstance(words, list) else re.split(r'[\s,，、;；]+', str(words or '')))
                                   if isinstance(w, str) and len(w.strip()) >= 2]
         if (name in READ_TOOLS or record_payload) and payload.get('ok') is False:
             # Source/authority failures are fatal, not model-repairable gaps.
@@ -1138,6 +1145,11 @@ class RecordSkillInput:
         self.steps.append(dict(step='material_tool_return', tool=name,
             payload_hash=hashlib.sha256(encoded(payload).encode()).hexdigest(),
             args=observed_args,
+            **(dict(logical_result_count=sum(i.get('kind') not in ('json_fragment','metadata_fragment')
+                    for i in payload.get('items', [])) + len({i['item_index'] for i in payload.get('items', [])
+                        if i.get('kind') == 'json_fragment'}), serialized_chars=len(encoded(payload)),
+                    search_scope=deepcopy(payload.get('search_scope')))
+                if name == 'patient_record_search' else {}),
             has_more=bool(payload.get('has_more')), continuation=None if record_tool else payload.get('continuation'),
             **(dict(model_visible_count=len(payload.get('results', [])),
                 delivered_basis=[dict(source_ref=h.get('source_ref'),
