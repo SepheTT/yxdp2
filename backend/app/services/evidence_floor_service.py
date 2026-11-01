@@ -462,6 +462,45 @@ def _mark_manual(section):
     return MANUAL_MARK + section
 
 
+# Ordinary text only: totals and grades are computed from the item lines above
+# them, and the model's own to-verify list is already manual. They need no
+# citation of their own. Conclusions and advice add new claims, so they still do.
+DERIVED_LABEL = re.compile(r'^[\s>|*#\-]*(?:综合得分|总分|合计|小计|评价等级|综合等级)')
+DERIVED_HEADING = re.compile(r'汇总|合计|总分|评价等级|综合等级')
+TODO_HEADING = re.compile(r'需人工核实|待核实|需人工核对|待人工')
+DERIVED_MARK = '【推算】'
+DERIVED_NOTE = '（本节为推算，未逐句核对出处）'
+
+
+def _headings_at(text, start):
+    """Markdown heading lines in scope at `start`, outermost first."""
+    stack = []
+    for m in re.finditer(r'(?m)^(#{1,6})\s+(.*)$', text):
+        if m.start() > start:
+            break
+        stack = [h for h in stack if h[0] < len(m[1])] + [(len(m[1]), m[0])]
+    return [line for _, line in stack]
+
+
+def _derived_kind(section, headings):
+    if any(TODO_HEADING.search(h) for h in headings):
+        return 'todo'
+    heading = next((h for h in headings if DERIVED_HEADING.search(h)), None)
+    if heading is not None:
+        return heading
+    body = _body_line(section)
+    return 'label' if DERIVED_LABEL.match(re.sub(r'\*\*|__|`', '', body)) else None
+
+
+def _body_line(section):
+    return next((l for l in section.splitlines() if l.strip() and not re.match(r'^\s*#{1,6}\s', l)), '')
+
+
+def _mark_derived(section):
+    body = _body_line(section)
+    return section.replace(body, _mark_manual(body).replace(MANUAL_MARK, DERIVED_MARK, 1), 1)
+
+
 def manual_review(findings):
     """A separate delivery section; never splice platform reasons into model prose."""
     return dict(title='需人工核实', items=[dict(label=f.get('conclusion') or '本次结果',
@@ -484,6 +523,7 @@ def audit_evidence_floor(text: str, *, version=None, records=None, sources=(), r
     findings = []
     patches = [(start, end, '附注（不参与总体结论）：\n' + section + '\n') for start, end, section in note_ranges]
     summaries = []
+    derived, noted = [], set()
     for start, end, section in _sections(scoped, config,
             answer_mode=allow_source_markers and bool(source_required or any(
                 e['require'] == 'source_text' for e in config.get('evidence_requirements', [])))):
@@ -505,6 +545,17 @@ def audit_evidence_floor(text: str, *, version=None, records=None, sources=(), r
                 source = source_by_ref.get(basis.get('source_ref'))
                 if source is not None:
                     basis.update(chunk_id=source.get('chunk_id'), delivery_window=source.get('delivery_window'))
+            kind = _derived_kind(section, _headings_at(scoped, start))
+            # A false citation still downgrades a computed line; only a missing
+            # one is excused. Inside the to-verify list nothing is a claim.
+            gaps = set(finding['gap_reasons'])
+            if gaps and (kind == 'todo' or kind and gaps <= {'answer_source_missing', 'basis_missing'}):
+                derived.append(dict(text=section, kind='todo' if kind == 'todo' else 'derived'))
+                if kind == 'label':
+                    patches.append((start, end, _mark_derived(section)))
+                elif kind != 'todo':
+                    noted.add(kind)
+                continue
         findings.append(finding)
         if finding['gap_reasons']:
             patches.append((start, end, _mark_manual(section)))
@@ -549,11 +600,17 @@ def audit_evidence_floor(text: str, *, version=None, records=None, sources=(), r
     output = raw
     for start, end, replacement in reversed(patches):
         output = output[:start] + replacement + output[end:]
+    for heading in noted:
+        # One note per derived section, on its heading line; never inside a table.
+        output = re.sub(r'(?m)^((?:' + re.escape(MANUAL_MARK) + r')?' + re.escape(heading) + r')$',
+                        lambda m: m[1] + DERIVED_NOTE, output, count=1)
     result = {'schema_version': 'evidence_floor/v1', 'output': output, 'findings': findings,
               'needs_manual': any(f['gap_reasons'] for f in findings),
               'manual_review': manual_review(findings)}
     if summary_notes:
         result['summary_notes'] = summary_notes
+    if derived:
+        result['derived_sections'] = derived
     return result
 
 
@@ -574,7 +631,7 @@ def apply_evidence_floor(result: dict, *, version=None, original_input=None, reg
         audit = audit_evidence_floor(text_before, version=version, records=records, sources=served,
             run_id=run_id or getattr(registry, 'run_id', ''), rejected_claims=rejected_claims,
             source_required=source_required, allow_source_markers=allow_source_markers)
-    if audit['findings'] or audit.get('summary_notes'):
+    if audit['findings'] or audit.get('summary_notes') or audit.get('derived_sections'):
         result['output'] = audit.pop('output')
         audit['original_output'] = str(text_before)
         result.setdefault('trace', {})['evidence_floor'] = audit
