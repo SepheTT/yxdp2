@@ -152,6 +152,9 @@ class SnapshotReadingPGTests(SnapshotPGBase):
             for i,code in enumerate(('LONGTERM_ORDER','COURSE_RECORD','LONGTERM_ORDER')):
                 conn.execute("INSERT INTO mda_medcase_data(id,mcid,data_source,data_type,data_content) VALUES(%s,%s,%s,'TEXT',%s)",(str(i),source,code,'原文'+str(i)))
         r=self.read(source);build=s.build_units
+        # This fixture models an unmarked historical import, not a new v3 import.
+        with self.connection() as conn:
+            conn.execute("UPDATE encounter_versions SET source_metadata_json=source_metadata_json-'directory_types_version' WHERE version_id=%s", (r['version_id'],))
         def legacy(p,v):
             units=sorted(build(p,v),key=lambda u:u['content']['source_order'])
             for i,u in enumerate(units):u['order_index']=i

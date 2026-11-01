@@ -1,0 +1,1022 @@
+{
+  "units": [
+    {
+      "unit_id": "detail:YQ:0",
+      "order_index": 0,
+      "unit_type": "text",
+      "full_text": "甲",
+      "page_no": null,
+      "coordinates": null,
+      "table_ref": null,
+      "source": {
+        "method": "snapshot_text",
+        "locator": {
+          "kind": "snapshot_detail",
+          "version_id": "v",
+          "parse_run_id": "p",
+          "snapshot_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "detail_id": "a",
+          "unit_id": "detail:YQ:0",
+          "segment_index": 0,
+          "field": "data_content",
+          "start": 0,
+          "end": 1,
+          "detail_start": 0,
+          "detail_end": 1
+        }
+      },
+      "content": {
+        "data_source": "LABORATORY_REPORT",
+        "data_type": "TEXT",
+        "visit_date": "2026-01-02",
+        "source_order": 0,
+        "decode_status": "missing",
+        "raw_metadata": {
+          "id": "a",
+          "mcid": "synthetic",
+          "data_type": "TEXT",
+          "data_source": "LABORATORY_REPORT",
+          "visit_date": "2026-01-02",
+          "header_content": "B"
+        },
+        "data_json": null
+      }
+    },
+    {
+      "unit_id": "detail:Yw:0",
+      "order_index": 1,
+      "unit_type": "text",
+      "full_text": "丙",
+      "page_no": null,
+      "coordinates": null,
+      "table_ref": null,
+      "source": {
+        "method": "snapshot_text",
+        "locator": {
+          "kind": "snapshot_detail",
+          "version_id": "v",
+          "parse_run_id": "p",
+          "snapshot_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "detail_id": "c",
+          "unit_id": "detail:Yw:0",
+          "segment_index": 0,
+          "field": "data_content",
+          "start": 0,
+          "end": 1,
+          "detail_start": 0,
+          "detail_end": 1
+        }
+      },
+      "content": {
+        "data_source": "LABORATORY_REPORT",
+        "data_type": "TEXT",
+        "visit_date": "2026-01-01",
+        "source_order": 2,
+        "decode_status": "missing",
+        "raw_metadata": {
+          "id": "c",
+          "mcid": "synthetic",
+          "data_type": "TEXT",
+          "data_source": "LABORATORY_REPORT",
+          "visit_date": "2026-01-01",
+          "header_content": "A"
+        },
+        "data_json": null
+      }
+    },
+    {
+      "unit_id": "detail:aA:0",
+      "order_index": 2,
+      "unit_type": "text",
+      "full_text": "庚",
+      "page_no": null,
+      "coordinates": null,
+      "table_ref": null,
+      "source": {
+        "method": "snapshot_text",
+        "locator": {
+          "kind": "snapshot_detail",
+          "version_id": "v",
+          "parse_run_id": "p",
+          "snapshot_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "detail_id": "h",
+          "unit_id": "detail:aA:0",
+          "segment_index": 0,
+          "field": "data_content",
+          "start": 0,
+          "end": 1,
+          "detail_start": 0,
+          "detail_end": 1
+        }
+      },
+      "content": {
+        "data_source": "LABORATORY_REPORT",
+        "data_type": "TEXT",
+        "visit_date": null,
+        "source_order": 7,
+        "decode_status": "missing",
+        "raw_metadata": {
+          "id": "h",
+          "mcid": "synthetic",
+          "data_type": "TEXT",
+          "data_source": "LABORATORY_REPORT",
+          "visit_date": null,
+          "header_content": null
+        },
+        "data_json": null
+      }
+    },
+    {
+      "unit_id": "detail:aQ:0",
+      "order_index": 3,
+      "unit_type": "text",
+      "full_text": "辛",
+      "page_no": null,
+      "coordinates": null,
+      "table_ref": null,
+      "source": {
+        "method": "snapshot_text",
+        "locator": {
+          "kind": "snapshot_detail",
+          "version_id": "v",
+          "parse_run_id": "p",
+          "snapshot_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "detail_id": "i",
+          "unit_id": "detail:aQ:0",
+          "segment_index": 0,
+          "field": "data_content",
+          "start": 0,
+          "end": 1,
+          "detail_start": 0,
+          "detail_end": 1
+        }
+      },
+      "content": {
+        "data_source": "LABORATORY_REPORT",
+        "data_type": "TEXT",
+        "visit_date": "2026-01-01",
+        "source_order": 8,
+        "decode_status": "missing",
+        "raw_metadata": {
+          "id": "i",
+          "mcid": "synthetic",
+          "data_type": "TEXT",
+          "data_source": "LABORATORY_REPORT",
+          "visit_date": "2026-01-01",
+          "header_content": null
+        },
+        "data_json": null
+      }
+    },
+    {
+      "unit_id": "detail:Yg:0",
+      "order_index": 4,
+      "unit_type": "text",
+      "full_text": "乙",
+      "page_no": null,
+      "coordinates": null,
+      "table_ref": null,
+      "source": {
+        "method": "snapshot_text",
+        "locator": {
+          "kind": "snapshot_detail",
+          "version_id": "v",
+          "parse_run_id": "p",
+          "snapshot_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "detail_id": "b",
+          "unit_id": "detail:Yg:0",
+          "segment_index": 0,
+          "field": "data_content",
+          "start": 0,
+          "end": 1,
+          "detail_start": 0,
+          "detail_end": 1
+        }
+      },
+      "content": {
+        "data_source": "COURSE_RECORD",
+        "data_type": "TEXT",
+        "visit_date": "2026-01-01",
+        "source_order": 1,
+        "decode_status": "missing",
+        "raw_metadata": {
+          "id": "b",
+          "mcid": "synthetic",
+          "data_type": "TEXT",
+          "data_source": "COURSE_RECORD",
+          "visit_date": "2026-01-01",
+          "header_content": null
+        },
+        "data_json": null
+      }
+    },
+    {
+      "unit_id": "detail:Zg:0",
+      "order_index": 5,
+      "unit_type": "text",
+      "full_text": "戊",
+      "page_no": null,
+      "coordinates": null,
+      "table_ref": null,
+      "source": {
+        "method": "snapshot_text",
+        "locator": {
+          "kind": "snapshot_detail",
+          "version_id": "v",
+          "parse_run_id": "p",
+          "snapshot_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "detail_id": "f",
+          "unit_id": "detail:Zg:0",
+          "segment_index": 0,
+          "field": "data_content",
+          "start": 0,
+          "end": 1,
+          "detail_start": 0,
+          "detail_end": 1
+        }
+      },
+      "content": {
+        "data_source": "COURSE_RECORD",
+        "data_type": "TEXT",
+        "visit_date": null,
+        "source_order": 5,
+        "decode_status": "missing",
+        "raw_metadata": {
+          "id": "f",
+          "mcid": "synthetic",
+          "data_type": "TEXT",
+          "data_source": "COURSE_RECORD",
+          "visit_date": null,
+          "header_content": null
+        },
+        "data_json": null
+      }
+    },
+    {
+      "unit_id": "detail:ZA:0",
+      "order_index": 6,
+      "unit_type": "text",
+      "full_text": "丁",
+      "page_no": null,
+      "coordinates": null,
+      "table_ref": null,
+      "source": {
+        "method": "snapshot_text",
+        "locator": {
+          "kind": "snapshot_detail",
+          "version_id": "v",
+          "parse_run_id": "p",
+          "snapshot_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "detail_id": "d",
+          "unit_id": "detail:ZA:0",
+          "segment_index": 0,
+          "field": "data_content",
+          "start": 0,
+          "end": 1,
+          "detail_start": 0,
+          "detail_end": 1
+        }
+      },
+      "content": {
+        "data_source": "LONGTERM_ORDER",
+        "data_type": "TEXT",
+        "visit_date": null,
+        "source_order": 3,
+        "decode_status": "missing",
+        "raw_metadata": {
+          "id": "d",
+          "mcid": "synthetic",
+          "data_type": "TEXT",
+          "data_source": "LONGTERM_ORDER",
+          "visit_date": null,
+          "header_content": null
+        },
+        "data_json": null
+      }
+    },
+    {
+      "unit_id": "detail:Zw:0",
+      "order_index": 7,
+      "unit_type": "text",
+      "full_text": "己",
+      "page_no": null,
+      "coordinates": null,
+      "table_ref": null,
+      "source": {
+        "method": "snapshot_text",
+        "locator": {
+          "kind": "snapshot_detail",
+          "version_id": "v",
+          "parse_run_id": "p",
+          "snapshot_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "detail_id": "g",
+          "unit_id": "detail:Zw:0",
+          "segment_index": 0,
+          "field": "data_content",
+          "start": 0,
+          "end": 1,
+          "detail_start": 0,
+          "detail_end": 1
+        }
+      },
+      "content": {
+        "data_source": "LONGTERM_ORDER",
+        "data_type": "TEXT",
+        "visit_date": null,
+        "source_order": 6,
+        "decode_status": "missing",
+        "raw_metadata": {
+          "id": "g",
+          "mcid": "synthetic",
+          "data_type": "TEXT",
+          "data_source": "LONGTERM_ORDER",
+          "visit_date": null,
+          "header_content": null
+        },
+        "data_json": null
+      }
+    },
+    {
+      "unit_id": "detail:aw:0",
+      "order_index": 8,
+      "unit_type": "text",
+      "full_text": "壬",
+      "page_no": null,
+      "coordinates": null,
+      "table_ref": null,
+      "source": {
+        "method": "snapshot_text",
+        "locator": {
+          "kind": "snapshot_detail",
+          "version_id": "v",
+          "parse_run_id": "p",
+          "snapshot_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "detail_id": "k",
+          "unit_id": "detail:aw:0",
+          "segment_index": 0,
+          "field": "data_content",
+          "start": 0,
+          "end": 1,
+          "detail_start": 0,
+          "detail_end": 1
+        }
+      },
+      "content": {
+        "data_source": "ULTRASOUND_REPORT",
+        "data_type": "TEXT",
+        "visit_date": "2026-01-02",
+        "source_order": 10,
+        "decode_status": "missing",
+        "raw_metadata": {
+          "id": "k",
+          "mcid": "synthetic",
+          "data_type": "TEXT",
+          "data_source": "ULTRASOUND_REPORT",
+          "visit_date": "2026-01-02",
+          "header_content": "B"
+        },
+        "data_json": null
+      }
+    },
+    {
+      "unit_id": "detail:bA:0",
+      "order_index": 9,
+      "unit_type": "text",
+      "full_text": "癸",
+      "page_no": null,
+      "coordinates": null,
+      "table_ref": null,
+      "source": {
+        "method": "snapshot_text",
+        "locator": {
+          "kind": "snapshot_detail",
+          "version_id": "v",
+          "parse_run_id": "p",
+          "snapshot_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "detail_id": "l",
+          "unit_id": "detail:bA:0",
+          "segment_index": 0,
+          "field": "data_content",
+          "start": 0,
+          "end": 1,
+          "detail_start": 0,
+          "detail_end": 1
+        }
+      },
+      "content": {
+        "data_source": "ULTRASOUND_REPORT",
+        "data_type": "TEXT",
+        "visit_date": "2026-01-01",
+        "source_order": 11,
+        "decode_status": "missing",
+        "raw_metadata": {
+          "id": "l",
+          "mcid": "synthetic",
+          "data_type": "TEXT",
+          "data_source": "ULTRASOUND_REPORT",
+          "visit_date": "2026-01-01",
+          "header_content": "A"
+        },
+        "data_json": null
+      }
+    },
+    {
+      "unit_id": "detail:bQ:0",
+      "order_index": 10,
+      "unit_type": "text",
+      "full_text": "子",
+      "page_no": null,
+      "coordinates": null,
+      "table_ref": null,
+      "source": {
+        "method": "snapshot_text",
+        "locator": {
+          "kind": "snapshot_detail",
+          "version_id": "v",
+          "parse_run_id": "p",
+          "snapshot_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "detail_id": "m",
+          "unit_id": "detail:bQ:0",
+          "segment_index": 0,
+          "field": "data_content",
+          "start": 0,
+          "end": 1,
+          "detail_start": 0,
+          "detail_end": 1
+        }
+      },
+      "content": {
+        "data_source": "ULTRASOUND_REPORT",
+        "data_type": "TEXT",
+        "visit_date": "2026-01-01",
+        "source_order": 12,
+        "decode_status": "missing",
+        "raw_metadata": {
+          "id": "m",
+          "mcid": "synthetic",
+          "data_type": "TEXT",
+          "data_source": "ULTRASOUND_REPORT",
+          "visit_date": "2026-01-01",
+          "header_content": "A"
+        },
+        "data_json": null
+      }
+    }
+  ],
+  "legacy": {
+    "items": [
+      {
+        "document_id": "sid:0",
+        "source_kind": "mda_medcase",
+        "document_type": "未识别",
+        "source_code": "LABORATORY_REPORT",
+        "group_kind": "detail",
+        "date_raw": "2026-01-02",
+        "order_index": 0,
+        "detail_ids": [
+          "a"
+        ],
+        "unit_ids": [
+          "detail:YQ:0"
+        ],
+        "start_unit_id": "detail:YQ:0",
+        "end_unit_id": "detail:YQ:0",
+        "start_page": null,
+        "end_page": null,
+        "boundary_status": "确定",
+        "boundary_source": "source_rows",
+        "type_status": "待核对"
+      },
+      {
+        "document_id": "sid:1",
+        "source_kind": "mda_medcase",
+        "document_type": "未识别",
+        "source_code": "LABORATORY_REPORT",
+        "group_kind": "detail",
+        "date_raw": "2026-01-01",
+        "order_index": 1,
+        "detail_ids": [
+          "c"
+        ],
+        "unit_ids": [
+          "detail:Yw:0"
+        ],
+        "start_unit_id": "detail:Yw:0",
+        "end_unit_id": "detail:Yw:0",
+        "start_page": null,
+        "end_page": null,
+        "boundary_status": "确定",
+        "boundary_source": "source_rows",
+        "type_status": "待核对"
+      },
+      {
+        "document_id": "sid:2",
+        "source_kind": "mda_medcase",
+        "document_type": "未识别",
+        "source_code": "LABORATORY_REPORT",
+        "group_kind": "detail",
+        "date_raw": null,
+        "order_index": 2,
+        "detail_ids": [
+          "h"
+        ],
+        "unit_ids": [
+          "detail:aA:0"
+        ],
+        "start_unit_id": "detail:aA:0",
+        "end_unit_id": "detail:aA:0",
+        "start_page": null,
+        "end_page": null,
+        "boundary_status": "确定",
+        "boundary_source": "source_rows",
+        "type_status": "待核对"
+      },
+      {
+        "document_id": "sid:3",
+        "source_kind": "mda_medcase",
+        "document_type": "未识别",
+        "source_code": "LABORATORY_REPORT",
+        "group_kind": "detail",
+        "date_raw": "2026-01-01",
+        "order_index": 3,
+        "detail_ids": [
+          "i"
+        ],
+        "unit_ids": [
+          "detail:aQ:0"
+        ],
+        "start_unit_id": "detail:aQ:0",
+        "end_unit_id": "detail:aQ:0",
+        "start_page": null,
+        "end_page": null,
+        "boundary_status": "确定",
+        "boundary_source": "source_rows",
+        "type_status": "待核对"
+      },
+      {
+        "document_id": "sid:4",
+        "source_kind": "mda_medcase",
+        "document_type": "日常病程记录",
+        "source_code": "COURSE_RECORD",
+        "group_kind": "detail",
+        "date_raw": "2026-01-01",
+        "order_index": 4,
+        "detail_ids": [
+          "b"
+        ],
+        "unit_ids": [
+          "detail:Yg:0"
+        ],
+        "start_unit_id": "detail:Yg:0",
+        "end_unit_id": "detail:Yg:0",
+        "start_page": null,
+        "end_page": null,
+        "boundary_status": "确定",
+        "boundary_source": "source_rows",
+        "type_status": "确定"
+      },
+      {
+        "document_id": "sid:5",
+        "source_kind": "mda_medcase",
+        "document_type": "日常病程记录",
+        "source_code": "COURSE_RECORD",
+        "group_kind": "detail",
+        "date_raw": null,
+        "order_index": 5,
+        "detail_ids": [
+          "f"
+        ],
+        "unit_ids": [
+          "detail:Zg:0"
+        ],
+        "start_unit_id": "detail:Zg:0",
+        "end_unit_id": "detail:Zg:0",
+        "start_page": null,
+        "end_page": null,
+        "boundary_status": "确定",
+        "boundary_source": "source_rows",
+        "type_status": "确定"
+      },
+      {
+        "document_id": "sid:6",
+        "source_kind": "mda_medcase",
+        "document_type": "医嘱单（长期）",
+        "source_code": "LONGTERM_ORDER",
+        "group_kind": "category",
+        "date_raw": null,
+        "order_index": 6,
+        "detail_ids": [
+          "d",
+          "g"
+        ],
+        "unit_ids": [
+          "detail:ZA:0",
+          "detail:Zw:0"
+        ],
+        "start_unit_id": "detail:ZA:0",
+        "end_unit_id": "detail:Zw:0",
+        "start_page": null,
+        "end_page": null,
+        "boundary_status": "确定",
+        "boundary_source": "source_rows",
+        "type_status": "确定"
+      },
+      {
+        "document_id": "sid:7",
+        "source_kind": "mda_medcase",
+        "document_type": "未识别",
+        "source_code": "ULTRASOUND_REPORT",
+        "group_kind": "detail",
+        "date_raw": "2026-01-02",
+        "order_index": 7,
+        "detail_ids": [
+          "k"
+        ],
+        "unit_ids": [
+          "detail:aw:0"
+        ],
+        "start_unit_id": "detail:aw:0",
+        "end_unit_id": "detail:aw:0",
+        "start_page": null,
+        "end_page": null,
+        "boundary_status": "确定",
+        "boundary_source": "source_rows",
+        "type_status": "待核对"
+      },
+      {
+        "document_id": "sid:8",
+        "source_kind": "mda_medcase",
+        "document_type": "未识别",
+        "source_code": "ULTRASOUND_REPORT",
+        "group_kind": "detail",
+        "date_raw": "2026-01-01",
+        "order_index": 8,
+        "detail_ids": [
+          "l"
+        ],
+        "unit_ids": [
+          "detail:bA:0"
+        ],
+        "start_unit_id": "detail:bA:0",
+        "end_unit_id": "detail:bA:0",
+        "start_page": null,
+        "end_page": null,
+        "boundary_status": "确定",
+        "boundary_source": "source_rows",
+        "type_status": "待核对"
+      },
+      {
+        "document_id": "sid:9",
+        "source_kind": "mda_medcase",
+        "document_type": "未识别",
+        "source_code": "ULTRASOUND_REPORT",
+        "group_kind": "detail",
+        "date_raw": "2026-01-01",
+        "order_index": 9,
+        "detail_ids": [
+          "m"
+        ],
+        "unit_ids": [
+          "detail:bQ:0"
+        ],
+        "start_unit_id": "detail:bQ:0",
+        "end_unit_id": "detail:bQ:0",
+        "start_page": null,
+        "end_page": null,
+        "boundary_status": "确定",
+        "boundary_source": "source_rows",
+        "type_status": "待核对"
+      },
+      {
+        "document_id": "sid:10",
+        "source_kind": "mda_medcase",
+        "document_type": "未识别",
+        "source_code": "LABORATORY_REPORT",
+        "group_kind": "detail",
+        "date_raw": "2026-01-01",
+        "order_index": 10,
+        "detail_ids": [
+          "e"
+        ],
+        "unit_ids": [],
+        "start_unit_id": null,
+        "end_unit_id": null,
+        "start_page": null,
+        "end_page": null,
+        "boundary_status": "确定",
+        "boundary_source": "source_rows",
+        "type_status": "待核对"
+      },
+      {
+        "document_id": "sid:11",
+        "source_kind": "mda_medcase",
+        "document_type": "未识别",
+        "source_code": "SUMMARY",
+        "group_kind": "detail",
+        "date_raw": null,
+        "order_index": 11,
+        "detail_ids": [
+          "j"
+        ],
+        "unit_ids": [],
+        "start_unit_id": null,
+        "end_unit_id": null,
+        "start_page": null,
+        "end_page": null,
+        "boundary_status": "确定",
+        "boundary_source": "source_rows",
+        "type_status": "待核对"
+      }
+    ],
+    "coverage": {
+      "covered": 11,
+      "uncovered": 0,
+      "overlaps": 0,
+      "monotonic": true,
+      "role_units": 0,
+      "raw_units_accounted": 11,
+      "detail_count": 13,
+      "empty_count": 2
+    },
+    "failed_pages": [],
+    "roles": {}
+  },
+  "v2": {
+    "items": [
+      {
+        "document_id": "sid:0",
+        "source_kind": "mda_medcase",
+        "document_type": "检验报告",
+        "source_code": "LABORATORY_REPORT",
+        "group_kind": "detail",
+        "date_raw": "2026-01-02",
+        "order_index": 0,
+        "detail_ids": [
+          "a"
+        ],
+        "unit_ids": [
+          "detail:YQ:0"
+        ],
+        "start_unit_id": "detail:YQ:0",
+        "end_unit_id": "detail:YQ:0",
+        "start_page": null,
+        "end_page": null,
+        "boundary_status": "确定",
+        "boundary_source": "source_rows",
+        "type_status": "确定"
+      },
+      {
+        "document_id": "sid:1",
+        "source_kind": "mda_medcase",
+        "document_type": "检验报告",
+        "source_code": "LABORATORY_REPORT",
+        "group_kind": "detail",
+        "date_raw": "2026-01-01",
+        "order_index": 1,
+        "detail_ids": [
+          "c"
+        ],
+        "unit_ids": [
+          "detail:Yw:0"
+        ],
+        "start_unit_id": "detail:Yw:0",
+        "end_unit_id": "detail:Yw:0",
+        "start_page": null,
+        "end_page": null,
+        "boundary_status": "确定",
+        "boundary_source": "source_rows",
+        "type_status": "确定"
+      },
+      {
+        "document_id": "sid:2",
+        "source_kind": "mda_medcase",
+        "document_type": "检验报告",
+        "source_code": "LABORATORY_REPORT",
+        "group_kind": "detail",
+        "date_raw": null,
+        "order_index": 2,
+        "detail_ids": [
+          "h"
+        ],
+        "unit_ids": [
+          "detail:aA:0"
+        ],
+        "start_unit_id": "detail:aA:0",
+        "end_unit_id": "detail:aA:0",
+        "start_page": null,
+        "end_page": null,
+        "boundary_status": "确定",
+        "boundary_source": "source_rows",
+        "type_status": "确定"
+      },
+      {
+        "document_id": "sid:3",
+        "source_kind": "mda_medcase",
+        "document_type": "检验报告",
+        "source_code": "LABORATORY_REPORT",
+        "group_kind": "detail",
+        "date_raw": "2026-01-01",
+        "order_index": 3,
+        "detail_ids": [
+          "i"
+        ],
+        "unit_ids": [
+          "detail:aQ:0"
+        ],
+        "start_unit_id": "detail:aQ:0",
+        "end_unit_id": "detail:aQ:0",
+        "start_page": null,
+        "end_page": null,
+        "boundary_status": "确定",
+        "boundary_source": "source_rows",
+        "type_status": "确定"
+      },
+      {
+        "document_id": "sid:4",
+        "source_kind": "mda_medcase",
+        "document_type": "日常病程记录",
+        "source_code": "COURSE_RECORD",
+        "group_kind": "detail",
+        "date_raw": "2026-01-01",
+        "order_index": 4,
+        "detail_ids": [
+          "b"
+        ],
+        "unit_ids": [
+          "detail:Yg:0"
+        ],
+        "start_unit_id": "detail:Yg:0",
+        "end_unit_id": "detail:Yg:0",
+        "start_page": null,
+        "end_page": null,
+        "boundary_status": "确定",
+        "boundary_source": "source_rows",
+        "type_status": "确定"
+      },
+      {
+        "document_id": "sid:5",
+        "source_kind": "mda_medcase",
+        "document_type": "日常病程记录",
+        "source_code": "COURSE_RECORD",
+        "group_kind": "detail",
+        "date_raw": null,
+        "order_index": 5,
+        "detail_ids": [
+          "f"
+        ],
+        "unit_ids": [
+          "detail:Zg:0"
+        ],
+        "start_unit_id": "detail:Zg:0",
+        "end_unit_id": "detail:Zg:0",
+        "start_page": null,
+        "end_page": null,
+        "boundary_status": "确定",
+        "boundary_source": "source_rows",
+        "type_status": "确定"
+      },
+      {
+        "document_id": "sid:6",
+        "source_kind": "mda_medcase",
+        "document_type": "医嘱单（长期）",
+        "source_code": "LONGTERM_ORDER",
+        "group_kind": "category",
+        "date_raw": null,
+        "order_index": 6,
+        "detail_ids": [
+          "d",
+          "g"
+        ],
+        "unit_ids": [
+          "detail:ZA:0",
+          "detail:Zw:0"
+        ],
+        "start_unit_id": "detail:ZA:0",
+        "end_unit_id": "detail:Zw:0",
+        "start_page": null,
+        "end_page": null,
+        "boundary_status": "确定",
+        "boundary_source": "source_rows",
+        "type_status": "确定"
+      },
+      {
+        "document_id": "sid:7",
+        "source_kind": "mda_medcase",
+        "document_type": "超声报告",
+        "source_code": "ULTRASOUND_REPORT",
+        "group_kind": "detail",
+        "date_raw": "2026-01-02",
+        "order_index": 7,
+        "detail_ids": [
+          "k"
+        ],
+        "unit_ids": [
+          "detail:aw:0"
+        ],
+        "start_unit_id": "detail:aw:0",
+        "end_unit_id": "detail:aw:0",
+        "start_page": null,
+        "end_page": null,
+        "boundary_status": "确定",
+        "boundary_source": "source_rows",
+        "type_status": "确定"
+      },
+      {
+        "document_id": "sid:8",
+        "source_kind": "mda_medcase",
+        "document_type": "超声报告",
+        "source_code": "ULTRASOUND_REPORT",
+        "group_kind": "detail",
+        "date_raw": "2026-01-01",
+        "order_index": 8,
+        "detail_ids": [
+          "l"
+        ],
+        "unit_ids": [
+          "detail:bA:0"
+        ],
+        "start_unit_id": "detail:bA:0",
+        "end_unit_id": "detail:bA:0",
+        "start_page": null,
+        "end_page": null,
+        "boundary_status": "确定",
+        "boundary_source": "source_rows",
+        "type_status": "确定"
+      },
+      {
+        "document_id": "sid:9",
+        "source_kind": "mda_medcase",
+        "document_type": "超声报告",
+        "source_code": "ULTRASOUND_REPORT",
+        "group_kind": "detail",
+        "date_raw": "2026-01-01",
+        "order_index": 9,
+        "detail_ids": [
+          "m"
+        ],
+        "unit_ids": [
+          "detail:bQ:0"
+        ],
+        "start_unit_id": "detail:bQ:0",
+        "end_unit_id": "detail:bQ:0",
+        "start_page": null,
+        "end_page": null,
+        "boundary_status": "确定",
+        "boundary_source": "source_rows",
+        "type_status": "确定"
+      },
+      {
+        "document_id": "sid:10",
+        "source_kind": "mda_medcase",
+        "document_type": "检验报告",
+        "source_code": "LABORATORY_REPORT",
+        "group_kind": "detail",
+        "date_raw": "2026-01-01",
+        "order_index": 10,
+        "detail_ids": [
+          "e"
+        ],
+        "unit_ids": [],
+        "start_unit_id": null,
+        "end_unit_id": null,
+        "start_page": null,
+        "end_page": null,
+        "boundary_status": "确定",
+        "boundary_source": "source_rows",
+        "type_status": "确定"
+      },
+      {
+        "document_id": "sid:11",
+        "source_kind": "mda_medcase",
+        "document_type": "病案摘要",
+        "source_code": "SUMMARY",
+        "group_kind": "detail",
+        "date_raw": null,
+        "order_index": 11,
+        "detail_ids": [
+          "j"
+        ],
+        "unit_ids": [],
+        "start_unit_id": null,
+        "end_unit_id": null,
+        "start_page": null,
+        "end_page": null,
+        "boundary_status": "确定",
+        "boundary_source": "source_rows",
+        "type_status": "确定"
+      }
+    ],
+    "coverage": {
+      "covered": 11,
+      "uncovered": 0,
+      "overlaps": 0,
+      "monotonic": true,
+      "role_units": 0,
+      "raw_units_accounted": 11,
+      "detail_count": 13,
+      "empty_count": 2
+    },
+    "failed_pages": [],
+    "roles": {}
+  }
+}
