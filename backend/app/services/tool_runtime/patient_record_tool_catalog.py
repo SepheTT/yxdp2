@@ -16,6 +16,14 @@ from app.services.patient_record_qa_contract import ToolInput, DIMENSIONS
 from app.services.patient_record_medication_tool import MedicationInput
 
 
+class CatalogInput(ToolInput):
+    # Model navigation uses a filter-bound cursor; Chat keeps its integer cursor.
+    cursor: int | str = 0
+    document_type: str | None = None
+    document_types: list[str] = Field(default_factory=list, max_length=100)
+    record_document_ids: list[str] = Field(default_factory=list, max_length=200)
+
+
 class QAInput(BaseModel):
     model_config = ConfigDict(extra='forbid')
     question: str | None = Field(None,min_length=1,max_length=4000)
@@ -85,12 +93,21 @@ def execute_general_tool(conn, run_id, name, params):
     if set(params)-set(definition.parameters['properties']):
         raise ValueError('PATIENT_RECORD_TOOL_ARGUMENT_INVALID')
     args=(MedicationInput(**params) if name=='patient_record_medication_list' else
-          ToolInput(tool=name,binding_revision=1,**params))  # revision is chat transport only.
+          (CatalogInput if name in ('patient_record_search','patient_record_overview') else ToolInput)(
+              tool=name,binding_revision=1,**params))  # revision is chat transport only.
     if isinstance(args, ToolInput) and (args.source_ref or args.continuation):
         context,version,run=contexts.receipt_context(conn,run_id,args.continuation or args.source_ref)
     else:context,version,run=contexts.new_qa_context(conn,run_id)
     call_id=str(uuid.uuid4())
-    if name=='patient_record_medication_list':
+    if name in ('patient_record_list_records','patient_record_medication_list') and not context.get('generation_id'):
+        from app.services.patient_record_output_budget import paginate
+        if name == 'patient_record_list_records' and args.category not in DIMENSIONS:
+            raise HTTPException(422,'PATIENT_RECORD_CATEGORY_REQUIRED')
+        label = '分类清单' if name == 'patient_record_list_records' else '用药清单'
+        result = paginate(name, [], dict(status='classification_unavailable', total=None,
+            citation_eligible=False, generation_id=None,
+            notice=label + '未就绪，请读原文；清单可能不完整，未就绪不代表没有记录。'), args.cursor, args.page_size)
+    elif name=='patient_record_medication_list':
         from app.services.patient_record_medication_tool import bounded_list, material_list
         from app.services.material_blocks.assembly import MATERIAL_FETCH
         result=bounded_list(material_list(context),args,material_sources=MATERIAL_FETCH.get())
@@ -149,20 +166,22 @@ def page_qa(result,args):
 
 
 def _definition(name, label, description, fields, *, required=(), eligible=False):
-    properties=ToolInput.model_json_schema()['properties']
+    properties=CatalogInput.model_json_schema()['properties']
     params={'type':'object','additionalProperties':False,
             'properties':{k:deepcopy(properties[k]) for k in fields},'required':list(required)}
+    if name not in ('patient_record_search','patient_record_overview') and 'cursor' in params['properties']:
+        params['properties']['cursor'] = deepcopy(ToolInput.model_json_schema()['properties']['cursor'])
     if 'category' in params['properties']:
         params['properties']['category']={'type':'string','enum':list(DIMENSIONS)}
     return PatientRecordTool(name,label,description,params,_execute_read,mints_evidence=eligible)
 
 
 _TOOLS = (
-    _definition('patient_record_overview','病历概况','只返回文书目录（类型、标题、页范围、数量）与分类计数。返回有上限、可翻页；PDF按页、院内快照按unit或文书读原文。计数不证明完整。',('cursor','page_size')),
+    _definition('patient_record_overview','病历概况','只返回文书目录（类型、标题、页范围、数量）与分类计数。返回有上限、可翻页；PDF按页、院内快照按unit或文书读原文。计数不证明完整。',('cursor','page_size','document_type')),
     _definition('patient_record_list_records','病历分类','默认精简分类行与 fact_id/页号；fields 选择字段，query 匹配指定字段或默认名称，detail=true 读完整字段。返回有上限、可翻页；PDF按页、院内快照按unit或文书读原文。候选不可引用。',
                 ('category','cursor','page_size','fields','query','detail'),required=('category',)),
-    _definition('patient_record_search','搜索病历','搜索本版病历；返回有上限、可翻页；PDF按页、院内快照按unit或文书读原文。命中只是候选。',
-                ('keywords','cursor','page_size','include_other_text'),required=('keywords',)),
+    _definition('patient_record_search','搜索病历','搜索本版病历；document_types与record_document_ids取交集，未知文书ID报错；返回有上限、可翻页；PDF按页、院内快照按unit或文书读原文。命中只是候选。',
+                ('keywords','cursor','page_size','include_other_text','document_types','record_document_ids'),required=('keywords',)),
     _definition('patient_record_read_original','病历原文','PDF按页、院内快照用unit_id或record_document_id读原文：page_no 读整页，start_unit_id/end_unit_id 读页内连续单元范围；PDF原生文本的 unit_id 定位会向后补齐当前折行句。返回有上限、可翻页；优先使用 continuation，每个 source_ref 仅证明已交付区间。',
                 ('source_ref','page_no','unit_id','record_document_id','representation','continuation','match_context','cursor','page_size','start_unit_id','end_unit_id'),eligible=True),
     PatientRecordTool('patient_record_qa','病历问答','仅回答绑定病历事实问题；返回有上限、可翻页（continuation+cursor 复用已保存结果）；PDF按页、院内快照按unit或文书读原文。保留增强核验、缺口和手写提示。',

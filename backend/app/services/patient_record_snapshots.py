@@ -177,9 +177,10 @@ def import_snapshot(conn, actor_id, source_id, key):
         metadata = {'source':payload.source.model_dump(), 'raw_sha256':raw_hash,
                     'mapping_version':MAPPING_VERSION,'segment_version':SEGMENT_VERSION,
                     'fact_mapping_version':FACT_MAPPING_VERSION,
-                    'processing_mode':'full','directory_types_version':'mda-source-types/v2','imported_at':utc_now_iso(),
+                    'processing_mode':'full','directory_types_version':'mda-source-types/v3','imported_at':utc_now_iso(),
                     'detail_count':len(payload.data)}
-        if latest and latest['source_metadata_json']['raw_sha256'] == raw_hash:
+        if (latest and latest['source_metadata_json']['raw_sha256'] == raw_hash
+                and latest['source_metadata_json'].get('directory_types_version') == metadata['directory_types_version']):
             version_id = latest['version_id']
             execute(conn, """UPDATE patient_record_snapshot_imports SET request_hash=%s,source_identity_json=%s::jsonb,
                 version_id=%s,status='succeeded',completed_at=%s,error_code=NULL WHERE operation_id=%s""",
@@ -277,11 +278,37 @@ LEGACY_SOURCE_TYPES={k:SOURCE_TYPES[k] for k in ('ADMISSION_RECORD','CASE_COVER'
 CATEGORY_SOURCES = {"ADMISSION_RECORD", "LONGTERM_ORDER", "TEMPORARY_ORDER"}
 
 
+def directory_version(version):
+    metadata = version.get('source_metadata_json') or {}
+    if isinstance(metadata, str): metadata = json.loads(metadata)
+    return metadata.get('directory_types_version')
+
+
+def directory_ruleset(version):
+    return 'mda-directory/v3' if directory_version(version) == 'mda-source-types/v3' else DIRECTORY_RULESET
+
+
+def document_group(payload, detail):
+    code = detail['data_source']
+    if code in CATEGORY_SOURCES:
+        return ()
+    if code in ('LABORATORY_REPORT', 'ULTRASOUND_REPORT'):
+        header = payload.raw['data'][detail['source_order']].get('header_content') or None
+        return (detail['visit_date'] or None, header)
+    return (detail['source_order'],)
+
+
+def ordered_details(payload, version):
+    codes = list(dict.fromkeys(d['data_source'] for d in payload.data))
+    if directory_version(version) == 'mda-source-types/v3':
+        return sorted(payload.data, key=lambda d:(codes.index(d['data_source']),
+            tuple((v is None, v if v is not None else '') for v in document_group(payload,d)), d['source_order']))
+    return sorted(payload.data, key=lambda d:(codes.index(d['data_source']), d['source_order']))
+
+
 def build_units(payload, version):
     units=[]
-    codes = list(dict.fromkeys(d["data_source"] for d in payload.data))
-    ordered = sorted(payload.data, key=lambda d: (codes.index(d["data_source"]), d["source_order"]))
-    for detail in ordered:
+    for detail in ordered_details(payload, version):
         safe_id=base64.urlsafe_b64encode(detail['id'].encode()).decode().rstrip('=')
         for index,(start,end,text) in enumerate(segments(detail['data_content'])):
             uid=f'detail:{safe_id}:{index}'
@@ -444,7 +471,7 @@ def presentation_structure(conn, version, run):
     if run['parse_status']!='success' or not paths.get('manifest',{}).get('sha256'):
         return None
     input_hash=digest({'snapshot':version['file_sha256'],'manifest':paths['manifest']['sha256'],
-                       'ruleset':DIRECTORY_RULESET,'mapping':MAPPING_VERSION,'segments':SEGMENT_VERSION})
+                       'ruleset':directory_ruleset(version),'mapping':MAPPING_VERSION,'segments':SEGMENT_VERSION})
     return fetch_one(conn,"""SELECT structure_id,status,artifact_path,result_json::json->'coverage' AS coverage
         FROM patient_record_structures WHERE version_id=%s AND parse_run_id=%s
         AND input_hash=%s AND status='complete'""",
@@ -513,18 +540,23 @@ def build_directory(payload, version, units, structure_id):
     from app.services.patient_record_structure import validate_coverage
     metadata=version.get('source_metadata_json') or {}
     if isinstance(metadata,str):metadata=json.loads(metadata)
-    source_types=SOURCE_TYPES if metadata.get('directory_types_version')=='mda-source-types/v2' else LEGACY_SOURCE_TYPES
+    v3 = metadata.get('directory_types_version') == 'mda-source-types/v3'
+    source_types=SOURCE_TYPES if v3 or metadata.get('directory_types_version')=='mda-source-types/v2' else LEGACY_SOURCE_TYPES
     by_detail = {d['id']:d for d in payload.data}
     unit_ids_by_detail = {}
     for unit in units:
         unit_ids_by_detail.setdefault(unit['source']['locator']['detail_id'], []).append(unit['unit_id'])
     ordered_ids = list(unit_ids_by_detail)
     ordered_ids += [d['id'] for d in payload.data if d['id'] not in unit_ids_by_detail]
-    nodes=[]
+    if v3:
+        ordered_ids = [d['id'] for d in ordered_details(payload,version)]
+    nodes=[]; previous_group=None
     for did in ordered_ids:
         detail=by_detail[did]; code=detail['data_source']
         ids=list(unit_ids_by_detail.get(did, ()))
-        if nodes and code in CATEGORY_SOURCES and nodes[-1]['source_code']==code:
+        group = (code, document_group(payload,detail)) if v3 else None
+        if nodes and ((v3 and group == previous_group) or
+                      (not v3 and code in CATEGORY_SOURCES and nodes[-1]['source_code']==code)):
             node=nodes[-1]; node['unit_ids']+=ids; node['detail_ids'].append(did)
             node['end_unit_id']=node['unit_ids'][-1] if node['unit_ids'] else None
         else:
@@ -537,6 +569,12 @@ def build_directory(payload, version, units, structure_id):
                   'start_page':None,'end_page':None,'boundary_status':'确定','boundary_source':'source_rows',
                   'type_status':'确定' if code in source_types else '待核对'}
             nodes.append(node)
+        previous_group = group
+    if v3:
+        for node in nodes:
+            node['start_unit_id'] = node['unit_ids'][0] if node['unit_ids'] else None
+            node['title'] = node['document_type'] + (' ' + str(node['date_raw']) if node['date_raw'] else '')
+            node['detail_count'] = len(node['detail_ids'])
     coverage=validate_coverage(units,{},nodes,source_kind='mda_medcase')
     actual=[did for n in nodes for did in n['detail_ids']]
     if len(actual)!=len(by_detail) or set(actual)!=set(by_detail):
@@ -585,7 +623,7 @@ def load_snapshot(conn, version):
         k:v for k,v in u['source']['locator'].items() if k not in ('manifest_sha256','record_document_id','json_pointer')}}} for u in units])
     if rebuilt!=artifacts['manifest']: raise ValueError('SNAPSHOT_MANIFEST_CORRUPT')
     input_hash=digest({'snapshot':version['file_sha256'],'manifest':paths['manifest']['sha256'],
-                       'ruleset':DIRECTORY_RULESET,'mapping':MAPPING_VERSION,'segments':SEGMENT_VERSION})
+                       'ruleset':directory_ruleset(version),'mapping':MAPPING_VERSION,'segments':SEGMENT_VERSION})
     return {'version_id':version['version_id'],'parse_run_id':run['parse_run_id'],
             'input_hash':input_hash,'units':units,'manifest':artifacts['manifest'],'payload':payload}
 
@@ -604,7 +642,7 @@ def publish_directory(conn, version, snapshot):
         VALUES(%s,%s,%s,%s,'complete',%s,%s,%s,%s,%s,%s)
         ON CONFLICT(version_id,parse_run_id,input_hash) DO NOTHING""",
         (sid,version['version_id'],version['parse_run_id'],snapshot['input_hash'],
-         encode({'ruleset':DIRECTORY_RULESET,'complete':True}),encode(result),str(path),sha,now,now))
+         encode({'ruleset':directory_ruleset(version),'complete':True}),encode(result),str(path),sha,now,now))
 
 
 def detail_label(detail):
@@ -648,7 +686,7 @@ def snapshot_directory(conn, version, snapshot=None, *, include_display=False):
         if candidate==stored_result and candidate==artifact.get('directory'):
             result=candidate
     expected['directory']=result
-    if artifact!=expected or stored_result!=result or json.loads(row['state_json']).get('ruleset')!=DIRECTORY_RULESET:
+    if artifact!=expected or stored_result!=result or json.loads(row['state_json']).get('ruleset')!=directory_ruleset(version):
         raise ValueError('SNAPSHOT_DIRECTORY_CORRUPT')
     if include_display:
         labels={d['id']:detail_label(d) for d in snapshot['payload'].data}

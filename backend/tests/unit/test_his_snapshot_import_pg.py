@@ -250,3 +250,20 @@ class SnapshotImportTests(SnapshotPGBase):
             conn.execute("UPDATE files SET source_channel='external_facade' WHERE file_id=(SELECT file_id FROM encounter_versions WHERE version_id=%s)",(result['version_id'],))
         self.assertEqual(self.client().get(base).status_code,404)
         self.assertNotIn(result['version_id'],[r['version_id'] for r in self.client().get('/api/v1/patient-records/versions').json()['data']['items']])
+
+    def test_directory_version_upgrade_new_key_creates_version_but_idempotent_retry_stays_original(self):
+        source = self.seed('synthetic document upgrade')
+        key = uuid.uuid4().hex
+        first = self.read(source,key).json()['data']
+        with self.connection() as conn:
+            conn.execute("UPDATE encounter_versions SET source_metadata_json=jsonb_set(source_metadata_json,'{directory_types_version}','\"mda-source-types/v2\"') WHERE version_id=%s", (first['version_id'],))
+        upgraded = self.read(source).json()['data']
+        self.assertNotEqual(upgraded['version_id'], first['version_id'])
+        self.assertEqual(self.read(source,key).json()['data']['version_id'], first['version_id'])
+        self.assertEqual(self.read(source).json()['data']['version_id'], upgraded['version_id'])
+        with self.connection() as conn:
+            rows = conn.execute('SELECT version_id,source_metadata_json FROM encounter_versions WHERE version_id IN (%s,%s)',
+                                (first['version_id'],upgraded['version_id'])).fetchall()
+        markers = {r['version_id']:r['source_metadata_json']['directory_types_version'] for r in rows}
+        self.assertEqual(markers[first['version_id']], 'mda-source-types/v2')
+        self.assertEqual(markers[upgraded['version_id']], 'mda-source-types/v3')

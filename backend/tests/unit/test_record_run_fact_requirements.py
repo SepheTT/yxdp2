@@ -105,20 +105,19 @@ class FactRequirements(unittest.TestCase):
         self.assertEqual(context['structure_id'],'structure')
         write.assert_called_once()
 
-    def test_original_only_plan_is_bound_without_a_published_generation(self):
+    def test_original_only_plan_freezes_an_existing_published_generation(self):
         write=self.bind_stack(snapshot(),generation=dict(generation_id='generation',structure_id='structure'))
         context=contexts.bind_run(None,'run','encounter','version')
-        self.assertIsNone(context['generation_id'])
+        self.assertEqual(context['generation_id'],'generation')
         self.assertEqual(context['structure_id'],'structure')
         write.assert_called_once()
 
-    def test_original_only_plan_withholds_classification_tools(self):
+    def test_original_only_plan_opens_all_read_tools(self):
         from app.services.material_blocks.skill_input import READ_TOOLS, read_tools
-        from app.services.material_blocks.registry import FACT_TOOLS
         def version(block='record.original_pages', contract='skill_loop_v1', ledger='not_applicable'):
             plan=snapshot(block,contract)['_material_plan_snapshot']['plan']
             return {'skill_config_json':{'record_reading_contract':contract,'material_plan':{**plan,'ledger_mode':ledger}}}
-        self.assertEqual(read_tools(version()),READ_TOOLS-FACT_TOOLS)
+        self.assertEqual(read_tools(version()),READ_TOOLS)
         for fact_reader in (version('record.basics'),version(ledger='medication_entries'),version(contract='bound_document_v1'),
                             version('record.future'),{'skill_config_json':{'record_reading_contract':'skill_loop_v1'}}):
             with self.subTest(plan=fact_reader):
@@ -162,3 +161,24 @@ class FactRequirements(unittest.TestCase):
         self.assertTrue(reader.delivery.ranges)
         self.assertTrue(harness.calls)
         self.assertTrue(all(name=='patient_record_read_original' for name,_ in harness.calls))
+
+    def test_original_unreadable_and_missing_parse_keep_facts_not_ready(self):
+        for code in ('PATIENT_RECORD_NOT_READABLE','PATIENT_RECORD_PARSE_NOT_FOUND'):
+            write = self.bind_stack(snapshot())
+            with patch.object(contexts,'authorized_version',side_effect=HTTPException(409,code)):
+                with self.assertRaises(HTTPException) as error:
+                    contexts.bind_run(None,'run','encounter','version')
+            self.assertEqual(error.exception.detail['code'],contexts.FACTS_NOT_READY)
+            write.assert_not_called()
+
+    def test_original_plan_pins_generation_and_does_not_follow_new_publication(self):
+        from tests.unit.test_patient_record_run_context import RunContextTests
+        fixture = RunContextTests()
+        fixture.setUp(); self.addCleanup(fixture.doCleanups)
+        fixture.host['skill_version_snapshot_json'] = json.dumps(snapshot())
+        bound = fixture.bind()
+        self.assertEqual(bound['generation_id'],'g1')
+        with patch.object(contexts.facts,'current_for_run',side_effect=AssertionError('must remain frozen')):
+            qa,_,_ = contexts.new_qa_context(None,'run')
+            current,_,_ = contexts.start_run_context(None,'run',qa['qa_run_id'])
+        self.assertEqual(current['generation_id'],'g1')

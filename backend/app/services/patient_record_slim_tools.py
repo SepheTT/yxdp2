@@ -1,4 +1,5 @@
 """Bounded catalog projections; no changes to Chat or citation validation."""
+import hashlib
 from fastapi import HTTPException
 from app.services import patient_record_tools as old, patient_record_qa_evidence as evidence
 from app.services import patient_record_search as search
@@ -16,12 +17,38 @@ COMPACT_FIELDS = dict(
 NAVIGATION_NOTICE = '仅供导航，不能引用；返回有上限、可翻页；读原文请按页读。翻页保持筛选参数和 page_size。'
 
 
+def navigation_page(args, ctx, items, metadata, filters):
+    from app.services.patient_record_output_budget import encoded
+    fingerprint = hashlib.sha256(encoded([ctx['version_id'], ctx['parse_run_id'],
+        args.tool, args.page_size, filters]).encode()).hexdigest()[:24]
+    cursor = args.cursor
+    if cursor != 0:
+        prefix, separator, offset = str(cursor).partition(':')
+        if prefix != fingerprint or not separator or not offset.isdecimal():
+            raise ValueError('PATIENT_RECORD_CURSOR_INVALID_KEEP_FILTERS_AND_PAGE_SIZE')
+        cursor = int(offset)
+    page = paginate(args.tool, items, metadata, cursor, args.page_size)
+    if page['has_more']:
+        page['next_cursor'] = fingerprint + ':' + str(page['next_cursor'])
+    return page
+
+
 def overview(conn, ctx, version, run, args, call_id):
-    documents = [dict(document_id=d.get('document_id'), type=d.get('document_type'),
-                      title=d.get('title'), start_page=d.get('start_page'), end_page=d.get('end_page'),
-                      count=len(d.get('unit_ids', [])),**({'source_kind':'mda_medcase'} if ctx.get('source_kind')=='mda_medcase' else {})) for d in ctx['directory']['items']]
-    return paginate(args.tool, documents, {**old.metadata(conn, ctx), 'total': len(documents),
-                    'notice': '计数不证明完整。' + NAVIGATION_NOTICE}, args.cursor, args.page_size)
+    counts = {}
+    documents = []
+    for d in ctx['directory']['items']:
+        kind = d.get('document_type')
+        if args.document_type and kind != args.document_type:
+            continue
+        counts[kind] = counts.get(kind, 0) + 1
+        documents.append(dict(document_id=d.get('document_id'), type=kind,
+            title=d.get('title'), start_page=d.get('start_page'), end_page=d.get('end_page'),
+            count=len(d.get('unit_ids', [])),
+            **({k:d[k] for k in ('detail_count',) if k in d}),
+            **({'source_kind':'mda_medcase'} if ctx.get('source_kind')=='mda_medcase' else {})))
+    return navigation_page(args, ctx, documents, {**old.metadata(conn, ctx),
+        'total':len(documents), 'document_type_counts':counts,
+        'notice':'计数不证明完整。' + NAVIGATION_NOTICE}, dict(document_type=args.document_type))
 
 
 def records(conn, ctx, version, run, args, call_id):
@@ -67,21 +94,94 @@ def records(conn, ctx, version, run, args, call_id):
     return paginate(args.tool, items, {**meta, 'total': len(items)}, args.cursor, args.page_size)
 
 
+def snapshot_search(conn, version, keywords, allowed):
+    """Merge real overlapping positions before projecting their unit intersections."""
+    from app.services.patient_record_runtime_source import snapshot_material
+    snap, directory = snapshot_material(conn, version)
+    units = [u for u in snap['units'] if u['unit_id'] in allowed]
+    details = {}
+    for unit in units:
+        details.setdefault(unit['source']['locator']['detail_id'], []).append(unit)
+    identity = snap['units'][0]['source']['locator'] if snap['units'] else {}
+    shared_keys = ('version_id','parse_run_id','snapshot_sha256','manifest_sha256')
+    items = []; match_count = 0
+    for selected in details.values():
+        selected.sort(key=lambda u:u['source']['locator']['detail_start'])
+        text = ''.join(u['full_text'] for u in selected)
+        positions = sorted((m['detail_match_start'], m['detail_match_end'])
+            for word in keywords for m in search.find_snapshot_matches(selected, word))
+        ranges = []
+        for start, end in positions:
+            if ranges and start < ranges[-1]['end']:
+                ranges[-1]['end'] = max(end, ranges[-1]['end'])
+            else:
+                ranges.append(dict(start=start, end=end))
+        groups = {}
+        for interval in ranges:
+            lo, hi = interval['start'], interval['end']
+            locators = []
+            for unit in selected:
+                loc = unit['source']['locator']
+                a, b = max(lo,loc['detail_start']), min(hi,loc['detail_end'])
+                if a >= b:
+                    continue
+                locators.append({k:v for k,v in loc.items() if k not in (*shared_keys,'start','end')}
+                    | dict(start=a-loc['detail_start'], end=b-loc['detail_start']))
+            if not locators:
+                continue
+            key = locators[0]['unit_id']
+            if key not in groups:
+                groups[key] = dict(page_no=None, unit_id=key, representation='full_text',
+                    source_kind='mda_medcase', hit_count=0, ranges=[], locators=[],
+                    snippet=dict(before=text[max(0,lo-35):lo], match=text[lo:hi], after=text[hi:hi+35]))
+            group = groups[key]
+            group['hit_count'] += 1
+            group['ranges'].append(interval)
+            group['locators'].extend(locators)
+            match_count += 1
+        items.extend(groups.values())
+    # Same completeness rule as the shared snapshot scanner.
+    return dict(items=items, match_count=match_count, unsearched_pages=[],
+        completeness=search.completeness([], directory['document_structure'], manifest=snap['manifest']),
+        source_identity={k:identity[k] for k in ('snapshot_sha256','manifest_sha256') if k in identity})
+
+
 def search_records(conn, ctx, version, run, args, call_id):
     if not args.keywords or any(not w.strip() or len(w) > 100 for w in args.keywords):
         raise HTTPException(422, 'PATIENT_RECORD_KEYWORDS_INVALID')
-    documents = {uid: doc for doc in ctx['directory']['items'] for uid in doc['unit_ids']}
-    scanned = old.access.scan_search(conn, version, run, [] if ctx.get('source_kind')=='mda_medcase' else old.processing.page_rows(conn, run['parse_run_id']),
-        list(dict.fromkeys(args.keywords)), include_other_text=args.include_other_text,
-        document_by_unit=documents, physical=True, merge_windows=True)
-    if ctx.get('source_kind')=='mda_medcase':
-        scanned.update(unsearched_pages=[],match_count=len(scanned['items']))
-    items = [{k: m.get(k) for k in ('page_no', 'unit_id', 'representation', 'snippet', 'quality_grade',
-                                   'recognition', 'scan_origin', 'page_handwriting_signal','source_kind','locator','locators')}
-             for m in scanned['items']]
-    return paginate(args.tool, items, dict(status='partial' if scanned['unsearched_pages'] or scanned.get('completeness',{}).get('status') not in (None,'complete') else 'complete',
-        total=len(items), match_count=scanned['match_count'], unsearched_pages=scanned['unsearched_pages'],
-        citation_eligible=False, notice=NAVIGATION_NOTICE), args.cursor, args.page_size)
+    all_documents = ctx['directory']['items']
+    known = {d['document_id'] for d in all_documents}
+    if set(args.record_document_ids) - known:
+        raise HTTPException(422, 'PATIENT_RECORD_DOCUMENT_INVALID')
+    selected = [d for d in all_documents if
+        (not args.document_types or d.get('document_type') in args.document_types) and
+        (not args.record_document_ids or d['document_id'] in args.record_document_ids)]
+    documents = {uid:doc for doc in selected for uid in doc['unit_ids']}
+    limited = bool(args.document_types or args.record_document_ids)
+    scope = dict(kind='documents' if limited else 'whole_record',
+        document_types=sorted(set(args.document_types)), record_document_ids=sorted(set(args.record_document_ids)))
+    words = list(dict.fromkeys(args.keywords))
+    if ctx.get('source_kind') == 'mda_medcase':
+        scanned = snapshot_search(conn, version, words, set(documents))
+        items = scanned['items']
+    else:
+        rows = old.processing.page_rows(conn, run['parse_run_id'])
+        if limited:
+            rows = [row for row in rows if any((doc.get('start_page') or 0) <= row['page_no'] <=
+                (doc.get('end_page') or 0) for doc in selected)]
+        scanned = old.access.scan_search(conn, version, run, rows,
+            words, include_other_text=args.include_other_text, document_by_unit=documents,
+            physical=True, merge_windows=True, allowed_unit_ids=set(documents) if limited else None)
+        items = [{k:m.get(k) for k in ('page_no','unit_id','representation','snippet','quality_grade',
+            'recognition','scan_origin','page_handwriting_signal')} for m in scanned['items']]
+    unfinished = bool(scanned['unsearched_pages']) or scanned.get('completeness',{}).get('status') not in (None,'complete')
+    return navigation_page(args, ctx, items, dict(
+        status='partial' if unfinished else 'complete', total=len(items),
+        match_count=scanned['match_count'], unsearched_pages=scanned['unsearched_pages'], search_scope=scope,
+        **({'source_identity':scanned['source_identity']} if 'source_identity' in scanned else {}),
+        citation_eligible=False, notice=(('限定范围内' if limited else '整份病历范围') +
+            ('检索尚未完成。' if unfinished else '完成检索。')) + NAVIGATION_NOTICE),
+        dict(**scope, keywords=words, include_other_text=args.include_other_text))
 
 
 # Stated once per read_original response instead of on every unit.

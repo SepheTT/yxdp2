@@ -241,7 +241,11 @@ class Preparation:
                 if fragments: raise ValueError('MATERIAL_FRAGMENT_INCOMPLETE')
                 break
             next_cursor = payload.get('next_cursor')
-            if type(next_cursor) is not int or next_cursor <= cursor: raise ValueError('MATERIAL_CURSOR_INVALID')
+            if name == 'patient_record_overview':
+                if not isinstance(next_cursor, (int,str)) or next_cursor == cursor:
+                    raise ValueError('MATERIAL_CURSOR_INVALID')
+            elif type(next_cursor) is not int or next_cursor <= cursor:
+                raise ValueError('MATERIAL_CURSOR_INVALID')
             cursor = next_cursor
 
     def original(self, location, max_packages=2):
