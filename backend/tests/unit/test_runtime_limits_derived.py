@@ -20,7 +20,7 @@ class RuntimeLimitsTests(unittest.TestCase):
                 frozen=derive_budget(dict(S=100000,O=16384,capacity_source='fixture'),
                     route='record',checks=[],objects=n,concurrency=q)
                 self.assertLessEqual(frozen['T'],432600)
-                self.assertLessEqual(frozen['C'],12000000)
+                self.assertLessEqual(frozen['C'],300*derive_budget(dict(S=100000,O=16384,capacity_source='fixture'),route='record',checks=[])['C'])
                 self.assertGreaterEqual(frozen['T'],1500)
                 self.assertEqual(frozen['object_count'],n)
 
@@ -145,7 +145,7 @@ class RuntimeLimitsTests(unittest.TestCase):
         self.assertGreater(four['C'],one['C'])
         many = derive_budget(cap,route='record',checks=checks*100,objects=60)
         self.assertEqual(many['item_seconds'],7200)
-        self.assertEqual(many['C'],12000000)
+        self.assertEqual(many['C'],60*derive_budget(cap,route='record',checks=checks*100)['C'])
         bigger_model = derive_budget({**cap,'S':180000},route='record',checks=checks)
         self.assertEqual(bigger_model['C'],one['C'])
 
@@ -239,7 +239,10 @@ class RuntimeLimitsTests(unittest.TestCase):
         from app.services.runtime_limits import workflow_cumulative,parent_seconds
         skill=dict(id='judge',type='skill')
         graph=dict(nodes=[dict(id='iterate',type='iteration',config=dict(max_items=50,body=dict(nodes=[skill])))])
-        self.assertEqual(workflow_cumulative(graph,dict(judge=dict(C=360000))),12000000)
+        self.assertEqual(workflow_cumulative(graph,dict(judge=dict(C=360000))),50*360000)
+        # A 300-record batch pool covers every record's own cap; later records are not starved.
+        big=dict(nodes=[dict(id='iterate',type='iteration',config=dict(max_items=300,body=dict(nodes=[skill])))])
+        self.assertEqual(workflow_cumulative(big,dict(judge=dict(C=1080000))),300*1080000)
         self.assertEqual(parent_seconds(900,{}),900)
         self.assertEqual(parent_seconds(900,dict(_runtime_limits=dict(parent_deadline_at='2000-01-01T00:00:00+00:00'))),0)
 
@@ -334,6 +337,26 @@ class CapacityMigrationTests(unittest.TestCase):
 
 
 class SharedInputPoolTests(unittest.TestCase):
+    def test_record_batch_pool_is_the_sum_of_its_children_caps(self):
+        # 11-01 100-record acceptance: a 12M ceiling ran dry at record 56 and the
+        # remaining records stopped at their first model call.
+        import uuid, json
+        from app.core.database import get_conn
+        from app.services.runtime_limits import children_cumulative
+        identity='limits-children-'+uuid.uuid4().hex
+        caps=[360000,1080000,None]
+        with get_conn() as conn:
+            conn.execute("INSERT INTO skills(skill_id,skill_name,skill_code,skill_category,applicable_review_type,status,created_at,updated_at) VALUES(%s,'offline',%s,'general','general','draft','test','test')",(identity,identity))
+            conn.execute("INSERT INTO general_runs(run_id,skill_id,input_text,status,created_at) VALUES(%s,%s,'','running','test')",(identity,identity))
+            for i,cap in enumerate(caps):
+                snapshot=json.dumps({'_runtime_limits':{'C':cap}} if cap else {})
+                conn.execute("INSERT INTO general_runs(run_id,skill_id,input_text,status,created_at,parent_run_id,skill_version_snapshot_json) VALUES(%s,%s,'','queued','test',%s,%s)",(f'{identity}-{i}',identity,identity,snapshot))
+            try:
+                self.assertEqual(children_cumulative(conn,identity),360000+1080000+360000)
+                self.assertEqual(children_cumulative(conn,identity+'-none'),0)
+            finally:
+                conn.rollback()
+
     def test_concurrent_children_share_atomic_cumulative_limit_and_usage(self):
         import uuid
         from concurrent.futures import ThreadPoolExecutor

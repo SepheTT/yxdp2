@@ -113,6 +113,15 @@ def freeze_pool(conn, run_id, frozen):
         (dumps_json(dict(limits=frozen, estimated=0, actual=0, attempts=0, actual_attempts=0)), run_id))
 
 
+def children_cumulative(conn, parent_run_id):
+    """Sum of the cumulative caps each child run froze for itself (360k when absent)."""
+    from app.core.database import fetch_one
+    row = fetch_one(conn, '''SELECT COALESCE(sum(COALESCE((skill_version_snapshot_json::jsonb
+        #>> '{_runtime_limits,C}')::bigint, 360000)), 0) AS c FROM general_runs WHERE parent_run_id=%s''',
+        (parent_run_id,))
+    return int(row['c'])
+
+
 def reserve_pool(target, payload, tokens=None):
     """Atomic admission prevents N children from independently spending C.
 
@@ -190,15 +199,18 @@ def derive_budget(capacity, *, route, checks, objects=1, concurrency=1):
     # Historical one-object cumulative baseline is 360k. Work increments use
     # measured route p95 prompt sizes, never S times a round count.
     prompt_p95 = dict(general=57304, user_table=57304, record=44436, ppi_table=17959)[route]
-    cumulative = min(12000000, max(360000,
-        max(1, objects) * math.ceil(work * calls * prompt_p95 * 1.25 + 60000)))
+    # No token ceiling: each object's share (apply_budget) stays the same however many
+    # objects there are, so the objects after a heavy one are never starved. The
+    # platform's batch size limit bounds the total.
+    from app.schemas.skill_runs import BATCH_OBJECT_MAX
+    cumulative = max(360000, max(1, min(objects, BATCH_OBJECT_MAX)) * math.ceil(work * calls * prompt_p95 * 1.25 + 60000))
     waves = (max(1, objects) + concurrency - 1) // concurrency
     return dict(schema_version='runtime-limits/v1', **capacity, route=route,
         checks=deepcopy(checks), check_count=count, object_count=objects, concurrency=concurrency,
         item_seconds=item_seconds, T=min(432600, waves * item_seconds + 600), C=cumulative,
         p95_seconds=p95, calls_per_check=calls,
         calibration='audit per-HTTP-call p95; calls_per_check is a conservative reservation, not a measured per-check distribution',
-        formula='item=clamp(120+max(1,checks)*calls*p95*1.25,route_floor,7200); T=min(432600,ceil(max(1,objects)/concurrency)*item+600); C=clamp(max(1,objects)*ceil(max(1,checks)*calls*prompt_p95*1.25+60000),360000,12000000)')
+        formula='item=clamp(120+max(1,checks)*calls*p95*1.25,route_floor,7200); T=min(432600,ceil(max(1,objects)/concurrency)*item+600); C=max(360000,clamp(objects,1,300)*ceil(max(1,checks)*calls*prompt_p95*1.25+60000))')
 
 
 def freeze_version(conn, version, *, record=False):
@@ -452,7 +464,8 @@ def workflow_seconds(graph, skills, ceilings):
 
 
 def workflow_cumulative(graph, skills):
-    # Unlike wall-clock critical paths, parallel work still adds to cost.
+    # Unlike wall-clock critical paths, parallel work still adds to cost. The shared
+    # pool is the sum of its items' own caps: a ceiling here would starve later items.
     total=0
     for node in graph['nodes']:
         cfg=node.get('config') or {}
@@ -465,7 +478,7 @@ def workflow_cumulative(graph, skills):
         else:
             cost=0
         total+=cost*(node.get('error_policy') or {}).get('max_attempts',1)
-    return min(12000000,total)
+    return total
 
 
 def table_completion(projection, marker):

@@ -1445,9 +1445,12 @@ def execute_general_workflow_v2(
             execute(conn,'UPDATE general_runs SET options_json=%s WHERE run_id=%s',(dumps_json(live_options),parent_run_id))
             conn.commit()
     if loads_json((limits_parent or {}).get('skill_version_snapshot_json'), {}).get('_runtime_limits_enabled') and not ((user_table_active or document_active)):
-        from app.services.runtime_limits import freeze_pool
+        from app.services.runtime_limits import freeze_pool, children_cumulative
+        # A fixed record batch already froze one child per record: its pool is
+        # their own caps added up, so a heavy record never starves the later ones.
+        pool_c = max(workflow_limits['C'], children_cumulative(conn, parent_run_id)) if batch_marker else workflow_limits['C']
         freeze_pool(conn,parent_run_id,dict(schema_version='runtime-limits/v1',
-            **workflow_limits['model_capacity'],T=workflow_limits['T'],C=workflow_limits['C']))
+            **workflow_limits['model_capacity'],T=workflow_limits['T'],C=pool_c))
         conn.commit()
     if user_table_active:
         ctx.llm_invoke_factory = lambda item_ctx: _make_llm_invoke(chat_target,parent_run_id,user_table_ctx=item_ctx)
