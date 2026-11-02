@@ -119,3 +119,9 @@ docs/yibao/*.db-*
 # Real patient record fixtures live outside the repo (PRP_REAL_FIXTURES_DIR)
 backend/tests/fixtures/patient_record*/
 backend/tests/fixtures/patient_identity/
+storage/dev-processes/*
+agent-runtime/*
+agent-runtime/dist/*
+storage/dev-local/*
+agent-runtime/dist/*
+storage/*

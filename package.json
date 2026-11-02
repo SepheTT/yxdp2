@@ -1,0 +1,11 @@
+{
+  "name": "yxdp2-eryuan",
+  "private": true,
+  "scripts": {
+    "dev": "bash scripts/dev/start-apps.sh",
+    "dev:backend": "bash scripts/dev/start-backend.sh",
+    "dev:frontend": "npm --prefix frontend run dev",
+    "status": "bash scripts/dev/status-local-stack.sh",
+    "stop": "bash scripts/dev/stop-local-stack.sh"
+  }
+}

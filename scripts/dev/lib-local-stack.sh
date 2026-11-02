@@ -575,9 +575,21 @@ agent_runtime_enabled() {
 }
 
 resolve_agent_runtime_toolchain() {
-  local candidate node_binary npm_cli node_version npm_version
+  local candidate node_binary npm_cli node_version npm_version toolchain_dir
   local -a candidates=()
-  [[ -z "${AGENT_RUNTIME_TOOLCHAIN_DIR:-}" ]] || candidates+=("$AGENT_RUNTIME_TOOLCHAIN_DIR")
+  toolchain_dir="${AGENT_RUNTIME_TOOLCHAIN_DIR:-}"
+  if [[ -z "$toolchain_dir" ]]; then
+    toolchain_dir="$(
+      cd "$ROOT_DIR"
+      set +u
+      set -a
+      [[ -f .env ]] && source .env
+      [[ -f backend/.env ]] && source backend/.env
+      set +a
+      printf '%s' "${AGENT_RUNTIME_TOOLCHAIN_DIR:-}"
+    )"
+  fi
+  [[ -z "$toolchain_dir" ]] || candidates+=("$toolchain_dir")
   candidates+=("$ROOT_DIR/third_party/node/22.19.0-npm-10.9.3")
   if [[ -n "${HOME:-}" ]]; then
     for candidate in "$HOME"/.npm/_npx/*; do
