@@ -322,56 +322,6 @@ def _sync_skill_md_file_ids_from_existing_paths(conn: Any) -> int:
     return len(updates)
 
 
-def _backfill_general_entry_shell_policies(conn: Any) -> int:
-    rows = conn.execute(text("""
-        SELECT
-            sv.skill_version_id,
-            sv.entry_shell_policy,
-            sv.launch_contract_json,
-            s.skill_scope,
-            s.execution_profile
-        FROM skill_versions sv
-        JOIN skills s ON s.skill_id = sv.skill_id
-        WHERE COALESCE(sv.entry_shell_policy, 'auto') = 'auto'
-    """)).mappings().all()
-
-    updates: list[dict[str, str]] = []
-    for row in rows:
-        skill_scope = str(row.get("skill_scope") or "").strip().lower()
-        execution_profile = str(row.get("execution_profile") or "").strip().lower()
-        if not skill_scope:
-            skill_scope = "general" if execution_profile == "general_flexible" else "case"
-        if skill_scope != "general":
-            continue
-
-        launch_mode = ""
-        raw_contract = row.get("launch_contract_json")
-        if raw_contract:
-            try:
-                launch_mode = str((json.loads(raw_contract) or {}).get("mode") or "").strip().lower()
-            except Exception:
-                launch_mode = ""
-        if launch_mode not in {"workspace", "chat"}:
-            continue
-
-        updates.append(
-            {
-                "skill_version_id": str(row.get("skill_version_id") or ""),
-                "entry_shell_policy": "chat",
-            }
-        )
-
-    if updates:
-        conn.execute(
-            text(
-                "UPDATE skill_versions "
-                "SET entry_shell_policy = :entry_shell_policy "
-                "WHERE skill_version_id = :skill_version_id"
-            ),
-            updates,
-        )
-    return len(updates)
-
 # ─── Table Definitions ───────────────────────────────────────────────
 
 files = Table(
@@ -8297,10 +8247,6 @@ def init_pg_tables() -> None:
             FROM skill_runs_view
             WHERE run_purpose = 'production_review'
         """))
-
-        updated_shell_policies = _backfill_general_entry_shell_policies(conn)
-        if updated_shell_policies:
-            logger.info("backfilled %s general skill version entry shell policies", updated_shell_policies)
 
         from app.retrieval.pg_fts import ensure_pg_schema
         ensure_pg_schema(conn=conn)
