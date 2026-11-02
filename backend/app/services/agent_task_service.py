@@ -1,0 +1,214 @@
+"""In-process entry: one hospital case (院内病案号) → one skill background run.
+
+Resolves ``hospital_case_id`` via ``encounter_identifiers.medical_record_no``,
+picks the default readable version, then launches through the existing
+``create_general_task`` / encounter-binding path. Does not touch the Chat
+adapter or pi_v1 Default Agent ingress.
+"""
+
+from __future__ import annotations
+
+import logging
+from typing import Any
+
+from fastapi import HTTPException
+
+from app.core.database import fetch_all, fetch_one, get_conn
+from app.services.general_task_service import create_general_task, get_general_task
+from app.services.patient_record_identity import normalize as normalize_identifier
+from app.services.patient_record_run_context import load_user
+from app.services.patient_record_skill_input import schema_fields
+from app.services import patient_record_access as access
+from app.services import patient_record_versions as versions
+from app.services.skill_runtime_policy import resolve_runtime_policy
+
+logger = logging.getLogger(__name__)
+
+_RUNNING = frozenset({"queued", "running"})
+_TERMINAL = frozenset({"success", "failed", "cancelled"})
+
+
+def submit_agent_task(
+    *,
+    user_id: str,
+    skill_id: str,
+    hospital_case_id: str,
+    user_role: str = "member",
+    skill_version_id: str | None = None,
+    content: str | None = None,
+) -> dict[str, str]:
+    """Launch one skill run for one 院内病案号.
+
+    Returns ``{run_id, encounter_id, version_id, hospital_case_id}`` immediately
+    (run is queued for workers). ``content`` is optional extra ``input_text``.
+    """
+
+    skill_id = str(skill_id or "").strip()
+    if not skill_id:
+        raise ValueError("agent_task_skill_id_required")
+    hospital_case_id = str(hospital_case_id or "").strip()
+    if not hospital_case_id:
+        raise ValueError("agent_task_hospital_case_required")
+
+    is_admin = str(user_role or "").strip().lower() == "admin"
+    with get_conn() as conn:
+        try:
+            user = load_user(conn, user_id)
+        except HTTPException as exc:
+            raise ValueError("agent_task_user_unavailable") from exc
+
+        resolved = _resolve_hospital_case(conn, hospital_case_id=hospital_case_id, user=user)
+        version = _load_runnable_version(
+            conn,
+            skill_id=skill_id,
+            skill_version_id=skill_version_id,
+            user_id=user_id,
+            is_admin=is_admin,
+        )
+        encounter_key = _encounter_field_key(version)
+        payload: dict[str, Any] = {
+            "skill_id": skill_id,
+            "general_input": {
+                encounter_key: {
+                    "encounter_id": resolved["encounter_id"],
+                    "version_id": resolved["version_id"],
+                }
+            },
+        }
+        if content and str(content).strip():
+            payload["input_text"] = str(content).strip()
+
+        try:
+            created = create_general_task(
+                conn,
+                payload,
+                user_id=user_id,
+                is_admin=is_admin,
+                skill_version_id=str(version["skill_version_id"]),
+            )
+        except HTTPException as exc:
+            raise ValueError(str(exc.detail or "agent_task_launch_failed")) from exc
+        except ValueError:
+            raise
+
+    return {
+        "run_id": str(created["run_id"]),
+        "encounter_id": resolved["encounter_id"],
+        "version_id": resolved["version_id"],
+        "hospital_case_id": resolved["hospital_case_id"],
+    }
+
+
+def get_agent_task_result(*, run_id: str) -> dict[str, Any]:
+    """Return ``status`` running/success/failed/cancelled plus output when done."""
+
+    run_id = str(run_id or "").strip()
+    if not run_id:
+        raise ValueError("agent_task_run_id_required")
+    with get_conn() as conn:
+        task = get_general_task(conn, run_id)
+        if task is None:
+            raise ValueError("agent_task_not_found")
+        status = str(task.get("status") or "")
+        if status in _RUNNING:
+            mapped = "running"
+        elif status in _TERMINAL:
+            mapped = status
+        else:
+            mapped = "failed"
+        return {
+            "status": mapped,
+            "run_id": run_id,
+            "final_text": (str(task.get("output") or "").strip() or None) if mapped != "running" else None,
+            "output_object": task.get("output_object") if mapped != "running" else None,
+            "error_code": task.get("error") if mapped in {"failed", "cancelled"} else None,
+            "skill_id": task.get("skill_id"),
+        }
+
+
+def _resolve_hospital_case(conn, *, hospital_case_id: str, user) -> dict[str, str]:
+    """Map 院内病案号 → one readable encounter/version, or fail closed."""
+
+    normalized = normalize_identifier("medical_record_no", hospital_case_id)
+    rows = fetch_all(
+        conn,
+        """SELECT DISTINCT encounter_id FROM encounter_identifiers
+            WHERE identifier_type='medical_record_no' AND normalized_value=%s""",
+        (normalized,),
+    )
+    roots: list[str] = []
+    seen: set[str] = set()
+    for row in rows:
+        try:
+            root = versions.resolve(conn, str(row["encounter_id"]))
+        except ValueError:
+            continue
+        if root in seen:
+            continue
+        try:
+            access.encounter(conn, root, user)
+        except HTTPException:
+            continue
+        seen.add(root)
+        roots.append(root)
+
+    if not roots:
+        raise ValueError("agent_task_hospital_case_not_found")
+    if len(roots) > 1:
+        # Same 病案号 across multiple admissions — caller must disambiguate.
+        raise ValueError("agent_task_hospital_case_ambiguous")
+
+    encounter_id = roots[0]
+    encounter = access.encounter(conn, encounter_id, user)
+    selected = versions.selection(
+        versions.versions(conn, encounter_id, encounter["uploaded_by"])
+    )
+    version_id = selected.get("default_readable_version_id")
+    if not version_id:
+        raise ValueError("agent_task_hospital_case_not_readable")
+    return {
+        "encounter_id": encounter_id,
+        "version_id": str(version_id),
+        "hospital_case_id": normalized,
+    }
+
+
+def _load_runnable_version(
+    conn,
+    *,
+    skill_id: str,
+    skill_version_id: str | None,
+    user_id: str,
+    is_admin: bool,
+) -> dict[str, Any]:
+    pinned = str(skill_version_id or "").strip() or None
+    decision = resolve_runtime_policy(
+        conn,
+        skill_id,
+        user_id=user_id,
+        is_admin=is_admin,
+        purpose="production_review",
+        explicit_version_id=pinned,
+        require_published_version=True,
+    )
+    version_id = str(decision.get("version_id") or "").strip()
+    if not decision.get("can_run") or not version_id:
+        raise ValueError(str(decision.get("reason") or "agent_task_skill_not_runnable"))
+    if pinned and version_id != pinned:
+        raise ValueError("agent_task_skill_version_mismatch")
+    row = fetch_one(
+        conn,
+        """SELECT * FROM skill_versions
+            WHERE skill_id=%s AND skill_version_id=%s""",
+        (skill_id, version_id),
+    )
+    if row is None:
+        raise ValueError("agent_task_skill_not_runnable")
+    return row
+
+
+def _encounter_field_key(version: dict[str, Any]) -> str:
+    keys = [str(f["key"]) for f in schema_fields(version) if f.get("type") == "encounter"]
+    if len(keys) != 1:
+        raise ValueError("agent_task_skill_not_encounter")
+    return keys[0]

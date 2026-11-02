@@ -1,0 +1,219 @@
+"""Unit tests / usage pattern for hospital-case → skill background tasks.
+
+调用写法（进程内，不经 HTTP）::
+
+    from app.services.agent_task_service import get_agent_task_result, submit_agent_task
+
+    task = submit_agent_task(
+        user_id="admin",
+        skill_id="your_encounter_skill_id",
+        hospital_case_id="124010052",  # 院内病案号
+        # skill_version_id="...",      # 可选：钉死已发布版本
+        # content="关注抗凝相关问题",   # 可选：额外 input_text
+    )
+    # task == {
+    #   "run_id": "...",
+    #   "encounter_id": "...",
+    #   "version_id": "...",
+    #   "hospital_case_id": "124010052",
+    # }
+
+    while True:
+        result = get_agent_task_result(run_id=task["run_id"])
+        if result["status"] in {"success", "failed", "cancelled"}:
+            break
+    # result["final_text"] / result["output_object"] / result["error_code"]
+"""
+
+from __future__ import annotations
+
+import unittest
+from unittest.mock import MagicMock, patch
+
+from app.services.agent_task_service import get_agent_task_result, submit_agent_task
+
+
+def _conn_context() -> tuple[MagicMock, MagicMock]:
+    conn = MagicMock()
+    context = MagicMock()
+    context.__enter__.return_value = conn
+    context.__exit__.return_value = False
+    return conn, context
+
+
+class AgentTaskServiceTests(unittest.TestCase):
+    def test_submit_requires_skill_and_hospital_case(self) -> None:
+        with self.assertRaisesRegex(ValueError, "agent_task_skill_id_required"):
+            submit_agent_task(user_id="admin", skill_id=" ", hospital_case_id="124010052")
+        with self.assertRaisesRegex(ValueError, "agent_task_hospital_case_required"):
+            submit_agent_task(user_id="admin", skill_id="skill-1", hospital_case_id="  ")
+
+    def test_submit_launches_general_task_for_resolved_case(self) -> None:
+        conn, context = _conn_context()
+        user = MagicMock()
+        version = {
+            "skill_version_id": "ver-1",
+            "input_schema": {"fields": [{"key": "record", "type": "encounter", "required": True}]},
+        }
+        with patch(
+            "app.services.agent_task_service.get_conn",
+            return_value=context,
+        ), patch(
+            "app.services.agent_task_service.load_user",
+            return_value=user,
+        ), patch(
+            "app.services.agent_task_service._resolve_hospital_case",
+            return_value={
+                "encounter_id": "enc-1",
+                "version_id": "evr-1",
+                "hospital_case_id": "124010052",
+            },
+        ) as resolve, patch(
+            "app.services.agent_task_service._load_runnable_version",
+            return_value=version,
+        ), patch(
+            "app.services.agent_task_service.create_general_task",
+            return_value={"run_id": "run-1", "status": "queued"},
+        ) as create:
+            task = submit_agent_task(
+                user_id="admin",
+                skill_id="skill-1",
+                hospital_case_id="124010052",
+                content="关注抗凝",
+            )
+
+        self.assertEqual(
+            task,
+            {
+                "run_id": "run-1",
+                "encounter_id": "enc-1",
+                "version_id": "evr-1",
+                "hospital_case_id": "124010052",
+            },
+        )
+        resolve.assert_called_once()
+        create.assert_called_once()
+        payload = create.call_args.args[1]
+        self.assertEqual(payload["skill_id"], "skill-1")
+        self.assertEqual(
+            payload["general_input"]["record"],
+            {"encounter_id": "enc-1", "version_id": "evr-1"},
+        )
+        self.assertEqual(payload["input_text"], "关注抗凝")
+        self.assertEqual(create.call_args.kwargs["skill_version_id"], "ver-1")
+        self.assertEqual(create.call_args.kwargs["user_id"], "admin")
+
+    def test_submit_rejects_non_encounter_skill(self) -> None:
+        _, context = _conn_context()
+        with patch(
+            "app.services.agent_task_service.get_conn",
+            return_value=context,
+        ), patch(
+            "app.services.agent_task_service.load_user",
+            return_value=MagicMock(),
+        ), patch(
+            "app.services.agent_task_service._resolve_hospital_case",
+            return_value={
+                "encounter_id": "enc-1",
+                "version_id": "evr-1",
+                "hospital_case_id": "124010052",
+            },
+        ), patch(
+            "app.services.agent_task_service._load_runnable_version",
+            return_value={"skill_version_id": "ver-1", "input_schema": {"fields": []}},
+        ):
+            with self.assertRaisesRegex(ValueError, "agent_task_skill_not_encounter"):
+                submit_agent_task(
+                    user_id="admin",
+                    skill_id="skill-1",
+                    hospital_case_id="124010052",
+                )
+
+    def test_resolve_hospital_case_not_found(self) -> None:
+        from app.services.agent_task_service import _resolve_hospital_case
+
+        conn = MagicMock()
+        with patch(
+            "app.services.agent_task_service.fetch_all",
+            return_value=[],
+        ), patch(
+            "app.services.agent_task_service.normalize_identifier",
+            return_value="124010052",
+        ):
+            with self.assertRaisesRegex(ValueError, "agent_task_hospital_case_not_found"):
+                _resolve_hospital_case(
+                    conn,
+                    hospital_case_id="124010052",
+                    user=MagicMock(),
+                )
+
+    def test_resolve_hospital_case_ambiguous(self) -> None:
+        from app.services.agent_task_service import _resolve_hospital_case
+
+        conn = MagicMock()
+        with patch(
+            "app.services.agent_task_service.fetch_all",
+            return_value=[{"encounter_id": "a"}, {"encounter_id": "b"}],
+        ), patch(
+            "app.services.agent_task_service.normalize_identifier",
+            return_value="124010052",
+        ), patch(
+            "app.services.agent_task_service.versions.resolve",
+            side_effect=lambda _c, eid: eid,
+        ), patch(
+            "app.services.agent_task_service.access.encounter",
+            side_effect=lambda _c, eid, _u: {"encounter_id": eid},
+        ):
+            with self.assertRaisesRegex(ValueError, "agent_task_hospital_case_ambiguous"):
+                _resolve_hospital_case(
+                    conn,
+                    hospital_case_id="124010052",
+                    user=MagicMock(),
+                )
+
+    def test_get_result_running_and_success(self) -> None:
+        _, context = _conn_context()
+        with patch(
+            "app.services.agent_task_service.get_conn",
+            return_value=context,
+        ), patch(
+            "app.services.agent_task_service.get_general_task",
+            return_value={"status": "queued", "skill_id": "skill-1", "output": None},
+        ):
+            running = get_agent_task_result(run_id="run-1")
+        self.assertEqual(running["status"], "running")
+        self.assertIsNone(running["final_text"])
+
+        with patch(
+            "app.services.agent_task_service.get_conn",
+            return_value=context,
+        ), patch(
+            "app.services.agent_task_service.get_general_task",
+            return_value={
+                "status": "success",
+                "skill_id": "skill-1",
+                "output": "未见抗凝相关问题。",
+                "output_object": {"issues": []},
+                "error": None,
+            },
+        ):
+            done = get_agent_task_result(run_id="run-1")
+        self.assertEqual(done["status"], "success")
+        self.assertEqual(done["final_text"], "未见抗凝相关问题。")
+        self.assertEqual(done["output_object"], {"issues": []})
+
+    def test_get_result_not_found(self) -> None:
+        _, context = _conn_context()
+        with patch(
+            "app.services.agent_task_service.get_conn",
+            return_value=context,
+        ), patch(
+            "app.services.agent_task_service.get_general_task",
+            return_value=None,
+        ):
+            with self.assertRaisesRegex(ValueError, "agent_task_not_found"):
+                get_agent_task_result(run_id="missing")
+
+
+if __name__ == "__main__":
+    unittest.main()
