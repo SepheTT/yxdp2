@@ -147,6 +147,35 @@ class AgentTaskServiceTests(unittest.TestCase):
                     user=MagicMock(),
                 )
 
+    def test_resolve_hospital_case_not_visible_keeps_permission_distinct(self) -> None:
+        from fastapi import HTTPException
+
+        from app.services.agent_task_service import _resolve_hospital_case
+
+        conn = MagicMock()
+        with patch(
+            "app.services.agent_task_service.fetch_all",
+            return_value=[{"encounter_id": "enc-exists"}],
+        ), patch(
+            "app.services.agent_task_service.fetch_one",
+            return_value={"one": 1},
+        ), patch(
+            "app.services.agent_task_service.normalize_identifier",
+            return_value="045742601",
+        ), patch(
+            "app.services.agent_task_service.versions.resolve",
+            side_effect=lambda _c, eid: eid,
+        ), patch(
+            "app.services.agent_task_service.access.encounter",
+            side_effect=HTTPException(404, "PATIENT_RECORD_ENCOUNTER_NOT_FOUND"),
+        ):
+            with self.assertRaisesRegex(ValueError, "agent_task_hospital_case_not_visible"):
+                _resolve_hospital_case(
+                    conn,
+                    hospital_case_id="045742601",
+                    user=MagicMock(),
+                )
+
     def test_resolve_hospital_case_ambiguous(self) -> None:
         from app.services.agent_task_service import _resolve_hospital_case
 

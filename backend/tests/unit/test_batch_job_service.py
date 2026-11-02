@@ -85,8 +85,16 @@ class SchedulerTests(unittest.TestCase):
     job = {"id": "j1", "group_name": "组", "created_by": "u1"}
 
     def test_submit_errors_explain_missing_import(self):
-        self.assertIn("病历未导入", worker.submit_error("agent_task_hospital_case_not_found"))
+        missing = worker.submit_error("agent_task_hospital_case_not_found", "0476828-1")
+        self.assertIn("病历未导入", missing)
+        self.assertIn("0476828-1", missing)
         self.assertIn("unknown_code", worker.submit_error("unknown_code"))
+
+    def test_submit_error_distinguishes_hidden_record_from_missing_import(self):
+        hidden = worker.submit_error("agent_task_hospital_case_not_visible", "045742601")
+        self.assertIn("当前账号看不到", hidden)
+        self.assertIn("045742601", hidden)
+        self.assertNotIn("未导入", hidden)
 
     def test_patient_with_fewer_than_two_reports_skips_summary(self):
         with patch.object(worker, "fetch_all", side_effect=[[], [{"id": "run1", "label": "a", "content": "x" * 40}]]), \

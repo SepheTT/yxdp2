@@ -138,6 +138,7 @@ def _resolve_hospital_case(conn, *, hospital_case_id: str, user) -> dict[str, st
     )
     roots: list[str] = []
     seen: set[str] = set()
+    hidden = 0
     for row in rows:
         try:
             root = versions.resolve(conn, str(row["encounter_id"]))
@@ -148,11 +149,18 @@ def _resolve_hospital_case(conn, *, hospital_case_id: str, user) -> dict[str, st
         try:
             access.encounter(conn, root, user)
         except HTTPException:
+            # The identifier row points at a real record the caller cannot read.
+            # Keep that separate from "this 病案号 was never imported" so the
+            # operator is not told to re-import a record that already exists.
+            if fetch_one(conn, "SELECT 1 AS one FROM encounters WHERE encounter_id=%s", (root,)):
+                hidden += 1
             continue
         seen.add(root)
         roots.append(root)
 
     if not roots:
+        if hidden:
+            raise ValueError("agent_task_hospital_case_not_visible")
         raise ValueError("agent_task_hospital_case_not_found")
     if len(roots) > 1:
         # Same 病案号 across multiple admissions — caller must disambiguate.

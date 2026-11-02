@@ -1,0 +1,10 @@
+# Git Commit 规范
+- 所有 commit message 必须使用简体中文
+- 格式：<类型>(<范围>): <主题>
+- 类型：feat、fix、docs、refactor、test、chore
+- 主题控制在 500 字符以内，使用祈使句
+- 正文如有需要，说明变更原因和影响
+
+# 提交前：DDL 必须有启动适配
+- 提交前检查 diff：若有建表/改表/加列/改列，必须在 `backend/app/core/database_pg.py` 中处理：新表用 Table 定义并纳入启动建表（checkfirst）；已有表的列/约束变更用 `_ensure_schema_ddl` 写成幂等补丁。删表/删列需单独评估，不放进启动补丁。
+- 缺少上述启动适配则不要提交。

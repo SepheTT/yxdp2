@@ -24,16 +24,20 @@ SUMMARY_MIN_CHARS = 30
 RETRY_DELAYS = (5, 15, 45)
 SUBMIT_ERRORS = {
     "agent_task_hospital_case_required": "病案缺少病案编码",
-    "agent_task_hospital_case_not_found": "病历未导入，请先在病历中心导入该病案",
-    "agent_task_hospital_case_ambiguous": "该病案号对应多次就诊，无法自动确定病历",
-    "agent_task_hospital_case_not_readable": "病历尚未处理完成",
+    "agent_task_hospital_case_not_found": "病历未导入（病案号 {code}），请先在病历中心导入该病案",
+    "agent_task_hospital_case_not_visible": "该病案已有病历，但当前账号看不到（病案号 {code}）；请用上传该病历的账号或管理员提交",
+    "agent_task_hospital_case_ambiguous": "该病案号对应多次就诊（病案号 {code}），无法自动确定病历",
+    "agent_task_hospital_case_not_readable": "病历尚未处理完成（病案号 {code}）",
     "agent_task_skill_not_encounter": "该智能体不接收病案输入",
     "agent_task_user_unavailable": "提交人账号不可用",
 }
 
 
-def submit_error(code: str) -> str:
-    return SUBMIT_ERRORS.get(code) or f"智能体当前不可运行（{code}）"
+def submit_error(code: str, hospital_case_id: str | None = None) -> str:
+    template = SUBMIT_ERRORS.get(code)
+    if not template:
+        return f"智能体当前不可运行（{code}）"
+    return template.replace("{code}", str(hospital_case_id or "").strip() or "未填")
 
 
 def _collect_runs(conn) -> set[str]:
@@ -161,7 +165,7 @@ def _submit(conn, item: dict, job: dict) -> None:
                 (created["run_id"], item["id"]))
     except ValueError as exc:
         execute(conn, """UPDATE batch_job_items SET status='失败', error_msg=%s, completed_at=now(), updated_at=now(),
-            duration=0 WHERE id=%s""", (submit_error(str(exc)), item["id"]))
+            duration=0 WHERE id=%s""", (submit_error(str(exc), item.get("patient_code")), item["id"]))
     conn.commit()
 
 
