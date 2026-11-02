@@ -211,6 +211,19 @@ class RecordSkillInputTests(unittest.TestCase):
                 self.assertIn(hint, refused['notice'])
                 self.assertEqual(redact_result(refused)['reason'], reason)
 
+    def test_final_brace_closed_only_when_model_ended_its_reply(self):
+        raw = json.dumps(self.empty_report(), ensure_ascii=False)[:-1]
+        for finish_reason, status in (('stop', 'success'), ('length', 'failed'), (None, 'failed')):
+            with self.subTest(finish_reason=finish_reason):
+                reader = self.make()
+                reader.input_sent([reader.message()])
+                reader.observe_output(dict(content=raw, finish_reason=finish_reason))
+                result = reader.finish(raw)
+                closed = 'report_json_closing_brace_added' in json.dumps(result['audit'])
+                self.assertEqual(closed, status == 'success')
+                self.assertEqual(result['output_object']['analysis_completion'],
+                                 'completed' if status == 'success' else 'not_completed')
+
     def test_missing_weight_labs_and_partial_materials_remain_gaps(self):
         self.add_rows('procedure', 22)
         reader = self.make(plan([declaration('record.basics'), declaration('record.key_labs', {'terms':['肌酐']}),

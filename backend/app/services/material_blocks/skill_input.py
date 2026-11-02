@@ -591,6 +591,8 @@ class RecordSkillInput:
     def observe_output(self, response, *, phase='report', max_tokens=None):
         raw = str(response.get('raw_content', response.get('content')) or '')
         self.last_output_hash = hashlib.sha256(str(response.get('content') or '').encode()).hexdigest()
+        # Only a reply the model ended itself may have its final brace closed.
+        self.delivery.output_finish_reason = response.get('finish_reason')
         self.steps.append(dict(step='patient_record_final_model_output', phase=phase,
             raw_output=raw[:12000], raw_output_chars=len(raw), raw_output_hash=hashlib.sha256(raw.encode()).hexdigest(),
             trace_truncated=len(raw) > 12000, finish_reason=response.get('finish_reason'),

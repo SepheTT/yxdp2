@@ -1120,7 +1120,8 @@ def validate_report(conn, run_id, raw, registry=None, *, medication_deliveries=(
             return obj
         if getattr(model_delivery, 'skill_defined_scope', False):
             from app.services.material_blocks.skill_loop_report_json import parse
-            draft = parse(raw, object_pairs, audit['warnings'])
+            draft = parse(raw, object_pairs, audit['warnings'],
+                          model_stopped=getattr(model_delivery, 'output_finish_reason', None) == 'stop')
         else:
             draft = json.loads(raw, object_pairs_hook=object_pairs) if isinstance(raw, str) else raw
         def report_like(value):
