@@ -8,12 +8,13 @@ import httpx
 
 from app.core.config import get_settings
 
-# A healthy query embedding returns in well under a second. A provider behind a
-# load balancer with a stalled upstream hangs random requests until the timeout
+# A healthy query embedding returns in 0.13-0.35 s. A provider behind a load
+# balancer with a stalled upstream hangs random requests until the timeout
 # (11-02: about 1 in 12, sometimes twice in a row), so a short request is sent
-# in attempts of at most 3 s until the caller's time runs out. Bulk ingest
-# batches can legitimately take longer and keep a single attempt.
-ATTEMPT_SECONDS = 3.0
+# again after 1 s, then 2 s, 4 s ... until the caller's time runs out; the
+# interactive 3.5 s budget keeps room for a second try. Bulk ingest batches can
+# legitimately take longer and keep a single attempt.
+FIRST_ATTEMPT_SECONDS = 1.0
 RETRY_MAX_TEXTS = 8
 
 
@@ -21,13 +22,15 @@ def _post(url: str, payload: dict, headers: dict, timeout: float) -> httpx.Respo
     if len(payload["input"]) > RETRY_MAX_TEXTS:
         return httpx.post(url, json=payload, headers=headers, timeout=timeout)
     deadline = time.monotonic() + timeout
+    attempt = FIRST_ATTEMPT_SECONDS
     while True:
         remaining = deadline - time.monotonic()
         try:
-            return httpx.post(url, json=payload, headers=headers, timeout=min(ATTEMPT_SECONDS, remaining))
+            return httpx.post(url, json=payload, headers=headers, timeout=min(attempt, remaining))
         except httpx.TimeoutException:
             if deadline - time.monotonic() <= 0.05:
                 raise
+            attempt *= 2
 
 
 def _embedding_url(base: str) -> str:

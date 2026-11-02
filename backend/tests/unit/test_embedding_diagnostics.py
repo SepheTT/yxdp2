@@ -77,7 +77,7 @@ class EmbeddingStalledAttemptTests(TestCase):
         self.assertEqual((status, diagnostic), ("remote_ok", {"failure_kind": None}))
         self.assertEqual(vectors, [[0.1, 0.2, 0.3]])
         self.assertEqual(explicit, [[0.1, 0.2, 0.3]])
-        self.assertEqual(timeouts, [3.0, 3.0, 3.0, 3.0])  # two stalls, then success; explicit 4 s call succeeds first
+        self.assertEqual(timeouts, [1.0, 2.0, 4.0, 1.0])  # 1 s, 2 s stalls, then success; explicit call succeeds first
 
     def test_second_stall_still_reports_timeout_within_the_deadline(self) -> None:
         clock = [100.0]

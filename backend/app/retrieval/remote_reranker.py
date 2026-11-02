@@ -10,10 +10,12 @@ import httpx
 
 from app.core.forbidden_models import assert_api_base_allowed, assert_model_allowed
 
-# A healthy reply takes well under a second even for 50 passages. A provider
-# behind a load balancer with one stalled upstream hangs every other request,
-# so a stalled first attempt is cut short and retried once on the remaining time.
-FIRST_ATTEMPT_SECONDS = 3.0
+# A healthy reply takes well under a second even for 50 passages (11-03 middle
+# machine: 0.15 s for 8, 0.33 s for 40). A provider behind a load balancer with
+# one stalled upstream hangs every other request, so a stalled first attempt is
+# cut short and retried once on the remaining time. A 3 s first attempt added
+# 3 s to every rerank and degraded interactive retrieval (3.5 s budget).
+FIRST_ATTEMPT_SECONDS = 1.0
 
 
 class RemoteReranker:

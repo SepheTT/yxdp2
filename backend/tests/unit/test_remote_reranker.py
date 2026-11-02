@@ -60,8 +60,8 @@ class RemoteRerankerTests(unittest.TestCase):
         with monotonic, patch("app.retrieval.remote_reranker.httpx.Client", side_effect=client):
             self.assertEqual(self.scorer.compute_score([["问题", "甲"]], timeout_seconds=10), [0.7])
         self.assertEqual(len(calls), 2)
-        self.assertEqual(timeouts[0], 3.0)
-        self.assertEqual(timeouts[1], 7.0)
+        self.assertEqual(timeouts[0], 1.0)
+        self.assertEqual(timeouts[1], 9.0)
         # A short caller deadline is split, never exceeded.
         timeouts.clear(); calls.clear()
         monotonic = patch("app.retrieval.remote_reranker.time.monotonic", side_effect=lambda: clock[0])
