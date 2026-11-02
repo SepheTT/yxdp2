@@ -90,6 +90,10 @@ class RecordFindingTests(unittest.TestCase):
         self.assertTrue(again['unchanged'])
         self.assertNotIn('未使用阿司匹林', encoded(reader.tool_set.result_trace_preview('record_finding', again)))
         self.assertFalse(reader.dispatch('record_finding', dict(findings=args['findings']*7)).payload['ok'])
+        # A JSON-encoded array is decoded, not rejected as a type error.
+        decoded = reader.dispatch('record_finding', dict(findings=json.dumps(args['findings'][:1], ensure_ascii=False))).payload
+        self.assertTrue(decoded['ok'])
+        self.assertEqual(decoded['recorded_count'], 1)
 
     def test_success_returns_full_list_overwrites_label_and_redacts_trace(self):
         reader, _ = self.ready()

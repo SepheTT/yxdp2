@@ -255,3 +255,18 @@ class SlimLineGroupsTests(CatalogFixture):
         projected = sent_original(dict(text=slim_items[0]['text'],source=slim.full_source(
             slim_payload,slim_items[0]['source'])))
         self.assertEqual(projected['source']['physical_spans'],slim_items[0]['source']['physical_spans'])
+
+
+class RecordsQueryTermsTests(__import__('unittest').TestCase):
+    def test_one_call_matches_any_of_several_names(self):
+        ctx = dict(generation_id='g', version_id='v', parse_run_id='p')
+        facts = [dict(occurrence_id=f'f{i}', quality='ok', sources=[dict(version_id='v', parse_run_id='p', page_no=None)],
+            fields=dict(name=n)) for i, n in enumerate(['血肌酐', '谷丙转氨酶', '血红蛋白'])]
+        listed = dict(items=facts, total=len(facts))
+        with patch.object(old.facts, 'list_facts', return_value=listed):
+            def names(query):
+                args = ToolInput(tool='patient_record_list_records', binding_revision=1, category='lab_result', query=query)
+                return [i['fields']['name'] for i in slim.records(None, ctx, None, None, args, 'c')['items']]
+            self.assertEqual(names(['肌酐', '转氨酶']), ['血肌酐', '谷丙转氨酶'])
+            self.assertEqual(names('血红'), ['血红蛋白'])
+            self.assertEqual(len(names(None)), 3)

@@ -888,6 +888,12 @@ class RecordSkillInput:
             return result
         if not isinstance(args, dict) or 'findings' not in args:
             return one(args)
+        if isinstance(args['findings'], str):
+            # Models sometimes send the array JSON-encoded; decode it, never guess.
+            try:
+                args = {**args, 'findings': json.loads(args['findings'])}
+            except ValueError:
+                pass
         # Validate the container separately so one bad row never rejects its peers.
         container = dict(type='object', additionalProperties=False, required=['findings'],
             properties=dict(findings=dict(type='array', minItems=1, maxItems=20)))

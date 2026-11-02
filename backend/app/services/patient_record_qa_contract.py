@@ -1,5 +1,5 @@
 """One input contract for all patient-record callers; no identity/model arguments."""
-from typing import Literal
+from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field
 from app.services.patient_record_fact_schema import DIMENSIONS
 
@@ -25,7 +25,10 @@ class ToolInput(BaseModel):
     continuation: str | None = None
     match_context: bool = False
     fields: list[str] = Field(default_factory=list, max_length=32)
-    query: str | None = Field(None, max_length=200)
+    # Several names in one call (any may match), so a model need not query item by item.
+    query: (Annotated[str, Field(max_length=200)]
+            | Annotated[list[Annotated[str, Field(min_length=1, max_length=200)]], Field(min_length=1, max_length=24)]
+            | None) = None
     detail: bool = False
     start_unit_id: str | None = None
     end_unit_id: str | None = None

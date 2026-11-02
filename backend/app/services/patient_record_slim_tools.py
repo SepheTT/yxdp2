@@ -72,11 +72,12 @@ def records(conn, ctx, version, run, args, call_id):
             page += 1
     items = []
     selected_fields = args.fields or (tuple(allowed) if args.detail else COMPACT_FIELDS[args.category])
+    terms = [t.casefold() for t in ([args.query] if isinstance(args.query, str) else args.query or []) if t]
     for fact in all_items:
         fields = fact.get('fields', {})
-        # A query searches requested fields, or the item name by default.
-        if args.query and not any(args.query.casefold() in str(fields.get(k) or '').casefold()
-                                  for k in (args.fields or ['name'])):
+        # A query searches requested fields, or the item name by default; any listed term matches.
+        if terms and not any(t in str(fields.get(k) or '').casefold()
+                             for t in terms for k in (args.fields or ['name'])):
             continue
         for source in fact['sources']:
             if source.get('version_id') != ctx['version_id'] or source.get('parse_run_id') != ctx['parse_run_id']:

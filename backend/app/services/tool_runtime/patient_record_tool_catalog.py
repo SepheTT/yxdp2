@@ -184,7 +184,7 @@ def _definition(name, label, description, fields, *, required=(), eligible=False
 
 _TOOLS = (
     _definition('patient_record_overview','病历概况','只返回文书目录（类型、标题、页范围、数量）与分类计数。返回有上限、可翻页；PDF按页、院内快照按unit或文书读原文。计数不证明完整。',('cursor','page_size','document_type')),
-    _definition('patient_record_list_records','病历分类','默认精简分类行与 fact_id/页号；fields 选择字段，query 匹配指定字段或默认名称，detail=true 读完整字段。返回有上限、可翻页；PDF按页、院内快照按unit或文书读原文。候选不可引用。',
+    _definition('patient_record_list_records','病历分类','默认精简分类行与 fact_id/页号；fields 选择字段，query 匹配指定字段或默认名称（要查多个项目时传数组一次查完，任一匹配即返回，不要逐项分别调用），detail=true 读完整字段。返回有上限、可翻页；PDF按页、院内快照按unit或文书读原文。候选不可引用。',
                 ('category','cursor','page_size','fields','query','detail'),required=('category',)),
     _definition('patient_record_search','搜索病历','搜索本版病历；document_types与record_document_ids取交集，未知文书ID报错；返回有上限、可翻页；PDF按页、院内快照按unit或文书读原文。命中只是候选。',
                 ('keywords','cursor','page_size','include_other_text','document_types','record_document_ids'),required=('keywords',)),
