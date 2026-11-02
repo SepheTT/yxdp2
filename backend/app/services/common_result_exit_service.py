@@ -161,10 +161,15 @@ def _patient_floor(result, version):
             for obj in report.get('material_coverage', {}).get('objects', []):
                 if obj.get('entry_id', obj.get('object_id')) in downgraded:
                     obj['check_status'] = 'not_checked'
+    from app.services.check_result_completion import question_report
+    # Completing a question-scoped check is not evidence verification. Keep
+    # source rejections/material gaps manual even when its execution completed.
+    question_gaps = question_report(report, version) and bool(
+        report.get('gaps') or (report.get('material_coverage') or {}).get('needs_manual'))
     floor = dict(schema_version='evidence_floor/v1', findings=findings,
         needs_manual=any(f['gap_reasons'] for f in findings) or
             (report.get('record_reading_contract') == 'skill_loop_v1' and
-             report.get('analysis_completion') in ('partial', 'not_completed')))
+             (report.get('analysis_completion') in ('partial', 'not_completed') or question_gaps)))
     report['evidence_floor'] = floor
     result.setdefault('trace', {})['evidence_floor'] = floor
     result['evidence_floor_active'] = True

@@ -5,6 +5,7 @@ from io import BytesIO
 import json
 from pathlib import Path
 import unittest
+from unittest.mock import patch
 from openpyxl import load_workbook
 
 from app.services.check_result_completion import derive, batch_counts, explanation, table_projection, saved_trace, for_saved_run
@@ -39,13 +40,86 @@ class CompletionTests(unittest.TestCase):
         r['items'][0]['origin'] = 'host_missing'
         self.assertEqual(derive(r)['state'], 'incomplete')
 
-    def test_no_denominator_zero_issues_is_unknown(self):
+    def test_question_without_denominator_completes_without_claiming_clear(self):
         r = dict(encounter_ref={'version_id':'synthetic'}, facts=[], issues=[], gaps=[], ledger_status='not_applicable',
             analysis_completion='completed', material_coverage=dict(expected_complete=True, expected_count=9, delivered_count=9))
         c = derive(r, status='success')
-        self.assertEqual(c['label'], '结果已生成，覆盖范围待核对')
+        self.assertEqual(c['label'], '已完成')
+        self.assertEqual(c['scope_note'], '此技能无逐项清单，覆盖范围由技能自述')
         self.assertIsNone(c['expected'])
         self.assertFalse(c['can_claim_clear'])
+
+    def test_question_normal_and_every_limited_stop_have_two_completion_states(self):
+        from app.services.batch_check_service import project_item
+        from tests.unit.test_batch_check_export import item
+        r = dict(encounter_ref=dict(encounter_id='e',version_id='v'),facts=[],issues=[],gaps=[],
+            ledger=[],ledger_status='not_applicable',analysis_completion='completed',
+            material_coverage=dict(ledger_mode='not_applicable',question_scoped=True,pending_count=10))
+        normal = project_item(item(),dict(run_id='c',status='success'),r)
+        self.assertEqual(normal['status'],'success')
+        self.assertFalse(normal['retry_available'])
+        self.assertEqual(batch_counts([normal['result_completion']])['label'],
+            '共 1 份 = 已完成 1（其中需人工 0） + 未完成 0 + 处理中 0')
+        for stop in ('tool_call_repeated','findings_required','input_cap','cumulative_input_cap',
+                     'max_steps','time_cap','model_attempt_cap','unknown_protective_stop'):
+            trace = dict(agent_trace=dict(steps=[dict(tool='tool_loop_finalize',reason=stop)]))
+            projected = project_item(item(),dict(run_id='c',status='success',trace_json=json.dumps(trace)),r)
+            self.assertEqual(projected['status'],'not_completed',stop)
+            self.assertEqual(projected['result_completion']['state'],'incomplete',stop)
+            self.assertTrue(projected['retry_available'],stop)
+            self.assertTrue(projected['result_completion']['stop_reasons'])
+        for status in ('failed','cancelled','stopped'):
+            self.assertEqual(derive(r,status=status)['state'],'incomplete')
+        r['material_coverage']['stop_reason'] = 'findings_complete'
+        self.assertEqual(derive(r,status='success')['state'],'complete')
+
+    def test_question_mode_never_overrides_table_checker_or_rule_contracts(self):
+        from app.services.check_result_completion import question_report
+        report = check_report(['not_checked'])
+        report.update(encounter_ref='e',ledger_status='not_applicable',material_coverage=dict(ledger_mode='not_applicable'))
+        self.assertFalse(question_report(report))
+        self.assertEqual(derive(report)['state'],'incomplete')
+        for extra in [dict(schema_version='check_runner/v1'),dict(decision=dict(completed=True))]:
+            self.assertFalse(question_report(dict(encounter_ref='e',ledger_status='not_applicable',**extra)))
+
+    def test_rule_result_keeps_original_manual_status_and_retry_policy(self):
+        from app.services.batch_check_service import project_item
+        from tests.unit.test_batch_check_export import item
+        r = dict(encounter_ref=dict(encounter_id='e',version_id='v'),
+            decision=dict(completed=True,conclusion=dict(id='manual'),checks={}))
+        child = dict(run_id='c',status='success',output='synthetic rule report',
+            trace_json=json.dumps(dict(agent_trace=dict(steps=[dict(tool='tool_loop_finalize',reason='time_cap')]))))
+        with patch('app.services.common_result_exit_service.verify_submission',return_value=True):
+            projected = project_item(item(),child,r)
+        self.assertEqual(projected['status'],'partial')
+        self.assertFalse(projected['retry_available'])
+
+    def test_historical_navigation_ledger_uses_frozen_plan_without_rewriting_report(self):
+        from app.services.batch_check_service import project_item
+        from tests.unit.test_batch_check_export import item
+        r = dict(encounter_ref=dict(encounter_id='e',version_id='v'),facts=[],issues=[],ledger_status='partial',
+            analysis_completion='partial',ledger=[dict(entry_id='nav',verdict='not_checked',reason='病历原文未交付，需补查')],
+            gaps=[dict(code='coverage_incomplete',reasons=['items_not_checked','material_incomplete'])],
+            material_coverage=dict(pending_count=10))
+        before = deepcopy(r)
+        plan = dict(ledger_mode='not_applicable',blocks=[dict(block='record.original_pages')])
+        version = dict(skill_config_json=json.dumps(dict(material_plan=plan)))
+        child = dict(run_id='c',status='success',skill_version_snapshot_json=json.dumps(version))
+        projected = project_item(item(),child,r)
+        self.assertEqual(projected['status'],'success')
+        self.assertEqual(projected['ledger_status'],'not_applicable')
+        self.assertIsNone(projected['not_checked_count'])
+        self.assertEqual(projected['result_completion']['pending'],[])
+        self.assertEqual(r,before)
+        implicit = deepcopy(version)
+        implicit['skill_config_json'] = json.dumps(dict(material_plan=dict(blocks=plan['blocks'])))
+        self.assertEqual(derive(r,status='success',version=implicit)['state'],'complete')
+        # A child run's snapshot freezes the plan under _material_plan_snapshot.
+        frozen = dict(_material_plan_snapshot=dict(plan=deepcopy(plan), record_reading_contract='skill_loop_v1'))
+        self.assertEqual(derive(r,status='success',version=frozen)['state'],'complete')
+        plan.update(ledger_mode='medication_entries',blocks=[dict(block='record.medications')])
+        version['skill_config_json'] = json.dumps(dict(material_plan=plan))
+        self.assertEqual(derive(r,status='success',version=version)['state'],'incomplete')
 
     def test_incomplete_keeps_verified_issue_and_manual_issue(self):
         r = dict(encounter_ref={'version_id':'synthetic'}, facts=[], gaps=[], ledger_status='partial',
@@ -118,7 +192,7 @@ class CompletionTests(unittest.TestCase):
         c = derive(dict(encounter_ref='e', facts=[], issues=[issue], gaps=[]))
         self.assertEqual(c['manual'][0]['label'], '儿童单次剂量未按体重核对')
         self.assertEqual(c['pending'], [])
-        self.assertIn('没有可逐项对照的检查清单', c['scope_note'])
+        self.assertIn('没有可核验的逐项检查结果', c['scope_note'])
         self.assertIn(c['scope_note'], explanation(c))
 
     def test_normal_finish_is_not_listed_as_a_stop(self):
@@ -210,3 +284,13 @@ class CompletionTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class LegacySummaryTextTests(unittest.TestCase):
+    def test_summary_hides_fact_and_basis_markers(self):
+        from app.services.skill_result_view_service import _legacy_summary
+        child = dict(status='success', legacy_issues=json.dumps(['剂量偏低（{fact:f1}），见指南{basis:src1-ab}', '疗程过长{fact:f2}']))
+        verdict, text = _legacy_summary(dict(profile='encounter_check/v1'), child)
+        self.assertEqual(verdict, '发现问题')
+        self.assertNotIn('{', text)
+        self.assertEqual(text, '剂量偏低，见指南；疗程过长')

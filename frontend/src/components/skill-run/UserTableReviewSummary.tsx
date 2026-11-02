@@ -72,7 +72,7 @@ export function UserTableReviewSummary({ runId, runStatus, embedded = false, onR
   }
   async function rerunFailed(count: number) {
     if (!canExecute || busy) return;
-    if (!window.confirm(`将重新审核 ${count} 个失败组，已成功的组保留原结果、不会重跑。完成后本批次合并为一份结果。确定继续吗？`)) return;
+    if (!window.confirm(`将补跑 ${count} 份未完成的检查，旧运行和结果保留。完成后本批次合并为一份结果。确定继续吗？`)) return;
     setActionError(''); setBusy(true);
     try { await rerunFailedTableGroups(runId); await refresh(); }
     catch { setActionError('重跑失败的没成功，请刷新结果确认审核已结束、表格未改动后重试。'); }
@@ -96,7 +96,7 @@ export function UserTableReviewSummary({ runId, runStatus, embedded = false, onR
   return <section className="space-y-4 rounded-[10px] border border-faint bg-surface px-6 py-4" data-testid="user-table-summary"><h2 className="font-semibold">多份运行结果</h2>
     <div className="flex flex-wrap gap-2"><Button variant="outline" onClick={()=>void refresh()}>刷新结果</Button>
       {!embedded && (active || stopPhase !== 'idle') ? <Button variant="outline" disabled={!canExecute || stopping} title={!canExecute ? readOnlyReason : undefined} onClick={()=>void stop()}>{stopping ? '停止中…' : '停止'}</Button> : null}
-      <Button variant="outline" disabled={busy || !canExecute || !summary?.can_continue || failedGroups === 0 || active || stopping} title={!canExecute ? readOnlyReason : undefined} onClick={()=>void rerunFailed(failedGroups)}>重跑失败的</Button><span className="self-center text-xs text-muted-foreground">只重跑执行失败或未运行的，已保存的报告保留。</span>
+      <Button variant="outline" disabled={busy || !canExecute || !summary?.can_continue || failedGroups === 0 || active || stopping} title={!canExecute ? readOnlyReason : undefined} onClick={()=>void rerunFailed(failedGroups)}>补跑未完成的份（{failedGroups}）</Button><span className="self-center text-xs text-muted-foreground">由你手动补跑，旧运行和结果保留。</span>
     </div>
     {summary ? <BatchReportCard runId={runId} runStatus={status} onDownloadDetails={embedded ? undefined : download} /> : null}
     {error || actionError ? <p role="alert">{actionError || error}</p> : null}

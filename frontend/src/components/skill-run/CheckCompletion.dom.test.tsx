@@ -22,7 +22,7 @@ test('同一后端结论用于病历、逐项、作者页面与 Word，不能从
     const Component = sample.report.schema_version === 'check_items/v1' ? CheckItemsReport : PatientRecordReport;
     const page = render(<Component report={{...sample.report,result_completion:c}} />);
     assert.ok(page.getAllByText(c.label).length);
-    if (sample.name === 'unknown') {
+    if (sample.name === 'question_completed') {
       assert.doesNotMatch(page.container.textContent || '', /未见问题|通过|全部检查完成/);
     }
     cleanup();
@@ -44,7 +44,7 @@ test('#1150 保留的问题和来源进入待人工区域，未完成不隐藏�
     fact_ids:[],basis_refs:[{source_ref:'synthetic',document_name:'合成依据',page_no:1,excerpt:'合成来源摘录'}],
     unreferenced_mentions:[],record_evidence_status:'partial',basis_status:'verified',evidence_floor_verdict:'需人工',
     evidence_floor_reasons:['已剔除无原文来源的事实'],clinical_review_status:'pending_pharmacist_review'};
-  const report = {...cases.find((s: any) => s.name === 'unknown').report,result_completion:c,
+  const report = {...cases.find((s: any) => s.name === 'question_completed').report,result_completion:c,
     issues:[issue,{...issue,issue_id:'I2',problem:'已核实问题仍可见',evidence_floor_verdict:'已核对依据',record_evidence_status:'verified'}]};
   const page = render(<PatientRecordReport report={report} />);
   const manual = page.getByRole('region',{name:'待人工核对的问题'});

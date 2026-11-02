@@ -500,16 +500,24 @@ def all_medications_not_applicable(report):
 
 
 def project_item(item, child, report, *, record_label=None):
-    from app.services.check_result_completion import derive, saved_trace as completion_trace
+    from app.services.check_result_completion import derive, saved_trace as completion_trace, question_report
     result = _project_item(item, child, report, record_label=record_label)
     available = bool(result.get('report_url'))
+    version = loads_json((child or {}).get('skill_version_snapshot_json'), {})
     result['result_completion'] = derive(report if available else None,
         status=(child or {}).get('status') or item['status'],
         trace=completion_trace(child or {}) if available else None,
-        reason=None if available else result.get('safe_reason') or '尚未取得可核验报告')
+        reason=None if available else result.get('safe_reason') or '尚未取得可核验报告', version=version)
     result.update({key: (child or {}).get(key) for key in ('started_at', 'ended_at', 'duration_ms')})
-    result['retry_available'] = (item['status'] in ('failed', 'pending')
-        and (child or {}).get('status') not in ('success', 'queued', 'running'))
+    if available and question_report(report, version):
+        result['status'] = 'success' if result['result_completion']['state'] == 'complete' else 'not_completed'
+        result.update(ledger_status='not_applicable', not_checked_count=None,
+            not_applicable_count=None, checked_ok_count=None, class_confirmation_count=None,
+            expected_complete=None, analysis_completion='completed' if result['status'] == 'success' else 'not_completed',
+            unfinished_scope=[p['reason'] for p in result['result_completion']['pending']])
+    result['retry_available'] = ((child or {}).get('status') not in ('queued', 'running', 'cancel_requested')
+        and ((item['status'] in ('failed', 'pending') and (child or {}).get('status') != 'success')
+            or available and not report.get('decision') and result['result_completion']['state'] == 'incomplete'))
     return result
 
 
@@ -745,7 +753,21 @@ def continue_batch(conn, run_id, *, user_id, janitor_claimed=False):
         if not free or (live and not janitor_claimed):
             conn.commit()
             return {'run_id': run_id, 'status': row['status'], 'executor_active': True}
-        if row['status'] == 'success' and all(item['status'] == 'success' for item in store.items(conn, run_id)):
+        items = store.items(conn, run_id)
+        if not janitor_claimed:
+            # Only a user's request may replace a successful but unfinished run.
+            # Recovery/janitor continues execution; it never retries such reports.
+            children = {i['child_run_id']: fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s',
+                (i['child_run_id'],)) for i in items if i['child_run_id']}
+            for index, item in enumerate(items):
+                child = children.get(item['child_run_id'])
+                if child and child['status'] == 'success':
+                    report = loads_json(child.get('output_object_json'), {})
+                    if project_item(item, child, report)['retry_available']:
+                        with conn.transaction():
+                            child_id = launch.retry_child(conn, item['child_run_id'], allow_incomplete=True)
+                            items[index] = store.update(conn, item, status='pending', child_run_id=child_id, retry=True, commit=False)
+        if row['status'] == 'success' and all(item['status'] == 'success' for item in items):
             conn.commit()
             return {'run_id': run_id, 'status': row['status'], 'executor_active': False}
         # started_at restarts the queued age clock; the janitor's age rule must

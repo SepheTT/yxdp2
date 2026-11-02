@@ -35,6 +35,43 @@ class SlimLineGroupsTests(CatalogFixture):
         check('patient_record_read_original', result)
         return result
 
+    def test_batch_pdf_uses_identical_single_unit_ranges_and_bounded_continuations(self):
+        units = self.lines([f'合成文书第{i}条。' for i in range(20)])
+        singles = [self.call(page_no=1,unit_id=u['unit_id']) for u in units]
+        expected = [(i['source']['unit_id'],i['source']['start'],i['source']['end'],i['text'])
+            for p in singles for i in p['items']]
+        self.receipts.clear()
+        rows, args, count = [], dict(page_no=1,unit_ids=[u['unit_id'] for u in units],page_size=3), 0
+        while True:
+            payload = self.call(**args); count += 1
+            rows.extend(payload['items'])
+            for item in payload['items']:
+                receipt = self.receipts[item['source']['source_ref']]
+                self.assertEqual(receipt['excerpt'],item['text'])
+                self.assertTrue(receipt['returned'])
+                self.assertEqual(receipt['page_no'],1)
+            if not payload['has_more']: break
+            args = dict(continuation=payload['continuation'])
+            self.assertLess(count,20)
+        self.assertEqual([(i['source']['unit_id'],i['source']['start'],i['source']['end'],i['text']) for i in rows],expected)
+        self.assertEqual(len(rows),len(self.receipts))
+        self.assertLess(count,20)
+        self.receipts.clear()
+        with self.assertRaises(Exception):
+            self.call(page_no=1,unit_ids=[units[0]['unit_id'],'foreign'])
+        self.assertFalse(self.receipts)
+
+    def test_batch_pdf_cross_page_sources_keep_their_own_page(self):
+        a, b = self.lines(['第一页事实。','第二页事实。'])
+        b['page_no'] = 2
+        pages = {1:dict(page=self.page['page'],units=[a]),2:dict(page=self.page['page'],units=[b])}
+        with patch.object(old.access,'unit_content',side_effect=lambda conn,v,r,uid:pages[1 if uid == a['unit_id'] else 2]), \
+             patch.object(old.access,'page_content',side_effect=lambda conn,v,r,page,**kw:pages[page]):
+            payload = self.call(unit_ids=[a['unit_id'],b['unit_id']])
+        self.assertEqual([i['source']['page_no'] for i in payload['items']],[1,2])
+        for item in payload['items']:
+            self.assertEqual(slim.full_source(payload,item['source'])['page_no'],item['source']['page_no'])
+
     def test_wrapped_sentence_is_one_receipt_and_full_report_verifies(self):
         units = self.lines(['建议予新活素0.5mg 持', '续静脉泵注，监测血压。', '另一句。'])
         payload = self.call(page_no=1)
@@ -218,3 +255,18 @@ class SlimLineGroupsTests(CatalogFixture):
         projected = sent_original(dict(text=slim_items[0]['text'],source=slim.full_source(
             slim_payload,slim_items[0]['source'])))
         self.assertEqual(projected['source']['physical_spans'],slim_items[0]['source']['physical_spans'])
+
+
+class RecordsQueryTermsTests(__import__('unittest').TestCase):
+    def test_one_call_matches_any_of_several_names(self):
+        ctx = dict(generation_id='g', version_id='v', parse_run_id='p')
+        facts = [dict(occurrence_id=f'f{i}', quality='ok', sources=[dict(version_id='v', parse_run_id='p', page_no=None)],
+            fields=dict(name=n)) for i, n in enumerate(['血肌酐', '谷丙转氨酶', '血红蛋白'])]
+        listed = dict(items=facts, total=len(facts))
+        with patch.object(old.facts, 'list_facts', return_value=listed):
+            def names(query):
+                args = ToolInput(tool='patient_record_list_records', binding_revision=1, category='lab_result', query=query)
+                return [i['fields']['name'] for i in slim.records(None, ctx, None, None, args, 'c')['items']]
+            self.assertEqual(names(['肌酐', '转氨酶']), ['血肌酐', '谷丙转氨酶'])
+            self.assertEqual(names('血红'), ['血红蛋白'])
+            self.assertEqual(len(names(None)), 3)

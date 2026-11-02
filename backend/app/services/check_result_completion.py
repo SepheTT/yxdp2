@@ -63,7 +63,7 @@ def for_saved_run(row):
     options = _object(row.get('options')) or _object(row.get('options_json'))
     if (is_check_result(report) or options.get('_table_object_binding')
             or contract.get('kind') in ('patient_record_report', 'check_items_report', 'check_runner_report')):
-        return derive(report, status=row.get('status'), trace=saved_trace(row))
+        return derive(report, status=row.get('status'), trace=saved_trace(row), version=snapshot)
     return None
 
 
@@ -71,7 +71,8 @@ def _stops(report, trace):
     trace = trace or {}
     agent = trace.get('agent_trace') or trace
     steps = agent.get('steps') or []
-    reasons = [(report.get('completion') or {}).get('stop_reason')]
+    reasons = [(report.get('completion') or {}).get('stop_reason'),
+        (report.get('material_coverage') or {}).get('stop_reason')]
     reasons += [agent.get('stop_reason')]
     reasons += [s.get('stop_reason') or s.get('reason') for s in steps
         if s.get('step') in ('findings_complete_submit', 'tool_loop_stop') or s.get('tool') == 'tool_loop_finalize']
@@ -116,18 +117,40 @@ def ledger_scope_closed(report):
         and coverage.get('expected_count') == coverage.get('delivered_count') == len(ledger))
 
 
-def derive(report=None, *, status=None, trace=None, reason=None):
+def question_report(report, version=None):
+    """An explicit unledgered record plan, never a table/checker/rule result."""
+    if not report.get('encounter_ref') or report.get('schema_version') or report.get('decision'):
+        return False
+    version = version or {}
+    config = _object(version.get('skill_config')) or _object(version.get('skill_config_json'))
+    # Run snapshots freeze the plan under _material_plan_snapshot; versions keep it in config.
+    plan = config.get('material_plan') or (_object(version.get('_material_plan_snapshot')) or {}).get('plan') or {}
+    if plan:
+        # Historical reports can contain navigation-generated ledger rows. The
+        # frozen declaration decides whether those were ever a skill checklist.
+        medication_ledger = any(b.get('block') == 'record.medications' for b in plan.get('blocks') or [])
+        # Match validate_plan: ledger_mode may be omitted and inferred from blocks.
+        mode = plan.get('ledger_mode', 'medication_entries' if medication_ledger else 'not_applicable')
+        return mode == 'not_applicable' and not medication_ledger
+    mode = (report.get('material_coverage') or {}).get('ledger_mode')
+    return mode == 'not_applicable' or mode is None and report.get('ledger_status') == 'not_applicable' and not report.get('ledger')
+
+
+def derive(report=None, *, status=None, trace=None, reason=None, version=None):
     """Return a display contract, not a new persisted lifecycle state.
 
     Missing information stays unknown. Caller must perform ACL, identity, seal
     and evidence validation before handing any result to the user.
     """
     report = report or {}
+    question = question_report(report, version)
     pending, manual = [], []
     known = False
     expected = None
     issue_count = done = 0
     interrupted = status in FAILED
+    if question and ((report.get('material_coverage') or {}).get('interrupted') or report.get('report_degradation')):
+        interrupted = True
     # Explicit finish and an unchanged-findings closeout both end normally;
     # neither proves coverage, which only a saved denominator can.
     stops = _stops(report, trace)
@@ -199,7 +222,7 @@ def derive(report=None, *, status=None, trace=None, reason=None):
             if row.get('status') == '需人工' or row.get('review_reasons'):
                 manual.append(_pending(f'结果第{n}行', '；'.join(row.get('review_reasons') or []) or '依据不足', manual=True))
     elif report.get('encounter_ref'):
-        ledger = report.get('ledger') or []
+        ledger = [] if question else report.get('ledger') or []
         coverage = report.get('material_coverage') or {}
         # Material counts are not a skill checklist. Only a real per-item ledger
         # with host-confirmed enumeration can establish the denominator.
@@ -217,9 +240,9 @@ def derive(report=None, *, status=None, trace=None, reason=None):
                 manual.append(_pending(label, r.get('reason'), manual=True))
             else:
                 done += 1
-        for r in report.get('ledger_missing_entries') or []:
+        for r in ([] if question else report.get('ledger_missing_entries') or []):
             pending.append(_pending(r.get('name') or r.get('entry_id'), '未提交检查结论'))
-        if coverage.get('pending_count') and not coverage.get('question_scoped'):
+        if coverage.get('pending_count') and not question and not coverage.get('question_scoped'):
             undelivered = [o for o in coverage.get('objects') or [] if o.get('delivery_status') != 'delivered']
             pending.extend(_pending(o.get('entry_id') or o.get('object_id'), '所需原文未交付') for o in undelivered)
             if not undelivered:
@@ -235,6 +258,12 @@ def derive(report=None, *, status=None, trace=None, reason=None):
         manual_only = {'degraded_to_manual', 'class_confirmation'}
         for g in report.get('gaps') or []:
             detail = g.get('detail') or ''
+            if question and g.get('code') == 'coverage_incomplete' and not interrupted:
+                causes = set(g.get('reasons') or [])
+                if causes and causes <= {'material_incomplete','material_gap','items_not_checked'}:
+                    continue  # historical navigation obligations, never a skill checklist
+                manual.append(_pending('依据缺口', detail or '部分依据需人工核对', manual=True))
+                continue
             if g.get('code') == 'coverage_incomplete' and g.get('reasons') is not None and set(g['reasons']) <= manual_only:
                 continue  # the degraded items are listed one by one below
             if g.get('code') == 'coverage_incomplete' and (g.get('removed_issue') or '已移除，需人工复核' in detail
@@ -260,18 +289,19 @@ def derive(report=None, *, status=None, trace=None, reason=None):
         state, label = 'processing', '处理中'
     elif pending or interrupted:
         state, label = 'incomplete', '未完成'
-    elif not known:
+    elif not known and not question:
         state, label = 'coverage_unknown', '结果已生成，覆盖范围待核对'
     else:
         state = 'complete'
         label = f'已完成，需人工 {len(manual)} 项' if manual else '已完成'
     # Not an unchecked item: a statement about what the platform can prove.
-    scope_note = None if known else '这个技能没有可逐项对照的检查清单，平台无法确认是否全部查完，请人工核对覆盖范围'
+    scope_note = ('此技能无逐项清单，覆盖范围由技能自述' if question else None if known else
+        '没有可核验的逐项检查结果，覆盖范围待核对')
     return dict(state=state, label=label, coverage_known=known, expected=expected, scope_note=scope_note,
         checked=done, manual_count=len(manual), issue_count=issue_count,
         pending=pending, manual=manual, stop_reasons=[stop_label(c) + ('（各项结论已全部提交）' if after_all_submitted else '')
             for c in stops if c != 'findings_complete'],
-        can_claim_clear=state == 'complete' and not manual and issue_count == 0)
+        can_claim_clear=state == 'complete' and known and not manual and issue_count == 0)
 
 
 def batch_counts(completions):

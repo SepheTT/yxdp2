@@ -72,11 +72,12 @@ def records(conn, ctx, version, run, args, call_id):
             page += 1
     items = []
     selected_fields = args.fields or (tuple(allowed) if args.detail else COMPACT_FIELDS[args.category])
+    terms = [t.casefold() for t in ([args.query] if isinstance(args.query, str) else args.query or []) if t]
     for fact in all_items:
         fields = fact.get('fields', {})
-        # A query searches requested fields, or the item name by default.
-        if args.query and not any(args.query.casefold() in str(fields.get(k) or '').casefold()
-                                  for k in (args.fields or ['name'])):
+        # A query searches requested fields, or the item name by default; any listed term matches.
+        if terms and not any(t in str(fields.get(k) or '').casefold()
+                             for t in terms for k in (args.fields or ['name'])):
             continue
         for source in fact['sources']:
             if source.get('version_id') != ctx['version_id'] or source.get('parse_run_id') != ctx['parse_run_id']:
@@ -219,6 +220,7 @@ def snapshot_read_original(conn, ctx, version, run, args, call_id):
     from app.services.patient_record_output_budget import budget_for
     snap, directory = snapshot_material(conn, version)
     units = snap['units']; by_id = {u['unit_id']:u for u in units}
+    unit_ids = getattr(args, 'unit_ids', [])
     offset = 0; window_end = None
     if args.page_no is not None or args.representation != 'full_text':
         raise HTTPException(422, 'PATIENT_RECORD_SOURCE_UNSUPPORTED')
@@ -238,10 +240,10 @@ def snapshot_read_original(conn, ctx, version, run, args, call_id):
         if args.match_context and not args.continuation:
             offset, window_end = evidence.match_window(by_id[selected[0]]['full_text'], receipt['match_start'], receipt['match_end'])
     else:
-        selected = [u['unit_id'] for u in units if
+        selected = list(dict.fromkeys(unit_ids)) if unit_ids else [u['unit_id'] for u in units if
             (not args.unit_id or u['unit_id'] == args.unit_id) and
             (not args.record_document_id or any(d['document_id'] == args.record_document_id and u['unit_id'] in d['unit_ids'] for d in directory['items']))]
-        if not args.unit_id and not args.record_document_id:
+        if not args.unit_id and not unit_ids and not args.record_document_id:
             raise HTTPException(422, 'PATIENT_RECORD_LOCATION_REQUIRED')
         index = 0
     if not selected or any(uid not in by_id for uid in selected):
@@ -295,15 +297,13 @@ def snapshot_read_original(conn, ctx, version, run, args, call_id):
     return result
 
 
-def read_original(conn, ctx, version, run, args, call_id):
+def _pdf_original_plan(conn, ctx, version, run, args):
     """Merge actual unit ranges into one bounded page response.
 
     Only delivered ranges are registered, preserving original offsets and
     physical representations. Continuations recover the exact selection and
     cursor from the server receipt, including legacy per-unit continuations.
     """
-    if ctx.get('source_kind')=='mda_medcase':
-        return snapshot_read_original(conn, ctx, version, run, args, call_id)
     page = args.page_no; uid = args.unit_id; start = 0; rep = args.representation
     cursor = args.cursor; first = args.start_unit_id; last = args.end_unit_id; page_size = args.page_size
     window_end = None; provenance = {}; source = None; fragment_spans = []
@@ -467,23 +467,89 @@ def read_original(conn, ctx, version, run, args, call_id):
     meta = dict(status='complete' if plans else 'empty_page', page_no=page, quality=content['page']['quality_grade'],
                 citation_eligible=True, **({'page_handwriting_signal': True} if old.page_handwriting_signal(content['page']) else {}),
                 notice='每个 source_ref 仅证明对应 unit 的已交付区间；请核对原页，扫描/手写可能漏字，表格结构有风险时不可猜测错位含义。')
-    result = paginate(args.tool, [p[0] for p in plans], meta, cursor, page_size)
+    saved = dict(unit_id=uid, start=start, representation=rep, first=first, last=last,
+                 window_end=window_end, page_size=page_size,
+                 **({'physical_spans':fragment_spans} if fragment_spans else {}))
+    return meta, plans, cursor, saved, provenance
+
+
+def _mint_pdf_original(conn, ctx, call_id, plan, meta, provenance, continuation):
+    item, unit, text, lo, end, representation, flags, tail = plan
+    receipt = evidence.register(conn, ctx, call_id, unit_id=unit['unit_id'], page_no=meta['page_no'],
+        representation=representation, start=lo, end=end, text=text,
+        quality=unit.get('quality') or meta['quality'], citation_eligible=True,
+        **provenance, **flags,
+        **({'page_handwriting_signal':True} if meta.get('page_handwriting_signal') else {}),
+        **continuation)
+    item['source']['source_ref'] = receipt['source_ref']
+
+
+def read_original(conn, ctx, version, run, args, call_id):
+    unit_ids = getattr(args, 'unit_ids', [])
+    if unit_ids and (args.unit_id or args.source_ref or args.continuation or args.record_document_id
+            or args.start_unit_id or args.end_unit_id or args.cursor or args.match_context):
+        raise HTTPException(422, 'PATIENT_RECORD_UNIT_IDS_EXCLUSIVE')
+    if ctx.get('source_kind') == 'mda_medcase':
+        return snapshot_read_original(conn, ctx, version, run, args, call_id)
+    receipt = evidence.lookup(conn, ctx, args.continuation) if args.continuation else None
+    batch = (receipt or {}).get('batch_read')
+    if unit_ids or batch:
+        return _pdf_original_batch(conn, ctx, version, run, args, call_id, batch)
+    meta, plans, cursor, saved, provenance = _pdf_original_plan(conn, ctx, version, run, args)
+    result = paginate(args.tool, [p[0] for p in plans], meta, cursor, saved['page_size'])
     if any(item.get('kind') for item in result['items']):
-        # Receipts cannot represent serialized fragments of an original range.
         raise ValueError('PATIENT_RECORD_ORIGINAL_METADATA_TOO_LARGE')
     selected = plans[cursor:cursor + len(result['items'])]
-    saved = dict(unit_id=uid, start=start, representation=rep, first=first, last=last,
-                 cursor=result['next_cursor'], window_end=window_end, page_size=page_size,
-                 **({'physical_spans':fragment_spans} if fragment_spans else {}))
-    for item, unit, text, lo, end, representation, flags, tail in selected:
-        receipt = evidence.register(conn, ctx, call_id, unit_id=unit['unit_id'], page_no=page,
-            representation=representation, start=lo, end=end, text=text,
-            quality=unit.get('quality') or content['page']['quality_grade'], citation_eligible=True,
-            **provenance, **flags,
-            **({'page_handwriting_signal': True} if old.page_handwriting_signal(content['page']) else {}),
-            **({'slim_read': saved, 'next_location': [page, tail.unit['unit_id'], tail.representation, tail.end, uid is None]}
-               if result['has_more'] and item is selected[-1][0] else {}))
-        item['source']['source_ref'] = receipt['source_ref']
+    saved['cursor'] = result['next_cursor']
+    for plan in selected:
+        tail = plan[-1]
+        continuation = ({'slim_read':saved,
+            'next_location':[meta['page_no'], tail.unit['unit_id'], tail.representation, tail.end, saved['unit_id'] is None]}
+            if result['has_more'] and plan is selected[-1] else {})
+        _mint_pdf_original(conn, ctx, call_id, plan, meta, provenance, continuation)
+    result['continuation'] = result['items'][-1]['source']['source_ref'] if result['has_more'] else None
+    return result
+
+
+def _pdf_original_batch(conn, ctx, version, run, args, call_id, saved):
+    # Build the same single-unit plans, then paginate once. Mint only what fits.
+    # The continuation is host state on the last delivered receipt, never a
+    # client-controlled list or a widened version binding.
+    if saved:
+        if args.unit_id or args.page_no is not None or args.source_ref or args.record_document_id:
+            raise HTTPException(422, 'PATIENT_RECORD_UNIT_IDS_EXCLUSIVE')
+        locations, cursor, page_size, representation = (saved[k] for k in ('locations','cursor','page_size','representation'))
+    else:
+        locations = []
+        for uid in dict.fromkeys(args.unit_ids):
+            page = args.page_no
+            if page is None:
+                content = old.access.unit_content(conn, version, run, uid)
+                if not content['units']:
+                    raise HTTPException(404, 'PATIENT_RECORD_SOURCE_INVALID')
+                page = content['units'][0]['page_no']
+            locations.append([page, uid])
+        cursor, page_size, representation = 0, args.page_size, args.representation
+    plans = []
+    for page, uid in locations:
+        single = args.model_copy(update=dict(page_no=page, unit_id=uid, unit_ids=[], continuation=None,
+            cursor=0, representation=representation))
+        meta, unit_plans, _, _, provenance = _pdf_original_plan(conn, ctx, version, run, single)
+        for plan in unit_plans:
+            plan[0]['source'].update(page_no=page, quality=meta['quality'],
+                **({'page_handwriting_signal':True} if meta.get('page_handwriting_signal') else {}))
+            plans.append((plan, meta, provenance))
+    meta = dict(status='complete' if plans else 'empty_page', citation_eligible=True,
+        notice='同版批量原文；每个source_ref仅证明该单元的已交付区间；has_more时用continuation续读。')
+    result = paginate(args.tool, [p[0][0] for p in plans], meta, cursor, page_size)
+    if any(item.get('kind') for item in result['items']):
+        raise ValueError('PATIENT_RECORD_ORIGINAL_METADATA_TOO_LARGE')
+    selected = plans[cursor:cursor + len(result['items'])]
+    state = dict(locations=locations, cursor=result['next_cursor'], page_size=page_size, representation=representation)
+    for entry in selected:
+        plan, unit_meta, provenance = entry
+        continuation = {'batch_read':state} if result['has_more'] and entry is selected[-1] else {}
+        _mint_pdf_original(conn, ctx, call_id, plan, unit_meta, provenance, continuation)
     result['continuation'] = result['items'][-1]['source']['source_ref'] if result['has_more'] else None
     return result
 

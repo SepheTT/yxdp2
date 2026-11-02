@@ -81,6 +81,27 @@ class RecordSkillInputTests(unittest.TestCase):
         message = dict(role='tool', content=json.dumps(payload, ensure_ascii=False))
         return payload, message
 
+    def test_medication_navigation_only_registers_expected_for_declared_ledger(self):
+        self.medications = [dict(entry_id='synthetic-drug', name='合成药', classification='drug',
+            source_role='order', sources=[dict(page_no=1,unit_id='unit')])]
+        for tool,args in [('patient_record_medication_list',{}),
+                          ('patient_record_list_records',dict(category='medication_order'))]:
+            for medication_plan in (False,True):
+                with self.subTest(tool=tool,medication_plan=medication_plan):
+                    reader = self.make(plan([declaration('record.medications' if medication_plan else 'record.diagnoses')]))
+                    reader.delivery.expected.clear()
+                    payload = dict(ok=True,items=self.medications,has_more=False)
+                    reader.returned(tool,payload,args)
+                    self.assertEqual(bool(reader.delivery.expected), medication_plan and tool == 'patient_record_medication_list')
+                    if tool == 'patient_record_medication_list':
+                        self.assertTrue(any(o.get('entry_id') == 'synthetic-drug'
+                            for o in reader.preparation.enumerated_objects.values()), 'navigation remains available')
+                    if not medication_plan:
+                        report = reader.finish(self.empty_report())['output_object']
+                        self.assertEqual(report['ledger'], [])
+                        self.assertEqual(report['analysis_completion'], 'completed')
+                        self.assertNotIn('病历原文未交付，需补查', json.dumps(report,ensure_ascii=False))
+
     def test_new_versions_automatically_use_loop_old_versions_keep_exact_path(self):
         old = {'material_plan':plan()}
         self.assertFalse(enabled(dict(skill_config_json=normalize_material_config(old, INPUT))))
@@ -199,8 +220,8 @@ class RecordSkillInputTests(unittest.TestCase):
         report = result['output_object']
         self.assertGreater(report['material_coverage']['pending_count'], 0)
         self.assertIn('体重', json.dumps(report['material_coverage'], ensure_ascii=False))
-        self.assertTrue(any(g['code'] == 'coverage_incomplete' for g in report['gaps']))
-        self.assertEqual(report['analysis_completion'], 'not_completed')
+        self.assertFalse(any(g['code'] == 'coverage_incomplete' for g in report['gaps']))
+        self.assertEqual(report['analysis_completion'], 'completed')
         self.assertFalse(reader.calculate(dict(operation='divide', output_unit='mg/kg', inputs=[
             dict(source_ref='not-read-weight', subrange=dict(start=0,end=1), value=60, unit='kg')]))['status'] == 'computed')
 
@@ -634,7 +655,7 @@ class RecordSkillInputTests(unittest.TestCase):
             subrange=dict(start=0, end=source['end']), value='60', unit='kg')]))
         self.assertEqual(calc['status'], 'missing')
 
-    def test_absent_field_with_undelivered_scope_stays_partial(self):
+    def test_question_absent_field_with_undelivered_scope_keeps_material_audit(self):
         self.add_basics()
         reader = self.make(plan([declaration('record.basics')]))
         material = reader.materials[0]
@@ -643,16 +664,16 @@ class RecordSkillInputTests(unittest.TestCase):
         material['originals'] = [o for o in material['originals'] if o['source']['source_ref'] in kept]
         reader.input_sent([reader.message()])
         report = reader.finish(self.issue_report(reader))['output_object']
-        self.assertEqual(report['analysis_completion'], 'partial')
+        self.assertEqual(report['analysis_completion'], 'completed')
         self.assertFalse(self.absent_weight_gaps(report))
 
-    def test_absent_field_without_enumerated_objects_stays_partial(self):
+    def test_question_absent_field_without_objects_keeps_material_audit(self):
         self.add_rows('diagnosis', 1)
         reader = self.make(plan([declaration('record.diagnoses'), declaration('record.basics')]))
         self.assertTrue(any(g['code'] == 'field_not_found' for g in reader.materials[1]['gaps']))
         reader.input_sent([reader.message()])
         report = reader.finish(self.issue_report(reader))['output_object']
-        self.assertEqual(report['analysis_completion'], 'partial')
+        self.assertEqual(report['analysis_completion'], 'completed')
         self.assertFalse(self.absent_weight_gaps(report))
 
     def test_settled_absence_leaves_other_incomplete_conditions(self):
@@ -665,15 +686,15 @@ class RecordSkillInputTests(unittest.TestCase):
         diagnoses['originals'] = [o for o in diagnoses['originals'] if o['source']['source_ref'] in kept]
         reader.input_sent([reader.message()])
         undelivered = reader.finish(self.issue_report(reader))['output_object']
-        self.assertEqual(undelivered['analysis_completion'], 'partial')
+        self.assertEqual(undelivered['analysis_completion'], 'completed')
         self.assertTrue(self.absent_weight_gaps(undelivered))  # the gap itself is still named
         delivered = self.make(plan([declaration('record.basics')]))
         delivered.input_sent([delivered.message()])
         for stop in ('time_cap', 'cumulative_input_cap'):
             report = delivered.finish(self.issue_report(delivered), bounded=True, stop_reason=stop)['output_object']
-            self.assertEqual(report['analysis_completion'], 'partial')
+            self.assertEqual(report['analysis_completion'], 'not_completed')
         delivered.preparation.enumeration_complete['record.basics'] = False
-        self.assertEqual(delivered.finish(self.issue_report(delivered))['output_object']['analysis_completion'], 'partial')
+        self.assertEqual(delivered.finish(self.issue_report(delivered))['output_object']['analysis_completion'], 'completed')
 
 
 
@@ -764,4 +785,3 @@ class RecordSkillInputPG(unittest.TestCase):
             refused = reader.dispatch('patient_record_read_original', {'source_ref':source}).payload
             self.assertEqual((refused['ok'], refused['error_code']), (False, 'record_tool_arguments_invalid'))
             self.assertFalse(reader.delivery.ranges)
-

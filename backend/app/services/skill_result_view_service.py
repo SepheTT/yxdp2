@@ -5,6 +5,7 @@ human edits on top. Older runs keep their stored result untouched; adapters only
 read them. Pages never re-derive results themselves.
 """
 from __future__ import annotations
+import re
 
 from app.core.database import fetch_one, loads_json
 from app.schemas.author_shape import AuthorShape, NOT_CHECKED, PENDING
@@ -34,7 +35,6 @@ def completion_view(view, report, *, status=None, trace=None, completion=None):
 # Presentation only. Saved coverage, author fields and evidence checks are untouched.
 ATTENTION_WORDS = {
     '结果已生成，覆盖范围待核对': '无法确认是否查全。',
-    '这个技能没有可逐项对照的检查清单，平台无法确认是否全部查完，请人工核对覆盖范围': '这个技能没有逐项检查清单，无法确认是否查全。',
     '有方面没查成，已查出的问题照常列出': '部分内容没查完，已查出的问题仍保留。',
     '没查全的地方：有病历事实没对上原文': '部分病历内容没能对上原文，已查出的问题仍保留。',
     'patient_record_unreferenced_mentions': '部分病历内容没能对上原文，已查出的问题仍保留。',
@@ -226,7 +226,8 @@ def _legacy_summary(item, child) -> tuple[str | None, str]:
     issues = loads_json((child or {}).get('legacy_issues'), None) or []
     if (child or {}).get('status') != 'success':
         return None, ''
-    text = '；'.join(str(i) for i in issues if i)
+    # Fact/basis markers are citation handles for the full report, not reader text.
+    text = '；'.join(re.sub(r'[（(]?\{(?:fact|basis):[^}]*\}[）)]?', '', str(i)).strip() for i in issues if i)
     if issues or (child or {}).get('legacy_issue_items'):
         return '发现问题', text
     # Nothing found only counts when the record was checked through; otherwise say so.
@@ -264,7 +265,8 @@ def _row(item, child, edits, *, label, readable=True, parent_status=None) -> dic
     if readable:
         report = nested.get('check_items_report') or nested.get('check_runner_report') or report or {}
     if is_check_result(report) or item['profile'] in BATCH_PROFILES:
-        c = derive(report, status=(child or {}).get('status') or item.get('status'),
+        version = loads_json((child or {}).get('skill_version_snapshot_json'), {})
+        c = derive(report, status=(child or {}).get('status') or item.get('status'), version=version,
             trace=completion_trace(child or {}),
             reason='病历不可查看' if not readable else None if report else item.get('safe_reason'))
         if readable and item['profile'] == 'user_table_review/v1':
@@ -275,6 +277,15 @@ def _row(item, child, edits, *, label, readable=True, parent_status=None) -> dic
         row['result_completion'] = c
         if c['state'] == 'incomplete':
             row['display'] = c['label']
+            if not row.get('view'):
+                # Say why it is unfinished; findings already saved stay after the reason.
+                why = '；'.join(c['stop_reasons'] or [p['reason'] for p in c['pending']][:1]) or '运行未完成'
+                found = row.get('summary') if row.get('summary') not in (None, '', '这份病历没有全部查完') else ''
+                row['summary'] = f'没查完（{why}）' + (f'；已发现：{found}' if found else '')
+        elif not row.get('view') and c['state'] == 'complete':
+            from app.services.check_result_completion import question_report
+            if question_report(report, version):
+                row['display'] = '已完成'
         if row.get('view'):
             row['view'] = completion_view(row['view'], report,
                 completion=c)
@@ -349,7 +360,7 @@ def batch_rows(conn, parent_run_id, *, user_id, role) -> tuple[list[dict], dict 
         WHERE parent_run_id=%s AND profile = ANY(%s) ORDER BY item_index''',
         (parent_run_id, list(BATCH_PROFILES)))
     ids = [i['child_id'] for i in items if i['child_id']]
-    children = {r['run_id']: r for r in fetch_all(conn, '''SELECT run_id, parent_run_id, status, author_result_json, warnings_json, skill_version_id, output_object_json, output, trace_json, options_json, started_at, ended_at, duration_ms,
+    children = {r['run_id']: r for r in fetch_all(conn, '''SELECT run_id, parent_run_id, status, author_result_json, warnings_json, skill_version_id, skill_version_snapshot_json, output_object_json, output, trace_json, options_json, started_at, ended_at, duration_ms,
         options_json::json->'_table_object_binding'->>'item_key' AS bound_item_key,
         options_json::json->'_table_object_binding'->>'parent_run_id' AS bound_parent_run_id,
         CASE WHEN author_result_json IS NULL AND output_object_json IS NOT NULL THEN

@@ -213,7 +213,7 @@
     }
   },
   {
-    "name": "unknown",
+    "name": "question_completed",
     "report": {
       "encounter_ref": {
         "encounter_id": "synthetic",
@@ -230,11 +230,11 @@
     },
     "status": "success",
     "completion": {
-      "state": "coverage_unknown",
-      "label": "结果已生成，覆盖范围待核对",
+      "state": "complete",
+      "label": "已完成",
       "coverage_known": false,
       "expected": null,
-      "scope_note": "这个技能没有可逐项对照的检查清单，平台无法确认是否全部查完，请人工核对覆盖范围",
+      "scope_note": "此技能无逐项清单，覆盖范围由技能自述",
       "checked": 0,
       "manual_count": 0,
       "issue_count": 0,

@@ -101,10 +101,10 @@ void(async()=>{
   assert.equal(within(sheet).getByRole('link',{name:'child-run'}).getAttribute('href'),'/skill-runs/child-run');
   cleanup();failure=true;
   const failed=render(<UserTableReviewSummary runId="failed-run"/>);
-  await waitFor(()=>assert.ok(failed.getByRole('button',{name:'重跑失败的'})));
+  await waitFor(()=>assert.ok(failed.getByRole('button',{name:/补跑未完成的份/})));
   await waitFor(()=>assert.ok(failed.getByRole('button',{name:'没查成 1'})));
-  fireEvent.click(failed.getByRole('button',{name:'重跑失败的'}));
+  fireEvent.click(failed.getByRole('button',{name:/补跑未完成的份/}));
   await waitFor(()=>assert.equal(retries,1));
-  await waitFor(()=>assert.equal((failed.getByRole('button',{name:'重跑失败的'}) as HTMLButtonElement).disabled,true));
+  await waitFor(()=>assert.equal((failed.getByRole('button',{name:/补跑未完成的份/}) as HTMLButtonElement).disabled,true));
   cleanup(); console.log('User table DOM: grouping, preview confirmation, draft inputs, invalidation, result and audit passed');
 })().catch(e=>{console.error(e);process.exitCode=1;});

@@ -72,9 +72,13 @@ class FactsFirstTests(unittest.TestCase):
         reader = self.make()
         self.assertTrue(any(g['code'] == 'classification_unavailable' for g in reader.materials[0]['gaps']))
         reader.input_sent([reader.message()])
-        report = reader.finish(self.empty_report())['output_object']
+        result = reader.finish(self.empty_report())
+        report = result['output_object']
         self.assertFalse(report['material_coverage']['expected_complete'])
-        self.assertNotEqual(report['analysis_completion'], 'completed')
+        self.assertEqual(report['analysis_completion'], 'completed')
+        self.assertTrue(report['material_coverage']['needs_manual'])
+        from app.services.common_result_exit_service import submit_result
+        self.assertEqual(submit_result(result,run_id='run')['verification_status'],'needs_manual')
 
     def test_whole_page_prefetch_is_replaced_by_navigation(self):
         reader = self.make(plan([declaration('record.original_pages', {'pages':[1]})]))
