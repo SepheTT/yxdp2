@@ -77,7 +77,7 @@ class EmbeddingStalledAttemptTests(TestCase):
         self.assertEqual((status, diagnostic), ("remote_ok", {"failure_kind": None}))
         self.assertEqual(vectors, [[0.1, 0.2, 0.3]])
         self.assertEqual(explicit, [[0.1, 0.2, 0.3]])
-        self.assertEqual(timeouts, [3.0, 3.0, 3.0, 3.0])  # two stalls, then success; explicit 4 s call succeeds first
+        self.assertEqual(timeouts, [1.0, 2.0, 4.0, 1.0])  # 1 s, 2 s stalls, then success; explicit call succeeds first
 
     def test_second_stall_still_reports_timeout_within_the_deadline(self) -> None:
         clock = [100.0]
@@ -103,3 +103,19 @@ class EmbeddingStalledAttemptTests(TestCase):
         self.assertEqual((len(vectors), status), (9, "remote_ok"))
         mock_post.assert_called_once()
         self.assertEqual(mock_post.call_args.kwargs["timeout"], 30.0)
+
+    def test_eight_long_texts_first_wait_fits_a_healthy_reply(self) -> None:
+        timeouts = []
+
+        def post(url, json, headers, timeout):
+            timeouts.append(timeout)
+            if timeout < 0.6:  # a healthy reply for 8 x 2,000 chars
+                raise httpx.ReadTimeout("cut before the healthy reply")
+            return self._ok(len(json["input"]))
+
+        with patch("app.llm.embedding.get_settings", side_effect=lambda: self._settings(15.0)), \
+                patch("app.llm.embedding.httpx.post", side_effect=post):
+            vectors, status, _diagnostic = embed_texts_with_diagnostics(["段" * 2000] * 8)
+        self.assertEqual((len(vectors), status), (8, "remote_ok"))
+        self.assertEqual(len(timeouts), 1)
+        self.assertAlmostEqual(timeouts[0], 3 * (0.15 + 16_000 / 40_000))

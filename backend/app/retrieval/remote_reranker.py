@@ -10,10 +10,21 @@ import httpx
 
 from app.core.forbidden_models import assert_api_base_allowed, assert_model_allowed
 
-# A healthy reply takes well under a second even for 50 passages. A provider
-# behind a load balancer with one stalled upstream hangs every other request,
-# so a stalled first attempt is cut short and retried once on the remaining time.
-FIRST_ATTEMPT_SECONDS = 3.0
+# A provider behind a load balancer with one stalled upstream hangs every other
+# request, so a stalled first attempt is cut short and retried once on the
+# remaining time. The first attempt must still fit a healthy reply, which grows
+# with the payload (11-03: 8 short passages 0.15 s, 50 x 600 chars 0.7 s,
+# 100 x 600 chars 1.5 s; production pools reach 36 x ~2,200 chars): allow about
+# three times the estimate, at least 1 s and at most 3 s.
+MIN_FIRST_ATTEMPT_SECONDS = 1.0
+MAX_FIRST_ATTEMPT_SECONDS = 3.0
+HEALTHY_BASE_SECONDS = 0.15
+HEALTHY_CHARS_PER_SECOND = 40_000
+
+
+def first_attempt_seconds(chars: int) -> float:
+    healthy = HEALTHY_BASE_SECONDS + chars / HEALTHY_CHARS_PER_SECOND
+    return min(MAX_FIRST_ATTEMPT_SECONDS, max(MIN_FIRST_ATTEMPT_SECONDS, 3 * healthy))
 
 
 class RemoteReranker:
@@ -51,7 +62,8 @@ class RemoteReranker:
             "return_documents": False,
         }
         deadline = time.monotonic() + timeout
-        attempt = min(FIRST_ATTEMPT_SECONDS, timeout / 2)
+        chars = len(query) + sum(len(pair[1]) for pair in pairs)
+        attempt = min(first_attempt_seconds(chars), timeout / 2)
         try:
             payload = self._post(body, attempt)
         except httpx.TimeoutException:
