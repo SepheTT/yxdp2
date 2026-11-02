@@ -3,16 +3,19 @@
 /**
  * 病历管理：mda_medcase_info 的列表 / 筛选 / 排序 / 新建 / 编辑 / 删除。
  * 页面逻辑照 chocwell-yaozhiyun-platform 的 MedCaseInfo.tsx；
- * 个人分类、明细详情、智能体任务未移植。
+ * 勾选病案可提交智能体 / 智能体组批量任务（BatchJobSubmitDialog）；个人分类、明细详情未移植。
  */
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import {
-  ArrowDown, ArrowUp, ArrowUpDown, ChevronDown, ChevronUp, Loader2, Pencil, Plus, RefreshCw, RotateCcw, Search, Trash2,
+  ArrowDown, ArrowUp, ArrowUpDown, Bot, ChevronDown, ChevronUp, Loader2, Pencil, Play, Plus, RefreshCw, RotateCcw, Search,
+  Trash2, Users,
 } from "lucide-react";
 import { toast } from "sonner";
 
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
+import { BatchJobSubmitDialog } from "@/components/medcases/BatchJobSubmitDialog";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
@@ -79,6 +82,8 @@ export default function MedCasesPage() {
   const [editing, setEditing] = useState<MedcaseRecord | null>(null);
   const [form, setForm] = useState(emptyForm);
   const [deleting, setDeleting] = useState<MedcaseRecord | null>(null);
+  const [selected, setSelected] = useState<Map<string, MedcaseRecord>>(new Map());
+  const [job, setJob] = useState<{ mode: "agent" | "group"; records: MedcaseRecord[] } | null>(null);
 
   const load = useCallback(async () => {
     const version = ++loadVersion.current;
@@ -105,12 +110,33 @@ export default function MedCasesPage() {
   const applySearch = () => {
     setPage(1);
     setAppliedFilters({ ...draftFilters });
+    setSelected(new Map());
   };
 
   const resetSearch = () => {
     setDraftFilters(EMPTY_FILTERS);
     setAppliedFilters(EMPTY_FILTERS);
     setPage(1);
+    setSelected(new Map());
+  };
+
+  const allVisibleSelected = rows.length > 0 && rows.every((row) => selected.has(row.id));
+  const toggleSelectAll = (checked: boolean) => setSelected((prev) => {
+    const next = new Map(prev);
+    rows.forEach((row) => (checked ? next.set(row.id, row) : next.delete(row.id)));
+    return next;
+  });
+  const toggleSelect = (row: MedcaseRecord, checked: boolean) => setSelected((prev) => {
+    const next = new Map(prev);
+    if (checked) next.set(row.id, row); else next.delete(row.id);
+    return next;
+  });
+  const openJob = (mode: "agent" | "group", records: MedcaseRecord[]) => {
+    if (!records.length) {
+      toast.warning("请先勾选病案");
+      return;
+    }
+    setJob({ mode, records });
   };
 
   const toggleSort = (column: string) => {
@@ -267,6 +293,20 @@ export default function MedCasesPage() {
           </form>
 
           <div className="flex shrink-0 flex-wrap items-center gap-2 border-b px-4 py-2.5">
+            <Button size="sm" className="h-8" onClick={() => openJob("agent", [...selected.values()])}>
+              <Bot className="h-3.5 w-3.5" />
+              智能体任务
+            </Button>
+            <Button size="sm" variant="outline" className="h-8" onClick={() => openJob("group", [...selected.values()])}>
+              <Users className="h-3.5 w-3.5" />
+              智能体组任务
+            </Button>
+            {selected.size > 0 && (
+              <span className="text-xs text-muted-foreground">
+                已选 {selected.size} 个病案
+                <button type="button" className="ml-2 text-primary" onClick={() => setSelected(new Map())}>清空</button>
+              </span>
+            )}
             <div className="ml-auto flex items-center gap-2">
               <Button size="sm" variant="outline" className="h-8" onClick={() => void load()} disabled={loading}>
                 {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
@@ -283,6 +323,10 @@ export default function MedCasesPage() {
             <Table>
               <TableHeader className="sticky top-0 z-10 bg-card">
                 <TableRow className="hover:bg-transparent">
+                  <TableHead className="w-10 px-3 py-2">
+                    <Checkbox aria-label="全选当前页" checked={allVisibleSelected}
+                      onCheckedChange={(checked) => toggleSelectAll(checked === true)} />
+                  </TableHead>
                   {sortable("病案编码", "mc_code")}
                   {sortable("姓名", "patient_name")}
                   {sortable("就诊类型", "visit_type")}
@@ -298,19 +342,23 @@ export default function MedCasesPage() {
               <TableBody>
                 {loading && rows.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={10} className="h-40 text-center text-muted-foreground">
+                    <TableCell colSpan={11} className="h-40 text-center text-muted-foreground">
                       <Loader2 className="mx-auto h-5 w-5 animate-spin" />
                     </TableCell>
                   </TableRow>
                 ) : rows.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={10} className="h-40 text-center text-sm text-muted-foreground">
+                    <TableCell colSpan={11} className="h-40 text-center text-sm text-muted-foreground">
                       暂无病案，可调整筛选条件，或新建一条病案
                     </TableCell>
                   </TableRow>
                 ) : (
                   rows.map((row) => (
-                    <TableRow key={row.id}>
+                    <TableRow key={row.id} data-state={selected.has(row.id) ? "selected" : undefined}>
+                      <TableCell className="px-3 py-2">
+                        <Checkbox aria-label={`选择病案 ${medcaseCode(row) || row.id}`} checked={selected.has(row.id)}
+                          onCheckedChange={(checked) => toggleSelect(row, checked === true)} />
+                      </TableCell>
                       <TableCell className="px-3 py-2 font-mono text-xs">{medcaseCode(row) || "-"}</TableCell>
                       <TableCell className="px-3 py-2 text-sm">{row.patient_name || "-"}</TableCell>
                       <TableCell className="px-3 py-2">
@@ -329,6 +377,10 @@ export default function MedCasesPage() {
                       <TableCell className="px-3 py-2 text-xs">{formatTime(row.updated_at)}</TableCell>
                       <TableCell className="px-3 py-2">
                         <div className="flex items-center gap-1">
+                          <Button size="sm" variant="ghost" className="h-7 px-2 text-primary" onClick={() => openJob("agent", [row])}>
+                            <Play className="h-3.5 w-3.5" />
+                            运行智能体
+                          </Button>
                           {row.can_edit && (
                             <Button size="sm" variant="ghost" className="h-7 px-2" onClick={() => openEdit(row)}>
                               <Pencil className="h-3.5 w-3.5" />
@@ -406,6 +458,9 @@ export default function MedCasesPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <BatchJobSubmitDialog open={!!job} onOpenChange={(open) => !open && setJob(null)}
+        records={job?.records || []} mode={job?.mode || "agent"} />
 
       <AlertDialog open={!!deleting} onOpenChange={(open) => !open && setDeleting(null)}>
         <AlertDialogContent>

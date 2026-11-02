@@ -33,6 +33,7 @@ from sqlalchemy import (
     Index,
     Integer,
     MetaData,
+    Numeric,
     String,
     Table,
     Text,
@@ -5182,6 +5183,101 @@ medcase_user_category_links = Table(
                          ondelete="CASCADE", name="medcase_user_category_links_user_id_category_id_fkey"),
     Index("idx_medcase_category_case", "user_id", "medcase_id"),
 )
+# Colleague-platform layout; agent_id holds a skill_id here. type 0 = normal group,
+# 100 = temporary single-agent group created by batch jobs. Deletion is soft.
+mda_agent_groups = Table(
+    "mda_agent_groups", metadata,
+    Column("id", String(40), primary_key=True), Column("name", String(255), nullable=False),
+    Column("description", Text, nullable=False, server_default=""),
+    Column("status", Integer, nullable=False, server_default="1"),
+    Column("type", Integer, nullable=False, server_default="0"),
+    Column("level", Integer, nullable=False, server_default="1"),
+    Column("created_by", String, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    Column("updated_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    Column("deleted_at", DateTime(timezone=True)),
+    Index("idx_agent_groups_owner", "created_by", text("created_at DESC")),
+)
+mda_agent_group_members = Table(
+    "mda_agent_group_members", metadata,
+    Column("group_id", String(40), ForeignKey("mda_agent_groups.id"), primary_key=True),
+    Column("agent_id", String, primary_key=True),
+    Column("idx", Integer, nullable=False, server_default="0"),
+    Column("created_by", String, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+)
+# Batch jobs: medcases x group members. An item's result_id is the skill run it launched;
+# a patient's report_id is its summary row in mda_medcase_result (agent_id='all').
+batch_jobs = Table(
+    "batch_jobs", metadata,
+    Column("id", String(40), primary_key=True), Column("job_name", String(255), nullable=False),
+    Column("status", String(20), nullable=False, server_default="待处理"),
+    Column("group_id", String(40), nullable=False), Column("group_name", String(255), nullable=False),
+    Column("patient_ids", JSONB, nullable=False),
+    Column("concurrency", Integer, nullable=False),
+    Column("total_count", Integer, nullable=False),
+    Column("success_count", Integer, nullable=False, server_default="0"),
+    Column("failed_count", Integer, nullable=False, server_default="0"),
+    Column("skipped_count", Integer, nullable=False, server_default="0"),
+    Column("progress", Numeric(5, 2), nullable=False, server_default="0"),
+    Column("scheduled_at", DateTime(timezone=True)),
+    Column("is_scheduled", Boolean, nullable=False, server_default=text("false")),
+    Column("started_at", DateTime(timezone=True)), Column("completed_at", DateTime(timezone=True)),
+    Column("error_msg", Text), Column("created_by", String, nullable=False),
+    Column("request_id", String(80), nullable=False), Column("request_hash", String(64), nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    Column("updated_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    UniqueConstraint("created_by", "request_id", name="batch_jobs_created_by_request_id_key"),
+    CheckConstraint("concurrency BETWEEN 1 AND 10", name="batch_jobs_concurrency_check"),
+    Index("idx_batch_jobs_owner", "created_by", text("created_at DESC")),
+    Index("idx_batch_jobs_due", "status", "scheduled_at"),
+)
+batch_job_patients = Table(
+    "batch_job_patients", metadata,
+    Column("id", String(40), primary_key=True),
+    Column("job_id", String(40), ForeignKey("batch_jobs.id"), nullable=False),
+    Column("patient_id", String(40), nullable=False), Column("patient_name", Text), Column("patient_code", Text),
+    Column("report_id", String(40), nullable=False),
+    Column("status", String(20), nullable=False, server_default="待处理"), Column("error_msg", Text),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    Column("completed_at", DateTime(timezone=True)),
+    UniqueConstraint("job_id", "patient_id", name="batch_job_patients_job_id_patient_id_key"),
+)
+batch_job_items = Table(
+    "batch_job_items", metadata,
+    Column("id", String(40), primary_key=True),
+    Column("job_id", String(40), ForeignKey("batch_jobs.id"), nullable=False),
+    Column("patient_id", String(40), nullable=False), Column("patient_name", Text), Column("patient_code", Text),
+    Column("agent_id", String, nullable=False), Column("agent_name", Text, nullable=False),
+    Column("idx", Integer, nullable=False),
+    Column("status", String(20), nullable=False, server_default="待处理"),
+    Column("result_id", String), Column("retry_count", Integer, nullable=False, server_default="0"),
+    Column("started_at", DateTime(timezone=True)), Column("completed_at", DateTime(timezone=True)),
+    Column("duration", Integer), Column("error_msg", Text),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    Column("updated_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    UniqueConstraint("job_id", "patient_id", "agent_id", name="batch_job_items_job_id_patient_id_agent_id_key"),
+    Index("idx_batch_items_dispatch", "job_id", "status"),
+)
+batch_job_summary_nodes = Table(
+    "batch_job_summary_nodes", metadata,
+    Column("id", String(40), primary_key=True),
+    Column("job_id", String(40), ForeignKey("batch_jobs.id"), nullable=False),
+    Column("patient_record_id", String(40), ForeignKey("batch_job_patients.id"), nullable=False),
+    Column("stage", String(10), nullable=False), Column("level", Integer, nullable=False),
+    Column("sequence", Integer, nullable=False), Column("inputs", JSONB, nullable=False), Column("content", Text),
+    Column("status", String(20), nullable=False, server_default="待处理"),
+    Column("retry_count", Integer, nullable=False, server_default="0"),
+    Column("next_retry_at", DateTime(timezone=True)), Column("lease_until", DateTime(timezone=True)),
+    Column("execution_token", String(40)),
+    Column("started_at", DateTime(timezone=True)), Column("completed_at", DateTime(timezone=True)),
+    Column("error_msg", Text),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    Column("updated_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    UniqueConstraint("patient_record_id", "level", "sequence",
+                     name="batch_job_summary_nodes_patient_record_id_level_sequence_key"),
+    Index("idx_batch_nodes_dispatch", "job_id", "status", "lease_until"),
+)
 MEDCASE_FUNCTION_DDL = (
     # No med_ext_id column here: only a uuid-shaped platform user id resolves.
     """CREATE OR REPLACE FUNCTION resolve_medcase_platform_user(external_id text)
@@ -5245,7 +5341,9 @@ def _ensure_patient_record_snapshot_schema(conn: Any) -> None:
         _ensure_schema_ddl(conn, f"ALTER TABLE encounter_versions ADD COLUMN {name} {definition}",
                            kind='column', relation='encounter_versions', name=name)
     for table in (mda_medcase_info, mda_medcase_data, patient_record_snapshot_imports, mda_medcase_my,
-                  mda_medcase_result, medcase_user_categories, medcase_user_category_links):
+                  mda_medcase_result, medcase_user_categories, medcase_user_category_links,
+                  mda_agent_groups, mda_agent_group_members, batch_jobs, batch_job_patients,
+                  batch_job_items, batch_job_summary_nodes):
         table.create(conn, checkfirst=True)
     for ddl in MEDCASE_FUNCTION_DDL:
         conn.execute(text(ddl))

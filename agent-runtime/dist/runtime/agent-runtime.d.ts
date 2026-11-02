@@ -35,6 +35,7 @@ export declare class AgentRuntimeService {
     private maintenanceTimer;
     constructor(config: RuntimeConfig);
     initialize(): Promise<void>;
+    private waitForRecoveryGatewayReady;
     createSession(sessionId: string): Promise<{
         session_id: string;
         engine_state: "ready";

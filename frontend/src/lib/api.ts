@@ -11888,6 +11888,82 @@ export function deleteMedcase(id: string) {
   return requestJson<{ deleted: boolean }>(`/medcases/${recordId(id)}`, { method: "DELETE" });
 }
 
+export type AgentGroup = {
+  id: string; name: string; description: string; status: number; type: number;
+  member_count: number; created_at: string; updated_at: string;
+  members?: { agent_id: string; name: string | null; idx: number }[];
+};
+export type AgentGroupInput = { name: string; description: string; status: 1 | 2; agent_ids: string[] };
+export function listAgentGroups(params: Record<string, string | number>) {
+  const query = new URLSearchParams(
+    Object.entries(params).filter(([, value]) => value !== "").map(([key, value]) => [key, String(value)]),
+  );
+  return requestJson<{ items: AgentGroup[]; total: number }>(`/agent-groups?${query}`);
+}
+export function getAgentGroup(id: string) {
+  return requestJson<AgentGroup>(`/agent-groups/${recordId(id)}`);
+}
+export function saveAgentGroup(body: AgentGroupInput, id?: string) {
+  return requestJson<AgentGroup>(id ? `/agent-groups/${recordId(id)}` : "/agent-groups", {
+    method: id ? "PUT" : "POST", body: JSON.stringify(body),
+  });
+}
+export function deleteAgentGroup(id: string) {
+  return requestJson<{ deleted: boolean }>(`/agent-groups/${recordId(id)}`, { method: "DELETE" });
+}
+
+export const BATCH_JOB_STATUSES = ["待处理", "运行中", "已暂停", "已停止", "已完成", "部分完成", "失败"] as const;
+export const isActiveBatchJob = (status: string) => ["待处理", "运行中", "已暂停"].includes(status);
+export type BatchJobInput = {
+  job_name: string; medcase_ids: string[]; agent_id?: string; group_id?: string;
+  concurrency: number; scheduled_at: string | null; request_id: string;
+};
+export type BatchJob = {
+  id: string; job_name: string; status: string; group_id: string; group_name: string; concurrency: number;
+  total_count: number; success_count: number; failed_count: number; skipped_count: number; progress: number;
+  summary_total: number; summary_done: number; summary_failed: number; summary_skipped: number;
+  scheduled_at: string | null; is_scheduled: boolean; started_at: string | null; completed_at: string | null;
+  created_at: string; error_msg: string | null; duration: number;
+};
+export type BatchJobItem = {
+  id: string; patient_id: string; patient_name: string | null; patient_code: string | null;
+  agent_id: string; agent_name: string; status: string; retry_count: number;
+  result_id: string | null; duration: number | null; error_msg: string | null;
+};
+export type BatchJobPatient = {
+  id: string; patient_id: string; patient_name: string | null; patient_code: string | null;
+  status: string; error_msg: string | null;
+};
+const batchQuery = (params: Record<string, string | number>) => new URLSearchParams(
+  Object.entries(params).filter(([, value]) => value !== "").map(([key, value]) => [key, String(value)]),
+);
+export function createBatchJob(body: BatchJobInput) {
+  return requestJson<BatchJob>("/batch-jobs", { method: "POST", body: JSON.stringify(body) });
+}
+export function listBatchJobs(params: Record<string, string | number>) {
+  return requestJson<{ items: BatchJob[]; total: number }>(`/batch-jobs?${batchQuery(params)}`);
+}
+export function batchJobStatistics(params: Record<string, string | number>) {
+  return requestJson<Record<string, number>>(`/batch-jobs/statistics?${batchQuery(params)}`);
+}
+export function getBatchJob(id: string) {
+  return requestJson<BatchJob>(`/batch-jobs/${recordId(id)}`);
+}
+export function listBatchJobItems(id: string, page: number) {
+  return requestJson<{ items: BatchJobItem[]; total: number }>(`/batch-jobs/${recordId(id)}/items?page=${page}&page_size=20`);
+}
+export function listBatchJobPatients(id: string, page: number) {
+  return requestJson<{ items: BatchJobPatient[]; total: number }>(`/batch-jobs/${recordId(id)}/patients?page=${page}&page_size=20`);
+}
+export function getBatchJobPatientReport(jobId: string, patientRecordId: string) {
+  return requestJson<{ id: string; title: string; content: string; created_at: string }>(
+    `/batch-jobs/${recordId(jobId)}/patients/${recordId(patientRecordId)}/report`,
+  );
+}
+export function controlBatchJob(id: string, action: "pause" | "continue" | "stop") {
+  return requestJson<BatchJob>(`/batch-jobs/${recordId(id)}/${action}`, { method: "POST" });
+}
+
 export type HisSourceRecord = {
   source_record_id: string; mc_code: string | null; visit_type: number; visit_date: string | null;
   detail_count: number; last_read_at: string | null;

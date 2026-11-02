@@ -322,6 +322,7 @@ async def run_agent_runtime_tool_job(ctx: dict[str, Any], invocation_id: str) ->
 
 from app.services.source_qa_service import run_source_qa_job, reconcile_source_qa_turns
 from app.services.batch_report_service import run_batch_report_job
+from app.services.batch_job_worker import dispatch_batch_jobs, run_batch_summary_node
 
 
 class WorkerSettings:
@@ -342,8 +343,10 @@ class WorkerSettings:
         purge_llm_call_audit_retention_job,
         reconcile_content_deployment_job,
         run_agent_runtime_tool_job,
+        func(run_batch_summary_node, keep_result=0, timeout=420),
     ]
     cron_jobs = [
+        cron(dispatch_batch_jobs, second=set(range(0, 60, 5)), run_at_startup=True, unique=True),
         cron(dispatch_patient_record_identities, second={0, 15, 30, 45}, run_at_startup=True, unique=True),
         cron(reconcile_source_qa_turns, second={0, 15, 30, 45}, unique=True),
         cron(run_llm_capability_health, hour=2, minute=15),

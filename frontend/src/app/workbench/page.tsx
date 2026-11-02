@@ -17,7 +17,7 @@
  */
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { BarChart3, BookOpen, ChevronRight, ClipboardList, Clock, FolderOpen, Layers } from "lucide-react";
+import { BarChart3, BookOpen, ChevronRight, ClipboardList, Clock, FolderOpen, Layers, ListChecks, Users } from "lucide-react";
 
 import { Main } from "@/components/layout/main";
 import { ProductMobileNavTrigger } from "@/components/layout/product-mobile-nav-trigger";
@@ -62,6 +62,8 @@ type WorkbenchFeature = {
  */
 const VOCABULARY_CAPABILITY = getProductCapability("knowledge_admin.vocabulary");
 const MEDCASES_CAPABILITY = getProductCapability("patient_records.medcases");
+const AGENT_GROUPS_CAPABILITY = getProductCapability("patient_records.agent_groups");
+const BATCH_JOBS_CAPABILITY = getProductCapability("patient_records.batch_jobs");
 
 const WORKBENCH_FEATURES: WorkbenchFeature[] = [
   {
@@ -82,6 +84,28 @@ const WORKBENCH_FEATURES: WorkbenchFeature[] = [
         icon: ClipboardList,
         gradient: "linear-gradient(135deg,#20c6b2,#10a697)",
         capability: MEDCASES_CAPABILITY,
+      }]
+    : []),
+  ...(AGENT_GROUPS_CAPABILITY
+    ? [{
+        key: AGENT_GROUPS_CAPABILITY.id,
+        title: AGENT_GROUPS_CAPABILITY.label,
+        description: AGENT_GROUPS_CAPABILITY.description,
+        href: AGENT_GROUPS_CAPABILITY.route,
+        icon: Users,
+        gradient: "linear-gradient(135deg,#ffa94d,#f08c00)",
+        capability: AGENT_GROUPS_CAPABILITY,
+      }]
+    : []),
+  ...(BATCH_JOBS_CAPABILITY
+    ? [{
+        key: BATCH_JOBS_CAPABILITY.id,
+        title: BATCH_JOBS_CAPABILITY.label,
+        description: BATCH_JOBS_CAPABILITY.description,
+        href: BATCH_JOBS_CAPABILITY.route,
+        icon: ListChecks,
+        gradient: "linear-gradient(135deg,#748ffc,#4c6ef5)",
+        capability: BATCH_JOBS_CAPABILITY,
       }]
     : []),
   ...(VOCABULARY_CAPABILITY
