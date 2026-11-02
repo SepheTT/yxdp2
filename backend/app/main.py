@@ -42,6 +42,7 @@ from app.api.v1.external_api_readiness import router as external_api_readiness_r
 from app.api.v1.runtime_diagnostics import router as runtime_diagnostics_router
 from app.api.v1.document_distillation import router as document_distillation_router
 from app.api.v1.patient_records import router as patient_records_router
+from app.api.v1.medcases import router as medcases_router
 from app.api.internal.agent_runtime import router as internal_agent_runtime_router
 from app.core.config import get_settings
 from app.core.database import close_pool, fetch_one, get_conn, init_db, init_pool
@@ -520,6 +521,7 @@ app.include_router(label_library_router, prefix=settings.api_prefix)
 from app.api.v1.vocabulary import router as vocabulary_router
 app.include_router(vocabulary_router, prefix=settings.api_prefix)
 app.include_router(patient_records_router, prefix=settings.api_prefix)
+app.include_router(medcases_router, prefix=settings.api_prefix)
 app.include_router(audits_router, prefix=settings.api_prefix)
 app.include_router(offline_delivery_status_router, prefix=settings.api_prefix)
 app.include_router(external_api_readiness_router, prefix=settings.api_prefix)

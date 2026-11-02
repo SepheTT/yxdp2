@@ -61,6 +61,7 @@ type WorkbenchFeature = {
  * 首页，白点一下。想撤掉这张卡：删掉下面 `...(VOCABULARY_CAPABILITY ? [...] : [])` 一段即可。
  */
 const VOCABULARY_CAPABILITY = getProductCapability("knowledge_admin.vocabulary");
+const MEDCASES_CAPABILITY = getProductCapability("patient_records.medcases");
 
 const WORKBENCH_FEATURES: WorkbenchFeature[] = [
   {
@@ -72,6 +73,17 @@ const WORKBENCH_FEATURES: WorkbenchFeature[] = [
     icon: FolderOpen,
     gradient: "linear-gradient(135deg,#4d93f8,#3072f0)",
   },
+  ...(MEDCASES_CAPABILITY
+    ? [{
+        key: MEDCASES_CAPABILITY.id,
+        title: MEDCASES_CAPABILITY.label,
+        description: MEDCASES_CAPABILITY.description,
+        href: MEDCASES_CAPABILITY.route,
+        icon: ClipboardList,
+        gradient: "linear-gradient(135deg,#20c6b2,#10a697)",
+        capability: MEDCASES_CAPABILITY,
+      }]
+    : []),
   ...(VOCABULARY_CAPABILITY
     ? [{
         key: VOCABULARY_CAPABILITY.id,

@@ -11862,6 +11862,32 @@ export function mutateDocumentSourceVersion(fileId: string, revision: number, bo
 }
 
 
+export type MedcaseRecord = {
+  id: string; userid: string | null; platform_user_id: string | null; instid: string | null;
+  patient_code: string | null; patient_name: string | null; visit_type: number;
+  visit_number: string | null; visit_date: string | null; mc_code: string | null; note: string | null;
+  created_at: string | null; updated_at: string | null; can_edit: boolean; can_delete: boolean;
+};
+export type MedcaseUpsert = {
+  patient_code: string | null; patient_name: string | null; visit_type: 1 | 2;
+  visit_number: string | null; visit_date: string | null; mc_code: string | null; note: string | null;
+};
+export function listMedcases(params: Record<string, string | number>) {
+  const query = new URLSearchParams(
+    Object.entries(params).filter(([, value]) => value !== "").map(([key, value]) => [key, String(value)]),
+  );
+  return requestJson<{ items: MedcaseRecord[]; total: number }>(`/medcases?${query}`);
+}
+export function createMedcase(body: MedcaseUpsert) {
+  return requestJson<MedcaseRecord>("/medcases", { method: "POST", body: JSON.stringify(body) });
+}
+export function updateMedcase(id: string, body: MedcaseUpsert) {
+  return requestJson<MedcaseRecord>(`/medcases/${recordId(id)}`, { method: "PUT", body: JSON.stringify(body) });
+}
+export function deleteMedcase(id: string) {
+  return requestJson<{ deleted: boolean }>(`/medcases/${recordId(id)}`, { method: "DELETE" });
+}
+
 export type HisSourceRecord = {
   source_record_id: string; mc_code: string | null; visit_type: number; visit_date: string | null;
   detail_count: number; last_read_at: string | null;

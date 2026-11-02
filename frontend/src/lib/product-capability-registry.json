@@ -570,6 +570,23 @@
       "backendPolicyRef": "authenticated_viewer"
     },
     {
+      "id": "patient_records.medcases",
+      "label": "病历管理",
+      "description": "维护院内病案信息",
+      "route": "/med-cases",
+      "sourceFile": "src/app/(reviewer)/med-cases/page.tsx",
+      "ownerDomain": "patient_records",
+      "audience": ["member", "admin"],
+      "accessProfiles": ["standard"],
+      "searchableKeywords": ["病历管理", "病案管理", "病案"],
+      "parentId": "home.workbench",
+      "showInPrimaryNav": false,
+      "showInManagementDirectory": false,
+      "showInGlobalSearch": true,
+      "entrySurface": "contextual",
+      "backendPolicyRef": "patient_record_owner_acl"
+    },
+    {
       "id": "patient_records.list",
       "label": "病历",
       "description": "查看和管理自己的病历原件",

@@ -5107,7 +5107,9 @@ def _ensure_terminology_storage(conn: Any) -> None:
       WHERE scope_id='public' AND active_release_id IS NULL"""), values)
 
 
-# Colleague-owned source rows: only the development loader writes these tables.
+# Colleague-owned source rows: the development loader writes both tables; the workbench
+# 病历管理 page (api/v1/medcases.py) also edits mda_medcase_info rows. Triggers below keep
+# mda_medcase_my in sync and delete a case's mda_medcase_data rows with the case.
 mda_medcase_info = Table(
     "mda_medcase_info", metadata,
     Column("id", String(40), primary_key=True), Column("userid", String(40)),
@@ -5127,6 +5129,93 @@ mda_medcase_data = Table(
     Column("reference_source", String(200)), Column("header_content", Text), Column("embedding_content", Text),
     Column("created_at", DateTime(timezone=True)), Column("updated_at", DateTime(timezone=True)),
     Index("idx_mda_medcase_data_mcid", "mcid"),
+)
+# Same layout as the colleague platform; its FKs to profiles(user_id) are omitted
+# because this platform's users.user_id is free text, not a uuid.
+mda_medcase_my = Table(
+    "mda_medcase_my", metadata,
+    Column("id", String(40), primary_key=True), Column("userid", String(40), primary_key=True),
+    Column("created_at", DateTime(timezone=True), server_default=text("CURRENT_TIMESTAMP")),
+    Column("updated_at", DateTime(timezone=True), server_default=text("CURRENT_TIMESTAMP")),
+    Column("mc_code", String(40)), Column("platform_user_id", UUID),
+    Index("idx_mda_medcase_my_mc_code", "mc_code"), Index("idx_mda_medcase_my_updated_at", "updated_at"),
+    Index("idx_mda_medcase_my_userid", "userid"),
+    Index("idx_medcase_my_platform_user_case", "platform_user_id", "id"),
+)
+mda_medcase_result = Table(
+    "mda_medcase_result", metadata,
+    Column("id", String(40), primary_key=True), Column("mcid", String(100)), Column("agent_id", String(40)),
+    Column("title", String(50), nullable=False), Column("content_size", Integer), Column("content", Text),
+    Column("status", Integer, server_default="0"),
+    Column("created_at", DateTime, server_default=text("now()")),
+    Column("updated_at", DateTime, server_default=text("now()")),
+    Column("created_by", String(40)),
+    Column("job_id", String(40), server_default=""), Column("job_item_id", String(40), server_default=""),
+    Column("kg", JSONB, nullable=False, server_default=text("'[]'::jsonb")),
+    Index("idx_batch_report_lookup", "job_id", "job_item_id", "mcid", "agent_id"),
+    Index("idx_mda_medcase_result_agent", "agent_id"),
+    Index("idx_mda_medcase_result_created", text("created_at DESC")),
+    Index("idx_mda_medcase_result_created_by", "created_by", text("created_at DESC")),
+    Index("idx_mda_medcase_result_mcid", "mcid"),
+)
+medcase_user_categories = Table(
+    "medcase_user_categories", metadata,
+    Column("id", UUID, primary_key=True), Column("user_id", Text, nullable=False),
+    Column("name", String(100), nullable=False), Column("parent_id", UUID),
+    Column("sort_order", Integer, nullable=False, server_default="0"),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    Column("updated_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    UniqueConstraint("user_id", "id", name="medcase_user_categories_user_id_id_key"),
+    ForeignKeyConstraint(["user_id", "parent_id"], ["medcase_user_categories.user_id", "medcase_user_categories.id"],
+                         ondelete="CASCADE", name="medcase_user_categories_user_id_parent_id_fkey"),
+    CheckConstraint("parent_id IS DISTINCT FROM id", name="medcase_user_categories_check"),
+    CheckConstraint("length(btrim(name)) > 0", name="medcase_user_categories_name_check"),
+    Index("idx_medcase_categories_parent", "user_id", "parent_id"),
+)
+medcase_user_category_links = Table(
+    "medcase_user_category_links", metadata,
+    Column("user_id", Text, primary_key=True), Column("category_id", UUID, primary_key=True),
+    Column("medcase_id", String(40), ForeignKey("mda_medcase_info.id", ondelete="CASCADE",
+                                                name="medcase_user_category_links_medcase_id_fkey"), primary_key=True),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    ForeignKeyConstraint(["user_id", "category_id"], ["medcase_user_categories.user_id", "medcase_user_categories.id"],
+                         ondelete="CASCADE", name="medcase_user_category_links_user_id_category_id_fkey"),
+    Index("idx_medcase_category_case", "user_id", "medcase_id"),
+)
+MEDCASE_FUNCTION_DDL = (
+    # No med_ext_id column here: only a uuid-shaped platform user id resolves.
+    """CREATE OR REPLACE FUNCTION resolve_medcase_platform_user(external_id text)
+    RETURNS uuid LANGUAGE sql STABLE SET search_path FROM CURRENT AS $$
+        SELECT CASE WHEN count(*)=1 THEN min(u.user_id)::uuid ELSE NULL END
+        FROM users u WHERE u.user_id = btrim(external_id)
+        AND u.user_id ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+    $$""",
+    """CREATE OR REPLACE FUNCTION sync_medcase_my()
+    RETURNS trigger LANGUAGE plpgsql SET search_path FROM CURRENT AS $$
+    BEGIN
+        IF NEW.userid IS NOT NULL THEN
+            INSERT INTO mda_medcase_my(id, userid, platform_user_id, mc_code, created_at, updated_at)
+            VALUES(NEW.id, NEW.userid, resolve_medcase_platform_user(NEW.userid), NEW.mc_code,
+                COALESCE(NEW.created_at, CURRENT_TIMESTAMP), CURRENT_TIMESTAMP)
+            ON CONFLICT(id, userid) DO UPDATE SET mc_code=EXCLUDED.mc_code,
+                platform_user_id=COALESCE(mda_medcase_my.platform_user_id, EXCLUDED.platform_user_id),
+                updated_at=CURRENT_TIMESTAMP;
+        END IF;
+        RETURN NEW;
+    END $$""",
+    """CREATE OR REPLACE FUNCTION delete_medcase_my()
+    RETURNS trigger LANGUAGE plpgsql SET search_path FROM CURRENT AS $$
+    BEGIN
+        DELETE FROM mda_medcase_data WHERE mcid = OLD.id;
+        DELETE FROM mda_medcase_my WHERE id = OLD.id AND userid = OLD.userid;
+        RETURN OLD;
+    END $$""",
+    """CREATE TRIGGER trg_mda_medcase_info_sync
+    AFTER INSERT OR UPDATE ON mda_medcase_info
+    FOR EACH ROW EXECUTE FUNCTION sync_medcase_my()""",
+    """CREATE TRIGGER trg_mda_medcase_info_delete
+    AFTER DELETE ON mda_medcase_info
+    FOR EACH ROW EXECUTE FUNCTION delete_medcase_my()""",
 )
 patient_record_snapshot_imports = Table(
     "patient_record_snapshot_imports", metadata,
@@ -5155,8 +5244,11 @@ def _ensure_patient_record_snapshot_schema(conn: Any) -> None:
     ):
         _ensure_schema_ddl(conn, f"ALTER TABLE encounter_versions ADD COLUMN {name} {definition}",
                            kind='column', relation='encounter_versions', name=name)
-    for table in (mda_medcase_info, mda_medcase_data, patient_record_snapshot_imports):
+    for table in (mda_medcase_info, mda_medcase_data, patient_record_snapshot_imports, mda_medcase_my,
+                  mda_medcase_result, medcase_user_categories, medcase_user_category_links):
         table.create(conn, checkfirst=True)
+    for ddl in MEDCASE_FUNCTION_DDL:
+        conn.execute(text(ddl))
     # Use an installed vector type only; never install extensions in startup.
     vector = conn.execute(text("SELECT n.nspname FROM pg_type t JOIN pg_namespace n ON n.oid=t.typnamespace WHERE t.typname='vector' AND t.typtype='b' ORDER BY n.nspname LIMIT 1")).scalar()
     if vector:
