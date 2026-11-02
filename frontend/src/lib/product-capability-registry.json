@@ -1469,6 +1469,40 @@
       "showInGlobalSearch": true,
       "entrySurface": "management_directory",
       "backendPolicyRef": "authenticated_admin"
+    },
+    {
+      "id": "home.pharmacist_workbench",
+      "label": "药师工作台",
+      "description": "药师日常概览：任务进度、分析报告、病案与智能体入口",
+      "route": "/pharmacist-workbench",
+      "sourceFile": "src/app/(reviewer)/pharmacist-workbench/page.tsx",
+      "ownerDomain": "home",
+      "audience": ["member", "admin"],
+      "accessProfiles": ["standard"],
+      "searchableKeywords": ["药师工作台", "药师", "工作概览"],
+      "parentId": "home.workbench",
+      "showInPrimaryNav": false,
+      "showInManagementDirectory": false,
+      "showInGlobalSearch": true,
+      "entrySurface": "contextual",
+      "backendPolicyRef": "authenticated_member"
+    },
+    {
+      "id": "home.task_center",
+      "label": "任务中心",
+      "description": "指派任务、提交产物与验收流转",
+      "route": "/task-center",
+      "sourceFile": "src/app/(reviewer)/task-center/page.tsx",
+      "ownerDomain": "home",
+      "audience": ["member", "admin"],
+      "accessProfiles": ["standard"],
+      "searchableKeywords": ["任务中心", "协作任务", "指派任务", "验收"],
+      "parentId": "home.workbench",
+      "showInPrimaryNav": false,
+      "showInManagementDirectory": false,
+      "showInGlobalSearch": true,
+      "entrySurface": "contextual",
+      "backendPolicyRef": "authenticated_member"
     }
   ]
 }

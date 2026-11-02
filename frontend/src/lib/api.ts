@@ -11964,6 +11964,126 @@ export function controlBatchJob(id: string, action: "pause" | "continue" | "stop
   return requestJson<BatchJob>(`/batch-jobs/${recordId(id)}/${action}`, { method: "POST" });
 }
 
+export type BatchReportRow = {
+  id: string; title: string; created_at: string; job_id: string; mcid: string | null;
+  job_name: string | null; patient_record_id: string | null; patient_name: string | null;
+  patient_code: string | null; agent_name: string | null;
+};
+export function listBatchReports(limit = 5) {
+  return requestJson<{ items: BatchReportRow[] }>(`/batch-jobs/reports?limit=${limit}`);
+}
+export function getBatchReportCount(day?: string) {
+  return requestJson<{ count: number; date: string | null }>(
+    `/batch-jobs/reports/count${day ? `?day=${encodeURIComponent(day)}` : ""}`);
+}
+
+// ── 任务中心（协作任务）────────────────────────────────────────────
+export type TaskScope = "assigned" | "created";
+export type TaskMember = {
+  user_id: string; name: string | null; avatar_url: string | null; hospital: string | null;
+  department: string | null; title: string | null; role: string | null;
+  org_ids: string[]; org_names: string[]; is_self: boolean;
+};
+export type TaskAttachment = { name: string; url: string; size: number };
+export type TaskRow = {
+  id: string; title: string; content: string; status: string; priority: number;
+  org_id: string | null; creator_id: string; creator_name: string | null; due_at: string | null;
+  assignee_total: number; assignee_done: number; submission_total: number;
+  created_at: string; updated_at: string; completed_at: string | null;
+  my_status: string | null; my_submission_count: number; pending_review_count: number; is_overdue: boolean;
+};
+export type TaskAssignee = {
+  id: string; assignee_id: string; name: string | null; avatar_url: string | null;
+  hospital: string | null; department: string | null; status: string; submission_count: number;
+  accepted_at: string | null; last_submitted_at: string | null; completed_at: string | null;
+};
+export type TaskSubmission = {
+  id: string; task_id: string; assignee_id: string; assignee_name: string | null; version: number;
+  content: string; attachments: TaskAttachment[]; review_status: string; review_comment: string;
+  reviewed_by: string | null; reviewed_at: string | null; created_at: string;
+};
+export type TaskPermissions = { accept: boolean; submit: boolean; review: boolean; cancel: boolean };
+export type TaskDetail = {
+  task: TaskRow; assignees: TaskAssignee[]; submissions: TaskSubmission[];
+  my: TaskAssignee | null; can: TaskPermissions;
+};
+export type TaskStats = {
+  total: number; pending: number; in_progress: number; submitted: number;
+  completed: number; cancelled: number; overdue: number; pending_review: number;
+};
+export type TaskCreateInput = {
+  title: string; content: string; assignee_ids: string[]; due_at: string | null;
+};
+export type TaskSubmissionInput = { content: string; attachments: TaskAttachment[] };
+
+export const TASK_STATUS_LABELS: Record<string, string> = {
+  pending: "待接收", in_progress: "进行中", submitted: "待确认", completed: "已完成", cancelled: "已取消",
+};
+export const TASK_ASSIGNEE_STATUS_LABELS: Record<string, string> = {
+  pending: "待接收", in_progress: "进行中", submitted: "待确认", completed: "已完成",
+};
+export const TASK_REVIEW_STATUS_LABELS: Record<string, string> = {
+  pending: "待验收", approved: "已通过", rejected: "已驳回",
+};
+export const TASK_STATUS_TABS: { value: string | null; label: string }[] = [
+  { value: null, label: "全部" },
+  { value: "pending", label: "待接收" },
+  { value: "in_progress", label: "进行中" },
+  { value: "submitted", label: "待确认" },
+  { value: "completed", label: "已完成" },
+];
+
+export function formatTaskDueDate(value: string | null): string {
+  if (!value) return "未设置";
+  return new Intl.DateTimeFormat("zh-CN", {
+    timeZone: "Asia/Shanghai", dateStyle: "medium", timeStyle: "short",
+  }).format(new Date(value));
+}
+/** datetime-local（"2026-09-30T18:00"）按东八区解释成带时区的 ISO。 */
+export function taskDueInputToISO(value: string): string | null {
+  if (!value) return null;
+  const normalized = value.length === 16 ? `${value}:00+08:00` : value;
+  const date = new Date(normalized);
+  return Number.isNaN(date.getTime()) ? null : date.toISOString();
+}
+
+export function listTaskMembers(keyword = "") {
+  return requestJson<TaskMember[]>(`/tasks/members${keyword ? `?keyword=${encodeURIComponent(keyword)}` : ""}`);
+}
+export function fetchTaskStats(scope: TaskScope) {
+  return requestJson<TaskStats>(`/tasks/stats?scope=${scope}`);
+}
+export function listOrgTasks(params: {
+  scope: TaskScope; status?: string | null; keyword?: string; page: number; page_size: number;
+}) {
+  const query = new URLSearchParams({ scope: params.scope, page: String(params.page), page_size: String(params.page_size) });
+  if (params.status) query.set("status", params.status);
+  if (params.keyword) query.set("keyword", params.keyword);
+  return requestJson<{ items: TaskRow[]; total: number; page: number; page_size: number }>(`/tasks?${query}`);
+}
+export function createOrgTask(body: TaskCreateInput) {
+  return requestJson<TaskDetail>("/tasks", { method: "POST", body: JSON.stringify(body) });
+}
+export function getOrgTask(id: string) {
+  return requestJson<TaskDetail>(`/tasks/${encodeURIComponent(id)}`);
+}
+export function acceptOrgTask(id: string) {
+  return requestJson<TaskDetail>(`/tasks/${encodeURIComponent(id)}/accept`, { method: "POST" });
+}
+export function submitOrgTaskArtifact(id: string, body: TaskSubmissionInput) {
+  return requestJson<TaskDetail>(`/tasks/${encodeURIComponent(id)}/submissions`, {
+    method: "POST", body: JSON.stringify(body),
+  });
+}
+export function reviewOrgTaskSubmission(id: string, submissionId: string, action: "approve" | "reject", comment: string) {
+  return requestJson<TaskDetail>(
+    `/tasks/${encodeURIComponent(id)}/submissions/${encodeURIComponent(submissionId)}/review`,
+    { method: "POST", body: JSON.stringify({ action, comment }) });
+}
+export function cancelOrgTask(id: string) {
+  return requestJson<TaskDetail>(`/tasks/${encodeURIComponent(id)}/cancel`, { method: "POST" });
+}
+
 export type HisSourceRecord = {
   source_record_id: string; mc_code: string | null; visit_type: number; visit_date: string | null;
   detail_count: number; last_read_at: string | null;

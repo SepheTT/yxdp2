@@ -1,7 +1,7 @@
 """病案批量智能体任务 API（病历管理提交，任务监控查看）。"""
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Query
@@ -58,6 +58,20 @@ def list_jobs(page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=10
 @router.get("/statistics")
 def statistics(filters=Depends(_filters), user: CurrentUser = Depends(_writer), conn=Depends(get_db)):
     return ok(service.statistics(conn, user, filters))
+
+
+@router.get("/reports")
+def recent_reports(limit: int = Query(5, ge=1, le=50), user: CurrentUser = Depends(_writer),
+                   conn=Depends(get_db)):
+    """最近的分析报告（工作台用）。"""
+    return ok(service.recent_reports(conn, user, limit=limit))
+
+
+@router.get("/reports/count")
+def report_count(day: date | None = Query(None), user: CurrentUser = Depends(_writer),
+                 conn=Depends(get_db)):
+    """报告计数；不传 day 统计全部，给 day 按上海时区自然日统计。"""
+    return ok(service.report_count(conn, user, day=day))
 
 
 @router.get("/{job_id}")

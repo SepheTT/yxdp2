@@ -5278,6 +5278,60 @@ batch_job_summary_nodes = Table(
                      name="batch_job_summary_nodes_patient_record_id_level_sequence_key"),
     Index("idx_batch_nodes_dispatch", "job_id", "status", "lease_until"),
 )
+# 任务中心（协作任务）：任务 → 执行人 → 产物。状态码存英文，中文只在界面展示。
+# org_id/assignee_org_id 预留给后续组织模型，本仓库当前没有组织表，一律留空。
+org_tasks = Table(
+    "org_tasks", metadata,
+    Column("id", String(40), primary_key=True), Column("org_id", String(40)),
+    Column("title", String(255), nullable=False), Column("content", Text, nullable=False, server_default=""),
+    Column("status", String(20), nullable=False, server_default="pending"),
+    Column("priority", Integer, nullable=False, server_default="1"),
+    Column("creator_id", String(40), nullable=False),
+    Column("due_at", DateTime(timezone=True)),
+    Column("assignee_total", Integer, nullable=False, server_default="0"),
+    Column("assignee_done", Integer, nullable=False, server_default="0"),
+    Column("submission_total", Integer, nullable=False, server_default="0"),
+    Column("last_activity_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    Column("completed_at", DateTime(timezone=True)),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    Column("updated_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    CheckConstraint("status IN ('pending','in_progress','submitted','completed','cancelled')",
+                    name="org_tasks_status_check"),
+    Index("idx_org_tasks_creator", "creator_id", text("created_at DESC")),
+    Index("idx_org_tasks_open", "status", text("due_at")),
+)
+org_task_assignees = Table(
+    "org_task_assignees", metadata,
+    Column("id", String(40), primary_key=True),
+    Column("task_id", String(40), ForeignKey("org_tasks.id", ondelete="CASCADE"), nullable=False),
+    Column("assignee_id", String(40), nullable=False), Column("assignee_org_id", String(40)),
+    Column("status", String(20), nullable=False, server_default="pending"),
+    Column("submission_count", Integer, nullable=False, server_default="0"),
+    Column("accepted_at", DateTime(timezone=True)), Column("last_submitted_at", DateTime(timezone=True)),
+    Column("completed_at", DateTime(timezone=True)),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    Column("updated_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    UniqueConstraint("task_id", "assignee_id", name="org_task_assignees_task_id_assignee_id_key"),
+    CheckConstraint("status IN ('pending','in_progress','submitted','completed')",
+                    name="org_task_assignees_status_check"),
+    Index("idx_org_task_assignees_user", "assignee_id", "status"),
+)
+org_task_submissions = Table(
+    "org_task_submissions", metadata,
+    Column("id", String(40), primary_key=True),
+    Column("task_id", String(40), ForeignKey("org_tasks.id", ondelete="CASCADE"), nullable=False),
+    Column("assignee_id", String(40), nullable=False),
+    Column("version", Integer, nullable=False, server_default="1"),
+    Column("content", Text, nullable=False, server_default=""),
+    Column("attachments", JSONB, nullable=False, server_default=text("'[]'::jsonb")),
+    Column("review_status", String(20), nullable=False, server_default="pending"),
+    Column("review_comment", Text, nullable=False, server_default=""),
+    Column("reviewed_by", String(40)), Column("reviewed_at", DateTime(timezone=True)),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    CheckConstraint("review_status IN ('pending','approved','rejected')",
+                    name="org_task_submissions_review_status_check"),
+    Index("idx_org_task_submissions_task", "task_id", text("created_at DESC")),
+)
 MEDCASE_FUNCTION_DDL = (
     # No med_ext_id column here: only a uuid-shaped platform user id resolves.
     """CREATE OR REPLACE FUNCTION resolve_medcase_platform_user(external_id text)

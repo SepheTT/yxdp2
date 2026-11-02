@@ -185,6 +185,36 @@ def statistics(conn, user: CurrentUser, filters: dict) -> dict:
     return {r["status"]: r["n"] for r in rows}
 
 
+REPORT_SELECT = """
+    SELECT r.id, r.title, r.created_at, r.job_id, r.mcid, j.job_name,
+           p.id AS patient_record_id, p.patient_name, p.patient_code,
+           (SELECT i.agent_name FROM batch_job_items i
+             WHERE i.job_id=r.job_id AND i.patient_id=p.patient_id AND i.result_id IS NOT NULL
+             ORDER BY i.idx LIMIT 1) AS agent_name
+    FROM mda_medcase_result r
+    JOIN batch_jobs j ON j.id=r.job_id
+    LEFT JOIN batch_job_patients p ON p.report_id=r.id
+"""
+
+
+def recent_reports(conn, user: CurrentUser, *, limit: int = 5) -> dict:
+    """最近的分析报告：只读当前用户自己发起的批量任务产生的报告。"""
+    rows = fetch_all(conn, REPORT_SELECT + " WHERE j.created_by=%s ORDER BY r.created_at DESC, r.id LIMIT %s",
+                     (user.user_id, limit))
+    return {"items": [_view(r) for r in rows]}
+
+
+def report_count(conn, user: CurrentUser, *, day: date | None = None) -> dict:
+    """报告计数；给 day 时按上海时区的自然日统计。"""
+    where, params = ["j.created_by=%s"], [user.user_id]
+    if day is not None:
+        where.append("(r.created_at AT TIME ZONE 'Asia/Shanghai')::date = %s")
+        params.append(day)
+    row = fetch_one(conn, f"SELECT count(*) AS n FROM mda_medcase_result r JOIN batch_jobs j ON j.id=r.job_id "
+                          f"WHERE {' AND '.join(where)}", tuple(params))
+    return {"count": int((row or {}).get("n") or 0), "date": day.isoformat() if day else None}
+
+
 def children(conn, user: CurrentUser, job_id: str, table: str, *, page: int, page_size: int) -> dict:
     owned_job(conn, user, job_id)
     order = "patient_id, idx, id" if table == "batch_job_items" else "patient_id, id"

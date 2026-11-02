@@ -17,7 +17,7 @@
  */
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { BarChart3, BookOpen, ChevronRight, ClipboardList, Clock, FolderOpen, Layers, ListChecks, Users } from "lucide-react";
+import { BarChart3, BookOpen, ChevronRight, ClipboardCheck, ClipboardList, Clock, FolderOpen, Layers, ListChecks, Stethoscope, Users } from "lucide-react";
 
 import { Main } from "@/components/layout/main";
 import { ProductMobileNavTrigger } from "@/components/layout/product-mobile-nav-trigger";
@@ -64,6 +64,8 @@ const VOCABULARY_CAPABILITY = getProductCapability("knowledge_admin.vocabulary")
 const MEDCASES_CAPABILITY = getProductCapability("patient_records.medcases");
 const AGENT_GROUPS_CAPABILITY = getProductCapability("patient_records.agent_groups");
 const BATCH_JOBS_CAPABILITY = getProductCapability("patient_records.batch_jobs");
+const PHARMACIST_WORKBENCH_CAPABILITY = getProductCapability("home.pharmacist_workbench");
+const TASK_CENTER_CAPABILITY = getProductCapability("home.task_center");
 
 const WORKBENCH_FEATURES: WorkbenchFeature[] = [
   {
@@ -106,6 +108,28 @@ const WORKBENCH_FEATURES: WorkbenchFeature[] = [
         icon: ListChecks,
         gradient: "linear-gradient(135deg,#748ffc,#4c6ef5)",
         capability: BATCH_JOBS_CAPABILITY,
+      }]
+    : []),
+  ...(PHARMACIST_WORKBENCH_CAPABILITY
+    ? [{
+        key: PHARMACIST_WORKBENCH_CAPABILITY.id,
+        title: PHARMACIST_WORKBENCH_CAPABILITY.label,
+        description: PHARMACIST_WORKBENCH_CAPABILITY.description,
+        href: PHARMACIST_WORKBENCH_CAPABILITY.route,
+        icon: Stethoscope,
+        gradient: "linear-gradient(135deg,#38d9a9,#0ca678)",
+        capability: PHARMACIST_WORKBENCH_CAPABILITY,
+      }]
+    : []),
+  ...(TASK_CENTER_CAPABILITY
+    ? [{
+        key: TASK_CENTER_CAPABILITY.id,
+        title: TASK_CENTER_CAPABILITY.label,
+        description: TASK_CENTER_CAPABILITY.description,
+        href: TASK_CENTER_CAPABILITY.route,
+        icon: ClipboardCheck,
+        gradient: "linear-gradient(135deg,#ffd43b,#f59f00)",
+        capability: TASK_CENTER_CAPABILITY,
       }]
     : []),
   ...(VOCABULARY_CAPABILITY
