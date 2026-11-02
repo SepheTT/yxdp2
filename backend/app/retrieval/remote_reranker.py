@@ -3,11 +3,17 @@
 from __future__ import annotations
 
 import math
+import time
 from urllib.parse import urlparse
 
 import httpx
 
 from app.core.forbidden_models import assert_api_base_allowed, assert_model_allowed
+
+# A healthy reply takes well under a second even for 50 passages. A provider
+# behind a load balancer with one stalled upstream hangs every other request,
+# so a stalled first attempt is cut short and retried once on the remaining time.
+FIRST_ATTEMPT_SECONDS = 3.0
 
 
 class RemoteReranker:
@@ -37,20 +43,22 @@ class RemoteReranker:
         timeout = min(self.timeout_seconds, timeout_seconds) if timeout_seconds is not None else self.timeout_seconds
         if timeout <= 0:
             raise TimeoutError("reranker deadline exhausted")
-        with httpx.Client(timeout=timeout, follow_redirects=False) as client:
-            response = client.post(
-                self.url,
-                headers={"Authorization": f"Bearer {self.api_key}"},
-                json={
-                    "model": self.model,
-                    "query": query,
-                    "documents": [pair[1] for pair in pairs],
-                    "top_n": len(pairs),
-                    "return_documents": False,
-                },
-            )
-            response.raise_for_status()
-            payload = response.json()
+        body = {
+            "model": self.model,
+            "query": query,
+            "documents": [pair[1] for pair in pairs],
+            "top_n": len(pairs),
+            "return_documents": False,
+        }
+        deadline = time.monotonic() + timeout
+        attempt = min(FIRST_ATTEMPT_SECONDS, timeout / 2)
+        try:
+            payload = self._post(body, attempt)
+        except httpx.TimeoutException:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise
+            payload = self._post(body, remaining)
         results = payload.get("results") if isinstance(payload, dict) else None
         if not isinstance(results, list) or len(results) != len(pairs):
             raise ValueError("remote reranker returned incomplete results")
@@ -72,3 +80,9 @@ class RemoteReranker:
             raise ValueError("remote reranker omitted an input")
         # The provider returns relevance scores; no second sigmoid is applied.
         return [float(score) for score in scores]
+
+    def _post(self, body, timeout):
+        with httpx.Client(timeout=timeout, follow_redirects=False) as client:
+            response = client.post(self.url, headers={"Authorization": f"Bearer {self.api_key}"}, json=body)
+            response.raise_for_status()
+            return response.json()
