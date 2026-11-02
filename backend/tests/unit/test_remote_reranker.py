@@ -70,6 +70,31 @@ class RemoteRerankerTests(unittest.TestCase):
         self.assertEqual(timeouts[0], 1.0)
         self.assertEqual(sum(timeouts), 2.0)
 
+    def test_large_batch_first_attempt_fits_a_healthy_reply(self) -> None:
+        # 11-03: the healthy node needs 1.5 s for 100 x 600 chars; a 1 s first
+        # attempt would cut it and the retry would land on the stalled node.
+        from app.retrieval.remote_reranker import first_attempt_seconds
+        self.assertEqual(first_attempt_seconds(200), 1.0)
+        self.assertAlmostEqual(first_attempt_seconds(30_000), 2.7)
+        self.assertEqual(first_attempt_seconds(60_000), 3.0)
+        timeouts, calls = [], []
+
+        def respond(request):
+            calls.append(request)
+            if timeouts[-1] < 1.5:  # healthy upstream still working when cut
+                raise httpx.ReadTimeout("cut before the healthy reply", request=request)
+            n = len(json.loads(request.content)["documents"])
+            return httpx.Response(200, json={"results": [{"index": i, "relevance_score": 0.5} for i in range(n)]})
+
+        real_client = httpx.Client
+        def client(**kw):
+            timeouts.append(kw["timeout"])
+            return real_client(transport=httpx.MockTransport(respond), **kw)
+        pairs = [["问题", "段" * 600] for _ in range(100)]
+        with patch("app.retrieval.remote_reranker.httpx.Client", side_effect=client):
+            self.assertEqual(len(self.scorer.compute_score(pairs, timeout_seconds=15)), 100)
+        self.assertEqual((len(calls), timeouts[0]), (1, 3.0))
+
     def test_second_stall_and_non_timeout_errors_are_not_retried_again(self) -> None:
         calls = []
 

@@ -7,14 +7,15 @@ from typing import Any
 import httpx
 
 from app.core.config import get_settings
+from app.retrieval.remote_reranker import first_attempt_seconds
 
-# A healthy query embedding returns in 0.13-0.35 s. A provider behind a load
-# balancer with a stalled upstream hangs random requests until the timeout
-# (11-02: about 1 in 12, sometimes twice in a row), so a short request is sent
-# again after 1 s, then 2 s, 4 s ... until the caller's time runs out; the
-# interactive 3.5 s budget keeps room for a second try. Bulk ingest batches can
-# legitimately take longer and keep a single attempt.
-FIRST_ATTEMPT_SECONDS = 1.0
+# A provider behind a load balancer with a stalled upstream hangs random
+# requests until the timeout (11-02: about 1 in 12, sometimes twice in a row),
+# so a short request is sent again after a first wait sized like the remote
+# reranker's (healthy query embeddings take 0.13-0.35 s), doubling each time
+# until the caller's time runs out; the interactive 3.5 s budget keeps room for
+# a second try. Bulk ingest batches can legitimately take longer and keep a
+# single attempt.
 RETRY_MAX_TEXTS = 8
 
 
@@ -22,7 +23,7 @@ def _post(url: str, payload: dict, headers: dict, timeout: float) -> httpx.Respo
     if len(payload["input"]) > RETRY_MAX_TEXTS:
         return httpx.post(url, json=payload, headers=headers, timeout=timeout)
     deadline = time.monotonic() + timeout
-    attempt = FIRST_ATTEMPT_SECONDS
+    attempt = first_attempt_seconds(sum(len(text) for text in payload["input"]))
     while True:
         remaining = deadline - time.monotonic()
         try:

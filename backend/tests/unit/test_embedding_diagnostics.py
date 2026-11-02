@@ -103,3 +103,19 @@ class EmbeddingStalledAttemptTests(TestCase):
         self.assertEqual((len(vectors), status), (9, "remote_ok"))
         mock_post.assert_called_once()
         self.assertEqual(mock_post.call_args.kwargs["timeout"], 30.0)
+
+    def test_eight_long_texts_first_wait_fits_a_healthy_reply(self) -> None:
+        timeouts = []
+
+        def post(url, json, headers, timeout):
+            timeouts.append(timeout)
+            if timeout < 0.6:  # a healthy reply for 8 x 2,000 chars
+                raise httpx.ReadTimeout("cut before the healthy reply")
+            return self._ok(len(json["input"]))
+
+        with patch("app.llm.embedding.get_settings", side_effect=lambda: self._settings(15.0)), \
+                patch("app.llm.embedding.httpx.post", side_effect=post):
+            vectors, status, _diagnostic = embed_texts_with_diagnostics(["段" * 2000] * 8)
+        self.assertEqual((len(vectors), status), (8, "remote_ok"))
+        self.assertEqual(len(timeouts), 1)
+        self.assertAlmostEqual(timeouts[0], 3 * (0.15 + 16_000 / 40_000))
