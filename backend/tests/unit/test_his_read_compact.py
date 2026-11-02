@@ -249,7 +249,7 @@ class HisSupplementTests(unittest.TestCase):
         reader.input_sent(messages)
         latest = copy.deepcopy(messages[-1])
         before = copy.deepcopy(reader.delivery.ranges)
-        reader.loop_budget.max_input = 10000
+        reader.loop_budget.max_input = 4000
         reader.compact_history(messages,[],{},force=True)
         compact = json.loads(messages[0]['content'])
         self.assertEqual(compact,dict(tool='patient_record_read_original',notice=RECORD_CONTEXT_WINDOW_NOTICE))

@@ -9,8 +9,8 @@ from unittest.mock import patch
 from app.services import patient_record_result_contract as gate
 from app.services.material_blocks.run_budget import estimate_tokens
 from app.services.material_blocks.skill_input import (
-    RECORD_CONTEXT_WINDOW_NOTICE, RECORD_CONTEXT_WINDOW_TRIGGER_RATIO,
-    RECORD_RECENT_TOOL_WINDOW_RATIO,
+    RECORD_CONTEXT_WINDOW_NOTICE, RECORD_CONTEXT_WINDOW_TARGET_RATIO,
+    RECORD_CONTEXT_WINDOW_TRIGGER_RATIO,
 )
 from app.services.patient_record_output_budget import encoded
 from app.services.tool_loop_budget import request_growth
@@ -121,9 +121,10 @@ class RecordContextWindowTests(unittest.TestCase):
                          [{k:v for k,v in f.items() if k != 'note'} for f in reader.findings.values()])
         windows = [s for s in reader.steps if s['step'] == 'record_context_window']
         self.assertGreater(len(windows), 3)
-        self.assertTrue(all(s['input_tokens_after'] < s['input_tokens_before'] for s in windows))
-        self.assertTrue(all(s['recent_tool_window_tokens'] ==
-            int(limits[0] * RECORD_RECENT_TOOL_WINDOW_RATIO) for s in windows))
+        self.assertTrue(all(s['input_tokens_after'] < s['input_tokens_before']
+                            for s in windows if s['evicted_results']))
+        self.assertTrue(all(s['target_tokens'] == int(limits[0] * RECORD_CONTEXT_WINDOW_TARGET_RATIO)
+                            for s in windows))
         self.assertNotIn('合成线索', encoded(windows))
         self.assertNotIn('source_ref', encoded(windows))
 
@@ -162,6 +163,7 @@ class RecordContextWindowTests(unittest.TestCase):
                              dict(ok=False, tool='record_finding', error='合成错误'))
         self.send(reader, messages)
         before = copy.deepcopy(messages)
+        reader.loop_budget.max_input = 2000
         reader.compact_history(messages, reader.tool_set.schemas, {}, force=True)
         self.assert_pairs(messages)
         for message, previous in zip(messages, before):
@@ -171,8 +173,8 @@ class RecordContextWindowTests(unittest.TestCase):
                 self.assertEqual(message['content'], previous['content'])
                 self.assertEqual(message['tool_calls'], previous['tool_calls'])
         self.assertEqual(snapshot['content'], before[-3]['content'])
-        self.assertEqual(failed, before[-1])
-        self.assertEqual(second, before[7])
+        self.assertNotEqual(failed, before[-1])
+        self.assertNotEqual(second, before[7])
         self.assertEqual(json.loads(old['content']),
                          dict(tool='patient_record_read_original', notice=RECORD_CONTEXT_WINDOW_NOTICE))
         self.assertNotIn('synthetic-0', old['content'])
@@ -205,6 +207,7 @@ class RecordContextWindowTests(unittest.TestCase):
             source_ref=ref, quote='合成线索为阳性。', note='合成说明' * 30) for n in range(20)]))
         self.send(reader, messages)
         expected = copy.deepcopy(snapshot)
+        reader.loop_budget.max_input = 2000
         reader.compact_history(messages, [], {}, force=True)
         self.assertEqual(json.loads(function['arguments']), dict(notice=RECORD_CONTEXT_WINDOW_NOTICE))
         self.assertEqual(snapshot, expected)
@@ -234,6 +237,7 @@ class RecordContextWindowTests(unittest.TestCase):
             self.send(reader, messages)
         ranges, sources, materials = (copy.deepcopy(reader.delivery.ranges), copy.deepcopy(self.sources),
                                      copy.deepcopy(reader.materials))
+        reader.loop_budget.max_input = 2000
         reader.compact_history(messages, [], {}, force=True)
         self.assertEqual(json.loads(old['content'])['notice'], RECORD_CONTEXT_WINDOW_NOTICE)
         with patch.object(reader.delivery, 'receive', side_effect=AssertionError('delivery reactivation')):
@@ -267,6 +271,79 @@ class RecordContextWindowTests(unittest.TestCase):
         model.assert_not_called()
         self.assertEqual(closing['audit']['failure'], 'input_cap')
         self.assertEqual(latest, snapshot)
+
+    def fill(self, reader, messages, count, text=None):
+        refs = []
+        for number in range(count):
+            ref, _ = self.read(reader, messages, number, text=text)
+            refs.append(ref)
+        reader.input_sent(messages)
+        return refs
+
+    def test_below_trigger_history_is_untouched(self):
+        reader, messages = self.start()
+        self.fill(reader, messages, 3)
+        reader.loop_budget.max_input = int(self.send(reader, messages) / RECORD_CONTEXT_WINDOW_TRIGGER_RATIO) + 100
+        before = copy.deepcopy(messages)
+        reader.compact_history(messages, [], {})
+        self.assertEqual(messages, before)
+
+    def test_navigation_then_recorded_originals_go_before_unrecorded_text(self):
+        reader, messages = self.start()
+        large = '合成线索为阳性。' + '离线填充。' * 4000
+        refs = [self.read(reader, messages, n, text=None if n != 2 else large)[0] for n in range(4)]
+        search = self.append(reader, messages, 'patient_record_search',
+                             dict(ok=True, items=[dict(text='合成搜索结果。' * 3000)]))
+        reader.input_sent(messages)
+        self.save(reader, messages, refs[2])
+        self.read(reader, messages, 9)  # Unseen: never removed.
+        size = estimate_tokens(reader.loop_budget.payload(messages, [], {}))
+        # Removing the search and the recorded read is enough to reach the target.
+        reader.loop_budget.max_input = int(size / 0.9)
+        reader.compact_history(messages, [], {})
+        self.assertIn(RECORD_CONTEXT_WINDOW_NOTICE, search['content'])
+        contents = [m['content'] for m in messages if m['role'] == 'tool']
+        stubs = [c for c in contents if RECORD_CONTEXT_WINDOW_NOTICE in c]
+        self.assertEqual(len(stubs), 2)
+        self.assertTrue(all(refs[n] in contents[n] for n in (0, 1, 3)))
+        self.assertNotIn(refs[2], contents[2])
+        self.assertEqual(messages[-1]['role'], 'tool')
+
+    def test_unrecorded_text_is_announced_one_round_before_removal(self):
+        reader, messages = self.start()
+        refs = self.fill(reader, messages, 4)
+        size = estimate_tokens(reader.loop_budget.payload(messages, [], {}))
+        reader.loop_budget.max_input = int(size / 0.9)
+        before = copy.deepcopy(messages)
+        reader.compact_history(messages, [], {})
+        self.assertEqual(messages[:-1], before)
+        warning = messages[-1]
+        self.assertEqual(warning['role'], 'user')
+        self.assertIn(refs[0], warning['content'])
+        self.assertNotIn(refs[3], warning['content'])
+        # Calling again in the same round adds no second warning.
+        reader.compact_history(messages, [], {})
+        self.assertEqual(messages[-1], warning)
+        self.assertEqual(sum(m['role'] == 'user' for m in messages),
+                         sum(m['role'] == 'user' for m in before) + 1)
+        # The model records one; next round the announced text goes.
+        self.save(reader, messages, refs[0])
+        reader.input_sent(messages)
+        reader.compact_history(messages, [], {})
+        tool = [m['content'] for m in messages if m['role'] == 'tool']
+        self.assertIn(RECORD_CONTEXT_WINDOW_NOTICE, tool[0])
+        self.assertIn(refs[3], tool[3])
+
+    def test_near_cap_unrecorded_text_goes_without_warning(self):
+        reader, messages = self.start()
+        refs = self.fill(reader, messages, 4)
+        size = estimate_tokens(reader.loop_budget.payload(messages, [], {}))
+        reader.loop_budget.max_input = int(size / 0.97)
+        reader.compact_history(messages, [], {})
+        self.assertEqual(messages[-1]['role'], 'tool')
+        self.assertIn(RECORD_CONTEXT_WINDOW_NOTICE, messages[3 + 1]['content'])
+        self.assertLessEqual(estimate_tokens(reader.loop_budget.payload(messages, [], {})),
+                             reader.loop_budget.max_input * RECORD_CONTEXT_WINDOW_TARGET_RATIO)
 
     def test_findings_disabled_retains_original_compaction_and_no_window_trace(self):
         reader = self.make()

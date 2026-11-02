@@ -38,12 +38,40 @@ CATALOGUE_INPUT_RATIO = 0.5
 HISTORY_MIN_SAVINGS_RATIO = 0.20
 # Findings are durable working memory: retain only a bounded tail of tool data.
 # Reclaim in batches to leave append-only prefix-cache growth between rewrites.
-RECORD_CONTEXT_WINDOW_TRIGGER_RATIO = 0.65
-RECORD_RECENT_TOOL_WINDOW_RATIO = 0.25
+# Only near-full requests enter the window; ordinary records keep their history.
+RECORD_CONTEXT_WINDOW_TRIGGER_RATIO = 0.85
+# Reclaim down to this, so the next rewrite is many rounds away.
+RECORD_CONTEXT_WINDOW_TARGET_RATIO = 0.5
+# Above this, unrecorded originals go without a warning round.
+RECORD_CONTEXT_WINDOW_HARD_RATIO = 0.95
 RECORD_FINDING_ARGUMENT_STUB_MIN_TOKENS = 512
 RECORD_CONTEXT_WINDOW_NOTICE = '已移出上下文，要点见发现清单；需要原文措辞时按 source_ref 补读'
 KB_TOOLS = frozenset(('search_skill_kb', 'read_skill_kb_section'))
+# Record text the model may still need; everything else is navigation, cheap to redo.
+ORIGINAL_TOOLS = frozenset(('patient_record_read_original', 'patient_record_medication_list'))
+RECORD_CONTEXT_WINDOW_WARNING = ('[宿主提醒] 上下文将满，下列原文回执下一轮将移出上下文：{refs}。'
+    '其中还要用的内容请现在用 record_finding 记下；移出后需要原文措辞时按 source_ref 补读。')
 BASIS_STUB_FIELDS = ('source_ref', 'document_name', 'page_no', 'section_title', 'heading')
+
+
+def _source_refs(content):
+    try:
+        payload = json.loads(content or '')
+    except (ValueError, TypeError):
+        return []
+    found = []
+    def walk(value):
+        if isinstance(value, dict):
+            ref = value.get('source_ref')
+            if isinstance(ref, str) and ref not in found:
+                found.append(ref)
+            for child in value.values():
+                walk(child)
+        elif isinstance(value, list):
+            for child in value:
+                walk(child)
+    walk(payload)
+    return found
 
 
 def _basis_ref_stubs(content):
@@ -453,6 +481,7 @@ class RecordSkillInput:
             objects=deepcopy(list(self.preparation.enumerated_objects.values()))))
         self.sent_hashes = set()
         self.sent_tool_hashes = set()
+        self.window_warned = set()
         self.pending = {}
         self.enumeration_pages = {}
         self._supplement_sources = []
@@ -725,13 +754,19 @@ class RecordSkillInput:
 
     def _apply_context_window(self, messages, tools, kwargs, force=False):
         budget = self.loop_budget
-        before = estimate_tokens(budget.payload(messages, tools, kwargs))
+        size = lambda: estimate_tokens(budget.payload(messages, tools, kwargs))
+        before = size()
         if not force and before < budget.max_input * RECORD_CONTEXT_WINDOW_TRIGGER_RATIO:
             return
+        # Finalize adds its host instruction after this callback (existing 512).
+        target = (max(1, budget.max_input - 512) if force
+                  else int(budget.max_input * RECORD_CONTEXT_WINDOW_TARGET_RATIO))
         calls = {call.get('id'): call.get('function', {})
                  for message in messages if message.get('role') == 'assistant'
                  for call in message.get('tool_calls') or []}
+        cited = {f.get('source_ref') for f in self.findings.values()}
         results, latest_finding = {}, None
+        navigation, recorded, unrecorded = [], [], []
         for index, message in enumerate(messages):
             if message.get('role') != 'tool':
                 continue
@@ -746,29 +781,24 @@ class RecordSkillInput:
             name = (function.get('name') or message.get('name')
                     or (payload.get('tool') if isinstance(payload, dict) else None)
                     or self.pending.get(digest) or 'tool')
+            results[index] = (name, function)
             # Include the call ID: an identical new read has not yet been seen.
-            sent = hashlib.sha256(encoded(message).encode()).hexdigest() in self.sent_tool_hashes
-            results[index] = (name, function, sent)
-
-        window_tokens = int(budget.max_input * RECORD_RECENT_TOOL_WINDOW_RATIO)
-        recent, used = set(), 0
-        for index in reversed(results):
-            if index == latest_finding:
+            if (hashlib.sha256(encoded(message).encode()).hexdigest() not in self.sent_tool_hashes
+                    or RECORD_CONTEXT_WINDOW_NOTICE in (message.get('content') or '')):
                 continue
-            size = estimate_tokens(messages[index]) - 512
-            if used + size > window_tokens:
-                break
-            recent.add(index)
-            used += size
+            if name not in ORIGINAL_TOOLS:
+                navigation.append(index)
+            elif cited & set(_source_refs(message.get('content'))):
+                recorded.append(index)
+            else:
+                unrecorded.append(index)
 
         evicted = shortened = 0
         arguments_stub = encoded(dict(notice=RECORD_CONTEXT_WINDOW_NOTICE))
 
         def evict(index):
             nonlocal evicted, shortened
-            name, function, sent = results[index]
-            if not sent:
-                return
+            name, function = results[index]
             message = messages[index]
             if index != latest_finding:
                 # Guideline ids are not kept in the findings snapshot; keep them
@@ -788,22 +818,38 @@ class RecordSkillInput:
                 shortened += 1
             self.sent_tool_hashes.add(hashlib.sha256(encoded(message).encode()).hexdigest())
 
-        for index in results:
-            if index not in recent:
+        def reclaim(indexes):
+            for index in indexes:
+                if size() <= target:
+                    return
                 evict(index)
-        # Fixed instructions and the latest snapshot can leave less room than
-        # the nominal tail. Reclaim its oldest already-seen results first.
-        # Finalize adds its host instruction after this callback (existing 512).
-        target = max(1, budget.max_input - (512 if force else 0))
-        for index in sorted(recent):
-            if estimate_tokens(budget.payload(messages, tools, kwargs)) <= target:
-                break
-            evict(index)
-        if evicted or shortened:
+
+        # Cheapest to redo first; record text the findings already hold next.
+        reclaim(navigation)
+        reclaim(recorded)
+        warned = [i for i in unrecorded if messages[i].get('tool_call_id') in self.window_warned]
+        reclaim(warned)
+        rest = [i for i in unrecorded if i not in warned]
+        warning = []
+        if size() > target and rest:
+            if force or size() > budget.max_input * RECORD_CONTEXT_WINDOW_HARD_RATIO \
+                    or messages[-1].get('role') != 'tool':
+                reclaim(rest)
+            else:
+                # One round to record what is still needed before the text goes.
+                excess = size() - target
+                for index in rest:
+                    if excess <= 0:
+                        break
+                    self.window_warned.add(messages[index].get('tool_call_id'))
+                    warning.extend(r for r in _source_refs(messages[index].get('content')) if r not in warning)
+                    excess -= estimate_tokens(messages[index]) - 512
+                messages.append(dict(role='user', content=RECORD_CONTEXT_WINDOW_WARNING.format(
+                    refs='、'.join(warning) or '较早的原文')))
+        if evicted or shortened or warning:
             self.steps.append(dict(step='record_context_window', evicted_results=evicted,
-                compacted_finding_calls=shortened, recent_tool_window_tokens=window_tokens,
-                input_tokens_before=before,
-                input_tokens_after=estimate_tokens(budget.payload(messages, tools, kwargs))))
+                compacted_finding_calls=shortened, warned_refs=len(warning), target_tokens=target,
+                input_tokens_before=before, input_tokens_after=size()))
 
     def dispatch(self, name, args):
         if self.cancelled():
