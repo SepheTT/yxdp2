@@ -126,7 +126,7 @@ class ComputedConsumption(unittest.TestCase):
     make=fixtures.RecordSkillInputTests.make
     empty_report=fixtures.RecordSkillInputTests.empty_report
 
-    def test_calculation_id_is_required_and_unrelated_issue_cannot_borrow(self):
+    def test_calendar_dates_are_host_verified_and_unrelated_issue_cannot_borrow(self):
         from tests.unit.test_patient_record_material_blocks import plan, declaration
         from app.services.patient_record_qa_evidence import digest
         m=packet()
@@ -146,7 +146,15 @@ class ComputedConsumption(unittest.TestCase):
         self.assertEqual(report['issues'][0]['record_evidence_status'],'verified')
         draft['issues'][0]['fact_ids']=['m_entry']
         report=reader.finish(draft)['output_object']
-        self.assertEqual(report['issues'][0]['record_evidence_status'],'partial')
+        self.assertEqual(report['issues'][0]['record_evidence_status'],'verified')
+        self.assertTrue(all(m['matched_against']=='computed' and m['calculation']['days']==2
+            for m in report['issues'][0]['prose_mentions']))
+        # Another issue with only the start date cannot borrow the first issue's
+        # stop date or its delivered-but-uncited calculation.
+        draft['facts']=[dict(fact_id='other',dimension='course',record_refs=[dict(source_ref='order_0')])]
+        draft['issues'].append(dict(draft['issues'][0],fact_ids=['other']))
+        report=reader.finish(draft)['output_object']
+        self.assertEqual(report['issues'][1]['record_evidence_status'],'partial')
 
     def test_guideline_roles_still_require_acceptance_delivery_and_local_refs(self):
         reader=self.make()

@@ -256,8 +256,11 @@ def derive(report=None, *, status=None, trace=None, reason=None, version=None):
                 issue_count += 1
         # Causes that mean "every item concluded, some on short evidence".
         manual_only = {'degraded_to_manual', 'class_confirmation'}
+        from app.services.patient_record_report_presentation import gap_detail
         for g in report.get('gaps') or []:
-            detail = g.get('detail') or ''
+            detail = gap_detail(g)
+            # New model explanations are display text, never host coverage annotations.
+            host_detail = '' if g.get('detail_origin') == 'model' else detail
             if question and g.get('code') == 'coverage_incomplete' and not interrupted:
                 causes = set(g.get('reasons') or [])
                 if causes and causes <= {'material_incomplete','material_gap','items_not_checked'}:
@@ -266,19 +269,19 @@ def derive(report=None, *, status=None, trace=None, reason=None, version=None):
                 continue
             if g.get('code') == 'coverage_incomplete' and g.get('reasons') is not None and set(g['reasons']) <= manual_only:
                 continue  # the degraded items are listed one by one below
-            if g.get('code') == 'coverage_incomplete' and (g.get('removed_issue') or '已移除，需人工复核' in detail
-                    or '保留已核实事实支持的问题，需人工核对' in detail):
+            if g.get('code') == 'coverage_incomplete' and (g.get('removed_issue') or '已移除，需人工复核' in host_detail
+                    or '保留已核实事实支持的问题，需人工核对' in host_detail):
                 # A conclusion that failed its citation check: checked, evidence short.
                 manual.append(_pending('依据缺口', detail, manual=True))
             elif g.get('code') == 'coverage_incomplete':
                 # This exact old host annotation counted therapeutic judgements,
                 # even when every item had been checked and excluded. Do not
                 # suppress any other saved gap, interruption or stop reason.
-                if g.get('detail') == '未形成治疗用药检查结论' and ledger_scope_closed(report):
+                if host_detail == '未形成治疗用药检查结论' and ledger_scope_closed(report):
                     continue
-                pending.append(_pending('检查范围', g.get('detail') or '存在未执行、未交付或中断的检查'))
+                pending.append(_pending('检查范围', detail or '存在未执行、未交付或中断的检查'))
             elif g.get('code') in ('record_evidence_missing', 'basis_not_found', 'recognition_uncertain'):
-                manual.append(_pending('依据缺口', g.get('detail') or {
+                manual.append(_pending('依据缺口', detail or {
                     'record_evidence_missing':'病历缺少所需记载', 'basis_not_found':'未找到可核对依据',
                     'recognition_uncertain':'原文识别存疑'}[g['code']], manual=True))
     if reason:

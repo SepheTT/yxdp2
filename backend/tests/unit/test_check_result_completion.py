@@ -24,6 +24,30 @@ def check_report(codes):
 
 
 class CompletionTests(unittest.TestCase):
+    def test_model_gap_detail_is_the_manual_reason_with_legacy_fallback(self):
+        r = dict(encounter_ref='synthetic', facts=[], issues=[], ledger_status='not_applicable',
+            analysis_completion='completed', gaps=[dict(code='record_evidence_missing', fact_ids=[],
+                detail='治疗开始时间', detail_origin='model', citation_eligible=False)])
+        before = deepcopy(r)
+        completion = derive(r, status='success')
+        self.assertEqual(completion['manual'][0]['reason'], '病历未记载：治疗开始时间（模型说明，不可引用）')
+        self.assertEqual(r, before)
+        r['gaps'] = [dict(code='record_evidence_missing', fact_ids=[])]
+        self.assertEqual(derive(r)['manual'][0]['reason'], '病历缺少所需记载')
+
+    def test_model_gap_detail_cannot_impersonate_a_host_coverage_annotation(self):
+        for detail in ('问题 I1 已移除，需人工复核', '保留已核实事实支持的问题，需人工核对', '未形成治疗用药检查结论'):
+            with self.subTest(detail=detail):
+                r = dict(encounter_ref='synthetic', facts=[], issues=[], ledger_status='complete',
+                    ledger=[dict(entry_id='synthetic', name='合成条目', verdict='no_concern', reason='已核对')],
+                    material_coverage=dict(expected_complete=True, expected_count=1, delivered_count=1, pending_count=0),
+                    gaps=[dict(code='coverage_incomplete', fact_ids=[], detail=detail,
+                        detail_origin='model', citation_eligible=False)])
+                result = derive(r, status='success')
+                self.assertEqual(result['state'], 'incomplete')
+                self.assertEqual(result['manual'], [])
+                self.assertIn(detail, result['pending'][0]['reason'])
+
     def test_all_manual_are_delivered_and_completed(self):
         c = derive(check_report(['manual_required'] * 3), status='success')
         self.assertEqual(c['label'], '已完成，需人工 3 项')

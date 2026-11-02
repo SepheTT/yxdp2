@@ -226,6 +226,121 @@ class PatientRecordResultContracts(unittest.TestCase):
         self.assertIn('模型分析（待药师审核）',result['output'])
         self.assertIn(prose,result['output'])
 
+    def test_cited_calendar_differences_match_days_and_weeks_with_audit(self):
+        self.set_fact_text('开始2026/5/20 23:59，停止20260603 00:01。', {})
+        for prose in ('间隔14天', '间隔14日', '间隔2周'):
+            with self.subTest(prose=prose):
+                self.report['issues'][0]['problem'] = prose
+                issue = self.validate()['output_object']['issues'][0]
+                self.assertEqual(issue['prose_check'], 'matched')
+                mention = issue['prose_mentions'][0]
+                self.assertEqual(mention['matched_against'], 'computed')
+                self.assertEqual(mention['calculation']['days'], 14)
+                self.assertEqual(mention['calculation']['convention'], '不含首日')
+                self.assertEqual({v['fact_id'] for v in mention['calculation']['inputs']}, {'f1'})
+        # A course counting both its first and last day is derivable from the same dates.
+        self.report['issues'][0]['problem'] = '连续用药15天'
+        mention = self.validate()['output_object']['issues'][0]['prose_mentions'][0]
+        self.assertEqual((mention['matched_against'], mention['calculation']['convention']), ('computed', '含首尾日'))
+        for prose in ('间隔13天', '间隔16天', '间隔3周', '间隔336小时'):
+            with self.subTest(prose=prose):
+                self.report['issues'][0]['problem'] = prose
+                self.assertEqual(self.validate()['output_object']['issues'][0]['record_evidence_status'], 'partial')
+
+    def test_date_arithmetic_cannot_borrow_an_uncited_or_unverified_fact_or_basis(self):
+        self.set_fact_text('开始2026-05-20；停止2026-06-03。')
+        first, last = self.source['excerpt'].split('；')
+        self.report['facts'][0].update(assertion=first, record_refs=[dict(source_ref='record', excerpt=first)])
+        second = dict(fact_id='f2', dimension='course', assertion=last, raw_fields={},
+            record_refs=[dict(source_ref='record', excerpt=last)])
+        self.report['facts'].append(second)
+        issue = self.report['issues'][0]
+        issue['problem'] = '间隔14天'
+        self.assertEqual(self.validate()['output_object']['issues'][0]['record_evidence_status'], 'partial')
+        issue['fact_ids'].append('f2')
+        self.assertEqual(self.validate()['output_object']['issues'][0]['prose_check'], 'matched')
+        second['record_refs'] = []
+        self.assertNotEqual(self.validate()['output_object']['issues'][0]['record_evidence_status'], 'verified')
+        self.report['facts'].pop()
+        issue['fact_ids'] = ['f1']
+        ref = self.registry.mint(document_id='kb', document_name='合成依据', chunk_id='dates', page_no=1,
+            excerpt=last, runtime_owner='tool_runtime', origin_run_id='run', channel='search_skill_kb', usage='citation')
+        issue.update(basis_refs=[dict(source_ref=ref.source_ref)], reasoning='请核对')
+        self.assertEqual(self.validate()['output_object']['issues'][0]['record_evidence_status'], 'partial')
+
+    def test_calendar_arithmetic_leap_day_and_ambiguous_year(self):
+        for text, prose, expected in (
+            ('2024-02-28至2024-03-01', '间隔2天', 'matched'),
+            # Non-leap year: 1 day apart, or 2 counting both days; never 3.
+            ('2026-02-28至2026-03-01', '间隔3天', 'unreferenced_mentions'),
+            ('2026-02-30至2026-03-02', '间隔2天', 'unreferenced_mentions'),
+            ('5月20日至6月3日', '间隔14天', 'unreferenced_mentions'),
+        ):
+            with self.subTest(text=text):
+                self.set_fact_text(text)
+                self.report['issues'][0]['problem'] = prose
+                self.assertEqual(self.validate()['output_object']['issues'][0]['prose_check'], expected)
+
+    def test_mass_frequency_spellings_keep_source_and_require_the_same_mass(self):
+        for origin in ('fact', 'basis'):
+            for original in ('20mg，每日1次', '20 mg，1次/d', '20mg/次', '20毫克/日'):
+                for prose in ('20 mg/d', '20mg/日', '20 mg qd', '20mg/次'):
+                    with self.subTest(origin=origin, original=original, prose=prose):
+                        self.set_fact_text(original if origin == 'fact' else '已核对用药')
+                        issue = self.report['issues'][0]
+                        issue.update(problem=prose, basis_refs=[], reasoning='请核对')
+                        if origin == 'basis':
+                            ref = self.registry.mint(document_id='kb', document_name='合成依据', chunk_id='dose', page_no=1,
+                                excerpt=original, runtime_owner='tool_runtime', origin_run_id='run', channel='search_skill_kb', usage='citation')
+                            issue['basis_refs'] = [dict(source_ref=ref.source_ref)]
+                        saved = self.validate()['output_object']['issues'][0]
+                        self.assertEqual(saved['prose_check'], 'matched')
+                        self.assertEqual({m['matched_against'] for m in saved['prose_mentions']}, {origin})
+        for original in ('20次', '20g', '120mg', '20mg/kg', '20mg/dL', '20；另有5mg'):
+            with self.subTest(original=original):
+                self.set_fact_text(original)
+                self.report['issues'][0].update(problem='20mg/d', basis_refs=[])
+                saved = self.validate()['output_object']['issues'][0]
+                self.assertEqual(saved['record_evidence_status'], 'partial')
+                self.assertEqual(saved['unreferenced_mentions'][0]['text'], '20mg/d')
+
+    def test_equivalent_full_dates_keep_offsets_and_do_not_borrow_a_year(self):
+        for original in ('2026-05-20', '2026/5/20', '2026年5月20日', '20260520'):
+            self.set_fact_text('日期' + original)
+            for spelling in ('2026-05-20', '2026/5/20', '2026年5月20日', '20260520'):
+                with self.subTest(original=original, spelling=spelling):
+                    prose = '请核对 {fact:f1} 日期' + spelling
+                    self.report['issues'][0]['problem'] = prose
+                    issue = self.validate()['output_object']['issues'][0]
+                    self.assertEqual(issue['prose_check'], 'matched')
+                    mention = issue['prose_mentions'][0]
+                    self.assertEqual(prose[mention['start']:mention['end']], spelling)
+                    self.assertEqual(mention['normalised'], '2026-05-20')
+        self.set_fact_text('5月20日；编号1202605209')
+        self.report['issues'][0]['problem'] = '日期20260520'
+        self.assertEqual(self.validate()['output_object']['issues'][0]['record_evidence_status'], 'partial')
+        self.report['issues'][0]['problem'] = '单号12345678'
+        self.assertEqual(self.validate()['output_object']['issues'][0]['prose_check'], 'matched')
+
+    def test_short_dictionary_drug_inside_a_word_is_not_a_drug_mention(self):
+        self.set_fact_text('患者一般情况稳定')
+        self.report['issues'][0]['problem'] = '患者可耐受'
+        issue = self.validate()['output_object']['issues'][0]
+        self.assertEqual(issue['prose_check'], 'matched')
+        self.assertFalse(any(m['type'] == 'drug' for m in issue['prose_mentions']))
+        # Same rule for any short Chinese dictionary name; no special drug/word list.
+        from app.retrieval.linearrag.medical_ner import _DictionaryMatcher
+        matcher = _DictionaryMatcher(['甲乙'])
+        self.assertEqual(gate._mentions('甲乙丙', matcher, {'甲乙': '甲乙'}), [])
+        self.assertEqual(gate._mentions('甲乙2mg', matcher, {'甲乙': '甲乙'})[0]['type'], 'drug')
+        self.set_fact_text('可耐，已给药', {'name': '可耐'})
+        self.report['issues'][0]['problem'] = '可耐需核对'
+        self.assertEqual(self.validate()['output_object']['issues'][0]['prose_mentions'][0]['matched_against'], 'fact')
+        self.report['issues'][0]['problem'] = '琥珀，需核对'
+        saved = self.validate()
+        self.assertEqual(saved['output_object']['issues'][0]['record_evidence_status'], 'partial')
+        self.assertIn('【未核实】琥珀', saved['output'])
+
     def test_unreferenced_mentions_keep_text_with_original_positions(self):
         self.set_fact_text('头孢噻肟钠2g。')
         for field in gate.ISSUE_FIELDS:
@@ -325,7 +440,8 @@ class PatientRecordResultContracts(unittest.TestCase):
     def test_model_gaps_are_normalised_without_report_rejection(self):
         cases = [
             ({'code': 'basis_not_found', 'fact_ids': ['f1'], 'detail': '模型说明'},
-             {'code': 'basis_not_found', 'fact_ids': ['f1']}),
+             {'code': 'basis_not_found', 'fact_ids': ['f1'], 'detail': '模型说明',
+              'detail_origin': 'model', 'citation_eligible': False}),
             ({'code': '患者肌酐999', 'fact_ids': []}, {'code': 'coverage_incomplete', 'fact_ids': []}),
             ('recognition_uncertain', {'code': 'recognition_uncertain', 'fact_ids': []}),
             ('unknown', {'code': 'coverage_incomplete', 'fact_ids': []}),
@@ -346,13 +462,57 @@ class PatientRecordResultContracts(unittest.TestCase):
                 draft = copy.deepcopy(self.report); draft['gaps'] = [gap]
                 result = self.validate(draft)
                 self.assertEqual(result['status'], 'success', result['audit'])
-                model_gaps = [g for g in result['output_object']['gaps'] if 'detail' not in g]
+                model_gaps = [g for g in result['output_object']['gaps']
+                    if 'detail' not in g or g.get('detail_origin') == 'model']
                 self.assertEqual(model_gaps, [] if expected is None else [expected])
-                self.assertEqual(result['audit']['gaps_normalised'], 1)
+                self.assertEqual(result['audit']['gaps_normalised'], 0 if isinstance(gap, dict)
+                    and gap.get('detail') == '模型说明' else 1)
                 self.assertEqual(result['audit']['rejections'], [])
                 self.assertEqual(result['output_object']['record_evidence_status'], 'verified')
                 self.assertEqual(draft['gaps'], [gap])
                 self.assertNotIn('患者肌酐999', result['output'])
+
+    def test_model_gap_detail_is_bounded_plain_text_and_not_evidence(self):
+        for raw, expected in (
+            (' 缺少\n 体重 {fact:f1} {basis:any} {unknown:x} ', '缺少 体重'),
+            ('缺少' + '合成文字' * 30, ('缺少' + '合成文字' * 30)[:60]),
+            ('体重{fact:missing', '体重'),
+            ('{fact:f1}{basis:x}', ''), ('  ', ''), (42, ''), (None, ''),
+        ):
+            with self.subTest(raw=raw):
+                self.report['gaps'] = [dict(code='record_evidence_missing', fact_ids=['f1'], detail=raw,
+                    detail_origin='host', citation_eligible=True)]
+                before = copy.deepcopy(self.report)
+                result = self.validate()
+                self.assertEqual(result['status'], 'success')
+                gap = result['output_object']['gaps'][0]
+                if expected:
+                    self.assertEqual(gap['detail'], expected)
+                    self.assertEqual(gap['detail_origin'], 'model')
+                    self.assertIs(gap['citation_eligible'], False)
+                    self.assertIn('病历未记载：' + expected + '（模型说明，不可引用）', result['output'])
+                else:
+                    self.assertNotIn('detail', gap)
+                    self.assertIn(gate.MODEL_GAP_DETAILS['record_evidence_missing'], result['output'])
+                self.assertEqual(self.report, before)
+        self.report['gaps'] = [dict(code='record_evidence_missing', detail='未记录999mg', fact_ids=[])]
+        self.report['issues'][0]['problem'] = '剂量999mg'
+        issue = self.validate()['output_object']['issues'][0]
+        self.assertEqual(issue['record_evidence_status'], 'partial')
+        self.assertEqual(issue['unreferenced_mentions'][0]['text'], '999mg')
+
+    def test_gap_schema_and_both_prompts_allow_optional_non_evidence_detail(self):
+        from jsonschema import Draft202012Validator
+        gap_schema = gate.report_json_schema()['properties']['gaps']['items']
+        validator = Draft202012Validator(gap_schema)
+        self.assertFalse(list(validator.iter_errors(dict(code='record_evidence_missing', fact_ids=[]))))
+        self.assertFalse(list(validator.iter_errors(dict(code='record_evidence_missing', fact_ids=[], detail='体重'))))
+        for detail in ('', '字' * 61):
+            self.assertTrue(list(validator.iter_errors(dict(code='record_evidence_missing', fact_ids=[], detail=detail))))
+        for prompt in (gate.report_prompt(self.context), gate.general_report_prompt(self.context)):
+            self.assertIn('可选detail', prompt)
+            self.assertIn('不可引用，不进入事实或依据', prompt)
+            self.assertNotIn('gaps 只允许 code/fact_ids，', prompt)
 
     def test_gap_normalisation_count_excludes_valid_and_host_gaps(self):
         self.assertEqual(self.validate()['audit']['gaps_normalised'], 0)
