@@ -28,7 +28,7 @@ MAX_ATTEMPTS = 2
 FLOOR_MANUAL = '需人工'
 MANUAL_MARK = '（需人工核对）'
 # What a record's gap means, in words a reader can act on; any other code is still a part not checked.
-GAP_WORDS = dict(coverage_incomplete='有材料没读全', record_evidence_missing='有病历事实没对上原文',
+GAP_WORDS = dict(coverage_incomplete='有材料没读全', record_evidence_missing='病历缺少所需记载',
                  basis_not_found='有判断没找到依据资料', recognition_uncertain='有内容识别不确定',
                  field_not_found='病历里有要查的内容没找到')
 RECORD_RULES = (

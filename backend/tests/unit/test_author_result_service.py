@@ -217,7 +217,7 @@ class OrganizeTests(unittest.TestCase):
         # What the author confirmed in the shape wins over older prose about the layout.
         self.assertIn('作者写的输出要求与它不一致时', seen['system'])
         self.assertEqual((out['state'], out['conclusion']), ('done', '部分合理'))
-        self.assertEqual(out['notes'], ['有方面没查成，已查出的问题照常列出', '没查全的地方：有材料没读全、有病历事实没对上原文',
+        self.assertEqual(out['notes'], ['有方面没查成，已查出的问题照常列出', '没查全的地方：有材料没读全、病历缺少所需记载',
                                         '经平台核对需人工确认的问题（1 条）：1. 未注明停药时间'])
         # When every problem still waits for a person, no conclusion rests on checked evidence.
         pending = dict(report, issues=[issues[0]], gaps=[])
