@@ -1,0 +1,13 @@
+{
+  "checked_files": 175,
+  "checked_record_identifiers": 8,
+  "checked_distinct_record_excerpts": 79,
+  "complete_record_identifiers_found": 0,
+  "returned_record_excerpts_found": 0,
+  "result_hash_matches": true,
+  "draft_format_preserved": true,
+  "implementation_hash_matches": 8,
+  "formal_registration_unchanged": true,
+  "production_diff_empty": true,
+  "first_round_preserved": true
+}

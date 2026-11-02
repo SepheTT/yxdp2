@@ -1,0 +1,20 @@
+{
+  "reason": "original_10_31_published_versions_superseded",
+  "classification": "asset_state_blocker",
+  "platform_regression_established": false,
+  "hard_constraint_violation": false,
+  "dependent_requests_stopped": true,
+  "blocked_stages": [
+    "published_single_runs",
+    "input_permission_negatives",
+    "formal_batch",
+    "cancellation",
+    "invalid_page",
+    "empty_search_induction",
+    "continuation"
+  ],
+  "same_input_retry_would_repeat_publication_rejection": true,
+  "new_versions_not_substituted": true,
+  "material_runs_started_before_diagnosis": 2,
+  "approval_to_change_saved_versions_received": false
+}

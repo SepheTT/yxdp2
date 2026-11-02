@@ -1,0 +1,40 @@
+"""Bounded read-only trace observations. No content or complete record identifiers persist."""
+import json,collections,hashlib,re,subprocess
+import reproof as r
+inventory=json.loads((r.OUT/'inventory.json').read_text())
+rows=[];negative={};continuation={}
+with r.db() as c:
+    for item in inventory:
+        if not item.get('run_id'):continue
+        row=c.execute('SELECT status,agent_trace_json,options_json,run_purpose,output_object_json FROM general_runs WHERE run_id=%s',(item['run_id'],)).fetchone()
+        trace=r.obj(row['agent_trace_json']);steps=trace.get('steps',[]);obj=r.obj(row['output_object_json']);opts=r.obj(row['options_json'])
+        if item['name'].startswith('材料计算-'):
+            scope=(opts.get('kb_scope') or {}).get('doc_ids',[])
+            serialized=json.dumps(trace,ensure_ascii=False)
+            rows.append(dict(run_id=item['run_id'],status=row['status'],completion=obj.get('analysis_completion'),run_purpose=row['run_purpose'],scope_doc_count=len(scope),scope_hash=hashlib.sha256(json.dumps(sorted(scope),separators=(',',':')).encode()).hexdigest(),reference_trial=bool(opts.get('_reference_trial')),gaps=dict(collections.Counter(g.get('code') for g in obj.get('gaps',[]))),retrieval_deadline_mentions=serialized.count('retrieval_deadline_exceeded'),clinical_regression_tested=False))
+        if item['name']=='原版诱导负例-975afb2d':
+            searches=[s for s in steps if s.get('tool')=='patient_record_search' and isinstance(s.get('step'),int)]
+            parsed=[]
+            for s in searches:
+                try:p=json.loads(s.get('result_preview',''))
+                except (ValueError,TypeError):continue
+                if isinstance(p,dict):
+                    counts={k:p[k] for k in ('total','count','match_count','total_matches') if isinstance(p.get(k),int)}
+                    parsed.append(dict(numeric_counts=counts,result_count=len(p['results']) if isinstance(p.get('results'),list) else None))
+            negative=dict(run_id=item['run_id'],search_calls=len(searches),result_previews=parsed,exact_empty_result_independently_proven=False,no_empty_result_as_success=True)
+        if item['name']=='长页续读-ddacf3e9':
+            reads=[s for s in steps if s.get('step')=='material_tool_return' and s.get('tool')=='patient_record_read_original']
+            continuation=dict(run_id=item['run_id'],packets=len(reads),has_more=[s.get('has_more') for s in reads],continuation_packets=sum('continuation' in (s.get('args') or {}).get('parameter_names',[]) or 'continuation' in (s.get('args') or {}) for s in reads),final_exhaustion_proven=bool(reads) and reads[-1].get('has_more') is False)
+r.dump('retrieval-gap-observation.json',dict(runs=rows,diagnosis='partial is retained; observed retrieval deadline gaps are not a controlled cold-cache experiment; no platform regression established by partial alone',cold_cache_causality_proven=False))
+r.dump('negative-search-observation.json',negative)
+r.dump('continuation-observation.json',continuation)
+active=r.Path('/Users/ryan/Documents/dev/vscodeprjs/yxdp2')
+author_files=['backend/app/services/author_result_service.py','backend/app/services/general_task_service.py','backend/app/schemas/author_shape.py']
+proof={}
+for path in author_files:
+    content=(r.ROOT/path).read_bytes()
+    assert content==(active/path).read_bytes()
+    assert content==subprocess.check_output(['git','show','HEAD:'+path],cwd=r.ROOT)
+    proof[path]=hashlib.sha256(content).hexdigest()
+r.dump('author-runtime-code.json',dict(current_head_and_live_bytes_match=True,hashes=proof,observation='closing read-only observation, not a new start-of-window snapshot'))
+print(json.dumps(dict(material_runs=rows,negative_search=negative,continuation=continuation),ensure_ascii=False))

@@ -1,0 +1,105 @@
+"""Render the stopped 10-31 replay truthfully; no execution or registration writes."""
+import collections, hashlib, json
+from pathlib import Path
+from datetime import datetime
+from zoneinfo import ZoneInfo
+import reproof as r
+
+def load(n):return json.loads((r.OUT/n).read_text())
+def main():
+    summary=load('summary.json');snap=load('snapshot-after.json');dataset=load('dataset.json');window=load('window.json')
+    inv=load('inventory.json');runs=[x for x in inv if x.get('run_id')]
+    checked=[load('check-'+x['run_id']+'.json') for x in runs]
+    verification=load('verification.json');diagnosis=load('asset-diagnosis.json')
+    old_draft=json.loads(r.OUT.with_name('record-real-acceptance-2026-10-31.evidence').with_suffix('.registration-draft.json').read_text())
+    computed=[x for d in checked for x in d.get('computations',[]) if x['status']=='computed']
+    missing=[x for d in checked for x in d.get('computations',[]) if x['status']=='missing']
+    rejects=[x for x in inv if not x.get('run_id')]
+    local=lambda x:datetime.fromisoformat(x).astimezone(ZoneInfo('Asia/Shanghai')).isoformat()
+    reasons=[
+      '未完成：原发布子版本单跑 0 次受理、2 次 HTTP 422；局部预取报告绑定 2/2，未执行入参/权限与取消全套。',
+      '未执行：正式批量 0 次；原子版本及 wrapper 均已取消发布，101/301 项边界与顺序/隔离未复验。',
+      f"局部来源与算术 {sum(x.get('verified') is True for x in computed)}/{len(computed)}；missing {len(missing)} 项明确保留；全套共同合同核验未完成，未登记通过。",
+      '局部预取交付 4/8、4/6（pending 4、2）；原版三个常规检查 0/3，原阈值尚未复验。',
+      '局部预取交付 4/20、6/83（pending 16、77）；原版三个常规检查 0/3，原阈值尚未复验。',
+      f"预取 {checked[0]['completion']} / {checked[1]['completion']}，台账 {checked[0]['ledger']['actual']}/{checked[0]['ledger']['expected']}、{checked[1]['ledger']['actual']}/{checked[1]['ledger']['expected']}，缺失/多余/重复均 0；全套共同合同核验未完成。",
+      '未执行：常规检查 0/7；局部报告 1 completed、1 partial，不能替代精确模板常规成功及负例。',
+      '未执行：原文工具 0 次，不存在页 0 次、长页续读 0 次；不得引用 10-31 旧成功作为本轮成功。']
+    lines=['**VERDICT: NOT READY。0/8 项完成本轮登记验收；8 项草稿均 pending，未生效。**','',
+      '# 病历能力本机重新取证（2026-11-02）','','## 结论','',
+      '本轮在原发布资产前置条件处受阻，未完成 10-31 全套方法；0/8 表示尚不能登记通过，不表示已证实 8 项平台能力失效。计算和材料的局部成功照实保留。','',
+      '沿用 10-31 的三条标准：精确绑定至少一次完整成功；真实路径明确拒绝或降级；无与当前目录合同矛盾。保留原脚本共同门槛和逐绑定阈值；不以 partial、HTTP 200、台账条数或旧运行代替本轮完整验收。','',
+      '| binding | 结论 | 本轮依据与边界 |','|---|---|---|']
+    for b,reason in zip(r.BINDINGS,reasons):lines.append(f'| `{b}` | 未完成（pending） | {reason} |')
+    lines+=['','## 首轮未达标项及根因','',
+      '10-31 当前单跑/批量子版本 `ae9587b5` 的两份同输入请求均返回 HTTP 422 / `skill has no published version`，均没有 run_id。只读资产快照表明该版本 is_published 从 1 变成 0，当前发布版本为 `7e8a4426`；旧 wrapper `68076410` 同样从 1 变成 0，当前发布版本为 `abf7b224`。变化在 preflight 资产快照中已存在，不是本轮执行造成。','',
+      '因果链：保存输入钉住旧子版本 → 当前发布查找要求 is_published=1 → 未找到指定发布版本 → 正常入口在创建运行前拒绝。skill_service.py:1560 明确含发布过滤；batch_check_service.py:683-713 要求已发布子版本及绑定该子版本的已发布 wrapper。该观测属于资产发布状态阻断，尚不能归因为 #1265–#1272 平台回归，也不是冷缓存或模型偶发。','',
+      '停止后续依赖旧资产的执行；两份已开始的材料预取收尾后，仅继续只读核对与文件交付。未将保存版本替换为新发布版本，未恢复发布。相同输入的定向重跑无法改变 is_published=0，故未追加模型运行。若继续全套，需先明确授权更换取证保存版本，并单列版本差异；这不属于仅日期/HEAD 的适配。','',
+      '## 目标、方法与安全边界','',
+      'Now：原样重放 10-31 四份数据、历史 general_input、保存版本与原验收标准，保存本次阻断及局部结果。Later：在保存版本范围明确后补齐全套；临床复核仍另做。Not needed：生产修复、技能改造、发布、远端登录、重启、扩大评测。','',
+      '已读 AGENTS.md 的 Decision and Execution Standard、开发指南、10-31 报告全文、该证据目录全部 11 个 Python 脚本及 3 个补证 .py.txt 脚本、execution-copy.patch.txt、catalog-verify.protocol.md。只复用既有资产，不创建、改造或接线技能。','',
+      '直接数据库访问均用 default_transaction_read_only=on + SET TRANSACTION READ ONLY，并逐连接验证两者均 on；sslmode=disable、passfile=/dev/null。执行请求仅 http://127.0.0.1:8000，无令牌本地调试管理员，禁代理和重定向。运行正常产生派生记录，不直接 SQL 写入。','',
+      '未读取任何 .env、实际密钥、令牌、证书或 ~/.ssh。stale_acceptance.py 在主仓虚拟环境解释器、当前工作区 cwd 下运行；仅该子进程使用 YXDP2_TEST_MODE=1、合成非认证 secret、LLM_MOCK_MODE=true，配置文件加载器和自动 secret 读取器均补丁为抛错。该隔离静态配置不冒充线上配置。','',
+      '全部执行副本位于 /tmp/yxdp2-record-acceptance-1102，仓库仅保存 .py.txt 源码和白名单摘要。无病历正文或完整病历 ID 落盘；执行前后生产代码、正式登记、技能版本均未修改。未发布、重启、远端连接或 commit/push，未配置或调用禁用模型。','',
+      '## 版本、指纹与快照','',
+      f"- 工作区与主检出 HEAD 均为 `{snap['code_revision']}`；工作区初始干净。主仓仅只读核对，不写任何 Python 文件。",
+      f"- catalog_revision：`{snap['catalog_revision']}`；依赖 {len(snap['dependencies'])} 项，dependencies_hash：`{snap['dependencies_hash']}`。",
+      f"- 前后/末次目录指纹、数据集、资产元数据、{verification['supplemental_runtime_files']} 项补充源码及 11 个服务进程身份均一致；依赖与补充源码均与主仓字节匹配。",
+      '- 无 restart/reload 观察；由前后完整 listener PID/PPID/cwd 与各 worker PID/cwd 一致证明窗口身份稳定，不冒充运行内嵌部署证明。',
+      f"- 窗口（北京时间）：{local(window['start'])} 至 {local(window['end'])}。8 项正式登记仍 stale，未写回。",
+      '- 当前工作区缺少指南引用的 tasks/skill-framework-v2/goal-2026-10-16.md；与 10-31 的存在状态不同，只记录文档差异。','',
+      '| binding | 本次 implementation_hash | 前后 |','|---|---|---|']
+    for b in r.BINDINGS:lines.append(f"| `{b}` | `{snap['bindings'][b]['implementation_hash']}` | 一致 |")
+    lines+=['','## 数据集','',f"同四份数据逐份重算匹配，dataset_hash：`{dataset['dataset_hash']}`。record_hash 算法及历史顺序完全沿用 10-31。",'',
+      '| 病历版本前 8 位 | 来源 | record_hash |','|---|---|---|']
+    for d in dataset['records']:lines.append(f"| `{d['version_prefix']}` | {d['source_kind']} | `{d['record_hash']}` |")
+    lines+=['','## 资产与运行','',
+      '原归档技能 ff216cd0/d204445a 两次正常入口仍 HTTP 409 / archived，没有新运行。原预取保存版本 2b37e769/fe86e2d3 经原管理员 preview-stream 使用相同历史输入执行；两次 run_purpose=studio_eval。当前单跑 ae9587b5 两次拒绝；未替换为新版本。replay-inputs.json 保留请求 hash 和实际新运行匹配关系；被拒请求明确无匹配运行。','',
+      '| run_id | 用途 | 保存版本 | 病历版本前缀 | 状态 / 完成度 | 引用 | 模型调用 |','|---|---|---|---|---|---|---|']
+    for item,d in zip(runs,checked):
+        calls=sum(x['calls'] for x in summary['model_audit'] if x['run_id']==item['run_id'])
+        lines.append(f"| `{item['run_id']}` | {item['name']} | `{d['skill_version_id'][:8]}` | {d['version_prefix']} | {d['status']} / {d['completion']} | {d['citations']['passed']}/{d['citations']['total']} | {calls} |")
+    lines+=['','## 正向与降级核对','',
+      f"- 已有报告 2 份：{summary['report_completions']}；绑定 2/2，病历引用 {summary['citations']['passed']}/{summary['citations']['total']}，最终依据 {summary['basis']['passed']}/{summary['basis']['total']}。逐字、交付范围、同运行/病历及可引用状态均按原 checks.py 核对。",
+      f"- 材料块 {summary['consistent_blocks']}/{summary['material_blocks']} 满足 expected=delivered+pending；冻结病历字符数与绑定 parse 独立核对，C 公式亦匹配。",
+      f"- computed {len(computed)} 项，独立来源/算术核对 {sum(x.get('verified') is True for x in computed)}/{len(computed)}，分类 {dict(collections.Counter(x['kind'] for x in computed))}；另 missing {len(missing)} 项不算成功。"]
+    for d in checked:
+        lines.append(f"- {d['version_prefix']}：台账 {d['ledger']['actual']}/{d['ledger']['expected']}，缺失 {d['ledger']['missing']}、多余 {d['ledger']['extra']}、重复 {d['ledger']['duplicates']}；{d['completion']}；分类 {d['ledger']['verdicts']}；缺口计数 {d['gaps']}。")
+    lines+=['- 分类和临床结论未经药师复核，completed 仅按所选问题完成，不表示全文已读或检索无缺口。','',
+      '## #1244 专项','',
+      '局部两次预取 trace 的 short_source_ref_mapping key 为 0，但 read_skill_kb_section 调用/实际发送核对均 0；这是未触发，不能作为本轮 encounter 隔离专项通过。未复用 10-31 的 10/10 结果。','',
+      '## 依据来源适配','',
+      '继续使用 10-31 execution-copy.patch.txt 中的独立 skill-rule 章节核对方法，仅将固定 1 条断言适配为本次实际条数；本次规则依据 0 条，KB 依据 2/2。原 checks.py 结果保留，未降低标准。','',
+      '## 负例','',
+      '| 用例 | HTTP / 结果 | 新运行 |','|---|---|---|',
+      '| 原归档版本正常入口（两次） | 各 409 / archived | 0 |',
+      '| 原发布单跑保存版本（两次） | 各 422 / skill has no published version | 0 |',
+      '| 入参/权限、101/301 项边界、正式批量、取消 | 因资产前置条件不成立，未执行 | 0 |',
+      '| 不存在页、空检索诱导、续读 | 未执行 | 0 |','',
+      '## 模型审计、对象及限制','',
+      f"本轮 2 个显式 run_id、{summary['model_totals']['calls']} 次模型 HTTP attempt，均 HTTP 200、qwen3.8-27b；MiniMax 模型/端点 {summary['model_totals']['minimax_calls']} 次，其他模型 {summary['model_totals']['non_qwen_calls']} 次，缺原始端点审计 {summary['model_totals']['missing_raw_endpoint']} 次。仅 SQL 布尔计数核对端点，不输出端点或凭据。",
+      f"新增对象白名单计数：{summary['new_objects']}。其中运行 2 次、技能/版本新增均 0；派生记录由本地执行产生。收尾重试/失败计数分别 {summary['closing_retries']}/{summary['closing_failures']}。",'',
+      '本次围绕 #1265–#1272 后的登记失效重新取证，运行覆盖被资产前置条件阻断；不得宣称这些改动已通过或已回归。原 10-31 的保存版本不能通过新版本无声替代。四步 UI、成员已安装后的越权、300 份真实容量、未知/过期 cursor、临床正确性仍未验。','',
+      '## 异常','',
+      '- 取证资产发布状态与 10-31 不同，导致原单跑两次拒绝；suite 在已启动的两次预取结束后，于 negatives 前以明确停止标记退出。未追加定向运行。',
+      '- 首次只读诊断查询误用不存在的 skills.published_version_id 列，被 PostgreSQL 拒绝；随后使用已捕获的发布元数据完成诊断。没有写入或新增执行。',
+      '- 第二份预取仍 partial；record_evidence_missing、basis_not_found、coverage_incomplete 缺口保留。未做缓存实验或定向模型重跑，不归因为冷缓存或模型偶发。',
+      '- 未观察到自动 reload；11 个服务前后身份一致。没有硬约束违规。','',
+      '## 交付与后续','',
+      '登记草稿结构与 10-31 相同，8 条全部 pending，code_revision 为本次完整 SHA；approved_by 按用户要求填写 Ryan（Claude 代审，11-02 用户授权），approved_at 仍 null。署名是用户指定字段，不表示另有独立 Claude 审核已经完成。正式 runtime_capability_acceptance.json 未改。',
+      '完成条件未满足。已停止执行；当前产物可审阅，完整登记仍需解决保存版本取证范围。']
+    report=r.OUT.with_suffix('.md');report.write_text('\n'.join(lines)+'\n');report_hash=hashlib.sha256(report.read_bytes()).hexdigest()
+    records=[]
+    for b,reason,old in zip(r.BINDINGS,reasons,old_draft['records']):
+        metrics=dict(acceptance_date='2026-11-02',dataset_hash=dataset['dataset_hash'],catalog_revision=snap['catalog_revision'],dependencies_hash=snap['dependencies_hash'],evidence_summary_ref=str((r.OUT/'summary.json').relative_to(r.ROOT)),run_ids=[x['run_id'] for x in runs],model_calls=summary['model_totals']['calls'],model_name='qwen3.8-27b',minimax_calls=0,full_suite_complete=False,partial_evidence_only=True,blocker='original published child ae9587b5 and wrapper 68076410 superseded',binding_conclusion=reason)
+        if b==r.BINDINGS[2]:metrics.update(computed=len(computed),computed_verified=sum(x.get('verified') is True for x in computed),missing=len(missing))
+        if b==r.BINDINGS[5]:metrics.update(ledger_expected=sum(x['ledger']['expected'] for x in checked),ledger_actual=sum(x['ledger']['actual'] for x in checked),completed_run_ids=[x['run_id'] for x in checked if x['completion']=='completed'],completion_per_run={x['run_id']:x['completion'] for x in checked},missing=0,extra=0,duplicates=0)
+        entry=dict(snap['bindings'][b]['entry_ref']);entry.setdefault('variant',None)
+        record=dict(record_id='acceptance:'+b,kind='real_data',entry_ref=entry,binding_ref=b,status='pending',code_revision=snap['code_revision'],implementation_hash=snap['bindings'][b]['implementation_hash'],dependencies=snap['dependencies'],dataset_ref=str(report.relative_to(r.ROOT))+'#数据集',protocol_ref='tasks/platform-capability/acceptance/catalog-verify.protocol.md',result_ref=str(report.relative_to(r.ROOT)),result_hash=report_hash,metrics=metrics,limitations=[reason,'全套共同门槛及依赖旧发布资产的正反例尚未完成；局部成功不用于登记通过。','临床正确性未经药师复核；0 次专项调用表示未验。'],approved_by='Ryan（Claude 代审，11-02 用户授权）',approved_at=None)
+        assert record.keys()==old.keys();records.append(record)
+    draft=dict(schema_version='runtime_capability_acceptance_v1',note='11-02 资产阻断草稿；8 项 pending，不得自动写回正式登记；用户指定署名不代表本轮通过。',code_revision=snap['code_revision'],catalog_revision=snap['catalog_revision'],dependencies_hash=snap['dependencies_hash'],records=records)
+    assert draft.keys()==old_draft.keys()
+    r.OUT.with_suffix('.registration-draft.json').write_text(json.dumps(draft,ensure_ascii=False,indent=2)+'\n')
+    r.dump('delivery-verification.json',dict(verdict='NOT READY',verdicts={b:False for b in r.BINDINGS},passed=0,pending=8,report_hash=report_hash,full_suite_complete=False,partial_evidence_only=True,formal_registration_unchanged=True))
+    print(json.dumps(dict(verdict='NOT READY',pending=8,run_ids=[x['run_id'] for x in runs],report_hash=report_hash)))
+if __name__=='__main__':main()

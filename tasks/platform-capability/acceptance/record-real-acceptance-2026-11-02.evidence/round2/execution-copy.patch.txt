@@ -1,0 +1,234 @@
+--- 10-31/reproof.py
++++ round2/reproof.py
+@@ -11,8 +11,8 @@
+ import psycopg
+ from psycopg.rows import dict_row
+ 
+-ROOT = Path(__file__).resolve().parents[4]
+-OUT = Path(__file__).resolve().parent
++ROOT = Path('/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-reproof1102')
++OUT = Path('/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-reproof1102/tasks/platform-capability/acceptance/record-real-acceptance-2026-11-02.evidence/round2')
+ OLD = Path('/Users/ryan/.yxdp2/acceptance-record-20261021')
+ API = 'http://127.0.0.1:8000'
+ BINDINGS = ['input.encounter:authoring', 'input.list<encounter>:workflow_v2',
+@@ -28,8 +28,10 @@
+ 
+ @contextmanager
+ def db():
+-    with psycopg.connect('postgresql://postgres:postgres@127.0.0.1:5432/pharmacy_review', row_factory=dict_row, options='-c default_transaction_read_only=on') as conn:
++    with psycopg.connect('postgresql://postgres:postgres@127.0.0.1:5432/pharmacy_review', row_factory=dict_row, options='-c default_transaction_read_only=on', sslmode='disable', passfile='/dev/null', connect_timeout=5) as conn:
+         conn.execute('SET TRANSACTION READ ONLY')
++        assert conn.execute('SHOW default_transaction_read_only').fetchone()['default_transaction_read_only']=='on'
++        assert conn.execute('SHOW transaction_read_only').fetchone()['transaction_read_only']=='on'
+         yield conn
+ 
+ def api(path, payload=None, user=None):
+@@ -53,7 +55,7 @@
+             records.append(dict(version_prefix=vid[:8],record_hash=rh,source_kind=row['source_kind']))
+             result[label] = dict(encounter_id=row['encounter_id'],version_id=vid)
+     digest = hashlib.sha256(json.dumps([r['record_hash'] for r in records],separators=(',',':')).encode()).hexdigest()
+-    assert digest == original['dataset_hash']
++    assert digest == original['dataset_hash'] == 'e2c27b90716886040c85d01ae746b3e6c1cec1009fe02c3b3b5b4c0b5e5f00fe'
+     dump('dataset.json',dict(dataset_hash=digest,records=records))
+     return result
+ 
+@@ -79,6 +81,8 @@
+       catalog_revision=cat['catalog_revision'],dependencies=deps,
+       dependencies_hash=hashlib.sha256(json.dumps(deps,sort_keys=True,separators=(',',':')).encode()).hexdigest(),
+       bindings=rows,service_dependency_bytes_match=same)
++    assert result['code_revision']==result['service_revision']=='6e62e2a07e1d2ef41323ed302b7665266b44d0d2'
++    assert same
+     dump(name,result)
+     return result
+ 
+@@ -128,7 +132,7 @@
+             while block:=res.read(65536): n+=len(block)
+             print('试跑流已结束',item['run_id'],'字节',n,flush=True)
+     except urllib.error.HTTPError as exc:
+-        detail=json.load(exc).get('detail');print('试跑拒绝',exc.code,detail if isinstance(detail,str) else type(detail).__name__,flush=True)
++        detail=json.load(exc).get('detail');print('试跑拒绝',exc.code,type(detail).__name__,flush=True)
+ 
+ if __name__=='__main__':
+     import sys
+@@ -138,3 +142,9 @@
+     elif sys.argv[1]=='launch': launch(sys.argv[2],old_request(sys.argv[3]))
+     elif sys.argv[1]=='progress': progress()
+     elif sys.argv[1]=='preview': preview(sys.argv[2],old_request(sys.argv[3]))
++
++# Same local-only safety policy used by the 10-31 targeted rerun.
++class NoRedirect(urllib.request.HTTPRedirectHandler):
++    def redirect_request(self, req, fp, code, msg, headers, newurl):
++        raise RuntimeError('redirect refused')
++urllib.request.install_opener(urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect()))
+--- 10-31/suite.py
++++ round2/suite.py
+@@ -7,7 +7,7 @@
+ import reproof as r
+ 
+ CHILD='e6464651-3081-4614-b897-7a834fab11c6'
+-VERSION='ae9587b5-6b83-4637-a610-aadbd3a3220a'
++VERSION='7e8a4426-4f77-41cf-90ad-9d5a2ff2d4a8'
+ 
+ def inventory():
+     return json.loads((r.OUT/'inventory.json').read_text())
+@@ -15,10 +15,13 @@
+ def prior(rid):
+     with r.db() as c:
+         row=c.execute('SELECT skill_id,skill_version_id,inputs_json FROM general_runs WHERE run_id=%s',(rid,)).fetchone()
++    original_version=row['skill_version_id']
++    mapping=json.loads((r.OUT/'asset-replacements.json').read_text())['version_map']
++    row['skill_version_id']=mapping.get(original_version,original_version)
+     inputs=r.obj(row['inputs_json'])
+     req=dict(skill_id=row['skill_id'],skill_version_id=row['skill_version_id'],general_input=inputs['general_input'])
+     records=json.loads((r.OUT/'replay-inputs.json').read_text()) if (r.OUT/'replay-inputs.json').exists() else []
+-    records.append(dict(prior_run_id=rid,skill_id=row['skill_id'],skill_version_id=row['skill_version_id'],general_input_hash=hashlib.sha256(json.dumps(req['general_input'],sort_keys=True,separators=(',',':'),ensure_ascii=False).encode()).hexdigest()))
++    records.append(dict(prior_run_id=rid,prior_skill_version_id=original_version,skill_id=row['skill_id'],skill_version_id=row['skill_version_id'],general_input_hash=hashlib.sha256(json.dumps(req['general_input'],sort_keys=True,separators=(',',':'),ensure_ascii=False).encode()).hexdigest()))
+     r.dump('replay-inputs.json',records)
+     return req
+ 
+@@ -41,7 +44,7 @@
+ r.preview('材料计算-7e68b798',prior('a4c60427-b0f1-402b-b5cc-a39ef5203d7f'))
+ r.preview('材料计算-ddacf3e9',prior('7783c457-4ac6-4e8e-8925-9a13ca659b78'))
+ wait_runs()
+-runpy.run_path(str(r.OUT/'negatives.py'),run_name='__main__')
++runpy.run_path(str(r.Path(__file__).resolve().parent/'negatives.py'),run_name='__main__')
+ wait_runs()
+ request=prior('c6f54db4-1566-46ef-b89d-727ca75d93ed')
+ item=r.launch('取消用例',request)
+--- 10-31/negatives.py
++++ round2/negatives.py
+@@ -4,7 +4,7 @@
+ import reproof as r
+ 
+ CHILD='e6464651-3081-4614-b897-7a834fab11c6'
+-VERSION='ae9587b5-6b83-4637-a610-aadbd3a3220a'
++VERSION='7e8a4426-4f77-41cf-90ad-9d5a2ff2d4a8'
+ records=r.dataset()
+ results=[]
+ 
+@@ -52,4 +52,6 @@
+ batch['encounters']=batch['encounters'][:101]
+ item=check('原101项边界已放宽','/api/v1/skill-runs/batch-check',batch)
+ if item.get('run_id'):
+-    inventory=json.loads((r.OUT/'inventory.json').read_text());inventory.append(dict(name='101项边界-全不存在记录',run_id=item['run_id'],skill_id=CHILD,skill_version_id=VERSION));r.dump('inventory.json',inventory)
++    with r.db() as c:
++        actual=c.execute('SELECT skill_id,skill_version_id FROM general_runs WHERE run_id=%s',(item['run_id'],)).fetchone()
++    inventory=json.loads((r.OUT/'inventory.json').read_text());inventory.append(dict(name='101项边界-全不存在记录',run_id=item['run_id'],**dict(actual)));r.dump('inventory.json',inventory)
+--- 10-31/batch_checks.py
++++ round2/batch_checks.py
+@@ -5,6 +5,10 @@
+ 
+ def main():
+     inventory=json.loads((r.OUT/'inventory.json').read_text())
++    if (r.OUT/'suite-stop.json').exists():
++        r.dump('batch-checks-not-run.json',dict(status='not_run',reason='original published child and wrapper superseded',batch_requests=0,cancel_requests=0))
++        print('batch checks not run: original published assets superseded')
++        return
+     with r.db() as c:
+         for label,filename in [('正式批量-975afb2d-不存在-4459ee6d','batch.json'),('101项边界-全不存在记录','boundary-101.json')]:
+             rid=next(x['run_id'] for x in inventory if x['name']==label)
+--- 10-31/preflight.py
++++ round2/preflight.py
+@@ -7,15 +7,19 @@
+ 
+ 
+ def main():
++    r.dataset()
++    r.snapshot('snapshot-before.json')
++    r.route_check()
+     items = processes()
+     assert all(x['cwd_matches'] for x in items)
+     r.dump('processes-before.json', items)
+-    old = r.OUT.with_name('record-real-acceptance-2026-10-30.evidence')
++    old = r.ROOT/'tasks/platform-capability/acceptance/record-real-acceptance-2026-10-31.evidence'
+     paths = json.loads((old / 'runtime-code-before.json').read_text())
+     r.dump('runtime-code-before.json', {p: hashlib.sha256(
+         (r.ROOT / 'backend/app/services' / p).read_bytes()).hexdigest() for p in paths})
+     protected = ['backend/app/services/runtime_capability_acceptance.json']
+     dirty = subprocess.check_output(['git', 'diff', '--name-only', 'HEAD'], cwd=r.ROOT, text=True).splitlines()
++    assert not dirty, 'worktree must remain initially clean'
+     protected += dirty
+     r.dump('protected-before.json', {p: hashlib.sha256((r.ROOT / p).read_bytes()).hexdigest()
+                                     for p in sorted(set(protected))})
+@@ -36,9 +40,9 @@
+     wanted = json.loads(sys.argv[1])
+     print(json.dumps({b['id']: b['implementation_hash'] for e in data['entries'] for b in e['bindings'] if b['id'] in wanted}, sort_keys=True))
+ '''
+-    result = subprocess.run([str(r.ROOT / 'backend/.venv/bin/python'), '-c', code, json.dumps(r.BINDINGS)],
++    result = subprocess.run(['/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/bin/python', '-c', code, json.dumps(r.BINDINGS)],
+         cwd=r.ROOT, env={'PATH': '/usr/bin:/bin', 'PYTHONDONTWRITEBYTECODE': '1',
+-        'YXDP2_TEST_MODE': '1', 'JWT_SECRET': 'synthetic-non-auth-acceptance-1031-only',
++        'YXDP2_TEST_MODE': '1', 'JWT_SECRET': 'synthetic-non-auth-acceptance-1102-only',
+         'LLM_MOCK_MODE': 'true'}, capture_output=True, text=True)
+     if result.returncode:
+         # Traceback contains code locations only; never forward arbitrary subprocess output.
+@@ -56,6 +60,13 @@
+     status, _ = r.api('/health')
+     assert status == 200
+     r.dump('health-before.json', dict(http=status))
++    with r.db() as c:
++        prior=['7f58dabe-9e69-43c9-9bc3-fd95f190392c','a4c60427-b0f1-402b-b5cc-a39ef5203d7f','5aece2f7-304b-4f92-9a80-15dc06c9050b','f0ccb91c-cf8f-4ca7-bcb0-9c53c3f03054','f41c14a1-2d8c-4568-9d50-713df3fcfcdd']
++        asset_ids=[x['skill_id'] for x in c.execute('SELECT DISTINCT skill_id FROM general_runs WHERE run_id=any(%s)',(prior,)).fetchall()]
++        asset_ids += [r.old_request(n)['skill_id'] for n in ('req-gen-R3.json','req-gen-R4.json')]
++        rows=c.execute('SELECT s.skill_id,s.status,s.archived_at,v.skill_version_id,v.is_published,v.runtime_mode,v.execution_protocol FROM skills s JOIN skill_versions v USING(skill_id) WHERE s.skill_id=any(%s) ORDER BY s.skill_id,v.created_at',(sorted(set(asset_ids)),)).fetchall()
++        r.dump('assets-before.json',rows)
++        r.dump('window.json',dict(start=c.execute('SELECT now() t').fetchone()['t']))
+     print(json.dumps(dict(processes=len(items), stale_count=len(stale), local_hashes_match_live=all(matches.values()), health=status)))
+ 
+ 
+--- 10-31/summarize.py
++++ round2/summarize.py
+@@ -53,7 +53,7 @@
+ for d in reports:
+     citations.update(d['citations']);basis.update(d['basis']);tools.update(d['tools'])
+     for b in d['coverage']['blocks']:blocks+=1;consistent+=b['consistent']
+-summary=dict(date='2026-10-31',run_count=len(ids),report_count=len(reports),bindings_ok=sum(d['binding_matches_output'] for d in reports),
++summary=dict(date='2026-11-02',run_count=len(ids),report_count=len(reports),bindings_ok=sum(d['binding_matches_output'] for d in reports),
+    report_completions=dict(collections.Counter(d['completion'] for d in reports)),citations=dict(citations),basis=dict(basis),tools=dict(tools),
+    material_blocks=blocks,consistent_blocks=consistent,model_audit=audit,model_totals=forbidden,window_audit=all_window,
+    new_runs=new_rows,new_objects=objects,closing_retries=sum(bool(x.get('tool_call_retry')) for d in reports for x in d.get('finalize_audits',[])),
+--- 10-31/finalize_evidence.py
++++ round2/finalize_evidence.py
+@@ -51,9 +51,10 @@
+     with r.db() as c:
+         # The 10-24 replay identity is checked in memory and saved as booleans/hashes only.
+         replays=json.loads((r.OUT/'replay-inputs.json').read_text())
+-        baseline=json.loads((r.OUT.with_name('record-real-acceptance-2026-10-30.evidence')/'replay-inputs.json').read_text())
+-        identity=lambda x:(x['prior_run_id'],x['skill_id'],x['skill_version_id'],x['general_input_hash'])
+-        assert sorted(map(identity,replays))==sorted(map(identity,baseline))
++        baseline=json.loads((r.ROOT/'tasks/platform-capability/acceptance/record-real-acceptance-2026-10-31.evidence'/'replay-inputs.json').read_text())
++        identity=lambda x:(x['prior_run_id'],x['skill_id'],x.get('prior_skill_version_id',x['skill_version_id']),x['general_input_hash'])
++        stopped=(r.OUT/'suite-stop.json').exists()
++        assert set(map(identity,replays))<=set(map(identity,baseline)) if stopped else sorted(map(identity,replays))==sorted(map(identity,baseline))
+         for item in replays:
+             matches=[x for x in inventory if x.get('skill_id')==item['skill_id'] and x.get('skill_version_id')==item['skill_version_id'] and x.get('run_id')]
+             hashes=[]
+@@ -62,7 +63,9 @@
+                 digest=hashlib.sha256(json.dumps(inputs['general_input'],sort_keys=True,separators=(',',':'),ensure_ascii=False).encode()).hexdigest()
+                 if digest==item['general_input_hash']:hashes.append(run['run_id'])
+             item['matching_new_run_ids']=hashes
+-            assert hashes
++            if not hashes:
++                assert stopped and any(x.get('skill_id')==item['skill_id'] and x.get('skill_version_id')==item['skill_version_id'] and x.get('http',0)>=400 for x in inventory)
++                item['matching_launch_rejected']=True
+         r.dump('replay-inputs.json',replays)
+         assets=json.loads((r.OUT/'assets-before.json').read_text())
+         ids=sorted({x['skill_id'] for x in assets})
+@@ -76,14 +79,14 @@
+     assert subprocess.check_output(['git','diff','--name-only','HEAD','--','backend','frontend','agent-runtime'],cwd=r.ROOT,text=True)==''
+     status,_=r.api('/health');assert status==200
+     r.dump('health-after.json',dict(http=status))
+-    r.dump('verification.json',dict(snapshot_equal=True,dataset_equal=True,asset_metadata_equal=True,process_identity_equal=True,replay_input_hashes_equal_1030=True,
++    r.dump('verification.json',dict(snapshot_equal=True,dataset_equal=True,asset_metadata_equal=True,process_identity_equal=True,replay_input_hashes_equal_1031=True, full_suite_complete=not stopped, replayed_input_identities=len(replays), baseline_input_identities=len(baseline),
+         dependency_files=len(before['dependencies']),dependency_bytes_match=before['service_dependency_bytes_match'],
+         protected_files_unchanged=protected_matches,production_tracked_diff_empty=True,
+         supplemental_runtime_files=len(core),supplemental_bytes_equal=True,db_transaction_read_only=readonly,
+         backend_pid_file_stale=next(x for x in after if x['service']=='backend')['pid_file_stale'],actual_listener_verified=True,stale_bindings=r.BINDINGS,
+         stale_check_skipped_sensitive_files=True,stale_check_settings_not_live=True,
+         stale_check_note='stale_acceptance.py used YXDP2_TEST_MODE=1 plus synthetic non-auth secret and fail-closed sensitive-file helper patches; live catalog separately obtained from local API',
+-        ps_unavailable='sandbox operation not permitted; process identity from lsof and user restart assertion',
+-        priority_goal_document='tasks/skill-framework-v2/goal-2026-10-16.md exists and was read'))
++        process_identity_source='lsof PPID/cwd and pid files; no service restart',
++        priority_goal_document='tasks/skill-framework-v2/goal-2026-10-16.md missing in current worktree'))
+     print('provenance and snapshots verified')
+ if __name__=='__main__':main()

@@ -1,0 +1,45 @@
+{
+  "classification": "asset_publication_state_changed_since_10_31",
+  "platform_regression_established": false,
+  "cold_cache_or_model_transience": false,
+  "changed_original_versions": [
+    {
+      "skill_id": "26048a75-1d23-44af-902e-6760df2d9f2f",
+      "skill_version_id": "68076410-96c1-4f5b-bc7a-930b1a5695d1",
+      "prior_is_published": 1,
+      "current_is_published": 0
+    },
+    {
+      "skill_id": "e6464651-3081-4614-b897-7a834fab11c6",
+      "skill_version_id": "ae9587b5-6b83-4637-a610-aadbd3a3220a",
+      "prior_is_published": 1,
+      "current_is_published": 0
+    }
+  ],
+  "new_versions": [
+    {
+      "skill_id": "26048a75-1d23-44af-902e-6760df2d9f2f",
+      "skill_version_id": "abf7b224-6eb3-4509-bf15-35bf66c863d0",
+      "is_published": 1
+    },
+    {
+      "skill_id": "e6464651-3081-4614-b897-7a834fab11c6",
+      "skill_version_id": "a7ea86c4-f5a4-44f9-8d56-86b63bb0750d",
+      "is_published": 0
+    },
+    {
+      "skill_id": "e6464651-3081-4614-b897-7a834fab11c6",
+      "skill_version_id": "0a42636a-a571-406e-b6fb-7487f0697986",
+      "is_published": 0
+    },
+    {
+      "skill_id": "e6464651-3081-4614-b897-7a834fab11c6",
+      "skill_version_id": "7e8a4426-4f77-41cf-90ad-9d5a2ff2d4a8",
+      "is_published": 1
+    }
+  ],
+  "processes_equal": true,
+  "remediation_requires_asset_or_replay_scope_change": true,
+  "automatic_replacement": false,
+  "diagnostic_query_error": "first read-only query used absent skills.published_version_id; no write and no retry execution"
+}

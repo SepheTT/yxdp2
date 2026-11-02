@@ -1,0 +1,29 @@
+import json,hashlib
+import reproof as r
+priors=['7f58dabe-9e69-43c9-9bc3-fd95f190392c','a6c8140a-1b31-47be-86e0-386ae2c45310','a4c60427-b0f1-402b-b5cc-a39ef5203d7f','7783c457-4ac6-4e8e-8925-9a13ca659b78','c6f54db4-1566-46ef-b89d-727ca75d93ed','f0ccb91c-cf8f-4ca7-bcb0-9c53c3f03054','5aece2f7-304b-4f92-9a80-15dc06c9050b','6ec9a823-5c84-4ff6-9be5-ef0edf1cf22a','7f15a14d-e7b8-4c8d-9317-e7a6dc52d90d','f41c14a1-2d8c-4568-9d50-713df3fcfcdd']
+mapping={'ae9587b5-6b83-4637-a610-aadbd3a3220a':'7e8a4426-4f77-41cf-90ad-9d5a2ff2d4a8'}
+with r.db() as c:
+    rows=c.execute('SELECT DISTINCT r.skill_id,r.skill_version_id,v.is_published,s.status FROM general_runs r JOIN skill_versions v USING(skill_version_id) JOIN skills s ON s.skill_id=r.skill_id WHERE r.run_id=any(%s)',(priors,)).fetchall()
+    # Resolve wrapper old identity from the persisted prior batch, not a guessed suffix.
+    wrapper=next(x for x in rows if x['skill_version_id'].startswith('68076410'))
+    mapping={k:v for k,v in mapping.items() if not k.startswith('68076410')}
+    mapping[wrapper['skill_version_id']]='abf7b224-6eb3-4509-bf15-35bf66c863d0'
+    summary=[]
+    for row in rows:
+        old=row['skill_version_id']; new=mapping.get(old,old)
+        # Archived original is intentionally used via existing admin preview; retain it.
+        if old.startswith('43a8eb7b') and not row['is_published']:
+            pub=c.execute('SELECT skill_version_id FROM skill_versions WHERE skill_id=%s AND is_published=1 ORDER BY created_at DESC LIMIT 1',(row['skill_id'],)).fetchone()
+            assert pub;new=pub['skill_version_id'];mapping[old]=new
+        version=c.execute('SELECT skill_id,skill_version_id,is_published,runtime_mode,execution_protocol FROM skill_versions WHERE skill_version_id=%s',(new,)).fetchone()
+        assert version and version['skill_id']==row['skill_id']
+        if old.startswith(('ae9587b5','68076410','43a8eb7b')):assert version['is_published']
+        summary.append(dict(skill_id=row['skill_id'],old_version=old,used_version=new,old_published=bool(row['is_published']),used_published=bool(version['is_published']),skill_status=row['status'],runtime_mode=version['runtime_mode'],execution_protocol=version['execution_protocol'],replaced=old!=new))
+    r.dump('asset-replacements.json',dict(version_map=mapping,assets=summary))
+    print(json.dumps([dict(skill=x['skill_id'][:8],old=x['old_version'][:8],used=x['used_version'][:8],published=x['used_published'],status=x['skill_status']) for x in summary]))
+    code,data=r.api('/api/v1/skill-runs/batch-check/readiness?skill_id=e6464651-3081-4614-b897-7a834fab11c6&skill_version_id=7e8a4426-4f77-41cf-90ad-9d5a2ff2d4a8')
+    # Do not persist arbitrary readiness payloads.
+    payload=data.get('data',{})
+    r.dump('batch-readiness.json',dict(http=code,ready=payload.get('ready')))
+    print('batch readiness',code,payload.get('ready'))
+    assert code==200 and payload.get('ready') is True

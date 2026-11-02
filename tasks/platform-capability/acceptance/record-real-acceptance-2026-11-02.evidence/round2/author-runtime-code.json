@@ -1,0 +1,9 @@
+{
+  "current_head_and_live_bytes_match": true,
+  "hashes": {
+    "backend/app/services/author_result_service.py": "0c1fa3659c631bebbd35002042034efba01415fc37c4107cc7979b537f0b1a87",
+    "backend/app/services/general_task_service.py": "e1ee82f7a1ae2183eee47196adc0cc40cdb0db259fabbaa37e8e1250e3c64eda",
+    "backend/app/schemas/author_shape.py": "03c0a9eddf96db11c454b5e1dc8a0887cef7109891e469dec70c5444004f1c08"
+  },
+  "observation": "closing read-only observation, not a new start-of-window snapshot"
+}

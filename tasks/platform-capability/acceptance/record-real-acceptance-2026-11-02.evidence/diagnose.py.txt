@@ -1,0 +1,12 @@
+import json
+import reproof as r
+from finalize_evidence import processes
+assets=json.loads((r.OUT/'assets-before.json').read_text())
+old=json.loads((r.OUT.with_name('record-real-acceptance-2026-10-31.evidence')/'assets-after.json').read_text())
+prior={x['skill_version_id']:x for x in old}
+changed=[dict(skill_id=x['skill_id'],skill_version_id=x['skill_version_id'],prior_is_published=prior[x['skill_version_id']]['is_published'],current_is_published=x['is_published']) for x in assets if x['skill_version_id'] in prior and x['is_published']!=prior[x['skill_version_id']]['is_published']]
+new=[dict(skill_id=x['skill_id'],skill_version_id=x['skill_version_id'],is_published=x['is_published']) for x in assets if x['skill_version_id'] not in prior]
+identity=processes()==json.loads((r.OUT/'processes-before.json').read_text())
+result=dict(classification='asset_publication_state_changed_since_10_31',platform_regression_established=False,cold_cache_or_model_transience=False,changed_original_versions=changed,new_versions=new,processes_equal=identity,remediation_requires_asset_or_replay_scope_change=True,automatic_replacement=False,diagnostic_query_error='first read-only query used absent skills.published_version_id; no write and no retry execution')
+r.dump('asset-diagnosis.json',result)
+print(json.dumps(result,ensure_ascii=False))

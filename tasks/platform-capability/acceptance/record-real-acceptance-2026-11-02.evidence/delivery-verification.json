@@ -1,0 +1,19 @@
+{
+  "verdict": "NOT READY",
+  "verdicts": {
+    "input.encounter:authoring": false,
+    "input.list<encounter>:workflow_v2": false,
+    "material.compute.medication_math:material_plan": false,
+    "material.record.basics:material_plan": false,
+    "material.record.diagnoses:material_plan": false,
+    "material.record.medications:material_plan": false,
+    "template.check_one_record:v1:general_record_check": false,
+    "tool.patient_record_read_original:deep_agent": false
+  },
+  "passed": 0,
+  "pending": 8,
+  "report_hash": "a19d45805be4b0dd50be561e24bc7dd717ac52f8d1ff6925cd5b68004acec4b2",
+  "full_suite_complete": false,
+  "partial_evidence_only": true,
+  "formal_registration_unchanged": true
+}

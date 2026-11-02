@@ -1,0 +1,2 @@
+"""Stop before dependent requests: original published assets have been superseded."""
+raise RuntimeError('original 10-31 child and workflow wrapper are no longer published; no replacement authorized')

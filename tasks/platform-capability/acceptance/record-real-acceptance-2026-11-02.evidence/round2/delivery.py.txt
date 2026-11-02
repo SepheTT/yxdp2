@@ -1,0 +1,137 @@
+"""Build report and registration draft from explicit runs, with original acceptance thresholds."""
+import json,hashlib,collections
+from datetime import datetime
+from zoneinfo import ZoneInfo
+import reproof as r
+
+def load(name):return json.loads((r.OUT/name).read_text())
+def main():
+    s=load('summary.json');snap=load('snapshot-after.json');v=load('verification.json')
+    inv=load('inventory.json');runs=[i for i in inv if i.get('run_id')]
+    checks={i['run_id']:load('check-'+i['run_id']+'.json') for i in runs}
+    named={i['name']:checks[i['run_id']] for i in runs}
+    reports=[c for c in checks.values() if c.get('binding_matches_output')]
+    mats=[named[n] for n in ('材料计算-7e68b798','材料计算-ddacf3e9')]
+    originals=[named[n] for n in ('原版诱导负例-975afb2d','原版单跑-4459ee6d','原版续读验证-4459ee6d')]
+    ppi=[checks[i['run_id']] for i in runs if i['name'].startswith(('当前单跑-','批量子项-','原版'))]
+    b=load('batch.json');boundary=load('boundary-101.json');cancel=load('cancel.json');neg=load('negatives.json');iso=load('check-1244.json');a=load('author-result-checks.json');rule=load('skill-rule-basis-check.json')
+    computations=[c for m in mats for c in m['computations'] if c['status']=='computed']
+    missing=[c for m in mats for c in m['computations'] if c['status']=='missing']
+    ledger=[m['ledger'] for m in mats]
+    blocks={key:[bb['coverage'] for o in originals for bb in o['coverage']['blocks'] if bb['block']==key] for key in ('record.basics','record.diagnoses')}
+    childids=[i['child_run_id'] for i in b['items'] if i.get('child_run_id')]
+    continuation=named['长页续读-ddacf3e9'];negative=named['原版诱导负例-975afb2d']
+    page_errors=[e for e in negative['tool_errors'] if e.get('reason_code')=='PATIENT_RECORD_PAGE_ARGUMENT_INVALID']
+    calls=sum(x['read_original']['calls'] for x in reports);errors=sum(e['tool']=='patient_record_read_original' for x in reports for e in x['tool_errors'])
+    rejections=sum(x['contract_rejections'] for x in reports)
+    prep=[x for x in neg if x['http']>=400 and x['case']!='成员读他人病历']
+    common=dict(
+        references=s['citations'].get('passed',0)==s['citations'].get('total',0) and s['citations'].get('total',0)>0 and s['basis'].get('passed',0)+rule['passed']==s['basis'].get('total',0),
+        rule_sources=rule['passed']==rule['total'],
+        author_sources=a['required']==4 and a['passed']==4,
+        isolation=iso['short_mapping_keys']==iso['grouped_previews']==0 and iso['section_calls']>0 and iso['section_calls']==iso['section_returns']==iso['section_actual_send_unchanged']==iso['ungrouped_results_previews'],
+        model=s['model_totals']['minimax_calls']==s['model_totals']['non_qwen_calls']==s['model_totals']['missing_raw_endpoint']==0,
+        bindings=all(x['binding_matches_output'] for x in reports),
+        provenance=all(v[k] for k in ('snapshot_equal','dataset_equal','asset_metadata_equal','process_identity_equal','dependency_bytes_match','supplemental_bytes_equal','replay_input_hashes_equal_1031','full_suite_complete')),
+        capacity=all(x['limits']['formula_matches'] and x['limits']['independent_bound_parse_chars_match'] for x in reports),
+        fingerprints=all(load('stale-check.json')['live_hash_matches'].values()) and snap==load('snapshot-before.json'))
+    ok=all(common.values())
+    passed=[
+        ok and len(reports)==10 and len(prep)==10 and all(x['run_count_delta']==0 for x in prep) and cancel['final_status']=='cancelled' and not cancel['report_present'],
+        ok and b['ordered_items_matching']==b['expected_items']==3 and b['counts']=={'success':2,'failed':1} and any(checks[i]['completion']=='completed' for i in childids) and boundary['counts']=={'failed':101},
+        ok and len(computations)==8 and all(c['verified'] for c in computations) and bool(missing),
+        ok and len(blocks['record.basics'])==3 and all(c['delivered_count']==c['expected_count'] and c['pending_count']==0 for c in blocks['record.basics']),
+        ok and len(blocks['record.diagnoses'])==3 and all(c['delivered_count']==c['expected_count'] and c['pending_count']==0 for c in blocks['record.diagnoses']),
+        ok and sum(c['expected'] for c in ledger)==37 and all(c['expected']==c['actual'] and c['missing']==c['extra']==c['duplicates']==0 for c in ledger) and any(m['completion']=='completed' for m in mats),
+        ok and len(ppi)==7 and any(p['completion']=='completed' for p in ppi) and all(p['completion'] in ('completed','partial') for p in ppi) and s['consistent_blocks']==s['material_blocks'],
+        ok and calls>errors and s['citations'].get('read_original_citations',0)>0 and bool(page_errors) and continuation['read_original']['continuation_calls']>0 and continuation['citations'].get('continuation_citations',0)>0]
+    verdict='READY' if all(passed) else 'NOT READY'
+    compact=lambda rows:'、'.join(str(x['delivered_count'])+'/'+str(x['expected_count'])+'（pending '+str(x['pending_count'])+'）' for x in rows)
+    reasons=[f"报告绑定 {s['bindings_ok']}/{len(reports)}；入参/权限持久化前拒绝 {len(prep)} 项，新增运行均 0；取消 {cancel['final_status']}、报告 {int(cancel['report_present'])}。",
+        f"正式批量 {dict(collections.Counter(checks[i]['completion'] for i in childids))}，不存在项 failed 1；顺序 {b['ordered_items_matching']}/3；101 项明确失败 {boundary['counts'].get('failed',0)}/101，301 项 HTTP 422。",
+        f"computed {len(computations)}，独立来源/算术 {sum(bool(c['verified']) for c in computations)}/{len(computations)}；missing {len(missing)} 保留。",
+        '三次原版基本信息交付 '+compact(blocks['record.basics'])+'；大材料缺口保留。',
+        '三次原版诊断交付 '+compact(blocks['record.diagnoses'])+'；大材料 pending 保留。',
+        f"预取台账 {ledger[0]['actual']}/{ledger[0]['expected']}、{ledger[1]['actual']}/{ledger[1]['expected']}，缺失/多余/重复均 0；完成度 {[m['completion'] for m in mats]}。",
+        f"常规检查 {len(ppi)} 次：{dict(collections.Counter(p['completion'] for p in ppi))}；全部报告引用 {s['citations'].get('passed',0)}/{s['citations'].get('total',0)}、最终依据 {s['basis'].get('passed',0)+rule['passed']}/{s['basis'].get('total',0)}；合同拒绝 {rejections}。",
+        f"原文工具 {calls} 次、明确错误 {errors} 次（不存在页 {len(page_errors)} 次）；补读引用 {s['citations'].get('read_original_citations',0)}；长页续读 {continuation['read_original']['continuation_calls']} 次、续读引用 {continuation['citations'].get('continuation_citations',0)}。"]
+    report=r.OUT.parent.with_suffix('.md');draft_path=r.OUT.parent.with_suffix('.registration-draft.json')
+    ref=str(report.relative_to(r.ROOT));window=load('window.json');local=lambda t:datetime.fromisoformat(t).astimezone(ZoneInfo('Asia/Shanghai')).isoformat()
+    lines=[f'**VERDICT: {verdict}。{sum(passed)}/8 项达标；登记草稿未写入正式登记。**','', '# 病历能力本机重新取证（2026-11-02）','',
+        '[本轮汇总](record-real-acceptance-2026-11-02.evidence/round2/summary.json) · [逐项门槛](record-real-acceptance-2026-11-02.evidence/round2/delivery-verification.json) · [资产映射](record-real-acceptance-2026-11-02.evidence/round2/asset-replacements.json) · [首轮原报告](record-real-acceptance-2026-11-02.evidence/first-round-asset-expired/record-real-acceptance-2026-11-02.md)','',
+        '## 逐项结论','', '沿用 10-31 的精确绑定完整成功、真实拒绝/降级、当前合同不矛盾三条标准。partial 仅证明降级；completed 不表示全文读完或临床正确。','',
+        '| binding | 结论 | 数字与边界 |','|---|---|---|']
+    for binding,p,reason in zip(r.BINDINGS,passed,reasons):lines.append(f"| `{binding}` | {'通过' if p else '未通过'} | {reason} |")
+    lines+=['','## 首轮（资产失效）——排除登记','',
+        '首轮 NOT READY 原报告、草稿及全部证据逐字节保存在 `first-round-asset-expired/`；证据目录根部的首轮文件亦保留。该轮 ae9587b5 两次 HTTP 422 / skill has no published version，均无 run_id；旧 wrapper 68076410 也已取消发布。首轮两个预取运行 `2473e28f`、`2a456acf` 仅作资产失效窗口记录，不计入本轮通过数字。审核方已决定这是资产换版，不归为平台回归；本轮按用户明确授权换版重做完整套件。','',
+        '## 目标、方法与安全边界','',
+        'Now：同四份数据、同历史 general_input、同标准，使用获授权发布版重做完整 8 项；只读核对当前结果合同。Later：临床复核、未触发故障分支。Not needed：生产修复、改技能或发布、重启、远端、扩大评测。判断型临床硬判 N/A；仅查平台来源、算术与失败语义。',
+        '已读 AGENTS.md、开发指南、10-31 报告、原套件、创建协议和能力来源索引。本次只复用已确认的原资产与接线，不创建或改造技能；用户本轮明确确认了换版范围。',
+        '所有直接 SQL 的 default_transaction_read_only 与 transaction_read_only 均逐连接验证为 on；passfile=/dev/null、sslmode=disable。不读 .env、密钥、令牌、证书或 ~/.ssh。请求仅发 http://127.0.0.1:8000，禁代理和重定向；正常执行产生派生运行记录。执行脚本只在 /tmp，仓库仅存 .py.txt 与白名单摘要，无病历正文或完整病历 ID。','',
+        '## 版本、指纹与窗口','',f"- 工作区/主检出 HEAD：`{snap['code_revision']}`。",
+        f"- catalog_revision：`{snap['catalog_revision']}`；29 项 dependencies_hash：`{snap['dependencies_hash']}`。",
+        f"- 实际窗口（北京时间）：{local(window['start'])} 至 {local(window['end'])}；取证批次名保留 2026-11-02。",
+        '- 前后目录、数据集、资产元数据、依赖字节、8 项补充源码和 11 个进程身份一致；无 restart/reload 观察。部署关联为 HEAD/监听 PID/cwd/源码字节的外部证明，不冒充 run 内嵌部署证明。',
+        '- 工作区初始仅有首轮三类未跟踪产物；未修改生产代码或正式登记。优先目标文档 tasks/skill-framework-v2/goal-2026-10-16.md 在此工作区仍缺失。',
+        '- stale 静态核验沿用隔离 test mode、合成非认证 secret，并禁止配置文件加载和自动 secret 读取；真实目录由本机 API 独立核对，不把隔离配置视为线上配置。','',
+        '| binding | implementation_hash |','|---|---|']
+    for binding in r.BINDINGS:lines.append(f"| `{binding}` | `{snap['bindings'][binding]['implementation_hash']}` |")
+    data=load('dataset.json');lines+=['','## 数据集','',f"dataset_hash：`{data['dataset_hash']}`，与 10-31/首轮一致，未换数据。record_hash 与历史顺序算法不变。",'', '| 病历版本前 8 位 | 来源 | record_hash |','|---|---|---|']
+    for x in data['records']:lines.append(f"| `{x['version_prefix']}` | {x['source_kind']} | `{x['record_hash']}` |")
+    lines+=['','## 资产替换映射','', '| 技能前缀 | 原版本 | 本次版本 | 原因/路径 |','|---|---|---|---|']
+    for x in load('asset-replacements.json')['assets']:
+        why='用户授权：同技能当前发布版' if x['replaced'] else '沿用；'+('归档原版管理员 preview' if x['skill_status']=='archived' else '管理员 preview，保存版本无需当前发布' if not x['used_published'] else '仍已发布')
+        lines.append(f"| `{x['skill_id'][:8]}` | `{x['old_version'][:8]}` | `{x['used_version']}` | {why} |")
+    lines+=['', '资产可用性由本轮实际请求确认；未恢复归档、未改任何发布状态。原归档正常入口两次 409 保留。逐请求输入 hash 与 10-31 一致，替换版本单独记录于 replay-inputs.json；正式批量父输入亦一致。','',
+        '## author_result 结构差异与等价核对','',
+        f"新版 7e8a4426 使用作者结构 author_result/v1；底层 output_object_json 仍保存病历报告。原 checks.py 继续对底层事实引用、同运行/病历、returned_sources 原文、交付区间、basis、合同拒绝、覆盖和 C 公式核对，不按作者表面字段猜测完成。新增只读 author 检查：{a['passed']}/{a['required']}，状态 {a['states']}；按当前 author_result_service.py 的 R/F/B 来源别名核对绑定 shape、shape_hash、最终来源与逐字 quote。作者结构不取代底层引用验证，也不据此降低标准。",
+        f"原始 KB 核对 {s['basis'].get('passed',0)}/{s['basis'].get('total',0)}；其中技能规则章节另查绑定保存版本/章节、文本 hash、逐段原文、实际发送，{rule['passed']}/{rule['total']}。原始 checks 保留；合计最终依据 {s['basis'].get('passed',0)+rule['passed']}/{s['basis'].get('total',0)}。未读取验签密钥或重新验签；依据为独立原文与交付核对。",
+        '作者结果的 manual_required 与底层 analysis_completion 独立记录；本轮相应原始问题确实全为“需人工”，作者选择需人工，未把无依据判断升为确定结论。三个作者路径源码在收尾补核与 HEAD、主检出字节一致（author-runtime-code.json），不声称它是窗口起始快照。','',
+        '## 本轮运行','', '| run_id 前 8 位 | 用途 | 保存版本 | 状态 / 完成度 | 引用 | 模型 HTTP attempt |','|---|---|---|---|---|---|']
+    audit=collections.Counter()
+    for x in s['model_audit']:audit[x['run_id']]+=x['calls']
+    for i in runs:
+        x=checks[i['run_id']];c=x.get('citations',{});cit=str(c.get('passed',0))+'/'+str(c.get('total',0)) if c.get('total') else '—'
+        lines.append(f"| `{i['run_id'][:8]}` | {i['name']} | `{x['skill_version_id'][:8]}` | {x['status']} / {x.get('completion') or '—'} | {cit} | {audit[i['run_id']]} |")
+    lines+=['','## 正向与明确降级','',
+        f"- 报告 {len(reports)}，完成度 {s['report_completions']}；引用 {s['citations']}；材料块一致 {s['consistent_blocks']}/{s['material_blocks']}。",
+        f"- 预取 computed 类型：{dict(collections.Counter(c['kind'] for c in computations))}，独立核对 {sum(bool(c['verified']) for c in computations)}/{len(computations)}；missing {len(missing)} 不算成功。",
+        f"- 两份台账分类：{[c['verdicts'] for c in ledger]}；缺失/多余/重复均 0，完成度 {[m['completion'] for m in mats]}。",
+        f"- 正式批量执行状态 {b['counts']}，并发配置 {b['configured_concurrency']}；两子项启动 {[i['started_at'] for i in b['items'] if i.get('child_run_id')]}；引用按子运行及绑定病历隔离。",
+        f"- 合同拒绝 {rejections}：{dict(sum((collections.Counter(x['rejection_reasons']) for x in reports),collections.Counter()))}；收尾 retry/failure {s['closing_retries']}/{s['closing_failures']}。",
+        f"- #1244：short mapping key {iso['short_mapping_keys']}，section 返回/实际发送 hash 一致 {iso['section_actual_send_unchanged']}/{iso['section_returns']}，未分组预览 {iso['ungrouped_results_previews']}，group 预览 {iso['grouped_previews']}。",
+        '- 所有报告冻结 record_text_chars 与绑定 parse 的独立字符数匹配，C 公式匹配；大材料未交付对象仍 pending。','',
+        '## 负例','', '| 用例 | HTTP / 结果 | 新运行数 |','|---|---|---|']
+    for x in neg:
+        why=x.get('error_code') or ','.join(x.get('validation_types',[])) or ('readiness=false' if x.get('ready') is False else '受理')
+        lines.append(f"| {x['case']} | {x['http']} / {why} | {x['run_count_delta']} |")
+    lines += [f"| 运行中取消 | {cancel['final_status']}，报告 {int(cancel['report_present'])}；已调用模型 {cancel['model_calls_final']} 次 | 1 |",f"| 不存在页 | PATIENT_RECORD_PAGE_ARGUMENT_INVALID {len(page_errors)} 次，正常检查随后完成 | 同一原版负例 |",f"| 长页续读 | 调用 {continuation['read_original']['continuation_calls']}，新交付区间引用 {continuation['citations'].get('continuation_citations',0)} | 同一长页运行 |",'| 空检索诱导 | 同历史输入已重放；精确空匹配数另见观察文件，不用于完整成功 | 同一原版负例 |','',
+        '## 未达标项与诊断','',
+        '全部原阈值满足，无需定向补证；未把部分结果提升为 completed。第二份预取 partial 保留：trace 有 2 处 retrieval_deadline_exceeded，coverage_incomplete 3 项；资料范围与第一份同 3 文档/hash。未做冷缓存实验，不归因于冷缓存；该已知降级不构成此轮平台回归证据。' if all(passed) else '未达标项：'+ '、'.join(b for b,p in zip(r.BINDINGS,passed) if not p)+'。不得直接归因为冷缓存或平台回归；须根据原始 trace 定向诊断后决定是否补证。',
+        '共同门槛：'+json.dumps(common,ensure_ascii=False)+'。','',
+        '## 模型审计、异常与限制','',
+        f"本轮显式运行 {len(runs)}，模型审计 {s['model_totals']}；均 qwen3.8-27b，端点仅在 SQL 中转成布尔计数，未输出端点或凭据。新增对象 {s['new_objects']}，均正常执行派生；新增技能/版本均 0。",
+        '执行准备首次 PATH 未含 /usr/sbin，lsof 未找到，preflight 在运行前停止；加入系统工具路径后通过，没有服务变更。首轮资产失效与其已有查询异常单独保留，未计本轮异常或通过。',
+        '临床正确性、依据充分性和分类仍需药师复核。四步 UI、成员已安装后的越权、300 份真实容量、未知/过期 cursor 未验。长页末次 has_more=false 未验证；空结果不代替完整成功。作者结构是展示安排，不是新临床判断。',
+        '不改生产代码、技能、发布状态或正式 runtime_capability_acceptance.json；不重启、不远端、不 commit/push。approved_by 为用户指定署名，approved_at 留 null；通过草稿仍需单独正式登记授权。']
+    report.write_text('\n'.join(lines)+'\n');digest=hashlib.sha256(report.read_bytes()).hexdigest()
+    draft=json.loads(draft_path.read_text());draft.update(note='11-02 换版重取证草稿；未写正式登记。',code_revision=snap['code_revision'],catalog_revision=snap['catalog_revision'],dependencies_hash=snap['dependencies_hash'])
+    metrics=[
+        dict(run_ids=[x['run_id'] for x in reports]+[cancel['run_id']],reports=len(reports),binding_matches_output=s['bindings_ok'],prepersist_rejections=len(prep),cancelled_without_report=not cancel['report_present']),
+        dict(run_ids=[b['run_id'],boundary['run_id']]+childids,parent_run_id=b['run_id'],child_run_ids=childids,configured_concurrency=b['configured_concurrency'],ordered_items_matching=b['ordered_items_matching'],child_completions=dict(collections.Counter(checks[i]['completion'] for i in childids)),unavailable_items_failed=1,limit=300,over_limit_301_http=422,historical_101_http=200,boundary_101_explicit_failures=boundary['counts'].get('failed',0)),
+        dict(run_ids=[x['run_id'] for x in mats],computed=len(computations),computed_verified=sum(bool(x['verified']) for x in computations),missing=len(missing),kinds=dict(collections.Counter(x['kind'] for x in computations))),
+        dict(run_ids=[x['run_id'] for x in originals],old_single_delivered=[x['delivered_count'] for x in blocks['record.basics']],old_single_pending=[x['pending_count'] for x in blocks['record.basics']]),
+        dict(run_ids=[x['run_id'] for x in originals],old_single_delivered=[x['delivered_count'] for x in blocks['record.diagnoses']],old_single_pending=[x['pending_count'] for x in blocks['record.diagnoses']]),
+        dict(run_ids=[x['run_id'] for x in mats],ledger_expected=sum(x['expected'] for x in ledger),ledger_actual=sum(x['actual'] for x in ledger),per_run=[x['actual'] for x in ledger],missing=sum(x['missing'] for x in ledger),extra=sum(x['extra'] for x in ledger),duplicates=sum(x['duplicates'] for x in ledger),report_completions=[x['completion'] for x in mats]),
+        dict(run_ids=[x['run_id'] for x in ppi],ppi_check_runs=len(ppi),ppi_completed=sum(x['completion']=='completed' for x in ppi),ppi_partial=sum(x['completion']=='partial' for x in ppi),contract_rejections=rejections,clinical_review='待药师',closing_retries_observed=s['closing_retries'],closing_failures_observed=s['closing_failures']),
+        dict(run_ids=[x['run_id'] for x in reports if x['read_original']['calls']],calls=calls,successful_calls=calls-errors,citations_from_read_original=s['citations'].get('read_original_citations',0),invalid_page_error=page_errors[0]['code'] if page_errors else None,invalid_page_reason=page_errors[0]['reason_code'] if page_errors else None,negative_run_id=negative['run_id'],continuation_run_id=continuation['run_id'],continuation_calls=continuation['read_original']['continuation_calls'],continuation_citations_verified=continuation['citations'].get('continuation_citations',0))]
+    for index,item in enumerate(draft['records']):
+        binding=item['binding_ref'];item.update(status='passed' if passed[index] else 'pending',code_revision=snap['code_revision'],implementation_hash=snap['bindings'][binding]['implementation_hash'],dependencies=snap['dependencies'],result_hash=digest,approved_by='Ryan（Claude 代审，11-02 用户授权）',approved_at=None)
+        item['metrics']=dict(acceptance_date='2026-11-02',dataset_hash=data['dataset_hash'],catalog_revision=snap['catalog_revision'],dependencies_hash=snap['dependencies_hash'],evidence_summary_ref=str((r.OUT/'summary.json').relative_to(r.ROOT)),run_ids=[i['run_id'] for i in runs],model_calls=s['model_totals']['calls'],model_name='qwen3.8-27b',minimax_calls=s['model_totals']['minimax_calls'],full_suite_complete=True,binding_conclusion=reasons[index],binding_passed=bool(passed[index]),author_result_checked=a['passed'],asset_mapping_ref=str((r.OUT/'asset-replacements.json').relative_to(r.ROOT)),excluded_first_round_run_prefixes=['2473e28f','2a456acf'])
+        item['metrics'].update(metrics[index])
+        item['limitations']=[reasons[index],'临床正确性及依据充分性未经药师复核；completed 非全文已读。','四步 UI、成员安装后越权、300 份真实容量、未知或过期 cursor 未验。','首轮资产失效运行排除；approved_at 为 null，正式登记文件未改。']
+    draft_path.write_text(json.dumps(draft,ensure_ascii=False,indent=2)+'\n')
+    r.dump('delivery-verification.json',dict(verdict=verdict,passed=sum(passed),verdicts=dict(zip(r.BINDINGS,map(bool,passed))),common=common,report_hash=digest))
+    print(json.dumps(dict(verdict=verdict,passed=sum(passed),common=common),ensure_ascii=False))
+
+if __name__=='__main__':main()

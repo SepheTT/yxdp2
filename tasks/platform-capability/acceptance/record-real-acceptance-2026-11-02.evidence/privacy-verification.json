@@ -1,0 +1,14 @@
+{
+  "checked_files": 53,
+  "checked_record_identifiers": 8,
+  "checked_distinct_record_excerpts": 73,
+  "complete_record_identifiers_found": 0,
+  "returned_record_excerpts_found": 0,
+  "draft_format_matches_1031": true,
+  "result_hash_matches": true,
+  "implementation_hash_matches_current_catalog": 8,
+  "approved_by_matches_user_instruction": true,
+  "approved_at_null": true,
+  "all_records_pending": true,
+  "protected_files_unchanged": true
+}

@@ -1,0 +1,37 @@
+{
+  "runs": [
+    {
+      "run_id": "b6d2e3df-387a-45a6-bc8f-f4e5aa13d5b3",
+      "status": "success",
+      "completion": "completed",
+      "run_purpose": "studio_eval",
+      "scope_doc_count": 3,
+      "scope_hash": "0582f357bc919c750c1d7fd12e8d2ab164dfc0d38b98785e244ba3700eb7ea9c",
+      "reference_trial": false,
+      "gaps": {
+        "record_evidence_missing": 2,
+        "basis_not_found": 16
+      },
+      "retrieval_deadline_mentions": 0,
+      "clinical_regression_tested": false
+    },
+    {
+      "run_id": "47682657-2ca1-4a27-bb14-a5aa37fcd280",
+      "status": "success",
+      "completion": "partial",
+      "run_purpose": "studio_eval",
+      "scope_doc_count": 3,
+      "scope_hash": "0582f357bc919c750c1d7fd12e8d2ab164dfc0d38b98785e244ba3700eb7ea9c",
+      "reference_trial": false,
+      "gaps": {
+        "record_evidence_missing": 2,
+        "basis_not_found": 8,
+        "coverage_incomplete": 3
+      },
+      "retrieval_deadline_mentions": 2,
+      "clinical_regression_tested": false
+    }
+  ],
+  "diagnosis": "partial is retained; observed retrieval deadline gaps are not a controlled cold-cache experiment; no platform regression established by partial alone",
+  "cold_cache_causality_proven": false
+}
