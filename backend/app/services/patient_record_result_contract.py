@@ -3,6 +3,8 @@ import json
 import re
 import unicodedata
 from copy import deepcopy
+from datetime import date, timedelta
+from decimal import Decimal
 from functools import lru_cache
 from fastapi import HTTPException
 from app.services.patient_record_runtime_source import location_text
@@ -16,7 +18,7 @@ ISSUE_FIELDS = ('problem', 'trigger', 'reasoning', 'recommendation')
 TOKEN = re.compile(r'\{(fact|basis):([^{}\s]+)\}')
 DIMENSIONS = ('medication', 'diagnosis', 'lab', 'vital_sign', 'procedure', 'allergy', 'history', 'course', 'observation', 'other')
 GAP_CODES = ('record_evidence_missing', 'basis_not_found', 'coverage_incomplete', 'recognition_uncertain')
-# Model gaps carry only a code (host gaps carry detail); readers see this sentence instead.
+# Fallback labels for old model gaps without a detail.
 MODEL_GAP_DETAILS = dict(record_evidence_missing='模型标注：病历中未找到所需记载，需人工核对',
     basis_not_found='模型标注：未找到可核对的依据，需人工核实',
     coverage_incomplete='模型标注：部分内容未能完成核查，需人工复核',
@@ -41,7 +43,7 @@ def report_shape(context):
         'notes': [{'text': '已按目标内容查找，本次病历未见相应记载，需补充材料后核对', 'fact_ids': []}],
         'ledger': [{'entry_id': '本次用药清单实际返回的entry_id', 'verdict': 'not_checked', 'reason': '未完成检查',
                     'dimensions': {'route': {'verdict': 'checked', 'reason': '途径已查'}}}],
-        'gaps': [{'code': 'record_evidence_missing', 'fact_ids': []}],
+        'gaps': [{'code': 'record_evidence_missing', 'fact_ids': [], 'detail': '缺少哪项病历记载'}],
     }
 
 
@@ -70,6 +72,10 @@ def report_json_schema():
     schema['properties']['notes']['description'] = '说明，不计问题：无目标药/无检查对象、因缺材料或依据无法检查、范围解释；已查未见且无原文时fact_ids为空，不自建fact。真实用药问题及有指征却漏用的指控必须写issues。'
     schema['properties']['notes']['items']['required'] = ['text']
     schema['properties']['notes']['items']['properties']['text']['minLength'] = 1
+    gap = schema['properties']['gaps']['items']
+    gap['required'].remove('detail')
+    gap['properties']['detail'].update(minLength=1, maxLength=60,
+        description='模型说明，不可引用，不作事实或依据；纯文本说明缺少什么，不用引用占位符。')
     schema['properties']['issues']['description'] = '具体用药或治疗的真实问题，包括有指征却漏用的遗漏指控；无法检查和范围解释写notes。'
     # Additive contract: old results have no dimensions; a basis gap is optional.
     ledger = schema['properties']['ledger']['items']
@@ -116,7 +122,7 @@ def report_prompt(context, *, ledger=True):
         'raw_fields/assertion 可省略；若提供仍按原文字面检查，不匹配会标未核实。'
         'notes 写说明，不计问题：没有目标药/无检查对象、因缺材料或依据导致某项无法检查、对检查范围的解释。'
         '每项为 {text, fact_ids?}，text 非空纯文本，不用引用占位符；fact_ids 可省略，无事实引用时用空数组。无说明用 notes:[]。'
-        '已查未见（not_found）且无原文时，说明写 notes，fact_ids:[]，不自建 fact 或编造 source_ref；缺病历材料可写 gaps:{code:record_evidence_missing,fact_ids:[]}。'
+        '已查未见（not_found）且无原文时，说明写 notes，fact_ids:[]，不自建 fact 或编造 source_ref；缺病历材料可写 gaps:{code:record_evidence_missing,fact_ids:[],detail:缺少的具体记载}。'
         'issues 只写对具体用药或治疗的真实问题；有指征却漏用、应给予却未给予等遗漏指控仍是问题，必须写 issues。'
         'notes 不代替逐药台账，未检查维度仍写 not_checked 和原因，不得把已发现的问题藏入 notes。'
         'issues 正文仅写结论性描述，禁止粘贴原文片段、表格或内部引用标记；原文出处只通过 fact_ids/basis_refs 列出。'
@@ -126,9 +132,10 @@ def report_prompt(context, *, ledger=True):
         '判定标准也可引用 read_skill_rules 返回的技能规则原文；规则只说明标准，不证明患者事实。'
         '问题正文与建议中的推荐/对照药名，只能使用所引指南原文中逐字出现的药名；'
         '指南只给出类别时只写类别，不得自行举具体药名。药名须逐字存在于本问题basis_refs已接受且实际交付的原文，不借其他问题依据或相近药名。'
-        '时长/间隔/剂量换算只能引用平台计算结果及其fact_id，禁止自行算术；缺计算结果保留人工缺口。'
+        '天数/周数也可由本问题fact_ids所引已核实原文中的完整日期核对（日期差或首尾都计的天数，7天为1周），须写明起止日期对应的事实。'
+        '其余时长/间隔/剂量换算只能引用平台计算结果及其fact_id，禁止自行算术；缺计算结果保留人工缺口。'
         '正文引用平台计算时逐字使用display，不自行四舍五入、换单位或增加另一种数字写法。'
-        '正文数值不在患者字面、所引用的平台计算结果或本问题指南字面中，证据门仍标未引用。'
+        '除上述日期差核对外，正文数值不在患者字面、所引用的平台计算结果或本问题指南字面中，证据门仍标未引用。'
         'fact_ids 必须列出全部患者事实引用。无依据用空 basis_refs。'
         '问题按数组顺序编号 I1、I2…（可选 issue_id 必须等于该编号）。'
         'ledger 每个实际交付的医嘱/出院带药 drug entry_id 恰好一行，verdict 为 no_concern、issue:I1、partial_checked、not_checked、not_applicable 或 class_confirmation_required。'
@@ -145,7 +152,7 @@ def report_prompt(context, *, ledger=True):
         'raw_fields 字段名仅为英文标识符；dimension 可选：' + ','.join(DIMENSIONS) + '。'
         '补充病人资料 refs 使用交付的 sup_ 回执，facts 来源由宿主标为 supplemental_patient_data；参考附件只能进 basis_refs。'
         '补充资料与病历中心的事实冲突时并列列出，不覆盖、不自行裁决。附件用药不得写入主 ledger。'
-        'gaps 只允许 code/fact_ids，code 可选：' + ','.join(GAP_CODES) + '。逐维度依据缺口由 dimensions 的 basis_not_found 汇总，不输出附件草稿。'
+        + gap_prompt() + '逐维度依据缺口由 dimensions 的 basis_not_found 汇总，不输出附件草稿。'
     )
 
 
@@ -162,19 +169,35 @@ def general_report_prompt(context):
         'raw_fields/assertion 可省略；若提供仍按原文字面检查，不匹配会标未核实。'
         'notes 写说明，不计问题：因缺材料或依据导致某项无法检查、对检查范围的解释。'
         '每项为 {text, fact_ids?}，text 非空纯文本，不用引用占位符；无说明用 notes:[]。'
-        '已查未见（not_found）且无原文时，说明写 notes，fact_ids:[]，不自建 fact 或编造 source_ref；缺病历材料可写 gaps:{code:record_evidence_missing,fact_ids:[]}。'
+        '已查未见（not_found）且无原文时，说明写 notes，fact_ids:[]，不自建 fact 或编造 source_ref；缺病历材料可写 gaps:{code:record_evidence_missing,fact_ids:[],detail:缺少的具体记载}。'
         'issues 写技能要求检查出的真实问题；应有却缺失、应做却未做、超出时限等遗漏也是问题，必须写 issues，不得藏入 notes。'
         'issues 正文仅写结论性描述，禁止粘贴原文片段、表格或内部引用标记；原文出处只通过 fact_ids/basis_refs 列出。'
         'issues 四个正文允许自由分析，也可使用 {fact:ID}/{basis:source_ref} 占位符。'
         '分析提及的病历事实必须来自 fact_ids 引用的已核实 facts，不得补造日期、时间或内容。'
         '判定标准引用 basis_refs：可用本运行实际返回的资料原文，或 read_skill_rules 返回的技能规则原文；规则只说明标准，不证明病历事实。'
-        '标准中的数字、时限须逐字来自所引原文；时间差只能引用平台计算结果及其fact_id，禁止自行算术；缺计算结果保留人工缺口。'
+        '标准中的数字、时限须来自所引原文；天数/周数可由本问题fact_ids所引已核实原文中的完整日期核对（日期差或首尾都计的天数，7天为1周）。'
+        '其余时间差只能引用平台计算结果及其fact_id，禁止自行算术；缺计算结果保留人工缺口。'
         '正文引用平台计算时逐字使用display，不自行四舍五入、换单位或增加另一种数字写法。'
         'fact_ids 必须列出全部病历事实引用。无依据用空 basis_refs。问题按数组顺序编号 I1、I2…（可选 issue_id 必须等于该编号）。'
         'raw_fields 字段名仅为英文标识符；dimension 可选：' + ','.join(DIMENSIONS) + '。'
         '补充资料与病历中心的事实冲突时并列列出，不覆盖、不自行裁决；参考附件只能进 basis_refs。'
-        'gaps 只允许 code/fact_ids，code 可选：' + ','.join(GAP_CODES) + '。'
+        + gap_prompt()
     )
+
+
+def gap_prompt():
+    return ('gaps 只允许 code/fact_ids/可选detail，code 可选：' + ','.join(GAP_CODES)
+        + '。detail用1–60字纯文本说明具体缺少什么，不用{fact:}/{basis:}等占位符；仅为模型说明，不可引用，不进入事实或依据。')
+
+
+def _model_gap_detail(value):
+    if not isinstance(value, str):
+        return ''
+    # Strip placeholders, including malformed/unknown kinds, rather than
+    # resolving them into evidence. Keep only a bounded plain-text explanation.
+    value = re.sub(r'\{[^{}]*\}', '', value)
+    value = re.sub(r'\{[^}]*$', '', value).replace('{', '').replace('}', '')
+    return ' '.join(value.split())[:60].strip()
 
 
 def classification_prompt():
@@ -314,7 +337,7 @@ def _basis_ref(registry, run_id, claim):
     return receipt.to_public(), None
 
 
-# Reviewable spelling equivalences only: no scale, numeric or calendar conversion.
+# Reviewable spelling equivalences only; calendar arithmetic is explicit below.
 UNIT_SYNONYMS = {
     'mg': ('mg', '毫克'), 'g': ('g', '克'), 'kg': ('kg', '千克', '公斤'),
     'ug': ('ug', 'μg', 'µg', 'mcg', '微克'), 'ng': ('ng', '纳克'),
@@ -363,6 +386,7 @@ def _runs_on(normal, positions, end):
             and positions[end] - positions[end-1] <= 1)
 _DATE = re.compile(r'(?<![0-9])(?:[0-9]{4}\s*年\s*[0-9]{1,2}\s*月\s*[0-9]{1,2}\s*日'
     r'|[0-9]{4}\s*[-/.]\s*[0-9]{1,2}\s*[-/.]\s*[0-9]{1,2}(?![0-9])'
+    r'|[0-9]{8}(?![0-9])'
     r'|[0-9]{1,2}\s*月\s*[0-9]{1,2}\s*日)')
 _TIME = re.compile(r'(?<![0-9:])(?:[0-9]{1,2}\s*:\s*[0-9]{2}(?:\s*:\s*[0-9]{2})?'
     r'|[0-9]{1,2}(?:时|点)[0-9]{1,2}分(?:[0-9]{1,2}秒)?)(?![0-9:])')
@@ -373,6 +397,51 @@ _DRUG_NAME_FIELDS = {'name', 'drug', 'drug_name', 'medication', 'medication_name
 _ROMAN = {'i': 'Ⅰ', 'ii': 'Ⅱ', 'iii': 'Ⅲ', 'iv': 'Ⅳ', 'v': 'Ⅴ'}
 _GRADE = re.compile(r'([ⅰⅱⅲⅳⅴⅠⅡⅢⅣⅤ]|(?<![a-z])(?:iii|ii|iv|i|v))\s*(?:类|级|度|期)')
 _NUMERAL = re.compile(r'[ⅠⅡⅢⅣⅤ]|(?<![A-Za-z])(?:III|II|IV|I|V)(?![A-Za-z])')
+_CJK = re.compile(r'[\u3400-\u9fff]+')
+_MASS_DOSE = re.compile(r'(' + _NUMBER + r')(mg|g|kg|ug|ng)(?:/(?:d|次))?')
+
+
+def _normalise_date(value):
+    parts = re.findall(r'[0-9]+', value)
+    if len(parts) == 1 and len(parts[0]) == 8:
+        parts = [value[:4], value[4:6], value[6:]]
+    try:
+        if len(parts) == 3:
+            return date(*map(int, parts)).isoformat()
+        if len(parts) == 2:
+            return '--' + date(2000, *map(int, parts)).isoformat()[5:]
+    except ValueError:
+        pass
+    return value  # Invalid dates never become calculation inputs.
+
+
+def _mass_dose(value):
+    # Frequency notation may vary; concentrations and per-kg scales may not.
+    match = _MASS_DOSE.fullmatch(value)
+    return match[1] + match[2] if match else None
+
+
+def _date_duration(value, dates):
+    match = re.fullmatch(r'([0-9]+(?:\.[0-9]+)?)(d|week)', value)
+    if not match:
+        return None
+    days = Decimal(match[1]) * (7 if match[2] == 'week' else 1)
+    if days != days.to_integral_value() or days > date.max.toordinal():
+        return None
+    # Both clinical counts are derivable from the same two cited dates: the
+    # plain difference, and a course that counts its first and last day.
+    for span, convention in ((int(days), '不含首日'), (int(days) - 1, '含首尾日')):
+        if span < 0:
+            continue
+        for first, inputs in dates.items():
+            try:
+                last = first + timedelta(days=span)
+            except OverflowError:
+                continue
+            if last in dates and (span or len(inputs) > 1):
+                return dict(operation='days_between', days=int(days), convention=convention,
+                    inputs=[inputs[0], dates[last][-1]])
+    return None
 
 
 def _roman(numeral):
@@ -434,7 +503,7 @@ def _drug_matcher(facts):
     return _UnionMatcher(_vocabulary_matcher(), _DictionaryMatcher(added)), names
 
 
-def _mentions(text, matcher, names, *, placeholders=False):
+def _mentions(text, matcher, names, *, placeholders=False, short_drugs=()):
     if placeholders:
         text = TOKEN.sub(lambda m: '#' * len(m.group()), text)
     normal, positions = _compact(text)
@@ -453,6 +522,10 @@ def _mentions(text, matcher, names, *, placeholders=False):
                 value = _UNIT_RE.sub(lambda m: _UNIT_MAP[m.group()], value)
             if kind == 'grade':
                 value = _roman(match.group(1))
+            if kind == 'date':
+                value = _normalise_date(value)
+                if re.fullmatch(r'[0-9]{8}', value):
+                    continue  # An invalid compact date is just an eight-digit number.
             spans.append((start, end, kind, value))
     consumed = 0
     for start, end, value in matcher.finditer(normal):
@@ -464,6 +537,11 @@ def _mentions(text, matcher, names, *, placeholders=False):
         after = _compact(text[raw_end:raw_end+1])[0]
         if ((value[0].isascii() and value[0].isalpha() and before.isascii() and before.isalpha())
                 or (value[-1].isascii() and value[-1].isalpha() and after.isascii() and after.isalpha())):
+            continue
+        # Tiny dictionary aliases embedded in a longer Chinese word are not
+        # drug mentions. A cited, literally verified medication-name field can
+        # establish the short name's identity even without a right boundary.
+        if len(value) <= 2 and _CJK.fullmatch(value) and _CJK.fullmatch(after) and value not in short_drugs:
             continue
         consumed = end
         spans.append((raw_start, raw_end, 'drug', names[value]))
@@ -530,10 +608,22 @@ def _normalize_issue_references(issue, path, audit, *, delivered_basis):
 
 
 def _check_prose(issue, facts, refs, matcher, names, computed=()):
-    patient, record_text = set(), []
+    patient, record_text, dates = set(), [], {}
+    short_drugs = {_compact(value)[0] for fact in facts for key, value in fact['raw_fields'].items()
+        if key in _DRUG_NAME_FIELDS and (key != 'name' or fact['dimension'] == 'medication')
+        and any(_literal_field(value, ref['excerpt']) for ref in fact['record_refs'])}
     for fact in facts:
-        for text in [ref['excerpt'] for ref in fact['record_refs']]:
-            patient.update((m['type'], m['normalised']) for m in _mentions(text, matcher, names))
+        for ref in fact['record_refs']:
+            text = ref['excerpt']
+            for mention in _mentions(text, matcher, names, short_drugs=short_drugs):
+                patient.add((mention['type'], mention['normalised']))
+                if mention['type'] == 'date' and ref.get('source_ref') and re.fullmatch(r'[0-9]{4}-[0-9]{2}-[0-9]{2}', mention['normalised']):
+                    try:
+                        day = date.fromisoformat(mention['normalised'])
+                    except ValueError:
+                        continue
+                    dates.setdefault(day, []).append(dict(fact_id=fact['fact_id'],
+                        source_ref=ref['source_ref'], date=day.isoformat()))
             patient.update(('grade', _roman(n)) for n in _NUMERAL.findall(text))
             record_text.append(_compact(text)[0])
     # Durations and per-kg doses the host computed from delivered values.
@@ -552,10 +642,13 @@ def _check_prose(issue, facts, refs, matcher, names, computed=()):
                    for m in _mentions(text, matcher, names) if m['type'] != 'drug'}
     basis = {(m['type'], m['normalised']) for ref in refs
              for m in _mentions(ref['excerpt'], matcher, names) if m['type'] != 'drug'}
+    basis_mass = {_mass_dose(value) for kind, value in basis if kind == 'quantity'} - {None}
+    patient_mass = {_mass_dose(value) for kind, value in patient if kind == 'quantity'} - {None}
     mentions = []
     for field in ISSUE_FIELDS:
-        for mention in _mentions(issue[field], matcher, names, placeholders=True):
+        for mention in _mentions(issue[field], matcher, names, placeholders=True, short_drugs=short_drugs):
             key = (mention['type'], mention['normalised'])
+            calculation = None
             # Prefer explicit basis provenance for guideline numbers shared with facts.
             if mention['type'] == 'drug':
                 # Keep patient medication on the existing fact path. Guideline
@@ -577,8 +670,16 @@ def _check_prose(issue, facts, refs, matcher, names, computed=()):
                     key in legacy_host or (key in host and any(
                         _literal_field(numeric[0] if numeric else literal, text)
                         for text in host_texts))) else None
+                if source is None and mention['type'] == 'quantity':
+                    mass = _mass_dose(mention['normalised'])
+                    source = 'basis' if mass in basis_mass else 'fact' if mass in patient_mass else None
+                    if source is None:
+                        calculation = _date_duration(mention['normalised'], dates)
+                        if calculation:
+                            source = 'computed'
             mentions.append({**mention, 'field': field,
-                'text': issue[field][mention['start']:mention['end']], 'matched_against': source})
+                'text': issue[field][mention['start']:mention['end']], 'matched_against': source,
+                **({'calculation': calculation} if calculation else {})})
     return mentions, [m for m in mentions if m['matched_against'] is None]
 
 
@@ -616,7 +717,7 @@ def flag_inconsistent(result, findings):
 
 
 def render_report(report):
-    from app.services.patient_record_report_presentation import report_status_label
+    from app.services.patient_record_report_presentation import report_status_label, gap_detail
     lines = ['病历分析报告', '临床状态：待药师审核',
              '病历引用状态：' + report_status_label(report['record_evidence_status'])]
     if report.get('report_degradation'):
@@ -699,7 +800,7 @@ def render_report(report):
         if checked or exempt:
             lines.append(f"其余检查：已检查未见可疑 {checked} 项 · 不适用 {exempt} 项")
     for gap in report['gaps']:
-        lines.append('信息缺口：' + (gap.get('detail') or MODEL_GAP_DETAILS.get(gap['code'], gap['code'])))
+        lines.append('信息缺口：' + (gap_detail(gap) or MODEL_GAP_DETAILS.get(gap['code'], gap['code'])))
     coverage = report.get('material_coverage') or {}
     if coverage.get('question_scoped'):
         lines.append(f"病历条目：预先整理 {coverage['expected_count']} 条，本次按问题读取 {coverage['delivered_count']} 条"
@@ -1267,8 +1368,14 @@ def validate_report(conn, run_id, raw, registry=None, *, medication_deliveries=(
                 claimed_ids = []
             normalised = {'code': code, 'fact_ids': list(dict.fromkeys(
                 ref for ref in claimed_ids if isinstance(ref, str) and ref in fact_ids))}
+            detail = (_model_gap_detail(gap.get('detail')) if isinstance(gap, dict)
+                and gap.get('code') in GAP_CODES else '')
+            if detail:
+                normalised['detail'] = detail
             if normalised != gap:
                 audit['gaps_normalised'] += 1
+            if detail:
+                normalised.update(detail_origin='model', citation_eligible=False)
             report['gaps'].append(normalised)
         if not report['facts'] and report['issues']:
             reject('issues', 'facts_required_for_issues')

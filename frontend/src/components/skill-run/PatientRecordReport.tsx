@@ -27,7 +27,7 @@ export type PatientRecordReportValue = Statuses & {
   display?: ResultDisplay;
   record_identity?: { label: string };
   encounter_ref: { encounter_id: string; version_id: string };
-  facts: Fact[]; issues: Issue[]; gaps: { code: string; fact_ids: string[]; detail?: string; entry_ids?: string[] }[];
+  facts: Fact[]; issues: Issue[]; gaps: { code: string; fact_ids: string[]; detail?: string; detail_origin?: string; citation_eligible?: boolean; entry_ids?: string[] }[];
   summary_notes?: ({ text: string; fact_ids?: string[]; unverified_fact_ids?: string[] } | { issue: Issue })[];
   supplement_conflicts?: {field: string; record_fact_id: string; record_value: string; supplement_fact_id: string; supplement_value: string}[];
   ledger_status?: string;
@@ -35,13 +35,20 @@ export type PatientRecordReportValue = Statuses & {
   ledger_missing_entries?: { entry_id: string; name: string; source_role: string }[];
   material_coverage?: { expected_count: number; delivered_count: number; pending_count: number; question_scoped?: boolean };
 };
-// Model gaps carry only a code; same sentences as the text report.
+// Fallback for old model gaps without detail; same sentences as the text report.
 const MODEL_GAP_DETAILS: Record<string, string> = {
   record_evidence_missing: "模型标注：病历中未找到所需记载，需人工核对",
   basis_not_found: "模型标注：未找到可核对的依据，需人工核实",
   coverage_incomplete: "模型标注：部分内容未能完成核查，需人工复核",
   recognition_uncertain: "模型标注：原文识别存疑，需人工核对",
 };
+
+function gapText(gap: PatientRecordReportValue['gaps'][number]) {
+  if (gap.detail && gap.detail_origin === 'model') {
+    return `${gap.code === 'record_evidence_missing' ? '病历未记载：' : ''}${gap.detail}（模型说明，不可引用）`;
+  }
+  return gap.detail || MODEL_GAP_DETAILS[gap.code] || gap.code;
+}
 
 function sourceLocation(ref: Partial<SupplementSource> & {page_no?: number}) {
   const loc = ref.location;
@@ -197,7 +204,7 @@ function LegacyPatientRecordReport({ report }: { report: PatientRecordReportValu
         })}
     </section>
     {blocked ? <p role="status">已阻断 {blocked} 项，未作为已核实事实或模型分析展示。</p> : null}
-    {report.gaps.map((gap, index) => <p key={index} className="text-sm">信息缺口：{gap.detail || MODEL_GAP_DETAILS[gap.code] || gap.code}</p>)}
+    {report.gaps.map((gap, index) => <p key={index} className="text-sm">信息缺口：{gapText(gap)}</p>)}
     {report.material_coverage?.question_scoped ? <p className="text-sm">病历条目：预先整理 {report.material_coverage.expected_count} 条，本次按问题读取 {report.material_coverage.delivered_count} 条{report.material_coverage.pending_count ? "，其余未读取。" : "，已全部读取。"}</p> : null}
   </div>;
 }

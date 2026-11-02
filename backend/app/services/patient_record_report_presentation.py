@@ -13,6 +13,15 @@ def report_status_label(value):
             'unverified': '未核实', 'pending_pharmacist_review': '待药师审核'}.get(value, '状态待确认')
 
 
+def gap_detail(gap):
+    detail = gap.get('detail') or ''
+    if detail and gap.get('detail_origin') == 'model':
+        if gap.get('code') == 'record_evidence_missing':
+            detail = '病历未记载：' + detail
+        return detail + '（模型说明，不可引用）'
+    return detail
+
+
 def record_identity(conn, version_id):
     row=fetch_one(conn,'''SELECT confirmed_values_json FROM encounter_identity_confirmations
         WHERE version_id=%s ORDER BY confirmed_at DESC,confirmation_id DESC LIMIT 1''',(version_id,))

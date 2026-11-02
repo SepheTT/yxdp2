@@ -25,6 +25,19 @@ const report: PatientRecordReportValue = { ...status, encounter_ref: { encounter
     { text: "  " },
   ] };
 
+// Model explanations are explicitly non-evidence; older and host gaps keep their labels.
+const gaps = render(<PatientRecordReport report={{ ...report, gaps: [
+  { code: 'record_evidence_missing', fact_ids: [], detail: '治疗开始时间', detail_origin: 'model', citation_eligible: false },
+  { code: 'record_evidence_missing', fact_ids: [] },
+  { code: 'basis_not_found', fact_ids: [], detail: '剂量依据', detail_origin: 'model', citation_eligible: false },
+  { code: 'coverage_incomplete', fact_ids: [], detail: '宿主说明' },
+] }} />);
+assert.ok(gaps.getByText('信息缺口：病历未记载：治疗开始时间（模型说明，不可引用）'));
+assert.ok(gaps.getByText('信息缺口：模型标注：病历中未找到所需记载，需人工核对'));
+assert.ok(gaps.getByText('信息缺口：剂量依据（模型说明，不可引用）'));
+assert.ok(gaps.getByText('信息缺口：宿主说明'));
+cleanup();
+
 // Both persisted formats remain visible, after issues, without issue numbers.
 const view = render(<PatientRecordReport report={report} />);
 const notes = view.getByRole("region", { name: "说明" });

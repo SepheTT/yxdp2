@@ -63,7 +63,8 @@ class SyntaxTests(unittest.TestCase):
         self.assertEqual(example['facts'][0]['record_refs'], [dict(source_ref='<source_ref>')])
         self.assertIn('未见相应记载', example['notes'][0]['text'])
         self.assertEqual(example['notes'][0]['fact_ids'], [])
-        self.assertEqual(example['gaps'][0], dict(code='record_evidence_missing', fact_ids=[]))
+        self.assertEqual(example['gaps'][0], dict(code='record_evidence_missing', fact_ids=[], detail='缺少哪项病历记载'))
+        self.assertNotIn('detail', schema['properties']['gaps']['items']['required'])
         self.assertEqual(schema['properties']['facts']['items']['properties']['record_refs']['items']['type'], 'object')
         for name in ('notes', 'gaps'):
             self.assertEqual(schema['properties'][name]['items']['properties']['fact_ids']['items'], dict(type='string'))
