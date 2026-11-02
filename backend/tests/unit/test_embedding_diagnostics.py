@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 import httpx
 
-from app.llm.embedding import embed_texts_with_diagnostics, embed_texts_with_status
+from app.llm.embedding import embed_texts, embed_texts_with_diagnostics, embed_texts_with_status
 
 
 def _settings():
@@ -48,3 +48,58 @@ class EmbeddingDiagnosticsTests(TestCase):
         self.assertEqual((status, diagnostic["failure_kind"]), ("error", "response_shape"))
         self.assertEqual(legacy_status, "error")
         self.assertEqual(len(legacy_vectors[0]), 3)
+
+
+class EmbeddingStalledAttemptTests(TestCase):
+    def _settings(self, timeout):
+        return SimpleNamespace(**{**vars(_settings()), "embedding_timeout_seconds": timeout})
+
+    def _ok(self, n):
+        request = httpx.Request("POST", "https://embedding.invalid/v1/embeddings")
+        return httpx.Response(200, request=request, json={"data": [
+            {"index": i, "embedding": [0.1, 0.2, 0.3]} for i in range(n)]})
+
+    def test_stalled_query_embedding_is_retried_in_short_attempts(self) -> None:
+        timeouts, clock = [], [100.0]
+
+        def post(url, json, headers, timeout):
+            timeouts.append(timeout)
+            if len(timeouts) <= 2:
+                clock[0] += timeout  # a stalled attempt uses its whole budget
+                raise httpx.ReadTimeout("stalled upstream")
+            return self._ok(len(json["input"]))
+
+        with patch("app.llm.embedding.get_settings", side_effect=lambda: self._settings(20.0)), \
+                patch("app.llm.embedding.time.monotonic", side_effect=lambda: clock[0]), \
+                patch("app.llm.embedding.httpx.post", side_effect=post):
+            vectors, status, diagnostic = embed_texts_with_diagnostics(["query"])
+            explicit = embed_texts(["query"], timeout=4.0)
+        self.assertEqual((status, diagnostic), ("remote_ok", {"failure_kind": None}))
+        self.assertEqual(vectors, [[0.1, 0.2, 0.3]])
+        self.assertEqual(explicit, [[0.1, 0.2, 0.3]])
+        self.assertEqual(timeouts, [3.0, 3.0, 3.0, 3.0])  # two stalls, then success; explicit 4 s call succeeds first
+
+    def test_second_stall_still_reports_timeout_within_the_deadline(self) -> None:
+        clock = [100.0]
+
+        def post(url, json, headers, timeout):
+            clock[0] += timeout
+            raise httpx.ReadTimeout("stalled upstream")
+
+        with patch("app.llm.embedding.get_settings", side_effect=lambda: self._settings(2.0)), \
+                patch("app.llm.embedding.time.monotonic", side_effect=lambda: clock[0]), \
+                patch("app.llm.embedding.httpx.post", side_effect=post) as mock_post:
+            _vectors, status, diagnostic = embed_texts_with_diagnostics(["query"])
+            with self.assertRaises(httpx.TimeoutException):
+                embed_texts(["query"], timeout=2.0)
+        self.assertEqual((status, diagnostic), ("timeout", {"failure_kind": "timeout"}))
+        self.assertTrue(all(call.kwargs["timeout"] <= 2.0 for call in mock_post.call_args_list))
+
+    def test_bulk_ingest_batch_keeps_a_single_full_attempt(self) -> None:
+        texts = [f"段落{i}" for i in range(9)]
+        with patch("app.llm.embedding.get_settings", side_effect=lambda: self._settings(30.0)), \
+                patch("app.llm.embedding.httpx.post", return_value=self._ok(9)) as mock_post:
+            vectors, status, _diagnostic = embed_texts_with_diagnostics(texts)
+        self.assertEqual((len(vectors), status), (9, "remote_ok"))
+        mock_post.assert_called_once()
+        self.assertEqual(mock_post.call_args.kwargs["timeout"], 30.0)

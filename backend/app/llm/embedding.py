@@ -1,11 +1,33 @@
 from __future__ import annotations
 
 import json
+import time
 from typing import Any
 
 import httpx
 
 from app.core.config import get_settings
+
+# A healthy query embedding returns in well under a second. A provider behind a
+# load balancer with a stalled upstream hangs random requests until the timeout
+# (11-02: about 1 in 12, sometimes twice in a row), so a short request is sent
+# in attempts of at most 3 s until the caller's time runs out. Bulk ingest
+# batches can legitimately take longer and keep a single attempt.
+ATTEMPT_SECONDS = 3.0
+RETRY_MAX_TEXTS = 8
+
+
+def _post(url: str, payload: dict, headers: dict, timeout: float) -> httpx.Response:
+    if len(payload["input"]) > RETRY_MAX_TEXTS:
+        return httpx.post(url, json=payload, headers=headers, timeout=timeout)
+    deadline = time.monotonic() + timeout
+    while True:
+        remaining = deadline - time.monotonic()
+        try:
+            return httpx.post(url, json=payload, headers=headers, timeout=min(ATTEMPT_SECONDS, remaining))
+        except httpx.TimeoutException:
+            if deadline - time.monotonic() <= 0.05:
+                raise
 
 
 def _embedding_url(base: str) -> str:
@@ -49,14 +71,14 @@ def embed_texts(texts: list[str], *, model: str | None = None, timeout: float | 
 
     effective_timeout = timeout if timeout is not None else settings.embedding_timeout_seconds
     try:
-        resp = httpx.post(
+        resp = _post(
             url,
-            json=payload,
-            headers={
+            payload,
+            {
                 "Authorization": f"Bearer {api_key}",
                 "Content-Type": "application/json",
             },
-            timeout=effective_timeout,
+            effective_timeout,
         )
         resp.raise_for_status()
         body = resp.json()
@@ -125,14 +147,14 @@ def embed_texts_with_diagnostics(
     effective_timeout = timeout if timeout is not None else settings.embedding_timeout_seconds
     fallback = lambda: [_hash_embed(text, dim=settings.embedding_dim) for text in texts]
     try:
-        resp = httpx.post(
+        resp = _post(
             url,
-            json=payload,
-            headers={
+            payload,
+            {
                 "Authorization": f"Bearer {api_key}",
                 "Content-Type": "application/json",
             },
-            timeout=effective_timeout,
+            effective_timeout,
         )
     except httpx.TimeoutException:
         return fallback(), "timeout", {"failure_kind": "timeout"}
