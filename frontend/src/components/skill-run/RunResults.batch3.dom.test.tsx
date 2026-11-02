@@ -194,10 +194,13 @@ for(const kind of ['record','table'])test(`${kind} retry uses server eligibility
  rows=batchRows();batch={owner_user_id:'owner',kind:'encounter_batch_summary_v1',status:'success',unfinished:false,counts:{},items:[{item_index:0,execution_status:'success',status:'success',issues:[],row_indices:[2]}],can_continue:false};
  const Component=kind==='record'?BatchCheckSummary:UserTableReviewSummary;
  const page=render(<Component runId="batch"/>);await screen.findByText('病历 A');
- assert.equal((screen.getByRole('button',{name:'重跑失败的'}) as HTMLButtonElement).disabled,true);fireEvent.click(screen.getByRole('button',{name:'重跑失败的'}));assert.equal(retries.length,0);
- batch={...batch,can_continue:true,items:[...batch.items,{item_index:2,status:'failed',execution_status:'failed',retry_available:true,row_indices:[3],attempt:3}]};
- fireEvent.click(screen.getByRole('button',{name:'刷新结果'}));await waitFor(()=>assert.equal((screen.getByRole('button',{name:'重跑失败的'}) as HTMLButtonElement).disabled,false));
- fireEvent.click(screen.getByRole('button',{name:'重跑失败的'}));await waitFor(()=>assert.deepEqual(retries,[`${kind}:batch`]));
+ assert.equal((screen.getByRole('button',{name:/补跑未完成的份/}) as HTMLButtonElement).disabled,true);fireEvent.click(screen.getByRole('button',{name:/补跑未完成的份/}));assert.equal(retries.length,0);
+ batch={...batch,can_continue:true,items:[...batch.items,
+   {item_index:1,status:'not_completed',execution_status:'success',retry_available:true,row_indices:[3],attempt:1},
+   {item_index:2,status:'failed',execution_status:'failed',retry_available:true,row_indices:[4],attempt:3}]};
+ fireEvent.click(screen.getByRole('button',{name:'刷新结果'}));await waitFor(()=>assert.equal((screen.getByRole('button',{name:/补跑未完成的份/}) as HTMLButtonElement).disabled,false));
+ assert.ok(screen.getByRole('button',{name:'补跑未完成的份（2）'}));
+ fireEvent.click(screen.getByRole('button',{name:/补跑未完成的份/}));await waitFor(()=>assert.deepEqual(retries,[`${kind}:batch`]));
  page.unmount();
 });
 
@@ -265,8 +268,8 @@ test('both batch summaries explain saved gaps once and put retry scope beside bu
    let page=render(<Component runId="batch"/>);await screen.findByText('病历 A');
    assert.equal(screen.getAllByText(/请逐份查看原因，补资料或人工核对/).length,1);
    if(Component===UserTableReviewSummary) assert.equal(screen.getByText('逐项检查情况').closest('details')!.open,false);
-   const button=screen.getByRole('button',{name:'重跑失败的'});
-   assert.match(button.parentElement!.textContent||'',/只重跑执行失败或未运行的，已保存的报告保留。/);
+   const button=screen.getByRole('button',{name:/补跑未完成的份/});
+   assert.match(button.parentElement!.textContent||'',/由你手动补跑，旧运行和结果保留。/);
    assert.doesNotMatch(page.container.textContent||'',/临床结论待药师审核|不会自动补跑/);page.unmount();
    rows={...rows,completion_counts:{...rows.completion_counts!,manual:0,incomplete:0,coverage_unknown:0}};
    page=render(<Component runId="batch"/>);await screen.findByText('病历 A');

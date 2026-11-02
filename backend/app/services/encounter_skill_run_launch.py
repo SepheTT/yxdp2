@@ -100,21 +100,24 @@ def execute_child(conn, run_id):
             frozen_encounter_run_id=run_id)
 
 
-def retry_child(conn, run_id):
+def retry_child(conn, run_id, *, allow_incomplete=False):
     from app.services.workflow_v2_iteration_store import executor_lock
     from app.services.general_workflow_v2_executors import NodeFailure
     with executor_lock(conn, run_id) as free:
         if not free:
             raise NodeFailure('workflow_batch_child_still_running', '旧子执行者尚未确认停止')
-        return _retry_child(conn, run_id)
+        return _retry_child(conn, run_id, allow_incomplete=allow_incomplete)
 
 
-def _retry_child(conn, run_id):
+def _retry_child(conn, run_id, *, allow_incomplete=False):
     """Clone the original host freeze; never bind against a newer parse/plan."""
     import uuid
     from app.core.database import execute, dumps_json, utc_now_iso
     row = fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s FOR UPDATE', (run_id,))
-    if not row or row['status'] not in ('failed', 'cancelled'):
+    from app.services.check_result_completion import for_saved_run
+    incomplete = for_saved_run(row) if row and allow_incomplete and row['status'] == 'success' else None
+    if not row or (row['status'] not in ('failed', 'cancelled')
+            and not (incomplete and incomplete['state'] == 'incomplete')):
         raise ValueError('workflow_encounter_child_not_terminal')
     context, _, _ = contexts.start_run_context(conn, run_id, lock=True)
     version = eligible_child(conn, skill_id=row['skill_id'], version_id=row['skill_version_id'],

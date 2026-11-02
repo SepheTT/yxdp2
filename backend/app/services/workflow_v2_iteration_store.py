@@ -165,24 +165,27 @@ def update_table(conn, item, *, status, retry=False, quota_pause=False, result=N
 
 
 
-def reset_failed_table(conn, item, *, by_user_id):
+def reset_failed_table(conn, item, *, by_user_id, allow_incomplete=False):
     """A user's rerun of a failed object: pending with a fresh attempt budget.
 
     The prior failure stays in attempts_json as a closing marker, so the
     exhausted attempts, their reason and the failed child run remain traceable.
     The stale partial result is cleared so a pending object never shows it. Late CAS fails."""
     history = loads_json(item['attempts_json'], [])
+    if item['status'] != 'failed' and not (allow_incomplete and item['status'] == 'success'):
+        raise RuntimeError('workflow_table_attempt_conflict')
     previous_child = ((loads_json(item['result_json'], {}) or {}).get('child_run') or {}).get('run_id')
     history.append({'kind': 'manual_rerun_failed', 'at': utc_now_iso(), 'by_user_id': by_user_id,
                     'previous_attempt': item['attempt'], 'previous_status': item['status'],
                     'error_code': item['error_code'], 'safe_reason': item['safe_reason'],
                     'previous_child_run_id': previous_child})
+    history[-1]['previous_result'] = loads_json(item['result_json'], {})
     row = fetch_one(conn, '''UPDATE workflow_v2_iteration_items SET status='pending',attempt=0,
         attempts_json=%s,result_json=NULL,error_code=NULL,safe_reason=NULL,updated_at=%s
-        WHERE parent_run_id=%s AND iteration_node_id=%s AND item_index=%s AND attempt=%s AND status='failed'
+        WHERE parent_run_id=%s AND iteration_node_id=%s AND item_index=%s AND attempt=%s AND status=%s
         RETURNING *''',
         (dumps_json(history), utc_now_iso(), item['parent_run_id'], item['iteration_node_id'],
-         item['item_index'], item['attempt']))
+         item['item_index'], item['attempt'], item['status']))
     if not row:
         raise RuntimeError('workflow_table_attempt_conflict')
     return row

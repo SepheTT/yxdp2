@@ -24,6 +24,11 @@ class CatalogInput(ToolInput):
     record_document_ids: list[str] = Field(default_factory=list, max_length=200)
 
 
+class OriginalInput(ToolInput):
+    # Catalog-only extension. The legacy Chat transport keeps its own shape.
+    unit_ids: list[str] = Field(default_factory=list, max_length=20)
+
+
 class QAInput(BaseModel):
     model_config = ConfigDict(extra='forbid')
     question: str | None = Field(None,min_length=1,max_length=4000)
@@ -93,7 +98,8 @@ def execute_general_tool(conn, run_id, name, params):
     if set(params)-set(definition.parameters['properties']):
         raise ValueError('PATIENT_RECORD_TOOL_ARGUMENT_INVALID')
     args=(MedicationInput(**params) if name=='patient_record_medication_list' else
-          (CatalogInput if name in ('patient_record_search','patient_record_overview') else ToolInput)(
+          (CatalogInput if name in ('patient_record_search','patient_record_overview') else
+           OriginalInput if name == 'patient_record_read_original' else ToolInput)(
               tool=name,binding_revision=1,**params))  # revision is chat transport only.
     if isinstance(args, ToolInput) and (args.source_ref or args.continuation):
         context,version,run=contexts.receipt_context(conn,run_id,args.continuation or args.source_ref)
@@ -166,7 +172,7 @@ def page_qa(result,args):
 
 
 def _definition(name, label, description, fields, *, required=(), eligible=False):
-    properties=CatalogInput.model_json_schema()['properties']
+    properties=(OriginalInput if name == 'patient_record_read_original' else CatalogInput).model_json_schema()['properties']
     params={'type':'object','additionalProperties':False,
             'properties':{k:deepcopy(properties[k]) for k in fields},'required':list(required)}
     if name not in ('patient_record_search','patient_record_overview') and 'cursor' in params['properties']:
@@ -182,8 +188,8 @@ _TOOLS = (
                 ('category','cursor','page_size','fields','query','detail'),required=('category',)),
     _definition('patient_record_search','搜索病历','搜索本版病历；document_types与record_document_ids取交集，未知文书ID报错；返回有上限、可翻页；PDF按页、院内快照按unit或文书读原文。命中只是候选。',
                 ('keywords','cursor','page_size','include_other_text','document_types','record_document_ids'),required=('keywords',)),
-    _definition('patient_record_read_original','病历原文','PDF按页、院内快照用unit_id或record_document_id读原文：page_no 读整页，start_unit_id/end_unit_id 读页内连续单元范围；PDF原生文本的 unit_id 定位会向后补齐当前折行句。返回有上限、可翻页；优先使用 continuation，每个 source_ref 仅证明已交付区间。',
-                ('source_ref','page_no','unit_id','record_document_id','representation','continuation','match_context','cursor','page_size','start_unit_id','end_unit_id'),eligible=True),
+    _definition('patient_record_read_original','病历原文','同一文书多处命中请合并一次读：可用record_document_id或unit_ids（最多20个，同一冻结版本）；一次批量调用计一次原文读取，总交付预算与单读相同，未读部分用continuation续读。PDF按页、院内快照用unit_id或record_document_id读原文：page_no 读整页，start_unit_id/end_unit_id 读页内连续单元范围；PDF原生文本的 unit_id 定位会向后补齐当前折行句。返回有上限、可翻页；优先使用 continuation，每个 source_ref 仅证明已交付区间。',
+                ('source_ref','page_no','unit_id','unit_ids','record_document_id','representation','continuation','match_context','cursor','page_size','start_unit_id','end_unit_id'),eligible=True),
     PatientRecordTool('patient_record_qa','病历问答','仅回答绑定病历事实问题；返回有上限、可翻页（continuation+cursor 复用已保存结果）；PDF按页、院内快照按unit或文书读原文。保留增强核验、缺口和手写提示。',
                       QAInput.model_json_schema(),_execute_qa,mints_evidence=True),
     PatientRecordTool('patient_record_medication_list','用药清单',

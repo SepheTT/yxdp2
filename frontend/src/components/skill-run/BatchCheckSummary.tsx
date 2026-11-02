@@ -58,7 +58,7 @@ export function BatchCheckSummary({ runId, runStatus, embedded = false, onReady,
   return <section className="space-y-4 rounded-[10px] border border-faint bg-surface px-6 py-4" data-testid="batch-check-summary">
     <div className="flex flex-wrap items-center gap-2"><h2 className="mr-auto text-base font-semibold">多份运行结果</h2>
       <Button variant="outline" disabled={busy} onClick={() => { setBusy(true); void refresh().finally(() => setBusy(false)); }}>刷新结果</Button>
-      <Button variant="outline" disabled={busy || !summary || !canExecute || summary.can_continue !== true} title={!canExecute ? readOnlyReason : undefined} onClick={() => void action('continue')}>{summary?.decision_projection ? '只重跑未完成项' : '重跑失败的'}</Button><span className="self-center text-xs text-muted-foreground">只重跑执行失败或未运行的，已保存的报告保留。</span>
+      <Button variant="outline" disabled={busy || !summary || !canExecute || summary.can_continue !== true} title={!canExecute ? readOnlyReason : undefined} onClick={() => void action('continue')}>补跑未完成的份（{summary?.items.filter(i => i.retry_available).length || 0}）</Button><span className="self-center text-xs text-muted-foreground">由你手动补跑，旧运行和结果保留。</span>
       </div>
     {summary ? <BatchReportCard runId={runId} runStatus={status} onDownloadDetails={embedded ? undefined : () => action("export")} /> : null}
     {summary && !canExecute ? <p className="text-sm text-muted-foreground">{readOnlyReason}</p> : null}

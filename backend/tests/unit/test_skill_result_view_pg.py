@@ -97,7 +97,7 @@ class ResultViewTests(unittest.TestCase):
         explanation = views.attention_explanation(rows[2]['view'])
         self.assertEqual(values[3][3], explanation)
         self.assertIn('按记录或规则需人工判断', explanation)
-        self.assertIn('这个技能没有逐项检查清单，无法确认是否查全。', explanation)
+        self.assertIn('没有可核验的逐项检查结果，覆盖范围待核对', explanation)
         self.assertIn('需要人工核对的问题', explanation)
         self.assertEqual(values[4][1], '运行中')
 

@@ -38,14 +38,19 @@ class RejectionDiagnosticsTests(unittest.TestCase):
             reader.delivery.ranges['record'].append((103,106))
             self.assertTrue(self.finding(reader, quote='丙丁')['ok'], 'adjacent fully delivered windows may join')
 
-    def test_delivery_gap_cannot_be_joined_and_whitespace_is_not_normalized(self):
+    def test_delivery_gap_cannot_be_joined_and_only_whitespace_is_normalized(self):
         reader, _ = self.ready()
         with self.source_patch(reader, quote='乙丙丁戊', ranges=((100,102),(104,106))):
             self.assertEqual(self.finding(reader, quote='乙丙丁戊')['error_code'], 'finding_quote_not_delivered')
-        for quote in ('甲，乙', '甲乙', '甲\t乙'):
+        for quote in ('甲，乙',):
             with self.subTest(quote=quote), self.source_patch(reader, quote=quote, text='甲 乙', ranges=((100,103),)):
                 self.assertEqual(self.finding(reader, quote=quote)['error_code'], 'finding_quote_not_literal')
                 self.assertTrue(self.finding(reader, quote='甲 乙')['ok'])
+        for quote in ('甲乙','甲\t乙','甲\u3000乙','甲\n乙'):
+            with self.subTest(quote=quote), self.source_patch(reader,quote=quote,text='甲 乙',ranges=((100,103),)):
+                finding = self.finding(reader,quote=quote)['findings'][0]
+                self.assertEqual(finding['quote'],'甲 乙')
+                self.assertEqual(finding['subrange'],dict(start=100,end=103))
 
     def test_missing_receipt_and_unverifiable_receipt_are_distinct(self):
         reader, _ = self.ready()
@@ -74,10 +79,17 @@ class RejectionDiagnosticsTests(unittest.TestCase):
         preview = _tool_result_preview_json(reader.tool_set, 'record_finding', payload)
         parsed = json.loads(preview)
         self.assertEqual(parsed['error_code'], 'finding_quote_not_literal')
-        self.assertIn('逐字片段', parsed['diagnostic'])
+        self.assertNotIn('diagnostic', parsed)
         for private in ('保密合成摘录','保密合成笔记','保密合成标签'):
             self.assertNotIn(private, preview)
             self.assertNotIn(private, json.dumps(reader.steps, ensure_ascii=False))
+        # Observe the real post-dispatch hook too: a bad source_ref can itself
+        # contain arbitrary model text and must never leak through its old path.
+        args = dict(label='合成条件',status='supported',source_ref='合成受保护来源原文',quote='合成摘录')
+        payload = reader.dispatch('record_finding',args).payload
+        reader.returned('record_finding',payload,args)
+        self.assertEqual(reader.steps[-1]['args'],dict(parameter_names=sorted(args)))
+        self.assertNotIn('合成受保护来源原文',json.dumps(reader.steps,ensure_ascii=False))
 
 
     def test_non_literal_quote_gets_nearest_delivered_original_only_in_model_message(self):

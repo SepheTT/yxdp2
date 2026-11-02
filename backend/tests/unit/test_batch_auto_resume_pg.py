@@ -464,6 +464,30 @@ class TableResumePG(unittest.TestCase):
             counts = table.summary(conn, self.run_id, user_id=self.user)['counts']
         self.assertEqual((counts['total'], counts.get('合理'), counts.get('technical_failures')), (3, 3, None))
 
+    def test_manual_retry_includes_successful_unfinished_check_and_preserves_previous_result(self):
+        from tests.unit.test_check_result_completion import check_report
+        self.end_with_failures()
+        row = self.items()[0]
+        saved = dict(result=dict(item_key=row['item_key'],verdict='需人工',findings=[],
+            check_items_report=check_report(['no_concern','not_checked'])))
+        saved['result']['check_items_report']['completion']['stop_reason'] = 'findings_required'
+        with self.connection() as conn:
+            conn.execute('UPDATE workflow_v2_iteration_items SET result_json=%s WHERE parent_run_id=%s AND item_index=0',
+                (json.dumps(saved),self.run_id))
+        self.assertTrue(table.unfinished_saved_item(self.items()[0]))
+        with self.connection() as conn:
+            self.assertEqual(table.rerun_failed(conn,self.run_id,user_id=self.user)['status'],'queued')
+        row = self.items()[0]
+        self.assertEqual((row['status'],row['attempt'],row['result_json']),('pending',0,None))
+        marker = json.loads(row['attempts_json'])[-1]
+        self.assertEqual(marker['previous_status'],'success')
+        self.assertEqual(marker['previous_result'],saved)
+        complete = check_report(['manual_required'])
+        complete['completion'].update(status='complete',stop_reason='time_cap')
+        complete['table_ref'] = dict(sheet='合成表',row_indices=[2])
+        saved_complete = dict(status='success',result_json=json.dumps(dict(result=dict(check_items_report=complete))))
+        self.assertFalse(table.unfinished_saved_item(saved_complete), 'full table ledger keeps its closeout exception')
+
     def test_rerun_failed_refuses_live_runs_runs_without_failures_and_changed_tables(self):
         self.end_with_failures(status='running')
         with self.connection() as conn, self.assertRaises(HTTPException) as live:

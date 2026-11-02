@@ -197,6 +197,49 @@ class BatchLedgerPG(unittest.TestCase):
             self.assertEqual(aa, bb)
             with self.assertRaises(RuntimeError): store.update(conn, rows[0], status='failed')
 
+    def test_manual_continue_clones_stopped_success_keeps_old_result_and_completed_sibling(self):
+        self.freeze(count=2)
+        rows = self.rows()
+        old, sibling = [r['child_run_id'] for r in rows]
+        reports = []
+        with self.connection() as conn:
+            for n,row in enumerate(rows):
+                report = dict(encounter_ref={k:row[k] for k in ('encounter_id','version_id')},
+                    facts=[],issues=[],gaps=[],ledger=[],ledger_status='not_applicable',
+                    analysis_completion='not_completed' if n == 0 else 'completed',
+                    material_coverage=dict(ledger_mode='not_applicable',question_scoped=True,
+                        stop_reason='findings_required' if n == 0 else 'findings_complete'))
+                reports.append(report)
+                conn.execute("UPDATE general_runs SET status='success',output='synthetic preserved report',output_object_json=%s WHERE run_id=%s",
+                    (json.dumps(report),row['child_run_id']))
+                store.update(conn,row,status='success')
+            conn.execute("UPDATE general_runs SET status='success' WHERE run_id=%s",(self.parent,))
+        # Background reconciliation must keep the saved success, even when incomplete.
+        with self.connection() as conn:
+            self.assertEqual(batch.continue_batch(conn,self.parent,user_id=self.owner,janitor_claimed=True)['status'],'success')
+        self.assertEqual(self.rows()[0]['child_run_id'],old)
+        self.assertEqual(self.submit.submit.call_count,0)
+        with self.connection() as conn:
+            child = conn.execute('SELECT * FROM general_runs WHERE run_id=%s',(old,)).fetchone()
+            self.assertTrue(batch.project_item(self.rows()[0],child,reports[0])['retry_available'])
+            self.assertEqual(batch.continue_batch(conn,self.parent,user_id=self.owner)['status'],'queued')
+        current = self.rows()
+        self.assertNotEqual(current[0]['child_run_id'],old)
+        self.assertEqual(current[0]['attempt'],2)
+        self.assertEqual(current[1]['child_run_id'],sibling)
+        self.assertEqual(current[1]['status'],'success')
+        with self.connection() as conn:
+            previous = conn.execute('SELECT * FROM general_runs WHERE run_id=%s',(old,)).fetchone()
+            new = conn.execute('SELECT * FROM general_runs WHERE run_id=%s',(current[0]['child_run_id'],)).fetchone()
+            self.assertEqual(previous['output'],'synthetic preserved report')
+            self.assertEqual(json.loads(previous['output_object_json']),reports[0])
+            self.assertEqual(previous['status'],'success')
+            self.assertEqual(new['status'],'queued')
+            self.assertEqual(new['inputs_json'],previous['inputs_json'])
+            self.assertEqual(new['skill_version_snapshot_json'],previous['skill_version_snapshot_json'])
+            self.assertEqual(len(json.loads(current[0]['attempts_json'])),2)
+        self.assertEqual(self.submit.submit.call_count,1)
+
     def test_two_continue_requests_submit_once_and_do_not_touch_running_child(self):
         self.freeze(count=1)
         child = self.rows()[0]['child_run_id']

@@ -37,6 +37,34 @@ class HisReadCompactTests(CatalogFixture):
     def read(self, **args):
         return catalog.execute_general_tool(None, 'run', 'patient_record_read_original', args)
 
+    def test_batch_units_use_single_read_receipt_coordinates_and_same_budget(self):
+        selected = self.snap['units'][:20]
+        singles = [self.read(unit_id=u['unit_id']) for u in selected]
+        expected = [(i['source']['unit_id'],i['source']['start'],i['source']['end'],i['text'])
+            for p in singles for i in p['items']]
+        self.receipts.clear()
+        batches = self.collect(unit_ids=[u['unit_id'] for u in selected])
+        actual = [(i['source']['unit_id'],i['source']['start'],i['source']['end'],i['text'])
+            for p in batches for i in p['items']]
+        # The final unit of a packed page can be split by the shared size cap;
+        # the original intervals must still reconstruct each single read.
+        for uid,a,b,text in expected:
+            pieces = [r for r in actual if r[0] == uid]
+            self.assertEqual(''.join(r[3] for r in pieces),text)
+            self.assertEqual((pieces[0][1],pieces[-1][2]),(a,b))
+            self.assertTrue(all(left[2] == right[1] for left,right in zip(pieces,pieces[1:])))
+        self.assertLess(len(batches),len(singles))
+        self.assertEqual(len(self.receipts),len(actual))
+        for receipt in self.receipts.values():
+            self.assertTrue(receipt['returned'])
+            self.assertEqual(receipt['version_id'],'v')
+        self.receipts.clear()
+        with self.assertRaises(HTTPException):
+            self.read(unit_ids=[selected[0]['unit_id'],'foreign-unit'])
+        self.assertFalse(self.receipts)
+        with self.assertRaises(Exception):
+            self.read(unit_ids=[u['unit_id'] for u in self.snap['units'][:21]])
+
     def collect(self, **args):
         payloads = []
         while True:

@@ -786,6 +786,18 @@ def execute_items(ctx, callback, *, control_conn=None, definition=None, iteratio
     return sorted(values, key=lambda value: value['item_index'])
 
 
+def unfinished_saved_item(item):
+    """Manual retry of a saved check, using the same completion rules as its UI."""
+    from app.services.check_result_completion import table_item_completion
+    saved = loads_json(item.get('result_json'), {}) or {}
+    child = saved.get('child_run') or item.get('child_run') or {}
+    result = saved.get('result') or item.get('result') or {}
+    if not (result.get('check_items_report') or result.get('check_runner_report')):
+        return False
+    return table_item_completion(dict(item, result=result),
+        trace=child.get('trace'))['state'] == 'incomplete'
+
+
 def summary(conn,run_id,*,user_id):
     from app.services.table_review_service import authorize, read_access
     from app.services import workflow_v2_iteration_store as store
@@ -816,9 +828,11 @@ def summary(conn,run_id,*,user_id):
         or (i['child_run']['run_id'] not in child_statuses and i['execution_status'] == 'running')
         for i in items if (i.get('child_run') or {}).get('run_id'))
     terminal = row['status'] in ('success', 'partial_failed', 'failed', 'blocked', 'cancelled')
-    projection['can_continue'] = terminal and not live_children and any(i['execution_status'] != 'success' for i in items)
+    projection['can_continue'] = terminal and not live_children and any(
+        i['execution_status'] != 'success' or unfinished_saved_item(i) for i in items)
     for item in items:
-        item['retry_available'] = projection['can_continue'] and item['execution_status'] != 'success'
+        item['retry_available'] = projection['can_continue'] and (
+            item['execution_status'] != 'success' or unfinished_saved_item(item))
     from app.services.check_runner.contract import declaration
     from app.services.check_runner.report import table_summary, basis_gap_details
     declarations = []
@@ -885,12 +899,13 @@ def _requeue(conn, run_id, *, user_id, janitor_claimed=False, failed_only=False)
         if error: raise HTTPException(403, error)
         rows = store.items(conn, run_id)
         failed = [r for r in rows if r['status'] == 'failed']
+        incomplete = [r for r in rows if r['status'] == 'success' and unfinished_saved_item(r)] if not janitor_claimed else []
         # An ended run shows its interrupted objects as failed too; they still have
         # attempts and simply continue, so only an all-success run has nothing to redo.
-        if failed_only and all(r['status'] == 'success' for r in rows):
+        if failed_only and all(r['status'] == 'success' for r in rows) and not incomplete:
             raise HTTPException(409, 'TABLE_REVIEW_NO_FAILED_ITEMS')
         # A stranded run may have lost only its summary; it is finished again.
-        if not failed_only and row['status'] != 'running' and not any(r['status'] != 'success' and r['attempt'] < MAX_ITEM_ATTEMPTS for r in rows):
+        if not failed_only and row['status'] != 'running' and not incomplete and not any(r['status'] != 'success' and r['attempt'] < MAX_ITEM_ATTEMPTS for r in rows):
             raise HTTPException(409, 'TABLE_REVIEW_NO_RETRYABLE_ITEMS')
         # Do not overlap a timed-out child that has not settled yet.
         for item in rows:
@@ -902,6 +917,8 @@ def _requeue(conn, run_id, *, user_id, janitor_claimed=False, failed_only=False)
         if failed_only:
             for item in failed:
                 store.reset_failed_table(conn, item, by_user_id=user_id)
+        for item in incomplete:
+            store.reset_failed_table(conn, item, by_user_id=user_id, allow_incomplete=True)
         version = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_version_id=%s', (row['skill_version_id'],))
         payload = {'skill_id': row['skill_id'], 'input_text': row['input_text'],
                    'input_files': loads_json(row['input_files_json'], []),

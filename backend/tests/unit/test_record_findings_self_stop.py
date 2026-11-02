@@ -36,12 +36,67 @@ class RecordFindingTests(unittest.TestCase):
         args.update(changes)
         return reader.tool_set.executors['record_finding'](args).payload
 
+    def test_argument_errors_name_field_length_and_limit_without_trace_values(self):
+        reader, _ = self.ready()
+        for field, length, limit in [('label',61,60), ('quote',121,120), ('note',125,120)]:
+            with self.subTest(field=field):
+                args = dict(label='合成线索', status='supported', source_ref='record', quote='未使用阿司匹林')
+                args[field] = '合' * length
+                result = reader.dispatch('record_finding', args).payload
+                self.assertFalse(result['ok'])
+                for text in (field, str(length), str(limit)):
+                    self.assertIn(text, result['error'])
+                preview = reader.tool_set.result_trace_preview('record_finding', result)
+                self.assertEqual(preview['error_fields'], [dict(field=field, code='maxLength')])
+                self.assertNotIn('合' * 10, encoded([preview, reader.steps]))
+        result = reader.dispatch('record_finding', dict(label='合成',status='unknown')).payload
+        self.assertIn('unknown', result['error'])
+        self.assertNotIn('unknown', encoded(reader.steps))
+
+    def test_whitespace_quote_maps_to_real_contiguous_delivered_interval(self):
+        text = '前言：甲药\n  10\u3000mg，每日一次。末尾'
+        self.source.update(excerpt=text, start=50, end=50+len(text), unit_length=50+len(text),
+            content_hash=hashlib.sha256(text.encode()).hexdigest())
+        reader = self.make()
+        _, message = self.sent_tool(reader, 'patient_record_read_original',dict(page_no=1))
+        reader.input_sent([message])
+        quote = '甲药 10 mg，每日一次。'
+        result = self.finding(reader, quote=quote)
+        self.assertTrue(result['ok'], result)
+        finding = result['findings'][0]
+        a, b = finding['subrange']['start'], finding['subrange']['end']
+        self.assertEqual((a,b), (53, 50+text.index('末尾')))
+        self.assertEqual(finding['quote'], text[a-50:b-50])
+        self.assertTrue(reader.delivery.allows('record', a, b))
+        self.assertTrue(self.finding(reader, quote='甲药10mg，每日一次。')['unchanged'])
+        for wrong in ('甲药10mg,每日一次。', '甲药11mg，每日一次。', '甲药10mg一次。', '甲药10MG，每日一次。'):
+            self.assertEqual(self.finding(reader, quote=wrong)['error_code'], 'finding_quote_not_literal')
+        reader.delivery.ranges['record'] = [(a,a+2),(a+3,b)]
+        self.assertEqual(self.finding(reader, quote=quote)['error_code'], 'finding_quote_not_delivered')
+
+    def test_batch_findings_validate_each_and_keep_successes(self):
+        reader, _ = self.ready()
+        args = dict(findings=[dict(label='第一条',status='out_of_record'),
+            dict(label='第二条',status='out_of_record',note='注'*121),
+            dict(label='第三条',status='supported',source_ref='record',quote='未使用阿司匹林')])
+        result = reader.dispatch('record_finding', args).payload
+        self.assertTrue(result['ok'])
+        self.assertEqual(result['recorded_count'], 2)
+        self.assertEqual([r['ok'] for r in result['results']], [True,False,True])
+        self.assertEqual([r['index'] for r in result['results']], [0,1,2])
+        self.assertEqual(set(reader.findings), {'第一条','第三条'})
+        self.assertFalse(result['unchanged'])
+        again = reader.dispatch('record_finding', args).payload
+        self.assertTrue(again['unchanged'])
+        self.assertNotIn('未使用阿司匹林', encoded(reader.tool_set.result_trace_preview('record_finding', again)))
+        self.assertFalse(reader.dispatch('record_finding', dict(findings=args['findings']*7)).payload['ok'])
+
     def test_success_returns_full_list_overwrites_label_and_redacts_trace(self):
         reader, _ = self.ready()
         first = self.finding(reader)
         self.assertTrue(first['ok'], first)
         self.assertEqual(first['findings'], [dict(label='用药线索', status='supported',
-            source_ref='record', page_no=1, quote='未使用阿司匹林')])
+            source_ref='record', page_no=1, quote='未使用阿司匹林', subrange=dict(start=0, end=len('未使用阿司匹林')))])
         second = self.finding(reader, label='第二线索', status='contradicted')
         self.assertEqual(len(second['findings']), 2)
         overwritten = self.finding(reader, status='not_found', source_ref=None, quote=None)
@@ -56,11 +111,11 @@ class RecordFindingTests(unittest.TestCase):
         self.assertIn('报告中的病历引用可直接使用这些 source_ref', overwritten['notice'])
         trace = [s for s in reader.steps if s.get('step') == 'record_finding']
         self.assertEqual(len(trace), 4)
-        self.assertEqual(trace[0]['source_ref'], 'record')
+        self.assertEqual(trace[0], dict(step='record_finding', ok=True))
         self.assertFalse(trace[2]['ok'])
         observed = reader.tool_set.observability_args('record_finding', dict(label='用药线索',
             status='supported', source_ref='record', quote='未使用阿司匹林', note='内部笔记'))
-        self.assertEqual(observed, dict(status='supported', source_ref='record'))
+        self.assertEqual(observed, dict(parameter_names=['label','note','quote','source_ref','status']))
         self.assertNotIn('未使用阿司匹林', encoded(trace))
         self.assertNotIn('findings', reader.tool_set.result_trace_preview('record_finding', first))
 
@@ -339,6 +394,36 @@ class FindingReminderAndSubmitTests(unittest.TestCase):
                 for p in [json.loads(m['content'])]
                 if p.get('error_code') == 'RECORD_FINDING_REQUIRED_BEFORE_MORE_READS']
 
+    def test_nine_reads_in_one_reply_count_one_block_and_model_can_repair(self):
+        result, requests, _, state = self.run_rounds([[self.read(n) for n in range(9)],
+            [self.finding()], [self.read(10)]])
+        self.assertEqual(len(self.blocked_payloads(requests)), 3)
+        self.assertEqual([s['blocked_count'] for s in result['trace']['steps']
+            if s.get('phase') == 'record_finding_required'], [1,1,1])
+        self.assertEqual(state['closing'], 0)
+        self.assertIn(self.read(10), self.calls)
+
+    def test_batch_read_counts_once_and_findings_reset_by_successful_row(self):
+        reads = [('patient_record_read_original', dict(page_no=1,unit_ids=[f'u{i}' for i in range(20)],start=n))
+            for n in range(7)]
+        batch = ('record_finding', dict(findings=[dict(label='有效',status='out_of_record'),dict(label='错误',status='supported')]))
+        result, requests, _, _ = self.run_rounds([reads[:3],reads[3:6],reads[6:],[batch],[self.read(20)]])
+        self.assertEqual(len([n for n,_ in self.calls if n == 'patient_record_read_original']), 7,
+            [s for s in result['trace']['steps'] if s.get('tool') in ('record_finding','tool_loop_finalize')])
+        self.assertEqual(len(self.blocked_payloads(requests)), 1)
+        self.assertEqual([s['reads_since_finding'] for s in self.reminders(result)], [6])
+
+    def test_unchanged_batch_rows_count_individually_but_new_row_resets_streak(self):
+        rows = [dict(label=f'线索{i}',status='out_of_record') for i in range(3)]
+        batch = ('record_finding',dict(findings=rows))
+        result, _, _, state = self.run_rounds([[batch],[batch]])
+        self.assertEqual(state['closing'], 1)
+        stop = next(s for s in result['trace']['steps'] if s.get('trigger') == 'unchanged_findings')
+        self.assertEqual(stop['unchanged_count'], 3)
+        result, _, _, state = self.run_rounds([[batch],
+            [('record_finding',dict(findings=[*rows,dict(label='新线索',status='out_of_record')]))]])
+        self.assertEqual(state['closing'], 0)
+
     def test_seventh_original_read_is_blocked_before_dispatch_and_delivery(self):
         from app.services.material_blocks.skill_input import RecordSkillInput
         returned = RecordSkillInput.returned
@@ -385,7 +470,7 @@ class FindingReminderAndSubmitTests(unittest.TestCase):
         self.assertEqual(len([n for n, _ in self.calls if n == 'patient_record_read_original']), 12)
         self.assertEqual(len(self.blocked_payloads(requests)), 4)
         self.assertEqual([s['blocked_count'] for s in result['trace']['steps']
-            if s.get('phase') == 'record_finding_required'], [1, 2, 1, 2])
+            if s.get('phase') == 'record_finding_required'], [1, 1, 1, 1])
         self.assertEqual([s['reads_since_finding'] for s in self.reminders(result)], [6, 6])
         self.assertEqual(state['closing'], 0)
 
@@ -414,7 +499,7 @@ class FindingReminderAndSubmitTests(unittest.TestCase):
 
     def test_findings_required_is_incomplete_even_when_material_was_delivered(self):
         result, _, _, _ = self.run_rounds([[self.read(n) for n in range(6)],
-            [self.read(6)] * 3], complete_report=True)
+            *[ [self.read(6)] for _ in range(3)]], complete_report=True)
         self.assertEqual(result['output_object']['analysis_completion'], 'partial')
         self.assertEqual(result['output_object']['material_coverage']['pending_count'], 0)
 
@@ -488,7 +573,8 @@ class FindingReminderAndSubmitTests(unittest.TestCase):
         self.assertEqual(tools, [])
         payloads = [json.loads(m['content']) for m in final_messages if m.get('role') == 'tool']
         snapshots = [p for p in payloads if p.get('tool') == 'record_finding']
-        self.assertEqual(snapshots[-1]['findings'], [dict(f, page_no=n + 2) for n, f in enumerate(expected)])
+        self.assertEqual(snapshots[-1]['findings'], [dict(f, page_no=n + 2,
+            subrange=dict(start=0,end=len(f['quote']))) for n, f in enumerate(expected)])
         self.assertTrue(all(p == dict(ok=True, tool='record_finding', notice='见最新发现清单')
             for p in snapshots[:-1]))
         self.assertEqual(len(readers[0].findings), 9)
@@ -677,18 +763,18 @@ class QuestionScopedCompletionTests(unittest.TestCase):
         self.assertIn(f"病历条目：预先整理 {coverage['expected_count']} 条，本次按问题读取 "
                       f"{coverage['delivered_count']} 条，其余未读取。", result['output'])
 
-    def test_without_findings_unread_objects_stay_incomplete(self):
+    def test_question_without_findings_normal_report_completes(self):
         report = self.finish(record=False)['output_object']
-        self.assertIs(report['material_coverage']['question_scoped'], False)
-        self.assertNotEqual(report['analysis_completion'], 'completed')
-        self.assertIn('coverage_incomplete', [g['code'] for g in report['gaps']])
+        self.assertIs(report['material_coverage']['question_scoped'], True)
+        self.assertEqual(report['analysis_completion'], 'completed')
+        self.assertNotIn('coverage_incomplete', [g['code'] for g in report['gaps']])
 
-    def test_findings_disabled_keeps_delivery_rule(self):
+    def test_question_mode_does_not_depend_on_findings_tool(self):
         self.findings_enabled = False
         result = self.finish(record=False)
-        self.assertIs(result['output_object']['material_coverage']['question_scoped'], False)
-        self.assertIn('coverage_incomplete', [g['code'] for g in result['output_object']['gaps']])
-        self.assertNotIn('病历条目：', result['output'])
+        self.assertIs(result['output_object']['material_coverage']['question_scoped'], True)
+        self.assertEqual(result['output_object']['analysis_completion'], 'completed')
+        self.assertNotIn('coverage_incomplete', [g['code'] for g in result['output_object']['gaps']])
 
 
 class ScopedDefaultFieldGapTests(unittest.TestCase):
@@ -727,4 +813,4 @@ class ScopedDefaultFieldGapTests(unittest.TestCase):
 
     def test_unread_default_field_scope_does_not_make_scoped_run_partial(self):
         self.assertEqual(self.finish(True, True, delivered=False)['output_object']['analysis_completion'], 'completed')
-        self.assertNotEqual(self.finish(False, False, delivered=False)['output_object']['analysis_completion'], 'completed')
+        self.assertEqual(self.finish(False, False, delivered=False)['output_object']['analysis_completion'], 'completed')

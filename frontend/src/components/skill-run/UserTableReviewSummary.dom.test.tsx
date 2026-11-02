@@ -33,10 +33,10 @@ void(async()=>{
  const view=render(<UserTableReviewSummary runId="run1"/>);
  await waitFor(()=>assert.ok(view.getByRole('region',{name:'汇总报告'})));
  assert.equal(view.getAllByRole('button',{name:'下载明细总表 Excel'}).length,1);
- await waitFor(()=>assert.ok(view.getByRole('button',{name:'重跑失败的'})));
+ await waitFor(()=>assert.ok(view.getByRole('button',{name:/补跑未完成的份/})));
  await waitFor(()=>assert.ok(view.getByRole('button',{name:'没查成 1'})));
  assert.match(view.container.textContent || '',/已保存 1 \/ 1/);
- fireEvent.click(view.getByRole('button',{name:'重跑失败的'}));
+ fireEvent.click(view.getByRole('button',{name:/补跑未完成的份/}));
  await waitFor(()=>assert.equal(failedReruns,1));
  const report=(await openObject('组1')).textContent || '';
  assert.match(report,/部分结果/);
@@ -60,22 +60,22 @@ void(async()=>{
   itemsOverride=[{item_index:0,group_key:'组1',row_indices:[2],status:'合理',execution_status:'success',attempt:1,result:{verdict:'合理',findings:[]},tool_calls:[],deliveries:[]},
     {item_index:1,group_key:'组2',row_indices:[3],status:'pending',execution_status:'pending',attempt:0,tool_calls:[],deliveries:[]}];
   const queued=render(<UserTableReviewSummary runId="run-queued"/>);
-  await waitFor(()=>assert.ok(queued.getByRole('button',{name:'重跑失败的'})));
+  await waitFor(()=>assert.ok(queued.getByRole('button',{name:/补跑未完成的份/})));
   await waitFor(()=>assert.ok(queued.getByRole('button',{name:'运行中 1'})));
   assert.match(queued.container.textContent || '',/已保存 1 \/ 2/);
-  fireEvent.click(queued.getByRole('button',{name:'重跑失败的'}));
+  fireEvent.click(queued.getByRole('button',{name:/补跑未完成的份/}));
   await waitFor(()=>assert.equal(failedReruns,2));
   cleanup();
   itemsOverride=[{...itemsOverride[1],execution_status:'failed',status:'technical_failures',attempt:3}];
   const exhausted=render(<UserTableReviewSummary runId="run-exhausted"/>);
   await waitFor(()=>assert.ok(exhausted.getByRole('button',{name:'没查成 1'})));
-  assert.equal((exhausted.getByRole('button',{name:'重跑失败的'}) as HTMLButtonElement).disabled,false);
+  assert.equal((exhausted.getByRole('button',{name:/补跑未完成的份/}) as HTMLButtonElement).disabled,false);
   // Exhausted failures can still be re-reviewed on their own, after a confirm that keeps successes.
   const prompts:string[]=[];let answer=false;
   Object.defineProperty(dom.window,'confirm',{value:(text:string)=>{prompts.push(text);return answer;},configurable:true});
-  fireEvent.click(exhausted.getByRole('button',{name:'重跑失败的'}));
-  assert.equal(failedReruns,2);assert.match(prompts[0],/1 个失败组/);assert.match(prompts[0],/已成功的组保留原结果/);
-  answer=true;fireEvent.click(exhausted.getByRole('button',{name:'重跑失败的'}));
+  fireEvent.click(exhausted.getByRole('button',{name:/补跑未完成的份/}));
+  assert.equal(failedReruns,2);assert.match(prompts[0],/1 份未完成的检查/);assert.match(prompts[0],/旧运行和结果保留/);
+  answer=true;fireEvent.click(exhausted.getByRole('button',{name:/补跑未完成的份/}));
   await waitFor(()=>assert.equal(failedReruns,3));
   cleanup();console.log('Queued objects of a finished parent are rerunnable; exhausted objects are not: passed');
   // No failed group, or a batch still running: no failed-only rerun.
@@ -83,10 +83,10 @@ void(async()=>{
   const clean=render(<UserTableReviewSummary runId="run-clean"/>);
   await waitFor(()=>assert.match(clean.container.textContent || '',/已保存 1 \/ 1/));
   assert.ok(clean.getByRole('button',{name:'合理 1'}));
-  assert.equal((clean.getByRole('button',{name:'重跑失败的'}) as HTMLButtonElement).disabled,true);cleanup();
+  assert.equal((clean.getByRole('button',{name:/补跑未完成的份/}) as HTMLButtonElement).disabled,true);cleanup();
   parentStatus='running';itemsOverride=[{item_index:0,group_key:'组1',row_indices:[2],status:'technical_failures',execution_status:'failed',attempt:3,tool_calls:[],deliveries:[]}];
   const running=render(<UserTableReviewSummary runId="run-running"/>);
   await waitFor(()=>assert.ok(running.getByRole('button',{name:'停止'})));
-  assert.equal((running.getByRole('button',{name:'重跑失败的'}) as HTMLButtonElement).disabled,true);cleanup();
+  assert.equal((running.getByRole('button',{name:/补跑未完成的份/}) as HTMLButtonElement).disabled,true);cleanup();
   console.log('Failed-only rerun shows only for a finished batch with failed groups and asks first: passed');
 })().catch(e=>{console.error(e);process.exitCode=1;});

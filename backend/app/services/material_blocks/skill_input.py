@@ -164,6 +164,26 @@ def label_terms(label):
     return [t for t in re.split(r'[/／、，,（）()\s：:；;]+', label) if len(t) >= 2]
 
 
+def literal_quote_range(text, quote, offset, allows):
+    """Whitespace alone is ignorable; return a real contiguous source interval.
+
+    Keep punctuation, case and every non-whitespace character unchanged. The
+    mapping includes internal whitespace in the interval checked for delivery.
+    """
+    positions = [i for i, ch in enumerate(text) if not ch.isspace()]
+    folded = ''.join(text[i] for i in positions)
+    target = ''.join(ch for ch in quote if not ch.isspace())
+    if not target:
+        return None
+    pos = folded.find(target)
+    while pos >= 0:
+        start, end = positions[pos], positions[pos + len(target) - 1] + 1
+        if allows(offset + start, offset + end):
+            return start, end
+        pos = folded.find(target, pos + 1)
+    return None
+
+
 def looked_for(label, searched):
     """Some search of this run was for what the label names."""
     terms = label_terms(label)
@@ -792,7 +812,7 @@ class RecordSkillInput:
         # BoundDocumentInput inherits this installer but has its own runtime and
         # delivery contract; it must not acquire this record-loop tool.
         if self.findings_enabled:
-            tools.append(('record_finding', '记录已核实的条件或线索；同一label覆盖。supported/contradicted必须提供已交付来源及逐字quote。'
+            tools.append(('record_finding', '记录已核实的条件或线索；多条发现请用findings数组一次记录（最多20条，逐条返回结果）；同一label覆盖。supported/contradicted必须提供已交付来源及逐字quote。'
                 '它是工作记录，不替代报告和报告引用核对。',
                 dict(label=dict(type='string', minLength=1, maxLength=60, description='要核对的条件或线索'),
                      status=dict(type='string', enum=['supported','contradicted','not_found','out_of_record'],
@@ -805,20 +825,17 @@ class RecordSkillInput:
                 '工具随即关闭，接着按报告格式提交最终报告。', {}, [], self.finish_findings))
         for name, description, properties, required, execute in tools:
             schema = dict(type='object', properties=properties, required=required, additionalProperties=False)
+            finding_schema = schema
+            if name == 'record_finding':
+                schema = dict(type='object', oneOf=[schema, dict(type='object', additionalProperties=False,
+                    properties=dict(findings=dict(type='array', minItems=1, maxItems=20, items=finding_schema)),
+                    required=['findings'])])
             def dispatch(args, execute=execute, schema=schema, tool_name=name):
-                try:
-                    Draft202012Validator(schema).validate(args)
-                except ValidationError:
-                    if tool_name != 'record_finding': raise
-                    result = dict(ok=False, tool=tool_name, error_code='finding_arguments_invalid',
-                        diagnostic='发现参数格式不正确；请按工具参数要求修正。',
-                        error='发现参数不正确：label须为1–60字，status须为规定枚举；quote最多120字，note最多120字，请修正后重试。')
-                else:
-                    result = execute(args)
                 if tool_name == 'record_finding':
-                    self.steps.append(dict(step='record_finding', ok=result['ok'],
-                        **{k:result[k] for k in ('error_code','source_error_code','diagnostic') if k in result},
-                        **{k:args.get(k) for k in ('status','source_ref')}))
+                    result = self.record_findings(args, schema['oneOf'][0])
+                else:
+                    Draft202012Validator(schema).validate(args)
+                    result = execute(args)
                 return ToolDispatchResult(result)
             self.tool_set.schemas.append(dict(type='function', function=dict(name=name, description=description, parameters=schema)))
             self.tool_set.executors[name] = dispatch
@@ -838,10 +855,54 @@ class RecordSkillInput:
                 value_format=time_value_format(i.get('value')))
                 for i in args.get('inputs') or [] if isinstance(i, dict)])
         if self.findings_enabled:
-            self.tool_set.redact_args_table['record_finding'] = lambda args: {
-                k:args[k] for k in ('status','source_ref') if k in args}
+            self.tool_set.redact_args_table['record_finding'] = lambda args: dict(parameter_names=sorted(args))
             self.tool_set.redact_result_table['record_finding'] = lambda result: {
-                k:result[k] for k in ('ok','error_code','source_error_code','diagnostic','repeated_rejection') if k in result}
+                **{k:result[k] for k in ('ok','error_code','source_error_code','error_fields','repeated_rejection') if k in result},
+                **({'results':[{k:r[k] for k in ('ok','error_code','source_error_code','error_fields') if k in r}
+                    for r in result['results']]} if 'results' in result else {})}
+
+    def record_findings(self, args, schema):
+        def invalid(errors):
+            fields, descriptions = [], []
+            for error in errors:
+                path = '.'.join(str(p) for p in error.absolute_path)
+                field = path or ('/'.join(k for k in error.validator_value if k not in error.instance)
+                    if error.validator == 'required' else 'arguments')
+                fields.append(dict(field=field, code=error.validator))
+                if error.validator in ('maxLength', 'minLength', 'maxItems', 'minItems'):
+                    detail = f'实际长度 {len(error.instance)}，{ "上限" if error.validator.startswith("max") else "下限" } {error.validator_value}'
+                elif error.validator == 'enum':
+                    detail = f'实际取值 {encoded(error.instance)}，允许值 {encoded(error.validator_value)}'
+                elif error.validator == 'type':
+                    detail = f'实际类型 {type(error.instance).__name__}，要求 {error.validator_value}'
+                else:
+                    detail = '必填字段缺失' if error.validator == 'required' else '参数结构不符合要求'
+                descriptions.append(f'{field}: {detail}')
+            return dict(ok=False, tool='record_finding', error_code='finding_arguments_invalid',
+                error_fields=fields, error='；'.join(descriptions) + '。请修正后重试。')
+        def one(value):
+            errors = list(Draft202012Validator(schema).iter_errors(value))
+            result = invalid(errors) if errors else self.record_finding(value)
+            self.steps.append(dict(step='record_finding', **{k:result[k] for k in
+                ('ok','error_code','source_error_code','error_fields') if k in result}))
+            return result
+        if not isinstance(args, dict) or 'findings' not in args:
+            return one(args)
+        # Validate the container separately so one bad row never rejects its peers.
+        container = dict(type='object', additionalProperties=False, required=['findings'],
+            properties=dict(findings=dict(type='array', minItems=1, maxItems=20)))
+        errors = list(Draft202012Validator(container).iter_errors(args))
+        if errors:
+            result = invalid(errors)
+            self.steps.append(dict(step='record_finding', ok=False, error_code=result['error_code'], error_fields=result['error_fields']))
+            return result
+        results = [{**{k:v for k,v in one(value).items() if k != 'findings'}, 'index':i}
+            for i,value in enumerate(args['findings'])]
+        saved = [r for r in results if r['ok']]
+        return dict(ok=bool(saved), tool='record_finding', results=results, recorded_count=len(saved),
+            findings=[{k:v for k,v in f.items() if k != 'note'} for f in self.findings.values()],
+            unchanged=bool(saved) and all(r.get('unchanged') for r in saved),
+            notice=f'本次记录成功{len(saved)}条，失败{len(results)-len(saved)}条；按index修正失败条目。')
 
     def record_finding(self, args):
         from app.services.patient_record_result_contract import _record_ref
@@ -870,7 +931,7 @@ class RecordSkillInput:
             hint = '”“'.join(label_terms(label)[:3]) or label
             return rejected('finding_not_searched', 'not_found未完成相关关键词查找',
                 f'请先用patient_record_search按“{hint}”等关键词查找，再记not_found')
-        page_no = None
+        page_no, subrange = None, None
         if ref:
             if not self.delivery.ranges.get(ref):
                 return rejected('finding_source_not_delivered', 'source_ref未在本次运行实际交付',
@@ -890,26 +951,30 @@ class RecordSkillInput:
             page_no = source.get('page_no')
             if quote:
                 text, offset = source['excerpt'], source['start']
-                position = text.find(quote)
-                while position >= 0 and not self.delivery.allows(ref, offset + position, offset + position + len(quote)):
-                    position = text.find(quote, position + 1)
-                if position < 0:
+                matched = literal_quote_range(text, quote, offset,
+                    lambda a,b: self.delivery.allows(ref, a, b))
+                if matched is None:
                     intervals = self.delivery.ranges.get(ref) or []
                     ranges = '、'.join(f'[{start},{end})' for start,end in intervals)
                     where = (f'第{page_no}页；' if type(page_no) is int else '') + f'已交付字符区间：{ranges}'
-                    literal = text.find(quote) >= 0
+                    literal = literal_quote_range(text, quote, offset, lambda a,b: True) is not None
                     nearest = None if literal else nearest_delivered_quote(text, offset, intervals, quote)
                     # The snippet goes to the model only; diagnostics and the trace keep the code.
                     suggestion = (f'。原文中最接近的逐字片段是“{nearest}”；它支持你的判断时原样复制作为quote，不支持时重新读取该页' if nearest else '')
                     return rejected('finding_quote_not_delivered' if literal else 'finding_quote_not_literal',
                         'quote逐字片段在原文中存在但跨出已交付区间' if literal else 'quote不是该source_ref原文中的逐字片段',
                         where + suggestion + '。请缩短为已交付区间内连续的一小段；保留原文空白与标点，不拼接跨段或不同source_ref的文字；同页续读也可能返回新的source_ref，请使用对应回执；或重新读取该页/续读未交付部分')
+                start, end = matched
+                quote = text[start:end]
+                subrange = dict(start=offset + start, end=offset + end)
+                args = {**args, 'quote':quote}
         previous = self.findings.get(label)
         unchanged = previous is not None and all(previous.get(key) == args.get(key)
             for key in ('status', 'source_ref', 'quote', 'note'))
         if not unchanged:
             self.findings[label] = dict(label=label, status=status, source_ref=ref,
-                page_no=page_no, quote=quote, **({'note':args['note']} if 'note' in args else {}))
+                page_no=page_no, quote=quote, **({'subrange':subrange} if subrange else {}),
+                **({'note':args['note']} if 'note' in args else {}))
         return dict(ok=True, tool='record_finding', findings=[
             {k:v for k,v in finding.items() if k != 'note'} for finding in self.findings.values()],
             **({'unchanged': True} if unchanged else {}),
@@ -1112,7 +1177,8 @@ class RecordSkillInput:
                     if (block, identity) not in self.preparation.enumerated_objects:
                         self.preparation.enumerated_objects[(block, identity)] = obj
                         frozen_objects.append(deepcopy(obj))
-                    if kind == 'medications' and row.get('classification') == 'drug' and row.get('source_role') in ('order','discharge_medication'):
+                    if (kind == 'medications' and self.plan['ledger_mode'] == 'medication_entries'
+                            and row.get('classification') == 'drug' and row.get('source_role') in ('order','discharge_medication')):
                         self.delivery.expected.setdefault(key, {k:row.get(k) for k in MED_FIELDS})
                 # Only a contiguous unfiltered enumeration from cursor zero can
                 # close the catalogue. A search/late page cannot prove coverage.
@@ -1138,6 +1204,7 @@ class RecordSkillInput:
         from app.services.tool_runtime.patient_record_tool_catalog import PATIENT_RECORD_TOOL_NAMES, safe_record_args
         record_tool = name in PATIENT_RECORD_TOOL_NAMES
         observed_args = (safe_record_args(args or {}, tool_name=name) if record_tool else
+            dict(parameter_names=sorted(args or {})) if name == 'record_finding' else
             {k:v for k,v in (args or {}).items() if k in ('page_no','unit_id','record_document_id','start_unit_id','end_unit_id','source_ref','continuation','cursor','page_size','entry_id','sections','operation')})
         self.steps.append(dict(step='material_tool_return', tool=name,
             payload_hash=hashlib.sha256(encoded(payload).encode()).hexdigest(),
@@ -1325,16 +1392,17 @@ class RecordSkillInput:
             for o in self.preparation.enumerated_objects.values()]
         expected_complete = self.delivery.expected_complete and all(self.preparation.enumeration_complete.values())
         # All protective closeouts are interruptions, never proof of coverage.
-        cut_short = bounded
+        cut_short = bounded or bool(failure_reason) or degraded
         # Question-scoped work need not read every prepared object. Its saved
         # findings still cannot prove a full skill checklist: the read-only
         # presentation labels that denominator unknown.
+        question = self.plan['ledger_mode'] == 'not_applicable'
         scoped = self.findings_enabled and bool(self.findings)
         # Name each cause, so a display can tell "checked, evidence short" from "not checked".
         causes = dict(interrupted=failed or cut_short,
             degraded_to_manual=checked['audit'].get('degraded_items_to_manual', False),
-            material_incomplete=not expected_complete or (
-                not scoped and any(c['delivery_status'] != 'delivered' for c in coverage)),
+            material_incomplete=not question and (not expected_complete or (
+                not scoped and any(c['delivery_status'] != 'delivered' for c in coverage))),
             items_not_checked=any(r['verdict'] in ('not_checked', 'partial_checked') for r in rows.values()),
             class_confirmation=any(r['verdict'] == 'class_confirmation_required' for r in rows.values()))
         from app.services.material_blocks.registry import BLOCKS
@@ -1346,9 +1414,10 @@ class RecordSkillInput:
         settled = {m['block_id'] for m in self.materials if self._absence_settled(m, coverage)}
         # A question-scoped run never asked for the default fields; a missing
         # one the question needs is the model's own finding or gap.
-        causes['material_gap'] = any((g['code'] == 'field_not_found' and m['block_id'] not in settled and not scoped)
+        material_gap = any((g['code'] == 'field_not_found' and m['block_id'] not in settled and not scoped)
             or g['code'] in ('projection_partial', 'classification_unavailable', 'basis_retrieval_failed')
             or g['code'].startswith('prefetch_') for m in prepared for g in m['gaps'])
+        causes['material_gap'] = not question and material_gap
         for material in self.materials:
             if material['block_id'] not in settled or scoped: continue
             label = getattr(BLOCKS.get(material['block_id']), 'label', None) or material['block_id']
@@ -1375,22 +1444,26 @@ class RecordSkillInput:
             if codes or not tracked:
                 label = getattr(BLOCKS.get(material['block_id']), 'label', None) or (
                     '补充资料' if material['block_id'].startswith('supplementation.') else material['block_id'])
-                report['gaps'].append(dict(code='coverage_incomplete', fact_ids=[],
+                report['gaps'].append(dict(code='record_evidence_missing' if question else 'coverage_incomplete', fact_ids=[],
                     detail=f'{label}未随首条交付' + (f'，准备时有缺口（{"、".join(codes)}）' if codes else '，本次未交给模型')
                         + '，已计入未完成，需按需补读或人工复核'))
-                causes['material_gap'] = True
+                causes['material_gap'] = not question
         incomplete = any(causes.values())
         report['material_coverage'] = dict(expected_count=len(coverage),
             delivered_count=sum(c['delivery_status'] == 'delivered' for c in coverage),
             pending_count=sum(c['delivery_status'] != 'delivered' for c in coverage),
             expected_complete=expected_complete, objects=coverage,
-            blocks=blocks, question_scoped=scoped)
+            blocks=blocks, question_scoped=question or scoped, ledger_mode=self.plan['ledger_mode'],
+            stop_reason=stop_reason, interrupted=failed or cut_short, needs_manual=material_gap)
         report['ledger_status'] = 'partial' if incomplete else report['ledger_status']
         report['analysis_completion'] = 'partial' if incomplete else 'completed'
         if not scoped and not report['issues'] and not any(r['verdict'] not in ('not_checked', 'class_confirmation_required') for r in rows.values()):
             report['analysis_completion'] = 'not_completed'
         if failed:
             report['analysis_completion'] = 'not_completed'
+        if question:
+            report['ledger_status'] = 'not_applicable'
+            report['analysis_completion'] = 'not_completed' if failed or cut_short else 'completed'
         if incomplete:
             reasons = [k for k, hit in causes.items() if hit]
             report['gaps'].append(dict(code='coverage_incomplete', fact_ids=[], reasons=reasons,

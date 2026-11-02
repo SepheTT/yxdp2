@@ -5750,6 +5750,7 @@ def run_tool_runtime_agent(
 
                 parsed_tool_args = (response.get("parsed_tool_args") or [])[:len(tool_calls)]
                 round_reads = 0
+                finding_blocked_this_reply = False
 
                 round_signatures = set()
                 for tool_call, tool_args in zip(tool_calls, parsed_tool_args):
@@ -5769,11 +5770,14 @@ def run_tool_runtime_agent(
                     function = tool_call.get('function', {})
                     tool_name = function.get('name', '')
                     # Gate before repeat accounting, dispatch and source delivery.
-                    # Reads in one model response use the count left by each prior call.
+                    # Reads share the six-call gate; a model must see the rejection
+                    # before another reply can count against its repair allowance.
                     if (record_findings_active and tool_name == 'patient_record_read_original'
                             and original_reads_since_finding >= 6
                             and not (budget_stop_reason or batch_stop)):
-                        finding_required_blocks += 1
+                        if not finding_blocked_this_reply:
+                            finding_required_blocks += 1
+                            finding_blocked_this_reply = True
                         tool_payload = dict(ok=False, error_code='RECORD_FINDING_REQUIRED_BEFORE_MORE_READS',
                             notice='已连续读取原文6次未记录发现。先用 record_finding 记下已读原文中与检查条件相关的已核实事实（没有相关内容的条件记 not_found），记录成功后再继续读取。')
                         messages.append(dict(role='tool', tool_call_id=tool_call.get('id'),
@@ -5781,11 +5785,6 @@ def run_tool_runtime_agent(
                         trace_steps.append(dict(tool=tool_name, phase='record_finding_required',
                             blocked_count=finding_required_blocks,
                             result_preview=json.dumps(tool_payload, ensure_ascii=False)))
-                        if finding_required_blocks == 3:
-                            budget_stop_reason = 'findings_required'
-                            trace_steps.append(dict(tool='record_finding_required_stop',
-                                blocked_count=finding_required_blocks, stop_reason=budget_stop_reason,
-                                disposition='submit_only_finalize'))
                         continue
                     call_signature = json.dumps(dict(name=tool_name, args=tool_args), sort_keys=True)
                     # Repeats are counted across rounds; identical parallel calls in one
@@ -5923,9 +5922,11 @@ def run_tool_runtime_agent(
                         elif tool_name == 'record_finding' and tool_payload.get('ok') is True:
                             original_reads_since_finding = 0
                             finding_required_blocks = 0
-                            unchanged_findings_count = (unchanged_findings_count + 1
-                                if tool_payload.get('unchanged') is True else 0)
-                            if unchanged_findings_count == 3 and not budget_stop_reason:
+                            for finding_result in tool_payload.get('results', [tool_payload]):
+                                if finding_result.get('ok'):
+                                    unchanged_findings_count = (unchanged_findings_count + 1
+                                        if finding_result.get('unchanged') is True else 0)
+                            if unchanged_findings_count >= 3 and not budget_stop_reason:
                                 budget_stop_reason = 'findings_complete'
                                 trace_steps.append(dict(step='findings_complete_submit', trigger='unchanged_findings',
                                     unchanged_count=unchanged_findings_count,
@@ -6172,6 +6173,11 @@ def run_tool_runtime_agent(
                         )
                 if repeat_notice is not None:
                     messages.append(repeat_notice)
+                if finding_required_blocks >= 3 and not budget_stop_reason:
+                    budget_stop_reason = 'findings_required'
+                    trace_steps.append(dict(tool='record_finding_required_stop',
+                        blocked_count=finding_required_blocks, stop_reason=budget_stop_reason,
+                        disposition='submit_only_finalize'))
                 messages.extend(finding_notices)
                 if budget_stop_reason:
                     break
