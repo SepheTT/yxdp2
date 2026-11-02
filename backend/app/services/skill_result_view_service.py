@@ -5,6 +5,7 @@ human edits on top. Older runs keep their stored result untouched; adapters only
 read them. Pages never re-derive results themselves.
 """
 from __future__ import annotations
+import re
 
 from app.core.database import fetch_one, loads_json
 from app.schemas.author_shape import AuthorShape, NOT_CHECKED, PENDING
@@ -225,7 +226,8 @@ def _legacy_summary(item, child) -> tuple[str | None, str]:
     issues = loads_json((child or {}).get('legacy_issues'), None) or []
     if (child or {}).get('status') != 'success':
         return None, ''
-    text = '；'.join(str(i) for i in issues if i)
+    # Fact/basis markers are citation handles for the full report, not reader text.
+    text = '；'.join(re.sub(r'[（(]?\{(?:fact|basis):[^}]*\}[）)]?', '', str(i)).strip() for i in issues if i)
     if issues or (child or {}).get('legacy_issue_items'):
         return '发现问题', text
     # Nothing found only counts when the record was checked through; otherwise say so.
@@ -275,6 +277,11 @@ def _row(item, child, edits, *, label, readable=True, parent_status=None) -> dic
         row['result_completion'] = c
         if c['state'] == 'incomplete':
             row['display'] = c['label']
+            if not row.get('view'):
+                # Say why it is unfinished; findings already saved stay after the reason.
+                why = '；'.join(c['stop_reasons'] or [p['reason'] for p in c['pending']][:1]) or '运行未完成'
+                found = row.get('summary') if row.get('summary') not in (None, '', '这份病历没有全部查完') else ''
+                row['summary'] = f'没查完（{why}）' + (f'；已发现：{found}' if found else '')
         elif not row.get('view') and c['state'] == 'complete':
             from app.services.check_result_completion import question_report
             if question_report(report, version):

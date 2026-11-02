@@ -284,3 +284,13 @@ class CompletionTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class LegacySummaryTextTests(unittest.TestCase):
+    def test_summary_hides_fact_and_basis_markers(self):
+        from app.services.skill_result_view_service import _legacy_summary
+        child = dict(status='success', legacy_issues=json.dumps(['剂量偏低（{fact:f1}），见指南{basis:src1-ab}', '疗程过长{fact:f2}']))
+        verdict, text = _legacy_summary(dict(profile='encounter_check/v1'), child)
+        self.assertEqual(verdict, '发现问题')
+        self.assertNotIn('{', text)
+        self.assertEqual(text, '剂量偏低，见指南；疗程过长')
