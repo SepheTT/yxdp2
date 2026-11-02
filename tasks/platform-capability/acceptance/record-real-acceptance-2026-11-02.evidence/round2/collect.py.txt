@@ -1,0 +1,9 @@
+import json,collections
+import reproof as r
+items=json.loads((r.OUT/'inventory.json').read_text())
+with r.db() as c:
+    for i in items:
+        if not i.get('run_id'):continue
+        row=c.execute('SELECT status,output_object_json,author_result_json,agent_trace_json FROM general_runs WHERE run_id=%s',(i['run_id'],)).fetchone()
+        o=r.obj(row['output_object_json']);a=r.obj(row['author_result_json']);s=r.obj(row['agent_trace_json']).get('steps',[])
+        print(json.dumps(dict(name=i['name'],run=i['run_id'][:8],status=row['status'],object_keys=sorted(o),author_keys=sorted(a),author_state=a.get('state'),completion=o.get('analysis_completion'),steps=len(s),last_step_types=[x.get('step') for x in s[-3:]],decision_keys=sorted(o.get('decision',{})) if isinstance(o.get('decision'),dict) else []),ensure_ascii=False))

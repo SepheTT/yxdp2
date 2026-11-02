@@ -1,0 +1,534 @@
+{
+  "status": "success",
+  "skill_id": "2b37e769-dfcf-42e3-8e2c-32dddb510e1c",
+  "skill_version_id": "fe86e2d3-27b3-4fd2-ba9a-bbdeeaf16516",
+  "parent_run_id": null,
+  "started_at": null,
+  "ended_at": "2026-11-02T15:38:47.728352+00:00",
+  "duration_ms": 52270,
+  "run_id": "2a456acf-0959-4dc2-bb64-ada33eebbf14",
+  "report_present": true,
+  "version_prefix": "ddacf3e9",
+  "completion": "partial",
+  "binding_matches_output": true,
+  "citations": {
+    "total": 7,
+    "same_record_ok": 7,
+    "verbatim_ok": 7,
+    "delivered_ok": 7,
+    "eligible_ok": 7,
+    "passed": 7
+  },
+  "citation_failures": [],
+  "coverage": {
+    "expected_count": 8,
+    "delivered_count": 8,
+    "pending_count": 0,
+    "expected_complete": true,
+    "question_scoped": null,
+    "blocks": [
+      {
+        "block": "record.procedures",
+        "coverage": {
+          "expected_count": 28,
+          "delivered_count": 3,
+          "pending_count": 25
+        },
+        "consistent": true,
+        "gap_codes": [
+          "exact_procedure_time_unverified",
+          "material_pending"
+        ]
+      },
+      {
+        "block": "record.medications",
+        "coverage": {
+          "expected_count": 8,
+          "delivered_count": 8,
+          "pending_count": 0,
+          "expected_complete": true
+        },
+        "consistent": true,
+        "gap_codes": [
+          "projection_partial",
+          "undetermined_medications"
+        ]
+      },
+      {
+        "block": "record.basics",
+        "coverage": {
+          "expected_count": 6,
+          "delivered_count": 4,
+          "pending_count": 2
+        },
+        "consistent": true,
+        "gap_codes": [
+          "material_pending",
+          "original_label_absent",
+          "source_locations_pending"
+        ]
+      },
+      {
+        "block": "record.diagnoses",
+        "coverage": {
+          "expected_count": 83,
+          "delivered_count": 6,
+          "pending_count": 77
+        },
+        "consistent": true,
+        "gap_codes": [
+          "material_pending"
+        ]
+      },
+      {
+        "block": "knowledge.topic_search",
+        "coverage": {
+          "expected_count": 3,
+          "delivered_count": 3,
+          "pending_count": 0
+        },
+        "consistent": true,
+        "gap_codes": [
+          "basis_retrieval_failed"
+        ]
+      },
+      {
+        "block": "record.original_pages",
+        "coverage": {
+          "expected_count": 224,
+          "delivered_count": 23,
+          "pending_count": 201
+        },
+        "consistent": true,
+        "gap_codes": [
+          "block_budget",
+          "material_pending",
+          "original_partial"
+        ]
+      }
+    ]
+  },
+  "ledger": {
+    "expected": 8,
+    "actual": 8,
+    "missing": 0,
+    "extra": 0,
+    "duplicates": 0,
+    "verdicts": {
+      "not_applicable": 6,
+      "issue:I1": 1,
+      "partial_checked": 1
+    },
+    "status": "partial"
+  },
+  "computations": [
+    {
+      "kind": "order_start_stop",
+      "status": "computed",
+      "source_count": 1,
+      "verified": true
+    },
+    {
+      "kind": "order_duration",
+      "status": "computed",
+      "source_count": 1,
+      "verified": true
+    },
+    {
+      "kind": "single_dose_per_kg",
+      "status": "missing",
+      "missing_codes": [
+        "有原文出处的正数质量剂量和单位(mg/g/ug)"
+      ]
+    },
+    {
+      "kind": "daily_dose_per_kg",
+      "status": "missing",
+      "missing_codes": [
+        "有原文出处的正数质量剂量和单位(mg/g/ug)"
+      ]
+    },
+    {
+      "kind": "order_start_stop",
+      "status": "computed",
+      "source_count": 1,
+      "verified": true
+    },
+    {
+      "kind": "order_duration",
+      "status": "computed",
+      "source_count": 1,
+      "verified": true
+    },
+    {
+      "kind": "single_dose_per_kg",
+      "status": "computed",
+      "source_count": 1,
+      "weight_in_delivered_source": true,
+      "frequency_multiplier": 1,
+      "verified": true
+    },
+    {
+      "kind": "daily_dose_per_kg",
+      "status": "computed",
+      "source_count": 1,
+      "weight_in_delivered_source": true,
+      "frequency_multiplier": 2,
+      "verified": true
+    },
+    {
+      "kind": "order_start_stop",
+      "status": "missing",
+      "missing_codes": [
+        "有原文出处的用药停止时间"
+      ]
+    },
+    {
+      "kind": "order_duration",
+      "status": "missing",
+      "missing_codes": [
+        "有原文出处的用药停止时间"
+      ]
+    },
+    {
+      "kind": "single_dose_per_kg",
+      "status": "missing",
+      "missing_codes": [
+        "有原文出处的正数质量剂量和单位(mg/g/ug)"
+      ]
+    },
+    {
+      "kind": "daily_dose_per_kg",
+      "status": "missing",
+      "missing_codes": [
+        "有原文出处的正数质量剂量和单位(mg/g/ug)",
+        "有原文出处且可投影为每日次数的频次"
+      ]
+    },
+    {
+      "kind": "order_start_stop",
+      "status": "missing",
+      "missing_codes": [
+        "有原文出处的用药停止时间"
+      ]
+    },
+    {
+      "kind": "order_duration",
+      "status": "missing",
+      "missing_codes": [
+        "有原文出处的用药停止时间"
+      ]
+    },
+    {
+      "kind": "single_dose_per_kg",
+      "status": "computed",
+      "source_count": 1,
+      "weight_in_delivered_source": true,
+      "frequency_multiplier": 1,
+      "verified": true
+    },
+    {
+      "kind": "daily_dose_per_kg",
+      "status": "missing",
+      "missing_codes": [
+        "有原文出处且可投影为每日次数的频次"
+      ]
+    },
+    {
+      "kind": "order_start_stop",
+      "status": "missing",
+      "missing_codes": [
+        "有原文出处的用药停止时间"
+      ]
+    },
+    {
+      "kind": "order_duration",
+      "status": "missing",
+      "missing_codes": [
+        "有原文出处的用药停止时间"
+      ]
+    },
+    {
+      "kind": "single_dose_per_kg",
+      "status": "missing",
+      "missing_codes": [
+        "有原文出处的正数质量剂量和单位(mg/g/ug)"
+      ]
+    },
+    {
+      "kind": "daily_dose_per_kg",
+      "status": "missing",
+      "missing_codes": [
+        "有原文出处的正数质量剂量和单位(mg/g/ug)",
+        "有原文出处且可投影为每日次数的频次"
+      ]
+    },
+    {
+      "kind": "order_start_stop",
+      "status": "missing",
+      "missing_codes": [
+        "有原文出处的用药开始时间",
+        "有原文出处的用药停止时间"
+      ]
+    },
+    {
+      "kind": "order_duration",
+      "status": "missing",
+      "missing_codes": [
+        "有原文出处的用药开始时间",
+        "有原文出处的用药停止时间"
+      ]
+    },
+    {
+      "kind": "single_dose_per_kg",
+      "status": "missing",
+      "missing_codes": [
+        "有原文出处的正数质量剂量和单位(mg/g/ug)"
+      ]
+    },
+    {
+      "kind": "daily_dose_per_kg",
+      "status": "missing",
+      "missing_codes": [
+        "有原文出处的正数质量剂量和单位(mg/g/ug)",
+        "有原文出处且可投影为每日次数的频次"
+      ]
+    },
+    {
+      "kind": "order_start_stop",
+      "status": "missing",
+      "missing_codes": [
+        "有原文出处的用药停止时间"
+      ]
+    },
+    {
+      "kind": "order_duration",
+      "status": "missing",
+      "missing_codes": [
+        "有原文出处的用药停止时间"
+      ]
+    },
+    {
+      "kind": "single_dose_per_kg",
+      "status": "computed",
+      "source_count": 1,
+      "weight_in_delivered_source": true,
+      "frequency_multiplier": 1,
+      "verified": true
+    },
+    {
+      "kind": "daily_dose_per_kg",
+      "status": "missing",
+      "missing_codes": [
+        "有原文出处且可投影为每日次数的频次"
+      ]
+    },
+    {
+      "kind": "order_start_stop",
+      "status": "missing",
+      "missing_codes": [
+        "有原文出处的用药停止时间"
+      ]
+    },
+    {
+      "kind": "order_duration",
+      "status": "missing",
+      "missing_codes": [
+        "有原文出处的用药停止时间"
+      ]
+    },
+    {
+      "kind": "single_dose_per_kg",
+      "status": "missing",
+      "missing_codes": [
+        "有原文出处的正数质量剂量和单位(mg/g/ug)"
+      ]
+    },
+    {
+      "kind": "daily_dose_per_kg",
+      "status": "missing",
+      "missing_codes": [
+        "有原文出处的正数质量剂量和单位(mg/g/ug)",
+        "有原文出处且可投影为每日次数的频次"
+      ]
+    },
+    {
+      "kind": "same_drug_span",
+      "status": "missing",
+      "missing_codes": [
+        "同名药各条有出处的开始时间"
+      ]
+    },
+    {
+      "kind": "same_drug_span",
+      "status": "missing",
+      "missing_codes": [
+        "同名药各条完整起止时间"
+      ]
+    },
+    {
+      "kind": "first_dose_to_切皮",
+      "status": "missing",
+      "missing_codes": [
+        "切皮精确日期和时间（缺失或冲突）"
+      ]
+    },
+    {
+      "kind": "first_dose_to_手术开始",
+      "status": "missing",
+      "missing_codes": [
+        "手术开始精确日期和时间（缺失或冲突）"
+      ]
+    },
+    {
+      "kind": "first_dose_to_麻醉开始",
+      "status": "missing",
+      "missing_codes": [
+        "麻醉开始精确日期和时间（缺失或冲突）"
+      ]
+    },
+    {
+      "kind": "first_dose_to_手术结束",
+      "status": "missing",
+      "missing_codes": [
+        "手术结束精确日期和时间（缺失或冲突）"
+      ]
+    },
+    {
+      "kind": "first_dose_to_切皮",
+      "status": "missing",
+      "missing_codes": [
+        "切皮精确日期和时间（缺失或冲突）"
+      ]
+    },
+    {
+      "kind": "first_dose_to_手术开始",
+      "status": "missing",
+      "missing_codes": [
+        "手术开始精确日期和时间（缺失或冲突）"
+      ]
+    },
+    {
+      "kind": "first_dose_to_麻醉开始",
+      "status": "missing",
+      "missing_codes": [
+        "麻醉开始精确日期和时间（缺失或冲突）"
+      ]
+    },
+    {
+      "kind": "first_dose_to_手术结束",
+      "status": "missing",
+      "missing_codes": [
+        "手术结束精确日期和时间（缺失或冲突）"
+      ]
+    },
+    {
+      "kind": "first_dose_to_切皮",
+      "status": "missing",
+      "missing_codes": [
+        "切皮精确日期和时间（缺失或冲突）"
+      ]
+    },
+    {
+      "kind": "first_dose_to_手术开始",
+      "status": "missing",
+      "missing_codes": [
+        "手术开始精确日期和时间（缺失或冲突）"
+      ]
+    },
+    {
+      "kind": "first_dose_to_麻醉开始",
+      "status": "missing",
+      "missing_codes": [
+        "麻醉开始精确日期和时间（缺失或冲突）"
+      ]
+    },
+    {
+      "kind": "first_dose_to_手术结束",
+      "status": "missing",
+      "missing_codes": [
+        "手术结束精确日期和时间（缺失或冲突）"
+      ]
+    },
+    {
+      "kind": "surgery_duration",
+      "status": "missing",
+      "missing_codes": [
+        "唯一且有出处的surgery_duration"
+      ]
+    },
+    {
+      "kind": "blood_loss",
+      "status": "missing",
+      "missing_codes": [
+        "唯一且有出处的blood_loss"
+      ]
+    },
+    {
+      "kind": "surgery_duration",
+      "status": "missing",
+      "missing_codes": [
+        "唯一且有出处的surgery_duration"
+      ]
+    },
+    {
+      "kind": "blood_loss",
+      "status": "missing",
+      "missing_codes": [
+        "唯一且有出处的blood_loss"
+      ]
+    },
+    {
+      "kind": "surgery_duration",
+      "status": "missing",
+      "missing_codes": [
+        "唯一且有出处的surgery_duration"
+      ]
+    },
+    {
+      "kind": "blood_loss",
+      "status": "missing",
+      "missing_codes": [
+        "唯一且有出处的blood_loss"
+      ]
+    }
+  ],
+  "basis": {
+    "total": 2,
+    "passed": 2
+  },
+  "dual_antiplatelet_clause_kept": 0,
+  "issues": {
+    "total": 2,
+    "statuses": {
+      "verified": 1,
+      "partial": 1
+    },
+    "missing_fact_ids": 0
+  },
+  "gaps": {
+    "record_evidence_missing": 3,
+    "basis_not_found": 10,
+    "coverage_incomplete": 2
+  },
+  "tools": {},
+  "read_original": {
+    "calls": 0,
+    "has_more": 0,
+    "continuation_calls": 0
+  },
+  "tool_errors": [],
+  "contract_rejections": 0,
+  "rejection_reasons": {},
+  "closing": [],
+  "finalize_audits": [],
+  "limits": {
+    "model_name": "qwen3.8-27b",
+    "C": 1080000,
+    "C_base": 360000,
+    "C_source": "record_text_formula",
+    "record_text_chars": 538210,
+    "formula_matches": true,
+    "independent_bound_parse_chars_match": true
+  }
+}

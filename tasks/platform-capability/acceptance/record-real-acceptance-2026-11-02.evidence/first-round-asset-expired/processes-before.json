@@ -1,0 +1,102 @@
+[
+  {
+    "service": "backend",
+    "pid": 49835,
+    "pid_file": 49835,
+    "pid_file_stale": false,
+    "cwd": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2",
+    "cwd_matches": true,
+    "listeners": [
+      {
+        "pid": 49835,
+        "ppid": 1,
+        "cwd": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2"
+      },
+      {
+        "pid": 49841,
+        "ppid": 49835,
+        "cwd": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2"
+      }
+    ]
+  },
+  {
+    "service": "review-worker",
+    "pid": 49905,
+    "pid_file": 49905,
+    "pid_file_stale": false,
+    "cwd": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2",
+    "cwd_matches": true
+  },
+  {
+    "service": "kb-worker",
+    "pid": 49926,
+    "pid_file": 49926,
+    "pid_file_stale": false,
+    "cwd": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2",
+    "cwd_matches": true
+  },
+  {
+    "service": "external-worker",
+    "pid": 49999,
+    "pid_file": 49999,
+    "pid_file_stale": false,
+    "cwd": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2",
+    "cwd_matches": true
+  },
+  {
+    "service": "document-distillation-worker",
+    "pid": 49977,
+    "pid_file": 49977,
+    "pid_file_stale": false,
+    "cwd": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2",
+    "cwd_matches": true
+  },
+  {
+    "service": "patient-record-worker",
+    "pid": 49942,
+    "pid_file": 49942,
+    "pid_file_stale": false,
+    "cwd": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2",
+    "cwd_matches": true
+  },
+  {
+    "service": "patient-record-facts-worker",
+    "pid": 49960,
+    "pid_file": 49960,
+    "pid_file_stale": false,
+    "cwd": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2",
+    "cwd_matches": true
+  },
+  {
+    "service": "sandbox-build-worker",
+    "pid": 50037,
+    "pid_file": 50037,
+    "pid_file_stale": false,
+    "cwd": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2",
+    "cwd_matches": true
+  },
+  {
+    "service": "scheduled-worker",
+    "pid": 50018,
+    "pid_file": 50018,
+    "pid_file_stale": false,
+    "cwd": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2",
+    "cwd_matches": true
+  },
+  {
+    "service": "scheduler-main",
+    "pid": 50059,
+    "pid_file": 50059,
+    "pid_file_stale": false,
+    "cwd": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2",
+    "cwd_matches": true
+  },
+  {
+    "service": "agent-runtime",
+    "pid": 50188,
+    "pid_file": 50188,
+    "pid_file_stale": false,
+    "cwd": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/agent-runtime",
+    "cwd_matches": true
+  }
+]

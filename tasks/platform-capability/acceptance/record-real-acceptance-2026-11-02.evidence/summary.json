@@ -1,0 +1,80 @@
+{
+  "date": "2026-11-02",
+  "run_count": 2,
+  "report_count": 2,
+  "bindings_ok": 2,
+  "report_completions": {
+    "completed": 1,
+    "partial": 1
+  },
+  "citations": {
+    "total": 9,
+    "same_record_ok": 9,
+    "verbatim_ok": 9,
+    "delivered_ok": 9,
+    "eligible_ok": 9,
+    "passed": 9
+  },
+  "basis": {
+    "total": 2,
+    "passed": 2
+  },
+  "tools": {},
+  "material_blocks": 12,
+  "consistent_blocks": 12,
+  "model_audit": [
+    {
+      "run_id": "2473e28f-89a9-4c0d-bbe7-1ca7cad96af3",
+      "task_name": "patient_record_skill_run",
+      "model_name": "qwen3.8-27b",
+      "status_code": 200,
+      "calls": 1,
+      "prompt_tokens": 63152,
+      "completion_tokens": 2999
+    },
+    {
+      "run_id": "2a456acf-0959-4dc2-bb64-ada33eebbf14",
+      "task_name": "patient_record_skill_run",
+      "model_name": "qwen3.8-27b",
+      "status_code": 200,
+      "calls": 1,
+      "prompt_tokens": 42435,
+      "completion_tokens": 3619
+    }
+  ],
+  "model_totals": {
+    "minimax_calls": 0,
+    "non_qwen_calls": 0,
+    "missing_raw_endpoint": 0,
+    "calls": 2
+  },
+  "window_audit": [
+    {
+      "task_name": "patient_record_skill_run",
+      "model_name": "qwen3.8-27b",
+      "status_code": 200,
+      "calls": 2
+    }
+  ],
+  "new_runs": [
+    {
+      "run_id": "2473e28f-89a9-4c0d-bbe7-1ca7cad96af3",
+      "parent_run_id": null,
+      "status": "success"
+    },
+    {
+      "run_id": "2a456acf-0959-4dc2-bb64-ada33eebbf14",
+      "parent_run_id": null,
+      "status": "success"
+    }
+  ],
+  "new_objects": {
+    "skills": 0,
+    "skill_versions": 0,
+    "encounter_run_bindings": 2,
+    "qa_contexts": 105,
+    "returned_sources": 289
+  },
+  "closing_retries": 0,
+  "closing_failures": 0
+}

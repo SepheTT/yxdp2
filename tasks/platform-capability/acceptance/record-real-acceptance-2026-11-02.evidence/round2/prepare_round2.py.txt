@@ -1,0 +1,31 @@
+from pathlib import Path
+import shutil, hashlib, json
+root=Path('/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-reproof1102')
+base=root/'tasks/platform-capability/acceptance/record-real-acceptance-2026-11-02.evidence'
+out=base/'round2'
+tmp=Path('/tmp/yxdp2-record-acceptance-1102-r2')
+assert not tmp.exists() and not out.exists()
+tmp.mkdir();out.mkdir()
+archive=base/'first-round-asset-expired';archive.mkdir()
+for name in ('record-real-acceptance-2026-11-02.md','record-real-acceptance-2026-11-02.registration-draft.json'):
+    shutil.copy2(base.parent/name,archive/name)
+for p in list(base.iterdir()):
+    if p.is_file():shutil.copy2(p,archive/p.name)
+old=root/'tasks/platform-capability/acceptance/record-real-acceptance-2026-10-31.evidence'
+for name in ('reproof','checks','check_1244','check_skill_rule_basis','batch_checks','summarize','preflight','finalize_evidence','execute'):
+    source=(base/(name+'.py.txt')).read_text()
+    if name=='reproof':
+        source=source.replace('OUT = Path('+repr(str(base))+')','OUT = Path('+repr(str(out))+')')
+    if name in ('preflight','finalize_evidence'):
+        source=source.replace("r.OUT.with_name('record-real-acceptance-2026-10-31.evidence')",'r.ROOT/\'tasks/platform-capability/acceptance/record-real-acceptance-2026-10-31.evidence\'')
+    if name=='execute':
+        source=source.replace("'targeted_deliver')","'targeted_deliver','assets','collect','author_checks','delivery','verify')")
+    (tmp/(name+'.py')).write_text(source)
+for name in ('suite','negatives'):
+    source=(old/(name+'.py')).read_text().replace("VERSION='ae9587b5-6b83-4637-a610-aadbd3a3220a'","VERSION='7e8a4426-4f77-41cf-90ad-9d5a2ff2d4a8'")
+    source=source.replace("r.OUT/'negatives.py'","r.Path(__file__).resolve().parent/'negatives.py'")
+    if name=='suite':
+        source=source.replace("    inputs=r.obj(row['inputs_json'])","    original_version=row['skill_version_id']\n    mapping=json.loads((r.OUT/'asset-replacements.json').read_text())['version_map']\n    row['skill_version_id']=mapping.get(original_version,original_version)\n    inputs=r.obj(row['inputs_json'])")
+        source=source.replace("records.append(dict(prior_run_id=rid,","records.append(dict(prior_run_id=rid,prior_skill_version_id=original_version,")
+    (tmp/(name+'.py')).write_text(source)
+print(json.dumps(dict(execution_dir=str(tmp),evidence_dir=str(out),first_round_preserved=True)))

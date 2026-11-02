@@ -1,0 +1,56 @@
+"""Verify delivery, immutable first round, fingerprints and privacy without printing data."""
+import json,hashlib,subprocess,difflib
+import reproof as r
+
+def main():
+    base=r.OUT.parent;report=base.with_suffix('.md');draft_path=base.with_suffix('.registration-draft.json')
+    baseline=r.ROOT/'tasks/platform-capability/acceptance/record-real-acceptance-2026-10-31.evidence'
+    for p in sorted(r.Path(__file__).parent.glob('*.py')):(r.OUT/(p.name+'.txt')).write_text(p.read_text())
+    (r.OUT/'prepare_round2.py.txt').write_text(r.Path('/tmp/prepare_record_1102_r2.py').read_text())
+    patch=[]
+    for name in ('reproof','suite','negatives','checks','check_1244','batch_checks','preflight','summarize','finalize_evidence'):
+        old=(baseline/(name+'.py')).read_text();new=(r.Path(__file__).parent/(name+'.py')).read_text()
+        patch.extend(difflib.unified_diff(old.splitlines(True),new.splitlines(True),fromfile='10-31/'+name+'.py',tofile='round2/'+name+'.py'))
+    (r.OUT/'execution-copy.patch.txt').write_text(''.join(patch))
+    archive=base/'first-round-asset-expired'
+    preserved=[]
+    for p in sorted(archive.iterdir()):
+        if not p.is_file():continue
+        same=(base/p.name).read_bytes()==p.read_bytes() if (base/p.name).is_file() and p.name!='manifest.json' else None
+        if same is not None:assert same
+        preserved.append(dict(archive=str(p.relative_to(r.ROOT)),sha256=hashlib.sha256(p.read_bytes()).hexdigest(),root_original_unchanged=same))
+    r.dump('first-round-preservation.json',dict(first_round_excluded=True,preserved=preserved))
+    draft=json.loads(draft_path.read_text());old_draft=json.loads((archive/draft_path.name).read_text())
+    assert draft.keys()==old_draft.keys() and len(draft['records'])==8
+    snap=r.snapshot('snapshot-final.json');assert snap==json.loads((r.OUT/'snapshot-after.json').read_text())
+    delivery=json.loads((r.OUT/'delivery-verification.json').read_text());digest=hashlib.sha256(report.read_bytes()).hexdigest()
+    for item,old in zip(draft['records'],old_draft['records']):
+        assert item.keys()==old.keys()
+        assert item['status']==('passed' if delivery['verdicts'][item['binding_ref']] else 'pending')
+        assert item['result_hash']==digest
+        assert item['implementation_hash']==snap['bindings'][item['binding_ref']]['implementation_hash'] and item['dependencies']==snap['dependencies']
+        assert item['approved_by']=='Ryan（Claude 代审，11-02 用户授权）' and item['approved_at'] is None
+        assert item['code_revision']=='6e62e2a07e1d2ef41323ed302b7665266b44d0d2'
+        assert item['metrics']['dataset_hash']=='e2c27b90716886040c85d01ae746b3e6c1cec1009fe02c3b3b5b4c0b5e5f00fe'
+    ids=[i['run_id'] for i in json.loads((r.OUT/'inventory.json').read_text()) if i.get('run_id')]
+    original=json.loads((r.OLD/'dataset-identity.json').read_text())
+    with r.db() as c:
+        records=c.execute('SELECT encounter_id,version_id FROM encounter_versions WHERE version_id=any(%s)',(list(original['mapping'].values()),)).fetchall()
+        sources=c.execute("SELECT payload_json FROM patient_record_returned_sources WHERE payload_json::jsonb->>'general_run_id'=any(%s)",(ids,)).fetchall()
+    identifiers={str(v) for row in records for v in row.values()}
+    excerpts={r.obj(row['payload_json']).get('excerpt','') for row in sources};excerpts={x for x in excerpts if len(x)>=40}
+    paths=[report,draft_path]+sorted(p for p in base.rglob('*') if p.is_file())
+    for p in paths:
+        text=p.read_text()
+        assert not any(v in text for v in identifiers),'record identifier leakage'
+        assert not any(v in text or json.dumps(v,ensure_ascii=False)[1:-1] in text or json.dumps(v,ensure_ascii=True)[1:-1] in text for v in excerpts),'record excerpt leakage'
+    protected=json.loads((r.OUT/'protected-before.json').read_text())
+    assert all(hashlib.sha256((r.ROOT/p).read_bytes()).hexdigest()==v for p,v in protected.items())
+    assert subprocess.check_output(['git','diff','--name-only','HEAD'],cwd=r.ROOT,text=True)==''
+    assert r.api('/health')[0]==200
+    r.dump('privacy-verification.json',dict(checked_files=len(paths),checked_record_identifiers=len(identifiers),checked_distinct_record_excerpts=len(excerpts),complete_record_identifiers_found=0,returned_record_excerpts_found=0,result_hash_matches=True,draft_format_preserved=True,implementation_hash_matches=8,formal_registration_unchanged=True,production_diff_empty=True,first_round_preserved=True))
+    paths=[report,draft_path]+sorted(p for p in base.rglob('*') if p.is_file() and p!=base/'manifest.json')
+    (base/'manifest.json').write_text(json.dumps(dict(files=[dict(path=str(p.relative_to(r.ROOT)),bytes=p.stat().st_size,sha256=hashlib.sha256(p.read_bytes()).hexdigest()) for p in paths]),ensure_ascii=False,indent=2)+'\n')
+    print(json.dumps(dict(verdict=delivery['verdict'],passed=delivery['passed'],artifacts=len(paths),privacy='passed',formal_registration_unchanged=True)))
+
+if __name__=='__main__':main()

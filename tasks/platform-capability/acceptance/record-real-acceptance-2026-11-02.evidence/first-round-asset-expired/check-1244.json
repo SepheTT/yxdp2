@@ -1,0 +1,38 @@
+{
+  "bound_runs": 2,
+  "runs_with_trace": 2,
+  "short_mapping_keys": 0,
+  "section_calls": 0,
+  "section_returns": 0,
+  "section_actual_send_unchanged": 0,
+  "ungrouped_results_previews": 0,
+  "grouped_previews": 0,
+  "per_run": [
+    {
+      "run_id": "2473e28f-89a9-4c0d-bbe7-1ca7cad96af3",
+      "status": "success",
+      "version_prefix": "7e68b798",
+      "trace_steps": 9,
+      "short_source_ref_mapping_key_count": 0,
+      "section_calls": 0,
+      "section_returns": 0,
+      "section_actual_send_unchanged": 0,
+      "ungrouped_results_previews": 0,
+      "grouped_previews": 0,
+      "section_return_actual_hashes": []
+    },
+    {
+      "run_id": "2a456acf-0959-4dc2-bb64-ada33eebbf14",
+      "status": "success",
+      "version_prefix": "ddacf3e9",
+      "trace_steps": 9,
+      "short_source_ref_mapping_key_count": 0,
+      "section_calls": 0,
+      "section_returns": 0,
+      "section_actual_send_unchanged": 0,
+      "ungrouped_results_previews": 0,
+      "grouped_previews": 0,
+      "section_return_actual_hashes": []
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+from pathlib import Path
+import json
+p=Path(__file__).parent
+out=Path('/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-reproof1102/tasks/platform-capability/acceptance/record-real-acceptance-2026-11-02.evidence')
+stop=dict(reason='original_10_31_published_versions_superseded',classification='asset_state_blocker',platform_regression_established=False,hard_constraint_violation=False,dependent_requests_stopped=True,blocked_stages=['published_single_runs','input_permission_negatives','formal_batch','cancellation','invalid_page','empty_search_induction','continuation'],same_input_retry_would_repeat_publication_rejection=True,new_versions_not_substituted=True,material_runs_started_before_diagnosis=2,approval_to_change_saved_versions_received=False)
+(out/'suite-stop.json').write_text(json.dumps(stop,ensure_ascii=False,indent=2)+'\n')
+f=p/'finalize_evidence.py'
+s=f.read_text().replace("        assert sorted(map(identity,replays))==sorted(map(identity,baseline))", "        stopped=(r.OUT/'suite-stop.json').exists()\n        assert set(map(identity,replays))<=set(map(identity,baseline)) if stopped else sorted(map(identity,replays))==sorted(map(identity,baseline))")
+s=s.replace('            assert hashes', "            if not hashes:\n                assert stopped and any(x.get('skill_id')==item['skill_id'] and x.get('skill_version_id')==item['skill_version_id'] and x.get('http',0)>=400 for x in inventory)\n                item['matching_launch_rejected']=True")
+s=s.replace('replay_input_hashes_equal_1031=True,',"replay_input_hashes_equal_1031=True, full_suite_complete=not stopped, replayed_input_identities=len(replays), baseline_input_identities=len(baseline),")
+f.write_text(s)
+f=p/'batch_checks.py'
+s=f.read_text().replace("    inventory=json.loads((r.OUT/'inventory.json').read_text())", "    inventory=json.loads((r.OUT/'inventory.json').read_text())\n    if (r.OUT/'suite-stop.json').exists():\n        r.dump('batch-checks-not-run.json',dict(status='not_run',reason='original published child and wrapper superseded',batch_requests=0,cancel_requests=0))\n        print('batch checks not run: original published assets superseded')\n        return")
+f.write_text(s)

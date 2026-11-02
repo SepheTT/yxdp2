@@ -1,0 +1,26 @@
+{
+  "verdict": "READY",
+  "passed": 8,
+  "verdicts": {
+    "input.encounter:authoring": true,
+    "input.list<encounter>:workflow_v2": true,
+    "material.compute.medication_math:material_plan": true,
+    "material.record.basics:material_plan": true,
+    "material.record.diagnoses:material_plan": true,
+    "material.record.medications:material_plan": true,
+    "template.check_one_record:v1:general_record_check": true,
+    "tool.patient_record_read_original:deep_agent": true
+  },
+  "common": {
+    "references": true,
+    "rule_sources": true,
+    "author_sources": true,
+    "isolation": true,
+    "model": true,
+    "bindings": true,
+    "provenance": true,
+    "capacity": true,
+    "fingerprints": true
+  },
+  "report_hash": "3e23ddf6eed8d51f7cdcb99e64b3dbf67ce5bfe009199386122ccf5afabb9471"
+}

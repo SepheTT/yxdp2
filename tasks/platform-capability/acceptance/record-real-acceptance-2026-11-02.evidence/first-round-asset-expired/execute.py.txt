@@ -1,0 +1,25 @@
+"""Run one archived stage with no inherited credentials or automatic config reads."""
+import sys, os, runpy, json
+from pathlib import Path
+
+def guard(event,args):
+    if event=='open' and isinstance(args[0],(str,bytes,os.PathLike)):
+        value=os.fsdecode(args[0]); name=Path(value).name.lower()
+        if name=='.env' or name.startswith('.env.') or '/.ssh/' in value or name in ('id_rsa','id_ed25519','.pgpass','.jwt_secret') or name.endswith(('.pem','.key','.crt','.p12','.pfx')):
+            raise RuntimeError('sensitive file access blocked')
+    if event=='urllib.Request':
+        if not str(args[0]).startswith('http://127.0.0.1:8000/'):
+            raise RuntimeError('nonlocal HTTP request blocked')
+sys.addaudithook(guard)
+stage=sys.argv[1]
+assert stage in ('preflight','suite','checks','batch_checks','check_1244','summarize','finalize_evidence','check_skill_rule_basis','deliver','verify_delivery','diagnose','targeted','targeted_collect','targeted_deliver')
+try:
+    runpy.run_path(str(Path(__file__).parent/(stage+'.py')),run_name='__main__')
+except BaseException as exc:
+    if isinstance(exc,SystemExit) and not exc.code: raise
+    frames=[];tb=exc.__traceback__
+    while tb:
+        frames.append(dict(file=Path(tb.tb_frame.f_code.co_filename).name,line=tb.tb_lineno,function=tb.tb_frame.f_code.co_name));tb=tb.tb_next
+    safe=dict(stage=stage,error_type=type(exc).__name__,frames=frames)
+    print(json.dumps(safe),flush=True)
+    raise SystemExit(1)

@@ -1,0 +1,46 @@
+{
+  "batch_checks.py": {
+    "source_sha256": "57b137e9e577775d17619331f2b1b8310750c781e562d30b1f97a42c13031e82",
+    "source_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-31.evidence/batch_checks.py"
+  },
+  "check_1244.py": {
+    "source_sha256": "8372288b5d13d07639a007b2072914aab92af35ac74e6bb46751822c72f13546",
+    "source_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-31.evidence/check_1244.py"
+  },
+  "checks.py": {
+    "source_sha256": "b6e2772288e56f0454a49efca5df8e3baedfc059466c678fa11455c5ce37e05c",
+    "source_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-31.evidence/checks.py"
+  },
+  "deliver.py": {
+    "source_sha256": "984f609847c8edf050370b0792f89bce869e22a79dd028a1438b8042675dbb95",
+    "source_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-31.evidence/deliver.py"
+  },
+  "finalize_evidence.py": {
+    "source_sha256": "914f6dbba1151b03d9a59112b725b7e62f5fc78cf34d0729f4cf251f3f04f410",
+    "source_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-31.evidence/finalize_evidence.py"
+  },
+  "negatives.py": {
+    "source_sha256": "47c66620d350329a412e2b6e8b2b48e0ae5a506055ea1b01628d77c591e43180",
+    "source_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-31.evidence/negatives.py"
+  },
+  "preflight.py": {
+    "source_sha256": "beac175baba3ce92c6b4aaaa53961918fb2b20f591bfbbfca321bd4b229ec993",
+    "source_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-31.evidence/preflight.py"
+  },
+  "reproof.py": {
+    "source_sha256": "726607ebc185ca40433b6bfb74b07fefecf74546a2376f6951e7451b56718c47",
+    "source_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-31.evidence/reproof.py"
+  },
+  "suite.py": {
+    "source_sha256": "942111e72bc3cb737b6d6ad2eb1adb6e68c3403bfaf2bbe04dcda71887ed39c7",
+    "source_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-31.evidence/suite.py"
+  },
+  "summarize.py": {
+    "source_sha256": "8c1899dac2ae3c0bc7170d66316e8da431025483e8580a86d4325d74cf116bef",
+    "source_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-31.evidence/summarize.py"
+  },
+  "verify_delivery.py": {
+    "source_sha256": "0b4ef7ecb3ce5c11decaba3e95e41026b283946d3bfc238f76e01621a24f61e7",
+    "source_ref": "tasks/platform-capability/acceptance/record-real-acceptance-2026-10-31.evidence/verify_delivery.py"
+  }
+}
