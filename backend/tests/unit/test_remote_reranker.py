@@ -42,6 +42,56 @@ class RemoteRerankerTests(unittest.TestCase):
         })
         self.assertEqual(captured[0].headers["authorization"], "Bearer private-test-key")
 
+    def test_stalled_first_attempt_is_retried_once_within_the_deadline(self) -> None:
+        timeouts, calls, clock = [], [], [100.0]
+
+        def respond(request):
+            calls.append(request)
+            if len(calls) == 1:
+                clock[0] += timeouts[-1]  # A stall uses the whole attempt.
+                raise httpx.ReadTimeout("stalled upstream", request=request)
+            return httpx.Response(200, json={"results": [{"index": 0, "relevance_score": 0.7}]})
+
+        real_client = httpx.Client
+        def client(**kw):
+            timeouts.append(kw["timeout"])
+            return real_client(transport=httpx.MockTransport(respond), **kw)
+        monotonic = patch("app.retrieval.remote_reranker.time.monotonic", side_effect=lambda: clock[0])
+        with monotonic, patch("app.retrieval.remote_reranker.httpx.Client", side_effect=client):
+            self.assertEqual(self.scorer.compute_score([["问题", "甲"]], timeout_seconds=10), [0.7])
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(timeouts[0], 3.0)
+        self.assertEqual(timeouts[1], 7.0)
+        # A short caller deadline is split, never exceeded.
+        timeouts.clear(); calls.clear()
+        monotonic = patch("app.retrieval.remote_reranker.time.monotonic", side_effect=lambda: clock[0])
+        with monotonic, patch("app.retrieval.remote_reranker.httpx.Client", side_effect=client):
+            self.scorer.compute_score([["问题", "甲"]], timeout_seconds=2)
+        self.assertEqual(timeouts[0], 1.0)
+        self.assertEqual(sum(timeouts), 2.0)
+
+    def test_second_stall_and_non_timeout_errors_are_not_retried_again(self) -> None:
+        calls = []
+
+        def stalled(request):
+            calls.append(request)
+            raise httpx.ReadTimeout("stalled upstream", request=request)
+
+        real_client = httpx.Client
+        with patch("app.retrieval.remote_reranker.httpx.Client", side_effect=lambda **kw: real_client(transport=httpx.MockTransport(stalled), **kw)):
+            with self.assertRaises(httpx.TimeoutException):
+                self.scorer.compute_score([["问题", "甲"]], timeout_seconds=4)
+        self.assertEqual(len(calls), 2)
+        calls.clear()
+
+        def refused(request):
+            calls.append(request)
+            return httpx.Response(401, json={})
+        with patch("app.retrieval.remote_reranker.httpx.Client", side_effect=lambda **kw: real_client(transport=httpx.MockTransport(refused), **kw)):
+            with self.assertRaises(httpx.HTTPStatusError):
+                self.scorer.compute_score([["问题", "甲"]], timeout_seconds=4)
+        self.assertEqual(len(calls), 1)
+
     def test_incomplete_duplicate_and_invalid_scores_are_rejected(self) -> None:
         for results in (
             [{"index": 0, "relevance_score": 0.3}],
