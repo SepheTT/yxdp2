@@ -36,7 +36,40 @@ READ_TOOLS = frozenset(('patient_record_overview', 'patient_record_list_records'
 CATALOGUE_INPUT_RATIO = 0.5
 # Free capacity rather than compute: reclaim enough at once to avoid frequent prefix rewrites.
 HISTORY_MIN_SAVINGS_RATIO = 0.20
-ORIGINAL_REREAD_INSTRUCTION = '需要原文措辞时按回执的 source_ref 补读，不可凭记忆写原文；不要无目的重复读同一页。'
+# Findings are durable working memory: retain only a bounded tail of tool data.
+# Reclaim in batches to leave append-only prefix-cache growth between rewrites.
+RECORD_CONTEXT_WINDOW_TRIGGER_RATIO = 0.65
+RECORD_RECENT_TOOL_WINDOW_RATIO = 0.25
+RECORD_FINDING_ARGUMENT_STUB_MIN_TOKENS = 512
+RECORD_CONTEXT_WINDOW_NOTICE = '已移出上下文，要点见发现清单；需要原文措辞时按 source_ref 补读'
+KB_TOOLS = frozenset(('search_skill_kb', 'read_skill_kb_section'))
+BASIS_STUB_FIELDS = ('source_ref', 'document_name', 'page_no', 'section_title', 'heading')
+
+
+def _basis_ref_stubs(content):
+    """Citable guideline ids of an evicted knowledge result, without their text."""
+    try:
+        payload = json.loads(content or '')
+    except (ValueError, TypeError):
+        return []
+    found, seen = [], set()
+    def walk(value):
+        if isinstance(value, dict):
+            ref = value.get('source_ref')
+            if isinstance(ref, str) and ref not in seen:
+                seen.add(ref)
+                found.append({k: value[k] for k in BASIS_STUB_FIELDS
+                              if isinstance(value.get(k), (str, int)) and value.get(k) != ''})
+            for child in value.values():
+                walk(child)
+        elif isinstance(value, list):
+            for child in value:
+                walk(child)
+    walk(payload)
+    return found
+
+
+ORIGINAL_REREAD_INSTRUCTION ='需要原文措辞时按回执的 source_ref 补读，不可凭记忆写原文；不要无目的重复读同一页。'
 FINDING_INSTRUCTION = ('每核实一个条件或线索就调用 record_finding 记录；全部条件都有记录后调用 finish_findings 结束核查，'
     '随后按报告格式提交报告，不为追加佐证反复读取；读过的原文可能被压缩成回执，以发现清单为准。')
 FAST_CALL_TARGET = '已交付默认材料和绑定资料足够时直接提交报告；否则同一轮集中请求必要补读/计算/检索后提交，正常目标不超过三次模型调用。'
@@ -419,6 +452,7 @@ class RecordSkillInput:
             resource_snapshot={k:context[k] for k in ('encounter_id','version_id','parse_run_id')},
             objects=deepcopy(list(self.preparation.enumerated_objects.values()))))
         self.sent_hashes = set()
+        self.sent_tool_hashes = set()
         self.pending = {}
         self.enumeration_pages = {}
         self._supplement_sources = []
@@ -534,6 +568,9 @@ class RecordSkillInput:
             max_tokens=max_tokens, usage=response.get('usage'), empty_output=not raw.strip()))
 
     def compact_history(self, messages, tools, kwargs, force=False):
+        if self.findings_enabled:
+            self._apply_context_window(messages, tools, kwargs, force=force)
+            return
         budget = self.loop_budget
         original_payload = budget.payload(messages, tools, kwargs)
         before = estimate_tokens(original_payload)
@@ -685,6 +722,88 @@ class RecordSkillInput:
                 input_tokens_before=before,
                 input_tokens_after=estimate_tokens(self.loop_budget.payload(messages, tools, kwargs)),
                 evidence_policy='previously_delivered_only; source_receipts; host_originals_unchanged'))
+
+    def _apply_context_window(self, messages, tools, kwargs, force=False):
+        budget = self.loop_budget
+        before = estimate_tokens(budget.payload(messages, tools, kwargs))
+        if not force and before < budget.max_input * RECORD_CONTEXT_WINDOW_TRIGGER_RATIO:
+            return
+        calls = {call.get('id'): call.get('function', {})
+                 for message in messages if message.get('role') == 'assistant'
+                 for call in message.get('tool_calls') or []}
+        results, latest_finding = {}, None
+        for index, message in enumerate(messages):
+            if message.get('role') != 'tool':
+                continue
+            try:
+                payload = json.loads(message.get('content') or '')
+            except (ValueError, TypeError):
+                payload = None
+            if isinstance(payload, dict) and payload.get('tool') == 'record_finding' and payload.get('ok') is True:
+                latest_finding = index
+            function = calls.get(message.get('tool_call_id'), {})
+            digest = hashlib.sha256(encoded(payload).encode()).hexdigest()
+            name = (function.get('name') or message.get('name')
+                    or (payload.get('tool') if isinstance(payload, dict) else None)
+                    or self.pending.get(digest) or 'tool')
+            # Include the call ID: an identical new read has not yet been seen.
+            sent = hashlib.sha256(encoded(message).encode()).hexdigest() in self.sent_tool_hashes
+            results[index] = (name, function, sent)
+
+        window_tokens = int(budget.max_input * RECORD_RECENT_TOOL_WINDOW_RATIO)
+        recent, used = set(), 0
+        for index in reversed(results):
+            if index == latest_finding:
+                continue
+            size = estimate_tokens(messages[index]) - 512
+            if used + size > window_tokens:
+                break
+            recent.add(index)
+            used += size
+
+        evicted = shortened = 0
+        arguments_stub = encoded(dict(notice=RECORD_CONTEXT_WINDOW_NOTICE))
+
+        def evict(index):
+            nonlocal evicted, shortened
+            name, function, sent = results[index]
+            if not sent:
+                return
+            message = messages[index]
+            if index != latest_finding:
+                # Guideline ids are not kept in the findings snapshot; keep them
+                # (no text) so an evicted search can still be cited as basis.
+                basis = _basis_ref_stubs(message.get('content')) if name in KB_TOOLS else []
+                stub = encoded(dict(tool=name, notice=RECORD_CONTEXT_WINDOW_NOTICE,
+                    **({'basis_refs': basis} if basis else {})))
+                if message.get('content') != stub:
+                    message['content'] = stub
+                    evicted += 1
+            # Completed finding arguments duplicate the snapshot. Never rewrite
+            # a pending call, assistant text, IDs, or provider reasoning fields.
+            arguments = function.get('arguments')
+            if (name == 'record_finding' and isinstance(arguments, str)
+                    and estimate_tokens(arguments) - 512 > RECORD_FINDING_ARGUMENT_STUB_MIN_TOKENS):
+                function['arguments'] = arguments_stub
+                shortened += 1
+            self.sent_tool_hashes.add(hashlib.sha256(encoded(message).encode()).hexdigest())
+
+        for index in results:
+            if index not in recent:
+                evict(index)
+        # Fixed instructions and the latest snapshot can leave less room than
+        # the nominal tail. Reclaim its oldest already-seen results first.
+        # Finalize adds its host instruction after this callback (existing 512).
+        target = max(1, budget.max_input - (512 if force else 0))
+        for index in sorted(recent):
+            if estimate_tokens(budget.payload(messages, tools, kwargs)) <= target:
+                break
+            evict(index)
+        if evicted or shortened:
+            self.steps.append(dict(step='record_context_window', evicted_results=evicted,
+                compacted_finding_calls=shortened, recent_tool_window_tokens=window_tokens,
+                input_tokens_before=before,
+                input_tokens_after=estimate_tokens(budget.payload(messages, tools, kwargs))))
 
     def dispatch(self, name, args):
         if self.cancelled():
@@ -1117,6 +1236,8 @@ class RecordSkillInput:
         # Parse exactly the request, including the finalizer's reduced results.
         # No activation from dispatch, retrieval or the trace preview.
         for message in messages:
+            if self.findings_enabled and message.get('role') == 'tool':
+                self.sent_tool_hashes.add(hashlib.sha256(encoded(message).encode()).hexdigest())
             if message.get('role') not in ('user', 'tool'): continue
             try:
                 payload = json.loads(message.get('content') or '')

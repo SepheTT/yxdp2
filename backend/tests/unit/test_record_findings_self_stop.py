@@ -6,7 +6,9 @@ import json
 import unittest
 from unittest.mock import patch
 
-from app.services.material_blocks.skill_input import FINDING_INSTRUCTION, skill_report_prompt
+from app.services.material_blocks.skill_input import (
+    FINDING_INSTRUCTION, RECORD_CONTEXT_WINDOW_NOTICE, skill_report_prompt,
+)
 from app.services.patient_record_output_budget import encoded
 from tests.unit import test_record_skill_input as fixtures
 from tests.unit import test_record_history_compaction as history
@@ -201,7 +203,7 @@ class RecordFindingTests(unittest.TestCase):
         for status in ('not_found', 'out_of_record'):
             self.assertTrue(reader.dispatch('record_finding', dict(label=status, status=status)).payload['ok'])
 
-    def test_compaction_preserves_latest_list_and_registered_original(self):
+    def test_context_window_preserves_recent_latest_list_and_registered_original(self):
         reader, original = self.ready()
         messages = [original]
         for n in range(5):
@@ -210,13 +212,14 @@ class RecordFindingTests(unittest.TestCase):
             messages.append(dict(role='tool', tool_call_id=f'finding{n}', content=encoded(payload)))
         reader.input_sent(messages)
         latest, ranges, source = deepcopy(messages[-1]), deepcopy(reader.delivery.ranges), deepcopy(self.source)
+        recent = deepcopy(messages[1:])
         self.pressure(reader, messages)
         reader.compact_history(messages, [], {})
-        self.assertEqual(json.loads(messages[0]['content'])['compacted'], 'previously_delivered_original')
+        self.assertEqual(json.loads(messages[0]['content']),
+                         dict(tool='patient_record_read_original', notice=RECORD_CONTEXT_WINDOW_NOTICE))
         self.assertEqual(messages[-2], latest)
         self.assertEqual(len(json.loads(latest['content'])['findings']), 5)
-        for message in messages[1:-2]:
-            self.assertEqual(json.loads(message['content']), dict(ok=True, tool='record_finding', notice='见最新发现清单'))
+        self.assertEqual(messages[1:-1], recent)
         reader.input_sent(messages)
         self.assertEqual(reader.delivery.ranges, ranges)
         self.assertEqual(self.source, source)
@@ -537,11 +540,11 @@ class FindingReminderAndSubmitTests(unittest.TestCase):
     def test_finalize_sees_all_saved_findings_after_repeated_compaction(self):
         from app.services.material_blocks.skill_input import RecordSkillInput
         compact = RecordSkillInput.compact_history
-        compactions, readers = [], []
+        readers = []
         rounds, expected = [], []
         for n in range(9):
             ref, quote = f'synthetic-page-{n + 2}', f'第{n + 2}页合成已核实线索'
-            text = (quote + '。') * 100
+            text = (quote + '。') * 600
             self.sources[ref] = dict(self.source, source_ref=ref, page_no=n + 2,
                 unit_id=f'unit-{n + 2}', excerpt=text, start=0, end=len(text), unit_length=len(text),
                 content_hash=fixtures.digest(text))
@@ -550,28 +553,18 @@ class FindingReminderAndSubmitTests(unittest.TestCase):
             rounds.extend([[('patient_record_read_original', dict(page_no=n + 2)) for n in range(start, start + 3)],
                            [('record_finding', f) for f in expected[start:start + 3]]])
         sources = deepcopy(self.sources)
-        def compact_twice(reader, messages, tools, kwargs, force=False):
+        def checked_compact(reader, messages, tools, kwargs, force=False):
             readers[:] = [reader]
-            count = len(reader.findings)
-            latest_sent = any(m.get('role') == 'tool' and
-                hashlib.sha256(encoded(json.loads(m['content'])).encode()).hexdigest() in reader.sent_hashes
-                and len(json.loads(m['content']).get('findings', [])) == count for m in messages)
-            compress = count in (3, 6) and count not in compactions and latest_sent
             ranges, materials = deepcopy(reader.delivery.ranges), deepcopy(reader.materials)
-            before = deepcopy(messages) if compress else None
-            compact(reader, messages, tools, kwargs, force=force or compress)
+            compact(reader, messages, tools, kwargs, force=force)
             self.assertEqual(reader.delivery.ranges, ranges)
             self.assertEqual(reader.materials, materials)
             self.assertEqual(self.sources, sources)
-            if compress:
-                self.assertNotEqual(messages, before)
-                self.assertTrue(any(json.loads(m['content']) ==
-                    dict(ok=True, tool='record_finding', notice='见最新发现清单')
-                    for m in messages if m.get('role') == 'tool'))
-                compactions.append(count)
-        with patch.object(RecordSkillInput, 'compact_history', compact_twice):
+        with patch.object(RecordSkillInput, 'compact_history', checked_compact):
             result, requests, _, state = self.run_rounds(rounds + [[('finish_findings', {})]])
-        self.assertEqual(compactions, [3, 6])
+        windows = [s for s in result['trace']['steps'] if s.get('step') == 'record_context_window']
+        self.assertGreaterEqual(len(windows), 2)
+        self.assertTrue(all(s['input_tokens_after'] < s['input_tokens_before'] for s in windows))
         self.assertEqual(state['closing'], 1)
         final_messages, tools = requests[-1]
         self.assertEqual(tools, [])
@@ -579,13 +572,14 @@ class FindingReminderAndSubmitTests(unittest.TestCase):
         snapshots = [p for p in payloads if p.get('tool') == 'record_finding']
         self.assertEqual(snapshots[-1]['findings'], [dict(f, page_no=n + 2,
             subrange=dict(start=0,end=len(f['quote']))) for n, f in enumerate(expected)])
-        self.assertTrue(all(p == dict(ok=True, tool='record_finding', notice='见最新发现清单')
+        self.assertTrue(any(p == dict(tool='record_finding', notice=RECORD_CONTEXT_WINDOW_NOTICE)
             for p in snapshots[:-1]))
         self.assertEqual(len(readers[0].findings), 9)
         for finding in expected:
             source = sources[finding['source_ref']]
             self.assertEqual(readers[0].delivery.ranges[finding['source_ref']], [(0, source['end'])])
-        self.assertTrue(any(p.get('compacted') == 'previously_delivered_original' for p in payloads))
+        self.assertTrue(any(p == dict(tool='patient_record_read_original', notice=RECORD_CONTEXT_WINDOW_NOTICE)
+            for p in payloads))
 
     def test_six_reads_remind_once_successful_finding_resets_then_six_remind_again(self):
         rounds = [[self.read(n) for n in range(5)], [self.read(5)], [self.read(6)], [self.finding()],

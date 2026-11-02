@@ -16,7 +16,7 @@ from app.services.tool_runtime import patient_record_tool_catalog as catalog
 from app.services.material_blocks.assembly import Preparation, DeliverySet, assemble
 from app.services.material_blocks.registry import BLOCKS
 from app.services.material_blocks.run_budget import RunBudget
-from app.services.material_blocks.skill_input import RecordSkillInput
+from app.services.material_blocks.skill_input import RecordSkillInput, RECORD_CONTEXT_WINDOW_NOTICE
 from app.services.patient_record_output_budget import size, BUDGETS, ENVELOPE_RESERVE
 
 
@@ -228,7 +228,7 @@ class HisSupplementTests(unittest.TestCase):
         delivery.input_sent([dict(role='tool',content=json.dumps(payload))])
         self.assertTrue(delivery.allows('record',0,self.source['end']))
 
-    def test_findings_and_compaction_keep_compact_his_reference(self):
+    def test_findings_and_context_window_keep_his_delivery_reference(self):
         reader = self.make(findings_enabled=True)
         reader.conn = object()
         text = '合成医嘱甲药 1 mg；' * 1000
@@ -244,10 +244,16 @@ class HisSupplementTests(unittest.TestCase):
         self.enterContext(patch('app.services.patient_record_result_contract._record_ref',return_value=(self.source,None)))
         finding = reader.record_finding(dict(label='合成用药',status='supported',source_ref='record',quote='甲药 1 mg'))
         self.assertTrue(finding['ok'],finding)
+        reader.returned('record_finding',finding)
+        messages.append(dict(role='tool',content=json.dumps(finding,ensure_ascii=False)))
+        reader.input_sent(messages)
+        latest = copy.deepcopy(messages[-1])
         before = copy.deepcopy(reader.delivery.ranges)
+        reader.loop_budget.max_input = 10000
         reader.compact_history(messages,[],{},force=True)
         compact = json.loads(messages[0]['content'])
-        self.assertEqual(compact['refs'][0],dict(source_ref='record',unit_id='unit',page_no=None,start=0,end=len(text)))
+        self.assertEqual(compact,dict(tool='patient_record_read_original',notice=RECORD_CONTEXT_WINDOW_NOTICE))
+        self.assertEqual(messages[-1],latest)
         self.assertEqual(reader.delivery.ranges,before)
         self.assertTrue(reader.record_finding(dict(label='合成用药',status='supported',source_ref='record',quote='甲药 1 mg'))['ok'])
 
