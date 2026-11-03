@@ -42,7 +42,7 @@ DOCS = {
 }
 
 
-def run(argv, *, mode="active", docs=DOCS, ingest_error=None):
+def run(argv, *, mode="active", docs=DOCS, ingest_error=None, placeholders=None):
     out = io.StringIO()
     conn = MagicMock()
     conn.execute.return_value.fetchall.return_value = [r for r, _ in docs.values()]
@@ -54,6 +54,7 @@ def run(argv, *, mode="active", docs=DOCS, ingest_error=None):
             patch("app.services.document_ir_repository_service.load_document_ir", side_effect=lambda c, r: by_run[r]), \
             patch("app.services.document_retrieval_projection_service.resolve_table_continuations",
                   side_effect=lambda ir: ir), \
+            patch.object(ops, "placeholder_vectors", side_effect=lambda c, d: (placeholders or {}).get(d, 0)), \
             patch("app.services.document_ingest_request_service.create_ingest_request",
                   side_effect=lambda c, **kw: {"request_id": "req-" + kw["doc_id"]}) as create, \
             patch("app.services.canonical_ingest_service.run_canonical_ingest",
@@ -80,6 +81,28 @@ class RefreshStaleDocumentsTests(unittest.TestCase):
         self.assertNotIn("old-text-pdf", items)
         create.assert_not_called()
         ingest.assert_not_called()
+
+    def test_placeholder_vectors_are_rebuilt_as_a_projection(self):
+        _, items, _, _, _ = run(["--scan"], docs={"current": DOCS["current"]}, placeholders={"current": 64})
+        self.assertEqual((items["current"]["action"], items["current"]["reasons"]),
+                         ("projection", ["placeholder_vectors:64"]))
+
+    def test_placeholder_vector_count_compares_each_point_with_its_hash(self):
+        from app.llm.embedding import _hash_embed
+        from app.retrieval.vector_qdrant import _point_id
+
+        conn = MagicMock()
+        conn.execute.return_value.fetchall.return_value = [
+            {"chunk_id": "c1", "text": "妊娠期禁用"}, {"chunk_id": "c2", "text": "哺乳期慎用"}]
+        points = [{"id": _point_id("c1"), "vector": _hash_embed("妊娠期禁用", dim=4)},
+                  {"id": _point_id("c2"), "vector": [0.5, 0.5, 0.5, 0.5]}]
+        settings = MagicMock(vector_backend="qdrant", qdrant_url="http://q", qdrant_collection="kb",
+                             embedding_api_key="key", llm_api_key="", embedding_dim=4)
+        with patch("app.core.config.get_settings", return_value=settings), \
+                patch("app.retrieval.vector_qdrant._qdrant_request", return_value=(200, {"result": points})):
+            self.assertEqual(ops.placeholder_vectors(conn, "doc"), 1)
+            settings.embedding_api_key = ""
+            self.assertEqual(ops.placeholder_vectors(conn, "doc"), 0)
 
     def test_reparse_without_a_saved_result_is_only_reported(self):
         _, items, _, _, _ = run(["--scan"], docs={"d": (row("d"), saved(dropped=[1], raw=False))})

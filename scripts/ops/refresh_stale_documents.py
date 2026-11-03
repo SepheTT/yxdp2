@@ -14,8 +14,10 @@ admission:
               current rules (ensure request; no OCR call)
   reparse     a web page indexed before readable-text extraction (raw tags and site menus in
               the index); reparse request, parsed on this server, no OCR call
-  projection  the active projection was built with an older structure ruleset, or current rules find
-              continuation tables it lacks (projection_repair request from stored IR; no OCR call)
+  projection  the active projection was built with an older structure ruleset, current rules find
+              continuation tables it lacks, or some of its vectors are hash placeholders written when
+              the embedding service failed during ingest (projection_repair request from stored IR;
+              no OCR call; the redo embeds every chunk again)
   needs_ocr   a re-parse is due but the saved result cannot be replayed; reported only, never
               executed, because redoing it would send the file to MinerU again
 --execute runs replay, reparse and projection actions; previous versions are kept and superseded. Output is one
@@ -61,6 +63,40 @@ ORDER BY d.doc_id
 
 def _sha(value) -> str:
     return str(value or "").removeprefix("sha256:")
+
+
+def placeholder_vectors(conn, doc_id) -> int:
+    """Count the document's indexed chunks whose vector is the hash placeholder, not a real embedding.
+
+    Ingest used to index the placeholder when the embedding service timed out. Without an embedding
+    key every vector is a placeholder on purpose, so nothing is counted then.
+    """
+    from app.core.config import get_settings
+    from app.llm.embedding import _hash_embed
+    from app.retrieval.vector_qdrant import _point_id, _qdrant_request
+
+    settings = get_settings()
+    if (settings.vector_backend != "qdrant" or not settings.qdrant_url
+            or not (settings.embedding_api_key or settings.llm_api_key)):
+        return 0
+    rows = conn.execute(
+        "SELECT chunk_id, coalesce(search_text, chunk_text) AS text FROM retrieval_chunks"
+        " WHERE doc_id = %s AND lifecycle_status = 'active' AND source_scope = 'kb'", (doc_id,)).fetchall()
+    url = f"{settings.qdrant_url.rstrip('/')}/collections/{settings.qdrant_collection}/points"
+    found = 0
+    for start in range(0, len(rows), 256):
+        window = rows[start:start + 256]
+        code, data = _qdrant_request("POST", url, {"ids": [_point_id(str(r["chunk_id"])) for r in window],
+                                                   "with_vector": True, "with_payload": False})
+        if code >= 300:
+            raise RuntimeError(f"Qdrant read failed: status={code}")
+        vectors = {point["id"]: point.get("vector") for point in data.get("result") or []}
+        for r in window:
+            vector = vectors.get(_point_id(str(r["chunk_id"])))
+            placeholder = _hash_embed(str(r["text"] or ""), dim=settings.embedding_dim)
+            if vector and max(abs(x - y) for x, y in zip(vector, placeholder)) < 1e-4:
+                found += 1
+    return found
 
 
 def classify(conn, row: dict) -> dict | None:
@@ -109,6 +145,9 @@ def classify(conn, row: dict) -> dict | None:
         found = sum(1 for t in resolve_table_continuations(document_ir)["tables"] if t.get("_continuation_source_table_id"))
         if found > int(row["continuation_tables"] or 0):
             reasons.append(f"continuations:{row['continuation_tables'] or 0}->{found}")
+    placeholders = placeholder_vectors(conn, row["doc_id"])
+    if placeholders:
+        reasons.append(f"placeholder_vectors:{placeholders}")
     return dict(base, action="projection", reasons=reasons) if reasons else None
 
 
