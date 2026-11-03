@@ -26,7 +26,7 @@ function deployment(){const s=single();if(phase==='single-validated')s.status='v
   allowed_actions:restoreAllowed?['restore_handoff']:phase==='activated'?['download_receipt']:phase==='ready'?['activate']:['validate',...(phase==='installed'||phase==='single-validated'||phase==='publish-failed'?['prepare_batch']:[])],
    items:[s,batch(),{family:'uploaded_knowledge',asset_type:'knowledge',asset_key:'kb:doc',status:'validated',target_refs:{kb_doc_id:'target-doc'},proof_refs:{}}],blockers:[],removals:[],target_environment_key:'test',
   error_code:phase==='publish-failed'?'publish_failed':phase==='batch-failed'?'batch_prepare_failed':null,error_detail:phase==='publish-failed'?'正式发布被拒绝':null};}
-mock('@/lib/api',{
+mock('@/lib/api',{...require('@/lib/api'),
   ApiRequestError:class extends Error {},
   getContentReleaseCandidates:async()=>{if(candidatesFailure)throw new Error('403');if(candidatesEmpty)return {groups:[]};return ({source_environment_key:'source',suggested_target_git_commit:'a'.repeat(40),groups:[{family:'general_skill',label:'普通能力',items:[{family:'general_skill',asset_key:'skill:ppi',label:'PPI通用逐项',detail:'v7',content_hash:'hash',snapshot_digest:'snapshot',selection:{family:'general_skill',skill_id:'source',skill_version_id:'exact',required:true},
     dependencies:[{family:'uploaded_knowledge',asset_key:'kb:doc',label:'所需指南',source_refs:{doc_id:'source-doc'},source_sha256:'doc-hash',content_hash:'hash'},{family:'general_workflow_v2',asset_key:'skill:batch',label:'PPI自动批量',source_refs:{skill_version_id:'source-batch'},content_hash:'batch-hash'}]}]}]});},

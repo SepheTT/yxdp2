@@ -34,9 +34,9 @@ function decision(rules=a):DecisionResult {
 function batch(q: {display?:string;problem?:string}={}) {
   const d=batchDecision ? structuredClone(batchDecision) : decision(b);
   if(!batchDecision){d.conclusion={id:'a',label:'甲级',reasons:[]};d.checks={copy_check:{hit:true,hit_count:2,unknown_count:0}};}
-  const rows=[{item_index:0,label:'住院号 0418',display:'甲级',state:'done',child_run_id:'child',decision:d,reviewed,reasons:batchDecision ? d.conclusion.reasons : [],view:null}, {item_index:1,label:'住院号 0533',display:'待人工判断',state:'manual_required',child_run_id:'manual',decision:{...d,conclusion:{id:'manual',label:'待人工判断',reasons:['查房时间两处记录不一致']}},reviewed:false,reasons:['查房时间两处记录不一致'],view:null},{item_index:2,label:'住院号 0611',display:'未完成',state:'not_checked',child_run_id:null,reviewed:false,reasons:['运行未完成'],view:null}];
-  const picked=rows.filter(r=>(!q.display || r.display===q.display)&&(!q.problem || r.item_index===0));
-  return {run_id:'batch',rows:picked,total:3,filtered:picked.length,offset:0,counts:{甲级:1,待人工判断:1,未完成:1},shape:null,unfinished:false,decision_projection:{total:3,completed:2,manual:1,unfinished:1,conclusions:{a:{label:'甲级',count:1}},checks:{copy_check:{label:'复制雷同',records:1,occurrences:2,unknown_records:0}}}};
+  const rows=[{bucket:'problem',summary:batchDecision?'甲级；原因尚未分类 1 项':'甲级；复制雷同',item_index:0,label:'住院号 0418',display:'甲级',state:'done',child_run_id:'child',decision:d,reviewed,reasons:batchDecision ? d.conclusion.reasons : [],view:null}, {bucket:'manual',summary:'待人工判断',item_index:1,label:'住院号 0533',display:'待人工判断',state:'manual_required',child_run_id:'manual',decision:{...d,conclusion:{id:'manual',label:'待人工判断',reasons:['查房时间两处记录不一致']}},reviewed:false,reasons:['查房时间两处记录不一致'],view:null},{bucket:'not_finished',summary:'没查完：运行未完成',item_index:2,label:'住院号 0611',display:'未完成',state:'not_checked',child_run_id:null,reviewed:false,reasons:['运行未完成'],view:null}];
+  const picked=rows.filter(r=>(!q.display || (r.bucket===q.display||r.display===q.display))&&(!q.problem || r.item_index===0));
+  return {run_id:'batch',rows:picked,total:3,filtered:picked.length,offset:0,counts:{problem:1,manual:1,not_finished:1,clear:0},shape:null,unfinished:false,decision_projection:{total:3,completed:2,manual:1,unfinished:1,conclusions:{a:{label:'甲级',count:1}},checks:{copy_check:{label:'复制雷同',records:1,occurrences:2,unknown_records:0}}}};
 }
 afterEach(()=>{cleanup();calls.length=0;reviewed=false;failReview=false;batchDecision=null;});
 test('certain result, concrete reason, missing-data notice and clickable source panel',()=>{
@@ -69,12 +69,13 @@ test('readonly rule view supports search and chapter filtering',()=>{
 });
 test('batch counts, filters, export and explicit persistent review',async()=>{
   await act(async()=>{render(<DecisionBatchResults runId="batch" canReview/>);});
-  assert.ok(screen.getByText('共 3 份：已完成 2 份，其中 1 份待人工判断；未完成 1 份'));
+  assert.ok(screen.getByText('3 份：问题 1、需核对 1、没查完 1、没问题 0'));
   assert.equal(screen.getAllByText('未核对').length,3);assert.equal(calls.some(c=>c[0]==='review'),false);
-  await act(async()=>fireEvent.click(screen.getByRole('button',{name:'待人工判断 1'})));assert.equal(screen.getAllByText('未核对').length,1);
-  await act(async()=>fireEvent.click(screen.getByRole('button',{name:'导出当前筛选结果'})));assert.deepEqual(calls.find(c=>c[0]==='export')?.[1],{display:'待人工判断',problem:''});
+  await act(async()=>fireEvent.click(screen.getByRole('button',{name:'需核对 1'})));assert.equal(screen.getAllByText('未核对').length,1);
+  await act(async()=>fireEvent.click(screen.getByRole('button',{name:'导出筛选明细'})));assert.deepEqual(calls.find(c=>c[0]==='export')?.[1],{display:'manual',problem:''});
+  await act(async()=>fireEvent.click(screen.getByRole('button',{name:'全部 3'})));
   await act(async()=>fireEvent.click(screen.getByRole('button',{name:'1 份'})));assert.ok(screen.getByRole('button',{name:'住院号 0418'}));
-  await act(async()=>fireEvent.click(screen.getByRole('button',{name:'住院号 0418'})));assert.ok(calls.some(c=>c[0]==='review'&&c[2]==='opened'));assert.equal(reviewed,false);
+  await act(async()=>fireEvent.click(screen.getByRole('button',{name:'住院号 0418'}).closest('tr')!.children[1]));assert.ok(calls.some(c=>c[0]==='review'&&c[2]==='opened'));assert.equal(reviewed,false);
   await act(async()=>fireEvent.click(screen.getByRole('button',{name:'核对完成'})));assert.equal(reviewed,true);assert.ok(screen.getAllByText('已核对').length>=1);
 });
 test('failed review write remains unchecked',async()=>{

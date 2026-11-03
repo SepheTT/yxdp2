@@ -1,11 +1,14 @@
 "use client";
 
+import { RunResultRenderer } from "@/components/skill-run/RunResultRenderer";
+import { previewRunResultDetail } from "@/components/skill-run/runResultDetail";
+import { generalRunKnowledgeSourceOwner } from "@/lib/knowledge-source-preview";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { TableReviewPrepare } from "@/components/skill-run/TableReviewPrepare";
 import { ApiRequestError, cancelSavedVersionPreview, downloadContentAsset, getSavedVersionPreview, runContentGeneralValidation,
-  uploadFiles, validateContentDeploymentAsset, type ContentDeployment, type ContentDeploymentItem } from "@/lib/api";
+  uploadFiles, validateContentDeploymentAsset, type ContentDeployment, type ContentDeploymentItem, type SavedVersionPreviewDetail } from "@/lib/api";
 import type { TableMapping } from "@/components/skill-run/table-review-types";
 
 export function ContentGeneralValidation({ deploymentId, item, disabled, onChange }: {
@@ -25,7 +28,7 @@ export function ContentGeneralValidation({ deploymentId, item, disabled, onChang
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
   const [repeatConfirmed, setRepeatConfirmed] = useState(false);
-  const [review, setReview] = useState<{runId: string; versionId: string; basisHash?: string; output: string} | null>(null);
+  const [review, setReview] = useState<{runId: string; versionId: string; basisHash?: string; detail: SavedVersionPreviewDetail} | null>(null);
   const [resultCorrect, setResultCorrect] = useState(false);
   const payload = item.target_refs.source_payload as { version?: { input_schema?: { fields?: Array<{ key: string; label?: string; type?: string; required?: boolean }> } } } | undefined;
   const fields = payload?.version?.input_schema?.fields || [];
@@ -54,7 +57,7 @@ export function ContentGeneralValidation({ deploymentId, item, disabled, onChang
       const detail = await getSavedVersionPreview(proof);
       if (detail.run_id !== proof || detail.skill_id !== skillId || detail.skill_version_id !== versionId || detail.status !== 'success') throw new Error('试跑结果与当前候选不一致。');
       setReview({runId: proof, versionId, basisHash: detail.skill_version_snapshot?.reference_basis_hash,
-        output: detail.output || JSON.stringify(detail.output_object || {}, null, 2)});
+        detail});
       setResultCorrect(false);
     } catch (caught) {
       if (!activeId && caught instanceof ApiRequestError && caught.status >= 400 && caught.status < 500) {
@@ -100,7 +103,7 @@ export function ContentGeneralValidation({ deploymentId, item, disabled, onChang
       {terminalFailed ? <div className="space-y-2"><label className="flex gap-2 text-sm"><input type="checkbox" checked={repeatConfirmed} onChange={e => setRepeatConfirmed(e.target.checked)} />原运行已结束，我确认用当前材料重新试跑</label>
         <Button variant="outline" disabled={!repeatConfirmed || busy || disabled} onClick={() => void validate(true)}>重新试跑</Button></div> : null}
       {review && review.versionId === versionId && review.runId === runId && <div className="space-y-2">
-        <pre className="max-h-96 overflow-auto whitespace-pre-wrap text-xs">{review.output}</pre>
+        <RunResultRenderer detail={previewRunResultDetail(review.detail)} runPurpose="studio_eval" sourceOwner={generalRunKnowledgeSourceOwner(review.runId)} />
         <label className="flex gap-2 text-sm"><input type="checkbox" checked={resultCorrect} onChange={e => setResultCorrect(e.target.checked)} />我已核对本次试跑结果，结果正确</label>
         <Button disabled={!resultCorrect || busy || disabled} onClick={async () => {
           setBusy(true); setError('');

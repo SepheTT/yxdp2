@@ -1037,6 +1037,8 @@ def get_skill_run_detail(
                                                 editable=role == 'admin' or author.get('user_id') == user_id),
             detail.get('output_object'), completion=for_saved_run({**detail, **author}))
         normalized['result_view'] = with_run_warnings(normalized['result_view'], normalized.get('warnings'), admin=role == 'admin')
+    from app.services.skill_result_view_service import result_view_source
+    normalized['result_view_source'] = result_view_source({**detail, **author}, author_result, conn)
     from app.services.patient_record_run_access import bound_run_version_status
     version_status = bound_run_version_status(conn, run_id)
     if version_status:

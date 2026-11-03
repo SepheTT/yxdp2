@@ -27,7 +27,8 @@ def review_state(child, revision=0):
 
 
 def picked(rows, display=None, problem=None):
-    return [r for r in rows if (display is None or r['display'] == display) and
+    from app.services.skill_result_view_service import BUCKET_LABELS
+    return [r for r in rows if (not display or (r.get('bucket') == display if display in BUCKET_LABELS else r['display'] == display)) and
             (not problem or bool(((r.get('decision') or {}).get('checks') or {}).get(problem, {}).get('hit_count')))]
 
 

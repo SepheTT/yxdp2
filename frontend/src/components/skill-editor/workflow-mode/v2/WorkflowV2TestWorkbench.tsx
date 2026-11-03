@@ -1,6 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { RunResultRenderer } from "@/components/skill-run/RunResultRenderer";
+import { previewRunResultDetail } from "@/components/skill-run/runResultDetail";
+import { generalRunKnowledgeSourceOwner } from "@/lib/knowledge-source-preview";
 import { WorkflowCardRunResults } from '@/components/skill-studio/authoring/workflow-cards/WorkflowCardRunResults';
 import { ArrowLeft, CheckCircle2, ChevronDown, History, Loader2, Play, Sparkles, Square, XCircle } from "lucide-react";
 
@@ -47,7 +50,6 @@ import { RUN_STATUS_TONE, nodeVisual } from "./workflow-v2-node-visuals";
 import {
   applyRunEvents,
   findRunFailure,
-  hasAdoptedSources,
   projectRunStepStatuses,
   readWorkflowV2Trace,
   runPhase,
@@ -881,20 +883,9 @@ export function WorkflowV2TestWorkbench({
           <div className={referenceSamples ? 'grid grid-cols-2 gap-4' : ''}>
           <section className="space-y-2 rounded-lg border border-border-faint p-3" aria-label="最终输出">
             <h4 className="text-sm font-medium">{phase === "failed" ? "测试结果" : "最终输出"}</h4>
-            {phase === "failed" ? (
-              <p className="text-sm text-muted-foreground">
-                没有生成最终结果{failure ? `：${failure.label} 出现问题，后续步骤尚未执行` : ""}。
-              </p>
-            ) : detail?.output ? (
-              <p className="whitespace-pre-wrap text-sm text-foreground">{detail.output}</p>
-            ) : (
-              <p className="text-sm text-muted-foreground">还没有生成最终结果。</p>
-            )}
-            {/* Renders nothing at all unless the answer actually adopted a
-                validated source, so an empty citation card is impossible. */}
-            {hasAdoptedSources(detail?.knowledge_grounding) ? (
-              <AnswerSources grounding={detail?.knowledge_grounding ?? null} />
-            ) : null}
+            {detail ? <RunResultRenderer detail={{...previewRunResultDetail(detail), workflow_trace: null}} runPurpose="studio_eval" sourceOwner={generalRunKnowledgeSourceOwner(detail.run_id)} />
+              : <p className="text-sm text-muted-foreground">还没有生成最终结果。</p>}
+
           </section>
           {referenceSamples}
           </div>

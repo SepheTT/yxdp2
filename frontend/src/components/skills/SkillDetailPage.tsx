@@ -1,4 +1,5 @@
 "use client";
+import { previewRunResultDetail } from "@/components/skill-run/runResultDetail";
 
 import { DecisionRulesView } from "@/components/decision-rules/DecisionRulesView";
 import type { DecisionRules } from "@/components/decision-rules/types";
@@ -279,7 +280,7 @@ export function SkillDetailPage({ readOnly = false }: { readOnly?: boolean } = {
                 <Button variant="outline" size="sm" disabled={trialLoading} onClick={() => void openWorkflowTrial(item.run_id)}>查看这次试跑</Button>
               </div>)}
               {trialLoading && <p role="status">正在读取试跑记录…</p>}
-              {trialError ? <p role="alert">{trialError}</p> : trial ? <><p className="mb-3 text-sm">发布前试跑 · {statusLabels[trial.status] || "状态未知"}</p><RunResultRenderer runPurpose="studio_eval" detail={{ run_id: trial.run_id, runner_scope: "general", status: trial.status, events: [], skill_version_snapshot: trial.skill_version_snapshot, workflow_trace: trial.workflow_trace, error: trial.error_text ? savedVersionPreviewErrorMessage(trial.error_text).replace(/结果契约/g, "输出要求").replace(/Deep Agent/g, "能力") : null, warnings: trial.warnings, knowledge_grounding: trial.knowledge_grounding, analysis_result: { output: trial.output, output_object: trial.output_object, artifacts: trial.artifacts } }} sourceOwner={generalRunKnowledgeSourceOwner(trial.run_id)} /></> : trialLoading || (isWorkflow && workflowTrials.length > 0) ? null : <EmptyState title="暂无可查看的发布前试跑" description={isWorkflow ? "这里只显示当前精确版本且你有权查看的持久试跑记录。" : "只显示本人表单关联且与当前版本一致的试跑。"} />}</Card></TabsContent>
+              {trialError ? <p role="alert">{trialError}</p> : trial ? <><p className="mb-3 text-sm">发布前试跑 · {statusLabels[trial.status] || "状态未知"}</p><RunResultRenderer runPurpose="studio_eval" detail={{...previewRunResultDetail(trial), error: trial.error_text ? savedVersionPreviewErrorMessage(trial.error_text).replace(/结果契约/g, "输出要求").replace(/Deep Agent/g, "能力") : null}} sourceOwner={generalRunKnowledgeSourceOwner(trial.run_id)} /></> : trialLoading || (isWorkflow && workflowTrials.length > 0) ? null : <EmptyState title="暂无可查看的发布前试跑" description={isWorkflow ? "这里只显示当前精确版本且你有权查看的持久试跑记录。" : "只显示本人表单关联且与当前版本一致的试跑。"} />}</Card></TabsContent>
           </Tabs></TabsContent>
         </Tabs>}
       </>}

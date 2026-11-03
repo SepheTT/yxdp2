@@ -24,29 +24,29 @@ test('pending/running poll to done; both downloads refer to the saved snapshot',
   state = { status: 'pending', can_generate: true };
   render(<BatchReportCard runId="r" onDownloadDetails={async () => { details++; }} />);
   await screen.findByText('生成中，完成后可下载。');
-  assert.equal((screen.getByRole('button', { name: '重新生成' }) as HTMLButtonElement).disabled, true);
+  assert.equal((screen.getByRole('button', { name: '重新生成汇总报告' }) as HTMLButtonElement).disabled, true);
   state = { status: 'done', can_generate: true, row_count: 2, docx_path: 'exports/batch-a.docx', xlsx_path: 'exports/batch-b.xlsx' };
   await React.act(async () => { tick?.(); });
-  await screen.findByRole('button', { name: '下载 Word 报告' });
-  fireEvent.click(screen.getByRole('button', { name: '下载 Word 报告' }));
+  await screen.findByRole('button', { name: '下载汇总 Word' });
+  fireEvent.click(screen.getByRole('button', { name: '下载汇总 Word' }));
   await waitFor(() => assert.equal(downloads.length, 1));
-  fireEvent.click(screen.getByRole('button', { name: '下载明细总表 Excel' }));
+  fireEvent.click(screen.getByRole('button', { name: '导出全部明细 Excel' }));
   await waitFor(() => assert.equal(downloads.length, 2));
   assert.deepEqual(downloads.map(d => d[1]), ['exports/batch-a.docx', 'exports/batch-b.xlsx']); assert.equal(details, 0);
 });
 test('failed says why, and repeated clicks while pending do not regenerate', async () => {
   state = { status: 'failed', reason: '生成中断', can_generate: true };
   render(<BatchReportCard runId="r" />); await screen.findByText('生成中断');
-  fireEvent.click(screen.getByRole('button', { name: '重新生成' }));
+  fireEvent.click(screen.getByRole('button', { name: '重新生成汇总报告' }));
   await screen.findByText('生成中，完成后可下载。');
-  fireEvent.click(screen.getByRole('button', { name: '重新生成' }));
+  fireEvent.click(screen.getByRole('button', { name: '重新生成汇总报告' }));
   assert.equal(requested, 1);
 });
 test('read-only and old versions have no generation button; live detail fallback remains available', async () => {
   state = { status: 'not_supported', can_generate: false };
   render(<BatchReportCard runId="r" onDownloadDetails={async () => { details++; }} />);
   await screen.findByText('此版本不支持汇总报告');
-  assert.equal(screen.queryByRole('button', { name: '重新生成' }), null);
-  fireEvent.click(screen.getByRole('button', { name: '下载明细总表 Excel' }));
+  assert.equal(screen.queryByRole('button', { name: '重新生成汇总报告' }), null);
+  fireEvent.click(screen.getByRole('button', { name: '导出全部明细 Excel' }));
   await waitFor(() => assert.equal(details, 1));
 });

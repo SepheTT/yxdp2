@@ -31,9 +31,9 @@ let denied = false;
 const displays: Record<string, string> = { not_applicable: "未见问题", not_completed: "没查成" };
 function resultView() {
   const rows = summary.items.map((item) => ({ item_index: item.item_index, label: item.record_label, child_run_id: null,
-    state: "legacy", display: displays[item.status], view: null }));
-  const counts: Record<string, number> = {};
-  for (const row of rows) counts[row.display] = (counts[row.display] || 0) + 1;
+    state: item.status === "not_completed" ? "not_checked" : "legacy", bucket: item.status === "not_completed" ? "not_finished" : "clear", display: displays[item.status], view: null }));
+  const counts: Record<string, number> = {problem:0,manual:0,not_finished:0,clear:0};
+  for (const row of rows) counts[row.bucket]++;
   return { schema: "result_view/v1", source: "batch", run_id: "batch", total: rows.length, counts, filtered: rows.length,
     offset: 0, rows, shape: null, unfinished: false };
 }
@@ -47,7 +47,7 @@ const { render, cleanup, waitFor, fireEvent, screen, within } = require("@testin
 void (async () => {
   const view = render(<BatchCheckSummary runId="batch" />);
   await waitFor(() => assert.ok(view.getByRole("region", { name: "汇总报告" })));
-  assert.equal(view.getAllByRole("button", { name: "下载明细总表 Excel" }).length, 1);
+  assert.equal(view.getAllByRole("button", { name: "导出全部明细 Excel" }).length, 1);
   const rows = () => view.container.querySelectorAll("tbody tr").length;
   // Each record's full report opens in the side sheet; the sheet closes before the next one opens.
   async function openRecord(label: string) {
@@ -60,35 +60,20 @@ void (async () => {
   }
   await waitFor(() => assert.equal(rows(), 2));
   const text = view.container.textContent ?? "";
-  assert.match(text, /已保存 2 \/ 2/);
-  assert.ok(view.getByRole("button", { name: "未见问题 1" }));
-  assert.ok(view.getByRole("button", { name: "没查成 1" }));
-  assert.match(text, /只重跑执行失败或未运行的，已保存的报告保留。/);
+  assert.match(text, /2 份：问题 0、需核对 0、没查完 1、没问题 1/);
+  assert.ok(view.getByRole("button", { name: "没问题 1" }));
+  assert.ok(view.getByRole("button", { name: "没查完 1" }));
+
   const unchecked = await openRecord("1223249");
   assert.match(unchecked.textContent ?? "", /需人工确认药物类别：3/);
-  assert.match(unchecked.textContent ?? "", /未完成检查/);
+
   assert.match(unchecked.textContent ?? "", /未检查：16/);
   assert.equal(unchecked.querySelector("details"), null);
   await closeRecord();
-  const article = await openRecord("1217263");
-  assert.match(article.textContent ?? "", /检查已完成/);
-  assert.match(article.textContent ?? "", /未检查：0/);
-  assert.equal(article.querySelector("a")?.getAttribute("href"), "/skill-runs/na");
-  const notes = article.querySelector("details")!;
-  assert.equal(notes.open, false);
-  assert.equal(notes.querySelector("summary")?.textContent, "说明（2 条）");
-  assert.equal(notes.querySelectorAll("li").length, 2);
-  fireEvent.click(notes.querySelector("summary"));
-  assert.equal(notes.open, true);
-  assert.match(notes.textContent ?? "", /未见目标用药\n请药师核对/);
-  assert.match(notes.textContent ?? "", /引用的病历内容未核实到原文/);
-  assert.doesNotMatch(notes.textContent ?? "", /问题 1/);
-  assert.match(article.textContent ?? "", /问题提示：0/);
-  await closeRecord();
-  summary.items[0].summary_notes = [];
-  fireEvent.click(view.getByRole("button", { name: "刷新结果" }));
-  await waitFor(() => assert.equal(rows(), 2));
-  assert.equal((await openRecord("1217263")).querySelector("details"), null);
+  fireEvent.click(view.getByText('1217263'));
+  const legacy = await screen.findByRole('dialog');
+  assert.match(legacy.textContent ?? '', /这是旧版本的结果，已不再显示/);
+  assert.equal((within(legacy).getByRole('button', {name:'下载原始结果'}) as HTMLButtonElement).disabled, true);
   await closeRecord();
   denied = true;
   fireEvent.click(view.getByRole("button", { name: "刷新结果" }));

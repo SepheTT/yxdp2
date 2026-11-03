@@ -43,7 +43,7 @@ test('PDF original has a yellow unit box using the frozen parse and existing coo
   assert.equal(box.style.left, '10%'); assert.equal(box.style.top, '20%');
   assert.equal(box.style.width, '30%'); assert.equal(box.style.height, '30%');
   assert.deepEqual(reads, [['image', 'v1', 2], ['page', 'v1', 2, 'frozen-parse']]);
-  assert.equal(screen.getByRole('link', {name: '放大原页（新窗口）'}).target, '_blank');
+  assert.equal(screen.getByRole('link', {name: '放大整页（新窗口）'}).target, '_blank');
   assert.equal(screen.getByText('目标片段').tagName, 'MARK');
 });
 
@@ -115,4 +115,14 @@ test('supplements, local rules and decision catalog excerpts stay readable and h
   cleanup();
   panel({source_kind: 'run_input', excerpt: '规则包完整出处目录中的原文'});
   assert.equal(screen.getByText('规则包完整出处目录中的原文').tagName, 'MARK');
+});
+
+test("zoom region covers the cited boxes, is at least 30% wide and stays on the page", () => {
+  const { zoomRegion } = require("./SourcePanel");
+  assert.equal(zoomRegion([]), null);
+  const r = zoomRegion([[10, 20, 5, 2], [12, 24, 6, 2]]);
+  assert.ok(r.x <= 10 && r.x + r.w >= 18 && r.y <= 20 && r.y + r.h >= 26);
+  assert.ok(r.w >= 30 - 1e-9);
+  const edge = zoomRegion([[95, 97, 5, 3]]);
+  assert.ok(edge.x >= 0 && edge.x + edge.w <= 100 + 1e-9 && edge.y + edge.h <= 100 + 1e-9);
 });

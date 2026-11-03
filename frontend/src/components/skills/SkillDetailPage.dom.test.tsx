@@ -28,6 +28,7 @@ let runDelay: ((query: any) => Promise<any>) | null = null;
 let noFiles = false;
 let fileMetadata = false;
 let trialFailure = false;
+let trialView: any = null;
 let previewDelay: (() => Promise<any>) | null = null;
 let trialVersion = "v1";
 let failure: Error | null = null;
@@ -39,7 +40,7 @@ mock("next/link", { __esModule: true, default: React.forwardRef(({ href, childre
 mock("next/navigation", { useParams: () => ({ skillId: "s" }), useSearchParams: () => params, useRouter: () => router });
 mock("@/lib/auth-context", { useAuth: () => ({ user: { role, user_id: role === "admin" ? "admin" : "owner", access_profile: "standard" } }) });
 mock("@/components/layout/header", { Header: ({ breadcrumbs }: any) => <header>{breadcrumbs.map((b: any) => b.href ? <a key={b.label} href={b.href}>{b.label}</a> : <span key={b.label}>{b.label}</span>)}</header> });
-mock("@/components/skill-run/RunResultRenderer", { RunResultRenderer: ({ detail, sourceOwner }: any) => <div data-source={sourceOwner.runId}>{detail.analysis_result.output}<span>{detail.error}</span></div> });
+mock("@/components/skill-run/RunResultRenderer", { RunResultRenderer: ({ detail, sourceOwner }: any) => <div data-source={sourceOwner.runId}>{detail.analysis_result.output}{detail.result_view && <p>统一作者结果：{detail.result_view.fields[0].value}</p>}<span>{detail.error}</span></div> });
 const original = require("@/lib/api");
 const resource = (id: string) => ({ skill_id: "s", version: { skill_version_id: id }, groups: [{ kind: "package_file", items: noFiles ? [] : [
   { resource_id: id + "-md", path: "SKILL.md", size_bytes: 20, content: role === "admin" ? "原文-" + id : null },
@@ -67,7 +68,7 @@ mock("@/lib/api", { ...original,
   downloadSkillVersionBundle: async (...args: any[]) => { calls.push(["download", ...args]); },
   diffSkillVersionSnapshots: async (...args: any[]) => { calls.push(["compare", ...args]); return { added_files: ["README.md"], removed_files: [], changed_files: [] }; },
   getAuthoringForm: async () => ({ generation: { apply_result: { skill_id: "s", version_id: trialVersion }, preview_run_id: "preview" } }),
-  getSavedVersionPreview: async (id: string) => { calls.push(["preview", id]); if (previewDelay) return previewDelay(); if (trialFailure) throw new Error("403"); return { run_id: "preview", skill_id: "s", skill_version_id: trialVersion, status: "failed", error_text: "缺少输入", run_purpose: "studio_eval", output: "试跑原结果", artifacts: [], warnings: [] }; },
+  getSavedVersionPreview: async (id: string) => { calls.push(["preview", id]); if (previewDelay) return previewDelay(); if (trialFailure) throw new Error("403"); return { result_view: trialView, result_view_source: trialView ? "author" : null, run_id: "preview", skill_id: "s", skill_version_id: trialVersion, status: "failed", error_text: "缺少输入", run_purpose: "studio_eval", output: "试跑原结果", artifacts: [], warnings: [] }; },
   rollbackSkillVersion: async (...args: any[]) => { calls.push(['rollback', ...args]); if (failure) throw failure; versions = versions.map(v => ({...v,is_published:v.skill_version_id===args[1]})); },
   updateDefaultAgentAutoSelect: async (...args: any[]) => { calls.push(['auto',...args]); versions = versions.map(v=>v.skill_version_id===args[1]?{...v,default_agent_auto_select_enabled:args[2]}:v); },
   listSkills: async () => [detail],
@@ -80,7 +81,7 @@ const Studio = require("@/app/(admin)/skill-studio/page").default;
 function reset() {
   batchRetryFailure = false;
   editorOverride = null;
-  params = new URLSearchParams(); role = "admin"; enabled = true; calls = []; redirects = []; resourceDelay = null; runDelay = null; noFiles = false; fileMetadata = false; trialFailure = false; previewDelay = null; trialVersion = "v1"; failure = null;
+  params = new URLSearchParams(); role = "admin"; enabled = true; calls = []; redirects = []; resourceDelay = null; runDelay = null; noFiles = false; fileMetadata = false; trialFailure = false; trialView = null; previewDelay = null; trialVersion = "v1"; failure = null;
   detail = { skill_id: "s", skill_name: "能力名称", skill_category: "prompt", owner_user_id: "owner", domain_engine: "general", execution_profile: "general_flexible", runnable_version_id: "v1" };
   versions = ["v1", "v2"].map(id => ({ skill_version_id: id, skill_id: "s", version_label: id, is_published: id === "v1", snapshot_digest: id, created_at: "2026-10-09", authoring_meta: { form_source: { form_draft_id: "draft" } } }));
   window.history.replaceState({}, "", "/skills/s");
@@ -500,4 +501,9 @@ test("rule-only tab uses exact selected version and shows historical published d
 
 test("ordinary skills have no scoring-rules tab", async () => {
   reset(); await mount(); assert.equal(screen.queryByRole('tab',{name:'评分规则'}),null);
+});
+
+test('trial entry forwards the persisted author result to the unified renderer', async()=>{
+ reset();trialView={fields:[{value:'技能详情作者视图'}]};await mount();await tab('运行记录');await tab('发布前试跑');
+ await screen.findByText('统一作者结果：技能详情作者视图');
 });

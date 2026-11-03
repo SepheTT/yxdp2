@@ -1,5 +1,6 @@
 "use client";
 
+import { LegacyRunResult } from "./LegacyRunResult";
 import {serviceInterrupted,interruptionMessage} from "@/lib/run-interruption";
 import { DecisionResultView } from "@/components/decision-rules/DecisionResultView";
 import type { DecisionResult } from "@/components/decision-rules/types";
@@ -100,6 +101,10 @@ export function RunResultRenderer({ detail, sourceOwner, runPurpose, markdownOut
 
   if ((analysis.batch_check_summary as Record<string, unknown> | undefined)?.kind === 'encounter_batch_summary_v1') {
     return <BatchCheckSummary runId={detail.run_id} runStatus={detail.status} embedded={headerExports} onReady={onBatchReadyChange} onOverviewChange={onBatchOverviewChange} />;
+  }
+
+  if (detail.result_view_source === 'legacy' && detail.status === 'success' && !authorView && !decision) {
+    return <LegacyRunResult runId={detail.run_id} output={output} outputObject={analysis.output_object} />;
   }
 
   return (

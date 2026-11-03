@@ -12,14 +12,19 @@ for (const [key, value] of Object.entries({ window: dom.window, self: dom.window
   cancelAnimationFrame: (id: number) => dom.window.clearTimeout(id), getComputedStyle: dom.window.getComputedStyle.bind(dom.window),
   IS_REACT_ACT_ENVIRONMENT: true, React })) Object.defineProperty(globalThis, key, { value, configurable: true, writable: true });
 const calls: { display: string | null; finish: () => void }[] = [];
+let responseOverride: any = null;
+const exportsCalled: any[] = [];
 const realApi = require("@/lib/api");
 const resolved = require.resolve("@/lib/api");
 require.cache[resolved] = { id: resolved, filename: resolved, loaded: true, exports: { ...realApi,
+  downloadResultView: async (_id: string, query: any) => { exportsCalled.push(query); return new Blob(['xlsx']); },
   getResultViewItems: (_runId: string, { display }: { display: string | null }) => new Promise(resolve => {
-    calls.push({ display, finish: () => resolve(view(display)) });
+    calls.push({ display, finish: () => resolve(responseOverride ? {...responseOverride, rows: responseOverride.rows.filter((r:any) => !display || r.bucket === display), filtered: display ? responseOverride.counts[display] : responseOverride.total} : view(display)) });
   }),
 } } as never;
-const { render, cleanup, screen, act } = require("@testing-library/react");
+const exportPath = require.resolve('@/lib/artifact-export');
+require.cache[exportPath] = { id: exportPath, filename: exportPath, loaded: true, exports: {downloadBlob: () => undefined} } as never;
+const { render, cleanup, screen, act, fireEvent } = require("@testing-library/react");
 const { BatchResultTable } = require("@/components/result-view/BatchResultTable");
 
 function view(display: string | null): any {
@@ -27,7 +32,7 @@ function view(display: string | null): any {
     filtered: 1, offset: 0, rows: [{ item_index: 0, label: display ? "筛选后" : "第 1 行", state: "running", display: "运行中", view: null }],
     shape: null, unfinished: true };
 }
-afterEach(() => { cleanup(); calls.length = 0; });
+afterEach(() => { cleanup(); calls.length = 0; responseOverride = null; exportsCalled.length = 0; });
 
 test("polls during a slow read wait for it instead of discarding it", async () => {
   const table = (refreshKey: number) => <BatchResultTable runId="run-1" refreshKey={refreshKey} legacyDetail={() => null} />;
@@ -38,4 +43,22 @@ test("polls during a slow read wait for it instead of discarding it", async () =
   assert.ok(screen.getByText("第 1 行"));
   rerender(table(4));
   assert.equal(calls.length, 2);
+});
+
+
+test('four fixed buckets show server summaries and export the selected bucket', async()=>{
+  responseOverride = {schema:'result_view/v1',source:'batch',run_id:'b',total:4,
+    counts:{problem:1,manual:1,not_finished:1,clear:1},offset:0,unfinished:false,shape:{kind:'row',fields:[{key:'misleading',label:'风险猜测'}]},
+    rows:['problem','manual','not_finished','clear'].map((bucket,i)=>({item_index:i,label:`对象${i}`,bucket,state:'done',display:'已保存',
+      summary:`服务端摘要${i}`,view:{fields:[{key:'misleading',value:'前端不应选取的字段'}],sections:[]},child_run_id:null}))};
+  render(<BatchResultTable runId="b" legacyDetail={()=>null}/>);await act(async()=>calls.at(-1)!.finish());
+  assert.ok(screen.getByText('4 份：问题 1、需核对 1、没查完 1、没问题 1'));
+  assert.equal(screen.queryByText('前端不应选取的字段'),null);
+  for(const [bucket,label,i] of [['problem','问题',0],['manual','需核对',1],['not_finished','没查完',2],['clear','没问题',3]] as const){
+    fireEvent.click(screen.getByRole('button',{name:`${label} 1`}));await act(async()=>calls.at(-1)!.finish());
+    assert.equal(calls.at(-1)!.display,bucket);assert.equal(document.querySelectorAll('tbody tr').length,1);
+    assert.ok(screen.getByText(`服务端摘要${i}`));
+    await act(async()=>fireEvent.click(screen.getByRole('button',{name:'导出筛选明细'})));
+    assert.deepEqual(exportsCalled.at(-1),{display:bucket});
+  }
 });

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
+import { previewRunResultDetail } from "@/components/skill-run/runResultDetail";
 import { RunResultRenderer } from '@/components/skill-run/RunResultRenderer';
 import { generalRunKnowledgeSourceOwner } from '@/lib/knowledge-source-preview';
 import { approveEncounterTrial, getEncounterTrialReadiness, getPublishGateReadinessFromError, getSavedVersionPreview,
@@ -46,13 +47,7 @@ export function EncounterTrialReview({ skillId, versionId, runId, revision, disa
   }
   return <section aria-label="试跑核对" className="space-y-3 rounded-md border p-3">
     <h3 className="font-medium">试跑核对</h3>
-    {result && <RunResultRenderer markdownOutput sourceOwner={generalRunKnowledgeSourceOwner(result.run_id)} detail={{
-      run_id: result.run_id, runner_scope: 'general', status: result.status, events: [],
-      warnings: result.warnings, knowledge_grounding: result.knowledge_grounding,
-      analysis_result: { output: result.output, output_object: result.output_object, artifacts: result.artifacts,
-        ...((result.output_object as {encounter_ref?: unknown; facts?: unknown})?.encounter_ref
-          && Array.isArray((result.output_object as {facts?: unknown}).facts) ? {patient_record_report: {}} : {}) },
-    }} />}
+    {result && <RunResultRenderer markdownOutput sourceOwner={generalRunKnowledgeSourceOwner(result.run_id)} detail={previewRunResultDetail(result)} />}
     {error && <p role="alert">{error}</p>}
     {!state ? <p role="status">正在读取核对状态…</p> : <>
       <p role="status">{state.approved ? '管理员已核对批准，可以发布。' : !state.trial_valid ? state.message_zh

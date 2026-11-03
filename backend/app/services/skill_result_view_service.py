@@ -173,6 +173,38 @@ def author_view(author_result, edits=(), *, editable=False) -> dict:
                 stale_edits=view['stale_edits'], editable=editable, organized=view.get('organized') is not False))
 
 
+def result_view_source(run, author_result=None, conn=None):
+    """Persisted result identity, shared by detail and result-view reads; absence is not legacy.
+
+    An unshaped result is history only once its skill has a published shaped version: a skill still
+    published without a shape keeps showing its own results until it is migrated."""
+    author = author_result if author_result is not None else loads_json(run.get('author_result_json'), {})
+    if isinstance(author, dict) and author.get('shape'):
+        return 'author'
+    if run.get('status') != 'success':
+        return None
+    inputs = run.get('inputs') or loads_json(run.get('inputs_json'), {}) or {}
+    if '_batch_check' in inputs or '_table_review' in inputs:
+        return None
+    report = run.get('output_object') or loads_json(run.get('output_object_json'), {}) or {}
+    if isinstance(report, dict) and isinstance(report.get('decision'), dict):
+        return None
+    snapshot = run.get('skill_version_snapshot') or loads_json(run.get('skill_version_snapshot_json'), {}) or {}
+    # A declared rule package is still a rule result when its calculation failed to produce a decision.
+    for key in ('output_schema', 'skill_config'):
+        value = loads_json(snapshot.get(key) or snapshot.get(key + '_json'), {}) or {}
+        if value.get('decision_rules') is not None:
+            return None
+    # A workflow's own result is its steps and output, never an author shape.
+    if snapshot.get('workflow_definition') or snapshot.get('workflow_cards_display_snapshot') or run.get('workflow_trace_json') or run.get('workflow_trace'):
+        return None
+    if conn is None or not run.get('skill_id'):
+        return None
+    migrated = fetch_one(conn, '''SELECT 1 FROM skill_versions WHERE skill_id=%s AND is_published=1
+        AND output_schema_json::jsonb ? 'author_shape' LIMIT 1''', (run['skill_id'],))
+    return 'legacy' if migrated else None
+
+
 def run_view(conn, run_id, *, user_id, role) -> dict:
     """Read access is the run's own; edit rights are the runner's or an admin's."""
     from app.services.object_access_policy import check_object_read_access
@@ -183,7 +215,7 @@ def run_view(conn, run_id, *, user_id, role) -> dict:
     if error:
         raise ResultViewError('access_denied', 403)
     run = fetch_one(conn, '''SELECT run_id, skill_id, skill_version_id, user_id, status, created_at, ended_at,
-        author_result_json,output_object_json,trace_json,agent_trace_json,options_json,skill_version_snapshot_json,warnings_json FROM general_runs WHERE run_id=%s''', (run_id,))
+        author_result_json,output_object_json,inputs_json,trace_json,agent_trace_json,options_json,skill_version_snapshot_json,warnings_json FROM general_runs WHERE run_id=%s''', (run_id,))
     if not run:
         raise ResultViewError('result_not_found', 404)
     header = dict(run_id=run['run_id'], skill_id=run['skill_id'], skill_version_id=run['skill_version_id'],
@@ -200,7 +232,7 @@ def run_view(conn, run_id, *, user_id, role) -> dict:
     decision = output_object.get('decision') if isinstance(output_object, dict) else None
     from app.services.decision_result_presentation import review_fingerprint
     revision = max((int(e['revision']) for e in run_edits(conn, run_id)), default=0) if decision else 0
-    return dict(schema=VIEW_SCHEMA, source='legacy', header=header, state=None, editable=False,
+    return dict(schema=VIEW_SCHEMA, source=result_view_source(run, conn=conn), header=header, state=None, editable=False,
         **({'decision': decision, 'review_hash': review_fingerprint(run, revision)} if decision else {}))
 
 
@@ -298,7 +330,8 @@ def _row(item, child, edits, *, label, readable=True, parent_status=None) -> dic
 
 
 def _raw_row(item, child, edits, *, label, readable=True) -> dict:
-    row = dict(item_index=item['item_index'], label=label, child_run_id=item.get('child_id'))
+    row = dict(item_index=item['item_index'], label=label, child_run_id=item.get('child_id'),
+               execution_status=(child or {}).get('status') or item.get('status'))
     row.update({key: (child or {}).get(key) if readable else None for key in ('started_at', 'ended_at', 'duration_ms')})
     author_result = loads_json((child or {}).get('author_result_json'), None) if readable else None
     if isinstance(author_result, dict) and author_result.get('shape'):
@@ -315,7 +348,7 @@ def _raw_row(item, child, edits, *, label, readable=True) -> dict:
     if status == 'success':
         display, summary = _legacy_summary(item, child)
         return dict(row, state='legacy', display=display or '完成', summary=summary, view=None)
-    return dict(row, state='not_checked', display=NOT_CHECKED, reasons=[item.get('safe_reason') or '这一份没有完成'], view=None)
+    return dict(row, state='not_checked', display=NOT_CHECKED, reasons=[item.get('safe_reason') or (child or {}).get('error_text') or '这一份没有完成'], view=None)
 
 
 # Where a batch wrapper freezes the one skill version its objects run on.
@@ -365,7 +398,7 @@ def batch_rows(conn, parent_run_id, *, user_id, role) -> tuple[list[dict], dict 
         WHERE parent_run_id=%s AND profile = ANY(%s) ORDER BY item_index''',
         (parent_run_id, list(BATCH_PROFILES)))
     ids = [i['child_id'] for i in items if i['child_id']]
-    children = {r['run_id']: r for r in fetch_all(conn, '''SELECT run_id, parent_run_id, status, author_result_json, warnings_json, skill_version_id, skill_version_snapshot_json, output_object_json, output, trace_json, options_json, started_at, ended_at, duration_ms,
+    children = {r['run_id']: r for r in fetch_all(conn, '''SELECT run_id, parent_run_id, status, author_result_json, warnings_json, skill_version_id, skill_version_snapshot_json, output_object_json, output, trace_json, options_json, error_text, started_at, ended_at, duration_ms,
         options_json::json->'_table_object_binding'->>'item_key' AS bound_item_key,
         options_json::json->'_table_object_binding'->>'parent_run_id' AS bound_parent_run_id,
         CASE WHEN author_result_json IS NULL AND output_object_json IS NOT NULL THEN
@@ -416,15 +449,85 @@ def batch_rows(conn, parent_run_id, *, user_id, role) -> tuple[list[dict], dict 
             row['decision_batch'] = True
             if not row.get('decision'):
                 row.update(display='未完成', state='not_checked', reviewed=False)
-        rows.append(row)
+        rows.append(project_batch_row(row))
     return rows, shape
+
+
+BUCKET_LABELS = dict(problem='问题', manual='需核对', not_finished='没查完', clear='没问题')
+
+
+def row_bucket(row):
+    """Mutually exclusive presentation buckets. Never changes a saved judgement or evidence."""
+    c, view, decision = row.get('result_completion') or {}, row.get('view') or {}, row.get('decision') or {}
+    if (row.get('state') in ('running', 'not_checked') or c.get('state') in ('processing', 'incomplete')
+            or row.get('display') == NOT_CHECKED or view.get('organized') is False
+            or (row.get('decision_batch') and not decision)):
+        return 'not_finished'
+    if c.get('issue_count', 0) or any((v.get('hit_count') or 0) > 0 for v in (decision.get('checks') or {}).values()):
+        return 'problem'
+    # Legacy table verdicts are stored judgements, not guesses from free text.
+    if row.get('state') == 'legacy' and row.get('display') in ('不合理', '发现问题'):
+        return 'problem'
+    if (row.get('state') == 'manual_required' or row.get('display') == PENDING or c.get('manual_count', 0) or c.get('state') == 'coverage_unknown'
+            or any(v.get('unknown_count') != 0 for v in (decision.get('checks') or {}).values())):
+        return 'manual'
+    return 'clear'
+
+
+def _sentence(value):
+    text = re.sub(r'\s+', ' ', _cell(value)).strip()
+    # A list number and bracketed source ids (“1.”, “（R3）”) mean nothing in a one-line summary.
+    text = re.sub(r'^\s*(?:\d+[.、．)]|[（(]\d+[)）])\s*', '', text)
+    text = re.sub(r'\s*[（(]\s*(?:见|出处|依据)?\s*[:：]?\s*[PBRFS]\d{1,3}(?:\s*[、,，]\s*[PBRFS]\d{1,3})*\s*[)）]', '', text)
+    # A source id trailing other words inside brackets: “（氨氯地平片 po qd，R4）”. Never a bare token like “维生素B1”.
+    text = re.sub(r'\s*[，,、]\s*[PBRFS]\d{1,3}(?:\s*[、,，]\s*[PBRFS]\d{1,3})*\s*(?=[)）])', '', text)
+    return re.split(r'[。；;]', text, maxsplit=1)[0].strip()
+
+
+def row_summary(row):
+    """A bounded first sentence from the saved conclusion and first populated problem field."""
+    view, c = row.get('view') or {}, row.get('result_completion') or {}
+    conclusion = _sentence(row.get('display'))
+    if row['bucket'] == 'not_finished':
+        reasons = (row.get('reasons') or view.get('reasons') or c.get('stop_reasons')
+                   or [p.get('reason') for p in c.get('pending') or []] or ['这一份尚未完成'])
+        status = '运行中' if row.get('state') == 'running' else '运行失败' if row.get('execution_status') == 'failed' else '没查完'
+        return (status + '：' + _sentence(reasons[0]))[:60]
+    problem = ''
+    if row['bucket'] != 'clear':
+        blocks = [*(view.get('fields') or []), *(view.get('sections') or [])]
+        name = lambda b: b.get('label') or b.get('title') or ''
+        # The main problem sentence first; a short category or drug column only when nothing else says it.
+        ordered = ([b for b in blocks if any(w in name(b) for w in ('主要问题', '存在问题'))]
+                   + [b for b in blocks if '问题' in name(b) and not any(w in name(b) for w in ('主要问题', '存在问题'))])
+        for field in ordered:
+            problem = _sentence(field.get('value', field.get('text')))
+            if problem:
+                break
+        if not problem and row.get('decision'):
+            problem = next((v['label'] for v in row['decision']['rules']['checks']
+                            if (row['decision']['checks'].get(v['id'], {}).get('hit_count') or 0) > 0), '')
+        if not problem and row.get('state') == 'legacy':
+            problem = _sentence(row.get('summary'))
+        if not problem and row['bucket'] == 'manual':
+            # Nothing written as a problem: say why a person has to look.
+            reasons = row.get('reasons') or view.get('reasons') or [m.get('reason') for m in c.get('manual') or []]
+            problem = _sentence(next((r for r in reasons if r), ''))
+    # The conclusion has its own column; the summary says only what it does not.
+    return (problem if problem and problem != conclusion else '')[:60]
+
+
+def project_batch_row(row):
+    row['bucket'] = row_bucket(row)
+    row['summary'] = row_summary(row)
+    return row
 
 
 def batch_view(conn, parent_run_id, *, user_id, role, offset=0, limit=50, display=None, problem=None) -> dict:
     rows, shape = batch_rows(conn, parent_run_id, user_id=user_id, role=role)
-    counts = {}
+    counts = dict.fromkeys(BUCKET_LABELS, 0)
     for row in rows:
-        counts[row['display']] = counts.get(row['display'], 0) + 1
+        counts[row['bucket']] += 1
     from app.services.decision_result_presentation import picked as filter_rows
     picked = filter_rows(rows, display, problem)
     offset, limit = max(0, int(offset)), max(1, min(int(limit), 200))

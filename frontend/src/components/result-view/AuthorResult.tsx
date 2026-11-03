@@ -153,7 +153,7 @@ export function AuthorResult({ runId, view, onChange, showExport = true, warning
         {view.attention_technical?.length ? <details className="mt-3 border-t border-warning-border pt-2 text-xs"><summary className="cursor-pointer">技术详情</summary><pre className="whitespace-pre-wrap break-all">{view.attention_technical.join('\n')}</pre></details> : null}
       </section> : null;
   return <div className="flex flex-wrap items-start gap-4" data-testid="author-result">
-    <div className="min-w-0 flex-[999_1_560px] space-y-5">
+    <div className="min-w-0 flex-[3_1_560px] space-y-5">
 
       {view.stale_edits.length ? <p role="status" className="text-sm text-warning-fg">原结果已重新生成，之前的 {view.stale_edits.length} 处修改没有带过来。</p> : null}
       {view.conclusion ? <div className="group space-y-2">
@@ -205,7 +205,7 @@ export function AuthorResult({ runId, view, onChange, showExport = true, warning
       {showExport && view.kind === "sections" ? <Button size="sm" variant="outline" onClick={() => downloadBlob(
         new Blob(["\ufeff" + wrapWordHtml(sectionsWordHtml(view))], { type: "application/msword" }), "结果.doc")}>导出 Word</Button> : null}
     </div>
-    <aside className="sticky top-4 max-h-[calc(100vh-2rem)] min-w-0 flex-[1_1_320px] self-start overflow-y-auto rounded-md border border-faint p-4" aria-label="出处">
+    <aside className="sticky top-4 max-h-[calc(100vh-2rem)] min-w-0 flex-[2_1_420px] self-start overflow-y-auto rounded-md border border-faint p-4" aria-label="出处">
       <SourcePanel id={selected} source={selected ? view.refs[selected] : undefined} refs={view.refs} runId={runId} />
     </aside>
   </div>;

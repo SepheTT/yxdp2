@@ -1196,6 +1196,7 @@ export type SkillRunDetail = {
   wrapper_version_id?: string | null;
   result_completion?: import("./check-result-completion").CheckCompletionValue;
   /** The run's result in the author's confirmed shape, when the version has one. */
+  result_view_source?: 'author' | 'legacy' | null;
   result_view?: AuthorResultView | null;
   skill_version_snapshot?: { skill_id?: string; skill_version_id?: string; version_label?: string; workflow_cards_display_snapshot?: WorkflowCardsDisplaySnapshot } | null;
   run_id: string;
@@ -6836,6 +6837,7 @@ export async function cancelSavedVersionPreview(runId: string): Promise<{
  * polling must use this owner-scoped Studio endpoint instead.
  */
 export type SavedVersionPreviewDetail<TOutput = import("@/components/skill-run/PatientRecordReport").PatientRecordReportValue | import("@/components/skill-run/CheckItemsReport").CheckItemsReportValue> = {
+  result_view_source?: 'author' | 'legacy' | null;
   result_view?: AuthorResultView | null;
   skill_version_snapshot?: { skill_id?: string; skill_version_id?: string; version_label?: string; reference_basis_hash?: string; workflow_cards_display_snapshot?: WorkflowCardsDisplaySnapshot } | null;
   output_object?: TOutput | null;
@@ -11422,12 +11424,13 @@ export type AuthorResultView = { review_hash?: string; decision?: import('@/comp
   stale_edits: string[]; editable: boolean; header?: ResultViewHeader;
   /** False when the run's result could not be arranged into the shape; its original record is then the result. */
   organized?: boolean };
-export type LegacyResultView = { review_hash?: string; decision?: import('@/components/decision-rules/types').DecisionResult; schema: 'result_view/v1'; source: 'legacy'; header: ResultViewHeader; editable: false };
+export type LegacyResultView = { review_hash?: string; decision?: import('@/components/decision-rules/types').DecisionResult; schema: 'result_view/v1'; source: 'legacy' | null; header: ResultViewHeader; editable: false };
 export type ResultView = AuthorResultView | LegacyResultView;
 export type AuthorShapeValue = { kind: 'row' | 'sections'; conclusion: { label: string; options: string[] } | null;
   fields: { key: string; label: string; type: string; options: string[]; multi: boolean }[];
   sections: { key: string; title: string; cited: boolean }[]; show: string };
-export type BatchResultRow = { review_hash?: string; decision?: import('@/components/decision-rules/types').DecisionResult; effective_conclusion?: {id: string; label: string; reasons: string[]}; reviewed?: boolean; started_at?: string | null; ended_at?: string | null; duration_ms?: number | null; result_completion?: import('./check-result-completion').CheckCompletionValue; item_index: number; label: string; child_run_id: string | null;
+export type BatchResultBucket = 'problem' | 'manual' | 'not_finished' | 'clear';
+export type BatchResultRow = { bucket: BatchResultBucket; review_hash?: string; decision?: import('@/components/decision-rules/types').DecisionResult; effective_conclusion?: {id: string; label: string; reasons: string[]}; reviewed?: boolean; started_at?: string | null; ended_at?: string | null; duration_ms?: number | null; result_completion?: import('./check-result-completion').CheckCompletionValue; item_index: number; label: string; child_run_id: string | null;
   state: 'done' | 'manual_required' | 'not_checked' | 'running' | 'legacy'; display: string; summary?: string;
   reasons?: string[]; view: AuthorResultView | null };
 export type BatchResultView = { decision_rules_unavailable?: boolean; decision_projection?: import('@/components/decision-rules/types').DecisionProjection; completion_counts?: import('./check-result-completion').CheckCompletionCounts; schema: 'result_view/v1'; source: 'batch'; run_id: string; total: number;

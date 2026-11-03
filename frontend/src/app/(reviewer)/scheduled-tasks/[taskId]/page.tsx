@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { RunResultRenderer } from "@/components/skill-run/RunResultRenderer";
 import { skillRunDetailHref } from "@/lib/skill-studio-navigation";
 
 import { useCallback, useEffect, useState } from "react";
@@ -24,7 +25,7 @@ import { SectionSkeleton } from "@/components/shared/SectionSkeleton";
 import {
   getFeatureFlags,
   getScheduledTask,
-  getGeneralTask,
+  getUnifiedSkillRunDetail, type SkillRunDetail,
   pauseScheduledTask,
   resumeScheduledTask,
   triggerScheduledTask,
@@ -53,7 +54,6 @@ import {
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
 import { TaskDialog } from "@/components/scheduled-tasks/TaskDialog";
-import { WorkflowTracePanel } from "@/components/workflow/WorkflowTracePanel";
 import { toast } from "sonner";
 
 const CONFIG_ERROR_COPY: Record<string, { badge: string; alert: string }> = {
@@ -71,13 +71,10 @@ const SKIP_REASON_COPY: Record<string, { title: string; alert: string }> = {
 };
 
 type RunDetailCache = Record<string, {
+  result: SkillRunDetail | null;
   loaded: boolean;
   loading: boolean;
-  runtimeMode: "default" | "deep_agent" | "workflow" | null;
-  workflowTrace: WorkflowTraceStep[] | null;
-  output: string | null;
   error: string | null;
-  errorStage: string | null;
 }>;
 
 function formatDuration(ms: number | null): string {
@@ -233,40 +230,31 @@ export default function ScheduledTaskDetailPage() {
     setRunDetails((prev) => ({
       ...prev,
       [runId]: {
+        result: null,
         loaded: false,
         loading: true,
-        runtimeMode: null,
-        workflowTrace: null,
-        output: null,
         error: null,
-        errorStage: null,
       },
     }));
     try {
-      const run = await getGeneralTask(runId);
+      const result = await getUnifiedSkillRunDetail(runId);
       setRunDetails((prev) => ({
         ...prev,
         [runId]: {
+          result,
           loaded: true,
           loading: false,
-          runtimeMode: run.runtime_mode,
-          workflowTrace: run.workflow_trace || null,
-          output: run.output || null,
-          error: run.error || null,
-          errorStage: run.error_stage || null,
+          error: null,
         },
       }));
     } catch {
       setRunDetails((prev) => ({
         ...prev,
         [runId]: {
+          result: null,
           loaded: false,
           loading: false,
-          runtimeMode: null,
-          workflowTrace: null,
-          output: null,
           error: "加载失败",
-          errorStage: null,
         },
       }));
     }
@@ -506,9 +494,9 @@ export default function ScheduledTaskDetailPage() {
                             <Badge variant="secondary" className="bg-background/80">
                               重试 {run.retry_attempt || 0} 次
                             </Badge>
-                            {detail?.errorStage ? (
+                            {detail?.result?.error_stage ? (
                               <Badge variant="warning" className="bg-background/80">
-                                失败阶段 {detail.errorStage}
+                                失败阶段 {detail.result.error_stage}
                               </Badge>
                             ) : null}
                           </div>
@@ -540,35 +528,13 @@ export default function ScheduledTaskDetailPage() {
                                   <Badge variant="outline" className="bg-background/80">
                                     Run ID {run.run_id}
                                   </Badge>
-                                  {detail.runtimeMode === "workflow" ? <Badge variant="info">Workflow</Badge> : null}
-                                  {detail.runtimeMode === "deep_agent" ? <Badge variant="outline">Deep Agent</Badge> : null}
                                 </div>
                               ) : (
                                 <div className="text-sm text-muted-foreground">点击展开后会按需加载该次运行的完整输出。</div>
                               )}
 
-                              {detail?.output ? (
-                                <pre className="max-h-[320px] overflow-y-auto whitespace-pre-wrap rounded-xl bg-background px-4 py-4 text-xs leading-6 text-foreground">
-                                  {detail.output}
-                                </pre>
-                              ) : null}
+                              {detail?.result ? <RunResultRenderer detail={detail.result} /> : detail?.error ? <p role="alert">{detail.error}</p> : null}
 
-                              {detail?.error ? (
-                                <div className="rounded-xl border border-danger-border bg-danger-bg px-4 py-4 text-sm text-danger-fg">
-                                  <p>{detail.error}</p>
-                                  {detail.errorStage ? (
-                                    <p className="mt-2 text-xs text-muted-foreground">失败阶段: {detail.errorStage}</p>
-                                  ) : null}
-                                </div>
-                              ) : null}
-
-                              {detail?.workflowTrace && detail.workflowTrace.length > 0 ? (
-                                <WorkflowTracePanel trace={detail.workflowTrace} mode="detail" defaultOpen />
-                              ) : null}
-
-                              {detail?.loaded && !detail.output && !detail.error && (!detail.workflowTrace || detail.workflowTrace.length === 0) ? (
-                                <div className="text-sm text-muted-foreground">该次运行没有可展示的输出或工作流轨迹。</div>
-                              ) : null}
                             </div>
                           )}
                         </div>

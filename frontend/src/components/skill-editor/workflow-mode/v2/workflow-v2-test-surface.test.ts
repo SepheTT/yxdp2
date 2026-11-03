@@ -200,7 +200,7 @@ test("test history is owner-scoped and reopenable", () => {
 });
 
 test("sources render only when the run adopted one", () => {
-  assert.match(workbench, /hasAdoptedSources\(detail\?\.knowledge_grounding\)/);
+  assert.match(workbench, /<RunResultRenderer/, "final results use the shared source-aware renderer");
   assert.match(workbench, /<AnswerSources/);
   assert.match(workbench, /from "@\/components\/knowledge-sources\/AnswerSources"/);
 });

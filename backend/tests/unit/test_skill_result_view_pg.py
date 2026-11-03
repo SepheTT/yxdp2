@@ -73,12 +73,41 @@ class ResultViewTests(unittest.TestCase):
             conn.commit()
             view = views.batch_view(conn, self.parent, user_id='u1', role='reviewer')
             only = views.batch_view(conn, self.parent, user_id='u1', role='reviewer', display='合理')
-        self.assertEqual(view['counts'], {'不适宜处方': 1, '合理': 2, '运行中': 1})
+        self.assertEqual(view['counts'], {'problem': 0, 'manual': 3, 'not_finished': 1, 'clear': 0})
         self.assertTrue(view['unfinished'])
         self.assertEqual([r['label'] for r in view['rows']], ['处方1', '处方2', '处方3', '处方4'])
         self.assertEqual(view['rows'][2]['view']['conclusion']['edit']['original'], '待人工判断')
         self.assertEqual([r['label'] for r in only['rows']], ['处方2', '处方3'])
         self.assertEqual(view['shape']['conclusion']['label'], '点评结论')
+
+    def migrate(self, conn):
+        """The skill gets a published version with a confirmed shape; its unshaped results become history."""
+        execute(conn, '''INSERT INTO skill_versions(skill_version_id, skill_id, version_label, is_published, output_schema_json, created_at)
+            VALUES (%s,%s,%s,1,%s,%s)''', (str(uuid.uuid4()), self.skill_id, 'shaped',
+            json.dumps({'author_shape': {'kind': 'row'}}), utc_now_iso()))
+
+    def test_detail_carries_the_same_explicit_history_identity_as_result_view(self):
+        from app.services.skill_run_router_service import get_skill_run_detail
+        child = self.children[0]
+        with get_conn() as conn, patch('app.services.skill_run_router_service._ensure_general_engine_enabled'):
+            execute(conn, 'UPDATE general_runs SET author_result_json=NULL,output=%s WHERE run_id=%s', ('保存的原始输出', child))
+            # Still published without a shape: its own results keep showing, never as history.
+            self.assertIsNone(views.run_view(conn, child, user_id='u1', role='reviewer')['source'])
+            self.migrate(conn)
+            for status, source in [('success', 'legacy'), ('running', None), ('failed', None)]:
+                execute(conn, 'UPDATE general_runs SET author_result_json=NULL,status=%s,output=%s WHERE run_id=%s',
+                        (status, '保存的原始输出', child))
+                detail = get_skill_run_detail(conn, child, user_id='u1', role='reviewer', department=None, is_department_head=False)
+                view = views.run_view(conn, child, user_id='u1', role='reviewer')
+                self.assertEqual(detail['result_view_source'], source)
+                self.assertEqual(detail['result_view_source'], view['source'])
+                self.assertEqual(detail['analysis_result']['output'], '保存的原始输出')
+            failed_shape = dict(arranged(None, '', state='not_checked', reasons=['整理失败']), organized=False)
+            execute(conn, 'UPDATE general_runs SET status=%s,author_result_json=%s WHERE run_id=%s',
+                    ('success', json.dumps(failed_shape), child))
+            detail = get_skill_run_detail(conn, child, user_id='u1', role='reviewer', department=None, is_department_head=False)
+            self.assertEqual(detail['result_view_source'], 'author')
+            self.assertFalse(detail['result_view']['organized'])
 
     def test_export_uses_author_columns_and_edited_values(self):
         with get_conn() as conn:
@@ -109,7 +138,7 @@ class ResultViewTests(unittest.TestCase):
             conn.commit()
             view = views.batch_view(conn, self.parent, user_id='u1', role='reviewer')
             single = views.run_view(conn, self.children[1], user_id='u1', role='reviewer')
-        self.assertEqual(view['counts'], {'不适宜处方': 1, '待人工判断': 2, '运行中': 1})
+        self.assertEqual(view['counts'], {'problem': 0, 'manual': 3, 'not_finished': 1, 'clear': 0})
         # Only objects already counted under "manual" can be split off as manual conclusions.
         self.assertEqual(view['completion_counts']['manual_conclusion'], 0)
         self.assertEqual((single['conclusion']['display'], single['conclusion']['value']), ('待人工判断', '合理'))
@@ -152,6 +181,7 @@ class ResultViewTests(unittest.TestCase):
 
     def test_single_view_access_and_legacy_fallback(self):
         with get_conn() as conn:
+            self.migrate(conn)
             mine = views.run_view(conn, self.children[0], user_id='u1', role='reviewer')
             legacy = views.run_view(conn, self.parent, user_id='u1', role='reviewer')
             with self.assertRaises(views.ResultViewError) as denied:

@@ -9,6 +9,7 @@ Object.assign(globalThis,{React,IS_REACT_ACT_ENVIRONMENT:true,getComputedStyle:d
 globalThis.fetch=async()=>{throw new Error('unexpected network');};
 function mock(name:string,exports:unknown){const path=require.resolve(name);require.cache[path]={id:path,filename:path,loaded:true,exports} as never;}
 const api=require('@/lib/api') as typeof import('@/lib/api');
+let trialView:any=null;
 let admin=true, approved=false, valid=true, previewFails=false, queueFails=false;
 let approvals:unknown[][]=[];
 mock('@/lib/api',{...api,
@@ -16,15 +17,15 @@ mock('@/lib/api',{...api,
     reason:valid?null:'encounter_trial_version_changed',message_zh:valid?null:'试跑后内容已修改，请重新试跑。',
     publish_reason:'encounter_trial_run_required',publish_message_zh:'等待管理员核对批准。'}),
   approveEncounterTrial:async(...args:unknown[])=>{approvals.push(args);approved=true;},
-  getSavedVersionPreview:async()=>{if(previewFails)throw new Error('unavailable');return {skill_id:'s',skill_version_id:'v',run_id:'run',run_purpose:'studio_eval',status:'success',output:'合成试跑报告',artifacts:[]};},
+  getSavedVersionPreview:async()=>{if(previewFails)throw new Error('unavailable');return {result_view:trialView,result_view_source:trialView?'author':null,skill_id:'s',skill_version_id:'v',run_id:'run',run_purpose:'studio_eval',status:'success',output:'合成试跑报告',artifacts:[]};},
   listPendingEncounterTrials:async()=>{if(queueFails)throw new Error('unavailable');return {items:[{skill_id:'s',version_id:'v',skill_name:'合成能力',version_label:'v1'}]};},
 });
-mock('@/components/skill-run/RunResultRenderer',{RunResultRenderer:()=> <p>合成试跑报告和出处</p>});
+mock('@/components/skill-run/RunResultRenderer',{RunResultRenderer:({detail}:any)=> <><p>合成试跑报告和出处</p>{detail.result_view && <p>统一作者结果：{detail.result_view.fields[0].value}</p>}</>});
 const {render,screen,fireEvent,cleanup}=require('@testing-library/react') as typeof import('@testing-library/react');
 const {EncounterTrialReview}=require('./EncounterTrialReview') as typeof import('./EncounterTrialReview');
 const {PendingEncounterTrials}=require('./PendingEncounterTrials') as typeof import('./PendingEncounterTrials');
 const settle=async()=>{await React.act(async()=>{await Promise.resolve();await Promise.resolve();});};
-afterEach(()=>{cleanup();admin=true;approved=false;valid=true;previewFails=false;queueFails=false;approvals=[];});
+afterEach(()=>{cleanup();trialView=null;admin=true;approved=false;valid=true;previewFails=false;queueFails=false;approvals=[];});
 test('admin reads trial, adds note, approves exact version and sees refreshed status',async()=>{
   let ready=false;
   render(<EncounterTrialReview skillId="s" versionId="v" showResult onChange={value=>{ready=!!value?.approved;}}/>);await settle();
@@ -59,4 +60,9 @@ test('management queue links to the exact version and offers retry on failure',a
   assert.equal(screen.getByRole('link',{name:/合成能力/}).getAttribute('href'),'/skills/s?version_id=v&tab=runs');
   queueFails=true;fireEvent.click(screen.getByRole('button',{name:'刷新待核对列表'}));await settle();
   assert.ok(screen.queryByRole('alert'));
+});
+
+test('encounter review forwards the saved author view to the unified renderer',async()=>{
+ trialView={fields:[{value:'病历试跑作者视图'}]};render(<EncounterTrialReview skillId="s" versionId="v" showResult/>);await settle();
+ assert.ok(screen.getByText('统一作者结果：病历试跑作者视图'));
 });

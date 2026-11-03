@@ -9,9 +9,10 @@ import {
   SkillInstall,
   createGeneralTask,
   getFeatureFlags,
-  getGeneralTask,
+  getGeneralTask, getUnifiedSkillRunDetail, type SkillRunDetail,
   listMyInstalls,
 } from "@/lib/api";
+import { RunResultRenderer } from "@/components/skill-run/RunResultRenderer";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
 import { EmptyState } from "@/components/shared/EmptyState";
@@ -27,7 +28,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { WorkflowTracePanel } from "@/components/workflow/WorkflowTracePanel";
 import { getStatusLabelMeta } from "@/lib/i18n/status-map";
 
 function formatDateTime(value?: string | null): string {
@@ -74,6 +74,8 @@ export default function GeneralTasksPage(): JSX.Element {
   const [selectedSkillId, setSelectedSkillId] = useState<string | undefined>();
   const [inputText, setInputText] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [resultError, setResultError] = useState("");
+  const [resultDetail, setResultDetail] = useState<SkillRunDetail | null>(null);
   const [taskDetail, setTaskDetail] = useState<GeneralTaskDetail | null>(null);
   const [generalEngineEnabled, setGeneralEngineEnabled] = useState<boolean | null>(null);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -141,6 +143,7 @@ export default function GeneralTasksPage(): JSX.Element {
         input_text: inputText.trim(),
       });
 
+      setResultDetail(null); setResultError("");
       setTaskDetail({
         run_id: result.run_id,
         skill_id: selectedSkillId,
@@ -169,7 +172,8 @@ export default function GeneralTasksPage(): JSX.Element {
 
     pollRef.current = setInterval(async () => {
       try {
-        const detail = await getGeneralTask(runId);
+        const [detail, result] = await Promise.all([getGeneralTask(runId), getUnifiedSkillRunDetail(runId)]);
+        setResultDetail(result); setResultError("");
         setTaskDetail(detail);
 
         if (detail.status === "success" || detail.status === "failed") {
@@ -179,7 +183,7 @@ export default function GeneralTasksPage(): JSX.Element {
           }
         }
       } catch {
-        // ignore poll errors
+        setResultDetail(null); setResultError("读取运行结果失败，请稍后重试或查看运行详情。");
       }
     }, 3000);
   }
@@ -331,56 +335,7 @@ export default function GeneralTasksPage(): JSX.Element {
                 </div>
               </div>
 
-              {taskDetail.warnings.length > 0 ? (
-                <div>
-                  <div className="text-caption font-medium text-foreground">警告</div>
-                  <ul className="mt-2 space-y-2 rounded-2xl border border-warning-border bg-warning-bg px-4 py-4 text-caption-light text-warning-fg">
-                    {taskDetail.warnings.map((warning, index) => (
-                      <li key={index}>{warning}</li>
-                    ))}
-                  </ul>
-                </div>
-              ) : null}
-
-              {taskDetail.output ? (
-                <div>
-                  <div className="text-caption font-medium text-foreground">输出</div>
-                  <pre className="mt-2 max-h-[420px] overflow-auto whitespace-pre-wrap rounded-2xl bg-secondary px-4 py-4 text-caption-light leading-6">
-                    {taskDetail.output}
-                  </pre>
-                </div>
-              ) : null}
-
-              {taskDetail.artifacts.length > 0 ? (
-                <div>
-                  <div className="text-caption font-medium text-foreground">产出文件</div>
-                  <ul className="mt-2 space-y-2 rounded-2xl border border-faint bg-secondary px-4 py-4 text-caption-light text-foreground">
-                    {taskDetail.artifacts.map((artifact, index) => (
-                      <li key={index}>
-                        {artifact.name}{" "}
-                        <span className="text-badge text-muted-foreground">
-                          ({(artifact.size_bytes / 1024).toFixed(1)} KB)
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ) : null}
-
-              {taskDetail.error ? (
-                <div>
-                  <div className="text-caption font-medium text-foreground">
-                    错误{taskDetail.error_stage ? ` (${taskDetail.error_stage})` : ""}
-                  </div>
-                  <pre className="mt-2 whitespace-pre-wrap rounded-2xl bg-danger-bg px-4 py-4 text-caption-light text-danger-fg">
-                    {taskDetail.error}
-                  </pre>
-                </div>
-              ) : null}
-
-              {taskDetail.workflow_trace && taskDetail.workflow_trace.length > 0 ? (
-                <WorkflowTracePanel trace={taskDetail.workflow_trace} mode="detail" defaultOpen={false} />
-              ) : null}
+              {resultError ? <p role="alert">{resultError}</p> : resultDetail ? <RunResultRenderer detail={resultDetail} /> : <p role="status">正在读取运行结果…</p>}
 
               {taskDetail.status === "success" ? (
                 <div className="flex flex-wrap gap-2">
