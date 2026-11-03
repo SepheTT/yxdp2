@@ -329,7 +329,7 @@ async function run() {
     });
 
     capabilityItems = [
-      { ...item({ id: 'form-published', name: '表单已发布能力', hasPublishedVersion: true, hasUnpublishedChanges: false, canLaunch: true }),
+      { processing_targets: ['病历'], ...item({ id: 'form-published', name: '表单已发布能力', hasPublishedVersion: true, hasUnpublishedChanges: false, canLaunch: true }),
         authoring: { editor_kind: 'form', editor_url: '/skill-studio/create?skill_id=form-published&version_id=published', blocked_reason: null } },
       { ...item({ id: 'form-draft', name: '表单草稿能力', hasPublishedVersion: false, hasUnpublishedChanges: false, canLaunch: false }),
         authoring: { editor_kind: 'form', editor_url: '/skill-studio/create?skill_id=form-draft&version_id=draft', blocked_reason: null } },
@@ -415,7 +415,8 @@ async function run() {
       assert.equal(new URL(href ?? "", "http://localhost").pathname, "/skills/draft/edit");
       await closeCardMenu(menu);
     }
-    assert.equal(card("PPI固定流程").getByText("查看").closest("a")?.getAttribute("href"), "/skill-studio/flow/fixed?format=general_workflow_v2&version_id=v1&view=readonly");
+    // 卡片上可见的是上游那枚「详情」（指向 /skills/<id>）：「查看详情」改名成「版本」并收进 ⋮ 的口径见下。
+    assert.match(card("PPI固定流程").getByText("详情").closest("a")?.getAttribute("href") ?? "", /^\/skills\/fixed\?returnTo=/);
     assert.ok(card("PPI固定流程").getByText("这是固定流程，当前编辑器无法完整修改其步骤，只能查看。"));
     assert.equal(card("PPI固定流程").queryByText("继续编辑"), null);
     assert.ok(card("PPI固定流程").getByText("运行"));

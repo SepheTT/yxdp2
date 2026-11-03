@@ -58,6 +58,7 @@ import {
   parseCapabilityRelation,
 } from "@/lib/capability-library-presenter";
 import { withStudioReturnTo } from "@/lib/skill-studio-navigation";
+import { descriptionPlainText } from "@/lib/description-plain-text";
 import { getSkillPrimaryRunHref } from "@/lib/skill-launch";
 import { getPageScrollTop, scrollPageTo } from "@/lib/page-scroll";
 import { ProductMobileNavTrigger } from "@/components/layout/product-mobile-nav-trigger";
@@ -252,8 +253,6 @@ function CapabilityCard({
   storeScroll: () => void;
   onShare: (item: CapabilityLibraryItem) => void;
   onLifecycle: (action: LifecycleAction, item: CapabilityLibraryItem) => void;
-  /** 首字配色，由列表按出现顺序统一分配（见 buildToneMap）；Workflow 不用这个值。 */
-  tone?: AvatarTone;
 }) {
   // Workflow is a first-class runnable ability in the capability library.
   // Its primary action must enter the unified run workspace even when older
@@ -265,41 +264,10 @@ function CapabilityCard({
         item.preferred_entry_shell as PreferredEntryShell | null,
         item.launch_contract as LaunchContract,
       );
-  // 状态圆点/字形取上游临床版：Workflow 用流程色，Skill 按分类配色（clinical-ability-row）。
   const visual = item.ability_kind === "workflow"
     ? { Icon: Workflow, className: "border-purple-border bg-purple-bg text-purple-fg" }
     : CATEGORY_VISUALS[item.display.category ?? ""] ?? DEFAULT_VISUAL;
-  /* 每张卡片都有「查看详情」，指向能力详情页 `/skills/<skill_id>`（上游 PR5
-     `55e603fb` 的口径，合并前 HEAD 与 origin/main 都是这一行）。
-     本地改造稿这里写成了"只有 agent_detail_available 才显示、且指向 /agents/<id>"，
-     于是 14 张 skill 卡片一个「查看详情」都不渲染 —— 用户 2026-10-12 报回：
-     "我的能力页面，卡片列表是不是有个查看详情，我们没展示出来？" */
   const detailHref = `/skills/${encodeURIComponent(item.skill_id)}?returnTo=${encodeURIComponent(returnTo)}`;
-  /* 用户口径（2026-10-12）："查看详情，改为版本，黑色，然后再上面加一行编辑，跳转到专业编辑页面，
-     版本详情里面有个专业编辑按钮，你看下转跳链接" ——
-     目标逐字对齐版本详情页那颗「专业编辑」按钮（`SkillDetailPage.tsx:193`）：
-       `/skills/<skillId>/edit?version_id=<当前版本>`，并带 `returnTo=<版本详情页自己>`。
-     `/skills/<id>/edit` 是通用入口页，会按能力类型再跳到流程/工作台/编辑对应的专业编辑器
-     （`getLegacySkillStudioEntryHref`），所以它覆盖了原先那条 `authoring.editor_url`。
-     版本号取 `resolved_version_id`（后端选定的可运行版本，等于详情页默认选中的那个），
-     没有就退回 `editable_version_id`；两个都没有就不给「编辑」入口。 */
-  const editVersionId = item.resolved_version_id || item.lifecycle.editable_version_id || null;
-  /* 「专业编辑」按钮的 returnTo 是**带 version_id 的详情页**（SkillDetailPage 里的 selfHref），
-     所以这里照抄两层：编辑 → /skills/<id>/edit?version_id=<v>，其 returnTo = 带 version_id 的详情页。
-     实测那条按钮的 href 形如
-       /skills/<id>/edit?version_id=<v>&returnTo=%2Fskills%2F<id>%3Fversion_id%3D<v>%26returnTo%3D%252Fmy-skills */
-  const versionDetailHref = editVersionId
-    ? withStudioReturnTo(
-        `/skills/${encodeURIComponent(item.skill_id)}?version_id=${encodeURIComponent(editVersionId)}`,
-        returnTo,
-      )
-    : null;
-  const editHref = editVersionId && versionDetailHref
-    ? withStudioReturnTo(
-        `/skills/${encodeURIComponent(item.skill_id)}/edit?version_id=${encodeURIComponent(editVersionId)}`,
-        versionDetailHref,
-      )
-    : null;
   // Skills: owners already see "not mine" / "published, no draft" from the status line,
   // so only surface the reasons that would otherwise be a silent dead end.
   const editBlockedReason = item.authoring.blocked_reason
@@ -312,15 +280,23 @@ function CapabilityCard({
     no_editable_draft: "暂无可编辑版本。",
     workflow_format_unsupported: "当前编辑器不支持此流程格式。",
   }[editBlockedReason] ?? "当前无法编辑此能力。") : null);
-  /* 2026-10-18 用户口径："继续编辑和右上角的编辑进去的是不是同一个页面？没区别就不要，
-     只保留右上角那个编辑" —— 实测二者终点相同：卡片的「继续编辑」直接给
-     `authoring.editor_url`；⋮ 菜单的「编辑」给 `/skills/<id>/edit?version_id=…`，
-     那个入口页（skills/[skillId]/edit/page.tsx:38-50）读 `getCapabilityEditor()` 后
-     `router.replace(contract.editor_url)`，跳到的正是同一个编辑器。
-     所以卡片底部的「继续编辑」整颗去掉，「编辑」统一收进 ⋮ 菜单；为了不让草稿/表单类
-     能力失去编辑入口（原先把 form 排除在菜单之外，是因为卡片上有「继续编辑」），
-     这里放宽成"只要后端给了 editor_url 就在菜单里给「编辑」"。 */
-  const showEditMenuItem = Boolean(item.authoring.editor_url);
+  /* 本地口径（2026-10-12 / 2026-10-18）：⋮ 菜单前两行固定「编辑 / 版本」，编辑统一收进菜单，
+     卡片底部不再出现「继续编辑」。编辑指向 `/skills/<id>/edit?version_id=…`，
+     与版本详情页那颗「专业编辑」按钮同一终点。 */
+  const editVersionId = item.resolved_version_id || item.lifecycle.editable_version_id || null;
+  const versionDetailHref = editVersionId
+    ? withStudioReturnTo(
+        `/skills/${encodeURIComponent(item.skill_id)}?version_id=${encodeURIComponent(editVersionId)}`,
+        returnTo,
+      )
+    : null;
+  const editHref = editVersionId && versionDetailHref
+    ? withStudioReturnTo(
+        `/skills/${encodeURIComponent(item.skill_id)}/edit?version_id=${encodeURIComponent(editVersionId)}`,
+        versionDetailHref,
+      )
+    : null;
+  const showEditMenuItem = Boolean(editHref);
   const hasMenu = showEditMenuItem || item.lifecycle.can_share || item.lifecycle.can_archive || item.lifecycle.can_delete || item.lifecycle.can_uninstall || item.lifecycle.status === "archived";
   const StatusIcon = visual.Icon;
   const versionText = item.lifecycle.runnable_version_number ? `第 ${item.lifecycle.runnable_version_number} 版` : "";
@@ -334,18 +310,10 @@ function CapabilityCard({
         <h2 className="min-w-0 flex-1 line-clamp-1 pt-0.5 text-card-title text-foreground">{item.display.name}</h2>
         {hasMenu ? (
           <DropdownMenu>
-            <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" className="-mr-1 size-7 shrink-0 text-[#6f84a5]" aria-label={`管理 ${item.display.name}`}><MoreHorizontal className="size-4" /></Button></DropdownMenuTrigger>
+            <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" className="-mr-1 size-7 shrink-0 text-muted-foreground" aria-label={`管理 ${item.display.name}`}><MoreHorizontal className="size-4" /></Button></DropdownMenuTrigger>
             <DropdownMenuContent align="end">
-              {/* 用户口径（2026-10-12）："查看详情，改为版本，黑色，然后再上面加一行编辑，
-                  跳转到专业编辑页面" —— 菜单前两行固定是「编辑 / 版本」，文字取黑色。
-                  黑色必须显式写在 <Link> 上：⋮ 菜单里的 <a> 继承 globals.css 的链接色
-                  （实测计算值 rgb(14,165,183) 青色，旁边「分享/归档」是 rgb(15,28,46)），
-                  而 `a:hover` 的优先级高于普通工具类，所以 hover 也要一起写。
-                  `title={capabilityEditorLabel(item.authoring)}` 是上游 2026-10-13（入口审计）
-                  补的：悬停能看出这一条到底会跳到哪种编辑表单。 */}
+              {/* 黑色必须显式写在 <Link> 上：⋮ 菜单里的 <a> 继承 globals.css 的链接色。 */}
               {editHref ? <DropdownMenuItem asChild><Link className="text-[#000000] hover:text-[#000000]" href={editHref} title={capabilityEditorLabel(item.authoring)} onClick={storeScroll}><Pencil className="mr-2 size-4" />编辑</Link></DropdownMenuItem> : null}
-              {/* 图标：原来沿用「查看详情」的 Eye，改名成「版本」之后语义就不对了
-                  （用户口径 2026-10-12："把版本的图标改一下"）—— 换成 History（逆时针时钟）。 */}
               <DropdownMenuItem asChild><Link className="text-[#000000] hover:text-[#000000]" href={detailHref} onClick={storeScroll}><History className="mr-2 size-4" />版本</Link></DropdownMenuItem>
               {item.lifecycle.can_share ? <DropdownMenuItem onSelect={() => onShare(item)}><Share2 className="mr-2 size-4" />{item.relations.shared ? "取消分享" : "分享"}</DropdownMenuItem> : null}
               {item.lifecycle.status === "archived" ? <DropdownMenuItem onSelect={() => setTimeout(() => onLifecycle("restore", item), 0)}><RotateCcw className="mr-2 size-4" />恢复</DropdownMenuItem> : null}
@@ -357,24 +325,21 @@ function CapabilityCard({
         ) : null}
       </div>
 
-      {/* 卡片底部这行元信息保持本地 UI v2 的胶囊样式（上游把它改成了 Badge + 网格布局，
-          并按上游位置再渲染一次描述 —— 描述在本文件第 326 行已经渲染过，照上游并入会重复）。 */}
-      <div className="mt-[9px] flex min-w-0 flex-wrap items-center gap-[7px]" title={metadataLabel}>
-        <span className="inline-flex h-[23px] items-center rounded-full border border-[#e1edff] bg-[#edf5ff] px-[9px] text-[12px] leading-none text-[#2878e9]">{kindLabel}</span>
-        {item.presentation === "agent" ? <span className="inline-flex h-[23px] items-center rounded-full border border-[#eee1ff] bg-[#f5edff] px-[9px] text-[12px] leading-none text-[#7439dc]">智能体</span> : null}
-        <span className={`inline-flex h-[23px] items-center rounded-full border px-[9px] text-[12px] leading-none ${statusPillClass(item)}`}>{statusLabel(item)}</span>
-        <span className="whitespace-nowrap text-[12px] text-[#788aa4]">{formatUpdatedAt(item.updated_at)}</span>
-        <div className="ml-auto flex shrink-0 items-center gap-[7px]">
-          {item.authoring.view_url ? <Button asChild size="sm" variant="outline" className="h-8 px-3 text-xs"><Link href={item.authoring.view_url} onClick={storeScroll}>查看</Link></Button> : null}
-          {/* 2026-10-18：卡片底部只留「运行」（不可运行时给一句原因）。
-              编辑入口统一在右上角 ⋮ 菜单里，不再和「运行」并排出现。 */}
-          {item.availability.can_launch ? (
-            <Button asChild size="sm" variant="outline" className="h-[38px] min-w-[76px] rounded-full border-[#d9e7f8] bg-white px-[13px] text-[13px] font-semibold text-[#183a70] shadow-none hover:border-[#bdd8fb] hover:bg-[#f5f9ff] hover:text-[#183a70]"><Link href={launchHref} onClick={storeScroll}><Play className="size-4 fill-[#1680ff] text-[#1680ff]" />运行</Link></Button>
+      <p className="mt-2 min-h-10 line-clamp-2 text-sm leading-5 text-muted-foreground">{descriptionPlainText(item.display.description) || "暂无说明"}</p>
+
+      <div className="mt-2.5 flex flex-1 flex-col items-stretch gap-3">
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground" title={metadataLabel}>
+          <Badge variant="outline" className="shrink-0 px-1.5 py-0 text-[10px] leading-4">{kindLabel}</Badge>
+          {(item.processing_targets || []).map(target => <Badge key={target} variant="info" className="shrink-0">处理{target}{target === "病历" ? " · 1 份或多份" : target === "表格" ? " · 逐行" : ""}</Badge>)}
+          {item.presentation === "agent" ? <Badge variant="info" className="shrink-0 px-1.5 py-0 text-[10px] leading-4">智能体</Badge> : null}
+          <span className="min-w-0 truncate">{statusLabel(item)}{versionText ? ` ${versionText}` : ""}</span>
+        </div>
+        <div className="mt-auto flex shrink-0 flex-wrap justify-end gap-2">
+          {detailHref ? (
+            <Button asChild size="sm" variant="ghost" className="h-8 px-2 text-xs"><Link href={detailHref} onClick={storeScroll}>详情</Link></Button>
           ) : null}
-          {!item.availability.can_launch ? (
-            <span className="rounded-full bg-surface-subtle px-[10px] py-[6px] text-[12px] text-muted-foreground">
-              {item.authoring.blocked_reason === "admin_editor_only" ? "该类型需管理员编辑" : capabilityUnavailableLabel(item.availability.reason)}
-            </span>
+          {item.availability.can_launch ? (
+            <Button asChild size="sm" variant="outline" className="h-8 rounded-md bg-transparent px-3 text-xs text-foreground shadow-none hover:border-primary/30 hover:bg-accent hover:text-primary" onClick={storeScroll}><Link href={launchHref}><Play className="size-3.5 text-primary" />运行</Link></Button>
           ) : null}
         </div>
       </div>

@@ -129,20 +129,20 @@ async function run() {
   assert.equal(probe.getAttribute("data-collapsible"), "icon", "资料库 keeps the compact icon rail");
   assert.equal(
     probe.getAttribute("data-state"),
-    "collapsed",
-    "sidebar_state=true must not expand the library icon rail",
+    "expanded",
+    "进资料库默认展开（用户口径：不要一进去就自动收起）",
   );
   assert.equal(readSidebarCookie(), "true", "mounting a workspace route must not touch the cookie");
 
-  // The trigger still expands the same navigation from the compact rail.
+  // 手动收起照样有效，而且仍然不写全局 cookie。
   fireEvent.click(workspace.getByTestId("toggle-sidebar"));
   await waitFor(() =>
-    assert.equal(workspace.getByTestId("app-sidebar-probe").getAttribute("data-state"), "expanded"),
+    assert.equal(workspace.getByTestId("app-sidebar-probe").getAttribute("data-state"), "collapsed"),
   );
   assert.equal(readSidebarCookie(), "true", "opening the workspace drawer must not write the cookie");
   fireEvent.click(workspace.getByTestId("toggle-sidebar"));
   await waitFor(() =>
-    assert.equal(workspace.getByTestId("app-sidebar-probe").getAttribute("data-state"), "collapsed"),
+    assert.equal(workspace.getByTestId("app-sidebar-probe").getAttribute("data-state"), "expanded"),
   );
   assert.equal(readSidebarCookie(), "true", "closing it must not write the cookie either");
   cleanup();
