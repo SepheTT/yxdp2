@@ -3213,7 +3213,7 @@ def publish_version(
     if reference_basis is not None:
         live = references.baseline(conn, skill_id)
         if references.meta(version).get('published_reference_basis'):
-            if (version['is_published'] and live['version_id'] == version_id and live['hash'] == reference_basis['hash']
+            if (version['is_published'] and live['version_id'] == version_id and references.same_scope(conn, live, reference_basis)
                     and references.meta(version)['published_reference_basis'] == reference_basis):
                 return []  # Exact committed retry, including a lost response.
             raise ValueError('reference_candidate_already_published')
