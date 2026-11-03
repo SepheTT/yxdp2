@@ -62,11 +62,16 @@ class QuotedLabelTitleTests(unittest.TestCase):
                 result = resolve(question)
                 self.assertEqual([], result['target_document_ids'])
                 self.assertTrue(result['needs_clarification'])
-        for question in ['阿莫西林胶囊（联邦）的贮藏条件？', '华法林钠片（简化版）的性状？']:
+        # Unquoted, the mention still names the product: its labels, never the whole library.
+        for question, expected in [('阿莫西林胶囊（联邦）的贮藏条件？', ['amox']), ('华法林钠片（简化版）的性状？', ['warfarin']),
+                                   ('华法林钠片（上药信谊·信谊牌，2.5mg）的性状？', ['warfarin']),
+                                   ('该华法林钠片（简化版）说明书收载了【禁忌】吗？', ['warfarin'])]:
             with self.subTest(question=question):
                 result = resolve(question)
-                self.assertEqual([], result['target_document_ids'])
+                self.assertEqual(expected, result['target_document_ids'])
                 self.assertFalse(result['needs_clarification'])
+        # A carried qualifier still narrows: another strength is not this label.
+        self.assertEqual([], resolve('华法林钠片（简化版，10mg）的性状？')['target_document_ids'])
         self.assertTrue(resolve('阿莫西林胶囊（某某制药）的贮藏？')['needs_clarification'])
         self.assertEqual([], resolve('佐匹克隆片（好睡牌）的贮藏？')['target_document_ids'])
 
