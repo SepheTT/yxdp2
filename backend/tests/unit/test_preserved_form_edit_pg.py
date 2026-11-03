@@ -317,6 +317,74 @@ class PreservedFormEditPGTests(unittest.TestCase):
                          {k: v for k, v in kept(before).items() if k != 'output_schema_json'})
         self.assertEqual(split_prose(after['logic_notes']), split_prose(before['logic_notes']))
 
+    def test_published_medication_review_shape_edit_keeps_original_runtime_bytes(self):
+        from copy import deepcopy
+        from app.services import authoring_assist_service as assist
+        from app.services import authoring_form_compile_service as compile
+        from app.services import general_authoring_session_service as sessions
+        from app.services.authoring_form_assembler import form_candidate_hash
+        from app.services.material_blocks.templates import INPUT, TEMPLATES
+
+        shape = {'kind': 'row', 'conclusion': {'label': '结论', 'options': ['未见问题', '有问题']},
+                 'fields': [{'key': 'f1', 'type': 'cited_text', 'label': '存在问题'}]}
+        for has_lookup in (False, True):
+            with self.subTest(medication_kb_lookup=has_lookup):
+                template = TEMPLATES[0]
+                plan = template.default_plan()
+                plan['blocks'] = [b for b in plan['blocks'] if b['block'] != 'knowledge.topic_search']
+                if not has_lookup:
+                    plan.pop('medication_kb_lookup', None)
+                manifest = dict(runtime_mode='deep_agent', execution_protocol='tool_runtime_v1',
+                    evidence_required=True, input_schema=deepcopy(INPUT),
+                    template=template.reference(), material_plan=plan)
+                original = self.import_package('with_references', {
+                    'skill.pkg.json': json.dumps(manifest, ensure_ascii=False).encode()})
+                # Published legacy fixture; bypass only publication setup, never the form/apply path.
+                with self.connection() as conn:
+                    conn.execute('UPDATE skill_versions SET is_published=1 WHERE skill_version_id=%s',
+                                 (original['version_id'],))
+                    conn.execute("UPDATE skills SET status='published' WHERE skill_id=%s", (original['skill_id'],))
+                before = self.row(original)
+                before_files = bundle_files(before)
+                config = json.loads(before['skill_config_json'])
+                self.assertEqual(config['material_plan'], plan)
+                draft = self.reopen(original)
+                with self.connection() as conn:
+                    saved = assist.confirm_form_shape(conn, form_draft_id=draft['form_draft_id'],
+                        expected_revision=draft['revision'], shape=shape, user_id=self.user)
+                prepared = self.prepare(saved)
+                self.assertFalse(prepared['issues'], prepared['issues'])
+                result = self.generate(saved, prepared)
+                after = self.row(result)
+                self.assertEqual(result['skill_id'], original['skill_id'])
+                self.assertNotEqual(result['version_id'], original['version_id'])
+                self.assertFalse(after['is_published'])
+                self.assertEqual({k: v for k, v in kept(after).items() if k != 'output_schema_json'},
+                                 {k: v for k, v in kept(before).items() if k != 'output_schema_json'})
+                self.assertEqual(json.loads(after['output_schema_json']),
+                                 {**json.loads(before['output_schema_json']),
+                                  'author_shape': saved['form']['author_shape']})
+                self.assertEqual(after['skill_config_json'], before['skill_config_json'])
+                self.assertEqual(after['logic_notes'], before['logic_notes'])
+                self.assertEqual(self.row(original), before)
+                files = bundle_files(after)
+                self.assertEqual(files['SKILL.md'], before_files['SKILL.md'])
+                self.assertEqual(files['references/通知格式.md'], before_files['references/通知格式.md'])
+                self.assertEqual(files['skill.pkg.json'], before_files['skill.pkg.json'])
+                self.assertEqual(set(files), set(before_files))
+                self.assertEqual(bundle_files(before), before_files)
+
+                # The prepared review candidate and the accepted snapshot share one canonical hash.
+                canonical = deepcopy(prepared['candidate'])
+                self.assertEqual(sessions.validate_skill_candidate(canonical, inherited_bundle=True), [])
+                self.assertEqual(canonical, prepared['candidate'])
+                with self.connection() as conn:
+                    generation = compile._generation(forms._owned(conn, saved['form_draft_id'], self.user), saved['revision'])
+                session = self.store.get_session(user_id=self.user, session_id=generation['session_id'])
+                self.assertEqual(form_candidate_hash(generation['candidate']), session['form_source']['candidate_hash'])
+                self.assertEqual(form_candidate_hash(session['current_valid_snapshot']), session['form_source']['candidate_hash'])
+                self.assertEqual(self.generate(saved, prepared), result)
+
     def test_other_published_runtime_keeps_its_reference_change_protection(self):
         original = self.import_package('with_references')
         with self.connection() as conn:
