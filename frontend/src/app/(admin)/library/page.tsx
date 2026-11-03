@@ -2,10 +2,12 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Folder, RotateCw, Upload as UploadIcon } from "lucide-react";
+import { FolderKanban, RotateCw, Upload as UploadIcon } from "lucide-react";
+import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
 import { ProductMobileNavTrigger } from "@/components/layout/product-mobile-nav-trigger";
 import { Button } from "@/components/ui/button";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Sheet,
   SheetContent,
@@ -18,11 +20,11 @@ import DuplicateFileManagerDialog from "@/components/library/DuplicateFileManage
 import FileTable from "@/components/library/FileTable";
 import { LibrarySlicePreviewPanel } from "@/components/library/LibrarySlicePreviewPanel";
 import FileDetailPanel from "@/components/library/FileDetailPanel";
-import LabelLibraryBrowser, { useLabelLibraryPackage } from "@/components/library/LabelLibraryBrowser";
+import LabelLibraryBrowser, { LabelLibraryTab, useLabelLibraryPackage } from "@/components/library/LabelLibraryBrowser";
 import { StorageIntegrityManagerDialog } from "@/components/library/StorageIntegrityManagerDialog";
 import UploadDialog from "@/components/library/UploadDialog";
 import { LibraryDocumentOrganizationDialog } from "@/components/document-distillation/LibraryDocumentOrganizationDialog";
-import { LibraryManagementMenu, LIBRARY_TOPBAR_BUTTON_CLASS } from "./LibraryManagementMenu";
+import { LibraryManagementMenu } from "./LibraryManagementMenu";
 import { DOCUMENT_TYPES } from "@/lib/document-types";
 import type { LibraryDocumentProjection, LibraryFile, LibraryFileCategory } from "@/lib/api";
 import {
@@ -576,144 +578,57 @@ export default function LibraryPage() {
 
   return (
     <>
-      {/* 用户口径（2026-09-29）："知识库页面头部栏去掉" —— 整条 Header 顶栏已删除
-          （它同时承载侧栏收起按钮、新建任务、搜索）。副作用与管理中心那次一致（用户已确认接受）：
-          这一页没有侧栏收起按钮，也没有新建任务/搜索入口；标题仍在内容区自己的 topbar 里（"知识库"）。
-          手机端因此没有"打开产品导航"按钮，用 ProductMobileNavTrigger 补回（见下面）。 */}
-      {/* 用户口径（2026-09-29）："头部的知识库上下间距缩小" —— 这一页头部周围的三道间距一起收：
-          · 上：Main 的 `py-4`（14px）+ topbar 自己的 `md:mt-4`（14px）= 28px → 只留 py-4 的 14px
-            （手机端不动，仍是 40px，那是给左上角浮着的「打开产品导航」按钮让位）；
-          · 内：topbar 上下内边距 10px → 6px（见 library.css，整条 62 → 54px）；
-          · 下：topbar 与三栏之间原来叠了两道（flex `gap-4` 14px + `[&>*+*]:mt-4` 14px = 28px）→ 10px。
-          所以 Main 上的 `gap-4` 与 `[&>*+*]:mt-4` 都去掉了，改成两个子元素各自带 `!` 的 mt，
-          免得再和 Main 自带的 `[&>*+*]:mt-6` 那条同权重规则打架（顶栏那次就是靠 `!` 才生效）。 */}
-      {/* 用户口径（2026-09-29）："背景浅蓝色颜色比 UI 深" —— 实测根因不是底色值：
-          Main 底色写的是 #F2F6FD（= 稿子四边留白的中位数），但渲染出来左留白是 #EBEFF9。
-          运行时把外壳侧栏的投影置空后，同一像素立刻回到 #F2F6FD（_yxdp2-local/tmp/shadow-test.js
-          的 margin-before / margin-after 对照）—— 压暗来自 `.ps-sidebar` 的
-          `rgba(69,103,158,.09) 0 18px 55px`，55px 模糊糊进内容区左缘，稿子的侧栏没有这道投影。
-          试过给 Main 抬 stacking（z-[1]）**无效**：投影照样在上面，一度改用本页样式表把这道
-          投影收掉。**2026-10-02 已删除那条覆盖**：App Router 客户端导航不会卸载路由 CSS，
-          规则会泄漏到之后每一页（用户实测"一点知识库，阴影就消失了"，F5 才恢复）。
-          现在外壳投影全站保留，本页左留白接受被压深一点点（详见 library.css 顶部注释）。 */}
-      {/* 页面底：底色改由 library.css 的 `.library-page-root` 给（lg 以下要换成"上蓝下白"的
-          渐变，见那里的注释）——用户口径（2026-09-30）："手机和平板模式下，知识库单独形成了一个色块"，
-          顶栏那块蓝底卡片要去掉，蓝改到**整页底**上，才不会再出现一个圆角色块。 */}
-      <Main fixed className="library-page-root relative max-w-none px-5 py-4 xl:px-6">
-        {/* 手机端「打开产品导航」按钮：与 /chat、能力库页、管理中心完全同一实现
-            （绝对定位 left:12 / top:10、`bare` 无底色、md 以下才显示）。
-            按钮浮在左上角，所以下面的 topbar 在手机端要往下让出空间。
-            用户口径（2026-09-30）："手机模式下那个目录能不能加个展开的图标啊，
-            就和展开侧边栏的图标并排放就可以了" —— 目录入口就放在它右边：
-            同样的 40×40 盒 / 圆角 10 / 图标色 #13244a（与 ProductMobileNavTrigger 的
-            标准外形一致，看起来是一对），点开就是同一个目录抽屉（`directoryOpen`）。
-            这样文件列表头部那颗「目录」文字按钮就不需要了（已移除）。 */}
-        <div className="absolute left-[12px] top-[10px] z-30 flex items-center gap-1 md:hidden">
-          <ProductMobileNavTrigger bare />
-          {isMyFilesTab || isSystemKbTab ? (
-            <button
-              type="button"
-              aria-label="展开目录"
-              title="展开目录"
-              data-testid="library-directory-icon"
-              onClick={() => setDirectoryOpen(true)}
-              className="flex h-[40px] w-[40px] items-center justify-center rounded-[10px] bg-transparent text-[#13244a] hover:bg-white/70"
-            >
-              {/* 用户口径（2026-09-30）："你这个目录图标啊，你放个文件夹的图标，
-                  一个文件夹的图标就可以了，空心的" —— lucide `Folder` 就是描边（空心）文件夹。 */}
-              <Folder className="size-[24px]" aria-hidden="true" />
-            </button>
-          ) : null}
-        </div>
-        {/* mt 必须带 `!`：Main 自带 `[&>*+*]:mt-4`，同权重下会把这个上间距顶掉
-            （管理中心那次也是靠 `!mt-[40px]` 才生效）。md 以上顶栏本来就没有，恢复到删顶栏前的
-            `mt-4`（14px），保证桌面端除了少一条顶栏之外，其它位置一格不动。 */}
-        <section className="library-topbar relative !mt-[40px] md:!mt-0" data-testid="library-topbar">
-          {/* 背景装饰。用户口径（2026-09-29）："知识库头部背景参考这个图（效果稿），
-              第二张图是第一张图的局部背景，不是完整尺寸，不能直接宽度 100%"。
-              所以这里不再把那张 2091×752 的图铺满（上一版 cover 铺满＝相当于放大到整条带宽，
-              插画被放得过大、也不是稿子里的比例），改成两层：
-              · 底色层：照**效果稿横带**逐点采样 —— 用户口径（2026-09-29）："头部左侧知识库文字后面的背景色
-                有点深了，能不能浅一点，参考我发的图片" → 采样基准换成 22_40_53 那张稿（它的横带更浅）：
-                左 #E4EFFD / 中 #E9EEFD / 右 #EDF5FE / 底 #F1F7FE → 取
-                `linear-gradient(101deg,#e4effd 0%,#e6effd 30%,#e9f0fd 60%,#eef5fe 100%)`
-                （改前用的是另一张稿 22_42_55 的取值 #D9E7FD…，比这张深约 11 个 R 值），
-                下缘再靠组遮罩淡出到白；
-              · 插画层：第二张图（稿子那块背景的局部、分辨率更高）按稿子里的**比例**缩小放置，
-                而不是铺满 —— 初版按"稿里放大镜 60px / 图里 80px"量得的比例取 w-[102%]（渲染 1302px，
-                原图 0.62 倍）；随后（同日）"宽度还得缩小" → w-[82%]（0.50 倍），
-                再"让那个背景图标图案缩小" → **w-[62%]**（渲染 791px，原图 0.38 倍，放大镜直径 30px）。
-                横向 left 17.6%、纵向 top -71px，让放大镜仍落在带宽 ~53%、仍完整落在头部这 78px 带内。
-                规模换算：w 每降 10%，放大镜直径约小 5px（现在 62% → 30px）。
-                另加 55% 不透明度，因为稿子那条横带本身就是这张图被压白过的样子
-                （图里 #CCE4FD ↔ 稿子里 #D9E7FD ≈ 55% 白）。
-              组遮罩（62%→100% 淡出）加在外层，底色与插画一起淡出，卡片之间那 16px 缝隙里不会露硬边。
-              窄屏不显示；纯装饰 aria-hidden + pointer-events-none；它是定位元素会盖住静态内容，
-              所以标题/按钮/三栏都必须 relative z-10。 */}
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute -top-[28px] -left-[20px] -right-[20px] hidden h-[120px] overflow-hidden lg:block xl:-left-[24px] xl:-right-[24px]"
-          >
-            <div
-              className="absolute inset-0"
-              style={{
-                WebkitMaskImage: "linear-gradient(to bottom, #000 0%, #000 58%, transparent 94%)",
-                maskImage: "linear-gradient(to bottom, #000 0%, #000 58%, transparent 94%)",
+      <Header breadcrumbs={[{ label: "资料库" }]} />
+      <Main fixed className="library-workspace max-w-none gap-2 px-5 py-4 xl:px-6 [&>*+*]:mt-0">
+        <section className="library-topbar" data-testid="library-topbar">
+          <div className="library-topbar-lead">
+            <h1 className="library-topbar-title">资料库</h1>
+            <div className="library-source-control"><span className="library-source-label" aria-hidden="true">来源</span>
+            <Tabs
+              value={isLabelTab ? "label_library" : activeCategory}
+              onValueChange={(value) => {
+                setIsLabelTab(value === "label_library");
+                if (value === "label_library") { selectFile(null); return; }
+                fileEntryRequest.current += 1;
+                setFileEntryNotice(""); setFileEntryFailed(false);
+                setSelectedFolderId(null);
+                setSelectedFolderOwner(undefined);
+                setActiveCategory(value as LibraryFileCategory);
+                selectFile(null);
+                if (value === "my_files") {
+                  setSelectedScope("user");
+                } else if (value === "system_knowledge_base") {
+                  setSelectedScope("system");
+                } else {
+                  setSelectedScope(null);
+                }
               }}
             >
-              <div
-                className="absolute inset-0"
-                style={{
-                  /* 90deg（纯水平）是刻意的：101deg 时渐变带一点向下分量，实测左侧一列从上到下
-                     会暗 4 个色阶（#E3EEFD → #E1ECFB），而参考稿左侧是**平的**
-                     （x=290 一列：y2 #E4F0FD、y40 #E6F0FE、y80 #E4F0FD、y140 #E5F0FD，只有最后
-                     y155 才提亮到 #F3F8FD）。停靠点逐段对着参考稿的横向采样取值。
-                     随后（同日）用户口径"再浅一点"：整条底色再抬约 7 个色阶
-                     （左端 #E5F0FE → #ECF4FE，实测渲染 #E4F0FE → #EBF3FE）。 */
-                  background:
-                    "linear-gradient(90deg, #ecf4fe 0%, #edf4fe 25%, #eef6fe 45%, #f2f8fe 85%, #f3f9fe 100%)",
-                }}
-              />
-              <img
-                src="/banners/library-hero.png"
-                alt=""
-                className="absolute left-[17.6%] top-[-71px] w-[62%] max-w-none select-none opacity-[0.55]"
-                style={{
-                  WebkitMaskImage: "linear-gradient(to right, transparent 0%, #000 16%)",
-                  maskImage: "linear-gradient(to right, transparent 0%, #000 16%)",
-                }}
-              />
+              <TabsList className="library-source-tabs" aria-label="资料来源">
+                <TabsTrigger value="my_files">我的文件</TabsTrigger>
+                <TabsTrigger value="chat_attachments">对话附件</TabsTrigger>
+                <TabsTrigger value="ai_generated">AI 生成</TabsTrigger>
+                {systemKbEnabled ? (
+                  <TabsTrigger value="system_knowledge_base">系统知识库</TabsTrigger>
+                ) : null}
+                <LabelLibraryTab info={labelPackage} />
+              </TabsList>
+            </Tabs>
             </div>
           </div>
-          <div className="library-topbar-lead relative z-10">
-            <h1 className="library-topbar-title">知识库</h1>
-            {/* 2026-10-17：先按用户口径删掉，同一天又要求恢复 —— 这句留着。 */}
-            <p className="library-topbar-subtitle">支持医学文献、指南、药品说明书等多种场景的专业拆解。</p>
-            {/* 2026-10-17 用户口径：页签（我的知识库 / 公共知识库）从标题下面移到
-                「文件列表」这一行的右侧、刷新图标左边，见下方 library-main-header。 */}
-          </div>
-          {!isLabelTab ? <div className="library-topbar-actions relative z-10">
-            {/* 上游这轮在这里加回了「知识库快速查证」按钮（data-testid=library-knowledge-query-action）——
-                本地口径（2026-09-29）"把知识库快速查证去掉"已连同 handleOpenKnowledgeQuery 一起删除
-                （本地护栏见 components/chat/unified-kb-entry.test.ts），所以这里不恢复。
-                上游那版的 `<Header breadcrumbs=…>"资料库"` 与它自己的一层 Main/topbar 也不采纳：
-                本地这一页已按口径删掉 Header、标题固定「知识库」、底色走 .library-page-root。 */}
+          {!isLabelTab ? <div className="library-topbar-actions">
             <LibraryManagementMenu
               role={user?.role}
+              isClinicalReviewer={Boolean(user?.is_clinical_reviewer)}
               taskActivity={taskActivity}
               onOpenStorageIntegrity={() => setStorageManagerOpen(true)}
               onOpenDuplicateManager={() => setDuplicateManagerOpen(true)}
               onOpenDocumentTasks={(tab) => router.push(`/document-distillation?tab=${tab}`)}
             />
-            {canManage ? (
-              /* 用户口径（2026-09-29）："管理和上传按钮优化一下，参考能力库里面的能力管理工具和创作者中心的按钮"
-                 —— 逐字照抄能力库「进入创作中心」的样式（CapabilityLibraryPage.tsx:548）：
-                 #1677ff 蓝底白字 + 蓝色辉光投影（悬停加深一档）。
-                 几何部分（42px / 12px 圆角 / 14px 600 / 最小宽 132px / gap 8px）走与「管理」共用的
-                 LIBRARY_TOPBAR_BUTTON_CLASS，保证两个按钮等宽（用户口径："管理按钮最好和那个上传按钮的宽度是一样的"）。
-                 图标间距由 mr-2 换成按钮自身的 gap-[8px]，图标 16px → 19px。 */
+            {canManage && (isMyFilesTab || (isSystemKbTab && isAdmin)) ? (
               <Button
-                className={`${LIBRARY_TOPBAR_BUTTON_CLASS} border-[color:#1677ff] bg-[#1677ff] text-white shadow-[0_8px_20px_-8px_rgba(22,119,255,0.65)] hover:bg-[#1677ff]/90 hover:text-white hover:shadow-[0_12px_26px_-10px_rgba(22,119,255,0.75)]`}
+                size="sm"
+                className="h-8 px-3 text-[13px]"
                 disabled={!canUpload}
                 onClick={() => setUploadOpen(true)}
                 data-testid="library-upload-action"
@@ -732,15 +647,8 @@ export default function LibraryPage() {
             本地原来只在 FileTable 里提示，这里补上页面级的一行（与上游同一份文案/同一颗重试按钮）。 */}
         {fileEntryNotice ? <p role="status" className="text-sm text-muted-foreground">{fileEntryNotice}{fileEntryFailed ? <Button variant="link" size="sm" onClick={() => setFileEntryRetry((value) => value + 1)}>重试打开文件</Button> : null}</p> : null}
 
-        {/* 2026-10-17：页签搬到「文件列表」这一行后，必须让"头部"在说明书库模式下也渲染，
-            否则切到说明书库页签就再也切不回来。所以这里不再整块替换页面，只替换主区内容。 */}
-        <div className={`library-page relative z-10 !mt-[10px] ${isLabelTab ? "library-page--flat" : isMyFilesTab || isSystemKbTab ? "" : "library-page--flat"}`.trim()}>
-          {/* 用户口径（2026-09-30）："平板模式下，目录会收起来，这个目录可以不收起来吗" ——
-              原来 ≤1099px 就把左栏目录整个换成「目录」按钮 + 抽屉（Sheet）。
-              现在改成：**只有手机档（≤767px，`isNarrow`）才收起**，平板档（768~1099px）
-              目录照常内联在左栏；CSS 那边对应地把"单列"断点从 1099 改到 767。
-              上游那版用 `isCompact`（≤1099）判据，本地不采纳（同上口径）。 */}
-          {!isNarrow ? (
+        {isLabelTab && labelPackage?.available ? <LabelLibraryBrowser info={labelPackage} /> : <div className={`library-page ${isMyFilesTab || isSystemKbTab ? "" : "library-page--flat"} ${selectedFile ? "" : "clinical-library-no-selection"}`.trim()}>
+          {(isMyFilesTab || isSystemKbTab) && !isCompact ? (
             <aside className="library-sidebar">
               {/* 2026-10-17 用户口径：页签导航去掉，改成文件树里的两个根
                   ——「我的知识库」（scope=user）和「公共知识库」（scope=system）。
@@ -759,20 +667,18 @@ export default function LibraryPage() {
 
           <main className="library-main">
             <div className="library-pane-header library-main-header">
-              <div>
-                <div className="flex items-baseline gap-[8px]">
-                  <div className="library-pane-title">文件列表</div>
-                  {/* 用户口径（2026-09-29）："文件列表底部共多少条，放到头部文件列表标题后面" ——
-                      条数由 FileTable 回调上来，放在标题右侧基线对齐（稿子里没有这一项，是本次要求）。 */}
-                  <span className="text-[12px] text-[#7C8A9E]" data-testid="library-total-count">
-                    共 {libraryTotal} 条
-                  </span>
-                </div>
-                {scopeHint !== LIBRARY_UPLOAD_HINT ? (
-                  <p className="library-pane-description">{scopeHint}</p>
-                ) : null}
-              </div>
+              <p className="library-pane-description mt-0" data-testid="library-scope-hint">{scopeHint}</p>
               <div className="flex items-center gap-2">
+                {isCompact && (isMyFilesTab || isSystemKbTab) ? (
+                  <Button variant="outline" size="sm" onClick={() => setDirectoryOpen(true)}>
+                    <FolderKanban className="mr-2 size-4" />
+                    目录
+                  </Button>
+                ) : null}
+                {/* 用户口径（2026-09-29）："文件列表共多少条，放到头部文件列表标题后面" */}
+                <span className="text-[12px] text-[#7C8A9E] tabular-nums" data-testid="library-total-count">
+                  共 {libraryTotal} 条
+                </span>
                 {/* 用户口径（2026-09-29）："刷新图标小一点"（18 → 14px），随后"刷新按钮缩小"
                     —— 按钮 36×36 → 30×30，图标仍 14px。 */}
                 <Button
@@ -894,7 +800,7 @@ export default function LibraryPage() {
               </SheetContent>
             </Sheet>
           ) : null}
-        </div>
+        </div>}
 
         {/* 手机档的目录抽屉：本地口径是「只有手机档才收起目录」，上游用的是 isCompact（≤1099）；
             另加 `!isLabelTab`（说明书库视图里不需要目录抽屉）。桌面右栏「文件详情」本地已按口径删除

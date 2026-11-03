@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogPortal } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { patientRecordPageImage, patientRecordTableImage, type PatientRecordUnit } from "@/lib/api";
 import { patientRecordError } from "@/lib/patient-records";
 
@@ -13,7 +13,6 @@ const focusOnMount = (element: HTMLButtonElement | null) => element?.focus();
 export function RecordTableViewer({ versionId, unit, onClose }: {
   versionId: string; unit: PatientRecordUnit; onClose: () => void;
 }) {
-  const dialogRef = useRef<HTMLDivElement>(null);
   const [image, setImage] = useState("");
   const [fullPage, setFullPage] = useState(false);
   const [error, setError] = useState("");
@@ -29,25 +28,11 @@ export function RecordTableViewer({ versionId, unit, onClose }: {
     return () => { active = false; if (url) URL.revokeObjectURL(url); };
   }, [versionId, unit.unit_id, unit.page_no]);
   const rows = unit.structure_defect ? null : unit.table_rows;
-  function handleDialogKey(event: React.KeyboardEvent) {
-    if (event.key === "Escape") { event.preventDefault(); onClose(); return; }
-    if (event.key !== "Tab") return;
-    const buttons = Array.from(dialogRef.current?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? []);
-    if (!buttons.length) return;
-    if (event.shiftKey && document.activeElement === buttons[0]) {
-      event.preventDefault(); buttons[buttons.length - 1].focus();
-    } else if (!event.shiftKey && document.activeElement === buttons[buttons.length - 1]) {
-      event.preventDefault(); buttons[0].focus();
-    }
-  }
-  // Portal to body so the app header/sidebar stacking context cannot cover the dialog.
-  return (<Dialog open modal={false}><DialogPortal>
-    <div ref={dialogRef} role="dialog" aria-modal="true" aria-label={`第 ${unit.page_no} 页表格`} tabIndex={-1}
-      onKeyDown={handleDialogKey}
-      className="fixed inset-0 z-50 overflow-y-auto bg-background p-3 text-foreground shadow-2xl sm:p-6">
+  return (<Dialog open onOpenChange={value => { if (!value) onClose(); }}>
+    <DialogContent aria-describedby={undefined} showCloseButton={false} aria-label={`第 ${unit.page_no} 页表格`} className="max-w-6xl overflow-y-auto bg-white p-6 text-foreground">
       <div className="mx-auto max-w-[1600px] space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-lg font-semibold">第 {unit.page_no} 页 · 表格对照</h2>
+          <DialogTitle>第 {unit.page_no} 页 · 表格对照</DialogTitle>
           {/* Portal children mount after the first effect; focus when the button attaches. */}
           <Button ref={focusOnMount} variant="outline" onClick={onClose}>关闭表格</Button>
         </div>
@@ -103,6 +88,6 @@ export function RecordTableViewer({ versionId, unit, onClose }: {
           </section>
         </div>
       </div>
-    </div>
-  </DialogPortal></Dialog>);
+    </DialogContent>
+  </Dialog>);
 }

@@ -134,7 +134,7 @@ export default function KbSubmissionsPage(): JSX.Element {
       <Header />
       <Main>
         <div className="mb-4 flex items-center justify-between">
-          <h1 className="text-2xl font-bold tracking-tight">KB 上传审批</h1>
+          <h1 className="text-2xl font-bold tracking-tight">知识提交与审批</h1>
           <Select value={statusFilter} onValueChange={(v) => { setStatusFilter(v === "all" ? "" : v); setPage(1); }}>
             <SelectTrigger className="w-[140px]"><SelectValue placeholder="全部状态" /></SelectTrigger>
             <SelectContent>
@@ -146,7 +146,7 @@ export default function KbSubmissionsPage(): JSX.Element {
           </Select>
         </div>
 
-        <PageSectionCard title="上传申请列表">
+        <PageSectionCard hideHeader title="上传申请列表">
           {loading ? (
             <div className="p-6 text-center text-muted-foreground">加载中...</div>
           ) : items.length === 0 ? (

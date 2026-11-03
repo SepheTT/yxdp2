@@ -41,7 +41,7 @@ export function RunResultRenderer({ detail, sourceOwner, runPurpose, markdownOut
   // Edits replace the shown author result in place; a new detail (refresh) resets it.
   const [edited, setAuthorView] = useState<{ runId: string; view: AuthorResultView } | null>(null);
   const analysis = getSkillRunAnalysisResult(detail);
-  const authorView = edited?.runId === detail.run_id ? edited.view : detail.result_view || null;
+  const authorView = edited && edited.runId === detail.run_id ? edited.view : detail.result_view || null;
   const decision = (analysis.output_object as {decision?: DecisionResult} | undefined)?.decision || authorView?.decision;
   const output = analysis.output;
   const artifacts = getGeneralRunArtifacts(detail);

@@ -261,7 +261,7 @@ export function SkillRunsBoardPage(): JSX.Element {
   const router = useRouter();
   const { user: authUser } = useAuth();
   const [items, setItems] = useState<ReviewListItem[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState<ReviewQuery>({ page: 1, page_size: 10 });
   const [keywordInput, setKeywordInput] = useState("");
   const [statusInput, setStatusInput] = useState<string>(ALL_VALUE);
@@ -390,38 +390,19 @@ export function SkillRunsBoardPage(): JSX.Element {
 
   return (
     <>
-      <Header breadcrumbs={[{ label: "任务看板" }]}>
-        <div className="ml-auto flex items-center gap-2">
-          <Button variant="outline" size="sm" onClick={() => void load()} disabled={loading}>
-            {loading ? <Loader2 className="size-4 animate-spin" /> : <RefreshCcw className="size-4" />}
-            刷新
-          </Button>
-          <Button size="sm" asChild>
-            <Link href="/my-skills">
-              <ClipboardList className="size-4" />
-              浏览能力
-            </Link>
-          </Button>
-        </div>
-      </Header>
-      <Main>
-        <div className="mx-auto flex max-w-[1400px] flex-col gap-6">
-          <nav aria-label="任务分类" className="flex flex-wrap items-center gap-2 rounded-md border border-faint bg-card p-2">
-            <Button size="sm" aria-current="page">运行记录</Button>
-            {schedulerEnabled && authUser && canAccessProductCapability(matchProductCapability("/scheduled-tasks")!, { role: authUser.role as ProductRole, accessProfile: authUser.access_profile, featureFlags: { scheduler: schedulerEnabled } }) ? <Button variant="ghost" size="sm" asChild><Link href="/scheduled-tasks">定时任务</Link></Button> : null}
-            <span className="ml-auto px-2 text-caption-light text-muted-foreground">运行记录展示每次执行的结果；定时任务可设置执行时间并管理调度。</span>
-          </nav>
+      <Main className="clinical-flat-list">
+        <div className="flex w-full flex-col gap-0">
           {authUser?.role !== "admin" ? <p className="text-sm text-muted-foreground">{authUser?.role === "viewer" ? "当前账号只能查看和下载运行结果，不能取消、重跑或创建定时任务。" : "只能取消或重跑自己的运行；其他运行可查看和下载。"}</p> : null}
           <PageSectionCard
             title="运行记录"
-            description="按能力、结论、状态与时间范围筛选实际运行；选定能力并查询后，可把这段时间的结果导出成 Excel。"
+            headingLevel={1}
             action={
               <div className="flex flex-wrap items-center justify-end gap-2">
                 <Badge variant="secondary">共 {total} 条</Badge>
                 <Badge variant={activeFilterCount > 0 ? "info" : "secondary"}>
                   已应用筛选 {activeFilterCount}
                 </Badge>
-                <Badge variant="secondary">每页 {query.page_size ?? 10} 条</Badge>
+                <Button variant="outline" size="sm" onClick={() => void load()} disabled={loading}><RefreshCcw className="size-4" />刷新</Button>
               </div>
             }
           >
@@ -555,7 +536,7 @@ export function SkillRunsBoardPage(): JSX.Element {
                   description={
                     activeFilterCount > 0
                       ? "换一个筛选条件，或清空条件后重新查看全部任务。"
-                      : "上传文档并运行分析后，任务会出现在这里。"
+                      : "执行患者检查或其他智能体后，可在这里查看结果与报告。"
                   }
                   action={
                     activeFilterCount > 0 ? (

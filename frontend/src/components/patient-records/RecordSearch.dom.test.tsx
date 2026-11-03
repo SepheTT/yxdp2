@@ -3,7 +3,7 @@ import { test } from "node:test";
 import React from "react";
 import { JSDOM } from "jsdom";
 const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://localhost" });
-for (const name of ["window", "document", "navigator", "HTMLElement", "Element", "Node", "MutationObserver", "Event", "MouseEvent", "getComputedStyle"])
+for (const name of ["window", "document", "navigator", "HTMLElement", "Element", "Node", "MutationObserver", "Event", "MouseEvent", "CustomEvent", "NodeFilter", "HTMLInputElement", "getComputedStyle"])
  Object.defineProperty(globalThis, name, { value: name === "window" ? dom.window : (dom.window as unknown as Record<string, unknown>)[name], configurable: true });
 Object.assign(globalThis, { React, IS_REACT_ACT_ENVIRONMENT: true });
 let status = "complete";

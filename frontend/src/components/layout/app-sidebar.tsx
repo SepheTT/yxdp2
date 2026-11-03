@@ -120,7 +120,7 @@ export function AppSidebar({
     isMobile,
     sidebarState: state,
   })
-  const brandHref = productShellEnabled && chatEnabled ? '/chat' : '/'
+  const brandHref = user?.access_profile !== 'chat_first' ? '/' : productShellEnabled && chatEnabled ? '/chat' : '/'
 
   // 设计稿的平板档：781–1100px 时侧栏自动收成 66px 窄栏（/portal 里 apply() 的同一条规则）。
   // 只对 icon 型（标准路由）生效——offcanvas（工作台抽屉）"收起"等于把侧栏移出屏幕，不适用。

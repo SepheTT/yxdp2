@@ -981,38 +981,11 @@ export default function AuditsPage(): JSX.Element {
     <>
       <Header breadcrumbs={[{ label: "管理" }, { label: "运行审计" }]} />
       <Main className="space-y-6">
-        <section className="overflow-hidden rounded-2xl border border-faint shadow-sm">
-          <div className="bg-card px-4 py-3">
-            <div className="flex flex-col gap-2.5 xl:flex-row xl:items-center xl:justify-between">
-              <div className="flex min-w-0 flex-wrap items-center gap-2">
-                <h1 className="text-[23px] font-semibold tracking-tight text-foreground">运行审计</h1>
-              </div>
 
-              <div className="grid gap-1.5 sm:grid-cols-2 xl:min-w-[608px] xl:grid-cols-4">
-                <div className="flex min-h-[38px] items-center justify-between gap-2 rounded-md border border-faint bg-background/80 px-2 py-1 shadow-sm">
-                  <div className="min-w-0 text-[9px] font-medium tracking-wide text-muted-foreground">技能分析</div>
-                  <div className="shrink-0 text-sm font-semibold tracking-tight text-foreground">Evidence</div>
-                </div>
-                <div className="flex min-h-[38px] items-center justify-between gap-2 rounded-md border border-faint bg-background/80 px-2 py-1 shadow-sm">
-                  <div className="min-w-0 text-[9px] font-medium tracking-wide text-muted-foreground">通用任务</div>
-                  <div className="shrink-0 text-sm font-semibold tracking-tight text-foreground">Trace</div>
-                </div>
-                <div className="flex min-h-[38px] items-center justify-between gap-2 rounded-md border border-success-border bg-success-bg px-2 py-1 shadow-sm">
-                  <div className="min-w-0 text-[9px] font-medium tracking-wide text-muted-foreground">MCP 调用</div>
-                  <div className="shrink-0 text-sm font-semibold tracking-tight text-foreground">Tools</div>
-                </div>
-                <div className="flex min-h-[38px] items-center justify-between gap-2 rounded-md border border-info-border bg-info-bg px-2 py-1 shadow-sm">
-                  <div className="min-w-0 text-[9px] font-medium tracking-wide text-muted-foreground">原文访问</div>
-                  <div className="shrink-0 text-sm font-semibold tracking-tight text-foreground">Docs</div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </section>
 
         <PageSectionCard
-          title="审计视图"
-          description="按运行类型切换不同审计表格，并查看各类任务与原文访问的详细记录。"
+          title="运行审计"
+          headingLevel={1}
         >
           <div className="px-6 py-5">
             <Tabs defaultValue="review">

@@ -306,37 +306,17 @@ export default function UsersPage(): JSX.Element {
     <>
       <Header breadcrumbs={[{ label: "管理" }, { label: "用户管理" }]} />
       <Main className="space-y-6">
-        <section className="overflow-hidden rounded-2xl border border-faint shadow-sm">
-          <div className="bg-card px-4 py-3">
-            <div className="flex flex-col gap-2.5 xl:flex-row xl:items-center xl:justify-between">
-              <div className="flex min-w-0 flex-wrap items-center gap-2">
-                <h1 className="text-[23px] font-semibold tracking-tight text-foreground">用户管理</h1>
-              </div>
 
-              <div className="grid gap-1.5 sm:grid-cols-3 xl:min-w-[456px]">
-                <MetricCard label="总用户数" value={String(total)} hint="按当前查询条件返回的总量。" />
-                <MetricCard label="当前页启用" value={String(activeCount)} hint="当前页内处于正常状态的账号。" tone="success" />
-                <MetricCard label="管理员" value={String(adminCount)} hint="当前页内拥有管理员角色的账号。" />
-              </div>
-            </div>
-          </div>
-        </section>
 
         <PageSectionCard
-          title="用户列表"
-          description={
-            ssoEnabled
-              ? "统一登录已启用：账号由统一登录自动开通，本页用于查看账号与调整角色/权限。"
-              : "支持分页浏览、角色筛选和弹窗编辑用户信息。"
-          }
-          action={
-            ssoEnabled ? null : (
-              <Button onClick={() => setCreateOpen(true)}>
-                <Plus className="mr-2 h-4 w-4" />
-                创建用户
-              </Button>
-            )
-          }
+          title="用户管理"
+          headingLevel={1}
+          action={(
+            <Button onClick={() => setCreateOpen(true)}>
+              <Plus className="mr-2 h-4 w-4" />
+              创建用户
+            </Button>
+          )}
         >
           <div className="flex flex-wrap gap-3 border-b border-faint px-6 py-4">
             <div className="relative min-w-[220px] flex-1">
@@ -410,7 +390,7 @@ export default function UsersPage(): JSX.Element {
                       <TableHead className="w-[160px]">用户名</TableHead>
                       <TableHead className="w-[160px]">显示名</TableHead>
                       <TableHead className="w-[100px]">角色</TableHead>
-                      <TableHead className="w-[120px]">部门</TableHead>
+                      <TableHead className="w-[120px]">科室</TableHead>
                       <TableHead className="w-[80px]">主管</TableHead>
                       <TableHead className="w-[100px]">临床审核</TableHead>
                       <TableHead className="w-[80px]">状态</TableHead>
@@ -462,14 +442,12 @@ export default function UsersPage(): JSX.Element {
                         <TableCell>{formatDateTime(user.created_at)}</TableCell>
                         <TableCell>
                           <div className="flex gap-1">
-                            <Button variant="ghost" size="sm" onClick={() => openEdit(user)} title="编辑">
+                            <Button variant="ghost" size="sm" onClick={() => openEdit(user)} title="编辑" aria-label={`编辑用户 ${user.username}`}>
                               <Pencil className="h-4 w-4" />
                             </Button>
-                            {ssoEnabled ? null : (
-                              <Button variant="ghost" size="sm" onClick={() => openResetPassword(user)} title="重置密码">
-                                <KeyRound className="h-4 w-4" />
-                              </Button>
-                            )}
+                            <Button variant="ghost" size="sm" onClick={() => openResetPassword(user)} title="重置密码" aria-label={`重置用户 ${user.username} 的密码`}>
+                              <KeyRound className="h-4 w-4" />
+                            </Button>
                           </div>
                         </TableCell>
                       </TableRow>
@@ -613,7 +591,7 @@ export default function UsersPage(): JSX.Element {
                 />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="create-department">部门</Label>
+                <Label htmlFor="create-department">科室</Label>
                 <Select
                   value={createForm.department || "__none__"}
                   onValueChange={(v) =>
@@ -634,7 +612,7 @@ export default function UsersPage(): JSX.Element {
                 </Select>
               </div>
               <div className="flex items-center justify-between">
-                <Label htmlFor="create-dept-head">部门主管</Label>
+                <Label htmlFor="create-dept-head">科室主管</Label>
                 <Switch
                   id="create-dept-head"
                   checked={createForm.is_department_head ?? false}
@@ -765,7 +743,7 @@ export default function UsersPage(): JSX.Element {
                 />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="edit-department">部门</Label>
+                <Label htmlFor="edit-department">科室</Label>
                 <Select
                   value={editForm.department || "__none__"}
                   onValueChange={(v) =>
@@ -786,7 +764,7 @@ export default function UsersPage(): JSX.Element {
                 </Select>
               </div>
               <div className="flex items-center justify-between">
-                <Label htmlFor="edit-dept-head">部门主管</Label>
+                <Label htmlFor="edit-dept-head">科室主管</Label>
                 <Switch
                   id="edit-dept-head"
                   checked={editForm.is_department_head ?? false}

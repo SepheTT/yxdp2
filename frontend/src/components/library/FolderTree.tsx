@@ -28,6 +28,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ChevronRight, Loader2, Pencil, Plus, Trash2 } from "lucide-react";
+import { SectionSkeleton } from "@/components/shared/SectionSkeleton";
 import { cn } from "@/lib/utils";
 import {
   AlertDialog,
@@ -699,10 +700,8 @@ export default function FolderTree({
           目录标题（含"共 N 条"和「＋新建」）这一行的**下方**、文件树上方。 */}
       {belowHeader ? <div className="shrink-0 px-[12px] pb-[8px]">{belowHeader}</div> : null}
 
-      {loading ? (
-        <div className="flex flex-1 items-center justify-center py-[24px] text-muted-foreground">
-          <Loader2 className="h-[16px] w-[16px] animate-spin" />
-        </div>
+      {loading && folders.length === 0 ? (
+        <SectionSkeleton rows={4} label="正在加载目录" />
       ) : (
         <div className="min-h-0 flex-1 overflow-y-auto p-[8px]">
           {virtualRoots.map((root) => {

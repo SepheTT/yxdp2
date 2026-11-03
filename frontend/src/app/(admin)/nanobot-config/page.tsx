@@ -62,7 +62,7 @@ export default function NanobotConfigPage(): JSX.Element {
       setAgentMd(nanobotConfig.agent_md);
     } catch (unknownError: unknown) {
       const message = unknownError instanceof Error ? unknownError.message : "unknown error";
-      setError(`IM 助手功能不可用：${message}。如需排查请查看后端日志。`);
+      setError(message.includes("不存在") || message.includes("Not Found") ? "当前部署未提供 IM 助手服务，请联系系统管理员确认启用状态。" : `IM 助手暂不可用：${message}`);
     } finally {
       setLoading(false);
     }
@@ -116,7 +116,8 @@ export default function NanobotConfigPage(): JSX.Element {
         <Main>
           <PageSectionCard
             title="IM 助手配置"
-            description="后端不可用时，会在这里直接提示真实错误。"
+            headingLevel={1}
+            description="配置院内消息通道与助手服务。"
           >
             <div className="px-6 py-6">
               <Alert className="border-warning-border bg-warning-bg text-warning-fg">

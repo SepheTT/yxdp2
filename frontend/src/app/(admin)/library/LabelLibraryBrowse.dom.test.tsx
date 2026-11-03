@@ -110,6 +110,22 @@ async function run() {
     console.log(`PASS ${state}: tab hidden and no notice on any available tab`);
   }
 
+  // A source is a list filter: read-only sources must not advertise uploads.
+  {
+    mode = 'available';
+    const view = render(<Page />);
+    await view.findByRole('tab', { name: '药品说明书库' });
+    assert.ok(view.getByTestId('library-upload-action'));
+    assert.equal(view.queryByTestId('library-knowledge-query-action'), null, 'unavailable Q&A does not leave a disabled toolbar placeholder');
+    for (const source of ['对话附件', 'AI 生成']) {
+      fireEvent.mouseDown(view.getByRole('tab', { name: source }), { button: 0, ctrlKey: false });
+      await waitFor(() => assert.equal(view.queryByTestId('library-upload-action'), null));
+    }
+    fireEvent.mouseDown(view.getByRole('tab', { name: '我的文件' }), { button: 0, ctrlKey: false });
+    await waitFor(() => assert.equal(view.queryAllByTestId('library-upload-action').length, 1));
+    cleanup();
+  }
+
   async function openLibrary() {
     const view = render(<Page />);
     const tab = await view.findByRole('tab', { name: '药品说明书库' });

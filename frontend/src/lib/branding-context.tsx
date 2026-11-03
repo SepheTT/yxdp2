@@ -71,3 +71,8 @@ export function useBranding(): BrandingContextValue {
     refreshBranding: async () => DEFAULT_PLATFORM_BRANDING,
   };
 }
+
+/** Preserve configured names while retiring the old generic platform default. */
+export function workstationName(name?: string | null): string {
+  return name?.trim() && name.trim() !== "MedAI OS" ? name.trim() : "院内药师工作站";
+}

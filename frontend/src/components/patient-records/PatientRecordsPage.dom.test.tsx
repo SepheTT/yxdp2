@@ -40,7 +40,8 @@ test("tabs replace the table, keep URL through refresh/history and scope upload 
   const { default: Page } = await import("../../app/(reviewer)/patient-records/page");
   const view = render(<Page />);
   await waitFor(() => assert.ok(screen.getByRole("button", { name: "查看" })));
-  assert.ok(screen.getByRole("button", { name: "上传病历" }));
+  assert.equal(screen.getAllByRole("button", { name: "上传病历" }).length, 1, "one upload entry");
+  assert.equal(screen.queryByText("批量运行"), null, "no batch toolbar without selection");
   fireEvent.mouseDown(screen.getByRole("tab", { name: "院内病案" }), { button: 0, ctrlKey: false });
   assert.equal(params.get("tab"), "his");
   await act(async () => view.rerender(<Page />));

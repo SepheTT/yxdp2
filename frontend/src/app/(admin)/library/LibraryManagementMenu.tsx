@@ -1,7 +1,7 @@
 "use client";
 
-import Link from "next/link";
-import { ChevronDown, Settings } from "lucide-react";
+import Link from "@/components/layout/navigation-link";
+import { ChevronDown } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -27,6 +27,7 @@ const GOVERNANCE_ENTRY_IDS = [
   "knowledge.submissions",
   "knowledge.rule_assets",
   "knowledge_admin.kb",
+  "knowledge_admin.vocabulary",
 ];
 
 /**
@@ -59,12 +60,14 @@ export const LIBRARY_TOPBAR_BUTTON_CLASS =
  */
 export function LibraryManagementMenu({
   role,
+  isClinicalReviewer = false,
   taskActivity,
   onOpenStorageIntegrity,
   onOpenDuplicateManager,
   onOpenDocumentTasks,
 }: {
   role?: string;
+  isClinicalReviewer?: boolean;
   /** Unfinished *task* counts, from the same projection the file table reads. */
   taskActivity?: DocumentTargetActivitySummary | null;
   onOpenStorageIntegrity: () => void;
@@ -74,7 +77,7 @@ export function LibraryManagementMenu({
   if (role !== "admin" && role !== "member" && role !== "viewer") return null;
   const isAdmin = role === "admin";
   const canManage = role === "admin" || role === "member";
-  const context = { role: role as ProductRole, accessProfile: "standard" as const };
+  const context = { role: role as ProductRole, accessProfile: "standard" as const, isClinicalReviewer };
   const governance = GOVERNANCE_ENTRY_IDS
     .map((id) => getProductCapability(id))
     .filter((entry): entry is NonNullable<typeof entry> => Boolean(entry))
@@ -87,21 +90,7 @@ export function LibraryManagementMenu({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        {/* 用户口径（2026-09-29）："管理和上传按钮优化一下，参考能力库里面的能力管理工具和创作者中心的按钮"
-            —— 逐字照抄能力库「能力管理工具」的样式（CapabilityLibraryPage.tsx:542 传进菜单的 className）：
-            42px 高 / 12px 圆角 / #dce6f2 浅边 / 白底 / 14px 600 字 / #17366f 字色 + 两级浅蓝投影。
-            随后（同日）："管理你肯定要有箭头啊，下拉箭头啊，管理按钮最好和那个上传按钮的宽度是一样的"
-            —— 箭头加回来，几何样式改走共用常量以便与上传按钮等宽。
-            再后（同日）："把管理的图标去了" —— 左侧的 Landmark 图标删除，只留「管理 + 下拉箭头」。
-            再后（同日）："给管理换个图标" —— 换成 Settings（齿轮，最直白的"管理/设置"字形；
-            不用能力库那个 Wrench，避免和「能力管理工具」看起来是同一个按钮），恢复 19px。 */}
-        <Button
-          variant="outline"
-          className={`${LIBRARY_TOPBAR_BUTTON_CLASS} border-[color:#dce6f2] bg-white/95 text-[#17366f] shadow-[0_6px_18px_-8px_rgba(20,60,120,0.35)] hover:bg-white hover:shadow-[0_10px_24px_-10px_rgba(20,60,120,0.45)]`}
-          aria-label="管理"
-          data-testid="library-management-trigger"
-        >
-          <Settings className="size-[19px]" aria-hidden="true" />
+        <Button variant="outline" size="sm" className="h-8 gap-1.5 px-3 text-[13px]" aria-label="管理" data-testid="library-management-trigger">
           管理
           {showBadge ? (
             <span
@@ -150,12 +139,12 @@ export function LibraryManagementMenu({
           </>
         ) : null}
         {isAdmin ? (
-          <DropdownMenuItem data-testid="library-management-storage" onSelect={onOpenStorageIntegrity}>
+          <DropdownMenuItem data-testid="library-management-storage" onSelect={() => setTimeout(onOpenStorageIntegrity, 0)}>
             存储完整性
           </DropdownMenuItem>
         ) : null}
         {canManage ? (
-          <DropdownMenuItem data-testid="library-management-duplicates" onSelect={onOpenDuplicateManager}>
+          <DropdownMenuItem data-testid="library-management-duplicates" onSelect={() => setTimeout(onOpenDuplicateManager, 0)}>
             重复文件管理
           </DropdownMenuItem>
         ) : null}

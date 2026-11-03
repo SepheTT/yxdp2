@@ -133,6 +133,7 @@ export default function AdminMarketPage(): JSX.Element {
     postCommitError?: string;
     missingDependencies?: string[];
   } | null>(null);
+  const [loadError, setLoadError] = useState("");
   const [modalOpen, setModalOpen] = useState(false);
   const [creating, setCreating] = useState(false);
 
@@ -159,11 +160,12 @@ export default function AdminMarketPage(): JSX.Element {
 
   async function loadListings(): Promise<void> {
     setLoading(true);
+    setLoadError("");
     try {
       const result = await listMarketListings({ include_all: true });
       setListings(result);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "加载 listings 失败");
+      setLoadError(error instanceof Error ? error.message : "市场条目加载失败");
     } finally {
       setLoading(false);
     }
@@ -335,32 +337,18 @@ export default function AdminMarketPage(): JSX.Element {
     <>
       <Header breadcrumbs={[{ label: "管理", href: "/skills" }, { label: "市场条目管理" }]} />
       <Main className="space-y-6">
-        <section className="overflow-hidden rounded-2xl border border-faint shadow-sm">
-          <div className="bg-card px-4 py-3">
-            <div className="flex flex-col gap-2.5 xl:flex-row xl:items-center xl:justify-between">
-              <div className="flex min-w-0 flex-wrap items-center gap-2">
-                <h1 className="text-[23px] font-semibold tracking-tight text-foreground">市场条目管理</h1>
-              </div>
 
-              <div className="grid gap-1.5 sm:grid-cols-3 xl:min-w-[456px]">
-                <MetricCard label="全部条目" value={String(listings.length)} hint="包含草稿、已发布和已归档。" />
-                <MetricCard label="线上可见" value={String(publishedCount)} hint="当前对外可安装的市场项。" tone="success" />
-                <MetricCard label="GitHub 同步" value={String(githubCount)} hint="支持刷新候选版本与运行校验。" />
-              </div>
-            </div>
-          </div>
-        </section>
 
         <PageSectionCard
-          title="市场条目"
-          description="集中查看各个市场条目的状态、来源与可执行操作。"
+          title="市场管理"
+          headingLevel={1}
           action={(
             <div className="flex gap-2">
               <Button variant="outline" size="sm" onClick={() => void loadListings()}>
                 <RefreshCcw className="mr-2 h-4 w-4" />
                 刷新
               </Button>
-              <Button size="sm" onClick={() => setModalOpen(true)}>
+              <Button size="sm" disabled={loading || Boolean(loadError)} onClick={() => setModalOpen(true)}>
                 创建条目
               </Button>
             </div>
@@ -372,13 +360,13 @@ export default function AdminMarketPage(): JSX.Element {
               <Skeleton className="h-12 w-full" />
               <Skeleton className="h-12 w-full" />
             </div>
-          ) : listings.length === 0 ? (
+          ) : loadError ? (<Alert variant="destructive" className="m-4"><AlertDescription><p>市场服务暂不可用：{loadError}</p><Button variant="outline" size="sm" className="mt-3" onClick={() => void loadListings()}>重新加载</Button></AlertDescription></Alert>) : listings.length === 0 ? (
             <div className="px-6 py-6">
               <EmptyState
                 icon={<Store className="h-10 w-10" />}
                 title="还没有市场条目"
                 description="创建第一条条目后，就可以在市场中发布、校验和管理技能展示项。"
-                action={<Button onClick={() => setModalOpen(true)}>创建条目</Button>}
+
               />
             </div>
           ) : (

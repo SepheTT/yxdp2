@@ -1,5 +1,6 @@
 "use client";
 
+import { SectionSkeleton } from "@/components/shared/SectionSkeleton";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ChevronDown, Filter, FolderInput, Loader2, Pencil, Search } from "lucide-react";
 import { DOCUMENT_TYPES, documentTypeLabel, type DocumentType } from "@/lib/document-types";
@@ -666,9 +667,7 @@ export default function FileTable({
       </div>
 
       {loading ? (
-        <div className="flex justify-center py-12">
-          <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
-        </div>
+        <SectionSkeleton variant="table" rows={5} label="正在加载文件列表" />
       ) : files.length === 0 ? (
         <div className="flex justify-center py-12 text-caption-light text-muted-foreground">
           暂无文件

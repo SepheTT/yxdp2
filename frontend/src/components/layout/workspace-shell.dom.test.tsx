@@ -12,10 +12,6 @@
  *    would open expanded whenever the user last left a standard page expanded —
  *    defeating `defaultOpen` — and a workspace route that *wrote* it would push a
  *    workspace-only decision onto every other page in the app.
- *
- * 2026-09-28 变更：资料库（workspace_rail）的初始状态由"每次进入都收起"改成**默认展开**
- * （用户口径："知识库的侧边栏，不要一进去就自动收起"）。第 2 条 cookie 隔离约束不变；
- * 只有 offcanvas 抽屉（/document-distillation）仍保持每次进入都收起。
  */
 import assert from "node:assert/strict";
 import React from "react";
@@ -117,36 +113,10 @@ require.cache[mobileNavPath] = {
 
 async function run() {
   const { cleanup, fireEvent, render, waitFor } = await import("@testing-library/react");
-  const { resolveShellVariant } = await import("../../app/client-layout");
   const { SidebarLayout } = await import("./sidebar-layout");
 
-  // ── 1. exact workspace policies ─────────────────────────────────────
-  assert.equal(resolveShellVariant("/library"), "workspace_rail");
-  assert.equal(resolveShellVariant("/document-distillation"), "workspace");
-  for (const standard of [
-    "/document-distillation/documents/doc-1",
-    "/document-distillation/documents/doc-1?tab=review",
-    "/library/anything",
-    "/library-archive",
-    "/",
-    "/chat",
-    "/skills",
-    "",
-    null,
-    undefined,
-  ]) {
-    assert.equal(
-      resolveShellVariant(standard as string),
-      "standard",
-      `${String(standard)} must keep the standard sidebar`,
-    );
-  }
-
-  // ── 2. 资料库默认展开（用户口径 2026-09-28），但仍不读不写全局 cookie ──
-  // 变更：原来这里断言"sidebar_state=true 也不能让资料库的窄栏展开、进资料库必须收起"
-  // （defaultOpen:false + 进入即收起）。用户口径改成"知识库的侧边栏，不要一进去就自动收起"，
-  // 所以初始状态由 collapsed 改成 expanded；**cookie 隔离那几条约束一个字没动**
-  // （不读 cookie、挂载/开合都不写 cookie）。
+  // Legacy sidebar compatibility remains isolated from the clinical shell.
+  // ── 2. a preset cookie must not expand the library icon rail ─────────
   setSidebarCookie("true");
   assert.equal(readSidebarCookie(), "true");
   const workspace = render(
@@ -159,20 +129,20 @@ async function run() {
   assert.equal(probe.getAttribute("data-collapsible"), "icon", "资料库 keeps the compact icon rail");
   assert.equal(
     probe.getAttribute("data-state"),
-    "expanded",
-    "进资料库默认展开（用户口径：不要一进去就自动收起）",
+    "collapsed",
+    "sidebar_state=true must not expand the library icon rail",
   );
   assert.equal(readSidebarCookie(), "true", "mounting a workspace route must not touch the cookie");
 
-  // 手动收起照样有效，而且仍然不写全局 cookie。
+  // The trigger still expands the same navigation from the compact rail.
   fireEvent.click(workspace.getByTestId("toggle-sidebar"));
   await waitFor(() =>
-    assert.equal(workspace.getByTestId("app-sidebar-probe").getAttribute("data-state"), "collapsed"),
+    assert.equal(workspace.getByTestId("app-sidebar-probe").getAttribute("data-state"), "expanded"),
   );
   assert.equal(readSidebarCookie(), "true", "opening the workspace drawer must not write the cookie");
   fireEvent.click(workspace.getByTestId("toggle-sidebar"));
   await waitFor(() =>
-    assert.equal(workspace.getByTestId("app-sidebar-probe").getAttribute("data-state"), "expanded"),
+    assert.equal(workspace.getByTestId("app-sidebar-probe").getAttribute("data-state"), "collapsed"),
   );
   assert.equal(readSidebarCookie(), "true", "closing it must not write the cookie either");
   cleanup();

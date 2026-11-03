@@ -59,6 +59,7 @@ export function DocumentKnowledgeTaskList({
   onPageChange,
   onPageSizeChange,
   onRefresh,
+  hideHeader = false,
 }: {
   tab: DocumentKnowledgeTaskTab;
   /** All tasks of the visible tab, already ordered. */
@@ -67,6 +68,7 @@ export function DocumentKnowledgeTaskList({
   pageSize: number;
   selectedKey: string | null;
   refreshing?: boolean;
+  hideHeader?: boolean;
   onSelect: (task: DocumentKnowledgeTask) => void;
   onOpen: (task: DocumentKnowledgeTask) => void;
   onPageChange: (page: number) => void;
@@ -85,7 +87,7 @@ export function DocumentKnowledgeTaskList({
 
   return (
     <section className="task-pane task-pane--main" data-testid="document-task-main">
-      <div className="task-pane-header">
+      {!hideHeader ? <div className="task-pane-header">
         <div>
           <div className="task-pane-title">任务列表</div>
           <p className="task-pane-description">仅显示未完成任务</p>
@@ -94,7 +96,7 @@ export function DocumentKnowledgeTaskList({
           <RefreshCw className={cn("mr-2 size-3.5", refreshing && "animate-spin")} />
           刷新
         </Button>
-      </div>
+      </div> : null}
 
       {total === 0 ? (
         <div className="task-empty" data-testid="document-task-empty">

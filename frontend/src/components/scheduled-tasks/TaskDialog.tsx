@@ -15,6 +15,7 @@ import {
   DialogContent,
   DialogHeader,
   DialogTitle,
+  DialogDescription,
   DialogFooter,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -53,6 +54,8 @@ interface TaskDialogProps {
    */
   presetSkillId?: string | null;
   presetSkillVersionId?: string | null;
+  presetTaskName?: string;
+  presetInputText?: string;
 }
 
 export function TaskDialog({
@@ -62,6 +65,8 @@ export function TaskDialog({
   onSuccess,
   presetSkillId = null,
   presetSkillVersionId = null,
+  presetTaskName = "",
+  presetInputText = "",
 }: TaskDialogProps) {
   const { user } = useAuth();
   const isAdmin = user?.role === "admin";
@@ -139,10 +144,10 @@ export function TaskDialog({
         setNotifyOn(task.notify_on as "always" | "failure" | "never");
         setCronPreset("自定义");
       } else {
-        setTaskName("");
+        setTaskName(presetTaskName);
         setSkillId(presetSkillId ?? "");
         setSkillVersionId(presetSkillId ? presetSkillVersionId ?? null : null);
-        setInputText("");
+        setInputText(presetInputText);
         setTriggerType("cron");
         setCronPreset("每天");
         setCronTime("08:00");
@@ -159,7 +164,7 @@ export function TaskDialog({
       setError("");
       setCronPreviewRuns([]);
     }
-  }, [open, presetSkillId, presetSkillVersionId, task]);
+  }, [open, presetSkillId, presetSkillVersionId, presetTaskName, presetInputText, task]);
 
   // Auto-build cron from preset + time
   useEffect(() => {
@@ -203,6 +208,7 @@ export function TaskDialog({
     setError("");
     if (!taskName.trim()) { setError("请输入任务名称"); return; }
     if (!skillId) { setError("请选择能力"); return; }
+    if (!skills.some((skill) => skill.skill_id === skillId)) { setError("该能力暂不可用于定时任务，请重新选择。"); return; }
 
     setLoading(true);
     try {
@@ -241,18 +247,19 @@ export function TaskDialog({
       <DialogContent className="max-w-lg max-h-[80vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{isEdit ? "编辑定时任务" : "新建定时任务"}</DialogTitle>
+          <DialogDescription>选择已发布的智能体或工作流，核对任务输入与执行时间。</DialogDescription>
         </DialogHeader>
 
         <div className="space-y-4 py-2">
           {/* Task Name */}
           <div>
-            <Label>任务名称 *</Label>
-            <Input value={taskName} onChange={(e) => setTaskName(e.target.value)} placeholder="如：每日药品价格采集" maxLength={100} />
+            <Label htmlFor="scheduled-task-name">任务名称 *</Label>
+            <Input id="scheduled-task-name" value={taskName} onChange={(e) => setTaskName(e.target.value)} placeholder="如：每日住院用药检查" maxLength={100} />
           </div>
 
           {/* Skill */}
           <div>
-            <Label>选择能力 *</Label>
+            <Label htmlFor="scheduled-task-skill">选择能力 *</Label>
             <Select
               value={skillId}
               onValueChange={(value) => {
@@ -260,7 +267,7 @@ export function TaskDialog({
                 setSkillVersionId(value === presetSkillId ? presetSkillVersionId ?? null : null);
               }}
             >
-              <SelectTrigger><SelectValue placeholder="选择一个能力" /></SelectTrigger>
+              <SelectTrigger id="scheduled-task-skill"><SelectValue placeholder="选择一个能力" /></SelectTrigger>
               <SelectContent>
                 {skills.map((s) => (
                   <SelectItem key={s.skill_id} value={s.skill_id}>{s.skill_name}</SelectItem>
@@ -272,8 +279,8 @@ export function TaskDialog({
 
           {/* Input Text */}
           <div>
-            <Label>输入内容</Label>
-            <Textarea value={inputText} onChange={(e) => setInputText(e.target.value)} placeholder="能力的输入参数..." rows={3} />
+            <Label htmlFor="scheduled-task-input">输入内容</Label>
+            <Textarea id="scheduled-task-input" value={inputText} onChange={(e) => setInputText(e.target.value)} placeholder="能力的输入参数..." rows={3} />
           </div>
 
           {/* Schedule Config */}
@@ -382,7 +389,7 @@ export function TaskDialog({
 
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>取消</Button>
-          <Button onClick={handleSubmit} disabled={loading || skillsLoading || Boolean(skillsError) || !skills.length}>
+          <Button onClick={handleSubmit} disabled={loading || skillsLoading || Boolean(skillsError) || !skills.some((skill) => skill.skill_id === skillId)}>
             {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
             {isEdit ? "保存" : "创建定时任务"}
           </Button>

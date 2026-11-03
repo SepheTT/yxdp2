@@ -40,7 +40,7 @@ export default function SkillRunsMaintenanceStatusPage(): JSX.Element {
                 </Badge>
                 <Badge variant="outline">skill-runs</Badge>
               </div>
-              <CardTitle>技能运行入口状态</CardTitle>
+              <CardTitle><h1>运行入口状态</h1></CardTitle>
               <CardDescription>
                 这里展示 `/api/v1/skill-runs` 当前是否接受新的运行创建请求。
               </CardDescription>
@@ -69,14 +69,12 @@ export default function SkillRunsMaintenanceStatusPage(): JSX.Element {
               )}
               <div className="flex flex-wrap gap-3">
                 <Button asChild>
-                  <Link href="/my-skills">回到我的技能</Link>
+                  <Link href="/my-skills">返回智能体中心</Link>
                 </Button>
                 <Button variant="outline" asChild>
-                  <Link href="/skill-runs">查看任务看板</Link>
+                  <Link href="/skill-runs">查看运行记录</Link>
                 </Button>
-                <Button variant="outline" asChild>
-                  <Link href="/chat">打开 AI 对话</Link>
-                </Button>
+
               </div>
             </CardContent>
           </Card>

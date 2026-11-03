@@ -156,6 +156,7 @@ export default function AdminSettingsPage() {
   // KB upload approval mode
   const [kbApprovalMode, setKbApprovalMode] = useState<KbUploadApprovalMode>("disabled");
   const [savingKbMode, setSavingKbMode] = useState(false);
+  const [modelView, setModelView] = useState<"usage" | "services" | "models" | "advanced">("usage");
   const [activeSettingsTab, setActiveSettingsTab] = useState("models");
   const configuredRegistryMode = modelInfo?.model_registry_enabled ?? registry?.model_registry_enabled ?? "false";
   const modelRegistryMode = modelInfo?.effective_model_registry_mode ?? registry?.effective_model_registry_mode ?? configuredRegistryMode;
@@ -558,101 +559,16 @@ export default function AdminSettingsPage() {
       </Header>
 
       <Main>
-        <div className="space-y-5">
-          <section className="rounded-md border bg-surface px-5 py-4 border-faint">
-            <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-              <div className="min-w-0">
-                <h2 className="text-base font-semibold">配置中心</h2>
-                <p className="mt-1 text-sm leading-6 text-muted-foreground">
-                  集中管理模型、互联网检索、文档解析和知识库审批。常用状态在这里先看清楚，具体设置再进入对应标签。
-                </p>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <Badge variant={modelRegistryMode === "true" ? "success" : modelRegistryMode === "shadow" ? "warning" : "secondary"}>
-                  模型路由 {routingStatusLabel}
-                </Badge>
-                <Badge variant={webSearchSettings?.status === "ready" ? "success" : webSearchSettings?.status === "env_disabled" ? "warning" : "secondary"}>
-                  互联网 {internetStatusLabel}
-                </Badge>
-                <Badge variant={pdfEngineInfo?.ocr_adapter_ready ? "success" : "secondary"}>
-                  文档解析 {pdfStatusLabel}
-                </Badge>
-              </div>
-            </div>
-            <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-              <div className="rounded-md border bg-surface-subtle px-4 py-3 border-faint">
-                <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
-                  <BrainCircuit className="size-4" />
-                  模型服务
-                </div>
-                <div className="mt-2 text-sm font-semibold">
-                  {loading ? "加载中" : `${enabledModelCount} 个可用模型`}
-                </div>
-                <div className="mt-1 text-xs text-muted-foreground">
-                  {loading ? "正在读取配置" : `${enabledProviderCount} 个服务商已启用`}
-                </div>
-              </div>
-              <div className="rounded-md border bg-surface-subtle px-4 py-3 border-faint">
-                <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
-                  <Globe2 className="size-4" />
-                  互联网检索
-                </div>
-                <div className="mt-2 text-sm font-semibold">{internetStatusLabel}</div>
-                <div className="mt-1 text-xs text-muted-foreground">
-                  每个能力仍需单独获准访问互联网
-                </div>
-              </div>
-              <div className="rounded-md border bg-surface-subtle px-4 py-3 border-faint">
-                <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
-                  <FileText className="size-4" />
-                  文档解析
-                </div>
-                <div className="mt-2 text-sm font-semibold">{pdfStatusLabel}</div>
-                <div className="mt-1 text-xs text-muted-foreground">
-                  {pdfEngineInfo?.ocr_adapter_ready ? "部署 OCR 服务可用" : "部署 OCR 服务未就绪"}
-                </div>
-              </div>
-              <div className="rounded-md border bg-surface-subtle px-4 py-3 border-faint">
-                <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
-                  <Database className="size-4" />
-                  知识库上传
-                </div>
-                <div className="mt-2 text-sm font-semibold">{kbApprovalLabel}</div>
-                <div className="mt-1 text-xs text-muted-foreground">
-                  控制非管理员上传是否需要审批
-                </div>
-              </div>
-            </div>
-          </section>
+        <div className="clinical-settings-layout">
+          <nav className="clinical-settings-nav" aria-label="系统设置分类"><span>模型配置</span>{([['usage','用途设置'],['services','模型服务'],['models','可用模型'],['advanced','高级设置']] as const).map(([value,label]) => <button key={value} type="button" aria-current={activeSettingsTab === 'models' && modelView === value ? 'page' : undefined} onClick={() => { setActiveSettingsTab('models'); setModelView(value); }}>{label}</button>)}<span>系统集成</span>{[['reranker','检索重排'],['internet','互联网'],['documents','文档解析'],['knowledge','知识库审批']].map(([value,label]) => <button key={value} type="button" aria-current={activeSettingsTab === value ? 'page' : undefined} onClick={() => setActiveSettingsTab(value)}>{label}</button>)}</nav>
 
-          <Tabs value={activeSettingsTab} onValueChange={setActiveSettingsTab} className="space-y-4">
-            <div className="-mx-4 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0">
-              <TabsList className="min-w-max pr-4 sm:pr-0">
-                <TabsTrigger value="models">
-                  <BrainCircuit className="mr-2 size-4" />
-                  模型设置
-                </TabsTrigger>
-                <TabsTrigger value="reranker">检索重排</TabsTrigger>
-                <TabsTrigger value="internet">
-                  <Globe2 className="mr-2 size-4" />
-                  互联网
-                </TabsTrigger>
-                <TabsTrigger value="documents">
-                  <FileText className="mr-2 size-4" />
-                  文档解析
-                </TabsTrigger>
-                <TabsTrigger value="knowledge">
-                  <Database className="mr-2 size-4" />
-                  知识库审批
-                </TabsTrigger>
-              </TabsList>
-            </div>
-          </Tabs>
 
           <div className="space-y-4">
             {activeSettingsTab === "reranker" ? <RerankerSettingsPanel /> : null}
             {activeSettingsTab === "models" ? (
               <ModelConfigurationWorkspace
+                view={modelView}
+                onViewChange={setModelView}
                 registry={registry}
                 modelInfo={modelInfo}
                 loading={loading}

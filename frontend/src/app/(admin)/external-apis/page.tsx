@@ -489,36 +489,7 @@ export default function ExternalApisPage(): JSX.Element {
       <Header breadcrumbs={[{ label: "管理", href: "/platform-config" }, { label: "外部 API" }]} />
       <Main>
         <div className="flex flex-col gap-6">
-          <PageSectionCard
-            title="外部 API"
-            description="集中查看可开放技能版本、推荐外部接口、阻断原因和已开放配置。"
-            headerClassName="py-3"
-            action={
-              <Button variant="outline" size="sm" onClick={() => void loadAll()} disabled={loading || exposuresLoading || runsLoading}>
-                <RefreshCcw className="size-4" />
-                刷新
-              </Button>
-            }
-          >
-            <div className="grid gap-1.5 px-4 py-3 sm:grid-cols-2 xl:grid-cols-4">
-              <div className="flex min-h-[38px] items-center justify-between gap-2 rounded-md border border-faint bg-card px-2 py-1 shadow-sm">
-                <div className="min-w-0 text-[9px] font-medium tracking-wide text-muted-foreground">候选版本</div>
-                <div className="shrink-0 text-sm font-semibold tracking-tight text-foreground">{items.length}</div>
-              </div>
-              <div className="flex min-h-[38px] items-center justify-between gap-2 rounded-md border border-faint bg-card px-2 py-1 shadow-sm">
-                <div className="min-w-0 text-[9px] font-medium tracking-wide text-muted-foreground">可开放</div>
-                <div className="shrink-0 text-sm font-semibold tracking-tight text-foreground">{readyCount}</div>
-              </div>
-              <div className="flex min-h-[38px] items-center justify-between gap-2 rounded-md border border-faint bg-card px-2 py-1 shadow-sm">
-                <div className="min-w-0 text-[9px] font-medium tracking-wide text-muted-foreground">需配置</div>
-                <div className="shrink-0 text-sm font-semibold tracking-tight text-foreground">{setupCount}</div>
-              </div>
-              <div className="flex min-h-[38px] items-center justify-between gap-2 rounded-md border border-faint bg-card px-2 py-1 shadow-sm">
-                <div className="min-w-0 text-[9px] font-medium tracking-wide text-muted-foreground">已阻断</div>
-                <div className="shrink-0 text-sm font-semibold tracking-tight text-foreground">{blockedCount}</div>
-              </div>
-            </div>
-          </PageSectionCard>
+          <div className="clinical-list-heading"><h1>外部 API</h1><span className="text-xs text-muted-foreground">候选 {items.length} · 可开放 {readyCount} · 需配置 {setupCount} · 已阻断 {blockedCount}</span><Button className="ml-auto" variant="outline" size="sm" onClick={() => void loadAll()} disabled={loading || exposuresLoading || runsLoading}><RefreshCcw className="size-4" />刷新</Button></div>
 
           <Tabs defaultValue="readiness" className="w-full">
             <TabsList className="w-full justify-start">
@@ -569,7 +540,7 @@ export default function ExternalApisPage(): JSX.Element {
                   )}
                 </PageSectionCard>
               ) : null}
-          <PageSectionCard title="候选与阻断" description="展示可开放的技能版本，以及当前还需要补齐的配置。">
+          <PageSectionCard hideHeader title="候选与阻断" description="展示可开放的技能版本，以及当前还需要补齐的配置。">
             <ListToolbar>
               <div className="space-y-1.5">
                     <div className="text-badge text-muted-foreground">API 调用方</div>
@@ -729,7 +700,7 @@ export default function ExternalApisPage(): JSX.Element {
             </TabsContent>
 
             <TabsContent value="exposures" className="mt-4">
-          <PageSectionCard title="已开放配置" description="查看并维护已创建的开放配置；密钥轮换是调用方级操作。">
+          <PageSectionCard hideHeader title="已开放配置" description="查看并维护已创建的开放配置；密钥轮换是调用方级操作。">
             <ListToolbar>
               <div className="space-y-1.5">
                 <div className="text-badge text-muted-foreground">状态</div>
@@ -899,7 +870,7 @@ export default function ExternalApisPage(): JSX.Element {
             </TabsContent>
 
             <TabsContent value="runs" className="mt-4">
-          <PageSectionCard title="调用历史" description="最近 50 条审计视图（最多 100 条）；按调用方、技能、开放配置、状态和时间范围过滤。">
+          <PageSectionCard hideHeader title="调用历史" description="最近 50 条审计视图（最多 100 条）；按调用方、技能、开放配置、状态和时间范围过滤。">
             <ListToolbar>
               <div className="space-y-1.5">
                 <div className="text-badge text-muted-foreground">运行状态</div>
@@ -1146,7 +1117,7 @@ export default function ExternalApisPage(): JSX.Element {
             </TabsContent>
           </Tabs>
 
-          <PageSectionCard title="外部 API 运维" description="系统级产物清理工具。先做预检查，再执行清理。">
+          <details className="clinical-maintenance-tools"><summary>高级维护：产物清理</summary>          <PageSectionCard title="外部 API 运维" description="系统级产物清理工具。先做预检查，再执行清理。">
             <div className="flex flex-wrap items-center justify-between gap-3 px-6 py-6">
               <div className="flex items-start gap-3">
                 <Wrench className="mt-1 size-5 text-muted-foreground" />
@@ -1173,7 +1144,7 @@ export default function ExternalApisPage(): JSX.Element {
                 {JSON.stringify(janitorResult, null, 2)}
               </pre>
             ) : null}
-          </PageSectionCard>
+          </PageSectionCard></details>
         </div>
       </Main>
     </>

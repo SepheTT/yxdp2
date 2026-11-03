@@ -184,8 +184,11 @@ const config: Config = {
         "ui-body": ["16px", { lineHeight: "1.7", fontWeight: "450", letterSpacing: "0" }],
       },
       fontFamily: {
-        /* 与 globals.css 的 --font-sans 保持一致（同样对齐 /portal 参考页的实际解析结果） */
+        /* 与 clinical.css 的 --font-sans 同一套医院终端字体栈 */
         sans: [
+          "Segoe UI",
+          "-apple-system",
+          "BlinkMacSystemFont",
           "PingFang SC",
           "Hiragino Sans GB",
           "Microsoft YaHei",

@@ -1,5 +1,6 @@
 "use client";
 
+import { ClinicalLoginBrand } from "@/components/branding/ClinicalLoginBrand";
 import { useCallback, useEffect, useState, type ChangeEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { Building2, Eye, ImageIcon, Loader2, Save, Upload } from "lucide-react";
@@ -493,67 +494,16 @@ function BrandingPreview({
   productLogoMode: BrandImageMode;
   productLogoUrl: string | null;
 }) {
-  return (
-    <div className="aspect-[16/10] min-h-[360px] overflow-hidden rounded-md border border-border bg-white shadow-sm">
-      <div className="grid h-full grid-cols-[56%_44%]">
-        <div className="flex min-w-0 flex-col bg-[#F4F8FD] p-5">
-          <InstitutionIdentity
-            name={institutionName}
-            mode={institutionLogoMode}
-            imageUrl={institutionLogoUrl}
-            compact
-          />
-          <div className="mt-auto mb-auto space-y-5 pt-8">
-            <ProductIdentity
-              appName={appName || "产品名称"}
-              appSubtitle={appSubtitle}
-              mode={productLogoMode}
-              imageUrl={productLogoUrl}
-              compact
-            />
-            <div className="space-y-2">
-              {heroTitle ? (
-                <div className="whitespace-pre-line font-serif text-[22px] font-semibold leading-[1.12] tracking-[-0.02em] text-[#10244A]">
-                  {heroTitle}
-                </div>
-              ) : null}
-              {heroDescription ? (
-                <p className="text-[9px] leading-relaxed text-[#526681]">{heroDescription}</p>
-              ) : null}
-            </div>
-          </div>
-          {supportLine ? (
-            <div className="truncate text-[8px] font-semibold tracking-[0.04em] text-[#10244A]">
-              {supportLine}
-            </div>
-          ) : null}
-        </div>
-        <div className="flex items-center bg-white p-5">
-          <div className="w-full space-y-4">
-            <div className="text-lg font-semibold tracking-tight text-[#10244A]">欢迎回来</div>
-            <div className="space-y-2">
-              <div className="text-[8px] font-semibold text-[#10244A]">用户名</div>
-              <div className="h-8 rounded-sm border border-[#D3E0EE] bg-white" />
-            </div>
-            <div className="space-y-2">
-              <div className="text-[8px] font-semibold text-[#10244A]">密码</div>
-              <div className="h-8 rounded-sm border border-[#D3E0EE] bg-white" />
-            </div>
-            <div className="flex h-8 items-center justify-center rounded-sm bg-[#1B5FE0] text-[9px] font-semibold text-white">
-              登录
-            </div>
-            {footerNote ? (
-              <div className="flex items-center gap-2 text-[7px] text-[#657893]">
-                <span className="h-px flex-1 bg-[#D3E0EE]" />
-                <span className="max-w-[110px] text-center leading-relaxed">{footerNote}</span>
-                <span className="h-px flex-1 bg-[#D3E0EE]" />
-              </div>
-            ) : null}
-          </div>
-        </div>
+  return <div className="clinical-login-preview overflow-hidden border border-border bg-background">
+    <div className="bg-[#153c73] px-4 py-3 text-sm font-semibold text-white">院内药师工作站</div>
+    <div className="px-4 py-8">
+      <div className="mx-auto max-w-[330px] border border-border bg-white p-5">
+        <ClinicalLoginBrand preview branding={{ institution_name: institutionName, institution_logo_mode: institutionLogoMode, institution_logo_url: institutionLogoUrl, product_logo_mode: productLogoMode, product_logo_url: productLogoUrl, app_name: appName, app_subtitle: appSubtitle, login_hero_title: heroTitle, login_hero_description: heroDescription, login_support_line: supportLine }} />
+        <div className="mt-5 space-y-3 text-xs"><div>用户名<div className="mt-1 h-8 border border-input bg-white" /></div><div>密码<div className="mt-1 h-8 border border-input bg-white" /></div><div className="flex h-8 items-center justify-center bg-primary text-white">登录</div></div>
       </div>
     </div>
-  );
+    <p className="px-4 pb-5 text-center text-xs text-muted-foreground">{footerNote || "院内药学服务工作平台"}</p>
+  </div>;
 }
 
 function BrandingFormSkeleton() {

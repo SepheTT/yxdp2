@@ -1,5 +1,6 @@
 "use client";
 
+import { PageLoadingSkeleton, routeSkeletonVariant } from "@/components/shared/PageLoadingSkeleton";
 import {
   createContext,
   useContext,
@@ -10,8 +11,6 @@ import {
   type ReactNode,
 } from "react";
 import { useRouter, usePathname } from "next/navigation";
-// 全站等待态统一用品牌加载动画（见 AuthGuard 里的注释）
-import { PortalLoading } from "@/components/portal/portal-loading";
 import {
   clearReviewDocumentSourceMetaCache,
   getFeatureFlagsResult,
@@ -304,10 +303,8 @@ export function AuthGuard({ children }: { children: ReactNode }) {
   const chatFirstOffChat =
     user?.access_profile === "chat_first" && !pathname.startsWith("/chat");
   /**
-   * 等待态改用**品牌加载动画**，不再用那个 Tailwind 转圈（用户口径：
-   * "用我们新做的加载中的特效来代替这个圆圈"）。下面三处都是短暂过渡
-   * （等登录态 / 等跳转），统一走 PortalLoading：默认标识图轻微呼吸 +
-   * 两圈圆角方波扩散，与新建会话页的首屏等待动画同一个。
+   * 等待态改用**骨架屏**（上游临床设计）：与页面结构一致，先占位再换真实内容。
+   * 下面的跳转等待与权限等待同源，都用同一个骨架组件。
    */
 
   useEffect(() => {
@@ -318,9 +315,7 @@ export function AuthGuard({ children }: { children: ReactNode }) {
     }
   }, [loading, router, user]);
 
-  if (loading) {
-    return <PortalLoading />;
-  }
+  if (loading) return <PageLoadingSkeleton variant={routeSkeletonVariant(pathname)} label="正在验证登录状态" />;
 
   if (patientRecordsDenied && user?.access_profile === "chat_first") {
     return <main className="mx-auto max-w-xl p-8"><h1 className="text-xl font-semibold">无权访问病历</h1><p className="mt-2 text-muted-foreground">当前账号不能使用病历中心。</p></main>;
@@ -334,6 +329,7 @@ export function AuthGuard({ children }: { children: ReactNode }) {
     const returnRoute = user.access_profile === "chat_first" ? "/chat" : "/";
     const returnCapability = matchProductCapability(returnRoute);
     const canReturn = !!returnCapability && canAccessProductCapability(returnCapability, { ...context, featureFlags: featureFlags ?? {} });
+    if (waiting) return <PageLoadingSkeleton variant={routeSkeletonVariant(pathname)} label="正在确认功能状态" />;
     return <main className="mx-auto max-w-xl p-8" aria-live="polite">
       <h1 className="text-xl font-semibold">{permissionDenied ? "无权访问" : waiting ? "正在确认功能是否开启" : "功能未开启"}</h1>
       <p className="mt-2 text-muted-foreground">{permissionDenied ? "当前账号不能使用此页面，请返回可用入口。" : waiting ? "请稍候，正在读取功能状态。" : "此功能暂未开启或状态读取失败，请稍后刷新重试。"}</p>

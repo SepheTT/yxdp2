@@ -1,0 +1,12 @@
+import assert from "node:assert/strict";
+import React from "react";
+const { renderToStaticMarkup }: { renderToStaticMarkup: (node: React.ReactNode) => string } = require("react-dom/server");
+import { Header } from "./header";
+Object.assign(globalThis, { React });
+assert.equal(renderToStaticMarkup(<Header breadcrumbs={[{label:"病历"}]} />), "", "a location label cannot add a full page-header row");
+assert.equal(renderToStaticMarkup(<Header breadcrumbs={[{label:"管理",href:"/platform-config"},{label:"用户管理"}]} />), "", "the global management entry already provides this navigation");
+const detail = renderToStaticMarkup(<Header breadcrumbs={[{label:"病历",href:"/patient-records?tab=his"},{label:"本次就诊"}]} />);
+assert.match(detail, /patient-records\?tab=his/, "contextual back links preserve their query");
+const actions = renderToStaticMarkup(<Header><h1>系统设置</h1><button>保存</button></Header>);
+assert.match(actions, /系统设置/); assert.match(actions, /保存/);
+console.log("Page header flattening: redundant rows removed, contextual return and actions retained");

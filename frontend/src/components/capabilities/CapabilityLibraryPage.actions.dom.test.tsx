@@ -216,8 +216,8 @@ async function run() {
       assert.match(menuText, new RegExp(label), `menu must be grouped by ${label}`);
     }
     assert.doesNotMatch(menuText, /能力矩阵/, "the matrix is flagged off");
-    assert.equal(header(view).getByText("进入创作中心").closest("a")?.getAttribute("href"), "/skill-studio");
-    assert.equal(header(view).getByText("创建能力").closest("a")?.getAttribute("href"), "/skill-studio/create?returnTo=%2Fmy-skills");
+    assert.equal(header(view).getByText("创建智能体").closest("a")?.getAttribute("href"), "/skill-studio");
+    assert.equal(header(view).queryByText("创建能力"), null);
     cleanup();
   }
 
@@ -241,15 +241,15 @@ async function run() {
   {
     const view = await mount("member", true);
     assert.equal(view.queryByLabelText("能力管理工具"), null, "member must not see admin tools");
-    assert.equal(header(view).getByText("进入创作中心").closest("a")?.getAttribute("href"), "/skill-studio");
-    assert.equal(header(view).getByText("创建能力").closest("a")?.getAttribute("href"), "/skill-studio/create?returnTo=%2Fmy-skills");
+    assert.equal(header(view).getByText("创建智能体").closest("a")?.getAttribute("href"), "/skill-studio");
+    assert.equal(header(view).queryByText("创建能力"), null);
     cleanup();
   }
   {
     const view = await mount("viewer", true);
     assert.equal(view.queryByLabelText("能力管理工具"), null, "viewer must not see admin tools");
     assert.equal(header(view).queryByText("创建能力"), null);
-    assert.equal(header(view).queryByText("进入创作中心"), null, "viewer cannot create");
+    assert.equal(header(view).queryByText("创建智能体"), null, "viewer cannot create");
     cleanup();
   }
 
@@ -263,13 +263,14 @@ async function run() {
       assert.ok(view.container.querySelector('[aria-label="能力类型"]'));
     });
     assert.equal(header(view).queryByText("创建能力"), null);
-    assert.equal(header(view).queryByText("进入创作中心"), null, "skill_studio off hides 创作中心入口");
+    assert.equal(header(view).queryByText("创建智能体"), null, "skill_studio off hides 创作中心入口");
     const menu = await openTools(view);
     const hrefs = [...within(menu).getAllByRole("menuitem")]
       .map((item) => item.getAttribute("href") ?? item.querySelector("a")?.getAttribute("href"));
     for (const route of ["/skills/agent-exposure"]) {
       assert.ok(hrefs.includes(route), `${route} must stay reachable without skill_studio / agent_catalog_v1`);
     }
+    assert.equal(hrefs.includes("/admin-market"), false, "market disabled hides the management entry");
     cleanup();
   }
 
@@ -357,6 +358,11 @@ async function run() {
     }
     assert.ok(card('受管能力').getByText('该能力由内容发布管理，请在来源环境修改后重新发布。'));
     assert.ok(card("普通已发布能力").getByText("运行"));
+    assert.ok(card("表单已发布能力").getByText("处理病历 · 1 份或多份"));
+    assert.ok(card("表单已发布能力").getByText("智能体"));
+    assert.ok(card("PPI固定流程").getByText("检查流程"));
+    assert.ok(view.getByLabelText("处理什么"));
+    assert.deepEqual(view.getAllByRole("combobox").map(node => node.getAttribute("aria-label")), ["处理什么", "按归属筛选", "按状态筛选"]);
     assert.ok(card("存在未发布修改").getByText("运行"));
     assert.equal(card("个人草稿能力").queryByText("运行"), null, "draft cannot run");
     // 用户口径（2026-10-12）："查看详情，改为版本，黑色，然后再上面加一行编辑，跳转到专业编辑页面" ——

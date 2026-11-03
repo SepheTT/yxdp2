@@ -252,26 +252,17 @@ export default function RuleAssetsPage(): JSX.Element {
 
   return (
     <>
-      <Header fixed breadcrumbs={[{ label: "管理" }, { label: "知识资产" }]}>
-        <Button type="button" variant="outline" size="sm" onClick={refreshCurrent} disabled={loadingCollections || loadingDetail}>
-          {loadingCollections || loadingDetail ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />}
-          刷新
-        </Button>
-      </Header>
+
       <Main>
         <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
           <div>
-            <h1 className="text-2xl font-semibold tracking-normal text-foreground">知识资产审核</h1>
-            <div className="mt-2 flex flex-wrap gap-2">
-              <Badge variant={statusVariant(collectionStatus)}>{collectionStatus || "未选择"}</Badge>
-              <Badge variant="secondary">候选 {counts.total}</Badge>
-              <Badge variant="warning">待审 {counts.pending}</Badge>
-              <Badge variant="success">通过 {counts.approved}</Badge>
-              <Badge variant="danger">拒绝 {counts.rejected}</Badge>
-              <Badge variant="info">已发布 {counts.published}</Badge>
-            </div>
+            <h1 className="text-2xl font-semibold tracking-normal text-foreground">规则资产审核</h1>
+
           </div>
-          <div className="flex w-full flex-col gap-2 sm:flex-row lg:w-auto">
+          <div className="flex w-full flex-col gap-2 sm:flex-row lg:w-auto">        <Button type="button" variant="outline" size="sm" onClick={refreshCurrent} disabled={loadingCollections || loadingDetail}>
+          {loadingCollections || loadingDetail ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />}
+          刷新
+        </Button>
             <Select
               value={selectedCollectionId}
               onValueChange={(value) => {
@@ -327,16 +318,16 @@ export default function RuleAssetsPage(): JSX.Element {
           contentClassName="p-0"
         >
           {!selectedCollectionId && !loadingCollections ? (
-            <EmptyState icon={<FileCheck2 />} title="暂无资产集合" description="-" />
+            <EmptyState icon={<FileCheck2 />} title="暂无资产集合" description="选择规则集合后可核对候选内容与来源。" />
           ) : loadingDetail ? (
             <div className="flex h-[240px] items-center justify-center text-muted-foreground">
               <Loader2 className="mr-2 size-4 animate-spin" />
               加载中
             </div>
           ) : !detail ? (
-            <EmptyState icon={<FileCheck2 />} title="未选择集合" description="-" />
+            <EmptyState icon={<FileCheck2 />} title="未选择集合" description="选择规则集合后可核对候选内容与来源。" />
           ) : detail.candidate_rows.length === 0 ? (
-            <EmptyState icon={<FileCheck2 />} title="暂无候选行" description="-" />
+            <EmptyState icon={<FileCheck2 />} title="暂无候选行" description="选择规则集合后可核对候选内容与来源。" />
           ) : (
             <div className="overflow-x-auto">
               <Table className="min-w-[1180px]">

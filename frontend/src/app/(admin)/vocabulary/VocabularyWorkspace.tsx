@@ -469,13 +469,13 @@ export function VocabularyWorkspace({ isAdmin }: { isAdmin: boolean }) {
           </Button>
           <Button
             variant="ghost"
-            disabled={disabled}
+            disabled={disabled || selected.length === 0}
             onClick={() => setSelected([])}
           >
             清除选择
           </Button>
         </div>
-        {status === "pending" && (
+        {status === "pending" && chosen.length > 0 && (
           <div className="space-y-3 rounded-md border p-4">
             <p>
               已选{chosen.length}

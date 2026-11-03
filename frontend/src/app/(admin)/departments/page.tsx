@@ -1,5 +1,6 @@
 "use client";
 
+import { SectionSkeleton } from "@/components/shared/SectionSkeleton";
 import { useEffect, useState } from "react";
 import {
   type DepartmentItem,
@@ -35,7 +36,7 @@ import { toast } from "sonner";
 
 export default function DepartmentsPage(): JSX.Element {
   const [items, setItems] = useState<DepartmentItem[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
 
   // Create dialog
   const [createOpen, setCreateOpen] = useState(false);
@@ -58,7 +59,7 @@ export default function DepartmentsPage(): JSX.Element {
       const result = await listDepartments({ include_inactive: true });
       setItems(result);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "加载部门列表失败");
+      toast.error(error instanceof Error ? error.message : "加载科室列表失败");
     } finally {
       setLoading(false);
     }
@@ -67,18 +68,18 @@ export default function DepartmentsPage(): JSX.Element {
   async function handleCreate(e: React.FormEvent): Promise<void> {
     e.preventDefault();
     if (!createName.trim()) {
-      toast.error("部门名称为必填项");
+      toast.error("科室名称为必填项");
       return;
     }
     setCreating(true);
     try {
       await createDepartment({ name: createName.trim() });
-      toast.success("部门创建成功");
+      toast.success("科室创建成功");
       setCreateOpen(false);
       setCreateName("");
       await load();
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "创建部门失败");
+      toast.error(error instanceof Error ? error.message : "创建科室失败");
     } finally {
       setCreating(false);
     }
@@ -96,11 +97,11 @@ export default function DepartmentsPage(): JSX.Element {
     setEditing(true);
     try {
       await updateDepartment(editDept.department_id, { name: editName.trim() });
-      toast.success("部门信息已更新");
+      toast.success("科室信息已更新");
       setEditOpen(false);
       await load();
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "更新部门失败");
+      toast.error(error instanceof Error ? error.message : "更新科室失败");
     } finally {
       setEditing(false);
     }
@@ -110,10 +111,10 @@ export default function DepartmentsPage(): JSX.Element {
     const action = dept.is_active ? "停用" : "启用";
     try {
       await updateDepartment(dept.department_id, { is_active: !dept.is_active });
-      toast.success(`部门已${action}`);
+      toast.success(`科室已${action}`);
       await load();
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : `${action}部门失败`);
+      toast.error(error instanceof Error ? error.message : `${action}科室失败`);
     }
   }
 
@@ -121,25 +122,25 @@ export default function DepartmentsPage(): JSX.Element {
     <>
       <Header />
       <Main>
-        <div className="mb-4 flex items-center justify-between">
-          <h1 className="text-2xl font-bold tracking-tight">部门管理</h1>
+        <div className="clinical-list-heading">
+          <h1 className="text-2xl font-bold tracking-tight">科室管理</h1>
           <Button onClick={() => setCreateOpen(true)}>
             <Plus className="mr-2 h-4 w-4" />
-            新建部门
+            新建科室
           </Button>
         </div>
 
-        <PageSectionCard title="部门列表">
+        <PageSectionCard hideHeader title="科室列表">
           {loading ? (
-            <div className="p-6 text-center text-muted-foreground">加载中...</div>
+            <SectionSkeleton rows={5} variant="table" label="正在加载科室列表" />
           ) : items.length === 0 ? (
-            <div className="p-6 text-center text-muted-foreground">暂无部门数据</div>
+            <div className="p-6 text-center text-muted-foreground">暂无科室数据</div>
           ) : (
             <div className="overflow-x-auto px-6 py-5">
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead className="w-[200px]">部门名称</TableHead>
+                    <TableHead className="w-[200px]">科室名称</TableHead>
                     <TableHead className="w-[100px]">状态</TableHead>
                     <TableHead className="w-[140px]">操作</TableHead>
                   </TableRow>
@@ -180,12 +181,12 @@ export default function DepartmentsPage(): JSX.Element {
         <Dialog open={createOpen} onOpenChange={setCreateOpen}>
           <DialogContent>
             <DialogHeader>
-              <DialogTitle>新建部门</DialogTitle>
-              <DialogDescription>创建新的部门</DialogDescription>
+              <DialogTitle>新建科室</DialogTitle>
+              <DialogDescription>创建新的科室</DialogDescription>
             </DialogHeader>
             <form onSubmit={handleCreate} className="space-y-4">
               <div className="space-y-2">
-                <Label htmlFor="dept-name">部门名称 *</Label>
+                <Label htmlFor="dept-name">科室名称 *</Label>
                 <Input
                   id="dept-name"
                   value={createName}
@@ -211,14 +212,14 @@ export default function DepartmentsPage(): JSX.Element {
         <Dialog open={editOpen} onOpenChange={setEditOpen}>
           <DialogContent>
             <DialogHeader>
-              <DialogTitle>编辑部门</DialogTitle>
+              <DialogTitle>编辑科室</DialogTitle>
               <DialogDescription>
-                修改部门 {editDept?.department_id} 的名称
+                修改科室 {editDept?.department_id} 的名称
               </DialogDescription>
             </DialogHeader>
             <form onSubmit={handleEdit} className="space-y-4">
               <div className="space-y-2">
-                <Label htmlFor="edit-dept-name">部门名称</Label>
+                <Label htmlFor="edit-dept-name">科室名称</Label>
                 <Input
                   id="edit-dept-name"
                   value={editName}

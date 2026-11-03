@@ -54,7 +54,6 @@ assert.deepEqual([...managementRoutes].sort(), [
   "/platform-config/sso",
   "/sandbox-settings",
   "/users",
-  "/vocabulary",
 ].sort());
 for (const route of [
   "/skills",
@@ -73,6 +72,7 @@ for (const route of [
   "/kb-submissions",
   "/rule-assets",
   "/document-distillation",
+  "/vocabulary",
 ]) {
   assert.equal(managementRoutes.has(route), false, `route ${route} must be owned by its workspace header`);
 }
@@ -119,7 +119,7 @@ assert.equal(PRODUCT_CAPABILITIES.find((entry) => entry.id === "tasks.scheduled"
 assert.equal(PRODUCT_CAPABILITIES.find((entry) => entry.id === "tasks.runs")?.label, "运行记录");
 assert.deepEqual(
   [...new Set(getManagementCapabilities(admin).map((entry) => entry.managementGroup))].sort(),
-  ["knowledge_admin", "operations", "people", "platform"],
+  ["operations", "people", "platform"],
 );
 assert.equal(
   PRODUCT_CAPABILITIES.find((entry) => entry.id === "agent_admin.sandbox_settings")?.managementGroup,
@@ -158,3 +158,5 @@ assert.equal(canAccessProductCapability(matchProductCapability("/skills/s/edit")
 assert.equal(canAccessProductCapability(matchProductCapability("/skill-studio/create")!, viewer), false);
 assert.equal(PRODUCT_CAPABILITIES.some(entry => entry.id === "agent_admin.ai_create"), false);
 assert.equal(matchProductCapability("/skill-studio/create")!.label, "创建能力");
+
+assert.equal(canAccessProductCapability(matchProductCapability("/vocabulary")!, { ...member, isClinicalReviewer: true }), true, "vocabulary remains accessible in knowledge tools for clinical reviewers");

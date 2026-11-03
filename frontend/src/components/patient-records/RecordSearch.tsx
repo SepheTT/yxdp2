@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogPortal } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { searchPatientRecord, type PatientRecordSearchHit, type PatientRecordSearchResult } from "@/lib/api";
 import { locationLabel } from "@/lib/patient-record-location";
@@ -16,19 +16,11 @@ export function RecordSearch({ versionId, onLocate, sourceKind = "pdf" }: {
   const [includeOther, setIncludeOther] = useState(false);
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [compact, setCompact] = useState(false);
   const [error, setError] = useState("");
   const [result, setResult] = useState<PatientRecordSearchResult | null>(null);
   const serial = useRef(0);
   const opener = useRef<HTMLElement | null>(null);
-  const panel = useRef<HTMLElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    const update = () => setCompact(window.innerWidth < 640);
-    update(); window.addEventListener("resize", update);
-    return () => window.removeEventListener("resize", update);
-  }, []);
-
   useEffect(() => { serial.current++; setResult(null); setSubmitted(""); setOpen(false); }, [versionId]);
 
   function show() {
@@ -48,7 +40,6 @@ export function RecordSearch({ versionId, onLocate, sourceKind = "pdf" }: {
       const response = await searchPatientRecord(versionId, value, page, other);
       if (ticket === serial.current) {
         setResult(response);
-        if (panel.current) panel.current.scrollTop = 0;
       }
     } catch (reason) {
       if (ticket === serial.current) setError(`搜索失败：${patientRecordError(reason)}`);
@@ -62,17 +53,6 @@ export function RecordSearch({ versionId, onLocate, sourceKind = "pdf" }: {
     setSubmitted(query);
     show();
     void load(query, 1);
-  }
-  function panelKey(event: React.KeyboardEvent) {
-    if (event.key === "Escape") { event.preventDefault(); close(); return; }
-    if (event.key !== "Tab" || !compact) return;
-    const controls = Array.from(panel.current?.querySelectorAll<HTMLElement>("button:not(:disabled), input:not(:disabled)") ?? []);
-    if (!controls.length) return;
-    if (event.shiftKey && document.activeElement === controls[0]) {
-      event.preventDefault(); controls[controls.length - 1].focus();
-    } else if (!event.shiftKey && document.activeElement === controls[controls.length - 1]) {
-      event.preventDefault(); controls[0].focus();
-    }
   }
   const groups: Array<{ key: string; label: string; hits: PatientRecordSearchHit[] }> = [];
   for (const hit of result?.items ?? []) {
@@ -98,14 +78,9 @@ export function RecordSearch({ versionId, onLocate, sourceKind = "pdf" }: {
         <Button size="sm" type="submit" disabled={!query.trim()}>查找</Button>
         {submitted && !open ? <Button size="sm" variant="outline" type="button" onClick={show}>查看搜索结果</Button> : null}
       </form>
-      {/* Portal to body so the app header/sidebar stacking context cannot cover the panel;
-          force-mounted so closing keeps the query and scroll position. */}
-      <Dialog open={open} modal={false}><DialogPortal forceMount><aside ref={panel} aria-label="搜索结果" aria-hidden={!open}
-        role={compact ? "dialog" : undefined} aria-modal={compact || undefined} onKeyDown={panelKey}
-        className={`${open ? "" : "hidden"} fixed inset-0 z-50 overflow-y-auto border-l border-border bg-background p-4 shadow-xl
-          sm:inset-y-0 sm:left-auto sm:right-0 sm:w-[min(480px,90vw)] sm:resize-x`}>
+      <Dialog open={open} onOpenChange={value => value ? show() : close()}><DialogContent showCloseButton={false} aria-label="搜索结果" className="overflow-y-auto bg-white p-4">
         <div className="mb-3 flex items-center justify-between gap-2">
-          <h2 className="font-semibold">本版搜索结果</h2>
+          <DialogTitle>本版搜索结果</DialogTitle>
           <Button ref={closeButton} size="sm" variant="outline" onClick={close}>关闭搜索结果</Button>
         </div>
         <form onSubmit={submit} className="mb-3 flex gap-2">
@@ -161,7 +136,7 @@ export function RecordSearch({ versionId, onLocate, sourceKind = "pdf" }: {
             </div> : null}
           </>
         ) : null}
-      </aside></DialogPortal></Dialog>
+      </DialogContent></Dialog>
     </div>
   );
 }

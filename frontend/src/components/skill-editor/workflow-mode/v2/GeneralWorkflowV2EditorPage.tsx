@@ -1,4 +1,5 @@
 "use client";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 
 import Link from "next/link";
 import { normalizeStudioReturnHref, workflowSavedVersionHref } from "@/lib/skill-studio-navigation";
@@ -1001,18 +1002,9 @@ export function GeneralWorkflowV2EditorPage({ skillId }: { skillId?: string }) {
           build hard-coded 生成或判断 here, which made 知识检索 / 条件判断 /
           调用能力 / 外部操作 unreachable from the business view. */}
       {addAfterNodeId ? (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="选择要添加的步骤"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
-          onClick={() => setAddAfterNodeId(null)}
-        >
-          <div
-            className="max-h-[70vh] w-full max-w-md space-y-3 overflow-y-auto rounded-xl border border-border bg-card p-4"
-            onClick={(event) => event.stopPropagation()}
-          >
-            <h2 className="text-base font-semibold">添加下一步</h2>
+        <Dialog open onOpenChange={value => { if (!value) setAddAfterNodeId(null); }}>
+          <DialogContent aria-label="选择要添加的步骤" className="space-y-3 overflow-y-auto">
+            <DialogTitle>添加下一步</DialogTitle>
             {paletteGroups(catalog).map((group) => (
               <section key={group.id} className="space-y-1.5">
                 <h3 className="text-caption text-muted-foreground">{group.title}</h3>
@@ -1041,8 +1033,8 @@ export function GeneralWorkflowV2EditorPage({ skillId }: { skillId?: string }) {
             <div className="flex justify-end">
               <Button variant="ghost" onClick={() => setAddAfterNodeId(null)}>取消</Button>
             </div>
-          </div>
-        </div>
+          </DialogContent>
+        </Dialog>
       ) : null}
 
       <WorkflowV2IterationDialog
