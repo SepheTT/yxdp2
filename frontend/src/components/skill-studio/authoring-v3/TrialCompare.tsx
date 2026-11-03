@@ -43,7 +43,7 @@ function isEncounterReport(value: unknown): boolean {
   return !!report && typeof report === "object" && !!report.encounter_ref && Array.isArray(report.facts) && Array.isArray(report.issues);
 }
 function resultDetail(detail: SavedVersionPreviewDetail): SkillRunDetail {
-  return { run_id: detail.run_id, runner_scope: "general", status: detail.status, events: [], result_view: detail.result_view,
+  return { run_id: detail.run_id, runner_scope: "general", status: detail.status, events: [], result_view: detail.result_view, result_view_source: detail.result_view_source,
     error: detail.error_text ? savedVersionPreviewErrorMessage(detail.error_text).replace(/结果契约/g, "输出要求").replace(/Deep Agent/g, "能力") : null,
     knowledge_grounding: detail.knowledge_grounding, warnings: detail.warnings,
     analysis_result: detail.output || detail.output_object || detail.artifacts.length ? {

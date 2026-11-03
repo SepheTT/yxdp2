@@ -50,9 +50,9 @@ export function BatchReportCard({ runId, runStatus, onDownloadDetails }: {
     {report?.status === 'not_supported' ? <p>此版本不支持汇总报告</p> : null}
     {error ? <p role="alert">{error}</p> : null}
     <div className="flex flex-wrap gap-2">
-      {report?.status === 'done' && report.docx_path ? <Button variant="outline" disabled={busy} onClick={() => void download('docx')}>下载 Word 报告</Button> : null}
-      {report?.xlsx_path || onDownloadDetails ? <Button variant="outline" disabled={busy} onClick={() => void download('xlsx')}>下载明细总表 Excel</Button> : null}
-      {report?.can_generate ? <Button variant="outline" disabled={busy || generating} onClick={() => void generate()}>重新生成</Button> : null}
+      {report?.status === 'done' && report.docx_path ? <Button variant="outline" disabled={busy} onClick={() => void download('docx')}>下载汇总 Word</Button> : null}
+      {report?.xlsx_path || onDownloadDetails ? <Button variant="outline" disabled={busy} onClick={() => void download('xlsx')}>导出全部明细 Excel</Button> : null}
+      {report?.can_generate ? <Button variant="outline" disabled={busy || generating} onClick={() => void generate()}>重新生成汇总报告</Button> : null}
     </div>
   </section>;
 }

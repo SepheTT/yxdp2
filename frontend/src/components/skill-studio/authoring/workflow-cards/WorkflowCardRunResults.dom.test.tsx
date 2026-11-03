@@ -13,7 +13,7 @@ mock('next/link',{__esModule:true,default:({href,children,...rest}:any)=><a href
 mock('@/lib/api',{ getSavedVersionPreview:async(id:string)=>{calls.push(id);if(child instanceof Error)throw child;return child;}, getAuthoringForm:async()=>form,
   getWorkflowV2PublishResult:async()=>{if(receipt instanceof Error)throw receipt;return receipt;},
   getLibraryFile:async(id:string)=>({file_id:id,original_name:'样例.txt',inline_context:'仅设计参考'}) });
-mock('@/components/skill-run/RunResultRenderer',{RunResultRenderer:({detail}:any)=><div>子运行原结果：{detail.analysis_result.output}</div>});
+mock('@/components/skill-run/RunResultRenderer',{RunResultRenderer:({detail}:any)=><div>子运行原结果：{detail.analysis_result.output}{detail.result_view && <p>统一作者结果：{detail.result_view.fields[0].value}</p>}</div>});
 mock('@/components/knowledge-sources/AnswerSourcesWithPreview',{AnswerSourcesWithPreview:({grounding}:any)=><div data-sources>{grounding.sources.map((s:any)=>s.title).join(',')}</div>});
 mock('@/components/skill-studio/authoring-v3/TrialCompare',{OutputSample:({file}:any)=><div>参考样例内容：{file?.inline_context}</div>});
 const {render,screen,fireEvent,cleanup,waitFor}=require('@testing-library/react');
@@ -99,4 +99,11 @@ test('publish success reads exact receipt, fixed pins and warnings; uncertain re
   assert.equal(new URL(screen.getByRole('link',{name:'立即运行'}).getAttribute('href'),'http://localhost').searchParams.get('skill_version_id'),'old');
   receipt={...receipt,version_id:'another'};view.rerender(<WorkflowV2PublishSuccess {...props} versionId="unknown"/>);
   await waitFor(()=>assert.ok(screen.queryByText(/暂时读不到本次发布/)));assert.equal(screen.queryByRole('link',{name:'立即运行'}),null);assert.equal(screen.queryByText('发布成功'),null);
+});
+
+test('workflow child popup forwards the author result from that exact child',async()=>{
+ child={run_id:'child-old',run_purpose:'studio_eval',status:'success',result_view_source:'author',result_view:{fields:[{value:'子运行作者视图'}]},artifacts:[]};
+ render(<WorkflowCardRunResults snapshot={snapshot} trace={trace} status="success" purpose="studio_eval" runId="parent"/>);
+ fireEvent.click(screen.getByRole('button',{name:'打开子运行完整结果',hidden:true}));
+ await waitFor(()=>assert.ok(screen.queryByText('统一作者结果：子运行作者视图')));
 });

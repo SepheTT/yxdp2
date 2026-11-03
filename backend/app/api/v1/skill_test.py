@@ -283,7 +283,7 @@ def _project_saved_version_preview(
                output_artifacts_json, output_object_json, warnings_json, workflow_trace_json,
                agent_trace_json, trace_json, trace_version,
                started_at, ended_at, duration_ms, created_at, cancel_requested_at, skill_version_snapshot_json,
-               author_result_json
+               author_result_json, inputs_json
         FROM general_runs
         WHERE run_id = %s
         """,
@@ -338,6 +338,8 @@ def _project_saved_version_preview(
     if workflow_trace is not None:
         payload["workflow_trace"] = workflow_trace
     author_result = _loads('author_result_json', None)
+    from app.services.skill_result_view_service import result_view_source
+    payload['result_view_source'] = result_view_source(row, author_result, conn)
     if isinstance(author_result, dict) and author_result.get('shape'):
         # A trial is shown exactly as the published result will be; the trial runner may edit it.
         from app.services.author_result_edits import run_edits

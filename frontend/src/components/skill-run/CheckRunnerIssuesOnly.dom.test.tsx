@@ -81,11 +81,11 @@ void(async()=>{
  await waitFor(()=>assert.ok(table.getByText('合成组')));
  assert.match(table.getByText('合成组').closest('tr')?.textContent || '',/不合理合成问题：数量超出合成范围/);
  assert.match(table.container.textContent || '',/其余 2 项未见问题/);
- // The object's full report opens in the side sheet and still lists issues only.
+ // Legacy batch results are retired; standalone checker assertions above remain.
  fireEvent.click(table.getByText('合成组'));
  const sheet=await screen.findByRole('dialog');
- assert.match(sheet.textContent || '',/数量超出合成范围/);
- assert.match(sheet.textContent || '',/缺少合成条件/);
+ assert.match(sheet.textContent || '',/这是旧版本的结果，已不再显示/);
+ assert.equal((sheet.querySelector('[data-testid=legacy-run-result] button') as HTMLButtonElement).disabled,true);
  assert.doesNotMatch(document.body.textContent || '',/通过理由不显示|不适用理由不显示/);
  cleanup();console.log('F17 issues/all/legacy report, checklist, table summary and Chat summary passed');
 })().catch(error=>{console.error(error);process.exitCode=1});

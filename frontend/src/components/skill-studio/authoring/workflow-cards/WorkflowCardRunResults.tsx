@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { getSavedVersionPreview, type SavedVersionPreviewDetail } from '@/lib/api';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
+import { previewRunResultDetail } from "@/components/skill-run/runResultDetail";
 import { RunResultRenderer } from '@/components/skill-run/RunResultRenderer';
 import { stepGrounding, stepInputFields, stepOutputEntries, readWorkflowV2Trace, type WorkflowV2TraceNode } from '@/components/skill-editor/workflow-mode/v2/workflow-v2-run';
 import { workflowV2ReasonMessage } from '@/components/skill-editor/workflow-mode/v2/workflow-v2-copy';
@@ -43,9 +44,7 @@ function NodeResult({ entry, purpose, grounding, sourceOwner }: {
     {ownGrounding && <AnswerSourcesWithPreview grounding={ownGrounding} owner={sourceOwner || null} />}
     <Dialog open={open} onOpenChange={setOpen}><DialogContent className="max-w-3xl max-h-[85vh] overflow-y-auto"><DialogHeader><DialogTitle>子运行完整结果</DialogTitle><DialogDescription>按该次运行保存的精确版本读取，访问权限由原结果接口检查。</DialogDescription></DialogHeader>
       {error ? <p role="alert">{error}</p> : detail ? <><p className="text-sm">运行版本：{detail.skill_version_snapshot?.version_label || '名称未记录'} · {detail.skill_version_id}</p>
-        <RunResultRenderer runPurpose="studio_eval" detail={{ run_id: detail.run_id, runner_scope: 'general', status: detail.status, events: [], error: detail.error_text,
-          skill_version_snapshot: detail.skill_version_snapshot, workflow_trace: detail.workflow_trace,
-          warnings: detail.warnings, knowledge_grounding: detail.knowledge_grounding, analysis_result: { output: detail.output, output_object: detail.output_object, artifacts: detail.artifacts } }} sourceOwner={generalRunKnowledgeSourceOwner(detail.run_id)} /></> : <p role="status">正在读取子运行…</p>}
+        <RunResultRenderer runPurpose="studio_eval" detail={previewRunResultDetail(detail)} sourceOwner={generalRunKnowledgeSourceOwner(detail.run_id)} /></> : <p role="status">正在读取子运行…</p>}
     </DialogContent></Dialog>
   </div>;
 }
