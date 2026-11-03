@@ -83,6 +83,46 @@ class ShapeTests(unittest.TestCase):
 
 
 class OrganizeTests(unittest.TestCase):
+    def test_sources_keep_frozen_locations_through_all_three_adapters_and_view(self):
+        from copy import deepcopy
+        from app.services.skill_result_view_service import author_view
+        location = dict(version_id='v1', parse_run_id='p1', page_no=4, unit_id='u1', start=0, end=3,
+            locator=dict(kind='snapshot_detail', version_id='v1', detail_id='d1'),
+            locators=[dict(unit_id='u1')], original_locations=[dict(locator=dict(detail_id='d1'), start=5, end=8)],
+            physical_spans=[dict(page_no=4, unit_id='u1')], coordinates=dict(bbox=[1, 2, 3, 4]),
+            location=dict(sheet='Sheet1', row=2), row=2, column_name='药品', cell_ref='c1', fields={'药品': '合成'},
+            document_id='doc1', chunk_id='chunk1', rule_id='rule1', skill_version_id='sv1', source_locator=dict(section=1))
+        source = dict(location, source_ref='receipt1', excerpt='合成原文')
+        before = deepcopy(source)
+        refs = svc._Refs()
+        svc._check_items(check_items(item('合成', 'issue', '问题', [dict(source, source_kind='table_object')])), refs)
+        svc._record_report(dict(facts=[dict(fact_id='f', assertion='合成事实', record_refs=[source])]), refs)
+        svc._text('结果[[source:receipt1]]', refs, [source])
+        for key in ('P1', 'R1', 'S1'):
+            for field, value in location.items():
+                self.assertEqual(refs.sources[key][field], value, (key, field))
+        raw = dict(shape=ROW, state='done', refs=refs.sources, values={}, sections={}, sources={})
+        self.assertEqual(author_view(raw)['refs'], refs.sources)
+        self.assertEqual(source, before)
+
+    def test_same_quote_in_two_cells_keeps_both_source_identities(self):
+        refs = svc._Refs()
+        bases = [dict(ROW_BASIS, quote='同值', cell_ref=cell, column_name=column)
+                 for cell, column in [('c1', '药品'), ('c2', '备注')]]
+        svc._check_items(check_items(item('检查', 'issue', '问题', bases)), refs)
+        self.assertEqual([s['cell_ref'] for s in refs.sources.values()], ['c1', 'c2'])
+
+    def test_bare_source_lists_are_removed_without_removing_prose_or_unissued_ids(self):
+        issued = {'R1', 'R4', 'R5', 'F2'}
+        for text, expected in [('用量偏大。出处：R1、R4、R5', '用量偏大。'),
+                               ('判断\n出处：F2\n保留正文', '判断\n\n保留正文'),
+                               ('用量偏大 出处：R1。仍需核对', '用量偏大。仍需核对'),
+                               ('出处：R1方案有缺陷', '出处：R1方案有缺陷'),
+                               ('正文出处：R9', '正文出处：R9'),
+                               ('出处：R1、R9', '出处：R1、R9')]:
+            with self.subTest(text=text):
+                self.assertEqual(svc._prose(text, issued), expected)
+
     def test_text_manual_reasons_survive_arrangement_and_excel_without_entering_body(self):
         from io import BytesIO
         from openpyxl import load_workbook
@@ -194,6 +234,18 @@ class OrganizeTests(unittest.TestCase):
         self.assertEqual(out['sections'], dict(reason='无适应证使用雷贝拉唑'))
         self.assertEqual(set(out['refs']), {'F1', 'R1', 'B1'})
         self.assertEqual(out['refs']['R1']['quote'], '药品名称: 雷贝拉唑钠肠溶片')
+
+    def test_a_real_source_named_in_prose_is_kept_so_the_page_can_open_it(self):
+        report = dict(facts=[dict(fact_id='f1', dimension='用药', assertion='雷贝拉唑10mg口服', record_evidence_status='verified',
+                                  record_refs=[dict(excerpt='药品名称: 雷贝拉唑钠肠溶片', locator=dict(unit_id='u1'))])],
+                      issues=[dict(problem='无适应证', fact_ids=['f1'], basis_refs=[KB_BASIS], evidence_floor_verdict='已核对依据')],
+                      summary_notes=[], gaps=[], analysis_completion='completed')
+        shape = dict(kind='sections', conclusion=dict(options=['合理', '不合理']),
+                     sections=[dict(key='reason', title='理由', cited=True)])
+        out = svc.organize(version(shape), dict(status='success', output_object=report), call_model=lambda m, t: reply(
+            {'结论': '不合理', '理由': '按B1，F1显示无适应证；F9不存在', '_sources': {'理由': ['B1']}}))
+        self.assertEqual(set(out['refs']), {'F1', 'R1', 'B1'})
+        self.assertIn('F9', out['sections']['reason'])
 
     def test_record_report_keeps_the_platform_s_manual_marks_and_states_gaps_itself(self):
         fact = dict(fact_id='f1', dimension='用药', assertion='甲泼尼龙 8mg qd', record_evidence_status='verified',

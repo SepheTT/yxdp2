@@ -35,7 +35,13 @@ class CompactTableTests(unittest.TestCase):
         self.assertNotIn('columns', args)
         self.assertNotIn('object_id', args['rows'][0]['cells'])
         actual = self.fx.finish()['output_object']
-        self.assertTrue(actual == expected, 'persisted report differs')
+        # Cell identity is new display metadata; accepted judgement and evidence are unchanged.
+        projected = deepcopy(actual)
+        for basis in [projected['items'][0]['basis'][0], projected['evidence_floor']['findings'][0]['basis'][0]]:
+            self.assertEqual(basis.pop('cell_ref'), 'c1')
+            self.assertEqual(basis['column_name'], '药品')
+            basis['column_name'] = '对象原文'
+        self.assertEqual(projected, expected)
         self.assertEqual(actual['items'][0]['basis'][0]['quote'], '合成药A')
 
     def test_cell_column_and_coordinate_expand_to_full_cell(self):
@@ -47,6 +53,18 @@ class CompactTableTests(unittest.TestCase):
         expanded = expand_submission(self.compact([dict(cell_ref='药品')]),
             registry=self.fx.registry, object_ids=['one'], frozen_object=self.fx.obj, columns=COLUMNS)
         self.assertEqual(expanded['rows'][0]['basis'][0]['quote'], '合成药A')
+
+    def test_cell_display_metadata_is_host_owned_and_only_attached_after_acceptance(self):
+        self.fx.acc.append(self.compact([dict(cell_ref={'row': 2, 'column': '药品'})]))
+        basis = self.fx.acc.item_rows['one', 'c0']['basis'][0]
+        self.assertEqual(basis['cell_ref'], {'row': 2, 'column': '药品'})
+        self.assertEqual(basis['column_name'], '药品')
+        self.assertEqual(basis['fields'], self.fx.obj['rows'][0]['fields'])
+        self.fx.setUp()
+        window = self.fx.registry.delivery_windows[self.fx.refs[0]]
+        window.update(actually_sent=False, sent_ranges=[])
+        self.fx.acc.append(self.compact([dict(cell_ref='c1')]))
+        self.assertEqual(self.fx.acc.item_rows['one', 'c0']['basis'], [])
 
     def test_unknown_ambiguous_or_conflicting_cell_is_rejected(self):
         for claim in (dict(cell_ref='不存在'), dict(cell_ref='药品'), dict(cell_ref='c1', quote='篡改'),
@@ -378,4 +396,16 @@ class CompactPacketTests(unittest.TestCase):
             self.assertEqual(acc.item_rows['one', 'c0']['conclusion_code'], 'no_concern')
             item = dict(parent_run_id='run', item_key='packet', attempt=1)
             sealed.append(packets.seal_packet(item, resource, acc, 'technical_complete'))
-        self.assertTrue(sealed[0] == sealed[1], 'sealed packet differs')
+        from app.services.common_result_exit_service import verify_submission
+        for saved in sealed:
+            self.assertTrue(verify_submission(saved['submission'], run_id='run',
+                version_id=resource['identity']['version_id'], original_input=packets.packet_seal_input(item, resource), check_input=True))
+        # Signatures differ because metadata is sealed too; compare every payload field
+        # after removing just the two new display fields on each accepted basis.
+        compact = deepcopy(sealed[1]['submission']['output_object'])
+        for basis in [compact['items'][0]['basis'][0], compact['findings'][0]['basis'][0]]:
+            self.assertEqual(basis.pop('cell_ref'), 'c1')
+            self.assertEqual(basis['column_name'], '药品')
+            basis['column_name'] = '对象原文'
+        self.assertEqual(compact, sealed[0]['submission']['output_object'])
+        self.assertEqual(sealed[0]['delivery'], sealed[1]['delivery'])

@@ -7,6 +7,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { downloadBlob, wrapWordHtml } from "@/lib/artifact-export";
+import { SourcePanel, sourceLabel } from "./SourcePanel";
+export { SourcePanel } from "./SourcePanel";
 
 const PENDING = "待人工判断";
 
@@ -15,22 +17,35 @@ function when(at: string) {
   return Number.isNaN(date.getTime()) ? at : date.toLocaleString("zh-CN", { hour12: false });
 }
 
-function sourceLabel(source: ResultSource | undefined, id: string) {
-  if (!source) return id;
-  if (source.source_kind === "record" || source.source_kind === "record_fact") return `${source.document_name || "病历原文"}${source.page_no ? ` 第${source.page_no}页` : ""}`;
-  if (source.source_kind === "table_object") return source.row ? `原表第${source.row}行` : "原表";
-  if (source.source_kind === "receipt") return source.document_name ? `${source.document_name}${source.page_no ? ` 第${source.page_no}页` : ""}` : "资料出处";
-  const page = source.page_no ? ` 第${source.page_no}页` : "";
-  return `${source.document_name || "资料"}${page}`;
-}
-
 function SourceChips({ ids, refs, selected, onSelect }: { ids: string[]; refs: Record<string, ResultSource>; selected: string | null; onSelect: (id: string) => void }) {
   if (!ids.length) return null;
   return <span className="ml-1 inline-flex flex-wrap gap-1 align-baseline">
-    {ids.map(id => <button key={id} type="button" onClick={() => onSelect(id)} aria-pressed={selected === id}
-      className={`rounded px-1.5 text-xs ${selected === id ? "bg-primary text-primary-foreground" : "bg-secondary text-primary hover:underline"}`}>
-      {sourceLabel(refs[id], id)}</button>)}
+    {ids.map((id, i) => <button key={id} type="button" onClick={() => onSelect(id)} aria-pressed={selected === id}
+      title={sourceLabel(refs[id], id, refs)} aria-label={sourceLabel(refs[id], id, refs)}
+      className={`inline-flex h-7 min-w-7 items-center justify-center rounded-full border px-2 text-sm font-medium ${selected === id ? "border-primary bg-primary text-primary-foreground" : "border-faint bg-secondary text-primary hover:border-primary"}`}>
+      {i + 1}</button>)}
   </span>;
+}
+
+const INLINE_REF = /(?<![A-Za-z0-9])([PBRFS]\d{1,3})(?![0-9])/g;
+
+/** Model prose may name a source by its id (“F1”, “B1”); only ids this result really cites become clickable. */
+function RefText({ text, refs, selected, onSelect }: { text: string; refs: Record<string, ResultSource>; selected: string | null; onSelect: (id: string) => void }) {
+  const parts: React.ReactNode[] = [];
+  let last = 0;
+  for (const match of text.matchAll(INLINE_REF)) {
+    const id = match[1], at = match.index ?? 0;
+    if (!refs[id]) continue;
+    parts.push(text.slice(last, at));
+    const kind = refs[id].source_kind;
+    parts.push(<button key={`${id}-${at}`} type="button" onClick={() => onSelect(id)} aria-pressed={selected === id}
+      title={sourceLabel(refs[id], id, refs)} aria-label={sourceLabel(refs[id], id, refs)}
+      className={`mx-0.5 rounded px-1 text-sm underline-offset-2 ${selected === id ? "bg-primary text-primary-foreground" : "text-primary underline"}`}>
+      {kind === "record" || kind === "record_fact" || kind === "mda_medcase" ? "病历" : kind === "table_object" ? "原表" : "依据"}</button>);
+    last = at + id.length;
+  }
+  parts.push(text.slice(last));
+  return <>{parts}</>;
 }
 
 function EditNote({ mark }: { mark?: ResultEditMark | null }) {
@@ -72,8 +87,9 @@ export function sectionsWordHtml(view: AuthorResultView): string {
     parts.push(`<p>人工修改结论：${escapeHtml(view.conclusion.value || '')}（检查覆盖情况另列）</p>`);
   }
   for (const section of view.sections) {
+    if (!section.text.trim()) continue;
     parts.push(`<h2>${escapeHtml(section.title)}${section.unverified ? " · 待人工判断" : ""}</h2>`,
-      `<p>${escapeHtml(section.text || "—").replace(/\n/g, "<br>")}</p>`);
+      `<p>${escapeHtml(section.text).replace(/\n/g, "<br>")}</p>`);
     const cited = section.sources.map(id => view.refs[id]).filter(Boolean).map(source => {
       // A record fact is a restatement; the record's own words come through its linked excerpts, as in the source panel.
       if (source.source_kind === "record_fact") {
@@ -87,22 +103,6 @@ export function sectionsWordHtml(view: AuthorResultView): string {
 
   if (attention.length) parts.push(`<h2>需人工核实</h2>${attentionGroups(attention).map(g => `<h3>${escapeHtml(g.title)}</h3><ul>${g.items.map(item => `<li>${escapeHtml(item.text)}</li>`).join("")}</ul>`).join("")}`);
   return parts.join("\n");
-}
-
-export function SourcePanel({ id, source, refs }: { id: string | null; source?: ResultSource; refs: Record<string, ResultSource> }) {
-  if (!id || !source) {
-    return <p className="text-sm text-muted-foreground">点结果里任何一个蓝色出处，这里显示那段原文。</p>;
-  }
-  const linked = (source.refs || []).map(ref => refs[ref]).filter(Boolean) as ResultSource[];
-  return <div className="space-y-3">
-    <h3 className="text-sm font-semibold">出处 · {sourceLabel(source, id)}</h3>
-    {source.source_kind === "record_fact" ? <p className="text-sm">病历事实：{source.quote}</p> : null}
-    {(linked.length ? linked : [source]).map((item, index) =>
-      <blockquote key={index} className="whitespace-pre-wrap break-words rounded-md border border-faint bg-secondary px-3 py-2 text-sm leading-7">
-        <mark className="bg-warning-bg text-foreground">{item.quote || "（这条出处没有保存原文片段）"}</mark>
-      </blockquote>)}
-    {source.column_name ? <p className="text-xs text-muted-foreground">列：{source.column_name}</p> : null}
-  </div>;
 }
 
 export function AuthorResult({ runId, view, onChange, showExport = true, warnings = [] }: { warnings?: unknown[]; runId: string; view: AuthorResultView; onChange?: (view: AuthorResultView) => void; showExport?: boolean }) {
@@ -156,14 +156,14 @@ export function AuthorResult({ runId, view, onChange, showExport = true, warning
     <div className="min-w-0 flex-[999_1_560px] space-y-5">
 
       {view.stale_edits.length ? <p role="status" className="text-sm text-warning-fg">原结果已重新生成，之前的 {view.stale_edits.length} 处修改没有带过来。</p> : null}
-      {view.conclusion ? <div className="space-y-2">
+      {view.conclusion ? <div className="group space-y-2">
         <div className="flex flex-wrap items-center gap-3">
           <span className="text-sm text-muted-foreground">{view.conclusion.label}</span>
           <span className="rounded-full bg-secondary px-4 py-1 text-lg font-semibold">{view.conclusion.display}</span>
           {/* The platform state is what counts; the arranged conclusion stays visible beside it for whoever decides. */}
           {view.conclusion.edit && view.conclusion.value !== view.conclusion.display ? <span className="text-sm text-muted-foreground">人工修改结论：{view.conclusion.value}（检查覆盖情况另列）</span>
             : !view.result_completion && view.state !== "done" && view.conclusion.value ? <span className="text-sm text-muted-foreground">整理时给的：{view.conclusion.value}</span> : null}
-          {view.editable && editing?.path !== "conclusion" ? <Button size="sm" variant="outline" onClick={() =>
+          {view.editable && editing?.path !== "conclusion" ? <Button size="sm" variant="outline" className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100" onClick={() =>
             setEditing({ path: "conclusion", value: view.state === "done" ? view.conclusion!.value || PENDING : PENDING, reason: "" })}>改结论</Button> : null}
         </div>
         {editor("conclusion", [...view.conclusion.options, PENDING])}
@@ -173,13 +173,14 @@ export function AuthorResult({ runId, view, onChange, showExport = true, warning
       {view.fields.map(field => {
         const path = `values.${field.key}`;
         const value = Array.isArray(field.value) ? field.value : field.value ? [field.value] : [];
-        return <section key={field.key} className="space-y-1">
+        if (!value.some(v => v.trim()) && editing?.path !== path) return null;
+        return <section key={field.key} className="group space-y-1">
           <div className="flex items-center gap-2"><h3 className="text-base font-semibold">{field.label}</h3><SourceChips ids={field.sources} refs={view.refs} selected={selected} onSelect={setSelected} />
-            {view.editable && editing?.path !== path ? <button type="button" className="text-xs text-primary underline" onClick={() =>
+            {view.editable && editing?.path !== path ? <button type="button" className="text-xs text-primary underline opacity-0 group-hover:opacity-100 group-focus-within:opacity-100" onClick={() =>
               setEditing({ path, value: field.type === "choice" ? (field.multi ? [...value] : value[0] || "") : String(field.value || ""), reason: "" })}>改这一格</button> : null}</div>
           {editing?.path === path ? editor(path, field.type === "choice" ? field.options : undefined, field.multi) : field.type === "choice"
-            ? <div className="flex flex-wrap gap-1">{value.length ? value.map(v => <Badge key={v} variant="outline">{v}</Badge>) : <span className="text-sm text-muted-foreground">—</span>}</div>
-            : <p className="whitespace-pre-wrap break-words text-[15px] leading-8">{value[0] || <span className="text-muted-foreground">—</span>}
+            ? <div className="flex flex-wrap gap-1">{value.map(v => <Badge key={v} variant="outline">{v}</Badge>)}</div>
+            : <p className="whitespace-pre-wrap break-words text-[15px] leading-8"><RefText text={value[0]} refs={view.refs} selected={selected} onSelect={setSelected} />
 </p>}
           {field.unverified ? <p className="text-xs text-warning-fg">这一格的出处没有对上本次已核对的依据</p> : null}
           <EditNote mark={field.edit} />
@@ -187,11 +188,12 @@ export function AuthorResult({ runId, view, onChange, showExport = true, warning
       })}
       {view.sections.map(section => {
         const path = `sections.${section.key}`;
-        return <section key={section.key} className="space-y-1">
+        if (!section.text.trim() && editing?.path !== path) return null;
+        return <section key={section.key} className="group space-y-1">
           <div className="flex items-center gap-2"><h3 className="text-base font-semibold">{section.title}</h3>{section.unverified ? <Badge variant="warning">待人工判断</Badge> : null}<SourceChips ids={section.sources} refs={view.refs} selected={selected} onSelect={setSelected} />
-            {view.editable && editing?.path !== path ? <button type="button" className="text-xs text-primary underline" onClick={() =>
+            {view.editable && editing?.path !== path ? <button type="button" className="text-xs text-primary underline opacity-0 group-hover:opacity-100 group-focus-within:opacity-100" onClick={() =>
               setEditing({ path, value: section.text, reason: "" })}>改这一段</button> : null}</div>
-          {editing?.path === path ? editor(path) : <p className="whitespace-pre-wrap break-words text-[15px] leading-8">{section.text || <span className="text-muted-foreground">—</span>}
+          {editing?.path === path ? editor(path) : <p className="whitespace-pre-wrap break-words text-[15px] leading-8"><RefText text={section.text} refs={view.refs} selected={selected} onSelect={setSelected} />
 </p>}
           <EditNote mark={section.edit} />
         </section>;
@@ -203,8 +205,8 @@ export function AuthorResult({ runId, view, onChange, showExport = true, warning
       {showExport && view.kind === "sections" ? <Button size="sm" variant="outline" onClick={() => downloadBlob(
         new Blob(["\ufeff" + wrapWordHtml(sectionsWordHtml(view))], { type: "application/msword" }), "结果.doc")}>导出 Word</Button> : null}
     </div>
-    <aside className="min-w-0 flex-[1_1_320px] rounded-md border border-faint p-4" aria-label="出处">
-      <SourcePanel id={selected} source={selected ? view.refs[selected] : undefined} refs={view.refs} />
+    <aside className="sticky top-4 max-h-[calc(100vh-2rem)] min-w-0 flex-[1_1_320px] self-start overflow-y-auto rounded-md border border-faint p-4" aria-label="出处">
+      <SourcePanel id={selected} source={selected ? view.refs[selected] : undefined} refs={view.refs} runId={runId} />
     </aside>
   </div>;
 }

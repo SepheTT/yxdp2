@@ -448,8 +448,8 @@ def prepare_form(conn, *, form_draft_id, expected_revision, user_id, is_admin=Fa
             rebind = True
         base = {k: base[k] for k in ('skill_id', 'version_id')} if base else None
     preserved = _preserved(row)
-    if preserved and not old:
-        # The first generation revises the anchored version. Bindings are skill-level
+    if preserved and base is None:
+        # A failed generation with no version also returns to the anchored version. Bindings are skill-level
         # and shared with its published version, so a revise keeps them as they are.
         base = {k: preserved[k] for k in ('skill_id', 'version_id')}
         rebind = set(form.basis_file_ids) != set(forms.bound_basis_file_ids(conn, preserved['skill_id']))

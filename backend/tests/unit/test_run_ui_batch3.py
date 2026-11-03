@@ -10,6 +10,21 @@ from app.services import user_table_review as table
 
 
 class AttentionProjectionTests(unittest.TestCase):
+    def test_question_scope_is_a_declaration_and_model_suffix_is_only_hidden_in_view(self):
+        original = dict(state='done', notes=['缺少记载（模型说明，不可引用）'], reasons=[],
+            result_completion=dict(state='complete', label='已按问题完成',
+                scope_note='此技能无逐项清单，覆盖范围由技能自述'))
+        self.assertEqual([m['text'] for m in views.attention_messages(original)], ['缺少记载'])
+        self.assertIn('不可引用', original['notes'][0])
+        self.assertIn('无逐项清单', original['result_completion']['scope_note'])
+
+    def test_unknown_warning_and_equivalent_reasons_share_one_message_and_keep_details(self):
+        projected = views.with_run_warnings(dict(state='manual_required', notes=['缺少原文。'],
+            reasons=['缺少原文', '缺少原文（模型说明，不可引用）']), ['unknown_warning', 'another_warning'])
+        self.assertEqual([m['text'] for m in projected['attention']], ['缺少原文。', '运行中有一条系统提示'])
+        self.assertEqual(projected['attention_technical'], ['unknown_warning', 'another_warning'])
+        self.assertEqual(projected['attention'][1]['originals'], ['unknown_warning', 'another_warning'])
+
     def view(self):
         return dict(state='manual_required', notes=['缺少出院小结', '第 4 条请人工确认'],
             reasons=['缺少出院小结', '作者选了待人工判断'], fields=[], sections=[],
@@ -138,7 +153,8 @@ class BrowserRecheckProjectionTests(unittest.TestCase):
         self.assertEqual(views.with_run_warnings(v,quiet)['attention'],[])
         self.assertEqual(views.with_run_warnings(v,quiet,admin=True)['attention_technical'],quiet)
         unrecovered=views.with_run_warnings(v,['tool_runtime_protocol_error:tool_call_incomplete_finish_reason'])
-        self.assertEqual([m['text'] for m in unrecovered['attention']],['运行留下了一条未说明原因的提示，请联系管理员查看。'])
+        self.assertEqual([m['text'] for m in unrecovered['attention']],['运行中有一条系统提示'])
+        self.assertEqual(unrecovered['attention_technical'], ['tool_runtime_protocol_error:tool_call_incomplete_finish_reason'])
         no_docs=views.with_run_warnings(v,['tool_runtime_search_skill_kb_no_readable_docs'])
         self.assertIn('还没有可查的依据资料',no_docs['attention'][0]['text'])
 
