@@ -110,7 +110,7 @@ async function batchCase() {
   for (const [i, item] of batchSummary.items.entries()) {
     const sheet = await openRecord(rows()[i]);
     // An old batch row without a recorded child run is history: one line, and nothing to download.
-    assert.ok(within(sheet).getByText(/这是旧版本的结果，已不再显示/), item.record_label);
+    assert.ok(within(sheet).getByText(/这是旧版本的结果，已不再显示/), item.record_label ?? undefined);
     assert.equal((within(sheet).getByRole("button", { name: "下载原始结果" }) as HTMLButtonElement).disabled, true);
     await closeRecord();
   }
