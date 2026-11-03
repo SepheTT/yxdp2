@@ -1,0 +1,27 @@
+{
+  "second_archive_files": 86,
+  "second_archive_sha256_reverified": 86,
+  "first_archive_files": 80,
+  "first_archive_sha256_unchanged": 80,
+  "mismatches": 0,
+  "common_and_all_8_threshold_expressions_ast_identical_to_both_prior_rounds": true,
+  "unchanged_core_scripts": {
+    "suite": true,
+    "negatives": true,
+    "checks": true,
+    "batch_checks": true,
+    "check_1244": true,
+    "check_skill_rule_basis": true,
+    "author_checks": true,
+    "contract_checks": true,
+    "observations": true,
+    "summarize": true,
+    "preflight": true,
+    "finalize_evidence": true
+  },
+  "implementation_hashes_same_as_both_prior_rounds": 8,
+  "dataset_and_mapping_byte_identical": true,
+  "round3_complete_suite_only_once": true,
+  "fourth_round_started": false,
+  "third_round_failed_items": 0
+}

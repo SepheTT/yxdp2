@@ -1,0 +1,68 @@
+from pathlib import Path
+import json, hashlib
+
+root=Path('/Users/ryan/Documents/dev/vscodeprjs/yxdp2')
+old=root/'tasks/platform-capability/acceptance/record-real-acceptance-2026-11-02.evidence/round2'
+tmp=Path('/tmp/record-reproof-20261103')
+out=root/'tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence'
+assert not tmp.exists() and not out.exists()
+tmp.mkdir();out.mkdir()
+provenance=[]
+for p in sorted(old.glob('*.py.txt')):
+    source=p.read_text()
+    provenance.append(dict(path=str(p.relative_to(root)),sha256=hashlib.sha256(p.read_bytes()).hexdigest()))
+    source=source.replace('/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-reproof1102','/Users/ryan/Documents/dev/vscodeprjs/yxdp2')
+    source=source.replace('6e62e2a07e1d2ef41323ed302b7665266b44d0d2','671922cd8c19d78636c029f7aac08fb0f33269d7')
+    source=source.replace('2026-11-02.evidence/round2','2026-11-03.evidence')
+    source=source.replace("date='2026-11-02'","date='2026-11-03'")
+    (tmp/p.name.removesuffix('.txt')).write_text(source)
+(out/'source-script-provenance.json').write_text(json.dumps(provenance,indent=2)+'\n')
+# No inherited credentials, environment loading, proxy, or redirected requests.
+p=tmp/'execute.py';s=p.read_text().replace("'delivery','verify')","'delivery','verify','contract_checks','observations')")
+p.write_text(s)
+p=tmp/'preflight.py';s=p.read_text()
+s=s.replace("    assert not dirty, 'worktree must remain initially clean'", "    assert not any(p.startswith(('backend/','frontend/','agent-runtime/')) for p in dirty), 'production tracked changes present'\n    (r.Path(__file__).parent/'initial-git-status').write_bytes(subprocess.check_output(['git','status','--porcelain=v1','-z'],cwd=r.ROOT))")
+s=s.replace("    paths = json.loads((old / 'runtime-code-before.json').read_text())", "    paths = json.loads((old / 'runtime-code-before.json').read_text())\n    paths = sorted(set(paths) | {'author_result_service.py','general_task_service.py','skill_result_view_service.py'})")
+s=s.replace("    r.dump('protected-before.json'", "    r.dump('protected-before.json'")
+p.write_text(s)
+p=tmp/'finalize_evidence.py';s=p.read_text().replace("missing in current worktree", "read and present in main checkout")
+p.write_text(s)
+# Independent alias reconstruction updated to #1283's current locator-preserving contract.
+p=tmp/'author_checks.py';s=p.read_text()
+s=s.replace("    for fact in obj.get('facts',[]):", "    keep=('source_ref','source_kind','source_role','document_name','document_id','file_id','page_no','row','column_name','unit_id','chunk_id','locator','location','version_id','parse_run_id','start','end','locators','original_locations','physical_spans','coordinates','representation','cell_ref','fields','rows','table_ref','item_index','parent_run_id','rule_id','skill_version_id','source_locator')\n    def basis_source(x):\n        z={k:x.get(k) for k in keep if x.get(k) not in (None,'',[],{})}\n        z['quote']=str(x.get('quote') or x.get('excerpt') or x.get('value') or '')[:600]\n        return z\n    for fact in obj.get('facts',[]):")
+s=s.replace("            refs.append(add('R',('R',json.dumps(loc,sort_keys=True,ensure_ascii=False),quote),dict(source_kind='record',quote=quote,locator=loc)))", "            src=dict(basis_source(ref),source_kind='record',quote=quote,locator=loc)\n            identity={k:v for k,v in src.items() if k!='quote'}\n            refs.append(add('R',('R',json.dumps(identity,sort_keys=True,ensure_ascii=False),quote),src))")
+s=s.replace("dict(source_kind='record_fact',fact_id=fid,refs=refs,quote=str(fact.get('assertion') or '')[:600])", "dict(basis_source(fact),source_kind='record_fact',fact_id=fid,refs=refs,quote=str(fact.get('assertion') or '')[:600])")
+start=s.index("            keep=('source_ref'")
+end=s.index("            add('B'",start)
+s=s[:start]+"            src=basis_source(basis)\n"+s[end:]
+s=s.replace("    for a in list(used):", "    import re\n    for text in list((author.get('fields') or {}).values())+list((author.get('sections') or {}).values()):\n        if isinstance(text,str):\n            used.update(a for a in re.findall(r'(?<![A-Za-z0-9])([PBRFS]\\d{1,3})(?![0-9])',text) if a in expected)\n    for a in list(used):")
+s=s.replace("        literal_quotes=", "        locator_fields_preserved=all(all(v.get(k)==expected.get(a,{}).get(k) for k in keep if k in expected.get(a,{})) for a,v in actual.items()),\n        literal_quotes=")
+p.write_text(s)
+# User-specified mapping is immutable. No fallback to a later published version.
+(tmp/'assets.py').write_text('''import json
+import reproof as r
+baseline=r.ROOT/'tasks/platform-capability/acceptance/record-real-acceptance-2026-11-02.evidence/round2/asset-replacements.json'
+fixed=json.loads(baseline.read_text())
+results=[]
+with r.db() as c:
+    for old in fixed['assets']:
+        row=c.execute('SELECT v.skill_id,v.skill_version_id,v.is_published,v.runtime_mode,v.execution_protocol,s.status FROM skill_versions v JOIN skills s USING(skill_id) WHERE v.skill_version_id=%s',(old['used_version'],)).fetchone()
+        flags=dict(exists=bool(row))
+        if row:
+            flags.update(skill_matches=row['skill_id']==old['skill_id'],published_unchanged=bool(row['is_published'])==old['used_published'],status_unchanged=row['status']==old['skill_status'],runtime_matches=row['runtime_mode']==old['runtime_mode'],protocol_matches=row['execution_protocol']==old['execution_protocol'])
+        results.append(dict(version=old['used_version'],checks=flags,available=all(flags.values())))
+r.dump('asset-availability.json',dict(fixed_mapping=True,assets=results,all_available=all(x['available'] for x in results)))
+assert all(x['available'] for x in results),'fixed asset unavailable: STOP, no substitution'
+r.dump('asset-replacements.json',fixed)
+code,data=r.api('/api/v1/skill-runs/batch-check/readiness?skill_id=e6464651-3081-4614-b897-7a834fab11c6&skill_version_id=7e8a4426-4f77-41cf-90ad-9d5a2ff2d4a8')
+ready=data.get('data',{}).get('ready')
+r.dump('batch-readiness.json',dict(http=code,ready=ready))
+assert code==200 and ready is True,'fixed batch readiness unavailable: STOP'
+print(json.dumps(dict(fixed_assets_available=5,batch_ready=ready)))
+''')
+# Retain original executable methodology; fail promptly on an unexpected asset refusal.
+p=tmp/'reproof.py';s=p.read_text()
+s=s.replace("    return result\n\ndef progress", "    assert status==200 or (name.startswith('原版正常入口-') and status==409), 'unexpected launch refusal: STOP'\n    return result\n\ndef progress")
+s=s.replace("        detail=json.load(exc).get('detail');print('试跑拒绝',exc.code,type(detail).__name__,flush=True)", "        raise RuntimeError('fixed preview refused: STOP') from None")
+p.write_text(s)
+print(json.dumps(dict(execution_dir=str(tmp),evidence_dir=str(out),source_scripts=len(provenance))))

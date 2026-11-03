@@ -1,0 +1,9 @@
+{
+  "raw_1030_checker_failed": 0,
+  "contract_source_type": "skill rule section; not retrieval_chunks",
+  "passed": 0,
+  "total": 0,
+  "checks": [],
+  "raw_checks_preserved": true,
+  "owner": "tool_runtime/skill_rules_tool.py:build_skill_rules_tool; patient_record_result_contract.py:_REFERENCE_CHANNELS/_basis_ref"
+}

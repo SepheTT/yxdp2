@@ -1,0 +1,50 @@
+{
+  "verdicts": {
+    "input.encounter:authoring": {
+      "first": false,
+      "second": true,
+      "third": true
+    },
+    "input.list<encounter>:workflow_v2": {
+      "first": false,
+      "second": true,
+      "third": true
+    },
+    "material.compute.medication_math:material_plan": {
+      "first": false,
+      "second": true,
+      "third": true
+    },
+    "material.record.basics:material_plan": {
+      "first": false,
+      "second": true,
+      "third": true
+    },
+    "material.record.diagnoses:material_plan": {
+      "first": false,
+      "second": true,
+      "third": true
+    },
+    "material.record.medications:material_plan": {
+      "first": false,
+      "second": false,
+      "third": true
+    },
+    "template.check_one_record:v1:general_record_check": {
+      "first": false,
+      "second": true,
+      "third": true
+    },
+    "tool.patient_record_read_original:deep_agent": {
+      "first": false,
+      "second": true,
+      "third": true
+    }
+  },
+  "counts": {
+    "first": 0,
+    "second": 7,
+    "third": 8
+  },
+  "definition": "per-round binding verdict including every unchanged common gate; historical exclusions do not rewrite prior verdicts"
+}

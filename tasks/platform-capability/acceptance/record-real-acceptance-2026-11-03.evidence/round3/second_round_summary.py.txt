@@ -1,0 +1,54 @@
+"""Read-only prior material coverage; strict counts, codes and run prefixes only."""
+import json,re
+import reproof as r
+
+def scalar_rows(value,allowed):
+    return {k:v for k,v in value.items() if k in allowed and (v is None or isinstance(v,(int,float,bool)) or isinstance(v,str) and re.fullmatch(r'[A-Za-z0-9_.:-]{1,80}',v))}
+
+def summarize(row):
+    output=r.obj(row['output_object_json']);trace=r.obj(row['agent_trace_json'])
+    cv=output.get('material_coverage') or {}
+    fields=('expected_count','delivered_count','pending_count','expected_complete','question_scoped','interrupted','needs_manual','stop_reason','ledger_mode')
+    blocks=[]
+    for b in cv.get('blocks',[]):
+        assert re.fullmatch(r'[a-z_.]{1,80}',b['block_id'])
+        gaps=[]
+        for g in b.get('gaps',[]):
+            assert re.fullmatch(r'[a-z_]{1,80}',g['code'])
+            gaps.append(scalar_rows(g,('code','count')))
+        blocks.append(dict(block_id=b['block_id'],coverage=scalar_rows(b.get('coverage') or {},fields),gaps=gaps))
+    undetermined=[]
+    def walk(v):
+        if isinstance(v,dict):
+            u=v.get('undetermined')
+            if isinstance(u,dict) and isinstance(u.get('count'),int):undetermined.append(u['count'])
+            for vv in v.values():walk(vv)
+        elif isinstance(v,list):
+            for vv in v:walk(vv)
+    walk(trace)
+    label=scalar_rows(output.get('label_coverage_summary') or {},('status','drug_total','matched_label','dosage_delivered','no_label','budget_not_delivered','lookup_unknown','dosage_partial','advisory_only','count_unit','expected_complete'))
+    batches=[]
+    for b in (output.get('medication_batches') or {}).get('reports',[]):
+        batches.append(dict(batch_id=b.get('batch_id'),analysis_completion=b.get('analysis_completion'),label_coverage=scalar_rows(b.get('label_coverage_summary') or {},('status','drug_total','matched_label','dosage_delivered','no_label','budget_not_delivered','lookup_unknown','dosage_partial','advisory_only','count_unit','expected_complete'))))
+    assert output.get('analysis_completion') in ('completed','partial','not_completed')
+    return dict(run_prefix=row['run_id'][:8],analysis_completion=output['analysis_completion'],ledger_count=len(output.get('ledger',[])),material_coverage={**scalar_rows(cv,fields),'blocks':blocks},label_coverage=label,medication_batches=batches)
+
+with r.db() as c:
+    routes=c.execute("SELECT t.task_name,m.model_name,m.status model_status,p.status provider_status,lower(p.api_base) LIKE '%%minimax%%' forbidden_endpoint FROM llm_task_routing t JOIN llm_model_registry m USING(model_id) JOIN llm_provider p USING(provider_id) WHERE t.task_name='generate_report'").fetchall()
+    assert len(routes)==1 and all(x['model_name']=='qwen3.8-27b' and x['model_status']==x['provider_status']=='enabled' and x['forbidden_endpoint'] is False for x in routes)
+    r.dump('wrapper-route-before.json',routes)
+    rows={}
+    for prefix in ('7680e7fc','14bb758a','47682657','b6d2e3df'):
+        matches=c.execute('SELECT run_id,output_object_json,agent_trace_json FROM general_runs WHERE run_id LIKE %s',(prefix+'%',)).fetchall()
+        assert len(matches)==1
+        rows[prefix]=summarize(matches[0])
+    comparisons=[]
+    for current,baseline in (('7680e7fc','47682657'),('14bb758a','b6d2e3df')):
+        same=rows[current]['label_coverage']==rows[baseline]['label_coverage']
+        assert same and rows[current]['label_coverage']['advisory_only'] is True
+        comparisons.append(dict(round2_run_prefix=current,baseline_run_prefix=baseline,label_coverage_whitelist_identical=same))
+    result=dict(round2_runs=[rows[p] for p in ('7680e7fc','14bb758a')],baseline_runs=[rows[p] for p in ('47682657','b6d2e3df')],label_comparisons=comparisons,reviewer_verified_undetermined_medications_per_run=1,reviewer_classification='model judgment variability; label lookup_unknown advisory_only is not a regression',classification_owner='reviewer facts supplied by user; counts independently read from persisted runs; absent gap counts not inferred from database',read_only=True,no_patient_prose_or_complete_record_identifiers=True)
+    assert all(x['analysis_completion']=='partial' for x in result['round2_runs'])
+    assert sorted(x['analysis_completion'] for x in result['baseline_runs'])==['completed','partial']
+    r.dump('second-round-medications-summary.json',result)
+    print(json.dumps(result,ensure_ascii=False))

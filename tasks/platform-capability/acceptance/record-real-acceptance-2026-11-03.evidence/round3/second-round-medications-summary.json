@@ -1,0 +1,528 @@
+{
+  "round2_runs": [
+    {
+      "run_prefix": "7680e7fc",
+      "analysis_completion": "partial",
+      "ledger_count": 8,
+      "material_coverage": {
+        "expected_count": 8,
+        "delivered_count": 8,
+        "pending_count": 0,
+        "expected_complete": true,
+        "blocks": [
+          {
+            "block_id": "record.procedures",
+            "coverage": {
+              "expected_count": 28,
+              "delivered_count": 3,
+              "pending_count": 25
+            },
+            "gaps": [
+              {
+                "code": "exact_procedure_time_unverified",
+                "count": 28
+              },
+              {
+                "code": "material_pending",
+                "count": 1
+              }
+            ]
+          },
+          {
+            "block_id": "record.medications",
+            "coverage": {
+              "expected_count": 8,
+              "delivered_count": 8,
+              "pending_count": 0,
+              "expected_complete": true
+            },
+            "gaps": [
+              {
+                "code": "projection_partial"
+              },
+              {
+                "code": "undetermined_medications"
+              }
+            ]
+          },
+          {
+            "block_id": "record.basics",
+            "coverage": {
+              "expected_count": 6,
+              "delivered_count": 4,
+              "pending_count": 2
+            },
+            "gaps": [
+              {
+                "code": "source_locations_pending",
+                "count": 68
+              },
+              {
+                "code": "original_label_absent",
+                "count": 1
+              },
+              {
+                "code": "source_locations_pending",
+                "count": 67
+              },
+              {
+                "code": "material_pending",
+                "count": 2
+              }
+            ]
+          },
+          {
+            "block_id": "record.diagnoses",
+            "coverage": {
+              "expected_count": 83,
+              "delivered_count": 6,
+              "pending_count": 77
+            },
+            "gaps": [
+              {
+                "code": "material_pending",
+                "count": 77
+              }
+            ]
+          },
+          {
+            "block_id": "record.original_pages",
+            "coverage": {
+              "expected_count": 224,
+              "delivered_count": 23,
+              "pending_count": 201
+            },
+            "gaps": [
+              {
+                "code": "block_budget"
+              },
+              {
+                "code": "block_budget"
+              },
+              {
+                "code": "original_partial"
+              },
+              {
+                "code": "block_budget"
+              },
+              {
+                "code": "original_partial"
+              },
+              {
+                "code": "block_budget"
+              },
+              {
+                "code": "block_budget"
+              },
+              {
+                "code": "block_budget"
+              },
+              {
+                "code": "material_pending",
+                "count": 201
+              }
+            ]
+          }
+        ]
+      },
+      "label_coverage": {
+        "status": "checked",
+        "drug_total": 8,
+        "matched_label": 0,
+        "dosage_delivered": 0,
+        "no_label": 0,
+        "budget_not_delivered": 0,
+        "lookup_unknown": 8,
+        "dosage_partial": 0,
+        "expected_complete": true,
+        "count_unit": "medication_entry",
+        "advisory_only": true
+      },
+      "medication_batches": []
+    },
+    {
+      "run_prefix": "14bb758a",
+      "analysis_completion": "partial",
+      "ledger_count": 29,
+      "material_coverage": {
+        "expected_count": 29,
+        "delivered_count": 29,
+        "pending_count": 0,
+        "expected_complete": true,
+        "blocks": [
+          {
+            "block_id": "record.procedures",
+            "coverage": {
+              "expected_count": 0,
+              "delivered_count": 0,
+              "pending_count": 0
+            },
+            "gaps": [
+              {
+                "code": "material_empty"
+              }
+            ]
+          },
+          {
+            "block_id": "record.medications",
+            "coverage": {
+              "expected_count": 29,
+              "delivered_count": 29,
+              "pending_count": 0,
+              "expected_complete": true
+            },
+            "gaps": [
+              {
+                "code": "projection_partial",
+                "count": 1
+              },
+              {
+                "code": "undetermined_medications",
+                "count": 1
+              }
+            ]
+          },
+          {
+            "block_id": "record.basics",
+            "coverage": {
+              "expected_count": 8,
+              "delivered_count": 4,
+              "pending_count": 4
+            },
+            "gaps": [
+              {
+                "code": "field_not_found"
+              },
+              {
+                "code": "material_pending",
+                "count": 4
+              }
+            ]
+          },
+          {
+            "block_id": "record.diagnoses",
+            "coverage": {
+              "expected_count": 20,
+              "delivered_count": 4,
+              "pending_count": 16
+            },
+            "gaps": [
+              {
+                "code": "material_pending",
+                "count": 16
+              }
+            ]
+          },
+          {
+            "block_id": "record.original_pages",
+            "coverage": {
+              "expected_count": 0,
+              "delivered_count": 0,
+              "pending_count": 0
+            },
+            "gaps": [
+              {
+                "code": "page_selection_missing"
+              },
+              {
+                "code": "material_empty"
+              }
+            ]
+          }
+        ]
+      },
+      "label_coverage": {
+        "status": "checked",
+        "drug_total": 29,
+        "matched_label": 0,
+        "dosage_delivered": 0,
+        "no_label": 0,
+        "budget_not_delivered": 0,
+        "lookup_unknown": 29,
+        "dosage_partial": 0,
+        "expected_complete": true,
+        "count_unit": "medication_entry",
+        "advisory_only": true
+      },
+      "medication_batches": []
+    }
+  ],
+  "baseline_runs": [
+    {
+      "run_prefix": "47682657",
+      "analysis_completion": "partial",
+      "ledger_count": 8,
+      "material_coverage": {
+        "expected_count": 8,
+        "delivered_count": 8,
+        "pending_count": 0,
+        "expected_complete": true,
+        "blocks": [
+          {
+            "block_id": "record.procedures",
+            "coverage": {
+              "expected_count": 28,
+              "delivered_count": 3,
+              "pending_count": 25
+            },
+            "gaps": [
+              {
+                "code": "exact_procedure_time_unverified",
+                "count": 28
+              },
+              {
+                "code": "material_pending",
+                "count": 1
+              }
+            ]
+          },
+          {
+            "block_id": "record.medications",
+            "coverage": {
+              "expected_count": 8,
+              "delivered_count": 8,
+              "pending_count": 0,
+              "expected_complete": true
+            },
+            "gaps": [
+              {
+                "code": "projection_partial"
+              },
+              {
+                "code": "undetermined_medications"
+              }
+            ]
+          },
+          {
+            "block_id": "record.basics",
+            "coverage": {
+              "expected_count": 6,
+              "delivered_count": 4,
+              "pending_count": 2
+            },
+            "gaps": [
+              {
+                "code": "source_locations_pending",
+                "count": 68
+              },
+              {
+                "code": "original_label_absent",
+                "count": 1
+              },
+              {
+                "code": "source_locations_pending",
+                "count": 67
+              },
+              {
+                "code": "material_pending",
+                "count": 2
+              }
+            ]
+          },
+          {
+            "block_id": "record.diagnoses",
+            "coverage": {
+              "expected_count": 83,
+              "delivered_count": 6,
+              "pending_count": 77
+            },
+            "gaps": [
+              {
+                "code": "material_pending",
+                "count": 77
+              }
+            ]
+          },
+          {
+            "block_id": "knowledge.topic_search",
+            "coverage": {
+              "expected_count": 6,
+              "delivered_count": 6,
+              "pending_count": 0
+            },
+            "gaps": [
+              {
+                "code": "basis_retrieval_failed"
+              }
+            ]
+          },
+          {
+            "block_id": "record.original_pages",
+            "coverage": {
+              "expected_count": 224,
+              "delivered_count": 23,
+              "pending_count": 201
+            },
+            "gaps": [
+              {
+                "code": "block_budget"
+              },
+              {
+                "code": "block_budget"
+              },
+              {
+                "code": "original_partial"
+              },
+              {
+                "code": "block_budget"
+              },
+              {
+                "code": "original_partial"
+              },
+              {
+                "code": "block_budget"
+              },
+              {
+                "code": "block_budget"
+              },
+              {
+                "code": "block_budget"
+              },
+              {
+                "code": "material_pending",
+                "count": 201
+              }
+            ]
+          }
+        ]
+      },
+      "label_coverage": {
+        "status": "checked",
+        "drug_total": 8,
+        "matched_label": 0,
+        "dosage_delivered": 0,
+        "no_label": 0,
+        "budget_not_delivered": 0,
+        "lookup_unknown": 8,
+        "dosage_partial": 0,
+        "expected_complete": true,
+        "count_unit": "medication_entry",
+        "advisory_only": true
+      },
+      "medication_batches": []
+    },
+    {
+      "run_prefix": "b6d2e3df",
+      "analysis_completion": "completed",
+      "ledger_count": 29,
+      "material_coverage": {
+        "expected_count": 29,
+        "delivered_count": 29,
+        "pending_count": 0,
+        "expected_complete": true,
+        "blocks": [
+          {
+            "block_id": "record.procedures",
+            "coverage": {
+              "expected_count": 0,
+              "delivered_count": 0,
+              "pending_count": 0
+            },
+            "gaps": [
+              {
+                "code": "material_empty"
+              }
+            ]
+          },
+          {
+            "block_id": "record.medications",
+            "coverage": {
+              "expected_count": 29,
+              "delivered_count": 29,
+              "pending_count": 0,
+              "expected_complete": true
+            },
+            "gaps": [
+              {
+                "code": "projection_partial",
+                "count": 1
+              },
+              {
+                "code": "undetermined_medications",
+                "count": 1
+              }
+            ]
+          },
+          {
+            "block_id": "record.basics",
+            "coverage": {
+              "expected_count": 8,
+              "delivered_count": 4,
+              "pending_count": 4
+            },
+            "gaps": [
+              {
+                "code": "field_not_found"
+              },
+              {
+                "code": "material_pending",
+                "count": 4
+              }
+            ]
+          },
+          {
+            "block_id": "record.diagnoses",
+            "coverage": {
+              "expected_count": 20,
+              "delivered_count": 4,
+              "pending_count": 16
+            },
+            "gaps": [
+              {
+                "code": "material_pending",
+                "count": 16
+              }
+            ]
+          },
+          {
+            "block_id": "record.original_pages",
+            "coverage": {
+              "expected_count": 0,
+              "delivered_count": 0,
+              "pending_count": 0
+            },
+            "gaps": [
+              {
+                "code": "page_selection_missing"
+              },
+              {
+                "code": "material_empty"
+              }
+            ]
+          }
+        ]
+      },
+      "label_coverage": {
+        "status": "checked",
+        "drug_total": 29,
+        "matched_label": 0,
+        "dosage_delivered": 0,
+        "no_label": 0,
+        "budget_not_delivered": 0,
+        "lookup_unknown": 29,
+        "dosage_partial": 0,
+        "expected_complete": true,
+        "count_unit": "medication_entry",
+        "advisory_only": true
+      },
+      "medication_batches": []
+    }
+  ],
+  "label_comparisons": [
+    {
+      "round2_run_prefix": "7680e7fc",
+      "baseline_run_prefix": "47682657",
+      "label_coverage_whitelist_identical": true
+    },
+    {
+      "round2_run_prefix": "14bb758a",
+      "baseline_run_prefix": "b6d2e3df",
+      "label_coverage_whitelist_identical": true
+    }
+  ],
+  "reviewer_verified_undetermined_medications_per_run": 1,
+  "reviewer_classification": "model judgment variability; label lookup_unknown advisory_only is not a regression",
+  "classification_owner": "reviewer facts supplied by user; counts independently read from persisted runs; absent gap counts not inferred from database",
+  "read_only": true,
+  "no_patient_prose_or_complete_record_identifiers": true
+}

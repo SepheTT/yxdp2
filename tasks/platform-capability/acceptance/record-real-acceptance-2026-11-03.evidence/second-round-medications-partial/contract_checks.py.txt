@@ -1,0 +1,69 @@
+"""Read-only live projections and pure current-code contract checks, no app config import."""
+import ast, json, hashlib, re, collections
+import reproof as r
+
+def main():
+    author_path=r.ROOT/'backend/app/services/author_result_service.py'
+    tree=ast.parse(author_path.read_text())
+    wanted={'_clean','_prose','_basis_source'}
+    assignments={'MARKER','_ID','INLINE_IDS','BARE_CITATION','BARE_IDS'}
+    nodes=[n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name in wanted or isinstance(n,ast.Assign) and any(isinstance(t,ast.Name) and t.id in assignments for t in n.targets)]
+    ns={'re':re}
+    exec(compile(ast.Module(body=nodes,type_ignores=[]),'<current pure author functions>','exec'),ns)
+    tests=[('用量偏大。出处：R1、R4、R5','用量偏大。',{'R1','R4','R5','F2'}),
+      ('判断\n出处：F2\n保留正文','判断\n\n保留正文',{'R1','F2'}),
+      ('出处：R1方案有缺陷','出处：R1方案有缺陷',{'R1'}),
+      ('正文出处：R9','正文出处：R9',{'R1'}),
+      ('出处：R1、R9','出处：R1、R9',{'R1'}),
+      ('维生素（B12）不足；用量偏大（依据：R1、B1）','维生素（B12）不足；用量偏大',{'R1','B1'}),
+      ('按B1，F1显示无适应证；F9不存在','按B1，F1显示无适应证；F9不存在',{'B1','F1'})]
+    pure=[dict(case=i+1,passed=ns['_prose'](text,issued)==expected) for i,(text,expected,issued) in enumerate(tests)]
+    assert all(t['passed'] for t in pure)
+    view_path=r.ROOT/'backend/app/services/skill_result_view_service.py'
+    func=next(n for n in ast.parse(view_path.read_text()).body if isinstance(n,ast.FunctionDef) and n.name=='result_view_source')
+    def loads(value,default=None):
+        return json.loads(value) if isinstance(value,str) and value else value if value is not None else default
+    vns=dict(loads_json=loads,fetch_one=lambda c,q,p:c.execute(q,p).fetchone())
+    exec(compile(ast.Module(body=[func],type_ignores=[]),'<current result identity>','exec'),vns)
+    inv=json.loads((r.OUT/'inventory.json').read_text())
+    current=[i['run_id'] for i in inv if i.get('run_id')]
+    priors=[i['prior_run_id'] for i in json.loads((r.OUT/'replay-inputs.json').read_text())]
+    def independent_source(row,c):
+        author=r.obj(row['author_result_json'])
+        if isinstance(author,dict) and author.get('shape'):return 'author'
+        if row['status']!='success':return None
+        inputs=r.obj(row['inputs_json']);report=r.obj(row['output_object_json']);snap=r.obj(row['skill_version_snapshot_json'])
+        if '_batch_check' in inputs or '_table_review' in inputs:return None
+        if isinstance(report,dict) and isinstance(report.get('decision'),dict):return None
+        if any(r.obj(snap.get(k) or snap.get(k+'_json')).get('decision_rules') is not None for k in ('output_schema','skill_config')):return None
+        if snap.get('workflow_definition') or snap.get('workflow_cards_display_snapshot') or row.get('workflow_trace_json'):return None
+        found=c.execute("SELECT count(*) n FROM skill_versions WHERE skill_id=%s AND is_published=1 AND output_schema_json::jsonb ? 'author_shape'",(row['skill_id'],)).fetchone()['n']
+        return 'legacy' if found else None
+    rows=[];prose=[]
+    with r.db() as c:
+        for rid in dict.fromkeys(current+priors):
+            row=c.execute('SELECT run_id,skill_id,status,run_purpose,inputs_json,output_object_json,skill_version_snapshot_json,author_result_json,workflow_trace_json FROM general_runs WHERE run_id=%s',(rid,)).fetchone()
+            expected=independent_source(row,c)
+            owner_source=vns['result_view_source'](row,conn=c)
+            code,wrapped=r.api('/api/v1/skill-runs/'+rid)
+            vcode,vwrapped=r.api('/api/v1/skill-runs/'+rid+'/result-view')
+            detail=wrapped.get('data') or {};view=vwrapped.get('data') or {}
+            out=r.obj(row['output_object_json']);author=r.obj(row['author_result_json'])
+            detail_supported=row['run_purpose']=='production_review' or '_batch_check' in r.obj(row['inputs_json'])
+            flags=dict(owner_identity=owner_source==expected,detail_http=code==(200 if detail_supported else 404),view_http=vcode==200,view_identity=view.get('source')==expected)
+            if detail_supported:
+                flags.update(detail_identity=detail.get('result_view_source')==expected,detail_has_discriminator='result_view_source' in detail)
+            if expected=='author':
+                flags['refs_unchanged']=view.get('refs')==author.get('refs') and (not detail_supported or (detail.get('result_view') or {}).get('refs')==author.get('refs'))
+                flags['state_unchanged']=view.get('state')==author.get('state')
+            if out.get('facts') is not None and detail_supported:
+                flags['sealed_object_unchanged']=(detail.get('analysis_result') or {}).get('output_object')==out
+            rows.append(dict(run_id=rid,current=rid in current,expected_source=expected,detail_http=code,detail_supported=detail_supported,detail_source=detail.get('result_view_source'),view_source=view.get('source'),checks=flags,passed=all(flags.values())))
+            if rid in current and author.get('shape'):
+                texts=[x for x in list((author.get('values') or {}).values())+list((author.get('sections') or {}).values()) if isinstance(x,str)]
+                used={x for text in texts for x in re.findall(r'(?<![A-Za-z0-9])([PBRFS]\d{1,3})(?![0-9])',text) if x in author.get('refs',{})}
+                prose.append(dict(run_id=rid,text_fields=len(texts),real_ids_kept_in_prose=len(used),remaining_issued_bare_lists=sum(bool(m) and all(x in author.get('refs',{}) for x in re.findall(ns['_ID'],m.group(1))) for text in texts for m in ns['BARE_IDS'].finditer(text))))
+    r.dump('current-contract-checks.json',dict(owner='author_result_service.py:_basis_source/_record_report/_prose/_record; skill_result_view_service.py:result_view_source/run_view',pure_prose_cases=pure,pure_prose_all_passed=all(x['passed'] for x in pure),source_counts=dict(collections.Counter(str(x['expected_source']) for x in rows)),projection_checks=rows,projection_passed=sum(x['passed'] for x in rows),projection_total=len(rows),all_passed=all(x['passed'] for x in rows),current_prose=prose,code_hashes={str(p.relative_to(r.ROOT)):hashlib.sha256(p.read_bytes()).hexdigest() for p in (author_path,view_path)}))
+    print(json.dumps(dict(projection_passed=sum(x['passed'] for x in rows),projection_total=len(rows),pure_prose_passed=sum(x['passed'] for x in pure))))
+
+if __name__=='__main__':main()

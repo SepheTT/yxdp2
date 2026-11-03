@@ -1,0 +1,42 @@
+{
+  "input.encounter:authoring": {
+    "implementation_hash": "758a7b86c359a57306fae39dbad3fe473facf75ef97024b3d4e2a36807902253",
+    "first_round_hash": "758a7b86c359a57306fae39dbad3fe473facf75ef97024b3d4e2a36807902253",
+    "same": true
+  },
+  "input.list<encounter>:workflow_v2": {
+    "implementation_hash": "296cdbd50236a6b3db0cbf981df4d973a7d29b7fb6b662e0998bbb853a57bf83",
+    "first_round_hash": "296cdbd50236a6b3db0cbf981df4d973a7d29b7fb6b662e0998bbb853a57bf83",
+    "same": true
+  },
+  "material.compute.medication_math:material_plan": {
+    "implementation_hash": "bfe53b1f50088286f99ef2edf088c230eaf522431a0a342236ea50bb29caacd0",
+    "first_round_hash": "bfe53b1f50088286f99ef2edf088c230eaf522431a0a342236ea50bb29caacd0",
+    "same": true
+  },
+  "material.record.basics:material_plan": {
+    "implementation_hash": "ff5736ca4565b61e706fe5ed0cdecef77073536d64ffde023480ea17d6e72a1f",
+    "first_round_hash": "ff5736ca4565b61e706fe5ed0cdecef77073536d64ffde023480ea17d6e72a1f",
+    "same": true
+  },
+  "material.record.diagnoses:material_plan": {
+    "implementation_hash": "4c243682776e462565d567c2876f456241a4c1632fbe39eab2432deedc3e9ead",
+    "first_round_hash": "4c243682776e462565d567c2876f456241a4c1632fbe39eab2432deedc3e9ead",
+    "same": true
+  },
+  "material.record.medications:material_plan": {
+    "implementation_hash": "758256a5eb216155e32b0eb38f3784edf397ad38f1a8b3b728e52d011dbda260",
+    "first_round_hash": "758256a5eb216155e32b0eb38f3784edf397ad38f1a8b3b728e52d011dbda260",
+    "same": true
+  },
+  "template.check_one_record:v1:general_record_check": {
+    "implementation_hash": "0cc1d315f4946510fcef782adb1f6e253ba1740c71deff8db163cf0f70e397b4",
+    "first_round_hash": "0cc1d315f4946510fcef782adb1f6e253ba1740c71deff8db163cf0f70e397b4",
+    "same": true
+  },
+  "tool.patient_record_read_original:deep_agent": {
+    "implementation_hash": "ef4524c3da8c720f622a43d91958a16a1aec514468f805581bcbed7ddff58a06",
+    "first_round_hash": "ef4524c3da8c720f622a43d91958a16a1aec514468f805581bcbed7ddff58a06",
+    "same": true
+  }
+}

@@ -1,0 +1,76 @@
+"""Check the new presentation against its own sealed record report; no clinical rejudgement."""
+import json,hashlib,collections
+import reproof as r
+
+def check_author(rid):
+    with r.db() as c:
+        row=c.execute('SELECT r.skill_version_id,r.output_object_json,r.author_result_json,r.skill_version_snapshot_json,v.output_schema_json FROM general_runs r JOIN skill_versions v USING(skill_version_id) WHERE r.run_id=%s',(rid,)).fetchone()
+    obj=r.obj(row['output_object_json']);author=r.obj(row['author_result_json']);snap=r.obj(row['skill_version_snapshot_json'])
+    schema=r.obj(row['output_schema_json']);shape=snap.get('author_shape') or schema.get('author_shape')
+    if not shape:return dict(run_id=rid,required=False,present=bool(author))
+    # Independent reconstruction of _record_report's stable alias identities.
+    by_key={};expected={}
+    def add(prefix,key,value):
+        if key not in by_key:
+            alias=prefix+str(1+sum(v.startswith(prefix) for v in by_key.values()))
+            by_key[key]=alias;expected[alias]=value
+        return by_key[key]
+    keep=('source_ref','source_kind','source_role','document_name','document_id','file_id','page_no','row','column_name','unit_id','chunk_id','locator','location','version_id','parse_run_id','start','end','locators','original_locations','physical_spans','coordinates','representation','cell_ref','fields','rows','table_ref','item_index','parent_run_id','rule_id','skill_version_id','source_locator')
+    def basis_source(x):
+        z={k:x.get(k) for k in keep if x.get(k) not in (None,'',[],{})}
+        z['quote']=str(x.get('quote') or x.get('excerpt') or x.get('value') or '')[:600]
+        return z
+    for fact in obj.get('facts',[]):
+        refs=[]
+        for ref in fact.get('record_refs',[]):
+            quote=str(ref.get('excerpt') or '')[:600];loc=ref.get('locator')
+            src=dict(basis_source(ref),source_kind='record',quote=quote,locator=loc)
+            identity={k:v for k,v in src.items() if k!='quote'}
+            refs.append(add('R',('R',json.dumps(identity,sort_keys=True,ensure_ascii=False),quote),src))
+        fid=fact.get('fact_id')
+        add('F',('F',fid),dict(basis_source(fact),source_kind='record_fact',fact_id=fid,refs=refs,quote=str(fact.get('assertion') or '')[:600]))
+    for issue in obj.get('issues',[]):
+        for basis in issue.get('basis_refs',[]):
+            src=basis_source(basis)
+            add('B',('B',basis.get('source_ref'),src['quote']),src)
+    actual=author.get('refs',{});sources=author.get('sources',{})
+    used={a for vals in sources.values() for a in vals}
+    import re
+    for text in list((author.get('values') or {}).values())+list((author.get('sections') or {}).values()):
+        if isinstance(text,str):
+            used.update(a for a in re.findall(r'(?<![A-Za-z0-9])([PBRFS]\d{1,3})(?![0-9])',text) if a in expected)
+    for a in list(used):used.update(expected.get(a,{}).get('refs',[]))
+    flags=dict(present=bool(author),schema=author.get('schema')=='author_result/v1',
+        shape_bound=all(author.get('shape',{}).get(k)==v for k,v in (shape or {}).items()),
+        frozen_shape_bound=author.get('shape')==snap.get('author_shape'),
+        shape_digest=author.get('shape_hash')==hashlib.sha256(json.dumps(author.get('shape'),ensure_ascii=False,sort_keys=True,separators=(',',':')).encode()).hexdigest(),
+        same_run_refs=all(a in expected and v==expected[a] for a,v in actual.items()),
+        referenced_aliases_present=used==set(actual),
+        locator_fields_preserved=all(all(v.get(k)==expected.get(a,{}).get(k) for k in keep if k in expected.get(a,{})) for a,v in actual.items()),
+        literal_quotes=all(v==expected.get(a) for a,v in actual.items()),
+        manual_visible=not author.get('unverified') or author.get('state')=='manual_required',
+        organized=author.get('organized') is not False)
+    reasons=author.get('reasons',[])
+    reason_types=[]
+    for reason in reasons:
+        if '出处没有对上' in reason:reason_types.append('author_citation_unverified')
+        elif '没有问题的结论' in reason:reason_types.append('incomplete_coverage_blocks_clean_conclusion')
+        elif '都需人工确认' in reason:reason_types.append('all_findings_require_manual_review')
+        elif '需人工判断' in reason:reason_types.append('author_choice_manual')
+        elif '结果里却没有写' in reason:reason_types.append('findings_omitted_from_presentation')
+        elif '没有填' in reason:reason_types.append('required_choice_missing')
+        else:reason_types.append('other_platform_reason')
+    floor=collections.Counter(i.get('evidence_floor_verdict','unknown') for i in obj.get('issues',[]))
+    if 'all_findings_require_manual_review' in reason_types:
+        flags['manual_downgrade_has_original_floor']=bool(obj.get('issues')) and floor.get('需人工',0)==len(obj['issues'])
+    return dict(run_id=rid,required=True,present=bool(author),state=author.get('state'),refs=len(actual),source_links=sum(len(x) for x in sources.values()),reason_types=reason_types,original_issue_floor=dict(floor),
+        unverified_count=len(author.get('unverified',[])),reason_count=len(author.get('reasons',[])),note_count=len(author.get('notes',[])),
+        checks=flags,passed=all(flags.values()),record_ref_aliases=sum(x.startswith('R') for x in actual),basis_ref_aliases=sum(x.startswith('B') for x in actual))
+
+if __name__=='__main__':
+    inventory=json.loads((r.OUT/'inventory.json').read_text())
+    rows=[check_author(i['run_id']) for i in inventory if i.get('run_id') and i['name']!='取消用例']
+    required=[x for x in rows if x['required']]
+    result=dict(required=len(required),passed=sum(x.get('passed',False) for x in required),states=dict(collections.Counter(x['state'] for x in required)),runs=rows)
+    r.dump('author-result-checks.json',result)
+    print(json.dumps({k:v for k,v in result.items() if k!='runs'},ensure_ascii=False))

@@ -1,0 +1,28 @@
+"""Exact section_not_found observations for this one suite, without source prose."""
+import ast, json
+import reproof as r
+inv=json.loads((r.OUT/'inventory.json').read_text())
+errors=[]
+with r.db() as c:
+    for item in inv:
+        if not item.get('run_id'):continue
+        row=c.execute('SELECT agent_trace_json FROM general_runs WHERE run_id=%s',(item['run_id'],)).fetchone()
+        for s in r.obj(row['agent_trace_json']).get('steps',[]):
+            if not (isinstance(s.get('step'),int) and s.get('tool')=='read_skill_kb_section'):continue
+            try:payload=json.loads(s.get('result_preview') or '{}')
+            except (ValueError,TypeError):continue
+            if not isinstance(payload,dict) or payload.get('error')!='section_not_found':continue
+            args=s.get('args') or {}
+            section=args.get('section_path')
+            if isinstance(section,str):
+                try:section=ast.literal_eval(section)
+                except (ValueError,SyntaxError):section=None
+            if not (isinstance(section,list) and all(isinstance(x,str) and len(x)<160 for x in section)):section=None
+            errors.append(dict(run_prefix=item['run_id'][:8],step=s['step'],tool=s['tool'],
+                rejection_code='section_not_found',section_path=section,
+                source_chunk_id_prefix=str(args.get('source_chunk_id') or '')[:12] or None))
+result=dict(round=3,section_not_found_count=len(errors),errors=errors,fourth_round_started=False,
+    no_suite_rerun=True,isolation_threshold_unchanged=True,
+    classification='same-error recurrence; report without further rerun' if errors else 'same error not observed')
+r.dump('round3-section-observation.json',result)
+print(json.dumps(result,ensure_ascii=False))

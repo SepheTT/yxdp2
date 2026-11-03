@@ -1,0 +1,66 @@
+{
+  "fixed_mapping": true,
+  "assets": [
+    {
+      "version": "abf7b224-6eb3-4509-bf15-35bf66c863d0",
+      "checks": {
+        "exists": true,
+        "skill_matches": true,
+        "published_unchanged": true,
+        "status_unchanged": true,
+        "runtime_matches": true,
+        "protocol_matches": true
+      },
+      "available": true
+    },
+    {
+      "version": "43a8eb7b-68d1-46a7-b6cf-1986d2c5829e",
+      "checks": {
+        "exists": true,
+        "skill_matches": true,
+        "published_unchanged": true,
+        "status_unchanged": true,
+        "runtime_matches": true,
+        "protocol_matches": true
+      },
+      "available": true
+    },
+    {
+      "version": "fe86e2d3-27b3-4fd2-ba9a-bbdeeaf16516",
+      "checks": {
+        "exists": true,
+        "skill_matches": true,
+        "published_unchanged": true,
+        "status_unchanged": true,
+        "runtime_matches": true,
+        "protocol_matches": true
+      },
+      "available": true
+    },
+    {
+      "version": "7e8a4426-4f77-41cf-90ad-9d5a2ff2d4a8",
+      "checks": {
+        "exists": true,
+        "skill_matches": true,
+        "published_unchanged": true,
+        "status_unchanged": true,
+        "runtime_matches": true,
+        "protocol_matches": true
+      },
+      "available": true
+    },
+    {
+      "version": "d204445a-3adb-4a7e-8dcc-882a826b30fb",
+      "checks": {
+        "exists": true,
+        "skill_matches": true,
+        "published_unchanged": true,
+        "status_unchanged": true,
+        "runtime_matches": true,
+        "protocol_matches": true
+      },
+      "available": true
+    }
+  ],
+  "all_available": true
+}

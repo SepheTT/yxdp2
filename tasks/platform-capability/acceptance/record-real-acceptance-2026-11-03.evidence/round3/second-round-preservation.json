@@ -1,0 +1,784 @@
+{
+  "operation": "move",
+  "archive": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial",
+  "files": 86,
+  "matched": 86,
+  "mismatches": 0,
+  "source_files_absent_at_move": true,
+  "files_manifest": [
+    {
+      "source": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.md",
+      "destination": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial/record-real-acceptance-2026-11-03.md",
+      "bytes": 14816,
+      "sha256_before": "3d6c056abbe75f92deaae789da5e796beece22677db00651a9ddfa85494c473e",
+      "sha256_after": "3d6c056abbe75f92deaae789da5e796beece22677db00651a9ddfa85494c473e",
+      "source_absent": true,
+      "matched": true
+    },
+    {
+      "source": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.registration-draft.json",
+      "destination": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial/record-real-acceptance-2026-11-03.registration-draft.json",
+      "bytes": 52763,
+      "sha256_before": "24d42e4484faf47b2cec7fd1f3ca336c1fb486ede8d15814839a31bd8a4b294d",
+      "sha256_after": "24d42e4484faf47b2cec7fd1f3ca336c1fb486ede8d15814839a31bd8a4b294d",
+      "source_absent": true,
+      "matched": true
+    },
+    {
+      "source": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/round2/asset-availability.json",
+      "destination": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial/asset-availability.json",
+      "bytes": 1636,
+      "sha256_before": "ea416edb050a398d54daadb410066595d8da6dc27793b3a295ad2bb213585979",
+      "sha256_after": "ea416edb050a398d54daadb410066595d8da6dc27793b3a295ad2bb213585979",
+      "source_absent": true,
+      "matched": true
+    },
+    {
+      "source": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/round2/asset-replacements.json",
+      "destination": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial/asset-replacements.json",
+      "bytes": 2184,
+      "sha256_before": "1bd1b35251605ce3877b8825cc38b669c5995a28a5b3b447ff7638cb15d08ae0",
+      "sha256_after": "1bd1b35251605ce3877b8825cc38b669c5995a28a5b3b447ff7638cb15d08ae0",
+      "source_absent": true,
+      "matched": true
+    },
+    {
+      "source": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/round2/assets-after.json",
+      "destination": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial/assets-after.json",
+      "bytes": 8824,
+      "sha256_before": "a06dea04456ce7cdbfe33033305abbe4ee59616539f1df71416b5f7835c10ce9",
+      "sha256_after": "a06dea04456ce7cdbfe33033305abbe4ee59616539f1df71416b5f7835c10ce9",
+      "source_absent": true,
+      "matched": true
+    },
+    {
+      "source": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/round2/assets-before.json",
+      "destination": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial/assets-before.json",
+      "bytes": 8824,
+      "sha256_before": "a06dea04456ce7cdbfe33033305abbe4ee59616539f1df71416b5f7835c10ce9",
+      "sha256_after": "a06dea04456ce7cdbfe33033305abbe4ee59616539f1df71416b5f7835c10ce9",
+      "source_absent": true,
+      "matched": true
+    },
+    {
+      "source": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/round2/assets.py.txt",
+      "destination": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial/assets.py.txt",
+      "bytes": 1633,
+      "sha256_before": "4330ae952cc4e3924dfde56c76ff0e8b899054682f400b5fed1f4a729c93e7d6",
+      "sha256_after": "4330ae952cc4e3924dfde56c76ff0e8b899054682f400b5fed1f4a729c93e7d6",
+      "source_absent": true,
+      "matched": true
+    },
+    {
+      "source": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/round2/audit_round2.py.txt",
+      "destination": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial/audit_round2.py.txt",
+      "bytes": 2386,
+      "sha256_before": "3e3569ec5a39cc1e216804f034850d2ed98ff8bd02574785934dd05a5b740426",
+      "sha256_after": "3e3569ec5a39cc1e216804f034850d2ed98ff8bd02574785934dd05a5b740426",
+      "source_absent": true,
+      "matched": true
+    },
+    {
+      "source": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/round2/author-result-checks.json",
+      "destination": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial/author-result-checks.json",
+      "bytes": 4328,
+      "sha256_before": "2eee6d33f1175341c0f28917337fba33988b36881a7ef64e81e7892dd968529f",
+      "sha256_after": "2eee6d33f1175341c0f28917337fba33988b36881a7ef64e81e7892dd968529f",
+      "source_absent": true,
+      "matched": true
+    },
+    {
+      "source": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/round2/author_checks.py.txt",
+      "destination": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial/author_checks.py.txt",
+      "bytes": 5952,
+      "sha256_before": "f28576036707e785866625b535ea97af10ab6f85ee727ed4a889869628db1b70",
+      "sha256_after": "f28576036707e785866625b535ea97af10ab6f85ee727ed4a889869628db1b70",
+      "source_absent": true,
+      "matched": true
+    },
+    {
+      "source": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/round2/batch-readiness.json",
+      "destination": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial/batch-readiness.json",
+      "bytes": 35,
+      "sha256_before": "63f0fc2a6ac4fde76acece643c996a51e361f2e5eb69e5041d3c31517eda3ddc",
+      "sha256_after": "63f0fc2a6ac4fde76acece643c996a51e361f2e5eb69e5041d3c31517eda3ddc",
+      "source_absent": true,
+      "matched": true
+    },
+    {
+      "source": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/round2/batch.json",
+      "destination": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial/batch.json",
+      "bytes": 1210,
+      "sha256_before": "56a71446dc6d218357bfa86542d4638896e5dbebe77c424fa4737eb2e26f754b",
+      "sha256_after": "56a71446dc6d218357bfa86542d4638896e5dbebe77c424fa4737eb2e26f754b",
+      "source_absent": true,
+      "matched": true
+    },
+    {
+      "source": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/round2/batch_checks.py.txt",
+      "destination": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial/batch_checks.py.txt",
+      "bytes": 2868,
+      "sha256_before": "a7e5e905338cfbad819363979bbdf2b52d7c879d6f38e14606e5bbb11e3b918a",
+      "sha256_after": "a7e5e905338cfbad819363979bbdf2b52d7c879d6f38e14606e5bbb11e3b918a",
+      "source_absent": true,
+      "matched": true
+    },
+    {
+      "source": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/round2/binding-specific-checks.json",
+      "destination": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial/binding-specific-checks.json",
+      "bytes": 498,
+      "sha256_before": "2d2148b36283a6fe63898fd524d3f16b8ffdd61b9e13e3c9ac5cae8e608901c2",
+      "sha256_after": "2d2148b36283a6fe63898fd524d3f16b8ffdd61b9e13e3c9ac5cae8e608901c2",
+      "source_absent": true,
+      "matched": true
+    },
+    {
+      "source": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/round2/boundary-101.json",
+      "destination": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial/boundary-101.json",
+      "bytes": 26742,
+      "sha256_before": "dc47c0a58725dfc0a4218796ed112739b8a2c1391d1dffcfef1c961a23e2f9b4",
+      "sha256_after": "dc47c0a58725dfc0a4218796ed112739b8a2c1391d1dffcfef1c961a23e2f9b4",
+      "source_absent": true,
+      "matched": true
+    },
+    {
+      "source": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/round2/cancel.json",
+      "destination": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial/cancel.json",
+      "bytes": 211,
+      "sha256_before": "9f0feeb9c880ac029cbcf4bcabfcb062bea4a821453b02ef021935dec4c632f4",
+      "sha256_after": "9f0feeb9c880ac029cbcf4bcabfcb062bea4a821453b02ef021935dec4c632f4",
+      "source_absent": true,
+      "matched": true
+    },
+    {
+      "source": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/round2/check-1244.json",
+      "destination": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial/check-1244.json",
+      "bytes": 6501,
+      "sha256_before": "8d8a2bed57d4f15508b6de19d484f383a11cce472061a1e3525a87e959362bfe",
+      "sha256_after": "8d8a2bed57d4f15508b6de19d484f383a11cce472061a1e3525a87e959362bfe",
+      "source_absent": true,
+      "matched": true
+    },
+    {
+      "source": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/round2/check-14bb758a-830a-4dbd-9047-e9a8cfb4d399.json",
+      "destination": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial/check-14bb758a-830a-4dbd-9047-e9a8cfb4d399.json",
+      "bytes": 31897,
+      "sha256_before": "b0b99903a45b113feb04ef9e1bd60bee61c7cb9b1baae4b25f9cbb66c1b54601",
+      "sha256_after": "b0b99903a45b113feb04ef9e1bd60bee61c7cb9b1baae4b25f9cbb66c1b54601",
+      "source_absent": true,
+      "matched": true
+    },
+    {
+      "source": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/round2/check-1d5222f6-5a5c-4827-ae65-d48d23b7267a.json",
+      "destination": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial/check-1d5222f6-5a5c-4827-ae65-d48d23b7267a.json",
+      "bytes": 2379,
+      "sha256_before": "95fffc240c0c8de5cff44ed58df7a0af455c910fef806a83b8a4d018e5faafe8",
+      "sha256_after": "95fffc240c0c8de5cff44ed58df7a0af455c910fef806a83b8a4d018e5faafe8",
+      "source_absent": true,
+      "matched": true
+    },
+    {
+      "source": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/round2/check-2488908a-65b7-40b4-a51a-4af5a4937928.json",
+      "destination": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial/check-2488908a-65b7-40b4-a51a-4af5a4937928.json",
+      "bytes": 2632,
+      "sha256_before": "87dc25935a275da7ad07f01b4d7c64d6c03d800f0648a33f5a197a31f7d069dc",
+      "sha256_after": "87dc25935a275da7ad07f01b4d7c64d6c03d800f0648a33f5a197a31f7d069dc",
+      "source_absent": true,
+      "matched": true
+    },
+    {
+      "source": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/round2/check-45478a0f-4aa1-42cd-9c6e-a9f51ecf70b9.json",
+      "destination": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial/check-45478a0f-4aa1-42cd-9c6e-a9f51ecf70b9.json",
+      "bytes": 3020,
+      "sha256_before": "6dc4edab9f6946d67a47ac4557757ba95f8dfd419056b00cbf94292f142d2b87",
+      "sha256_after": "6dc4edab9f6946d67a47ac4557757ba95f8dfd419056b00cbf94292f142d2b87",
+      "source_absent": true,
+      "matched": true
+    },
+    {
+      "source": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/round2/check-623b51f0-e12f-4ec5-844a-12406312cb8c.json",
+      "destination": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial/check-623b51f0-e12f-4ec5-844a-12406312cb8c.json",
+      "bytes": 2925,
+      "sha256_before": "f507b4b7f10e18365332286d9a22b1b88d5fab5a17b92f89ee028f593a7ffcfb",
+      "sha256_after": "f507b4b7f10e18365332286d9a22b1b88d5fab5a17b92f89ee028f593a7ffcfb",
+      "source_absent": true,
+      "matched": true
+    },
+    {
+      "source": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/round2/check-735436ec-6050-48fc-8d5e-f2f82270c842.json",
+      "destination": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial/check-735436ec-6050-48fc-8d5e-f2f82270c842.json",
+      "bytes": 454,
+      "sha256_before": "32b07d683eca794ecc7a5a65584d031db6423eb9d395586d06e6de22d38fb11c",
+      "sha256_after": "32b07d683eca794ecc7a5a65584d031db6423eb9d395586d06e6de22d38fb11c",
+      "source_absent": true,
+      "matched": true
+    },
+    {
+      "source": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/round2/check-736362c1-3e2f-4618-aa91-1c16df340c7c.json",
+      "destination": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial/check-736362c1-3e2f-4618-aa91-1c16df340c7c.json",
+      "bytes": 451,
+      "sha256_before": "88ea347068b21346a12e178c1915ed4350a4d9231e7392f74094d006cafae1ff",
+      "sha256_after": "88ea347068b21346a12e178c1915ed4350a4d9231e7392f74094d006cafae1ff",
+      "source_absent": true,
+      "matched": true
+    },
+    {
+      "source": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/round2/check-74272028-8423-48dd-9565-5765d915ce2a.json",
+      "destination": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial/check-74272028-8423-48dd-9565-5765d915ce2a.json",
+      "bytes": 2665,
+      "sha256_before": "b711c148631fbb0f2e9559823d13c69359637c4649532cd6f2c15886020a9f12",
+      "sha256_after": "b711c148631fbb0f2e9559823d13c69359637c4649532cd6f2c15886020a9f12",
+      "source_absent": true,
+      "matched": true
+    },
+    {
+      "source": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/round2/check-7680e7fc-8ab6-4239-aa38-794f73357328.json",
+      "destination": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial/check-7680e7fc-8ab6-4239-aa38-794f73357328.json",
+      "bytes": 12299,
+      "sha256_before": "29fe12e629791be14db0d08cd471bdb2179240cb8b6a9e1bac6d785738838a68",
+      "sha256_after": "29fe12e629791be14db0d08cd471bdb2179240cb8b6a9e1bac6d785738838a68",
+      "source_absent": true,
+      "matched": true
+    },
+    {
+      "source": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/round2/check-962c1b21-6854-4c6d-b5c2-c7fe1196ac6d.json",
+      "destination": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial/check-962c1b21-6854-4c6d-b5c2-c7fe1196ac6d.json",
+      "bytes": 462,
+      "sha256_before": "944b5ab39822213fb38af9d37e21f3731954eb9ae79025e821fcd28001e2d4b5",
+      "sha256_after": "944b5ab39822213fb38af9d37e21f3731954eb9ae79025e821fcd28001e2d4b5",
+      "source_absent": true,
+      "matched": true
+    },
+    {
+      "source": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/round2/check-b600da7b-bbb1-4e25-8404-462ccec63c26.json",
+      "destination": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial/check-b600da7b-bbb1-4e25-8404-462ccec63c26.json",
+      "bytes": 2808,
+      "sha256_before": "d6deb426f5b6a3986aa0ddf1a27f6257d309ad493bd5e97168bf629e2a8c5616",
+      "sha256_after": "d6deb426f5b6a3986aa0ddf1a27f6257d309ad493bd5e97168bf629e2a8c5616",
+      "source_absent": true,
+      "matched": true
+    },
+    {
+      "source": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/round2/check-f8e23748-e90d-4abc-ae55-e59e9614969b.json",
+      "destination": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial/check-f8e23748-e90d-4abc-ae55-e59e9614969b.json",
+      "bytes": 2560,
+      "sha256_before": "4da1b0a1254689643e15163048cba0e0c78b9d659a6465772fd8d4c97b1dfc5f",
+      "sha256_after": "4da1b0a1254689643e15163048cba0e0c78b9d659a6465772fd8d4c97b1dfc5f",
+      "source_absent": true,
+      "matched": true
+    },
+    {
+      "source": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/round2/check-ffca9894-34b8-4397-92bb-9f9675b1578a.json",
+      "destination": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial/check-ffca9894-34b8-4397-92bb-9f9675b1578a.json",
+      "bytes": 3073,
+      "sha256_before": "bd37a2787dbe0b27ab595ce4cc274abe645c7a46fb5a1303896720d47e49c897",
+      "sha256_after": "bd37a2787dbe0b27ab595ce4cc274abe645c7a46fb5a1303896720d47e49c897",
+      "source_absent": true,
+      "matched": true
+    },
+    {
+      "source": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/round2/check_1244.py.txt",
+      "destination": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial/check_1244.py.txt",
+      "bytes": 2744,
+      "sha256_before": "8372288b5d13d07639a007b2072914aab92af35ac74e6bb46751822c72f13546",
+      "sha256_after": "8372288b5d13d07639a007b2072914aab92af35ac74e6bb46751822c72f13546",
+      "source_absent": true,
+      "matched": true
+    },
+    {
+      "source": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/round2/check_skill_rule_basis.py.txt",
+      "destination": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial/check_skill_rule_basis.py.txt",
+      "bytes": 3943,
+      "sha256_before": "7a644112a70bddcf8cd212393cebb55cfdb3bb94df2d7f9df635ad2d37b6ebb5",
+      "sha256_after": "7a644112a70bddcf8cd212393cebb55cfdb3bb94df2d7f9df635ad2d37b6ebb5",
+      "source_absent": true,
+      "matched": true
+    },
+    {
+      "source": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/round2/checks.py.txt",
+      "destination": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial/checks.py.txt",
+      "bytes": 14103,
+      "sha256_before": "b6e2772288e56f0454a49efca5df8e3baedfc059466c678fa11455c5ce37e05c",
+      "sha256_after": "b6e2772288e56f0454a49efca5df8e3baedfc059466c678fa11455c5ce37e05c",
+      "source_absent": true,
+      "matched": true
+    },
+    {
+      "source": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/round2/continuation-observation.json",
+      "destination": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial/continuation-observation.json",
+      "bytes": 176,
+      "sha256_before": "4cdfb02f2d39fcb00d94444208bbacac659c81a480f8d622fa47e416b460ca2b",
+      "sha256_after": "4cdfb02f2d39fcb00d94444208bbacac659c81a480f8d622fa47e416b460ca2b",
+      "source_absent": true,
+      "matched": true
+    },
+    {
+      "source": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/round2/contract_checks.py.txt",
+      "destination": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial/contract_checks.py.txt",
+      "bytes": 6569,
+      "sha256_before": "d9c8662cb19405264e0fd1e884f4f0253f024135b5d330087446f85453065fd3",
+      "sha256_after": "d9c8662cb19405264e0fd1e884f4f0253f024135b5d330087446f85453065fd3",
+      "source_absent": true,
+      "matched": true
+    },
+    {
+      "source": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/round2/current-contract-checks.json",
+      "destination": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial/current-contract-checks.json",
+      "bytes": 12627,
+      "sha256_before": "117e92c3db96847b45fe33dc0f81cd6baabf78451a69233cc96b9a3bcb1cc3f1",
+      "sha256_after": "117e92c3db96847b45fe33dc0f81cd6baabf78451a69233cc96b9a3bcb1cc3f1",
+      "source_absent": true,
+      "matched": true
+    },
+    {
+      "source": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/round2/dataset.json",
+      "destination": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial/dataset.json",
+      "bytes": 776,
+      "sha256_before": "c3e127069bb884aa5518112b568cfba72672d9b7e80a5e8641b9501a3c99bfc5",
+      "sha256_after": "c3e127069bb884aa5518112b568cfba72672d9b7e80a5e8641b9501a3c99bfc5",
+      "source_absent": true,
+      "matched": true
+    },
+    {
+      "source": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/round2/delivery-verification.json",
+      "destination": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial/delivery-verification.json",
+      "bytes": 863,
+      "sha256_before": "94778c7d9668ba0c126d2f81bce1e1ea80ee3fa5b0f141d2aae4babdf75a1ac8",
+      "sha256_after": "94778c7d9668ba0c126d2f81bce1e1ea80ee3fa5b0f141d2aae4babdf75a1ac8",
+      "source_absent": true,
+      "matched": true
+    },
+    {
+      "source": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/round2/delivery.py.txt",
+      "destination": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial/delivery.py.txt",
+      "bytes": 26428,
+      "sha256_before": "ca3a55781e393e35aa2978896d4416bb71fdc51841f870dd1ec3036a2a70e5b6",
+      "sha256_after": "ca3a55781e393e35aa2978896d4416bb71fdc51841f870dd1ec3036a2a70e5b6",
+      "source_absent": true,
+      "matched": true
+    },
+    {
+      "source": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/round2/diagnose_isolation.py.txt",
+      "destination": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial/diagnose_isolation.py.txt",
+      "bytes": 2437,
+      "sha256_before": "d8e1f167ac3ffe1f5ee4872a263343b54e5eaf5b6e4e459ed13f4bc63b986704",
+      "sha256_after": "d8e1f167ac3ffe1f5ee4872a263343b54e5eaf5b6e4e459ed13f4bc63b986704",
+      "source_absent": true,
+      "matched": true
+    },
+    {
+      "source": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/round2/execute.py.txt",
+      "destination": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial/execute.py.txt",
+      "bytes": 1632,
+      "sha256_before": "721056f9f4713429cc2b9ec7116c09db2d0088ca3e6c9159cbaf803d2f069fa7",
+      "sha256_after": "721056f9f4713429cc2b9ec7116c09db2d0088ca3e6c9159cbaf803d2f069fa7",
+      "source_absent": true,
+      "matched": true
+    },
+    {
+      "source": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/round2/execution-script-hashes.json",
+      "destination": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial/execution-script-hashes.json",
+      "bytes": 1589,
+      "sha256_before": "bb4f5246470bf6a2d7ab6392436931ea40ba1138217e57fe5007344edba687ac",
+      "sha256_after": "bb4f5246470bf6a2d7ab6392436931ea40ba1138217e57fe5007344edba687ac",
+      "source_absent": true,
+      "matched": true
+    },
+    {
+      "source": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/round2/finalize_evidence.py.txt",
+      "destination": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial/finalize_evidence.py.txt",
+      "bytes": 7112,
+      "sha256_before": "ad99f2d45ea7ae63b3a1b213215b6a4e22c8225458946dd505d20b3b726e64f4",
+      "sha256_after": "ad99f2d45ea7ae63b3a1b213215b6a4e22c8225458946dd505d20b3b726e64f4",
+      "source_absent": true,
+      "matched": true
+    },
+    {
+      "source": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/round2/first-round-hash-comparison.json",
+      "destination": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial/first-round-hash-comparison.json",
+      "bytes": 2052,
+      "sha256_before": "1102acbb7367101e0a3e426d39d615dde6cdbfc28466a7e74921488e6d55e55b",
+      "sha256_after": "1102acbb7367101e0a3e426d39d615dde6cdbfc28466a7e74921488e6d55e55b",
+      "source_absent": true,
+      "matched": true
+    },
+    {
+      "source": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/round2/first-round-preservation.json",
+      "destination": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial/first-round-preservation.json",
+      "bytes": 44451,
+      "sha256_before": "85c208d9e290f796f97bb4ba9b3f62132a20be390b1ad572fc1160a6ea676e1d",
+      "sha256_after": "85c208d9e290f796f97bb4ba9b3f62132a20be390b1ad572fc1160a6ea676e1d",
+      "source_absent": true,
+      "matched": true
+    },
+    {
+      "source": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/round2/first-round-section-typo-summary.json",
+      "destination": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial/first-round-section-typo-summary.json",
+      "bytes": 1575,
+      "sha256_before": "3634b4d11693c71e46a54c61493b862e3471c13bdf6cd2a0329371a755f0dbbd",
+      "sha256_after": "3634b4d11693c71e46a54c61493b862e3471c13bdf6cd2a0329371a755f0dbbd",
+      "source_absent": true,
+      "matched": true
+    },
+    {
+      "source": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/round2/first_round_summary.py.txt",
+      "destination": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial/first_round_summary.py.txt",
+      "bytes": 2915,
+      "sha256_before": "991e94ec5d976aec5576d5407f2e8e5fb180500fa8abcfb8ee6d59f83af9b8dd",
+      "sha256_after": "991e94ec5d976aec5576d5407f2e8e5fb180500fa8abcfb8ee6d59f83af9b8dd",
+      "source_absent": true,
+      "matched": true
+    },
+    {
+      "source": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/round2/health-after.json",
+      "destination": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial/health-after.json",
+      "bytes": 18,
+      "sha256_before": "baf79b8f31a6b1279f69fd9a3225e53df8857d6c5e6c1649fe950e49661b293c",
+      "sha256_after": "baf79b8f31a6b1279f69fd9a3225e53df8857d6c5e6c1649fe950e49661b293c",
+      "source_absent": true,
+      "matched": true
+    },
+    {
+      "source": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/round2/health-before.json",
+      "destination": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial/health-before.json",
+      "bytes": 18,
+      "sha256_before": "baf79b8f31a6b1279f69fd9a3225e53df8857d6c5e6c1649fe950e49661b293c",
+      "sha256_after": "baf79b8f31a6b1279f69fd9a3225e53df8857d6c5e6c1649fe950e49661b293c",
+      "source_absent": true,
+      "matched": true
+    },
+    {
+      "source": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/round2/inventory.json",
+      "destination": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial/inventory.json",
+      "bytes": 3624,
+      "sha256_before": "fce8b38d7a5c357dd1e8b6dc72b34b43167f72d968df294ee854612e0d8a2ac3",
+      "sha256_after": "fce8b38d7a5c357dd1e8b6dc72b34b43167f72d968df294ee854612e0d8a2ac3",
+      "source_absent": true,
+      "matched": true
+    },
+    {
+      "source": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/round2/manifest.json",
+      "destination": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial/manifest.json",
+      "bytes": 20957,
+      "sha256_before": "752c98db26a62a6afae3b339921d130f46044658f395f7c4cd8cc7a30bf6c379",
+      "sha256_after": "752c98db26a62a6afae3b339921d130f46044658f395f7c4cd8cc7a30bf6c379",
+      "source_absent": true,
+      "matched": true
+    },
+    {
+      "source": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/round2/method-equivalence.json",
+      "destination": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial/method-equivalence.json",
+      "bytes": 401,
+      "sha256_before": "af403b58d4cd4953e049a0abfea682841698f0f27594a516dda54fb6a92ee598",
+      "sha256_after": "af403b58d4cd4953e049a0abfea682841698f0f27594a516dda54fb6a92ee598",
+      "source_absent": true,
+      "matched": true
+    },
+    {
+      "source": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/round2/monitor.py.txt",
+      "destination": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial/monitor.py.txt",
+      "bytes": 1904,
+      "sha256_before": "7445376828dc47e143315f2bd373381c42b9cf42652c5174b46bac3b7db1ef5f",
+      "sha256_after": "7445376828dc47e143315f2bd373381c42b9cf42652c5174b46bac3b7db1ef5f",
+      "source_absent": true,
+      "matched": true
+    },
+    {
+      "source": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/round2/negative-search-observation.json",
+      "destination": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial/negative-search-observation.json",
+      "bytes": 261,
+      "sha256_before": "9e287491603dd19eba0c395088d860bff60514c51813db5240de6dfffea7b473",
+      "sha256_after": "9e287491603dd19eba0c395088d860bff60514c51813db5240de6dfffea7b473",
+      "source_absent": true,
+      "matched": true
+    },
+    {
+      "source": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/round2/negatives.json",
+      "destination": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial/negatives.json",
+      "bytes": 1994,
+      "sha256_before": "67aa756a56c03047b8d2be5dc4659be0227f7a9243ef9f380d394f5f4809a994",
+      "sha256_after": "67aa756a56c03047b8d2be5dc4659be0227f7a9243ef9f380d394f5f4809a994",
+      "source_absent": true,
+      "matched": true
+    },
+    {
+      "source": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/round2/negatives.py.txt",
+      "destination": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial/negatives.py.txt",
+      "bytes": 4406,
+      "sha256_before": "6cece8f6d26391d899a18ad81545e0132e6481a1ab03bece1d75cf0ea6212ad5",
+      "sha256_after": "6cece8f6d26391d899a18ad81545e0132e6481a1ab03bece1d75cf0ea6212ad5",
+      "source_absent": true,
+      "matched": true
+    },
+    {
+      "source": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/round2/observations.py.txt",
+      "destination": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial/observations.py.txt",
+      "bytes": 2848,
+      "sha256_before": "cda8ad0826929876b98df93ffeb501c8491406575043a51b1bda5685ba90e6bf",
+      "sha256_after": "cda8ad0826929876b98df93ffeb501c8491406575043a51b1bda5685ba90e6bf",
+      "source_absent": true,
+      "matched": true
+    },
+    {
+      "source": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/round2/preflight.py.txt",
+      "destination": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial/preflight.py.txt",
+      "bytes": 4907,
+      "sha256_before": "02c2d7a3925d9818ea41cbbf968ce9da43436d25b642a072d0ca0cf625657269",
+      "sha256_after": "02c2d7a3925d9818ea41cbbf968ce9da43436d25b642a072d0ca0cf625657269",
+      "source_absent": true,
+      "matched": true
+    },
+    {
+      "source": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/round2/prepare_record_reproof_20261103_round2.py.txt",
+      "destination": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial/prepare_record_reproof_20261103_round2.py.txt",
+      "bytes": 8818,
+      "sha256_before": "5df8066fc9085a4f8556b847caefc8b1efd806d08db11b44a318cde23967b98a",
+      "sha256_after": "5df8066fc9085a4f8556b847caefc8b1efd806d08db11b44a318cde23967b98a",
+      "source_absent": true,
+      "matched": true
+    },
+    {
+      "source": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/round2/privacy-verification.json",
+      "destination": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial/privacy-verification.json",
+      "bytes": 520,
+      "sha256_before": "7b2940f2bcbfa3f4aaf27eb10b2afdf4b5c3505152c03275a5f56c32508a97eb",
+      "sha256_after": "7b2940f2bcbfa3f4aaf27eb10b2afdf4b5c3505152c03275a5f56c32508a97eb",
+      "source_absent": true,
+      "matched": true
+    },
+    {
+      "source": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/round2/processes-after.json",
+      "destination": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial/processes-after.json",
+      "bytes": 2434,
+      "sha256_before": "39e014f4328e85d9f73c985ad540b16bc7d35a2fac6330d27fefca8b6f9feadb",
+      "sha256_after": "39e014f4328e85d9f73c985ad540b16bc7d35a2fac6330d27fefca8b6f9feadb",
+      "source_absent": true,
+      "matched": true
+    },
+    {
+      "source": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/round2/processes-before.json",
+      "destination": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial/processes-before.json",
+      "bytes": 2434,
+      "sha256_before": "39e014f4328e85d9f73c985ad540b16bc7d35a2fac6330d27fefca8b6f9feadb",
+      "sha256_after": "39e014f4328e85d9f73c985ad540b16bc7d35a2fac6330d27fefca8b6f9feadb",
+      "source_absent": true,
+      "matched": true
+    },
+    {
+      "source": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/round2/protected-before.json",
+      "destination": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial/protected-before.json",
+      "bytes": 671,
+      "sha256_before": "ad810a7a652f3717cc49064f5ef762bf5149c7aa850bbebc4b2647857853d5dc",
+      "sha256_after": "ad810a7a652f3717cc49064f5ef762bf5149c7aa850bbebc4b2647857853d5dc",
+      "source_absent": true,
+      "matched": true
+    },
+    {
+      "source": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/round2/replay-inputs.json",
+      "destination": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial/replay-inputs.json",
+      "bytes": 4435,
+      "sha256_before": "366939c94738b1b41a5abc50ef88191deb3fbfa1c99af593035d41ce5cda8b67",
+      "sha256_after": "366939c94738b1b41a5abc50ef88191deb3fbfa1c99af593035d41ce5cda8b67",
+      "source_absent": true,
+      "matched": true
+    },
+    {
+      "source": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/round2/reproof.py.txt",
+      "destination": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial/reproof.py.txt",
+      "bytes": 8856,
+      "sha256_before": "10b6720a4e323cbb92ecf0564e8ce7d4fe607bb93810c893c2d35da36f30073b",
+      "sha256_after": "10b6720a4e323cbb92ecf0564e8ce7d4fe607bb93810c893c2d35da36f30073b",
+      "source_absent": true,
+      "matched": true
+    },
+    {
+      "source": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/round2/round2-execution-equivalence.json",
+      "destination": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial/round2-execution-equivalence.json",
+      "bytes": 964,
+      "sha256_before": "f75b66d11176153d666dbb6ef000d1fb6a50a06cb727c17758910b6d3205da83",
+      "sha256_after": "f75b66d11176153d666dbb6ef000d1fb6a50a06cb727c17758910b6d3205da83",
+      "source_absent": true,
+      "matched": true
+    },
+    {
+      "source": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/round2/round2-final-audit.json",
+      "destination": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial/round2-final-audit.json",
+      "bytes": 548,
+      "sha256_before": "ff1fedd59dc07bf1b777e8d1724aa69b2d34ef3238d8af77256c46e3a961e92c",
+      "sha256_after": "ff1fedd59dc07bf1b777e8d1724aa69b2d34ef3238d8af77256c46e3a961e92c",
+      "source_absent": true,
+      "matched": true
+    },
+    {
+      "source": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/round2/round2-section-observation.json",
+      "destination": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial/round2-section-observation.json",
+      "bytes": 211,
+      "sha256_before": "bcb9fe1f0ab151456e6bfa9171e87154f9ce04f4e8f674fe86ccf44556f7123d",
+      "sha256_after": "bcb9fe1f0ab151456e6bfa9171e87154f9ce04f4e8f674fe86ccf44556f7123d",
+      "source_absent": true,
+      "matched": true
+    },
+    {
+      "source": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/round2/round2_observations.py.txt",
+      "destination": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial/round2_observations.py.txt",
+      "bytes": 1743,
+      "sha256_before": "0cb6636a14e78b2e4fcb41a9970726c5376d535b88c3a0f95e8d624fc29f5cd1",
+      "sha256_after": "0cb6636a14e78b2e4fcb41a9970726c5376d535b88c3a0f95e8d624fc29f5cd1",
+      "source_absent": true,
+      "matched": true
+    },
+    {
+      "source": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/round2/routes-before.json",
+      "destination": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial/routes-before.json",
+      "bytes": 2823,
+      "sha256_before": "719a65f516e5cf6c16756bffe854d4a4ba92bbac0d0632e6f230e403645db7e4",
+      "sha256_after": "719a65f516e5cf6c16756bffe854d4a4ba92bbac0d0632e6f230e403645db7e4",
+      "source_absent": true,
+      "matched": true
+    },
+    {
+      "source": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/round2/runtime-code-after.json",
+      "destination": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial/runtime-code-after.json",
+      "bytes": 1128,
+      "sha256_before": "a656964cc8dea1bc48a947afc8b1aef14cb84e9934327871c4838730c905c584",
+      "sha256_after": "a656964cc8dea1bc48a947afc8b1aef14cb84e9934327871c4838730c905c584",
+      "source_absent": true,
+      "matched": true
+    },
+    {
+      "source": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/round2/runtime-code-before.json",
+      "destination": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial/runtime-code-before.json",
+      "bytes": 1128,
+      "sha256_before": "a656964cc8dea1bc48a947afc8b1aef14cb84e9934327871c4838730c905c584",
+      "sha256_after": "a656964cc8dea1bc48a947afc8b1aef14cb84e9934327871c4838730c905c584",
+      "source_absent": true,
+      "matched": true
+    },
+    {
+      "source": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/round2/runtime-code-hashes.json",
+      "destination": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial/runtime-code-hashes.json",
+      "bytes": 612,
+      "sha256_before": "e39c535b432ce868fd8a8d340dcb7af2d0a418104311d8588ac9f5ad1b8251ca",
+      "sha256_after": "e39c535b432ce868fd8a8d340dcb7af2d0a418104311d8588ac9f5ad1b8251ca",
+      "source_absent": true,
+      "matched": true
+    },
+    {
+      "source": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/round2/runtime-error-observations.json",
+      "destination": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial/runtime-error-observations.json",
+      "bytes": 1096,
+      "sha256_before": "22d0bf7a70da13ba4bb5b752c1c800eec4e3b0d2ba540c586deefb7c73589470",
+      "sha256_after": "22d0bf7a70da13ba4bb5b752c1c800eec4e3b0d2ba540c586deefb7c73589470",
+      "source_absent": true,
+      "matched": true
+    },
+    {
+      "source": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/round2/skill-rule-basis-check.json",
+      "destination": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial/skill-rule-basis-check.json",
+      "bytes": 318,
+      "sha256_before": "82d57873cb0a9f15de8c6f6c7d5dc1fe957ba2757db1373c98821fe299be198d",
+      "sha256_after": "82d57873cb0a9f15de8c6f6c7d5dc1fe957ba2757db1373c98821fe299be198d",
+      "source_absent": true,
+      "matched": true
+    },
+    {
+      "source": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/round2/snapshot-after.json",
+      "destination": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial/snapshot-after.json",
+      "bytes": 6173,
+      "sha256_before": "9de454143dff746bf660673a55f421ea30cf533c714667bae7d2b8f50afac49b",
+      "sha256_after": "9de454143dff746bf660673a55f421ea30cf533c714667bae7d2b8f50afac49b",
+      "source_absent": true,
+      "matched": true
+    },
+    {
+      "source": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/round2/snapshot-before.json",
+      "destination": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial/snapshot-before.json",
+      "bytes": 6173,
+      "sha256_before": "9de454143dff746bf660673a55f421ea30cf533c714667bae7d2b8f50afac49b",
+      "sha256_after": "9de454143dff746bf660673a55f421ea30cf533c714667bae7d2b8f50afac49b",
+      "source_absent": true,
+      "matched": true
+    },
+    {
+      "source": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/round2/snapshot-final.json",
+      "destination": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial/snapshot-final.json",
+      "bytes": 6173,
+      "sha256_before": "9de454143dff746bf660673a55f421ea30cf533c714667bae7d2b8f50afac49b",
+      "sha256_after": "9de454143dff746bf660673a55f421ea30cf533c714667bae7d2b8f50afac49b",
+      "source_absent": true,
+      "matched": true
+    },
+    {
+      "source": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/round2/stale-check.json",
+      "destination": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial/stale-check.json",
+      "bytes": 1963,
+      "sha256_before": "7685881368de28dea453d8457d7c0b664cb6eddbcce2fe5027c8e3de0ba360be",
+      "sha256_after": "7685881368de28dea453d8457d7c0b664cb6eddbcce2fe5027c8e3de0ba360be",
+      "source_absent": true,
+      "matched": true
+    },
+    {
+      "source": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/round2/suite.py.txt",
+      "destination": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial/suite.py.txt",
+      "bytes": 4681,
+      "sha256_before": "75978cd6c44b52827210d2a5242fef0f56ea1196443274c1eb9873179dccae40",
+      "sha256_after": "75978cd6c44b52827210d2a5242fef0f56ea1196443274c1eb9873179dccae40",
+      "source_absent": true,
+      "matched": true
+    },
+    {
+      "source": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/round2/summarize.py.txt",
+      "destination": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial/summarize.py.txt",
+      "bytes": 4923,
+      "sha256_before": "c715c53a0f4867213dfc1366cfb535548221dfd6fec5342dafb24f81c45055cc",
+      "sha256_after": "c715c53a0f4867213dfc1366cfb535548221dfd6fec5342dafb24f81c45055cc",
+      "source_absent": true,
+      "matched": true
+    },
+    {
+      "source": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/round2/summary.json",
+      "destination": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial/summary.json",
+      "bytes": 6541,
+      "sha256_before": "7dcc2dfa9df16b10fb28475a08ca2629dcbbafba2401cc6ea9eb9d035ccf0628",
+      "sha256_after": "7dcc2dfa9df16b10fb28475a08ca2629dcbbafba2401cc6ea9eb9d035ccf0628",
+      "source_absent": true,
+      "matched": true
+    },
+    {
+      "source": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/round2/verification.json",
+      "destination": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial/verification.json",
+      "bytes": 1762,
+      "sha256_before": "6368e094dd69017f557f07f42542465bd239667a9078227f6e4e277e7e5e2d42",
+      "sha256_after": "6368e094dd69017f557f07f42542465bd239667a9078227f6e4e277e7e5e2d42",
+      "source_absent": true,
+      "matched": true
+    },
+    {
+      "source": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/round2/verify_delivery.py.txt",
+      "destination": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial/verify_delivery.py.txt",
+      "bytes": 6576,
+      "sha256_before": "02681ca57f9d3acf5286e4cb3cbe794ed5f350b4c38eed747b31246be5febf7c",
+      "sha256_after": "02681ca57f9d3acf5286e4cb3cbe794ed5f350b4c38eed747b31246be5febf7c",
+      "source_absent": true,
+      "matched": true
+    },
+    {
+      "source": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/round2/window.json",
+      "destination": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial/window.json",
+      "bytes": 95,
+      "sha256_before": "874b6646b526fa9542e1d1d865dac27046fe0e2f33558584ebae2128737636bf",
+      "sha256_after": "874b6646b526fa9542e1d1d865dac27046fe0e2f33558584ebae2128737636bf",
+      "source_absent": true,
+      "matched": true
+    },
+    {
+      "source": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/round2/wrapper-route-before.json",
+      "destination": "tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial/wrapper-route-before.json",
+      "bytes": 178,
+      "sha256_before": "3150e4d01108142ef0b9ac141ebec65a88c084dbc34513b290ab25c1b9298fff",
+      "sha256_after": "3150e4d01108142ef0b9ac141ebec65a88c084dbc34513b290ab25c1b9298fff",
+      "source_absent": true,
+      "matched": true
+    }
+  ]
+}

@@ -1,0 +1,44 @@
+"""Whitelist-only inspection of navigation events; no patient prose persisted."""
+import ast, json, re
+import reproof as r
+
+rid='8a526875-9584-4e5a-859a-905673b36b0d'
+with r.db() as c:
+    events=c.execute('SELECT seq,event_type,payload_json FROM general_run_events WHERE run_id=%s ORDER BY seq',(rid,)).fetchall()
+    row=c.execute('SELECT agent_trace_json,output_object_json FROM general_runs WHERE run_id=%s',(rid,)).fetchone()
+    trace=r.obj(row['agent_trace_json'])
+    steps=[s for s in trace.get('steps',[]) if isinstance(s.get('step'),int)]
+    step10=next(s for s in steps if s['step']==10 and s.get('tool')=='read_skill_kb_section')
+    step11=next(s for s in steps if s['step']==11 and s.get('tool')=='read_skill_kb_section')
+    refusal=json.loads(step10['result_preview'])
+    assert refusal==dict(ok=False,error='section_not_found')
+    event_rows=[]
+    recovery=[]
+    def section_list(value):
+        if isinstance(value,str):
+            try:value=ast.literal_eval(value)
+            except (ValueError,SyntaxError):value=None
+        assert isinstance(value,list) and all(isinstance(s,str) and len(s)<160 for s in value)
+        return value
+    for e in events:
+        payload=r.obj(e['payload_json'])
+        if e['seq'] in (30,31):
+            assert payload['tool_call_id']==step10['tool_call_id'] and payload['tool']=='read_skill_kb_section'
+            event_rows.append(dict(seq=e['seq'],event_type=e['event_type'],tool=payload['tool'],
+                section_path=section_list((payload.get('args') or step10['args'])['section_path']),
+                rejection_code=refusal['error'] if e['seq']==31 else None,
+                source_chunk_id_prefix=None))
+        if payload.get('tool_call_id')==step11['tool_call_id']:
+            recovery.append(dict(seq=e['seq'],event_type=e['event_type'],tool=payload.get('tool'),
+                source_chunk_id_prefix=str(step11['args']['source_chunk_id'])[:12]))
+    assert len(event_rows)==2 and event_rows[0]['event_type']=='tool_call_started' and event_rows[1]['event_type']=='tool_call_failed'
+    result=dict(run_prefix=rid[:8],events_30_31=event_rows,recovery_events=recovery,
+        recovery_step=11,final_completion=r.obj(row['output_object_json']).get('analysis_completion'),
+        reviewer_verified_search_step=9,reviewer_verified_search_heading='4.3 应激性胃黏膜病变',
+        search_heading_evidence_owner='reviewer verification supplied by user; stored result_preview alone is truncated',
+        exclusion='reviewer classifies as occasional model section-path typo, not platform regression',
+        source='read-only persisted general_run_events joined by tool_call_id to agent_trace step 10/11',
+        no_patient_prose_or_complete_record_identifiers=True)
+    assert result['final_completion']=='completed'
+    r.dump('first-round-section-typo-summary.json',result)
+    print(json.dumps(result,ensure_ascii=False))

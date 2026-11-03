@@ -1,0 +1,16 @@
+{
+  "run_id": "fc9eb53a-0150-4b1b-9a47-ced342748192",
+  "search_calls": 2,
+  "result_previews": [
+    {
+      "numeric_counts": {},
+      "result_count": null
+    },
+    {
+      "numeric_counts": {},
+      "result_count": null
+    }
+  ],
+  "exact_empty_result_independently_proven": false,
+  "no_empty_result_as_success": true
+}

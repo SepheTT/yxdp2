@@ -1,0 +1,49 @@
+{
+  "run_prefix": "8a526875",
+  "events_30_31": [
+    {
+      "seq": 30,
+      "event_type": "tool_call_started",
+      "tool": "read_skill_kb_section",
+      "section_path": [
+        "4 各类疾病中质子泵抑制剂的治疗原则",
+        "4.5 应激性黏膜病变"
+      ],
+      "rejection_code": null,
+      "source_chunk_id_prefix": null
+    },
+    {
+      "seq": 31,
+      "event_type": "tool_call_failed",
+      "tool": "read_skill_kb_section",
+      "section_path": [
+        "4 各类疾病中质子泵抑制剂的治疗原则",
+        "4.5 应激性黏膜病变"
+      ],
+      "rejection_code": "section_not_found",
+      "source_chunk_id_prefix": null
+    }
+  ],
+  "recovery_events": [
+    {
+      "seq": 33,
+      "event_type": "tool_call_started",
+      "tool": "read_skill_kb_section",
+      "source_chunk_id_prefix": "kbc_6f48e221"
+    },
+    {
+      "seq": 34,
+      "event_type": "tool_call_finished",
+      "tool": "read_skill_kb_section",
+      "source_chunk_id_prefix": "kbc_6f48e221"
+    }
+  ],
+  "recovery_step": 11,
+  "final_completion": "completed",
+  "reviewer_verified_search_step": 9,
+  "reviewer_verified_search_heading": "4.3 应激性胃黏膜病变",
+  "search_heading_evidence_owner": "reviewer verification supplied by user; stored result_preview alone is truncated",
+  "exclusion": "reviewer classifies as occasional model section-path typo, not platform regression",
+  "source": "read-only persisted general_run_events joined by tool_call_id to agent_trace step 10/11",
+  "no_patient_prose_or_complete_record_identifiers": true
+}

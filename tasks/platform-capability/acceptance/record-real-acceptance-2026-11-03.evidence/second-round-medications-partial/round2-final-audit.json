@@ -1,0 +1,22 @@
+{
+  "archive_files": 80,
+  "archive_sha256_reverified": 80,
+  "mismatches": 0,
+  "first_round_threshold_expressions_ast_identical": true,
+  "unchanged_scripts": {
+    "suite": true,
+    "negatives": true,
+    "checks": true,
+    "batch_checks": true,
+    "check_1244": true,
+    "check_skill_rule_basis": true,
+    "author_checks": true,
+    "contract_checks": true,
+    "observations": true,
+    "summarize": true,
+    "preflight": true,
+    "finalize_evidence": true
+  },
+  "implementation_hashes_same": 8,
+  "source_prose_not_collected": true
+}

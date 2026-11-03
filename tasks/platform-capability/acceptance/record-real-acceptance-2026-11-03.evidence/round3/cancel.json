@@ -1,0 +1,9 @@
+{
+  "run_id": "75994c95-063f-45b5-a364-5e9efacda384",
+  "http": 200,
+  "status_before": "running",
+  "model_calls_before": 1,
+  "final_status": "cancelled",
+  "report_present": false,
+  "model_calls_final": 2
+}

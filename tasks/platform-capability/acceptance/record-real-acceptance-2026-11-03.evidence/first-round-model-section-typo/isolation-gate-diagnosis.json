@@ -1,0 +1,35 @@
+{
+  "original_gate": "section_calls == section_returns == actual_send_unchanged == ungrouped_results_previews",
+  "section_calls": 12,
+  "section_returns": 12,
+  "actual_send_unchanged": 12,
+  "ungrouped_results_previews": 11,
+  "grouped_previews": 0,
+  "exceptions": [
+    {
+      "run_id": "8a526875-9584-4e5a-859a-905673b36b0d",
+      "step": 10,
+      "error_code": "section_not_found",
+      "ok": false,
+      "json_complete": true,
+      "preview_chars": 43,
+      "preview_keys": [
+        "error",
+        "ok"
+      ],
+      "argument_keys": [
+        "document_name",
+        "max_chars",
+        "section_path"
+      ],
+      "page_no": null,
+      "section_depth": null,
+      "has_anchor": false,
+      "has_continuation": false,
+      "final_completion": "completed"
+    }
+  ],
+  "classification": "original_acceptance_gate_not_met; explicit tool refusal observed; no platform regression or source mixing proven",
+  "no_rerun_or_threshold_relaxation": true,
+  "owner": "backend/app/services/tool_runtime/read_skill_kb_section_tool.py:253,269; original check_1244.py and delivery.py common.isolation"
+}

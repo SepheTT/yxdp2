@@ -1,0 +1,38 @@
+"""Final byte checks for archived evidence and the unchanged acceptance method."""
+import ast, hashlib, json
+from pathlib import Path
+import reproof as r
+root=r.OUT.parent
+archive=root/'first-round-model-section-typo'
+execution=Path(__file__).resolve().parent
+preservation=json.loads((r.OUT/'first-round-preservation.json').read_text())
+for row in preservation['files_manifest']:
+    p=r.ROOT/row['destination']
+    assert hashlib.sha256(p.read_bytes()).hexdigest()==row['sha256_before']==row['sha256_after']
+    assert p.stat().st_size==row['bytes']
+assert len([p for p in archive.iterdir() if p.is_file()])==preservation['files']==80
+def expressions(path):
+    tree=ast.parse(path.read_text())
+    return {name:ast.dump(next(n.value for n in ast.walk(tree) if isinstance(n,ast.Assign) and
+        any(isinstance(t,ast.Name) and t.id==name for t in n.targets)),include_attributes=False)
+        for name in ('common','passed','binding_specific_checks')}
+assert expressions(execution/'delivery.py')==expressions(archive/'delivery.py.txt')
+unchanged={}
+names=('suite','negatives','checks','batch_checks','check_1244','check_skill_rule_basis','author_checks','contract_checks','observations','summarize','preflight','finalize_evidence')
+for name in names:
+    unchanged[name]=(execution/(name+'.py')).read_bytes()==(archive/(name+'.py.txt')).read_bytes()
+assert all(unchanged.values())
+before=json.loads((archive/'snapshot-before.json').read_text())
+after=json.loads((r.OUT/'snapshot-before.json').read_text())
+hashes={k:dict(implementation_hash=after['bindings'][k]['implementation_hash'],
+    first_round_hash=before['bindings'][k]['implementation_hash'],
+    same=after['bindings'][k]['implementation_hash']==before['bindings'][k]['implementation_hash']) for k in r.BINDINGS}
+assert all(x['same'] for x in hashes.values())
+r.dump('first-round-hash-comparison.json',hashes)
+result=dict(archive_files=80,archive_sha256_reverified=80,mismatches=0,
+    first_round_threshold_expressions_ast_identical=True,unchanged_scripts=unchanged,
+    implementation_hashes_same=sum(x['same'] for x in hashes.values()),source_prose_not_collected=True)
+r.dump('round2-final-audit.json',result)
+for name in ('audit_round2','round2_observations','first_round_summary','monitor'):
+    (r.OUT/(name+'.py.txt')).write_bytes((execution/(name+'.py')).read_bytes())
+print(json.dumps(result,ensure_ascii=False))

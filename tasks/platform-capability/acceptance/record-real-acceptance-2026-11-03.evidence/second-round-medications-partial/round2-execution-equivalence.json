@@ -1,0 +1,29 @@
+{
+  "first_round_source": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/first-round-model-section-typo",
+  "execution_dir": "/tmp/record-reproof-20261103-round2.m33kf7tf",
+  "unchanged_scripts": [
+    "preflight",
+    "assets",
+    "suite",
+    "negatives",
+    "checks",
+    "batch_checks",
+    "check_1244",
+    "check_skill_rule_basis",
+    "author_checks",
+    "contract_checks",
+    "observations",
+    "diagnose_isolation",
+    "summarize",
+    "finalize_evidence"
+  ],
+  "changed_scripts": [
+    "reproof: output directory only",
+    "execute: whitelist reporting stage",
+    "delivery: paths, first-round explanation and result-derived wording only",
+    "verify_delivery: paths and script-copy list only"
+  ],
+  "common_gates_8_thresholds_and_binding_specific_expressions_ast_identical": true,
+  "dataset_and_asset_mapping_unchanged": true,
+  "no_threshold_relaxation": true
+}

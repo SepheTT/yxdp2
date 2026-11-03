@@ -1,0 +1,20 @@
+import json
+import reproof as r
+baseline=r.ROOT/'tasks/platform-capability/acceptance/record-real-acceptance-2026-11-02.evidence/round2/asset-replacements.json'
+fixed=json.loads(baseline.read_text())
+results=[]
+with r.db() as c:
+    for old in fixed['assets']:
+        row=c.execute('SELECT v.skill_id,v.skill_version_id,v.is_published,v.runtime_mode,v.execution_protocol,s.status FROM skill_versions v JOIN skills s USING(skill_id) WHERE v.skill_version_id=%s',(old['used_version'],)).fetchone()
+        flags=dict(exists=bool(row))
+        if row:
+            flags.update(skill_matches=row['skill_id']==old['skill_id'],published_unchanged=bool(row['is_published'])==old['used_published'],status_unchanged=row['status']==old['skill_status'],runtime_matches=row['runtime_mode']==old['runtime_mode'],protocol_matches=row['execution_protocol']==old['execution_protocol'])
+        results.append(dict(version=old['used_version'],checks=flags,available=all(flags.values())))
+r.dump('asset-availability.json',dict(fixed_mapping=True,assets=results,all_available=all(x['available'] for x in results)))
+assert all(x['available'] for x in results),'fixed asset unavailable: STOP, no substitution'
+r.dump('asset-replacements.json',fixed)
+code,data=r.api('/api/v1/skill-runs/batch-check/readiness?skill_id=e6464651-3081-4614-b897-7a834fab11c6&skill_version_id=7e8a4426-4f77-41cf-90ad-9d5a2ff2d4a8')
+ready=data.get('data',{}).get('ready')
+r.dump('batch-readiness.json',dict(http=code,ready=ready))
+assert code==200 and ready is True,'fixed batch readiness unavailable: STOP'
+print(json.dumps(dict(fixed_assets_available=5,batch_ready=ready)))
