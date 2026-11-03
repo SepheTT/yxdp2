@@ -847,16 +847,16 @@ def _general_target_payload(conn: Any, refs: Mapping[str, Any]) -> dict:
                 if not isinstance(target_meta, dict) or target_meta.get(key) != expected:
                     raise ContentReleaseError("general_skill_pending_batch_drift")
                 target_meta[key] = deepcopy(original_meta[key])
-    from app.services.skill_reference_scope_service import candidate, meta as reference_meta, current, scope_hash
+    from app.services.skill_reference_scope_service import candidate, meta as reference_meta, matches_current
     basis = candidate(row['version'])
     if basis is not None and not row['version'].get('is_published'):
-        if scope_hash(current(conn, refs['skill_id'])) != basis['baseline']['hash']:
+        if not matches_current(conn, refs['skill_id'], basis['baseline']):
             raise ContentReleaseError('general_skill_live_reference_baseline_drift')
         bindings = basis['members']
     else:
         bindings = fetch_all(conn, "SELECT * FROM skill_kb_bindings WHERE skill_id=%s", (refs["skill_id"],))
         if basis is not None and (reference_meta(row['version']).get('published_reference_basis') != basis
-                or scope_hash(current(conn, refs['skill_id'])) != basis['hash']):
+                or not matches_current(conn, refs['skill_id'], basis)):
             raise ContentReleaseError('general_skill_published_reference_drift')
     inverse = {doc: key for key, doc in target_docs.items()}
     if len(inverse) != len(target_docs) or any(b["doc_id"] not in inverse for b in bindings):

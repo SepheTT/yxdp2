@@ -66,8 +66,68 @@ def _document(conn, doc_id):
 
 
 def _identity(row):
+    # References follow the file; parsing and retrieval are rebuildable views.
+    return digest({k: row.get(k) for k in ('source_file_id', 'file_sha256')})
+
+
+def _legacy_identity(row):
     return digest({k: row.get(k) for k in ('source_file_id', 'file_sha256',
         'active_parse_run_id', 'active_retrieval_projection_id', 'active_projection_hash')})
+
+
+def _matches_identity(conn, saved, row):
+    """Resolve old digests without rewriting immutable basis/proof hashes.
+
+    An old digest cannot be inverted. Reconstruct it from the current state or
+    retained projection history, using ONLY the current file ID and bytes hash.
+    Missing history fails closed; it must never bless a changed file.
+    """
+    if row.get('source_file_id') != saved['file_id']:
+        return False
+    if saved['identity'] in (_identity(row), _legacy_identity(row)):
+        return True
+    history = fetch_all(conn, '''SELECT p.parse_run_id, p.projection_id, p.projection_hash
+        FROM document_retrieval_projections p
+        JOIN document_parse_runs r ON r.parse_run_id=p.parse_run_id
+        WHERE p.source_document_id=%s AND r.source_file_id=%s AND r.source_file_sha256=%s''',
+        (saved['doc_id'], row.get('source_file_id'), row.get('file_sha256')))
+    return any(saved['identity'] == _legacy_identity(dict(row,
+        active_parse_run_id=p['parse_run_id'], active_retrieval_projection_id=p['projection_id'],
+        active_projection_hash=p['projection_hash'])) for p in history)
+
+
+def same_scope(conn, left, right):
+    """Compare file semantics while leaving stored hashes as audit anchors."""
+    for value in (left, right):
+        if value.get('hash') != scope_hash(value.get('members', [])):
+            raise ValueError('reference_basis_malformed')
+    a, b = canonical(left['members']), canonical(right['members'])
+    if [{k: m[k] for k in FIELDS if k != 'identity'} for m in a] != [
+            {k: m[k] for k in FIELDS if k != 'identity'} for m in b]:
+        return False
+    for old, new in zip(a, b):
+        if old['identity'] != new['identity']:
+            row = _document(conn, old['doc_id'])
+            if not (_matches_identity(conn, old, row) and _matches_identity(conn, new, row)):
+                return False
+    return True
+
+
+def matches_current(conn, skill_id, saved):
+    members = current(conn, skill_id)
+    return same_scope(conn, saved, dict(members=members, hash=scope_hash(members)))
+
+
+def _current_hash_matches(conn, skill_id, saved_hash):
+    # Deployment receipts may hold only a hash. The exact published basis is
+    # the witness for an old hash; never accept an arbitrary historical scope.
+    members = current(conn, skill_id)
+    live = dict(members=members, hash=scope_hash(members))
+    if live['hash'] == saved_hash:
+        return True
+    row = fetch_one(conn, 'SELECT authoring_meta_json FROM skill_versions WHERE skill_id=%s AND is_published=1', (skill_id,))
+    saved = published_basis(row or {})
+    return bool(saved and saved['hash'] == saved_hash and same_scope(conn, saved, live))
 
 
 def member(conn, doc_id, **semantics):
@@ -97,7 +157,7 @@ def validate_members(conn, members, *, user_id, is_admin):
     from app.core.storage import require_local_path
     for m in canonical(members):
         row = _document(conn, m['doc_id'])
-        if _identity(row) != m['identity'] or row.get('source_file_id') != m['file_id']:
+        if not _matches_identity(conn, m, row):
             raise ValueError('reference_document_changed:' + m['doc_id'])
         if not m['file_id']:
             raise ValueError('reference_file_mapping_unavailable:' + m['doc_id'])
@@ -338,12 +398,12 @@ def publish(conn, *, skill_id, version, user_id, is_admin):
         basis = dict(schema_version=SCHEMA, members=live['members'], hash=live['hash'],
             baseline=live, source=dict(kind='publish'))
     elif published:
-        if live['version_id'] == version['skill_version_id'] and live['hash'] == basis['hash'] and published == basis:
+        if live['version_id'] == version['skill_version_id'] and same_scope(conn, live, basis) and published == basis:
             return True
         raise ValueError('reference_candidate_already_published')
     else:
         validate_source(conn, basis, lock=True)
-        if (live['version_id'], live['hash']) != (basis['baseline']['version_id'], basis['baseline']['hash']):
+        if live['version_id'] != basis['baseline']['version_id'] or not same_scope(conn, live, basis['baseline']):
             raise ValueError('reference_published_baseline_changed')
         replace_bindings(conn, skill_id=skill_id, members=basis['members'], user_id=user_id, is_admin=is_admin)
     value['published_reference_basis'] = deepcopy(basis)
@@ -384,7 +444,7 @@ def _legacy_scope_unchanged(conn, *, skill_id, version):
 
     target_id = version['skill_version_id']
     target_time = published_at(version)
-    target_hash = (candidate(version) or {}).get('hash')
+    target_scope = candidate(version)
     snapshots = [(row, published_basis(row)) for row in fetch_all(conn,
         'SELECT skill_version_id,authoring_meta_json,snapshot_path FROM skill_versions WHERE skill_id=%s', (skill_id,))
         if row['skill_version_id'] != target_id and meta(row).get('published_reference_basis')]
@@ -400,16 +460,16 @@ def _legacy_scope_unchanged(conn, *, skill_id, version):
     for row, basis in snapshots:
         before = basis.get('baseline') or {}
         if before.get('version_id') == target_id:
-            target_hash = before.get('hash')  # Observed before-state beats a draft candidate.
+            target_scope = before  # Observed before-state beats a draft candidate.
         stamp = published_at(row)
-        changed = before.get('hash') != basis['hash']
+        changed = not same_scope(conn, before, basis)
         if row['skill_version_id'] in later or (target_time and stamp and stamp > target_time):
             if changed:
                 return False
         elif changed and not (target_time and stamp):
             uncertain_change = True
-    if target_hash is not None:
-        return scope_hash(current(conn, skill_id)) == target_hash
+    if target_scope is not None:
+        return matches_current(conn, skill_id, target_scope)
     # Legacy publications only used skill-level bindings. With no recorded
     # switch there is nothing for a version rollback to restore.
     return not uncertain_change
@@ -420,7 +480,7 @@ def restore(conn, *, skill_id, version, user_id, is_admin):
     if value is None:
         if not _legacy_scope_unchanged(conn, skill_id=skill_id, version=version):
             raise ValueError('该版本发布后资料已变更，且该版本没有资料记录，无法安全回滚资料')
-    elif scope_hash(current(conn, skill_id)) != value['hash']:
+    elif not matches_current(conn, skill_id, value):
         replace_bindings(conn, skill_id=skill_id, members=value['members'], user_id=user_id, is_admin=is_admin)
 
 
@@ -437,7 +497,7 @@ def restore_deployment(conn, *, skill_id, version, deployment_id, user_id, is_ad
                 and scope_hash(anchor.get('members', [])) == anchor.get('hash')
                 and publication.get('deployment_id') == deployment_id and publication.get('generation') == deployment['job_generation']
                 and publication.get('stage') == 'published' and publication.get('after') == live['version_id']
-                and publication.get('after_reference_hash') == live['hash']):
+                and _current_hash_matches(conn, skill_id, publication.get('after_reference_hash'))):
             replace_bindings(conn, skill_id=skill_id, members=anchor['members'], user_id=user_id, is_admin=is_admin)
             return
     raise ValueError('reference_deployment_restore_anchor_invalid')
@@ -462,4 +522,4 @@ def project_draft(conn, row, *, user_id, is_admin):
         items.append(dict(doc_id=m['doc_id'], file_id=m['file_id'], status=status))
     return dict(current=items, added_file_ids=sorted(selected - old), removed_file_ids=sorted(old - selected),
         pending=selected != old, baseline_version_id=base['version_id'],
-        baseline_changed=(live['version_id'],live['hash']) != (base['version_id'],base['hash']))
+        baseline_changed=live['version_id'] != base['version_id'] or not same_scope(conn, live, base))

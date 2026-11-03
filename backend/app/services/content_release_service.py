@@ -656,10 +656,10 @@ def _portable_general_skill(conn: Any, selection: Mapping[str, Any], *, knowledg
 def _resolve_general_release_closure(conn: Any, selection: Mapping[str, Any], *, exported_at: str,
                                      pinned_batches: dict | None = None) -> tuple[list[ContentAssetPayload], dict]:
     skill, version = _general_rows(conn, selection)
-    from app.services.skill_reference_scope_service import candidate, current, meta, scope_hash
+    from app.services.skill_reference_scope_service import candidate, matches_current, meta
     basis = candidate(version)
     if basis is not None and (meta(version).get('published_reference_basis') != basis
-            or scope_hash(current(conn, skill['skill_id'])) != basis['hash']):
+            or not matches_current(conn, skill['skill_id'], basis)):
         raise ContentReleaseError('general_skill_published_reference_drift')
     # Any opaque data-source binding is outside this bounded release.
     if fetch_one(conn, "SELECT table_id FROM skill_data_tables WHERE skill_id=%s LIMIT 1", (skill["skill_id"],)):
