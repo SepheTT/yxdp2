@@ -38,7 +38,7 @@ start_backend_only() {
   stop_pid_file backend
   stop_port_listeners backend 8000
   start_daemon backend \
-    'cd '"$ROOT_DIR"' && '"$common_env"' && exec backend/.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload'
+    'cd '"$root_dir_quoted"' && '"$common_env"' && exec '"$app_home_exec"' backend/.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload'
   wait_http "http://127.0.0.1:8000/health" "Backend" 120
 }
 

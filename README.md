@@ -64,6 +64,23 @@ npm run stop
 
 进程日志与 pid：`storage/dev-processes/`。
 
+本地启动脚本隔离应用 HOME：Agent Runtime 的版本探测、构建和服务启动统一使用
+`storage/agent-runtime-home/`；后端、workers、scheduler、OCR、前端（包括
+`npm run dev:frontend`）和 `scripts/dev/run-with-local-env.sh` 使用
+`storage/dev-local/app-home/`。XDG、npm、Hugging Face、Transformers、Torch
+缓存路径随应用 HOME 一起隔离；守护进程使用不加载用户配置的 Bash。
+只 source 脚本库、运行 doctor/status 不创建这些 HOME 目录。
+
+上传资料是持久数据例外：切换 HOME 前，`STORAGE_ROOT` 按原宿主环境解析为绝对路径；
+未配置时仍使用原来的 `~/.yxdp2/storage`，仓库内存储保护继续生效。
+显式 `JWT_SECRET` 保持原值；未配置时，启动器将已有 `~/.medai_jwt_secret`
+原子复制到应用 HOME（权限 `0600`，不覆盖已有目标，也不改动原文件），
+复用失败会阻止该应用启动。首次生成密钥只写入应用 HOME。
+
+模型缓存不自动搬迁。明确配置的本地模型路径在切换 HOME 前展开，保持原资产位置；
+离线环境应配置现有模型的绝对路径，或预先把所需缓存放入新的应用 HOME，
+避免隔离后因缺少缓存而加载失败。既有宿主缓存和资料不清理、不迁移。
+
 前端健康入口示例：`http://127.0.0.1:3000`；backend：`curl http://127.0.0.1:8000/health`。
 
 ### Redis 注意（本机踩过的坑）

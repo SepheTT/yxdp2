@@ -3,6 +3,12 @@ set -Eeuo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
+AGENT_RUNTIME_HOME="$ROOT_DIR/storage/agent-runtime-home"
+# Freeze host paths before any .env is sourced; quote arguments once for the
+# daemon command strings. Sourcing this library never prepares/writes HOME.
+printf -v root_dir_quoted '%q' "$ROOT_DIR"
+printf -v app_home_exec '%q ' python3 -B "$SCRIPT_DIR/with-local-home.py" \
+  --root "$ROOT_DIR" --host-home "${HOME:-}" --
 PIDS_DIR="$ROOT_DIR/storage/dev-processes"
 LOG_DIR="$PIDS_DIR"
 PG_DATA_DIR="${YXDP2_PG_DATA_DIR:-$ROOT_DIR/storage/dev-local/postgres}"
@@ -215,7 +221,7 @@ identity_receipt_field() {
   local file="$1"
   local field="$2"
   [[ -f "$file" ]] || return 1
-  python3 - "$file" "$field" <<'PY' 2>/dev/null || return 1
+  python3 -B - "$file" "$field" <<'PY' 2>/dev/null || return 1
 import json
 import sys
 
@@ -338,7 +344,7 @@ stop_managed_native_infra() {
 
 port_is_open() {
   local port="$1"
-  python3 - "$port" <<'PY'
+  python3 -B - "$port" <<'PY'
 import socket
 import sys
 port = int(sys.argv[1])
@@ -361,12 +367,12 @@ start_daemon() {
   ensure_dirs
   stop_pid_file "$name"
   log "starting $name"
-  python3 "$SCRIPT_DIR/spawn-daemon.py" \
+  python3 -B "$SCRIPT_DIR/spawn-daemon.py" \
     --cwd "$ROOT_DIR" \
     --pidfile "$PIDS_DIR/$name.pid" \
     --stdout "$LOG_DIR/$name.log" \
     --stderr "$LOG_DIR/$name.err.log" \
-    -- /bin/zsh -lc "$command" >/dev/null
+    -- env -u BASH_ENV -u ENV /bin/bash --noprofile --norc -e -c "$command" >/dev/null
 }
 
 wait_http() {
@@ -577,6 +583,8 @@ agent_runtime_enabled() {
 resolve_agent_runtime_toolchain() {
   local candidate node_binary npm_cli node_version npm_version toolchain_dir
   local -a candidates=()
+  mkdir -p "$AGENT_RUNTIME_HOME"
+  chmod 700 "$AGENT_RUNTIME_HOME"
   toolchain_dir="${AGENT_RUNTIME_TOOLCHAIN_DIR:-}"
   if [[ -z "$toolchain_dir" ]]; then
     toolchain_dir="$(
@@ -606,8 +614,9 @@ resolve_agent_runtime_toolchain() {
     else
       continue
     fi
-    node_version="$("$node_binary" --version 2>/dev/null || true)"
-    npm_version="$("$node_binary" "$npm_cli" --version 2>/dev/null || true)"
+    node_version="$(env -i HOME="$AGENT_RUNTIME_HOME" PATH="$PATH" "$node_binary" --version 2>/dev/null || true)"
+    npm_version="$(env -i HOME="$AGENT_RUNTIME_HOME" PATH="$(dirname "$node_binary"):$PATH" \
+      NO_UPDATE_NOTIFIER=1 "$node_binary" "$npm_cli" --version 2>/dev/null || true)"
     if [[ "$node_version" == "v22.19.0" && "$npm_version" == "10.9.3" ]]; then
       AGENT_RUNTIME_TOOLCHAIN_NODE="$node_binary"
       AGENT_RUNTIME_TOOLCHAIN_NPM_CLI="$npm_cli"
@@ -619,9 +628,8 @@ resolve_agent_runtime_toolchain() {
 
 build_agent_runtime() {
   local runtime_home runtime_path toolchain_path
-  runtime_home="${HOME:-}"
+  runtime_home="$AGENT_RUNTIME_HOME"
   runtime_path="$PATH"
-  [[ -n "$runtime_home" ]] || die "HOME is required for the locked Agent Runtime toolchain"
   resolve_agent_runtime_toolchain
   toolchain_path="$(dirname "$AGENT_RUNTIME_TOOLCHAIN_NODE"):$runtime_path"
   log "building Agent Runtime with locked Node 22.19.0/npm 10.9.3"
@@ -634,11 +642,12 @@ build_agent_runtime() {
 }
 
 start_agent_runtime() {
-  local command runtime_node_quoted
+  local command runtime_node_quoted runtime_home_quoted
   build_agent_runtime
   printf -v runtime_node_quoted '%q' "$AGENT_RUNTIME_TOOLCHAIN_NODE"
-  command="cd '$ROOT_DIR' && $common_env && \
-runtime_home=\"\${HOME:-}\"; \
+  printf -v runtime_home_quoted '%q' "$AGENT_RUNTIME_HOME"
+  command="cd $root_dir_quoted && $common_env && \
+runtime_home=$runtime_home_quoted; \
 runtime_path=\"\$PATH\"; \
 runtime_service_token=\"\${AGENT_RUNTIME_NODE_SERVICE_TOKEN:-\${AGENT_RUNTIME_SERVICE_TOKEN:-}}\"; \
 runtime_python_service_token=\"\${AGENT_RUNTIME_PYTHON_SERVICE_TOKEN:-}\"; \
@@ -672,8 +681,8 @@ $runtime_node_quoted dist/server.js"
 start_host_apps() {
   stop_host_apps
   log "document distillation namespace: $(document_distillation_queue_name)"
-  start_daemon ocr-adapter 'cd '"$ROOT_DIR"' && set -a; source .env; set +a; export PATH="/opt/homebrew/bin:/opt/homebrew/sbin:/usr/bin:/bin:/usr/sbin:/sbin:$PATH"; cd ocr-adapter && exec ../backend/.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8090'
-  start_daemon backend 'cd '"$ROOT_DIR"' && '"$common_env"' && exec backend/.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload'
+  start_daemon ocr-adapter 'cd '"$root_dir_quoted"' && set -a; source .env; set +a; export PATH="/opt/homebrew/bin:/opt/homebrew/sbin:/usr/bin:/bin:/usr/sbin:/sbin:$PATH"; cd ocr-adapter && exec '"$app_home_exec"' ../backend/.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8090'
+  start_daemon backend 'cd '"$root_dir_quoted"' && '"$common_env"' && exec '"$app_home_exec"' backend/.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload'
   wait_http "http://127.0.0.1:8090/ready" "OCR adapter" 90
   wait_http "http://127.0.0.1:8000/health" "Backend" 120
   if agent_runtime_enabled; then
@@ -681,16 +690,16 @@ start_host_apps() {
   else
     log "Agent Runtime disabled (AGENT_RUNTIME_ENABLED=false)"
   fi
-  start_daemon review-worker 'cd '"$ROOT_DIR"' && '"$common_env"' && exec backend/.venv/bin/python -m arq app.worker.WorkerSettings'
-  start_daemon kb-worker 'cd '"$ROOT_DIR"' && '"$common_env"' && exec backend/.venv/bin/python -m arq app.kb_worker.KBWorkerSettings'
-  start_daemon patient-record-worker 'cd '"$ROOT_DIR"' && '"$common_env"' && exec backend/.venv/bin/python -m arq app.patient_record_worker.PatientRecordWorkerSettings'
-  start_daemon patient-record-facts-worker 'cd '"$ROOT_DIR"' && '"$common_env"' && exec backend/.venv/bin/python -m arq app.patient_record_worker.PatientRecordFactsWorkerSettings'
-  start_daemon document-distillation-worker 'cd '"$ROOT_DIR"' && '"$common_env"' && exec backend/.venv/bin/python -m arq app.document_distillation_worker.DocumentDistillationWorkerSettings'
-  start_daemon external-worker 'cd '"$ROOT_DIR"' && '"$common_env"' && exec backend/.venv/bin/python -m app.external.worker'
-  start_daemon scheduled-worker 'cd '"$ROOT_DIR"' && '"$common_env"' && exec backend/.venv/bin/python -m arq app.scheduled_worker.ScheduledWorkerSettings'
-  start_daemon sandbox-build-worker 'cd '"$ROOT_DIR"' && '"$common_env"' && exec backend/.venv/bin/python -m arq app.sandbox_build_worker.SandboxBuildWorkerSettings'
-  start_daemon scheduler-main 'cd '"$ROOT_DIR"' && '"$common_env"' && exec backend/.venv/bin/python -m app.scheduler_main'
-  start_daemon frontend 'cd '"$ROOT_DIR"'/frontend && export PATH="/opt/homebrew/bin:/opt/homebrew/sbin:/usr/bin:/bin:/usr/sbin:/sbin:$PATH"; export NEXT_PUBLIC_API_BASE_URL="http://127.0.0.1:8000/api/v1"; export API_INTERNAL_URL="http://127.0.0.1:8000/api/v1"; exec npm run dev'
+  start_daemon review-worker 'cd '"$root_dir_quoted"' && '"$common_env"' && exec '"$app_home_exec"' backend/.venv/bin/python -m arq app.worker.WorkerSettings'
+  start_daemon kb-worker 'cd '"$root_dir_quoted"' && '"$common_env"' && exec '"$app_home_exec"' backend/.venv/bin/python -m arq app.kb_worker.KBWorkerSettings'
+  start_daemon patient-record-worker 'cd '"$root_dir_quoted"' && '"$common_env"' && exec '"$app_home_exec"' backend/.venv/bin/python -m arq app.patient_record_worker.PatientRecordWorkerSettings'
+  start_daemon patient-record-facts-worker 'cd '"$root_dir_quoted"' && '"$common_env"' && exec '"$app_home_exec"' backend/.venv/bin/python -m arq app.patient_record_worker.PatientRecordFactsWorkerSettings'
+  start_daemon document-distillation-worker 'cd '"$root_dir_quoted"' && '"$common_env"' && exec '"$app_home_exec"' backend/.venv/bin/python -m arq app.document_distillation_worker.DocumentDistillationWorkerSettings'
+  start_daemon external-worker 'cd '"$root_dir_quoted"' && '"$common_env"' && exec '"$app_home_exec"' backend/.venv/bin/python -m app.external.worker'
+  start_daemon scheduled-worker 'cd '"$root_dir_quoted"' && '"$common_env"' && exec '"$app_home_exec"' backend/.venv/bin/python -m arq app.scheduled_worker.ScheduledWorkerSettings'
+  start_daemon sandbox-build-worker 'cd '"$root_dir_quoted"' && '"$common_env"' && exec '"$app_home_exec"' backend/.venv/bin/python -m arq app.sandbox_build_worker.SandboxBuildWorkerSettings'
+  start_daemon scheduler-main 'cd '"$root_dir_quoted"' && '"$common_env"' && exec '"$app_home_exec"' backend/.venv/bin/python -m app.scheduler_main'
+  start_daemon frontend 'cd '"$root_dir_quoted"'/frontend && export PATH="/opt/homebrew/bin:/opt/homebrew/sbin:/usr/bin:/bin:/usr/sbin:/sbin:$PATH"; export NEXT_PUBLIC_API_BASE_URL="http://127.0.0.1:8000/api/v1"; export API_INTERNAL_URL="http://127.0.0.1:8000/api/v1"; exec '"$app_home_exec"' npm run dev'
 }
 
 wait_host_apps() {
@@ -855,13 +864,13 @@ _print_identity_receipt_verdict() {
   local args=(--role "$role" --runtime-id "$runtime_id" --queue-name "$queue_name" --cwd "$cwd" --receipt-dir "$PIDS_DIR")
   [[ -n "$pid" ]] && args+=(--pid "$pid")
   local output status
-  output="$(cd "$ROOT_DIR" && PYTHONPATH=backend python3 -m app.services.document_distillation_process_identity verify "${args[@]}" 2>/dev/null)"
+  output="$(cd "$ROOT_DIR" && PYTHONPATH=backend python3 -B -m app.services.document_distillation_process_identity verify "${args[@]}" 2>/dev/null)"
   status=$?
   if [[ -z "$output" ]]; then
     printf '  %s receipt: unverifiable (verifier unavailable)\n' "$role"
     return 1
   fi
-  printf '  %s receipt: %s\n' "$role" "$(printf '%s' "$output" | python3 -c 'import json,sys; d=json.load(sys.stdin); print("ok" if d["ok"] else "PROBLEMS " + ",".join(d["problems"]))' 2>/dev/null || printf '%s' "$output")"
+  printf '  %s receipt: %s\n' "$role" "$(printf '%s' "$output" | python3 -B -c 'import json,sys; d=json.load(sys.stdin); print("ok" if d["ok"] else "PROBLEMS " + ",".join(d["problems"]))' 2>/dev/null || printf '%s' "$output")"
   return $status
 }
 

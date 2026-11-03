@@ -106,3 +106,9 @@ either `bin/node` plus `lib/node_modules/npm/bin/npm-cli.js`, or the equivalent
 may reuse an exact, fully installed npm `_npx` bundle; every candidate is
 executed and must report the frozen versions before it is used. The stack never
 asks `npx` to resolve packages or access a registry while starting.
+
+Local version probes, builds, and the Node service all use
+`<repo>/storage/agent-runtime-home` as HOME, created only when executing them.
+Host npm cache bundles are searched read-only; their executables run with the
+isolated HOME and a clean environment. The Node environment allowlist remains
+unchanged: `AGENT_RUNTIME_HOME` is a launcher setting, not a Node environment key.

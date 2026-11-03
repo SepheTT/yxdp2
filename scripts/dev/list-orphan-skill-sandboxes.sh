@@ -63,7 +63,7 @@ if ! docker inspect $ids >"$tmp" 2>/dev/null; then
   exit 0
 fi
 
-python3 - "$tmp" "$SUMMARY_ONLY" <<'PY'
+python3 -B - "$tmp" "$SUMMARY_ONLY" <<'PY'
 from __future__ import annotations
 
 import json

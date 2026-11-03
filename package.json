@@ -4,7 +4,7 @@
   "scripts": {
     "dev": "bash scripts/dev/start-apps.sh",
     "dev:backend": "bash scripts/dev/start-backend.sh",
-    "dev:frontend": "npm --prefix frontend run dev",
+    "dev:frontend": "bash scripts/dev/start-frontend.sh",
     "status": "bash scripts/dev/status-local-stack.sh",
     "stop": "bash scripts/dev/stop-local-stack.sh"
   }

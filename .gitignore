@@ -125,3 +125,9 @@ agent-runtime/dist/*
 storage/dev-local/*
 agent-runtime/dist/*
 storage/*
+
+# Keep local HOME isolation entry points visible even with global script ignores.
+!/scripts/
+!/scripts/dev/
+!/scripts/dev/with-local-home.py
+!/scripts/dev/start-frontend.sh
