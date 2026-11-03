@@ -24,6 +24,7 @@ _ID = r'[PBRFS]\d{1,3}'
 INLINE_IDS = re.compile(r'[（(\[]\s*(依据|出处|来源|见)?\s*[:：]?\s*(' + _ID + r'(?:\s*[、,，;；]\s*' + _ID + r')*)\s*[）)\]]')
 # A bracket holding only the word for a citation, such as “[依据出处]”, cites nothing.
 BARE_CITATION = re.compile(r'[（(\[【]\s*(?:依据|出处|来源){1,2}\s*[）)\]】]')
+BARE_IDS = re.compile(r'出处\s*[:：]\s*(' + _ID + r'(?:\s*[、,，;；]\s*' + _ID + r')*)(?![\w])(?=\s*(?:[。；;！!？?\n]|$))')
 MAX_ATTEMPTS = 2
 FLOOR_MANUAL = '需人工'
 MANUAL_MARK = '（需人工核对）'
@@ -62,7 +63,9 @@ def _prose(text, issued=()) -> str:
         ids = re.findall(_ID, match.group(2))
         cited = all(i in issued for i in ids) and (match.group(1) or len(ids) > 1)
         return '' if cited else match.group(0)
-    return re.sub(r'[ \t]+([，。；、])', r'\1', BARE_CITATION.sub('', INLINE_IDS.sub(drop, _clean(text)))).strip()
+    prose = INLINE_IDS.sub(drop, _clean(text))
+    prose = BARE_IDS.sub(lambda m: '' if all(i in issued for i in re.findall(_ID, m.group(1))) else m.group(0), prose)
+    return re.sub(r'[ \t]+([，。；、])', r'\1', BARE_CITATION.sub('', prose)).strip()
 
 
 def _unchecked(text, raw, *, bad, must_cite, cited) -> bool:
@@ -89,7 +92,10 @@ class _Refs:
 
 def _basis_source(basis) -> dict:
     keep = ('source_ref', 'source_kind', 'source_role', 'document_name', 'document_id', 'file_id', 'page_no', 'row',
-            'column_name', 'unit_id', 'chunk_id', 'locator', 'location')
+            'column_name', 'unit_id', 'chunk_id', 'locator', 'location', 'version_id', 'parse_run_id',
+            'start', 'end', 'locators', 'original_locations', 'physical_spans', 'coordinates', 'representation',
+            'cell_ref', 'fields', 'rows', 'table_ref', 'item_index', 'parent_run_id',
+            'rule_id', 'skill_version_id', 'source_locator')
     source = {k: basis.get(k) for k in keep if basis.get(k) not in (None, '', [], {})}
     source['quote'] = str(basis.get('quote') or basis.get('excerpt') or basis.get('value') or '')[:600]
     return source
@@ -117,7 +123,7 @@ def _check_items(obj, refs):
             source = _basis_source(basis)
             if basis.get('source_role') == 'object' or basis.get('source_kind') == 'table_object':
                 text = str(basis.get('value') or basis.get('excerpt') or '')
-                ref_id = refs.add('P', ('P', basis.get('source_ref'), text), source)
+                ref_id = refs.add('P', ('P', basis.get('source_ref'), text, json.dumps(source, sort_keys=True, ensure_ascii=False)), source)
                 if ref_id not in [o[0] for o in objects]:
                     where = f"（原表第{basis['row']}行）" if basis.get('row') not in (None, '') else ''
                     objects.append((ref_id, f'{ref_id}{where}：{text[:1500]}'))
@@ -141,10 +147,11 @@ def _record_report(obj, refs):
     for fact in obj.get('facts') or []:
         cited = []
         for ref in fact.get('record_refs') or []:
-            source = dict(source_kind='record', quote=str(ref.get('excerpt') or '')[:600], locator=ref.get('locator'))
-            cited.append(refs.add('R', ('R', json.dumps(ref.get('locator'), sort_keys=True, ensure_ascii=False), source['quote']), source))
+            source = dict(_basis_source(ref), source_kind='record', quote=str(ref.get('excerpt') or '')[:600], locator=ref.get('locator'))
+            identity = {k: v for k, v in source.items() if k != 'quote'}
+            cited.append(refs.add('R', ('R', json.dumps(identity, sort_keys=True, ensure_ascii=False), source['quote']), source))
         fact_id = fact.get('fact_id')
-        ref_id = refs.add('F', ('F', fact_id), dict(source_kind='record_fact', fact_id=fact_id, refs=cited,
+        ref_id = refs.add('F', ('F', fact_id), dict(_basis_source(fact), source_kind='record_fact', fact_id=fact_id, refs=cited,
                                                         quote=str(fact.get('assertion') or '')[:600]))
         fact_refs[fact_id] = ref_id
         verified = '' if fact.get('record_evidence_status') == 'verified' else '（病历原文未核对）'
@@ -197,10 +204,10 @@ def _text(output, refs, delivered=()):
 
     def mark(match):
         source = found.get(match.group(1)) or {}
-        detail = {k: source[k] for k in ('document_name', 'page_no') if source.get(k) not in (None, '')}
+        detail = _basis_source(source)
         if source.get('excerpt'):
             detail['quote'] = str(source['excerpt'])[:600]
-        return '[' + refs.add('S', ('S', match.group(1)), dict(source_kind='receipt', source_ref=match.group(1), **detail)) + ']'
+        return '[' + refs.add('S', ('S', match.group(1)), {**detail, 'source_kind': 'receipt', 'source_ref': match.group(1)}) + ']'
     body = MARKER.sub(mark, str(output or '')).strip()
     return dict(objects=[], records=[body or '（本次没有输出文字）'], basis=[], blocking=[], notes=[], found_problem=False,
                 record_title='本次结果原文（方括号里是已核对出处的编号）')
@@ -401,6 +408,10 @@ def _record(shape: AuthorShape, args, refs: _Refs, mats) -> dict:
     if mats.get('found_problem') and (shape.fields or shape.sections) and not written:
         reasons.append('记录里查出了问题，结果里却没有写')
     used = {r for ids in cited.values() for r in ids}
+    # Prose that names a real source by its id (“F1显示…”) keeps that source so the page can open it.
+    for text in [*values.values(), *sections.values()]:
+        if isinstance(text, str):
+            used.update(i for i in re.findall(r'(?<![A-Za-z0-9])(' + _ID + r')(?![0-9])', text) if i in refs.sources)
     for ref_id in list(used):
         used.update(refs.sources[ref_id].get('refs') or [])
     state = 'manual_required' if reasons else 'done'

@@ -2637,8 +2637,8 @@ export function listPatientRecordPages(
     patientRecordPath(`versions/${recordId(id)}/pages?${params}`),
   );
 }
-export function getPatientRecordPageContent(id: string, page: number) {
-  return requestJson<PatientRecordPageContent>(patientRecordPath(`versions/${recordId(id)}/pages/${page}/content`));
+export function getPatientRecordPageContent(id: string, page: number, parseRunId?: string) {
+  return requestJson<PatientRecordPageContent>(withQuery(patientRecordPath(`versions/${recordId(id)}/pages/${page}/content`), {parse_run_id: parseRunId}));
 }
 export function getPatientRecordDirectory(id: string) {
   return requestJson<PatientRecordDirectory>(patientRecordPath(`versions/${recordId(id)}/documents`));
@@ -11401,7 +11401,13 @@ export async function downloadSkillRunsExport(query: { skill_id: string; date_fr
 // One projection of a run's result for every page and export (backend skill_result_view_service).
 export type ResultSource = { source_kind?: string; source_ref?: string; document_name?: string; document_id?: string;
   file_id?: string; page_no?: number | string; row?: number | string; column_name?: string; unit_id?: string;
-  chunk_id?: string; quote?: string; refs?: string[]; fact_id?: string; locator?: Record<string, unknown> };
+  chunk_id?: string; quote?: string; excerpt?: string; refs?: string[]; fact_id?: string; locator?: Record<string, unknown>;
+  version_id?: string; parse_run_id?: string; start?: number; end?: number; source_role?: string; representation?: string;
+  locators?: Record<string, unknown>[]; original_locations?: Record<string, unknown>[]; physical_spans?: Record<string, unknown>[];
+  location?: Record<string, unknown>; coordinates?: Record<string, unknown>; cell_ref?: string | {row: number; column: string};
+  fields?: Record<string, unknown>; rows?: {row: number; fields: Record<string, unknown>}[];
+  table_ref?: Record<string, unknown>; item_index?: number; parent_run_id?: string;
+  rule_id?: string; skill_version_id?: string; source_locator?: Record<string, unknown> | string };
 export type ResultEditMark = { user_id: string; at: string; reason?: string | null; original: unknown };
 export type ResultViewHeader = { run_id: string; skill_id: string; skill_version_id: string | null; user_id: string;
   status: string; created_at: string; ended_at?: string | null };
@@ -11583,8 +11589,8 @@ export type PatientRecordSnapshotDetail = SnapshotReading & {
 export function getPatientRecordDocument(id: string, documentId: string) {
   return requestJson<SnapshotReading>(patientRecordPath(`versions/${recordId(id)}/documents/${recordId(documentId)}`));
 }
-export function getPatientRecordSnapshotDetail(id: string, detailId: string) {
-  return requestJson<PatientRecordSnapshotDetail>(patientRecordPath(`versions/${recordId(id)}/snapshot/details/${recordId(detailId)}`));
+export function getPatientRecordSnapshotDetail(id: string, detailId: string, parseRunId?: string) {
+  return requestJson<PatientRecordSnapshotDetail>(withQuery(patientRecordPath(`versions/${recordId(id)}/snapshot/details/${recordId(detailId)}`), {parse_run_id: parseRunId}));
 }
 export function getPatientRecordUnitContent(id: string, unitId: string) {
   return requestJson<SnapshotReading>(patientRecordPath(`versions/${recordId(id)}/units/${recordId(unitId)}/content`));

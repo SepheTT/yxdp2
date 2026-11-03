@@ -49,6 +49,12 @@ const {UserTableReviewSummary}=require('./UserTableReviewSummary') as typeof imp
 const {pairProcessCalls}=require('./runProcess') as typeof import('./runProcess');
 function result():AuthorResultView{return {schema:'result_view/v1',source:'author',kind:'row',show:'problems_only',state:'manual_required',state_label:'待人工判断',
  reasons:['缺出院小结','作者选择待人工判断'],notes:['缺出院小结','第 4 条要人工确认'],
+ attention:[{text:'缺出院小结',sources:['coverage','notes','reasons'],group:'coverage'},
+  {text:'停止原因：时间到了',sources:['coverage'],group:'coverage'},
+  {text:'疗程：缺医嘱；下一步：补材料',sources:['pending'],group:'coverage'},
+  {text:'问题 4：出处没对上',sources:['manual'],group:'manual'},
+  {text:'第 4 条要人工确认',sources:['notes'],group:'manual'},
+  {text:'作者选择待人工判断',sources:['reasons'],group:'manual'}],
  conclusion:{label:'判断结论',options:['合理','不合理'],value:'不合理',display:'待人工判断'},
  fields:[{key:'f1',label:'存在问题',type:'cited_text',options:[],multi:false,value:'第一条\n第二条',sources:['S1'],unverified:true,
  edit:{user_id:'owner',at:'2026-10-27',original:'原值',reason:'药师修改'}}],sections:[],refs:{S1:{source_kind:'receipt',document_name:'指南',page_no:7,quote:'合成原文'}},revision:0,stale_edits:[],editable:true,
@@ -220,10 +226,12 @@ test('batch detail uses frozen child header, current-round start, header overvie
  assert.equal(document.querySelectorAll('tbody tr').length,1);assert.equal(filters.at(-1),'不合理');
 });
 
-test('author warnings merge into grouped attention, technical details require admin projection; legacy warning placement stays',async()=>{
+test('author warnings use backend grouped attention and technical details; legacy warning placement stays',async()=>{
  const {RunResultRenderer}=require('./RunResultRenderer') as typeof import('./RunResultRenderer');
  const {resultAttention}=require('@/components/result-view/resultAttention') as typeof import('@/components/result-view/resultAttention');
- author={...result(),notes:['没查全的地方：有病历事实没对上原文'],reasons:[],result_completion:undefined};
+ author={...result(),notes:['没查全的地方：有病历事实没对上原文'],reasons:[],result_completion:undefined,
+  attention:[{text:'部分病历内容没能对上原文，已查出的问题仍保留。',sources:['notes','warnings'],group:'coverage'},
+   {text:'有些判断缺少核对过的依据，已列为待人工判断。',sources:['warnings'],group:'manual'}]};
  const warnings=['patient_record_unreferenced_mentions','平台底线规则变化：缺少本次已核对依据的判断改为需人工。'];
  let page=render(<RunResultRenderer detail={{...run(),warnings}}/>);
  const box=screen.getByRole('region',{name:'需要你看一下的'});
@@ -295,10 +303,10 @@ test('parent rerun round-trips every frozen encounter through batch_selection; 3
 });
 
 test('normal completed coverage is not displayed as an unchecked gap; remaining manual item keeps its own group',()=>{
- const view={...result(),state:'done' as const,notes:[],reasons:[],result_completion:{...result().result_completion!,state:'complete' as const,label:'已完成',scope_note:null,pending:[],manual:[],stop_reasons:[]}};
+ const view={...result(),attention:[],state:'done' as const,notes:[],reasons:[],result_completion:{...result().result_completion!,state:'complete' as const,label:'已完成',scope_note:null,pending:[],manual:[],stop_reasons:[]}};
  let page=render(<AuthorResult runId="r" view={view}/>);
  assert.equal(screen.queryByRole('region',{name:'需要你看一下的'}),null);page.unmount();
- render(<AuthorResult runId="r" view={{...view,result_completion:{...view.result_completion,manual:[{label:'第1条',reason:'缺少原文',next_step:'人工核对'}]}}}/>);
+ render(<AuthorResult runId="r" view={{...view,attention:[{text:'第1条：缺少原文',sources:['manual'],group:'manual'}],result_completion:{...view.result_completion,manual:[{label:'第1条',reason:'缺少原文',next_step:'人工核对'}]}}}/>);
  const box=screen.getByRole('region',{name:'需要你看一下的'});
  assert.equal(within(box).queryByRole('heading',{name:'没查全的地方（需要人工核对）'}),null);
  assert.ok(within(box).getByText('第1条：缺少原文'));

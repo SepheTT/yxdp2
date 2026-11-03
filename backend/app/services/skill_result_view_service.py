@@ -35,6 +35,7 @@ def completion_view(view, report, *, status=None, trace=None, completion=None):
 # Presentation only. Saved coverage, author fields and evidence checks are untouched.
 ATTENTION_WORDS = {
     '结果已生成，覆盖范围待核对': '无法确认是否查全。',
+    '这个技能没有可逐项对照的检查清单，平台无法确认是否全部查完，请人工核对覆盖范围': '这个技能没有逐项检查清单，无法确认是否查全。',
     '有方面没查成，已查出的问题照常列出': '部分内容没查完，已查出的问题仍保留。',
     '没查全的地方：有病历事实没对上原文': '部分病历内容没能对上原文，已查出的问题仍保留。',
     '没查全的地方：病历缺少所需记载': '病历里缺少判断所需的记载，已查出的问题仍保留。',
@@ -48,6 +49,7 @@ ATTENTION_WORDS = {
 def attention_text(text):
     import re
     text = str(text or '').strip()
+    text = text.replace('（模型说明，不可引用）', '')
     if text in ATTENTION_WORDS:
         return ATTENTION_WORDS[text]
     text = text.replace('病历事实部分未完整核对，需人工核实。', '部分病历内容还没核实清楚')
@@ -66,7 +68,7 @@ def attention_messages(view):
         text = attention_text(original)
         if not text:
             return
-        key = ' '.join(text.split())
+        key = ' '.join(text.split()).rstrip('。；;')
         item = messages.setdefault(key, dict(text=text, sources=[], group=group or 'manual', originals=[]))
         for value in originals or [original]:
             if value not in item['originals']:
@@ -75,6 +77,8 @@ def attention_messages(view):
             item['sources'].append(source)
     c = view.get('result_completion') or {}
     label, scope = c.get('label'), c.get('scope_note')
+    if scope == '此技能无逐项清单，覆盖范围由技能自述':
+        scope = None
     if scope or c.get('state') not in ('complete', 'processing'):
         add(scope or label, 'coverage', 'coverage', [v for v in (label, scope) if v])
     for reason in c.get('stop_reasons') or []:
@@ -130,9 +134,9 @@ def with_run_warnings(view, warnings, *, admin=False):
     warnings = list(dict.fromkeys(str(w) for w in warnings or [] if w))
     shown = [w for w in warnings if not silent_warning(w, warnings)]
     plain = [attention_text(w) if re.search(r'[\u3400-\u9fff]', w) or w in ATTENTION_WORDS
-             else '运行留下了一条未说明原因的提示，请联系管理员查看。' for w in shown]
+             else '运行中有一条系统提示' for w in shown]
     return with_attention({**view, 'warning_messages': plain, 'warning_originals': shown,
-                           'attention_technical': warnings if admin else []})
+                           'attention_technical': warnings if admin else [w for w in shown if w not in ATTENTION_WORDS and not re.search(r'[\u3400-\u9fff]', w)]})
 
 
 class ResultViewError(ValueError):

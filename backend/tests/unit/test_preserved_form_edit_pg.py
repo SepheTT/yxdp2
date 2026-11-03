@@ -46,6 +46,30 @@ class PreservedFormEditPGTests(unittest.TestCase):
     row = fixture.FormCompilePGTests.row
     asset = fixture.FormCompilePGTests.asset
 
+    def test_failed_first_generation_can_prepare_and_generate_again_on_same_draft(self):
+        from app.services import general_authoring_session_service as sessions
+        from app.services import authoring_form_compile_service as compile
+        original = self.import_package('plain_md')
+        before = self.row(original)
+        draft = self.reopen(original)
+        prepared = self.prepare(draft)
+        with patch.object(sessions, 'create_session', side_effect=sessions.AuthoringError('route_unavailable')):
+            with self.assertRaises(sessions.AuthoringError):
+                self.generate(draft, prepared)
+        # Real users edit the failed draft and retry: the previous revision has no version.
+        saved = self.save(draft, body=draft['form']['body'] + EDITED)
+        again = self.prepare(saved)
+        self.assertFalse(again['issues'], again['issues'])
+        with self.connection() as conn:
+            generation = compile._generation(forms._owned(conn, saved['form_draft_id'], self.user), saved['revision'])
+        self.assertEqual(generation['base'], original)
+        self.assertFalse(generation.get('rebind_basis', False))
+        result = self.generate(saved, again)
+        self.assertEqual(result['skill_id'], original['skill_id'])
+        self.assertNotEqual(result['version_id'], original['version_id'])
+        self.assertEqual(kept(self.row(result)), kept(before))
+        self.assertEqual(self.row(original), before)
+
     def import_package(self, name, replace=None):
         root = PACKAGES / name
         contents = {str(p.relative_to(root)): p.read_bytes() for p in sorted(root.rglob('*')) if p.is_file()}

@@ -773,9 +773,10 @@ class TableRowAccumulator:
                 notice=f'已保存{count}项；下一批start_row={count}。依据缺口的项已保留待人工；仅correction_rows所列项允许一次完整重交，其他已保存项不可改写。',
                 correction_rows=self.item_correction_rows(), correction_counts=deepcopy(self.item_correction_counts), **extra)
         try:
+            cell_locations = {}
             args = expand_submission(args, registry=self.registry, columns=COLUMNS,
                 object_ids=self.item_snapshot['object_ids'],
-                frozen_object=getattr(self.item_input, 'frozen_object', None))
+                frozen_object=getattr(self.item_input, 'frozen_object', None), cell_locations=cell_locations)
         except ValueError as exc:
             return receipt(False, error=str(exc), issues=[dict(field='basis.cell_ref', fix='使用当前对象唯一单元格引用，或source_ref与逐字quote。')])
         if (not isinstance(args, dict) or args.get('columns') != COLUMNS
@@ -848,7 +849,7 @@ class TableRowAccumulator:
                             context=self.item_input.context,conn=self.item_input.conn,delivery=self.item_input.delivery,
                             source_ranges=getattr(self.item_input,"source_ranges",None),
                             packet_scope=getattr(self.item_input,"packet_scope",False), check_id=key[1])
-                        basis, bad = resolve_item_basis(row['basis'], **kwargs)
+                        basis, bad = resolve_item_basis(row['basis'], cell_locations=cell_locations.get(index), **kwargs)
                         if self.item_contract['object_collection'] != 'table_objects' and not any(b['role'] == 'object_original' for b in basis):
                             inferred = reason_object_claims(row['cells'],self.item_snapshot,self.registry)
                             recovered, failed = resolve_item_basis(inferred, **kwargs)

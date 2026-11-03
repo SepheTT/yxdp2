@@ -333,7 +333,7 @@ def closest_quote_hint(quote, excerpts):
             + '请照抄这段原文（连续片段）：' + json.dumps(excerpt, ensure_ascii=False))
 
 
-def resolve_item_basis(claims, *, registry, run_id, context, conn, delivery, source_ranges=None, packet_scope=False, check_id=None):
+def resolve_item_basis(claims, *, registry, run_id, context, conn, delivery, source_ranges=None, packet_scope=False, check_id=None, cell_locations=None):
     """Resolve sent intervals, optionally narrowed by host-owned original rows.
 
     Row boundaries must survive adjacent-send merging: typography normalization
@@ -407,6 +407,9 @@ def resolve_item_basis(claims, *, registry, run_id, context, conn, delivery, sou
             rejected.append(dict(index=index, code=reason, claim=deepcopy(claim), **correction, role=({'object':'object_original','reference':'reference_original','local_rule':'local_rule_original'}.get(
                 registry.delivery_windows.get(claim.get('source_ref'),{}).get('source',{}).get('source_role')) if isinstance(claim,dict) and isinstance(claim.get('source_ref'),str) else None)))
         else:
+            # Display metadata comes only from the host's frozen-cell expansion. Evidence
+            # acceptance above still uses exactly the original source_ref + quote claim.
+            selected.update(deepcopy((cell_locations or {}).get(index, {})))
             accepted.append(selected)
     if not isinstance(claims, list):
         rejected.append(dict(code='basis_not_array'))
@@ -797,7 +800,8 @@ def bind_table_input(accumulator, obj, *, conn, user_id, budget, steps, version_
             runtime_owner='tool_runtime',origin_run_id=accumulator.run_id,general_run_id=accumulator.run_id,
             table_ref=deepcopy(table_ref),object_id=obj['item_key'],unit_id=ref,
             document_name=obj['sheet'],file_id=obj['file_id'],row=row['row'],
-            column_name='对象原文',value=text,location=dict(sheet=obj['sheet'],row=row['row']),start=0)
+            column_name='对象原文',value=text,**({'fields': deepcopy(row['fields'])} if row.get('fields') else {}),
+            location=dict(sheet=obj['sheet'],row=row['row']),start=0)
         registry.prepare_window(ref,start=0,end=len(text),text=text,source=source)
         registry.return_window(ref)
         originals.append(dict(source=source,text=text))

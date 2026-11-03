@@ -29,7 +29,8 @@ function view(): any {
   return { schema: "result_view/v1", source: "author", kind: "row", show: "problems_only", state: "manual_required",
     state_label: "待人工判断", reasons: ["有内容的出处没有对上本次已核对的依据"], notes: [],
     conclusion: { label: "结论", options: ["合理", "不合理"], value: "不合理", display: "待人工判断" },
-    fields: [], sections: [], refs: {}, revision: 0, stale_edits: [], editable: true };
+    fields: [], sections: [], refs: {}, revision: 0, stale_edits: [], editable: true,
+    attention: [{text: '有内容的出处没有对上本次已核对的依据', sources: ['reasons'], group: 'manual'}] };
 }
 afterEach(() => { cleanup(); edits.length = 0; downloads.length = 0; });
 
@@ -91,13 +92,17 @@ test("confirming the arranged conclusion is a real edit that starts from what pe
   assert.equal(changed.at(-1).conclusion.display, "不合理");
 });
 
-test("a recovered protocol slip or a spent input budget adds no unexplained notice", () => {
+test("backend attention is authoritative and raw warnings never regenerate a frontend notice", () => {
   const { resultAttention } = require("@/components/result-view/resultAttention");
-  const done = { ...view(), state: "done", state_label: "", reasons: [] };
+  const done = { ...view(), state: "done", state_label: "", reasons: [], attention: [] };
   assert.deepEqual(resultAttention(done, ["tool_runtime_protocol_error:tool_call_incomplete_finish_reason",
     "tool_call_protocol_recovered", "tool_loop_cumulative_input_cap_reached"]), []);
-  assert.equal(resultAttention(done, ["tool_runtime_protocol_error:tool_call_incomplete_finish_reason"])[0].text,
-    "运行留下了一条未说明原因的提示，请联系管理员查看。");
+  assert.deepEqual(resultAttention(done, ["tool_runtime_protocol_error:tool_call_incomplete_finish_reason"]), []);
+  const projected = { ...done, attention: [{text: '运行中有一条系统提示', sources: ['warnings'], group: 'manual'}],
+    attention_technical: ['unknown_warning'] };
+  render(<AuthorResult runId="r" view={projected} warnings={['unknown_warning']} />);
+  assert.equal(screen.getAllByText('运行中有一条系统提示').length, 1);
+  assert.ok(screen.getByText('unknown_warning').closest('details'));
 });
 
 
@@ -106,6 +111,7 @@ test("a report keeps prose and tables intact and collects manual reasons after i
   report.sections[0].unverified = true;
   report.sections[0].text = "| 方面 | 评价 |\n|---|---|\n| 有效性 | 合理 |";
   report.sections.push({ key: "s2", title: "总结", text: "最后一段原文", sources: [], unverified: false });
+  report.attention = [{text: '申诉理由：这一段的出处没有对上本次已核对的依据', sources: ['unverified'], group: 'manual'}];
   const box = render(<AuthorResult runId="run-1" view={report} />);
   const footer = box.getByRole("region", { name: "需人工核实" });
   const body = box.getByText(report.sections[0].text, { exact: true, normalizer: (s: string) => s });
@@ -117,6 +123,42 @@ test("a report keeps prose and tables intact and collects manual reasons after i
   const html = sectionsWordHtml(report);
   assert.ok(html.indexOf("需人工核实") > html.indexOf("最后一段原文"));
   assert.ok(html.includes("申诉理由 · 待人工判断"));
+});
+
+test("source chips number distinct originals and hide empty blocks while edit controls remain focusable", () => {
+  const v = { ...written(), kind: 'row', fields: [
+    {key: 'empty', label: '空文字', type: 'text', value: '', sources: []},
+    {key: 'blank', label: '空选项', type: 'choice', value: [], sources: []},
+    {key: 'full', label: '问题', type: 'text', value: '同一格', sources: ['R1', 'R2']}],
+    sections: [{key: 'empty', title: '空段落', text: '', sources: []}],
+    refs: {R1: {source_kind: 'record', page_no: 1, quote: '第一处'}, R2: {source_kind: 'record', page_no: 2, quote: '第二处'}} };
+  const page = render(<AuthorResult runId="r" view={v} />);
+  for (const label of ['空文字', '空选项', '空段落', '—']) assert.equal(screen.queryByText(label), null);
+  const first = screen.getByRole('button', {name: '病历原文 · 第1页'});
+  const second = screen.getByRole('button', {name: '病历原文 · 第2页'});
+  assert.equal(first.textContent, '1'); assert.equal(second.textContent, '2');
+  assert.equal(second.title, '病历原文 · 第2页');
+  fireEvent.click(second);
+  assert.ok(within(screen.getByRole('complementary', {name: '出处'})).getByText('第二处'));
+  for (const name of ['改这一格', '改结论']) {
+    const button = screen.getByRole('button', {name});
+    assert.match(button.className, /group-hover:opacity-100/);
+    assert.match(button.className, /group-focus-within:opacity-100/);
+    button.focus(); assert.equal(document.activeElement, button);
+    assert.equal(button.tabIndex, 0);
+  }
+  assert.equal(page.container.querySelectorAll('button[aria-pressed]').length, 2);
+});
+
+test("source ids written in prose open the source; unknown ids stay plain text", () => {
+  const v = { ...written(), kind: 'row', fields: [
+    {key: 'full', label: '问题', type: 'text', value: '按B1，F1显示已口服；X9不是出处', sources: []}],
+    sections: [], refs: {F1: {source_kind: 'record_fact', quote: '口服阿司匹林'}, B1: {source_kind: 'reference', document_name: '指南.pdf', page_no: 6, quote: '应口服序贯'}} };
+  render(<AuthorResult runId="r" view={v} />);
+  fireEvent.click(screen.getByRole('button', {name: '指南.pdf 第6页'}));
+  assert.ok(within(screen.getByRole('complementary', {name: '出处'})).getByText('应口服序贯'));
+  assert.equal(screen.getAllByRole('button', {name: /病历原文|指南/}).length, 2);
+  assert.ok(screen.getByText(/X9不是出处/));
 });
 
 test("text floor reasons are shown in a separate manual review footer", () => {

@@ -87,19 +87,19 @@ def cell_locators(obj):
                  value=cell['quote']) for cell in table_cells(obj)]
 
 
-def expand_submission(args, *, registry, object_ids=(), frozen_object=None, columns=None):
+def expand_submission(args, *, registry, object_ids=(), frozen_object=None, columns=None, cell_locations=None):
     value = source_refs(args, registry)
     if not isinstance(value, dict):
         return value
     if columns is not None and 'columns' not in value:
         value['columns'] = list(columns)
-    for row in value.get('rows', []) if isinstance(value.get('rows'), list) else []:
+    for row_index, row in enumerate(value.get('rows', []) if isinstance(value.get('rows'), list) else []):
         if not isinstance(row, dict) or not isinstance(row.get('cells'), dict):
             continue
         cells = row['cells']
         if 'object_id' not in cells and len(object_ids) == 1:
             cells['object_id'] = object_ids[0]
-        for claim in row.get('basis', []) if isinstance(row.get('basis'), list) else []:
+        for basis_index, claim in enumerate(row.get('basis', []) if isinstance(row.get('basis'), list) else []):
             if not isinstance(claim, dict) or 'cell_ref' not in claim:
                 continue
             if not frozen_object:
@@ -127,6 +127,12 @@ def expand_submission(args, *, registry, object_ids=(), frozen_object=None, colu
                        and ('source_ref' not in claim or claim['source_ref'] == w['source_ref'])]
             if len(windows) != 1:
                 continue
+            if cell_locations is not None:
+                # Display-only; a row the frozen object lacks just loses the row view, never the claim.
+                fields = next((r.get('fields') for r in frozen_object.get('rows') or [] if r.get('row') == cell['row']), None)
+                cell_locations.setdefault(row_index, {})[basis_index] = dict(
+                    cell_ref=deepcopy(locator), row=cell['row'], column_name=cell['column'],
+                    **({'fields': deepcopy(fields)} if fields else {}))
             claim.clear()
             claim.update(source_ref=windows[0]['source_ref'], quote=cell['quote'])
     return value
