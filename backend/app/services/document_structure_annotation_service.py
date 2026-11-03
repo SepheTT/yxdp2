@@ -417,9 +417,9 @@ def build_document_structure_annotation(
         raise StructureAnnotationError("parse_run_scope_mismatch")
 
     parser_backend = _compact(document_ir.get("parser_backend")) or "unknown"
-    units = _ordered_ir_units(document_ir, label_spans=ruleset_version in {"document_structure_rules/v13", "document_structure_rules/v14", "document_structure_rules/v15"},
-                              repair_reference_headings=ruleset_version in {"document_structure_rules/v14", "document_structure_rules/v15"},
-                              strict_context=ruleset_version == "document_structure_rules/v15")
+    units = _ordered_ir_units(document_ir, label_spans=ruleset_version in {"document_structure_rules/v13", "document_structure_rules/v14", "document_structure_rules/v15", "document_structure_rules/v16"},
+                              repair_reference_headings=ruleset_version in {"document_structure_rules/v14", "document_structure_rules/v15", "document_structure_rules/v16"},
+                              strict_context=ruleset_version in {"document_structure_rules/v15", "document_structure_rules/v16"})
     nodes: list[dict[str, Any]] = []
     nodes_by_id: dict[str, dict[str, Any]] = {}
     unit_annotations: list[dict[str, Any]] = []
@@ -539,7 +539,12 @@ def build_document_structure_annotation(
             ) and (
                 current_section is not None
                 and current_section.get("eligibility") != ELIGIBILITY_UNRESOLVED
-                and numbered_stack
+                and (numbered_stack or (
+                    # v16: a label's 【X】 section owns its parser sub-headings
+                    # ("风险总结：", "血管性水肿."); another 【Y】 still starts a section.
+                    ruleset_version == "document_structure_rules/v16"
+                    and current_section.get("source_kind") == "deterministic_bracket_heading"
+                    and (deterministic or {}).get("source_kind") != "deterministic_bracket_heading"))
             ):
                 # A parser-proven heading nested inside an active numbered
                 # section is a semantic group, not a new top-level section.
@@ -1062,9 +1067,9 @@ def validate_document_structure_annotation(
         if str(document_ir.get("ir_hash") or "") != str(annotation["document_ir_hash"]):
             raise StructureAnnotationError("document_ir_hash_mismatch")
         expected_units = {unit["source_unit_id"] for unit in _ordered_ir_units(document_ir,
-            label_spans=annotation["ruleset_version"] in {"document_structure_rules/v13", "document_structure_rules/v14", "document_structure_rules/v15"},
-            repair_reference_headings=annotation["ruleset_version"] in {"document_structure_rules/v14", "document_structure_rules/v15"},
-            strict_context=annotation["ruleset_version"] == "document_structure_rules/v15")}
+            label_spans=annotation["ruleset_version"] in {"document_structure_rules/v13", "document_structure_rules/v14", "document_structure_rules/v15", "document_structure_rules/v16"},
+            repair_reference_headings=annotation["ruleset_version"] in {"document_structure_rules/v14", "document_structure_rules/v15", "document_structure_rules/v16"},
+            strict_context=annotation["ruleset_version"] in {"document_structure_rules/v15", "document_structure_rules/v16"})}
         if set(source_unit_ids) != expected_units:
             raise StructureAnnotationError("annotation_source_unit_coverage_mismatch")
     return annotation

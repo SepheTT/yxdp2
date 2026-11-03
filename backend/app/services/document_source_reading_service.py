@@ -470,6 +470,18 @@ def needs_following_content(unit: dict[str, Any], next_unit: dict[str, Any] | No
         or unit.get('source_unit_id') and unit['source_unit_id'] == next_unit.get('source_unit_id'))
 
 
+def _within_section(unit: dict[str, Any], anchor: dict[str, Any]) -> bool:
+    """A following unit still belongs to the anchor's section, including its
+    sub-sections ("孕妇及哺乳期妇女用药 › 风险总结："); a new heading at the
+    anchor's own level or above ends it. An unsectioned anchor keeps the
+    original rule: same (empty) path and no heading."""
+    path = list(anchor["source_identity"].get("section_path_json") or [])
+    unit_path = list(unit["source_identity"].get("section_path_json") or [])
+    if not path:
+        return unit["source_type"] != "heading" and not unit_path
+    return unit_path[:len(path)] == path and (unit["source_type"] != "heading" or len(unit_path) > len(path))
+
+
 def sentence_complete(text: str) -> bool:
     return bool(re.search(r"[。！？.!?；;][\s\"'”’）)\]]*$", text))
 
@@ -610,8 +622,7 @@ def prepare_query_read(
             stop = "window_end"
             for index, row in enumerate(rows):
                 unit = _candidate_from_row(context=context, exact=exact, row=row, unit_ref="")
-                if intro_anchors and (unit["source_type"] == "heading" or
-                        unit["source_identity"].get("section_path_json") != anchor["source_identity"].get("section_path_json")):
+                if intro_anchors and not _within_section(unit, anchor):
                     stop = "section_boundary"
                     break
                 if row["kb_chunk_id"] in known:

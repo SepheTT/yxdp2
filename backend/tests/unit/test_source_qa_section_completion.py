@@ -6,10 +6,12 @@ from app.services import document_source_reading_service as reading
 from backend.tests.unit.test_document_source_reading_service import _context, _scope, _resolver, _row, _query_meta
 
 class SectionCompletionTests(unittest.TestCase):
-    def read(self, texts, *, seeds=(0,), sections=None, total=24000, pages=None, source_ids=None):
+    def read(self, texts, *, seeds=(0,), sections=None, total=24000, pages=None, source_ids=None, headings=()):
         sections = sections or ['适应症']*len(texts)
-        rows = [{**_row(chunk_id=f'c{i}', text=text, chunk_order=i, page_no=pages[i] if pages else 1 if i==0 else 2),
-                 'section_path_json':[sections[i]], 'semantic_parent_id':f'p{i}'} for i,text in enumerate(texts)]
+        rows = [{**_row(chunk_id=f'c{i}', text=text, chunk_order=i, page_no=pages[i] if pages else 1 if i==0 else 2,
+                        source_unit_type='heading' if i in headings else 'paragraph'),
+                 'section_path_json':sections[i] if isinstance(sections[i],list) else [sections[i]],
+                 'semantic_parent_id':f'p{i}'} for i,text in enumerate(texts)]
         if source_ids:
             for row,source_id in zip(rows,source_ids):row['source_unit_id']=source_id
         cs = [reading._candidate_from_row(context=_context(), exact=_scope().canonical_scopes[0], row=rows[i], unit_ref=f'c{i}') for i in seeds]
@@ -29,6 +31,20 @@ class SectionCompletionTests(unittest.TestCase):
             self.assertEqual(r['following_context']['stop_reason'],'section_boundary')
             self.assertEqual(b.action_count,1)
             self.assertEqual(b.consumed_bytes,sum(len(u['text'].encode()) for u in r['citeable_units']))
+
+    def test_intro_reads_through_sub_sections_until_next_label_section(self):
+        # 【孕妇及哺乳期妇女用药】 妊娠： then sub-headed paragraphs, then 【儿童用药】.
+        top = '孕妇及哺乳期妇女用药'
+        r,_=self.read(['妊娠：','风险总结：','可对胎儿造成损害。','临床考虑：','考虑替代药物治疗。','【儿童用药】'],
+                      sections=[[top],[top,'风险总结：'],[top,'风险总结：'],[top,'临床考虑：'],[top,'临床考虑：'],['儿童用药']],
+                      headings=(1,3,5))
+        self.assertEqual([u['text'] for u in r['citeable_units']],
+                         ['妊娠：','风险总结：','可对胎儿造成损害。','临床考虑：','考虑替代药物治疗。'])
+        self.assertEqual(r['following_context']['stop_reason'],'section_boundary')
+        # From a sub-section anchor, its sibling sub-section is a boundary.
+        r,_=self.read(['风险总结：','可对胎儿造成损害。','临床考虑：'],
+                      sections=[[top,'风险总结：'],[top,'风险总结：'],[top,'临床考虑：']], headings=(0,2))
+        self.assertEqual([u['text'] for u in r['citeable_units']],['风险总结：','可对胎儿造成损害。'])
 
     def test_cross_page_sentence_stops_when_complete(self):
         r,_=self.read(['既往接受过一种','免疫调节剂和一种抗体','的成人患者。','其他完整段落。'])

@@ -3442,7 +3442,7 @@ def _hydrate_source_span_types(conn: Any, rows: list[dict[str, Any]]) -> None:
                 JOIN document_structure_annotations a ON a.annotation_id=p.structure_annotation_id
                 WHERE p.projection_id=%s AND a.status='verified' ''', (key[2],))
             if (not record or (record.get('source_document_id'), record.get('parse_run_id')) != key[:2]
-                    or record.get('ruleset_version') not in {'document_structure_rules/v13', 'document_structure_rules/v14', 'document_structure_rules/v15'}):
+                    or record.get('ruleset_version') not in {'document_structure_rules/v13', 'document_structure_rules/v14', 'document_structure_rules/v15', 'document_structure_rules/v16'}):
                 projections[key] = {}
                 continue
             from app.services.document_retrieval_projection_repository_service import load_retrieval_projection

@@ -1688,9 +1688,9 @@ def build_document_retrieval_projection_v3(
     from app.services.document_label_heading_service import structural_ir_blocks
     rules = structure_annotation.get("ruleset_version")
     blocks = (structural_ir_blocks(document_ir,
-        repair_reference_headings=rules in {"document_structure_rules/v14", "document_structure_rules/v15"},
-        strict_context=rules == "document_structure_rules/v15")
-        if rules in {"document_structure_rules/v13", "document_structure_rules/v14", "document_structure_rules/v15"}
+        repair_reference_headings=rules in {"document_structure_rules/v14", "document_structure_rules/v15", "document_structure_rules/v16"},
+        strict_context=rules in {"document_structure_rules/v15", "document_structure_rules/v16"})
+        if rules in {"document_structure_rules/v13", "document_structure_rules/v14", "document_structure_rules/v15", "document_structure_rules/v16"}
         else document_ir.get("blocks") or [])
     original_blocks = {b["block_id"]: b for b in document_ir.get("blocks") or []}
     for block in blocks:

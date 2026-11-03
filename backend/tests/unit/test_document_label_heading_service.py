@@ -71,4 +71,24 @@ class LabelHeadingTests(unittest.TestCase):
             if ch['evidence_text'] in {'本品适用于:', '第一种用途。', '第二种用途。'}:
                 self.assertEqual(ch['section_path_json'], ['适应症'])
 
+    def test_parser_sub_headings_stay_inside_their_label_section(self):
+        # 沙库巴曲缬沙坦钠片: MinerU typed "风险总结：" as a title; it must not replace
+        # 【孕妇及哺乳期妇女用药】, and the next 【】 heading still starts its own section.
+        def heading(text, index):
+            return {**block(text, index), 'block_kind': 'section_heading', 'role_hint': 'heading'}
+        ir = {'schema_version': 'document_ir/v3', 'ir_hash': 'sha256:fixture', 'blocks': [
+            block('【孕妇及哺乳期妇女用药】', 0), block('妊娠：', 1), heading('风险总结：', 2),
+            block('怀孕妇女应用本品可对胎儿造成损害。', 3), heading('临床考虑：', 4),
+            block('如果观察到羊水过少，要考虑替代药物治疗。', 5), block('【儿童用药】', 6),
+            block('尚未确立安全性。', 7)]}
+        paths = lambda rules: [u['section_path_json'] for u in build_document_structure_annotation(
+            ir, source_document_id='doc', parse_run_id='parse', annotation_id='a', ruleset_version=rules)['unit_annotations']]
+        self.assertEqual(paths('document_structure_rules/v16'), [
+            ['孕妇及哺乳期妇女用药'], ['孕妇及哺乳期妇女用药'],
+            ['孕妇及哺乳期妇女用药', '风险总结：'], ['孕妇及哺乳期妇女用药', '风险总结：'],
+            ['孕妇及哺乳期妇女用药', '临床考虑：'], ['孕妇及哺乳期妇女用药', '临床考虑：'],
+            ['儿童用药'], ['儿童用药']])
+        # Stored v15 annotations replay unchanged.
+        self.assertEqual(paths('document_structure_rules/v15')[3], ['风险总结：'])
+
 if __name__ == '__main__': unittest.main()
