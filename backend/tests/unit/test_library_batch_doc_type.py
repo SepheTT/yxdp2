@@ -123,7 +123,8 @@ class LibraryBatchDocTypeTests(unittest.TestCase):
             columns=fetch_all(self.conn,'SELECT column_name FROM information_schema.columns WHERE table_name=%s',(table,))
             self.assertNotIn('doc_type',[c['column_name'] for c in columns])
         from app.retrieval.vector_qdrant import _upsert_qdrant_points
-        with patch('app.retrieval.vector_qdrant.embed_texts',return_value=[[0.0]*8]), \
+        with patch('app.retrieval.vector_qdrant.embed_texts_with_diagnostics',return_value=([[0.0]*8],'remote_ok',{})), \
+             patch('app.retrieval.vector_qdrant._get_embed_dim',return_value=8), \
              patch('app.retrieval.vector_qdrant._qdrant_request',return_value=(200,{'status':'ok'})) as wire:
             _upsert_qdrant_points('http://127.0.0.1:19999','synthetic',[dict(chunk_id='synthetic',doc_id=did,text='合成文本',source_scope='kb')])
         self.assertNotIn('doc_type',wire.call_args.args[2]['points'][0]['payload'])

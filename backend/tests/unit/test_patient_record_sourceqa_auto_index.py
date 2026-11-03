@@ -312,7 +312,7 @@ class Endpoint(unittest.TestCase):
     def test_embedding_authorization_failure_preserved_no_qdrant_write(self):
         from app.retrieval import vector_qdrant as vector
         for code in (401,403,404):
-            with patch('app.llm.embedding.embed_texts_with_diagnostics',return_value=([], 'error',{'http_status':code})), \
+            with patch('app.retrieval.vector_qdrant.embed_texts_with_diagnostics',return_value=([], 'error',{'http_status':code})), \
                  patch.object(vector,'_qdrant_request') as remote:
                 with self.assertRaisesRegex(ValueError,'NOT_AUTHORIZED'):
                     vector._upsert_qdrant_points('http://invalid','test',[{'chunk_id':'c','source_scope':'patient_record'}],raise_on_error=True)

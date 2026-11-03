@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from app.retrieval.pg_fts import upsert_retrieval_chunks  # noqa: E402
 from app.retrieval.pg_qdrant_stack import index_kb_chunks  # noqa: E402
-from app.retrieval.vector_qdrant import count_qdrant_points_by_doc  # noqa: E402
+from app.retrieval.vector_qdrant import _upsert_qdrant_points, count_qdrant_points_by_doc  # noqa: E402
 
 
 _CHUNKS = [
@@ -122,6 +122,31 @@ class KBIndexReliabilityTests(unittest.TestCase):
                 {"key": "source_scope", "match": {"value": "kb"}},
             ],
         )
+
+
+    @patch("app.retrieval.vector_qdrant._get_embed_dim", return_value=3)
+    @patch("app.retrieval.vector_qdrant._qdrant_request")
+    @patch("app.retrieval.vector_qdrant.embed_texts_with_diagnostics")
+    def test_failed_embedding_never_indexes_placeholder_vectors(
+        self, mock_embed, mock_request, _mock_dim
+    ) -> None:
+        mock_embed.return_value = ([[0.1, 0.2, 0.3]] * 2, "timeout", {"failure_kind": "timeout"})
+
+        with self.assertRaisesRegex(RuntimeError, "INDEX_EMBEDDING_UNAVAILABLE: timeout"):
+            _upsert_qdrant_points("http://qdrant", "chunks", _CHUNKS, raise_on_error=True)
+        self.assertEqual(_upsert_qdrant_points("http://qdrant", "chunks", _CHUNKS), 0)
+        mock_request.assert_not_called()
+
+    @patch("app.retrieval.vector_qdrant._get_embed_dim", return_value=3)
+    @patch("app.retrieval.vector_qdrant._qdrant_request", return_value=(200, {}))
+    @patch("app.retrieval.vector_qdrant.embed_texts_with_diagnostics")
+    def test_offline_placeholder_vectors_are_still_indexed(
+        self, mock_embed, mock_request, _mock_dim
+    ) -> None:
+        mock_embed.return_value = ([[0.1, 0.2, 0.3]] * 2, "placeholder", {"failure_kind": "no_api_key"})
+
+        self.assertEqual(_upsert_qdrant_points("http://qdrant", "chunks", _CHUNKS, raise_on_error=True), 2)
+        mock_request.assert_called_once()
 
 
 if __name__ == "__main__":

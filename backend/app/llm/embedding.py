@@ -14,16 +14,18 @@ from app.retrieval.remote_reranker import first_attempt_seconds
 # so a short request is sent again after a first wait sized like the remote
 # reranker's (healthy query embeddings take 0.13-0.35 s), doubling each time
 # until the caller's time runs out; the interactive 3.5 s budget keeps room for
-# a second try. Bulk ingest batches can legitimately take longer and keep a
-# single attempt.
+# a second try. Bulk ingest batches (healthy 64 x ~700 chars: 0.6-1.0 s) get a
+# longer first wait; a single 30 s attempt left about one ingest batch in four
+# on hash placeholders during the 11-03 stall.
 RETRY_MAX_TEXTS = 8
+BULK_FIRST_ATTEMPT_SECONDS = 5.0
 
 
 def _post(url: str, payload: dict, headers: dict, timeout: float) -> httpx.Response:
-    if len(payload["input"]) > RETRY_MAX_TEXTS:
-        return httpx.post(url, json=payload, headers=headers, timeout=timeout)
     deadline = time.monotonic() + timeout
-    attempt = first_attempt_seconds(sum(len(text) for text in payload["input"]))
+    chars = sum(len(text) for text in payload["input"])
+    attempt = (first_attempt_seconds(chars) if len(payload["input"]) <= RETRY_MAX_TEXTS
+               else max(BULK_FIRST_ATTEMPT_SECONDS, 3 * first_attempt_seconds(chars)))
     while True:
         remaining = deadline - time.monotonic()
         try:

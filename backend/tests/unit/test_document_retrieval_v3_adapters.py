@@ -278,12 +278,12 @@ class DocumentRetrievalV3AdapterTests(unittest.TestCase):
         request.assert_not_called()
 
     def test_qdrant_embeds_search_text_but_exposes_only_evidence_text(self):
-        settings = SimpleNamespace(qdrant_timeout_seconds=1, qdrant_api_key="")
+        settings = SimpleNamespace(qdrant_timeout_seconds=1, qdrant_api_key="", embedding_dim=2)
         captured = {}
 
         def fake_embed(texts):
             captured["texts"] = list(texts)
-            return [[0.0, 1.0] for _ in texts]
+            return [[0.0, 1.0] for _ in texts], "remote_ok", {"failure_kind": None}
 
         def fake_request(_method, _url, payload, **_kwargs):
             captured["payload"] = payload
@@ -302,7 +302,7 @@ class DocumentRetrievalV3AdapterTests(unittest.TestCase):
         }
         with (
             patch.object(vector_qdrant, "get_settings", return_value=settings),
-            patch.object(vector_qdrant, "embed_texts", side_effect=fake_embed),
+            patch.object(vector_qdrant, "embed_texts_with_diagnostics", side_effect=fake_embed),
             patch.object(vector_qdrant, "_qdrant_request", side_effect=fake_request),
         ):
             written = vector_qdrant._upsert_qdrant_points(
