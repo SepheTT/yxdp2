@@ -226,8 +226,8 @@ def _product_documents(name: str, by_title: dict[str, list[str]], *, brand_prefi
     # Every qualifier must appear in the same title (or its label-text alias).
     # A word found in no title at all may be a brand, an edition note or a maker
     # abbreviation ("引朵", "简化版", "联邦"); it can neither confirm nor refute a
-    # label, so the name is not resolved: the caller keeps the ordinary scope
-    # for an unquoted mention and asks for a quoted title.
+    # label, so the name is not resolved: the caller narrows an unquoted mention
+    # to that product's labels and asks for a quoted title.
     confirmed = [title for title in candidates if all(q in title for q in quals)]
     if quals and not confirmed:
         return [], ids(candidates)
@@ -284,7 +284,7 @@ def label_title_aliases(conn: Any, documents: list[dict[str, Any]]) -> tuple[dic
 _MENTION_LEAD_WORDS = ("介绍", "说明", "简述", "概述", "列出", "列举", "查询", "请问", "关于", "有关", "根据", "依据",
                        "按照", "服用", "使用", "应用", "给予", "选用", "换用", "加用", "停用", "合用", "联用", "患者",
                        "孩子", "儿童", "老人", "哪些", "什么", "如何", "能否", "可否", "是否", "需要", "需")
-_MENTION_LEAD_CHARS = set("的和与及或是在对将把给了按据请问吃查用服、，。：；？！“”\"'《（( ")
+_MENTION_LEAD_CHARS = set("的和与及或是在对将把给了按据请问吃查用服该这此、，。：；？！“”\"'《（( ")
 
 
 def _mention_starts_word(text: str, start: int) -> bool:
@@ -334,9 +334,17 @@ def _mentioned_products(text: str, by_title: dict[str, list[str]],
             continue
         resolved, near = _product_documents(name, by_title, brand_prefix=qualified, labels=labels)
         ids.extend(resolved)
-        # An unrecognized brand/abbreviation keeps the ordinary search, as
-        # before; a named maker that matches no label is asked about.
-        if not resolved and near and not _unknown_qualifier(name, by_title):
+        if not resolved and near and _unknown_qualifier(name, by_title):
+            # A word no title carries ("简化版", a brand) neither picks nor
+            # excludes a label: read the mention as its product name, narrowed
+            # by the qualifiers that titles do carry (maker, strength).
+            base, quals = _qualifiers(name)
+            known = [q for q in quals if _MAKER_WORD.search(q) or re.search(r"\d", q) or any(q in t for t in by_title)]
+            plain = set(_product_documents(base, by_title, brand_prefix=False, labels=labels)[0])
+            ids.extend(doc_id for title, doc_ids in by_title.items() for doc_id in doc_ids
+                       if doc_id in plain and all(q in title for q in known))
+        elif not resolved and near:
+            # A named maker that matches no label is asked about.
             misses.append((name, near))
     return list(dict.fromkeys(ids)), misses
 
