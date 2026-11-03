@@ -1,0 +1,129 @@
+{
+  "code_revision": "671922cd8c19d78636c029f7aac08fb0f33269d7",
+  "service_revision": "671922cd8c19d78636c029f7aac08fb0f33269d7",
+  "catalog_revision": "0f31f4c4a33ae3175aab374874e945254ca58e1145d86be92047087fee2d6f48",
+  "dependencies": {
+    "runtime_capability_catalog_sources.py": "67b6311584a5aca47c8c5012d82a8f689f28d21d8e0d3c95fc8429b34d4e2c30",
+    "tool_runtime/patient_record_tool_catalog.py": "c9bbcd74cc77001396eb88d63886c405c9d98bb904aa3b25edb4e25e305833ca",
+    "tool_runtime/search_skill_kb_tool.py": "88ed68c85792e0cf4c4a712b76df9334f1baa39291b94f813d6cecc01dde66f9",
+    "tool_runtime/registry.py": "da3b7f161cb6e85d776cc6337b8ba47e729b5b2e39ca3a734936a77b66a796da",
+    "tool_runtime/tool_authority.py": "ae594260b9067877deff08a69165718cc68d031586934f5bd6d2733ad9f88b27",
+    "tool_runtime/read_skill_kb_section_tool.py": "33d9bfd33458f49441536d1dcae9a2f4a280a92618df882623d49de42aecbb8c",
+    "structured_table_result_service.py": "c9354a4db4d5a7e8ba5edb32ad13d0014ab10fd7041fc055df1cbb97a0d39798",
+    "patient_record_output_budget.py": "de914f1483f234f81d5b5381dd61eacb1715dcb2ad0ba1af828fa6063373368f",
+    "patient_record_slim_tools.py": "52ffd0f383afd1aeb3580aece26cf65bf6d214f87f12eb0910b936e26914d4bf",
+    "patient_record_medication_tool.py": "2e694d9336c077eb7783338b16c036037b6f0b382f5b0b23ec4a212064647207",
+    "patient_record_result_contract.py": "be9b206d313e57656786f4108112f4918b25c4df1ea804a8fc4c0c55a4cd58fe",
+    "patient_record_qa_contract.py": "efd6aff9c37d220590cc82cd0276fbba13fa7a29014b4879bdd51b2d042c387a",
+    "patient_record_run_context.py": "6ee0b8e1601096f353ca357af9d8196d8845b30551f6730c10e6da1c658bf6dd",
+    "material_blocks/registry.py": "a16abf3cd6483baef945db5c377a5e8d7dd3bbf66f64feb12a25c56f7e2a990e",
+    "material_blocks/templates.py": "e8b03e2b4d9341e6fb9fd9e528930c3ab54d0469b7611017553ec9856a3f6dd6",
+    "material_blocks/assembly.py": "23a0ab63c363e87fae93faf27def3c2cf50823e8c9a9d68748a9dd02121a360e",
+    "material_blocks/compute.py": "954cc1610d74085a1c1bcd21666ba01254cbaf398840c933203d5a41ac219f61",
+    "material_blocks/run_budget.py": "7ebb425b511cfcf073aae5901232eee26d44a36d21ef4c4503734c1e0f7fbfa3",
+    "material_blocks/contracts.py": "2d6222b822f7238469dd853d76e27ba52ecce21266d3ddbc5ac64ca9ee7eab43",
+    "general_workflow_v2_registry.py": "f982ad355c2f120736e52e4e64991bc0742b12f3d5750b5a708ae007b2604416",
+    "general_workflow_v2_executors.py": "44296a6e0f64a3a2b3f84022a59f8c89de18c88f4a2ea347f5e384412a6ba552",
+    "general_workflow_v2_service.py": "f7bc9f16f82410a610518c07e568a9441378b297a77ef17e1d8bd6d59860f376",
+    "general_workflow_v2_runtime.py": "0d9f6b434ba0af627aace1884ca8b3b300beac213a16da13253f260cd8eb8a6e",
+    "agent_controlled_excerpt_contract_service.py": "230dfd6d23cd6250e9d49d2434115e209009930bb2f57f753dfc600bb82c38c9",
+    "document_section_organize.py": "4c77fbff7570f273fb83c29bea5cd021bccfdb34604155b8d66d3c905e38d523",
+    "user_table_review.py": "53a37ab87890914f87afecde85fe80726b3d534f5ee39c7f587cb5809fb19951",
+    "table_prescription_material.py": "a99d22eedd779d1cc0ddc50cd8a2d2ad51e7d26c1ed367542cdf32f320ccd42b",
+    "table_review_result_contract.py": "281ab882ce89d63e46d5d6e2c5a15f7b35a4dc7fd98edeba1793cf33f1c21fd3",
+    "table_supply_days.py": "18a9d8be69b41acbf5dd925a7c31554503493a4375f0e0ce96b26b7878e5a946"
+  },
+  "dependencies_hash": "e9b64924d5060bf822fa2479a95353ed67d766fc3b5b6c84a892a168a235a1f6",
+  "bindings": {
+    "tool.patient_record_read_original:deep_agent": {
+      "entry_ref": {
+        "id": "tool.patient_record_read_original",
+        "version": "catalog_metadata_v1"
+      },
+      "implementation_hash": "ef4524c3da8c720f622a43d91958a16a1aec514468f805581bcbed7ddff58a06",
+      "status": null,
+      "acceptance_status": [
+        "stale"
+      ]
+    },
+    "input.encounter:authoring": {
+      "entry_ref": {
+        "id": "input.encounter",
+        "version": "catalog_metadata_v1"
+      },
+      "implementation_hash": "758a7b86c359a57306fae39dbad3fe473facf75ef97024b3d4e2a36807902253",
+      "status": null,
+      "acceptance_status": [
+        "stale"
+      ]
+    },
+    "input.list<encounter>:workflow_v2": {
+      "entry_ref": {
+        "id": "input.list<encounter>",
+        "version": "catalog_metadata_v1"
+      },
+      "implementation_hash": "296cdbd50236a6b3db0cbf981df4d973a7d29b7fb6b662e0998bbb853a57bf83",
+      "status": null,
+      "acceptance_status": [
+        "stale"
+      ]
+    },
+    "material.record.medications:material_plan": {
+      "entry_ref": {
+        "id": "material.record.medications",
+        "version": 1
+      },
+      "implementation_hash": "758256a5eb216155e32b0eb38f3784edf397ad38f1a8b3b728e52d011dbda260",
+      "status": null,
+      "acceptance_status": [
+        "stale"
+      ]
+    },
+    "material.record.basics:material_plan": {
+      "entry_ref": {
+        "id": "material.record.basics",
+        "version": 1
+      },
+      "implementation_hash": "ff5736ca4565b61e706fe5ed0cdecef77073536d64ffde023480ea17d6e72a1f",
+      "status": null,
+      "acceptance_status": [
+        "stale"
+      ]
+    },
+    "material.record.diagnoses:material_plan": {
+      "entry_ref": {
+        "id": "material.record.diagnoses",
+        "version": 1
+      },
+      "implementation_hash": "4c243682776e462565d567c2876f456241a4c1632fbe39eab2432deedc3e9ead",
+      "status": null,
+      "acceptance_status": [
+        "stale"
+      ]
+    },
+    "material.compute.medication_math:material_plan": {
+      "entry_ref": {
+        "id": "material.compute.medication_math",
+        "version": 1
+      },
+      "implementation_hash": "bfe53b1f50088286f99ef2edf088c230eaf522431a0a342236ea50bb29caacd0",
+      "status": null,
+      "acceptance_status": [
+        "stale"
+      ]
+    },
+    "template.check_one_record:v1:general_record_check": {
+      "entry_ref": {
+        "id": "template.check_one_record",
+        "version": 1,
+        "variant": "general_record_check"
+      },
+      "implementation_hash": "0cc1d315f4946510fcef782adb1f6e253ba1740c71deff8db163cf0f70e397b4",
+      "status": null,
+      "acceptance_status": [
+        "stale"
+      ]
+    }
+  },
+  "service_dependency_bytes_match": true
+}

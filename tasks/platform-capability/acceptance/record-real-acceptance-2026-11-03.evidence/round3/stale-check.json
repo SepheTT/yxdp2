@@ -1,0 +1,36 @@
+{
+  "stale_bindings": [
+    "input.encounter:authoring",
+    "input.list<encounter>:workflow_v2",
+    "material.compute.medication_math:material_plan",
+    "material.record.basics:material_plan",
+    "material.record.diagnoses:material_plan",
+    "material.record.medications:material_plan",
+    "template.check_one_record:v1:general_record_check",
+    "tool.patient_record_read_original:deep_agent"
+  ],
+  "local_implementation_hashes": {
+    "input.encounter:authoring": "758a7b86c359a57306fae39dbad3fe473facf75ef97024b3d4e2a36807902253",
+    "input.list<encounter>:workflow_v2": "296cdbd50236a6b3db0cbf981df4d973a7d29b7fb6b662e0998bbb853a57bf83",
+    "material.compute.medication_math:material_plan": "bfe53b1f50088286f99ef2edf088c230eaf522431a0a342236ea50bb29caacd0",
+    "material.record.basics:material_plan": "ff5736ca4565b61e706fe5ed0cdecef77073536d64ffde023480ea17d6e72a1f",
+    "material.record.diagnoses:material_plan": "4c243682776e462565d567c2876f456241a4c1632fbe39eab2432deedc3e9ead",
+    "material.record.medications:material_plan": "758256a5eb216155e32b0eb38f3784edf397ad38f1a8b3b728e52d011dbda260",
+    "template.check_one_record:v1:general_record_check": "0cc1d315f4946510fcef782adb1f6e253ba1740c71deff8db163cf0f70e397b4",
+    "tool.patient_record_read_original:deep_agent": "ef4524c3da8c720f622a43d91958a16a1aec514468f805581bcbed7ddff58a06"
+  },
+  "live_hash_matches": {
+    "input.encounter:authoring": true,
+    "input.list<encounter>:workflow_v2": true,
+    "material.compute.medication_math:material_plan": true,
+    "material.record.basics:material_plan": true,
+    "material.record.diagnoses:material_plan": true,
+    "material.record.medications:material_plan": true,
+    "template.check_one_record:v1:general_record_check": true,
+    "tool.patient_record_read_original:deep_agent": true
+  },
+  "isolated_test_mode": true,
+  "synthetic_non_auth_secret": true,
+  "env_file_loader_raises": true,
+  "automatic_secret_reader_raises": true
+}

@@ -1,0 +1,92 @@
+from pathlib import Path
+import ast, hashlib, json, shutil, tempfile
+
+ROOT=Path('/Users/ryan/Documents/dev/vscodeprjs/yxdp2')
+BASE=ROOT/'tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence'
+FIRST=BASE/'first-round-model-section-typo'
+SOURCE=BASE/'round2'
+ARCHIVE=BASE/'second-round-medications-partial'
+OUT=BASE/'round3'
+TMP=Path(tempfile.mkdtemp(prefix='record-reproof-20261103-round3.',dir='/tmp'))
+assert not ARCHIVE.exists() and not OUT.exists()
+sha=lambda p:hashlib.sha256(p.read_bytes()).hexdigest()
+first_files=sorted(p for p in FIRST.rglob('*') if p.is_file())
+first_before={str(p.relative_to(FIRST)):dict(bytes=p.stat().st_size,sha256=sha(p)) for p in first_files}
+assert len(first_files)==80 and all(not p.is_symlink() for p in first_files)
+reports=[BASE.with_suffix('.md'),BASE.with_suffix('.registration-draft.json')]
+children=sorted(SOURCE.iterdir())
+assert len(children)==84 and all(p.is_file() and not p.is_symlink() for p in children)
+sources=reports+children
+assert len(sources)==86 and len({p.name for p in sources})==86
+before=[dict(source=str(p.relative_to(ROOT)),destination=str((ARCHIVE/p.name).relative_to(ROOT)),bytes=p.stat().st_size,sha256_before=sha(p)) for p in sources]
+(TMP/'archive-before.json').write_text(json.dumps(before,ensure_ascii=False,indent=2)+'\n')
+ARCHIVE.mkdir()
+for p in sources:shutil.move(str(p),str(ARCHIVE/p.name))
+for e in before:
+    p=ROOT/e['destination']
+    e.update(sha256_after=sha(p),source_absent=not (ROOT/e['source']).exists())
+    e['matched']=e['sha256_before']==e['sha256_after'] and p.stat().st_size==e['bytes']
+assert all(e['matched'] and e['source_absent'] for e in before)
+SOURCE.rmdir()
+assert first_before=={str(p.relative_to(FIRST)):dict(bytes=p.stat().st_size,sha256=sha(p)) for p in first_files}
+OUT.mkdir()
+preservation=dict(operation='move',archive=str(ARCHIVE),files=len(before),matched=sum(e['matched'] for e in before),mismatches=0,source_files_absent_at_move=True,files_manifest=before)
+(OUT/'second-round-preservation.json').write_text(json.dumps(preservation,ensure_ascii=False,indent=2)+'\n')
+(OUT/'first-round-untouched.json').write_text(json.dumps(dict(archive=str(FIRST),files=80,sha256_unchanged=80,files_manifest=first_before),ensure_ascii=False,indent=2)+'\n')
+used=('reproof','execute','preflight','assets','suite','negatives','checks','batch_checks','check_1244','check_skill_rule_basis','author_checks','contract_checks','observations','diagnose_isolation','summarize','finalize_evidence','delivery','verify_delivery','first_round_summary','monitor')
+for name in used:(TMP/(name+'.py')).write_bytes((ARCHIVE/(name+'.py.txt')).read_bytes())
+edit=lambda name,f:(TMP/(name+'.py')).write_text(f((TMP/(name+'.py')).read_text()))
+edit('reproof',lambda s:s.replace(str(BASE/'round2'),str(OUT)))
+edit('execute',lambda s:s.replace("'audit_round2')","'audit_round2','round3_observations','second_round_summary','audit_round3')"))
+(TMP/'round3_observations.py').write_text((ARCHIVE/'round2_observations.py.txt').read_text().replace('round=2','round=3').replace('third_round_started=False','fourth_round_started=False').replace('round2-section-observation.json','round3-section-observation.json'))
+
+def delivery(s):
+    s=s.replace('2026-11-03 第二轮','2026-11-03 第三轮')
+    s=s.replace('执行脚本在 /tmp/record-reproof-20261103-round2.m33kf7tf/','执行脚本在 '+str(TMP)+'/')
+    s=s.replace('record-real-acceptance-2026-11-03.evidence/round2/','record-real-acceptance-2026-11-03.evidence/round3/')
+    s=s.replace("r.OUT/'round2-section-observation.json'","r.OUT/'round3-section-observation.json'")
+    start=s.index("    first=load('first-round-section-typo-summary.json')")
+    end=s.index("    lines+=['','## 指纹与窗口'",start)
+    section='''    first=load('first-round-section-typo-summary.json')
+    second=load('second-round-medications-summary.json')
+    preservation=load('second-round-preservation.json')
+    first_dir=r.OUT.parent/'first-round-model-section-typo'
+    second_dir=r.OUT.parent/'second-round-medications-partial'
+    first_verdict=json.loads((first_dir/'delivery-verification.json').read_text())['verdicts']
+    second_verdict=json.loads((second_dir/'delivery-verification.json').read_text())['verdicts']
+    first_snap=json.loads((first_dir/'snapshot-before.json').read_text())
+    second_snap=json.loads((second_dir/'snapshot-before.json').read_text())
+    compared={key:dict(implementation_hash=snap['bindings'][key]['implementation_hash'],first_round_hash=first_snap['bindings'][key]['implementation_hash'],second_round_hash=second_snap['bindings'][key]['implementation_hash'],same_as_first=snap['bindings'][key]['implementation_hash']==first_snap['bindings'][key]['implementation_hash'],same_as_second=snap['bindings'][key]['implementation_hash']==second_snap['bindings'][key]['implementation_hash']) for key in r.BINDINGS}
+    r.dump('three-round-hash-comparison.json',compared)
+    matrix={key:dict(first=first_verdict[key],second=second_verdict[key],third=bool(value)) for key,value in zip(r.BINDINGS,passed)}
+    r.dump('three-round-verdict-comparison.json',dict(verdicts=matrix,counts=dict(first=sum(first_verdict.values()),second=sum(second_verdict.values()),third=sum(passed)),definition='per-round binding verdict including every unchanged common gate; historical exclusions do not rewrite prior verdicts'))
+    lines+=['','## 前两轮排除与逐字节存档','',
+      '第一轮：审核人已核实 run 8a526875 第 9 轮 search_skill_kb 返回“4.3 应激性胃黏膜病变”；模型编造不存在的 section_path ["4 …","4.5 应激性黏膜病变"]，工具正确拒绝 section_not_found；下一轮用 source_chunk_id 读到并 completed。审核人判断为模型偶发笔误，不是平台回归。原 isolation 失败仍计入该轮逐项结论；本轮不放宽该门槛。','',
+      '| 第一轮事件序号 | 事件类型 | 工具 | 白名单导航摘要 |','|---|---|---|---|']
+    for e in first['events_30_31']:
+        lines.append(f"| {e['seq']} | {e['event_type']} | {e.get('tool')} | section_path={json.dumps(e.get('section_path'),ensure_ascii=False)}；拒绝码={e.get('rejection_code')}；source_chunk_id 前缀={e.get('source_chunk_id_prefix')} |")
+    lines+=['','第一轮恢复事件：'+json.dumps(first['recovery_events'],ensure_ascii=False)+'；最终 '+first['final_completion']+'。',
+      '','第二轮：审核人已核实 7680e7fc（8 药）、14bb758a（29 药）均 analysis_completion=partial，来自 material_coverage 中 record.medications 的 projection_partial / undetermined_medications=1（模型将一药判为不确定）以及 procedures 缺口。说明书 lookup_unknown 与 11-02 的 47682657/b6d2e3df 完全相同、属于 advisory_only，不是回归；11-02 同版本亦一次 completed、一次 partial。审核人判断为模型判定波动。下列白名单来自本轮只读核对；因果与回归分类归属审核人意见，未将 partial 视作 completed。',
+      '','第二轮 material_coverage 白名单摘要：','', '```json',json.dumps(second['round2_runs'],ensure_ascii=False,indent=2),'```',
+      '', '11-02 对照白名单：','', '```json',json.dumps(second['baseline_runs'],ensure_ascii=False,indent=2),'```',
+      '',f"第二轮报告、草稿及 round2 全部证据执行 move，{preservation['matched']}/{preservation['files']} 文件前后 SHA-256 一致，mismatches=0；存档 second-round-medications-partial/，逐文件清单见 round3/second-round-preservation.json。第一轮 80 个存档文件未动，前后 SHA-256 均一致。",'',
+      '## 三轮逐项达标对照表','', '| 能力 key | 第一轮 | 第二轮 | 第三轮 |','|---|---|---|---|']
+    for key,row in matrix.items():lines.append(f"| `{key}` | {str(row['first']).lower()} | {str(row['second']).lower()} | {str(row['third']).lower()} |")
+    lines+=['','逐项 true/false 包含每轮共同门槛；第一轮共同 isolation 失败，故原结论为 0/8，场景条件本身 8/8 不替代原结论。排除原因不会追改历史结论。',
+      '', '8 个 implementation_hash 与前两轮比较：'+json.dumps({k:dict(first=v['same_as_first'],second=v['same_as_second']) for k,v in compared.items()},ensure_ascii=False)+'。']
+    if not all(passed):lines+=['','第三轮仍有未达标项，按用户要求停止，不再重跑第四轮。']
+    if load('round3-section-observation.json')['section_not_found_count']:lines+=['','第三轮出现 section_not_found；原隔离门槛照常计算，未豁免。']
+'''
+    return s[:start]+section+s[end:]
+edit('delivery',delivery)
+edit('verify_delivery',lambda s:s.replace('/tmp/prepare_record_reproof_20261103_round2.py','/tmp/prepare_record_reproof_20261103_round3.py').replace("execution/'round2_observations.py'","execution/'round3_observations.py'").replace("execution/'monitor.py')","execution/'monitor.py',execution/'second_round_summary.py',execution/'audit_round3.py')"))
+def thresholds(s):
+    tree=ast.parse(s)
+    return {name:ast.dump(next(n.value for n in ast.walk(tree) if isinstance(n,ast.Assign) and any(isinstance(t,ast.Name) and t.id==name for t in n.targets)),include_attributes=False) for name in ('common','passed','binding_specific_checks')}
+assert thresholds((TMP/'delivery.py').read_text())==thresholds((ARCHIVE/'delivery.py.txt').read_text())==thresholds((FIRST/'delivery.py.txt').read_text())
+for p in TMP.glob('*.py'):ast.parse(p.read_text())
+unchanged=[name for name in used if (TMP/(name+'.py')).read_bytes()==(ARCHIVE/(name+'.py.txt')).read_bytes()]
+proof=dict(second_round_source=str(ARCHIVE),execution_dir=str(TMP),unchanged_scripts=unchanged,changed_scripts=['reproof: evidence path only','execute: reporting-stage allowlist only','delivery: round3 paths, exclusions, comparison and stop wording only','verify_delivery: script-copy paths only'],common_gates_8_thresholds_and_binding_specific_expressions_ast_identical_to_both_prior_rounds=True,no_threshold_relaxation=True,same_dataset_same_fixed_asset_mapping=True)
+(OUT/'round3-execution-equivalence.json').write_text(json.dumps(proof,ensure_ascii=False,indent=2)+'\n')
+(TMP/'setup-location.json').write_text(json.dumps(dict(execution_dir=str(TMP),evidence_dir=str(OUT),archive=str(ARCHIVE)))+'\n')
+print(json.dumps(dict(execution_dir=str(TMP),evidence_dir=str(OUT),archived_files=len(before),sha256_matched=sum(e['matched'] for e in before),mismatches=0,first_round_untouched_files=80),ensure_ascii=False))

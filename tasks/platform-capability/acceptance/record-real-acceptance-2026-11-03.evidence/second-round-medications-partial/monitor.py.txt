@@ -1,0 +1,28 @@
+"""Read-only progress and exact error counts; no run inputs or output text."""
+import json, collections
+import reproof as r
+items=json.loads((r.OUT/'inventory.json').read_text())
+summaries=[]
+with r.db() as c:
+    for item in items:
+        if not item.get('run_id'):continue
+        row=c.execute('SELECT status,output_object_json,agent_trace_json FROM general_runs WHERE run_id=%s',(item['run_id'],)).fetchone()
+        steps=r.obj(row['agent_trace_json']).get('steps',[])
+        errors=[]
+        for step in steps:
+            if not (isinstance(step.get('step'),int) and step.get('tool')=='read_skill_kb_section'):continue
+            try:payload=json.loads(step.get('result_preview') or '{}')
+            except (ValueError,TypeError):continue
+            if isinstance(payload,dict) and payload.get('error')=='section_not_found':
+                errors.append(dict(run_prefix=item['run_id'][:8],step=step['step'],tool=step['tool'],error_code='section_not_found'))
+        output=r.obj(row['output_object_json'])
+        summaries.append(dict(run_prefix=item['run_id'][:8],name=item['name'],status=row['status'],
+            completion=output.get('analysis_completion'),section_not_found=len(errors),
+            gap_codes=dict(collections.Counter(g.get('code') for g in output.get('gaps',[]))),
+            ledger_status=output.get('ledger_status'),ledger_entries=len(output.get('ledger',[])),
+            compute_statuses=dict(collections.Counter(g.get('status') for g in output.get('deterministic_checks',[])))))
+    inv_ids=[i['run_id'] for i in items if i.get('run_id')]
+    model=c.execute("""SELECT count(*) calls,
+      count(*) FILTER(WHERE lower(model_name) LIKE '%%minimax%%' OR lower(coalesce(api_base_raw,'')) LIKE '%%minimax%%') forbidden
+      FROM llm_call_audit WHERE run_id=any(%s)""",(inv_ids,)).fetchone()
+print(json.dumps(dict(runs=summaries,model=model),ensure_ascii=False))

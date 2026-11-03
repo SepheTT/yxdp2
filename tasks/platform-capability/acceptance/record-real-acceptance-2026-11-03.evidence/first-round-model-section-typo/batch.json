@@ -1,0 +1,45 @@
+{
+  "run_id": "3ae2e8ff-dd84-4249-9710-653dab6a0e3a",
+  "status": "success",
+  "configured_concurrency": 3,
+  "expected_items": 3,
+  "actual_items": 3,
+  "counts": {
+    "success": 2,
+    "failed": 1
+  },
+  "batch_status": "completed_with_failures",
+  "ordered_items_matching": 3,
+  "items": [
+    {
+      "item_index": 0,
+      "status": "success",
+      "child_run_id": "d30dd7ca-b92a-476c-b15f-0f6a6a75c682",
+      "error_code": null,
+      "started_at": "2026-11-03T15:31:54.418143+00:00",
+      "ended_at": "2026-11-03T15:33:13.285366+00:00",
+      "version_prefix": "975afb2d",
+      "input_matches": true
+    },
+    {
+      "item_index": 1,
+      "status": "failed",
+      "child_run_id": null,
+      "error_code": "workflow_batch_record_unavailable",
+      "started_at": null,
+      "ended_at": null,
+      "version_prefix": "00000000",
+      "input_matches": true
+    },
+    {
+      "item_index": 2,
+      "status": "success",
+      "child_run_id": "0a84a851-02e0-4ca1-8a67-3b609f0fab20",
+      "error_code": null,
+      "started_at": "2026-11-03T15:31:54.420032+00:00",
+      "ended_at": "2026-11-03T15:33:02.409818+00:00",
+      "version_prefix": "4459ee6d",
+      "input_matches": true
+    }
+  ]
+}

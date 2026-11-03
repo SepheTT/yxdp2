@@ -1,0 +1,42 @@
+{
+  "errors": [
+    {
+      "run_id": "b600da7b-bbb1-4e25-8404-462ccec63c26",
+      "step_type": "record_finding",
+      "error_code": "finding_not_searched"
+    },
+    {
+      "run_id": "45478a0f-4aa1-42cd-9c6e-a9f51ecf70b9",
+      "step_type": "record_finding",
+      "error_code": "finding_source_quote_required"
+    },
+    {
+      "run_id": "1d5222f6-5a5c-4827-ae65-d48d23b7267a",
+      "step_type": "record_finding",
+      "error_code": "finding_quote_not_literal"
+    }
+  ],
+  "partial_reports": [
+    {
+      "run_id": "14bb758a-830a-4dbd-9047-e9a8cfb4d399",
+      "completion": "partial",
+      "gaps": {
+        "record_evidence_missing": 2,
+        "coverage_incomplete": 2,
+        "basis_not_found": 16
+      },
+      "retrieval_deadline_exceeded_mentions": 0
+    },
+    {
+      "run_id": "7680e7fc-8ab6-4239-aa38-794f73357328",
+      "completion": "partial",
+      "gaps": {
+        "record_evidence_missing": 3,
+        "basis_not_found": 8,
+        "coverage_incomplete": 2
+      },
+      "retrieval_deadline_exceeded_mentions": 0
+    }
+  ],
+  "no_cold_cache_causal_claim": true
+}

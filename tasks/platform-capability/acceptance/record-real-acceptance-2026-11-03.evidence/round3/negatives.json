@@ -1,0 +1,94 @@
+[
+  {
+    "case": "缺就诊",
+    "http": 422,
+    "run_count_delta": 0,
+    "error_code": "PATIENT_RECORD_ENCOUNTER_REQUIRED"
+  },
+  {
+    "case": "就诊版本错配",
+    "http": 404,
+    "run_count_delta": 0,
+    "error_code": "PATIENT_RECORD_SCOPE_INVALID"
+  },
+  {
+    "case": "不存在就诊",
+    "http": 404,
+    "run_count_delta": 0,
+    "error_code": "PATIENT_RECORD_ENCOUNTER_NOT_FOUND"
+  },
+  {
+    "case": "ID带空白",
+    "http": 422,
+    "run_count_delta": 0,
+    "error_code": "PATIENT_RECORD_ENCOUNTER_IDS_REQUIRED"
+  },
+  {
+    "case": "非就诊字段夹带就诊",
+    "http": 422,
+    "run_count_delta": 0,
+    "error_code": "PATIENT_RECORD_ENCOUNTER_NOT_DECLARED"
+  },
+  {
+    "case": "钉住未发布版本",
+    "http": 422,
+    "run_count_delta": 0,
+    "error_code": "skill has no published version"
+  },
+  {
+    "case": "成员未安装技能",
+    "http": 422,
+    "run_count_delta": 0,
+    "error_code": "skill not installed"
+  },
+  {
+    "case": "成员读自己病历",
+    "http": 200,
+    "run_count_delta": 0,
+    "error_code": null
+  },
+  {
+    "case": "成员读他人病历",
+    "http": 404,
+    "run_count_delta": 0,
+    "error_code": "PATIENT_RECORD_VERSION_NOT_FOUND"
+  },
+  {
+    "case": "批量重复就诊",
+    "http": 422,
+    "run_count_delta": 0,
+    "error_code": null,
+    "validation_types": [
+      "value_error"
+    ]
+  },
+  {
+    "case": "批量子技能未发布",
+    "http": 409,
+    "run_count_delta": 0,
+    "error_code": "BATCH_PUBLISHED_CHILD_REQUIRED"
+  },
+  {
+    "case": "被取代旧子版本readiness",
+    "http": 200,
+    "run_count_delta": 0,
+    "error_code": null,
+    "ready": false
+  },
+  {
+    "case": "批量301项超限",
+    "http": 422,
+    "run_count_delta": 0,
+    "error_code": null,
+    "validation_types": [
+      "too_long"
+    ]
+  },
+  {
+    "case": "原101项边界已放宽",
+    "http": 200,
+    "run_count_delta": 1,
+    "error_code": null,
+    "run_id": "70d4227c-b3d7-4e48-bbf6-e8fcac9b44b7"
+  }
+]

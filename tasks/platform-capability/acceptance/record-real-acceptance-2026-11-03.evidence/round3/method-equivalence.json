@@ -1,0 +1,15 @@
+{
+  "original_8_threshold_expressions_unchanged": true,
+  "independent_check_scripts_byte_identical": {
+    "checks": true,
+    "check_1244": true,
+    "batch_checks": true,
+    "check_skill_rule_basis": true
+  },
+  "author_checker_changed_for_current_locator_identity_and_prose_ids": true,
+  "added_common_gates": [
+    "fixed_assets",
+    "current_contract"
+  ],
+  "no_threshold_relaxation": true
+}

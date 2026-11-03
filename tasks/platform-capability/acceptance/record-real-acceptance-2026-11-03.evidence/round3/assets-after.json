@@ -1,0 +1,281 @@
+[
+  {
+    "skill_id": "26048a75-1d23-44af-902e-6760df2d9f2f",
+    "status": "published",
+    "archived_at": null,
+    "skill_version_id": "68076410-96c1-4f5b-bc7a-930b1a5695d1",
+    "is_published": 0,
+    "runtime_mode": "workflow",
+    "execution_protocol": "code_block_v1"
+  },
+  {
+    "skill_id": "26048a75-1d23-44af-902e-6760df2d9f2f",
+    "status": "published",
+    "archived_at": null,
+    "skill_version_id": "abf7b224-6eb3-4509-bf15-35bf66c863d0",
+    "is_published": 1,
+    "runtime_mode": "workflow",
+    "execution_protocol": "code_block_v1"
+  },
+  {
+    "skill_id": "2b37e769-dfcf-42e3-8e2c-32dddb510e1c",
+    "status": "published",
+    "archived_at": null,
+    "skill_version_id": "fe86e2d3-27b3-4fd2-ba9a-bbdeeaf16516",
+    "is_published": 0,
+    "runtime_mode": "deep_agent",
+    "execution_protocol": "tool_runtime_v1"
+  },
+  {
+    "skill_id": "2b37e769-dfcf-42e3-8e2c-32dddb510e1c",
+    "status": "published",
+    "archived_at": null,
+    "skill_version_id": "f0f88c90-baaa-42c7-84ad-582da74d57c4",
+    "is_published": 0,
+    "runtime_mode": "deep_agent",
+    "execution_protocol": "tool_runtime_v1"
+  },
+  {
+    "skill_id": "2b37e769-dfcf-42e3-8e2c-32dddb510e1c",
+    "status": "published",
+    "archived_at": null,
+    "skill_version_id": "bf5d7eac-a532-4f0f-8fd6-24c0ad575862",
+    "is_published": 0,
+    "runtime_mode": "deep_agent",
+    "execution_protocol": "tool_runtime_v1"
+  },
+  {
+    "skill_id": "2b37e769-dfcf-42e3-8e2c-32dddb510e1c",
+    "status": "published",
+    "archived_at": null,
+    "skill_version_id": "12386343-7409-4987-8f2a-68ae6bec43d2",
+    "is_published": 0,
+    "runtime_mode": "deep_agent",
+    "execution_protocol": "tool_runtime_v1"
+  },
+  {
+    "skill_id": "2b37e769-dfcf-42e3-8e2c-32dddb510e1c",
+    "status": "published",
+    "archived_at": null,
+    "skill_version_id": "3fb15a5f-9f71-476d-99f1-bbf9e3b195c2",
+    "is_published": 0,
+    "runtime_mode": "deep_agent",
+    "execution_protocol": "tool_runtime_v1"
+  },
+  {
+    "skill_id": "2b37e769-dfcf-42e3-8e2c-32dddb510e1c",
+    "status": "published",
+    "archived_at": null,
+    "skill_version_id": "b4407a2e-1636-4a59-b1a9-a47032c681d7",
+    "is_published": 0,
+    "runtime_mode": "deep_agent",
+    "execution_protocol": "tool_runtime_v1"
+  },
+  {
+    "skill_id": "2b37e769-dfcf-42e3-8e2c-32dddb510e1c",
+    "status": "published",
+    "archived_at": null,
+    "skill_version_id": "98ba2c3f-2f8b-4675-affc-cd0fd7359442",
+    "is_published": 0,
+    "runtime_mode": "deep_agent",
+    "execution_protocol": "tool_runtime_v1"
+  },
+  {
+    "skill_id": "2b37e769-dfcf-42e3-8e2c-32dddb510e1c",
+    "status": "published",
+    "archived_at": null,
+    "skill_version_id": "ce28bd00-d308-4a8b-aad4-0b8bc275a260",
+    "is_published": 0,
+    "runtime_mode": "deep_agent",
+    "execution_protocol": "tool_runtime_v1"
+  },
+  {
+    "skill_id": "2b37e769-dfcf-42e3-8e2c-32dddb510e1c",
+    "status": "published",
+    "archived_at": null,
+    "skill_version_id": "48a93a9a-a6d1-49ad-8640-da8209224c5c",
+    "is_published": 0,
+    "runtime_mode": "deep_agent",
+    "execution_protocol": "tool_runtime_v1"
+  },
+  {
+    "skill_id": "2b37e769-dfcf-42e3-8e2c-32dddb510e1c",
+    "status": "published",
+    "archived_at": null,
+    "skill_version_id": "6ebb471c-b99b-49a5-955a-e5a7fe9fd676",
+    "is_published": 0,
+    "runtime_mode": "deep_agent",
+    "execution_protocol": "tool_runtime_v1"
+  },
+  {
+    "skill_id": "2b37e769-dfcf-42e3-8e2c-32dddb510e1c",
+    "status": "published",
+    "archived_at": null,
+    "skill_version_id": "c7c3ca63-d155-48a6-9479-82cc8b25d62c",
+    "is_published": 0,
+    "runtime_mode": "deep_agent",
+    "execution_protocol": "tool_runtime_v1"
+  },
+  {
+    "skill_id": "2b37e769-dfcf-42e3-8e2c-32dddb510e1c",
+    "status": "published",
+    "archived_at": null,
+    "skill_version_id": "a4e6f6e6-8a63-4381-a6fd-b9c9ac808286",
+    "is_published": 0,
+    "runtime_mode": "deep_agent",
+    "execution_protocol": "tool_runtime_v1"
+  },
+  {
+    "skill_id": "2b37e769-dfcf-42e3-8e2c-32dddb510e1c",
+    "status": "published",
+    "archived_at": null,
+    "skill_version_id": "3c59c8e4-ce81-4424-b39e-6fef5d50a9bc",
+    "is_published": 0,
+    "runtime_mode": "deep_agent",
+    "execution_protocol": "tool_runtime_v1"
+  },
+  {
+    "skill_id": "2b37e769-dfcf-42e3-8e2c-32dddb510e1c",
+    "status": "published",
+    "archived_at": null,
+    "skill_version_id": "43a8eb7b-68d1-46a7-b6cf-1986d2c5829e",
+    "is_published": 1,
+    "runtime_mode": "deep_agent",
+    "execution_protocol": "tool_runtime_v1"
+  },
+  {
+    "skill_id": "2b37e769-dfcf-42e3-8e2c-32dddb510e1c",
+    "status": "published",
+    "archived_at": null,
+    "skill_version_id": "25ff0939-9433-4744-8878-0383f27bb687",
+    "is_published": 0,
+    "runtime_mode": "deep_agent",
+    "execution_protocol": "tool_runtime_v1"
+  },
+  {
+    "skill_id": "2b37e769-dfcf-42e3-8e2c-32dddb510e1c",
+    "status": "published",
+    "archived_at": null,
+    "skill_version_id": "2c770db4-8b04-4526-8b4c-23f85153297e",
+    "is_published": 0,
+    "runtime_mode": "deep_agent",
+    "execution_protocol": "tool_runtime_v1"
+  },
+  {
+    "skill_id": "e6464651-3081-4614-b897-7a834fab11c6",
+    "status": "published",
+    "archived_at": null,
+    "skill_version_id": "c250ed95-7a32-4dfd-9729-f0cfdf55f114",
+    "is_published": 0,
+    "runtime_mode": "deep_agent",
+    "execution_protocol": "tool_runtime_v1"
+  },
+  {
+    "skill_id": "e6464651-3081-4614-b897-7a834fab11c6",
+    "status": "published",
+    "archived_at": null,
+    "skill_version_id": "3777d3c1-5811-4214-b166-e6bb3c8a3b3d",
+    "is_published": 0,
+    "runtime_mode": "deep_agent",
+    "execution_protocol": "tool_runtime_v1"
+  },
+  {
+    "skill_id": "e6464651-3081-4614-b897-7a834fab11c6",
+    "status": "published",
+    "archived_at": null,
+    "skill_version_id": "75bc91c5-601f-4617-86fd-3d385445a6b7",
+    "is_published": 0,
+    "runtime_mode": "deep_agent",
+    "execution_protocol": "tool_runtime_v1"
+  },
+  {
+    "skill_id": "e6464651-3081-4614-b897-7a834fab11c6",
+    "status": "published",
+    "archived_at": null,
+    "skill_version_id": "47c5124d-3ef2-466c-8cae-7a72f0c0ae23",
+    "is_published": 0,
+    "runtime_mode": "deep_agent",
+    "execution_protocol": "tool_runtime_v1"
+  },
+  {
+    "skill_id": "e6464651-3081-4614-b897-7a834fab11c6",
+    "status": "published",
+    "archived_at": null,
+    "skill_version_id": "420af259-cfba-4dc2-b527-9578d9d8f1a8",
+    "is_published": 0,
+    "runtime_mode": "deep_agent",
+    "execution_protocol": "tool_runtime_v1"
+  },
+  {
+    "skill_id": "e6464651-3081-4614-b897-7a834fab11c6",
+    "status": "published",
+    "archived_at": null,
+    "skill_version_id": "ae9587b5-6b83-4637-a610-aadbd3a3220a",
+    "is_published": 0,
+    "runtime_mode": "deep_agent",
+    "execution_protocol": "tool_runtime_v1"
+  },
+  {
+    "skill_id": "e6464651-3081-4614-b897-7a834fab11c6",
+    "status": "published",
+    "archived_at": null,
+    "skill_version_id": "c7c24216-bb23-4bc6-a434-7ce5b2f21ba7",
+    "is_published": 0,
+    "runtime_mode": "deep_agent",
+    "execution_protocol": "tool_runtime_v1"
+  },
+  {
+    "skill_id": "e6464651-3081-4614-b897-7a834fab11c6",
+    "status": "published",
+    "archived_at": null,
+    "skill_version_id": "a7ea86c4-f5a4-44f9-8d56-86b63bb0750d",
+    "is_published": 0,
+    "runtime_mode": "deep_agent",
+    "execution_protocol": "tool_runtime_v1"
+  },
+  {
+    "skill_id": "e6464651-3081-4614-b897-7a834fab11c6",
+    "status": "published",
+    "archived_at": null,
+    "skill_version_id": "0a42636a-a571-406e-b6fb-7487f0697986",
+    "is_published": 0,
+    "runtime_mode": "deep_agent",
+    "execution_protocol": "tool_runtime_v1"
+  },
+  {
+    "skill_id": "e6464651-3081-4614-b897-7a834fab11c6",
+    "status": "published",
+    "archived_at": null,
+    "skill_version_id": "7e8a4426-4f77-41cf-90ad-9d5a2ff2d4a8",
+    "is_published": 1,
+    "runtime_mode": "deep_agent",
+    "execution_protocol": "tool_runtime_v1"
+  },
+  {
+    "skill_id": "ff216cd0-b6ab-4f45-9242-1db44bbc22fd",
+    "status": "archived",
+    "archived_at": "2026-10-23T04:19:22.127290+00:00",
+    "skill_version_id": "7a84aea0-2a1d-424c-a8fb-a5bf9e01af62",
+    "is_published": 0,
+    "runtime_mode": "deep_agent",
+    "execution_protocol": "tool_runtime_v1"
+  },
+  {
+    "skill_id": "ff216cd0-b6ab-4f45-9242-1db44bbc22fd",
+    "status": "archived",
+    "archived_at": "2026-10-23T04:19:22.127290+00:00",
+    "skill_version_id": "768b7db1-3e38-4126-a467-a52fe8c282a9",
+    "is_published": 0,
+    "runtime_mode": "deep_agent",
+    "execution_protocol": "tool_runtime_v1"
+  },
+  {
+    "skill_id": "ff216cd0-b6ab-4f45-9242-1db44bbc22fd",
+    "status": "archived",
+    "archived_at": "2026-10-23T04:19:22.127290+00:00",
+    "skill_version_id": "d204445a-3adb-4a7e-8dcc-882a826b30fb",
+    "is_published": 1,
+    "runtime_mode": "deep_agent",
+    "execution_protocol": "tool_runtime_v1"
+  }
+]

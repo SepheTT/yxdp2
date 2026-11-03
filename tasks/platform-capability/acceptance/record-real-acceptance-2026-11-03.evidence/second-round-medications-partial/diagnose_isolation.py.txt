@@ -1,0 +1,25 @@
+"""Explain the exact original isolation-gate failure; never persist tool prose or IDs."""
+import json,hashlib,re
+import reproof as r
+inv=json.loads((r.OUT/'inventory.json').read_text())
+rows=[]
+with r.db() as c:
+    for item in inv:
+        if not item.get('run_id'):continue
+        run=c.execute('SELECT agent_trace_json,output_object_json FROM general_runs WHERE run_id=%s',(item['run_id'],)).fetchone()
+        steps=r.obj(run['agent_trace_json']).get('steps',[])
+        for s in steps:
+            preview=s.get('result_preview','')
+            if not (isinstance(s.get('step'),int) and s.get('tool')=='read_skill_kb_section' and isinstance(preview,str) and '"results":' not in preview):continue
+            try:p=json.loads(preview)
+            except ValueError:p={}
+            args=s.get('args') or {}
+            returned=[t for t in steps if t.get('step')=='material_tool_return' and t.get('tool')=='read_skill_kb_section']
+            payloads=[t.get('payload_hash') for t in returned]
+            # Only keys and scalar navigation metadata, never document names, source ids or text.
+            row=dict(run_id=item['run_id'],step=s['step'],error_code=p.get('error') if re.fullmatch('[A-Za-z0-9_]+',str(p.get('error'))) else None,ok=p.get('ok'),json_complete=bool(p),preview_chars=len(preview),preview_keys=sorted(p),argument_keys=sorted(args),page_no=args.get('page_no') if isinstance(args.get('page_no'),int) else None,section_depth=len(args['section_path']) if isinstance(args.get('section_path'),list) else None,has_anchor=bool(args.get('source_chunk_id')),has_continuation=bool(args.get('continuation')),final_completion=r.obj(run['output_object_json']).get('analysis_completion'))
+            rows.append(row)
+result=dict(original_gate='section_calls == section_returns == actual_send_unchanged == ungrouped_results_previews',section_calls=12,section_returns=12,actual_send_unchanged=12,ungrouped_results_previews=11,grouped_previews=0,exceptions=rows,classification='original_acceptance_gate_not_met; explicit tool refusal observed; no platform regression or source mixing proven',no_rerun_or_threshold_relaxation=True,owner='backend/app/services/tool_runtime/read_skill_kb_section_tool.py:253,269; original check_1244.py and delivery.py common.isolation')
+assert len(rows)==1 and rows[0]['error_code']=='section_not_found'
+r.dump('isolation-gate-diagnosis.json',result)
+print(json.dumps(result,ensure_ascii=False))

@@ -1,0 +1,176 @@
+{
+  "required": 4,
+  "passed": 4,
+  "states": {
+    "done": 3,
+    "manual_required": 1
+  },
+  "runs": [
+    {
+      "run_id": "628a3a97-a21b-4a85-8b03-f3e5e217c8b1",
+      "required": true,
+      "present": true,
+      "state": "done",
+      "refs": 10,
+      "source_links": 16,
+      "reason_types": [],
+      "original_issue_floor": {
+        "已核对依据": 1,
+        "需人工": 1
+      },
+      "unverified_count": 0,
+      "reason_count": 0,
+      "note_count": 1,
+      "checks": {
+        "present": true,
+        "schema": true,
+        "shape_bound": true,
+        "frozen_shape_bound": true,
+        "shape_digest": true,
+        "same_run_refs": true,
+        "referenced_aliases_present": true,
+        "locator_fields_preserved": true,
+        "literal_quotes": true,
+        "manual_visible": true,
+        "organized": true
+      },
+      "passed": true,
+      "record_ref_aliases": 8,
+      "basis_ref_aliases": 2
+    },
+    {
+      "run_id": "8a526875-9584-4e5a-859a-905673b36b0d",
+      "required": true,
+      "present": true,
+      "state": "done",
+      "refs": 11,
+      "source_links": 11,
+      "reason_types": [],
+      "original_issue_floor": {
+        "已核对依据": 2
+      },
+      "unverified_count": 0,
+      "reason_count": 0,
+      "note_count": 0,
+      "checks": {
+        "present": true,
+        "schema": true,
+        "shape_bound": true,
+        "frozen_shape_bound": true,
+        "shape_digest": true,
+        "same_run_refs": true,
+        "referenced_aliases_present": true,
+        "locator_fields_preserved": true,
+        "literal_quotes": true,
+        "manual_visible": true,
+        "organized": true
+      },
+      "passed": true,
+      "record_ref_aliases": 9,
+      "basis_ref_aliases": 2
+    },
+    {
+      "run_id": "0a4f5bb1-02b1-40ce-a2e5-87188b4903a9",
+      "required": false,
+      "present": false
+    },
+    {
+      "run_id": "c78444c3-f676-4d07-ac0f-f67d738127df",
+      "required": false,
+      "present": false
+    },
+    {
+      "run_id": "8efae97b-1a53-4828-af9a-49a566862955",
+      "required": false,
+      "present": false
+    },
+    {
+      "run_id": "3ae2e8ff-dd84-4249-9710-653dab6a0e3a",
+      "required": false,
+      "present": false
+    },
+    {
+      "run_id": "d30dd7ca-b92a-476c-b15f-0f6a6a75c682",
+      "required": true,
+      "present": true,
+      "state": "manual_required",
+      "refs": 10,
+      "source_links": 16,
+      "reason_types": [
+        "author_choice_manual"
+      ],
+      "original_issue_floor": {
+        "已核对依据": 1,
+        "需人工": 1
+      },
+      "unverified_count": 0,
+      "reason_count": 1,
+      "note_count": 1,
+      "checks": {
+        "present": true,
+        "schema": true,
+        "shape_bound": true,
+        "frozen_shape_bound": true,
+        "shape_digest": true,
+        "same_run_refs": true,
+        "referenced_aliases_present": true,
+        "locator_fields_preserved": true,
+        "literal_quotes": true,
+        "manual_visible": true,
+        "organized": true
+      },
+      "passed": true,
+      "record_ref_aliases": 8,
+      "basis_ref_aliases": 2
+    },
+    {
+      "run_id": "0a84a851-02e0-4ca1-8a67-3b609f0fab20",
+      "required": true,
+      "present": true,
+      "state": "done",
+      "refs": 8,
+      "source_links": 8,
+      "reason_types": [],
+      "original_issue_floor": {},
+      "unverified_count": 0,
+      "reason_count": 0,
+      "note_count": 5,
+      "checks": {
+        "present": true,
+        "schema": true,
+        "shape_bound": true,
+        "frozen_shape_bound": true,
+        "shape_digest": true,
+        "same_run_refs": true,
+        "referenced_aliases_present": true,
+        "locator_fields_preserved": true,
+        "literal_quotes": true,
+        "manual_visible": true,
+        "organized": true
+      },
+      "passed": true,
+      "record_ref_aliases": 8,
+      "basis_ref_aliases": 0
+    },
+    {
+      "run_id": "fc9eb53a-0150-4b1b-9a47-ced342748192",
+      "required": false,
+      "present": false
+    },
+    {
+      "run_id": "0469d9f4-af74-4e72-96a6-933b67394c68",
+      "required": false,
+      "present": false
+    },
+    {
+      "run_id": "f52c5475-6d75-4c4a-aaef-81179ad8b1e6",
+      "required": false,
+      "present": false
+    },
+    {
+      "run_id": "3387030e-8ca7-4d33-889a-2614ca92a957",
+      "required": false,
+      "present": false
+    }
+  ]
+}

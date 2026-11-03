@@ -1,0 +1,31 @@
+{
+  "second_round_source": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.evidence/second-round-medications-partial",
+  "execution_dir": "/tmp/record-reproof-20261103-round3.m2gg6169",
+  "unchanged_scripts": [
+    "preflight",
+    "assets",
+    "suite",
+    "negatives",
+    "checks",
+    "batch_checks",
+    "check_1244",
+    "check_skill_rule_basis",
+    "author_checks",
+    "contract_checks",
+    "observations",
+    "diagnose_isolation",
+    "summarize",
+    "finalize_evidence",
+    "first_round_summary",
+    "monitor"
+  ],
+  "changed_scripts": [
+    "reproof: evidence path only",
+    "execute: reporting-stage allowlist only",
+    "delivery: round3 paths, exclusions, comparison and stop wording only",
+    "verify_delivery: script-copy paths only"
+  ],
+  "common_gates_8_thresholds_and_binding_specific_expressions_ast_identical_to_both_prior_rounds": true,
+  "no_threshold_relaxation": true,
+  "same_dataset_same_fixed_asset_mapping": true
+}

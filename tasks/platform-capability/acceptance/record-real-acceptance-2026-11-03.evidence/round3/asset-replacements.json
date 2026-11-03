@@ -1,0 +1,63 @@
+{
+  "version_map": {
+    "ae9587b5-6b83-4637-a610-aadbd3a3220a": "7e8a4426-4f77-41cf-90ad-9d5a2ff2d4a8",
+    "68076410-96c1-4f5b-bc7a-930b1a5695d1": "abf7b224-6eb3-4509-bf15-35bf66c863d0"
+  },
+  "assets": [
+    {
+      "skill_id": "26048a75-1d23-44af-902e-6760df2d9f2f",
+      "old_version": "68076410-96c1-4f5b-bc7a-930b1a5695d1",
+      "used_version": "abf7b224-6eb3-4509-bf15-35bf66c863d0",
+      "old_published": false,
+      "used_published": true,
+      "skill_status": "published",
+      "runtime_mode": "workflow",
+      "execution_protocol": "code_block_v1",
+      "replaced": true
+    },
+    {
+      "skill_id": "2b37e769-dfcf-42e3-8e2c-32dddb510e1c",
+      "old_version": "43a8eb7b-68d1-46a7-b6cf-1986d2c5829e",
+      "used_version": "43a8eb7b-68d1-46a7-b6cf-1986d2c5829e",
+      "old_published": true,
+      "used_published": true,
+      "skill_status": "published",
+      "runtime_mode": "deep_agent",
+      "execution_protocol": "tool_runtime_v1",
+      "replaced": false
+    },
+    {
+      "skill_id": "2b37e769-dfcf-42e3-8e2c-32dddb510e1c",
+      "old_version": "fe86e2d3-27b3-4fd2-ba9a-bbdeeaf16516",
+      "used_version": "fe86e2d3-27b3-4fd2-ba9a-bbdeeaf16516",
+      "old_published": false,
+      "used_published": false,
+      "skill_status": "published",
+      "runtime_mode": "deep_agent",
+      "execution_protocol": "tool_runtime_v1",
+      "replaced": false
+    },
+    {
+      "skill_id": "e6464651-3081-4614-b897-7a834fab11c6",
+      "old_version": "ae9587b5-6b83-4637-a610-aadbd3a3220a",
+      "used_version": "7e8a4426-4f77-41cf-90ad-9d5a2ff2d4a8",
+      "old_published": false,
+      "used_published": true,
+      "skill_status": "published",
+      "runtime_mode": "deep_agent",
+      "execution_protocol": "tool_runtime_v1",
+      "replaced": true
+    },
+    {
+      "skill_id": "ff216cd0-b6ab-4f45-9242-1db44bbc22fd",
+      "old_version": "d204445a-3adb-4a7e-8dcc-882a826b30fb",
+      "used_version": "d204445a-3adb-4a7e-8dcc-882a826b30fb",
+      "old_published": true,
+      "used_published": true,
+      "skill_status": "archived",
+      "runtime_mode": "deep_agent",
+      "execution_protocol": "tool_runtime_v1",
+      "replaced": false
+    }
+  ]
+}

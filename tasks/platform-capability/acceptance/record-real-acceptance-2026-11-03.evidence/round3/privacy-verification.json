@@ -1,0 +1,16 @@
+{
+  "checked_files": 87,
+  "checked_record_identifiers": 8,
+  "checked_distinct_record_excerpts": 79,
+  "complete_record_identifiers_found": 0,
+  "returned_record_excerpts_found": 0,
+  "result_hash_matches": true,
+  "draft_records": 8,
+  "implementation_hash_matches": 8,
+  "fixed_mapping_unchanged": true,
+  "formal_registration_unchanged": true,
+  "production_tracked_diff_empty": true,
+  "initial_dirty_files_preserved": true,
+  "unrelated_git_status_unchanged": true,
+  "only_whitelist_summaries_and_py_txt": true
+}

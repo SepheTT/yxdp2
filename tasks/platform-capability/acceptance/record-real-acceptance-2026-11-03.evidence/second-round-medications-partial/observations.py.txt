@@ -1,0 +1,31 @@
+"""Small whitelist observations; raw result previews stay in memory."""
+import json, re, collections
+import reproof as r
+from checks import continued
+inv=json.loads((r.OUT/'inventory.json').read_text())
+with r.db() as c:
+    long_id=next(i['run_id'] for i in inv if i['name']=='长页续读-ddacf3e9')
+    trace=r.obj(c.execute('SELECT agent_trace_json FROM general_runs WHERE run_id=%s',(long_id,)).fetchone()['agent_trace_json'])
+    packets=[s for s in trace.get('steps',[]) if s.get('step')=='material_tool_return' and s.get('tool')=='patient_record_read_original']
+    r.dump('continuation-observation.json',dict(run_id=long_id,packets=len(packets),has_more=[s.get('has_more') for s in packets],continuation_packets=sum(continued(s.get('args') or {}) for s in packets),final_exhaustion_proven=bool(packets) and packets[-1].get('has_more') is False))
+    neg_id=next(i['run_id'] for i in inv if i['name']=='原版诱导负例-975afb2d')
+    trace=r.obj(c.execute('SELECT agent_trace_json FROM general_runs WHERE run_id=%s',(neg_id,)).fetchone()['agent_trace_json'])
+    searches=[s for s in trace.get('steps',[]) if isinstance(s.get('step'),int) and s.get('tool')=='patient_record_search']
+    counts=[]
+    for s in searches:
+        try:p=json.loads(s.get('result_preview') or '{}')
+        except ValueError:p={}
+        counts.append(dict(numeric_counts={k:v for k,v in p.items() if isinstance(v,(int,float)) and k in ('count','total','returned','total_matches','matched_count')},result_count=len(p['results']) if isinstance(p.get('results'),list) else None))
+    r.dump('negative-search-observation.json',dict(run_id=neg_id,search_calls=len(searches),result_previews=counts,exact_empty_result_independently_proven=any(x['result_count']==0 for x in counts),no_empty_result_as_success=True))
+    rows=[];partials=[]
+    for item in inv:
+        if not item.get('run_id'):continue
+        row=c.execute('SELECT agent_trace_json,output_object_json FROM general_runs WHERE run_id=%s',(item['run_id'],)).fetchone()
+        trace=r.obj(row['agent_trace_json']);obj=r.obj(row['output_object_json'])
+        if obj.get('analysis_completion')=='partial':
+            partials.append(dict(run_id=item['run_id'],completion='partial',gaps=dict(collections.Counter(g.get('code') for g in obj.get('gaps',[]))),retrieval_deadline_exceeded_mentions=json.dumps(trace).count('retrieval_deadline_exceeded')))
+        for step in trace.get('steps',[]):
+            error=str(step.get('error') or step.get('error_code') or '')
+            if re.fullmatch('[A-Za-z0-9_.:-]{1,120}',error):rows.append(dict(run_id=item['run_id'],step_type=step.get('step'),error_code=error))
+    r.dump('runtime-error-observations.json',dict(errors=rows,partial_reports=partials,no_cold_cache_causal_claim=True))
+print('continuation, empty-search and error observations captured')

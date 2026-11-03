@@ -1,0 +1,9 @@
+[
+  {
+    "task_name": "generate_report",
+    "model_name": "qwen3.8-27b",
+    "model_status": "enabled",
+    "provider_status": "enabled",
+    "forbidden_endpoint": false
+  }
+]

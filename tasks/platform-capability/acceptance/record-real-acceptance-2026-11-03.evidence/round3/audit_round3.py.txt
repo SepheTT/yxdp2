@@ -1,0 +1,48 @@
+"""Byte-level prior archives, three round hashes and original threshold audit."""
+import ast,hashlib,json
+from pathlib import Path
+import reproof as r
+
+execution=Path(__file__).resolve().parent
+base=r.OUT.parent
+first=base/'first-round-model-section-typo'
+second=base/'second-round-medications-partial'
+sha=lambda p:hashlib.sha256(p.read_bytes()).hexdigest()
+preservation=json.loads((r.OUT/'second-round-preservation.json').read_text())
+for row in preservation['files_manifest']:
+    p=r.ROOT/row['destination']
+    assert sha(p)==row['sha256_before']==row['sha256_after']
+    assert p.stat().st_size==row['bytes']
+assert len(list(second.iterdir()))==preservation['files']==86
+first_proof=json.loads((r.OUT/'first-round-untouched.json').read_text())
+assert len(list(first.iterdir()))==first_proof['files']==80
+for name,row in first_proof['files_manifest'].items():
+    p=first/name
+    assert sha(p)==row['sha256'] and p.stat().st_size==row['bytes']
+for archive in (first,second):
+    for row in json.loads((archive/'manifest.json').read_text())['files']:
+        p=archive/Path(row['path']).name
+        assert p.stat().st_size==row['bytes'] and sha(p)==row['sha256']
+def expressions(path):
+    tree=ast.parse(path.read_text())
+    return {name:ast.dump(next(n.value for n in ast.walk(tree) if isinstance(n,ast.Assign) and any(isinstance(t,ast.Name) and t.id==name for t in n.targets)),include_attributes=False) for name in ('common','passed','binding_specific_checks')}
+assert expressions(execution/'delivery.py')==expressions(first/'delivery.py.txt')==expressions(second/'delivery.py.txt')
+names=('suite','negatives','checks','batch_checks','check_1244','check_skill_rule_basis','author_checks','contract_checks','observations','summarize','preflight','finalize_evidence')
+unchanged={name:all((execution/(name+'.py')).read_bytes()==(a/(name+'.py.txt')).read_bytes() for a in (first,second)) for name in names}
+assert all(unchanged.values())
+snap=json.loads((r.OUT/'snapshot-before.json').read_text())
+prior=[json.loads((a/'snapshot-before.json').read_text()) for a in (first,second)]
+same={key:all(snap['bindings'][key]['implementation_hash']==p['bindings'][key]['implementation_hash'] for p in prior) for key in r.BINDINGS}
+assert all(same.values())
+data=json.loads((r.OUT/'dataset.json').read_text())
+assert all(data==json.loads((a/'dataset.json').read_text()) for a in (first,second))
+mapping=(r.OUT/'asset-replacements.json').read_bytes()
+assert all(mapping==(a/'asset-replacements.json').read_bytes() for a in (first,second))
+matrix=json.loads((r.OUT/'three-round-verdict-comparison.json').read_text())
+delivery=json.loads((r.OUT/'delivery-verification.json').read_text())
+assert matrix['counts']['third']==delivery['passed']
+assert {k:v['third'] for k,v in matrix['verdicts'].items()}==delivery['verdicts']
+result=dict(second_archive_files=86,second_archive_sha256_reverified=86,first_archive_files=80,first_archive_sha256_unchanged=80,mismatches=0,common_and_all_8_threshold_expressions_ast_identical_to_both_prior_rounds=True,unchanged_core_scripts=unchanged,implementation_hashes_same_as_both_prior_rounds=sum(same.values()),dataset_and_mapping_byte_identical=True,round3_complete_suite_only_once=True,fourth_round_started=False,third_round_failed_items=sum(not v for v in delivery['verdicts'].values()))
+r.dump('round3-final-audit.json',result)
+for name in ('audit_round3','round3_observations','second_round_summary','first_round_summary','monitor'):(r.OUT/(name+'.py.txt')).write_bytes((execution/(name+'.py')).read_bytes())
+print(json.dumps(result,ensure_ascii=False))
