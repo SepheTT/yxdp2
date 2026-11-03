@@ -246,6 +246,12 @@ def preserved_candidate(conn, form, base, *, user_id, is_admin):
     shape = form_shape(form)
     if shape is not None:
         spec['output_schema'] = {**(spec.get('output_schema') or {}), 'author_shape': shape.model_dump()}
+    # Bind the prepared hash to the same normalized projection submit_candidate stores.
+    # These authoring defaults are validation-only: _revise_preserved_skill copies
+    # runtime declarations from the base version, adding only the confirmed shape.
+    blocking = sessions.validate_skill_candidate(candidate, inherited_bundle=bool(projected.get('bundle_asset_state')))
+    if blocking:
+        raise sessions.AuthoringError('candidate_invalid', '; '.join(blocking))
     return candidate
 
 
