@@ -11,7 +11,7 @@ import urllib.request
 from typing import Any
 
 from app.core.config import get_settings
-from app.llm.embedding import embed_single, embed_texts, embed_texts_with_status
+from app.llm.embedding import embed_single, embed_texts, embed_texts_with_diagnostics, embed_texts_with_status
 
 
 DISTILLED_PROJECTION_KIND = "distilled_skill_v1"
@@ -306,18 +306,19 @@ def _upsert_qdrant_points(
 
         # Batch embed all texts in this window at once
         texts = [str(chunk.get("search_text") or chunk.get("text") or "") for _, chunk in window]
+        vectors, status, diagnostic = embed_texts_with_diagnostics(texts)
+        valid = _vectors_are_valid(vectors, expected=len(window), dimension=_get_embed_dim())
         if any(chunk.get("source_scope") == "patient_record" for _, chunk in window):
-            from app.llm.embedding import embed_texts_with_diagnostics
-            vectors, status, diagnostic = embed_texts_with_diagnostics(texts)
             if status == "placeholder" or diagnostic.get("http_status") in {400, 401, 403, 404}:
                 raise ValueError("PATIENT_RECORD_INDEX_EMBEDDING_NOT_AUTHORIZED")
-            if status != "remote_ok" or not _vectors_are_valid(vectors, expected=len(window), dimension=_get_embed_dim()):
+            if status != "remote_ok" or not valid:
                 raise ValueError("PATIENT_RECORD_INDEX_EMBEDDING_UNAVAILABLE")
-        else:
-            vectors = embed_texts(texts)
-        if len(vectors) != len(window):
-            # Fallback: embed individually if batch result size mismatches
-            vectors = [_embed(t) for t in texts]
+        elif status not in {"remote_ok", "placeholder"} or not valid:
+            # Offline (no API key) keeps its deterministic placeholders; a failed
+            # remote call must never index hash vectors as if they were real.
+            if raise_on_error:
+                raise RuntimeError(f"INDEX_EMBEDDING_UNAVAILABLE: {status}")
+            return written
 
         points = []
         for i, (pid, chunk) in enumerate(window):

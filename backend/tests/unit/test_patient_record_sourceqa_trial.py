@@ -122,7 +122,7 @@ class Indexing(unittest.TestCase):
 
     def test_placeholder_vectors_never_indexed_for_trial(self):
         from app.retrieval import vector_qdrant as vector
-        with patch('app.llm.embedding.embed_texts_with_diagnostics',return_value=([[.1]],'placeholder',{})), \
+        with patch('app.retrieval.vector_qdrant.embed_texts_with_diagnostics',return_value=([[.1]],'placeholder',{})), \
              patch.object(vector,'_qdrant_request') as remote:
             with self.assertRaisesRegex(ValueError,'EMBEDDING_NOT_AUTHORIZED'):
                 vector._upsert_qdrant_points('http://invalid','isolated',[unit()],raise_on_error=True)
