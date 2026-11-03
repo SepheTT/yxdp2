@@ -47,14 +47,16 @@ let artifactDownloadError = false;
 const blob = new Blob(["offline export fixture"]);
 // The batch table reads one row per record from the result view; rows mirror the fixture's records.
 const displays: Record<string, string> = { partial: "发现问题", not_applicable: "未见问题", not_completed: "没查成", not_run: "运行中" };
+// The server puts each row in exactly one bucket; counts are by bucket.
+const buckets: Record<string, string> = { partial: "problem", not_applicable: "clear", not_completed: "not_finished", not_run: "not_finished" };
 function resultView(runId: string) {
   const items = (detail.analysis_result!.batch_check_summary as BatchSummary).items;
   const rows = items.map((item) => ({ item_index: item.item_index, label: item.record_label || "", child_run_id: null,
-    state: item.status === "not_run" ? "running" : "legacy", display: displays[item.status], view: null }));
-  const counts: Record<string, number> = {};
-  for (const row of rows) counts[row.display] = (counts[row.display] || 0) + 1;
+    state: item.status === "not_run" ? "running" : "legacy", display: displays[item.status], bucket: buckets[item.status], summary: "", view: null }));
+  const counts: Record<string, number> = { problem: 0, manual: 0, not_finished: 0, clear: 0 };
+  for (const row of rows) counts[row.bucket] += 1;
   return { schema: "result_view/v1", source: "batch", run_id: runId, total: rows.length, counts, filtered: rows.length,
-    offset: 0, rows, shape: null, unfinished: "运行中" in counts };
+    offset: 0, rows, shape: null, unfinished: rows.some((row) => row.state === "running") };
 }
 const realApi = require("@/lib/api");
 mock("@/lib/api", { ...realApi,
@@ -102,13 +104,14 @@ async function batchCase() {
   const rows = () => [...section.querySelectorAll("tbody tr")];
   await waitFor(() => assert.equal(rows().length, 3));
   assert.equal(view.getByRole("tab", { name: "结果" }).getAttribute("aria-selected"), "true");
-  assert.match(view.container.textContent || "", /已保存 3 \/ 3/);
-  for (const name of ["全部 3", "发现问题 1", "未见问题 1", "没查成 1"]) assert.ok(view.getByRole("button", { name }));
+  assert.match(view.container.textContent || "", /3 份：问题 1、需核对 0、没查完 1、没问题 1/);
+  for (const name of ["全部 3", "问题 1", "没查完 1", "没问题 1"]) assert.ok(view.getByRole("button", { name }));
   assert.doesNotMatch(view.container.textContent || "", /分析结果包含 1 个字段/);
   for (const [i, item] of batchSummary.items.entries()) {
     const sheet = await openRecord(rows()[i]);
-    assert.equal(within(sheet).getByRole("link", { name: "查看子报告" }).getAttribute("href"), item.report_url);
-    assert.match(sheet.textContent || "", new RegExp(`未检查：${item.not_checked_count}`));
+    // An old batch row without a recorded child run is history: one line, and nothing to download.
+    assert.ok(within(sheet).getByText(/这是旧版本的结果，已不再显示/), item.record_label);
+    assert.equal((within(sheet).getByRole("button", { name: "下载原始结果" }) as HTMLButtonElement).disabled, true);
     await closeRecord();
   }
   assert.deepEqual(reads, [{ kind: "batch", runId: detail.run_id }]);
@@ -171,9 +174,9 @@ async function queuedBatchCase() {
   await waitFor(() => assert.ok(view.queryByTestId("batch-check-summary")));
   const section = view.getByTestId("batch-check-summary");
   await waitFor(() => assert.equal(section.querySelectorAll("tbody tr").length, 3));
-  assert.match(view.container.textContent || "", /已保存 0 \/ 3/);
-  assert.ok(view.getByRole("button", { name: "运行中 3" }));
-  assert.match(view.container.textContent || "", /已出的结果先显示/);
+  assert.match(view.container.textContent || "", /3 份：问题 0、需核对 0、没查完 3、没问题 0/);
+  assert.ok(view.getByRole("button", { name: "没查完 3" }));
+  assert.match(view.container.textContent || "", /正在逐份处理/);
   for (const row of [...section.querySelectorAll("tbody tr")]) {
     assert.equal(within(await openRecord(row)).queryAllByRole("link", { name: "查看子报告" }).length, 0);
     await closeRecord();
