@@ -10,34 +10,80 @@ Phase 1 bootstrap implementation is now in place with a runnable backend and UI 
 - APIs: `/api/v1/files`, `/api/v1/reviews`, `/api/v1/skills`, `/api/v1/kb/documents`, `/api/v1/sandbox/runs`, `/api/v1/audits`
 - Frontend: reviewer/admin page scaffolds under `frontend/src/app`
 
-## Quick Start
+## Quick Start（本机实际用法）
 
-### 1) Backend
+本机约定：**基础设施用 Docker Compose，应用进程用宿主机脚本**。不要和「全原生」路径混用同一套数据目录。
+
+端口约定不变：Postgres `5432`、Redis `6379`、Qdrant `6333`、OCR `8090`、Backend `8000`、Agent Runtime `8091`、Frontend `3000`。
+
+### 1) 基础设施（Docker）
+
 ```bash
-cd backend
-python3 -m venv .venv
-source .venv/bin/activate
-pip install .
-uvicorn app.main:app --reload
+# 只起基础设施（推荐日常）
+docker compose up -d postgres redis qdrant
+
+# 健康检查
+docker compose ps
+redis-cli -h 127.0.0.1 -p 6379 ping   # 期望 PONG
 ```
 
-Backend health check:
+数据目录（gitignore）：
+
+| 服务 | 宿主机目录 | 说明 |
+|------|------------|------|
+| Postgres | `infra/postgres` | Docker 与原生都可能指向同一路径，勿混用 |
+| Redis | `infra/redis` | **见下方 Redis 注意** |
+| Qdrant | `infra/qdrant` | 同上 |
+
+只重建空 Redis（会丢掉队列 / 撰写会话等 Redis 状态，Postgres/Qdrant 不动）：
+
 ```bash
-curl http://127.0.0.1:8000/health
+docker compose stop redis
+# 如需保留旧数据：mv infra/redis storage/redis-backup-$(date +%Y%m%d-%H%M%S)
+rm -rf infra/redis && mkdir -p infra/redis
+docker compose up -d --no-deps redis
 ```
 
-### 2) Frontend
+### 2) 应用进程（宿主机，从仓库根 `package.json` 启动）
+
+先确认已有 `.env`、`backend/.env`，以及 `backend/.venv`。日常在**项目根目录**用 npm scripts（内部转调 `scripts/dev/*.sh`）：
+
 ```bash
-cd frontend
-npm install
+# 一键起 OCR / backend / agent-runtime / 全部 worker / frontend
+# （不启动 infra；要求 Docker 的 PG/Redis/Qdrant 已在规范端口就绪）
 npm run dev
+
+# 只起 backend / 只起 frontend
+npm run dev:backend
+npm run dev:frontend
+
+# 状态 / 停应用（数据库继续跑）
+npm run status
+npm run stop
 ```
+
+进程日志与 pid：`storage/dev-processes/`。
+
+前端健康入口示例：`http://127.0.0.1:3000`；backend：`curl http://127.0.0.1:8000/health`。
+
+### Redis 注意（本机踩过的坑）
+
+- Compose 镜像是 **`redis:7-alpine`**；Homebrew 本机常见是 **Redis 8.x**。
+- Docker Redis 与 `scripts/dev/start-local-stack.sh` 起的原生 Redis **共用** `infra/redis`。
+- Redis 8 写出的 RDB/AOF（格式 v15）**不能被 Redis 7 加载**，表现是 `pharmacy_review_redis` 反复 `Can't handle RDB format version 15` 后退出。
+- **本机固定：只用 Docker Redis 7。** 不要在同一 `infra/redis` 上再跑原生 Redis 8；也不要在 Docker Redis 仍占用 6379 时跑 `start-local-stack.sh`（它会按「全原生」路径起 infra）。
+- 若误用原生 Redis 8 写过数据：停掉原生进程 → 备份/清空 `infra/redis` → 再 `docker compose up -d --no-deps redis`。旧备份可放在已被 ignore 的 `storage/redis-backup-*`。
+
+### 可选：全原生路径（另一条线，本机不用）
+
+仓库脚本也支持不经过 Docker、由 `scripts/dev/start-local-stack.sh` 起原生 PG/Redis/Qdrant + 应用。与本机 Docker 路径二选一；切路径前必须清空或换数据目录，尤其是 Redis。
 
 ## Notes
 - This is the first engineering baseline, focused on closing the loop end-to-end.
 - OCR/Doc parsing, vector retrieval, and DSL engine are bootstrap placeholders and can be swapped with production integrations in next iterations.
 - Python runtime target is `>=3.9`.
 - Default LLM mode is mock (`LLM_MOCK_MODE=true`) to keep local development deterministic.
+- 本机日常：`docker compose up -d postgres redis qdrant` + 根目录 `npm run dev`；Redis 固定 Docker 7，勿与原生 8 混用 `infra/redis`。
 
 ## Real LLM Quick Config
 When switching from mock to a real OpenAI-compatible endpoint:
