@@ -232,8 +232,9 @@ def _needs_bundle(generation):
 
 
 def preserved_candidate(conn, form, base, *, user_id, is_admin):
-    """The base version's own projection with only its prose replaced; frontmatter is kept byte for byte."""
-    from app.services.authoring_form_assembler import split_prose
+    """The base version's own projection with only its prose replaced; frontmatter is kept byte for byte.
+    A confirmed result shape is the one output change a kept runtime takes (migrating an old version)."""
+    from app.services.authoring_form_assembler import form_shape, split_prose
     projected = sessions.project_baseline_snapshot(conn, skill_id=base['skill_id'], version_id=base['version_id'],
                                                    user_id=user_id, is_admin=is_admin)
     row = fetch_one(conn, 'SELECT logic_notes FROM skill_versions WHERE skill_id=%s AND skill_version_id=%s',
@@ -242,6 +243,9 @@ def preserved_candidate(conn, form, base, *, user_id, is_admin):
     candidate = deepcopy(projected['snapshot'])
     spec = candidate['skill_spec']
     spec['system_prompt' if spec['runtime_mode'] == 'deep_agent' else 'prompt_template'] = head + (form.body or '')
+    shape = form_shape(form)
+    if shape is not None:
+        spec['output_schema'] = {**(spec.get('output_schema') or {}), 'author_shape': shape.model_dump()}
     return candidate
 
 

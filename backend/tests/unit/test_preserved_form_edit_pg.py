@@ -271,6 +271,28 @@ class PreservedFormEditPGTests(unittest.TestCase):
         self.assertEqual(files['references/通知格式.md'], (PACKAGES / 'with_references' / 'references' / '通知格式.md').read_bytes())
         self.assertEqual(kept(self.row(result)), kept(self.row(original)))
 
+    def test_confirmed_shape_migrates_a_kept_runtime_and_changes_nothing_else(self):
+        from app.services import authoring_assist_service as assist
+        shape = {'version': 1, 'kind': 'row', 'show': 'all', 'sections': [],
+                 'conclusion': {'label': '结论', 'options': ['未见问题', '有问题']},
+                 'fields': [{'key': 'f1', 'type': 'cited_text', 'label': '存在问题', 'multi': False,
+                             'options': [], 'allow_empty': True}]}
+        original = self.import_package('with_references')
+        draft = self.reopen(original)
+        with self.connection() as conn:
+            saved = assist.confirm_form_shape(conn, form_draft_id=draft['form_draft_id'],
+                                              expected_revision=draft['revision'], shape=shape, user_id=self.user)
+            conn.commit()
+        result = self.generate(saved, self.prepare(saved))
+        before, after = self.row(original), self.row(result)
+        schema = json.loads(after['output_schema_json'])
+        self.assertEqual(schema['author_shape']['conclusion']['options'], ['未见问题', '有问题'])
+        self.assertEqual({k: v for k, v in schema.items() if k != 'author_shape'},
+                         {k: v for k, v in json.loads(before['output_schema_json']).items() if k != 'author_shape'})
+        self.assertEqual({k: v for k, v in kept(after).items() if k != 'output_schema_json'},
+                         {k: v for k, v in kept(before).items() if k != 'output_schema_json'})
+        self.assertEqual(split_prose(after['logic_notes']), split_prose(before['logic_notes']))
+
     def test_other_published_runtime_keeps_its_reference_change_protection(self):
         original = self.import_package('with_references')
         with self.connection() as conn:

@@ -1276,7 +1276,8 @@ def _deep_agent_package_uploads(draft, *, declarations=None):
     preserved = (draft.get('form_source') or {}).get('preserved_runtime')
     if preserved:
         from app.services.decision_rules_lifecycle import with_rule_declaration
-        declarations = with_rule_declaration(declarations or {}, spec.get('output_schema'), spec.get('input_schema'))
+        declarations = _with_author_shape(with_rule_declaration(declarations or {}, spec.get('output_schema'),
+                                                                spec.get('input_schema')), spec.get('output_schema'))
         skill_md = str(spec.get('system_prompt' if spec.get('runtime_mode') == 'deep_agent' else 'prompt_template') or '')
     elif draft.get('form_source'):
         from app.services.authoring_form_assembler import serialize_form_skill_md
@@ -1421,6 +1422,16 @@ def _revise_deep_agent_skill(
         raise
 
 
+def _with_author_shape(declarations: dict[str, Any], output_schema: dict[str, Any] | None) -> dict[str, Any]:
+    """A kept runtime migrated to a confirmed result shape declares that shape and nothing else new."""
+    shape = (output_schema or {}).get('author_shape')
+    if shape is None:
+        return declarations
+    result = deepcopy(declarations)
+    result.setdefault('output_schema', {})['author_shape'] = deepcopy(shape)
+    return result
+
+
 def _revise_preserved_skill(
     conn,
     *,
@@ -1452,8 +1463,10 @@ def _revise_preserved_skill(
     prompt = str(spec.get("system_prompt" if deep else "prompt_template") or "")
     package_id: str | None = None
     from app.services.decision_rules_lifecycle import with_rule_declaration, declaration
-    declarations = with_rule_declaration(version_declarations(original), spec.get('output_schema'), spec.get('input_schema'))
+    declarations = _with_author_shape(with_rule_declaration(version_declarations(original), spec.get('output_schema'),
+                                                            spec.get('input_schema')), spec.get('output_schema'))
     rules_changed = declaration(original) is not None or declaration(declarations) is not None
+    shape = (spec.get('output_schema') or {}).get('author_shape')
     try:
         package_id, bundle_root = _stage_deep_agent_package(
             conn, draft=draft, user_id=user_id, declarations=declarations if deep else None)
@@ -1485,6 +1498,10 @@ def _revise_preserved_skill(
             changed['input_schema_json'] = dumps_json(declarations['input_schema'])
             changed['output_schema_json'] = dumps_json(declarations['output_schema'])
             changed['skill_config_json'] = dumps_json(declarations['skill_config'])
+        elif shape is not None:
+            # Only the confirmed result shape joins the baseline's own output schema (host skill_meta kept).
+            changed['output_schema_json'] = dumps_json({**(loads_json(original.get('output_schema_json'), {}) or {}),
+                                                        'author_shape': deepcopy(shape)})
         bundle = loads_json(original.get("authoring_bundle_json"), None)
         if "table_batch_intent" in meta and isinstance(bundle, dict) and isinstance(bundle.get("authoring_meta"), dict):
             bundle["authoring_meta"]["table_batch_intent"] = deepcopy(meta["table_batch_intent"])
