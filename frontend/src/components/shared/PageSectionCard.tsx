@@ -11,6 +11,8 @@ import { cn } from "@/lib/utils";
 
 type PageSectionCardProps = {
   title: string;
+  headingLevel?: 1 | 2 | 3;
+  hideHeader?: boolean;
   description?: string;
   action?: React.ReactNode;
   children: React.ReactNode;
@@ -21,6 +23,8 @@ type PageSectionCardProps = {
 
 export function PageSectionCard({
   title,
+  headingLevel = 2,
+  hideHeader = false,
   description,
   action,
   children,
@@ -28,15 +32,16 @@ export function PageSectionCard({
   headerClassName,
   contentClassName,
 }: PageSectionCardProps) {
+  const Heading = `h${headingLevel}` as "h1" | "h2" | "h3";
   return (
     <Card className={cn("gap-0 overflow-hidden", className)}>
-      <CardHeader className={cn("border-b border-faint", headerClassName)}>
+      {!hideHeader ? <CardHeader className={cn("border-b border-faint", headerClassName)}>
         <div className="space-y-1">
-          <CardTitle>{title}</CardTitle>
+          <CardTitle><Heading>{title}</Heading></CardTitle>
           {description ? <CardDescription>{description}</CardDescription> : null}
         </div>
         {action ? <CardAction>{action}</CardAction> : null}
-      </CardHeader>
+      </CardHeader> : null}
       <CardContent className={cn("px-0", contentClassName)}>
         {children}
       </CardContent>

@@ -1,4 +1,5 @@
 import "./globals.css";
+import "./clinical.css";
 import type { Metadata } from "next";
 import localFont from "next/font/local";
 import { GeistMono } from "geist/font/mono";
@@ -12,8 +13,8 @@ const spaceGrotesk = localFont({
 });
 
 export const metadata: Metadata = {
-  title: "MedAI OS",
-  description: "AI 技能编排、知识增强、任务协同一体化平台"
+  title: "院内药师工作站",
+  description: "患者病历、药学检查、定时任务与知识管理"
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

@@ -89,13 +89,11 @@ export default function AgentExposurePage() {
 
   return (
     <>
-      <Header breadcrumbs={[{ label: "管理中心", href: "/platform-config" }, { label: "曝光诊断" }]}>
-        <Button variant="outline" size="sm" disabled={loading} onClick={() => setRefreshNonce((value) => value + 1)}>{loading ? <Loader2 className="size-4 animate-spin" /> : <RefreshCcw className="size-4" />}刷新</Button>
-      </Header>
+
       <Main>
         <Card>
           <CardHeader>
-            <h1 className="text-page-title">智能体曝光诊断</h1>
+            <div className="flex items-center justify-between gap-3"><h1 className="text-page-title">智能体曝光诊断</h1><div className="flex gap-2">        <Button variant="outline" size="sm" disabled={loading} onClick={() => setRefreshNonce((value) => value + 1)}>{loading ? <Loader2 className="size-4 animate-spin" /> : <RefreshCcw className="size-4" />}刷新</Button><Button variant="outline" size="sm" asChild><Link href="/skills">返回能力管理</Link></Button></div></div>
             <CardDescription>解释 Skill 为什么能或不能进入未来产品目录。模拟用户只改变诊断视角，不改变管理员身份，也不授权启动。</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">

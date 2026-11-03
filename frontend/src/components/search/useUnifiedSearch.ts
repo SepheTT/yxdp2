@@ -122,7 +122,7 @@ export function useUnifiedSearch(
 
     let cancelled = false;
 
-    setChatBucket({ items: [], loading: true, error: null });
+    setChatBucket({ items: [], loading: Boolean(featureFlags.chat), error: null });
     setFileBucket({ items: [], loading: true, error: null });
     setCapabilityBucket({ items: [], loading: true, error: null });
     setPageBucket({
@@ -137,7 +137,7 @@ export function useUnifiedSearch(
       error: null,
     });
 
-    void listChatSessions(Math.min(perGroupLimit, 100), 0, trimmed)
+    if (featureFlags.chat) void listChatSessions(Math.min(perGroupLimit, 100), 0, trimmed)
       .then((result) => {
         if (cancelled) {
           return;

@@ -64,8 +64,8 @@ require.cache[linkPath] = {
   exports: {
     __esModule: true,
     // forwardRef because Radix `asChild` hands the item ref to the anchor.
-    default: React.forwardRef<HTMLAnchorElement, { href: string; children?: React.ReactNode }>(
-      ({ href, children, ...rest }, ref) => <a ref={ref} href={href} {...rest}>{children}</a>,
+    default: React.forwardRef<HTMLAnchorElement, { href: string; children?: React.ReactNode; prefetch?: boolean; scroll?: boolean; replace?: boolean }>(
+      ({ href, children, prefetch, scroll, replace, ...rest }, ref) => <a ref={ref} href={href} {...rest}>{children}</a>,
     ),
   },
 } as never;
@@ -121,8 +121,8 @@ async function run() {
   {
     const { items } = await openMenu("member");
     assert.deepEqual(items, [
-      "资料提交与审批 /kb-submissions",
-      "规则工作台 /rule-assets",
+      "知识提交与审批 /kb-submissions",
+      "规则资产审核 /rule-assets",
       "重复文件管理",
     ]);
     cleanup();
@@ -133,9 +133,10 @@ async function run() {
     const { items } = await openMenu("admin");
     assert.deepEqual(items, [
       "文档知识任务",
-      "资料提交与审批 /kb-submissions",
-      "规则工作台 /rule-assets",
-      "知识库管理 /kb",
+      "知识提交与审批 /kb-submissions",
+      "规则资产审核 /rule-assets",
+      "知识库文档 /kb",
+      "用药写法词库 /vocabulary",
       "存储完整性",
       "重复文件管理",
     ]);

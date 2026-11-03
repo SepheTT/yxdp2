@@ -1,7 +1,7 @@
 "use client";
 
-import Link from "next/link";
-import { ChevronDown, Landmark } from "lucide-react";
+import Link from "@/components/layout/navigation-link";
+import { ChevronDown } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -27,6 +27,7 @@ const GOVERNANCE_ENTRY_IDS = [
   "knowledge.submissions",
   "knowledge.rule_assets",
   "knowledge_admin.kb",
+  "knowledge_admin.vocabulary",
 ];
 
 /**
@@ -46,12 +47,14 @@ const GOVERNANCE_ENTRY_IDS = [
  */
 export function LibraryManagementMenu({
   role,
+  isClinicalReviewer = false,
   taskActivity,
   onOpenStorageIntegrity,
   onOpenDuplicateManager,
   onOpenDocumentTasks,
 }: {
   role?: string;
+  isClinicalReviewer?: boolean;
   /** Unfinished *task* counts, from the same projection the file table reads. */
   taskActivity?: DocumentTargetActivitySummary | null;
   onOpenStorageIntegrity: () => void;
@@ -61,7 +64,7 @@ export function LibraryManagementMenu({
   if (role !== "admin" && role !== "member" && role !== "viewer") return null;
   const isAdmin = role === "admin";
   const canManage = role === "admin" || role === "member";
-  const context = { role: role as ProductRole, accessProfile: "standard" as const };
+  const context = { role: role as ProductRole, accessProfile: "standard" as const, isClinicalReviewer };
   const governance = GOVERNANCE_ENTRY_IDS
     .map((id) => getProductCapability(id))
     .filter((entry): entry is NonNullable<typeof entry> => Boolean(entry))
@@ -74,8 +77,7 @@ export function LibraryManagementMenu({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="outline" className="h-9 gap-1.5 px-3" aria-label="管理" data-testid="library-management-trigger">
-          <Landmark className="h-4 w-4" aria-hidden="true" />
+        <Button variant="outline" size="sm" className="h-8 gap-1.5 px-3 text-[13px]" aria-label="管理" data-testid="library-management-trigger">
           管理
           {showBadge ? (
             <span
@@ -124,12 +126,12 @@ export function LibraryManagementMenu({
           </>
         ) : null}
         {isAdmin ? (
-          <DropdownMenuItem data-testid="library-management-storage" onSelect={onOpenStorageIntegrity}>
+          <DropdownMenuItem data-testid="library-management-storage" onSelect={() => setTimeout(onOpenStorageIntegrity, 0)}>
             存储完整性
           </DropdownMenuItem>
         ) : null}
         {canManage ? (
-          <DropdownMenuItem data-testid="library-management-duplicates" onSelect={onOpenDuplicateManager}>
+          <DropdownMenuItem data-testid="library-management-duplicates" onSelect={() => setTimeout(onOpenDuplicateManager, 0)}>
             重复文件管理
           </DropdownMenuItem>
         ) : null}

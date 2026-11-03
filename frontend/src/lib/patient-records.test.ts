@@ -116,7 +116,7 @@ test("both navigation branches expose records to standard users only", () => {
   };
   const product = buildSidebarData(flags).navGroups.flatMap((group) => group.items);
   assert.equal(
-    product.some((item) => item.title === "病历" && item.url === "/patient-records"),
+    product.some((item) => item.title === "患者病历" && item.url === "/patient-records"),
     true,
   );
   const legacy = buildSidebarData({ ...flags, productShellEnabled: false }).navGroups.flatMap(

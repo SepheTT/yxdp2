@@ -125,6 +125,7 @@ export default function LibraryPage() {
   const fileEntryRequest = useRef(0);
   const [openingChat, setOpeningChat] = useState(false);
   const [openingKnowledgeQuery, setOpeningKnowledgeQuery] = useState(false);
+  const [chatAvailable, setChatAvailable] = useState(false);
 
   useEffect(() => {
     const params = new URLSearchParams(searchParamString);
@@ -183,6 +184,7 @@ export default function LibraryPage() {
       .then((flags) => {
         if (!cancelled) {
           setSystemKbEnabled(Boolean(flags.system_kb_tab));
+          setChatAvailable(Boolean(flags.chat));
           setFeatureFlagsLoaded(true);
         }
       })
@@ -391,7 +393,7 @@ export default function LibraryPage() {
   );
 
   const handleOpenKnowledgeQuery = useCallback(async () => {
-    if (openingKnowledgeQuery) return;
+    if (openingKnowledgeQuery || !chatAvailable) return;
     setOpeningKnowledgeQuery(true);
     try {
       const controlled =
@@ -417,7 +419,7 @@ export default function LibraryPage() {
     } finally {
       setOpeningKnowledgeQuery(false);
     }
-  }, [openingKnowledgeQuery, router, selectedFile, selectedFolderId]);
+  }, [openingKnowledgeQuery, chatAvailable, router, selectedFile, selectedFolderId]);
 
   /**
    * 按目标整理: the same single-document workbench deep link, plus a one-shot
@@ -520,10 +522,11 @@ export default function LibraryPage() {
   return (
     <>
       <Header breadcrumbs={[{ label: "资料库" }]} />
-      <Main fixed className="max-w-none gap-4 px-5 py-4 xl:px-6 [&>*+*]:mt-4">
+      <Main fixed className="library-workspace max-w-none gap-2 px-5 py-4 xl:px-6 [&>*+*]:mt-0">
         <section className="library-topbar" data-testid="library-topbar">
           <div className="library-topbar-lead">
             <h1 className="library-topbar-title">资料库</h1>
+            <div className="library-source-control"><span className="library-source-label" aria-hidden="true">来源</span>
             <Tabs
               value={isLabelTab ? "label_library" : activeCategory}
               onValueChange={(value) => {
@@ -544,7 +547,7 @@ export default function LibraryPage() {
                 }
               }}
             >
-              <TabsList className="h-9">
+              <TabsList className="library-source-tabs" aria-label="资料来源">
                 <TabsTrigger value="my_files">我的文件</TabsTrigger>
                 <TabsTrigger value="chat_attachments">对话附件</TabsTrigger>
                 <TabsTrigger value="ai_generated">AI 生成</TabsTrigger>
@@ -554,15 +557,18 @@ export default function LibraryPage() {
                 <LabelLibraryTab info={labelPackage} />
               </TabsList>
             </Tabs>
+            </div>
           </div>
           {!isLabelTab ? <div className="library-topbar-actions">
+            {chatAvailable ? <>
             <Button
               variant="outline"
-              className="h-9 px-4"
+              size="sm"
+              className="h-8 px-3 text-[13px]"
               disabled={openingKnowledgeQuery}
               onClick={() => void handleOpenKnowledgeQuery()}
               data-testid="library-knowledge-query-action"
-              title="快速查询当前知识库，并显示可核验来源。"
+              title={chatAvailable ? "快速查询当前知识库，并显示可核验来源。" : "当前环境未启用问答服务"}
             >
               {openingKnowledgeQuery ? (
                 <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
@@ -573,16 +579,19 @@ export default function LibraryPage() {
                 ? "医学资料问答"
                 : "知识库快速查证"}
             </Button>
+            </> : null}
             <LibraryManagementMenu
               role={user?.role}
+              isClinicalReviewer={Boolean(user?.is_clinical_reviewer)}
               taskActivity={taskActivity}
               onOpenStorageIntegrity={() => setStorageManagerOpen(true)}
               onOpenDuplicateManager={() => setDuplicateManagerOpen(true)}
               onOpenDocumentTasks={(tab) => router.push(`/document-distillation?tab=${tab}`)}
             />
-            {canManage ? (
+            {canManage && (isMyFilesTab || (isSystemKbTab && isAdmin)) ? (
               <Button
-                className="h-9 px-4"
+                size="sm"
+                className="h-8 px-3 text-[13px]"
                 disabled={!canUpload}
                 onClick={() => setUploadOpen(true)}
                 data-testid="library-upload-action"
@@ -597,7 +606,7 @@ export default function LibraryPage() {
 
         {fileEntryNotice ? <p role="status" className="text-sm text-muted-foreground">{fileEntryNotice}{fileEntryFailed ? <Button variant="link" size="sm" onClick={() => setFileEntryRetry((value) => value + 1)}>重试打开文件</Button> : null}</p> : null}
 
-        {isLabelTab && labelPackage?.available ? <LabelLibraryBrowser info={labelPackage} /> : <div className={`library-page ${isMyFilesTab || isSystemKbTab ? "" : "library-page--flat"}`.trim()}>
+        {isLabelTab && labelPackage?.available ? <LabelLibraryBrowser info={labelPackage} /> : <div className={`library-page ${isMyFilesTab || isSystemKbTab ? "" : "library-page--flat"} ${selectedFile ? "" : "clinical-library-no-selection"}`.trim()}>
           {(isMyFilesTab || isSystemKbTab) && !isCompact ? (
             <aside className="library-sidebar">
               <FolderTree
@@ -612,7 +621,7 @@ export default function LibraryPage() {
           ) : null}
 
           <main className="library-main">
-            {scopeHint || isCompact ? <div className="library-pane-header library-main-header">
+            {scopeHint || (isCompact && (isMyFilesTab || isSystemKbTab)) ? <div className="library-pane-header library-main-header">
               <p className="library-pane-description mt-0" data-testid="library-scope-hint">{scopeHint}</p>
               {isCompact ? (
                 <div className="flex items-center gap-2">
@@ -622,17 +631,7 @@ export default function LibraryPage() {
                       目录
                     </Button>
                   ) : null}
-                  {canManage ? (
-                    <Button
-                      size="sm"
-                      disabled={!canUpload}
-                      onClick={() => setUploadOpen(true)}
-                      title={canUpload ? uploadLabel : "请先选择目录"}
-                    >
-                      <UploadIcon className="mr-2 h-4 w-4" />
-                      上传
-                    </Button>
-                  ) : null}
+
                 </div>
               ) : null}
             </div> : null}

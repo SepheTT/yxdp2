@@ -1,5 +1,6 @@
 "use client";
 
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronRight, Loader2, Plug, Plus, RefreshCw, Search } from "lucide-react";
 import { toast } from "sonner";
@@ -241,10 +242,7 @@ export function ExternalConnectionsWorkspace() {
         </div>
       ) : null}
 
-      {creating ? (
-        <section className="space-y-3 rounded-lg border border-border bg-card p-4" aria-label="新建连接">
-          <h2 className="text-sm font-medium">新建连接</h2>
-          <div className="grid gap-3 sm:grid-cols-3">
+      <Dialog open={creating} onOpenChange={setCreating}><DialogContent><DialogHeader><DialogTitle>新建连接</DialogTitle><DialogDescription>填写院内系统的名称、标识与服务地址。</DialogDescription></DialogHeader>          <div className="grid gap-4">
             <div className="space-y-1.5">
               <Label htmlFor="new-connection-name">连接名称</Label>
               <Input
@@ -273,7 +271,7 @@ export function ExternalConnectionsWorkspace() {
               />
             </div>
           </div>
-          <div className="flex justify-end gap-2">
+          <DialogFooter>
             <Button variant="outline" onClick={() => setCreating(false)} disabled={busy}>取消</Button>
             <Button
               disabled={busy || !newConnection.connection_id || !newConnection.display_name || !newConnection.base_url}
@@ -288,11 +286,10 @@ export function ExternalConnectionsWorkspace() {
             >
               创建
             </Button>
-          </div>
-        </section>
-      ) : null}
+          </DialogFooter>
+</DialogContent></Dialog>
 
-      <div className="grid gap-4 lg:grid-cols-[minmax(18rem,22rem)_minmax(0,1fr)]">
+      <div className={selectedId ? "grid gap-4 lg:grid-cols-[minmax(18rem,22rem)_minmax(0,1fr)]" : "grid gap-4"}>
         <section className="flex flex-col rounded-lg border border-border bg-card" aria-label="连接列表">
           <div className="border-b border-border p-3">
             <div className="relative">
@@ -351,6 +348,7 @@ export function ExternalConnectionsWorkspace() {
           </div>
         </section>
 
+        {selectedId ? <>
         <section className="rounded-lg border border-border bg-card" aria-label="连接详情">
           {!detail || !basic ? (
             <div className="flex min-h-[20rem] items-center justify-center text-sm text-muted-foreground">
@@ -632,6 +630,7 @@ export function ExternalConnectionsWorkspace() {
             </div>
           )}
         </section>
+        </> : null}
       </div>
     </div>
   );

@@ -2420,6 +2420,16 @@ export type PatientRecordVersion = {
   identity_candidates?: PatientRecordIdentityState;
 };
 export type PatientRecordEncounter = {
+  /** Optional hospital metadata used by the pharmacist workstation. */
+  clinical_context?: {
+    department?: string | null;
+    ward?: string | null;
+    bed_no?: string | null;
+    sex?: string | null;
+    age?: number | null;
+    diagnoses?: string[];
+    admission_status?: "inpatient" | "discharged" | "outpatient" | null;
+  } | null;
   encounter_id: string; uploaded_by: string; hospital: string | null; source: string | null;
   hospital_values?: string[]; source_values?: string[];
   display_summary: string | null; encounter_time: string | null; created_at: string; revision: number;

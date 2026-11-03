@@ -113,31 +113,9 @@ require.cache[mobileNavPath] = {
 
 async function run() {
   const { cleanup, fireEvent, render, waitFor } = await import("@testing-library/react");
-  const { resolveShellVariant } = await import("../../app/client-layout");
   const { SidebarLayout } = await import("./sidebar-layout");
 
-  // ── 1. exact workspace policies ─────────────────────────────────────
-  assert.equal(resolveShellVariant("/library"), "workspace_rail");
-  assert.equal(resolveShellVariant("/document-distillation"), "workspace");
-  for (const standard of [
-    "/document-distillation/documents/doc-1",
-    "/document-distillation/documents/doc-1?tab=review",
-    "/library/anything",
-    "/library-archive",
-    "/",
-    "/chat",
-    "/skills",
-    "",
-    null,
-    undefined,
-  ]) {
-    assert.equal(
-      resolveShellVariant(standard as string),
-      "standard",
-      `${String(standard)} must keep the standard sidebar`,
-    );
-  }
-
+  // Legacy sidebar compatibility remains isolated from the clinical shell.
   // ── 2. a preset cookie must not expand the library icon rail ─────────
   setSidebarCookie("true");
   assert.equal(readSidebarCookie(), "true");

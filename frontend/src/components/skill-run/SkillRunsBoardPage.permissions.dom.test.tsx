@@ -42,7 +42,8 @@ void(async()=>{
   await waitFor(()=>assert.ok(view.getAllByRole('link',{name:'查看'}).length));
    assert.equal(view.queryByRole('button',{name:'导出完整报告'}),null);
   assert.equal(view.queryByText('分析类型'),null);
-  assert.equal(!!view.queryByRole('link',{name:'定时任务'}),role!=='viewer');
+  // Scheduling navigation belongs to the shared header, not a duplicate row in this page.
+  assert.equal(view.queryByRole('link',{name:'定时任务'}),null);
   assert.equal(view.queryAllByRole('button',{name:'取消运行'}).length,role==='viewer'?0:role==='member'?2:4);
   assert.equal(view.queryAllByRole('button',{name:'重跑'}).length,0);
   assert.ok(view.getAllByRole('link',{name:'查看'}).length);cleanup();

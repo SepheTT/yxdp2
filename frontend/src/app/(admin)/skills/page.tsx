@@ -12,16 +12,19 @@ import {
   importSkillFromUrl,
   listGitHubSources,
   listSkills,
+  getFeatureFlagsResult,
   parseImportUrl,
   archiveSkill,
   restoreSkill,
   deleteSkill,
   getSkillLifecycleImpact,
 } from "@/lib/api";
+import { PendingEncounterTrials } from "@/components/skills/PendingEncounterTrials";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { ListToolbar } from "@/components/shared/ListToolbar";
 import { PageSectionCard } from "@/components/shared/PageSectionCard";
 import { SectionSkeleton } from "@/components/shared/SectionSkeleton";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
 import { Button } from "@/components/ui/button";
@@ -139,6 +142,9 @@ export default function SkillsPage(): JSX.Element {
   const [skills, setSkills] = useState<SkillItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
+  const [marketEnabled, setMarketEnabled] = useState(false);
+  useEffect(() => { let active = true; void getFeatureFlagsResult().then(result => { if (active) setMarketEnabled(result.flags.skill_market); }); return () => { active = false; }; }, []);
   const [repoDrawerOpen, setRepoDrawerOpen] = useState(false);
   const [keyword, setKeyword] = useState("");
   const [filterCategory, setFilterCategory] = useState<string>("__all__");
@@ -317,169 +323,14 @@ export default function SkillsPage(): JSX.Element {
       <Header breadcrumbs={[{ label: "管理" }, { label: "能力管理" }]} />
       <Main>
         <div className="flex flex-col gap-6">
-          <PageSectionCard
-            title="导入能力"
-            description="支持 URL、仓库和本地包三种导入路径，导入后统一进入能力包管理。"
-          >
-            <div className="grid grid-cols-1 gap-0 px-6 py-6 xl:grid-cols-[1fr_auto_1fr_auto_1fr]">
-              <div id="import-url" className="rounded-md border border-faint bg-secondary p-4">
-                <h4 className="mb-2 text-caption font-medium text-foreground">从 URL 导入</h4>
-                <form onSubmit={onImportUrl} className="flex flex-col gap-2 sm:flex-row">
-                  <Input
-                    placeholder="https://clawhub.ai/owner/skill 或 GitHub raw URL"
-                    value={importUrlValue}
-                    onChange={(event) => setImportUrlValue(event.target.value)}
-                    required
-                    className="flex-1"
-                  />
-                  <Button type="submit" disabled={importingUrl} size="sm">
-                    {importingUrl ? <Loader2 className="size-4 animate-spin" /> : null}
-                    导入
-                  </Button>
-                </form>
-                <p className="mt-2 text-badge leading-relaxed text-muted-foreground">
-                  支持 ClawHub、GitHub、Gitee 等公开仓库中的 `SKILL.md` 地址。
-                </p>
-                {lastUrlImportResult ? (
-                  <Alert className="mt-3 border-success-border bg-success-bg text-foreground">
-                    <AlertDescription className="space-y-2">
-                      <div className="font-medium">
-                        {lastUrlImportResult.mode === "repo"
-                          ? `最近一次 URL 导入：${lastUrlImportResult.source_path}`
-                          : `最近一次 URL 导入：${lastUrlImportResult.skill_name}`}
-                      </div>
-                      <div className="flex flex-wrap gap-2 text-badge">
-                        {lastUrlImportResult.mode === "repo" ? (
-                          <>
-                            <Badge variant="secondary">{lastUrlImportResult.runtime_mode}</Badge>
-                            <Badge variant="outline">
-                              {lastUrlImportResult.execution_protocol ?? "code_block_v1"}
-                            </Badge>
-                          </>
-                        ) : (
-                          <>
-                            <Badge variant="secondary">{lastUrlImportResult.skill_category}</Badge>
-                            <Badge variant="outline">
-                              校验：{lastUrlImportResult.validation_result}
-                            </Badge>
-                          </>
-                        )}
-                        {lastUrlImportResult.package_id ? (
-                          <Badge variant="outline" className="font-mono">
-                            {lastUrlImportResult.package_id}
-                          </Badge>
-                        ) : null}
-                      </div>
-                      <div className="flex flex-wrap gap-3 text-badge">
-                        {lastUrlImportResult.listing_id ? (
-                          <Link href="/admin-market" className="text-info-fg hover:underline">
-                            查看 Listing 管理
-                          </Link>
-                        ) : null}
-                        <Link
-                          href={`/skills/${lastUrlImportResult.skill_id}/edit`}
-                          className="text-info-fg hover:underline"
-                        >
-                          打开能力
-                        </Link>
-                      </div>
-                    </AlertDescription>
-                  </Alert>
-                ) : null}
-              </div>
 
-              <div className="hidden px-4 md:flex items-stretch">
-                <div className="w-px bg-border" />
-              </div>
-              <div className="my-4 border-t border-border md:hidden" />
-
-              <div id="import-repo" className="rounded-md border border-faint bg-secondary p-4">
-                <h4 className="mb-2 text-caption font-medium text-foreground">从仓库导入</h4>
-                <p className="mb-3 text-badge leading-relaxed text-muted-foreground">
-                  浏览已配置的 GitHub 仓库，选择能力并按运行兼容性导入。
-                </p>
-                <div className="flex flex-wrap gap-2">
-                  <Button variant="outline" size="sm" onClick={() => setRepoDrawerOpen(true)}>
-                    浏览仓库
-                  </Button>
-
-                </div>
-              </div>
-
-              <div className="hidden px-4 md:flex items-stretch">
-                <div className="w-px bg-border" />
-              </div>
-              <div className="my-4 border-t border-border md:hidden" />
-
-              <div id="import-local" className="rounded-md border border-faint bg-secondary p-4">
-                <h4 className="mb-2 text-caption font-medium text-foreground">本地能力包导入</h4>
-                <p className="mb-3 text-badge leading-relaxed text-muted-foreground">
-                  支持单文件、ZIP 包和浏览器目录上传。导入后进入能力包详情，再决定是否生成可发布能力。
-                </p>
-                <div className="flex flex-wrap gap-2">
-                  <input
-                    ref={localFileInputRef}
-                    type="file"
-                    className="hidden"
-                    multiple
-                    accept=".md,.zip"
-                    onChange={onImportLocalFiles}
-                  />
-                  <input
-                    ref={(node) => {
-                      localDirectoryInputRef.current = node;
-                      if (node) {
-                        node.setAttribute("webkitdirectory", "");
-                        node.setAttribute("directory", "");
-                      }
-                    }}
-                    type="file"
-                    className="hidden"
-                    multiple
-                    onChange={onImportLocalFiles}
-                  />
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={importingLocal}
-                    onClick={() => localFileInputRef.current?.click()}
-                  >
-                    {importingLocal ? <Loader2 className="size-4 animate-spin" /> : null}
-                    选择文件 / ZIP
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    disabled={importingLocal}
-                    onClick={() => localDirectoryInputRef.current?.click()}
-                  >
-                    选择目录
-                  </Button>
-                </div>
-                {lastLocalImportResult ? (
-                  <Alert className="mt-3 border-success-border bg-success-bg text-foreground">
-                    <AlertDescription className="space-y-2">
-                      <div className="font-medium">
-                        最近一次本地导入：{lastLocalImportResult.package.package_id}
-                      </div>
-                      <div className="flex flex-wrap gap-2 text-badge">
-                        <Badge variant="secondary">{lastLocalImportResult.pack_format}</Badge>
-                        <Badge variant="outline">{lastLocalImportResult.compatibility_status}</Badge>
-                        <Badge variant="outline">{lastLocalImportResult.ingest_mode}</Badge>
-                      </div>
-                    </AlertDescription>
-                  </Alert>
-                ) : null}
-              </div>
-            </div>
-          </PageSectionCard>
 
           <PageSectionCard
-            title="能力列表"
-            description="保持现有导入与编辑流程，统一列表页工具栏、空态和分页风格。"
+            title="能力管理"
+            headingLevel={1}
             action={
               <div className="flex flex-wrap items-center justify-end gap-2">
-                <Badge variant="secondary">共 {skills.length} 条</Badge>
+                <Button size="sm" onClick={() => setImportOpen(true)}>导入能力</Button><Badge variant="secondary">共 {skills.length} 条</Badge>
                 <Badge variant="success">已发布 {publishedCount}</Badge>
                 <Badge variant={activeFilterCount > 0 ? "info" : "secondary"}>
                   已应用筛选 {activeFilterCount}
@@ -531,7 +382,7 @@ export default function SkillsPage(): JSX.Element {
                 </Select>
               </ToolbarField>
 
-              <ToolbarField label="执行">
+              <details className="clinical-advanced-filters"><summary>更多筛选</summary><div className="flex flex-wrap gap-3 p-3">              <ToolbarField label="执行">
                 <Select value={filterExecutionProfile} onValueChange={setFilterExecutionProfile}>
                   <SelectTrigger className="w-[160px]">
                     <SelectValue placeholder="全部执行" />
@@ -611,6 +462,7 @@ export default function SkillsPage(): JSX.Element {
                 />
               </ToolbarField>
 
+</div></details>
               <ToolbarField label="名称搜索" className="min-w-[240px] flex-1">
                 <Input
                   placeholder="输入能力名称关键词"
@@ -889,7 +741,161 @@ export default function SkillsPage(): JSX.Element {
           onClose={() => setRepoDrawerOpen(false)}
           onImportSuccess={() => void load()}
         />
+        <details className="clinical-maintenance-tools"><summary>病历能力试跑审核</summary><PendingEncounterTrials /></details>
       </Main>
+      <Dialog open={importOpen} onOpenChange={setImportOpen}><DialogContent className="max-w-2xl"><DialogHeader><DialogTitle>导入能力</DialogTitle><DialogDescription>选择 URL、已配置仓库或本地能力包。</DialogDescription></DialogHeader>
+            <div className="grid grid-cols-1 gap-0 space-y-4 py-2 ">
+              <div id="import-url" className="rounded-md border border-faint bg-secondary p-4">
+                <h3 className="mb-2 text-caption font-medium text-foreground">从 URL 导入</h3>
+                <form onSubmit={onImportUrl} className="flex flex-col gap-2 sm:flex-row">
+                  <Input
+                    placeholder="https://clawhub.ai/owner/skill 或 GitHub raw URL"
+                    value={importUrlValue}
+                    onChange={(event) => setImportUrlValue(event.target.value)}
+                    required
+                    className="flex-1"
+                  />
+                  <Button type="submit" disabled={importingUrl} size="sm">
+                    {importingUrl ? <Loader2 className="size-4 animate-spin" /> : null}
+                    导入
+                  </Button>
+                </form>
+                <p className="mt-2 text-badge leading-relaxed text-muted-foreground">
+                  支持 ClawHub、GitHub、Gitee 等公开仓库中的 `SKILL.md` 地址。
+                </p>
+                {lastUrlImportResult ? (
+                  <Alert className="mt-3 border-success-border bg-success-bg text-foreground">
+                    <AlertDescription className="space-y-2">
+                      <div className="font-medium">
+                        {lastUrlImportResult.mode === "repo"
+                          ? `最近一次 URL 导入：${lastUrlImportResult.source_path}`
+                          : `最近一次 URL 导入：${lastUrlImportResult.skill_name}`}
+                      </div>
+                      <div className="flex flex-wrap gap-2 text-badge">
+                        {lastUrlImportResult.mode === "repo" ? (
+                          <>
+                            <Badge variant="secondary">{lastUrlImportResult.runtime_mode}</Badge>
+                            <Badge variant="outline">
+                              {lastUrlImportResult.execution_protocol ?? "code_block_v1"}
+                            </Badge>
+                          </>
+                        ) : (
+                          <>
+                            <Badge variant="secondary">{lastUrlImportResult.skill_category}</Badge>
+                            <Badge variant="outline">
+                              校验：{lastUrlImportResult.validation_result}
+                            </Badge>
+                          </>
+                        )}
+                        {lastUrlImportResult.package_id ? (
+                          <Badge variant="outline" className="font-mono">
+                            {lastUrlImportResult.package_id}
+                          </Badge>
+                        ) : null}
+                      </div>
+                      <div className="flex flex-wrap gap-3 text-badge">
+                        {lastUrlImportResult.listing_id ? (
+                          <Link href="/admin-market" className="text-info-fg hover:underline">
+                            查看 Listing 管理
+                          </Link>
+                        ) : null}
+                        <Link
+                          href={`/skills/${lastUrlImportResult.skill_id}/edit`}
+                          className="text-info-fg hover:underline"
+                        >
+                          打开能力
+                        </Link>
+                      </div>
+                    </AlertDescription>
+                  </Alert>
+                ) : null}
+              </div>
+
+              <div className="hidden px-4 md:flex items-stretch">
+                <div className="w-px bg-border" />
+              </div>
+              <div className="my-4 border-t border-border md:hidden" />
+
+              <div id="import-repo" className="rounded-md border border-faint bg-secondary p-4">
+                <h3 className="mb-2 text-caption font-medium text-foreground">从仓库导入</h3>
+                <p className="mb-3 text-badge leading-relaxed text-muted-foreground">
+                  浏览已配置的 GitHub 仓库，选择能力并按运行兼容性导入。
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <Button variant="outline" size="sm" disabled={!marketEnabled} title={marketEnabled ? "浏览可导入的仓库" : "当前环境未启用能力市场"} onClick={() => setRepoDrawerOpen(true)}>
+                    浏览仓库
+                  </Button>
+
+                </div>
+              </div>
+
+              <div className="hidden px-4 md:flex items-stretch">
+                <div className="w-px bg-border" />
+              </div>
+              <div className="my-4 border-t border-border md:hidden" />
+
+              <div id="import-local" className="rounded-md border border-faint bg-secondary p-4">
+                <h3 className="mb-2 text-caption font-medium text-foreground">本地能力包导入</h3>
+                <p className="mb-3 text-badge leading-relaxed text-muted-foreground">
+                  支持单文件、ZIP 包和浏览器目录上传。导入后进入能力包详情，再决定是否生成可发布能力。
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <input
+                    ref={localFileInputRef}
+                    type="file"
+                    className="hidden"
+                    multiple
+                    accept=".md,.zip"
+                    onChange={onImportLocalFiles}
+                  />
+                  <input
+                    ref={(node) => {
+                      localDirectoryInputRef.current = node;
+                      if (node) {
+                        node.setAttribute("webkitdirectory", "");
+                        node.setAttribute("directory", "");
+                      }
+                    }}
+                    type="file"
+                    className="hidden"
+                    multiple
+                    onChange={onImportLocalFiles}
+                  />
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={importingLocal}
+                    onClick={() => localFileInputRef.current?.click()}
+                  >
+                    {importingLocal ? <Loader2 className="size-4 animate-spin" /> : null}
+                    选择文件 / ZIP
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled={importingLocal}
+                    onClick={() => localDirectoryInputRef.current?.click()}
+                  >
+                    选择目录
+                  </Button>
+                </div>
+                {lastLocalImportResult ? (
+                  <Alert className="mt-3 border-success-border bg-success-bg text-foreground">
+                    <AlertDescription className="space-y-2">
+                      <div className="font-medium">
+                        最近一次本地导入：{lastLocalImportResult.package.package_id}
+                      </div>
+                      <div className="flex flex-wrap gap-2 text-badge">
+                        <Badge variant="secondary">{lastLocalImportResult.pack_format}</Badge>
+                        <Badge variant="outline">{lastLocalImportResult.compatibility_status}</Badge>
+                        <Badge variant="outline">{lastLocalImportResult.ingest_mode}</Badge>
+                      </div>
+                    </AlertDescription>
+                  </Alert>
+                ) : null}
+              </div>
+            </div>
+</DialogContent></Dialog>
     </>
   );
 }

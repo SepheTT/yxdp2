@@ -5,7 +5,7 @@ import { JSDOM } from "jsdom";
 import type { PatientRecordUnit } from "@/lib/api";
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://127.0.0.1/" });
-for (const name of ["window", "document", "navigator", "HTMLElement", "Element", "Node", "MutationObserver", "getComputedStyle", "Event", "MouseEvent"]) {
+for (const name of ["window", "document", "navigator", "HTMLElement", "Element", "Node", "MutationObserver", "getComputedStyle", "Event", "MouseEvent", "CustomEvent", "NodeFilter", "HTMLInputElement"]) {
   Object.defineProperty(globalThis, name, {
     value: name === "window" ? dom.window : (dom.window as unknown as Record<string, unknown>)[name], configurable: true,
   });

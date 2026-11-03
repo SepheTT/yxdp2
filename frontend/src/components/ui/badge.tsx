@@ -4,12 +4,12 @@ import { cva, type VariantProps } from 'class-variance-authority'
 import { cn } from '@/lib/utils'
 
 const badgeVariants = cva(
-  'inline-flex items-center justify-center rounded-full border px-[8px] py-[2px] text-badge w-fit gap-1 transition-colors',
+  'inline-flex items-center justify-center rounded-sm whitespace-nowrap shrink-0 border px-[8px] py-[2px] text-badge w-fit gap-1 transition-colors',
   {
     variants: {
       variant: {
         default:
-          'border-[rgba(14,165,183,0.20)] bg-accent text-[#0B8798]',
+          'border-info-border bg-accent text-primary',
         secondary:
           'border-faint bg-surface-subtle text-muted-foreground',
         destructive:
@@ -25,7 +25,7 @@ const badgeVariants = cva(
         info:
           'border-info-border bg-info-bg text-info-fg',
         accent:
-          'border-[rgba(14,165,183,0.20)] bg-accent text-[#0B8798]',
+          'border-info-border bg-accent text-primary',
       },
     },
     defaultVariants: {

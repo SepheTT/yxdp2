@@ -1,5 +1,6 @@
 "use client";
 
+import { SectionSkeleton } from "@/components/shared/SectionSkeleton";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Loader2, SlidersHorizontal, X } from "lucide-react";
 import { DOCUMENT_TYPES, documentTypeLabel, type DocumentType } from "@/lib/document-types";
@@ -300,7 +301,7 @@ export default function FileTable({
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [searchText, setSearchText] = useState(initialSearchText ?? "");
   const [lifecycleFilter, setLifecycleFilter] = useState<string>(DEFAULT_LIFECYCLE);
   const [storageStatusFilter, setStorageStatusFilter] = useState<string>(DEFAULT_STORAGE);
@@ -687,9 +688,7 @@ export default function FileTable({
       ) : null}
 
       {loading ? (
-        <div className="flex justify-center py-12">
-          <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
-        </div>
+        <SectionSkeleton variant="table" rows={5} label="正在加载文件列表" />
       ) : files.length === 0 ? (
         <div className="flex justify-center py-12 text-caption-light text-muted-foreground">
           暂无文件

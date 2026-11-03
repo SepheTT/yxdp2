@@ -5,16 +5,12 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Eye, EyeOff, Loader2, LockKeyhole, UserRound } from "lucide-react";
 import { toast } from "sonner";
 
-import {
-  hasInstitutionIdentity,
-  InstitutionIdentity,
-  ProductIdentity,
-} from "@/components/branding/BrandIdentity";
+import { ClinicalLoginBrand } from "@/components/branding/ClinicalLoginBrand";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useAuth } from "@/lib/auth-context";
-import { useBranding } from "@/lib/branding-context";
+import { useBranding, workstationName } from "@/lib/branding-context";
 import {
   getChatFeatureUnavailableMessage,
   getFeatureFlagsResult,
@@ -93,172 +89,19 @@ function LoginPageInner() {
     }
   }
 
-  const institutionIdentity = (
-    <InstitutionIdentity
-      name={branding.institution_name}
-      mode={branding.institution_logo_mode}
-      imageUrl={branding.institution_logo_url}
-    />
-  );
-
-  const productIdentity = (
-    <ProductIdentity
-      appName={branding.app_name}
-      appSubtitle={branding.app_subtitle}
-      mode={branding.product_logo_mode}
-      imageUrl={branding.product_logo_url}
-    />
-  );
-
-  if (!brandingLoaded) {
-    return (
-      <main
-        className="flex min-h-[100dvh] items-center justify-center bg-[#F7FAFE]"
-        aria-busy="true"
-        aria-label="正在加载登录页"
-      >
-        <Loader2 className="size-6 animate-spin text-[#1B5FE0]" aria-hidden="true" />
-      </main>
-    );
-  }
-
-  const showInstitutionIdentity = hasInstitutionIdentity(
-    branding.institution_name,
-    branding.institution_logo_mode,
-    branding.institution_logo_url,
-  );
-
-  return (
-    <main className="min-h-[100dvh] bg-white lg:grid lg:grid-cols-[56%_44%]">
-      <section
-        className="hidden min-h-[100dvh] border-r border-[#D8E3F0] bg-[#F7FAFE] lg:flex"
-        aria-label="平台品牌介绍"
-      >
-        <div className="flex w-full flex-col px-[clamp(48px,5vw,76px)] py-[clamp(56px,7vh,80px)]">
-          {showInstitutionIdentity ? (
-            <div className="min-h-[72px]">{institutionIdentity}</div>
-          ) : null}
-
-          <div className="mt-[clamp(124px,15vh,168px)] max-w-[620px]">
-            {productIdentity}
-
-            <div className="mt-12">
-              {branding.login_hero_title ? (
-                <h1 className="whitespace-pre-line font-serif text-[clamp(54px,5vw,72px)] font-semibold leading-[1.31] tracking-[-0.045em] text-[#10244A]">
-                  {branding.login_hero_title}
-                </h1>
-              ) : null}
-              {branding.login_hero_description ? (
-                <p className="mt-7 max-w-[34em] text-[clamp(16px,1.35vw,20px)] leading-[1.8] text-[#526681]">
-                  {branding.login_hero_description}
-                </p>
-              ) : null}
-              {(branding.login_hero_title || branding.login_hero_description) ? (
-                <div className="mt-12 h-[3px] w-12 rounded-full bg-[#118B63]" aria-hidden="true" />
-              ) : null}
-            </div>
-          </div>
-
-          {branding.login_support_line ? (
-            <p className="mt-28 text-[15px] font-semibold tracking-[0.08em] text-[#10244A]">
-              {branding.login_support_line}
-            </p>
-          ) : null}
-        </div>
+  return <main className="clinical-login">
+    <header className="clinical-login-header">{workstationName(branding.app_name)}</header>
+    <div className="clinical-login-center">
+      <section className="clinical-login-panel" aria-label="工作站登录">
+        <ClinicalLoginBrand branding={branding} />
+        <form onSubmit={handleSubmit}>
+          <div className="space-y-2"><Label htmlFor="username">用户名</Label><div className="relative"><UserRound className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" /><Input id="username" autoComplete="username" required value={username} onChange={event => setUsername(event.target.value)} placeholder="请输入用户名" /></div></div>
+          <div className="space-y-2"><Label htmlFor="password">密码</Label><div className="relative"><LockKeyhole className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" /><Input id="password" type={showPassword ? "text" : "password"} autoComplete="current-password" required value={password} onChange={event => setPassword(event.target.value)} placeholder="请输入密码" /><button type="button" onClick={() => setShowPassword(value => !value)} aria-label={showPassword ? "隐藏密码" : "显示密码"} className="absolute right-2 top-1/2 flex size-8 -translate-y-1/2 items-center justify-center text-muted-foreground">{showPassword ? <EyeOff size={17} /> : <Eye size={17} />}</button></div></div>
+          {error ? <div role="alert" className="border border-danger-border bg-danger-bg px-3 py-2 text-sm text-danger-fg">{error}</div> : null}
+          <Button type="submit" disabled={loading || !brandingLoaded} className="h-10 w-full">{loading ? <Loader2 className="size-4 animate-spin" /> : null}{loading ? "登录中…" : "登录"}</Button>
+        </form>
       </section>
-
-      <section className="flex min-h-[100dvh] items-center justify-center bg-white px-6 py-10 sm:px-10 lg:px-[clamp(52px,5vw,84px)]">
-        <div className="w-full max-w-[500px] lg:translate-y-6">
-          <div className="mb-10 space-y-7 lg:hidden">
-            {institutionIdentity}
-            {productIdentity}
-          </div>
-
-          <h2 className="text-[clamp(34px,3vw,46px)] font-semibold leading-tight tracking-[-0.04em] text-[#10244A] lg:text-[46px]">
-            欢迎回来
-          </h2>
-
-          <form onSubmit={handleSubmit} className="mt-14 space-y-[44px]">
-            <div className="space-y-3">
-              <Label htmlFor="username" className="text-[15px] font-semibold text-[#10244A]">
-                用户名
-              </Label>
-              <div className="relative">
-                <UserRound
-                  className="pointer-events-none absolute left-5 top-1/2 size-5 -translate-y-1/2 text-[#7B91AF]"
-                  aria-hidden="true"
-                />
-                <Input
-                  id="username"
-                  type="text"
-                  value={username}
-                  onChange={(event) => setUsername(event.target.value)}
-                  placeholder="请输入用户名"
-                  required
-                  autoComplete="username"
-                  className="h-[68px] rounded-sm border-[#CBD9EA] bg-white pl-14 pr-5 text-base shadow-[0_2px_8px_rgba(35,67,108,0.06)] placeholder:text-[#9AAAC0] focus-visible:border-[#1B5FE0] focus-visible:ring-[#1B5FE0]/15"
-                />
-              </div>
-            </div>
-
-            <div className="space-y-3">
-              <Label htmlFor="password" className="text-[15px] font-semibold text-[#10244A]">
-                密码
-              </Label>
-              <div className="relative">
-                <LockKeyhole
-                  className="pointer-events-none absolute left-5 top-1/2 size-5 -translate-y-1/2 text-[#7B91AF]"
-                  aria-hidden="true"
-                />
-                <Input
-                  id="password"
-                  type={showPassword ? "text" : "password"}
-                  value={password}
-                  onChange={(event) => setPassword(event.target.value)}
-                  placeholder="请输入密码"
-                  required
-                  autoComplete="current-password"
-                  className="h-[68px] rounded-sm border-[#CBD9EA] bg-white pl-14 pr-14 text-base shadow-[0_2px_8px_rgba(35,67,108,0.06)] placeholder:text-[#9AAAC0] focus-visible:border-[#1B5FE0] focus-visible:ring-[#1B5FE0]/15"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword((visible) => !visible)}
-                  className="absolute right-3 top-1/2 flex size-11 -translate-y-1/2 items-center justify-center rounded-sm text-[#657893] transition-colors hover:bg-[#EEF4FB] hover:text-[#10244A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1B5FE0]/25"
-                  aria-label={showPassword ? "隐藏密码" : "显示密码"}
-                >
-                  {showPassword ? <EyeOff className="size-5" /> : <Eye className="size-5" />}
-                </button>
-              </div>
-            </div>
-
-            {error ? (
-              <div
-                className="rounded-sm border border-danger-border bg-danger-bg px-4 py-3 text-sm text-danger-fg"
-                role="alert"
-              >
-                {error}
-              </div>
-            ) : null}
-
-            <Button
-              type="submit"
-              className="h-[68px] w-full rounded-sm bg-[#1B5FE0] text-lg font-semibold shadow-[0_4px_14px_rgba(27,95,224,0.16)] hover:bg-[#1550C4]"
-              disabled={loading}
-            >
-              {loading ? <Loader2 className="size-5 animate-spin" /> : null}
-              {loading ? "登录中..." : "登录"}
-            </Button>
-          </form>
-
-          {branding.login_footer_note ? (
-            <div className="mt-14 flex items-center gap-4 text-center text-sm text-[#657893]">
-              <span className="h-px flex-1 bg-[#CBD9EA]" aria-hidden="true" />
-              <span className="max-w-[300px] leading-relaxed">{branding.login_footer_note}</span>
-              <span className="h-px flex-1 bg-[#CBD9EA]" aria-hidden="true" />
-            </div>
-          ) : null}
-        </div>
-      </section>
-    </main>
-  );
+    </div>
+    <footer className="clinical-login-footer">{branding.login_footer_note || "院内药学服务工作平台"}</footer>
+  </main>;
 }

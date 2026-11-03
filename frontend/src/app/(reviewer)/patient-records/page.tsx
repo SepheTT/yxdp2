@@ -1,4 +1,5 @@
 "use client";
+import { SectionSkeleton } from "@/components/shared/SectionSkeleton";
 import { patientRecordRunReady, patientRecordNotReadyReason } from "@/lib/patient-records";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -239,43 +240,27 @@ export default function PatientRecordsPage() {
     "原件和处理结果保留，可在“已作废”中恢复。";
   return (
     <>
-      <Header breadcrumbs={[{ label: "病历" }]} />
-      <Main className="max-w-none space-y-5">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h1 className="text-2xl font-semibold">病历中心</h1>
-            <p className="mt-1 text-sm text-muted-foreground">
-              查看自己上传的病历；管理员可以查看全部。
-            </p>
-          </div>
-          {canWrite && tab === "mine" ? (
-            <Button
-              onClick={() =>
-                router.push(
-                  `/patient-records/uploads/new?from=${encodeURIComponent(recordFilterUrl(filters))}`,
-                )
-              }
-            >
-              上传病历
-            </Button>
-          ) : null}
-        </div>
+      <Main className="clinical-record-page max-w-none">
         <Tabs value={tab} onValueChange={(value) => router.push(recordFilterUrl({
           ...filters, tab: value === "his" ? "his" : undefined,
-        }))} className="space-y-5">
-          <TabsList className="self-start">
-            <TabsTrigger value="mine">我的病历</TabsTrigger>
-            {canWrite ? <TabsTrigger value="his">院内病案</TabsTrigger> : null}
-          </TabsList>
+        }))} className="gap-0">
+          <div className="clinical-list-heading">
+            <h1>患者病历</h1>
+            <TabsList aria-label="病历来源" className="clinical-inline-tabs">
+              <TabsTrigger value="mine">我的病历</TabsTrigger>
+              {canWrite ? <TabsTrigger value="his">院内病案</TabsTrigger> : null}
+            </TabsList>
+            {canWrite && tab === "mine" ? <Button className="ml-auto" onClick={() => router.push(`/patient-records/uploads/new?from=${encodeURIComponent(recordFilterUrl(filters))}`)}>上传病历</Button> : null}
+          </div>
           {tab === "his" ? <TabsContent value="his">
             <HisSourceList from={recordFilterUrl(filters)} page={filters.hisPage ?? 1}
               onPageChange={(hisPage) => update({ hisPage })} />
           </TabsContent> : null}
-          <TabsContent value="mine" className="space-y-5">
-        {canWrite ? <BatchRecordLaunch resources={batchResources} disabled={batchResources.some((v) => !readyVersionIds.has(v.version_id))}
+          <TabsContent value="mine" className="space-y-0">
+        {canWrite && batchResources.length > 0 ? <BatchRecordLaunch resources={batchResources} disabled={batchResources.some((v) => !readyVersionIds.has(v.version_id))}
           unavailableReason={patientRecordNotReadyReason(versionsById.get(batchResources.find(v => !readyVersionIds.has(v.version_id))?.version_id || ''))} /> : null}
-        <div className="flex flex-wrap gap-3 rounded-lg border border-border bg-card p-4">
-          <label className="min-w-56 flex-1 text-sm">
+        <div className="clinical-record-filters flex flex-wrap items-end gap-3 border-b border-border bg-white p-3">
+          <label className="min-w-56 flex-1 text-xs text-muted-foreground">
             搜索姓名、医院或号码
             <Input
               className="mt-1"
@@ -284,7 +269,7 @@ export default function PatientRecordsPage() {
               placeholder="在当前可见病历中查找"
             />
           </label>
-          <label className="text-sm">
+          <label className="text-xs text-muted-foreground">
             处理情况
             <select
               className="mt-1 block h-10 rounded-md border border-input bg-background px-3"
@@ -298,7 +283,7 @@ export default function PatientRecordsPage() {
               <option value="received">身份已确认</option>
             </select>
           </label>
-          <label className="text-sm">
+          <label className="text-xs text-muted-foreground">
             记录
             <select
               className="mt-1 block h-10 rounded-md border border-input bg-background px-3"
@@ -312,7 +297,7 @@ export default function PatientRecordsPage() {
             </select>
           </label>
           {isAdmin ? (
-            <label className="text-sm">
+            <label className="text-xs text-muted-foreground">
               上传人账号
               <Input
                 className="mt-1"
@@ -331,13 +316,9 @@ export default function PatientRecordsPage() {
             </Button>
           </div>
         ) : null}
-        {loading ? (
-          <p role="status" className="text-sm text-muted-foreground">
-            正在读取病历列表…
-          </p>
-        ) : null}
+        {loading ? <SectionSkeleton variant="table" rows={5} label="正在读取病历列表" /> : null}
         {!loading && !error && current.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-border p-12 text-center">
+          <div className="clinical-results-empty border-b border-border bg-white px-5 py-14 text-center">
             <p>
               {visible.length === 0 && rows.length > 0
                 ? "没有符合当前条件的病历。"
@@ -345,11 +326,7 @@ export default function PatientRecordsPage() {
                   ? "还没有病历。上传一份 PDF，先确认是哪次就诊。"
                   : "还没有可查看的病历。"}
             </p>
-            {canWrite && rows.length === 0 && filters.status === "active" ? (
-              <Button className="mt-4" onClick={() => router.push("/patient-records/uploads/new")}>
-                上传病历
-              </Button>
-            ) : null}
+
           </div>
         ) : null}
         {!loading && current.length > 0 ? (

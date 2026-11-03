@@ -341,7 +341,6 @@ export default function PatientRecordUploadPage() {
       .join(" / ") || "尚未识别";
   return (
     <>
-      <Header breadcrumbs={[{ label: "病历", href: from }, { label: version?.source_kind === "mda_medcase" ? "读入与确认" : "上传与确认" }]} />
       <Main className="max-w-none space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>

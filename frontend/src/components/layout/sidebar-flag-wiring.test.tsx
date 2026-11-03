@@ -73,9 +73,10 @@ const chatDisabledMarkup = renderToStaticMarkup(
 );
 assert.doesNotMatch(chatDisabledMarkup, /href="\/chat"/);
 assert.match(chatDisabledMarkup, /href="\/my-skills"/);
-assert.match(chatDisabledMarkup, /href="\/library"/);
+assert.match(chatDisabledMarkup, /href="\/patient-records"/);
+assert.match(chatDisabledMarkup, /href="\/"/);
 assert.match(chatDisabledMarkup, /href="\/skill-runs"/);
-assert.match(chatDisabledMarkup, /grid-cols-3/);
+assert.match(chatDisabledMarkup, /grid-cols-4/);
 
 const chatEnabledMarkup = renderToStaticMarkup(
   <MobilePrimaryNavView
@@ -85,6 +86,6 @@ const chatEnabledMarkup = renderToStaticMarkup(
   />,
 );
 assert.match(chatEnabledMarkup, /href="\/chat"/);
-assert.match(chatEnabledMarkup, /grid-cols-4/);
+assert.match(chatEnabledMarkup, /grid-cols-5/);
 
 console.log("sidebar feature-flag wiring tests passed");

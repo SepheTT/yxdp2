@@ -284,42 +284,7 @@ export default function ExternalTenantsPage(): JSX.Element {
       <Header breadcrumbs={[{ label: "管理", href: "/platform-config" }, { label: "API 调用方" }]} />
       <Main>
         <div className="flex flex-col gap-6">
-          <PageSectionCard
-            title="API 调用方"
-            description="管理外部 API 调用方的访问身份、API key、已开放能力和调用记录。"
-            headerClassName="py-3"
-            action={
-              <div className="flex items-center gap-2">
-                <Button variant="outline" size="sm" onClick={() => void loadTenants()} disabled={loading}>
-                  <RefreshCcw className="size-4" />
-                  刷新
-                </Button>
-                <Button size="sm" onClick={() => setCreateOpen(true)}>
-                  <Building2 className="size-4" />
-                  新建调用方
-                </Button>
-              </div>
-            }
-          >
-            <div className="grid gap-1.5 px-4 py-3 sm:grid-cols-2 xl:grid-cols-4">
-              <div className="flex min-h-[38px] items-center justify-between gap-2 rounded-md border border-faint bg-card px-2 py-1 shadow-sm">
-                <div className="text-[9px] font-medium tracking-wide text-muted-foreground">调用方</div>
-                <div className="text-sm font-semibold">{tenantCount}</div>
-              </div>
-              <div className="flex min-h-[38px] items-center justify-between gap-2 rounded-md border border-faint bg-card px-2 py-1 shadow-sm">
-                <div className="text-[9px] font-medium tracking-wide text-muted-foreground">已启用</div>
-                <div className="text-sm font-semibold">{activeCount}</div>
-              </div>
-              <div className="flex min-h-[38px] items-center justify-between gap-2 rounded-md border border-faint bg-card px-2 py-1 shadow-sm">
-                <div className="text-[9px] font-medium tracking-wide text-muted-foreground">开放 API</div>
-                <div className="text-sm font-semibold">{exposureCount}</div>
-              </div>
-              <div className="flex min-h-[38px] items-center justify-between gap-2 rounded-md border border-faint bg-card px-2 py-1 shadow-sm">
-                <div className="text-[9px] font-medium tracking-wide text-muted-foreground">30 天调用</div>
-                <div className="text-sm font-semibold">{runCount}</div>
-              </div>
-            </div>
-          </PageSectionCard>
+
 
           {revealedKey ? (
             <div className="rounded-md border border-warning-border bg-warning-bg px-3 py-2 text-xs text-warning-fg">
@@ -328,7 +293,16 @@ export default function ExternalTenantsPage(): JSX.Element {
             </div>
           ) : null}
 
-          <PageSectionCard title="调用方列表" description="创建调用方后，可进入详情并为其开放具体能力。">
+          <PageSectionCard title="API 调用方" headingLevel={1} action={              <div className="flex items-center gap-2">
+                <Button variant="outline" size="sm" onClick={() => void loadTenants()} disabled={loading}>
+                  <RefreshCcw className="size-4" />
+                  刷新
+                </Button>
+                <Button size="sm" onClick={() => setCreateOpen(true)}>
+                  <Building2 className="size-4" />
+                  新建调用方
+                </Button>
+              </div>}>
             <ListToolbar>
               <div className="space-y-1.5">
                 <div className="text-badge text-muted-foreground">搜索</div>
@@ -415,6 +389,7 @@ export default function ExternalTenantsPage(): JSX.Element {
             )}
           </PageSectionCard>
 
+          {selectedTenantId ? <>
           <PageSectionCard
             title="调用方详情"
             description={selectedTenantId ? `当前调用方：${selectedTenantId}` : "选择一个调用方查看开放 API 和调用记录。"}
@@ -570,6 +545,7 @@ export default function ExternalTenantsPage(): JSX.Element {
               </div>
             )}
           </PageSectionCard>
+          </> : null}
         </div>
       </Main>
 
@@ -598,7 +574,7 @@ export default function ExternalTenantsPage(): JSX.Element {
             </label>
             <label className="flex items-center gap-2 text-sm">
               <Checkbox checked={newTenantEnsureUser} onCheckedChange={(checked) => setNewTenantEnsureUser(checked === true)} />
-              自动创建并启用 facade 用户
+              自动配置接口专用账户
             </label>
             <label className="flex items-center gap-2 text-sm">
               <Checkbox checked={newTenantGenerateKey} onCheckedChange={(checked) => setNewTenantGenerateKey(checked === true)} />

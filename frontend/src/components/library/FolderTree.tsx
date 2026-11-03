@@ -1,5 +1,6 @@
 "use client";
 
+import { SectionSkeleton } from "@/components/shared/SectionSkeleton";
 import { useEffect, useMemo, useState } from "react";
 import {
   ChevronDown,
@@ -137,7 +138,7 @@ export default function FolderTree({
   const scope: "system" | "user" = mode === "system_kb" ? "system" : "user";
   const [allFolders, setAllFolders] = useState<LibraryFolder[]>([]);
   const [totals, setTotals] = useState<{ all: number; unfiled: number } | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState("");
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [menuFolderId, setMenuFolderId] = useState<string | null>(null);
@@ -553,9 +554,7 @@ export default function FolderTree({
       </div>
 
       {loading && allFolders.length === 0 ? (
-        <div className="flex justify-center py-6">
-          <Loader2 className="h-4 w-4 animate-spin" />
-        </div>
+        <SectionSkeleton rows={4} label="正在加载目录" />
       ) : (
         <nav className="min-h-0 flex-1 overflow-y-auto px-2 py-2" aria-label="目录">
           {rootRow("all", allLabel, totals?.all, () => onSelect(null, scope))}

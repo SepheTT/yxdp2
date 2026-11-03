@@ -170,7 +170,7 @@ function SummaryCard({
   return (
     <div
       className={[
-        "rounded-xl border px-3 py-3 shadow-sm",
+        "clinical-task-metric border-l border-faint px-4 py-1",
         tone === "success"
           ? "border-success-border bg-success-bg"
           : tone === "danger"
@@ -289,8 +289,8 @@ export default function ScheduledTasksPage() {
           </Button>
         </Header>
         <Main className="space-y-6">
-          <section className="rounded-2xl border border-faint px-5 py-4 shadow-sm">
-            <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(720px,auto)] xl:items-center">
+          <section className="clinical-task-summary border border-faint bg-white px-5 py-4">
+            <div className="flex flex-wrap items-center justify-between gap-4">
               <div className="space-y-3">
                 <div className="h-8 w-44 rounded bg-muted" />
                 <div className="flex flex-wrap gap-2">
@@ -299,14 +299,15 @@ export default function ScheduledTasksPage() {
                   <div className="h-6 w-28 rounded-full bg-muted" />
                 </div>
               </div>
-              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              <div className="flex flex-wrap gap-5">
                 {Array.from({ length: 4 }).map((_, index) => (
                   <div key={index} className="h-20 rounded-xl border border-faint bg-background/80" />
                 ))}
               </div>
             </div>
           </section>
-          <PageSectionCard title="定时任务列表">
+          <PageSectionCard title="定时任务"
+          headingLevel={1}>
             <SectionSkeleton rows={6} variant="table" />
           </PageSectionCard>
         </Main>
@@ -361,70 +362,16 @@ export default function ScheduledTasksPage() {
 
   return (
     <>
-      <Header breadcrumbs={[{ label: "工作台" }, { label: "定时任务" }]}>
-        <Button size="sm" onClick={() => { setEditingTask(null); setDialogOpen(true); }}>
-          <Plus className="h-4 w-4 mr-1" /> 新建定时任务
-        </Button>
-      </Header>
-      <Main className="space-y-6">
-        <section className="rounded-2xl border border-faint px-5 py-4 shadow-sm">
-          <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(720px,auto)] xl:items-center">
-            <div className="space-y-3">
-              <h1 className="text-section-heading text-foreground">
-                定时任务
-              </h1>
-              <div className="flex flex-wrap gap-2 text-badge text-muted-foreground">
-                <Badge variant="secondary" className="bg-background/80">
-                  筛选结果 {total} 条
-                </Badge>
-                <Badge variant="secondary" className="bg-background/80">
-                  本页运行中 {pageStats.active + pageStats.executing} 条
-                </Badge>
-                <Badge variant="secondary" className="bg-background/80">
-                  已启用能力筛选 {distinctSkills.length} 项
-                </Badge>
-                {activeFilterCount > 0 ? (
-                  <Badge variant="warning" className="bg-background/80">
-                    已启用 {activeFilterCount} 个筛选条件
-                  </Badge>
-                ) : null}
-              </div>
-            </div>
-
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-              <SummaryCard
-                label="运行中"
-                value={String(pageStats.active)}
-                hint=""
-                tone="success"
-              />
-              <SummaryCard
-                label="执行中"
-                value={String(pageStats.executing)}
-                hint=""
-              />
-              <SummaryCard
-                label="已暂停"
-                value={String(pageStats.paused)}
-                hint=""
-              />
-              <SummaryCard
-                label="异常"
-                value={String(pageStats.error)}
-                hint=""
-                tone="danger"
-              />
-            </div>
-          </div>
-        </section>
-
+      <Main className="clinical-flat-list space-y-0">
         <PageSectionCard
-          title="定时任务列表"
+          title="定时任务"
+          headingLevel={1}
           action={(
+            <div className="flex items-center gap-3"><span className="text-xs text-muted-foreground">共 {total} 条 · 本页已启用 {pageStats.active + pageStats.executing}</span>
             <Button variant="outline" size="sm" onClick={() => void fetchData()} disabled={loading}>
               {loading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCcw className="mr-2 h-4 w-4" />}
               刷新
-            </Button>
+            </Button><Button size="sm" onClick={() => { setEditingTask(null); setDialogOpen(true); }}><Plus className="size-4" />新建定时任务</Button></div>
           )}
         >
           <ListToolbar
@@ -443,10 +390,7 @@ export default function ScheduledTasksPage() {
                   <TimerReset className="mr-2 h-4 w-4" />
                   重置筛选
                 </Button>
-                <Button size="sm" onClick={() => { setEditingTask(null); setDialogOpen(true); }}>
-                  <Plus className="mr-2 h-4 w-4" />
-                  新建定时任务
-                </Button>
+
               </>
             )}
           >
@@ -518,12 +462,7 @@ export default function ScheduledTasksPage() {
                 icon={<CalendarClock className="h-10 w-10" />}
                 title="还没有定时任务"
                 description="创建后可以在这里统一查看启停状态、调度频率和最近执行结果。"
-                action={(
-                  <Button onClick={() => { setEditingTask(null); setDialogOpen(true); }}>
-                    <Plus className="mr-2 h-4 w-4" />
-                    创建第一个定时任务
-                  </Button>
-                )}
+
               />
             </div>
           ) : (

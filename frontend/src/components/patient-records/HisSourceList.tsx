@@ -1,5 +1,6 @@
 "use client";
 
+import { SectionSkeleton } from "@/components/shared/SectionSkeleton";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -200,7 +201,7 @@ export function HisSourceList({ from, page, onPageChange }: Props) {
         {counted("failed") && !batchReading ? "；失败的仍在已选中，可再次读入" : ""}
       </span> : null}
     </div> : null}
-    {loading ? <p role="status" className="text-sm text-muted-foreground">正在读取院内病案列表…</p> : null}
+    {loading ? <SectionSkeleton variant="table" rows={5} label="正在读取院内病案列表" /> : null}
     {!loading && !listError && rows.length === 0 ?
       <div className="rounded-lg border border-dashed border-border p-12 text-center">
         <p>没有符合当前条件的院内病案。</p>

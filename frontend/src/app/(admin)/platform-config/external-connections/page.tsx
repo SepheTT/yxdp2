@@ -27,13 +27,7 @@ export default function ExternalConnectionsPage() {
 
   return (
     <>
-      <Header fixed>
-        <div className="flex min-w-0 items-center gap-2 text-caption text-muted-foreground">
-          <span>管理中心</span>
-          <span aria-hidden="true">/</span>
-          <span className="text-foreground">外部系统连接</span>
-        </div>
-      </Header>
+
       <Main>
         <ExternalConnectionsWorkspace />
       </Main>

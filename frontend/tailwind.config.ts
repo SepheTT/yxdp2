@@ -133,7 +133,7 @@ const config: Config = {
       },
       fontFamily: {
         sans: [
-          "var(--font-space-grotesk)",
+          "Segoe UI",
           "-apple-system",
           "BlinkMacSystemFont",
           "PingFang SC",

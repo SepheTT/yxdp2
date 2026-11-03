@@ -91,6 +91,7 @@ export default function SearchPage() {
     totalResults,
     hasLoading,
     hasError,
+    featureFlags,
   } = useUnifiedSearch(query);
 
   useEffect(() => {
@@ -120,17 +121,13 @@ export default function SearchPage() {
         <section className="rounded-[16px] border border-border bg-white p-6 shadow-sm">
           <div className="space-y-4">
             <div className="space-y-2">
-              <div className="inline-flex items-center gap-2 rounded-full border border-border bg-secondary px-3 py-1 text-[11px] font-medium text-muted-foreground">
-                <Search className="size-3.5 text-primary" />
-                统一搜索入口
-              </div>
               <div className="space-y-1">
                 <h1 className="text-2xl font-semibold tracking-tight text-foreground">搜索能力、资料或任务</h1>
                 <p className="text-sm leading-6 text-muted-foreground">
                   输入标题、名称或标识，快速找到页面入口和相关内容。
                 </p>
                 <p className="text-xs leading-5 text-muted-foreground">
-                  任务搜索标题和消息正文，范围为当前账号的全部可见对话；每组最多显示 5 条。文件和能力仍按名称搜索。
+                  按名称查找患者检查智能体、资料和可访问的功能页面。
                 </p>
               </div>
             </div>
@@ -154,7 +151,7 @@ export default function SearchPage() {
             </div>
 
             <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
-              <Badge variant="outline">任务标题和消息</Badge>
+              {featureFlags.chat ? <Badge variant="outline">对话任务</Badge> : null}
               <Badge variant="outline">文件名搜索</Badge>
               <Badge variant="outline">能力名称 / 标识</Badge>
               <Badge variant="outline">页面与管理入口</Badge>
@@ -210,6 +207,7 @@ export default function SearchPage() {
               )}
             </ResultSection>
 
+            {featureFlags.chat ? <>
             <ResultSection
               title="任务"
               description="搜索标题和消息正文，点击后打开会话并尝试定位到命中消息。"
@@ -243,6 +241,7 @@ export default function SearchPage() {
                 </div>
               )}
             </ResultSection>
+            </> : null}
 
             <ResultSection
               title="资料库文件"
@@ -281,7 +280,7 @@ export default function SearchPage() {
 
             <ResultSection
               title="能力"
-              description="按智能体或技能名称、说明和场景搜索，点击后进入同一底层 Skill 运行入口。"
+              description="按智能体名称、说明和适用场景搜索，选择后查看或运行。"
               count={capabilityBucket.items.length}
               loading={capabilityBucket.loading}
               error={capabilityBucket.error}

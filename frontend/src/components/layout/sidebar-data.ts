@@ -128,17 +128,17 @@ export const MEMBER_MGMT_ITEMS = [
 
 export const SETTINGS_ITEM = capabilityItem('people.personal_settings', Settings)
 
-export const HOME_ITEM = capabilityItem('home.dashboard', Home)
+export const HOME_ITEM = capabilityItem('home.dashboard', Home, '药师工作站')
 export const PRODUCT_TASK_ITEM = capabilityItem('agents.chat', MessageSquare, '任务')
 export const PRODUCT_CAPABILITY_ITEM = {
-  ...capabilityItem('agents.my_skills', Briefcase, '能力'),
+  ...capabilityItem('agents.my_skills', Briefcase, '智能体中心'),
   activeMatch: 'capability_group' as const,
 }
 export const PRODUCT_KNOWLEDGE_ITEM = {
   ...capabilityItem('knowledge.library', FolderOpen, '知识'),
   activeMatch: 'knowledge_group' as const,
 }
-export const PRODUCT_PATIENT_RECORDS_ITEM = capabilityItem('patient_records.list', FileText, '病历')
+export const PRODUCT_PATIENT_RECORDS_ITEM = capabilityItem('patient_records.list', FileText, '患者病历')
 export const WORKSPACE_PATIENT_RECORDS_ITEM = capabilityItem('patient_records.list', FileText, '病历中心')
 export const PRODUCT_RUNS_ITEM = capabilityItem('tasks.runs', FileText, '运行记录')
 export const MANAGEMENT_CENTER_ITEM = {
@@ -182,12 +182,13 @@ export function buildSidebarData(flags: {
         {
           title: '导航',
           items: [
-            ...(flags.chatEnabled ? [PRODUCT_TASK_ITEM] : []),
-            PRODUCT_CAPABILITY_ITEM,
-            PRODUCT_KNOWLEDGE_ITEM,
+            HOME_ITEM,
             PRODUCT_PATIENT_RECORDS_ITEM,
+            PRODUCT_CAPABILITY_ITEM,
             ...(isMember && flags.schedulerEnabled ? [SCHEDULED_TASKS_ITEM] : []),
             PRODUCT_RUNS_ITEM,
+            PRODUCT_KNOWLEDGE_ITEM,
+            ...(flags.chatEnabled ? [{ ...PRODUCT_TASK_ITEM, title: '药学助手' }] : []),
             ...(vocabularyVisible ? [VOCABULARY_ITEM] : []),
             ...(isAdmin ? [MANAGEMENT_CENTER_ITEM] : []),
           ],

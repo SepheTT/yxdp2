@@ -38,7 +38,7 @@ export default function PlatformConfigPage() {
       </Header>
       <Main>
         <ManagementCenterSections capabilities={capabilities} />
-        <PendingEncounterTrials />
+
       </Main>
     </>
   );

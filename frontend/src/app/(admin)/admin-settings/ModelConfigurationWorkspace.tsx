@@ -99,7 +99,7 @@ const TASK_LABELS: Record<string, string> = {
   illegal_request_rejected: "不合规请求拦截",
 };
 
-type WorkspaceTab = "usage" | "services" | "models" | "advanced";
+export type WorkspaceTab = "usage" | "services" | "models" | "advanced";
 
 type UsageDraft = {
   daily_chat_model_id: string;
@@ -108,6 +108,8 @@ type UsageDraft = {
 };
 
 type Props = {
+  view?: WorkspaceTab;
+  onViewChange?: (view: WorkspaceTab) => void;
   registry: LlmRegistryInfo | null;
   modelInfo: LlmModelInfo | null;
   loading: boolean;
@@ -174,8 +176,12 @@ export function ModelConfigurationWorkspace({
   registryMode,
   registryForcedDisabled,
   onRefresh,
+  view,
+  onViewChange,
 }: Props) {
-  const [activeTab, setActiveTab] = useState<WorkspaceTab>("usage");
+  const [localTab, setLocalTab] = useState<WorkspaceTab>("usage");
+  const activeTab = view ?? localTab;
+  const setActiveTab = (next: WorkspaceTab) => { setLocalTab(next); onViewChange?.(next); };
   const [usageDraft, setUsageDraft] = useState<UsageDraft>(() => scenarioFromRegistry(registry));
   const [savingUsage, setSavingUsage] = useState(false);
   const [selectedModelId, setSelectedModelId] = useState("");
@@ -486,6 +492,7 @@ export function ModelConfigurationWorkspace({
 
   return (
     <div className="space-y-5">
+      {view === undefined ? <>
       <Tabs value={activeTab} onValueChange={(value) => setActiveTab(value as WorkspaceTab)}>
         <div className="overflow-x-auto border-b border-faint">
           <TabsList className="h-auto min-w-max rounded-none bg-transparent p-0">
@@ -507,13 +514,14 @@ export function ModelConfigurationWorkspace({
           </TabsList>
         </div>
       </Tabs>
+      </> : null}
 
       {registryMode !== "true" || registryForcedDisabled ? (
         <div className="flex gap-3 rounded-md border border-warning-border bg-warning-bg px-4 py-3 text-sm text-warning-fg">
           <AlertTriangle className="mt-0.5 size-4 shrink-0" />
           <div>
-            <div className="font-medium">模型设置已保存，但当前运行环境尚未完全启用模型路由</div>
-            <div className="mt-1 text-xs">页面配置不会丢失；启用运行接管后，新任务会按这里的设置执行。</div>
+            <div className="font-medium">当前环境尚未接管模型路由</div>
+            <div className="mt-1 text-xs">这里的配置在运行接管后才会用于新任务。</div>
           </div>
         </div>
       ) : null}

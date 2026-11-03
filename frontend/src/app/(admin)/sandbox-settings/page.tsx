@@ -377,56 +377,7 @@ export default function SandboxSettingsPage() {
               平台运维工具，保存和重建镜像会影响后续技能运行环境。请确认当前操作已获授权。
             </AlertDescription>
           </Alert>
-          <section className="rounded-lg border border-border bg-card px-6 py-6">
-            <div className="grid gap-5 lg:grid-cols-[1.15fr_0.85fr] lg:items-end">
-              <div className="space-y-4">
-                <div className="flex flex-wrap gap-2">
-                  <Badge variant="outline" className="bg-card">平台运维</Badge>
-                  <Badge variant={state.management_enabled ? "success" : "secondary"} className="bg-card">
-                    {state.management_enabled ? "Docker 后端可管理" : `后端 ${state.backend}`}
-                  </Badge>
-                  {state.packages_dirty ? (
-                    <Badge variant="warning" className="bg-card">
-                      需要重建
-                    </Badge>
-                  ) : null}
-                </div>
-                <div className="space-y-2">
-                  <h1 className="text-3xl font-semibold tracking-tight text-foreground">沙箱环境管理</h1>
-                  <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
-                    管理 Python / npm 包列表、触发镜像重建，并查看构建历史与日志。
-                  </p>
-                </div>
-                <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
-                  <Badge variant="secondary" className="bg-card">Python 包 {pyPackages.length} 个</Badge>
-                  <Badge variant="secondary" className="bg-card">npm 包 {npmPackages.length} 个</Badge>
-                  <Badge variant="secondary" className="bg-card">构建历史 {state.build_history.length} 条</Badge>
-                </div>
-              </div>
-
-              <div className="grid gap-3 sm:grid-cols-3">
-                <div className="rounded-lg border border-faint bg-card px-4 py-4 shadow-sm">
-                  <div className="text-xs font-medium tracking-wide text-muted-foreground">当前镜像</div>
-                  <div className="mt-2 text-sm font-semibold tracking-tight text-foreground break-all">
-                    {state.active?.image_tag || "skill-runtime:latest"}
-                  </div>
-                  <div className="mt-1 text-xs text-muted-foreground">正在被调度器使用的镜像标签。</div>
-                </div>
-                <div className="rounded-lg border border-faint bg-card px-4 py-4 shadow-sm">
-                  <div className="text-xs font-medium tracking-wide text-muted-foreground">构建状态</div>
-                  <div className="mt-2 text-lg font-semibold tracking-tight text-foreground">
-                    {isBuildActive ? statusLabel(state.current_job?.status || "building") : "空闲"}
-                  </div>
-                  <div className="mt-1 text-xs text-muted-foreground">构建中会自动轮询刷新状态。</div>
-                </div>
-                <div className="rounded-lg border border-success-border bg-success-bg px-4 py-4 shadow-sm">
-                  <div className="text-xs font-medium tracking-wide text-muted-foreground">可回滚版本</div>
-                  <div className="mt-2 text-2xl font-semibold tracking-tight text-foreground">{successfulBuilds.length}</div>
-                  <div className="mt-1 text-xs text-muted-foreground">已成功完成的历史 build 数量。</div>
-                </div>
-              </div>
-            </div>
-          </section>
+          <section className="clinical-list-heading"><h1>运行环境</h1><Badge variant={state.management_enabled ? "success" : "secondary"}>{state.management_enabled ? "可管理" : `后端 ${state.backend}`}</Badge><span className="text-xs text-muted-foreground">{isBuildActive ? statusLabel(state.current_job?.status || "building") : "空闲"} · 可回滚 {successfulBuilds.length} 个版本</span></section>
 
           {/* Management disabled warning */}
           {!state.management_enabled && (

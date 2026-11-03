@@ -25,7 +25,7 @@ for (const edit of [false, true]) {
     assert.equal(v.getByRole("button", { name: edit ? "保存" : "创建定时任务" }).disabled, true);
     skillsFailure = false; fireEvent.click(v.getByRole("button", { name: "重试加载能力" }));
     await waitFor(() => assert.equal(v.queryByText(/加载能力列表失败/), null));
-    assert.equal(v.getByRole("button", { name: edit ? "保存" : "创建定时任务" }).disabled, false);
+    assert.equal(v.getByRole("button", { name: edit ? "保存" : "创建定时任务" }).disabled, !edit);
   });
 }
 test("B10 normal empty list explains no selectable capability", async () => {

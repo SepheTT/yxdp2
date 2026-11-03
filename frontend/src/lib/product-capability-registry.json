@@ -3,7 +3,7 @@
   "entries": [
     {
       "id": "home.dashboard",
-      "label": "首页",
+      "label": "患者工作台",
       "description": "个人工作摘要和常用入口",
       "route": "/",
       "sourceFile": "src/app/page.tsx",
@@ -186,7 +186,7 @@
     },
     {
       "id": "agents.my_skills",
-      "label": "能力",
+      "label": "智能体中心",
       "description": "统一浏览智能体和技能，并按当前用户授权启动能力",
       "route": "/my-skills",
       "sourceFile": "src/app/my-skills/page.tsx",
@@ -497,7 +497,7 @@
     },
     {
       "id": "knowledge.library",
-      "label": "知识",
+      "label": "资料库",
       "description": "浏览个人、对话、AI 产物和授权知识",
       "route": "/library",
       "sourceFile": "src/app/(admin)/library/page.tsx",
@@ -523,7 +523,7 @@
     },
     {
       "id": "patient_records.list",
-      "label": "病历",
+      "label": "患者病历",
       "description": "查看和管理自己的病历原件",
       "route": "/patient-records",
       "sourceFile": "src/app/(reviewer)/patient-records/page.tsx",
@@ -600,7 +600,7 @@
     },
     {
       "id": "knowledge.submissions",
-      "label": "资料提交与审批",
+      "label": "知识提交与审批",
       "description": "查看自己的知识提交或审批部门申请",
       "route": "/kb-submissions",
       "sourceFile": "src/app/(admin)/kb-submissions/page.tsx",
@@ -625,7 +625,7 @@
     },
     {
       "id": "knowledge.rule_assets",
-      "label": "规则工作台",
+      "label": "规则资产审核",
       "description": "管理有权访问的规则集合并执行临床签署",
       "route": "/rule-assets",
       "sourceFile": "src/app/(admin)/rule-assets/page.tsx",
@@ -672,10 +672,10 @@
         "给药途径"
       ],
       "showInPrimaryNav": false,
-      "showInManagementDirectory": true,
+      "showInManagementDirectory": false,
       "managementGroup": "knowledge_admin",
       "showInGlobalSearch": true,
-      "entrySurface": "sidebar",
+      "entrySurface": "header",
       "backendPolicyRef": "terminology_admin_or_clinical_source_acl"
     },
     {
@@ -706,7 +706,7 @@
     },
     {
       "id": "people.departments",
-      "label": "部门管理",
+      "label": "科室管理",
       "description": "管理科室与部门架构",
       "route": "/departments",
       "sourceFile": "src/app/(admin)/departments/page.tsx",
@@ -997,7 +997,7 @@
     },
     {
       "id": "agent_admin.sandbox_settings",
-      "label": "运行时镜像",
+      "label": "运行环境",
       "description": "管理沙箱镜像、构建、日志和回滚",
       "route": "/sandbox-settings",
       "sourceFile": "src/app/(admin)/sandbox-settings/page.tsx",
@@ -1022,7 +1022,7 @@
     },
     {
       "id": "knowledge_admin.kb",
-      "label": "知识库管理",
+      "label": "知识库文档",
       "description": "管理系统知识库文档和索引",
       "route": "/kb",
       "sourceFile": "src/app/(admin)/kb/page.tsx",

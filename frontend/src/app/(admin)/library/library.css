@@ -1,46 +1,39 @@
 /* ─── Library Page Layout ─────────────────────────────────────────── */
 
-/*
- * One compact row: 标题 + 来源 tabs on the left, 管理 + 上传文件 on the right.
- * The old hero stacked a title, a paragraph, a tab row and up to six status
- * chips — two to three rows of chrome above a three-pane workspace.
- */
+/* One page toolbar: title, source filter and context-appropriate actions. */
+.library-workspace { gap: 8px; }
 .library-topbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  min-height: 52px;
   gap: 16px;
-  padding: 10px 16px;
-  border: 1px solid var(--border-faint, rgba(0, 0, 0, 0.06));
-  border-radius: var(--radius, 12px);
-  background: var(--card);
-  box-shadow: var(--shadow-sm);
+  padding: 8px 12px;
+  border: 1px solid var(--border-faint);
+  border-radius: 3px;
+  background: #fff;
   flex-shrink: 0;
 }
-
-.library-topbar-lead {
-  display: flex;
-  align-items: center;
-  gap: 20px;
-  min-width: 0;
+.library-topbar-lead { display: flex; align-items: center; gap: 16px; flex: 1; min-width: 0; }
+.library-topbar .library-topbar-title { margin: 0; font-size: 18px; line-height: 28px; font-weight: 600; letter-spacing: 0; white-space: nowrap; }
+.library-source-control { display: flex; align-items: center; gap: 8px; min-width: 0; border-left: 1px solid #e5e7eb; padding-left: 16px; }
+.library-source-label { flex-shrink: 0; font-size: 12px; color: #7a8391; }
+.library-source-control > [data-slot="tabs"] { min-width: 0; overflow-x: auto; scrollbar-width: thin; }
+.library-source-control .library-source-tabs[data-slot="tabs-list"] {
+  display: inline-flex; flex-wrap: nowrap; align-items: center; gap: 0;
+  height: 32px; min-height: 32px; padding: 0;
+  border: 1px solid #dce0e6; border-radius: 3px; background: #f8f9fb;
+  box-shadow: none; overflow: hidden; max-width: none;
 }
-
-.library-topbar-title {
-  margin: 0;
-  font-size: 22px;
-  font-weight: 600;
-  line-height: 1.2;
-  letter-spacing: -0.01em;
-  white-space: nowrap;
-}
-
-.library-topbar-actions {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
-  flex-shrink: 0;
-}
+.library-source-tabs [data-slot="tabs-trigger"] { height: 30px; padding: 0 12px; border: 0; border-right: 1px solid #e1e5eb; border-radius: 0; background: transparent; color: #5b6574; font-size: 13px; font-weight: 400; line-height: 30px; box-shadow: none; }
+.library-source-tabs [data-slot="tabs-trigger"]:last-child { border-right: 0; }
+.library-source-tabs [data-slot="tabs-trigger"][data-state="active"] { background: transparent; color: #1558ce; font-weight: 500; border-bottom: 0; box-shadow: none; }
+.library-source-tabs [data-slot="tabs-trigger"]:hover { background: #f0f3f8; }
+.library-source-tabs [data-slot="tabs-trigger"]:focus-visible { outline: 2px solid #1558ce; outline-offset: -2px; }
+.library-topbar-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-shrink: 0; }
+.library-topbar-actions [data-slot="button"] { height: 32px; min-height: 32px; font-size: 13px; font-weight: 400; gap: 6px; padding: 0 12px; }
+.library-topbar-actions [data-slot="button"] svg { width: 14px; height: 14px; margin-right: 0; }
+.library-topbar-actions [data-slot="button"]:disabled { opacity: 1; color: #9aa3af; background: #f5f6f8; border: 1px solid #e1e5eb; pointer-events: auto; cursor: not-allowed; box-shadow: none; }
 
 .library-page {
   display: grid;
@@ -285,24 +278,9 @@
 }
 
 @media (max-width: 767px) {
-  .library-topbar {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 10px;
-    padding: 12px;
-  }
-
-  .library-topbar-lead {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 10px;
-  }
-
-  .library-topbar-actions {
-    justify-content: flex-start;
-  }
-
-  .library-main {
-    min-height: 0;
-  }
+  .library-topbar { flex-wrap: wrap; gap: 8px 12px; padding: 10px 12px; }
+  .library-topbar-lead { width: 100%; flex-basis: 100%; gap: 12px; }
+  .library-source-control { padding-left: 12px; }
+  .library-topbar-actions { justify-content: flex-end; margin-left: auto; }
+  .library-main { min-height: 0; }
 }

@@ -1,8 +1,9 @@
 "use client";
 
+import { SectionSkeleton } from "@/components/shared/SectionSkeleton";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft, FileSearch } from "lucide-react";
+import { ArrowLeft, FileSearch, RefreshCw } from "lucide-react";
 
 import {
   getDocumentDistillationWorkspace,
@@ -177,40 +178,28 @@ export default function DocumentDistillationPage() {
   if (!user || user.role !== "admin") return null;
 
   return <>
-    <Header fixed>
-      <div className="flex min-w-0 items-center gap-3">
-        <FileSearch className="size-5 text-muted-foreground" />
-        <h1 className="truncate text-base font-semibold">文档知识任务</h1>
-      </div>
-    </Header>
     <Main fixed className="max-w-none gap-4 px-5 py-4 xl:px-6 [&>*+*]:mt-4">
       <section className="task-topbar" data-testid="document-task-topbar">
         <div className="task-topbar-lead">
-          <h2 className="task-topbar-title">文档知识任务</h2>
+          <h1 className="task-topbar-title">文档知识任务</h1>
           <Tabs value={tab} onValueChange={(value) => selectTab(value as DocumentKnowledgeTaskTab)}>
             <TabsList className="h-9">
-              <TabsTrigger value="running">进行中</TabsTrigger>
-              <TabsTrigger value="review">等待审核</TabsTrigger>
-              <TabsTrigger value="attention">需要处理</TabsTrigger>
+              <TabsTrigger value="running">进行中 {counts.running}</TabsTrigger>
+              <TabsTrigger value="review">等待审核 {counts.review}</TabsTrigger>
+              <TabsTrigger value="attention">需要处理 {counts.attention}</TabsTrigger>
             </TabsList>
           </Tabs>
         </div>
-        <Button variant="outline" className="h-9 px-4" data-testid="document-task-back-to-library" onClick={() => router.push("/library")}>
+        <div className="flex gap-2"><Button variant="outline" className="h-9 px-4" onClick={() => void refresh()} disabled={refreshing} data-testid="document-task-refresh"><RefreshCw className="mr-2 size-4" />刷新</Button><Button variant="outline" className="h-9 px-4" data-testid="document-task-back-to-library" onClick={() => router.push("/library")}>
           <ArrowLeft className="mr-2 size-4" />
           返回资料库
-        </Button>
+        </Button></div>
       </section>
 
-      <div className="task-workspace">
-        <DocumentKnowledgeTaskOverview
-          tab={tab}
-          counts={counts}
-          onSelectTab={selectTab}
-          onOpenLibrary={() => router.push("/library?document_knowledge=available")}
-        />
+      <div className={`task-workspace clinical-task-workspace ${selectedTask ? "has-selection" : ""}`}>
         {loading ? (
           <section className="task-pane task-pane--main">
-            <div className="task-empty">正在加载任务…</div>
+            <SectionSkeleton variant="table" rows={5} label="正在加载文档任务" />
           </section>
         ) : error ? (
           // The failure is contained in the middle column: the tabs on the left
@@ -228,6 +217,7 @@ export default function DocumentDistillationPage() {
           </section>
         ) : (
           <DocumentKnowledgeTaskList
+            hideHeader
             tab={tab}
             tasks={visible}
             page={page}
@@ -244,7 +234,7 @@ export default function DocumentDistillationPage() {
             onRefresh={() => void refresh()}
           />
         )}
-        <DocumentKnowledgeTaskDetail task={selectedTask} onOpen={openTask} />
+        {selectedTask ? <DocumentKnowledgeTaskDetail task={selectedTask} onOpen={openTask} /> : null}
       </div>
     </Main>
   </>;

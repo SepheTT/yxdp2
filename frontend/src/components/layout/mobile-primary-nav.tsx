@@ -3,14 +3,15 @@
 import React from "react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
-import { Briefcase, FileText, FolderOpen, ListChecks } from "lucide-react"
+import { Briefcase, FileText, Home, ListChecks, Users } from "lucide-react"
 import { cn } from "@/lib/utils"
 
 const BASE_ITEMS = [
-  { label: "任务", href: "/chat", icon: ListChecks },
-  { label: "能力", href: "/my-skills", icon: Briefcase },
-  { label: "知识", href: "/library", icon: FolderOpen },
+  { label: "工作站", href: "/", icon: Home },
+  { label: "患者", href: "/patient-records", icon: Users },
+  { label: "智能体", href: "/my-skills", icon: Briefcase },
   { label: "运行记录", href: "/skill-runs", icon: FileText },
+  { label: "药学助手", href: "/chat", icon: ListChecks },
 ]
 
 export function getMobilePrimaryNavItems(chatEnabled: boolean) {
@@ -34,7 +35,7 @@ export function MobilePrimaryNavView({
       aria-label="主要导航"
       className={cn(
         "fixed inset-x-0 bottom-0 z-40 grid h-[calc(64px+env(safe-area-inset-bottom))] border-t border-faint bg-surface-raised pb-[env(safe-area-inset-bottom)] md:hidden",
-        chatEnabled ? "grid-cols-4" : "grid-cols-3",
+        chatEnabled ? "grid-cols-5" : "grid-cols-4",
       )}
     >
       {items.map((item) => {

@@ -117,7 +117,7 @@ export function AppSidebar({
     isMobile,
     sidebarState: state,
   })
-  const brandHref = productShellEnabled && chatEnabled ? '/chat' : '/'
+  const brandHref = user?.access_profile !== 'chat_first' ? '/' : productShellEnabled && chatEnabled ? '/chat' : '/'
 
   return (
     <Sidebar collapsible={collapsible}>
