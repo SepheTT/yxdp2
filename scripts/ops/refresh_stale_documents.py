@@ -56,7 +56,8 @@ SELECT d.doc_id, d.active_parse_run_id, f.original_name, f.file_sha256,
 FROM kb_documents d
 JOIN files f ON f.file_id = d.source_file_id
 JOIN document_parse_runs p ON p.parse_run_id = d.active_parse_run_id
-WHERE f.lifecycle_status <> 'deleted'
+-- Ingest redoes only active files (an archived one fails source_file_not_active).
+WHERE coalesce(f.lifecycle_status, 'active') = 'active'
 ORDER BY d.doc_id
 """
 
