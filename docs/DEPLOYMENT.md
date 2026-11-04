@@ -50,6 +50,20 @@
 
 ### 2.1 构建机：构建离线发布包
 
+**对外交付 / 医院部署前检查：**在最终待交付代码的源码仓库根目录运行现有
+`stale_acceptance` 检查（研发本机脚本，不随发布包分发）：
+
+```bash
+PYTHONPYCACHEPREFIX=/tmp/pycache backend/.venv/bin/python ~/.yxdp2/ops/stale_acceptance.py
+```
+
+输出非空表示这些已批准能力在当前代码上待重新验收。交付前按
+[真实取证方法](../tasks/platform-capability/acceptance/record-real-acceptance-2026-11-03.md)
+重新取证、审核并更新登记，再复查至输出为空。日常开发、合并及用户创建 / 保存 /
+试跑 / 发布只提示“这项能力在当前代码上尚未重新验收”，不因指纹过期阻断；
+从未批准过的 trial 能力继续按原权限限制。登记中的历史证据不代表当前代码已通过验收。
+若构建机没有该本机脚本，由研发在相同交付代码上完成检查并随交付附检查结果。
+
 ```bash
 git clone <repo-url> yxdp2-deploy && cd yxdp2-deploy
 ./scripts/build.sh              # 默认构建 HEAD；也可 ./scripts/build.sh <git-ref>

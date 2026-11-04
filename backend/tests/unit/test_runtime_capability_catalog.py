@@ -331,9 +331,9 @@ class GeneratorTests(unittest.TestCase):
         self.assertEqual(len(single), 1)
         self.assertEqual({b['id'] for b in single[0]['bindings']}, {'input.encounter:authoring', 'input.encounter:workflow_v2'})
         batch = next(e for e in entries if e['id'] == 'input.list<encounter>')
-        # Accepted only with an approved proof matching the current fingerprint; otherwise an admin/dev trial.
-        proven = any(r['status'] == 'passed' and r['approved_by'] and
-                     r['implementation_hash'] == batch['bindings'][0]['implementation_hash']
+        # A complete historical approval stays public after fingerprint drift.
+        proven = any(r['status'] in ('passed', 'stale') and r['approved_by'] and r['approved_at'] and
+                     r['implementation_hash'] and r['dependencies']
                      for r in batch['acceptance_refs'])
         self.assertEqual((batch['category'], batch['status'], batch['audience'], batch['selectable']),
                          ('input', 'accepted', ['member', 'admin', 'dev'], True) if proven
@@ -395,9 +395,9 @@ class GeneratorTests(unittest.TestCase):
         with patch.object(sources,'registered_source_keys',return_value=keys), self.assertRaisesRegex(ValueError,'uncovered'):
             self.build(role='admin')
 
-    def test_acceptance_is_exact_safe_and_stale_proof_never_accepts(self):
+    def test_acceptance_is_exact_safe_and_incomplete_stale_proof_never_accepts(self):
         policy,index=service._load_catalog_metadata()
-        record=index.records[0].model_copy(update={'status':'passed','implementation_hash':'old_hash'})
+        record=index.records[0].model_copy(update={'status':'passed','implementation_hash':'old_hash','approved_by':None})
         refs=service._acceptance_for(record.entry_ref,{'id':record.binding_ref},'new_hash',AcceptanceIndex(schema_version='runtime_capability_acceptance_v1',records=[record]))
         self.assertEqual(refs[0].status,'stale')
         other=record.entry_ref.model_copy(update={'variant':'wrong_variant'})

@@ -18,11 +18,10 @@ from tests.unit import test_patient_record_result_contract as fixture
 
 
 def before_acceptance():
-    """Real policy with every approval stale, as after any code change; the live
-    acceptance file is current right after a re-proof write-back."""
+    """Real policy with no historical approval: genuine admin-only trials."""
     policy,index=catalog._load_catalog_metadata()
-    stale=[r.model_copy(update={'status':'stale'}) if r.status=='passed' else r for r in index.records]
-    return patch.object(catalog,'_load_catalog_metadata',return_value=(policy,index.model_copy(update={'records':stale})))
+    pending=[r.model_copy(update={'status':'pending', 'approved_by':None, 'approved_at':None}) for r in index.records]
+    return patch.object(catalog,'_load_catalog_metadata',return_value=(policy,index.model_copy(update={'records':pending})))
 
 
 def config(variant=0):

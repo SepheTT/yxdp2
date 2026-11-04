@@ -128,6 +128,44 @@ class CreationPG(unittest.TestCase):
                     inputs={'encounter':{'encounter_id':self.eid,'version_id':self.vid}},run_purpose='studio_eval',lifecycle_enforcement='allow_non_active'))
             self.assertEqual(conn.execute('SELECT count(*) AS n FROM general_runs').fetchone()['n'],before)
 
+    def test_stale_approved_member_saves_previews_and_publishes(self):
+        from app.services import skill_run_service as streams
+        from app.services import patient_record_skill_input as inputs
+        value = template_draft()
+        template = TEMPLATES[1]  # The historically approved general record template.
+        value['skill_spec'].update(template=template.reference(), material_plan=template.default_plan(),
+            input_schema={'source': 'prompt_editor', **template.catalog()['input_schema']},
+            output_schema={'source': 'prompt_editor', **template.catalog()['output_schema']})
+        policy, index = catalog._load_catalog_metadata()
+        records = [r.model_copy(update={'implementation_hash': 'previous-code-hash'}) if r.status == 'passed' else r
+                   for r in index.records]
+        with self.connection() as conn, \
+             patch.object(catalog, '_load_catalog_metadata', return_value=(policy, index.model_copy(update={'records': records}))), \
+             patch.object(skills, '_run_deep_agent_preflight', return_value=('ready', None)):
+            conn.execute("UPDATE users SET role='member' WHERE user_id=%s", (self.owner,))
+            result = service._apply_deep_agent_skill(conn, draft=value, user_id=self.owner, is_admin=False)
+            row = conn.execute('SELECT * FROM skill_versions WHERE skill_version_id=%s', (result['version_id'],)).fetchone()
+            skill = conn.execute('SELECT * FROM skills WHERE skill_id=%s', (result['skill_id'],)).fetchone()
+            public = catalog.build_runtime_capability_catalog(conn, user_id=self.owner, include_resources=False)
+            marked = next(t for t in public['templates'] if t['variant'] == template.variant)
+            self.assertEqual(marked['catalog_status'], 'accepted')
+            self.assertTrue(marked['acceptance_stale'])
+            # Reach the input owner after the real studio_eval gate; no model run is needed.
+            with patch.object(inputs, 'parse_input', side_effect=RuntimeError('preview-gate-passed')) as parse:
+                with self.assertRaisesRegex(RuntimeError, 'preview-gate-passed'):
+                    asyncio.run(streams.stream_skill_run(conn, skill, row, user_id=self.owner, is_admin=False,
+                        inputs={}, run_purpose='studio_eval', lifecycle_enforcement='allow_non_active'))
+                parse.assert_called_once()
+            # Per-skill result approval is a separate prerequisite, unchanged by catalog drift.
+            with self.assertRaisesRegex(ValueError, 'encounter_trial_run_required'):
+                skills.publish_version(conn, result['skill_id'], result['version_id'], 'fixture',
+                    user_id=self.owner, is_admin=False)
+            with patch('app.services.patient_record_publish_service.encounter_publish_readiness', return_value=None):
+                skills.publish_version(conn, result['skill_id'], result['version_id'], 'fixture',
+                    user_id=self.owner, is_admin=False)
+            saved = conn.execute('SELECT is_published FROM skill_versions WHERE skill_version_id=%s', (result['version_id'],)).fetchone()
+            self.assertTrue(saved['is_published'])
+
     def test_one_shot_fake_reads_generated_catalog_and_unknown_block_rejected(self):
         settings=replace(get_settings(),feature_general_engine=True,deep_agent_tool_runtime_enabled=True)
         with self.connection() as conn:

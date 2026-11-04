@@ -3,7 +3,7 @@ from tests.support import test_env  # noqa: F401
 from copy import deepcopy
 from dataclasses import replace
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from app.core.config import get_settings
 from app.schemas.runtime_capability_catalog import AcceptanceIndex, AcceptanceRef, EntryRef
@@ -55,12 +55,11 @@ class CatalogAcceptanceTests(unittest.TestCase):
                 self.assertTrue(record.limitations)
                 self.assertTrue(record.result_ref)
                 self.assertTrue(record.result_hash)
-        # An entry is accepted exactly when every binding has an approved proof whose
-        # fingerprint matches the current code; a dependency change demotes it to trial.
+        # Complete historical approvals remain accepted; freshness is separate.
         for entry in self.original['entries']:
             with self.subTest(entry=entry['id']):
-                proven = all(any(r['status'] == 'passed' and r['approved_by'] and
-                                 r['implementation_hash'] == b['implementation_hash']
+                proven = all(any(r['status'] in ('passed', 'stale') and r['approved_by'] and r['approved_at'] and
+                                 r['implementation_hash'] and r['dependencies']
                                  for r in b['acceptance_refs']) for b in entry['bindings'])
                 self.assertEqual(entry['status'], 'accepted' if proven else 'trial')
 
@@ -100,14 +99,68 @@ class CatalogAcceptanceTests(unittest.TestCase):
                     result = self.build(proofs[:absent] + proofs[absent + 1:], role='admin')
                     self.assertEqual(next(e for e in result['entries'] if e['id'] == identity)['status'], 'trial')
 
-    def test_hash_dependency_and_variant_drift_do_not_promote(self):
+    def test_inconsistent_dependencies_and_wrong_variant_do_not_promote(self):
         entry = next(e for e in self.original['entries'] if e.get('variant') == 'medication_review')
         proof = self.proofs([entry])[0]
-        for mutation in ({'implementation_hash': 'old-hash'}, {'dependencies': {'old': 'hash'}},
+        for mutation in ({'dependencies': {'old': 'hash'}},
                          {'entry_ref': proof.entry_ref.model_copy(update={'variant': 'general_record_check'})}):
             with self.subTest(mutation=list(mutation)):
                 result = self.build([proof.model_copy(update=mutation)], role='admin')
                 self.assertEqual(next(e for e in result['entries'] if e.get('variant') == 'medication_review')['status'], 'trial')
+
+    def test_approved_code_drift_stays_usable_and_marks_catalog_and_slices(self):
+        records = [r.model_copy(update={'implementation_hash': 'old-hash', 'dependencies': {'old.py': 'hash'}})
+                   for r in self.proofs()]
+        result = self.build(records, role='member')
+        self.assertEqual(len(result['entries']), len(self.original['entries']))
+        self.assertTrue(all(e['status'] == 'accepted' and e['acceptance_stale'] for e in result['entries']))
+        self.assertTrue(all(e['visibility'] == 'public' for e in result['entries']))
+        for view in ('tools', 'input_types', 'material_blocks', 'templates', 'nodes'):
+            self.assertTrue(all(item['catalog_status'] == 'accepted' and item['acceptance_stale'] for item in result[view]))
+        self.assertTrue(all(r['status'] == 'stale' for e in result['entries'] for r in e['acceptance_refs']))
+        fresh = self.build(records + [r.model_copy(update={'record_id': 'fresh:' + r.record_id}) for r in self.proofs()], role='member')
+        self.assertTrue(all(not e['acceptance_stale'] for e in fresh['entries']))
+        # Expired approval does not turn a disabled runtime on.
+        with patch.object(catalog, 'get_settings', return_value=replace(self.settings, deep_agent_tool_runtime_enabled=False)):
+            disabled = self.build(records, role='member')
+        self.assertTrue(all(not e['selectable'] and e['acceptance_stale'] for e in disabled['entries'] if e['kind'] == 'block'))
+
+    def test_expired_incomplete_failed_or_unapproved_records_stay_trial(self):
+        entry = next(e for e in self.original['entries'] if e.get('variant') == 'medication_review')
+        proof = self.proofs([entry])[0].model_copy(update={'implementation_hash': 'old-hash'})
+        mutations = [{key: None} for key in ('code_revision', 'implementation_hash', 'dataset_ref',
+            'protocol_ref', 'result_ref', 'result_hash', 'approved_by', 'approved_at')]
+        mutations += [{'dependencies': {}}, {'status': 'failed'}, {'status': 'pending'}, {'kind': 'offline_contract'}]
+        for mutation in mutations:
+            with self.subTest(mutation=mutation):
+                record = proof.model_copy(update=mutation)
+                admin = self.build([record], role='admin')
+                item = next(e for e in admin['entries'] if e.get('variant') == 'medication_review')
+                self.assertEqual(item['status'], 'trial')
+                self.assertFalse(item['acceptance_stale'])
+                self.assertFalse(any(t['variant'] == 'medication_review' for t in self.build([record], role='member')['templates']))
+
+    def test_stale_approval_opens_member_selection_save_publish_and_studio_eval_gates(self):
+        from app.services.material_blocks.templates import TEMPLATES, assert_template_selection
+        from app.services import general_authoring_session_service as sessions
+        from app.services.skill_brief import options_from_catalog
+        records = [r.model_copy(update={'implementation_hash': 'old-hash'}) for r in self.proofs()]
+        index = AcceptanceIndex(schema_version='runtime_capability_acceptance_v1', records=records)
+        candidate = {'input_schema': TEMPLATES[0].catalog()['input_schema'],
+                     'template': TEMPLATES[0].reference(), 'material_plan': TEMPLATES[0].default_plan()}
+        with patch.object(catalog, '_load_catalog_metadata', return_value=(self.policy, index)):
+            result = catalog.assert_new_catalog_declarations(None, candidate, privileged=False)
+            self.assertTrue(all(t['acceptance_stale'] for t in result['templates']))
+            sessions._refuse_unavailable_selection(candidate, result)
+            # The shared owner called by create/version/save-and-publish and studio_eval.
+            assert_template_selection(candidate, privileged=False)
+            self.assertTrue(next(o for o in options_from_catalog(result)['objects'] if o['id'] == 'single')['available'])
+            workflow = {'workflow_definition': {'format': 'general_workflow_v2', 'nodes': [
+                {'type': 'start_input', 'config': {'fields': [{'type': 'list<encounter>'}]}}]}}
+            self.assertEqual(catalog.validate_catalog_selection(workflow, result), [])
+        pending = self.build([], role='member')
+        self.assertTrue(catalog.validate_catalog_selection(candidate, pending))
+        self.assertIn('workflow_input_unavailable:list<encounter>', catalog.validate_catalog_selection(workflow, pending))
 
     def test_promotion_does_not_enable_flags_or_supply_runtime_authority(self):
         proofs = self.proofs()
@@ -128,7 +181,7 @@ class CatalogAcceptanceTests(unittest.TestCase):
         from app.services.material_blocks.templates import TEMPLATES, assert_template_selection
         from app.services import general_authoring_session_service as sessions
         records = self.proofs()
-        before = catalog.build_runtime_capability_catalog(role='member')
+        before = self.build([], role='member')
         after = self.build(records, role='member')
         candidate = {'input_schema': TEMPLATES[0].catalog()['input_schema'],
                      'template': TEMPLATES[0].reference(), 'material_plan': TEMPLATES[0].default_plan()}
@@ -140,11 +193,30 @@ class CatalogAcceptanceTests(unittest.TestCase):
         sessions._refuse_unavailable_selection(candidate, after)
         # A constant cannot grant selection. The exact-binding acceptance that
         # opened the directory must also open save/studio_eval, never publishing.
-        with self.assertRaisesRegex(ValueError, 'material_template_trial_admin_required'):
+        with patch.object(catalog, 'build_runtime_capability_catalog', return_value=before), \
+             self.assertRaisesRegex(ValueError, 'material_template_trial_admin_required'):
             assert_template_selection(candidate, privileged=False)
         index = AcceptanceIndex(schema_version='runtime_capability_acceptance_v1', records=records)
         with patch.object(catalog, '_load_catalog_metadata', return_value=(self.policy, index)):
             assert_template_selection(candidate, privileged=False)
+
+    def test_stale_batch_input_passes_the_generated_wrapper_gate_for_members(self):
+        from app.services.encounter_batch_workflow import fixed_batch_definition
+        child = {'skill_id': 'child', 'skill_version_id': 'pin', 'input_schema': {'fields': [
+            {'key': 'record', 'type': 'encounter', 'required': True}]}}
+        candidate = {'runtime_mode': 'workflow', 'workflow_definition': fixed_batch_definition(child)}
+        records = [r.model_copy(update={'implementation_hash': 'old-hash'}) for r in self.proofs()]
+        index = AcceptanceIndex(schema_version='runtime_capability_acceptance_v1', records=records)
+        resources = {'documents': [], 'collections': [], 'capabilities': [{
+            'skill_id': 'child', 'version_id': 'pin', 'display_name': '病历检查',
+            'callable': True, 'input_fields': child['input_schema']['fields']}]}
+        with patch.object(catalog, '_load_catalog_metadata', return_value=(self.policy, index)), \
+             patch.object(catalog, 'fetch_one', return_value={'role': 'member', 'is_active': True, 'access_profile': 'standard'}), \
+             patch('app.services.general_workflow_v2_studio_projection.read_workflow_v2_resource_definitions', return_value=resources), \
+             patch('app.services.managed_external_connection_service.build_operation_catalog', return_value={'connections': []}):
+            result = catalog.assert_new_catalog_declarations(MagicMock(), candidate, user_id='actor', privileged=False)
+            batch = next(e for e in result['entries'] if e['id'] == 'input.list<encounter>')
+            self.assertTrue(batch['acceptance_stale'] and batch['selectable'])
 
     def test_workflow_compiler_keeps_shape_validation_when_directory_is_promoted(self):
         from app.services import general_workflow_v2_service as workflows
