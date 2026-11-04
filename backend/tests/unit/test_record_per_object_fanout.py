@@ -84,7 +84,27 @@ class FanoutContracts(unittest.TestCase):
         from types import SimpleNamespace
         with self.assertRaisesRegex(ValueError,'record_object_capacity_exceeded'):
             fanout.run(SimpleNamespace(conn=None,run_id='parent'),
-                SimpleNamespace(item_snapshot=dict(object_ids=list(map(str,range(51))))),{},original_input={})
+                SimpleNamespace(item_snapshot=dict(object_ids=list(map(str,range(301))))),{},original_input={})
+
+    def test_waves_keep_full_51_object_denominator(self):
+        ids = list(map(str, range(51)))
+        fanout.admit_objects(ids)
+        waves = list(fanout.object_waves(ids))
+        self.assertEqual([len(w) for w in waves], [50, 1])
+        self.assertEqual([oid for wave in waves for oid in wave], ids)
+        self.assertEqual(len(ids), 51)
+        self.assertEqual(fanout.dispatch_concurrency(None), 3)
+
+    def test_300_admitted_and_301_retains_all_not_started_ids(self):
+        fanout.admit_objects(list(map(str, range(300))))
+        ids = list(map(str, range(301)))
+        with self.assertRaises(ValueError) as raised:
+            fanout.admit_objects(ids, run_id='parent')
+        entry = raised.exception.partial_trace['limit_hits'][0]
+        self.assertEqual(entry['effective_value'], 300)
+        self.assertEqual(entry['attempted'], 301)
+        self.assertEqual(entry['unfinished'][0]['scope_ref']['object_ids'], ids)
+        self.assertEqual(entry['unfinished'][0]['remaining'], 301)
 
     def test_real_owner_enrichment_retains_all_occurrences_rows_and_shared_fields(self):
         from app.services.patient_record_medication_tool import complete_material_entries
@@ -599,6 +619,7 @@ class FanoutEntriesPG(unittest.TestCase):
             self.assertEqual(result['status'],'cancelled')
             self.assertEqual(result['output_object']['completion']['expected_pairs'],12)
             self.assertEqual(result['output_object']['completion']['resolved_pairs'],12)
+
             self.assertTrue(verify_submission(result,run_id=run_id,version_id=self.version_id,original_input=inputs,check_input=True))
 
     def test_budget_expired_recovery_preserves_completed_objects(self):
@@ -613,6 +634,8 @@ class FanoutEntriesPG(unittest.TestCase):
             with patch.object(fanout,'execute_child',side_effect=AssertionError('budget must not restart')):
                 result=fanout.run(adapter,acc,self.version,original_input=inputs)
             self.assertEqual(result['output_object']['completion']['resolved_pairs'],12)
+            self.assertEqual(result['trace']['limit_hits'][0]['code'], 'time_cap')
+            self.assertEqual(result['trace']['limit_hits'][0]['unfinished'][0]['remaining'], 0)
 
     def test_continue_surface_retries_only_failed_object_through_original_worker(self): self.exercise('ordinary',resume='api')
     def test_continue_completed_parent_does_not_queue(self):

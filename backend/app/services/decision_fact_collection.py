@@ -336,6 +336,12 @@ class DecisionFactCollection:
                     decision_reading_notice='请求空间不足，原文尚未交付；先提交已有事实，再按原定位缩小范围重读。')
                 if estimate_tokens(fallback) < estimate_tokens(projected):
                     projected = fallback
+            if projected is not original:
+                from app.services.runtime_limit_visibility import safe_payload_window_hits as payload_window_hits
+                entries = payload_window_hits(original, projected, key='decision.model_visible',
+                    scope=dict(observation_id=ident))
+                if entries:
+                    self.steps.append(dict(tool='decision_reading_window', limit_hits=entries))
             self.request_room = max(0, self.request_room - estimate_tokens(projected) - 64)
         return projected
 

@@ -1173,11 +1173,15 @@ def _materialize_snapshots(
         if not row:
             continue
         if total_chars >= _CHAT_MAX_ATTACHMENT_CHARS:
+            from app.services.runtime_limit_visibility import safe_prefix_hit as prefix_hit
             result.append({
                 "file_id": fid,
                 "filename": row["original_name"],
                 "content_truncated": f"[文件: {row['original_name']} — 内容过长已省略]",
                 "origin": origin,
+                "limit_hits": prefix_hit(key='chat.attachments.total_chars', original=None, delivered=0,
+                    maximum=_CHAT_MAX_ATTACHMENT_CHARS, phase='persist', code='result_projection_cap',
+                    scope=dict(file_id=fid, delivery='attachment_snapshot_only')),
             })
             continue
         file_name = str(
@@ -1236,9 +1240,17 @@ def _materialize_snapshots(
                 file_id=fid,
                 safety_metadata=snapshot_meta,
             )
+        from app.services.runtime_limit_visibility import safe_prefix_hit as prefix_hit
+        original_chars = len(content)
+        entries = prefix_hit(key='chat.attachments.file_chars', original=original_chars,
+            delivered=min(original_chars, _CHAT_MAX_CHARS_PER_FILE), maximum=_CHAT_MAX_CHARS_PER_FILE,
+            phase='persist', code='result_projection_cap', scope=dict(file_id=fid, delivery='attachment_snapshot_only'))
         if len(content) > _CHAT_MAX_CHARS_PER_FILE:
             content = content[:_CHAT_MAX_CHARS_PER_FILE] + "\n...[内容已截断]"
         remaining = _CHAT_MAX_ATTACHMENT_CHARS - total_chars
+        entries.extend(prefix_hit(key='chat.attachments.total_chars', original=min(original_chars, _CHAT_MAX_CHARS_PER_FILE),
+            delivered=min(original_chars, _CHAT_MAX_CHARS_PER_FILE, remaining), maximum=_CHAT_MAX_ATTACHMENT_CHARS,
+            phase='persist', code='result_projection_cap', scope=dict(file_id=fid, delivery='attachment_snapshot_only')))
         if len(content) > remaining:
             content = content[:remaining] + "\n...[内容已截断]"
         total_chars += len(content)
@@ -1248,6 +1260,7 @@ def _materialize_snapshots(
             "content_truncated": content,
             "origin": origin,
             **snapshot_meta,
+            **(dict(limit_hits=entries) if entries else {}),
         })
     return result
 

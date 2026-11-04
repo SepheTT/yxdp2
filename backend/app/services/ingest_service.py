@@ -87,6 +87,7 @@ def extract_inline_context(
     *,
     max_chars: int = INLINE_CONTEXT_MAX_CHARS,
     pdf_mode: str = "legacy",
+    delivery: dict[str, Any] | None = None,
 ) -> str:
     """Extract text from a file for immediate inline context.
 
@@ -190,6 +191,9 @@ def extract_inline_context(
             text = p.read_text(encoding="utf-8", errors="replace")
         except Exception:
             text = ""
+    if delivery is not None:
+        delivery.update(original_chars=len(text), delivered_chars=min(len(text), max_chars),
+            truncated=len(text) > max_chars)
     if len(text) > max_chars:
         text = text[:max_chars] + "\n...[内容已截断]"
     return text

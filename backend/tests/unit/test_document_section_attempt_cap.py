@@ -128,10 +128,38 @@ class SectionAttemptPG(unittest.TestCase):
                 calls.append(1)
                 return dict(content='{"columns":',tool_calls=[],finish_reason='length',usage=dict(completion_tokens=8192))
             result=self.execute(conn,version,child,model)
-            self.assertEqual(len(calls),1)
+            self.assertEqual(len(calls),2)  # Retry only while a new submission could make progress.
             self.assertEqual(result['output_object']['completion']['reason'],'output_truncated')
             step=next(s for s in result['trace']['steps'] if s.get('tool')=='section_model_call')
             self.assertEqual((step['finish_reason'],step['completion_tokens']),('length',8192))
+
+    def test_sixth_submission_with_new_rows_is_not_cut_off_at_four_or_five(self):
+        with self.connection() as conn:
+            version,parent,child,item,_=self.launch(conn)
+            calls=[]
+            def model(messages,tools,**kw):
+                calls.append(1)
+                return dict(tool_calls=[_tool_call('append_table_rows',dict(start_row=len(calls)-1,
+                    columns=fixture.COLUMNS,rows=[self.row(messages)],complete=len(calls)==6))])
+            result=self.execute(conn,version,child,model)
+            self.assertEqual(len(calls),6)
+            self.assertEqual(len(result['output_object']['rows']),6)
+            self.assertEqual(org.section_outcome(result['output_object']),('success',None,None))
+
+    def test_repeated_accepted_batch_does_not_fake_progress(self):
+        with self.connection() as conn:
+            version,parent,child,item,_=self.launch(conn)
+            calls=[]
+            def model(messages,tools,**kw):
+                calls.append(1)
+                return dict(tool_calls=[_tool_call('append_table_rows',dict(start_row=0,
+                    columns=fixture.COLUMNS,rows=[self.row(messages)]))])
+            result=self.execute(conn,version,child,model)
+            self.assertEqual(len(calls),3)
+            self.assertEqual(len(result['output_object']['rows']),1)
+            self.assertEqual(result['output_object']['completion']['reason'],'submission_no_progress')
+            hit=next(h for step in result['trace']['steps'] for h in step.get('limit_hits',[]) if h['code']=='retry_cap')
+            self.assertEqual((hit['effective_value'],hit['used']),(2,2))
 
     def test_truncated_tool_arguments_can_be_corrected_in_two_calls(self):
         from app.services.tool_call_protocol import ToolCallProtocolError

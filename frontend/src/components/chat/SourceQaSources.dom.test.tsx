@@ -51,6 +51,19 @@ async function main() {
   globalThis.fetch=async()=>{throw new Error("offline test");};
   const {SourceQaSources, isSourceQaInvocation} = await import("./SourceQaSources");
   const {SourceQaModeControl} = await import("./SourceQaModeControl");
+  const limits={visibility_version:1,message:'本次模型调用次数已用完；请缩小范围重新运行。',frozen_ref:null,hits:[{
+    code:'model_attempt_cap',raw_codes:['model_attempt_cap'],limit_key:'max_calls',phase:'assess',
+    effective_value:5,used:5,attempted:1,reserved:null,measurement:'actual',unit:'calls',source:'frozen',origin:'unknown',
+    enforced:true,effect:'incomplete',owner:{turn_id:'t'},constraints:[],unfinished:[{kind:'unread',known:false}],
+    next_step:{action:'manual_review',available:false,text:'请补查原文。'},evidence_refs:[]}]};
+  render(<SourceQaSources sessionId="s" value={{version:'source-qa/v2',turn_id:'t',status:'failed',sources:{},runtime_limits:limits}} body="尚未完成"/>);
+  assert.ok(screen.getByRole('region',{name:'运行限额说明'}));
+  assert.equal(screen.getByText('限额技术详情').closest('details')?.open,false);
+  assert.equal(screen.queryByRole('button',{name:'继续'}),null);cleanup();
+  renderMessage(<MessageBubble message={{id:'ordinary',role:'assistant',content:'已保存的答复',
+    answerDisplay:{mode:'ordinary',runtime_limits:limits}} as never} sessionId="s" artifactPanelState={{isOpen:false}}/>);
+  assert.ok(screen.getByRole('region',{name:'运行限额说明'}));
+  assert.ok(screen.getByText('已保存的答复'));cleanup();
   let includeLibrary: boolean | undefined;
   render(<SourceQaModeControl mode="source_qa" onChange={() => {}} libraryAvailable
     includeLibrary={false} onLibraryChange={value => {includeLibrary = value;}} />);

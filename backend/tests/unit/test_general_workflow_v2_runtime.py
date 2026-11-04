@@ -242,6 +242,18 @@ class TestTwelveNodeHappyPath(unittest.TestCase):
         # The branch the condition did not take is "not executed", never failed.
         self.assertEqual(statuses.get("tpl"), "skipped")
 
+    def test_retrieval_text_60001_keeps_hit_and_records_one_omitted_character(self):
+        with workflow_v2_harness() as harness,self._stubbed(),_kb(_search_payload(_hit(text='字'*60000+'尾'))):
+            self._run(harness)
+            checkpoint=harness['record'].last_checkpoint
+        step=next(s for s in checkpoint['nodes'] if s['node_id']=='kb')
+        self.assertEqual(step['text_delivery']['original_chars'],60001)
+        self.assertEqual(step['text_delivery']['delivered_chars'],60000)
+        self.assertEqual(step['text_delivery']['hits_retained'],1)
+        entry,=step['limit_hits']
+        self.assertEqual(entry['unfinished'][0]['remaining'],1)
+        self.assertEqual(entry['unfinished'][0]['scope_ref']['output'],'text')
+
     def test_checkpoint_carries_hashes_dependency_snapshot_and_step_detail(self) -> None:
         with workflow_v2_harness() as harness, self._stubbed():
             self._run(harness)
@@ -582,6 +594,10 @@ class TestIteration(unittest.TestCase):
             with self.assertRaises(WorkflowV2RunError) as error:
                 run(harness, graph)
         self.assertEqual(error.exception.code, "workflow_iteration_limit_exceeded")
+        step=next(s for s in error.exception.workflow_trace['nodes'] if s.get('limit_hits'))
+        entry,=step['limit_hits']
+        self.assertEqual((entry['effective_value'],entry['attempted']),(50,51))
+        self.assertEqual(entry['unfinished'][0]['remaining'],51)
 
     def test_one_failing_item_preserves_other_items(self) -> None:
         from app.services.general_workflow_v2_runtime import WorkflowV2RunError

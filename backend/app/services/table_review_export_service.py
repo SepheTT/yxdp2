@@ -46,9 +46,9 @@ def structured_workbook_bytes(table):
         append_row(status, ['整理状态', '已保存行数', '最后已核对依据页', '说明'])
         if table.get('sections'):
             # Sectioned document results are checks with a section denominator.
-            from app.services.check_result_completion import derive, explanation
+            from app.services.runtime_limit_visibility import safe_derive as derive, safe_explanation as explanation
             derived = derive(table)
-            append_row(status, [derived['label'],
+            append_row(status, [derived['label'] if derived else completion['status'],
                 completion['row_count'], completion['last_basis_page_no'], explanation(derived)])
         else:
             append_row(status, ['未完成，需人工' if completion['status'] != 'complete' else '已完成整理',
@@ -161,7 +161,7 @@ def append_completion_sheet(book,projection):
 def append_check_items_sheets(book, report, *, prefix='', record_label=''):
     from app.services.check_items_contract import LABELS
     from app.services.runtime_limits import completion_summary, pending_reason, stop_label
-    from app.services.check_result_completion import derive, explanation
+    from app.services.runtime_limit_visibility import safe_derive as derive, safe_explanation as explanation
     derived = report.get('result_completion') or derive({**report, 'schema_version':'check_items/v1'})
     table = report.get('table_review_contract') == 'frozen_table_items_v1'
     local = bool(report.get('coverage_snapshot', {}).get('local_rule_snapshot'))
@@ -208,7 +208,7 @@ def append_check_items_sheets(book, report, *, prefix='', record_label=''):
     for item in report['items']:
         completion_state = item.get('completion_state') or ('not_checked' if item['conclusion_code']=='not_checked' else 'manual_required' if item['conclusion_code']=='manual_required' else 'done')
         append_row(overview,[item['object_name'],item['check_label'],{'done':'已完成','manual_required':'需人工','not_checked':'未检查'}[completion_state],pending_reason(item) if completion_state!='done' else ''])
-    append_row(state,[record_label,derived['label'],*[c[k] for k in ('expected_pairs','addressed_pairs','resolved_pairs','model_submitted_pairs','host_missing_pairs','stop_reason')],'待药师审核'])
+    append_row(state,[record_label,derived['label'] if derived else c.get('status'),*[c[k] for k in ('expected_pairs','addressed_pairs','resolved_pairs','model_submitted_pairs','host_missing_pairs','stop_reason')],'待药师审核'])
 
 
 def check_items_workbook_bytes(report):

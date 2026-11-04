@@ -345,6 +345,7 @@ class RecordSkillInput:
         self.findings = {}
         # not_found means looked up and not seen: reading a few pages, or searching for
         # something else, is not looking this up.
+        self.requested_object_ids = set()
         self.searched = []
         self.search_scopes = []
         self.delivery = DeliverySet(self.context)
@@ -377,6 +378,14 @@ class RecordSkillInput:
         # protocol. Here navigation and every continuation use this same loop.
         loop_budget.max_attempts = min(self.budget.limits['max_model_attempts_total'],
             max(8, self.budget.limits['max_outer_model_attempts']))
+        declared = (config(version).get('material_plan') or {}).get('limits') or {}
+        constraints = [dict(key=key, value=self.budget.limits[key],
+            source='skill_declared' if declared.get(key) == self.budget.limits[key] else 'platform_default')
+            for key in ('max_model_attempts_total', 'max_outer_model_attempts')]
+        binding_source = ('skill_declared' if any(c['source'] == 'skill_declared'
+            and c['value'] == loop_budget.max_attempts for c in constraints) else 'platform_default')
+        loop_budget.limit_provenance['max_attempts'] = dict(source=binding_source,
+            origin=binding_source, constraints=constraints + [dict(key='outer_attempt_floor',value=8,source='platform_default')])
         self.preparation = Preparation(self.dispatch, self.budget, self.delivery,
             profiles=self.plan.get('profiles'), available_tools=set(tool_set.executors), cancelled=cancelled)
         self.preparation.sent_originals = self.delivery.facts_first
@@ -491,6 +500,7 @@ class RecordSkillInput:
         self.last_output_hash = None
         self.steps.append(dict(step='record_loop_budget', max_input=loop_budget.max_input,
             max_attempts=loop_budget.max_attempts, max_total_input=loop_budget.max_total_input,
+            limit_sources=deepcopy(loop_budget.limit_provenance),
             supplement_reserve_tokens=min(12000, loop_budget.max_input // 4),
             record_search_page_size=20, record_search_response_chars=4000,
             kb_search_content_chars=min(40000, loop_budget.max_input // 2),
@@ -1331,15 +1341,19 @@ class RecordSkillInput:
                 continue
             self.sent_hashes.add(digest)
 
-    def returned(self, name, payload, args=None):
-        self.pending[hashlib.sha256(encoded(payload).encode()).hexdigest()] = name
+    def _observe_object_catalogue(self, name, payload, args=None):
+        """Catalogue facts shared by both input adapters, independent of delivery/budget policy."""
         frozen_objects = []
         if name in ('patient_record_list_records', 'patient_record_medication_list'):
             from app.services.material_blocks.assembly import CATEGORY, MED_FIELDS, object_location
             kind = 'medications' if name == 'patient_record_medication_list' else next(
                 (k for k,v in CATEGORY.items() if v == (args or {}).get('category', payload.get('category'))), None)
             if kind:
+                known_objects = {(o['block_id'], o['object_id'])
+                    for o in self.preparation.enumerated_objects.values()}
                 block = 'record.' + kind
+                if (args or {}).get('detail') is True:
+                    self.preparation.enumeration_complete.setdefault(block, False)
                 for row in payload.get('items', []):
                     key = row.get('entry_id') if kind == 'medications' else row.get('fact_id')
                     if not key: continue  # Pagination fragments are not whole objects.
@@ -1349,9 +1363,12 @@ class RecordSkillInput:
                         name=str((row.get('fields') or row).get('name') or ''),
                         date=str((row.get('fields') or row).get('date') or ''),
                         locations=[object_location(s) for s in row.get('sources', [])])
-                    if (block, identity) not in self.preparation.enumerated_objects:
+                    if (args or {}).get('detail') is True:
+                        self.requested_object_ids.add((block, identity))
+                    if (block, identity) not in known_objects:
                         self.preparation.enumerated_objects[(block, identity)] = obj
                         frozen_objects.append(deepcopy(obj))
+                        known_objects.add((block, identity))
                     if (kind == 'medications' and self.plan['ledger_mode'] == 'medication_entries'
                             and row.get('classification') == 'drug' and row.get('source_role') in ('order','discharge_medication')):
                         self.delivery.expected.setdefault(key, {k:row.get(k) for k in MED_FIELDS})
@@ -1376,6 +1393,10 @@ class RecordSkillInput:
             self.steps.append(dict(step='material_object_snapshot',
                 resource_snapshot={k:self.context[k] for k in ('encounter_id','version_id','parse_run_id')},
                 objects=frozen_objects))
+
+    def returned(self, name, payload, args=None):
+        self.pending[hashlib.sha256(encoded(payload).encode()).hexdigest()] = name
+        self._observe_object_catalogue(name, payload, args)
         from app.services.tool_runtime.patient_record_tool_catalog import PATIENT_RECORD_TOOL_NAMES, safe_record_args
         record_tool = name in PATIENT_RECORD_TOOL_NAMES
         observed_args = (safe_record_args(args or {}, tool_name=name) if record_tool else
@@ -1561,11 +1582,21 @@ class RecordSkillInput:
                 row.pop('dimensions', None)
         report['ledger'] = list(rows.values())
         report['ledger_missing_entries'] = []
-        coverage = [dict(block_id=o['block_id'], object_id=o['object_id'], entry_id=o.get('entry_id'),
+        declared_blocks = {b['block'] for b in self.plan['blocks']}
+        observed_coverage = [dict(block_id=o['block_id'], object_id=o['object_id'], entry_id=o.get('entry_id'),
             delivery_status='delivered' if self._object_delivered(o) else 'not_delivered',
             check_status=rows.get(o.get('entry_id'), {}).get('verdict', 'not_checked'))
             for o in self.preparation.enumerated_objects.values()]
-        expected_complete = self.delivery.expected_complete and all(self.preparation.enumeration_complete.values())
+        # Frozen declarations and explicitly requested detailed objects require
+        # delivery. Plain catalogue navigation does not expand the obligation.
+        def required(obj):
+            return (obj['block_id'] in declared_blocks
+                or (obj['block_id'], obj['object_id']) in self.requested_object_ids)
+        coverage = [o for o in observed_coverage if required(o)]
+        navigation = [o for o in observed_coverage if not required(o)]
+        required_blocks = declared_blocks | {block for block, _ in self.requested_object_ids}
+        expected_complete = self.delivery.expected_complete and all(done for block,done in
+            self.preparation.enumeration_complete.items() if block in required_blocks)
         # All protective closeouts are interruptions, never proof of coverage.
         cut_short = bounded or bool(failure_reason) or degraded
         # Question-scoped work need not read every prepared object. Its saved
@@ -1628,7 +1659,7 @@ class RecordSkillInput:
             delivered_count=sum(c['delivery_status'] == 'delivered' for c in coverage),
             pending_count=sum(c['delivery_status'] != 'delivered' for c in coverage),
             expected_complete=expected_complete, objects=coverage,
-            blocks=blocks, question_scoped=question or scoped, ledger_mode=self.plan['ledger_mode'],
+            blocks=blocks, navigation_objects=navigation, question_scoped=question or scoped, ledger_mode=self.plan['ledger_mode'],
             stop_reason=stop_reason, interrupted=failed or cut_short, needs_manual=material_gap)
         report['ledger_status'] = 'partial' if incomplete else report['ledger_status']
         report['analysis_completion'] = 'partial' if incomplete else 'completed'
@@ -1639,6 +1670,15 @@ class RecordSkillInput:
         if question:
             report['ledger_status'] = 'not_applicable'
             report['analysis_completion'] = 'not_completed' if failed or cut_short else 'completed'
+        from app.services.runtime_limit_visibility import safe_completion_blockers
+        diagnostic = {}
+        blockers = safe_completion_blockers(report, error_target=diagnostic)
+        if diagnostic:
+            self.steps.append(dict(tool='runtime_limits_error', **diagnostic))
+        if blockers and report['analysis_completion'] == 'completed':
+            report['analysis_completion'] = 'partial'
+        if blockers:
+            report['material_coverage']['needs_manual'] = True
         if incomplete:
             reasons = [k for k, hit in causes.items() if hit]
             report['gaps'].append(dict(code='coverage_incomplete', fact_ids=[], reasons=reasons,

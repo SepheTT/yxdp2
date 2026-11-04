@@ -189,6 +189,26 @@ class BatchReportTests(unittest.TestCase):
                     resolve_accessible_artifact_path(conn, run_id=self.parent, artifact_path=path, user_id=self.owner, role='member')
             self.assertEqual(access.call_count, 2)
 
+    def test_report_projection_failure_still_commits_both_report_artifacts(self):
+        from app.services import runtime_limit_visibility as limits
+        def generate(*args, limit_hits):
+            limit_hits.append(limits.hit('read_window_cap', phase='organize'))
+            return docx_bytes(), 'test-model'
+        with patch.object(reports, 'batch_rows', return_value=([dict(label='001', display='通过')], SHAPE)), \
+                patch.object(reports, 'generate_document', side_effect=generate), \
+                patch.object(limits, 'build_visibility', side_effect=RuntimeError('PRIVATE_MATERIAL')):
+            self.request()
+            reports.run_report(self.parent)
+            result = self.get()
+        self.assertEqual(result['status'], 'done')
+        self.assertTrue(result['docx_path'].endswith('.docx'))
+        self.assertTrue(result['xlsx_path'].endswith('.xlsx'))
+        with get_conn() as conn:
+            row = fetch_one(conn, "SELECT payload_json FROM general_run_events WHERE run_id=%s AND event_type='batch_report_limits' ORDER BY seq DESC LIMIT 1", (self.parent,))
+        saved = json.loads(row['payload_json'])
+        self.assertEqual(saved['runtime_limits']['runtime_limits_error']['exception_type'], 'RuntimeError')
+        self.assertNotIn('PRIVATE_MATERIAL', row['payload_json'])
+
     def test_record_report_download_rechecks_record_source_permissions(self):
         self.update('UPDATE general_runs SET inputs_json=%s WHERE run_id=%s',
                     (json.dumps({'_batch_check': {'kind': 'encounter_batch_v1'}}), self.parent))
@@ -222,6 +242,32 @@ class BatchReportTests(unittest.TestCase):
         self.assertEqual(self.get()['status'], 'failed')
         with get_conn() as conn:
             self.assertEqual(fetch_one(conn, 'SELECT status FROM general_runs WHERE run_id=%s', (self.parent,))['status'], 'success')
+
+    def test_report_limit_is_visible_only_for_the_same_snapshot_and_request(self):
+        self.request()
+        def stopped(*args,limit_hits):
+            reports._report_hit(limit_hits,self.parent,'time_cap','seconds',900,'seconds')
+            raise TimeoutError('report_deadline')
+        with patch.object(reports,'batch_rows',return_value=([],SHAPE)),patch.object(reports,'generate_document',side_effect=stopped):
+            reports.run_report(self.parent)
+        view=self.get()
+        self.assertEqual(view['status'],'failed')
+        self.assertEqual(view['failure_code'],'report_deadline')
+        self.assertEqual(view['runtime_limits']['organization_completion'],'incomplete')
+        self.assertEqual(view['runtime_limits']['hits'][0]['effective_value'],900)
+        from app.services.execution_budget_audit_service import additional_limit_rows,normalized_limit_statistics
+        with get_conn() as conn:
+            rows=additional_limit_rows(conn,since=datetime.now(timezone.utc)-timedelta(days=30))
+        own=[r for r in rows if r.get('parent_run_id')==self.parent]
+        self.assertEqual(len(own),1)
+        self.assertTrue(own[0]['run_id'].startswith('report:'))
+        stats=normalized_limit_statistics(own)
+        self.assertEqual(stats['incomplete_run_count'],1)
+        self.assertEqual(stats['groups'][0]['path'],'batch_report')
+        with get_conn() as conn:
+            self.assertEqual(fetch_one(conn,'SELECT status FROM general_runs WHERE run_id=%s',(self.parent,))['status'],'success')
+        self.request()
+        self.assertNotIn('runtime_limits',self.get())  # prior report's event is not this request
 
     def test_report_task_name_reaches_model_resolver_without_an_override(self):
         from tempfile import TemporaryDirectory

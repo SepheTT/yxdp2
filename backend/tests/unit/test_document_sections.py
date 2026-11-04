@@ -24,6 +24,15 @@ from tests.unit import test_authoring_gaps_batch1 as fixture
 
 
 class SectionContracts(unittest.TestCase):
+    def test_51_unmergeable_sections_report_full_not_started_range(self):
+        units=[dict(kb_chunk_id=f'c{i}',source_unit_id=f'u{i}',page_no=i+1,text='合成原文',
+            section_path_json='[]',gaps=['structure_gap']) for i in range(51)]
+        with self.assertRaisesRegex(ValueError,'document_section_object_limit') as error:
+            org.split_units(units,{})
+        entry,=error.exception.limit_hits
+        self.assertEqual((entry['effective_value'],entry['attempted']),(50,51))
+        self.assertEqual(entry['unfinished'][0]['remaining'],51)
+
     def material(self):
         return [dict(kb_chunk_id=f'c{i}',source_unit_id=f'u{i}',page_no=i+1,text='原文'+str(i)*400,
             section_path_json=json.dumps(['章'+str(i//6)]),gaps=[]) for i in range(36)]

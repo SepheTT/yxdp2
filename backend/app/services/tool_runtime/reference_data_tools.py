@@ -191,7 +191,8 @@ def package_sections(package, product, sections, registry):
         label_id = hit['locator']['label_id']
         text = hit['text'][:MAX_SECTION_CHARS]
         results.append(dict(section_name=hit['section'], title=hit['title'], content=text,
-            truncated=len(hit['text']) > len(text), page_no=None, provider='package',
+            truncated=len(hit['text']) > len(text), original_chars=len(hit['text']),delivered_chars=len(text),
+            tail_readable=False, page_no=None, provider='package',
             match_level=label_library.LEVEL_LABEL[hit['locator']['level']],
             source_ref=_mint(registry, document_id=f'label:{package.version}:{label_id}',
                 document_name=hit['title'], chunk_id=f"{label_id}#{hit['section']}", text=text,
@@ -201,7 +202,8 @@ def package_sections(package, product, sections, registry):
 
 def label_sections(args, registry, *, conn=None, run_id=None, actor=None):
     from app.services import label_library
-    sections = list(dict.fromkeys(args.get('sections') or label_library.QA_DEFAULT_SECTIONS))[:MAX_SECTIONS]
+    requested = list(dict.fromkeys(args.get('sections') or label_library.QA_DEFAULT_SECTIONS))
+    sections = requested[:MAX_SECTIONS]
     product = dict(name=args['name'], route=args.get('route'), specification=args.get('spec'),
                    approval_number=args.get('approval_number'))
     results, reasons, selection, hospital = [], [], {}, {}
@@ -220,8 +222,24 @@ def label_sections(args, registry, *, conn=None, run_id=None, actor=None):
             fallback, package_reasons = package_sections(package, product, missing, registry)
             results.extend(dict(hit, source='数据包') for hit in fallback)
         reasons = list(dict.fromkeys([*reasons, *package_reasons]))
+    from app.services.runtime_limit_visibility import safe_hit as limit_hit
+    entries=[]
+    if len(requested)>len(sections):
+        entries.append(limit_hit('object_count_cap',phase='read',limit_key='reference.sections',
+            effective_value=MAX_SECTIONS,used=len(sections),attempted=len(requested),unit='objects',
+            measurement='actual',source='platform_default',effect='unknown',unfinished=[dict(
+                kind='not_started',known=True,scope_ref=dict(section_names=requested[MAX_SECTIONS:]),
+                remaining=len(requested)-len(sections))]))
+    for result in results:
+        if result.get('truncated') and type(result.get('original_chars')) is int:
+            entries.append(limit_hit('read_window_cap',phase='read',limit_key='reference.section_chars',
+                effective_value=MAX_SECTION_CHARS,used=len(result.get('content') or ''),unit='chars',measurement='actual',
+                source='platform_default',effect='incomplete',unfinished=[dict(kind='unread',known=True,
+                    scope_ref=dict(source_ref=result['source_ref']),expected=result['original_chars'],
+                    delivered=len(result.get('content') or ''),remaining=result['original_chars']-len(result.get('content') or ''),
+                    tail_readable=False)]))
     return dict(ok=True, **(dict(package_version=package.version) if package else {}), results=results,
-        reason_codes=reasons, selection=selection)
+        reason_codes=reasons, selection=selection,limit_hits=entries)
 
 
 def receipt_current(receipt):

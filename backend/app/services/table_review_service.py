@@ -99,12 +99,12 @@ def summary(conn, run_id, *, user_id):
     return {**user_summary(conn,run_id,user_id=user_id), 'owner_user_id': row['user_id']}
 
 HEADER_FIELDS = ('item_index', 'item_key', 'group_key', 'row_indices', 'status', 'execution_status',
-                 'attempt', 'error_code', 'safe_reason')
+                 'attempt', 'error_code', 'safe_reason', 'runtime_limits_error')
 
 
 def summary_view(full):
     """The page list: one header per object. Reports load per object (summary_item); export keeps the full projection."""
-    from app.services.check_result_completion import list_summary
+    from app.services.runtime_limit_visibility import safe_list_summary as list_summary
     def header(item):
         result = item.get('result') or {}
         child = item.get('child_run') or {}

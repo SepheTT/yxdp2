@@ -22,6 +22,16 @@ VERSION = dict(output_schema=dict(result_contract=dict(kind='json', export_forma
 
 
 class TableOutputRecoveryTests(unittest.TestCase):
+    def test_saved_row_cap_rejects_whole_batch_and_reports_actual_10000(self):
+        acc=TableRowAccumulator()
+        acc.table=dict(columns=COLUMNS,rows=[self.row() for _ in range(10000)])
+        receipt=acc.append(dict(start_row=10000,columns=COLUMNS,rows=[self.row()]))
+        self.assertFalse(receipt['ok'])
+        self.assertEqual(len(acc.table['rows']),10000)
+        entry,=receipt['limit_hits']
+        self.assertEqual((entry['effective_value'],entry['used'],entry['attempted']),(10000,10000,1))
+        self.assertEqual(entry['unfinished'][0]['remaining'],1)
+
     def row(self):
         return dict(cells={'药品':'合成药', '整理内容':'仅合成原文'},
             basis=[dict(source_ref='forged', quote='未交付原文')])

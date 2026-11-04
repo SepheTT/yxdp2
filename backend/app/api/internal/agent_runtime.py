@@ -12,7 +12,7 @@ from fastapi import APIRouter, Body, Header, HTTPException
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from app.core.config import get_settings
-from app.core.database import fetch_one, get_conn
+from app.core.database import execute, fetch_one, get_conn
 from app.services.agent_capability_grant_service import AgentGrantError, rotate_resume_grant
 from app.services.agent_completion_service import AgentCompletionError, verify_completion
 from app.services.agent_default_finalizer_service import (
@@ -505,6 +505,18 @@ def host_round_start(
             conn.commit()
         return result
     except Exception as exc:
+        # start_host_round's transaction/host lock has ended. Persist only the
+        # observed guard on the existing turn, without reversing a terminal turn.
+        if isinstance(exc, AgentHostPolicyError) and exc.limit_hit is not None:
+            try:
+                with get_conn() as audit_conn:
+                    execute(audit_conn, """UPDATE chat_agent_turns SET dispatch_context_json=jsonb_set(
+                        dispatch_context_json,'{runtime_limit_hits}',
+                        COALESCE(dispatch_context_json->'runtime_limit_hits','[]'::jsonb) || %s::jsonb)
+                        WHERE runtime_run_id=%s AND state<>'terminal'""", (json.dumps([exc.limit_hit]), run_id))
+                    audit_conn.commit()
+            except Exception:
+                logger.warning('agent host limit projection could not be persisted')
         raise _map_error(exc) from exc
 
 

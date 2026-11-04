@@ -10,21 +10,32 @@ import re
 from app.core.database import fetch_one, loads_json
 from app.schemas.author_shape import AuthorShape, NOT_CHECKED, PENDING
 from app.services.author_result_edits import effective, run_edits
-from app.services.check_result_completion import saved_trace as completion_trace, for_saved_run
+from app.services.check_result_completion import saved_trace as completion_trace
+from app.services.runtime_limit_visibility import safe_for_saved_run as for_saved_run
 
 VIEW_SCHEMA = 'result_view/v1'
 STATE_LABEL = dict(done='', manual_required=PENDING, not_checked=NOT_CHECKED)
 
 
 def completion_view(view, report, *, status=None, trace=None, completion=None):
+    from app.services.runtime_limit_visibility import safe_projection
+    return safe_projection(_completion_view, view, report, status=status, trace=trace,
+        completion=completion, fallback=view, error_code='completion_projection_failed')
+
+
+def _completion_view(view, report, *, status=None, trace=None, completion=None):
     """Attach scope beside the author's fields and human edit marks, never save it."""
-    from app.services.check_result_completion import derive, is_check_result
+    from app.services.check_result_completion import is_check_result
+    from app.services.runtime_limit_visibility import safe_derive as derive
     if isinstance(report, dict) and isinstance(report.get('decision'), dict):
         # PR3's completed/manual contract owns decision results, not the legacy checker.
-        return with_attention({**view, 'decision': report['decision']})
+        return with_attention({**view, 'decision': report['decision'],
+            **({'result_completion': completion} if completion else {})})
     if not is_check_result(report) and completion is None:
         return with_attention(view)
-    c = completion or derive(report, status=status, trace=trace)
+    c = completion or derive(report, status=status, trace=trace, error_target=view)
+    if c is None:
+        return view
     view = {**view, 'result_completion': c}
     # The author's conclusion stays; only an unfinished check may not wear it.
     if view.get('conclusion') and c['state'] == 'incomplete':
@@ -278,7 +289,25 @@ def _legacy_summary(item, child) -> tuple[str | None, str]:
 
 
 def _row(item, child, edits, *, label, readable=True, parent_status=None) -> dict:
-    from app.services.check_result_completion import derive, is_check_result
+    row = _row_without_limits(item, child, edits, label=label, readable=readable, parent_status=parent_status)
+    if readable and child:
+        from app.services.runtime_limit_visibility import safe_build_visibility as build_visibility
+        version = loads_json(child.get('skill_version_snapshot_json'), {}) or {}
+        visibility = build_visibility(report=lambda: loads_json(child.get('output_object_json'), {}),
+            status=child.get('status'), trace=lambda: completion_trace(child), frozen=lambda: version.get('_runtime_limits'),
+            error_target=row,
+            completion=row.get('result_completion'), run_id=child.get('run_id'))
+        if visibility.get('hits'):
+            row['result_completion'] = {**visibility['result_completion'], 'runtime_limits': visibility}
+            if row.get('view'):
+                row['view'] = {**row['view'], 'result_completion': row['result_completion']}
+            if row['result_completion']['state'] == 'incomplete':
+                row['display'] = '未完成'
+    return row
+
+
+def _row_without_limits(item, child, edits, *, label, readable=True, parent_status=None) -> dict:
+    from app.services.runtime_limit_visibility import safe_projection
     row = _raw_row(item, child, edits, label=label, readable=readable)
     report = loads_json((child or {}).get('output_object_json'), {}) if readable else {}
     if readable and isinstance(report, dict) and isinstance(report.get('decision'), dict):
@@ -300,6 +329,14 @@ def _row(item, child, edits, *, label, readable=True, parent_status=None) -> dic
             return row
         row.update(state='not_checked', display='未完成', view=None, reasons=['没有有效的已完成计算结果'])
         return row
+    # The decision seal/access gates above retain their original authority.
+    return safe_projection(_decorate_row_completion, dict(row), item, child, report,
+        readable=readable, parent_status=parent_status, fallback=row, error_code='completion_projection_failed')
+
+
+def _decorate_row_completion(row, item, child, report, *, readable=True, parent_status=None):
+    from app.services.check_result_completion import is_check_result
+    from app.services.runtime_limit_visibility import safe_derive as derive
     # Old table batches store their check contract on the iteration item.
     saved = loads_json(item.get('result_json'), {}) or {}
     nested = saved.get('result') or {}
@@ -307,14 +344,16 @@ def _row(item, child, edits, *, label, readable=True, parent_status=None) -> dic
         report = nested.get('check_items_report') or nested.get('check_runner_report') or report or {}
     if is_check_result(report) or item['profile'] in BATCH_PROFILES:
         version = loads_json((child or {}).get('skill_version_snapshot_json'), {})
-        c = derive(report, status=(child or {}).get('status') or item.get('status'), version=version,
+        c = derive(report, status=(child or {}).get('status') or item.get('status'), version=version, error_target=row,
             trace=completion_trace(child or {}),
             reason='病历不可查看' if not readable else None if report else item.get('safe_reason'))
         if readable and item['profile'] == 'user_table_review/v1':
-            from app.services.check_result_completion import table_item_completion
+            from app.services.runtime_limit_visibility import safe_table_item_completion as table_item_completion
             frozen = loads_json(item.get('frozen_input_json'), {}) or {}
-            c = table_item_completion(dict(item, result=nested, gaps=frozen.get('gaps') or []),
+            c = table_item_completion(dict(item, result=nested, gaps=frozen.get('gaps') or []), error_target=row,
                 parent_status=parent_status, fallback_report=report, trace=completion_trace(child or {}))
+        if c is None:
+            return row
         row['result_completion'] = c
         if c['state'] == 'incomplete':
             row['display'] = c['label']
@@ -535,8 +574,9 @@ def batch_view(conn, parent_run_id, *, user_id, role, offset=0, limit=50, displa
     from app.services.decision_result_presentation import picked as filter_rows
     picked = filter_rows(rows, display, problem)
     offset, limit = max(0, int(offset)), max(1, min(int(limit), 200))
-    from app.services.check_result_completion import batch_counts
-    completion_counts = batch_counts([r['result_completion'] for r in rows]) if all('result_completion' in r for r in rows) else None
+    from app.services.runtime_limit_visibility import safe_batch_counts as batch_counts
+    diagnostic = {}
+    completion_counts = batch_counts([r['result_completion'] for r in rows], error_target=diagnostic) if all('result_completion' in r for r in rows) else None
     if completion_counts:
         # "manual" counts objects with any manual item; split off those whose conclusion itself awaits a person.
         completion_counts['manual_conclusion'] = sum(r.get('state') == 'manual_required' and r['result_completion']['state'] == 'complete'
@@ -545,7 +585,7 @@ def batch_view(conn, parent_run_id, *, user_id, role, offset=0, limit=50, displa
     decision = any(r.get('decision') or r.get('decision_batch') for r in rows)
     from app.services.decision_result_presentation import batch_rules
     rules = batch_rules(conn, parent_run_id, rows) if decision else None
-    return dict(schema=VIEW_SCHEMA, source='batch', run_id=parent_run_id, total=len(rows), counts=counts,
+    return dict(**diagnostic, schema=VIEW_SCHEMA, source='batch', run_id=parent_run_id, total=len(rows), counts=counts,
                 **({'decision_projection': batch_projection(rows, rules=rules), 'decision_rules_unavailable': rules is None} if decision else {}),
                 completion_counts=completion_counts,
                 filtered=len(picked), offset=offset, rows=picked[offset:offset + limit], shape=shape,
@@ -614,7 +654,7 @@ def _author_sheet(book, title, shape, rows):
     for row in rows:
         view = row.get('view')
         attribute_values = [_cell(row.get('object_attributes', {}).get(key)) for key in attributes]
-        from app.services.check_result_completion import explanation
+        from app.services.runtime_limit_visibility import safe_explanation as explanation
         c = row.get('result_completion') or (view or {}).get('result_completion')
         completion_text = explanation(c) if c else ''
         if not view:

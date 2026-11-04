@@ -365,6 +365,7 @@ export type ControlledExcerptPublication =
   | ControlledLimitedExplanationPublication;
 
 export type DocumentGroundedAnswer = {
+  runtime_limits?: import('./runtime-limit-visibility').RuntimeLimitVisibility;
   uncertainty_note?: string;
   answer_status:
     | "answered"

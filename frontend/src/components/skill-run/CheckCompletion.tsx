@@ -1,8 +1,10 @@
 import React from 'react';
 import {type CheckCompletionValue} from '@/lib/check-result-completion';
+import {RuntimeLimitNotice} from './RuntimeLimitNotice';
 
 export function CheckCompletion({value}: {value?: CheckCompletionValue}) {
   return <section aria-label="检查完成情况" className="space-y-2 text-sm">
+    <RuntimeLimitNotice value={value?.runtime_limits} />
     <p role="status" className="font-medium">{value?.label || '覆盖未确认/历史结果'}</p>
     {value?.scope_note && <p>{value.scope_note}</p>}
     {value?.stop_reasons.map((reason, i) => <p key={i}>停止原因：{reason}</p>)}

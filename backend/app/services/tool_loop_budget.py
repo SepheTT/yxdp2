@@ -102,6 +102,7 @@ class ToolLoopBudget:
         self.max_output = None
         self.frozen_limits = None
         self.input_observer = None
+        self.file_delivery_observer = None
         self.message_compactor = self.output_observer = None
         self.max_total_input = self.max_attempts = None
         # Cumulative input counts actual compute: admitted estimates are
@@ -109,6 +110,43 @@ class ToolLoopBudget:
         self.total_input = self.attempts = 0
         self.last_request = None
         self.last_cache_hit_ratio = None
+        self.limit_hits = []
+        self.hit_observer = None
+        self.limit_provenance = {}
+        for key, setting in (('S', 'skill_tool_loop_max_input_tokens'), ('T', 'skill_tool_loop_max_seconds')):
+            configured = getattr(settings, setting, None)
+            # A settings value alone cannot tell a default from an environment
+            # override; only the fallback selected here has known provenance.
+            source = 'unknown' if isinstance(configured, (int, float)) and configured > 0 else 'platform_default'
+            self.limit_provenance[key] = dict(source=source, origin='unknown',
+                constraints=[dict(key=setting, source=source)])
+
+    def add_limit_hit(self, entry):
+        self.limit_hits.append(entry)
+        if self.hit_observer is not None:
+            self.hit_observer(entry)
+
+    def record_limit_hit(self, reason, *, payload=None, reserved=0):
+        """Capture the actual guard, without changing accounting or admission."""
+        from app.services.runtime_limit_visibility import safe_hit as hit
+        key, value, used, attempted, unit = {
+            'input_cap': ('S', self.max_input, None, None, 'tokens'),
+            'cumulative_input_cap': ('C', self.max_total_input, self.total_input, None, 'tokens'),
+            'time_cap': ('T', self.max_seconds, self.clock() - self.started, None, 'seconds'),
+            'model_attempt_cap': ('max_attempts', self.max_attempts, self.attempts, 1, 'calls'),
+        }[reason]
+        if payload is not None:
+            if reason == 'input_cap':
+                used = attempted = estimate_tokens(payload)
+            elif reason == 'cumulative_input_cap':
+                attempted = self.admission_tokens(payload)
+        provenance = self.limit_provenance.get(key, {})
+        self.add_limit_hit(hit(reason, effective_value=value, used=used, attempted=attempted,
+            reserved=reserved, measurement='estimated' if unit == 'tokens' else 'actual',
+            source=provenance.get('source', 'unknown'), origin=provenance.get('origin', 'unknown'),
+            phase='submit' if self.finalizing else 'assess', constraints=provenance.get('constraints', []),
+            unfinished=[dict(kind='unsubmitted', known=False, unknown_reason='remaining_scope_not_enumerated')]))
+        return reason
 
     def output_limit(self, requested):
         return min(requested, self.max_output) if self.max_output else requested
@@ -139,6 +177,8 @@ class ToolLoopBudget:
             self.total_input += billable - reserved
 
     def input_sent(self, messages):
+        if self.file_delivery_observer is not None:
+            self.file_delivery_observer(messages)
         if self.input_observer is not None:
             self.input_observer(messages)
 
@@ -166,21 +206,23 @@ class ToolLoopBudget:
                            stream_options={"include_usage": True})
         return payload
 
-    def stop_reason(self, messages, tools, kwargs):
+    def stop_reason(self, messages, tools, kwargs, *, record_hit=True):
+        record = self.record_limit_hit if record_hit else lambda reason, **kw: reason
         if self.message_compactor is not None:
             self.message_compactor(messages, tools, kwargs)
         if self.max_attempts is not None and self.attempts >= self.max_attempts - 1:
-            return 'model_attempt_cap'
+            return record('model_attempt_cap', reserved=1)
         payload = self.payload(messages, tools, kwargs)
         size = estimate_tokens(payload)
         if self.max_total_input is not None:
             growth = self.admission_tokens(payload)
             if self.total_input + growth + self._closing_reserve(size, growth) > self.max_total_input:
-                return 'cumulative_input_cap'
+                return record('cumulative_input_cap', payload=payload,
+                    reserved=self._closing_reserve(size, growth))
         if self.remaining() <= self.reserve_seconds:
-            return "time_cap"
+            return record('time_cap', reserved=self.reserve_seconds)
         if size > self.max_input:
-            return "input_cap"
+            return record('input_cap', payload=payload)
         return None
 
     def _closing_reserve(self, size, growth):
@@ -196,12 +238,16 @@ class ToolLoopBudget:
     def admit(self, payload, *, input_reserved=False):
         """Recheck the complete payload after model resolution/request options."""
         if self.remaining() <= (0 if self.finalizing else self.reserve_seconds):
+            self.record_limit_hit('time_cap', reserved=0 if self.finalizing else self.reserve_seconds)
             raise ToolLoopBudgetExceeded("time_cap")
         if estimate_tokens(payload) > self.max_input:
+            self.record_limit_hit('input_cap', payload=payload)
             raise ToolLoopBudgetExceeded("input_cap")
         if self.max_attempts is not None and self.attempts >= self.max_attempts - (0 if self.finalizing else 1):
+            self.record_limit_hit('model_attempt_cap', reserved=0 if self.finalizing else 1)
             raise ToolLoopBudgetExceeded('model_attempt_cap')
         if not input_reserved and self.max_total_input is not None and self.total_input + self.admission_tokens(payload) > self.max_total_input:
+            self.record_limit_hit('cumulative_input_cap', payload=payload)
             raise ToolLoopBudgetExceeded('cumulative_input_cap')
 
     @contextmanager

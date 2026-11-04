@@ -108,6 +108,7 @@ class SandboxSession:
 
     # Stdout buffer for offload (Phase 3 context compression)
     _last_raw_stdout: str = ""
+    _last_raw_stderr: str = ""
     _last_stdout_truncated: bool = False
     _PREVIEW_SUFFIX: str = "\n...[预览截断]"
 
@@ -133,6 +134,24 @@ class SandboxSession:
         offset: int = 0,
     ) -> tuple[bool, str]:
         raise NotImplementedError
+
+    def read_text_file_window(self, runtime_path: str, max_chars: int = 12000,
+                              offset: int = 0) -> tuple[bool, str, dict]:
+        """One-character lookahead distinguishes an exact window from a cut.
+
+        Keep the existing string API for artifact/citation readers. The host
+        uses this additive API for model-visible file reads.
+        """
+        start = max(0, int(offset))
+        limit = min(12000, max(1, int(max_chars)))
+        ok, content = self.read_text_file(runtime_path, max_chars=limit + 1, offset=start)
+        if not ok:
+            return ok, content, {}
+        has_more = len(content) > limit
+        delivered = content[:limit]
+        return True, delivered, dict(delivered_chars=len(delivered), has_more=has_more,
+            eof=not has_more, next_offset=start + len(delivered) if has_more else None,
+            delivered_start=start, delivered_end=start + len(delivered))
 
     def write_text_file(
         self,
@@ -189,7 +208,43 @@ class SandboxSession:
     def _reset_stdout_buffer(self) -> None:
         """Must be called at the start of every execute_command()."""
         self._last_raw_stdout = ""
+        self._last_raw_stderr = ""
         self._last_stdout_truncated = False
+
+
+def read_file_window(session, runtime_path: str, *, max_chars=12000, offset=0):
+    # Also accepts existing duck-typed sessions used by runtime adapters/tests.
+    return SandboxSession.read_text_file_window(session, runtime_path, max_chars=max_chars, offset=offset)
+
+
+def command_output_payload(session, stdout: str, stderr: str, *, step: int) -> dict:
+    """The delivery threshold belongs to this envelope, not the adapter's cap."""
+    from app.services.runtime_limit_visibility import safe_hit as hit
+    payload = {'limit_hits': []}
+    for name, returned, limit in (('stdout', stdout, 4000), ('stderr', stderr, 2000)):
+        raw = getattr(session, '_last_raw_' + name, None)
+        full = raw if isinstance(raw, str) and len(raw) >= len(returned) else returned
+        truncated = len(full) > limit
+        delivered = full[:limit]
+        payload.update({name: delivered, name + '_truncated': truncated,
+            name + '_original_chars': len(full), name + '_delivered_chars': len(delivered)})
+        if not truncated:
+            continue
+        path = f'/work/tool_runtime_step_{step}_{name}.txt'
+        saved = session._do_offload(full, path)
+        readable = saved is True
+        if readable:
+            payload[name + '_offload_path'] = path
+        payload['limit_hits'].append(hit('tool_result_cap',
+            limit_key=f'sandbox.{name}.max_chars', phase='read',
+            effective_value=limit, used=len(delivered), attempted=len(full),
+            measurement='actual', source='platform_default',
+            owner=dict(tool_step=step, stream=name), unfinished=[dict(kind='truncated',
+                scope_ref=dict(path=path) if readable else dict(tool_step=step, stream=name),
+                range=dict(start=len(delivered), end=len(full)), expected=len(full),
+                delivered=len(delivered), remaining=len(full) - len(delivered), known=True,
+                tail_readable=readable, unknown_reason=None if readable else 'full_output_offload_failed')]))
+    return payload
 
 
 # ─── Docker backend ──────────────────────────────────────────────
@@ -364,6 +419,7 @@ class DockerSandboxSession(SandboxSession):
         self._reset_stdout_buffer()
         result = self._run_exec_command(command, timeout=timeout)
         self._last_raw_stdout = result.stdout
+        self._last_raw_stderr = result.stderr
         self._last_stdout_truncated = len(result.stdout) > 16000
         return result.returncode, result.stdout[:16000], result.stderr[:4000]
 
@@ -692,6 +748,7 @@ class NsjailSandboxSession(SandboxSession):
                 timeout=effective_timeout + 5,
             )
             self._last_raw_stdout = result.stdout
+            self._last_raw_stderr = result.stderr
             self._last_stdout_truncated = len(result.stdout) > 16000
             # Keep both head and tail of stderr so nsjail's trailing
             # "time limit" message is not truncated away by the 4KB cap.

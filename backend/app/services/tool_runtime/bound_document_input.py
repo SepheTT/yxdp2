@@ -80,6 +80,12 @@ class BoundDocumentInput(RecordSkillInput):
         self.conn, self.run_id, self.context = conn, run_id, deepcopy(context)
         self.version, self.tool_set, self.loop_budget = version, tool_set, loop_budget
         self.cancelled, self.steps = cancelled, []
+        if (context.get('directory') or {}).get('limit_hits'):
+            self.steps.append(dict(tool='document_structure_scope',
+                limit_hits=deepcopy(context['directory']['limit_hits'])))
+        # This adapter intentionally does not run the material-plan constructor.
+        # Shared report projection still tracks objects explicitly requested later.
+        self.requested_object_ids = set()
         from app.services.record_per_object_fanout import enabled, child_scope
         self.packet = version.get("_packet_snapshot") is not None
         self.per_object = enabled(version) or self.packet
@@ -109,6 +115,11 @@ class BoundDocumentInput(RecordSkillInput):
         loop_budget.reserve_seconds = min(loop_budget.reserve_seconds,loop_budget.max_seconds)
         if self.object_scope is not None:
             loop_budget.max_attempts = limits['max_model_attempts_total']
+            declared = (config(version).get('material_plan') or {}).get('limits') or {}
+            source = 'skill_declared' if declared.get('max_model_attempts_total') == loop_budget.max_attempts else 'platform_default'
+            loop_budget.limit_provenance['max_attempts'] = dict(source=source,
+                origin=source, constraints=[dict(key='max_model_attempts_total',
+                    value=loop_budget.max_attempts, source=source)])
         self._install_tools()
         loop_budget.bind_delivery(self.delivery)
         loop_budget.output_observer = self.observe_output
@@ -233,6 +244,7 @@ class BoundDocumentInput(RecordSkillInput):
             input_mode=self.input_mode,threshold_tokens=threshold,estimated_tokens=estimates))
         self.steps.append(dict(step='record_loop_budget', max_input=loop_budget.max_input,
             max_attempts=loop_budget.max_attempts,max_total_input=loop_budget.max_total_input,
+            limit_sources=deepcopy(loop_budget.limit_provenance),
             owner='tool_loop_budget',record_attempt_envelope=False))
 
     def _directory_input(self, medication_pages, directory_pages, *, keep_directory):
@@ -485,6 +497,12 @@ class BoundDocumentInput(RecordSkillInput):
         return self.messages()[-1]
 
     def returned(self, name, payload, args=None):
+        # Medication navigation is already frozen in __init__ with all physical
+        # locations. Supplementary catalogues and detailed requests share the
+        # legacy adapter's observation, without installing its delivery lifecycle.
+        if name == 'patient_record_list_records' or (name == 'patient_record_medication_list'
+                and (args or {}).get('detail') is True):
+            self._observe_object_catalogue(name, payload, args)
         self.delivery.returned(name,payload,args)
 
     def input_sent(self, messages):

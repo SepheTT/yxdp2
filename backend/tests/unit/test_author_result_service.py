@@ -221,6 +221,33 @@ class OrganizeTests(unittest.TestCase):
         failed = svc.organize(version(), dict(status='failed'), call_model=lambda *a: self.fail('no call'))
         self.assertEqual(failed['state'], 'not_checked')
 
+    def test_length_never_accepts_an_apparently_complete_tool_submission(self):
+        result=dict(status='success',output='保留的执行结果',output_object=check_items(item('合成项','issue','合成问题',[ROW_BASIS])))
+        original=json.dumps(result['output_object'],sort_keys=True,ensure_ascii=False)
+        calls=[]
+        def model(messages,tools):
+            calls.append(1)
+            response=reply({'点评结论':'不适宜处方','存在问题':'合成问题','问题类别':['剂量'],
+                '干预建议':'人工核对','_sources':{'存在问题':['P1']}})
+            response['finish_reason']='length'
+            return response
+        arranged=svc.organize(version(),result,call_model=model)
+        self.assertEqual(len(calls),2)
+        self.assertEqual(arranged['state'],'manual_required')
+        entry,=result['trace']['limit_hits']
+        self.assertEqual((entry['phase'],entry['code'],entry['effective_value']),('organize','retry_cap',2))
+        self.assertEqual(json.dumps(result['output_object'],sort_keys=True,ensure_ascii=False),original)
+
+    def test_material_prefix_omission_stays_visible_after_successful_arrangement(self):
+        basis={**ROW_BASIS,'value':'合成材料'*401}
+        result=dict(status='success',output_object=check_items(item('合成项','issue','合成问题',[basis])))
+        arranged=svc.organize(version(),result,call_model=lambda *a:reply({'点评结论':'不适宜处方',
+            '存在问题':'合成问题','问题类别':['剂量'],'干预建议':'','_sources':{'存在问题':['P1']}}))
+        self.assertEqual(arranged['state'],'done')
+        entry,=result['trace']['limit_hits']
+        self.assertEqual((entry['phase'],entry['effective_value'],entry['effect']),('organize',1500,'incomplete'))
+        self.assertEqual(entry['unfinished'][0]['remaining'],len(basis['value'])-1500)
+
     def test_record_report_facts_carry_record_quotes(self):
         report = dict(facts=[dict(fact_id='f1', dimension='用药', assertion='雷贝拉唑10mg口服', record_evidence_status='verified',
                                   record_refs=[dict(excerpt='药品名称: 雷贝拉唑钠肠溶片', locator=dict(unit_id='u1'))])],

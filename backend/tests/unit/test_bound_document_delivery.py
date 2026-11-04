@@ -36,6 +36,32 @@ class DeliveryTests(unittest.TestCase):
     def message(self, payload, role='tool'):
         return dict(role=role,content=json.dumps(payload,ensure_ascii=False))
 
+    def test_limit_is_reconciled_only_after_same_unit_tail_is_actually_sent(self):
+        first=self.mint('首段',0)
+        first['results'][0].update(truncated=True,original_chars=4)
+        self.delivery.returned('read_skill_kb_section',first)
+        self.budget.input_sent([self.message(first)])
+        entry,=self.budget.limit_hits
+        self.assertEqual(entry['unfinished'][0]['remaining'],2)
+        tail=self.mint('后段',2)
+        self.delivery.returned('read_skill_kb_section',tail)
+        self.assertEqual(entry['effect'],'unknown')  # returning alone grants nothing
+        self.budget.input_sent([self.message(tail)])
+        self.assertEqual((entry['effect'],entry['unfinished']),('continued',[]))
+
+    def test_foreign_chunk_tail_does_not_close_original_window(self):
+        first=self.mint('首段',0)
+        first['results'][0].update(truncated=True,original_chars=4)
+        self.delivery.returned('read_skill_kb_section',first)
+        self.budget.input_sent([self.message(first)])
+        other=self.registry.mint(document_id='other',document_name='合成异文档',chunk_id='same-unit',page_no=1,
+            parse_run_id='parse',projection_id='projection',excerpt='后段',origin_run_id='run',runtime_owner='tool_runtime',
+            usage='citation',channel='read_skill_kb_section',delivery_window=(2,4))
+        payload=dict(results=[dict(source_ref=other.source_ref,content='后段',delivered_start=2,delivered_end=4)])
+        self.delivery.returned('read_skill_kb_section',payload)
+        self.budget.input_sent([self.message(payload)])
+        self.assertEqual(self.budget.limit_hits[0]['unfinished'][0]['remaining'],2)
+
     def test_prepare_return_and_actual_send_are_three_distinct_states(self):
         payload = self.mint('前段合成原文')
         ref = payload['results'][0]['source_ref']
@@ -166,7 +192,7 @@ class BoundInputTests(unittest.TestCase):
         self.calls = []
         self.context['directory'] = dict(items=[])
 
-    def make(self, count, *, frozen=None, limits=None):
+    def make(self, count, *, frozen=None, limits=None, material_plan=None):
         rows = [dict(entry_id=f'm{i}',name=f'合成药{i}',source_role='order',classification='drug',
             sources=[]) for i in range(count)]
         def dispatch(name,args):
@@ -188,6 +214,8 @@ class BoundInputTests(unittest.TestCase):
         version=dict(input_schema=INPUT,skill_config_json={'record_reading_contract':'bound_document_v1'})
         if limits:
             version['skill_config_json']['material_plan']=plan(limits=limits)
+        if material_plan is not None:
+            version['skill_config_json']['material_plan']=material_plan
         if frozen:
             from app.services.runtime_limits import apply_budget
             version['_runtime_limits']=frozen
@@ -208,6 +236,45 @@ class BoundInputTests(unittest.TestCase):
                 self.assertEqual(reader.delivery.navigation_sent,set(reader.delivery.expected))
                 self.assertEqual(reader.loop_budget.frozen_limits['object_count'],count)
                 self.assertLessEqual(reader.loop_budget.max_seconds,432000)
+
+    def finish_empty(self, reader):
+        from app.services import patient_record_result_contract as gate
+        draft=dict(encounter_ref={k:self.context[k] for k in ('encounter_id','version_id')},
+            facts=[],issues=[],ledger=[],notes=[],gaps=[])
+        with patch.object(gate.contexts,'start_run_context',return_value=(self.context,{},{})), \
+             patch.object(gate.contexts,'receipt_context',return_value=(self.context,{},{})):
+            return reader.finish(draft)['output_object']
+
+    def test_real_constructor_can_finish_without_legacy_material_initialization(self):
+        reader=self.make(0)
+        self.assertEqual(reader.requested_object_ids,set())
+        self.assertIsNone(reader.loop_budget.max_attempts)
+        report=self.finish_empty(reader)
+        self.assertEqual(report['material_coverage']['expected_count'],0)
+        self.assertEqual(report['medication_navigation_delivery']['expected_count'],0)
+        self.assertTrue(any(s.get('step')=='document_delivery_snapshot' for s in reader.steps))
+
+    def test_real_constructor_records_detailed_requests_but_keeps_catalogue_navigation_separate(self):
+        reader=self.make(1,material_plan=plan([declaration('record.diagnoses')]))
+        payload=dict(ok=True,category='procedure',status='complete',has_more=False,next_cursor=None,
+            items=[dict(fact_id='procedure-1',fields={'name':'合成对象'},
+                sources=[dict(page_no=99,unit_id='unread',start=0,end=4)])])
+        reader.returned('patient_record_list_records',payload,dict(category='procedure',detail=False))
+        self.assertEqual(reader.requested_object_ids,set())
+        self.assertEqual(self.finish_empty(reader)['material_coverage']['expected_count'],0)
+        reader.returned('patient_record_list_records',payload,dict(category='procedure',detail=True))
+        self.assertEqual(reader.requested_object_ids,{('record.procedures','procedures_procedure-1')})
+        report=self.finish_empty(reader)
+        self.assertEqual((report['material_coverage']['expected_count'],report['material_coverage']['pending_count']),(1,1))
+        self.assertNotEqual(report['analysis_completion'],'completed')
+        self.assertIsNone(reader.loop_budget.max_attempts)
+        # Existing navigation uses an entry-id map key. A detailed re-request
+        # must reuse its frozen object rather than add a second object-id key.
+        reader.returned('patient_record_medication_list',dict(ok=True,status='complete',has_more=False,
+            items=[dict(entry_id='m0',name='合成药0',sources=[])]),dict(detail=True))
+        self.assertEqual(len([o for o in reader.preparation.enumerated_objects.values()
+            if o.get('entry_id')=='m0']),1)
+        self.assertIn(('record.medications','m_m0'),reader.requested_object_ids)
 
     def test_large_schema_declaration_keeps_legacy_caps(self):
         reader=self.make(8,limits=dict(max_prompt_tokens=2000000,

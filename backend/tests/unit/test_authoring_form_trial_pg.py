@@ -62,6 +62,20 @@ class AuthoringFormTrialPGTests(unittest.TestCase):
                 with self.connection() as conn:
                     self.assertEqual(_project_saved_version_preview(conn, run_id, user_id=self.user, is_admin=False)['status'], 'failed')
 
+    def test_historical_incomplete_projection_is_preserved_in_current_studio_preview(self):
+        draft, result = self.setup_version()
+        run_id = self.trial(result)
+        cases=json.loads((Path(__file__).parents[1]/'fixtures/runtime_limit_history.json').read_text())
+        for case in cases:
+            with self.subTest(historical_run=case['run_id']), self.connection() as conn:
+                conn.execute("""UPDATE general_runs SET output_object_json=%s,trace_json=%s,
+                    skill_version_snapshot_json=%s WHERE run_id=%s""",
+                    (json.dumps(case['output_object']),json.dumps(case['trace']),
+                     json.dumps(case['skill_version_snapshot']),run_id))
+                detail=_project_saved_version_preview(conn,run_id,user_id=self.user,is_admin=False)
+                self.assertEqual(detail['result_completion']['state'],'incomplete')
+                self.assertEqual(detail['result_completion']['runtime_limits']['message'],case['expected_message'])
+
     def test_pointer_rejects_other_owner_production_and_other_version_even_for_admin(self):
         draft, result = self.setup_version()
         _, other = self.setup_version()

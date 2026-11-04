@@ -7,7 +7,7 @@ from openpyxl.styles import Alignment, Font
 
 def append_check_completion(book, projection):
     """The same derived contract as the page, with actionable per-item gaps."""
-    from app.services.check_result_completion import derive, explanation, batch_counts
+    from app.services.runtime_limit_visibility import safe_derive as derive, safe_explanation as explanation, safe_batch_counts as batch_counts
     sheet = book.create_sheet('检查完成情况')
     counts = projection.get('completion_counts')
     objects = projection.get('items') if not projection.get('schema_version') else None
@@ -16,18 +16,19 @@ def append_check_completion(book, projection):
         for item in objects:
             result = item.get('result') or {}
             report = result.get('check_items_report') or result.get('check_runner_report')
-            values.append(item.get('result_completion') or derive(report,
+            values.append(item.get('result_completion') or derive(report, error_target=item,
                 status=item.get('execution_status') or item.get('status'), reason=item.get('safe_reason')))
-        counts = counts or batch_counts(values)
+        counts = counts or batch_counts(values, error_target=projection)
     if counts:
         append_row(sheet, [counts['label']])
     append_row(sheet, ['对象', '检查完成情况', '原因与下一步'])
     if objects is not None:
         for item, c in zip(objects, values):
-            append_row(sheet, [item.get('record_label') or item.get('group_key') or str(item.get('item_index', 0) + 1), c['label'], explanation(c)])
+            append_row(sheet, [item.get('record_label') or item.get('group_key') or str(item.get('item_index', 0) + 1),
+                c['label'] if c else state_label(item.get('status')), explanation(c)])
     else:
-        c = projection.get('result_completion') or derive(projection)
-        append_row(sheet, ['', c['label'], explanation(c)])
+        c = projection.get('result_completion') or derive(projection, error_target=projection)
+        append_row(sheet, ['', c['label'] if c else state_label(projection.get('status')), explanation(c)])
     return sheet
 
 EXCEL_CELL_LIMIT = 32767

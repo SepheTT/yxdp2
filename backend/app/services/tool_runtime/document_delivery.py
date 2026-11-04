@@ -41,6 +41,51 @@ class DocumentDelivery:
         self.medications, self.computed_texts = [], []
         self.pending, self.sent_hashes = {}, set()
         self.navigation_sent = set()
+        self.limit_windows, self.sent_unit_ranges = {}, {}
+
+    def observe_window_limit(self, item, window, ref, start, end, *, record_new=True):
+        """A returned tail is not progress until the transport sends it.
+
+        Merge only host-verified ranges of the same document/parse/projection/
+        chunk. A completed window says nothing about the rest of the task.
+        """
+        source=window['source']
+        key=tuple(source.get(k) for k in ('document_id','parse_run_id','projection_id','chunk_id'))
+        if not key[0] or not key[-1]:
+            key=('source_ref',ref)
+        ranges=self.sent_unit_ranges.setdefault(key,[])
+        ranges.append((start,end))
+        target_end=window['end']
+        if item.get('truncated') is True and window['start']==0 and type(item.get('original_chars')) is int:
+            target_end=max(target_end,item['original_chars'])
+        identity=(key,window['start'],target_end)
+        if record_new and end<target_end and identity not in self.limit_windows:
+            from app.services.runtime_limit_visibility import safe_hit as hit
+            entry=hit('read_window_cap',phase='read',limit_key='document.actual_delivery_chars',
+                used=end-start,unit='chars',measurement='actual',source='unknown',effect='unknown',
+                unfinished=[])
+            self.limit_windows[identity]=entry
+            if self.loop_budget is not None:
+                self.loop_budget.add_limit_hit(entry)
+            else:
+                self.steps.append(dict(step='runtime_limit_hit',limit_hits=[entry]))
+        for (scope,begin,finish),entry in self.limit_windows.items():
+            if scope!=key:
+                continue
+            cursor,missing=begin,[]
+            for a,b in sorted(ranges):
+                if b<=cursor or a>=finish:
+                    continue
+                if a>cursor:
+                    missing.append((cursor,min(a,finish)))
+                cursor=max(cursor,min(b,finish))
+            if cursor<finish:
+                missing.append((cursor,finish))
+            locator=(dict(zip(('document_id','parse_run_id','projection_id','chunk_id'),key))
+                if len(key)==4 else dict(source_ref=key[1]))
+            entry['unfinished']=[dict(kind='unread',known=True,scope_ref=locator,
+                range=dict(start=a,end=b),remaining=b-a) for a,b in missing]
+            entry['effect']='unknown' if missing else 'continued'
 
     @property
     def ranges(self):
@@ -143,6 +188,10 @@ class DocumentDelivery:
                     matched += 1
                 text = text[:matched]
                 if self.registry.send_window(ref, start, text):
+                    explicit=any(e.get('code')=='read_window_cap' and any(
+                        (scope.get('scope_ref') or {}).get('source_ref')==ref for scope in e.get('unfinished') or [])
+                        for e in payload.get('limit_hits') or []) if isinstance(payload,dict) else False
+                    self.observe_window_limit(item,w,ref,start,start+len(text),record_new=not explicit)
                     observed.append(dict(source_ref=ref, start=start, end=start+len(text),
                         text_hash=hashlib.sha256(text.encode()).hexdigest()))
             pending = self.pending.get(digest)

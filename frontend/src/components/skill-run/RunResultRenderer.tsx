@@ -32,6 +32,7 @@ import { BatchCheckSummary } from './BatchCheckSummary';
 import { RunArtifactDownload } from './RunArtifactDownload';
 import { CheckRunnerReport, type CheckRunnerReportValue } from './CheckRunnerReport';
 import { DocumentSectionResult } from './DocumentSectionResult';
+import {RuntimeLimitNotice} from './RuntimeLimitNotice';
 
 function displayName(value: Record<string, unknown>, index: number): string {
   return String(value.name || value.filename || value.title || `结果文件 ${index + 1}`);
@@ -104,11 +105,14 @@ export function RunResultRenderer({ detail, sourceOwner, runPurpose, markdownOut
   }
 
   if (detail.result_view_source === 'legacy' && detail.status === 'success' && !authorView && !decision) {
-    return <LegacyRunResult runId={detail.run_id} output={output} outputObject={analysis.output_object} />;
+    return <><RuntimeLimitNotice value={detail.result_completion?.runtime_limits} />
+      <LegacyRunResult runId={detail.run_id} output={output} outputObject={analysis.output_object} /></>;
   }
 
   return (
     <div className="space-y-6 rounded-[12px] border border-faint bg-surface px-5 py-5" data-testid="run-result-renderer">
+      {(decision || !authorView && !runnerReport && !patientReport && !documentSections) &&
+        <RuntimeLimitNotice value={detail.result_completion?.runtime_limits} />}
       {detail.record_version_status === "voided" ? <Alert><AlertDescription>引用的病历版本已作废</AlertDescription></Alert> : null}
       {detail.error ? (
         <Alert variant="destructive">

@@ -1116,6 +1116,9 @@ def finish(turn_id, token, answer, *, error=None):
             result["name_citation_violations"] = answer["name_citation_violations"]
         if answer and answer.get("citation_normalizations"):
             result["citation_normalizations"] = answer["citation_normalizations"]
+        from app.services.runtime_limit_visibility import safe_source_qa_visibility as source_qa_visibility
+        result['runtime_limits'] = state['runtime_limits'] = source_qa_visibility(
+            frozen, state, result, turn_id=turn_id, input_ceiling=lambda: input_limit(frozen))
         append_event(state, {"success":"回答已生成", "cancelled":"已取消"}.get(result["status"], "本次未完成"),
             detail=failure["message"] if failure else "资料问答未执行独立模型核查。", terminal=result["status"])
         # Text and local source mapping commit atomically. No Review claim is made.

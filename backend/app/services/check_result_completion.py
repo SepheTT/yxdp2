@@ -61,10 +61,21 @@ def for_saved_run(row):
     schema = _object(snapshot.get('output_schema_json')) or _object(snapshot.get('output_schema'))
     contract = schema.get('result_contract') or {}
     options = _object(row.get('options')) or _object(row.get('options_json'))
+    c = None
     if (is_check_result(report) or options.get('_table_object_binding')
             or contract.get('kind') in ('patient_record_report', 'check_items_report', 'check_runner_report')):
-        return derive(report, status=row.get('status'), trace=saved_trace(row), version=snapshot)
-    return None
+        c = derive(report, status=row.get('status'), trace=saved_trace(row), version=snapshot)
+    from app.services.runtime_limit_visibility import build_visibility
+    visibility = build_visibility(report=report, status=row.get('status'), trace=saved_trace(row),
+        frozen=snapshot.get('_runtime_limits'), completion=c, run_id=row.get('run_id'),
+        frozen_ref=dict(run_id=row.get('run_id'), path='skill_version_snapshot_json._runtime_limits')
+            if snapshot.get('_runtime_limits') else None)
+    if visibility.get('runtime_limits_error'):
+        row['runtime_limits_error'] = visibility['runtime_limits_error']
+        return {**c, 'runtime_limits_error': visibility['runtime_limits_error']} if c else None
+    if visibility['hits'] or completion_blockers(report):
+        return {**visibility['result_completion'], 'runtime_limits': visibility}
+    return c
 
 
 def _stops(report, trace):
@@ -134,6 +145,27 @@ def question_report(report, version=None):
         return mode == 'not_applicable' and not medication_ledger
     mode = (report.get('material_coverage') or {}).get('ledger_mode')
     return mode == 'not_applicable' or mode is None and report.get('ledger_status') == 'not_applicable' and not report.get('ledger')
+
+
+def completion_blockers(report):
+    """Negative evidence can downgrade completion; it never proves coverage.
+
+    Material counts describe delivery, not a clinical checklist. Even for a
+    scoped question they must not disappear behind a blanket 'completed'.
+    """
+    result = []
+    from app.services.patient_record_report_presentation import gap_detail
+    for gap in report.get('gaps') or []:
+        if gap.get('code') == 'coverage_incomplete' and gap.get('detail_origin') == 'model':
+            result.append(_pending('模型自述的未完成范围', gap_detail(gap) or '模型说明部分要求尚未完成'))
+    coverage = report.get('material_coverage') or {}
+    expected, delivered = coverage.get('expected_count'), coverage.get('delivered_count')
+    if type(expected) is int and type(delivered) is int and expected > 0 and delivered < expected:
+        why = f'已列出 {expected} 条材料，实际交付 {delivered} 条，尚有 {expected-delivered} 条未交付'
+        if coverage.get('question_scoped'):
+            why += '；本次按问题读取，未读范围是否属于本次要求仍需核对，不能据此声称全量完成'
+        result.append(_pending('材料交付范围', why))
+    return result
 
 
 def derive(report=None, *, status=None, trace=None, reason=None, version=None):
@@ -259,6 +291,8 @@ def derive(report=None, *, status=None, trace=None, reason=None, version=None):
         from app.services.patient_record_report_presentation import gap_detail
         for g in report.get('gaps') or []:
             detail = gap_detail(g)
+            if g.get('code') == 'coverage_incomplete' and g.get('detail_origin') == 'model':
+                continue  # One shared conservative rule below, including scoped questions.
             # New model explanations are display text, never host coverage annotations.
             host_detail = '' if g.get('detail_origin') == 'model' else detail
             if question and g.get('code') == 'coverage_incomplete' and not interrupted:
@@ -284,6 +318,7 @@ def derive(report=None, *, status=None, trace=None, reason=None, version=None):
                 manual.append(_pending('依据缺口', detail or {
                     'record_evidence_missing':'病历缺少所需记载', 'basis_not_found':'未找到可核对依据',
                     'recognition_uncertain':'原文识别存疑'}[g['code']], manual=True))
+    pending.extend(completion_blockers(report))
     if reason:
         pending.append(_pending('本次检查', reason))
     if interrupted and not pending:
@@ -332,7 +367,11 @@ def explanation(c):
 
 def list_summary(c):
     # No report prose or source excerpts on list summaries.
-    return {**c, 'pending': [], 'manual': []}
+    summary = {k: v for k, v in c.items() if k != 'runtime_limits'}
+    if c.get('runtime_limits'):
+        summary['limit_codes'] = sorted({e['code'] for e in c['runtime_limits']['hits']})
+        summary['limit_message'] = c['runtime_limits']['message']
+    return {**summary, 'pending': [], 'manual': []}
 
 
 def table_item_completion(item, *, parent_status=None, fallback_report=None, trace=None):

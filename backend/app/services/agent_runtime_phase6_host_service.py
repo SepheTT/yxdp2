@@ -77,10 +77,21 @@ def _composable_parent_limits(frozen: dict[str, Any]) -> dict[str, Any]:
 
 
 class AgentHostPolicyError(ValueError):
-    def __init__(self, code: str, *, status_code: int = 422) -> None:
+    def __init__(self, code: str, *, status_code: int = 422, limit_hit=None) -> None:
         super().__init__(code)
         self.code = code
         self.status_code = status_code
+        self.limit_hit = limit_hit
+
+
+def _limit_error(raw, *, code, key, maximum, used, attempted, unit, run_id):
+    from app.services.runtime_limit_visibility import safe_hit as hit
+    entry = hit(code, limit_key=key, effective_value=maximum, used=used,
+        attempted=attempted, unit=unit, measurement='actual', source='frozen',
+        owner=dict(run_id=run_id), effect='incomplete', unfinished=[dict(kind='unsubmitted',
+            known=False, unknown_reason='remaining_chat_scope_not_enumerated')])
+    entry['raw_codes'].append(raw)
+    return AgentHostPolicyError(raw, status_code=409, limit_hit=entry)
 
 
 def _utc(value: datetime | None = None) -> datetime:
@@ -760,13 +771,15 @@ def start_host_round(
             else int(limits["max_model_rounds"])
         )
         if round_number > max_model_attempts:
-            raise AgentHostPolicyError(
+            raise _limit_error(
                 (
                     "agent_composable_parent_model_attempts_exhausted"
                     if parent_limits is not None
                     else "agent_controlled_publication_model_budget_exhausted"
                 ),
-                status_code=409,
+                code='model_attempt_cap' if parent_limits is not None else 'max_rounds', key='parent.max_model_attempts' if parent_limits is not None else 'local.max_model_rounds',
+                maximum=max_model_attempts, used=int(host['current_round']), attempted=round_number,
+                unit='calls', run_id=runtime_run_id,
             )
         if (
             not isinstance(payload_hash, str)
@@ -797,22 +810,26 @@ def start_host_round(
             )
         )
         if input_bytes > max_single_input:
-            raise AgentHostPolicyError(
+            raise _limit_error(
                 (
                     "agent_composable_parent_single_model_input_exhausted"
                     if parent_limits is not None
                     else "agent_controlled_publication_single_model_input_exhausted"
                 ),
-                status_code=409,
+                code='input_cap', key='parent.max_single_model_input_bytes' if parent_limits is not None else 'local.max_single_model_input_bytes',
+                maximum=max_single_input, used=None, attempted=input_bytes,
+                unit='utf8_bytes', run_id=runtime_run_id,
             )
         if (
             controlled_contract is not None
             and limits.get("cumulative_model_input_limit_enabled", True) is not False
             and cumulative_input_bytes > limits["max_cumulative_model_input_bytes"]
         ):
-            raise AgentHostPolicyError(
+            raise _limit_error(
                 "agent_controlled_publication_model_input_budget_exhausted",
-                status_code=409,
+                code='cumulative_input_cap', key='local.max_cumulative_model_input_bytes',
+                maximum=limits['max_cumulative_model_input_bytes'], used=cumulative_input_bytes-input_bytes,
+                attempted=input_bytes, unit='utf8_bytes', run_id=runtime_run_id,
             )
     existing = fetch_one(
         conn,

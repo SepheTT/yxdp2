@@ -16,13 +16,39 @@ from app.services.workflow_item_dispatch import ItemTask, dispatch_items, remain
 
 PROFILE = 'record_per_object/v1'
 NODE = 'check_medication_objects'
-MAX_OBJECTS = 50
+MAX_OBJECTS = 300
+WAVE_SIZE = 50
 CONCURRENCY = 3
 
 
 def dispatch_concurrency(frozen):
     # Recovery honors the admitted run's policy, including old q=1 snapshots.
     return frozen['concurrency'] if frozen else CONCURRENCY
+
+
+def object_waves(items):
+    """Only a scheduling window; the frozen coverage denominator stays whole."""
+    for offset in range(0, len(items), WAVE_SIZE):
+        yield items[offset:offset + WAVE_SIZE]
+
+
+def dispatch_object_waves(items, **kwargs):
+    for wave in object_waves(items):
+        dispatch_items(wave, **kwargs)
+
+
+def admit_objects(object_ids, *, run_id=None):
+    if len(object_ids) <= MAX_OBJECTS:
+        return
+    from app.services.runtime_limit_visibility import safe_hit as hit
+    exc = ItemIdentityError('record_object_capacity_exceeded')
+    exc.partial_trace = dict(limit_hits=[hit('record_object_capacity_exceeded',
+        phase='admission', effective_value=MAX_OBJECTS, used=0, attempted=len(object_ids),
+        measurement='actual', source='platform_default', effect='incomplete',
+        owner=dict(run_id=run_id), unfinished=[dict(kind='not_started', known=True,
+            expected=len(object_ids), delivered=0, remaining=len(object_ids),
+            scope_ref=dict(object_ids=list(object_ids)))])])
+    raise exc
 
 
 def enabled(version):
@@ -354,23 +380,23 @@ def aggregate(snapshot, results, gaps, *, called_objects=0, scope_decisions=None
         verification_status='needs_manual' if floor['needs_manual'] else 'verified')
 
 
-def started_object_count(conn, items):
+def started_object_count(conn, items, *, return_ids=False):
     """Admission is not execution: count a durable start in any object attempt."""
     attempts = [[a['child_run_id'] for a in loads_json(item['attempts_json'], [])
                  if a.get('child_run_id')] for item in items]
     ids = list({child for children in attempts for child in children})
     if not ids:
-        return 0
+        return [] if return_ids else 0
     started = {row['run_id'] for row in fetch_all(conn,
         'SELECT run_id FROM general_runs WHERE run_id=ANY(%s) AND started_at IS NOT NULL', (ids,))}
-    return sum(any(child in started for child in children) for children in attempts)
+    indices = [index for index, children in enumerate(attempts) if any(child in started for child in children)]
+    return [items[index]['item_key'] for index in indices] if return_ids else len(indices)
 
 
 def run(record_input, accumulator, version, *, original_input, progress=lambda **kw:None, scope_call=None, scope_kwargs=None):
     conn, run_id = record_input.conn, record_input.run_id
     snapshot = accumulator.item_snapshot
-    if len(snapshot['object_ids']) > MAX_OBJECTS:
-        raise ItemIdentityError('record_object_capacity_exceeded')
+    admit_objects(snapshot['object_ids'], run_id=run_id)
     from app.services.patient_record_publish_service import version_fingerprint
     from app.services.patient_record_run_context import revalidate
     from app.services.common_result_exit_service import seal_submission
@@ -405,7 +431,7 @@ def run(record_input, accumulator, version, *, original_input, progress=lambda *
         frozen_limits = first_frozen.get('runtime_limits')
         seconds = frozen_limits['item_seconds'] if frozen_limits else record_input.plan['limits']['max_run_seconds']
         started = loads_json(rows[0]['frozen_input_json'], {})['parent_started_at'] if rows else utc_now_iso()
-        results, gaps = {}, {}
+        results, gaps, limit_hits = {}, {}, []
         def authority():
             revalidate(conn,record_input.context)
             from app.services.patient_record_run_context import load_user
@@ -426,6 +452,20 @@ def run(record_input, accumulator, version, *, original_input, progress=lambda *
                 from datetime import datetime, timezone
                 parent_remaining = min(parent_remaining,(datetime.fromisoformat(deadline.replace('Z','+00:00'))-datetime.now(timezone.utc)).total_seconds())
             if parent_remaining <= 0:
+                from app.services.runtime_limit_visibility import safe_hit as hit
+                # Absolute parent deadlines can be tighter than the frozen T;
+                # without a duration for that deadline the effective value is unknown.
+                entry = hit('record_object_parent_budget_exhausted', phase='assess',
+                    effective_value=None if deadline else parent_seconds,
+                    source='unknown' if deadline else 'frozen' if frozen_limits else 'skill_declared',
+                    origin='platform_default' if frozen_limits else 'unknown',
+                    owner=dict(run_id=run_id), effect='incomplete' if len(results) < len(snapshot['object_ids']) else 'complete_before_stop',
+                    constraints=[dict(key='T', value=parent_seconds,
+                        source='frozen' if frozen_limits else 'skill_declared')],
+                    unfinished=[dict(kind='unsubmitted', known=True,
+                        scope_ref=dict(object_ids=[oid for oid in snapshot['object_ids'] if oid not in results]),
+                        remaining=sum(oid not in results for oid in snapshot['object_ids']))])
+                limit_hits.append(entry)
                 raise TimeoutError('record_object_parent_budget_exhausted')
         def failed(item, exc, *, task=None):
             if task is not None and task.future is not None and not task.future.done():
@@ -530,7 +570,8 @@ def run(record_input, accumulator, version, *, original_input, progress=lambda *
             return True
         status = 'success'
         try:
-            dispatch_items([r for r in rows if r['item_key'] not in excluded],concurrency=dispatch_concurrency(frozen_limits),start=start,observe=observe,cancel=cancelled,check=check,
+            dispatch_object_waves([r for r in rows if r['item_key'] not in excluded],
+                concurrency=dispatch_concurrency(frozen_limits),start=start,observe=observe,cancel=cancelled,check=check,
                 timeout_seconds=seconds,grace_seconds=1,on_item_error=failed)
         except (InterruptedError,TimeoutError) as exc:
             status = 'cancelled' if isinstance(exc,InterruptedError) else 'success'
@@ -547,12 +588,17 @@ def run(record_input, accumulator, version, *, original_input, progress=lambda *
                 except Exception as exc:
                     failed(item, exc)
         latest = [r for r in store.items(conn,run_id) if r['profile']==PROFILE]
-        called = started_object_count(conn, latest)
+        started_ids = started_object_count(conn, latest, return_ids=True)
+        called = len(started_ids)
         if scope_decisions is not None:
             # Completed ledger batches only: reauthorize actual parent sources after sibling execution.
             scope_decisions = scopes.run(record_input,snapshot,parent,content_hash=content_hash,
                 check=check,call_model=scope_call,kwargs=scope_kwargs or {})
         result = aggregate(snapshot,results,gaps,called_objects=called,scope_decisions=scope_decisions)
+        if limit_hits:
+            result['trace']['limit_hits'] = limit_hits
+        result['output_object']['object_execution']['not_started_objects'] = [
+            oid for oid in snapshot['object_ids'] if oid not in started_ids and oid not in excluded]
         if scope_decisions is not None:
             result['trace']['document_delivery_snapshot'] = record_input.registry.export_delivery_windows()
             result['output_object']['object_scope']['delivery_snapshot_hash'] = digest(result['trace']['document_delivery_snapshot'])

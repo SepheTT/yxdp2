@@ -3205,10 +3205,20 @@ def _dispatch_sandbox_tool(
             blocked_after_bootstrap = True
             warnings.append("tool_runtime_constrained_html_blocked_skill_read_after_bootstrap")
         else:
-            ok, payload = session.read_text_file(path, max_chars=max_chars, offset=offset)
+            from app.services.sandbox_backend_adapter import read_file_window
+            ok, payload, window = read_file_window(session, path, max_chars=max_chars, offset=offset)
             tool_payload = {"ok": ok, "path": path, "offset": offset, "max_chars": max_chars}
             if ok:
                 tool_payload["content"] = payload
+                tool_payload.update(window)
+                if window.get('has_more'):
+                    from app.services.runtime_limit_visibility import safe_hit as hit
+                    tool_payload['limit_hits'] = [hit('read_window_cap', limit_key='read_file.max_chars',
+                        effective_value=max_chars, used=len(payload), phase='read',
+                        measurement='actual', source='platform_default',
+                        unfinished=[dict(kind='unread', scope_ref=dict(path=path),
+                            range=dict(start=window['next_offset'], end=None), known=False,
+                            unknown_reason='file_total_not_measured')])]
             else:
                 tool_payload["error"] = payload
     elif tool_name == "write_file":
@@ -3380,22 +3390,15 @@ def _dispatch_sandbox_tool(
                 f"cd {_shell_quote(cwd)} && {command}",
                 timeout=timeout_seconds,
             )
-            offload_path = None
-            if session.last_stdout_was_truncated:
-                offload_path = f"/work/tool_runtime_step_{counters.tool_calls_executed}_stdout.txt"
-                if not session.offload_last_stdout(offload_path):
-                    offload_path = None
+            from app.services.sandbox_backend_adapter import command_output_payload
+            delivery = command_output_payload(session, stdout, stderr, step=counters.tool_calls_executed)
             tool_payload = {
                 "ok": exit_code == 0,
                 "cwd": cwd,
                 "command": command[:200],
                 "exit_code": exit_code,
-                "stdout": stdout[:4000],
-                "stderr": stderr[:2000],
-                "stdout_truncated": bool(session.last_stdout_was_truncated),
+                **delivery,
             }
-            if offload_path:
-                tool_payload["stdout_offload_path"] = offload_path
             if prevalidate_result_json and exit_code == 0:
                 post_snapshot = _snapshot_work_result_json_state(session)
                 changed_paths = [
@@ -4001,6 +4004,11 @@ def run_tool_runtime_agent(
     total_start = time.monotonic()
     from app.services.tool_loop_budget import ToolLoopBudget, ToolLoopBudgetExceeded
     loop_budget = ToolLoopBudget(settings, started=total_start)
+    # Emit only actual hits; these steps survive partial-trace/cancel exits too.
+    loop_budget.hit_observer = lambda entry: trace_steps.append(dict(tool='runtime_limit_hit', limit_hits=[entry]))
+    from app.services.runtime_limit_visibility import safe_observe_file_delivery as observe_file_delivery
+    file_delivery_state = {}
+    loop_budget.file_delivery_observer = lambda messages: observe_file_delivery(messages, trace_steps, file_delivery_state)
     from app.services.runtime_limits import apply_budget
     apply_budget(loop_budget, version_meta.get("_runtime_limits"))
     strategy = _infer_tool_runtime_strategy(
@@ -4512,7 +4520,7 @@ def run_tool_runtime_agent(
                     + json.dumps(table_rows.expected_columns, ensure_ascii=False)
                     + '。不得自创栏目。直接使用append_table_rows分批提交（建议1至10行），最后一批同时设置complete=true即可结束，无需额外确认；'
                     '也可直接输出columns/rows JSON。无条目必须提供no_entries_reason；checked_ranges为已检查全部主范围的[{range_index:编号}]数组。'
-                    '每行basis的source_ref及quote须复制本次实际交付原文。最多4次调用，未完成部分保留供继续。'
+                    '每行basis的source_ref及quote须复制本次实际交付原文。按本次剩余预算分批提交，已保存行不要重发；连续没有新提交时宿主会停止并保留缺口。'
                     'source_chunk_id与source_ref是不同字段；补读锚点只复制source_chunk_id，绝不可填source_ref。'
                     'continuation仅在工具实际返回非空编号时使用，不得自造。结构缺口只限制完整性声明；'
                     '照常整理可读条目，缺口部分由宿主列出需人工，不得因为有缺口就提交无条目声明。'
@@ -4552,7 +4560,13 @@ def run_tool_runtime_agent(
                                 source_chunk_id=dict(type='string',description='复制工具实际返回的source_chunk_id，不能使用source_ref编号。'),
                                 continuation=dict(type='string',description='仅复制上次补读实际返回的非空continuation；没有编号时省略，不得自造。')))
                 runtime_tool_set.executors = {k:v for k,v in runtime_tool_set.executors.items() if k in ('append_table_rows','read_skill_kb_section')}
-                loop_budget.max_attempts = 5  # Existing budget reserves one; section has no extra final call.
+                # Use the same finite step/transport and frozen S/C/T budgets as
+                # this run. No independent four-response section allowance.
+                if loop_budget.max_attempts is None:
+                    loop_budget.max_attempts = max_steps + 7
+                    loop_budget.limit_provenance['max_attempts'] = dict(source='platform_default',
+                        origin='platform_default', constraints=[dict(key='max_steps+7', value=max_steps+7,
+                            source='platform_default')])
                 llm_kwargs['max_tokens'] = max(int(llm_kwargs.get('max_tokens') or 0),8192)
             output_text = patient_report["output"] if patient_report else ""
             patient_medication_deliveries: list[dict[str, Any]] = []
@@ -4583,6 +4597,24 @@ def run_tool_runtime_agent(
             finding_required_blocks = 0
             unchanged_findings_count = 0
             table_output_stop_reason = None
+            table_submit_only = False
+            from app.services.structured_table_result_service import SubmissionProgress
+            submission_progress = SubmissionProgress()
+            output_limit_hits = []
+
+            def record_output_limit(response, requested):
+                from app.services.runtime_limit_visibility import safe_hit as hit
+                maximum = loop_budget.output_limit(int(requested or _TOOL_RUNTIME_DEFAULT_MAX_TOKENS))
+                entry = hit('output_truncated', limit_key='max_tokens', phase='submit',
+                    effective_value=maximum, used=(response.get('usage') or {}).get('completion_tokens'),
+                    measurement='actual', source='frozen' if loop_budget.max_output and maximum == loop_budget.max_output else 'unknown',
+                    unfinished=[dict(kind='unsubmitted', known=False, unknown_reason='output_tail_not_submitted')])
+                loop_budget.add_limit_hit(entry)
+                output_limit_hits.append(entry)
+
+            def output_recovered():
+                for entry in output_limit_hits:
+                    entry.update(effect='continued', unfinished=[])
             capability_decision_retries = 0
             final_gate_retries = 0
             truncated_tool_response_recoveries = 0
@@ -4881,11 +4913,19 @@ def run_tool_runtime_agent(
                     prompt_injected='【规则包事实采集】' in messages[0]['content'],
                     submission_tool=decision_tool_name,
                     fact_ids=list(decision_session.schema()['function']['parameters']['properties']['inputs']['properties'])))
-            for round_idx in range(0 if patient_report_bound and not record_skill_loop else 4 if section_active else max_steps + 6):
+            for round_idx in range(0 if patient_report_bound and not record_skill_loop else max_steps + 6):
                 if section_active:
                     output_text=''
                 if _general_run_cancel_requested(host_conn, run_id):
                     return _cancelled_result()
+                if table_rows is not None and (section_active or table_submit_only) and submission_progress.stalled(table_rows):
+                    from app.services.runtime_limit_visibility import safe_hit as hit
+                    budget_stop_reason = 'submission_no_progress'
+                    loop_budget.add_limit_hit(hit('submission_no_progress', phase='submit',
+                        limit_key='submission.no_progress_rounds', effective_value=2,
+                        used=submission_progress.idle_rounds, measurement='actual',
+                        source='platform_default', effect='incomplete'))
+                    break
                 if budget_shadow_enabled:
                     counters.shadow_llm_rounds += 1
                 decision_state = dispatch_ctx.capability_decision_state
@@ -4898,6 +4938,8 @@ def run_tool_runtime_agent(
                     # second budget.
                     capability_decision_retries = 0
                 round_tool_schemas = tool_schemas
+                if table_submit_only:
+                    round_tool_schemas = [s for s in tool_schemas if s['function']['name'] == 'append_table_rows']
                 if decision_state.enabled and decision_state.terminal:
                     if (
                         decision_state.terminal_reason
@@ -5004,6 +5046,10 @@ def run_tool_runtime_agent(
                         budget_stop_reason = loop_budget.stop_reason(messages, round_tool_schemas, effective_llm_kwargs)
                     if not budget_stop_reason and round_tool_schemas and counters.tool_calls_executed >= max_steps:
                         budget_stop_reason = "max_steps"
+                        from app.services.runtime_limit_visibility import safe_hit as hit
+                        loop_budget.add_limit_hit(hit('max_steps', effective_value=max_steps,
+                            used=counters.tool_calls_executed, attempted=1, measurement='actual',
+                            source='skill_declared' if agent_policy.get('max_steps') else 'platform_default'))
                     if budget_stop_reason:
                         break
                     with loop_budget.activate():
@@ -5040,6 +5086,10 @@ def run_tool_runtime_agent(
                         error=audit_error_text(exc), disposition='bounded_finalize', timestamp=utc_now_iso()))
                     break
                 except ToolCallProtocolError as exc:
+                    if table_rows is not None and exc.finish_reason == 'length':
+                        record_output_limit(dict(usage=exc.usage), effective_llm_kwargs.get('max_tokens'))
+                        table_submit_only = True
+                        table_output_stop_reason = 'output_truncated'
                     if section_active:
                         from app.services.document_section_organize import call_trace
                         # Providers may reject truncated arguments before returning
@@ -5154,15 +5204,38 @@ def run_tool_runtime_agent(
                         messages.extend([dict(role='assistant',content=content),dict(role='user',content='请提交固定columns/rows，或保存行后输出{"complete":true}。无条目须rows=[]、no_entries_reason、checked_ranges。')])
                         continue
                 if table_rows is not None and not tool_calls:
+                    if str(response.get('finish_reason') or '').lower() == 'length':
+                        record_output_limit(response, effective_llm_kwargs.get('max_tokens'))
+                        receipt = table_rows.recover_length_rows(content)
+                        trace_steps.append(dict(tool='table_output_truncated', finish_reason='length',
+                            recovered_rows=receipt.get('recovered_rows', 0)))
+                        table_output_stop_reason = 'output_truncated'
+                        table_submit_only = True
+                        if table_rows.can_finish_items():
+                            output_text = '{"complete":true}'
+                            table_output_stop_reason = None
+                            output_recovered()
+                            break
+                        messages.append(dict(role='system', content=(
+                            '[宿主增量提交] 上次输出达到上限，只有完整且通过校验的行已保存。'
+                            '现在仅允许append_table_rows，每批1至10行；按next_start_row提交未保存项，禁止重发已保存项。'
+                            '残缺JSON和工具参数未提交，不得猜测。完成后提交complete=true。'
+                            + json.dumps(receipt, ensure_ascii=False) + table_rows.remaining_requirements())))
+                        continue
                     if items_contract is not None and table_rows.item_correction_pending:
                         budget_stop_reason = 'item_submission_correction'
                         break
                     # Table output is qualified by the host, including whole
                     # rows before a length stop. Never route it to file recovery.
                     output_text = content
-                    if str(response.get('finish_reason') or '').lower() == 'length':
-                        table_output_stop_reason = 'output_truncated'
-                        trace_steps.append(dict(tool='table_output_truncated', finish_reason='length'))
+                    if section_active and not table_rows.pending_rejection:
+                        try:
+                            acknowledged = json.loads(content).get('complete') is True
+                        except (TypeError, ValueError, AttributeError):
+                            acknowledged = False
+                        if acknowledged:
+                            table_output_stop_reason = None
+                            output_recovered()
                     break
                 if record_input is not None and not tool_calls:
                     record_input.observe_output(response, max_tokens=effective_llm_kwargs.get('max_tokens'))
@@ -5726,6 +5799,7 @@ def run_tool_runtime_agent(
                     counters._last_tc_sig = None
                     counters._tc_repeat_count = 0
                 if len(tool_calls) > remaining_tool_budget:
+                    from app.services.runtime_limit_visibility import safe_hit as hit
                     warnings.append("tool_runtime_tool_call_batch_truncated")
                     trace_steps.append(
                         {
@@ -5733,6 +5807,13 @@ def run_tool_runtime_agent(
                             "tool": "tool_call_batch_truncated",
                             "requested_tool_calls": len(tool_calls),
                             "remaining_tool_budget": remaining_tool_budget,
+                            'limit_hits': [hit(
+                                'tool_call_batch_truncated', effective_value=max_steps,
+                                used=counters.tool_calls_executed, attempted=len(tool_calls),
+                                measurement='actual', source='skill_declared' if agent_policy.get('max_steps') else 'platform_default',
+                                unfinished=[dict(kind='not_started', known=True,
+                                    scope_ref=dict(tool_call_ids=[call.get('id') for call in tool_calls[remaining_tool_budget:]]),
+                                    remaining=len(tool_calls) - remaining_tool_budget)])],
                             "timestamp": utc_now_iso(),
                         }
                     )
@@ -5756,7 +5837,7 @@ def run_tool_runtime_agent(
                 for tool_call, tool_args in zip(tool_calls, parsed_tool_args):
                     if _general_run_cancel_requested(host_conn, run_id):
                         return _cancelled_result()
-                    batch_stop = loop_budget.stop_reason(messages, round_tool_schemas, llm_kwargs)
+                    batch_stop = loop_budget.stop_reason(messages, round_tool_schemas, llm_kwargs, record_hit=False)
                     # Saving already-generated rows makes no model request. Allow
                     # input overflow to drain into host storage, then shrink
                     # arguments/history before the next model admission.
@@ -5803,6 +5884,8 @@ def run_tool_runtime_agent(
                             repeat_count=previous_incomplete + 1, disposition='submit_only_finalize'))
                     batch_stop = budget_stop_reason or batch_stop
                     if batch_stop:
+                        if batch_stop in ('input_cap', 'cumulative_input_cap', 'time_cap', 'model_attempt_cap'):
+                            loop_budget.stop_reason(messages, round_tool_schemas, llm_kwargs)
                         budget_stop_reason = batch_stop
                         messages.append({"role": "tool", "tool_call_id": tool_call.get("id"),
                                          "content": json.dumps({"ok": False, "error": f"tool_loop_stopped:{batch_stop}",
@@ -6025,6 +6108,8 @@ def run_tool_runtime_agent(
                         "duration_ms": duration_ms,
                         "timestamp": utc_now_iso(),
                     }
+                    if tool_payload.get('limit_hits'):
+                        trace_step['limit_hits'] = tool_payload['limit_hits']
                     if discovery_diverted:
                         trace_step["capability_discovery_diverted"] = True
                     if discovery_refinable:
@@ -6290,6 +6375,8 @@ def run_tool_runtime_agent(
                                 partial_trace=_build_partial_trace(trace_steps, dispatch_ctx),
                             )
                 if section_active and output_text=='{"complete":true}' and not table_rows.pending_rejection:
+                    table_output_stop_reason = None
+                    output_recovered()
                     break
                 if items_submission_ready and table_rows.can_finish_items():
                     if _general_run_cancel_requested(host_conn, run_id):
@@ -6298,6 +6385,8 @@ def run_tool_runtime_agent(
                     # input/source/evidence/seal path runs below; no model judgement
                     # is inferred from this host-owned frozen denominator.
                     output_text = '{"complete":true}'
+                    table_output_stop_reason = None
+                    output_recovered()
                     trace_steps.append(dict(tool='table_items_host_finish', saved_pairs=len(table_rows.item_rows)))
                     break
             else:
@@ -6305,7 +6394,7 @@ def run_tool_runtime_agent(
                     budget_stop_reason = "model_attempt_cap" if section_active else "max_rounds"
 
             if section_active and budget_stop_reason:
-                table_output_stop_reason = budget_stop_reason
+                table_output_stop_reason = table_output_stop_reason or budget_stop_reason
             decision_closing = decision_session is not None and decision_session.needs_submission()
             if decision_closing:
                 budget_stop_reason = budget_stop_reason or 'decision_inputs_missing'
@@ -6316,7 +6405,7 @@ def run_tool_runtime_agent(
                 warnings.append(f'tool_loop_{budget_stop_reason}_reached')
                 trace_steps.append(dict(tool='decision_collection_stopped', reason=budget_stop_reason,
                     pending_input_ids=decision_collection.pending()))
-            if (budget_stop_reason and decision_collection is None and (not section_active or budget_stop_reason in ('tool_call_repeated', 'findings_required'))
+            if (budget_stop_reason and budget_stop_reason != 'submission_no_progress' and decision_collection is None and (not section_active or budget_stop_reason in ('tool_call_repeated', 'findings_required'))
                     and (not patient_report_bound or record_skill_loop)):
                 def submit_closing_rows(args):
                     if _general_run_cancel_requested(host_conn, run_id):
@@ -6913,6 +7002,13 @@ def run_tool_runtime_agent(
         else:
             if record_input is not None:
                 trace_steps.extend(s for s in record_input.steps if s not in trace_steps)
+            if isinstance(exc, ItemIdentityError) and str(exc) == 'record_object_capacity_exceeded':
+                partial = _build_partial_trace(trace_steps, dispatch_ctx)
+                partial['limit_hits'] = (getattr(exc, 'partial_trace', None) or {}).get('limit_hits', [])
+                fatal = DeepAgentError(str(exc), partial_trace=partial)
+                fatal.error_stage = 'admission'
+                fatal.error_code = str(exc)
+                raise fatal from exc
             if isinstance(exc,SectionIdentityError) or items_contract is not None and isinstance(exc,(ItemIdentityError,HTTPException)):
                 code=str(exc.detail if isinstance(exc,HTTPException) else exc)
                 fatal=DeepAgentError(code,partial_trace=_build_partial_trace(trace_steps,dispatch_ctx,

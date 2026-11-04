@@ -242,11 +242,8 @@ def _runtime_result_terminal_status(
 
 
 def _persisted_result_output(result: dict[str, Any]) -> str:
-    output = result.get("output", "")
-    # The encounter object is canonical; preserve its complete rendered view
-    # across stream and worker saves. Legacy general runs keep their limit.
-    return output if (result.get("patient_record_report_active") is True
-        or (result.get('trace') or {}).get('result_submission')) else output[:32000]
+    from app.services.runtime_limit_visibility import safe_persisted_result_output
+    return safe_persisted_result_output(result)
 
 
 def _tool_runtime_allowed_for_version(version: dict) -> bool:
@@ -1688,7 +1685,18 @@ def _author_result_json(version: dict, result: dict, *, run_id: str, record_obje
     # A run working for a parent (a batch object, an agent's call) also keeps the parent's deadline;
     # limits are this run's own frozen limits, which may carry it when the version does not.
     from app.services.runtime_limits import parent_seconds
-    deadline = time.monotonic() + parent_seconds(AUTHOR_RESULT_SECONDS, {'_runtime_limits': limits} if limits else version)
+    organize_started = time.monotonic()
+    organize_output_constraints = [dict(key='requested_max_tokens',value=8000,source='platform_default')]
+    if (limits or version.get('_runtime_limits') or {}).get('O'):
+        organize_output_constraints.append(dict(key='O',value=(limits or version['_runtime_limits'])['O'],source='frozen'))
+    organize_seconds = parent_seconds(AUTHOR_RESULT_SECONDS, {'_runtime_limits': limits} if limits else version)
+    deadline = organize_started + organize_seconds
+    def organize_hit(code, **values):
+        from app.services.runtime_limit_visibility import safe_hit as hit
+        result.setdefault('trace', {}).setdefault('limit_hits', []).append(hit(code,
+            limit_key='author_result.' + ('seconds' if code == 'time_cap' else 'output_tokens'),
+            phase='organize', owner=dict(run_id=run_id), effect='incomplete',
+            unfinished=[dict(kind='unorganized', known=False, unknown_reason='organization_fields_not_completed')], **values))
 
     def cancelled() -> bool:
         with get_conn() as conn:
@@ -1697,11 +1705,23 @@ def _author_result_json(version: dict, result: dict, *, run_id: str, record_obje
 
     def call_model(messages, tools):
         if deadline - time.monotonic() < AUTHOR_RESULT_MIN_CALL_SECONDS:
+            organize_hit('time_cap', effective_value=organize_seconds, unit='seconds',
+                used=time.monotonic()-organize_started, reserved=AUTHOR_RESULT_MIN_CALL_SECONDS,
+                measurement='actual', source='frozen' if organize_seconds < AUTHOR_RESULT_SECONDS else 'platform_default')
             raise TimeoutError("author_result_budget_exhausted")
         if cancelled():
             raise RuntimeError("author_result_run_cancelled")
         # The deadline and the cancel check hold for every transport replay inside the call too.
-        return _call_llm_with_tools(messages, tools, deadline=deadline, should_stop=cancelled, **kwargs)
+        try:
+            response = _call_llm_with_tools(messages, tools, deadline=deadline, should_stop=cancelled, **kwargs)
+        except Exception as exc:
+            if getattr(exc, 'finish_reason', None) == 'length':
+                organize_hit('output_cap', unit='tokens', source='unknown', constraints=organize_output_constraints)
+            raise
+        if response.get('finish_reason') == 'length':
+            organize_hit('output_cap', unit='tokens', source='unknown', constraints=organize_output_constraints,
+                used=(response.get('usage') or {}).get('completion_tokens'), measurement='actual')
+        return response
     try:
         arranged = organize(version, result, call_model=call_model)
     except Exception as exc:  # never lose the run's own result over the arrangement
@@ -2414,6 +2434,7 @@ def run_skill_sync(
         result_error_stage = str(result.get('error_stage') or 'execution') if terminal_status == 'failed' else None
         unified_trace = build_general_run_trace_payload(
             runtime_mode=runtime_mode,
+            result=result, version=version, status=terminal_status, run_id=run_id,
             agent_trace=result.get("trace"),
             workflow_trace=result.get("workflow_trace"),
             warnings=warnings if warnings else None,
@@ -2662,6 +2683,7 @@ def run_skill_sync(
         try:
             unified_trace = build_general_run_trace_payload(
                 runtime_mode=runtime_mode,
+                version=version, status='failed', run_id=run_id,
                 agent_trace=partial_trace,
                 workflow_trace=getattr(exc, "workflow_trace", None),
                 error_stage=error_stage,
@@ -2835,6 +2857,12 @@ def get_general_task(conn: Any, run_id: str, *, include_pinned_chat: bool = Fals
         "created_at": row["created_at"],
         "events": list_general_run_events(conn, run_id),
     }
+    # parse_general_run_trace_view exposes only the inner traces. Preserve the
+    # saved root completion separately for optional read-projection fallback.
+    from app.services.runtime_limit_visibility import safe_saved_completion
+    completion = safe_saved_completion(row, error_target=task)
+    if completion is not None:
+        task["result_completion"] = completion
     # A4d (P2-2): surface the ECL summary only for ECL runs; the key is ABSENT for
     # non-ECL runs (not None) so flag-OFF detail responses are byte-for-byte today's.
     if evidence_convergence is not None:
@@ -6161,6 +6189,7 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
                                         or result.get('check_runner_report_active') is True or result.get('batch_check_active') is True or result.get('table_review_active') is True or result.get('evidence_floor_active') is True)
             unified_trace = build_general_run_trace_payload(
                 runtime_mode=runtime_mode,
+                result=result, version=version, status=final_status, run_id=run_id,
                 agent_trace=result.get("trace"),
                 workflow_trace=result.get("workflow_trace"),
                 warnings=warnings if warnings else None,
@@ -6284,6 +6313,7 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
                 unified_trace = build_general_run_trace_payload(
                     runtime_mode=str((locals().get('version') or {}).get('runtime_mode')
                         or (payload or {}).get("runtime_mode") or "default"),
+                    version=locals().get('version'), status='failed', run_id=run_id,
                     agent_trace=partial_trace,
                     workflow_trace=getattr(exc, "workflow_trace", None),
                     error_stage=error_stage,

@@ -466,6 +466,7 @@ def display_result(*, version, turn_id, result, sources, stage=None, terminal=Tr
                 "allowed_effect": "read_text", "external_operations": "not_executed",
                 "text": "本次仅生成文本，未执行外部操作。" if status == "success" else "本次资料问答未执行外部操作。"}
     return {"version": version, "turn_id": turn_id, "status": status,
+        **({'runtime_limits': result['runtime_limits']} if result.get('runtime_limits') else {}),
         "completeness": result.get("completeness"), "semantic_review": "not_performed",
         "display": {"mode": "source_qa", "execution": execution,
             "answer_scope": {"model": result.get("completeness"), "host_gaps": gaps},

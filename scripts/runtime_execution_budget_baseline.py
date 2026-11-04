@@ -36,8 +36,9 @@ def render_markdown(report: dict[str, Any]) -> str:
         "- writes_db: `false`",
         f"- total_runs: `{summary['total_runs']}`",
         f"- status_counts: `{json.dumps(summary['status_counts'], ensure_ascii=False, sort_keys=True)}`",
-        f"- max_steps_failures: `{summary['max_steps_failure_count']}`",
-        f"- max_steps_failures_30d: `{summary['max_steps_failure_30d_count']}`",
+        f"- limit_hit_runs_30d: `{summary['limit_hit_run_30d_count']}`",
+        f"- incomplete_runs_30d: `{summary['incomplete_run_30d_count']}`",
+        f"- root_tasks_with_limit_hits_30d: `{summary['root_task_limit_hit_30d_count']}`",
         f"- tool_runtime_samples: `{summary['tool_runtime_usage_sample_count']}`",
         f"- tool_runtime_success_samples: `{summary['tool_runtime_success_sample_count']}`",
         f"- exact_shadow_samples: `{summary['exact_shadow_sample_count']}`",
@@ -54,6 +55,13 @@ def render_markdown(report: dict[str, Any]) -> str:
             f"| {_cell(row['runtime_mode'])} | {_cell(row['execution_protocol'])} | "
             f"{_cell(row['policy_state'])} | {_cell(row['max_steps'])} | {row['count']} |"
         )
+
+    lines.extend(['', '## Normalized Limit Hits (30 days)', '',
+        '| path | phase | code | effect | runs | incomplete | failed | root tasks |',
+        '|---|---|---|---|---:|---:|---:|---:|'])
+    for row in report['runtime_limit_statistics_30d']['groups']:
+        lines.append('| ' + ' | '.join(_cell(row[key]) for key in
+            ('path','phase','code','effect','run_count','incomplete_count','failed_count','root_task_count')) + ' |')
 
     lines.extend(
         [
@@ -77,15 +85,15 @@ def render_markdown(report: dict[str, Any]) -> str:
     lines.extend(
         [
             "",
-            "## Max-Steps Failures By Skill",
+            "## Legacy Max-Steps Failures By Skill (failed/error-text only)",
             "",
-            f"Limits: `{json.dumps(report['max_steps_failures']['by_limit'], ensure_ascii=False)}`",
+            f"Limits: `{json.dumps(report['legacy_max_steps_failures']['by_limit'], ensure_ascii=False)}`",
             "",
             "| skill | count |",
             "|---|---:|",
         ]
     )
-    for row in report["max_steps_failures"]["by_skill"]:
+    for row in report["legacy_max_steps_failures"]["by_skill"]:
         lines.append(f"| {_cell(row['skill_name'])} | {row['count']} |")
 
     lines.extend(

@@ -100,6 +100,17 @@ async function run() {
 
   console.log("DocumentGroundedAnswer component tests:");
 
+  await test('candidate prefix scope is visible without changing the original answer or adding a continue action', () => {
+    const envelope: Envelope = {...approvedEnvelope, answer: {...approvedEnvelope.answer,
+      runtime_limits: {visibility_version:1, frozen_ref:null, hits:[],
+        message:'本次判断只查看了候选窗口，未核对整节原文；请核对完整原文。'}}};
+    const view=render(<DocumentGroundedAnswerCard sessionId="s" envelope={envelope} feedbackEnabled={false}/>);
+    assert.ok(view.getByRole('region',{name:'运行限额说明'}));
+    assert.ok(view.getByText(envelope.answer.runtime_limits!.message));
+    assert.equal(view.queryByRole('button',{name:'继续'}),null);
+    assert.equal(documentAnswerCopyText(envelope.answer),documentAnswerCopyText(approvedEnvelope.answer));
+  });
+
   await test("one reading projection serves composable, explanation and visible literal excerpts", () => {
     const fixture = JSON.parse(readFileSync("../backend/tests/fixtures/chat_evidence_reading_lprd.json", "utf8"));
     for (const mode of ["composable", "controlled_limited_source_explanation", "controlled_full_unit_excerpt"]) {

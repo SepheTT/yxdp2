@@ -1,4 +1,5 @@
 "use client";
+import {RuntimeLimitNotice} from './RuntimeLimitNotice';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
@@ -42,6 +43,7 @@ export function BatchReportCard({ runId, runStatus, onDownloadDetails }: {
   }
   return <section className="space-y-3 rounded-md border border-faint p-4" aria-label="汇总报告">
     <h3 className="font-semibold">汇总报告</h3>
+    <RuntimeLimitNotice value={report?.runtime_limits} />
     {!report && !error ? <p role="status">正在读取…</p> : null}
     {generating ? <p role="status">生成中，完成后可下载。</p> : null}
     {report?.status === 'waiting' ? <p role="status">批量跑完后自动生成。</p> : null}

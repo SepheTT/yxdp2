@@ -788,14 +788,14 @@ def execute_items(ctx, callback, *, control_conn=None, definition=None, iteratio
 
 def unfinished_saved_item(item):
     """Manual retry of a saved check, using the same completion rules as its UI."""
-    from app.services.check_result_completion import table_item_completion
+    from app.services.runtime_limit_visibility import safe_table_item_completion as table_item_completion
     saved = loads_json(item.get('result_json'), {}) or {}
     child = saved.get('child_run') or item.get('child_run') or {}
     result = saved.get('result') or item.get('result') or {}
     if not (result.get('check_items_report') or result.get('check_runner_report')):
         return False
-    return table_item_completion(dict(item, result=result),
-        trace=child.get('trace'))['state'] == 'incomplete'
+    completion = table_item_completion(dict(item, result=result), error_target=item, trace=child.get('trace'))
+    return (completion or {}).get('state') == 'incomplete'
 
 
 def summary(conn,run_id,*,user_id):
@@ -860,7 +860,7 @@ def summary(conn,run_id,*,user_id):
                 item['result']['check_runner_report']['basis_gap_details'] = basis_gap_details(value)
     from app.services.runtime_limits import table_completion
     projection['completion']=table_completion(projection,marker)
-    from app.services.check_result_completion import table_projection
+    from app.services.runtime_limit_visibility import safe_table_projection as table_projection
     return table_projection(projection)
 
 

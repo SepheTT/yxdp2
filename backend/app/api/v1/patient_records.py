@@ -1078,8 +1078,8 @@ def unit_content(version_id: str, unit_id: str, parse_run_id: str | None = None,
 
 def _present_encounter_run(row):
     report = json.loads(row.pop('output_object_json') or '{}')
-    from app.services.check_result_completion import for_saved_run, list_summary
-    c = for_saved_run(dict(row, output_object=report))
+    from app.services.runtime_limit_visibility import safe_for_saved_run as for_saved_run, safe_list_summary as list_summary
+    c = for_saved_run(dict(row, output_object=report), error_target=row)
     row.pop('options_json', None)
     row.pop('skill_version_snapshot_json', None)
     if not isinstance(report, dict):

@@ -377,6 +377,12 @@ def accept_turn(
     if not _CLIENT_ID_RE.fullmatch(str(client_message_id or "")):
         raise AgentChatAdapterError("client_message_id_invalid", status_code=422)
     context = dict(dispatch_context)
+    if message_meta and message_meta.get('attachment_snapshot_json'):
+        snapshots = _json_array(message_meta['attachment_snapshot_json'])
+        snapshot_hits = [entry for snapshot in snapshots if isinstance(snapshot, dict)
+            for entry in snapshot.get('limit_hits') or [] if isinstance(entry, dict)]
+        if snapshot_hits:
+            context['attachment_delivery_hits'] = snapshot_hits
     context.pop("capability_native_opt_out", None)
     if capability_selection_decision is not None and (
         capability_selection_decision != "native"
@@ -428,7 +434,7 @@ def accept_turn(
             raise AgentChatAdapterError("agent_chat_retry_source_invalid")
         prior_context = _turn_context(prior)
         for key in ("execution_request", "runtime_file_ids", "kb_scope", "content_work_context",
-                    "structured_skill_target", "selected_content_source", "answer_mode", "source_qa"):
+                    "structured_skill_target", "selected_content_source", "answer_mode", "source_qa", "attachment_delivery_hits"):
             if key in prior_context:
                 context[key] = prior_context[key]
         if prior_context.get("capability_native_opt_out") is True:
@@ -898,6 +904,7 @@ def _existing_terminal_projection(
         "run_id": str(stored_result.get("run_id") or runtime_run_id),
         "status": str(stored_result.get("status") or "failed"),
         "error_code": stored_result.get("error_code"),
+        **({k: stored_result[k] for k in ('runtime_limits', 'answer_display') if k in stored_result}),
         **({"input_capacity_chars": stored_result["input_capacity_chars"]} if "input_capacity_chars" in stored_result else {}),
     }
     from app.services.chat_artifact_service import extract_knowledge_grounding
@@ -1165,6 +1172,15 @@ def project_terminal_turn(
                 # The existing estimator charges half a character plus overhead;
                 # this is a total-request estimate, never a new message limit.
                 safe_result["input_capacity_chars"] = capacity["S"] * 2
+        from app.services.runtime_limit_visibility import safe_build_visibility as build_visibility
+        context = _turn_context(locked)
+        visibility = build_visibility(status=terminal_status, error_target=safe_result,
+            trace=lambda: dict(limit_hits=[*(context.get('runtime_limit_hits') or []),
+                *(context.get('attachment_delivery_hits') or []),
+                *((context.get('content_work_context') or {}).get('limit_hits') or [])]), run_id=runtime_run_id,
+            frozen_ref=dict(run_id=runtime_run_id, turn_id=turn_id, path='agent_host_runs.frozen_target_json'))
+        safe_result['runtime_limits'] = visibility
+        safe_result.setdefault('answer_display', {'mode': 'ordinary'})['runtime_limits'] = visibility
         result_json = json.dumps(safe_result, ensure_ascii=False, separators=(",", ":"))
         # The compact terminal receipt owns the only publishable assistant
         # text.  Persist it before that text so history has the same
@@ -1188,6 +1204,7 @@ def project_terminal_turn(
         final_message_id: str | None = None
         if qualified:
             artifact = dict(finalization.get("artifact_projection_json") or {})
+            artifact['answer_display'] = safe_result.get('answer_display')
             if _turn_context(locked).get("answer_mode") == "enhanced":
                 artifact["answer_mode"] = "enhanced"
                 artifact["answer_display"] = safe_result.get("answer_display")

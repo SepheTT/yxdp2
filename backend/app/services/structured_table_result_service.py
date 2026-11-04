@@ -152,6 +152,19 @@ INPUT_PRESSURE = .65
 CUMULATIVE_NOTICE_TIERS = (.65, .80)
 
 
+class SubmissionProgress:
+    """Count accepted changes, not model calls or repeated acknowledgements."""
+    def __init__(self):
+        self.previous = None
+        self.idle_rounds = 0
+
+    def stalled(self, accumulator):
+        current = accumulator.submission_progress()
+        self.idle_rounds = self.idle_rounds + 1 if current == self.previous else 0
+        self.previous = current
+        return self.idle_rounds >= 2
+
+
 class TableRowAccumulator:
     """Run-local result storage, with row evidence checked when submitted."""
     def __init__(self, *, registry=None, run_id='', item_contract=None):
@@ -296,12 +309,14 @@ class TableRowAccumulator:
         self.reviewed = True
         from app.services.check_items_contract import LABELS
         from app.services.consistency_review_service import checked, reason
+        from app.services.runtime_limit_visibility import safe_review_quote_window as review_quote_window
         labels = {c['check_id']: c['label'] for c in self.item_contract.get('checks') or []}
         names = {f'item{i}': key for i, key in enumerate(self.item_rows)}
         conclusions = [dict(key=name, label=labels.get(key[1], key[1]),
             conclusion=LABELS[self.item_rows[key].get('proposed_conclusion_code', self.item_rows[key]['conclusion_code'])],
             reason=self.item_rows[key].get('reason'),
-            quotes=[b.get('quote') for b in self.item_rows[key].get('basis') or [] if b.get('quote')][:6])
+            **review_quote_window([b.get('quote') for b in self.item_rows[key].get('basis') or []],
+                scope=dict(object_id=key[0], check_id=key[1])))
             for name, key in names.items()]
         findings, step = checked(self.reviewer, rules=self.review_rules, conclusions=conclusions,
                                  allowed=tuple(LABELS.values()), warnings=self.warnings)
@@ -529,6 +544,40 @@ class TableRowAccumulator:
                     for c in self.item_snapshot['check_ids']}
         return bool(expected) and set(self.item_rows) == expected
 
+    def submission_progress(self):
+        if self.item_contract is not None:
+            return tuple(sorted(self.item_digests.items()))
+        return (len(self.table['rows']) if self.table else 0,
+            bool(self.section_no_entries), bool(self.section_checked))
+
+    def recover_length_rows(self, output):
+        """Only complete JSON rows enter the existing identity/evidence validator.
+
+        A partial tool-call argument is never passed here. Its protocol retry
+        must supply a complete call before any row is accepted.
+        """
+        try:
+            value = json.loads(output)
+        except (TypeError, ValueError):
+            value = _recover_rows(output)
+        if not isinstance(value, dict) or not isinstance(value.get('rows'), list):
+            return dict(ok=False, recovered_rows=0)
+        start = value.get('start_row', 0)
+        if isinstance(start, str) and start.isdigit():
+            start = int(start)
+        if type(start) is not int:
+            return dict(ok=False, recovered_rows=0)
+        accepted = 0
+        for offset in range(0, min(len(value['rows']), 10000), 100):
+            receipt = self.append(dict(start_row=start+offset,
+                columns=value.get('columns') or self.expected_columns,
+                rows=value['rows'][offset:offset+100]))
+            if not receipt.get('ok'):
+                return dict(**receipt, recovered_rows=accepted)
+            accepted += len(value['rows'][offset:offset+100])
+        return dict(ok=True, recovered_rows=accepted,
+            next_start_row=len(self.item_rows) if self.item_contract else len(self.table['rows']) if self.table else 0)
+
     def append(self, args):
         if self.item_contract is not None:
             return self._append_items(args)
@@ -637,7 +686,14 @@ class TableRowAccumulator:
             self.pending_rejection = True
             if not issues:
                 issues.append(dict(field='columns', fix='columns提供1至100个不重复的非空文字栏目，每个不超过120字。'))
-            return receipt(False, error=str(exc), issues=issues)
+            extra={}
+            if str(exc)=='batch_row_limit':
+                from app.services.runtime_limit_visibility import safe_hit as hit
+                extra['limit_hits']=[hit('object_count_cap',phase='submit',limit_key='table.saved_rows',
+                    effective_value=10000,used=count,attempted=len(args.get('rows') or []),unit='rows',
+                    measurement='actual',source='platform_default',effect='incomplete',
+                    unfinished=[dict(kind='unsubmitted',known=True,remaining=len(args.get('rows') or []))])]
+            return receipt(False, error=str(exc), issues=issues,**extra)
         self.pending_rejection = False
         if self.table is None:
             self.table = dict(columns=columns, rows=[])

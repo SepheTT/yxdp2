@@ -1535,6 +1535,9 @@ def _assess_answerability_legacy(
             meta["structured_attempt_modes"] = list(attempt_modes)
             meta["answerability_call_count"] = attempt_index + 1
             meta["visible_candidate_count"] = len(bounded)
+            from app.services.runtime_limit_visibility import safe_candidate_window_hits as candidate_window_hits
+            meta['limit_hits'] = candidate_window_hits(candidates, bounded,
+                candidate_limit=candidate_limit, text_limit=text_limit)
             break
         last_error = DocumentRagGenerationError(
             "document_answer_generation_failed"
@@ -1627,6 +1630,9 @@ def assess_answerability(
         "host_validation_success": not host_validation_failures,
         "host_validation_rejection_codes": host_validation_failures,
     }
+    from app.services.runtime_limit_visibility import safe_candidate_window_hits as candidate_window_hits
+    validated_meta['limit_hits'] = candidate_window_hits(candidates, bounded,
+        candidate_limit=ANSWERABILITY_PRIMARY_CANDIDATE_LIMIT, text_limit=ANSWERABILITY_PRIMARY_TEXT_LIMIT)
     fail_closed_on_host_validation = (
         runtime_session is not None
         if enforce_host_validation is None
@@ -1756,6 +1762,8 @@ def _set_answerability_runtime_context(
     context.clear()
     if mode == "legacy":
         context["mode"] = "legacy"
+        if (winning_model_meta or model_meta or {}).get('limit_hits'):
+            context['limit_hits'] = (winning_model_meta or model_meta)['limit_hits']
         return
     aggregate = dict(model_meta or {})
     winning = dict(winning_model_meta or aggregate)
@@ -1794,6 +1802,7 @@ def _set_answerability_runtime_context(
         "attempts": _safe_answerability_attempts(
             aggregate.get("answerability_attempts")
         ),
+        "limit_hits": winning.get('limit_hits') or [],
     }
     context.update(values)
 
@@ -1845,6 +1854,7 @@ def _runtime_failure_result(
     public_retrieval_meta = {
         **_formal_retrieval_meta(retrieval_meta),
         **rescue_state,
+        'limit_hits': answerability_meta.get('limit_hits') or [],
     }
     return {
         "decision_status": decision_status,
@@ -2358,6 +2368,7 @@ def run_dual_layer_rag(
         "reranker_applied": bool(winning_retrieval_meta.get("reranker_applied")),
         "retrieval_meta": {
             **formal_winning_retrieval_meta,
+            'limit_hits': winning_model_meta.get('limit_hits') or [],
             **{
                 key: value
                 for key, value in retrieval_meta.items()
@@ -2387,6 +2398,7 @@ def run_dual_layer_rag(
         "answerability_model_mode": winning_model_meta.get("llm_mode"),
         "routing_trace": {
             "retrieved_candidate_count": len(candidates) + target_rescue_added_count,
+            'limit_hits': winning_model_meta.get('limit_hits') or [],
             "visible_candidate_count": int(
                 winning_model_meta.get("visible_candidate_count") or 0
             ),

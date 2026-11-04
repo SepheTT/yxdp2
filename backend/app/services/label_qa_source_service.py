@@ -58,7 +58,7 @@ def freeze_source(*, actor_user_id, scope, context):
     return state
 
 
-def recognize_names(question, package):
+def recognize_names(question, package, *, limit_hits=None):
     vocabulary, spans = package.vocabulary(), []
     for name in sorted(vocabulary, key=lambda name: (-len(name), name)):
         for match in re.finditer(re.escape(name), question, re.I):
@@ -80,7 +80,12 @@ def recognize_names(question, package):
         # A term inside an already recognized longer name ("甲药" in "甲药片") is the same mention.
         if not any(label_catalog.name_form(name)[0] == base or term in name for name in names):
             names.append(term)
-    return list(dict.fromkeys(names))[:MAX_DRUGS]
+    names = list(dict.fromkeys(names))
+    if limit_hits is not None:
+        from app.services.runtime_limit_visibility import safe_prefix_hit as prefix_hit
+        limit_hits.extend(prefix_hit(key='reference.targets', original=len(names), delivered=min(len(names), MAX_DRUGS),
+            maximum=MAX_DRUGS, unit='objects', effect='incomplete', scope=dict(scope='question_targets')))
+    return names[:MAX_DRUGS]
 
 
 def _hospital_names(conn, delivered_units, sections):
@@ -177,7 +182,7 @@ def _read_sources(conn, *, frozen, delivered_units):
     except ValueError as exc:
         trace['reason_codes'].append(str(exc))
         return [], trace
-    names = recognize_names(frozen['question'], package)
+    names = recognize_names(frozen['question'], package, limit_hits=trace.setdefault('limit_hits', []))
     trace['recognized_names'] = names
     if not names:
         trace['reason_codes'].append('no_named_drug')
@@ -190,7 +195,8 @@ def _read_sources(conn, *, frozen, delivered_units):
         trace['reason_codes'].append('hospital_identity_unavailable')
         return [], trace
     candidates = []
-    for name in names:
+    from app.services.runtime_limit_visibility import safe_prefix_hit as prefix_hit
+    for target_index, name in enumerate(names):
         found = package.find({'name': name}, sections)
         # A delivered section that only points elsewhere ("请参见【用法用量】") brings that section along.
         wanted = list(sections)
@@ -210,7 +216,11 @@ def _read_sources(conn, *, frozen, delivered_units):
         results = found['results']
         if sections == list(label_library.QA_DEFAULT_SECTIONS):
             results = sorted(results, key=lambda r: len(r['text']))
-        for result in results[:MAX_SECTIONS + len(drug_sections) - len(sections)]:
+        section_limit = MAX_SECTIONS + len(drug_sections) - len(sections)
+        trace['limit_hits'].extend(prefix_hit(key='reference.sections', original=len(results),
+            delivered=min(len(results), section_limit), maximum=section_limit, unit='units',
+            scope=dict(target_index=target_index)))
+        for result in results[:section_limit]:
             for item_no, text in _parts(package, result['locator']['label_id'], result['section']):
                 if text.strip():
                     candidates.append(dict(label_id=result['locator']['label_id'], section=result['section'],
@@ -233,17 +243,22 @@ def _read_sources(conn, *, frozen, delivered_units):
     units, remaining = [], MAX_CHARS
     # Each named drug gets an equal share, so one long label cannot use up the whole budget.
     shares = {queue[0]['query_name']: MAX_CHARS // len(queues) for queue in queues if queue}
-    for candidate in candidates:
+    for candidate_index, candidate in enumerate(candidates):
         allowance = min(remaining, shares[candidate['query_name']])
         if allowance <= 0:
             if 'text_budget_exhausted' not in trace['reason_codes']:
                 trace['reason_codes'].append('text_budget_exhausted')
+            trace['limit_hits'].extend(prefix_hit(key='reference.text_chars', original=None, delivered=0,
+                maximum=MAX_CHARS, scope=dict(candidate_index=candidate_index)))
             continue
         # Admission binds the current package and locator before opening text.
         package = _current_package(snapshot, frozen.get('actor_user_id'))
         trace['admitted'].append(candidate)
         trace['admitted_count'] += 1
         text = dict(_parts(package, candidate['label_id'], candidate['section']))[candidate['item_no']]
+        trace['limit_hits'].extend(prefix_hit(key='reference.text_chars', original=len(text),
+            delivered=min(allowance, len(text)), maximum=allowance,
+            scope=dict(candidate_index=candidate_index)))
         unit = _unit(package, candidate, length=min(allowance, len(text)))
         units.append(unit)
         remaining -= len(unit['text'])
