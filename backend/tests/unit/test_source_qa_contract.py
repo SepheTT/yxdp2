@@ -120,6 +120,71 @@ class SourceQaScopeProjectionTests(unittest.TestCase):
         self.assertEqual(f['context']['documents'][0]['medical_evidence_contract'],member['medical_evidence_contract'])
         validate_frozen(f)
 
+class SourceQaLabelTargetFreezeTests(unittest.TestCase):
+    def accept(self, *, label_name_line=False, include_label_library=True, history=True, question=None):
+        from app.services import source_qa_service as qa
+        from app.services import agent_controlled_excerpt_contract_service as contracts
+        from backend.tests.unit.test_label_title_resolution import LabelTargetLockTests as fixture
+        from backend.tests.unit.test_library_document_chat_batch import SourceConnection
+
+        class Connection(SourceConnection):
+            def execute(self, sql, params=()):
+                if 'SELECT d.doc_id,f.file_id' in sql:
+                    rows = [dict(doc_id=r['doc_id'], file_id=r['file_id']) for r in self.rows
+                            if r['doc_id'] in params[0]]
+                elif 'FROM chat_messages' in sql:
+                    rows = ([{'role': 'user', 'content': '依折麦布片说明书中【禁忌】列出了哪些禁用情形？'},
+                             {'role': 'assistant', 'content': '前文回答'}] if history else [])
+                    if 'DESC LIMIT 4' in sql:
+                        rows.reverse()
+                elif 'SELECT doc_id, chunk_text' in sql:
+                    rows = ([dict(doc_id=fixture.DOC['source_document_id'], chunk_text='通用名称：依折麦布片')]
+                            if label_name_line else [])
+                else:
+                    return super().execute(sql, params)
+                return SimpleNamespace(fetchall=lambda: rows, fetchone=lambda: rows[0] if rows else None)
+
+        docs = fixture.large_scope() + [fixture.TYPO]
+        conn = Connection(len(docs))
+        for row, doc in zip(conn.rows, docs):
+            row.update(doc_id=doc['source_document_id'], original_name=doc['document_title'],
+                       doc_type='drug_label' if label_name_line else 'other',
+                       identity_card_json={'product': {'generic_name': '依折麦布片'}} if label_name_line else {})
+        # The misspelled upload exists in the synthetic catalog, outside the
+        # authorized context. Its absence here does not explain the real case.
+        conn.unreadable.add(fixture.TYPO['source_document_id'])
+        with patch.object(contracts, 'composable_qfo_runtime_available', return_value=True), \
+                patch('app.services.library_document_chat_service.get_retrieval_chunks_table', return_value='retrieval_chunks'), \
+                patch('app.services.label_qa_source_service.availability', return_value={'available': False, 'reason_codes': ['synthetic_package_absent']}):
+            return qa.accept_context(conn, session={'session_id': '56434466'}, actor='reader',
+                                     is_admin=False, question=question or fixture.QUESTION,
+                                     scope={'include_label_library': include_label_library})
+
+    def test_varied_leading_prose_survives_large_scope_acceptance(self):
+        for question in ['告诉我依折麦布片的有效期。', '帮我查一下依折麦布片的有效期。',
+                         '依折麦布片的有效期。', '我想知道湖南方盛制药的依折麦布片的有效期。']:
+            with self.subTest(question=question):
+                frozen = self.accept(question=question)
+                requirement = frozen['context']['delivery_requirement']
+                self.assertEqual(1181, len(frozen['context']['documents']))
+                self.assertEqual(['285fb7ec'], requirement['target_document_ids'])
+                self.assertFalse(requirement['needs_clarification'])
+                self.assertEqual('explanation', requirement['mode'])
+                validate_frozen(frozen)
+
+    def test_fixed_target_survives_acceptance_and_freeze_independent_of_optional_fields(self):
+        for label_name_line, include_package, history in [(False, True, True), (True, True, True), (False, False, False)]:
+            with self.subTest(label_name_line=label_name_line, include_package=include_package, history=history):
+                frozen = self.accept(label_name_line=label_name_line, include_label_library=include_package, history=history)
+                self.assertEqual(1181, len(frozen['context']['documents']))
+                requirement = frozen['context']['delivery_requirement']
+                self.assertEqual(['285fb7ec'], requirement['target_document_ids'])
+                self.assertFalse(requirement['needs_clarification'])
+                self.assertEqual('explanation', requirement['mode'])
+                self.assertNotIn('c6bad0d3', [d['source_document_id'] for d in frozen['context']['documents']])
+                validate_frozen(frozen)
+
+
 class SourceQaSelectedScopeTests(unittest.TestCase):
     def test_explicit_set_with_count_and_modifier(self):
         from app.services.agent_composable_delivery_service import freeze_delivery_requirement as resolve
