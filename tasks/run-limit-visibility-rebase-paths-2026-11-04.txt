@@ -60,6 +60,7 @@ backend/tests/unit/test_decision_fact_collection.py
 backend/tests/unit/test_document_section_attempt_cap.py
 backend/tests/unit/test_document_sections.py
 backend/tests/unit/test_general_workflow_v2_runtime.py
+backend/tests/unit/test_organize_section_cost_columns.py
 backend/tests/unit/test_record_per_object_fanout.py
 backend/tests/unit/test_record_skill_input.py
 backend/tests/unit/test_reference_data_tools.py
@@ -68,6 +69,7 @@ backend/tests/unit/test_run_limit_visibility_local_smoke.py
 backend/tests/unit/test_runtime_limit_delivery_edges.py
 backend/tests/unit/test_runtime_limit_projection_safety.py
 backend/tests/unit/test_runtime_limit_visibility.py
+backend/tests/unit/test_s3_record_budget_report.py
 backend/tests/unit/test_table_check_items.py
 backend/tests/unit/test_table_output_truncation.py
 backend/tests/unit/test_tool_runtime_dispatch_helper.py
@@ -91,6 +93,7 @@ frontend/src/lib/api.ts
 frontend/src/lib/check-result-completion.ts
 frontend/src/lib/document-grounded-chat.ts
 frontend/src/lib/runtime-limit-visibility.ts
+scripts/acceptance/offline_manifest.json
 scripts/run_limit_visibility_local_smoke.py
 scripts/run_limit_visibility_regression.sh
 scripts/runtime_execution_budget_baseline.py

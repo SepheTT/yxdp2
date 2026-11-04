@@ -325,7 +325,7 @@ def _legacy_hit(code, frozen, trace):
 def build_visibility(*, report=None, status=None, trace=None, frozen=None,
                      frozen_ref=None, completion=None, version=None, run_id=None):
     """One normalizer for persisted terminal traces and read-only detail views."""
-    from app.services.check_result_completion import derive, is_check_result, completion_blockers, ACTIVE
+    from app.services.check_result_completion import derive, is_check_result, completion_blockers, required_material_coverage, ACTIVE
     report, trace, frozen = _object(report), _object(trace), _object(frozen)
     completion = deepcopy(completion)
     if completion is None and is_check_result(report):
@@ -365,13 +365,14 @@ def build_visibility(*, report=None, status=None, trace=None, frozen=None,
                     'max_rounds', 'model_attempt_cap', 'time_cap', 'output_cap'):
                 entry['unfinished'] = [dict(kind='unsubmitted', known=True,
                     scope_ref=dict(pairs=missing), remaining=len(missing))]
-    coverage = report.get('material_coverage') or {}
+    coverage = required_material_coverage(report)
     expected, delivered = coverage.get('expected_count'), coverage.get('delivered_count')
     if type(expected) is int and type(delivered) is int and expected > delivered:
         for entry in entries:
             if entry['code'] in ('input_cap', 'cumulative_input_cap', 'model_attempt_cap', 'time_cap', 'max_steps', 'max_rounds'):
                 entry['unfinished'] = [dict(kind='unread', known=True,
-                    scope_ref=dict(kind='material_objects'), expected=expected,
+                    scope_ref=dict(kind='required_material_objects' if coverage.get('delivery_scope') == 'required'
+                        else 'material_objects'), expected=expected,
                     delivered=delivered, remaining=expected-delivered)]
     # A saved summary may refine an originally unknown range. Reconcile that
     # range first, then collapse the same raw+projected fact again.
@@ -413,9 +414,11 @@ def build_visibility(*, report=None, status=None, trace=None, frozen=None,
 
 
 def message(entries, *, report=None, completion=None):
+    from app.services.check_result_completion import required_material_coverage
     report = report or {}
-    coverage = report.get('material_coverage') or {}
+    coverage = required_material_coverage(report)
     expected, delivered = coverage.get('expected_count'), coverage.get('delivered_count')
+    material_scope = '本次必需' if coverage.get('delivery_scope') == 'required' else '已列出'
     model_gap = any(g.get('code') == 'coverage_incomplete' and g.get('detail_origin') == 'model'
         for g in report.get('gaps') or [])
     if not entries:
@@ -423,7 +426,7 @@ def message(entries, *, report=None, completion=None):
         if completion and completion['state'] == 'incomplete' and (model_gap or missing_delivery):
             text = '本次未完成' + ('：模型说明仍有要求未检查' if model_gap else '')
             if type(expected) is int and type(delivered) is int and expected > delivered:
-                text += f'；已列出{expected}条材料、实际交付{delivered}条，尚有{expected-delivered}条未交付'
+                text += f'；{material_scope}{expected}条材料、实际交付{delivered}条，尚有{expected-delivered}条未交付'
             elif expected == 0:
                 text += '；材料清单为空，检查范围未知'
             return text + '；请补查未读或未查范围，或缩小范围重新运行。'
@@ -464,7 +467,9 @@ def message(entries, *, report=None, completion=None):
         unfinished = entry.get('unfinished') or []
         known = next((u for u in unfinished if u.get('known') and type(u.get('remaining')) is int and u['remaining'] > 0), None)
         if known:
-            suffix = '字' if entry.get('unit') == 'chars' else '条材料' if (known.get('scope_ref') or {}).get('kind') == 'material_objects' else '项'
+            kind = (known.get('scope_ref') or {}).get('kind')
+            suffix = ('字' if entry.get('unit') == 'chars' else '条必需材料' if kind == 'required_material_objects'
+                else '条材料' if kind == 'material_objects' else '项')
             text += f"；尚有{known['remaining']}{suffix}未完成"
         elif any(not u.get('known') for u in unfinished):
             text += '；材料清单为空，检查范围未知' if expected == 0 else '；未完成范围的数量暂时无法确定'

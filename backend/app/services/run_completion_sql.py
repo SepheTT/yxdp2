@@ -24,6 +24,19 @@ def _number(expr):
     return f"CASE WHEN jsonb_typeof({expr})='number' THEN ({expr})::numeric END"
 
 
+def _required_coverage(report):
+    """SQL counterpart of required_material_coverage; old counts stay intact."""
+    coverage = f"COALESCE(({report})->'material_coverage','{{}}'::jsonb)"
+    fields = ('expected_count', 'delivered_count', 'pending_count')
+    values = [f"({coverage})->'required_{field}'" for field in fields]
+    valid = ' AND '.join(f"jsonb_typeof({value})='number' AND ({value})::text ~ '^[0-9]+$'" for value in values)
+    valid += (f" AND ({_number(values[0])})=({_number(values[1])})+({_number(values[2])})"
+        f" AND jsonb_typeof(({coverage})->'required_expected_complete')='boolean'")
+    pairs = ','.join(f"'{field}',{value}" for field, value in zip(fields, values))
+    return (f"(CASE WHEN {valid} THEN jsonb_build_object({pairs},"
+        f"'expected_complete',({coverage})->'required_expected_complete') ELSE {coverage} END)")
+
+
 def stop_codes_sql(alias='gr'):
     r, t, _, agent = _parts(alias)
     steps = _array(f"({agent})->'steps'")
@@ -35,6 +48,7 @@ def stop_codes_sql(alias='gr'):
 
 def completion_state_sql(alias='gr'):
     r, t, snapshot, _ = _parts(alias)
+    coverage = _required_coverage(r)
     items, ledger, gaps = (_array(f"({r})->'{key}'") for key in ('items', 'ledger', 'gaps'))
     sections = _array(f"({r})->'sections'")
     expected = f"({r})#>'{{completion,expected_pairs}}'"
@@ -65,15 +79,15 @@ def completion_state_sql(alias='gr'):
             AND jsonb_array_length({ledger})=0) END"""
     question = f'COALESCE(({question}),false)'
     known_ledger = f"""jsonb_array_length({ledger})>0
-        AND ({r})#>>'{{material_coverage,expected_complete}}'='true'
+        AND ({coverage})->>'expected_complete'='true'
         AND COALESCE(({r})#>>'{{material_coverage,question_scoped}}','false')<>'true'
         AND NOT EXISTS(SELECT 1 FROM jsonb_array_elements({ledger}) l WHERE l->>'entry_id' IS NULL)
         AND (SELECT count(DISTINCT l->>'entry_id') FROM jsonb_array_elements({ledger}) l)=jsonb_array_length({ledger})"""
     ledger_closed = f"""({known_ledger}) AND ({r})->>'ledger_status'='complete'
         AND jsonb_array_length({_array(f"({r})->'issues'")})=0
         AND jsonb_array_length({_array(f"({r})->'ledger_missing_entries'")})=0
-        AND ({r})#>>'{{material_coverage,pending_count}}'='0'
-        AND ({r})#>'{{material_coverage,expected_count}}'=({r})#>'{{material_coverage,delivered_count}}'
+        AND ({coverage})->>'pending_count'='0'
+        AND ({coverage})->'expected_count'=({coverage})->'delivered_count'
         AND NOT EXISTS(SELECT 1 FROM jsonb_array_elements({ledger}) l WHERE l->>'verdict'<>'not_applicable')"""
     blocking_gap = f"""EXISTS(SELECT 1 FROM jsonb_array_elements({gaps}) g WHERE g->>'code'='coverage_incomplete'
         AND NOT ((g ? 'reasons' AND NOT EXISTS(SELECT 1 FROM jsonb_array_elements_text({_array("g->'reasons'")}) reason
@@ -84,10 +98,10 @@ def completion_state_sql(alias='gr'):
           OR strpos(COALESCE(g->>'detail',''),'已移除，需人工复核')>0
           OR strpos(COALESCE(g->>'detail',''),'保留已核实事实支持的问题，需人工核对')>0
           OR (COALESCE(g->>'detail','')='未形成治疗用药检查结论' AND ({ledger_closed}))))"""
-    coverage_missing = f"""jsonb_typeof(({r})#>'{{material_coverage,expected_count}}')='number'
-        AND jsonb_typeof(({r})#>'{{material_coverage,delivered_count}}')='number'
-        AND ({_number(f"({r})#>'{{material_coverage,expected_count}}'")})>0
-        AND ({_number(f"({r})#>'{{material_coverage,expected_count}}'")})>({_number(f"({r})#>'{{material_coverage,delivered_count}}'")})"""
+    coverage_missing = f"""jsonb_typeof(({coverage})->'expected_count')='number'
+        AND jsonb_typeof(({coverage})->'delivered_count')='number'
+        AND ({_number(f"({coverage})->'expected_count'")})>0
+        AND ({_number(f"({coverage})->'expected_count'")})>({_number(f"({coverage})->'delivered_count'")})"""
     # New summaries are a projection, never authority to override saved gaps.
     return f"""CASE
         WHEN {alias}.status IN ('pending','queued','running','retrying') THEN 'processing'
@@ -124,8 +138,8 @@ def completion_state_sql(alias='gr'):
                     WHERE d.value->>'verdict'='not_checked'))
                 OR jsonb_array_length({_array(f"({r})->'ledger_missing_entries'")})>0) THEN 'incomplete'
             WHEN NOT ({question}) AND COALESCE(({r})#>>'{{material_coverage,question_scoped}}','false')<>'true'
-                AND jsonb_typeof(({r})#>'{{material_coverage,pending_count}}')='number'
-                AND ({_number(f"({r})#>'{{material_coverage,pending_count}}'")})>0 THEN 'incomplete'
+                AND jsonb_typeof(({coverage})->'pending_count')='number'
+                AND ({_number(f"({coverage})->'pending_count'")})>0 THEN 'incomplete'
             WHEN ({question}) OR ({known_ledger}) THEN 'complete' ELSE 'coverage_unknown' END
         ELSE 'coverage_unknown' END"""
 

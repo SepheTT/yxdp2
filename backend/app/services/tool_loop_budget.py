@@ -111,6 +111,7 @@ class ToolLoopBudget:
         self.last_request = None
         self.last_cache_hit_ratio = None
         self.limit_hits = []
+        self._limit_probe_depth = 0
         self.hit_observer = None
         self.limit_provenance = {}
         for key, setting in (('S', 'skill_tool_loop_max_input_tokens'), ('T', 'skill_tool_loop_max_seconds')):
@@ -128,6 +129,8 @@ class ToolLoopBudget:
 
     def record_limit_hit(self, reason, *, payload=None, reserved=0):
         """Capture the actual guard, without changing accounting or admission."""
+        if self._limit_probe_depth:
+            return reason
         from app.services.runtime_limit_visibility import safe_hit as hit
         key, value, used, attempted, unit = {
             'input_cap': ('S', self.max_input, None, None, 'tokens'),
@@ -206,8 +209,17 @@ class ToolLoopBudget:
                            stream_options={"include_usage": True})
         return payload
 
-    def stop_reason(self, messages, tools, kwargs, *, record_hit=True):
-        record = self.record_limit_hit if record_hit else lambda reason, **kw: reason
+    @contextmanager
+    def probe_limits(self):
+        """Suppress optional hit telemetry, preserving the admission hook's API."""
+        self._limit_probe_depth += 1
+        try:
+            yield
+        finally:
+            self._limit_probe_depth -= 1
+
+    def stop_reason(self, messages, tools, kwargs):
+        record = self.record_limit_hit
         if self.message_compactor is not None:
             self.message_compactor(messages, tools, kwargs)
         if self.max_attempts is not None and self.attempts >= self.max_attempts - 1:

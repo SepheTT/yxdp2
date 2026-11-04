@@ -1,4 +1,88 @@
-# 阶段 2 实施记录：第 10 批（当前）
+# 阶段 2 实施记录：第 12 批（当前）
+
+用户回传第11批外跑：受影响9模块179 OK；完整平台离线验收4223项，原4项已通过，剩余1项失败为本分支新增的BoundInputTests.test_real_constructor_records_detailed_requests_but_keeps_catalogue_navigation_separate。HEAD仍b697cfa05，保留此前全部未提交改动；本批不提交、不合并、不重启、不访问远程或读取环境文件/凭据。
+
+**根因仅为测试旧口径未同步，没有新的生产不一致。** BoundDocumentInput.__init__真实冻结1个用药导航对象；随后returned的detail=False目录又枚举1个操作对象，因此共2个枚举对象。returned已复用共享目录观察器，finish复用父类已修复的全部枚举计数及独立required_*计数。原断言expected_count=0及detail=True后expected/pending=(1,1)，都仍把旧字段误当必需子集。
+
+只修test_bound_document_delivery.py中的该条测试，保留真实构造及原“明确请求详细对象才进入必需范围、详细重请求不重复枚举”的性质，并加强三个阶段断言：
+
+- 目录导航：全部expected/pending=(2,2)、objects长度2；required expected/delivered/pending=(0,0,0)，两对象required_delivery均为false。
+- 显式请求操作详情：全部expected/pending仍为(2,2)；required计数=(1,0,1)，且唯一必需对象就是该操作对象；原analysis_completion不得completed的断言不变。
+- 再显式请求原用药详情：全部expected仍2、required expected/pending=(2,2)、objects仍只有2个，原用药对象去重断言不变。
+
+新断言检查的是原先同一条隔离性质，额外证明业务分母没有缩窄、原枚举对象没有丢失或重复。没有修改生产代码、受保护文件、离线清单或0459反例。该模块原本已在平台离线清单，无需重复登记。105路径清单未变。
+
+本批单个测试文件py_compile及git diff --check通过；没有在本会话执行后端/PG测试。**NOT READY（待该受影响模块回归）**；此前明确Later边界不变。用户可只代跑：
+
+```bash
+cd /Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-limitvis/backend
+env TEST_PG_DSN='<本机独立_*_test连接串>' PYTHONPATH="$PWD" \
+  PYTHONPYCACHEPREFIX=/tmp/limitvis-pycache \
+  /Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/bin/python -m unittest \
+  tests.unit.test_bound_document_delivery -v
+```
+
+---
+
+# 阶段 2 实施记录：第 11 批（历史）
+
+本批只闭环平台离线验收的4项失败。开始时工作树干净，HEAD为协调方已形成的 `b697cfa05`，基线main为 `a22b634a7`；本会话没有提交、暂存、合并或访问远程。用户回传：平台离线验收执行4125项，4项失败；相同4项在main全部通过，协调方已复核。本批实现完成，**NOT READY（待受影响回归及完整平台离线验收）**，不把语法检查算成PG运行证据。
+
+## 逐项根因、修复及断言纪律
+
+1. **S3的48/194：生产回归，恢复业务事实。** `material_blocks/skill_input.py:1595–1601` 原先把coverage过滤成冻结声明及显式detail请求的子集，再用它填充原有expected/delivered/pending/objects；因此六块已枚举194对象只留下48个必需对象，改变了被其他报告复用的字段含义。现在原字段、objects和块计数仍覆盖全部已枚举对象，expected_complete恢复原完整枚举含义。另记 `required_expected_count / required_delivered_count / required_pending_count / required_expected_complete` 及每对象required_delivery标记，不修改任何旧字段的含义。
+
+   `check_result_completion.py:118` 的只读required_material_coverage只在四个新字段完整、类型/计数关系有效时选择必需范围；Python完成投影、A的未读范围/文案与SQL分页前筛选共用该口径。没有新字段或字段损坏的历史记录仍按旧计数保守判断，三条历史fixture和模型自述coverage_incomplete不会被子集覆盖。新文案明确“本次必需”，避免把必需2条误说成全部枚举只有2条。模型缺口始终独立降级，不能被新计数清掉。
+
+   原S3 `expected_count==194` 断言**不改**，加objects长度194及delivered+pending=194的校验。本分支先前写错的导航测试从“原expected/pending为0”改为“保留1或3个已枚举但未交付的导航对象、required计数为0”，原navigation-only completed保证保留；这恢复了旧业务事实，并增加必需范围独立校验，未放宽0459反例。补SQL/Python一致反例：纯导航、真实必需缺口、损坏的新字段、必需范围已交齐但模型仍自述未完成。
+
+2. **分段3/4：已批准的行为变化，拆开两类停止证明。** `deep_agent_tool_runtime_service.py:4921` 已按方案第6节在两轮无已接受提交进度后停止；原场景首轮保存1行、后续只写“继续思考”，现在正确为1次进度+2次无进度=3次。旧len(calls)==4源于退场的固定四轮，不再是预算触顶证据。
+
+   保留原场景并命名test_no_progress_preserves_submitted_rows_and_records_partial：严格断言3次、reason=submission_no_progress、已保存1行、partial、可继续的pending状态及持久化错误码。原test_call_cap_preserves_submitted_rows_and_records_partial名称改用于真实有限调用门禁场景：控制attempt cap为5（其中1次为原有收尾预留），每轮接受1个新行，严格断言调用4次、4行全部保留且引用已核对、reason=model_attempt_cap、partial、pending及数据库持久化行数/错误码。新保证同时覆盖无进度停止与真正触顶保存，不能靠无限思考或伪进度撑满轮数。既有第5/6次新行可继续的测试不改。
+
+3. **输入触顶仍应提交：生产调用合同回归。** `deep_agent_tool_runtime_service.py:5840` 原来批内探测新增record_hit=False关键字，而现行test_items_gate_submit_finalize的准入拦截器保留原stop_reason(self,messages,tools,kwargs)四参数合同。静态调用链可确定会抛TypeError，进入运行时的interrupted_table异常兜底，保留了空报告却没有进入submit-only收尾，遂出现model_submitted_pairs=0。
+
+4. **轮数触顶仍应提交：与第3项同根。** 同一批内新关键字让max_rounds反例也提前进入异常兜底，问题不是最后一轮额度真的不足。恢复四参数stop_reason调用；在ToolLoopBudget.probe_limits上下文里只抑制“探测即命中”的可选记录，不改变准入返回值、预留或硬预算，退出/异常/嵌套探测后恢复记录。实际停止仍走原仅提交收尾及原引用/封印门禁。
+
+   第3/4项的test_items_gate_submit_finalize文件**零改动**；原“model_submitted_pairs=1、总3次调用、收尾trace、原文依据及verify_submission”断言全部保留。自己的探测单测新增旧签名拦截兼容、嵌套异常恢复及probe期间admit仍拒绝触顶请求，不能借探测放宽硬预算。
+
+## 离线清单与本地检查
+
+`scripts/acceptance/offline_manifest.json` 增加本分支5个新增测试模块：runtime_limit_visibility、runtime_limit_delivery_edges、runtime_limit_projection_safety、run_completion_sql、run_limit_visibility_local_smoke。后三个原失败模块原本已在清单中，没有移除或跳过任何旧验收。纯静态核对JSON合法、5个新模块均已登记且先导入test_env；完整105路径清单已更新。没有新增文件路径。
+
+本批11个受影响Python文件用主仓venv解释器py_compile通过，git diff --check通过。当前工作树没有backend/.venv，不能把此前路径写成现可运行；后端与验收命令按用户safe_merge方式使用主仓解释器，并显式保证PYTHONPATH指向本工作区。未执行后端unittest、连接PG、读取环境文件/凭据、调用模型、重启服务或操作远程。受保护7文件本批新增差异为0；累计仍只有source_qa_service +3、source_qa_contract +1。
+
+## 需要用户外跑
+
+下面的TEST_PG_DSN占位符请替换为safe_merge所用的本机独立测试库值，不需回传连接串。所有测试继续使用test_env隔离；不读业务库、不绕过隔离。
+
+```bash
+cd /Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-limitvis/backend
+env TEST_PG_DSN='<本机独立_*_test连接串>' PYTHONPATH="$PWD" \
+  PYTHONPYCACHEPREFIX=/tmp/limitvis-pycache \
+  /Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/bin/python -m unittest \
+  tests.unit.test_s3_record_budget_report \
+  tests.unit.test_organize_section_cost_columns \
+  tests.unit.test_items_gate_submit_finalize \
+  tests.unit.test_record_skill_input \
+  tests.unit.test_runtime_limit_visibility \
+  tests.unit.test_run_completion_sql \
+  tests.unit.test_check_result_completion \
+  tests.unit.test_skill_tool_loop_budget \
+  tests.unit.test_document_section_attempt_cap -v
+
+cd /Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-limitvis
+env TEST_PG_DSN='<本机独立_*_test连接串>' \
+  PYTHON_BIN=/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/bin/python \
+  FRONTEND_TEST_NODE_MODULES=/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules \
+  bash scripts/acceptance/run_platform_acceptance.sh
+```
+
+残余风险仅就本批：PG真实提交/存储、生成的SQL执行及离线全清单尚待外跑，不能宣称4项或完整验收已通过。本批未触及前端、模型、预算B公式、受保护接入或此前明确Later的能力，不要求再造真实业务试跑。
+
+---
+
+# 阶段 2 实施记录：第 10 批（历史）
 
 基线HEAD `a22b634a7`，用户已rebase且无冲突。本批修改前的用户外跑证据：受影响7模块107 OK；group1共484项、1个ERROR（本批处理）；group2 276 OK；new 11模块168 OK；补充11模块163 OK；tsc 0错误。单独重跑该错误仍复现，因此不是并发问题。
 

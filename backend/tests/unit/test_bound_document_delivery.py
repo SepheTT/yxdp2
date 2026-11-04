@@ -261,11 +261,23 @@ class BoundInputTests(unittest.TestCase):
                 sources=[dict(page_no=99,unit_id='unread',start=0,end=4)])])
         reader.returned('patient_record_list_records',payload,dict(category='procedure',detail=False))
         self.assertEqual(reader.requested_object_ids,set())
-        self.assertEqual(self.finish_empty(reader)['material_coverage']['expected_count'],0)
+        coverage=self.finish_empty(reader)['material_coverage']
+        # Both the constructor's medication and this catalogue object remain
+        # enumerated facts; navigation alone makes neither a required delivery.
+        self.assertEqual((coverage['expected_count'],coverage['pending_count']),(2,2))
+        self.assertEqual(len(coverage['objects']),2)
+        self.assertEqual((coverage['required_expected_count'],coverage['required_delivered_count'],
+            coverage['required_pending_count']),(0,0,0))
+        self.assertTrue(all(obj['required_delivery'] is False for obj in coverage['objects']))
         reader.returned('patient_record_list_records',payload,dict(category='procedure',detail=True))
         self.assertEqual(reader.requested_object_ids,{('record.procedures','procedures_procedure-1')})
         report=self.finish_empty(reader)
-        self.assertEqual((report['material_coverage']['expected_count'],report['material_coverage']['pending_count']),(1,1))
+        coverage=report['material_coverage']
+        self.assertEqual((coverage['expected_count'],coverage['pending_count']),(2,2))
+        self.assertEqual((coverage['required_expected_count'],coverage['required_delivered_count'],
+            coverage['required_pending_count']),(1,0,1))
+        self.assertEqual({(obj['block_id'],obj['object_id']) for obj in coverage['objects']
+            if obj['required_delivery']},{('record.procedures','procedures_procedure-1')})
         self.assertNotEqual(report['analysis_completion'],'completed')
         self.assertIsNone(reader.loop_budget.max_attempts)
         # Existing navigation uses an entry-id map key. A detailed re-request
@@ -275,6 +287,10 @@ class BoundInputTests(unittest.TestCase):
         self.assertEqual(len([o for o in reader.preparation.enumerated_objects.values()
             if o.get('entry_id')=='m0']),1)
         self.assertIn(('record.medications','m_m0'),reader.requested_object_ids)
+        coverage=self.finish_empty(reader)['material_coverage']
+        self.assertEqual((coverage['expected_count'],coverage['required_expected_count'],
+            coverage['required_pending_count']),(2,2,2))
+        self.assertEqual(len(coverage['objects']),2)
 
     def test_large_schema_declaration_keeps_legacy_caps(self):
         reader=self.make(8,limits=dict(max_prompt_tokens=2000000,

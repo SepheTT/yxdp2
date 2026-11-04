@@ -182,6 +182,11 @@ class S3BudgetReportTests(unittest.TestCase):
         self.assertNotIn('failure',final['audit'])
         result = reader.finish(final['output'],bounded=True)
         self.assertEqual(result['output_object']['material_coverage']['expected_count'],194)
+        coverage = result['output_object']['material_coverage']
+        self.assertEqual(len(coverage['objects']),194)
+        self.assertEqual(coverage['delivered_count'] + coverage['pending_count'],194)
+        self.assertEqual(coverage['required_expected_count'],
+            sum(obj['required_delivery'] for obj in coverage['objects']))
         self.assertGreater(result['output_object']['material_coverage']['pending_count'],0)
         self.assertTrue(any(s['step']=='record_context_compaction' for s in reader.steps))
         self.assertLessEqual(max(requests),48000)

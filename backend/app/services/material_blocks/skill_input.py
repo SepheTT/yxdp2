@@ -1592,10 +1592,14 @@ class RecordSkillInput:
         def required(obj):
             return (obj['block_id'] in declared_blocks
                 or (obj['block_id'], obj['object_id']) in self.requested_object_ids)
-        coverage = [o for o in observed_coverage if required(o)]
+        for obj in observed_coverage:
+            obj['required_delivery'] = required(obj)
+        coverage = observed_coverage
+        required_coverage = [o for o in coverage if o['required_delivery']]
         navigation = [o for o in observed_coverage if not required(o)]
         required_blocks = declared_blocks | {block for block, _ in self.requested_object_ids}
-        expected_complete = self.delivery.expected_complete and all(done for block,done in
+        expected_complete = self.delivery.expected_complete and all(self.preparation.enumeration_complete.values())
+        required_expected_complete = self.delivery.expected_complete and all(done for block,done in
             self.preparation.enumeration_complete.items() if block in required_blocks)
         # All protective closeouts are interruptions, never proof of coverage.
         cut_short = bounded or bool(failure_reason) or degraded
@@ -1607,8 +1611,8 @@ class RecordSkillInput:
         # Name each cause, so a display can tell "checked, evidence short" from "not checked".
         causes = dict(interrupted=failed or cut_short,
             degraded_to_manual=checked['audit'].get('degraded_items_to_manual', False),
-            material_incomplete=not question and (not expected_complete or (
-                not scoped and any(c['delivery_status'] != 'delivered' for c in coverage))),
+            material_incomplete=not question and (not required_expected_complete or (
+                not scoped and any(c['delivery_status'] != 'delivered' for c in required_coverage))),
             items_not_checked=any(r['verdict'] in ('not_checked', 'partial_checked') for r in rows.values()),
             class_confirmation=any(r['verdict'] == 'class_confirmation_required' for r in rows.values()))
         from app.services.material_blocks.registry import BLOCKS
@@ -1617,7 +1621,7 @@ class RecordSkillInput:
         prepared = [*self.materials, *withheld]
         # field_not_found is settled as "not recorded" only when its search
         # scope was fully read and delivered; otherwise it may be a miss.
-        settled = {m['block_id'] for m in self.materials if self._absence_settled(m, coverage)}
+        settled = {m['block_id'] for m in self.materials if self._absence_settled(m, required_coverage)}
         # A question-scoped run never asked for the default fields; a missing
         # one the question needs is the model's own finding or gap.
         material_gap = any((g['code'] == 'field_not_found' and m['block_id'] not in settled and not scoped)
@@ -1659,6 +1663,10 @@ class RecordSkillInput:
             delivered_count=sum(c['delivery_status'] == 'delivered' for c in coverage),
             pending_count=sum(c['delivery_status'] != 'delivered' for c in coverage),
             expected_complete=expected_complete, objects=coverage,
+            required_expected_count=len(required_coverage),
+            required_delivered_count=sum(c['delivery_status'] == 'delivered' for c in required_coverage),
+            required_pending_count=sum(c['delivery_status'] != 'delivered' for c in required_coverage),
+            required_expected_complete=required_expected_complete,
             blocks=blocks, navigation_objects=navigation, question_scoped=question or scoped, ledger_mode=self.plan['ledger_mode'],
             stop_reason=stop_reason, interrupted=failed or cut_short, needs_manual=material_gap)
         report['ledger_status'] = 'partial' if incomplete else report['ledger_status']

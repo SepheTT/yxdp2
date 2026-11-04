@@ -112,7 +112,9 @@ class RecordSkillInputTests(unittest.TestCase):
                         report = reader.finish(self.empty_report())['output_object']
                         self.assertEqual(report['ledger'], [])
                         self.assertEqual(report['analysis_completion'], 'completed')
-                        self.assertEqual(report['material_coverage']['expected_count'], 0)
+                        self.assertEqual(report['material_coverage']['expected_count'],
+                            1 if tool == 'patient_record_medication_list' else 0)
+                        self.assertEqual(report['material_coverage']['required_expected_count'], 0)
                         self.assertEqual(len(report['material_coverage']['navigation_objects']),
                             1 if tool == 'patient_record_medication_list' else 0)
                         self.assertNotIn('病历原文未交付，需补查', json.dumps(report,ensure_ascii=False))
@@ -481,8 +483,11 @@ class RecordSkillInputTests(unittest.TestCase):
         payload = reader.dispatch('patient_record_list_records', args).payload
         reader.returned('patient_record_list_records', payload, args)
         coverage = reader.finish(self.empty_report())['output_object']['material_coverage']
-        self.assertEqual(coverage['pending_count'], 0)
+        self.assertEqual((coverage['expected_count'], coverage['delivered_count'], coverage['pending_count']), (3, 0, 3))
+        self.assertEqual(coverage['required_pending_count'], 0)
         self.assertEqual(len(coverage['navigation_objects']), 3)
+        self.assertEqual(len(coverage['objects']), 3)
+        self.assertTrue(all(obj['required_delivery'] is False for obj in coverage['objects']))
 
     def test_original_pages_are_navigation_without_reading_unrequested_objects(self):
         self.add_rows('procedure', 5)

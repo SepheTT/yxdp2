@@ -115,10 +115,29 @@ def is_check_result(report):
         or 'sections' in report and 'rows' in report)
 
 
+def required_material_coverage(report):
+    """Read the host's required subset without changing enumerated-object facts.
+
+    Old reports have no subset receipt: their existing counts remain the only
+    delivery evidence, including historical question-scoped zero-delivery runs.
+    """
+    coverage = report.get('material_coverage') or {}
+    fields = ('expected_count', 'delivered_count', 'pending_count')
+    values = [coverage.get('required_' + field) for field in fields]
+    if (all(type(value) is int and value >= 0 for value in values)
+            and values[0] == values[1] + values[2]
+            and type(coverage.get('required_expected_complete')) is bool):
+        return {**coverage, **dict(zip(fields, values)),
+            'expected_complete': coverage['required_expected_complete'],
+            'delivery_scope': 'required',
+            'objects': [obj for obj in coverage.get('objects') or [] if obj.get('required_delivery') is True]}
+    return coverage
+
+
 def ledger_scope_closed(report):
     """Saved positive proof for the historical all-outside-scope exception."""
     ledger = report.get('ledger') or []
-    coverage = report.get('material_coverage') or {}
+    coverage = required_material_coverage(report)
     identities = {row.get('entry_id') for row in ledger}
     return bool(ledger and None not in identities and len(identities) == len(ledger)
         and all(row.get('verdict') == 'not_applicable' for row in ledger)
@@ -158,10 +177,11 @@ def completion_blockers(report):
     for gap in report.get('gaps') or []:
         if gap.get('code') == 'coverage_incomplete' and gap.get('detail_origin') == 'model':
             result.append(_pending('模型自述的未完成范围', gap_detail(gap) or '模型说明部分要求尚未完成'))
-    coverage = report.get('material_coverage') or {}
+    coverage = required_material_coverage(report)
     expected, delivered = coverage.get('expected_count'), coverage.get('delivered_count')
     if type(expected) is int and type(delivered) is int and expected > 0 and delivered < expected:
-        why = f'已列出 {expected} 条材料，实际交付 {delivered} 条，尚有 {expected-delivered} 条未交付'
+        scope = '本次必需' if coverage.get('delivery_scope') == 'required' else '已列出'
+        why = f'{scope} {expected} 条材料，实际交付 {delivered} 条，尚有 {expected-delivered} 条未交付'
         if coverage.get('question_scoped'):
             why += '；本次按问题读取，未读范围是否属于本次要求仍需核对，不能据此声称全量完成'
         result.append(_pending('材料交付范围', why))
@@ -255,7 +275,7 @@ def derive(report=None, *, status=None, trace=None, reason=None, version=None):
                 manual.append(_pending(f'结果第{n}行', '；'.join(row.get('review_reasons') or []) or '依据不足', manual=True))
     elif report.get('encounter_ref'):
         ledger = [] if question else report.get('ledger') or []
-        coverage = report.get('material_coverage') or {}
+        coverage = required_material_coverage(report)
         # Material counts are not a skill checklist. Only a real per-item ledger
         # with host-confirmed enumeration can establish the denominator.
         known = bool(ledger and report.get('ledger_status') != 'not_applicable'

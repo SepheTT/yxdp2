@@ -5837,7 +5837,8 @@ def run_tool_runtime_agent(
                 for tool_call, tool_args in zip(tool_calls, parsed_tool_args):
                     if _general_run_cancel_requested(host_conn, run_id):
                         return _cancelled_result()
-                    batch_stop = loop_budget.stop_reason(messages, round_tool_schemas, llm_kwargs, record_hit=False)
+                    with loop_budget.probe_limits():
+                        batch_stop = loop_budget.stop_reason(messages, round_tool_schemas, llm_kwargs)
                     # Saving already-generated rows makes no model request. Allow
                     # input overflow to drain into host storage, then shrink
                     # arguments/history before the next model admission.

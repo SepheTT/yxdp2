@@ -49,9 +49,19 @@ class CompletionQueryPG(unittest.TestCase):
             completion=dict(expected_pairs=1,host_missing_pairs=0,status='complete',stop_reason='time_cap'))
         missing={**table,'items':[dict(object_id='o',check_id='c',origin='host_missing',conclusion_code='not_checked')]}
         malformed={**table,'completion':dict(expected_pairs='unknown')}
+        navigation={**question,'material_coverage':{**question['material_coverage'],
+            'delivered_count':0,'pending_count':12,'required_expected_count':0,
+            'required_delivered_count':0,'required_pending_count':0,'required_expected_complete':True}}
+        required_missing={**navigation,'material_coverage':{**navigation['material_coverage'],
+            'required_expected_count':2,'required_pending_count':2}}
+        malformed_required={**navigation,'material_coverage':{**navigation['material_coverage'],
+            'required_expected_count':'unknown'}}
+        model_gap={**navigation,'gaps':incomplete['gaps']}
         with self.connection() as conn:
             for report,status in [(question,'success'),(incomplete,'success'),(table,'success'),
-                    (missing,'success'),(malformed,'success'),({},'success'),({},'failed'),({},'running')]:
+                    (missing,'success'),(malformed,'success'),(navigation,'success'),
+                    (required_missing,'success'),(malformed_required,'success'),(model_gap,'success'),
+                    ({},'success'),({},'failed'),({},'running')]:
                 with self.subTest(report=report,status=status):
                     result=conn.execute('''WITH gr AS (SELECT %s::text status,%s::text output_object_json,
                         '{}'::text trace_json,'{}'::text skill_version_snapshot_json,'{}'::text agent_trace_json)

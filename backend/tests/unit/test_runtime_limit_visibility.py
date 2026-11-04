@@ -34,6 +34,28 @@ class MemorySession(SandboxSession):
 
 
 class VisibilityTests(unittest.TestCase):
+    def test_required_subset_does_not_rewrite_enumerated_counts_or_hide_model_gaps(self):
+        from app.services.check_result_completion import derive
+        report = dict(encounter_ref=dict(encounter_id='synthetic',version_id='v'),facts=[],issues=[],
+            ledger_status='not_applicable',ledger=[],gaps=[],material_coverage=dict(
+                expected_count=12,delivered_count=2,pending_count=10,question_scoped=True,
+                ledger_mode='not_applicable',required_expected_count=2,required_delivered_count=2,
+                required_pending_count=0,required_expected_complete=True))
+        before = deepcopy(report)
+        self.assertEqual(derive(report,status='success')['state'],'complete')
+        self.assertEqual(build_visibility(report=report,status='success')['message'],'')
+        self.assertEqual(report,before)
+        report['gaps'] = [dict(code='coverage_incomplete',detail_origin='model',detail='合成未检查范围')]
+        self.assertEqual(derive(report,status='success')['state'],'incomplete')
+        self.assertIn('模型说明仍有要求未检查',build_visibility(report=report,status='success')['message'])
+        report['gaps'] = []
+        report['material_coverage']['required_delivered_count'] = 1
+        report['material_coverage']['required_pending_count'] = 1
+        self.assertEqual(derive(report,status='success')['state'],'incomplete')
+        self.assertIn('本次必需2条材料、实际交付1条',build_visibility(report=report,status='success')['message'])
+        report['material_coverage']['required_expected_count'] = 'unknown'
+        self.assertEqual(derive(report,status='success')['state'],'incomplete')
+
     def test_three_historical_runs_match_saved_detail_and_list_projection(self):
         cases=json.loads((Path(__file__).parents[1]/'fixtures/runtime_limit_history.json').read_text())
         for case in cases:
@@ -295,8 +317,31 @@ class VisibilityTests(unittest.TestCase):
     def test_non_enforcing_probe_does_not_record_hit(self):
         loop = ToolLoopBudget(SimpleNamespace())
         loop.max_attempts, loop.attempts = 5, 4
-        self.assertEqual(loop.stop_reason([], [], {}, record_hit=False), 'model_attempt_cap')
+        original_stop = loop.stop_reason
+        # Existing admission interceptors accept the original four arguments.
+        def stop(messages, tools, kwargs):
+            return original_stop(messages, tools, kwargs)
+        with patch.object(loop, 'stop_reason', side_effect=stop), loop.probe_limits():
+            self.assertEqual(loop.stop_reason([], [], {}), 'model_attempt_cap')
         self.assertEqual(loop.limit_hits, [])
+        self.assertEqual(loop.stop_reason([], [], {}), 'model_attempt_cap')
+        self.assertEqual(loop.limit_hits[0]['code'], 'model_attempt_cap')
+
+    def test_probe_failure_restores_enforced_hit_recording(self):
+        loop = ToolLoopBudget(SimpleNamespace())
+        with self.assertRaises(RuntimeError), loop.probe_limits(), loop.probe_limits():
+            raise RuntimeError('synthetic')
+        loop.max_attempts, loop.attempts = 5, 4
+        self.assertEqual(loop.stop_reason([], [], {}), 'model_attempt_cap')
+        self.assertEqual(len(loop.limit_hits), 1)
+
+    def test_non_enforcing_probe_does_not_disable_hard_admission(self):
+        from app.services.tool_loop_budget import ToolLoopBudgetExceeded
+        loop = ToolLoopBudget(SimpleNamespace())
+        loop.max_attempts, loop.attempts = 5, 5
+        with loop.probe_limits(), self.assertRaises(ToolLoopBudgetExceeded) as stopped:
+            loop.admit(loop.payload([],[],{}))
+        self.assertEqual(stopped.exception.reason,'model_attempt_cap')
 
     def test_record_formula_and_1080000_cap_remain_in_this_batch(self):
         frozen = derive_budget(dict(S=60000, O=16384, capacity_source='unknown'), route='record', checks=[])
