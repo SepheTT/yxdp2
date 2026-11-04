@@ -74,8 +74,25 @@ def schedule(conn,version):
         VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT(version_id,parse_run_id,input_hash) DO NOTHING""",
         (sid,version['version_id'],run['parse_run_id'],digest,'failed' if unreadable else 'pending',
          'STRUCTURE_NO_READABLE_PAGES' if unreadable else None,parsing.encode({'ruleset':structure.RULESET}),now,now))
-    row=fetch_one(conn,'SELECT * FROM patient_record_structures WHERE version_id=%s AND parse_run_id=%s AND input_hash=%s',
+    row=fetch_one(conn,'SELECT * FROM patient_record_structures WHERE version_id=%s AND parse_run_id=%s AND input_hash=%s FOR UPDATE',
                   (version['version_id'],run['parse_run_id'],digest))
+    if row['status']=='superseded':
+        # Superseding preserves checkpoints, but does not preserve the old status.
+        # Reuse only a provably finished publication; otherwise start a fresh job
+        # on the same ID (fact generations may still reference it).
+        complete=False
+        try:
+            state=json.loads(row['state_json'])
+            if isinstance(state,dict) and state.get('ruleset')==structure.RULESET and state.get('complete') is True:
+                complete=json.loads(row['result_json'])==completed_result(row,state)
+        except (ValueError,TypeError,KeyError):
+            pass
+        execute(conn,"""UPDATE patient_record_structures SET status=%s,state_json=%s,result_json=%s,
+            artifact_path=%s,artifact_sha256=%s,attempts=0,lease_token=NULL,lease_until=0,
+            error_code=NULL,updated_at=%s WHERE structure_id=%s AND status='superseded'""",
+            ('complete' if complete else 'pending',row['state_json'] if complete else parsing.encode({'ruleset':structure.RULESET}),
+             row['result_json'] if complete else None,row['artifact_path'] if complete else None,
+             row['artifact_sha256'] if complete else None,now,row['structure_id']))
     execute(conn,"""UPDATE patient_record_structures SET status='superseded',lease_token=NULL,updated_at=%s
         WHERE version_id=%s AND parse_run_id=%s AND input_hash<>%s AND (status IN ('pending','running') OR state_json::jsonb->>'ruleset' IS DISTINCT FROM %s)""",
         (now,version['version_id'],run['parse_run_id'],digest,structure.RULESET))
@@ -88,16 +105,21 @@ def schedule_run(conn,run):
 
 
 def pending_versions(*, after=''):
+    from app.services.patient_record_snapshots import DIRECTORY_RULESET, DIRECTORY_RULESETS
     with jobs.dispatch_connection(get_conn) as conn:
         return jobs.scan(conn,"""SELECT v.version_id FROM encounter_versions v
             JOIN document_parse_runs r ON r.parse_run_id=v.parse_run_id
             WHERE v.status='active' AND (
                 (v.source_kind='mda_medcase' AND r.parse_status='success' AND NOT EXISTS
-                    (SELECT 1 FROM patient_record_structures s WHERE s.version_id=v.version_id)) OR
+                    (SELECT 1 FROM patient_record_structures s WHERE s.version_id=v.version_id
+                        AND s.parse_run_id=v.parse_run_id AND s.status<>'superseded'
+                        AND s.state_json::jsonb->>'ruleset'=COALESCE(
+                            %s::jsonb->>(v.source_metadata_json->>'directory_types_version'),%s))) OR
                 (v.source_kind='pdf' AND r.parse_status IN ('success','partial','failed') AND NOT EXISTS
                     (SELECT 1 FROM patient_record_structures s WHERE s.version_id=v.version_id
-                        AND s.parse_run_id=v.parse_run_id AND s.state_json::jsonb->>'ruleset'=%s)))""",
-            (structure.RULESET,),key='version_id',after=after)
+                        AND s.parse_run_id=v.parse_run_id AND s.status<>'superseded'
+                        AND s.state_json::jsonb->>'ruleset'=%s)))""",
+            (parsing.encode(DIRECTORY_RULESETS),DIRECTORY_RULESET,structure.RULESET),key='version_id',after=after)
 
 
 def prepare_structure(version_id):
@@ -105,8 +127,11 @@ def prepare_structure(version_id):
         version=jobs.locked_version(conn,version_id)
         if not version: return
         existing=current_row(conn,version_id,version['parse_run_id'])
-        if existing and (version.get('source_kind')=='mda_medcase' or
-                json.loads(existing['state_json']).get('ruleset')==structure.RULESET): return
+        ruleset=structure.RULESET
+        if version.get('source_kind')=='mda_medcase':
+            from app.services.patient_record_snapshots import directory_ruleset
+            ruleset=directory_ruleset(version)
+        if existing and existing['status']!='superseded' and json.loads(existing['state_json']).get('ruleset')==ruleset: return
         schedule(conn,version)
         conn.commit()
 
@@ -183,6 +208,18 @@ def read_artifact(row):
         raise ValueError('STRUCTURE_ARTIFACT_MISSING_OR_CORRUPT') from exc
 
 
+def completed_result(row,state):
+    """Reconstruct a complete PDF publication from its bound, verified input."""
+    snapshot=read_artifact(row)
+    coverage=structure.validate_coverage(snapshot['units'],snapshot['roles'],state['nodes'])
+    if coverage['raw_units_accounted']!=snapshot['raw_units']: raise ValueError('STRUCTURE_RAW_COVERAGE_INVALID')
+    nodes=[{**n,'document_id':row['structure_id']+':'+str(i)} for i,n in enumerate(state['nodes'])]
+    result={'items':nodes,'coverage':coverage,'failed_pages':snapshot['failed_pages'],'roles':snapshot['roles']}
+    if state.get('limit_hits'):
+        result['limit_hits'] = state['limit_hits']
+    return result
+
+
 def publish(job,state,artifact):
     with get_conn() as conn:
         fetch_one(conn,'SELECT parse_run_id FROM document_parse_runs WHERE parse_run_id=%s FOR UPDATE',(job['parse_run_id'],))
@@ -200,13 +237,7 @@ def publish(job,state,artifact):
                     (*artifact,job['structure_id']))
         result=None
         if state.get('complete'):
-            snapshot=read_artifact({**job,**({'artifact_path':artifact[0],'artifact_sha256':artifact[1]} if artifact else {})})
-            coverage=structure.validate_coverage(snapshot['units'],snapshot['roles'],state['nodes'])
-            if coverage['raw_units_accounted']!=snapshot['raw_units']: raise ValueError('STRUCTURE_RAW_COVERAGE_INVALID')
-            nodes=[{**n,'document_id':job['structure_id']+':'+str(i)} for i,n in enumerate(state['nodes'])]
-            result={'items':nodes,'coverage':coverage,'failed_pages':snapshot['failed_pages'],'roles':snapshot['roles']}
-            if state.get('limit_hits'):
-                result['limit_hits'] = state['limit_hits']
+            result=completed_result({**job,**({'artifact_path':artifact[0],'artifact_sha256':artifact[1]} if artifact else {})},state)
         execute(conn,"""UPDATE patient_record_structures SET state_json=%s,result_json=%s,status=%s,
             attempts=0,error_code=NULL,lease_token=NULL,updated_at=%s WHERE structure_id=%s""",
             (parsing.encode(state),parsing.encode(result) if result else None,'complete' if result else 'pending',

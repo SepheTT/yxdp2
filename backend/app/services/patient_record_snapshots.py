@@ -269,6 +269,7 @@ def segments(text, limit=4000):
 
 
 DIRECTORY_RULESET = "mda-directory/v1"
+DIRECTORY_RULESETS = {'mda-source-types/v3':'mda-directory/v3'}
 SOURCE_TYPES = {"ADMISSION_RECORD":"入院记录", "CASE_COVER":"病案首页",
                 "COURSE_RECORD":"日常病程记录", "LONGTERM_ORDER":"医嘱单（长期）",
                 "TEMPORARY_ORDER":"医嘱单（临时）", "SUMMARY":"病案摘要",
@@ -285,7 +286,7 @@ def directory_version(version):
 
 
 def directory_ruleset(version):
-    return 'mda-directory/v3' if directory_version(version) == 'mda-source-types/v3' else DIRECTORY_RULESET
+    return DIRECTORY_RULESETS.get(directory_version(version),DIRECTORY_RULESET)
 
 
 def document_group(payload, detail):
@@ -630,7 +631,10 @@ def load_snapshot(conn, version):
 
 def publish_directory(conn, version, snapshot):
     """Same transaction as transcription; artifacts immutable and lease-specific."""
-    sid=uuid.uuid4().hex
+    existing=fetch_one(conn,"""SELECT structure_id FROM patient_record_structures
+        WHERE version_id=%s AND parse_run_id=%s AND input_hash=%s FOR UPDATE""",
+        (version['version_id'],version['parse_run_id'],snapshot['input_hash']))
+    sid=existing['structure_id'] if existing else uuid.uuid4().hex
     result=build_directory(snapshot['payload'],version,snapshot['units'],sid)
     artifact={k:v for k,v in snapshot.items() if k!='payload'}
     artifact['directory']=result
@@ -640,7 +644,11 @@ def publish_directory(conn, version, snapshot):
     execute(conn,"""INSERT INTO patient_record_structures(structure_id,version_id,parse_run_id,input_hash,status,
         state_json,result_json,artifact_path,artifact_sha256,created_at,updated_at)
         VALUES(%s,%s,%s,%s,'complete',%s,%s,%s,%s,%s,%s)
-        ON CONFLICT(version_id,parse_run_id,input_hash) DO NOTHING""",
+        ON CONFLICT(version_id,parse_run_id,input_hash) DO UPDATE SET
+            status='complete',state_json=EXCLUDED.state_json,result_json=EXCLUDED.result_json,
+            artifact_path=EXCLUDED.artifact_path,artifact_sha256=EXCLUDED.artifact_sha256,
+            attempts=0,lease_token=NULL,lease_until=0,error_code=NULL,updated_at=EXCLUDED.updated_at
+        WHERE patient_record_structures.status='superseded'""",
         (sid,version['version_id'],version['parse_run_id'],snapshot['input_hash'],
          encode({'ruleset':directory_ruleset(version),'complete':True}),encode(result),str(path),sha,now,now))
 
