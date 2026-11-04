@@ -1,0 +1,1730 @@
+{
+  "target": "middle",
+  "predicate": "not any(live_sections.state == ready); exactly #1292, before other gates",
+  "cohorts": "published_or_active: published version or active skill, enabled bindings; trialed_draft: unarchived draft version with a persisted run, candidate members",
+  "summary": {
+    "published_or_active": {
+      "bound_labels": 40,
+      "old_check_unreadable": 2,
+      "would_422_label_projection_incomplete": 1,
+      "affected_skills": [
+        {
+          "name": "病案用药点评",
+          "id": "0f03a9eb"
+        }
+      ]
+    },
+    "trialed_draft": {
+      "bound_labels": 0,
+      "old_check_unreadable": 0,
+      "would_422_label_projection_incomplete": 0,
+      "affected_skills": []
+    }
+  },
+  "documents": [
+    {
+      "doc_id": "10537c2b-4ea0-4358-b79f-4b05b2232e2a",
+      "title": "注射用七叶皂苷钠-绿叶制药-5mg.pdf",
+      "skills": [
+        {
+          "skill_id": "0f03a9eb-ff5d-4212-9851-f38eaaa2fcad",
+          "skill_name": "病案用药点评",
+          "cohort": "published_or_active"
+        }
+      ],
+      "active_chunks": 83,
+      "old_check_unreadable": false,
+      "section_diagnostics": [],
+      "ready_sections": [
+        "药品名称",
+        "成份",
+        "性状",
+        "适应症",
+        "规格",
+        "用法用量",
+        "不良反应",
+        "禁忌",
+        "注意事项",
+        "孕妇及哺乳期妇女用药",
+        "儿童用药",
+        "老年用药",
+        "药物相互作用",
+        "药物过量",
+        "药理毒理",
+        "药代动力学",
+        "贮藏",
+        "包装",
+        "有效期",
+        "执行标准",
+        "批准文号",
+        "生产企业"
+      ],
+      "previous_gate_reason": "label_unconfirmed",
+      "index_status": "success",
+      "source_version_state": "current",
+      "identity_card_state": "pending"
+    },
+    {
+      "doc_id": "160378f4-0358-461a-8d34-8a6d31cefbbd",
+      "title": "碘海醇注射液-欧乃派克-100ml：35g（l）.pdf",
+      "skills": [
+        {
+          "skill_id": "0f03a9eb-ff5d-4212-9851-f38eaaa2fcad",
+          "skill_name": "病案用药点评",
+          "cohort": "published_or_active"
+        }
+      ],
+      "active_chunks": 269,
+      "old_check_unreadable": false,
+      "section_diagnostics": [
+        {
+          "section_name": "用法用量",
+          "state": "missing",
+          "reason_codes": [
+            "section_heading_missing"
+          ]
+        }
+      ],
+      "ready_sections": [
+        "药品名称",
+        "成份",
+        "性状",
+        "适应症",
+        "不良反应",
+        "禁忌",
+        "注意事项",
+        "孕妇及哺乳期妇女用药",
+        "儿童用药",
+        "老年用药",
+        "药物过量",
+        "药理毒理",
+        "药代动力学",
+        "贮藏",
+        "包装",
+        "有效期",
+        "执行标准",
+        "批准文号",
+        "批准文号",
+        "上市许可持有人",
+        "生产企业"
+      ],
+      "previous_gate_reason": null,
+      "index_status": "success",
+      "source_version_state": "current",
+      "identity_card_state": "needs_review"
+    },
+    {
+      "doc_id": "183f66c9-9555-4e72-9b4e-ef60b6f76228",
+      "title": "氨甲环酸注射液-知和（山东）大药厂有限公司-2.5ml：0.25g.pdf",
+      "skills": [
+        {
+          "skill_id": "0f03a9eb-ff5d-4212-9851-f38eaaa2fcad",
+          "skill_name": "病案用药点评",
+          "cohort": "published_or_active"
+        }
+      ],
+      "active_chunks": 148,
+      "old_check_unreadable": false,
+      "section_diagnostics": [],
+      "ready_sections": [
+        "药品名称",
+        "成份",
+        "性状",
+        "适应症",
+        "规格",
+        "用法用量",
+        "不良反应",
+        "禁忌",
+        "注意事项",
+        "孕妇及哺乳期妇女用药",
+        "儿童用药",
+        "老年用药",
+        "药物相互作用",
+        "药物过量",
+        "药理毒理",
+        "贮藏",
+        "包装",
+        "有效期",
+        "执行标准",
+        "批准文号",
+        "上市许可持有人",
+        "生产企业"
+      ],
+      "previous_gate_reason": "label_unconfirmed",
+      "index_status": "success",
+      "source_version_state": "current",
+      "identity_card_state": "pending"
+    },
+    {
+      "doc_id": "1ad4aa28-ccb1-4d7c-bcd2-a823aea9340d",
+      "title": "盐酸尼卡地平注射液-佩尔-10ml：10mg.pdf",
+      "skills": [
+        {
+          "skill_id": "0f03a9eb-ff5d-4212-9851-f38eaaa2fcad",
+          "skill_name": "病案用药点评",
+          "cohort": "published_or_active"
+        }
+      ],
+      "active_chunks": 191,
+      "old_check_unreadable": false,
+      "section_diagnostics": [],
+      "ready_sections": [
+        "药品名称",
+        "成份",
+        "性状",
+        "适应症",
+        "规格",
+        "用法用量",
+        "不良反应",
+        "禁忌",
+        "注意事项",
+        "孕妇及哺乳期妇女用药",
+        "儿童用药",
+        "老年用药",
+        "药物相互作用",
+        "药物过量",
+        "药理毒理",
+        "药代动力学",
+        "贮藏",
+        "包装",
+        "有效期",
+        "执行标准",
+        "批准文号",
+        "上市许可持有人",
+        "生产企业"
+      ],
+      "previous_gate_reason": null,
+      "index_status": "success",
+      "source_version_state": "current",
+      "identity_card_state": "needs_review"
+    },
+    {
+      "doc_id": "1f92b1ab-652b-4d9e-8b51-8120a4a2051b",
+      "title": "盐酸利多卡因注射液-河北天成药业股份有限公司-5ml：0.1g.pdf",
+      "skills": [
+        {
+          "skill_id": "0f03a9eb-ff5d-4212-9851-f38eaaa2fcad",
+          "skill_name": "病案用药点评",
+          "cohort": "published_or_active"
+        }
+      ],
+      "active_chunks": 129,
+      "old_check_unreadable": false,
+      "section_diagnostics": [],
+      "ready_sections": [
+        "药品名称",
+        "成份",
+        "性状",
+        "适应症",
+        "规格",
+        "用法用量",
+        "不良反应",
+        "禁忌",
+        "孕妇及哺乳期妇女用药",
+        "儿童用药",
+        "老年用药",
+        "药物相互作用",
+        "药物过量",
+        "药理毒理",
+        "药代动力学",
+        "贮藏",
+        "包装",
+        "有效期",
+        "执行标准",
+        "批准文号",
+        "上市许可持有人",
+        "生产企业"
+      ],
+      "previous_gate_reason": null,
+      "index_status": "success",
+      "source_version_state": "current",
+      "identity_card_state": "needs_review"
+    },
+    {
+      "doc_id": "236b951f-b00c-4c75-8c06-7c70180f2895",
+      "title": "注射用艾司奥美拉唑钠-江苏奥赛康药业有限公司-40mg.pdf",
+      "skills": [
+        {
+          "skill_id": "0f03a9eb-ff5d-4212-9851-f38eaaa2fcad",
+          "skill_name": "病案用药点评",
+          "cohort": "published_or_active"
+        }
+      ],
+      "active_chunks": 171,
+      "old_check_unreadable": false,
+      "section_diagnostics": [],
+      "ready_sections": [
+        "药品名称",
+        "成份",
+        "性状",
+        "适应症",
+        "规格",
+        "用法用量",
+        "不良反应",
+        "禁忌",
+        "注意事项",
+        "孕妇及哺乳期妇女用药",
+        "儿童用药",
+        "老年用药",
+        "药物相互作用",
+        "药物过量",
+        "药理毒理",
+        "药代动力学",
+        "贮藏",
+        "包装",
+        "有效期",
+        "执行标准",
+        "批准文号"
+      ],
+      "previous_gate_reason": null,
+      "index_status": "success",
+      "source_version_state": "current",
+      "identity_card_state": "needs_review"
+    },
+    {
+      "doc_id": "25d381d1-8a20-412f-b006-1a8e18b3aa10",
+      "title": "氟尿嘧啶注射液-津药和平（天津）制药有限公司-10ml：0.25g.pdf",
+      "skills": [
+        {
+          "skill_id": "0f03a9eb-ff5d-4212-9851-f38eaaa2fcad",
+          "skill_name": "病案用药点评",
+          "cohort": "published_or_active"
+        }
+      ],
+      "active_chunks": 163,
+      "old_check_unreadable": false,
+      "section_diagnostics": [],
+      "ready_sections": [
+        "药品名称",
+        "成份",
+        "性状",
+        "适应症",
+        "用法用量",
+        "不良反应",
+        "禁忌",
+        "注意事项",
+        "孕妇及哺乳期妇女用药",
+        "儿童用药",
+        "老年用药",
+        "药物相互作用",
+        "药物过量",
+        "药理毒理",
+        "贮藏",
+        "包装"
+      ],
+      "previous_gate_reason": null,
+      "index_status": "success",
+      "source_version_state": "current",
+      "identity_card_state": "needs_review"
+    },
+    {
+      "doc_id": "347a7a39-ff73-4b9a-8508-c57755d9fba8",
+      "title": "硫辛酸注射液-亚宝药业-12ml：300mg.pdf",
+      "skills": [
+        {
+          "skill_id": "0f03a9eb-ff5d-4212-9851-f38eaaa2fcad",
+          "skill_name": "病案用药点评",
+          "cohort": "published_or_active"
+        }
+      ],
+      "active_chunks": 91,
+      "old_check_unreadable": false,
+      "section_diagnostics": [],
+      "ready_sections": [
+        "药品名称",
+        "成份",
+        "性状",
+        "适应症",
+        "规格",
+        "用法用量",
+        "不良反应",
+        "禁忌",
+        "注意事项",
+        "孕妇及哺乳期妇女用药",
+        "儿童用药",
+        "老年用药",
+        "药物相互作用",
+        "药物过量",
+        "药理毒理",
+        "药代动力学",
+        "贮藏",
+        "包装",
+        "有效期",
+        "执行标准",
+        "批准文号",
+        "生产企业"
+      ],
+      "previous_gate_reason": null,
+      "index_status": "success",
+      "source_version_state": "current",
+      "identity_card_state": "needs_review"
+    },
+    {
+      "doc_id": "34e4459b-e591-4fe4-9336-5592b507d051",
+      "title": "异甘草酸镁注射液-正大天晴药业集团-10ml：50mg.pdf",
+      "skills": [
+        {
+          "skill_id": "0f03a9eb-ff5d-4212-9851-f38eaaa2fcad",
+          "skill_name": "病案用药点评",
+          "cohort": "published_or_active"
+        }
+      ],
+      "active_chunks": 130,
+      "old_check_unreadable": false,
+      "section_diagnostics": [],
+      "ready_sections": [
+        "药品名称",
+        "成份",
+        "性状",
+        "适应症",
+        "规格",
+        "用法用量",
+        "不良反应",
+        "禁忌",
+        "注意事项",
+        "孕妇及哺乳期妇女用药",
+        "儿童用药",
+        "老年用药",
+        "药物相互作用",
+        "药物过量",
+        "药理毒理",
+        "贮藏",
+        "包装",
+        "有效期",
+        "执行标准",
+        "批准文号",
+        "生产企业"
+      ],
+      "previous_gate_reason": "label_unconfirmed",
+      "index_status": "success",
+      "source_version_state": "current",
+      "identity_card_state": "pending"
+    },
+    {
+      "doc_id": "397696d9-0129-444f-83af-7d6c0b1c685a",
+      "title": "盐酸伊立替康注射液-江苏恒瑞医药股份有限公司-2ml：40mg.pdf",
+      "skills": [
+        {
+          "skill_id": "0f03a9eb-ff5d-4212-9851-f38eaaa2fcad",
+          "skill_name": "病案用药点评",
+          "cohort": "published_or_active"
+        }
+      ],
+      "active_chunks": 401,
+      "old_check_unreadable": false,
+      "section_diagnostics": [],
+      "ready_sections": [
+        "药品名称",
+        "成份",
+        "适应症",
+        "规格",
+        "用法用量",
+        "不良反应",
+        "禁忌",
+        "注意事项",
+        "孕妇及哺乳期妇女用药",
+        "儿童用药",
+        "老年用药",
+        "药物相互作用",
+        "药物过量",
+        "药理毒理",
+        "药代动力学",
+        "生产企业"
+      ],
+      "previous_gate_reason": null,
+      "index_status": "success",
+      "source_version_state": "current",
+      "identity_card_state": "needs_review"
+    },
+    {
+      "doc_id": "49a6c39d-edf2-453b-b2a4-f9e00655007e",
+      "title": "罂粟乙碘油注射液-江苏恒瑞医药股份有限公司-10ml.pdf",
+      "skills": [
+        {
+          "skill_id": "0f03a9eb-ff5d-4212-9851-f38eaaa2fcad",
+          "skill_name": "病案用药点评",
+          "cohort": "published_or_active"
+        }
+      ],
+      "active_chunks": 205,
+      "old_check_unreadable": false,
+      "section_diagnostics": [],
+      "ready_sections": [
+        "药品名称",
+        "成份",
+        "性状",
+        "适应症",
+        "规格",
+        "用法用量",
+        "不良反应",
+        "禁忌",
+        "注意事项",
+        "孕妇及哺乳期妇女用药",
+        "儿童用药",
+        "不良反应",
+        "老年用药",
+        "药物相互作用",
+        "药物过量",
+        "药理毒理",
+        "药代动力学",
+        "贮藏",
+        "包装",
+        "有效期",
+        "执行标准",
+        "批准文号",
+        "生产企业"
+      ],
+      "previous_gate_reason": null,
+      "index_status": "success",
+      "source_version_state": "current",
+      "identity_card_state": "needs_review"
+    },
+    {
+      "doc_id": "4e084053-ffc5-4844-a097-1115cdef6359",
+      "title": "丙戊酸钠注射用浓溶液-海南倍特药业有限公司-3ml：0.3g.pdf",
+      "skills": [
+        {
+          "skill_id": "0f03a9eb-ff5d-4212-9851-f38eaaa2fcad",
+          "skill_name": "病案用药点评",
+          "cohort": "published_or_active"
+        }
+      ],
+      "active_chunks": 297,
+      "old_check_unreadable": false,
+      "section_diagnostics": [],
+      "ready_sections": [
+        "药品名称",
+        "成份",
+        "性状",
+        "适应症",
+        "规格",
+        "用法用量",
+        "注意事项",
+        "不良反应",
+        "孕妇及哺乳期妇女用药",
+        "禁忌",
+        "注意事项",
+        "不良反应",
+        "孕妇及哺乳期妇女用药",
+        "儿童用药",
+        "老年用药",
+        "药物相互作用",
+        "药物过量",
+        "药理毒理",
+        "药代动力学",
+        "贮藏",
+        "包装",
+        "有效期",
+        "执行标准",
+        "批准文号",
+        "上市许可持有人",
+        "生产企业"
+      ],
+      "previous_gate_reason": null,
+      "index_status": "success",
+      "source_version_state": "current",
+      "identity_card_state": "needs_review"
+    },
+    {
+      "doc_id": "4ef59b4a-0f88-4b42-88ad-1685171b73eb",
+      "title": "单唾液酸四己糖神经节苷脂钠注射液-齐鲁制药有限公司-2ml：20mg.pdf",
+      "skills": [
+        {
+          "skill_id": "0f03a9eb-ff5d-4212-9851-f38eaaa2fcad",
+          "skill_name": "病案用药点评",
+          "cohort": "published_or_active"
+        }
+      ],
+      "active_chunks": 103,
+      "old_check_unreadable": false,
+      "section_diagnostics": [],
+      "ready_sections": [
+        "药品名称",
+        "成份",
+        "性状",
+        "适应症",
+        "规格",
+        "用法用量",
+        "禁忌",
+        "注意事项",
+        "孕妇及哺乳期妇女用药",
+        "儿童用药",
+        "药物相互作用",
+        "药物过量",
+        "药理毒理",
+        "贮藏",
+        "包装",
+        "有效期",
+        "执行标准",
+        "批准文号"
+      ],
+      "previous_gate_reason": null,
+      "index_status": "success",
+      "source_version_state": "current",
+      "identity_card_state": "needs_review"
+    },
+    {
+      "doc_id": "6ca6da3e-1ad0-4373-931d-9058f0675e97",
+      "title": "盐酸右美托咪定鼻喷雾剂-上海恒瑞医药有限公司-1ml：500ug.pdf",
+      "skills": [
+        {
+          "skill_id": "0f03a9eb-ff5d-4212-9851-f38eaaa2fcad",
+          "skill_name": "病案用药点评",
+          "cohort": "published_or_active"
+        }
+      ],
+      "active_chunks": 347,
+      "old_check_unreadable": false,
+      "section_diagnostics": [
+        {
+          "section_name": "儿童用药",
+          "state": "missing",
+          "reason_codes": [
+            "section_heading_missing"
+          ]
+        }
+      ],
+      "ready_sections": [
+        "药品名称",
+        "成份",
+        "性状",
+        "适应症",
+        "规格",
+        "用法用量",
+        "不良反应",
+        "禁忌",
+        "注意事项",
+        "药物相互作用",
+        "孕妇及哺乳期妇女用药",
+        "老年用药",
+        "药物过量",
+        "药理毒理",
+        "贮藏",
+        "包装",
+        "有效期",
+        "生产企业"
+      ],
+      "previous_gate_reason": null,
+      "index_status": "success",
+      "source_version_state": "current",
+      "identity_card_state": "needs_review"
+    },
+    {
+      "doc_id": "6cb85714-efba-4d09-9244-53758843d657",
+      "title": "那屈肝素钙注射液-常州千红生化制药股份有限公司-0.6ml：6150AXaIU.pdf",
+      "skills": [
+        {
+          "skill_id": "0f03a9eb-ff5d-4212-9851-f38eaaa2fcad",
+          "skill_name": "病案用药点评",
+          "cohort": "published_or_active"
+        }
+      ],
+      "active_chunks": 303,
+      "old_check_unreadable": false,
+      "section_diagnostics": [],
+      "ready_sections": [
+        "药品名称",
+        "成份",
+        "性状",
+        "适应症",
+        "规格",
+        "用法用量",
+        "不良反应",
+        "药物相互作用",
+        "禁忌",
+        "注意事项",
+        "儿童用药",
+        "药物相互作用",
+        "药物过量",
+        "药理毒理",
+        "药代动力学",
+        "执行标准",
+        "批准文号",
+        "上市许可持有人",
+        "生产企业"
+      ],
+      "previous_gate_reason": null,
+      "index_status": "success",
+      "source_version_state": "current",
+      "identity_card_state": "needs_review"
+    },
+    {
+      "doc_id": "6edde798-236b-47e2-b54e-6af0eda6b4dc",
+      "title": "尼可刹米注射液-瑞阳制药股份有限公司-1.5ml：0.375g.pdf",
+      "skills": [
+        {
+          "skill_id": "0f03a9eb-ff5d-4212-9851-f38eaaa2fcad",
+          "skill_name": "病案用药点评",
+          "cohort": "published_or_active"
+        }
+      ],
+      "active_chunks": 68,
+      "old_check_unreadable": false,
+      "section_diagnostics": [],
+      "ready_sections": [
+        "药品名称",
+        "成份",
+        "性状",
+        "适应症",
+        "规格",
+        "用法用量",
+        "不良反应",
+        "禁忌",
+        "注意事项",
+        "孕妇及哺乳期妇女用药",
+        "儿童用药",
+        "老年用药",
+        "药物相互作用",
+        "药物过量",
+        "药理毒理",
+        "药代动力学",
+        "贮藏",
+        "包装",
+        "有效期",
+        "执行标准",
+        "批准文号",
+        "生产企业"
+      ],
+      "previous_gate_reason": null,
+      "index_status": "success",
+      "source_version_state": "current",
+      "identity_card_state": "needs_review"
+    },
+    {
+      "doc_id": "730c2751-a358-4ed3-a19b-eee3db816cd8",
+      "title": "盐酸洛贝林注射液-北京时永康药业有限公司-1ml：3mg.pdf",
+      "skills": [
+        {
+          "skill_id": "0f03a9eb-ff5d-4212-9851-f38eaaa2fcad",
+          "skill_name": "病案用药点评",
+          "cohort": "published_or_active"
+        }
+      ],
+      "active_chunks": 67,
+      "old_check_unreadable": false,
+      "section_diagnostics": [],
+      "ready_sections": [
+        "药品名称",
+        "成份",
+        "性状",
+        "适应症",
+        "规格",
+        "用法用量",
+        "不良反应",
+        "禁忌",
+        "注意事项",
+        "孕妇及哺乳期妇女用药",
+        "儿童用药",
+        "老年用药",
+        "药物相互作用",
+        "药物过量",
+        "药理毒理",
+        "药代动力学",
+        "贮藏",
+        "包装",
+        "有效期",
+        "执行标准",
+        "批准文号",
+        "生产企业"
+      ],
+      "previous_gate_reason": null,
+      "index_status": "success",
+      "source_version_state": "current",
+      "identity_card_state": "needs_review"
+    },
+    {
+      "doc_id": "737ee1b4-7d9f-4f9b-8b44-10f4b72b83da",
+      "title": "阿加曲班注射液-山东新时代药业有限公司-2ml：10mg.pdf",
+      "skills": [
+        {
+          "skill_id": "0f03a9eb-ff5d-4212-9851-f38eaaa2fcad",
+          "skill_name": "病案用药点评",
+          "cohort": "published_or_active"
+        }
+      ],
+      "active_chunks": 134,
+      "old_check_unreadable": false,
+      "section_diagnostics": [],
+      "ready_sections": [
+        "药品名称",
+        "成份",
+        "性状",
+        "适应症",
+        "规格",
+        "用法用量",
+        "不良反应",
+        "禁忌",
+        "注意事项",
+        "注意事项",
+        "孕妇及哺乳期妇女用药",
+        "儿童用药",
+        "老年用药",
+        "药物相互作用",
+        "药物过量",
+        "药理毒理",
+        "药代动力学",
+        "贮藏",
+        "包装",
+        "有效期",
+        "执行标准",
+        "批准文号",
+        "生产企业"
+      ],
+      "previous_gate_reason": "label_unconfirmed",
+      "index_status": "success",
+      "source_version_state": "current",
+      "identity_card_state": "pending"
+    },
+    {
+      "doc_id": "77588d92-91e6-494d-b319-aab5522e8c0f",
+      "title": "肝素钠封管注射液-山东京州药业有限公司-5ml：500单位.pdf",
+      "skills": [
+        {
+          "skill_id": "0f03a9eb-ff5d-4212-9851-f38eaaa2fcad",
+          "skill_name": "病案用药点评",
+          "cohort": "published_or_active"
+        }
+      ],
+      "active_chunks": 100,
+      "old_check_unreadable": false,
+      "section_diagnostics": [],
+      "ready_sections": [
+        "药品名称",
+        "成份",
+        "性状",
+        "适应症",
+        "规格",
+        "用法用量",
+        "不良反应",
+        "禁忌",
+        "注意事项",
+        "孕妇及哺乳期妇女用药",
+        "儿童用药",
+        "老年用药",
+        "药物相互作用",
+        "药物过量",
+        "药理毒理",
+        "药代动力学",
+        "贮藏",
+        "包装",
+        "有效期",
+        "执行标准",
+        "批准文号",
+        "上市许可持有人",
+        "生产企业"
+      ],
+      "previous_gate_reason": null,
+      "index_status": "success",
+      "source_version_state": "current",
+      "identity_card_state": "needs_review"
+    },
+    {
+      "doc_id": "7a27949c-d618-4150-9d6a-97f893b403f1",
+      "title": "注射用顺铂(冻干型)-齐鲁制药-20mg.pdf",
+      "skills": [
+        {
+          "skill_id": "0f03a9eb-ff5d-4212-9851-f38eaaa2fcad",
+          "skill_name": "病案用药点评",
+          "cohort": "published_or_active"
+        }
+      ],
+      "active_chunks": 86,
+      "old_check_unreadable": false,
+      "section_diagnostics": [],
+      "ready_sections": [
+        "药品名称",
+        "成份",
+        "性状",
+        "适应症",
+        "规格",
+        "用法用量",
+        "不良反应",
+        "禁忌",
+        "注意事项",
+        "孕妇及哺乳期妇女用药",
+        "儿童用药",
+        "老年用药",
+        "药理毒理",
+        "贮藏",
+        "包装",
+        "有效期",
+        "执行标准",
+        "批准文号"
+      ],
+      "previous_gate_reason": null,
+      "index_status": "success",
+      "source_version_state": "current",
+      "identity_card_state": "needs_review"
+    },
+    {
+      "doc_id": "7bafa248-ee52-4091-9870-83df793c17bc",
+      "title": "那屈肝素钙注射液-烟台东诚北方制药有限公司-0.6ml：6150AXaIU.pdf",
+      "skills": [
+        {
+          "skill_id": "0f03a9eb-ff5d-4212-9851-f38eaaa2fcad",
+          "skill_name": "病案用药点评",
+          "cohort": "published_or_active"
+        }
+      ],
+      "active_chunks": 310,
+      "old_check_unreadable": false,
+      "section_diagnostics": [],
+      "ready_sections": [
+        "药品名称",
+        "成分",
+        "性状",
+        "适应症",
+        "规格",
+        "用法用量",
+        "不良反应",
+        "药物相互作用",
+        "禁忌",
+        "注意事项",
+        "孕妇及哺乳期妇女用药",
+        "儿童用药",
+        "老年用药",
+        "药物相互作用",
+        "药物过量",
+        "药理毒理",
+        "药代动力学",
+        "贮藏",
+        "包装",
+        "有效期",
+        "执行标准",
+        "批准文号",
+        "上市许可持有人",
+        "生产企业"
+      ],
+      "previous_gate_reason": null,
+      "index_status": "success",
+      "source_version_state": "current",
+      "identity_card_state": "needs_review"
+    },
+    {
+      "doc_id": "8533e50a-a455-45fb-828c-edcd3e52f0fa",
+      "title": "聚多卡醇注射液-陕西天宇制药有限公司-10ml：10mg.pdf",
+      "skills": [
+        {
+          "skill_id": "0f03a9eb-ff5d-4212-9851-f38eaaa2fcad",
+          "skill_name": "病案用药点评",
+          "cohort": "published_or_active"
+        }
+      ],
+      "active_chunks": 111,
+      "old_check_unreadable": false,
+      "section_diagnostics": [
+        {
+          "section_name": "禁忌",
+          "state": "missing",
+          "reason_codes": [
+            "section_heading_missing"
+          ]
+        }
+      ],
+      "ready_sections": [
+        "药品名称",
+        "成份",
+        "性状",
+        "适应症",
+        "规格",
+        "用法用量",
+        "不良反应",
+        "注意事项",
+        "孕妇及哺乳期妇女用药",
+        "儿童用药",
+        "老年用药",
+        "药物相互作用",
+        "药物过量",
+        "药理毒理",
+        "上市许可持有人",
+        "生产企业",
+        "有效期",
+        "执行标准",
+        "批准文号"
+      ],
+      "previous_gate_reason": null,
+      "index_status": "success",
+      "source_version_state": "current",
+      "identity_card_state": "needs_review"
+    },
+    {
+      "doc_id": "88295597-6369-4e8e-909c-ec6e9c788bc7",
+      "title": "甲钴胺注射液-辰欣药业-1ml：0.5mg.pdf",
+      "skills": [
+        {
+          "skill_id": "0f03a9eb-ff5d-4212-9851-f38eaaa2fcad",
+          "skill_name": "病案用药点评",
+          "cohort": "published_or_active"
+        }
+      ],
+      "active_chunks": 99,
+      "old_check_unreadable": false,
+      "section_diagnostics": [],
+      "ready_sections": [
+        "药品名称",
+        "成份",
+        "性状",
+        "规格",
+        "适应症",
+        "用法用量",
+        "不良反应",
+        "禁忌",
+        "注意事项",
+        "儿童用药",
+        "孕妇及哺乳期妇女用药",
+        "老年用药",
+        "药物相互作用",
+        "药物过量",
+        "药理毒理",
+        "药代动力学",
+        "贮藏",
+        "包装",
+        "有效期",
+        "执行标准",
+        "批准文号",
+        "上市许可持有人",
+        "生产企业"
+      ],
+      "previous_gate_reason": null,
+      "index_status": "success",
+      "source_version_state": "current",
+      "identity_card_state": "needs_review"
+    },
+    {
+      "doc_id": "8d14fd10-4d96-41ea-b83b-4cf9afeff923",
+      "title": "盐酸倍他司汀注射液-哈药集团生物工程有限公司-2ml：10mg.pdf",
+      "skills": [
+        {
+          "skill_id": "0f03a9eb-ff5d-4212-9851-f38eaaa2fcad",
+          "skill_name": "病案用药点评",
+          "cohort": "published_or_active"
+        }
+      ],
+      "active_chunks": 89,
+      "old_check_unreadable": false,
+      "section_diagnostics": [],
+      "ready_sections": [
+        "药品名称",
+        "成份",
+        "性状",
+        "适应症",
+        "规格",
+        "用法用量",
+        "不良反应",
+        "禁忌",
+        "注意事项",
+        "孕妇及哺乳期妇女用药",
+        "儿童用药",
+        "老年用药",
+        "药物相互作用",
+        "药物过量",
+        "药理毒理",
+        "药代动力学",
+        "贮藏",
+        "包装",
+        "有效期",
+        "执行标准",
+        "批准文号",
+        "生产企业"
+      ],
+      "previous_gate_reason": null,
+      "index_status": "success",
+      "source_version_state": "current",
+      "identity_card_state": "needs_review"
+    },
+    {
+      "doc_id": "8d3cd1ad-fc73-4095-b86f-141961daf490",
+      "title": "盐酸右美托咪定注射液-四川美大康华康药业有限公司-2ml.pdf",
+      "skills": [
+        {
+          "skill_id": "0f03a9eb-ff5d-4212-9851-f38eaaa2fcad",
+          "skill_name": "病案用药点评",
+          "cohort": "published_or_active"
+        }
+      ],
+      "active_chunks": 153,
+      "old_check_unreadable": false,
+      "section_diagnostics": [
+        {
+          "section_name": "儿童用药",
+          "state": "missing",
+          "reason_codes": [
+            "section_heading_missing"
+          ]
+        },
+        {
+          "section_name": "禁忌",
+          "state": "missing",
+          "reason_codes": [
+            "section_heading_missing"
+          ]
+        }
+      ],
+      "ready_sections": [
+        "药品名称",
+        "成份",
+        "性状",
+        "适应症",
+        "规格",
+        "用法用量",
+        "包装",
+        "执行标准",
+        "上市许可持有人",
+        "生产企业"
+      ],
+      "previous_gate_reason": null,
+      "index_status": "success",
+      "source_version_state": "current",
+      "identity_card_state": "needs_review"
+    },
+    {
+      "doc_id": "94798b27-2afb-4d18-b7ff-4bbd2306a1ec",
+      "title": "维生素B1注射液-山东方明药业集团股份有限公司-2ml：100mg.pdf",
+      "skills": [
+        {
+          "skill_id": "0f03a9eb-ff5d-4212-9851-f38eaaa2fcad",
+          "skill_name": "病案用药点评",
+          "cohort": "published_or_active"
+        }
+      ],
+      "active_chunks": 42,
+      "old_check_unreadable": false,
+      "section_diagnostics": [
+        {
+          "section_name": "用法用量",
+          "state": "missing",
+          "reason_codes": [
+            "section_heading_missing"
+          ]
+        }
+      ],
+      "ready_sections": [
+        "药品名称",
+        "成份",
+        "性状",
+        "不良反应",
+        "禁忌",
+        "注意事项",
+        "孕妇及哺乳期妇女用药",
+        "儿童用药",
+        "老年用药",
+        "药物相互作用",
+        "药物过量",
+        "药理毒理",
+        "药代动力学",
+        "贮藏",
+        "包装",
+        "有效期",
+        "执行标准"
+      ],
+      "previous_gate_reason": "label_unconfirmed",
+      "index_status": "success",
+      "source_version_state": "current",
+      "identity_card_state": "pending"
+    },
+    {
+      "doc_id": "9fbfcb18-feac-4e28-951b-83e34e411814",
+      "title": "盐酸异丙嗪注射液-上海禾丰制药有限公司-1ml：25mg.pdf",
+      "skills": [
+        {
+          "skill_id": "0f03a9eb-ff5d-4212-9851-f38eaaa2fcad",
+          "skill_name": "病案用药点评",
+          "cohort": "published_or_active"
+        }
+      ],
+      "active_chunks": 91,
+      "old_check_unreadable": false,
+      "section_diagnostics": [
+        {
+          "section_name": "儿童用药",
+          "state": "missing",
+          "reason_codes": [
+            "section_heading_missing"
+          ]
+        },
+        {
+          "section_name": "禁忌",
+          "state": "missing",
+          "reason_codes": [
+            "section_heading_missing"
+          ]
+        }
+      ],
+      "ready_sections": [
+        "药品名称",
+        "成份",
+        "适应症",
+        "用法用量",
+        "不良反应",
+        "注意事项",
+        "孕妇及哺乳期妇女用药",
+        "老年用药",
+        "药物相互作用",
+        "药物过量",
+        "药理毒理",
+        "药代动力学",
+        "包装",
+        "有效期",
+        "执行标准",
+        "批准文号",
+        "生产企业"
+      ],
+      "previous_gate_reason": null,
+      "index_status": "success",
+      "source_version_state": "current",
+      "identity_card_state": "needs_review"
+    },
+    {
+      "doc_id": "ad946c2d-02a9-4009-a438-8cd44ac8843e",
+      "title": "唑来膦酸注射液-四川科伦药业股份有限公司-100ml：5mg.pdf",
+      "skills": [
+        {
+          "skill_id": "0f03a9eb-ff5d-4212-9851-f38eaaa2fcad",
+          "skill_name": "病案用药点评",
+          "cohort": "published_or_active"
+        }
+      ],
+      "active_chunks": 203,
+      "old_check_unreadable": false,
+      "section_diagnostics": [],
+      "ready_sections": [
+        "药品名称",
+        "成份",
+        "规格",
+        "性状",
+        "适应症",
+        "用法用量",
+        "不良反应",
+        "药代动力学",
+        "注意事项",
+        "孕妇及哺乳期妇女用药",
+        "禁忌",
+        "儿童用药",
+        "老年用药",
+        "药物相互作用",
+        "药物过量",
+        "药理毒理",
+        "药代动力学",
+        "贮藏",
+        "包装",
+        "有效期",
+        "执行标准",
+        "批准文号",
+        "生产企业"
+      ],
+      "previous_gate_reason": null,
+      "index_status": "success",
+      "source_version_state": "current",
+      "identity_card_state": "needs_review"
+    },
+    {
+      "doc_id": "afbad1c0-7715-4b59-8d54-06b540dbdf72",
+      "title": "盐酸帕洛诺司琼注射液-齐鲁制药-5ml：0.25mg.pdf",
+      "skills": [
+        {
+          "skill_id": "0f03a9eb-ff5d-4212-9851-f38eaaa2fcad",
+          "skill_name": "病案用药点评",
+          "cohort": "published_or_active"
+        }
+      ],
+      "active_chunks": 169,
+      "old_check_unreadable": false,
+      "section_diagnostics": [],
+      "ready_sections": [
+        "药品名称",
+        "成份",
+        "性状",
+        "适应症",
+        "规格",
+        "用法用量",
+        "不良反应",
+        "禁忌",
+        "注意事项",
+        "孕妇及哺乳期妇女用药",
+        "儿童用药",
+        "老年用药",
+        "药物相互作用",
+        "药物过量",
+        "药理毒理",
+        "药代动力学",
+        "贮藏",
+        "包装",
+        "有效期",
+        "执行标准",
+        "批准文号",
+        "上市许可持有人",
+        "生产企业"
+      ],
+      "previous_gate_reason": null,
+      "index_status": "success",
+      "source_version_state": "current",
+      "identity_card_state": "needs_review"
+    },
+    {
+      "doc_id": "b628aedd-b2fd-46ea-8e73-c9cdf17cc090",
+      "title": "盐酸消旋山莨菪碱注射液-杭州民生药业股份有限公司-1ml.pdf",
+      "skills": [
+        {
+          "skill_id": "0f03a9eb-ff5d-4212-9851-f38eaaa2fcad",
+          "skill_name": "病案用药点评",
+          "cohort": "published_or_active"
+        }
+      ],
+      "active_chunks": 61,
+      "old_check_unreadable": false,
+      "section_diagnostics": [],
+      "ready_sections": [
+        "不良反应",
+        "药品名称",
+        "禁忌",
+        "成份",
+        "注意事项",
+        "孕妇及哺乳期妇女用药",
+        "儿童用药",
+        "老年用药",
+        "性状",
+        "药物相互作用",
+        "规格",
+        "用法用量",
+        "药物过量",
+        "药理毒理",
+        "药代动力学",
+        "贮藏",
+        "包装",
+        "有效期",
+        "执行标准",
+        "批准文号",
+        "生产企业"
+      ],
+      "previous_gate_reason": null,
+      "index_status": "success",
+      "source_version_state": "current",
+      "identity_card_state": "needs_review"
+    },
+    {
+      "doc_id": "c1d1ce13-8625-412a-9600-14bb49dd7d65",
+      "title": "左卡尼汀注射液-瑞阳制药股份有限公司-5ml：1g.pdf",
+      "skills": [
+        {
+          "skill_id": "0f03a9eb-ff5d-4212-9851-f38eaaa2fcad",
+          "skill_name": "病案用药点评",
+          "cohort": "published_or_active"
+        }
+      ],
+      "active_chunks": 142,
+      "old_check_unreadable": false,
+      "section_diagnostics": [],
+      "ready_sections": [
+        "药品名称",
+        "成份",
+        "性状",
+        "适应症",
+        "规格",
+        "用法用量",
+        "不良反应",
+        "禁忌",
+        "注意事项",
+        "孕妇及哺乳期妇女用药",
+        "儿童用药",
+        "老年用药",
+        "药物相互作用",
+        "药物过量",
+        "药理毒理",
+        "药代动力学",
+        "贮藏",
+        "包装",
+        "有效期",
+        "执行标准",
+        "批准文号",
+        "生产企业"
+      ],
+      "previous_gate_reason": "label_unconfirmed",
+      "index_status": "success",
+      "source_version_state": "current",
+      "identity_card_state": "pending"
+    },
+    {
+      "doc_id": "c66e70c2-f87e-4c55-ad6c-04d6efdea153",
+      "title": "硝酸异山梨酯注射液-山西普德药业有限公司-10ml：10mg.pdf",
+      "skills": [
+        {
+          "skill_id": "0f03a9eb-ff5d-4212-9851-f38eaaa2fcad",
+          "skill_name": "病案用药点评",
+          "cohort": "published_or_active"
+        }
+      ],
+      "active_chunks": 149,
+      "old_check_unreadable": false,
+      "section_diagnostics": [],
+      "ready_sections": [
+        "药品名称",
+        "成份",
+        "性状",
+        "适应症",
+        "规格",
+        "用法用量",
+        "不良反应",
+        "禁忌",
+        "药物相互作用",
+        "注意事项",
+        "药物相互作用",
+        "药物相互作用",
+        "孕妇及哺乳期妇女用药",
+        "儿童用药",
+        "老年用药",
+        "药物相互作用",
+        "注意事项",
+        "药物过量",
+        "药理毒理",
+        "药代动力学",
+        "贮藏",
+        "包装",
+        "有效期",
+        "执行标准",
+        "批准文号",
+        "上市许可持有人",
+        "生产企业"
+      ],
+      "previous_gate_reason": null,
+      "index_status": "success",
+      "source_version_state": "current",
+      "identity_card_state": "needs_review"
+    },
+    {
+      "doc_id": "c74ddf84-6b86-4368-890e-30c622f1ab6a",
+      "title": "呋塞米注射液-河南润弘制药股份有限公司-2ml：20mg.pdf",
+      "skills": [
+        {
+          "skill_id": "0f03a9eb-ff5d-4212-9851-f38eaaa2fcad",
+          "skill_name": "病案用药点评",
+          "cohort": "published_or_active"
+        }
+      ],
+      "active_chunks": 86,
+      "old_check_unreadable": true,
+      "section_diagnostics": [
+        {
+          "section_name": "用法用量",
+          "state": "unlocatable",
+          "reason_codes": [
+            "label_order_unreliable"
+          ]
+        },
+        {
+          "section_name": "儿童用药",
+          "state": "unlocatable",
+          "reason_codes": [
+            "label_order_unreliable"
+          ]
+        },
+        {
+          "section_name": "禁忌",
+          "state": "unlocatable",
+          "reason_codes": [
+            "label_order_unreliable"
+          ]
+        }
+      ],
+      "ready_sections": [],
+      "previous_gate_reason": null,
+      "index_status": "success",
+      "source_version_state": "current",
+      "identity_card_state": "needs_review"
+    },
+    {
+      "doc_id": "d4c473cb-4a23-44d7-9652-a991d6e5461a",
+      "title": "地塞米松磷酸钠-河南润弘制药股份有限公司-1ml：5mg.pdf",
+      "skills": [
+        {
+          "skill_id": "0f03a9eb-ff5d-4212-9851-f38eaaa2fcad",
+          "skill_name": "病案用药点评",
+          "cohort": "published_or_active"
+        }
+      ],
+      "active_chunks": 67,
+      "old_check_unreadable": true,
+      "section_diagnostics": [
+        {
+          "section_name": "用法用量",
+          "state": "unlocatable",
+          "reason_codes": [
+            "label_order_unreliable"
+          ]
+        },
+        {
+          "section_name": "儿童用药",
+          "state": "unlocatable",
+          "reason_codes": [
+            "label_order_unreliable"
+          ]
+        },
+        {
+          "section_name": "禁忌",
+          "state": "unlocatable",
+          "reason_codes": [
+            "label_order_unreliable"
+          ]
+        }
+      ],
+      "ready_sections": [],
+      "previous_gate_reason": "label_unconfirmed",
+      "index_status": "success",
+      "source_version_state": "current",
+      "identity_card_state": "pending"
+    },
+    {
+      "doc_id": "e470af12-192a-4c83-9812-713e33d0ed97",
+      "title": "乙酰谷酰胺注射液-中孚药业股份有限公司-2ml：0.1g.pdf",
+      "skills": [
+        {
+          "skill_id": "0f03a9eb-ff5d-4212-9851-f38eaaa2fcad",
+          "skill_name": "病案用药点评",
+          "cohort": "published_or_active"
+        }
+      ],
+      "active_chunks": 68,
+      "old_check_unreadable": false,
+      "section_diagnostics": [],
+      "ready_sections": [
+        "药品名称",
+        "成份",
+        "性状",
+        "适应症",
+        "规格",
+        "用法用量",
+        "不良反应",
+        "禁忌",
+        "注意事项",
+        "孕妇及哺乳期妇女用药",
+        "儿童用药",
+        "老年用药",
+        "药物相互作用",
+        "药物过量",
+        "药理毒理",
+        "药代动力学",
+        "贮藏",
+        "包装",
+        "有效期",
+        "执行标准",
+        "批准文号",
+        "上市许可持有人",
+        "生产企业"
+      ],
+      "previous_gate_reason": "label_unconfirmed",
+      "index_status": "success",
+      "source_version_state": "current",
+      "identity_card_state": "pending"
+    },
+    {
+      "doc_id": "e5974a8f-3170-4b35-9621-5f3c0bfeb5aa",
+      "title": "曲安奈德注射液-昆明积大制药股份有限公司-1ml：40mg.pdf",
+      "skills": [
+        {
+          "skill_id": "0f03a9eb-ff5d-4212-9851-f38eaaa2fcad",
+          "skill_name": "病案用药点评",
+          "cohort": "published_or_active"
+        }
+      ],
+      "active_chunks": 115,
+      "old_check_unreadable": false,
+      "section_diagnostics": [],
+      "ready_sections": [
+        "药品名称",
+        "成份",
+        "性状",
+        "适应症",
+        "规格",
+        "用法用量",
+        "不良反应",
+        "禁忌",
+        "注意事项",
+        "孕妇及哺乳期妇女用药",
+        "儿童用药",
+        "老年用药",
+        "药物相互作用",
+        "药物过量",
+        "药理毒理",
+        "药代动力学",
+        "贮藏",
+        "包装",
+        "有效期",
+        "执行标准",
+        "批准文号",
+        "上市许可持有人",
+        "生产企业"
+      ],
+      "previous_gate_reason": null,
+      "index_status": "success",
+      "source_version_state": "current",
+      "identity_card_state": "needs_review"
+    },
+    {
+      "doc_id": "ecaaa398-ebe0-459e-ab02-dda3ea0af082",
+      "title": "帕立骨化醇注射液-江苏恒瑞医药股份有限公司-1ml.pdf",
+      "skills": [
+        {
+          "skill_id": "0f03a9eb-ff5d-4212-9851-f38eaaa2fcad",
+          "skill_name": "病案用药点评",
+          "cohort": "published_or_active"
+        }
+      ],
+      "active_chunks": 159,
+      "old_check_unreadable": false,
+      "section_diagnostics": [],
+      "ready_sections": [
+        "药品名称",
+        "成份",
+        "性状",
+        "规格",
+        "用法用量",
+        "不良反应",
+        "禁忌",
+        "注意事项",
+        "孕妇及哺乳期妇女用药",
+        "儿童用药",
+        "老年用药",
+        "药物相互作用",
+        "药物过量",
+        "药理毒理",
+        "药代动力学",
+        "贮藏",
+        "包装",
+        "有效期",
+        "执行标准",
+        "批准文号",
+        "生产企业"
+      ],
+      "previous_gate_reason": null,
+      "index_status": "success",
+      "source_version_state": "current",
+      "identity_card_state": "needs_review"
+    },
+    {
+      "doc_id": "f308a4a8-87e8-464c-8a68-4d2fb6a6dc8c",
+      "title": "碘克沙醇注射液-威视派克-320mgl（ml）.pdf",
+      "skills": [
+        {
+          "skill_id": "0f03a9eb-ff5d-4212-9851-f38eaaa2fcad",
+          "skill_name": "病案用药点评",
+          "cohort": "published_or_active"
+        }
+      ],
+      "active_chunks": 264,
+      "old_check_unreadable": false,
+      "section_diagnostics": [],
+      "ready_sections": [
+        "药品名称",
+        "成份",
+        "性状",
+        "适应症",
+        "规格",
+        "用法用量",
+        "不良反应",
+        "禁忌",
+        "注意事项",
+        "药物过量",
+        "孕妇及哺乳期妇女用药",
+        "儿童用药",
+        "批准文号",
+        "药理毒理",
+        "老年用药",
+        "药物相互作用",
+        "贮藏",
+        "包装",
+        "有效期",
+        "执行标准",
+        "上市许可持有人",
+        "生产企业"
+      ],
+      "previous_gate_reason": null,
+      "index_status": "success",
+      "source_version_state": "current",
+      "identity_card_state": "needs_review"
+    },
+    {
+      "doc_id": "f700d0ba-c621-4439-ba94-e35a56d686e8",
+      "title": "卡贝缩宫素注射液-苏州天马医药集团天吉生物制药有限公司-1ml：100ug.pdf",
+      "skills": [
+        {
+          "skill_id": "0f03a9eb-ff5d-4212-9851-f38eaaa2fcad",
+          "skill_name": "病案用药点评",
+          "cohort": "published_or_active"
+        }
+      ],
+      "active_chunks": 136,
+      "old_check_unreadable": false,
+      "section_diagnostics": [],
+      "ready_sections": [
+        "药品名称",
+        "成份",
+        "性状",
+        "适应症",
+        "规格",
+        "用法用量",
+        "不良反应",
+        "禁忌",
+        "注意事项",
+        "孕妇及哺乳期妇女用药",
+        "儿童用药",
+        "老年用药",
+        "药物相互作用",
+        "药物过量",
+        "药理毒理",
+        "贮藏",
+        "包装",
+        "有效期",
+        "执行标准",
+        "批准文号",
+        "上市许可持有人",
+        "生产企业"
+      ],
+      "previous_gate_reason": null,
+      "index_status": "success",
+      "source_version_state": "current",
+      "identity_card_state": "needs_review"
+    },
+    {
+      "doc_id": "fd3b1578-69a1-4539-bc1a-696c49349b73",
+      "title": "胞磷胆碱钠注射液-湖北津药药业股份有限公司-2ml：0.25g.pdf",
+      "skills": [
+        {
+          "skill_id": "0f03a9eb-ff5d-4212-9851-f38eaaa2fcad",
+          "skill_name": "病案用药点评",
+          "cohort": "published_or_active"
+        }
+      ],
+      "active_chunks": 80,
+      "old_check_unreadable": false,
+      "section_diagnostics": [],
+      "ready_sections": [
+        "药品名称",
+        "成分",
+        "性状",
+        "适应症",
+        "规格",
+        "用法用量",
+        "不良反应",
+        "禁忌",
+        "注意事项",
+        "孕妇及哺乳期妇女用药",
+        "儿童用药",
+        "老年用药",
+        "药物相互作用",
+        "药物过量",
+        "药代动力学",
+        "药理毒理",
+        "贮藏",
+        "包装",
+        "有效期",
+        "执行标准",
+        "批准文号",
+        "上市许可持有人",
+        "生产企业"
+      ],
+      "previous_gate_reason": null,
+      "index_status": "success",
+      "source_version_state": "current",
+      "identity_card_state": "needs_review"
+    }
+  ]
+}

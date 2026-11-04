@@ -3210,6 +3210,7 @@ def publish_version(
 
     from app.services import skill_reference_scope_service as references
     reference_basis = references.candidate(version)
+    unavailable_references = []
     if reference_basis is not None:
         live = references.baseline(conn, skill_id)
         if references.meta(version).get('published_reference_basis'):
@@ -3218,7 +3219,7 @@ def publish_version(
                 return []  # Exact committed retry, including a lost response.
             raise ValueError('reference_candidate_already_published')
         references.validate_source(conn, reference_basis, lock=True)
-        references.validate_members(conn, reference_basis['members'], user_id=actor_user_id, is_admin=actor_is_admin)
+        unavailable_references = references.validate_members(conn, reference_basis['members'], user_id=actor_user_id, is_admin=actor_is_admin)
 
     from app.services.per_check_packet_contract import validate_packet_declaration
     validate_packet_declaration(version)
@@ -3427,6 +3428,9 @@ def publish_version(
 
     # Check KB bindings and return warnings
     warnings: list[str] = []
+    if unavailable_references:
+        from app.services.reference_readiness_service import notice
+        warnings.append(notice(unavailable_references) + '；涉及它且缺少其他依据的判断待人工核对。')
     from app.services.tool_runtime.reference_data_tools import reference_package_warnings
     warnings.extend(reference_package_warnings(version, conn=conn, actor=actor_user_id))
     reference_skills = _publish_reference_skill_ids(conn, skill_row, version)

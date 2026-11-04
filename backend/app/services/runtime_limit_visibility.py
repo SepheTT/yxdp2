@@ -410,11 +410,16 @@ def build_visibility(*, report=None, status=None, trace=None, frozen=None,
     if incomplete and status not in ACTIVE:
         completion.update(state='incomplete', label='未完成', can_claim_clear=False)
     safe_completion = {k: v for k, v in completion.items() if k != 'runtime_limits'}
+    text = message(entries, report=report, completion=completion, version=version)
+    unavailable = (version or {}).get('_unavailable_references') or []
+    if unavailable:
+        from app.services.reference_readiness_service import notice
+        text = notice(unavailable) + '；涉及它且缺少其他已核对依据的判断待人工核对。' + text
     return dict(**(dict(runtime_limits_error=diagnostic) if diagnostic else {}),
         visibility_version=1, frozen_ref=frozen_ref, hits=entries,
         result_completion=safe_completion,
         organization_completion='incomplete' if any(e.get('phase') == 'organize' and e['effect'] == 'incomplete' for e in entries) else None,
-        message=message(entries, report=report, completion=completion, version=version))
+        message=text)
 
 
 def message(entries, *, report=None, completion=None, version=None):

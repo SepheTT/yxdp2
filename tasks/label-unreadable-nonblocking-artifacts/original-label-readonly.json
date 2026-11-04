@@ -1,0 +1,17 @@
+[
+  {
+    "file_id": "dfa2245a-460e-4cba-9200-1018c9b85898",
+    "role": "reference",
+    "display_name": "15_左乙拉西坦片及口服溶液_UCB美国_说明书.pdf",
+    "doc_id": "b3cad7ed-4724-4306-9033-bc4a66d0a211",
+    "collection_id": null,
+    "version_policy": "live_bound_document",
+    "readable": true,
+    "unavailable": null,
+    "warnings": [
+      "资料“15_左乙拉西坦片及口服溶液_UCB美国_说明书.pdf”按标准章节定位不可用：对应说明书章节顺序异常；仍可检索和按片段读取原文，未核对到的判断待人工核对。"
+    ],
+    "index_status": "success",
+    "searchable": true
+  }
+]

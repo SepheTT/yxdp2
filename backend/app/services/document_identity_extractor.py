@@ -501,7 +501,9 @@ def _locate_sections(row, chunks):
             fragments, reasons = [], [str(exc)]
         result.append(dict(section_name=section['section_name'], state='ready' if fragments else 'unlocatable',
                            fragments=fragments, reason_codes=reasons))
+    from app.services.material_blocks.label_sections import DOSE, PEDIATRIC
     for name in ('用法用量', '儿童用药', '禁忌'):
-        if not any(s['section_name'] == name for s in result):
+        aliases = DOSE if name == '用法用量' else PEDIATRIC if name == '儿童用药' else {name}
+        if not any(s['section_name'] in aliases for s in result):
             result.append(dict(section_name=name, state='missing', fragments=[], reason_codes=['section_heading_missing']))
     return result

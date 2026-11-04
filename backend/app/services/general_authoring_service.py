@@ -199,24 +199,24 @@ def _resolve_resources(
         suffix_source = str(row.get("original_name") or row.get("storage_key") or "")
         suffix = PurePosixPath(suffix_source).suffix.lower()
         searchable = bool(row.get("is_searchable")) and row.get("index_status") == "success"
-        if role == "reference" and not searchable:
-            raise ResourceBindingError(f'资料“{name}”无法绑定：尚未完成知识库索引。')
+        unavailable = None
+        resource_warnings = []
         if role == 'reference':
             from app.services.document_identity_extractor import load_document
-            from app.services.document_source_version_service import eligibility_reason
-            document = load_document(conn, row['doc_id'])
-            unavailable = eligibility_reason(document)
-            if document.get('doc_type') == 'drug_label':
-                from app.services.material_blocks.label_catalog import qualifies, REASONS
-                unavailable = unavailable or qualifies(document, conn)
-                if not unavailable:
-                    from app.services.document_identity_extractor import live_sections
-                    if not any(section['state'] == 'ready' for section in live_sections(conn, document)):
-                        unavailable = 'label_projection_incomplete'
-            else:
-                from app.services.material_blocks.label_catalog import REASONS
+            from app.services.reference_readiness_service import unavailable as assess, notice
+            document = {**load_document(conn, row['doc_id']), **row}
+            unavailable = assess(conn, document)
             if unavailable:
-                raise ResourceBindingError(f'资料“{name}”无法绑定：{REASONS.get(unavailable, "资料当前不可用，请在资料库核对版本状态")}。')
+                resource_warnings.append(notice([unavailable]) + '；涉及它且缺少其他依据的判断待人工核对。')
+            elif document.get('doc_type') == 'drug_label':
+                from app.services.document_identity_extractor import live_sections
+                sections = live_sections(conn, document)
+                if not any(section['state'] == 'ready' for section in sections):
+                    from app.services.material_blocks.label_catalog import REASONS
+                    reasons = list(dict.fromkeys(REASONS.get(code, '标准章节原文位置未能核对')
+                        for section in sections for code in section.get('reason_codes', [])))
+                    detail = '：' + '；'.join(reasons) if reasons else ''
+                    resource_warnings.append(f'资料“{name}”按标准章节定位不可用{detail}；仍可检索和按片段读取原文，未核对到的判断待人工核对。')
         if role == "data_source" and suffix not in {".csv", ".tsv", ".xlsx"}:
             raise ValueError("resource_not_ready")
         resolved.append({
@@ -226,7 +226,9 @@ def _resolve_resources(
             "doc_id": row.get("doc_id"),
             "collection_id": None,
             "version_policy": "live_bound_document",
-            "readable": True,
+            "readable": unavailable is None,
+            "unavailable": unavailable,
+            "warnings": resource_warnings,
             "index_status": row.get("index_status"),
             "searchable": searchable,
         })
@@ -689,7 +691,8 @@ def _bind_resources(conn, *, skill_id: str, draft: dict[str, Any], user_id: str,
         if role in {"reference", "sample"}:
             try:
                 create_file_binding(conn, skill_id=skill_id, file_id=file_id,
-                    user_id=user_id, is_admin=is_admin, binding_role=role)
+                                    user_id=user_id, is_admin=is_admin, binding_role=role,
+                                    allow_unready_reference=(role == 'reference'))
             except ValueError as exc:
                 if not str(exc).startswith('already_bound:'):
                     raise

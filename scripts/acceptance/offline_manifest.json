@@ -722,6 +722,8 @@
     "tests.unit.test_skill_run_encounter_contract.EncounterInputPGContracts.test_unpublished_facts_reject_single_trial_and_batch_child_without_dispatch"
   ],
   "运行限额可见性、历史完成投影与异常隔离": [
+    "tests.unit.test_reference_readiness",
+    "tests.unit.test_skill_reference_scope_pg.ReferenceScopePGTests.test_unavailable_references_launch_persist_and_remain_visible_after_completion",
     "tests.unit.test_runtime_limit_visibility",
     "tests.unit.test_runtime_limit_delivery_edges",
     "tests.unit.test_runtime_limit_projection_safety",

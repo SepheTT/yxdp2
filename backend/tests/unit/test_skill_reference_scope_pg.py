@@ -108,6 +108,30 @@ class ReferenceScopePGTests(unittest.TestCase):
                 inputs={'input':'合成材料'}, run_purpose='studio_eval', runtime_options=options))
             return conn.execute('SELECT * FROM general_runs WHERE run_id=%s', (run,)).fetchone()
 
+    def test_unavailable_references_launch_persist_and_remain_visible_after_completion(self):
+        from app.services.skill_run_service import _update_run_success
+        from app.services.check_result_completion import for_saved_run
+        a, da = self.document('说明书A')
+        b, db = self.document('说明书B')
+        draft = self.create(basis_file_ids=[a,b])
+        prepared = self.prepare(draft)
+        self.assertTrue(any('激活原文切片' in n for n in prepared['notices']))
+        result = self.generate(draft, prepared)
+        launched = self.trial(result)
+        frozen = json.loads(launched['skill_version_snapshot_json'])['_unavailable_references']
+        self.assertEqual({r['doc_id'] for r in frozen}, {da,db})
+        self.assertEqual(launched['status'], 'running')
+        with self.connection() as conn:
+            _update_run_success(launched['run_id'],dict(status='success',output='其他已核对的内容仍保留。'),conn=conn)
+            saved = conn.execute('SELECT * FROM general_runs WHERE run_id=%s', (launched['run_id'],)).fetchone()
+        self.assertEqual(saved['status'], 'success')
+        self.assertIn('其他已核对的内容仍保留', saved['output'])
+        completion = for_saved_run(saved)
+        self.assertFalse(completion['can_claim_clear'])
+        self.assertIn('待人工核对', completion['runtime_limits']['message'])
+        self.assertIn('激活原文切片', completion['runtime_limits']['message'])
+        self.assertEqual(json.loads(saved['skill_version_snapshot_json'])['_unavailable_references'],frozen)
+
     def test_c1_initial_reconciliation_and_reopen_preserves_removal_and_history(self):
         first, a, da, b, db = self.released()
         with self.connection() as conn:
@@ -518,9 +542,15 @@ class ReferenceScopePGTests(unittest.TestCase):
             scopes.trial_doc_ids(conn, run_id=run['run_id'], user_id='other')
         with self.connection() as conn:
             conn.execute("UPDATE files SET lifecycle_status='archived' WHERE file_id=%s", (b,))
-        with self.assertRaises(ValueError): self.trial(second)
-        with self.assertRaises(ValueError), self.connection() as conn: self.publish(second, conn)
-        self.assertEqual(self.live(first), (first['version_id'], [a]))
+        unavailable_run = self.trial(second)
+        gaps = json.loads(unavailable_run['skill_version_snapshot_json'])['_unavailable_references']
+        self.assertEqual(gaps[0]['reason_code'], 'reference_access_denied')
+        from app.services.library_access_service import resolve_readable_doc_ids
+        with self.connection() as conn:
+            self.assertNotIn(db, resolve_readable_doc_ids(conn, user_id=self.user, requested_doc_ids=[db]))
+        warnings = self.publish(second)
+        self.assertTrue(any('不可用' in w and '待人工核对' in w for w in warnings))
+        self.assertEqual(self.live(first), (second['version_id'], [b]))
 
     def test_live_signature_or_ambiguous_mapping_requires_regeneration(self):
         first, a, da, b, db = self.released()

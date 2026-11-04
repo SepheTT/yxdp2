@@ -23,6 +23,7 @@ def _resolve_file_doc(
     user_id: str,
     is_admin: bool = False,
     binding_role: str | None = None,
+    allow_unready_reference: bool = False,
 ) -> dict:
     """Resolve file_id to a readable file + its kb_document.
 
@@ -60,7 +61,7 @@ def _resolve_file_doc(
     if binding_role == "sample":
         pass  # sample: doc_id exists is enough, no need for is_searchable
     else:
-        if not row.get("is_searchable"):
+        if not row.get("is_searchable") and not allow_unready_reference:
             raise ValueError("FILE_NOT_READY_FOR_BINDING")
 
     return dict(row)
@@ -123,6 +124,7 @@ def create_file_binding(
     enabled: bool = True,
     priority: int = 0,
     binding_role: str | None = None,
+    allow_unready_reference: bool = False,
 ) -> dict:
     """Bind a file to a skill. Translates file_id → doc_id internally.
 
@@ -141,6 +143,7 @@ def create_file_binding(
     file_doc = _resolve_file_doc(
         conn, file_id=file_id, user_id=user_id, is_admin=is_admin,
         binding_role=binding_role,
+        allow_unready_reference=allow_unready_reference,
     )
     doc_id = file_doc["doc_id"]
 

@@ -1,0 +1,17 @@
+test_cancel_appends_single_terminal_event (backend.tests.unit.test_liveness_terminal_race_integration.TestTerminalRaceAgainstRealPG.test_cancel_appends_single_terminal_event)
+mark_run_terminal appends exactly one run_progress terminal event, ... ok
+test_cancel_then_late_success_stays_cancelled (backend.tests.unit.test_liveness_terminal_race_integration.TestTerminalRaceAgainstRealPG.test_cancel_then_late_success_stays_cancelled)
+Canonical race: chat cancels first, worker finishes second. ... ok
+test_cancel_then_late_worker_does_not_append_completed_event (backend.tests.unit.test_liveness_terminal_race_integration.TestTerminalRaceAgainstRealPG.test_cancel_then_late_worker_does_not_append_completed_event)
+R7 / F2 regression: when chat.py wins the cancel race, a late ... ok
+test_no_race_still_allows_normal_completion (backend.tests.unit.test_liveness_terminal_race_integration.TestTerminalRaceAgainstRealPG.test_no_race_still_allows_normal_completion)
+Sanity: when no one races, worker's UPDATE goes through normally. ... ok
+test_stream_abandoned_then_late_success_stays_failed (backend.tests.unit.test_liveness_terminal_race_integration.TestTerminalRaceAgainstRealPG.test_stream_abandoned_then_late_success_stays_failed)
+Outer-finally 'stream abandoned' safety net race. ... ok
+test_timeout_then_late_failed_stays_failed (backend.tests.unit.test_liveness_terminal_race_integration.TestTerminalRaceAgainstRealPG.test_timeout_then_late_failed_stays_failed)
+Timeout path: chat marks failed, worker also tries to mark failed. ... ok
+
+----------------------------------------------------------------------
+Ran 6 tests in 0.288s
+
+OK

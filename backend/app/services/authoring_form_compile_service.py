@@ -397,6 +397,7 @@ def deterministic_form_checks(form, catalog, resources, *, bundle, asset_errors,
         errors.append({**issue('form_contract_unavailable', ['processing']),
             'message_template': brief['platform_gaps'][0]['message']})
     operation_errors, notices = operation_requirements(form, catalog)
+    notices.extend(w for resource in resources for w in resource.get('warnings', []))
     if form.processing != 'document' and not form.basis.strip() and not form.basis_file_ids and not form.checks.strip() and not form.assets:
         notices.append(NO_BASIS_NOTICE)
     errors += operation_errors
@@ -556,6 +557,7 @@ def prepare_form(conn, *, form_draft_id, expected_revision, user_id, is_admin=Fa
     if preserved:
         errors, candidate = preserved_form_checks(conn, form, generation['base'], user_id=user_id, is_admin=is_admin)
         errors, notices, brief = asset_errors + errors, [], dict(route=None)
+        notices.extend(w for resource in resources for w in resource.get('warnings', []))
         if candidate and not errors:
             compile_rules(form, candidate['skill_spec'])
     else:

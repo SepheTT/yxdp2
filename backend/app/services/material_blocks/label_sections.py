@@ -210,6 +210,10 @@ class LabelReader:
     def card_fragments(self, doc, sections=None):
         from app.services.label_library import section_aliases
         wanted = PRIORITY if sections is None else {alias for name in sections for alias in section_aliases(name)}
+        wanted = set(wanted)
+        for aliases in (DOSE, PEDIATRIC):
+            if wanted & aliases:
+                wanted.update(aliases)
         from app.services.material_blocks import label_catalog as cards
         from app.services.document_retrieval_gateway import AuthorizationContext, RequestedScope, resolve_retrieval_scope, fetch_evidence
         from app.services.document_retrieval_projection_service import chunk_text_hash
