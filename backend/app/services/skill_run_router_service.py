@@ -836,6 +836,16 @@ def _batch_trial_base(conn, run_id):
     return None
 
 
+def _studio_read_base(conn, run_id, *, user_id, role):
+    # Match preview's owner/admin rule before the usual bound-record ACL.
+    # This is read selection only; trial runs stay out of production lists and
+    # production control/retry paths.
+    return fetch_one(conn, """SELECT run_id, 'general' AS runner_scope, skill_id, status, run_purpose
+        FROM general_runs WHERE run_id=%s AND run_purpose='studio_eval'
+          AND runtime_origin='internal' AND external_run_id IS NULL
+          AND (user_id=%s OR %s)""", (run_id, user_id, role == 'admin'))
+
+
 def _scheduled_read_base(conn: Any, run_id: str) -> dict[str, Any] | None:
     # Schedule executions have their own purpose; keep production lists intact.
     # Every caller still applies the existing object ACL.
@@ -960,6 +970,8 @@ def get_skill_run_detail(
     if not base_row:
         base_row = _batch_trial_base(conn, run_id)
     if not base_row:
+        base_row = _studio_read_base(conn, run_id, user_id=user_id, role=role)
+    if not base_row:
         raise SkillRunRouteError(404, "skill run not found")
 
     _ensure_general_engine_enabled()
@@ -982,7 +994,9 @@ def get_skill_run_detail(
               get_general_task(conn, run_id, include_pinned_chat=True)
               if base_row.get('run_purpose') == 'pinned_skill_chat' else
               get_general_task(conn, run_id, include_scheduled=True)
-              if base_row.get('run_purpose') == 'scheduled_task' else get_general_task(conn, run_id))
+              if base_row.get('run_purpose') == 'scheduled_task' else
+              get_general_task(conn, run_id, include_studio=True)
+              if base_row.get('run_purpose') == 'studio_eval' else get_general_task(conn, run_id))
     if not detail:
         raise SkillRunRouteError(404, "skill run not found")
     skill_meta = _load_skill_route_meta(conn, str(detail.get("skill_id") or ""))
@@ -1081,6 +1095,8 @@ def get_skill_run_events(
         base_row = _pinned_chat_read_base(conn, run_id)
     if not base_row:
         base_row = _scheduled_read_base(conn, run_id)
+    if not base_row:
+        base_row = _studio_read_base(conn, run_id, user_id=user_id, role=role)
     if not base_row:
         raise SkillRunRouteError(404, "skill run not found")
 
@@ -1369,6 +1385,8 @@ def get_skill_run_progress(
         base_row = _scheduled_read_base(conn, run_id)
     if not base_row:
         base_row = _batch_trial_base(conn, run_id)
+    if not base_row:
+        base_row = _studio_read_base(conn, run_id, user_id=user_id, role=role)
     if not base_row:
         raise SkillRunRouteError(404, "skill run not found")
 

@@ -34,6 +34,20 @@ function view(): any {
 }
 afterEach(() => { cleanup(); edits.length = 0; downloads.length = 0; });
 
+test("all-manual result shows an explicit undecided conclusion and its reason on screen and Word", () => {
+  const result = { ...view(), kind: "sections", reasons: ["查出的问题都需人工确认，结论待人工判断"],
+    conclusion: { label: "综合评价", options: ["合理", "部分合理", "不合理"], value: "待人工判断", display: "待人工判断" },
+    attention: [{ text: "查出的问题都需人工确认，结论待人工判断", sources: ["reasons"], group: "manual" }] };
+  render(<AuthorResult runId="trial" view={result} />);
+  assert.ok(screen.getByText("综合评价"));
+  assert.ok(screen.getByText("待人工判断"));
+  assert.ok(screen.getByText(result.reasons[0]));
+  const { sectionsWordHtml } = require("@/components/result-view/AuthorResult");
+  const html = sectionsWordHtml(result);
+  assert.ok(html.includes("综合评价：</b>待人工判断"));
+  assert.ok(html.includes(result.reasons[0]));
+});
+
 function written(): any {
   return { ...view(), kind: "sections", state: "done", state_label: "", reasons: [],
     conclusion: { label: "申诉结论", options: ["成立", "不成立"], value: "成立", display: "成立" },

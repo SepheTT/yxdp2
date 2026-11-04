@@ -32,6 +32,8 @@ class IdentityPgTests(unittest.TestCase):
             CREATE TABLE kb_chunks(kb_chunk_id text,doc_id text,parse_run_id text,projection_id text,evidence_text text,
                 source_ref_json text,source_unit_id text,page_no int,evidence_text_hash text,chunk_order int);
             CREATE TABLE system_settings(setting_key text PRIMARY KEY,setting_value_json text,updated_at text,updated_by text);
+            CREATE TABLE document_parse_runs(parse_run_id text,source_file_id text,source_file_sha256 text);
+            CREATE TABLE document_retrieval_projections(source_document_id text,parse_run_id text,projection_id text,projection_hash text);
             INSERT INTO files VALUES ('f','hash');
             INSERT INTO kb_documents VALUES ('d','f','某药片说明书','paper',NULL,NULL,'p','r','h');''')
         self.before=self.conn.execute('SELECT * FROM kb_documents').fetchone()
@@ -54,6 +56,45 @@ class IdentityPgTests(unittest.TestCase):
         with self.conn.transaction():
             return mutate(self.conn,'d',action=action,actor=actor,expected_revision=rev,
                 operation_id=uuid.uuid4().hex,reason='核对原文',**kw)
+
+    def test_legacy_same_file_system_review_recovers_without_rewriting_and_human_edit_does_not(self):
+        self.act('extract'); self.act('confirm')
+        self.conn.execute("INSERT INTO document_parse_runs VALUES ('p','f','hash')")
+        self.conn.execute("INSERT INTO document_retrieval_projections VALUES ('d','p','r','h')")
+        self.conn.execute("UPDATE kb_documents SET identity_card_json=jsonb_set(identity_card_json,'{source_snapshot}',(identity_card_json->'source_snapshot')-'source_file_id')")
+        before=self.conn.execute("SELECT identity_card_json FROM kb_documents WHERE doc_id='d'").fetchone()['identity_card_json']
+        self.conn.execute("UPDATE kb_documents SET active_retrieval_projection_id='new-r',active_projection_hash='new-h'")
+        # Reproduce the old activation path, including its persisted draft/event.
+        rev=view(self.conn,'d')['revision']
+        mutate(self.conn,'d',action='extract',actor='system',expected_revision=rev,
+            operation_id=uuid.uuid4().hex,reason='canonical activation')
+        self.assertEqual(view(self.conn,'d')['state'],'confirmed')
+        self.assertEqual(self.conn.execute("SELECT identity_card_state FROM kb_documents WHERE doc_id='d'").fetchone()['identity_card_state'],'needs_review')
+        self.assertEqual(self.conn.execute("SELECT identity_card_json FROM kb_documents WHERE doc_id='d'").fetchone()['identity_card_json'],before)
+        self.act('preference',preferences_revision=0,hospital_id='hospital-a')
+        self.assertEqual(view(self.conn,'d')['state'],'confirmed')
+        with self.conn.transaction(force_rollback=True):
+            self.conn.execute("UPDATE kb_documents SET identity_card_revision=identity_card_revision+1 WHERE doc_id='d'")
+            self.assertEqual(view(self.conn,'d')['state'],'needs_review')
+        self.act('edit',patch={'publisher':'人工修改'})
+        rev=view(self.conn,'d')['revision']
+        mutate(self.conn,'d',action='extract',actor='system',expected_revision=rev,
+            operation_id=uuid.uuid4().hex,reason='canonical activation')
+        self.assertEqual(view(self.conn,'d')['state'],'needs_review')
+
+    def test_changed_file_never_recovers_legacy_confirmation(self):
+        self.act('extract'); self.act('confirm')
+        self.conn.execute("INSERT INTO document_parse_runs VALUES ('p','f','hash')")
+        self.conn.execute("INSERT INTO document_retrieval_projections VALUES ('d','p','r','h')")
+        self.conn.execute("UPDATE files SET file_sha256='changed'")
+        self.assertEqual(view(self.conn,'d')['state'],'needs_review')
+
+    def test_confirmed_metadata_can_be_edited_after_rebuild_without_reextracting(self):
+        self.act('extract');self.act('confirm')
+        self.conn.execute("UPDATE kb_documents SET active_retrieval_projection_id='new-r'")
+        value=self.act('edit',patch={'publisher':'人工核对的出版者'})
+        self.assertEqual(value['state'],'needs_review')
+        self.assertEqual(value['draft']['publisher'],'人工核对的出版者')
 
     def test_additive_schema_leaves_existing_columns_unchanged(self):
         after=self.conn.execute('SELECT * FROM kb_documents').fetchone()
@@ -100,7 +141,7 @@ class IdentityPgTests(unittest.TestCase):
         self.act('extract');self.act('confirm')
         old=view(self.conn,'d')['card']
         self.conn.execute("UPDATE kb_documents SET active_retrieval_projection_id='new' WHERE doc_id='d'")
-        self.assertEqual(view(self.conn,'d')['state'],'needs_review')
+        self.assertEqual(view(self.conn,'d')['state'],'confirmed')
         self.act('extract')
         self.assertEqual(view(self.conn,'d')['card'],old)
         self.conn.execute("UPDATE files SET file_sha256='changed'")

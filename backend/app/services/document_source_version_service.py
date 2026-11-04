@@ -51,22 +51,25 @@ def source_access_scope(row):
     raise IdentityError('SOURCE_ACCESS_SCOPE_REQUIRED')
 
 
-def _confirmed(row):
+def _confirmed(row, conn=None):
+    from app.services.document_file_identity_service import confirmation_state, projection_matches
     card = row.get('identity_card_json')
     if not row.get('is_searchable') or row.get('index_status') != 'success':
         raise IdentityError('SOURCE_INDEX_NOT_READY')
-    if (row.get('identity_card_state') != 'confirmed' or not card
-            or row.get('identity_card_draft_json') or card['source_snapshot'] != snapshot(row)):
+    if not card or confirmation_state(conn, row) != 'confirmed':
         raise IdentityError('CONFIRMED_CURRENT_SOURCE_REQUIRED')
     if not row.get('active_parse_run_id') or not row.get('active_retrieval_projection_id'):
         raise IdentityError('CANONICAL_SOURCE_REQUIRED')
+    if row['doc_type'] == 'drug_label' and not projection_matches(card['source_snapshot'], row):
+        from app.services.document_identity_extractor import live_sections
+        return {**card, 'sections': live_sections(conn, row)}
     return card
 
 
-def _compatible(a, b):
+def _compatible(a, b, conn=None):
     if source_access_scope(a) != source_access_scope(b):
         raise IdentityError('INCOMPATIBLE_SOURCE_ACCESS_SCOPE')
-    x, y = _confirmed(a), _confirmed(b)
+    x, y = _confirmed(a, conn), _confirmed(b, conn)
     if a['doc_type'] != b['doc_type']:
         raise IdentityError('INCOMPATIBLE_DOCUMENT_SERIES')
     fields = ('publisher', 'applicable_departments', 'diseases')
@@ -132,7 +135,7 @@ def mutate_version(conn, doc_id, *, action, actor, expected_revision, operation_
                 or row.get('document_family_key') != target.get('document_family_key')
                 or row.get('default_retrieval_excluded') or target.get('default_retrieval_excluded')):
             raise IdentityError('EXPECTED_CURRENT_REQUIRED')
-        _compatible(row, target)
+        _compatible(row, target, conn)
         conn.execute("UPDATE kb_documents SET source_version_state='superseded',replaced_by_doc_id=%s WHERE doc_id=%s", (doc_id,target_doc_id))
         conn.execute("UPDATE kb_documents SET source_version_state='current' WHERE doc_id=%s", (doc_id,))
     elif action == 'undo':

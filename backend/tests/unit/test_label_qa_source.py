@@ -347,7 +347,7 @@ class LabelQaSourceTests(unittest.TestCase):
 
     def test_real_confirmed_hospital_card_and_generic_name_mismatch(self):
         from app.services.document_identity_extractor import snapshot
-        row = dict(doc_id='d', doc_type='drug_label', source_version_state='current',
+        row = dict(doc_id='d', source_file_id='f', file_sha256='bytes', doc_type='drug_label', source_version_state='current',
             default_retrieval_excluded=False, identity_card_state='confirmed')
         row['identity_card_json'] = {'product': {'generic_name': '甲药片'}, 'source_snapshot': snapshot(row)}
         frozen = self.frozen('甲药片儿童用药')

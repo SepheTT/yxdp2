@@ -482,6 +482,8 @@ def _mint_pdf_original(conn, ctx, call_id, plan, meta, provenance, continuation)
         **({'page_handwriting_signal':True} if meta.get('page_handwriting_signal') else {}),
         **continuation)
     item['source']['source_ref'] = receipt['source_ref']
+    if ctx.get('_full_source_transport'):
+        item['source'] = receipt
 
 
 def read_original(conn, ctx, version, run, args, call_id):
@@ -493,6 +495,38 @@ def read_original(conn, ctx, version, run, args, call_id):
         return snapshot_read_original(conn, ctx, version, run, args, call_id)
     receipt = evidence.lookup(conn, ctx, args.continuation) if args.continuation else None
     batch = (receipt or {}).get('batch_read')
+    if args.record_document_id and not args.continuation:
+        if args.unit_id or args.page_no is not None or args.source_ref or args.start_unit_id or args.end_unit_id:
+            raise HTTPException(422, 'PATIENT_RECORD_DOCUMENT_ID_EXCLUSIVE')
+        directory = ctx.get('directory') or {}
+        if directory.get('document_structure', {}).get('status') != 'complete':
+            raise HTTPException(409, 'PATIENT_RECORD_STRUCTURE_NOT_READY')
+        document = next((d for d in directory.get('items', []) if d['document_id'] == args.record_document_id), None)
+        if not document:
+            raise HTTPException(404, 'PATIENT_RECORD_SOURCE_INVALID')
+        # Resolve this frozen directory's IDs to physical page ranges. Never
+        # infer a page from the ID spelling or read beyond the document ends.
+        wanted = set(document['unit_ids'])
+        locations = []
+        found = set()
+        for page in range(document['start_page'], document['end_page'] + 1):
+            content = old.access.page_content(conn, version, run, page, view='all')
+            group = None
+            for unit in content['units']:
+                uid = unit['unit_id']
+                if uid not in wanted:
+                    group = None
+                    continue
+                found.add(uid)
+                if group is None:
+                    group = [page, None, uid, uid]
+                    locations.append(group)
+                else:
+                    group[-1] = uid
+        if found != wanted or not locations:
+            raise HTTPException(404, 'PATIENT_RECORD_SOURCE_INVALID')
+        batch = dict(locations=locations, cursor=args.cursor, page_size=args.page_size, representation=args.representation)
+        args = args.model_copy(update={'record_document_id': None})
     if unit_ids or batch:
         return _pdf_original_batch(conn, ctx, version, run, args, call_id, batch)
     meta, plans, cursor, saved, provenance = _pdf_original_plan(conn, ctx, version, run, args)
@@ -531,9 +565,11 @@ def _pdf_original_batch(conn, ctx, version, run, args, call_id, saved):
             locations.append([page, uid])
         cursor, page_size, representation = 0, args.page_size, args.representation
     plans = []
-    for page, uid in locations:
+    for location in locations:
+        page, uid = location[:2]
+        first, last = location[2:] if len(location) == 4 else (None, None)
         single = args.model_copy(update=dict(page_no=page, unit_id=uid, unit_ids=[], continuation=None,
-            cursor=0, representation=representation))
+            cursor=0, representation=representation, start_unit_id=first, end_unit_id=last))
         meta, unit_plans, _, _, provenance = _pdf_original_plan(conn, ctx, version, run, single)
         for plan in unit_plans:
             plan[0]['source'].update(page_no=page, quality=meta['quality'],

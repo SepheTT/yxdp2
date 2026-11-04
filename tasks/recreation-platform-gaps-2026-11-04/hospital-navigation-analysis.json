@@ -1,0 +1,104 @@
+{
+  "tool_calls": 58,
+  "tool_call_counts": {
+    "prepare_record_materials": 1,
+    "patient_record_overview": 1,
+    "patient_record_read_original": 1,
+    "patient_record_medication_list": 1,
+    "patient_record_list_records": 54
+  },
+  "material_coverage": {
+    "expected_count": 8,
+    "delivered_count": 0,
+    "pending_count": 8,
+    "expected_complete": true,
+    "question_scoped": true,
+    "ledger_mode": "not_applicable",
+    "stop_reason": "model_attempt_cap",
+    "interrupted": true,
+    "needs_manual": false
+  },
+  "record_initial_input_composition": {
+    "input_mode": "fast",
+    "prompt_chars": 8558,
+    "tool_schema_chars": 11946,
+    "catalogue_chars": 512,
+    "catalogue_delivered_count": 1,
+    "model_message_chars": 3224
+  },
+  "material_prefetch": {
+    "prepared_material_chars": 3224,
+    "expected_entry_ids": [],
+    "expected_complete": true
+  },
+  "material_object_snapshot": {},
+  "record_loop_budget": {
+    "max_input": 100000,
+    "max_attempts": 60,
+    "record_search_page_size": 20
+  },
+  "frozen_plan": {
+    "blocks": [
+      {
+        "block": "record.original_pages",
+        "key": "admission",
+        "params": {
+          "document_types": [
+            "入院记录"
+          ],
+          "max_packages": 1
+        },
+        "version": 1
+      },
+      {
+        "block": "knowledge.topic_search",
+        "key": "guidelines",
+        "params": {
+          "focus_ref": {
+            "input_ref": "focus_scope"
+          },
+          "max_queries": 1,
+          "queries": [
+            "供药师对一次住院全部治疗用药和出院带药进行有出处的合理性点评，综合评价为合理、部分合理或不合理；证据不足或未覆盖必须明示，供人工复核。"
+          ],
+          "top_k": 3
+        },
+        "version": 1
+      }
+    ],
+    "ledger_mode": "not_applicable",
+    "limits": {
+      "max_supplement_rounds": 2,
+      "max_supplement_calls": 4,
+      "max_calls_per_round": 2,
+      "max_qa_calls": 1,
+      "max_kb_queries_total": 3,
+      "max_prompt_tokens": 48000,
+      "max_total_prompt_tokens": 360000,
+      "max_outer_model_attempts": 5,
+      "max_model_attempts_total": 12,
+      "max_qa_model_attempts": 6,
+      "max_run_seconds": 900,
+      "stop_supplement_seconds": 720,
+      "max_prefetch_seconds": 45,
+      "max_prefetch_responses": 128,
+      "max_prepared_chars": 1000000
+    },
+    "profiles": {
+      "medication_review_core": [
+        "肌酐",
+        "尿素",
+        "肾小球",
+        "ALT",
+        "AST",
+        "转氨酶",
+        "钾",
+        "钠",
+        "血常规",
+        "CRP",
+        "培养"
+      ]
+    },
+    "schema_version": "material_plan_v1"
+  }
+}

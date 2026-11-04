@@ -1,0 +1,18 @@
+✔ all-manual result shows an explicit undecided conclusion and its reason on screen and Word (13.954042ms)
+✔ a text source names its document and page and shows the excerpt it was checked against (24.103459ms)
+✔ a written result exports as a Word document of what is shown (7.766541ms)
+✔ a manual result shows the platform state once and keeps the arranged conclusion beside it (1.011958ms)
+✔ confirming the arranged conclusion is a real edit that starts from what people see (11.797333ms)
+✔ backend attention is authoritative and raw warnings never regenerate a frontend notice (2.118458ms)
+✔ a report keeps prose and tables intact and collects manual reasons after its last section and in Word (5.347958ms)
+✔ source chips number distinct originals and hide empty blocks while edit controls remain focusable (7.166208ms)
+✔ source ids written in prose open the source; unknown ids stay plain text (4.222209ms)
+✔ text floor reasons are shown in a separate manual review footer (2.789875ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 10
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 894.076625

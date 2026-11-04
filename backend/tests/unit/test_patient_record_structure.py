@@ -57,6 +57,21 @@ def segment(units):
 
 
 class StructureTests(unittest.TestCase):
+    def test_ocr_title_merged_with_ward_identity_still_starts_order_document(self):
+        for title,category in [('长期医嘱单','医嘱单（长期）'),('临时医嘱单','医嘱单（临时）'),('护理记录单','护理记录')]:
+            for suffix in [' 病区:某护理单元\n000123', ' 科室：某科 姓名：某人', ' 住院号：123']:
+                with self.subTest(title=title,suffix=suffix):
+                    u=unit(1,title+suffix)
+                    self.assertEqual(s.title_text(u),title)
+                    self.assertEqual(s.rule_type([u]),category)
+        # Narrative mentions cannot become titles or override a true scale.
+        self.assertEqual(s.title_text(unit(1,'建议核对长期医嘱单 病区：某区')),'')
+        self.assertEqual(s.rule_type([unit(1,'跌倒风险评估表')]),'评估量表')
+        # A ward/department word in a real title is not an identity suffix.
+        for title in ('病区护理记录单','科室护理记录单'):
+            self.assertEqual(s.title_text(unit(1,title)),title)
+            self.assertEqual(s.rule_type([unit(1,title)]),'护理记录')
+
     def test_unknown_between_known_and_same_page_reports(self):
         units = [unit(0,'入院记录'),unit(1,'正文'*30),unit(2,'未知表单'),unit(3,'内容'*30),
                  unit(4,'出院记录'),unit(5,'正文'*30)]

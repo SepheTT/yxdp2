@@ -47,8 +47,10 @@ class ApiTests(unittest.TestCase):
             count_sql=one.call_args.args[1];data_sql=all_rows.call_args.args[1]
             for query in (count_sql,data_sql):
                 self.assertIn('f.owner_user_id=%s',query)
-                self.assertIn("kd.identity_card_state<>'confirmed'",query)
-                self.assertIn('active_retrieval_projection_id',query)
+                self.assertIn("kd.doc_id IS NOT NULL AND NOT",query)
+                self.assertIn("ir.source_file_id=kd.source_file_id",query)
+                self.assertIn("ie.reason='canonical activation'",query)
+                self.assertNotIn('=kd.active_retrieval_projection_id',query)
                 self.assertIn("identity_card_draft_json->'proposed_changes'->>'doc_type'='drug_label'",query)
             self.assertEqual(all_rows.call_args.args[2][-2:],(10,10))
         with self.assertRaisesRegex(ValueError,'INVALID_IDENTITY_STATE_FILTER'):

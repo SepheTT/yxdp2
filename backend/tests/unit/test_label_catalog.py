@@ -15,7 +15,7 @@ from app.services.material_blocks.run_budget import RunBudget
 
 def document(key='d', name='某药口服溶液', manufacturer='甲厂', specs=None, reason=None, text=None):
     text = text or '【用法用量】每日核对。\n【儿童用药】核对体重。'
-    row = dict(doc_id=key,doc_title='任意文件名',doc_type='drug_label',file_sha256='f',
+    row = dict(doc_id=key,source_file_id='f',doc_title='任意文件名',doc_type='drug_label',file_sha256='f',
         active_parse_run_id='p',active_retrieval_projection_id='r',active_projection_hash='h',
         identity_card_state='confirmed',identity_card_revision=2,source_version_state='current')
     hit=dict(text=text,evidence_text=text,source_ref=dict(char_start=0,char_end=len(text)),
@@ -177,7 +177,7 @@ class Selection(unittest.TestCase):
         self.assertEqual(self.choice(dict(name='某药口服溶液（某品牌）'),[document()])['reason_codes'],['needs_product_confirmation'])
         self.assertEqual(self.choice(dict(name='某药口服溶液',route='静脉滴注'),[document()])['reason_codes'],['no_exact_product_label'])
 
-    def test_hospital_preference_requires_same_site_and_frozen_revision(self):
+    def test_hospital_preference_requires_same_site_and_confirmed_card_content(self):
         a=document(); b=document('b',manufacturer='乙厂')
         pref=dict(products={'p':dict(hospital_id='here',doc_id='b',card_revision=2,card_hash=b[0]['card_hash'],source_snapshot=b[0]['source_snapshot'])})
         row=dict(name='某药口服溶液')
@@ -185,6 +185,10 @@ class Selection(unittest.TestCase):
         for site in ('there',None):
             self.assertIn('needs_product_confirmation',self.choice(row,[a,b],preferences=pref,hospital_id=site)['reason_codes'])
         pref['products']['p']['card_revision']=1
+        self.assertEqual(self.choice(row,[a,b],preferences=pref,hospital_id='here')['selection_reason'],'hospital_preferred_product')
+        pref['products']['p']['source_snapshot']={**b[0]['source_snapshot'],'projection_id':'rebuilt'}
+        self.assertEqual(self.choice(row,[a,b],preferences=pref,hospital_id='here')['selection_reason'],'hospital_preferred_product')
+        pref['products']['p']['card_hash']='changed-card'
         self.assertIn('needs_product_confirmation',self.choice(row,[a,b],preferences=pref,hospital_id='here')['reason_codes'])
         self.assertEqual(self.choice(dict(name='某药口服溶液',manufacturer='甲厂',specification='5mg'),[a,b],preferences=pref,hospital_id='here')['selected']['doc_id'],'d')
 
@@ -256,13 +260,20 @@ class Reader(unittest.TestCase):
             self.assertFalse(any(h['section_name']=='用法用量' for h in result['results']))
             self.assertTrue(set(result['reason_codes']) & {'label_order_unreliable','label_anchor_invalid'})
 
-    def test_card_revision_source_pair_and_replacement_drift_fail_closed(self):
-        for field,value in [('identity_card_revision',3),('active_parse_run_id','new'),('source_version_state','superseded')]:
+    def test_file_change_and_replacement_drift_fail_closed(self):
+        for field,value in [('identity_card_revision',3),('file_sha256','changed'),('source_file_id','another'),('source_version_state','superseded')]:
             d=document();d[1][field]=value
             row=dict(name='某药口服溶液',manufacturer='甲厂',specification='5mg')
-            with reader_fixture([d],row) as reader:
+            with reader_fixture([d],row) as reader, patch('app.services.document_file_identity_service.fetch_one',return_value={'count':0,'safe':False}):
                 result=reader(row)
             self.assertEqual(result['results'],[]);self.assertEqual(result['reason_codes'],['label_source_changed'])
+
+    def test_automatic_revision_does_not_revoke_same_confirmed_card(self):
+        d=document();d[1]['identity_card_revision']=3
+        row=dict(name='某药口服溶液',manufacturer='甲厂',specification='5mg')
+        with reader_fixture([d],row) as reader, patch('app.services.document_file_identity_service.confirmation_revision_matches', return_value=True):
+            result=reader(row)
+        self.assertTrue(result['results'])
 
     def test_no_scope_and_unfrozen_medication_never_fetch(self):
         with patch.object(cards,'load_scope',side_effect=ValueError('label_catalog_scope_unavailable')):

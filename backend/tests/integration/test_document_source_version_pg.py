@@ -77,7 +77,7 @@ class SourceVersionPgTests(unittest.TestCase):
         self.act('stage')
         with self.assertRaisesRegex(IdentityError,'CONFIRMED_CURRENT_SOURCE_REQUIRED'):
             with self.conn.transaction():
-                self.conn.execute("UPDATE kb_documents SET active_projection_hash='changed' WHERE doc_id='new'")
+                self.conn.execute("UPDATE kb_documents SET source_file_id='another-file' WHERE doc_id='new'")
                 mutate_version(self.conn,'new',action='publish',actor='a',expected_revision=1,operation_id='fail',reason='checked',target_doc_id='d',target_revision=1)
         self.conn.rollback()
         self.assertEqual(view(self.conn,'d')['source_version_state'],'current')

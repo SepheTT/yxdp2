@@ -1,0 +1,19 @@
+test_pi_turn_freezes_explicit_reference_scope (backend.tests.unit.test_chat_reference_retrieval.TestPiAndSpecializedIngress.test_pi_turn_freezes_explicit_reference_scope) ... <frozen importlib._bootstrap>:241: DeprecationWarning: builtin type SwigPyPacked has no __module__ attribute
+<frozen importlib._bootstrap>:241: DeprecationWarning: builtin type SwigPyObject has no __module__ attribute
+<frozen importlib._bootstrap>:241: DeprecationWarning: builtin type swigvarlink has no __module__ attribute
+FAIL
+
+======================================================================
+FAIL: test_pi_turn_freezes_explicit_reference_scope (backend.tests.unit.test_chat_reference_retrieval.TestPiAndSpecializedIngress.test_pi_turn_freezes_explicit_reference_scope)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-recgaps/backend/tests/unit/test_chat_reference_retrieval.py", line 231, in test_pi_turn_freezes_explicit_reference_scope
+    self.assertEqual(captured["dispatch_context"]["kb_scope"], {"doc_ids": ["doc-1"]})
+AssertionError: {'doc_ids': ['doc-1'], 'file_ids': ['ref-1']} != {'doc_ids': ['doc-1']}
+- {'doc_ids': ['doc-1'], 'file_ids': ['ref-1']}
++ {'doc_ids': ['doc-1']}
+
+----------------------------------------------------------------------
+Ran 1 test in 0.786s
+
+FAILED (failures=1)

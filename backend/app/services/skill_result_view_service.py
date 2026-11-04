@@ -153,6 +153,10 @@ def author_view(author_result, edits=(), *, editable=False) -> dict:
     conclusion = None
     if shape.conclusion:
         value = view.get('conclusion')
+        if not value and state == 'manual_required':
+            # Historical safe downgrades stored null; project an explicit
+            # undecided state without changing their saved result or evidence.
+            value = PENDING
         # A platform state other than done always wins the display, counts and export; the arranged
         # conclusion stays visible beside it for the reviewer.
         display = value if state == 'done' and value else (STATE_LABEL.get(state) or PENDING)

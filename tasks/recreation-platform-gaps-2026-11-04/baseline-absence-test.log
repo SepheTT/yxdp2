@@ -1,0 +1,38 @@
+test_absence_completeness_is_request_scoped_for_record_and_tool (backend.tests.integration.test_label_catalog_pg.CatalogPg.test_absence_completeness_is_request_scoped_for_record_and_tool) ... 
+  test_absence_completeness_is_request_scoped_for_record_and_tool (backend.tests.integration.test_label_catalog_pg.CatalogPg.test_absence_completeness_is_request_scoped_for_record_and_tool) (product={'generic_name': '缺货药注射液', 'approval_number': 'OTHER'}) ... FAIL
+  test_absence_completeness_is_request_scoped_for_record_and_tool (backend.tests.integration.test_label_catalog_pg.CatalogPg.test_absence_completeness_is_request_scoped_for_record_and_tool) (product={'generic_name': '无关药片', 'approval_number': 'REQUEST'}) ... FAIL
+
+======================================================================
+FAIL: test_absence_completeness_is_request_scoped_for_record_and_tool (backend.tests.integration.test_label_catalog_pg.CatalogPg.test_absence_completeness_is_request_scoped_for_record_and_tool) (product={'generic_name': '缺货药注射液', 'approval_number': 'OTHER'})
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-recgaps/backend/tests/integration/test_label_catalog_pg.py", line 367, in test_absence_completeness_is_request_scoped_for_record_and_tool
+    self.assertEqual(record['reason_codes'],[expected])
+AssertionError: Lists differ: ['label_unconfirmed'] != ['label_catalog_identity_incomplete']
+
+First differing element 0:
+'label_unconfirmed'
+'label_catalog_identity_incomplete'
+
+- ['label_unconfirmed']
++ ['label_catalog_identity_incomplete']
+
+======================================================================
+FAIL: test_absence_completeness_is_request_scoped_for_record_and_tool (backend.tests.integration.test_label_catalog_pg.CatalogPg.test_absence_completeness_is_request_scoped_for_record_and_tool) (product={'generic_name': '无关药片', 'approval_number': 'REQUEST'})
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-recgaps/backend/tests/integration/test_label_catalog_pg.py", line 367, in test_absence_completeness_is_request_scoped_for_record_and_tool
+    self.assertEqual(record['reason_codes'],[expected])
+AssertionError: Lists differ: ['label_unconfirmed'] != ['label_catalog_identity_incomplete']
+
+First differing element 0:
+'label_unconfirmed'
+'label_catalog_identity_incomplete'
+
+- ['label_unconfirmed']
++ ['label_catalog_identity_incomplete']
+
+----------------------------------------------------------------------
+Ran 1 test in 0.445s
+
+FAILED (failures=2)

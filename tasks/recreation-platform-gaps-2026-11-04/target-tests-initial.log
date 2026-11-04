@@ -1,0 +1,129 @@
+test_incomplete_inventory_never_claims_missing_drug (backend.tests.unit.test_label_catalog.DoseGate.test_incomplete_inventory_never_claims_missing_drug) ... ok
+test_missing_or_partial_exact_dose_cannot_be_reported_checked (backend.tests.unit.test_label_catalog.DoseGate.test_missing_or_partial_exact_dose_cannot_be_reported_checked) ... ok
+test_presentation_repair_cannot_bypass_missing_label_gate (backend.tests.unit.test_label_catalog.DoseGate.test_presentation_repair_cannot_bypass_missing_label_gate) ... ok
+test_card_anchor_reads_opaque_title_and_missing_children_never_supplements_iv (backend.tests.unit.test_label_catalog.Reader.test_card_anchor_reads_opaque_title_and_missing_children_never_supplements_iv) ... FAIL
+test_card_revision_source_pair_and_replacement_drift_fail_closed (backend.tests.unit.test_label_catalog.Reader.test_card_revision_source_pair_and_replacement_drift_fail_closed) ... ok
+test_confirmed_section_crosses_pages_with_exact_original_slices (backend.tests.unit.test_label_catalog.Reader.test_confirmed_section_crosses_pages_with_exact_original_slices) ... FAIL
+test_no_scope_and_unfrozen_medication_never_fetch (backend.tests.unit.test_label_catalog.Reader.test_no_scope_and_unfrozen_medication_never_fetch) ... ok
+test_order_invalid_and_hash_corrupt_invalidate_entire_section (backend.tests.unit.test_label_catalog.Reader.test_order_invalid_and_hash_corrupt_invalidate_entire_section) ... FAIL
+test_revoked_acl_and_ambiguous_card_do_not_mint (backend.tests.unit.test_label_catalog.Reader.test_revoked_acl_and_ambiguous_card_do_not_mint) ... ok
+test_actual_notes_are_still_opaque_and_not_product_qualifiers (backend.tests.unit.test_label_catalog.Selection.test_actual_notes_are_still_opaque_and_not_product_qualifiers) ... ok
+test_confirmed_default_excluded_card_is_not_eligible (backend.tests.unit.test_label_catalog.Selection.test_confirmed_default_excluded_card_is_not_eligible) ... ok
+test_general_search_cannot_reintroduce_labels (backend.tests.unit.test_label_catalog.Selection.test_general_search_cannot_reintroduce_labels) ... ok
+test_grouping_preserves_explicit_products (backend.tests.unit.test_label_catalog.Selection.test_grouping_preserves_explicit_products) ... ok
+test_hospital_preference_requires_same_site_and_frozen_revision (backend.tests.unit.test_label_catalog.Selection.test_hospital_preference_requires_same_site_and_frozen_revision) ... ok
+test_internal_ingredient_qualifier_is_not_stripped_by_legacy_helper (backend.tests.unit.test_label_catalog.Selection.test_internal_ingredient_qualifier_is_not_stripped_by_legacy_helper) ... ok
+test_manufacturer_strength_approval_holder_and_ingredients_are_constraints (backend.tests.unit.test_label_catalog.Selection.test_manufacturer_strength_approval_holder_and_ingredients_are_constraints) ... ok
+test_missing_qualifier_cannot_be_filled_by_hospital_preference (backend.tests.unit.test_label_catalog.Selection.test_missing_qualifier_cannot_be_filled_by_hospital_preference) ... ok
+test_multi_manufacturer_and_multi_strength_are_not_averaged (backend.tests.unit.test_label_catalog.Selection.test_multi_manufacturer_and_multi_strength_are_not_averaged) ... ok
+test_negative_states_never_read_and_missing_fields_are_unknown (backend.tests.unit.test_label_catalog.Selection.test_negative_states_never_read_and_missing_fields_are_unknown) ... ok
+test_opaque_notes_and_unknown_route_require_confirmation_or_gap (backend.tests.unit.test_label_catalog.Selection.test_opaque_notes_and_unknown_route_require_confirmation_or_gap) ... ok
+test_procurement_modifier_keeps_salt_combination_and_exact_form (backend.tests.unit.test_label_catalog.Selection.test_procurement_modifier_keeps_salt_combination_and_exact_form) ... ok
+test_product_qualifiers_survive_and_select_only_the_named_variant (backend.tests.unit.test_label_catalog.Selection.test_product_qualifiers_survive_and_select_only_the_named_variant) ... ok
+test_projected_name_not_original_span_is_product_identity (backend.tests.unit.test_label_catalog.Selection.test_projected_name_not_original_span_is_product_identity) ... ok
+test_request_completeness_ignores_only_provably_unrelated_pending_products (backend.tests.unit.test_label_catalog.Selection.test_request_completeness_ignores_only_provably_unrelated_pending_products) ... ok
+test_shared_strength_rules_select_without_changing_printed_identity (backend.tests.unit.test_label_catalog.Selection.test_shared_strength_rules_select_without_changing_printed_identity) ... ok
+test_unique_card_accepts_missing_order_strength_and_manufacturer (backend.tests.unit.test_label_catalog.Selection.test_unique_card_accepts_missing_order_strength_and_manufacturer) ... ok
+test_unknown_form_never_selects_injection_from_bare_name (backend.tests.unit.test_label_catalog.Selection.test_unknown_form_never_selects_injection_from_bare_name) ... ok
+test_unrelated_unconfirmed_documents_do_not_mask_absence (backend.tests.unit.test_label_catalog.Selection.test_unrelated_unconfirmed_documents_do_not_mask_absence) ... ok
+test_batch_precheck_cannot_confirm_and_has_admin_gate (backend.tests.unit.test_document_identity_api.ApiTests.test_batch_precheck_cannot_confirm_and_has_admin_gate) ... ok
+test_file_acl_and_authenticated_actor_are_used (backend.tests.unit.test_document_identity_api.ApiTests.test_file_acl_and_authenticated_actor_are_used) ... ok
+test_identity_and_label_filters_preserve_visibility_and_pagination (backend.tests.unit.test_document_identity_api.ApiTests.test_identity_and_label_filters_preserve_visibility_and_pagination) ... FAIL
+test_only_admin_can_write_and_requires_if_match (backend.tests.unit.test_document_identity_api.ApiTests.test_only_admin_can_write_and_requires_if_match) ... ok
+test_superseded_link_requires_replacement_file_acl (backend.tests.unit.test_document_identity_api.ApiTests.test_superseded_link_requires_replacement_file_acl) ... ok
+test_unbacked_seed_routes_are_admin_only_and_reject_backed_alias (backend.tests.unit.test_document_identity_api.ApiTests.test_unbacked_seed_routes_are_admin_only_and_reject_backed_alias) ... ok
+test_version_endpoint_acl_cas_and_authenticated_actor (backend.tests.unit.test_document_identity_api.ApiTests.test_version_endpoint_acl_cas_and_authenticated_actor) ... ok
+setUpClass (backend.tests.unit.test_patient_record_structure.RealReplayStructureTests) ... skipped 'historical patient recording missing under ~/.yxdp2; set PRP_REAL_EVIDENCE_DIR with the original PDF/OCR/answer pack'
+test_boundary_missing_extra_duplicate_degrade (backend.tests.unit.test_patient_record_structure.StructureTests.test_boundary_missing_extra_duplicate_degrade) ... ok
+test_coverage_rejects_overlap_gap_and_wrong_order (backend.tests.unit.test_patient_record_structure.StructureTests.test_coverage_rejects_overlap_gap_and_wrong_order) ... ok
+test_heading_rules_do_not_classify_narrative_and_page_one_is_not_continuation (backend.tests.unit.test_patient_record_structure.StructureTests.test_heading_rules_do_not_classify_narrative_and_page_one_is_not_continuation) ... ok
+test_local_role_consistency_still_fatal (backend.tests.unit.test_patient_record_structure.StructureTests.test_local_role_consistency_still_fatal) ... ok
+test_missing_route_fails_closed (backend.tests.unit.test_patient_record_structure.StructureTests.test_missing_route_fails_closed) ... ok
+test_nursing_continuation_does_not_swallow_next_form (backend.tests.unit.test_patient_record_structure.StructureTests.test_nursing_continuation_does_not_swallow_next_form) ... ok
+test_old_state_without_degrade_keys_resumes_at_type_stage (backend.tests.unit.test_patient_record_structure.StructureTests.test_old_state_without_degrade_keys_resumes_at_type_stage) ... ok
+test_reject_model_mock_fallback_and_wrong_model (backend.tests.unit.test_patient_record_structure.StructureTests.test_reject_model_mock_fallback_and_wrong_model) ... ok
+test_sparse_windows_overlap_context_and_resume (backend.tests.unit.test_patient_record_structure.StructureTests.test_sparse_windows_overlap_context_and_resume) ... ok
+test_type_double_invalid_degrades_without_losing_other_documents (backend.tests.unit.test_patient_record_structure.StructureTests.test_type_double_invalid_degrades_without_losing_other_documents) ... ok
+test_type_schema_and_single_retry (backend.tests.unit.test_patient_record_structure.StructureTests.test_type_schema_and_single_retry) ... ok
+test_type_spelling_normalized_before_list_check (backend.tests.unit.test_patient_record_structure.StructureTests.test_type_spelling_normalized_before_list_check) ... ok
+test_type_validation_error_from_model_degrades (backend.tests.unit.test_patient_record_structure.StructureTests.test_type_validation_error_from_model_degrades) ... ok
+test_uncertain_is_independent_and_types_cannot_change_boundaries (backend.tests.unit.test_patient_record_structure.StructureTests.test_uncertain_is_independent_and_types_cannot_change_boundaries) ... ok
+test_unknown_between_known_and_same_page_reports (backend.tests.unit.test_patient_record_structure.StructureTests.test_unknown_between_known_and_same_page_reports) ... ok
+test_one_call_matches_any_of_several_names (backend.tests.unit.test_patient_record_slim_tools.RecordsQueryTermsTests.test_one_call_matches_any_of_several_names) ... ok
+test_batch_pdf_cross_page_sources_keep_their_own_page (backend.tests.unit.test_patient_record_slim_tools.SlimLineGroupsTests.test_batch_pdf_cross_page_sources_keep_their_own_page) ... ok
+test_batch_pdf_uses_identical_single_unit_ranges_and_bounded_continuations (backend.tests.unit.test_patient_record_slim_tools.SlimLineGroupsTests.test_batch_pdf_uses_identical_single_unit_ranges_and_bounded_continuations) ... ok
+test_bound_and_slim_group_the_same_units_and_spans (backend.tests.unit.test_patient_record_slim_tools.SlimLineGroupsTests.test_bound_and_slim_group_the_same_units_and_spans) ... ok
+test_character_and_metadata_limits_are_lossless (backend.tests.unit.test_patient_record_slim_tools.SlimLineGroupsTests.test_character_and_metadata_limits_are_lossless) ... ok
+test_continuation_cursor_resumes_after_group_last_unit (backend.tests.unit.test_patient_record_slim_tools.SlimLineGroupsTests.test_continuation_cursor_resumes_after_group_last_unit) ... ok
+test_match_context_keeps_legacy_single_unit_window (backend.tests.unit.test_patient_record_slim_tools.SlimLineGroupsTests.test_match_context_keeps_legacy_single_unit_window) ... ok
+test_missing_coordinates_on_either_line_keep_single_line_receipts (backend.tests.unit.test_patient_record_slim_tools.SlimLineGroupsTests.test_missing_coordinates_on_either_line_keep_single_line_receipts) ... ok
+test_page_table_document_ocr_and_gaps_are_boundaries (backend.tests.unit.test_patient_record_slim_tools.SlimLineGroupsTests.test_page_table_document_ocr_and_gaps_are_boundaries) ... ok
+test_persisted_slim_line_cursor_resumes_at_physical_boundary (backend.tests.unit.test_patient_record_slim_tools.SlimLineGroupsTests.test_persisted_slim_line_cursor_resumes_at_physical_boundary) ... ok
+test_sentence_ends_and_closing_quotes_stop_groups (backend.tests.unit.test_patient_record_slim_tools.SlimLineGroupsTests.test_sentence_ends_and_closing_quotes_stop_groups) ... ok
+test_short_fields_use_full_page_bounds_even_for_unit_or_range_reads (backend.tests.unit.test_patient_record_slim_tools.SlimLineGroupsTests.test_short_fields_use_full_page_bounds_even_for_unit_or_range_reads) ... ok
+test_stored_newline_fragment_still_verifies_only_its_literal_quote_unchanged (backend.tests.unit.test_patient_record_slim_tools.SlimLineGroupsTests.test_stored_newline_fragment_still_verifies_only_its_literal_quote_unchanged) ... ok
+test_unit_and_old_line_source_ref_extend_forward_fragment_ref_rereads (backend.tests.unit.test_patient_record_slim_tools.SlimLineGroupsTests.test_unit_and_old_line_source_ref_extend_forward_fragment_ref_rereads) ... ok
+test_wrapped_sentence_is_one_receipt_and_full_report_verifies (backend.tests.unit.test_patient_record_slim_tools.SlimLineGroupsTests.test_wrapped_sentence_is_one_receipt_and_full_report_verifies) ... ok
+test_author_result (unittest.loader._FailedTest.test_author_result) ... ERROR
+
+======================================================================
+ERROR: test_author_result (unittest.loader._FailedTest.test_author_result)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: test_author_result
+Traceback (most recent call last):
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/loader.py", line 162, in loadTestsFromName
+    module = __import__(module_name)
+             ^^^^^^^^^^^^^^^^^^^^^^^
+ModuleNotFoundError: No module named 'backend.tests.unit.test_author_result'
+
+
+======================================================================
+FAIL: test_card_anchor_reads_opaque_title_and_missing_children_never_supplements_iv (backend.tests.unit.test_label_catalog.Reader.test_card_anchor_reads_opaque_title_and_missing_children_never_supplements_iv)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-recgaps/backend/tests/unit/test_label_catalog.py", line 221, in test_card_anchor_reads_opaque_title_and_missing_children_never_supplements_iv
+    self.assertEqual(result['matched_doc_ids'],['d'])
+AssertionError: Lists differ: [] != ['d']
+
+Second list contains 1 additional elements.
+First extra element 0:
+'d'
+
+- []
++ ['d']
+
+======================================================================
+FAIL: test_confirmed_section_crosses_pages_with_exact_original_slices (backend.tests.unit.test_label_catalog.Reader.test_confirmed_section_crosses_pages_with_exact_original_slices)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-recgaps/backend/tests/unit/test_label_catalog.py", line 241, in test_confirmed_section_crosses_pages_with_exact_original_slices
+    self.assertEqual([h['page_no'] for h in doses],[1,2])
+AssertionError: Lists differ: [] != [1, 2]
+
+Second list contains 2 additional elements.
+First extra element 0:
+1
+
+- []
++ [1, 2]
+
+======================================================================
+FAIL: test_order_invalid_and_hash_corrupt_invalidate_entire_section (backend.tests.unit.test_label_catalog.Reader.test_order_invalid_and_hash_corrupt_invalidate_entire_section)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-recgaps/backend/tests/unit/test_label_catalog.py", line 257, in test_order_invalid_and_hash_corrupt_invalidate_entire_section
+    self.assertTrue(set(result['reason_codes']) & {'label_order_unreliable','label_anchor_invalid'})
+AssertionError: set() is not true
+
+======================================================================
+FAIL: test_identity_and_label_filters_preserve_visibility_and_pagination (backend.tests.unit.test_document_identity_api.ApiTests.test_identity_and_label_filters_preserve_visibility_and_pagination)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-recgaps/backend/tests/unit/test_document_identity_api.py", line 50, in test_identity_and_label_filters_preserve_visibility_and_pagination
+    self.assertIn("kd.identity_card_state<>'confirmed'",query)
+AssertionError: "kd.identity_card_state<>'confirmed'" not found in "\n        SELECT COUNT(1) AS total\n        FROM files f\n        LEFT JOIN kb_documents kd ON kd.source_file_id = f.file_id\n        WHERE f.owner_user_id=%s AND COALESCE(f.source_channel, '') <> 'sentinel' AND COALESCE(f.source_channel, '') <> 'external_facade' AND COALESCE(f.source_channel, '') <> 'patient_record_upload' AND COALESCE(f.source_channel, '') <> 'patient_record_snapshot' AND f.lifecycle_status = 'active' AND kd.doc_id IS NOT NULL AND NOT (kd.identity_card_json IS NOT NULL\n        AND COALESCE((kd.identity_card_json->'source_snapshot'->>'file_sha256') IS NOT NULL\n        AND f.file_sha256 IS NOT NULL AND kd.source_file_id IS NOT NULL\n        AND kd.identity_card_json->'source_snapshot'->>'file_sha256'=f.file_sha256\n        AND (CASE WHEN kd.identity_card_json->'source_snapshot' ? 'source_file_id'\n            THEN kd.identity_card_json->'source_snapshot'->>'source_file_id'=kd.source_file_id\n            ELSE EXISTS (SELECT 1 FROM document_retrieval_projections ip\n                JOIN document_parse_runs ir ON ir.parse_run_id=ip.parse_run_id\n                WHERE ip.source_document_id=kd.doc_id\n                  AND ir.source_file_id=kd.source_file_id\n                  AND ir.source_file_sha256=f.file_sha256\n                  AND ip.parse_run_id=kd.identity_card_json->'source_snapshot'->>'parse_run_id'\n                  AND ip.projection_id=kd.identity_card_json->'source_snapshot'->>'projection_id'\n                  AND ip.projection_hash=kd.identity_card_json->'source_snapshot'->>'projection_hash') END), false)\n        AND (kd.identity_card_state='confirmed' OR\n            (kd.identity_card_state='needs_review' AND EXISTS (SELECT 1 FROM kb_document_identity_events ie\n        WHERE ie.doc_id=kd.doc_id AND ie.after_revision=kd.identity_card_revision\n          AND ie.action IN ('extract','extract_reuse') AND ie.actor='system'\n          AND ie.reason='canonical activation'\n          AND ie.payload_json->'metadata'=kd.identity_card_draft_json\n          AND EXISTS (SELECT 1 FROM kb_document_identity_events ic\n              WHERE ic.doc_id=ie.doc_id AND ic.action='confirm')\n          AND NOT EXISTS (SELECT 1 FROM kb_document_identity_events im\n              WHERE im.doc_id=ie.doc_id AND im.after_revision >\n                (SELECT max(ic.after_revision) FROM kb_document_identity_events ic\n                 WHERE ic.doc_id=ie.doc_id AND ic.action='confirm')\n              AND NOT (im.action='preference' OR (im.action IN ('extract','extract_reuse')\n                  AND im.actor='system' AND im.reason='canonical activation'))))))) AND (kd.doc_type='drug_label' OR kd.identity_card_draft_json->'proposed_changes'->>'doc_type'='drug_label')\n    "
+
+----------------------------------------------------------------------
+Ran 66 tests in 4.021s
+
+FAILED (failures=4, errors=1, skipped=1)

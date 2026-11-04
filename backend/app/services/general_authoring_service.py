@@ -201,6 +201,22 @@ def _resolve_resources(
         searchable = bool(row.get("is_searchable")) and row.get("index_status") == "success"
         if role == "reference" and not searchable:
             raise ResourceBindingError(f'资料“{name}”无法绑定：尚未完成知识库索引。')
+        if role == 'reference':
+            from app.services.document_identity_extractor import load_document
+            from app.services.document_source_version_service import eligibility_reason
+            document = load_document(conn, row['doc_id'])
+            unavailable = eligibility_reason(document)
+            if document.get('doc_type') == 'drug_label':
+                from app.services.material_blocks.label_catalog import qualifies, REASONS
+                unavailable = unavailable or qualifies(document, conn)
+                if not unavailable:
+                    from app.services.document_identity_extractor import live_sections
+                    if not any(section['state'] == 'ready' for section in live_sections(conn, document)):
+                        unavailable = 'label_projection_incomplete'
+            else:
+                from app.services.material_blocks.label_catalog import REASONS
+            if unavailable:
+                raise ResourceBindingError(f'资料“{name}”无法绑定：{REASONS.get(unavailable, "资料当前不可用，请在资料库核对版本状态")}。')
         if role == "data_source" and suffix not in {".csv", ".tsv", ".xlsx"}:
             raise ValueError("resource_not_ready")
         resolved.append({
