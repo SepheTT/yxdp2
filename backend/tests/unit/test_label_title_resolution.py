@@ -22,6 +22,163 @@ LIBRARY = {
 DOCS = [{'source_document_id': k, 'document_title': v} for k, v in LIBRARY.items()]
 
 
+class LabelTargetLockTests(unittest.TestCase):
+    QUESTION = '请写出依折麦布片（湖南方盛制药）的执行标准、批准文号和有效期。'
+    DOC = {'source_document_id': '285fb7ec', 'document_title': '依折麦布片-湖南方盛制药股份有限公司-10mg.pdf'}
+    TYPO = {'source_document_id': 'c6bad0d3', 'document_title': '依拆麦布片-湖南方盛制药股份有限公司-10mg.pdf'}
+
+    @classmethod
+    def large_scope(cls):
+        # Target is last: exercise the whole authorized scope, beyond 1000.
+        return [dict(source_document_id=f'other-{i}', document_title=(
+            f'样品{i}片-测试制药有限公司-10mg.pdf' if i % 2 else f'资料{i}临床指南.pdf'))
+            for i in range(1180)] + [dict(cls.DOC)]
+
+    def test_original_question_and_unique_name_variants(self):
+        for question in [self.QUESTION, '请写出依折麦布（湖南方盛制药）的有效期。',
+                         '请写出依折麦布的有效期。', '湖南方盛制药的依折麦布片的有效期？',
+                         '请写出湖南方盛制药依折麦布片的有效期。',
+                         '告诉我依折麦布片的有效期。', '帮我查一下依折麦布片的有效期。',
+                         '给出依折麦布片的有效期。', '查一下依折麦布片的有效期。',
+                         '写一下依折麦布片的有效期。', '帮我看看依折麦布片的有效期。',
+                         '依折麦布片的有效期。', '我想知道湖南方盛制药的依折麦布片的有效期。',
+                         '湖南方盛的依折麦布的有效期？', '请写出《依折麦布（湖南方盛制药）》的有效期。']:
+            with self.subTest(question=question):
+                result = freeze_delivery_requirement(question, [self.DOC, self.TYPO])
+                self.assertEqual(['285fb7ec'], result['target_document_ids'])
+                self.assertFalse(result['needs_clarification'])
+
+    def test_large_scope_and_history_do_not_hide_current_name(self):
+        result = freeze_delivery_requirement(self.QUESTION, self.large_scope(), [
+            {'role': 'user', 'content': '依折麦布片说明书中【禁忌】列出了哪些禁用情形？'},
+            {'role': 'assistant', 'content': '上一轮回答'},
+        ])
+        self.assertEqual(['285fb7ec'], result['target_document_ids'])
+        self.assertFalse(result['needs_clarification'])
+        self.assertEqual('explanation', result['mode'])
+
+    def test_maker_before_product_filters_other_makers(self):
+        other = {'source_document_id': 'other-maker', 'document_title': '依折麦布片-其他制药有限公司-10mg.pdf'}
+        for question in ['湖南方盛制药的依折麦布片的有效期？', '湖南方盛制药依折麦布的有效期？',
+                         '我想知道湖南方盛制药的依折麦布片的有效期？',
+                         '帮我看看湖南方盛的依折麦布的有效期？']:
+            with self.subTest(question=question):
+                result = freeze_delivery_requirement(question, [other, self.DOC])
+                self.assertEqual(['285fb7ec'], result['target_document_ids'])
+                self.assertFalse(result['needs_clarification'])
+
+    def test_omitted_form_does_not_choose_between_makers_or_forms(self):
+        for title, question in [
+            ('依折麦布片-其他制药有限公司-10mg.pdf', '依折麦布的有效期？'),
+            ('依折麦布胶囊-湖南方盛制药股份有限公司-10mg.pdf', '依折麦布（湖南方盛制药）的有效期？'),
+        ]:
+            with self.subTest(title=title):
+                result = freeze_delivery_requirement(question, [self.DOC, dict(source_document_id='other', document_title=title)])
+                self.assertEqual([], result['target_document_ids'])
+                self.assertTrue(result['needs_clarification'])
+                self.assertEqual({'285fb7ec', 'other'}, {c['document_id'] for c in result['title_candidates']})
+
+    def test_exact_product_without_maker_keeps_existing_multi_source_scope(self):
+        other = dict(source_document_id='other', document_title='依折麦布片-其他制药有限公司-10mg.pdf')
+        result = freeze_delivery_requirement('依折麦布片的有效期？', [self.DOC, other])
+        self.assertEqual(['285fb7ec', 'other'], result['target_document_ids'])
+        self.assertFalse(result['needs_clarification'])
+
+    def test_conflicting_makers_do_not_fall_back_to_available_label(self):
+        for question in ['依折麦布片（其他制药）的有效期？', '其他制药的依折麦布片有效期？',
+                         '其他制药的依折麦布的有效期？',
+                         '我想知道其他制药有限公司的依折麦布片的有效期？',
+                         '湖南方盛制药的依折麦布片（其他制药）的有效期？']:
+            with self.subTest(question=question):
+                result = freeze_delivery_requirement(question, [self.DOC])
+                self.assertEqual([], result['target_document_ids'])
+                self.assertTrue(result['needs_clarification'])
+
+    def test_typo_and_longer_drug_names_are_not_fuzzy_matches(self):
+        for question, docs in [(self.QUESTION, [self.TYPO]),
+                               ('请写出依折麦布胶囊的有效期。', [self.DOC])]:
+            with self.subTest(question=question):
+                result = freeze_delivery_requirement(question, docs)
+                self.assertEqual([], result['target_document_ids'])
+                self.assertFalse(result['needs_clarification'])
+
+
+class ProductBoundaryVocabularyTests(unittest.TestCase):
+    NACL = dict(source_document_id='nacl', document_title='氯化钠注射液-某药业-10ml.pdf')
+    GLUCOSE_NACL = dict(source_document_id='glucose-nacl', document_title='葡萄糖氯化钠注射液-某药业-10ml.pdf')
+
+    def assert_targets(self, question, docs, expected, **kwargs):
+        result = freeze_delivery_requirement(question, docs, **kwargs)
+        self.assertEqual(expected, result['target_document_ids'])
+        self.assertFalse(result['needs_clarification'])
+
+    def test_maximal_product_wins_and_separate_plain_mention_survives(self):
+        docs = [self.NACL, self.GLUCOSE_NACL]
+        self.assert_targets('告诉我葡萄糖氯化钠注射液的规格？', docs, ['glucose-nacl'])
+        self.assert_targets('氯化钠注射液的规格？', docs, ['nacl'])
+        self.assert_targets('葡萄糖氯化钠注射液和氯化钠注射液的规格？', docs, ['nacl', 'glucose-nacl'])
+
+    def test_unknown_chemical_component_is_not_plain_saline(self):
+        for question in ['葡萄糖氯化钠注射液的规格？', '请介绍葡萄糖氯化钠注射液（某药业）的用法？',
+                         '告诉我麦芽糖氯化钠注射液的规格？']:
+            with self.subTest(question=question):
+                self.assert_targets(question, [self.NACL], [])
+        self.assert_targets('告诉我氯化钠注射液的规格？', [self.NACL], ['nacl'])
+        # This bounded heuristic cannot distinguish an unpunctuated condition
+        # from a chemical component. Fix the conservative false rejection too.
+        self.assert_targets('低血糖依折麦布片能用吗？', [LabelTargetLockTests.DOC], [])
+
+    def test_components_are_learned_across_products_and_dosage_forms(self):
+        # P's stem ends in Q's stem, while neither complete product suffix does.
+        docs = [dict(source_document_id='base', document_title='某乙胶囊-厂家制药.pdf'),
+                dict(source_document_id='compound', document_title='复方某乙片-厂家制药.pdf'),
+                LabelTargetLockTests.DOC]
+        for name in ['依折麦布片', '依折麦布（湖南方盛制药）']:
+            with self.subTest(name=name):
+                self.assert_targets(f'请写出复方{name}的有效期。', docs, [])
+                self.assert_targets(f'请写出{name}的有效期。', docs, ['285fb7ec'])
+        self.assert_targets('复方某乙片的有效期？', docs, ['compound'])
+
+    def test_full_product_suffix_teaches_a_component(self):
+        docs = [dict(source_document_id='plain', document_title='某乙片-厂家制药.pdf'),
+                dict(source_document_id='long', document_title='甲乙某乙片-厂家制药.pdf'),
+                LabelTargetLockTests.DOC]
+        self.assert_targets('甲乙依折麦布片的有效期？', docs, [])
+
+    def test_salt_and_ester_components_come_from_title_morphology(self):
+        from app.services.agent_composable_delivery_service import _product_prefixes
+        products = {'盐酸氨溴索片', '马来酸氯苯那敏片', '醋酸酯某乙片', '氯化钠注射液'}
+        prefixes = _product_prefixes(products)
+        self.assertTrue({'盐酸', '马来酸', '醋酸酯'} <= set(prefixes))
+        self.assertNotIn('硫酸', prefixes)
+        docs = [self.NACL] + [dict(source_document_id=p, document_title=p + '-厂家制药.pdf') for p in products]
+        for prefix in ['盐酸', '马来酸', '醋酸酯']:
+            with self.subTest(prefix=prefix):
+                self.assert_targets(prefix + '氯化钠注射液的规格？', docs, [])
+
+    def test_unselected_or_unreadable_titles_cannot_teach_components(self):
+        doc = LabelTargetLockTests.DOC
+        witness = dict(source_document_id='long', document_title='甲乙依折麦布片-厂家制药.pdf')
+        question = '甲乙依折麦布片的有效期？'
+        self.assert_targets(question, [doc], ['285fb7ec'], title_aliases={witness['document_title']: ['unreadable']})
+        self.assert_targets(question, [doc, witness], ['285fb7ec'], selected_document_ids=['285fb7ec'])
+
+    def test_unlearned_nonchemical_prefix_risk_is_explicit(self):
+        # No lexical evidence distinguishes these from arbitrary request prose.
+        # Do not bring back the verb whitelist to make them pass by accident.
+        for question, doc, expected in [
+            ('请问浓氯化钠注射液的规格？', self.NACL, ['nacl']),
+            ('请写出复方依折麦布片的有效期。', LabelTargetLockTests.DOC, ['285fb7ec']),
+            ('请写出复方依折麦布（湖南方盛制药）的有效期。', LabelTargetLockTests.DOC, ['285fb7ec']),
+        ]:
+            with self.subTest(question=question):
+                self.assert_targets(question, [doc], expected)
+        # The same prefix is rejected once another scoped pair teaches it.
+        docs = [self.NACL, dict(source_document_id='plain', document_title='某某乙片-厂家制药.pdf'),
+                dict(source_document_id='concentrated', document_title='浓某某乙片-厂家制药.pdf')]
+        self.assert_targets('请问浓氯化钠注射液的规格？', docs, [])
+
+
 def resolve(question, selected=None):
     return freeze_delivery_requirement(question, DOCS, selected_document_ids=selected)
 
@@ -208,13 +365,11 @@ class StrictMatchingTests(unittest.TestCase):
         for question in ['请依据《氯化钠注射液（某药业）》回答', '氯化钠注射液（某药业）的规格？']:
             with self.subTest(question=question):
                 self.assertEqual(['nacl'], freeze_delivery_requirement(question, self.DOCS)['target_document_ids'])
-        # Only plain saline is available: a question about another drug whose
-        # name ends with it must not be narrowed to it.
-        for question in ['请问浓氯化钠注射液的规格？', '请介绍葡萄糖氯化钠注射液（某药业）的用法用量？']:
-            with self.subTest(question=question):
-                result = freeze_delivery_requirement(question, [self.DOCS[0]])
-                self.assertEqual([], result['target_document_ids'])
-                self.assertFalse(result['needs_clarification'])
+        # Unknown chemical components still reject; unlearned nonchemical
+        # components are covered explicitly in ProductBoundaryVocabularyTests.
+        result = freeze_delivery_requirement('请介绍葡萄糖氯化钠注射液（某药业）的用法用量？', [self.DOCS[0]])
+        self.assertEqual([], result['target_document_ids'])
+        self.assertFalse(result['needs_clarification'])
 
     def test_every_qualifier_must_match_the_same_label(self):
         self.assertEqual(['peg'], freeze_delivery_requirement('请依据《聚乙二醇4000散（长松，重庆华森）》回答', self.DOCS)['target_document_ids'])

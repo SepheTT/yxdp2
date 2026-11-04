@@ -166,7 +166,14 @@ def _product(title: str, labels: frozenset[str] = frozenset()) -> str:
     return head if len(head) >= 3 and (_DOSAGE_FORM.search(head) or title in labels) else ""
 
 
-_MAKER_WORD = re.compile(r"(?i)制药|药业|药厂|集团|公司|医药|生物|股份|pharma|gmbh|ltd|inc")
+def _without_form(product: str, *, min_length: int = 3) -> str:
+    """An exact product stem, never a fuzzy name or a synonym."""
+    stem = re.sub(_FORMS + r"(?:\([^()]*\))?$", "", product)
+    return stem if len(stem) >= min_length and stem != product else ""
+
+
+_MAKER_WORD = re.compile(r"制药|药业|药厂|集团|公司|医药|生物|股份|pharma|gmbh|ltd|inc", re.I)
+_MAKER_SUFFIX = re.compile(r"(?:有限|责任|" + _MAKER_WORD.pattern + r")+", re.I)
 
 
 def _unknown_qualifier(name: str, by_title: dict[str, list[str]]) -> bool:
@@ -209,9 +216,13 @@ def _product_documents(name: str, by_title: dict[str, list[str]], *, brand_prefi
     if whole:
         return ids(whole), []
     base, quals = _qualifiers(name)
-    if len(base) < 3 or not (_DOSAGE_FORM.search(base) or base in products.values()):
+    if len(base) < 3:
         return [], []
     candidates = [title for title, product in products.items() if product == base]
+    if not candidates:
+        candidates = [title for title, product in products.items() if _without_form(product) == base]
+    if not candidates and not _DOSAGE_FORM.search(base):
+        return [], []
     if brand_prefix and quals:
         for title, product in products.items():
             segment = _segment(title)
@@ -278,22 +289,62 @@ def label_title_aliases(conn: Any, documents: list[dict[str, Any]]) -> tuple[dic
     return aliases, {doc_id for doc_id, found in names.items() if found.get("generic")}
 
 
-# A product mention must start a word. Substring matching cannot see drug-name
-# boundaries ("葡萄糖氯化钠注射液" ends with "氯化钠注射液"), so only a known word
-# boundary qualifies; anything else keeps the ordinary whole-scope search.
-_MENTION_LEAD_WORDS = ("介绍", "说明", "简述", "概述", "列出", "列举", "查询", "请问", "关于", "有关", "根据", "依据",
-                       "按照", "服用", "使用", "应用", "给予", "选用", "换用", "加用", "停用", "合用", "联用", "患者",
-                       "孩子", "儿童", "老人", "哪些", "什么", "如何", "能否", "可否", "是否", "需要", "需")
-_MENTION_LEAD_CHARS = set("的和与及或是在对将把给了按据请问吃查用服该这此、，。：；？！“”\"'《（( ")
+# Chemical morphemes describe name structure, never request verbs or a list of
+# salt names. Concrete prefixes (e.g. 盐酸/马来酸) come only from scoped titles.
+_CHEMICAL_END = r"(?:酸酯|酸|酯|盐|糖)"
 
 
-def _mention_starts_word(text: str, start: int) -> bool:
-    if not start:
+def _product_prefixes(products: set[str]) -> tuple[str, ...]:
+    """Learn left components from the current authorized product vocabulary.
+
+    Compare full names and form-less stems so different dosage forms also teach
+    a component. Suffix-set lookups avoid a quadratic all-title comparison.
+    """
+    names = products | {stem for p in products if (stem := _without_form(p, min_length=1))}
+    prefixes = {name[:i] for name in names for i in range(1, len(name)) if name[i:] in names}
+    for product in products:
+        # An acid/salt/ester/sugar at a title's start is a possible component of
+        # another product, even when its unsalted base has no title of its own.
+        match = re.match(r"[\u4e00-\u9fff]{1,5}?" + _CHEMICAL_END + r"(?=[\u4e00-\u9fff])", product)
+        if match:
+            prefixes.add(match.group(0))
+    return tuple(sorted(prefixes))
+
+
+def _mention_starts_word(text: str, start: int, prefixes: tuple[str, ...]) -> bool:
+    """Accept by default; reject only evidence of a longer product name.
+
+    Unknown names remain ambiguous in unsegmented Chinese. A contiguous 2–6
+    character chemical component is a bounded fallback (葡萄糖 + 氯化钠…);
+    arbitrary prose before a product is not a reason to reject it.
+    """
+    lead = text[:start]
+    if prefixes and lead.endswith(prefixes):
+        return False
+    if not start or not re.match(r"[\u4e00-\u9fff]", text[start:]):
         return True
-    before = text[start - 1]
-    if not ("\u4e00" <= before <= "\u9fff") or before in _MENTION_LEAD_CHARS:
-        return True
-    return text[:start].endswith(_MENTION_LEAD_WORDS)
+    return re.search(r"[\u4e00-\u9fff]{1,5}" + _CHEMICAL_END + r"$", lead[-6:]) is None
+
+
+def _leading_maker(text: str, start: int, by_title: dict[str, list[str]]) -> str:
+    """A maker immediately before the product, with an optional 的/生产的.
+
+    Known abbreviations must occur after a product segment in a title. Unknown
+    explicit maker words still constrain the request instead of being ignored.
+    """
+    lead = re.split(r"[，,。；;！？?!：:\n()]+", text[:start])[-1]
+    lead = re.sub(r"(?:生产|出品)?的?$", "", lead)
+    candidates = [lead[i:] for i in range(max(0, len(lead) - 1))]
+    makers = [part for title in by_title for part in re.split(r"[-—–_]", title[len(_segment(title)):])
+              if _MAKER_WORD.search(part)]
+    # A bare corporate suffix (制药/公司/…) cannot identify a maker. Prefer
+    # the longest title-backed suffix; no request-word boundary is needed.
+    known = [q for q in candidates if len(_MAKER_SUFFIX.sub("", q)) >= 2 and any(q in maker for maker in makers)]
+    if known:
+        return max(known, key=len)
+    # With an unknown explicit maker, keep the entire unmatched lead as a
+    # conflict. Truncating it to a common suffix could select another maker.
+    return lead if any(m.end() == len(lead) for m in _MAKER_WORD.finditer(lead)) else ""
 
 
 def _mentioned_products(text: str, by_title: dict[str, list[str]],
@@ -301,25 +352,39 @@ def _mentioned_products(text: str, by_title: dict[str, list[str]],
     """Label documents whose product an unquoted question names, e.g. "阿莫西林胶囊（石药集团）的贮藏".
 
     Returns (ids, misses). Only confident references narrow the scope: the full
-    product name, or a brand-stripped name confirmed by its qualifiers. A named
-    maker/brand that matches no label of an available product is a miss: the
+    product name, a unique form-less name, or a brand-stripped name confirmed
+    by its qualifiers. A named maker/brand that matches no label is a miss: the
     caller asks instead of answering from another maker's label.
     """
     if re.search(r"指南|共识|指导原则|规范|教材|文献", text):
         return [], []
+    products = {title: _product(title, labels) for title in by_title}
+    prefixes = _product_prefixes(set(products.values()) - {""})
     found = []
-    for title, product in ((t, _product(t, labels)) for t in by_title):
+    for title, product in products.items():
         # Brand-stripped names, or an upload title that dropped the dosage form;
         # both need a confirming qualifier (marked by the last flag).
         names = [(product[skip:], bool(skip)) for skip in range(0, min(4, len(product) - 3) + 1)] if product else \
             [(m.group(0), True) for m in re.finditer(re.escape(_segment(title)) + _FORMS + r"(?=\()", text)] \
             if len(_segment(title)) >= 3 else []
+        stem = _without_form(product)
+        if stem:
+            names.append((stem, False))
         for name, needs_qualifier in names:
             for match in re.finditer(re.escape(name), text):
-                if not _mention_starts_word(text, match.start()):
+                # Omission ends at a name boundary, never inside another drug
+                # or an explicitly different dosage form (e.g. 片 -> 胶囊).
+                if name == stem and not re.match(r"$|[^\w]|的|说明书", text[match.end():]):
                     continue
+                if not _mention_starts_word(text, match.start(), prefixes):
+                    continue
+                maker = _leading_maker(text, match.start(), by_title)
                 tail = re.match(r"\((?:[^()]|\([^()]*\))+\)", text[match.end():])
-                found.append((match.start(), match.end(), name + (tail.group(0) if tail else ""), needs_qualifier))
+                reference = name + (tail.group(0) if tail else "")
+                if maker:
+                    quals = [maker] + (_qualifiers("x" + tail.group(0))[1] if tail else [])
+                    reference = name + "(" + ",".join(quals) + ")"
+                found.append((match.start(), match.end(), reference, needs_qualifier))
     maximal = [item for item in found
                if not any(a <= item[0] and item[1] <= b and (a, b) != item[:2] for a, b, _, _ in found)]
     ids: list[str] = []
@@ -333,7 +398,6 @@ def _mentioned_products(text: str, by_title: dict[str, list[str]],
         if branded and not qualified:
             continue
         resolved, near = _product_documents(name, by_title, brand_prefix=qualified, labels=labels)
-        ids.extend(resolved)
         if not resolved and near and _unknown_qualifier(name, by_title):
             # A word no title carries ("简化版", a brand) neither picks nor
             # excludes a label: read the mention as its product name, narrowed
@@ -341,11 +405,18 @@ def _mentioned_products(text: str, by_title: dict[str, list[str]],
             base, quals = _qualifiers(name)
             known = [q for q in quals if _MAKER_WORD.search(q) or re.search(r"\d", q) or any(q in t for t in by_title)]
             plain = set(_product_documents(base, by_title, brand_prefix=False, labels=labels)[0])
-            ids.extend(doc_id for title, doc_ids in by_title.items() for doc_id in doc_ids
-                       if doc_id in plain and all(q in title for q in known))
+            resolved = list(dict.fromkeys(doc_id for title, doc_ids in by_title.items() for doc_id in doc_ids
+                                         if doc_id in plain and all(q in title for q in known)))
         elif not resolved and near:
             # A named maker that matches no label is asked about.
             misses.append((name, near))
+        base = _qualifiers(name)[0]
+        if len(resolved) > 1 and not any(_product(t, labels) == base for t in by_title):
+            # Missing dosage form cannot choose between makers/forms. Exact
+            # unqualified products retain the existing all-labels scope.
+            misses.append((name, resolved))
+        else:
+            ids.extend(resolved)
     return list(dict.fromkeys(ids)), misses
 
 
