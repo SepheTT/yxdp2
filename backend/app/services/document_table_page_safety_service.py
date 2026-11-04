@@ -478,9 +478,11 @@ def read_degraded_safe_text(
             "content": "",
         }
     content = "\n\n".join(str(row.get("chunk_text") or "") for row in chunks).strip()
+    original_chars = len(content)
     if max_chars is not None:
         content = content[: max(0, int(max_chars))]
-    return {**safety, "content": content}
+    return {**safety, "content": content, 'original_chars': original_chars,
+        'delivered_chars': len(content), 'truncated': len(content) < original_chars}
 
 
 def active_projection_excluded_pages(

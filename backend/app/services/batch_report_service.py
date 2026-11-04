@@ -76,7 +76,15 @@ def get_report(conn, run_id, *, user_id, role):
     # A deployment missed the terminal hook. Do not enqueue from GET; let the user regenerate.
     if not report and _terminal(row):
         report = dict(status='failed', reason='尚未生成汇总报告', failure_code='not_requested')
-    return _view(row, report, schema, user_id=user_id, role=role)
+    view = _view(row, report, schema, user_id=user_id, role=role)
+    if report and report.get('started_at'):
+        event = fetch_one(conn, """SELECT payload_json FROM general_run_events WHERE run_id=%s
+            AND event_type='batch_report_limits' AND payload_json::jsonb->>'report_started_at'=%s
+            AND (payload_json::jsonb->>'snapshot_hash') IS NOT DISTINCT FROM %s ORDER BY seq DESC LIMIT 1""",
+            (run_id, str(report['started_at']), report.get('snapshot_hash')))
+        if event:
+            view['runtime_limits'] = loads_json(event['payload_json'], {}).get('runtime_limits')
+    return view
 
 
 async def enqueue_report(run_id):
@@ -135,7 +143,7 @@ def ensure_batch_report(run_id):
         log.exception('batch report trigger skipped/failed: %s', run_id)
 
 
-def generate_document(run_id, data, requirement):
+def generate_document(run_id, data, requirement, *, limit_hits=None):
     """Only run_python is exposed. All process/container operations belong to the shared adapter."""
     from app.core.config import get_settings
     from app.services.sandbox_backend_adapter import create_sandbox_session
@@ -143,6 +151,7 @@ def generate_document(run_id, data, requirement):
     settings = get_settings()
     settings.storage_root.mkdir(parents=True, exist_ok=True)
     deadline = time.monotonic() + 900
+    limit_hits = [] if limit_hits is None else limit_hits
     messages = [dict(role='system', content=(PROMPTS / 'batch_report_system.md').read_text()), dict(role='user', content=requirement)]
     model_name, reminded, ran, repeats, temperature = None, False, {}, 0, None
     with TemporaryDirectory(prefix='batch-report-', dir=settings.storage_root) as tmp:
@@ -154,10 +163,14 @@ def generate_document(run_id, data, requirement):
                                     timeout=180, sandbox_session_id=f'batch-report:{run_id}') as session:
             for _ in range(30):
                 if time.monotonic() >= deadline:
+                    _report_hit(limit_hits, run_id, 'time_cap', 'seconds', 900, 'seconds')
                     raise TimeoutError('report_deadline')
                 response = _call_llm_with_tools(messages, TOOLS, task_name='generate_report', max_tokens=8192, temperature=temperature,
                     deadline=deadline, source_context={'run_id': run_id, 'purpose': 'batch_report'})
                 model_name = response.get('model_name') or model_name
+                if response.get('finish_reason') == 'length':
+                    _report_hit(limit_hits, run_id, 'output_cap', 'max_tokens', 8192, 'tokens')
+                    raise ValueError('report_output_truncated')
                 calls = response.get('tool_calls') or []
                 codes = [_code(c) for c in calls]
                 seen = [ran[c] for c in codes if c in ran]
@@ -166,6 +179,7 @@ def generate_document(run_id, data, requirement):
                     # tool results. Drop the repeat, remind as the user, and sample more freely from then on.
                     repeats += 1
                     if repeats >= 3:
+                        _report_hit(limit_hits, run_id, 'retry_cap', 'repeated_code', 3, 'attempts')
                         raise TimeoutError('report_repeating: 模型反复提交相同代码')
                     messages.append(dict(role='user', content=f'你准备运行的代码和之前第 {seen[0]} 段完全相同，结果已经在上面，'
                                          '重复运行不会有新信息。请换一步：数据已看清就直接生成 /output/report.docx；'
@@ -195,6 +209,7 @@ def generate_document(run_id, data, requirement):
                     return path.read_bytes(), model_name
                 for call in calls:
                     if time.monotonic() >= deadline:
+                        _report_hit(limit_hits, run_id, 'time_cap', 'seconds', 900, 'seconds')
                         raise TimeoutError('report_deadline')
                     try:
                         function = call.get('function') or {}
@@ -208,12 +223,39 @@ def generate_document(run_id, data, requirement):
                             raise ValueError(error or 'report_code_write_failed')
                         command = 'python3 ' + shlex.quote(script)
                         rc, stdout, stderr = session.execute_command(command, timeout=max(1, min(180, int(deadline - time.monotonic()))))
-                        output = json.dumps(dict(exit_code=rc, stdout=stdout[:16000], stderr=stderr[:4000]), ensure_ascii=False)
+                        from app.services.sandbox_backend_adapter import command_output_payload
+                        delivery = command_output_payload(session, stdout, stderr, step=len(messages))
+                        for entry in delivery.pop('limit_hits'):
+                            entry.update(phase='organize', owner=dict(run_id=run_id, tool_step=len(messages)))
+                            limit_hits.append(entry)
+                        output = json.dumps(dict(exit_code=rc, **delivery), ensure_ascii=False)
                     except (ValueError, TypeError) as exc:
                         output = json.dumps(dict(error=str(exc)[:200]))
                     messages.append(dict(role='tool', tool_call_id=call['id'], content=output))
     # Keep the last tool result in the log so a round-limit failure can be diagnosed.
-    raise TimeoutError('report_round_limit: ' + str(messages[-1].get('content') or '')[:500])
+    _report_hit(limit_hits, run_id, 'max_rounds', 'rounds', 30, 'calls')
+    raise TimeoutError('report_round_limit')
+
+
+def _report_hit(entries, run_id, code, key, maximum, unit):
+    from app.services.runtime_limit_visibility import safe_hit as hit
+    entries.append(hit(code, limit_key='batch_report.'+key, phase='organize',
+        effective_value=None if code == 'output_cap' else maximum,
+        unit=unit, source='unknown' if code == 'output_cap' else 'platform_default',
+        constraints=[dict(key=key,value=maximum,source='platform_default')],
+        owner=dict(run_id=run_id), effect='incomplete',
+        unfinished=[dict(kind='unorganized', known=False, unknown_reason='batch_report_not_completed')]))
+
+
+def _report_limit_event(conn, run_id, claimed, digest, entries):
+    if not entries:
+        return
+    from app.services.runtime_limit_visibility import safe_build_visibility as build_visibility
+    from app.services.general_run_event_service import append_general_run_event
+    visibility = build_visibility(trace=dict(limit_hits=entries), run_id=run_id)
+    append_general_run_event(conn, run_id, event_type='batch_report_limits', status='done',
+        label='汇总报告整理范围', payload=dict(report_started_at=str(claimed['started_at']),
+            snapshot_hash=digest, runtime_limits=visibility))
 
 
 def run_report(run_id):
@@ -223,6 +265,7 @@ def run_report(run_id):
         conn.commit()
         if not claimed:
             return
+    limit_hits, digest = [], None
     try:
         # Reading the batch is plain database work; one dropped connection (seen locally as
         # "No buffer space available") should not fail the report, so read once more on a new one.
@@ -251,32 +294,45 @@ def run_report(run_id):
                     book = load_workbook(BytesIO(data), read_only=True)
                     snapshot = [[list(r) for r in sheet.values] for sheet in book]; book.close()
                     digest = hashlib.sha256(json.dumps(snapshot, ensure_ascii=False, separators=(',', ':')).encode()).hexdigest()
-                    execute(conn, 'UPDATE batch_reports SET row_count=%s,snapshot_hash=%s WHERE parent_run_id=%s', (len(rows), digest, run_id))
+                    owned = fetch_one(conn, """UPDATE batch_reports SET row_count=%s,snapshot_hash=%s
+                        WHERE parent_run_id=%s AND status='running' AND started_at=%s RETURNING parent_run_id""",
+                        (len(rows), digest, run_id, claimed['started_at']))
                     conn.commit()
+                    if not owned:
+                        return
                 break
             except psycopg.OperationalError:
                 if attempt:
                     raise
                 log.warning('batch report read retried after a database connection error: %s', run_id)
                 time.sleep(5)
-        document, model_name = (generate_decision_document(run_id, projection, report_requirement(schema)) if projection is not None
-            else generate_document(run_id, data, report_requirement(schema)))
+        document, model_name = (generate_decision_document(run_id, projection, report_requirement(schema), limit_hits=limit_hits) if projection is not None
+            else generate_document(run_id, data, report_requirement(schema), limit_hits=limit_hits))
         with get_conn() as conn:
             from app.services.batch_export_presentation import register_export
             from app.core.config import get_settings
             docx = register_export(conn, run_id, document, user_id=owner.user_id, role=owner.role, filename='汇总报告.docx', mime_type=DOCX_MIME)
             xlsx = register_export(conn, run_id, data, user_id=owner.user_id, role=owner.role)
             artifact_root = get_settings().storage_root / 'artifacts' / run_id
-            execute(conn, """UPDATE batch_reports SET status='done',docx_path=%s,xlsx_path=%s,model_name=%s,duration_ms=%s,ended_at=%s
-                WHERE parent_run_id=%s AND status='running'""", (docx.relative_to(artifact_root).as_posix(), xlsx.relative_to(artifact_root).as_posix(),
-                model_name, int((time.monotonic()-started)*1000), utc_now_iso(), run_id))
+            won = fetch_one(conn, """UPDATE batch_reports SET status='done',docx_path=%s,xlsx_path=%s,model_name=%s,duration_ms=%s,ended_at=%s
+                WHERE parent_run_id=%s AND status='running' AND started_at=%s RETURNING parent_run_id""", (docx.relative_to(artifact_root).as_posix(), xlsx.relative_to(artifact_root).as_posix(),
+                model_name, int((time.monotonic()-started)*1000), utc_now_iso(), run_id, claimed['started_at']))
+            if won:
+                _report_limit_event(conn, run_id, claimed, digest, limit_hits)
             conn.commit()
-    except Exception:
+    except Exception as exc:
         log.exception('batch report generation failed: %s', run_id)
         with get_conn() as conn:
-            execute(conn, """UPDATE batch_reports SET status='failed',failure_code='generation_failed',reason='汇总报告生成失败，请重新生成',
-                duration_ms=%s,ended_at=%s WHERE parent_run_id=%s AND status='running'""",
-                (int((time.monotonic()-started)*1000), utc_now_iso(), run_id))
+            code = str(exc).split(':', 1)[0]
+            code = code if code in ('report_deadline', 'report_round_limit', 'report_output_truncated') else 'generation_failed'
+            if getattr(exc, 'finish_reason', None) == 'length':
+                code = 'report_output_truncated'
+                _report_hit(limit_hits, run_id, 'output_cap', 'max_tokens', 4096 if locals().get('projection') is not None else 8192, 'tokens')
+            won = fetch_one(conn, """UPDATE batch_reports SET status='failed',failure_code=%s,reason='汇总报告生成失败，请重新生成',
+                duration_ms=%s,ended_at=%s WHERE parent_run_id=%s AND status='running' AND started_at=%s RETURNING parent_run_id""",
+                (code, int((time.monotonic()-started)*1000), utc_now_iso(), run_id, claimed['started_at']))
+            if won:
+                _report_limit_event(conn, run_id, claimed, digest, limit_hits)
             conn.commit()
 
 
@@ -316,11 +372,14 @@ def assemble_decision_document(projection, explanation):
     return stream.getvalue()
 
 
-def generate_decision_document(run_id, projection, requirement):
+def generate_decision_document(run_id, projection, requirement, *, limit_hits=None):
     from app.services.general_task_service import _call_llm_with_tools
     response = _call_llm_with_tools([
         dict(role='system', content='你只写病历批量汇总的解释文字。正式统计表由宿主直接插入。不要输出表格、重新计算或修改数字；区分待人工判断与未完成。'),
         dict(role='user', content=requirement + '\n已核对统计：' + json.dumps(projection, ensure_ascii=False))],
         [], task_name='generate_report', max_tokens=4096, deadline=time.monotonic() + 180,
         source_context={'run_id': run_id, 'purpose': 'batch_report'})
+    if response.get('finish_reason') == 'length':
+        _report_hit([] if limit_hits is None else limit_hits, run_id, 'output_cap', 'max_tokens', 4096, 'tokens')
+        raise ValueError('report_output_truncated')
     return assemble_decision_document(projection, response.get('content') or ''), response.get('model_name')

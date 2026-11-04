@@ -258,7 +258,7 @@ class TableItemsRuntimePG(unittest.TestCase):
     connection=pg_fixture.GenericTablePG.connection
     setUp=pg_fixture.GenericTablePG.setUp
 
-    def run_items(self, *, batch=False, omit=False, saved_input=None, check_history=False, finalize=False, strict=False, label_mode=None, basis_correction=False, reference_tools=False):
+    def run_items(self, *, batch=False, omit=False, saved_input=None, check_history=False, finalize=False, strict=False, label_mode=None, basis_correction=False, reference_tools=False, length_kind=None):
         from dataclasses import replace
         from pathlib import Path
         from tempfile import TemporaryDirectory
@@ -296,6 +296,11 @@ class TableItemsRuntimePG(unittest.TestCase):
                 submitted=[]
                 def model(messages,tools,**kwargs):
                     calls.append(deepcopy(messages))
+                    if length_kind and len(calls)==2:
+                        # Complete identities and evidence must survive a text-JSON length stop.
+                        self.assertEqual([t['function']['name'] for t in tools],['append_table_rows'])
+                        return dict(tool_calls=[dict(id='rest',type='function',function=dict(name='append_table_rows',
+                            arguments=json.dumps(dict(start_row=1,columns=COLUMNS,rows=submitted[1:]))))])
                     if any(m['role']=='tool' for m in messages):
                         receipt=next(json.loads(m['content']) for m in reversed(messages) if m['role']=='tool')
                         # Deliberately ack first in normal loop: host must reuse submit-only closing.
@@ -320,6 +325,11 @@ class TableItemsRuntimePG(unittest.TestCase):
                         rows[0]['cells']['reason']='【问题提示】与代码不一致' if label_mode!='missing' else '缺少标签'
                     if basis_correction: rows[0]['basis']=[]
                     submitted.extend(deepcopy(rows))
+                    if length_kind:
+                        first=json.dumps(dict(start_row=0,columns=COLUMNS,rows=rows[:1]),ensure_ascii=False)
+                        if length_kind=='partial':
+                            first=first[:-2]+', {"cells":'  # one whole row, then a torn row
+                        return dict(content=first,finish_reason='length',usage=dict(completion_tokens=8192))
                     return dict(tool_calls=[dict(id='append',type='function',function=dict(name='append_table_rows',
                         arguments=json.dumps(dict(start_row=0,columns=COLUMNS,rows=rows))))])
                 cfg=replace(get_settings(),storage_root=Path(tmp),sandbox_staged_dir=Path(tmp))
@@ -349,6 +359,11 @@ class TableItemsRuntimePG(unittest.TestCase):
                 expected_calls = ((4 if label_mode=='correct' or basis_correction else 3)
                                   if (label_mode or strict or basis_correction) and not finalize
                                   else 2 if omit or finalize else 1)
+                if length_kind:
+                    expected_calls=2
+                    hits=[h for step in result['trace']['steps'] for h in step.get('limit_hits',[]) if h['code']=='output_cap']
+                    self.assertTrue(hits)
+                    self.assertTrue(all(h['effect']=='continued' for h in hits))
                 self.assertEqual(len(calls), expected_calls)
                 if expected_calls == 1:
                     self.assertTrue(any(s.get('tool') == 'table_items_host_finish' for s in result['trace']['steps']))
@@ -389,6 +404,8 @@ class TableItemsRuntimePG(unittest.TestCase):
         return results
 
     def test_strict_no_concern_without_reference_seals_manual(self):self.run_items(strict=True)
+    def test_length_after_complete_batch_continues_from_next_row(self):self.run_items(length_kind='complete')
+    def test_length_inside_json_keeps_only_whole_rows_then_continues(self):self.run_items(length_kind='partial')
     def test_items_run_exposes_enabled_reference_tools(self):
         # This test exercises declared-tool exposure with available libraries.
         # Host package absence is covered by test_reference_tool_availability.

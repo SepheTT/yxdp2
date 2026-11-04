@@ -187,6 +187,37 @@ class TestToolRuntimeFileTools(unittest.TestCase):
         self.assertEqual(payload["rows"], [["A001", 120.0]])
         self.assertEqual(payload["row_count"], 1)
         self.assertTrue(payload["truncated"])
+        from app.services.runtime_limit_visibility import sqlite_delivery_hits
+        entry,=sqlite_delivery_hits(payload)
+        self.assertEqual(entry['limit_key'],'sqlite.rows')
+        self.assertFalse(entry['unfinished'][0]['known'])
+        self.assertIsNone(entry['unfinished'][0]['remaining'])
+        self.assertEqual(entry['unfinished'][0]['scope_ref']['scope'],'query_result')
+
+    def test_sqlite_field_and_response_windows_keep_distinct_visible_counts(self):
+        from app.services.runtime_limit_visibility import sqlite_delivery_hits
+        helper = _load_helper_module()
+        with tempfile.TemporaryDirectory() as tmp:
+            helper.READ_ROOTS = helper.WRITE_ROOTS = (tmp,)
+            path = Path(tmp) / 'synthetic.sqlite'
+            with sqlite3.connect(path) as conn:
+                conn.execute('CREATE TABLE synthetic (value TEXT)')
+                conn.executemany('INSERT INTO synthetic VALUES (?)', [('abcdef',), ('z',)])
+            payload = helper._query_sqlite_readonly(dict(path=str(path),sql='SELECT value FROM synthetic ORDER BY rowid',
+                max_rows=2,max_field_chars=3))
+        entry,=sqlite_delivery_hits(payload)
+        self.assertEqual((entry['limit_key'],entry['effective_value']),('sqlite.field_chars',3))
+        self.assertEqual(entry['unfinished'][0]['remaining'],1)
+        self.assertEqual(payload['row_count'],2)
+        self.assertFalse(payload['delivery']['has_more_rows'])
+        helper.MAX_RESPONSE_CHARS=500
+        response=helper._fit_response(dict(ok=True,columns=['value'],rows=[['x'*1000],['y'*1000]],row_count=2))
+        self.assertLessEqual(len(json.dumps(response,ensure_ascii=False,sort_keys=True)),500)
+        entry,=sqlite_delivery_hits(response)
+        self.assertEqual(entry['limit_key'],'sqlite.response_chars')
+        self.assertEqual(entry['unfinished'][0]['remaining'],2-response['row_count'])
+        # No host-side hit is invented merely from a query's SQL LIMIT.
+        self.assertEqual(sqlite_delivery_hits(dict(ok=True,rows=[[1]],row_count=1)),[])
 
     def test_helper_queries_non_immutable_sqlite_from_readonly_input_snapshot(self):
         helper = _load_helper_module()

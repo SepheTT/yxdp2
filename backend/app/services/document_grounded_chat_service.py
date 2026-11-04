@@ -541,6 +541,7 @@ ROUTING_TRACE_MAX_BYTES = 4 * 1024
 STRUCTURAL_SHADOW_AUDIT_MAX_BYTES = 16 * 1024
 MULTI_STRUCTURAL_SHADOW_MAX_DOCUMENTS = 16
 V2_PUBLIC_ANSWER_FIELDS = (
+    "runtime_limits",
     "contract_version",
     "decision_status",
     "answerability",
@@ -2142,7 +2143,8 @@ def _attach_answerability_runtime_telemetry_to_public_answer(
 ) -> dict[str, Any]:
     """Attach discardable Phase 1 telemetry after all formal projections."""
 
-    if runtime_context is None or runtime_context.get("mode") in {None, "legacy"}:
+    if (runtime_context is None or runtime_context.get('mode') is None
+            or runtime_context.get('mode') == 'legacy' and not runtime_context.get('limit_hits')):
         return answer
     retrieval_meta = (
         dict(answer.get("retrieval_meta") or {})
@@ -2170,6 +2172,7 @@ def _attach_answerability_runtime_telemetry_to_public_answer(
         "candidate_snapshot_hash",
         "requested_model",
         "attempts",
+        "limit_hits",
     }
     retrieval_meta["answerability_runtime"] = {
         key: value
@@ -2177,6 +2180,10 @@ def _attach_answerability_runtime_telemetry_to_public_answer(
         if key in public_fields
     }
     tentative_answer = {**answer, "retrieval_meta": retrieval_meta}
+    if runtime_context.get('limit_hits'):
+        from app.services.runtime_limit_visibility import safe_build_visibility as build_visibility
+        tentative_answer['runtime_limits'] = build_visibility(status='success', error_target=tentative_answer,
+            trace=dict(limit_hits=runtime_context['limit_hits']))
     if (
         str(answer.get("contract_version") or "") == V2_CONTRACT_VERSION
         and _v2_answer_byte_size(tentative_answer) > V2_ANSWER_MAX_BYTES

@@ -500,17 +500,27 @@ def all_medications_not_applicable(report):
 
 
 def project_item(item, child, report, *, record_label=None):
-    from app.services.check_result_completion import derive, saved_trace as completion_trace, question_report
+    from app.services.runtime_limit_visibility import safe_projection
     result = _project_item(item, child, report, record_label=record_label)
+    return safe_projection(_decorate_item_completion, dict(result), item, child, report,
+        fallback=result, error_code='completion_projection_failed')
+
+
+def _decorate_item_completion(result, item, child, report):
+    from app.services.check_result_completion import saved_trace as completion_trace, question_report
+    from app.services.runtime_limit_visibility import safe_derive as derive
     available = bool(result.get('report_url'))
     version = loads_json((child or {}).get('skill_version_snapshot_json'), {})
-    result['result_completion'] = derive(report if available else None,
+    completion = derive(report if available else None, error_target=result,
         status=(child or {}).get('status') or item['status'],
         trace=completion_trace(child or {}) if available else None,
         reason=None if available else result.get('safe_reason') or '尚未取得可核验报告', version=version)
     result.update({key: (child or {}).get(key) for key in ('started_at', 'ended_at', 'duration_ms')})
+    if completion is None:
+        return result
+    result['result_completion'] = completion
     if available and question_report(report, version):
-        result['status'] = 'success' if result['result_completion']['state'] == 'complete' else 'not_completed'
+        result['status'] = 'success' if completion['state'] in ('complete', 'coverage_unknown') else 'not_completed'
         result.update(ledger_status='not_applicable', not_checked_count=None,
             not_applicable_count=None, checked_ok_count=None, class_confirmation_count=None,
             expected_complete=None, analysis_completion='completed' if result['status'] == 'success' else 'not_completed',
@@ -652,8 +662,9 @@ def summary(conn, run_id, *, user_id):
             view = author_view(author, edits) if author.get('shape') else None
             projected[-1]['effective_conclusion'] = effective_conclusion(projected[-1]['decision'], view)
             projected[-1].update(review_state(child, max((int(e['revision']) for e in edits), default=0)))
-    from app.services.check_result_completion import batch_counts
-    completion_counts = batch_counts([i['result_completion'] for i in projected])
+    from app.services.runtime_limit_visibility import safe_batch_counts as batch_counts
+    diagnostic = {}
+    completion_counts = batch_counts([i.get('result_completion') for i in projected], error_target=diagnostic)
     counts = {status: sum(item['status'] == status for item in projected)
               for status in ('success', 'not_applicable', 'partial', 'not_completed', 'failed', 'not_run')}
     counts.update(total=len(projected), records_with_issues=sum(bool(i['issue_count']) for i in projected),
@@ -669,7 +680,7 @@ def summary(conn, run_id, *, user_id):
     from app.services.decision_runtime_service import batch_projection
     from app.services.decision_result_presentation import batch_rules
     rules = batch_rules(conn, run_id, projected) if marker.get('decision_rules') else None
-    return {'kind': 'encounter_batch_summary_v1', 'run_id': run_id, 'status': row['status'],
+    return {**diagnostic, 'kind': 'encounter_batch_summary_v1', 'run_id': run_id, 'status': row['status'],
             'owner_user_id': row['user_id'],
             'wrapper_version_id': marker['wrapper_version_id'], 'counts': counts, 'items': projected,
             'completion_counts': completion_counts,

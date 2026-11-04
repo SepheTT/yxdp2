@@ -2,6 +2,7 @@
 
 import {PublicationNotice, SegmentPublicationNotice, VerificationStatus, VerificationDetails} from "./PublicationNotice";
 import {publicationNoticeText} from "@/lib/publication-notice";
+import {RuntimeLimitNotice} from '../skill-run/RuntimeLimitNotice';
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
@@ -693,6 +694,7 @@ export function DocumentGroundedAnswerCard({
 
   return (
     <div className="min-w-0 text-left" data-testid="document-grounded-answer">
+      <RuntimeLimitNotice value={answer.runtime_limits} />
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b border-faint pb-2">
         <span className={cn("text-sm font-semibold", headerTone)}>{heading}</span>
         {modelGeneral ? (

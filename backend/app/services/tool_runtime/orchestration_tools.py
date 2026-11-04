@@ -511,12 +511,16 @@ def _content_source_inventory(run_ctx: Any, conn: Any | None = None) -> dict[str
     if conn is not None:
         from app.services.chat_content_work_context_service import list_current_evidence_results
 
+        evidence_limit_hits = []
         inventory["current_evidence"] = list_current_evidence_results(
             conn,
             parent_run_id=str(run_ctx.run_id or ""),
             session_id=str(audit.get("chat_session_id") or ""),
             user_id=str(run_ctx.user_id or ""),
+            limit_hits=evidence_limit_hits,
         )
+        if evidence_limit_hits:
+            inventory['limit_hits'] = evidence_limit_hits
     return inventory
 
 
@@ -1359,6 +1363,8 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                 content_sources = _content_source_inventory(run_ctx, dispatch_ctx.host_conn)
                 if content_sources is not None:
                     payload["content_sources"] = content_sources
+                    if content_sources.get('limit_hits'):
+                        payload['limit_hits'] = content_sources['limit_hits']
                 if discovery_enabled:
                     decision_state = dispatch_ctx.capability_decision_state
                     budget = dispatch_ctx.orchestration_state

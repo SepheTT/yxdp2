@@ -265,6 +265,8 @@ export function SkillRunsBoardPage(): JSX.Element {
   const [query, setQuery] = useState<ReviewQuery>({ page: 1, page_size: 10 });
   const [keywordInput, setKeywordInput] = useState("");
   const [statusInput, setStatusInput] = useState<string>(ALL_VALUE);
+  const [completionInput, setCompletionInput] = useState<string>(ALL_VALUE);
+  const [limitInput, setLimitInput] = useState<string>(ALL_VALUE);
   const [skillInput, setSkillInput] = useState<string>(ALL_VALUE);
   const [conclusionInput, setConclusionInput] = useState<string>(ALL_VALUE);
   const [editedInput, setEditedInput] = useState(false);
@@ -319,6 +321,8 @@ export function SkillRunsBoardPage(): JSX.Element {
     setQuery((prev) => ({
       ...prev,
       status: (statusInput === ALL_VALUE ? "" : statusInput) as RunStatus | "",
+      completion: completionInput === ALL_VALUE ? undefined : completionInput,
+      limit_code: limitInput === ALL_VALUE ? undefined : limitInput,
       skill_id: skillInput === ALL_VALUE ? undefined : skillInput,
       conclusion: conclusionInput === ALL_VALUE ? undefined : conclusionInput,
       edited: editedInput || undefined,
@@ -332,6 +336,8 @@ export function SkillRunsBoardPage(): JSX.Element {
   function resetFilters(): void {
     setKeywordInput("");
     setStatusInput(ALL_VALUE);
+    setCompletionInput(ALL_VALUE);
+    setLimitInput(ALL_VALUE);
     setSkillInput(ALL_VALUE);
     setConclusionInput(ALL_VALUE);
     setEditedInput(false);
@@ -340,6 +346,8 @@ export function SkillRunsBoardPage(): JSX.Element {
     setQuery((prev) => ({
       ...prev,
       status: "",
+      completion: undefined,
+      limit_code: undefined,
       skill_id: undefined,
       conclusion: undefined,
       edited: undefined,
@@ -465,6 +473,24 @@ export function SkillRunsBoardPage(): JSX.Element {
                 </Select>
               </ToolbarField>
 
+              <ToolbarField label="完成情况">
+                <Select value={completionInput} onValueChange={setCompletionInput}>
+                  <SelectTrigger className="w-[180px]"><SelectValue /></SelectTrigger>
+                  <SelectContent>{[[ALL_VALUE,'全部完成情况'],['complete','已完成'],['incomplete','未完成'],
+                    ['coverage_unknown','覆盖范围待核对'],['processing','处理中'],['success_incomplete','成功但未完成']].map(([value,label]) =>
+                    <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
+                </Select>
+              </ToolbarField>
+              <ToolbarField label="限额原因">
+                <Select value={limitInput} onValueChange={setLimitInput}>
+                  <SelectTrigger className="w-[180px]"><SelectValue /></SelectTrigger>
+                  <SelectContent>{[[ALL_VALUE,'全部限额原因'],['input_cap','单次输入容量'],['cumulative_input_cap','累计输入额度'],
+                    ['output_cap','输出上限'],['model_attempt_cap','模型调用次数'],['max_steps','工具次数'],['max_rounds','模型轮次'],
+                    ['time_cap','运行时间'],['node_time_cap','对象或步骤时间'],['read_window_cap','读取窗口'],['read_total_cap','读取总量'],
+                    ['object_count_cap','对象数'],['tool_result_cap','工具返回内容'],['retry_cap','恢复次数']].map(([value,label]) =>
+                    <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
+                </Select>
+              </ToolbarField>
               <ToolbarField label="能力">
                 <Select
                   value={skillInput}

@@ -104,11 +104,12 @@ HEADER_FIELDS = ('item_index', 'item_key', 'group_key', 'row_indices', 'status',
 
 def summary_view(full):
     """The page list: one header per object. Reports load per object (summary_item); export keeps the full projection."""
-    from app.services.check_result_completion import list_summary
+    from app.services.runtime_limit_visibility import safe_list_summary as list_summary
     def header(item):
         result = item.get('result') or {}
         child = item.get('child_run') or {}
         return {**{k: item.get(k) for k in HEADER_FIELDS},
+                **({'runtime_limits_error': item['runtime_limits_error']} if item.get('runtime_limits_error') else {}),
                 **({'result_completion': list_summary(item['result_completion'])} if item.get('result_completion') else {}),
                 'verdict': result.get('verdict') or (result.get('check_items_report') or {}).get('overall_verdict'),
                 'child_run': {k: child.get(k) for k in ('run_id', 'skill_id', 'skill_version_id')} if child else None}

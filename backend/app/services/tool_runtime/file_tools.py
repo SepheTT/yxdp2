@@ -313,6 +313,11 @@ def _file_tool_executor(tool_name: str, args: dict[str, Any], *, dispatch_ctx: A
                 "message": (stderr or "helper exited non-zero")[:300],
                 "exit_code": exit_code,
             }
+        if tool_name == QUERY_SQLITE_READONLY_TOOL_NAME and parsed.get('ok'):
+            from app.services.runtime_limit_visibility import safe_sqlite_delivery_hits as sqlite_delivery_hits
+            entries = sqlite_delivery_hits(parsed)
+            if entries:
+                parsed['limit_hits'] = entries
         return ToolDispatchResult(parsed)
     finally:
         cleanup = [request_path, response_path]

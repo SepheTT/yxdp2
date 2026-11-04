@@ -14,7 +14,125 @@ const {CheckCompletion} = require('./CheckCompletion');
 const {AuthorResult,sectionsWordHtml} = require('../result-view/AuthorResult');
 const {resultAttention} = require('../result-view/resultAttention');
 const cases = JSON.parse(readFileSync('../backend/tests/fixtures/check_result_completion.json','utf8'));
+const history = JSON.parse(readFileSync('../backend/tests/fixtures/runtime_limit_history.json','utf8'));
 afterEach(cleanup);
+
+test('限额投影只有错误回执或技术字段损坏时仍显示原回答与完成状态', () => {
+  const {RuntimeLimitNotice}=require('./RuntimeLimitNotice');
+  const warnings: unknown[][]=[];
+  const original=console.warn;
+  console.warn=(...args: unknown[])=>{warnings.push(args);};
+  try {
+    for (const value of [{runtime_limits_error:{code:'projection_failed',exception_type:'ValueError'}},
+      {message:'限额说明',hits:[{code:'input_cap',unfinished:null}]}]) {
+      const page=render(<article><p>原回答</p><p>已完成</p><RuntimeLimitNotice value={value}/></article>);
+      assert.ok(page.getByText('原回答'));
+      assert.ok(page.getByText('已完成'));
+      assert.equal(page.queryByRole('status'),null);
+      page.unmount();
+    }
+    assert.equal(warnings.length,1);
+    assert.deepEqual(warnings[0],[ 'runtime_limits_error',
+      {code:'runtime_limit_notice_failed',exception_type:'TypeError'} ]);
+  } finally {console.warn=original;}
+});
+
+test('当前创建页的试跑适配保留完成摘要并显示相同的一句话', () => {
+  const {previewRunResultDetail}=require('./runResultDetail');
+  const {RuntimeLimitNotice}=require('./RuntimeLimitNotice');
+  for (const sample of history) {
+    const completion={...cases.find((s:any)=>s.name==='incomplete').completion,
+      runtime_limits:{visibility_version:1,hits:[],message:sample.expected_message}};
+    const detail=previewRunResultDetail({run_id:'synthetic-preview',skill_id:'s',skill_version_id:'v',
+      status:'success',run_purpose:'studio_eval',runtime_mode:'deep_agent',artifacts:[],warnings:[],result_completion:completion});
+    assert.equal(detail.result_completion,completion);
+    const view=render(<RuntimeLimitNotice value={detail.result_completion.runtime_limits}/>);
+    assert.ok(view.getByText(sample.expected_message));
+    view.unmount();
+  }
+});
+
+test('三条历史运行的一句话与空材料清单可见，缺口不冒充限额命中', () => {
+  for (const sample of history) {
+    const c={...cases.find((s:any)=>s.name==='incomplete').completion,runtime_limits:{
+      visibility_version:1,frozen_ref:null,hits:[],message:sample.expected_message}};
+    const page=render(<CheckCompletion value={c}/>);
+    assert.ok(page.getByText(sample.expected_message));
+    assert.equal(page.queryByRole('button',{name:'继续'}),null);
+    cleanup();
+  }
+});
+
+function limitCompletion() {
+  return {...cases.find((s: any) => s.name === 'incomplete').completion, runtime_limits: {
+    visibility_version: 1, frozen_ref: {run_id:'synthetic', path:'_runtime_limits'},
+    message:'部分资料尚未读完，请按未完成范围补查。', hits:[{
+      code:'cumulative_input_cap', raw_codes:['cumulative_input_cap'], limit_key:'C', phase:'read',
+      effective_value:1080000, used:900000, attempted:100000, reserved:100000, unit:'tokens',
+      measurement:'estimated', source:'frozen', origin:'platform_default', enforced:true,
+      owner:{run_id:'synthetic'}, constraints:[], effect:'incomplete', evidence_refs:[],
+      unfinished:[{kind:'unread', known:false, remaining:null, scope_ref:{document_id:'doc'}}],
+      next_step:{action:'manual_review',available:false,text:'请补查原文。'},
+    }],
+  }};
+}
+
+test('限额先显示大白话，实际值与预留放技术折叠，未知范围没有假继续按钮', () => {
+  const page = render(<CheckCompletion value={limitCompletion()} />);
+  const notice = page.getByRole('region', {name:'运行限额说明'});
+  assert.ok(within(notice).getByText('部分资料尚未读完，请按未完成范围补查。'));
+  const details = notice.querySelector('details')!;
+  assert.equal(details.open, false);
+  assert.match(details.textContent || '', /1080000.*900000.*100000/);
+  assert.match(details.textContent || '', /本次运行冻结值.*平台规则/);
+  assert.match(details.textContent || '', /范围尚未确定/);
+  assert.equal(within(notice).queryByRole('button', {name:/继续/}), null);
+});
+
+test('60次门禁显示实际值、来源、未完成范围与下一步', () => {
+  const c=limitCompletion();
+  c.runtime_limits.message='本次模型调用上限为60次（平台规则），剩余次数不足以继续；尚有8条材料未完成；请缩小范围重新运行。';
+  Object.assign(c.runtime_limits.hits[0],{code:'model_attempt_cap',raw_codes:['model_attempt_cap'],
+    limit_key:'max_attempts',effective_value:60,unit:'calls',source:'platform_default'});
+  const page=render(<CheckCompletion value={c}/>);
+  const notice=page.getByRole('region',{name:'运行限额说明'});
+  assert.match(within(notice).getByRole('status').textContent || '',/60次.*平台规则.*8条材料.*缩小范围/);
+  assert.match(notice.querySelector('details')!.textContent || '',/实际上限：60 次/);
+});
+
+test('全文退回章节和抽样范围显示宿主说明，缺失的真实上限保持未知', () => {
+  const c=limitCompletion();
+  c.runtime_limits.message='目标资料全文超过本次容量，已退回相关章节读取；全文尚未完整交付，请按未读范围拆分提问或核对原文。';
+  Object.assign(c.runtime_limits.hits[0], {code:'read_total_cap',limit_key:'source_qa.whole_document.max_units',
+    effective_value:null,used:0,attempted:601,unit:'units',source:'unknown',effect:'unknown'});
+  const page=render(<CheckCompletion value={c}/>);
+  const notice=page.getByRole('region',{name:'运行限额说明'});
+  assert.match(within(notice).getByRole('status').textContent || '',/退回相关章节.*尚未完整交付/);
+  assert.match(notice.querySelector('details')!.textContent || '',/实际上限：未知 单元/);
+  assert.equal(notice.querySelector('details')!.open,false);
+  assert.equal(within(notice).queryByRole('button',{name:/继续/}),null);
+});
+
+test('新摘要覆盖逐项结果时不再重复渲染旧停止原因', () => {
+  const sample=cases.find((s:any)=>s.name==='incomplete');
+  const report={...sample.report,result_completion:limitCompletion()};
+  const page=render(<CheckItemsReport report={report}/>);
+  assert.equal(page.getAllByRole('region',{name:'运行限额说明'}).length,1);
+  assert.equal(page.queryByText(/^停止原因：/),null);
+});
+
+test('作者行和章节结果同时保留宿主限额提示与原来已保存的内容', () => {
+  for (const kind of ['row', 'sections']) {
+    const view = {source:'author',schema:'result_view/v1',kind,show:'all',state:'done',
+      state_label:'',reasons:[],notes:[],conclusion:null,fields:[],
+      sections:[{key:'s',title:'合成结果',text:'已保存内容',sources:[]}],refs:{},
+      revision:0,stale_edits:[],editable:false,result_completion:limitCompletion()};
+    const page = render(<AuthorResult runId="synthetic" view={view} />);
+    assert.equal(page.getAllByRole('region', {name:'运行限额说明'}).length, 1);
+    assert.ok(page.getByText('已保存内容'));
+    cleanup();
+  }
+});
 
 test('同一后端结论用于病历、逐项、作者页面与 Word，不能从 0 问题推导通过', () => {
   for (const sample of cases) {

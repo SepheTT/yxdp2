@@ -18,6 +18,10 @@ def build_general_run_trace_payload(
     error_stage: str | None = None,
     convergence_trace: Any = None,
     knowledge_grounding: Any = None,
+    result: dict[str, Any] | None = None,
+    version: dict[str, Any] | None = None,
+    status: str | None = None,
+    run_id: str | None = None,
 ) -> dict[str, Any] | None:
     payload: dict[str, Any] = {
         "trace_version": PHASE1_TRACE_VERSION,
@@ -47,6 +51,9 @@ def build_general_run_trace_payload(
     # three base keys stay at 3; grounding makes 4).
     if knowledge_grounding is not None:
         payload["knowledge_grounding"] = knowledge_grounding
+    if result is not None or status is not None:
+        from app.services.runtime_limit_visibility import safe_trace_visibility
+        payload.update(safe_trace_visibility(payload, result=result, status=status, version=version, run_id=run_id))
     if len(payload) <= 3:
         return None
     return payload

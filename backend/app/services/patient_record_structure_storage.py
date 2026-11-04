@@ -205,6 +205,8 @@ def publish(job,state,artifact):
             if coverage['raw_units_accounted']!=snapshot['raw_units']: raise ValueError('STRUCTURE_RAW_COVERAGE_INVALID')
             nodes=[{**n,'document_id':job['structure_id']+':'+str(i)} for i,n in enumerate(state['nodes'])]
             result={'items':nodes,'coverage':coverage,'failed_pages':snapshot['failed_pages'],'roles':snapshot['roles']}
+            if state.get('limit_hits'):
+                result['limit_hits'] = state['limit_hits']
         execute(conn,"""UPDATE patient_record_structures SET state_json=%s,result_json=%s,status=%s,
             attempts=0,error_code=NULL,lease_token=NULL,updated_at=%s WHERE structure_id=%s""",
             (parsing.encode(state),parsing.encode(result) if result else None,'complete' if result else 'pending',

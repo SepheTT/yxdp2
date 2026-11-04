@@ -1,0 +1,302 @@
+{
+  "run_id": "0459e82c-3396-432f-8b00-9efe20f1fb9a",
+  "completion_conflict": {
+    "analysis_completion": "completed",
+    "stop_reason": "findings_complete",
+    "model_admitted_gaps": [
+      {
+        "code": "basis_not_found",
+        "fact_ids": [
+          "f5",
+          "f6",
+          "f7",
+          "f8",
+          "f9",
+          "f13",
+          "f14",
+          "f15"
+        ],
+        "detail": "左乙拉西坦、维生素AD、甲钴胺、胞磷胆碱、艾地苯醌、神经节苷脂、醒脑静、复方紫草油的儿童剂量/适用年龄/途径依据未检索到",
+        "detail_origin": "model",
+        "citation_eligible": false
+      },
+      {
+        "code": "record_evidence_missing",
+        "fact_ids": [
+          "f11"
+        ],
+        "detail": "出院带药未写明剂量、单位与频次",
+        "detail_origin": "model",
+        "citation_eligible": false
+      },
+      {
+        "code": "coverage_incomplete",
+        "fact_ids": [],
+        "detail": "病程、检验、手术麻醉记录未完整读取，费用清单未逐条核对",
+        "detail_origin": "model",
+        "citation_eligible": false
+      }
+    ],
+    "material_coverage": {
+      "expected_count": 12,
+      "delivered_count": 0,
+      "pending_count": 12,
+      "expected_complete": true,
+      "question_scoped": true,
+      "ledger_mode": "not_applicable",
+      "stop_reason": "findings_complete",
+      "interrupted": false,
+      "needs_manual": true
+    }
+  },
+  "wrong_missing_weight_claim": {
+    "claim": "病历未提供体重，无法计算实际mg/kg剂量",
+    "source": [
+      {
+        "page_no": 3,
+        "unit_id": "3:blocks:46",
+        "full_text": "T 36.5℃  P 110次/分  R 24次/分    WT 9.4kg   H 81cm"
+      },
+      {
+        "page_no": 3,
+        "unit_id": "3:blocks:78",
+        "full_text": "T 36.5℃ P 110次/分 R 24次/分 WT 9.4kg H 81cm"
+      }
+    ]
+  },
+  "retrieval_calls": [
+    {
+      "step": 20,
+      "args": {
+        "query": "左乙拉西坦 儿童 剂量 mg/kg 癫痫",
+        "top_k": "8"
+      },
+      "result_preview": "{\"ok\": false, \"error\": \"知识库检索超时，请稍后重新提问。\", \"error_code\": \"retrieval_deadline_exceeded\", \"retrieval_status\": \"failed\", \"retrieval_trace\": {\"lexical_ms\": 2551.2, \"semantic_attempted\": true, \"qdrant_ms\": 0.0, \"hydration_ms\": 0.0, \"retrieval_contract_version\": \"document_retrieval_gateway/v3\", \"authorization_scope_hash\": \"sha256:0cb00c525f17abde5331b635b13b9842ce8e912d7321629130816748c376fe5f\", \"candidate_count\": 0, \"ignored_unsupported_search_unit_count\": 0, \"parent_context_count\": 0, \"deadline_ms\": 3500, \"deadline_exceeded\": true, \"deadline_stage\": \"provider_retrieval\", \"retrieval_status\": \"failed\", \"elapsed_ms\": 3515.8}, \"retrieval_receipt\": {\"contract_version\": \"document_retrieval_receipt/v1\", \"authorization_scope_hash\": \"sha256:0cb00c525f17abde5331b635b13b9842ce8e912d7321629130816748c376fe"
+    },
+    {
+      "step": 21,
+      "args": {
+        "query": "艾地苯醌 儿童 年龄 禁忌 用法用量",
+        "top_k": "5"
+      },
+      "result_preview": "{\"ok\": true, \"results\": [{\"doc_title\": \"16_儿童癫痫持续状态诊疗共识_2022.pdf\", \"page_no\": 5, \"content\": {\"chars\": 380}, \"score\": 1.0, \"source_chunk_id\": \"kbc_7a08263ffb882df7cf64dedee63b40f9614499d4\", \"source_type\": \"paragraph\", \"section_path\": [\"5 小结\"], \"source_ref\": \"src2-868fcb3c8329\"}, {\"doc_title\": \"16_儿童癫痫持续状态诊疗共识_2022.pdf\", \"page_no\": 5, \"content\": {\"chars\": 383}, \"score\": 0.5, \"source_chunk_id\": \"kbc_8cf0881bdde4db743c7b69a15f4744980fbbb112\", \"source_type\": \"paragraph\", \"section_path\": [\"5 小结\"], \"source_ref\": \"src3-868fcb3c8329\"}, {\"doc_title\": \"16_儿童癫痫持续状态诊疗共识_2022.pdf\", \"page_no\": 5, \"content\": {\"chars\": 384}, \"score\": 0.3333, \"source_chunk_id\": \"kbc_b8e8f5c4f5178d74df57aca02b62548fffd787fa\", \"source_type\": \"paragraph\", \"section_path\": [\"5 小结\"], \"source_ref\": \"src5-868fcb3c8329\"}], \"total\": "
+    },
+    {
+      "step": 22,
+      "args": {
+        "query": "左乙拉西坦 口服溶液 儿童 剂量 mg/kg bid",
+        "top_k": "8"
+      },
+      "result_preview": "{\"ok\": true, \"results\": [], \"total\": 0, \"retrieval_status\": \"complete\", \"retrieval_mode\": \"hybrid\", \"limitations\": [\"context_truncated\"], \"identity_gap\": \"reference_identity_not_eligible\", \"reference_identity_excluded_count\": 8, \"model_visible_count\": 0, \"content_char_budget\": 40000, \"report_instruction\": \"补充已返回；结合默认事实与已有指南集中完成宿主报告。需要原文措辞时按回执的 source_ref 补读，不可凭记忆写原文；不要无目的重复读同一页。缺少实际给药/资料时保留该项人工缺口。facts用fact_id；ledger每行含该药fact_ids/basis_refs；所有分析引用都列出，不输出无来源算术硬结论。\"}"
+    },
+    {
+      "step": 23,
+      "args": {
+        "document_name": "15_左乙拉西坦片及口服溶液_UCB美国_说明书.pdf",
+        "section_path": "['用法用量']"
+      },
+      "result_preview": "{\"ok\": false, \"error\": \"section_not_found\"}"
+    },
+    {
+      "step": 24,
+      "args": {
+        "query": "左乙拉西坦 用法用量 儿童 癫痫 起始剂量",
+        "top_k": "10"
+      },
+      "result_preview": "{\"ok\": true, \"results\": [{\"doc_title\": \"16_儿童癫痫持续状态诊疗共识_2022.pdf\", \"page_no\": 4, \"content\": {\"chars\": 107}, \"score\": 0.1055, \"source_chunk_id\": \"kbc_6ca20389f7e4505a467efc39b59132bf88a8c2de\", \"source_type\": \"table_row\", \"section_path\": [], \"source_ref\": \"src14-868fcb3c8329\"}], \"total\": 1, \"retrieval_status\": \"complete\", \"retrieval_mode\": \"hybrid\", \"limitations\": [\"context_truncated\"], \"identity_gap\": \"reference_identity_not_eligible\", \"reference_identity_excluded_count\": 9, \"model_visible_count\": 1, \"content_char_budget\": 40000, \"report_instruction\": \"补充已返回；结合默认事实与已有指南集中完成宿主报告。需要原文措辞时按回执的 source_ref 补读，不可凭记忆写原文；不要无目的重复读同一页。缺少实际给药/资料时保留该项人工缺口。facts用fact_id；ledger每行含该药fact_ids/basis_refs；所有分析引用都列出，不输出无来源算术硬结论。\"}"
+    },
+    {
+      "step": 25,
+      "args": {
+        "document_name": "15_左乙拉西坦片及口服溶液_UCB美国_说明书.pdf",
+        "section_path": "['剂量与给药']"
+      },
+      "result_preview": "{\"ok\": false, \"error\": \"section_not_found\"}"
+    },
+    {
+      "step": 26,
+      "args": {
+        "query": "左乙拉西坦 口服溶液 浓度 mg/ml 儿童 癫痫 维持剂量",
+        "top_k": "10"
+      },
+      "result_preview": "{\"ok\": true, \"results\": [], \"total\": 0, \"retrieval_status\": \"complete\", \"retrieval_mode\": \"hybrid\", \"limitations\": [\"context_truncated\"], \"identity_gap\": \"reference_identity_not_eligible\", \"reference_identity_excluded_count\": 10, \"model_visible_count\": 0, \"content_char_budget\": 40000, \"report_instruction\": \"补充已返回；结合默认事实与已有指南集中完成宿主报告。需要原文措辞时按回执的 source_ref 补读，不可凭记忆写原文；不要无目的重复读同一页。缺少实际给药/资料时保留该项人工缺口。facts用fact_id；ledger每行含该药fact_ids/basis_refs；所有分析引用都列出，不输出无来源算术硬结论。\"}"
+    },
+    {
+      "step": 27,
+      "args": {
+        "document_name": "15_左乙拉西坦片及口服溶液_UCB美国_说明书.pdf",
+        "section_path": "['剂量和用法']"
+      },
+      "result_preview": "{\"ok\": false, \"error\": \"section_not_found\"}"
+    },
+    {
+      "step": 28,
+      "args": {
+        "query": "左乙拉西坦 片剂 口服溶液 说明书 剂量",
+        "top_k": "10"
+      },
+      "result_preview": "{\"ok\": true, \"results\": [], \"total\": 0, \"retrieval_status\": \"complete\", \"retrieval_mode\": \"hybrid\", \"limitations\": [\"context_truncated\"], \"identity_gap\": \"reference_identity_not_eligible\", \"reference_identity_excluded_count\": 10, \"model_visible_count\": 0, \"content_char_budget\": 40000, \"report_instruction\": \"补充已返回；结合默认事实与已有指南集中完成宿主报告。需要原文措辞时按回执的 source_ref 补读，不可凭记忆写原文；不要无目的重复读同一页。缺少实际给药/资料时保留该项人工缺口。facts用fact_id；ledger每行含该药fact_ids/basis_refs；所有分析引用都列出，不输出无来源算术硬结论。\"}"
+    },
+    {
+      "step": 29,
+      "args": {
+        "query": "左乙拉西坦 癫痫 儿童 口服 每日剂量 mg/kg",
+        "top_k": "10"
+      },
+      "result_preview": "{\"ok\": true, \"results\": [{\"doc_title\": \"16_儿童癫痫持续状态诊疗共识_2022.pdf\", \"page_no\": 4, \"content\": {\"chars\": 107}, \"score\": 0.125, \"source_chunk_id\": \"kbc_6ca20389f7e4505a467efc39b59132bf88a8c2de\", \"source_type\": \"table_row\", \"section_path\": [], \"source_ref\": \"src14-868fcb3c8329\"}], \"total\": 1, \"retrieval_status\": \"complete\", \"retrieval_mode\": \"hybrid\", \"limitations\": [\"context_truncated\"], \"identity_gap\": \"reference_identity_not_eligible\", \"reference_identity_excluded_count\": 9, \"model_visible_count\": 1, \"content_char_budget\": 40000, \"report_instruction\": \"补充已返回；结合默认事实与已有指南集中完成宿主报告。需要原文措辞时按回执的 source_ref 补读，不可凭记忆写原文；不要无目的重复读同一页。缺少实际给药/资料时保留该项人工缺口。facts用fact_id；ledger每行含该药fact_ids/basis_refs；所有分析引用都列出，不输出无来源算术硬结论。\"}"
+    },
+    {
+      "step": 30,
+      "args": {
+        "query": "左乙拉西坦 注射用浓溶液 用法用量 儿童",
+        "top_k": "10"
+      },
+      "result_preview": "{\"ok\": true, \"results\": [], \"total\": 0, \"retrieval_status\": \"complete\", \"retrieval_mode\": \"hybrid\", \"limitations\": [\"context_truncated\"], \"identity_gap\": \"reference_identity_not_eligible\", \"reference_identity_excluded_count\": 10, \"model_visible_count\": 0, \"content_char_budget\": 40000, \"report_instruction\": \"补充已返回；结合默认事实与已有指南集中完成宿主报告。需要原文措辞时按回执的 source_ref 补读，不可凭记忆写原文；不要无目的重复读同一页。缺少实际给药/资料时保留该项人工缺口。facts用fact_id；ledger每行含该药fact_ids/basis_refs；所有分析引用都列出，不输出无来源算术硬结论。\"}"
+    },
+    {
+      "step": 31,
+      "args": {
+        "query": "左乙拉西坦 癫痫持续状态 共识 静脉 负荷剂量",
+        "top_k": "10"
+      },
+      "result_preview": "{\"ok\": true, \"results\": [{\"doc_title\": \"16_儿童癫痫持续状态诊疗共识_2022.pdf\", \"page_no\": 4, \"content\": {\"chars\": 107}, \"score\": 0.2067, \"source_chunk_id\": \"kbc_6ca20389f7e4505a467efc39b59132bf88a8c2de\", \"source_type\": \"table_row\", \"section_path\": [], \"source_ref\": \"src14-868fcb3c8329\"}], \"total\": 1, \"retrieval_status\": \"complete\", \"retrieval_mode\": \"hybrid\", \"limitations\": [\"context_truncated\"], \"identity_gap\": \"reference_identity_not_eligible\", \"reference_identity_excluded_count\": 9, \"model_visible_count\": 1, \"content_char_budget\": 40000, \"report_instruction\": \"补充已返回；结合默认事实与已有指南集中完成宿主报告。需要原文措辞时按回执的 source_ref 补读，不可凭记忆写原文；不要无目的重复读同一页。缺少实际给药/资料时保留该项人工缺口。facts用fact_id；ledger每行含该药fact_ids/basis_refs；所有分析引用都列出，不输出无来源算术硬结论。\"}"
+    },
+    {
+      "step": 32,
+      "args": {
+        "query": "醒脑静注射液 儿童 用法用量 禁忌",
+        "top_k": "10"
+      },
+      "result_preview": "{\"ok\": true, \"results\": [{\"doc_title\": \"16_儿童癫痫持续状态诊疗共识_2022.pdf\", \"page_no\": 5, \"content\": {\"chars\": 380}, \"score\": 1.0, \"source_chunk_id\": \"kbc_7a08263ffb882df7cf64dedee63b40f9614499d4\", \"source_type\": \"paragraph\", \"section_path\": [\"5 小结\"], \"source_ref\": \"src2-868fcb3c8329\"}, {\"doc_title\": \"16_儿童癫痫持续状态诊疗共识_2022.pdf\", \"page_no\": 5, \"content\": {\"chars\": 383}, \"score\": 0.5, \"source_chunk_id\": \"kbc_8cf0881bdde4db743c7b69a15f4744980fbbb112\", \"source_type\": \"paragraph\", \"section_path\": [\"5 小结\"], \"source_ref\": \"src3-868fcb3c8329\"}, {\"doc_title\": \"12_血管瘤与脉管畸形诊疗指南_2024.pdf\", \"page_no\": 43, \"content\": {\"chars\": 300}, \"score\": 0.3333, \"source_chunk_id\": \"kbc_b930c77b30e939e4e547ad3977a52e94d9fcc98e\", \"source_type\": \"paragraph\", \"section_path\": [\"8 抗肿瘤药物及其他注射治疗\", \"8.2 泡沫硬化剂\", \"8.2.2 治疗方法\"], \"source_"
+    },
+    {
+      "step": 33,
+      "args": {
+        "query": "神经节苷脂 儿童 脑损伤 用法用量",
+        "top_k": "10"
+      },
+      "result_preview": "{\"ok\": true, \"results\": [{\"doc_title\": \"16_儿童癫痫持续状态诊疗共识_2022.pdf\", \"page_no\": 5, \"content\": {\"chars\": 380}, \"score\": 1.0, \"source_chunk_id\": \"kbc_7a08263ffb882df7cf64dedee63b40f9614499d4\", \"source_type\": \"paragraph\", \"section_path\": [\"5 小结\"], \"source_ref\": \"src2-868fcb3c8329\"}, {\"doc_title\": \"16_儿童癫痫持续状态诊疗共识_2022.pdf\", \"page_no\": 5, \"content\": {\"chars\": 383}, \"score\": 0.5, \"source_chunk_id\": \"kbc_8cf0881bdde4db743c7b69a15f4744980fbbb112\", \"source_type\": \"paragraph\", \"section_path\": [\"5 小结\"], \"source_ref\": \"src3-868fcb3c8329\"}, {\"doc_title\": \"糖皮质激素类药物临床应用指导原则（卫办医政发〔2011〕23号）.doc\", \"page_no\": 1, \"content\": {\"chars\": 198}, \"score\": 0.3604, \"source_chunk_id\": \"kbc_0b9683798ea24ad69eafe674153b20aa6439462b\", \"source_type\": \"paragraph\", \"section_path\": [\"六、感染性疾病\", \"（一）结核病。\", \"糖皮质激素的应用\"], \"source_"
+    },
+    {
+      "step": 34,
+      "args": {
+        "query": "儿童 脑损伤 促智 胞磷胆碱 艾地苯醌 神经节苷脂 醒脑静 推荐",
+        "top_k": "10"
+      },
+      "result_preview": "{\"ok\": true, \"results\": [{\"doc_title\": \"16_儿童癫痫持续状态诊疗共识_2022.pdf\", \"page_no\": 5, \"content\": {\"chars\": 380}, \"score\": 1.0, \"source_chunk_id\": \"kbc_7a08263ffb882df7cf64dedee63b40f9614499d4\", \"source_type\": \"paragraph\", \"section_path\": [\"5 小结\"], \"source_ref\": \"src2-868fcb3c8329\"}, {\"doc_title\": \"07_儿童急性坏死性脑病诊疗方案_2023.pdf\", \"page_no\": 8, \"content\": {\"chars\": 66}, \"score\": 1.0, \"source_chunk_id\": \"kbc_fd869cde1776dba6f2b033d3020150a3126f3798\", \"source_type\": \"paragraph\", \"section_path\": [\"十、治疗\"], \"source_ref\": \"src43-868fcb3c8329\"}, {\"doc_title\": \"07_儿童急性坏死性脑病诊疗方案_2023.pdf\", \"page_no\": 9, \"content\": {\"chars\": 47}, \"score\": 0.5, \"source_chunk_id\": \"kbc_83ebf2b7e62940d3038cb49c70f89ac7969444d6\", \"source_type\": \"paragraph\", \"section_path\": [\"十、治疗\", \"（三）其他综合治疗\"], \"source_ref\": \"src44-868fcb3c8329\"}"
+    },
+    {
+      "step": 35,
+      "args": {
+        "query": "左乙拉西坦 口服溶液 100mg/ml 浓度 规格",
+        "top_k": "10"
+      },
+      "result_preview": "{\"ok\": true, \"results\": [], \"total\": 0, \"retrieval_status\": \"complete\", \"retrieval_mode\": \"hybrid\", \"limitations\": [\"context_truncated\"], \"identity_gap\": \"reference_identity_not_eligible\", \"reference_identity_excluded_count\": 10, \"model_visible_count\": 0, \"content_char_budget\": 40000, \"report_instruction\": \"补充已返回；结合默认事实与已有指南集中完成宿主报告。需要原文措辞时按回执的 source_ref 补读，不可凭记忆写原文；不要无目的重复读同一页。缺少实际给药/资料时保留该项人工缺口。facts用fact_id；ledger每行含该药fact_ids/basis_refs；所有分析引用都列出，不输出无来源算术硬结论。\"}"
+    },
+    {
+      "step": 36,
+      "args": {
+        "query": "左乙拉西坦 片剂 250mg 500mg 1000mg 规格",
+        "top_k": "10"
+      },
+      "result_preview": "{\"ok\": true, \"results\": [], \"total\": 0, \"retrieval_status\": \"complete\", \"retrieval_mode\": \"hybrid\", \"limitations\": [\"context_truncated\"], \"identity_gap\": \"reference_identity_not_eligible\", \"reference_identity_excluded_count\": 10, \"model_visible_count\": 0, \"content_char_budget\": 40000, \"report_instruction\": \"补充已返回；结合默认事实与已有指南集中完成宿主报告。需要原文措辞时按回执的 source_ref 补读，不可凭记忆写原文；不要无目的重复读同一页。缺少实际给药/资料时保留该项人工缺口。facts用fact_id；ledger每行含该药fact_ids/basis_refs；所有分析引用都列出，不输出无来源算术硬结论。\"}"
+    },
+    {
+      "step": 37,
+      "args": {
+        "query": "左乙拉西坦 癫痫 治疗 剂量 mg/kg/日 bid",
+        "top_k": "10"
+      },
+      "result_preview": "{\"ok\": true, \"results\": [{\"doc_title\": \"16_儿童癫痫持续状态诊疗共识_2022.pdf\", \"page_no\": 4, \"content\": {\"chars\": 107}, \"score\": 0.3833, \"source_chunk_id\": \"kbc_6ca20389f7e4505a467efc39b59132bf88a8c2de\", \"source_type\": \"table_row\", \"section_path\": [], \"source_ref\": \"src14-868fcb3c8329\"}], \"total\": 1, \"retrieval_status\": \"complete\", \"retrieval_mode\": \"hybrid\", \"limitations\": [\"context_truncated\"], \"identity_gap\": \"reference_identity_not_eligible\", \"reference_identity_excluded_count\": 9, \"model_visible_count\": 1, \"content_char_budget\": 40000, \"report_instruction\": \"补充已返回；结合默认事实与已有指南集中完成宿主报告。需要原文措辞时按回执的 source_ref 补读，不可凭记忆写原文；不要无目的重复读同一页。缺少实际给药/资料时保留该项人工缺口。facts用fact_id；ledger每行含该药fact_ids/basis_refs；所有分析引用都列出，不输出无来源算术硬结论。\"}"
+    },
+    {
+      "step": 38,
+      "args": {
+        "query": "左乙拉西坦 癫痫持续状态 共识 口服 维持 剂量 mg/kg",
+        "top_k": "10"
+      },
+      "result_preview": "{\"ok\": true, \"results\": [{\"doc_title\": \"16_儿童癫痫持续状态诊疗共识_2022.pdf\", \"page_no\": 4, \"content\": {\"chars\": 107}, \"score\": 0.1385, \"source_chunk_id\": \"kbc_6ca20389f7e4505a467efc39b59132bf88a8c2de\", \"source_type\": \"table_row\", \"section_path\": [], \"source_ref\": \"src14-868fcb3c8329\"}], \"total\": 1, \"retrieval_status\": \"complete\", \"retrieval_mode\": \"hybrid\", \"limitations\": [\"context_truncated\"], \"identity_gap\": \"reference_identity_not_eligible\", \"reference_identity_excluded_count\": 9, \"model_visible_count\": 1, \"content_char_budget\": 40000, \"report_instruction\": \"补充已返回；结合默认事实与已有指南集中完成宿主报告。需要原文措辞时按回执的 source_ref 补读，不可凭记忆写原文；不要无目的重复读同一页。缺少实际给药/资料时保留该项人工缺口。facts用fact_id；ledger每行含该药fact_ids/basis_refs；所有分析引用都列出，不输出无来源算术硬结论。\"}"
+    },
+    {
+      "step": 39,
+      "args": {
+        "query": "左乙拉西坦 片剂 口服溶液 UCB 说明书 适应症 癫痫",
+        "top_k": "10"
+      },
+      "result_preview": "{\"ok\": true, \"results\": [], \"total\": 0, \"retrieval_status\": \"complete\", \"retrieval_mode\": \"hybrid\", \"limitations\": [\"context_truncated\"], \"notice\": \"本次检索结果都已在本次运行中返回过，资料里可能没有更多相关内容。本主题不要再调用 search_skill_kb，换词或原样重复都不行。现在就按已有结果提交本主题的结论：能判断的照常判断，查不到依据的项标为需人工并写明缺哪类依据，不要编造。\", \"identity_gap\": \"reference_identity_not_eligible\", \"reference_identity_excluded_count\": 10, \"model_visible_count\": 0, \"content_char_budget\": 40000, \"report_instruction\": \"补充已返回；结合默认事实与已有指南集中完成宿主报告。需要原文措辞时按回执的 source_ref 补读，不可凭记忆写原文；不要无目的重复读同一页。缺少实际给药/资料时保留该项人工缺口。facts用fact_id；ledger每行含该药fact_ids/basis_refs；所有分析引用都列出，不输出无来源算术硬结论。\"}"
+    },
+    {
+      "step": 40,
+      "args": {
+        "query": "醒脑静注射液 说明书 适应症 用法用量 儿童",
+        "top_k": "10"
+      },
+      "result_preview": "{\"ok\": true, \"results\": [{\"doc_title\": \"12_血管瘤与脉管畸形诊疗指南_2024.pdf\", \"page_no\": 42, \"content\": {\"chars\": 302}, \"score\": 1.0, \"source_chunk_id\": \"kbc_3e34454774d1ce8a0bf9974f57fc31732fd7d125\", \"source_type\": \"paragraph\", \"section_path\": [\"8 抗肿瘤药物及其他注射治疗\", \"8.1 博来霉素(平阳霉素)\", \"8.1.3 治疗方法\"], \"source_ref\": \"src59-868fcb3c8329\"}, {\"doc_title\": \"12_血管瘤与脉管畸形诊疗指南_2024.pdf\", \"page_no\": 24, \"content\": {\"chars\": 281}, \"score\": 0.5, \"source_chunk_id\": \"kbc_1fd435458b6912b3afda56e5edb5e862915228ba\", \"source_type\": \"paragraph\", \"section_path\": [\"3 动静脉畸形\", \"3.4 治疗\", \"3.4.7 早期间质注射治疗\"], \"source_ref\": \"src61-868fcb3c8329\"}, {\"doc_title\": \"12_血管瘤与脉管畸形诊疗指南_2024.pdf\", \"page_no\": 43, \"content\": {\"chars\": 300}, \"score\": 0.25, \"source_chunk_id\": \"kbc_b930c77b30e939e4e547ad3977a52e94d9fcc98e\", \"source_type\": \"paragrap"
+    },
+    {
+      "step": 41,
+      "args": {
+        "query": "神经节苷脂 申捷 脑损伤 儿童 用法用量 说明书",
+        "top_k": "10"
+      },
+      "result_preview": "{\"ok\": true, \"results\": [{\"doc_title\": \"16_儿童癫痫持续状态诊疗共识_2022.pdf\", \"page_no\": 5, \"content\": {\"chars\": 380}, \"score\": 1.0, \"source_chunk_id\": \"kbc_7a08263ffb882df7cf64dedee63b40f9614499d4\", \"source_type\": \"paragraph\", \"section_path\": [\"5 小结\"], \"source_ref\": \"src2-868fcb3c8329\"}, {\"doc_title\": \"糖皮质激素类药物临床应用指导原则（卫办医政发〔2011〕23号）.doc\", \"page_no\": 1, \"content\": {\"chars\": 198}, \"score\": 0.5, \"source_chunk_id\": \"kbc_0b9683798ea24ad69eafe674153b20aa6439462b\", \"source_type\": \"paragraph\", \"section_path\": [\"六、感染性疾病\", \"（一）结核病。\", \"糖皮质激素的应用\"], \"source_ref\": \"src38-868fcb3c8329\"}, {\"doc_title\": \"16_儿童癫痫持续状态诊疗共识_2022.pdf\", \"page_no\": 5, \"content\": {\"chars\": 383}, \"score\": 0.5, \"source_chunk_id\": \"kbc_8cf0881bdde4db743c7b69a15f4744980fbbb112\", \"source_type\": \"paragraph\", \"section_path\": [\"5 小结\"], \"source_re"
+    },
+    {
+      "step": 42,
+      "args": {
+        "query": "胞磷胆碱 儿童 脑损伤 用法用量 说明书",
+        "top_k": "10"
+      },
+      "result_preview": "{\"ok\": true, \"results\": [{\"doc_title\": \"16_儿童癫痫持续状态诊疗共识_2022.pdf\", \"page_no\": 5, \"content\": {\"chars\": 380}, \"score\": 1.0, \"source_chunk_id\": \"kbc_7a08263ffb882df7cf64dedee63b40f9614499d4\", \"source_type\": \"paragraph\", \"section_path\": [\"5 小结\"], \"source_ref\": \"src2-868fcb3c8329\"}, {\"doc_title\": \"16_儿童癫痫持续状态诊疗共识_2022.pdf\", \"page_no\": 5, \"content\": {\"chars\": 383}, \"score\": 0.5, \"source_chunk_id\": \"kbc_8cf0881bdde4db743c7b69a15f4744980fbbb112\", \"source_type\": \"paragraph\", \"section_path\": [\"5 小结\"], \"source_ref\": \"src3-868fcb3c8329\"}, {\"doc_title\": \"16_儿童癫痫持续状态诊疗共识_2022.pdf\", \"page_no\": 5, \"content\": {\"chars\": 384}, \"score\": 0.3333, \"source_chunk_id\": \"kbc_b8e8f5c4f5178d74df57aca02b62548fffd787fa\", \"source_type\": \"paragraph\", \"section_path\": [\"5 小结\"], \"source_ref\": \"src5-868fcb3c8329\"}, {\"doc_titl"
+    },
+    {
+      "step": 43,
+      "args": {
+        "query": "甲钴胺 穴位注射 儿童 用法用量",
+        "top_k": "10"
+      },
+      "result_preview": "{\"ok\": true, \"results\": [{\"doc_title\": \"16_儿童癫痫持续状态诊疗共识_2022.pdf\", \"page_no\": 5, \"content\": {\"chars\": 380}, \"score\": 1.0, \"source_chunk_id\": \"kbc_7a08263ffb882df7cf64dedee63b40f9614499d4\", \"source_type\": \"paragraph\", \"section_path\": [\"5 小结\"], \"source_ref\": \"src2-868fcb3c8329\"}, {\"doc_title\": \"16_儿童癫痫持续状态诊疗共识_2022.pdf\", \"page_no\": 5, \"content\": {\"chars\": 383}, \"score\": 0.5, \"source_chunk_id\": \"kbc_8cf0881bdde4db743c7b69a15f4744980fbbb112\", \"source_type\": \"paragraph\", \"section_path\": [\"5 小结\"], \"source_ref\": \"src3-868fcb3c8329\"}, {\"doc_title\": \"17_儿童肺炎支原体肺炎诊疗指南_2025.pdf\", \"page_no\": 24, \"content\": {\"chars\": 95}, \"score\": 0.5, \"source_chunk_id\": \"kbc_c9c7574b83f9f5a3b6e36335142fd2e9bda7842e\", \"source_type\": \"paragraph\", \"section_path\": [\"1. 治疗\", \"1.1 轻症\"], \"source_ref\": \"src73-868fcb3c8329\"}, "
+    },
+    {
+      "step": 44,
+      "args": {
+        "query": "复方紫草油 儿童 皮肤 用法用量",
+        "top_k": "10"
+      },
+      "result_preview": "{\"ok\": true, \"results\": [{\"doc_title\": \"16_儿童癫痫持续状态诊疗共识_2022.pdf\", \"page_no\": 5, \"content\": {\"chars\": 380}, \"score\": 1.0, \"source_chunk_id\": \"kbc_7a08263ffb882df7cf64dedee63b40f9614499d4\", \"source_type\": \"paragraph\", \"section_path\": [\"5 小结\"], \"source_ref\": \"src2-868fcb3c8329\"}, {\"doc_title\": \"糖皮质激素类药物临床应用指导原则（卫办医政发〔2011〕23号）.doc\", \"page_no\": 1, \"content\": {\"chars\": 257}, \"score\": 0.5, \"source_chunk_id\": \"kbc_4c710e07b24d8fbafdce32c941135ad2db11ec6b\", \"source_type\": \"paragraph\", \"section_path\": [\"十、皮肤疾病\", \"（五）湿疹与皮炎。\", \"糖皮质激素的应用\"], \"source_ref\": \"src76-868fcb3c8329\"}, {\"doc_title\": \"16_儿童癫痫持续状态诊疗共识_2022.pdf\", \"page_no\": 5, \"content\": {\"chars\": 383}, \"score\": 0.3333, \"source_chunk_id\": \"kbc_8cf0881bdde4db743c7b69a15f4744980fbbb112\", \"source_type\": \"paragraph\", \"section_path\": [\"5 小结\"], \"sourc"
+    },
+    {
+      "step": 45,
+      "args": {
+        "query": "维生素AD滴剂 儿童 700u 用法用量",
+        "top_k": "10"
+      },
+      "result_preview": "{\"ok\": true, \"results\": [{\"doc_title\": \"16_儿童癫痫持续状态诊疗共识_2022.pdf\", \"page_no\": 5, \"content\": {\"chars\": 380}, \"score\": 1.0, \"source_chunk_id\": \"kbc_7a08263ffb882df7cf64dedee63b40f9614499d4\", \"source_type\": \"paragraph\", \"section_path\": [\"5 小结\"], \"source_ref\": \"src2-868fcb3c8329\"}, {\"doc_title\": \"17_儿童肺炎支原体肺炎诊疗指南_2025.pdf\", \"page_no\": 24, \"content\": {\"chars\": 95}, \"score\": 1.0, \"source_chunk_id\": \"kbc_c9c7574b83f9f5a3b6e36335142fd2e9bda7842e\", \"source_type\": \"paragraph\", \"section_path\": [\"1. 治疗\", \"1.1 轻症\"], \"source_ref\": \"src73-868fcb3c8329\"}, {\"doc_title\": \"糖皮质激素类药物临床应用指导原则（卫办医政发〔2011〕23号）.doc\", \"page_no\": 1, \"content\": {\"chars\": 395}, \"score\": 0.5, \"source_chunk_id\": \"kbc_0065aa538706241b514d69201b8656e42171bcef\", \"source_type\": \"paragraph\", \"section_path\": [\"十、皮肤疾病\", \"（一）天疱疮。\", \"糖皮质激素的应用\"],"
+    },
+    {
+      "step": 46,
+      "args": {
+        "query": "儿童 脑损伤 康复 促智药物 神经节苷脂 胞磷胆碱 艾地苯醌 醒脑静 推荐 指南",
+        "top_k": "10"
+      },
+      "result_preview": "{\"ok\": true, \"results\": [{\"doc_title\": \"抗菌药物临床应用指导原则（2015年版）.pdf\", \"page_no\": 11, \"content\": {\"chars\": 377}, \"score\": 1.0, \"source_chunk_id\": \"kbc_c125ddd98589c10426e0685977fc249514aa7c39\", \"source_type\": \"paragraph\", \"section_path\": [], \"source_ref\": \"src84-868fcb3c8329\"}, {\"doc_title\": \"07_儿童急性坏死性脑病诊疗方案_2023.pdf\", \"page_no\": 8, \"content\": {\"chars\": 66}, \"score\": 1.0, \"source_chunk_id\": \"kbc_fd869cde1776dba6f2b033d3020150a3126f3798\", \"source_type\": \"paragraph\", \"section_path\": [\"十、治疗\"], \"source_ref\": \"src43-868fcb3c8329\"}, {\"doc_title\": \"16_儿童癫痫持续状态诊疗共识_2022.pdf\", \"page_no\": 5, \"content\": {\"chars\": 380}, \"score\": 0.5, \"source_chunk_id\": \"kbc_7a08263ffb882df7cf64dedee63b40f9614499d4\", \"source_type\": \"paragraph\", \"section_path\": [\"5 小结\"], \"source_ref\": \"src2-868fcb3c8329\"}, {\"doc_title\": \"1"
+    },
+    {
+      "step": 47,
+      "args": {
+        "query": "左乙拉西坦 癫痫持续状态 共识 口服 维持剂量 mg/kg bid",
+        "top_k": "10"
+      },
+      "result_preview": "{\"ok\": true, \"results\": [{\"doc_title\": \"16_儿童癫痫持续状态诊疗共识_2022.pdf\", \"page_no\": 4, \"content\": {\"chars\": 107}, \"score\": 0.1218, \"source_chunk_id\": \"kbc_6ca20389f7e4505a467efc39b59132bf88a8c2de\", \"source_type\": \"table_row\", \"section_path\": [], \"source_ref\": \"src14-868fcb3c8329\"}], \"total\": 1, \"retrieval_status\": \"complete\", \"retrieval_mode\": \"hybrid\", \"limitations\": [\"context_truncated\"], \"notice\": \"本次检索结果都已在本次运行中返回过，资料里可能没有更多相关内容。本主题不要再调用 search_skill_kb，换词或原样重复都不行。现在就按已有结果提交本主题的结论：能判断的照常判断，查不到依据的项标为需人工并写明缺哪类依据，不要编造。\", \"identity_gap\": \"reference_identity_not_eligible\", \"reference_identity_excluded_count\": 9, \"model_visible_count\": 1, \"content_char_budget\": 40000, \"report_instruction\": \"补充已返回；结合默认事实与已有指南集中完成宿主报告。需要原文措辞时按回执的 source_ref 补读，不可凭记忆写原文；不要无目的重复读同一页。缺少实际给药/资料时保留该项人工缺口。facts用fact_id；le"
+    },
+    {
+      "step": 48,
+      "args": {
+        "query": "左乙拉西坦 癫痫持续状态 共识 口服 维持剂量 mg/kg bid",
+        "top_k": "10"
+      },
+      "result_preview": "{\"ok\": true, \"results\": [{\"doc_title\": \"16_儿童癫痫持续状态诊疗共识_2022.pdf\", \"page_no\": 4, \"content\": {\"chars\": 107}, \"score\": 0.1218, \"source_chunk_id\": \"kbc_6ca20389f7e4505a467efc39b59132bf88a8c2de\", \"source_type\": \"table_row\", \"section_path\": [], \"source_ref\": \"src14-868fcb3c8329\"}], \"total\": 1, \"retrieval_status\": \"complete\", \"retrieval_mode\": \"hybrid\", \"limitations\": [\"context_truncated\"], \"notice\": \"本次检索结果都已在本次运行中返回过，资料里可能没有更多相关内容。本主题不要再调用 search_skill_kb，换词或原样重复都不行。现在就按已有结果提交本主题的结论：能判断的照常判断，查不到依据的项标为需人工并写明缺哪类依据，不要编造。 本调用与本次运行此前的一次调用完全相同，结果没有变化；直接使用已返回的结果继续或提交报告，不要重复同一调用。\", \"identity_gap\": \"reference_identity_not_eligible\", \"reference_identity_excluded_count\": 9, \"model_visible_count\": 1, \"content_char_budget\": 40000, \"report_instruction\": \"补充已返回；结合默认事实与已有指南集中完成宿主报告。需要原文措辞时按回执的 source_ref 补读，不"
+    }
+  ],
+  "interaction_tool_called": false
+}

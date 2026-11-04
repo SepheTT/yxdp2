@@ -534,7 +534,7 @@ def _run_node_slot(
         counter.executions += 1
         executions = counter.executions
     if executions > MAX_NODE_EXECUTIONS:
-        return _failure_entry(
+        entry = _failure_entry(
             node,
             iteration_index=iteration_index,
             code=CODE_EXECUTION_LIMIT,
@@ -542,6 +542,12 @@ def _run_node_slot(
             started=started,
             attempts=0,
         )
+        from app.services.runtime_limit_visibility import safe_hit as hit
+        entry['limit_hits'] = [hit('execution_count_cap', phase='assess',
+            limit_key='workflow.max_node_executions', effective_value=MAX_NODE_EXECUTIONS,
+            used=executions-1, attempted=1, unit='executions', measurement='actual',
+            source='platform_default', owner=dict(node_id=node_id), effect='incomplete')]
+        return entry
     try:
         result, attempts = _execute_node(
             state, node, resolver, owner=owner, iteration_index=iteration_index,
@@ -561,6 +567,8 @@ def _run_node_slot(
             attempts=int(getattr(exc, "attempts", 1) or 1),
         )
         record = getattr(exc, "operation_record", None)
+        if getattr(exc, 'limit_hits', None):
+            entry['limit_hits'] = exc.limit_hits
         if isinstance(record, dict):
             entry["operation_record"] = record
         if exc.code == 'workflow_table_result_invalid':
@@ -1676,7 +1684,9 @@ def _make_llm_invoke(target: Any, run_id: str, *, user_table_ctx=None) -> Callab
                 )
         data = request()
         text = data["choices"][0]["message"]["content"] or ""
-        return sanitize_llm_text(text, strip_think=settings.llm_reasoning_split).strip()
+        from app.services.general_workflow_v2_executors import ObservedLlmText
+        return ObservedLlmText(sanitize_llm_text(text, strip_think=settings.llm_reasoning_split).strip(),
+            response=data, requested_output=max_tokens)
 
     return invoke
 

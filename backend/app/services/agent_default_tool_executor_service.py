@@ -9,7 +9,7 @@ from typing import Any, Callable
 
 from app.services import source_read_lifecycle_service as source_lifecycle
 from app.core.config import get_settings
-from app.core.database import fetch_all, fetch_one, get_conn
+from app.core.database import execute, fetch_all, fetch_one, get_conn
 from app.services.agent_runtime_job_ownership_service import (
     owned_tool_invocation_ids,
     owned_tool_invocation_sql,
@@ -716,6 +716,22 @@ def execute_agent_runtime_tool_job_sync(
             conn.commit()
             return {"invocation_id": invocation_id, "claimed": False, "result_discarded": True}
         result, receipt_evidence_refs = _attach_finalizer_facts(normalized_result, dispatch_ctx)
+        from app.services.runtime_limit_visibility import safe_build_visibility as build_visibility
+        visibility = build_visibility(status='running', error_target=result, trace=lambda: dict(
+            steps=dispatch_ctx.trace_steps if dispatch_ctx is not None else [],
+            limit_hits=result.get('limit_hits') or []), run_id=str(current['run_id']))
+        if visibility.get('hits'):
+            for entry in visibility['hits']:
+                entry['owner']['tool_invocation_id'] = invocation_id
+            result['limit_hits'] = visibility['hits']
+            # Same owned tool-completion transaction as the durable receipt;
+            # terminal projection/statistics read these facts without another
+            # read of source bodies or a second budget calculation.
+            execute(conn, """UPDATE chat_agent_turns SET dispatch_context_json=jsonb_set(
+                dispatch_context_json,'{runtime_limit_hits}',
+                COALESCE(dispatch_context_json->'runtime_limit_hits','[]'::jsonb) || %s::jsonb)
+                WHERE runtime_run_id=%s AND state<>'terminal'""",
+                (json.dumps(visibility['hits'], ensure_ascii=False), current['run_id']))
         if not succeeded and not cancelled:
             local_failure = _controlled_failure(conn, current, str(result.get("error") or "agent_tool_failed"))
             if local_failure is not None:

@@ -152,6 +152,8 @@ def build_content_work_context(
         (session_id,),
     )
     previous_answer = None
+    from app.services.runtime_limit_visibility import safe_prefix_hit as prefix_hit
+    limit_hits = []
     if answer:
         text = str(answer.get("content") or "")
         message_id = str(answer.get("message_id") or "")
@@ -164,6 +166,10 @@ def build_content_work_context(
                 message_id=message_id,
             ),
         }
+        sources = _json_object(_json_object(answer.get('artifact_json')).get('knowledge_grounding')).get('sources') or []
+        sources = sources if isinstance(sources, list) else []
+        limit_hits.extend(prefix_hit(key='chat.context.citations', original=len(sources), delivered=min(100, len(sources)),
+            maximum=100, unit='objects', phase='prepare', code='context_history_cap', scope=dict(message_id=message_id)))
 
     rows = fetch_all(
         conn,
@@ -204,6 +210,10 @@ def build_content_work_context(
         (session_id, MAX_ARTIFACT_CANDIDATES + 1),
     )
     complete = len(rows) <= MAX_ARTIFACT_CANDIDATES
+    if not complete:
+        limit_hits.extend(prefix_hit(key='chat.context.artifacts', original=None, delivered=MAX_ARTIFACT_CANDIDATES,
+            maximum=MAX_ARTIFACT_CANDIDATES, unit='objects', phase='prepare', code='context_history_cap',
+            scope=dict(session_id=session_id, at_least_omitted=1)))
     candidates = [_artifact_candidate(row) for row in rows[:MAX_ARTIFACT_CANDIDATES]]
     candidate_ids = {candidate["artifact_id"] for candidate in candidates}
     predecessor_ids: set[str] = set()
@@ -264,6 +274,7 @@ def build_content_work_context(
         "artifact_candidates": candidates,
         "artifact_candidates_complete": complete,
         "unique_artifact_leaf_id": leaf_ids[0] if complete and len(leaf_ids) == 1 else None,
+        **(dict(limit_hits=limit_hits) if limit_hits else {}),
     }
 
 
@@ -354,6 +365,7 @@ def list_current_evidence_results(
     parent_run_id: str,
     session_id: str,
     user_id: str,
+    limit_hits: list | None = None,
 ) -> list[dict[str, Any]]:
     """List opaque result handles; source bodies remain Host-only."""
 
@@ -366,8 +378,14 @@ def list_current_evidence_results(
         not isinstance(contract, dict)
         or str(contract.get("actor_user_id") or "") != user_id
         or str(contract.get("chat_session_id") or "") != session_id
-        or len(rows) > MAX_CURRENT_EVIDENCE_RESULTS
     ):
+        return []
+    if len(rows) > MAX_CURRENT_EVIDENCE_RESULTS:
+        if limit_hits is not None:
+            from app.services.runtime_limit_visibility import safe_prefix_hit as prefix_hit
+            limit_hits.extend(prefix_hit(key='chat.context.current_evidence', original=len(rows), delivered=0,
+                maximum=MAX_CURRENT_EVIDENCE_RESULTS, unit='objects', phase='prepare', code='context_history_cap',
+                scope=dict(run_id=parent_run_id)))
         return []
     result: list[dict[str, Any]] = []
     for index, row in enumerate(rows[:MAX_CURRENT_EVIDENCE_RESULTS]):

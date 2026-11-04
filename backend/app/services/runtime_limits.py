@@ -16,6 +16,10 @@ STOP_LABELS = dict(input_cap='单次输入已达到模型的有效容量',
     tool_call_incomplete='工具连续执行失败，已转为提交已保存结果',
     repeated_empty_search='重复检索未取得新资料，已停止继续读取',
     report_output_truncated='报告输出被截断，尚未完整提交',
+    output_truncated='输出达到上限，尚未完整提交',
+    submission_no_progress='连续尝试后没有保存新结果，已停止继续提交',
+    prefetch_time_cap='材料准备时间已用完，部分材料尚未交付',
+    prefetch_response_cap='材料准备次数已用完，部分材料尚未交付',
     item_submission_correction='部分检查结果提交不合格，已转为收尾',
     findings_required='连续读取原文后未记录发现，已停止继续读取',
     cumulative_input_cap='本次累计输入额度已用完', time_cap='本次检查时间已用完',
@@ -29,7 +33,13 @@ STOP_LABELS = dict(input_cap='单次输入已达到模型的有效容量',
 
 
 def stop_label(reason):
-    return STOP_LABELS.get(reason, '本次未能形成完整结果，请复核已保存部分')
+    if reason in STOP_LABELS:
+        return STOP_LABELS[reason]
+    from app.services.runtime_limit_visibility import ALIASES, LIMITS
+    normalized = ALIASES.get(reason, reason)
+    if normalized in LIMITS:
+        return LIMITS[normalized][2]
+    return '本次未能形成完整结果，请复核已保存部分'
 
 
 def validate_capacity(value):
@@ -73,6 +83,8 @@ def admit_target_payload(target, payload):
     if output:
         payload['max_tokens'] = min(payload.get('max_tokens') or output, output)
     if (loop is not None or limits.get('enforce_input') or limits['capacity_source'] != 'unknown') and estimate_tokens(payload) > maximum:
+        if loop is not None:
+            loop.record_limit_hit('input_cap', payload=payload)
         raise ToolLoopBudgetExceeded('input_cap')
     return {**limits, 'S':maximum, 'O':output, **(dict(C=loop.max_total_input,T=loop.max_seconds) if loop else {})}
 
@@ -157,6 +169,14 @@ def reserve_pool(target, payload, tokens=None):
             (tokens,row['run_id'],tokens))
         conn.commit()
     if not accepted:
+        if loop is not None:
+            from app.services.runtime_limit_visibility import safe_hit as hit
+            pool = loads_json(row['options_json'], {})['_runtime_input_pool']
+            loop.add_limit_hit(hit('cumulative_input_cap', limit_key='parent_pool.C',
+                effective_value=pool['limits']['C'], used=max(pool['estimated'], pool['actual']),
+                attempted=tokens, measurement='estimated', source='frozen', origin='platform_default',
+                owner=dict(run_id=row['run_id']), unfinished=[dict(kind='unsubmitted', known=False,
+                    unknown_reason='remaining_parent_scope_not_enumerated')]))
         raise ToolLoopBudgetExceeded('cumulative_input_cap')
     return dict(run_id=row['run_id'], estimated=tokens, limits=loads_json(row['options_json'], {})['_runtime_input_pool']['limits'])
 
@@ -351,6 +371,17 @@ def apply_budget(loop, frozen, *, objects=None):
         loop.max_seconds = min(loop.max_seconds, max(0,(deadline-datetime.now(timezone.utc)).total_seconds()))
     loop.reserve_seconds = min(120, loop.max_seconds)
     loop.frozen_limits = {**deepcopy(budget), 'cumulative_input_limit_enabled':loop.max_total_input is not None}
+    # Display provenance only: keep the frozen policy and all arithmetic above intact.
+    loop.limit_provenance.update(
+        S=dict(source='frozen', origin='model_registry' if budget.get('capacity_source') != 'unknown' else 'unknown',
+            constraints=[dict(key='S', value=budget['S'], source='frozen')]),
+        C=dict(source='frozen', origin='platform_default', constraints=[
+            dict(key='C', value=budget['C'], source='frozen', basis=budget.get('C_source')),
+            dict(key='object_count', value=budget.get('object_count'), source='frozen',
+                basis='ceil(C/object_count)' if objects is None and budget.get('object_count', 1) > 1 else None)]),
+        T=dict(source='frozen', origin='platform_default', constraints=[
+            dict(key='item_seconds' if objects is None else 'T-600', value=budget['item_seconds'] if objects is None else budget['T']-600,
+                source='frozen'), dict(key='parent_deadline_at', value=frozen.get('parent_deadline_at'), source='frozen')]))
     if loop.max_output:
         loop.final_output_tokens = min(loop.final_output_tokens, loop.max_output)
     return True

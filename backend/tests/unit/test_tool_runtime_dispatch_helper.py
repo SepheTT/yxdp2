@@ -55,6 +55,11 @@ class FakeSandboxSession:
         self.files[path] = "command stdout"
         return True
 
+    def _do_offload(self, content: str, path: str) -> bool:
+        self.offloaded.append(path)
+        self.files[path] = content
+        return True
+
 
 class _ResultMutatingSession(FakeSandboxSession):
     """execute_command mutates /work/result_main.json so the prevalidation
@@ -165,6 +170,7 @@ class TestToolRuntimeDispatchHelper(unittest.TestCase):
 
         session = FakeSandboxSession()
         session.last_stdout_was_truncated = True
+        session._last_raw_stdout = 'x' * 16001
         ctx = _dispatch_ctx(session=session)
         ctx.counters.tool_calls_executed = 7
 

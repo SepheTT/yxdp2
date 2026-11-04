@@ -1,4 +1,5 @@
 "use client";
+import {RuntimeLimitNotice} from '@/components/skill-run/RuntimeLimitNotice';
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { ApiRequestError, getSavedVersionPreview, getUnifiedSkillRunDetail, getResultViewItems, downloadResultView, type SkillRunDetail, type BatchResultRow, type BatchResultView } from "@/lib/api";
@@ -95,7 +96,7 @@ export function BatchResultTable({ runId, legacyDetail, refreshKey, onOverviewCh
             onClick={() => setOpen(row)} onKeyDown={e => { if (e.key === "Enter") setOpen(row); }}>
           <td className="whitespace-nowrap px-3 py-2">{row.label}</td>
           <td className="whitespace-nowrap px-3 py-2 font-medium">{row.display}</td>
-          <td className="px-3 py-2 leading-6">{row.summary}</td>
+          <td className="px-3 py-2 leading-6">{row.summary}<RuntimeLimitNotice value={row.result_completion?.runtime_limits} /></td>
           <td className="whitespace-nowrap px-3 py-2">{runDuration(row.duration_ms)}</td>
           <td className="whitespace-nowrap px-3 py-2"><button type="button" className="text-primary underline" onClick={e => { e.stopPropagation(); setOpen(row); }}>查看</button>{edited(row) ? <span className="ml-2 text-xs text-warning-fg">已修改</span> : null}</td>
         </tr>)}</tbody>

@@ -65,17 +65,20 @@ void(async()=>{
   const selects=Array.from(document.querySelectorAll('select')) as HTMLSelectElement[];
   const skillSelect=selects.find((el)=>el.textContent?.includes('全部能力'))!;
   const conclusionSelect=selects.find((el)=>el.textContent?.includes('全部结论'))!;
+  const completionSelect=selects.find((el)=>el.textContent?.includes('成功但未完成'))!;
   assert.deepEqual(Array.from(conclusionSelect.options).map((o)=>o.textContent),['全部结论','超常处方','合理']);
   fireEvent.change(conclusionSelect,{target:{value:'超常处方'}});
   fireEvent.change(skillSelect,{target:{value:'skill-a'}});
   assert.equal(conclusionSelect.value,'__all__','choosing a skill resets the conclusion choice');
   fireEvent.change(conclusionSelect,{target:{value:'合理'}});
+  fireEvent.change(completionSelect,{target:{value:'success_incomplete'}});
   fireEvent.click(view.getByRole('checkbox'));
   fireEvent.change(document.querySelector('input[type=date]')!,{target:{value:'2026-10-01'}});
   fireEvent.click(view.getByRole('button',{name:/查询/}));
   await waitFor(()=>assert.equal(exportButton().disabled,false));
   const applied=listQueries.at(-1);
   assert.equal(applied.skill_id,'skill-a');assert.equal(applied.conclusion,'合理');assert.equal(applied.edited,true);assert.equal(applied.date_from,'2026-10-01');
+  assert.equal(applied.completion,'success_incomplete');
   assert.equal('review_type' in applied,false);
   fireEvent.click(exportButton());
   await waitFor(()=>assert.deepEqual(downloads,['合成能力甲.xlsx']));
@@ -88,6 +91,7 @@ void(async()=>{
   await waitFor(()=>assert.equal(exportButton().disabled,true));
   const cleared=listQueries.at(-1);
   assert.equal(cleared.skill_id,undefined);assert.equal(cleared.conclusion,undefined);assert.equal(cleared.edited,undefined);
+  assert.equal(cleared.completion,undefined);assert.equal(completionSelect.value,'__all__');
   assert.equal(skillSelect.value,'__all__');assert.equal(view.getByRole('checkbox').getAttribute('aria-checked'),'false');
   cleanup();exportStatus=200;
  }

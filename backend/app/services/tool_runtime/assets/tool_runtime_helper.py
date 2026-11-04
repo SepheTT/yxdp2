@@ -195,12 +195,17 @@ def _fit_response(payload: dict[str, Any]) -> dict[str, Any]:
     if len(encoded) <= MAX_RESPONSE_CHARS:
         return payload
     rows = payload.get("rows")
+    delivery = payload.setdefault("delivery", {})
+    delivery["response_rows_omitted"] = len(rows) if isinstance(rows, list) else 0
+    delivery["response_chars_limit"] = MAX_RESPONSE_CHARS
     if isinstance(rows, list):
         payload["truncated"] = True
         while rows and len(json.dumps(payload, ensure_ascii=False, sort_keys=True)) > MAX_RESPONSE_CHARS:
             rows.pop()
         payload["row_count"] = len(rows)
+        delivery["response_rows_omitted"] -= len(rows)
     if len(json.dumps(payload, ensure_ascii=False, sort_keys=True)) > MAX_RESPONSE_CHARS:
+        delivery["response_rows_omitted"] += len(payload.get("rows") or [])
         payload["rows"] = []
         payload["row_count"] = 0
         payload["truncated"] = True
@@ -245,14 +250,17 @@ def _query_sqlite_readonly(request: dict[str, Any]) -> dict[str, Any]:
         cur = conn.execute(sql)
         columns = [str(item[0]) for item in (cur.description or [])]
         raw_rows = cur.fetchmany(max_rows + 1)
-        truncated = len(raw_rows) > max_rows
+        more_rows = len(raw_rows) > max_rows
+        truncated = more_rows
         raw_rows = raw_rows[:max_rows]
+        fields_truncated = 0
         rows: list[list[Any]] = []
         for raw_row in raw_rows:
             row: list[Any] = []
             for value in raw_row:
                 json_value, value_truncated = _jsonable_value(value, max_chars=max_field_chars)
                 truncated = truncated or value_truncated
+                fields_truncated += int(value_truncated)
                 row.append(json_value)
             rows.append(row)
         return _fit_response(
@@ -262,6 +270,8 @@ def _query_sqlite_readonly(request: dict[str, Any]) -> dict[str, Any]:
                 "rows": rows,
                 "row_count": len(rows),
                 "truncated": truncated,
+                "delivery": {"row_limit": max_rows, "has_more_rows": more_rows,
+                    "field_chars_limit": max_field_chars, "fields_truncated": fields_truncated},
             }
         )
     except sqlite3.OperationalError as exc:

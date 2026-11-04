@@ -114,7 +114,7 @@ def _retry_child(conn, run_id, *, allow_incomplete=False):
     import uuid
     from app.core.database import execute, dumps_json, utc_now_iso
     row = fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s FOR UPDATE', (run_id,))
-    from app.services.check_result_completion import for_saved_run
+    from app.services.runtime_limit_visibility import safe_for_saved_run as for_saved_run
     incomplete = for_saved_run(row) if row and allow_incomplete and row['status'] == 'success' else None
     if not row or (row['status'] not in ('failed', 'cancelled')
             and not (incomplete and incomplete['state'] == 'incomplete')):

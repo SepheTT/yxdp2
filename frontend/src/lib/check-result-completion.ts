@@ -1,5 +1,7 @@
 // Backend-derived display contract. Do not reconstruct coverage from lifecycle or issue count.
 export type CheckCompletionValue = {
+  runtime_limits?: import('./runtime-limit-visibility').RuntimeLimitVisibility;
+  limit_codes?: string[]; limit_message?: string;
   state: 'complete' | 'incomplete' | 'coverage_unknown' | 'processing'; label: string;
   coverage_known: boolean; scope_note?: string | null; expected: number | null; checked: number; manual_count: number; issue_count: number;
   pending: {label: string; reason: string; next_step: string}[];

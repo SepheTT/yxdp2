@@ -99,6 +99,17 @@ class ToolResultTests(unittest.TestCase):
         [section] = tools.label_sections(dict(name='合成药片', sections=['适应证']), self.registry)['results']
         self.assertEqual((section['section_name'], section['content']), ('适应证', '合成适应症原文'))
 
+    def test_long_package_section_marks_unread_tail_without_fake_continuation(self):
+        package=SimpleNamespace(version='synthetic-v1',find=lambda *a:dict(results=[dict(
+            locator=dict(label_id='synthetic',level='name'),section='合成节',title='合成资料',text='字'*4000+'尾')],reason_codes=[]))
+        with patch.object(tools,'label_package',return_value=(package,[])):
+            value=tools.label_sections(dict(name='合成对象',sections=['合成节']),self.registry)
+        section,=value['results']
+        self.assertEqual((section['original_chars'],section['delivered_chars'],section['tail_readable']),(4001,4000,False))
+        entry,=value['limit_hits']
+        self.assertEqual((entry['code'],entry['effect'],entry['unfinished'][0]['remaining']),('read_window_cap','incomplete',1))
+        self.assertFalse(entry['next_step']['available'])
+
     def test_citation_holds_only_while_the_same_version_is_installed(self):
         ref = tools.interactions(dict(drugs=['合成甲', '合成乙']), self.registry)['results'][0]['source_ref']
         label = tools.label_sections(dict(name='合成药片', sections=['适应症']), self.registry)['results'][0]['source_ref']

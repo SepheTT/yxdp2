@@ -61,10 +61,21 @@ def for_saved_run(row):
     schema = _object(snapshot.get('output_schema_json')) or _object(snapshot.get('output_schema'))
     contract = schema.get('result_contract') or {}
     options = _object(row.get('options')) or _object(row.get('options_json'))
+    c = None
     if (is_check_result(report) or options.get('_table_object_binding')
             or contract.get('kind') in ('patient_record_report', 'check_items_report', 'check_runner_report')):
-        return derive(report, status=row.get('status'), trace=saved_trace(row), version=snapshot)
-    return None
+        c = derive(report, status=row.get('status'), trace=saved_trace(row), version=snapshot)
+    from app.services.runtime_limit_visibility import build_visibility
+    visibility = build_visibility(report=report, status=row.get('status'), trace=saved_trace(row),
+        frozen=snapshot.get('_runtime_limits'), completion=c, run_id=row.get('run_id'),
+        frozen_ref=dict(run_id=row.get('run_id'), path='skill_version_snapshot_json._runtime_limits')
+            if snapshot.get('_runtime_limits') else None)
+    if visibility.get('runtime_limits_error'):
+        row['runtime_limits_error'] = visibility['runtime_limits_error']
+        return {**c, 'runtime_limits_error': visibility['runtime_limits_error']} if c else None
+    if visibility['hits'] or visibility.get('message') or completion_blockers(report, version=snapshot):
+        return {**visibility['result_completion'], 'runtime_limits': visibility}
+    return c
 
 
 def _stops(report, trace):
@@ -104,10 +115,29 @@ def is_check_result(report):
         or 'sections' in report and 'rows' in report)
 
 
+def required_material_coverage(report):
+    """Read the host's required subset without changing enumerated-object facts.
+
+    Old reports have no subset receipt: their existing counts remain the only
+    delivery evidence, including historical question-scoped zero-delivery runs.
+    """
+    coverage = report.get('material_coverage') or {}
+    fields = ('expected_count', 'delivered_count', 'pending_count')
+    values = [coverage.get('required_' + field) for field in fields]
+    if (all(type(value) is int and value >= 0 for value in values)
+            and values[0] == values[1] + values[2]
+            and type(coverage.get('required_expected_complete')) is bool):
+        return {**coverage, **dict(zip(fields, values)),
+            'expected_complete': coverage['required_expected_complete'],
+            'delivery_scope': 'required',
+            'objects': [obj for obj in coverage.get('objects') or [] if obj.get('required_delivery') is True]}
+    return coverage
+
+
 def ledger_scope_closed(report):
     """Saved positive proof for the historical all-outside-scope exception."""
     ledger = report.get('ledger') or []
-    coverage = report.get('material_coverage') or {}
+    coverage = required_material_coverage(report)
     identities = {row.get('entry_id') for row in ledger}
     return bool(ledger and None not in identities and len(identities) == len(ledger)
         and all(row.get('verdict') == 'not_applicable' for row in ledger)
@@ -134,6 +164,41 @@ def question_report(report, version=None):
         return mode == 'not_applicable' and not medication_ledger
     mode = (report.get('material_coverage') or {}).get('ledger_mode')
     return mode == 'not_applicable' or mode is None and report.get('ledger_status') == 'not_applicable' and not report.get('ledger')
+
+
+def question_scoped_delivery(report, version=None):
+    if report.get('schema_version') or report.get('decision'):
+        return False
+    return (report.get('material_coverage') or {}).get('question_scoped') is True or question_report(report, version)
+
+
+def material_delivery_missing(report):
+    coverage = required_material_coverage(report)
+    expected, delivered = coverage.get('expected_count'), coverage.get('delivered_count')
+    return type(expected) is int and type(delivered) is int and expected > 0 and delivered < expected
+
+
+def completion_blockers(report, *, version=None):
+    """Negative evidence can downgrade completion; it never proves coverage.
+
+    Counts alone do not make unread default material a question obligation.
+    Explicit model gaps and non-scoped delivery gaps remain blockers.
+    """
+    result = []
+    from app.services.patient_record_report_presentation import gap_detail
+    for gap in report.get('gaps') or []:
+        if gap.get('code') == 'coverage_incomplete' and gap.get('detail_origin') == 'model':
+            result.append(_pending('模型自述的未完成范围', gap_detail(gap) or '模型说明部分要求尚未完成'))
+    coverage = required_material_coverage(report)
+    expected, delivered = coverage.get('expected_count'), coverage.get('delivered_count')
+    scoped = question_scoped_delivery(report, version)
+    if material_delivery_missing(report) and (result or not scoped):
+        scope = '本次必需' if coverage.get('delivery_scope') == 'required' else '已列出'
+        why = f'{scope} {expected} 条材料，实际交付 {delivered} 条，尚有 {expected-delivered} 条未交付'
+        if scoped:
+            why += '；本次按问题读取，模型另自报未查全，需核对其明确缺口'
+        result.append(_pending('材料交付范围', why))
+    return result
 
 
 def derive(report=None, *, status=None, trace=None, reason=None, version=None):
@@ -223,7 +288,7 @@ def derive(report=None, *, status=None, trace=None, reason=None, version=None):
                 manual.append(_pending(f'结果第{n}行', '；'.join(row.get('review_reasons') or []) or '依据不足', manual=True))
     elif report.get('encounter_ref'):
         ledger = [] if question else report.get('ledger') or []
-        coverage = report.get('material_coverage') or {}
+        coverage = required_material_coverage(report)
         # Material counts are not a skill checklist. Only a real per-item ledger
         # with host-confirmed enumeration can establish the denominator.
         known = bool(ledger and report.get('ledger_status') != 'not_applicable'
@@ -259,6 +324,8 @@ def derive(report=None, *, status=None, trace=None, reason=None, version=None):
         from app.services.patient_record_report_presentation import gap_detail
         for g in report.get('gaps') or []:
             detail = gap_detail(g)
+            if g.get('code') == 'coverage_incomplete' and g.get('detail_origin') == 'model':
+                continue  # One shared conservative rule below, including scoped questions.
             # New model explanations are display text, never host coverage annotations.
             host_detail = '' if g.get('detail_origin') == 'model' else detail
             if question and g.get('code') == 'coverage_incomplete' and not interrupted:
@@ -284,6 +351,7 @@ def derive(report=None, *, status=None, trace=None, reason=None, version=None):
                 manual.append(_pending('依据缺口', detail or {
                     'record_evidence_missing':'病历缺少所需记载', 'basis_not_found':'未找到可核对依据',
                     'recognition_uncertain':'原文识别存疑'}[g['code']], manual=True))
+    pending.extend(completion_blockers(report, version=version))
     if reason:
         pending.append(_pending('本次检查', reason))
     if interrupted and not pending:
@@ -292,6 +360,8 @@ def derive(report=None, *, status=None, trace=None, reason=None, version=None):
         state, label = 'processing', '处理中'
     elif pending or interrupted:
         state, label = 'incomplete', '未完成'
+    elif question_scoped_delivery(report, version) and material_delivery_missing(report):
+        state, label = 'coverage_unknown', '结果已生成，覆盖范围待核对'
     elif not known and not question:
         state, label = 'coverage_unknown', '结果已生成，覆盖范围待核对'
     else:
@@ -300,6 +370,9 @@ def derive(report=None, *, status=None, trace=None, reason=None, version=None):
     # Not an unchecked item: a statement about what the platform can prove.
     scope_note = ('此技能无逐项清单，覆盖范围由技能自述' if question else None if known else
         '没有可核验的逐项检查结果，覆盖范围待核对')
+    if question_scoped_delivery(report, version) and material_delivery_missing(report):
+        scope_note = ('本次按问题读取；其余预先整理的条目未全读，尚未确认是否属于本次要求。'
+            '完成判断另以明确缺口、执行中断及实际提交为准。')
     return dict(state=state, label=label, coverage_known=known, expected=expected, scope_note=scope_note,
         checked=done, manual_count=len(manual), issue_count=issue_count,
         pending=pending, manual=manual, stop_reasons=[stop_label(c) + ('（各项结论已全部提交）' if after_all_submitted else '')
@@ -332,7 +405,11 @@ def explanation(c):
 
 def list_summary(c):
     # No report prose or source excerpts on list summaries.
-    return {**c, 'pending': [], 'manual': []}
+    summary = {k: v for k, v in c.items() if k != 'runtime_limits'}
+    if c.get('runtime_limits'):
+        summary['limit_codes'] = sorted({e['code'] for e in c['runtime_limits']['hits']})
+        summary['limit_message'] = c['runtime_limits']['message']
+    return {**summary, 'pending': [], 'manual': []}
 
 
 def table_item_completion(item, *, parent_status=None, fallback_report=None, trace=None):

@@ -4,6 +4,7 @@ import ReactMarkdown from "react-markdown";
 import { plainLatex, remarkPlainLatex } from "@/lib/plain-latex";
 import remarkGfm from "remark-gfm";
 import { API_BASE, getAuthToken } from "@/lib/api";
+import {RuntimeLimitNotice} from '@/components/skill-run/RuntimeLimitNotice';
 
 export function isSourceQaInvocation(inv: {args?: unknown; result?: unknown}) {
   let result: any = inv.result;
@@ -74,6 +75,7 @@ export function SourceQaSources({ value, sessionId, body }: {value: any; session
   const metadata = (s: Partial<Source>) => s.source_type === "label_package"
     ? <span className="text-xs text-muted-foreground">{s.match_label} · 数据包 {s.package_version} · 授权状态：{s.data_license}</span> : null;
   return <section className="min-w-0 my-2" data-testid="source-qa-result">
+    <RuntimeLimitNotice value={value.runtime_limits} />
     <p className="mb-3 text-xs text-muted-foreground">资料问答 · {label[execution] || "状态未知"} · 未独立模型核查</p>
     <div className="prose prose-sm max-w-none break-words dark:prose-invert [&_pre]:overflow-x-auto">
       <ReactMarkdown remarkPlugins={[[remarkGfm, { singleTilde: false }], remarkPlainLatex, sourceCitationPlugin(new Set(Object.keys(sources)))]} components={{

@@ -249,6 +249,8 @@ export type ReviewListResponse = {
 };
 
 export type ReviewQuery = {
+  completion?: string;
+  limit_code?: string;
   status?: RunStatus | "";
   skill_id?: string;
   conclusion?: string;
@@ -3148,6 +3150,8 @@ export async function listSkillRuns(query: ReviewQuery & { skill_version_id?: st
       status: query.status,
       conclusion: query.conclusion,
       edited: query.edited ? "true" : undefined,
+      completion: query.completion,
+      limit_code: query.limit_code,
       date_from: query.date_from,
       date_to: query.date_to,
       keyword: query.keyword,
@@ -6837,6 +6841,7 @@ export async function cancelSavedVersionPreview(runId: string): Promise<{
  * polling must use this owner-scoped Studio endpoint instead.
  */
 export type SavedVersionPreviewDetail<TOutput = import("@/components/skill-run/PatientRecordReport").PatientRecordReportValue | import("@/components/skill-run/CheckItemsReport").CheckItemsReportValue> = {
+  result_completion?: import('./check-result-completion').CheckCompletionValue;
   result_view_source?: 'author' | 'legacy' | null;
   result_view?: AuthorResultView | null;
   skill_version_snapshot?: { skill_id?: string; skill_version_id?: string; version_label?: string; reference_basis_hash?: string; workflow_cards_display_snapshot?: WorkflowCardsDisplaySnapshot } | null;
@@ -11773,6 +11778,7 @@ export function listPendingEncounterTrials(): Promise<{ items: (EncounterTrialRe
 }
 
 export type BatchReport = {
+  runtime_limits?: import('./runtime-limit-visibility').RuntimeLimitVisibility;
   parent_run_id: string;
   status: 'waiting' | 'pending' | 'running' | 'done' | 'failed' | 'not_supported';
   reason?: string | null; failure_code?: string | null;

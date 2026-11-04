@@ -367,6 +367,10 @@ class CollectionReplay(TestCase):
         self.assertTrue(self.session.source_valid(dict(source_ref='large', subrange=dict(start=0, end=length))))
         self.assertFalse(self.session.source_valid(dict(source_ref='large', subrange=dict(start=length, end=len(text)))))
         self.assertEqual(self.registry.delivery_windows['large']['text'], text)
+        entries = [entry for step in self.collection.steps for entry in step.get('limit_hits') or []]
+        self.assertTrue(any(entry['limit_key'] == 'decision.model_visible.items' for entry in entries))
+        self.assertTrue(any(entry['limit_key'] == 'decision.model_visible.text' for entry in entries))
+        self.assertNotIn(text, json.dumps(entries, ensure_ascii=False))
         self.assertEqual(self.collection.project('search_skill_kb', dict(ok=True, results=[]))['results'], [])
 
     def test_batch_schema_shrinks_for_size_and_never_raises_S(self):

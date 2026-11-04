@@ -586,7 +586,8 @@ RUN_CONCLUSION_SQL = '''CASE
 
 
 def _run_list_where(conn, *, user_id, role, department, skill_id=None, skill_version_id=None, status=None,
-                    date_from=None, date_to=None, keyword=None, conclusion=None, edited=False):
+                    date_from=None, date_to=None, keyword=None, conclusion=None, edited=False,
+                    completion=None, limit_code=None):
     """The top-level runs a reader may list; shared by the list page and its export."""
     from app.services.object_access_policy import build_object_read_where
     from app.services.patient_record_run_access import bound_run_read_where
@@ -615,6 +616,21 @@ def _run_list_where(conn, *, user_id, role, department, skill_id=None, skill_ver
     if edited:
         clauses.append("EXISTS (SELECT 1 FROM result_edits e LEFT JOIN general_runs c ON c.run_id=e.run_id"
                        " WHERE e.run_id=gr.run_id OR c.parent_run_id=gr.run_id)")
+    if completion:
+        from app.services.run_completion_sql import completion_state_sql
+        if completion not in ('complete', 'incomplete', 'coverage_unknown', 'processing', 'success_incomplete'):
+            raise SkillRunRouteError(422, 'completion_filter_invalid')
+        if completion == 'success_incomplete':
+            clauses.append("srv.status='success'")
+        clauses.append(f'({completion_state_sql()})=%s')
+        params.append('incomplete' if completion == 'success_incomplete' else completion)
+    if limit_code:
+        from app.services.run_completion_sql import limit_code_filter_sql
+        from app.services.runtime_limit_visibility import LIMITS
+        if limit_code not in LIMITS:
+            raise SkillRunRouteError(422, 'limit_code_filter_invalid')
+        clauses.append('(' + limit_code_filter_sql() + ')')
+        params.extend([limit_code, limit_code])
     return " WHERE "+" AND ".join(clauses), params
 
 
@@ -624,6 +640,8 @@ def list_skill_runs(
     status: str | None = None,
     conclusion: str | None = None,
     edited: bool = False,
+    completion: str | None = None,
+    limit_code: str | None = None,
     date_from: str | None = None,
     date_to: str | None = None,
     keyword: str | None = None,
@@ -638,7 +656,7 @@ def list_skill_runs(
 ) -> dict[str, Any]:
     where, params = _run_list_where(conn, user_id=user_id, role=role, department=department, skill_id=skill_id,
         skill_version_id=skill_version_id, status=status, date_from=date_from, date_to=date_to, keyword=keyword,
-        conclusion=conclusion, edited=edited)
+        conclusion=conclusion, edited=edited, completion=completion, limit_code=limit_code)
     base = RUN_LIST_FROM
     total = fetch_one(conn, "SELECT COUNT(1) AS total "+base+where, tuple(params))
     rows = fetch_all(conn, """SELECT srv.run_id,srv.runner_scope,srv.skill_id AS primary_skill_id,
@@ -654,16 +672,18 @@ def list_skill_runs(
     for row in rows:
         row['review_types'] = loads_json(row.pop('review_types_json'), [])
     # Select saved result inputs separately; never return raw reports on a list.
-    # Traces can be tens of MB: a list judges from the saved report alone (an
-    # interrupted record report already carries its coverage gap).
+    # Traces can be tens of MB: transfer only the normalized summary and known
+    # legacy stop fields, after the same SQL predicates constrain count/page.
     if rows:
-        from app.services.check_result_completion import list_summary, for_saved_run
+        from app.services.runtime_limit_visibility import safe_list_summary as list_summary, safe_for_saved_run as for_saved_run
+        from app.services.run_completion_sql import list_trace_sql
         saved = {r['run_id']: r for r in fetch_all(conn,
-            'SELECT run_id,status,output_object_json,options_json,skill_version_snapshot_json FROM general_runs WHERE run_id=ANY(%s)',
+            'SELECT gr.run_id,gr.status,gr.output_object_json,gr.options_json,gr.skill_version_snapshot_json,'
+            + list_trace_sql() + ' AS trace_json FROM general_runs gr WHERE gr.run_id=ANY(%s)',
             ([r['run_id'] for r in rows],))}
         for row in rows:
             source = saved.get(row['run_id']) or {}
-            c = for_saved_run(dict(source, status=row['status']))
+            c = for_saved_run(dict(source, status=row['status']), error_target=row)
             if c:
                 row['result_completion'] = list_summary(c)
     # Filter choices follow the data the reader can see: skills over every visible run, conclusions
@@ -728,6 +748,7 @@ def _normalize_general_run_detail(detail: dict[str, Any], skill_meta: dict[str, 
         # detail projection. Product clients use /progress; authorized
         # diagnostics use the separately gated /events endpoint.
         "events": [],
+        **{key: detail[key] for key in ("result_completion", "runtime_limits_error") if key in detail},
     }
 
 
@@ -1046,10 +1067,10 @@ def get_skill_run_detail(
         from app.services.author_result_edits import run_edits
         from app.services.skill_result_view_service import author_view
         from app.services.skill_result_view_service import completion_view, with_run_warnings
-        from app.services.check_result_completion import for_saved_run
+        from app.services.runtime_limit_visibility import safe_for_saved_run as for_saved_run
         normalized['result_view'] = completion_view(author_view(author_result, run_edits(conn, run_id),
                                                 editable=role == 'admin' or author.get('user_id') == user_id),
-            detail.get('output_object'), completion=for_saved_run({**detail, **author}))
+            detail.get('output_object'), completion=for_saved_run({**detail, **author}, error_target=normalized))
         normalized['result_view'] = with_run_warnings(normalized['result_view'], normalized.get('warnings'), admin=role == 'admin')
     from app.services.skill_result_view_service import result_view_source
     normalized['result_view_source'] = result_view_source({**detail, **author}, author_result, conn)
@@ -1058,8 +1079,8 @@ def get_skill_run_detail(
     if version_status:
         # A live label beside the result, never part of it: a result view lists the result's fields.
         normalized['record_version_status'] = version_status
-    from app.services.check_result_completion import list_summary, for_saved_run
-    c = for_saved_run({**detail, **author})
+    from app.services.runtime_limit_visibility import safe_list_summary as list_summary, safe_for_saved_run as for_saved_run
+    c = for_saved_run({**detail, **author}, error_target=normalized)
     if c:
         normalized['result_completion'] = c
         # Keep output_object byte-equivalent to its sealed saved payload. Only

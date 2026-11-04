@@ -92,6 +92,15 @@ def attach_gap_excerpts(conn, parse_run_id, units):
         unit['excerpt'] = source_excerpt(text)
 
 
+def section_capacity_error(count, scope):
+    from app.services.runtime_limit_visibility import safe_hit as hit
+    error=ValueError('document_section_object_limit')
+    error.limit_hits=[hit('object_count_cap',phase='read',limit_key='document_sections.count',
+        effective_value=50,used=0,attempted=count,unit='objects',measurement='actual',source='platform_default',
+        effect='incomplete',unfinished=[dict(kind='not_started',known=True,scope_ref=scope,remaining=count)])]
+    return error
+
+
 def split_units(units, snapshot, *, target=3500, maximum=6000):
     """Disjoint primary windows, bounded neighboring context, stable identity.
 
@@ -126,7 +135,8 @@ def split_units(units, snapshot, *, target=3500, maximum=6000):
     while len(groups)>50:
         merge = next((i for i in range(len(groups)-1) if not any(p['gaps'] for p in groups[i]+groups[i+1])
             and sum(p['end']-p['start'] for p in groups[i]+groups[i+1]) <= maximum), None)
-        if merge is None: raise ValueError('document_section_object_limit')
+        if merge is None:
+            raise section_capacity_error(len(groups),dict(group_indices=list(range(len(groups)))))
         groups[merge:merge+2] = [groups[merge]+groups[merge+1]]
     objects=[]
     for i,g in enumerate(groups):
@@ -233,7 +243,8 @@ def freeze_document(conn, *, run_id, user_id, skill_id, is_admin=False):
         for segment in segments:
             segment['document_name'] = name
         objects.extend(segments)
-    if len(objects)>50: raise ValueError('document_section_object_limit')
+    if len(objects)>50:
+        raise section_capacity_error(len(objects),dict(item_keys=[o['item_key'] for o in objects]))
     for i,o in enumerate(objects): o['item_index']=i
     return objects
 
@@ -350,8 +361,15 @@ def prepare(ctx):
     from app.services.workflow_item_dispatch import remaining_budget
     from app.services.general_workflow_v2_executors import NodeFailure, NodeResult, RuntimeValue
     with ctx.conn_factory() as conn:
-        objects=freeze_document(conn,run_id=ctx.parent_run_id,user_id=ctx.user_id,
-                                skill_id=ctx.parent_skill_id,is_admin=ctx.is_admin)
+        try:
+            objects=freeze_document(conn,run_id=ctx.parent_run_id,user_id=ctx.user_id,
+                                    skill_id=ctx.parent_skill_id,is_admin=ctx.is_admin)
+        except ValueError as exc:
+            if not getattr(exc,'limit_hits',None):
+                raise
+            error=NodeFailure('document_section_object_limit','本次分段超过50段上限，所有段尚未启动；请缩小文档范围后重新运行。')
+            error.limit_hits=exc.limit_hits
+            raise error from exc
         child_ref=ctx.manifest['skills']['organize']
         child=fetch_one(conn,'SELECT authoring_meta_json FROM skill_versions WHERE skill_version_id=%s',(child_ref['skill_version_id'],))
         try:

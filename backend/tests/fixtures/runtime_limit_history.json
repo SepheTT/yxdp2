@@ -1,0 +1,44 @@
+[
+  {
+    "run_id": "0459e82c-3396-432f-8b00-9efe20f1fb9a",
+    "status": "success",
+    "output_object": {
+      "encounter_ref": {"encounter_id": "synthetic", "version_id": "v"},
+      "facts": [], "issues": [], "ledger": [], "ledger_status": "not_applicable",
+      "analysis_completion": "completed",
+      "gaps": [{"code": "coverage_incomplete", "detail_origin": "model", "detail": "合成未查范围", "citation_eligible": false}, {"code": "basis_not_found"}, {"code": "record_evidence_missing"}],
+      "material_coverage": {"expected_count": 12, "delivered_count": 0, "pending_count": 12, "question_scoped": true, "ledger_mode": "not_applicable", "stop_reason": "findings_complete"}
+    },
+    "trace": {"agent_trace": {"steps": [{"step": "record_loop_budget", "max_input": 100000, "max_attempts": 60, "max_total_input": 1016256}, {"tool": "tool_loop_finalize", "reason": "findings_complete"}]}},
+    "skill_version_snapshot": {"_runtime_limits": {"C": 1016256, "O": 16384, "S": 100000, "T": 1500}},
+    "expected_message": "本次未完成：模型说明仍有要求未检查；已列出12条材料、实际交付0条，尚有12条未交付；请补查未读或未查范围，或缩小范围重新运行。"
+  },
+  {
+    "run_id": "492b9217-c399-4b76-903d-8905fd9cfdfa",
+    "status": "success",
+    "output_object": {
+      "encounter_ref": {"encounter_id": "synthetic", "version_id": "v"},
+      "facts": [], "issues": [], "ledger": [], "ledger_status": "not_applicable",
+      "analysis_completion": "not_completed",
+      "gaps": [{"code": "coverage_incomplete"}, {"code": "coverage_incomplete"}, {"code": "record_evidence_missing"}, {"code": "record_evidence_missing"}, {"code": "record_evidence_missing"}],
+      "material_coverage": {"expected_count": 8, "delivered_count": 0, "pending_count": 8, "question_scoped": true, "ledger_mode": "not_applicable", "stop_reason": "model_attempt_cap"}
+    },
+    "trace": {"agent_trace": {"steps": [{"step": "record_loop_budget", "max_attempts": 60, "max_total_input": 1080000}, {"tool": "tool_loop_finalize", "reason": "model_attempt_cap"}]}},
+    "skill_version_snapshot": {"_runtime_limits": {"C": 1080000, "O": 16384, "S": 100000, "T": 1500}},
+    "expected_message": "本次模型调用上限为60次（具体来源未记录），剩余次数不足以继续；尚有8条材料未完成；请按列出的未读或未查范围补查，或缩小范围重新运行。"
+  },
+  {
+    "run_id": "49b18b16-b25f-4b43-8fbb-fc1ebdf771cd",
+    "status": "success",
+    "output_object": {
+      "encounter_ref": {"encounter_id": "synthetic", "version_id": "v"},
+      "facts": [], "issues": [], "ledger": [], "ledger_status": "not_applicable",
+      "analysis_completion": "not_completed",
+      "gaps": [{"code": "coverage_incomplete"}, {"code": "coverage_incomplete"}, {"code": "basis_not_found"}, {"code": "record_evidence_missing"}, {"code": "record_evidence_missing"}],
+      "material_coverage": {"expected_count": 0, "delivered_count": 0, "pending_count": 0, "question_scoped": true, "ledger_mode": "not_applicable", "stop_reason": "model_attempt_cap"}
+    },
+    "trace": {"agent_trace": {"steps": [{"step": "record_loop_budget", "max_attempts": 60}, {"tool": "tool_loop_finalize", "reason": "model_attempt_cap"}]}},
+    "skill_version_snapshot": {"_runtime_limits": {"C": 1080000}},
+    "expected_message": "本次模型调用上限为60次（具体来源未记录），剩余次数不足以继续；材料清单为空，检查范围未知；请按列出的未读或未查范围补查，或缩小范围重新运行。"
+  }
+]

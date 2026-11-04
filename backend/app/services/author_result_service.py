@@ -97,7 +97,10 @@ def _basis_source(basis) -> dict:
             'cell_ref', 'fields', 'rows', 'table_ref', 'item_index', 'parent_run_id',
             'rule_id', 'skill_version_id', 'source_locator')
     source = {k: basis.get(k) for k in keep if basis.get(k) not in (None, '', [], {})}
-    source['quote'] = str(basis.get('quote') or basis.get('excerpt') or basis.get('value') or '')[:600]
+    original = str(basis.get('quote') or basis.get('excerpt') or basis.get('value') or '')
+    source['quote'] = original[:600]
+    if len(original) > 600:
+        source['quote_delivery'] = dict(original_chars=len(original),delivered_chars=600)
     return source
 
 
@@ -123,6 +126,8 @@ def _check_items(obj, refs):
             source = _basis_source(basis)
             if basis.get('source_role') == 'object' or basis.get('source_kind') == 'table_object':
                 text = str(basis.get('value') or basis.get('excerpt') or '')
+                if len(text) > 1500:
+                    source['object_delivery'] = dict(original_chars=len(text),delivered_chars=1500)
                 ref_id = refs.add('P', ('P', basis.get('source_ref'), text, json.dumps(source, sort_keys=True, ensure_ascii=False)), source)
                 if ref_id not in [o[0] for o in objects]:
                     where = f"（原表第{basis['row']}行）" if basis.get('row') not in (None, '') else ''
@@ -473,6 +478,39 @@ def _decision_shape(version, result, shape):
         sources=sources, unverified=unverified, refs=refs, supplementary_sections=section_defs, decision_rules_hash=d['rules_hash'])
 
 
+def _record_organize_limits(result, producer):
+    from app.services.runtime_limit_visibility import safe_projection
+    def record():
+        entries = producer()
+        if entries:
+            result.setdefault('trace', {}).setdefault('limit_hits', []).extend(entries)
+    safe_projection(record, error_target=result)
+
+
+def _material_limit_hits(refs):
+    from app.services.runtime_limit_visibility import safe_hit as hit
+    entries = []
+    for ref, source in refs.sources.items():
+        delivery = source.get('object_delivery') or source.get('quote_delivery')
+        if not delivery:
+            continue
+        count, delivered = delivery['original_chars'], delivery['delivered_chars']
+        entry = hit('read_window_cap', phase='organize', limit_key='author_material.prefix_chars',
+            effective_value=delivered, used=delivered, unit='chars', measurement='actual', source='platform_default',
+            effect='incomplete', unfinished=[dict(kind='unorganized', known=True,
+                scope_ref=dict(ref_id=ref), expected=count, delivered=delivered, remaining=count-delivered)])
+        if entry.get('next_step'):
+            entry['next_step']['text'] = '请查看原始执行结果；本次整理仅使用材料前缀，尚未核对全部依据。'
+        entries.append(entry)
+    return entries
+
+
+def _mark_organize_continued(result):
+    for entry in (result.get('trace') or {}).get('limit_hits') or []:
+        if entry.get('phase') == 'organize' and str(entry.get('limit_key', '')).startswith('author_result.'):
+            entry.update(effect='continued', unfinished=[])
+
+
 def organize(version, result, *, call_model) -> dict | None:
     """The author result of one finished run, or None when the version has no shape.
 
@@ -489,6 +527,8 @@ def organize(version, result, *, call_model) -> dict | None:
     mats, refs = materials(result)
     if mats is None:
         return not_organized(shape, 'manual_required', '这种结果暂不能整理成作者的结果样子，请看原始记录')
+    from app.services.runtime_limit_visibility import safe_hit as hit, safe_projection
+    _record_organize_limits(result, lambda: _material_limit_hits(refs))
     messages, tools = messages_for(shape, mats, author_output_text(version), has_ids=bool(refs.sources)), [tool_schema(shape)]
     raw, errors = None, ['没有交结果']
     for _ in range(MAX_ATTEMPTS):
@@ -500,12 +540,26 @@ def organize(version, result, *, call_model) -> dict | None:
             raw = f'{raw}；{failed}' if errors == ['整理调用失败'] else failed
             errors = ['整理调用失败']
             continue
+        if response.get('finish_reason') == 'length':
+            raw, errors = None, ['整理输出达到上限，未完整提交']
+            messages.append(dict(role='user', content='上次输出被截断，请缩短文字后完整调用submit_result。'))
+            continue
         calls = [c for c in response.get('tool_calls') or [] if (c.get('function') or {}).get('name') == 'submit_result']
         raw = calls[0]['function'].get('arguments') if calls else response.get('content')
         args = _parse(raw) if calls else None
         errors = ['没有调用 submit_result'] if not calls else (['参数不是 JSON'] if args is None else check_submission(shape, args))
         if not errors:
+            safe_projection(_mark_organize_continued, result, error_target=result)
             return dict(_base(shape), **_record(shape, args, refs, mats))
+        if len(str(raw or '')) > 2000:
+            _record_organize_limits(result, lambda: [hit('read_window_cap',
+                phase='organize',limit_key='author_material.correction_history_chars',effective_value=2000,
+                used=2000,unit='chars',measurement='actual',source='platform_default',effect='unknown',
+                unfinished=[dict(kind='history_omitted',known=True,remaining=len(str(raw))-2000)])])
         messages = messages + [dict(role='assistant', content=str(raw or '')[:2000]),
                                dict(role='user', content='交结果不符合平台规则：' + '；'.join(errors) + '。请重新调用 submit_result 交一次。')]
+    _record_organize_limits(result, lambda: [hit('retry_cap',
+        phase='organize', limit_key='author_result.max_attempts', effective_value=MAX_ATTEMPTS,
+        used=MAX_ATTEMPTS, unit='calls', measurement='actual', source='platform_default', effect='incomplete',
+        unfinished=[dict(kind='unorganized', known=False, unknown_reason='organization_submission_not_accepted')])])
     return not_organized(shape, 'manual_required', '没能整理成作者的结果样子（' + '；'.join(errors) + '），请看原始记录', raw=raw)

@@ -332,6 +332,25 @@ def excerpt(u,index):
             'bbox':(u.get('coordinates') or {}).get('visual_bbox')}
 
 
+def sampling_hits(units, indices, *, kind, scope=None):
+    from app.services.runtime_limit_visibility import safe_hit as hit
+    entries = []
+    if len(indices) < len(units):
+        entries.append(hit('result_projection_cap', limit_key='structure.'+kind+'.units', phase='prepare',
+            effective_value=len(indices), used=len(indices), attempted=len(units), unit='units',
+            source='platform_default', measurement='actual', unfinished=[dict(kind='not_sampled', known=True,
+                scope_ref=scope or {}, remaining=len(units)-len(indices))]))
+    for index in indices:
+        unit = units[index]
+        length = len(unit['full_text'])
+        if length > UNIT_CHARS:
+            entries.append(hit('result_projection_cap', limit_key='structure.'+kind+'.unit_chars', phase='prepare',
+                effective_value=1200, used=1200, attempted=length, unit='chars',
+                source='platform_default', measurement='actual', unfinished=[dict(kind='not_sampled', known=True,
+                    scope_ref=dict(unit_id=unit['unit_id']), range=dict(start=900, end=length-300), remaining=length-1200)]))
+    return entries
+
+
 def rule_type(units):
     # Body entry title wins over generic page furniture, including merged date/title.
     for i,u in enumerate(units[:6]):
@@ -391,6 +410,10 @@ def advance(state,units,version_id,policy,model=call_model):
         indices=sorted({j for i in job['targets'] for j in range(max(0,i-OVERLAP),min(len(units),i+OVERLAP+1))})
         context={'window_kind':job['kind'],'units':[excerpt(units[i],i) for i in indices],
                  'candidates':candidates}
+        # A boundary job asks about these local neighborhoods, not the whole
+        # record. Only the actual middle omissions within its units are gaps.
+        local = [units[i] for i in indices]
+        state.setdefault('limit_hits', []).extend(sampling_hits(local, list(range(len(local))), kind='boundary'))
         expected=Counter(c['unit_id'] for c in candidates)
         for attempt in range(2):
             data,meta=model(BOUNDARY_TASK,context,Boundaries,version_id,policy)
@@ -431,6 +454,8 @@ def advance(state,units,version_id,policy,model=call_model):
             indices=sorted(set(range(min(12,len(selected))))|set(range(max(0,len(selected)-4),len(selected))))
             context={'types':TYPES,'units':[excerpt(selected[i],i) for i in indices],
                      'total_units':len(selected),'sampled':len(indices)<len(selected)}
+            state.setdefault('limit_hits', []).extend(sampling_hits(selected, indices, kind='classification',
+                scope=dict(document_index=state['type_cursor'])))
             category=None
             for attempt in range(2):
                 data=None

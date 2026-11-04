@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { downloadBlob, wrapWordHtml } from "@/lib/artifact-export";
 import { SourcePanel, sourceLabel } from "./SourcePanel";
+import {RuntimeLimitNotice} from '@/components/skill-run/RuntimeLimitNotice';
 export { SourcePanel } from "./SourcePanel";
 
 const PENDING = "待人工判断";
@@ -154,6 +155,7 @@ export function AuthorResult({ runId, view, onChange, showExport = true, warning
       </section> : null;
   return <div className="flex flex-wrap items-start gap-4" data-testid="author-result">
     <div className="min-w-0 flex-[3_1_560px] space-y-5">
+      <RuntimeLimitNotice value={view.result_completion?.runtime_limits} />
 
       {view.stale_edits.length ? <p role="status" className="text-sm text-warning-fg">原结果已重新生成，之前的 {view.stale_edits.length} 处修改没有带过来。</p> : null}
       {view.conclusion ? <div className="group space-y-2">

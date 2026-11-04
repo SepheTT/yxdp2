@@ -98,7 +98,7 @@ class SectionCostPG(unittest.TestCase):
             self.assertLess(tokens,20000)  # baseline item 0: 255480 actual prompt tokens
             print(f'#763 synthetic: 48 units, 2 calls, estimated message tokens={tokens}',flush=True)
 
-    def test_call_cap_preserves_submitted_rows_and_records_partial(self):
+    def test_no_progress_preserves_submitted_rows_and_records_partial(self):
         with self.connection() as conn:
             version,run,child,item,texts=self.launch(conn)
             calls=[]
@@ -112,15 +112,46 @@ class SectionCostPG(unittest.TestCase):
                 return {'content':'继续思考','tool_calls':[]}
             result=self.execute(conn,version,child,model)
             table=result['output_object']
-            self.assertEqual(len(calls),4)
+            # One accepted batch, then two replies without accepted progress.
+            # The retired four-call allowance must not drive this closeout.
+            self.assertEqual(len(calls),3)
             self.assertEqual(len(table['rows']),1)
             self.assertEqual(table['completion']['status'],'partial')
+            self.assertEqual(table['completion']['reason'],'submission_no_progress')
             state,code,reason=org.section_outcome(table)
             self.assertEqual(state,'pending');self.assertTrue(code);self.assertTrue(reason)
             row=store.items(conn,run)[0]
             saved=store.update_table(conn,row,status=state,result={'result':{'table':table}},error_code=code,safe_reason=reason)
             self.assertEqual(saved['status'],'pending')
             self.assertEqual(json.loads(saved['attempts_json'])[-1]['error_code'],code)
+
+    def test_call_cap_preserves_submitted_rows_and_records_partial(self):
+        from app.services.tool_loop_budget import ACTIVE_TOOL_LOOP_BUDGET
+        with self.connection() as conn:
+            version,run,child,item,texts=self.launch(conn)
+            calls=[]
+            def model(messages,tools,**kwargs):
+                calls.append(1)
+                # A real finite attempt cap, including its reserved closing
+                # attempt. Every paid response makes accepted row progress.
+                ACTIVE_TOOL_LOOP_BUDGET.get().max_attempts = 5
+                payload=json.loads(next(m['content'] for m in messages if m.get('tool_call_id')=='host-section'))
+                hit=payload['results'][0]
+                return dict(tool_calls=[_tool_call('append_table_rows',dict(start_row=len(calls)-1,
+                    columns=COLUMNS,rows=[dict(cells=dict.fromkeys(COLUMNS,'原文未说明'),
+                        basis=[dict(source_ref=hit['source_ref'],quote=hit['content'],page_no=1)])]))])
+            result=self.execute(conn,version,child,model)
+            table=result['output_object']
+            self.assertEqual(len(calls),4)
+            self.assertEqual(len(table['rows']),4)
+            self.assertTrue(all(row['status']=='已核对依据' for row in table['rows']))
+            self.assertEqual(table['completion']['status'],'partial')
+            self.assertEqual(table['completion']['reason'],'model_attempt_cap')
+            self.assertEqual(org.section_outcome(table)[0],'pending')
+            saved=store.update_table(conn,store.items(conn,run)[0],status='pending',result={'result':{'table':table}},
+                error_code='document_section_model_attempt_cap',safe_reason=org.section_outcome(table)[2])
+            self.assertEqual(len(json.loads(saved['result_json'])['result']['table']['rows']),4)
+            self.assertEqual(json.loads(saved['attempts_json'])[-1]['error_code'],'document_section_model_attempt_cap')
 
     def test_normal_append_then_ack_completes_in_two_calls(self):
         with self.connection() as conn:

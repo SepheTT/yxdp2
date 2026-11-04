@@ -1,4 +1,5 @@
 "use client";
+import {RuntimeLimitNotice} from '@/components/skill-run/RuntimeLimitNotice';
 import { skillRunDetailHref } from "@/lib/skill-studio-navigation";
 
 import { isChatSubmitKey } from "@/lib/chat-submit-key";
@@ -3558,6 +3559,7 @@ export const MessageBubble = React.memo(function MessageBubble({
             />
           ) : null}
           <div className="min-w-0">
+            {!isUser && <RuntimeLimitNotice value={answerDisplay?.runtime_limits} />}
             {!isUser && ((message as any).answerMode === "enhanced" || answerDisplay?.mode === "enhanced") && <p className="text-xs text-muted-foreground">增强核验 · {answerDisplay?.verification === "performed" ? "已执行额外模型核查" : answerDisplay?.verification === "incomplete" ? "核查未完成" : "核查状态未知"}</p>}
             {!isUser && sourceQa ? <SourceQaSources value={sourceQa} sessionId={sessionId} body={message.content || ""} /> : !isUser && documentAnswerEnvelope ? (
               <div

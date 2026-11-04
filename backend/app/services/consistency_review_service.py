@@ -62,7 +62,7 @@ def _json(text):
 def _chunks(conclusions):
     chunk, size = [], 0
     for item in conclusions:
-        cost = len(json.dumps(item, ensure_ascii=False))
+        cost = len(json.dumps({k:v for k,v in item.items() if k != 'limit_hits'}, ensure_ascii=False))
         if chunk and (size + cost > CHUNK_CHARS or len(chunk) >= CHUNK_ITEMS):
             yield chunk
             chunk, size = [], 0
@@ -87,7 +87,8 @@ def review(call, *, rules, conclusions, allowed, unreviewed=None):
     for chunk in _chunks(conclusions):
         messages = [dict(role='system', content=PROMPT), dict(role='user', content=json.dumps(
             # Only listing the differing items made the model omit agreeing ones, often all of them.
-            dict(skill_rules=rules, allowed_conclusions=list(allowed), saved_items=chunk,
+            dict(skill_rules=rules, allowed_conclusions=list(allowed),
+                 saved_items=[{k:v for k,v in c.items() if k != 'limit_hits'} for c in chunk],
                  answer_template=dict(items=[dict(key=c['key'], rule_conclusion='') for c in chunk])), ensure_ascii=False))]
         answered = set()
         response = _json((call(messages) or {}).get('content'))
@@ -123,6 +124,9 @@ def checked(call, *, rules, conclusions, allowed, warnings=None):
         findings, step = {}, dict(tool='consistency_review', status='skipped', error_type=type(exc).__name__)
     if step['status'] in ('partial', 'skipped') and warnings is not None and INCOMPLETE_WARNING not in warnings:
         warnings.append(INCOMPLETE_WARNING)
+    entries = [entry for item in conclusions for entry in item.get('limit_hits') or []]
+    if entries:
+        step.update(limit_hits=entries, scope='sampled_cited_quotes')
     return findings, step
 
 
@@ -131,7 +135,7 @@ def reason(finding):
 
 
 def _digest(conclusion):
-    body = {k: v for k, v in conclusion.items() if k != 'key'}
+    body = {k: v for k, v in conclusion.items() if k not in ('key', 'limit_hits')}
     return hashlib.sha256(json.dumps(body, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
 
 

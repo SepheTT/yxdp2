@@ -306,13 +306,112 @@ def _usage_distributions(run_usage: list[dict[str, Any]]) -> dict[str, Any]:
     return result
 
 
+def additional_limit_rows(conn, *, since):
+    """Existing terminal owners only; fetch safe projections, never chat prose.
+
+    A report generation is independent of its parent execution. Match its
+    request+snapshot exactly, so an old failed report cannot taint a new one.
+    """
+    from app.services.runtime_limit_visibility import safe_build_visibility as build_visibility
+    chat = fetch_all(conn, """SELECT COALESCE(t.runtime_run_id,t.dispatch_context_json->>'runtime_run_id',t.turn_id) AS run_id,
+        CASE WHEN t.dispatch_context_json ? 'source_qa' THEN 'source_qa' ELSE 'ordinary_chat' END AS runtime_mode,
+        COALESCE(m.result->>'status',CASE WHEN t.error_code IS NOT NULL THEN 'failed' ELSE 'success' END) AS status,
+        COALESCE(m.result->'runtime_limits',t.dispatch_context_json#>'{source_qa_execution,runtime_limits}') AS visibility,
+        t.dispatch_context_json->'runtime_limit_hits' AS limit_hits
+        FROM chat_agent_turns t LEFT JOIN LATERAL (
+            SELECT COALESCE(NULLIF(cm.tool_result_json,''),'{}')::jsonb AS result FROM chat_messages cm
+            WHERE cm.session_id=t.chat_session_id AND cm.runtime_ref_id='run:' ||
+                COALESCE(t.runtime_run_id,t.dispatch_context_json->>'runtime_run_id') || ':terminal'
+            ORDER BY cm.created_at DESC LIMIT 1
+        ) m ON true WHERE t.state='terminal' AND t.terminal_at>=%s""", (since,))
+    reports = fetch_all(conn, """SELECT b.parent_run_id,b.started_at,b.status,
+        e.payload_json::jsonb->'runtime_limits' AS visibility
+        FROM batch_reports b LEFT JOIN LATERAL (
+            SELECT payload_json FROM general_run_events e WHERE e.run_id=b.parent_run_id
+                AND e.event_type='batch_report_limits'
+                AND e.payload_json::jsonb->>'report_started_at'=b.started_at
+                AND (e.payload_json::jsonb->>'snapshot_hash') IS NOT DISTINCT FROM b.snapshot_hash
+            ORDER BY seq DESC LIMIT 1
+        ) e ON true WHERE b.status IN ('done','failed') AND b.started_at>=%s""", (since.isoformat(),))
+    rows=[]
+    for record in chat:
+        visibility=_json_object(record.get('visibility'))
+        if not visibility:
+            visibility=build_visibility(status=record['status'],trace=dict(limit_hits=record.get('limit_hits') or []))
+        rows.append(dict(run_id=record['run_id'],runtime_mode=record['runtime_mode'],status=record['status'],
+            trace_json=dict(runtime_limits=visibility),result_completion=visibility.get('result_completion')))
+    for record in reports:
+        identity='report:'+record['parent_run_id']+':'+str(record['started_at'])
+        visibility=_json_object(record.get('visibility'))
+        status='success' if record['status']=='done' else 'failed'
+        c=(visibility.get('result_completion') or {}).copy()
+        if visibility.get('organization_completion')=='incomplete' or status=='failed':
+            from app.services.runtime_limit_visibility import safe_derive as derive
+            c=derive({},status='failed',error_target=record)
+        rows.append(dict(run_id=identity,stats_owner=identity,parent_run_id=record['parent_run_id'],
+            runtime_mode='batch_report',status=status,trace_json=dict(runtime_limits=visibility),result_completion=c or None))
+    return rows
+
+
+def normalized_limit_statistics(rows):
+    from app.services.runtime_limit_visibility import safe_projection
+    result = safe_projection(_normalized_limit_statistics, rows, fallback={},
+        error_code='runtime_limits_statistics_failed')
+    # A partial traversal cannot establish exact run counts (including zero).
+    return ({'runtime_limits_error': result['runtime_limits_error']}
+        if result.get('runtime_limits_error') else result)
+
+
+def _normalized_limit_statistics(rows):
+    """Distinct run counts, never sums of reasons or parent+child counts."""
+    from app.services.runtime_limit_visibility import safe_build_visibility as build_visibility
+    from app.services.check_result_completion import saved_trace
+    from app.services.runtime_limit_visibility import safe_for_saved_run as for_saved_run
+    groups, hit_runs, incomplete, roots = {}, set(), set(), set()
+    diagnostic = {}
+    parents = {r['run_id']: r.get('parent_run_id') for r in rows}
+    for row in rows:
+        run_id = row['run_id']
+        root, seen = run_id, set()
+        while parents.get(root) and root not in seen:
+            seen.add(root)
+            root = parents[root]
+        report = _json_object(row.get('output_object_json'))
+        version = _json_object(row.get('skill_version_snapshot_json'))
+        c = row.get('result_completion') if isinstance(row.get('result_completion'), dict) else None
+        c = c or for_saved_run(row, error_target=diagnostic)
+        visibility = build_visibility(report=report, status=row.get('status'), trace=saved_trace(row),
+            frozen=version.get('_runtime_limits'), completion=c, run_id=run_id, error_target=diagnostic)
+        if visibility.get('runtime_limits_error'):
+            diagnostic['runtime_limits_error'] = visibility['runtime_limits_error']
+        if (visibility.get('result_completion') or c or {}).get('state') == 'incomplete':
+            incomplete.add(run_id)
+        for entry in visibility.get('hits') or []:
+            owner = row.get('stats_owner') or (entry.get('owner') or {}).get('run_id') or run_id
+            key = (row.get('runtime_mode') or 'unknown', entry.get('phase') or 'unknown', entry['code'], entry['effect'])
+            group = groups.setdefault(key, dict(runs=set(), incomplete=set(), failed=set(), roots=set()))
+            group['runs'].add(owner)
+            if entry['effect'] == 'incomplete':
+                group['incomplete'].add(owner)
+            if row.get('status') == 'failed':
+                group['failed'].add(owner)
+            group['roots'].add(root)
+            hit_runs.add(owner)
+            roots.add(root)
+    return dict(**diagnostic, hit_run_count=len(hit_runs), incomplete_run_count=len(incomplete), root_task_hit_count=len(roots),
+        groups=[dict(path=k[0], phase=k[1], code=k[2], effect=k[3], run_count=len(g['runs']),
+            incomplete_count=len(g['incomplete']), failed_count=len(g['failed']), root_task_count=len(g['roots']))
+            for k, g in sorted(groups.items())])
+
+
 def build_runtime_execution_budget_baseline(conn: Any) -> dict[str, Any]:
     run_rows = fetch_all(
         conn,
         """
         SELECT gr.run_id, gr.skill_id, s.skill_name, gr.skill_version_id,
                gr.runtime_mode, gr.execution_protocol, gr.status, gr.error_text,
-               gr.agent_trace_json, gr.created_at
+               gr.agent_trace_json, gr.trace_json, gr.output_object_json, gr.options_json,
+               gr.skill_version_snapshot_json, gr.parent_run_id, gr.created_at
         FROM general_runs gr
         LEFT JOIN skills s ON s.skill_id = gr.skill_id
         ORDER BY gr.created_at ASC
@@ -423,6 +522,10 @@ def build_runtime_execution_budget_baseline(conn: Any) -> dict[str, Any]:
         row for row in successful_usage if row.get("source") == "runtime_shadow_exact"
     ]
     calibration_readiness = evaluate_shadow_family_readiness(exact_successful_usage)
+    from app.services.runtime_limit_visibility import safe_projection
+    normalized = safe_projection(lambda: normalized_limit_statistics([row for row in run_rows if is_recent(row)] +
+        additional_limit_rows(conn,since=datetime.fromtimestamp(recent_cutoff,tz=timezone.utc))),
+        fallback={}, error_code='runtime_limits_statistics_failed')
 
     return {
         "schema_version": AUDIT_SCHEMA_VERSION,
@@ -431,8 +534,9 @@ def build_runtime_execution_budget_baseline(conn: Any) -> dict[str, Any]:
         "summary": {
             "total_runs": len(run_rows),
             "status_counts": dict(sorted(status_counts.items())),
-            "max_steps_failure_count": len(max_step_failures),
-            "max_steps_failure_30d_count": sum(1 for row in max_step_failures if is_recent(row)),
+            "limit_hit_run_30d_count": normalized['hit_run_count'],
+            "incomplete_run_30d_count": normalized['incomplete_run_count'],
+            "root_task_limit_hit_30d_count": normalized['root_task_hit_count'],
             "published_budget_audit_version_count": len(version_rows),
             "tool_runtime_usage_sample_count": len(tool_runtime_usage),
             "tool_runtime_success_sample_count": len(successful_usage),
@@ -440,7 +544,11 @@ def build_runtime_execution_budget_baseline(conn: Any) -> dict[str, Any]:
             "exact_success_shadow_sample_count": len(exact_successful_usage),
             "historical_reconstruction_sample_count": len(tool_runtime_usage) - exact_shadow_count,
         },
-        "max_steps_failures": {
+        "runtime_limit_statistics_30d": normalized,
+        "legacy_max_steps_failures": {
+            'metric': 'legacy_failed_error_text_only',
+            'count': len(max_step_failures),
+            'recent_count': sum(1 for row in max_step_failures if is_recent(row)),
             "by_skill": [
                 {"skill_name": skill_name, "count": count}
                 for skill_name, count in failures_by_skill.most_common()

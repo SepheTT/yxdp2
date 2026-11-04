@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Optional
 
 logger = logging.getLogger(__name__)
+_FILE_CHARS_PREFIX = 'YXDP2_FILE_CHARS='
 
 def _model_skill_view(skill_dir):
     """Private disposable view: no rules or symlink aliases can reach the model."""
@@ -108,6 +109,7 @@ class SandboxSession:
 
     # Stdout buffer for offload (Phase 3 context compression)
     _last_raw_stdout: str = ""
+    _last_raw_stderr: str = ""
     _last_stdout_truncated: bool = False
     _PREVIEW_SUFFIX: str = "\n...[预览截断]"
 
@@ -133,6 +135,31 @@ class SandboxSession:
         offset: int = 0,
     ) -> tuple[bool, str]:
         raise NotImplementedError
+
+    def read_text_file_window(self, runtime_path: str, max_chars: int = 12000,
+                              offset: int = 0) -> tuple[bool, str, dict]:
+        """Preserve the exact read contract; real adapters also report length.
+
+        Older adapters without a receipt cannot prove EOF at an exact window.
+        Never widen their read, or claim that a full window is the whole file.
+        """
+        start = max(0, int(offset))
+        limit = min(12000, max(1, int(max_chars)))
+        self._last_text_file_read = None
+        ok, content = self.read_text_file(runtime_path, max_chars=limit, offset=start)
+        if not ok:
+            return ok, content, {}
+        delivered = content[:limit]
+        receipt = getattr(self, '_last_text_file_read', None)
+        total = (receipt.get('total_chars') if isinstance(receipt, dict)
+            and (receipt.get('path'), receipt.get('offset'), receipt.get('max_chars')) ==
+                (runtime_path, start, limit) else None)
+        has_more = (start + len(delivered) < total if type(total) is int and total >= 0
+            else False if len(delivered) < limit else None)
+        return True, delivered, dict(delivered_chars=len(delivered), has_more=has_more,
+            eof=not has_more if has_more is not None else None,
+            next_offset=start + len(delivered) if has_more is not False else None,
+            delivered_start=start, delivered_end=start + len(delivered))
 
     def write_text_file(
         self,
@@ -189,7 +216,43 @@ class SandboxSession:
     def _reset_stdout_buffer(self) -> None:
         """Must be called at the start of every execute_command()."""
         self._last_raw_stdout = ""
+        self._last_raw_stderr = ""
         self._last_stdout_truncated = False
+
+
+def read_file_window(session, runtime_path: str, *, max_chars=12000, offset=0):
+    # Also accepts existing duck-typed sessions used by runtime adapters/tests.
+    return SandboxSession.read_text_file_window(session, runtime_path, max_chars=max_chars, offset=offset)
+
+
+def command_output_payload(session, stdout: str, stderr: str, *, step: int) -> dict:
+    """The delivery threshold belongs to this envelope, not the adapter's cap."""
+    from app.services.runtime_limit_visibility import safe_hit as hit
+    payload = {'limit_hits': []}
+    for name, returned, limit in (('stdout', stdout, 4000), ('stderr', stderr, 2000)):
+        raw = getattr(session, '_last_raw_' + name, None)
+        full = raw if isinstance(raw, str) and len(raw) >= len(returned) else returned
+        truncated = len(full) > limit
+        delivered = full[:limit]
+        payload.update({name: delivered, name + '_truncated': truncated,
+            name + '_original_chars': len(full), name + '_delivered_chars': len(delivered)})
+        if not truncated:
+            continue
+        path = f'/work/tool_runtime_step_{step}_{name}.txt'
+        saved = session._do_offload(full, path)
+        readable = saved is True
+        if readable:
+            payload[name + '_offload_path'] = path
+        payload['limit_hits'].append(hit('tool_result_cap',
+            limit_key=f'sandbox.{name}.max_chars', phase='read',
+            effective_value=limit, used=len(delivered), attempted=len(full),
+            measurement='actual', source='platform_default',
+            owner=dict(tool_step=step, stream=name), unfinished=[dict(kind='truncated',
+                scope_ref=dict(path=path) if readable else dict(tool_step=step, stream=name),
+                range=dict(start=len(delivered), end=len(full)), expected=len(full),
+                delivered=len(delivered), remaining=len(full) - len(delivered), known=True,
+                tail_readable=readable, unknown_reason=None if readable else 'full_output_offload_failed')]))
+    return payload
 
 
 # ─── Docker backend ──────────────────────────────────────────────
@@ -364,6 +427,7 @@ class DockerSandboxSession(SandboxSession):
         self._reset_stdout_buffer()
         result = self._run_exec_command(command, timeout=timeout)
         self._last_raw_stdout = result.stdout
+        self._last_raw_stderr = result.stderr
         self._last_stdout_truncated = len(result.stdout) > 16000
         return result.returncode, result.stdout[:16000], result.stderr[:4000]
 
@@ -460,6 +524,7 @@ class DockerSandboxSession(SandboxSession):
             "    print('ERR:IS_A_DIR', end='', file=sys.stderr)\n"
             "    sys.exit(3)\n"
             "data = path.read_text(encoding='utf-8', errors='replace')\n"
+            f"print({_json.dumps(_FILE_CHARS_PREFIX)} + str(len(data)), file=sys.stderr)\n"
             "print(data[offset:offset + limit], end='')\n"
         )
         code, out, err = self.execute_command(
@@ -467,6 +532,10 @@ class DockerSandboxSession(SandboxSession):
             timeout=10,
         )
         if code == 0:
+            length = next((line[len(_FILE_CHARS_PREFIX):] for line in err.splitlines()
+                if line.startswith(_FILE_CHARS_PREFIX)), '')
+            self._last_text_file_read = (dict(path=runtime_path, offset=max(0, int(offset)),
+                max_chars=int(max_chars), total_chars=int(length)) if length.isdecimal() else None)
             return True, out
         if "ERR:NOT_FOUND" in err:
             return False, f"file not found: {runtime_path}"
@@ -692,6 +761,7 @@ class NsjailSandboxSession(SandboxSession):
                 timeout=effective_timeout + 5,
             )
             self._last_raw_stdout = result.stdout
+            self._last_raw_stderr = result.stderr
             self._last_stdout_truncated = len(result.stdout) > 16000
             # Keep both head and tail of stderr so nsjail's trailing
             # "time limit" message is not truncated away by the 4KB cap.
@@ -788,6 +858,8 @@ class NsjailSandboxSession(SandboxSession):
         try:
             data = target.read_text(encoding="utf-8", errors="replace")
             start = max(0, int(offset))
+            self._last_text_file_read = dict(path=runtime_path, offset=start,
+                max_chars=int(max_chars), total_chars=len(data))
             return True, data[start:start + max_chars]
         except Exception as exc:
             return False, str(exc)[:500]

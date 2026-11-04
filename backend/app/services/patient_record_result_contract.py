@@ -692,6 +692,7 @@ def review_conclusions(result):
     report = result.get('output_object') or {}
     facts = {f['fact_id']: f for f in report.get('facts', [])}
     entries = []
+    from app.services.runtime_limit_visibility import safe_review_quote_window as review_quote_window
     for issue in report.get('issues', []):
         if issue.get('record_evidence_status') == 'blocked':
             continue
@@ -699,7 +700,7 @@ def review_conclusions(result):
             r.get('excerpt') for fid in issue.get('fact_ids', []) for r in facts.get(fid, {}).get('record_refs', [])]
         entries.append(dict(key=issue['issue_id'], label=issue.get('problem'), conclusion=REVIEW_CONCLUSIONS[0],
             reason='\n'.join(str(issue.get(k) or '') for k in ('trigger', 'reasoning')),
-            quotes=[str(q)[:1200] for q in quotes if q][:6]))
+            **review_quote_window(quotes, scope=dict(issue_id=issue['issue_id']), max_chars=1200)))
     return entries
 
 

@@ -38,6 +38,22 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
+
+class ObservedLlmText(str):
+    """String-compatible transport metadata; existing mock/caller text stays valid."""
+    def __new__(cls, text, *, response=None, requested_output=None):
+        value = super().__new__(cls, text)
+        value.limit_hits = []
+        response = response or {}
+        if response.get('choices', [{}])[0].get('finish_reason') == 'length':
+            from app.services.runtime_limit_visibility import safe_hit as hit
+            value.limit_hits.append(hit('output_cap', limit_key='workflow.llm.output_tokens',
+                used=(response.get('usage') or {}).get('completion_tokens'), measurement='actual',
+                source='unknown', effect='incomplete', phase='submit',
+                constraints=[dict(key='requested_max_tokens', value=requested_output, source='skill_declared')],
+                unfinished=[dict(kind='unsubmitted', known=False, unknown_reason='model_output_truncated')]))
+        return value
+
 from app.core.database import dumps_json, execute, fetch_all, fetch_one, loads_json
 from app.services.general_workflow_v2_registry import (
     CASE_PORT_PREFIX,
@@ -465,16 +481,24 @@ def exec_document_extract(ctx: ExecutionContext, node: dict[str, Any], resolver:
                     "file_count": 1,
                     "text_length": len(text),
                     "files": [metadata],
+                    'limit_hits': metadata.get('limit_hits', []),
                 },
             )
         file_ids = resolved.value if isinstance(resolved.value, list) else None
         if file_ids is None:
             raise NodeFailure("workflow_document_unreadable", "读取文档需要一组文件")
         if len(file_ids) > MAX_DOCUMENT_LIST_FILES:
-            raise NodeFailure(
+            error = NodeFailure(
                 "workflow_document_unreadable",
                 f"一次最多读取 {MAX_DOCUMENT_LIST_FILES} 个文件",
             )
+            from app.services.runtime_limit_visibility import safe_hit as hit
+            error.limit_hits=[hit('object_count_cap',phase='read',limit_key='workflow.file_count',
+                effective_value=MAX_DOCUMENT_LIST_FILES,used=0,attempted=len(file_ids),unit='objects',
+                source='platform_default',measurement='actual',effect='incomplete',
+                owner=dict(node_id=node.get('id')),unfinished=[dict(kind='not_started',known=True,
+                    scope_ref=dict(file_ids=[str(fid) for fid in file_ids]),remaining=len(file_ids))])]
+            raise error
         items: list[dict[str, Any]] = []
         total = 0
         for file_id in file_ids:
@@ -492,8 +516,26 @@ def exec_document_extract(ctx: ExecutionContext, node: dict[str, Any], resolver:
             "file_count": len(items),
             "text_length": total,
             "files": [item["metadata"] for item in items][:MAX_TRACE_ITEMS],
+            'limit_hits': [entry for item in items for entry in item['metadata'].get('limit_hits', [])],
         },
     )
+
+
+def _document_window(text, metadata, *, original_chars=None):
+    """The text port is a bounded prefix; source safety and capacity stay separate."""
+    from app.services.runtime_limit_visibility import safe_hit as hit
+    original = len(text) if original_chars is None else original_chars
+    delivered = text[:MAX_DOCUMENT_TEXT_CHARS]
+    metadata.update(original_chars=original, delivered_chars=len(delivered),
+        truncated=original > len(delivered))
+    if metadata['truncated']:
+        metadata['limit_hits'] = [hit('read_window_cap', limit_key='document_extract.max_chars',
+            effective_value=MAX_DOCUMENT_TEXT_CHARS, used=len(delivered), attempted=original,
+            phase='read', measurement='actual', source='platform_default', effect='incomplete',
+            owner=dict(file_id=metadata['file_id']), unfinished=[dict(kind='unread',
+                scope_ref=dict(file_id=metadata['file_id']), range=dict(start=len(delivered), end=original),
+                expected=original, delivered=len(delivered), remaining=original-len(delivered), known=True)])]
+    return delivered, metadata
 
 
 def _extract_one_document(ctx: ExecutionContext, conn: Any, file_id: str) -> tuple[str, dict[str, Any]]:
@@ -534,7 +576,8 @@ def _extract_one_document(ctx: ExecutionContext, conn: Any, file_id: str) -> tup
         metadata["warnings"] = safe["warnings"]
         metadata["excluded_page_numbers"] = safe["excluded_page_numbers"]
         metadata["parse_status"] = "success" if safe["state"] == "degraded" else "omitted"
-        return str(safe.get("content") or ""), metadata
+        return _document_window(str(safe.get('content') or ''), metadata,
+            original_chars=safe.get('original_chars'))
     if doc_id:
         from app.services.document_version_scope_service import active_version_predicate
 
@@ -547,20 +590,22 @@ def _extract_one_document(ctx: ExecutionContext, conn: Any, file_id: str) -> tup
         )
         if chunks:
             text = "\n\n".join(str(item.get("chunk_text") or "") for item in chunks)
-            return text[:MAX_DOCUMENT_TEXT_CHARS], metadata
+            return _document_window(text, metadata)
 
     inline = fetch_one(conn, "SELECT inline_context FROM files WHERE file_id = %s", (file_id,))
     stored = str((inline or {}).get("inline_context") or "")
     if stored:
         metadata["parse_status"] = "inline"
-        return stored[:MAX_DOCUMENT_TEXT_CHARS], metadata
+        return _document_window(stored, metadata)
     if Path(file_name).suffix.lower() == ".pdf":
         raise NodeFailure("workflow_document_not_parsed", f"{file_name} 尚未完成解析")
     try:
         from app.core.storage import require_local_path
         from app.services.ingest_service import extract_inline_context
 
-        text = extract_inline_context(require_local_path(row), max_chars=MAX_DOCUMENT_TEXT_CHARS)
+        delivery = {}
+        text = extract_inline_context(require_local_path(row), max_chars=MAX_DOCUMENT_TEXT_CHARS,
+            delivery=delivery)
     except Exception as exc:  # noqa: BLE001 - the concrete reader error is host-internal
         if find_quota_error(exc): raise find_quota_error(exc)
         logger.warning("workflow_v2 document read failed for %s: %s", file_id, exc)
@@ -568,7 +613,8 @@ def _extract_one_document(ctx: ExecutionContext, conn: Any, file_id: str) -> tup
     if not text:
         raise NodeFailure("workflow_document_not_parsed", f"{file_name} 没有可用文本")
     metadata["parse_status"] = "inline"
-    return text, metadata
+    return _document_window(text[:delivery['delivered_chars']] if delivery.get('truncated') else text,
+        metadata, original_chars=delivery.get('original_chars'))
 
 
 # -- 2b. grounded_structure_extract --------------------------------------
@@ -1048,7 +1094,17 @@ def _exec_knowledge_retrieval(ctx: ExecutionContext, node: dict[str, Any], resol
         if content:
             texts.append(content)
     refs = frozenset({ref for group in element_refs for ref in group})
-    joined = "\n\n".join(texts)[:MAX_RETRIEVAL_TEXT_CHARS]
+    original_joined = "\n\n".join(texts)
+    joined = original_joined[:MAX_RETRIEVAL_TEXT_CHARS]
+    delivery_hits=[]
+    if len(original_joined)>len(joined):
+        from app.services.runtime_limit_visibility import safe_hit as limit_hit
+        delivery_hits=[limit_hit('read_window_cap',phase='retrieve',
+            limit_key='workflow.retrieval_text_chars',effective_value=MAX_RETRIEVAL_TEXT_CHARS,
+            used=len(joined),unit='chars',measurement='actual',source='platform_default',effect='unknown',
+            owner=dict(node_id=node_id),unfinished=[dict(kind='unread',known=True,
+                scope_ref=dict(node_id=node_id,output='text'),expected=len(original_joined),
+                delivered=len(joined),remaining=len(original_joined)-len(joined))])]
     if getattr(ctx,'user_table_item',None) is not None:
         from app.services.table_review_result_contract import render_guideline_passages
         passages, joined = render_guideline_passages(registry=ctx.registry,
@@ -1072,6 +1128,9 @@ def _exec_knowledge_retrieval(ctx: ExecutionContext, node: dict[str, Any], resol
             "scope_count": len(doc_ids),
             "hit_count": len(hits),
             "source_ref_count": len(refs),
+            "limit_hits": delivery_hits,
+            "text_delivery": dict(original_chars=len(original_joined),delivered_chars=len(joined),
+                hits_retained=len(hits),downstream_consumption='unknown'),
 
             # Candidate hits stay visible in the step detail; whether the answer
             # adopted them is a separate fact recorded on the LLM/output nodes.
@@ -1157,6 +1216,7 @@ def exec_llm(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResolve
         text, obj, claimed, declared_refs = _parse_llm_output(
             raw, mode=mode, has_sources=bool(catalog), audit=parse_audit)
     except NodeFailure as exc:
+        exc.limit_hits = getattr(raw, 'limit_hits', [])
         if not hasattr(exc, 'rejection_diagnostics'):
             exc.rejection_diagnostics = [{'code': 'json_object_invalid', 'path': '/'}]
         raise
@@ -1232,6 +1292,7 @@ def exec_llm(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResolve
         outputs=outputs,
         trace={
             **({"evidence_floor": floor} if floor and floor["findings"] else {}),
+            'limit_hits': getattr(raw, 'limit_hits', []),
             "output_mode": mode,
             **parse_audit,
             "candidate_source_ref_count": len(candidate_refs),
@@ -2150,10 +2211,17 @@ def exec_iteration(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueR
     else:
         limit = MAX_ITERATION_ITEMS
     if len(source.value) > limit:
-        raise NodeFailure(
+        error = NodeFailure(
             "workflow_iteration_limit_exceeded",
             f"逐项处理一次最多 {limit} 项",
         )
+        from app.services.runtime_limit_visibility import safe_hit as hit
+        error.limit_hits=[hit('object_count_cap',phase='assess',limit_key='workflow.iteration_items',
+            effective_value=limit,used=0,attempted=len(source.value),unit='objects',measurement='actual',
+            source='platform_default',effect='incomplete',owner=dict(node_id=node_id),
+            unfinished=[dict(kind='not_started',known=True,scope_ref=dict(item_indices=list(range(len(source.value)))),
+                remaining=len(source.value))])]
+        raise error
     if ctx.run_iteration_body is None:  # pragma: no cover - wired by the coordinator
         raise NodeFailure("workflow_iteration_body_invalid", "逐项处理不可用")
     element_refs = list(source.element_refs or [frozenset()] * len(source.value))
