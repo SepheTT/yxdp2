@@ -235,7 +235,8 @@ def build_runtime_capability_catalog(conn=None, *, user_id=None, role='member', 
                 reasons = sorted({r for b in form_bindings for r in b.availability.reasons})
             views[entry.legacy_view].append({**entry.legacy_payload, 'available': available,
                 'catalog_entry_ref': entry.model_dump(include={'id', 'version', 'variant'}),
-                'selectable': selectable, 'catalog_status': entry.status, 'acceptance_stale': entry.acceptance_stale,
+                'selectable': selectable, 'catalog_status': entry.status,
+                **({'acceptance_stale': True} if entry.acceptance_stale else {}),
                 'unavailable_reason': reasons[0] if reasons else None,
                 **({'status': entry.status} if 'status' in entry.legacy_payload else {})})
     resource_views = {v: views.pop(v) for v in ('documents', 'collections', 'capabilities')}
