@@ -78,6 +78,8 @@ def completion_state_sql(alias='gr'):
         OR (({r})#>'{{material_coverage,ledger_mode}}' IS NULL AND ({r})->>'ledger_status'='not_applicable'
             AND jsonb_array_length({ledger})=0) END"""
     question = f'COALESCE(({question}),false)'
+    scoped = f"""(({question}) OR (({r})->>'schema_version' IS NULL AND NOT (({r}) ? 'decision')
+        AND COALESCE(({r})#>>'{{material_coverage,question_scoped}}','false')='true'))"""
     known_ledger = f"""jsonb_array_length({ledger})>0
         AND ({coverage})->>'expected_complete'='true'
         AND COALESCE(({r})#>>'{{material_coverage,question_scoped}}','false')<>'true'
@@ -107,8 +109,12 @@ def completion_state_sql(alias='gr'):
         WHEN {alias}.status IN ('pending','queued','running','retrying') THEN 'processing'
         WHEN {alias}.status IN ('failed','error','cancelled','stopped','blocked') THEN 'incomplete'
         WHEN EXISTS(SELECT 1 FROM jsonb_array_elements({gaps}) g WHERE g->>'code'='coverage_incomplete'
-            AND g->>'detail_origin'='model') OR ({coverage_missing}) THEN 'incomplete'
+            AND g->>'detail_origin'='model') OR (({coverage_missing}) AND NOT ({scoped})) THEN 'incomplete'
+        WHEN EXISTS(SELECT 1 FROM jsonb_array_elements({_array(f"({t})#>'{{runtime_limits,hits}}'")}) h
+            WHERE h->>'enforced'='true' AND h->>'effect'='incomplete'
+            AND COALESCE(h->>'phase','')<>'organize') THEN 'incomplete'
         WHEN ({t})#>>'{{runtime_limits,result_completion,state}}' IN ('complete','incomplete','coverage_unknown','processing')
+            AND NOT (({scoped}) AND COALESCE(({coverage_missing}),false))
             THEN ({t})#>>'{{runtime_limits,result_completion,state}}'
         WHEN ({stopped}) THEN 'incomplete'
         WHEN ({r})->>'schema_version'='check_items/v1' THEN
@@ -140,6 +146,7 @@ def completion_state_sql(alias='gr'):
             WHEN NOT ({question}) AND COALESCE(({r})#>>'{{material_coverage,question_scoped}}','false')<>'true'
                 AND jsonb_typeof(({coverage})->'pending_count')='number'
                 AND ({_number(f"({coverage})->'pending_count'")})>0 THEN 'incomplete'
+            WHEN ({scoped}) AND ({coverage_missing}) THEN 'coverage_unknown'
             WHEN ({question}) OR ({known_ledger}) THEN 'complete' ELSE 'coverage_unknown' END
         ELSE 'coverage_unknown' END"""
 

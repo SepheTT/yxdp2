@@ -278,7 +278,9 @@ class BoundInputTests(unittest.TestCase):
             coverage['required_pending_count']),(1,0,1))
         self.assertEqual({(obj['block_id'],obj['object_id']) for obj in coverage['objects']
             if obj['required_delivery']},{('record.procedures','procedures_procedure-1')})
-        self.assertNotEqual(report['analysis_completion'],'completed')
+        self.assertEqual(report['analysis_completion'],'completed')
+        from app.services.check_result_completion import derive
+        self.assertEqual(derive(report,status='success')['state'],'coverage_unknown')
         self.assertIsNone(reader.loop_budget.max_attempts)
         # Existing navigation uses an entry-id map key. A detailed re-request
         # must reuse its frozen object rather than add a second object-id key.

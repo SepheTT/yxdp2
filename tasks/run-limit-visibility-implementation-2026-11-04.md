@@ -1,4 +1,90 @@
-# 阶段 2 实施记录：第 12 批（当前）
+# 阶段 2 实施记录：第 14 批（当前）
+
+用户按safe_merge同一选择逻辑回传：相关单测530文件、8428项，除main同样失败的explicit_reference_scope外，只余本分支新增的CompletionQueryPG.test_question_count_gap_matches_current_and_saved_views_without_hiding_real_gaps失败。本批只修这一完成投影问题，保留前批全部未提交改动，不操作git历史。
+
+## 根因及修复
+
+1. **原失败fixture先暴露Python漏读，断言正确。** `runtime_limit_visibility.py:289` 原本只接收visibility_version=1的保存摘要；fixture没有版本字段，但其time_cap确为宿主规范命中（enforced=true、effect=incomplete）。`test_run_completion_sql.py`先断言for_saved_run再执行SQL，因此原例会先在Python得到coverage_unknown；并非应把期望改成unknown。现在缺省版本按v1兼容读取，仍逐条检查字典、已知规范码及布尔enforced，不以缓存complete抹掉命中。新写摘要继续写visibility_version=1。
+2. **SQL另有真实优先级缺陷。** `run_completion_sql.py:113–118` 原来先返回保存的result_completion，再检查incomplete命中。在question仅计数缺口的原fixture里，既有count-gap分支会跳过缓存；但question已交齐或非question已交齐时，缓存complete能盖过真实命中。现在实际enforced/incomplete命中先于缓存摘要，统一保证两种模式都不能显示complete。organize阶段仍单列整理未完成，shadow及continued不冒充执行未完成，进行中运行仍显示processing。
+
+原expected=incomplete断言及0459历史fixture**不改**。PG同fixture矩阵扩至31个场景，逐项断言Python状态、SQL状态、两者相等、原报告/trace未改写；覆盖缺省/v1版本、question少交付/question已交齐/非question已交齐、真实命中及shadow/continued/organize对照。另加Python16个子场景，固定真实命中时can_claim_clear=false，防止仅靠SQL修复掩盖详情问题。question只有计数缺口仍为coverage_unknown，不修改analysis_completion；模型明确自报缺口及0459仍为incomplete。
+
+## 验证及边界
+
+本地4个修改的Python文件py_compile及git diff --check通过；没有在本会话运行后端unittest、PG或真实服务。两个受影响模块已在offline_manifest.json中，无需新增登记。**NOT READY（待两个受影响模块、随后用户同一相关全集与离线全集回传）**。受保护文件本批新增改动0，累计仍为source_qa_service +3、source_qa_contract +1，其余5文件0；没有前端、模型、预算B或既定Later范围变化。
+
+用户可从本工作区backend目录代跑（继续用现有test_env独立测试库隔离，不需回传连接串）：
+
+```bash
+cd /Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-limitvis/backend
+env TEST_PG_DSN='<本机独立_*_test连接串>' PYTHONPATH="$PWD" \
+  PYTHONPYCACHEPREFIX=/tmp/limitvis-pycache \
+  /Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/bin/python -m unittest \
+  tests.unit.test_run_completion_sql \
+  tests.unit.test_runtime_limit_visibility -v
+```
+
+---
+
+# 阶段 2 实施记录：第 13 批（历史）
+
+用户回传：平台离线验收4223全过；safe_merge相关单测全集的日志为 `/Users/ryan/.yxdp2/ops/safe-merge-yxdp2-wt-limitvis-related.log`。本会话读取该日志确认：上一轮相关全集执行8421项，失败11、跳过35；其中10项为本分支新增回归，另1项chat_reference_retrieval的explicit_reference_scope在main也失败，按用户边界不修改、不从全集中排除。开始时实际HEAD已为协调方的 `d9938d1b5`（含前两批修复），工作树干净；本会话没有操作git历史、暂存、提交、合并或远程。
+
+## 十项根因与修复
+
+|失败项（省略test_前缀）|根因（当前文件:行）|修复及原断言|
+|---|---|---|
+|deep_agent_runtime / constrained_html_blocks_skill_reads_after_bootstrap|sandbox_backend_adapter.py:149，文件窗口为取EOF把底层max_chars改成limit+1，12000变12001|底层严格按请求大小读；原HTML读取/禁止后续skill读取/写入断言全部不改|
+|deep_agent_runtime / protocol_errors_reset_after_valid_tool_round|同上；三个有效读取回合都被额外加1|同一生产修复；原调用大小、错误次数及复位断言不改|
+|deep_agent_runtime / read_file_supports_offset_and_max_chars|同上；请求4字、offset3实际传5字|恢复精确4字/offset3；原read_calls断言不改|
+|deep_agent_runtime / truncates_tool_call_batch_to_remaining_budget|同上；仅允许的一次读取从12000变12001|恢复大小合同；原批内只执行1个调用及历史协议断言不改|
+|record_findings_self_stop / question_mode_does_not_depend_on_findings_tool|material_blocks/skill_input.py:1683–1687调用completion_blockers；后者把question的少交付也当完成阻断|check_result_completion.py:181区分计数说明与明确缺口；findings关闭也不因未读默认项改analysis_completion。原completed断言不改|
+|record_findings_self_stop / question_without_findings_normal_report_completes|同上，错误门禁独立于有无findings|原completed及无coverage_incomplete断言不改|
+|record_findings_self_stop / recorded_findings_count_unread_objects_instead_of_owing_them|同上，把预先整理但按问题未读取的对象变成欠交项|原completed、未读计数和中文按问题读取说明断言不改|
+|record_findings_self_stop / unread_default_field_scope_does_not_make_scoped_run_partial|同上，未读默认字段与真实未查完要求未区分|原findings开启/关闭两条completed断言不改|
+|record_findings_self_stop / argument_errors_name_field_length_and_limit_without_trace_values|本分支新增record_loop_budget.limit_sources包含合法source/origin=unknown，旧测试以同一个unknown非法status在整trace作禁止词，误报合法来源元数据|仅把非法status测试值换成独有哨兵unknown_record_finding_status_synthetic；保留整trace不含该值、原错误返回含该值的保证，并新增status/enum错误字段断言。不删除合法unknown来源，不弱化参数隐私|
+|table_review_summary_view / list_carries_headers_only|table_review_service.py:102原先把runtime_limits_error放进固定HEADER_FIELDS，item.get无条件产生None键|只在实际有诊断时附加，成功/None时不加键；原精确字典断言不改，并补真实诊断透传反例|
+
+文件窗口的EOF事实仍保留：Docker/Nsjail在原本已经读取全文的同一次操作中记录字符总数，窗口层依据匹配path/offset/max_chars的回执计算has_more/EOF，不额外读1字或另发命令。旧适配器没有回执时，正好满窗返回has_more/eof=null和候选next_offset，不猜全文；短窗才可确认EOF。新增真实Nsjail文件读取、Docker脚本回执、旧适配器精确大小的边界测试；原4个TestToolRuntimeRunner方法和其FakeSession都未修改。
+
+## question口径与0459能同时成立
+
+**可以同时成立，没有业务规则冲突；之前把两种负证据合并是实现错误。**
+
+- question_scoped（包括无逐项清单的question模式）：只少交付、未读默认字段、没有调用findings工具，不使analysis_completion变partial/not_completed。已保存的全部/必需计数仍保留，读投影可为coverage_unknown，明确未证明其余预先整理条目属于当前问题；不虚构限额命中或欠交任务。
+- 模型明确自报结构化coverage_incomplete、真实预算/执行中断等仍可使question未完成。0459保存的model-origin缺口仍独立阻断，0/12也继续展示；三条历史fixture的状态、60次实际值/unknown来源、中文一句话断言未改。
+- 非question模式的交付缺口维持incomplete。schema/checker/decision不能靠question字段绕过自身合同。
+- 同步SQL分页前筛选与只读详情：question仅计数缺口为unknown；旧保存摘要不能把它钉死为complete/incomplete，实际规范化incomplete hit及模型缺口仍优先。新增SQL/Python同fixture校验正常、旧摘要三种状态、真实time hit、模型自述缺口及非question对照。
+- 同步病历批量行：coverage_unknown只说明覆盖范围，不把question的原success/completed改成not_completed；真正incomplete仍触发原未完成/重试语义。新增真实RecordSkillInput.finish与批量投影正反例，验证原报告不被读投影改写。
+
+## 本批调整的测试预期及理由
+
+1. 原10项里只有隐私用例换非法参数哨兵（见表），其余原断言保留。
+2. 此前本分支错误地将test_record_skill_input中3条main的completed断言改成partial，不符合question口径；本批恢复main保证，同时保留未读/缺失字段/禁止凭空计算的审计断言，新增读投影预期改为coverage_unknown。
+3. 本分支新增的BoundInput详情请求用例，仅有question必需计数缺口也不应partial；改为analysis完成+只读coverage_unknown。全部expected/pending、required_*、对象身份与去重断言不变。
+4. 自加required-subset、QA全文试放未知回退的“仅question少交付”预期改为coverage_unknown；同时保留模型明确缺口、非question少交付、实际终止上限和全文回退目标0交付的incomplete正例。这落实本批用户明确口径，不放松实际缺口证明。
+
+## 验证范围、证据及边界
+
+**本批验收范围必须是协调方现有safe_merge选择器重算的相关单测全集（工作区相对origin/main的改动模块grep）＋完整run_platform_acceptance.sh，不以十项、9模块或手写小选集替代。** 相关全集里的main已知失败单列归因，保留执行；35个历史跳过也不能算通过。当前没有该选择器的可调用脚本路径，本会话不另造一个近似选择器冒称相同范围；协调方按现有原逻辑代跑。
+
+离线manifest补入完整record_findings_self_stop、table_review_summary_view模块及4个deep_agent_runtime精确方法；已有分组和新增反例继续保留，runner按测试ID去重。前一轮4223通过仅证明本批修改前离线范围，不作为本批已通过的证据。
+
+本地只做静态检查：13个受影响Python文件py_compile、offline_manifest JSON/目标存在校验和git diff --check通过。没有在本会话运行后端unittest、连接PG、读业务库、调用模型或跑真实服务。**NOT READY（待上述两个全集回传）**。受保护文件本批新增改动0，累计仍为source_qa_service +3、source_qa_contract +1，其余5文件0。没有前端代码、预算B、模型政策、服务启动或既定Later能力变化。
+
+完整离线验收仍按用户safe_merge的独立测试库及主仓依赖执行（占位符替换为已有本机独立测试库值，不需回传连接串）：
+
+```bash
+cd /Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-limitvis
+env TEST_PG_DSN='<本机独立_*_test连接串>' \
+  PYTHON_BIN=/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/bin/python \
+  FRONTEND_TEST_NODE_MODULES=/Users/ryan/Documents/dev/vscodeprjs/yxdp2/frontend/node_modules \
+  bash scripts/acceptance/run_platform_acceptance.sh
+```
+
+---
+
+# 阶段 2 实施记录：第 12 批（历史）
 
 用户回传第11批外跑：受影响9模块179 OK；完整平台离线验收4223项，原4项已通过，剩余1项失败为本分支新增的BoundInputTests.test_real_constructor_records_detailed_requests_but_keeps_catalogue_navigation_separate。HEAD仍b697cfa05，保留此前全部未提交改动；本批不提交、不合并、不重启、不访问远程或读取环境文件/凭据。
 

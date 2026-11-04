@@ -30,10 +30,36 @@ class MemorySession(SandboxSession):
         return self.offload
 
     def read_text_file(self, path, max_chars=12000, offset=0):
+        self._last_text_file_read = dict(path=path,offset=offset,max_chars=max_chars,total_chars=len(self.files[path]))
         return True, self.files[path][offset:offset + max_chars]
 
 
 class VisibilityTests(unittest.TestCase):
+    def test_saved_incomplete_hit_overrides_complete_summary_with_or_without_version(self):
+        report = dict(encounter_ref=dict(encounter_id='synthetic',version_id='v'),facts=[],issues=[],
+            ledger=[],ledger_status='not_applicable',gaps=[],analysis_completion='completed',
+            material_coverage=dict(ledger_mode='not_applicable',question_scoped=True,
+                expected_count=12,delivered_count=0,pending_count=12,stop_reason='findings_complete'))
+        for delivered in (0,12):
+            current = {**report,'material_coverage':{**report['material_coverage'],
+                'delivered_count':delivered,'pending_count':12-delivered}}
+            baseline = 'coverage_unknown' if delivered == 0 else 'complete'
+            for envelope in ({},dict(visibility_version=1)):
+                for entry, expected in ((hit('time_cap',effect='incomplete'),'incomplete'),
+                        (hit('time_cap',effect='incomplete',enforced=False),baseline),
+                        (hit('time_cap',effect='continued'),baseline),
+                        (hit('time_cap',effect='incomplete',phase='organize'),baseline)):
+                    trace = dict(runtime_limits={**envelope,
+                        'result_completion':dict(state='complete'),'hits':[entry]})
+                    with self.subTest(delivered=delivered,envelope=envelope,entry=entry):
+                        before = deepcopy((current,trace))
+                        c = for_saved_run(dict(status='success',output_object=current,trace=trace))
+                        self.assertEqual(c['state'],expected)
+                        if expected == 'incomplete':
+                            self.assertFalse(c['can_claim_clear'])
+                            self.assertEqual(c['runtime_limits']['hits'][0]['effect'],'incomplete')
+                        self.assertEqual((current,trace),before)
+
     def test_required_subset_does_not_rewrite_enumerated_counts_or_hide_model_gaps(self):
         from app.services.check_result_completion import derive
         report = dict(encounter_ref=dict(encounter_id='synthetic',version_id='v'),facts=[],issues=[],
@@ -51,9 +77,12 @@ class VisibilityTests(unittest.TestCase):
         report['gaps'] = []
         report['material_coverage']['required_delivered_count'] = 1
         report['material_coverage']['required_pending_count'] = 1
-        self.assertEqual(derive(report,status='success')['state'],'incomplete')
+        self.assertEqual(derive(report,status='success')['state'],'coverage_unknown')
         self.assertIn('本次必需2条材料、实际交付1条',build_visibility(report=report,status='success')['message'])
         report['material_coverage']['required_expected_count'] = 'unknown'
+        self.assertEqual(derive(report,status='success')['state'],'coverage_unknown')
+        report['ledger_status'] = 'partial'
+        report['material_coverage'].update(ledger_mode='medication_entries',question_scoped=False)
         self.assertEqual(derive(report,status='success')['state'],'incomplete')
 
     def test_three_historical_runs_match_saved_detail_and_list_projection(self):
@@ -402,6 +431,46 @@ class DeliveryTests(unittest.TestCase):
                 _, tail, end = read_file_window(session, '/work/a', offset=window['next_offset'])
                 self.assertEqual(content + tail, session.files['/work/a'])
                 self.assertTrue(end['eof'])
+
+    def test_legacy_file_adapter_keeps_requested_read_size_without_guessing_eof(self):
+        from tests.unit.test_deep_agent_runtime import _FakeToolRuntimeSession
+        session = _FakeToolRuntimeSession({'/work/a':'合成原文窗口结尾'})
+        ok, content, window = read_file_window(session,'/work/a',max_chars=4,offset=3)
+        self.assertTrue(ok)
+        self.assertEqual(session.read_calls,[('/work/a',4,3)])
+        self.assertEqual(len(content),4)
+        self.assertIsNone(window['has_more'])
+        self.assertIsNone(window['eof'])
+        self.assertEqual(window['next_offset'],7)
+
+    def test_native_file_adapter_provides_exact_character_metadata_without_extra_read(self):
+        from app.services.sandbox_backend_adapter import NsjailSandboxSession
+        with TemporaryDirectory() as directory, patch('app.core.config.get_settings',return_value=
+                SimpleNamespace(nsjail_bin='synthetic',nsjail_cfg='synthetic',nsjail_rootfs='synthetic')):
+            session = NsjailSandboxSession(input_dir=directory)
+            for size in (12000,12001):
+                with self.subTest(size=size):
+                    (Path(directory)/'a').write_text('字'*(size-1)+'尾',encoding='utf-8')
+                    with patch.object(session,'read_text_file',wraps=session.read_text_file) as read:
+                        ok,content,window = read_file_window(session,'/input/a')
+                    read.assert_called_once_with('/input/a',max_chars=12000,offset=0)
+                    self.assertTrue(ok)
+                    self.assertEqual(len(content),12000)
+                    self.assertEqual(window['has_more'],size>12000)
+                    self.assertEqual(window['eof'],size==12000)
+
+    def test_docker_file_adapter_preserves_read_size_and_parses_length_receipt(self):
+        from app.services.sandbox_backend_adapter import DockerSandboxSession
+        with patch('app.services.sandbox_backend_adapter._to_host_path',side_effect=lambda path:path):
+            session = DockerSandboxSession(image='synthetic',input_dir='/input')
+        with patch.object(session,'execute_command',return_value=(0,'合成原文','YXDP2_FILE_CHARS=10\n')) as execute:
+            ok,content,window = read_file_window(session,'/work/a',max_chars=4,offset=3)
+        self.assertTrue(ok)
+        self.assertEqual(content,'合成原文')
+        self.assertTrue(window['has_more'])
+        self.assertFalse(window['eof'])
+        self.assertIn('limit = 4\n',execute.call_args.args[0])
+        self.assertIn('offset = 3\n',execute.call_args.args[0])
 
     def test_workflow_all_four_document_sources_retain_16001_denominator(self):
         text = '字' * 16000 + '尾'

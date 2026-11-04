@@ -284,8 +284,12 @@ def _events(trace):
     summary = trace.get('runtime_limits') or {}
     if isinstance(summary, dict) and isinstance(summary.get('runtime_limits_error'), dict):
         yield dict(runtime_limits_error=summary['runtime_limits_error'])
-    if isinstance(summary, dict) and summary.get('visibility_version') == 1:
-        yield from summary.get('hits') or []
+    # Historical host summaries can omit the envelope version. Known enforced
+    # hits remain evidence even when their cached completion says complete.
+    if isinstance(summary, dict) and summary.get('visibility_version', 1) == 1:
+        for entry in summary.get('hits') or []:
+            if isinstance(entry, dict):
+                yield entry
 
 
 def _stops(report, trace):
@@ -330,9 +334,9 @@ def build_visibility(*, report=None, status=None, trace=None, frozen=None,
     completion = deepcopy(completion)
     if completion is None and is_check_result(report):
         completion = derive(report, status=status, trace=trace, version=version)
-    if completion is None and completion_blockers(report):
+    if completion is None and completion_blockers(report, version=version):
         completion = derive({}, status=status)
-        completion['pending'].extend(completion_blockers(report))
+        completion['pending'].extend(completion_blockers(report, version=version))
         if status not in ACTIVE:
             completion.update(state='incomplete', label='未完成', can_claim_clear=False)
     observed = list(_events(trace))
@@ -410,11 +414,11 @@ def build_visibility(*, report=None, status=None, trace=None, frozen=None,
         visibility_version=1, frozen_ref=frozen_ref, hits=entries,
         result_completion=safe_completion,
         organization_completion='incomplete' if any(e.get('phase') == 'organize' and e['effect'] == 'incomplete' for e in entries) else None,
-        message=message(entries, report=report, completion=completion))
+        message=message(entries, report=report, completion=completion, version=version))
 
 
-def message(entries, *, report=None, completion=None):
-    from app.services.check_result_completion import required_material_coverage
+def message(entries, *, report=None, completion=None, version=None):
+    from app.services.check_result_completion import required_material_coverage, question_scoped_delivery
     report = report or {}
     coverage = required_material_coverage(report)
     expected, delivered = coverage.get('expected_count'), coverage.get('delivered_count')
@@ -423,6 +427,10 @@ def message(entries, *, report=None, completion=None):
         for g in report.get('gaps') or [])
     if not entries:
         missing_delivery = type(expected) is int and type(delivered) is int and expected > delivered
+        if (missing_delivery and not model_gap and question_scoped_delivery(report, version)
+                and completion and completion['state'] == 'coverage_unknown'):
+            return (f'本次按问题读取，覆盖范围待核对；{material_scope}{expected}条材料、实际交付{delivered}条，'
+                '其余条目未全读，尚未确认是否属于本次要求；请按当前问题核对范围，必要时补读。')
         if completion and completion['state'] == 'incomplete' and (model_gap or missing_delivery):
             text = '本次未完成' + ('：模型说明仍有要求未检查' if model_gap else '')
             if type(expected) is int and type(delivered) is int and expected > delivered:

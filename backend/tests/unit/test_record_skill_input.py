@@ -263,9 +263,9 @@ class RecordSkillInputTests(unittest.TestCase):
         self.assertGreater(report['material_coverage']['pending_count'], 0)
         self.assertIn('体重', json.dumps(report['material_coverage'], ensure_ascii=False))
         self.assertFalse(any(g['code'] == 'coverage_incomplete' for g in report['gaps']))
-        self.assertEqual(report['analysis_completion'], 'partial')
+        self.assertEqual(report['analysis_completion'], 'completed')
         from app.services.check_result_completion import for_saved_run
-        self.assertEqual(for_saved_run(result)['state'], 'incomplete')
+        self.assertEqual(for_saved_run(result)['state'], 'coverage_unknown')
         self.assertFalse(reader.calculate(dict(operation='divide', output_unit='mg/kg', inputs=[
             dict(source_ref='not-read-weight', subrange=dict(start=0,end=1), value=60, unit='kg')]))['status'] == 'computed')
 
@@ -721,7 +721,7 @@ class RecordSkillInputTests(unittest.TestCase):
         material['originals'] = [o for o in material['originals'] if o['source']['source_ref'] in kept]
         reader.input_sent([reader.message()])
         report = reader.finish(self.issue_report(reader))['output_object']
-        self.assertEqual(report['analysis_completion'], 'partial')
+        self.assertEqual(report['analysis_completion'], 'completed')
         self.assertGreater(report['material_coverage']['pending_count'], 0)
         self.assertFalse(self.absent_weight_gaps(report))
 
@@ -744,7 +744,7 @@ class RecordSkillInputTests(unittest.TestCase):
         diagnoses['originals'] = [o for o in diagnoses['originals'] if o['source']['source_ref'] in kept]
         reader.input_sent([reader.message()])
         undelivered = reader.finish(self.issue_report(reader))['output_object']
-        self.assertEqual(undelivered['analysis_completion'], 'partial')
+        self.assertEqual(undelivered['analysis_completion'], 'completed')
         self.assertTrue(self.absent_weight_gaps(undelivered))  # the gap itself is still named
         delivered = self.make(plan([declaration('record.basics')]))
         delivered.input_sent([delivered.message()])

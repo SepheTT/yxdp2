@@ -51,9 +51,13 @@ class RecordFindingTests(unittest.TestCase):
                 preview = reader.tool_set.result_trace_preview('record_finding', result)
                 self.assertEqual(preview['error_fields'], [dict(field=field, code='maxLength')])
                 self.assertNotIn('合' * 10, encoded([preview, reader.steps]))
-        result = reader.dispatch('record_finding', dict(label='合成',status='unknown')).payload
-        self.assertIn('unknown', result['error'])
-        self.assertNotIn('unknown', encoded(reader.steps))
+        # 'unknown' is now a legitimate limit-source value elsewhere in trace.
+        # A distinct invalid value keeps the whole-trace no-leak guarantee.
+        invalid_status = 'unknown_record_finding_status_synthetic'
+        result = reader.dispatch('record_finding', dict(label='合成',status=invalid_status)).payload
+        self.assertIn(invalid_status, result['error'])
+        self.assertNotIn(invalid_status, encoded(reader.steps))
+        self.assertEqual(reader.steps[-1]['error_fields'],[dict(field='status',code='enum')])
 
     def test_whitespace_quote_maps_to_real_contiguous_delivered_interval(self):
         text = '前言：甲药\n  10\u3000mg，每日一次。末尾'
@@ -771,6 +775,35 @@ class QuestionScopedCompletionTests(unittest.TestCase):
         self.assertIs(result['output_object']['material_coverage']['question_scoped'], True)
         self.assertEqual(result['output_object']['analysis_completion'], 'completed')
         self.assertNotIn('coverage_incomplete', [g['code'] for g in result['output_object']['gaps']])
+
+    def test_question_unread_counts_only_affect_the_read_projection(self):
+        from app.services.check_result_completion import derive
+        from app.services.batch_check_service import project_item
+        from tests.unit.test_batch_check_export import item
+        result = self.finish(record=False)
+        report = result['output_object']
+        before = deepcopy(report)
+        completion = derive(report,status='success')
+        self.assertEqual(report['analysis_completion'],'completed')
+        self.assertEqual(completion['state'],'coverage_unknown')
+        self.assertIn('按问题读取',completion['scope_note'])
+        projected = project_item(item(),dict(run_id='c',status='success'),report)
+        self.assertEqual((projected['status'],projected['analysis_completion']),('success','completed'))
+        self.assertEqual(projected['result_completion']['state'],'coverage_unknown')
+        self.assertFalse(projected['retry_available'])
+        self.assertEqual(report,before)
+
+    def test_question_model_admitted_gap_still_downgrades_the_real_finish(self):
+        from app.services.check_result_completion import derive
+        reader = self.pending_reader(12)
+        reader.input_sent([reader.message()])
+        draft = self.empty_report()
+        draft['gaps'] = [dict(code='coverage_incomplete',fact_ids=[],detail='合成病程、检验及手术记录未完整读取')]
+        report = reader.finish(draft)['output_object']
+        self.assertTrue(any(g['code']=='coverage_incomplete' and g.get('detail_origin')=='model'
+            for g in report['gaps']))
+        self.assertNotEqual(report['analysis_completion'],'completed')
+        self.assertEqual(derive(report,status='success')['state'],'incomplete')
 
 
 class ScopedDefaultFieldGapTests(unittest.TestCase):

@@ -61,6 +61,7 @@ backend/tests/unit/test_document_section_attempt_cap.py
 backend/tests/unit/test_document_sections.py
 backend/tests/unit/test_general_workflow_v2_runtime.py
 backend/tests/unit/test_organize_section_cost_columns.py
+backend/tests/unit/test_record_findings_self_stop.py
 backend/tests/unit/test_record_per_object_fanout.py
 backend/tests/unit/test_record_skill_input.py
 backend/tests/unit/test_reference_data_tools.py
@@ -72,6 +73,7 @@ backend/tests/unit/test_runtime_limit_visibility.py
 backend/tests/unit/test_s3_record_budget_report.py
 backend/tests/unit/test_table_check_items.py
 backend/tests/unit/test_table_output_truncation.py
+backend/tests/unit/test_table_review_summary_view.py
 backend/tests/unit/test_tool_runtime_dispatch_helper.py
 backend/tests/unit/test_tool_runtime_file_tools.py
 frontend/src/components/chat/ChatView.tsx

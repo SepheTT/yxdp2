@@ -1,5 +1,6 @@
 """Real PG predicates: the same filter constrains both COUNT and page selection."""
 from tests.support import test_env  # noqa: F401
+from copy import deepcopy
 import json
 import uuid
 import unittest
@@ -88,6 +89,57 @@ class CompletionQueryPG(unittest.TestCase):
         self.assertEqual(data['total'],3)
         self.assertEqual([row['run_id'] for row in data['items']],[incomplete_ids[0]])
         self.assertEqual(data['items'][0]['result_completion']['state'],'incomplete')
+
+    def test_question_count_gap_matches_current_and_saved_views_without_hiding_real_gaps(self):
+        from app.services.check_result_completion import for_saved_run
+        from app.services.runtime_limit_visibility import hit
+        report = dict(encounter_ref=dict(encounter_id='synthetic',version_id='v'),facts=[],issues=[],
+            ledger=[],ledger_status='not_applicable',gaps=[],analysis_completion='completed',
+            material_coverage=dict(ledger_mode='not_applicable',question_scoped=True,
+                expected_count=12,delivered_count=0,pending_count=12,stop_reason='findings_complete'))
+        cases = [(report,{},'coverage_unknown')]
+        for state in ('complete','incomplete','coverage_unknown'):
+            cases.append((report,dict(runtime_limits=dict(result_completion=dict(state=state),hits=[])),
+                'coverage_unknown'))
+        cases.append((report,dict(runtime_limits=dict(result_completion=dict(state='complete'),
+            hits=[hit('time_cap',effect='incomplete')])), 'incomplete'))
+        question_delivered = {**report,'material_coverage':{**report['material_coverage'],
+            'delivered_count':12,'pending_count':0}}
+        ledger_delivered = {**question_delivered,'ledger_status':'complete',
+            'ledger':[dict(entry_id='synthetic-entry',verdict='not_applicable')],
+            'material_coverage':{**question_delivered['material_coverage'],
+                'ledger_mode':'medication_entries','question_scoped':False,'expected_complete':True}}
+        # Actual enforced gaps outrank a cached complete in either mode, even
+        # with no count gap. Shadow hits, recovered reads and organize remain
+        # independent controls; neither one makes execution incomplete.
+        for current, baseline in ((report,'coverage_unknown'),(question_delivered,'complete'),
+                (ledger_delivered,'complete')):
+            for envelope in ({},dict(visibility_version=1)):
+                for entry, state in ((hit('time_cap',effect='incomplete'),'incomplete'),
+                        (hit('time_cap',effect='incomplete',enforced=False),baseline),
+                        (hit('time_cap',effect='continued'),baseline),
+                        (hit('time_cap',effect='incomplete',phase='organize'),baseline)):
+                    cases.append((current,dict(runtime_limits={**envelope,
+                        'result_completion':dict(state='complete'),'hits':[entry]}),state))
+        cases.append(({**report,'gaps':[dict(code='coverage_incomplete',detail_origin='model',detail='合成未查范围')]},
+            {},'incomplete'))
+        cases.append(({**report,'ledger_status':'partial','material_coverage':{**report['material_coverage'],
+            'ledger_mode':'medication_entries','question_scoped':False}}, {},'incomplete'))
+        with self.connection() as conn:
+            for current,trace,state in cases:
+                with self.subTest(expected=state,trace=trace):
+                    before = deepcopy((current,trace))
+                    row = dict(status='success',output_object=current,trace=trace)
+                    projected = for_saved_run(row)
+                    self.assertEqual(projected['state'],state)
+                    value = conn.execute('''WITH gr AS (SELECT 'success'::text status,%s::text output_object_json,
+                        %s::text trace_json,'{}'::text skill_version_snapshot_json,'{}'::text agent_trace_json)
+                        SELECT '''+completion_state_sql()+' AS state FROM gr',
+                        (json.dumps(current),json.dumps(trace))).fetchone()
+                    self.assertEqual(value['state'],state)
+                    self.assertEqual(value['state'],projected['state'])
+                    self.assertEqual(current['analysis_completion'],'completed')
+                    self.assertEqual((current,trace),before)
 
     def test_limit_code_filter_normalizes_legacy_code_before_count(self):
         self.update("UPDATE general_runs SET trace_json=%s WHERE run_id=%s",(json.dumps(dict(

@@ -520,7 +520,7 @@ def _decorate_item_completion(result, item, child, report):
         return result
     result['result_completion'] = completion
     if available and question_report(report, version):
-        result['status'] = 'success' if result['result_completion']['state'] == 'complete' else 'not_completed'
+        result['status'] = 'success' if completion['state'] in ('complete', 'coverage_unknown') else 'not_completed'
         result.update(ledger_status='not_applicable', not_checked_count=None,
             not_applicable_count=None, checked_ok_count=None, class_confirmation_count=None,
             expected_complete=None, analysis_completion='completed' if result['status'] == 'success' else 'not_completed',

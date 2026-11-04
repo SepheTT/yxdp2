@@ -726,7 +726,13 @@
     "tests.unit.test_runtime_limit_delivery_edges",
     "tests.unit.test_runtime_limit_projection_safety",
     "tests.unit.test_run_completion_sql",
-    "tests.unit.test_run_limit_visibility_local_smoke"
+    "tests.unit.test_run_limit_visibility_local_smoke",
+    "tests.unit.test_record_findings_self_stop",
+    "tests.unit.test_table_review_summary_view",
+    "tests.unit.test_deep_agent_runtime.TestToolRuntimeRunner.test_tool_runtime_constrained_html_blocks_skill_reads_after_bootstrap",
+    "tests.unit.test_deep_agent_runtime.TestToolRuntimeRunner.test_tool_runtime_protocol_errors_reset_after_valid_tool_round",
+    "tests.unit.test_deep_agent_runtime.TestToolRuntimeRunner.test_tool_runtime_read_file_supports_offset_and_max_chars",
+    "tests.unit.test_deep_agent_runtime.TestToolRuntimeRunner.test_tool_runtime_truncates_tool_call_batch_to_remaining_budget"
   ],
   "病历能力创建批准与固定批量发布": [
     "tests.unit.test_record_skill_path",

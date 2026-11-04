@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Optional
 
 logger = logging.getLogger(__name__)
+_FILE_CHARS_PREFIX = 'YXDP2_FILE_CHARS='
 
 def _model_skill_view(skill_dir):
     """Private disposable view: no rules or symlink aliases can reach the model."""
@@ -137,20 +138,27 @@ class SandboxSession:
 
     def read_text_file_window(self, runtime_path: str, max_chars: int = 12000,
                               offset: int = 0) -> tuple[bool, str, dict]:
-        """One-character lookahead distinguishes an exact window from a cut.
+        """Preserve the exact read contract; real adapters also report length.
 
-        Keep the existing string API for artifact/citation readers. The host
-        uses this additive API for model-visible file reads.
+        Older adapters without a receipt cannot prove EOF at an exact window.
+        Never widen their read, or claim that a full window is the whole file.
         """
         start = max(0, int(offset))
         limit = min(12000, max(1, int(max_chars)))
-        ok, content = self.read_text_file(runtime_path, max_chars=limit + 1, offset=start)
+        self._last_text_file_read = None
+        ok, content = self.read_text_file(runtime_path, max_chars=limit, offset=start)
         if not ok:
             return ok, content, {}
-        has_more = len(content) > limit
         delivered = content[:limit]
+        receipt = getattr(self, '_last_text_file_read', None)
+        total = (receipt.get('total_chars') if isinstance(receipt, dict)
+            and (receipt.get('path'), receipt.get('offset'), receipt.get('max_chars')) ==
+                (runtime_path, start, limit) else None)
+        has_more = (start + len(delivered) < total if type(total) is int and total >= 0
+            else False if len(delivered) < limit else None)
         return True, delivered, dict(delivered_chars=len(delivered), has_more=has_more,
-            eof=not has_more, next_offset=start + len(delivered) if has_more else None,
+            eof=not has_more if has_more is not None else None,
+            next_offset=start + len(delivered) if has_more is not False else None,
             delivered_start=start, delivered_end=start + len(delivered))
 
     def write_text_file(
@@ -516,6 +524,7 @@ class DockerSandboxSession(SandboxSession):
             "    print('ERR:IS_A_DIR', end='', file=sys.stderr)\n"
             "    sys.exit(3)\n"
             "data = path.read_text(encoding='utf-8', errors='replace')\n"
+            f"print({_json.dumps(_FILE_CHARS_PREFIX)} + str(len(data)), file=sys.stderr)\n"
             "print(data[offset:offset + limit], end='')\n"
         )
         code, out, err = self.execute_command(
@@ -523,6 +532,10 @@ class DockerSandboxSession(SandboxSession):
             timeout=10,
         )
         if code == 0:
+            length = next((line[len(_FILE_CHARS_PREFIX):] for line in err.splitlines()
+                if line.startswith(_FILE_CHARS_PREFIX)), '')
+            self._last_text_file_read = (dict(path=runtime_path, offset=max(0, int(offset)),
+                max_chars=int(max_chars), total_chars=int(length)) if length.isdecimal() else None)
             return True, out
         if "ERR:NOT_FOUND" in err:
             return False, f"file not found: {runtime_path}"
@@ -845,6 +858,8 @@ class NsjailSandboxSession(SandboxSession):
         try:
             data = target.read_text(encoding="utf-8", errors="replace")
             start = max(0, int(offset))
+            self._last_text_file_read = dict(path=runtime_path, offset=start,
+                max_chars=int(max_chars), total_chars=len(data))
             return True, data[start:start + max_chars]
         except Exception as exc:
             return False, str(exc)[:500]

@@ -33,6 +33,15 @@ class TableReviewSummaryViewTests(unittest.TestCase):
                 table_review_service.summary_item(None, 'r', 5, user_id='o')
         self.assertEqual(caught.exception.status_code, 404)
 
+    def test_optional_projection_error_is_only_present_when_it_exists(self):
+        from app.services.table_review_service import summary_view
+        full = self.full()
+        full['items'][0]['runtime_limits_error'] = None
+        self.assertNotIn('runtime_limits_error',summary_view(full)['items'][0])
+        diagnostic = dict(code='completion_projection_failed',exception_type='ValueError')
+        full['items'][0]['runtime_limits_error'] = diagnostic
+        self.assertEqual(summary_view(full)['items'][0]['runtime_limits_error'],diagnostic)
+
 
 if __name__ == '__main__':
     unittest.main()

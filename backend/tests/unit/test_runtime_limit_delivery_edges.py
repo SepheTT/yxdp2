@@ -137,7 +137,8 @@ class DeliveryEdgeTests(unittest.TestCase):
         required = dict(material_coverage=dict(expected_count=12, delivered_count=0, question_scoped=True))
         value = build_visibility(report=required, status='success', trace=dict(
             limit_hits=whole_document_hits({}, state['traces'][0], turn_id='t')))
-        self.assertEqual(value['result_completion']['state'], 'incomplete')
+        # A question's unread inventory alone does not establish unmet work.
+        self.assertEqual(value['result_completion']['state'], 'coverage_unknown')
         self.assertFalse(value['result_completion']['can_claim_clear'])
 
     def test_whole_document_token_rejection_is_estimated_not_actual_usage(self):

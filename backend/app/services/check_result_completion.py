@@ -73,7 +73,7 @@ def for_saved_run(row):
     if visibility.get('runtime_limits_error'):
         row['runtime_limits_error'] = visibility['runtime_limits_error']
         return {**c, 'runtime_limits_error': visibility['runtime_limits_error']} if c else None
-    if visibility['hits'] or completion_blockers(report):
+    if visibility['hits'] or visibility.get('message') or completion_blockers(report, version=snapshot):
         return {**visibility['result_completion'], 'runtime_limits': visibility}
     return c
 
@@ -166,11 +166,23 @@ def question_report(report, version=None):
     return mode == 'not_applicable' or mode is None and report.get('ledger_status') == 'not_applicable' and not report.get('ledger')
 
 
-def completion_blockers(report):
+def question_scoped_delivery(report, version=None):
+    if report.get('schema_version') or report.get('decision'):
+        return False
+    return (report.get('material_coverage') or {}).get('question_scoped') is True or question_report(report, version)
+
+
+def material_delivery_missing(report):
+    coverage = required_material_coverage(report)
+    expected, delivered = coverage.get('expected_count'), coverage.get('delivered_count')
+    return type(expected) is int and type(delivered) is int and expected > 0 and delivered < expected
+
+
+def completion_blockers(report, *, version=None):
     """Negative evidence can downgrade completion; it never proves coverage.
 
-    Material counts describe delivery, not a clinical checklist. Even for a
-    scoped question they must not disappear behind a blanket 'completed'.
+    Counts alone do not make unread default material a question obligation.
+    Explicit model gaps and non-scoped delivery gaps remain blockers.
     """
     result = []
     from app.services.patient_record_report_presentation import gap_detail
@@ -179,11 +191,12 @@ def completion_blockers(report):
             result.append(_pending('模型自述的未完成范围', gap_detail(gap) or '模型说明部分要求尚未完成'))
     coverage = required_material_coverage(report)
     expected, delivered = coverage.get('expected_count'), coverage.get('delivered_count')
-    if type(expected) is int and type(delivered) is int and expected > 0 and delivered < expected:
+    scoped = question_scoped_delivery(report, version)
+    if material_delivery_missing(report) and (result or not scoped):
         scope = '本次必需' if coverage.get('delivery_scope') == 'required' else '已列出'
         why = f'{scope} {expected} 条材料，实际交付 {delivered} 条，尚有 {expected-delivered} 条未交付'
-        if coverage.get('question_scoped'):
-            why += '；本次按问题读取，未读范围是否属于本次要求仍需核对，不能据此声称全量完成'
+        if scoped:
+            why += '；本次按问题读取，模型另自报未查全，需核对其明确缺口'
         result.append(_pending('材料交付范围', why))
     return result
 
@@ -338,7 +351,7 @@ def derive(report=None, *, status=None, trace=None, reason=None, version=None):
                 manual.append(_pending('依据缺口', detail or {
                     'record_evidence_missing':'病历缺少所需记载', 'basis_not_found':'未找到可核对依据',
                     'recognition_uncertain':'原文识别存疑'}[g['code']], manual=True))
-    pending.extend(completion_blockers(report))
+    pending.extend(completion_blockers(report, version=version))
     if reason:
         pending.append(_pending('本次检查', reason))
     if interrupted and not pending:
@@ -347,6 +360,8 @@ def derive(report=None, *, status=None, trace=None, reason=None, version=None):
         state, label = 'processing', '处理中'
     elif pending or interrupted:
         state, label = 'incomplete', '未完成'
+    elif question_scoped_delivery(report, version) and material_delivery_missing(report):
+        state, label = 'coverage_unknown', '结果已生成，覆盖范围待核对'
     elif not known and not question:
         state, label = 'coverage_unknown', '结果已生成，覆盖范围待核对'
     else:
@@ -355,6 +370,9 @@ def derive(report=None, *, status=None, trace=None, reason=None, version=None):
     # Not an unchecked item: a statement about what the platform can prove.
     scope_note = ('此技能无逐项清单，覆盖范围由技能自述' if question else None if known else
         '没有可核验的逐项检查结果，覆盖范围待核对')
+    if question_scoped_delivery(report, version) and material_delivery_missing(report):
+        scope_note = ('本次按问题读取；其余预先整理的条目未全读，尚未确认是否属于本次要求。'
+            '完成判断另以明确缺口、执行中断及实际提交为准。')
     return dict(state=state, label=label, coverage_known=known, expected=expected, scope_note=scope_note,
         checked=done, manual_count=len(manual), issue_count=issue_count,
         pending=pending, manual=manual, stop_reasons=[stop_label(c) + ('（各项结论已全部提交）' if after_all_submitted else '')
