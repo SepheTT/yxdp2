@@ -152,9 +152,11 @@ def baseline(conn, skill_id):
 
 
 def validate_members(conn, members, *, user_id, is_admin):
-    from app.services.general_authoring_service import _resolve_resources
+    from app.services.general_authoring_service import _resolve_resources, ResourceBindingError
     from app.services.library_access_service import resolve_readable_doc_ids
     from app.core.storage import require_local_path
+    from app.services.reference_readiness_service import gap
+    unavailable = []
     for m in canonical(members):
         row = _document(conn, m['doc_id'])
         if not _matches_identity(conn, m, row):
@@ -166,22 +168,39 @@ def validate_members(conn, members, *, user_id, is_admin):
         mappings = fetch_all(conn, 'SELECT doc_id FROM kb_documents WHERE source_file_id=%s', (m['file_id'],))
         if len(mappings) != 1 or str(mappings[0]['doc_id']) != m['doc_id']:
             raise ValueError('reference_file_mapping_ambiguous:' + m['file_id'])
-        resources = _resolve_resources(conn, resources=[dict(file_id=m['file_id'], role='reference')], user_id=user_id, is_admin=is_admin)
-        if str(resources[0]['doc_id']) != m['doc_id'] or m['doc_id'] not in resolve_readable_doc_ids(
-                conn, user_id=user_id, is_admin=is_admin, requested_doc_ids=[m['doc_id']]):
-            raise ValueError('reference_not_accessible:' + m['doc_id'])
+        try:
+            resources = _resolve_resources(conn, resources=[dict(file_id=m['file_id'], role='reference')], user_id=user_id, is_admin=is_admin)
+        except ResourceBindingError:
+            unavailable.append(gap(dict(doc_id=m['doc_id'], file_id=m['file_id'],
+                doc_title='已绑定资料 ' + m['doc_id'][:8]), 'reference_access_denied'))
+            continue
+        if str(resources[0]['doc_id']) != m['doc_id']:
+            raise ValueError('reference_file_mapping_ambiguous:' + m['file_id'])
+        missing = resources[0].get('unavailable')
+        if missing:
+            unavailable.append(missing)
+            if missing.get('reason_code') == 'reference_file_unavailable':
+                continue
+        if not missing and m['doc_id'] not in resolve_readable_doc_ids(conn, user_id=user_id, is_admin=is_admin,
+                requested_doc_ids=[m['doc_id']]):
+            unavailable.append(gap(dict(doc_id=m['doc_id'], file_id=m['file_id'],
+                doc_title='已绑定资料 ' + m['doc_id'][:8]), 'reference_access_denied'))
+            continue
         try:
             path = require_local_path(row)
             if not path.is_file():
-                raise ValueError('reference_file_unavailable:' + m['file_id'])
+                unavailable.append(gap(row, 'reference_file_unavailable'))
+                continue
             hasher = hashlib.sha256()
             with path.open('rb') as stream:
                 for chunk in iter(lambda: stream.read(1024 * 1024), b''):
                     hasher.update(chunk)
-        except OSError as exc:
-            raise ValueError('reference_file_unavailable:' + m['file_id']) from exc
+        except (OSError, ValueError):
+            unavailable.append(gap(row, 'reference_file_unavailable'))
+            continue
         if not row.get('file_sha256') or hasher.hexdigest() != row['file_sha256']:
             raise ValueError('reference_file_content_changed:' + m['file_id'])
+    return unavailable
 
 
 def build_candidate(conn, *, skill_id, file_ids, source, user_id, is_admin, base=None):
@@ -317,14 +336,17 @@ def freeze(conn, *, skill_id, version, user_id, is_admin, run_purpose, options, 
             version['authoring_meta_json'] = dumps_json(value)
         if published_basis(exact or version) is None:
             validate_source(conn, basis)
-        validate_members(conn, basis['members'], user_id=user_id, is_admin=is_admin)
+        version['_unavailable_references'] = validate_members(conn, basis['members'], user_id=user_id, is_admin=is_admin)
         docs = [m['doc_id'] for m in basis['members'] if m['enabled']]
         options[RUN_KEY] = dict(schema_version=SCHEMA, run_id=run_id, skill_id=skill_id,
             version_id=version['skill_version_id'], user_id=user_id, basis_hash=basis['hash'], source=basis['source'])
         return docs, docs
     # Launch/runtime policy owns lifecycle authorization, including saved-version
     # and pinned workflow calls. Freezing references must not add a publish gate.
-    return _resolve_bound_doc_ids(conn, skill_id=skill_id, user_id=user_id, is_admin=is_admin, kb_scope=requested_scope), None
+    docs = _resolve_bound_doc_ids(conn, skill_id=skill_id, user_id=user_id, is_admin=is_admin, kb_scope=requested_scope)
+    from app.services.reference_readiness_service import freeze_bound_gaps
+    version['_unavailable_references'] = freeze_bound_gaps(conn, skill_id=skill_id, user_id=user_id, is_admin=is_admin)
+    return docs, None
 
 
 def trial_doc_ids(conn, *, run_id, user_id, skill_id=None, version_id=None):
@@ -516,7 +538,9 @@ def project_draft(conn, row, *, user_id, is_admin):
             continue
         status = '可用'
         try:
-            validate_members(conn, [m], user_id=user_id, is_admin=is_admin)
+            missing = validate_members(conn, [m], user_id=user_id, is_admin=is_admin)
+            if missing:
+                status = '资料不可用：' + '；'.join(r['reason'] for r in missing)
         except ValueError:
             status = ('无文件映射，不能编辑' if not m['file_id'] else '资料不可用：请核对访问权限、启用状态、索引和原文件')
         items.append(dict(doc_id=m['doc_id'], file_id=m['file_id'], status=status))

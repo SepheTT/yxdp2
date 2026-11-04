@@ -561,6 +561,8 @@ def candidate_validation_warnings(candidate: dict[str, Any], *, session: dict[st
     resources = candidate.get("resources")
     if not isinstance(resources, list):
         resources = session.get("resources") or []
+    warnings.extend(dict(code='reference_readiness_warning', message=w)
+        for resource in resources if isinstance(resource, dict) for w in resource.get('warnings', []))
     has_source = any(item.get("role") == "reference" and item.get("file_id") for item in resources if isinstance(item, dict))
     if spec.get("evidence_required") is True and not has_source:
         warnings.append({"code": "evidence_source_missing", "message": "草稿要求引用外部依据（指南、规范或说明书），但未绑定知识来源；运行时依据将无法核实"})

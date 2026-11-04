@@ -649,15 +649,20 @@ class FormCompilePGTests(unittest.TestCase):
                 owner_user_id,index_status,is_searchable,created_at,upload_status,parse_status)
                 VALUES(%s,%s,'formal','guideline','library_upload',%s,'pending',false,'test','success','pending')''', (str(uuid4()), fid, self.user))
         draft = self.create(basis_file_ids=[fid])
-        with self.assertRaises(ValueError):
-            self.prepare(draft)
+        prepared = self.prepare(draft)
+        self.assertEqual(prepared['issues'], [])
+        self.assertTrue(any('formal.md' in n and '索引' in n for n in prepared['notices']))
         with self.connection() as conn:
             conn.execute("UPDATE kb_documents SET index_status='success',is_searchable=true WHERE source_file_id=%s", (fid,))
         prepared = self.prepare(draft)
         with self.connection() as conn:
             conn.execute("UPDATE kb_documents SET index_status='pending',is_searchable=false WHERE source_file_id=%s", (fid,))
-        with self.assertRaises(ValueError):
-            self.generate(draft, prepared)
+        # Inventory freshness is still re-confirmed, but unreadable references
+        # are a notice in the refreshed preparation, never a binding rejection.
+        prepared = self.prepare(draft)
+        self.assertTrue(any('索引' in n for n in prepared['notices']))
+        result = self.generate(draft, prepared)
+        self.assertTrue(result['version_id'])
 
     def test_table_revise_with_basis_files_keeps_bindings_and_regenerates(self):
         fid = self.asset('guide.md', b'guideline')

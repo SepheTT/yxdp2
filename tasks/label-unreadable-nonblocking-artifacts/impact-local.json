@@ -1,0 +1,398 @@
+{
+  "target": "local",
+  "predicate": "not any(live_sections.state == ready); exactly #1292, before other gates",
+  "cohorts": "published_or_active: published version or active skill, enabled bindings; trialed_draft: unarchived draft version with a persisted run, candidate members",
+  "summary": {
+    "published_or_active": {
+      "bound_labels": 0,
+      "old_check_unreadable": 0,
+      "would_422_label_projection_incomplete": 0,
+      "affected_skills": []
+    },
+    "trialed_draft": {
+      "bound_labels": 8,
+      "old_check_unreadable": 1,
+      "would_422_label_projection_incomplete": 1,
+      "affected_skills": [
+        {
+          "name": "病案用药点评",
+          "id": "a4aac5e3"
+        }
+      ]
+    }
+  },
+  "documents": [
+    {
+      "doc_id": "459126cb-fc83-4c22-b02d-843bc7159537",
+      "title": "02_地塞米松磷酸钠_新华_说明书.pdf",
+      "skills": [
+        {
+          "skill_id": "a4aac5e3-f0f8-44f6-948b-3fc1ffdf6451",
+          "skill_name": "病案用药点评",
+          "cohort": "trialed_draft"
+        }
+      ],
+      "active_chunks": 119,
+      "old_check_unreadable": false,
+      "section_diagnostics": [],
+      "ready_sections": [
+        "药品名称",
+        "成份",
+        "性状",
+        "适应症",
+        "规格",
+        "用法用量",
+        "不良反应",
+        "禁忌",
+        "注意事项",
+        "孕妇及哺乳期妇女用药",
+        "儿童用药",
+        "老年用药",
+        "药物相互作用",
+        "药物过量",
+        "药理毒理",
+        "药代动力学",
+        "贮藏",
+        "包装",
+        "有效期",
+        "执行标准",
+        "批准文号",
+        "生产企业"
+      ],
+      "previous_gate_reason": null,
+      "index_status": "success",
+      "source_version_state": "current",
+      "identity_card_state": "needs_review"
+    },
+    {
+      "doc_id": "66d20800-cc80-492a-ba72-ffedecf1076a",
+      "title": "04_左乙拉西坦注射用浓溶液_汇宇_说明书.pdf",
+      "skills": [
+        {
+          "skill_id": "a4aac5e3-f0f8-44f6-948b-3fc1ffdf6451",
+          "skill_name": "病案用药点评",
+          "cohort": "trialed_draft"
+        }
+      ],
+      "active_chunks": 202,
+      "old_check_unreadable": false,
+      "section_diagnostics": [
+        {
+          "section_name": "儿童用药",
+          "state": "missing",
+          "reason_codes": [
+            "section_heading_missing"
+          ]
+        },
+        {
+          "section_name": "禁忌",
+          "state": "missing",
+          "reason_codes": [
+            "section_heading_missing"
+          ]
+        }
+      ],
+      "ready_sections": [
+        "药品名称",
+        "成份",
+        "老年用药",
+        "性状",
+        "规格",
+        "用法用量",
+        "药物过量",
+        "贮藏",
+        "包装",
+        "有效期",
+        "生产企业",
+        "注意事项",
+        "注意事项",
+        "注意事项",
+        "注意事项",
+        "注意事项",
+        "注意事项",
+        "药代动力学",
+        "不良反应"
+      ],
+      "previous_gate_reason": null,
+      "index_status": "success",
+      "source_version_state": "current",
+      "identity_card_state": "needs_review"
+    },
+    {
+      "doc_id": "8582627a-bcc4-4788-b545-0d3afecf6b99",
+      "title": "Lipitor_阿托伐他汀钙片_FDA说明书_2022.pdf",
+      "skills": [
+        {
+          "skill_id": "a4aac5e3-f0f8-44f6-948b-3fc1ffdf6451",
+          "skill_name": "病案用药点评",
+          "cohort": "trialed_draft"
+        }
+      ],
+      "active_chunks": 564,
+      "old_check_unreadable": false,
+      "section_diagnostics": [
+        {
+          "section_name": "禁忌",
+          "state": "missing",
+          "reason_codes": [
+            "section_heading_missing"
+          ]
+        }
+      ],
+      "ready_sections": [
+        "DOSAGE AND ADMINISTRATION",
+        "WARNINGS AND PRECAUTIONS",
+        "ADVERSE REACTIONS",
+        "ADVERSE REACTIONS",
+        "DRUG INTERACTIONS",
+        "USE IN SPECIFIC POPULATIONS",
+        "CLINICAL PHARMACOLOGY",
+        "NONCLINICAL TOXICOLOGY",
+        "PATIENT COUNSELING INFORMATION",
+        "INDICATIONS AND USAGE",
+        "DOSAGE AND ADMINISTRATION",
+        "DOSAGE FORMS AND STRENGTHS",
+        "CONTRAINDICATIONS",
+        "WARNINGS AND PRECAUTIONS",
+        "ADVERSE REACTIONS",
+        "DRUG INTERACTIONS",
+        "USE IN SPECIFIC POPULATIONS",
+        "OVERDOSAGE",
+        "DESCRIPTION",
+        "CLINICAL PHARMACOLOGY",
+        "DRUG INTERACTIONS",
+        "NONCLINICAL TOXICOLOGY",
+        "CLINICAL STUDIES",
+        "HOW SUPPLIED/STORAGE AND HANDLING",
+        "PATIENT COUNSELING INFORMATION"
+      ],
+      "previous_gate_reason": null,
+      "index_status": "success",
+      "source_version_state": "current",
+      "identity_card_state": "needs_review"
+    },
+    {
+      "doc_id": "a4be786c-9ec0-44e0-9742-2ad62e9b92f6",
+      "title": "05_碘海醇_汉森_官方网页转存.pdf",
+      "skills": [
+        {
+          "skill_id": "a4aac5e3-f0f8-44f6-948b-3fc1ffdf6451",
+          "skill_name": "病案用药点评",
+          "cohort": "trialed_draft"
+        }
+      ],
+      "active_chunks": 135,
+      "old_check_unreadable": false,
+      "section_diagnostics": [],
+      "ready_sections": [
+        "药品名称",
+        "成份",
+        "性状",
+        "适应症",
+        "规格",
+        "用法用量",
+        "不良反应",
+        "禁忌",
+        "注意事项",
+        "孕妇及哺乳期妇女用药",
+        "儿童用药",
+        "老年用药",
+        "药物相互作用",
+        "药物过量",
+        "药理毒理",
+        "药代动力学",
+        "贮藏",
+        "包装",
+        "有效期",
+        "执行标准",
+        "批准文号",
+        "生产企业"
+      ],
+      "previous_gate_reason": null,
+      "index_status": "success",
+      "source_version_state": "current",
+      "identity_card_state": "needs_review"
+    },
+    {
+      "doc_id": "b3cad7ed-4724-4306-9033-bc4a66d0a211",
+      "title": "15_左乙拉西坦片及口服溶液_UCB美国_说明书.pdf",
+      "skills": [
+        {
+          "skill_id": "a4aac5e3-f0f8-44f6-948b-3fc1ffdf6451",
+          "skill_name": "病案用药点评",
+          "cohort": "trialed_draft"
+        }
+      ],
+      "active_chunks": 528,
+      "old_check_unreadable": true,
+      "section_diagnostics": [
+        {
+          "section_name": "用法用量",
+          "state": "unlocatable",
+          "reason_codes": [
+            "label_order_unreliable"
+          ]
+        },
+        {
+          "section_name": "儿童用药",
+          "state": "unlocatable",
+          "reason_codes": [
+            "label_order_unreliable"
+          ]
+        },
+        {
+          "section_name": "禁忌",
+          "state": "unlocatable",
+          "reason_codes": [
+            "label_order_unreliable"
+          ]
+        }
+      ],
+      "ready_sections": [],
+      "previous_gate_reason": null,
+      "index_status": "success",
+      "source_version_state": "current",
+      "identity_card_state": "needs_review"
+    },
+    {
+      "doc_id": "c2ea8223-65e0-441e-8a64-9e748d6d1c80",
+      "title": "06_头孢噻肟钠_东瑞_说明书.pdf",
+      "skills": [
+        {
+          "skill_id": "a4aac5e3-f0f8-44f6-948b-3fc1ffdf6451",
+          "skill_name": "病案用药点评",
+          "cohort": "trialed_draft"
+        }
+      ],
+      "active_chunks": 100,
+      "old_check_unreadable": false,
+      "section_diagnostics": [],
+      "ready_sections": [
+        "药品名称",
+        "成份",
+        "性状",
+        "适应症",
+        "规格",
+        "用法用量",
+        "不良反应",
+        "禁忌",
+        "注意事项",
+        "孕妇及哺乳期妇女用药",
+        "儿童用药",
+        "老年用药",
+        "药物相互作用",
+        "药物过量",
+        "药理毒理",
+        "药代动力学",
+        "贮藏",
+        "包装",
+        "有效期",
+        "执行标准",
+        "批准文号",
+        "上市许可持有人",
+        "生产企业"
+      ],
+      "previous_gate_reason": null,
+      "index_status": "success",
+      "source_version_state": "current",
+      "identity_card_state": "needs_review"
+    },
+    {
+      "doc_id": "d9292460-92a4-406c-b4d0-46b27bc6f71f",
+      "title": "Crestor_瑞舒伐他汀钙片_FDA说明书_2023.pdf",
+      "skills": [
+        {
+          "skill_id": "a4aac5e3-f0f8-44f6-948b-3fc1ffdf6451",
+          "skill_name": "病案用药点评",
+          "cohort": "trialed_draft"
+        }
+      ],
+      "active_chunks": 590,
+      "old_check_unreadable": false,
+      "section_diagnostics": [
+        {
+          "section_name": "禁忌",
+          "state": "missing",
+          "reason_codes": [
+            "section_heading_missing"
+          ]
+        }
+      ],
+      "ready_sections": [
+        "DOSAGE AND ADMINISTRATION",
+        "DOSAGE AND ADMINISTRATION",
+        "WARNINGS AND PRECAUTIONS",
+        "CONTRAINDICATIONS",
+        "USE IN SPECIFIC POPULATIONS",
+        "DRUG INTERACTIONS",
+        "USE IN SPECIFIC POPULATIONS",
+        "CLINICAL PHARMACOLOGY",
+        "HOW SUPPLIED/STORAGE AND HANDLING",
+        "PATIENT COUNSELING INFORMATION",
+        "INDICATIONS AND USAGE",
+        "DOSAGE AND ADMINISTRATION",
+        "DOSAGE FORMS AND STRENGTHS",
+        "CONTRAINDICATIONS",
+        "WARNINGS AND PRECAUTIONS",
+        "ADVERSE REACTIONS",
+        "DRUG INTERACTIONS",
+        "USE IN SPECIFIC POPULATIONS",
+        "OVERDOSAGE",
+        "DESCRIPTION",
+        "CLINICAL PHARMACOLOGY",
+        "NONCLINICAL TOXICOLOGY",
+        "CLINICAL STUDIES",
+        "HOW SUPPLIED/STORAGE AND HANDLING",
+        "PATIENT COUNSELING INFORMATION"
+      ],
+      "previous_gate_reason": null,
+      "index_status": "success",
+      "source_version_state": "current",
+      "identity_card_state": "needs_review"
+    },
+    {
+      "doc_id": "e2ae073a-4a4a-4661-8927-8d97c5e015e0",
+      "title": "01_甲泼尼龙琥珀酸钠_辉瑞_说明书.pdf",
+      "skills": [
+        {
+          "skill_id": "a4aac5e3-f0f8-44f6-948b-3fc1ffdf6451",
+          "skill_name": "病案用药点评",
+          "cohort": "trialed_draft"
+        }
+      ],
+      "active_chunks": 380,
+      "old_check_unreadable": false,
+      "section_diagnostics": [],
+      "ready_sections": [
+        "药品名称",
+        "成份",
+        "性状",
+        "适应症",
+        "规格",
+        "用法用量",
+        "不良反应",
+        "禁忌",
+        "不良反应",
+        "注意事项",
+        "孕妇及哺乳期妇女用药",
+        "儿童用药",
+        "老年用药",
+        "药物相互作用",
+        "药物过量",
+        "药理毒理",
+        "药代动力学",
+        "贮藏",
+        "包装",
+        "有效期",
+        "执行标准",
+        "批准文号",
+        "上市许可持有人",
+        "生产企业"
+      ],
+      "previous_gate_reason": null,
+      "index_status": "success",
+      "source_version_state": "current",
+      "identity_card_state": "needs_review"
+    }
+  ]
+}

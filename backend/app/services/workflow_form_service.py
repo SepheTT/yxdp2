@@ -119,12 +119,13 @@ def prepare_workflow_form(conn, *, form_draft_id, expected_revision, user_id, is
     else:
         conn.commit()
     _baseline(conn, g, user_id, is_admin)
-    value, projection, candidate, _, bundle, external, errors = _assemble(conn, form, expected_revision, user_id, is_admin, g['base'])
+    value, projection, candidate, resources, bundle, external, errors = _assemble(conn, form, expected_revision, user_id, is_admin, g['base'])
     g.update(workflow_cards=dict(schema_version='workflow_cards/v1', cards=value,
         step_node_map=projection['step_node_map'], execution_definition_hash=projection.get('execution_definition_hash')),
         step_node_map=projection['step_node_map'], projection=projection.get('projection'), warnings=projection['warnings'],
         checks=[], checks_status='empty', checks_error=None, checks_review_hash=digest(value),
-        catalog_revision=projection.get('execution_definition_hash'), candidate=candidate, issues=errors, notices=[],
+        catalog_revision=projection.get('execution_definition_hash'), candidate=candidate, issues=errors,
+        notices=[w for resource in resources for w in resource.get('warnings', [])],
         external_assets=external, preview=dict(body=assemble_body(form), skill_md='', bundle_files=bundle))
     g['prepared_hash'] = digest({k: g[k] for k in ('source_hash', 'assembler_version', 'candidate',
         'workflow_cards', 'checks_review_hash', 'preview', 'external_assets', 'issues')})

@@ -1,0 +1,201 @@
+{
+  "workspace": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-labelnb",
+  "branch": "fix/label-unreadable-nonblocking",
+  "base": "f58754e072512c7bfa171d846b3cb06f126128ee",
+  "root_cause": {
+    "semantic_error": "#1292 treated standard-section location failure as complete reference unreadability and raised ResourceBindingError during trial scope validation.",
+    "original_document": "b3cad7ed-4724-4306-9033-bc4a66d0a211",
+    "active_chunks": 528,
+    "actual_locator_failure": "label_order_unreliable",
+    "original_gap": {
+      "chunk_order": 456,
+      "page_no": 27,
+      "source_unit_id": "dsu_2de3b8e1ab7fce1796f353ba0a35c622",
+      "previous_char_end": 1780,
+      "next_char_start": 1781
+    },
+    "english_heading_hypothesis": "Not the direct failure of this reproduction: assemble exits before heading matching. Existing English dose/population sets are reused without extending parser grammar."
+  },
+  "handling": [
+    {
+      "phase": "creation and preparation",
+      "owners": [
+        "general_authoring_service.generate_authoring_draft/update_authoring_draft/_apply_session_candidate/apply_authoring_draft",
+        "general_authoring_session_service.create_session/confirm_brief/candidate_validation_warnings",
+        "authoring_form_compile_service.prepare_form/generate_form",
+        "workflow_form_service._assemble/prepare_workflow_form",
+        "authoring_form_analysis_service._snapshot"
+      ],
+      "result": "Readiness warnings on resource metadata; prepare notices and candidate warnings. New unauthorized/non-reference file selection remains an authorization error."
+    },
+    {
+      "phase": "candidate and published membership",
+      "owners": [
+        "skill_reference_scope_service.build_candidate/attach_candidate/validate_members",
+        "skill_service.publish_version",
+        "skill_reference_scope_service.replace_bindings/publish/restore/restore_deployment/project_draft"
+      ],
+      "result": "Unavailable references are returned as gaps; publication warnings and draft status show reasons. Identity/file-content/mapping integrity checks remain blocking."
+    },
+    {
+      "phase": "launch",
+      "owners": [
+        "skill_run_service.stream_skill_run",
+        "general_task_service._create_general_task_internal/run_skill_sync",
+        "skill_reference_scope_service.freeze"
+      ],
+      "result": "Freeze _unavailable_references in skill_version_snapshot_json; all-unavailable also launches. Readers still enforce current ACL."
+    },
+    {
+      "phase": "batch and workflows",
+      "owners": [
+        "batch_check_service via _create_general_task_internal",
+        "encounter_skill_run_launch.launch/run frozen children",
+        "record_per_object_fanout via run_skill_sync with cloned parent snapshot",
+        "user_table_review via workflow child exec_skill",
+        "general_workflow_v2_executors.exec_skill",
+        "general_workflow_runtime via run_skill_sync"
+      ],
+      "result": "Reuse the same child launch freeze and inherited snapshots; no independent #1292 chapter gate."
+    },
+    {
+      "phase": "execution and results",
+      "owners": [
+        "general_task_service._execute_default/_execute_deep_agent",
+        "skill_reference_scope_service.trial_doc_ids",
+        "check_result_completion.for_saved_run/derive",
+        "runtime_limit_visibility.build_visibility"
+      ],
+      "result": "Model sees frozen unavailable reference names/reasons; existing evidence floor handles unsupported findings; saved completion has manual entries and cannot claim clear. Existing RuntimeLimitNotice displays reasons."
+    }
+  ],
+  "impact": {
+    "local": {
+      "published_or_active": {
+        "bound_labels": 0,
+        "old_check_unreadable": 0,
+        "would_422_label_projection_incomplete": 0,
+        "affected_skills": []
+      },
+      "trialed_draft": {
+        "bound_labels": 8,
+        "old_check_unreadable": 1,
+        "would_422_label_projection_incomplete": 1,
+        "affected_skills": [
+          {
+            "name": "病案用药点评",
+            "id": "a4aac5e3"
+          }
+        ]
+      }
+    },
+    "middle": {
+      "published_or_active": {
+        "bound_labels": 40,
+        "old_check_unreadable": 2,
+        "would_422_label_projection_incomplete": 1,
+        "affected_skills": [
+          {
+            "name": "病案用药点评",
+            "id": "0f03a9eb"
+          }
+        ]
+      },
+      "trialed_draft": {
+        "bound_labels": 0,
+        "old_check_unreadable": 0,
+        "would_422_label_projection_incomplete": 0,
+        "affected_skills": []
+      }
+    },
+    "validation": {
+      "published_or_active": {
+        "bound_labels": 40,
+        "old_check_unreadable": 2,
+        "would_422_label_projection_incomplete": 1,
+        "affected_skills": [
+          {
+            "name": "【旧】病案用药点评",
+            "id": "0f03a9eb"
+          }
+        ]
+      },
+      "trialed_draft": {
+        "bound_labels": 0,
+        "old_check_unreadable": 0,
+        "would_422_label_projection_incomplete": 0,
+        "affected_skills": []
+      }
+    }
+  },
+  "tests": {
+    "focused": {
+      "run": 44,
+      "failures": 0,
+      "errors": 0,
+      "log": "focused-tests.log",
+      "command": "TEST_PG_DSN=postgresql://postgres:postgres@127.0.0.1:5432/labelnb_focused_test PYTHONPATH=backend:.:scripts PYTHONPYCACHEPREFIX=/tmp/labelnb-pycache /Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/bin/python -m unittest backend.tests.unit.test_reference_readiness backend.tests.unit.test_document_file_identity backend.tests.unit.test_skill_reference_identity backend.tests.unit.test_authoring_form_compile_pg.FormCompilePGTests.test_actual_library_acl_and_basis_ready_rechecked_after_prepare backend.tests.unit.test_document_retrieval_boundary -v"
+    },
+    "reference_entries": {
+      "run": 69,
+      "failures": 0,
+      "errors": 0,
+      "log": "reference-entry-tests.log",
+      "command": "TEST_PG_DSN=postgresql://postgres:postgres@127.0.0.1:5432/labelnb_focused_test PYTHONPATH=backend:.:scripts PYTHONPYCACHEPREFIX=/tmp/labelnb-pycache /Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/bin/python -m unittest backend.tests.unit.test_skill_reference_scope_pg backend.tests.unit.test_file_binding_service backend.tests.unit.test_reference_readiness -v"
+    },
+    "frontend_dom": {
+      "run": 12,
+      "failures": 0,
+      "errors": 0,
+      "log": "frontend-tests.log",
+      "command": "cd frontend && node --import tsx --test src/components/skill-run/CheckCompletion.dom.test.tsx"
+    },
+    "offline_acceptance": {
+      "run": 4302,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "log": "platform-acceptance-verified.log",
+      "command": "TEST_PG_DSN=postgresql://postgres:postgres@127.0.0.1:5432/labelnb_acceptance_test PYTHON_BIN=/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/bin/python bash scripts/acceptance/run_platform_acceptance.sh"
+    },
+    "safe_merge_related": {
+      "modules": 258,
+      "run": 4663,
+      "passed": 4657,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 6,
+      "skipped_reason": "LIVENESS_PG_INTEGRATION was not set by the supplied selector",
+      "supplement": {
+        "run": 6,
+        "passed": 6,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0,
+        "log": "liveness-integration-tests.log"
+      },
+      "effective_passed": 4663,
+      "log": "related-tests-verified.log",
+      "command": "bash artifacts/label-unreadable-nonblocking/related.sh"
+    },
+    "liveness_supplement_command": "TEST_PG_DSN=postgresql://postgres:postgres@127.0.0.1:5432/labelnb_focused_test PYTHONPATH=backend:.:scripts PYTHONPYCACHEPREFIX=/tmp/labelnb-pycache /Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/bin/python artifacts/label-unreadable-nonblocking/run_liveness.py"
+  },
+  "real_trial": {
+    "status": "pending_external_environment",
+    "blocking_exception": "EncryptionKeyMissing",
+    "new_run_created": false,
+    "version": "c18e1e41-14a2-4b6d-805a-2cf1879bf742",
+    "encounter": "1bcaec10-330d-4e21-b3df-c76a8c708991",
+    "record_version": "f5214368-dce2-46af-8822-84da1a5ef67a",
+    "command": "cd /Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-labelnb && PYTHONPYCACHEPREFIX=/tmp/labelnb-pycache /Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/bin/python scripts/diagnostics/replay_label_reference_trial.py"
+  },
+  "later": [
+    "Repair/qualify standard-section assembly for discontinuous source-unit ranges.",
+    "Complete Chinese/English heading aliases and explicit Pediatric Use subsection location only after a separate scoped approval."
+  ],
+  "not_needed": [
+    "No all-references-unavailable launch gate.",
+    "No source-QA changes, schema migration, model-policy change, commit, deployment, service restart or remote mutation."
+  ],
+  "protected_source_qa_files_changed": false
+}

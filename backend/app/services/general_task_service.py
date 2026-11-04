@@ -423,6 +423,7 @@ def build_skill_version_snapshot(version: dict[str, Any], *, conn=None, packet_s
         "execution_protocol": version.get("execution_protocol"),
         "clinical_intent": version.get("clinical_intent"),
         "published_at": version.get("published_at"),
+        "_unavailable_references": version.get("_unavailable_references"),
     }
     from app.services.skill_reference_scope_service import candidate
     reference_basis = candidate(version)
@@ -2004,7 +2005,7 @@ def run_skill_sync(
             for key in ('_runtime_input_pool','_workflow_runtime_limits','_resume_attempts'):
                 options_override.pop(key,None)
         prev_artifact_dir = (options_override or {}).pop("_prev_artifact_dir", None)
-        existing = fetch_one(conn, "SELECT run_id, options_json, inputs_json FROM general_runs WHERE run_id = %s", (run_id,))
+        existing = fetch_one(conn, "SELECT run_id, options_json, inputs_json, skill_version_snapshot_json FROM general_runs WHERE run_id = %s", (run_id,))
         if existing:
             saved_scope = loads_json(existing.get('options_json'), {}).get('_object_scope')
             if saved_scope is not None:
@@ -2019,6 +2020,9 @@ def run_skill_sync(
         options_json = dumps_json(options_override) if options_override else None
 
         version_snapshot = build_skill_version_snapshot(version, conn=conn, packet_snapshot=(options_override or {}).get('_packet_execution'))
+        if existing:
+            saved_snapshot = loads_json(existing.get('skill_version_snapshot_json'), {}) or {}
+            version_snapshot['_unavailable_references'] = saved_snapshot.get('_unavailable_references', [])
         if not frozen_row:
             version_snapshot["_runtime_limits_enabled"] = True
             from app.services.runtime_limits import freeze_version
@@ -5156,13 +5160,17 @@ def _execute_default(
     if run_id:
         with get_conn() as budget_conn:
             budget_row = fetch_one(budget_conn, "SELECT skill_version_snapshot_json FROM general_runs WHERE run_id=%s", (run_id,))
-            frozen_budget = loads_json((budget_row or {}).get("skill_version_snapshot_json"), {}).get("_runtime_limits")
+            frozen_snapshot = loads_json((budget_row or {}).get("skill_version_snapshot_json"), {}) or {}
+            frozen_budget = frozen_snapshot.get("_runtime_limits")
             if frozen_budget:
                 from app.services.runtime_limits import freeze_pool
                 freeze_pool(budget_conn,run_id,frozen_budget)
                 budget_conn.commit()
     else:
         frozen_budget = (version or {}).get("_runtime_limits")
+        frozen_snapshot = version or {}
+    from app.services.reference_readiness_service import prompt as reference_readiness_prompt
+    system_prompt += reference_readiness_prompt(frozen_snapshot.get('_unavailable_references'))
     apply_budget(loop_budget, frozen_budget)
     if not tools:
         reason = None
@@ -5738,7 +5746,11 @@ def _execute_deep_agent(
         version_meta['evidence_required'] = version['evidence_required']
     if conn is not None:
         frozen_limits_row = fetch_one(conn, "SELECT skill_version_snapshot_json FROM general_runs WHERE run_id=%s", (run_id,))
-        version_meta["_runtime_limits"] = loads_json((frozen_limits_row or {}).get("skill_version_snapshot_json"), {}).get("_runtime_limits")
+        frozen_snapshot = loads_json((frozen_limits_row or {}).get("skill_version_snapshot_json"), {}) or {}
+        version_meta["_runtime_limits"] = frozen_snapshot.get("_runtime_limits")
+        version_meta["_unavailable_references"] = frozen_snapshot.get("_unavailable_references", [])
+    from app.services.reference_readiness_service import prompt as reference_readiness_prompt
+    system_prompt += reference_readiness_prompt(version_meta.get('_unavailable_references'))
     if isinstance(runtime_options, dict):
         chat_tool_call_id = str(runtime_options.get("chat_tool_call_id") or "").strip()
         if chat_tool_call_id:

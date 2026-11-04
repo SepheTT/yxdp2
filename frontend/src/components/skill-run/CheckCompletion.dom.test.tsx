@@ -17,6 +17,17 @@ const cases = JSON.parse(readFileSync('../backend/tests/fixtures/check_result_co
 const history = JSON.parse(readFileSync('../backend/tests/fixtures/runtime_limit_history.json','utf8'));
 afterEach(cleanup);
 
+test('不可用资料的原因在试跑详情可见，其他已保存结果仍展示', () => {
+  const {RuntimeLimitNotice}=require('./RuntimeLimitNotice');
+  const message='资料“说明书.pdf”不可用：没有可读取的激活原文切片；涉及它且缺少其他已核对依据的判断待人工核对。';
+  const view=render(<article><p>另一份资料已核对的结果</p><RuntimeLimitNotice value={{
+    visibility_version:1,hits:[],frozen_ref:null,message}} /></article>);
+  assert.ok(view.getByText('另一份资料已核对的结果'));
+  assert.ok(view.getByRole('status').textContent.includes('待人工核对'));
+  assert.ok(view.getByRole('status').textContent.includes('说明书.pdf'));
+  assert.ok(view.getByRole('status').textContent.includes('激活原文切片'));
+});
+
 test('限额投影只有错误回执或技术字段损坏时仍显示原回答与完成状态', () => {
   const {RuntimeLimitNotice}=require('./RuntimeLimitNotice');
   const warnings: unknown[][]=[];

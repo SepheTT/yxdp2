@@ -1,0 +1,128 @@
+[
+  {
+    "file": "backend/app/services/authoring_form_analysis_service.py",
+    "owner": "_snapshot",
+    "line": 63,
+    "call": "_resolve_resources"
+  },
+  {
+    "file": "backend/app/services/authoring_form_compile_service.py",
+    "owner": "prepare_form",
+    "line": 473,
+    "call": "_resolve_resources"
+  },
+  {
+    "file": "backend/app/services/authoring_form_compile_service.py",
+    "owner": "generate_form",
+    "line": 641,
+    "call": "validate_members"
+  },
+  {
+    "file": "backend/app/services/authoring_form_compile_service.py",
+    "owner": "generate_form",
+    "line": 655,
+    "call": "_resolve_resources"
+  },
+  {
+    "file": "backend/app/services/general_authoring_service.py",
+    "owner": "generate_authoring_draft",
+    "line": 315,
+    "call": "_resolve_resources"
+  },
+  {
+    "file": "backend/app/services/general_authoring_service.py",
+    "owner": "update_authoring_draft",
+    "line": 473,
+    "call": "_resolve_resources"
+  },
+  {
+    "file": "backend/app/services/general_authoring_service.py",
+    "owner": "_apply_session_candidate",
+    "line": 1595,
+    "call": "_resolve_resources"
+  },
+  {
+    "file": "backend/app/services/general_authoring_service.py",
+    "owner": "apply_authoring_draft",
+    "line": 1786,
+    "call": "_resolve_resources"
+  },
+  {
+    "file": "backend/app/services/general_authoring_session_service.py",
+    "owner": "create_session",
+    "line": 1386,
+    "call": "_resolve_resources"
+  },
+  {
+    "file": "backend/app/services/general_authoring_session_service.py",
+    "owner": "confirm_brief",
+    "line": 2403,
+    "call": "_resolve_resources"
+  },
+  {
+    "file": "backend/app/services/skill_reference_scope_service.py",
+    "owner": "validate_members",
+    "line": 172,
+    "call": "_resolve_resources"
+  },
+  {
+    "file": "backend/app/services/skill_reference_scope_service.py",
+    "owner": "build_candidate",
+    "line": 212,
+    "call": "_resolve_resources"
+  },
+  {
+    "file": "backend/app/services/skill_reference_scope_service.py",
+    "owner": "build_candidate",
+    "line": 224,
+    "call": "validate_members"
+  },
+  {
+    "file": "backend/app/services/skill_reference_scope_service.py",
+    "owner": "attach_candidate",
+    "line": 283,
+    "call": "validate_members"
+  },
+  {
+    "file": "backend/app/services/skill_reference_scope_service.py",
+    "owner": "freeze",
+    "line": 329,
+    "call": "validate_members"
+  },
+  {
+    "file": "backend/app/services/skill_reference_scope_service.py",
+    "owner": "freeze",
+    "line": 339,
+    "call": "validate_members"
+  },
+  {
+    "file": "backend/app/services/skill_reference_scope_service.py",
+    "owner": "trial_doc_ids",
+    "line": 376,
+    "call": "validate_members"
+  },
+  {
+    "file": "backend/app/services/skill_reference_scope_service.py",
+    "owner": "replace_bindings",
+    "line": 391,
+    "call": "validate_members"
+  },
+  {
+    "file": "backend/app/services/skill_reference_scope_service.py",
+    "owner": "project_draft",
+    "line": 541,
+    "call": "validate_members"
+  },
+  {
+    "file": "backend/app/services/skill_service.py",
+    "owner": "publish_version",
+    "line": 3222,
+    "call": "validate_members"
+  },
+  {
+    "file": "backend/app/services/workflow_form_service.py",
+    "owner": "_assemble",
+    "line": 62,
+    "call": "_resolve_resources"
+  }
+]

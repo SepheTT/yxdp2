@@ -86,16 +86,18 @@ class FileIdentityTests(unittest.TestCase):
 
 
 class PrepareReadinessTests(unittest.TestCase):
-    def test_selected_unavailable_reference_is_rejected_before_generation(self):
+    def test_selected_unavailable_reference_warns_before_generation(self):
         from app.services import general_authoring_service as authoring
         resource=dict(file_id='f', original_name='资料.pdf',source_channel='library_upload',lifecycle_status='active',
                       doc_id='d',doc_type='drug_label',is_searchable=True,index_status='success')
-        for changes, message in [(dict(file_sha256='changed'),'失效'),(dict(identity_card_json=None,identity_card_state='pending'),'未确认'),
-                                 (dict(source_version_state='superseded'),'不可用')]:
+        for changes in [dict(file_sha256='changed'), dict(identity_card_json=None,identity_card_state='pending'),
+                        dict(source_version_state='superseded')]:
             with self.subTest(changes=changes), patch.object(authoring,'fetch_one',return_value=resource), \
-                 patch('app.services.document_identity_extractor.load_document',return_value=dict(row(),**changes)):
-                with self.assertRaisesRegex(authoring.ResourceBindingError,message):
-                    authoring._resolve_resources(None,resources=[dict(file_id='f',role='reference')],user_id='u',is_admin=False)
+                 patch('app.services.document_identity_extractor.load_document',return_value=dict(row(),**changes)), \
+                 patch('app.services.reference_readiness_service.unavailable', return_value=dict(doc_id='d',display_name='资料.pdf',reason='资料不可用')):
+                result = authoring._resolve_resources(None,resources=[dict(file_id='f',role='reference')],user_id='u',is_admin=False)
+                self.assertFalse(result[0]['readable'])
+                self.assertIn('资料不可用', result[0]['warnings'][0])
 
     def test_same_file_rebuilt_reference_can_prepare(self):
         from app.services import general_authoring_service as authoring
@@ -104,15 +106,18 @@ class PrepareReadinessTests(unittest.TestCase):
         live=row(); live.update(active_parse_run_id='new-p',active_retrieval_projection_id='new-r')
         with patch.object(authoring,'fetch_one',return_value=resource), \
              patch('app.services.document_identity_extractor.load_document',return_value=live), \
+             patch('app.services.reference_readiness_service.unavailable',return_value=None), \
              patch('app.services.document_identity_extractor.live_sections',return_value=[dict(state='ready')]):
             self.assertTrue(authoring._resolve_resources(None,resources=[dict(file_id='f',role='reference')],user_id='u',is_admin=False)[0]['readable'])
 
-    def test_confirmed_label_with_no_readable_slice_is_explicitly_rejected(self):
+    def test_confirmed_label_with_no_readable_slice_warns_without_rejecting(self):
         from app.services import general_authoring_service as authoring
         resource=dict(file_id='f',original_name='资料.pdf',source_channel='library_upload',lifecycle_status='active',
                       doc_id='d',doc_type='drug_label',is_searchable=True,index_status='success')
         with patch.object(authoring,'fetch_one',return_value=resource), \
              patch('app.services.document_identity_extractor.load_document',return_value=row()), \
+             patch('app.services.reference_readiness_service.unavailable',return_value=dict(doc_id='d',display_name='资料.pdf',reason='没有可读取的激活原文切片')), \
              patch('app.services.document_identity_extractor.live_sections',return_value=[dict(state='unlocatable')]):
-            with self.assertRaisesRegex(authoring.ResourceBindingError,'当前原文章节不可读取'):
-                authoring._resolve_resources(None,resources=[dict(file_id='f',role='reference')],user_id='u',is_admin=False)
+            result = authoring._resolve_resources(None,resources=[dict(file_id='f',role='reference')],user_id='u',is_admin=False)
+            self.assertFalse(result[0]['readable'])
+            self.assertIn('激活原文切片', result[0]['warnings'][0])

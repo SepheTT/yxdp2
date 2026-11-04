@@ -62,12 +62,12 @@ def for_saved_run(row):
     contract = schema.get('result_contract') or {}
     options = _object(row.get('options')) or _object(row.get('options_json'))
     c = None
-    if (is_check_result(report) or options.get('_table_object_binding')
+    if (is_check_result(report) or options.get('_table_object_binding') or snapshot.get('_unavailable_references')
             or contract.get('kind') in ('patient_record_report', 'check_items_report', 'check_runner_report')):
         c = derive(report, status=row.get('status'), trace=saved_trace(row), version=snapshot)
     from app.services.runtime_limit_visibility import build_visibility
     visibility = build_visibility(report=report, status=row.get('status'), trace=saved_trace(row),
-        frozen=snapshot.get('_runtime_limits'), completion=c, run_id=row.get('run_id'),
+        frozen=snapshot.get('_runtime_limits'), completion=c, run_id=row.get('run_id'), version=snapshot,
         frozen_ref=dict(run_id=row.get('run_id'), path='skill_version_snapshot_json._runtime_limits')
             if snapshot.get('_runtime_limits') else None)
     if visibility.get('runtime_limits_error'):
@@ -351,6 +351,9 @@ def derive(report=None, *, status=None, trace=None, reason=None, version=None):
                 manual.append(_pending('依据缺口', detail or {
                     'record_evidence_missing':'病历缺少所需记载', 'basis_not_found':'未找到可核对依据',
                     'recognition_uncertain':'原文识别存疑'}[g['code']], manual=True))
+    for resource in (version or {}).get('_unavailable_references') or []:
+        manual.append(_pending('资料“' + resource['display_name'] + '”',
+            resource['reason'] + '；涉及它且缺少其他已核对依据的判断待人工核对', manual=True))
     pending.extend(completion_blockers(report, version=version))
     if reason:
         pending.append(_pending('本次检查', reason))

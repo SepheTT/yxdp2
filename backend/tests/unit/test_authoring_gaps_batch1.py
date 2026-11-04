@@ -283,8 +283,12 @@ class AuthoringResourceBoundaryTests(unittest.TestCase):
 
     def test_index_and_permission_failures_name_the_selected_resource(self):
         from app.services.general_authoring_service import _resolve_resources, ResourceBindingError
-        row=dict(file_id='f',original_name='合成指南',source_channel='library_upload',doc_type='guideline',is_searchable=False,index_status='failed')
-        with patch('app.services.general_authoring_service.fetch_one',return_value=row), self.assertRaisesRegex(ResourceBindingError,'合成指南.*索引'):
-            _resolve_resources(None,resources=[{'file_id':'f','role':'reference'}],user_id='u',is_admin=False)
+        row=dict(file_id='f',doc_id='d',original_name='合成指南',source_channel='library_upload',doc_type='guideline',is_searchable=False,index_status='failed')
+        with patch('app.services.general_authoring_service.fetch_one',return_value=row), \
+             patch('app.services.document_identity_extractor.load_document',return_value=row):
+            result = _resolve_resources(None,resources=[{'file_id':'f','role':'reference'}],user_id='u',is_admin=False)
+            self.assertFalse(result[0]['readable'])
+            self.assertIn('合成指南', result[0]['warnings'][0])
+            self.assertIn('索引', result[0]['warnings'][0])
         with patch('app.services.general_authoring_service.fetch_one',return_value=None), self.assertRaisesRegex(ResourceBindingError,'已选指南.*无权'):
             _resolve_resources(None,resources=[{'file_id':'f','role':'reference','display_name':'已选指南'}],user_id='u',is_admin=False)
