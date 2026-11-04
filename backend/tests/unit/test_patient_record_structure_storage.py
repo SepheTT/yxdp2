@@ -114,7 +114,8 @@ class StructureStorageTests(api.PatientRecordApiTests):
         found=[]; after=''
         while True:
             page=[r['version_id'] for r in store.pending_versions(after=after)]
-            if not page: return found
+            # scan() wraps to the first page after the last one; stop there.
+            if not page or (after and page[0]<=after): return found
             found+=page; after=page[-1]
 
     def test_ruleset_upgrade_rollback_upgrade_revives_completed_rows_in_place(self):
