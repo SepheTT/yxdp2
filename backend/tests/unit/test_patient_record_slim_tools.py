@@ -77,6 +77,7 @@ class SlimLineGroupsTests(CatalogFixture):
         units[2]['page_no']=2; units[3]['page_no']=2
         self.ctx['directory']['items']=[dict(document_id='target',start_page=1,end_page=2,
             unit_ids=[u['unit_id'] for u in units[1:3]])]
+        self.ctx['directory']['document_structure']['rebuilding']=True
         pages={1:dict(page=self.page['page'],units=units[:2]),2:dict(page=self.page['page'],units=units[2:])}
         with patch.object(old.access,'page_content',side_effect=lambda conn,v,r,page,**kw:pages[page]):
             first=self.call(record_document_id='target',page_size=1)

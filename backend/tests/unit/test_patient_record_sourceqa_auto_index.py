@@ -57,6 +57,8 @@ class Schedule(unittest.TestCase):
         stack.enter_context(patch.object(jobs.parsing,'bound_run',return_value={'parse_run_id':'p'}))
         stack.enter_context(patch.object(structures,'current_row',return_value={
             'status':status,'updated_at':'2026-09-30T01:00:00+00:00'}))
+        stack.enter_context(patch.object(structures,'readable_row',return_value={
+            'status':'complete','updated_at':'2026-09-30T01:00:00+00:00'} if status=='complete' else None))
         stack.enter_context(patch.object(index,'index_context',return_value=(context,{})))
         stack.enter_context(patch.object(index,'index_row',return_value=row))
         stack.enter_context(patch.object(jobs,'get_settings',return_value=SimpleNamespace(qdrant_collection='c')))
@@ -87,6 +89,13 @@ class Schedule(unittest.TestCase):
         with ExitStack() as stack:
             write=self.setup_schedule(stack,status='running')
             self.assertIsNone(jobs.schedule_version(None,'v'));write.assert_not_called()
+
+    def test_rebuilding_structure_still_indexes_the_readable_directory(self):
+        with ExitStack() as stack:
+            write=self.setup_schedule(stack,status='running')
+            with patch.object(structures,'readable_row',return_value={'status':'complete','updated_at':'2026-09-30T01:00:00+00:00'}):
+                self.assertEqual(jobs.schedule_version(None,'v'),'v')
+            self.assertEqual(write.call_args.args[2],('v',PROJECTION,'c'))
 
     def test_pending_is_redelivered_without_resetting_attempts(self):
         with ExitStack() as stack:

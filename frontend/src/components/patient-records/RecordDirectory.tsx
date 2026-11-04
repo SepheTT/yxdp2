@@ -16,9 +16,9 @@ export function RecordDirectory({ directory, loading, error, onLocate }: {
       <h2 className="mb-2 font-semibold">文书目录</h2>
       {loading ? <p role="status" className="text-sm">正在读取文书目录…</p> : null}
       {error ? <p role="alert" className="text-sm text-destructive">文书目录暂时无法读取：{error}</p> : null}
-      {!loading && !error && directory?.document_structure.status !== "complete" ? (
+      {!loading && !error && (directory?.document_structure.rebuilding || directory?.document_structure.status !== "complete") ? (
         <p role="status" className="text-sm">
-          {directory?.document_structure.status === "failed" ? "文书目录整理失败，请先按页面阅读。" : "正在整理文书目录"}
+          {directory?.document_structure.rebuilding ? "正在按新规则重新整理，暂显示上一版" : directory?.document_structure.status === "failed" ? "文书目录整理失败，请先按页面阅读。" : "正在整理文书目录"}
         </p>
       ) : null}
       {types.length > 1 ? <label className="mb-2 block text-sm">按类型筛选

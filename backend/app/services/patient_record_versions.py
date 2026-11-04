@@ -82,8 +82,8 @@ def list_processing_view(conn, row):
     """Persisted list readiness; content integrity is checked on detail/read/run paths.
 
     Match the facts gate's published-generation/paused-directory rules without
-    source-QA progress or reading directory/snapshot artifacts. PDF current_row
-    binds the structure to the current page manifest; HIS uses its SQL projection.
+    source-QA progress or reading directory/snapshot artifacts. PDF uses the
+    readable publication during rebuilds; HIS uses its SQL projection.
     """
     from app.services import patient_record_processing as parsing
     from app.services import patient_record_facts_storage as facts
@@ -107,7 +107,8 @@ def list_processing_view(conn, row):
             directory_ready = available and bool((structure.get('coverage') or {}).get('covered'))
             recognition['is_readable'] = bool(directory_ready)
         else:
-            structure = structures.current_row(conn, row['version_id'], run['parse_run_id'])
+            structure = (structures.readable_row(conn, row['version_id'], run['parse_run_id'])
+                         or structures.current_row(conn, row['version_id'], run['parse_run_id']))
             directory = {'status': structure['status'], 'structure_id': structure['structure_id']} if structure else {'status': 'waiting'}
             directory_ready = directory['status'] == 'complete'
         # Frozen fact snapshots can be megabytes; the list needs only the binding.

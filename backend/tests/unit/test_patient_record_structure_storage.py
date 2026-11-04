@@ -88,7 +88,7 @@ class StructureStorageTests(api.PatientRecordApiTests):
                 with self.connection() as conn:
                     old=conn.execute('SELECT * FROM patient_record_structures WHERE structure_id=%s',(sid,)).fetchone()
                     current=store.current_row(conn,v,run)
-                self.assertEqual(old['status'],'superseded')
+                self.assertEqual(old['status'],'complete' if status=='complete' else 'superseded')
                 self.assertIsNone(old['lease_token'])
                 self.assertNotEqual(current['structure_id'],sid)
                 self.assertEqual(json.loads(current['state_json']),{'ruleset':structure.RULESET})
@@ -135,16 +135,16 @@ class StructureStorageTests(api.PatientRecordApiTests):
                 with self.connection() as conn:
                     rows=conn.execute('SELECT * FROM patient_record_structures WHERE version_id=%s',(v,)).fetchall()
                     usable=[r for r in rows if r['status']!='superseded']
-                    self.assertEqual(len(usable),1)
-                    self.assertEqual(usable[0]['structure_id'],sid)
-                    self.assertEqual(json.loads(usable[0]['state_json'])['ruleset'],ruleset)
-                    self.assertIn(usable[0]['status'],('complete','pending'))
+                    target=next(r for r in usable if r['structure_id']==sid)
+                    self.assertEqual(len(usable),2 if ids and ruleset not in ids else 1)
+                    self.assertEqual(json.loads(target['state_json'])['ruleset'],ruleset)
+                    self.assertIn(target['status'],('complete','pending'))
                     self.assertEqual(len(rows),len(set(ids)|{ruleset}))
                     if ruleset in ids:
                         self.assertEqual(sid,ids[ruleset])
-                        self.assertEqual(usable[0]['status'],'complete')
+                        self.assertEqual(target['status'],'complete')
                         for key in ('state_json','result_json','artifact_path','artifact_sha256','created_at'):
-                            self.assertEqual(usable[0][key],published[ruleset][key])
+                            self.assertEqual(target[key],published[ruleset][key])
                         generation=conn.execute('SELECT structure_id FROM encounter_fact_generations WHERE version_id=%s AND structure_id=%s',
                                                 (v,sid)).fetchone()
                         self.assertEqual(generation['structure_id'],sid)
@@ -208,11 +208,103 @@ class StructureStorageTests(api.PatientRecordApiTests):
             with self.connection() as conn:
                 current=store.current_row(conn,v,run)
                 usable=conn.execute("SELECT structure_id FROM patient_record_structures WHERE version_id=%s AND status IN ('complete','pending')",(v,)).fetchall()
-            self.assertEqual(usable,[{'structure_id':sid4}])
+            self.assertEqual({r['structure_id'] for r in usable},{sid3,sid4})
             self.assertEqual((current['status'],current['attempts'],current['lease_until']),('pending',0,0))
             self.assertIsNone(current['lease_token'])
             self.assertFalse(store.publish(old,{},None))
             self.assertEqual(self.drain(sid4)['status'],'complete')
+
+    def assert_readable_publication(self,v,run,sid,*,rebuilding):
+        base=f'/api/v1/patient-records/versions/{v}'
+        response=self.client().get(base+'/documents')
+        self.assertEqual(response.status_code,200,response.text)
+        data=response.json()['data']
+        self.assertEqual(data['structure_id'],sid)
+        self.assertEqual(data['document_structure']['status'],'complete')
+        self.assertEqual(data['document_structure']['rebuilding'],rebuilding)
+        self.assertTrue(data['items'])
+        self.assertTrue(all(n['document_id'].startswith(sid+':') for n in data['items']))
+        node=data['items'][0]
+        content=self.client().get(base+'/documents/'+node['document_id'])
+        self.assertEqual(content.status_code,200,content.text)
+        self.assertEqual(content.json()['data']['document']['document_id'],node['document_id'])
+        self.assertTrue(content.json()['data']['units'])
+        # The API search and its completeness gate share this same fallback directory.
+        search=self.client().get(base+'/search',params={'q':'Independent'}).json()['data']
+        self.assertTrue(search['completeness']['directory_complete'])
+        self.assertTrue(search['items'])
+        self.assertTrue(all(n['document']['document_id'].startswith(sid+':') for n in search['items']))
+        from app.services import patient_record_facts_storage as facts,patient_record_versions as versions
+        with self.connection() as conn,patch.object(facts,'facts_enabled',return_value=False):
+            version=conn.execute('SELECT * FROM encounter_versions WHERE version_id=%s',(v,)).fetchone()
+            bound=parse.bound_run(conn,version)
+            self.assertTrue(facts.run_ready(conn,version,bound))
+            self.assertTrue(versions.list_processing_view(conn,version)['classification']['run_ready'])
+            self.assertEqual(store.readable_row(conn,v,run)['structure_id'],sid)
+        return data
+
+    def test_upgrade_pending_running_failed_keep_old_ids_then_publish_switches(self):
+        from app.services import patient_record_structure as structure,patient_record_facts_storage as facts
+        with patch.object(structure,'RULESET','patient_document_structure/old'):
+            v,run,old=self.create()
+            self.assertEqual(self.drain(old)['status'],'complete')
+            with self.connection() as conn:
+                generation=conn.execute("UPDATE encounter_fact_generations SET status='published' WHERE structure_id=%s RETURNING generation_id",(old,)).fetchone()
+                conn.execute('UPDATE encounter_versions SET current_fact_generation_id=%s WHERE version_id=%s',
+                             (generation['generation_id'],v))
+        # Even before dispatch schedules the replacement, the prior publication is readable.
+        self.assert_readable_publication(v,run,old,rebuilding=True)
+        store.prepare_structure(v)
+        with self.connection() as conn:
+            new=store.current_row(conn,v,run)['structure_id']
+            version=conn.execute('SELECT * FROM encounter_versions WHERE version_id=%s',(v,)).fetchone()
+            generation=facts.current_for_run(conn,version,parse.bound_run(conn,version))
+            self.assertEqual(generation['structure_id'],old)
+        self.assert_readable_publication(v,run,old,rebuilding=True)
+        store.claim(new)
+        self.assert_readable_publication(v,run,old,rebuilding=True)
+        with self.connection() as conn:
+            conn.execute("UPDATE patient_record_structures SET status='failed',lease_token=NULL,error_code='STRUCTURE_STEP_FAILED' WHERE structure_id=%s",(new,))
+        self.assert_readable_publication(v,run,old,rebuilding=True)
+        with self.connection() as conn: store.retry_structure(conn,new)
+        self.assertEqual(self.drain(new)['status'],'complete')
+        self.assert_readable_publication(v,run,new,rebuilding=False)
+        with self.connection() as conn:
+            self.assertEqual(conn.execute('SELECT status FROM patient_record_structures WHERE structure_id=%s',(old,)).fetchone()['status'],'superseded')
+            self.assertTrue(conn.execute('SELECT 1 FROM encounter_fact_generations WHERE structure_id=%s',(old,)).fetchone())
+        self.assertEqual(self.client().get(f'/api/v1/patient-records/versions/{v}/documents/{old}:0').status_code,404)
+
+    def test_changed_page_manifest_keeps_completed_directory_until_publish(self):
+        v,run,old=self.create(); self.drain(old)
+        with self.connection() as conn:
+            conn.execute("UPDATE document_parse_pages SET status='retry_pending' WHERE parse_run_id=%s AND page_no=1",(run,))
+        self.assert_readable_publication(v,run,old,rebuilding=True)
+        with self.connection() as conn:
+            conn.execute("UPDATE document_parse_pages SET status='low_confidence' WHERE parse_run_id=%s AND page_no=1",(run,))
+            version=conn.execute('SELECT * FROM encounter_versions WHERE version_id=%s',(v,)).fetchone()
+            new=store.schedule(conn,version)
+        self.assertNotEqual(new,old)
+        self.assert_readable_publication(v,run,old,rebuilding=True)
+        self.assertEqual(self.drain(new)['status'],'complete')
+        self.assert_readable_publication(v,run,new,rebuilding=False)
+
+    def test_retirement_failure_rolls_back_new_publication_and_preserves_old(self):
+        from app.services import patient_record_structure as structure
+        with patch.object(structure,'RULESET','patient_document_structure/old'):
+            v,run,old=self.create(); self.drain(old)
+        store.prepare_structure(v)
+        with self.connection() as conn: new=store.current_row(conn,v,run)['structure_id']
+        retire=store.supersede_others
+        def fail(conn,*args):
+            # New complete is still invisible to independent readers until retirement commits.
+            self.assert_readable_publication(v,run,old,rebuilding=True)
+            retire(conn,*args)
+            raise RuntimeError('injected retirement failure')
+        with patch.object(store,'supersede_others',side_effect=fail):
+            self.assertEqual(self.drain(new)['status'],'failed')
+        self.assert_readable_publication(v,run,old,rebuilding=True)
+        with self.connection() as conn: store.retry_structure(conn,new)
+        self.assertEqual(self.drain(new)['status'],'complete')
 
     def test_permissions_version_binding_void_and_history(self):
         v,run,sid=self.create(); self.drain(sid)
@@ -260,7 +352,7 @@ class StructureStorageTests(api.PatientRecordApiTests):
         self.assertEqual(redis.enqueue_job.call_args.kwargs['_queue_name'],parse.QUEUE)
         self.assertEqual(self.drain(sid)['status'],'complete')
 
-    def test_old_document_survives_new_input_generation_without_latest_fallback(self):
+    def test_old_document_survives_new_input_only_until_replacement_completes(self):
         v,run,sid=self.create(); self.drain(sid)
         base=f'/api/v1/patient-records/versions/{v}'
         before=self.client().get(base+'/documents').json()['data']
@@ -271,9 +363,12 @@ class StructureStorageTests(api.PatientRecordApiTests):
             version=conn.execute('SELECT * FROM encounter_versions WHERE version_id=%s',(v,)).fetchone()
             new_id=store.schedule(conn,version)
         self.assertNotEqual(new_id,sid)
-        self.assertEqual(self.client().get(base+'/documents').json()['data']['items'],[])
-        self.drain(new_id)
+        fallback=self.client().get(base+'/documents').json()['data']
+        self.assertEqual(fallback['items'],before['items'])
+        self.assertTrue(fallback['document_structure']['rebuilding'])
         self.assertEqual(self.client().get(base+'/documents/'+node).json()['data']['units'],old)
+        self.drain(new_id)
+        self.assertEqual(self.client().get(base+'/documents/'+node).status_code,404)
         current=self.client().get(base+'/documents').json()['data']
         self.assertNotEqual(current['items'][0]['document_id'],node)
         self.assertEqual(current['failed_pages'],[4])

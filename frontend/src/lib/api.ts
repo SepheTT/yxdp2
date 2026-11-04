@@ -2510,6 +2510,7 @@ export type PatientRecordFactList = {
 };
 export type PatientRecordDocumentStructure = {
   status: "waiting" | "pending" | "running" | "failed" | "complete" | "superseded";
+  rebuilding?: boolean;
   label: string; completed_windows: number; total_windows: number;
   typed_documents?: number; total_documents?: number; phase?: string; error_code?: string | null;
 };
