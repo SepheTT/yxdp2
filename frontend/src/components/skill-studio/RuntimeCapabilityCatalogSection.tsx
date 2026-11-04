@@ -26,7 +26,8 @@ export function RuntimeCapabilityCatalogSection() {
           <h3 className="font-semibold">{CATALOG_CATEGORY_LABELS[category]}</h3>
           {!catalog.entries.some((e) => e.category === category) ? <p className="text-sm text-muted-foreground">当前没有对你开放的条目。</p> :
             catalog.entries.filter((e) => e.category === category).map((entry) => <article key={`${entry.id}:${entry.version}:${entry.variant ?? ""}`} className="rounded-md border p-4 space-y-2">
-              <div className="flex flex-wrap justify-between gap-2"><h4 className="font-medium">{entry.label}</h4><span className="text-sm">{STATUS[entry.status]} · {entry.selectable ? "满足前提可选择" : "不可选择"}</span></div>
+              <div className="flex flex-wrap justify-between gap-2"><h4 className="font-medium">{entry.label}</h4><span className="text-sm">{entry.status === "accepted" && entry.acceptance_stale ? "已批准·待重新验收" : STATUS[entry.status]} · {entry.selectable ? "满足前提可选择" : "不可选择"}</span></div>
+              {entry.acceptance_stale && <p role="status" className="text-sm text-muted-foreground">这项能力在当前代码上尚未重新验收</p>}
               <dl className="text-sm grid gap-1">
                 <div><dt className="inline font-medium">能做什么：</dt><dd className="inline">{entry.explanation.what}</dd></div>
                 <div><dt className="inline font-medium">何时用：</dt><dd className="inline">{entry.explanation.when}</dd></div>
@@ -42,6 +43,9 @@ export function RuntimeCapabilityCatalogSection() {
                   <p>可声明位置：{binding.selectable_as.join("、") || "系统强制，不能自行声明"}</p>
                   <pre className="overflow-auto whitespace-pre-wrap">{JSON.stringify({ inputs: binding.inputs, parameters: binding.parameters, outputs: binding.outputs, budgets: binding.budgets }, null, 2)}</pre>
                   <p>验收：{binding.acceptance_refs.map((r) => `${r.kind} / ${r.status}`).join("；")}</p>
+                  {binding.acceptance_refs.filter(r => r.status === "stale" && r.approved_by).map(r => <p key={r.record_id}>
+                    {r.record_id} · 批准人 {r.approved_by} · {r.approved_at} · 验收指纹 {r.implementation_hash} · 当前指纹 {binding.implementation_hash} · 报告 {r.result_ref}
+                  </p>)}
                 </div>)}
                 {entry.metadata_gaps.length > 0 && <p>待补信息：{entry.metadata_gaps.join("、")}</p>}
               </details>

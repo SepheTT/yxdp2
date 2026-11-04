@@ -175,7 +175,7 @@ def build_runtime_capability_catalog(conn=None, *, user_id=None, role='member', 
         static_bindings = [{k: v for k, v in b.items() if k != 'availability'} for b in bindings]
         static_definitions.append(dict(definition=definition, bindings=static_bindings))
         ref = EntryRef(id=definition['id'], version=definition.get('version', 'catalog_metadata_v1'), variant=definition.get('variant'))
-        proof_passed = []
+        proof_approved, proof_current = [], []
         records = []
         for binding, static_binding in zip(bindings, static_bindings):
             fingerprint = _catalog_hash(dict(entry=ref.model_dump(), binding=static_binding, dependencies=dependencies))
@@ -184,13 +184,19 @@ def build_runtime_capability_catalog(conn=None, *, user_id=None, role='member', 
             consistency = [r for r in refs if r.kind == 'consistency']
             proofs = [r for r in refs if r.kind != 'consistency']
             binding['acceptance_refs'], binding['consistency_refs'] = proofs, consistency
-            passed = any(r.status == 'passed' and r.kind == 'real_data' and r.code_revision and
-                         r.implementation_hash == fingerprint and r.dependencies == dependencies and
-                         r.dataset_ref and r.protocol_ref and r.result_ref and r.result_hash and
-                         r.approved_by and r.approved_at for r in proofs)
-            proof_passed.append(passed)
+            # Approval survives code drift. Keep exact identity and complete real-data
+            # evidence required; pending/failed/incomplete records never grant access.
+            approved = [r for r in proofs if r.kind == 'real_data' and r.code_revision and
+                        r.implementation_hash and r.dependencies and r.dataset_ref and
+                        r.protocol_ref and r.result_ref and r.result_hash and r.approved_by and
+                        r.approved_at and (r.status == 'passed' and
+                            r.implementation_hash == fingerprint and r.dependencies == dependencies or
+                            r.status == 'stale' and r.implementation_hash != fingerprint)]
+            proof_approved.append(bool(approved))
+            proof_current.append(any(r.status == 'passed' for r in approved))
             records.extend(proofs)
-        accepted = all(proof_passed)
+        accepted = all(proof_approved)
+        acceptance_stale = any(approved and not current for approved, current in zip(proof_approved, proof_current))
         reasons = sorted({reason for b in bindings for reason in b['availability']['reasons']})
         prerequisites = sorted({p for b in bindings for p in b['availability']['prerequisites']})
         restricted_trial = not accepted and (definition['kind'] in ('template', 'block') or
@@ -206,6 +212,7 @@ def build_runtime_capability_catalog(conn=None, *, user_id=None, role='member', 
         entry = CatalogEntry(**definition, inputs=first.get('inputs', {}), parameters=first.get('parameters', {}),
             outputs=first.get('outputs', {}), bindings=bindings,
             status='unavailable' if not any(b['availability']['available'] for b in bindings) else 'accepted' if accepted else 'trial',
+            acceptance_stale=acceptance_stale,
             audience=['admin', 'dev'] if restricted_trial else ['member', 'admin', 'dev'],
             visibility='admin_dev' if restricted_trial else 'public',
             selectable=available and any(b['availability']['available'] and b.get('selectable_as') for b in bindings),
@@ -229,6 +236,7 @@ def build_runtime_capability_catalog(conn=None, *, user_id=None, role='member', 
             views[entry.legacy_view].append({**entry.legacy_payload, 'available': available,
                 'catalog_entry_ref': entry.model_dump(include={'id', 'version', 'variant'}),
                 'selectable': selectable, 'catalog_status': entry.status,
+                **({'acceptance_stale': True} if entry.acceptance_stale else {}),
                 'unavailable_reason': reasons[0] if reasons else None,
                 **({'status': entry.status} if 'status' in entry.legacy_payload else {})})
     resource_views = {v: views.pop(v) for v in ('documents', 'collections', 'capabilities')}

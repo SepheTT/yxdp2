@@ -8,6 +8,7 @@ import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
 import { PendingEncounterTrials } from "@/components/skills/PendingEncounterTrials";
 import { ManagementCenterSections } from "./ManagementCenterSections";
+import { RuntimeCapabilityCatalogSection } from "@/components/skill-studio/RuntimeCapabilityCatalogSection";
 
 export default function PlatformConfigPage() {
   const { user } = useAuth();
@@ -39,6 +40,10 @@ export default function PlatformConfigPage() {
       <Main>
         <ManagementCenterSections capabilities={capabilities} />
         <PendingEncounterTrials />
+        <details className="mt-6">
+          <summary className="cursor-pointer text-sm font-medium">平台能力验收状态</summary>
+          <RuntimeCapabilityCatalogSection />
+        </details>
       </Main>
     </>
   );

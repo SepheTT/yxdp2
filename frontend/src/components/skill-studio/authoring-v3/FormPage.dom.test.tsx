@@ -35,6 +35,7 @@ let stored = draft();
 let sourceOperations: { connection_id: string; operation_id: string; label: string }[] = [];
 let sourceFailure = false;
 let sourceRecordNote = "";
+let capabilityStale = false;
 let batchMissing = false;
 let analysisResult: any = null;
 let targetFailure: string | null = null;
@@ -138,6 +139,8 @@ function mock(path: string, exports: unknown) {
   require.cache[resolved] = { id: resolved, filename: resolved, loaded: true, exports } as never;
 }
 mock("@/lib/api", { ...api,
+  getRuntimeCapabilityCatalog: async () => ({ entries: [{ id: "template.check_one_record", variant: "general_record_check",
+    acceptance_stale: capabilityStale, dependencies: [] }] }),
   getSkillBriefOptions: async () => { if (sourceFailure) throw new Error("catalog unavailable"); return { operations: sourceOperations, objects: sourceRecordNote ? [{id:"single",available:false,note:sourceRecordNote}] : [] }; },
   beginAuthoringFormAnalysis: async (...args: any[]) => { calls.push({ name: "analysis-begin", args });
     if (beginDelay) return beginDelay(); analysisResult ||= analysisFixture(); return clone(analysisResult); },
@@ -339,7 +342,7 @@ function checklist() {
 const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 afterEach(() => {
   savedFocusLabel = undefined; savedDecisionFields = [];
-  sourceOperations = []; sourceFailure = false; sourceRecordNote = ""; encounterApproved = false; batchMissing = false;
+  sourceOperations = []; sourceFailure = false; sourceRecordNote = ""; capabilityStale = false; encounterApproved = false; batchMissing = false;
   cleanup(); describeResult = null; describeError = null; describeDelay = null; professionalReadFailure = false; trialRole = "admin"; calls.length = 0; stored = draft(); analysisResult = null; targetFailure = null; analysisDelay = null; beginDelay = null; refreshFailure = null; generationFailure = null; generateDelay = null; scrollTargets = []; saveError = null; loadError = null; delayedSave = null;
   normalizeServer = false; delayedPrepare = null; prepareResult = null; checksHash = "checks-hash"; preview = trial(); publishFailure = null; previewFailure = null; publishDelay = null; versionPublished = false; chatUploadReady = true; dom.window.confirm = () => true;
   reviewResult = null; proposalResult = null; diagnosisResult = null; roundsGate = null; looks = 0; assigned = []; window.sessionStorage.clear();
@@ -544,6 +547,13 @@ test("all three processing choices on ① persist and the cards support the keyb
   assert.equal(currentStep(), 1);
   fireEvent.keyDown(screen.getByRole("radio", { name: /一份材料/ }), { key: "ArrowRight" }); await settle();
   assert.equal(screen.getByRole("radio", { name: /表格逐行或分组/ }).getAttribute("aria-checked"), "true");
+});
+test("expired capability approval informs a member and does not block generating the record trial version", async () => {
+  capabilityStale = true; trialRole = "member";
+  await generate({ processing: "encounter" });
+  assert.ok(screen.getByText("这项能力在当前代码上尚未重新验收"));
+  assert.ok(screen.getByTestId("authoring-trial"));
+  assert.ok(calls.some(call => call.name === "generate"));
 });
 test("only record skills offer an optional name for the extra input and save the author's choice", async () => {
   fakeTimers(); await mount(true); await goStep(1);

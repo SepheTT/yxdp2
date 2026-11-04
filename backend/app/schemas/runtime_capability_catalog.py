@@ -162,6 +162,7 @@ class CatalogEntry(EntryRef):
     composition: dict[str, Any] = Field(default_factory=dict)
     bindings: list[Binding]
     status: Literal['trial', 'accepted', 'unavailable']
+    acceptance_stale: bool = False
     audience: list[str]
     visibility: Literal['public', 'admin_dev']
     selectable: bool

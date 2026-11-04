@@ -18,10 +18,17 @@ const entries: CatalogEntry[] = categories.map((category, index) => ({
   bindings: [{ id: `fixture.${category}:v1`, effect: "read", required_context: [], selectable_as: ["workflow_v2.nodes"],
     gate_refs: [], inputs: {}, parameters: {}, outputs: {}, budgets: {}, evidence_boundary: `证据边界 ${category}`,
     availability: { available: category !== "output", reasons: [], prerequisites: [] }, acceptance_refs: [], consistency_refs: [] }],
-  status: category === "output" ? "unavailable" : category === "input" ? "accepted" : "trial",
+  status: category === "output" ? "unavailable" : category === "input" || category === "material" ? "accepted" : "trial",
+  acceptance_stale: category === "material",
   audience: ["admin"], visibility: "admin_dev", selectable: category !== "output", availability: { available: category !== "output", reasons: [], prerequisites: [] },
   acceptance_refs: [], consistency_refs: [], metadata_gaps: [],
 }));
+entries[1].bindings[0].implementation_hash = "current-code-fingerprint";
+entries[1].bindings[0].acceptance_refs = [{ record_id: "historical-approval", kind: "real_data",
+  entry_ref: { id: entries[1].id, version: entries[1].version }, binding_ref: entries[1].bindings[0].id,
+  status: "stale", implementation_hash: "approved-code-fingerprint", dependencies: { "source.py": "old-hash" },
+  result_ref: "tasks/synthetic-acceptance.md", approved_by: "test-reviewer", approved_at: "2026-11-01",
+  metrics: {}, limitations: [] }];
 const fixture = { schema_version: "runtime_capability_catalog_v2", catalog_revision: "fixture-revision",
   availability_scope: "资源权限仍由宿主检查", categories, entries } as unknown as RuntimeCapabilityCatalog;
 let load = async () => fixture;
@@ -30,6 +37,7 @@ const api = require("@/lib/api");
 require.cache[apiPath] = { id: apiPath, filename: apiPath, loaded: true,
   exports: { ...api, getRuntimeCapabilityCatalog: () => load() } } as never;
 const { RuntimeCapabilityCatalogSection } = require("./RuntimeCapabilityCatalogSection") as typeof import("./RuntimeCapabilityCatalogSection");
+const { RuntimeCapabilityAcceptanceNotice } = require("./RuntimeCapabilityAcceptanceNotice") as typeof import("./RuntimeCapabilityAcceptanceNotice");
 const { createRoot } = require("react-dom/client") as { createRoot(container: Element): { render(node: React.ReactNode): void; unmount(): void } };
 
 async function run() {
@@ -47,7 +55,25 @@ async function run() {
   assert.ok(container.textContent?.includes("真实业务待验收"));
   assert.ok(container.textContent?.includes("当前不可用 · 不可选择"));
   assert.ok(container.textContent?.includes("已验收"));
+  assert.ok(container.textContent?.includes("已批准·待重新验收 · 满足前提可选择"));
+  assert.ok(container.textContent?.includes("这项能力在当前代码上尚未重新验收"));
+  for (const detail of ["test-reviewer", "2026-11-01", "approved-code-fingerprint", "current-code-fingerprint", "tasks/synthetic-acceptance.md"]) {
+    assert.ok(container.textContent?.includes(detail), detail);
+  }
   await React.act(async () => root.unmount());
+  const template = { ...entries[4], id: "template.check_one_record", variant: "general_record_check", status: "accepted" as const,
+    acceptance_stale: true, dependencies: [] };
+  load = async () => ({ ...fixture, entries: [template] });
+  const noticeRoot = createRoot(container);
+  await React.act(async () => noticeRoot.render(<RuntimeCapabilityAcceptanceNotice templateVariant="general_record_check" />));
+  assert.equal(container.querySelector('[role="status"]')?.textContent, "这项能力在当前代码上尚未重新验收");
+  assert.equal(container.querySelectorAll('button, [role="alert"]').length, 0);
+  await React.act(async () => noticeRoot.render(<RuntimeCapabilityAcceptanceNotice templateVariant="medication_review" />));
+  assert.equal(container.textContent, ""); // Unrelated variants must not warn.
+  load = async () => ({ ...fixture, entries: [{ ...template, acceptance_stale: false }] });
+  await React.act(async () => noticeRoot.render(<RuntimeCapabilityAcceptanceNotice templateVariant="general_record_check" />));
+  assert.equal(container.textContent, "");
+  await React.act(async () => noticeRoot.unmount());
   load = async () => { throw new Error("offline"); };
   const errorRoot = createRoot(container);
   await React.act(async () => { errorRoot.render(<RuntimeCapabilityCatalogSection />); });

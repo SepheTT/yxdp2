@@ -43,6 +43,7 @@ import type { StartedTrial } from "./TrialCompare";
 import type { AuthoringAssist, ReviewEdit } from "@/lib/api";
 
 import { WorkflowSavedCardPage } from "./workflow-cards/WorkflowSavedCardPage";
+import { RuntimeCapabilityAcceptanceNotice } from "../RuntimeCapabilityAcceptanceNotice";
 
 export function FormPage({ savedVersion }: { savedVersion?: { skillId: string; versionId: string } }) {
   const params = useSearchParams();
@@ -459,6 +460,7 @@ function FormEntryPage() {
         <div className="flex flex-wrap gap-2"><Button asChild variant="ghost"><Link href={returnTo}>返回</Link></Button><Button variant="outline" disabled={busy || loading || uploading || pending.length > 0 || publishing} onClick={() => setResumeOpen(true)}>继续填写</Button></div>
       </div>
       {loading && <p role="status">正在加载保存的填写内容…</p>}
+      {!workflow && form.processing === "encounter" && <RuntimeCapabilityAcceptanceNotice templateVariant={form.record_variant || "general_record_check"} />}
       {state.error && <div role="alert" className="space-y-3 rounded-md border p-4 text-sm">
         {state.loadFailedId && <Button variant="outline" disabled={loading} onClick={() => void state.load(state.loadFailedId!)}>重新加载填写内容</Button>}
         <p>{state.error}</p>

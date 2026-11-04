@@ -4176,7 +4176,7 @@ export type SkillBriefOptions = {
   batch_children?: Array<{ skill_id: string; skill_version_id: string; display_name: string; professional_requirements: string; wrapper?: { skill_id: string; skill_version_id: string } }>;
   catalog_revision: string;
   objects: Array<{ id: SkillBriefChoices["object"]; title: string; description: string; available: boolean; note: string }>;
-  templates: Array<{ variant: SkillBriefChoices["template_variant"]; label: string; selectable: boolean; catalog_status: string }>;
+  templates: Array<{ variant: SkillBriefChoices["template_variant"]; label: string; selectable: boolean; catalog_status: string; acceptance_stale?: boolean }>;
   workflow_available: boolean;
   operations: Array<{ connection_id: string; operation_id: string; label: string }>;
 };
@@ -11304,12 +11304,14 @@ export type CatalogEntry = CatalogEntryRef & {
   inputs: unknown; parameters: Record<string, unknown>; outputs: unknown; evidence_boundary: string;
   dependencies: string[]; composition: Record<string, unknown>; bindings: CatalogBinding[];
   status: "trial" | "accepted" | "unavailable"; audience: string[]; visibility: "public" | "admin_dev";
+  acceptance_stale?: boolean;
   selectable: boolean; availability: CatalogAvailability; acceptance_refs: CatalogAcceptanceRef[];
   consistency_refs: CatalogAcceptanceRef[]; metadata_gaps: string[];
 };
 export type CatalogSliceMetadata = {
   catalog_entry_ref?: CatalogEntryRef; available?: boolean; selectable?: boolean;
   catalog_status?: CatalogEntry["status"]; unavailable_reason?: string | null;
+  acceptance_stale?: boolean;
 };
 export type RuntimeCapabilityCatalog = {
   schema_version: "runtime_capability_catalog_v2"; catalog_revision: string; availability_scope: string;
