@@ -1,0 +1,97 @@
+test_additive_schema_leaves_existing_columns_unchanged (backend.tests.integration.test_document_identity_pg.IdentityPgTests.test_additive_schema_leaves_existing_columns_unchanged) ... ok
+test_batch_type_change_reextracts_sections_and_retains_confirmed_history (backend.tests.integration.test_document_identity_pg.IdentityPgTests.test_batch_type_change_reextracts_sections_and_retains_confirmed_history) ... ok
+test_cas_dedup_and_operation_binding (backend.tests.integration.test_document_identity_pg.IdentityPgTests.test_cas_dedup_and_operation_binding) ... ok
+test_changed_file_never_recovers_legacy_confirmation (backend.tests.integration.test_document_identity_pg.IdentityPgTests.test_changed_file_never_recovers_legacy_confirmation) ... ok
+test_confirmed_card_has_one_formal_owner_and_can_open_revision_draft (backend.tests.integration.test_document_identity_pg.IdentityPgTests.test_confirmed_card_has_one_formal_owner_and_can_open_revision_draft) ... ok
+test_confirmed_metadata_can_be_edited_after_rebuild_without_reextracting (backend.tests.integration.test_document_identity_pg.IdentityPgTests.test_confirmed_metadata_can_be_edited_after_rebuild_without_reextracting) ... ok
+test_edit_preserves_anchors_and_invalidates_precheck (backend.tests.integration.test_document_identity_pg.IdentityPgTests.test_edit_preserves_anchors_and_invalidates_precheck) ... ok
+test_legacy_extraction_event_cannot_reuse_wrong_mode (backend.tests.integration.test_document_identity_pg.IdentityPgTests.test_legacy_extraction_event_cannot_reuse_wrong_mode) ... ok
+test_legacy_same_file_system_review_recovers_without_rewriting_and_human_edit_does_not (backend.tests.integration.test_document_identity_pg.IdentityPgTests.test_legacy_same_file_system_review_recovers_without_rewriting_and_human_edit_does_not) ... ok
+test_missing_fields_may_confirm_but_cannot_set_hospital_preference (backend.tests.integration.test_document_identity_pg.IdentityPgTests.test_missing_fields_may_confirm_but_cannot_set_hospital_preference) ... ok
+test_precheck_confirm_and_preferences_are_distinct_audited_actions (backend.tests.integration.test_document_identity_pg.IdentityPgTests.test_precheck_confirm_and_preferences_are_distinct_audited_actions) ... ok
+test_readonly_candidate_cli_does_not_persist_or_confirm (backend.tests.integration.test_document_identity_pg.IdentityPgTests.test_readonly_candidate_cli_does_not_persist_or_confirm) ... ok
+test_revisiting_source_pair_reuses_candidate_without_duplicate_extraction (backend.tests.integration.test_document_identity_pg.IdentityPgTests.test_revisiting_source_pair_reuses_candidate_without_duplicate_extraction) ... ok
+test_source_drift_rejects_stale_confirmation_and_keeps_confirmed_values (backend.tests.integration.test_document_identity_pg.IdentityPgTests.test_source_drift_rejects_stale_confirmation_and_keeps_confirmed_values) ... ok
+test_two_connections_only_one_revision_wins (backend.tests.integration.test_document_identity_pg.IdentityPgTests.test_two_connections_only_one_revision_wins) ... ok
+test_view_does_not_leak_other_documents_hospital_products (backend.tests.integration.test_document_identity_pg.IdentityPgTests.test_view_does_not_leak_other_documents_hospital_products) ... ok
+test_batch_precheck_is_atomic_does_not_confirm_and_preserves_uncertainties (backend.tests.integration.test_document_source_version_pg.SourceVersionPgTests.test_batch_precheck_is_atomic_does_not_confirm_and_preserves_uncertainties) ... ok
+test_drug_product_compatibility_and_sections_and_index_are_publish_gates (backend.tests.integration.test_document_source_version_pg.SourceVersionPgTests.test_drug_product_compatibility_and_sections_and_index_are_publish_gates) ... ok
+test_duplicate_family_exclusion_and_unique_current_guard (backend.tests.integration.test_document_source_version_pg.SourceVersionPgTests.test_duplicate_family_exclusion_and_unique_current_guard) ... ok
+test_gateway_persisted_history_is_narrow_acl_checked_and_model_cannot_opt_in (backend.tests.integration.test_document_source_version_pg.SourceVersionPgTests.test_gateway_persisted_history_is_narrow_acl_checked_and_model_cannot_opt_in) ... ok
+test_graph_scope_and_delivery_use_pg_source_authority (backend.tests.integration.test_document_source_version_pg.SourceVersionPgTests.test_graph_scope_and_delivery_use_pg_source_authority) ... ok
+test_idempotent_operation_and_revision_check (backend.tests.integration.test_document_source_version_pg.SourceVersionPgTests.test_idempotent_operation_and_revision_check) ... ok
+test_pg_authority_filters_pg_qdrant_before_recall_and_delivery (backend.tests.integration.test_document_source_version_pg.SourceVersionPgTests.test_pg_authority_filters_pg_qdrant_before_recall_and_delivery) ... ok
+test_replacement_cannot_cross_system_department_personal_scope (backend.tests.integration.test_document_source_version_pg.SourceVersionPgTests.test_replacement_cannot_cross_system_department_personal_scope) ... ok
+test_seed_without_file_has_admin_draft_precheck_and_exclusion_without_fake_file (backend.tests.integration.test_document_source_version_pg.SourceVersionPgTests.test_seed_without_file_has_admin_draft_precheck_and_exclusion_without_fake_file) ... ok
+test_self_cycle_different_series_and_changed_chain_rejected (backend.tests.integration.test_document_source_version_pg.SourceVersionPgTests.test_self_cycle_different_series_and_changed_chain_rejected) ... ok
+test_source_drift_failed_publish_and_partial_transaction_roll_back (backend.tests.integration.test_document_source_version_pg.SourceVersionPgTests.test_source_drift_failed_publish_and_partial_transaction_roll_back) ... ok
+test_stage_publish_undo_reindex_and_original_file_preserved (backend.tests.integration.test_document_source_version_pg.SourceVersionPgTests.test_stage_publish_undo_reindex_and_original_file_preserved) ... ok
+test_two_admins_publish_only_expected_current_wins (backend.tests.integration.test_document_source_version_pg.SourceVersionPgTests.test_two_admins_publish_only_expected_current_wins) ... ok
+test_absence_completeness_is_request_scoped_for_record_and_tool (backend.tests.integration.test_label_catalog_pg.CatalogPg.test_absence_completeness_is_request_scoped_for_record_and_tool) ... 
+  test_absence_completeness_is_request_scoped_for_record_and_tool (backend.tests.integration.test_label_catalog_pg.CatalogPg.test_absence_completeness_is_request_scoped_for_record_and_tool) (product={'generic_name': '缺货药注射液', 'approval_number': 'OTHER'}) ... FAIL
+  test_absence_completeness_is_request_scoped_for_record_and_tool (backend.tests.integration.test_label_catalog_pg.CatalogPg.test_absence_completeness_is_request_scoped_for_record_and_tool) (product={'generic_name': '无关药片', 'approval_number': 'REQUEST'}) ... FAIL
+test_acl_revocation_revision_and_source_drift_fail_closed (backend.tests.integration.test_label_catalog_pg.CatalogPg.test_acl_revocation_revision_and_source_drift_fail_closed) ... ok
+test_default_excluded_label_never_enters_frozen_scope (backend.tests.integration.test_label_catalog_pg.CatalogPg.test_default_excluded_label_never_enters_frozen_scope) ... ok
+test_deleted_file_is_excluded_from_every_live_channel_despite_stale_flags (backend.tests.integration.test_label_catalog_pg.CatalogPg.test_deleted_file_is_excluded_from_every_live_channel_despite_stale_flags) ... ok
+test_generic_tool_live_acl_and_replacement_rechecked_before_original_read (backend.tests.integration.test_label_catalog_pg.CatalogPg.test_generic_tool_live_acl_and_replacement_rechecked_before_original_read) ... ok
+test_generic_tool_missing_section_does_not_disable_other_hospital_reads (backend.tests.integration.test_label_catalog_pg.CatalogPg.test_generic_tool_missing_section_does_not_disable_other_hospital_reads) ... ok
+test_generic_tool_no_package_reads_and_authorizes_confirmed_original (backend.tests.integration.test_label_catalog_pg.CatalogPg.test_generic_tool_no_package_reads_and_authorizes_confirmed_original) ... ok
+test_generic_tool_scope_never_replaces_record_selections (backend.tests.integration.test_label_catalog_pg.CatalogPg.test_generic_tool_scope_never_replaces_record_selections) ... ok
+test_generic_tool_strength_conversion_selects_persisted_original (backend.tests.integration.test_label_catalog_pg.CatalogPg.test_generic_tool_strength_conversion_selects_persisted_original) ... ok
+test_generic_tool_unreadable_or_unconfirmed_catalogue_is_unavailable (backend.tests.integration.test_label_catalog_pg.CatalogPg.test_generic_tool_unreadable_or_unconfirmed_catalogue_is_unavailable) ... ok
+test_hospital_preference_is_persisted_and_exact (backend.tests.integration.test_label_catalog_pg.CatalogPg.test_hospital_preference_is_persisted_and_exact) ... ok
+test_legacy_exclusive_document_lock_has_real_blocker_and_bounded_failure (backend.tests.integration.test_label_catalog_pg.CatalogPg.test_legacy_exclusive_document_lock_has_real_blocker_and_bounded_failure) ... ok
+test_missing_rebuilt_slice_is_explicit_and_does_not_revoke_file_confirmation (backend.tests.integration.test_label_catalog_pg.CatalogPg.test_missing_rebuilt_slice_is_explicit_and_does_not_revoke_file_confirmation) ... ok
+test_non_declared_wrong_actor_and_terminal_runs_cannot_freeze (backend.tests.integration.test_label_catalog_pg.CatalogPg.test_non_declared_wrong_actor_and_terminal_runs_cannot_freeze) ... ok
+test_projected_identity_without_order_strength_freezes_and_reads (backend.tests.integration.test_label_catalog_pg.CatalogPg.test_projected_identity_without_order_strength_freezes_and_reads) ... ok
+test_qualified_products_use_same_record_and_generic_tool_selection (backend.tests.integration.test_label_catalog_pg.CatalogPg.test_qualified_products_use_same_record_and_generic_tool_selection) ... ok
+test_read_protects_card_and_file_but_allows_document_fk_writes (backend.tests.integration.test_label_catalog_pg.CatalogPg.test_read_protects_card_and_file_but_allows_document_fk_writes) ... ok
+test_rebuilt_label_relocates_sections_without_reconfirming_or_rewriting_card (backend.tests.integration.test_label_catalog_pg.CatalogPg.test_rebuilt_label_relocates_sections_without_reconfirming_or_rewriting_card) ... ok
+test_record_strength_normalization_freezes_and_reads_original_card (backend.tests.integration.test_label_catalog_pg.CatalogPg.test_record_strength_normalization_freezes_and_reads_original_card) ... ok
+test_scope_frozen_once_and_new_medication_not_authorized (backend.tests.integration.test_label_catalog_pg.CatalogPg.test_scope_frozen_once_and_new_medication_not_authorized) ... ok
+test_three_open_run_transactions_read_same_two_cards (backend.tests.integration.test_label_catalog_pg.CatalogPg.test_three_open_run_transactions_read_same_two_cards) ... ok
+test_unbound_label_reads_only_under_host_purpose (backend.tests.integration.test_label_catalog_pg.CatalogPg.test_unbound_label_reads_only_under_host_purpose) ... ok
+test_unconfirmed_switch_is_visible_and_never_authorizes_originals (backend.tests.integration.test_label_catalog_pg.CatalogPg.test_unconfirmed_switch_is_visible_and_never_authorizes_originals) ... ok
+/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg/_connection_base.py:153: ResourceWarning: <psycopg.Connection object at 0x107aeea50> was deleted while still open. Please use 'with' or '.close()' to close the connection properly
+  __warn(
+test_external_cannot_be_read_as_formal_pinned_chat (backend.tests.unit.test_workflow_detail_runs_pg.WorkflowDetailRunsPG.test_external_cannot_be_read_as_formal_pinned_chat) ... ok
+test_formal_lists_manual_and_pinned_chat_same_version_excludes_trials_children_and_external (backend.tests.unit.test_workflow_detail_runs_pg.WorkflowDetailRunsPG.test_formal_lists_manual_and_pinned_chat_same_version_excludes_trials_children_and_external) ... ok
+test_pinned_detail_progress_and_events_keep_existing_acl (backend.tests.unit.test_workflow_detail_runs_pg.WorkflowDetailRunsPG.test_pinned_detail_progress_and_events_keep_existing_acl) ... ok
+test_trial_is_durable_exact_and_not_dependent_on_form_preview_pointer (backend.tests.unit.test_workflow_detail_runs_pg.WorkflowDetailRunsPG.test_trial_is_durable_exact_and_not_dependent_on_form_preview_pointer) ... ok
+test_unpublished_studio_trial_standard_detail_progress_and_owner_acl (backend.tests.unit.test_workflow_detail_runs_pg.WorkflowDetailRunsPG.test_unpublished_studio_trial_standard_detail_progress_and_owner_acl) ... ok
+
+======================================================================
+FAIL: test_absence_completeness_is_request_scoped_for_record_and_tool (backend.tests.integration.test_label_catalog_pg.CatalogPg.test_absence_completeness_is_request_scoped_for_record_and_tool) (product={'generic_name': '缺货药注射液', 'approval_number': 'OTHER'})
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-recgaps/backend/tests/integration/test_label_catalog_pg.py", line 369, in test_absence_completeness_is_request_scoped_for_record_and_tool
+    self.assertEqual(record['reason_codes'],[expected])
+AssertionError: Lists differ: ['label_unconfirmed'] != ['label_catalog_identity_incomplete']
+
+First differing element 0:
+'label_unconfirmed'
+'label_catalog_identity_incomplete'
+
+- ['label_unconfirmed']
++ ['label_catalog_identity_incomplete']
+
+======================================================================
+FAIL: test_absence_completeness_is_request_scoped_for_record_and_tool (backend.tests.integration.test_label_catalog_pg.CatalogPg.test_absence_completeness_is_request_scoped_for_record_and_tool) (product={'generic_name': '无关药片', 'approval_number': 'REQUEST'})
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-recgaps/backend/tests/integration/test_label_catalog_pg.py", line 369, in test_absence_completeness_is_request_scoped_for_record_and_tool
+    self.assertEqual(record['reason_codes'],[expected])
+AssertionError: Lists differ: ['label_unconfirmed'] != ['label_catalog_identity_incomplete']
+
+First differing element 0:
+'label_unconfirmed'
+'label_catalog_identity_incomplete'
+
+- ['label_unconfirmed']
++ ['label_catalog_identity_incomplete']
+
+----------------------------------------------------------------------
+Ran 57 tests in 6.255s
+
+FAILED (failures=2)
+1 candidates; 0 database writes; 0 confirmations -> .codex-out/candidate-test-42614bec50db4575bbc7d55776dfeaa5.json

@@ -93,7 +93,7 @@ def _hospital_names(conn, delivered_units, sections):
         WHERE d.doc_id=ANY(%s) AND d.doc_type='drug_label' ''', (ids,))
     names = set()
     for row in rows:
-        if label_catalog.qualifies(row):
+        if label_catalog.qualifies(row, conn):
             continue
         for unit in delivered_units:
             if unit.get('doc_id') != row['doc_id'] or not unit.get('text', '').strip():

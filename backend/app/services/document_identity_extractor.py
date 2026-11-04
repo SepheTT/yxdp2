@@ -22,7 +22,7 @@ def digest(value):
 
 
 def snapshot(row):
-    return dict(file_sha256=row.get('file_sha256'), parse_run_id=row.get('active_parse_run_id'),
+    return dict(source_file_id=row.get('source_file_id'), file_sha256=row.get('file_sha256'), parse_run_id=row.get('active_parse_run_id'),
                 projection_id=row.get('active_retrieval_projection_id'), projection_hash=row.get('active_projection_hash'))
 
 
@@ -34,12 +34,17 @@ def load_document(conn, doc_id, *, lock=False):
     The caller owns the transaction and releases these locks at its boundary.
     """
     lock_clause = {False: '', True: ' FOR UPDATE OF d', 'share': ' FOR SHARE OF d'}[lock]
-    row = fetch_one(conn, '''SELECT d.*, f.file_sha256, to_jsonb(f)->>'original_name' AS source_filename FROM kb_documents d
+    from app.services.document_file_identity_service import file_matches_sql, automatic_review_sql
+    row = fetch_one(conn, f'''SELECT d.*, f.file_sha256, to_jsonb(f)->>'original_name' AS source_filename,
+        {file_matches_sql("d.identity_card_json->'source_snapshot'")} AS _identity_file_matches,
+        {automatic_review_sql()} AS _identity_automatic_review FROM kb_documents d
         LEFT JOIN files f ON f.file_id=d.source_file_id WHERE d.doc_id=%s''' + lock_clause, (doc_id,))
     if not row:
         raise ValueError('IDENTITY_DOCUMENT_NOT_FOUND')
     if lock and row.get('source_file_id'):
         file = fetch_one(conn, 'SELECT file_sha256 FROM files WHERE file_id=%s FOR SHARE', (row['source_file_id'],))
+        if row.get('file_sha256') != (file['file_sha256'] if file else None):
+            row.pop('_identity_file_matches', None)
         row['file_sha256'] = file['file_sha256'] if file else None
     return row
 
@@ -460,11 +465,43 @@ def extract(row, chunks):
     return card
 
 
-def generate_candidate(conn, doc_id):
-    row = load_document(conn, doc_id)
+def generate_candidate(conn, doc_id, *, row=None, sections_only=False):
+    # One metadata-only loader for extraction and section re-location. The
+    # caller may supply its already locked live row. Original text is never
+    # delivered here; LabelReader fetches it through the retrieval gateway.
+    row = load_document(conn, doc_id) if row is None else row
     chunks = fetch_all(conn, '''SELECT kb_chunk_id AS chunk_id, evidence_text AS text,
         source_ref_json AS source_ref,source_unit_id,page_no,evidence_text_hash,chunk_order,
         doc_id,parse_run_id,projection_id
         FROM kb_chunks WHERE doc_id=%s AND parse_run_id=%s AND projection_id=%s
         ORDER BY chunk_order''', (doc_id, row.get('active_parse_run_id'), row.get('active_retrieval_projection_id')))
-    return extract(row, chunks)
+    return _locate_sections(row, chunks) if sections_only else extract(row, chunks)
+
+
+def live_sections(conn, row):
+    """Rebuild quote locators only; never replace human-confirmed metadata."""
+    return generate_candidate(conn, row['doc_id'], row=row, sections_only=True)
+
+
+def _locate_sections(row, chunks):
+    if not chunks:
+        return [dict(section_name=n, state='unlocatable', fragments=[], reason_codes=['label_projection_incomplete'])
+                for n in ('用法用量', '儿童用药', '禁忌')]
+    try:
+        text, spans = assemble(chunks)
+    except ValueError as exc:
+        return [dict(section_name=n, state='unlocatable', fragments=[], reason_codes=[str(exc)])
+                for n in ('用法用量', '儿童用药', '禁忌')]
+    result = []
+    for section in split_sections(text):
+        try:
+            fragments = _anchors(spans, section['start'], section['end'], row)
+            reasons = []
+        except LocatorError as exc:
+            fragments, reasons = [], [str(exc)]
+        result.append(dict(section_name=section['section_name'], state='ready' if fragments else 'unlocatable',
+                           fragments=fragments, reason_codes=reasons))
+    for name in ('用法用量', '儿童用药', '禁忌'):
+        if not any(s['section_name'] == name for s in result):
+            result.append(dict(section_name=name, state='missing', fragments=[], reason_codes=['section_heading_missing']))
+    return result

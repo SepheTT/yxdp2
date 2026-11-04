@@ -46,6 +46,9 @@ class CatalogPg(unittest.TestCase):
             CREATE TABLE document_tables(parse_run_id text,table_id text);
             CREATE TABLE document_table_cells(parse_run_id text,table_id text,row_id text);
             CREATE TABLE document_figures(parse_run_id text,figure_id text);
+            CREATE TABLE document_parse_runs(parse_run_id text,source_file_id text,source_file_sha256 text);
+            CREATE TABLE document_retrieval_projections(source_document_id text,parse_run_id text,projection_id text,projection_hash text);
+            CREATE TABLE kb_document_identity_events(doc_id text,after_revision int,action text,actor text,reason text,payload_json jsonb);
             INSERT INTO users VALUES ('actor','member',true,NULL,'Actor','standard');
             INSERT INTO files VALUES ('f','f','active');
             INSERT INTO skill_versions VALUES ('v','s',1);''')
@@ -73,7 +76,8 @@ class CatalogPg(unittest.TestCase):
         self.freeze()
         scope=resolve_retrieval_scope(self.conn,AuthorizationContext(kind='skill_run',actor_user_id='actor',persisted_run_id='run'),RequestedScope(all_readable=True))
         self.assertEqual(scope.canonical_scopes,())
-        result=self.read()
+        registry=HostReceiptRegistry(request_id='rebuilt',run_id='run')
+        result=LabelReader(self.conn,'run','actor',registry)(self.row)
         self.assertEqual(result['reason_codes'],[])
         self.assertEqual([h['section_name'] for h in result['results']],['用法用量','儿童用药','禁忌'])
         self.assertEqual(result['selection']['candidates'][0]['card_revision'],2)
@@ -100,10 +104,10 @@ class CatalogPg(unittest.TestCase):
             self.assertEqual(scope.denied_requested_ids, ('d',))
         # Source QA keeps a persisted source-run pin; it must not bypass deletion.
         self.conn.execute('''CREATE TABLE chat_sessions(session_id text,user_id text,document_context_json text);
-            CREATE TABLE document_parse_runs(distillation_run_id text,source_document_id text);
+            ALTER TABLE document_parse_runs ADD COLUMN distillation_run_id text, ADD COLUMN source_document_id text;
             CREATE TABLE distilled_document_versions(version_id text,run_id text);
             INSERT INTO chat_sessions VALUES ('chat','actor','{"source_run_id":"source"}');
-            INSERT INTO document_parse_runs VALUES ('source','d');''')
+            INSERT INTO document_parse_runs(distillation_run_id,source_document_id) VALUES ('source','d');''')
         scope = resolve_retrieval_scope(self.conn, AuthorizationContext(kind='user_chat',
             actor_user_id='actor', session_id='chat'), RequestedScope(document_source_run_ids=('source',)))
         self.assertEqual(scope.document_source_scopes, ())
@@ -189,11 +193,30 @@ class CatalogPg(unittest.TestCase):
 
     def test_acl_revocation_revision_and_source_drift_fail_closed(self):
         for mutation in ["UPDATE kb_documents SET kb_tier='personal',owner_user_id='other'", "UPDATE kb_documents SET identity_card_revision=3",
-                         "UPDATE kb_documents SET active_retrieval_projection_id='new'", "UPDATE kb_documents SET source_version_state='superseded'"]:
+                         "UPDATE files SET file_sha256='changed'", "UPDATE kb_documents SET source_version_state='superseded'"]:
             with self.subTest(mutation=mutation),self.conn.transaction(force_rollback=True):
                 self.freeze();self.conn.execute(mutation)
                 result=self.read();self.assertEqual(result['results'],[])
                 self.assertTrue(set(result['reason_codes']) & {'label_access_denied','label_source_changed'})
+
+    def test_rebuilt_label_relocates_sections_without_reconfirming_or_rewriting_card(self):
+        self.freeze()
+        original=self.conn.execute("SELECT identity_card_json FROM kb_documents WHERE doc_id='d'").fetchone()['identity_card_json']
+        self.conn.execute("UPDATE kb_documents SET active_retrieval_projection_id='new',active_projection_hash='new-h'")
+        self.conn.execute("UPDATE kb_chunks SET projection_id='new',kb_chunk_id='new-c'")
+        registry=HostReceiptRegistry(request_id='rebuilt',run_id='run')
+        result=LabelReader(self.conn,'run','actor',registry)(self.row)
+        self.assertTrue(result['results'])
+        self.assertEqual(result['reason_codes'],[])
+        self.assertEqual({receipt.projection_id for receipt in registry.receipts},{'new'})
+        self.assertEqual(self.conn.execute("SELECT identity_card_json FROM kb_documents WHERE doc_id='d'").fetchone()['identity_card_json'],original)
+
+    def test_missing_rebuilt_slice_is_explicit_and_does_not_revoke_file_confirmation(self):
+        self.freeze();self.conn.execute("UPDATE kb_documents SET active_retrieval_projection_id='empty'")
+        result=self.read()
+        self.assertEqual(result['results'],[])
+        self.assertIn('label_projection_incomplete',result['reason_codes'])
+        self.assertEqual(cards.qualifies(load_document(self.conn,'d'),self.conn),None)
 
     def test_unconfirmed_switch_is_visible_and_never_authorizes_originals(self):
         self.conn.execute("UPDATE kb_documents SET identity_card_state='pending',identity_card_draft_json=identity_card_json,identity_card_json=NULL")

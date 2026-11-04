@@ -7,6 +7,7 @@ import re
 
 from app.core.database import fetch_all, fetch_one
 from app.services.document_identity_extractor import digest, snapshot
+from app.services.document_file_identity_service import confirmation_state, file_matches_sql, automatic_review_sql
 from app.services.label_specification import specifications_match
 from app.services.patient_record_medication_vocabulary import strip_name_notes, normalize_width
 
@@ -22,6 +23,7 @@ REASONS = {
     'label_superseded': '对应说明书已替代',
     'label_not_current': '对应说明书尚非当前版本',
     'label_source_changed': '说明书确认卡或源快照失效，需重新核对',
+    'label_projection_incomplete': '说明书当前原文章节不可读取，请检查解析和切片',
     'label_access_denied': '对应说明书当前不可读',
     'source_default_excluded': '对应说明书已排除默认检索',
     'label_catalog_scope_unavailable': '本运行未冻结确认说明书目录',
@@ -119,7 +121,7 @@ def related(row, card):
         bool(request['approval_number']) and norm(request['approval_number']) == norm(p.get('approval_number')))
 
 
-def qualifies(row):
+def qualifies(row, conn=None):
     card = row.get('identity_card_json') or {}
     if row.get('doc_type') != 'drug_label':
         return 'label_unconfirmed'
@@ -127,9 +129,10 @@ def qualifies(row):
         return 'label_superseded' if row.get('source_version_state') == 'superseded' else 'label_not_current'
     if row.get('default_retrieval_excluded'):
         return 'source_default_excluded'
-    if card and card.get('source_snapshot') != snapshot(row):
+    state = confirmation_state(conn, row)
+    if card and state == 'needs_review':
         return 'label_source_changed'
-    if row.get('identity_card_state') != 'confirmed' or not card:
+    if state != 'confirmed' or not card:
         return 'label_unconfirmed'
     return None
 
@@ -180,8 +183,10 @@ def select(row, documents, preferences=None, hospital_id=None):
             if not hospital_id or pref.get('hospital_id') != hospital_id:
                 continue
             for d in eligible:
-                if (pref.get('doc_id') == d['doc_id'] and pref.get('card_revision') == d['card_revision']
-                        and pref.get('card_hash') == d['card_hash'] and pref.get('source_snapshot') == d['card']['source_snapshot']):
+                # card_hash already pins the confirmed identity, whose file
+                # eligibility was checked by inventory. The preference's live
+                # slice snapshot is audit metadata, not a second identity gate.
+                if pref.get('doc_id') == d['doc_id'] and pref.get('card_hash') == d['card_hash']:
                     preferred.append(d)
         preferred = list({d['doc_id']: d for d in preferred}.values())
         if len(preferred) == 1:
@@ -211,7 +216,9 @@ def inventory(conn, actor):
     from app.services.library_access_service import resolve_readable_doc_ids
     user = load_user(conn, actor)
     ids = resolve_readable_doc_ids(conn, user_id=actor, is_admin=user.role == 'admin')
-    rows = fetch_all(conn, '''SELECT d.*,f.file_sha256 FROM kb_documents d
+    rows = fetch_all(conn, f'''SELECT d.*,f.file_sha256,
+        {file_matches_sql("d.identity_card_json->'source_snapshot'")} AS _identity_file_matches,
+        {automatic_review_sql()} AS _identity_automatic_review FROM kb_documents d
         LEFT JOIN files f ON f.file_id=d.source_file_id WHERE d.doc_id=ANY(%s)
         AND (d.doc_type='drug_label' OR d.identity_card_json->'product'->>'generic_name' IS NOT NULL
              OR d.identity_card_draft_json->'proposed_changes'->>'doc_type'='drug_label') ORDER BY d.doc_id''', (ids,))
@@ -222,7 +229,7 @@ def inventory(conn, actor):
         # adds nothing, and freezing every readable label's anchors made each run ~29 MB.
         thin_card = {k: deepcopy(card.get(k)) for k in ('product', 'source_snapshot') if k in card}
         result.append(dict(doc_id=row['doc_id'], card=thin_card, card_revision=row['identity_card_revision'],
-            card_hash=digest(card), source_version=row.get('version_label'), source_snapshot=snapshot(row), reason=qualifies(row)))
+            card_hash=digest(card), source_version=row.get('version_label'), source_snapshot=snapshot(row), reason=qualifies(row, conn)))
     return result
 
 
@@ -258,10 +265,12 @@ def incomplete_identities(conn, actor):
     ids = resolve_readable_doc_ids(conn, user_id=actor, is_admin=user.role == 'admin')
     # Only possible labels: typed labels, drafts proposing a label, or files not
     # yet classified. A pending guideline card names no product and never could.
-    rows = fetch_all(conn, '''SELECT identity_card_json,identity_card_draft_json FROM kb_documents
-        WHERE doc_id=ANY(%s) AND identity_card_state IS DISTINCT FROM 'confirmed'
-        AND (doc_type='drug_label' OR identity_card_draft_json->'proposed_changes'->>'doc_type'='drug_label'
-             OR (doc_type='other' AND identity_card_draft_json IS NULL))''', (ids,))
+    from app.services.document_file_identity_service import confirmed_sql
+    rows = fetch_all(conn, f'''SELECT d.identity_card_json,d.identity_card_draft_json FROM kb_documents d
+        LEFT JOIN files f ON f.file_id=d.source_file_id
+        WHERE d.doc_id=ANY(%s) AND NOT {confirmed_sql()}
+        AND (d.doc_type='drug_label' OR d.identity_card_draft_json->'proposed_changes'->>'doc_type'='drug_label'
+             OR (d.doc_type='other' AND d.identity_card_draft_json IS NULL))''', (ids,))
     return [dict(product=deepcopy((r.get('identity_card_draft_json') or
         r.get('identity_card_json') or {}).get('product') or {})) for r in rows]
 
@@ -404,12 +413,27 @@ def tool_catalog_available(conn, run_id, actor):
     except ValueError:
         return False
     live = {d['doc_id']: d for d in inventory(conn, actor)}
-    return bool(_live_pins(scope, live))
+    return bool(_live_pins(conn, scope, live))
 
 
-def _live_pins(scope, live):
+def same_file_pin(conn, frozen, row):
+    from app.services.document_file_identity_service import file_matches
+    return file_matches(conn, frozen.get('source_snapshot'), row)
+
+
+def _live_pins(conn, scope, live):
+    from app.services.document_file_identity_service import confirmation_revision_matches
     return {d['doc_id'] for d in scope['documents'] if not d['reason'] and d['doc_id'] in live
-        and not live[d['doc_id']]['reason'] and metadata(d) == metadata(live[d['doc_id']])}
+        and not live[d['doc_id']]['reason']
+        and all(d.get(k) == live[d['doc_id']].get(k) for k in ('card_hash', 'source_version'))
+        and confirmation_revision_matches(conn, d['doc_id'], d['card_revision'], live[d['doc_id']]['card_revision'])
+        and _same_catalog_file(conn, d, live[d['doc_id']])}
+
+
+def _same_catalog_file(conn, frozen, live):
+    current = live['source_snapshot']
+    return same_file_pin(conn, frozen, dict(doc_id=live['doc_id'], source_file_id=current.get('source_file_id'),
+        file_sha256=current.get('file_sha256')))
 
 
 @contextmanager
@@ -433,4 +457,4 @@ def purpose_pins(conn, run_id, actor):
     if not scopes:
         raise ValueError('label_catalog_scope_unavailable')
     live = {d['doc_id']: d for d in inventory(conn, actor)}
-    return set().union(*(_live_pins(scope, live) for scope in scopes))
+    return set().union(*(_live_pins(conn, scope, live) for scope in scopes))

@@ -1,0 +1,16 @@
+test_budget_stop_preserves_verified_batch_without_reserved_closing (backend.tests.unit.test_decision_preview.DecisionPreviewPG.test_budget_stop_preserves_verified_batch_without_reserved_closing) ... /Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg_pool/pool.py:130: DeprecationWarning: the default for the ConnectionPool 'open' parameter will become 'False' in a future release. Please use open={True|False} explicitly, or use the pool as context manager using: `with ConnectionPool(...) as pool: ...`
+  warnings.warn(
+ok
+test_missing_or_empty_submission_stalls_batches_without_claiming_material_gap (backend.tests.unit.test_decision_preview.DecisionPreviewPG.test_missing_or_empty_submission_stalls_batches_without_claiming_material_gap) ... ok
+test_plain_text_exit_resumes_current_batch_without_reserved_recovery (backend.tests.unit.test_decision_preview.DecisionPreviewPG.test_plain_text_exit_resumes_current_batch_without_reserved_recovery) ... ok
+test_preview_preserves_exact_fields_and_executes_submitted_facts (backend.tests.unit.test_decision_preview.DecisionPreviewPG.test_preview_preserves_exact_fields_and_executes_submitted_facts) ... ok
+test_read_only_model_is_asked_to_submit_and_valid_facts_are_accepted (backend.tests.unit.test_decision_preview.DecisionPreviewPG.test_read_only_model_is_asked_to_submit_and_valid_facts_are_accepted) ... ok
+test_read_only_model_stalls_only_after_ignoring_submit_only_response (backend.tests.unit.test_decision_preview.DecisionPreviewPG.test_read_only_model_stalls_only_after_ignoring_submit_only_response) ... ok
+test_record_without_reading_contract_uses_fact_enabled_loop (backend.tests.unit.test_decision_preview.DecisionPreviewPG.test_record_without_reading_contract_uses_fact_enabled_loop) ... ok
+test_studio_eval_preview_requests_only_current_batch (backend.tests.unit.test_decision_preview.DecisionPreviewPG.test_studio_eval_preview_requests_only_current_batch) ... ok
+test_sync_fields_and_precreated_snapshot_reach_host_binding (backend.tests.unit.test_decision_preview.DecisionPreviewPG.test_sync_fields_and_precreated_snapshot_reach_host_binding) ... ok
+
+----------------------------------------------------------------------
+Ran 9 tests in 5.466s
+
+OK

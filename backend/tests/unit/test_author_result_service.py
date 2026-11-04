@@ -172,7 +172,7 @@ class OrganizeTests(unittest.TestCase):
         out = svc.organize(version(), result, call_model=lambda m, t: reply(
             {'点评结论': PENDING, '存在问题': '缺体重无法判断剂量', '问题类别': [], '干预建议': '', '_sources': {}}))
         self.assertEqual(out['state'], 'manual_required')
-        self.assertIsNone(out['conclusion'])
+        self.assertEqual(out['conclusion'], PENDING)
         self.assertEqual(out['unverified'], ['problems'])
         self.assertIn('按记录或规则需人工判断', out['reasons'])
 
@@ -274,7 +274,7 @@ class OrganizeTests(unittest.TestCase):
         # When every problem still waits for a person, no conclusion rests on checked evidence.
         pending = dict(report, issues=[issues[0]], gaps=[])
         out = svc.organize(version(shape), dict(status='success', output_object=pending), call_model=model)
-        self.assertEqual((out['state'], out['conclusion']), ('manual_required', None))
+        self.assertEqual((out['state'], out['conclusion']), ('manual_required', PENDING))
         self.assertIn('查出的问题都需人工确认，结论待人工判断', out['reasons'])
         # A record with nothing to check says so beside its clean conclusion.
         unused = dict(report, issues=[], gaps=[], summary_notes=[dict(text='本次住院未使用糖皮质激素，各检查项不适用', fact_ids=['f1'])])

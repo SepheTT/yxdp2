@@ -1,0 +1,8 @@
+test_preview_preserves_exact_fields_and_executes_submitted_facts (backend.tests.unit.test_decision_preview.DecisionPreviewPG.test_preview_preserves_exact_fields_and_executes_submitted_facts) ... /Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg_pool/pool.py:130: DeprecationWarning: the default for the ConnectionPool 'open' parameter will become 'False' in a future release. Please use open={True|False} explicitly, or use the pool as context manager using: `with ConnectionPool(...) as pool: ...`
+  warnings.warn(
+ok
+
+----------------------------------------------------------------------
+Ran 1 test in 1.115s
+
+OK

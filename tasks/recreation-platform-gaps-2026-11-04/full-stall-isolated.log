@@ -1,0 +1,33 @@
+/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg_pool/pool.py:130: DeprecationWarning: the default for the ConnectionPool 'open' parameter will become 'False' in a future release. Please use open={True|False} explicitly, or use the pool as context manager using: `with ConnectionPool(...) as pool: ...`
+  warnings.warn(
+test_single_publish_then_exact_nested_freeze_batch_publish (backend.tests.unit.test_content_general_lifecycle.GeneralLifecyclePGTests.test_single_publish_then_exact_nested_freeze_batch_publish) ... ERROR
+
+======================================================================
+ERROR: test_single_publish_then_exact_nested_freeze_batch_publish (backend.tests.unit.test_content_general_lifecycle.GeneralLifecyclePGTests.test_single_publish_then_exact_nested_freeze_batch_publish)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-recgaps/backend/tests/unit/test_content_general_lifecycle.py", line 245, in test_single_publish_then_exact_nested_freeze_batch_publish
+    dep,result=self.ready();s=self.single(result);b=self.batch(result)
+               ^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-recgaps/backend/tests/unit/test_content_general_lifecycle.py", line 215, in ready
+    dep,result=self.prepared();batch=self.batch(result)
+               ^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-recgaps/backend/tests/unit/test_content_general_lifecycle.py", line 207, in prepared
+    dep,result=self.start(batch=True);single=self.single(result)
+               ^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-recgaps/backend/tests/unit/test_content_general_lifecycle.py", line 31, in start
+    result=self.install(dep);self.assertEqual(result['status'],'validation_required',result)
+           ^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-recgaps/backend/tests/unit/test_content_general_install.py", line 212, in install
+    return service.install_content_deployment(self.conn,dep,maintenance_confirmed=True)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-recgaps/backend/app/services/content_deployment_service.py", line 1650, in install_content_deployment
+    _acquire_content_write_fence(conn, deployment_id)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-recgaps/backend/app/services/content_deployment_service.py", line 1488, in _acquire_content_write_fence
+    raise ContentReleaseError(
+app.services.content_release_contract.ContentReleaseError: content_release_maintenance_busy
+
+----------------------------------------------------------------------
+Ran 1 test in 1.349s
+
+FAILED (errors=1)

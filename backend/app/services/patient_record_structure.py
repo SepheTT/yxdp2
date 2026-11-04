@@ -14,7 +14,7 @@ from app.services.patient_record_models import (MODEL, BOUNDARY_TASK, TYPE_TASK,
 from app.services.patient_record_reading import page_reading_view
 
 CANDIDATES_PER_WINDOW, OVERLAP, UNIT_CHARS = 8, 4, 1200
-RULESET = 'patient_document_structure/3'
+RULESET = 'patient_document_structure/4'
 TYPES = ('病案首页','入院记录','首次病程记录','日常病程记录','查房记录','手术记录','出院记录','死亡记录',
          '死亡讨论记录','术前讨论','术后首次病程记录','抢救记录','交接班记录','转科记录','阶段小结','医嘱单（长期）','医嘱单（临时）','医嘱单','检验报告','检查报告','护理记录',
          '体温单','知情同意书','告知书','费用清单','会诊记录','麻醉记录','麻醉小结',
@@ -77,7 +77,9 @@ def title_text(u):
     # A merged hospital/title line remains a title, not narrative.
     text=re.sub(r'^.*医院', '', text)
     text=text.lstrip('()（）')
-    text=re.split(r'(?:床号|姓名|性别|年龄|编号)[:：]?',text)[0]
+    # OCR often merges the template title with ward/department and an ID.
+    # Strip the identity suffix before title punctuation/length validation.
+    text=re.split(r'(?:床号|患者姓名|姓名|性别|年龄|编号)[:：]?|(?:病区|病房|科室|科别|病案号|住院号|病历号)[:：]',text)[0]
     if re.match(r'患者需|请|建议|需签署|已签署|本人|本报告',text): return ''
     if len(text)>60 or re.search(r'[:：。；，,]',text): return ''
     return text if re.search(r'(?:记录(?:单)?|报告(?:单)?|表单|清单|单|书|首页|表|证|讨论|小结|计划|评分|筛查|评估)(?:[（(].{0,12}[）)])?(?:-明细)?$',text) else ''

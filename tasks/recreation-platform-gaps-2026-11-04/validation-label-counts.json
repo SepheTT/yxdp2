@@ -1,0 +1,15 @@
+{
+  "total_labels": 732,
+  "with_confirmed_card": 408,
+  "stored_needs_review": 408,
+  "pending_without_card": 324,
+  "old_invalid_confirmed_cards": 408,
+  "old_snapshot_mismatch": 408,
+  "same_file_proven": 408,
+  "automatic_only_review": 408,
+  "new_confirmed": 408,
+  "recoverable_confirmations": 408,
+  "recoverable_readable_catalog_entries": 408,
+  "still_invalid_confirmed_cards": 0,
+  "file_identity_unproven": 0
+}

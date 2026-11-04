@@ -238,16 +238,14 @@ def list_library_files(
     if identity_state:
         if identity_state not in {'pending', 'confirmed', 'needs_review', 'awaiting_review'}:
             raise ValueError('INVALID_IDENTITY_STATE_FILTER')
-        source_valid = """(kd.identity_card_json->'source_snapshot'->>'parse_run_id'=kd.active_parse_run_id
-            AND kd.identity_card_json->'source_snapshot'->>'projection_id'=kd.active_retrieval_projection_id
-            AND (kd.identity_card_json->'source_snapshot'->>'file_sha256') IS NOT DISTINCT FROM f.file_sha256
-            AND (kd.identity_card_json->'source_snapshot'->>'projection_hash') IS NOT DISTINCT FROM kd.active_projection_hash)"""
+        from app.services.document_file_identity_service import confirmed_sql
+        confirmed = confirmed_sql('kd', 'f')
         if identity_state == 'awaiting_review':
-            where_clauses.append(f"kd.doc_id IS NOT NULL AND (kd.identity_card_state<>'confirmed' OR NOT COALESCE({source_valid},false))")
+            where_clauses.append(f"kd.doc_id IS NOT NULL AND NOT {confirmed}")
         elif identity_state == 'needs_review':
-            where_clauses.append(f"(kd.identity_card_state='needs_review' OR (kd.identity_card_json IS NOT NULL AND NOT COALESCE({source_valid},false)))")
+            where_clauses.append(f"(kd.identity_card_json IS NOT NULL AND NOT {confirmed})")
         elif identity_state == 'confirmed':
-            where_clauses.append(f"kd.identity_card_state='confirmed' AND {source_valid}")
+            where_clauses.append(confirmed)
         else:
             where_clauses.append("kd.identity_card_state='pending'")
     if doc_type:

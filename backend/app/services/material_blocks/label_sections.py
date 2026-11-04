@@ -124,6 +124,7 @@ class LabelReader:
     def __init__(self, conn, run_id, actor, registry, checkpoint=lambda: None):
         self.conn, self.run_id, self.actor, self.registry = conn, run_id, actor, registry
         self.documents = None
+        self._section_locations = {}
         self.checkpoint = checkpoint
         self.aliases = catalog()
 
@@ -212,12 +213,15 @@ class LabelReader:
         from app.services.material_blocks import label_catalog as cards
         from app.services.document_retrieval_gateway import AuthorizationContext, RequestedScope, resolve_retrieval_scope, fetch_evidence
         from app.services.document_retrieval_projection_service import chunk_text_hash
-        from app.services.document_identity_extractor import load_document, snapshot, digest
+        from app.services.document_identity_extractor import load_document, snapshot, digest, live_sections
+        from app.services.document_file_identity_service import projection_matches, confirmation_revision_matches
         # Share card/file locks across run readers and FK references. Preserve
         # the read/receipt consistency against edits, replacement or activation
         # without making concurrent child checks wait for another host run.
         live = load_document(self.conn, doc['doc_id'], lock='share')
-        if cards.qualifies(live) or live['identity_card_revision'] != doc['card_revision'] or digest(live['identity_card_json']) != doc['card_hash'] or snapshot(live) != doc['source_snapshot']:
+        if (cards.qualifies(live, self.conn) or digest(live['identity_card_json']) != doc['card_hash']
+                or not confirmation_revision_matches(self.conn, doc['doc_id'], doc['card_revision'], live['identity_card_revision'])
+                or not cards.same_file_pin(self.conn, doc, live)):
             raise ValueError('label_source_changed')
         with cards._host_read(self.run_id, self.actor):
             scope = resolve_retrieval_scope(self.conn, AuthorizationContext(kind='skill_run', actor_user_id=self.actor,
@@ -225,12 +229,18 @@ class LabelReader:
         identity = next((i for i in scope.canonical_scopes if i.doc_id == doc['doc_id']), None)
         if identity is None:
             raise ValueError('label_access_denied')
-        source = doc['source_snapshot']
+        source = snapshot(live)
         if identity.active_parse_run_id != source['parse_run_id'] or identity.active_projection_id != source['projection_id']:
             raise ValueError('label_source_changed')
         results, reasons = [], []
-        # The live card equals the frozen one (card_hash checked above); its anchors are the ones to read.
-        sections = sorted(live['identity_card_json'].get('sections', []), key=lambda s: PRIORITY.index(s['section_name']) if s['section_name'] in PRIORITY else len(PRIORITY))
+        # Confirmation follows file bytes; quote anchors follow the live slice.
+        # Cache only locators, keyed by the entire live projection and card hash.
+        key = (doc['doc_id'], doc['card_hash'], digest(source))
+        if key not in self._section_locations:
+            self._section_locations[key] = (live['identity_card_json'].get('sections', [])
+                if projection_matches(live['identity_card_json'].get('source_snapshot'), live)
+                else live_sections(self.conn, live))
+        sections = sorted(self._section_locations[key], key=lambda s: PRIORITY.index(s['section_name']) if s['section_name'] in PRIORITY else len(PRIORITY))
         for section in sections:
             name = section['section_name']
             if name not in wanted:

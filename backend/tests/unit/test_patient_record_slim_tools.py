@@ -72,6 +72,51 @@ class SlimLineGroupsTests(CatalogFixture):
         for item in payload['items']:
             self.assertEqual(slim.full_source(payload,item['source'])['page_no'],item['source']['page_no'])
 
+    def test_pdf_document_id_reads_only_its_frozen_cross_page_range_with_continuation(self):
+        units=self.lines(['前一文书。','目标第一条。','目标第二条。','后一文书。'])
+        units[2]['page_no']=2; units[3]['page_no']=2
+        self.ctx['directory']['items']=[dict(document_id='target',start_page=1,end_page=2,
+            unit_ids=[u['unit_id'] for u in units[1:3]])]
+        pages={1:dict(page=self.page['page'],units=units[:2]),2:dict(page=self.page['page'],units=units[2:])}
+        with patch.object(old.access,'page_content',side_effect=lambda conn,v,r,page,**kw:pages[page]):
+            first=self.call(record_document_id='target',page_size=1)
+            self.assertTrue(first['has_more'])
+            second=self.call(continuation=first['continuation'])
+        rows=first['items']+second['items']
+        self.assertEqual([i['text'] for i in rows],['目标第一条。','目标第二条。'])
+        self.assertEqual([i['source']['page_no'] for i in rows],[1,2])
+        self.assertFalse(second['has_more'])
+        for ident in ['unknown','other-version:target']:
+            with self.assertRaises(Exception) as error:
+                self.call(record_document_id=ident)
+            self.assertEqual(error.exception.status_code,404)
+
+    def test_pdf_document_id_missing_physical_unit_cannot_widen_to_whole_page(self):
+        self.lines(['本版原文。'])
+        self.ctx['directory']['items']=[dict(document_id='missing',start_page=1,end_page=1,unit_ids=['foreign'])]
+        with self.assertRaises(Exception) as error:
+            self.call(record_document_id='missing')
+        self.assertEqual(error.exception.status_code,404)
+        self.assertFalse(self.receipts)
+
+    def test_pdf_document_id_does_not_fill_physical_gaps_with_unselected_units(self):
+        units=self.lines(['选定第一段。','未选定的物理单元。','选定第二段。'])
+        self.ctx['directory']['items']=[dict(document_id='target',start_page=1,end_page=1,
+            unit_ids=[units[0]['unit_id'],units[2]['unit_id']])]
+        result=self.call(record_document_id='target')
+        self.assertEqual([item['text'] for item in result['items']],['选定第一段。','选定第二段。'])
+
+    def test_legacy_pdf_transport_uses_same_document_locator_and_continuation(self):
+        from app.services.patient_record_qa_contract import ToolInput
+        units=self.lines(['目标第一条。','目标第二条。','别的文书。'])
+        self.ctx['directory']['items']=[dict(document_id='target',start_page=1,end_page=1,unit_ids=[u['unit_id'] for u in units[:2]])]
+        first=old._patient_record_read_original(None,self.ctx,{}, {},ToolInput(tool='patient_record_read_original',
+            binding_revision=1,record_document_id='target',page_size=1),'legacy-1')
+        old.evidence.mark_returned(None,self.ctx,'legacy-1',first)
+        second=old._patient_record_read_original(None,self.ctx,{}, {},ToolInput(tool='patient_record_read_original',
+            binding_revision=1,continuation=first['continuation']),'legacy-2')
+        self.assertEqual([i['text'] for i in first['items']+second['items']],['目标第一条。','目标第二条。'])
+
     def test_wrapped_sentence_is_one_receipt_and_full_report_verifies(self):
         units = self.lines(['建议予新活素0.5mg 持', '续静脉泵注，监测血压。', '另一句。'])
         payload = self.call(page_no=1)

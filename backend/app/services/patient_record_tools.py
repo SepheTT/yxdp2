@@ -215,6 +215,14 @@ def _snapshot_read_original(conn,ctx,version,run,args,call_id,*,byte_budget=8000
 
 def _patient_record_read_original(conn,ctx,version,run,args,call_id):
     if version.get('source_kind')=='mda_medcase': return _snapshot_read_original(conn,ctx,version,run,args,call_id)
+    receipt = evidence.lookup(conn,ctx,args.continuation) if args.continuation else None
+    if args.record_document_id or (receipt or {}).get('batch_read'):
+        # The legacy transport declares the same document locator. Reuse the
+        # physical range reader and keep its usual full per-item sources.
+        from app.services import patient_record_slim_tools as slim
+        from app.services.tool_runtime.patient_record_tool_catalog import OriginalInput
+        return slim.read_original(conn,{**ctx,'_full_source_transport':True},version,run,
+            OriginalInput.model_validate(args.model_dump()),call_id)
     page,uid,representation,start=args.page_no,args.unit_id,args.representation,0
     provenance={}; page_mode=uid is None; window_source=None; window_end=None
     if args.source_ref or args.continuation:

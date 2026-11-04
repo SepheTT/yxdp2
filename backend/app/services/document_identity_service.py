@@ -9,6 +9,7 @@ from app.core.database import fetch_all, fetch_one, utc_now_iso
 from app.services.document_identity_extractor import (
     PRODUCT_FIELDS, digest, generate_candidate, load_document, snapshot,
 )
+from app.services.document_file_identity_service import confirmation_state, file_matches, projection_matches
 
 
 class IdentityError(ValueError):
@@ -23,9 +24,7 @@ def view(conn, doc_id):
     if card:
         card['proposed_changes'] = {k: row.get(k) for k in ('doc_type','version_label','effective_date')}
     draft = row.get('identity_card_draft_json')
-    state = row['identity_card_state']
-    if card and card['source_snapshot'] != snapshot(row):
-        state = 'needs_review'
+    state = confirmation_state(conn, row)
     events = fetch_all(conn, '''SELECT action,actor,created_at,reason,before_revision,after_revision,payload_json
         FROM kb_document_identity_events WHERE doc_id=%s ORDER BY after_revision DESC''', (doc_id,))
     setting = fetch_one(conn, "SELECT setting_value_json FROM system_settings WHERE setting_key='drug_label_preferences_v1'")
@@ -127,7 +126,10 @@ def mutate(conn, doc_id, *, action, actor, expected_revision, operation_id, reas
             draft.pop('precheck', None)
         if not draft:
             raise IdentityError('IDENTITY_DRAFT_REQUIRED')
-        if draft['source_snapshot'] != snapshot(row):
+        metadata_only = (not row.get('source_file_id') and action != 'confirm'
+            and not (draft.get('source_snapshot') or {}).get('source_file_id')
+            and projection_matches(draft.get('source_snapshot'), row))
+        if not metadata_only and not file_matches(conn, draft.get('source_snapshot'), row):
             raise IdentityError('IDENTITY_SOURCE_CHANGED')
         if not reason.strip():
             raise IdentityError('IDENTITY_REASON_REQUIRED', 422)
@@ -169,7 +171,7 @@ def mutate(conn, doc_id, *, action, actor, expected_revision, operation_id, reas
                  proposed.get('version_label'), proposed.get('effective_date'), doc_id))
     elif action == 'preference':
         card = row.get('identity_card_json')
-        if not card or card['source_snapshot'] != snapshot(row) or row['doc_type'] != 'drug_label' or row['identity_card_state'] != 'confirmed':
+        if not card or row['doc_type'] != 'drug_label' or confirmation_state(conn, row) != 'confirmed':
             raise IdentityError('CONFIRMED_CURRENT_SOURCE_LABEL_REQUIRED')
         product = card['product']
         if any(not product.get(k) for k in ('generic_name','dosage_form','specifications','manufacturer')):
@@ -214,6 +216,10 @@ def refresh_after_activation(conn, doc_id):
     try:
         with conn.transaction():
             row = load_document(conn, doc_id, lock=True)
+            if row.get('identity_card_json') and file_matches(conn, row['identity_card_json'].get('source_snapshot'), row):
+                # Reindexing the same bytes does not revoke a human decision.
+                # Section locators are rebuilt on read, not copied from a draft.
+                return
             mutate(conn, doc_id, action='extract', actor='system', expected_revision=row['identity_card_revision'],
                    operation_id=str(uuid.uuid4()), reason='canonical activation')
     except Exception:

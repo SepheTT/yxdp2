@@ -1,0 +1,13 @@
+{
+  "source_files": 29,
+  "changed_since_freeze": [],
+  "full_suite_summary": [
+    "Ran 15050 tests in 1425.232s",
+    "FAILED (failures=3, skipped=106)"
+  ],
+  "failures": [
+    "FAIL: test_absence_completeness_is_request_scoped_for_record_and_tool (integration.test_label_catalog_pg.CatalogPg.test_absence_completeness_is_request_scoped_for_record_and_tool) (product={'generic_name': '缺货药注射液', 'approval_number': 'OTHER'})",
+    "FAIL: test_absence_completeness_is_request_scoped_for_record_and_tool (integration.test_label_catalog_pg.CatalogPg.test_absence_completeness_is_request_scoped_for_record_and_tool) (product={'generic_name': '无关药片', 'approval_number': 'REQUEST'})",
+    "FAIL: test_pi_turn_freezes_explicit_reference_scope (unit.test_chat_reference_retrieval.TestPiAndSpecializedIngress.test_pi_turn_freezes_explicit_reference_scope)"
+  ]
+}

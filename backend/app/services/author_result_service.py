@@ -363,11 +363,10 @@ def _record(shape: AuthorShape, args, refs: _Refs, mats) -> dict:
     reasons, unverified = list(mats['blocking']), []
     conclusion = args.get(shape.conclusion.label) if shape.conclusion else None
     if conclusion == PENDING:
-        conclusion = None
         reasons.append('按记录或规则需人工判断')
     if mats.get('all_manual'):
         # Every problem found still waits for a person, so no conclusion rests on checked evidence.
-        conclusion = None
+        conclusion = PENDING if shape.conclusion else None
         reasons.append('查出的问题都需人工确认，结论待人工判断')
     values, cited = {}, {}
 
@@ -425,7 +424,8 @@ def _base(shape: AuthorShape) -> dict:
 
 
 def not_organized(shape: AuthorShape, state: str, reason: str, *, raw=None) -> dict:
-    return dict(_base(shape), state=state, reasons=[reason], notes=[], conclusion=None, values={}, sections={}, sources={},
+    return dict(_base(shape), state=state, reasons=[reason], notes=[],
+                conclusion=PENDING if shape.conclusion and state == 'manual_required' else None, values={}, sections={}, sources={},
                 unverified=[], refs={}, organized=False, **({'raw': str(raw)[:4000]} if raw is not None else {}))
 
 

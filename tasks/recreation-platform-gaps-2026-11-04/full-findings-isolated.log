@@ -1,0 +1,48 @@
+SCHEMA_MIGRATION_DEFERRED lock_timeout=250ms statement=SELECT pg_advisory_lock(%(id)s): canceling statement due to lock timeout; retry on next startup
+test_preview_preserves_exact_fields_and_executes_submitted_facts (backend.tests.unit.test_decision_preview.DecisionPreviewPG.test_preview_preserves_exact_fields_and_executes_submitted_facts) ... ERROR
+test_pi_turn_freezes_explicit_reference_scope (backend.tests.unit.test_chat_reference_retrieval.TestPiAndSpecializedIngress.test_pi_turn_freezes_explicit_reference_scope) ... FAIL
+
+======================================================================
+ERROR: test_preview_preserves_exact_fields_and_executes_submitted_facts (backend.tests.unit.test_decision_preview.DecisionPreviewPG.test_preview_preserves_exact_fields_and_executes_submitted_facts)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-recgaps/backend/tests/unit/test_decision_preview.py", line 41, in setUp
+    fixtures.RecordDecisionPG.setUp(self)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-recgaps/backend/tests/unit/test_decision_runtime.py", line 346, in setUp
+    self.fixture.setUp(self)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-recgaps/backend/tests/unit/test_skill_run_encounter_contract.py", line 28, in setUp
+    self.eid, self.vid = self.readable()
+                         ^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-recgaps/backend/tests/unit/test_skill_run_encounter_contract.py", line 24, in readable
+    return m1.PatientRecordM1PGTests.readable(self, for_run=True)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-recgaps/backend/tests/unit/test_patient_record_p2m1_pg.py", line 142, in readable
+    version=self.upload().json()['data']['version_id'];eid=self.encounter([version])
+            ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/httpx/_models.py", line 832, in json
+    return jsonlib.loads(self.content, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/json/__init__.py", line 346, in loads
+    return _default_decoder.decode(s)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/json/decoder.py", line 337, in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/json/decoder.py", line 355, in raw_decode
+    raise JSONDecodeError("Expecting value", s, err.value) from None
+json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)
+
+======================================================================
+FAIL: test_pi_turn_freezes_explicit_reference_scope (backend.tests.unit.test_chat_reference_retrieval.TestPiAndSpecializedIngress.test_pi_turn_freezes_explicit_reference_scope)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-recgaps/backend/tests/unit/test_chat_reference_retrieval.py", line 231, in test_pi_turn_freezes_explicit_reference_scope
+    self.assertEqual(captured["dispatch_context"]["kb_scope"], {"doc_ids": ["doc-1"]})
+AssertionError: {'doc_ids': ['doc-1'], 'file_ids': ['ref-1']} != {'doc_ids': ['doc-1']}
+- {'doc_ids': ['doc-1'], 'file_ids': ['ref-1']}
++ {'doc_ids': ['doc-1']}
+
+----------------------------------------------------------------------
+Ran 2 tests in 1.057s
+
+FAILED (failures=1, errors=1)

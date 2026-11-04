@@ -95,15 +95,31 @@ class WorkflowDetailRunsPG(unittest.TestCase):
             self.assertTrue(events['technical_access'])
             self.assertEqual(events['items'],[])
 
-    def test_trial_and_external_cannot_be_read_as_formal_pinned_chat(self):
+    def test_external_cannot_be_read_as_formal_pinned_chat(self):
         with self.connection() as conn:
             self.insert(conn,'trial',purpose='studio_eval')
             self.insert(conn,'external',purpose='pinned_skill_chat',external='external')
             self.insert(conn,'origin',purpose='pinned_skill_chat',origin='external_facade')
-            for rid in ['trial','external','origin']:
+            for rid in ['external','origin']:
                 with self.assertRaises(runs.SkillRunRouteError) as error:
                     self.read(conn,rid,user='admin',role='admin')
                 self.assertEqual(error.exception.status_code,404)
+
+    def test_unpublished_studio_trial_standard_detail_progress_and_owner_acl(self):
+        with self.connection() as conn:
+            conn.execute("UPDATE skill_versions SET is_published=0 WHERE skill_version_id='v0'")
+            self.insert(conn,'trial',purpose='studio_eval',version='v0')
+            self.assertEqual(self.read(conn,'trial')['analysis_result']['output'],'原运行结果')
+            self.assertEqual(self.read(conn,'trial')['skill_version_snapshot']['skill_version_id'],'v0')
+            self.assertEqual(self.read(conn,'trial',user='admin',role='admin')['run_id'],'trial')
+            self.assertEqual(runs.get_skill_run_progress(conn,'trial',after_seq=0,user_id='owner',role='member',
+                department=None,is_department_head=False)['run_id'],'trial')
+            for reader,options in [(self.read,{}),(runs.get_skill_run_progress,dict(after_seq=0)),(runs.get_skill_run_events,dict(after_seq=0))]:
+                with self.assertRaises(runs.SkillRunRouteError) as error:
+                    if reader==self.read: reader(conn,'trial',user='other')
+                    else: reader(conn,'trial',user_id='other',role='member',department=None,is_department_head=False,**options)
+                self.assertEqual(error.exception.status_code,404)
+            self.assertEqual(self.history(conn)['total'],0)
 
     def test_trial_is_durable_exact_and_not_dependent_on_form_preview_pointer(self):
         with self.connection() as conn:
