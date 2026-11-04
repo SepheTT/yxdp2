@@ -109,6 +109,14 @@ class StructureStorageTests(api.PatientRecordApiTests):
         self.assertEqual(old['status'],'superseded')
         self.assertEqual(self.drain(current['structure_id'])['status'],'complete')
 
+    def all_pending_versions(self):
+        # pending_versions() pages through a shared test DB; collect every page.
+        found=[]; after=''
+        while True:
+            page=[r['version_id'] for r in store.pending_versions(after=after)]
+            if not page: return found
+            found+=page; after=page[-1]
+
     def test_ruleset_upgrade_rollback_upgrade_revives_completed_rows_in_place(self):
         from app.services import patient_record_structure as structure
         ids={}; published={}
@@ -118,7 +126,7 @@ class StructureStorageTests(api.PatientRecordApiTests):
                 if not ids:
                     v,run,sid=self.create()
                 else:
-                    self.assertIn(v,[r['version_id'] for r in store.pending_versions()])
+                    self.assertIn(v,self.all_pending_versions())
                     with patch.object(store,'call_model',side_effect=AssertionError('scheduling must not call model')):
                         store.prepare_structure(v)
                     with self.connection() as conn:
@@ -141,7 +149,7 @@ class StructureStorageTests(api.PatientRecordApiTests):
                         self.assertEqual(generation['structure_id'],sid)
                     version=conn.execute('SELECT * FROM encounter_versions WHERE version_id=%s',(v,)).fetchone()
                     self.assertEqual(store.schedule(conn,version),sid)
-                self.assertNotIn(v,[r['version_id'] for r in store.pending_versions()])
+                self.assertNotIn(v,self.all_pending_versions())
                 ids[ruleset]=sid
                 published[ruleset]=self.drain(sid)
                 self.assertEqual(published[ruleset]['status'],'complete')
@@ -170,7 +178,7 @@ class StructureStorageTests(api.PatientRecordApiTests):
                         lease_token='expired-worker',lease_until=9999999999,error_code='STRUCTURE_STEP_FAILED',
                         state_json=%s,result_json=%s,artifact_path=%s WHERE structure_id=%s""",
                         (json.dumps(state),result,artifact,sid))
-                self.assertIn(v,[r['version_id'] for r in store.pending_versions()])
+                self.assertIn(v,self.all_pending_versions())
                 store.prepare_structure(v)
                 with self.connection() as conn:
                     row=store.current_row(conn,v,run)
@@ -194,7 +202,7 @@ class StructureStorageTests(api.PatientRecordApiTests):
         with patch.object(structure,'RULESET','patient_document_structure/3'):
             store.prepare_structure(v)
         with patch.object(structure,'RULESET','patient_document_structure/4'):
-            self.assertIn(v,[r['version_id'] for r in store.pending_versions()])
+            self.assertIn(v,self.all_pending_versions())
             store.prepare_structure(v)
             with self.connection() as conn:
                 current=store.current_row(conn,v,run)
