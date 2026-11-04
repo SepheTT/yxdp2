@@ -12,10 +12,11 @@ import hashlib
 from typing import Any
 
 from app.services.agent_runtime_contracts import canonical_sha256
+from app.services.document_source_public_view import NOTICE, neutral_note  # NOTICE is re-exported
 
 SCHEMA = "document-evidence-recognition/v1"
 BLOCK_SCHEMA = "document-evidence-recognition/v2"
-NOTICE = "文献依据 · 程序识别；人工核验状态未确认。"
+LEGACY_NOTICE = "文献依据 · 程序识别；人工核验状态未确认。"
 POLICY = """Recognition policy: Host source identity verification is not human review or extraction accuracy. Unreviewed or structure-pending content remains usable evidence, not model general knowledge. Interpret program-recognized relationships with their specific limitations, never as human-confirmed relationships. Missing header bindings and untrusted matrices alone do not make source claims unsupported. Attribute uncertain relations to the program-recognized source and include any meaning-changing limitation in the candidate BEFORE review. Never fill missing symbols/cells, infer absent conditions, or use known damaged content for definite claims. Position is not proof of a semantic group. Source identity, support, completeness and patient-applicability checks remain unchanged.
 
 Reader-facing expression: give the supported answer directly, with a short plain-language qualification wherever recognition uncertainty changes its meaning. Explain the consequence, not the internal issue-code name or an audit of every cell. Do not repeat the same limitation in an opening, each item and a closing summary. The Host already appends the generic program-recognition/human-review status and retains full source units in evidence cards; do not duplicate that generic notice in the candidate. This does not permit omitting a meaning-changing limitation or treating an uncertain mapping as certain. Unless the user explicitly requests transcription or structural explanation, do not copy the full raw row, headers and +/- sequence into the answer before restating their interpretation, and never show internal IDs or hashes. Review the concise interpretation against the supplied evidence itself: absence of a raw-table transcription is not missing support or incomplete coverage. Continue rejecting unsupported relationships, missing requested facts or lost qualifiers; verbosity is not evidence of completeness."""
@@ -31,11 +32,21 @@ def text_hash(value: str) -> str:
 
 
 def block_snapshot(candidate: dict, receipt: dict) -> dict:
-    return {"schema_version": BLOCK_SCHEMA, "origin": "program_recognized", "human_review": "unknown",
-        "scope": {"document_id": candidate["doc_id"], "parse_run_id": candidate["parse_run_id"],
-                  "projection_id": candidate["projection_id"], "chunk_id": candidate["chunk_id"],
-                  "content_hash": candidate["evidence_text_hash"]},
-        "issue_codes": list(receipt.get("quality_issues") or []), "review_receipts": []}
+    # The reading service supplies the ordinary projection receipt, never the IR proof.
+    return {
+        "schema_version": BLOCK_SCHEMA,
+        "origin": "program_recognized",
+        "human_review": "unknown",
+        "scope": {
+            "document_id": candidate["doc_id"],
+            "parse_run_id": candidate["parse_run_id"],
+            "projection_id": candidate["projection_id"],
+            "chunk_id": candidate["chunk_id"],
+            "content_hash": candidate["evidence_text_hash"],
+        },
+        "issue_codes": list(receipt.get("quality_issues") or []),
+        "review_receipts": [],
+    }
 
 
 FIGURE_TEXT_SCHEMA = "document-figure-text-recognition/v1"
@@ -170,10 +181,35 @@ BLOCK_VERSIONS = {
     "document-source-limited-explanation-publication/v13": ("document-source-limited-explanation-publication/v9", "document-source-limited-explanation-plain/v5", "document-source-limited-explanation-plain/v7"),
 }
 VERSIONS.update(BLOCK_VERSIONS)
+NEUTRAL_VERSIONS = {
+    "document-source-excerpt-publication/v12": (
+        "document-source-excerpt-publication/v6",
+        "document-source-excerpt-literal-markdown/v6",
+        "document-source-excerpt-literal-markdown/v12",
+    ),
+    "document-source-excerpt-publication/v13": (
+        "document-source-excerpt-publication/v7",
+        "document-source-excerpt-literal-markdown/v7",
+        "document-source-excerpt-literal-markdown/v13",
+    ),
+    "document-source-limited-explanation-publication/v14": (
+        "document-source-limited-explanation-publication/v8",
+        "document-source-limited-explanation-plain/v5",
+        "document-source-limited-explanation-plain/v8",
+    ),
+    "document-source-limited-explanation-publication/v15": (
+        "document-source-limited-explanation-publication/v9",
+        "document-source-limited-explanation-plain/v5",
+        "document-source-limited-explanation-plain/v8",
+    ),
+}
+VERSIONS.update(NEUTRAL_VERSIONS)
 
 
-def recognition_note(statuses: dict, excerpts: list[dict] | None = None) -> str:
-    lines = [NOTICE]
+def recognition_note(statuses: dict, excerpts: list[dict] | None = None, *, neutral: bool = False) -> str:
+    if neutral:
+        return neutral_note(statuses, excerpts)
+    lines = [LEGACY_NOTICE]
     pending, empty = [], []
     # JSONB does not preserve object insertion order. Citation array order is
     # the persisted authority for numbered notices, including after replay.
@@ -201,15 +237,12 @@ def recognition_note(statuses: dict, excerpts: list[dict] | None = None) -> str:
 def extend_publication(publication: dict, statuses: dict) -> dict:
     if not statuses:
         return publication
-    # Block and figure-text statuses both describe non-table units.
-    versions = BLOCK_VERSIONS if any(s.get("schema_version") in {BLOCK_SCHEMA, FIGURE_TEXT_SCHEMA}
-                                     for s in statuses.values()) else VERSIONS
-    version = next((v for v, (old, _, _) in versions.items() if old == publication["schema_version"]), None)
+    version = next((v for v, (old, _, _) in NEUTRAL_VERSIONS.items() if old == publication["schema_version"]), None)
     if version is None:
         raise ValueError("evidence_recognition_version_invalid")
     result = copy.deepcopy(publication)
     result.update(schema_version=version, template_version=VERSIONS[version][2], evidence_status_by_source_ref=copy.deepcopy(statuses))
-    result["body_markdown"] += recognition_note(statuses, result["excerpts"])
+    result["body_markdown"] += recognition_note(statuses, result["excerpts"], neutral=True)
     result["rendered_body_hash"] = text_hash(result["body_markdown"])
     result.pop("publication_hash", None)
     result["publication_hash"] = object_hash(result)
@@ -235,13 +268,16 @@ def validate_extension(publication: dict) -> dict:
         raise ValueError("evidence_recognition_publication_invalid")
     tables = {u["source_ref"]: u for u in publication.get("excerpts", []) if u.get("source_type") == "table_row"}
     units = {u["source_ref"]: u for u in publication.get("excerpts", [])}
-    if (not set(tables).issubset(statuses) or not set(statuses).issubset(units)
-        or (version not in BLOCK_VERSIONS and set(statuses) != set(tables))):
+    if (
+        not set(tables).issubset(statuses)
+        or not set(statuses).issubset(units)
+        or (version not in BLOCK_VERSIONS and version not in NEUTRAL_VERSIONS and set(statuses) != set(tables))
+    ):
         raise ValueError("evidence_recognition_sources_invalid")
     for ref, status in statuses.items():
         unit = units[ref]
         validate_snapshot(status, unit, unit.get("document") or publication.get("document") or {})
-    note = recognition_note(statuses, publication["excerpts"])
+    note = recognition_note(statuses, publication["excerpts"], neutral=version in NEUTRAL_VERSIONS)
     if not publication["body_markdown"].endswith(note):
         raise ValueError("evidence_recognition_notice_invalid")
     core = copy.deepcopy(publication)

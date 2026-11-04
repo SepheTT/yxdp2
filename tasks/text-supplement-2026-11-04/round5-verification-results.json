@@ -1,0 +1,240 @@
+{
+  "database": "pharmacy_review_textsupp_round5_test",
+  "backend_full": {
+    "tests": 15318,
+    "seconds": 935.105,
+    "failures": 3,
+    "errors": 0,
+    "skipped": 106,
+    "failure_names": [
+      "test_absence_completeness_is_request_scoped_for_record_and_tool (integration.test_label_catalog_pg.CatalogPg.test_absence_completeness_is_request_scoped_for_record_and_tool) (product={'generic_name': '缺货药注射液', 'approval_number': 'OTHER'})",
+      "test_absence_completeness_is_request_scoped_for_record_and_tool (integration.test_label_catalog_pg.CatalogPg.test_absence_completeness_is_request_scoped_for_record_and_tool) (product={'generic_name': '无关药片', 'approval_number': 'REQUEST'})",
+      "test_pi_turn_freezes_explicit_reference_scope (unit.test_chat_reference_retrieval.TestPiAndSpecializedIngress.test_pi_turn_freezes_explicit_reference_scope)"
+    ],
+    "error_names": [],
+    "log": "tasks/text-supplement-2026-11-04/round5/backend-full.log",
+    "process": {
+      "name": "backend-full",
+      "command": [
+        "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-textsupp/backend/.venv/bin/python",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "backend/tests",
+        "-p",
+        "test_*.py",
+        "-v"
+      ],
+      "exit": 1,
+      "seconds": 945.4
+    }
+  },
+  "main_comparison_sha": "8a9a0b57dd15a175b899b81723a5692380f7803b",
+  "main_comparison": {
+    "tests": 13,
+    "seconds": 2.644,
+    "failures": 3,
+    "errors": 0,
+    "skipped": 0,
+    "failure_names": [
+      "test_absence_completeness_is_request_scoped_for_record_and_tool (backend.tests.integration.test_label_catalog_pg.CatalogPg.test_absence_completeness_is_request_scoped_for_record_and_tool) (product={'generic_name': '缺货药注射液', 'approval_number': 'OTHER'})",
+      "test_absence_completeness_is_request_scoped_for_record_and_tool (backend.tests.integration.test_label_catalog_pg.CatalogPg.test_absence_completeness_is_request_scoped_for_record_and_tool) (product={'generic_name': '无关药片', 'approval_number': 'REQUEST'})",
+      "test_pi_turn_freezes_explicit_reference_scope (backend.tests.unit.test_chat_reference_retrieval.TestPiAndSpecializedIngress.test_pi_turn_freezes_explicit_reference_scope)"
+    ],
+    "error_names": [],
+    "log": "tasks/text-supplement-2026-11-04/round5/main-baseline.log",
+    "process": {
+      "name": "main-baseline",
+      "command": [
+        "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-textsupp/backend/.venv/bin/python",
+        "-m",
+        "unittest",
+        "backend.tests.integration.test_label_catalog_pg.CatalogPg.test_absence_completeness_is_request_scoped_for_record_and_tool",
+        "backend.tests.unit.test_chat_reference_retrieval.TestPiAndSpecializedIngress.test_pi_turn_freezes_explicit_reference_scope",
+        "backend.tests.unit.test_startup_ddl_lock_pileup",
+        "-v"
+      ],
+      "exit": 1,
+      "seconds": 4.268
+    }
+  },
+  "targeted": {
+    "tests": 135,
+    "seconds": 2.41,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0,
+    "failure_names": [],
+    "error_names": [],
+    "log": "tasks/text-supplement-2026-11-04/round5/backend-targeted-final.log"
+  },
+  "runtime": {
+    "tests": 322,
+    "pass": 322,
+    "fail": 0,
+    "skipped": 0,
+    "seconds": 41.272186042,
+    "entries": 38,
+    "build": {
+      "name": "runtime-build",
+      "command": [
+        "npm",
+        "run",
+        "build"
+      ],
+      "exit": 0,
+      "seconds": 2.386
+    }
+  },
+  "frontend": [
+    {
+      "name": "frontend-build",
+      "command": [
+        "npm",
+        "run",
+        "build"
+      ],
+      "exit": 0,
+      "seconds": 44.21
+    },
+    {
+      "name": "frontend-document-chat",
+      "command": [
+        "npm",
+        "run",
+        "test:document-grounded-chat"
+      ],
+      "exit": 0,
+      "seconds": 4.141
+    },
+    {
+      "name": "frontend-editor",
+      "command": [
+        "node_modules/.bin/tsx",
+        "src/components/library/text-supplement/TextSupplementEditor.dom.test.tsx"
+      ],
+      "exit": 0,
+      "seconds": 2.136
+    },
+    {
+      "name": "frontend-library",
+      "command": [
+        "npm",
+        "run",
+        "test:library-document-knowledge"
+      ],
+      "exit": 0,
+      "seconds": 16.903
+    },
+    {
+      "name": "frontend-pi-chat",
+      "command": [
+        "npm",
+        "run",
+        "test:chat-pi-runtime"
+      ],
+      "exit": 0,
+      "seconds": 3.951
+    },
+    {
+      "name": "frontend-positions",
+      "command": [
+        "node_modules/.bin/tsx",
+        "src/components/library/text-supplement/positions.test.ts"
+      ],
+      "exit": 0,
+      "seconds": 0.329
+    },
+    {
+      "name": "frontend-radix",
+      "command": [
+        "node_modules/.bin/tsx",
+        "src/components/library/text-supplement/RadixLayers.dom.test.tsx"
+      ],
+      "exit": 0,
+      "seconds": 0.751
+    },
+    {
+      "name": "frontend-recognition",
+      "command": [
+        "node_modules/.bin/tsx",
+        "src/lib/evidence-recognition.test.ts"
+      ],
+      "exit": 0,
+      "seconds": 0.264
+    },
+    {
+      "name": "frontend-singletons",
+      "command": [
+        "node",
+        "scripts/check-radix-singletons.mjs"
+      ],
+      "exit": 0,
+      "seconds": 1.519
+    },
+    {
+      "name": "frontend-types",
+      "command": [
+        "node_modules/.bin/tsc",
+        "--noEmit"
+      ],
+      "exit": 0,
+      "seconds": 2.416
+    }
+  ],
+  "source_snapshot_unchanged": true,
+  "source_hashes_file": "round5/source-sha256-before-full.json",
+  "database_connection_log_unique": [
+    "pharmacy_review_textsupp_round5_test"
+  ],
+  "radix_packages": 45,
+  "radix_npm_ls_exit": 0,
+  "real_artifact_regressions": 9,
+  "ingress_pg_regressions": 1,
+  "field_compare": {
+    "M32": {
+      "ordinary": 61,
+      "with_edits": 2,
+      "enum_subset": true,
+      "shape_subset": true
+    },
+    "M25": {
+      "ordinary": 76,
+      "with_edits": 2,
+      "enum_subset": true,
+      "shape_subset": true
+    },
+    "M24": {
+      "ordinary": 109,
+      "with_edits": 2,
+      "enum_subset": true,
+      "shape_subset": true
+    },
+    "M36": {
+      "ordinary": 201,
+      "with_edits": 6,
+      "enum_subset": true,
+      "shape_subset": true
+    }
+  },
+  "discarded_runs": [
+    {
+      "log": "round5/backend-full-superseded.log",
+      "reason": "interrupted before final unmappable-text-layer parity fix; not full evidence"
+    },
+    {
+      "log": "round5/backend-full-environment-discarded.log",
+      "reason": "clean environment omitted original HOME; toolchain fixture failed preparation; fixed runner environment, single test passed, database recreated and full rerun"
+    }
+  ],
+  "scope": {
+    "env_and_secrets_files": "not read",
+    "acceptance_database": "not connected or modified",
+    "main_stack": "not started or stopped",
+    "git_commit": "not performed",
+    "qdrant": "production payload writer with substituted JSON HTTP transport; no existing collection touched",
+    "browser": "not rerun; DOM regressions and real artifact boundaries covered"
+  },
+  "verdict": "READY"
+}

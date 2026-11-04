@@ -336,8 +336,8 @@ def _upsert_qdrant_points(
                 "file_id": chunk.get("file_id"),
                 "lifecycle_status": str(chunk.get("lifecycle_status") or "active"),
                 "is_searchable": bool(chunk.get("is_searchable", False)),
-                # D10: the hash is over the builder's full text; `text` below is
-                # truncated for transport, so consistency gates compare hashes.
+                # Canonical evidence and its hash describe the same exact slice.
+                # Only legacy previews may be bounded for transport.
                 "text_hash": chunk.get("text_hash"),
                 "projection_id": chunk.get("projection_id"),
                 "structure_annotation_id": chunk.get("structure_annotation_id"),
@@ -355,7 +355,9 @@ def _upsert_qdrant_points(
                 "lifecycle_identity": chunk.get("lifecycle_identity"),
                 "lifecycle_hash": chunk.get("lifecycle_hash"),
                 "projection_write_token": chunk.get("projection_write_token"),
-                "text": str(chunk.get("evidence_text") or chunk.get("text") or "")[:1200],
+                "text": (str(chunk.get("evidence_text") or chunk.get("text") or "")
+                         if chunk.get("projection_id") else
+                         str(chunk.get("evidence_text") or chunk.get("text") or "")[:1200]),
             }
             points.append(
                 {
@@ -966,7 +968,11 @@ def search_semantic_remote(
         if not chunk_id:
             continue
 
-        text = str(chunk_payload.get("text") or "").strip()
+        # Canonical payloads are evidence, not normalized search/display text.
+        # Whitespace is part of the projection slice and its verified identity.
+        text = str(chunk_payload.get("text") or "")
+        if not chunk_payload.get("projection_id"):
+            text = text.strip()
         hits.append(
             {
                 "chunk_id": chunk_id,

@@ -1,0 +1,7 @@
+{
+  "removed_only_task_created_paths": [
+    "storage/textsupp-round5-main",
+    "storage/textsupp-round5-npm-cache",
+    "storage/textsupp-round5-pycache"
+  ]
+}

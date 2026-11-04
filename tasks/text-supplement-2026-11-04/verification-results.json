@@ -1,0 +1,259 @@
+{
+  "base_commit": "f58754e072512c7bfa171d846b3cb06f126128ee",
+  "branch": "feat/text-supplement",
+  "commits_created": false,
+  "git_blocker": "Shared worktree index.lock is outside writable roots; Operation not permitted.",
+  "test_database": "pharmacy_review_test",
+  "formal_database_writes": false,
+  "real_import_proxy_apply_executed": false,
+  "browser_visual_acceptance": "blocked: Chrome sandbox launch / browser host unavailable",
+  "sample_acceptance_executed": false,
+  "runs": {
+    "prefinal_full": {
+      "log": "/tmp/textsupp-backend-frozen.log",
+      "finished": true,
+      "tests": 15259,
+      "seconds": 1537.316,
+      "result": "FAILED (failures=4, skipped=106)",
+      "failures": 4,
+      "errors": 0,
+      "skipped": 106,
+      "failing_tests": [
+        "FAIL: test_absence_completeness_is_request_scoped_for_record_and_tool (integration.test_label_catalog_pg.CatalogPg.test_absence_completeness_is_request_scoped_for_record_and_tool) (product={'generic_name': '缺货药注射液', 'approval_number': 'OTHER'})",
+        "FAIL: test_absence_completeness_is_request_scoped_for_record_and_tool (integration.test_label_catalog_pg.CatalogPg.test_absence_completeness_is_request_scoped_for_record_and_tool) (product={'generic_name': '无关药片', 'approval_number': 'REQUEST'})",
+        "FAIL: test_pi_turn_freezes_explicit_reference_scope (unit.test_chat_reference_retrieval.TestPiAndSpecializedIngress.test_pi_turn_freezes_explicit_reference_scope)",
+        "FAIL: test_model_view_never_includes_visual_order_paths (unit.test_source_qa_figure_text.FigureTextSafetyTests.test_model_view_never_includes_visual_order_paths)"
+      ]
+    },
+    "delivery_full": {
+      "log": "/tmp/textsupp-backend-delivery-all.log",
+      "finished": true,
+      "tests": 15267,
+      "seconds": 1483.773,
+      "result": "FAILED (failures=4, skipped=106)",
+      "failures": 4,
+      "errors": 0,
+      "skipped": 106,
+      "failing_tests": [
+        "FAIL: test_absence_completeness_is_request_scoped_for_record_and_tool (integration.test_label_catalog_pg.CatalogPg.test_absence_completeness_is_request_scoped_for_record_and_tool) (product={'generic_name': '缺货药注射液', 'approval_number': 'OTHER'})",
+        "FAIL: test_absence_completeness_is_request_scoped_for_record_and_tool (integration.test_label_catalog_pg.CatalogPg.test_absence_completeness_is_request_scoped_for_record_and_tool) (product={'generic_name': '无关药片', 'approval_number': 'REQUEST'})",
+        "FAIL: test_pi_turn_freezes_explicit_reference_scope (unit.test_chat_reference_retrieval.TestPiAndSpecializedIngress.test_pi_turn_freezes_explicit_reference_scope)",
+        "FAIL: test_model_view_never_includes_visual_order_paths (unit.test_source_qa_figure_text.FigureTextSafetyTests.test_model_view_never_includes_visual_order_paths)"
+      ]
+    },
+    "new_feature_lifecycle": {
+      "log": "/tmp/textsupp-supplement-delivery.log",
+      "finished": true,
+      "tests": 55,
+      "seconds": 1.298,
+      "result": "OK",
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "failing_tests": []
+    },
+    "last_private_delta_and_figure": {
+      "log": "/tmp/textsupp-final-delta.log",
+      "finished": true,
+      "tests": 68,
+      "seconds": 1.137,
+      "result": "OK",
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "failing_tests": []
+    },
+    "main_16_modules": {
+      "log": "/tmp/textsupp-main-comparison.log",
+      "finished": true,
+      "tests": 139,
+      "seconds": 15.981,
+      "result": "FAILED (failures=3)",
+      "failures": 3,
+      "errors": 0,
+      "skipped": 0,
+      "failing_tests": [
+        "FAIL: test_absence_completeness_is_request_scoped_for_record_and_tool (backend.tests.integration.test_label_catalog_pg.CatalogPg.test_absence_completeness_is_request_scoped_for_record_and_tool) (product={'generic_name': '缺货药注射液', 'approval_number': 'OTHER'})",
+        "FAIL: test_absence_completeness_is_request_scoped_for_record_and_tool (backend.tests.integration.test_label_catalog_pg.CatalogPg.test_absence_completeness_is_request_scoped_for_record_and_tool) (product={'generic_name': '无关药片', 'approval_number': 'REQUEST'})",
+        "FAIL: test_pi_turn_freezes_explicit_reference_scope (backend.tests.unit.test_chat_reference_retrieval.TestPiAndSpecializedIngress.test_pi_turn_freezes_explicit_reference_scope)"
+      ]
+    },
+    "main_figure_module": {
+      "log": "/tmp/textsupp-main-figure-comparison.log",
+      "finished": true,
+      "tests": 17,
+      "seconds": 0.889,
+      "result": "OK",
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "failing_tests": []
+    },
+    "generic_numbered_heading": {
+      "log": "/tmp/textsupp-generic-heading.log",
+      "finished": true,
+      "tests": 1,
+      "seconds": 0.02,
+      "result": "OK",
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "failing_tests": []
+    },
+    "final_current_source": {
+      "log": "/tmp/textsupp-final-current-source.log",
+      "finished": true,
+      "tests": 73,
+      "seconds": 1.318,
+      "result": "OK",
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "failing_tests": []
+    }
+  },
+  "main_comparison_modules": [
+    "backend.tests.integration.test_label_catalog_pg",
+    "backend.tests.integration.test_source_qa_figure_text_pg",
+    "backend.tests.integration.test_startup_ddl_lock",
+    "backend.tests.unit.test_authoring_examples_pg",
+    "backend.tests.unit.test_chat_reference_retrieval",
+    "backend.tests.unit.test_deep_retrieval_figure_text",
+    "backend.tests.unit.test_deep_retrieval_post_explain_failure",
+    "backend.tests.unit.test_deep_retrieval_tool_deadline_closeout",
+    "backend.tests.unit.test_document_evidence_recognition",
+    "backend.tests.unit.test_evidence_model_view",
+    "backend.tests.unit.test_his_narrative_extraction_pg",
+    "backend.tests.unit.test_middle_retest_defects",
+    "backend.tests.unit.test_patient_record_sourceqa_enhanced_fix3",
+    "backend.tests.unit.test_source_qa_patient_merge",
+    "backend.tests.unit.test_source_recognition_admission",
+    "backend.tests.unit.test_startup_ddl_lock_pileup",
+    "backend.tests.unit.test_source_qa_figure_text"
+  ],
+  "frontend": {
+    "tsc": {
+      "exit_code": 0,
+      "log": "/tmp/textsupp-tsc-complete.log"
+    },
+    "build": {
+      "exit_code": 0,
+      "log": "/tmp/textsupp-build-verified.log"
+    },
+    "positions": {
+      "assertions": 13,
+      "log": "/tmp/textsupp-positions-complete.log"
+    },
+    "dom": {
+      "log": "/tmp/textsupp-dom-complete.log",
+      "result": "passed"
+    },
+    "recognition": {
+      "log": "/tmp/textsupp-recognition-complete.log",
+      "result": "passed"
+    }
+  },
+  "implementation_files_sha256": {
+    "backend/app/api/v1/kb.py": "a4ab8349288311d98f98892ff3b79dfa83bfec789a5e91b9465f27a911ec3f70",
+    "backend/app/api/v1/library.py": "21b153bdcbe704ba47e66a082765de677ccd603f1465b330b8190f0524c1d092",
+    "backend/app/api/v1/text_supplements.py": "f695b654bcd826b22dacaa10552980db32e231155092b0568f86752e91ec1052",
+    "backend/app/core/database_pg.py": "335a4620047e4e3be4d8882f09eda386cab9f3916490e32c08ecf9ea6358070a",
+    "backend/app/services/agent_controlled_excerpt_tool_service.py": "ce0b62e9daa17d5a8415305cab019eed0ce16d8c833c5df369d368859dd0087c",
+    "backend/app/services/canonical_ingest_service.py": "f4472791d27ee8e21ee3c7fce58879797ceae1145791f44cf853fc0259e6bdc8",
+    "backend/app/services/chat_message_adapter.py": "ea8ca6773ec5d39e5f569d3da42778206008525837aa3465c8a9039aabec3444",
+    "backend/app/services/content_release_service.py": "cd980d0b4e7501dbb40a0e7112767192509edccde1905ccb427cd7632d097102",
+    "backend/app/services/document_distillation_ir_service.py": "02c9d1366a1db4fb5f83c0ef56a32f8aae468fe9587b2325b38c5da68508bd7f",
+    "backend/app/services/document_evidence_status_service.py": "362b9c6a3faad9fc536a533a53c8b66105b4a9103dbcaa69b9d2d9e5ba817ae8",
+    "backend/app/services/document_ingest_request_service.py": "2ded3df0ec87ef6f0388474c85eb1b8da8652eede00751db035700271501cbe2",
+    "backend/app/services/document_mineru_ir_service.py": "4cbf213c06ad10a4b9ecaa397677a2abed95bf3178c071cb203dcf6ba173aca4",
+    "backend/app/services/document_retrieval_projection_service.py": "969aa83016d2271ee421c2a46ef66744fc74f4e63033e9adb30e08e8b664eaef",
+    "backend/app/services/document_source_limited_explanation_service.py": "56feb51acca96a325ce32c947ca51bdcbcae996830a15eec9aa6b80d4f7960c0",
+    "backend/app/services/document_source_public_view.py": "25e9e93cc7c6c7dbcf2d9645e64ee68dfd5ea4155793efb4031062607b1cd0c8",
+    "backend/app/services/document_source_reading_service.py": "6810a7adf5702dc76341294b6604d4e1610ccf7da08d85b004cd8f5162694061",
+    "backend/app/services/document_structure_repair_service.py": "d09dc8e8fc546f0d118358f2c6467101945ef0fc1e1ca0cfb5bf653b36b51b7f",
+    "backend/app/services/kb_service.py": "5dd3b7a5d8533b385ee9964edd6d7d0a0347c324f4fb2456a015b39b092e49c1",
+    "backend/app/services/library_file_service.py": "d68ca443a31f7b34eb258e3f919c7b422e828f361803e0356685b226a5eca1a9",
+    "backend/app/services/source_qa_contract.py": "05ef910c0bfd1091718a1d0e9d8ffe6a148f09db8527a446922c03906578f852",
+    "backend/app/services/source_qa_model_view.py": "9e4fd2cda3189efe09b43a2001a1f0e5c1aa32eb449da4ef43575be309e5c2b5",
+    "backend/app/services/text_supplement_contract.py": "fe135ba470f6143dea59b4b7bdf295e2fe35a872e2d0d1f7bf3dc8e58869e19b",
+    "backend/app/services/text_supplement_service.py": "af9f13a269829a919d1a316643ff254559a89d325bad2a5899ac53ab4025db18",
+    "frontend/src/app/(admin)/kb/page.tsx": "78cfb153debdbce6866f6f79e23eb7a712b1bc96c439c030c8e98bb56e3bfde7",
+    "frontend/src/app/(admin)/library/LibraryManagementMenu.tsx": "61742da96573a011122ba605d1a481e07e14d9da3175bc813809bc6e26caa4df",
+    "frontend/src/app/(admin)/library/page.tsx": "88e870965118f8a3f08d80352881d447d78596d1a921f400009ce8045ae40107",
+    "frontend/src/components/kb/KbPreviewDrawer.tsx": "741929b1e342a9eb1f8bd7244545ebf17e414cc5572ea55152f2ec72db533437",
+    "frontend/src/components/library/DocumentParsedContentDrawer.tsx": "be2e192f8729b352e962518f9ae2966b5387f64d2bc29c293489708bbc8e39fc",
+    "frontend/src/components/library/FileDetailPanel.tsx": "cd093a849c127b0d1a65d8d8ab8a95fddeb49ecc1a0264bce7065f24ade6a12e",
+    "frontend/src/components/library/FileMaintenanceDrawer.tsx": "61e218bfee29ee52023b2042781740aab3c4e6c7c52cbcfed24064ef918e3cae",
+    "frontend/src/components/library/LibraryFilePreviewDialog.tsx": "f6e9380dc91db55bd59ebdca059610404641c1b83a78cbafeac6d4102c842aae",
+    "frontend/src/components/library/text-supplement/BodyVersionsDialog.tsx": "207af19c2fe8663b91179d7f77e70d60a30e8b894b1cf4b11d4fa206e25af3b3",
+    "frontend/src/components/library/text-supplement/DiagnosticSupplementTrace.tsx": "7ad02120f0994cda85a15417f2ed34e74297e16205b5f4d5f146eee8e46345bd",
+    "frontend/src/components/library/text-supplement/LibrarySupplements.tsx": "93c6b0c6c99e186cb138540903084b5a3eb7468e1117cc49f479731ff332faa0",
+    "frontend/src/components/library/text-supplement/ReparseGuardDialog.tsx": "aeb09d596440db8a59133e3707341101085c1cdec9f1f348dc9a6a0463675b8a",
+    "frontend/src/components/library/text-supplement/TextSupplementEditor.tsx": "c81c7a69e7f0a13be18c6593dc149368518d8b79b4469f3b3a60c5e918323542",
+    "frontend/src/components/library/text-supplement/TextSupplementQueue.tsx": "d3643a8adad0a728544c1885c930aaf43c8468c359d89708d1c3a64e5a78684b",
+    "frontend/src/components/library/text-supplement/TextSupplementShared.tsx": "5ec97efa7554f1d87f0a2bc66eefb643f0265732f45e122c4d473b71dac04c6f",
+    "frontend/src/components/library/text-supplement/positions.ts": "23b03ebdcb74dc3e78d3249754cd6baad45912f50f3067bba97ef7e067146acf",
+    "frontend/src/lib/api.ts": "f28e46a534b7ce05ff14ef87725db7238eb362aa6b6a2262d1504121664c05f4",
+    "frontend/src/lib/document-availability.ts": "d3418c31f432251d824c5ed1105fea32a634c7d29156bf27a234f8918483d5c0",
+    "frontend/src/lib/evidence-recognition.ts": "71ec7608aa62b41fef56836f58551cbe108ad2012790b95274fe1a7fbe64fdfc",
+    "scripts/text_supplement_batch.py": "ed197b5aa65d95f69d7e70b5b088530d5501247d531af8c0ebd95c2f26dd5119"
+  },
+  "late_delta_note": "After delivery full started, only private-feature legacy bbox normalization, apply request capacity for inverse operations and the legacy figure notice assertion changed. All final changes covered by 73-test current-source run plus direct 40-item input check; no subsequent full run claimed. Shared production source_qa/content_release/projection code unchanged.",
+  "final_feature_test_count": 56,
+  "final_figure_test_count": 17,
+  "full_failures_classification": {
+    "main_reproduced_failures": 3,
+    "closed_obsolete_notice_assertion": 1,
+    "unexplained_failures": 0,
+    "current_source_full_pass_claimed": false
+  },
+  "commands": {
+    "full": "PYTHONPYCACHEPREFIX=/tmp/pycache backend/.venv/bin/python -m unittest discover -s backend/tests -p test_*.py -v",
+    "final_current_source": "PYTHONPYCACHEPREFIX=/tmp/pycache backend/.venv/bin/python -m unittest backend.tests.unit.test_text_supplement backend.tests.unit.test_text_supplement_service backend.tests.unit.test_text_supplement_pg backend.tests.unit.test_source_qa_figure_text -v",
+    "main_cwd": "/tmp/textsupp-main-baseline",
+    "main_command_prefix": "PYTHONPYCACHEPREFIX=/tmp/pycache backend/.venv/bin/python -m unittest <main_comparison_modules> -v",
+    "frontend_cwd": "frontend",
+    "frontend": [
+      "npx tsc --noEmit",
+      "npx tsx src/components/library/text-supplement/positions.test.ts",
+      "npx tsx src/components/library/text-supplement/TextSupplementEditor.dom.test.tsx",
+      "npx tsx src/lib/evidence-recognition.test.ts",
+      "npm run build"
+    ],
+    "main_executed_commands": [
+      {
+        "cwd": "/tmp/textsupp-main-baseline",
+        "modules": [
+          "backend.tests.integration.test_label_catalog_pg",
+          "backend.tests.integration.test_source_qa_figure_text_pg",
+          "backend.tests.integration.test_startup_ddl_lock",
+          "backend.tests.unit.test_authoring_examples_pg",
+          "backend.tests.unit.test_chat_reference_retrieval",
+          "backend.tests.unit.test_deep_retrieval_figure_text",
+          "backend.tests.unit.test_deep_retrieval_post_explain_failure",
+          "backend.tests.unit.test_deep_retrieval_tool_deadline_closeout",
+          "backend.tests.unit.test_document_evidence_recognition",
+          "backend.tests.unit.test_evidence_model_view",
+          "backend.tests.unit.test_his_narrative_extraction_pg",
+          "backend.tests.unit.test_middle_retest_defects",
+          "backend.tests.unit.test_patient_record_sourceqa_enhanced_fix3",
+          "backend.tests.unit.test_source_qa_patient_merge",
+          "backend.tests.unit.test_source_recognition_admission",
+          "backend.tests.unit.test_startup_ddl_lock_pileup"
+        ],
+        "command": "PYTHONPYCACHEPREFIX=/tmp/pycache backend/.venv/bin/python -m unittest backend.tests.integration.test_label_catalog_pg backend.tests.integration.test_source_qa_figure_text_pg backend.tests.integration.test_startup_ddl_lock backend.tests.unit.test_authoring_examples_pg backend.tests.unit.test_chat_reference_retrieval backend.tests.unit.test_deep_retrieval_figure_text backend.tests.unit.test_deep_retrieval_post_explain_failure backend.tests.unit.test_deep_retrieval_tool_deadline_closeout backend.tests.unit.test_document_evidence_recognition backend.tests.unit.test_evidence_model_view backend.tests.unit.test_his_narrative_extraction_pg backend.tests.unit.test_middle_retest_defects backend.tests.unit.test_patient_record_sourceqa_enhanced_fix3 backend.tests.unit.test_source_qa_patient_merge backend.tests.unit.test_source_recognition_admission backend.tests.unit.test_startup_ddl_lock_pileup -v"
+      },
+      {
+        "cwd": "/tmp/textsupp-main-baseline",
+        "command": "PYTHONPYCACHEPREFIX=/tmp/pycache backend/.venv/bin/python -m unittest backend.tests.unit.test_source_qa_figure_text -v"
+      }
+    ]
+  },
+  "apply_capacity_check": {
+    "items": 40,
+    "exit_code": 0,
+    "request_submitted": false,
+    "log": "/tmp/textsupp-apply-input.log"
+  },
+  "final_verdict": "NOT READY: commits blocked by shared git permissions; browser and original sample acceptance not executed; native PDF iframe bbox overlay absent."
+}

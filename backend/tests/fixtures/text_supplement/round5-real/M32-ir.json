@@ -1,0 +1,4820 @@
+{
+  "base_parse_ir_hash": "sha256:a8ff7400ba81f0ed5d32594c38b4bc938948f1193614a233d68a80c88f440d22",
+  "blocks": [
+    {
+      "asset_hash": "",
+      "asset_ref": "",
+      "bbox": [
+        122.0,
+        23.0,
+        286.0,
+        45.0
+      ],
+      "bbox_space": "mineru_normalized_1000",
+      "block_hash": "sha256:1252a02d9264237177f6ed01d17f978efdf9429ce43b78eb8ddd14de45383c4b",
+      "block_id": "dblock_469ec33ddd4906b989a11e39",
+      "block_kind": "text_segment",
+      "figure_kind": null,
+      "locator": "page:1;item:0;bbox:122.0,23.0,286.0,45.0",
+      "order_index": 1,
+      "page_no": 1,
+      "page_order_index": 1,
+      "page_order_source": "pdf_reading_regions/v6",
+      "region_ordinal": 0,
+      "role_hint": "body",
+      "source_block_id": "p1:mineru_p1_i1",
+      "source_boundary_reason": "mineru_source_bound",
+      "source_boundary_receipt": {
+        "bbox": [
+          122.0,
+          23.0,
+          286.0,
+          45.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "contract_version": "mineru_source_bound/v1",
+        "page_no": 1,
+        "parser_text_hash": "sha256:b2431d5a1557ec0092bcbe7ad628d7624af641ac81693f8c3bc5579411e9205c",
+        "quality_issues": [
+          "source_pdf_bbox_text_unavailable"
+        ],
+        "reason": "mineru_source_bound",
+        "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+        "source_fragment_coverage_status": "complete",
+        "source_item_id": "p1:mineru_p1_i1",
+        "source_page_count": 2,
+        "status": "ocr_accepted",
+        "verifier_engine": null
+      },
+      "source_boundary_status": "ocr_accepted",
+      "source_fragment_coverage_status": "complete",
+      "source_fragment_index": 1,
+      "source_heading_label": null,
+      "source_heading_label_kind": null,
+      "source_item_id": "p1:mineru_p1_i1",
+      "source_ref": {
+        "bbox": [
+          122.0,
+          23.0,
+          286.0,
+          45.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "fragment_count": 1,
+        "fragment_index": 1,
+        "native_word_span": null,
+        "page_no": 1,
+        "source_boundary_receipt": {
+          "bbox": [
+            122.0,
+            23.0,
+            286.0,
+            45.0
+          ],
+          "bbox_space": "mineru_normalized_1000",
+          "contract_version": "mineru_source_bound/v1",
+          "page_no": 1,
+          "parser_text_hash": "sha256:b2431d5a1557ec0092bcbe7ad628d7624af641ac81693f8c3bc5579411e9205c",
+          "quality_issues": [
+            "source_pdf_bbox_text_unavailable"
+          ],
+          "reason": "mineru_source_bound",
+          "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+          "source_fragment_coverage_status": "complete",
+          "source_item_id": "p1:mineru_p1_i1",
+          "source_page_count": 2,
+          "status": "ocr_accepted",
+          "verifier_engine": null
+        },
+        "source_fragment_coverage_status": "complete",
+        "source_item_bbox": [
+          122.0,
+          23.0,
+          286.0,
+          45.0
+        ],
+        "source_item_id": "p1:mineru_p1_i1",
+        "source_item_page_no": 1,
+        "source_type": "mineru_document_block"
+      },
+      "text": "核准日期:2007年06月01日",
+      "text_hash": "sha256:b2431d5a1557ec0092bcbe7ad628d7624af641ac81693f8c3bc5579411e9205c",
+      "unit_kind": "block"
+    },
+    {
+      "asset_hash": "",
+      "asset_ref": "",
+      "bbox": [
+        121.0,
+        48.0,
+        811.0,
+        73.0
+      ],
+      "bbox_space": "mineru_normalized_1000",
+      "block_hash": "sha256:1e8fcf2b08b541dff38b00527c56ccf7d1c2c80791ef934502a18df4dfe4ff23",
+      "block_id": "dblock_9143dad59fe2a771512436d6",
+      "block_kind": "text_segment",
+      "figure_kind": null,
+      "locator": "page:1;item:1;bbox:121.0,48.0,811.0,73.0",
+      "order_index": 2,
+      "page_no": 1,
+      "page_order_index": 2,
+      "page_order_source": "pdf_reading_regions/v6",
+      "region_ordinal": null,
+      "role_hint": "body",
+      "source_block_id": "p1:mineru_p1_i2",
+      "source_boundary_reason": "mineru_source_bound",
+      "source_boundary_receipt": {
+        "bbox": [
+          121.0,
+          48.0,
+          811.0,
+          73.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "contract_version": "mineru_source_bound/v1",
+        "page_no": 1,
+        "parser_text_hash": "sha256:0f7ad714395daecb35ec9c002434400b601b16c3b765b527edffbdb7466e0bf3",
+        "quality_issues": [
+          "source_pdf_bbox_text_unavailable"
+        ],
+        "reason": "mineru_source_bound",
+        "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+        "source_fragment_coverage_status": "complete",
+        "source_item_id": "p1:mineru_p1_i2",
+        "source_page_count": 2,
+        "status": "ocr_accepted",
+        "verifier_engine": null
+      },
+      "source_boundary_status": "ocr_accepted",
+      "source_fragment_coverage_status": "complete",
+      "source_fragment_index": 1,
+      "source_heading_label": null,
+      "source_heading_label_kind": null,
+      "source_item_id": "p1:mineru_p1_i2",
+      "source_ref": {
+        "bbox": [
+          121.0,
+          48.0,
+          811.0,
+          73.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "fragment_count": 1,
+        "fragment_index": 1,
+        "native_word_span": null,
+        "page_no": 1,
+        "source_boundary_receipt": {
+          "bbox": [
+            121.0,
+            48.0,
+            811.0,
+            73.0
+          ],
+          "bbox_space": "mineru_normalized_1000",
+          "contract_version": "mineru_source_bound/v1",
+          "page_no": 1,
+          "parser_text_hash": "sha256:0f7ad714395daecb35ec9c002434400b601b16c3b765b527edffbdb7466e0bf3",
+          "quality_issues": [
+            "source_pdf_bbox_text_unavailable"
+          ],
+          "reason": "mineru_source_bound",
+          "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+          "source_fragment_coverage_status": "complete",
+          "source_item_id": "p1:mineru_p1_i2",
+          "source_page_count": 2,
+          "status": "ocr_accepted",
+          "verifier_engine": null
+        },
+        "source_fragment_coverage_status": "complete",
+        "source_item_bbox": [
+          121.0,
+          48.0,
+          811.0,
+          73.0
+        ],
+        "source_item_id": "p1:mineru_p1_i2",
+        "source_item_page_no": 1,
+        "source_type": "mineru_document_block"
+      },
+      "text": "修改日期:2010年10月01日,2015年12月01日,2016年10月28日,2017年01月18日,2020年12月01日,2020年12月30日",
+      "text_hash": "sha256:0f7ad714395daecb35ec9c002434400b601b16c3b765b527edffbdb7466e0bf3",
+      "unit_kind": "block"
+    },
+    {
+      "asset_hash": "",
+      "asset_ref": "",
+      "bbox": [
+        128.0,
+        82.0,
+        352.0,
+        134.0
+      ],
+      "bbox_space": "mineru_normalized_1000",
+      "block_hash": "sha256:e1ac298fe0b584fc3207a067ba6f302465976dcfbfbcbd8c49b443a5bc56a901",
+      "block_id": "dblock_ac50ecdcf597a0a13805f10d",
+      "block_kind": "text_segment",
+      "figure_kind": null,
+      "locator": "page:1;item:2;bbox:128.0,82.0,352.0,134.0",
+      "order_index": 3,
+      "page_no": 1,
+      "page_order_index": 3,
+      "page_order_source": "pdf_reading_regions/v6",
+      "region_ordinal": 0,
+      "role_hint": "body",
+      "source_block_id": "p1:mineru_p1_i3",
+      "source_boundary_reason": "mineru_source_bound",
+      "source_boundary_receipt": {
+        "bbox": [
+          128.0,
+          82.0,
+          352.0,
+          134.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "contract_version": "mineru_source_bound/v1",
+        "page_no": 1,
+        "parser_text_hash": "sha256:07144aaeafbd9bb82374ab826d6a2c0bb677fa2c571672bc139ef1aec08384ac",
+        "quality_issues": [
+          "source_pdf_bbox_text_unavailable"
+        ],
+        "reason": "mineru_source_bound",
+        "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+        "source_fragment_coverage_status": "complete",
+        "source_item_id": "p1:mineru_p1_i3",
+        "source_page_count": 2,
+        "status": "ocr_accepted",
+        "verifier_engine": null
+      },
+      "source_boundary_status": "ocr_accepted",
+      "source_fragment_coverage_status": "complete",
+      "source_fragment_index": 1,
+      "source_heading_label": null,
+      "source_heading_label_kind": null,
+      "source_item_id": "p1:mineru_p1_i3",
+      "source_ref": {
+        "bbox": [
+          128.0,
+          82.0,
+          352.0,
+          134.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "fragment_count": 1,
+        "fragment_index": 1,
+        "native_word_span": null,
+        "page_no": 1,
+        "source_boundary_receipt": {
+          "bbox": [
+            128.0,
+            82.0,
+            352.0,
+            134.0
+          ],
+          "bbox_space": "mineru_normalized_1000",
+          "contract_version": "mineru_source_bound/v1",
+          "page_no": 1,
+          "parser_text_hash": "sha256:07144aaeafbd9bb82374ab826d6a2c0bb677fa2c571672bc139ef1aec08384ac",
+          "quality_issues": [
+            "source_pdf_bbox_text_unavailable"
+          ],
+          "reason": "mineru_source_bound",
+          "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+          "source_fragment_coverage_status": "complete",
+          "source_item_id": "p1:mineru_p1_i3",
+          "source_page_count": 2,
+          "status": "ocr_accepted",
+          "verifier_engine": null
+        },
+        "source_fragment_coverage_status": "complete",
+        "source_item_bbox": [
+          128.0,
+          82.0,
+          352.0,
+          134.0
+        ],
+        "source_item_id": "p1:mineru_p1_i3",
+        "source_item_page_no": 1,
+        "source_type": "mineru_document_block"
+      },
+      "text": "注射用乳糖酸红霉素说明书\n请仔细阅读说明书并在医师指导下使用。",
+      "text_hash": "sha256:07144aaeafbd9bb82374ab826d6a2c0bb677fa2c571672bc139ef1aec08384ac",
+      "unit_kind": "block"
+    },
+    {
+      "asset_hash": "",
+      "asset_ref": "",
+      "bbox": [
+        119.0,
+        156.0,
+        188.0,
+        179.0
+      ],
+      "bbox_space": "mineru_normalized_1000",
+      "block_hash": "sha256:2e33a57f60986c4e9c3d6b091c63875a3eaabb31f35d07d1de0349b34af8effb",
+      "block_id": "dblock_1433fea5f36d2fd573f3fee9",
+      "block_kind": "section_heading",
+      "figure_kind": null,
+      "locator": "page:1;item:3;bbox:119.0,156.0,188.0,179.0",
+      "order_index": 4,
+      "page_no": 1,
+      "page_order_index": 4,
+      "page_order_source": "pdf_reading_regions/v6",
+      "region_ordinal": 0,
+      "role_hint": "heading",
+      "source_block_id": "p1:mineru_p1_i4",
+      "source_boundary_reason": "mineru_source_bound",
+      "source_boundary_receipt": {
+        "bbox": [
+          119.0,
+          156.0,
+          188.0,
+          179.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "contract_version": "mineru_source_bound/v1",
+        "page_no": 1,
+        "parser_text_hash": "sha256:399468e26670e50ea7c7f73fec0a8bd0c02b0daa8b3a1a0674eb07f753e529cd",
+        "quality_issues": [
+          "source_pdf_bbox_text_unavailable"
+        ],
+        "reason": "mineru_source_bound",
+        "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+        "source_fragment_coverage_status": "complete",
+        "source_item_id": "p1:mineru_p1_i4",
+        "source_page_count": 2,
+        "status": "ocr_accepted",
+        "verifier_engine": null
+      },
+      "source_boundary_status": "ocr_accepted",
+      "source_fragment_coverage_status": "complete",
+      "source_fragment_index": 1,
+      "source_heading_label": null,
+      "source_heading_label_kind": null,
+      "source_item_id": "p1:mineru_p1_i4",
+      "source_ref": {
+        "bbox": [
+          119.0,
+          156.0,
+          188.0,
+          179.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "fragment_count": 1,
+        "fragment_index": 1,
+        "native_word_span": null,
+        "page_no": 1,
+        "source_boundary_receipt": {
+          "bbox": [
+            119.0,
+            156.0,
+            188.0,
+            179.0
+          ],
+          "bbox_space": "mineru_normalized_1000",
+          "contract_version": "mineru_source_bound/v1",
+          "page_no": 1,
+          "parser_text_hash": "sha256:399468e26670e50ea7c7f73fec0a8bd0c02b0daa8b3a1a0674eb07f753e529cd",
+          "quality_issues": [
+            "source_pdf_bbox_text_unavailable"
+          ],
+          "reason": "mineru_source_bound",
+          "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+          "source_fragment_coverage_status": "complete",
+          "source_item_id": "p1:mineru_p1_i4",
+          "source_page_count": 2,
+          "status": "ocr_accepted",
+          "verifier_engine": null
+        },
+        "source_fragment_coverage_status": "complete",
+        "source_item_bbox": [
+          119.0,
+          156.0,
+          188.0,
+          179.0
+        ],
+        "source_item_id": "p1:mineru_p1_i4",
+        "source_item_page_no": 1,
+        "source_type": "mineru_document_block"
+      },
+      "text": "【药品名称】",
+      "text_hash": "sha256:399468e26670e50ea7c7f73fec0a8bd0c02b0daa8b3a1a0674eb07f753e529cd",
+      "unit_kind": "block"
+    },
+    {
+      "asset_hash": "",
+      "asset_ref": "",
+      "bbox": [
+        117.0,
+        179.0,
+        338.0,
+        295.0
+      ],
+      "bbox_space": "mineru_normalized_1000",
+      "block_hash": "sha256:7a4647f0b77ac4393a044b95290a66ba4bf1c12e9a5b582767a97e637861cf23",
+      "block_id": "dblock_0de42dd6660c2fea0cc45dfa",
+      "block_kind": "text_segment",
+      "figure_kind": null,
+      "locator": "page:1;item:4;bbox:117.0,179.0,338.0,295.0",
+      "order_index": 5,
+      "page_no": 1,
+      "page_order_index": 5,
+      "page_order_source": "pdf_reading_regions/v6",
+      "region_ordinal": 0,
+      "role_hint": "body",
+      "source_block_id": "p1:mineru_p1_i5",
+      "source_boundary_reason": "mineru_source_bound",
+      "source_boundary_receipt": {
+        "bbox": [
+          117.0,
+          179.0,
+          338.0,
+          295.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "contract_version": "mineru_source_bound/v1",
+        "page_no": 1,
+        "parser_text_hash": "sha256:c5ac70a9740fa9e159915832c8861d6f659560cbd038e0f76bcdf62b7589b07a",
+        "quality_issues": [
+          "source_pdf_bbox_text_unavailable"
+        ],
+        "reason": "mineru_source_bound",
+        "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+        "source_fragment_coverage_status": "complete",
+        "source_item_id": "p1:mineru_p1_i5",
+        "source_page_count": 2,
+        "status": "ocr_accepted",
+        "verifier_engine": null
+      },
+      "source_boundary_status": "ocr_accepted",
+      "source_fragment_coverage_status": "complete",
+      "source_fragment_index": 1,
+      "source_heading_label": null,
+      "source_heading_label_kind": null,
+      "source_item_id": "p1:mineru_p1_i5",
+      "source_ref": {
+        "bbox": [
+          117.0,
+          179.0,
+          338.0,
+          295.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "fragment_count": 1,
+        "fragment_index": 1,
+        "native_word_span": null,
+        "page_no": 1,
+        "source_boundary_receipt": {
+          "bbox": [
+            117.0,
+            179.0,
+            338.0,
+            295.0
+          ],
+          "bbox_space": "mineru_normalized_1000",
+          "contract_version": "mineru_source_bound/v1",
+          "page_no": 1,
+          "parser_text_hash": "sha256:c5ac70a9740fa9e159915832c8861d6f659560cbd038e0f76bcdf62b7589b07a",
+          "quality_issues": [
+            "source_pdf_bbox_text_unavailable"
+          ],
+          "reason": "mineru_source_bound",
+          "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+          "source_fragment_coverage_status": "complete",
+          "source_item_id": "p1:mineru_p1_i5",
+          "source_page_count": 2,
+          "status": "ocr_accepted",
+          "verifier_engine": null
+        },
+        "source_fragment_coverage_status": "complete",
+        "source_item_bbox": [
+          117.0,
+          179.0,
+          338.0,
+          295.0
+        ],
+        "source_item_id": "p1:mineru_p1_i5",
+        "source_item_page_no": 1,
+        "source_type": "mineru_document_block"
+      },
+      "text": "通用名称:注射用乳糖酸红霉素\n英文名称:Erythromycin Lactobionate for Injection\n汉语拼音:Zhusheyong Rutangsuan Hongmeisu",
+      "text_hash": "sha256:c5ac70a9740fa9e159915832c8861d6f659560cbd038e0f76bcdf62b7589b07a",
+      "unit_kind": "block"
+    },
+    {
+      "asset_hash": "",
+      "asset_ref": "",
+      "bbox": [
+        119.0,
+        295.0,
+        347.0,
+        339.0
+      ],
+      "bbox_space": "mineru_normalized_1000",
+      "block_hash": "sha256:ec90f04530418475c66227b3d4fec55c74e10b687d417d14402cf52c6384ac42",
+      "block_id": "dblock_9fa724c22a51fc39094f7862",
+      "block_kind": "text_segment",
+      "figure_kind": null,
+      "locator": "page:1;item:5;bbox:119.0,295.0,347.0,339.0",
+      "order_index": 6,
+      "page_no": 1,
+      "page_order_index": 6,
+      "page_order_source": "pdf_reading_regions/v6",
+      "region_ordinal": 0,
+      "role_hint": "body",
+      "source_block_id": "p1:mineru_p1_i6",
+      "source_boundary_reason": "mineru_source_bound",
+      "source_boundary_receipt": {
+        "bbox": [
+          119.0,
+          295.0,
+          347.0,
+          339.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "contract_version": "mineru_source_bound/v1",
+        "page_no": 1,
+        "parser_text_hash": "sha256:fa88aa60739ec5836067cc332cb18f3ae8fb5854c06b74358899ddf09ffb8f1f",
+        "quality_issues": [
+          "source_pdf_bbox_text_unavailable"
+        ],
+        "reason": "mineru_source_bound",
+        "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+        "source_fragment_coverage_status": "complete",
+        "source_item_id": "p1:mineru_p1_i6",
+        "source_page_count": 2,
+        "status": "ocr_accepted",
+        "verifier_engine": null
+      },
+      "source_boundary_status": "ocr_accepted",
+      "source_fragment_coverage_status": "complete",
+      "source_fragment_index": 1,
+      "source_heading_label": null,
+      "source_heading_label_kind": null,
+      "source_item_id": "p1:mineru_p1_i6",
+      "source_ref": {
+        "bbox": [
+          119.0,
+          295.0,
+          347.0,
+          339.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "fragment_count": 1,
+        "fragment_index": 1,
+        "native_word_span": null,
+        "page_no": 1,
+        "source_boundary_receipt": {
+          "bbox": [
+            119.0,
+            295.0,
+            347.0,
+            339.0
+          ],
+          "bbox_space": "mineru_normalized_1000",
+          "contract_version": "mineru_source_bound/v1",
+          "page_no": 1,
+          "parser_text_hash": "sha256:fa88aa60739ec5836067cc332cb18f3ae8fb5854c06b74358899ddf09ffb8f1f",
+          "quality_issues": [
+            "source_pdf_bbox_text_unavailable"
+          ],
+          "reason": "mineru_source_bound",
+          "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+          "source_fragment_coverage_status": "complete",
+          "source_item_id": "p1:mineru_p1_i6",
+          "source_page_count": 2,
+          "status": "ocr_accepted",
+          "verifier_engine": null
+        },
+        "source_fragment_coverage_status": "complete",
+        "source_item_bbox": [
+          119.0,
+          295.0,
+          347.0,
+          339.0
+        ],
+        "source_item_id": "p1:mineru_p1_i6",
+        "source_item_page_no": 1,
+        "source_type": "mineru_document_block"
+      },
+      "text": "【成份】本品主要成份为乳糖酸红霉素。",
+      "text_hash": "sha256:fa88aa60739ec5836067cc332cb18f3ae8fb5854c06b74358899ddf09ffb8f1f",
+      "unit_kind": "block"
+    },
+    {
+      "asset_hash": "",
+      "asset_ref": "",
+      "bbox": [
+        119.0,
+        341.0,
+        193.0,
+        363.0
+      ],
+      "bbox_space": "mineru_normalized_1000",
+      "block_hash": "sha256:4b776886715a30c7b28c67b39649cb69f585077ba339c070d15b8a4c8feef83f",
+      "block_id": "dblock_3d4bcd6c911275da60b65053",
+      "block_kind": "text_segment",
+      "figure_kind": null,
+      "locator": "page:1;item:6;bbox:119.0,341.0,193.0,363.0",
+      "order_index": 7,
+      "page_no": 1,
+      "page_order_index": 7,
+      "page_order_source": "pdf_reading_regions/v6",
+      "region_ordinal": 0,
+      "role_hint": "body",
+      "source_block_id": "p1:mineru_p1_i7",
+      "source_boundary_reason": "mineru_source_bound",
+      "source_boundary_receipt": {
+        "bbox": [
+          119.0,
+          341.0,
+          193.0,
+          363.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "contract_version": "mineru_source_bound/v1",
+        "page_no": 1,
+        "parser_text_hash": "sha256:be79acb760a832216401b233802098f63e27da9558086d13b64f5dc27c4e42ee",
+        "quality_issues": [
+          "source_pdf_bbox_text_unavailable"
+        ],
+        "reason": "mineru_source_bound",
+        "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+        "source_fragment_coverage_status": "complete",
+        "source_item_id": "p1:mineru_p1_i7",
+        "source_page_count": 2,
+        "status": "ocr_accepted",
+        "verifier_engine": null
+      },
+      "source_boundary_status": "ocr_accepted",
+      "source_fragment_coverage_status": "complete",
+      "source_fragment_index": 1,
+      "source_heading_label": null,
+      "source_heading_label_kind": null,
+      "source_item_id": "p1:mineru_p1_i7",
+      "source_ref": {
+        "bbox": [
+          119.0,
+          341.0,
+          193.0,
+          363.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "fragment_count": 1,
+        "fragment_index": 1,
+        "native_word_span": null,
+        "page_no": 1,
+        "source_boundary_receipt": {
+          "bbox": [
+            119.0,
+            341.0,
+            193.0,
+            363.0
+          ],
+          "bbox_space": "mineru_normalized_1000",
+          "contract_version": "mineru_source_bound/v1",
+          "page_no": 1,
+          "parser_text_hash": "sha256:be79acb760a832216401b233802098f63e27da9558086d13b64f5dc27c4e42ee",
+          "quality_issues": [
+            "source_pdf_bbox_text_unavailable"
+          ],
+          "reason": "mineru_source_bound",
+          "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+          "source_fragment_coverage_status": "complete",
+          "source_item_id": "p1:mineru_p1_i7",
+          "source_page_count": 2,
+          "status": "ocr_accepted",
+          "verifier_engine": null
+        },
+        "source_fragment_coverage_status": "complete",
+        "source_item_bbox": [
+          119.0,
+          341.0,
+          193.0,
+          363.0
+        ],
+        "source_item_id": "p1:mineru_p1_i7",
+        "source_item_page_no": 1,
+        "source_type": "mineru_document_block"
+      },
+      "text": "化学结构式:",
+      "text_hash": "sha256:be79acb760a832216401b233802098f63e27da9558086d13b64f5dc27c4e42ee",
+      "unit_kind": "block"
+    },
+    {
+      "asset_hash": "",
+      "asset_ref": "",
+      "bbox": [
+        119.0,
+        366.0,
+        346.0,
+        495.0
+      ],
+      "bbox_space": "mineru_normalized_1000",
+      "block_hash": "sha256:877d204687dcd7b389506a5dcc4155cc363682c3d180ca7532042d5afeaa0bb3",
+      "block_id": "dblock_1d6ef90c31fc1374170a8ef2",
+      "block_kind": "figure",
+      "figure_kind": "image",
+      "locator": "page:1;item:7;bbox:119.0,366.0,346.0,495.0",
+      "order_index": 8,
+      "page_no": 1,
+      "page_order_index": 8,
+      "page_order_source": "pdf_reading_regions/v6",
+      "region_ordinal": 0,
+      "role_hint": "body",
+      "source_block_id": "p1:mineru_p1_i8",
+      "source_boundary_reason": "non_retrievable_parser_unit",
+      "source_boundary_receipt": {
+        "bbox": [
+          119.0,
+          366.0,
+          346.0,
+          495.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "contract_version": "pdf_bbox_text_alignment/v3",
+        "page_no": 1,
+        "parser_text_hash": "sha256:c00b2c4e8bcdbfbfaaac494da985ca421910873c7b82d5cbbb2781cbb378628a",
+        "reason": "non_retrievable_parser_unit",
+        "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+        "status": "not_applicable",
+        "verifier_engine": null
+      },
+      "source_boundary_status": "not_applicable",
+      "source_fragment_coverage_status": "discarded",
+      "source_fragment_index": 1,
+      "source_heading_label": null,
+      "source_heading_label_kind": null,
+      "source_item_id": "p1:mineru_p1_i8",
+      "source_ref": {
+        "bbox": [
+          119.0,
+          366.0,
+          346.0,
+          495.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "fragment_count": 1,
+        "fragment_index": 1,
+        "native_word_span": null,
+        "page_no": 1,
+        "source_boundary_receipt": {
+          "bbox": [
+            119.0,
+            366.0,
+            346.0,
+            495.0
+          ],
+          "bbox_space": "mineru_normalized_1000",
+          "contract_version": "pdf_bbox_text_alignment/v3",
+          "page_no": 1,
+          "parser_text_hash": "sha256:c00b2c4e8bcdbfbfaaac494da985ca421910873c7b82d5cbbb2781cbb378628a",
+          "reason": "non_retrievable_parser_unit",
+          "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+          "status": "not_applicable",
+          "verifier_engine": null
+        },
+        "source_fragment_coverage_status": "discarded",
+        "source_item_bbox": [
+          119.0,
+          366.0,
+          346.0,
+          495.0
+        ],
+        "source_item_id": "p1:mineru_p1_i8",
+        "source_item_page_no": 1,
+        "source_type": "mineru_document_block"
+      },
+      "text": "images/ae6746241470afebcddc3f00e544d3a980d7b5c73048922e1b93a819586e3929.jpg",
+      "text_hash": "sha256:c00b2c4e8bcdbfbfaaac494da985ca421910873c7b82d5cbbb2781cbb378628a",
+      "unit_kind": "block"
+    },
+    {
+      "asset_hash": "",
+      "asset_ref": "",
+      "bbox": [
+        117.0,
+        500.0,
+        285.0,
+        522.0
+      ],
+      "bbox_space": "mineru_normalized_1000",
+      "block_hash": "sha256:8554d79d2f4d57efb761cb494eff59c103f3f95c1fb9b908fd250bdebf77c740",
+      "block_id": "dblock_afd87d4d1ba870a9db9dcdc6",
+      "block_kind": "text_segment",
+      "figure_kind": null,
+      "locator": "page:1;item:8;bbox:117.0,500.0,285.0,522.0",
+      "order_index": 9,
+      "page_no": 1,
+      "page_order_index": 9,
+      "page_order_source": "pdf_reading_regions/v6",
+      "region_ordinal": 0,
+      "role_hint": "body",
+      "source_block_id": "p1:mineru_p1_i9",
+      "source_boundary_reason": "mineru_source_bound",
+      "source_boundary_receipt": {
+        "bbox": [
+          117.0,
+          500.0,
+          285.0,
+          522.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "contract_version": "mineru_source_bound/v1",
+        "page_no": 1,
+        "parser_text_hash": "sha256:f53a5805ecf35aba2465f2a4ef51ab542e4818c291c78412c3c8c5118dc1d1d5",
+        "quality_issues": [
+          "source_pdf_bbox_text_unavailable"
+        ],
+        "reason": "mineru_source_bound",
+        "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+        "source_fragment_coverage_status": "complete",
+        "source_item_id": "p1:mineru_p1_i9",
+        "source_page_count": 2,
+        "status": "ocr_accepted",
+        "verifier_engine": null
+      },
+      "source_boundary_status": "ocr_accepted",
+      "source_fragment_coverage_status": "complete",
+      "source_fragment_index": 1,
+      "source_heading_label": null,
+      "source_heading_label_kind": null,
+      "source_item_id": "p1:mineru_p1_i9",
+      "source_ref": {
+        "bbox": [
+          117.0,
+          500.0,
+          285.0,
+          522.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "fragment_count": 1,
+        "fragment_index": 1,
+        "native_word_span": null,
+        "page_no": 1,
+        "source_boundary_receipt": {
+          "bbox": [
+            117.0,
+            500.0,
+            285.0,
+            522.0
+          ],
+          "bbox_space": "mineru_normalized_1000",
+          "contract_version": "mineru_source_bound/v1",
+          "page_no": 1,
+          "parser_text_hash": "sha256:f53a5805ecf35aba2465f2a4ef51ab542e4818c291c78412c3c8c5118dc1d1d5",
+          "quality_issues": [
+            "source_pdf_bbox_text_unavailable"
+          ],
+          "reason": "mineru_source_bound",
+          "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+          "source_fragment_coverage_status": "complete",
+          "source_item_id": "p1:mineru_p1_i9",
+          "source_page_count": 2,
+          "status": "ocr_accepted",
+          "verifier_engine": null
+        },
+        "source_fragment_coverage_status": "complete",
+        "source_item_bbox": [
+          117.0,
+          500.0,
+          285.0,
+          522.0
+        ],
+        "source_item_id": "p1:mineru_p1_i9",
+        "source_item_page_no": 1,
+        "source_type": "mineru_document_block"
+      },
+      "text": "分子式:{\\mathrm{C}}_{37}{\\mathrm{H}}_{67}{\\mathrm{{NO}}}_{13} \\cdot  {\\mathrm{C}}_{12}{\\mathrm{H}}_{22}{\\mathrm{O}}_{12}",
+      "text_hash": "sha256:f53a5805ecf35aba2465f2a4ef51ab542e4818c291c78412c3c8c5118dc1d1d5",
+      "unit_kind": "block"
+    },
+    {
+      "asset_hash": "",
+      "asset_ref": "",
+      "bbox": [
+        117.0,
+        524.0,
+        214.0,
+        546.0
+      ],
+      "bbox_space": "mineru_normalized_1000",
+      "block_hash": "sha256:3a8d8e84e4eae2e940fb26d4abe34d2538691146e27efcdd18d7cf81e33ea54f",
+      "block_id": "dblock_3063da7a422630440701d5e2",
+      "block_kind": "text_segment",
+      "figure_kind": null,
+      "locator": "page:1;item:9;bbox:117.0,524.0,214.0,546.0",
+      "order_index": 10,
+      "page_no": 1,
+      "page_order_index": 10,
+      "page_order_source": "pdf_reading_regions/v6",
+      "region_ordinal": 0,
+      "role_hint": "body",
+      "source_block_id": "p1:mineru_p1_i10",
+      "source_boundary_reason": "mineru_source_bound",
+      "source_boundary_receipt": {
+        "bbox": [
+          117.0,
+          524.0,
+          214.0,
+          546.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "contract_version": "mineru_source_bound/v1",
+        "page_no": 1,
+        "parser_text_hash": "sha256:cb59ed762ea3582c8c90b253c1d74a9d1b7bb4489d1d2e9c352a372c8eb8811f",
+        "quality_issues": [
+          "source_pdf_bbox_text_unavailable"
+        ],
+        "reason": "mineru_source_bound",
+        "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+        "source_fragment_coverage_status": "complete",
+        "source_item_id": "p1:mineru_p1_i10",
+        "source_page_count": 2,
+        "status": "ocr_accepted",
+        "verifier_engine": null
+      },
+      "source_boundary_status": "ocr_accepted",
+      "source_fragment_coverage_status": "complete",
+      "source_fragment_index": 1,
+      "source_heading_label": null,
+      "source_heading_label_kind": null,
+      "source_item_id": "p1:mineru_p1_i10",
+      "source_ref": {
+        "bbox": [
+          117.0,
+          524.0,
+          214.0,
+          546.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "fragment_count": 1,
+        "fragment_index": 1,
+        "native_word_span": null,
+        "page_no": 1,
+        "source_boundary_receipt": {
+          "bbox": [
+            117.0,
+            524.0,
+            214.0,
+            546.0
+          ],
+          "bbox_space": "mineru_normalized_1000",
+          "contract_version": "mineru_source_bound/v1",
+          "page_no": 1,
+          "parser_text_hash": "sha256:cb59ed762ea3582c8c90b253c1d74a9d1b7bb4489d1d2e9c352a372c8eb8811f",
+          "quality_issues": [
+            "source_pdf_bbox_text_unavailable"
+          ],
+          "reason": "mineru_source_bound",
+          "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+          "source_fragment_coverage_status": "complete",
+          "source_item_id": "p1:mineru_p1_i10",
+          "source_page_count": 2,
+          "status": "ocr_accepted",
+          "verifier_engine": null
+        },
+        "source_fragment_coverage_status": "complete",
+        "source_item_bbox": [
+          117.0,
+          524.0,
+          214.0,
+          546.0
+        ],
+        "source_item_id": "p1:mineru_p1_i10",
+        "source_item_page_no": 1,
+        "source_type": "mineru_document_block"
+      },
+      "text": "分子量:1092.24",
+      "text_hash": "sha256:cb59ed762ea3582c8c90b253c1d74a9d1b7bb4489d1d2e9c352a372c8eb8811f",
+      "unit_kind": "block"
+    },
+    {
+      "asset_hash": "",
+      "asset_ref": "",
+      "bbox": [
+        117.0,
+        547.0,
+        347.0,
+        591.0
+      ],
+      "bbox_space": "mineru_normalized_1000",
+      "block_hash": "sha256:4aea92ab0b7bce3e35c091f92dae38cd4f331d1cc82cf37afedd9ce95e2e34a8",
+      "block_id": "dblock_d9c273b722d6793761a9986e",
+      "block_kind": "text_segment",
+      "figure_kind": null,
+      "locator": "page:1;item:10;bbox:117.0,547.0,347.0,591.0",
+      "order_index": 11,
+      "page_no": 1,
+      "page_order_index": 11,
+      "page_order_source": "pdf_reading_regions/v6",
+      "region_ordinal": 0,
+      "role_hint": "body",
+      "source_block_id": "p1:mineru_p1_i11",
+      "source_boundary_reason": "mineru_source_bound",
+      "source_boundary_receipt": {
+        "bbox": [
+          117.0,
+          547.0,
+          347.0,
+          591.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "contract_version": "mineru_source_bound/v1",
+        "page_no": 1,
+        "parser_text_hash": "sha256:f491f43e0218355aac66d506707c8f18d1c4eafa9a6e6c75d2a67472ea31db2d",
+        "quality_issues": [
+          "source_pdf_bbox_text_unavailable"
+        ],
+        "reason": "mineru_source_bound",
+        "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+        "source_fragment_coverage_status": "complete",
+        "source_item_id": "p1:mineru_p1_i11",
+        "source_page_count": 2,
+        "status": "ocr_accepted",
+        "verifier_engine": null
+      },
+      "source_boundary_status": "ocr_accepted",
+      "source_fragment_coverage_status": "complete",
+      "source_fragment_index": 1,
+      "source_heading_label": null,
+      "source_heading_label_kind": null,
+      "source_item_id": "p1:mineru_p1_i11",
+      "source_ref": {
+        "bbox": [
+          117.0,
+          547.0,
+          347.0,
+          591.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "fragment_count": 1,
+        "fragment_index": 1,
+        "native_word_span": null,
+        "page_no": 1,
+        "source_boundary_receipt": {
+          "bbox": [
+            117.0,
+            547.0,
+            347.0,
+            591.0
+          ],
+          "bbox_space": "mineru_normalized_1000",
+          "contract_version": "mineru_source_bound/v1",
+          "page_no": 1,
+          "parser_text_hash": "sha256:f491f43e0218355aac66d506707c8f18d1c4eafa9a6e6c75d2a67472ea31db2d",
+          "quality_issues": [
+            "source_pdf_bbox_text_unavailable"
+          ],
+          "reason": "mineru_source_bound",
+          "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+          "source_fragment_coverage_status": "complete",
+          "source_item_id": "p1:mineru_p1_i11",
+          "source_page_count": 2,
+          "status": "ocr_accepted",
+          "verifier_engine": null
+        },
+        "source_fragment_coverage_status": "complete",
+        "source_item_bbox": [
+          117.0,
+          547.0,
+          347.0,
+          591.0
+        ],
+        "source_item_id": "p1:mineru_p1_i11",
+        "source_item_page_no": 1,
+        "source_type": "mineru_document_block"
+      },
+      "text": "【性 状】本品为白色或类白色结晶或粉末或疏松块状物。",
+      "text_hash": "sha256:f491f43e0218355aac66d506707c8f18d1c4eafa9a6e6c75d2a67472ea31db2d",
+      "unit_kind": "block"
+    },
+    {
+      "asset_hash": "",
+      "asset_ref": "",
+      "bbox": [
+        118.0,
+        591.0,
+        185.0,
+        615.0
+      ],
+      "bbox_space": "mineru_normalized_1000",
+      "block_hash": "sha256:4d5360ed862105fca65d518191eab5cb86b9ca04a3a10fd4578557237f298522",
+      "block_id": "dblock_cf54951696c29d0e9b870be1",
+      "block_kind": "section_heading",
+      "figure_kind": null,
+      "locator": "page:1;item:11;bbox:118.0,591.0,185.0,615.0",
+      "order_index": 12,
+      "page_no": 1,
+      "page_order_index": 12,
+      "page_order_source": "pdf_reading_regions/v6",
+      "region_ordinal": 0,
+      "role_hint": "heading",
+      "source_block_id": "p1:mineru_p1_i12",
+      "source_boundary_reason": "mineru_source_bound",
+      "source_boundary_receipt": {
+        "bbox": [
+          118.0,
+          591.0,
+          185.0,
+          615.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "contract_version": "mineru_source_bound/v1",
+        "page_no": 1,
+        "parser_text_hash": "sha256:96b68e3ab4ae0063e31824b0f801b1cf9e1cffa66d17e5389a301c2c4c69c0ee",
+        "quality_issues": [
+          "source_pdf_bbox_text_unavailable"
+        ],
+        "reason": "mineru_source_bound",
+        "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+        "source_fragment_coverage_status": "complete",
+        "source_item_id": "p1:mineru_p1_i12",
+        "source_page_count": 2,
+        "status": "ocr_accepted",
+        "verifier_engine": null
+      },
+      "source_boundary_status": "ocr_accepted",
+      "source_fragment_coverage_status": "complete",
+      "source_fragment_index": 1,
+      "source_heading_label": null,
+      "source_heading_label_kind": null,
+      "source_item_id": "p1:mineru_p1_i12",
+      "source_ref": {
+        "bbox": [
+          118.0,
+          591.0,
+          185.0,
+          615.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "fragment_count": 1,
+        "fragment_index": 1,
+        "native_word_span": null,
+        "page_no": 1,
+        "source_boundary_receipt": {
+          "bbox": [
+            118.0,
+            591.0,
+            185.0,
+            615.0
+          ],
+          "bbox_space": "mineru_normalized_1000",
+          "contract_version": "mineru_source_bound/v1",
+          "page_no": 1,
+          "parser_text_hash": "sha256:96b68e3ab4ae0063e31824b0f801b1cf9e1cffa66d17e5389a301c2c4c69c0ee",
+          "quality_issues": [
+            "source_pdf_bbox_text_unavailable"
+          ],
+          "reason": "mineru_source_bound",
+          "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+          "source_fragment_coverage_status": "complete",
+          "source_item_id": "p1:mineru_p1_i12",
+          "source_page_count": 2,
+          "status": "ocr_accepted",
+          "verifier_engine": null
+        },
+        "source_fragment_coverage_status": "complete",
+        "source_item_bbox": [
+          118.0,
+          591.0,
+          185.0,
+          615.0
+        ],
+        "source_item_id": "p1:mineru_p1_i12",
+        "source_item_page_no": 1,
+        "source_type": "mineru_document_block"
+      },
+      "text": "【适应症】",
+      "text_hash": "sha256:96b68e3ab4ae0063e31824b0f801b1cf9e1cffa66d17e5389a301c2c4c69c0ee",
+      "unit_kind": "block"
+    },
+    {
+      "asset_hash": "",
+      "asset_ref": "",
+      "bbox": [
+        116.0,
+        616.0,
+        359.0,
+        872.0
+      ],
+      "bbox_space": "mineru_normalized_1000",
+      "block_hash": "sha256:4d94a7d6193098d1c3c3797548fb0a5f64fb014a65406a4d3be9e07b6dab30a3",
+      "block_id": "dblock_778f124f1d6278118992c187",
+      "block_kind": "text_segment",
+      "figure_kind": null,
+      "locator": "page:1;item:12;bbox:116.0,616.0,359.0,872.0",
+      "order_index": 13,
+      "page_no": 1,
+      "page_order_index": 13,
+      "page_order_source": "pdf_reading_regions/v6",
+      "region_ordinal": 0,
+      "role_hint": "body",
+      "source_block_id": "p1:mineru_p1_i13",
+      "source_boundary_reason": "mineru_source_bound",
+      "source_boundary_receipt": {
+        "bbox": [
+          116.0,
+          616.0,
+          359.0,
+          872.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "contract_version": "mineru_source_bound/v1",
+        "page_no": 1,
+        "parser_text_hash": "sha256:f760bb9ba28ea5f7595fbe0d80821a28c2ef07bcaffbb30e1b0e1dbf5284f5cd",
+        "quality_issues": [
+          "source_pdf_bbox_text_unavailable"
+        ],
+        "reason": "mineru_source_bound",
+        "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+        "source_fragment_coverage_status": "complete",
+        "source_item_id": "p1:mineru_p1_i13",
+        "source_page_count": 2,
+        "status": "ocr_accepted",
+        "verifier_engine": null
+      },
+      "source_boundary_status": "ocr_accepted",
+      "source_fragment_coverage_status": "complete",
+      "source_fragment_index": 1,
+      "source_heading_label": null,
+      "source_heading_label_kind": null,
+      "source_item_id": "p1:mineru_p1_i13",
+      "source_ref": {
+        "bbox": [
+          116.0,
+          616.0,
+          359.0,
+          872.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "fragment_count": 1,
+        "fragment_index": 1,
+        "native_word_span": null,
+        "page_no": 1,
+        "source_boundary_receipt": {
+          "bbox": [
+            116.0,
+            616.0,
+            359.0,
+            872.0
+          ],
+          "bbox_space": "mineru_normalized_1000",
+          "contract_version": "mineru_source_bound/v1",
+          "page_no": 1,
+          "parser_text_hash": "sha256:f760bb9ba28ea5f7595fbe0d80821a28c2ef07bcaffbb30e1b0e1dbf5284f5cd",
+          "quality_issues": [
+            "source_pdf_bbox_text_unavailable"
+          ],
+          "reason": "mineru_source_bound",
+          "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+          "source_fragment_coverage_status": "complete",
+          "source_item_id": "p1:mineru_p1_i13",
+          "source_page_count": 2,
+          "status": "ocr_accepted",
+          "verifier_engine": null
+        },
+        "source_fragment_coverage_status": "complete",
+        "source_item_bbox": [
+          116.0,
+          616.0,
+          359.0,
+          872.0
+        ],
+        "source_item_id": "p1:mineru_p1_i13",
+        "source_item_page_no": 1,
+        "source_type": "mineru_document_block"
+      },
+      "text": "1. 本品作为青霉素过敏患者治疗下列感染的替代用药：溶血性链球菌、肺炎链球菌等所致的急性扁桃体炎、急性咽炎、鼻窦炎；溶血性链球菌所致的猩红热、蜂窝织炎；白喉及白喉带菌者；气性坏疽、炭疽、破伤风；放线菌病；梅毒；李斯特菌病等。2. 军团菌病。3. 肺炎支原体肺炎。4. 肺炎衣原体肺炎。5. 其他衣原体属、支原体属所致泌尿生殖系感染。6. 沙眼衣原体结膜炎。7. 淋球菌感染。8. 厌氧菌所致口腔感染。9. 空肠弯曲菌肠炎。10. 百日咳。",
+      "text_hash": "sha256:f760bb9ba28ea5f7595fbe0d80821a28c2ef07bcaffbb30e1b0e1dbf5284f5cd",
+      "unit_kind": "block"
+    },
+    {
+      "asset_hash": "",
+      "asset_ref": "",
+      "bbox": [
+        118.0,
+        872.0,
+        347.0,
+        897.0
+      ],
+      "bbox_space": "mineru_normalized_1000",
+      "block_hash": "sha256:d6a950617d9cbaafe7a170bf2abe1e4d226f4b4d6e3c24d6eb66e709e30bdbda",
+      "block_id": "dblock_bee28c545da585ccb172c43d",
+      "block_kind": "text_segment",
+      "figure_kind": null,
+      "locator": "page:1;item:13;bbox:118.0,872.0,347.0,897.0",
+      "order_index": 14,
+      "page_no": 1,
+      "page_order_index": 14,
+      "page_order_source": "pdf_reading_regions/v6",
+      "region_ordinal": 0,
+      "role_hint": "body",
+      "source_block_id": "p1:mineru_p1_i14",
+      "source_boundary_reason": "mineru_source_bound",
+      "source_boundary_receipt": {
+        "bbox": [
+          118.0,
+          872.0,
+          347.0,
+          897.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "contract_version": "mineru_source_bound/v1",
+        "page_no": 1,
+        "parser_text_hash": "sha256:0266bb88b05345dee83f6d2ffa4a0a3af1c3f0fb306befe034c89d32ab47342e",
+        "quality_issues": [
+          "source_pdf_bbox_text_unavailable"
+        ],
+        "reason": "mineru_source_bound",
+        "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+        "source_fragment_coverage_status": "complete",
+        "source_item_id": "p1:mineru_p1_i14",
+        "source_page_count": 2,
+        "status": "ocr_accepted",
+        "verifier_engine": null
+      },
+      "source_boundary_status": "ocr_accepted",
+      "source_fragment_coverage_status": "complete",
+      "source_fragment_index": 1,
+      "source_heading_label": null,
+      "source_heading_label_kind": null,
+      "source_item_id": "p1:mineru_p1_i14",
+      "source_ref": {
+        "bbox": [
+          118.0,
+          872.0,
+          347.0,
+          897.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "fragment_count": 1,
+        "fragment_index": 1,
+        "native_word_span": null,
+        "page_no": 1,
+        "source_boundary_receipt": {
+          "bbox": [
+            118.0,
+            872.0,
+            347.0,
+            897.0
+          ],
+          "bbox_space": "mineru_normalized_1000",
+          "contract_version": "mineru_source_bound/v1",
+          "page_no": 1,
+          "parser_text_hash": "sha256:0266bb88b05345dee83f6d2ffa4a0a3af1c3f0fb306befe034c89d32ab47342e",
+          "quality_issues": [
+            "source_pdf_bbox_text_unavailable"
+          ],
+          "reason": "mineru_source_bound",
+          "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+          "source_fragment_coverage_status": "complete",
+          "source_item_id": "p1:mineru_p1_i14",
+          "source_page_count": 2,
+          "status": "ocr_accepted",
+          "verifier_engine": null
+        },
+        "source_fragment_coverage_status": "complete",
+        "source_item_bbox": [
+          118.0,
+          872.0,
+          347.0,
+          897.0
+        ],
+        "source_item_id": "p1:mineru_p1_i14",
+        "source_item_page_no": 1,
+        "source_type": "mineru_document_block"
+      },
+      "text": "【规格】按红霉素计0.3g(30万单位)",
+      "text_hash": "sha256:0266bb88b05345dee83f6d2ffa4a0a3af1c3f0fb306befe034c89d32ab47342e",
+      "unit_kind": "block"
+    },
+    {
+      "asset_hash": "",
+      "asset_ref": "",
+      "bbox": [
+        377.0,
+        82.0,
+        548.0,
+        105.0
+      ],
+      "bbox_space": "mineru_normalized_1000",
+      "block_hash": "sha256:892bba832aba7e11461ea6161b39a707022f0da02eeec08f5ab003857be94c4e",
+      "block_id": "dblock_9234f55ef100bf58599f9497",
+      "block_kind": "text_segment",
+      "figure_kind": null,
+      "locator": "page:1;item:14;bbox:377.0,82.0,548.0,105.0",
+      "order_index": 15,
+      "page_no": 1,
+      "page_order_index": 15,
+      "page_order_source": "pdf_reading_regions/v6",
+      "region_ordinal": 1,
+      "role_hint": "body",
+      "source_block_id": "p1:mineru_p1_i15",
+      "source_boundary_reason": "mineru_source_bound",
+      "source_boundary_receipt": {
+        "bbox": [
+          377.0,
+          82.0,
+          548.0,
+          105.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "contract_version": "mineru_source_bound/v1",
+        "page_no": 1,
+        "parser_text_hash": "sha256:a25af3d9a78e30645d7a3f6976ed2f40ea02df80a864099c1c5f08e6f11a13d1",
+        "quality_issues": [
+          "source_pdf_bbox_text_unavailable"
+        ],
+        "reason": "mineru_source_bound",
+        "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+        "source_fragment_coverage_status": "complete",
+        "source_item_id": "p1:mineru_p1_i15",
+        "source_page_count": 2,
+        "status": "ocr_accepted",
+        "verifier_engine": null
+      },
+      "source_boundary_status": "ocr_accepted",
+      "source_fragment_coverage_status": "complete",
+      "source_fragment_index": 1,
+      "source_heading_label": null,
+      "source_heading_label_kind": null,
+      "source_item_id": "p1:mineru_p1_i15",
+      "source_ref": {
+        "bbox": [
+          377.0,
+          82.0,
+          548.0,
+          105.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "fragment_count": 1,
+        "fragment_index": 1,
+        "native_word_span": null,
+        "page_no": 1,
+        "source_boundary_receipt": {
+          "bbox": [
+            377.0,
+            82.0,
+            548.0,
+            105.0
+          ],
+          "bbox_space": "mineru_normalized_1000",
+          "contract_version": "mineru_source_bound/v1",
+          "page_no": 1,
+          "parser_text_hash": "sha256:a25af3d9a78e30645d7a3f6976ed2f40ea02df80a864099c1c5f08e6f11a13d1",
+          "quality_issues": [
+            "source_pdf_bbox_text_unavailable"
+          ],
+          "reason": "mineru_source_bound",
+          "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+          "source_fragment_coverage_status": "complete",
+          "source_item_id": "p1:mineru_p1_i15",
+          "source_page_count": 2,
+          "status": "ocr_accepted",
+          "verifier_engine": null
+        },
+        "source_fragment_coverage_status": "complete",
+        "source_item_bbox": [
+          377.0,
+          82.0,
+          548.0,
+          105.0
+        ],
+        "source_item_id": "p1:mineru_p1_i15",
+        "source_item_page_no": 1,
+        "source_type": "mineru_document_block"
+      },
+      "text": "按红霉素计0.25g(25万单位)",
+      "text_hash": "sha256:a25af3d9a78e30645d7a3f6976ed2f40ea02df80a864099c1c5f08e6f11a13d1",
+      "unit_kind": "block"
+    },
+    {
+      "asset_hash": "",
+      "asset_ref": "",
+      "bbox": [
+        376.0,
+        105.0,
+        444.0,
+        127.0
+      ],
+      "bbox_space": "mineru_normalized_1000",
+      "block_hash": "sha256:136acb58d07e157c68bbf14af38583822e3d61a0620d47e93b3c68a7d5043fde",
+      "block_id": "dblock_30d7b504eb453dd99cc9c782",
+      "block_kind": "section_heading",
+      "figure_kind": null,
+      "locator": "page:1;item:15;bbox:376.0,105.0,444.0,127.0",
+      "order_index": 16,
+      "page_no": 1,
+      "page_order_index": 16,
+      "page_order_source": "pdf_reading_regions/v6",
+      "region_ordinal": 1,
+      "role_hint": "heading",
+      "source_block_id": "p1:mineru_p1_i16",
+      "source_boundary_reason": "mineru_source_bound",
+      "source_boundary_receipt": {
+        "bbox": [
+          376.0,
+          105.0,
+          444.0,
+          127.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "contract_version": "mineru_source_bound/v1",
+        "page_no": 1,
+        "parser_text_hash": "sha256:0fe2e33c048c8aa9dbbce8eb8a7d2a0964ff0e5e34f934d9ac3a7704cdb4c78d",
+        "quality_issues": [
+          "source_pdf_bbox_text_unavailable"
+        ],
+        "reason": "mineru_source_bound",
+        "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+        "source_fragment_coverage_status": "complete",
+        "source_item_id": "p1:mineru_p1_i16",
+        "source_page_count": 2,
+        "status": "ocr_accepted",
+        "verifier_engine": null
+      },
+      "source_boundary_status": "ocr_accepted",
+      "source_fragment_coverage_status": "complete",
+      "source_fragment_index": 1,
+      "source_heading_label": null,
+      "source_heading_label_kind": null,
+      "source_item_id": "p1:mineru_p1_i16",
+      "source_ref": {
+        "bbox": [
+          376.0,
+          105.0,
+          444.0,
+          127.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "fragment_count": 1,
+        "fragment_index": 1,
+        "native_word_span": null,
+        "page_no": 1,
+        "source_boundary_receipt": {
+          "bbox": [
+            376.0,
+            105.0,
+            444.0,
+            127.0
+          ],
+          "bbox_space": "mineru_normalized_1000",
+          "contract_version": "mineru_source_bound/v1",
+          "page_no": 1,
+          "parser_text_hash": "sha256:0fe2e33c048c8aa9dbbce8eb8a7d2a0964ff0e5e34f934d9ac3a7704cdb4c78d",
+          "quality_issues": [
+            "source_pdf_bbox_text_unavailable"
+          ],
+          "reason": "mineru_source_bound",
+          "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+          "source_fragment_coverage_status": "complete",
+          "source_item_id": "p1:mineru_p1_i16",
+          "source_page_count": 2,
+          "status": "ocr_accepted",
+          "verifier_engine": null
+        },
+        "source_fragment_coverage_status": "complete",
+        "source_item_bbox": [
+          376.0,
+          105.0,
+          444.0,
+          127.0
+        ],
+        "source_item_id": "p1:mineru_p1_i16",
+        "source_item_page_no": 1,
+        "source_type": "mineru_document_block"
+      },
+      "text": "【用法用量】",
+      "text_hash": "sha256:0fe2e33c048c8aa9dbbce8eb8a7d2a0964ff0e5e34f934d9ac3a7704cdb4c78d",
+      "unit_kind": "block"
+    },
+    {
+      "asset_hash": "",
+      "asset_ref": "",
+      "bbox": [
+        372.0,
+        129.0,
+        617.0,
+        452.0
+      ],
+      "bbox_space": "mineru_normalized_1000",
+      "block_hash": "sha256:0d371c7b4aa5d3714e0b976a9fc5e199763a8db7966c8a83fbae468842914925",
+      "block_id": "dblock_87520273ac4ddd65fe1fff8d",
+      "block_kind": "text_segment",
+      "figure_kind": null,
+      "locator": "page:1;item:16;bbox:372.0,129.0,617.0,452.0",
+      "order_index": 17,
+      "page_no": 1,
+      "page_order_index": 17,
+      "page_order_source": "pdf_reading_regions/v6",
+      "region_ordinal": 1,
+      "role_hint": "body",
+      "source_block_id": "p1:mineru_p1_i17",
+      "source_boundary_reason": "mineru_source_bound",
+      "source_boundary_receipt": {
+        "bbox": [
+          372.0,
+          129.0,
+          617.0,
+          452.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "contract_version": "mineru_source_bound/v1",
+        "page_no": 1,
+        "parser_text_hash": "sha256:c02452d2b49fd72dd8e51ee127f245246a76ec1619a424ce5959d48301f82bda",
+        "quality_issues": [
+          "source_pdf_bbox_text_unavailable"
+        ],
+        "reason": "mineru_source_bound",
+        "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+        "source_fragment_coverage_status": "complete",
+        "source_item_id": "p1:mineru_p1_i17",
+        "source_page_count": 2,
+        "status": "ocr_accepted",
+        "verifier_engine": null
+      },
+      "source_boundary_status": "ocr_accepted",
+      "source_fragment_coverage_status": "complete",
+      "source_fragment_index": 1,
+      "source_heading_label": null,
+      "source_heading_label_kind": null,
+      "source_item_id": "p1:mineru_p1_i17",
+      "source_ref": {
+        "bbox": [
+          372.0,
+          129.0,
+          617.0,
+          452.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "fragment_count": 1,
+        "fragment_index": 1,
+        "native_word_span": null,
+        "page_no": 1,
+        "source_boundary_receipt": {
+          "bbox": [
+            372.0,
+            129.0,
+            617.0,
+            452.0
+          ],
+          "bbox_space": "mineru_normalized_1000",
+          "contract_version": "mineru_source_bound/v1",
+          "page_no": 1,
+          "parser_text_hash": "sha256:c02452d2b49fd72dd8e51ee127f245246a76ec1619a424ce5959d48301f82bda",
+          "quality_issues": [
+            "source_pdf_bbox_text_unavailable"
+          ],
+          "reason": "mineru_source_bound",
+          "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+          "source_fragment_coverage_status": "complete",
+          "source_item_id": "p1:mineru_p1_i17",
+          "source_page_count": 2,
+          "status": "ocr_accepted",
+          "verifier_engine": null
+        },
+        "source_fragment_coverage_status": "complete",
+        "source_item_bbox": [
+          372.0,
+          129.0,
+          617.0,
+          452.0
+        ],
+        "source_item_id": "p1:mineru_p1_i17",
+        "source_item_page_no": 1,
+        "source_type": "mineru_document_block"
+      },
+      "text": "静脉滴注:成人一次0.5~1.0g,每日2~3次。治疗军团菌病剂量可增加至一日3~4g,分4次。成人一日不超过4g。小儿每日按体重20~30mg/kg,分2~3次。乳糖酸红霉素滴注液的配制,先加灭菌注射用水10ml至0.5g乳糖酸红霉素粉针瓶中或加20ml至1g乳糖酸红霉素粉针瓶中,用力振摇至溶解。然后加入生理盐水或其他电解质溶液中稀释,缓慢静脉滴注,输注的速度应足够慢,以减少静脉刺激性和注射部位疼痛,注意本品输注浓度为1~5mg/ml。溶解后也可加入含葡萄糖的溶液稀释,但因葡萄糖溶液偏酸性,必须每100ml溶液中加入4%碳酸氢钠1ml。",
+      "text_hash": "sha256:c02452d2b49fd72dd8e51ee127f245246a76ec1619a424ce5959d48301f82bda",
+      "unit_kind": "block"
+    },
+    {
+      "asset_hash": "",
+      "asset_ref": "",
+      "bbox": [
+        375.0,
+        452.0,
+        442.0,
+        473.0
+      ],
+      "bbox_space": "mineru_normalized_1000",
+      "block_hash": "sha256:b68843b395cd7d4e8b183949f582295dbfe3bb983e0bcd2c8a5068f9aa999539",
+      "block_id": "dblock_137dff9b24e22d2f9ce8e2cd",
+      "block_kind": "section_heading",
+      "figure_kind": null,
+      "locator": "page:1;item:17;bbox:375.0,452.0,442.0,473.0",
+      "order_index": 18,
+      "page_no": 1,
+      "page_order_index": 21,
+      "page_order_source": "pdf_reading_regions/v6",
+      "region_ordinal": 1,
+      "role_hint": "heading",
+      "source_block_id": "p1:mineru_p1_i18",
+      "source_boundary_reason": "mineru_source_bound",
+      "source_boundary_receipt": {
+        "bbox": [
+          375.0,
+          452.0,
+          442.0,
+          473.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "contract_version": "mineru_source_bound/v1",
+        "page_no": 1,
+        "parser_text_hash": "sha256:45622cdc89ef5dd56b4194351f6039fa4abe4c2d68511e6a6ecffa3f97e40950",
+        "quality_issues": [
+          "source_pdf_bbox_text_unavailable"
+        ],
+        "reason": "mineru_source_bound",
+        "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+        "source_fragment_coverage_status": "complete",
+        "source_item_id": "p1:mineru_p1_i18",
+        "source_page_count": 2,
+        "status": "ocr_accepted",
+        "verifier_engine": null
+      },
+      "source_boundary_status": "ocr_accepted",
+      "source_fragment_coverage_status": "complete",
+      "source_fragment_index": 1,
+      "source_heading_label": null,
+      "source_heading_label_kind": null,
+      "source_item_id": "p1:mineru_p1_i18",
+      "source_ref": {
+        "bbox": [
+          375.0,
+          452.0,
+          442.0,
+          473.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "fragment_count": 1,
+        "fragment_index": 1,
+        "native_word_span": null,
+        "page_no": 1,
+        "source_boundary_receipt": {
+          "bbox": [
+            375.0,
+            452.0,
+            442.0,
+            473.0
+          ],
+          "bbox_space": "mineru_normalized_1000",
+          "contract_version": "mineru_source_bound/v1",
+          "page_no": 1,
+          "parser_text_hash": "sha256:45622cdc89ef5dd56b4194351f6039fa4abe4c2d68511e6a6ecffa3f97e40950",
+          "quality_issues": [
+            "source_pdf_bbox_text_unavailable"
+          ],
+          "reason": "mineru_source_bound",
+          "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+          "source_fragment_coverage_status": "complete",
+          "source_item_id": "p1:mineru_p1_i18",
+          "source_page_count": 2,
+          "status": "ocr_accepted",
+          "verifier_engine": null
+        },
+        "source_fragment_coverage_status": "complete",
+        "source_item_bbox": [
+          375.0,
+          452.0,
+          442.0,
+          473.0
+        ],
+        "source_item_id": "p1:mineru_p1_i18",
+        "source_item_page_no": 1,
+        "source_type": "mineru_document_block"
+      },
+      "text": "【不良反应】",
+      "text_hash": "sha256:45622cdc89ef5dd56b4194351f6039fa4abe4c2d68511e6a6ecffa3f97e40950",
+      "unit_kind": "block"
+    },
+    {
+      "asset_hash": "",
+      "asset_ref": "",
+      "bbox": [
+        372.0,
+        475.0,
+        616.0,
+        729.0
+      ],
+      "bbox_space": "mineru_normalized_1000",
+      "block_hash": "sha256:5c641c834e52917ba4617375884a4ee683e7f613c4d495134d42299da5452a6f",
+      "block_id": "dblock_722e29c30c898a795b542003",
+      "block_kind": "text_segment",
+      "figure_kind": null,
+      "locator": "page:1;item:18;bbox:372.0,475.0,616.0,729.0",
+      "order_index": 19,
+      "page_no": 1,
+      "page_order_index": 23,
+      "page_order_source": "pdf_reading_regions/v6",
+      "region_ordinal": 1,
+      "role_hint": "body",
+      "source_block_id": "p1:mineru_p1_i19",
+      "source_boundary_reason": "mineru_source_bound",
+      "source_boundary_receipt": {
+        "bbox": [
+          372.0,
+          475.0,
+          616.0,
+          729.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "contract_version": "mineru_source_bound/v1",
+        "page_no": 1,
+        "parser_text_hash": "sha256:5307aef666c726835ed72f9a0c632ca639ce85c98dd2ad7a2701cf53ab13bd3c",
+        "quality_issues": [
+          "source_pdf_bbox_text_unavailable"
+        ],
+        "reason": "mineru_source_bound",
+        "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+        "source_fragment_coverage_status": "complete",
+        "source_item_id": "p1:mineru_p1_i19",
+        "source_page_count": 2,
+        "status": "ocr_accepted",
+        "verifier_engine": null
+      },
+      "source_boundary_status": "ocr_accepted",
+      "source_fragment_coverage_status": "complete",
+      "source_fragment_index": 1,
+      "source_heading_label": null,
+      "source_heading_label_kind": null,
+      "source_item_id": "p1:mineru_p1_i19",
+      "source_ref": {
+        "bbox": [
+          372.0,
+          475.0,
+          616.0,
+          729.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "fragment_count": 1,
+        "fragment_index": 1,
+        "native_word_span": null,
+        "page_no": 1,
+        "source_boundary_receipt": {
+          "bbox": [
+            372.0,
+            475.0,
+            616.0,
+            729.0
+          ],
+          "bbox_space": "mineru_normalized_1000",
+          "contract_version": "mineru_source_bound/v1",
+          "page_no": 1,
+          "parser_text_hash": "sha256:5307aef666c726835ed72f9a0c632ca639ce85c98dd2ad7a2701cf53ab13bd3c",
+          "quality_issues": [
+            "source_pdf_bbox_text_unavailable"
+          ],
+          "reason": "mineru_source_bound",
+          "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+          "source_fragment_coverage_status": "complete",
+          "source_item_id": "p1:mineru_p1_i19",
+          "source_page_count": 2,
+          "status": "ocr_accepted",
+          "verifier_engine": null
+        },
+        "source_fragment_coverage_status": "complete",
+        "source_item_bbox": [
+          372.0,
+          475.0,
+          616.0,
+          729.0
+        ],
+        "source_item_id": "p1:mineru_p1_i19",
+        "source_item_page_no": 1,
+        "source_type": "mineru_document_block"
+      },
+      "text": "1. 胃肠道反应多见，有腹泻、恶心、呕吐、中上腹痛、口舌疼痛、胃纳减退等，其发生率与剂量大小有关。2. 肝毒性少见，患者可有乏力、恶心、呕吐、腹痛、发热及肝功能异常，偶见黄疸等。3. 大剂量（≥4g/日）应用时，尤其肝、肾疾病患者或老年患者，可能引起听力减退，主要与血药浓度过高（>12mg/L）有关，停药后大多可恢复。4. 过敏反应表现为药物热、皮疹、嗜酸粒细胞增多等，发生率约0.5%~1%。5. 其他：偶有心律失常、口腔或阴道念珠菌感染。",
+      "text_hash": "sha256:5307aef666c726835ed72f9a0c632ca639ce85c98dd2ad7a2701cf53ab13bd3c",
+      "unit_kind": "block"
+    },
+    {
+      "asset_hash": "",
+      "asset_ref": "",
+      "bbox": [
+        374.0,
+        752.0,
+        441.0,
+        774.0
+      ],
+      "bbox_space": "mineru_normalized_1000",
+      "block_hash": "sha256:c25ea980a9353a7d2097659cc68d61188ba738775890db028be000c6ac59c130",
+      "block_id": "dblock_024a1a2f77387f30d04fe320",
+      "block_kind": "section_heading",
+      "figure_kind": null,
+      "locator": "page:1;item:19;bbox:374.0,752.0,441.0,774.0",
+      "order_index": 20,
+      "page_no": 1,
+      "page_order_index": 26,
+      "page_order_source": "pdf_reading_regions/v6",
+      "region_ordinal": 1,
+      "role_hint": "heading",
+      "source_block_id": "p1:mineru_p1_i20",
+      "source_boundary_reason": "mineru_source_bound",
+      "source_boundary_receipt": {
+        "bbox": [
+          374.0,
+          752.0,
+          441.0,
+          774.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "contract_version": "mineru_source_bound/v1",
+        "page_no": 1,
+        "parser_text_hash": "sha256:451ac583c3bb8696c1b303258c5afb7054e415c5b6ff73243ff2a18170ddcec5",
+        "quality_issues": [
+          "source_pdf_bbox_text_unavailable"
+        ],
+        "reason": "mineru_source_bound",
+        "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+        "source_fragment_coverage_status": "complete",
+        "source_item_id": "p1:mineru_p1_i20",
+        "source_page_count": 2,
+        "status": "ocr_accepted",
+        "verifier_engine": null
+      },
+      "source_boundary_status": "ocr_accepted",
+      "source_fragment_coverage_status": "complete",
+      "source_fragment_index": 1,
+      "source_heading_label": null,
+      "source_heading_label_kind": null,
+      "source_item_id": "p1:mineru_p1_i20",
+      "source_ref": {
+        "bbox": [
+          374.0,
+          752.0,
+          441.0,
+          774.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "fragment_count": 1,
+        "fragment_index": 1,
+        "native_word_span": null,
+        "page_no": 1,
+        "source_boundary_receipt": {
+          "bbox": [
+            374.0,
+            752.0,
+            441.0,
+            774.0
+          ],
+          "bbox_space": "mineru_normalized_1000",
+          "contract_version": "mineru_source_bound/v1",
+          "page_no": 1,
+          "parser_text_hash": "sha256:451ac583c3bb8696c1b303258c5afb7054e415c5b6ff73243ff2a18170ddcec5",
+          "quality_issues": [
+            "source_pdf_bbox_text_unavailable"
+          ],
+          "reason": "mineru_source_bound",
+          "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+          "source_fragment_coverage_status": "complete",
+          "source_item_id": "p1:mineru_p1_i20",
+          "source_page_count": 2,
+          "status": "ocr_accepted",
+          "verifier_engine": null
+        },
+        "source_fragment_coverage_status": "complete",
+        "source_item_bbox": [
+          374.0,
+          752.0,
+          441.0,
+          774.0
+        ],
+        "source_item_id": "p1:mineru_p1_i20",
+        "source_item_page_no": 1,
+        "source_type": "mineru_document_block"
+      },
+      "text": "【注意事项】",
+      "text_hash": "sha256:451ac583c3bb8696c1b303258c5afb7054e415c5b6ff73243ff2a18170ddcec5",
+      "unit_kind": "block"
+    },
+    {
+      "asset_hash": "",
+      "asset_ref": "",
+      "bbox": [
+        371.0,
+        774.0,
+        610.0,
+        890.0
+      ],
+      "bbox_space": "mineru_normalized_1000",
+      "block_hash": "sha256:4410dd9738a1acbe5d271dd36a0594690e155ebdde0d5937b5b858cb6dc3d253",
+      "block_id": "dblock_fbf5c35c53b35f291b5bf59e",
+      "block_kind": "text_segment",
+      "figure_kind": null,
+      "locator": "page:1;item:20;bbox:371.0,774.0,610.0,890.0",
+      "order_index": 21,
+      "page_no": 1,
+      "page_order_index": 27,
+      "page_order_source": "pdf_reading_regions/v6",
+      "region_ordinal": 1,
+      "role_hint": "body",
+      "source_block_id": "p1:mineru_p1_i21",
+      "source_boundary_reason": "mineru_source_bound",
+      "source_boundary_receipt": {
+        "bbox": [
+          371.0,
+          774.0,
+          610.0,
+          890.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "contract_version": "mineru_source_bound/v1",
+        "page_no": 1,
+        "parser_text_hash": "sha256:d9efc9726a30098dc4adfa86c0649a3cc2693f0080bbca2eda6492aa6b4933c7",
+        "quality_issues": [
+          "source_pdf_bbox_text_unavailable"
+        ],
+        "reason": "mineru_source_bound",
+        "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+        "source_fragment_coverage_status": "complete",
+        "source_item_id": "p1:mineru_p1_i21",
+        "source_page_count": 2,
+        "status": "ocr_accepted",
+        "verifier_engine": null
+      },
+      "source_boundary_status": "ocr_accepted",
+      "source_fragment_coverage_status": "complete",
+      "source_fragment_index": 1,
+      "source_heading_label": null,
+      "source_heading_label_kind": null,
+      "source_item_id": "p1:mineru_p1_i21",
+      "source_ref": {
+        "bbox": [
+          371.0,
+          774.0,
+          610.0,
+          890.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "fragment_count": 1,
+        "fragment_index": 1,
+        "native_word_span": null,
+        "page_no": 1,
+        "source_boundary_receipt": {
+          "bbox": [
+            371.0,
+            774.0,
+            610.0,
+            890.0
+          ],
+          "bbox_space": "mineru_normalized_1000",
+          "contract_version": "mineru_source_bound/v1",
+          "page_no": 1,
+          "parser_text_hash": "sha256:d9efc9726a30098dc4adfa86c0649a3cc2693f0080bbca2eda6492aa6b4933c7",
+          "quality_issues": [
+            "source_pdf_bbox_text_unavailable"
+          ],
+          "reason": "mineru_source_bound",
+          "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+          "source_fragment_coverage_status": "complete",
+          "source_item_id": "p1:mineru_p1_i21",
+          "source_page_count": 2,
+          "status": "ocr_accepted",
+          "verifier_engine": null
+        },
+        "source_fragment_coverage_status": "complete",
+        "source_item_bbox": [
+          371.0,
+          774.0,
+          610.0,
+          890.0
+        ],
+        "source_item_id": "p1:mineru_p1_i21",
+        "source_item_page_no": 1,
+        "source_type": "mineru_document_block"
+      },
+      "text": "1. 溶血性链球菌感染用本品治疗时, 至少需持续10日, 以防止急性风湿热的发生。\n2. 肾功能减退患者一般无需减少用量。\n用药期间定期随访肝功能。肝病患者和严重肾功能损害者红霉素的剂量应适当减少。4.患者对一种红霉素制剂过敏或不能耐受时，对其他红霉素制剂也可过敏或不能耐受。5.对诊断的干扰：红霉素可干扰Higerty法的荧光测定，使尿儿茶酚胺的测定值出现假性增高。血清碱性磷酸酶、胆红素、丙氨酸氨基转移酶和门冬氨酸氨基转移酶的测定值均可能增高。6.因不同细菌对红霉素的敏感性存在一定差异，故应做药敏测定。",
+      "text_hash": "sha256:d9efc9726a30098dc4adfa86c0649a3cc2693f0080bbca2eda6492aa6b4933c7",
+      "unit_kind": "block"
+    },
+    {
+      "asset_hash": "",
+      "asset_ref": "",
+      "bbox": [
+        631.0,
+        290.0,
+        782.0,
+        312.0
+      ],
+      "bbox_space": "mineru_normalized_1000",
+      "block_hash": "sha256:7789fc191875d7e357a471bc007531cedbd6a33f4d5f2bbc071e649388389e5c",
+      "block_id": "dblock_0066fbf1a01ed490a5a44695",
+      "block_kind": "section_heading",
+      "figure_kind": null,
+      "locator": "page:1;item:22;bbox:631.0,290.0,782.0,312.0",
+      "order_index": 22,
+      "page_no": 1,
+      "page_order_index": 18,
+      "page_order_source": "pdf_reading_regions/v6",
+      "region_ordinal": 1,
+      "role_hint": "heading",
+      "source_block_id": "p1:mineru_p1_i23",
+      "source_boundary_reason": "mineru_source_bound",
+      "source_boundary_receipt": {
+        "bbox": [
+          631.0,
+          290.0,
+          782.0,
+          312.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "contract_version": "mineru_source_bound/v1",
+        "page_no": 1,
+        "parser_text_hash": "sha256:4c3c78c7ee9507db9551f025f9427b6bd7ddec0d4a119fefb75abb6863822850",
+        "quality_issues": [
+          "source_pdf_bbox_text_unavailable"
+        ],
+        "reason": "mineru_source_bound",
+        "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+        "source_fragment_coverage_status": "complete",
+        "source_item_id": "p1:mineru_p1_i23",
+        "source_page_count": 2,
+        "status": "ocr_accepted",
+        "verifier_engine": null
+      },
+      "source_boundary_status": "ocr_accepted",
+      "source_fragment_coverage_status": "complete",
+      "source_fragment_index": 1,
+      "source_heading_label": null,
+      "source_heading_label_kind": null,
+      "source_item_id": "p1:mineru_p1_i23",
+      "source_ref": {
+        "bbox": [
+          631.0,
+          290.0,
+          782.0,
+          312.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "fragment_count": 1,
+        "fragment_index": 1,
+        "native_word_span": null,
+        "page_no": 1,
+        "source_boundary_receipt": {
+          "bbox": [
+            631.0,
+            290.0,
+            782.0,
+            312.0
+          ],
+          "bbox_space": "mineru_normalized_1000",
+          "contract_version": "mineru_source_bound/v1",
+          "page_no": 1,
+          "parser_text_hash": "sha256:4c3c78c7ee9507db9551f025f9427b6bd7ddec0d4a119fefb75abb6863822850",
+          "quality_issues": [
+            "source_pdf_bbox_text_unavailable"
+          ],
+          "reason": "mineru_source_bound",
+          "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+          "source_fragment_coverage_status": "complete",
+          "source_item_id": "p1:mineru_p1_i23",
+          "source_page_count": 2,
+          "status": "ocr_accepted",
+          "verifier_engine": null
+        },
+        "source_fragment_coverage_status": "complete",
+        "source_item_bbox": [
+          631.0,
+          290.0,
+          782.0,
+          312.0
+        ],
+        "source_item_id": "p1:mineru_p1_i23",
+        "source_item_page_no": 1,
+        "source_type": "mineru_document_block"
+      },
+      "text": "【孕妇及哺乳期妇女用药】",
+      "text_hash": "sha256:4c3c78c7ee9507db9551f025f9427b6bd7ddec0d4a119fefb75abb6863822850",
+      "unit_kind": "block"
+    },
+    {
+      "asset_hash": "",
+      "asset_ref": "",
+      "bbox": [
+        629.0,
+        314.0,
+        875.0,
+        426.0
+      ],
+      "bbox_space": "mineru_normalized_1000",
+      "block_hash": "sha256:107f450393082e5774c4a06671138402360e58d86ad2ada1f3efa4628f431b4a",
+      "block_id": "dblock_e5328dca34b9d4c89378c4ec",
+      "block_kind": "text_segment",
+      "figure_kind": null,
+      "locator": "page:1;item:23;bbox:629.0,314.0,875.0,426.0",
+      "order_index": 23,
+      "page_no": 1,
+      "page_order_index": 19,
+      "page_order_source": "pdf_reading_regions/v6",
+      "region_ordinal": 1,
+      "role_hint": "body",
+      "source_block_id": "p1:mineru_p1_i24",
+      "source_boundary_reason": "mineru_source_bound",
+      "source_boundary_receipt": {
+        "bbox": [
+          629.0,
+          314.0,
+          875.0,
+          426.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "contract_version": "mineru_source_bound/v1",
+        "page_no": 1,
+        "parser_text_hash": "sha256:ce6f05f0d835245e892f3768df88b17bd8e717e727ef146bd2ef4d76c7d130b0",
+        "quality_issues": [
+          "source_pdf_bbox_text_unavailable"
+        ],
+        "reason": "mineru_source_bound",
+        "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+        "source_fragment_coverage_status": "complete",
+        "source_item_id": "p1:mineru_p1_i24",
+        "source_page_count": 2,
+        "status": "ocr_accepted",
+        "verifier_engine": null
+      },
+      "source_boundary_status": "ocr_accepted",
+      "source_fragment_coverage_status": "complete",
+      "source_fragment_index": 1,
+      "source_heading_label": null,
+      "source_heading_label_kind": null,
+      "source_item_id": "p1:mineru_p1_i24",
+      "source_ref": {
+        "bbox": [
+          629.0,
+          314.0,
+          875.0,
+          426.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "fragment_count": 1,
+        "fragment_index": 1,
+        "native_word_span": null,
+        "page_no": 1,
+        "source_boundary_receipt": {
+          "bbox": [
+            629.0,
+            314.0,
+            875.0,
+            426.0
+          ],
+          "bbox_space": "mineru_normalized_1000",
+          "contract_version": "mineru_source_bound/v1",
+          "page_no": 1,
+          "parser_text_hash": "sha256:ce6f05f0d835245e892f3768df88b17bd8e717e727ef146bd2ef4d76c7d130b0",
+          "quality_issues": [
+            "source_pdf_bbox_text_unavailable"
+          ],
+          "reason": "mineru_source_bound",
+          "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+          "source_fragment_coverage_status": "complete",
+          "source_item_id": "p1:mineru_p1_i24",
+          "source_page_count": 2,
+          "status": "ocr_accepted",
+          "verifier_engine": null
+        },
+        "source_fragment_coverage_status": "complete",
+        "source_item_bbox": [
+          629.0,
+          314.0,
+          875.0,
+          426.0
+        ],
+        "source_item_id": "p1:mineru_p1_i24",
+        "source_item_page_no": 1,
+        "source_type": "mineru_document_block"
+      },
+      "text": "1. 本品可通过胎盘而进入胎儿循环，浓度一般不高，文献中也无对胎儿影响方面的报道，但孕妇应用时仍宜权衡利弊。2. 红霉素有相当量进入母乳中，哺乳期妇女应用时应暂停哺乳。",
+      "text_hash": "sha256:ce6f05f0d835245e892f3768df88b17bd8e717e727ef146bd2ef4d76c7d130b0",
+      "unit_kind": "block"
+    },
+    {
+      "asset_hash": "",
+      "asset_ref": "",
+      "bbox": [
+        631.0,
+        428.0,
+        761.0,
+        450.0
+      ],
+      "bbox_space": "mineru_normalized_1000",
+      "block_hash": "sha256:ce16f62f7517345eba0636a7339fe7a7cb06e9882abe3450233ab9d2914a6515",
+      "block_id": "dblock_809df3878c4f4fa77046f85a",
+      "block_kind": "text_segment",
+      "figure_kind": null,
+      "locator": "page:1;item:24;bbox:631.0,428.0,761.0,450.0",
+      "order_index": 24,
+      "page_no": 1,
+      "page_order_index": 20,
+      "page_order_source": "pdf_reading_regions/v6",
+      "region_ordinal": 1,
+      "role_hint": "body",
+      "source_block_id": "p1:mineru_p1_i25",
+      "source_boundary_reason": "mineru_source_bound",
+      "source_boundary_receipt": {
+        "bbox": [
+          631.0,
+          428.0,
+          761.0,
+          450.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "contract_version": "mineru_source_bound/v1",
+        "page_no": 1,
+        "parser_text_hash": "sha256:3ffe393698dda90098b947519e32462d45cf7dc0c6ed88193640bedce8e8c4b2",
+        "quality_issues": [
+          "source_pdf_bbox_text_unavailable"
+        ],
+        "reason": "mineru_source_bound",
+        "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+        "source_fragment_coverage_status": "complete",
+        "source_item_id": "p1:mineru_p1_i25",
+        "source_page_count": 2,
+        "status": "ocr_accepted",
+        "verifier_engine": null
+      },
+      "source_boundary_status": "ocr_accepted",
+      "source_fragment_coverage_status": "complete",
+      "source_fragment_index": 1,
+      "source_heading_label": null,
+      "source_heading_label_kind": null,
+      "source_item_id": "p1:mineru_p1_i25",
+      "source_ref": {
+        "bbox": [
+          631.0,
+          428.0,
+          761.0,
+          450.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "fragment_count": 1,
+        "fragment_index": 1,
+        "native_word_span": null,
+        "page_no": 1,
+        "source_boundary_receipt": {
+          "bbox": [
+            631.0,
+            428.0,
+            761.0,
+            450.0
+          ],
+          "bbox_space": "mineru_normalized_1000",
+          "contract_version": "mineru_source_bound/v1",
+          "page_no": 1,
+          "parser_text_hash": "sha256:3ffe393698dda90098b947519e32462d45cf7dc0c6ed88193640bedce8e8c4b2",
+          "quality_issues": [
+            "source_pdf_bbox_text_unavailable"
+          ],
+          "reason": "mineru_source_bound",
+          "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+          "source_fragment_coverage_status": "complete",
+          "source_item_id": "p1:mineru_p1_i25",
+          "source_page_count": 2,
+          "status": "ocr_accepted",
+          "verifier_engine": null
+        },
+        "source_fragment_coverage_status": "complete",
+        "source_item_bbox": [
+          631.0,
+          428.0,
+          761.0,
+          450.0
+        ],
+        "source_item_id": "p1:mineru_p1_i25",
+        "source_item_page_no": 1,
+        "source_type": "mineru_document_block"
+      },
+      "text": "【儿童用药】尚不明确。",
+      "text_hash": "sha256:3ffe393698dda90098b947519e32462d45cf7dc0c6ed88193640bedce8e8c4b2",
+      "unit_kind": "block"
+    },
+    {
+      "asset_hash": "",
+      "asset_ref": "",
+      "bbox": [
+        631.0,
+        452.0,
+        760.0,
+        473.0
+      ],
+      "bbox_space": "mineru_normalized_1000",
+      "block_hash": "sha256:9bedd6b973c9147b5782a19dde6999a050f8666306ca53b5b7d59c4034eb8261",
+      "block_id": "dblock_b829ffbd77007b7c79d2a383",
+      "block_kind": "text_segment",
+      "figure_kind": null,
+      "locator": "page:1;item:25;bbox:631.0,452.0,760.0,473.0",
+      "order_index": 25,
+      "page_no": 1,
+      "page_order_index": 22,
+      "page_order_source": "pdf_reading_regions/v6",
+      "region_ordinal": 1,
+      "role_hint": "body",
+      "source_block_id": "p1:mineru_p1_i26",
+      "source_boundary_reason": "mineru_source_bound",
+      "source_boundary_receipt": {
+        "bbox": [
+          631.0,
+          452.0,
+          760.0,
+          473.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "contract_version": "mineru_source_bound/v1",
+        "page_no": 1,
+        "parser_text_hash": "sha256:f33ee48e0cec6be182c08e2298cd29bf2a08811f86be658e9e530cb84c973cf2",
+        "quality_issues": [
+          "source_pdf_bbox_text_unavailable"
+        ],
+        "reason": "mineru_source_bound",
+        "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+        "source_fragment_coverage_status": "complete",
+        "source_item_id": "p1:mineru_p1_i26",
+        "source_page_count": 2,
+        "status": "ocr_accepted",
+        "verifier_engine": null
+      },
+      "source_boundary_status": "ocr_accepted",
+      "source_fragment_coverage_status": "complete",
+      "source_fragment_index": 1,
+      "source_heading_label": null,
+      "source_heading_label_kind": null,
+      "source_item_id": "p1:mineru_p1_i26",
+      "source_ref": {
+        "bbox": [
+          631.0,
+          452.0,
+          760.0,
+          473.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "fragment_count": 1,
+        "fragment_index": 1,
+        "native_word_span": null,
+        "page_no": 1,
+        "source_boundary_receipt": {
+          "bbox": [
+            631.0,
+            452.0,
+            760.0,
+            473.0
+          ],
+          "bbox_space": "mineru_normalized_1000",
+          "contract_version": "mineru_source_bound/v1",
+          "page_no": 1,
+          "parser_text_hash": "sha256:f33ee48e0cec6be182c08e2298cd29bf2a08811f86be658e9e530cb84c973cf2",
+          "quality_issues": [
+            "source_pdf_bbox_text_unavailable"
+          ],
+          "reason": "mineru_source_bound",
+          "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+          "source_fragment_coverage_status": "complete",
+          "source_item_id": "p1:mineru_p1_i26",
+          "source_page_count": 2,
+          "status": "ocr_accepted",
+          "verifier_engine": null
+        },
+        "source_fragment_coverage_status": "complete",
+        "source_item_bbox": [
+          631.0,
+          452.0,
+          760.0,
+          473.0
+        ],
+        "source_item_id": "p1:mineru_p1_i26",
+        "source_item_page_no": 1,
+        "source_type": "mineru_document_block"
+      },
+      "text": "【老年用药】尚不明确。",
+      "text_hash": "sha256:f33ee48e0cec6be182c08e2298cd29bf2a08811f86be658e9e530cb84c973cf2",
+      "unit_kind": "block"
+    },
+    {
+      "asset_hash": "",
+      "asset_ref": "",
+      "bbox": [
+        631.0,
+        475.0,
+        726.0,
+        497.0
+      ],
+      "bbox_space": "mineru_normalized_1000",
+      "block_hash": "sha256:3e71e318e95acdb9709638e252165bd28f9164c7495dba9c048ae11de36ef3f9",
+      "block_id": "dblock_289d1d0e954b62f02279002c",
+      "block_kind": "section_heading",
+      "figure_kind": null,
+      "locator": "page:1;item:26;bbox:631.0,475.0,726.0,497.0",
+      "order_index": 26,
+      "page_no": 1,
+      "page_order_index": 24,
+      "page_order_source": "pdf_reading_regions/v6",
+      "region_ordinal": 1,
+      "role_hint": "heading",
+      "source_block_id": "p1:mineru_p1_i27",
+      "source_boundary_reason": "mineru_source_bound",
+      "source_boundary_receipt": {
+        "bbox": [
+          631.0,
+          475.0,
+          726.0,
+          497.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "contract_version": "mineru_source_bound/v1",
+        "page_no": 1,
+        "parser_text_hash": "sha256:08eaf13d6982b58bbe96ab99b17d53c0bd5960c3941a292f9d8e56c8f74e3f92",
+        "quality_issues": [
+          "source_pdf_bbox_text_unavailable"
+        ],
+        "reason": "mineru_source_bound",
+        "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+        "source_fragment_coverage_status": "complete",
+        "source_item_id": "p1:mineru_p1_i27",
+        "source_page_count": 2,
+        "status": "ocr_accepted",
+        "verifier_engine": null
+      },
+      "source_boundary_status": "ocr_accepted",
+      "source_fragment_coverage_status": "complete",
+      "source_fragment_index": 1,
+      "source_heading_label": null,
+      "source_heading_label_kind": null,
+      "source_item_id": "p1:mineru_p1_i27",
+      "source_ref": {
+        "bbox": [
+          631.0,
+          475.0,
+          726.0,
+          497.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "fragment_count": 1,
+        "fragment_index": 1,
+        "native_word_span": null,
+        "page_no": 1,
+        "source_boundary_receipt": {
+          "bbox": [
+            631.0,
+            475.0,
+            726.0,
+            497.0
+          ],
+          "bbox_space": "mineru_normalized_1000",
+          "contract_version": "mineru_source_bound/v1",
+          "page_no": 1,
+          "parser_text_hash": "sha256:08eaf13d6982b58bbe96ab99b17d53c0bd5960c3941a292f9d8e56c8f74e3f92",
+          "quality_issues": [
+            "source_pdf_bbox_text_unavailable"
+          ],
+          "reason": "mineru_source_bound",
+          "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+          "source_fragment_coverage_status": "complete",
+          "source_item_id": "p1:mineru_p1_i27",
+          "source_page_count": 2,
+          "status": "ocr_accepted",
+          "verifier_engine": null
+        },
+        "source_fragment_coverage_status": "complete",
+        "source_item_bbox": [
+          631.0,
+          475.0,
+          726.0,
+          497.0
+        ],
+        "source_item_id": "p1:mineru_p1_i27",
+        "source_item_page_no": 1,
+        "source_type": "mineru_document_block"
+      },
+      "text": "【药物相互作用】",
+      "text_hash": "sha256:08eaf13d6982b58bbe96ab99b17d53c0bd5960c3941a292f9d8e56c8f74e3f92",
+      "unit_kind": "block"
+    },
+    {
+      "asset_hash": "",
+      "asset_ref": "",
+      "bbox": [
+        628.0,
+        499.0,
+        875.0,
+        895.0
+      ],
+      "bbox_space": "mineru_normalized_1000",
+      "block_hash": "sha256:0d3bd23f0bcfc08688fa1632cb028d6ae4a8e0a75c69c30fab7abf1dcb1e85b0",
+      "block_id": "dblock_bcfda98196765b438a243ed2",
+      "block_kind": "text_segment",
+      "figure_kind": null,
+      "locator": "page:1;item:27;bbox:628.0,499.0,875.0,895.0",
+      "order_index": 27,
+      "page_no": 1,
+      "page_order_index": 25,
+      "page_order_source": "pdf_reading_regions/v6",
+      "region_ordinal": 1,
+      "role_hint": "body",
+      "source_block_id": "p1:mineru_p1_i28",
+      "source_boundary_reason": "mineru_source_bound",
+      "source_boundary_receipt": {
+        "bbox": [
+          628.0,
+          499.0,
+          875.0,
+          895.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "contract_version": "mineru_source_bound/v1",
+        "page_no": 1,
+        "parser_text_hash": "sha256:809a09bf2f716e440e52344ea31715574f9fae2cf356f35934a318bdcaf064e5",
+        "quality_issues": [
+          "source_pdf_bbox_text_unavailable"
+        ],
+        "reason": "mineru_source_bound",
+        "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+        "source_fragment_coverage_status": "complete",
+        "source_item_id": "p1:mineru_p1_i28",
+        "source_page_count": 2,
+        "status": "ocr_accepted",
+        "verifier_engine": null
+      },
+      "source_boundary_status": "ocr_accepted",
+      "source_fragment_coverage_status": "complete",
+      "source_fragment_index": 1,
+      "source_heading_label": null,
+      "source_heading_label_kind": null,
+      "source_item_id": "p1:mineru_p1_i28",
+      "source_ref": {
+        "bbox": [
+          628.0,
+          499.0,
+          875.0,
+          895.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "fragment_count": 1,
+        "fragment_index": 1,
+        "native_word_span": null,
+        "page_no": 1,
+        "source_boundary_receipt": {
+          "bbox": [
+            628.0,
+            499.0,
+            875.0,
+            895.0
+          ],
+          "bbox_space": "mineru_normalized_1000",
+          "contract_version": "mineru_source_bound/v1",
+          "page_no": 1,
+          "parser_text_hash": "sha256:809a09bf2f716e440e52344ea31715574f9fae2cf356f35934a318bdcaf064e5",
+          "quality_issues": [
+            "source_pdf_bbox_text_unavailable"
+          ],
+          "reason": "mineru_source_bound",
+          "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+          "source_fragment_coverage_status": "complete",
+          "source_item_id": "p1:mineru_p1_i28",
+          "source_page_count": 2,
+          "status": "ocr_accepted",
+          "verifier_engine": null
+        },
+        "source_fragment_coverage_status": "complete",
+        "source_item_bbox": [
+          628.0,
+          499.0,
+          875.0,
+          895.0
+        ],
+        "source_item_id": "p1:mineru_p1_i28",
+        "source_item_page_no": 1,
+        "source_type": "mineru_document_block"
+      },
+      "text": "1. 本品可抑制卡马西平和丙戊酸等抗癫痫药的代谢，导致后者血药浓度增高而发生毒性反应。本品与阿芬太尼合用可抑制后者的代谢，延长其作用时间。本品与阿司咪唑或特非那定等抗组胺药合用可增加心脏毒性，与环孢菌素合用可使后者血药浓度增加而产生肾毒性。2. 本品与氯霉素和林可酰胺类有拮抗作用，不推荐合用。3. 本品为抑菌剂，可干扰青霉素的杀菌效能，故当需要快速杀菌作用如治疗脑膜炎时，两者不宜合用。4. 长期服用华法林的患者应用红霉素时可导致凝血酶原时间延长，从而增加出血的危险性，老年病人尤应注意。两者必须合用时，华法林的剂量宜适当调整，并严密观察凝血酶原时间。5. 除二羟丙素碱外，本品与黄嘌呤类合用司使氨茶碱的肝清除少，导致血清氨茶碱浓度升高和(或)毒性反应增加。这一现象在合用6日后较易发生，氨茶碱清除的减少幅度与本品血清峰值成正比。因此在两者合用疗程中和疗程后，黄嘌呤类的剂量应予调整。6.与其他肝毒性药物合用可能增强肝毒性。7.大剂量本品与耳毒性药物合用，尤其肾功能减退患者可能增加耳毒性。8.与洛伐他汀合用时可抑制其代谢而使血浓度上升，可能引起横纹肌溶解，与咪达唑仑或三唑仑合用时可减少二者的清除而增强其作用。",
+      "text_hash": "sha256:809a09bf2f716e440e52344ea31715574f9fae2cf356f35934a318bdcaf064e5",
+      "unit_kind": "block"
+    },
+    {
+      "asset_hash": "",
+      "asset_ref": "",
+      "bbox": [
+        857.0,
+        932.0,
+        979.0,
+        983.0
+      ],
+      "bbox_space": "mineru_normalized_1000",
+      "block_hash": "sha256:c1e51c0274fb2d05b3e0b1aa095ad8004b64bdf13a91e62880f547fdca2d0467",
+      "block_id": "dblock_9ceba677d12daf0add0cb394",
+      "block_kind": "text_segment",
+      "figure_kind": null,
+      "locator": "page:1;item:28;bbox:857.0,932.0,979.0,983.0",
+      "order_index": 28,
+      "page_no": 1,
+      "page_order_index": 28,
+      "page_order_source": "pdf_reading_regions/v6",
+      "region_ordinal": 1,
+      "role_hint": "body",
+      "source_block_id": "p1:mineru_p1_i29",
+      "source_boundary_reason": "mineru_source_bound",
+      "source_boundary_receipt": {
+        "bbox": [
+          857.0,
+          932.0,
+          979.0,
+          983.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "contract_version": "mineru_source_bound/v1",
+        "page_no": 1,
+        "parser_text_hash": "sha256:6c5740befab149a844947f7b7810bd5a95826d280383eb3eb71f81ddfc719d83",
+        "quality_issues": [
+          "source_pdf_bbox_text_unavailable"
+        ],
+        "reason": "mineru_source_bound",
+        "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+        "source_fragment_coverage_status": "complete",
+        "source_item_id": "p1:mineru_p1_i29",
+        "source_page_count": 2,
+        "status": "ocr_accepted",
+        "verifier_engine": null
+      },
+      "source_boundary_status": "ocr_accepted",
+      "source_fragment_coverage_status": "complete",
+      "source_fragment_index": 1,
+      "source_heading_label": null,
+      "source_heading_label_kind": null,
+      "source_item_id": "p1:mineru_p1_i29",
+      "source_ref": {
+        "bbox": [
+          857.0,
+          932.0,
+          979.0,
+          983.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "fragment_count": 1,
+        "fragment_index": 1,
+        "native_word_span": null,
+        "page_no": 1,
+        "source_boundary_receipt": {
+          "bbox": [
+            857.0,
+            932.0,
+            979.0,
+            983.0
+          ],
+          "bbox_space": "mineru_normalized_1000",
+          "contract_version": "mineru_source_bound/v1",
+          "page_no": 1,
+          "parser_text_hash": "sha256:6c5740befab149a844947f7b7810bd5a95826d280383eb3eb71f81ddfc719d83",
+          "quality_issues": [
+            "source_pdf_bbox_text_unavailable"
+          ],
+          "reason": "mineru_source_bound",
+          "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+          "source_fragment_coverage_status": "complete",
+          "source_item_id": "p1:mineru_p1_i29",
+          "source_page_count": 2,
+          "status": "ocr_accepted",
+          "verifier_engine": null
+        },
+        "source_fragment_coverage_status": "complete",
+        "source_item_bbox": [
+          857.0,
+          932.0,
+          979.0,
+          983.0
+        ],
+        "source_item_id": "p1:mineru_p1_i29",
+        "source_item_page_no": 1,
+        "source_type": "mineru_document_block"
+      },
+      "text": "CS 扫描全能王™ 3亿人都在用的扫描App",
+      "text_hash": "sha256:6c5740befab149a844947f7b7810bd5a95826d280383eb3eb71f81ddfc719d83",
+      "unit_kind": "block"
+    },
+    {
+      "asset_hash": "",
+      "asset_ref": "",
+      "bbox": [
+        74.0,
+        388.0,
+        340.0,
+        440.0
+      ],
+      "bbox_space": "mineru_normalized_1000",
+      "block_hash": "sha256:9508d9e9fd5a99602d4fc47245edabed8fb77652ff1414a8754efaa4bed3b47c",
+      "block_id": "dblock_2451256b2aa65504fd626f6d",
+      "block_kind": "text_segment",
+      "figure_kind": null,
+      "locator": "page:2;item:1;bbox:74.0,388.0,340.0,440.0",
+      "order_index": 29,
+      "page_no": 2,
+      "page_order_index": 2,
+      "page_order_source": "pdf_reading_regions/v6",
+      "region_ordinal": 0,
+      "role_hint": "body",
+      "source_block_id": "p2:mineru_p2_i2",
+      "source_boundary_reason": "mineru_source_bound",
+      "source_boundary_receipt": {
+        "bbox": [
+          74.0,
+          388.0,
+          340.0,
+          440.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "contract_version": "mineru_source_bound/v1",
+        "page_no": 2,
+        "parser_text_hash": "sha256:eea7750f822e0ca2274bfe70a4e6a48177140b0bb97437d54ec7866131efb8b7",
+        "quality_issues": [
+          "source_pdf_bbox_text_unavailable"
+        ],
+        "reason": "mineru_source_bound",
+        "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+        "source_fragment_coverage_status": "complete",
+        "source_item_id": "p2:mineru_p2_i2",
+        "source_page_count": 2,
+        "status": "ocr_accepted",
+        "verifier_engine": null
+      },
+      "source_boundary_status": "ocr_accepted",
+      "source_fragment_coverage_status": "complete",
+      "source_fragment_index": 1,
+      "source_heading_label": null,
+      "source_heading_label_kind": null,
+      "source_item_id": "p2:mineru_p2_i2",
+      "source_ref": {
+        "bbox": [
+          74.0,
+          388.0,
+          340.0,
+          440.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "fragment_count": 1,
+        "fragment_index": 1,
+        "native_word_span": null,
+        "page_no": 2,
+        "source_boundary_receipt": {
+          "bbox": [
+            74.0,
+            388.0,
+            340.0,
+            440.0
+          ],
+          "bbox_space": "mineru_normalized_1000",
+          "contract_version": "mineru_source_bound/v1",
+          "page_no": 2,
+          "parser_text_hash": "sha256:eea7750f822e0ca2274bfe70a4e6a48177140b0bb97437d54ec7866131efb8b7",
+          "quality_issues": [
+            "source_pdf_bbox_text_unavailable"
+          ],
+          "reason": "mineru_source_bound",
+          "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+          "source_fragment_coverage_status": "complete",
+          "source_item_id": "p2:mineru_p2_i2",
+          "source_page_count": 2,
+          "status": "ocr_accepted",
+          "verifier_engine": null
+        },
+        "source_fragment_coverage_status": "complete",
+        "source_item_bbox": [
+          74.0,
+          388.0,
+          340.0,
+          440.0
+        ],
+        "source_item_id": "p2:mineru_p2_i2",
+        "source_item_page_no": 2,
+        "source_type": "mineru_document_block"
+      },
+      "text": "【药物过量】应及时停药给予对症和支持治疗。血或腹膜透析后极少被消除。",
+      "text_hash": "sha256:eea7750f822e0ca2274bfe70a4e6a48177140b0bb97437d54ec7866131efb8b7",
+      "unit_kind": "block"
+    },
+    {
+      "asset_hash": "",
+      "asset_ref": "",
+      "bbox": [
+        74.0,
+        443.0,
+        154.0,
+        467.0
+      ],
+      "bbox_space": "mineru_normalized_1000",
+      "block_hash": "sha256:f3d1d9152350d4b0810c11a004e288aeae84aa68139a48ecc4a25c80bdc30901",
+      "block_id": "dblock_66deb195676494f12278e78f",
+      "block_kind": "section_heading",
+      "figure_kind": null,
+      "locator": "page:2;item:2;bbox:74.0,443.0,154.0,467.0",
+      "order_index": 30,
+      "page_no": 2,
+      "page_order_index": 3,
+      "page_order_source": "pdf_reading_regions/v6",
+      "region_ordinal": 0,
+      "role_hint": "heading",
+      "source_block_id": "p2:mineru_p2_i3",
+      "source_boundary_reason": "mineru_source_bound",
+      "source_boundary_receipt": {
+        "bbox": [
+          74.0,
+          443.0,
+          154.0,
+          467.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "contract_version": "mineru_source_bound/v1",
+        "page_no": 2,
+        "parser_text_hash": "sha256:bfd89550b2aa0cc8144c0024ae040b2ee2db3f69f989368fb90b9a644b431eb5",
+        "quality_issues": [
+          "source_pdf_bbox_text_unavailable"
+        ],
+        "reason": "mineru_source_bound",
+        "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+        "source_fragment_coverage_status": "complete",
+        "source_item_id": "p2:mineru_p2_i3",
+        "source_page_count": 2,
+        "status": "ocr_accepted",
+        "verifier_engine": null
+      },
+      "source_boundary_status": "ocr_accepted",
+      "source_fragment_coverage_status": "complete",
+      "source_fragment_index": 1,
+      "source_heading_label": null,
+      "source_heading_label_kind": null,
+      "source_item_id": "p2:mineru_p2_i3",
+      "source_ref": {
+        "bbox": [
+          74.0,
+          443.0,
+          154.0,
+          467.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "fragment_count": 1,
+        "fragment_index": 1,
+        "native_word_span": null,
+        "page_no": 2,
+        "source_boundary_receipt": {
+          "bbox": [
+            74.0,
+            443.0,
+            154.0,
+            467.0
+          ],
+          "bbox_space": "mineru_normalized_1000",
+          "contract_version": "mineru_source_bound/v1",
+          "page_no": 2,
+          "parser_text_hash": "sha256:bfd89550b2aa0cc8144c0024ae040b2ee2db3f69f989368fb90b9a644b431eb5",
+          "quality_issues": [
+            "source_pdf_bbox_text_unavailable"
+          ],
+          "reason": "mineru_source_bound",
+          "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+          "source_fragment_coverage_status": "complete",
+          "source_item_id": "p2:mineru_p2_i3",
+          "source_page_count": 2,
+          "status": "ocr_accepted",
+          "verifier_engine": null
+        },
+        "source_fragment_coverage_status": "complete",
+        "source_item_bbox": [
+          74.0,
+          443.0,
+          154.0,
+          467.0
+        ],
+        "source_item_id": "p2:mineru_p2_i3",
+        "source_item_page_no": 2,
+        "source_type": "mineru_document_block"
+      },
+      "text": "【药理毒理】",
+      "text_hash": "sha256:bfd89550b2aa0cc8144c0024ae040b2ee2db3f69f989368fb90b9a644b431eb5",
+      "unit_kind": "block"
+    },
+    {
+      "asset_hash": "",
+      "asset_ref": "",
+      "bbox": [
+        73.0,
+        470.0,
+        353.0,
+        885.0
+      ],
+      "bbox_space": "mineru_normalized_1000",
+      "block_hash": "sha256:2933f55be48205091467d1aca9c33f7ae1c23600eb098dade8c7eeb8dc0a882f",
+      "block_id": "dblock_443692f07489d4bbc3da3109",
+      "block_kind": "text_segment",
+      "figure_kind": null,
+      "locator": "page:2;item:3;bbox:73.0,470.0,353.0,885.0",
+      "order_index": 31,
+      "page_no": 2,
+      "page_order_index": 4,
+      "page_order_source": "pdf_reading_regions/v6",
+      "region_ordinal": 0,
+      "role_hint": "body",
+      "source_block_id": "p2:mineru_p2_i4",
+      "source_boundary_reason": "mineru_source_bound",
+      "source_boundary_receipt": {
+        "bbox": [
+          73.0,
+          470.0,
+          353.0,
+          885.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "contract_version": "mineru_source_bound/v1",
+        "page_no": 2,
+        "parser_text_hash": "sha256:9f647ede2a4830126d9fd7d980cdb3df15087c51cc7651ca273d6e4c4a72b661",
+        "quality_issues": [
+          "source_pdf_bbox_text_unavailable"
+        ],
+        "reason": "mineru_source_bound",
+        "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+        "source_fragment_coverage_status": "complete",
+        "source_item_id": "p2:mineru_p2_i4",
+        "source_page_count": 2,
+        "status": "ocr_accepted",
+        "verifier_engine": null
+      },
+      "source_boundary_status": "ocr_accepted",
+      "source_fragment_coverage_status": "complete",
+      "source_fragment_index": 1,
+      "source_heading_label": null,
+      "source_heading_label_kind": null,
+      "source_item_id": "p2:mineru_p2_i4",
+      "source_ref": {
+        "bbox": [
+          73.0,
+          470.0,
+          353.0,
+          885.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "fragment_count": 1,
+        "fragment_index": 1,
+        "native_word_span": null,
+        "page_no": 2,
+        "source_boundary_receipt": {
+          "bbox": [
+            73.0,
+            470.0,
+            353.0,
+            885.0
+          ],
+          "bbox_space": "mineru_normalized_1000",
+          "contract_version": "mineru_source_bound/v1",
+          "page_no": 2,
+          "parser_text_hash": "sha256:9f647ede2a4830126d9fd7d980cdb3df15087c51cc7651ca273d6e4c4a72b661",
+          "quality_issues": [
+            "source_pdf_bbox_text_unavailable"
+          ],
+          "reason": "mineru_source_bound",
+          "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+          "source_fragment_coverage_status": "complete",
+          "source_item_id": "p2:mineru_p2_i4",
+          "source_page_count": 2,
+          "status": "ocr_accepted",
+          "verifier_engine": null
+        },
+        "source_fragment_coverage_status": "complete",
+        "source_item_bbox": [
+          73.0,
+          470.0,
+          353.0,
+          885.0
+        ],
+        "source_item_id": "p2:mineru_p2_i4",
+        "source_item_page_no": 2,
+        "source_type": "mineru_document_block"
+      },
+      "text": "本品属大环内酯类抗生素，为水溶性的红霉素乳糖醛酸酯，对葡萄球菌属、各组链球菌和革兰阳性杆菌均具抗菌活性。奈瑟菌属、流感嗜血杆菌、百日咳鲍特氏菌等也可对本品呈现敏感。本品对除脆弱拟杆菌和梭杆菌属以外的各种厌氧菌亦具抗菌活性；对军团菌属、胎儿弯曲菌、某些螺旋体、肺炎支原体、立克次体属和衣原体属也有抑制作用。本品系抑菌剂，但在高浓度时对某些细菌也具杀菌作用。本品可透过细菌细胞膜，在接近供位（“P”位）处与细菌核糖体的50S亚基成可逆性结合，阻断了转移核糖核酸(t-RNA)结合至“P”位上，同时也阻断了多肽链自受位（“A”位）至“P”位的位移，因而细菌蛋白质合成受抑制。红霉素仅对分裂活跃的细菌有效。\n【药代动力学】",
+      "text_hash": "sha256:9f647ede2a4830126d9fd7d980cdb3df15087c51cc7651ca273d6e4c4a72b661",
+      "unit_kind": "block"
+    },
+    {
+      "asset_hash": "",
+      "asset_ref": "",
+      "bbox": [
+        365.0,
+        82.0,
+        643.0,
+        858.0
+      ],
+      "bbox_space": "mineru_normalized_1000",
+      "block_hash": "sha256:ced148b1e775aaa86b6346e043b73fecd42febddae5e01b15b6e0a337e9e2e61",
+      "block_id": "dblock_72c63bb27ffa9c9e23e34596",
+      "block_kind": "text_segment",
+      "figure_kind": null,
+      "locator": "page:2;item:5;bbox:365.0,82.0,643.0,858.0",
+      "order_index": 32,
+      "page_no": 2,
+      "page_order_index": 1,
+      "page_order_source": "pdf_reading_regions/v6",
+      "region_ordinal": 0,
+      "role_hint": "body",
+      "source_block_id": "p2:mineru_p2_i6",
+      "source_boundary_reason": "mineru_source_bound",
+      "source_boundary_receipt": {
+        "bbox": [
+          365.0,
+          82.0,
+          643.0,
+          858.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "contract_version": "mineru_source_bound/v1",
+        "page_no": 2,
+        "parser_text_hash": "sha256:9ce678ed3f458f829dd2a40f3d7ab15732986586319cba34b4b479ee43ea3d42",
+        "quality_issues": [
+          "source_pdf_bbox_text_unavailable"
+        ],
+        "reason": "mineru_source_bound",
+        "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+        "source_fragment_coverage_status": "complete",
+        "source_item_id": "p2:mineru_p2_i6",
+        "source_page_count": 2,
+        "status": "ocr_accepted",
+        "verifier_engine": null
+      },
+      "source_boundary_status": "ocr_accepted",
+      "source_fragment_coverage_status": "complete",
+      "source_fragment_index": 1,
+      "source_heading_label": null,
+      "source_heading_label_kind": null,
+      "source_item_id": "p2:mineru_p2_i6",
+      "source_ref": {
+        "bbox": [
+          365.0,
+          82.0,
+          643.0,
+          858.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "fragment_count": 1,
+        "fragment_index": 1,
+        "native_word_span": null,
+        "page_no": 2,
+        "source_boundary_receipt": {
+          "bbox": [
+            365.0,
+            82.0,
+            643.0,
+            858.0
+          ],
+          "bbox_space": "mineru_normalized_1000",
+          "contract_version": "mineru_source_bound/v1",
+          "page_no": 2,
+          "parser_text_hash": "sha256:9ce678ed3f458f829dd2a40f3d7ab15732986586319cba34b4b479ee43ea3d42",
+          "quality_issues": [
+            "source_pdf_bbox_text_unavailable"
+          ],
+          "reason": "mineru_source_bound",
+          "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+          "source_fragment_coverage_status": "complete",
+          "source_item_id": "p2:mineru_p2_i6",
+          "source_page_count": 2,
+          "status": "ocr_accepted",
+          "verifier_engine": null
+        },
+        "source_fragment_coverage_status": "complete",
+        "source_item_bbox": [
+          365.0,
+          82.0,
+          643.0,
+          858.0
+        ],
+        "source_item_id": "p2:mineru_p2_i6",
+        "source_item_page_no": 2,
+        "source_type": "mineru_document_block"
+      },
+      "text": "静脉滴注后立即达血药浓度峰值,24小时内静滴2g,平均血药浓度为2.3~6.8mg/L,但个体差异较大。每12小时连续静脉滴注本品1g,则8小时后的血药浓度可维持于4~6mg/L。乳糖酸红霉素除脑脊液和脑组织外,广泛分布于各组织和体液中,尤以肝、胆汁和脾中的浓度为最高,在肾、肺等组织中的浓度可高出血药浓度数倍,在胆汁中的浓度可达血药浓度的10~40倍以上。在皮下组织、痰及支气管分泌物中的浓度也较高,痰中浓度与血药浓度相仿;在胸、腹水、脓液等中的浓度可达有效水平。本品有一定量(约为血药浓度的33%)进入前列腺及精囊中,但不易透过血脑屏障,脑膜有炎症时脑脊液中浓度仅为血药浓度的10%左右。可进入胎血和排入母乳中,胎儿血药浓度为母体血药浓度的5%~20%,母乳中药物浓度可达血药浓度的50%以上。表观分布容积为0.9L/kg。蛋白结合率为70%~90%。游离红霉素在肝内代谢,血半衰期为1.4~2小时,无尿患者的血半衰期可延长至4.8~6小时。红霉素主要在肝中浓缩和从胆汁排出,并进行肠肝循环,约2%~5%的口服量和10%~15%的注入量自肾小球滤过排除,尿中浓度可达10~100mg/L。粪便中也含有一定量。血或腹膜透析后极少被清除,故透析后无需加用。",
+      "text_hash": "sha256:9ce678ed3f458f829dd2a40f3d7ab15732986586319cba34b4b479ee43ea3d42",
+      "unit_kind": "block"
+    },
+    {
+      "asset_hash": "",
+      "asset_ref": "",
+      "bbox": [
+        365.0,
+        860.0,
+        583.0,
+        885.0
+      ],
+      "bbox_space": "mineru_normalized_1000",
+      "block_hash": "sha256:534620e4fe702c0d7df6c5e2c623d358b74335e762ce9449f90174192e50bd35",
+      "block_id": "dblock_7917e9e474d78de772ca54d4",
+      "block_kind": "text_segment",
+      "figure_kind": null,
+      "locator": "page:2;item:6;bbox:365.0,860.0,583.0,885.0",
+      "order_index": 33,
+      "page_no": 2,
+      "page_order_index": 5,
+      "page_order_source": "pdf_reading_regions/v6",
+      "region_ordinal": 0,
+      "role_hint": "body",
+      "source_block_id": "p2:mineru_p2_i7",
+      "source_boundary_reason": "mineru_source_bound",
+      "source_boundary_receipt": {
+        "bbox": [
+          365.0,
+          860.0,
+          583.0,
+          885.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "contract_version": "mineru_source_bound/v1",
+        "page_no": 2,
+        "parser_text_hash": "sha256:1cdcabf88e9da5007b3daef03f433057703eb0ec99ca7b3d8c94133cf2e3352c",
+        "quality_issues": [
+          "source_pdf_bbox_text_unavailable"
+        ],
+        "reason": "mineru_source_bound",
+        "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+        "source_fragment_coverage_status": "complete",
+        "source_item_id": "p2:mineru_p2_i7",
+        "source_page_count": 2,
+        "status": "ocr_accepted",
+        "verifier_engine": null
+      },
+      "source_boundary_status": "ocr_accepted",
+      "source_fragment_coverage_status": "complete",
+      "source_fragment_index": 1,
+      "source_heading_label": null,
+      "source_heading_label_kind": null,
+      "source_item_id": "p2:mineru_p2_i7",
+      "source_ref": {
+        "bbox": [
+          365.0,
+          860.0,
+          583.0,
+          885.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "fragment_count": 1,
+        "fragment_index": 1,
+        "native_word_span": null,
+        "page_no": 2,
+        "source_boundary_receipt": {
+          "bbox": [
+            365.0,
+            860.0,
+            583.0,
+            885.0
+          ],
+          "bbox_space": "mineru_normalized_1000",
+          "contract_version": "mineru_source_bound/v1",
+          "page_no": 2,
+          "parser_text_hash": "sha256:1cdcabf88e9da5007b3daef03f433057703eb0ec99ca7b3d8c94133cf2e3352c",
+          "quality_issues": [
+            "source_pdf_bbox_text_unavailable"
+          ],
+          "reason": "mineru_source_bound",
+          "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+          "source_fragment_coverage_status": "complete",
+          "source_item_id": "p2:mineru_p2_i7",
+          "source_page_count": 2,
+          "status": "ocr_accepted",
+          "verifier_engine": null
+        },
+        "source_fragment_coverage_status": "complete",
+        "source_item_bbox": [
+          365.0,
+          860.0,
+          583.0,
+          885.0
+        ],
+        "source_item_id": "p2:mineru_p2_i7",
+        "source_item_page_no": 2,
+        "source_type": "mineru_document_block"
+      },
+      "text": "【贮藏】密闭，在干燥处保存。",
+      "text_hash": "sha256:1cdcabf88e9da5007b3daef03f433057703eb0ec99ca7b3d8c94133cf2e3352c",
+      "unit_kind": "block"
+    },
+    {
+      "asset_hash": "",
+      "asset_ref": "",
+      "bbox": [
+        655.0,
+        28.0,
+        923.0,
+        80.0
+      ],
+      "bbox_space": "mineru_normalized_1000",
+      "block_hash": "sha256:9f31ed711a4bf93b023ec69a702f6b8cbc00668f4da613a8707c8d734b1fc4d8",
+      "block_id": "dblock_608cb79257a55eaefbc1606e",
+      "block_kind": "text_segment",
+      "figure_kind": null,
+      "locator": "page:2;item:7;bbox:655.0,28.0,923.0,80.0",
+      "order_index": 34,
+      "page_no": 2,
+      "page_order_index": 6,
+      "page_order_source": "pdf_reading_regions/v6",
+      "region_ordinal": 1,
+      "role_hint": "body",
+      "source_block_id": "p2:mineru_p2_i8",
+      "source_boundary_reason": "mineru_source_bound",
+      "source_boundary_receipt": {
+        "bbox": [
+          655.0,
+          28.0,
+          923.0,
+          80.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "contract_version": "mineru_source_bound/v1",
+        "page_no": 2,
+        "parser_text_hash": "sha256:253fb0b2d46af31038c8cb2475950c628c50001975c0276259c30dceeaaa1903",
+        "quality_issues": [
+          "source_pdf_bbox_text_unavailable"
+        ],
+        "reason": "mineru_source_bound",
+        "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+        "source_fragment_coverage_status": "complete",
+        "source_item_id": "p2:mineru_p2_i8",
+        "source_page_count": 2,
+        "status": "ocr_accepted",
+        "verifier_engine": null
+      },
+      "source_boundary_status": "ocr_accepted",
+      "source_fragment_coverage_status": "complete",
+      "source_fragment_index": 1,
+      "source_heading_label": null,
+      "source_heading_label_kind": null,
+      "source_item_id": "p2:mineru_p2_i8",
+      "source_ref": {
+        "bbox": [
+          655.0,
+          28.0,
+          923.0,
+          80.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "fragment_count": 1,
+        "fragment_index": 1,
+        "native_word_span": null,
+        "page_no": 2,
+        "source_boundary_receipt": {
+          "bbox": [
+            655.0,
+            28.0,
+            923.0,
+            80.0
+          ],
+          "bbox_space": "mineru_normalized_1000",
+          "contract_version": "mineru_source_bound/v1",
+          "page_no": 2,
+          "parser_text_hash": "sha256:253fb0b2d46af31038c8cb2475950c628c50001975c0276259c30dceeaaa1903",
+          "quality_issues": [
+            "source_pdf_bbox_text_unavailable"
+          ],
+          "reason": "mineru_source_bound",
+          "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+          "source_fragment_coverage_status": "complete",
+          "source_item_id": "p2:mineru_p2_i8",
+          "source_page_count": 2,
+          "status": "ocr_accepted",
+          "verifier_engine": null
+        },
+        "source_fragment_coverage_status": "complete",
+        "source_item_bbox": [
+          655.0,
+          28.0,
+          923.0,
+          80.0
+        ],
+        "source_item_id": "p2:mineru_p2_i8",
+        "source_item_page_no": 2,
+        "source_type": "mineru_document_block"
+      },
+      "text": "【包装】模制注射剂瓶+丁基橡胶塞；30瓶/盒。",
+      "text_hash": "sha256:253fb0b2d46af31038c8cb2475950c628c50001975c0276259c30dceeaaa1903",
+      "unit_kind": "block"
+    },
+    {
+      "asset_hash": "",
+      "asset_ref": "",
+      "bbox": [
+        657.0,
+        84.0,
+        786.0,
+        109.0
+      ],
+      "bbox_space": "mineru_normalized_1000",
+      "block_hash": "sha256:3c40dd2765b135934c07079bef14c8a5dff211e2e26592e8c91390e6659ac86e",
+      "block_id": "dblock_d6ed9db33208a24c0a0d243f",
+      "block_kind": "text_segment",
+      "figure_kind": null,
+      "locator": "page:2;item:8;bbox:657.0,84.0,786.0,109.0",
+      "order_index": 35,
+      "page_no": 2,
+      "page_order_index": 7,
+      "page_order_source": "pdf_reading_regions/v6",
+      "region_ordinal": 1,
+      "role_hint": "body",
+      "source_block_id": "p2:mineru_p2_i9",
+      "source_boundary_reason": "mineru_source_bound",
+      "source_boundary_receipt": {
+        "bbox": [
+          657.0,
+          84.0,
+          786.0,
+          109.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "contract_version": "mineru_source_bound/v1",
+        "page_no": 2,
+        "parser_text_hash": "sha256:262ae992446b38c7683e8c282ae7c29691b6ced9cd69202c94bec1795b7ca073",
+        "quality_issues": [
+          "source_pdf_bbox_text_unavailable"
+        ],
+        "reason": "mineru_source_bound",
+        "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+        "source_fragment_coverage_status": "complete",
+        "source_item_id": "p2:mineru_p2_i9",
+        "source_page_count": 2,
+        "status": "ocr_accepted",
+        "verifier_engine": null
+      },
+      "source_boundary_status": "ocr_accepted",
+      "source_fragment_coverage_status": "complete",
+      "source_fragment_index": 1,
+      "source_heading_label": null,
+      "source_heading_label_kind": null,
+      "source_item_id": "p2:mineru_p2_i9",
+      "source_ref": {
+        "bbox": [
+          657.0,
+          84.0,
+          786.0,
+          109.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "fragment_count": 1,
+        "fragment_index": 1,
+        "native_word_span": null,
+        "page_no": 2,
+        "source_boundary_receipt": {
+          "bbox": [
+            657.0,
+            84.0,
+            786.0,
+            109.0
+          ],
+          "bbox_space": "mineru_normalized_1000",
+          "contract_version": "mineru_source_bound/v1",
+          "page_no": 2,
+          "parser_text_hash": "sha256:262ae992446b38c7683e8c282ae7c29691b6ced9cd69202c94bec1795b7ca073",
+          "quality_issues": [
+            "source_pdf_bbox_text_unavailable"
+          ],
+          "reason": "mineru_source_bound",
+          "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+          "source_fragment_coverage_status": "complete",
+          "source_item_id": "p2:mineru_p2_i9",
+          "source_page_count": 2,
+          "status": "ocr_accepted",
+          "verifier_engine": null
+        },
+        "source_fragment_coverage_status": "complete",
+        "source_item_bbox": [
+          657.0,
+          84.0,
+          786.0,
+          109.0
+        ],
+        "source_item_id": "p2:mineru_p2_i9",
+        "source_item_page_no": 2,
+        "source_type": "mineru_document_block"
+      },
+      "text": "【有效期】36个月",
+      "text_hash": "sha256:262ae992446b38c7683e8c282ae7c29691b6ced9cd69202c94bec1795b7ca073",
+      "unit_kind": "block"
+    },
+    {
+      "asset_hash": "",
+      "asset_ref": "",
+      "bbox": [
+        657.0,
+        112.0,
+        912.0,
+        137.0
+      ],
+      "bbox_space": "mineru_normalized_1000",
+      "block_hash": "sha256:0e55d55a56989e2f5bb5457059e0cde9f70a35aa7adb97c9a6d3a5905726dd1c",
+      "block_id": "dblock_de3c8431f2c74ea7783a4c40",
+      "block_kind": "text_segment",
+      "figure_kind": null,
+      "locator": "page:2;item:9;bbox:657.0,112.0,912.0,137.0",
+      "order_index": 36,
+      "page_no": 2,
+      "page_order_index": 8,
+      "page_order_source": "pdf_reading_regions/v6",
+      "region_ordinal": 1,
+      "role_hint": "body",
+      "source_block_id": "p2:mineru_p2_i10",
+      "source_boundary_reason": "mineru_source_bound",
+      "source_boundary_receipt": {
+        "bbox": [
+          657.0,
+          112.0,
+          912.0,
+          137.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "contract_version": "mineru_source_bound/v1",
+        "page_no": 2,
+        "parser_text_hash": "sha256:12abb53c0a4dc672d30264e5e8e9418b7bca06f621e26d2f0bff496a812179f5",
+        "quality_issues": [
+          "source_pdf_bbox_text_unavailable"
+        ],
+        "reason": "mineru_source_bound",
+        "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+        "source_fragment_coverage_status": "complete",
+        "source_item_id": "p2:mineru_p2_i10",
+        "source_page_count": 2,
+        "status": "ocr_accepted",
+        "verifier_engine": null
+      },
+      "source_boundary_status": "ocr_accepted",
+      "source_fragment_coverage_status": "complete",
+      "source_fragment_index": 1,
+      "source_heading_label": null,
+      "source_heading_label_kind": null,
+      "source_item_id": "p2:mineru_p2_i10",
+      "source_ref": {
+        "bbox": [
+          657.0,
+          112.0,
+          912.0,
+          137.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "fragment_count": 1,
+        "fragment_index": 1,
+        "native_word_span": null,
+        "page_no": 2,
+        "source_boundary_receipt": {
+          "bbox": [
+            657.0,
+            112.0,
+            912.0,
+            137.0
+          ],
+          "bbox_space": "mineru_normalized_1000",
+          "contract_version": "mineru_source_bound/v1",
+          "page_no": 2,
+          "parser_text_hash": "sha256:12abb53c0a4dc672d30264e5e8e9418b7bca06f621e26d2f0bff496a812179f5",
+          "quality_issues": [
+            "source_pdf_bbox_text_unavailable"
+          ],
+          "reason": "mineru_source_bound",
+          "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+          "source_fragment_coverage_status": "complete",
+          "source_item_id": "p2:mineru_p2_i10",
+          "source_page_count": 2,
+          "status": "ocr_accepted",
+          "verifier_engine": null
+        },
+        "source_fragment_coverage_status": "complete",
+        "source_item_bbox": [
+          657.0,
+          112.0,
+          912.0,
+          137.0
+        ],
+        "source_item_id": "p2:mineru_p2_i10",
+        "source_item_page_no": 2,
+        "source_type": "mineru_document_block"
+      },
+      "text": "【执行标准】《中国药典》2020年版二部",
+      "text_hash": "sha256:12abb53c0a4dc672d30264e5e8e9418b7bca06f621e26d2f0bff496a812179f5",
+      "unit_kind": "block"
+    },
+    {
+      "asset_hash": "",
+      "asset_ref": "",
+      "bbox": [
+        657.0,
+        137.0,
+        922.0,
+        189.0
+      ],
+      "bbox_space": "mineru_normalized_1000",
+      "block_hash": "sha256:77bda9b6ec21eb9764b87ba8e3e9d8e9753e62b1b5c124e822e1bc4ff8f8d63d",
+      "block_id": "dblock_28d3a47e264c081e1b57908f",
+      "block_kind": "text_segment",
+      "figure_kind": null,
+      "locator": "page:2;item:10;bbox:657.0,137.0,922.0,189.0",
+      "order_index": 37,
+      "page_no": 2,
+      "page_order_index": 9,
+      "page_order_source": "pdf_reading_regions/v6",
+      "region_ordinal": 1,
+      "role_hint": "body",
+      "source_block_id": "p2:mineru_p2_i11",
+      "source_boundary_reason": "mineru_source_bound",
+      "source_boundary_receipt": {
+        "bbox": [
+          657.0,
+          137.0,
+          922.0,
+          189.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "contract_version": "mineru_source_bound/v1",
+        "page_no": 2,
+        "parser_text_hash": "sha256:27d442c4f7ef40ca65d8bb2021f76866ec0a534f60a75abfb142cd384c199a09",
+        "quality_issues": [
+          "source_pdf_bbox_text_unavailable"
+        ],
+        "reason": "mineru_source_bound",
+        "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+        "source_fragment_coverage_status": "complete",
+        "source_item_id": "p2:mineru_p2_i11",
+        "source_page_count": 2,
+        "status": "ocr_accepted",
+        "verifier_engine": null
+      },
+      "source_boundary_status": "ocr_accepted",
+      "source_fragment_coverage_status": "complete",
+      "source_fragment_index": 1,
+      "source_heading_label": null,
+      "source_heading_label_kind": null,
+      "source_item_id": "p2:mineru_p2_i11",
+      "source_ref": {
+        "bbox": [
+          657.0,
+          137.0,
+          922.0,
+          189.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "fragment_count": 1,
+        "fragment_index": 1,
+        "native_word_span": null,
+        "page_no": 2,
+        "source_boundary_receipt": {
+          "bbox": [
+            657.0,
+            137.0,
+            922.0,
+            189.0
+          ],
+          "bbox_space": "mineru_normalized_1000",
+          "contract_version": "mineru_source_bound/v1",
+          "page_no": 2,
+          "parser_text_hash": "sha256:27d442c4f7ef40ca65d8bb2021f76866ec0a534f60a75abfb142cd384c199a09",
+          "quality_issues": [
+            "source_pdf_bbox_text_unavailable"
+          ],
+          "reason": "mineru_source_bound",
+          "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+          "source_fragment_coverage_status": "complete",
+          "source_item_id": "p2:mineru_p2_i11",
+          "source_page_count": 2,
+          "status": "ocr_accepted",
+          "verifier_engine": null
+        },
+        "source_fragment_coverage_status": "complete",
+        "source_item_bbox": [
+          657.0,
+          137.0,
+          922.0,
+          189.0
+        ],
+        "source_item_id": "p2:mineru_p2_i11",
+        "source_item_page_no": 2,
+        "source_type": "mineru_document_block"
+      },
+      "text": "【批准文号】国药准字H21021679 (0.3g)\n国药准字H21021678 (0.25g)",
+      "text_hash": "sha256:27d442c4f7ef40ca65d8bb2021f76866ec0a534f60a75abfb142cd384c199a09",
+      "unit_kind": "block"
+    },
+    {
+      "asset_hash": "",
+      "asset_ref": "",
+      "bbox": [
+        657.0,
+        191.0,
+        783.0,
+        216.0
+      ],
+      "bbox_space": "mineru_normalized_1000",
+      "block_hash": "sha256:2bb7f8e0794aaa8b9651d9a7f7e2ac66c49ba4911699a148a0e05c37fd0054ce",
+      "block_id": "dblock_7dc9196a25e35bb2bd625b6d",
+      "block_kind": "text_segment",
+      "figure_kind": null,
+      "locator": "page:2;item:11;bbox:657.0,191.0,783.0,216.0",
+      "order_index": 38,
+      "page_no": 2,
+      "page_order_index": 10,
+      "page_order_source": "pdf_reading_regions/v6",
+      "region_ordinal": 1,
+      "role_hint": "body",
+      "source_block_id": "p2:mineru_p2_i12",
+      "source_boundary_reason": "mineru_source_bound",
+      "source_boundary_receipt": {
+        "bbox": [
+          657.0,
+          191.0,
+          783.0,
+          216.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "contract_version": "mineru_source_bound/v1",
+        "page_no": 2,
+        "parser_text_hash": "sha256:9d3082cee40d309e69ead38fa509bb4c5a01e7a6771035eb064d890381c83a9a",
+        "quality_issues": [
+          "source_pdf_bbox_text_unavailable"
+        ],
+        "reason": "mineru_source_bound",
+        "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+        "source_fragment_coverage_status": "complete",
+        "source_item_id": "p2:mineru_p2_i12",
+        "source_page_count": 2,
+        "status": "ocr_accepted",
+        "verifier_engine": null
+      },
+      "source_boundary_status": "ocr_accepted",
+      "source_fragment_coverage_status": "complete",
+      "source_fragment_index": 1,
+      "source_heading_label": null,
+      "source_heading_label_kind": null,
+      "source_item_id": "p2:mineru_p2_i12",
+      "source_ref": {
+        "bbox": [
+          657.0,
+          191.0,
+          783.0,
+          216.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "fragment_count": 1,
+        "fragment_index": 1,
+        "native_word_span": null,
+        "page_no": 2,
+        "source_boundary_receipt": {
+          "bbox": [
+            657.0,
+            191.0,
+            783.0,
+            216.0
+          ],
+          "bbox_space": "mineru_normalized_1000",
+          "contract_version": "mineru_source_bound/v1",
+          "page_no": 2,
+          "parser_text_hash": "sha256:9d3082cee40d309e69ead38fa509bb4c5a01e7a6771035eb064d890381c83a9a",
+          "quality_issues": [
+            "source_pdf_bbox_text_unavailable"
+          ],
+          "reason": "mineru_source_bound",
+          "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+          "source_fragment_coverage_status": "complete",
+          "source_item_id": "p2:mineru_p2_i12",
+          "source_page_count": 2,
+          "status": "ocr_accepted",
+          "verifier_engine": null
+        },
+        "source_fragment_coverage_status": "complete",
+        "source_item_bbox": [
+          657.0,
+          191.0,
+          783.0,
+          216.0
+        ],
+        "source_item_id": "p2:mineru_p2_i12",
+        "source_item_page_no": 2,
+        "source_type": "mineru_document_block"
+      },
+      "text": "【上市许可持有人】",
+      "text_hash": "sha256:9d3082cee40d309e69ead38fa509bb4c5a01e7a6771035eb064d890381c83a9a",
+      "unit_kind": "block"
+    },
+    {
+      "asset_hash": "",
+      "asset_ref": "",
+      "bbox": [
+        656.0,
+        218.0,
+        883.0,
+        243.0
+      ],
+      "bbox_space": "mineru_normalized_1000",
+      "block_hash": "sha256:d729dd4a15a4ac5db9305fccd5eb2269c4091692226526e5c9d5417f1f6a3af9",
+      "block_id": "dblock_47bcd3dff6b38baf5c9e3ae8",
+      "block_kind": "text_segment",
+      "figure_kind": null,
+      "locator": "page:2;item:12;bbox:656.0,218.0,883.0,243.0",
+      "order_index": 39,
+      "page_no": 2,
+      "page_order_index": 11,
+      "page_order_source": "pdf_reading_regions/v6",
+      "region_ordinal": 1,
+      "role_hint": "body",
+      "source_block_id": "p2:mineru_p2_i13",
+      "source_boundary_reason": "mineru_source_bound",
+      "source_boundary_receipt": {
+        "bbox": [
+          656.0,
+          218.0,
+          883.0,
+          243.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "contract_version": "mineru_source_bound/v1",
+        "page_no": 2,
+        "parser_text_hash": "sha256:a3dae093fc7b4dfabe13e5108aef861526d8528084ad486d0c47c5f594426b18",
+        "quality_issues": [
+          "source_pdf_bbox_text_unavailable"
+        ],
+        "reason": "mineru_source_bound",
+        "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+        "source_fragment_coverage_status": "complete",
+        "source_item_id": "p2:mineru_p2_i13",
+        "source_page_count": 2,
+        "status": "ocr_accepted",
+        "verifier_engine": null
+      },
+      "source_boundary_status": "ocr_accepted",
+      "source_fragment_coverage_status": "complete",
+      "source_fragment_index": 1,
+      "source_heading_label": null,
+      "source_heading_label_kind": null,
+      "source_item_id": "p2:mineru_p2_i13",
+      "source_ref": {
+        "bbox": [
+          656.0,
+          218.0,
+          883.0,
+          243.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "fragment_count": 1,
+        "fragment_index": 1,
+        "native_word_span": null,
+        "page_no": 2,
+        "source_boundary_receipt": {
+          "bbox": [
+            656.0,
+            218.0,
+            883.0,
+            243.0
+          ],
+          "bbox_space": "mineru_normalized_1000",
+          "contract_version": "mineru_source_bound/v1",
+          "page_no": 2,
+          "parser_text_hash": "sha256:a3dae093fc7b4dfabe13e5108aef861526d8528084ad486d0c47c5f594426b18",
+          "quality_issues": [
+            "source_pdf_bbox_text_unavailable"
+          ],
+          "reason": "mineru_source_bound",
+          "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+          "source_fragment_coverage_status": "complete",
+          "source_item_id": "p2:mineru_p2_i13",
+          "source_page_count": 2,
+          "status": "ocr_accepted",
+          "verifier_engine": null
+        },
+        "source_fragment_coverage_status": "complete",
+        "source_item_bbox": [
+          656.0,
+          218.0,
+          883.0,
+          243.0
+        ],
+        "source_item_id": "p2:mineru_p2_i13",
+        "source_item_page_no": 2,
+        "source_type": "mineru_document_block"
+      },
+      "text": "名称:美罗药业股份有限公司",
+      "text_hash": "sha256:a3dae093fc7b4dfabe13e5108aef861526d8528084ad486d0c47c5f594426b18",
+      "unit_kind": "block"
+    },
+    {
+      "asset_hash": "",
+      "asset_ref": "",
+      "bbox": [
+        656.0,
+        245.0,
+        904.0,
+        300.0
+      ],
+      "bbox_space": "mineru_normalized_1000",
+      "block_hash": "sha256:41cfdc6ea5c90126776466ec1535b3942d9f2429215d040bc5f1e8cb696fa90b",
+      "block_id": "dblock_2ea75e28ee2057565e729791",
+      "block_kind": "text_segment",
+      "figure_kind": null,
+      "locator": "page:2;item:13;bbox:656.0,245.0,904.0,300.0",
+      "order_index": 40,
+      "page_no": 2,
+      "page_order_index": 12,
+      "page_order_source": "pdf_reading_regions/v6",
+      "region_ordinal": 1,
+      "role_hint": "body",
+      "source_block_id": "p2:mineru_p2_i14",
+      "source_boundary_reason": "mineru_source_bound",
+      "source_boundary_receipt": {
+        "bbox": [
+          656.0,
+          245.0,
+          904.0,
+          300.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "contract_version": "mineru_source_bound/v1",
+        "page_no": 2,
+        "parser_text_hash": "sha256:15cd0ea3b4ecd972acf8b02201929f5a42bc02e965ce2b16430336aa69009907",
+        "quality_issues": [
+          "source_pdf_bbox_text_unavailable"
+        ],
+        "reason": "mineru_source_bound",
+        "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+        "source_fragment_coverage_status": "complete",
+        "source_item_id": "p2:mineru_p2_i14",
+        "source_page_count": 2,
+        "status": "ocr_accepted",
+        "verifier_engine": null
+      },
+      "source_boundary_status": "ocr_accepted",
+      "source_fragment_coverage_status": "complete",
+      "source_fragment_index": 1,
+      "source_heading_label": null,
+      "source_heading_label_kind": null,
+      "source_item_id": "p2:mineru_p2_i14",
+      "source_ref": {
+        "bbox": [
+          656.0,
+          245.0,
+          904.0,
+          300.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "fragment_count": 1,
+        "fragment_index": 1,
+        "native_word_span": null,
+        "page_no": 2,
+        "source_boundary_receipt": {
+          "bbox": [
+            656.0,
+            245.0,
+            904.0,
+            300.0
+          ],
+          "bbox_space": "mineru_normalized_1000",
+          "contract_version": "mineru_source_bound/v1",
+          "page_no": 2,
+          "parser_text_hash": "sha256:15cd0ea3b4ecd972acf8b02201929f5a42bc02e965ce2b16430336aa69009907",
+          "quality_issues": [
+            "source_pdf_bbox_text_unavailable"
+          ],
+          "reason": "mineru_source_bound",
+          "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+          "source_fragment_coverage_status": "complete",
+          "source_item_id": "p2:mineru_p2_i14",
+          "source_page_count": 2,
+          "status": "ocr_accepted",
+          "verifier_engine": null
+        },
+        "source_fragment_coverage_status": "complete",
+        "source_item_bbox": [
+          656.0,
+          245.0,
+          904.0,
+          300.0
+        ],
+        "source_item_id": "p2:mineru_p2_i14",
+        "source_item_page_no": 2,
+        "source_type": "mineru_document_block"
+      },
+      "text": "注册地址:大连市甘井子区营升路9号\n【生产企业】",
+      "text_hash": "sha256:15cd0ea3b4ecd972acf8b02201929f5a42bc02e965ce2b16430336aa69009907",
+      "unit_kind": "block"
+    },
+    {
+      "asset_hash": "",
+      "asset_ref": "",
+      "bbox": [
+        657.0,
+        304.0,
+        884.0,
+        329.0
+      ],
+      "bbox_space": "mineru_normalized_1000",
+      "block_hash": "sha256:3acd24ae1855af6929fb96b3f965479c3fe3931cdb96aa93b29ba5ca576a797c",
+      "block_id": "dblock_b03ad9f7627d100c7f340161",
+      "block_kind": "text_segment",
+      "figure_kind": null,
+      "locator": "page:2;item:14;bbox:657.0,304.0,884.0,329.0",
+      "order_index": 41,
+      "page_no": 2,
+      "page_order_index": 13,
+      "page_order_source": "pdf_reading_regions/v6",
+      "region_ordinal": 1,
+      "role_hint": "body",
+      "source_block_id": "p2:mineru_p2_i15",
+      "source_boundary_reason": "mineru_source_bound",
+      "source_boundary_receipt": {
+        "bbox": [
+          657.0,
+          304.0,
+          884.0,
+          329.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "contract_version": "mineru_source_bound/v1",
+        "page_no": 2,
+        "parser_text_hash": "sha256:1c7c1e88e56efe910e929eae0736cc44236354f99d3bbcdf80fbcf1b681c1d4d",
+        "quality_issues": [
+          "source_pdf_bbox_text_unavailable"
+        ],
+        "reason": "mineru_source_bound",
+        "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+        "source_fragment_coverage_status": "complete",
+        "source_item_id": "p2:mineru_p2_i15",
+        "source_page_count": 2,
+        "status": "ocr_accepted",
+        "verifier_engine": null
+      },
+      "source_boundary_status": "ocr_accepted",
+      "source_fragment_coverage_status": "complete",
+      "source_fragment_index": 1,
+      "source_heading_label": null,
+      "source_heading_label_kind": null,
+      "source_item_id": "p2:mineru_p2_i15",
+      "source_ref": {
+        "bbox": [
+          657.0,
+          304.0,
+          884.0,
+          329.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "fragment_count": 1,
+        "fragment_index": 1,
+        "native_word_span": null,
+        "page_no": 2,
+        "source_boundary_receipt": {
+          "bbox": [
+            657.0,
+            304.0,
+            884.0,
+            329.0
+          ],
+          "bbox_space": "mineru_normalized_1000",
+          "contract_version": "mineru_source_bound/v1",
+          "page_no": 2,
+          "parser_text_hash": "sha256:1c7c1e88e56efe910e929eae0736cc44236354f99d3bbcdf80fbcf1b681c1d4d",
+          "quality_issues": [
+            "source_pdf_bbox_text_unavailable"
+          ],
+          "reason": "mineru_source_bound",
+          "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+          "source_fragment_coverage_status": "complete",
+          "source_item_id": "p2:mineru_p2_i15",
+          "source_page_count": 2,
+          "status": "ocr_accepted",
+          "verifier_engine": null
+        },
+        "source_fragment_coverage_status": "complete",
+        "source_item_bbox": [
+          657.0,
+          304.0,
+          884.0,
+          329.0
+        ],
+        "source_item_id": "p2:mineru_p2_i15",
+        "source_item_page_no": 2,
+        "source_type": "mineru_document_block"
+      },
+      "text": "企业名称:美罗药业股份有限公司",
+      "text_hash": "sha256:1c7c1e88e56efe910e929eae0736cc44236354f99d3bbcdf80fbcf1b681c1d4d",
+      "unit_kind": "block"
+    },
+    {
+      "asset_hash": "",
+      "asset_ref": "",
+      "bbox": [
+        657.0,
+        332.0,
+        907.0,
+        357.0
+      ],
+      "bbox_space": "mineru_normalized_1000",
+      "block_hash": "sha256:7b3d45ac83f017ad2323f9a7df69e4be672f13b5997bb21ddcbcfc45e4a97eb4",
+      "block_id": "dblock_77a0cb308ba4b3af4a93352f",
+      "block_kind": "text_segment",
+      "figure_kind": null,
+      "locator": "page:2;item:15;bbox:657.0,332.0,907.0,357.0",
+      "order_index": 42,
+      "page_no": 2,
+      "page_order_index": 14,
+      "page_order_source": "pdf_reading_regions/v6",
+      "region_ordinal": 1,
+      "role_hint": "body",
+      "source_block_id": "p2:mineru_p2_i16",
+      "source_boundary_reason": "mineru_source_bound",
+      "source_boundary_receipt": {
+        "bbox": [
+          657.0,
+          332.0,
+          907.0,
+          357.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "contract_version": "mineru_source_bound/v1",
+        "page_no": 2,
+        "parser_text_hash": "sha256:f0fcf9a0b8ef4df05c1a22394ad07119dba5589e35b813e4c793152e9feb1a93",
+        "quality_issues": [
+          "source_pdf_bbox_text_unavailable"
+        ],
+        "reason": "mineru_source_bound",
+        "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+        "source_fragment_coverage_status": "complete",
+        "source_item_id": "p2:mineru_p2_i16",
+        "source_page_count": 2,
+        "status": "ocr_accepted",
+        "verifier_engine": null
+      },
+      "source_boundary_status": "ocr_accepted",
+      "source_fragment_coverage_status": "complete",
+      "source_fragment_index": 1,
+      "source_heading_label": null,
+      "source_heading_label_kind": null,
+      "source_item_id": "p2:mineru_p2_i16",
+      "source_ref": {
+        "bbox": [
+          657.0,
+          332.0,
+          907.0,
+          357.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "fragment_count": 1,
+        "fragment_index": 1,
+        "native_word_span": null,
+        "page_no": 2,
+        "source_boundary_receipt": {
+          "bbox": [
+            657.0,
+            332.0,
+            907.0,
+            357.0
+          ],
+          "bbox_space": "mineru_normalized_1000",
+          "contract_version": "mineru_source_bound/v1",
+          "page_no": 2,
+          "parser_text_hash": "sha256:f0fcf9a0b8ef4df05c1a22394ad07119dba5589e35b813e4c793152e9feb1a93",
+          "quality_issues": [
+            "source_pdf_bbox_text_unavailable"
+          ],
+          "reason": "mineru_source_bound",
+          "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+          "source_fragment_coverage_status": "complete",
+          "source_item_id": "p2:mineru_p2_i16",
+          "source_page_count": 2,
+          "status": "ocr_accepted",
+          "verifier_engine": null
+        },
+        "source_fragment_coverage_status": "complete",
+        "source_item_bbox": [
+          657.0,
+          332.0,
+          907.0,
+          357.0
+        ],
+        "source_item_id": "p2:mineru_p2_i16",
+        "source_item_page_no": 2,
+        "source_type": "mineru_document_block"
+      },
+      "text": "生产地址:大连市甘井子区营升路9号",
+      "text_hash": "sha256:f0fcf9a0b8ef4df05c1a22394ad07119dba5589e35b813e4c793152e9feb1a93",
+      "unit_kind": "block"
+    },
+    {
+      "asset_hash": "",
+      "asset_ref": "",
+      "bbox": [
+        657.0,
+        361.0,
+        783.0,
+        384.0
+      ],
+      "bbox_space": "mineru_normalized_1000",
+      "block_hash": "sha256:08fcd8e84608dd0f43a58b3e12138f09fc616e3065d800c9224d85f3473a2d23",
+      "block_id": "dblock_057c374f54c6e588accaa3fa",
+      "block_kind": "text_segment",
+      "figure_kind": null,
+      "locator": "page:2;item:16;bbox:657.0,361.0,783.0,384.0",
+      "order_index": 43,
+      "page_no": 2,
+      "page_order_index": 15,
+      "page_order_source": "pdf_reading_regions/v6",
+      "region_ordinal": 1,
+      "role_hint": "body",
+      "source_block_id": "p2:mineru_p2_i17",
+      "source_boundary_reason": "mineru_source_bound",
+      "source_boundary_receipt": {
+        "bbox": [
+          657.0,
+          361.0,
+          783.0,
+          384.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "contract_version": "mineru_source_bound/v1",
+        "page_no": 2,
+        "parser_text_hash": "sha256:ef017868463cc5cb2146700b71cfebcf84e0a11e14f61104ecf10d58a8f5e25e",
+        "quality_issues": [
+          "source_pdf_bbox_text_unavailable"
+        ],
+        "reason": "mineru_source_bound",
+        "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+        "source_fragment_coverage_status": "complete",
+        "source_item_id": "p2:mineru_p2_i17",
+        "source_page_count": 2,
+        "status": "ocr_accepted",
+        "verifier_engine": null
+      },
+      "source_boundary_status": "ocr_accepted",
+      "source_fragment_coverage_status": "complete",
+      "source_fragment_index": 1,
+      "source_heading_label": null,
+      "source_heading_label_kind": null,
+      "source_item_id": "p2:mineru_p2_i17",
+      "source_ref": {
+        "bbox": [
+          657.0,
+          361.0,
+          783.0,
+          384.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "fragment_count": 1,
+        "fragment_index": 1,
+        "native_word_span": null,
+        "page_no": 2,
+        "source_boundary_receipt": {
+          "bbox": [
+            657.0,
+            361.0,
+            783.0,
+            384.0
+          ],
+          "bbox_space": "mineru_normalized_1000",
+          "contract_version": "mineru_source_bound/v1",
+          "page_no": 2,
+          "parser_text_hash": "sha256:ef017868463cc5cb2146700b71cfebcf84e0a11e14f61104ecf10d58a8f5e25e",
+          "quality_issues": [
+            "source_pdf_bbox_text_unavailable"
+          ],
+          "reason": "mineru_source_bound",
+          "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+          "source_fragment_coverage_status": "complete",
+          "source_item_id": "p2:mineru_p2_i17",
+          "source_page_count": 2,
+          "status": "ocr_accepted",
+          "verifier_engine": null
+        },
+        "source_fragment_coverage_status": "complete",
+        "source_item_bbox": [
+          657.0,
+          361.0,
+          783.0,
+          384.0
+        ],
+        "source_item_id": "p2:mineru_p2_i17",
+        "source_item_page_no": 2,
+        "source_type": "mineru_document_block"
+      },
+      "text": "邮政编码:116036",
+      "text_hash": "sha256:ef017868463cc5cb2146700b71cfebcf84e0a11e14f61104ecf10d58a8f5e25e",
+      "unit_kind": "block"
+    },
+    {
+      "asset_hash": "",
+      "asset_ref": "",
+      "bbox": [
+        657.0,
+        389.0,
+        840.0,
+        413.0
+      ],
+      "bbox_space": "mineru_normalized_1000",
+      "block_hash": "sha256:0f4c1f380787bbe2d4cb6ad07cba64a71dcc2cbac9a0258f4b65959f01b1ccb2",
+      "block_id": "dblock_9e165c4e9ba6dba104702786",
+      "block_kind": "text_segment",
+      "figure_kind": null,
+      "locator": "page:2;item:17;bbox:657.0,389.0,840.0,413.0",
+      "order_index": 44,
+      "page_no": 2,
+      "page_order_index": 16,
+      "page_order_source": "pdf_reading_regions/v6",
+      "region_ordinal": 1,
+      "role_hint": "body",
+      "source_block_id": "p2:mineru_p2_i18",
+      "source_boundary_reason": "mineru_source_bound",
+      "source_boundary_receipt": {
+        "bbox": [
+          657.0,
+          389.0,
+          840.0,
+          413.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "contract_version": "mineru_source_bound/v1",
+        "page_no": 2,
+        "parser_text_hash": "sha256:9d75bb525bedf09affaabf8f1ce27ab08b5c0fb71fcbfa5e560163762802046e",
+        "quality_issues": [
+          "source_pdf_bbox_text_unavailable"
+        ],
+        "reason": "mineru_source_bound",
+        "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+        "source_fragment_coverage_status": "complete",
+        "source_item_id": "p2:mineru_p2_i18",
+        "source_page_count": 2,
+        "status": "ocr_accepted",
+        "verifier_engine": null
+      },
+      "source_boundary_status": "ocr_accepted",
+      "source_fragment_coverage_status": "complete",
+      "source_fragment_index": 1,
+      "source_heading_label": null,
+      "source_heading_label_kind": null,
+      "source_item_id": "p2:mineru_p2_i18",
+      "source_ref": {
+        "bbox": [
+          657.0,
+          389.0,
+          840.0,
+          413.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "fragment_count": 1,
+        "fragment_index": 1,
+        "native_word_span": null,
+        "page_no": 2,
+        "source_boundary_receipt": {
+          "bbox": [
+            657.0,
+            389.0,
+            840.0,
+            413.0
+          ],
+          "bbox_space": "mineru_normalized_1000",
+          "contract_version": "mineru_source_bound/v1",
+          "page_no": 2,
+          "parser_text_hash": "sha256:9d75bb525bedf09affaabf8f1ce27ab08b5c0fb71fcbfa5e560163762802046e",
+          "quality_issues": [
+            "source_pdf_bbox_text_unavailable"
+          ],
+          "reason": "mineru_source_bound",
+          "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+          "source_fragment_coverage_status": "complete",
+          "source_item_id": "p2:mineru_p2_i18",
+          "source_page_count": 2,
+          "status": "ocr_accepted",
+          "verifier_engine": null
+        },
+        "source_fragment_coverage_status": "complete",
+        "source_item_bbox": [
+          657.0,
+          389.0,
+          840.0,
+          413.0
+        ],
+        "source_item_id": "p2:mineru_p2_i18",
+        "source_item_page_no": 2,
+        "source_type": "mineru_document_block"
+      },
+      "text": "电话号码:0411-84795398",
+      "text_hash": "sha256:9d75bb525bedf09affaabf8f1ce27ab08b5c0fb71fcbfa5e560163762802046e",
+      "unit_kind": "block"
+    },
+    {
+      "asset_hash": "",
+      "asset_ref": "",
+      "bbox": [
+        657.0,
+        416.0,
+        840.0,
+        442.0
+      ],
+      "bbox_space": "mineru_normalized_1000",
+      "block_hash": "sha256:82685c2186b6fb91797456249e9b7b68070d30e6170345323b9502dd131410ba",
+      "block_id": "dblock_6e2bb2b2c80a40290d6e3be3",
+      "block_kind": "text_segment",
+      "figure_kind": null,
+      "locator": "page:2;item:18;bbox:657.0,416.0,840.0,442.0",
+      "order_index": 45,
+      "page_no": 2,
+      "page_order_index": 17,
+      "page_order_source": "pdf_reading_regions/v6",
+      "region_ordinal": 1,
+      "role_hint": "body",
+      "source_block_id": "p2:mineru_p2_i19",
+      "source_boundary_reason": "mineru_source_bound",
+      "source_boundary_receipt": {
+        "bbox": [
+          657.0,
+          416.0,
+          840.0,
+          442.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "contract_version": "mineru_source_bound/v1",
+        "page_no": 2,
+        "parser_text_hash": "sha256:1d37296f598a211c4a89affdfe0db373dc1f805ba9eb7ecaa217effd9f9e63d6",
+        "quality_issues": [
+          "source_pdf_bbox_text_unavailable"
+        ],
+        "reason": "mineru_source_bound",
+        "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+        "source_fragment_coverage_status": "complete",
+        "source_item_id": "p2:mineru_p2_i19",
+        "source_page_count": 2,
+        "status": "ocr_accepted",
+        "verifier_engine": null
+      },
+      "source_boundary_status": "ocr_accepted",
+      "source_fragment_coverage_status": "complete",
+      "source_fragment_index": 1,
+      "source_heading_label": null,
+      "source_heading_label_kind": null,
+      "source_item_id": "p2:mineru_p2_i19",
+      "source_ref": {
+        "bbox": [
+          657.0,
+          416.0,
+          840.0,
+          442.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "fragment_count": 1,
+        "fragment_index": 1,
+        "native_word_span": null,
+        "page_no": 2,
+        "source_boundary_receipt": {
+          "bbox": [
+            657.0,
+            416.0,
+            840.0,
+            442.0
+          ],
+          "bbox_space": "mineru_normalized_1000",
+          "contract_version": "mineru_source_bound/v1",
+          "page_no": 2,
+          "parser_text_hash": "sha256:1d37296f598a211c4a89affdfe0db373dc1f805ba9eb7ecaa217effd9f9e63d6",
+          "quality_issues": [
+            "source_pdf_bbox_text_unavailable"
+          ],
+          "reason": "mineru_source_bound",
+          "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+          "source_fragment_coverage_status": "complete",
+          "source_item_id": "p2:mineru_p2_i19",
+          "source_page_count": 2,
+          "status": "ocr_accepted",
+          "verifier_engine": null
+        },
+        "source_fragment_coverage_status": "complete",
+        "source_item_bbox": [
+          657.0,
+          416.0,
+          840.0,
+          442.0
+        ],
+        "source_item_id": "p2:mineru_p2_i19",
+        "source_item_page_no": 2,
+        "source_type": "mineru_document_block"
+      },
+      "text": "传真号码:0411-84795298",
+      "text_hash": "sha256:1d37296f598a211c4a89affdfe0db373dc1f805ba9eb7ecaa217effd9f9e63d6",
+      "unit_kind": "block"
+    },
+    {
+      "asset_hash": "",
+      "asset_ref": "",
+      "bbox": [
+        657.0,
+        445.0,
+        871.0,
+        468.0
+      ],
+      "bbox_space": "mineru_normalized_1000",
+      "block_hash": "sha256:ab736084411904238b0190f80ae5e78332604cc475f6c094162ea012f3136293",
+      "block_id": "dblock_2db22d28f818cd01c4b7b9dd",
+      "block_kind": "text_segment",
+      "figure_kind": null,
+      "locator": "page:2;item:19;bbox:657.0,445.0,871.0,468.0",
+      "order_index": 46,
+      "page_no": 2,
+      "page_order_index": 18,
+      "page_order_source": "pdf_reading_regions/v6",
+      "region_ordinal": 1,
+      "role_hint": "body",
+      "source_block_id": "p2:mineru_p2_i20",
+      "source_boundary_reason": "mineru_source_bound",
+      "source_boundary_receipt": {
+        "bbox": [
+          657.0,
+          445.0,
+          871.0,
+          468.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "contract_version": "mineru_source_bound/v1",
+        "page_no": 2,
+        "parser_text_hash": "sha256:e5ed2a507d562f4bc0029817ef8462308d924b14fe8eae1b0c9a455529c9deb6",
+        "quality_issues": [
+          "source_pdf_bbox_text_unavailable"
+        ],
+        "reason": "mineru_source_bound",
+        "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+        "source_fragment_coverage_status": "complete",
+        "source_item_id": "p2:mineru_p2_i20",
+        "source_page_count": 2,
+        "status": "ocr_accepted",
+        "verifier_engine": null
+      },
+      "source_boundary_status": "ocr_accepted",
+      "source_fragment_coverage_status": "complete",
+      "source_fragment_index": 1,
+      "source_heading_label": null,
+      "source_heading_label_kind": null,
+      "source_item_id": "p2:mineru_p2_i20",
+      "source_ref": {
+        "bbox": [
+          657.0,
+          445.0,
+          871.0,
+          468.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "fragment_count": 1,
+        "fragment_index": 1,
+        "native_word_span": null,
+        "page_no": 2,
+        "source_boundary_receipt": {
+          "bbox": [
+            657.0,
+            445.0,
+            871.0,
+            468.0
+          ],
+          "bbox_space": "mineru_normalized_1000",
+          "contract_version": "mineru_source_bound/v1",
+          "page_no": 2,
+          "parser_text_hash": "sha256:e5ed2a507d562f4bc0029817ef8462308d924b14fe8eae1b0c9a455529c9deb6",
+          "quality_issues": [
+            "source_pdf_bbox_text_unavailable"
+          ],
+          "reason": "mineru_source_bound",
+          "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+          "source_fragment_coverage_status": "complete",
+          "source_item_id": "p2:mineru_p2_i20",
+          "source_page_count": 2,
+          "status": "ocr_accepted",
+          "verifier_engine": null
+        },
+        "source_fragment_coverage_status": "complete",
+        "source_item_bbox": [
+          657.0,
+          445.0,
+          871.0,
+          468.0
+        ],
+        "source_item_id": "p2:mineru_p2_i20",
+        "source_item_page_no": 2,
+        "source_type": "mineru_document_block"
+      },
+      "text": "网址:www.merro.com.cn",
+      "text_hash": "sha256:e5ed2a507d562f4bc0029817ef8462308d924b14fe8eae1b0c9a455529c9deb6",
+      "unit_kind": "block"
+    },
+    {
+      "asset_hash": "",
+      "asset_ref": "",
+      "bbox": [
+        857.0,
+        931.0,
+        979.0,
+        983.0
+      ],
+      "bbox_space": "mineru_normalized_1000",
+      "block_hash": "sha256:3cc956688f020e8db1dd23804552fccd5986387e5cd0b6bee1c69c8f6b43a2b6",
+      "block_id": "dblock_67a375dc019abb6522ac530f",
+      "block_kind": "text_segment",
+      "figure_kind": null,
+      "locator": "page:2;item:20;bbox:857.0,931.0,979.0,983.0",
+      "order_index": 47,
+      "page_no": 2,
+      "page_order_index": 19,
+      "page_order_source": "pdf_reading_regions/v6",
+      "region_ordinal": 1,
+      "role_hint": "body",
+      "source_block_id": "p2:mineru_p2_i21",
+      "source_boundary_reason": "mineru_source_bound",
+      "source_boundary_receipt": {
+        "bbox": [
+          857.0,
+          931.0,
+          979.0,
+          983.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "contract_version": "mineru_source_bound/v1",
+        "page_no": 2,
+        "parser_text_hash": "sha256:0b40f13ece188dc582dbe7707e7cf37314b51ada3734ce212b13083a16c2a55a",
+        "quality_issues": [
+          "source_pdf_bbox_text_unavailable"
+        ],
+        "reason": "mineru_source_bound",
+        "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+        "source_fragment_coverage_status": "complete",
+        "source_item_id": "p2:mineru_p2_i21",
+        "source_page_count": 2,
+        "status": "ocr_accepted",
+        "verifier_engine": null
+      },
+      "source_boundary_status": "ocr_accepted",
+      "source_fragment_coverage_status": "complete",
+      "source_fragment_index": 1,
+      "source_heading_label": null,
+      "source_heading_label_kind": null,
+      "source_item_id": "p2:mineru_p2_i21",
+      "source_ref": {
+        "bbox": [
+          857.0,
+          931.0,
+          979.0,
+          983.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "fragment_count": 1,
+        "fragment_index": 1,
+        "native_word_span": null,
+        "page_no": 2,
+        "source_boundary_receipt": {
+          "bbox": [
+            857.0,
+            931.0,
+            979.0,
+            983.0
+          ],
+          "bbox_space": "mineru_normalized_1000",
+          "contract_version": "mineru_source_bound/v1",
+          "page_no": 2,
+          "parser_text_hash": "sha256:0b40f13ece188dc582dbe7707e7cf37314b51ada3734ce212b13083a16c2a55a",
+          "quality_issues": [
+            "source_pdf_bbox_text_unavailable"
+          ],
+          "reason": "mineru_source_bound",
+          "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+          "source_fragment_coverage_status": "complete",
+          "source_item_id": "p2:mineru_p2_i21",
+          "source_page_count": 2,
+          "status": "ocr_accepted",
+          "verifier_engine": null
+        },
+        "source_fragment_coverage_status": "complete",
+        "source_item_bbox": [
+          857.0,
+          931.0,
+          979.0,
+          983.0
+        ],
+        "source_item_id": "p2:mineru_p2_i21",
+        "source_item_page_no": 2,
+        "source_type": "mineru_document_block"
+      },
+      "text": "CS 扫描全能王™\n3亿人都在用的扫描App",
+      "text_hash": "sha256:0b40f13ece188dc582dbe7707e7cf37314b51ada3734ce212b13083a16c2a55a",
+      "unit_kind": "block"
+    }
+  ],
+  "figure_edges": [],
+  "figure_nodes": [],
+  "figures": [
+    {
+      "asset_hash": "",
+      "asset_ref": "",
+      "bbox": [
+        119.0,
+        366.0,
+        346.0,
+        495.0
+      ],
+      "bbox_space": "mineru_normalized_1000",
+      "caption": [],
+      "crop_transform": {
+        "effective_bbox": [
+          103.0,
+          366.0,
+          362.0,
+          527.0
+        ],
+        "kind": "normalized_1000_to_pdf_page_rect_padded_v1",
+        "node_bbox_space": "crop_normalized_1000",
+        "padding_normalized": {
+          "bottom": 32,
+          "left": 16,
+          "right": 16,
+          "top": 0
+        },
+        "source_bbox": [
+          119.0,
+          366.0,
+          346.0,
+          495.0
+        ],
+        "source_extent": [
+          1000,
+          1000
+        ]
+      },
+      "extractor_receipt": {
+        "activation_mode": "active",
+        "contract_version": "document_visual_structure/v1",
+        "policy": "external_authorized",
+        "reason": "visual_not_flowchart",
+        "route": "document_visual_structure_extract_v1"
+      },
+      "figure_id": "dfigure_d7bf4e9083842bb7828f58e0",
+      "figure_kind": "image",
+      "graph_extraction_status": "unsupported",
+      "graph_hash": "",
+      "graph_review_status": "unreviewed",
+      "note": [],
+      "page_no": 1,
+      "page_order_index": 8,
+      "parse_run_id": "prun_ea9061a5f97eb94fa94145bc8cca4f10",
+      "qa_eligible": false,
+      "source_block_id": "dblock_1d6ef90c31fc1374170a8ef2"
+    }
+  ],
+  "ir_hash": "sha256:04289580487a30d3b58700e8df0d037a4b59fd368953b3b423bd7e43640a5ac9",
+  "metrics": {
+    "block_count": 47,
+    "figure_count": 1,
+    "figure_needs_review_count": 0,
+    "limited_table_count": 0,
+    "matrix_safe_table_count": 0,
+    "needs_human_review_table_count": 0,
+    "parse_failed_table_count": 0,
+    "placeholder_table_count": 0,
+    "structured_figure_count": 0,
+    "structured_table_count": 0,
+    "table_cell_count": 0,
+    "table_count": 0,
+    "table_row_count": 0,
+    "unmapped_source_text_block_count": 0,
+    "untrusted_table_count": 0
+  },
+  "mineru_content_policy": "mineru_source_bound/v1",
+  "mineru_table_admission": {
+    "checked_cell_count": 0,
+    "content_policy": "mineru_source_bound/v1",
+    "contract_version": "table_page_alignment/v2",
+    "different_page_numbers": [],
+    "excluded_table_items": [],
+    "minimum_similarity": null,
+    "threshold": 0.9,
+    "unavailable_page_numbers": []
+  },
+  "page_coverage": {
+    "missing_page_numbers": [],
+    "pages": [
+      {
+        "failure_reason": null,
+        "page_no": 1,
+        "retry_count": 0,
+        "source_state": "image_or_graphics",
+        "status": "success"
+      },
+      {
+        "failure_reason": null,
+        "page_no": 2,
+        "retry_count": 0,
+        "source_state": "image_or_graphics",
+        "status": "success"
+      }
+    ],
+    "schema_version": "pdf_page_coverage/v1"
+  },
+  "page_order_contract_version": "pdf_reading_regions/v6",
+  "page_semantics": "physical_page",
+  "parse_run_id": "prun_ea9061a5f97eb94fa94145bc8cca4f10",
+  "parse_strategy": "mineru_table_first",
+  "parser_backend": "",
+  "parser_sources": [
+    "mineru_table_first"
+  ],
+  "run_id": null,
+  "schema_version": "document_ir/v3",
+  "source_alignment_contract_version": "pdf_bbox_text_alignment/v3",
+  "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+  "source_fragment_repair_version": "source_fragment_repair/v2",
+  "source_id": "657531d3-bd1b-4e33-b7c1-cacd6d4fd237",
+  "source_title": "注射用乳糖酸红霉素-美罗药业股份有限公司-0.3g.pdf",
+  "table_cells": [],
+  "table_rows": [],
+  "tables": []
+}

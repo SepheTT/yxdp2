@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>三种操作</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:#1B5FE0}a:hover{color:#1449B0}
+</style>
+</helmet>
+<div style="width: 1440px; height: 800px; box-sizing: border-box; background: #EEF4FB; font-family: 'PingFang SC','Microsoft YaHei',system-ui,sans-serif; color: #0F1C2E; padding: 28px; display: flex; flex-direction: column; gap: 18px">
+  <div style="font-size: 20px; font-weight: 700">药师只需要两个手势：在空隙点“＋”，或在段落里选中文字</div>
+  <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px; flex-grow: 1">
+    <div style="background: #ffffff; border-radius: 12px; border: 1px solid #D6E0EE; padding: 18px; display: flex; flex-direction: column; gap: 12px">
+      <div style="font-size: 15px; font-weight: 700">A 补漏掉的文字</div>
+      <div style="font-size: 12px; color: #5A6B82; line-height: 1.7">两段之间点“＋”；或在段内点一下放光标 → “在这里插入”。</div>
+      <div style="font-size: 13px; line-height: 1.8; background: #F7FAFD; border-radius: 8px; padding: 10px">
+        <div>…本品宜于餐前半小时，</div>
+        <div><span style="background: #1B5FE0; color: #ffffff; border-radius: 4px; padding: 1px 6px; font-size: 12px">在这里插入</span></div>
+        <div>…口服。</div>
+      </div>
+      <div style="font-size: 12px; color: #5A6B82">预览</div>
+      <div style="font-size: 13px; line-height: 1.8; border: 1px solid #E3EAF4; border-radius: 8px; padding: 10px">
+        <span style="color: #8A97AA">…慢性患者一次0.3g（1粒），一日2次。</span><span style="background: rgba(20,184,166,0.16); border-radius: 3px">本品宜于餐前半小时，凉开水送服，<b>禁</b>用热开水；<b>不</b>可打开或嚼破后服用。</span>
+      </div>
+      <div style="font-size: 12px; background: #F7FAFD; border-radius: 8px; padding: 8px 10px; line-height: 1.7">补录后这里读起来是：“……一日2次。本品宜于餐前半小时，凉开水送服，禁用热开水；不可打开或嚼破后服用。”</div>
+      <div style="font-size: 12px; color: #B45309; line-height: 1.7">数字、单位和“不/禁/忌/慎/勿/无”自动加粗，提醒逐字核对；不自动改字。</div>
+    </div>
+    <div style="background: #ffffff; border-radius: 12px; border: 1px solid #D6E0EE; padding: 18px; display: flex; flex-direction: column; gap: 12px">
+      <div style="font-size: 15px; font-weight: 700">B 改错字</div>
+      <div style="font-size: 12px; color: #5A6B82; line-height: 1.7">在段里拖选错字 → 浮出“改这几个字”。</div>
+      <div style="font-size: 13px; line-height: 1.8; background: #F7FAFD; border-radius: 8px; padding: 10px">【<span style="background: rgba(27,95,224,0.25)">禁局</span>】对本品过敏者禁用。<div><span style="background: #1B5FE0; color: #ffffff; border-radius: 4px; padding: 1px 6px; font-size: 12px">改这几个字</span></div></div>
+      <div style="display: flex; flex-direction: column; gap: 6px; font-size: 13px">
+        <div><span style="color: #5A6B82">原来：</span><span style="background: rgba(220,38,38,0.12); color: #B91C1C; text-decoration: line-through; border-radius: 3px; padding: 0 3px">禁局</span></div>
+        <label for="fix" style="color: #5A6B82; font-size: 12px">改成</label>
+        <input id="fix" type="text" value="禁忌" style="height: 34px; border: 1px solid #9DB0CC; border-radius: 8px; padding: 0 10px; font-size: 14px">
+      </div>
+      <div style="font-size: 13px; line-height: 1.8; border: 1px solid #E3EAF4; border-radius: 8px; padding: 10px">【<span style="background: rgba(220,38,38,0.12); color: #B91C1C; text-decoration: line-through">禁局</span><span style="background: rgba(20,184,166,0.16)">禁忌</span>】对本品过敏者禁用。</div>
+      <div style="font-size: 12px; color: #5A6B82; line-height: 1.7">选中内容带【】时自动切成“补/修标题”。同一段可多处更正，范围不能重叠。</div>
+    </div>
+    <div style="background: #ffffff; border-radius: 12px; border: 1px solid #D6E0EE; padding: 18px; display: flex; flex-direction: column; gap: 12px">
+      <div style="font-size: 15px; font-weight: 700">C 合成被拆开的标题</div>
+      <div style="font-size: 12px; color: #5A6B82; line-height: 1.7">先选前一段末尾，再选紧挨着的下一段开头，预览后确认。只限同页、阅读顺序相邻的两段。</div>
+      <div style="font-size: 13px; line-height: 1.8; background: #F7FAFD; border-radius: 8px; padding: 10px; display: flex; flex-direction: column; gap: 6px">
+        <div><b style="color: #5A6B82">⑫</b> ……停药后可恢复。<span style="background: rgba(27,95,224,0.25)">【禁</span> <span style="font-size: 11px; color: #1B5FE0">第 1 步</span></div>
+        <div><b style="color: #5A6B82">⑬</b> <span style="background: rgba(27,95,224,0.25)">忌】</span>对本品过敏者禁用…… <span style="font-size: 11px; color: #1B5FE0">第 2 步</span></div>
+      </div>
+      <div style="font-size: 13px; line-height: 1.8; border: 1px solid #E3EAF4; border-radius: 8px; padding: 10px">
+        <div style="color: #8A97AA">……停药后可恢复。</div>
+        <div><span style="background: rgba(220,38,38,0.12); color: #B91C1C; text-decoration: line-through">【禁｜忌】</span> → <b style="background: rgba(20,184,166,0.16)">【禁忌】</b></div>
+        <div style="color: #8A97AA">对本品过敏者禁用……</div>
+      </div>
+      <div style="font-size: 12px; color: #5A6B82; line-height: 1.7">预计其后正文归入【禁忌】，生效后检查章节。不相邻时按钮置灰：“只能合并紧挨着的两段”。</div>
+    </div>
+    <div style="background: #ffffff; border-radius: 12px; border: 1px solid #D6E0EE; padding: 18px; display: flex; flex-direction: column; gap: 12px">
+      <div style="font-size: 15px; font-weight: 700">存为草稿后的卡片</div>
+      <div style="border: 1px solid #D6E0EE; border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 8px">
+        <div style="display: flex; justify-content: space-between; align-items: center"><span style="font-size: 12px; font-weight: 700">#1 补漏掉的文字 · 第 1 页 · 在 ⑨ 之后</span><span style="font-size: 11px; background: rgba(245,158,11,0.15); color: #B45309; border-radius: 9999px; padding: 2px 8px">待确认</span></div>
+        <div style="font-size: 12px; line-height: 1.7"><span style="color: #8A97AA">…口腔或阴道念珠菌感染。</span><br><span style="background: rgba(20,184,166,0.16)">【禁　忌】对红霉素类药物过敏者禁用。</span><br><span style="color: #8A97AA">【注意事项】1.溶血性…</span></div>
+        <div style="font-size: 11px; color: #5A6B82">拟稿：Claude（对照原图抄录） 11-04 20:10</div>
+        <div style="display: flex; gap: 6px"><button type="button" style="height: 30px; padding: 0 10px; border-radius: 8px; border: 0; background: #1B5FE0; color: #ffffff; font-size: 12px">确认无误</button><button type="button" style="height: 30px; padding: 0 10px; border-radius: 8px; border: 1px solid #9DB0CC; background: #ffffff; font-size: 12px">修改</button><button type="button" style="height: 30px; padding: 0 10px; border-radius: 8px; border: 1px solid #9DB0CC; background: #ffffff; font-size: 12px">拒绝</button></div>
+      </div>
+      <div style="font-size: 12px; font-weight: 700">拒绝原因（必选）</div>
+      <div style="display: flex; flex-direction: column; gap: 6px; font-size: 12px">
+        <label><input type="radio" name="r"> 原图上没有这段</label>
+        <label><input type="radio" name="r"> 抄错了，重来</label>
+        <label><input type="radio" name="r"> 应该换文件</label>
+        <label><input type="radio" name="r"> 其他（填写）</label>
+      </div>
+      <div style="font-size: 12px; color: #5A6B82; line-height: 1.7">“确认无误”需原图已加载、底部核对框已勾；修改后回到“待确认”，原确认记录保留在历史里。点卡片，左图定位到该框并闪一下。</div>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":800}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

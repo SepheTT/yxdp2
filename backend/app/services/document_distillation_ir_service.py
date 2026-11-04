@@ -291,9 +291,18 @@ def rebuild_document_ir_derived_fields(document_ir: dict[str, Any]) -> dict[str,
     )
     ir["ir_hash"] = canonical_hash(
         {
-            **{key: ir[key] for key in (
-                "mineru_content_policy", "mineru_table_admission", "program_recognition", "page_coverage"
-            ) if key in ir},
+            **{
+                key: ir[key]
+                for key in (
+                    "mineru_content_policy",
+                    "mineru_table_admission",
+                    "program_recognition",
+                    "page_coverage",
+                    "text_supplement_operations",
+                    "text_supplement_inverse_markers",
+                )
+                if key in ir
+            },
             "schema_version": ir["schema_version"],
             "source_file_sha256": ir["source_file_sha256"],
             "page_semantics": ir["page_semantics"],
@@ -338,8 +347,11 @@ def rebuild_document_ir_derived_fields(document_ir: dict[str, Any]) -> dict[str,
                             "source_block_ids",
                         )
                     },
-                    **({"recognition_issue_codes": table["recognition_issue_codes"]}
-                       if "recognition_issue_codes" in table else {}),
+                    **(
+                        {"recognition_issue_codes": table["recognition_issue_codes"]}
+                        if "recognition_issue_codes" in table
+                        else {}
+                    ),
                 }
                 for table in tables
             ],

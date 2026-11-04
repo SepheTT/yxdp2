@@ -10,7 +10,7 @@ from datetime import date
 from pathlib import Path
 from typing import Optional
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
+from fastapi import Body, APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 
@@ -160,16 +160,24 @@ def get_kb_documents(
 @router.post("/kb/documents/{doc_id}/reparse")
 def reparse_kb(
     doc_id: str,
+    body: dict = Body(default={}),
     conn=Depends(get_db),
     current_user: CurrentUser = Depends(require_role("member")),
 ):
     try:
         result = reparse_kb_document(
-            conn, doc_id,
+            conn,
+            doc_id,
             current_user_id=current_user.user_id,
             current_user_role=current_user.role,
+            text_supplement_ack=body.get("text_supplement_ack"),
+            expected_active_pair=body.get("expected_active_pair"),
         )
     except ValueError as exc:
+        from app.services.text_supplement_contract import SupplementError
+
+        if isinstance(exc, SupplementError):
+            raise HTTPException(exc.status, detail=exc.detail) from exc
         msg = str(exc)
         if "permission denied" in msg.lower():
             raise HTTPException(status_code=403, detail=msg) from exc

@@ -1,0 +1,14 @@
+{
+  "name": "main-baseline",
+  "command": [
+    "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-textsupp/backend/.venv/bin/python",
+    "-m",
+    "unittest",
+    "backend.tests.integration.test_label_catalog_pg.CatalogPg.test_absence_completeness_is_request_scoped_for_record_and_tool",
+    "backend.tests.unit.test_chat_reference_retrieval.TestPiAndSpecializedIngress.test_pi_turn_freezes_explicit_reference_scope",
+    "backend.tests.unit.test_startup_ddl_lock_pileup",
+    "-v"
+  ],
+  "exit": 1,
+  "seconds": 4.49
+}

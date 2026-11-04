@@ -1,0 +1,170 @@
+{
+  "schema_version": "text-supplement-offline-drafts/v1",
+  "doc_id": "f43048a1-30a4-4417-8aff-b13b457c9f8a",
+  "title": "注射用乳糖酸红霉素-美罗药业股份有限公司-0.3g.pdf",
+  "source_category": "真丢行",
+  "source_replace_file": false,
+  "page_count": 2,
+  "source_artifact": "tasks/kb-chunking-direction-2026-11-04/verify-manual-list/artifacts/f43048a1-30a4-4417-8aff-b13b457c9f8a.json",
+  "source_artifact_sha256": "sha256:209b91b36cbbad027e626fb61a013bc3b148942eb99e856c75379767988cbd14",
+  "frozen_identity": {
+    "base_parse_run_id": "prun_c4823ee773ed6651bfeb62bbded7c78c",
+    "base_projection_id": "drp_03b843ac2b1c881d5bacdbe39baa5a70",
+    "base_document_ir_hash": "sha256:245a7faa25a74c12588a3dd845c0f58a43838ae909b5d3120f411e8c22708d74",
+    "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+    "source_stored_path": "/data/storage/uploads/544bb23f-692f-411b-bd24-43d9c784b623.pdf"
+  },
+  "contract_reference": {
+    "path": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-textsupp/backend/app/services/text_supplement_contract.py",
+    "sha256": "sha256:fe135ba470f6143dea59b4b7bdf295e2fe35a872e2d0d1f7bf3dc8e58869e19b",
+    "imported_module": false,
+    "scope": "pure units_for_page function only"
+  },
+  "item_count": 1,
+  "type_counts": {
+    "insert_text": 1
+  },
+  "items": [
+    {
+      "client_item_id": "f43048a1-001",
+      "doc_id": "f43048a1-30a4-4417-8aff-b13b457c9f8a",
+      "title": "注射用乳糖酸红霉素-美罗药业股份有限公司-0.3g.pdf",
+      "page": 1,
+      "page_no": 1,
+      "op": "insert_text",
+      "operation_kind": "insert_missing_lines",
+      "new_text": "【禁忌】对红霉素类药物过敏者禁用。",
+      "confidence": "medium",
+      "note": "图上位于中栏不良反应与注意事项之间；基础IR将右栏药物相互作用插在两者间，导入必须重新核定位。",
+      "bbox_space": "page_image_normalized_1000/v1",
+      "evidence_image": "tasks/kb-chunking-direction-2026-11-04/verify-manual-list/images/M32_f43048a1_p1.png",
+      "evidence_image_metadata": {
+        "path": "tasks/kb-chunking-direction-2026-11-04/verify-manual-list/images/M32_f43048a1_p1.png",
+        "sha256": "sha256:d965971ce58b41381d36a6a73260d039755a53e01e5c3ca7ba26289ff6166af4",
+        "size_px": [
+          1800,
+          1272
+        ],
+        "extent": "full_page",
+        "original_page_clip_normalized_1000": [
+          0,
+          0,
+          1000,
+          1000
+        ],
+        "render_record_file_available": true,
+        "platform_render_identity_available": false
+      },
+      "source_snapshot": {
+        "base_parse_run_id": "prun_c4823ee773ed6651bfeb62bbded7c78c",
+        "base_projection_id": "drp_03b843ac2b1c881d5bacdbe39baa5a70",
+        "base_document_ir_hash": "sha256:245a7faa25a74c12588a3dd845c0f58a43838ae909b5d3120f411e8c22708d74",
+        "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f"
+      },
+      "anchor_context": "between_body_units",
+      "anchor": {
+        "relation": "after",
+        "anchor_unit_id": "dblock_bcfda98196765b438a243ed2",
+        "next_unit_id": "dblock_024a1a2f77387f30d04fe320",
+        "sequence": 0,
+        "anchor_hash": "sha256:fbdd3a7bb66f618a05db292e5757535433b7a0306e43e0fc617c3fdea05a914e",
+        "next_unit_hash": "sha256:15ffe53680826c78740d72590551f51603916e896b5d3b3cf82f922e865c0f0e"
+      },
+      "ranges": [],
+      "after_unit_id": "dblock_bcfda98196765b438a243ed2",
+      "after_unit_text": "1. 本品可抑制卡马西平和丙戊酸等抗癫痫药的代谢，导致后者血",
+      "after_unit_text_hash": "sha256:809a09bf2f716e440e52344ea31715574f9fae2cf356f35934a318bdcaf064e5",
+      "next_unit_id": "dblock_024a1a2f77387f30d04fe320",
+      "next_unit_text": "【注意事项】",
+      "next_unit_text_hash": "sha256:451ac583c3bb8696c1b303258c5afb7054e415c5b6ff73243ff2a18170ddcec5",
+      "comparison_regions": [
+        {
+          "bbox": [
+            374,
+            729,
+            606,
+            752
+          ],
+          "bbox_source": "estimated",
+          "coordinate_derivation": "manual_estimate_on_original_page"
+        }
+      ],
+      "bbox_source": "estimated",
+      "limits": {
+        "new_text_codepoints": 17,
+        "removed_text_codepoints": 0,
+        "operation_codepoints": 17,
+        "operation_codepoints_lower_bound": 17,
+        "operation_region_union_ratio": 0.005336,
+        "counting": "Unicode codepoints; max(new,removed); exact rectangle union"
+      },
+      "over_soft": false,
+      "over_hard": false,
+      "soft_reasons": [],
+      "hard_reasons": [],
+      "blocked_reasons": [
+        "physical_reading_order_requires_reanchor"
+      ]
+    }
+  ],
+  "over_soft": false,
+  "over_hard": false,
+  "soft_reasons": [],
+  "hard_reasons": [],
+  "page_limits": {
+    "1": {
+      "region_union_ratio": 0.005336,
+      "over_hard": false
+    },
+    "2": {
+      "region_union_ratio": 0.0,
+      "over_hard": false
+    }
+  },
+  "blocked": [
+    {
+      "kind": "manual_review_gap",
+      "page": 1,
+      "reason": "中栏不良反应与注意事项之间被IR右栏内容插入；新禁忌行按图的真正相邻锚点在基础IR不相邻，需重新定位。"
+    },
+    {
+      "page": 1,
+      "kind": "item_blocked",
+      "client_item_id": "f43048a1-001",
+      "reason": "physical_reading_order_requires_reanchor"
+    }
+  ],
+  "page_reviews": [
+    {
+      "page": 1,
+      "full_page_images": [
+        "tasks/kb-chunking-direction-2026-11-04/verify-manual-list/images/M32_f43048a1_p1.png"
+      ],
+      "crop_images": [],
+      "viewed_images": [
+        "M32_f43048a1_p1.png"
+      ],
+      "full_page_viewed": true
+    },
+    {
+      "page": 2,
+      "full_page_images": [
+        "tasks/kb-chunking-direction-2026-11-04/verify-manual-list/images/M32_f43048a1_p2.png"
+      ],
+      "crop_images": [],
+      "viewed_images": [
+        "M32_f43048a1_p2.png"
+      ],
+      "full_page_viewed": true
+    }
+  ],
+  "recommend_replace_file": false,
+  "recommend_replace_file_reasons": [],
+  "notes": [],
+  "conversion_requirements": [
+    "这是离线待确认草稿，尚未导入；不得直接用作确认凭据。",
+    "导入前读取实时完整正文序列，校验基础版本、双方hash与精确范围；旧快照不证明当前活动身份。",
+    "离线截图hash不是平台render_id/整页PNG确认hash；需取得平台原页图并重新框选/绑定。",
+    "先解决blocked与硬上限；不得靠拆分大段或省略条目绕过限额。"
+  ]
+}

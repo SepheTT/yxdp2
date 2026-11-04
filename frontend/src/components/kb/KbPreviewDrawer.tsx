@@ -1,5 +1,6 @@
 "use client";
 
+import { DiagnosticSupplementTrace, DiagnosticSupplementProvider } from "@/components/library/text-supplement/DiagnosticSupplementTrace";
 import { ingestStageBadge, type DocumentIngestLike } from "@/lib/document-availability";
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -443,7 +444,84 @@ function SummaryCard({ label, value }: { label: string; value: string }) {
 
 function DiagnosticsList({ view, value }: { view: KbRetrievalDiagnosticsView; value: KbRetrievalDiagnostics }) {
   if (!value.items?.length) return <div className="py-12 text-center text-sm text-muted-foreground">当前没有项目。</div>;
-  return <div className="space-y-2">{value.items.map((item, index) => <div key={String(item.chunk_id || item.semantic_parent_id || item.source_unit_id || index)} className="rounded-lg border border-faint bg-card p-3 text-xs"><div className="flex flex-wrap gap-1.5"><Badge variant="outline">{view === "children" ? `切片 ${String(item.chunk_order ?? index + 1)}` : view === "parents" ? "父级上下文" : "不进入检索"}</Badge>{item.page_no != null ? <Badge variant="secondary">第 {String(item.page_no)} 页</Badge> : null}{item.resolution_status ? <Badge variant={item.resolution_status === "resolved" ? "success" : "warning"}>{String(item.resolution_status)}</Badge> : null}</div>{Array.isArray(item.section_path) ? <p className="mt-2 text-muted-foreground">{item.section_path.map(String).join(" › ")}</p> : null}{item.evidence_text ? <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed">{String(item.evidence_text)}</p> : null}{item.search_context ? <p className="mt-2 rounded bg-secondary/50 p-2 text-muted-foreground">检索上下文：{String(item.search_context)}</p> : null}{item.child_chunk_ids ? <p className="mt-2 text-muted-foreground">包含切片：{(item.child_chunk_ids as unknown[]).map(String).join("、")}</p> : null}{item.reason ? <p className="mt-2 text-warning-fg">原因：{String(item.reason)}</p> : null}</div>)}</div>;
+  return (
+    <DiagnosticSupplementProvider doc={value.source_document_id||""} pair={{parse_run_id:value.parse_run_id,projection_id:value.projection_id}}><div className="space-y-2">
+      {value.items.map((item, index) => (
+        <div
+          key={String(item.chunk_id || item.semantic_parent_id || item.source_unit_id || index)}
+          className="rounded-lg border border-faint bg-card p-3 text-xs"
+        >
+          <div className="flex flex-wrap gap-1.5">
+            <Badge variant="outline">
+              {view === "children"
+                ? `切片 ${String(item.chunk_order ?? index + 1)}`
+                : view === "parents"
+                  ? "父级上下文"
+                  : "不进入检索"}
+            </Badge>
+            {value.source_document_id &&
+            item.page_no &&
+            ((item.source_ref as { block_id?: string } | undefined)?.block_id || item.unit_id) ? (
+              <DiagnosticSupplementTrace
+                doc={value.source_document_id}
+                page={Number(item.page_no)}
+                pair={{ parse_run_id: value.parse_run_id, projection_id: value.projection_id }}
+                block={String(
+                  (item.source_ref as { block_id?: string } | undefined)?.block_id || item.unit_id,
+                )}
+              />
+            ) : null}
+            {item.page_no != null ? (
+              <Badge variant="secondary">第 {String(item.page_no)} 页</Badge>
+            ) : null}
+            {item.resolution_status ? (
+              <Badge variant={item.resolution_status === "resolved" ? "success" : "warning"}>
+                {String(item.resolution_status)}
+              </Badge>
+            ) : null}
+          </div>
+          {Array.isArray(item.section_path) ? (
+            <p className="mt-2 text-muted-foreground">
+              {item.section_path.map(String).join(" › ")}
+            </p>
+          ) : null}
+          {item.evidence_text ? (
+            <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed">
+              {value.source_document_id &&
+              ((item.source_ref as { block_id?: string } | undefined)?.block_id || item.unit_id) ? (
+                <DiagnosticSupplementTrace
+                  doc={value.source_document_id}
+                  page={Number(item.page_no)}
+                  pair={{ parse_run_id: value.parse_run_id, projection_id: value.projection_id }}
+                  block={String(
+                    (item.source_ref as { block_id?: string } | undefined)?.block_id ||
+                      item.unit_id,
+                  )}
+                  text={String(item.evidence_text)}
+                  sourceStart={Number(
+                    (item.source_ref as { char_start?: number } | undefined)?.char_start || 0,
+                  )}
+                />
+              ) : (
+                String(item.evidence_text)
+              )}
+            </p>
+          ) : null}
+          {item.search_context ? (
+            <p className="mt-2 rounded bg-secondary/50 p-2 text-muted-foreground">
+              检索上下文：{String(item.search_context)}
+            </p>
+          ) : null}
+          {item.child_chunk_ids ? (
+            <p className="mt-2 text-muted-foreground">
+              包含切片：{(item.child_chunk_ids as unknown[]).map(String).join("、")}
+            </p>
+          ) : null}
+          {item.reason ? <p className="mt-2 text-warning-fg">原因：{String(item.reason)}</p> : null}
+        </div>
+      ))}
+    </div></DiagnosticSupplementProvider>
+  );
 }
 
 function RetrievalPreview({ value }: { value: KbRetrievalPreview }) {

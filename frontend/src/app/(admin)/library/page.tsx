@@ -152,24 +152,31 @@ export default function LibraryPage() {
     if (!fileId) return;
     let cancelled = false;
     const request = ++fileEntryRequest.current;
-    void getLibraryFile(fileId)
+    void getLibraryFile(fileId, { includeTextSupplementSummary: true })
       .then((detail) => {
         if (cancelled || request !== fileEntryRequest.current) return;
-        setFileEntryNotice(""); setFileEntryFailed(false);
+        setFileEntryNotice("");
+        setFileEntryFailed(false);
         const category = getFileCategory(detail);
         setActiveCategory(category);
         setSelectedFolderId(null);
         setSelectedFolderOwner(undefined);
-        setSelectedScope(category === "system_knowledge_base" ? "system" : category === "my_files" ? "user" : null);
+        setSelectedScope(
+          category === "system_knowledge_base" ? "system" : category === "my_files" ? "user" : null,
+        );
         selectFile(detail);
         if (detail.owner_user_id !== getUserId() && category !== "system_knowledge_base") {
-          setFileEntryNotice("已打开搜索命中的可读文件。该文件由他人上传，不在你的个人文件列表中。");
+          setFileEntryNotice(
+            "已打开搜索命中的可读文件。该文件由他人上传，不在你的个人文件列表中。",
+          );
         }
       })
       .catch(() => {
         if (!cancelled && request === fileEntryRequest.current) {
           setFileEntryFailed(true);
-          setFileEntryNotice("打开目标文件失败，文件可能已删除、权限已变化或网络异常。请重新搜索或重试。");
+          setFileEntryNotice(
+            "打开目标文件失败，文件可能已删除、权限已变化或网络异常。请重新搜索或重试。",
+          );
         }
       });
     return () => {
@@ -261,7 +268,7 @@ export default function LibraryPage() {
     const fileId = selectedFile?.file_id;
     if (!fileId) return;
     let cancelled = false;
-    void getLibraryFile(fileId)
+    void getLibraryFile(fileId, { includeTextSupplementSummary: true })
       .then((detail) => {
         if (cancelled) return;
         // Same file, fuller record: the selected id does not change.
@@ -452,7 +459,7 @@ export default function LibraryPage() {
     setRefreshKey((k) => k + 1);
     const fileId = selectedFileIdRef.current;
     if (!fileId) return;
-    void getLibraryFile(fileId)
+    void getLibraryFile(fileId, { includeTextSupplementSummary: true })
       .then((detail) => {
         if (selectedFileIdRef.current !== fileId) return;
         setSelectedFileState((current) => (current?.file_id === fileId ? detail : current));

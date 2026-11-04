@@ -7,6 +7,7 @@ import re
 import unicodedata
 from typing import Any
 
+from app.services.document_source_public_view import FIGURE_NOTICE, NOTICE as PUBLIC_NOTICE, recognition_view
 from app.services.document_structure_contract import FIGURE_TEXT_POLICY
 
 LEGACY_VERSION = "source-qa/v1"
@@ -401,8 +402,9 @@ def generation_system(version, operation_notice_policy=None, evidence_policy=Non
 
 def strip_recognition_notice(text: str) -> str:
     """Drop the host-appended evidence notice; it is host text, never model text."""
-    from app.services.document_evidence_status_service import NOTICE
-    return text.split(NOTICE, 1)[0].rstrip()
+    from app.services.document_evidence_status_service import NOTICE, LEGACY_NOTICE
+
+    return text.split(NOTICE, 1)[0].split(LEGACY_NOTICE, 1)[0].rstrip()
 
 
 def source_recognition_notice(sources, source_ids):
@@ -414,10 +416,9 @@ def source_recognition_notice(sources, source_ids):
     lines = [NOTICE]
     for ref in source_ids:
         status = sources[ref].get("evidence_recognition") or {}
-        issues = status.get("issue_codes") or []
+        issues = (recognition_view(status) or {}).get("issue_codes") or []
         if status.get("schema_version") == "document-figure-text-recognition/v1":
-            from app.services.document_evidence_status_service import FIGURE_TEXT_NOTICE
-            lines.append(f"[{ref}] {FIGURE_TEXT_NOTICE}")
+            lines.append(f"[{ref}] {FIGURE_NOTICE}")
         if any(code in issues for code in ("source_pdf_bbox_text_mismatch", "source_pdf_text_layer_differs", "text_layer_unmappable")):
             lines.append(f"[{ref}] PDF 文字层核对未确认一致，本次采用 MinerU 识别结果。")
         if status.get("schema_version") == "document-evidence-recognition/v1":
@@ -465,25 +466,58 @@ def display_result(*, version, turn_id, result, sources, stage=None, terminal=Tr
             operation_notice = {"origin": "host", "turn_id": turn_id,
                 "allowed_effect": "read_text", "external_operations": "not_executed",
                 "text": "本次仅生成文本，未执行外部操作。" if status == "success" else "本次资料问答未执行外部操作。"}
-    return {"version": version, "turn_id": turn_id, "status": status,
-        **({'runtime_limits': result['runtime_limits']} if result.get('runtime_limits') else {}),
-        "completeness": result.get("completeness"), "semantic_review": "not_performed",
-        "display": {"mode": "source_qa", "execution": execution,
+    return {
+        "version": version,
+        "turn_id": turn_id,
+        "status": status,
+        **({"runtime_limits": result["runtime_limits"]} if result.get("runtime_limits") else {}),
+        "completeness": result.get("completeness"),
+        "semantic_review": "not_performed",
+        "display": {
+            "mode": "source_qa",
+            "execution": execution,
             "answer_scope": {"model": result.get("completeness"), "host_gaps": gaps},
-            "verification": "not_performed", **({"retrieval_notice": notice} if notice else {}), **({"operation_notice": operation_notice} if operation_notice else {})},
+            "verification": "not_performed",
+            **({"retrieval_notice": notice} if notice else {}),
+            **({"operation_notice": operation_notice} if operation_notice else {}),
+        },
         **({"failure": result["failure"]} if result.get("failure") else {}),
         **({"technical_details": {"error_code": result["error"]}} if result.get("error") else {}),
-        "question": question, "scope": scope,
-        "sources": {k: {"title": v.get("doc_title") or v.get("title"),
-                        "page": v.get("page_no") if "page_no" in v else v.get("page"),
-                        "locator": v.get("paragraph_id") or v.get("locator"),
-                        **({"source_type": v['source_type'],
-                            **{key: v['source_metadata'][key] for key in
-                               ('match_label', 'package_version', 'data_license')}}
-                           if v.get('source_type') == 'label_package' else {}),
-                        **({"recognition": v.get("evidence_recognition"), "recognition_notice": (
-                            "图中文字：程序识别、未人工核对" if v.get("source_type") == "figure_text"
-                            else "程序识别；人工核验状态未确认")}
-                           if frozen and frozen.get("recognition_policy") == RECOGNITION_POLICY
-                           and v.get('source_type') != 'label_package' else {})}
-                    for k, v in sources.items() if k in used}}
+        "question": question,
+        "scope": scope,
+        "sources": {
+            k: {
+                "title": v.get("doc_title") or v.get("title"),
+                "page": v.get("page_no") if "page_no" in v else v.get("page"),
+                "locator": v.get("paragraph_id") or v.get("locator"),
+                **(
+                    {
+                        "source_type": v["source_type"],
+                        **{
+                            key: v["source_metadata"][key] for key in ("match_label", "package_version", "data_license")
+                        },
+                    }
+                    if v.get("source_type") == "label_package"
+                    else {}
+                ),
+                **(
+                    {
+                        "recognition": recognition_view(
+                            v.get("evidence_recognition"),
+                            figure=v.get("source_type") == "figure_text",
+                            table=v.get("source_type") == "table_row",
+                        ),
+                        "recognition_notice": (
+                            FIGURE_NOTICE if v.get("source_type") == "figure_text" else PUBLIC_NOTICE
+                        ),
+                    }
+                    if frozen
+                    and frozen.get("recognition_policy") == RECOGNITION_POLICY
+                    and v.get("source_type") != "label_package"
+                    else {}
+                ),
+            }
+            for k, v in sources.items()
+            if k in used
+        },
+    }

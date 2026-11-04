@@ -925,7 +925,7 @@ def get_file_or_raise(
         f"""SELECT f.*, kd.doc_id, kd.doc_type, kd.parse_status, kd.index_status, kd.parse_strategy,
                    kd.is_searchable, kd.graph_status,
                    kd.availability_state, kd.ingest_warning_codes_json,
-                   kd.active_parse_run_id, kd.latest_parse_run_id,
+                   kd.active_parse_run_id, kd.latest_parse_run_id, kd.active_retrieval_projection_id,
                    arp.status AS active_projection_status,
                    arp.stats_json AS active_projection_stats_json
             FROM files f
@@ -1332,6 +1332,8 @@ def reprocess_file(
     user_id: str,
     is_admin: bool = False,
     target_parse_strategy: str | None = None,
+    text_supplement_ack: dict | None = None,
+    expected_active_pair: dict | None = None,
 ) -> dict[str, Any]:
     """Re-trigger ingest for a file.
 
@@ -1389,6 +1391,17 @@ def reprocess_file(
         raise ValueError("REPROCESS_UNSUPPORTED_FOR_DOCUMENT_KNOWLEDGE")
 
     if doc:
+        from app.services.text_supplement_service import guard_reparse
+
+        supplement_intent = "mineru_rebuild" if target_parse_strategy else "library_reprocess"
+        guard_reparse(
+            conn,
+            doc["doc_id"],
+            intent=supplement_intent,
+            ack=text_supplement_ack,
+            expected_active_pair=expected_active_pair,
+            actor_user_id=user_id,
+        )
         # Existing doc → explicit reparse: a new parse version even when the
         # bytes and the policy are unchanged (D2), so a fixed parser/builder can
         # produce a roll-back-able version.
@@ -1426,6 +1439,9 @@ def reprocess_file(
                 operation_kind=OPERATION_REPARSE,
                 created_by=f"library_reprocess:{user_id}",
                 job_action="reprocess",
+                text_supplement_ack=text_supplement_ack,
+                expected_active_pair=expected_active_pair,
+                reparse_intent=supplement_intent,
             )
         except IngestRequestConflict as exc:
             conn.rollback()

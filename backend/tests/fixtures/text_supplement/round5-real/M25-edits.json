@@ -1,0 +1,585 @@
+{
+  "operations": [
+    {
+      "anchor": null,
+      "base": {
+        "base_document_ir_hash": "sha256:bd580274ac2009d32c0c1e8dc18c3d5b1f4575626880b8e66b861f6f2e7c2c2f",
+        "base_parse_run_id": "prun_a979b593a5a2de86c67b2a3067b0b770",
+        "base_projection_id": "drp_e8ff1c9601dac9612b9f3ec8b3db55d1",
+        "file_id": "2a04c313-8dc7-4037-8c91-c4ae3a5dae36",
+        "raw_artifact_hash": "sha256:7955d760be34bbfffb226353e0678f01228f0dd11d15dcf0a22c20136e6c3f9d",
+        "source_file_sha256": "df84bc9332bb6ecfad4aa4ef0be311a0bfdc583cdb9b29a3fb1083f674728762"
+      },
+      "bbox_space": "page_image_normalized_1000/v1",
+      "comparison_regions": [
+        {
+          "bbox": [
+            67.91,
+            870.66,
+            110.47,
+            890.36
+          ],
+          "range_index": 0
+        },
+        {
+          "bbox": [
+            129.56,
+            870.66,
+            177.99,
+            890.36
+          ],
+          "range_index": 1
+        }
+      ],
+      "confirmation_receipt": {
+        "base": {
+          "base_document_ir_hash": "sha256:bd580274ac2009d32c0c1e8dc18c3d5b1f4575626880b8e66b861f6f2e7c2c2f",
+          "base_parse_run_id": "prun_a979b593a5a2de86c67b2a3067b0b770",
+          "base_projection_id": "drp_e8ff1c9601dac9612b9f3ec8b3db55d1",
+          "file_id": "2a04c313-8dc7-4037-8c91-c4ae3a5dae36",
+          "raw_artifact_hash": "sha256:7955d760be34bbfffb226353e0678f01228f0dd11d15dcf0a22c20136e6c3f9d",
+          "source_file_sha256": "df84bc9332bb6ecfad4aa4ef0be311a0bfdc583cdb9b29a3fb1083f674728762"
+        },
+        "bbox_space": "page_image_normalized_1000/v1",
+        "comparison_regions": [
+          {
+            "bbox": [
+              67.91,
+              870.66,
+              110.47,
+              890.36
+            ],
+            "range_index": 0
+          },
+          {
+            "bbox": [
+              129.56,
+              870.66,
+              177.99,
+              890.36
+            ],
+            "range_index": 1
+          }
+        ],
+        "confirmed_at": "2026-11-04T18:14:56.705151+00:00",
+        "confirmed_by": {
+          "display_name": "系统管理员",
+          "role": "admin",
+          "user_id": "admin",
+          "username": "admin"
+        },
+        "confirmer_type": "human",
+        "decision": "confirm",
+        "draft_id": "tsd_5afb3ab481b1427784b09a7b9f3f31e7",
+        "page_image_sha256": "974f9f6ea7be5aca52d21167696d3aed2d57e579c9752bef8a2a3e213afdfba6",
+        "page_no": 1,
+        "payload_hash": "sha256:a984a3219deaa1e82250ac0bef65bcfe02446832e0a1ed5aa5b595b7accd395d",
+        "receipt_hash": "sha256:077d7e1e75b61cc4d85e53d7c3aa510c582968eb29461ed78590516cf19c2c56",
+        "render_id": "tsimg_b591e2653cce9e45d50715f17fb71615daf7b1c4aa34c4c579476842eafc7e35",
+        "render_spec": {
+          "alpha": false,
+          "page_rect": [
+            0.0,
+            0.0,
+            595.0,
+            842.0
+          ],
+          "pdf_rotation": 0,
+          "renderer": "pymupdf/1.27.2.2",
+          "scale": 2,
+          "unrotated_page_size": [
+            595.0,
+            842.0
+          ]
+        },
+        "revision": 1,
+        "schema_version": "text-supplement-confirmation/v1"
+      },
+      "draft_id": "tsd_5afb3ab481b1427784b09a7b9f3f31e7",
+      "draft_source_note": "",
+      "import_key": null,
+      "inverse": {
+        "after_blocks": [
+          {
+            "asset_hash": "",
+            "asset_ref": "",
+            "bbox": [
+              115.0,
+              871.0,
+              917.0,
+              926.0
+            ],
+            "bbox_space": "mineru_normalized_1000",
+            "block_hash": "sha256:23c2d3deb56a920353b98e6e1c502f6fb12081793538101ad4ccc5ed065782df",
+            "block_id": "dblock_79aa10f38e5e202cf4cd2be2",
+            "block_kind": "section_heading",
+            "figure_kind": null,
+            "locator": "page:1;item:31;bbox:115.0,871.0,917.0,926.0",
+            "order_index": 100033,
+            "page_no": 1,
+            "page_order_index": 33,
+            "page_order_source": "pdf_reading_regions/v6",
+            "region_ordinal": 0,
+            "role_hint": "body",
+            "source_block_id": "p1:mineru_p1_i32",
+            "source_boundary_reason": "",
+            "source_boundary_receipt": {
+              "bbox": [
+                115.0,
+                871.0,
+                917.0,
+                926.0
+              ],
+              "contract_version": "text-supplement-source/v1",
+              "page_no": 1,
+              "segments": [
+                {
+                  "origin": "confirmed_text",
+                  "receipt_hash": "sha256:077d7e1e75b61cc4d85e53d7c3aa510c582968eb29461ed78590516cf19c2c56",
+                  "repair_ref": "sha256:09322b82ec1d6243a7ba695c416999c2f9bc59e89a98280cd295b8f00286f31a",
+                  "text": "【禁忌】"
+                }
+              ],
+              "source_file_sha256": "df84bc9332bb6ecfad4aa4ef0be311a0bfdc583cdb9b29a3fb1083f674728762",
+              "text_hash": "sha256:159bf60ea54044feffd44eafca7169e1dfcd2010d6669b71d17962fd4ca363af"
+            },
+            "source_boundary_status": "confirmed_text",
+            "source_fragment_coverage_status": "complete",
+            "source_fragment_index": 1,
+            "source_heading_label": null,
+            "source_heading_label_kind": null,
+            "source_item_id": "p1:mineru_p1_i32",
+            "source_ref": {
+              "source_type": "confirmed_document_text"
+            },
+            "text": "【禁忌】",
+            "text_hash": "sha256:159bf60ea54044feffd44eafca7169e1dfcd2010d6669b71d17962fd4ca363af",
+            "text_supplement_created_by_operation": "tsd_5afb3ab481b1427784b09a7b9f3f31e7:1",
+            "text_supplement_segments": [
+              {
+                "operation_id": "tsd_5afb3ab481b1427784b09a7b9f3f31e7:1",
+                "origin": "confirmed_text",
+                "receipt_hash": "sha256:077d7e1e75b61cc4d85e53d7c3aa510c582968eb29461ed78590516cf19c2c56",
+                "text": "【禁忌】"
+              }
+            ],
+            "unit_kind": "block"
+          },
+          {
+            "asset_hash": "",
+            "asset_ref": "",
+            "bbox": [
+              115.0,
+              871.0,
+              917.0,
+              926.0
+            ],
+            "bbox_space": "mineru_normalized_1000",
+            "block_hash": "sha256:2e050270b4c99f99ee90de570e4af95da8332684f525cbbd0e7d89845b71ccf1",
+            "block_id": "dblock_2232a2fe8a150ae3206fb793",
+            "block_kind": "paragraph",
+            "figure_kind": null,
+            "locator": "page:1;item:31;bbox:115.0,871.0,917.0,926.0",
+            "order_index": 100034,
+            "page_no": 1,
+            "page_order_index": 34,
+            "page_order_source": "pdf_reading_regions/v6",
+            "region_ordinal": 0,
+            "role_hint": "body",
+            "source_block_id": "p1:mineru_p1_i32",
+            "source_boundary_reason": "",
+            "source_boundary_receipt": {
+              "bbox": [
+                115.0,
+                871.0,
+                917.0,
+                926.0
+              ],
+              "contract_version": "text-supplement-source/v1",
+              "page_no": 1,
+              "segments": [
+                {
+                  "origin": "original",
+                  "source_block": {
+                    "block_id": "dblock_db8a3098a5cbc66fd52c6061",
+                    "source_boundary_receipt": {
+                      "quality_issues": [
+                        "source_pdf_bbox_text_unavailable"
+                      ]
+                    },
+                    "source_boundary_status": "ocr_accepted",
+                    "text_hash": "sha256:9e6680074ff44089a0ca72c7e0ee9b4090ecc393d97216fae4fe281b6e5d5d15"
+                  },
+                  "source_start": 2,
+                  "text": "1、对本品过敏者禁用。2、出血性脑梗死患者禁用。3、脑梗死发病后24小时至2周内有脑水肿及颅内压增高者禁用。4、血压下降或血压有下降趋势者禁用。5、完全性房室传导阻滞患者禁用。6、震颤麻痹（帕金森病）患者禁用。"
+                }
+              ],
+              "source_file_sha256": "df84bc9332bb6ecfad4aa4ef0be311a0bfdc583cdb9b29a3fb1083f674728762",
+              "text_hash": "sha256:8aaac946f1c0211c9968a17f02ff63cd7ef1baecf85a50281619fcc5abf610b6"
+            },
+            "source_boundary_status": "confirmed_text",
+            "source_fragment_coverage_status": "complete",
+            "source_fragment_index": 1,
+            "source_heading_label": null,
+            "source_heading_label_kind": null,
+            "source_item_id": "p1:mineru_p1_i32",
+            "source_ref": {
+              "source_type": "confirmed_document_text"
+            },
+            "text": "1、对本品过敏者禁用。2、出血性脑梗死患者禁用。3、脑梗死发病后24小时至2周内有脑水肿及颅内压增高者禁用。4、血压下降或血压有下降趋势者禁用。5、完全性房室传导阻滞患者禁用。6、震颤麻痹（帕金森病）患者禁用。",
+            "text_hash": "sha256:8aaac946f1c0211c9968a17f02ff63cd7ef1baecf85a50281619fcc5abf610b6",
+            "text_supplement_created_by_operation": "tsd_5afb3ab481b1427784b09a7b9f3f31e7:1",
+            "text_supplement_segments": [
+              {
+                "origin": "original",
+                "source_block": {
+                  "asset_hash": "",
+                  "asset_ref": "",
+                  "bbox": [
+                    115.0,
+                    871.0,
+                    917.0,
+                    926.0
+                  ],
+                  "bbox_space": "mineru_normalized_1000",
+                  "block_hash": "sha256:c1ef356698d850710239105878aa2dc59cabc0d34aa5526cac77c6fae72d4ecb",
+                  "block_id": "dblock_db8a3098a5cbc66fd52c6061",
+                  "block_kind": "text_segment",
+                  "figure_kind": null,
+                  "locator": "page:1;item:31;bbox:115.0,871.0,917.0,926.0",
+                  "order_index": 32,
+                  "page_no": 1,
+                  "page_order_index": 33,
+                  "page_order_source": "pdf_reading_regions/v6",
+                  "region_ordinal": 0,
+                  "role_hint": "body",
+                  "source_block_id": "p1:mineru_p1_i32",
+                  "source_boundary_reason": "mineru_source_bound",
+                  "source_boundary_receipt": {
+                    "bbox": [
+                      115.0,
+                      871.0,
+                      917.0,
+                      926.0
+                    ],
+                    "bbox_space": "mineru_normalized_1000",
+                    "contract_version": "mineru_source_bound/v1",
+                    "page_no": 1,
+                    "parser_text_hash": "sha256:9e6680074ff44089a0ca72c7e0ee9b4090ecc393d97216fae4fe281b6e5d5d15",
+                    "quality_issues": [
+                      "source_pdf_bbox_text_unavailable"
+                    ],
+                    "reason": "mineru_source_bound",
+                    "source_file_sha256": "df84bc9332bb6ecfad4aa4ef0be311a0bfdc583cdb9b29a3fb1083f674728762",
+                    "source_fragment_coverage_status": "complete",
+                    "source_item_id": "p1:mineru_p1_i32",
+                    "source_page_count": 2,
+                    "status": "ocr_accepted",
+                    "verifier_engine": null
+                  },
+                  "source_boundary_status": "ocr_accepted",
+                  "source_fragment_coverage_status": "complete",
+                  "source_fragment_index": 1,
+                  "source_heading_label": null,
+                  "source_heading_label_kind": null,
+                  "source_item_id": "p1:mineru_p1_i32",
+                  "source_ref": {
+                    "bbox": [
+                      115.0,
+                      871.0,
+                      917.0,
+                      926.0
+                    ],
+                    "bbox_space": "mineru_normalized_1000",
+                    "fragment_count": 1,
+                    "fragment_index": 1,
+                    "native_word_span": null,
+                    "page_no": 1,
+                    "source_boundary_receipt": {
+                      "bbox": [
+                        115.0,
+                        871.0,
+                        917.0,
+                        926.0
+                      ],
+                      "bbox_space": "mineru_normalized_1000",
+                      "contract_version": "mineru_source_bound/v1",
+                      "page_no": 1,
+                      "parser_text_hash": "sha256:9e6680074ff44089a0ca72c7e0ee9b4090ecc393d97216fae4fe281b6e5d5d15",
+                      "quality_issues": [
+                        "source_pdf_bbox_text_unavailable"
+                      ],
+                      "reason": "mineru_source_bound",
+                      "source_file_sha256": "df84bc9332bb6ecfad4aa4ef0be311a0bfdc583cdb9b29a3fb1083f674728762",
+                      "source_fragment_coverage_status": "complete",
+                      "source_item_id": "p1:mineru_p1_i32",
+                      "source_page_count": 2,
+                      "status": "ocr_accepted",
+                      "verifier_engine": null
+                    },
+                    "source_fragment_coverage_status": "complete",
+                    "source_item_bbox": [
+                      115.0,
+                      871.0,
+                      917.0,
+                      926.0
+                    ],
+                    "source_item_id": "p1:mineru_p1_i32",
+                    "source_item_page_no": 1,
+                    "source_type": "mineru_document_block"
+                  },
+                  "text": "忌】1、对本品过敏者禁用。2、出血性脑梗死患者禁用。3、脑梗死发病后24小时至2周内有脑水肿及颅内压增高者禁用。4、血压下降或血压有下降趋势者禁用。5、完全性房室传导阻滞患者禁用。6、震颤麻痹（帕金森病）患者禁用。",
+                  "text_hash": "sha256:9e6680074ff44089a0ca72c7e0ee9b4090ecc393d97216fae4fe281b6e5d5d15",
+                  "unit_kind": "block"
+                },
+                "source_start": 2,
+                "text": "1、对本品过敏者禁用。2、出血性脑梗死患者禁用。3、脑梗死发病后24小时至2周内有脑水肿及颅内压增高者禁用。4、血压下降或血压有下降趋势者禁用。5、完全性房室传导阻滞患者禁用。6、震颤麻痹（帕金森病）患者禁用。"
+              }
+            ],
+            "unit_kind": "block"
+          }
+        ],
+        "before_blocks": [
+          {
+            "asset_hash": "",
+            "asset_ref": "",
+            "bbox": [
+              115.0,
+              871.0,
+              917.0,
+              926.0
+            ],
+            "bbox_space": "mineru_normalized_1000",
+            "block_hash": "sha256:c1ef356698d850710239105878aa2dc59cabc0d34aa5526cac77c6fae72d4ecb",
+            "block_id": "dblock_db8a3098a5cbc66fd52c6061",
+            "block_kind": "text_segment",
+            "figure_kind": null,
+            "locator": "page:1;item:31;bbox:115.0,871.0,917.0,926.0",
+            "order_index": 32,
+            "page_no": 1,
+            "page_order_index": 33,
+            "page_order_source": "pdf_reading_regions/v6",
+            "region_ordinal": 0,
+            "role_hint": "body",
+            "source_block_id": "p1:mineru_p1_i32",
+            "source_boundary_reason": "mineru_source_bound",
+            "source_boundary_receipt": {
+              "bbox": [
+                115.0,
+                871.0,
+                917.0,
+                926.0
+              ],
+              "bbox_space": "mineru_normalized_1000",
+              "contract_version": "mineru_source_bound/v1",
+              "page_no": 1,
+              "parser_text_hash": "sha256:9e6680074ff44089a0ca72c7e0ee9b4090ecc393d97216fae4fe281b6e5d5d15",
+              "quality_issues": [
+                "source_pdf_bbox_text_unavailable"
+              ],
+              "reason": "mineru_source_bound",
+              "source_file_sha256": "df84bc9332bb6ecfad4aa4ef0be311a0bfdc583cdb9b29a3fb1083f674728762",
+              "source_fragment_coverage_status": "complete",
+              "source_item_id": "p1:mineru_p1_i32",
+              "source_page_count": 2,
+              "status": "ocr_accepted",
+              "verifier_engine": null
+            },
+            "source_boundary_status": "ocr_accepted",
+            "source_fragment_coverage_status": "complete",
+            "source_fragment_index": 1,
+            "source_heading_label": null,
+            "source_heading_label_kind": null,
+            "source_item_id": "p1:mineru_p1_i32",
+            "source_ref": {
+              "bbox": [
+                115.0,
+                871.0,
+                917.0,
+                926.0
+              ],
+              "bbox_space": "mineru_normalized_1000",
+              "fragment_count": 1,
+              "fragment_index": 1,
+              "native_word_span": null,
+              "page_no": 1,
+              "source_boundary_receipt": {
+                "bbox": [
+                  115.0,
+                  871.0,
+                  917.0,
+                  926.0
+                ],
+                "bbox_space": "mineru_normalized_1000",
+                "contract_version": "mineru_source_bound/v1",
+                "page_no": 1,
+                "parser_text_hash": "sha256:9e6680074ff44089a0ca72c7e0ee9b4090ecc393d97216fae4fe281b6e5d5d15",
+                "quality_issues": [
+                  "source_pdf_bbox_text_unavailable"
+                ],
+                "reason": "mineru_source_bound",
+                "source_file_sha256": "df84bc9332bb6ecfad4aa4ef0be311a0bfdc583cdb9b29a3fb1083f674728762",
+                "source_fragment_coverage_status": "complete",
+                "source_item_id": "p1:mineru_p1_i32",
+                "source_page_count": 2,
+                "status": "ocr_accepted",
+                "verifier_engine": null
+              },
+              "source_fragment_coverage_status": "complete",
+              "source_item_bbox": [
+                115.0,
+                871.0,
+                917.0,
+                926.0
+              ],
+              "source_item_id": "p1:mineru_p1_i32",
+              "source_item_page_no": 1,
+              "source_type": "mineru_document_block"
+            },
+            "text": "忌】1、对本品过敏者禁用。2、出血性脑梗死患者禁用。3、脑梗死发病后24小时至2周内有脑水肿及颅内压增高者禁用。4、血压下降或血压有下降趋势者禁用。5、完全性房室传导阻滞患者禁用。6、震颤麻痹（帕金森病）患者禁用。",
+            "text_hash": "sha256:9e6680074ff44089a0ca72c7e0ee9b4090ecc393d97216fae4fe281b6e5d5d15",
+            "unit_kind": "block"
+          },
+          {
+            "asset_hash": "",
+            "asset_ref": "",
+            "bbox": [
+              73.0,
+              872.0,
+              105.0,
+              887.0
+            ],
+            "bbox_space": "mineru_normalized_1000",
+            "block_hash": "sha256:1e7c8d27e90829dc002ebe1dbc6926231ebdf02181f8610221250e7b9f0f11bf",
+            "block_id": "dblock_88f54f7bbdaaf378536e6442",
+            "block_kind": "section_heading",
+            "figure_kind": null,
+            "locator": "page:1;item:30;bbox:73.0,872.0,105.0,887.0",
+            "order_index": 31,
+            "page_no": 1,
+            "page_order_index": 34,
+            "page_order_source": "pdf_reading_regions/v6",
+            "region_ordinal": 0,
+            "role_hint": "heading",
+            "source_block_id": "p1:mineru_p1_i31",
+            "source_boundary_reason": "mineru_source_bound",
+            "source_boundary_receipt": {
+              "bbox": [
+                73.0,
+                872.0,
+                105.0,
+                887.0
+              ],
+              "bbox_space": "mineru_normalized_1000",
+              "contract_version": "mineru_source_bound/v1",
+              "page_no": 1,
+              "parser_text_hash": "sha256:8ebacfebb977c51cecf1cdb824259a0f1e1fddc98ad2646889f70d8b921cc59f",
+              "quality_issues": [
+                "source_pdf_bbox_text_unavailable"
+              ],
+              "reason": "mineru_source_bound",
+              "source_file_sha256": "df84bc9332bb6ecfad4aa4ef0be311a0bfdc583cdb9b29a3fb1083f674728762",
+              "source_fragment_coverage_status": "complete",
+              "source_item_id": "p1:mineru_p1_i31",
+              "source_page_count": 2,
+              "status": "ocr_accepted",
+              "verifier_engine": null
+            },
+            "source_boundary_status": "ocr_accepted",
+            "source_fragment_coverage_status": "complete",
+            "source_fragment_index": 1,
+            "source_heading_label": null,
+            "source_heading_label_kind": null,
+            "source_item_id": "p1:mineru_p1_i31",
+            "source_ref": {
+              "bbox": [
+                73.0,
+                872.0,
+                105.0,
+                887.0
+              ],
+              "bbox_space": "mineru_normalized_1000",
+              "fragment_count": 1,
+              "fragment_index": 1,
+              "native_word_span": null,
+              "page_no": 1,
+              "source_boundary_receipt": {
+                "bbox": [
+                  73.0,
+                  872.0,
+                  105.0,
+                  887.0
+                ],
+                "bbox_space": "mineru_normalized_1000",
+                "contract_version": "mineru_source_bound/v1",
+                "page_no": 1,
+                "parser_text_hash": "sha256:8ebacfebb977c51cecf1cdb824259a0f1e1fddc98ad2646889f70d8b921cc59f",
+                "quality_issues": [
+                  "source_pdf_bbox_text_unavailable"
+                ],
+                "reason": "mineru_source_bound",
+                "source_file_sha256": "df84bc9332bb6ecfad4aa4ef0be311a0bfdc583cdb9b29a3fb1083f674728762",
+                "source_fragment_coverage_status": "complete",
+                "source_item_id": "p1:mineru_p1_i31",
+                "source_page_count": 2,
+                "status": "ocr_accepted",
+                "verifier_engine": null
+              },
+              "source_fragment_coverage_status": "complete",
+              "source_item_bbox": [
+                73.0,
+                872.0,
+                105.0,
+                887.0
+              ],
+              "source_item_id": "p1:mineru_p1_i31",
+              "source_item_page_no": 1,
+              "source_type": "mineru_document_block"
+            },
+            "text": "【禁",
+            "text_hash": "sha256:8ebacfebb977c51cecf1cdb824259a0f1e1fddc98ad2646889f70d8b921cc59f",
+            "unit_kind": "block"
+          }
+        ]
+      },
+      "operation_id": "tsd_5afb3ab481b1427784b09a7b9f3f31e7:1",
+      "operation_kind": "restore_heading",
+      "page_no": 1,
+      "payload_hash": "sha256:a984a3219deaa1e82250ac0bef65bcfe02446832e0a1ed5aa5b595b7accd395d",
+      "ranges": [
+        {
+          "block_hash": "sha256:bb2258bac4111e7c4101b619505043929ba7cccadcb67926af99e67a2804e7a1",
+          "end": 2,
+          "expected_text": "【禁",
+          "start": 0,
+          "text_hash": "sha256:8ebacfebb977c51cecf1cdb824259a0f1e1fddc98ad2646889f70d8b921cc59f",
+          "unit_id": "dblock_88f54f7bbdaaf378536e6442"
+        },
+        {
+          "block_hash": "sha256:979426e37b8e9ad6b2c2e2c505781dce98044efba77aadd01ec27d3d4487fa2c",
+          "end": 2,
+          "expected_text": "忌】",
+          "start": 0,
+          "text_hash": "sha256:9e6680074ff44089a0ca72c7e0ee9b4090ecc393d97216fae4fe281b6e5d5d15",
+          "unit_id": "dblock_db8a3098a5cbc66fd52c6061"
+        }
+      ],
+      "revision": 1,
+      "small_scope_ack": false,
+      "supersedes_draft_id": null,
+      "text": "【禁忌】"
+    }
+  ],
+  "pdf_geometry": {
+    "1": {
+      "words": [],
+      "source_page_text_hash": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "verifier_engine": "pymupdf/1.27.2.2"
+    },
+    "2": {
+      "words": [],
+      "source_page_text_hash": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "verifier_engine": "pymupdf/1.27.2.2"
+    }
+  }
+}

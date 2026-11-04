@@ -1,0 +1,10 @@
+{
+  "name": "frontend-library",
+  "command": [
+    "npm",
+    "run",
+    "test:library-document-knowledge"
+  ],
+  "exit": 0,
+  "seconds": 17.488
+}

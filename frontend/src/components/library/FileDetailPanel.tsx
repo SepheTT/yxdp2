@@ -42,6 +42,12 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { useAuth } from "@/lib/auth-context";
 import { KbPreviewDrawer } from "@/components/kb/KbPreviewDrawer";
+import { ReparseGuardDialog } from "./text-supplement/ReparseGuardDialog";
+import { reparseSupplementPreflight, type ReparsePreflight } from "@/lib/api";
+import {
+  TextSupplementAttention,
+  LibraryPageSupplementPanel,
+} from "./text-supplement/LibrarySupplements";
 import { DocumentParsedContentDrawer } from "@/components/library/DocumentParsedContentDrawer";
 import { LibraryFilePreviewDialog } from "@/components/library/LibraryFilePreviewDialog";
 import { DocumentIdentityDrawer } from "@/components/library/DocumentIdentityDrawer";
@@ -270,6 +276,10 @@ export default function FileDetailPanel({
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [indexDiagnosticsOpen, setIndexDiagnosticsOpen] = useState(false);
+  const [reparseGuard, setReparseGuard] = useState<{
+    preflight: ReparsePreflight;
+    mineru: boolean;
+  } | null>(null);
   const [parsedContentOpen, setParsedContentOpen] = useState(false);
   const [identityOpen, setIdentityOpen] = useState(false);
   const [versionOpen, setVersionOpen] = useState(false);
@@ -486,10 +496,21 @@ export default function FileDetailPanel({
     }
   }
 
-  async function handleReprocess() {
+  async function handleReprocess(proof?: ReparsePreflight) {
+    if (!proof && file.doc_id) {
+      try {
+        setReparseGuard({
+          preflight: await reparseSupplementPreflight(file.doc_id, "library_reprocess"),
+          mineru: false,
+        });
+      } catch (e) {
+        toast.error(e instanceof Error ? e.message : "无法检查正文版本。");
+      }
+      return;
+    }
     setActionLoading("reprocess");
     try {
-      await reprocessLibraryFile(file.file_id);
+      await reprocessLibraryFile(file.file_id, { supplementPreflight: proof });
       toast.success("已触发重新处理");
       onFileUpdated();
     } catch (e) {
@@ -499,10 +520,24 @@ export default function FileDetailPanel({
     }
   }
 
-  async function handleMineruRebuild() {
+  async function handleMineruRebuild(proof?: ReparsePreflight) {
+    if (!proof && file.doc_id) {
+      try {
+        setReparseGuard({
+          preflight: await reparseSupplementPreflight(file.doc_id, "mineru_rebuild"),
+          mineru: true,
+        });
+      } catch (e) {
+        toast.error(e instanceof Error ? e.message : "无法检查正文版本。");
+      }
+      return;
+    }
     setActionLoading("mineru-rebuild");
     try {
-      await reprocessLibraryFile(file.file_id, { targetParseStrategy: "mineru_table_first" });
+      await reprocessLibraryFile(file.file_id, {
+        targetParseStrategy: "mineru_table_first",
+        supplementPreflight: proof,
+      });
       toast.success("已创建 MinerU 精确重建任务");
       onFileUpdated();
     } catch (e) {
@@ -853,14 +888,25 @@ export default function FileDetailPanel({
           <p className="mt-1 text-xs text-muted-foreground" data-testid="file-detail-tags">
             {metaParts.join(" · ")}
             {file.visibility_scope === "system" ? (
-              <> · <span data-testid="file-detail-source-tag">{systemSourceLabel(file.source_channel)}</span></>
+              <>
+                {" "}
+                ·{" "}
+                <span data-testid="file-detail-source-tag">
+                  {systemSourceLabel(file.source_channel)}
+                </span>
+              </>
             ) : null}
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-0.5">
           <DropdownMenu modal={false}>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" className="h-7 w-7 p-0" aria-label="更多操作" data-testid="file-detail-more">
+              <Button
+                variant="ghost"
+                className="h-7 w-7 p-0"
+                aria-label="更多操作"
+                data-testid="file-detail-more"
+              >
                 <MoreHorizontal className="h-4 w-4" />
               </Button>
             </DropdownMenuTrigger>
@@ -897,13 +943,16 @@ export default function FileDetailPanel({
                     onSelect={() => handleDocumentKnowledgeAction(knowledgeAction)}
                   >
                     <span className="flex items-center">
-                      {actionLoading === "document-source-run-retry" || documentKnowledgeRecoveryBusy ? (
+                      {actionLoading === "document-source-run-retry" ||
+                      documentKnowledgeRecoveryBusy ? (
                         <Loader2 className="mr-2 h-3 w-3 animate-spin" />
                       ) : null}
                       {knowledgeAction.label}
                     </span>
                     {knowledgeAction.hint ? (
-                      <span className="text-[11px] leading-4 text-muted-foreground">{knowledgeAction.hint}</span>
+                      <span className="text-[11px] leading-4 text-muted-foreground">
+                        {knowledgeAction.hint}
+                      </span>
                     ) : null}
                   </DropdownMenuItem>
                 )
@@ -911,19 +960,35 @@ export default function FileDetailPanel({
               {canWriteFile ? (
                 <>
                   <DropdownMenuSeparator />
-                  <DropdownMenuItem onSelect={() => { setNewName(file.original_name); setRenameOpen(true); }}>
+                  <DropdownMenuItem
+                    onSelect={() => {
+                      setNewName(file.original_name);
+                      setRenameOpen(true);
+                    }}
+                  >
                     重命名…
                   </DropdownMenuItem>
-                  <DropdownMenuItem onSelect={() => { setTargetFolder(file.folder_id); setMoveOpen(true); }}>
+                  <DropdownMenuItem
+                    onSelect={() => {
+                      setTargetFolder(file.folder_id);
+                      setMoveOpen(true);
+                    }}
+                  >
                     移动到…
                   </DropdownMenuItem>
                   {supportsArchive && file.lifecycle_status === "active" ? (
-                    <DropdownMenuItem disabled={actionLoading === "archive"} onSelect={() => setArchiveOpen(true)}>
+                    <DropdownMenuItem
+                      disabled={actionLoading === "archive"}
+                      onSelect={() => setArchiveOpen(true)}
+                    >
                       归档
                     </DropdownMenuItem>
                   ) : null}
                   {supportsArchive && file.lifecycle_status === "archived" ? (
-                    <DropdownMenuItem disabled={actionLoading === "restore"} onSelect={() => void handleLifecycle("restore")}>
+                    <DropdownMenuItem
+                      disabled={actionLoading === "restore"}
+                      onSelect={() => void handleLifecycle("restore")}
+                    >
                       恢复
                     </DropdownMenuItem>
                   ) : null}
@@ -943,7 +1008,13 @@ export default function FileDetailPanel({
               ) : null}
             </DropdownMenuContent>
           </DropdownMenu>
-          <Button variant="ghost" className="file-detail-close h-7 w-7 p-0" onClick={onClose} title="关闭" aria-label="关闭详情">
+          <Button
+            variant="ghost"
+            className="file-detail-close h-7 w-7 p-0"
+            onClick={onClose}
+            title="关闭"
+            aria-label="关闭详情"
+          >
             ×
           </Button>
         </div>
@@ -951,30 +1022,54 @@ export default function FileDetailPanel({
 
       {/* ── 2. 状态卡：唯一的「能否问答」 ──────────────────────────────── */}
       <div
-        className={cn("file-detail-summary rounded-md border px-3 py-2.5", STATUS_CARD_TONE[qaStatus.tone] ?? STATUS_CARD_TONE.secondary)}
+        className={cn(
+          "file-detail-summary rounded-md border px-3 py-2.5",
+          STATUS_CARD_TONE[qaStatus.tone] ?? STATUS_CARD_TONE.secondary,
+        )}
         data-testid="file-detail-availability-summary"
         data-tone={qaStatus.tone}
       >
         <div className="flex flex-wrap items-center gap-2">
-          <span className={cn("text-sm font-medium", STATUS_LABEL_TONE[qaStatus.tone])} data-testid="file-availability-badge">
+          <span
+            className={cn("text-sm font-medium", STATUS_LABEL_TONE[qaStatus.tone])}
+            data-testid="file-availability-badge"
+          >
             {qaStatus.label}
           </span>
           {qaStatus.progressPercent !== null ? (
-            <span className="text-xs tabular-nums text-muted-foreground">{qaStatus.progressPercent}%</span>
+            <span className="text-xs tabular-nums text-muted-foreground">
+              {qaStatus.progressPercent}%
+            </span>
           ) : null}
           {ingest.state === "processing" && file.doc_id && !file.is_authoring_attachment ? (
-            <span className="text-xs text-muted-foreground tabular-nums" data-testid="file-detail-parse-progress" aria-live="polite">
+            <span
+              className="text-xs text-muted-foreground tabular-nums"
+              data-testid="file-detail-parse-progress"
+              aria-live="polite"
+            >
               {ingest.label}
             </span>
           ) : null}
         </div>
         {qaStatus.tone === "info" && qaStatus.progressPercent !== null ? (
-          <div className="h-1 w-full overflow-hidden rounded-full bg-info-border/40" role="progressbar" aria-valuenow={qaStatus.progressPercent} aria-valuemin={0} aria-valuemax={100}>
-            <div className="h-full bg-info-fg transition-all" style={{ width: `${Math.min(100, Math.max(0, qaStatus.progressPercent))}%` }} />
+          <div
+            className="h-1 w-full overflow-hidden rounded-full bg-info-border/40"
+            role="progressbar"
+            aria-valuenow={qaStatus.progressPercent}
+            aria-valuemin={0}
+            aria-valuemax={100}
+          >
+            <div
+              className="h-full bg-info-fg transition-all"
+              style={{ width: `${Math.min(100, Math.max(0, qaStatus.progressPercent))}%` }}
+            />
           </div>
         ) : null}
         {qaExplanation ? (
-          <p className="text-xs leading-5 text-muted-foreground" data-testid="file-detail-qa-explanation">
+          <p
+            className="text-xs leading-5 text-muted-foreground"
+            data-testid="file-detail-qa-explanation"
+          >
             {qaExplanation}
             {qaLimited && parsedContentAvailable ? (
               <button
@@ -989,7 +1084,8 @@ export default function FileDetailPanel({
         ) : null}
         {sourceProblem ? (
           <p className="text-xs leading-5 text-danger-fg" data-testid="file-detail-source-problem">
-            {sourceProblem}{sourceProblemDetail ? `：${sourceProblemDetail}` : `：${fileAvailability.detail}`}
+            {sourceProblem}
+            {sourceProblemDetail ? `：${sourceProblemDetail}` : `：${fileAvailability.detail}`}
           </p>
         ) : null}
         <div className="flex gap-2 pt-0.5">
@@ -1001,7 +1097,9 @@ export default function FileDetailPanel({
               data-testid="file-detail-reprocess-primary"
               onClick={() => void handleReprocess()}
             >
-              {actionLoading === "reprocess" ? <Loader2 className="mr-2 h-3 w-3 animate-spin" /> : null}
+              {actionLoading === "reprocess" ? (
+                <Loader2 className="mr-2 h-3 w-3 animate-spin" />
+              ) : null}
               重新处理
             </Button>
           ) : canAskDocument ? (
@@ -1029,14 +1127,11 @@ export default function FileDetailPanel({
       </div>
 
       {/* ── 3. 需要注意：只在有事时出现 ─────────────────────────────── */}
-      {attention.length > 0 ? (
-        <div className="file-detail-section" data-testid="file-detail-attention">
-          <div className="file-detail-section-title">需要注意</div>
-          <ul className="space-y-1.5 text-xs leading-5 text-warning-fg">
-            {attention.map((item) => <li key={item.key}>{item.node}</li>)}
-          </ul>
-        </div>
-      ) : null}
+      <TextSupplementAttention file={file} onChanged={onFileUpdated}>
+        {attention.length > 0 ? <ul className="space-y-1.5 text-xs leading-5 text-warning-fg">
+          {attention.map(item=><li key={item.key}>{item.node}</li>)}
+        </ul> : null}
+      </TextSupplementAttention>
 
       {/* ── 4. 整理成果：只在真的整理过时出现 ─────────────────────────── */}
       {organizationLabel ? (
@@ -1052,7 +1147,10 @@ export default function FileDetailPanel({
             <ChevronRight className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
           </button>
         ) : (
-          <div className="rounded-md border border-faint px-3 py-2 text-xs" data-testid="file-detail-organization-result">
+          <div
+            className="rounded-md border border-faint px-3 py-2 text-xs"
+            data-testid="file-detail-organization-result"
+          >
             整理成果：{organizationLabel}
           </div>
         )
@@ -1064,15 +1162,32 @@ export default function FileDetailPanel({
         <dl className="file-detail-metadata-body grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-xs">
           {showLabelIdentity ? (
             <>
-              {productText("generic_name") ? <><dt className="text-muted-foreground">通用名</dt><dd>{productText("generic_name")}</dd></> : null}
-              {dosageAndSpec ? <><dt className="text-muted-foreground">剂型·规格</dt><dd>{dosageAndSpec}</dd></> : null}
-              {productText("manufacturer") ? <><dt className="text-muted-foreground">生产厂家</dt><dd>{productText("manufacturer")}</dd></> : null}
+              {productText("generic_name") ? (
+                <>
+                  <dt className="text-muted-foreground">通用名</dt>
+                  <dd>{productText("generic_name")}</dd>
+                </>
+              ) : null}
+              {dosageAndSpec ? (
+                <>
+                  <dt className="text-muted-foreground">剂型·规格</dt>
+                  <dd>{dosageAndSpec}</dd>
+                </>
+              ) : null}
+              {productText("manufacturer") ? (
+                <>
+                  <dt className="text-muted-foreground">生产厂家</dt>
+                  <dd>{productText("manufacturer")}</dd>
+                </>
+              ) : null}
             </>
           ) : null}
           <dt className="text-muted-foreground">所在目录</dt>
           <dd>{folderName}</dd>
           <dt className="text-muted-foreground">上传</dt>
-          <dd>{file.owner_user_id === getUserId() ? "我" : "其他用户"} · {localTime(file.created_at)}</dd>
+          <dd>
+            {file.owner_user_id === getUserId() ? "我" : "其他用户"} · {localTime(file.created_at)}
+          </dd>
           {refs ? (
             <>
               <dt className="text-muted-foreground">被技能引用</dt>
@@ -1091,18 +1206,34 @@ export default function FileDetailPanel({
               <AdminRow
                 label="校对身份"
                 testId="file-detail-identity-entry"
-                status={identityView ? identityStatusLabel(identityView) : identity.error ? "加载失败" : "加载中"}
+                status={
+                  identityView
+                    ? identityStatusLabel(identityView)
+                    : identity.error
+                      ? "加载失败"
+                      : "加载中"
+                }
                 onClick={() => setIdentityOpen(true)}
               />
               <AdminRow
                 label="管理版本"
                 testId="file-detail-version-entry"
-                status={identityView ? sourceVersionLabel(identityView.source_version_state) : identity.error ? "加载失败" : "加载中"}
+                status={
+                  identityView
+                    ? sourceVersionLabel(identityView.source_version_state)
+                    : identity.error
+                      ? "加载失败"
+                      : "加载中"
+                }
                 onClick={() => setVersionOpen(true)}
               />
             </>
           ) : null}
-          <AdminRow label="诊断与维护" testId="file-detail-maintenance-entry" onClick={() => setMaintenanceOpen(true)} />
+          <AdminRow
+            label="诊断与维护"
+            testId="file-detail-maintenance-entry"
+            onClick={() => setMaintenanceOpen(true)}
+          />
         </div>
       ) : null}
 
@@ -1117,13 +1248,22 @@ export default function FileDetailPanel({
             aria-label="新文件名"
             value={newName}
             onChange={(e) => setNewName(e.target.value)}
-            onKeyDown={(e) => { if (e.key === "Enter") void handleRename(); }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") void handleRename();
+            }}
             placeholder="新文件名"
           />
           <DialogFooter>
-            <Button variant="outline" onClick={() => setRenameOpen(false)}>取消</Button>
-            <Button disabled={actionLoading === "rename" || !newName.trim()} onClick={() => void handleRename()}>
-              {actionLoading === "rename" ? <Loader2 className="mr-2 h-3 w-3 animate-spin" /> : null}
+            <Button variant="outline" onClick={() => setRenameOpen(false)}>
+              取消
+            </Button>
+            <Button
+              disabled={actionLoading === "rename" || !newName.trim()}
+              onClick={() => void handleRename()}
+            >
+              {actionLoading === "rename" ? (
+                <Loader2 className="mr-2 h-3 w-3 animate-spin" />
+              ) : null}
               确定
             </Button>
           </DialogFooter>
@@ -1152,7 +1292,9 @@ export default function FileDetailPanel({
             </SelectContent>
           </Select>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setMoveOpen(false)}>取消</Button>
+            <Button variant="outline" onClick={() => setMoveOpen(false)}>
+              取消
+            </Button>
             <Button disabled={actionLoading === "move"} onClick={() => void handleMove()}>
               {actionLoading === "move" ? <Loader2 className="mr-2 h-3 w-3 animate-spin" /> : null}
               移动
@@ -1171,7 +1313,9 @@ export default function FileDetailPanel({
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>取消</AlertDialogCancel>
-            <AlertDialogAction onClick={() => void handleLifecycle("archive")}>归档</AlertDialogAction>
+            <AlertDialogAction onClick={() => void handleLifecycle("archive")}>
+              归档
+            </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
@@ -1181,20 +1325,37 @@ export default function FileDetailPanel({
           <AlertDialogHeader>
             <AlertDialogTitle>确定删除此文件？</AlertDialogTitle>
             <AlertDialogDescription>
-              删除后文件将被标记为已删除。当前引用：技能 {refs?.skill_count ?? 0}、对话 {refs?.chat_count ?? 0}、分析 {refs?.review_count ?? 0}、文档知识 {refs?.document_knowledge_count ?? 0}。{nonCascadeNotice}
+              删除后文件将被标记为已删除。当前引用：技能 {refs?.skill_count ?? 0}、对话{" "}
+              {refs?.chat_count ?? 0}、分析 {refs?.review_count ?? 0}、文档知识{" "}
+              {refs?.document_knowledge_count ?? 0}。{nonCascadeNotice}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <div className="text-sm max-h-48 overflow-y-auto">
             {!deleteCheck && !deleteError && <p role="status">正在检查引用和删除权限…</p>}
-            {deleteCheck && <>
-              <p>将被拦截 {deleteCheck.code === "FILE_REFERENCED" ? 1 : 0} 个（被能力引用或内容发布受管）</p>
-              {deleteCheck.delete_blockers?.map((item, index) => <p key={index}>{file.original_name}：{item.reason}</p>)}
-            </>}
-            {deleteError && <p role="alert">{file.original_name}：{deleteError}</p>}
+            {deleteCheck && (
+              <>
+                <p>
+                  将被拦截 {deleteCheck.code === "FILE_REFERENCED" ? 1 : 0}{" "}
+                  个（被能力引用或内容发布受管）
+                </p>
+                {deleteCheck.delete_blockers?.map((item, index) => (
+                  <p key={index}>
+                    {file.original_name}：{item.reason}
+                  </p>
+                ))}
+              </>
+            )}
+            {deleteError && (
+              <p role="alert">
+                {file.original_name}：{deleteError}
+              </p>
+            )}
           </div>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={actionLoading === "delete"}>取消</AlertDialogCancel>
-            <Button variant="destructive" disabled={!deleteCheck?.can_delete || actionLoading === "delete"}
+            <Button
+              variant="destructive"
+              disabled={!deleteCheck?.can_delete || actionLoading === "delete"}
               onClick={() => void handleDelete()}
             >
               {actionLoading === "delete" ? "正在删除…" : "确认删除"}
@@ -1203,7 +1364,23 @@ export default function FileDetailPanel({
         </AlertDialogContent>
       </AlertDialog>
 
-      <LibraryFilePreviewDialog open={previewOpen} onOpenChange={setPreviewOpen} file={file} />
+      <ReparseGuardDialog
+        preflight={reparseGuard?.preflight || null}
+        onCancel={() => setReparseGuard(null)}
+        title={reparseGuard?.mineru ? "使用 MinerU 精确重建资料库索引？" : "重新解析并重建索引？"}
+        onConfirm={() => {
+          const guard = reparseGuard!;
+          setReparseGuard(null);
+          if (guard.mineru) void handleMineruRebuild(guard.preflight);
+          else void handleReprocess(guard.preflight);
+        }}
+      />
+      <LibraryFilePreviewDialog
+        open={previewOpen}
+        onOpenChange={setPreviewOpen}
+        file={file}
+        sidebar={(page) => <LibraryPageSupplementPanel file={file} page={page} />}
+      />
       <KbPreviewDrawer
         open={indexDiagnosticsOpen}
         onOpenChange={setIndexDiagnosticsOpen}

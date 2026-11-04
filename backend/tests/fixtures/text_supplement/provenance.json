@@ -1,0 +1,14 @@
+[
+  {
+    "draft_source": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/tasks/text-supplement-2026-11-04/drafts/by-doc/e57feb4e-5570-463a-9d82-d9ad9c785284.json",
+    "draft_sha256": "6736d8b7effb4cd059340a68cb527ec093bc57298346ba95b5d3d4a3a750e7f9",
+    "artifact_source": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/tasks/kb-chunking-direction-2026-11-04/verify-manual-list/artifacts/e57feb4e-5570-463a-9d82-d9ad9c785284.json",
+    "artifact_sha256": "dbe6ad134de25613abd672de1f08857415b197499d2421fb0ead0170b6a94a8f"
+  },
+  {
+    "draft_source": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/tasks/text-supplement-2026-11-04/drafts/by-doc/f43048a1-30a4-4417-8aff-b13b457c9f8a.json",
+    "draft_sha256": "d352adb6ffb58f71c344af32b625c997ad1f470efa8b2012b8f3c4e48e8e7a0d",
+    "artifact_source": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/tasks/kb-chunking-direction-2026-11-04/verify-manual-list/artifacts/f43048a1-30a4-4417-8aff-b13b457c9f8a.json",
+    "artifact_sha256": "209b91b36cbbad027e626fb61a013bc3b148942eb99e856c75379767988cbd14"
+  }
+]

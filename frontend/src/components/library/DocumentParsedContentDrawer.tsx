@@ -55,6 +55,13 @@ import {
   validateTableMatrix,
 } from "./document-table-matrix-editor";
 
+import {
+  LibrarySupplements,
+  SupplementPageTools,
+  SupplementUnitTools,
+  SupplementText,
+} from "./text-supplement/LibrarySupplements";
+
 type Props = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -64,16 +71,27 @@ type Props = {
 };
 
 export function DocumentParsedContentDrawer({ open, onOpenChange, file, onAskDocument, askDocumentBusy = false }: Props) {
+  const [supplementRevision, setSupplementRevision] = useState(0);
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent side="right" className="!w-full !max-w-5xl overflow-hidden">
-        {open ? <DocumentParsedContentDrawerInner key={file.file_id} file={file} onAskDocument={onAskDocument} askDocumentBusy={askDocumentBusy} /> : null}
+        {open ? (
+          <LibrarySupplements file={file} onChanged={() => setSupplementRevision(v => v+1)}>
+            <DocumentParsedContentDrawerInner
+              key={file.file_id}
+              supplementRevision={supplementRevision}
+              file={file}
+              onAskDocument={onAskDocument}
+              askDocumentBusy={askDocumentBusy}
+            />
+          </LibrarySupplements>
+        ) : null}
       </SheetContent>
     </Sheet>
   );
 }
 
-function DocumentParsedContentDrawerInner({ file, onAskDocument, askDocumentBusy }: { file: LibraryFile; onAskDocument?: () => void; askDocumentBusy: boolean }) {
+function DocumentParsedContentDrawerInner({ file, onAskDocument, askDocumentBusy, supplementRevision }: { file: LibraryFile; onAskDocument?: () => void; askDocumentBusy: boolean; supplementRevision: number }) {
   const { user } = useAuth();
   const [activeTab, setActiveTab] = useState<"structure" | "raw">("structure");
   const [loading, setLoading] = useState(true);
@@ -160,6 +178,10 @@ function DocumentParsedContentDrawerInner({ file, onAskDocument, askDocumentBusy
     await loadStructure(null, false);
     setActiveTab("raw");
   }, [loadRaw, loadStructure]);
+
+  useEffect(() => {
+    if (supplementRevision) void refreshAfterRepair();
+  }, [supplementRevision, refreshAfterRepair]);
 
   useEffect(() => {
     if (!jumpTarget) return;
@@ -353,7 +375,52 @@ function StructureUnit({ unit }: { unit: LibraryDocumentStructurePage["units"][n
   const excluded = unit.retrieval_status ? unit.retrieval_status !== "returned" : unit.resolution_status === "unresolved" || unit.source_boundary_status === "unresolved";
   const partial = unit.source_fragment_coverage_status === "partial";
   const reason = unit.retrieval_reason || unit.unresolved_reason || unit.source_boundary_reason;
-  return <div className="rounded-lg border border-faint bg-card p-3" data-testid="document-structure-unit"><div className="flex flex-wrap items-center gap-1.5"><Badge variant="outline">第 {unit.page_no ?? "?"} 页</Badge><Badge variant="secondary">{unitKindLabel(unit.unit_kind)}</Badge><Badge variant={excluded ? "warning" : "success"}>{excluded ? "不进入检索" : `检索子切片 ${unit.retrieval_chunk_count ?? 0}`}</Badge>{partial ? <Badge variant="warning">局部原文已挽救</Badge> : null}</div><p className="mt-2 text-xs text-muted-foreground">{unit.path.join(" › ") || "未归属章节"}</p>{unit.text_preview ? <p className="mt-2 line-clamp-4 whitespace-pre-wrap break-words text-sm leading-relaxed">{unit.text_preview}</p> : null}{unit.caption?.length ? <p className="mt-2 text-sm font-medium">{unit.caption.join("；")}</p> : null}{partial ? <p className="mt-2 text-xs text-warning-fg">只保留经原 PDF 边界验证的片段，不参与“全部内容”声明。</p> : null}{excluded ? <div className="mt-2 text-xs text-warning-fg"><p>原因：{describeLimit(reason)}</p>{reason ? <details className="mt-1"><summary className="cursor-pointer text-[11px] underline underline-offset-2">查看技术原因</summary><p className="mt-1 break-all font-mono text-[10px]">{reason}</p></details> : null}</div> : null}</div>;
+  return (
+    <div
+      className="rounded-lg border border-faint bg-card p-3"
+      data-testid="document-structure-unit"
+    >
+      <div className="flex flex-wrap items-center gap-1.5">
+        <Badge variant="outline">第 {unit.page_no ?? "?"} 页</Badge>
+        <Badge variant="secondary">{unitKindLabel(unit.unit_kind)}</Badge>
+        <SupplementUnitTools
+          page={unit.page_no ?? 1}
+          unit={String(unit.unit_id || unit.source_unit_id)}
+        />
+        <Badge variant={excluded ? "warning" : "success"}>
+          {excluded ? "不进入检索" : `检索子切片 ${unit.retrieval_chunk_count ?? 0}`}
+        </Badge>
+        {partial ? <Badge variant="warning">局部原文已挽救</Badge> : null}
+      </div>
+      <p className="mt-2 text-xs text-muted-foreground">{unit.path.join(" › ") || "未归属章节"}</p>
+      {unit.text_preview ? (
+        <p className="mt-2 line-clamp-4 whitespace-pre-wrap break-words text-sm leading-relaxed">
+          {unit.text_preview}
+        </p>
+      ) : null}
+      {unit.caption?.length ? (
+        <p className="mt-2 text-sm font-medium">{unit.caption.join("；")}</p>
+      ) : null}
+      {partial ? (
+        <p className="mt-2 text-xs text-warning-fg">
+          只保留经原 PDF 边界验证的片段，不参与“全部内容”声明。
+        </p>
+      ) : null}
+      {excluded ? (
+        <div className="mt-2 text-xs text-warning-fg">
+          <p>原因：{describeLimit(reason)}</p>
+          {reason ? (
+            <details className="mt-1">
+              <summary className="cursor-pointer text-[11px] underline underline-offset-2">
+                查看技术原因
+              </summary>
+              <p className="mt-1 break-all font-mono text-[10px]">{reason}</p>
+            </details>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
 }
 
 export function CapabilitySummary({ page, canRepairStructure = false, canReviewFigures = false, onJump }: { page: LibraryParsedContentPage; canRepairStructure?: boolean; canReviewFigures?: boolean; onJump: (item: LibraryParsedContentItem) => void }) {
@@ -391,7 +458,82 @@ function RawContentBrowser({ fileId, items, kind, showDecorations, canRepairStru
     return [...result.entries()];
   }, [visibleItems]);
   const filters: Array<{ value: "all" | "text" | "table" | "figure"; label: string }> = [{ value: "all", label: "全部" }, { value: "text", label: "正文" }, { value: "table", label: "表格" }, { value: "figure", label: "图形" }];
-  return <section className="space-y-3" aria-labelledby="raw-content-title"><div className="flex flex-wrap items-center justify-between gap-3"><div><h3 id="raw-content-title" className="text-sm font-semibold">按页查看</h3><p className="mt-1 text-xs text-muted-foreground">共显示 {visibleItems.length} 个解析单元</p></div><Button variant="outline" size="sm" onClick={onToggleDecorations}>{showDecorations ? "隐藏页眉页脚" : "显示页眉页脚"}</Button></div><div className="flex w-fit max-w-full gap-1 overflow-x-auto rounded-lg border border-border bg-surface-subtle p-1" role="group" aria-label="原文内容类型">{filters.map((filter) => <button key={filter.value} type="button" aria-pressed={kind === filter.value} className={`h-8 shrink-0 rounded-md px-3 text-xs font-medium transition-colors ${kind === filter.value ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`} onClick={() => onKindChange(filter.value)}>{filter.label}</button>)}</div>{groups.length ? groups.map(([pageNo, groupItems]) => <section key={pageNo} className="overflow-hidden rounded-xl border border-border bg-card shadow-sm" aria-label={pageNo === "unknown" ? "页码未知" : `第 ${pageNo} 页`}><div className="flex items-center justify-between border-b border-faint bg-surface-subtle px-4 py-2.5"><div className="flex items-center gap-2"><span className="flex h-7 w-7 items-center justify-center rounded-md bg-secondary text-xs font-semibold text-primary">{pageNo === "unknown" ? "?" : pageNo}</span><h4 className="text-sm font-semibold">{pageNo === "unknown" ? "页码未知" : `第 ${pageNo} 页`}</h4></div><span className="text-xs text-muted-foreground">{groupItems.length} 个解析单元</span></div><div className="divide-y divide-faint">{groupItems.map((item) => <ParsedItem key={`${item.kind}:${item.id}`} fileId={fileId} item={item} grouped canRepairStructure={canRepairStructure} onRepaired={onRepaired} />)}</div></section>) : <div className="rounded-xl border border-dashed border-border py-10 text-center text-sm text-muted-foreground">当前筛选条件下没有内容。</div>}</section>;
+  return (
+    <section className="space-y-3" aria-labelledby="raw-content-title">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h3 id="raw-content-title" className="text-sm font-semibold">
+            按页查看
+          </h3>
+          <p className="mt-1 text-xs text-muted-foreground">
+            共显示 {visibleItems.length} 个解析单元
+          </p>
+        </div>
+        <Button variant="outline" size="sm" onClick={onToggleDecorations}>
+          {showDecorations ? "隐藏页眉页脚" : "显示页眉页脚"}
+        </Button>
+      </div>
+      <div
+        className="flex w-fit max-w-full gap-1 overflow-x-auto rounded-lg border border-border bg-surface-subtle p-1"
+        role="group"
+        aria-label="原文内容类型"
+      >
+        {filters.map((filter) => (
+          <button
+            key={filter.value}
+            type="button"
+            aria-pressed={kind === filter.value}
+            className={`h-8 shrink-0 rounded-md px-3 text-xs font-medium transition-colors ${kind === filter.value ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}
+            onClick={() => onKindChange(filter.value)}
+          >
+            {filter.label}
+          </button>
+        ))}
+      </div>
+      {groups.length ? (
+        groups.map(([pageNo, groupItems]) => (
+          <section
+            key={pageNo}
+            className="overflow-hidden rounded-xl border border-border bg-card shadow-sm"
+            aria-label={pageNo === "unknown" ? "页码未知" : `第 ${pageNo} 页`}
+          >
+            <div className="flex items-center justify-between border-b border-faint bg-surface-subtle px-4 py-2.5">
+              <div className="flex items-center gap-2">
+                <span className="flex h-7 w-7 items-center justify-center rounded-md bg-secondary text-xs font-semibold text-primary">
+                  {pageNo === "unknown" ? "?" : pageNo}
+                </span>
+                <h4 className="text-sm font-semibold">
+                  {pageNo === "unknown" ? "页码未知" : `第 ${pageNo} 页`}
+                </h4>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="text-xs text-muted-foreground">
+                  {groupItems.length} 个解析单元
+                </span>
+                {pageNo !== "unknown" ? <SupplementPageTools page={Number(pageNo)} /> : null}
+              </div>
+            </div>
+            <div className="divide-y divide-faint">
+              {groupItems.map((item) => (
+                <ParsedItem
+                  key={`${item.kind}:${item.id}`}
+                  fileId={fileId}
+                  item={item}
+                  grouped
+                  canRepairStructure={canRepairStructure}
+                  onRepaired={onRepaired}
+                />
+              ))}
+            </div>
+          </section>
+        ))
+      ) : (
+        <div className="rounded-xl border border-dashed border-border py-10 text-center text-sm text-muted-foreground">
+          当前筛选条件下没有内容。
+        </div>
+      )}
+    </section>
+  );
 }
 
 export function ParsedItem({ fileId, item, grouped = false, canRepairStructure = false, onRepaired }: { fileId: string; item: LibraryParsedContentItem; grouped?: boolean; canRepairStructure?: boolean; onRepaired?: () => Promise<void> }) {
@@ -410,21 +552,117 @@ export function ParsedItem({ fileId, item, grouped = false, canRepairStructure =
     }
   };
   return (
-    <div className={grouped ? "p-4" : "rounded-lg border border-faint bg-card p-3"} id={parsedItemAnchor(item)} tabIndex={-1} data-testid={`parsed-content-${item.kind}`}>
+    <div
+      className={grouped ? "p-4" : "rounded-lg border border-faint bg-card p-3"}
+      id={parsedItemAnchor(item)}
+      tabIndex={-1}
+      data-testid={`parsed-content-${item.kind}`}
+    >
       <div className="mb-2 flex flex-wrap items-center gap-1.5 text-[10px] text-muted-foreground">
-        {!grouped ? <Badge variant="outline">{item.page_no != null ? `第 ${item.page_no} 页` : "页码未知"}</Badge> : null}
-        <Badge variant="secondary">{item.kind === "text" ? "正文" : item.kind === "table" ? "表格" : "图形"}</Badge>
-        {item.kind === "table" ? <Badge variant={item.matrix_status === "matrix_safe" ? "success" : "warning"}>{tableStatusLabel(item.matrix_status)}</Badge> : null}
-        {item.kind === "figure" ? <Badge variant="warning">{figureStatusLabel(item.graph_extraction_status)}{isReviewableFigure(item) ? ` / ${figureReviewLabel(item.graph_review_status)}` : ""}</Badge> : null}
-        {item.kind === "text" && (["header", "footer"].includes(item.role_hint || "") || item.source_boundary_status === "unresolved") ? <Badge variant="warning">不进入检索</Badge> : null}
-        {item.kind === "text" && item.source_fragment_coverage_status === "partial" ? <Badge variant="warning">局部挽救</Badge> : null}
-        {item.structure_candidate ? <Badge variant="warning">{item.structure_candidate.repair_origin === "untrusted_table" ? "结构不可信 · 待原图确认" : item.structure_candidate.repair_origin === "failed_table" ? "失败表格 · 待原图确认" : "疑似漏识别表格"}</Badge> : null}
+        {!grouped ? (
+          <Badge variant="outline">
+            {item.page_no != null ? `第 ${item.page_no} 页` : "页码未知"}
+          </Badge>
+        ) : null}
+        <Badge variant="secondary">
+          {item.kind === "text" ? "正文" : item.kind === "table" ? "表格" : "图形"}
+        </Badge>
+        {item.kind === "table" ? (
+          <Badge variant={item.matrix_status === "matrix_safe" ? "success" : "warning"}>
+            {tableStatusLabel(item.matrix_status)}
+          </Badge>
+        ) : null}
+        {item.kind === "figure" ? (
+          <Badge variant="warning">
+            {figureStatusLabel(item.graph_extraction_status)}
+            {isReviewableFigure(item) ? ` / ${figureReviewLabel(item.graph_review_status)}` : ""}
+          </Badge>
+        ) : null}
+        {item.kind === "text" &&
+        (["header", "footer"].includes(item.role_hint || "") ||
+          item.source_boundary_status === "unresolved") ? (
+          <Badge variant="warning">不进入检索</Badge>
+        ) : null}
+        {item.kind === "text" && item.source_fragment_coverage_status === "partial" ? (
+          <Badge variant="warning">局部挽救</Badge>
+        ) : null}
+        {item.structure_candidate ? (
+          <Badge variant="warning">
+            {item.structure_candidate.repair_origin === "untrusted_table"
+              ? "结构不可信 · 待原图确认"
+              : item.structure_candidate.repair_origin === "failed_table"
+                ? "失败表格 · 待原图确认"
+                : "疑似漏识别表格"}
+          </Badge>
+        ) : null}
       </div>
-      {item.kind === "text" ? <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">{item.text}</p> : null}
-      {item.structure_candidate ? <div className="mt-3 flex flex-col gap-2 rounded-lg border border-warning-border bg-warning-bg px-3 py-2.5 text-xs text-warning-fg sm:flex-row sm:items-center sm:justify-between"><div><p className="font-semibold">{item.structure_candidate.repair_origin === "untrusted_table" ? "该表格结构未经核验，请对照原页核对后修复。修复草稿确认前不进入检索。" : item.structure_candidate.repair_origin === "failed_table" ? "该表格校验未通过，目前不进入检索。请对照原页核对后修复。" : "该区域在 PDF 中可能是表格，但解析结果目前是正文。"}</p><p className="mt-1">人工确认前不会自动改变原文或检索内容。</p></div>{item.structure_candidate.repair_unavailable_reason ? <span>缺少可靠定位，暂不能修复</span> : canRepairStructure ? <Button variant="outline" size="sm" className="shrink-0" onClick={() => setRepairOpen(true)}>核对并修复</Button> : <span className="shrink-0 text-[11px]">仅文档所有者中的管理员可修复</span>}</div> : null}
-      {item.kind === "table" && (!item.structure_candidate || item.structure_candidate.repair_origin === "untrusted_table") ? <TableItem item={item} detail={detail as LibraryParsedTable | null} loading={loading} onLoad={loadDetail} /> : null}
-      {item.kind === "figure" ? <FigureItem canReviewStructure={canRepairStructure} fileId={fileId} item={item} detail={detail as LibraryParsedFigure | null} loading={loading} onLoad={loadDetail} onRepaired={onRepaired} /> : null}
-      {item.structure_candidate && onRepaired ? <TableStructureRepairSheet fileId={fileId} candidate={item.structure_candidate} originalText={structureCandidateOriginalText(item)} open={repairOpen} onOpenChange={setRepairOpen} onRepaired={onRepaired} /> : null}
+      {item.kind === "text" ? (
+        <div className="flex items-start gap-2">
+          <p className="min-w-0 flex-1 whitespace-pre-wrap break-words text-sm leading-relaxed">
+            <SupplementText page={item.page_no ?? 1} unit={item.id} text={item.text || ""} />
+          </p>
+          <SupplementUnitTools page={item.page_no ?? 1} unit={item.id} />
+        </div>
+      ) : null}
+      {item.structure_candidate ? (
+        <div className="mt-3 flex flex-col gap-2 rounded-lg border border-warning-border bg-warning-bg px-3 py-2.5 text-xs text-warning-fg sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <p className="font-semibold">
+              {item.structure_candidate.repair_origin === "untrusted_table"
+                ? "该表格结构未经核验，请对照原页核对后修复。修复草稿确认前不进入检索。"
+                : item.structure_candidate.repair_origin === "failed_table"
+                  ? "该表格校验未通过，目前不进入检索。请对照原页核对后修复。"
+                  : "该区域在 PDF 中可能是表格，但解析结果目前是正文。"}
+            </p>
+            <p className="mt-1">人工确认前不会自动改变原文或检索内容。</p>
+          </div>
+          {item.structure_candidate.repair_unavailable_reason ? (
+            <span>缺少可靠定位，暂不能修复</span>
+          ) : canRepairStructure ? (
+            <Button
+              variant="outline"
+              size="sm"
+              className="shrink-0"
+              onClick={() => setRepairOpen(true)}
+            >
+              核对并修复
+            </Button>
+          ) : (
+            <span className="shrink-0 text-[11px]">仅文档所有者中的管理员可修复</span>
+          )}
+        </div>
+      ) : null}
+      {item.kind === "table" &&
+      (!item.structure_candidate ||
+        item.structure_candidate.repair_origin === "untrusted_table") ? (
+        <TableItem
+          item={item}
+          detail={detail as LibraryParsedTable | null}
+          loading={loading}
+          onLoad={loadDetail}
+        />
+      ) : null}
+      {item.kind === "figure" ? (
+        <FigureItem
+          canReviewStructure={canRepairStructure}
+          fileId={fileId}
+          item={item}
+          detail={detail as LibraryParsedFigure | null}
+          loading={loading}
+          onLoad={loadDetail}
+          onRepaired={onRepaired}
+        />
+      ) : null}
+      {item.structure_candidate && onRepaired ? (
+        <TableStructureRepairSheet
+          fileId={fileId}
+          candidate={item.structure_candidate}
+          originalText={structureCandidateOriginalText(item)}
+          open={repairOpen}
+          onOpenChange={setRepairOpen}
+          onRepaired={onRepaired}
+        />
+      ) : null}
     </div>
   );
 }

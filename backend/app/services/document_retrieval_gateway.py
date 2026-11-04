@@ -15,6 +15,7 @@ from dataclasses import asdict, dataclass, field
 from difflib import SequenceMatcher
 import hashlib
 import json
+import logging
 import math
 import re
 import time
@@ -1751,6 +1752,29 @@ def _trusted_structural_ref(hit: dict[str, Any]) -> dict[str, Any]:
 
 def _hydrate_structural_refs(conn: Any, candidates: list[dict[str, Any]]) -> None:
     """Attach exact syntax and drop only structurally unverifiable candidates."""
+    from app.services.text_supplement_service import verify_served_body_sources
+    from app.services.text_supplement_contract import SupplementError
+
+    body_doc_ids = list({
+        c.get("doc_id") for c in candidates
+        if "figure_text_policy" not in _json_dict(c.get("source_ref"))
+        and (c.get("source_type") in {"paragraph", "heading"}
+             or c.get("source_unit_type") in {"paragraph", "heading"}
+             or _json_dict(c.get("source_ref")).get("unit_kind") == "block")
+    })
+    if body_doc_ids:
+        touched = fetch_one(conn, """SELECT array_agg(DISTINCT source_document_id) AS body_doc_ids
+            FROM document_structure_repairs
+            WHERE source_document_id=ANY(%s) AND repair_kind='text_supplement'""", (body_doc_ids,))
+        try:
+            verify_served_body_sources(conn, candidates,
+                touched_doc_ids=set((touched or {}).get("body_doc_ids") or []))
+        except SupplementError as exc:
+            # The ledger is private proof. All callers see the same existing
+            # source-verification failure, independent of how text was formed.
+            logging.getLogger(__name__).warning("Body source verification failed: %s", exc)
+            from app.services.document_source_reading_service import DocumentSourceReadingError
+            raise DocumentSourceReadingError("reading_source_identity_invalid") from exc
     loaded_by_parse: dict[str, dict[str, Any] | None] = {}
     reviews_by_parse: dict[str, dict[str, dict[str, Any]]] = {}
     failed_review_scans: set[str] = set()

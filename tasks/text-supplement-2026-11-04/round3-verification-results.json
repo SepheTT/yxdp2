@@ -1,0 +1,200 @@
+{
+  "branch": "feat/text-supplement",
+  "head": "f58754e072512c7bfa171d846b3cb06f126128ee",
+  "backend_offline": {
+    "modules": 15,
+    "tests": 221,
+    "seconds": 0.727,
+    "result": "OK",
+    "postgresql_access": "denied for all connections; no init_db",
+    "log": "/tmp/textsupp-round3/backend-affected-offline-final.log",
+    "helper": "tasks/text-supplement-2026-11-04/round3-offline-tests.py",
+    "regression_tests": 9
+  },
+  "agent_runtime_offline": {
+    "modules": 23,
+    "tests": 230,
+    "pass": 230,
+    "fail": 0,
+    "seconds": 2.96011425,
+    "excluded_modules": [
+      "agent-runtime-phase4-crash-prefix.test.ts",
+      "agent-runtime-phase4-service.test.ts",
+      "agent-runtime-phase5-authoring-service.test.ts",
+      "agent-runtime-phase5-crash-position12.test.ts",
+      "agent-runtime-phase6-capacity.test.ts",
+      "agent-runtime-phase6-default-agent.test.ts",
+      "agent-runtime-phase6-foundation.test.ts",
+      "agent-runtime-service.test.ts",
+      "config.test.ts",
+      "controlled-input-measurement.test.ts",
+      "postgres-conformance.test.ts",
+      "postgres-manual-drive-adapter.test.ts",
+      "postgres-storage.test.ts",
+      "postgres-test-utils.test.ts",
+      "run-projection.test.ts"
+    ],
+    "build_exit": 0,
+    "dist_rebuilt": true,
+    "log": "/tmp/textsupp-round3/runtime-offline-final.log",
+    "python_bridge": "YXDP_TEST_PYTHON=/tmp/textsupp-round3/python-offline; all Python child DB connections denied"
+  },
+  "frontend": [
+    {
+      "name": "types",
+      "command": [
+        "npx",
+        "tsc",
+        "--noEmit"
+      ],
+      "exit": 0,
+      "seconds": 2.878
+    },
+    {
+      "name": "positions",
+      "command": [
+        "npx",
+        "tsx",
+        "src/components/library/text-supplement/positions.test.ts"
+      ],
+      "exit": 0,
+      "seconds": 0.409
+    },
+    {
+      "name": "editor-dom",
+      "command": [
+        "npx",
+        "tsx",
+        "src/components/library/text-supplement/TextSupplementEditor.dom.test.tsx"
+      ],
+      "exit": 0,
+      "seconds": 2.122
+    },
+    {
+      "name": "recognition",
+      "command": [
+        "npx",
+        "tsx",
+        "src/lib/evidence-recognition.test.ts"
+      ],
+      "exit": 0,
+      "seconds": 0.372
+    },
+    {
+      "name": "library",
+      "command": [
+        "npm",
+        "run",
+        "test:library-document-knowledge"
+      ],
+      "exit": 0,
+      "seconds": 14.654
+    },
+    {
+      "name": "grounded-chat",
+      "command": [
+        "npm",
+        "run",
+        "test:document-grounded-chat"
+      ],
+      "exit": 0,
+      "seconds": 3.506
+    },
+    {
+      "name": "pi-chat",
+      "command": [
+        "npm",
+        "run",
+        "test:chat-pi-runtime"
+      ],
+      "exit": 0,
+      "seconds": 3.472
+    },
+    {
+      "name": "build",
+      "command": [
+        "npm",
+        "run",
+        "build"
+      ],
+      "exit": 0,
+      "seconds": 37.902
+    }
+  ],
+  "legacy_privacy": {
+    "database": "pharmacy_review_textsupp_accept",
+    "legacy_retrieval_rows_with_full_receipt": 10,
+    "read_only": true,
+    "legacy_agent_entries_with_full_supplement_receipt": 1
+  },
+  "full_backend": {
+    "status": "not_run",
+    "reason": "awaiting permission for a unique *_test database; authorized acceptance database name is refused by repository test guards",
+    "previous_round": {
+      "tests": 15290,
+      "failures": 6,
+      "errors": 1,
+      "skipped": 106,
+      "report": "round2-verification-results.json"
+    }
+  },
+  "constraints": {
+    "git_commit": false,
+    "main_stack_changed": false,
+    "formal_database_writes": false,
+    "acceptance_database_writes": false,
+    "ssh_scp": false,
+    "model_calls": false
+  },
+  "source_sha256": {
+    "backend/app/contracts/agent-runtime/v1/recognition-view.json": "b8c28291270ffb95f27b4072cb644ccfdbf78d702dbf5eb6dc6bb33c83f00b3c",
+    "backend/app/services/document_source_public_view.py": "3e0d3c54afd9175885969cec05a887455cc382f96d04537f302dc7b2006f90c5",
+    "backend/app/services/document_evidence_status_service.py": "35bb95637459b58aef98ac3717ef60672e1b1d6c32cd47bba4f676bf64f49159",
+    "backend/app/services/document_retrieval_projection_service.py": "0d2b62f3433658931256a33bed4215a9ec4e28cf0e12e8d55171258deb20ebb9",
+    "backend/app/services/text_supplement_contract.py": "5ab3fa7328ea11ffe543b764af6829059af887ec9b63f754a6ded41fac68db4c",
+    "backend/app/services/text_supplement_service.py": "54ce7fa4a9d67acbbb1fb3f02a9cd3c3a7fb28ceae9c11b93d591e7076694c82",
+    "agent-runtime/src/runtime/joined-reading-view.ts": "8c84d7dc808126fd78dc0fc5d20d70fc613917d01eef34654d9323ef971905d4",
+    "agent-runtime/dist/runtime/joined-reading-view.js": "21bc2090caca01318071ac78003bb9e4f7a51b7322151e3dbf5a940d2afaf4f6",
+    "frontend/package.json": "430e06394a40775d74011b9d3e14eb130f5726d101bc581608b9a4bfdd723f1f",
+    "frontend/package-lock.json": "b46a205cc43e78b7762a0d69ff2fa2351f747be56048400a9f7470da8890b655",
+    "frontend/src/lib/local-time.ts": "1a3c5e7c79b9b83b4d22b2e8abd3690ca6e71478e0bc0f238af3199a54157f18",
+    "frontend/src/lib/api.ts": "b8864dd95c451051953aaf5ffd90ed2cd9144269aad689ad694180d70a8b55da",
+    "frontend/src/components/library/DocumentParsedContentDrawer.tsx": "37dbd445fe0f3ef70972cd3e249837328b9682ee4126d507760ab0906ee5ec96",
+    "frontend/src/app/(admin)/library/LibraryManagementMenu.tsx": "babb7e5ac600a16eb3aca41eddb6ab1d3f3b749bb7a7b06ed9a98acd06aff255",
+    "frontend/src/components/library/text-supplement/BodyVersionsDialog.tsx": "86673fd53ccffcca3ea4a53e30727ec43b4b6b711d85f163540a4cabc40840b2",
+    "frontend/src/components/library/text-supplement/LibrarySupplements.tsx": "a84a3e550fcb52d57760146e88182335cce8771686ad6df62ca9fa29ee2c52e2",
+    "frontend/src/components/library/text-supplement/TextSupplementEditor.tsx": "9251fa344a617fcbd9c187dd75ceb673f781da1d263b27eb0c437438de854e3f",
+    "frontend/src/components/library/text-supplement/TextSupplementForm.tsx": "8fc696a5b97d5f0e21bc7e3717b6796b7bca2f4002feb8eb7d56695e169806a9",
+    "frontend/src/components/library/text-supplement/TextSupplementQueue.tsx": "3e539cd176a6d30f6ca16831ed5c670e0c41d48f05b1a7d7f2443d3f0e5ce22b",
+    "frontend/src/components/library/text-supplement/TextSupplementShared.tsx": "630df3d0f08474da1a2186c0037959b051dfe5cb93205d382ebfc9fb4af0a460",
+    "frontend/src/components/library/text-supplement/positions.ts": "4d1d29d9a61099f93fed80d0d232f1a0e94a593bbc893e9c8810b24c5da8d1d1"
+  },
+  "verdict": "NOT READY",
+  "test_sha256": {
+    "backend/tests/unit/test_text_supplement_round3.py": "8bbcd1794e6e85e937a8c9447802c443ef1ef222652769d6cb5cff1e8d3d3389",
+    "backend/tests/unit/test_text_supplement_service.py": "954d96302162efb86eed96968022c3e66f3613a65494d3f5b215e05e322396af",
+    "agent-runtime/src/test/text-supplement-review-view.test.ts": "04e3c05e2368c83a4456ad06442760c284ae36c9591a6f14438721e643ee7dc4",
+    "agent-runtime/src/test/fixtures/figure-text-review-view.json": "680a472e9c7f8a3bfed118f8feb65c0d81cbbebbeedb18cd2c945a422a278ac3",
+    "frontend/src/components/library/text-supplement/TextSupplementEditor.dom.test.tsx": "e861321c8b3914d88c0cfd676cc4c6641f54ee4bb934c8773c6711a1c67f86d6",
+    "frontend/src/components/library/text-supplement/positions.test.ts": "e5d37275dff15bc863ef4b641d8f90e1b76218e2575b01a82263a7a450b917fd",
+    "tasks/text-supplement-2026-11-04/round3-offline-tests.py": "55d7454ced168cca71debd4750c3aae07644c6c42e99ce4bf7b2c86b015398e5",
+    "backend/tests/fixtures/text_supplement/review-view.json": "e533ddfd2543d868f2669e47a4b413b8a05719c7061aaf7bec45f5790368f4b7",
+    "backend/tests/fixtures/text_supplement/m36-accept-ir.json": "1d47d349c70cca7af9fb501b1bd1dd1c2021a67e231f127b871d35b411b40f3c",
+    "backend/tests/fixtures/text_supplement/m36-provenance.json": "30d62244e4f954c501cbaf5fc64cce6c2628720736e2699447cf73e28c5ff7c6"
+  },
+  "compiled_outputs_sha256": {
+    "agent-runtime/dist/runtime/joined-reading-view.js": "21bc2090caca01318071ac78003bb9e4f7a51b7322151e3dbf5a940d2afaf4f6",
+    "agent-runtime/dist/runtime/joined-reading-view.d.ts": "5a993185920f33492329b2653b40289f8f6e656f7b6ca5858456ee20d239827c",
+    "agent-runtime/dist/runtime/joined-reading-view.js.map": "99aa5bd63ea56b25b457e3fe6232f1fe3eb6c5790ea9f7a8fe893a2006bf1082",
+    "agent-runtime/dist/test/text-supplement-review-view.test.js.map": "f1a242546468b4b50df42e28a7c2cdded986293b3cfd254b386337af87ec59c1",
+    "agent-runtime/dist/test/text-supplement-review-view.test.js": "1dbc165fc44bb3eb8d25cbc2aa6fc286e440cf581a17987d8b5fc99a63489dbb",
+    "agent-runtime/dist/test/text-supplement-review-view.test.d.ts": "8e609bb71c20b858c77f0e9f90bb1319db8477b13f9f965f1a1e18524bf50881"
+  },
+  "frontend_counts": {
+    "library_scripts": 15,
+    "grounded_chat_scripts": 6,
+    "pi_chat_scripts": 5,
+    "positions_assertions": 17,
+    "new_dom_regression_groups": 11
+  }
+}

@@ -1,0 +1,42 @@
+[
+  {
+    "sample": "M32",
+    "ir_path": "document-ir/657531d3-bd1b-4e33-b7c1-cacd6d4fd237/prun_ea9061a5f97eb94fa94145bc8cca4f10/generations/pwt_38d6f27f3161483c7fd01821974c2d35/document_ir.json",
+    "ir_sha256": "dc2c3ace7537d1ea95f55d7ac5a81e0b8a6149bbc77bf177d9a5022720effc84",
+    "edits_path": "document-ir/657531d3-bd1b-4e33-b7c1-cacd6d4fd237/prun_bcc15168388ab07f91e9650505920b74/generations/pwt_516bab7451753059e4db672b7cc4c56a/document_ir.json",
+    "edits_sha256": "cceffa4cb47458c25d0279f72b4ddb2880857ff5cfe34e60fd70525f9eaec6f1",
+    "pdf_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f",
+    "baseline_blocks": 47,
+    "operations": 1
+  },
+  {
+    "sample": "M25",
+    "ir_path": "document-ir/3101c42b-ea06-403f-9f40-e01b9e26dcb2/prun_a979b593a5a2de86c67b2a3067b0b770/generations/pwt_c7f4e6f7c843995f02b7e825794d9f71/document_ir.json",
+    "ir_sha256": "93728ccdf69c353621246ce3a60501aa59575fe493eea214cdd7f2dc391f9b1b",
+    "edits_path": "document-ir/3101c42b-ea06-403f-9f40-e01b9e26dcb2/prun_e5cdc4d96269f87d78e3891441500324/generations/pwt_2cf1036592b4a28ba289b55f7525489d/document_ir.json",
+    "edits_sha256": "d839143ef4ab613083806feb2a9c3106393acb436ecc6234b9f1e6764f08de50",
+    "pdf_sha256": "df84bc9332bb6ecfad4aa4ef0be311a0bfdc583cdb9b29a3fb1083f674728762",
+    "baseline_blocks": 63,
+    "operations": 1
+  },
+  {
+    "sample": "M24",
+    "ir_path": "document-ir/664741c7-ed09-414a-8507-606044d73926/prun_4c1d74112fcee5ce9e9211065751b7a6/generations/pwt_94e8f1cc89317f263485060872cbc4b7/document_ir.json",
+    "ir_sha256": "bbf6410c0efe0b28062372dd0339d773422993342c0a11ff99f8fbeb41b1d2b4",
+    "edits_path": "document-ir/664741c7-ed09-414a-8507-606044d73926/prun_2e201c7a86f0ee353461d0790e31fe76/generations/pwt_280d4020f6941274fa2cc829fd8a8f44/document_ir.json",
+    "edits_sha256": "f1acaa05fbf8b49c2c258467270e040806458285758b375cdb81c86eb86fc519",
+    "pdf_sha256": "a445f44d8858ff546f40e88b59e8e5a66efb4812f5806ef411857a0b8d2d641a",
+    "baseline_blocks": 107,
+    "operations": 2
+  },
+  {
+    "sample": "M36",
+    "ir_path": "document-ir/4a338d22-12bc-478b-960d-7f5c0b2ef3b5/prun_611d684b38d9ab0d2318a944b1cb46e9/generations/pwt_dc6857dab68f5d845dd76677f087831f/document_ir.json",
+    "ir_sha256": "6fdad3bbbdee2ccbcc15eaef3d06cc9558cf62143007d2b44357f606ad805dcf",
+    "edits_path": "document-ir/4a338d22-12bc-478b-960d-7f5c0b2ef3b5/prun_dfbcbf7fdf2b96d0365919e3d21c4d89/generations/pwt_63d0ba644fc7bb9f33adf2b45932e190/document_ir.json",
+    "edits_sha256": "8548e0606edfa7727dba55106a2ba6a47eb416c210865f528107d5e776b6fb77",
+    "pdf_sha256": "660c1c930bedca48418768510beedce71168ee812f4be0a8cb4223299a07cd10",
+    "baseline_blocks": 208,
+    "operations": 1
+  }
+]

@@ -1,0 +1,12 @@
+{
+  "name": "backend-toolchain-env",
+  "command": [
+    "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-textsupp/backend/.venv/bin/python",
+    "-m",
+    "unittest",
+    "backend.tests.unit.test_agent_runtime_local_stack.AgentRuntimeLocalStackTests.test_toolchain_resolver_uses_a_verified_explicit_offline_bundle",
+    "-v"
+  ],
+  "exit": 0,
+  "seconds": 1.082
+}

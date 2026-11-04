@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>入口</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:#1B5FE0}a:hover{color:#1449B0}
+</style>
+</helmet>
+<div style="width: 1440px; height: 900px; box-sizing: border-box; background: #EEF4FB; font-family: 'PingFang SC','Microsoft YaHei',system-ui,sans-serif; color: #0F1C2E; display: flex; flex-direction: column">
+  <div style="height: 56px; background: #ffffff; border-bottom: 1px solid #D6E0EE; display: flex; align-items: center; padding: 0 24px; gap: 24px">
+    <div style="font-weight: 700; font-size: 16px">资料库</div>
+    <div style="font-size: 13px; color: #5A6B82">全部资料 › 说明书</div>
+    <div style="flex-grow: 1"></div>
+    <div style="position: relative">
+      <button type="button" style="height: 36px; padding: 0 14px; border: 1px solid #9DB0CC; border-radius: 8px; background: #ffffff; font-size: 13px; color: #0F1C2E">管理 ▾</button>
+      <div style="position: absolute; right: 0; top: 44px; width: 260px; background: #ffffff; border: 1px solid #D6E0EE; border-radius: 12px; box-shadow: 0 8px 24px rgba(15,28,46,0.12); padding: 8px 0; z-index: 2">
+        <div style="padding: 6px 16px; font-size: 12px; color: #5A6B82">文档知识</div>
+        <div style="padding: 8px 16px; font-size: 13px; display: flex; justify-content: space-between"><span>文档知识任务</span><span style="color: #5A6B82">4</span></div>
+        <div style="height: 1px; background: #E3EAF4; margin: 6px 0"></div>
+        <div style="padding: 8px 16px; font-size: 13px; display: flex; justify-content: space-between; background: #E4EEFB; font-weight: 600"><span>正文补录待确认</span><span style="background: #F59E0B; color: #ffffff; border-radius: 9999px; padding: 0 8px; font-size: 12px">12</span></div>
+        <div style="height: 1px; background: #E3EAF4; margin: 6px 0"></div>
+        <div style="padding: 8px 16px; font-size: 13px">存储完整性</div>
+        <div style="padding: 8px 16px; font-size: 13px">重复文件管理</div>
+        <div style="padding: 6px 16px 2px; font-size: 11px; color: #5A6B82">仅管理员可见；数字 = 你有权确认的条数</div>
+      </div>
+    </div>
+  </div>
+  <div style="display: flex; gap: 20px; padding: 20px 24px; flex-grow: 1; min-height: 0">
+    <div style="width: 300px; background: #ffffff; border-radius: 12px; border: 1px solid #D6E0EE; padding: 12px; display: flex; flex-direction: column; gap: 6px">
+      <div style="font-size: 12px; color: #5A6B82; padding: 4px 8px">说明书（913）</div>
+      <div style="padding: 10px 10px; border-radius: 8px; font-size: 13px">恩格列净片-江苏豪森-10mg</div>
+      <div style="padding: 10px 10px; border-radius: 8px; font-size: 13px; background: #E4EEFB; color: #1B5FE0; font-weight: 600">注射用乳糖酸红霉素-美罗药业-0.3g</div>
+      <div style="padding: 10px 10px; border-radius: 8px; font-size: 13px">盐酸倍他司汀片-乐普恒久远-4mg</div>
+      <div style="padding: 10px 10px; border-radius: 8px; font-size: 13px">孟鲁司特钠咀嚼片-齐鲁-5mg</div>
+      <div style="padding: 10px 10px; border-radius: 8px; font-size: 13px">桉柠蒎肠溶胶囊-远大九和-0.3g</div>
+    </div>
+    <div style="width: 520px; background: #ffffff; border-radius: 12px; border: 1px solid #D6E0EE; padding: 20px; display: flex; flex-direction: column; gap: 16px">
+      <div style="font-size: 18px; font-weight: 700">注射用乳糖酸红霉素-美罗药业股份有限公司-0.3g.pdf</div>
+      <div style="font-size: 12px; color: #5A6B82">说明书 · 2 页 · 扫描件 · 所有者：admin</div>
+      <div style="border: 1px solid rgba(245,158,11,0.35); background: rgba(245,158,11,0.08); border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px">
+        <div style="font-size: 13px; font-weight: 700; color: #B45309">需要注意</div>
+        <div style="font-size: 13px; display: flex; justify-content: space-between"><span>· 有 1 处正文补录等你确认。</span><a href="Editor.dc.html">去确认 ›</a></div>
+        <div style="font-size: 13px">· 正文补录正在生效，期间仍用原来的内容。</div>
+        <div style="font-size: 13px; display: flex; justify-content: space-between"><span>· 1 处正文补录没有生效，原来的内容照常可用。</span><a href="Apply.dc.html">查看原因 ›</a></div>
+      </div>
+      <div style="font-size: 12px; color: #5A6B82; line-height: 1.7">“去确认 / 查看原因”只对文档所有者中的管理员显示；已生效的补录不在这里提示。</div>
+      <div style="display: flex; gap: 10px">
+        <button type="button" style="height: 36px; padding: 0 14px; border-radius: 8px; border: 1px solid #9DB0CC; background: #ffffff; font-size: 13px">预览原文</button>
+        <button type="button" style="height: 36px; padding: 0 14px; border-radius: 8px; border: 1px solid #9DB0CC; background: #ffffff; font-size: 13px">查看系统识别的内容</button>
+        <button type="button" style="height: 36px; padding: 0 14px; border-radius: 8px; border: 1px solid #9DB0CC; background: #ffffff; font-size: 13px">管理版本</button>
+      </div>
+    </div>
+    <div style="flex: 1 1 0; min-width: 0; background: #ffffff; border-radius: 12px; border: 1px solid #D6E0EE; padding: 20px; display: flex; flex-direction: column; gap: 12px">
+      <div style="font-size: 15px; font-weight: 700">解析内容 · 原文内容</div>
+      <div style="font-size: 12px; color: #5A6B82">按原始页码连续查看系统识别到的正文、表格和图形。</div>
+      <div style="border: 1px solid rgba(245,158,11,0.35); background: rgba(245,158,11,0.08); border-radius: 10px; padding: 10px 12px; font-size: 12px; display: flex; flex-direction: column; gap: 4px">
+        <div style="font-weight: 700; color: #B45309">部分内容需核对</div>
+        <div>第 1 页 · 正文补录 1 处待确认</div>
+      </div>
+      <div style="display: flex; gap: 8px; font-size: 12px">
+        <span style="border: 1px solid #9DB0CC; border-radius: 9999px; padding: 4px 10px">显示补录痕迹 ✓</span>
+        <span style="border: 1px solid #9DB0CC; border-radius: 9999px; padding: 4px 10px">正文版本记录</span>
+      </div>
+      <div style="display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid #E3EAF4; padding: 8px 0">
+        <div style="font-size: 13px; font-weight: 700">第 1 页 <span style="font-weight: 400; color: #5A6B82">· 14 个识别单元</span></div>
+        <a href="Editor.dc.html" style="font-size: 13px; font-weight: 600; border: 1px solid #1B5FE0; border-radius: 8px; padding: 6px 10px; text-decoration: none">对照原图补录这一页</a>
+      </div>
+      <div style="font-size: 13px; line-height: 1.7; display: flex; justify-content: space-between; gap: 8px"><span>【不良反应】1.胃肠道反应多见……口腔或阴道念珠菌感染。</span><span style="color: #5A6B82">⋯</span></div>
+      <div style="position: relative; font-size: 13px; line-height: 1.7; display: flex; justify-content: space-between; gap: 8px; background: #F4F8FD; border-radius: 6px; padding: 2px 4px"><span>【注意事项】1.溶血性链球菌感染用本品治疗时……</span><span style="color: #1B5FE0; font-weight: 700">⋯</span>
+        <div style="position: absolute; right: 0; top: 30px; width: 230px; background: #ffffff; border: 1px solid #D6E0EE; border-radius: 10px; box-shadow: 0 8px 24px rgba(15,28,46,0.12); padding: 6px 0">
+          <div style="padding: 8px 14px; font-size: 13px">这段有错字 / 标题不对</div>
+          <div style="padding: 8px 14px; font-size: 13px; background: #E4EEFB">这段前后漏了内容</div>
+        </div>
+      </div>
+      <div style="font-size: 13px; line-height: 1.7; color: #5A6B82">【药物相互作用】……</div>
+      <div style="flex-grow: 1"></div>
+      <div style="font-size: 12px; color: #5A6B82; line-height: 1.7">页级入口“对照原图补录这一页”、段落“⋯”菜单只对所有者管理员显示；其他人看不到，不显示“无权限”。</div>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

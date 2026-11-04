@@ -1,0 +1,318 @@
+[
+  {
+    "name": "ordinary",
+    "evidence": {
+      "documents": [
+        {
+          "document_ref": "doc"
+        }
+      ],
+      "units": [
+        {
+          "unit_ref": "ref-1",
+          "document_ref": "doc",
+          "text": "普通正文",
+          "source_type": "paragraph",
+          "evidence_recognition": {
+            "schema_version": "document-evidence-recognition/v2",
+            "origin": "program_recognized",
+            "human_review": "unknown",
+            "scope": {
+              "document_id": "doc",
+              "parse_run_id": "p",
+              "projection_id": "v",
+              "chunk_id": "c1",
+              "content_hash": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+            },
+            "issue_codes": [
+              "text_layer_unmappable"
+            ],
+            "review_receipts": []
+          }
+        }
+      ]
+    },
+    "evidence_model_view": {
+      "units": [
+        {
+          "unit_ref": "ref-1",
+          "document_ref": "doc",
+          "text": "普通正文",
+          "source_type": "paragraph",
+          "evidence_recognition": {
+            "notice": "内容据原件整理，使用时请对照原文。",
+            "issue_codes": [
+              "text_layer_unmappable"
+            ]
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "supplement",
+    "evidence": {
+      "documents": [
+        {
+          "document_ref": "doc"
+        }
+      ],
+      "units": [
+        {
+          "unit_ref": "ref-2",
+          "document_ref": "doc",
+          "text": "原件中的文字",
+          "source_type": "paragraph",
+          "evidence_recognition": {
+            "schema_version": "document-evidence-recognition/v2",
+            "origin": "program_recognized",
+            "human_review": "unknown",
+            "scope": {
+              "document_id": "doc",
+              "parse_run_id": "p",
+              "projection_id": "v",
+              "chunk_id": "c2",
+              "content_hash": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+            },
+            "issue_codes": [],
+            "review_receipts": []
+          }
+        }
+      ]
+    },
+    "evidence_model_view": {
+      "units": [
+        {
+          "unit_ref": "ref-2",
+          "document_ref": "doc",
+          "text": "原件中的文字",
+          "source_type": "paragraph",
+          "evidence_recognition": {
+            "notice": "内容据原件整理，使用时请对照原文。",
+            "issue_codes": []
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "mixed",
+    "evidence": {
+      "documents": [
+        {
+          "document_ref": "doc"
+        }
+      ],
+      "units": [
+        {
+          "unit_ref": "ref-3",
+          "document_ref": "doc",
+          "text": "前文新字后文",
+          "source_type": "paragraph",
+          "evidence_recognition": {
+            "schema_version": "document-evidence-recognition/v2",
+            "origin": "program_recognized",
+            "human_review": "unknown",
+            "scope": {
+              "document_id": "doc",
+              "parse_run_id": "p",
+              "projection_id": "v",
+              "chunk_id": "c3",
+              "content_hash": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+            },
+            "issue_codes": [
+              "text_layer_unmappable"
+            ],
+            "review_receipts": []
+          }
+        }
+      ]
+    },
+    "evidence_model_view": {
+      "units": [
+        {
+          "unit_ref": "ref-3",
+          "document_ref": "doc",
+          "text": "前文新字后文",
+          "source_type": "paragraph",
+          "evidence_recognition": {
+            "notice": "内容据原件整理，使用时请对照原文。",
+            "issue_codes": [
+              "text_layer_unmappable"
+            ]
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "figure",
+    "evidence": {
+      "documents": [
+        {
+          "document_ref": "sha256:3754f2cd1b358c28bc2a7925f2543e2558f3fcbaf4d1d3537023e1d576e9f9e9",
+          "document_id": "doc-1",
+          "document_title": "图文资料.pdf",
+          "parse_run_id": "prun-1",
+          "projection_id": "drp-fixed",
+          "source_file_id": "file-1",
+          "source_file_sha256": "f90d5cf043c4850b6a0ad86b973fbc10ed43c665e6c09a988b2bde3c231f7bec",
+          "document_ir_hash": "sha256:dab3c86df289e7b5e88db4620ff48db16cf47717f3b61bb369f1ebd513b2ab73"
+        }
+      ],
+      "units": [
+        {
+          "unit_ref": "unit-figure-1",
+          "document_ref": "sha256:3754f2cd1b358c28bc2a7925f2543e2558f3fcbaf4d1d3537023e1d576e9f9e9",
+          "usage": "candidate_cited",
+          "source_ref": "sha256:3d5b6dbf3fa07cfccb31ce8622feffb7d953aed23c96a8f14aed7be5ff3651c7",
+          "page_no": 7,
+          "locator": "figure:fig-1:node:node-1:window:1",
+          "text": "超高危人群:发生过≥2次严重ASCVD事件或发生过1次严重ASCVD事件,且合并≥2个高危因素\n严重 ASCVD 事件:\n1 近期ACS病史(<1年)\n2 既往心肌梗死病史(除上述ACS以外)\n3 缺血性脑卒中史\n4 有症状的周围血管病变,既往接受过血运重建或截肢\n高危危险因素:\n1 LDL-C≤1.8 mmol/L、再次发生严重的ASCVD事件\n2 早发冠心病(男<55岁,女<65岁)\n3 家族性高胆固醇血症或基线LDL-C≥4.9 mmol/L\n4 既往有CABG或PCI治疗史\n5 糖尿病\n6 高血压\n7 CKD 3~4期\n8 吸烟\n极高危人群:不符合超高危标准的其他ASCVD患者",
+          "content_hash": "sha256:8836e02fe2207661c00c188130aafbaab4be0bcb61cc98652825d7987272cfab",
+          "source_type": "figure_text",
+          "structural_ref": {
+            "unit_kind": "figure_node_text",
+            "figure_text_policy": "source-qa-figure-text/v1",
+            "text_only": true,
+            "figure_id": "fig-1",
+            "node_id": "node-1",
+            "page_no": 7,
+            "projection_id": "drp-fixed",
+            "source_boundary_receipt": {
+              "contract_version": "source-qa-figure-text/v1",
+              "status": "ocr_accepted",
+              "reason": "visual_node_source_bound",
+              "origin": "program_recognized",
+              "human_review": "unreviewed",
+              "text_layer_verified": false,
+              "document_id": "doc-1",
+              "parse_run_id": "prun-1",
+              "document_ir_hash": "sha256:dab3c86df289e7b5e88db4620ff48db16cf47717f3b61bb369f1ebd513b2ab73",
+              "source_file_sha256": "f90d5cf043c4850b6a0ad86b973fbc10ed43c665e6c09a988b2bde3c231f7bec",
+              "figure_id": "fig-1",
+              "node_id": "node-1",
+              "page_no": 7,
+              "figure_bbox": [
+                120.0,
+                370.0,
+                877.0,
+                841.0
+              ],
+              "node_bbox": [
+                20.0,
+                170.0,
+                490.0,
+                930.0
+              ],
+              "crop_transform": {
+                "effective_bbox": [
+                  104.0,
+                  370.0,
+                  893.0,
+                  873.0
+                ],
+                "kind": "normalized_1000_to_pdf_page_rect_padded_v1",
+                "node_bbox_space": "crop_normalized_1000",
+                "padding_normalized": {
+                  "bottom": 32,
+                  "left": 16,
+                  "right": 16,
+                  "top": 0
+                },
+                "source_bbox": [
+                  120.0,
+                  370.0,
+                  877.0,
+                  841.0
+                ],
+                "source_extent": [
+                  1000,
+                  1000
+                ]
+              },
+              "asset_hash": "sha256:c6fef9c29f314cf3a0af3ac7f4627b8f37199406749c5dbb7a2e846dde1de57e",
+              "node_text_hash": "sha256:8836e02fe2207661c00c188130aafbaab4be0bcb61cc98652825d7987272cfab",
+              "node_text_length": 296,
+              "extractor_receipt_hash": "sha256:f6492a739ad41aa852819f63dceb9d94cc4e7af9f31ed02cbbb54c74b7ce7d71"
+            },
+            "source_unit_id": "dsu_d36a5d80c48f3ccdcd6245ff62425740",
+            "char_start": 0,
+            "char_end": 296,
+            "window_index": 1,
+            "window_count": 1,
+            "window_policy": {
+              "max_tokens": 384,
+              "overlap_tokens": 48
+            },
+            "structure_hydration_status": "exact"
+          },
+          "evidence_recognition": {
+            "schema_version": "document-figure-text-recognition/v1",
+            "origin": "program_recognized",
+            "human_review": "unreviewed",
+            "text_layer_verified": false,
+            "notice": "图中文字：程序识别、未人工核对；不包含图中连线或路径。",
+            "text_only": true,
+            "scope": {
+              "document_id": "doc-1",
+              "parse_run_id": "prun-1",
+              "projection_id": "drp-fixed",
+              "chunk_id": "kbc_77263ec851ef8a08c2a2446638a2c6091808a9e4",
+              "content_hash": "sha256:8836e02fe2207661c00c188130aafbaab4be0bcb61cc98652825d7987272cfab",
+              "figure_id": "fig-1",
+              "node_id": "node-1",
+              "node_text_hash": "sha256:8836e02fe2207661c00c188130aafbaab4be0bcb61cc98652825d7987272cfab"
+            },
+            "issue_codes": [
+              "image_text_not_human_verified"
+            ],
+            "review_receipts": []
+          }
+        }
+      ],
+      "candidate_cited_unit_refs": [
+        "unit-figure-1"
+      ],
+      "workset_coverage": {
+        "scope": "all_host_delivered_full_units",
+        "complete": true,
+        "truncated": false,
+        "navigation_previews_included": false,
+        "unread_units_included": false
+      }
+    },
+    "evidence_model_view": {
+      "units": [
+        {
+          "unit_ref": "unit-figure-1",
+          "document_ref": "sha256:3754f2cd1b358c28bc2a7925f2543e2558f3fcbaf4d1d3537023e1d576e9f9e9",
+          "usage": "candidate_cited",
+          "page_no": 7,
+          "locator": "figure:fig-1:node:node-1:window:1",
+          "source_type": "figure_text",
+          "text": "超高危人群:发生过≥2次严重ASCVD事件或发生过1次严重ASCVD事件,且合并≥2个高危因素\n严重 ASCVD 事件:\n1 近期ACS病史(<1年)\n2 既往心肌梗死病史(除上述ACS以外)\n3 缺血性脑卒中史\n4 有症状的周围血管病变,既往接受过血运重建或截肢\n高危危险因素:\n1 LDL-C≤1.8 mmol/L、再次发生严重的ASCVD事件\n2 早发冠心病(男<55岁,女<65岁)\n3 家族性高胆固醇血症或基线LDL-C≥4.9 mmol/L\n4 既往有CABG或PCI治疗史\n5 糖尿病\n6 高血压\n7 CKD 3~4期\n8 吸烟\n极高危人群:不符合超高危标准的其他ASCVD患者",
+          "evidence_recognition": {
+            "text_only": true,
+            "issue_codes": [
+              "image_text_not_human_verified"
+            ],
+            "notice": "图中文字，请对照原图；不包含图中连线或路径。"
+          },
+          "figure_text": {
+            "figure_id": "fig-1",
+            "node_id": "node-1",
+            "page_no": 7,
+            "char_start": 0,
+            "char_end": 296,
+            "window_index": 1,
+            "window_count": 1,
+            "text_only": true,
+            "notice": "图中文字，请对照原图；不包含图中连线或路径。",
+            "complete_node": true
+          }
+        }
+      ]
+    }
+  }
+]

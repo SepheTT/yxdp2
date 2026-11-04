@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>分流与异常</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:#1B5FE0}a:hover{color:#1449B0}
+</style>
+</helmet>
+<div style="width: 1440px; height: 820px; box-sizing: border-box; background: #EEF4FB; font-family: 'PingFang SC','Microsoft YaHei',system-ui,sans-serif; color: #0F1C2E; padding: 28px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 22px">
+  <div style="display: flex; flex-direction: column; gap: 14px">
+    <div style="font-size: 16px; font-weight: 700">大块缺失 → 引导换文件</div>
+    <div style="background: #ffffff; border-radius: 12px; border: 1px solid #D6E0EE; padding: 16px; display: flex; flex-direction: column; gap: 10px">
+      <div style="border: 1px solid rgba(245,158,11,0.4); background: rgba(245,158,11,0.08); border-radius: 10px; padding: 12px; font-size: 13px; line-height: 1.8">
+        <div style="font-weight: 700; color: #B45309">这么大一块更适合换文件</div>
+        <div>补录只用来补几行或改几个字。整页或大段没识别出来，或者原件本身缺页、裁边，请换一份完整清晰的 PDF。</div>
+        <div style="display: flex; gap: 8px; margin-top: 8px"><button type="button" style="height: 30px; padding: 0 10px; border-radius: 8px; border: 0; background: #1B5FE0; color: #ffffff; font-size: 12px">怎么换文件</button><button type="button" style="height: 30px; padding: 0 10px; border-radius: 8px; border: 1px solid #9DB0CC; background: #ffffff; font-size: 12px">我确认这只是几行，继续</button></div>
+      </div>
+      <div style="font-size: 12px; color: #5A6B82; line-height: 1.7">触发：单条超 80 字提示 / 256 字封顶；单份超 6 条提示 / 20 条封顶；框面积超页面 3% 提示 / 10% 封顶；跨页。超封顶时“继续”置灰。</div>
+    </div>
+    <div style="background: #ffffff; border-radius: 12px; border: 1px solid #D6E0EE; padding: 16px; font-size: 13px; line-height: 1.8">
+      <div style="font-weight: 700">怎么换文件</div>
+      <div>① 上传完整的说明书 PDF（优先能选中文字的正式版）；</div>
+      <div>② 在新文件的“管理版本”里选“设为新版，替代它”并核对；</div>
+      <div>③ 发布新版。旧文件和以前的回答都会保留。</div>
+    </div>
+    <div style="background: #ffffff; border-radius: 12px; border: 1px solid #D6E0EE; padding: 16px; font-size: 13px; line-height: 1.8; color: #5A6B82">整页几乎没识别出文字时，右侧空状态：“这一页几乎没有识别出文字，补录解决不了，建议换一份完整清晰的 PDF。”</div>
+  </div>
+  <div style="display: flex; flex-direction: column; gap: 14px">
+    <div style="font-size: 16px; font-weight: 700">重新解析前的提醒（防止补录丢失）</div>
+    <div style="background: #ffffff; border-radius: 16px; box-shadow: 0 12px 32px rgba(15,28,46,0.15); padding: 20px; display: flex; flex-direction: column; gap: 12px">
+      <div style="font-size: 16px; font-weight: 700">重新解析并重建索引？</div>
+      <div style="border: 1px solid rgba(245,158,11,0.4); background: rgba(245,158,11,0.08); border-radius: 10px; padding: 12px; font-size: 13px; line-height: 1.8">这份文件有 3 处人工补录。重新解析会生成全新的识别结果，补录不会自动带过去，之后需要重新选位置并确认。</div>
+      <label style="font-size: 13px"><input type="checkbox"> 我知道补录需要重做</label>
+      <div style="display: flex; justify-content: flex-end; gap: 10px"><button type="button" style="height: 34px; padding: 0 14px; border-radius: 8px; border: 1px solid #9DB0CC; background: #ffffff; font-size: 13px">取消</button><button type="button" style="height: 34px; padding: 0 14px; border-radius: 8px; border: 0; background: #9DB0CC; color: #ffffff; font-size: 13px">继续（勾选后可点）</button></div>
+    </div>
+    <div style="font-size: 12px; color: #5A6B82; line-height: 1.7">“MinerU 精确重建”同样拦。只重建检索、不换识别结果的操作不提示（补录会保留）。后台接口也做同样检查，不只靠界面勾选。</div>
+    <div style="font-size: 16px; font-weight: 700; margin-top: 6px">内容发布被拦</div>
+    <div style="background: #ffffff; border-radius: 12px; border: 1px solid rgba(220,38,38,0.3); padding: 16px; font-size: 13px; line-height: 1.8">
+      <div style="font-weight: 700; color: #B91C1C">当前发布已阻止</div>
+      <div>这些资料在本机有正文补录，普通内容发布暂不携带。请在目标机导入同样的补录并重新确认。</div>
+      <div style="color: #5A6B82">· 注射用乳糖酸红霉素说明书（补录 2 处）</div>
+    </div>
+  </div>
+  <div style="display: flex; flex-direction: column; gap: 14px">
+    <div style="font-size: 16px; font-weight: 700">权限与异常</div>
+    <div style="background: #ffffff; border-radius: 12px; border: 1px solid #D6E0EE; padding: 16px; display: flex; flex-direction: column; gap: 12px; font-size: 13px; line-height: 1.7">
+      <div><b>非所有者 / 普通成员：</b>能看补录痕迹；看不到补录按钮、“⋯”补录项、退回按钮；清单条目只读，标“仅文档所有者中的管理员可处理”。</div>
+      <div style="border: 1px solid rgba(220,38,38,0.3); background: rgba(220,38,38,0.05); border-radius: 8px; padding: 10px">原图暂时打不开，不能确认补录（需要对照原图）。<a href="#">重试</a><br><span style="color: #5A6B82; font-size: 12px">可以继续写草稿，“确认无误”和核对框置灰。</span></div>
+      <div style="border: 1px solid rgba(245,158,11,0.4); background: rgba(245,158,11,0.08); border-radius: 8px; padding: 10px">这份说明书刚生成了新的正文版本。你写的内容已保存，请刷新后重新选位置。<a href="#">刷新</a><br><span style="color: #5A6B82; font-size: 12px">只有服务器确认已保存才这样说；否则提示“尚未保存”，保留本地输入。</span></div>
+      <div style="border: 1px solid rgba(27,95,224,0.3); background: rgba(27,95,224,0.05); border-radius: 8px; padding: 10px">正在生效 2 处，期间可以继续写草稿，但要等这次完成后才能再应用。</div>
+      <div style="border: 1px solid rgba(245,158,11,0.4); background: rgba(245,158,11,0.08); border-radius: 8px; padding: 10px">这份文件已被新版替代，默认检索用新版。在这里补录只影响旧版。<a href="#">去新版查看</a></div>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":820}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

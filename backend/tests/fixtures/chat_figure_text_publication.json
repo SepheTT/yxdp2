@@ -1,302 +1,289 @@
 {
- "message_id": "m1",
- "publication": {
-  "schema_version": "document-source-limited-explanation-publication/v12",
-  "template_version": "document-source-limited-explanation-plain/v7",
-  "mode": "controlled_limited_source_explanation",
-  "status": "published",
-  "body_markdown": "资料解释\n\n图中文字列出的高危危险因素包括糖尿病和高血压。\n\n固定状态：仅完成当前问题下的资料支持复核；未判断医学安全性或患者适用性。\n\n文献依据 · 程序识别；人工核验状态未确认。\n引用 1：图中文字：程序识别、未人工核对；不包含图中连线或路径。",
-  "rendered_body_hash": "sha256:35bc7f49c5783cf85d91db67ff4aeae20e926d7417f335e9e3ffee6dc1c15f60",
-  "document": {
-   "document_id": "doc-1",
-   "document_title": "图文资料.pdf",
-   "parse_run_id": "prun-1",
-   "projection_id": "drp-fixed",
-   "source_file_id": "file-1",
-   "source_file_sha256": "f90d5cf043c4850b6a0ad86b973fbc10ed43c665e6c09a988b2bde3c231f7bec",
-   "document_ir_hash": "sha256:dab3c86df289e7b5e88db4620ff48db16cf47717f3b61bb369f1ebd513b2ab73"
-  },
-  "segments": [
-   {
-    "segment_id": "segment-1",
-    "text": "图中文字列出的高危危险因素包括糖尿病和高血压。",
-    "evidence_source_refs": [
-     "sha256:3d5b6dbf3fa07cfccb31ce8622feffb7d953aed23c96a8f14aed7be5ff3651c7"
-    ]
-   }
-  ],
-  "excerpts": [
-   {
-    "unit_ref": "unit-figure-1",
-    "source_ref": "sha256:3d5b6dbf3fa07cfccb31ce8622feffb7d953aed23c96a8f14aed7be5ff3651c7",
-    "chunk_id": "kbc_77263ec851ef8a08c2a2446638a2c6091808a9e4",
-    "source_unit_id": "dsu_d36a5d80c48f3ccdcd6245ff62425740",
-    "page_no": 7,
-    "locator": "figure:fig-1:node:node-1:window:1",
-    "text": "超高危人群:发生过≥2次严重ASCVD事件或发生过1次严重ASCVD事件,且合并≥2个高危因素\n严重 ASCVD 事件:\n1 近期ACS病史(<1年)\n2 既往心肌梗死病史(除上述ACS以外)\n3 缺血性脑卒中史\n4 有症状的周围血管病变,既往接受过血运重建或截肢\n高危危险因素:\n1 LDL-C≤1.8 mmol/L、再次发生严重的ASCVD事件\n2 早发冠心病(男<55岁,女<65岁)\n3 家族性高胆固醇血症或基线LDL-C≥4.9 mmol/L\n4 既往有CABG或PCI治疗史\n5 糖尿病\n6 高血压\n7 CKD 3~4期\n8 吸烟\n极高危人群:不符合超高危标准的其他ASCVD患者",
-    "content_hash": "sha256:8836e02fe2207661c00c188130aafbaab4be0bcb61cc98652825d7987272cfab",
-    "context_completeness": "not_evaluated",
-    "source_type": "figure_text",
-    "structural_ref": {
-     "unit_kind": "figure_node_text",
-     "figure_text_policy": "source-qa-figure-text/v1",
-     "text_only": true,
-     "figure_id": "fig-1",
-     "node_id": "node-1",
-     "page_no": 7,
-     "projection_id": "drp-fixed",
-     "source_boundary_receipt": {
-      "contract_version": "source-qa-figure-text/v1",
-      "status": "ocr_accepted",
-      "reason": "visual_node_source_bound",
-      "origin": "program_recognized",
-      "human_review": "unreviewed",
-      "text_layer_verified": false,
-      "document_id": "doc-1",
-      "parse_run_id": "prun-1",
-      "document_ir_hash": "sha256:dab3c86df289e7b5e88db4620ff48db16cf47717f3b61bb369f1ebd513b2ab73",
-      "source_file_sha256": "f90d5cf043c4850b6a0ad86b973fbc10ed43c665e6c09a988b2bde3c231f7bec",
-      "figure_id": "fig-1",
-      "node_id": "node-1",
-      "page_no": 7,
-      "figure_bbox": [
-       120.0,
-       370.0,
-       877.0,
-       841.0
-      ],
-      "node_bbox": [
-       20.0,
-       170.0,
-       490.0,
-       930.0
-      ],
-      "crop_transform": {
-       "effective_bbox": [
-        104.0,
-        370.0,
-        893.0,
-        873.0
-       ],
-       "kind": "normalized_1000_to_pdf_page_rect_padded_v1",
-       "node_bbox_space": "crop_normalized_1000",
-       "padding_normalized": {
-        "bottom": 32,
-        "left": 16,
-        "right": 16,
-        "top": 0
-       },
-       "source_bbox": [
-        120.0,
-        370.0,
-        877.0,
-        841.0
-       ],
-       "source_extent": [
-        1000,
-        1000
-       ]
-      },
-      "asset_hash": "sha256:c6fef9c29f314cf3a0af3ac7f4627b8f37199406749c5dbb7a2e846dde1de57e",
-      "node_text_hash": "sha256:8836e02fe2207661c00c188130aafbaab4be0bcb61cc98652825d7987272cfab",
-      "node_text_length": 296,
-      "extractor_receipt_hash": "sha256:f6492a739ad41aa852819f63dceb9d94cc4e7af9f31ed02cbbb54c74b7ce7d71"
-     },
-     "source_unit_id": "dsu_d36a5d80c48f3ccdcd6245ff62425740",
-     "char_start": 0,
-     "char_end": 296,
-     "window_index": 1,
-     "window_count": 1,
-     "window_policy": {
-      "max_tokens": 384,
-      "overlap_tokens": 48
-     },
-     "structure_hydration_status": "exact"
-    }
-   }
-  ],
-  "sources": [
-   {
-    "source_ref": "sha256:3d5b6dbf3fa07cfccb31ce8622feffb7d953aed23c96a8f14aed7be5ff3651c7",
-    "document_id": "doc-1",
-    "document_title": "图文资料.pdf",
-    "parse_run_id": "prun-1",
-    "projection_id": "drp-fixed",
-    "page_no": 7,
-    "locator": "figure:fig-1:node:node-1:window:1",
-    "content_hash": "sha256:8836e02fe2207661c00c188130aafbaab4be0bcb61cc98652825d7987272cfab",
-    "source_type": "figure_text",
-    "structural_ref": {
-     "unit_kind": "figure_node_text",
-     "figure_text_policy": "source-qa-figure-text/v1",
-     "text_only": true,
-     "figure_id": "fig-1",
-     "node_id": "node-1",
-     "page_no": 7,
-     "projection_id": "drp-fixed",
-     "source_boundary_receipt": {
-      "contract_version": "source-qa-figure-text/v1",
-      "status": "ocr_accepted",
-      "reason": "visual_node_source_bound",
-      "origin": "program_recognized",
-      "human_review": "unreviewed",
-      "text_layer_verified": false,
-      "document_id": "doc-1",
-      "parse_run_id": "prun-1",
-      "document_ir_hash": "sha256:dab3c86df289e7b5e88db4620ff48db16cf47717f3b61bb369f1ebd513b2ab73",
-      "source_file_sha256": "f90d5cf043c4850b6a0ad86b973fbc10ed43c665e6c09a988b2bde3c231f7bec",
-      "figure_id": "fig-1",
-      "node_id": "node-1",
-      "page_no": 7,
-      "figure_bbox": [
-       120.0,
-       370.0,
-       877.0,
-       841.0
-      ],
-      "node_bbox": [
-       20.0,
-       170.0,
-       490.0,
-       930.0
-      ],
-      "crop_transform": {
-       "effective_bbox": [
-        104.0,
-        370.0,
-        893.0,
-        873.0
-       ],
-       "kind": "normalized_1000_to_pdf_page_rect_padded_v1",
-       "node_bbox_space": "crop_normalized_1000",
-       "padding_normalized": {
-        "bottom": 32,
-        "left": 16,
-        "right": 16,
-        "top": 0
-       },
-       "source_bbox": [
-        120.0,
-        370.0,
-        877.0,
-        841.0
-       ],
-       "source_extent": [
-        1000,
-        1000
-       ]
-      },
-      "asset_hash": "sha256:c6fef9c29f314cf3a0af3ac7f4627b8f37199406749c5dbb7a2e846dde1de57e",
-      "node_text_hash": "sha256:8836e02fe2207661c00c188130aafbaab4be0bcb61cc98652825d7987272cfab",
-      "node_text_length": 296,
-      "extractor_receipt_hash": "sha256:f6492a739ad41aa852819f63dceb9d94cc4e7af9f31ed02cbbb54c74b7ce7d71"
-     },
-     "source_unit_id": "dsu_d36a5d80c48f3ccdcd6245ff62425740",
-     "char_start": 0,
-     "char_end": 296,
-     "window_index": 1,
-     "window_count": 1,
-     "window_policy": {
-      "max_tokens": 384,
-      "overlap_tokens": 48
-     },
-     "structure_hydration_status": "exact"
-    }
-   }
-  ],
-  "review": {
-   "schema_version": "document-source-limited-explanation-review/v3",
-   "reviewer_kind": "isolated_same_route_semantic_review",
-   "candidate_hash": "sha256:cf004bd69296b3e171f27ae60a75a4ddff9c56f5ca79aaadcb693bc68543b36f",
-   "evidence_hash": "sha256:1b29aee4761964185c192f60090c49db1ca95a551380799c8477ecd89955dcdf",
-   "source_integrity": "host_revalidated",
-   "support_assessment": "complete",
-   "task_completeness": "complete",
-   "applicability_boundary": "within_source_scope",
-   "segment_reviews": [
-    {
-     "segment_id": "segment-1",
-     "verdict": "supported",
-     "evidence_unit_refs": [
-      "unit-figure-1"
-     ]
-    }
-   ],
-   "medical_applicability_checked": false,
-   "review_context_hash": "sha256:005f692355535d02144e8606ab058da1c1a4ccec599c54fcff8668b40d9c7f61",
-   "review_hash": "sha256:6cff6145361be21f69c4876c1a484b264e59c82b915218fff2459fe7677075a6"
-  },
-  "medical_support": "not_evaluated",
-  "answer_completeness": "limited_source_scope_reviewed",
-  "patient_applicability": "not_evaluated",
-  "evidence_status_by_source_ref": {
-   "sha256:3d5b6dbf3fa07cfccb31ce8622feffb7d953aed23c96a8f14aed7be5ff3651c7": {
-    "schema_version": "document-figure-text-recognition/v1",
-    "origin": "program_recognized",
-    "human_review": "unreviewed",
-    "text_layer_verified": false,
-    "notice": "图中文字：程序识别、未人工核对；不包含图中连线或路径。",
-    "text_only": true,
-    "scope": {
-     "document_id": "doc-1",
-     "parse_run_id": "prun-1",
-     "projection_id": "drp-fixed",
-     "chunk_id": "kbc_77263ec851ef8a08c2a2446638a2c6091808a9e4",
-     "content_hash": "sha256:8836e02fe2207661c00c188130aafbaab4be0bcb61cc98652825d7987272cfab",
-     "figure_id": "fig-1",
-     "node_id": "node-1",
-     "node_text_hash": "sha256:8836e02fe2207661c00c188130aafbaab4be0bcb61cc98652825d7987272cfab"
-    },
-    "issue_codes": [
-     "image_text_not_human_verified"
-    ],
-    "review_receipts": []
-   }
-  },
-  "publication_hash": "sha256:e34ba32c03d1ef177db43974b9d2fee3e9f54449f42cb4cc08ebf23c25e9365e"
- },
- "display": {
-  "schema_version": "chat-evidence-display/v1",
   "message_id": "m1",
-  "publication_hash": "sha256:e34ba32c03d1ef177db43974b9d2fee3e9f54449f42cb4cc08ebf23c25e9365e",
-  "groups": [
-   {
-    "key": "g0",
-    "label": "相关原文",
+  "publication": {
+    "schema_version": "document-source-limited-explanation-publication/v14",
+    "template_version": "document-source-limited-explanation-plain/v8",
+    "mode": "controlled_limited_source_explanation",
+    "status": "published",
+    "body_markdown": "资料解释\n\n图中文字列出的高危危险因素包括糖尿病和高血压。\n\n固定状态：仅完成当前问题下的资料支持复核；未判断医学安全性或患者适用性。\n\n内容据原件整理，使用时请对照原文。\n引用 1：图中文字，请对照原图；不包含图中连线或路径。",
+    "rendered_body_hash": "sha256:66f17b9db9c3e621e360008a8cee8361898a6eb98fa7dc33ab3f47c83c72f2c8",
     "document": {
-     "document_id": "doc-1",
-     "document_title": "图文资料.pdf",
-     "parse_run_id": "prun-1",
-     "projection_id": "drp-fixed",
-     "source_file_id": "file-1",
-     "source_file_sha256": "f90d5cf043c4850b6a0ad86b973fbc10ed43c665e6c09a988b2bde3c231f7bec",
-     "document_ir_hash": "sha256:dab3c86df289e7b5e88db4620ff48db16cf47717f3b61bb369f1ebd513b2ab73"
+      "document_id": "doc-1",
+      "document_title": "图文资料.pdf",
+      "parse_run_id": "prun-1",
+      "projection_id": "drp-fixed",
+      "source_file_id": "file-1",
+      "source_file_sha256": "f90d5cf043c4850b6a0ad86b973fbc10ed43c665e6c09a988b2bde3c231f7bec",
+      "document_ir_hash": "sha256:dab3c86df289e7b5e88db4620ff48db16cf47717f3b61bb369f1ebd513b2ab73"
     },
-    "kind": "unit",
-    "items": [
-     {
-      "source_ref": "sha256:3d5b6dbf3fa07cfccb31ce8622feffb7d953aed23c96a8f14aed7be5ff3651c7",
-      "content_hash": "sha256:8836e02fe2207661c00c188130aafbaab4be0bcb61cc98652825d7987272cfab",
-      "relation": "first",
-      "position": [
-       7,
-       5,
-       15,
-       1
-      ],
-      "range": [
-       0,
-       296
-      ],
-      "fragment": {
-       "fragment_index": null,
-       "fragment_count": null,
-       "source_item_parser_text_hash": null,
-       "source_item_id": null
+    "segments": [
+      {
+        "segment_id": "segment-1",
+        "text": "图中文字列出的高危危险因素包括糖尿病和高血压。",
+        "evidence_source_refs": [
+          "sha256:3d5b6dbf3fa07cfccb31ce8622feffb7d953aed23c96a8f14aed7be5ff3651c7"
+        ]
       }
-     }
+    ],
+    "excerpts": [
+      {
+        "unit_ref": "unit-figure-1",
+        "source_ref": "sha256:3d5b6dbf3fa07cfccb31ce8622feffb7d953aed23c96a8f14aed7be5ff3651c7",
+        "chunk_id": "kbc_77263ec851ef8a08c2a2446638a2c6091808a9e4",
+        "source_unit_id": "dsu_d36a5d80c48f3ccdcd6245ff62425740",
+        "page_no": 7,
+        "locator": "figure:fig-1:node:node-1:window:1",
+        "text": "超高危人群:发生过≥2次严重ASCVD事件或发生过1次严重ASCVD事件,且合并≥2个高危因素\n严重 ASCVD 事件:\n1 近期ACS病史(<1年)\n2 既往心肌梗死病史(除上述ACS以外)\n3 缺血性脑卒中史\n4 有症状的周围血管病变,既往接受过血运重建或截肢\n高危危险因素:\n1 LDL-C≤1.8 mmol/L、再次发生严重的ASCVD事件\n2 早发冠心病(男<55岁,女<65岁)\n3 家族性高胆固醇血症或基线LDL-C≥4.9 mmol/L\n4 既往有CABG或PCI治疗史\n5 糖尿病\n6 高血压\n7 CKD 3~4期\n8 吸烟\n极高危人群:不符合超高危标准的其他ASCVD患者",
+        "content_hash": "sha256:8836e02fe2207661c00c188130aafbaab4be0bcb61cc98652825d7987272cfab",
+        "context_completeness": "not_evaluated",
+        "source_type": "figure_text",
+        "structural_ref": {
+          "unit_kind": "figure_node_text",
+          "figure_text_policy": "source-qa-figure-text/v1",
+          "text_only": true,
+          "figure_id": "fig-1",
+          "node_id": "node-1",
+          "page_no": 7,
+          "projection_id": "drp-fixed",
+          "source_boundary_receipt": {
+            "contract_version": "source-qa-figure-text/v1",
+            "status": "ocr_accepted",
+            "reason": "visual_node_source_bound",
+            "origin": "program_recognized",
+            "human_review": "unreviewed",
+            "text_layer_verified": false,
+            "document_id": "doc-1",
+            "parse_run_id": "prun-1",
+            "document_ir_hash": "sha256:dab3c86df289e7b5e88db4620ff48db16cf47717f3b61bb369f1ebd513b2ab73",
+            "source_file_sha256": "f90d5cf043c4850b6a0ad86b973fbc10ed43c665e6c09a988b2bde3c231f7bec",
+            "figure_id": "fig-1",
+            "node_id": "node-1",
+            "page_no": 7,
+            "figure_bbox": [
+              120.0,
+              370.0,
+              877.0,
+              841.0
+            ],
+            "node_bbox": [
+              20.0,
+              170.0,
+              490.0,
+              930.0
+            ],
+            "crop_transform": {
+              "effective_bbox": [
+                104.0,
+                370.0,
+                893.0,
+                873.0
+              ],
+              "kind": "normalized_1000_to_pdf_page_rect_padded_v1",
+              "node_bbox_space": "crop_normalized_1000",
+              "padding_normalized": {
+                "bottom": 32,
+                "left": 16,
+                "right": 16,
+                "top": 0
+              },
+              "source_bbox": [
+                120.0,
+                370.0,
+                877.0,
+                841.0
+              ],
+              "source_extent": [
+                1000,
+                1000
+              ]
+            },
+            "asset_hash": "sha256:c6fef9c29f314cf3a0af3ac7f4627b8f37199406749c5dbb7a2e846dde1de57e",
+            "node_text_hash": "sha256:8836e02fe2207661c00c188130aafbaab4be0bcb61cc98652825d7987272cfab",
+            "node_text_length": 296,
+            "extractor_receipt_hash": "sha256:f6492a739ad41aa852819f63dceb9d94cc4e7af9f31ed02cbbb54c74b7ce7d71"
+          },
+          "source_unit_id": "dsu_d36a5d80c48f3ccdcd6245ff62425740",
+          "char_start": 0,
+          "char_end": 296,
+          "window_index": 1,
+          "window_count": 1,
+          "window_policy": {
+            "max_tokens": 384,
+            "overlap_tokens": 48
+          },
+          "structure_hydration_status": "exact"
+        }
+      }
+    ],
+    "sources": [
+      {
+        "source_ref": "sha256:3d5b6dbf3fa07cfccb31ce8622feffb7d953aed23c96a8f14aed7be5ff3651c7",
+        "document_id": "doc-1",
+        "document_title": "图文资料.pdf",
+        "parse_run_id": "prun-1",
+        "projection_id": "drp-fixed",
+        "page_no": 7,
+        "locator": "figure:fig-1:node:node-1:window:1",
+        "content_hash": "sha256:8836e02fe2207661c00c188130aafbaab4be0bcb61cc98652825d7987272cfab",
+        "source_type": "figure_text",
+        "structural_ref": {
+          "unit_kind": "figure_node_text",
+          "figure_text_policy": "source-qa-figure-text/v1",
+          "text_only": true,
+          "figure_id": "fig-1",
+          "node_id": "node-1",
+          "page_no": 7,
+          "projection_id": "drp-fixed",
+          "source_boundary_receipt": {
+            "contract_version": "source-qa-figure-text/v1",
+            "status": "ocr_accepted",
+            "reason": "visual_node_source_bound",
+            "origin": "program_recognized",
+            "human_review": "unreviewed",
+            "text_layer_verified": false,
+            "document_id": "doc-1",
+            "parse_run_id": "prun-1",
+            "document_ir_hash": "sha256:dab3c86df289e7b5e88db4620ff48db16cf47717f3b61bb369f1ebd513b2ab73",
+            "source_file_sha256": "f90d5cf043c4850b6a0ad86b973fbc10ed43c665e6c09a988b2bde3c231f7bec",
+            "figure_id": "fig-1",
+            "node_id": "node-1",
+            "page_no": 7,
+            "figure_bbox": [
+              120.0,
+              370.0,
+              877.0,
+              841.0
+            ],
+            "node_bbox": [
+              20.0,
+              170.0,
+              490.0,
+              930.0
+            ],
+            "crop_transform": {
+              "effective_bbox": [
+                104.0,
+                370.0,
+                893.0,
+                873.0
+              ],
+              "kind": "normalized_1000_to_pdf_page_rect_padded_v1",
+              "node_bbox_space": "crop_normalized_1000",
+              "padding_normalized": {
+                "bottom": 32,
+                "left": 16,
+                "right": 16,
+                "top": 0
+              },
+              "source_bbox": [
+                120.0,
+                370.0,
+                877.0,
+                841.0
+              ],
+              "source_extent": [
+                1000,
+                1000
+              ]
+            },
+            "asset_hash": "sha256:c6fef9c29f314cf3a0af3ac7f4627b8f37199406749c5dbb7a2e846dde1de57e",
+            "node_text_hash": "sha256:8836e02fe2207661c00c188130aafbaab4be0bcb61cc98652825d7987272cfab",
+            "node_text_length": 296,
+            "extractor_receipt_hash": "sha256:f6492a739ad41aa852819f63dceb9d94cc4e7af9f31ed02cbbb54c74b7ce7d71"
+          },
+          "source_unit_id": "dsu_d36a5d80c48f3ccdcd6245ff62425740",
+          "char_start": 0,
+          "char_end": 296,
+          "window_index": 1,
+          "window_count": 1,
+          "window_policy": {
+            "max_tokens": 384,
+            "overlap_tokens": 48
+          },
+          "structure_hydration_status": "exact"
+        }
+      }
+    ],
+    "review": {
+      "schema_version": "document-source-limited-explanation-review/v3",
+      "reviewer_kind": "isolated_same_route_semantic_review",
+      "candidate_hash": "sha256:cf004bd69296b3e171f27ae60a75a4ddff9c56f5ca79aaadcb693bc68543b36f",
+      "evidence_hash": "sha256:1b29aee4761964185c192f60090c49db1ca95a551380799c8477ecd89955dcdf",
+      "source_integrity": "host_revalidated",
+      "support_assessment": "complete",
+      "task_completeness": "complete",
+      "applicability_boundary": "within_source_scope",
+      "segment_reviews": [
+        {
+          "segment_id": "segment-1",
+          "verdict": "supported",
+          "evidence_unit_refs": [
+            "unit-figure-1"
+          ]
+        }
+      ],
+      "medical_applicability_checked": false,
+      "review_context_hash": "sha256:e104cbd7405e47c8a9dcd323bb4700860f8b61d63ec1927cb6e4bda0eddbe4c8",
+      "review_hash": "sha256:fd87c053f5ee01f54ee09ea955c561e8d7b75cd1b81ff6356c6fc1581f69295b"
+    },
+    "medical_support": "not_evaluated",
+    "answer_completeness": "limited_source_scope_reviewed",
+    "patient_applicability": "not_evaluated",
+    "evidence_status_by_source_ref": {
+      "sha256:3d5b6dbf3fa07cfccb31ce8622feffb7d953aed23c96a8f14aed7be5ff3651c7": {
+        "schema_version": "document-evidence-display/v1",
+        "kind": "figure_text",
+        "issue_codes": [
+          "image_text_not_human_verified"
+        ],
+        "text_only": true,
+        "notice": "图中文字，请对照原图；不包含图中连线或路径。"
+      }
+    },
+    "publication_hash": "sha256:c4ee913623c90057a3930f5069a4eb6b59e5f50558563f890e1a1f70eaa531a0"
+  },
+  "display": {
+    "schema_version": "chat-evidence-display/v1",
+    "message_id": "m1",
+    "publication_hash": "sha256:c4ee913623c90057a3930f5069a4eb6b59e5f50558563f890e1a1f70eaa531a0",
+    "groups": [
+      {
+        "key": "g0",
+        "label": "相关原文",
+        "document": {
+          "document_id": "doc-1",
+          "document_title": "图文资料.pdf",
+          "parse_run_id": "prun-1",
+          "projection_id": "drp-fixed",
+          "source_file_id": "file-1",
+          "source_file_sha256": "f90d5cf043c4850b6a0ad86b973fbc10ed43c665e6c09a988b2bde3c231f7bec",
+          "document_ir_hash": "sha256:dab3c86df289e7b5e88db4620ff48db16cf47717f3b61bb369f1ebd513b2ab73"
+        },
+        "kind": "unit",
+        "items": [
+          {
+            "source_ref": "sha256:3d5b6dbf3fa07cfccb31ce8622feffb7d953aed23c96a8f14aed7be5ff3651c7",
+            "content_hash": "sha256:8836e02fe2207661c00c188130aafbaab4be0bcb61cc98652825d7987272cfab",
+            "relation": "first",
+            "position": [
+              7,
+              5,
+              15,
+              1
+            ],
+            "range": [
+              0,
+              296
+            ],
+            "fragment": {
+              "fragment_index": null,
+              "fragment_count": null,
+              "source_item_parser_text_hash": null,
+              "source_item_id": null
+            }
+          }
+        ]
+      }
     ]
-   }
-  ]
- }
+  }
 }

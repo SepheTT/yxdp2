@@ -36,7 +36,7 @@ SUSPECTED_TABLE_DETECTOR_VERSION = "suspected_table/v2"
 
 def source_boundary_admitted(status: Any) -> bool:
     """Admit source-bound text while retaining its exact verification status."""
-    return isinstance(status, str) and status in {"verified", "ocr_accepted"}
+    return isinstance(status, str) and status in {"verified", "ocr_accepted", "confirmed_text"}
 
 
 def _stable_id(prefix: str, payload: Any, *, length: int = 24) -> str:
@@ -903,6 +903,17 @@ def _repair_parser_text_fragments(
     return fragments
 
 
+def source_bound_quality_issues(*, alignment_receipt=None, **kwargs) -> list[str]:
+    """OCR and confirmed text use the same PDF text-layer comparison."""
+    if (alignment_receipt is None
+            and (kwargs.get("page_geometry") or {}).get("text_layer_unmappable")
+            and _valid_normalized_bbox(kwargs.get("bbox")) is not None):
+        return ["text_layer_unmappable"]
+    reason = (alignment_receipt if alignment_receipt is not None
+              else pdf_bbox_text_alignment_receipt(**kwargs)).get("reason")
+    return [reason] if reason else []
+
+
 def pdf_bbox_text_alignment_receipt(
     *,
     parser_text: str,
@@ -1400,7 +1411,7 @@ def normalize_mineru_blocks(
                     "source_file_sha256": str(manifest.get("source_file_sha256") or ""),
                     "parser_text_hash": sha256_uri(text), "verifier_engine": None,
                     "source_fragment_coverage_status": "complete" if identity_ok else "discarded",
-                    "quality_issues": [issue] if issue else [],
+                    "quality_issues": source_bound_quality_issues(alignment_receipt=boundary_receipt),
                 }
             compound_fragments = (
                 _verified_compound_heading_fragments(

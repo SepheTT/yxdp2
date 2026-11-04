@@ -1,0 +1,559 @@
+{
+  "M32": {
+    "ordinary": {
+      "count": 61,
+      "value_distributions": {
+        "unit_kind": [
+          "\"block\""
+        ],
+        "block_kind": [
+          "\"section_heading\"",
+          "\"text_segment\""
+        ],
+        "role_hint": [
+          "\"body\"",
+          "\"heading\""
+        ],
+        "source_fragment_coverage_status": [
+          "\"complete\""
+        ],
+        "receipt.status": [
+          "\"ocr_accepted\""
+        ],
+        "receipt.reason": [
+          "\"mineru_source_bound\""
+        ],
+        "receipt.contract_version": [
+          "\"mineru_source_bound/v1\""
+        ],
+        "receipt.bbox_space": [
+          "\"mineru_normalized_1000\""
+        ],
+        "receipt.source_fragment_coverage_status": [
+          "\"complete\""
+        ],
+        "receipt.verifier_engine": [
+          "null"
+        ],
+        "receipt.quality_issues": [
+          "[\"source_pdf_bbox_text_unavailable\"]"
+        ],
+        "host.schema_version": [
+          "\"document-evidence-recognition/v2\""
+        ],
+        "host.origin": [
+          "\"program_recognized\""
+        ],
+        "host.human_review": [
+          "\"unknown\""
+        ],
+        "host.text_layer_verified": [
+          "null"
+        ],
+        "host.issue_codes": [
+          "[\"source_pdf_bbox_text_unavailable\"]"
+        ],
+        "chunk_kind": [
+          "\"body\"",
+          "\"heading\""
+        ],
+        "retrieval_tier": [
+          "\"canonical\""
+        ],
+        "bbox_numeric_shape": [
+          "[\"integer_float\", \"integer_float\", \"integer_float\", \"integer_float\"]"
+        ]
+      },
+      "key_sets": [
+        "{\"bbox\": \"list\", \"block_id\": \"str\", \"block_kind\": \"str\", \"char_end\": \"int\", \"char_start\": \"int\", \"label_heading_span\": {\"block_id\": \"str\", \"char_end\": \"int\", \"char_start\": \"int\", \"policy\": \"str\"}, \"locator\": \"str\", \"page_no\": \"int\", \"page_order_index\": \"int\", \"role_hint\": \"str\", \"source_boundary_receipt\": {\"bbox\": \"list\", \"bbox_space\": \"str\", \"contract_version\": \"str\", \"page_no\": \"int\", \"parser_text_hash\": \"str\", \"quality_issues\": \"list\", \"reason\": \"str\", \"source_file_sha256\": \"str\", \"source_fragment_coverage_status\": \"str\", \"status\": \"str\", \"verifier_engine\": \"NoneType\"}, \"source_fragment_coverage_status\": \"str\", \"source_unit_id\": \"str\", \"unit_kind\": \"str\", \"window_count\": \"int\", \"window_index\": \"int\"}",
+        "{\"bbox\": \"list\", \"block_id\": \"str\", \"block_kind\": \"str\", \"char_end\": \"int\", \"char_start\": \"int\", \"locator\": \"str\", \"page_no\": \"int\", \"page_order_index\": \"int\", \"role_hint\": \"str\", \"source_boundary_receipt\": {\"bbox\": \"list\", \"bbox_space\": \"str\", \"contract_version\": \"str\", \"page_no\": \"int\", \"parser_text_hash\": \"str\", \"quality_issues\": \"list\", \"reason\": \"str\", \"source_file_sha256\": \"str\", \"source_fragment_coverage_status\": \"str\", \"status\": \"str\", \"verifier_engine\": \"NoneType\"}, \"source_fragment_coverage_status\": \"str\", \"source_unit_id\": \"str\", \"unit_kind\": \"str\", \"window_count\": \"int\", \"window_index\": \"int\"}"
+      ]
+    },
+    "supplement": {
+      "count": 2,
+      "value_distributions": {
+        "unit_kind": [
+          "\"block\""
+        ],
+        "block_kind": [
+          "\"text_segment\""
+        ],
+        "role_hint": [
+          "\"body\""
+        ],
+        "source_fragment_coverage_status": [
+          "\"complete\""
+        ],
+        "receipt.status": [
+          "\"ocr_accepted\""
+        ],
+        "receipt.reason": [
+          "\"mineru_source_bound\""
+        ],
+        "receipt.contract_version": [
+          "\"mineru_source_bound/v1\""
+        ],
+        "receipt.bbox_space": [
+          "\"mineru_normalized_1000\""
+        ],
+        "receipt.source_fragment_coverage_status": [
+          "\"complete\""
+        ],
+        "receipt.verifier_engine": [
+          "null"
+        ],
+        "receipt.quality_issues": [
+          "[\"source_pdf_bbox_text_unavailable\"]"
+        ],
+        "host.schema_version": [
+          "\"document-evidence-recognition/v2\""
+        ],
+        "host.origin": [
+          "\"program_recognized\""
+        ],
+        "host.human_review": [
+          "\"unknown\""
+        ],
+        "host.text_layer_verified": [
+          "null"
+        ],
+        "host.issue_codes": [
+          "[\"source_pdf_bbox_text_unavailable\"]"
+        ],
+        "chunk_kind": [
+          "\"body\"",
+          "\"heading\""
+        ],
+        "retrieval_tier": [
+          "\"canonical\""
+        ],
+        "bbox_numeric_shape": [
+          "[\"integer_float\", \"integer_float\", \"integer_float\", \"integer_float\"]"
+        ]
+      },
+      "key_sets": [
+        "{\"bbox\": \"list\", \"block_id\": \"str\", \"block_kind\": \"str\", \"char_end\": \"int\", \"char_start\": \"int\", \"label_heading_span\": {\"block_id\": \"str\", \"char_end\": \"int\", \"char_start\": \"int\", \"policy\": \"str\"}, \"locator\": \"str\", \"page_no\": \"int\", \"page_order_index\": \"int\", \"role_hint\": \"str\", \"source_boundary_receipt\": {\"bbox\": \"list\", \"bbox_space\": \"str\", \"contract_version\": \"str\", \"page_no\": \"int\", \"parser_text_hash\": \"str\", \"quality_issues\": \"list\", \"reason\": \"str\", \"source_file_sha256\": \"str\", \"source_fragment_coverage_status\": \"str\", \"status\": \"str\", \"verifier_engine\": \"NoneType\"}, \"source_fragment_coverage_status\": \"str\", \"source_unit_id\": \"str\", \"unit_kind\": \"str\", \"window_count\": \"int\", \"window_index\": \"int\"}"
+      ]
+    },
+    "supplement_enum_values_subset_of_ordinary": true,
+    "supplement_shapes_subset_of_ordinary": true
+  },
+  "M25": {
+    "ordinary": {
+      "count": 76,
+      "value_distributions": {
+        "unit_kind": [
+          "\"block\""
+        ],
+        "block_kind": [
+          "\"section_heading\"",
+          "\"text_segment\""
+        ],
+        "role_hint": [
+          "\"body\"",
+          "\"heading\""
+        ],
+        "source_fragment_coverage_status": [
+          "\"complete\""
+        ],
+        "receipt.status": [
+          "\"ocr_accepted\""
+        ],
+        "receipt.reason": [
+          "\"mineru_source_bound\""
+        ],
+        "receipt.contract_version": [
+          "\"mineru_source_bound/v1\""
+        ],
+        "receipt.bbox_space": [
+          "\"mineru_normalized_1000\""
+        ],
+        "receipt.source_fragment_coverage_status": [
+          "\"complete\""
+        ],
+        "receipt.verifier_engine": [
+          "null"
+        ],
+        "receipt.quality_issues": [
+          "[\"source_pdf_bbox_text_unavailable\"]"
+        ],
+        "host.schema_version": [
+          "\"document-evidence-recognition/v2\""
+        ],
+        "host.origin": [
+          "\"program_recognized\""
+        ],
+        "host.human_review": [
+          "\"unknown\""
+        ],
+        "host.text_layer_verified": [
+          "null"
+        ],
+        "host.issue_codes": [
+          "[\"source_pdf_bbox_text_unavailable\"]"
+        ],
+        "chunk_kind": [
+          "\"body\"",
+          "\"heading\""
+        ],
+        "retrieval_tier": [
+          "\"canonical\""
+        ],
+        "bbox_numeric_shape": [
+          "[\"integer_float\", \"integer_float\", \"integer_float\", \"integer_float\"]"
+        ]
+      },
+      "key_sets": [
+        "{\"bbox\": \"list\", \"block_id\": \"str\", \"block_kind\": \"str\", \"char_end\": \"int\", \"char_start\": \"int\", \"label_heading_span\": {\"block_id\": \"str\", \"char_end\": \"int\", \"char_start\": \"int\", \"policy\": \"str\"}, \"locator\": \"str\", \"page_no\": \"int\", \"page_order_index\": \"int\", \"role_hint\": \"str\", \"source_boundary_receipt\": {\"bbox\": \"list\", \"bbox_space\": \"str\", \"contract_version\": \"str\", \"page_no\": \"int\", \"parser_text_hash\": \"str\", \"quality_issues\": \"list\", \"reason\": \"str\", \"source_file_sha256\": \"str\", \"source_fragment_coverage_status\": \"str\", \"status\": \"str\", \"verifier_engine\": \"NoneType\"}, \"source_fragment_coverage_status\": \"str\", \"source_unit_id\": \"str\", \"unit_kind\": \"str\", \"window_count\": \"int\", \"window_index\": \"int\"}",
+        "{\"bbox\": \"list\", \"block_id\": \"str\", \"block_kind\": \"str\", \"char_end\": \"int\", \"char_start\": \"int\", \"locator\": \"str\", \"page_no\": \"int\", \"page_order_index\": \"int\", \"role_hint\": \"str\", \"source_boundary_receipt\": {\"bbox\": \"list\", \"bbox_space\": \"str\", \"contract_version\": \"str\", \"page_no\": \"int\", \"parser_text_hash\": \"str\", \"quality_issues\": \"list\", \"reason\": \"str\", \"source_file_sha256\": \"str\", \"source_fragment_coverage_status\": \"str\", \"status\": \"str\", \"verifier_engine\": \"NoneType\"}, \"source_fragment_coverage_status\": \"str\", \"source_unit_id\": \"str\", \"unit_kind\": \"str\", \"window_count\": \"int\", \"window_index\": \"int\"}"
+      ]
+    },
+    "supplement": {
+      "count": 2,
+      "value_distributions": {
+        "unit_kind": [
+          "\"block\""
+        ],
+        "block_kind": [
+          "\"section_heading\"",
+          "\"text_segment\""
+        ],
+        "role_hint": [
+          "\"body\""
+        ],
+        "source_fragment_coverage_status": [
+          "\"complete\""
+        ],
+        "receipt.status": [
+          "\"ocr_accepted\""
+        ],
+        "receipt.reason": [
+          "\"mineru_source_bound\""
+        ],
+        "receipt.contract_version": [
+          "\"mineru_source_bound/v1\""
+        ],
+        "receipt.bbox_space": [
+          "\"mineru_normalized_1000\""
+        ],
+        "receipt.source_fragment_coverage_status": [
+          "\"complete\""
+        ],
+        "receipt.verifier_engine": [
+          "null"
+        ],
+        "receipt.quality_issues": [
+          "[\"source_pdf_bbox_text_unavailable\"]"
+        ],
+        "host.schema_version": [
+          "\"document-evidence-recognition/v2\""
+        ],
+        "host.origin": [
+          "\"program_recognized\""
+        ],
+        "host.human_review": [
+          "\"unknown\""
+        ],
+        "host.text_layer_verified": [
+          "null"
+        ],
+        "host.issue_codes": [
+          "[\"source_pdf_bbox_text_unavailable\"]"
+        ],
+        "chunk_kind": [
+          "\"body\"",
+          "\"heading\""
+        ],
+        "retrieval_tier": [
+          "\"canonical\""
+        ],
+        "bbox_numeric_shape": [
+          "[\"integer_float\", \"integer_float\", \"integer_float\", \"integer_float\"]"
+        ]
+      },
+      "key_sets": [
+        "{\"bbox\": \"list\", \"block_id\": \"str\", \"block_kind\": \"str\", \"char_end\": \"int\", \"char_start\": \"int\", \"locator\": \"str\", \"page_no\": \"int\", \"page_order_index\": \"int\", \"role_hint\": \"str\", \"source_boundary_receipt\": {\"bbox\": \"list\", \"bbox_space\": \"str\", \"contract_version\": \"str\", \"page_no\": \"int\", \"parser_text_hash\": \"str\", \"quality_issues\": \"list\", \"reason\": \"str\", \"source_file_sha256\": \"str\", \"source_fragment_coverage_status\": \"str\", \"status\": \"str\", \"verifier_engine\": \"NoneType\"}, \"source_fragment_coverage_status\": \"str\", \"source_unit_id\": \"str\", \"unit_kind\": \"str\", \"window_count\": \"int\", \"window_index\": \"int\"}"
+      ]
+    },
+    "supplement_enum_values_subset_of_ordinary": true,
+    "supplement_shapes_subset_of_ordinary": true
+  },
+  "M24": {
+    "ordinary": {
+      "count": 109,
+      "value_distributions": {
+        "unit_kind": [
+          "\"block\""
+        ],
+        "block_kind": [
+          "\"section_heading\"",
+          "\"text_segment\""
+        ],
+        "role_hint": [
+          "\"body\"",
+          "\"heading\""
+        ],
+        "source_fragment_coverage_status": [
+          "\"complete\""
+        ],
+        "receipt.status": [
+          "\"ocr_accepted\""
+        ],
+        "receipt.reason": [
+          "\"mineru_source_bound\""
+        ],
+        "receipt.contract_version": [
+          "\"mineru_source_bound/v1\""
+        ],
+        "receipt.bbox_space": [
+          "\"mineru_normalized_1000\""
+        ],
+        "receipt.source_fragment_coverage_status": [
+          "\"complete\""
+        ],
+        "receipt.verifier_engine": [
+          "null"
+        ],
+        "receipt.quality_issues": [
+          "[\"source_pdf_bbox_text_unavailable\"]"
+        ],
+        "host.schema_version": [
+          "\"document-evidence-recognition/v2\""
+        ],
+        "host.origin": [
+          "\"program_recognized\""
+        ],
+        "host.human_review": [
+          "\"unknown\""
+        ],
+        "host.text_layer_verified": [
+          "null"
+        ],
+        "host.issue_codes": [
+          "[\"source_pdf_bbox_text_unavailable\"]"
+        ],
+        "chunk_kind": [
+          "\"body\"",
+          "\"heading\""
+        ],
+        "retrieval_tier": [
+          "\"canonical\""
+        ],
+        "bbox_numeric_shape": [
+          "[\"integer_float\", \"integer_float\", \"integer_float\", \"integer_float\"]"
+        ]
+      },
+      "key_sets": [
+        "{\"bbox\": \"list\", \"block_id\": \"str\", \"block_kind\": \"str\", \"char_end\": \"int\", \"char_start\": \"int\", \"label_heading_span\": {\"block_id\": \"str\", \"char_end\": \"int\", \"char_start\": \"int\", \"policy\": \"str\"}, \"locator\": \"str\", \"page_no\": \"int\", \"page_order_index\": \"int\", \"role_hint\": \"str\", \"source_boundary_receipt\": {\"bbox\": \"list\", \"bbox_space\": \"str\", \"contract_version\": \"str\", \"page_no\": \"int\", \"parser_text_hash\": \"str\", \"quality_issues\": \"list\", \"reason\": \"str\", \"source_file_sha256\": \"str\", \"source_fragment_coverage_status\": \"str\", \"status\": \"str\", \"verifier_engine\": \"NoneType\"}, \"source_fragment_coverage_status\": \"str\", \"source_unit_id\": \"str\", \"unit_kind\": \"str\", \"window_count\": \"int\", \"window_index\": \"int\"}",
+        "{\"bbox\": \"list\", \"block_id\": \"str\", \"block_kind\": \"str\", \"char_end\": \"int\", \"char_start\": \"int\", \"locator\": \"str\", \"page_no\": \"int\", \"page_order_index\": \"int\", \"role_hint\": \"str\", \"source_boundary_receipt\": {\"bbox\": \"list\", \"bbox_space\": \"str\", \"contract_version\": \"str\", \"page_no\": \"int\", \"parser_text_hash\": \"str\", \"quality_issues\": \"list\", \"reason\": \"str\", \"source_file_sha256\": \"str\", \"source_fragment_coverage_status\": \"str\", \"status\": \"str\", \"verifier_engine\": \"NoneType\"}, \"source_fragment_coverage_status\": \"str\", \"source_unit_id\": \"str\", \"unit_kind\": \"str\", \"window_count\": \"int\", \"window_index\": \"int\"}"
+      ]
+    },
+    "supplement": {
+      "count": 2,
+      "value_distributions": {
+        "unit_kind": [
+          "\"block\""
+        ],
+        "block_kind": [
+          "\"section_heading\""
+        ],
+        "role_hint": [
+          "\"heading\""
+        ],
+        "source_fragment_coverage_status": [
+          "\"complete\""
+        ],
+        "receipt.status": [
+          "\"ocr_accepted\""
+        ],
+        "receipt.reason": [
+          "\"mineru_source_bound\""
+        ],
+        "receipt.contract_version": [
+          "\"mineru_source_bound/v1\""
+        ],
+        "receipt.bbox_space": [
+          "\"mineru_normalized_1000\""
+        ],
+        "receipt.source_fragment_coverage_status": [
+          "\"complete\""
+        ],
+        "receipt.verifier_engine": [
+          "null"
+        ],
+        "receipt.quality_issues": [
+          "[\"source_pdf_bbox_text_unavailable\"]"
+        ],
+        "host.schema_version": [
+          "\"document-evidence-recognition/v2\""
+        ],
+        "host.origin": [
+          "\"program_recognized\""
+        ],
+        "host.human_review": [
+          "\"unknown\""
+        ],
+        "host.text_layer_verified": [
+          "null"
+        ],
+        "host.issue_codes": [
+          "[\"source_pdf_bbox_text_unavailable\"]"
+        ],
+        "chunk_kind": [
+          "\"heading\""
+        ],
+        "retrieval_tier": [
+          "\"canonical\""
+        ],
+        "bbox_numeric_shape": [
+          "[\"integer_float\", \"integer_float\", \"integer_float\", \"integer_float\"]"
+        ]
+      },
+      "key_sets": [
+        "{\"bbox\": \"list\", \"block_id\": \"str\", \"block_kind\": \"str\", \"char_end\": \"int\", \"char_start\": \"int\", \"locator\": \"str\", \"page_no\": \"int\", \"page_order_index\": \"int\", \"role_hint\": \"str\", \"source_boundary_receipt\": {\"bbox\": \"list\", \"bbox_space\": \"str\", \"contract_version\": \"str\", \"page_no\": \"int\", \"parser_text_hash\": \"str\", \"quality_issues\": \"list\", \"reason\": \"str\", \"source_file_sha256\": \"str\", \"source_fragment_coverage_status\": \"str\", \"status\": \"str\", \"verifier_engine\": \"NoneType\"}, \"source_fragment_coverage_status\": \"str\", \"source_unit_id\": \"str\", \"unit_kind\": \"str\", \"window_count\": \"int\", \"window_index\": \"int\"}"
+      ]
+    },
+    "supplement_enum_values_subset_of_ordinary": true,
+    "supplement_shapes_subset_of_ordinary": true
+  },
+  "M36": {
+    "ordinary": {
+      "count": 201,
+      "value_distributions": {
+        "unit_kind": [
+          "\"block\""
+        ],
+        "block_kind": [
+          "\"section_heading\"",
+          "\"text_segment\""
+        ],
+        "role_hint": [
+          "\"body\"",
+          "\"heading\""
+        ],
+        "source_fragment_coverage_status": [
+          "\"complete\""
+        ],
+        "receipt.status": [
+          "\"ocr_accepted\""
+        ],
+        "receipt.reason": [
+          "\"mineru_source_bound\""
+        ],
+        "receipt.contract_version": [
+          "\"mineru_source_bound/v1\""
+        ],
+        "receipt.bbox_space": [
+          "\"mineru_normalized_1000\""
+        ],
+        "receipt.source_fragment_coverage_status": [
+          "\"complete\""
+        ],
+        "receipt.verifier_engine": [
+          "null"
+        ],
+        "receipt.quality_issues": [
+          "[\"source_pdf_bbox_text_unavailable\"]"
+        ],
+        "host.schema_version": [
+          "\"document-evidence-recognition/v2\""
+        ],
+        "host.origin": [
+          "\"program_recognized\""
+        ],
+        "host.human_review": [
+          "\"unknown\""
+        ],
+        "host.text_layer_verified": [
+          "null"
+        ],
+        "host.issue_codes": [
+          "[\"source_pdf_bbox_text_unavailable\"]"
+        ],
+        "chunk_kind": [
+          "\"body\"",
+          "\"heading\""
+        ],
+        "retrieval_tier": [
+          "\"canonical\""
+        ],
+        "bbox_numeric_shape": [
+          "[\"integer_float\", \"integer_float\", \"integer_float\", \"integer_float\"]"
+        ]
+      },
+      "key_sets": [
+        "{\"bbox\": \"list\", \"block_id\": \"str\", \"block_kind\": \"str\", \"char_end\": \"int\", \"char_start\": \"int\", \"label_heading_span\": {\"block_id\": \"str\", \"char_end\": \"int\", \"char_start\": \"int\", \"policy\": \"str\"}, \"locator\": \"str\", \"page_no\": \"int\", \"page_order_index\": \"int\", \"role_hint\": \"str\", \"source_boundary_receipt\": {\"bbox\": \"list\", \"bbox_space\": \"str\", \"contract_version\": \"str\", \"page_no\": \"int\", \"parser_text_hash\": \"str\", \"quality_issues\": \"list\", \"reason\": \"str\", \"source_file_sha256\": \"str\", \"source_fragment_coverage_status\": \"str\", \"status\": \"str\", \"verifier_engine\": \"NoneType\"}, \"source_fragment_coverage_status\": \"str\", \"source_unit_id\": \"str\", \"unit_kind\": \"str\", \"window_count\": \"int\", \"window_index\": \"int\"}",
+        "{\"bbox\": \"list\", \"block_id\": \"str\", \"block_kind\": \"str\", \"char_end\": \"int\", \"char_start\": \"int\", \"locator\": \"str\", \"page_no\": \"int\", \"page_order_index\": \"int\", \"role_hint\": \"str\", \"source_boundary_receipt\": {\"bbox\": \"list\", \"bbox_space\": \"str\", \"contract_version\": \"str\", \"page_no\": \"int\", \"parser_text_hash\": \"str\", \"quality_issues\": \"list\", \"reason\": \"str\", \"source_file_sha256\": \"str\", \"source_fragment_coverage_status\": \"str\", \"status\": \"str\", \"verifier_engine\": \"NoneType\"}, \"source_fragment_coverage_status\": \"str\", \"source_unit_id\": \"str\", \"unit_kind\": \"str\", \"window_count\": \"int\", \"window_index\": \"int\"}"
+      ]
+    },
+    "supplement": {
+      "count": 6,
+      "value_distributions": {
+        "unit_kind": [
+          "\"block\""
+        ],
+        "block_kind": [
+          "\"text_segment\""
+        ],
+        "role_hint": [
+          "\"body\""
+        ],
+        "source_fragment_coverage_status": [
+          "\"complete\""
+        ],
+        "receipt.status": [
+          "\"ocr_accepted\""
+        ],
+        "receipt.reason": [
+          "\"mineru_source_bound\""
+        ],
+        "receipt.contract_version": [
+          "\"mineru_source_bound/v1\""
+        ],
+        "receipt.bbox_space": [
+          "\"mineru_normalized_1000\""
+        ],
+        "receipt.source_fragment_coverage_status": [
+          "\"complete\""
+        ],
+        "receipt.verifier_engine": [
+          "null"
+        ],
+        "receipt.quality_issues": [
+          "[\"source_pdf_bbox_text_unavailable\"]"
+        ],
+        "host.schema_version": [
+          "\"document-evidence-recognition/v2\""
+        ],
+        "host.origin": [
+          "\"program_recognized\""
+        ],
+        "host.human_review": [
+          "\"unknown\""
+        ],
+        "host.text_layer_verified": [
+          "null"
+        ],
+        "host.issue_codes": [
+          "[\"source_pdf_bbox_text_unavailable\"]"
+        ],
+        "chunk_kind": [
+          "\"body\"",
+          "\"heading\""
+        ],
+        "retrieval_tier": [
+          "\"canonical\""
+        ],
+        "bbox_numeric_shape": [
+          "[\"integer_float\", \"integer_float\", \"integer_float\", \"integer_float\"]"
+        ]
+      },
+      "key_sets": [
+        "{\"bbox\": \"list\", \"block_id\": \"str\", \"block_kind\": \"str\", \"char_end\": \"int\", \"char_start\": \"int\", \"label_heading_span\": {\"block_id\": \"str\", \"char_end\": \"int\", \"char_start\": \"int\", \"policy\": \"str\"}, \"locator\": \"str\", \"page_no\": \"int\", \"page_order_index\": \"int\", \"role_hint\": \"str\", \"source_boundary_receipt\": {\"bbox\": \"list\", \"bbox_space\": \"str\", \"contract_version\": \"str\", \"page_no\": \"int\", \"parser_text_hash\": \"str\", \"quality_issues\": \"list\", \"reason\": \"str\", \"source_file_sha256\": \"str\", \"source_fragment_coverage_status\": \"str\", \"status\": \"str\", \"verifier_engine\": \"NoneType\"}, \"source_fragment_coverage_status\": \"str\", \"source_unit_id\": \"str\", \"unit_kind\": \"str\", \"window_count\": \"int\", \"window_index\": \"int\"}",
+        "{\"bbox\": \"list\", \"block_id\": \"str\", \"block_kind\": \"str\", \"char_end\": \"int\", \"char_start\": \"int\", \"locator\": \"str\", \"page_no\": \"int\", \"page_order_index\": \"int\", \"role_hint\": \"str\", \"source_boundary_receipt\": {\"bbox\": \"list\", \"bbox_space\": \"str\", \"contract_version\": \"str\", \"page_no\": \"int\", \"parser_text_hash\": \"str\", \"quality_issues\": \"list\", \"reason\": \"str\", \"source_file_sha256\": \"str\", \"source_fragment_coverage_status\": \"str\", \"status\": \"str\", \"verifier_engine\": \"NoneType\"}, \"source_fragment_coverage_status\": \"str\", \"source_unit_id\": \"str\", \"unit_kind\": \"str\", \"window_count\": \"int\", \"window_index\": \"int\"}"
+      ]
+    },
+    "supplement_enum_values_subset_of_ordinary": true,
+    "supplement_shapes_subset_of_ordinary": true
+  }
+}

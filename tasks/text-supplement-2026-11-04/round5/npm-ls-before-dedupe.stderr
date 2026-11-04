@@ -1,0 +1,4 @@
+npm error code ELSPROBLEMS
+npm error invalid: zod@4.3.6 /Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-textsupp/frontend/node_modules/zod
+npm error Log files were not written due to an error writing to the directory: /Users/ryan/.npm/_logs
+npm error You can rerun the command with `--loglevel=verbose` to see the logs in your terminal

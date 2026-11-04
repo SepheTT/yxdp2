@@ -1214,20 +1214,18 @@ class DocumentProjectionV3BuilderTests(unittest.TestCase):
         projection = _projection(ir, annotation)
         replay = _projection(copy.deepcopy(ir), copy.deepcopy(annotation))
         self.assertEqual(projection, replay)
-        self.assertEqual(
-            projection["projection_identity_hash"],
-            canonical_hash({"base_projection_identity_hash": canonical_hash({"base_projection_identity_hash": ingest_contract.retrieval_projection_identity_hash(
-                document_ir_hash=ir["ir_hash"],
-                annotation_hash=annotation["annotation_hash"],
-                embedding_model="embed-local",
-                embedding_revision="sha256:revision",
-                embedding_dimension=1024,
-                child_max_tokens=24,
-                token_overlap=4,
-                parent_max_tokens=96,
-            ), "reading_group_policy": "verified-cross-page-reading/v1"}),
-                "table_continuation_policy": TABLE_CONTINUATION_POLICY}),
+        identity = ingest_contract.retrieval_projection_identity_hash(
+            document_ir_hash=ir["ir_hash"], annotation_hash=annotation["annotation_hash"],
+            embedding_model="embed-local", embedding_revision="sha256:revision",
+            embedding_dimension=1024, child_max_tokens=24, token_overlap=4, parent_max_tokens=96,
         )
+        for key, value in (
+            ("body_source_policy", "position_bound_body/v1"),
+            ("reading_group_policy", "verified-cross-page-reading/v1"),
+            ("table_continuation_policy", TABLE_CONTINUATION_POLICY),
+        ):
+            identity = canonical_hash({"base_projection_identity_hash": identity, key: value})
+        self.assertEqual(projection["projection_identity_hash"], identity)
         validate_document_retrieval_projection_v3(
             projection,
             document_ir=ir,

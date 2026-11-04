@@ -933,7 +933,7 @@ def build_repaired_ir_bundle(
     if (
         str(base_ir.get("ir_hash") or "") != str(repair.get("base_document_ir_hash") or "")
         or str(loaded.get("raw_artifact_hash") or "") != str(repair.get("raw_artifact_hash") or "")
-        or not isinstance(loaded.get("raw_ocr_payload"), dict)
+        or (repair.get("repair_kind") != "text_supplement" and not isinstance(loaded.get("raw_ocr_payload"), dict))
     ):
         raise DocumentStructureRepairError("structure_repair_stale_artifact", status=409)
     payload = loads_json(repair.get("repair_payload_json"), {}) or {}
@@ -1011,6 +1011,11 @@ def build_repaired_ir_bundle(
             payload=payload,
             new_parse_run_id=new_parse_run_id,
         )
+    elif repair_kind == "text_supplement":
+        from app.services.text_supplement_service import build_text_repair
+
+        repaired_ir = build_text_repair(conn, document, base_ir, repair, payload)
+        repaired_ir["parse_run_id"] = new_parse_run_id
     else:
         raise DocumentStructureRepairError("structure_repair_kind_invalid", status=409)
     repaired_ir["parser_sources"] = list(

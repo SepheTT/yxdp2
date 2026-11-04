@@ -1615,6 +1615,7 @@ def get_parsed_figure_asset(
 @router.get("/files/{file_id}")
 def get_file(
     file_id: str,
+    include_text_supplement_summary: bool = Query(default=False),
     conn=Depends(get_db),
     user_id: str = Depends(get_user_id),
     is_admin: bool = Depends(get_is_admin),
@@ -1626,6 +1627,15 @@ def get_file(
     row = refresh_storage_status_for_rows(conn, [row])[0]
     _attach_latest_ingest_request_fields(conn, [row])
     item = _serialize_library_file_row(row, include_probe=False)
+    if include_text_supplement_summary is True and row.get("doc_id"):
+        from app.services import text_supplement_service as supplement_service
+        from app.schemas.auth import CurrentUser
+
+        supplement_user = CurrentUser(user_id, "admin" if is_admin else "member", "", "session")
+        supplement_row = supplement_service.document(conn, row["doc_id"], supplement_user)
+        item["text_supplement_summary"] = supplement_service.list_document(
+            conn, supplement_row, supplement_user, limit=1
+        )["summary"]
     active_parse_run_id = str(row.get("active_parse_run_id") or "").strip()
     if active_parse_run_id:
         try:
@@ -1929,6 +1939,8 @@ class FileReprocessBody(BaseModel):
     PDF — it is never an implicit/automatic upgrade."""
 
     target_parse_strategy: str | None = None
+    text_supplement_ack: dict | None = None
+    expected_active_pair: dict | None = None
 
 
 @router.post("/files/{file_id}/reprocess")
@@ -1946,10 +1958,19 @@ def file_reprocess(
     before_row = _ensure_system_kb_file_write_enabled(conn, file_id)
     try:
         result = reprocess_file(
-            conn, file_id=file_id, user_id=user_id, is_admin=is_admin,
+            conn,
+            file_id=file_id,
+            user_id=user_id,
+            is_admin=is_admin,
             target_parse_strategy=body.target_parse_strategy,
+            text_supplement_ack=body.text_supplement_ack,
+            expected_active_pair=body.expected_active_pair,
         )
     except ValueError as e:
+        from app.services.text_supplement_contract import SupplementError
+
+        if isinstance(e, SupplementError):
+            raise HTTPException(e.status, detail=e.detail) from e
         msg = str(e)
         _audit_system_kb_file_failure(
             "system_kb_reprocess",
@@ -2754,3 +2775,8 @@ def exclude_unbacked_document(doc_id: str, body: SourceVersionMutation, if_match
         return ok(result)
     except identity_service.IdentityError as exc:
         raise HTTPException(exc.status, str(exc)) from exc
+
+# Library-only authority/trace endpoints; shared previews never include this router's DTOs.
+from app.api.v1.text_supplements import router as text_supplement_router
+
+router.include_router(text_supplement_router)
