@@ -40,7 +40,9 @@ TABLE_GROUP_POLICY = "source-qa-table-group/v1"
 # When the question is about one or two named or selected documents, a document
 # small enough for the read budget is delivered whole, in reading order, instead
 # of the ranked fragments (complete lists and unlabeled value lines included).
-WHOLE_DOCUMENT_POLICY = "source-qa-whole-target-document/v1"
+LEGACY_WHOLE_DOCUMENT_POLICY = "source-qa-whole-target-document/v1"
+WHOLE_DOCUMENT_POLICY = "source-qa-whole-target-document/v2"
+WHOLE_DOCUMENT_POLICIES = {LEGACY_WHOLE_DOCUMENT_POLICY, WHOLE_DOCUMENT_POLICY}
 WHOLE_DOCUMENT_MAX_TARGETS = 2
 # Turn read budget and model input ceiling when the question targets that few
 # documents. Middle-machine labels (10-23, 471): median 7.6 KB, 99% <= 80 KB,
@@ -158,7 +160,7 @@ def validate_frozen(value: dict) -> None:
     if (value.get("table_group_policy") not in {None, TABLE_GROUP_POLICY}
             or (value.get("table_group_policy") and value.get("version") != VERSION)):
         raise ValueError("source_qa_table_group_policy_invalid")
-    if (value.get("whole_document_policy") not in {None, WHOLE_DOCUMENT_POLICY}
+    if (value.get("whole_document_policy") not in {None, *WHOLE_DOCUMENT_POLICIES}
             or (value.get("whole_document_policy") and value.get("version") != VERSION)):
         raise ValueError("source_qa_whole_document_policy_invalid")
     whole_input = value.get("whole_document_max_input_bytes")

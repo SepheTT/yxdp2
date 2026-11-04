@@ -10,8 +10,10 @@ VERSION_V1 = "source-qa-model-view/v1"
 VERSION_V2 = "source-qa-model-view/v2"
 # v3 also states a table's captions, header context and relation status once
 # per run of consecutive rows (a whole-document read delivers tables in order).
-VERSION = "source-qa-model-view/v3"
-VERSIONS = {VERSION_V1, VERSION_V2, VERSION}
+VERSION_V3 = "source-qa-model-view/v3"
+# v4 only replaces whole-read tables; ordinary Top-K retains the v3 shape.
+VERSION = "source-qa-model-view/v4"
+VERSIONS = {VERSION_V1, VERSION_V2, VERSION_V3, VERSION}
 CARRIED = ("document_title", "section", "evidence_role", "evidence_recognition")
 LAYOUT_NOTE = "来源按阅读顺序排列；document_title、section、evidence_role、evidence_recognition 只在与上一条不同时给出，未给出的沿用上一条；为 null 表示从这一条起不再适用。"
 TABLE_LAYOUT_NOTE = "同一张表连续的行，table_semantics 里只给出本行（target_row）时，表题、表头和关系说明沿用上一行。"
@@ -86,11 +88,100 @@ def compact_payload(payload, system="", version=VERSION_V1):
     policies = [s['recognition_policy'] for s in payload['sources'] if 'recognition_policy' in s]
     if any(p != POLICY for p in policies):
         raise ValueError('source_qa_recognition_policy_mismatch')
-    result['sources'] = [compact_source(s) for s in payload['sources']]
-    if version in {VERSION_V2, VERSION} and result['sources']:
-        result['sources'] = carry_forward(result['sources'], tables=version == VERSION)
-        result['source_layout'] = LAYOUT_NOTE + (TABLE_LAYOUT_NOTE if version == VERSION else "")
+    sources = payload['sources']
+    if version == VERSION:
+        sources, tables, context = whole_document_tables(sources)
+        if tables:
+            result['tables'] = tables
+        if context:
+            result['whole_document_context'] = without_internal_identity(context)
+    result['sources'] = [compact_source(s) for s in sources]
+    if version in {VERSION_V2, VERSION_V3, VERSION} and result['sources']:
+        result['sources'] = carry_forward(result['sources'], tables=version in {VERSION_V3, VERSION})
+        result['source_layout'] = LAYOUT_NOTE + (TABLE_LAYOUT_NOTE if version in {VERSION_V3, VERSION} else "")
+        if version == VERSION and result.get('tables'):
+            result['source_layout'] += ("全文表格只表达一次：table 为 tables 中从1开始的编号；columns 是表头或无标签单元文本的去重字典，编号从1开始；"
+                "cells 每项为[表头文本编号,原文值]，空表头表示无标签；unlabelled_cells 只引用原文值，不表示表头；relation 对应本表 relations。context_rows 是原表位置上下文，不证明医学归属；"
+                "matrix_inheritance_not_semantically_validated 只证明合并单元继承。linked_footnotes/whole_table_footnotes 是本行可用的 notes 编号，未列出的表注不扩大本行引用范围。"
+                "每行 citation 仍只引用该行的已核验原文及其绑定上下文。whole_document_context 不可独立引用。")
     result['reading_scope'] = without_internal_identity(payload['reading_scope'])
     if policies and POLICY not in system:
         result['recognition_policy'] = POLICY
     return result
+
+
+def whole_document_tables(sources):
+    """Only whole-read rows use a single structured representation.
+
+    Authority text/hash stay in the reader and publication map. This view uses
+    the entire host-bound display, interning repeated labels/notes per table.
+    """
+    result, tables, contexts, by_table = [], [], [], {}
+    row_citations = {(s.get('_whole_table_key'), (s.get('table_semantics', {}).get('display', {}).get('target_row') or {}).get('row_id')): s
+                     for s in sources if s.get('_whole_table_key') is not None}
+    for original in sources:
+        source = deepcopy(original)
+        key = source.pop('_whole_table_key', None)
+        contexts.extend(source.pop('_whole_document_context', []))
+        if key is None:
+            result.append(source)
+            continue
+        if key not in by_table:
+            by_table[key] = len(tables)
+            tables.append({'columns': [], 'captions': [], 'notes': [], 'relations': []})
+        index = by_table[key]
+        table = tables[index]
+        semantics = source.pop('table_semantics')
+        display = semantics['display']
+        def intern(field, value):
+            if value not in table[field]:
+                table[field].append(value)
+            return table[field].index(value) + 1
+        def row_view(row):
+            row = deepcopy(row)
+            cells = row.pop('cells', [])
+            row['cells'] = [[intern('columns', c.get('label', '')), c.get('value', '')] for c in cells]
+            # A header's own source row refers to the same labels, never repeats them.
+            if cells and all(not c.get('label') or c['label'] == c.get('value') for c in cells):
+                row['unlabelled_cells'] = [intern('columns', c.get('value', '')) for c in cells]
+                row.pop('cells')
+            return row
+        for caption in display.get('captions', []):
+            intern('captions', caption)
+        if display['target_row'].get('cells'):
+            source.pop('text')  # the row below is the ONLY delivery of its content
+        # Empty display cells use the host's raw-row text fallback. Removing
+        # that text would silently lose content not represented in the display.
+        source['table'] = index + 1
+        source['row'] = row_view(display['target_row'])
+        relation = {k: v for k, v in semantics.items() if k != 'display'}
+        relation['row_relationship'] = source['row'].pop('relationship', None)
+        source['relation'] = intern('relations', relation)
+        if display.get('context_rows'):
+            source['context_rows'] = []
+            for row in display['context_rows']:
+                target = row_citations.get((key, row.get('row_id')))
+                if target and target['table_semantics']['display']['target_row']['cells'] == row['cells']:
+                    source['context_rows'].append({'citation': target['citation'], 'relationship': row.get('relationship')})
+                else:
+                    source['context_rows'].append(row_view(row))
+        for field in ('linked_footnotes', 'whole_table_footnotes'):
+            if display.get(field):
+                source[field] = [intern('notes', note) for note in display[field]]
+        # Preserve future/unknown display fields rather than silently dropping them.
+        extra = {k: v for k, v in display.items() if k not in {
+            'schema_version', 'captions', 'target_row', 'context_rows', 'linked_footnotes', 'whole_table_footnotes'}}
+        if extra:
+            source['table_extra'] = extra
+        result.append(source)
+    # Unsupported canonical captions/notes are accounted for individually. Text
+    # already present in a table is referenced, rather than sent a second time.
+    for item in contexts:
+        for i, table in enumerate(tables, 1):
+            match = next(((field, table[field].index(item['text']) + 1)
+                          for field in ('captions', 'notes') if item['text'] in table[field]), None)
+            if match:
+                item.pop('text')
+                item.update(table=i, field=match[0], entry=match[1])
+                break
+    return result, tables, contexts

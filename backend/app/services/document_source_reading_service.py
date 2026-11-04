@@ -727,6 +727,8 @@ def prepare_small_document_query_read(
     max_units: int = MAX_SMALL_DOCUMENT_UNITS,
     max_bytes: int = MAX_SMALL_DOCUMENT_BYTES,
     fits: Callable[[list[dict[str, Any]]], bool] | None = None,
+    source_accounting: bool = False,
+    decision: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     """Return every ordinary paragraph only when the bound document is small.
 
@@ -777,8 +779,16 @@ def prepare_small_document_query_read(
         rows = fetch_fn(
             conn, resolved, exact, -1, max_units + 1
         )
-    if not rows or len(rows) > max_units:
+    audit = decision if decision is not None else {}
+    audit.update(attempted=True, unit_count=len(rows), inventory_complete=len(rows) <= max_units, source_bytes=sum(
+        _byte_len(str(r.get('evidence_text') or '')) for r in rows),
+        expanded_bytes=0, delivered_bytes=0, delivered_unit_count=0,
+        unsupported_unit_count=0, unsupported_units=[])
+    def reject(reason):
+        audit['rejection_reason'] = reason
         return None
+    if not rows or len(rows) > max_units:
+        return reject('unit_count_exceeded' if rows else 'empty_document')
     units: list[dict[str, Any]] = []
     prior_order = -1
     total_bytes = 0
@@ -800,31 +810,53 @@ def prepare_small_document_query_read(
             if not skip_unsupported:
                 return None
             unsupported += 1
+            source_ref = row.get('source_ref') or {}
+            if isinstance(source_ref, str):
+                source_ref = json.loads(source_ref)  # already validated by _candidate_from_row
+            audit['unsupported_units'].append({'chunk_id': unit['chunk_id'],
+                'source_type': row.get('chunk_kind') or source_ref.get('unit_kind') or row.get('source_unit_type') or unit['source_type'],
+                'chunk_order': order, 'text': str(row.get('evidence_text') or '')})
             continue
         _require_structural_identity(unit)
         size = _byte_len(unit["text"])
-        if size > max_bytes:
-            return None
+        audit['expanded_bytes'] += size
+        if not source_accounting and size > max_bytes:
+            return reject('expanded_read_bytes_exceeded')
         total_bytes += size
-        if total_bytes > min(max_bytes, budget.remaining_bytes):
-            return None
+        if not source_accounting and total_bytes > min(max_bytes, budget.remaining_bytes):
+            return reject('expanded_read_bytes_exceeded')
         units.append(unit)
+    audit['unsupported_unit_count'] = unsupported
+    if source_accounting and audit['source_bytes'] > min(max_bytes, budget.remaining_bytes):
+        return reject('source_bytes_exceeded')
     reader = _ReadingGroups(conn, context, authorization_context, resolved=resolved, exact=exact, max_bytes=max_bytes,
                             supported_source_types=allowed_types)
     units = reader.expand_all(units)
+    if source_accounting:
+        order_by_chunk = {r['kb_chunk_id']: r['chunk_order'] for r in rows}
+        units.sort(key=lambda u: order_by_chunk[u['chunk_id']])
+        for unit in units:
+            unit['_whole_document_view'] = True
     total_bytes = sum(_byte_len(unit["text"]) for unit in units)
-    if len(units) > max_units or total_bytes > min(max_bytes, budget.remaining_bytes):
-        return None
+    audit['expanded_bytes'] = total_bytes
+    if len(units) > max_units or (not source_accounting and total_bytes > min(max_bytes, budget.remaining_bytes)):
+        return reject('unit_count_exceeded' if len(units) > max_units else 'expanded_read_bytes_exceeded')
+    if source_accounting and units:
+        # Context is delivered but does not gain a citable ID or authority hash.
+        units[0]['_whole_document_context'] = [dict(u) for u in audit['unsupported_units']]
     # The caller's own check (e.g. the model input the units would become)
     # runs before any budget is charged.
     if fits is not None and not fits(units):
-        return None
+        return reject('model_input_exceeded')
     budget.begin()
     remaining = min(max_bytes, budget.remaining_bytes)
-    for unit in units:
+    charges = [audit['source_bytes']] if source_accounting else [_byte_len(u['text']) for u in units]
+    for size in charges:
         remaining = budget.consume(
-            _byte_len(unit["text"]), per_call_remaining=remaining
+            size, per_call_remaining=remaining
         )
+    audit.update(rejection_reason=None, delivered_bytes=total_bytes, delivered_unit_count=len(units),
+                 unsupported_context_delivered=unsupported if source_accounting else 0)
     return {
         "contract_version": BOUNDED_READING_CONTRACT_VERSION,
         "action": "query",
