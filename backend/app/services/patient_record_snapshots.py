@@ -648,9 +648,11 @@ def publish_directory(conn, version, snapshot):
             status='complete',state_json=EXCLUDED.state_json,result_json=EXCLUDED.result_json,
             artifact_path=EXCLUDED.artifact_path,artifact_sha256=EXCLUDED.artifact_sha256,
             attempts=0,lease_token=NULL,lease_until=0,error_code=NULL,updated_at=EXCLUDED.updated_at
-        WHERE patient_record_structures.status='superseded'""",
+        WHERE patient_record_structures.status<>'complete'""",
         (sid,version['version_id'],version['parse_run_id'],snapshot['input_hash'],
          encode({'ruleset':directory_ruleset(version),'complete':True}),encode(result),str(path),sha,now,now))
+    from app.services.patient_record_structure_storage import supersede_others
+    supersede_others(conn,version['version_id'],version['parse_run_id'],sid)
 
 
 def detail_label(detail):

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import React from "react";
 import { JSDOM } from "jsdom";
-import type { PatientRecordPage, PatientRecordPageContent, PatientRecordUnit } from "@/lib/api";
+import type { PatientRecordDirectory, PatientRecordPage, PatientRecordPageContent, PatientRecordUnit } from "@/lib/api";
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://127.0.0.1/" });
 for (const name of ["window", "document", "navigator", "HTMLElement", "Element", "Node", "MutationObserver", "getComputedStyle", "Event", "MouseEvent", "DOMParser"]) {
@@ -295,4 +295,27 @@ test("snapshot workspace never mounts PDF page hooks or reader", async () => {
  assert.equal(screen.queryByLabelText("页面列表"),null);
  assert.equal(screen.queryByRole("group",{name:"阅读方式"}),null);
  cleanup();
+});
+
+test("rebuilding directory keeps previous documents usable and switches after publication", async () => {
+  const { render, screen, fireEvent, cleanup } = await import("@testing-library/react");
+  const { RecordDirectory } = await import("./RecordDirectory");
+  const directory: PatientRecordDirectory = { version_id: "v", parse_run_id: "run", total: 1,
+    document_structure: { status: "complete", rebuilding: true, label: "整理文书目录", completed_windows: 0, total_windows: 1 },
+    items: [{ document_id: "old:0", document_type: "检验报告", start_page: 1, end_page: 1,
+      start_unit_id: "1:blocks:0", end_unit_id: "1:blocks:0", unit_ids: ["1:blocks:0"],
+      boundary_status: "确定", boundary_source: "document_start" }] };
+  const selected: string[] = [];
+  const onLocate = (doc: PatientRecordDirectory["items"][number]) => selected.push(doc.document_id);
+  try {
+    const view = render(<RecordDirectory directory={directory} loading={false} error="" onLocate={onLocate} />);
+    assert.ok(screen.getByText("正在按新规则重新整理，暂显示上一版"));
+    fireEvent.click(screen.getByRole("button", { name: /检验报告/ }));
+    const next = { ...directory, document_structure: { ...directory.document_structure, rebuilding: false },
+      items: [{ ...directory.items[0], document_id: "new:0" }] };
+    view.rerender(<RecordDirectory directory={next} loading={false} error="" onLocate={onLocate} />);
+    assert.equal(screen.queryByText("正在按新规则重新整理，暂显示上一版"), null);
+    fireEvent.click(screen.getByRole("button", { name: /检验报告/ }));
+    assert.deepEqual(selected, ["old:0", "new:0"]);
+  } finally { cleanup(); }
 });

@@ -76,11 +76,11 @@ def schedule(conn,version):
          'STRUCTURE_NO_READABLE_PAGES' if unreadable else None,parsing.encode({'ruleset':structure.RULESET}),now,now))
     row=fetch_one(conn,'SELECT * FROM patient_record_structures WHERE version_id=%s AND parse_run_id=%s AND input_hash=%s FOR UPDATE',
                   (version['version_id'],run['parse_run_id'],digest))
+    complete=False
     if row['status']=='superseded':
         # Superseding preserves checkpoints, but does not preserve the old status.
         # Reuse only a provably finished publication; otherwise start a fresh job
         # on the same ID (fact generations may still reference it).
-        complete=False
         try:
             state=json.loads(row['state_json'])
             if isinstance(state,dict) and state.get('ruleset')==structure.RULESET and state.get('complete') is True:
@@ -93,10 +93,22 @@ def schedule(conn,version):
             ('complete' if complete else 'pending',row['state_json'] if complete else parsing.encode({'ruleset':structure.RULESET}),
              row['result_json'] if complete else None,row['artifact_path'] if complete else None,
              row['artifact_sha256'] if complete else None,now,row['structure_id']))
-    execute(conn,"""UPDATE patient_record_structures SET status='superseded',lease_token=NULL,updated_at=%s
-        WHERE version_id=%s AND parse_run_id=%s AND input_hash<>%s AND (status IN ('pending','running') OR state_json::jsonb->>'ruleset' IS DISTINCT FROM %s)""",
-        (now,version['version_id'],run['parse_run_id'],digest,structure.RULESET))
+    if complete:
+        # A verified #1296 revival is already a publication. Switch atomically,
+        # just as publish() does, without changing its IDs or fact references.
+        supersede_others(conn,version['version_id'],run['parse_run_id'],row['structure_id'])
+    else:
+        execute(conn,"""UPDATE patient_record_structures SET status='superseded',lease_token=NULL,updated_at=%s
+            WHERE version_id=%s AND parse_run_id=%s AND input_hash<>%s AND status IN ('pending','running')""",
+            (now,version['version_id'],run['parse_run_id'],digest))
     return row['structure_id']
+
+
+def supersede_others(conn,version_id,run,sid):
+    """Caller publishes the replacement and retires old rows in one transaction."""
+    execute(conn,"""UPDATE patient_record_structures SET status='superseded',lease_token=NULL,updated_at=%s
+        WHERE version_id=%s AND parse_run_id=%s AND structure_id<>%s AND status<>'superseded'""",
+        (utc_now_iso(),version_id,run,sid))
 
 
 def schedule_run(conn,run):
@@ -131,7 +143,11 @@ def prepare_structure(version_id):
         if version.get('source_kind')=='mda_medcase':
             from app.services.patient_record_snapshots import directory_ruleset
             ruleset=directory_ruleset(version)
-        if existing and existing['status']!='superseded' and json.loads(existing['state_json']).get('ruleset')==ruleset: return
+        if existing and existing['status']!='superseded' and json.loads(existing['state_json']).get('ruleset')==ruleset:
+            # A PDF rollback may select an already-complete row while another
+            # ruleset is running. schedule() cancels that unfinished work only.
+            # HIS publishes synchronously, so duplicate preparation needs no IO.
+            if existing['status']!='complete' or version.get('source_kind')=='mda_medcase': return
         schedule(conn,version)
         conn.commit()
 
@@ -242,6 +258,8 @@ def publish(job,state,artifact):
             attempts=0,error_code=NULL,lease_token=NULL,updated_at=%s WHERE structure_id=%s""",
             (parsing.encode(state),parsing.encode(result) if result else None,'complete' if result else 'pending',
              utc_now_iso(),job['structure_id']))
+        if result:
+            supersede_others(conn,job['version_id'],job['parse_run_id'],job['structure_id'])
         conn.commit()
         if result:
             from app.services.patient_record_sourceqa_jobs import schedule_terminal
@@ -319,10 +337,20 @@ def retry_structure(conn,sid):
 
 
 def current_row(conn,version_id,run):
+    """Current input's task, including unfinished/superseded rows for recovery."""
     ready,digest,_=manifest(conn,run)
     if not ready: return None
     return fetch_one(conn,'SELECT * FROM patient_record_structures WHERE version_id=%s AND parse_run_id=%s AND input_hash=%s',
                      (version_id,run,digest))
+
+
+def readable_row(conn,version_id,run):
+    """Serve one complete publication until its replacement commits."""
+    row=current_row(conn,version_id,run)
+    if row and row['status']=='complete': return row
+    return fetch_one(conn,"""SELECT * FROM patient_record_structures
+        WHERE version_id=%s AND parse_run_id=%s AND status='complete'
+        ORDER BY updated_at DESC,created_at DESC,structure_id DESC LIMIT 1""",(version_id,run))
 
 
 def progress(conn,run):
@@ -342,12 +370,15 @@ def directory(conn,version,run,*,include_display=False):
         if run['parse_status']!='success':
             return {'items':[],'total':0,'coverage':None,'document_structure':{'status':'waiting'}}
         return snapshot_directory(conn,version,include_display=include_display)
-    row=current_row(conn,version['version_id'],run['parse_run_id'])
-    if not row or row['status']!='complete':
+    row=readable_row(conn,version['version_id'],run['parse_run_id'])
+    if not row:
         return {'items':[],'total':0,'coverage':None,'document_structure':progress(conn,run['parse_run_id'])}
     read_artifact(row)
     result=json.loads(row['result_json'])
-    return {**result,'total':len(result['items']),'document_structure':progress(conn,run['parse_run_id'])}
+    state=progress(conn,run['parse_run_id'])
+    rebuilding=state['status']!='complete'
+    return {**result,'structure_id':row['structure_id'],'total':len(result['items']),
+            'document_structure':{**state,'status':'complete','rebuilding':rebuilding}}
 
 
 def document_content(conn,version,run,document_id):
@@ -362,7 +393,7 @@ def document_content(conn,version,run,document_id):
     sid,sep,index=document_id.partition(':')
     row=fetch_one(conn,"""SELECT * FROM patient_record_structures WHERE structure_id=%s AND version_id=%s
         AND parse_run_id=%s AND status='complete'""",(sid,version['version_id'],run['parse_run_id']))
-    if not row or not sep or json.loads(row['state_json']).get('ruleset')!=structure.RULESET: raise LookupError('PATIENT_DOCUMENT_NOT_FOUND')
+    if not row or not sep: raise LookupError('PATIENT_DOCUMENT_NOT_FOUND')
     result=json.loads(row['result_json'])
     node=next((n for n in result['items'] if n['document_id']==document_id),None)
     if not node: raise LookupError('PATIENT_DOCUMENT_NOT_FOUND')

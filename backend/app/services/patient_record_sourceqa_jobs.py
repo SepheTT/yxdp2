@@ -28,7 +28,8 @@ def schedule_version(conn, version_id):
     if version.get('source_kind')=='mda_medcase':
         if metadata(version).get('processing_mode')!='full': return None
     run=parsing.bound_run(conn,version)
-    structure=structures.current_row(conn,version_id,run['parse_run_id'])
+    structure=(structures.readable_row(conn,version_id,run['parse_run_id'])
+               or structures.current_row(conn,version_id,run['parse_run_id']))
     if not structure or structure['status'] not in {'complete','failed'}: return None
     stamp=index.metadata_stamp(conn,version)
     context,_=index.index_context(conn,version)
@@ -161,7 +162,8 @@ def process_index(version_id):
             if not current: return
             conn.commit()  # Artifact validation below can itself take minutes for HIS.
             run=parsing.bound_run(conn,version)
-            structure=structures.current_row(conn,version_id,run['parse_run_id'])
+            structure=(structures.readable_row(conn,version_id,run['parse_run_id'])
+                       or structures.current_row(conn,version_id,run['parse_run_id']))
             if not structure or structure['status'] not in {'complete','failed'}:
                 # Directory is being rebuilt: no outbound work, no consumed attempt.
                 execute(conn,"""UPDATE patient_record_sourceqa_indexes SET status='pending',attempts=attempts-1,

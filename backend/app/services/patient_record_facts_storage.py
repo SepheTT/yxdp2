@@ -49,6 +49,8 @@ def manifest(conn,version,*,pinned=None,_encoded=None,mapping_version=None):
         frozen=his.load_snapshot(conn,version);directory=his.snapshot_directory(conn,version,frozen)
         row=fetch_one(conn,"SELECT * FROM patient_record_structures WHERE version_id=%s AND parse_run_id=%s AND input_hash=%s AND status='complete'",
             (version['version_id'],run['parse_run_id'],frozen['input_hash']))
+    # New fact generations wait for the current input's structure. Read gates
+    # below may still serve a previously published generation during rebuilding.
     else: row=structures.current_row(conn,version['version_id'],run['parse_run_id'])
     if not row or row['status']!='complete': return None,None,None
     # HIS snapshot_directory already checked this exact immutable artifact.
@@ -532,7 +534,7 @@ def current_for_run(conn, version, run):
     generation = current(conn, version, run)
     if not generation:
         return None
-    row = structures.current_row(conn, version['version_id'], run['parse_run_id'])
+    row = structures.readable_row(conn, version['version_id'], run['parse_run_id'])
     if not row or row['status'] != 'complete' or row['structure_id'] != generation['structure_id']:
         return None
     return generation
@@ -599,7 +601,7 @@ def run_ready(conn,version,run):
     if version.get('source_kind')=='mda_medcase':
         from app.services.patient_record_snapshots import snapshot_readiness
         return run['parse_status']=='success' and snapshot_readiness(conn,version)
-    row=structures.current_row(conn,version['version_id'],run['parse_run_id'])
+    row=structures.readable_row(conn,version['version_id'],run['parse_run_id'])
     return bool(row and row['status']=='complete')
 
 

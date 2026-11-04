@@ -75,6 +75,37 @@ class SnapshotReadingPGTests(SnapshotPGBase):
                 self.assertEqual(conn.execute('SELECT count(*) AS n FROM patient_record_structures WHERE version_id=%s AND input_hash<>\'other-input\'',
                                              (version['version_id'],)).fetchone()['n'],1)
                 self.assertTrue(s.snapshot_directory(conn,version)['items'])
+                self.assertEqual(conn.execute("SELECT status FROM patient_record_structures WHERE version_id=%s AND input_hash='other-input'",
+                                              (version['version_id'],)).fetchone()['status'],'superseded')
+
+    def test_directory_replacement_and_retirement_commit_or_rollback_together(self):
+        version=self.freeze(self.read(self.seed()))
+        with self.connection() as conn:
+            old=structures.current_row(conn,version['version_id'],version['parse_run_id'])
+        retire=structures.supersede_others
+        def fail(conn,*args):
+            retire(conn,*args)
+            # An independent transaction still sees only the old completed publication.
+            with self.connection() as reader:
+                rows=reader.execute("SELECT structure_id FROM patient_record_structures WHERE version_id=%s AND status='complete'",
+                                    (version['version_id'],)).fetchall()
+                self.assertEqual(rows,[{'structure_id':old['structure_id']}])
+            raise RuntimeError('injected retirement failure')
+        with patch.object(s,'directory_ruleset',return_value='mda-directory/test-next'):
+            with patch.object(structures,'supersede_others',side_effect=fail),self.assertRaises(RuntimeError):
+                with self.connection() as conn: structures.schedule(conn,version)
+            with self.connection() as conn:
+                rows=conn.execute('SELECT structure_id,status FROM patient_record_structures WHERE version_id=%s',
+                                  (version['version_id'],)).fetchall()
+                self.assertEqual(rows,[{'structure_id':old['structure_id'],'status':'complete'}])
+                new=structures.schedule(conn,version)
+                self.assertNotEqual(new,old['structure_id'])
+                self.assertTrue(s.snapshot_directory(conn,version)['items'])
+            with self.connection() as conn:
+                rows=conn.execute('SELECT structure_id,status FROM patient_record_structures WHERE version_id=%s',
+                                  (version['version_id'],)).fetchall()
+                self.assertEqual({r['structure_id']:r['status'] for r in rows},
+                                 {old['structure_id']:'superseded',new:'complete'})
 
     def test_200_details_pagination_exact_original_unknown_empty_and_acl(self):
         source=self.seed(empty=True)
