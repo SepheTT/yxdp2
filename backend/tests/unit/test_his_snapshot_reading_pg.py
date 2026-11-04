@@ -48,6 +48,34 @@ class SnapshotReadingPGTests(SnapshotPGBase):
             structures.schedule(conn,v)
         self.assertTrue(self.client().get(base).json()['data']['is_readable'])
 
+    def test_superseded_directory_is_redispatched_and_rebuilt_on_same_id(self):
+        source=self.seed(); result=self.read(source); version=self.freeze(result)
+        with self.connection() as conn:
+            before=structures.current_row(conn,version['version_id'],version['parse_run_id'])
+            # An unrelated ruleset must not hide the superseded current directory.
+            conn.execute("""INSERT INTO patient_record_structures
+                (structure_id,version_id,parse_run_id,input_hash,status,state_json,created_at,updated_at)
+                VALUES(%s,%s,%s,'other-input','complete',%s,'fixture','fixture')""",
+                (uuid.uuid4().hex,version['version_id'],version['parse_run_id'],json.dumps({'ruleset':'mda-directory/old'})))
+            conn.execute("""UPDATE patient_record_structures SET status='superseded',attempts=3,
+                lease_token='old-worker',lease_until=9999999999,error_code='old-error'
+                WHERE structure_id=%s""",(before['structure_id'],))
+        with patch.object(structures,'get_conn',self.connection), \
+             patch.object(structures,'call_model',side_effect=AssertionError('snapshot directory never calls model')):
+            self.assertIn(version['version_id'],[r['version_id'] for r in structures.pending_versions()])
+            structures.prepare_structure(version['version_id'])
+            self.assertNotIn(version['version_id'],[r['version_id'] for r in structures.pending_versions()])
+            with self.connection() as conn:
+                after=structures.current_row(conn,version['version_id'],version['parse_run_id'])
+                self.assertEqual(after['structure_id'],before['structure_id'])
+                self.assertEqual((after['status'],after['attempts'],after['lease_until']),('complete',0,0))
+                self.assertIsNone(after['lease_token']); self.assertIsNone(after['error_code'])
+                self.assertEqual(after['result_json'],before['result_json'])
+                self.assertEqual(structures.schedule(conn,version),before['structure_id'])
+                self.assertEqual(conn.execute('SELECT count(*) AS n FROM patient_record_structures WHERE version_id=%s AND input_hash<>\'other-input\'',
+                                             (version['version_id'],)).fetchone()['n'],1)
+                self.assertTrue(s.snapshot_directory(conn,version)['items'])
+
     def test_200_details_pagination_exact_original_unknown_empty_and_acl(self):
         source=self.seed(empty=True)
         with self.connection() as conn:

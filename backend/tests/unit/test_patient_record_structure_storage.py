@@ -109,6 +109,102 @@ class StructureStorageTests(api.PatientRecordApiTests):
         self.assertEqual(old['status'],'superseded')
         self.assertEqual(self.drain(current['structure_id'])['status'],'complete')
 
+    def test_ruleset_upgrade_rollback_upgrade_revives_completed_rows_in_place(self):
+        from app.services import patient_record_structure as structure
+        ids={}; published={}
+        for ruleset in ('patient_document_structure/3','patient_document_structure/4',
+                        'patient_document_structure/3','patient_document_structure/4'):
+            with self.subTest(ruleset=ruleset), patch.object(structure,'RULESET',ruleset):
+                if not ids:
+                    v,run,sid=self.create()
+                else:
+                    self.assertIn(v,[r['version_id'] for r in store.pending_versions()])
+                    with patch.object(store,'call_model',side_effect=AssertionError('scheduling must not call model')):
+                        store.prepare_structure(v)
+                    with self.connection() as conn:
+                        sid=store.current_row(conn,v,run)['structure_id']
+                with self.connection() as conn:
+                    rows=conn.execute('SELECT * FROM patient_record_structures WHERE version_id=%s',(v,)).fetchall()
+                    usable=[r for r in rows if r['status']!='superseded']
+                    self.assertEqual(len(usable),1)
+                    self.assertEqual(usable[0]['structure_id'],sid)
+                    self.assertEqual(json.loads(usable[0]['state_json'])['ruleset'],ruleset)
+                    self.assertIn(usable[0]['status'],('complete','pending'))
+                    self.assertEqual(len(rows),len(set(ids)|{ruleset}))
+                    if ruleset in ids:
+                        self.assertEqual(sid,ids[ruleset])
+                        self.assertEqual(usable[0]['status'],'complete')
+                        for key in ('state_json','result_json','artifact_path','artifact_sha256','created_at'):
+                            self.assertEqual(usable[0][key],published[ruleset][key])
+                        generation=conn.execute('SELECT structure_id FROM encounter_fact_generations WHERE version_id=%s AND structure_id=%s',
+                                                (v,sid)).fetchone()
+                        self.assertEqual(generation['structure_id'],sid)
+                    version=conn.execute('SELECT * FROM encounter_versions WHERE version_id=%s',(v,)).fetchone()
+                    self.assertEqual(store.schedule(conn,version),sid)
+                self.assertNotIn(v,[r['version_id'] for r in store.pending_versions()])
+                ids[ruleset]=sid
+                published[ruleset]=self.drain(sid)
+                self.assertEqual(published[ruleset]['status'],'complete')
+                data=self.client().get(f'/api/v1/patient-records/versions/{v}/documents').json()['data']
+                self.assertTrue(data['items'])
+                self.assertEqual(data['document_structure']['status'],'complete')
+
+    def test_superseded_unfinished_or_invalid_publication_restarts_pending(self):
+        from app.services import patient_record_structure as structure
+        for prior in ('running','failed','missing_result','incomplete_result','missing_complete',
+                      'wrong_ruleset','corrupt_artifact'):
+            with self.subTest(prior=prior):
+                v,run,sid=self.create()
+                if prior not in ('running','failed'):
+                    self.assertEqual(self.drain(sid)['status'],'complete')
+                elif prior=='running':
+                    store.process_step(sid)  # A saved, unfinished checkpoint.
+                with self.connection() as conn:
+                    row=conn.execute('SELECT * FROM patient_record_structures WHERE structure_id=%s',(sid,)).fetchone()
+                    state=json.loads(row['state_json'])
+                    if prior=='missing_complete': state.pop('complete')
+                    if prior=='wrong_ruleset': state['ruleset']='patient_document_structure/old'
+                    result=None if prior=='missing_result' else '{}' if prior=='incomplete_result' else row['result_json']
+                    artifact='missing-structure-artifact.json' if prior=='corrupt_artifact' else row['artifact_path']
+                    conn.execute("""UPDATE patient_record_structures SET status='superseded',attempts=3,
+                        lease_token='expired-worker',lease_until=9999999999,error_code='STRUCTURE_STEP_FAILED',
+                        state_json=%s,result_json=%s,artifact_path=%s WHERE structure_id=%s""",
+                        (json.dumps(state),result,artifact,sid))
+                self.assertIn(v,[r['version_id'] for r in store.pending_versions()])
+                store.prepare_structure(v)
+                with self.connection() as conn:
+                    row=store.current_row(conn,v,run)
+                    self.assertEqual(row['structure_id'],sid)
+                    self.assertEqual((row['status'],row['attempts'],row['lease_until']),('pending',0,0))
+                    self.assertEqual(json.loads(row['state_json']),{'ruleset':structure.RULESET})
+                    for key in ('lease_token','error_code','result_json','artifact_path','artifact_sha256'):
+                        self.assertIsNone(row[key],key)
+                self.assertIn(sid,[r['structure_id'] for r in store.pending()])
+                self.assertEqual(self.drain(sid)['status'],'complete')
+
+    def test_ruleset_roundtrip_requeues_unfinished_row_and_fences_old_lease(self):
+        from app.services import patient_record_structure as structure
+        with patch.object(structure,'RULESET','patient_document_structure/3'):
+            v,run,sid3=self.create()
+            self.assertEqual(self.drain(sid3)['status'],'complete')
+        with patch.object(structure,'RULESET','patient_document_structure/4'):
+            store.prepare_structure(v)
+            with self.connection() as conn: sid4=store.current_row(conn,v,run)['structure_id']
+            old=store.claim(sid4)
+        with patch.object(structure,'RULESET','patient_document_structure/3'):
+            store.prepare_structure(v)
+        with patch.object(structure,'RULESET','patient_document_structure/4'):
+            self.assertIn(v,[r['version_id'] for r in store.pending_versions()])
+            store.prepare_structure(v)
+            with self.connection() as conn:
+                current=store.current_row(conn,v,run)
+                usable=conn.execute("SELECT structure_id FROM patient_record_structures WHERE version_id=%s AND status IN ('complete','pending')",(v,)).fetchall()
+            self.assertEqual(usable,[{'structure_id':sid4}])
+            self.assertEqual((current['status'],current['attempts'],current['lease_until']),('pending',0,0))
+            self.assertIsNone(current['lease_token'])
+            self.assertFalse(store.publish(old,{},None))
+            self.assertEqual(self.drain(sid4)['status'],'complete')
+
     def test_permissions_version_binding_void_and_history(self):
         v,run,sid=self.create(); self.drain(sid)
         base=f'/api/v1/patient-records/versions/{v}'

@@ -109,7 +109,7 @@ class DispatchTests(unittest.TestCase):
         version={'version_id':'v','parse_run_id':'p','source_kind':'mda_medcase'}
         with patch.object(structure,'get_conn',return_value=MagicMock()), \
              patch.object(boundary,'locked_version',return_value=version), \
-             patch.object(structure,'current_row',return_value={'state_json':'{}'}), \
+             patch.object(structure,'current_row',return_value={'state_json':'{"ruleset":"mda-directory/v1"}','status':'complete'}), \
              patch.object(structure,'schedule',side_effect=AssertionError('duplicate HIS snapshot read')):
             structure.prepare_structure('v')
 
