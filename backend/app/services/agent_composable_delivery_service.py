@@ -178,7 +178,7 @@ _MAKER_SUFFIX = re.compile(r"(?:有限|责任|" + _MAKER_WORD.pattern + r")+", r
 
 def _unknown_qualifier(name: str, by_title: dict[str, list[str]]) -> bool:
     """A non-maker qualifier no upload title carries (brand, edition note, abbreviation)."""
-    return any(not _MAKER_WORD.search(q) and not any(q in title for title in by_title) for q in _qualifiers(name)[1])
+    return any(not _MAKER_WORD.search(q) and not re.search(r"\d", q) and not any(q in title for title in by_title) for q in _qualifiers(name)[1])
 # Parenthesized words that describe the question, not which label is meant.
 _NON_IDENTITY_QUALIFIERS = {"成人", "儿童", "小儿", "老年", "老年人", "孕妇", "哺乳期", "口服", "注射", "外用", "静脉"}
 
@@ -195,8 +195,19 @@ def _qualifiers(value: str) -> tuple[str, list[str]]:
             break
     if depth or index == 0:
         return value, []
-    quals = [q for q in re.split(r"[,，、;；/]", value[index + 1:-1]) if len(q) >= 2]
+    # A maker and strength are independent identity fields even without a
+    # comma: "厂家有限公司0.5g" and "厂家有限公司-0.5g" name the same fields.
+    qualifier_text = re.sub(r"(?<=[^\d.])(?=\d+(?:\.\d+)?(?:mg|mcg|ug|μg|g|ml|l|iu|%)(?:$|[^a-z]))",
+        ",", value[index + 1:-1], flags=re.I)
+    quals = [q.strip("-—–_ ：:") for q in re.split(r"[,，、;；/]", qualifier_text) if len(q.strip("-—–_ ：:")) >= 2]
     return value[:index], [q for q in quals if q not in _NON_IDENTITY_QUALIFIERS]
+
+
+def _qualifier_matches(qualifier: str, title: str) -> bool:
+    if re.match(r"\d", qualifier):
+        # 10mg must not select 110mg (or 10mg/ml).
+        return bool(re.search(r"(?<![\d.])" + re.escape(qualifier) + r"(?![\w./])", title))
+    return qualifier in title
 
 
 def _product_documents(name: str, by_title: dict[str, list[str]], *, brand_prefix: bool,
@@ -239,7 +250,7 @@ def _product_documents(name: str, by_title: dict[str, list[str]], *, brand_prefi
     # abbreviation ("引朵", "简化版", "联邦"); it can neither confirm nor refute a
     # label, so the name is not resolved: the caller narrows an unquoted mention
     # to that product's labels and asks for a quoted title.
-    confirmed = [title for title in candidates if all(q in title for q in quals)]
+    confirmed = [title for title in candidates if all(_qualifier_matches(q, title) for q in quals)]
     if quals and not confirmed:
         return [], ids(candidates)
     return ids(confirmed if quals else candidates), []
@@ -406,7 +417,7 @@ def _mentioned_products(text: str, by_title: dict[str, list[str]],
             known = [q for q in quals if _MAKER_WORD.search(q) or re.search(r"\d", q) or any(q in t for t in by_title)]
             plain = set(_product_documents(base, by_title, brand_prefix=False, labels=labels)[0])
             resolved = list(dict.fromkeys(doc_id for title, doc_ids in by_title.items() for doc_id in doc_ids
-                                         if doc_id in plain and all(q in title for q in known)))
+                                         if doc_id in plain and all(_qualifier_matches(q, title) for q in known)))
         elif not resolved and near:
             # A named maker that matches no label is asked about.
             misses.append((name, near))
