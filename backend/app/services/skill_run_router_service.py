@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from app.services.general_run_persistence import fetch_one_run_write as fetch_one
+
+
 import asyncio
 import hashlib
 import json
@@ -7,7 +10,7 @@ from datetime import date, datetime, time, timezone
 from typing import Any
 
 from app.core.config import get_settings
-from app.core.database import execute, fetch_all, fetch_one, loads_json, utc_now_iso
+from app.core.database import execute, fetch_all, loads_json, utc_now_iso
 from app.llm.data_stream_format import (
     format_data_part,
     format_finish,
@@ -617,20 +620,19 @@ def _run_list_where(conn, *, user_id, role, department, skill_id=None, skill_ver
         clauses.append("EXISTS (SELECT 1 FROM result_edits e LEFT JOIN general_runs c ON c.run_id=e.run_id"
                        " WHERE e.run_id=gr.run_id OR c.parent_run_id=gr.run_id)")
     if completion:
-        from app.services.run_completion_sql import completion_state_sql
         if completion not in ('complete', 'incomplete', 'coverage_unknown', 'processing', 'success_incomplete'):
             raise SkillRunRouteError(422, 'completion_filter_invalid')
         if completion == 'success_incomplete':
             clauses.append("srv.status='success'")
-        clauses.append(f'({completion_state_sql()})=%s')
+        clauses.append("(gr.completion_state=%s OR gr.completion_state IS NULL)"
+            if completion == 'coverage_unknown' else 'gr.completion_state=%s')
         params.append('incomplete' if completion == 'success_incomplete' else completion)
     if limit_code:
-        from app.services.run_completion_sql import limit_code_filter_sql
         from app.services.runtime_limit_visibility import LIMITS
         if limit_code not in LIMITS:
             raise SkillRunRouteError(422, 'limit_code_filter_invalid')
-        clauses.append('(' + limit_code_filter_sql() + ')')
-        params.extend([limit_code, limit_code])
+        clauses.append('gr.limit_codes @> %s::text[]')
+        params.append([limit_code])
     return " WHERE "+" AND ".join(clauses), params
 
 
@@ -667,25 +669,17 @@ def list_skill_runs(
         srv.status,NULL AS result_schema_version,COALESCE(("""+RUN_CONCLUSION_SQL+"""),'') AS final_outcome,
         EXISTS (SELECT 1 FROM result_edits e LEFT JOIN general_runs c ON c.run_id=e.run_id
                 WHERE e.run_id=gr.run_id OR c.parent_run_id=gr.run_id) AS edited,srv.created_at,srv.duration_ms,
-        COALESCE(gr.user_id,'system') AS operator """+base+where+" ORDER BY srv.created_at DESC LIMIT %s OFFSET %s",
+        COALESCE(gr.user_id,'system') AS operator, gr.completion_summary_json """+base+where+" ORDER BY srv.created_at DESC LIMIT %s OFFSET %s",
         tuple([*params,page_size,max(page-1,0)*page_size]))
     for row in rows:
         row['review_types'] = loads_json(row.pop('review_types_json'), [])
-    # Select saved result inputs separately; never return raw reports on a list.
-    # Traces can be tens of MB: transfer only the normalized summary and known
-    # legacy stop fields, after the same SQL predicates constrain count/page.
-    if rows:
-        from app.services.runtime_limit_visibility import safe_list_summary as list_summary, safe_for_saved_run as for_saved_run
-        from app.services.run_completion_sql import list_trace_sql
-        saved = {r['run_id']: r for r in fetch_all(conn,
-            'SELECT gr.run_id,gr.status,gr.output_object_json,gr.options_json,gr.skill_version_snapshot_json,'
-            + list_trace_sql() + ' AS trace_json FROM general_runs gr WHERE gr.run_id=ANY(%s)',
-            ([r['run_id'] for r in rows],))}
-        for row in rows:
-            source = saved.get(row['run_id']) or {}
-            c = for_saved_run(dict(source, status=row['status']), error_target=row)
-            if c:
-                row['result_completion'] = list_summary(c)
+    # Only small saved summaries, including unknown for pre-backfill rows.
+    for row in rows:
+        summary = loads_json(row.pop('completion_summary_json'), None)
+        row['result_completion'] = summary or dict(state='coverage_unknown', label='未知',
+            pending=[], manual=[], can_claim_clear=False)
+        if summary and summary.get('runtime_limits_error'):
+            row['runtime_limits_error'] = summary['runtime_limits_error']
     # Filter choices follow the data the reader can see: skills over every visible run, conclusions
     # over the runs of the chosen skill (an author's options differ from skill to skill).
     every, every_params = _run_list_where(conn, user_id=user_id, role=role, department=department)

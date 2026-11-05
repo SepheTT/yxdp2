@@ -278,7 +278,7 @@ class SnapshotPGTests(unittest.TestCase):
         cls.conn.execute(f'CREATE SCHEMA {cls.schema}')
         cls.conn.execute(f'SET search_path={cls.schema}')
         cls.conn.execute('''CREATE TABLE general_runs(run_id text PRIMARY KEY, user_id text,
-            status text, skill_version_snapshot_json jsonb, options_json jsonb)''')
+            status text, skill_version_snapshot_json jsonb, options_json jsonb, output_object_json text, trace_json text, agent_trace_json text, completion_state text, limit_codes text[], completion_summary_json text)''')
         cls.conn.commit()
 
     @classmethod
@@ -290,7 +290,7 @@ class SnapshotPGTests(unittest.TestCase):
 
     def insert(self, snapshot):
         run_id = uuid.uuid4().hex
-        self.conn.execute('INSERT INTO general_runs VALUES(%s,%s,%s,%s,%s)',
+        self.conn.execute('INSERT INTO general_runs(run_id,user_id,status,skill_version_snapshot_json,options_json) VALUES(%s,%s,%s,%s,%s)',
                           (run_id, 'actor1', 'running', json.dumps(snapshot), '{}'))
         self.conn.commit()
         return run_id

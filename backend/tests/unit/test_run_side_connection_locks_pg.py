@@ -25,7 +25,7 @@ class RunSideConnectionLocksPG(unittest.TestCase):
         with psycopg.connect(cls.dsn) as conn:
             conn.execute(f'CREATE SCHEMA {cls.schema}')
             conn.execute(f'SET search_path={cls.schema}')
-            conn.execute('CREATE TABLE general_runs(run_id text PRIMARY KEY, status text, last_heartbeat_at timestamptz, error_text text, ended_at text)')
+            conn.execute('CREATE TABLE general_runs(run_id text PRIMARY KEY, status text, last_heartbeat_at timestamptz, error_text text, ended_at text, output_object_json text, trace_json text, agent_trace_json text, skill_version_snapshot_json text, options_json text, completion_state text, limit_codes text[], completion_summary_json text)')
             conn.execute('''CREATE TABLE patient_record_report_drafts(
                 run_id text REFERENCES general_runs(run_id), round_no int, model_content text NOT NULL,
                 created_at text, review_status text, review_json text, PRIMARY KEY(run_id,round_no))''')

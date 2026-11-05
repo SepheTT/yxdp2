@@ -29,9 +29,12 @@ const toastErrors:string[]=[];mock('sonner',{toast:{error:(m:string)=>toastError
 const downloads:string[]=[];mock('@/lib/artifact-export',{downloadBlob:(_blob:Blob,name:string)=>downloads.push(name)});
 const realApi=require('@/lib/api');let enabled=true,unknown=false;
 const records=['owner','other'].map((operator,index)=>({run_id:`run-${index}`,runner_scope:'general',case_name:`合成运行 ${index}`,patient_id_masked:'',review_types:[],status:'running',final_outcome:index===0?'超常处方':'',edited:index===0,created_at:'2026-10-13T01:00:00Z',operator}));
-const listQueries:any[]=[];const exportQueries:any[]=[];let exportStatus=200;
+const listQueries:any[]=[];const exportQueries:any[]=[];let exportStatus=200; let listFailure=false, listHang=false;
 mock('@/lib/api',{...realApi,
- listSkillRuns:async(q:any)=>{listQueries.push(q);return {items:records,total:records.length,page:1,page_size:10,skills:[{skill_id:'skill-a',skill_name:'合成能力甲'}],conclusions:['超常处方','合理']};},
+ listSkillRuns:async(q:any,signal?:AbortSignal)=>{listQueries.push(q);
+ if(listFailure)throw new Error('HTTP 504');
+ if(listHang)return new Promise((_resolve,reject)=>signal?.addEventListener('abort',()=>reject(new Error('aborted'))));
+ return {items:records,total:records.length,page:1,page_size:10,skills:[{skill_id:'skill-a',skill_name:'合成能力甲'}],conclusions:['超常处方','合理']};},
  downloadSkillRunsExport:async(q:any)=>{exportQueries.push(q);if(exportStatus!==200)throw Object.assign(new Error('导出失败'),{status:exportStatus});return Object.assign(new Blob(['xlsx']),{downloadFilename:'合成能力甲.xlsx'});},
  getFeatureFlagsResult:async()=>({flags:{scheduler:enabled},statusUnknown:unknown})});
 const {SkillRunsBoardPage}=require('./SkillRunsBoardPage');
@@ -98,5 +101,25 @@ void(async()=>{
  records.splice(0,records.length,{...records[0],runner_scope:'general',status:'success'});enabled=true;unknown=false;user={...user,role:'member'};
  const successful=render(<SkillRunsBoardPage/>);await waitFor(()=>assert.ok(successful.getAllByRole('link',{name:'查看'}).length));
  assert.equal(successful.queryByRole('button',{name:'更多操作'}),null);assert.equal(successful.queryByRole('button',{name:'查看详情'}),null);cleanup();
+ {
+  const view=render(<SkillRunsBoardPage/>);
+  await waitFor(()=>assert.ok(view.getAllByRole('link',{name:'查看'}).length));
+  const completion=Array.from(document.querySelectorAll('select')).find(el=>el.textContent?.includes('成功但未完成'))!;
+  fireEvent.change(completion,{target:{value:'incomplete'}});
+  listFailure=true;fireEvent.click(view.getByRole('button',{name:/查询/}));
+  await waitFor(()=>assert.match(view.getByRole('alert').textContent!,/504.*已保留筛选条件/));
+  assert.equal(completion.value,'incomplete');assert.equal(view.queryByText('正在刷新'),null);
+  assert.ok(view.getAllByRole('link',{name:'查看'}).length);
+  listFailure=false;fireEvent.click(view.getByRole('button',{name:'重试筛选'}));
+  await waitFor(()=>assert.equal(view.queryByRole('alert'),null));
+  assert.equal(listQueries.at(-1).completion,'incomplete');
+  const originalTimeout=globalThis.setTimeout;
+  globalThis.setTimeout=((fn:any,ms?:number,...args:any[])=>originalTimeout(fn,ms===30_000?5:ms,...args)) as typeof setTimeout;
+  try {
+   listHang=true;fireEvent.click(view.getByRole('button',{name:/刷新/}));
+   await waitFor(()=>assert.match(view.getByRole('alert').textContent!,/超时/));
+   assert.equal(view.queryByText('正在刷新'),null);assert.equal(completion.value,'incomplete');
+  } finally {globalThis.setTimeout=originalTimeout;listHang=false;cleanup();}
+ }
  console.log('Run board DOM: viewer/owner/non-owner/admin mutation entries, preserved read and retired export absent, disabled/unknown scheduler, conclusion/edited marker, skill/conclusion/edited filters and per-skill export passed');
 })().catch(e=>{cleanup();console.error(e);process.exitCode=1;});

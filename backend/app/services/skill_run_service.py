@@ -7,6 +7,9 @@ Semantics intentionally aligned with general_task_service.create_general_task,
 NOT with skill_test.py (editor-only test interface).
 """
 from __future__ import annotations
+
+from app.services.general_run_persistence import execute_run_write as execute
+
 from app.llm.provider_quota import find_quota_error, CODE as QUOTA_CODE
 from app.services.material_blocks.supplements import public_projection
 
@@ -21,7 +24,7 @@ import uuid
 from typing import Any, AsyncGenerator, Optional
 
 from app.core.config import get_settings
-from app.core.database import bounded_run_connection, execute, fetch_all, fetch_one, get_conn, loads_json, utc_now_iso
+from app.core.database import bounded_run_connection, fetch_all, fetch_one, get_conn, loads_json, utc_now_iso
 from app.llm.data_stream_format import format_finish, format_text_delta
 from app.services.clinical_method_bundle_service import CLINICAL_EVENT_RUNTIME_ADAPTER
 from app.services.external_operation_skill_tools import (

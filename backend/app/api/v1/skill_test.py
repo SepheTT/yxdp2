@@ -1,5 +1,8 @@
 """Skill editor endpoints: test-prompt, models, metadata update."""
 from __future__ import annotations
+
+from app.services.general_run_persistence import fetch_one_run_write as fetch_one
+
 from app.schemas.skill_runs import SupplementaryFileInput
 
 import asyncio
@@ -19,7 +22,7 @@ from pydantic import BaseModel, Field
 from app.api.deps import get_db, get_user_id, require_role
 from app.schemas.auth import CurrentUser
 from app.core.config import get_settings
-from app.core.database import execute, fetch_all, fetch_one, get_conn, loads_json, utc_now_iso
+from app.core.database import execute, fetch_all, get_conn, loads_json, utc_now_iso
 from app.llm.chat_stream import stream_chat_completion
 from app.llm.data_stream_format import (
     data_stream_headers,

@@ -4,6 +4,9 @@ Calibration: runtime-limits-audit.md §5.1 (2026-10-09). These are admission
 ceilings, not clinical quality claims. Single-request capacity and total cost
 are independent; a larger context does not multiply the cumulative allowance.
 """
+
+from app.services.general_run_persistence import execute_run_write as execute
+
 from copy import deepcopy
 import json
 import math
@@ -118,7 +121,7 @@ def freeze_pool(conn, run_id, frozen):
     # A derived cost estimate must not become a new database admission guard.
     if frozen.get('route') == 'general':
         return
-    from app.core.database import execute, dumps_json
+    from app.core.database import dumps_json
     execute(conn, '''UPDATE general_runs SET options_json=(COALESCE(options_json,'{}')::jsonb ||
         jsonb_build_object('_runtime_input_pool',%s::jsonb))::text
         WHERE run_id=%s AND NOT COALESCE(options_json,'{}')::jsonb ? '_runtime_input_pool' ''',
@@ -186,7 +189,7 @@ def record_pool_usage(reservation, usage):
     billable = billable_prompt_tokens(usage)
     if not reservation or billable is None:
         return
-    from app.core.database import get_conn, execute
+    from app.core.database import get_conn
     with get_conn() as conn:
         execute(conn, '''UPDATE general_runs SET options_json=jsonb_set(jsonb_set(options_json::jsonb,
             '{_runtime_input_pool,actual}',to_jsonb((options_json::jsonb #>>
@@ -289,7 +292,7 @@ def record_text_budget(frozen, text_basis):
 
 def freeze_bound_record_limits(conn, run_id, context):
     """Finish the launch freeze using bind_run's locked, authoritative parse."""
-    from app.core.database import fetch_one, execute, loads_json, dumps_json
+    from app.core.database import fetch_one, loads_json, dumps_json
     from app.services.check_items_contract import PER_OBJECT_MARKER
     from psycopg import Error
     row = fetch_one(conn, 'SELECT skill_version_snapshot_json FROM general_runs WHERE run_id=%s', (run_id,))

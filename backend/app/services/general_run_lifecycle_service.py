@@ -18,6 +18,9 @@ Design:
 """
 from __future__ import annotations
 
+from app.services.general_run_persistence import fetch_one_run_write as fetch_one
+
+
 import asyncio
 import logging
 import inspect
@@ -27,7 +30,7 @@ import threading
 from contextlib import asynccontextmanager, contextmanager, suppress
 from typing import Any, AsyncIterator, Iterator, Literal, Optional
 
-from app.core.database import bounded_run_connection, execute, fetch_all, fetch_one, get_conn, utc_now_iso
+from app.core.database import bounded_run_connection, execute, fetch_all, get_conn, utc_now_iso
 from app.services.general_run_event_service import append_general_run_event
 
 logger = logging.getLogger(__name__)

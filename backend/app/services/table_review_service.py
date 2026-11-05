@@ -1,11 +1,14 @@
 """Shared access and lifecycle for generic workflow table runs."""
+
+from app.services.general_run_persistence import execute_run_write as execute
+
 import hashlib
 import json
 import logging
 from datetime import datetime, timezone
 from pathlib import Path
 from fastapi import HTTPException
-from app.core.database import execute, fetch_all, fetch_one, loads_json, utc_now_iso
+from app.core.database import fetch_all, fetch_one, loads_json, utc_now_iso
 from app.services.general_workflow_v2_executors import NodeFailure
 
 logger = logging.getLogger(__name__)

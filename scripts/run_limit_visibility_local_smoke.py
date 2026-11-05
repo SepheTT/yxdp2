@@ -8,6 +8,8 @@ Credentials, provider objects, material and raw exceptions are never exported.
 """
 from __future__ import annotations
 
+from app.services.general_run_persistence import execute_run_write
+
 import argparse
 import builtins
 import json
@@ -390,7 +392,7 @@ def persist_service_observation(args, case, draft, created, version, form, save_
             runtime_mode='deep_agent', execution_protocol='tool_runtime_v1', bound_files_snapshot=None,
             caller_is_admin=args.is_admin, file_role_context_snapshot=None, department_id=None, visibility_scope='user',
             run_purpose='studio_eval', external_run_id=None, runtime_origin='internal', created_at=utc_now_iso())
-        sql(conn, "UPDATE general_runs SET status='running',started_at=%s WHERE run_id=%s", (utc_now_iso(), run_id))
+        execute_run_write(conn, "UPDATE general_runs SET status='running',started_at=%s WHERE run_id=%s", (utc_now_iso(), run_id))
         conn.commit()
     save_anchor(run_id)
     try:
@@ -403,7 +405,7 @@ def persist_service_observation(args, case, draft, created, version, form, save_
         trace = build_general_run_trace_payload(runtime_mode='deep_agent', agent_trace=result['trace'], result=result,
             version=version, status=result['status'], run_id=run_id)
         with get_conn() as conn:
-            sql(conn, """UPDATE general_runs SET status=%s,output=%s,agent_trace_json=%s,trace_json=%s,trace_version=%s,
+            execute_run_write(conn, """UPDATE general_runs SET status=%s,output=%s,agent_trace_json=%s,trace_json=%s,trace_version=%s,
                 ended_at=%s WHERE run_id=%s AND status='running' AND user_id=%s""", (result['status'], result['output'],
                 dumps_json(result['trace']), dumps_json(trace), trace['trace_version'], utc_now_iso(), run_id, args.user_id))
             from app.services import authoring_form_service as forms
@@ -424,7 +426,7 @@ def persist_service_observation(args, case, draft, created, version, form, save_
             result_url=args.ui_base.rstrip('/')+'/skill-studio/create?draft_id='+draft['form_draft_id']+'&authoring_step=3')
     except Exception:
         with get_conn() as conn:
-            sql(conn, "UPDATE general_runs SET status='failed',error_text='limitvis_service_acceptance_failed',ended_at=%s WHERE run_id=%s AND status='running'",
+            execute_run_write(conn, "UPDATE general_runs SET status='failed',error_text='limitvis_service_acceptance_failed',ended_at=%s WHERE run_id=%s AND status='running'",
                 (utc_now_iso(), run_id))
             conn.commit()
         raise

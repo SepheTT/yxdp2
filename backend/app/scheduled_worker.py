@@ -7,6 +7,9 @@ Start: arq app.scheduled_worker.ScheduledWorkerSettings
 """
 from __future__ import annotations
 
+from app.services.general_run_persistence import execute_run_write as execute
+
+
 import asyncio
 import logging
 import time
@@ -14,7 +17,7 @@ from datetime import timedelta
 from functools import partial
 
 from app.core.config import get_settings
-from app.core.database import dumps_json, execute, fetch_one, get_conn, utc_now_iso
+from app.core.database import dumps_json, fetch_one, get_conn, utc_now_iso
 from app.services.sandbox_arq_utils import get_arq_redis_settings
 
 logger = logging.getLogger(__name__)
