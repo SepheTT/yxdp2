@@ -228,7 +228,8 @@ class TestPiAndSpecializedIngress(unittest.TestCase):
         try:
             self.assertEqual(asyncio.run(run()), ["data: done\n\n"])
             self.assertEqual(captured["dispatch_context"]["runtime_file_ids"], ["ref-1"])
-            self.assertEqual(captured["dispatch_context"]["kb_scope"], {"doc_ids": ["doc-1"]})
+            self.assertEqual(captured["dispatch_context"]["kb_scope"],
+                             {"doc_ids": ["doc-1"], "file_ids": ["ref-1"]})
             self.assertEqual(captured["request_identity"]["referenced_file_ids"], ["ref-1"])
             self.assertEqual(json.loads(captured["message_meta"]["referenced_ids_json"]), ["ref-1"])
         finally:

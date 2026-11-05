@@ -4453,8 +4453,6 @@ async def api_send_message(
         }
         if req.source_qa_mode is not None:
             request_identity["source_qa_mode"] = req.source_qa_mode
-        if req.include_label_library is not None:
-            request_identity['include_label_library'] = req.include_label_library
         if req.selection_source_turn_id:
             request_identity["selection_source_turn_id"] = str(
                 req.selection_source_turn_id
@@ -4702,8 +4700,6 @@ async def api_send_message(
                             else {}
                         ),
                     }
-                    if req.include_label_library is not None:
-                        kb_scope['include_label_library'] = req.include_label_library
                     if ref_ids:
                         # Files the user explicitly referenced this turn bound the search;
                         # one with no library document (a chat attachment) must not fall back to all.
@@ -4772,8 +4768,7 @@ async def api_send_message(
                     if qa_mode == "source_qa":
                         dispatch_context["source_qa"] = accept_context(conn, session=session,
                             actor=user_id, is_admin=_user_role == "admin", question=req.content,
-                            scope={**kb_scope, **({'include_label_library': req.include_label_library}
-                                if req.include_label_library is not None else {})})
+                            scope=kb_scope)
                     turn = accept_turn(
                         conn,
                         chat_session_id=session_id,

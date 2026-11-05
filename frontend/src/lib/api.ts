@@ -7291,7 +7291,6 @@ export type ChatSessionDetail = ChatSession & {
 /** Body for POST /chat/sessions/:id/messages */
 export type SendChatMessageBody = {
   source_qa_mode?: "source_qa" | "enhanced";
-  include_label_library?: boolean;
   content: string;
   client_message_id?: string;
   controlled_output_mode?: "excerpt" | "explanation";
