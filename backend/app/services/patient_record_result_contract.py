@@ -607,7 +607,8 @@ def _normalize_issue_references(issue, path, audit, *, delivered_basis):
     return issue
 
 
-def _check_prose(issue, facts, refs, matcher, names, computed=()):
+def _check_prose(issue, facts, refs, matcher, names, computed=(), *, searches=()):
+    from app.services.exclusion_mention_evidence import search_object_evidence
     patient, record_text, dates = set(), [], {}
     short_drugs = {_compact(value)[0] for fact in facts for key, value in fact['raw_fields'].items()
         if key in _DRUG_NAME_FIELDS and (key != 'name' or fact['dimension'] == 'medication')
@@ -649,6 +650,7 @@ def _check_prose(issue, facts, refs, matcher, names, computed=()):
         for mention in _mentions(issue[field], matcher, names, placeholders=True, short_drugs=short_drugs):
             key = (mention['type'], mention['normalised'])
             calculation = None
+            search_evidence = None
             # Prefer explicit basis provenance for guideline numbers shared with facts.
             if mention['type'] == 'drug':
                 # Keep patient medication on the existing fact path. Guideline
@@ -661,6 +663,10 @@ def _check_prose(issue, facts, refs, matcher, names, computed=()):
                 spelled = _compact(literal)[0]
                 source = 'fact' if key in patient or any(spelled in text for text in record_text) else 'basis' if any(
                     literal in ref['excerpt'] for ref in refs) else None
+                if source is None:
+                    search_evidence = search_object_evidence(issue[field], mention, searches)
+                    if search_evidence:
+                        source = 'search'
             else:
                 literal = issue[field][mention['start']:mention['end']]
                 # Unit/spacing handling stays on the existing mention path;
@@ -679,6 +685,7 @@ def _check_prose(issue, facts, refs, matcher, names, computed=()):
                             source = 'computed'
             mentions.append({**mention, 'field': field,
                 'text': issue[field][mention['start']:mention['end']], 'matched_against': source,
+                **({'search_evidence': search_evidence} if search_evidence else {}),
                 **({'calculation': calculation} if calculation else {})})
     return mentions, [m for m in mentions if m['matched_against'] is None]
 
@@ -1341,7 +1348,8 @@ def validate_report(conn, run_id, raw, registry=None, *, medication_deliveries=(
                 computed=([model_delivery.computations[fid] for fid in issue['fact_ids']
                            if fid in getattr(model_delivery, 'computations', {}) and fid in verified]
                           if getattr(model_delivery, 'facts_first', False)
-                          else getattr(model_delivery, 'computed_texts', ())))
+                          else getattr(model_delivery, 'computed_texts', ())),
+                searches=getattr(getattr(model_delivery, 'search_mentions', None), 'receipts', ()))
             # Preserve unmatched prose for pharmacist review; only structure blocks.
             report['issues'].append({**issue, 'issue_id': f'I{index+1}', **({k: '' for k in ISSUE_FIELDS} if reasons else {}),
                 'basis_refs': refs, 'record_evidence_status': 'blocked' if reasons else 'partial' if unmatched or basis_rejections or stripped_facts else 'verified',

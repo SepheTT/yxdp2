@@ -1315,6 +1315,9 @@ class RecordSkillInput:
                     fact_ids=sorted(self.delivery.facts), basis_refs=list(self.delivery.kb_content)))
             elif message.get('role') == 'tool' and digest in self.pending:
                 name = self.pending[digest]
+                search_receipt = self.delivery.search_mentions.sent(payload)
+                if search_receipt:
+                    self.steps.append(dict(step='search_mention_delivery', **search_receipt))
                 # Step 1 keeps the old actual-send observer. Object text must
                 # never enter its reference-content registry via generic names.
                 record_payload = payload.get('source_kind') == 'record'
@@ -1395,6 +1398,7 @@ class RecordSkillInput:
                 objects=frozen_objects))
 
     def returned(self, name, payload, args=None):
+        self.delivery.search_mentions.returned(name, payload, args)
         self.pending[hashlib.sha256(encoded(payload).encode()).hexdigest()] = name
         self._observe_object_catalogue(name, payload, args)
         from app.services.tool_runtime.patient_record_tool_catalog import PATIENT_RECORD_TOOL_NAMES, safe_record_args

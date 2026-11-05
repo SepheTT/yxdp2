@@ -416,7 +416,7 @@ def resolve_item_basis(claims, *, registry, run_id, context, conn, delivery, sou
     return accepted, rejected
 
 
-def literal_gaps(draft, basis, computed=()):
+def literal_gaps(draft, basis, computed=(), *, searches=()):
     from app.services.patient_record_result_contract import _drug_matcher, _check_prose
     records = [dict(excerpt=b['quote']) for b in basis if b['role'] == 'object_original']
     facts = [dict(raw_fields={}, dimension='medication', record_refs=records)]
@@ -437,7 +437,7 @@ def literal_gaps(draft, basis, computed=()):
                         r'(?:本院(?:规则|规定)|规则原文)[:：\s]*$', issue[key][:match.start()])
                     if attributed:
                         issue[key] = issue[key][:match.start()] + issue[key][match.end():]
-    _, gaps = _check_prose(issue, facts, refs, matcher, names, computed)
+    _, gaps = _check_prose(issue, facts, refs, matcher, names, computed, searches=searches)
     return gaps
 
 
