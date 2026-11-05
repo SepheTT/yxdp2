@@ -9,6 +9,19 @@ from app.services import skill_result_view_service as views
 
 
 class BatchReportOwnershipTests(unittest.TestCase):
+    def test_cancelled_object_uses_plain_language_on_page_and_in_export(self):
+        from openpyxl import load_workbook
+        item = dict(item_index=0, profile='encounter_batch_v1', status='failed', safe_reason='user_stop')
+        child = dict(status='cancelled', error_text='user_stop')
+        row = views.project_batch_row(views._row(item, child, [], label='第一份', parent_status='cancelled'))
+        self.assertEqual(row['bucket'], 'not_finished')
+        self.assertEqual(row['summary'], '没查完：你已停止这份检查，尚未完成')
+        shape = dict(version=1, kind='row', conclusion=dict(label='结论', options=['通过']), fields=[], sections=[])
+        values = list(load_workbook(BytesIO(views.author_rows_xlsx(shape, [row]))).active.values)
+        self.assertNotIn('user_stop', str(values))
+        self.assertIn('你已停止这份检查，尚未完成', str(values))
+        self.assertEqual(item['safe_reason'], 'user_stop', 'presentation must preserve saved diagnostics')
+
     def test_report_details_keep_page_buckets_separate_from_review_limitations(self):
         from copy import deepcopy
         from openpyxl import load_workbook

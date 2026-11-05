@@ -146,6 +146,37 @@ class BatchReportTests(unittest.TestCase):
                     (json.dumps({'batch_status': 'completed_with_failures'}), self.parent))
         self.assertEqual(self.request()['status'], 'pending')
 
+    def test_cancelled_parent_does_not_freeze_a_still_running_child(self):
+        self.update("UPDATE general_runs SET status='cancelled' WHERE run_id=%s", (self.parent,))
+        rows = [dict(label='001', display='运行中', state='running', execution_status='running')]
+        with patch.object(reports, 'batch_rows', return_value=(rows, SHAPE)), \
+                patch.object(reports, 'generate_document', return_value=(docx_bytes(), 'stub')) as generate:
+            self.request(); reports.run_report(self.parent)
+            result = self.get()
+            self.assertEqual(result['status'], 'failed')
+            self.assertEqual(result['failure_code'], 'batch_report_children_running')
+            self.assertIn('稍后重新生成', result['reason'])
+            self.assertIsNone(result['docx_path'])
+            generate.assert_not_called()
+            # No paid automatic retry. A click after the child settles can produce its final state.
+            rows[0].update(display='未完成', state='not_checked', execution_status='cancelled', reasons=['已停止'])
+            self.request(); reports.run_report(self.parent)
+            self.assertEqual(self.get()['status'], 'done')
+            generate.assert_called_once()
+
+    def test_report_receives_actual_generation_time_instead_of_guessing_a_date(self):
+        sandbox = unittest.mock.MagicMock()
+        stamp = '2026-11-05T20:14:00+00:00'
+        with patch.object(reports, 'utc_now_iso', return_value=stamp), \
+                patch('app.services.sandbox_backend_adapter.create_sandbox_session', return_value=sandbox), \
+                patch('app.services.general_task_service._call_llm_with_tools', side_effect=RuntimeError('captured')) as model:
+            with self.assertRaisesRegex(RuntimeError, 'captured'):
+                reports.generate_document(self.parent, b'fake-xlsx', '按科室统计')
+        prompt = model.call_args.args[0][1]['content']
+        self.assertIn(stamp, prompt)
+        self.assertIn('不得使用示例日期', prompt)
+        self.assertIn('按科室统计', prompt)
+
     def test_version_without_author_shape_is_not_supported(self):
         self.update("UPDATE skill_versions SET output_schema_json='{}' WHERE skill_version_id=%s", (self.child_version,))
         self.assertEqual(self.get()['status'], 'not_supported')

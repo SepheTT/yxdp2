@@ -245,7 +245,9 @@ def generate_document(run_id, data, requirement, *, limit_hits=None):
     settings.storage_root.mkdir(parents=True, exist_ok=True)
     deadline = time.monotonic() + 900
     limit_hits = [] if limit_hits is None else limit_hits
-    messages = [dict(role='system', content=(PROMPTS / 'batch_report_system.md').read_text()), dict(role='user', content=requirement)]
+    messages = [dict(role='system', content=(PROMPTS / 'batch_report_system.md').read_text()), dict(role='user',
+        content=f'{requirement}\n\n本次报告生成时间（UTC）：{utc_now_iso()}。'
+                '报告日期如需显示，必须使用这个真实时间并标明时区，不得使用示例日期或猜测日期。')]
     model_name, reminded, ran, repeats, temperature = None, False, {}, 0, None
     with TemporaryDirectory(prefix='batch-report-', dir=settings.storage_root) as tmp:
         root = Path(tmp); input_dir = root / 'input'; input_dir.mkdir(); output_dir = root / 'output'
@@ -370,6 +372,10 @@ def run_report(run_id):
                     owner = load_user(conn, parent['user_id'])
                     _, schema = _parent(conn, run_id, user_id=owner.user_id, role=owner.role)
                     rows, shape = batch_rows(conn, run_id, user_id=owner.user_id, role=owner.role)
+                    # Cancellation can finish the wrapper before an in-flight child settles.
+                    # Do not pay to summarize a transient snapshot; a later click can retry.
+                    if any(r.get('state') == 'running' or r.get('execution_status') in ('queued', 'running', 'cancel_requested') for r in rows):
+                        raise ValueError('batch_report_children_running')
                     # Shape comes from the frozen version even if every object failed before arranging a result.
                     shape = schema.get('author_shape') or shape
                     if not shape and not schema.get('decision_rules'):
@@ -414,13 +420,15 @@ def run_report(run_id):
         log.exception('batch report generation failed: %s', run_id)
         with get_conn() as conn:
             code = str(exc).split(':', 1)[0]
-            code = code if code in ('report_deadline', 'report_round_limit', 'report_output_truncated') else 'generation_failed'
+            code = code if code in ('report_deadline', 'report_round_limit', 'report_output_truncated', 'batch_report_children_running') else 'generation_failed'
             if getattr(exc, 'finish_reason', None) == 'length':
                 code = 'report_output_truncated'
                 _report_hit(limit_hits, run_id, 'output_cap', 'max_tokens', 4096 if locals().get('projection') is not None else 8192, 'tokens')
-            won = fetch_one(conn, """UPDATE batch_reports SET status='failed',failure_code=%s,reason='汇总报告生成失败，请重新生成',
+            reason = ('还有检查正在结束，请稍后重新生成汇总报告。' if code == 'batch_report_children_running'
+                      else '汇总报告生成失败，请重新生成')
+            won = fetch_one(conn, """UPDATE batch_reports SET status='failed',failure_code=%s,reason=%s,
                 duration_ms=%s,ended_at=%s WHERE parent_run_id=%s AND status='running' AND started_at=%s RETURNING parent_run_id""",
-                (code, int((time.monotonic()-started)*1000), utc_now_iso(), run_id, claimed['started_at']))
+                (code, reason, int((time.monotonic()-started)*1000), utc_now_iso(), run_id, claimed['started_at']))
             if won:
                 _report_limit_event(conn, run_id, claimed, digest, limit_hits)
             conn.commit()

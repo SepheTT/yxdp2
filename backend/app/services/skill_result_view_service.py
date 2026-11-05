@@ -45,6 +45,7 @@ def _completion_view(view, report, *, status=None, trace=None, completion=None):
 
 # Presentation only. Saved coverage, author fields and evidence checks are untouched.
 ATTENTION_WORDS = {
+    'user_stop': '你已停止这份检查，尚未完成',
     '结果已生成，覆盖范围待核对': '无法确认是否查全。',
     '这个技能没有可逐项对照的检查清单，平台无法确认是否全部查完，请人工核对覆盖范围': '这个技能没有逐项检查清单，无法确认是否查全。',
     '有方面没查成，已查出的问题照常列出': '部分内容没查完，已查出的问题仍保留。',
@@ -349,7 +350,7 @@ def _decorate_row_completion(row, item, child, report, *, readable=True, parent_
         version = loads_json((child or {}).get('skill_version_snapshot_json'), {})
         c = derive(report, status=(child or {}).get('status') or item.get('status'), version=version, error_target=row,
             trace=completion_trace(child or {}),
-            reason='病历不可查看' if not readable else None if report else item.get('safe_reason'))
+            reason='病历不可查看' if not readable else None if report else attention_text(item.get('safe_reason')))
         if readable and item['profile'] == 'user_table_review/v1':
             from app.services.runtime_limit_visibility import safe_table_item_completion as table_item_completion
             frozen = loads_json(item.get('frozen_input_json'), {}) or {}
@@ -394,7 +395,8 @@ def _raw_row(item, child, edits, *, label, readable=True) -> dict:
     if status == 'success':
         display, summary = _legacy_summary(item, child)
         return dict(row, state='legacy', display=display or '完成', summary=summary, view=None)
-    return dict(row, state='not_checked', display=NOT_CHECKED, reasons=[item.get('safe_reason') or (child or {}).get('error_text') or '这一份没有完成'], view=None)
+    reason = item.get('safe_reason') or (child or {}).get('error_text') or '这一份没有完成'
+    return dict(row, state='not_checked', display=NOT_CHECKED, reasons=[attention_text(reason)], view=None)
 
 
 # Where a batch wrapper freezes the one skill version its objects run on.
