@@ -19,6 +19,7 @@ import { toast } from "sonner";
 import { PatientRecordPicker, PatientRecordDraftTag, type PendingRecordSelection } from "./PatientRecordPicker";
 import { useAuth } from "@/lib/auth-context";
 import { ComposerVerificationControl } from "./ComposerVerificationControl";
+import { SkillMaterialChecklist, PendingComposerMaterials, useComposerMaterials } from "./SkillMaterialChecklist";
 import { menuComposerSkill, useComposerSkillDescriptions } from "./composer-state";
 import { DocumentSetPickerDialog } from "@/components/document-distillation/DocumentSetPickerDialog";
 import { ChatInputArea, type AttachedFile } from "@/components/chat/ChatInputArea";
@@ -171,7 +172,9 @@ export function NewTaskComposer() {
     (file) => file.storage_status === "missing",
   );
   const readyFiles = attachedFiles.filter((file) => file.fileId && !file.error);
-  const canSubmit = phase === "idle"
+  const composerSkill = requestedSkillId ? { ...menuComposerSkill(requestedSkillId, skills), ...(requestedSkillVersionId ? { versionId: requestedSkillVersionId } : {}) } : null;
+  const materials = useComposerMaterials(composerSkill, attachedFiles, referencedFiles, pendingRecord, () => setPendingRecord(null));
+  const canSubmit = !requestedSkillId && !materials.pendingRecords.length && !materials.extraFiles.length && phase === "idle"
     && !runtimeUnavailable
     && !hasUploadingFiles
     && !hasParsingFiles
@@ -309,6 +312,7 @@ export function NewTaskComposer() {
     if (phase !== "idle") return;
     const files = Array.from(event.target.files || []);
     if (files.length === 0) return;
+    if (requestedSkillId) { materials.addLocalFiles(files); event.target.value = ''; return; }
 
     const batchId = nextBatchId();
     setAttachedFiles((current) => [
@@ -343,7 +347,7 @@ export function NewTaskComposer() {
     } finally {
       if (fileInputRef.current) fileInputRef.current.value = "";
     }
-  }, [phase]);
+  }, [phase, requestedSkillId, materials.addLocalFiles]);
 
   const addReferences = useCallback((files: LibraryFile[]) => {
     if (phase !== "idle") return;
@@ -433,7 +437,8 @@ export function NewTaskComposer() {
           status="ready"
           disabled={phase !== 'idle'}
           verificationControl={sourceQaEnabled ? <ComposerVerificationControl mode={sourceQaMode} onChange={setSourceQaMode} disabled={phase !== 'idle'} taskReason={requestedSkillId || attachedFiles.length || pendingRecord ? 'task' : undefined} /> : null}
-          scopeTags={pendingRecord ? <PatientRecordDraftTag record={pendingRecord} disabled={phase !== 'idle'} onRemove={() => setPendingRecord(null)} skillId={requestedSkillId} /> : null}
+          materialChecklist={composerSkill ? <SkillMaterialChecklist key={requestedSkillId} skill={composerSkill} {...materials} onChange={materials.setDraft} onRetry={materials.retry} onCancel={() => setRequestedSkillId(undefined)} disabled={phase !== 'idle'} text={input} onRemovePending={() => materials.setPendingRecords([])} /> : null}
+          scopeTags={!requestedSkillId ? <><PendingComposerMaterials records={materials.pendingRecords} files={materials.extraFiles} disabled={phase !== 'idle'} onClearRecords={() => materials.setPendingRecords([])} onRemoveFile={file => materials.setDraft(d => ({ ...d, files: d.files.filter(f => f !== file) }))} />{pendingRecord ? <PatientRecordDraftTag record={pendingRecord} disabled={phase !== 'idle'} onRemove={() => setPendingRecord(null)} skillId={requestedSkillId} /> : null}</> : null}
           selectedSkill={requestedSkillId ? { ...menuComposerSkill(requestedSkillId, skills), versionId: requestedSkillVersionId, source: requestedSkillVersionId ? 'publish_handoff' : 'menu' } : null}
           onClearSkill={() => setRequestedSkillId(undefined)}
           allowDocumentPicker

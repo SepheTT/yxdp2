@@ -34,7 +34,7 @@ export async function hydrateRunPreselection(resources: BatchResource[], skillId
       const versions = await listPatientRecordEncounterVersions(resource.encounter_id);
       const version = versions.items.find(row => row.version_id === resource.version_id);
       if (!patientRecordRunReady(version)) throw new Error(`预选病历暂不可运行：${patientRecordNotReadyReason(version)}，请重新选择病历。`);
-      return { ...resource, record };
+      return { ...resource, record, runReady: true };
     }));
     selected.push(...group);
   }

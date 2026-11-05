@@ -18,6 +18,7 @@ export default function SkillRunEntryPage({
   const recordVersionId = searchParams.get("record_version_id");
   return <UnifiedSkillRunPage skillId={params.skillId} versionId={versionId}
     batchSelectionKey={searchParams.get('batch_selection')}
+    materialDraftKey={searchParams.get('material_draft')}
     batchInitiallyOpen={searchParams.get('batch') === '1'}
     preselectedFileId={searchParams.get('file_id')}
     fromRunId={searchParams.get('from_run')}

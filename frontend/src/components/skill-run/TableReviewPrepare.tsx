@@ -1,9 +1,9 @@
 "use client";
-import { useEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { BATCH_OBJECT_MAX, uploadFiles, inspectTableReview, previewTableReview, startTableReview, inspectCheckRunnerTrial, previewCheckRunnerTrial, type CheckRunnerTrialInspection, type CheckRunnerTrialPreview } from '@/lib/api';
+import { BATCH_OBJECT_MAX, uploadCaseFiles, inspectTableReview, previewTableReview, startTableReview, inspectCheckRunnerTrial, previewCheckRunnerTrial, type CheckRunnerTrialInspection, type CheckRunnerTrialPreview } from '@/lib/api';
 import type { TableInspection, TableMapping, TablePreview, TableToolInput } from './table-review-types';
 import { bindingColumn, bindingOption, toolBindingsValid } from './table-tool-bindings';
 import { calculationFields, groupingSuggestion, matchCalculationColumns } from './table-review-preparation';
@@ -38,7 +38,9 @@ export function TableReviewPrepare({ skillId, versionId, canRun = true, toolInpu
     if (source !== epoch.current) throw new Error('stale');
     return result;
   }
-  useEffect(() => {
+  // Initialise the scope before the file picker becomes interactive. An early upload
+  // must not be invalidated by a later mount effect and left permanently busy.
+  useLayoutEffect(() => {
     const source = ++epoch.current;
     if (preparationOnly) onPrepared?.(null);
     setFileId(preselectedFileId || ''); setInspection(null); setMapping(null); setPreview(null); setConfirmed(false); setReused(false); setDefaultGrouping('');
@@ -84,7 +86,7 @@ export function TableReviewPrepare({ skillId, versionId, canRun = true, toolInpu
     {!trial && <label className="block">{"审核表"}（XLSX / CSV）<Input type="file" aria-label={"上传审核表"} accept=".xlsx,.csv" disabled={busy || !canRun}
       onChange={(event) => { const file = event.target.files?.[0]; if (!file) return;
         onPrepared?.(null); setInspection(null); setMapping(null); setFileId(''); setPreview(null); setConfirmed(false); setReused(false); setDefaultGrouping('');
-        void action(async () => { const source=epoch.current; const [id] = await uploadFiles([file]); if(source!==epoch.current)return; setFileId(id);
+        void action(async () => { const source=epoch.current; const [id] = await uploadCaseFiles([file]); if(source!==epoch.current)return; setFileId(id);
           const result = await inspect({ ...identity, file_id: id }); setInspection(result); initializeMapping(result); }); }} /></label>}
     {!trial && preselectedFileId && fileId === preselectedFileId && inspection?.file_name ? <p role="note" className="text-sm text-muted-foreground">已带入文件：{inspection.file_name}（重新选择可替换）</p> : null}
     {inspection && mapping ? <>
@@ -105,7 +107,7 @@ export function TableReviewPrepare({ skillId, versionId, canRun = true, toolInpu
       {suggestion ? <div className="space-y-2 text-sm" role="note"><p>{suggestion.continuation
         ? `「${suggestion.label}」列有空着的行接在有值的行下面（例如 ${suggestion.value} 连同下面空着的共 ${suggestion.count} 行），像是一个审核对象分几行写。如果是，请按它分组，空着的行并入上一行所在的组；否则每行会被单独审核。`
         : `「${suggestion.label}」列相同的值都连在一起（例如 ${suggestion.value} 连续 ${suggestion.count} 行）。如果同一编号的多行属于同一个审核对象，请按它分组；否则每行会被单独审核。`}</p>
-        <Button variant="outline" disabled={busy || !canRun} onClick={() => edit({...mapping, group_key_field: suggestion.field, ...(suggestion.continuation ? {group_continuation: 'previous' as const} : {})})}>按「{suggestion.label}」分组</Button></div> : null}
+        <Button type="button" variant="outline" disabled={busy || !canRun} onClick={() => edit({...mapping, group_key_field: suggestion.field, ...(suggestion.continuation ? {group_continuation: 'previous' as const} : {})})}>按「{suggestion.label}」分组</Button></div> : null}
       <div className="grid gap-3 md:grid-cols-3">{Object.entries(inspection.fields).map(([key, label]) => <label key={key}>{label}{['prescription_id', 'medications.raw_name'].includes(key) ? ' *' : ''}
         <select className="block w-full rounded-md border p-2" aria-label={`列对应：${label}`} disabled={busy || !canRun} value={mapping.column_mapping[key] || ''}
           onChange={(e) => { const columns = { ...mapping.column_mapping }; if (e.target.value) columns[key] = e.target.value; else delete columns[key]; edit({ ...mapping, column_mapping: columns }); }}>
@@ -122,14 +124,14 @@ export function TableReviewPrepare({ skillId, versionId, canRun = true, toolInpu
       </fieldset> : null}
       {!trial ? <details><summary>可选：供药天数与每日剂量计算列对应</summary><p className="text-xs">仅按明确单位和固定频次计算，不判断业务合理性；输入缺失时保留计算缺口。</p><div className="grid gap-3 md:grid-cols-3">{Object.entries(calculationFields).map(([k,label])=><label key={k}>{label}<select aria-label={`计算列：${label}`} className="block w-full rounded-md border p-2" disabled={busy || !canRun} value={mapping.supply_days_mapping?.[k] || ''} onChange={e=>{const calc={...mapping.supply_days_mapping}; if(e.target.value) calc[k]=e.target.value; else delete calc[k]; edit({...mapping,supply_days_mapping:calc});}}><option value="">不提供</option>{Object.entries(inspection.fields).filter(([field])=>mapping.column_mapping[field]).map(([field,title])=><option key={field} value={field}>{title}</option>)}</select></label>)}</div></details> : null}
       <div className="flex flex-wrap items-end gap-2">
-        <Button disabled={busy || !canRun || !toolInputsValid} onClick={() => void action(async () => { onPrepared?.(null); setConfirmed(false); setPreview(await readPreview({ ...identity, mapping })); })}>{"预览审核对象"}</Button></div>
+        <Button type="button" disabled={busy || !canRun || !toolInputsValid} onClick={() => void action(async () => { onPrepared?.(null); setConfirmed(false); setPreview(await readPreview({ ...identity, mapping })); })}>{"预览审核对象"}</Button></div>
     </> : null}
     {preview ? <>
       {<p>审核对象 {preview.counts.objects} 个 · 数据 {preview.counts.rows} 行 · 空分组键 {preview.counts.missing_group_keys} 个</p>}
       {!preview.ready ? <p role="alert">{trial ? "请核对数据行和列对应后重新预览。" : `须为1至${BATCH_OBJECT_MAX}个审核对象且无结构阻断，请重新预览。`}</p> : null}
       {preview.samples.map((p,n)=><details key={n} className="rounded-md border p-3"><summary>{n+1}. 分组 {p.fields["分组键"] || "逐行"} · 原行 {p.rows.join(",")}</summary><pre className="whitespace-pre-wrap">{JSON.stringify(p.object_rows,null,2)}</pre>{p.gaps.map((g,i)=><p key={i}>缺口：{g.reason}</p>)}</details>)}
       <label className="flex gap-2"><input type="checkbox" checked={confirmed} disabled={busy || !canRun || !preview.ready || !toolInputsValid} onChange={(e) => {setConfirmed(e.target.checked); if(!e.target.checked) onPrepared?.(null); if (preparationOnly && e.target.checked && mapping) onPrepared?.({fileId, mapping, materialHash: preview.material_hash});}} />{"我已核对列对应、分组键和完整审核对象"}</label>
-      {!preparationOnly && <Button disabled={busy || !preview.ready || !confirmed || !canRun || !toolInputsValid} onClick={() => void action(async () => {
+      {!preparationOnly && <Button type="button" disabled={busy || !preview.ready || !confirmed || !canRun || !toolInputsValid} onClick={() => void action(async () => {
         if (!mapping) return; if (onPrepared) { onPrepared({fileId,mapping,materialHash:preview.material_hash, ...(trial ? {mappingHash:(preview as CheckRunnerTrialPreview).mapping_hash, fileHash:(preview as CheckRunnerTrialPreview).file_hash} : {})}); return; } const result = await startTableReview({ ...identity, mapping, material_hash: preview.material_hash }); router.push(`/skill-runs/${result.run_id}`);
       })}>{busy ? '正在处理…' : onPrepared ? '确认测试输入' : '开始审核'}</Button>}
     </> : null}

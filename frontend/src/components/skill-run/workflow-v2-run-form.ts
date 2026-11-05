@@ -9,6 +9,7 @@
  */
 
 import type { SkillRunConfigV2 } from "@/lib/api";
+import type { MaterialFile } from './skill-run-launch';
 import type { BatchResource } from './batch-check-types';
 export type WorkflowV2Resources = Record<string, BatchResource | BatchResource[] | null>;
 
@@ -78,7 +79,7 @@ export function workflowV2FileFields(fields: WorkflowV2RunField[]): WorkflowV2Ru
 }
 
 export type WorkflowV2FormValues = Record<string, string>;
-export type WorkflowV2FileSelection = Record<string, File[]>;
+export type WorkflowV2FileSelection = Record<string, Array<File | MaterialFile>>;
 
 export function workflowV2DefaultValues(fields: WorkflowV2RunField[]): WorkflowV2FormValues {
   const values: WorkflowV2FormValues = {};
@@ -125,17 +126,18 @@ export function workflowV2InvalidNumberFields(
  * field be handed exactly its own ids — no ordering guess, no shared pool.
  */
 export function workflowV2UploadPlan(
-  fields: WorkflowV2RunField[],
-  files: WorkflowV2FileSelection,
+  fields: WorkflowV2RunField[], files: WorkflowV2FileSelection,
 ): { files: File[]; counts: Array<{ key: string; type: WorkflowV2FieldType; count: number }> } {
   const flat: File[] = [];
   const counts: Array<{ key: string; type: WorkflowV2FieldType; count: number }> = [];
   for (const field of workflowV2FileFields(fields)) {
     const selected = files[field.key] ?? [];
-    // A single-file field only ever contributes one file.
-    const kept = field.type === "file" ? selected.slice(0, 1) : selected;
-    flat.push(...kept);
-    counts.push({ key: field.key, type: field.type, count: kept.length });
+    if (field.type === 'file' && selected.length > 1) throw new Error(`${field.label}只能放一个文件`);
+    for (const file of selected) {
+      const local = 'status' in file ? file.fileId ? undefined : file.localFile : file;
+      if (local) flat.push(local);
+    }
+    counts.push({ key: field.key, type: field.type, count: selected.length });
   }
   return { files: flat, counts };
 }
@@ -170,8 +172,7 @@ export function workflowV2RunInput(
   // Each file field is handed exactly the ids its own files were uploaded as.
   let cursor = 0;
   for (const entry of workflowV2UploadPlan(fields, files).counts) {
-    const ids = uploadedFileIds.slice(cursor, cursor + entry.count);
-    cursor += entry.count;
+    const ids = (files[entry.key] || []).map(file => 'status' in file && file.fileId ? file.fileId : uploadedFileIds[cursor++]).filter(Boolean);
     if (ids.length === 0) continue;
     input[entry.key] = entry.type === "file" ? ids[0] : ids;
   }

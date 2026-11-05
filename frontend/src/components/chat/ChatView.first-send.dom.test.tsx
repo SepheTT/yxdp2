@@ -30,7 +30,7 @@ mock('./ReferencedFilePicker',{ReferencedFilePicker:({open,onConfirm,onClose}: {
  <button onClick={()=>{onConfirm([{file_id:'synthetic-reference',doc_id:'11111111-1111-4111-8111-111111111111',original_name:'合成资料.txt',is_searchable:true,storage_status:'available'}]);onClose();}}>选择合成资料</button> : null});
 const api=require('../../lib/api');
 let sourceQaEnabled=false;
-mock('../../lib/api',{...api,listChatModels:async()=>({models:[],selection_locked:false,source_qa_enabled:sourceQaEnabled,source_qa_default_enabled:sourceQaEnabled,label_library_qa_available:true}),listSkills:async()=>[{skill_id:'synthetic-skill',skill_name:'合成能力',skill_code:'synthetic',skill_category:'synthetic',status:'published'}],listDistilledDocuments:async()=>({documents:[]})});
+mock('../../lib/api',{...api,listChatModels:async()=>({models:[],selection_locked:false,source_qa_enabled:sourceQaEnabled,source_qa_default_enabled:sourceQaEnabled,label_library_qa_available:true}),getSkillRunConfigV2:async()=>({skill_id:'synthetic-skill',skill_name:'合成能力',selected_version_id:'synthetic-version',selected_version_published:true,skill_scope:'general',input_schema:{fields:[]}}),listSkills:async()=>[{skill_id:'synthetic-skill',skill_name:'合成能力',skill_code:'synthetic',skill_category:'synthetic',status:'published'}],listDistilledDocuments:async()=>({documents:[]})});
 mock('../../lib/auth-context',{useAuth:()=>({user:{user_id:'synthetic-user',role:'admin',access_profile:'chat_first'}})});
 const requests: {url:string;body:Record<string,unknown>}[]=[];
 const dispatchAttempts: Record<string,unknown>[]=[];
@@ -229,9 +229,15 @@ async function main(){
    await waitFor(()=>assert.ok(screen.getByText('合成能力')));
    fireEvent.click(screen.getByText('合成能力'));
   }
-  fireEvent.change(screen.getByRole('textbox'),{target:{value:'新任务合成指令'}});
+  const composerText=screen.getByRole('textbox',{name:'消息'});
+  fireEvent.change(composerText,{target:{value:'新任务合成指令'}});
   const before=requests.length;
-  fireEvent.keyDown(screen.getByRole('textbox'),{key:'Enter',code:'Enter'});
+  fireEvent.keyDown(composerText,{key:'Enter',code:'Enter'});
+  if(selected){
+   await waitFor(()=>assert.ok(screen.getByRole('button',{name:'打开技能运行页'})));
+   assert.equal((screen.getByRole('button',{name:'发送消息'}) as HTMLButtonElement).disabled,true);
+   assert.equal(requests.length,before);assert.equal((composerText as HTMLTextAreaElement).value,'新任务合成指令');cleanup();continue;
+  }
   await waitFor(()=>assert.equal(requests.length,before+1));
   assert.ok(requests[before].url.endsWith('/'+currentSessionId+'/messages'));
   assert.equal(requests[before].body.content,'新任务合成指令');

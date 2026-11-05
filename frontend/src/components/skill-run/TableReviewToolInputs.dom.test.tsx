@@ -14,7 +14,8 @@ let inspection:TableInspection;
 const starts:any[]=[]; const previews:any[]=[]; const streamRequests:any[]=[];
 const realApi=require('@/lib/api');
 mock('@/lib/api',{...realApi,
- uploadFiles:async()=>['file'],inspectTableReview:async()=>inspection,
+ getLibraryFile:async(id:string)=>({file_id:id,original_name:'synthetic.csv',file_size_bytes:20,lifecycle_status:'active',storage_status:'available',stored_file_exists:true}),
+ uploadCaseFiles:async()=>['file'],inspectTableReview:async()=>inspection,
  previewTableReview:async(p:any)=>{previews.push(p);return {counts:{objects:1,rows:1,missing_group_keys:0},ready:true,material_hash:'hash',samples:[]};},
  startTableReview:async(p:any)=>{starts.push(p);return {run_id:'run'};},
  getSkillRunConfigV2:async()=>({skill_id:'batch',skill_name:'批量检查',skill_scope:'general',runtime_mode:'workflow',selected_version_id:'batch-v1',table_review_profile:'user_table_review/v1',can_run:true,input_schema:{fields:[]},skill_config_json:{},output_schema_json:{}}),
@@ -44,7 +45,7 @@ void(async()=>{
    const view=render(host==='run'?<UnifiedSkillRunPage skillId="batch"/>:<WorkflowV2TestWorkbench {...props}/>);
    await waitFor(()=>assert.equal((view.getByLabelText('上传审核表') as HTMLInputElement).disabled,false));
    await React.act(async()=>{fireEvent.change(view.getByLabelText('上传审核表'),{target:{files:[new File(['名称\n项目'],'synthetic.csv')]}});});
-   await waitFor(()=>assert.ok(view.getByLabelText('工作表')));
+   await waitFor(()=>assert.ok(view.getByLabelText('工作表')), {onTimeout:error=>new Error(`${host}/${mode}: ${error.message}`)});
    if(mode==='legacy')assert.equal(view.queryByText('平台能力需要的列'),null);
    else{
     assert.ok(view.getByText('平台能力需要的列'));
@@ -61,6 +62,7 @@ void(async()=>{
    fireEvent.click(view.getByRole('button',{name:'预览审核对象'}));
    await waitFor(()=>assert.ok(view.getByText('我已核对列对应、分组键和完整审核对象')));
    fireEvent.click(view.getByText('我已核对列对应、分组键和完整审核对象'));
+   await waitFor(()=>assert.equal((view.getByRole('button',{name:host==='run'?'开始运行':'确认测试输入'}) as HTMLButtonElement).disabled,false));
    fireEvent.click(view.getByRole('button',{name:host==='run'?'开始运行':'确认测试输入'}));
    if(host==='run'){
     await waitFor(()=>assert.equal(starts.length,1));

@@ -1,0 +1,119 @@
+"use client";
+
+import { useEffect, useState, type Dispatch, type SetStateAction } from 'react';
+import { File, RefreshCw, X } from 'lucide-react';
+import { BATCH_OBJECT_MAX, getBatchCheckReadiness, reuseTableReviewMapping, type SkillRunConfigV2 } from '@/lib/api';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Textarea } from '@/components/ui/textarea';
+import { RecordRefreshNotice } from '@/components/patient-records/RecordRefreshNotice';
+import { RunInputSections, RunValueInput, decisionUserFields } from './GeneralInputFields';
+import { RecordPicker, RecordSelectionSummary } from './RecordPicker';
+import SupplementaryFilesControl from './SupplementaryFilesControl';
+import { TableReviewPrepare } from './TableReviewPrepare';
+import { isWorkflowV2RunConfig } from './workflow-v2-run-form';
+import { assignMaterialFiles, batchRecords, fileSlots, materialFields, materialStatus, localMaterialFile, readMaterialFile, tableTarget, validateSkillMaterials, type SkillMaterialDraft } from './skill-run-launch';
+import type { TableMapping } from './table-review-types';
+
+export type MaterialDraftSetter = Dispatch<SetStateAction<SkillMaterialDraft>>;
+/** Both entry points use these host checks and the very same readiness result. */
+export function useSkillMaterialValidation(config: SkillRunConfigV2, draft: SkillMaterialDraft, setDraft: MaterialDraftSetter) {
+  const [revision, retry] = useState(0);
+  const ids = [...new Set(draft.files.filter(f => f.fileId).map(f => f.fileId))].join('|');
+  useEffect(() => {
+    if (!ids) return;
+    let live = true;
+    const files = draft.files.filter(f => f.fileId);
+    setDraft(d => ({ ...d, files: d.files.map(f => f.fileId ? { ...f, metadata: undefined, metadataError: undefined } : f) }));
+    void Promise.all(files.map(readMaterialFile)).then(checked => {
+      if (live) setDraft(d => ({ ...d, files: d.files.map(f => { const found = checked.find(c => c.fileId === f.fileId); return found ? { ...found, slotKey: f.slotKey } : f; }) }));
+    });
+    return () => { live = false; };
+  }, [ids, revision, config.skill_id, config.selected_version_id, setDraft]);
+  const records = batchRecords(config, draft), batch = records.length > 1;
+  const recordKey = records.map(r => `${r.encounter_id}:${r.version_id}`).join('|');
+  useEffect(() => {
+    if (!batch || !config.selected_version_id) return;
+    let live = true;
+    setDraft(d => ({ ...d, batchReadiness: undefined }));
+    void getBatchCheckReadiness(config.skill_id, config.selected_version_id).then(result => { if (live) setDraft(d => ({ ...d, batchReadiness: result })); })
+      .catch(() => { if (live) setDraft(d => ({ ...d, batchReadiness: { ready: false, reason: '批量可用性读取失败，请重试' } })); });
+    return () => { live = false; };
+  }, [batch, recordKey, config.skill_id, config.selected_version_id, revision, setDraft]);
+  return { validation: validateSkillMaterials(config, draft), retry: () => retry(r => r + 1) };
+}
+
+export function SkillRunMaterialForm({ config, draft, onChange, disabled = false, compact = false, text, preselectedFileId, fromRunId, initiallyPickRecords = false }: {
+  config: SkillRunConfigV2; draft: SkillMaterialDraft; onChange: MaterialDraftSetter;
+  disabled?: boolean; compact?: boolean; initiallyPickRecords?: boolean; text?: string; preselectedFileId?: string; fromRunId?: string;
+}) {
+  const [pickerField, setPickerField] = useState<string | null>(() => initiallyPickRecords ? String(materialFields(config).find(f => f.type === 'encounter')?.key || '') || null : null);
+  const [restore, setRestore] = useState<{ loading: boolean; mapping?: TableMapping; notice?: string }>({ loading: Boolean(fromRunId && preselectedFileId) });
+  const table = tableTarget(config), flow = isWorkflowV2RunConfig(config), fields = materialFields(config), slots = fileSlots(config);
+  const { validation, retry } = useSkillMaterialValidation(config, draft, onChange);
+  const records = batchRecords(config, draft);
+  const recordFields = fields.filter(f => f.type === 'encounter' || f.type === 'list<encounter>');
+  const textFields = fields.filter(f => ['text', 'textarea', 'string'].includes(String(f.type)));
+  const files = assignMaterialFiles(config, draft.files);
+  useEffect(() => {
+    if (!table || !fromRunId || !preselectedFileId) return;
+    let live = true;
+    void reuseTableReviewMapping(fromRunId).then(mapping => {
+      if (!mapping?.sheet || !Array.isArray(mapping.header_rows) || !mapping.column_mapping) throw Error('mapping unavailable');
+      if (live) setRestore({ loading: false, mapping });
+    }).catch(() => { if (live) setRestore({ loading: false, notice: '未能带入上次运行的设置（可能无权查看或旧运行未保存设置），请重新核对列对应和分组。' }); });
+    return () => { live = false; };
+  }, [fromRunId, preselectedFileId, table?.skill_id, table?.skill_version_id]);
+  const setValue = (key: string, value: string | boolean) => onChange(d => ({ ...d, values: { ...d.values, [key]: value } }));
+  const setRecords = (key: string, selected: import('./RecordPicker').SelectedRecord[]) => onChange(d => ({ ...d,
+    recordsByField: { ...d.recordsByField, [key]: selected }, supplementary: d.supplementary.map(file => file.role === 'patient_data' && JSON.stringify((d.recordsByField[key] || []).map(r => [r.encounter_id,r.version_id])) !== JSON.stringify(selected.map(r => [r.encounter_id,r.version_id])) ? { ...file, association_confirmed: false } : file),
+    preparationError: undefined, refreshResults: [], batchReadiness: undefined }));
+  function renderField(field: Record<string, unknown>) {
+    const key = String(field.key), type = String(field.type);
+    const focus = ['focus', 'focus_scope'].includes(key) && recordFields.length > 0;
+    const label = focus ? String(field.label || '').trim() && field.label !== key ? String(field.label) : '关注范围' : String(field.label || key);
+    const id = flow ? `${type === 'file' || type === 'list<file>' ? 'workflow-file' : 'workflow-input'}-${key}` : key;
+    return <div key={key} className={compact ? 'flex flex-wrap items-start gap-2 border-t border-faint py-2' : 'space-y-2'}>
+      <Label htmlFor={id} className={compact ? 'min-w-24 pt-2 text-xs' : ''}>{label}{field.required ? ' *' : ''}</Label>
+      <div className="min-w-0 flex-1 space-y-2">
+        {type === 'encounter' || type === 'list<encounter>' ? <RecordSelectionSummary records={draft.recordsByField[key] || []}
+          max={flow && type === 'encounter' || recordFields.length > 1 && type === 'encounter' ? 1 : BATCH_OBJECT_MAX}
+          onEdit={() => setPickerField(key)} onClear={() => setRecords(key, [])} disabled={disabled} compact={compact} />
+          : type === 'file' || type === 'list<file>' ? <Input id={id} aria-label={label} type="file" multiple={type === 'list<file>'} disabled={disabled}
+            onChange={e => { const added = Array.from(e.target.files || []).map(file => ({ ...localMaterialFile(file), slotKey: key })); onChange(d => ({ ...d, files: [...d.files, ...added] })); e.target.value = ''; }} />
+            : <RunValueInput id={id} field={{ ...field, type: focus || flow && type === 'text' && !field.decision_input ? 'textarea' : type }} value={draft.values[key]} disabled={disabled} onChange={value => setValue(key, value)} />}
+        {field.description ? <p className="text-xs text-muted-foreground">{String(field.description)}</p> : null}
+        {text && textFields.length === 1 && textFields[0].key === key ? <Button type="button" variant="link" size="sm" disabled={disabled} onClick={() => setValue(key, text)}>将输入文字用于此项</Button> : null}
+      </div>
+    </div>;
+  }
+  return <div className="min-w-0 space-y-3" data-testid="skill-run-material-form">
+    {table ? <>
+      {restore.notice ? <p role="note" className="text-xs text-muted-foreground">{restore.notice}</p> : null}
+      {restore.loading ? <p role="status">正在读取上次运行的设置…</p> : <TableReviewPrepare skillId={table.skill_id} versionId={table.skill_version_id} canRun={!disabled && config.can_run !== false}
+        preparationOnly preselectedFileId={preselectedFileId} restoredMapping={restore.mapping} onPrepared={value => onChange(d => ({ ...d, preparedTable: value,
+          files: value ? [...d.files.filter(f => f.fileId !== value.fileId && f.fileId !== preselectedFileId && f.fileId !== d.preparedTable?.fileId), { fileId: value.fileId, name: d.files.find(f => f.fileId === value.fileId)?.name || '审核表', status: 'readable', source: 'upload', ...d.files.find(f => f.fileId === value.fileId) }] : d.files }))} />}
+    </> : <div data-testid={flow ? 'workflow-input-fields' : 'general-input-fields'} className="space-y-3">
+      <RunInputSections fields={fields} renderField={renderField} enabled={decisionUserFields(fields).length > 0} />
+      {!fields.length && !flow ? <div><Label htmlFor="general-input-text">输入内容</Label><Textarea id="general-input-text" disabled={disabled} value={String(draft.values._text || '')} onChange={e => setValue('_text', e.target.value)} />{text ? <Button type="button" variant="link" disabled={disabled} onClick={() => setValue('_text', text)}>将输入文字用于此项</Button> : null}</div> : null}
+      {slots.some(s => s.key === '_attachments') ? renderField({ ...slots[0], key: '_attachments', label: '输入文件', type: 'list<file>' }) : null}
+      {records.length === 1 ? <SupplementaryFilesControl value={draft.supplementary} onChange={supplementary => onChange(d => ({ ...d, supplementary }))} onBusyChange={supplementaryBusy => onChange(d => ({ ...d, supplementaryBusy }))} disabled={disabled} /> : null}
+      {!records.length && draft.supplementary.length ? <p className="text-xs text-muted-foreground">已保留 {draft.supplementary.length} 份补充资料，请选择一份病历并重新确认关联。<Button type="button" variant="link" disabled={disabled} onClick={() => onChange(d => ({ ...d, supplementary: [] }))}>清空补充资料</Button></p> : null}
+      {records.length > 1 ? <p className="text-xs text-muted-foreground">多份病历将逐份检查，一次最多 {BATCH_OBJECT_MAX} 份。批量不共享补充资料；需共用文件或其它材料时请改为单份。{draft.supplementary.length ? <Button type="button" variant="link" disabled={disabled} onClick={() => onChange(d => ({ ...d, supplementary: [] }))}>清空补充资料</Button> : null}</p> : null}
+    </div>}
+    {draft.preparing ? <p role="status">正在核对固定版本材料…</p> : null}
+    {files.map((file, index) => <div key={`${file.fileId || file.name}:${index}`} className="flex flex-wrap items-center gap-2 rounded-sm border border-faint bg-surface-raised px-2 py-1 text-xs">
+      <File className="size-4 shrink-0" /><span>{file.name} · {file.metadataError || (file.status === 'uploading' ? '上传中' : file.status === 'missing' || file.status === 'failed' ? '不可用' : file.fileId && !file.metadata ? '核对中' : '可读取')}</span>
+      {!table && slots.length > 1 ? <label>用于：<select aria-label={`${file.name}用于`} className="rounded-sm border border-input bg-background p-1" disabled={disabled} value={file.slotKey || ''}
+        onChange={e => { const slotKey = e.target.value; onChange(d => ({ ...d, files: d.files.map((f, i) => i === index ? { ...f, slotKey } : f) })); }}><option value="">请选择用途</option>{slots.map(s => <option key={String(s.key)} value={String(s.key)}>{String(s.label || s.key)}</option>)}</select></label> : null}
+      <button type="button" disabled={disabled} aria-label={`移除材料 ${file.name}`} onClick={() => onChange(d => ({ ...d, files: d.files.filter((_, i) => i !== index), preparedTable: table ? null : d.preparedTable }))}><X className="size-4" /></button>
+    </div>)}
+    <RecordRefreshNotice results={draft.refreshResults || []} />
+    <p role="status" className={validation.ready ? 'text-xs text-success-fg' : 'text-xs text-muted-foreground'}>{materialStatus(validation, records.length)}</p>
+    {files.some(f => f.metadataError || f.status === 'missing') || draft.batchReadiness?.ready === false ? <Button type="button" size="sm" variant="link" disabled={disabled} onClick={retry}><RefreshCw className="mr-1 size-3" />重新核对材料</Button> : null}
+    {pickerField && !disabled ? <RecordPicker open skillId={config.skill_id} value={draft.recordsByField[pickerField] || []}
+      max={fields.find(f => f.key === pickerField)?.type === 'encounter' && (flow || recordFields.length > 1) ? 1 : BATCH_OBJECT_MAX}
+      onOpenChange={open => { if (!open) setPickerField(null); }} onConfirm={selected => setRecords(pickerField, selected)} /> : null}
+  </div>;
+}

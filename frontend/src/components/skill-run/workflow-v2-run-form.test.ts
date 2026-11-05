@@ -132,7 +132,8 @@ const extraA = new File(["a"], "a.txt");
 const extraB = new File(["b"], "b.txt");
 const secondReport = new File(["r2"], "report2.pdf");
 
-const plan = workflowV2UploadPlan(fields, { report: [report, secondReport], extras: [extraA, extraB] });
+assert.throws(() => workflowV2UploadPlan(fields, { report: [report, secondReport] }), /只能放一个文件/);
+const plan = workflowV2UploadPlan(fields, { report: [report], extras: [extraA, extraB] });
 assert.deepEqual(
   plan.files.map((file) => file.name),
   ["report.pdf", "a.txt", "b.txt"],

@@ -51,3 +51,9 @@ test('Chinese raw text, blank state, false and zero survive parent save and refr
   fireEvent.change(screen.getByLabelText('主要适应证'), { target: { value: '   ' } });
   assert.equal((screen.getByLabelText('主要适应证') as HTMLInputElement).value, '   ');
 });
+
+test('shared scalar controls disable text, enum and numeric inputs together', () => {
+  render(<GeneralInputFields fields={fields} values={{ a: '原文字', flag: false, amount: '0' }} disabled onChange={() => { throw Error('disabled'); }} />);
+  for (const control of document.querySelectorAll('input,textarea,select')) assert.equal((control as HTMLInputElement).disabled, true);
+  assert.equal((screen.getByLabelText('主要适应证') as HTMLInputElement).value, '原文字');
+});

@@ -11,7 +11,7 @@ let descriptionRequests=0;
 const session={session_id:'existing',session_type:'chat',runtime_kind:'pi_v1',model_name:'model-a',message_count:1,messages:[]};
 mock('../../lib/api',{...api,
   listChatModels:async()=>({models:[{id:'model-a',name:'模型甲',default:true},{id:'model-b',name:'模型乙'}]}),
-  getSkillRunConfigV2:async(id:string)=>{descriptionRequests++;return {skill_id:id,selected_version_published:true,description:id==='skill-one'?'整理一段文字':'生成一份报告'};},
+  getSkillRunConfigV2:async(id:string)=>{descriptionRequests++;return {skill_id:id,selected_version_id:id+'-v1',selected_version_published:true,input_schema:{fields:[]},description:id==='skill-one'?'整理一段文字':'生成一份报告'};},
   listSkills:async(filters:Parameters<typeof import('@/lib/api').listSkills>[0])=>{
     assert.equal(filters?.exclude_batch_wrappers,true,'both chat entries request structural wrapper filtering');
     skillsRequests++;
@@ -46,7 +46,8 @@ async function main(){
       fireEvent.change(screen.getByRole('textbox'),{target:{value:'保留原文'}});
       fireEvent.click(screen.getAllByText('同名合成能力')[1]);
       assert.equal((screen.getByRole('textbox') as HTMLTextAreaElement).value,'保留原文');
-      assert.ok(screen.getByText('技能：同名合成能力'));
+      assert.ok(screen.getByTestId('skill-material-checklist'));
+      await waitFor(()=>assert.ok(screen.getByRole('button',{name:'打开技能运行页'})));
       const beforeDescriptions=descriptionRequests;await open();
       assert.equal(descriptionRequests,beforeDescriptions,'public run-config descriptions are cached per catalog version');
     });

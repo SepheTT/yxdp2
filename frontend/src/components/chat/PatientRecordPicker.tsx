@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { listPatientRecordEncounters, listPatientRecordEncounterVersions, type PatientRecordEncounter, type PatientRecordVersion } from '@/lib/api';
 import { bindPatientRecord, newPatientRecordChat } from '@/lib/patient-record-chat';
-import { patientRecordEncounterLabel, patientRecordUploadTime, versionStatusLabel } from '@/lib/patient-records';
+import { patientRecordEncounterLabel, patientRecordUploadTime, versionStatusLabel, patientRecordRunReady } from '@/lib/patient-records';
 import { Files, X } from 'lucide-react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 
@@ -32,7 +32,7 @@ export function PatientRecordPicker({open,onClose,sessionId,onBound,revision=0,m
     return()=>{stale=true;};
   },[selected]);
   async function choose(version:PatientRecordVersion) {
-    if(!selected)return;setBusy(true);setError('');
+    if(!selected || mode==='select_material' && !patientRecordRunReady(version))return;setBusy(true);setError('');
     try {
       if(mode==='select_material') {onSelect?.({encounterId:selected.encounter_id,versionId:version.version_id,label:`${patientRecordEncounterLabel(selected)} · 第 ${version.upload_sequence} 版`});}
       else if(sessionId){await bindPatientRecord(sessionId,selected.encounter_id,version.version_id,revision);onBound?.();}
@@ -50,14 +50,14 @@ export function PatientRecordPicker({open,onClose,sessionId,onBound,revision=0,m
     </button>):<><button type="button" className="underline" onClick={()=>setSelected(null)}>返回就诊列表</button>
       {versions.map(v=><div key={v.version_id} className="rounded border p-3">
         <p>第 {v.upload_sequence} 版 · {versionStatusLabel(v)} · {patientRecordUploadTime(v.created_at)} 上传</p>
-        <button type="button" className="underline" disabled={busy||v.status!=='active'} onClick={()=>void choose(v)}>{mode==='select_material'?'选择此版':<>固定此版{sessionId?'':'并新建对话'}</>}</button>
+        <button type="button" className="underline" disabled={busy||v.status!=='active'||mode==='select_material'&&!patientRecordRunReady(v)} onClick={()=>void choose(v)}>{mode==='select_material'?'选择此版':<>固定此版{sessionId?'':'并新建对话'}</>}</button>
       </div>)}</>}
     {!busy&&!selected&&!encounters.length?<p>没有可读取的就诊。</p>:null}
     <button type="button" onClick={onClose}>取消</button>
   </DialogContent></Dialog>;
 }
 
-/** A stores selection only; formal material mapping and launch stay in B/C. */
+/** Unbound records remain a draft until the user chooses a skill or opens record QA. */
 export function PatientRecordDraftTag({record,onRemove,disabled,skillId}:{record:PendingRecordSelection;onRemove:()=>void;disabled:boolean;skillId?:string}) {
   const router=useRouter();
   const [opening,setOpening]=useState(false);

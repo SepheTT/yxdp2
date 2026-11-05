@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { getSkillRunConfigV2, type ChatSession, type SkillItem } from '@/lib/api';
 
-// A retains the existing explicit chat-skill entry. Material configuration and
-// the exact run-config version belong to B/C, not to the base input component.
+// Explicit selection is independent of the user text; the material form pins run-config.
 export type ComposerSkill = {
   skillId: string;
   name: string;
@@ -12,7 +11,7 @@ export type ComposerSkill = {
 
 export function menuComposerSkill(skillId: string, skills: SkillItem[]): ComposerSkill {
   const skill = skills.find(item => item.skill_id === skillId);
-  return { skillId, name: skill?.skill_name || '已选技能', source: 'menu' };
+  return { skillId, name: skill?.skill_name || '已选技能', versionId: skill?.runnable_version_id || undefined, source: 'menu' };
 }
 
 export function composerCanSend(session: ChatSession, readOnly = false): boolean {
@@ -20,7 +19,7 @@ export function composerCanSend(session: ChatSession, readOnly = false): boolean
     && (!session.runtime_lifecycle_state || session.runtime_lifecycle_state === 'open');
 }
 
-/** Cache only public display metadata; materials and run preparation stay in B. */
+/** Cache public display metadata; selection fetches its own pinned run-config. */
 export function useComposerSkillDescriptions(skills: SkillItem[], userId?: string) {
   const cache = useRef(new Map<string, string>());
   const pending = useRef(new Set<string>());
@@ -47,3 +46,5 @@ export function useComposerSkillDescriptions(skills: SkillItem[], userId?: strin
     loadDescriptions,
   };
 }
+
+// The draft survives cancel/switch; only scalar answers and slot assignments reset.

@@ -57,6 +57,7 @@ import { MessageBlockRenderer } from "@/components/chat/MessageBlockRenderer";
 import { RunProgressList } from "@/components/chat/RunProgress";
 import { useArtifactPanel } from "@/components/chat/useArtifactPanel";
 import { PatientRecordChat } from "./PatientRecordChat";
+import { SkillMaterialChecklist, PendingComposerMaterials, useComposerMaterials } from "./SkillMaterialChecklist";
 import { PatientRecordPicker, PatientRecordDraftTag, type PendingRecordSelection } from "./PatientRecordPicker";
 import { ChatInputArea } from "@/components/chat/ChatInputArea";
 import { Button } from "@/components/ui/button";
@@ -1491,7 +1492,8 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
     () => new Set(referencedFiles.map((f) => f.file_id)),
     [referencedFiles]
   );
-  const canSubmit = policyAllowsSend && !pendingRecord && !lifecycleBusy && !modelGeneralSubmitting && !submitBlockedReason && !!(input.trim() || attachedFiles.some((f) => f.fileId) || referencedFiles.length > 0);
+  const materials = useComposerMaterials(menuSkill, attachedFiles, referencedFiles, pendingRecord, () => setPendingRecord(null));
+  const canSubmit = !menuSkill && !materials.pendingRecords.length && !materials.extraFiles.length && policyAllowsSend && !pendingRecord && !lifecycleBusy && !modelGeneralSubmitting && !submitBlockedReason && !!(input.trim() || attachedFiles.some((f) => f.fileId) || referencedFiles.length > 0);
   const hasUploadingFiles = attachedFiles.some((f) => f.uploading);
   // Block send while any file is still being parsed by KB worker
   const hasParsingFiles = attachedFiles.some((f) => f.fileId && !f.parseReady && !f.error);
@@ -1748,7 +1750,7 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
   const wrappedHandleSubmit = useCallback(
     (e: React.FormEvent, retryMessageId?: string) => {
       e.preventDefault();
-      if (!policyAllowsSendRef.current || lifecycleBusy || pendingRecord) return;
+      if (!policyAllowsSendRef.current || lifecycleBusy || pendingRecord || Boolean(menuSkill) || materials.pendingRecords.length || materials.extraFiles.length) return;
       if (composerSubmissionRef.current || statusRef.current === "submitted" || statusRef.current === "streaming") {
         return;
       }
@@ -1867,7 +1869,7 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
       hasUploadingFiles,
       input,
       menuSkill,
-      lifecycleBusy, pendingRecord,
+      lifecycleBusy, pendingRecord, materials.pendingRecords.length, materials.extraFiles.length,
       kbAnswerMode,
       referencedFiles,
       selectCapability,
@@ -1901,6 +1903,7 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
     async (e: React.ChangeEvent<HTMLInputElement>) => {
       const files = Array.from(e.target.files || []);
       if (!files.length) return;
+      if (menuSkill) { materials.addLocalFiles(files); e.target.value = ''; return; }
 
       // Tag this batch so concurrent uploads don't cross-contaminate
       const bid = nextBatchId();
@@ -1947,7 +1950,7 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
       // Reset file input
       if (fileInputRef.current) fileInputRef.current.value = "";
     },
-    []
+    [menuSkill, materials.addLocalFiles]
   );
 
   const removeFile = useCallback((index: number) => {
@@ -2707,10 +2710,11 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
               }}
               status={status}
               disabled={lifecycleBusy}
+              materialChecklist={menuSkill ? <SkillMaterialChecklist key={menuSkill.skillId} skill={menuSkill} {...materials} onChange={materials.setDraft} onRetry={materials.retry} onCancel={() => setMenuSkill(null)} disabled={lifecycleBusy || status === 'submitted' || status === 'streaming'} text={input} onRemovePending={() => materials.setPendingRecords([])} /> : null}
               selectedSkill={menuSkill}
               onClearSkill={() => setMenuSkill(null)}
               verificationControl={!documentMode && session.source_qa_enabled && session.session_type === 'chat' ? <ComposerVerificationControl mode={sourceQaMode} onChange={setSourceQaMode} disabled={lifecycleBusy || status === 'submitted' || status === 'streaming'} taskReason={menuSkill || pendingRecord || session.default_skill_id || controlledEvidence || attachedFiles.length ? 'task' : undefined} /> : null}
-              scopeTags={documentMode ? <span className="rounded-sm border border-faint bg-surface-raised px-2 py-1 text-xs text-muted-foreground">范围：{scopeLabel || '当前资料'}（固定版本）</span> : pendingRecord ? <PatientRecordDraftTag record={pendingRecord} onRemove={() => setPendingRecord(null)} disabled={lifecycleBusy || status === 'submitted' || status === 'streaming'} skillId={menuSkill?.skillId} /> : null}
+              scopeTags={documentMode ? <span className="rounded-sm border border-faint bg-surface-raised px-2 py-1 text-xs text-muted-foreground">范围：{scopeLabel || '当前资料'}（固定版本）</span> : !menuSkill ? <><PendingComposerMaterials records={materials.pendingRecords} files={materials.extraFiles} disabled={lifecycleBusy} onClearRecords={() => materials.setPendingRecords([])} onRemoveFile={file => materials.setDraft(d => ({ ...d, files: d.files.filter(f => f !== file) }))} />{pendingRecord ? <PatientRecordDraftTag record={pendingRecord} onRemove={() => setPendingRecord(null)} disabled={lifecycleBusy || status === 'submitted' || status === 'streaming'} /> : null}</> : null}
               skills={isKnowledgeQuery || session.session_type === "pinned_skill" ? [] : menuCatalog.skills}
               onSkillsOpen={menuCatalog.loadDescriptions}
               skillsLoading={!isKnowledgeQuery && session.session_type !== "pinned_skill" && skillsLoading}

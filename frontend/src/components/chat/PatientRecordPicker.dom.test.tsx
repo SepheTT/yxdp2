@@ -23,7 +23,7 @@ async function main(){
     if(init?.method&&init.method!=='GET')posts.push({url,body});
     let data:unknown;
     if(url.includes('/patient-records/encounters?'))data={success:true,data:{items:[{encounter_id:'e',identifier_summary:binding.identifiers,hospital:binding.hospital,source:null,encounter_time:binding.encounter_time,version_count:2,default_readable_version_id:'v1'}],total:1}};
-    else if(url.includes('/patient-records/encounters/e/versions'))data={success:true,data:{items:[{version_id:'v1',upload_sequence:1,status:'active',processing_status:'success',processing:{recognition:{status:'success'}},created_at:'2026-01-29T10:00:00Z'}],total:1}};
+    else if(url.includes('/patient-records/encounters/e/versions'))data={success:true,data:{items:[{version_id:'v1',upload_sequence:1,status:'active',processing_status:'success',processing:{recognition:{status:'success'},classification:{run_ready:true}},created_at:'2026-01-29T10:00:00Z'}],total:1}};
     else if(url.endsWith('/chat/sessions'))data={session_id:'new',session_type:'patient_record'};
     else if(url.endsWith('/patient-record/messages'))data={items:[]};
     else if(url.endsWith('/messages')&&init?.method==='POST')return new Response(JSON.stringify({}),{status:500,headers:{'Content-Type':'application/json'}});

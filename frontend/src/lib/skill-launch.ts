@@ -4,9 +4,23 @@ import {
   preferredEntryShellFromLaunchContract,
   type LaunchContract,
   type PreferredEntryShell,
+  type SkillRunConfigV2,
 } from "@/lib/api";
 
 type LegacyPreferredEntryShell = PreferredEntryShell | "general_run";
+
+/**
+ * Use the host-resolved shell (skill_service.resolve_preferred_entry_shell),
+ * just as default_agent_capability_service.resolve_default_agent_execution_route
+ * does. Ordinary `chat` contracts still use child runs. Preserve the run
+ * page's case-scope branch as well.
+ */
+export function isDedicatedSkillRunEntry(
+  config?: Pick<SkillRunConfigV2, "skill_scope" | "preferred_entry_shell"> | null,
+): boolean {
+  return config?.preferred_entry_shell?.trim().toLowerCase() === "case_workspace"
+    || config?.skill_scope === "case";
+}
 
 function isPreferredEntryShell(value: unknown): value is LegacyPreferredEntryShell {
   return value === "chat" || value === "general_run" || value === "case_workspace";

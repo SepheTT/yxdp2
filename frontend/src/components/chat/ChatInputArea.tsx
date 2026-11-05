@@ -30,6 +30,7 @@ type ChatInputAreaProps = {
   disabled?: boolean;
   verificationControl?: React.ReactNode;
   scopeTags?: React.ReactNode;
+  materialChecklist?: React.ReactNode;
   selectedSkill?: ComposerSkill | null;
   onClearSkill?: () => void;
   skills: SkillItem[]; skillsLoading?: boolean; skillsError?: string | null; onRetrySkills?: () => void;
@@ -46,7 +47,7 @@ type ChatInputAreaProps = {
 
 export const ChatInputArea = React.memo(function ChatInputArea({
   input, onInputChange, onSubmit, onKeyDown, onStop, status, disabled = false,
-  verificationControl, scopeTags, selectedSkill, onClearSkill,
+  verificationControl, scopeTags, materialChecklist, selectedSkill, onClearSkill,
   skills, skillsLoading = false, skillsError = null, onRetrySkills, onSkillSelect, onSkillsOpen,
   attachedFiles, onFileSelect, onRemoveFile, fileInputRef, referencedFiles,
   onOpenReferencePicker, onRemoveReference, canSubmit, hasUploadingFiles,
@@ -77,7 +78,8 @@ export const ChatInputArea = React.memo(function ChatInputArea({
         <input ref={fileInputRef} type="file" multiple className="hidden" disabled={controlsDisabled} onChange={event => { if (!controlsDisabled) onFileSelect(event); }}
           accept=".pdf,.doc,.docx,.rtf,.txt,.md,.csv,.tsv,.xlsx,.xls,.json,.jsonl,.xml,.html,.htm,.png,.jpg,.jpeg,.bmp,.tif,.tiff" />
         {scopeTags ? <div className="flex flex-wrap gap-2 px-1 pt-1" data-testid="composer-scope-tags">{scopeTags}</div> : null}
-        {selectedSkill ? <div className="px-1 pt-1">
+        {materialChecklist}
+        {selectedSkill && !materialChecklist ? <div className="px-1 pt-1">
           <span className="inline-flex max-w-full items-center gap-1 rounded-sm border border-info-border bg-info-bg px-2 py-1 text-xs text-info-fg">
             <span className="truncate">技能：{selectedSkill.name}</span>
             <Button type="button" variant="ghost" size="icon" className="size-5 shrink-0" disabled={controlsDisabled} onClick={onClearSkill} aria-label={`取消技能 ${selectedSkill.name}`}><X className="size-3" /></Button>

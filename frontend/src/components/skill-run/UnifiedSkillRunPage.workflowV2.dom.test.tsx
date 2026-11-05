@@ -278,6 +278,8 @@ test("[flow] a required field that is still empty is not submitted", async () =>
 
   const button = [...container.querySelectorAll("button")]
     .find((item) => (item.textContent ?? "").trim() === "开始运行") as HTMLButtonElement;
+  assert.equal(button.disabled, true, "the shared missing-fields result disables the action before submit");
+  assert.match(text(), /还缺：用户问题/);
   await act(async () => { button.click(); });
   await act(async () => { await Promise.resolve(); await Promise.resolve(); });
 

@@ -7193,6 +7193,7 @@ export type ComposerPolicy = {
 };
 
 export type ChatSession = {
+  chat_skill_launch_supported?: boolean;
   composer_policy?: ComposerPolicy;
   matched_message_id?: string | null;
   match_snippet?: string;
@@ -7577,6 +7578,7 @@ export type ChatModel = {
 };
 
 export type ChatModelCatalog = {
+  chat_skill_launch_supported?: boolean;
   source_qa_enabled?: boolean;
   source_qa_default_enabled?: boolean;
   label_library_qa_available?: boolean;
@@ -11382,8 +11384,9 @@ export function getBatchCheckReadiness(skillId: string, versionId: string, trial
 }
 // Mirrors backend BATCH_OBJECT_MAX (schemas/skill_runs.py): objects per table or record batch.
 export const BATCH_OBJECT_MAX = 300;
-export function createBatchCheck(payload: { skill_id: string; skill_version_id: string;
-  encounters: import('@/components/skill-run/batch-check-types').BatchResource[]; focus: string; trial?: boolean; general_input?: Record<string, unknown> }) {
+export type BatchCheckCreatePayload = { skill_id: string; skill_version_id: string;
+  encounters: import('@/components/skill-run/batch-check-types').BatchResource[]; focus: string; trial?: boolean; general_input?: Record<string, unknown> };
+export function createBatchCheck(payload: BatchCheckCreatePayload) {
   return requestJson<{ run_id: string }>('/skill-runs/batch-check', { method: 'POST', body: JSON.stringify(payload) });
 }
 export function getBatchCheckSummary(runId: string) {
@@ -11410,7 +11413,8 @@ export function inspectTableReview(payload: { skill_id: string; skill_version_id
 export function previewTableReview(payload: { skill_id: string; skill_version_id: string; file_id: string; mapping: import('@/components/skill-run/table-review-types').TableMapping }) {
   return requestJson<import('@/components/skill-run/table-review-types').TablePreview>('/skill-runs/table-review/preview', { method: 'POST', body: JSON.stringify(payload) });
 }
-export function startTableReview(payload: { skill_id: string; skill_version_id: string; file_id: string; mapping: import('@/components/skill-run/table-review-types').TableMapping; material_hash: string }) {
+export type TableReviewStartPayload = { skill_id: string; skill_version_id: string; file_id: string; mapping: import('@/components/skill-run/table-review-types').TableMapping; material_hash: string };
+export function startTableReview(payload: TableReviewStartPayload) {
   return requestJson<{ run_id: string }>('/skill-runs/table-review/start', { method: 'POST', body: JSON.stringify(payload) });
 }
 export function getTableReviewSummary(runId: string) {

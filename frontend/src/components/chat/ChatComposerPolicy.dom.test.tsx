@@ -68,16 +68,17 @@ async function main(){
   assert.equal(text.value,'逐字保留的草稿');
   fireEvent.click(screen.getByRole('button',{name:'技能'}));
   fireEvent.click(screen.getByText('同名合成能力'));assert.equal(text.value,'逐字保留的草稿');
+  fireEvent.click(screen.getByRole('button',{name:'取消技能 同名合成能力'}));
   fireEvent.change(fresh.container.querySelector('input[type=file]')!,{target:{files:[new File(['synthetic'],'草稿.txt')]}});
   await waitFor(()=>assert.ok(screen.getByText('可读取')));
   fireEvent.click(screen.getByRole('button',{name:'发送消息'}));await waitFor(()=>assert.equal(creates,1));
   assert.equal(text.disabled,true);
-  for(const name of ['添加内容','技能','取消技能 同名合成能力','移除附件 草稿.txt','问资料','处理一份病历','处理上传的文件'])assert.equal((screen.getByRole('button',{name}) as HTMLButtonElement).disabled,true,name);
+  for(const name of ['添加内容','技能','移除附件 草稿.txt','问资料','处理一份病历','处理上传的文件'])assert.equal((screen.getByRole('button',{name}) as HTMLButtonElement).disabled,true,name);
   assert.equal((screen.getByRole('combobox',{name:'对话模型'}) as HTMLSelectElement).disabled,true);
   fireEvent.keyDown(text,{key:'Enter',code:'Enter'});fireEvent.submit(text.closest('form')!);assert.equal(creates,1);
   await act(async()=>rejectCreate!(new Error('constructed create failure')));
   await waitFor(()=>assert.equal(text.disabled,false));assert.equal(text.value,'逐字保留的草稿');
-  assert.ok(screen.getByText('技能：同名合成能力'));assert.ok(screen.getByText('草稿.txt'));cleanup();
+  assert.equal(screen.queryByTestId('skill-material-checklist'),null);assert.ok(screen.getByText('草稿.txt'));cleanup();
 
   // Default preference reuses PATCH, from a sibling dialog after menu closes.
   function MenuHarness(){

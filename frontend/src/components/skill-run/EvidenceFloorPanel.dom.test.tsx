@@ -26,5 +26,5 @@ assert.match(details.textContent || '', /80mg/); assert.match(details.textConten
 cleanup();
 const result = render(<RunResultRenderer detail={{ run_id: 'run', runner_scope: 'general', status: 'success',
   analysis_result: { output: '已标为需人工', evidence_floor: value }, warnings: [] } as never} />);
-assert.ok(result.getByLabelText('结论与依据')); assert.match(result.container.textContent || '', /真实返回资料原文/);
+assert.ok(result.getByLabelText('需人工核实')); assert.match(result.container.textContent || '', /真实返回资料原文/);
 cleanup(); console.log('Evidence result DOM: saved run wiring, separate sources, expand and manual reason passed');

@@ -16,13 +16,14 @@ dom.window.HTMLAnchorElement.prototype.click=function(){downloaded=this.download
 mock('next/navigation',{useRouter:()=>({push:()=>{}})});
 const summaryItems=()=>[{item_index:0,group_key:'SYN-001',row_indices:[2],status:'合理',execution_status:'success',result:{verdict:'合理',findings:[]},child_run:{run_id:'child',skill_version_id:'version'},tool_calls:[],deliveries:[]},{item_index:1,group_key:'SYN-002',row_indices:[3],status:'pending',execution_status:currentStatus==='success'?'failed':'running',tool_calls:[],deliveries:[]},{item_index:2,group_key:null,row_indices:[4],status:'pending',execution_status:'pending',tool_calls:[],deliveries:[]}];
 mock('@/lib/api',{
- uploadFiles:async()=>['file'],inspectTableReview:async()=>inspection,
+ getBatchReport:async()=>({status:'not_supported',can_generate:false}),
+ uploadCaseFiles:async()=>['file'],inspectTableReview:async()=>inspection,
  getTableReviewSummary:async()=>{reads++;if(slowRead) await new Promise<void>(resolve=>{releaseRead=resolve;});if(failRead) throw new Error('temporary');return {owner_user_id:'test-owner',status:currentStatus,counts:{total:3},completion:{notice:'已给出结论 0/16 项（已核对 0，需人工 0，未检查 16）。未检查：审核结果 16 项——该检查项尚未交付结论'},items:summaryItems()};},
  // The batch table's rows come from the result view; they mirror the same synthetic objects.
  getResultViewItems:async()=>{viewReads++;const rows=summaryItems().map((i:any)=>({item_index:i.item_index,label:i.group_key || `第${i.row_indices[0]}行`,child_run_id:null,state:'legacy',
    display:['pending','running'].includes(i.execution_status) ? '运行中' : i.execution_status==='success' ? i.result.verdict : '没查成',view:null}));
-   const counts:Record<string,number>={};for(const row of rows) counts[row.display]=(counts[row.display] || 0)+1;
-   return {schema:'result_view/v1',source:'batch',run_id:'run',total:rows.length,counts,filtered:rows.length,offset:0,rows,shape:null,unfinished:'运行中' in counts};},
+   const counts={problem:0,manual:0,clear:1,not_finished:currentStatus==='success'?1:0};
+   return {schema:'result_view/v1',source:'batch',run_id:'run',total:rows.length,counts,filtered:rows.length,offset:0,rows,shape:null,unfinished:currentStatus!=='success',completion_counts:{processing:currentStatus==='success'?0:2}};},
  // An older result has no author export, so the page falls back to the table workbook.
  downloadResultView:async()=>{if(!authorExport) throw new Error('no author shape');return Object.assign(new Blob(['author']),{downloadFilename:'作者结果.xlsx'});},
  downloadTableReview:async()=>Object.assign(new Blob(['test']),{downloadFilename:backendFilename}),cancelSkillRun:async()=>({}),continueBatchCheck:async()=>({}),
@@ -68,10 +69,10 @@ void(async()=>{
  const view=render(<UserTableReviewSummary runId="run"/>);
  await waitFor(()=>assert.match(view.container.textContent || '',/自动刷新中 · 上次更新 \d\d:\d\d:\d\d/));
  assert.deepEqual(delays,[5000]); assert.equal(timers.size,1);
- await waitFor(()=>assert.match(view.container.textContent || '',/已保存 1 \/ 3 · 已出的结果先显示/));
- for(const name of ['全部 3','合理 1','运行中 2']) assert.ok(view.getByRole('button',{name}));
+ await waitFor(()=>assert.match(view.container.textContent || '',/已处理 1 \/ 3/));
+ for(const name of ['全部 3','没问题 1','没查完 0']) assert.ok(view.getByRole('button',{name}));
  assert.equal(view.getByText('第4行').closest('tr')?.textContent,'第4行运行中—查看');
- assert.match(view.container.textContent || '',/可以离开，回来在运行记录里查看/);
+ assert.match(view.container.textContent || '',/可以离开后回来查看/);
  assert.doesNotMatch(view.container.textContent || '',/已给出结论|pending|technical_failures/);
  // Each page refresh reloads the table; the table adds no timer of its own.
  const viewReadsBefore=viewReads;
@@ -79,7 +80,7 @@ void(async()=>{
  await waitFor(()=>assert.equal(reads,2)); assert.equal(timers.size,1);
  await waitFor(()=>assert.ok(viewReads>viewReadsBefore));
  failRead=true; await act(async()=>{timers.values().next().value!();});
- await waitFor(()=>assert.ok(view.getByRole('alert')));assert.equal(timers.size,1);assert.match(view.container.textContent || '',/已保存 1 \/ 3/);
+ await waitFor(()=>assert.ok(view.getByRole('alert')));assert.equal(timers.size,1);assert.match(view.container.textContent || '',/已处理 1 \/ 3/);
  failRead=false; slowRead=true;
  await act(async()=>{timers.values().next().value!();});
  const beforeSlowTick=reads; await act(async()=>{timers.values().next().value!();});
@@ -88,18 +89,18 @@ void(async()=>{
  currentStatus='success'; await act(async()=>{timers.values().next().value!();});
  await waitFor(()=>assert.equal(timers.size,0));
  assert.equal(view.queryByText(/自动刷新中/),null); assert.match(view.container.textContent || '',/已给出结论/);
- await waitFor(()=>assert.ok(view.getByRole('button',{name:'没查成 1'})));
- fireEvent.click(view.getByRole('button',{name:'导出 Excel'}));
- await waitFor(()=>assert.match(downloaded,/^表格审核结果-\d{8}-\d{4}\.xlsx$/));
- backendFilename='后端文件.xlsx'; fireEvent.click(view.getByRole('button',{name:'导出 Excel'}));
+ await waitFor(()=>assert.ok(view.getByRole('button',{name:'没查完 1'})));
+ fireEvent.click(view.getByRole('button',{name:'导出全部明细 Excel'}));
+ await waitFor(()=>assert.match(downloaded,/^明细总表-\d{8}-\d{4}\.xlsx$/));
+ backendFilename='后端文件.xlsx'; fireEvent.click(view.getByRole('button',{name:'导出全部明细 Excel'}));
  await waitFor(()=>assert.equal(downloaded,'后端文件.xlsx'));
- authorExport=true; fireEvent.click(view.getByRole('button',{name:'导出 Excel'}));
+ authorExport=true; fireEvent.click(view.getByRole('button',{name:'导出全部明细 Excel'}));
  await waitFor(()=>assert.equal(downloaded,'作者结果.xlsx'));
- assert.equal(tableReviewDownloadName(new Date(2026,9,12,1,5)),'表格审核结果-20261012-0105.xlsx');
+ assert.equal(tableReviewDownloadName(new Date(2026,9,12,1,5)),'明细总表-20261012-0105.xlsx');
  // An object's report opens in the side sheet with its technical details collapsed.
  fireEvent.click(view.getByText('SYN-001'));
  const sheet=await screen.findByRole('dialog');
- assert.equal(within(sheet).getByText('技术详情（排查用）').closest('details')!.open,false);
+ assert.equal(within(sheet).getByRole('button',{name:'下载原始结果'}).getAttribute('title'),'未记录子运行编号，无法读取原始结果。');
  cleanup();
   currentStatus='queued'; const unmount=render(<UserTableReviewSummary runId="other"/>);
   await waitFor(()=>assert.equal(timers.size,1));unmount.unmount();assert.equal(timers.size,0);

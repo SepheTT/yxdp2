@@ -16,6 +16,7 @@ const base={skill_id:'s',skill_name:'合成技能',skill_scope:'general',descrip
 const realApi=require('@/lib/api');
 mock('@/lib/api',{...realApi,
  listSkills:async()=>[{skill_id:'s',skill_name:'合成技能',runnable_version_id:'sv',runnable_version_label:'package-20261024042033',runnable_version_number:3}],
+ getLibraryFile:async(id:string)=>({file_id:id,original_name:id==='chat-file'?'chat.txt':'synthetic.xlsx',file_size_bytes:10,lifecycle_status:'active',storage_status:'available',stored_file_exists:true}),
  getBatchCheckReadiness:async()=>({ready:true,wrapper_version_id:'wv'}),
  getSkillRunConfigV2:async(...args:any[])=>{calls.push({name:'config',args});return config;},getSkillRunsMaintenanceStatus:async()=>null,
  listRunnableEncounters:async(filters:any,options:any={})=>{calls.push({name:'list',args:[filters,options]});
@@ -103,7 +104,7 @@ test('single and 3-record handoffs keep versions, submit once and navigate; refr
 test('text, field file and workflow own inputs use the existing run API and navigate',async()=>{
  config={...base,input_schema:{fields:[{key:'question',label:'问题',type:'textarea',required:true}]}};
  render(<UnifiedSkillRunPage skillId="s"/>);await waitFor(()=>assert.ok(screen.getByLabelText('问题 *')));
- fireEvent.click(screen.getByRole('button',{name:'开始运行'}));await waitFor(()=>assert.ok(screen.getByRole('alert')));assert.equal(calls.filter(c=>c.name==='single').length,0);
+ assert.equal((screen.getByRole('button',{name:'开始运行'}) as HTMLButtonElement).disabled,true);assert.match(document.body.textContent||'',/还缺：问题/);assert.equal(calls.filter(c=>c.name==='single').length,0);
  fireEvent.change(screen.getByLabelText('问题 *'),{target:{value:'合成文字'}});fireEvent.click(screen.getByRole('button',{name:'开始运行'}));await waitFor(()=>assert.deepEqual(pushes,['/skill-runs/one']));assert.deepEqual(calls.find(c=>c.name==='single')!.args[0].general_input,{question:'合成文字'});reset();
  config={...base,workflow_format:'general_workflow_v2',input_schema:{fields:[{key:'doc',label:'材料',type:'file',required:true}]}};
  render(<UnifiedSkillRunPage skillId="s"/>);await waitFor(()=>assert.ok(screen.getByLabelText('材料 *')));
@@ -165,8 +166,10 @@ test('preselection rejects malformed/over-limit input; permission blocks executi
 
 test('run-page handoff keeps attached file and exact version; search helper preserves case/default entries',async()=>{
  config={...base,launch_contract:{accepts_file_types:['txt'],requires_upload:false},input_schema:{fields:[{key:'question',label:'问题',type:'textarea',required:true}]}};
- render(<UnifiedSkillRunPage skillId="s" versionId="sv" preselectedFileId="chat-file"/>);
- await waitFor(()=>assert.match(document.body.textContent||'',/已带入对话中的文件/));
+ const {runAgainHref}=require('./runResultActions');
+ const again=new URL(runAgainHref({run_id:'prior',skill_id:'s',capability_version_id:'sv',material_file_id:'chat-file'}),'http://localhost');
+ render(<UnifiedSkillRunPage skillId="s" versionId={again.searchParams.get('skill_version_id')} preselectedFileId={again.searchParams.get('file_id')}/>);
+ await waitFor(()=>assert.match(document.body.textContent||'',/chat.txt · 可读取/));
  fireEvent.click(screen.getByRole('button',{name:'开始运行'}));await waitFor(()=>assert.ok(pushes.includes('/skill-runs/one')));
  const payload=calls.find(c=>c.name==='single')!.args[0];assert.deepEqual(payload.input_files,['chat-file']);assert.equal(payload.skill_version_id,'sv');
  const {getCapabilityHref}=require('@/components/search/useUnifiedSearch');
@@ -284,8 +287,27 @@ test('rerun handoff rejects frozen versions that are no longer runnable without 
  const resources=[{encounter_id:'e0',version_id:'retired-frozen-version'},{encounter_id:'e2',version_id:'v2'}];
  prepareRunAgain({run_id:'parent',material_encounters:resources} as any);
  await openRun({batchSelectionKey:'rerun-parent'});
- await screen.findByText('预选病历暂不可运行：病历还在整理，完成后可运行，请重新选择病历。');
+ await screen.findByText(/预选病历暂不可运行：病历还在整理，完成后可运行，请重新选择病历。/);
  assert.equal((screen.getByRole('button',{name:'开始运行'}) as HTMLButtonElement).disabled,true);
  assert.equal(calls.filter(c=>['single','batch'].includes(c.name)).length,0);
  await assert.rejects(hydrateRunPreselection(resources,'s'),/预选病历暂不可运行/);
+});
+
+test('expanding one record to multiple preserves supplementary files and blocks batch until explicitly cleared', async()=>{
+ const {SkillRunMaterialForm}=require('./SkillRunMaterialForm');
+ const {newSkillMaterialDraft,validateSkillMaterials}=require('./skill-run-launch');
+ const seed={...newSkillMaterialDraft(base),recordsByField:{record:[{encounter_id:'e0',version_id:'v0',record:rows[0],runReady:true}]},supplementary:[{file_id:'supp',name:'已选补充资料',role:'reference',association_confirmed:false}]};
+ let current=seed;
+ function Harness(){const [draft,setDraft]=React.useState(seed);current=draft;return <SkillRunMaterialForm config={base} draft={draft} onChange={setDraft}/>;}
+ render(<Harness/>);
+ fireEvent.click(screen.getByRole('button',{name:'查看和修改已选的病历'}));
+ await waitFor(()=>assert.ok(screen.getByLabelText('选择合成病历2')));
+ fireEvent.click(screen.getByLabelText('选择合成病历2'));
+ fireEvent.click(screen.getByRole('button',{name:'确定（2 份）'}));
+ await waitFor(()=>assert.equal(current.recordsByField.record.length,2));
+ assert.equal(current.supplementary[0].file_id,'supp');
+ assert.equal(validateSkillMaterials(base,current).ready,false);
+ assert.match(document.body.textContent||'',/批量不共享补充资料/);
+ fireEvent.click(screen.getByRole('button',{name:'清空补充资料'}));
+ await waitFor(()=>assert.equal(current.supplementary.length,0));
 });
