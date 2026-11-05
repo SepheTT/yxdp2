@@ -76,7 +76,7 @@ const skills: SkillItem[] = [{
   skill_id: "skill-report",
   skill_name: "报告生成",
   skill_code: "report_generator",
-  skill_category: "办公",
+  skill_category: "general",
   applicable_review_type: "prescription" as SkillItem["applicable_review_type"],
   status: "published",
   execution_profile: "general_flexible",
@@ -85,173 +85,91 @@ const skills: SkillItem[] = [{
 }];
 
 async function main() {
-  const { cleanup, fireEvent, render, waitFor } = await import("@testing-library/react");
-  const { ChatInputArea } = await import("./ChatInputArea");
-
-  const calls = {
-    model: [] as string[],
-    prompt: [] as string[],
-    references: 0,
-    documents: 0,
-    clear: 0,
-    keydown: [] as Array<{ key: string; shiftKey: boolean }>,
+  const { cleanup, fireEvent, render } = await import('@testing-library/react');
+  const { ChatInputArea } = await import('./ChatInputArea');
+  const { ComposerVerificationControl } = await import('./ComposerVerificationControl');
+  let selects: string[] = [], references = 0, documents = 0, keys = 0, submits = 0, removals: string[] = [];
+  const base = {
+    input: '保留这句原文', onInputChange: () => {}, onSubmit: (e:React.FormEvent) => {e.preventDefault();submits++;},
+    onKeyDown: () => {keys++;}, onStop: () => {}, status:'ready', skills,
+    onSkillSelect: (id:string) => { selects.push(id); }, attachedFiles:[], onFileSelect:()=>{},
+    onRemoveFile:()=>{}, fileInputRef:React.createRef<HTMLInputElement>(), referencedFiles:[],
+    onOpenReferencePicker:()=>{references++;}, onRemoveReference:(id:string)=>{removals.push(id);},
+    canSubmit:true,hasUploadingFiles:false,allowDocumentPicker:true,onOpenDocumentPicker:()=>{documents++;},
   };
+  const renderComposer=(overrides:Partial<React.ComponentProps<typeof ChatInputArea>>={})=>render(<ChatInputArea {...base} {...overrides}/>);
+  const view=renderComposer();
+  assert.ok(view.getByTestId('chat-composer').classList.contains('rounded-lg'));
+  assert.equal(view.queryByRole('button',{name:'更多输入选项'}),null);
+  assert.equal(view.queryByRole('button',{name:'工具'}),null);
+  fireEvent.click(view.getByRole('button',{name:'添加内容'}));
+  assert.ok(view.getByRole('button',{name:/上传本机文件/}));
+  assert.ok(view.getByRole('separator'));
+  fireEvent.click(view.getByRole('button',{name:/从资料库选/})); assert.equal(references,1);
+  fireEvent.click(view.getByRole('button',{name:'添加内容'}));
+  fireEvent.click(view.getByRole('button',{name:/只在几份资料里问答/})); assert.equal(documents,1);
+  fireEvent.click(view.getByRole('button',{name:'技能'}));
+  assert.ok(view.getByText('用途未填写'));assert.ok(view.getByText('通用任务'));
+  assert.equal(view.queryByText('general'),null);
+  assert.equal(view.queryByText(/编号|更新于|插入能力提示/),null);
+  fireEvent.click(view.getByRole('button',{name:/报告生成/}));
+  assert.deepEqual(selects,['skill-report']);
+  assert.equal((view.getByRole('textbox') as HTMLTextAreaElement).value,'保留这句原文');
+  fireEvent.keyDown(view.getByRole('textbox'),{key:'Enter'});assert.equal(keys,1);
+  cleanup();
 
-  function renderComposer(overrides: Record<string, unknown> = {}) {
-    const fileInputRef = React.createRef<HTMLInputElement>();
-    return render(
-      <ChatInputArea
-        input=""
-        onInputChange={() => {}}
-        onSubmit={(event) => event.preventDefault()}
-        onKeyDown={(event) => calls.keydown.push({ key: event.key, shiftKey: event.shiftKey })}
-        onStop={() => {}}
-        status="ready"
-        models={models}
-        currentModel="model-default"
-        onModelChange={async (modelId) => {
-          calls.model.push(modelId);
-        }}
-        skills={skills}
-        onSkillSelect={(prompt) => calls.prompt.push(prompt)}
-        attachedFiles={[]}
-        onFileSelect={() => {}}
-        onRemoveFile={() => {}}
-        fileInputRef={fileInputRef}
-        referencedFiles={[]}
-        onOpenReferencePicker={() => {
-          calls.references += 1;
-        }}
-        onRemoveReference={() => {}}
-        onClearContext={() => {
-          calls.clear += 1;
-        }}
-        messagesLength={2}
-        canSubmit
-        hasUploadingFiles={false}
-        allowDocumentPicker
-        onOpenDocumentPicker={() => {
-          calls.documents += 1;
-        }}
-        {...overrides}
-      />,
-    );
+  const categories=renderComposer({skills:[
+    ...skills,
+    {...skills[0],skill_id:'drug',skill_name:'用药技能',skill_category:'drug'},
+    {...skills[0],skill_id:'disease',skill_name:'专病技能',skill_category:'disease'},
+    {...skills[0],skill_id:'unknown',skill_name:'未知类别技能',skill_category:'new_internal_category'},
+    {...skills[0],skill_id:'empty',skill_name:'空类别技能',skill_category:''},
+  ]});
+  fireEvent.click(categories.getByRole('button',{name:'技能'}));
+  for(const label of ['通用任务','用药审查','专病管理'])assert.ok(categories.getByText(label));
+  for(const raw of ['general','drug','disease','new_internal_category','未分类'])assert.equal(categories.queryByText(raw),null);
+  for(const name of ['未知类别技能','空类别技能'])assert.equal(categories.getByRole('button',{name:new RegExp(name)}).querySelectorAll('span').length,2);
+  fireEvent.change(categories.getByRole('searchbox',{name:'搜索技能'}),{target:{value:'用药审查'}});
+  assert.ok(categories.getByText('用药技能'));assert.equal(categories.queryByText('报告生成'),null);
+  cleanup();
+
+  const tags=renderComposer({selectedSkill:{skillId:'s',name:'报告生成',source:'menu'},referencedFiles:[
+    {file_id:'ok',original_name:'可用资料',is_searchable:true,visibility_scope:'personal'},
+    {file_id:'parse',original_name:'待解析资料',is_searchable:false,visibility_scope:'personal'},
+    {file_id:'missing',original_name:'失效资料',is_searchable:true,visibility_scope:'personal',storage_status:'missing'},
+  ]});
+  assert.ok(tags.getByText('技能：报告生成'));
+  for(const status of ['可检索','解析中','已丢失'])assert.ok(tags.getByText(status));
+  assert.equal(tags.getByTestId('chat-composer').contains(tags.getByTestId('composer-context-files')),true);
+  assert.ok(tags.getByRole('button',{name:'移除引用 失效资料'}));
+  fireEvent.click(tags.getByRole('button',{name:'移除引用 失效资料'}));assert.deepEqual(removals,['missing']);
+  assert.equal(tags.queryByRole('button',{name:'抽取结构化事实'}),null);
+  cleanup();
+
+  for(const state of ['disabled','uploading','streaming'] as const){
+    const busy=renderComposer({disabled:state==='disabled',status:state==='streaming'?'streaming':'ready',hasUploadingFiles:state==='uploading'});
+    if(state==='disabled'){
+      assert.equal((busy.getByRole('textbox') as HTMLTextAreaElement).disabled,true);
+      assert.equal((busy.container.querySelector('input[type=file]') as HTMLInputElement).disabled,true);
+      fireEvent.keyDown(busy.getByRole('textbox'),{key:'Enter'});assert.equal(keys,1);
+      fireEvent.submit(busy.getByTestId('chat-composer'));assert.equal(submits,0);
+    }
+    if(state==='streaming')assert.ok(busy.getByRole('button',{name:'停止生成'}));
+    else assert.equal((busy.getByRole('button',{name:'发送消息'}) as HTMLButtonElement).disabled,true);
+    cleanup();
   }
-
-  const view = renderComposer();
-  assert.ok(view.getByTestId("chat-composer"));
-  assert.ok(view.getByRole("textbox", { name: "消息" }));
-  assert.ok(view.getByRole("button", { name: "添加内容" }));
-  assert.ok(view.getByRole("button", { name: "工具" }));
-  assert.ok(view.getByRole("button", { name: "更多输入选项" }));
-  assert.ok(view.getByRole("button", { name: "发送消息" }));
-  assert.equal(view.queryByText("引用资料库文件"), null);
-
-  fireEvent.click(view.getByRole("button", { name: "添加内容" }));
-  assert.ok(view.getByRole("button", { name: "上传附件" }));
-  fireEvent.click(view.getByRole("button", { name: "引用资料库文件" }));
-  assert.equal(calls.references, 1);
-
-  fireEvent.click(view.getByRole("button", { name: "添加内容" }));
-  fireEvent.click(view.getByRole("button", { name: "选择问答文档" }));
-  assert.equal(calls.documents, 1);
-
-  fireEvent.click(view.getByRole("button", { name: "工具" }));
-  fireEvent.click(view.getByRole("button", { name: "快速模型" }));
-  await waitFor(() => assert.deepEqual(calls.model, ["model-fast"]));
-  cleanup();
-
-  const knowledge = renderComposer({
-    allowTemporaryAttachments: false,
-    models: [],
-    skills: [],
-  });
-  fireEvent.click(knowledge.getByRole("button", { name: "添加内容" }));
-  assert.equal(knowledge.queryByRole("button", { name: "上传附件" }), null);
-  assert.ok(knowledge.getByRole("button", { name: "引用资料库文件" }));
-  cleanup();
-
-  const skillView = renderComposer();
-  fireEvent.click(skillView.getByRole("button", { name: "工具" }));
-  fireEvent.click(skillView.getByRole("button", { name: /^报告生成/ }));
-  assert.deepEqual(calls.prompt, ["使用【报告生成】能力，请输入指令："]);
-  await waitFor(() => assert.equal(skillView.queryByText("报告生成"), null));
-
-  const textbox = skillView.getByRole("textbox", { name: "消息" });
-  fireEvent.keyDown(textbox, { key: "Enter", shiftKey: false });
-  fireEvent.keyDown(textbox, { key: "Enter", shiftKey: true });
-  assert.deepEqual(calls.keydown, [
-    { key: "Enter", shiftKey: false },
-    { key: "Enter", shiftKey: true },
-  ]);
-  cleanup();
-
-  const uploading = renderComposer({ hasUploadingFiles: true });
-  assert.equal(
-    (uploading.getByRole("button", { name: "发送消息" }) as HTMLButtonElement).disabled,
-    true,
-  );
-  cleanup();
-
-  const busy = renderComposer({ status: "streaming" });
-  assert.ok(busy.getByRole("button", { name: "停止生成" }));
-  assert.equal((busy.getByRole("button", { name: "添加内容" }) as HTMLButtonElement).disabled, true);
-  cleanup();
-
-  const fastPdf = renderComposer({
-    attachedFiles: [{
-      file: new dom.window.File(["pdf"], "临床指南.pdf", { type: "application/pdf" }),
-      batchId: "fast-pdf",
-      uploading: false,
-      fileId: "file-fast",
-      parseReady: true,
-      sourceKind: "temporary_chat_pdf",
-      parseQuality: "text_layer_fast",
-    }],
-  });
-  assert.ok(fastPdf.getByText("临时附件 · 快速文本提取"));
-  assert.equal(
-    (fastPdf.getByRole("button", { name: "发送消息" }) as HTMLButtonElement).disabled,
-    false,
-  );
-  cleanup();
-
-  const scannedPdf = renderComposer({
-    attachedFiles: [{
-      file: new dom.window.File(["scan"], "扫描件.pdf", { type: "application/pdf" }),
-      batchId: "scan-pdf",
-      uploading: false,
-      fileId: "file-scan",
-      parseReady: true,
-      sourceKind: "temporary_chat_pdf",
-      readinessReason: "fast_text_unavailable",
-    }],
-  });
-  assert.ok(scannedPdf.getByText("快速读取不足，请上传资料库精确解析"));
-  cleanup();
-
-  const groundedSkill: SkillItem = {
-    ...skills[0],
-    skill_id: "skill-grounded",
-    skill_name: "结构化事实抽取",
-    capability_family: "grounded_structure_extract",
-    output_object_types: ["grounded_fact_set/v1"],
-  };
-  const grounded = renderComposer({
-    groundedExtractionSkill: groundedSkill,
-    referencedFiles: [{ file_id: "file-1", original_name: "临床资料.docx" }],
-  });
-  const groundedAction = grounded.getByTestId("grounded-extraction-quick-action");
-  assert.ok(grounded.getByRole("button", { name: "抽取结构化事实" }));
-  assert.doesNotMatch(groundedAction.textContent || "", /LangExtract|AnyDoc|\bLEX\b|\bADX\b/i);
-  fireEvent.click(grounded.getByRole("button", { name: "抽取结构化事实" }));
-  assert.match(calls.prompt.at(-1) || "", /标注可核验的原文位置/);
-  cleanup();
-
-  console.log("ChatInputArea tests passed");
+  const fast=renderComposer({attachedFiles:[{file:new File(['pdf'],'临时.pdf'),batchId:'pdf',fileId:'pdf',uploading:false,parseReady:true,sourceKind:'temporary_chat_pdf'}]});
+  assert.ok(fast.getByText('可读取'));assert.equal(fast.queryByText('可检索'),null);cleanup();
+  const scanned=renderComposer({attachedFiles:[{file:new File(['scan'],'扫描.pdf'),batchId:'scan',fileId:'scan',uploading:false,parseReady:true,readinessReason:'fast_text_unavailable'}]});
+  assert.ok(scanned.getByText('快速读取不足，请上传资料库精确解析'));cleanup();
+  const knowledge=renderComposer({allowTemporaryAttachments:false});
+  fireEvent.click(knowledge.getByRole('button',{name:'添加内容'}));assert.equal(knowledge.queryByText('上传本机文件'),null);cleanup();
+  let mode='source_qa';
+  const verification=render(<ComposerVerificationControl mode="source_qa" onChange={v=>{mode=v;}}/>);
+  assert.equal(verification.getByRole('button',{name:'标准'}).getAttribute('aria-pressed'),'true');
+  fireEvent.click(verification.getByRole('button',{name:'加强'}));assert.equal(mode,'enhanced');cleanup();
+  const task=render(<ComposerVerificationControl mode="source_qa" onChange={()=>{}} taskReason="task"/>);
+  assert.ok(task.getByText('本次按技能要求处理材料'));assert.equal(task.queryByRole('button'),null);cleanup();
+  console.log('ChatInputArea: 11 cases passed, 0 failed');
 }
-
-main().catch((error) => {
-  console.error(error);
-  process.exitCode = 1;
-});
+main().catch(error=>{console.error(error);process.exitCode=1;});

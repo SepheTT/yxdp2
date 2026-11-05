@@ -28,7 +28,7 @@ test('fixed workflow welcomes with its purpose and existing start-input labels, 
 });
 test('ordinary chat keeps general welcome and never fetches a pinned contract',()=>{
   render(<ChatWelcome session={{session_type:'chat',pinned_skill_id:null}}/>);
-  assert.ok(screen.getByText('开始一段新对话'));assert.ok(screen.getByText('帮我整理这份病例的用药风险'));
+  assert.ok(screen.getByText('今天要做什么？'));assert.ok(screen.getByText(/比较两份指南的建议/));assert.equal(document.querySelector('svg'),null);
   assert.deepEqual(requests,[]);
 });
 test('permission or missing contract gives honest guidance and no generic examples',async()=>{

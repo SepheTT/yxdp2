@@ -42,6 +42,15 @@ async function main(){
   await waitFor(()=>assert.deepEqual(paths,['/chat/new']));
   assert.equal(posts[0].body.session_type,'patient_record');assert.equal(posts[1].body.version_id,'v1');assert.equal(cancel,1);
   cleanup();posts.length=0;paths.length=0;
+  let selected:any;
+  render(<AppRouterContext.Provider value={router}><PatientRecordPicker open mode="select_material" sessionId="existing"
+    onSelect={value=>{selected=value;}} onBound={()=>{throw new Error('selection must not bind');}} onClose={()=>cancel++}/></AppRouterContext.Provider>);
+  await waitFor(()=>assert.ok(screen.getByRole('button',{name:/济南市儿童医院 · 病案号 1212419/})));
+  fireEvent.click(screen.getByRole('button',{name:/济南市儿童医院 · 病案号 1212419/}));
+  await waitFor(()=>assert.ok(screen.getByText('选择此版')));fireEvent.click(screen.getByText('选择此版'));
+  await waitFor(()=>assert.equal(selected?.versionId,'v1'));
+  assert.equal(selected.encounterId,'e');assert.equal(posts.length,0);assert.deepEqual(paths,[]);
+  cleanup();
   render(<AppRouterContext.Provider value={router}><PatientRecordChat sessionId="s"/></AppRouterContext.Provider>);
   await waitFor(()=>assert.ok(screen.getByText(/济南市儿童医院 · 病案号 1212419 · 第 2 次住院 · 2026年01月29日 入院 · 当前固定第 1 版/)));
   assert.ok(screen.getByText(/已有第 2 版/));assert.ok(screen.getByText('查看概况'));assert.ok(screen.getByText('查看分类'));assert.ok(screen.getByRole('button',{name:'搜索'}));assert.ok(screen.getByRole('button',{name:'读原文'}));

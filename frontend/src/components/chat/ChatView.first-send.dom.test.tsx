@@ -72,7 +72,7 @@ async function main(){
   await waitFor(()=>assert.ok(screen.getByRole('textbox')));
   await act(async()=>{await new Promise(r=>setTimeout(r,400));});
   fireEvent.change(view.container.querySelector('input[type=file]')!,{target:{files:[new File(['合成材料'],'synthetic.txt',{type:'text/plain'})]}});
-  await waitFor(()=>assert.ok(screen.getByText('已可用')));
+  await waitFor(()=>assert.ok(screen.getByText('可读取')));
   const input=screen.getByRole('textbox') as HTMLTextAreaElement;
   fireEvent.change(input,{target:{value:'整理合成材料'}});
   const before=requests.length;
@@ -89,7 +89,7 @@ async function main(){
  const mount=()=>render(<ChatView sessionId={'failure-'+responseMode} session={{session_id:'synthetic',session_type:'pinned_skill',runtime_kind:'legacy'} as never} initialMessages={[]} initialRunProgressByToolCall={{}} models={[]} skills={[]} onSessionUpdate={()=>{}}/>);
  const upload=async(view:ReturnType<typeof mount>)=>{
   fireEvent.change(view.container.querySelector('input[type=file]')!,{target:{files:[new File(['合成材料'],'synthetic.txt',{type:'text/plain'})]}});
-  await waitFor(()=>assert.ok(screen.getByText('已可用')));
+  await waitFor(()=>assert.ok(screen.getByText('可读取')));
  };
  for(const mode of ['hold','reject','abort'] as const){
   responseMode=mode;const view=mount();await upload(view);
@@ -183,9 +183,9 @@ async function main(){
  for(const mode of ['source_qa','enhanced']){
   currentSessionId='new-source-qa-'+mode;sessionStorage.clear();
   render(<React.StrictMode><NewTaskEntry/></React.StrictMode>);
-  await waitFor(()=>assert.ok(screen.getByRole('combobox',{name:'回答模式'})));
+  await waitFor(()=>assert.ok(screen.getByRole('button',{name:'标准'})));
   assert.equal(screen.queryByRole('checkbox',{name:'药品说明书库'}),null);
-  fireEvent.change(screen.getByRole('combobox',{name:'回答模式'}),{target:{value:mode}});
+  fireEvent.click(screen.getByRole('button',{name:mode==='source_qa'?'标准':'加强'}));
   fireEvent.change(screen.getByRole('textbox'),{target:{value:'甲药片的合成问题'}});
   const before=requests.length;
   fireEvent.click(screen.getByRole('button',{name:'发送消息'}));
@@ -204,9 +204,9 @@ async function main(){
  }
  currentSessionId='new-scoped-source-qa';sessionStorage.clear();
  render(<NewTaskEntry/>);
- await waitFor(()=>assert.ok(screen.getByRole('combobox',{name:'回答模式'})));
+ await waitFor(()=>assert.ok(screen.getByRole('button',{name:'标准'})));
  fireEvent.click(screen.getByRole('button',{name:'添加内容'}));
- fireEvent.click(screen.getByText('引用资料库文件'));
+ fireEvent.click(screen.getByText('从资料库选'));
  fireEvent.click(screen.getByRole('button',{name:'选择合成资料'}));
  assert.equal(screen.queryByRole('checkbox',{name:'药品说明书库'}),null);
  fireEvent.change(screen.getByRole('textbox'),{target:{value:'甲药片的合成资料问题'}});
@@ -225,7 +225,7 @@ async function main(){
   const view=render(<React.StrictMode><NewTaskEntry/></React.StrictMode>);
   await upload(view);
   if(selected){
-   fireEvent.click(screen.getByRole('button',{name:'工具'}));
+   fireEvent.click(screen.getByRole('button',{name:'技能'}));
    await waitFor(()=>assert.ok(screen.getByText('合成能力')));
    fireEvent.click(screen.getByText('合成能力'));
   }

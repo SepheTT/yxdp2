@@ -509,6 +509,7 @@ def get_skills(
     analysis_only: bool = Query(default=False),
     include_run_summary: bool = Query(default=False),
     active_published: bool = Query(default=False),
+    exclude_batch_wrappers: bool = False,
     encounter_input: bool = Query(default=False),
     lifecycle_state: Optional[str] = Query(default=None),
     conn=Depends(get_db),
@@ -535,6 +536,15 @@ def get_skills(
             sort_by=sort_by,
             sort_order=sort_order,
         )
+        if exclude_batch_wrappers and items:
+            from app.services.platform_batch_wrapper import platform_batch_wrapper_child
+            versions = fetch_all(conn, '''SELECT DISTINCT ON (skill_id) * FROM skill_versions
+                WHERE skill_id=ANY(%s) AND is_published=1
+                ORDER BY skill_id,created_at DESC,skill_version_id DESC''',
+                ([item['skill_id'] for item in items],))
+            wrapper_ids = {version['skill_id'] for version in versions
+                           if platform_batch_wrapper_child(conn, version)}
+            items = [item for item in items if item['skill_id'] not in wrapper_ids]
         if encounter_input:
             if current_user.role not in {'member', 'admin'} or current_user.access_profile == 'chat_first':
                 return ok([])

@@ -20,13 +20,13 @@ import {
   FolderPlus,
   Loader2,
   MessageSquare,
-  MoreHorizontal,
   PanelRightOpen,
   RotateCcw,
   SlidersHorizontal,
   UserRound,
 } from "lucide-react";
-import { SourceQaModeControl } from "@/components/chat/SourceQaModeControl";
+import { ComposerVerificationControl } from "./ComposerVerificationControl";
+import { composerCanSend, menuComposerSkill, useComposerSkillDescriptions, type ComposerSkill } from "./composer-state";
 import { SourceQaSources, isSourceQaInvocation } from "@/components/chat/SourceQaSources";
 import { MarkdownRenderer } from "@/components/chat/MarkdownRenderer";
 import { CodeArtifact } from "@/components/chat/CodeArtifact";
@@ -57,7 +57,7 @@ import { MessageBlockRenderer } from "@/components/chat/MessageBlockRenderer";
 import { RunProgressList } from "@/components/chat/RunProgress";
 import { useArtifactPanel } from "@/components/chat/useArtifactPanel";
 import { PatientRecordChat } from "./PatientRecordChat";
-import { PatientRecordPicker } from "./PatientRecordPicker";
+import { PatientRecordPicker, PatientRecordDraftTag, type PendingRecordSelection } from "./PatientRecordPicker";
 import { ChatInputArea } from "@/components/chat/ChatInputArea";
 import { Button } from "@/components/ui/button";
 import type { AttachedFile } from "@/components/chat/ChatInputArea";
@@ -73,7 +73,7 @@ import {
 import type { LibraryFile } from "@/lib/api";
 import { toast } from "sonner";
 import { SessionFilesPanel } from "@/components/chat/SessionFilesPanel";
-import { SkillContextBadge } from "@/components/chat/SkillContextBadge";
+import { ChatSessionMenu } from "./ChatSessionMenu";
 import {
   Dialog,
   DialogContent,
@@ -82,6 +82,8 @@ import {
 } from "@/components/ui/dialog";
 import {
   getChatSession,
+  createCurrentDocumentChatSession,
+  createDocumentSetChatSession,
   requestChatModelReference,
   toInitialMessages,
   CHAT_API_BASE,
@@ -101,12 +103,6 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import {
   Collapsible,
@@ -187,6 +183,7 @@ import {
   documentAnswerEnvelopeFromDataPart,
   type DocumentAnswerEnvelope,
   type DocumentInteractionMode,
+  effectiveDocumentContext,
 } from "@/lib/document-grounded-chat";
 import { AnswerSourcesWithPreview } from "@/components/knowledge-sources/AnswerSourcesWithPreview";
 import { KnowledgeSourcePreviewDialog } from "@/components/knowledge-sources/KnowledgeSourcePreviewDialog";
@@ -666,7 +663,28 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
 }, ref) {
   const router = useRouter();
   const { user: recordUser } = useAuth();
+  const menuCatalog = useComposerSkillDescriptions(skills, recordUser?.user_id);
   const [patientPicker, setPatientPicker] = useState(false);
+  const [pendingRecord, setPendingRecord] = useState<PendingRecordSelection | null>(null);
+  const policyAllowsSend = composerCanSend(session, readOnly);
+  const policyAllowsSendRef = useRef(policyAllowsSend);
+  policyAllowsSendRef.current = policyAllowsSend;
+  const [openingLatest, setOpeningLatest] = useState(false);
+  const fixedContext = effectiveDocumentContext(session.document_context_json, session.controlled_publication_contract_json);
+  const scopeEntries = Array.isArray(fixedContext?.documents) ? fixedContext.documents as Record<string, unknown>[] : fixedContext ? [fixedContext] : [];
+  const scopeLabel = scopeEntries.map(entry => `${String(entry.document_title || entry.source_title || '当前资料')}${entry.version_number ? ` · v${entry.version_number}` : ''}`).join('；');
+  const openLatest = async () => {
+    const target = session.composer_policy?.latest_target;
+    if (!target || openingLatest) return;
+    setOpeningLatest(true);
+    try {
+      const next = target.kind === 'distilled_document'
+        ? await createCurrentDocumentChatSession(target.document_id)
+        : await createDocumentSetChatSession(target.document_ids, {controlledExcerptExperiment: Boolean(fixedContext?.controlled_excerpt_publication) && target.document_ids.length >= 2 && target.document_ids.length <= 3});
+      router.push(`/chat/${next.session_id}`);
+    } catch { toast.error('无法打开最新版本，请稍后重试'); }
+    finally { setOpeningLatest(false); }
+  };
   const documentMode = documentInteractionMode !== "none";
   const isKnowledgeQuery = session.session_type === "knowledge_query";
   const kbFastAnswerEnabled = isKbFastAnswerEnabled();
@@ -932,17 +950,6 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
     || models.find((m) => m.default)?.id
     || models[0]?.id
     || "";
-  const groundedExtractionSkill = useMemo(
-    () => skills.find((skill) => (
-      skill.status === "published"
-      && (
-        skill.capability_family === "grounded_structure_extract"
-        || skill.output_object_types?.includes("grounded_fact_set/v1")
-        || skill.tags?.some((tag) => ["grounded-structure-extract", "结构化事实抽取"].includes(String(tag)))
-      )
-    )) || null,
-    [skills],
-  );
 
   const pendingFirstTurnTransport = pendingInitialSubmission
     ? resolvePendingFirstTurnTransport({
@@ -954,7 +961,7 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
       selectedCollectionIds: pendingInitialSubmission.selectedCollectionIds ?? [],
     })
     : null;
-  const [menuSkill, setMenuSkill] = useState<{ id: string; prefix: string } | null>(null);
+  const [menuSkill, setMenuSkill] = useState<ComposerSkill | null>(null);
   const configuredRequestTransport: ChatRequestTransport = session.session_type === "knowledge_query"
     ? "fast_answer"
     : session.session_type === "chat"
@@ -1117,14 +1124,20 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
       }
       finishActiveRequest(options.finishReason === "error" ? "error" : "success");
     },
-    onResponse: (response) => {
+    onResponse: async (response) => {
+      if (!response.ok) {
+        try {
+          const payload = await response.clone().json();
+          if (payload.detail?.composer_policy) onSessionUpdate({ ...session, composer_policy: payload.detail.composer_policy });
+        } catch { /* Non-JSON transport failures keep the existing error path. */ }
+      }
       if (response.ok) {
         composerRetryMessageRef.current = null;
         const submission = composerSubmissionRef.current;
         if (submission) {
           submission.accepted = true;
           if (composerInputRef.current === submission.draft) setInput("");
-          setMenuSkill((selected) => selected?.id === submission.requestedSkillId ? null : selected);
+          setMenuSkill((selected) => selected?.skillId === submission.requestedSkillId ? null : selected);
         }
         const sent = submittedFileIdsRef.current;
         setAttachedFiles((files) => files.filter((file) => !file.fileId || !sent.has(file.fileId)));
@@ -1153,7 +1166,7 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
 
   const startInitialSubmission = useCallback(() => {
     const pending = initialSubmissionRef.current;
-    if (!pending || initialSubmissionStartedRef.current === pending.submissionId) {
+    if (!policyAllowsSendRef.current || submitBlockedReason || !pending || initialSubmissionStartedRef.current === pending.submissionId) {
       return;
     }
 
@@ -1174,7 +1187,7 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
           : undefined,
       },
     );
-  }, [append, beginActiveRequest, configuredRequestTransport]);
+  }, [append, beginActiveRequest, configuredRequestTransport, policyAllowsSend, submitBlockedReason]);
 
   useEffect(() => {
     startInitialSubmission();
@@ -1220,6 +1233,7 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
     candidate: AgentActivitySelectionCandidate,
     visibleUserMessage: string,
   ) => {
+    if (!policyAllowsSendRef.current) return;
     return dispatchCapabilitySelection(candidate, visibleUserMessage, {
       status: statusRef.current,
       lock: capabilitySelectionSubmittingRef,
@@ -1242,6 +1256,7 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
   }, [append, beginActiveRequest, configuredRequestTransport, kbAnswerMode, router, setInput]);
 
   const declineCapability = useCallback((selectionSourceTurnId: string) => {
+    if (!policyAllowsSendRef.current) return;
     return dispatchCapabilityNativeSelection(selectionSourceTurnId, {
       status: statusRef.current,
       lock: capabilitySelectionSubmittingRef,
@@ -1258,7 +1273,7 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
   const requestModelGeneral = useCallback((question: string) => {
     const normalized = question.trim();
     if (
-      !normalized
+      !policyAllowsSendRef.current || !normalized
       || statusRef.current !== "ready"
       || modelGeneralSubmittingRef.current
     ) return;
@@ -1278,7 +1293,7 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
   }, [append, beginActiveRequest, configuredRequestTransport, kbAnswerMode]);
 
   const requestQfoModelReference = useCallback(async (sourceMessageId: string) => {
-    if (statusRef.current !== "ready" || modelGeneralSubmittingRef.current) return;
+    if (!policyAllowsSendRef.current || statusRef.current !== "ready" || modelGeneralSubmittingRef.current) return;
     modelGeneralSubmittingRef.current = true;
     setModelGeneralSubmitting(true);
     try {
@@ -1476,7 +1491,7 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
     () => new Set(referencedFiles.map((f) => f.file_id)),
     [referencedFiles]
   );
-  const canSubmit = !lifecycleBusy && !modelGeneralSubmitting && !submitBlockedReason && !!(input.trim() || attachedFiles.some((f) => f.fileId) || referencedFiles.length > 0);
+  const canSubmit = policyAllowsSend && !pendingRecord && !lifecycleBusy && !modelGeneralSubmitting && !submitBlockedReason && !!(input.trim() || attachedFiles.some((f) => f.fileId) || referencedFiles.length > 0);
   const hasUploadingFiles = attachedFiles.some((f) => f.uploading);
   // Block send while any file is still being parsed by KB worker
   const hasParsingFiles = attachedFiles.some((f) => f.fileId && !f.parseReady && !f.error);
@@ -1733,6 +1748,7 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
   const wrappedHandleSubmit = useCallback(
     (e: React.FormEvent, retryMessageId?: string) => {
       e.preventDefault();
+      if (!policyAllowsSendRef.current || lifecycleBusy || pendingRecord) return;
       if (composerSubmissionRef.current || statusRef.current === "submitted" || statusRef.current === "streaming") {
         return;
       }
@@ -1797,7 +1813,7 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
       // Drop any leftover Stop intent — a new submit should NEVER inherit
       // a pending cancel from a prior run that we couldn't reach in time.
       updatePendingCancel({ kind: "none" });
-      const selectedMenuSkillId = menuSkill && input.startsWith(menuSkill.prefix) ? menuSkill.id : undefined;
+      const selectedMenuSkillId = menuSkill?.skillId;
       const ordinalCandidate = selectedMenuSkillId ? null : capabilitySelectionCandidateForOrdinal(input, currentSelection);
       if (ordinalCandidate) {
         e.preventDefault();
@@ -1815,11 +1831,7 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
         id: retryMessageId || (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
           ? crypto.randomUUID()
           : `composer-${Date.now()}-${Math.random().toString(16).slice(2)}`),
-        // The prefilled "use capability X" prompt is a picker hint; the capability itself
-        // travels as requested_skill_id, so the capability receives only the instruction.
-        content: selectedMenuSkillId && menuSkill
-          ? input.slice(menuSkill.prefix.length).trim() || input
-          : input,
+        content: input,
         draft: input,
         requestedSkillId: selectedMenuSkillId,
         accepted: false,
@@ -1855,6 +1867,7 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
       hasUploadingFiles,
       input,
       menuSkill,
+      lifecycleBusy, pendingRecord,
       kbAnswerMode,
       referencedFiles,
       selectCapability,
@@ -2124,15 +2137,15 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
   }, [sessionId, session.runtime_kind, setMessages, closeArtifact]);
 
   const handleSkillSelect = useCallback(
-    (prompt: string, skillId: string) => {
-      if (session.session_type === "pinned_skill") return;
-      setMenuSkill({ id: skillId, prefix: prompt });
-      setInput(prompt);
+    (skillId: string) => {
+      if (!policyAllowsSendRef.current || session.session_type === "pinned_skill") return;
+      setMenuSkill(menuComposerSkill(skillId, skills));
     },
-    [setInput, session.session_type]
+    [skills, session.session_type]
   );
 
   const handleRetry = useCallback(() => {
+    if (!policyAllowsSendRef.current) return;
     setStreamError(null);
     if (initialSubmissionRef.current && !initialSubmissionStartedRef.current) {
       startInitialSubmission();
@@ -2165,7 +2178,7 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
   }, [beginActiveRequest, configuredRequestTransport, input, kbAnswerMode, messages, session.runtime_kind, reload, startInitialSubmission, wrappedHandleSubmit]);
 
   useEffect(() => {
-    if (!queuedFastRegeneration || kbAnswerMode !== "fast_answer" || status !== "ready") {
+    if (!policyAllowsSendRef.current || !queuedFastRegeneration || kbAnswerMode !== "fast_answer" || status !== "ready") {
       return;
     }
     const question = queuedFastRegeneration;
@@ -2372,8 +2385,7 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
 
   return (
     <TooltipProvider delayDuration={300}>
-      {patientPicker ? <PatientRecordPicker open onClose={() => setPatientPicker(false)}
-        sessionId={messages.length === 0 ? sessionId : undefined} onBound={() => onSessionUpdate({ ...session, session_type: "patient_record" })} /> : null}
+      {patientPicker && policyAllowsSend ? <PatientRecordPicker open mode="select_material" onClose={() => setPatientPicker(false)} onSelect={record => { setPendingRecord(record); if (!input.trim()) setInput('请推荐能处理所选病历的技能'); }} /> : null}
       <div className="flex h-full bg-background">
         <div
           className={`flex h-full min-w-0 flex-col transition-all duration-200 ${
@@ -2387,14 +2399,6 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
               </h1>
 
               <div className="flex shrink-0 items-center gap-1.5">
-                {canManageDefaultSkill && !documentMode ? (
-                  <SkillContextBadge
-                    sessionId={sessionId}
-                    session={session}
-                    skills={skills}
-                    onSessionUpdate={onSessionUpdate}
-                  />
-                ) : null}
                 {!documentMode && !isKnowledgeQuery && chatArtifactsEnabled ? (
                   <Button
                     type="button"
@@ -2407,29 +2411,10 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
                     会话文件
                   </Button>
                 ) : null}
-                {!documentMode && !isKnowledgeQuery && onRunHistoryOpen ? (
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        className="size-8 rounded-full text-muted-foreground"
-                        aria-label="更多会话选项"
-                      >
-                        <MoreHorizontal className="size-4" aria-hidden="true" />
-                      </Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end">
-                      {onRunHistoryOpen ? (
-                        <DropdownMenuItem onSelect={onRunHistoryOpen}>
-                          <FileText className="mr-2 size-4" aria-hidden="true" />
-                          执行记录
-                        </DropdownMenuItem>
-                      ) : null}
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                ) : null}
+                <ChatSessionMenu session={session} models={isKnowledgeQuery ? [] : models} currentModel={currentModel} modelLocked={modelLocked}
+                  onModelChange={handleModelChange} skills={skills} canManageDefaultSkill={canManageDefaultSkill && !documentMode}
+                  onSessionUpdate={onSessionUpdate} onRunHistoryOpen={onRunHistoryOpen} onClearContext={handleClearContext}
+                  disabled={lifecycleBusy || status === 'submitted' || status === 'streaming'} hasMessages={messages.length > 0} />
               </div>
             </div>
             {!documentMode && isKnowledgeQuery ? (
@@ -2635,6 +2620,7 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
                     variant="outline"
                     size="sm"
                     className="border-danger-border bg-surface text-danger-fg hover:bg-surface-raised"
+                    disabled={!policyAllowsSend}
                     onClick={handleRetry}
                   >
                     重试
@@ -2658,11 +2644,7 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
             </div>
           </div>
 
-          {!documentMode && session.source_qa_enabled && session.session_type === "chat" && !readOnly ? (
-            <SourceQaModeControl mode={sourceQaMode} onChange={setSourceQaMode} disabled={status === "submitted" || status === "streaming"}
-              taskReason={menuSkill || session.default_skill_id || controlledEvidence || attachedFiles.some(f => f.fileId && !f.error) ? "已选择专用能力或附加文件，需要任务处理" : undefined} />
-          ) : null}
-          {controlledEvidence && !readOnly ? (
+          {controlledEvidence && policyAllowsSend ? (
             <div className="border-t border-faint bg-surface px-4 py-2">
               <div className="mx-auto flex max-w-3xl items-center gap-2 text-xs" data-testid="controlled-output-mode-selector">
                 <span className="text-muted-foreground">本轮交付</span>
@@ -2690,18 +2672,16 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
             </div>
           ) : null}
 
-          {readOnly ? (
-            <div className="border-t border-faint bg-surface-raised px-4 py-3 text-center text-sm text-muted-foreground">
-              {readOnlyNotice || "当前为只读模式"}
+          {!policyAllowsSend ? (
+            <div className="border-t border-faint bg-surface-raised px-4 py-3 text-center text-sm text-muted-foreground" data-testid="composer-blocked">
+              <p>{readOnly ? readOnlyNotice || '当前为只读模式' : session.composer_policy?.reason || '会话正在清理或状态异常，暂时不能发送。'}</p>
+              {!readOnly && documentMode && <Button type="button" variant="outline" size="sm" className="mt-2" disabled={!session.composer_policy?.latest_target || openingLatest} onClick={() => void openLatest()}>{openingLatest ? '正在创建…' : '用最新版本新开对话'}</Button>}
             </div>
           ) : (
             <ChatInputArea
-              onOpenPatientRecordPicker={!documentMode && recordUser?.access_profile !== "chat_first" && session.session_type === "chat" && !attachedFiles.length && !referencedFiles.length && !session.default_skill_id ? () => setPatientPicker(true) : undefined}
+              onOpenPatientRecordPicker={!documentMode && recordUser?.access_profile !== "chat_first" && session.session_type === "chat" ? () => setPatientPicker(true) : undefined}
               input={input}
-              onInputChange={(event) => {
-                if (menuSkill && !event.target.value.startsWith(menuSkill.prefix)) setMenuSkill(null);
-                handleInputChange(event);
-              }}
+              onInputChange={handleInputChange}
               onSubmit={wrappedHandleSubmit}
               onKeyDown={handleKeyDown}
               onStop={async (event) => {
@@ -2726,15 +2706,16 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
                 });
               }}
               status={status}
-              models={isKnowledgeQuery ? [] : models}
-              modelSelectionLocked={modelLocked}
-              currentModel={currentModel}
-              onModelChange={handleModelChange}
-              skills={isKnowledgeQuery || session.session_type === "pinned_skill" ? [] : skills}
+              disabled={lifecycleBusy}
+              selectedSkill={menuSkill}
+              onClearSkill={() => setMenuSkill(null)}
+              verificationControl={!documentMode && session.source_qa_enabled && session.session_type === 'chat' ? <ComposerVerificationControl mode={sourceQaMode} onChange={setSourceQaMode} disabled={lifecycleBusy || status === 'submitted' || status === 'streaming'} taskReason={menuSkill || pendingRecord || session.default_skill_id || controlledEvidence || attachedFiles.length ? 'task' : undefined} /> : null}
+              scopeTags={documentMode ? <span className="rounded-sm border border-faint bg-surface-raised px-2 py-1 text-xs text-muted-foreground">范围：{scopeLabel || '当前资料'}（固定版本）</span> : pendingRecord ? <PatientRecordDraftTag record={pendingRecord} onRemove={() => setPendingRecord(null)} disabled={lifecycleBusy || status === 'submitted' || status === 'streaming'} skillId={menuSkill?.skillId} /> : null}
+              skills={isKnowledgeQuery || session.session_type === "pinned_skill" ? [] : menuCatalog.skills}
+              onSkillsOpen={menuCatalog.loadDescriptions}
               skillsLoading={!isKnowledgeQuery && session.session_type !== "pinned_skill" && skillsLoading}
               skillsError={isKnowledgeQuery || session.session_type === "pinned_skill" ? null : skillsError}
               onRetrySkills={isKnowledgeQuery || session.session_type === "pinned_skill" ? undefined : onRetrySkills}
-              currentUserId={recordUser?.user_id}
               onSkillSelect={handleSkillSelect}
               attachedFiles={attachedFiles}
               onFileSelect={handleFileSelect}
@@ -2743,18 +2724,14 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
               referencedFiles={referencedFiles}
               onOpenReferencePicker={() => setRefPickerOpen(true)}
               onRemoveReference={handleRemoveReference}
-              onClearContext={handleClearContext}
-              messagesLength={messages.length}
               canSubmit={canSubmit}
               hasUploadingFiles={hasUploadingFiles || hasParsingFiles}
               documentMode={documentMode}
-              documentModeLabel={documentInteractionMode === "multi_document_qa" ? "仅查询本会话选择的文档与其已审核知识" : documentInteractionMode === "single_document_source" ? "仅查询当前文档的固定原文版本" : "仅查询当前文档与其已审核知识"}
               documentInputPlaceholder={documentInteractionMode === "multi_document_qa" ? "询问所选文档中的内容..." : "询问这份文档中的内容..."}
               allowDocumentPicker={allowDocumentPicker}
               onOpenDocumentPicker={onOpenDocumentPicker}
               allowTemporaryAttachments={!isKnowledgeQuery}
               inputPlaceholder={isKnowledgeQuery ? "输入要快速查证的问题…" : "输入消息"}
-              groundedExtractionSkill={isKnowledgeQuery || session.session_type === "pinned_skill" ? null : groundedExtractionSkill}
             />
           )}
         </div>

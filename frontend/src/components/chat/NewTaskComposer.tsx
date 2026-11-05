@@ -13,12 +13,14 @@ import {
   type KeyboardEvent,
 } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ClipboardList, Loader2 } from "lucide-react";
+import { BookOpen, Files, Paperclip, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 
-import { PatientRecordPicker } from "./PatientRecordPicker";
+import { PatientRecordPicker, PatientRecordDraftTag, type PendingRecordSelection } from "./PatientRecordPicker";
 import { useAuth } from "@/lib/auth-context";
-import { SourceQaModeControl } from "@/components/chat/SourceQaModeControl";
+import { ComposerVerificationControl } from "./ComposerVerificationControl";
+import { menuComposerSkill, useComposerSkillDescriptions } from "./composer-state";
+import { DocumentSetPickerDialog } from "@/components/document-distillation/DocumentSetPickerDialog";
 import { ChatInputArea, type AttachedFile } from "@/components/chat/ChatInputArea";
 import { ReferencedFilePicker } from "@/components/chat/ReferencedFilePicker";
 import type { ReferencedFile } from "@/components/chat/ReferencedFileChips";
@@ -36,6 +38,9 @@ import { Button } from "@/components/ui/button";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import {
   createChatSession,
+  createDocumentSetChatSession,
+  listDistilledDocuments,
+  type DistilledDocument,
   chatRuntimeErrorMessage,
   getChatFileParseStatus,
   listChatModels,
@@ -68,6 +73,16 @@ export function NewTaskComposer() {
   const router = useRouter();
   const { user } = useAuth();
   const [patientPicker, setPatientPicker] = useState(false);
+  const [pendingRecord, setPendingRecord] = useState<PendingRecordSelection | null>(null);
+  const [documentPickerOpen, setDocumentPickerOpen] = useState(false);
+  const [documents, setDocuments] = useState<DistilledDocument[]>([]);
+  const [documentsError, setDocumentsError] = useState<string | null>(null);
+  const openDocumentPicker = async () => {
+    if (phase !== 'idle') return;
+    setDocumentsError(null);
+    try { const result = await listDistilledDocuments(true); setDocuments(result.documents); setDocumentPickerOpen(true); }
+    catch { setDocumentsError('无法读取资料列表，请重试'); }
+  };
   // 「在对话中使用」 on the publish success page hands over one exact published
   // version. The capability is pre-selected but not auto-run: the user still
   // writes and sends the first turn, which carries the pin to the host.
@@ -102,7 +117,7 @@ export function NewTaskComposer() {
     let cancelled = false;
     setSkillsLoading(true);
     setSkillsError(null);
-    listSkills({ active_published: true })
+    listSkills({ active_published: true, exclude_batch_wrappers: true })
       .then((items) => {
         if (!cancelled) setSkills(filterActivePublishedSkills(items));
       })
@@ -114,6 +129,7 @@ export function NewTaskComposer() {
       });
     return () => { cancelled = true; };
   }, [skillsReload]);
+  const menuCatalog = useComposerSkillDescriptions(skills, user?.user_id);
   const [selectedModelId, setSelectedModelId] = useState("");
   const [requestedSkillId, setRequestedSkillId] = useState<string | undefined>(handoffSkillId);
   // The pin only survives while the pre-selected capability is still the chosen
@@ -159,6 +175,7 @@ export function NewTaskComposer() {
     && !runtimeUnavailable
     && !hasUploadingFiles
     && !hasParsingFiles
+    && !pendingRecord
     && Boolean(input.trim() || readyFiles.length > 0 || referencedFiles.length > 0);
 
   useEffect(() => {
@@ -362,24 +379,18 @@ export function NewTaskComposer() {
   return (
     <TooltipProvider delayDuration={300}>
       <div className="flex h-full min-h-0 flex-col bg-background">
-        <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto px-5 py-10">
-          <div className="w-full max-w-2xl text-center">
-            <div className="mx-auto flex size-14 items-center justify-center rounded-2xl border border-faint bg-surface-subtle text-primary shadow-sm">
-              <ClipboardList className="size-7" aria-hidden="true" />
-            </div>
-            <h1 className="mt-5 text-2xl font-semibold tracking-tight text-foreground">
-              开始一个新任务
-            </h1>
-            <p className="mx-auto mt-2 max-w-xl text-sm leading-7 text-muted-foreground">
-              输入你要完成的事情，或先添加文件和参考资料。发送后任务才会出现在左侧列表。
-            </p>
+        <div className="flex min-h-0 flex-1 flex-col overflow-auto px-1 py-8">
+          <div className="my-auto w-full shrink-0">
+          <div className="mx-auto w-full max-w-[760px] text-center">
+            <h1 className="text-2xl font-semibold tracking-tight text-foreground">今天要做什么？</h1>
+            <p className="mx-auto mb-5 mt-2 px-4 text-sm leading-7 text-muted-foreground">例如：比较两份指南的建议；检查一份病历；整理上传文件的要点</p>
             {runtimeUnavailable ? (
-              <div className="mx-auto mt-4 max-w-md rounded-xl border border-warning-border bg-warning-bg px-4 py-3 text-sm text-warning-fg">
-                {runtimeUnavailable}。当前不会创建旧运行模式的会话。
+              <div className="mx-auto mt-4 max-w-md rounded-md border border-warning-border bg-warning-bg px-4 py-3 text-sm text-warning-fg">
+                {runtimeUnavailable}。请稍后重试。
               </div>
             ) : null}
             {phase !== "idle" ? (
-              <div className="mx-auto mt-5 flex max-w-md items-center justify-center gap-2 rounded-xl border border-faint bg-surface px-4 py-3 text-sm text-muted-foreground">
+              <div className="mx-auto mt-5 flex max-w-md items-center justify-center gap-2 rounded-md border border-faint bg-surface px-4 py-3 text-sm text-muted-foreground">
                 {phase === "creating" || phase === "navigating" ? (
                   <Loader2 className="size-4 animate-spin text-primary" aria-hidden="true" />
                 ) : null}
@@ -389,7 +400,7 @@ export function NewTaskComposer() {
               </div>
             ) : null}
             {handoffError && handoff ? (
-              <div className="mx-auto mt-3 flex max-w-md flex-wrap items-center justify-between gap-3 rounded-xl border border-danger-border bg-danger-bg px-4 py-3 text-left text-sm text-danger-fg">
+              <div className="mx-auto mt-3 flex max-w-md flex-wrap items-center justify-between gap-3 rounded-md border border-danger-border bg-danger-bg px-4 py-3 text-left text-sm text-danger-fg">
                 <span>{handoffError}</span>
                 <Button variant="outline" size="sm" onClick={() => enterCreatedTask(handoff)}>
                   进入已创建任务
@@ -407,13 +418,11 @@ export function NewTaskComposer() {
               </Button>
             ) : null}
           </div>
-        </div>
-
-        {sourceQaEnabled && <SourceQaModeControl mode={sourceQaMode} onChange={setSourceQaMode} disabled={phase !== "idle"}
-          taskReason={requestedSkillId || attachedFiles.length ? "已选择专用能力或附加文件，需要任务处理" : undefined} />}
-        {patientPicker ? <PatientRecordPicker open onClose={() => setPatientPicker(false)} /> : null}
+        {patientPicker && phase === 'idle' ? <PatientRecordPicker open mode="select_material" onSelect={record => {
+          setPendingRecord(record); setInput(current => current || '请推荐能处理所选病历的技能');
+        }} onClose={() => setPatientPicker(false)} /> : null}
         <ChatInputArea
-          onOpenPatientRecordPicker={user?.access_profile !== "chat_first" && !attachedFiles.length && !referencedFiles.length && !requestedSkillId ? () => setPatientPicker(true) : undefined}
+          onOpenPatientRecordPicker={user?.access_profile !== "chat_first" ? () => setPatientPicker(true) : undefined}
           input={input}
           onInputChange={(event) => {
             if (phase === "idle") setInput(event.target.value);
@@ -422,19 +431,20 @@ export function NewTaskComposer() {
           onKeyDown={handleKeyDown}
           onStop={() => undefined}
           status="ready"
-          models={models}
-          currentModel={selectedModelId}
-          onModelChange={async (modelId) => {
-            if (phase === "idle") setSelectedModelId(modelId);
-          }}
-          skills={skills}
+          disabled={phase !== 'idle'}
+          verificationControl={sourceQaEnabled ? <ComposerVerificationControl mode={sourceQaMode} onChange={setSourceQaMode} disabled={phase !== 'idle'} taskReason={requestedSkillId || attachedFiles.length || pendingRecord ? 'task' : undefined} /> : null}
+          scopeTags={pendingRecord ? <PatientRecordDraftTag record={pendingRecord} disabled={phase !== 'idle'} onRemove={() => setPendingRecord(null)} skillId={requestedSkillId} /> : null}
+          selectedSkill={requestedSkillId ? { ...menuComposerSkill(requestedSkillId, skills), versionId: requestedSkillVersionId, source: requestedSkillVersionId ? 'publish_handoff' : 'menu' } : null}
+          onClearSkill={() => setRequestedSkillId(undefined)}
+          allowDocumentPicker
+          onOpenDocumentPicker={() => void openDocumentPicker()}
+          skills={menuCatalog.skills}
+          onSkillsOpen={menuCatalog.loadDescriptions}
           skillsLoading={skillsLoading}
           skillsError={skillsError}
           onRetrySkills={() => setSkillsReload((value) => value + 1)}
-          currentUserId={user?.user_id}
-          onSkillSelect={(prompt, skillId) => {
+          onSkillSelect={(skillId) => {
             if (phase !== "idle") return;
-            setInput(prompt);
             setRequestedSkillId(skillId);
           }}
           attachedFiles={attachedFiles}
@@ -454,21 +464,34 @@ export function NewTaskComposer() {
               setReferencedFiles((current) => current.filter((file) => file.file_id !== fileId));
             }
           }}
-          onClearContext={() => {
-            if (phase !== "idle") return;
-            setInput("");
-            setRequestedSkillId(undefined);
-            setAttachedFiles([]);
-            setReferencedFiles([]);
-          }}
-          messagesLength={0}
           canSubmit={canSubmit}
           hasUploadingFiles={hasUploadingFiles || hasParsingFiles}
-          inputPlaceholder="输入任务需求"
+          inputPlaceholder="例如：比较两份指南的建议，列出差异与出处"
         />
 
+        <div className="mx-auto flex w-full max-w-[760px] justify-end px-6 text-xs text-muted-foreground">
+          <label>模型：<select aria-label="对话模型" className="bg-transparent text-right" value={selectedModelId} disabled={phase !== 'idle'} onChange={event => setSelectedModelId(event.target.value)}>
+            {models.map(model => <option key={model.id} value={model.id}>{model.name}</option>)}
+          </select></label>
+        </div>
+        <div className="mx-auto mt-5 flex flex-wrap justify-center gap-2 px-4">
+          <Button type="button" variant="ghost" disabled={phase !== 'idle'} onClick={() => { setReferencePickerOpen(true); setInput(current => current || '比较所选资料的建议，并列出出处'); }}><BookOpen className="mr-2 size-4" />问资料</Button>
+          {user?.access_profile !== 'chat_first' && <Button type="button" variant="ghost" disabled={phase !== 'idle'} onClick={() => setPatientPicker(true)}><Files className="mr-2 size-4" />处理一份病历</Button>}
+          <Button type="button" variant="ghost" disabled={phase !== 'idle'} onClick={() => fileInputRef.current?.click()}><Paperclip className="mr-2 size-4" />处理上传的文件</Button>
+        </div>
+        {documentsError && <p role="alert" className="text-center text-xs text-danger-fg">{documentsError}</p>}
+          </div>
+        </div>
+        <DocumentSetPickerDialog open={documentPickerOpen} documents={documents} onOpenChange={setDocumentPickerOpen} controlledEvidence={process.env.NEXT_PUBLIC_DOCUMENT_SOURCE_QUOTE_EXPERIMENT_ENABLED === 'true'} onCreate={async ids => {
+          if (phase !== 'idle' || submissionLockRef.current) return;
+          submissionLockRef.current = true; setPhase('creating');
+          try {
+            const next = await createDocumentSetChatSession(ids, {controlledExcerptExperiment: process.env.NEXT_PUBLIC_DOCUMENT_SOURCE_QUOTE_EXPERIMENT_ENABLED === 'true'});
+            setPhase('navigating'); router.push(`/chat/${next.session_id}`);
+          } catch (error) { submissionLockRef.current = false; setPhase('idle'); throw error; }
+        }} />
         <ReferencedFilePicker
-          open={referencePickerOpen}
+          open={referencePickerOpen && phase === 'idle'}
           onClose={() => setReferencePickerOpen(false)}
           onConfirm={addReferences}
           alreadyReferencedIds={referencedFileIds}

@@ -3721,6 +3721,7 @@ export async function cancelChatRun(
 
 
 export async function listSkills(filters?: {
+  exclude_batch_wrappers?: boolean;
   encounter_input?: boolean;
   category?: string;
   status?: string;
@@ -3737,6 +3738,7 @@ export async function listSkills(filters?: {
 }): Promise<SkillItem[]> {
   return requestJson<SkillItem[]>(
     withQuery("/skills", {
+      exclude_batch_wrappers: filters?.exclude_batch_wrappers ? "true" : undefined,
       encounter_input: filters?.encounter_input ? "true" : undefined,
       category: filters?.category,
       status: filters?.status,
@@ -7183,7 +7185,15 @@ export type ArtifactMeta = {
   source_type: ArtifactSourceType;
 };
 
+export type ComposerPolicy = {
+  can_send: boolean;
+  reason_code?: string;
+  reason?: string;
+  latest_target?: { kind: 'distilled_document'; document_id: string } | { kind: 'document_set'; document_ids: string[] };
+};
+
 export type ChatSession = {
+  composer_policy?: ComposerPolicy;
   matched_message_id?: string | null;
   match_snippet?: string;
   matched_at?: string | null;

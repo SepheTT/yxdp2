@@ -1946,6 +1946,8 @@ def api_get_session(session_id: str, current_user: CurrentUser = Depends(get_cur
             user_id=current_user.user_id,
             is_admin=(current_user.role or "").lower() == "admin",
         )
+        from app.services.chat_composer_policy_service import get_composer_policy
+        composer_policy = get_composer_policy(conn, session, current_user=current_user)
         _recover_pinned_skill_pending_tool_results(conn, session)
         # v5: unified GET entry point — core rows + artifact lookup + adapter injection.
         ui_msgs = build_session_ui_messages(
@@ -1987,6 +1989,7 @@ def api_get_session(session_id: str, current_user: CurrentUser = Depends(get_cur
     from app.services.label_qa_source_service import availability as package_availability
     result = {
         **session_payload,
+        "composer_policy": composer_policy,
         "messages": ui_msgs,
         "artifactsEnabled": artifacts_on,
         "source_qa_enabled": source_qa_enabled_for_user(s, current_user.user_id),
@@ -4372,6 +4375,8 @@ async def api_send_message(
     # pre-cutover history only; they never fall through to another controller.
     with get_conn() as conn:
         session = _require_session_owner(conn, session_id, user_id)
+        from app.services.chat_composer_policy_service import require_composer_send_allowed
+        require_composer_send_allowed(conn, session, current_user=current_user)
     if session.get("session_type") == "knowledge_query":
         raise HTTPException(
             status_code=409,

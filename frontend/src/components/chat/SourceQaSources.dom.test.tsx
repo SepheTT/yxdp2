@@ -50,7 +50,7 @@ async function main() {
   const renderMessage=(element: React.ReactElement)=>render(<AppRouterContext.Provider value={router as never}><AuthProvider>{element}</AuthProvider></AppRouterContext.Provider>);
   globalThis.fetch=async()=>{throw new Error("offline test");};
   const {SourceQaSources, isSourceQaInvocation} = await import("./SourceQaSources");
-  const {SourceQaModeControl} = await import("./SourceQaModeControl");
+  const {ComposerVerificationControl} = await import("./ComposerVerificationControl");
   const limits={visibility_version:1,message:'本次模型调用次数已用完；请缩小范围重新运行。',frozen_ref:null,hits:[{
     code:'model_attempt_cap',raw_codes:['model_attempt_cap'],limit_key:'max_calls',phase:'assess',
     effective_value:5,used:5,attempted:1,reserved:null,measurement:'actual',unit:'calls',source:'frozen',origin:'unknown',
@@ -65,9 +65,9 @@ async function main() {
   assert.ok(screen.getByRole('region',{name:'运行限额说明'}));
   assert.ok(screen.getByText('已保存的答复'));cleanup();
   let mode: string | undefined;
-  render(<SourceQaModeControl mode="source_qa" onChange={value => {mode = value;}} />);
+  render(<ComposerVerificationControl mode="source_qa" onChange={value => {mode = value;}} />);
   assert.equal(screen.queryByRole("checkbox"), null);
-  fireEvent.change(screen.getByRole("combobox", {name: "回答模式"}), {target: {value: "enhanced"}});
+  fireEvent.click(screen.getByRole("button", {name: "加强"}));
   assert.equal(mode, "enhanced");
   cleanup();
   const labelSource = {title: "甲药片（某甲公司，H00000001）（说明书数据包版本）", locator: "【儿童用药】 · 第 1 条",

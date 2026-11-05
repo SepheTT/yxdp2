@@ -45,7 +45,7 @@ async function main(){
   const input=view.container.querySelector('input[type=file]')!;
   const file=new File(['合成病例 FILE-739-UNIQUE'],'synthetic-case.txt',{type:'text/plain'});
   fireEvent.change(input,{target:{files:[file]}});
-  await waitFor(()=>assert.ok(screen.getByText('已可用')));
+  await waitFor(()=>assert.ok(screen.getByText('可读取')));
  };
  const submit=()=>{
   const input=screen.getByRole('textbox');fireEvent.change(input,{target:{value:'根据上传的合成病例生成药历'}});

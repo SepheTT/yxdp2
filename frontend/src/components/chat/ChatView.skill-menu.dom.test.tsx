@@ -34,38 +34,41 @@ async function main(){
     initialRunProgressByToolCall={{}} models={[]} skills={[{skill_id:'synthetic-skill',skill_name:'合成能力',status:'published'}] as never} onSessionUpdate={()=>{}}/>);
   const input=()=>screen.getByRole('textbox') as HTMLTextAreaElement;
   const choose=async()=>{
-    fireEvent.click(screen.getByRole('button',{name:'工具'}));
+    fireEvent.click(screen.getByRole('button',{name:'技能'}));
     await waitFor(()=>assert.ok(screen.getByText('合成能力')));
     fireEvent.click(screen.getByText('合成能力'));
-    await waitFor(()=>assert.ok(input().value.startsWith('使用【合成能力】')));
+    assert.ok(screen.getByText('技能：合成能力'));
   };
   const send=async(text:string)=>{
     fireEvent.change(input(),{target:{value:text}});
     fireEvent.submit(input().closest('form')!);
     await waitFor(()=>assert.equal(input().value,''));
   };
-  await choose();
-  await send(input().value+'整理这段文字');
+  fireEvent.change(input(),{target:{value:'整理这段文字'}});
+  await choose(); assert.equal(input().value,'整理这段文字');
+  await send(input().value);
   await waitFor(()=>assert.equal(requests.length,1));
   assert.equal(requests[0].requested_skill_id,'synthetic-skill');
-  assert.equal(requests[0].content,'整理这段文字','the capability receives only the instruction, not the picker prompt');
+  assert.equal(requests[0].content,'整理这段文字','selection preserves the exact user text');
   assert.equal(requests[0].source_qa_mode,'enhanced');
   await waitFor(()=>assert.ok(view.getByText('合成结果')));
   await send('下一条普通问题');
   await waitFor(()=>assert.equal(requests.length,2));
   assert.equal(requests[1].requested_skill_id,undefined,'selection is consumed once');
   await choose(); fireEvent.change(input(),{target:{value:''}});
+  fireEvent.click(screen.getByRole('button',{name:'取消技能 合成能力'}));
   await send('清空后的普通问题');
   await waitFor(()=>assert.equal(requests.length,3));
   assert.equal(requests[2].requested_skill_id,undefined);
   await choose();
   await send('使用【另一个能力】能力，请输入指令：测试');
   await waitFor(()=>assert.equal(requests.length,4));
-  assert.equal(requests[3].requested_skill_id,undefined,'edited prefix cancels the selection');
+  assert.equal(requests[3].requested_skill_id,'synthetic-skill','editing text retains explicit selection');
   await choose();
   await send('使用【合成能力】能力，请改用别的指令：测试');
   await waitFor(()=>assert.equal(requests.length,5));
-  assert.equal(requests[4].requested_skill_id,undefined,'changing the prefilled instruction also cancels the selection');
+  assert.equal(requests[4].requested_skill_id,'synthetic-skill','text resembling the old prefix is ordinary user text');
+  assert.equal(requests[4].content,'使用【合成能力】能力，请改用别的指令：测试');
   cleanup(); console.log('ChatView skill menu DOM: 5 request cases passed');
 }
 main().catch(error=>{console.error(error);process.exitCode=1});
