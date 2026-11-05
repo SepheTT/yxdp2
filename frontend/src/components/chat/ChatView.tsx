@@ -767,8 +767,6 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
     }
     return latestKbFastAnswerScope(initialMessages);
   });
-  const [includeLabelLibrary, setIncludeLabelLibrary] = useState<boolean | undefined>(initialSubmission?.includeLabelLibrary);
-  useEffect(() => { setIncludeLabelLibrary(initialSubmission?.includeLabelLibrary); }, [sessionId]);
   // Referenced library files — persist across messages until user removes them
   const [referencedFiles, setReferencedFiles] = useState<ReferencedFile[]>(() => (
     initialSubmission?.referencedFiles.map((file) => ({
@@ -1110,7 +1108,6 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
       if (body.source_qa_mode === "source_qa") {
         body.selected_document_ids = activeKbScope.selectedDocumentIds;
         body.selected_collection_ids = activeKbScope.selectedCollectionIds;
-        if (includeLabelLibrary !== undefined) body.include_label_library = includeLabelLibrary;
       }
       return body;
     },
@@ -2663,9 +2660,6 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
 
           {!documentMode && session.source_qa_enabled && session.session_type === "chat" && !readOnly ? (
             <SourceQaModeControl mode={sourceQaMode} onChange={setSourceQaMode} disabled={status === "submitted" || status === "streaming"}
-              libraryAvailable={session.label_library_qa_available}
-              includeLibrary={includeLabelLibrary ?? !(activeKbScope.selectedDocumentIds.length || activeKbScope.selectedCollectionIds.length)}
-              onLibraryChange={setIncludeLabelLibrary}
               taskReason={menuSkill || session.default_skill_id || controlledEvidence || attachedFiles.some(f => f.fileId && !f.error) ? "已选择专用能力或附加文件，需要任务处理" : undefined} />
           ) : null}
           {controlledEvidence && !readOnly ? (

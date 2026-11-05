@@ -52,8 +52,10 @@ def revalidate_unit(context, unit, *, actor=None):
 
 def read_sources(conn, *, context, delivered_units):
     registration = context.get(KEY) or {}
+    # Enhanced verification binds source identities before KB delivery. Keep
+    # Source QA's later, contextual version pairing out of that frozen contract.
     units, trace = provider.read_sources(conn, frozen=registration.get('frozen') or {},
-        delivered_units=delivered_units)
+        delivered_units=delivered_units, pair_hospital_versions=False)
     for unit in units:
         revalidate_unit(context, unit)
     return units, trace

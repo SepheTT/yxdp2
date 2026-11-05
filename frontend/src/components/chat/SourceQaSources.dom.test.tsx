@@ -64,17 +64,13 @@ async function main() {
     answerDisplay:{mode:'ordinary',runtime_limits:limits}} as never} sessionId="s" artifactPanelState={{isOpen:false}}/>);
   assert.ok(screen.getByRole('region',{name:'运行限额说明'}));
   assert.ok(screen.getByText('已保存的答复'));cleanup();
-  let includeLibrary: boolean | undefined;
-  render(<SourceQaModeControl mode="source_qa" onChange={() => {}} libraryAvailable
-    includeLibrary={false} onLibraryChange={value => {includeLibrary = value;}} />);
-  fireEvent.click(screen.getByRole("checkbox", {name: "药品说明书库"}));
-  assert.equal(includeLibrary, true);
+  let mode: string | undefined;
+  render(<SourceQaModeControl mode="source_qa" onChange={value => {mode = value;}} />);
+  assert.equal(screen.queryByRole("checkbox"), null);
+  fireEvent.change(screen.getByRole("combobox", {name: "回答模式"}), {target: {value: "enhanced"}});
+  assert.equal(mode, "enhanced");
   cleanup();
-  render(<SourceQaModeControl mode="enhanced" onChange={() => {}} libraryAvailable
-    includeLibrary onLibraryChange={() => {}} />);
-  assert.equal((screen.getByRole("checkbox", {name: "药品说明书库"}) as HTMLInputElement).checked, true);
-  cleanup();
-  const labelSource = {title: "甲药片（某甲公司，H00000001）", locator: "【儿童用药】 · 第 1 条",
+  const labelSource = {title: "甲药片（某甲公司，H00000001）（说明书数据包版本）", locator: "【儿童用药】 · 第 1 条",
     source_type: "label_package", match_label: "通用名一致，规格未对上或未提供",
     package_version: "test-v1", data_license: "未确认（待商务确认）"};
   globalThis.fetch = async () => new Response(JSON.stringify({...labelSource, text: "儿童用药合成原文"}), {status: 200});
@@ -82,6 +78,7 @@ async function main() {
   fireEvent.click(screen.getByRole("button", {name: "查看来源S1"}));
   await waitFor(() => assert.ok(screen.getByText("儿童用药合成原文")));
   assert.ok(document.body.textContent?.includes("数据包 test-v1"));
+  assert.ok(document.body.textContent?.includes("说明书数据包版本"));
   assert.ok(document.body.textContent?.includes(labelSource.match_label));
   assert.ok(document.body.textContent?.includes("授权状态：未确认（待商务确认）"));
   assert.ok(!document.body.textContent?.includes("第1页"));

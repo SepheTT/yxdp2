@@ -121,7 +121,7 @@ class SourceQaScopeProjectionTests(unittest.TestCase):
         validate_frozen(f)
 
 class SourceQaLabelTargetFreezeTests(unittest.TestCase):
-    def accept(self, *, label_name_line=False, include_label_library=True, history=True, question=None):
+    def accept(self, *, label_name_line=False, history=True, question=None):
         from app.services import source_qa_service as qa
         from app.services import agent_controlled_excerpt_contract_service as contracts
         from backend.tests.unit.test_label_title_resolution import LabelTargetLockTests as fixture
@@ -158,7 +158,7 @@ class SourceQaLabelTargetFreezeTests(unittest.TestCase):
                 patch('app.services.label_qa_source_service.availability', return_value={'available': False, 'reason_codes': ['synthetic_package_absent']}):
             return qa.accept_context(conn, session={'session_id': '56434466'}, actor='reader',
                                      is_admin=False, question=question or fixture.QUESTION,
-                                     scope={'include_label_library': include_label_library})
+                                     scope={})
 
     def test_varied_leading_prose_survives_large_scope_acceptance(self):
         for question in ['告诉我依折麦布片的有效期。', '帮我查一下依折麦布片的有效期。',
@@ -173,9 +173,9 @@ class SourceQaLabelTargetFreezeTests(unittest.TestCase):
                 validate_frozen(frozen)
 
     def test_fixed_target_survives_acceptance_and_freeze_independent_of_optional_fields(self):
-        for label_name_line, include_package, history in [(False, True, True), (True, True, True), (False, False, False)]:
-            with self.subTest(label_name_line=label_name_line, include_package=include_package, history=history):
-                frozen = self.accept(label_name_line=label_name_line, include_label_library=include_package, history=history)
+        for label_name_line, history in [(False, True), (True, True), (False, False)]:
+            with self.subTest(label_name_line=label_name_line, history=history):
+                frozen = self.accept(label_name_line=label_name_line, history=history)
                 self.assertEqual(1181, len(frozen['context']['documents']))
                 requirement = frozen['context']['delivery_requirement']
                 self.assertEqual(['285fb7ec'], requirement['target_document_ids'])

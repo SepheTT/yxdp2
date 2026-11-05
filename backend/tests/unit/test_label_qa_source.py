@@ -70,13 +70,14 @@ class LabelQaSourceTests(unittest.TestCase):
                     self.assertIsNone(unit['page_no'])
                     self.assertNotIn('parse_run_id', unit)
 
-    def test_explicit_scope_and_selection(self):
+    def test_automatic_package_scope(self):
         for scope, included in [({}, True), ({'doc_ids': ['d']}, False),
-                ({'collection_ids': ['c']}, False),
-                ({'doc_ids': ['d'], 'include_label_library': True}, True),
-                ({'include_label_library': False}, False)]:
+                ({'collection_ids': ['c']}, False)]:
             units, _ = self.read(self.frozen(scope=scope))
             self.assertEqual(bool(units), included, scope)
+        for context in [{'scope_kind': 'fixed_document'}, {'scope_kind': 'explicit_comparison'},
+                        {'delivery_requirement': {'target_document_ids': ['d']}}]:
+            self.assertFalse(self.read(self.frozen(context=context))[0], context)
 
     def test_freeze_binds_version_and_never_acquires_new_sources(self):
         frozen = self.frozen()
@@ -106,18 +107,83 @@ class LabelQaSourceTests(unittest.TestCase):
 
     def test_hospital_requires_confirmed_fresh_card_and_delivered_relevant_text(self):
         frozen = self.frozen('甲药片怎么吃')
-        row = {'doc_id': 'd', 'identity_card_json': {'product': {'generic_name': '甲药片'}}}
+        row = {'doc_id': 'd', 'doc_type': 'drug_label',
+               'identity_card_json': {'product': {'generic_name': '甲药片'}}}
         unit = {'doc_id': 'd', 'text': '本院实际交付原文', 'section_path': ['用法用量']}
         with patch('app.services.label_qa_source_service.fetch_all', return_value=[row]), \
                 patch('app.services.material_blocks.label_catalog.qualifies', return_value=None):
             units, trace = self.service().read_sources(None, frozen=frozen, delivered_units=[unit])
             self.assertEqual(units, [])
             self.assertIn('hospital_confirmed_source_delivered', trace['reason_codes'])
+            self.assertEqual(trace['hospital_pairings'], [])
             self.assertTrue(self.service().read_sources(None, frozen=frozen,
                 delivered_units=[{**unit, 'section_path': ['无关章节']}])[0])
-        with patch('app.services.label_qa_source_service.fetch_all', return_value=[row]), \
-                patch('app.services.material_blocks.label_catalog.qualifies', return_value='label_unconfirmed'):
-            self.assertTrue(self.service().read_sources(None, frozen=frozen, delivered_units=[unit])[0])
+
+    def test_unconfirmed_hospital_pairs_only_same_drug_and_keeps_package_evidence(self):
+        from app.services.source_qa_model_view import compact_payload, VERSION as VIEW_VERSION
+        frozen = self.frozen()
+        baseline, _ = self.read(frozen)
+        hospital = dict(doc_id='hospital-1', doc_title='甲药片本院资料', text='本院实际交付原文',
+                        section_path=['药物相互作用'])
+        for reason, card_field in [('label_unconfirmed', 'identity_card_draft_json'),
+                                   ('label_source_changed', 'identity_card_json')]:
+            row = dict(doc_id='hospital-1', doc_type='drug_label',
+                       **{card_field: {'product': {'generic_name': '甲药片'}}})
+            with self.subTest(reason=reason), \
+                    patch('app.services.label_qa_source_service.fetch_all', return_value=[row]), \
+                    patch('app.services.material_blocks.label_catalog.qualifies', return_value=reason):
+                units, trace = self.service().read_sources(None, frozen=frozen,
+                    delivered_units=[hospital, hospital])
+            paired, untouched = units
+            pairing = dict(drug_name='甲药片', hospital_doc_id='hospital-1',
+                           hospital_title=hospital['doc_title'], reason_code=reason)
+            self.assertEqual(trace['hospital_pairings'], [pairing])
+            self.assertEqual(paired['source_metadata']['hospital_pairings'], [pairing])
+            self.assertEqual(paired['source_metadata']['version_label'], '说明书数据包版本')
+            self.assertEqual(paired['doc_title'], baseline[0]['doc_title'] + '（说明书数据包版本）')
+            self.assertEqual(paired['text'], baseline[0]['text'])
+            self.assertEqual(paired['evidence_text_hash'], baseline[0]['evidence_text_hash'])
+            self.assertEqual(untouched, baseline[1])
+            self.assertNotIn('hospital_confirmed_source_delivered', trace['reason_codes'])
+            sources = {}
+            qa.admit_units(frozen, sources, units)
+            qa.revalidate(None, frozen, sources)
+            projected = compact_payload({'sources': qa.model_sources(sources, frozen['version']), 'reading_scope': {}},
+                                        version=VIEW_VERSION)['sources'][0]
+            self.assertEqual(projected['source_metadata']['hospital_pairings'][0]['hospital_title'], hospital['doc_title'])
+            guidance = projected['source_metadata']['answer_guidance']
+            for wording in ['本院上传版本', '说明书数据包版本', '分别引用各自原文',
+                            '以本院版本为准并说明差异', '本院这份说明书尚未确认身份，请到资料库确认']:
+                self.assertIn(wording, guidance)
+            public = display_result(version=frozen['version'], turn_id='t',
+                result={'status': 'success', 'source_ids': ['S1']}, sources=sources, frozen=frozen)
+            self.assertEqual(public['sources']['S1']['title'], paired['doc_title'])
+            for field, value in [('doc_title', '伪造标题'), ('text', '伪造原文')]:
+                changed = {**paired, field: value}
+                with self.assertRaises(ValueError):
+                    self.service().revalidate_source(changed, snapshot=frozen['package_source'], actor='u')
+            changed = deepcopy(paired)
+            changed['source_metadata']['answer_guidance'] = '以数据包为准'
+            with self.assertRaises(ValueError):
+                self.service().revalidate_source(changed, snapshot=frozen['package_source'], actor='u')
+
+    def test_no_matching_delivered_hospital_keeps_package_units_unchanged(self):
+        frozen = self.frozen('甲药片怎么吃')
+        baseline, baseline_trace = self.read(frozen)
+        self.assertEqual(baseline_trace['hospital_pairings'], [])
+        row = dict(doc_id='hospital-1', doc_type='drug_label',
+                   identity_card_json={'product': {'generic_name': '甲药片'}})
+        unit = dict(doc_id='hospital-1', text='本院原文', section_path=['用法用量'])
+        for changes, delivered in [({}, []), ({}, [{**unit, 'text': ''}]),
+                ({'identity_card_json': {'product': {'generic_name': '乙药注射液'}}}, [unit]),
+                ({'doc_type': 'other'}, [unit]),
+                ({'identity_card_json': None}, [unit])]:
+            with self.subTest(changes=changes, delivered=delivered), \
+                    patch('app.services.label_qa_source_service.fetch_all', return_value=[{**row, **changes}]), \
+                    patch('app.services.material_blocks.label_catalog.qualifies', return_value='label_unconfirmed'):
+                units, trace = self.service().read_sources(None, frozen=frozen, delivered_units=delivered)
+            self.assertEqual(units, baseline)
+            self.assertEqual(trace['hospital_pairings'], [])
 
     def test_issue_model_projection_and_unknown_citation(self):
         frozen = self.frozen('甲药片儿童用药')

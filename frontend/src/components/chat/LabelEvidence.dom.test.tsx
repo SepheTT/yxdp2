@@ -14,12 +14,9 @@ async function main() {
   const { render, fireEvent, waitFor, cleanup } = await import("@testing-library/react");
   const { DocumentGroundedAnswerCard } = await import("./DocumentGroundedAnswer");
   const { SourceQaModeControl } = await import("./SourceQaModeControl");
-  let included: boolean | undefined;
-  const scope = render(<SourceQaModeControl mode="enhanced" onChange={() => {}} libraryAvailable
-    includeLibrary onLibraryChange={value => { included = value; }}/>);
-  const choice = scope.getByRole("checkbox", {name: "药品说明书库"});
-  fireEvent.click(choice);
-  assert.equal(included, false, "enhanced scope preserves the explicit source selection");
+  const scope = render(<SourceQaModeControl mode="enhanced" onChange={() => {}}/>);
+  assert.equal(scope.queryByRole("checkbox"), null);
+  assert.equal((scope.getByRole("combobox", {name: "回答模式"}) as HTMLSelectElement).value, "enhanced");
   cleanup();
   const metadata = {match_label: "通用名一致", package_version: "test-v1", data_license: "测试授权",
     label_id: "1", section: "药物相互作用", item_no: 0, sqlite_sha256: "a".repeat(64)};

@@ -41,7 +41,6 @@ class SendMessageRequest(BaseModel):
     patient_record_binding_revision: Optional[int] = Field(None, ge=1)
     patient_record_focus: List[str] = Field(default_factory=list)
     source_qa_mode: Optional[Literal["source_qa", "enhanced"]] = None
-    include_label_library: Optional[bool] = None
     content: str
     client_message_id: Optional[str] = None
     retry_source_message_id: Optional[str] = Field(None, max_length=120)

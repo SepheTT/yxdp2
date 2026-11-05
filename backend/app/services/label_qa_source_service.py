@@ -15,6 +15,13 @@ SOURCE_TYPE = 'label_package'
 MAX_DRUGS = 3
 MAX_SECTIONS = 2
 MAX_CHARS = 6000
+PACKAGE_VERSION_LABEL = '说明书数据包版本'
+PAIRED_ANSWER_GUIDANCE = (
+    'hospital_pairings 列出同药已交付的本院说明书及标题。回答涉及该药时，'
+    '分别标明“本院上传版本”和“说明书数据包版本”，分别引用各自原文；'
+    '两者不一致时以本院版本为准并说明差异。'
+    '同时提示“本院这份说明书尚未确认身份，请到资料库确认”。'
+)
 
 
 def text_hash(text):
@@ -46,12 +53,11 @@ def availability():
 
 def freeze_source(*, actor_user_id, scope, context):
     state = dict(policy=POLICY, available=False, reason_codes=[])
-    selected = scope.get('include_label_library')
     if not actor_user_id:
         state['reason_codes'] = ['access_denied']
-    elif selected is False or (selected is not True and (scope.get('doc_ids') or
+    elif (scope.get('doc_ids') or
             scope.get('collection_ids') or (context.get('delivery_requirement') or {}).get('target_document_ids') or
-            context.get('scope_kind') in {'fixed_document', 'explicit_comparison'})):
+            context.get('scope_kind') in {'fixed_document', 'explicit_comparison'}):
         state['reason_codes'] = ['outside_requested_scope']
     else:
         state.update(availability())
@@ -88,28 +94,38 @@ def recognize_names(question, package, *, limit_hits=None):
     return names[:MAX_DRUGS]
 
 
-def _hospital_names(conn, delivered_units, sections):
+def _hospital_sources(conn, delivered_units, sections):
     ids = list(dict.fromkeys(u.get('doc_id') for u in delivered_units
                             if u.get('doc_id') and u.get('source_type') != SOURCE_TYPE))
     if not ids:
-        return set()
+        return set(), {}
     rows = fetch_all(conn, '''SELECT d.*,f.file_sha256 FROM kb_documents d
         LEFT JOIN files f ON f.file_id=d.source_file_id
         WHERE d.doc_id=ANY(%s) AND d.doc_type='drug_label' ''', (ids,))
-    names = set()
+    names, unconfirmed = set(), {}
     for row in rows:
-        if label_catalog.qualifies(row, conn):
+        if row.get('doc_type') != 'drug_label':
             continue
-        for unit in delivered_units:
-            if unit.get('doc_id') != row['doc_id'] or not unit.get('text', '').strip():
-                continue
+        delivered = [u for u in delivered_units if u.get('doc_id') == row['doc_id']
+                     and u.get('source_type') != SOURCE_TYPE and u.get('text', '').strip()]
+        if not delivered:
+            continue
+        reason = label_catalog.qualifies(row, conn)
+        card = row.get('identity_card_json') or row.get('identity_card_draft_json') or {}
+        name = (card.get('product') or {}).get('generic_name')
+        if not name:
+            continue
+        if reason is not None:
+            unconfirmed.setdefault(label_catalog.norm(name), []).append(dict(
+                drug_name=name, hospital_doc_id=row['doc_id'], reason_code=reason,
+                hospital_title=delivered[0].get('doc_title') or row.get('doc_title') or name))
+            continue
+        for unit in delivered:
             if not any(section in str(unit.get('section_path') or '') or re.search(
                     r'【' + re.escape(section) + r'】\s*\S', unit['text']) for section in sections):
                 continue
-            name = (row['identity_card_json'].get('product') or {}).get('generic_name')
-            if name:
-                names.add(label_catalog.norm(name))
-    return names
+            names.add(label_catalog.norm(name))
+    return names, unconfirmed
 
 
 def _parts(package, label_id, section):
@@ -134,9 +150,13 @@ def _unit(package, candidate, *, length):
         'text_length': length, 'served_text_hash': text_hash(text),
         'match_label': label_library.LEVEL_LABEL[candidate['match_level']],
         'data_license': package.data_license, 'source': package.source_label}
+    title = candidate['title']
+    if candidate.get('hospital_pairings'):
+        metadata.update(version_label=PACKAGE_VERSION_LABEL, answer_guidance=PAIRED_ANSWER_GUIDANCE)
+        title += f'（{PACKAGE_VERSION_LABEL}）'
     identity = f"label:{package.version}:{label_id}#{section}:{item_no}"
     return dict(source_type=SOURCE_TYPE, source_metadata=metadata, source_identity=metadata.copy(),
-        doc_id=f'label:{package.version}:{label_id}', doc_title=candidate['title'], page_no=None,
+        doc_id=f'label:{package.version}:{label_id}', doc_title=title, page_no=None,
         chunk_id=identity, source_unit_id=identity, paragraph_id=locator, text=text,
         evidence_text_hash=text_hash(text))
 
@@ -160,19 +180,20 @@ def _trace(snapshot):
     return dict(source_type=SOURCE_TYPE, candidate_count=0, admitted_count=0,
         delivered_count=0, read_chars=0, reason_codes=list(snapshot.get('reason_codes', [])),
         limits=dict(max_drugs=MAX_DRUGS, max_sections_per_drug=MAX_SECTIONS, max_chars=MAX_CHARS),
-        candidates=[], admitted=[], reads=[])
+        candidates=[], admitted=[], reads=[], hospital_pairings=[])
 
 
-def read_sources(conn, *, frozen, delivered_units):
+def read_sources(conn, *, frozen, delivered_units, pair_hospital_versions=True):
     try:
-        return _read_sources(conn, frozen=frozen, delivered_units=delivered_units)
+        return _read_sources(conn, frozen=frozen, delivered_units=delivered_units,
+                             pair_hospital_versions=pair_hospital_versions)
     except (OSError, ValueError, sqlite3.Error):
         trace = _trace(frozen.get('package_source') or {})
         trace['reason_codes'].append('package_unavailable')
         return [], trace
 
 
-def _read_sources(conn, *, frozen, delivered_units):
+def _read_sources(conn, *, frozen, delivered_units, pair_hospital_versions=True):
     snapshot = frozen.get('package_source') or {}
     trace = _trace(snapshot)
     if snapshot.get('policy') != POLICY or not snapshot.get('available'):
@@ -189,7 +210,7 @@ def _read_sources(conn, *, frozen, delivered_units):
         return [], trace
     sections = label_library.qa_sections(frozen['question'])
     try:
-        hospital = _hospital_names(conn, delivered_units, sections)
+        hospital, unconfirmed = _hospital_sources(conn, delivered_units, sections)
     except Exception:
         # No unverified hospital identity may suppress or authorize an alternative.
         trace['reason_codes'].append('hospital_identity_unavailable')
@@ -207,12 +228,15 @@ def _read_sources(conn, *, frozen, delivered_units):
             drug_sections = wanted
             found = package.find({'name': name}, drug_sections)
         trace['reason_codes'].extend(found['reason_codes'])
+        pairings = []
         if found['selection']:
             product = package.conn.execute('SELECT generic_name FROM labels WHERE label_id=?',
                                             (found['selection']['label_id'],)).fetchone()
             if product and label_catalog.norm(product['generic_name']) in hospital:
                 trace['reason_codes'].append('hospital_confirmed_source_delivered')
                 continue
+            if product and pair_hospital_versions:
+                pairings = unconfirmed.get(label_catalog.norm(product['generic_name']), [])
         results = found['results']
         if sections == list(label_library.QA_DEFAULT_SECTIONS):
             results = sorted(results, key=lambda r: len(r['text']))
@@ -225,7 +249,8 @@ def _read_sources(conn, *, frozen, delivered_units):
                 if text.strip():
                     candidates.append(dict(label_id=result['locator']['label_id'], section=result['section'],
                         item_no=item_no, match_level=result['locator']['level'], title=result['title'],
-                        query_name=name, selected_sections=drug_sections))
+                        query_name=name, selected_sections=drug_sections,
+                        **({'hospital_pairings': pairings} if pairings else {})))
     # The same text found through two names keeps its strongest match level, never the weaker one.
     rank = {level: n for n, level in enumerate(label_library.LEVEL_LABEL)}
     best = {}
@@ -261,6 +286,9 @@ def _read_sources(conn, *, frozen, delivered_units):
             scope=dict(candidate_index=candidate_index)))
         unit = _unit(package, candidate, length=min(allowance, len(text)))
         units.append(unit)
+        for pairing in candidate.get('hospital_pairings', []):
+            if pairing not in trace['hospital_pairings']:
+                trace['hospital_pairings'].append(pairing)
         remaining -= len(unit['text'])
         shares[candidate['query_name']] -= len(unit['text'])
         trace['reads'].append({'locator': unit['paragraph_id'], 'text_hash': unit['evidence_text_hash'],
@@ -277,6 +305,8 @@ def revalidate_source(unit, *, snapshot, actor):
     try:
         candidate = {k: metadata[k] for k in ('label_id', 'section', 'item_no', 'match_level', 'title',
                                              'query_name', 'selected_sections')}
+        if metadata.get('hospital_pairings'):
+            candidate['hospital_pairings'] = metadata['hospital_pairings']
         # Product titles and matching must resolve from this package, not from
         # a stored display title. No PDF identity is fabricated for these rows.
         found = package.find({'name': candidate['query_name']}, candidate['selected_sections'])
@@ -296,4 +326,6 @@ def revalidate_source(unit, *, snapshot, actor):
 def public_metadata(unit):
     metadata = unit['source_metadata']
     return dict(source_type=SOURCE_TYPE, match_label=metadata['match_label'],
+        **({'source_metadata': {k: metadata[k] for k in (
+            'version_label', 'hospital_pairings', 'answer_guidance')}} if metadata.get('hospital_pairings') else {}),
         package_version=metadata['package_version'], data_license=metadata['data_license'])

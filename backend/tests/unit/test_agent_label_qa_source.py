@@ -33,10 +33,9 @@ class AgentLabelQaTests(unittest.TestCase):
         self.assertEqual(len(publication.controlled_scope_documents(context)), 2)
         self.assertEqual(tools._scope_contexts(context), [])
 
-    def test_explicit_scope_and_disable_do_not_enroll_package(self):
+    def test_explicit_scope_does_not_enroll_package(self):
         self.assertIsNone(self.contract(scope={'doc_ids': ['d']}))
-        self.assertIsNotNone(self.contract(scope={'doc_ids': ['d'], 'include_label_library': True}))
-        self.assertIsNone(self.contract(scope={'include_label_library': False}))
+        self.assertIsNone(self.contract(scope={'collection_ids': ['c']}))
 
     def units(self, context):
         from app.services import supplemental_answer_source_service as sources
@@ -199,7 +198,7 @@ class AgentLabelQaTests(unittest.TestCase):
         context['documents'] = [base.context]
         context = publication.bind_controlled_excerpt_publication(context)
         delivered = {**base.unit, 'doc_title': '甲药片', 'section_path': ['药物相互作用']}
-        with patch('app.services.label_qa_source_service._hospital_names', return_value={'甲药片'}):
+        with patch('app.services.label_qa_source_service._hospital_sources', return_value=({'甲药片'}, {})):
             units, trace = sources.read_sources(None, context=context, delivered_units=[delivered])
         self.assertEqual(len(units), 1)
         self.assertIn('hospital_confirmed_source_delivered', trace['reason_codes'])
@@ -217,6 +216,19 @@ class AgentLabelQaTests(unittest.TestCase):
                 context=context, authorization_context=SimpleNamespace(actor_user_id='u'))
         kb.assert_called_once()
         self.assertEqual(guarded, result)
+
+    def test_unconfirmed_hospital_keeps_enhanced_registered_source_identity(self):
+        from app.services import supplemental_answer_source_service as sources
+        context = self.contract()['document_context']
+        baseline, _ = sources.read_sources(None, context=context, delivered_units=[])
+        hospital = dict(doc_id='hospital-1', doc_title='甲药片本院资料', text='本院原文')
+        row = dict(doc_id='hospital-1', doc_type='drug_label',
+                   identity_card_draft_json={'product': {'generic_name': '甲药片'}})
+        with patch('app.services.label_qa_source_service.fetch_all', return_value=[row]), \
+                patch('app.services.material_blocks.label_catalog.qualifies', return_value='label_unconfirmed'):
+            units, trace = sources.read_sources(None, context=context, delivered_units=[hospital])
+        self.assertEqual(units, baseline)
+        self.assertEqual(trace['hospital_pairings'], [])
 
     def test_supplemental_input_overflow_retains_existing_kb_workset(self):
         from backend.tests.unit import test_agent_controlled_excerpt_native_service as native
