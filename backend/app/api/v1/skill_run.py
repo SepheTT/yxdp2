@@ -53,6 +53,7 @@ def api_run_config(
 def api_run_config_v2(
     skill_id: str,
     version_id: str | None = None,
+    record_version_ids: str | None = None,
     conn=Depends(get_db),
     current_user: CurrentUser = Depends(require_role("viewer")),
 ):
@@ -62,6 +63,7 @@ def api_run_config_v2(
         user_id=current_user.user_id,
         is_admin=current_user.role == "admin",
         version_id=version_id,
+        **(dict(record_version_ids=[v for v in record_version_ids.split(',') if v]) if record_version_ids else {}),
     )
     if config is None:
         raise HTTPException(status_code=404, detail="skill not found")

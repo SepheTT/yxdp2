@@ -37,6 +37,7 @@ type RunConfig = import("@/lib/api").SkillRunConfigV2;
 /** Every host read the page makes, and every run it would submit. */
 const calls: Array<{ name: string; args: unknown[] }> = [];
 let runConfig: RunConfig;
+let skillAvailable = true;
 let refreshStatus: 'not_needed' | 'failed' | 'updated' = 'not_needed';
 
 const apiPath = require.resolve("@/lib/api");
@@ -85,7 +86,7 @@ require.cache[apiPath] = {
       calls.push({ name: "rule-collections", args });
       return [];
     },
-    listSkills: async (...args: unknown[]) => { calls.push({ name: "skills", args }); return [{ skill_id: "skill_1", skill_name: "用药点评", runnable_version_id: "sv1", runnable_version_label: "package-technical", runnable_version_number: 3 }]; },
+    listSkills: async (...args: unknown[]) => { calls.push({ name: "skills", args }); return [{ skill_id: "skill_1", skill_name: "用药点评", run_available: skillAvailable, run_block_message: skillAvailable ? null : "分类信息已暂停整理，请改用只读原文的版本。", runnable_version_id: "sv1", runnable_version_label: "package-technical", runnable_version_number: 3 }]; },
     listPatientRecordEncounters: async () => ({ items: [encounter], total: 1 }),
     listRunnableEncounters: async () => ({items:[encounter],total:1,selectable_count:encounter.default_run_ready ? 1 : 0,returned_count:1}),
     getPatientRecordEncounter: async () => encounter,
@@ -135,6 +136,7 @@ const versions = [1, 2].map((n) => ({ version_id: `v${n}`, encounter_id: "e1", u
 const { UnifiedSkillRunPage } = require("./UnifiedSkillRunPage");
 const { default: SkillRunEntryPage } = require("../../app/skills/[skillId]/run/page");
 const { RecordRunEntry, RecordRunResults } = require("../patient-records/RecordRunSection");
+const { BatchRecordLaunch } = require("../patient-records/BatchRecordLaunch");
 const { RunResultRenderer } = require("./RunResultRenderer");
 const { render, screen, fireEvent, waitFor, cleanup } = require("@testing-library/react");
 const base = { skill_id: "skill_1", skill_code: "fixture", skill_category: "general", skill_name: "用药点评", skill_scope: "general", execution_profile: "general_flexible", runtime_mode: "deep_agent", selected_version_id: "sv1", selected_version_label: "v0.3", can_run: true, is_owner: true, preferred_entry_shell: "chat", skill_config_json: {}, output_schema_json: {}, input_schema: { fields: [{ key: "record", label: "一次就诊", type: "encounter", required: true }, { key: "focus", label: "关注范围", type: "text" }] } } as RunConfig;
@@ -185,7 +187,7 @@ async function run() {
   render(React.createElement(RecordRunEntry, { encounterId: "e1", versionId: "v1", disabled: false }));
   fireEvent.click(screen.getByRole("button", { name: "运行能力" }));
   await waitFor(() => assert.ok(screen.getByRole("option", { name: "用药点评 · 第 3 版" })));
-  assert.deepEqual(calls.find((c) => c.name === "skills")!.args[0], { active_published: true, encounter_input: true });
+  assert.deepEqual(calls.find((c) => c.name === "skills")!.args[0], { active_published: true, encounter_input: true, record_version_ids: ["v1"] });
   fireEvent.change(screen.getByLabelText("选择病历能力"), { target: { value: "skill_1" } });
   fireEvent.click(screen.getByRole("button", { name: "填写运行输入" }));
   query = new URLSearchParams(pushes[0].split("?")[1]);
@@ -312,6 +314,34 @@ async function run() {
   assert.ok(screen.getByText("普通运行结果"));
   assert.equal(screen.queryByText("引用的病历版本已作废"), null);
   assert.equal(screen.queryByTestId("patient-record-report"), null);
+  cleanup();
+  // EX-012: unavailable prerequisites are visible before selection/start;
+  // an alternative keeps the exact selected record instead of dropping it.
+  skillAvailable = false;
+  render(React.createElement(RecordRunEntry, { encounterId: "e1", versionId: "v1", disabled: false }));
+  fireEvent.click(screen.getByRole("button", { name: "运行能力" }));
+  await waitFor(() => assert.equal((screen.getByRole("option", { name: /暂不可用/ }) as HTMLOptionElement).disabled, true));
+  assert.ok(screen.getByText(/分类信息已暂停整理/));
+  cleanup();
+  skillAvailable = true;
+  const batch = render(React.createElement(BatchRecordLaunch, {resources:[{encounter_id:'e1',version_id:'v1'}]}));
+  await waitFor(() => assert.ok(screen.getByRole('option', {name:'用药点评 · 第 3 版'})));
+  fireEvent.change(screen.getByLabelText('批量检查能力'), {target:{value:'skill_1'}});
+  assert.equal((screen.getByRole('button', {name:'批量检查'}) as HTMLButtonElement).disabled, false);
+  skillAvailable = false;
+  batch.rerender(React.createElement(BatchRecordLaunch, {resources:[{encounter_id:'e2',version_id:'v2'}]}));
+  await waitFor(() => assert.ok(screen.getByText(/分类信息已暂停整理/)));
+  assert.equal((screen.getByRole('button', {name:'批量检查'}) as HTMLButtonElement).disabled, true);
+  assert.equal((screen.getByLabelText('批量检查能力') as HTMLSelectElement).value, '');
+  cleanup();
+  runConfig = {...base, can_run:false,block_message:"分类信息已暂停整理，请改用只读原文的版本。",
+    alternative_versions:[{version_id:"original-v2",label:"只读原文版"}]};
+  render(React.createElement(UnifiedSkillRunPage, {skillId:"skill_1",fixedEncounter:{encounter_id:"e1",version_id:"v1"}}));
+  await waitFor(() => assert.ok(screen.getByRole("link", {name:"改用 只读原文版"})));
+  assert.equal((screen.getByRole("button", {name:"开始运行"}) as HTMLButtonElement).disabled,true);
+  const alternative=new URL(screen.getByRole("link",{name:"改用 只读原文版"}).getAttribute("href")!,"http://localhost");
+  assert.equal(alternative.searchParams.get("skill_version_id"),"original-v2");
+  assert.equal(alternative.searchParams.get("record_version_id"),"v1");
   cleanup();
   console.log("S4 DOM: primary pin, secondary selector, identical object request, failed/partial list, structured report and ordinary run passed");
 }

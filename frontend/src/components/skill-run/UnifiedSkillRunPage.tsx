@@ -85,7 +85,19 @@ function RunForm({ skillId, config, fixedEncounter = null, batchSelectionKey = n
   const [refreshResults, setRefreshResults] = useState<PatientRecordRefresh[]>([]);
   const [refreshBlocked, setRefreshBlocked] = useState(false);
   const permission = user?.role === "admin" || user?.role === "member";
-  const blocked = !permission ? "当前账号没有运行权限。" : config.can_run === false ? config.block_message || config.block_reason || "当前能力不能运行。" : maintenance?.create_accept === false ? "当前处于运行维护状态，暂不接受新运行。" : "";
+  const selectedVersionIds = [...new Set([...records, ...Object.values(resources).flat()].map(r => r.version_id))];
+  const [availability, setAvailability] = useState(config);
+  const [checkingAvailability, setCheckingAvailability] = useState(false);
+  useEffect(() => {
+    if (!selectedVersionIds.length) { setAvailability(config); setCheckingAvailability(false); return; }
+    let live = true; setCheckingAvailability(true);
+    void getSkillRunConfigV2(skillId, config.selected_version_id, selectedVersionIds).then(value => {
+      if (live) setAvailability(value);
+    }).catch(() => { if (live) setAvailability({...config, can_run:false,block_message:'暂时无法核对所选病历是否可运行，请重新选择或刷新。'}); })
+      .finally(() => { if (live) setCheckingAvailability(false); });
+    return () => { live = false; };
+  }, [selectedVersionIds.join('|'), skillId, config.selected_version_id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const blocked = !permission ? "当前账号没有运行权限。" : checkingAvailability ? "正在核对所选病历的运行条件…" : availability.can_run === false ? availability.block_message || availability.block_reason || "当前能力不能运行。" : maintenance?.create_accept === false ? "当前处于运行维护状态，暂不接受新运行。" : "";
   useEffect(() => {
     let live = true;
     void (async () => {
@@ -193,6 +205,12 @@ function RunForm({ skillId, config, fixedEncounter = null, batchSelectionKey = n
   const activeField = workflowFields.find(f => f.key === pickerField);
   const pickerValue = recordField ? records : resources[pickerField || ""] || [];
   const version = config.selected_version_number ? `第 ${config.selected_version_number} 版` : "";
+  function alternativeUrl(versionId: string) {
+    const query = new URLSearchParams({ skill_version_id: versionId });
+    if (batchSelectionKey) query.set('batch_selection', batchSelectionKey);
+    if (fixedEncounter) { query.set('encounter_id', fixedEncounter.encounter_id); query.set('record_version_id', fixedEncounter.version_id); }
+    return `/skills/${encodeURIComponent(skillId)}/run?${query}`;
+  }
   const stepTitle = recordField ? "选择要检查的病历" : table ? "上传表格" : flow ? "填写流程开始时需要的内容" : "填写运行内容";
   return <><Header fixed /><Main><div className="mx-auto max-w-[880px] space-y-4" data-testid="unified-skill-run-page">
     <Link href="/my-skills" className="text-sm text-primary">← 我的能力</Link>
@@ -228,6 +246,7 @@ function RunForm({ skillId, config, fixedEncounter = null, batchSelectionKey = n
     <Card><CardHeader><CardTitle className="flex items-center gap-3 text-base"><Step n={2} />开始运行</CardTitle></CardHeader><CardContent className="space-y-3"><p className="text-sm leading-7 text-muted-foreground">{records.length > 1 ? `选了 ${records.length} 份，会逐份检查。` : ""}运行在后台进行，点了之后可以离开这个页面，回来在“运行记录”里看{records.length > 1 ? "；每份跑完就能先看结果，不用等全部完成" : ""}。</p>
       <RecordRefreshNotice results={refreshResults} />
       {blocked || error ? <p role="alert" className="text-sm text-destructive">{blocked || error}</p> : null}
+      {blocked && availability.alternative_versions?.map(version => <p key={version.version_id}><Link className="text-primary underline" href={alternativeUrl(version.version_id)}>改用 {version.label}</Link></p>)}
       <Button size="lg" data-testid="create-run-button" disabled={busy || preparing || Boolean(blocked) || refreshBlocked || Boolean(recordField && !records.length) || Boolean(table && !preparedTable)} onClick={() => void submit()}>{busy ? "正在创建…" : `开始运行${records.length > 1 ? `（${records.length} 份）` : ""}`}</Button>
     </CardContent></Card>
     {pickerField ? <RecordPicker open onOpenChange={open => { if (!open) setPickerField(null); }} skillId={skillId} value={pickerValue} max={activeField?.type === "encounter" ? 1 : BATCH_OBJECT_MAX} onConfirm={selected => {

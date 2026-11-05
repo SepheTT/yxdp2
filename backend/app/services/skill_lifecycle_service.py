@@ -15,9 +15,12 @@ logger = logging.getLogger(__name__)
 # ─── Permission ──────────────────────────────────────────────────
 
 
-def can_manage_skill_lifecycle(current_user: dict, skill: dict) -> bool:
+def can_manage_skill_lifecycle(current_user: dict, skill: dict, *, allow_owner: bool = False) -> bool:
     """Check if user can archive/restore/delete this skill."""
     if current_user.get("role") == "admin":
+        return True
+    if (allow_owner and current_user.get('role') == 'member' and current_user.get('user_id')
+            and current_user['user_id'] == (skill.get('owner_user_id') or skill.get('updated_by'))):
         return True
     if (
         current_user.get("is_department_head")
@@ -101,8 +104,8 @@ def get_lifecycle_impact(conn: Any, skill_id: str) -> dict:
     impact = compute_lifecycle_impact(conn, skill_id)
     status = skill.get("status", "draft")
 
-    # can_archive: only published skills
-    can_archive = status == "published"
+    # Drafts can leave the active library without ever being published.
+    can_archive = status in {"draft", "published"}
     # can_restore: only archived skills
     can_restore = status == "archived"
     # can_delete: draft or archived, and no dependencies
@@ -161,9 +164,9 @@ def archive_skill(
     replaced_by_skill_id: str | None = None,
     replacement_reason: str | None = None,
     commit: bool = True,
-    allow_draft: bool = False,
+    allow_draft: bool = True,
 ) -> dict:
-    """Archive a published skill. Returns skill + impact summary."""
+    """Archive a draft or published skill. Returns skill + impact summary."""
     from app.services.chat_service import utc_now_iso
 
     skill = fetch_one(conn, "SELECT * FROM skills WHERE skill_id = %s FOR UPDATE", (skill_id,))
@@ -203,16 +206,19 @@ def archive_skill(
     execute(
         conn,
         """UPDATE skills
-           SET status = 'archived',
+           SET archived_from_status = status,
+               status = 'archived',
                archived_at = %s,
                archived_by = %s,
                archived_reason = %s,
                replaced_by_skill_id = %s,
                replaced_at = %s,
                replacement_reason = %s,
-               updated_at = %s
+               updated_at = %s,
+               lifecycle_history_json = (COALESCE(lifecycle_history_json,'[]')::jsonb || %s::jsonb)::text
            WHERE skill_id = %s""",
-        (now, archived_by, reason, replacement_id, replaced_at, replacement_note, now, skill_id),
+        (now, archived_by, reason, replacement_id, replaced_at, replacement_note, now,
+         json.dumps([dict(action='archive',actor=archived_by,at=now,from_status=skill['status'],reason=reason)]), skill_id),
     )
 
     # 2. Archive market listings
@@ -250,7 +256,7 @@ def archive_skill(
 
 
 _LIFECYCLE_FIELDS = (
-    "status", "archived_at", "archived_by", "archived_reason",
+    "status", "archived_from_status", "archived_at", "archived_by", "archived_reason",
     "replaced_by_skill_id", "replaced_at", "replacement_reason", "updated_at",
 )
 
@@ -287,8 +293,8 @@ def _restore_lifecycle_state(conn: Any, skill_id: str, state: dict) -> None:
 # ─── Restore ─────────────────────────────────────────────────────
 
 
-def restore_skill(conn: Any, skill_id: str, *, commit: bool = True, previous_state: dict | None = None) -> dict:
-    """Restore an archived skill to published."""
+def restore_skill(conn: Any, skill_id: str, *, commit: bool = True, previous_state: dict | None = None, restored_by: str = 'system') -> dict:
+    """Restore an archived skill to its previous draft or published state."""
     from app.services.chat_service import utc_now_iso
 
     skill = fetch_one(conn, "SELECT * FROM skills WHERE skill_id = %s", (skill_id,))
@@ -300,6 +306,10 @@ def restore_skill(conn: Any, skill_id: str, *, commit: bool = True, previous_sta
         # A content activation journal captures exactly the rows archive_skill changes.
         # The deployment owner validates its provenance before calling this branch.
         _restore_lifecycle_state(conn, skill_id, previous_state)
+        execute(conn, """UPDATE skills SET lifecycle_history_json =
+            (COALESCE(lifecycle_history_json,'[]')::jsonb || %s::jsonb)::text WHERE skill_id=%s""",
+            (json.dumps([dict(action='restore', actor=restored_by, at=utc_now_iso(),
+                             to_status=previous_state['skill']['status'])]), skill_id))
         if commit:
             conn.commit()
         return dict(fetch_one(conn, "SELECT * FROM skills WHERE skill_id = %s", (skill_id,)) or {})
@@ -308,27 +318,28 @@ def restore_skill(conn: Any, skill_id: str, *, commit: bool = True, previous_sta
         "SELECT skill_version_id, input_schema_json FROM skill_versions WHERE skill_id = %s AND is_published = 1 LIMIT 1",
         (skill_id,),
     )
-    if not published_version:
+    if not published_version and skill.get('archived_from_status') != 'draft':
         raise ValueError("cannot restore skill without a published version")
 
     from app.services.patient_record_publish_service import has_encounter_input, assert_encounter_publish_ready
-    if has_encounter_input(published_version):
+    if skill.get('archived_from_status') != 'draft' and published_version and has_encounter_input(published_version):
         assert_encounter_publish_ready(conn, published_version)
 
     now = utc_now_iso()
     execute(
         conn,
         """UPDATE skills
-           SET status = 'published',
+           SET status = CASE WHEN archived_from_status = 'draft' THEN 'draft' ELSE 'published' END,
                archived_at = NULL,
                archived_by = NULL,
                archived_reason = NULL,
                replaced_by_skill_id = NULL,
                replaced_at = NULL,
                replacement_reason = NULL,
-               updated_at = %s
+               updated_at = %s,
+               lifecycle_history_json = (COALESCE(lifecycle_history_json,'[]')::jsonb || %s::jsonb)::text
            WHERE skill_id = %s""",
-        (now, skill_id),
+        (now, json.dumps([dict(action='restore',actor=restored_by,at=now,to_status=skill.get('archived_from_status') or 'published')]), skill_id),
     )
     if commit:
         conn.commit()

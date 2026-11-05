@@ -100,6 +100,16 @@ def write_archive(root, payload=None, bundle=None, mutate_manifest=None, overrid
 
 
 class GeneralSkillProjectionTests(unittest.TestCase):
+    def test_archive_history_and_previous_status_are_host_metadata(self):
+        before = fixture()
+        after = deepcopy(before)
+        after["skill"].update(archived_from_status="draft", lifecycle_history=[
+            {"action": "archive", "actor": "owner", "at": "now", "from_status": "draft"}])
+        self.assertEqual(general_skill_content_hash(before), general_skill_content_hash(after))
+        projected = project_general_skill_content(after)["skill"]
+        self.assertNotIn("archived_from_status", projected)
+        self.assertNotIn("lifecycle_history", projected)
+
     def assert_rejected(self, payload, code):
         with self.assertRaises(ContentReleaseError) as raised:
             project_general_skill_content(payload)

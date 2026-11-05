@@ -168,6 +168,10 @@ def library_file_base_where(
         where_clauses.append("f.original_name ILIKE %s")
         params.append(f"%{q}%")
 
+    if lifecycle_status in (None, 'active'):
+        from app.services.library_folder_service import active_folder_tree_sql
+        where_clauses.append(active_folder_tree_sql('f.folder_id'))
+
     if lifecycle_status == "all":
         pass
     elif lifecycle_status:

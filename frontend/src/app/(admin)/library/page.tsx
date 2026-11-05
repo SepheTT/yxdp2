@@ -607,7 +607,7 @@ export default function LibraryPage() {
         {isLabelTab && labelPackage?.available ? <LabelLibraryBrowser info={labelPackage} /> : <div className={`library-page ${isMyFilesTab || isSystemKbTab ? "" : "library-page--flat"}`.trim()}>
           {(isMyFilesTab || isSystemKbTab) && !isCompact ? (
             <aside className="library-sidebar">
-              <FolderTree
+              <FolderTree onLifecycleChange={() => setRefreshKey(k => k + 1)}
                 selectedFolderId={selectedFolderId}
                 selectedScope={selectedScope}
                 onSelect={handleFolderSelect}
@@ -696,7 +696,7 @@ export default function LibraryPage() {
             <SheetContent side="left">
               <SheetHeader><SheetTitle>目录</SheetTitle></SheetHeader>
               <div className="min-h-0 flex-1 overflow-auto">
-                <FolderTree
+                <FolderTree onLifecycleChange={() => setRefreshKey(k => k + 1)}
                   selectedFolderId={selectedFolderId}
                   selectedScope={selectedScope}
                   onSelect={(folderId, scope, ownerUserId) => {

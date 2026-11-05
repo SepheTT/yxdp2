@@ -204,6 +204,21 @@ async function main() {
   assert.equal(within(system.getByTestId("folder-row-s")).queryByRole("button", { name: "目录操作" }), null);
   cleanup();
 
+  // EX-026: own nonempty folders can archive without deleting, and restore.
+  const lifecycle = render(<FolderTree selectedFolderId="a" selectedScope="user" onSelect={() => {}} />);
+  await waitFor(() => assert.ok(lifecycle.getByTestId("folder-row-a")));
+  fireEvent.contextMenu(lifecycle.getByTestId("folder-row-a"));
+  fireEvent.click(await lifecycle.findByRole("menuitem", { name: "归档目录" }));
+  await waitFor(() => assert.ok((calls as string[]).includes('update:a:{"lifecycle_action":"archive"}')));
+  assert.equal((calls as string[]).some(c => c.startsWith('delete:')), false);
+  fireEvent.click(lifecycle.getByLabelText("显示已归档目录"));
+  await waitFor(() => assert.equal((listArgs.at(-1)?.[1] as any)?.include_archived, true));
+  (folders[0] as any).lifecycle_status = "archived";
+  fireEvent.click(lifecycle.getByRole("button", { name: "刷新目录" }));
+  fireEvent.contextMenu(lifecycle.getByTestId("folder-row-a"));
+  fireEvent.click(await lifecycle.findByRole("menuitem", { name: "恢复目录" }));
+  await waitFor(() => assert.ok((calls as string[]).includes('update:a:{"lifecycle_action":"restore"}')));
+  cleanup();
   console.log("FolderTree DOM test: passed");
 }
 
