@@ -400,6 +400,10 @@ FROZEN_CHILD = {'user_table_review/v1': 'judge', 'encounter_batch_v1': 'check_re
 
 def _frozen_child_versions(conn, parent_run_id) -> dict:
     from app.core.database import fetch_one
+    run = fetch_one(conn, 'SELECT skill_version_snapshot_json FROM general_runs WHERE run_id=%s', (parent_run_id,))
+    snapshot = loads_json((run or {}).get('skill_version_snapshot_json'), {}) or {}
+    if 'batch_child_versions' in snapshot:
+        return {profile: snapshot['batch_child_versions'].get(node) for profile, node in FROZEN_CHILD.items()}
     row = fetch_one(conn, '''SELECT sv.compiled_dsl_json FROM general_runs gr
         JOIN skill_versions sv ON sv.skill_version_id = gr.skill_version_id WHERE gr.run_id=%s''', (parent_run_id,))
     skills = ((loads_json((row or {}).get('compiled_dsl_json'), {}) or {}).get('frozen_dependencies') or {}).get('skills') or {}
@@ -513,6 +517,8 @@ def row_bucket(row):
         return 'problem'
     if (row.get('state') == 'manual_required' or row.get('display') == PENDING or c.get('manual_count', 0) or c.get('state') == 'coverage_unknown'
             or any(v.get('unknown_count') != 0 for v in (decision.get('checks') or {}).values())):
+        return 'manual'
+    if any(m['group'] == 'coverage' for m in attention_messages(view)):
         return 'manual'
     return 'clear'
 

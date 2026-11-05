@@ -339,6 +339,18 @@ def post_batch_report_endpoint(run_id: str, conn=Depends(get_db),
     return JSONResponse(ok(value), headers={'Cache-Control': 'private, no-store'})
 
 
+@router.post("/{run_id}/batch-report/confirm")
+def confirm_batch_report_endpoint(run_id: str, conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("member"))):
+    from app.services.batch_report_service import confirm_report
+    from app.services.skill_result_view_service import ResultViewError
+    try:
+        value = confirm_report(conn, run_id, user_id=current_user.user_id, role=current_user.role)
+    except ResultViewError as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.code) from exc
+    return JSONResponse(ok(value), headers={'Cache-Control': 'private, no-store'})
+
+
 @router.patch("/{run_id}/result-view/edits")
 def edit_result_view_endpoint(run_id: str, body: ResultEditRequest, conn=Depends(get_db),
     current_user: CurrentUser = Depends(require_role("viewer"))):

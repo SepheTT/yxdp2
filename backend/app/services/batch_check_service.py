@@ -117,9 +117,9 @@ def freeze_batch_if_eligible(conn, run_id, definition, inputs, *, user_id, safe_
     if not parent or parent['user_id'] != user_id:
         raise ValueError('workflow_batch_parent_invalid')
     if parent.get('run_purpose') == 'studio_eval':
-        from app.services.patient_record_run_context import load_user
-        if load_user(conn, user_id).role != 'admin':
-            raise HTTPException(403, 'BATCH_ADMIN_TRIAL_REQUIRED')
+        from app.services.fixed_batch_authoring import assert_record_version_author
+        assert_record_version_author(conn, skill_id=parent['skill_id'],
+            version_id=parent['skill_version_id'], user_id=user_id)
     saved_inputs = loads_json(parent.get('inputs_json'), {})
     hashes = workflow_v2_hashes(definition)
     existing = saved_inputs.get('_batch_check')
@@ -747,8 +747,9 @@ def continue_batch(conn, run_id, *, user_id, janitor_claimed=False):
     # Request actor and original executor actor are separately checked live.
     from app.services.patient_record_run_context import load_user
     original_actor = load_user(conn, row['user_id'])
-    if row.get('run_purpose') == 'studio_eval' and original_actor.role != 'admin':
-        raise HTTPException(403, 'BATCH_ADMIN_TRIAL_REQUIRED')
+    if row.get('run_purpose') == 'studio_eval':
+        from app.services.fixed_batch_authoring import assert_record_version_author
+        assert_record_version_author(conn, skill_id=row['skill_id'], version_id=row['skill_version_id'], user_id=original_actor.user_id)
     version = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_version_id=%s', (row['skill_version_id'],))
     definition = loads_json((version or {}).get('compiled_dsl_json'), {})
     from app.services.patient_record_publish_service import version_fingerprint

@@ -242,7 +242,7 @@ def normalize_snapshot(snapshot: dict[str, Any]) -> dict[str, Any]:
                 ),
             },
         }
-        for key in ('evidence_requirements', 'conclusion_terms', 'conclusion_format'):
+        for key in ('evidence_requirements', 'conclusion_terms', 'conclusion_format', 'batch_report'):
             if workflow.get(key) is not None:
                 normalized['workflow_spec'][key] = deepcopy(workflow[key])
     return normalized
@@ -341,7 +341,7 @@ def build_diff(previous: dict[str, Any] | None, current: dict[str, Any] | None) 
             "after_lines": len((after_files.get(path) or "").splitlines()),
         })
 
-    for key in ('evidence_requirements', 'conclusion_terms', 'conclusion_format'):
+    for key in ('evidence_requirements', 'conclusion_terms', 'conclusion_format', 'batch_report'):
         before_value = (before.get('workflow_spec') or {}).get(key)
         after_value = (after.get('workflow_spec') or {}).get(key)
         if before_value != after_value:
@@ -968,8 +968,8 @@ def project_baseline_snapshot(conn, *, skill_id: str, version_id: str, user_id: 
                 "environment_requirements": _projected_environment(row),
             }
             from app.services.evidence_floor_service import evidence_config
-            for key in ('evidence_requirements', 'conclusion_terms', 'conclusion_format'):
-                config = evidence_config(dict(row))
+            for key in ('evidence_requirements', 'conclusion_terms', 'conclusion_format', 'batch_report'):
+                config = {**evidence_config(dict(row)), **({'batch_report': output_schema['batch_report']} if output_schema.get('batch_report') else {})}
                 if config.get(key) is not None:
                     snapshot['workflow_spec'][key] = deepcopy(config[key])
         elif workflow_format == GENERAL_WORKFLOW_FORMAT:
@@ -2750,7 +2750,7 @@ def _strict_v2_candidate(session: dict[str, Any], payload: dict[str, Any]) -> di
         "format": session_format,
         "workflow_definition": parsed.workflow_spec.workflow_definition,
     }
-    for key in ('evidence_requirements', 'conclusion_terms', 'conclusion_format'):
+    for key in ('evidence_requirements', 'conclusion_terms', 'conclusion_format', 'batch_report'):
         value = parsed.workflow_spec.model_dump().get(key)
         if key in payload['workflow_spec'] or value:
             normalized['workflow_spec'][key] = value

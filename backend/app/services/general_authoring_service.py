@@ -1059,7 +1059,7 @@ def _v2_version_payload(draft: dict[str, Any], *, label: str, frozen: dict[str, 
         "clinical_intent": draft.get("description"),
         "logic_notes": draft.get("description"),
         "input_schema": projected["input_schema"],
-        "output_schema": projected["output_schema"],
+        "output_schema": {**projected["output_schema"], **({"batch_report": deepcopy(draft["workflow_spec"]["batch_report"])} if (draft.get("workflow_spec") or {}).get("batch_report") else {})},
         "skill_config": {k: v for k, v in (draft.get("workflow_spec") or {}).items()
                          if k in ("evidence_requirements", "conclusion_terms", "conclusion_format") and v},
         "authoring_meta": _authoring_meta(draft),

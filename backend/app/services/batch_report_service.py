@@ -27,6 +27,77 @@ def report_requirement(schema):
     return str((schema.get('batch_report') or {}).get('requirement') or '').strip() or (PROMPTS / 'batch_report_default.md').read_text()
 
 
+def cells_hash(data):
+    from io import BytesIO
+    from openpyxl import load_workbook
+    book = load_workbook(BytesIO(data), read_only=True)
+    try:
+        cells = [[list(r) for r in sheet.values] for sheet in book]
+        return hashlib.sha256(json.dumps(cells, ensure_ascii=False, separators=(',', ':')).encode()).hexdigest()
+    finally:
+        book.close()
+
+
+def report_identity(report, schema):
+    return dict(started_at=str(report.get('started_at')), snapshot_hash=report.get('snapshot_hash'),
+                requirement=report_requirement(schema))
+
+
+def report_matches(conn, run_id, *, user_id, role, require_confirmation=True):
+    """Match current ledger, edited details, report settings and author review."""
+    row, schema = _parent(conn, run_id, user_id=user_id, role=role)
+    report = fetch_one(conn, 'SELECT * FROM batch_reports WHERE parent_run_id=%s', (run_id,))
+    if not report or report.get('status') != 'done' or not _terminal(row):
+        return False
+    rows, shape = batch_rows(conn, run_id, user_id=user_id, role=role)
+    count = fetch_one(conn, 'SELECT count(*) AS n FROM workflow_v2_iteration_items WHERE parent_run_id=%s', (run_id,))
+    if not rows or len(rows) != report.get('row_count') or len(rows) != (count or {}).get('n'):
+        return False
+    if cells_hash(author_rows_xlsx(schema.get('author_shape') or shape, rows)) != report.get('snapshot_hash'):
+        return False
+    if row.get('ended_at') and str(report.get('started_at')) < str(row['ended_at']):
+        return False
+    snapshot = loads_json(row.get('skill_version_snapshot_json'), {}) or {}
+    return not require_confirmation or snapshot.get('batch_report_confirmation') == report_identity(report, schema)
+
+
+def confirm_report(conn, run_id, *, user_id, role):
+    row, schema = _parent(conn, run_id, user_id=user_id, role=role, generate=True)
+    if not report_matches(conn, run_id, user_id=user_id, role=role, require_confirmation=False):
+        raise ResultViewError('batch_report_review_stale', 409)
+    # Serialize confirmation against regeneration and continuation.
+    row = fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s FOR UPDATE', (run_id,))
+    report = fetch_one(conn, 'SELECT * FROM batch_reports WHERE parent_run_id=%s FOR UPDATE', (run_id,))
+    if not report_matches(conn, run_id, user_id=user_id, role=role, require_confirmation=False):
+        raise ResultViewError('batch_report_review_stale', 409)
+    snapshot = loads_json(row.get('skill_version_snapshot_json'), {}) or {}
+    snapshot['batch_report_confirmation'] = report_identity(report, schema)
+    execute(conn, 'UPDATE general_runs SET skill_version_snapshot_json=%s WHERE run_id=%s',
+            (json.dumps(snapshot, ensure_ascii=False), run_id))
+    conn.commit()
+    return get_report(conn, run_id, user_id=user_id, role=role)
+
+
+def append_host_accounting(document, rows):
+    """Preserve counts and limitations even if the report model omits them."""
+    from collections import Counter
+    from io import BytesIO
+    from docx import Document
+    from app.services.skill_result_view_service import row_bucket, attention_explanation
+    doc = Document(BytesIO(document))
+    counts = Counter(row_bucket(r) for r in rows)
+    doc.add_heading('处理记录与检查限制', level=1)
+    doc.add_paragraph(f"对象共 {len(rows)} 个；发现问题 {counts['problem']} 个；需人工 {counts['manual']} 个；"
+                      f"未完成 {counts['not_finished']} 个；未发现问题 {counts['clear']} 个。以逐对象明细和原文为准。")
+    for row in rows:
+        explanation = attention_explanation(row.get('view') or {})
+        reasons = '；'.join(row.get('reasons') or [])
+        if explanation or reasons:
+            doc.add_paragraph(f"{row['label']}：{explanation or reasons}")
+    out = BytesIO(); doc.save(out)
+    return out.getvalue()
+
+
 def _parent(conn, run_id, *, user_id, role, generate=False):
     try:
         ensure_run_read_access(conn, run_id=run_id, user_id=user_id, role=role)
@@ -42,7 +113,11 @@ def _parent(conn, run_id, *, user_id, role, generate=False):
         raise ResultViewError('batch_report_not_batch', 409)
     child_id = _frozen_child_versions(conn, run_id).get(profile)
     version = fetch_one(conn, 'SELECT output_schema_json FROM skill_versions WHERE skill_version_id=%s', (child_id,)) if child_id else None
-    return row, loads_json((version or {}).get('output_schema_json'), {}) or {}
+    schema = loads_json((version or {}).get('output_schema_json'), {}) or {}
+    snapshot = loads_json(row.get('skill_version_snapshot_json'), {}) or {}
+    if snapshot.get('batch_report') is not None:
+        schema = {**schema, 'batch_report': snapshot['batch_report']}
+    return row, schema
 
 
 def _terminal(row):
@@ -59,6 +134,7 @@ def _view(row, report, schema, *, user_id, role):
         docx_path=(report or {}).get('docx_path') if (report or {}).get('status') == 'done' else None,
         xlsx_path=(report or {}).get('xlsx_path') if (report or {}).get('status') == 'done' else None,
         model_name=(report or {}).get('model_name'), duration_ms=(report or {}).get('duration_ms'),
+        confirmed=bool(report and (loads_json(row.get('skill_version_snapshot_json'), {}) or {}).get('batch_report_confirmation') == report_identity(report, schema)),
         can_generate=_terminal(row) and role != 'viewer' and (role == 'admin' or row['user_id'] == user_id))
 
 
@@ -289,11 +365,7 @@ def run_report(run_id):
                         from app.services.decision_result_presentation import decision_xlsx, batch_rules
                         data = decision_xlsx(rows, rules=batch_rules(conn, run_id, rows, required=True))
                     # Hash logical cells, not ZIP timestamps; includes edits and redactions.
-                    from io import BytesIO
-                    from openpyxl import load_workbook
-                    book = load_workbook(BytesIO(data), read_only=True)
-                    snapshot = [[list(r) for r in sheet.values] for sheet in book]; book.close()
-                    digest = hashlib.sha256(json.dumps(snapshot, ensure_ascii=False, separators=(',', ':')).encode()).hexdigest()
+                    digest = cells_hash(data)
                     owned = fetch_one(conn, """UPDATE batch_reports SET row_count=%s,snapshot_hash=%s
                         WHERE parent_run_id=%s AND status='running' AND started_at=%s RETURNING parent_run_id""",
                         (len(rows), digest, run_id, claimed['started_at']))
@@ -308,6 +380,7 @@ def run_report(run_id):
                 time.sleep(5)
         document, model_name = (generate_decision_document(run_id, projection, report_requirement(schema), limit_hits=limit_hits) if projection is not None
             else generate_document(run_id, data, report_requirement(schema), limit_hits=limit_hits))
+        document = append_host_accounting(document, rows)
         with get_conn() as conn:
             from app.services.batch_export_presentation import register_export
             from app.core.config import get_settings

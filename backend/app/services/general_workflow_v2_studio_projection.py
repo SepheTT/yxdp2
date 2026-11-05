@@ -309,9 +309,14 @@ def build_workflow_v2_publish_readiness(
 
     blocking: list[dict[str, Any]] = []
     from app.services.batch_check_service import fixed_batch_child
-    admin_required = fixed_batch_child(conn, stored) is not None and not is_admin
-    if admin_required:
-        blocking.append({"code": "batch_admin_publish_required"})
+    admin_required = False
+    if fixed_batch_child(conn, stored) is not None and not is_admin:
+        from app.services.fixed_batch_authoring import assert_record_version_author
+        try:
+            assert_record_version_author(conn, skill_id=skill_id, version_id=version_id, user_id=user_id)
+        except ValueError as exc:
+            admin_required = True
+            blocking.append({'code': str(exc)})
     dependencies: dict[str, Any] = {}
     frozen: dict[str, Any] = {}
     try:

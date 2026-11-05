@@ -1,0 +1,53 @@
+"""Shared construction and author authority for existing fixed batch shells.
+
+No executor and no business rules: both creation and default shortcuts use the
+same two graph owners. Dependencies are always exact published versions.
+"""
+from app.core.database import fetch_one, loads_json
+
+
+def definition_for(child, kind):
+    if kind == 'encounter':
+        from app.services.encounter_batch_workflow import fixed_batch_definition
+        return fixed_batch_definition(child)
+    from app.services.user_table_review import definition, FOLLOW_INSTRUCTIONS
+    from app.services.patient_record_skill_input import schema_fields
+    fields = schema_fields(child)
+    if len(fields) != 1 or fields[0].get('type') != 'text':
+        raise ValueError('batch_flow_single_text_required')
+    return definition(FOLLOW_INSTRUCTIONS, reviewer=dict(skill_id=child['skill_id'],
+        skill_version_id=child['skill_version_id'], input_key=fields[0]['key']))
+
+
+def assert_record_author(conn, *, skill, definition, user_id):
+    """D1: active member owning a personal, read-only, fixed record wrapper.
+
+    Admins retain their existing authority. This does not approve new single
+    record skills, grant distribution rights, or grant access to any record.
+    """
+    from app.services.batch_check_service import fixed_batch_child
+    from app.services.encounter_skill_run_launch import eligible_child
+    actor = fetch_one(conn, 'SELECT role,is_active,access_profile FROM users WHERE user_id=%s', (user_id,))
+    if (not actor or actor.get('is_active') is not True
+            or actor.get('access_profile') == 'chat_first' or actor.get('role') not in ('admin', 'member')
+            or not skill or skill.get('status') == 'archived'):
+        raise ValueError('batch_flow_author_required')
+    if actor['role'] != 'admin' and (skill.get('owner_user_id') != user_id or skill.get('visibility_scope') != 'user'):
+        raise ValueError('batch_flow_owner_required')
+    frozen = fixed_batch_child(conn, definition)
+    if not frozen:
+        raise ValueError('BATCH_FIXED_WRAPPER_REQUIRED')
+    child = eligible_child(conn, skill_id=frozen['skill_id'], version_id=frozen['skill_version_id'], user_id=user_id)
+    # Published imported skills may carry content-release acceptance instead of
+    # a local Studio approval; the existing publication owner knows both paths.
+    from app.services.patient_record_publish_service import assert_encounter_publish_ready
+    assert_encounter_publish_ready(conn, child)
+    return frozen
+
+
+def assert_record_version_author(conn, *, skill_id, version_id, user_id):
+    skill = fetch_one(conn, 'SELECT * FROM skills WHERE skill_id=%s', (skill_id,))
+    version = fetch_one(conn, 'SELECT compiled_dsl_json FROM skill_versions WHERE skill_id=%s AND skill_version_id=%s',
+                        (skill_id, version_id))
+    return assert_record_author(conn, skill=skill,
+        definition=loads_json((version or {}).get('compiled_dsl_json'), {}), user_id=user_id)

@@ -122,7 +122,11 @@ def _assert_skill_active_published(skill: dict | None) -> None:
         raise ValueError("skill_not_active_published")
 
 
-def _assert_batch_trial_access(conn, skill, user_id):
+def _assert_batch_trial_access(conn, skill, user_id, version_id=None):
+    if version_id:
+        from app.services.fixed_batch_authoring import assert_record_version_author
+        assert_record_version_author(conn, skill_id=skill['skill_id'], version_id=version_id, user_id=user_id)
+        return
     from app.services.patient_record_run_context import load_user
     if not skill or load_user(conn, user_id).role != 'admin' or skill.get('status') == 'archived':
         raise ValueError('BATCH_ADMIN_TRIAL_REQUIRED')
@@ -425,6 +429,13 @@ def build_skill_version_snapshot(version: dict[str, Any], *, conn=None, packet_s
         "published_at": version.get("published_at"),
         "_unavailable_references": version.get("_unavailable_references"),
     }
+    if version.get('runtime_mode') == 'workflow':
+        graph = version.get('compiled_dsl') or loads_json(version.get('compiled_dsl_json'), {}) or {}
+        snapshot['batch_child_versions'] = {node: child.get('skill_version_id') for node, child in
+            ((graph.get('frozen_dependencies') or {}).get('skills') or {}).items()}
+        report = (version.get('output_schema') or loads_json(version.get('output_schema_json'), {}) or {}).get('batch_report')
+        if report is not None:
+            snapshot['batch_report'] = report
     from app.services.skill_reference_scope_service import candidate
     reference_basis = candidate(version)
     if reference_basis is not None:
@@ -1012,7 +1023,7 @@ def _create_general_task_internal(
 
     # Gate 3: active published
     if batch_trial:
-        _assert_batch_trial_access(conn, skill, user_id)
+        _assert_batch_trial_access(conn, skill, user_id, skill_version_id)
     else:
         _assert_skill_active_published(skill)
 
