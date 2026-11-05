@@ -622,6 +622,24 @@ def _source_text(view, sources) -> str:
     return '\n'.join(parts)
 
 
+def _field_source_text(view, values, parts):
+    """One source/location per object, retaining the fields it supports."""
+    grouped = {}
+    refs = view.get('refs') or {}
+    for key, label in parts:
+        for ref_id in values[key]['sources']:
+            source = refs.get(ref_id) or {}
+            identity = tuple(str(source.get(k) or '') for k in (
+                'source_kind', 'document_id', 'file_id', 'parse_run_id', 'document_name',
+                'page_no', 'row', 'column_name', 'unit_id', 'start', 'end', 'quote'))
+            if not any(identity):
+                identity = (ref_id,)
+            entry = grouped.setdefault(identity, dict(ref=ref_id, labels=[]))
+            if label not in entry['labels']:
+                entry['labels'].append(label)
+    return '\n'.join('、'.join(e['labels']) + '：' + _source_text(view, [e['ref']]) for e in grouped.values())
+
+
 def attention_explanation(view):
     titles = {'coverage': '没查全的地方（需要人工核对）', 'manual': '需要人工核对的问题'}
     messages = attention_messages(view)
@@ -665,7 +683,7 @@ def _author_sheet(book, title, shape, rows):
             completion_text = '；'.join([c['label'], *[m['text'] for m in attention_messages(view) if m['group'] == 'coverage']])
         values = {f['key']: f for f in view['fields']} if view['fields'] else {s['key']: s for s in view['sections']}
         cells = [_cell(values[key].get('value', values[key].get('text'))) for key, _ in parts]
-        sources = '\n'.join(filter(None, (_source_text(view, values[key]['sources']) for key, _ in parts)))
+        sources = _field_source_text(view, values, parts)
         edited = [p for p, e in ((('conclusion', (view['conclusion'] or {}).get('edit')),) + tuple(
             (v.get('label') or v.get('title'), v.get('edit')) for v in values.values())) if e]
         note = attention_explanation(view)
