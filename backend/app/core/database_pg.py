@@ -6154,6 +6154,14 @@ def init_pg_tables() -> None:
            ON general_runs(external_run_id)
            WHERE external_run_id IS NOT NULL""",
         "CREATE INDEX IF NOT EXISTS idx_general_runs_parent_run_id ON general_runs (parent_run_id)",
+        # Independent cancellation intent must never wait for a general_runs FK/row lock.
+        """CREATE TABLE IF NOT EXISTS general_run_cancel_intents (
+           run_id VARCHAR NOT NULL,
+           attempt_key VARCHAR NOT NULL,
+           requested_at TIMESTAMPTZ NOT NULL,
+           reason TEXT,
+           PRIMARY KEY (run_id, attempt_key)
+        )""",
         """CREATE TABLE IF NOT EXISTS general_run_events (
            event_id VARCHAR PRIMARY KEY,
            run_id VARCHAR NOT NULL REFERENCES general_runs(run_id),

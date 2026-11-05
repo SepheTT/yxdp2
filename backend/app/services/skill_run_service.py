@@ -1280,7 +1280,9 @@ def _update_run_success(
             from app.services.general_task_service import _runtime_result_terminal_status
             from app.services.general_run_event_service import append_general_run_event
 
-            final_status = _runtime_result_terminal_status(result or {}, cancel_requested=bool(row.get("cancel_requested_at")))
+            from app.services.general_run_cancel_service import intent_requested
+            final_status = _runtime_result_terminal_status(result or {},
+                cancel_requested=bool(row.get("cancel_requested_at") or intent_requested(conn, run_id)))
             if (
                 (result or {}).get("patient_record_report_active") is True
                 and final_status == "success"

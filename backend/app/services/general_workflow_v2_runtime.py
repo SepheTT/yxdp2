@@ -270,9 +270,11 @@ def _cancel_requested(conn: Any, run_id: str) -> bool:
     )
     if not row:
         return False
+    from app.services.general_run_cancel_service import intent_requested
     return (
         str(row.get("status") or "") in {"cancel_requested", "cancelled"}
         or bool(row.get("cancel_requested_at"))
+        or bool(intent_requested(conn, run_id))
     )
 
 

@@ -3588,7 +3588,9 @@ def _general_run_cancel_requested(host_conn: Any | None, run_id: str) -> bool:
     status = row.get("status") if isinstance(row, dict) else row[0]
     cancel_requested_at = row.get("cancel_requested_at") if isinstance(row, dict) else row[1]
     normalized_status = str(status or "").strip().lower()
-    return normalized_status in {"success", "failed", "cancelled"} or bool(str(cancel_requested_at or "").strip())
+    from app.services.general_run_cancel_service import intent_requested
+    return (normalized_status in {"success", "failed", "cancelled"}
+            or bool(str(cancel_requested_at or "").strip()) or bool(intent_requested(host_conn, run_id)))
 
 
 def _read_ecl_runtime_json(session: Any, path: str, *, max_chars: int = 6 * 1024 * 1024) -> dict[str, Any]:
@@ -3901,7 +3903,7 @@ def run_tool_runtime_agent(
                                        detail=detail, payload=payload or {}))
         def should_continue():
             row = fetch_one(host_conn, 'SELECT status,cancel_requested_at FROM general_runs WHERE run_id=%s', (run_id,))
-            return bool(row and row['status'] != 'cancelled' and not row.get('cancel_requested_at'))
+            return bool(row) and not _general_run_cancel_requested(host_conn, run_id)
         if check_runner_trial is not None:
             check_runner_trial = resolve_trial(host_conn, run_id, version_meta, {'check_runner_trial': check_runner_trial})
         if check_runner_trial is not None:
