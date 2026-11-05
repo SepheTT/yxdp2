@@ -21,6 +21,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 中间机有真实使用者。用 `ssh`/`scp` 登录、拷贝或部署到中间机前，必须在本次对话里得到用户明确授权；授权只对当次操作有效，不沿用到之后。新功能先在本机验证通过再上中间机。
 
+### 跨助手接手
+
+- 我的进行中状态只记在长期记忆 `MEMORY.md` 的“进行中/待问”和它链接的 `project_*.md`；每条写清已完成、未完成、用户原话决定、卡在哪、下一步，状态一变就更新，让 Codex 不问我也能接着干。不另维护看板；`tasks/roadmap-2026-10.md` 和 `tasks/codex-master-board/` 都只作历史。
+- 接手 Codex 的工作：先看 `~/.codex/sessions/<年>/<月>/<日>/` 下最近的 rollout 日志，再查 `~/.codex/memories/memory_summary.md`（自动生成，会滞后）。所有状态都要对照当前代码、git 和运行中的任务核实后再动手；步骤见 `work-continuity` 技能。
+
 ### 沟通风格
 
 1. 始终用中文交流。

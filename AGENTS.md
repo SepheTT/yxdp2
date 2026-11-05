@@ -12,6 +12,8 @@ The platform itself only provides thin generic shells: citation checking, batch 
 
 **Priority docs:** `00_READ_FIRST_FOR_CODER_CLAUDE.md` — current developer guide (overrides older docs on conflict); `tasks/skill-framework-v2/goal-2026-10-16.md` — current direction.
 
+**Taking over Claude's work (live status lives here, not in a separate board):** read `~/.claude/projects/-Users-ryan-Documents-dev-vscodeprjs-yxdp2/memory/MEMORY.md` — the `进行中/待问` section first, then the linked `project_*.md` files (done / not done / the user's decisions in their own words / blocker / next step; newer dates win). `feedback_*.md` there are the user's standing rules and authorizations; apply them only within their stated scope and expiry. Claude conversation logs: `~/.claude/projects/-Users-ryan-Documents-dev-vscodeprjs-yxdp2/*.jsonl` (newest first). Everything there is a lead, not proof: verify each status against current code, git and running jobs before acting. `tasks/codex-master-board/` is a frozen 2026-11-04 reconciliation of the old board (history only, not maintained). Step-by-step takeover: the `work-continuity` skill.
+
 ## Decision and Execution Standard (Required)
 
 All AI agents and developers working in this repository must follow these rules:
