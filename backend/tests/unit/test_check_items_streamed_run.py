@@ -231,7 +231,7 @@ class CheckItemsEntriesPG(unittest.TestCase):
 class ShapedCheckItemsEntriesPG(CheckItemsEntriesPG):
     """The same three write sites with a confirmed author shape: arranged once, seal untouched."""
     shape = dict(kind='row', conclusion=dict(label='结论', options=['合理', '不合理']),
-                 fields=[dict(key='why', label='说明', type='cited_text')])
+                 fields=[dict(key='why', label='说明', type='cited_text')], show='all')
 
 
 for _name in [n for n in dir(CheckItemsEntriesPG) if n.startswith('test_')]:

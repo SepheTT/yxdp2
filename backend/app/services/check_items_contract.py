@@ -892,7 +892,8 @@ def build_check_items_report(snapshot, qualified_items, qualified_findings, miss
                     reason='【未检查】本次未形成该项结果：'+labels.get(why,'该小包未形成可保存的结果，需人工核对'),recommendation='继续读取并检查该项')
                 item,finding=qualify_item(draft,checks[c],[],extra_gaps=[why])
                 item['origin']='host_missing'
-            item.update(object_name=objects[o].get('name') or o,object_source_role=objects[o].get('source_role'),check_label=checks[c]['label'])
+            from app.services.result_display import object_label
+            item.update(object_name=object_label(objects[o].get('name') or o, snapshot['object_ids'].index(o)+1),object_source_role=objects[o].get('source_role'),check_label=checks[c]['label'])
             item['completion_state'] = ('not_checked' if item['conclusion_code'] == 'not_checked' else
                 'manual_required' if item['conclusion_code'] == 'manual_required' or item['gap_reasons'] else 'done')
             items.append(item); findings.append(finding)

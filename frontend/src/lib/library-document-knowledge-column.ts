@@ -356,6 +356,7 @@ export function resolveLibraryQaStatus(
   }
   const qa = file.document_source_qa_summary;
   if (qa) {
+    if (qa.state === 'none' && !file.doc_id) return {label:ARCHIVE_ONLY_LABEL,tone:'secondary',progressPercent:null,detail:'文件仅存档，尚未建立原文问答索引。',limited:false};
     if (qa.state === 'available' || qa.state === 'available_with_limits') {
       const limited = qa.state === 'available_with_limits';
       return {label: limited ? PARTIAL_QA_LABEL : '可以问答', tone: limited ? 'warning' : 'success', progressPercent: null, detail: null, limited};

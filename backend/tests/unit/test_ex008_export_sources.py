@@ -21,3 +21,9 @@ class ExportSourceTests(unittest.TestCase):
         self.assertIn('结论甲、结论乙', cell)
         self.assertIn('另一段原文', cell)
 
+    def test_equal_quotes_at_different_nested_locations_stay_distinct(self):
+        from app.services.skill_result_view_service import _field_source_text
+        source=dict(document_id='d',page_no=1,quote='重复句')
+        view=dict(refs={'B1':dict(source,location={'start':0}), 'B2':dict(source,location={'start':100})})
+        text=_field_source_text(view,dict(f1=dict(sources=['B1','B2'])),[('f1','结论')])
+        self.assertEqual(text.count('重复句'),2)

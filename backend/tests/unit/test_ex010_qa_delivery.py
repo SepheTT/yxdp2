@@ -31,3 +31,14 @@ class QADeliveryTests(unittest.TestCase):
             author_shape_confirmation=dict(shape_hash=shape_hash(shape),output_hash=output_hash('回答与出处')))
         candidate = assemble_form_candidate(form,checks=[],bundle_files=[dict(path='README.md',content='说明')],resources=[])
         self.assertNotIn('display',candidate['skill_spec']['output_schema']['result_contract'])
+
+    def test_answer_uses_source_evidence_instead_of_treating_input_as_a_check(self):
+        from app.services.evidence_floor_service import audit_evidence_floor, evidence_prompt
+        version=dict(output_schema={'result_contract':{'kind':'text'},'author_shape':{
+            'kind':'row','fields':[{'key':'answer','label':'回答','type':'cited_text'}],'show':'all'}})
+        text='妊娠期禁用。\n依据：《资料.pdf》第2页\n原文：妊娠期禁用。'
+        source=dict(source_ref='s1',document_id='d',document_name='资料.pdf',page_no=2,excerpt='妊娠期禁用。')
+        audit=audit_evidence_floor(text,version=version,sources=[source],source_required=True)
+        self.assertFalse(audit['needs_manual'])
+        self.assertTrue(all(f['require']=='source_text' for f in audit['findings']))
+        self.assertNotIn('逐项写检查项', evidence_prompt(version))

@@ -24,7 +24,7 @@ import {
   type ExternalExposureReadiness,
 } from "@/lib/api";
 import { ExternalRunResultView } from "@/components/external-runs/ExternalRunResultView";
-import { externalReadinessCounts, externalReadinessLabel, filePolicySummary, internalRunHref } from "@/lib/external-facade";
+import { externalBlockerLabel, externalReadinessCounts, externalReadinessLabel, filePolicySummary, internalRunHref } from "@/lib/external-facade";
 import { getStatusLabel } from "@/lib/i18n/status-map";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
@@ -113,8 +113,7 @@ function blockerText(item: ExternalExposureReadiness): string {
   if (!blockers.length) return "-";
   return blockers
     .map((blocker) => {
-      const setup = blocker.setup_fields?.length ? ` 需配置：${blocker.setup_fields.join(", ")}。` : "";
-      return `${blocker.code}: ${blocker.message}${setup}`;
+      return externalBlockerLabel(blocker);
     })
     .join("\n");
 }
@@ -699,7 +698,7 @@ export default function ExternalApisPage(): JSX.Element {
                           </div>
                           {item.profile?.materialization_status ? (
                             <Badge className="mt-2" variant={item.profile.materialization_status === "drift" ? "danger" : "outline"}>
-                              {item.profile.materialization_status}
+                              {({missing:'未配置',ready:'已准备',drift:'配置待更新',materialized:'已配置'} as Record<string,string>)[item.profile.materialization_status] || '配置待确认'}
                             </Badge>
                           ) : null}
                         </TableCell>
@@ -716,6 +715,7 @@ export default function ExternalApisPage(): JSX.Element {
                         </TableCell>
                         <TableCell className="max-w-[260px] align-top text-xs text-muted-foreground">
                           <pre className="whitespace-pre-wrap font-sans text-xs leading-5">{blockerText(item)}</pre>
+                          {item.blockers?.length ? <details className="mt-1"><summary>技术详情</summary><pre className="whitespace-pre-wrap">{JSON.stringify(item.blockers,null,2)}</pre></details> : null}
                         </TableCell>
                         <TableCell className="align-top text-right">
                           <Button variant="ghost" size="sm" asChild>

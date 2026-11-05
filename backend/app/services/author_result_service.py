@@ -55,7 +55,8 @@ def author_output_text(version) -> str:
 
 
 def _clean(text) -> str:
-    return MARKER.sub('', str(text or '')).strip()
+    from app.services.result_display import reader_text
+    return reader_text(MARKER.sub('', str(text or '')))
 
 
 def _prose(text, issued=()) -> str:
@@ -117,10 +118,12 @@ def _coverage(unchecked: int, found_problem: bool) -> dict:
     return dict(blocking=['有方面没查成，不能下没有问题的结论'], notes=[], found_problem=False)
 
 
-def _check_items(obj, refs):
+def _check_items(obj, refs, *, problems_only=False):
     completion = (obj.get('completion') or {}).get('status')
     objects, lines, basis_lines = [], [], []
     for item in obj.get('items') or []:
+        if problems_only and item.get('conclusion_code') in ('no_concern', 'not_applicable', 'out_of_scope'):
+            continue
         cited = []
         for basis in item.get('basis') or []:
             source = _basis_source(basis)
@@ -220,11 +223,17 @@ def _text(output, refs, delivered=()):
                 record_title='本次结果原文（方括号里是已核对出处的编号）')
 
 
-def materials(result) -> tuple[dict, _Refs] | tuple[None, None]:
+def materials(result, *, problems_only=False) -> tuple[dict, _Refs] | tuple[None, None]:
     refs = _Refs()
     obj = result.get('output_object') if isinstance(result.get('output_object'), dict) else None
     if obj and obj.get('schema_version') == 'check_items/v1' and isinstance(obj.get('items'), list):
-        return _check_items(obj, refs), refs
+        mats = _check_items(obj, refs, problems_only=problems_only)
+        if problems_only:
+            counts = {label: sum(i.get('conclusion_code') == code for i in obj.get('items') or [])
+                      for code, label in STATUS_LABEL.items() if code in ('no_concern', 'not_applicable', 'out_of_scope')}
+            if any(counts.values()):
+                mats['notes'].append('仅计数，不逐条展开：' + '、'.join(f'{k}{v}项' for k,v in counts.items() if v))
+        return mats, refs
     if obj and isinstance(obj.get('facts'), list) and isinstance(obj.get('issues'), list):
         return _record_report(obj, refs), refs
     # A text result audited by the platform carries that audit as its object; the result itself is still the text.
@@ -540,7 +549,7 @@ def organize(version, result, *, call_model) -> dict | None:
     from app.services.decision_rules_lifecycle import declaration
     if declaration(version) is not None:
         return _decision_shape(version, result, shape)
-    mats, refs = materials(result)
+    mats, refs = materials(result, problems_only=shape.show == 'problems_only')
     if mats is None:
         return not_organized(shape, 'manual_required', '这种结果暂不能整理成作者的结果样子，请看原始记录')
     from app.services.runtime_limit_visibility import safe_hit as hit, safe_projection

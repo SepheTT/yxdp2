@@ -805,6 +805,9 @@ export default function FileDetailPanel({
   }
 
   const attention: Array<{ key: string; node: ReactNode }> = [];
+  if (file.document_identity_conflict) {
+    attention.push({key:'subject-conflict',node:<span data-testid="file-subject-conflict">{file.document_identity_conflict.message}</span>});
+  }
   if (identityView?.source_version_state === "superseded") {
     attention.push({
       key: "superseded",

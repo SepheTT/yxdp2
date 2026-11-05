@@ -6,6 +6,7 @@ read them. Pages never re-derive results themselves.
 """
 from __future__ import annotations
 import re
+import json
 
 from app.core.database import fetch_one, loads_json
 from app.schemas.author_shape import AuthorShape, NOT_CHECKED, PENDING
@@ -629,10 +630,11 @@ def _field_source_text(view, values, parts):
     for key, label in parts:
         for ref_id in values[key]['sources']:
             source = refs.get(ref_id) or {}
-            identity = tuple(str(source.get(k) or '') for k in (
+            identity = tuple(json.dumps(source.get(k), ensure_ascii=False, sort_keys=True, default=str) for k in (
                 'source_kind', 'document_id', 'file_id', 'parse_run_id', 'document_name',
-                'page_no', 'row', 'column_name', 'unit_id', 'start', 'end', 'quote'))
-            if not any(identity):
+                'version_id', 'page_no', 'row', 'column_name', 'unit_id', 'start', 'end', 'quote',
+                'locator', 'location', 'locators', 'physical_spans', 'cell_ref', 'table_ref'))
+            if not source:
                 identity = (ref_id,)
             entry = grouped.setdefault(identity, dict(ref=ref_id, labels=[]))
             if label not in entry['labels']:

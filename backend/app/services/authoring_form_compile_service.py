@@ -492,7 +492,8 @@ def prepare_form(conn, *, form_draft_id, expected_revision, user_id, is_admin=Fa
             resolved = sessions._resolve_route(conn)
             route = sessions.route_provenance(conn, resolved)
             checks = sessions.organize_checks(conn, dict(session_id=generation['session_id'], authoring_model_provenance=route),
-                                              raw=form.checks, user_id=user_id, llm_client=llm_client)
+                                              raw=form.checks, user_id=user_id, llm_client=llm_client,
+                                              bound_reference_file_ids=form.basis_file_ids)
             for check in checks:
                 previous_check = previous_checks.get(check.get('source_quote'))
                 if previous_check is not None:
