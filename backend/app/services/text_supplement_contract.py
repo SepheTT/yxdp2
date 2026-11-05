@@ -174,6 +174,16 @@ def page_image_bbox(item: dict, page_image: dict | None) -> tuple[list | None, s
     ], ("identity" if not rotation else f"rotate_{rotation}")
 
 
+def _visual_block_owner(block: dict, structures: list[dict]) -> dict | None:
+    if block.get("block_kind") not in {"figure", "image", "table"}:
+        return None
+    return next((s for s in structures if (
+        block["block_id"] == s.get("source_block_id")
+        or block["block_id"] in (s.get("source_block_ids") or [])
+        or (block.get("source_item_id") and block["source_item_id"] == s.get("source_item_id"))
+    )), None)
+
+
 def units_for_page(ir: dict, page_no: int, *, page_image: dict | None = None) -> list[dict]:
     if page_image and (
         not ir.get("source_file_sha256")
@@ -195,11 +205,7 @@ def units_for_page(ir: dict, page_no: int, *, page_image: dict | None = None) ->
             # Figure blocks are represented by first-class figures.
             if key == "blocks" and k in {"figure", "image", "table"}:
                 structures = [*(ir.get("tables") or []), *(ir.get("figures") or [])]
-                if any(
-                    item[id_key] in (s.get("source_block_ids") or [])
-                    or (item.get("source_item_id") and item.get("source_item_id") == s.get("source_item_id"))
-                    for s in structures
-                ):
+                if _visual_block_owner(item, structures) is not None:
                     continue
                 k = "table" if k == "table" else "figure"
             table_caption_ids = {str(c) for t in ir.get("tables") or [] for c in t.get("caption_block_ids") or []}
@@ -842,6 +848,11 @@ def apply_operations(base_ir: dict, operations: list[dict], *, pdf_geometry: dic
         for p in item.get("page_numbers") or [item.get("page_no") or 0]
     )
     pages.update(p["page_no"] for p in operations)
+    structures = [*(ir.get("tables") or []), *(ir.get("figures") or [])]
+    visual_block_owners = {
+        bid: owner for bid, block in blocks.items()
+        if (owner := _visual_block_owner(block, structures)) is not None
+    }
     for page in sorted(pages):
         entries = []
         seen = set()
@@ -859,7 +870,8 @@ def apply_operations(base_ir: dict, operations: list[dict], *, pdf_geometry: dic
                     entries.append(((u["page_order_index"], order), new_block))
                     seen.add(new_block["block_id"])
         for b in blocks.values():
-            if int(b.get("page_no") or 0) == page and b["block_id"] not in seen and b.get("text"):
+            if (int(b.get("page_no") or 0) == page and b["block_id"] not in seen
+                    and b["block_id"] not in visual_block_owners and b.get("text")):
                 entries.append(((float(b.get("page_order_index") or 0), 0), b))
         for index, (_, b) in enumerate(sorted(entries, key=lambda item: item[0])):
             b["page_order_index"] = index
@@ -868,9 +880,20 @@ def apply_operations(base_ir: dict, operations: list[dict], *, pdf_geometry: dic
                     **{str(k): v for k, v in b["page_order_index_by_page"].items()},
                     str(page): index,
                 }
-            b["order_index"] = page * 100000 + index
             if "block_id" in b:
+                # Blocks use document reading order; tables have their own
+                # ordinal sequence (used to prove continuation adjacency).
+                # Only page_order_index is shared by text and visual units.
+                b["order_index"] = page * 100000 + index
                 blocks[b["block_id"]] = b
+    # A visual source block and its first-class object occupy one position.
+    # Keep the source block for provenance, without inserting a second gap
+    # between the object and its caption during page-order normalization.
+    for bid, owner in visual_block_owners.items():
+        block = blocks[bid]
+        page_orders = owner.get("page_order_index_by_page") or {}
+        block["page_order_index"] = page_orders.get(
+            str(block["page_no"]), page_orders.get(block["page_no"], owner.get("page_order_index")))
     ir["blocks"] = sorted(
         (b for b in blocks.values() if b.get("text") or b.get("block_kind") in {"figure", "image", "table"}),
         key=lambda b: (int(b.get("page_no") or 0), b.get("page_order_index", 0)),

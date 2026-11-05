@@ -1,0 +1,202 @@
+{
+  "base_commit": "cd051ac303eeed8bb7fae8135a6bb905931fdd47",
+  "export_sha256": "sha256:192ac0f1d9537f4f7e01f49a12c892356bb8bf7fee38dd33f40b93d55149cae8",
+  "documents": {
+    "36e3afa1-d9aa-46cb-b3be-d9b5e0e393f7": {
+      "operations": 5,
+      "chunks_export_before": 513,
+      "chunks_ordinary": 513,
+      "chunks_buggy": 517,
+      "chunks_fixed": 517,
+      "continuation_windows": 7,
+      "ordinary_table_content_matches_export_before": true,
+      "buggy_table_content_matches_export_after": true,
+      "buggy_continuation_changed_windows": 7,
+      "fixed_continuation_changed_windows": 0,
+      "fixed_all_table_content_matches_export_before": true,
+      "figure_count": 4,
+      "buggy_figure_captions_changed": 2,
+      "fixed_figure_captions_changed": 0,
+      "outside_boundary_removed": 0,
+      "outside_boundary_added": 0,
+      "outside_boundary_windows": 495,
+      "ordinary_historical_body_whitespace_deltas": 2,
+      "ordinary_historical_body_deltas_all_whitespace_only": true,
+      "section_path_changes_on_existing_windows": 54,
+      "reading_groups_before_after": [
+        0,
+        0
+      ],
+      "table_pairs": [
+        [
+          {
+            "table_id": "dtable_d5c08b445af2129a16c762d2",
+            "page_numbers": [
+              1
+            ],
+            "order_index": 6,
+            "page_order_index": 101,
+            "column_count": 4,
+            "caption": [
+              "表 5: EINSTEIN CHOICE 研究中的出血事件 *"
+            ],
+            "buggy_order_index": 100102,
+            "exported_after_order_index": 100102
+          },
+          {
+            "table_id": "dtable_cff07f6d8baab3124c81cff1",
+            "page_numbers": [
+              2
+            ],
+            "order_index": 7,
+            "page_order_index": 1,
+            "column_count": 4,
+            "caption": [],
+            "buggy_order_index": 200000,
+            "exported_after_order_index": 200000
+          }
+        ],
+        [
+          {
+            "table_id": "dtable_429cbba41d1f14b21f088ff8",
+            "page_numbers": [
+              3
+            ],
+            "order_index": 15,
+            "page_order_index": 67,
+            "column_count": 4,
+            "caption": [
+              "全性结果"
+            ],
+            "buggy_order_index": 300069,
+            "exported_after_order_index": 300069
+          },
+          {
+            "table_id": "dtable_07862b893b7a4a1ac625ab00",
+            "page_numbers": [
+              4
+            ],
+            "order_index": 16,
+            "page_order_index": 1,
+            "column_count": 4,
+            "caption": [],
+            "buggy_order_index": 400000,
+            "exported_after_order_index": 400000
+          }
+        ]
+      ]
+    },
+    "62de9eed-2a37-447b-a2e4-ffb335b4c18e": {
+      "operations": 1,
+      "chunks_export_before": 121,
+      "chunks_ordinary": 121,
+      "chunks_buggy": 121,
+      "chunks_fixed": 123,
+      "continuation_windows": 20,
+      "ordinary_table_content_matches_export_before": true,
+      "buggy_table_content_matches_export_after": true,
+      "buggy_continuation_changed_windows": 20,
+      "fixed_continuation_changed_windows": 0,
+      "fixed_all_table_content_matches_export_before": true,
+      "figure_count": 1,
+      "buggy_figure_captions_changed": 0,
+      "fixed_figure_captions_changed": 0,
+      "outside_boundary_removed": 0,
+      "outside_boundary_added": 0,
+      "outside_boundary_windows": 78,
+      "ordinary_historical_body_whitespace_deltas": 6,
+      "ordinary_historical_body_deltas_all_whitespace_only": true,
+      "section_path_changes_on_existing_windows": 0,
+      "reading_groups_before_after": [
+        0,
+        0
+      ],
+      "table_pairs": [
+        [
+          {
+            "table_id": "dtable_2726007176ef930ae516c873",
+            "page_numbers": [
+              1
+            ],
+            "order_index": 2,
+            "page_order_index": 26,
+            "column_count": 3,
+            "caption": [
+              "表2：富马酸丙酚替诺福韦片与其他药品之间的相互作用"
+            ],
+            "buggy_order_index": 100026,
+            "exported_after_order_index": 100026
+          },
+          {
+            "table_id": "dtable_3f7d0b9945e56fe1a92d423f",
+            "page_numbers": [
+              2
+            ],
+            "order_index": 3,
+            "page_order_index": 2,
+            "column_count": 3,
+            "caption": [],
+            "buggy_order_index": 200001,
+            "exported_after_order_index": 200001
+          }
+        ]
+      ]
+    },
+    "86dbc083-b586-4fcc-99be-4c82dd959a50": {
+      "operations": 1,
+      "chunks_export_before": 130,
+      "chunks_ordinary": 130,
+      "chunks_buggy": 131,
+      "chunks_fixed": 131,
+      "continuation_windows": 1,
+      "ordinary_table_content_matches_export_before": true,
+      "buggy_table_content_matches_export_after": true,
+      "buggy_continuation_changed_windows": 1,
+      "fixed_continuation_changed_windows": 0,
+      "fixed_all_table_content_matches_export_before": true,
+      "figure_count": 1,
+      "buggy_figure_captions_changed": 0,
+      "fixed_figure_captions_changed": 0,
+      "outside_boundary_removed": 0,
+      "outside_boundary_added": 0,
+      "outside_boundary_windows": 127,
+      "ordinary_historical_body_whitespace_deltas": 0,
+      "ordinary_historical_body_deltas_all_whitespace_only": true,
+      "section_path_changes_on_existing_windows": 7,
+      "reading_groups_before_after": [
+        0,
+        0
+      ],
+      "table_pairs": [
+        [
+          {
+            "table_id": "dtable_ade80ea2c8400e32095b2fb6",
+            "page_numbers": [
+              1
+            ],
+            "order_index": 1,
+            "page_order_index": 42,
+            "column_count": 5,
+            "caption": [
+              "表1. 报告的药物不良反应的频率（临床试验，包括文献的自发报告）"
+            ],
+            "buggy_order_index": 100042,
+            "exported_after_order_index": 100042
+          },
+          {
+            "table_id": "dtable_8508e15adc8056e983085d36",
+            "page_numbers": [
+              2
+            ],
+            "order_index": 2,
+            "page_order_index": 6,
+            "column_count": 5,
+            "caption": [],
+            "buggy_order_index": 200005,
+            "exported_after_order_index": 200005
+          }
+        ]
+      ]
+    }
+  }
+}
