@@ -375,7 +375,7 @@ class AgentRuntimePhase6ChatAdapterTests(unittest.TestCase):
                     "app.api.v1.chat._require_session_owner", return_value=session,
                 ), patch(
                     "app.services.auth_service.get_user_by_id", return_value=None,
-                ), patch("app.api.v1.chat._load_attachment_contents") as load, patch(
+                ), patch("app.services.chat_composer_policy_service.require_composer_send_allowed"), patch("app.api.v1.chat._load_attachment_contents") as load, patch(
                     "app.api.v1.chat._accept_specialized_user_message",
                 ) as accept, patch(
                     "app.services.agent_runtime_chat_adapter.ensure_runtime_session_binding",

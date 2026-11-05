@@ -34,6 +34,7 @@ export type AgentActivityDiscovery = {
 export type AgentActivitySelectionCandidate = {
   skillId: string;
   skillVersionId: string;
+  contentSourceKind?: 'request' | 'previous_answer' | 'artifact';
   name: string;
   description?: string;
   action: "inline" | "dedicated";
@@ -374,6 +375,8 @@ function buildSelection(events: RunProgressEvent[]): AgentActivitySelection | un
         executionRoute: route,
         preferredEntryShell: shell === "chat" || shell === "case_workspace" ? shell : undefined,
         selectionSourceTurnId: selectionSourceTurnId || undefined,
+        ...(['request', 'previous_answer', 'artifact'].includes(String(asRecord(candidate.content_source).kind))
+          ? { contentSourceKind: asRecord(candidate.content_source).kind as 'request' | 'previous_answer' | 'artifact' } : {}),
       } satisfies AgentActivitySelectionCandidate];
     });
     if (candidates.length === 0) continue;

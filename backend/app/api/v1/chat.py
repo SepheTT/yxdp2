@@ -1948,6 +1948,8 @@ def api_get_session(session_id: str, current_user: CurrentUser = Depends(get_cur
         )
         from app.services.chat_composer_policy_service import get_composer_policy
         composer_policy = get_composer_policy(conn, session, current_user=current_user)
+        from app.services.chat_skill_run_service import chat_skill_launch_supported
+        skill_launch_supported = chat_skill_launch_supported(conn)
         _recover_pinned_skill_pending_tool_results(conn, session)
         # v5: unified GET entry point — core rows + artifact lookup + adapter injection.
         ui_msgs = build_session_ui_messages(
@@ -1990,6 +1992,7 @@ def api_get_session(session_id: str, current_user: CurrentUser = Depends(get_cur
     result = {
         **session_payload,
         "composer_policy": composer_policy,
+        "chat_skill_launch_supported": skill_launch_supported,
         "messages": ui_msgs,
         "artifactsEnabled": artifacts_on,
         "source_qa_enabled": source_qa_enabled_for_user(s, current_user.user_id),
@@ -4372,6 +4375,8 @@ async def api_send_message(
 
     # Resolve the mutually exclusive business owner before loading attachment
     # context or writing a user row.  Ordinary legacy sessions are local
+    if req.composer_skill_mode == 'prepare' and req.requested_skill_id:
+        raise HTTPException(422, 'skill_materials_required')
     # pre-cutover history only; they never fall through to another controller.
     with get_conn() as conn:
         session = _require_session_owner(conn, session_id, user_id)
@@ -4451,6 +4456,8 @@ async def api_send_message(
             ],
             "selected_document_ids": list(req.selected_document_ids),
             "selected_collection_ids": list(req.selected_collection_ids),
+            'composer_skill_mode': req.composer_skill_mode,
+            'composer_intent': req.composer_intent,
             "requested_skill_id": str(req.requested_skill_id or "").strip(),
             "requested_skill_version_id": str(
                 req.requested_skill_version_id or ""
@@ -4595,7 +4602,7 @@ async def api_send_message(
         )
 
     selected_direct = None
-    if ingress_owner == "pi_ordinary" and not req.selection_source_turn_id and not req.retry_source_message_id:
+    if ingress_owner == "pi_ordinary" and req.composer_skill_mode != "prepare" and not req.selection_source_turn_id and not req.retry_source_message_id:
         selected_id = str(req.requested_skill_id or session.get("default_skill_id") or "").strip()
         if selected_id:
             with get_conn() as conn:
@@ -4685,7 +4692,7 @@ async def api_send_message(
                             source="requested",
                             version_id=str(req.requested_skill_version_id or "").strip() or None,
                         )
-                    elif default_target_id and req.capability_selection_decision != "native" and not req.retry_source_message_id:
+                    elif default_target_id and req.composer_skill_mode != "prepare" and req.capability_selection_decision != "native" and not req.retry_source_message_id:
                         structured_target = _freeze_default_agent_target(
                             conn,
                             skill_id=default_target_id,
@@ -4761,13 +4768,15 @@ async def api_send_message(
                         session_id=session_id,
                         original_request=req.content,
                     )
+                    dispatch_context['composer_skill_mode'] = req.composer_skill_mode
+                    dispatch_context['composer_intent'] = req.composer_intent
                     dispatch_context["execution_request"] = req.content
                     from app.services.source_qa_contract import resolve_mode
                     from app.services.source_qa_service import accept_context
                     qa_mode = resolve_mode(session, req.source_qa_mode,
                         enabled=source_qa_enabled_for_user(get_settings(), user_id),
                         has_skill=bool(structured_target),
-                        has_task=bool(session.get("default_skill_id") or structured_target or runtime_upload_ids or req.selection_source_turn_id or req.retry_source_message_id
+                        has_task=bool(req.composer_intent == "material_task" or session.get("default_skill_id") or structured_target or runtime_upload_ids or req.selection_source_turn_id or req.retry_source_message_id
                             or controlled_contract or pinned_document_context))
                     dispatch_context["answer_mode"] = qa_mode
                     if qa_mode == "source_qa":
@@ -4945,12 +4954,14 @@ def api_list_models(
 ):
     from app.services.agent_runtime_chat_adapter import AgentChatAdapterError, model_catalog
     from app.services.label_qa_source_service import availability as package_availability
+    from app.services.chat_skill_run_service import chat_skill_launch_supported
 
     try:
         with get_conn() as conn:
             settings = get_settings()
             source_qa_enabled = source_qa_enabled_for_user(settings, current_user.user_id)
             return {**model_catalog(conn, user_id=current_user.user_id, session_id=session_id),
+                "chat_skill_launch_supported": chat_skill_launch_supported(conn),
                 "source_qa_enabled": source_qa_enabled,
                 "source_qa_default_enabled": source_qa_enabled and settings.source_qa_default_enabled,
                 "label_library_qa_available": package_availability()['available'] if source_qa_enabled else False}
@@ -5036,7 +5047,12 @@ def _fetch_runs_for_session(conn, session_id: str) -> list[dict]:
            ORDER BY gr.created_at DESC""",
         (f"%{session_id}%",),
     )
-    return [dict(row) for row in candidate_runs if _run_chat_session_id(row) == session_id]
+    linked = fetch_all(conn, """SELECT gr.* FROM general_runs gr
+        JOIN chat_skill_run_links l ON l.run_id=gr.run_id WHERE l.session_id=%s
+        ORDER BY gr.created_at DESC""", (session_id,))
+    by_id = {r['run_id']: dict(r) for r in candidate_runs if _run_chat_session_id(r) == session_id}
+    by_id.update({r['run_id']: dict(r) for r in linked})
+    return sorted(by_id.values(), key=lambda r: str(r.get('created_at') or ''), reverse=True)
 
 
 def _get_skill_name_from_run(run: dict, skills_cache: dict[str, str]) -> str:
@@ -5263,6 +5279,13 @@ def api_get_session_runs(
     # Assemble results — run-first, all runs included
     results = []
     for run in all_runs:
+        if fetch_one(conn, 'SELECT 1 FROM chat_skill_run_links WHERE run_id=%s', (run['run_id'],)):
+            from app.services.chat_skill_run_service import authorized_detail
+            from app.services.skill_run_router_service import SkillRunRouteError
+            try:
+                authorized_detail(conn, run['run_id'], current_user=current_user)
+            except (HTTPException, ValueError, SkillRunRouteError):
+                continue
         results.append({
             "run_id": run["run_id"],
             "skill_name": _get_skill_name_from_run(run, skills_cache),
@@ -5448,3 +5471,21 @@ def api_patient_record_qa_cancel(session_id: str, run_id: str,
                                  current_user: CurrentUser = Depends(get_current_user)):
     from app.services.patient_record_qa_store import cancel
     return cancel(session_id,current_user,run_id)
+
+
+@router.get('/sessions/{session_id}/skill-runs/{run_id}/card')
+def read_chat_skill_run_card(session_id: str, run_id: str,
+    current_user: CurrentUser = Depends(get_current_user)):
+    from fastapi.responses import JSONResponse
+    from app.schemas.common import ok
+    from app.services.chat_skill_run_service import project_chat_run_card
+    from app.services.skill_run_router_service import SkillRunRouteError
+    from app.services.skill_result_view_service import ResultViewError
+    try:
+        with get_conn() as conn:
+            card = project_chat_run_card(conn, session_id, run_id, current_user=current_user)
+        return JSONResponse(ok(card), headers={'Cache-Control': 'private, no-store'})
+    except (HTTPException, SkillRunRouteError, ResultViewError) as exc:
+        status = exc.status if isinstance(exc, ResultViewError) else exc.status_code
+        message = {403: '当前无权查看此运行', 404: '此运行不存在或已删除'}.get(status, '暂时读取失败，请重试')
+        raise HTTPException(status, message, headers={'Cache-Control': 'private, no-store'}) from exc

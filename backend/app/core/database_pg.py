@@ -5184,6 +5184,45 @@ def _defer_schema_lock_conflicts(initializer):
     return initialize
 
 
+CHAT_SKILL_RUN_LINKS_DDL = """CREATE TABLE IF NOT EXISTS chat_skill_run_links (
+    link_id varchar PRIMARY KEY,
+    session_id varchar NOT NULL REFERENCES chat_sessions(session_id) ON DELETE CASCADE,
+    client_request_id varchar NOT NULL,
+    request_hash varchar(64) NOT NULL,
+    run_id varchar NOT NULL REFERENCES general_runs(run_id) ON DELETE RESTRICT,
+    user_message_id varchar NOT NULL REFERENCES chat_messages(message_id) ON DELETE CASCADE,
+    card_message_id varchar NOT NULL REFERENCES chat_messages(message_id) ON DELETE CASCADE,
+    requested_skill_id varchar NOT NULL REFERENCES skills(skill_id),
+    requested_version_id varchar NOT NULL REFERENCES skill_versions(skill_version_id),
+    launch_kind varchar NOT NULL CHECK (launch_kind IN ('general','record_batch','table')),
+    created_by varchar NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE(session_id,client_request_id), UNIQUE(run_id),
+    UNIQUE(user_message_id), UNIQUE(card_message_id)
+)"""
+CHAT_SKILL_RUN_LINKS_INDEX_DDL = """CREATE INDEX IF NOT EXISTS idx_chat_skill_run_links_session
+    ON chat_skill_run_links(session_id,created_at,link_id)"""
+
+chat_skill_run_links = Table(
+    'chat_skill_run_links', metadata,
+    Column('link_id', String, primary_key=True),
+    Column('session_id', String, ForeignKey('chat_sessions.session_id', ondelete='CASCADE'), nullable=False),
+    Column('client_request_id', String, nullable=False),
+    Column('request_hash', String(64), nullable=False),
+    Column('run_id', String, ForeignKey('general_runs.run_id', ondelete='RESTRICT'), nullable=False, unique=True),
+    Column('user_message_id', String, ForeignKey('chat_messages.message_id', ondelete='CASCADE'), nullable=False, unique=True),
+    Column('card_message_id', String, ForeignKey('chat_messages.message_id', ondelete='CASCADE'), nullable=False, unique=True),
+    Column('requested_skill_id', String, ForeignKey('skills.skill_id'), nullable=False),
+    Column('requested_version_id', String, ForeignKey('skill_versions.skill_version_id'), nullable=False),
+    Column('launch_kind', String, nullable=False),
+    Column('created_by', String, nullable=False),
+    Column('created_at', DateTime(timezone=True), nullable=False, server_default=text('now()')),
+    UniqueConstraint('session_id', 'client_request_id'),
+    CheckConstraint("launch_kind IN ('general','record_batch','table')"),
+    Index('idx_chat_skill_run_links_session', 'session_id', 'created_at', 'link_id'),
+)
+
+
 @_defer_schema_lock_conflicts
 def init_pg_tables() -> None:
     """Create/upgrade the same schema using bounded, small transactions."""
@@ -5191,6 +5230,8 @@ def init_pg_tables() -> None:
 
     # Idempotent schema migrations for columns added after initial release
     _migrations = [
+        CHAT_SKILL_RUN_LINKS_DDL,
+        CHAT_SKILL_RUN_LINKS_INDEX_DDL,
         "CREATE INDEX IF NOT EXISTS idx_chat_sessions_owner_visible_updated ON chat_sessions(user_id,status,updated_at)",
         "ALTER TABLE agent_run_bindings ADD COLUMN IF NOT EXISTS terminal_confirmed_at TIMESTAMPTZ",
         "ALTER TABLE llm_model_registry ADD COLUMN IF NOT EXISTS model_capacity JSONB",

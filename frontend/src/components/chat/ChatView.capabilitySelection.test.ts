@@ -7,6 +7,7 @@ import type {
 import {
   capabilitySelectionCandidateForOrdinal,
   capabilitySelectionCandidateLabel,
+  capabilitySelectionNeedsMaterials,
   createFreshDedicatedSkillTask,
   currentCapabilitySelection,
   dispatchCapabilitySelection,
@@ -162,6 +163,7 @@ function selectionProgress(
             execution_route: candidate.executionRoute,
             preferred_entry_shell: candidate.preferredEntryShell,
             selection_source_turn_id: candidate.selectionSourceTurnId,
+            ...(candidate.contentSourceKind ? { content_source: { kind: candidate.contentSourceKind } } : {}),
           }],
         },
       },
@@ -921,6 +923,20 @@ async function main() {
     "1", { ...dedicatedOptions, lock: { current: false } } as any), true);
   await flushPromises();
   assert.equal(dedicatedRequests.length, requestsBefore + 1);
+
+  assert.equal(capabilitySelectionNeedsMaterials(childCandidate), true);
+  for (const contentSourceKind of ['previous_answer', 'artifact'] as const) {
+    const sourceCandidate = { ...childCandidate, contentSourceKind };
+    assert.equal(capabilitySelectionNeedsMaterials(sourceCandidate), false);
+    const selection = currentCapabilitySelection([assistantMessage('source-tool')],
+      { 'source-tool': selectionProgress(sourceCandidate) });
+    assert.equal(selection?.candidates[0].contentSourceKind, contentSourceKind);
+    let body: unknown;
+    dispatchCapabilitySelection(sourceCandidate, '处理原回答', { ...childOptions, lock: { current: false },
+      append: async (_message, options) => { body = options.body; } });
+    await flushPromises();
+    assert.equal((body as { composer_skill_mode?: unknown }).composer_skill_mode, null);
+  }
 
   console.log("ChatView capability selection request tests passed");
 }

@@ -191,14 +191,14 @@ async function main(){
   fireEvent.click(screen.getByRole('button',{name:'发送消息'}));
   await waitFor(()=>assert.equal(requests.length,before+1));
   assert.equal(requests[before].body.source_qa_mode,mode);
-  assert.deepEqual(Object.keys(requests[before].body).sort(),['client_message_id','content','source_qa_mode']);
+  assert.deepEqual(Object.keys(requests[before].body).sort(),['client_message_id','composer_skill_mode','content','source_qa_mode']);
   await waitFor(()=>assert.equal(readPendingFirstTurn(sessionStorage,currentSessionId),null));
   assert.equal(screen.queryByRole('checkbox',{name:'药品说明书库'}),null);
   fireEvent.change(screen.getByRole('textbox'),{target:{value:'乙药注射液的合成追问'}});
   fireEvent.click(screen.getByRole('button',{name:'发送消息'}));
   await waitFor(()=>assert.equal(requests.length,before+2));
   assert.equal(requests[before+1].body.source_qa_mode,mode);
-  assert.deepEqual(Object.keys(requests[before+1].body).sort(),['client_message_id','content',
+  assert.deepEqual(Object.keys(requests[before+1].body).sort(),['client_message_id','composer_skill_mode','content',
     ...(mode==='source_qa'?['selected_collection_ids','selected_document_ids']:[]),'source_qa_mode']);
   cleanup();
  }
@@ -214,7 +214,7 @@ async function main(){
  fireEvent.click(screen.getByRole('button',{name:'发送消息'}));
  await waitFor(()=>assert.equal(requests.length,scopedBefore+1));
  assert.equal(requests[scopedBefore].body.source_qa_mode,'source_qa');
- assert.deepEqual(Object.keys(requests[scopedBefore].body).sort(),['client_message_id','content','referenced_file_ids','source_qa_mode']);
+ assert.deepEqual(Object.keys(requests[scopedBefore].body).sort(),['client_message_id','composer_skill_mode','content','referenced_file_ids','source_qa_mode']);
  assert.deepEqual(requests[scopedBefore].body.referenced_file_ids,['synthetic-reference']);
  await waitFor(()=>assert.equal(readPendingFirstTurn(sessionStorage,currentSessionId),null));
  cleanup();
@@ -234,7 +234,8 @@ async function main(){
   const before=requests.length;
   fireEvent.keyDown(composerText,{key:'Enter',code:'Enter'});
   if(selected){
-   await waitFor(()=>assert.ok(screen.getByRole('button',{name:'打开技能运行页'})));
+   await waitFor(()=>assert.ok(screen.getByTestId('skill-run-material-form')));
+   assert.equal(screen.queryByRole('button',{name:'打开技能运行页'}),null);
    assert.equal((screen.getByRole('button',{name:'发送消息'}) as HTMLButtonElement).disabled,true);
    assert.equal(requests.length,before);assert.equal((composerText as HTMLTextAreaElement).value,'新任务合成指令');cleanup();continue;
   }

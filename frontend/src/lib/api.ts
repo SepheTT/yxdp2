@@ -1102,7 +1102,26 @@ export function requestSavedVersionPreviewStream(skillId: string, versionId: str
   });
 }
 
+export type ChatRunOrigin = {
+  session_id: string; client_request_id: string; user_text: string; selection_source_turn_id?: string;
+  requested_skill_id?: string; requested_version_id?: string;
+};
+export type ChatSkillRunCardData = {
+  schema: 'chat_skill_run_card/v1'; link_id: string; run_id: string; title: string; status: string;
+  result_kind: 'check' | 'document' | 'other';
+  counts: { issues: number | null; manual: number | null; unfinished: number | null;
+    unit: 'item' | 'record' | 'object'; coverage_known: boolean } | null;
+  issues_preview: { title: string; kind?: 'issue' | 'manual'; report_href: string }[]; progress_label: string; report_href: string;
+  can_export: boolean; can_cancel: boolean; can_continue: boolean;
+  failure_summary?: string | null; failure_stage?: string | null; coverage_note?: string | null; can_rerun?: boolean;
+};
+export async function getChatSkillRunCard(sessionId: string, runId: string): Promise<ChatSkillRunCardData> {
+  return requestJson<ChatSkillRunCardData>(`/chat/sessions/${encodeURIComponent(sessionId)}/skill-runs/${encodeURIComponent(runId)}/card`,
+    { headers: userHeaders(), cache: 'no-store' });
+}
+
 export type SkillRunCreatePayload = {
+  chat_origin?: ChatRunOrigin;
   skill_id: string;
   /**
    * Exact published version to run. The publish handoff's 「立即运行」 opens a
@@ -7225,6 +7244,8 @@ export type ChatSession = {
 };
 
 export type ApiChatMessage = {
+  messageType?: 'skill_run_request' | 'skill_run_card';
+  skillRunCard?: ChatSkillRunCardData;
   id: string;
   role: "user" | "assistant";
   content: string;
@@ -7301,6 +7322,8 @@ export type ChatSessionDetail = ChatSession & {
 
 /** Body for POST /chat/sessions/:id/messages */
 export type SendChatMessageBody = {
+  composer_skill_mode?: 'prepare';
+  composer_intent?: 'material_task';
   source_qa_mode?: "source_qa" | "enhanced";
   content: string;
   client_message_id?: string;
@@ -11384,7 +11407,7 @@ export function getBatchCheckReadiness(skillId: string, versionId: string, trial
 }
 // Mirrors backend BATCH_OBJECT_MAX (schemas/skill_runs.py): objects per table or record batch.
 export const BATCH_OBJECT_MAX = 300;
-export type BatchCheckCreatePayload = { skill_id: string; skill_version_id: string;
+export type BatchCheckCreatePayload = { chat_origin?: ChatRunOrigin; skill_id: string; skill_version_id: string;
   encounters: import('@/components/skill-run/batch-check-types').BatchResource[]; focus: string; trial?: boolean; general_input?: Record<string, unknown> };
 export function createBatchCheck(payload: BatchCheckCreatePayload) {
   return requestJson<{ run_id: string }>('/skill-runs/batch-check', { method: 'POST', body: JSON.stringify(payload) });
@@ -11413,7 +11436,7 @@ export function inspectTableReview(payload: { skill_id: string; skill_version_id
 export function previewTableReview(payload: { skill_id: string; skill_version_id: string; file_id: string; mapping: import('@/components/skill-run/table-review-types').TableMapping }) {
   return requestJson<import('@/components/skill-run/table-review-types').TablePreview>('/skill-runs/table-review/preview', { method: 'POST', body: JSON.stringify(payload) });
 }
-export type TableReviewStartPayload = { skill_id: string; skill_version_id: string; file_id: string; mapping: import('@/components/skill-run/table-review-types').TableMapping; material_hash: string };
+export type TableReviewStartPayload = { chat_origin?: ChatRunOrigin; skill_id: string; skill_version_id: string; file_id: string; mapping: import('@/components/skill-run/table-review-types').TableMapping; material_hash: string };
 export function startTableReview(payload: TableReviewStartPayload) {
   return requestJson<{ run_id: string }>('/skill-runs/table-review/start', { method: 'POST', body: JSON.stringify(payload) });
 }

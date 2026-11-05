@@ -91,6 +91,12 @@ export function capabilitySelectionCandidateForOrdinal(
   return selection.candidates[ordinal - 1] ?? null;
 }
 
+/** Ordinary composer selections prepare the shared formal launch, without a Pi child. */
+export function capabilitySelectionNeedsMaterials(candidate: AgentActivitySelectionCandidate): boolean {
+  return !['previous_answer', 'artifact'].includes(candidate.contentSourceKind || '')
+    && (candidate.action === 'inline' || candidate.validatedTarget.kind === 'run_page');
+}
+
 export function capabilitySelectionCandidateLabel(
   candidate: AgentActivitySelectionCandidate,
   index: number,
@@ -194,6 +200,7 @@ export type CapabilitySelectionDispatcherOptions = {
   append: (
     message: CapabilitySelectionUserMessage,
     options: { body: {
+      composer_skill_mode?: null;
       requested_skill_id: string;
       requested_skill_version_id: string;
       selection_source_turn_id: string;
@@ -336,6 +343,7 @@ export function dispatchCapabilitySelection(
       { role: "user", content: visibleUserMessage },
       {
         body: {
+          ...(['previous_answer', 'artifact'].includes(candidate.contentSourceKind || '') ? { composer_skill_mode: null } : {}),
           requested_skill_id: candidate.skillId,
           requested_skill_version_id: candidate.skillVersionId,
           selection_source_turn_id: candidate.selectionSourceTurnId,

@@ -295,6 +295,7 @@ def _create_general_skill_run(
     user_id: str,
     is_admin: bool,
     skill: dict[str, Any] | None = None,
+    chat_launch=None,
 ) -> dict[str, Any]:
     _ensure_general_engine_enabled()
     _validate_general_request(payload)
@@ -352,6 +353,7 @@ def _create_general_skill_run(
             # The publish handoff pins an exact published version; the policy
             # inside create_general_task re-validates it against this Skill.
             skill_version_id=str(payload.skill_version_id or "").strip() or None,
+            **({"chat_launch": chat_launch} if chat_launch is not None else {}),
         )
     except ValueError as exc:
         raise map_general_task_error(exc) from exc
@@ -558,6 +560,7 @@ async def create_skill_run(
     user_id: str,
     is_admin: bool,
     role: str = "",
+    chat_launch=None,
 ) -> dict[str, Any]:
     skill = _load_skill_route_meta(conn, payload.skill_id)
     if not skill:
@@ -566,7 +569,21 @@ async def create_skill_run(
     runner_scope = _resolve_runner_scope(skill)
     if runner_scope != "general":
         raise SkillRunRouteError(422, "runtime adapter is unavailable")
-    return _create_general_skill_run(conn, payload, user_id=user_id, is_admin=is_admin, skill=skill)
+    if payload.chat_origin is not None and chat_launch is None:
+        from app.services.chat_skill_run_service import validate_chat_origin
+        from app.services.patient_record_run_context import load_user
+        if payload.runtime_options.stream or payload.case_id:
+            raise SkillRunRouteError(422, 'chat_skill_run_general_nonstream_required')
+        chat_launch = validate_chat_origin(conn, payload.chat_origin, actor=load_user(conn, user_id),
+            requested_skill_id=payload.skill_id, requested_version_id=payload.skill_version_id,
+            launch_kind='general', business_request=payload.model_dump(exclude={'chat_origin'}))
+    if chat_launch is not None:
+        from app.services.chat_skill_run_service import lock_and_replay_chat_launch
+        replay = lock_and_replay_chat_launch(conn, chat_launch)
+        if replay is not None:
+            return {**replay, 'runner_scope': 'general', 'primary_skill_id': payload.skill_id}
+    return _create_general_skill_run(conn, payload, user_id=user_id, is_admin=is_admin, skill=skill,
+                                     **({'chat_launch': chat_launch} if chat_launch is not None else {}))
 
 
 # The conclusion a run list shows: the author result (latest human edit first, platform state over the

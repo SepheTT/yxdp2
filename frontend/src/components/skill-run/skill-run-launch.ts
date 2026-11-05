@@ -1,7 +1,7 @@
 import {
   BATCH_OBJECT_MAX, createBatchCheck, createUnifiedSkillRun, getBatchCheckReadiness,
   getLibraryFile, startTableReview, uploadCaseFiles,
-  type BatchCheckCreatePayload, type LibraryFile, type PatientRecordRefresh,
+  type ChatRunOrigin, type BatchCheckCreatePayload, type LibraryFile, type PatientRecordRefresh,
   type SkillRunConfigV2, type SkillRunCreatePayload, type TableReviewStartPayload,
 } from '@/lib/api';
 import { prepareRecordInputs } from '@/lib/patient-record-refresh';
@@ -27,7 +27,7 @@ export type MaterialValidation = { missing: string[]; errors: string[]; ready: b
 export type PreparedLaunch = (
   | { kind: 'general'; payload: SkillRunCreatePayload }
   | { kind: 'record_batch'; payload: BatchCheckCreatePayload }
-  | { kind: 'table'; payload: TableReviewStartPayload }) & { refreshResults?: PatientRecordRefresh[] };
+  | { kind: 'table'; payload: TableReviewStartPayload }) & { refreshResults?: PatientRecordRefresh[]; requestedSkill?: { skill_id: string; skill_version_id: string } };
 export const resourceOnly = ({ encounter_id, version_id }: SelectedRecord) => ({ encounter_id, version_id });
 export function materialFields(config: SkillRunConfigV2): Record<string, unknown>[] {
   const raw = config.input_schema?.fields || [];
@@ -160,7 +160,7 @@ export async function prepareSkillLaunch(config: SkillRunConfigV2, draft: SkillM
   }
   fail(checked);
   const table = tableTarget(config);
-  if (table) { const prepared = checked.preparedTable!; return { kind: 'table', payload: { ...table, file_id: prepared.fileId, mapping: prepared.mapping, material_hash: prepared.materialHash } }; }
+  if (table) { const prepared = checked.preparedTable!; return { kind: 'table', ...(table.skill_id !== config.skill_id || table.skill_version_id !== config.selected_version_id ? { requestedSkill: { skill_id: config.skill_id, skill_version_id: config.selected_version_id! } } : {}), payload: { ...table, file_id: prepared.fileId, mapping: prepared.mapping, material_hash: prepared.materialHash } }; }
   const fields = materialFields(config), flow = isWorkflowV2RunConfig(config);
   const refreshRecords = async () => {
     const results = await deps.prepareRecordInputs(checked.recordsByField);
@@ -210,33 +210,9 @@ export async function prepareSkillLaunch(config: SkillRunConfigV2, draft: SkillM
     supplementary_files: fields.some(f => f.type === 'encounter') && !flow ? supplementaryRequest(checked.supplementary) : undefined,
     runtime_options: { safe_mode: false, options: {} } }, refreshResults: refresh };
 }
-export async function launchPreparedSkillRun(launch: PreparedLaunch): Promise<{ run_id: string }> {
-  if (launch.kind === 'table') return startTableReview(launch.payload);
-  if (launch.kind === 'record_batch') return createBatchCheck(launch.payload);
-  return createUnifiedSkillRun(launch.payload);
-}
-
-/** B's reversible handoff stores material references, never a prepared run or a readiness receipt. */
-export async function materialRunPageHref(config: SkillRunConfigV2, draft: SkillMaterialDraft): Promise<string> {
-  const files = [];
-  for (const file of assignMaterialFiles(config, draft.files)) {
-    if (file.status === 'uploading' || file.metadataError || ['failed', 'missing'].includes(file.status)) throw Error(`${file.name}尚不可用，请重试或移除`);
-    const fileId = file.fileId || (file.localFile ? (await uploadCaseFiles([file.localFile]))[0] : undefined);
-    if (!fileId) throw Error(`${file.name}上传未完成`);
-    files.push({ fileId, name: file.name, slotKey: file.slotKey, source: file.source, status: 'readable' });
-  }
-  const key = `composer-${crypto.randomUUID()}`;
-  sessionStorage.setItem(`skill-material-draft:${key}`, JSON.stringify({ skillId: config.skill_id, versionId: config.selected_version_id,
-    values: draft.values, files, recordsByField: Object.fromEntries(Object.entries(draft.recordsByField).map(([field, rows]) => [field, rows.map(resourceOnly)])),
-    supplementary: draft.supplementary, tableFileId: draft.preparedTable?.fileId || (tableTarget(config) ? files[0]?.fileId : undefined) }));
-  return `/skills/${encodeURIComponent(config.skill_id)}/run?${new URLSearchParams({ skill_version_id: config.selected_version_id || '', material_draft: key })}`;
-}
-export async function restoreMaterialRunDraft(config: SkillRunConfigV2, key: string): Promise<{ draft: SkillMaterialDraft; tableFileId?: string }> {
-  const raw = sessionStorage.getItem(`skill-material-draft:${key}`);
-  if (!raw) throw Error('带入的材料草稿已失效，请重新填写');
-  const stored = JSON.parse(raw);
-  if (stored.skillId !== config.skill_id || stored.versionId !== config.selected_version_id) throw Error('材料草稿与当前技能版本不一致，请重新选择');
-  const draft = { ...newSkillMaterialDraft(config), values: stored.values, files: assignMaterialFiles(config, stored.files), supplementary: stored.supplementary };
-  for (const [field, rows] of Object.entries(stored.recordsByField || {})) draft.recordsByField[field] = await hydrateRunPreselection(rows as import('./batch-check-types').BatchResource[], config.skill_id);
-  return { draft, tableFileId: stored.tableFileId };
+export async function launchPreparedSkillRun(launch: PreparedLaunch, chatOrigin?: ChatRunOrigin): Promise<{ run_id: string }> {
+  const origin = chatOrigin ? { chat_origin: { ...chatOrigin, ...(launch.requestedSkill ? { requested_skill_id: launch.requestedSkill.skill_id, requested_version_id: launch.requestedSkill.skill_version_id } : {}) } } : {};
+  if (launch.kind === 'table') return startTableReview({ ...launch.payload, ...origin });
+  if (launch.kind === 'record_batch') return createBatchCheck({ ...launch.payload, ...origin });
+  return createUnifiedSkillRun({ ...launch.payload, ...origin });
 }

@@ -16,10 +16,10 @@ import { RunDescription } from './RunDescription';
 import { hydrateRunPreselection, readRunPreselection } from './run-preselection';
 import { SkillRunsMaintenanceNotice, useSkillRunsMaintenanceStatus } from './SkillRunsMaintenanceNotice';
 import { SkillRunMaterialForm } from './SkillRunMaterialForm';
-import { MaterialPreparationError, assignMaterialFiles, batchRecords, launchPreparedSkillRun, materialFields, newSkillMaterialDraft, prepareSkillLaunch, restoreMaterialRunDraft, tableTarget, validateSkillMaterials, type SkillMaterialDraft } from './skill-run-launch';
+import { MaterialPreparationError, assignMaterialFiles, batchRecords, launchPreparedSkillRun, materialFields, newSkillMaterialDraft, prepareSkillLaunch, tableTarget, validateSkillMaterials, type SkillMaterialDraft } from './skill-run-launch';
 import type { BatchResource } from './batch-check-types';
 
-type Props = { skillId: string; versionId?: string | null; preselectedFileId?: string | null; fromRunId?: string | null; fixedEncounter?: BatchResource | null; batchSelectionKey?: string | null; batchInitiallyOpen?: boolean; materialDraftKey?: string | null };
+type Props = { skillId: string; versionId?: string | null; preselectedFileId?: string | null; fromRunId?: string | null; fixedEncounter?: BatchResource | null; batchSelectionKey?: string | null; batchInitiallyOpen?: boolean };
 export function UnifiedSkillRunPage(props: Props) {
   const [config, setConfig] = useState<SkillRunConfigV2 | null>(null);
   const [error, setError] = useState('');
@@ -31,17 +31,17 @@ export function UnifiedSkillRunPage(props: Props) {
   }, [props.skillId, props.versionId]);
   if (!config) return <><Header fixed /><Main>{error ? <p role="alert">{error}</p> : <Skeleton className="h-60" />}</Main></>;
   if (isDedicatedSkillRunEntry(config)) return <CaseSkillRunPage {...props} />;
-  return <RunForm key={`${props.skillId}:${config.selected_version_id}:${props.preselectedFileId || ''}:${props.fixedEncounter?.encounter_id || ''}:${props.fixedEncounter?.version_id || ''}:${props.batchSelectionKey || ''}:${props.fromRunId || ''}:${props.materialDraftKey || ''}`} {...props} config={config} />;
+  return <RunForm key={`${props.skillId}:${config.selected_version_id}:${props.preselectedFileId || ''}:${props.fixedEncounter?.encounter_id || ''}:${props.fixedEncounter?.version_id || ''}:${props.batchSelectionKey || ''}:${props.fromRunId || ''}`} {...props} config={config} />;
 }
-function RunForm({ skillId, config, fixedEncounter = null, batchSelectionKey = null, batchInitiallyOpen = false, preselectedFileId, fromRunId, materialDraftKey }: Props & { config: SkillRunConfigV2 }) {
+function RunForm({ skillId, config, fixedEncounter = null, batchSelectionKey = null, batchInitiallyOpen = false, preselectedFileId, fromRunId }: Props & { config: SkillRunConfigV2 }) {
   const router = useRouter();
   const { user } = useAuth();
   const maintenance = useSkillRunsMaintenanceStatus();
   const [draft, setDraft] = useState<SkillMaterialDraft>(() => ({ ...newSkillMaterialDraft(config),
     files: assignMaterialFiles(config, preselectedFileId ? [{ fileId: preselectedFileId, name: '带入文件', status: 'readable', source: 'library' }] : []),
-    preparing: Boolean(fixedEncounter || batchSelectionKey || materialDraftKey),
+    preparing: Boolean(fixedEncounter || batchSelectionKey),
   }));
-  const [tableFileId, setTableFileId] = useState(preselectedFileId || undefined);
+  const tableFileId = preselectedFileId || undefined;
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
   const lock = useRef(false);
   const blocked = !['admin', 'member'].includes(user?.role || '') ? '当前账号没有运行权限。' : maintenance?.create_accept === false ? '当前处于运行维护状态，暂不接受新运行。' : '';
@@ -51,11 +51,6 @@ function RunForm({ skillId, config, fixedEncounter = null, batchSelectionKey = n
     let live = true;
     void (async () => {
       try {
-        if (materialDraftKey) {
-          const restored = await restoreMaterialRunDraft(config, materialDraftKey);
-          if (live) { setDraft(restored.draft); setTableFileId(restored.tableFileId); }
-          return;
-        }
         const initial = readRunPreselection(fixedEncounter, batchSelectionKey);
         if (!initial.length) return;
         const field = materialFields(config).filter(f => f.type === 'encounter' || f.type === 'list<encounter>');
@@ -66,7 +61,7 @@ function RunForm({ skillId, config, fixedEncounter = null, batchSelectionKey = n
       finally { if (live) setDraft(d => ({ ...d, preparing: false })); }
     })();
     return () => { live = false; };
-  }, [skillId, config, fixedEncounter?.encounter_id, fixedEncounter?.version_id, batchSelectionKey, materialDraftKey]);
+  }, [skillId, config, fixedEncounter?.encounter_id, fixedEncounter?.version_id, batchSelectionKey]);
   async function submit() {
     if (lock.current || blocked || !validation.ready) return;
     lock.current = true; setBusy(true); setError('');

@@ -723,6 +723,19 @@ def create_batch(conn, payload, *, user_id):
     from app.services.general_task_service import _create_general_task_internal
     from app.services.patient_record_run_context import load_user
     actor = load_user(conn, user_id)
+    chat_launch = None
+    if payload.chat_origin:
+        from app.services.chat_skill_run_service import validate_chat_origin
+        if payload.trial:
+            raise HTTPException(422, 'chat_skill_run_trial_not_allowed')
+        chat_launch = validate_chat_origin(conn, payload.chat_origin, actor=actor,
+            requested_skill_id=payload.skill_id, requested_version_id=payload.skill_version_id,
+            launch_kind='record_batch', business_request=payload.model_dump(exclude={'chat_origin'}))
+    if chat_launch is not None:
+        from app.services.chat_skill_run_service import lock_and_replay_chat_launch
+        replay = lock_and_replay_chat_launch(conn, chat_launch)
+        if replay is not None:
+            return replay
     wrapper = available_wrapper(conn, skill_id=payload.skill_id, version_id=payload.skill_version_id, user_id=user_id, trial=payload.trial)
     from app.services.patient_record_skill_input import schema_fields
     child = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_id=%s AND skill_version_id=%s',
@@ -733,7 +746,8 @@ def create_batch(conn, payload, *, user_id):
     try:
         return _create_general_task_internal(conn, {'skill_id': wrapper['skill_id'],
             'general_input': {**payload.general_input, 'encounters': [item.model_dump() for item in payload.encounters], 'focus': payload.focus}},
-            user_id=user_id, is_admin=actor.role == 'admin', skill_version_id=wrapper['skill_version_id'], batch_trial=payload.trial)
+            user_id=user_id, is_admin=actor.role == 'admin', skill_version_id=wrapper['skill_version_id'], batch_trial=payload.trial,
+            **({'chat_launch': chat_launch} if chat_launch is not None else {}))
     except ValueError as exc:
         raise HTTPException(409, 'BATCH_INPUT_OR_SKILL_UNAVAILABLE') from exc
 

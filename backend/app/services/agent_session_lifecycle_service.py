@@ -60,6 +60,8 @@ def create_lifecycle_operation(
     )
     if session is None:
         raise AgentSessionLifecycleError("chat_session_not_found", status_code=404)
+    from app.services.chat_skill_run_service import require_no_active_runs
+    require_no_active_runs(conn, chat_session_id)
     is_legacy = session.get("runtime_kind") != "pi_v1"
     if is_legacy and not allow_legacy:
         raise AgentSessionLifecycleError("agent_lifecycle_legacy_session", status_code=409)
@@ -153,6 +155,9 @@ def create_bulk_delete_request(
              ORDER BY session_id FOR UPDATE""",
         (subject_user_id,),
     )
+    from app.services.chat_skill_run_service import require_no_active_runs
+    for session in rows:
+        require_no_active_runs(conn, str(session['session_id']))
     operations: list[dict[str, str]] = []
     legacy_ids: list[str] = []
     for session in rows:

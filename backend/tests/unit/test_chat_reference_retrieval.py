@@ -311,6 +311,7 @@ class TestPiAndSpecializedIngress(unittest.TestCase):
         })
         captured: list[dict] = []
         patchers.update({
+            "composer_policy": patch("app.services.chat_composer_policy_service.require_composer_send_allowed"),
             "prepare": patch(
                 "app.api.v1.chat._prepare_document_context_for_stream",
                 return_value=context,
@@ -321,7 +322,7 @@ class TestPiAndSpecializedIngress(unittest.TestCase):
             ),
             "handler": patch("app.api.v1.chat._handle_document_grounded_turn"),
         })
-        for name in ("prepare", "accept", "handler"):
+        for name in ("composer_policy", "prepare", "accept", "handler"):
             mocks[name] = patchers[name].start()
 
         def handler(**kwargs):

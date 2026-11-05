@@ -14,7 +14,7 @@ from app.core.config import get_settings
 from app.llm.data_stream_format import data_stream_headers
 from app.schemas.auth import CurrentUser
 from app.schemas.common import ok
-from app.schemas.skill_runs import SkillRunCreateRequest, BatchCheckCreateRequest
+from app.schemas.skill_runs import SkillRunCreateRequest, BatchCheckCreateRequest, ChatRunOrigin
 from app.services.skill_run_router_service import (
     SkillRunRouteError,
     cancel_skill_run,
@@ -97,6 +97,8 @@ async def create_skill_run_endpoint(
     if not get_settings().skill_runs_create_accept:
         _raise_skill_runs_maintenance_http_error()
     try:
+        if payload.chat_origin and payload.runtime_options.stream:
+            raise HTTPException(422, "chat_skill_run_general_nonstream_required")
         if payload.runtime_options.stream:
             run_id, stream = await create_skill_run_stream(
                 conn,
@@ -617,6 +619,7 @@ class TableReviewPreviewRequest(TableReviewInspectRequest):
 
 class TableReviewStartRequest(TableReviewPreviewRequest):
     material_hash: str
+    chat_origin: ChatRunOrigin | None = None
 
 
 @router.post("/table-review/inspect")
@@ -660,27 +663,24 @@ def preview_table_review_endpoint(payload: TableReviewPreviewRequest, conn=Depen
 @router.post("/table-review/start")
 async def start_table_review_endpoint(payload: TableReviewStartRequest, conn=Depends(get_db),
     current_user: CurrentUser = Depends(require_role('member'))):
-    import json
-    from app.services.table_review_entry_service import require_workflow, preview
-    target=require_workflow(conn, payload.skill_id, payload.skill_version_id, current_user.user_id, current_user.role == 'admin')
-    from app.services.user_table_review import qualified_definition
-    from app.core.database import loads_json
-    definition=loads_json(target['version'].get('compiled_dsl_json'),{})
-    generic=qualified_definition(definition)
-    from app.services.table_review_tool_inputs import pinned_tool_definitions
-    try:
-        prepared = preview(conn, file_id=payload.file_id, mapping=payload.mapping, user_id=current_user.user_id,generic=generic,
-                           tool_definitions=pinned_tool_definitions(conn, definition) if generic else None)
-    except (ValueError, TypeError, KeyError) as exc:
-        raise HTTPException(422, 'TABLE_MAPPING_INVALID') from exc
-    if not prepared['ready'] or prepared['material_hash'] != payload.material_hash:
-        raise HTTPException(409, 'TABLE_PREVIEW_RECONFIRM_REQUIRED')
-    request = SkillRunCreateRequest(skill_id=payload.skill_id, skill_version_id=payload.skill_version_id,
-        general_input={'file': payload.file_id, 'mapping': json.dumps(payload.mapping, ensure_ascii=False)},
-        input_files=[payload.file_id], runtime_options={'options': {'table_material_hash': payload.material_hash}})
+    from app.services.table_review_entry_service import prepare_start_request
+    if not get_settings().skill_runs_create_accept:
+        _raise_skill_runs_maintenance_http_error()
+    chat_launch = None
+    if payload.chat_origin:
+        from app.services.chat_skill_run_service import validate_chat_origin
+        chat_launch = validate_chat_origin(conn, payload.chat_origin, actor=current_user,
+            requested_skill_id=payload.skill_id, requested_version_id=payload.skill_version_id,
+            launch_kind='table', business_request=payload.model_dump(exclude={'chat_origin'}))
+        from app.services.chat_skill_run_service import lock_and_replay_chat_launch
+        replay = lock_and_replay_chat_launch(conn, chat_launch)
+        if replay is not None:
+            return ok(replay)
+    request = prepare_start_request(conn, payload, current_user=current_user)
     try:
         return ok(await create_skill_run(conn, request, user_id=current_user.user_id,
-            is_admin=current_user.role == 'admin', role=current_user.role))
+            is_admin=current_user.role == 'admin', role=current_user.role,
+            **({'chat_launch': chat_launch} if chat_launch is not None else {})))
     except SkillRunRouteError as exc:
         raise HTTPException(exc.status_code, exc.detail) from exc
 

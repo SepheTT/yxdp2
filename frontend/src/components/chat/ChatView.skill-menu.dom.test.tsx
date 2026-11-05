@@ -43,7 +43,7 @@ async function main(){
     fireEvent.click(screen.getByRole('button',{name:'技能'}));
     await waitFor(()=>assert.ok(screen.getByText(name)));
     fireEvent.click(screen.getByText(name));
-    await waitFor(()=>assert.ok(screen.getByRole('button',{name:'打开技能运行页'})));
+    await waitFor(()=>assert.ok(screen.getByTestId('skill-run-material-form')));
   };
   const original='  整理这段文字，逐字保留  ';
   fireEvent.change(input(),{target:{value:original}});
@@ -55,12 +55,8 @@ async function main(){
   assert.match(view.container.textContent||'',/还缺：处理要求/);
   fireEvent.click(screen.getByRole('button',{name:'将输入文字用于此项'}));
   assert.equal((screen.getByLabelText('处理要求 *') as HTMLInputElement).value,original);
-  fireEvent.click(screen.getByRole('button',{name:'打开技能运行页'}));
-  await waitFor(()=>assert.equal(paths.length,1));
-  const url=new URL(paths[0],'http://localhost');
-  assert.equal(url.searchParams.get('skill_version_id'),'fixed-v1');
-  const handoff=JSON.parse(sessionStorage.getItem('skill-material-draft:'+url.searchParams.get('material_draft'))!);
-  assert.equal(handoff.values.q,original);assert.equal(handoff.versionId,'fixed-v1');
+  assert.equal(screen.queryByRole('button',{name:'打开技能运行页'}),null);
+  assert.equal((screen.getByRole('button',{name:'发送消息'}) as HTMLButtonElement).disabled,true,'old hosts fail closed');
   await choose('另一技能');
   assert.equal(input().value,original);
   assert.equal((screen.getByLabelText('处理要求 *') as HTMLInputElement).value,'','switch does not copy same-name scalar answers');
@@ -73,6 +69,6 @@ async function main(){
   await waitFor(()=>assert.equal(requests.length,1));
   assert.equal(requests[0].requested_skill_id,undefined);assert.equal(requests[0].content,'使用【旧前缀】能力，仍是普通文字');
   assert.ok(configReads.some(row=>row[0]==='synthetic-skill'&&row[1]==='fixed-v1'));
-  cleanup(); console.log('ChatView materials DOM: selection/switch/cancel preserves text, exact-version handoff, no half-send, normal chat = 5 passed');
+  cleanup(); console.log('ChatView materials DOM: selection/switch/cancel preserves text, exact-version preparation, no half-send, normal chat = 5 passed');
 }
 main().catch(error=>{console.error(error);process.exitCode=1});

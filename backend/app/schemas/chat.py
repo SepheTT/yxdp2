@@ -37,6 +37,8 @@ class UpdateSessionRequest(BaseModel):
 
 
 class SendMessageRequest(BaseModel):
+    composer_skill_mode: Literal['prepare'] | None = None
+    composer_intent: Literal['material_task'] | None = None
     patient_record_operation: Optional[ToolInput] = None
     patient_record_binding_revision: Optional[int] = Field(None, ge=1)
     patient_record_focus: List[str] = Field(default_factory=list)
@@ -219,3 +221,5 @@ class UiChatMessageResponse(BaseModel):
     parts: List[UiMessagePart] = []
     createdAt: Optional[str] = Field(None, alias="createdAt")
     artifact_metas: Optional[List[ArtifactMeta]] = None
+    messageType: Literal['skill_run_request', 'skill_run_card'] | None = None
+    skillRunCard: Optional[Dict[str, Any]] = None

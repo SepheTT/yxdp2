@@ -7,6 +7,7 @@ export type ComposerSkill = {
   name: string;
   versionId?: string;
   source: 'menu' | 'publish_handoff';
+  selectionSourceTurnId?: string;
 };
 
 export function menuComposerSkill(skillId: string, skills: SkillItem[]): ComposerSkill {

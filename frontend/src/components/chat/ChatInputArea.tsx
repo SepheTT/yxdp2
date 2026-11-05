@@ -31,6 +31,7 @@ type ChatInputAreaProps = {
   verificationControl?: React.ReactNode;
   scopeTags?: React.ReactNode;
   materialChecklist?: React.ReactNode;
+  recoveryNotice?: React.ReactNode;
   selectedSkill?: ComposerSkill | null;
   onClearSkill?: () => void;
   skills: SkillItem[]; skillsLoading?: boolean; skillsError?: string | null; onRetrySkills?: () => void;
@@ -47,7 +48,7 @@ type ChatInputAreaProps = {
 
 export const ChatInputArea = React.memo(function ChatInputArea({
   input, onInputChange, onSubmit, onKeyDown, onStop, status, disabled = false,
-  verificationControl, scopeTags, materialChecklist, selectedSkill, onClearSkill,
+  verificationControl, scopeTags, materialChecklist, recoveryNotice, selectedSkill, onClearSkill,
   skills, skillsLoading = false, skillsError = null, onRetrySkills, onSkillSelect, onSkillsOpen,
   attachedFiles, onFileSelect, onRemoveFile, fileInputRef, referencedFiles,
   onOpenReferencePicker, onRemoveReference, canSubmit, hasUploadingFiles,
@@ -142,6 +143,7 @@ export const ChatInputArea = React.memo(function ChatInputArea({
           </div>
         </div>
       </form>
+      {recoveryNotice}
       {!documentMode && (attachedFiles.length > 0 || referencedFiles.length > 0) && <p className="mt-2 px-1 text-xs text-muted-foreground">需要结构化结果，可在“技能”中选择合适技能。</p>}
     </div>
   </div>;

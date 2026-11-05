@@ -79,3 +79,66 @@ def issue_count(report):
     if report.get('schema_version') == 'check_items/v1':
         return sum(item_status(i) == 'issue' for i in report.get('items', []))
     return sum(i.get('record_evidence_status') != 'blocked' for i in report.get('issues', []))
+
+
+def check_result_summary(report, *, completion=None, result_view=None):
+    """Summarize the displayed report, not the runtime's completion obligations.
+
+    Author results display the already merged/deduplicated attention groups.
+    Item reports use the same result_display partition as their full report.
+    Coverage messages are separate from findings and never count as an item.
+    """
+    completion = completion or {}
+    issues, manual = [], []
+    unfinished = None
+    schema = report.get('schema_version')
+    if schema in ('check_items/v1', 'check_runner/v1'):
+        items = report.get('items' if schema == 'check_items/v1' else 'cells') or []
+        shown, counts = partition_items(items, report.get('display'))
+        for item in shown:
+            status = item_status(item)
+            title = item.get('check_label') or item.get('explanation') or item.get('reason') or '检查项'
+            if status == 'issue':
+                issues.append(title)
+            elif status == 'manual_required':
+                manual.append(title)
+        unfinished = counts.get('not_checked', 0)
+        if schema == 'check_runner/v1' and (
+                any(u.get('status') != 'decided' for u in report.get('units') or [])
+                or (report.get('coverage') or {}).get('unassigned')
+                or any(p.get('status') == 'db_unavailable' for p in report.get('pairs') or [])):
+            unfinished = None
+    elif report.get('encounter_ref'):
+        # Match PatientRecordReport's visible issue groups; blocked issues are hidden.
+        for item in report.get('issues') or []:
+            if item.get('record_evidence_status') == 'blocked':
+                continue
+            title = (item.get('display_fields') or {}).get('problem') or item.get('problem') or '问题提示'
+            (manual if item.get('evidence_floor_verdict') == '需人工' else issues).append(title)
+        ledger = report.get('ledger') or []
+        shown, _ = partition_items(ledger, report.get('display'))
+        manual.extend(i.get('name') or i.get('reason') or '检查项'
+                      for i in shown if item_status(i) == 'manual_required')
+        if ledger and report.get('ledger_status') != 'not_applicable':
+            unfinished = sum(r.get('verdict') in ('not_checked', 'partial_checked') or any(
+                d.get('verdict') == 'not_checked' for d in (r.get('dimensions') or {}).values())
+                for r in ledger) + len(report.get('ledger_missing_entries') or [])
+    else:
+        # Section reports already expose their human-readable pending/manual entries.
+        manual = [f"{i['label']}：{i['reason']}" for i in completion.get('manual') or []]
+
+    attention = (result_view or {}).get('attention') or []
+    if result_view is not None:
+        # This is exactly AuthorResult's "需要人工核对的问题" list. Do not add
+        # completion.manual again: those entries have already been merged here.
+        manual = [i['text'] for i in attention if i.get('group', 'manual') == 'manual']
+    coverage_needed = (any(i.get('group') == 'coverage' for i in attention)
+                       or completion.get('state') == 'coverage_unknown')
+    return dict(
+        counts=dict(issues=len(issues) if report else None,
+                    manual=len(manual) if report or result_view is not None else None,
+                    unfinished=unfinished, unit='item',
+                    coverage_known=completion.get('coverage_known') is True),
+        findings=[dict(title=str(t), kind=kind) for kind, titles in [('issue', issues), ('manual', manual)]
+                  for t in titles],
+        coverage_note='尚无法确认是否全部查完，请查看完整报告。' if coverage_needed else None)

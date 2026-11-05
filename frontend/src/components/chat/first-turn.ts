@@ -13,6 +13,7 @@ export type PendingFirstTurnFile = {
 };
 
 export type PendingFirstTurn = {
+  composerSkillMode?: "prepare";
   sourceQaMode?: "source_qa" | "enhanced";
   contractVersion?: typeof PENDING_FIRST_TURN_CONTRACT_VERSION;
   submissionId: string;
@@ -150,6 +151,7 @@ export function parsePendingFirstTurn(value: string | null): PendingFirstTurn | 
       : undefined;
     return {
       ...(contractVersion ? { contractVersion } : {}),
+      ...(parsed.composerSkillMode === 'prepare' ? { composerSkillMode: 'prepare' as const } : {}),
       ...(parsed.sourceQaMode ? {sourceQaMode: parsed.sourceQaMode as "source_qa" | "enhanced"} : {}),
       submissionId: parsed.submissionId,
       content: parsed.content,
@@ -213,6 +215,7 @@ export function removePendingFirstTurn(
 export function pendingFirstTurnRequestBody(pending: PendingFirstTurn): SendChatMessageBody {
   const body: SendChatMessageBody = {
     content: pending.content,
+    ...(pending.composerSkillMode ? { composer_skill_mode: pending.composerSkillMode } : {}),
     client_message_id: pending.submissionId,
     ...(pending.sourceQaMode ? {source_qa_mode: pending.requestedSkillId || pending.files.length ? "enhanced" as const : pending.sourceQaMode} : {}),
   };

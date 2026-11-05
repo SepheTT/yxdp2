@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button';
 import { SkillRunMaterialForm, type MaterialDraftSetter } from '@/components/skill-run/SkillRunMaterialForm';
 import { hydrateRunPreselection } from '@/components/skill-run/run-preselection';
 import type { SelectedRecord } from '@/components/skill-run/RecordPicker';
-import { assignMaterialFiles, materialFields, localMaterialFile, materialRunPageHref, newSkillMaterialDraft, tableTarget, type MaterialFile, type SkillMaterialDraft } from '@/components/skill-run/skill-run-launch';
+import { assignMaterialFiles, materialFields, localMaterialFile, newSkillMaterialDraft, tableTarget, type MaterialFile, type SkillMaterialDraft } from '@/components/skill-run/skill-run-launch';
 import type { ComposerSkill } from './composer-state';
 import type { PendingRecordSelection } from './PatientRecordPicker';
 import type { AttachedFile } from './ChatInputArea';
@@ -103,9 +103,9 @@ export function SkillMaterialChecklist({ skill, config, draft, onChange, loading
       : config && !dedicated ? <SkillRunMaterialForm key={`${config.skill_id}:${config.selected_version_id}`} config={config} draft={draft} onChange={onChange} compact disabled={disabled || opening} text={text} preselectedFileId={tableTarget(config) ? initialTableFile.current : undefined} /> : null}
     {pendingRecords.length ? <div className="text-xs text-muted-foreground"><Files className="mr-1 inline size-3" />{pendingRecords.length} 份病历尚未分配，请选择用途或移除后另开病历问答。
       {recordFields.length ? <select aria-label="病历用于" value="" disabled={disabled} className="rounded-sm border border-input bg-background p-1" onChange={event => { const key = event.target.value; if (!key) return; onChange(d => ({ ...d, recordsByField: { ...d.recordsByField, [key]: [...(d.recordsByField[key] || []), ...pendingRecords] } })); onRemovePending?.(); }}><option value="">请选择病历用途</option>{recordFields.map(f => <option key={String(f.key)} value={String(f.key)}>{String(f.label || f.key)}</option>)}</select> : null}<Button type="button" variant="link" disabled={disabled} onClick={onRemovePending}>移除未分配病历</Button></div> : null}
-    {config ? <><p className="text-xs text-muted-foreground">{dedicated ? '此技能使用专用运行入口，材料需在运行页填写。' : '请打开技能运行页确认材料并开始运行。输入文字保留为草稿；命名文字项需明确填写。'}</p>
+    {config && dedicated ? <><p className="text-xs text-muted-foreground">此技能使用专用运行入口，材料需在运行页填写。</p>
       <Button type="button" variant="outline" size="sm" disabled={disabled || opening || draft.preparing || draft.files.some(f => f.status === 'uploading') || pendingRecords.length > 0}
-        onClick={async () => { setOpening(true); setHandoffError(''); try { router.push(dedicated ? `/skills/${encodeURIComponent(config.skill_id)}/run?skill_version_id=${encodeURIComponent(config.selected_version_id || '')}` : await materialRunPageHref(config, draft)); }
+        onClick={async () => { setOpening(true); setHandoffError(''); try { router.push(`/skills/${encodeURIComponent(config.skill_id)}/run?skill_version_id=${encodeURIComponent(config.selected_version_id || '')}`); }
           catch (reason) { setHandoffError(reason instanceof Error ? reason.message : '材料未能带入，请重试'); } finally { setOpening(false); } }}><ExternalLink className="mr-1 size-3" />{opening ? '正在带入材料…' : '打开技能运行页'}</Button></> : null}
     {handoffError ? <p role="alert" className="text-xs text-destructive">{handoffError}</p> : null}
   </section>;

@@ -19,6 +19,9 @@ import { toast } from "sonner";
 import { PatientRecordPicker, PatientRecordDraftTag, type PendingRecordSelection } from "./PatientRecordPicker";
 import { useAuth } from "@/lib/auth-context";
 import { ComposerVerificationControl } from "./ComposerVerificationControl";
+import { useChatSkillLaunch } from './useChatSkillLaunch';
+import { isDedicatedSkillRunEntry } from '@/lib/skill-launch';
+import { MaterialPreparationError, prepareSkillLaunch, validateSkillMaterials } from '@/components/skill-run/skill-run-launch';
 import { SkillMaterialChecklist, PendingComposerMaterials, useComposerMaterials } from "./SkillMaterialChecklist";
 import { menuComposerSkill, useComposerSkillDescriptions } from "./composer-state";
 import { DocumentSetPickerDialog } from "@/components/document-distillation/DocumentSetPickerDialog";
@@ -96,6 +99,7 @@ export function NewTaskComposer() {
   const [phase, setPhase] = useState<SubmissionPhase>("idle");
   const [handoff, setHandoff] = useState<FirstTurnHandoff | null>(null);
   const [handoffError, setHandoffError] = useState<string | null>(null);
+  const [creationError, setCreationError] = useState<string | null>(null);
   const [input, setInput] = useState("");
   useEffect(() => {
     try {
@@ -105,6 +109,7 @@ export function NewTaskComposer() {
       // A blocked browser store must not initiate a request or erase user text.
     }
   }, [searchParams]);
+  const [chatLaunchSupported, setChatLaunchSupported] = useState(false);
   const [sourceQaEnabled, setSourceQaEnabled] = useState(false);
   const [sourceQaMode, setSourceQaMode] = useState<"source_qa" | "enhanced">("enhanced");
   const [models, setModels] = useState<ChatModel[]>([]);
@@ -151,6 +156,7 @@ export function NewTaskComposer() {
     ]).then(([modelResult]) => {
       if (cancelled) return;
       setRuntimeUnavailable(modelResult.error);
+      setChatLaunchSupported(modelResult.catalog?.chat_skill_launch_supported === true);
       setSourceQaEnabled(Boolean(modelResult.catalog?.source_qa_enabled));
       setSourceQaMode(modelResult.catalog?.source_qa_default_enabled ? "source_qa" : "enhanced");
       const modelList = modelResult.catalog?.models ?? [];
@@ -174,12 +180,16 @@ export function NewTaskComposer() {
   const readyFiles = attachedFiles.filter((file) => file.fileId && !file.error);
   const composerSkill = requestedSkillId ? { ...menuComposerSkill(requestedSkillId, skills), ...(requestedSkillVersionId ? { versionId: requestedSkillVersionId } : {}) } : null;
   const materials = useComposerMaterials(composerSkill, attachedFiles, referencedFiles, pendingRecord, () => setPendingRecord(null));
-  const canSubmit = !requestedSkillId && !materials.pendingRecords.length && !materials.extraFiles.length && phase === "idle"
+  const skillLaunch = useChatSkillLaunch(user?.user_id || '', 'new', sessionId => { router.push(`/chat/${sessionId}`); });
+  const skillReady = chatLaunchSupported && Boolean(materials.config && !isDedicatedSkillRunEntry(materials.config)
+    && validateSkillMaterials(materials.config, materials.draft).ready);
+  const composerBusy = phase === 'creating' || phase === 'navigating' || skillLaunch.busy;
+  const canSubmit = !composerBusy && !handoff && !skillLaunch.pending && (requestedSkillId ? skillReady && !materials.pendingRecords.length : !requestedSkillId && !materials.pendingRecords.length && !materials.extraFiles.length && phase === "idle"
     && !runtimeUnavailable
     && !hasUploadingFiles
     && !hasParsingFiles
     && !pendingRecord
-    && Boolean(input.trim() || readyFiles.length > 0 || referencedFiles.length > 0);
+    && Boolean(input.trim() || readyFiles.length > 0 || referencedFiles.length > 0));
 
   useEffect(() => {
     const pending = attachedFiles.filter(
@@ -228,14 +238,27 @@ export function NewTaskComposer() {
       router.push(`/chat/${current.sessionId}`);
     } catch {
       setPhase("handoff_ready");
-      setHandoffError("无法保存任务交接信息，请重试进入。");
+      setHandoffError("请重试进入已创建任务。");
     }
   }, [router]);
 
   const submit = useCallback(async (event?: FormEvent) => {
     event?.preventDefault();
-    if (!canSubmit || submissionLockRef.current || handoffRef.current) return;
+    if (skillLaunch.busy || submissionLockRef.current || handoffRef.current || (!canSubmit && !skillLaunch.pending)) return;
+    setCreationError(null);
 
+    if (requestedSkillId || skillLaunch.pending) {
+      try {
+        await skillLaunch.submit(async () => {
+          if (!materials.config || !skillReady) throw Error('请先补齐并核对技能材料');
+          return prepareSkillLaunch(materials.config, materials.draft);
+        }, input, { title: materials.config?.skill_name || composerSkill?.name || '技能任务', modelName: selectedModelId });
+      } catch (reason) {
+        if (reason instanceof MaterialPreparationError) materials.setDraft(d => ({ ...(reason.materialDraft || d), refreshResults: reason.refreshResults }));
+        toast.error(reason instanceof Error ? reason.message : '启动未确认，请重试原请求');
+      }
+      return;
+    }
     const answerMode = newTaskFirstTurnAnswerMode({
       question: input,
       fastEnabled: false,
@@ -251,6 +274,7 @@ export function NewTaskComposer() {
     );
     const pending: PendingFirstTurn = {
       contractVersion: PENDING_FIRST_TURN_CONTRACT_VERSION,
+      composerSkillMode: "prepare",
       submissionId: newSubmissionId(),
       content: input,
       answerMode,
@@ -294,7 +318,7 @@ export function NewTaskComposer() {
       enterCreatedTask(next);
     } catch (error) {
       setPhase("idle");
-      toast.error(error instanceof Error ? error.message : "创建任务失败");
+      setCreationError(error instanceof Error ? error.message : "创建任务失败");
     }
   }, [
     canSubmit,
@@ -305,7 +329,7 @@ export function NewTaskComposer() {
     referencedFiles,
     requestedSkillId,
     requestedSkillVersionId,
-    selectedModelId, sourceQaEnabled, sourceQaMode,
+    selectedModelId, sourceQaEnabled, sourceQaMode, skillLaunch, skillReady, materials, composerSkill,
   ]);
 
   const handleFileSelect = useCallback(async (event: ChangeEvent<HTMLInputElement>) => {
@@ -393,34 +417,6 @@ export function NewTaskComposer() {
                 {runtimeUnavailable}。请稍后重试。
               </div>
             ) : null}
-            {phase !== "idle" ? (
-              <div className="mx-auto mt-5 flex max-w-md items-center justify-center gap-2 rounded-md border border-faint bg-surface px-4 py-3 text-sm text-muted-foreground">
-                {phase === "creating" || phase === "navigating" ? (
-                  <Loader2 className="size-4 animate-spin text-primary" aria-hidden="true" />
-                ) : null}
-                <span>
-                  {phase === "creating" ? "正在创建任务…" : "任务已创建，正在进入…"}
-                </span>
-              </div>
-            ) : null}
-            {handoffError && handoff ? (
-              <div className="mx-auto mt-3 flex max-w-md flex-wrap items-center justify-between gap-3 rounded-md border border-danger-border bg-danger-bg px-4 py-3 text-left text-sm text-danger-fg">
-                <span>{handoffError}</span>
-                <Button variant="outline" size="sm" onClick={() => enterCreatedTask(handoff)}>
-                  进入已创建任务
-                </Button>
-              </div>
-            ) : null}
-            {phase === "navigating" && handoff ? (
-              <Button
-                variant="ghost"
-                size="sm"
-                className="mt-3"
-                onClick={() => enterCreatedTask(handoff)}
-              >
-                仍未跳转？进入已创建任务
-              </Button>
-            ) : null}
           </div>
         {patientPicker && phase === 'idle' ? <PatientRecordPicker open mode="select_material" onSelect={record => {
           setPendingRecord(record); setInput(current => current || '请推荐能处理所选病历的技能');
@@ -429,15 +425,27 @@ export function NewTaskComposer() {
           onOpenPatientRecordPicker={user?.access_profile !== "chat_first" ? () => setPatientPicker(true) : undefined}
           input={input}
           onInputChange={(event) => {
-            if (phase === "idle") setInput(event.target.value);
+            if (!composerBusy) setInput(event.target.value);
           }}
           onSubmit={(event) => void submit(event)}
           onKeyDown={handleKeyDown}
           onStop={() => undefined}
           status="ready"
-          disabled={phase !== 'idle'}
+          disabled={composerBusy}
+          recoveryNotice={<>
+            {creationError || handoffError || skillLaunch.error ? <div role="alert" data-testid="new-task-recovery" className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-md border border-danger-border bg-danger-bg p-3 text-left text-sm text-danger-fg">
+              <p>{creationError ? `创建任务失败：${creationError}。草稿和材料已保留，可修改后重试。`
+                : handoffError ? `任务已创建，但进入失败。${handoffError}草稿和材料已保留。`
+                : `任务启动或进入未完成：${skillLaunch.error}。草稿和材料已保留。`}
+                {handoff || skillLaunch.pending ? '将重试已保留的原请求。' : ''}</p>
+              <Button type="button" variant="outline" size="sm" disabled={composerBusy} onClick={() => handoff ? enterCreatedTask(handoff) : void submit()}>{handoff ? '进入已创建任务' : skillLaunch.pending ? '重试原任务' : '重试新任务'}</Button>
+            </div> : null}
+            {composerBusy ? <div role="status" className="mt-2 flex items-center gap-2 px-1 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" aria-hidden="true" />{phase === 'creating' ? '正在创建任务…' : phase === 'navigating' ? '任务已创建，正在进入…' : '正在启动任务…'}</div> : null}
+            {phase === 'navigating' && handoff ? <Button type="button" variant="ghost" size="sm" className="mt-2" onClick={() => enterCreatedTask(handoff)}>仍未跳转？进入已创建任务</Button> : null}
+            {skillLaunch.pending && !skillLaunch.error && !skillLaunch.busy ? <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-muted-foreground"><p>有一个启动结果未确认的任务。草稿已保留，请重试原请求确认结果。</p><Button type="button" variant="outline" size="sm" onClick={() => void submit()}>重试原任务</Button></div> : null}
+          </>}
           verificationControl={sourceQaEnabled ? <ComposerVerificationControl mode={sourceQaMode} onChange={setSourceQaMode} disabled={phase !== 'idle'} taskReason={requestedSkillId || attachedFiles.length || pendingRecord ? 'task' : undefined} /> : null}
-          materialChecklist={composerSkill ? <SkillMaterialChecklist key={requestedSkillId} skill={composerSkill} {...materials} onChange={materials.setDraft} onRetry={materials.retry} onCancel={() => setRequestedSkillId(undefined)} disabled={phase !== 'idle'} text={input} onRemovePending={() => materials.setPendingRecords([])} /> : null}
+          materialChecklist={composerSkill ? <SkillMaterialChecklist key={requestedSkillId} skill={composerSkill} {...materials} onChange={materials.setDraft} onRetry={materials.retry} onCancel={() => setRequestedSkillId(undefined)} disabled={phase !== 'idle' || skillLaunch.busy || Boolean(skillLaunch.pending)} text={input} onRemovePending={() => materials.setPendingRecords([])} /> : null}
           scopeTags={!requestedSkillId ? <><PendingComposerMaterials records={materials.pendingRecords} files={materials.extraFiles} disabled={phase !== 'idle'} onClearRecords={() => materials.setPendingRecords([])} onRemoveFile={file => materials.setDraft(d => ({ ...d, files: d.files.filter(f => f !== file) }))} />{pendingRecord ? <PatientRecordDraftTag record={pendingRecord} disabled={phase !== 'idle'} onRemove={() => setPendingRecord(null)} skillId={requestedSkillId} /> : null}</> : null}
           selectedSkill={requestedSkillId ? { ...menuComposerSkill(requestedSkillId, skills), versionId: requestedSkillVersionId, source: requestedSkillVersionId ? 'publish_handoff' : 'menu' } : null}
           onClearSkill={() => setRequestedSkillId(undefined)}

@@ -53,7 +53,28 @@ class SkillRunRuntimeOptions(BaseModel):
     options: dict[str, Any] = Field(default_factory=dict)
 
 
+class ChatRunOrigin(BaseModel):
+    model_config = {"extra": "forbid"}
+    session_id: StrictStr = Field(min_length=1, max_length=120)
+    client_request_id: StrictStr = Field(min_length=36, max_length=36)
+    user_text: StrictStr = Field(max_length=131072)
+    selection_source_turn_id: StrictStr | None = Field(None, min_length=1, max_length=120)
+    # A table child may use a registered wrapper as its actual launch target.
+    requested_skill_id: StrictStr | None = Field(None, min_length=1, max_length=160)
+    requested_version_id: StrictStr | None = Field(None, min_length=1, max_length=160)
+
+    @model_validator(mode="after")
+    def valid_request_id(self):
+        if bool(self.requested_skill_id) != bool(self.requested_version_id):
+            raise ValueError('chat_launch_requested_target_incomplete')
+        from uuid import UUID
+        if str(UUID(self.client_request_id)) != self.client_request_id:
+            raise ValueError("chat_launch_request_id_invalid")
+        return self
+
+
 class SkillRunCreateRequest(BaseModel):
+    chat_origin: ChatRunOrigin | None = None
     skill_id: str
     #: Optional exact published version pin.  The publish handoff ("立即运行")
     #: opens a specific version, so the run entry must execute *that* version
@@ -82,6 +103,7 @@ class SkillRunCreateResponse(BaseModel):
 
 
 class BatchCheckCreateRequest(BaseModel):
+    chat_origin: ChatRunOrigin | None = None
     model_config = {"extra": "forbid"}
     skill_id: StrictStr = Field(min_length=1, max_length=160)
     skill_version_id: StrictStr = Field(min_length=1, max_length=160)

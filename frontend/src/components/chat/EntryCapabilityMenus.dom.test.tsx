@@ -47,7 +47,8 @@ async function main(){
       fireEvent.click(screen.getAllByText('同名合成能力')[1]);
       assert.equal((screen.getByRole('textbox') as HTMLTextAreaElement).value,'保留原文');
       assert.ok(screen.getByTestId('skill-material-checklist'));
-      await waitFor(()=>assert.ok(screen.getByRole('button',{name:'打开技能运行页'})));
+      await waitFor(()=>assert.ok(screen.getByTestId('skill-run-material-form')));
+      assert.equal(screen.queryByRole('button',{name:'打开技能运行页'}),null);
       const beforeDescriptions=descriptionRequests;await open();
       assert.equal(descriptionRequests,beforeDescriptions,'public run-config descriptions are cached per catalog version');
     });

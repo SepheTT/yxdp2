@@ -40,6 +40,7 @@ import {
 import {
   capabilitySelectionCandidateForOrdinal,
   capabilitySelectionCandidateLabel,
+  capabilitySelectionNeedsMaterials,
   canApplyTerminalHistoryHydration,
   createFreshDedicatedSkillTask,
   currentCapabilitySelection,
@@ -57,6 +58,10 @@ import { MessageBlockRenderer } from "@/components/chat/MessageBlockRenderer";
 import { RunProgressList } from "@/components/chat/RunProgress";
 import { useArtifactPanel } from "@/components/chat/useArtifactPanel";
 import { PatientRecordChat } from "./PatientRecordChat";
+import { ChatSkillRunCard } from "./ChatSkillRunCard";
+import { useChatSkillLaunch } from './useChatSkillLaunch';
+import { isDedicatedSkillRunEntry } from '@/lib/skill-launch';
+import { MaterialPreparationError, prepareSkillLaunch, validateSkillMaterials } from '@/components/skill-run/skill-run-launch';
 import { SkillMaterialChecklist, PendingComposerMaterials, useComposerMaterials } from "./SkillMaterialChecklist";
 import { PatientRecordPicker, PatientRecordDraftTag, type PendingRecordSelection } from "./PatientRecordPicker";
 import { ChatInputArea } from "@/components/chat/ChatInputArea";
@@ -565,7 +570,8 @@ export function fastAnswerRecentContext(
   const counts = { user: 0, assistant: 0 };
   for (const message of [...messages].reverse()) {
     if (
-      message.id === currentUserMessageId
+      ['skill_run_request', 'skill_run_card'].includes((message as unknown as import('@/lib/api').ApiChatMessage).messageType || '')
+      || message.id === currentUserMessageId
       || (message.role !== "user" && message.role !== "assistant")
     ) continue;
     const role = message.role;
@@ -1059,6 +1065,7 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
         };
       }
       const body: Record<string, unknown> = {
+        ...(!documentMode && session.session_type === 'chat' ? { composer_skill_mode: 'prepare' } : {}),
         content: lastMsg?.content ?? "",
         ...(!documentMode && session.source_qa_enabled && session.session_type === "chat" ? { source_qa_mode: sourceQaMode } : {}),
         client_message_id: lastMsg?.id,
@@ -1095,6 +1102,10 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
         && typeof selectionBody.selection_source_turn_id === "string") {
         body.selection_source_turn_id = selectionBody.selection_source_turn_id;
         body.capability_selection_decision = "native";
+      }
+      if (selectionBody.composer_skill_mode === null && selectionBody.selection_source_turn_id) {
+        // Existing answer/artifact conversions keep their own confirmed execution chain.
+        delete body.composer_skill_mode;
       }
       const requestedSkillId = requestedSkillIdForCurrentRequest(requestBody);
       if (requestedSkillId) {
@@ -1235,6 +1246,12 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
     visibleUserMessage: string,
   ) => {
     if (!policyAllowsSendRef.current) return;
+    if (!documentMode && session.session_type === 'chat' &&
+        capabilitySelectionNeedsMaterials(candidate)) {
+      setMenuSkill({ skillId: candidate.skillId, versionId: candidate.skillVersionId, name: candidate.name,
+        source: 'menu', selectionSourceTurnId: candidate.selectionSourceTurnId });
+      return true;
+    }
     return dispatchCapabilitySelection(candidate, visibleUserMessage, {
       status: statusRef.current,
       lock: capabilitySelectionSubmittingRef,
@@ -1254,7 +1271,7 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
         setStreamError("无法继续所选能力，请重试");
       },
     });
-  }, [append, beginActiveRequest, configuredRequestTransport, kbAnswerMode, router, setInput]);
+  }, [append, beginActiveRequest, configuredRequestTransport, kbAnswerMode, router, setInput, documentMode, session.session_type]);
 
   const declineCapability = useCallback((selectionSourceTurnId: string) => {
     if (!policyAllowsSendRef.current) return;
@@ -1492,8 +1509,21 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
     () => new Set(referencedFiles.map((f) => f.file_id)),
     [referencedFiles]
   );
+  const [dismissDefault, setDismissDefault] = useState(false);
+  useEffect(() => {
+    if (!dismissDefault && !menuSkill && session.default_skill_id && !documentMode && session.session_type === 'chat') {
+      setMenuSkill({ skillId: session.default_skill_id, name: session.default_skill_name || '默认技能', source: 'menu' });
+    }
+  }, [session.default_skill_id, dismissDefault, menuSkill, documentMode, session.session_type, session.default_skill_name]);
+  const skillLaunch = useChatSkillLaunch(getUserId(), sessionId, async () => {
+    const full = await getChatSession(sessionId);
+    setMessages(toInitialMessages(full.messages) as unknown as Message[]);
+    setInput(''); setAttachedFiles([]); setReferencedFiles([]); setMenuSkill(null); setDismissDefault(true);
+  });
   const materials = useComposerMaterials(menuSkill, attachedFiles, referencedFiles, pendingRecord, () => setPendingRecord(null));
-  const canSubmit = !menuSkill && !materials.pendingRecords.length && !materials.extraFiles.length && policyAllowsSend && !pendingRecord && !lifecycleBusy && !modelGeneralSubmitting && !submitBlockedReason && !!(input.trim() || attachedFiles.some((f) => f.fileId) || referencedFiles.length > 0);
+  const skillReady = session.chat_skill_launch_supported === true && Boolean(materials.config && !isDedicatedSkillRunEntry(materials.config)
+    && validateSkillMaterials(materials.config, materials.draft).ready);
+  const canSubmit = !skillLaunch.busy && policyAllowsSend && !lifecycleBusy && (skillLaunch.pending ? true : menuSkill ? skillReady && !materials.pendingRecords.length : !menuSkill && !materials.pendingRecords.length && !materials.extraFiles.length && policyAllowsSend && !pendingRecord && !lifecycleBusy && !modelGeneralSubmitting && !submitBlockedReason && !!(input.trim() || attachedFiles.some((f) => f.fileId) || referencedFiles.length > 0));
   const hasUploadingFiles = attachedFiles.some((f) => f.uploading);
   // Block send while any file is still being parsed by KB worker
   const hasParsingFiles = attachedFiles.some((f) => f.fileId && !f.parseReady && !f.error);
@@ -1750,7 +1780,21 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
   const wrappedHandleSubmit = useCallback(
     (e: React.FormEvent, retryMessageId?: string) => {
       e.preventDefault();
-      if (!policyAllowsSendRef.current || lifecycleBusy || pendingRecord || Boolean(menuSkill) || materials.pendingRecords.length || materials.extraFiles.length) return;
+      if (!policyAllowsSendRef.current || lifecycleBusy || skillLaunch.busy) return;
+      if (menuSkill || skillLaunch.pending) {
+        if (statusRef.current === 'submitted' || statusRef.current === 'streaming') return;
+        if (!skillLaunch.pending && (!skillReady || materials.pendingRecords.length)) return;
+        void skillLaunch.submit(async () => {
+          if (!materials.config || !skillReady || materials.pendingRecords.length) throw Error('请先补齐并核对技能材料');
+          return prepareSkillLaunch(materials.config, materials.draft);
+        }, input, { title: materials.config?.skill_name || menuSkill?.name || '技能任务',
+          selectionSourceTurnId: menuSkill?.selectionSourceTurnId }).catch(reason => {
+          if (reason instanceof MaterialPreparationError) materials.setDraft(d => ({ ...(reason.materialDraft || d), refreshResults: reason.refreshResults }));
+          toast.error(reason instanceof Error ? reason.message : '启动未确认，请重试原请求');
+        });
+        return;
+      }
+      if (pendingRecord || materials.pendingRecords.length || materials.extraFiles.length) return;
       if (composerSubmissionRef.current || statusRef.current === "submitted" || statusRef.current === "streaming") {
         return;
       }
@@ -1815,7 +1859,7 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
       // Drop any leftover Stop intent — a new submit should NEVER inherit
       // a pending cancel from a prior run that we couldn't reach in time.
       updatePendingCancel({ kind: "none" });
-      const selectedMenuSkillId = menuSkill?.skillId;
+      const selectedMenuSkillId: string | undefined = undefined;
       const ordinalCandidate = selectedMenuSkillId ? null : capabilitySelectionCandidateForOrdinal(input, currentSelection);
       if (ordinalCandidate) {
         e.preventDefault();
@@ -1869,7 +1913,7 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
       hasUploadingFiles,
       input,
       menuSkill,
-      lifecycleBusy, pendingRecord, materials.pendingRecords.length, materials.extraFiles.length,
+      lifecycleBusy, pendingRecord, materials.pendingRecords.length, materials.extraFiles.length, skillReady, skillLaunch, materials,
       kbAnswerMode,
       referencedFiles,
       selectCapability,
@@ -1891,12 +1935,12 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
           toast.error("附件仍在处理，请等待附件已可用后发送；输入已保留。");
           return;
         }
-        if (input.trim() || attachedFiles.some((f) => f.fileId) || referencedFiles.length > 0) {
+        if (menuSkill || skillLaunch.pending || input.trim() || attachedFiles.some((f) => f.fileId) || referencedFiles.length > 0) {
           wrappedHandleSubmit(e as unknown as React.FormEvent);
         }
       }
     },
-    [wrappedHandleSubmit, input, attachedFiles, referencedFiles, hasParsingFiles, hasUploadingFiles, submitBlockedReason]
+    [wrappedHandleSubmit, input, attachedFiles, referencedFiles, hasParsingFiles, hasUploadingFiles, submitBlockedReason, menuSkill, skillLaunch.pending]
   );
 
   const handleFileSelect = useCallback(
@@ -2490,6 +2534,8 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
               ) : (
                 <div className="space-y-6">
                   {messages.map((message, idx) => {
+                    const formalCard = (message as unknown as import('@/lib/api').ApiChatMessage).skillRunCard;
+                    if (formalCard) return <ChatSkillRunCard key={message.id} sessionId={sessionId} initialCard={formalCard} />;
                     const isStreaming = status === "streaming" && message.role === "assistant" && idx === messages.length - 1;
                     // Only pass progress for messages that have tool invocations, to avoid re-rendering all messages on progress update
                     const msgToolCallIds = message.parts
@@ -2709,10 +2755,10 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
                 });
               }}
               status={status}
-              disabled={lifecycleBusy}
-              materialChecklist={menuSkill ? <SkillMaterialChecklist key={menuSkill.skillId} skill={menuSkill} {...materials} onChange={materials.setDraft} onRetry={materials.retry} onCancel={() => setMenuSkill(null)} disabled={lifecycleBusy || status === 'submitted' || status === 'streaming'} text={input} onRemovePending={() => materials.setPendingRecords([])} /> : null}
+              disabled={lifecycleBusy || skillLaunch.busy || Boolean(skillLaunch.pending)}
+              materialChecklist={<>{skillLaunch.error ? <p role="alert" className="text-sm text-destructive">{skillLaunch.error}</p> : null}{skillLaunch.pending ? <Button type="button" disabled={skillLaunch.busy || lifecycleBusy} onClick={() => wrappedHandleSubmit({ preventDefault() {} } as React.FormEvent)}>重试原任务</Button> : null}{menuSkill ? <SkillMaterialChecklist key={menuSkill.skillId} skill={menuSkill} {...materials} onChange={materials.setDraft} onRetry={materials.retry} onCancel={() => { setMenuSkill(null); setDismissDefault(true); }} disabled={lifecycleBusy || skillLaunch.busy || Boolean(skillLaunch.pending) || status === 'submitted' || status === 'streaming'} text={input} onRemovePending={() => materials.setPendingRecords([])} /> : null}</>}
               selectedSkill={menuSkill}
-              onClearSkill={() => setMenuSkill(null)}
+              onClearSkill={() => { setMenuSkill(null); setDismissDefault(true); }}
               verificationControl={!documentMode && session.source_qa_enabled && session.session_type === 'chat' ? <ComposerVerificationControl mode={sourceQaMode} onChange={setSourceQaMode} disabled={lifecycleBusy || status === 'submitted' || status === 'streaming'} taskReason={menuSkill || pendingRecord || session.default_skill_id || controlledEvidence || attachedFiles.length ? 'task' : undefined} /> : null}
               scopeTags={documentMode ? <span className="rounded-sm border border-faint bg-surface-raised px-2 py-1 text-xs text-muted-foreground">范围：{scopeLabel || '当前资料'}（固定版本）</span> : !menuSkill ? <><PendingComposerMaterials records={materials.pendingRecords} files={materials.extraFiles} disabled={lifecycleBusy} onClearRecords={() => materials.setPendingRecords([])} onRemoveFile={file => materials.setDraft(d => ({ ...d, files: d.files.filter(f => f !== file) }))} />{pendingRecord ? <PatientRecordDraftTag record={pendingRecord} onRemove={() => setPendingRecord(null)} disabled={lifecycleBusy || status === 'submitted' || status === 'streaming'} /> : null}</> : null}
               skills={isKnowledgeQuery || session.session_type === "pinned_skill" ? [] : menuCatalog.skills}
