@@ -1,5 +1,14 @@
 import type { ExternalExposureReadiness } from "./api";
 
+export function externalReadinessCounts(items: ReadonlyArray<{status?: string | null}>) {
+  const counts = {total: items.length, ready: 0, setup_required: 0, blocked: 0, unsupported: 0, unknown: 0};
+  for (const {status} of items) {
+    if (status === 'ready' || status === 'setup_required' || status === 'blocked' || status === 'unsupported') counts[status]++;
+    else counts.unknown++;
+  }
+  return counts;
+}
+
 export function externalReadinessLabel(status: string | null | undefined): string {
   switch (status) {
     case "ready":

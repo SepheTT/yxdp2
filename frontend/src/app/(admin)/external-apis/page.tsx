@@ -24,7 +24,7 @@ import {
   type ExternalExposureReadiness,
 } from "@/lib/api";
 import { ExternalRunResultView } from "@/components/external-runs/ExternalRunResultView";
-import { externalReadinessLabel, filePolicySummary, internalRunHref } from "@/lib/external-facade";
+import { externalReadinessCounts, externalReadinessLabel, filePolicySummary, internalRunHref } from "@/lib/external-facade";
 import { getStatusLabel } from "@/lib/i18n/status-map";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
@@ -480,9 +480,10 @@ export default function ExternalApisPage(): JSX.Element {
     return Array.from(values).sort();
   }, [items]);
 
-  const readyCount = items.filter((item) => item.status === "ready").length;
-  const setupCount = items.filter((item) => item.status === "setup_required").length;
-  const blockedCount = items.filter((item) => item.status === "blocked").length;
+  const counts = externalReadinessCounts(items);
+  const readyCount = counts.ready;
+  const setupCount = counts.setup_required;
+  const blockedCount = counts.blocked;
 
   return (
     <>
@@ -500,7 +501,7 @@ export default function ExternalApisPage(): JSX.Element {
               </Button>
             }
           >
-            <div className="grid gap-1.5 px-4 py-3 sm:grid-cols-2 xl:grid-cols-4">
+            <div className="grid gap-1.5 px-4 py-3 sm:grid-cols-2 xl:grid-cols-5">
               <div className="flex min-h-[38px] items-center justify-between gap-2 rounded-md border border-faint bg-card px-2 py-1 shadow-sm">
                 <div className="min-w-0 text-[9px] font-medium tracking-wide text-muted-foreground">候选版本</div>
                 <div className="shrink-0 text-sm font-semibold tracking-tight text-foreground">{items.length}</div>
@@ -517,6 +518,11 @@ export default function ExternalApisPage(): JSX.Element {
                 <div className="min-w-0 text-[9px] font-medium tracking-wide text-muted-foreground">已阻断</div>
                 <div className="shrink-0 text-sm font-semibold tracking-tight text-foreground">{blockedCount}</div>
               </div>
+              <div className="flex min-h-[38px] items-center justify-between gap-2 rounded-md border border-faint bg-card px-2 py-1 shadow-sm">
+                <div className="min-w-0 text-[9px] font-medium tracking-wide text-muted-foreground">暂不支持</div>
+                <div className="shrink-0 text-sm font-semibold tracking-tight text-foreground">{counts.unsupported}</div>
+              </div>
+              {counts.unknown > 0 && <div className="text-xs text-muted-foreground">状态待确认：{counts.unknown}</div>}
             </div>
           </PageSectionCard>
 
