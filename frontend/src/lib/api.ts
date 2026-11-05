@@ -1778,6 +1778,7 @@ export type AuditItem = {
   retrieval_trace_count?: number;
   insufficient_judgement_count?: number | null;
   evidence_link_rate?: number | null;
+  linked_finding_count?: number;
   error_type?: string | null;
   finding_count?: number;
 };

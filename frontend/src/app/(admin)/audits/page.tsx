@@ -252,7 +252,7 @@ function ReviewAuditTab() {
                 <TableHead className="w-[90px]">状态</TableHead>
                 <TableHead className="w-[140px]">模型</TableHead>
                 <TableHead className="w-[80px]">发现数</TableHead>
-                <TableHead className="w-[140px]">证据链接率</TableHead>
+                <TableHead className="w-[140px]" title="至少有一个出处链接的发现数 ÷ 发现总数；仅表示链接覆盖，不代表原文已核验">有出处的发现占比</TableHead>
                 <TableHead className="w-[80px]">信息不足</TableHead>
                 <TableHead className="w-[160px]">开始时间</TableHead>
                 <TableHead className="w-[60px]">详情</TableHead>
@@ -274,7 +274,7 @@ function ReviewAuditTab() {
                       <TableCell><StatusBadge value={row.status} /></TableCell>
                       <TableCell className="text-xs">{row.model_name || "-"}</TableCell>
                       <TableCell>{row.finding_count ?? "-"}</TableCell>
-                      <TableCell><EvidenceBar rate={row.evidence_link_rate} /></TableCell>
+                      <TableCell title={`${row.linked_finding_count ?? 0} / ${row.finding_count ?? 0} 条发现有出处`}><EvidenceBar rate={row.evidence_link_rate} /></TableCell>
                       <TableCell>{row.insufficient_judgement_count ?? "-"}</TableCell>
                       <TableCell className="text-xs tabular-nums">{fmt(row.started_at)}</TableCell>
                       <TableCell>

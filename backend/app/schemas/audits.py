@@ -17,6 +17,7 @@ class AuditListItem(BaseModel):
     ended_at: Optional[str] = None
     status: str
     finding_count: int
+    linked_finding_count: int = 0
     evidence_link_rate: Optional[float] = None
     insufficient_judgement_count: int = 0
     error_type: Optional[str] = None
