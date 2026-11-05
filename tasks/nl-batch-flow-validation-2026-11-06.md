@@ -534,3 +534,56 @@ Now：
 Later：统一 Word 附录和页面的分类用语，更多越界／混合样本。Not needed：再跑表格试跑、再建父技能、改业务规则、改模型路由、添加服务、扩大评测、绕过来源门禁、部署。
 
 **第 4 轮最终 Verdict：PARTIAL；60 / 120 次，未超预算。**
+
+## 第 5 轮收尾验收（2026-11-06 04:51 起，亚洲上海时间）
+
+**两条功能链路在本地 HEAD `a934385062d36f589030faa77582cca6386fbfea` 完整执行通过；本轮 52 / 80 次。PR 交付 Verdict：PARTIAL——远端 PR 尚未包含本地四个修复提交，不能把本地验收结果直接归于远端 PR。**
+
+沿用指定 Playwright WebSocket、1440×900、`3100 → 8100` 和 Redis `/7` worker。开始时工作区干净；本轮只更新验收记录，未改生产代码、技能、业务规则或路由，未重启、提交、推送、部署或 rebase，未读取或打印 `.env` 与 secrets。全部新增证据位于 `/Users/ryan/.yxdp2/qa/explore-20261106/feature-flow/evidence/`，以下使用相对文件名。
+
+### 取消后迟到子运行的台账收尾：通过，0 次模型调用
+
+复用旧父 run `d5675f98-f966-4f1a-bef3-a6c35de67b79`。操作前，第 0 条台账仍是 running，而子 run `c3a5f7f7-f38f-467a-a931-acb416cd2950` 早已 cancelled；第 1 条台账和子 run `1f6a0771-002e-4aa8-bd14-a388bedd2234` 均 success。
+
+经隔离 8100 的原取消 API 连续两次请求，均 HTTP 200、父仍 cancelled。第 0 条原台账收为 failed，第 1 条仍 success；两条 child_id、attempt 均不变，成功兄弟项更新时间也不变。台账 schema 无 cancelled，failed 是既有存储语义，页面继续显示未完成。旧报告的全部收据字段保持不变，没有新建运行、续跑或重做报告，相关模型调用增量为 0。
+
+证据：`r5-cancel-before.json`、`r5-cancel-api.json`、`r5-cancel-after.json`、`r5-closure-checks.json`、`r5-db-receipt.json`。网络记录最初两条 401 是验收脚本误加空 Bearer；按前端现有 debug 身份头修正后通过，不是页面鉴权缺陷。
+
+另在当前代码重跑两项隔离 PG 测试：迟到子运行越过取消宽限后完成回调收尾、历史取消幂等收尾，**2 项通过**，见 `r5-ledger-tests.log`。测试使用模型替身和独立测试库，无真实调用。本轮没有再创建付费取消 run；在线证明为历史迟到台账收尾，新的 Future 完成回调由该隔离 PG 测试证明，两类证据不混称。
+
+### 病历正式入口 → 运行 → 结果／汇总 → 下载：通过
+
+沿用已发布父技能 `cdae5f43-8255-423f-9ec0-600c134604ab`、父版本 `febf4bc5-377f-4463-b01f-82f657830404`，精确子版本仍为 `7e8a4426-4f77-41cf-90ad-9d5a2ff2d4a8`；本轮不重复创建、试跑或发布。
+
+| 步骤 | 当前现场结果 | 证据 |
+| --- | --- | --- |
+| 来源新鲜度 | 04:51、04:53 启动前两次只读核对。MC00889 的 `caab4bbf-6b37-4025-ae42-4f6a95996b9d`、MC00269 的 `fd8281e3-2b6f-4811-a8ba-e84db20a89f6` 均 active、默认可读、解析 success、事实 published、最新来源版本、v3 目录；79／132 条来源明细。当前 HIS 哈希与第 4 轮快照哈希分别仍为 `b4564c17…84540`、`5e4708df…11044`，未绕过门禁 | `r5-freshness-before-selection.json`、`r5-freshness-immediately-before-run.json` |
+| 正式入口重新选两份 | 从精确已发布版本正式运行页，重新搜索并选择患者00889、患者00269；核对选择器响应中的 encounter/version 为上述两份，页面确认已选 2 份 | `r5-options-MC00889.json`、`r5-options-MC00269.json`、`r5-01-record-production-selected.png`、`r5-record-production-selected.txt` |
+| 正式运行 | 04:54:44 点击“开始运行”，父 run `38234166-6798-42ab-9b08-f743f885227d`，`run_purpose=production_review`，父子均 success；2 条原台账均 success，无漏项，父子精确版本均一致 | `r5-02-record-production-started.png`、`r5-03-record-production-running.png`、`r5-db-receipt.json` |
+| 两个子运行 | MC00889：`8a168db7-e93f-4c64-813d-79dbc371d93b`，25 次；MC00269：`17235181-7de8-47b4-b9d9-b314f2eaaa36`，19 次 | `r5-db-receipt.json` |
+| 结果 | 页面 2 份：问题 1、需核对 1、没查完 0、没问题 0。MC00889 为“待人工判断”，保留整理不完整、原文未全核实和依据缺口；MC00269 为“有问题”，保留部分引用复核限制。已实际打开第一份完整结果，无人工改判 | `r5-04-record-production-results.png`、`r5-record-result-page.txt`、`r5-record-result-items.json`、`r5-05-record-manual-detail.png`、`r5-record-MC00889-detail.txt` |
+| 自动汇总 | 两个子运行终态后 04:56:37 开始，04:58:36 done，8 次调用；没有重做报告。页面显示 2 个对象，同时明确汇总阶段尚有 3221 字未完成、另有 1 处需核对 | `r5-record-result-report.json`、`r5-db-receipt.json`、`r5-record-result-page.txt` |
+| 浏览器下载并打开 | 点击“下载汇总 Word”和“导出全部明细 Excel”，两个下载均无 failure。原始文件由打包 python-docx／openpyxl 实际打开；Excel 为“明细”工作表，16 列、表头加 2 行，无公式 | `r5-record-production-report.docx`、`r5-record-production-details.xlsx`、对应 `.txt`／`.json` |
+| 内容核对 | 对象数＝台账数＝关联子运行数＝Excel 明细数＝Word 总数＝2。Word 四分类、Excel 分类和结论均与页面逐条一致；两份 Word／Excel 共有的 12 个字段全部一致；两份病案号、子运行限制、汇总自身限制完整保留；按文字标注的 4 条问题统计与 4 条对象映射相符。Word 生成时间为本次报告实际开始时间并注明 UTC | `r5-content-check.json` |
+
+这里的 success 只表示执行终态；本次不是临床正确性评测。需核对和未覆盖没有算作正常，报告明确保留限制，不以下载成功冒充“已查全”。
+
+### Word 视觉补验与环境问题关闭
+
+默认打包 LibreOffice 的字体配置未扫描到中文字体，原下载件重渲染仍缺字。将**本次渲染进程**的 `FONTCONFIG_FILE` 指向证据目录中的临时配置，显式列入 macOS 字体目录后，使用同一打包渲染器即可正常显示中文；未改系统字体、依赖包、服务或下载原件。
+
+第 4 轮表格正式 Word 重新渲染为 3 页，**3 页全部实际查看**；本轮病历正式 Word 渲染为 16 页，**16 页全部实际查看**，中文正常，无裁切或重叠，长表格正常跨页续排。证据：`r5-fonts.conf`、`r5-table-render.log`、`r5-table-render-fontconfig.log`、`r5-table-render-fontconfig/page-1.png` 至 `page-3.png`、`r5-record-render.log`、`r5-record-render/page-1.png` 至 `page-16.png`。这关闭了第 4 轮的中文渲染环境阻塞；不声称已在原生 Microsoft Word／Excel UI 验证。
+
+### 预算、变更与 PR 状态
+
+独立只读进程每秒监控 `llm_call_audit`，从 04:51:34 到所有父子运行及报告终态、审计稳定后结束。另有 65 次取消保护，预留 15 次在途余量；**未触发**。最终 52 次均为 `qwen3.8-27b`：两个病历子运行 25＋19，自动报告 8；取消台账复验、下载和其余核对 0 次。证据：`r5-start.json`、`r5-audit-monitor.jsonl`、`r5-monitor-status.json`、`r5-browser-final-state.json`、`r5-db-receipt.json`。
+
+本轮没有新增需修复的执行／台账／计数缺陷，没有生产代码修改和待重启点。两个本轮目标均已完成；不扩大临床质量评测或调整读取限额。非阻塞的后续可读性项：Word 数据来源文字仍显示沙箱路径 `/input/明细总表.xlsx`，表格 Word 正文与附录对重叠人工事项的用语可统一；不影响本次对象、分类和限制核对，留 Later。
+
+最后执行 **`git fetch origin` 成功**。最新 `origin/main=7411de09e1437a7de5e929f2eb61ad16386e923d` 是远端 PR 及本地已验收 HEAD 的共同祖先；只读三方检查均无冲突，GitHub 亦为 `mergeable=MERGEABLE`。PR 仍是 Draft，`mergeStateStatus=BLOCKED` 不代表合并冲突。
+
+但远端 PR head 仍为 `98ef51668cb47f8cba674f15f37f51aa3fb91271`，缺少本地已验收的四个提交：`9a6ebfb6d`、`5fd6d9064`、`a2db83c79`、`a93438506`。证据：`r5-git-receipt.json`、`r5-merge-tree-remote_pr.txt`、`r5-merge-tree-tested_local_head.txt`。未推送、rebase 或修改分支。
+
+### 验收总结
+
+表格链路已完成大白话创建、步骤／子版本确认、两行试跑 `e438ef27-284f-474d-aa21-d0355ebd2669`、汇总核对、发布，再从正式入口重新上传一行正式运行 `cdd83fc8-fb22-4fb7-b8c4-27857ad36846`，结果／汇总／Word／Excel 内容均通过，本轮补齐 Word 中文视觉核对。病历链路已完成同样的创建确认、两份稳定来源新试跑 `169b6759-20e3-43c7-9c65-c1d809ff203c`、汇总核对和发布，本轮运行前复查来源并从正式入口重新选择同两份，正式 run `38234166-6798-42ab-9b08-f743f885227d` 的结果、汇总和 Word／Excel 核对通过，明确保留问题 1／需核对 1及全部限制；旧取消 run `d5675f98-f966-4f1a-bef3-a6c35de67b79` 的迟到子运行台账也已零模型在线收尾。第 1–4 轮发现并修复的问题包括：①病历数组类型及批量冻结／交接丢台账；②部分复核与未覆盖在结果、Word／Excel 中丢失或计为正常；③Word 分类口径、汇总自身限制和生成日期；④越界要求被静默忽略；⑤预览、版本、来源错误与取消原因暴露内部表示，以及准备阶段提前报错；⑥取消后子运行未结束就生成报告、迟到子运行台账无人收尾。本轮复验未再改生产代码，52／80 次、无需重启。**本地两条功能链路通过；PR 远端缺四个已验收修复提交，当前交付 verdict 为 PARTIAL，待 Claude 在已有授权范围内同步后再按该精确 HEAD 进入 review。**
