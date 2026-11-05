@@ -225,8 +225,19 @@ def draft_form_from_text(conn, *, text: str, user_id: str, llm_client=None) -> d
             # Route/qualification failures were raised above and still fail closed.
             return _fallback(text, output, 'model_failed')
         sections, errors = place_sections(text, output['sections'])
-        if not errors:
+        # Valid quotes can still be assigned to the wrong column. Repair an
+        # explicitly stated input/output before asking the author to repeat it.
+        elsewhere = '\n'.join(sections[k] for k in SECTION_KEYS if k not in ('input', 'output'))
+        misplaced = [key for key, marker in (('input', r'输入|上传|提供.{0,12}材料'),
+            ('output', r'输出|结果|回答|列出|原文.{0,8}页码'))
+            if not sections[key].strip() and re.search(marker, elsewhere)]
+        if not errors and (not misplaced or attempt):
             return _result(output, sections)
+        if attempt == 0 and misplaced:
+            context.update(misplaced_sections=misplaced, previous_sections=output['sections'],
+                instruction=_INSTRUCTION + '上次把明确的输入或输出信息塞进了其他栏：misplaced_sections 指出空栏。'
+                '请从原文拆出对应片段移到这些栏，其他片段保留，不重复、不补造；原文确实没有时才留空。')
+            continue
         if attempt == 0:
             context.update(quote_errors=errors, previous_sections=output['sections'], instruction=_INSTRUCTION +
                 '上次结果中 quote_errors 所列片段未通过定位（找不到、多处匹配或与其他片段重叠）。'
