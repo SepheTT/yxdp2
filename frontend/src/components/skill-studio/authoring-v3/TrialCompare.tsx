@@ -106,6 +106,7 @@ export function TrialCompare({ formDraftId, revision, version: singleVersion, fo
   const [linking, setLinking] = useState(false);
   const [running, setRunning] = useState(false);
   const [runnerStopped, setRunnerStopped] = useState(false);
+  const [trackedRunId, setTrackedRunId] = useState<string | null>(null);
   const [token, setToken] = useState(0);
   const [inputStale, setInputStale] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -120,7 +121,8 @@ export function TrialCompare({ formDraftId, revision, version: singleVersion, fo
   const [batchEntry, setBatchEntry] = useState<import('@/lib/api').RecordBatchEntry | null>(null);
   const [batchMessage, setBatchMessage] = useState<string | null>(null);
   const obsolete = stale || inputStale || form.processing === "document" && !documentEntry;
-  const active = checking || uploadingInput || running || detail?.status === "running" || detail?.status === "queued";
+  const reconcilingRunId = !running && trackedRunId && (!detail || ["running", "queued"].includes(detail.status)) ? trackedRunId : null;
+  const active = checking || uploadingInput || running || Boolean(reconcilingRunId) || detail?.status === "running" || detail?.status === "queued";
   const current = useRef({ obsolete, disabled, form }); current.current = { obsolete, disabled, form };
   const runEpoch = useRef(0);
   const inputText = useRef<HTMLTextAreaElement>(null);
@@ -158,7 +160,7 @@ export function TrialCompare({ formDraftId, revision, version: singleVersion, fo
     } catch (err) {setError(err instanceof Error ? err.message : '无法核对试跑条件，请重试。');starting.current=false;return;}
     finally {setChecking(false);}
     setConditions(null);
-    hasRun.current = true; setRunnerStopped(false); setDetail(null); setError(null); setInputStale(false); runEpoch.current += 1; setToken(v => v + 1);
+    hasRun.current = true; setRunnerStopped(false); setTrackedRunId(null); setDetail(null); setError(null); setInputStale(false); runEpoch.current += 1; setToken(v => v + 1);
   };
 
   useEffect(() => {
@@ -187,21 +189,31 @@ export function TrialCompare({ formDraftId, revision, version: singleVersion, fo
     }).catch(() => { if (live) setError("无法恢复保存的试跑结果，请重新试跑。"); });
     return () => { live = false; };
   }, [previewRunId, version]);
-  // After a dropped stream (or restoring a pending run), reconcile once, never poll indefinitely.
-  const pendingRunId = !running && detail && ["running", "queued"].includes(detail.status) ? detail.run_id : null;
+  // A dropped HTTP stream says nothing about the executing run. Follow the
+  // persisted id until its terminal status, also through transient read errors.
+  const pendingRunId = reconcilingRunId || (!running && detail && ["running", "queued"].includes(detail.status) ? detail.run_id : null);
   useEffect(() => {
     if (!pendingRunId) return;
     let live = true;
-    const unavailable = () => {
-      if (!live) return;
-      setRunnerStopped(true); setRunning(false); starting.current = false; setDetail(null);
-      setError("无法确认试跑最终状态；本页已停止自动读取，本次结果不能用于发布。");
+    let timer: ReturnType<typeof setTimeout>;
+    const poll = async () => {
+      try {
+        const value = await getSavedVersionPreview(pendingRunId);
+        if (!live) return;
+        if (!trialMatches(value, version)) {
+          setTrackedRunId(null); setDetail(null);
+          setError("返回的试跑与当前版本不一致，请重新试跑。"); return;
+        }
+        setDetail(value); setError(null);
+        if (!["running", "queued"].includes(value.status)) {
+          setRunnerStopped(true); starting.current = false; return;
+        }
+      } catch {
+        if (live) setError("暂时无法读取试跑状态，正在继续核对，请勿重复运行。");
+      }
+      if (live) timer = setTimeout(() => void poll(), 1000);
     };
-    const timer = setTimeout(() => void getSavedVersionPreview(pendingRunId).then(value => {
-      if (!live) return;
-      if (!trialMatches(value, version) || ["running", "queued"].includes(value.status)) { unavailable(); return; }
-      setDetail(value); setRunnerStopped(true); setRunning(false); starting.current = false;
-    }).catch(unavailable), 1000);
+    timer = setTimeout(() => void poll(), 1000);
     return () => { live = false; clearTimeout(timer); };
   }, [pendingRunId, version.skill_id, version.version_id]); // eslint-disable-line react-hooks/exhaustive-deps
   function changeInput(action: () => void) {
@@ -216,6 +228,7 @@ export function TrialCompare({ formDraftId, revision, version: singleVersion, fo
     if (snapshot.detail && !trialMatches(snapshot.detail, version)) {
       setDetail(null); setError("返回的试跑与当前版本不一致，请重新试跑。"); return;
     }
+    if (snapshot.runId) setTrackedRunId(snapshot.runId);
     setDetail(snapshot.detail);
     if (snapshot.error) setError(snapshot.error);
     if (!snapshot.running && !snapshot.detail && !snapshot.error) setError("未能读取完整试跑记录，请重新试跑；本次输出不能用于发布。");
@@ -288,8 +301,9 @@ export function TrialCompare({ formDraftId, revision, version: singleVersion, fo
             return !current.current.disabled;
           }} onSavedVersionRunChange={onRunChange} />}
         <div className="flex flex-wrap gap-2">
-          {active ? <Button variant="outline" disabled={!detail?.run_id} onClick={() => {
-            if (detail) void cancelSavedVersionPreview(detail.run_id).then(() => getSavedVersionPreview(detail.run_id)).then(setDetail).catch(() => setError("停止请求未完成，请稍后重试。"));
+          {active ? <Button variant="outline" disabled={!detail?.run_id && !trackedRunId} onClick={() => {
+            const runId = detail?.run_id || trackedRunId;
+            if (runId) void cancelSavedVersionPreview(runId).then(() => getSavedVersionPreview(runId)).then(setDetail).catch(() => setError("停止请求未完成，请稍后重试。"));
           }}>停止试跑</Button> : valid ? <><PublishControls version={version} name={form.name} detail={detail} stale={obsolete} disabled={disabled || active || linking || form.processing === "encounter" && !approval?.approved}
               formatError={publishError} onPublishingChange={value => { setPublishing(value); onPublishingChange?.(value); }}
               onPublished={async (id, entry, message, warnings) => { setBatchEntry(entry || null); setBatchMessage(message || null); setPublishWarnings(warnings || []); setPublished(true); await onPublished?.(id); }} />
@@ -309,7 +323,8 @@ export function TrialCompare({ formDraftId, revision, version: singleVersion, fo
           {form.processing === "encounter" && <EncounterTrialReview skillId={version.skill_id} versionId={version.version_id}
             runId={detail?.run_id} revision={detail?.status} disabled={obsolete || active || disabled || publishing || !trialCanPublish(detail, version)} onChange={setApproval} />}
           {detail && serviceInterrupted(detail.status,detail.error_text) && <p role="status">{interruptionMessage}；用下方“这一轮试跑”中的原输入入口重跑。</p>}
-          {runnerStopped && !detail && token > 0 && <p role="status">{interruptionMessage}；无法确认试跑结果，本次结果不能用于发布。</p>}
+          {reconcilingRunId && <p role="status">连接已断开，正在核对后台试跑结果，请勿重复运行。</p>}
+          {runnerStopped && !detail && !reconcilingRunId && token > 0 && <p role="status">{interruptionMessage}；无法确认试跑结果，本次结果不能用于发布。</p>}
           {detail?.status === "cancelled" && <p role="status">试跑已停止，请重新试跑。</p>}
         </section>
         {outputSamples.length > 0 && <section aria-label="输出样例" className="min-w-0 space-y-3"><h3 className="font-medium">输出样例</h3>
