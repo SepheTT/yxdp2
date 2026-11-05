@@ -133,7 +133,7 @@ def assemble_form_candidate(form: AuthoringFormInput, *, checks: list, bundle_fi
     from app.services.result_display import normalize_display, is_check_contract
     contract = spec['output_schema']['result_contract']
     # Explicit check instructions on material prose also opt into the presentation policy.
-    if form.checks.strip() and not is_check_contract(contract):
+    if form.checks.strip() and not is_check_contract(contract) and (shape is None or shape.conclusion is not None):
         contract['display'] = {}
     if is_check_contract(contract):
         normalize_display(contract)

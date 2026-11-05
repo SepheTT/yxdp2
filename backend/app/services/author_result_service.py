@@ -95,7 +95,7 @@ def _basis_source(basis) -> dict:
             'column_name', 'unit_id', 'chunk_id', 'locator', 'location', 'version_id', 'parse_run_id',
             'start', 'end', 'locators', 'original_locations', 'physical_spans', 'coordinates', 'representation',
             'cell_ref', 'fields', 'rows', 'table_ref', 'item_index', 'parent_run_id',
-            'rule_id', 'skill_version_id', 'source_locator')
+            'rule_id', 'skill_version_id', 'source_locator', 'original_page_url')
     source = {k: basis.get(k) for k in keep if basis.get(k) not in (None, '', [], {})}
     original = str(basis.get('quote') or basis.get('excerpt') or basis.get('value') or '')
     source['quote'] = original[:600]
@@ -209,6 +209,8 @@ def _text(output, refs, delivered=()):
 
     def mark(match):
         source = found.get(match.group(1)) or {}
+        if not source:
+            return ''
         detail = _basis_source(source)
         if source.get('excerpt'):
             detail['quote'] = str(source['excerpt'])[:600]
@@ -230,6 +232,20 @@ def materials(result) -> tuple[dict, _Refs] | tuple[None, None]:
     if (obj is None or floor) and isinstance(result.get('output'), str):
         grounding = result.get('knowledge_grounding') if isinstance(result.get('knowledge_grounding'), dict) else {}
         mats = _text(result.get('output'), refs, grounding.get('sources') or ())
+        if floor:
+            # Visible title/page/quote citations and marker citations have the
+            # same delivery boundary. Carry accepted floor bases into the
+            # arrangement, with their local conclusion, instead of losing them.
+            for finding in obj.get('findings') or []:
+                for basis in finding.get('basis') or []:
+                    if basis.get('kind') != 'kb':
+                        continue
+                    source = _basis_source(basis)
+                    ref_id = refs.add('B', ('B', basis.get('source_ref'), source['quote']), source)
+                    where = (source.get('document_name') or '资料原文') + (f" 第{source['page_no']}页" if source.get('page_no') else '')
+                    line = f"{ref_id}【{where}】{source['quote']}（对应：{finding.get('conclusion') or ''}）"
+                    if line not in mats['basis']:
+                        mats['basis'].append(line)
         if floor and obj.get('needs_manual'):
             # Text has no items to carry this verdict; the platform marked the whole answer, so the result follows it.
             mats['blocking'].append('原文里有判断没有可核对的出处，平台已标“需人工”')
