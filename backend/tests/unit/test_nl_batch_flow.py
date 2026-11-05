@@ -19,6 +19,12 @@ def batch_form(requirement='按科室统计', version='batch-single-version'):
 
 
 class BatchFlowSchemaTests(unittest.TestCase):
+    def test_report_setting_is_only_for_a_fixed_batch_shell(self):
+        from app.services.general_authoring_service import _v2_version_payload
+        with self.assertRaisesRegex(ValueError, 'batch_flow_fixed_wrapper_required'):
+            _v2_version_payload({'workflow_spec':{'batch_report':{'requirement':'汇总'}}},
+                label='test', frozen={'format':'general_workflow_v2','nodes':[],'edges':[]})
+
     def test_plain_words_and_summary_roundtrip_without_graph_authoring(self):
         f = batch_form()
         self.assertEqual(parse_form(f.model_dump()).batch_plan.original_text, f.batch_plan.original_text)
@@ -43,18 +49,45 @@ class BatchFlowPGTests(unittest.TestCase):
     generate = fixture.FormCompilePGTests.generate
     row = fixture.FormCompilePGTests.row
 
-    def single(self):
-        from app.services.batch_report_service import report_requirement
+    def single(self, kind='table'):
+        sid, vid = ('batch-single', 'batch-single-version') if kind == 'table' else ('record-single','record-single-version')
         with self.connection() as conn:
             conn.execute("""INSERT INTO skills(skill_id,skill_name,skill_code,skill_category,applicable_review_type,
                 execution_profile,status,visibility_scope,owner_user_id,created_at,updated_at)
-                VALUES('batch-single','单对象检查','batch-single','general','general_task','general_flexible',
-                'published','shared',%s,'fixture','fixture')""", (self.user,))
+                VALUES(%s,'单对象检查',%s,'general','general_task','general_flexible',
+                'published','shared',%s,'fixture','fixture')""", (sid,sid,self.user))
             shape = dict(version=1,kind='row',conclusion=dict(label='结论',options=['通过','问题']), fields=[],sections=[])
             conn.execute("""INSERT INTO skill_versions(skill_version_id,skill_id,version_label,is_published,runtime_mode,
-                runtime_status,input_schema_json,output_schema_json,created_at) VALUES('batch-single-version','batch-single',
-                '正式单份',1,'deep_agent','ready',%s,%s,'fixture')""", (json.dumps({'fields':[dict(key='input',type='text',required=True)]}),
+                runtime_status,input_schema_json,output_schema_json,created_at) VALUES(%s,%s,
+                '正式单份',1,'deep_agent','ready',%s,%s,'fixture')""", (vid,sid,json.dumps({'fields':[
+                    dict(key='encounter',type='encounter',required=True)] if kind == 'encounter' else [dict(key='input',type='text',required=True)]}),
                 json.dumps({'author_shape':shape,'batch_report':{'requirement':'子技能要求不变'}})))
+
+    def test_member_creates_record_flow_with_exact_published_single_and_original_fact_gate(self):
+        from app.services import authoring_form_compile_service as compiler
+        from app.services.batch_check_service import fixed_batch_child
+        from app.services.fixed_batch_authoring import assert_record_version_author
+        self.single('encounter')
+        f = batch_form('逐份结论，需人工和未完成单列')
+        f.batch_plan.object_kind = 'encounter'
+        f.batch_plan.child_skill_id, f.batch_plan.child_version_id = 'record-single','record-single-version'
+        # The acceptance proof is an existing prerequisite, not something the
+        # batch creation test is allowed to manufacture by calling a model.
+        with patch('app.services.patient_record_publish_service.assert_encounter_publish_ready') as facts:
+            with self.connection() as conn:
+                conn.execute("UPDATE users SET role='member' WHERE user_id=%s",(self.user,))
+                draft = forms.create_form(conn,create_request_id=str(uuid4()),form=f,user_id=self.user)
+            with self.connection() as conn:
+                p = compiler.prepare_form(conn,form_draft_id=draft['form_draft_id'],expected_revision=draft['revision'],user_id=self.user)
+                self.assertFalse(p['issues'],p)
+            with self.connection() as conn:
+                r = compiler.generate_form(conn,form_draft_id=draft['form_draft_id'],expected_revision=draft['revision'],
+                    prepared_hash=p['prepared_hash'],checks_review_hash=p['checks_review_hash'],user_id=self.user,store=self.store)
+            with self.connection() as conn:
+                v = conn.execute('SELECT * FROM skill_versions WHERE skill_version_id=%s',(r['version_id'],)).fetchone()
+                self.assertEqual(fixed_batch_child(conn,json.loads(v['compiled_dsl_json']))['skill_version_id'],'record-single-version')
+                assert_record_version_author(conn,skill_id=r['skill_id'],version_id=r['version_id'],user_id=self.user)
+            self.assertGreater(facts.call_count,0)
 
     def test_form_generates_exact_wrapper_idempotently_and_keeps_parent_summary(self):
         from app.services.user_table_review import qualified_definition

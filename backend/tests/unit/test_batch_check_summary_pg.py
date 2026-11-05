@@ -28,7 +28,11 @@ class BatchSummaryPG(unittest.TestCase):
     encounter = fixture.BatchLedgerPG.encounter
     readable = fixture.BatchLedgerPG.readable
     raw = fixture.BatchLedgerPG.raw
-    setUp = fixture.BatchLedgerPG.setUp
+    def setUp(self):
+        fixture.BatchLedgerPG.setUp(self)
+        # SQL fixtures stand for an already accepted published single. D1 now
+        # rechecks this prerequisite; rejection itself is covered separately.
+        self.enterContext(patch('app.services.patient_record_publish_service.assert_encounter_publish_ready'))
     freeze = fixture.BatchLedgerPG.freeze
 
     def save_reports(self):
@@ -119,7 +123,7 @@ class BatchSummaryPG(unittest.TestCase):
                 {**self.wrapper, 'compiled_dsl_json': '{}'}, conn=conn))
             self.assertTrue(skills._should_warn_missing_kb_bindings(self.skill,
                 {**self.version, 'runtime_mode': 'deep_agent', 'tool_runtime_tools_json': json.dumps({'enabled_tools': ['search_skill_kb']})}, conn=conn))
-            with self.assertRaisesRegex(ValueError, 'batch_admin_publish_required'):
+            with self.assertRaisesRegex(ValueError, 'batch_flow_owner_required'):
                 skills.publish_version(conn, self.sid, self.wrapper_id, None, user_id=self.owner, is_admin=False)
             from app.services import general_workflow_v2_service as v2
             with patch.object(v2, 'require_workflow_v2_enabled'), patch.object(v2, 'assert_workflow_v2_publish_proof'):
@@ -127,7 +131,7 @@ class BatchSummaryPG(unittest.TestCase):
                 member = build_workflow_v2_publish_readiness(conn, skill_id=self.sid, version_id=self.wrapper_id, user_id=self.owner, is_admin=False)
                 admin = build_workflow_v2_publish_readiness(conn, skill_id=self.sid, version_id=self.wrapper_id, user_id=self.owner, is_admin=True)
             self.assertFalse(member['publishable'])
-            self.assertIn({'code': 'batch_admin_publish_required'}, member['blocking'])
+            self.assertIn({'code': 'batch_flow_owner_required'}, member['blocking'])
             self.assertTrue(admin['publishable'], admin)
 
 

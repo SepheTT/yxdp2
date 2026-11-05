@@ -67,7 +67,7 @@ def assemble(conn, form, *, user_id, is_admin):
         child = eligible_single(conn, skill_id=plan.child_skill_id, version_id=plan.child_version_id,
             kind=plan.object_kind, user_id=user_id, is_admin=is_admin)
     except (ValueError, DependencyUnavailable) as exc:
-        raise AuthoringFormError(str(exc), 409) from exc
+        raise AuthoringFormError(getattr(exc, 'code', str(exc)), 409) from exc
     return dict(object_type='workflow', display_name=form.name, description=form.purpose or plan.original_text,
         workflow_spec=dict(format='general_workflow_v2', workflow_definition=definition_for(child, plan.object_kind),
                            batch_report={'requirement': plan.summary_requirement}),

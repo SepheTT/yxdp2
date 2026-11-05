@@ -3530,8 +3530,6 @@ def match_workflow_v2_proof_runs(
 
     hashes = workflow_v2_hashes(workflow_definition)
     required_write_skills = workflow_v2_write_capable_skill_node_ids(workflow_definition)
-    current_version = fetch_one(conn, 'SELECT output_schema_json FROM skill_versions WHERE skill_version_id=%s', (version_id,))
-    required_report = (loads_json((current_version or {}).get('output_schema_json'), {}) or {}).get('batch_report')
     allowed_users = {value for value in (str(owner_user_id or "").strip(),) if value}
     _, current_model_snapshot = resolve_workflow_v2_model(
         workflow_definition, run_id=f"publish:{version_id}"
@@ -3552,6 +3550,14 @@ def match_workflow_v2_proof_runs(
     )
     from app.services.batch_check_service import fixed_batch_child
     fixed_batch = fixed_batch_child(conn, workflow_definition) is not None
+    from app.services.user_table_review import qualified_definition
+    required_report = None
+    required_grouping = None
+    if fixed_batch or qualified_definition(workflow_definition):
+        current_version = fetch_one(conn, 'SELECT output_schema_json,authoring_meta_json FROM skill_versions WHERE skill_version_id=%s', (version_id,))
+        required_report = (loads_json((current_version or {}).get('output_schema_json'), {}) or {}).get('batch_report')
+        from app.services.fixed_batch_authoring import table_grouping
+        required_grouping = table_grouping(current_version or {})
     matched_runs: list[str] = []
     matched_details: list[dict[str, Any]] = []
     covered_write_nodes: set[str] = set()
@@ -3593,7 +3599,7 @@ def match_workflow_v2_proof_runs(
             continue
         run_id = str(row.get("run_id") or "")
         if required_report is not None:
-            if snapshot.get('batch_report') != required_report:
+            if snapshot.get('batch_report') != required_report or snapshot.get('batch_grouping') != required_grouping:
                 continue
             from app.services.batch_report_service import report_matches
             actor = fetch_one(conn, 'SELECT role FROM users WHERE user_id=%s', (actor_id,)) or {}

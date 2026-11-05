@@ -203,7 +203,7 @@ function RunForm({ skillId, config, fixedEncounter = null, batchSelectionKey = n
       {fixedEncounter && records.some(row => row.encounter_id === fixedEncounter.encounter_id && row.version_id === fixedEncounter.version_id) ? <p role="note" className="text-xs text-muted-foreground">已带入病历详情页选定的固定版本；修改选择后将使用新选择的版本。</p> : null}
       {table ? mappingRestore.loading ? <p role="status">正在读取上次运行的设置…</p> : <>
         {mappingRestore.notice ? <p role="note" className="text-sm text-muted-foreground">{mappingRestore.notice}</p> : null}
-        <TableReviewPrepare skillId={table.skill_id} versionId={table.skill_version_id} canRun={!blocked && !busy}
+        <TableReviewPrepare requiredGrouping={config.batch_grouping} skillId={table.skill_id} versionId={table.skill_version_id} canRun={!blocked && !busy}
           preselectedFileId={preselectedFileId || undefined} restoredMapping={mappingRestore.mapping} onPrepared={setPreparedTable} preparationOnly />
       </>
         : recordField ? <RecordSelectionSummary records={records} onEdit={() => setPickerField(String(recordField.key))} onClear={() => clearRecords(String(recordField.key))} /> : null}

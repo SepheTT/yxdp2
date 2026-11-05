@@ -6,6 +6,18 @@ same two graph owners. Dependencies are always exact published versions.
 from app.core.database import fetch_one, loads_json
 
 
+def table_grouping(version):
+    meta = version.get('authoring_meta') or loads_json(version.get('authoring_meta_json'), {}) or {}
+    plan = ((meta.get('form_source') or {}).get('batch_form') or {}).get('batch_plan') or {}
+    return plan.get('grouping') if plan.get('object_kind') == 'table' and plan.get('grouping') in ('row', 'group') else None
+
+
+def validate_table_grouping(grouping, mapping):
+    grouped = bool(mapping.get('group_key_field'))
+    if (grouping == 'row' and grouped) or (grouping == 'group' and not grouped):
+        raise ValueError('batch_flow_grouping_mismatch')
+
+
 def definition_for(child, kind):
     if kind == 'encounter':
         from app.services.encounter_batch_workflow import fixed_batch_definition

@@ -163,6 +163,8 @@ def get_report(conn, run_id, *, user_id, role):
     if not report and _terminal(row):
         report = dict(status='failed', reason='尚未生成汇总报告', failure_code='not_requested')
     view = _view(row, report, schema, user_id=user_id, role=role)
+    if view.get('confirmed'):
+        view['confirmed'] = report_matches(conn, run_id, user_id=user_id, role=role)
     if report and report.get('started_at'):
         event = fetch_one(conn, """SELECT payload_json FROM general_run_events WHERE run_id=%s
             AND event_type='batch_report_limits' AND payload_json::jsonb->>'report_started_at'=%s

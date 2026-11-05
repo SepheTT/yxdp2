@@ -148,8 +148,9 @@ class RecordFollowTests(unittest.TestCase):
                  patch('app.services.document_section_organize.assert_published_child'),\
                  patch.object(batch,'fixed_batch_child',return_value={'skill_id':'child'}),\
                  patch.object(workflows,'record_batch_follow_publish_source',return_value={'single_version_id':'v1'} if allowed else None),\
+                 patch('app.services.fixed_batch_authoring.assert_record_author',side_effect=ValueError('batch_flow_owner_required')),\
                  patch.object(owner,'_validate_referenced_skill_scripts',side_effect=ValueError('past_admin_guard')):
-                with self.assertRaisesRegex(ValueError,'past_admin_guard' if allowed else 'batch_admin_publish_required'):
+                with self.assertRaisesRegex(ValueError,'past_admin_guard' if allowed else 'batch_flow_owner_required'):
                     owner.publish_version(None,'batch','b1','follow',user_id='member',is_admin=False,record_batch_follow_single_version_id='v1')
 
 

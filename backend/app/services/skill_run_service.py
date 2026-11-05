@@ -448,6 +448,7 @@ def get_run_config_v2(
 
     table_profile = None
     from app.services.user_table_review import qualified_definition as user_table_definition, PROFILE as USER_TABLE_PROFILE
+    from app.services.fixed_batch_authoring import table_grouping
     if version and user_table_definition(loads_json(version.get('compiled_dsl_json'),{})):
         table_profile=USER_TABLE_PROFILE
     # Authored to review one table object (its "·表格批量" entry reviews whole tables).
@@ -498,6 +499,7 @@ def get_run_config_v2(
         "output_object_types": skill.get("output_object_types"),
         "workflow_format": workflow_format,
         "table_review_profile": table_profile,
+        "batch_grouping": table_grouping(version or {}),
         "table_object_skill": table_object_skill,
         "input_schema": _parse_input_schema(version, conn=conn) if version else None,
         "can_run": can_run,

@@ -1,7 +1,7 @@
 from tests.support import test_env  # noqa: F401
 from io import BytesIO
 import unittest
-from unittest.mock import patch
+from unittest.mock import patch, MagicMock
 
 from app.services import batch_report_service as reports
 from app.services import fixed_batch_authoring as authority
@@ -9,6 +9,20 @@ from app.services import skill_result_view_service as views
 
 
 class BatchReportOwnershipTests(unittest.TestCase):
+    def test_frozen_row_grouping_is_checked_before_material_or_model_access(self):
+        from app.services import user_table_review as table
+        from app.services.general_workflow_v2_executors import NodeFailure
+        ctx = MagicMock(parent_run_id='r')
+        with patch.object(table, 'fetch_one', return_value={'skill_version_snapshot_json':{'batch_grouping':'row'}}), patch.object(table, 'read_material') as material:
+            with self.assertRaises(NodeFailure) as caught:
+                table.prepare(ctx, {'mapping':{'group_key_field':'编号'}})
+            self.assertEqual(caught.exception.code, 'batch_flow_grouping_mismatch')
+            material.assert_not_called()
+        authority.validate_table_grouping('row',{'group_key_field':None})
+        authority.validate_table_grouping('group',{'group_key_field':'编号'})
+        with self.assertRaisesRegex(ValueError,'batch_flow_grouping_mismatch'):
+            authority.validate_table_grouping('group',{'group_key_field':None})
+
     def test_report_proof_expires_on_edits_count_changes_continuation_and_regeneration(self):
         schema = {'author_shape': {'version':1,'kind':'row','conclusion':{'label':'结论','options':['通过']},'fields':[],'sections':[]},
                   'batch_report': {'requirement':'按科室统计'}}

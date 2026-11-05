@@ -430,6 +430,9 @@ def build_skill_version_snapshot(version: dict[str, Any], *, conn=None, packet_s
         "_unavailable_references": version.get("_unavailable_references"),
     }
     if version.get('runtime_mode') == 'workflow':
+        from app.services.fixed_batch_authoring import table_grouping
+        if table_grouping(version):
+            snapshot['batch_grouping'] = table_grouping(version)
         graph = version.get('compiled_dsl') or loads_json(version.get('compiled_dsl_json'), {}) or {}
         snapshot['batch_child_versions'] = {node: child.get('skill_version_id') for node, child in
             ((graph.get('frozen_dependencies') or {}).get('skills') or {}).items()}

@@ -968,6 +968,7 @@ export function preferredEntryShellFromLaunchContract(
 }
 
 export type SkillRunConfigV2 = {
+  batch_grouping?: "row" | "group" | null;
   description?: string | null;
   selected_version_published?: boolean;
   table_batch_entry?: { skill_id: string; skill_version_id: string } | null;

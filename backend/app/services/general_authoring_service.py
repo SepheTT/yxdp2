@@ -1042,7 +1042,7 @@ def _v2_workflow_definition(draft: dict[str, Any]) -> dict[str, Any]:
     return definition
 
 
-def _v2_version_payload(draft: dict[str, Any], *, label: str, frozen: dict[str, Any]) -> dict[str, Any]:
+def _v2_version_payload(draft: dict[str, Any], *, label: str, frozen: dict[str, Any], conn=None) -> dict[str, Any]:
     """V2 keeps its whole contract in the graph.
 
     The start step owns the run form and the output step owns the returned
@@ -1053,6 +1053,11 @@ def _v2_version_payload(draft: dict[str, Any], *, label: str, frozen: dict[str, 
     """
     from app.services.general_workflow_v2_service import project_workflow_v2_io_schema
 
+    if (draft.get('workflow_spec') or {}).get('batch_report') is not None:
+        from app.services.user_table_review import qualified_definition
+        from app.services.batch_check_service import fixed_batch_child
+        if not qualified_definition(frozen) and (conn is None or not fixed_batch_child(conn, frozen)):
+            raise ValueError('batch_flow_fixed_wrapper_required')
     projected = project_workflow_v2_io_schema(frozen)
     return {
         "version_label": label,
@@ -1121,7 +1126,7 @@ def apply_general_workflow_v2_draft(
     version_id = create_skill_version(
         conn,
         skill_id,
-        _v2_version_payload(draft, label="authoring-draft-v1", frozen=frozen),
+        _v2_version_payload(draft, label="authoring-draft-v1", frozen=frozen, conn=conn),
         caller_is_admin=is_admin,
         caller_user_id=user_id,
     )
@@ -1213,7 +1218,7 @@ def revise_general_workflow_v2_version(
     version_id = create_skill_version(
         conn,
         skill_id,
-        _v2_version_payload(draft, label="authoring-revise", frozen=frozen),
+        _v2_version_payload(draft, label="authoring-revise", frozen=frozen, conn=conn),
         caller_is_admin=is_admin,
         caller_user_id=user_id,
     )
