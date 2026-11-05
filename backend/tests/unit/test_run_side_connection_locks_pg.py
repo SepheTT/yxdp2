@@ -247,6 +247,23 @@ class StreamingRunSideLocksPG(unittest.TestCase):
             self.assertEqual(errors, [psycopg.errors.LockNotAvailable])
             self.assertEqual(len(pids), 2, 'success and fallback failure writers both conflict with host')
 
+    def test_preview_stop_under_host_lock_wins_over_late_success(self):
+        from app.api.v1.skill_test import _cancel_saved_version_preview_run
+        with self.bounded_connection() as host:
+            host.execute("UPDATE general_runs SET run_purpose='studio_eval' WHERE run_id=%s", (self.run_id,))
+            host.commit()
+            host.execute('SELECT run_id FROM general_runs WHERE run_id=%s FOR UPDATE', (self.run_id,))
+            with self.bounded_connection() as cancel:
+                response = _cancel_saved_version_preview_run(cancel,self.run_id,user_id=self.owner,is_admin=False)
+                self.assertTrue(response['cancel_requested'])
+            result = streams._finish_streamed_execution(self.run_id, {}, 'deep_agent',
+                lambda: dict(status='success',output='late synthetic answer'), conn=host)
+            self.assertEqual(result['status'],'cancelled')
+        with self.connection() as observer:
+            row=observer.execute('SELECT status,ended_at FROM general_runs WHERE run_id=%s',(self.run_id,)).fetchone()
+            self.assertEqual(row['status'],'cancelled')
+            self.assertIsNotNone(row['ended_at'])
+
     def test_host_finish_commits_drafts_and_terminal_together(self):
         with self.bounded_connection() as host, patch.object(streams, 'get_conn', side_effect=AssertionError('side writer')):
             host.execute('SELECT run_id FROM general_runs WHERE run_id=%s FOR UPDATE', (self.run_id,))

@@ -3576,10 +3576,8 @@ def _general_run_cancel_requested(host_conn: Any | None, run_id: str) -> bool:
     if host_conn is None or not run_id:
         return False
     try:
-        row = host_conn.execute(
-            "SELECT status, cancel_requested_at FROM general_runs WHERE run_id = %s",
-            (run_id,),
-        ).fetchone()
+        from app.services.general_run_cancel_service import read_cancel_state
+        row = read_cancel_state(host_conn, run_id)
     except Exception:
         logger.debug("tool_runtime cancel check failed for run %s", run_id, exc_info=True)
         return False
@@ -3588,9 +3586,8 @@ def _general_run_cancel_requested(host_conn: Any | None, run_id: str) -> bool:
     status = row.get("status") if isinstance(row, dict) else row[0]
     cancel_requested_at = row.get("cancel_requested_at") if isinstance(row, dict) else row[1]
     normalized_status = str(status or "").strip().lower()
-    from app.services.general_run_cancel_service import intent_requested
     return (normalized_status in {"success", "failed", "cancelled"}
-            or bool(str(cancel_requested_at or "").strip()) or bool(intent_requested(host_conn, run_id)))
+            or bool(str(cancel_requested_at or "").strip()))
 
 
 def _read_ecl_runtime_json(session: Any, path: str, *, max_chars: int = 6 * 1024 * 1024) -> dict[str, Any]:

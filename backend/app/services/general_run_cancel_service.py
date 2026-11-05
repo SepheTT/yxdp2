@@ -23,3 +23,15 @@ def intent_requested(conn, run_id):
         SELECT c.requested_at FROM lineage l JOIN general_run_cancel_intents c
         ON c.run_id=l.run_id AND c.attempt_key=l.created_at LIMIT 1''', (run_id,))
     return row.get('requested_at') if isinstance(row, dict) else None
+
+
+def read_cancel_state(conn, run_id):
+    """One read for the run state and its independently committed stop signal."""
+    return fetch_one(conn, """WITH RECURSIVE lineage AS (
+        SELECT run_id,parent_run_id,created_at,0 AS depth FROM general_runs WHERE run_id=%s
+        UNION ALL SELECT r.run_id,r.parent_run_id,r.created_at,l.depth+1
+        FROM general_runs r JOIN lineage l ON r.run_id=l.parent_run_id WHERE l.depth<32)
+        SELECT r.status,COALESCE(r.cancel_requested_at,(
+            SELECT c.requested_at FROM lineage l JOIN general_run_cancel_intents c
+            ON c.run_id=l.run_id AND c.attempt_key=l.created_at LIMIT 1)) AS cancel_requested_at
+        FROM general_runs r WHERE r.run_id=%s""", (run_id,run_id))
