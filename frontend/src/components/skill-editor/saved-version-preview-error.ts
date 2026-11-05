@@ -50,16 +50,19 @@ export function savedVersionPreviewHttpErrorMessage(status: number, rawText: str
   try {
     const parsed = JSON.parse(rawText) as {
       error?: { message?: unknown } | string;
+      message?: unknown;
       detail?: unknown;
     };
     const detail = parsed.detail;
+    if (typeof parsed.message === "string" && parsed.message.trim()) return parsed.message;
     if (typeof parsed.error === "object" && typeof parsed.error?.message === "string") {
       return parsed.error.message;
     }
     if (typeof parsed.error === "string") return parsed.error;
     if (typeof detail === "string") return PREVIEW_ERROR_MESSAGES[detail] || detail;
     if (detail && typeof detail === "object") {
-      const item = detail as { error?: unknown; fields?: unknown };
+      const item = detail as { error?: unknown; fields?: unknown; message?: unknown };
+      if (typeof item.message === "string" && item.message.trim()) return item.message;
       if (item.error === "missing_required_fields" && Array.isArray(item.fields)) {
         return `缺少必填输入：${item.fields.map(String).join("、")}`;
       }

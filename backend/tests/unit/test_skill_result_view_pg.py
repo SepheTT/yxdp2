@@ -117,7 +117,8 @@ class ResultViewTests(unittest.TestCase):
             rows, shape = views.batch_rows(conn, self.parent, user_id='u1', role='reviewer')
         sheet = load_workbook(BytesIO(views.author_rows_xlsx(shape, rows))).active
         values = [[c.value for c in row] for row in sheet.iter_rows()]
-        self.assertEqual(values[0], ['对象', '点评结论', '存在问题', '说明', '出处', '人工修改', '检查完成情况'])
+        self.assertEqual(values[0], ['对象', '点评结论', '存在问题', '说明', '出处', '人工修改', '检查完成情况', '结果分类'])
+        self.assertEqual([r[-1] for r in values[1:]], [views.BUCKET_LABELS[views.row_bucket(r)] for r in rows])
         self.assertEqual(values[1][:3], ['处方1', '不适宜处方', '剂量：40mg 超过说明书'])
         self.assertIn('指导原则.pdf第3页', values[1][4])
         self.assertEqual(values[1][5], '存在问题')
@@ -176,6 +177,7 @@ class ResultViewTests(unittest.TestCase):
         self.assertEqual([r['run_id'] for r in kept], self.children[:2])
         sheet = load_workbook(BytesIO(views.author_runs_workbook(kept, {}))).active
         values = [[c.value for c in row] for row in sheet.iter_rows()]
+        self.assertNotIn('结果分类', values[0], 'cross-run exports do not have the batch page classification')
         self.assertEqual(values[1][:3], ['2026-10-24 08:00 · 批量 · 处方1', '不适宜处方', '剂量：40mg 超量'])
         self.assertEqual(values[2][:4], ['2026-10-24 08:00 · 批量 · 病历不可查看', '不可查看', None, '病历不可查看'])
 

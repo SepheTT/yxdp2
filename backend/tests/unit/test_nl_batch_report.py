@@ -9,6 +9,39 @@ from app.services import skill_result_view_service as views
 
 
 class BatchReportOwnershipTests(unittest.TestCase):
+    def test_report_details_keep_page_buckets_separate_from_review_limitations(self):
+        from copy import deepcopy
+        from openpyxl import load_workbook
+        message = '一致性复核只查看了部分引用，尚未核对完整依据；请人工核对完整原文。'
+        shape = dict(version=1, kind='row', conclusion=dict(label='结论', options=['发现问题', '通过']), fields=[], sections=[])
+        completion = dict(state='complete', label='已完成', coverage_known=True, expected=1, checked=1,
+            manual_count=0, issue_count=1, pending=[], manual=[], stop_reasons=[], can_claim_clear=False,
+            runtime_limits=dict(message=message, hits=[dict(code='result_projection_cap', effect='unknown')]))
+        view = dict(state='done', kind='row', fields=[], sections=[], conclusion=dict(value='发现问题', display='发现问题'),
+                    result_completion=completion)
+        problem = dict(label='有问题且仍需复核', state='done', display='发现问题', view=view, result_completion=completion)
+        manual = deepcopy(problem)
+        manual.update(label='无已知问题但仍需复核', display='通过')
+        manual['result_completion']['issue_count'] = 0
+        unfinished = dict(label='未完成', state='not_checked', display='没查成', reasons=['材料未准备好'])
+        clear = dict(label='完整通过', state='done', display='通过')
+        rows = [problem, manual, unfinished, clear]
+        book = load_workbook(BytesIO(views.author_rows_xlsx(shape, rows)))
+        values = list(book.active.values)
+        self.assertIn('结果分类', values[0], 'report must receive the same exclusive buckets as the page')
+        column = values[0].index('结果分类')
+        self.assertEqual([r[column] for r in values[1:]], ['问题', '需核对', '没查完', '没问题'])
+        self.assertIn(message, ' '.join(str(c) for c in values[1]))
+        # Limits describe what still needs review; they do not erase an already found problem.
+        self.assertEqual([views.BUCKET_LABELS[views.row_bucket(r)] for r in rows], [r[column] for r in values[1:]])
+
+    def test_report_prompt_does_not_infer_exclusive_counts_from_limit_text(self):
+        system = (reports.PROMPTS / 'batch_report_system.md').read_text()
+        self.assertIn('结果分类', system)
+        self.assertIn('互不重叠', system)
+        self.assertIn('不能根据', system)
+        self.assertIn('检查完成情况', system)
+
     def test_downloads_retain_partial_reference_review_even_when_checks_completed(self):
         from docx import Document
         from openpyxl import load_workbook

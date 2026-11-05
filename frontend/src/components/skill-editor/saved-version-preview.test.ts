@@ -103,4 +103,12 @@ test("FastAPI object details are converted to render-safe text", () => {
   assert.equal(savedVersionPreviewHttpErrorMessage(500, "plain failure"), "plain failure");
 });
 
+test("source freshness errors show the provided instruction without internal JSON", () => {
+  const message = '院内数据有更新，新版本准备中，完成后再运行。请在病历中心核对并确认新版本。';
+  const error = { error: 'HIS_SOURCE_UPDATED', message, new_version_id: 'internal-version-id' };
+  for (const payload of [error, { detail: error }]) {
+    assert.equal(savedVersionPreviewHttpErrorMessage(409, JSON.stringify(payload)), message);
+  }
+});
+
 console.log(`saved-version-preview tests: ${passed} passed, 0 failed`);

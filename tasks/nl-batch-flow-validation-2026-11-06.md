@@ -189,3 +189,102 @@ Not needed：新增服务、改全局模型、改业务技能规则、新建批�
 不要把开始时已存在的 `frontend/tsconfig.json` 变化误当成本轮修复。未 stage、未 commit、未 push。
 
 **最终 Verdict：PARTIAL。**
+
+## 第 2 轮真实验收（2026-11-06，03:56 起，亚洲上海时间）
+
+**Verdict：PARTIAL。表格、病历均未完整通过；尚未发布，也没有正式运行。**
+
+本轮从 Claude 提交的 `9a6ebfb6d` 开始，开始时工作树干净。继续使用 `3100 → 8100`、Redis `/7` 的隔离栈；8100 监听 PID 开始和结束均为 `91003`。没有重启服务、部署、提交、推送，没有读取 `.env` 或 secrets。浏览器连接仍为约定的 Playwright WebSocket，1440×900，身份为 Local Debug Administrator。
+
+为了把调用留给复验和正式运行，表格、病历均恢复上一轮的大白话创建稿及已确认父版本，没有重复让模型创建同一流程。不能将这写成本轮重新完成了“大白话创建”。新增超范围需求则重新从原话提交并真实识别。
+
+证据目录仍为 `/Users/ryan/.yxdp2/qa/explore-20261106/feature-flow/evidence/`；本轮新增证据以 `r2-` 开头。`r2-start.json` 保存审计起点，`r2-db-receipt.json` 保存数据库收据，`r2-content-check.json` 保存内容核对结果。
+
+### 调用预算和停止原因
+
+- 本轮实际模型调用 **9 / 40**，全部为 `qwen3.8-27b`：原话整理 2 次，重做表格报告 7 次；按 `llm_call_audit` 实际行计数。病历在运行创建前返回 409，没有新增父运行或子运行，也没有模型调用。
+- 本轮没有耗尽预算。停止原因是报告口径缺陷需修改后端，按用户要求停在重启复验点；不能绕过报告核对直接发布。
+- 两份病历试跑另被来源更新阻断。该阻断发生在创建 run 之前，属于材料新鲜度门禁，不能写成模型执行失败或批量台账修复失败。
+
+### 上轮修复点复验
+
+| 修复点 | 本轮证据与结论 |
+| --- | --- |
+| Word / Excel 保留逐对象检查限制 | **通过此点**。重新生成的真实下载件均包含两份对象的部分引用复核提示；Word 另包含本次汇总自身的 `19023` 字未完整交付限制。原件没有被离线重写。见 `r2-table-trial-report.docx`、`r2-table-trial-details.xlsx`、`r2-content-check.json` |
+| 病历列表输入 | **通过数组类型边界**。真实请求携带两个 encounter 对象组成的数组；没有再次出现 422 列表大小错误，但在来源更新门禁被 409 拦下。见 `r2-record-network.json` |
+| 病历试跑批量冻结 / 台账 | **本轮未验证**。来源更新阻断发生在 run 创建前，无法证明新后端已走到冻结与 stream 交接。上一轮隔离 PG 测试不能替代此项真实复验 |
+| 超范围需求说明及阻断 | **通过本次原话**。显示“还有要求未安排进这三步：‘再给医生发消息’……”，确认复选框和生成按钮均禁用。见 `r2-20-out-of-scope.png`、`r2-scope-page.txt` |
+| 预览 JSON 改为原行字段和值 | 本轮未再次上传预览；上一轮热更新实看证据仍保留，本轮不重复宣称通过 |
+| 内部版本文案 | **通过**。恢复的两条创建稿均显示“修订版”，版本标识折叠。精确选择值另保存在 `r2-browser-final-state.json` |
+| 新运行尚未准备好时不提前报报告错误 | **本轮未验证真实运行**。没有新 run。恢复上一轮 cancelled、无批量标记的历史病历 run 时仍会显示终态报告读取错误，这不能拿来证明或否定运行中等待逻辑 |
+
+### 表格链路逐步记录
+
+父技能 `6ef9c485-c8f8-403f-a246-fb250bfc00fe`；父版本 `89b68d1f-f186-4814-b4dc-dee2fb5bf0ce`；创建稿 `54566421-7d70-4e66-ae77-f4bb955c5c20`。恢复入口同上一轮。
+
+| 步骤 | 本轮实际结果 | 证据 |
+| --- | --- | --- |
+| 大白话创建 → 确认 | 恢复上一轮创建稿；每行一份、PPI 点评（表格逐张）子版本 `94734d62-84e5-4416-be85-9ea0e64e8923`、按科室统计要求及确认状态保留，没有新生成父版本 | `r2-browser-final-state.json`、`r2-table-trial-page.txt` |
+| 整批试跑 | 复用上一轮已完成的 run_id `e438ef27-284f-474d-aa21-d0355ebd2669`；本轮不重新花模型调用跑同两行。数据库仍为父 success、2 条 success 台账、2 个精确子版本运行 | `r2-db-receipt.json` |
+| 重做汇总 | 浏览器点击“重新生成汇总报告”；03:57:14 开始，03:58:14 完成，row_count=2。此次报告实际由重启后的 worker 生成 | `r2-01-table-regenerating.png`、`r2-02-table-report-limits.png`、`r2-network.json` |
+| 看结果和限制 | 页面为“2 份：问题 2、需核对 0、没查完 0、没问题 0”；两条逐份结果均有部分引用未复核提示；汇总卡有本次汇总整理限制 | `r2-03-table-result-counts.png`、`r2-table-result-page.txt`、`r2-table-result-items.json` |
+| 下载并打开 | 从浏览器按钮下载 Word / Excel，以 python-docx / openpyxl 实际打开。Excel=表头+2 条明细；对象数=页面总数=台账数=子运行数=2；两条问题定性、科室、限制与页面一致。Word 有超常 1、不适宜 1；两科室各 1，共 2 | `r2-table-trial-report.docx`、`r2-table-trial-details.xlsx`、`r2-table-trial-report.txt`、`r2-table-trial-xlsx.json`、`r2-content-check.json` |
+| 核对 | **未通过**。Word 主体处理状态表为“需人工核对 2、已完成 0”，页面互斥分类为“问题 2、需核对 0”，Word 宿主附录也为“发现问题 2、需人工 0”。主体将复核限制重新解释为互斥状态，口径未讲清且与页面冲突 | 同上；`r2-content-check.json` 中 `manual_count_matches_page=false` |
+| 确认 → 发布 | **未执行**。没有点击“我已核对汇总与明细一致”；父版本仍 `is_published=0`，发布按钮禁用 | `r2-db-receipt.json`、`r2-browser-final-state.json` |
+| 正式入口重新选表运行 → 结果和汇总 | **未执行**。没有正式 run_id 或正式下载件，必须待修复后重做报告、核对、发布才能继续 | 待重启复验 |
+
+既有子运行仍为 `10287979-cb31-4465-825d-35a52cd25ba0`、`e5923a42-a30e-48e9-95af-e56d79304ea4`；它们属于上一轮，不计作本轮新运行。
+
+### 病历链路逐步记录
+
+父技能 `cdae5f43-8255-423f-9ec0-600c134604ab`；父版本 `febf4bc5-377f-4463-b01f-82f657830404`；创建稿 `d0cfb001-15fd-40cb-bd6e-838307558935`。
+
+| 步骤 | 本轮实际结果 | 证据 |
+| --- | --- | --- |
+| 大白话创建 → 确认 | 恢复原创建稿；“检查住院病历PPI使用”及精确子版本 `7e8a4426-4f77-41cf-90ad-9d5a2ff2d4a8` 保留；未换技能或规则 | `r2-browser-final-state.json`、`r2-10-record-selected.png` |
+| 重新选择对象 | 在真实选择器搜索 MC02321，选中两份同名、不同 encounter 的可运行病历；两份对象身份见下方 | `r2-10-record-selected.png`、`r2-record-network.json` |
+| 整批试跑 | 03:58:54 真实点击，POST preview-stream 返回 409 `HIS_SOURCE_UPDATED`：“院内数据有更新，新版本准备中，完成后再运行。请在病历中心核对并确认新版本。”请求数组类型正确，但没有创建 run_id | `r2-11-record-source-updated.png`、`r2-record-source-updated-page.txt`、`r2-record-network.json`、`r2-db-receipt.json` |
+| 汇总 → 下载 → 核对 | **未执行**。没有新父子运行、台账或病历 Word / Excel；没有把历史 cancelled run 当成通过证明 | `r2-db-receipt.json` 中 `new_record_runs=[]` |
+| 发布 → 正式入口重新选病历运行 → 结果与汇总 | **未执行**，父版本仍 `is_published=0`；无正式 run_id | 同上 |
+
+选中对象：
+
+- encounter `17933740-be88-426a-aac0-5b57242a6867`，version `041034f1-63a7-4f44-9cb7-4aa5891c86fb`。
+- encounter `536cf2c6-3fd3-402f-971a-f53c2ed75d7a`，version `7ff46390-0d34-4c6f-abc1-978f521ba6c8`。
+
+来源更新门禁需要在病历中心按实际状态核对，或下轮选准备完成且来源未变化的病历。本轮未绕过门禁、改病历数据或触发额外材料准备。页面把该响应的 JSON 对象整段展示属于前端缺陷，已修，见下。
+
+### 新发现与最小修复（先红后绿）
+
+| 问题与根因 | 修复 | 验证边界 |
+| --- | --- | --- |
+| Word 主体与页面分类口径冲突；报告输入只有结论、完成标签和限制文字，模型从文字重新推断处理状态，拿重叠的复核限制替代页面互斥分类 | 批量 Excel 用现有 `row_bucket` / `BUCKET_LABELS` 增加“结果分类”列；报告提示明确四类互不重叠，按此列统计，复核限制单独说明。保留已有结论和限制；没有改业务判定或页面分类。跨运行历史导出不新增此列 | `r2-report-buckets-red.log` 两项先失败；`r2-report-buckets-green.log` 11 项通过。真实捕获结果离线重放得到“问题、问题”，与页面一致，原始下载件未改。**新 Word 的真实生成尚未复验** |
+| 来源更新响应已有普通话 message，前端却序列化整个 detail，露出 HIS_SOURCE_UPDATED / new_version_id | 试跑 HTTP 错误优先显示顶层或 detail 内的 message；未改来源更新门禁 | `r2-record-friendly-error-red.log` 先失败；`r2-record-friendly-error-green.log` 9 项通过。3100 热更新后重放本次 409，仅验证 UI 提示且无 JSON，见 `r2-12-record-friendly-error-replay.png`；**这是 route.fulfill 的 UI 回放，不是重新真实试跑**。网络记录对应 04:02:23 请求已明确标注 replay |
+
+验证：
+
+- 后端相关回归 **42 项通过**：批量报告服务、报告契约、真实隔离 PG 结果视图与发布证明测试，见 `r2-backend-regression-final.log`。首轮回归唯一失败是新增列后的旧表头预期，已更新为同时验证分类与页面一致，再复跑通过。
+- 前端 saved-version-preview **9 项通过**，`npx tsc --noEmit --incremental false` 退出 0（`r2-tsc.log`）。`git diff --check` 通过。
+- 下载件由用户指定的 Python 库解析，并逐条核对内容；**没有证明 Word / Excel 原生应用布局显示或完成临床正确性验收**。
+- 没有再跑大规模测试、没有修改模型路由、没有重新生成子技能或业务规则。
+
+本轮修改文件：
+
+- `backend/app/services/skill_result_view_service.py`
+- `backend/app/llm/prompts/tasks/batch_report_system.md`
+- `backend/tests/unit/test_nl_batch_report.py`
+- `backend/tests/unit/test_skill_result_view_pg.py`
+- `frontend/src/components/skill-editor/saved-version-preview-error.ts`
+- `frontend/src/components/skill-editor/saved-version-preview.test.ts`
+- 本验收记录。
+
+### 下一次重启后的 Now
+
+1. **需要 Claude 重启隔离 8100 后端及 Redis `/7` 对应 worker**，加载新的批量导出逻辑；前端错误文案已热更新。没有要求重启主仓 8000/3000。
+2. 从表格原创建稿重新生成报告，下载核对 Word 主体、附录和 Excel“结果分类”的口径；已有报告文件不会自动变化，新增列也会使旧报告快照不再匹配当前明细，需要重新生成，不能直接确认旧报告。通过后才能确认、发布，并从正式入口重新上传小表正式运行、下载核对。
+3. 病历先核对来源更新状态，或选来源稳定且准备完成的两份；从试跑开始，验证执行前批量台账和精确子版本、等待报告时不提前报错，再走汇总、下载、核对、发布和正式运行。
+4. 表格预览、本轮未到达的运行中报告等待、病历批量冻结，以及两条正式入口链路均仍需真实复验。调用预算未耗尽不能替代这些证明。
+
+Later：更广的越界原话、更多混合结果样本。Not needed：绕过来源新鲜度、改模型或业务规则、新建执行器、部署。
+
+**第 2 轮最终 Verdict：PARTIAL。停在后端及 worker 重启复验点。**

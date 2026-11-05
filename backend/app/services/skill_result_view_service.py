@@ -648,11 +648,11 @@ def author_rows_xlsx(shape: dict, rows: list[dict]) -> bytes:
     from app.services.batch_export_presentation import finish_workbook
     book = Workbook()
     book.remove(book.active)
-    _author_sheet(book, '明细', shape, rows)
+    _author_sheet(book, '明细', shape, rows, with_bucket=True)
     return finish_workbook(book)
 
 
-def _author_sheet(book, title, shape, rows):
+def _author_sheet(book, title, shape, rows, *, with_bucket=False):
     from app.services.batch_export_presentation import append_row
     shape = AuthorShape.model_validate(shape)
     sheet = book.create_sheet(title)
@@ -660,16 +660,18 @@ def _author_sheet(book, title, shape, rows):
     header = ['对象'] + ([shape.conclusion.label] if shape.conclusion else ['状态']) + [label for _, label in parts]
     with_completion = any(r.get('result_completion') or (r.get('view') or {}).get('result_completion') for r in rows)
     attributes = list(dict.fromkeys(key for row in rows for key in row.get('object_attributes', {})))
-    append_row(sheet, header + ['需人工核实' if shape.kind == 'sections' else '说明', '出处', '人工修改'] + (['检查完成情况'] if with_completion else []) + attributes)
+    append_row(sheet, header + ['需人工核实' if shape.kind == 'sections' else '说明', '出处', '人工修改'] + (['检查完成情况'] if with_completion else []) + (['结果分类'] if with_bucket else []) + attributes)
     for row in rows:
         view = row.get('view')
         attribute_values = [_cell(row.get('object_attributes', {}).get(key)) for key in attributes]
         from app.services.runtime_limit_visibility import safe_explanation as explanation
         c = row.get('result_completion') or (view or {}).get('result_completion')
         completion_text = explanation(c) if c else ''
+        # Use the page's exclusive buckets; a review limit can coexist with a found problem.
+        bucket_cells = [BUCKET_LABELS[row_bucket(row)]] if with_bucket else []
         if not view:
             append_row(sheet, [row['label'], row['display']] + [''] * len(parts) + ['；'.join(row.get('reasons') or []), '', '']
-                + ([completion_text] if with_completion else []) + attribute_values)
+                + ([completion_text] if with_completion else []) + bucket_cells + attribute_values)
             continue
         if c:
             completion_text = '；'.join([c['label'], *[m['text'] for m in attention_messages(view) if m['group'] == 'coverage']])
@@ -683,7 +685,7 @@ def _author_sheet(book, title, shape, rows):
         if conclusion.get('edit') and conclusion.get('value') != conclusion.get('display'):
             note += '；人工修改结论：' + str(conclusion.get('value') or '') + '（覆盖情况另列）'
         append_row(sheet, [row['label'], row['display']] + cells + [note, sources, '、'.join(
-            '结论' if p == 'conclusion' else p for p in edited)] + ([completion_text] if with_completion else []) + attribute_values)
+            '结论' if p == 'conclusion' else p for p in edited)] + ([completion_text] if with_completion else []) + bucket_cells + attribute_values)
     return sheet
 
 
