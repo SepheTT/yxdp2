@@ -414,3 +414,123 @@ Now：
 Later：更广的越界原话和混合样本、取消后的原始台账终态收尾复核。Not needed：修改业务规则、改模型路由、新建服务或执行器、绕过来源门禁、部署。
 
 **第 3 轮最终 Verdict：PARTIAL。两条未完整通过，停在后端及 worker 重启复验点；本轮 48 次调用违反 40 次上限。**
+
+## 第 4 轮真实验收（2026-11-06 04:30–04:45，亚洲上海时间）
+
+**Verdict：PARTIAL。表格正式执行与下载内容核对通过；病历完成两份新试跑、汇总核对与发布，尚未正式执行。取消台账修复待重启复验。**
+
+本轮从干净 worktree、HEAD `a2db83c79` 开始。使用指定的 Playwright WebSocket、1440×900 浏览器、`3100 → 8100` 和 Redis `/7` worker。没有读取 `.env` 或 secrets，没有停／重启服务、部署、提交或推送。保留既有流程及已确认子版本，不创建新技能、不改业务规则或模型路由。运行和发布均通过真实页面门禁；数据库仅以只读事务核对，未手工修写线上台账。
+
+本轮目标是复验既有固定批量主轨的执行、覆盖、报告、发布和正式入口。业务判断沿用已确认的两个已发布子技能；新增业务规则、临床判断质量基准及更换资产均为 N/A，本轮未评估或修改这些内容。运行前已重读 Skill 创建协议和能力来源索引，现场核对创建稿、已发布版本、现有试跑／正式入口及报告 owner；没有新增接线方案。
+
+以下证据文件均在：
+`/Users/ryan/.yxdp2/qa/explore-20261106/feature-flow/evidence/`。
+
+### 普通话取消说明：通过，不耗模型
+
+读取既有取消 run `d5675f98-f966-4f1a-bef3-a6c35de67b79`：MC00889 显示“未完成／没查完：你已停止这份检查，尚未完成”，不再直接显示 `user_stop`。页面分类保持问题 0、需核对 1、没查完 1、没问题 0。没有重新生成旧报告；旧下载件仍是第 3 轮冻结文件，不能冒充本轮修复后的产物。
+
+证据：`r4-01-cancelled-readable.png`、`r4-cancelled-page.txt`；此阶段 `llm_call_audit` 增量为 0。
+
+### 表格：正式入口 → 正式执行 → 汇总 → 下载内容核对通过
+
+沿用已发布父技能 `6ef9c485-c8f8-403f-a246-fb250bfc00fe`、父版本 `89b68d1f-f186-4814-b4dc-dee2fb5bf0ce`；确认子版本仍为 `94734d62-84e5-4416-be85-9ea0e64e8923`。
+
+为给病历留预算，本轮只从既有 `处方原表前2行.xlsx` 复制表头及第一个数据行，保留全部 17 列原值，得到 `处方原表前1行.xlsx`（1 行，符合 ≤3 行）。没有重新试跑或重新发布表格父流程。
+
+| 步骤 | 实际结果 | 证据 |
+| --- | --- | --- |
+| 正式入口重新上传 | 在精确父版本正式运行页重新上传上述 1 行文件；逐行、不合并；预览 1 对象／1 行／空分组键 0；展开核对原行 2 后勾选确认 | `r4-02-table-production-preview.png` |
+| 正式执行 | 04:32:11 启动父 run `cdd83fc8-fb22-4fb7-b8c4-27857ad36846`，最终 success；子 run `65885780-dbde-4193-baee-da80c19d201b` success，精确子版本一致，7 次调用 | `r4-03-table-production-running.png`、`r4-db-receipt.json` |
+| 结果与自动汇总 | 页面 1 份：问题 1，其余三类 0；逐项引用尚未全部复核的提示保留。自动报告 done，6 次调用 | `r4-04-table-production-result.png`、`r4-table-result-page.txt`、`r4-table-result-items.json` |
+| 下载并打开 | 浏览器按钮下载原始 Word 和全部明细 Excel；python-docx／openpyxl 实际打开，Excel 为表头 + 1 行 | `r4-table-production-report.docx`、`r4-table-production-details.xlsx` |
+| 内容核对 | 对象数=台账数=实际关联子运行数=Excel 明细数=Word 总数=1；Word 互斥分类及呼吸内科分组均为问题 1，其余 0；Excel 结论与页面一致；原表全部 17 列值一致；子运行限制及报告自身尚有 569 字未完成的限制均保留 | `r4-content-check.json`、`r4-table-production-report.txt`、`r4-table-production-xlsx.json` |
+| 日期 | Word 实际为 `2026-11-05T20:33:31.826256+00:00（UTC）`，与报告开始时间对应，不再是示例日期 | 同上、`r4-db-receipt.json` |
+
+表格台账的 `child_run_id` 列为空，关联子运行保存在 `result_json.child_run.run_id`。本轮收据按这个真实 owner 关联核对，没有把病历台账的存储方式套给表格。
+
+Word 另按“检查完成情况”标注了需人工 1 个，与“问题”等互斥分类是两种计数；它没有把该对象从“问题”改成“需核对”，也没有算为正常。此处正文／宿主附录对“需人工”用语仍可能引起歧义，后续可统一为页面分类名称；本轮不扩展改报告口径。
+
+### 病历：两份新试跑 → 汇总核对 → 发布完成，正式运行未启动
+
+父创建稿 `d0cfb001-15fd-40cb-bd6e-838307558935`；父技能 `cdae5f43-8255-423f-9ec0-600c134604ab`；父版本 `febf4bc5-377f-4463-b01f-82f657830404`；确认子版本 `7e8a4426-4f77-41cf-90ad-9d5a2ff2d4a8`。恢复原稿，没有重新生成父版本或改汇总要求。
+
+运行前在只读、可重复读事务中按正式导入 owner 的序列化方式，重新计算当前 HIS info/data 哈希；同时核对 active、默认可读、解析 success、事实 published、最新来源版本和 v3 目录。
+
+| 对象 | encounter_id / version_id | 本轮新鲜度 |
+| --- | --- | --- |
+| MC00889 | `b5a0f180-2123-482e-868f-e8a3b37df920` / `caab4bbf-6b37-4025-ae42-4f6a95996b9d` | 79 条明细；来源与快照均 `b4564c17825529d36cc3df0d215d2dc6b8fdd01596d44a624a8effa0dcc84540`；其余状态均满足 |
+| MC00269 | `7d892281-28fa-4df0-8977-43dbc9b7e40c` / `fd8281e3-2b6f-4811-a8ba-e84db20a89f6` | 132 条明细；来源与快照均 `5e4708dfa7164f42e4e39d20f53f330af15c826dad1e5008cc3d38319c411044`；其余状态均满足 |
+
+04:32 试跑前、04:41 正式入口准备时两次核对均一致，见 `r4-freshness-trial.json`、`r4-freshness-before-production-prep.json`。实际试跑仍走原来源门禁；没有改快照、事实或门禁来放行。
+
+| 步骤 | 实际结果 | 证据 |
+| --- | --- | --- |
+| 新试跑重新选两份 | 在真实病历选择器搜索病案号，选择上述两份 v3；请求确为对应 encounter/version 数组 | `r4-10-record-selected.png`、`r4-record-network.jsonl` |
+| 整批试跑 | 04:34:37 新父 run `169b6759-20e3-43c7-9c65-c1d809ff203c`；2 条台账、2 个精确子版本，父子均 success，没有借用上轮取消 run | `r4-11-record-trial-running.png`、`r4-db-receipt.json` |
+| 两个子运行 | MC00889：`42ce1313-b5c5-4e17-83e3-7f2acb931b54`，21 次；MC00269：`b122ae64-064b-4a57-b59e-980cd918b4d2`，20 次 | `r4-db-receipt.json` |
+| 结果和原文 | 页面 2 份：问题 2、其余三类 0；整理未完整、部分病历未对上原文及待人工条目仍可见。打开 MC00889 完整结果并点击出处，实际显示 HIS 药品原文 | `r4-12-record-trial-results.png`、`r4-15-record-source.png`、`r4-record-source-page.txt` |
+| 自动汇总 | 两个子运行结束后生成，done，6 次调用；未冻结运行中对象。两份都有整理限制，仍保留已发现的问题，没有算成正常 | `r4-record-result-items.json`、`r4-db-receipt.json` |
+| 下载、打开与内容核对 | 原始 Word／Excel 都由浏览器下载并实际打开；对象数=台账数=子运行数=Excel 行数=Word 总数=2；两份病案号、结论、互斥分类均与页面一致；全部说明与限制保留，Word 另明确需人工事项可与“问题”重叠；报告自身 1749 字未完成的限制保留 | `r4-record-trial-report.docx`、`r4-record-trial-details.xlsx`、`r4-content-check.json`、对应 `.txt`／`.json` |
+| 日期 | Word 使用 `2026-11-05 20:36 UTC（UTC+00:00）`，与本次报告开始时间对应，没有示例占位 | `r4-record-trial-report.txt`、`r4-db-receipt.json` |
+| 核对 → 发布 | 内容核对后点击“我已核对汇总与明细一致”及“发布此流程”；页面已发布，DB `is_published=1`，确认快照对应本轮报告 | `r4-13-record-published.png`、`r4-record-published-page.txt`、`r4-db-receipt.json` |
+| 正式入口重新选两份 | 从发布成功页进入精确父版本，重新选患者00889、患者00269，页面列出 2 份，保留在“开始运行”之前 | `r4-14-record-production-ready.png`、`r4-record-production-ready-page.txt` |
+| 正式运行 → 下载核对 | **未执行**。没有点击“开始运行”，没有正式病历 run_id 和正式下载件。60 次已用，剩余 60 次不足以覆盖两份约 50–60 次、汇总及在途／取消余量 | `r4-db-receipt.json`：本轮只有表格正式、病历试跑两个新父 run |
+
+### 下载视觉检查：环境限制，不能声称已通过
+
+两套 Word 均用打包 LibreOffice 渲染得到 PDF／PNG（表格 2 页、病历 7 页），但本机打包渲染器出现中文缺字。表格增加本机中文字体目录后复试仍缺字，未继续扩展环境修复，也没有改写原下载文件。`r4-table-render/`、`r4-table-render-cjk/`、`r4-record-render/` 留作证据。
+
+因此本轮证明了真实下载、文件可解析、中文文本与表格内容完整、计数与限制一致，**不证明 Word 在 Word 应用中的视觉排版已验收通过**。缺字归为渲染环境待查，尚不能认定下载文件本身损坏；正式交付视觉质量仍需在有正常中文渲染的环境核对。
+
+### 取消台账：现场失败 → 先红测试 → 最小修复，待重启
+
+上轮取消 run 的 MC00889 子运行已于 04:13:47 cancelled，但第 0 条原始台账到本轮仍为 running；第 1 条 success 与对应子运行一致。页面按子运行投影为未完成，不能据此宣称原始台账已收尾。证据：`r4-cancelled-ledger-before.json`。
+
+根因：`workflow_item_dispatch.dispatch_items` 在取消后仅等待 5 秒。子运行晚于这个窗口结束时，父执行器已经退出，原 `observe → finish_item` 不再执行；没有后续台账写入者。未延长取消等待、未伪造运行中对象终态、未另建服务。
+
+修复仅在现有 `batch_check_service.py`：
+
+- 父控制器异常退出且释放台账锁后，为已提交 Future 注册完成回调；子运行真正持久化终态后，用新连接、原台账锁及原 child/attempt 绑定调用既有 `finish_item`。
+- 已取消批次再次请求取消时，核对仍为 running、但关联子运行已有真实终态的历史台账；不启动模型、不续跑、不重做报告。
+- 台账现有 schema 没有 cancelled；取消子运行对应台账收为 failed，页面仍按取消语义显示未完成。其余 pending 对象及已完成兄弟对象不改。
+
+两项新测试修改生产代码前分别失败，均明确复现 `['running', 'pending'] != ['failed', 'pending']`：
+
+- `r4-ledger-red.log`：子运行在取消宽限结束后才退出。
+- `r4-ledger-idempotent-red.log`：重复取消历史已取消父批次。
+
+修改后两项通过：`r4-ledger-green.log`。相关回归 **69 项通过**，覆盖批量收尾、并发、继续、故障注入、报告 PG 和报告合同：`r4-regression.log`。日志中的 ledger commit failure 是既有故障注入用例，不是未解释的新失败。测试使用隔离 `*_test` 库和模型替身，无真实模型调用。`git diff --check` 通过。
+
+**没有重启，所以没有在线复验本轮修复，也没有修写现存取消台账。** 需要 Claude 重启隔离 8100 后端和 Redis `/7` worker；随后可先对上述旧取消 run 重复取消并只读核对台账，预期不耗模型，再做一次比例适当的迟到取消收尾复验。
+
+本轮修改文件：
+
+- `backend/app/services/batch_check_service.py`
+- `backend/tests/unit/test_batch_check_s3s4_pg.py`
+- 本验收记录。
+
+### 预算、收据及下一步
+
+独立 Python 进程每 1 秒读取 `llm_call_audit` 增量，记录 `r4-audit-monitor.jsonl` 与 `r4-monitor-status.json`；与页面轮询独立。另设 105 次停止在途批次的保护，预留 15 次；本轮没有触发，没有取消本轮成功批次。监控在全部新父子运行与报告终态、审计稳定后结束。
+
+| 调用归属 | 次数 |
+| --- | ---: |
+| 表格正式子运行 | 7 |
+| 表格自动报告 | 6 |
+| 病历 MC00889 新试跑 | 21 |
+| 病历 MC00269 新试跑 | 20 |
+| 病历试跑自动报告 | 6 |
+| **合计** | **60 / 120** |
+
+全部为 `qwen3.8-27b`；没有新原话整理调用、报告重做、正式病历调用或本轮取消后的额外报告。最终收据：`r4-db-receipt.json`；当前轮新父子均终态，两个报告均 done，两份父版本均已发布。
+
+Now：
+
+1. Claude 重启隔离 8100 后端和 Redis `/7` worker，加载本轮取消台账收尾修复；先无模型复验旧取消批次。
+2. 病历不必重做创建、试跑和发布。下一轮从已发布精确正式入口重新选上述两份，重新检查来源新鲜度，留足约 50–60 次子运行、报告和在途余量，再正式运行、下载核对：<http://127.0.0.1:3100/skills/cdae5f43-8255-423f-9ec0-600c134604ab/run?version_id=febf4bc5-377f-4463-b01f-82f657830404>。
+3. 正常中文环境补验两套 Word 的视觉排版。本轮没有把文本解析冒充视觉通过。
+
+Later：统一 Word 附录和页面的分类用语，更多越界／混合样本。Not needed：再跑表格试跑、再建父技能、改业务规则、改模型路由、添加服务、扩大评测、绕过来源门禁、部署。
+
+**第 4 轮最终 Verdict：PARTIAL；60 / 120 次，未超预算。**

@@ -307,6 +307,59 @@ class BatchLedgerPG(unittest.TestCase):
             self.assertEqual(runtime.call_count, 1)
         self.assertEqual(self.rows()[1]['status'], 'pending')
 
+    def test_cancelled_child_ending_after_grace_settles_original_ledger(self):
+        self.freeze(count=2)
+        entered, release = threading.Event(), threading.Event()
+
+        def slow(*args, **kwargs):
+            entered.set()
+            release.wait(5)
+            return self.saved_report(*args, **kwargs)
+
+        self.ctx.cancel_probe = entered.is_set
+        try:
+            with patch.object(tasks, '_execute_deep_agent', side_effect=slow) as runtime, \
+                    patch.object(batch, 'CANCEL_GRACE_SECONDS', .05):
+                with self.assertRaises(RunCancelled):
+                    batch.execute_iteration(self.ctx)
+                before = self.rows()
+                self.assertEqual([r['status'] for r in before], ['running', 'pending'])
+                release.set()
+                limit = time.monotonic() + 3
+                while time.monotonic() < limit and self.rows()[0]['status'] == 'running':
+                    time.sleep(.01)
+                with self.connection() as conn:
+                    child = batch.child_row(conn, before[0]['child_run_id'])
+                self.assertEqual(child['status'], 'cancelled')
+                after = self.rows()
+                self.assertEqual([r['status'] for r in after], ['failed', 'pending'])
+                self.assertEqual(after[0]['child_run_id'], before[0]['child_run_id'])
+                self.assertEqual(after[0]['attempt'], before[0]['attempt'])
+                self.assertEqual(runtime.call_count, 1, 'settlement must never start another model run')
+        finally:
+            release.set()
+
+    def test_repeated_cancel_settles_historical_terminal_child_without_restarting(self):
+        self.freeze(count=2)
+        before = self.rows()
+        with self.connection() as conn:
+            conn.execute("UPDATE general_runs SET status='cancelled' WHERE run_id=ANY(%s)",
+                         ([self.parent, before[0]['child_run_id']],))
+            conn.execute("UPDATE workflow_v2_iteration_items SET status='running' "
+                         "WHERE parent_run_id=%s AND item_index=0", (self.parent,))
+        with patch.object(tasks, '_execute_deep_agent') as model, \
+                patch('app.services.batch_report_service.ensure_batch_report') as report:
+            for _ in range(2):
+                with self.connection() as conn:
+                    result = batch.cancel_batch(conn, self.parent, user_id=self.owner)
+                self.assertEqual(result['status'], 'cancelled')
+            model.assert_not_called()
+            report.assert_not_called()
+        after = self.rows()
+        self.assertEqual([r['status'] for r in after], ['failed', 'pending'])
+        self.assertEqual([(r['child_run_id'], r['attempt']) for r in after],
+                         [(r['child_run_id'], r['attempt']) for r in before])
+
     def test_child_timeout_requests_cancel_without_false_terminal_and_dispatches_next(self):
         with patch.object(batch, 'child_wait_budget', return_value=.15):
             self.freeze(count=2)
