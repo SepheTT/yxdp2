@@ -1,0 +1,181 @@
+test_every_confirmed_addition_or_correction_is_still_retrievable (backend.tests.unit.test_text_supplement_table_continuation.RealSupplementTableContinuationTests.test_every_confirmed_addition_or_correction_is_still_retrievable) ... ok
+test_fresh_annotation_binds_new_ir_and_retains_all_table_bindings (backend.tests.unit.test_text_supplement_table_continuation.RealSupplementTableContinuationTests.test_fresh_annotation_binds_new_ir_and_retains_all_table_bindings) ... ok
+test_main_ordinary_rebuild_preserves_all_exported_table_windows (backend.tests.unit.test_text_supplement_table_continuation.RealSupplementTableContinuationTests.test_main_ordinary_rebuild_preserves_all_exported_table_windows) ... ok
+test_no_chunk_evidence_changes_outside_repair_and_neighbour_boundaries (backend.tests.unit.test_text_supplement_table_continuation.RealSupplementTableContinuationTests.test_no_chunk_evidence_changes_outside_repair_and_neighbour_boundaries) ... 
+  test_no_chunk_evidence_changes_outside_repair_and_neighbour_boundaries (backend.tests.unit.test_text_supplement_table_continuation.RealSupplementTableContinuationTests.test_no_chunk_evidence_changes_outside_repair_and_neighbour_boundaries) (document='36e3afa1-d9aa-46cb-b3be-d9b5e0e393f7') ... FAIL
+  test_no_chunk_evidence_changes_outside_repair_and_neighbour_boundaries (backend.tests.unit.test_text_supplement_table_continuation.RealSupplementTableContinuationTests.test_no_chunk_evidence_changes_outside_repair_and_neighbour_boundaries) (document='62de9eed-2a37-447b-a2e4-ffb335b4c18e') ... FAIL
+  test_no_chunk_evidence_changes_outside_repair_and_neighbour_boundaries (backend.tests.unit.test_text_supplement_table_continuation.RealSupplementTableContinuationTests.test_no_chunk_evidence_changes_outside_repair_and_neighbour_boundaries) (document='86dbc083-b586-4fcc-99be-4c82dd959a50') ... FAIL
+test_repair_preserves_exported_continuation_evidence_and_search_bytes (backend.tests.unit.test_text_supplement_table_continuation.RealSupplementTableContinuationTests.test_repair_preserves_exported_continuation_evidence_and_search_bytes) ... 
+  test_repair_preserves_exported_continuation_evidence_and_search_bytes (backend.tests.unit.test_text_supplement_table_continuation.RealSupplementTableContinuationTests.test_repair_preserves_exported_continuation_evidence_and_search_bytes) (document='36e3afa1-d9aa-46cb-b3be-d9b5e0e393f7') ... FAIL
+  test_repair_preserves_exported_continuation_evidence_and_search_bytes (backend.tests.unit.test_text_supplement_table_continuation.RealSupplementTableContinuationTests.test_repair_preserves_exported_continuation_evidence_and_search_bytes) (document='62de9eed-2a37-447b-a2e4-ffb335b4c18e') ... FAIL
+  test_repair_preserves_exported_continuation_evidence_and_search_bytes (backend.tests.unit.test_text_supplement_table_continuation.RealSupplementTableContinuationTests.test_repair_preserves_exported_continuation_evidence_and_search_bytes) (document='86dbc083-b586-4fcc-99be-4c82dd959a50') ... FAIL
+test_table_and_figure_ordinals_ids_and_source_assets_are_preserved (backend.tests.unit.test_text_supplement_table_continuation.RealSupplementTableContinuationTests.test_table_and_figure_ordinals_ids_and_source_assets_are_preserved) ... 
+  test_table_and_figure_ordinals_ids_and_source_assets_are_preserved (backend.tests.unit.test_text_supplement_table_continuation.RealSupplementTableContinuationTests.test_table_and_figure_ordinals_ids_and_source_assets_are_preserved) (document='36e3afa1-d9aa-46cb-b3be-d9b5e0e393f7', kind='tables') ... FAIL
+  test_table_and_figure_ordinals_ids_and_source_assets_are_preserved (backend.tests.unit.test_text_supplement_table_continuation.RealSupplementTableContinuationTests.test_table_and_figure_ordinals_ids_and_source_assets_are_preserved) (document='36e3afa1-d9aa-46cb-b3be-d9b5e0e393f7', kind='figures') ... FAIL
+  test_table_and_figure_ordinals_ids_and_source_assets_are_preserved (backend.tests.unit.test_text_supplement_table_continuation.RealSupplementTableContinuationTests.test_table_and_figure_ordinals_ids_and_source_assets_are_preserved) (document='62de9eed-2a37-447b-a2e4-ffb335b4c18e', kind='tables') ... FAIL
+  test_table_and_figure_ordinals_ids_and_source_assets_are_preserved (backend.tests.unit.test_text_supplement_table_continuation.RealSupplementTableContinuationTests.test_table_and_figure_ordinals_ids_and_source_assets_are_preserved) (document='62de9eed-2a37-447b-a2e4-ffb335b4c18e', kind='figures') ... FAIL
+  test_table_and_figure_ordinals_ids_and_source_assets_are_preserved (backend.tests.unit.test_text_supplement_table_continuation.RealSupplementTableContinuationTests.test_table_and_figure_ordinals_ids_and_source_assets_are_preserved) (document='86dbc083-b586-4fcc-99be-4c82dd959a50', kind='tables') ... FAIL
+  test_table_and_figure_ordinals_ids_and_source_assets_are_preserved (backend.tests.unit.test_text_supplement_table_continuation.RealSupplementTableContinuationTests.test_table_and_figure_ordinals_ids_and_source_assets_are_preserved) (document='86dbc083-b586-4fcc-99be-4c82dd959a50', kind='figures') ... FAIL
+test_empty_operations_cannot_destroy_existing_continuation (backend.tests.unit.test_text_supplement_table_continuation.SupplementOrderingContractTests.test_empty_operations_cannot_destroy_existing_continuation) ... FAIL
+test_nonadjacent_table_ordinals_are_not_made_adjacent (backend.tests.unit.test_text_supplement_table_continuation.SupplementOrderingContractTests.test_nonadjacent_table_ordinals_are_not_made_adjacent) ... ok
+test_real_body_inserted_between_regions_still_blocks_continuation (backend.tests.unit.test_text_supplement_table_continuation.SupplementOrderingContractTests.test_real_body_inserted_between_regions_still_blocks_continuation) ... FAIL
+
+======================================================================
+FAIL: test_no_chunk_evidence_changes_outside_repair_and_neighbour_boundaries (backend.tests.unit.test_text_supplement_table_continuation.RealSupplementTableContinuationTests.test_no_chunk_evidence_changes_outside_repair_and_neighbour_boundaries) (document='36e3afa1-d9aa-46cb-b3be-d9b5e0e393f7')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-suppfix/backend/tests/unit/test_text_supplement_table_continuation.py", line 144, in test_no_chunk_evidence_changes_outside_repair_and_neighbour_boundaries
+    self.assertEqual(unchanged(after), unchanged(before))
+AssertionError: Count[22560 chars]), '表格行：致死性出血；0；1 (<0.1)；1 (<0.1)'): 1, (('dsu[51977 chars]: 1}) != Count[22560 chars]), '表题：表 5: EINSTEIN CHOICE 研究中的出血事件 *（续）\n表格行[52816 chars]: 1})
+
+======================================================================
+FAIL: test_no_chunk_evidence_changes_outside_repair_and_neighbour_boundaries (backend.tests.unit.test_text_supplement_table_continuation.RealSupplementTableContinuationTests.test_no_chunk_evidence_changes_outside_repair_and_neighbour_boundaries) (document='62de9eed-2a37-447b-a2e4-ffb335b4c18e')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-suppfix/backend/tests/unit/test_text_supplement_table_continuation.py", line 146, in test_no_chunk_evidence_changes_outside_repair_and_neighbour_boundaries
+    self.assertEqual(
+AssertionError: Count[12220 chars]), '表格行：(1mg IV. a.d.)丙酚替诺福韦c(25mg经口给予,q.d.)；↔[7504 chars]: 1}) != Count[12220 chars]), '表题：表2：富马酸丙酚替诺福韦片与其他药品之间的相互作用（续）\n表格行：按治疗领域[14634 chars]: 1})
+
+======================================================================
+FAIL: test_no_chunk_evidence_changes_outside_repair_and_neighbour_boundaries (backend.tests.unit.test_text_supplement_table_continuation.RealSupplementTableContinuationTests.test_no_chunk_evidence_changes_outside_repair_and_neighbour_boundaries) (document='86dbc083-b586-4fcc-99be-4c82dd959a50')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-suppfix/backend/tests/unit/test_text_supplement_table_continuation.py", line 146, in test_no_chunk_evidence_changes_outside_repair_and_neighbour_boundaries
+    self.assertEqual(
+AssertionError: Count[3761 chars]), '表格行：全身性疾病及给药部位反应；疲乏；全身性或局部水肿 $^{2}$ (外周,面部[282 chars]: 1}) != Count[3761 chars]), '表题：表1. 报告的药物不良反应的频率（临床试验，包括文献的自发报告）（续）\n表格[442 chars]: 1})
+
+======================================================================
+FAIL: test_repair_preserves_exported_continuation_evidence_and_search_bytes (backend.tests.unit.test_text_supplement_table_continuation.RealSupplementTableContinuationTests.test_repair_preserves_exported_continuation_evidence_and_search_bytes) (document='36e3afa1-d9aa-46cb-b3be-d9b5e0e393f7')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-suppfix/backend/tests/unit/test_text_supplement_table_continuation.py", line 128, in test_repair_preserves_exported_continuation_evidence_and_search_bytes
+    self.assertEqual(actual.keys(), expected.keys())
+AssertionError: dict_keys([]) != dict_keys([('dsu_e39f6c6508e7cf15f3d32cbfcf98f3c7', [269 chars] 1)])
+
+======================================================================
+FAIL: test_repair_preserves_exported_continuation_evidence_and_search_bytes (backend.tests.unit.test_text_supplement_table_continuation.RealSupplementTableContinuationTests.test_repair_preserves_exported_continuation_evidence_and_search_bytes) (document='62de9eed-2a37-447b-a2e4-ffb335b4c18e')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-suppfix/backend/tests/unit/test_text_supplement_table_continuation.py", line 128, in test_repair_preserves_exported_continuation_evidence_and_search_bytes
+    self.assertEqual(actual.keys(), expected.keys())
+AssertionError: dict_keys([]) != dict_keys([('dsu_0683700ca26e25f1a684e8aeb5e785e5', [854 chars] 1)])
+
+======================================================================
+FAIL: test_repair_preserves_exported_continuation_evidence_and_search_bytes (backend.tests.unit.test_text_supplement_table_continuation.RealSupplementTableContinuationTests.test_repair_preserves_exported_continuation_evidence_and_search_bytes) (document='86dbc083-b586-4fcc-99be-4c82dd959a50')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-suppfix/backend/tests/unit/test_text_supplement_table_continuation.py", line 128, in test_repair_preserves_exported_continuation_evidence_and_search_bytes
+    self.assertEqual(actual.keys(), expected.keys())
+AssertionError: dict_keys([]) != dict_keys([('dsu_1d556ce61dabda2333117c0dc238f7a8', 1)])
+
+======================================================================
+FAIL: test_table_and_figure_ordinals_ids_and_source_assets_are_preserved (backend.tests.unit.test_text_supplement_table_continuation.RealSupplementTableContinuationTests.test_table_and_figure_ordinals_ids_and_source_assets_are_preserved) (document='36e3afa1-d9aa-46cb-b3be-d9b5e0e393f7', kind='tables')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-suppfix/backend/tests/unit/test_text_supplement_table_continuation.py", line 177, in test_table_and_figure_ordinals_ids_and_source_assets_are_preserved
+    self.assertEqual(facts(applied[kind]), facts(base[kind]))
+AssertionError: Lists differ: [{'bb[598 chars]x': 100039, 'page_no': 1, 'page_numbers': [1],[388621 chars]le'}] != [{'bb[598 chars]x': 1, 'page_no': 1, 'page_numbers': [1], 'pag[388540 chars]le'}]
+
+First differing element 0:
+{'bbo[597 chars]x': 100039, 'page_no': 1, 'page_numbers': [1],[7575 chars]ble'}
+{'bbo[597 chars]x': 1, 'page_no': 1, 'page_numbers': [1], 'pag[7570 chars]ble'}
+
+Diff is 650451 characters long. Set self.maxDiff to None to see it.
+
+======================================================================
+FAIL: test_table_and_figure_ordinals_ids_and_source_assets_are_preserved (backend.tests.unit.test_text_supplement_table_continuation.RealSupplementTableContinuationTests.test_table_and_figure_ordinals_ids_and_source_assets_are_preserved) (document='36e3afa1-d9aa-46cb-b3be-d9b5e0e393f7', kind='figures')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-suppfix/backend/tests/unit/test_text_supplement_table_continuation.py", line 177, in test_table_and_figure_ordinals_ids_and_source_assets_are_preserved
+    self.assertEqual(facts(applied[kind]), facts(base[kind]))
+AssertionError: Lists differ: [{'as[847 chars]5151', 'order_index': 100018}, {'asset_hash': [2625 chars]063}] != [{'as[847 chars]5151'}, {'asset_hash': '', 'asset_ref': '', 'b[2533 chars]f7'}]
+
+First differing element 0:
+{'ass[812 chars]_id': 'dblock_ce6625bd39c8850da05d5151', 'order_index': 100018}
+{'ass[812 chars]_id': 'dblock_ce6625bd39c8850da05d5151'}
+
+Diff is 4928 characters long. Set self.maxDiff to None to see it.
+
+======================================================================
+FAIL: test_table_and_figure_ordinals_ids_and_source_assets_are_preserved (backend.tests.unit.test_text_supplement_table_continuation.RealSupplementTableContinuationTests.test_table_and_figure_ordinals_ids_and_source_assets_are_preserved) (document='62de9eed-2a37-447b-a2e4-ffb335b4c18e', kind='tables')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-suppfix/backend/tests/unit/test_text_supplement_table_continuation.py", line 177, in test_table_and_figure_ordinals_ids_and_source_assets_are_preserved
+    self.assertEqual(facts(applied[kind]), facts(base[kind]))
+AssertionError: Lists differ: [{'bb[409 chars]x': 100015, 'page_no': 1, 'page_numbers': [1],[67689 chars]le'}] != [{'bb[409 chars]x': 1, 'page_no': 1, 'page_numbers': [1], 'pag[67674 chars]le'}]
+
+First differing element 0:
+{'bbo[408 chars]x': 100015, 'page_no': 1, 'page_numbers': [1],[24609 chars]ble'}
+{'bbo[408 chars]x': 1, 'page_no': 1, 'page_numbers': [1], 'pag[24604 chars]ble'}
+
+Diff is 121754 characters long. Set self.maxDiff to None to see it.
+
+======================================================================
+FAIL: test_table_and_figure_ordinals_ids_and_source_assets_are_preserved (backend.tests.unit.test_text_supplement_table_continuation.RealSupplementTableContinuationTests.test_table_and_figure_ordinals_ids_and_source_assets_are_preserved) (document='62de9eed-2a37-447b-a2e4-ffb335b4c18e', kind='figures')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-suppfix/backend/tests/unit/test_text_supplement_table_continuation.py", line 177, in test_table_and_figure_ordinals_ids_and_source_assets_are_preserved
+    self.assertEqual(facts(applied[kind]), facts(base[kind]))
+AssertionError: Lists differ: [{'as[948 chars]id': 'dblock_6b625c0b697416779811303b', 'order_index': 100007}] != [{'as[948 chars]id': 'dblock_6b625c0b697416779811303b'}]
+
+First differing element 0:
+{'ass[946 chars]_id': 'dblock_6b625c0b697416779811303b', 'order_index': 100007}
+{'ass[946 chars]_id': 'dblock_6b625c0b697416779811303b'}
+
+Diff is 1444 characters long. Set self.maxDiff to None to see it.
+
+======================================================================
+FAIL: test_table_and_figure_ordinals_ids_and_source_assets_are_preserved (backend.tests.unit.test_text_supplement_table_continuation.RealSupplementTableContinuationTests.test_table_and_figure_ordinals_ids_and_source_assets_are_preserved) (document='86dbc083-b586-4fcc-99be-4c82dd959a50', kind='tables')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-suppfix/backend/tests/unit/test_text_supplement_table_continuation.py", line 177, in test_table_and_figure_ordinals_ids_and_source_assets_are_preserved
+    self.assertEqual(facts(applied[kind]), facts(base[kind]))
+AssertionError: Lists differ: [{'bb[414 chars]x': 100042, 'page_no': 1, 'page_numbers': [1],[28761 chars]le'}] != [{'bb[414 chars]x': 1, 'page_no': 1, 'page_numbers': [1], 'pag[28751 chars]le'}]
+
+First differing element 0:
+{'bbo[413 chars]x': 100042, 'page_no': 1, 'page_numbers': [1],[25424 chars]ble'}
+{'bbo[413 chars]x': 1, 'page_no': 1, 'page_numbers': [1], 'pag[25419 chars]ble'}
+
+Diff is 50913 characters long. Set self.maxDiff to None to see it.
+
+======================================================================
+FAIL: test_table_and_figure_ordinals_ids_and_source_assets_are_preserved (backend.tests.unit.test_text_supplement_table_continuation.RealSupplementTableContinuationTests.test_table_and_figure_ordinals_ids_and_source_assets_are_preserved) (document='86dbc083-b586-4fcc-99be-4c82dd959a50', kind='figures')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-suppfix/backend/tests/unit/test_text_supplement_table_continuation.py", line 177, in test_table_and_figure_ordinals_ids_and_source_assets_are_preserved
+    self.assertEqual(facts(applied[kind]), facts(base[kind]))
+AssertionError: Lists differ: [{'as[948 chars]id': 'dblock_67a07d8d7e3157c6ad561232', 'order_index': 100011}] != [{'as[948 chars]id': 'dblock_67a07d8d7e3157c6ad561232'}]
+
+First differing element 0:
+{'ass[946 chars]_id': 'dblock_67a07d8d7e3157c6ad561232', 'order_index': 100011}
+{'ass[946 chars]_id': 'dblock_67a07d8d7e3157c6ad561232'}
+
+Diff is 1444 characters long. Set self.maxDiff to None to see it.
+
+======================================================================
+FAIL: test_empty_operations_cannot_destroy_existing_continuation (backend.tests.unit.test_text_supplement_table_continuation.SupplementOrderingContractTests.test_empty_operations_cannot_destroy_existing_continuation)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-suppfix/backend/tests/unit/test_text_supplement_table_continuation.py", line 213, in test_empty_operations_cannot_destroy_existing_continuation
+    self.assertEqual(result["tables"][1].get("_continuation_source_table_id"), "base")
+AssertionError: None != 'base'
+
+======================================================================
+FAIL: test_real_body_inserted_between_regions_still_blocks_continuation (backend.tests.unit.test_text_supplement_table_continuation.SupplementOrderingContractTests.test_real_body_inserted_between_regions_still_blocks_continuation)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-suppfix/backend/tests/unit/test_text_supplement_table_continuation.py", line 221, in test_real_body_inserted_between_regions_still_blocks_continuation
+    self.assertEqual([t["order_index"] for t in result["tables"]], [5, 6])
+AssertionError: Lists differ: [300000, 300002] != [5, 6]
+
+First differing element 0:
+300000
+5
+
+- [300000, 300002]
++ [5, 6]
+
+----------------------------------------------------------------------
+Ran 9 tests in 0.916s
+
+FAILED (failures=14)

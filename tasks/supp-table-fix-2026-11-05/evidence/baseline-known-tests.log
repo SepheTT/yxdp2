@@ -1,0 +1,75 @@
+test_absence_completeness_is_request_scoped_for_record_and_tool (backend.tests.integration.test_label_catalog_pg.CatalogPg.test_absence_completeness_is_request_scoped_for_record_and_tool) ... /Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-suppfix/backend/app/services/table_supply_days.py:84: DeprecationWarning: invalid escape sequence '\*'
+  pack = re.fullmatch(f"({NUMBER}[a-zμ\u4e00-\u9fff]+)\*({NUMBER})([片粒支袋丸瓶枚])?(?:/([盒瓶袋板]))?", spec)
+
+  test_absence_completeness_is_request_scoped_for_record_and_tool (backend.tests.integration.test_label_catalog_pg.CatalogPg.test_absence_completeness_is_request_scoped_for_record_and_tool) (product={'generic_name': '缺货药注射液', 'approval_number': 'OTHER'}) ... FAIL
+  test_absence_completeness_is_request_scoped_for_record_and_tool (backend.tests.integration.test_label_catalog_pg.CatalogPg.test_absence_completeness_is_request_scoped_for_record_and_tool) (product={'generic_name': '无关药片', 'approval_number': 'REQUEST'}) ... FAIL
+test_acl_revocation_revision_and_source_drift_fail_closed (backend.tests.integration.test_label_catalog_pg.CatalogPg.test_acl_revocation_revision_and_source_drift_fail_closed) ... ok
+test_default_excluded_label_never_enters_frozen_scope (backend.tests.integration.test_label_catalog_pg.CatalogPg.test_default_excluded_label_never_enters_frozen_scope) ... ok
+test_deleted_file_is_excluded_from_every_live_channel_despite_stale_flags (backend.tests.integration.test_label_catalog_pg.CatalogPg.test_deleted_file_is_excluded_from_every_live_channel_despite_stale_flags) ... ok
+test_generic_tool_live_acl_and_replacement_rechecked_before_original_read (backend.tests.integration.test_label_catalog_pg.CatalogPg.test_generic_tool_live_acl_and_replacement_rechecked_before_original_read) ... ok
+test_generic_tool_missing_section_does_not_disable_other_hospital_reads (backend.tests.integration.test_label_catalog_pg.CatalogPg.test_generic_tool_missing_section_does_not_disable_other_hospital_reads) ... ok
+test_generic_tool_no_package_reads_and_authorizes_confirmed_original (backend.tests.integration.test_label_catalog_pg.CatalogPg.test_generic_tool_no_package_reads_and_authorizes_confirmed_original) ... ok
+test_generic_tool_scope_never_replaces_record_selections (backend.tests.integration.test_label_catalog_pg.CatalogPg.test_generic_tool_scope_never_replaces_record_selections) ... ok
+test_generic_tool_strength_conversion_selects_persisted_original (backend.tests.integration.test_label_catalog_pg.CatalogPg.test_generic_tool_strength_conversion_selects_persisted_original) ... ok
+test_generic_tool_unreadable_or_unconfirmed_catalogue_is_unavailable (backend.tests.integration.test_label_catalog_pg.CatalogPg.test_generic_tool_unreadable_or_unconfirmed_catalogue_is_unavailable) ... ok
+test_hospital_preference_is_persisted_and_exact (backend.tests.integration.test_label_catalog_pg.CatalogPg.test_hospital_preference_is_persisted_and_exact) ... ok
+test_legacy_exclusive_document_lock_has_real_blocker_and_bounded_failure (backend.tests.integration.test_label_catalog_pg.CatalogPg.test_legacy_exclusive_document_lock_has_real_blocker_and_bounded_failure) ... ok
+test_missing_rebuilt_slice_is_explicit_and_does_not_revoke_file_confirmation (backend.tests.integration.test_label_catalog_pg.CatalogPg.test_missing_rebuilt_slice_is_explicit_and_does_not_revoke_file_confirmation) ... ok
+test_non_declared_wrong_actor_and_terminal_runs_cannot_freeze (backend.tests.integration.test_label_catalog_pg.CatalogPg.test_non_declared_wrong_actor_and_terminal_runs_cannot_freeze) ... ok
+test_projected_identity_without_order_strength_freezes_and_reads (backend.tests.integration.test_label_catalog_pg.CatalogPg.test_projected_identity_without_order_strength_freezes_and_reads) ... ok
+test_qualified_products_use_same_record_and_generic_tool_selection (backend.tests.integration.test_label_catalog_pg.CatalogPg.test_qualified_products_use_same_record_and_generic_tool_selection) ... ok
+test_read_protects_card_and_file_but_allows_document_fk_writes (backend.tests.integration.test_label_catalog_pg.CatalogPg.test_read_protects_card_and_file_but_allows_document_fk_writes) ... ok
+test_rebuilt_label_relocates_sections_without_reconfirming_or_rewriting_card (backend.tests.integration.test_label_catalog_pg.CatalogPg.test_rebuilt_label_relocates_sections_without_reconfirming_or_rewriting_card) ... ok
+test_record_strength_normalization_freezes_and_reads_original_card (backend.tests.integration.test_label_catalog_pg.CatalogPg.test_record_strength_normalization_freezes_and_reads_original_card) ... ok
+test_scope_frozen_once_and_new_medication_not_authorized (backend.tests.integration.test_label_catalog_pg.CatalogPg.test_scope_frozen_once_and_new_medication_not_authorized) ... ok
+test_three_open_run_transactions_read_same_two_cards (backend.tests.integration.test_label_catalog_pg.CatalogPg.test_three_open_run_transactions_read_same_two_cards) ... ok
+test_unbound_label_reads_only_under_host_purpose (backend.tests.integration.test_label_catalog_pg.CatalogPg.test_unbound_label_reads_only_under_host_purpose) ... ok
+test_unconfirmed_switch_is_visible_and_never_authorizes_originals (backend.tests.integration.test_label_catalog_pg.CatalogPg.test_unconfirmed_switch_is_visible_and_never_authorizes_originals) ... ok
+test_document_answer_mode_reaches_handler_with_accepted_message_id (backend.tests.unit.test_chat_reference_retrieval.TestPiAndSpecializedIngress.test_document_answer_mode_reaches_handler_with_accepted_message_id) ... ok
+test_pi_turn_freezes_explicit_reference_scope (backend.tests.unit.test_chat_reference_retrieval.TestPiAndSpecializedIngress.test_pi_turn_freezes_explicit_reference_scope) ... FAIL
+test_pinned_skill_uses_specialized_runtime_file_context (backend.tests.unit.test_chat_reference_retrieval.TestPiAndSpecializedIngress.test_pinned_skill_uses_specialized_runtime_file_context) ... ok
+
+======================================================================
+FAIL: test_absence_completeness_is_request_scoped_for_record_and_tool (backend.tests.integration.test_label_catalog_pg.CatalogPg.test_absence_completeness_is_request_scoped_for_record_and_tool) (product={'generic_name': '缺货药注射液', 'approval_number': 'OTHER'})
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-suppfix/backend/tests/integration/test_label_catalog_pg.py", line 369, in test_absence_completeness_is_request_scoped_for_record_and_tool
+    self.assertEqual(record['reason_codes'],[expected])
+AssertionError: Lists differ: ['label_unconfirmed'] != ['label_catalog_identity_incomplete']
+
+First differing element 0:
+'label_unconfirmed'
+'label_catalog_identity_incomplete'
+
+- ['label_unconfirmed']
++ ['label_catalog_identity_incomplete']
+
+======================================================================
+FAIL: test_absence_completeness_is_request_scoped_for_record_and_tool (backend.tests.integration.test_label_catalog_pg.CatalogPg.test_absence_completeness_is_request_scoped_for_record_and_tool) (product={'generic_name': '无关药片', 'approval_number': 'REQUEST'})
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-suppfix/backend/tests/integration/test_label_catalog_pg.py", line 369, in test_absence_completeness_is_request_scoped_for_record_and_tool
+    self.assertEqual(record['reason_codes'],[expected])
+AssertionError: Lists differ: ['label_unconfirmed'] != ['label_catalog_identity_incomplete']
+
+First differing element 0:
+'label_unconfirmed'
+'label_catalog_identity_incomplete'
+
+- ['label_unconfirmed']
++ ['label_catalog_identity_incomplete']
+
+======================================================================
+FAIL: test_pi_turn_freezes_explicit_reference_scope (backend.tests.unit.test_chat_reference_retrieval.TestPiAndSpecializedIngress.test_pi_turn_freezes_explicit_reference_scope)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-suppfix/backend/tests/unit/test_chat_reference_retrieval.py", line 231, in test_pi_turn_freezes_explicit_reference_scope
+    self.assertEqual(captured["dispatch_context"]["kb_scope"], {"doc_ids": ["doc-1"]})
+AssertionError: {'doc_ids': ['doc-1'], 'file_ids': ['ref-1']} != {'doc_ids': ['doc-1']}
+- {'doc_ids': ['doc-1'], 'file_ids': ['ref-1']}
++ {'doc_ids': ['doc-1']}
+
+----------------------------------------------------------------------
+Ran 26 tests in 4.834s
+
+FAILED (failures=3)
