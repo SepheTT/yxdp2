@@ -645,7 +645,7 @@ def _authoring_meta(draft: dict[str, Any]) -> dict[str, Any]:
            if (draft.get('form_source') or {}).get('processing') == 'document' else {}),
         **({'form_source': draft['form_source']} if draft.get('form_source') else {}),
         **({'workflow_cards': draft['form_source']['workflow_cards']}
-           if (draft.get('form_source') or {}).get('mode') == 'workflow' else {}),
+           if (draft.get('form_source') or {}).get('mode') == 'workflow' and not draft['form_source'].get('batch_form') else {}),
         **({'table_batch_intent': {'draft_id': draft['draft_id'] + '_table'}}
            if (draft.get('form_source') or {}).get('processing') == 'table' else {}),
         "schema_version": GENERAL_AUTHORING_SCHEMA,

@@ -210,9 +210,33 @@ class AuthoringFormInput(CommonFormInput):
         return data
 
 
+class BatchFlowSuggestion(BaseModel):
+    model_config = {'extra': 'forbid'}
+    object_kind: Literal['table', 'encounter']
+    grouping: Literal['row', 'group', 'unspecified'] = 'unspecified'
+    child_query: str = Field(default='', max_length=4000)
+    summary_requirement: str = Field(default='', max_length=16000)
+    unsupported_reason: str = Field(default='', max_length=4000)
+
+
+class BatchFlowPlan(BatchFlowSuggestion):
+    original_text: RawText
+    child_skill_id: FileId | None = None
+    child_version_id: FileId | None = None
+    confirmed: bool = False
+
+
 class WorkflowFormInput(CommonFormInput):
     mode: Literal['workflow']
     cards: WorkflowCards
+    batch_plan: BatchFlowPlan | None = None
+
+    @model_serializer(mode='wrap')
+    def omit_absent_plan(self, handler):
+        data = handler(self)
+        if self.batch_plan is None:
+            data.pop('batch_plan', None)
+        return data
 
     @model_validator(mode='after')
     def validate_card_text(self):
@@ -336,3 +360,4 @@ class FormDescribeOutput(BaseModel):
     multi_step: bool
     name: str
     sections: FormDescribeSections = Field(default_factory=FormDescribeSections)
+    batch_plan: BatchFlowSuggestion | None = None

@@ -644,9 +644,12 @@ test('server workflow options and null transform defaults do not prevent generat
   assert.equal(input('purpose').value, '新的流程原文');
 });
 
-test('F05 new workflow URL initializes cards without creating an ability draft', async () => {
+test('F05 new workflow URL opens plain words; advanced entry initializes cards without creating an ability draft', async () => {
   window.history.replaceState({}, '', '/skill-studio/create?mode=workflow');
   render(<FormPage />); await settle();
+  assert.ok(screen.getByLabelText('把需求写下来，或者整段贴进来'));
+  assert.equal(calls.some(c => c.name === 'create'), false);
+  await click('先不贴，下一步分段写');
   assert.ok(screen.getByText('把几个能力串成流程'));
   assert.equal(screen.queryByRole('radiogroup', { name: '处理什么' }), null);
   assert.equal(calls.some(c => c.name === 'create'), false);

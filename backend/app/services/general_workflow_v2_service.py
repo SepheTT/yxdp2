@@ -3597,7 +3597,7 @@ def match_workflow_v2_proof_runs(
                 continue
             from app.services.batch_report_service import report_matches
             actor = fetch_one(conn, 'SELECT role FROM users WHERE user_id=%s', (actor_id,)) or {}
-            if not report_matches(conn, run_id, user_id=actor_id, role=actor.get('role', 'viewer')):
+            if not report_matches(conn, run_id, user_id=actor_id, role=actor.get('role', 'viewer'), lock=True):
                 continue
         matched_runs.append(run_id)
         matched_details.append(

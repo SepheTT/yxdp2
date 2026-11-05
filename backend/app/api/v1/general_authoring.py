@@ -101,6 +101,12 @@ def draft_form_from_text_endpoint(payload: DraftFormFromTextRequest, conn=Depend
     return _form_call(form_describe.draft_form_from_text, conn, current_user, text=payload.text)
 
 
+@router.get('/batch-flow/options')
+def batch_flow_options_endpoint(conn=Depends(get_db), current_user: CurrentUser = Depends(require_role('member'))):
+    from app.services.nl_batch_flow_service import options
+    return ok(options(conn, user_id=current_user.user_id, is_admin=current_user.role == 'admin'))
+
+
 @router.get("/forms/{form_draft_id}")
 def get_form_endpoint(form_draft_id: UUID, conn=Depends(get_db),
                       current_user: CurrentUser = Depends(require_role("member"))):

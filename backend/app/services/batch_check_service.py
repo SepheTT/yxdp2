@@ -696,21 +696,32 @@ def available_wrapper(conn, *, skill_id, version_id, user_id, trial=False):
     from app.services.skill_runtime_policy import resolve_runtime_policy
     from app.services.patient_record_run_context import load_user
     actor = load_user(conn, user_id)
-    if trial and actor.role != 'admin':
-        raise HTTPException(403, 'BATCH_ADMIN_TRIAL_REQUIRED')
     try:
         launch.eligible_child(conn, skill_id=skill_id, version_id=version_id, user_id=user_id)
     except ValueError as exc:
         raise HTTPException(409, 'BATCH_PUBLISHED_CHILD_REQUIRED') from exc
     condition = "s.status<>'archived'" if trial else "sv.is_published=1 AND s.status='published'"
+    single = fetch_one(conn, 'SELECT authoring_meta_json FROM skill_versions WHERE skill_version_id=%s', (version_id,))
+    entry = (loads_json((single or {}).get('authoring_meta_json'), {}) or {}).get('record_batch_entry') or {}
     for candidate in fetch_all(conn, f'''SELECT sv.* FROM skill_versions sv JOIN skills s ON s.skill_id=sv.skill_id
             WHERE sv.runtime_mode='workflow' AND {condition}
             ORDER BY sv.created_at DESC,sv.skill_version_id DESC'''):
         definition = loads_json(candidate.get('compiled_dsl_json'), {})
+        if entry.get('skill_id') and candidate['skill_id'] != entry['skill_id']:
+            continue
+        # Named flows have their own exact-version entry and report requirements.
+        # A shortcut must never silently select one of them for the single skill.
+        if (loads_json(candidate.get('output_schema_json'), {}) or {}).get('batch_report') is not None:
+            continue
         frozen = fixed_batch_child(conn, definition)
         if not frozen or (frozen['skill_id'], frozen['skill_version_id']) != (skill_id, version_id):
             continue
         if trial:
+            from app.services.fixed_batch_authoring import assert_record_version_author
+            try:
+                assert_record_version_author(conn, skill_id=candidate['skill_id'], version_id=candidate['skill_version_id'], user_id=user_id)
+            except ValueError:
+                continue
             return candidate
         policy = resolve_runtime_policy(conn, candidate['skill_id'], user_id=user_id, is_admin=actor.role == 'admin',
             explicit_version_id=candidate['skill_version_id'], require_general=True, purpose='general_task')

@@ -9,6 +9,28 @@ from app.services import skill_result_view_service as views
 
 
 class BatchReportOwnershipTests(unittest.TestCase):
+    def test_report_proof_expires_on_edits_count_changes_continuation_and_regeneration(self):
+        schema = {'author_shape': {'version':1,'kind':'row','conclusion':{'label':'结论','options':['通过']},'fields':[],'sections':[]},
+                  'batch_report': {'requirement':'按科室统计'}}
+        rows = [dict(label='001', display='通过')]
+        report = dict(status='done', row_count=1, started_at='2026-11-06T10:01:00+00:00',
+                      snapshot_hash=reports.cells_hash(reports.author_rows_xlsx(schema['author_shape'], rows)))
+        row = dict(status='success', ended_at='2026-11-06T10:00:00+00:00', skill_version_snapshot_json={
+            'batch_report_confirmation': reports.report_identity(report, schema)})
+        with patch.object(reports, '_parent', return_value=(row,schema)), patch.object(reports, 'batch_rows', return_value=(rows,schema['author_shape'])), patch.object(reports, 'fetch_one', side_effect=lambda c,q,p: {'n':1} if 'count(*)' in q else report):
+            self.assertTrue(reports.report_matches(None,'r',user_id='u',role='member'))
+            rows[0]['display'] = '待人工判断'
+            self.assertFalse(reports.report_matches(None,'r',user_id='u',role='member'))
+            rows[0]['display'] = '通过'
+            report['row_count'] = 2
+            self.assertFalse(reports.report_matches(None,'r',user_id='u',role='member'))
+            report['row_count'] = 1
+            row['ended_at'] = '2026-11-06T10:02:00+00:00'
+            self.assertFalse(reports.report_matches(None,'r',user_id='u',role='member'))
+            row['ended_at'] = '2026-11-06T10:00:00+00:00'
+            report['started_at'] = '2026-11-06T10:03:00+00:00'
+            self.assertFalse(reports.report_matches(None,'r',user_id='u',role='member'))
+
     def test_frozen_parent_requirement_wins_over_shared_single(self):
         run = dict(run_id='r', user_id='u', inputs_json={'_table_review': {}},
                    skill_version_snapshot_json={'batch_report': {'requirement': '按科室统计'}})
@@ -48,6 +70,11 @@ class BatchReportOwnershipTests(unittest.TestCase):
                     else:
                         with self.assertRaises(ValueError):
                             authority.assert_record_author(None, skill={**skill,'owner_user_id':owner,'visibility_scope':scope}, definition={}, user_id='u')
+
+    def test_d1_keeps_single_record_fact_acceptance(self):
+        with patch.object(authority, 'fetch_one', return_value=dict(role='member',is_active=True,access_profile='full')), patch('app.services.batch_check_service.fixed_batch_child', return_value={'skill_id':'c','skill_version_id':'v'}), patch('app.services.encounter_skill_run_launch.eligible_child', return_value={}), patch('app.services.patient_record_publish_service.assert_encounter_publish_ready', side_effect=ValueError('encounter_trial_fact_check_required')):
+            with self.assertRaisesRegex(ValueError,'encounter_trial_fact_check_required'):
+                authority.assert_record_author(None,skill=dict(owner_user_id='u',visibility_scope='user'),definition={},user_id='u')
 
 
 if __name__ == '__main__':

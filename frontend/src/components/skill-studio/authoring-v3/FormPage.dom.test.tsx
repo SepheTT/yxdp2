@@ -1000,6 +1000,7 @@ test("workflow analysis sequentially drives the six saved prose columns with pro
 });
 test("unsaved workflow draft has disabled analysis and explains save first", async () => {
   window.history.replaceState(null, "", "/skill-studio/create?mode=workflow"); render(<FormPage />); await settle();
+  if (screen.queryByLabelText("把需求写下来，或者整段贴进来")) await click("先不贴，下一步分段写");
   edit("purpose", "尚未保存");
   assert.equal((button("开始分析") as HTMLButtonElement).disabled, true); assert.ok(screen.getByText("请先保存原文，再开始分析。"));
 });
@@ -1386,29 +1387,18 @@ test("switching to the workflow tab the first time brings the ability's words al
   const again = screen.getByRole("tab", { name: "流程 · 串几个步骤" }); fireEvent.mouseDown(again); fireEvent.click(again); await settle();
   assert.equal(input("purpose").value, "流程自己的说明", "an existing workflow form keeps its own words");
 });
-test("multi-step suggestion on ② carries the description to a fresh workflow form, which starts with it as its purpose", async () => {
+test("multi-step suggestion changes the current creation task while retaining the author's words", async () => {
   fakeTimers();
   describeResult = described({ multi_step: true });
   await openNew();
   fireEvent.change(describeBox(), { target: { value: "先逐个看，再汇总" } });
   await click("下一步：让助手看一遍"); await advance(50);
   const note = noteWith(/像是要分几步做/)!;
-  assert.match(note.textContent || "", /像是要分几步做，可以改用流程模式（你写的描述会一起带过去）/);
-  assert.equal(within(note).queryByRole("link"), null);
-  assert.deepEqual(assigned, [], "nothing switches until the author chooses");
-  assert.ok(screen.getByRole("heading", { name: "创建能力" }));
   fireEvent.click(within(note).getByRole("button", { name: "改用流程模式" })); await settle();
-  assert.equal(window.sessionStorage.getItem("authoring:workflow-description"), "先逐个看，再汇总");
-  assert.deepEqual(assigned, ["/skill-studio/create?mode=workflow"]);
-  // The full page load of that address: a new workflow form whose purpose is the carried text, taken once.
-  cleanup(); calls.length = 0;
-  window.history.replaceState(null, "", assigned[0]); render(<FormPage />); await settle();
+  assert.deepEqual(assigned, [], "no page reload or parallel fresh creation task");
   assert.ok(screen.getByRole("heading", { name: "把几个能力串成流程" }));
   assert.equal(input("purpose").value, "先逐个看，再汇总");
   assert.equal(window.sessionStorage.getItem("authoring:workflow-description"), null);
-  assert.equal(calls.some(c => c.name === "get" || c.name === "create"), false);
-  cleanup(); window.history.replaceState(null, "", "/skill-studio/create?mode=workflow"); render(<FormPage />); await settle();
-  assert.equal(input("purpose").value, "");
 });
 test("fallback on ② says the text went to purpose, worded by why", async () => {
   fakeTimers();

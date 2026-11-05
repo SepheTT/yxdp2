@@ -43,19 +43,27 @@ def report_identity(report, schema):
                 requirement=report_requirement(schema))
 
 
-def report_matches(conn, run_id, *, user_id, role, require_confirmation=True):
+def report_matches(conn, run_id, *, user_id, role, require_confirmation=True, lock=False):
     """Match current ledger, edited details, report settings and author review."""
     row, schema = _parent(conn, run_id, user_id=user_id, role=role)
-    report = fetch_one(conn, 'SELECT * FROM batch_reports WHERE parent_run_id=%s', (run_id,))
+    if lock:
+        row = fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s FOR SHARE', (run_id,))
+    report = fetch_one(conn, 'SELECT * FROM batch_reports WHERE parent_run_id=%s' + (' FOR SHARE' if lock else ''), (run_id,))
     if not report or report.get('status') != 'done' or not _terminal(row):
         return False
+    if lock:
+        from app.core.database import fetch_all
+        # Result edits take each child run's UPDATE lock; continuation changes
+        # the parent. Keep those snapshots stable until publication commits.
+        fetch_all(conn, 'SELECT run_id FROM general_runs WHERE parent_run_id=%s ORDER BY run_id FOR SHARE', (run_id,))
     rows, shape = batch_rows(conn, run_id, user_id=user_id, role=role)
     count = fetch_one(conn, 'SELECT count(*) AS n FROM workflow_v2_iteration_items WHERE parent_run_id=%s', (run_id,))
     if not rows or len(rows) != report.get('row_count') or len(rows) != (count or {}).get('n'):
         return False
     if cells_hash(author_rows_xlsx(schema.get('author_shape') or shape, rows)) != report.get('snapshot_hash'):
         return False
-    if row.get('ended_at') and str(report.get('started_at')) < str(row['ended_at']):
+    from app.services.patient_record_publish_service import _timestamp
+    if row.get('ended_at') and _timestamp(report.get('started_at')) < _timestamp(row['ended_at']):
         return False
     snapshot = loads_json(row.get('skill_version_snapshot_json'), {}) or {}
     return not require_confirmation or snapshot.get('batch_report_confirmation') == report_identity(report, schema)
@@ -63,7 +71,9 @@ def report_matches(conn, run_id, *, user_id, role, require_confirmation=True):
 
 def confirm_report(conn, run_id, *, user_id, role):
     row, schema = _parent(conn, run_id, user_id=user_id, role=role, generate=True)
-    if not report_matches(conn, run_id, user_id=user_id, role=role, require_confirmation=False):
+    if row['user_id'] != user_id:
+        raise ResultViewError('access_denied', 403)
+    if not report_matches(conn, run_id, user_id=user_id, role=role, require_confirmation=False, lock=True):
         raise ResultViewError('batch_report_review_stale', 409)
     # Serialize confirmation against regeneration and continuation.
     row = fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s FOR UPDATE', (run_id,))

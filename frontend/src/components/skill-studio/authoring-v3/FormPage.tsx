@@ -17,6 +17,10 @@ import { availabilityBadge } from "@/lib/document-availability";
 import { AssetRoleDialog, type UploadedAsset } from "./AssetRoleDialog";
 import { AttachedMaterials } from "./AttachedMaterials";
 import { DescribeFirst } from "./DescribeFirst";
+import { ApiRequestError } from "@/lib/api";
+import { BatchFlowCards } from "./BatchFlowCards";
+import { BatchFlowTrialPanel } from "./BatchFlowTrialPanel";
+import { emptyWorkflowForm, emptyCard } from "./workflow-cards/workflow-form-model";
 import { DirectoryPreview } from "./DirectoryPreview";
 import { ResumeFormsDialog } from "./ResumeFormsDialog";
 import { TrialPanel } from "./TrialPanel";
@@ -28,7 +32,7 @@ import { normalizeStudioReturnHref, workflowChildFormHref, workflowParentFormHre
 import { WorkflowCardForm } from "./workflow-cards/WorkflowCardForm";
 import { WorkflowCardDraftPreview } from "./workflow-cards/WorkflowCardDraftPreview";
 import { useWorkflowReturn } from "./workflow-cards/use-workflow-return";
-import { formError, useAuthoringForm, WORKFLOW_CARRY_KEY } from "./use-authoring-form";
+import { formError, useAuthoringForm } from "./use-authoring-form";
 import { useAuthoringAnalysis } from "./use-authoring-analysis";
 import { AnalysisPanel } from "./AnalysisPanel";
 import { ShapeConfirm } from "./ShapeConfirm";
@@ -71,7 +75,7 @@ function FormEntryPage() {
   useEffect(() => {
     const params = new URL(window.location.href).searchParams;
     setReturnTo(normalizeStudioReturnHref(params.get("return_to") || params.get("returnTo")));
-    setDescribing(!params.get("draft_id") && !(params.get("skill_id") && params.get("version_id")) && params.get("mode") !== "workflow");
+    setDescribing(!params.get("draft_id") && !(params.get("skill_id") && params.get("version_id")));
     startedBlank.current = !params.get("draft_id") && !(params.get("skill_id") && params.get("version_id"));
   }, []);
   const returning = useWorkflowReturn(state.draft, state.save, href => router.push(href));
@@ -107,7 +111,7 @@ function FormEntryPage() {
   const body = "body" in form ? form.body || "" : "";
   const revising = !workflow && (!!preserved || !!state.draft?.last_applied_generation?.apply_result);
   // Adding the first file can autosave a draft; only leaving this screen closes the description.
-  const showDescribe = describing && !loading && !workflow;
+  const showDescribe = describing && !loading;
   describeOpen.current = showDescribe;
   useEffect(() => {
     if (state.generated && !workflow) {
@@ -138,8 +142,18 @@ function FormEntryPage() {
   function fillFromText(result: AuthoringFormTextDraft, text: string) {
     // Re-checked at apply time: only the still-open description of this new ability.
     if (!describeOpen.current) return;
+    if (result.batch_plan) {
+      const next = emptyWorkflowForm();
+      const single = emptyCard('batch_single'); single.description = result.batch_plan.child_query || text;
+      next.cards.steps = [single];
+      state.change({ ...next, assets: formRef.current.assets, basis_file_ids: formRef.current.basis_file_ids,
+        name: result.name || '逐份检查再汇总', purpose: text,
+        batch_plan: { ...result.batch_plan, original_text: text, confirmed: false } });
+      setDescribing(false); window.setTimeout(() => void state.save(), 0); return;
+    }
     // Section text is the author's own words as placed by the server; autosave follows as usual.
-    update({ ...result.sections, processing: result.processing, ...(result.name ? { name: result.name } : {}) });
+    if (formRef.current.mode === 'workflow') state.change({ ...formRef.current, ...result.sections, ...(result.name ? {name: result.name} : {}) });
+    else update({ ...result.sections, processing: result.processing, ...(result.name ? { name: result.name } : {}) });
     setFilled({ empty: sections.filter(item => result.empty_sections.includes(item.key)).map(item => item.title), fallback: result.fallback ? result.fallback_reason || "quote_unlocated" : null, multiStep: result.multi_step, text });
     setDescribing(false);
     setStep(2);
@@ -147,12 +161,9 @@ function FormEntryPage() {
     window.setTimeout(() => void state.save(), 0);
   }
   function switchToWorkflow(text: string) {
-    // The author's own words go along to the workflow form instead of being typed again.
-    try { window.sessionStorage.setItem(WORKFLOW_CARRY_KEY, text); } catch { /* storage may be unavailable; the link still opens */ }
-    // A full load: the workflow form starts fresh and picks the words up from storage.
-    window.location.assign(workflowHref);
+    state.change({ ...emptyWorkflowForm(), purpose: text, assets: formRef.current.assets, basis_file_ids: formRef.current.basis_file_ids });
+    setDescribing(false); window.setTimeout(() => void state.save(), 0);
   }
-  const workflowHref = `/skill-studio/create?${new URLSearchParams({ mode: "workflow", ...(returnTo !== "/skill-studio" ? { return_to: returnTo } : {}) })}`;
   function update(next: Partial<AuthoringFormCommonInput> & Partial<Pick<AbilityAuthoringFormInput, "processing" | "record_variant" | "focus_scope_label" | "body" | "show_normal_items" | "batch_report">>) {
     const merged = { ...formRef.current, ...next, ...(next.processing === "document" ? { operation: undefined } : {}) };
     // A confirmed result shape belongs to the output text it was confirmed with.
@@ -451,6 +462,18 @@ function FormEntryPage() {
   const saveFailed = dirty && !busy && !!state.error && !conflict && <p role="status" className="flex flex-wrap items-center gap-2 rounded-md border p-3 text-sm">
     改动还没保存上，原因见页面顶部。<Button size="sm" variant="outline" disabled={disabled} onClick={() => void state.save()}>重新保存</Button></p>;
   const abilityFlow = renderAbilityFlow();
+  if (showDescribe && workflow) return <><Header breadcrumbs={[{ label: '能力', href: returnTo }, { label: '创建流程' }]} /><Main className="space-y-4"><DescribeFirst disabled={disabled} onFill={fillFromText} onSkip={text => { if (text.trim()) update({ purpose: text }); setDescribing(false); }} materials={materialsCard()} /></Main></>;
+  if (workflow && form.batch_plan) return <><Header breadcrumbs={[{ label: '能力', href: returnTo }, { label: '逐项检查再汇总' }]} /><Main className="space-y-4">
+    <h1 className="text-xl font-semibold">逐项检查，再汇总</h1>{state.error && <p role="alert">{state.error}</p>}{nameCard}
+    <BatchFlowCards form={form} disabled={disabled || busy} onChange={state.change} onCreateSingle={() => void returning.create('batch_single')} />
+    {returning.error && <p role="alert">{returning.error}</p>}
+    {prepared?.issues.map((issue, i) => <p role="alert" key={i}>{formError(new ApiRequestError(422, issue.code, issue.code))}</p>)}
+    <div className="flex gap-3"><Button variant="outline" disabled={disabled || busy} onClick={() => void state.save()}>保存，下次继续</Button>
+      <Button disabled={disabled || busy || !form.batch_plan.confirmed || !!form.batch_plan.unsupported_reason} onClick={() => void (async () => {
+        const fresh = await state.prepare(); if (fresh && !fresh.issues.length) await state.generate({ prepared: fresh, reviewed: true });
+      })()}>{busy ? '正在准备…' : state.generated ? '按当前要求生成新试跑版本' : '生成流程，进入小批试跑'}</Button></div>
+    {state.generated && !state.generationStale && <BatchFlowTrialPanel skillId={state.generated.skill_id} versionId={state.generated.version_id} plan={form.batch_plan} />}
+  </Main></>;
 
   return <>
     <Header breadcrumbs={[{ label: "能力", href: returnTo }, { label: revising ? '编辑能力' : "创建能力" }]} />
