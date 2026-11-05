@@ -95,14 +95,16 @@ BUDGET_STOPS = {'cumulative_input_cap', 'input_cap', 'time_cap', 'max_steps', 'm
 
 def budget_stop_after_full_table_ledger(report, stops):
     """A table object is delivered whole and every item passes its own evidence floor,
-    so a budget stop that left no item unsubmitted only cut the closing rounds.
+    so a repeat stop with every pair saved only cut the closing rounds, even
+    when evidence gaps leave conclusions manual. Keep existing budget semantics.
     Records read material incrementally; a stop there keeps meaning "not finished"."""
     c = report.get('completion') or {}
     items = report.get('items') or []
     codes = [s for s in stops if s != 'findings_complete']
     return bool(report.get('schema_version') == 'check_items/v1' and report.get('table_ref')
-        and codes and set(codes) <= BUDGET_STOPS
-        and c.get('status') == 'complete' and c.get('host_missing_pairs') == 0
+        and codes and (set(codes) == {'tool_call_repeated'}
+            or set(codes) <= BUDGET_STOPS and c.get('status') == 'complete')
+        and c.get('host_missing_pairs') == 0
         and type(c.get('expected_pairs')) is int and c['expected_pairs'] == len(items)
         and len({(i.get('object_id'), i.get('check_id')) for i in items}) == len(items)
         and not any(i.get('origin') == 'host_missing' or i.get('conclusion_code') == 'not_checked'

@@ -76,7 +76,6 @@ class BasisCorrection(unittest.TestCase):
                 first = self.row(f, basis=[])
                 f.append([first])
                 key = next(iter(f.acc.item_rows))
-                f.append([first])  # idempotent replay is not an attempt
                 self.assertEqual(f.finish('max_steps')['output_object']['items'][0]['conclusion_code'], 'manual_required')
                 failed = self.row(f, basis=[], reason='【问题提示】仍缺依据')
                 receipt = f.append([failed])
@@ -87,6 +86,77 @@ class BasisCorrection(unittest.TestCase):
                 self.assertEqual(third['rejected_rows'][0]['code'], 'duplicate_pair')
                 self.assertEqual(f.acc.item_rows[key]['reason'], saved['reason'])
                 self.assertEqual(f.acc.item_rows[key]['conclusion_code'], 'manual_required')
+
+    def test_unchanged_correction_closes_once_for_original_and_next_offsets(self):
+        for domain in ('table', 'record'):
+            for offset in (0, 1):
+                with self.subTest(domain=domain, offset=offset):
+                    f = self.fixture(domain)
+                    first = self.row(f, basis=[f.claim(f.object_ref), dict(source_ref='fake', quote='未交付原文')])
+                    initial = f.append([first])
+                    self.assertTrue(initial['correction_rows'])
+                    key = next(iter(f.acc.item_rows))
+                    saved, finding = deepcopy(f.acc.item_rows[key]), deepcopy(f.acc.item_findings[key])
+                    args = dict(start_row=offset, columns=COLUMNS, rows=[first])
+                    receipt = f.acc.append(args)
+                    self.assertNotEqual(receipt, initial)
+                    self.assertEqual(receipt['correction_rows'], [])
+                    self.assertEqual(f.acc.item_correction_pending, {})
+                    self.assertEqual(receipt['unchanged_correction_pairs'], [dict(object_id=key[0], check_id=key[1])])
+                    for phrase in ('内容与已保存相同', '不算纠正', '保留待人工', 'next_start_row'):
+                        self.assertIn(phrase, receipt['notice'])
+                    self.assertEqual(f.acc.item_rows[key], saved)
+                    self.assertEqual(f.acc.item_findings[key], finding)
+                    self.assertEqual(receipt['next_start_row'], 1)
+                    self.assertEqual(receipt['correction_counts'], {
+                        gap: dict(offered=1, attempts=1, successes=0) for gap in saved['gap_reasons']})
+                    counts = deepcopy(receipt['correction_counts'])
+                    for _ in range(4):
+                        replay = f.acc.append(args)
+                        self.assertEqual(replay['correction_rows'], [])
+                        self.assertEqual(replay['correction_counts'], counts)
+                    events = [s for s in f.acc.steps if s['tool'] == 'check_item_correction']
+                    self.assertEqual(sum(s['event'] == 'attempted' for s in events), len(counts))
+                    self.assertFalse(any(s['success'] for s in events))
+                    later = f.append([self.row(f, basis=self.full(f))])
+                    self.assertEqual(later['rejected_rows'][0]['code'], 'duplicate_pair')
+                    self.assertIn('result_conflict', f.acc.item_rows[key]['gap_reasons'])
+                    report = f.finish()['output_object']
+                    self.assertEqual(report['completion']['correction_counts'], counts)
+
+    def test_unchanged_batch_only_closes_matching_current_corrections(self):
+        f = self.fixture('table')
+        first = self.row(f, basis=[f.claim(f.object_ref)])
+        f.append([first])
+        # The changed correction introduces a new gap and a new current digest.
+        changed = self.row(f, basis=self.full(f), reason='缺标签')
+        f.append([changed])
+        pending, counts = deepcopy(f.acc.item_correction_pending), deepcopy(f.acc.item_correction_counts)
+        f.acc.append(dict(start_row=0, columns=COLUMNS, rows=[first]))
+        self.assertEqual(f.acc.item_correction_pending, pending, 'an old batch cannot consume a newer correction')
+        self.assertEqual(f.acc.item_correction_counts, counts)
+        other = self.row(f, basis=[])
+        other['cells']['check_id'] = 'c1'
+        f.append([other])
+        receipt = f.acc.append(dict(start_row=1, columns=COLUMNS, rows=[changed]))
+        self.assertEqual([r['check_id'] for r in receipt['correction_rows']], ['c1'])
+        self.assertEqual(receipt['correction_counts']['conclusion_reason_inconsistent'], dict(offered=1, attempts=1, successes=0))
+
+    def test_full_ledger_can_finish_after_unchanged_row_or_whole_batch(self):
+        for whole_batch in (True, False):
+            with self.subTest(whole_batch=whole_batch):
+                f = self.fixture('table')
+                rows = [self.row(f, basis=[f.claim(f.object_ref)]), f.row(check='c1'), f.row(check='c2')]
+                initial = f.append(rows)
+                self.assertEqual(initial['remaining_pairs'], 0)
+                self.assertFalse(f.acc.can_finish_items())
+                receipt = f.acc.append(dict(start_row=0 if whole_batch else 3, columns=COLUMNS,
+                    rows=rows if whole_batch else rows[:1]))
+                self.assertEqual(receipt['correction_rows'], [])
+                self.assertTrue(f.acc.can_finish_items())
+                report = f.finish()['output_object']
+                self.assertEqual(report['completion']['counts']['manual_required'], 1)
+                self.assertEqual(report['completion']['host_missing_pairs'], 0)
 
     def test_new_gap_after_correction_gets_its_own_attempt(self):
         for domain in ('table', 'record'):

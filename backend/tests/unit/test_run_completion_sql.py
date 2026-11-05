@@ -90,6 +90,26 @@ class CompletionQueryPG(unittest.TestCase):
         self.assertEqual([row['run_id'] for row in data['items']],[incomplete_ids[0]])
         self.assertEqual(data['items'][0]['result_completion']['state'],'incomplete')
 
+    def test_repeat_stop_full_and_missing_table_ledgers_match_saved_projection(self):
+        from app.services.check_result_completion import for_saved_run
+        from tests.unit.test_table_check_items import TableItems
+        with self.connection() as conn:
+            for full in (True, False):
+                with self.subTest(full=full):
+                    f = TableItems(); f.setUp()
+                    rows = [f.row(), f.row('c1', basis=[])]
+                    if full:
+                        rows.append(f.row('c2'))
+                    f.append(rows)
+                    report = f.finish('tool_call_repeated')['output_object']
+                    value = conn.execute('''WITH gr AS (SELECT 'success'::text status,%s::text output_object_json,
+                        '{}'::text trace_json,'{}'::text skill_version_snapshot_json,'{}'::text agent_trace_json)
+                        SELECT ''' + completion_state_sql() + ' AS state FROM gr', (json.dumps(report),)).fetchone()
+                    completion = for_saved_run(dict(status='success', output_object=report))
+                    self.assertEqual(value['state'], 'complete' if full else 'incomplete')
+                    self.assertEqual(value['state'], completion['state'])
+                    self.assertEqual(completion['manual_count'], 1)
+
     def test_question_count_gap_matches_current_and_saved_views_without_hiding_real_gaps(self):
         from app.services.check_result_completion import for_saved_run
         from app.services.runtime_limit_visibility import hit
