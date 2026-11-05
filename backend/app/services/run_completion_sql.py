@@ -59,13 +59,16 @@ def completion_state_sql(alias='gr'):
     missing = f"""EXISTS(SELECT 1 FROM jsonb_array_elements({items}) i WHERE
         i->>'origin'='host_missing' OR i->>'conclusion_code'='not_checked' OR i->>'completion_state'='not_checked')"""
     full_table = f"""({r})->>'table_ref' IS NOT NULL AND ({r})->>'schema_version'='check_items/v1'
-        AND ({r})#>>'{{completion,status}}'='complete' AND ({r})#>>'{{completion,host_missing_pairs}}'='0'
+        AND ({r})#>>'{{completion,host_missing_pairs}}'='0'
         AND ({pairs_valid}) AND NOT ({missing})"""
     stops = stop_codes_sql(alias)
     budget_codes = "'input_cap','cumulative_input_cap','time_cap','max_steps','max_rounds','model_attempt_cap'"
     stopped = f"""EXISTS(SELECT 1 FROM ({stops}) codes WHERE raw IS NOT NULL AND raw<>'findings_complete')
-        AND NOT (({full_table}) AND NOT EXISTS(SELECT 1 FROM ({stops}) codes
-            WHERE raw IS NOT NULL AND raw<>'findings_complete' AND raw NOT IN ({budget_codes})))"""
+        AND NOT (({full_table}) AND (
+            NOT EXISTS(SELECT 1 FROM ({stops}) codes
+                WHERE raw IS NOT NULL AND raw NOT IN ('findings_complete','tool_call_repeated'))
+            OR (({r})#>>'{{completion,status}}'='complete' AND NOT EXISTS(SELECT 1 FROM ({stops}) codes
+                WHERE raw IS NOT NULL AND raw<>'findings_complete' AND raw NOT IN ({budget_codes})))))"""
     # Prefer a frozen declaration over report navigation labels, as Python does.
     config = f"""COALESCE(({snapshot})->'skill_config',
         NULLIF(({snapshot})->>'skill_config_json','')::jsonb,'{{}}'::jsonb)"""

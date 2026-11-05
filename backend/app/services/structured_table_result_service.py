@@ -822,11 +822,23 @@ class TableRowAccumulator:
         validate_snapshot(self.item_snapshot)
         self.item_revalidate()
         saved = len(self.item_rows)
+        unchanged_corrections = []
+
+        def abandon_unchanged_correction(key):
+            if key in self.item_correction_pending:
+                offered = self.item_correction_pending.pop(key)
+                self._count_item_correction(key, offered, corrected=self.item_rows[key])
+                unchanged_corrections.append(dict(object_id=key[0], check_id=key[1]))
+
         def receipt(ok, **extra):
             count = len(self.item_rows)
+            notice = f'已保存{count}项；下一批start_row={count}。依据缺口的项已保留待人工；仅correction_rows所列项允许一次完整重交，其他已保存项不可改写。'
+            if unchanged_corrections:
+                extra['unchanged_correction_pairs'] = deepcopy(unchanged_corrections)
+                notice += '本次原样重交的项内容与已保存相同，不算纠正；本次纠正机会已结束。没有新依据就保留待人工，按 next_start_row 继续或结束。'
             return dict(ok=ok, saved_rows=count, next_start_row=count, expected_columns=COLUMNS,
                 remaining_pairs=len(self.item_snapshot['object_ids'])*len(self.item_snapshot['check_ids'])-count,
-                notice=f'已保存{count}项；下一批start_row={count}。依据缺口的项已保留待人工；仅correction_rows所列项允许一次完整重交，其他已保存项不可改写。',
+                notice=notice,
                 correction_rows=self.item_correction_rows(), correction_counts=deepcopy(self.item_correction_counts), **extra)
         try:
             cell_locations = {}
@@ -860,6 +872,12 @@ class TableRowAccumulator:
             return receipt(True, read_batch_closed=True, no_entries_reason=reason)
         batch_digest = digest(rows)
         if (start,batch_digest) in self.saved_batches:
+            # A batch replay must match the current row, not an older version
+            # preceding a changed correction or a newly discovered gap.
+            replayed = {digest(row) for row in rows}
+            for key in list(self.item_correction_pending):
+                if self.item_digests[key] in replayed:
+                    abandon_unchanged_correction(key)
             return receipt(True, already_saved=True, accepted_pairs=[], rejected_rows=[])
         if start != saved:
             return receipt(False, error='start_row_mismatch')
@@ -885,6 +903,7 @@ class TableRowAccumulator:
                 previous = deepcopy(self.item_rows.get(key)) if correcting else None
                 if key in self.item_rows and (not correcting or row_digest == self.item_digests[key]):
                     if row_digest == self.item_digests[key]:
+                        abandon_unchanged_correction(key)
                         already.append(dict(object_id=key[0],check_id=key[1]))
                         continue
                     # Never replace first content. Conflict makes the saved decision unresolved.

@@ -187,14 +187,66 @@ class CompletionTests(unittest.TestCase):
             self.assertEqual(c['label'], '已完成，需人工 1 项')
             self.assertFalse(c['pending'])
             self.assertTrue(c['stop_reasons'][0].endswith('（各项结论已全部提交）'))
-        # Non-budget stops, unfinished ledgers and records keep meaning "not finished".
-        self.assertEqual(derive(table(['no_concern'], 'tool_call_repeated'))['state'], 'incomplete')
+        # Other stops, unfinished ledgers and records keep meaning "not finished".
+        self.assertEqual(derive(table(['no_concern'], 'unknown_protective_stop'))['state'], 'incomplete')
         r = table(['no_concern', 'not_checked'], 'cumulative_input_cap')
         r['completion']['status'] = 'not_completed'
         self.assertEqual(derive(r)['state'], 'incomplete')
         r = check_report(['no_concern'])
         r['completion'].update(status='complete', stop_reason='cumulative_input_cap')
         self.assertEqual(derive(r)['state'], 'incomplete')
+
+    def test_repeat_stop_uses_actual_table_ledger_in_saved_and_batch_views(self):
+        from tests.unit.test_table_check_items import TableItems
+        from app.services.runtime_limit_visibility import build_visibility
+        trace = dict(agent_trace=dict(steps=[
+            dict(tool='tool_call_repeat_stop', disposition='submit_only_finalize'),
+            dict(tool='tool_loop_finalize', reason='tool_call_repeated')]))
+        for full in (True, False):
+            with self.subTest(full=full):
+                f = TableItems(); f.setUp()
+                rows = [f.row(), f.row('c1', basis=[])]
+                if full:
+                    rows.append(f.row('c2'))
+                receipt = f.append(rows)
+                self.assertEqual(receipt['remaining_pairs'], 0 if full else 1)
+                report = f.finish('tool_call_repeated')['output_object']
+                before = deepcopy(report)
+                # Evidence resolution stays partial even with all pairs saved.
+                self.assertEqual(report['completion']['status'], 'partial')
+                expected = 'complete' if full else 'incomplete'
+                completions = [derive(report, status='success', trace=trace),
+                    for_saved_run(dict(status='success', output_object=report, trace=trace)),
+                    build_visibility(report=report, status='success', trace=trace)['result_completion']]
+                projected = table_projection(dict(status='success', items=[dict(status='success',
+                    result=dict(check_items_report=report), child_run=dict(trace=trace))]))
+                completions.append(projected['items'][0]['result_completion'])
+                for completion in completions:
+                    self.assertEqual(completion['state'], expected)
+                    self.assertEqual(completion['manual_count'], 1)
+                    self.assertEqual(completion['checked'], 2 if full else 1)
+                    self.assertEqual(completion['coverage_known'], True)
+                    self.assertFalse(completion['can_claim_clear'])
+                    if full:
+                        self.assertEqual(completion['label'], '已完成，需人工 1 项')
+                        self.assertEqual(completion['pending'], [])
+                self.assertEqual(report, before)
+
+    def test_full_table_repeat_stop_never_overrides_other_incomplete_evidence(self):
+        report = check_report(['manual_required', 'no_concern'])
+        report['table_ref'] = dict(sheet='合成表', row_indices=[2])
+        report['completion'].update(status='partial', stop_reason='tool_call_repeated')
+        variants = []
+        missing = deepcopy(report); missing['items'][0]['origin'] = 'host_missing'; variants.append(missing)
+        duplicate = deepcopy(report); duplicate['items'][1] = deepcopy(duplicate['items'][0]); variants.append(duplicate)
+        unknown = deepcopy(report); unknown['completion']['expected_pairs'] = 3; variants.append(unknown)
+        unchecked = deepcopy(report); unchecked['items'][1]['completion_state'] = 'not_checked'; variants.append(unchecked)
+        record = deepcopy(report); record.pop('table_ref'); variants.append(record)
+        for value in variants:
+            with self.subTest(value=value):
+                self.assertEqual(derive(value, status='success')['state'], 'incomplete')
+        self.assertEqual(derive(report, status='failed')['state'], 'incomplete')
+        self.assertEqual(derive(report, status='success', trace=dict(stop_reason='unknown_protective_stop'))['state'], 'incomplete')
 
     def test_citation_downgrade_is_manual_not_unchecked_but_unnamed_history_stays_unfinished(self):
         removed = dict(code='coverage_incomplete', fact_ids=[], removed_issue=dict(problem='合成问题'),

@@ -74,9 +74,6 @@ class ReferenceToolTableCorrection(unittest.TestCase):
         self.observe()
         first = self.f.row()
         self.f.append([first])
-        replay = self.f.append([first])
-        self.assertEqual(replay['correction_counts']['reference_tool_basis_missing'],
-            dict(offered=1, attempts=0, successes=0))
         receipt = self.f.append([self.cited_row()])
         self.assertEqual(receipt['correction_rows'], [])
         self.assertEqual(receipt['correction_counts']['reference_tool_basis_missing'],
@@ -86,6 +83,24 @@ class ReferenceToolTableCorrection(unittest.TestCase):
         self.assertEqual(report['items'][0]['conclusion_code'], 'no_concern')
         self.assertEqual(report['items'][0]['gap_reasons'], [])
         self.assertEqual(report['completion']['correction_counts'], receipt['correction_counts'])
+
+    def test_unchanged_reference_correction_is_abandoned_and_counts_once(self):
+        self.observe()
+        first = self.f.row()
+        self.f.append([first])
+        receipt = self.f.append([first])
+        self.assertEqual(receipt['correction_rows'], [])
+        counts = dict(offered=1, attempts=1, successes=0)
+        self.assertEqual(receipt['correction_counts']['reference_tool_basis_missing'], counts)
+        self.assertTrue(self.f.acc.can_finish_items())
+        replay = self.f.append([first])
+        self.assertEqual(replay['correction_counts']['reference_tool_basis_missing'], counts)
+        item = self.report()['items'][0]
+        self.assertEqual(item['conclusion_code'], 'manual_required')
+        self.assertEqual(item['gap_reasons'], ['reference_tool_basis_missing'])
+        later = self.f.append([self.cited_row()])
+        self.assertEqual(later['rejected_rows'][0]['code'], 'duplicate_pair')
+        self.assertEqual(later['correction_counts']['reference_tool_basis_missing'], counts)
 
     def test_failed_correction_stays_manual_without_second_chance(self):
         self.observe()
