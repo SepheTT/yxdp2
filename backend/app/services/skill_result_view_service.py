@@ -92,6 +92,9 @@ def attention_messages(view):
         scope = None
     if scope or c.get('state') not in ('complete', 'processing'):
         add(scope or label, 'coverage', 'coverage', [v for v in (label, scope) if v])
+    limits = c.get('runtime_limits') or {}
+    if limits.get('message') and any(hit.get('effect') not in ('continued', 'complete_before_stop') for hit in limits.get('hits') or []):
+        add(limits['message'], 'runtime_limits', 'coverage')
     for reason in c.get('stop_reasons') or []:
         add('停止原因：' + reason, 'coverage', 'coverage')
     for category in ('pending', 'manual'):
@@ -631,8 +634,9 @@ def _source_text(view, sources) -> str:
 def attention_explanation(view):
     titles = {'coverage': '没查全的地方（需要人工核对）', 'manual': '需要人工核对的问题'}
     messages = attention_messages(view)
-    return '\n'.join(titles[group] + '：' + '；'.join(m['text'] for m in messages if m['group'] == group)
-                     for group in titles if any(m['group'] == group for m in messages))
+    parts = [titles[group] + '：' + '；'.join(m['text'] for m in messages if m['group'] == group)
+             for group in titles if any(m['group'] == group for m in messages)]
+    return '\n'.join(parts)
 
 
 def author_rows_xlsx(shape: dict, rows: list[dict]) -> bytes:

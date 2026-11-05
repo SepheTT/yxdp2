@@ -9,6 +9,36 @@ from app.services import skill_result_view_service as views
 
 
 class BatchReportOwnershipTests(unittest.TestCase):
+    def test_downloads_retain_partial_reference_review_even_when_checks_completed(self):
+        from docx import Document
+        from openpyxl import load_workbook
+        message = '一致性复核只查看了部分引用，尚未核对完整依据；请人工核对完整原文。'
+        shape = dict(version=1,kind='row',conclusion=dict(label='结论',options=['通过']),fields=[],sections=[])
+        completion = dict(state='complete',label='已完成',coverage_known=True,expected=1,checked=1,
+            manual_count=0,issue_count=0,pending=[],manual=[],stop_reasons=[],can_claim_clear=True,
+            runtime_limits=dict(message=message,hits=[{'code':'result_projection_cap','effect':'unknown'}]))
+        view = dict(state='done',kind='row',fields=[],sections=[],conclusion=dict(value='通过',display='通过'),
+                    result_completion=completion)
+        rows = [dict(label='第一份',state='done',display='通过',view=view,result_completion=completion)]
+        sheet = load_workbook(BytesIO(views.author_rows_xlsx(shape,rows))).active
+        self.assertIn(message, ' '.join(str(c) for r in sheet.values for c in r))
+        raw=BytesIO(); Document().save(raw)
+        doc=Document(BytesIO(reports.append_host_accounting(raw.getvalue(),rows)))
+        self.assertIn(message, '\n'.join(p.text for p in doc.paragraphs))
+        self.assertEqual(views.row_bucket(rows[0]),'manual','unverified coverage must not count as clear')
+        completion['runtime_limits'] = dict(message='曾省略的内容已在本次运行内补齐。',hits=[{'effect':'continued'}])
+        self.assertEqual(views.row_bucket(rows[0]),'clear','recovered delivery does not leave a coverage gap')
+
+    def test_word_retains_the_report_generators_own_unfinished_reading(self):
+        from docx import Document
+        raw=BytesIO(); Document().save(raw)
+        hits=[]
+        reports._report_hit(hits,'r','time_cap','seconds',900,'seconds')
+        doc=Document(BytesIO(reports.append_host_accounting(raw.getvalue(),[],report_limit_hits=hits)))
+        text='\n'.join(p.text for p in doc.paragraphs)
+        self.assertIn('汇总整理限制',text)
+        self.assertIn('未完成',text)
+
     def test_frozen_row_grouping_is_checked_before_material_or_model_access(self):
         from app.services import user_table_review as table
         from app.services.general_workflow_v2_executors import NodeFailure

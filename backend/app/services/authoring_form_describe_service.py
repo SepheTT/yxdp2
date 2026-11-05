@@ -185,17 +185,28 @@ def place_sections(raw: str, quoted: dict) -> tuple[dict, list]:
     return {key: '\n'.join(parts[key]) for key in SECTION_KEYS}, errors
 
 
-def _result(output: dict | None, sections: dict, *, fallback_reason: str | None = None) -> dict:
+def _result(output: dict | None, sections: dict, *, fallback_reason: str | None = None, original_text: str = '') -> dict:
     output = output or dict(processing='material')
     name = ' '.join((output.get('name') or '').split())[:NAME_MAX_CHARS]
+    plan = deepcopy(output.get('batch_plan'))
+    if plan and not plan.get('unsupported_reason'):
+        # Preserving raw words in the form is insufficient: the fixed graph
+        # consumes only X and Y. Do not silently discard a further requested
+        # action after those exact source spans, even if the model calls it safe.
+        child = _occurrences(original_text, plan.get('child_query') or '') if plan.get('child_query') else []
+        summary = _occurrences(original_text, plan.get('summary_requirement') or '') if plan.get('summary_requirement') else []
+        if len(child) == len(summary) == 1:
+            tail = original_text[max(child[0][1], summary[0][1]):].strip(' \t\r\n，,。.;；！!？?')
+            if tail:
+                plan['unsupported_reason'] = f'还有要求未安排进这三步：“{tail}”。当前流程只能逐项检查再汇总，不能直接按这份需求生成'
     return dict(processing=output['processing'], multi_step=bool(output.get('multi_step')), name=name,
                 sections=sections, empty_sections=[k for k in SECTION_KEYS if not sections[k].strip()],
-                fallback=fallback_reason is not None, fallback_reason=fallback_reason, **({'batch_plan': output['batch_plan']} if output.get('batch_plan') else {}))
+                fallback=fallback_reason is not None, fallback_reason=fallback_reason, **({'batch_plan': plan} if plan else {}))
 
 
 def _fallback(text: str, output: dict | None, reason: str) -> dict:
     # Whole text in purpose: the author keeps every word and splits it by hand.
-    return _result(output, {key: text if key == 'purpose' else '' for key in SECTION_KEYS}, fallback_reason=reason)
+    return _result(output, {key: text if key == 'purpose' else '' for key in SECTION_KEYS}, fallback_reason=reason, original_text=text)
 
 
 def draft_form_from_text(conn, *, text: str, user_id: str, llm_client=None) -> dict:
@@ -230,7 +241,7 @@ def draft_form_from_text(conn, *, text: str, user_id: str, llm_client=None) -> d
             return _fallback(text, output, 'model_failed')
         sections, errors = place_sections(text, output['sections'])
         if not errors:
-            return _result(output, sections)
+            return _result(output, sections, original_text=text)
         if attempt == 0:
             context.update(quote_errors=errors, previous_sections=output['sections'], instruction=_INSTRUCTION +
                 '上次结果中 quote_errors 所列片段未通过定位（找不到、多处匹配或与其他片段重叠）。'
@@ -239,5 +250,5 @@ def draft_form_from_text(conn, *, text: str, user_id: str, llm_client=None) -> d
     # Quotes that still cannot be placed leave their text in notes; the placed ones stand.
     # Only when nothing at all was placed does the whole text go back to purpose.
     if any(sections[key].strip() for key in SECTION_KEYS if key != 'notes'):
-        return _result(output, sections)
+        return _result(output, sections, original_text=text)
     return _fallback(text, output, 'quote_unlocated')

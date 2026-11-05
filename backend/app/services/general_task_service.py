@@ -2050,6 +2050,13 @@ def run_skill_sync(
             (existing or {}).get('inputs_json'), {}) or {}).get('general_input')
         if structured_inputs is not None:
             inputs_snapshot['general_input'] = structured_inputs
+        if runtime_mode == 'workflow' and effective_run_purpose == 'studio_eval' and existing:
+            # The streaming launcher has already frozen this batch and its
+            # children. Keep only the host's persisted marker across this handoff;
+            # the runtime revalidates its input/version hashes before dispatch.
+            batch_marker = (loads_json(existing.get('inputs_json'), {}) or {}).get('_batch_check')
+            if batch_marker:
+                inputs_snapshot['_batch_check'] = batch_marker
         from app.services.content_deployment_service import capture_content_release_run_proof
         release_proof = capture_content_release_run_proof(conn, version, inputs_snapshot)
         if release_proof:

@@ -25,6 +25,20 @@ def reply(processing='material', multi_step=False, name='出院小结核对', **
 
 
 class DescribeTests(unittest.TestCase):
+    def test_batch_plan_cannot_silently_drop_a_trailing_requested_action(self):
+        raw = '这张表每行按已发布技能查一遍，最后按科室汇总，再给医生发消息'
+        output = dict(processing='table',multi_step=True,name='逐行检查',sections=dict(purpose=[raw]),
+            batch_plan=dict(object_kind='table',grouping='row',child_query='每行按已发布技能查一遍',
+                summary_requirement='最后按科室汇总',unsupported_reason=''))
+        result, calls = self.run_describe(raw,[output])
+        self.assertIn('再给医生发消息',result['batch_plan']['unsupported_reason'])
+        self.assertIn('未安排',result['batch_plan']['unsupported_reason'])
+        self.assertEqual(len(calls),1,'source coverage must not spend another model call')
+        supported = raw.removesuffix('，再给医生发消息')
+        output['sections']={'purpose':[supported]}
+        result,_=self.run_describe(supported,[output])
+        self.assertEqual(result['batch_plan']['unsupported_reason'],'')
+
     def run_describe(self, raw, replies):
         model = MagicMock()
         contexts = []

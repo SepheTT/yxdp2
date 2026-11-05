@@ -130,7 +130,12 @@ export function TableReviewPrepare({ skillId, versionId, canRun = true, toolInpu
     {preview ? <>
       {<p>审核对象 {preview.counts.objects} 个 · 数据 {preview.counts.rows} 行 · 空分组键 {preview.counts.missing_group_keys} 个</p>}
       {!preview.ready ? <p role="alert">{trial ? "请核对数据行和列对应后重新预览。" : `须为1至${BATCH_OBJECT_MAX}个审核对象且无结构阻断，请重新预览。`}</p> : null}
-      {preview.samples.map((p,n)=><details key={n} className="rounded-md border p-3"><summary>{n+1}. 分组 {p.fields["分组键"] || "逐行"} · 原行 {p.rows.join(",")}</summary><pre className="whitespace-pre-wrap">{JSON.stringify(p.object_rows,null,2)}</pre>{p.gaps.map((g,i)=><p key={i}>缺口：{g.reason}</p>)}</details>)}
+      {preview.samples.map((p,n)=><details key={n} className="rounded-md border p-3"><summary>{n+1}. 分组 {p.fields["分组键"] || "逐行"} · 原行 {p.rows.join(",")}</summary>
+        {(p.object_rows || []).map(row => <table key={row.row} aria-label={`原行 ${row.row}`} className="mt-3 w-full text-sm"><caption className="text-left">原行 {row.row}</caption><tbody>
+          {Object.entries(row.fields).map(([label, value]) => <tr key={label}><th scope="row" className="w-40 p-2 text-left font-medium">{label}</th><td className="whitespace-pre-wrap break-words p-2">{value || '未填写'}</td></tr>)}
+        </tbody></table>)}
+        {p.gaps.map((g,i)=><p key={i}>缺口：{/[\u3400-\u9fff]/.test(g.reason) ? g.reason : '部分信息缺失，请核对原表；无法判断的检查会保留为需人工。'}</p>)}
+      </details>)}
       <label className="flex gap-2"><input type="checkbox" checked={confirmed} disabled={busy || !canRun || !preview.ready || !toolInputsValid} onChange={(e) => {setConfirmed(e.target.checked); if(!e.target.checked) onPrepared?.(null); if (preparationOnly && e.target.checked && mapping) onPrepared?.({fileId, mapping, materialHash: preview.material_hash});}} />{"我已核对列对应、分组键和完整审核对象"}</label>
       {!preparationOnly && <Button disabled={busy || !preview.ready || !confirmed || !canRun || !toolInputsValid} onClick={() => void action(async () => {
         if (!mapping) return; if (onPrepared) { onPrepared({fileId,mapping,materialHash:preview.material_hash, ...(trial ? {mappingHash:(preview as CheckRunnerTrialPreview).mapping_hash, fileHash:(preview as CheckRunnerTrialPreview).file_hash} : {})}); return; } const result = await startTableReview({ ...identity, mapping, material_hash: preview.material_hash }); router.push(`/skill-runs/${result.run_id}`);

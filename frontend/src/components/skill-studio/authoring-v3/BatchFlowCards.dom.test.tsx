@@ -11,6 +11,8 @@ const apiId = require.resolve('@/lib/api');
 require.cache[apiId] = {id:apiId,filename:apiId,loaded:true,exports:{getBatchFlowOptions:async () => [
   {skill_id:'a',version_id:'v1',object_kind:'table',name:'已有检查',version_label:'第一版',description:'只查输入材料'},
   {skill_id:'b',version_id:'v2',object_kind:'table',name:'已有检查',version_label:'第二版',description:'另一套检查'},
+  {skill_id:'c',version_id:'v3',object_kind:'table',name:'正式检查',version_label:'authoring-revise',description:'已修订'},
+  {skill_id:'d',version_id:'v4',object_kind:'table',name:'导入检查',version_label:'package-20261024055225',description:'已导入'},
 ]}} as any;
 const errorsId = require.resolve('./use-authoring-form');
 require.cache[errorsId] = {id:errorsId,filename:errorsId,loaded:true,exports:{formError:()=>'读取失败'}} as any;
@@ -45,4 +47,11 @@ test('unsupported requests explain their scope and cannot be confirmed',async()=
   await screen.findByRole('option',{name:'已有检查 · 第二版'});
   assert.match(screen.getByRole('alert').textContent,/发给别人/);
   assert.equal(screen.getByRole('checkbox').disabled,true);
+});
+test('ordinary authors see readable version labels instead of internal release codes',async()=>{
+  render(<Harness/>);
+  await screen.findByRole('option',{name:'已有检查 · 第二版'});
+  assert.doesNotMatch(document.body.textContent || '',/authoring-revise|package-20261024055225/);
+  assert.ok(screen.getByRole('option',{name:'正式检查 · 修订版'}));
+  assert.ok(screen.getByRole('option',{name:'导入检查 · 导入版'}));
 });

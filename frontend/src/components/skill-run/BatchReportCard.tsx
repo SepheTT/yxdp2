@@ -11,20 +11,21 @@ export function BatchReportCard({ runId, runStatus, onDownloadDetails, onConfirm
   const [report, setReport] = useState<BatchReport | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const checking = runStatus === 'running' || runStatus === 'queued';
   const current = useRef(runId); current.current = runId;
   const refresh = useCallback(async () => {
     try {
       const next = await getBatchReport(runId);
       if (current.current === runId) { setReport(next); setError(''); }
-    } catch { if (current.current === runId) setError('读取汇总报告状态失败，请刷新结果重试。'); }
-  }, [runId]);
+    } catch (error) { if (current.current === runId) setError(checking && (error as {error_code?:string})?.error_code === 'batch_report_not_batch' ? '' : '读取汇总报告状态失败，请刷新结果重试。'); }
+  }, [runId, checking]);
   useEffect(() => { setReport(null); setError(''); setBusy(false); void refresh(); }, [refresh, runStatus]);
   const generating = report?.status === 'pending' || report?.status === 'running';
   useEffect(() => {
-    if (!generating && report?.status !== 'waiting') return;
+    if (!generating && report?.status !== 'waiting' && !(checking && !report)) return;
     const timer = window.setInterval(() => void refresh(), 5000);
     return () => window.clearInterval(timer);
-  }, [generating, report?.status, refresh]);
+  }, [generating, report?.status, checking, report, refresh]);
   async function generate() {
     if (busy || generating || !report?.can_generate) return;
     setBusy(true); setError('');
@@ -44,7 +45,7 @@ export function BatchReportCard({ runId, runStatus, onDownloadDetails, onConfirm
   return <section className="space-y-3 rounded-md border border-faint p-4" aria-label="汇总报告">
     <h3 className="font-semibold">汇总报告</h3>
     <RuntimeLimitNotice value={report?.runtime_limits} />
-    {!report && !error ? <p role="status">正在读取…</p> : null}
+    {!report && !error ? <p role="status">{checking ? '逐项检查进行中，结束后生成汇总报告。' : '正在读取…'}</p> : null}
     {generating ? <p role="status">生成中，完成后可下载。</p> : null}
     {report?.status === 'waiting' ? <p role="status">批量跑完后自动生成。</p> : null}
     {report?.status === 'done' ? <p role="status">已生成{report.row_count != null ? ` · ${report.row_count} 个对象` : ''}。人工修改结果后，请重新生成。</p> : null}

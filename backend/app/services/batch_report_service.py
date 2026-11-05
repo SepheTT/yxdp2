@@ -88,7 +88,7 @@ def confirm_report(conn, run_id, *, user_id, role):
     return get_report(conn, run_id, user_id=user_id, role=role)
 
 
-def append_host_accounting(document, rows):
+def append_host_accounting(document, rows, *, report_limit_hits=None):
     """Preserve counts and limitations even if the report model omits them."""
     from collections import Counter
     from io import BytesIO
@@ -104,6 +104,11 @@ def append_host_accounting(document, rows):
         reasons = '；'.join(row.get('reasons') or [])
         if explanation or reasons:
             doc.add_paragraph(f"{row['label']}：{explanation or reasons}")
+    if report_limit_hits:
+        from app.services.runtime_limit_visibility import safe_build_visibility
+        visibility = safe_build_visibility(trace=dict(limit_hits=report_limit_hits))
+        if visibility.get('message'):
+            doc.add_paragraph('汇总整理限制：' + visibility['message'])
     out = BytesIO(); doc.save(out)
     return out.getvalue()
 
@@ -392,7 +397,7 @@ def run_report(run_id):
                 time.sleep(5)
         document, model_name = (generate_decision_document(run_id, projection, report_requirement(schema), limit_hits=limit_hits) if projection is not None
             else generate_document(run_id, data, report_requirement(schema), limit_hits=limit_hits))
-        document = append_host_accounting(document, rows)
+        document = append_host_accounting(document, rows, report_limit_hits=limit_hits)
         with get_conn() as conn:
             from app.services.batch_export_presentation import register_export
             from app.core.config import get_settings

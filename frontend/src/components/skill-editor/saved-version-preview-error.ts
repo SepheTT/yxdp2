@@ -8,6 +8,7 @@
  */
 
 const PREVIEW_ERROR_MESSAGES: Record<string, string> = {
+  workflow_encounter_batch_size_invalid: "请重新选择至少一份可运行的病历，再开始试跑。",
   authoring_result_contract_missing: "该版本声明了结果契约，但版本里没有保存契约定义，无法校验输出。",
   authoring_result_contract_invalid: "该版本的结果契约类型无效，请回到草稿修正输出约定。",
   authoring_result_text_empty: "运行结束但没有产生任何文本输出。",
@@ -56,7 +57,7 @@ export function savedVersionPreviewHttpErrorMessage(status: number, rawText: str
       return parsed.error.message;
     }
     if (typeof parsed.error === "string") return parsed.error;
-    if (typeof detail === "string") return detail;
+    if (typeof detail === "string") return PREVIEW_ERROR_MESSAGES[detail] || detail;
     if (detail && typeof detail === "object") {
       const item = detail as { error?: unknown; fields?: unknown };
       if (item.error === "missing_required_fields" && Array.isArray(item.fields)) {

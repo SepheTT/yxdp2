@@ -5,6 +5,9 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { getBatchFlowOptions, type BatchFlowOption, type BatchFlowPlan, type WorkflowAuthoringFormInput } from '@/lib/api';
 import { formError } from './use-authoring-form';
+import { versionLabelDisplay } from '@/lib/version-label';
+
+const readableVersion = (label: string) => /^package-\d+$/.test(label) ? '导入版' : versionLabelDisplay(label);
 
 export function BatchFlowCards({ form, disabled, onChange, onCreateSingle }: {
   form: WorkflowAuthoringFormInput; disabled: boolean;
@@ -33,8 +36,8 @@ export function BatchFlowCards({ form, disabled, onChange, onCreateSingle }: {
       <label className="block text-sm">每份使用哪个技能？<select aria-label="每份使用哪个技能" className="mt-2 block w-full rounded border p-2" disabled={disabled || !loaded} value={selected ? `${selected.skill_id}:${selected.version_id}` : ''} onChange={e => {
         const item = matches.find(o => `${o.skill_id}:${o.version_id}` === e.target.value);
         change({ child_skill_id: item?.skill_id || null, child_version_id: item?.version_id || null });
-      }}><option value="">{loaded ? '选择已发布的单份技能与版本' : '正在查找可用技能…'}</option>{matches.map(o => <option key={o.version_id} value={`${o.skill_id}:${o.version_id}`}>{o.name} · {o.version_label}</option>)}</select></label>
-      {selected && <div className="whitespace-pre-wrap rounded bg-secondary p-3 text-sm"><p>已选：{selected.name} · {selected.version_label}</p><p className="mt-1">{selected.description.slice(0, 1200)}</p><p className="mt-2 text-xs">版本编号：{selected.version_id}</p></div>}
+      }}><option value="">{loaded ? '选择已发布的单份技能与版本' : '正在查找可用技能…'}</option>{matches.map(o => <option key={o.version_id} value={`${o.skill_id}:${o.version_id}`}>{o.name} · {readableVersion(o.version_label)}</option>)}</select></label>
+      {selected && <div className="whitespace-pre-wrap rounded bg-secondary p-3 text-sm"><p>已选：{selected.name} · {readableVersion(selected.version_label)}</p><p className="mt-1">{selected.description.slice(0, 1200)}</p><details className="mt-2 text-xs"><summary>查看版本标识</summary><p>{selected.version_id}</p></details></div>}
       {loaded && !matches.length && <p>当前没有符合条件的已发布技能。先完成单份技能；病历技能还需管理员核对事实和出处。</p>}
       <Button variant="outline" disabled={disabled} onClick={onCreateSingle}>没有合适的，先创建单份技能</Button>
     </section>

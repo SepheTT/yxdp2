@@ -88,6 +88,7 @@ test("prefixed and unknown codes stay informative", () => {
 });
 
 test("FastAPI object details are converted to render-safe text", () => {
+  assert.equal(savedVersionPreviewHttpErrorMessage(422, JSON.stringify({detail:'workflow_encounter_batch_size_invalid'})), '请重新选择至少一份可运行的病历，再开始试跑。');
   assert.equal(
     savedVersionPreviewHttpErrorMessage(
       422,

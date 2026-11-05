@@ -4,12 +4,13 @@ import { Button } from '@/components/ui/button';
 import TestRunner from '@/components/skill-editor/TestRunner';
 import { TableReviewPrepare } from '@/components/skill-run/TableReviewPrepare';
 import { RecordPicker, RecordSelectionSummary, type SelectedRecord } from '@/components/skill-run/RecordPicker';
+import type { EncounterInput } from '@/components/skill-run/EncounterSelector';
 import { BatchReportCard } from '@/components/skill-run/BatchReportCard';
 import { BATCH_OBJECT_MAX, getSavedVersionPreview, getWorkflowV2Draft, getWorkflowV2PublishReadiness, listWorkflowV2TestRuns, publishSkillVersion, type BatchFlowPlan, type SavedVersionPreviewDetail } from '@/lib/api';
 import { formError } from './use-authoring-form';
 
 export function BatchFlowTrialPanel({ skillId, versionId, plan }: { skillId: string; versionId: string; plan: BatchFlowPlan }) {
-  const [inputs, setInputs] = useState<Record<string, string>>({});
+  const [inputs, setInputs] = useState<Record<string, string | EncounterInput[]>>({});
   const [table, setTable] = useState<{ fileId: string; materialHash: string } | null>(null);
   const [records, setRecords] = useState<SelectedRecord[]>([]);
   const [picker, setPicker] = useState(false);
@@ -47,8 +48,8 @@ export function BatchFlowTrialPanel({ skillId, versionId, plan }: { skillId: str
     {published ? <><p role="status">这个流程版本已发布。</p><Button asChild><a href={`/skills/${encodeURIComponent(skillId)}/run?version_id=${encodeURIComponent(versionId)}`}>正式运行：重新选择表格或病历</a></Button></> : <>
       {plan.object_kind === 'table' ? <><p className="text-sm">本流程确认的对象口径：{plan.grouping === 'row' ? '每行一份' : '同一编号的多行合成一份'}，请在表格预览中核对。</p><TableReviewPrepare requiredGrouping={plan.grouping === 'unspecified' ? undefined : plan.grouping} skillId={skillId} versionId={versionId} preparationOnly canRun={!running} onPrepared={value => { setTable(value); setInputs(value ? { file: value.fileId, mapping: JSON.stringify(value.mapping) } : {}); }} /></>
       : <><RecordSelectionSummary records={records} onEdit={() => setPicker(true)} onClear={() => { setRecords([]); setInputs({}); }} /><Button variant="outline" disabled={running} onClick={() => setPicker(true)}>选择试跑病历</Button>
-        <RecordPicker open={picker} onOpenChange={setPicker} skillId={plan.child_skill_id!} value={records} max={BATCH_OBJECT_MAX} onConfirm={values => { setRecords(values); setInputs({ encounters: JSON.stringify(values.map(r => ({ encounter_id: r.encounter_id, version_id: r.version_id }))), focus: '' }); setPicker(false); }} /></>}
-      <Button disabled={!canStart || running || busy} onClick={() => { setDetail(null); setExecuting(true); setReady(false); setToken(v => v + 1); }}>{running ? '正在逐项检查…' : '开始整批试跑'}</Button>
+        <RecordPicker open={picker} onOpenChange={setPicker} skillId={plan.child_skill_id!} value={records} max={BATCH_OBJECT_MAX} onConfirm={values => { setRecords(values); setInputs({ encounters: values.map(r => ({ encounter_id: r.encounter_id, version_id: r.version_id })), focus: '' }); setPicker(false); }} /></>}
+      <Button disabled={!canStart || running || busy} onClick={() => { setError(''); setDetail(null); setExecuting(true); setReady(false); setToken(v => v + 1); }}>{running ? '正在逐项检查…' : '开始整批试跑'}</Button>
       <TestRunner key={`${skillId}:${versionId}`} promptTemplate="" inputs={inputs} inputFiles={table ? [table.fileId] : []} modelConfig={{model:'',temperature:0,max_tokens:512}} skillId={skillId} skillVersionId={versionId} runtimeMode="workflow" runtimeOptions={{ workflow_v2_test_scope: 'full_workflow', ...(table ? {table_material_hash:table.materialHash} : {}) }} autoRunToken={token} hideControls savedVersionPreview onSavedVersionRunChange={state => { setExecuting(state.running); if (state.detail) setDetail(state.detail); if (state.error) setError(state.error); if (!state.running) void refresh(); }} />
       {detail?.run_id && <><p className="text-sm">逐项检查：{running ? '进行中' : detail.status === 'success' ? '已结束，请核对结果与检查限制' : '有未完成对象，请查看明细'}</p><a className="text-sm underline" target="_blank" href={`/skill-runs/${encodeURIComponent(detail.run_id)}`}>查看每份结果和原文出处</a><BatchReportCard runId={detail.run_id} runStatus={detail.status} onConfirmed={() => void refresh()} /></>}
       <p className="text-sm">发布前需要当前版本整批试跑完成、汇总生成成功，并由你核对明细和汇总。</p>
