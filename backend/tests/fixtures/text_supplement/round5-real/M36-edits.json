@@ -1,0 +1,648 @@
+{
+  "operations": [
+    {
+      "anchor": {
+        "anchor_hash": "sha256:baf55ba56d2fef4bff14816f0308865ef973188f41a396957589533689b1d17f",
+        "anchor_unit_id": "dblock_cebe1a6564e334f482e9d5f7",
+        "context_hash": "sha256:83381b5f8e61209f8896695e634df8ed51728112073b40e407a5f47ddf18043e",
+        "next_unit_hash": null,
+        "next_unit_id": null,
+        "offset": 185,
+        "prev_unit_hash": null,
+        "prev_unit_id": null,
+        "relation": "inside",
+        "sequence": 0
+      },
+      "base": {
+        "base_document_ir_hash": "sha256:11606b0ff0a2c910911623b7b3dd7eb0b68ad517000648f8cdc4f1bb21b195be",
+        "base_parse_run_id": "prun_611d684b38d9ab0d2318a944b1cb46e9",
+        "base_projection_id": "drp_e5bbd8b5c960beeb103ce68c54e69abb",
+        "file_id": "88f3090a-3820-4566-b540-375bcc28ae1c",
+        "raw_artifact_hash": "sha256:59f60c7f2155f03a8b054dcf950cea492a7f1dfd6944097913d74e2287b63517",
+        "source_file_sha256": "660c1c930bedca48418768510beedce71168ee812f4be0a8cb4223299a07cd10"
+      },
+      "bbox_space": "page_image_normalized_1000/v1",
+      "comparison_regions": [
+        {
+          "bbox": [
+            455.72,
+            452.47,
+            489.95,
+            580.17
+          ],
+          "range_index": null
+        }
+      ],
+      "confirmation_receipt": {
+        "base": {
+          "base_document_ir_hash": "sha256:11606b0ff0a2c910911623b7b3dd7eb0b68ad517000648f8cdc4f1bb21b195be",
+          "base_parse_run_id": "prun_611d684b38d9ab0d2318a944b1cb46e9",
+          "base_projection_id": "drp_e5bbd8b5c960beeb103ce68c54e69abb",
+          "file_id": "88f3090a-3820-4566-b540-375bcc28ae1c",
+          "raw_artifact_hash": "sha256:59f60c7f2155f03a8b054dcf950cea492a7f1dfd6944097913d74e2287b63517",
+          "source_file_sha256": "660c1c930bedca48418768510beedce71168ee812f4be0a8cb4223299a07cd10"
+        },
+        "bbox_space": "page_image_normalized_1000/v1",
+        "comparison_regions": [
+          {
+            "bbox": [
+              455.72,
+              452.47,
+              489.95,
+              580.17
+            ],
+            "range_index": null
+          }
+        ],
+        "confirmed_at": "2026-11-04T18:22:00.739651+00:00",
+        "confirmed_by": {
+          "display_name": "系统管理员",
+          "role": "admin",
+          "user_id": "admin",
+          "username": "admin"
+        },
+        "confirmer_type": "human",
+        "decision": "confirm",
+        "draft_id": "tsd_a5404609c2dc47aaa243f05941dab9e2",
+        "page_image_sha256": "e3691db4df3e4ddd67c6e86e4e1ca30c49230e9aa89332b0a5aff19c18c3683a",
+        "page_no": 5,
+        "payload_hash": "sha256:7b1b86cdf9e10978acf94cf500f731067a70785dca28a4c4ca61dba6dcda5af4",
+        "receipt_hash": "sha256:5a32987c15bee15fc8bd68611aab876bb3de059d639891bc84fa3c3d0534966f",
+        "render_id": "tsimg_ebb97ee57a43c40bbe1298fe20fb1559dfb4eb39aa4813085139dc3de8c90cbb",
+        "render_spec": {
+          "alpha": false,
+          "page_rect": [
+            0.0,
+            0.0,
+            842.0,
+            595.0
+          ],
+          "pdf_rotation": 0,
+          "renderer": "pymupdf/1.27.2.2",
+          "scale": 2,
+          "unrotated_page_size": [
+            842.0,
+            595.0
+          ]
+        },
+        "revision": 1,
+        "schema_version": "text-supplement-confirmation/v1"
+      },
+      "draft_id": "tsd_a5404609c2dc47aaa243f05941dab9e2",
+      "draft_source_note": "",
+      "import_key": null,
+      "inverse": {
+        "after_blocks": [
+          {
+            "asset_hash": "",
+            "asset_ref": "",
+            "bbox": [
+              526.0,
+              452.0,
+              568.0,
+              897.0
+            ],
+            "bbox_space": "mineru_normalized_1000",
+            "block_hash": "sha256:9afd76f0e93a50115d384264436f49db6135e808c1b5135739fd87435d6b4c41",
+            "block_id": "dblock_cebe1a6564e334f482e9d5f7",
+            "block_kind": "text_segment",
+            "figure_kind": null,
+            "locator": "page:5;item:14;bbox:526.0,452.0,568.0,897.0",
+            "order_index": 500005,
+            "page_no": 5,
+            "page_order_index": 5,
+            "page_order_source": "pdf_reading_regions/v6",
+            "region_ordinal": 0,
+            "role_hint": "body",
+            "source_block_id": "p5:mineru_p5_i15",
+            "source_boundary_reason": "",
+            "source_boundary_receipt": {
+              "bbox": [
+                526.0,
+                452.0,
+                568.0,
+                897.0
+              ],
+              "contract_version": "text-supplement-source/v1",
+              "page_no": 5,
+              "segments": [
+                {
+                  "origin": "original",
+                  "source_block": {
+                    "block_id": "dblock_cebe1a6564e334f482e9d5f7",
+                    "source_boundary_receipt": {
+                      "quality_issues": [
+                        "source_pdf_bbox_text_unavailable"
+                      ]
+                    },
+                    "source_boundary_status": "ocr_accepted",
+                    "text_hash": "sha256:89dd7234d89a99b8a98534a930b5d23a2b68a5956963313f00fa1d39ca494d89"
+                  },
+                  "source_start": 0,
+                  "text": "在小鼠2年致癌性试验中，恩格列净在1000\\mathrm{mg / kg}日剂量下（按暴露量计算，雌性和雌性小鼠分别相当于临床最大给药剂量25\\mathrm{mg}的62倍和45倍），雌性小鼠肿瘤发生率未见增加，但雌性小鼠可见肾小管股瘤和癌。肾肿瘤的发生可能与雌性小鼠存在特殊代谢途径有关。在小鼠2年致癌性试验中，因剂量发生在200元/日剂量下（按暴露量计算，雌性和雌性"
+                }
+              ],
+              "source_file_sha256": "660c1c930bedca48418768510beedce71168ee812f4be0a8cb4223299a07cd10",
+              "text_hash": "sha256:c7a8c8b21c39b61ed7aff6e50df4c12b12b710d12ecd89f1065d6a9aadcb7d28"
+            },
+            "source_boundary_status": "confirmed_text",
+            "source_fragment_coverage_status": "complete",
+            "source_fragment_index": 1,
+            "source_heading_label": null,
+            "source_heading_label_kind": null,
+            "source_item_id": "p5:mineru_p5_i15",
+            "source_ref": {
+              "source_type": "confirmed_document_text"
+            },
+            "text": "在小鼠2年致癌性试验中，恩格列净在1000\\mathrm{mg / kg}日剂量下（按暴露量计算，雌性和雌性小鼠分别相当于临床最大给药剂量25\\mathrm{mg}的62倍和45倍），雌性小鼠肿瘤发生率未见增加，但雌性小鼠可见肾小管股瘤和癌。肾肿瘤的发生可能与雌性小鼠存在特殊代谢途径有关。在小鼠2年致癌性试验中，因剂量发生在200元/日剂量下（按暴露量计算，雌性和雌性",
+            "text_hash": "sha256:c7a8c8b21c39b61ed7aff6e50df4c12b12b710d12ecd89f1065d6a9aadcb7d28",
+            "text_supplement_segments": [
+              {
+                "origin": "original",
+                "source_block": {
+                  "asset_hash": "",
+                  "asset_ref": "",
+                  "bbox": [
+                    526.0,
+                    452.0,
+                    568.0,
+                    897.0
+                  ],
+                  "bbox_space": "mineru_normalized_1000",
+                  "block_hash": "sha256:0f500210a29e95c8e0d5456a199c30f185c7561768015267fcd7f3967602b916",
+                  "block_id": "dblock_cebe1a6564e334f482e9d5f7",
+                  "block_kind": "text_segment",
+                  "figure_kind": null,
+                  "locator": "page:5;item:14;bbox:526.0,452.0,568.0,897.0",
+                  "order_index": 200,
+                  "page_no": 5,
+                  "page_order_index": 6,
+                  "page_order_source": "pdf_reading_regions/v6",
+                  "region_ordinal": 0,
+                  "role_hint": "body",
+                  "source_block_id": "p5:mineru_p5_i15",
+                  "source_boundary_reason": "mineru_source_bound",
+                  "source_boundary_receipt": {
+                    "bbox": [
+                      526.0,
+                      452.0,
+                      568.0,
+                      897.0
+                    ],
+                    "bbox_space": "mineru_normalized_1000",
+                    "contract_version": "mineru_source_bound/v1",
+                    "page_no": 5,
+                    "parser_text_hash": "sha256:89dd7234d89a99b8a98534a930b5d23a2b68a5956963313f00fa1d39ca494d89",
+                    "quality_issues": [
+                      "source_pdf_bbox_text_unavailable"
+                    ],
+                    "reason": "mineru_source_bound",
+                    "source_file_sha256": "660c1c930bedca48418768510beedce71168ee812f4be0a8cb4223299a07cd10",
+                    "source_fragment_coverage_status": "complete",
+                    "source_item_id": "p5:mineru_p5_i15",
+                    "source_page_count": 5,
+                    "status": "ocr_accepted",
+                    "verifier_engine": null
+                  },
+                  "source_boundary_status": "ocr_accepted",
+                  "source_fragment_coverage_status": "complete",
+                  "source_fragment_index": 1,
+                  "source_heading_label": null,
+                  "source_heading_label_kind": null,
+                  "source_item_id": "p5:mineru_p5_i15",
+                  "source_ref": {
+                    "bbox": [
+                      526.0,
+                      452.0,
+                      568.0,
+                      897.0
+                    ],
+                    "bbox_space": "mineru_normalized_1000",
+                    "fragment_count": 1,
+                    "fragment_index": 1,
+                    "native_word_span": null,
+                    "page_no": 5,
+                    "source_boundary_receipt": {
+                      "bbox": [
+                        526.0,
+                        452.0,
+                        568.0,
+                        897.0
+                      ],
+                      "bbox_space": "mineru_normalized_1000",
+                      "contract_version": "mineru_source_bound/v1",
+                      "page_no": 5,
+                      "parser_text_hash": "sha256:89dd7234d89a99b8a98534a930b5d23a2b68a5956963313f00fa1d39ca494d89",
+                      "quality_issues": [
+                        "source_pdf_bbox_text_unavailable"
+                      ],
+                      "reason": "mineru_source_bound",
+                      "source_file_sha256": "660c1c930bedca48418768510beedce71168ee812f4be0a8cb4223299a07cd10",
+                      "source_fragment_coverage_status": "complete",
+                      "source_item_id": "p5:mineru_p5_i15",
+                      "source_page_count": 5,
+                      "status": "ocr_accepted",
+                      "verifier_engine": null
+                    },
+                    "source_fragment_coverage_status": "complete",
+                    "source_item_bbox": [
+                      526.0,
+                      452.0,
+                      568.0,
+                      897.0
+                    ],
+                    "source_item_id": "p5:mineru_p5_i15",
+                    "source_item_page_no": 5,
+                    "source_type": "mineru_document_block"
+                  },
+                  "text": "在小鼠2年致癌性试验中，恩格列净在1000\\mathrm{mg / kg}日剂量下（按暴露量计算，雌性和雌性小鼠分别相当于临床最大给药剂量25\\mathrm{mg}的62倍和45倍），雌性小鼠肿瘤发生率未见增加，但雌性小鼠可见肾小管股瘤和癌。肾肿瘤的发生可能与雌性小鼠存在特殊代谢途径有关。在小鼠2年致癌性试验中，因剂量发生在200元/日剂量下（按暴露量计算，雌性和雌性(1) 10mg:铝塑包装, 10片/板 ×1 板/盒; 10片/板 ×3 板/盒。\n(2) 25mg:铝塑包装, 10片/板 ×1 板/盒; 14片/板 ×1 板/盒。\n【有效期】",
+                  "text_hash": "sha256:89dd7234d89a99b8a98534a930b5d23a2b68a5956963313f00fa1d39ca494d89",
+                  "unit_kind": "block"
+                },
+                "source_start": 0,
+                "text": "在小鼠2年致癌性试验中，恩格列净在1000\\mathrm{mg / kg}日剂量下（按暴露量计算，雌性和雌性小鼠分别相当于临床最大给药剂量25\\mathrm{mg}的62倍和45倍），雌性小鼠肿瘤发生率未见增加，但雌性小鼠可见肾小管股瘤和癌。肾肿瘤的发生可能与雌性小鼠存在特殊代谢途径有关。在小鼠2年致癌性试验中，因剂量发生在200元/日剂量下（按暴露量计算，雌性和雌性"
+              }
+            ],
+            "unit_kind": "block"
+          },
+          {
+            "asset_hash": "",
+            "asset_ref": "",
+            "bbox": [
+              526.0,
+              452.0,
+              568.0,
+              897.0
+            ],
+            "bbox_space": "mineru_normalized_1000",
+            "block_hash": "sha256:2838a879476ee102ff006d766a6ddef5e6419d7bd08a92fbcaccecd907926270",
+            "block_id": "dblock_b00912483a30c09a1d1b6776",
+            "block_kind": "paragraph",
+            "figure_kind": null,
+            "locator": "page:5;item:14;bbox:526.0,452.0,568.0,897.0",
+            "order_index": 500006,
+            "page_no": 5,
+            "page_order_index": 6,
+            "page_order_source": "pdf_reading_regions/v6",
+            "region_ordinal": 0,
+            "role_hint": "body",
+            "source_block_id": "p5:mineru_p5_i15",
+            "source_boundary_reason": "",
+            "source_boundary_receipt": {
+              "bbox": [
+                526.0,
+                452.0,
+                568.0,
+                897.0
+              ],
+              "contract_version": "text-supplement-source/v1",
+              "page_no": 5,
+              "segments": [
+                {
+                  "origin": "confirmed_text",
+                  "receipt_hash": "sha256:5a32987c15bee15fc8bd68611aab876bb3de059d639891bc84fa3c3d0534966f",
+                  "repair_ref": "sha256:18b5dd8a4b78ff94a3db7afc2fdbc119eb7f1196dceed6eb3692c9c620333f08",
+                  "text": "【贮藏】密闭保存。【包装】"
+                }
+              ],
+              "source_file_sha256": "660c1c930bedca48418768510beedce71168ee812f4be0a8cb4223299a07cd10",
+              "text_hash": "sha256:251a53d909ae7777ef21ae12f23c5d2e28c5c4d9463379031d98278bb640f6cb"
+            },
+            "source_boundary_status": "confirmed_text",
+            "source_fragment_coverage_status": "complete",
+            "source_fragment_index": 1,
+            "source_heading_label": null,
+            "source_heading_label_kind": null,
+            "source_item_id": "p5:mineru_p5_i15",
+            "source_ref": {
+              "source_type": "confirmed_document_text"
+            },
+            "text": "【贮藏】密闭保存。【包装】",
+            "text_hash": "sha256:251a53d909ae7777ef21ae12f23c5d2e28c5c4d9463379031d98278bb640f6cb",
+            "text_supplement_created_by_operation": "tsd_a5404609c2dc47aaa243f05941dab9e2:1",
+            "text_supplement_segments": [
+              {
+                "operation_id": "tsd_a5404609c2dc47aaa243f05941dab9e2:1",
+                "origin": "confirmed_text",
+                "receipt_hash": "sha256:5a32987c15bee15fc8bd68611aab876bb3de059d639891bc84fa3c3d0534966f",
+                "text": "【贮藏】密闭保存。【包装】"
+              }
+            ],
+            "unit_kind": "block"
+          },
+          {
+            "asset_hash": "",
+            "asset_ref": "",
+            "bbox": [
+              526.0,
+              452.0,
+              568.0,
+              897.0
+            ],
+            "bbox_space": "mineru_normalized_1000",
+            "block_hash": "sha256:d772acca03676a074670b5d7ade1f75987a8d9d9b1bed2579b62155d05d6e431",
+            "block_id": "dblock_db0e74383851f8f30ef87151",
+            "block_kind": "paragraph",
+            "figure_kind": null,
+            "locator": "page:5;item:14;bbox:526.0,452.0,568.0,897.0",
+            "order_index": 500007,
+            "page_no": 5,
+            "page_order_index": 7,
+            "page_order_source": "pdf_reading_regions/v6",
+            "region_ordinal": 0,
+            "role_hint": "body",
+            "source_block_id": "p5:mineru_p5_i15",
+            "source_boundary_reason": "",
+            "source_boundary_receipt": {
+              "bbox": [
+                526.0,
+                452.0,
+                568.0,
+                897.0
+              ],
+              "contract_version": "text-supplement-source/v1",
+              "page_no": 5,
+              "segments": [
+                {
+                  "origin": "original",
+                  "source_block": {
+                    "block_id": "dblock_cebe1a6564e334f482e9d5f7",
+                    "source_boundary_receipt": {
+                      "quality_issues": [
+                        "source_pdf_bbox_text_unavailable"
+                      ]
+                    },
+                    "source_boundary_status": "ocr_accepted",
+                    "text_hash": "sha256:89dd7234d89a99b8a98534a930b5d23a2b68a5956963313f00fa1d39ca494d89"
+                  },
+                  "source_start": 185,
+                  "text": "(1) 10mg:铝塑包装, 10片/板 ×1 板/盒; 10片/板 ×3 板/盒。\n(2) 25mg:铝塑包装, 10片/板 ×1 板/盒; 14片/板 ×1 板/盒。\n【有效期】"
+                }
+              ],
+              "source_file_sha256": "660c1c930bedca48418768510beedce71168ee812f4be0a8cb4223299a07cd10",
+              "text_hash": "sha256:adea69bc343d54a6afede44a4aa830a48d6ddc99d7e15d87626e092c1419d552"
+            },
+            "source_boundary_status": "confirmed_text",
+            "source_fragment_coverage_status": "complete",
+            "source_fragment_index": 1,
+            "source_heading_label": null,
+            "source_heading_label_kind": null,
+            "source_item_id": "p5:mineru_p5_i15",
+            "source_ref": {
+              "source_type": "confirmed_document_text"
+            },
+            "text": "(1) 10mg:铝塑包装, 10片/板 ×1 板/盒; 10片/板 ×3 板/盒。\n(2) 25mg:铝塑包装, 10片/板 ×1 板/盒; 14片/板 ×1 板/盒。\n【有效期】",
+            "text_hash": "sha256:adea69bc343d54a6afede44a4aa830a48d6ddc99d7e15d87626e092c1419d552",
+            "text_supplement_created_by_operation": "tsd_a5404609c2dc47aaa243f05941dab9e2:1",
+            "text_supplement_segments": [
+              {
+                "origin": "original",
+                "source_block": {
+                  "asset_hash": "",
+                  "asset_ref": "",
+                  "bbox": [
+                    526.0,
+                    452.0,
+                    568.0,
+                    897.0
+                  ],
+                  "bbox_space": "mineru_normalized_1000",
+                  "block_hash": "sha256:0f500210a29e95c8e0d5456a199c30f185c7561768015267fcd7f3967602b916",
+                  "block_id": "dblock_cebe1a6564e334f482e9d5f7",
+                  "block_kind": "text_segment",
+                  "figure_kind": null,
+                  "locator": "page:5;item:14;bbox:526.0,452.0,568.0,897.0",
+                  "order_index": 200,
+                  "page_no": 5,
+                  "page_order_index": 6,
+                  "page_order_source": "pdf_reading_regions/v6",
+                  "region_ordinal": 0,
+                  "role_hint": "body",
+                  "source_block_id": "p5:mineru_p5_i15",
+                  "source_boundary_reason": "mineru_source_bound",
+                  "source_boundary_receipt": {
+                    "bbox": [
+                      526.0,
+                      452.0,
+                      568.0,
+                      897.0
+                    ],
+                    "bbox_space": "mineru_normalized_1000",
+                    "contract_version": "mineru_source_bound/v1",
+                    "page_no": 5,
+                    "parser_text_hash": "sha256:89dd7234d89a99b8a98534a930b5d23a2b68a5956963313f00fa1d39ca494d89",
+                    "quality_issues": [
+                      "source_pdf_bbox_text_unavailable"
+                    ],
+                    "reason": "mineru_source_bound",
+                    "source_file_sha256": "660c1c930bedca48418768510beedce71168ee812f4be0a8cb4223299a07cd10",
+                    "source_fragment_coverage_status": "complete",
+                    "source_item_id": "p5:mineru_p5_i15",
+                    "source_page_count": 5,
+                    "status": "ocr_accepted",
+                    "verifier_engine": null
+                  },
+                  "source_boundary_status": "ocr_accepted",
+                  "source_fragment_coverage_status": "complete",
+                  "source_fragment_index": 1,
+                  "source_heading_label": null,
+                  "source_heading_label_kind": null,
+                  "source_item_id": "p5:mineru_p5_i15",
+                  "source_ref": {
+                    "bbox": [
+                      526.0,
+                      452.0,
+                      568.0,
+                      897.0
+                    ],
+                    "bbox_space": "mineru_normalized_1000",
+                    "fragment_count": 1,
+                    "fragment_index": 1,
+                    "native_word_span": null,
+                    "page_no": 5,
+                    "source_boundary_receipt": {
+                      "bbox": [
+                        526.0,
+                        452.0,
+                        568.0,
+                        897.0
+                      ],
+                      "bbox_space": "mineru_normalized_1000",
+                      "contract_version": "mineru_source_bound/v1",
+                      "page_no": 5,
+                      "parser_text_hash": "sha256:89dd7234d89a99b8a98534a930b5d23a2b68a5956963313f00fa1d39ca494d89",
+                      "quality_issues": [
+                        "source_pdf_bbox_text_unavailable"
+                      ],
+                      "reason": "mineru_source_bound",
+                      "source_file_sha256": "660c1c930bedca48418768510beedce71168ee812f4be0a8cb4223299a07cd10",
+                      "source_fragment_coverage_status": "complete",
+                      "source_item_id": "p5:mineru_p5_i15",
+                      "source_page_count": 5,
+                      "status": "ocr_accepted",
+                      "verifier_engine": null
+                    },
+                    "source_fragment_coverage_status": "complete",
+                    "source_item_bbox": [
+                      526.0,
+                      452.0,
+                      568.0,
+                      897.0
+                    ],
+                    "source_item_id": "p5:mineru_p5_i15",
+                    "source_item_page_no": 5,
+                    "source_type": "mineru_document_block"
+                  },
+                  "text": "在小鼠2年致癌性试验中，恩格列净在1000\\mathrm{mg / kg}日剂量下（按暴露量计算，雌性和雌性小鼠分别相当于临床最大给药剂量25\\mathrm{mg}的62倍和45倍），雌性小鼠肿瘤发生率未见增加，但雌性小鼠可见肾小管股瘤和癌。肾肿瘤的发生可能与雌性小鼠存在特殊代谢途径有关。在小鼠2年致癌性试验中，因剂量发生在200元/日剂量下（按暴露量计算，雌性和雌性(1) 10mg:铝塑包装, 10片/板 ×1 板/盒; 10片/板 ×3 板/盒。\n(2) 25mg:铝塑包装, 10片/板 ×1 板/盒; 14片/板 ×1 板/盒。\n【有效期】",
+                  "text_hash": "sha256:89dd7234d89a99b8a98534a930b5d23a2b68a5956963313f00fa1d39ca494d89",
+                  "unit_kind": "block"
+                },
+                "source_start": 185,
+                "text": "(1) 10mg:铝塑包装, 10片/板 ×1 板/盒; 10片/板 ×3 板/盒。\n(2) 25mg:铝塑包装, 10片/板 ×1 板/盒; 14片/板 ×1 板/盒。\n【有效期】"
+              }
+            ],
+            "unit_kind": "block"
+          }
+        ],
+        "before_blocks": [
+          {
+            "asset_hash": "",
+            "asset_ref": "",
+            "bbox": [
+              526.0,
+              452.0,
+              568.0,
+              897.0
+            ],
+            "bbox_space": "mineru_normalized_1000",
+            "block_hash": "sha256:0f500210a29e95c8e0d5456a199c30f185c7561768015267fcd7f3967602b916",
+            "block_id": "dblock_cebe1a6564e334f482e9d5f7",
+            "block_kind": "text_segment",
+            "figure_kind": null,
+            "locator": "page:5;item:14;bbox:526.0,452.0,568.0,897.0",
+            "order_index": 200,
+            "page_no": 5,
+            "page_order_index": 6,
+            "page_order_source": "pdf_reading_regions/v6",
+            "region_ordinal": 0,
+            "role_hint": "body",
+            "source_block_id": "p5:mineru_p5_i15",
+            "source_boundary_reason": "mineru_source_bound",
+            "source_boundary_receipt": {
+              "bbox": [
+                526.0,
+                452.0,
+                568.0,
+                897.0
+              ],
+              "bbox_space": "mineru_normalized_1000",
+              "contract_version": "mineru_source_bound/v1",
+              "page_no": 5,
+              "parser_text_hash": "sha256:89dd7234d89a99b8a98534a930b5d23a2b68a5956963313f00fa1d39ca494d89",
+              "quality_issues": [
+                "source_pdf_bbox_text_unavailable"
+              ],
+              "reason": "mineru_source_bound",
+              "source_file_sha256": "660c1c930bedca48418768510beedce71168ee812f4be0a8cb4223299a07cd10",
+              "source_fragment_coverage_status": "complete",
+              "source_item_id": "p5:mineru_p5_i15",
+              "source_page_count": 5,
+              "status": "ocr_accepted",
+              "verifier_engine": null
+            },
+            "source_boundary_status": "ocr_accepted",
+            "source_fragment_coverage_status": "complete",
+            "source_fragment_index": 1,
+            "source_heading_label": null,
+            "source_heading_label_kind": null,
+            "source_item_id": "p5:mineru_p5_i15",
+            "source_ref": {
+              "bbox": [
+                526.0,
+                452.0,
+                568.0,
+                897.0
+              ],
+              "bbox_space": "mineru_normalized_1000",
+              "fragment_count": 1,
+              "fragment_index": 1,
+              "native_word_span": null,
+              "page_no": 5,
+              "source_boundary_receipt": {
+                "bbox": [
+                  526.0,
+                  452.0,
+                  568.0,
+                  897.0
+                ],
+                "bbox_space": "mineru_normalized_1000",
+                "contract_version": "mineru_source_bound/v1",
+                "page_no": 5,
+                "parser_text_hash": "sha256:89dd7234d89a99b8a98534a930b5d23a2b68a5956963313f00fa1d39ca494d89",
+                "quality_issues": [
+                  "source_pdf_bbox_text_unavailable"
+                ],
+                "reason": "mineru_source_bound",
+                "source_file_sha256": "660c1c930bedca48418768510beedce71168ee812f4be0a8cb4223299a07cd10",
+                "source_fragment_coverage_status": "complete",
+                "source_item_id": "p5:mineru_p5_i15",
+                "source_page_count": 5,
+                "status": "ocr_accepted",
+                "verifier_engine": null
+              },
+              "source_fragment_coverage_status": "complete",
+              "source_item_bbox": [
+                526.0,
+                452.0,
+                568.0,
+                897.0
+              ],
+              "source_item_id": "p5:mineru_p5_i15",
+              "source_item_page_no": 5,
+              "source_type": "mineru_document_block"
+            },
+            "text": "在小鼠2年致癌性试验中，恩格列净在1000\\mathrm{mg / kg}日剂量下（按暴露量计算，雌性和雌性小鼠分别相当于临床最大给药剂量25\\mathrm{mg}的62倍和45倍），雌性小鼠肿瘤发生率未见增加，但雌性小鼠可见肾小管股瘤和癌。肾肿瘤的发生可能与雌性小鼠存在特殊代谢途径有关。在小鼠2年致癌性试验中，因剂量发生在200元/日剂量下（按暴露量计算，雌性和雌性(1) 10mg:铝塑包装, 10片/板 ×1 板/盒; 10片/板 ×3 板/盒。\n(2) 25mg:铝塑包装, 10片/板 ×1 板/盒; 14片/板 ×1 板/盒。\n【有效期】",
+            "text_hash": "sha256:89dd7234d89a99b8a98534a930b5d23a2b68a5956963313f00fa1d39ca494d89",
+            "unit_kind": "block"
+          }
+        ]
+      },
+      "operation_id": "tsd_a5404609c2dc47aaa243f05941dab9e2:1",
+      "operation_kind": "insert_missing_lines",
+      "page_no": 5,
+      "payload_hash": "sha256:7b1b86cdf9e10978acf94cf500f731067a70785dca28a4c4ca61dba6dcda5af4",
+      "ranges": [],
+      "revision": 1,
+      "small_scope_ack": false,
+      "supersedes_draft_id": null,
+      "text": "【贮藏】密闭保存。【包装】"
+    }
+  ],
+  "pdf_geometry": {
+    "1": {
+      "words": [],
+      "source_page_text_hash": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "verifier_engine": "pymupdf/1.27.2.2"
+    },
+    "2": {
+      "words": [],
+      "source_page_text_hash": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "verifier_engine": "pymupdf/1.27.2.2"
+    },
+    "3": {
+      "words": [],
+      "source_page_text_hash": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "verifier_engine": "pymupdf/1.27.2.2"
+    },
+    "4": {
+      "words": [],
+      "source_page_text_hash": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "verifier_engine": "pymupdf/1.27.2.2"
+    },
+    "5": {
+      "words": [],
+      "source_page_text_hash": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "verifier_engine": "pymupdf/1.27.2.2"
+    }
+  }
+}

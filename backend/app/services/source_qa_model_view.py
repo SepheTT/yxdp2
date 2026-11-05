@@ -30,18 +30,13 @@ def without_internal_identity(value):
 
 
 def compact_source(source):
-    result = without_internal_identity({k: v for k, v in source.items()
-                                       if k != 'recognition_policy'})
+    from app.services.document_source_public_view import source_view
+
+    safe = source_view(source)
+    result = without_internal_identity({k: v for k, v in safe.items() if k != "recognition_policy"})
     recognition = result.get('evidence_recognition')
-    if recognition is not None:
-        recognition.pop('scope', None)
-        original = source['evidence_recognition']
-        if original.get('empty_cell_ids'):
-            recognition['empty_cell_count'] = len(original['empty_cell_ids'])
-        recognition['notice'] = original.get('notice') or {
-            'unknown': '程序识别；人工核验状态未确认。',
-            'unreviewed': '程序识别、未人工核对。',
-        }.get(original.get('human_review'), '识别与人工核验状态以本条记录为准。')
+    if recognition is not None and (safe.get("evidence_recognition") or {}).get("empty_cell_ids"):
+        recognition["empty_cell_count"] = len(safe["evidence_recognition"]["empty_cell_ids"])
     return result
 
 

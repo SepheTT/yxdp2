@@ -45,6 +45,7 @@ type LibraryFilePreviewDialogProps = {
   onOpenChange: (open: boolean) => void;
   file: LibraryFile | null;
   initialPage?: number;
+  sidebar?: (page: number) => React.ReactNode;
 };
 
 type LibraryFilePreviewBodyProps = {
@@ -57,6 +58,7 @@ type LibraryFilePreviewBodyProps = {
   className?: string;
   /** Let the PDF frame fill the available height (identity drawer). */
   fillHeight?: boolean;
+  onPageChange?: (page: number) => void;
 };
 
 const IMAGE_EXTENSIONS = new Set([
@@ -108,6 +110,7 @@ export function LibraryFilePreviewBody({
   jumpKey = 0,
   className,
   fillHeight = false,
+  onPageChange,
 }: LibraryFilePreviewBodyProps) {
   const [state, setState] = useState<PreviewState>("idle");
   const [errorText, setErrorText] = useState<string | null>(null);
@@ -115,6 +118,9 @@ export function LibraryFilePreviewBody({
   const [textPreview, setTextPreview] = useState<LibraryFileTextPreview | null>(null);
   const [downloading, setDownloading] = useState(false);
   const [pageNumber, setPageNumber] = useState(1);
+  useEffect(() => {
+    if (open) onPageChange?.(pageNumber);
+  }, [pageNumber, open, onPageChange]);
   const [pageInput, setPageInput] = useState("1");
   const [numPages, setNumPages] = useState<number | null>(null);
   const viewportRef = useRef<HTMLDivElement | null>(null);
@@ -130,7 +136,8 @@ export function LibraryFilePreviewBody({
     const dot = lowered.lastIndexOf(".");
     return dot >= 0 && MARKDOWN_EXTENSIONS.has(lowered.slice(dot));
   }, [file]);
-  const sourceFileKnownUnavailable = file?.stored_file_exists === false || !!file?.stored_file_error;
+  const sourceFileKnownUnavailable =
+    file?.stored_file_exists === false || !!file?.stored_file_error;
   const sourceFileAvailable = !sourceFileKnownUnavailable;
 
   useEffect(() => {
@@ -280,7 +287,9 @@ export function LibraryFilePreviewBody({
         <div className="flex flex-wrap items-center gap-2">
           <Badge variant="outline">{previewKind === "unsupported" ? "下载查看" : "在线预览"}</Badge>
           <Badge variant="outline">{formatBytes(file?.file_size_bytes)}</Badge>
-          {textPreview?.content_type ? <Badge variant="outline">{textPreview.content_type}</Badge> : null}
+          {textPreview?.content_type ? (
+            <Badge variant="outline">{textPreview.content_type}</Badge>
+          ) : null}
           {previewKind === "pdf" ? <Badge variant="outline">PDF</Badge> : null}
           {previewKind === "image" ? <Badge variant="outline">图片</Badge> : null}
           {previewKind === "text" ? <Badge variant="outline">文本</Badge> : null}
@@ -337,7 +346,11 @@ export function LibraryFilePreviewBody({
             onClick={() => void handleDownload()}
             disabled={downloading || !sourceFileAvailable}
           >
-            {downloading ? <Loader2 className="mr-2 size-4 animate-spin" /> : <Download className="mr-2 size-4" />}
+            {downloading ? (
+              <Loader2 className="mr-2 size-4 animate-spin" />
+            ) : (
+              <Download className="mr-2 size-4" />
+            )}
             下载原文件
           </Button>
         </div>
@@ -353,7 +366,13 @@ export function LibraryFilePreviewBody({
 
         {state === "ready" && previewKind === "pdf" && binaryUrl ? (
           <div className="h-full overflow-auto rounded-lg border border-faint bg-secondary/30">
-            <div className={fillHeight ? "flex h-full justify-center px-3 py-4" : "flex justify-center px-3 py-4"}>
+            <div
+              className={
+                fillHeight
+                  ? "flex h-full justify-center px-3 py-4"
+                  : "flex justify-center px-3 py-4"
+              }
+            >
               <Suspense
                 fallback={
                   <div className="flex h-full min-h-[360px] items-center justify-center text-sm text-muted-foreground">
@@ -412,9 +431,7 @@ export function LibraryFilePreviewBody({
           <Alert>
             <AlertCircle className="size-4" />
             <AlertTitle>当前文件类型暂不支持在线预览</AlertTitle>
-            <AlertDescription>
-              可以继续使用上方的“下载原文件”按钮查看该文件。
-            </AlertDescription>
+            <AlertDescription>可以继续使用上方的“下载原文件”按钮查看该文件。</AlertDescription>
           </Alert>
         ) : null}
 
@@ -435,7 +452,9 @@ export function LibraryFilePreviewDialog({
   onOpenChange,
   file,
   initialPage,
+  sidebar,
 }: LibraryFilePreviewDialogProps) {
+  const [visiblePage, setVisiblePage] = useState(initialPage || 1);
   const previewKind = file ? inferPreviewKind(file.original_name) : "unsupported";
   const title = file?.original_name || "文件预览";
 
@@ -457,7 +476,16 @@ export function LibraryFilePreviewDialog({
             </DialogTitle>
             <DialogDescription>资料库文件预览</DialogDescription>
           </DialogHeader>
-          <LibraryFilePreviewBody active={open} file={file} initialPage={initialPage} />
+          <div className="flex min-h-0 flex-1">
+            <LibraryFilePreviewBody
+              active={open}
+              file={file}
+              initialPage={initialPage}
+              onPageChange={setVisiblePage}
+              className="min-w-0 flex-1"
+            />
+            {sidebar?.(visiblePage)}
+          </div>
         </div>
       </DialogContent>
     </Dialog>

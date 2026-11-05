@@ -1711,7 +1711,6 @@ patient_record_parse_batches = Table(
 )
 
 
-
 # Regenerable patient-only structure: checkpoints and immutable reading artifact.
 # KB nodes remain chapter annotations with their existing eligibility contract.
 patient_record_structures = Table(
@@ -1823,8 +1822,48 @@ ForeignKeyConstraint([encounter_versions.c.version_id,encounter_versions.c.curre
     name="fk_version_fact_generation", use_alter=True)
 
 
+# All revisions and authority events are append-only. Images are immutable server PNGs.
+text_supplement_drafts = Table(
+    "text_supplement_drafts",
+    metadata,
+    Column("draft_id", String, primary_key=True),
+    Column("revision", Integer, primary_key=True),
+    Column("doc_id", String, nullable=False),
+    Column("payload_json", Text, nullable=False),
+    Column("payload_hash", String, nullable=False),
+    Column("import_key", String),
+    Column("created_by", String, nullable=False),
+    Column("created_at", String, nullable=False),
+    Index("idx_text_supplement_drafts_document", "doc_id", "draft_id", "revision"),
+)
+text_supplement_events = Table(
+    "text_supplement_events",
+    metadata,
+    Column("event_id", String, primary_key=True),
+    Column("event_kind", String, nullable=False),
+    Column("subject_id", String, nullable=False),
+    Column("doc_id", String),
+    Column("payload_json", Text, nullable=False),
+    Column("actor_user_id", String, nullable=False),
+    Column("created_at", String, nullable=False),
+    Index("idx_text_supplement_events_subject", "subject_id", "created_at"),
+    Index("idx_text_supplement_events_document", "doc_id", "created_at"),
+)
+text_supplement_page_images = Table(
+    "text_supplement_page_images",
+    metadata,
+    Column("render_id", String, primary_key=True),
+    Column("doc_id", String, nullable=False),
+    Column("file_sha256", String, nullable=False),
+    Column("page_no", Integer, nullable=False),
+    Column("metadata_json", Text, nullable=False),
+    Column("png_base64", Text, nullable=False),
+    Column("created_at", String, nullable=False),
+)
+
 document_structure_repairs = Table(
-    "document_structure_repairs", metadata,
+    "document_structure_repairs",
+    metadata,
     Column("repair_id", String, primary_key=True),
     Column("source_document_id", String, ForeignKey("documents.document_id"), nullable=False),
     Column("source_file_id", String, ForeignKey("files.file_id"), nullable=False),
@@ -1842,11 +1881,14 @@ document_structure_repairs = Table(
     Column("created_by", String, nullable=False),
     Column("created_at", String, nullable=False),
     CheckConstraint(
-        "repair_kind IN ('table','figure_graph')",
+        "repair_kind IN ('table','figure_graph','text_supplement')",
         name="ck_document_structure_repairs_kind",
     ),
     UniqueConstraint(
-        "source_document_id", "base_parse_run_id", "source_item_id", "repair_hash",
+        "source_document_id",
+        "base_parse_run_id",
+        "source_item_id",
+        "repair_hash",
         name="uq_document_structure_repairs_idempotency",
     ),
     Index("idx_document_structure_repairs_document", "source_document_id", "created_at"),
@@ -3223,7 +3265,6 @@ storage_integrity_scan_runs = Table(
 )
 
 
-
 publish_attempt_audit = Table(
     "publish_attempt_audit",
     metadata,
@@ -3241,7 +3282,6 @@ publish_attempt_audit = Table(
     Index("idx_publish_attempt_audit_skill_ts", "skill_id", "ts"),
     Index("idx_publish_attempt_audit_decision_ts", "decision", "ts"),
 )
-
 
 
 permission_grant_audit = Table(
@@ -6636,7 +6676,7 @@ def init_pg_tables() -> None:
           source_item_id TEXT NOT NULL,
           source_blocks_json TEXT NOT NULL,
           candidate_hash TEXT NOT NULL,
-          repair_kind TEXT NOT NULL CHECK (repair_kind IN ('table','figure_graph')),
+          repair_kind TEXT NOT NULL CHECK (repair_kind IN ('table','figure_graph','text_supplement')),
           repair_payload_json TEXT NOT NULL,
           source_span_receipts_json TEXT NOT NULL,
           repair_hash TEXT NOT NULL,
@@ -6657,7 +6697,7 @@ def init_pg_tables() -> None:
                SELECT 1 FROM pg_constraint
                 WHERE conname='ck_document_structure_repairs_kind'
                   AND conrelid='document_structure_repairs'::regclass
-                  AND pg_get_constraintdef(oid) NOT LIKE '%figure_graph%'
+                  AND pg_get_constraintdef(oid) NOT LIKE '%text_supplement%'
              ) THEN
                ALTER TABLE document_structure_repairs DROP CONSTRAINT ck_document_structure_repairs_kind;
              END IF;
@@ -6667,7 +6707,7 @@ def init_pg_tables() -> None:
                   AND conrelid='document_structure_repairs'::regclass
              ) THEN
                ALTER TABLE document_structure_repairs ADD CONSTRAINT ck_document_structure_repairs_kind
-                 CHECK (repair_kind IN ('table','figure_graph')) NOT VALID;
+                 CHECK (repair_kind IN ('table','figure_graph','text_supplement')) NOT VALID;
              END IF;
            END $$""",
         """DO $$ BEGIN
@@ -7002,6 +7042,21 @@ def init_pg_tables() -> None:
         raw = conn._connection
         raw.execution_options(isolation_level="AUTOCOMMIT")
         metadata.create_all(raw)
+        conn.execute(
+            text(
+                """CREATE OR REPLACE FUNCTION text_supplement_append_only()
+          RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+            RAISE EXCEPTION 'text_supplement_append_only' USING ERRCODE='55000';
+          END $$"""
+            )
+        )
+        for ledger_table in ("text_supplement_drafts", "text_supplement_events", "text_supplement_page_images"):
+            conn.execute(
+                text(
+                    f"CREATE TRIGGER text_supplement_append_only BEFORE DELETE OR UPDATE ON {ledger_table} FOR EACH ROW EXECUTE FUNCTION text_supplement_append_only()"
+                )
+            )
+
         raw.commit()
         raw.execution_options(isolation_level="READ COMMITTED")
         # create_all skips indexes on existing tables; repair under the same

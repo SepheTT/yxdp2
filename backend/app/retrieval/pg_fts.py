@@ -569,8 +569,11 @@ def upsert_retrieval_chunks(
     payload: list[dict[str, Any]] = []
     for item in chunks:
         chunk_id = str(item.get("chunk_id") or "").strip()
-        evidence_text = str(item.get("evidence_text") or item.get("text") or "").strip()
-        search_text = str(item.get("search_text") or evidence_text).strip()
+        canonical = bool(item.get("projection_id"))
+        evidence_text = str(item.get("evidence_text") or item.get("text") or "")
+        search_text = str(item.get("search_text") or evidence_text)
+        if not canonical:
+            evidence_text, search_text = evidence_text.strip(), search_text.strip()
         scope = str(item.get("source_scope") or "").strip().lower()
         if not chunk_id or not evidence_text or not search_text or scope not in {"kb", "case", "document_source", "patient_record"}:
             continue
@@ -605,8 +608,10 @@ def upsert_retrieval_chunks(
                 "child_order_in_parent": int(item.get("child_order_in_parent")) if item.get("child_order_in_parent") is not None else None,
                 "window_index": int(item.get("window_index")) if item.get("window_index") is not None else None,
                 "window_count": int(item.get("window_count")) if item.get("window_count") is not None else None,
-                "evidence_text": evidence_text[:6000],
-                "search_text": search_text[:12000],
+                # Canonical projection bytes and hashes are one authority.
+                # Display previews may truncate; evidence must remain exact.
+                "evidence_text": evidence_text if canonical else evidence_text[:6000],
+                "search_text": search_text if canonical else search_text[:12000],
                 "lexical_document": analyze_search_text(search_text[:12000]),
                 "evidence_text_hash": str(item.get("evidence_text_hash") or item.get("text_hash") or "").strip() or None,
                 "search_text_hash": str(item.get("search_text_hash") or "").strip() or None,
@@ -1825,7 +1830,9 @@ def search_retrieval_chunks_fts(
 
     output: list[dict[str, Any]] = []
     for row in rows:
-        text = str(row.get("evidence_text") or row.get("chunk_text") or "").strip()
+        text = str(row.get("evidence_text") or row.get("chunk_text") or "")
+        if not row.get("projection_id"):
+            text = text.strip()
         if not text:
             continue
         if lowered and lowered not in text.lower() and tsquery == "":

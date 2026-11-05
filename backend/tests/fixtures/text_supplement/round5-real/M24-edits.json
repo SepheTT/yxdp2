@@ -1,0 +1,436 @@
+{
+  "operations": [
+    {
+      "anchor": null,
+      "base": {
+        "base_document_ir_hash": "sha256:da91e5c06aeac14425fbaee97c99bddc3624bcef152f5429ded865b4902c82b9",
+        "base_parse_run_id": "prun_4c1d74112fcee5ce9e9211065751b7a6",
+        "base_projection_id": "drp_0ee04fb0bd7021783ed8191d6fbdc251",
+        "file_id": "424e5e36-75be-48b3-9ad1-249d69dee956",
+        "raw_artifact_hash": "sha256:2a56bf38a1f872c68939b7a537a4d6ac8b7fc8d1f890f14e2c4583dd34da1fbf",
+        "source_file_sha256": "a445f44d8858ff546f40e88b59e8e5a66efb4812f5806ef411857a0b8d2d641a"
+      },
+      "bbox_space": "page_image_normalized_1000/v1",
+      "comparison_regions": [
+        {
+          "bbox": [
+            38.55,
+            261.12,
+            125.15,
+            275.64
+          ],
+          "range_index": null
+        }
+      ],
+      "confirmation_receipt": {
+        "base": {
+          "base_document_ir_hash": "sha256:da91e5c06aeac14425fbaee97c99bddc3624bcef152f5429ded865b4902c82b9",
+          "base_parse_run_id": "prun_4c1d74112fcee5ce9e9211065751b7a6",
+          "base_projection_id": "drp_0ee04fb0bd7021783ed8191d6fbdc251",
+          "file_id": "424e5e36-75be-48b3-9ad1-249d69dee956",
+          "raw_artifact_hash": "sha256:2a56bf38a1f872c68939b7a537a4d6ac8b7fc8d1f890f14e2c4583dd34da1fbf",
+          "source_file_sha256": "a445f44d8858ff546f40e88b59e8e5a66efb4812f5806ef411857a0b8d2d641a"
+        },
+        "bbox_space": "page_image_normalized_1000/v1",
+        "comparison_regions": [
+          {
+            "bbox": [
+              38.55,
+              261.12,
+              125.15,
+              275.64
+            ],
+            "range_index": null
+          }
+        ],
+        "confirmed_at": "2026-11-04T18:18:51.266402+00:00",
+        "confirmed_by": {
+          "display_name": "系统管理员",
+          "role": "admin",
+          "user_id": "admin",
+          "username": "admin"
+        },
+        "confirmer_type": "human",
+        "decision": "confirm",
+        "draft_id": "tsd_1c6a1bab46574179b13a53740e7dcc71",
+        "page_image_sha256": "8b97a7a08925b44b87bf33cc561bba53415c9f27990eb6921d1cf26200c7475d",
+        "page_no": 2,
+        "payload_hash": "sha256:572c50096776e8a2c54602beba04efb0560d27fade415b057fb9aa9925f43902",
+        "receipt_hash": "sha256:4954498b9aa6cf7e9ff5304584f020a66743237a0749859d93d88e0c4e7f040c",
+        "render_id": "tsimg_c0f1a6a14c0e72e4f5d58e2812012218a51f62c0bf62df9aa00123960c7c6707",
+        "render_spec": {
+          "alpha": false,
+          "page_rect": [
+            0.0,
+            0.0,
+            595.0,
+            842.0
+          ],
+          "pdf_rotation": 0,
+          "renderer": "pymupdf/1.27.2.2",
+          "scale": 2,
+          "unrotated_page_size": [
+            595.0,
+            842.0
+          ]
+        },
+        "revision": 1,
+        "schema_version": "text-supplement-confirmation/v1"
+      },
+      "draft_id": "tsd_1c6a1bab46574179b13a53740e7dcc71",
+      "draft_source_note": "",
+      "import_key": null,
+      "inverse": {
+        "expected_text": "【",
+        "mode": "segments",
+        "restore_segments": [
+          {
+            "origin": "original",
+            "source_block": {
+              "asset_hash": "",
+              "asset_ref": "",
+              "bbox": [
+                43.0,
+                262.0,
+                121.0,
+                274.0
+              ],
+              "bbox_space": "mineru_normalized_1000",
+              "block_hash": "sha256:c88d89cc303579011b22918d7e486483ee736eec9d872acd6fdf44705e489756",
+              "block_id": "dblock_47ff8414369ae9bccca60200",
+              "block_kind": "section_heading",
+              "figure_kind": null,
+              "locator": "page:2;item:11;bbox:43.0,262.0,121.0,274.0",
+              "order_index": 57,
+              "page_no": 2,
+              "page_order_index": 12,
+              "page_order_source": "pdf_reading_regions/v6",
+              "region_ordinal": 0,
+              "role_hint": "heading",
+              "source_block_id": "p2:mineru_p2_i12",
+              "source_boundary_reason": "mineru_source_bound",
+              "source_boundary_receipt": {
+                "bbox": [
+                  43.0,
+                  262.0,
+                  121.0,
+                  274.0
+                ],
+                "bbox_space": "mineru_normalized_1000",
+                "contract_version": "mineru_source_bound/v1",
+                "page_no": 2,
+                "parser_text_hash": "sha256:7ffd429b328386d2ffb4ec6dd2145615b5a758c4dc9001d9c370d491949b9260",
+                "quality_issues": [
+                  "source_pdf_bbox_text_unavailable"
+                ],
+                "reason": "mineru_source_bound",
+                "source_file_sha256": "a445f44d8858ff546f40e88b59e8e5a66efb4812f5806ef411857a0b8d2d641a",
+                "source_fragment_coverage_status": "complete",
+                "source_item_id": "p2:mineru_p2_i12",
+                "source_page_count": 2,
+                "status": "ocr_accepted",
+                "verifier_engine": null
+              },
+              "source_boundary_status": "ocr_accepted",
+              "source_fragment_coverage_status": "complete",
+              "source_fragment_index": 1,
+              "source_heading_label": null,
+              "source_heading_label_kind": null,
+              "source_item_id": "p2:mineru_p2_i12",
+              "source_ref": {
+                "bbox": [
+                  43.0,
+                  262.0,
+                  121.0,
+                  274.0
+                ],
+                "bbox_space": "mineru_normalized_1000",
+                "fragment_count": 1,
+                "fragment_index": 1,
+                "native_word_span": null,
+                "page_no": 2,
+                "source_boundary_receipt": {
+                  "bbox": [
+                    43.0,
+                    262.0,
+                    121.0,
+                    274.0
+                  ],
+                  "bbox_space": "mineru_normalized_1000",
+                  "contract_version": "mineru_source_bound/v1",
+                  "page_no": 2,
+                  "parser_text_hash": "sha256:7ffd429b328386d2ffb4ec6dd2145615b5a758c4dc9001d9c370d491949b9260",
+                  "quality_issues": [
+                    "source_pdf_bbox_text_unavailable"
+                  ],
+                  "reason": "mineru_source_bound",
+                  "source_file_sha256": "a445f44d8858ff546f40e88b59e8e5a66efb4812f5806ef411857a0b8d2d641a",
+                  "source_fragment_coverage_status": "complete",
+                  "source_item_id": "p2:mineru_p2_i12",
+                  "source_page_count": 2,
+                  "status": "ocr_accepted",
+                  "verifier_engine": null
+                },
+                "source_fragment_coverage_status": "complete",
+                "source_item_bbox": [
+                  43.0,
+                  262.0,
+                  121.0,
+                  274.0
+                ],
+                "source_item_id": "p2:mineru_p2_i12",
+                "source_item_page_no": 2,
+                "source_type": "mineru_document_block"
+              },
+              "text": "、禁忌】",
+              "text_hash": "sha256:7ffd429b328386d2ffb4ec6dd2145615b5a758c4dc9001d9c370d491949b9260",
+              "unit_kind": "block"
+            },
+            "source_start": 0,
+            "text": "、"
+          }
+        ]
+      },
+      "operation_id": "tsd_1c6a1bab46574179b13a53740e7dcc71:1",
+      "operation_kind": "correct_text",
+      "page_no": 2,
+      "payload_hash": "sha256:572c50096776e8a2c54602beba04efb0560d27fade415b057fb9aa9925f43902",
+      "ranges": [
+        {
+          "block_hash": "sha256:97dd075c3a9f619a5470ed8385a388134bce45dd6aaed1976e4624a75000f819",
+          "end": 1,
+          "expected_text": "、",
+          "start": 0,
+          "text_hash": "sha256:7ffd429b328386d2ffb4ec6dd2145615b5a758c4dc9001d9c370d491949b9260",
+          "unit_id": "dblock_47ff8414369ae9bccca60200"
+        }
+      ],
+      "revision": 1,
+      "small_scope_ack": false,
+      "supersedes_draft_id": null,
+      "text": "【"
+    },
+    {
+      "anchor": null,
+      "base": {
+        "base_document_ir_hash": "sha256:da91e5c06aeac14425fbaee97c99bddc3624bcef152f5429ded865b4902c82b9",
+        "base_parse_run_id": "prun_4c1d74112fcee5ce9e9211065751b7a6",
+        "base_projection_id": "drp_0ee04fb0bd7021783ed8191d6fbdc251",
+        "file_id": "424e5e36-75be-48b3-9ad1-249d69dee956",
+        "raw_artifact_hash": "sha256:2a56bf38a1f872c68939b7a537a4d6ac8b7fc8d1f890f14e2c4583dd34da1fbf",
+        "source_file_sha256": "a445f44d8858ff546f40e88b59e8e5a66efb4812f5806ef411857a0b8d2d641a"
+      },
+      "bbox_space": "page_image_normalized_1000/v1",
+      "comparison_regions": [
+        {
+          "bbox": [
+            41.49,
+            746.19,
+            128.09,
+            761.75
+          ],
+          "range_index": null
+        }
+      ],
+      "confirmation_receipt": {
+        "base": {
+          "base_document_ir_hash": "sha256:da91e5c06aeac14425fbaee97c99bddc3624bcef152f5429ded865b4902c82b9",
+          "base_parse_run_id": "prun_4c1d74112fcee5ce9e9211065751b7a6",
+          "base_projection_id": "drp_0ee04fb0bd7021783ed8191d6fbdc251",
+          "file_id": "424e5e36-75be-48b3-9ad1-249d69dee956",
+          "raw_artifact_hash": "sha256:2a56bf38a1f872c68939b7a537a4d6ac8b7fc8d1f890f14e2c4583dd34da1fbf",
+          "source_file_sha256": "a445f44d8858ff546f40e88b59e8e5a66efb4812f5806ef411857a0b8d2d641a"
+        },
+        "bbox_space": "page_image_normalized_1000/v1",
+        "comparison_regions": [
+          {
+            "bbox": [
+              41.49,
+              746.19,
+              128.09,
+              761.75
+            ],
+            "range_index": null
+          }
+        ],
+        "confirmed_at": "2026-11-04T18:19:04.581776+00:00",
+        "confirmed_by": {
+          "display_name": "系统管理员",
+          "role": "admin",
+          "user_id": "admin",
+          "username": "admin"
+        },
+        "confirmer_type": "human",
+        "decision": "confirm",
+        "draft_id": "tsd_293ab5449e3a402e9f16feff8622ae3a",
+        "page_image_sha256": "8b97a7a08925b44b87bf33cc561bba53415c9f27990eb6921d1cf26200c7475d",
+        "page_no": 2,
+        "payload_hash": "sha256:f006810ca1e4145499c3988cb4a83a5f0c1aabf6ba233e5288d6fab1ccd3abd0",
+        "receipt_hash": "sha256:192bece54319c2cdf5492e608a0f495b029f0bc9b8207031f036c19c4e8d370d",
+        "render_id": "tsimg_c0f1a6a14c0e72e4f5d58e2812012218a51f62c0bf62df9aa00123960c7c6707",
+        "render_spec": {
+          "alpha": false,
+          "page_rect": [
+            0.0,
+            0.0,
+            595.0,
+            842.0
+          ],
+          "pdf_rotation": 0,
+          "renderer": "pymupdf/1.27.2.2",
+          "scale": 2,
+          "unrotated_page_size": [
+            595.0,
+            842.0
+          ]
+        },
+        "revision": 1,
+        "schema_version": "text-supplement-confirmation/v1"
+      },
+      "draft_id": "tsd_293ab5449e3a402e9f16feff8622ae3a",
+      "draft_source_note": "",
+      "import_key": null,
+      "inverse": {
+        "expected_text": "藏",
+        "mode": "segments",
+        "restore_segments": [
+          {
+            "origin": "original",
+            "source_block": {
+              "asset_hash": "",
+              "asset_ref": "",
+              "bbox": [
+                45.0,
+                747.0,
+                122.0,
+                760.0
+              ],
+              "bbox_space": "mineru_normalized_1000",
+              "block_hash": "sha256:4f21016b231de5f7d30b66b5f123a3455f81f340f43a520963767858f8c907e4",
+              "block_id": "dblock_3d664cd4a8f7fec34dce4dcb",
+              "block_kind": "section_heading",
+              "figure_kind": null,
+              "locator": "page:2;item:37;bbox:45.0,747.0,122.0,760.0",
+              "order_index": 83,
+              "page_no": 2,
+              "page_order_index": 38,
+              "page_order_source": "pdf_reading_regions/v6",
+              "region_ordinal": 0,
+              "role_hint": "heading",
+              "source_block_id": "p2:mineru_p2_i38",
+              "source_boundary_reason": "mineru_source_bound",
+              "source_boundary_receipt": {
+                "bbox": [
+                  45.0,
+                  747.0,
+                  122.0,
+                  760.0
+                ],
+                "bbox_space": "mineru_normalized_1000",
+                "contract_version": "mineru_source_bound/v1",
+                "page_no": 2,
+                "parser_text_hash": "sha256:8414f7ca11a3e0e8213ec4523d513fb0d97b305c01030e47d3a20767d1dadab0",
+                "quality_issues": [
+                  "source_pdf_bbox_text_unavailable"
+                ],
+                "reason": "mineru_source_bound",
+                "source_file_sha256": "a445f44d8858ff546f40e88b59e8e5a66efb4812f5806ef411857a0b8d2d641a",
+                "source_fragment_coverage_status": "complete",
+                "source_item_id": "p2:mineru_p2_i38",
+                "source_page_count": 2,
+                "status": "ocr_accepted",
+                "verifier_engine": null
+              },
+              "source_boundary_status": "ocr_accepted",
+              "source_fragment_coverage_status": "complete",
+              "source_fragment_index": 1,
+              "source_heading_label": null,
+              "source_heading_label_kind": null,
+              "source_item_id": "p2:mineru_p2_i38",
+              "source_ref": {
+                "bbox": [
+                  45.0,
+                  747.0,
+                  122.0,
+                  760.0
+                ],
+                "bbox_space": "mineru_normalized_1000",
+                "fragment_count": 1,
+                "fragment_index": 1,
+                "native_word_span": null,
+                "page_no": 2,
+                "source_boundary_receipt": {
+                  "bbox": [
+                    45.0,
+                    747.0,
+                    122.0,
+                    760.0
+                  ],
+                  "bbox_space": "mineru_normalized_1000",
+                  "contract_version": "mineru_source_bound/v1",
+                  "page_no": 2,
+                  "parser_text_hash": "sha256:8414f7ca11a3e0e8213ec4523d513fb0d97b305c01030e47d3a20767d1dadab0",
+                  "quality_issues": [
+                    "source_pdf_bbox_text_unavailable"
+                  ],
+                  "reason": "mineru_source_bound",
+                  "source_file_sha256": "a445f44d8858ff546f40e88b59e8e5a66efb4812f5806ef411857a0b8d2d641a",
+                  "source_fragment_coverage_status": "complete",
+                  "source_item_id": "p2:mineru_p2_i38",
+                  "source_page_count": 2,
+                  "status": "ocr_accepted",
+                  "verifier_engine": null
+                },
+                "source_fragment_coverage_status": "complete",
+                "source_item_bbox": [
+                  45.0,
+                  747.0,
+                  122.0,
+                  760.0
+                ],
+                "source_item_id": "p2:mineru_p2_i38",
+                "source_item_page_no": 2,
+                "source_type": "mineru_document_block"
+              },
+              "text": "【贮 躹】",
+              "text_hash": "sha256:8414f7ca11a3e0e8213ec4523d513fb0d97b305c01030e47d3a20767d1dadab0",
+              "unit_kind": "block"
+            },
+            "source_start": 2,
+            "text": " 躹"
+          }
+        ]
+      },
+      "operation_id": "tsd_293ab5449e3a402e9f16feff8622ae3a:1",
+      "operation_kind": "correct_text",
+      "page_no": 2,
+      "payload_hash": "sha256:f006810ca1e4145499c3988cb4a83a5f0c1aabf6ba233e5288d6fab1ccd3abd0",
+      "ranges": [
+        {
+          "block_hash": "sha256:3f8488c277b0c3d4db0869d487ac562a9c55d7d903c5e2f3acf6f77510949e45",
+          "end": 4,
+          "expected_text": " 躹",
+          "start": 2,
+          "text_hash": "sha256:8414f7ca11a3e0e8213ec4523d513fb0d97b305c01030e47d3a20767d1dadab0",
+          "unit_id": "dblock_3d664cd4a8f7fec34dce4dcb"
+        }
+      ],
+      "revision": 1,
+      "small_scope_ack": false,
+      "supersedes_draft_id": null,
+      "text": "藏"
+    }
+  ],
+  "pdf_geometry": {
+    "1": {
+      "words": [],
+      "source_page_text_hash": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "verifier_engine": "pymupdf/1.27.2.2"
+    },
+    "2": {
+      "words": [],
+      "source_page_text_hash": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "verifier_engine": "pymupdf/1.27.2.2"
+    }
+  }
+}

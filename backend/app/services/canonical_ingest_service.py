@@ -695,7 +695,7 @@ def _resolve_v3_derived_layers(
 
     embedding_identity = _embedding_identity_from_settings()
     from app.services.document_reading_group_service import READING_GROUP_POLICY
-    from app.services.document_retrieval_projection_service import TABLE_CONTINUATION_POLICY
+    from app.services.document_retrieval_projection_service import BODY_SOURCE_POLICY, TABLE_CONTINUATION_POLICY
     from app.services.document_structure_contract import FIGURE_CAPTION_POLICY, FIGURE_TEXT_POLICY
     projection_identity = projection_v3_identity_hash(
         document_ir_hash=ir_hash,
@@ -707,6 +707,7 @@ def _resolve_v3_derived_layers(
             "parent_max_tokens": contract.PARENT_TOKEN_CAP,
             "sentence_boundary_policy": "unicode_sentence_then_oversized_token_window/v1",
             "reading_group_policy": READING_GROUP_POLICY,
+            "body_source_policy": BODY_SOURCE_POLICY,
             "table_continuation_policy": TABLE_CONTINUATION_POLICY,
             "figure_text_policy": FIGURE_TEXT_POLICY,
             "figure_caption_policy": FIGURE_CAPTION_POLICY,
@@ -1647,6 +1648,16 @@ def activate_projection_pair(
         lease_epoch=lease_epoch,
     )
 
+    from app.services.text_supplement_service import guard_activation
+    from app.services.text_supplement_contract import SupplementError
+
+    try:
+        guard_activation(
+            conn, {**dict(request_row), "source_document_id": doc_id, "request_id": request_id}, parse_run_id
+        )
+    except SupplementError as exc:
+        raise CanonicalIngestError(contract.STAGE_ACTIVATED, exc.code, dumps_json(exc.detail)) from exc
+
     current_parse = str(document.get("active_parse_run_id") or "")
     current_projection = str(document.get("active_retrieval_projection_id") or "")
     expected_parse = str(request_row.get("expected_old_active_parse_run_id") or "")
@@ -1832,6 +1843,28 @@ def activate_projection_pair(
             parse_run_id,
         ),
     )
+    if request_row.get("structure_repair_id"):
+        repair_meta = fetch_one(
+            conn,
+            "SELECT repair_kind FROM document_structure_repairs WHERE repair_id=%s",
+            (request_row["structure_repair_id"],),
+        )
+        if (repair_meta or {}).get("repair_kind") == "text_supplement":
+            from app.services.text_supplement_service import audit
+
+            frozen_ir = ir_repo.load_document_ir(conn, parse_run_id)["document_ir"]
+            audit(
+                conn,
+                "served",
+                request_row["structure_repair_id"],
+                doc_id,
+                {
+                    "parse_run_id": parse_run_id,
+                    "projection_id": projection_id,
+                    "operations": frozen_ir.get("text_supplement_operations") or [],
+                },
+                str(request_row.get("created_by") or "system"),
+            )
     from app.services.document_identity_service import refresh_after_activation
     refresh_after_activation(conn, doc_id)
     from app.services.document_distillation_lifecycle_service import (

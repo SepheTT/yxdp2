@@ -174,7 +174,8 @@ def model_evidence_unit_view(unit: dict[str, Any]) -> dict[str, Any]:
     structural = unit.get("structural_ref")
     if result.get("source_type") == "figure_text":
         from app.services.document_structure_contract import FIGURE_TEXT_KIND, FIGURE_TEXT_POLICY
-        from app.services.document_evidence_status_service import FIGURE_TEXT_NOTICE
+        from app.services.document_source_public_view import FIGURE_NOTICE
+
         if (not isinstance(structural, dict) or structural.get("unit_kind") != FIGURE_TEXT_KIND
                 or structural.get("figure_text_policy") != FIGURE_TEXT_POLICY
                 or structural.get("text_only") is not True
@@ -182,8 +183,9 @@ def model_evidence_unit_view(unit: dict[str, Any]) -> dict[str, Any]:
             raise ValueError("limited_explanation_model_view_figure_text_invalid")
         result["figure_text"] = {key: copy.deepcopy(structural[key]) for key in (
             "figure_id", "node_id", "page_no", "char_start", "char_end", "window_index", "window_count")}
-        result["figure_text"].update(text_only=True, notice=FIGURE_TEXT_NOTICE,
-            complete_node=structural["window_count"] == 1)
+        result["figure_text"].update(
+            text_only=True, notice=FIGURE_NOTICE, complete_node=structural["window_count"] == 1
+        )
         if structural["window_count"] > 1:
             result["reading_status"] = "figure_node_not_fully_read"
             result["evidence_role"] = "canonical_node_text_window"
@@ -199,6 +201,13 @@ def model_evidence_unit_view(unit: dict[str, Any]) -> dict[str, Any]:
     elif result.get("source_type") == "table_row":
         raise ValueError("limited_explanation_model_view_table_context_missing")
     if "evidence_recognition" in result:
+        from app.services.document_source_public_view import recognition_view
+
+        result["evidence_recognition"] = recognition_view(
+            result["evidence_recognition"],
+            figure=result.get("source_type") == "figure_text",
+            table=result.get("source_type") == "table_row",
+        )
         result["recognition_policy"] = POLICY
     return result
 

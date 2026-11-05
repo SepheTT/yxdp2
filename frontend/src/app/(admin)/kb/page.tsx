@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { ReparseGuardDialog } from "@/components/library/text-supplement/ReparseGuardDialog";
+import { reparseSupplementPreflight, type ReparsePreflight } from "@/lib/api";
 import Link from "next/link";
 import {
   Eye,
@@ -228,11 +230,31 @@ export default function KbPage(): JSX.Element {
     }
   }
 
-  async function onDocumentAction(docId: string, action: "reparse" | "reindex"): Promise<void> {
+  const [reparseGuard, setReparseGuard] = useState<{
+    docId: string;
+    preflight: ReparsePreflight;
+  } | null>(null);
+
+  async function onDocumentAction(
+    docId: string,
+    action: "reparse" | "reindex",
+    proof?: ReparsePreflight,
+  ): Promise<void> {
+    if (action === "reparse" && !proof) {
+      try {
+        setReparseGuard({
+          docId,
+          preflight: await reparseSupplementPreflight(docId, "kb_reparse"),
+        });
+      } catch (e) {
+        toast.error(e instanceof Error ? e.message : "无法检查正文版本。");
+      }
+      return;
+    }
     setDocActionLoading((prev) => ({ ...prev, [docId]: action }));
     try {
       if (action === "reparse") {
-        await reparseKbDocument(docId);
+        await reparseKbDocument(docId, proof);
         toast.success("已加入重解析队列");
       } else {
         await reindexKbDocument(docId);
@@ -266,6 +288,15 @@ export default function KbPage(): JSX.Element {
 
   // Paginate documents client-side
   const paginatedDocs = useMemo(() => {
+      <ReparseGuardDialog
+        preflight={reparseGuard?.preflight || null}
+        onCancel={() => setReparseGuard(null)}
+        onConfirm={() => {
+          const guard = reparseGuard!;
+          setReparseGuard(null);
+          void onDocumentAction(guard.docId, "reparse", guard.preflight);
+        }}
+      />;
     const start = (docPage - 1) * docPageSize;
     return documents.slice(start, start + docPageSize);
   }, [documents, docPage, docPageSize]);

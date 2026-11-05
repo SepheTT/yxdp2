@@ -1,0 +1,16 @@
+{
+  "name": "backend-full",
+  "command": [
+    "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-textsupp/backend/.venv/bin/python",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "backend/tests",
+    "-p",
+    "test_*.py",
+    "-v"
+  ],
+  "exit": 1,
+  "seconds": 945.4
+}

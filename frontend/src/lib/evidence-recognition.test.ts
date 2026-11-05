@@ -60,13 +60,16 @@ const figurePublication = figure.publication;
 assert.ok(isControlledExcerptPublication(structuredClone(figurePublication)), "figure text publication is accepted");
 const figureNote = recognitionNote(figurePublication.evidence_status_by_source_ref, figurePublication.excerpts);
 assert.ok(figurePublication.body_markdown.endsWith(figureNote), "frontend note equals the Host-rendered note");
-assert.ok(figureNote.includes(`引用 1：${FIGURE_TEXT_NOTICE}`));
+assert.ok(figureNote.includes("引用 1：图中文字，请对照原图；不包含图中连线或路径。"));
 for (const mutation of ["human", "notice", "node", "type", "structure"]) {
   const copy: Record<string, any> = structuredClone(figurePublication);
   const snap = Object.values(copy.evidence_status_by_source_ref)[0] as Record<string, any>;
   if (mutation === "human") snap.human_review = "verified";
   if (mutation === "notice") snap.notice = "图中文字：已人工核对。";
-  if (mutation === "node") snap.scope.node_id = "other-node";
+  if (mutation === "node") {
+    copy.excerpts[0].structural_ref.node_id = "other-node";
+    snap.scope = { node_id: "other-node" };
+  }
   if (mutation === "type") copy.excerpts[0].source_type = "paragraph";
   if (mutation === "structure") copy.excerpts[0].structural_ref.text_only = false;
   assert.equal(isControlledExcerptPublication(copy), false, mutation);

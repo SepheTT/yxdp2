@@ -1,0 +1,197 @@
+{
+  "schema_version": "text-supplement-offline-drafts/v1",
+  "doc_id": "e57feb4e-5570-463a-9d82-d9ad9c785284",
+  "title": "注射用盐酸罂粟碱-湖南一格制药有限公司-30mg.pdf",
+  "source_category": "识别错字/标题拆开",
+  "source_replace_file": false,
+  "page_count": 2,
+  "source_artifact": "tasks/kb-chunking-direction-2026-11-04/verify-manual-list/artifacts/e57feb4e-5570-463a-9d82-d9ad9c785284.json",
+  "source_artifact_sha256": "sha256:dbe6ad134de25613abd672de1f08857415b197499d2421fb0ead0170b6a94a8f",
+  "frozen_identity": {
+    "base_parse_run_id": "prun_9786e09977d42899fd8990a7ba9f3d50",
+    "base_projection_id": "drp_4cd14ec6eb013a726abe1557517f912b",
+    "base_document_ir_hash": "sha256:369f846726deae715d9596e0d91c1f54fd57b19e2cb19028337a841fcf3fae8d",
+    "source_file_sha256": "df84bc9332bb6ecfad4aa4ef0be311a0bfdc583cdb9b29a3fb1083f674728762",
+    "source_stored_path": "/data/storage/uploads/0e1489ce-4321-4fb2-ba1f-44b7498b2b95.pdf"
+  },
+  "contract_reference": {
+    "path": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-textsupp/backend/app/services/text_supplement_contract.py",
+    "sha256": "sha256:fe135ba470f6143dea59b4b7bdf295e2fe35a872e2d0d1f7bf3dc8e58869e19b",
+    "imported_module": false,
+    "scope": "pure units_for_page function only"
+  },
+  "item_count": 1,
+  "type_counts": {
+    "restore_heading": 1
+  },
+  "items": [
+    {
+      "client_item_id": "e57feb4e-001",
+      "doc_id": "e57feb4e-5570-463a-9d82-d9ad9c785284",
+      "title": "注射用盐酸罂粟碱-湖南一格制药有限公司-30mg.pdf",
+      "page": 1,
+      "page_no": 1,
+      "op": "restore_heading",
+      "operation_kind": "restore_heading",
+      "new_text": "【禁忌】",
+      "confidence": "high",
+      "note": "原图标题由【禁与忌】组成，但基础IR阅读顺序先是含“忌】”正文块，再是“【禁”块。不可直接作为§11.4的顺向相邻范围导入，须重新定位或修正基础阅读顺序。",
+      "bbox_space": "page_image_normalized_1000/v1",
+      "evidence_image": "tasks/kb-chunking-direction-2026-11-04/verify-manual-list/images/M25_e57feb4e_p1.png",
+      "evidence_image_metadata": {
+        "path": "tasks/kb-chunking-direction-2026-11-04/verify-manual-list/images/M25_e57feb4e_p1.png",
+        "sha256": "sha256:e5cbc94086ba38c8ffe1d884e79fda8301e1e8f97a16c786882831536c2ca3fb",
+        "size_px": [
+          1800,
+          2548
+        ],
+        "extent": "full_page",
+        "original_page_clip_normalized_1000": [
+          0,
+          0,
+          1000,
+          1000
+        ],
+        "render_record_file_available": true,
+        "platform_render_identity_available": false
+      },
+      "source_snapshot": {
+        "base_parse_run_id": "prun_9786e09977d42899fd8990a7ba9f3d50",
+        "base_projection_id": "drp_4cd14ec6eb013a726abe1557517f912b",
+        "base_document_ir_hash": "sha256:369f846726deae715d9596e0d91c1f54fd57b19e2cb19028337a841fcf3fae8d",
+        "source_file_sha256": "df84bc9332bb6ecfad4aa4ef0be311a0bfdc583cdb9b29a3fb1083f674728762"
+      },
+      "first_unit_id": "dblock_88f54f7bbdaaf378536e6442",
+      "first_fragment": "【禁",
+      "second_unit_id": "dblock_db8a3098a5cbc66fd52c6061",
+      "second_fragment": "忌】",
+      "merged_heading": "【禁忌】",
+      "anchor_context": "two_heading_fragment_units",
+      "ranges": [
+        {
+          "unit_id": "dblock_88f54f7bbdaaf378536e6442",
+          "start": 0,
+          "end": 2,
+          "expected_text": "【禁",
+          "text_hash": "sha256:8ebacfebb977c51cecf1cdb824259a0f1e1fddc98ad2646889f70d8b921cc59f",
+          "block_hash": "sha256:bb2258bac4111e7c4101b619505043929ba7cccadcb67926af99e67a2804e7a1"
+        },
+        {
+          "unit_id": "dblock_db8a3098a5cbc66fd52c6061",
+          "start": 0,
+          "end": 2,
+          "expected_text": "忌】",
+          "text_hash": "sha256:9e6680074ff44089a0ca72c7e0ee9b4090ecc393d97216fae4fe281b6e5d5d15",
+          "block_hash": "sha256:979426e37b8e9ad6b2c2e2c505781dce98044efba77aadd01ec27d3d4487fa2c"
+        }
+      ],
+      "after_unit_id": "dblock_88f54f7bbdaaf378536e6442",
+      "after_unit_text": "【禁",
+      "after_unit_text_hash": "sha256:8ebacfebb977c51cecf1cdb824259a0f1e1fddc98ad2646889f70d8b921cc59f",
+      "next_unit_id": "dblock_db8a3098a5cbc66fd52c6061",
+      "next_unit_text": "忌】1、对本品过敏者禁用。2、出血性脑梗死患者禁用。3、脑梗",
+      "next_unit_text_hash": "sha256:9e6680074ff44089a0ca72c7e0ee9b4090ecc393d97216fae4fe281b6e5d5d15",
+      "comparison_regions": [
+        {
+          "bbox": [
+            73,
+            872,
+            105,
+            887
+          ],
+          "bbox_source": "estimated",
+          "coordinate_derivation": "manual_estimate_on_original_page",
+          "range_index": 0
+        },
+        {
+          "bbox": [
+            115,
+            871,
+            144,
+            887
+          ],
+          "bbox_source": "estimated",
+          "coordinate_derivation": "manual_estimate_on_original_page",
+          "range_index": 1
+        }
+      ],
+      "bbox_source": "estimated",
+      "limits": {
+        "new_text_codepoints": 4,
+        "removed_text_codepoints": 4,
+        "operation_codepoints": 4,
+        "operation_codepoints_lower_bound": 4,
+        "operation_region_union_ratio": 0.000944,
+        "counting": "Unicode codepoints; max(new,removed); exact rectangle union"
+      },
+      "over_soft": false,
+      "over_hard": false,
+      "soft_reasons": [],
+      "hard_reasons": [],
+      "blocked_reasons": [
+        "heading_fragments_not_canonical_adjacent",
+        "heading_fragments_reversed_in_base_ir"
+      ]
+    }
+  ],
+  "over_soft": false,
+  "over_hard": false,
+  "soft_reasons": [],
+  "hard_reasons": [],
+  "page_limits": {
+    "1": {
+      "region_union_ratio": 0.000944,
+      "over_hard": false
+    },
+    "2": {
+      "region_union_ratio": 0.0,
+      "over_hard": false
+    }
+  },
+  "blocked": [
+    {
+      "kind": "manual_review_gap",
+      "page": 1,
+      "reason": "禁忌标题两片在IR中的顺序颠倒，当前restore_heading的顺向相邻约束不满足；保留逐字草稿待重新定位。"
+    },
+    {
+      "page": 1,
+      "kind": "item_blocked",
+      "client_item_id": "e57feb4e-001",
+      "reason": "heading_fragments_not_canonical_adjacent; heading_fragments_reversed_in_base_ir"
+    }
+  ],
+  "page_reviews": [
+    {
+      "page": 1,
+      "full_page_images": [
+        "tasks/kb-chunking-direction-2026-11-04/verify-manual-list/images/M25_e57feb4e_p1.png"
+      ],
+      "crop_images": [],
+      "viewed_images": [
+        "M25_e57feb4e_p1.png"
+      ],
+      "full_page_viewed": true
+    },
+    {
+      "page": 2,
+      "full_page_images": [
+        "tasks/kb-chunking-direction-2026-11-04/verify-manual-list/images/M25_e57feb4e_p2.png"
+      ],
+      "crop_images": [],
+      "viewed_images": [
+        "M25_e57feb4e_p2.png"
+      ],
+      "full_page_viewed": true
+    }
+  ],
+  "recommend_replace_file": false,
+  "recommend_replace_file_reasons": [],
+  "notes": [],
+  "conversion_requirements": [
+    "这是离线待确认草稿，尚未导入；不得直接用作确认凭据。",
+    "导入前读取实时完整正文序列，校验基础版本、双方hash与精确范围；旧快照不证明当前活动身份。",
+    "离线截图hash不是平台render_id/整页PNG确认hash；需取得平台原页图并重新框选/绑定。",
+    "先解决blocked与硬上限；不得靠拆分大段或省略条目绕过限额。"
+  ]
+}

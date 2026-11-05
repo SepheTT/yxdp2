@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>补录编辑器</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:#1B5FE0}a:hover{color:#1449B0}
+</style>
+</helmet>
+<div style="width: 1440px; height: 980px; box-sizing: border-box; background: rgba(15,28,46,0.35); font-family: 'PingFang SC','Microsoft YaHei',system-ui,sans-serif; color: #0F1C2E; padding: 16px 28px">
+<div style="width: 100%; height: 100%; background: #ffffff; border-radius: 16px; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 16px 48px rgba(15,28,46,0.25)">
+  <div style="padding: 16px 24px; border-bottom: 1px solid #E3EAF4; display: flex; align-items: center; gap: 16px">
+    <div style="display: flex; flex-direction: column; gap: 4px; flex-grow: 1">
+      <div style="font-size: 17px; font-weight: 700">对照原图补录正文 · 注射用乳糖酸红霉素说明书 · 第 1 页 / 共 2 页</div>
+      <div style="font-size: 13px; color: #5A6B82">左边看原图，右边是系统识别出的文字。只补原件上确实有、但没识别出来或识别错的字。</div>
+    </div>
+    <button type="button" style="height: 34px; padding: 0 12px; border-radius: 8px; border: 1px solid #9DB0CC; background: #ffffff; font-size: 13px">‹ 上一页</button>
+    <button type="button" style="height: 34px; padding: 0 12px; border-radius: 8px; border: 1px solid #9DB0CC; background: #ffffff; font-size: 13px">下一页 ›</button>
+    <button type="button" aria-label="关闭" style="height: 34px; width: 34px; border-radius: 8px; border: 0; background: #F1F5FB; font-size: 16px">✕</button>
+  </div>
+  <div style="display: flex; flex-grow: 1; min-height: 0">
+    <div style="width: 640px; border-right: 1px solid #E3EAF4; display: flex; flex-direction: column; padding: 14px 18px; gap: 10px; background: #F7FAFD">
+      <div style="display: flex; gap: 8px; align-items: center; font-size: 12px">
+        <span style="font-weight: 700; font-size: 13px">原图</span>
+        <span style="border: 1px solid #9DB0CC; border-radius: 6px; padding: 3px 8px; background: #ffffff">适合宽度</span>
+        <span style="border: 1px solid #9DB0CC; border-radius: 6px; padding: 3px 8px; background: #ffffff">－</span>
+        <span style="border: 1px solid #9DB0CC; border-radius: 6px; padding: 3px 8px; background: #ffffff">＋</span>
+        <span style="color: #5A6B82">120%</span>
+        <span style="border: 1px solid #9DB0CC; border-radius: 6px; padding: 3px 8px; background: #ffffff">↻ 转 90°</span>
+        <span style="border: 1px solid #1B5FE0; color: #1B5FE0; border-radius: 6px; padding: 3px 8px; background: #ffffff">□ 框选位置</span>
+        <span style="border: 1px solid #9DB0CC; border-radius: 6px; padding: 3px 8px; background: #ffffff">显示已识别段落框 ✓</span>
+      </div>
+      <div style="flex-grow: 1; background: #ffffff; border: 1px solid #D6E0EE; border-radius: 8px; padding: 22px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; overflow: hidden">
+        <div style="display: flex; flex-direction: column; gap: 12px">
+          <div style="border: 1px solid #B8C6DA; border-radius: 4px; padding: 6px; position: relative"><span style="position: absolute; left: -1px; top: -1px; background: #5A6B82; color: #ffffff; font-size: 10px; padding: 0 4px; border-radius: 3px">①</span><div style="height: 10px; background: #2B3A50; margin: 8px 0 6px; width: 85%"></div><div style="height: 6px; background: #C9D3E1; margin-bottom: 4px"></div><div style="height: 6px; background: #C9D3E1; width: 70%"></div></div>
+          <div style="border: 1px solid #B8C6DA; border-radius: 4px; padding: 6px; position: relative"><span style="position: absolute; left: -1px; top: -1px; background: #5A6B82; color: #ffffff; font-size: 10px; padding: 0 4px; border-radius: 3px">②</span><div style="height: 6px; background: #C9D3E1; margin: 10px 0 4px"></div><div style="height: 6px; background: #C9D3E1; margin-bottom: 4px"></div><div style="height: 6px; background: #C9D3E1; margin-bottom: 4px"></div><div style="height: 6px; background: #C9D3E1; width: 60%"></div></div>
+          <div style="border: 1px solid #B8C6DA; border-radius: 4px; padding: 6px; position: relative; height: 150px"><span style="position: absolute; left: -1px; top: -1px; background: #5A6B82; color: #ffffff; font-size: 10px; padding: 0 4px; border-radius: 3px">③–⑥</span><div style="height: 6px; background: #C9D3E1; margin: 10px 0 4px"></div><div style="height: 6px; background: #C9D3E1; margin-bottom: 4px"></div><div style="height: 6px; background: #C9D3E1; width: 80%"></div></div>
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 12px">
+          <div style="border: 1px solid #B8C6DA; border-radius: 4px; padding: 6px; position: relative; height: 170px"><span style="position: absolute; left: -1px; top: -1px; background: #5A6B82; color: #ffffff; font-size: 10px; padding: 0 4px; border-radius: 3px">⑦–⑧</span><div style="height: 6px; background: #C9D3E1; margin: 10px 0 4px"></div><div style="height: 6px; background: #C9D3E1; margin-bottom: 4px"></div><div style="height: 6px; background: #C9D3E1; width: 75%"></div></div>
+          <div style="border: 2px solid #1B5FE0; border-radius: 4px; padding: 6px; position: relative; background: rgba(27,95,224,0.05)"><span style="position: absolute; left: -2px; top: -2px; background: #1B5FE0; color: #ffffff; font-size: 10px; padding: 0 4px; border-radius: 3px">⑨</span><div style="height: 8px; background: #2B3A50; margin: 10px 0 5px; width: 40%"></div><div style="height: 6px; background: #C9D3E1; margin-bottom: 4px"></div><div style="height: 6px; background: #C9D3E1; margin-bottom: 4px"></div><div style="height: 6px; background: #C9D3E1; width: 55%"></div></div>
+          <div style="border: 2px dashed #F59E0B; border-radius: 4px; padding: 6px; position: relative; background: rgba(245,158,11,0.08)"><span style="position: absolute; left: -2px; top: -2px; background: #F59E0B; color: #ffffff; font-size: 10px; padding: 0 4px; border-radius: 3px">草稿 #1</span><div style="height: 8px; background: #2B3A50; margin: 10px 0 5px; width: 30%"></div><div style="height: 6px; background: #8A97AA; width: 90%"></div><div style="font-size: 10px; color: #B45309; margin-top: 4px">原图上有、未被识别的一行</div></div>
+          <div style="border: 1px solid #B8C6DA; border-radius: 4px; padding: 6px; position: relative"><span style="position: absolute; left: -1px; top: -1px; background: #5A6B82; color: #ffffff; font-size: 10px; padding: 0 4px; border-radius: 3px">⑩</span><div style="height: 8px; background: #2B3A50; margin: 10px 0 5px; width: 45%"></div><div style="height: 6px; background: #C9D3E1; margin-bottom: 4px"></div><div style="height: 6px; background: #C9D3E1; width: 70%"></div></div>
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 12px">
+          <div style="border: 1px solid #B8C6DA; border-radius: 4px; padding: 6px; position: relative; height: 230px"><span style="position: absolute; left: -1px; top: -1px; background: #5A6B82; color: #ffffff; font-size: 10px; padding: 0 4px; border-radius: 3px">⑪–⑬</span><div style="height: 6px; background: #C9D3E1; margin: 10px 0 4px"></div><div style="height: 6px; background: #C9D3E1; margin-bottom: 4px"></div><div style="height: 6px; background: #C9D3E1; width: 65%"></div></div>
+          <div style="border: 1px solid #B8C6DA; border-radius: 4px; padding: 6px; position: relative"><span style="position: absolute; left: -1px; top: -1px; background: #5A6B82; color: #ffffff; font-size: 10px; padding: 0 4px; border-radius: 3px">⑭</span><div style="height: 6px; background: #C9D3E1; margin: 10px 0 4px"></div><div style="height: 6px; background: #C9D3E1; width: 50%"></div></div>
+        </div>
+      </div>
+      <div style="font-size: 12px; color: #5A6B82; display: flex; justify-content: space-between"><span>编号框 = 已识别并定位的段落（与右侧编号一致）；框外是否漏字请对照原图判断。</span><a href="#">在新窗口放大原页</a></div>
+    </div>
+    <div style="flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; padding: 14px 20px; gap: 6px; overflow: hidden">
+      <div style="font-size: 13px; font-weight: 700; margin-bottom: 4px">系统识别的文字（按阅读顺序）</div>
+      <div style="font-size: 12px; color: #1B5FE0; border: 1px dashed #B8C6DA; border-radius: 6px; padding: 3px 10px; width: fit-content">＋ 补一段（页首）</div>
+      <div style="font-size: 13px; line-height: 1.6"><b style="color: #5A6B82">①</b> 注射用乳糖酸红霉素说明书 请仔细阅读说明书并在医师指导下使用</div>
+      <div style="font-size: 12px; color: #8A97AA">… ②–⑧ …</div>
+      <div style="font-size: 13px; line-height: 1.6; background: rgba(27,95,224,0.06); border-radius: 6px; padding: 4px 6px"><b style="color: #1B5FE0">⑨</b>【不良反应】1.胃肠道反应多见，有腹泻、恶心、呕吐……心律失常、口腔或阴道念珠菌感染。</div>
+      <div style="border-left: 3px solid #F59E0B; padding-left: 12px; display: flex; flex-direction: column; gap: 8px">
+        <div style="font-size: 12px; color: #B45309; font-weight: 600">＋ 补一段 ◀ 已选中这里（⑨ 之后、⑩ 之前）</div>
+        <div style="border: 1px solid #D6E0EE; border-radius: 12px; padding: 14px; display: flex; flex-direction: column; gap: 10px; box-shadow: 0 4px 12px rgba(15,28,46,0.06)">
+          <div style="font-size: 13px; font-weight: 700">新补录 #1</div>
+          <div style="display: flex; gap: 16px; font-size: 13px"><label><input type="radio" name="t" checked="checked"> 补漏掉的文字</label><label><input type="radio" name="t"> 补/修标题</label><label><input type="radio" name="t"> 改错字</label></div>
+          <label style="font-size: 12px; color: #5A6B82" for="txt">补的内容（逐字照原图抄）</label>
+          <input id="txt" type="text" value="【禁　忌】对红霉素类药物过敏者禁用。" style="height: 36px; border: 1px solid #9DB0CC; border-radius: 8px; padding: 0 10px; font-size: 14px">
+          <div style="font-size: 12px; display: flex; gap: 12px"><span style="color: #0F766E">原图位置：已框选 ✓</span><a href="#">重新框选</a><span style="color: #5A6B82">18 字 / 上限 256</span></div>
+          <div style="background: #F7FAFD; border-radius: 8px; padding: 10px 12px; font-size: 13px; line-height: 1.8">
+            <div style="font-size: 11px; color: #5A6B82">预览</div>
+            <div style="color: #8A97AA">…心律失常、口腔或阴道念珠菌感染。</div>
+            <div style="background: rgba(20,184,166,0.16); border-radius: 4px; padding: 0 4px"><b>【禁　忌】</b>对红霉素类药物过敏者<b>禁</b>用。</div>
+            <div style="color: #8A97AA">【注意事项】1.溶血性链球菌感染…</div>
+          </div>
+          <div style="display: flex; justify-content: flex-end; gap: 8px"><button type="button" style="height: 34px; padding: 0 14px; border-radius: 8px; border: 1px solid #9DB0CC; background: #ffffff; font-size: 13px">取消</button><button type="button" style="height: 34px; padding: 0 14px; border-radius: 8px; border: 0; background: #1B5FE0; color: #ffffff; font-size: 13px">存为草稿</button></div>
+        </div>
+      </div>
+      <div style="font-size: 13px; line-height: 1.6"><b style="color: #5A6B82">⑩</b>【注意事项】1.溶血性链球菌感染用本品治疗时，至少需持续10日……</div>
+      <div style="font-size: 12px; color: #1B5FE0; border: 1px dashed #B8C6DA; border-radius: 6px; padding: 3px 10px; width: fit-content">＋</div>
+      <div style="font-size: 13px; line-height: 1.6"><b style="color: #5A6B82">⑪</b>【孕妇及哺乳期妇女用药】……</div>
+      <div style="font-size: 12px; color: #8A97AA">… ⑫–⑭ …</div>
+    </div>
+  </div>
+  <div style="border-top: 1px solid #E3EAF4; padding: 14px 24px; display: flex; align-items: center; gap: 16px; background: #FBFCFE">
+    <div style="font-size: 13px; color: #5A6B82">本页草稿 2 处：待确认 1 · 已确认 1</div>
+    <a href="Queue.dc.html" style="font-size: 13px">查看本文档全部补录（3）</a>
+    <div style="flex-grow: 1"></div>
+    <label style="font-size: 13px; display: flex; gap: 6px; align-items: center"><input type="checkbox"> 我已对照原图逐字核对，包括数字、单位、“不/禁/慎”等字。</label>
+    <a href="Apply.dc.html" style="height: 38px; display: flex; align-items: center; padding: 0 18px; border-radius: 8px; background: #1B5FE0; color: #ffffff; font-size: 14px; font-weight: 600; text-decoration: none">应用已确认的 2 处</a>
+  </div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":980}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

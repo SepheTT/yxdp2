@@ -1,0 +1,9 @@
+{
+  "name": "frontend-recognition",
+  "command": [
+    "node_modules/.bin/tsx",
+    "src/lib/evidence-recognition.test.ts"
+  ],
+  "exit": 0,
+  "seconds": 0.264
+}

@@ -1,0 +1,1 @@
+After final full-suite launch, round5 test assertions were strengthened to also execute normalized gateway candidate -> full-unit publication -> validate_controlled_excerpt_result_for_commit and exact-window raw receipt checks. No production code changed. Final targeted modules rerun these assertions.

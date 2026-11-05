@@ -1,0 +1,9 @@
+{
+  "name": "frontend-singletons",
+  "command": [
+    "node",
+    "scripts/check-radix-singletons.mjs"
+  ],
+  "exit": 0,
+  "seconds": 1.519
+}

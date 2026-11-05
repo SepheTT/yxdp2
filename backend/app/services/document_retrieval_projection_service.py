@@ -34,6 +34,7 @@ from app.services.document_structure_contract import (
     graph_qa_eligible, FIGURE_CAPTION_POLICY, FIGURE_TEXT_POLICY, FIGURE_TEXT_KIND, figure_text_binding, figure_text_from_ref,
 )
 from app.services.document_structure_serialization_service import linearize_figure_edge
+from app.services.text_supplement_contract import retrieval_source_boundary
 
 MAX_CHUNK_CHARS = 1100
 
@@ -825,6 +826,10 @@ def build_document_retrieval_projection(
                 }
             )
             continue
+        if source_ref_value.get("source_type") == "confirmed_document_text":
+            from app.services.text_supplement_contract import validate_segmented_source
+
+            validate_segmented_source(block, document_ir)
         chunk_kind = _BLOCK_KIND_TO_CHUNK_KIND.get(
             block_kind, CHUNK_KIND_BODY
         )
@@ -1088,6 +1093,7 @@ def retrieval_payload(chunk: dict[str, Any], *, projection_write_token: str, is_
 # v3 API is additive until the v3 schema/activation owner wires it in.
 
 RETRIEVAL_PROJECTION_V3_SCHEMA_VERSION = VNEXT_RETRIEVAL_PROJECTION_SCHEMA_VERSION
+BODY_SOURCE_POLICY = "position_bound_body/v1"
 DETERMINISTIC_UNICODE_TOKENIZER_VERSION = UNICODE_TOKENIZER_VERSION
 DEFAULT_V3_CHILD_MAX_TOKENS = CHILD_TOKEN_CAP
 DEFAULT_V3_TOKEN_OVERLAP = OVERSIZED_SENTENCE_OVERLAP_TOKENS
@@ -1305,6 +1311,12 @@ def projection_v3_identity_hash(
         parent_max_tokens=int(chunk_policy.get("parent_max_tokens") or 0),
         sentence_boundary_policy=str(chunk_policy.get("sentence_boundary_policy") or ""),
     )
+    body_policy = chunk_policy.get("body_source_policy")
+    if body_policy is not None:
+        if body_policy != BODY_SOURCE_POLICY:
+            raise ProjectionV3Error("body_source_policy_unsupported")
+        base_identity = canonical_hash({"base_projection_identity_hash": base_identity,
+                                        "body_source_policy": body_policy})
     reading_policy = chunk_policy.get("reading_group_policy")
     if reading_policy is not None:
         from app.services.document_reading_group_service import READING_GROUP_POLICY
@@ -1512,6 +1524,7 @@ def build_document_retrieval_projection_v3(
         "parent_max_tokens": int(parent_max_tokens),
         "sentence_boundary_policy": "unicode_sentence_then_oversized_token_window/v1",
         "reading_group_policy": READING_GROUP_POLICY,
+        "body_source_policy": BODY_SOURCE_POLICY,
         "table_continuation_policy": TABLE_CONTINUATION_POLICY,
     }
     if figure_text_policy not in {None, FIGURE_TEXT_POLICY}:
@@ -1732,6 +1745,13 @@ def build_document_retrieval_projection_v3(
             )
             excluded.append(dict(coverage[("block", block_id)]))
             continue
+        if (block.get("source_ref") or {}).get("source_type") == "confirmed_document_text":
+            from app.services.text_supplement_contract import validate_segmented_source
+
+            validate_segmented_source(original, document_ir)
+        # Positions and receipts bind the original IR block. Structural heading
+        # children carry only char ranges into that block, never a new receipt.
+        boundary = retrieval_source_boundary(original)
         _emit_windows(
             chunk_kind=_BLOCK_KIND_TO_CHUNK_KIND.get(block_kind, CHUNK_KIND_BODY),
             unit_kind="block",
@@ -1746,18 +1766,22 @@ def build_document_retrieval_projection_v3(
             source_ref={
                 "unit_kind": "block",
                 "block_id": original["block_id"],
-                "source_item_id": block.get("source_item_id"),
+                **({"source_item_id": block.get("source_item_id")}
+                   if (block.get("source_boundary_receipt") or {}).get("contract_version")
+                   not in {"mineru_source_bound/v1", "text-supplement-source/v1"} else {}),
                 "block_kind": original.get("block_kind"),
                 "role_hint": original.get("role_hint"),
                 **({"label_heading_span": span} if span else {}),
                 "page_no": _int_or_none(block.get("page_no")),
                 "page_order_index": _int_or_none(block.get("page_order_index")),
-                "locator": block.get("locator"),
-                "bbox": block.get("bbox"),
-                "source_fragment_coverage_status": block.get(
-                    "source_fragment_coverage_status"
+                "locator": block.get("locator") or mineru_ir._block_locator(
+                    block.get("page_no"), block.get("page_order_index"), block.get("bbox")
                 ),
-                "source_boundary_receipt": block.get("source_boundary_receipt"),
+                "bbox": (boundary or {}).get("bbox", original.get("bbox")),
+                "source_fragment_coverage_status": (boundary or {}).get(
+                    "source_fragment_coverage_status", block.get("source_fragment_coverage_status")
+                ),
+                "source_boundary_receipt": boundary,
                 **({"program_recognition": document_ir["program_recognition"]}
                    if document_ir.get("program_recognition") else {}),
             },
@@ -2498,6 +2522,12 @@ def validate_document_retrieval_projection_v3(
                     if isinstance(block.get("source_ref"), dict)
                     else ""
                 )
+                if source_type == "confirmed_document_text":
+                    from app.services.text_supplement_contract import validate_segmented_source
+
+                    validate_segmented_source(block, document_ir)
+                    if chunk_boundary != retrieval_source_boundary(block):
+                        raise ProjectionV3Error("projection_source_boundary_receipt_mismatch")
                 if source_type in {
                     "mineru_document_block",
                     "structured_page_text_fallback",
@@ -2532,7 +2562,8 @@ def validate_document_retrieval_projection_v3(
                         if (
                             not boundary
                             or not (verified_proof or ocr_proof)
-                            or chunk_boundary != boundary
+                            or chunk_boundary != (retrieval_source_boundary(block)
+                                if projection.get("chunk_policy", {}).get("body_source_policy") == BODY_SOURCE_POLICY else boundary)
                             or boundary.get("page_no") != chunk.get("page_no")
                             or block.get("page_no") != chunk.get("page_no")
                             or boundary.get("bbox") != ref.get("bbox")

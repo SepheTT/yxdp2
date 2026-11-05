@@ -7,6 +7,7 @@ import uuid
 from typing import Any, Optional
 
 from app.llm.output_sanitizer import sanitize_llm_text, strip_internal_tool_markup
+from app.services.document_source_public_view import FIGURE_NOTICE, NOTICE as PUBLIC_NOTICE, publication_view
 
 
 def _sanitize_display_text(role: str, content: str) -> str:
@@ -212,6 +213,10 @@ def _controlled_excerpt_from_artifact(value: Any) -> Optional[dict[str, Any]]:
             return None
         if expected[2] is not None and review.get("schema_version") != expected[2]:
             return None
+    from app.services.document_evidence_status_service import NEUTRAL_VERSIONS
+
+    if original_publication.get("schema_version") in NEUTRAL_VERSIONS:
+        return publication_view(original_publication)
     return dict(original_publication)
 
 
@@ -551,12 +556,29 @@ def core_to_ui_messages(
                     # check in the source-expansion endpoint.
                     source_qa = {key: v.get(key) for key in (
                         "version", "turn_id", "status", "completeness", "semantic_review", "display", "question", "scope")}
-                    source_qa["sources"] = {key: {"title": item.get("title"), "page": item.get("page"), "locator": item.get("locator"),
-                        **({field: item.get(field) for field in ('source_type', 'match_label', 'package_version', 'data_license')}
-                           if item.get('source_type') == 'label_package' else {}),
-                        **({"recognition_notice": item["recognition_notice"]}
-                           if item.get("recognition_notice") == "程序识别；人工核验状态未确认" else {})}
-                        for key, item in (v.get("sources") or {}).items() if isinstance(item, dict)}
+                    source_qa["sources"] = {
+                        key: {
+                            "title": item.get("title"),
+                            "page": item.get("page"),
+                            "locator": item.get("locator"),
+                            **(
+                                {
+                                    field: item.get(field)
+                                    for field in ("source_type", "match_label", "package_version", "data_license")
+                                }
+                                if item.get("source_type") == "label_package"
+                                else {}
+                            ),
+                            **(
+                                {"recognition_notice": item["recognition_notice"]}
+                                if item.get("recognition_notice")
+                                in {"程序识别；人工核验状态未确认", PUBLIC_NOTICE, FIGURE_NOTICE}
+                                else {}
+                            ),
+                        }
+                        for key, item in (v.get("sources") or {}).items()
+                        if isinstance(item, dict)
+                    }
             except (ValueError, TypeError):
                 pass
         knowledge_grounding = None

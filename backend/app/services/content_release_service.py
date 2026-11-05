@@ -68,6 +68,41 @@ class ContentAssetPayload:
     files: dict[str, bytes]
 
 
+class TextSupplementReleaseError(ContentReleaseError):
+    def __init__(self, documents):
+        self.documents = documents
+        super().__init__(
+            "content_release_text_supplement_unsupported",
+            category="remediation_required",
+            detail="这些资料在本机有正文补录，普通内容发布暂不携带。请在目标机导入同样的补录并重新确认。当前发布已阻止。",
+            blockers=documents,
+        )
+
+    def as_dict(self):
+        return {**super().as_dict(), "blocking_documents": self.documents, "next_action": "manual_import_and_reconfirm"}
+
+
+def _block_supplemented_release(conn, identities):
+    from app.services.text_supplement_service import release_blockers
+
+    documents = {str(i.get("doc_id")) for i in identities if i.get("doc_id")}
+    distilled = [str(i["document_id"]) for i in identities if i.get("document_id")]
+    if distilled:
+        mapped = fetch_all(
+            conn, "SELECT source_document_id FROM distilled_documents WHERE document_id=ANY(%s)", (distilled,)
+        )
+        documents.update(str(r["source_document_id"]) for r in mapped if r.get("source_document_id"))
+    blocked = release_blockers(conn, list(documents))
+    if blocked:
+        raise TextSupplementReleaseError(blocked)
+
+
+def _block_cached_supplemented_release(conn, row):
+    result = loads_json(row.get("result_json"), {}) or {}
+    inventory = result.get("sealed_collection") or (result.get("manifest_preview") or {}).get("assets") or []
+    identities = [item.get("source_identity") or {} for item in inventory]
+    identities.extend(loads_json(row.get("items_json"), []) or [])
+    _block_supplemented_release(conn, identities)
 
 
 def _load_export(conn: Any, release_id: str, *, lock: bool = False) -> dict[str, Any]:
@@ -384,8 +419,6 @@ def get_content_release(conn: Any, release_id: str) -> dict[str, Any]:
 def _asset_prefix(asset_key: str) -> str:
     digest = sha256_uri(asset_key.encode("utf-8"))[7:23]
     return f"payload/assets/{digest}"
-
-
 
 
 def _json_value(row: Mapping[str, Any], field: str, default: Any) -> Any:
@@ -1110,6 +1143,7 @@ def _serialize_release(conn: Any, row: Mapping[str, Any]) -> dict[str, Any]:
         if key in payloads and payloads[key] != payload:
             raise ContentReleaseError("general_skill_closure_identity_conflict")
         payloads[key] = payload
+    _block_supplemented_release(conn, [item.manifest.get("source_identity") or {} for item in payloads.values()])
     for payload in payloads.values():
         overlap = set(files).intersection(payload.files)
         if overlap:
@@ -1166,6 +1200,7 @@ def _serialize_release(conn: Any, row: Mapping[str, Any]) -> dict[str, Any]:
 def preflight_content_release(conn: Any, release_id: str) -> dict[str, Any]:
     row = _load_export(conn, release_id, lock=True)
     if str(row.get("status") or "") == "exported":
+        _block_cached_supplemented_release(conn, row)
         return get_content_release(conn, release_id)
     if str(row.get("status") or "") not in _CONTENT_RELEASE_STATUSES:
         raise ContentReleaseError("content_release_state_invalid")
@@ -1175,6 +1210,9 @@ def preflight_content_release(conn: Any, release_id: str) -> dict[str, Any]:
         row = {**row, "result_json": dumps_json(result)}
         payload = _serialize_release(conn, row)
     except ContentReleaseError as exc:
+        if exc.code == "content_release_text_supplement_unsupported":
+            raise
+
         result = loads_json(row.get("result_json"), {}) or {}
         result.update({"summary": None, "blockers": [exc.as_dict()]})
         conn.execute(
@@ -1266,6 +1304,7 @@ def _write_deterministic_zip(path: Path, entries: Mapping[str, bytes]) -> None:
 def export_content_release(conn: Any, release_id: str) -> dict[str, Any]:
     row = _load_export(conn, release_id, lock=True)
     if str(row.get("status") or "") == "exported":
+        _block_cached_supplemented_release(conn, row)
         return get_content_release(conn, release_id)
     if str(row.get("status") or "") != "preflight_passed":
         raise ContentReleaseError(
@@ -1319,6 +1358,7 @@ def export_content_release(conn: Any, release_id: str) -> dict[str, Any]:
 
 def content_release_download_path(conn: Any, release_id: str) -> Path:
     row = _load_export(conn, release_id)
+    _block_cached_supplemented_release(conn, row)
     if str(row.get("status") or "") != "exported":
         raise ContentReleaseError("content_release_not_exported")
     result = loads_json(row.get("result_json"), {}) or {}

@@ -1,0 +1,215 @@
+{
+  "database": "pharmacy_review_textsupp_round6_test",
+  "backend_full": {
+    "tests": 15324,
+    "seconds": 930.595,
+    "failures": 3,
+    "errors": 0,
+    "skipped": 106,
+    "failure_names": [
+      "test_absence_completeness_is_request_scoped_for_record_and_tool (integration.test_label_catalog_pg.CatalogPg.test_absence_completeness_is_request_scoped_for_record_and_tool) (product={'generic_name': '缺货药注射液', 'approval_number': 'OTHER'})",
+      "test_absence_completeness_is_request_scoped_for_record_and_tool (integration.test_label_catalog_pg.CatalogPg.test_absence_completeness_is_request_scoped_for_record_and_tool) (product={'generic_name': '无关药片', 'approval_number': 'REQUEST'})",
+      "test_pi_turn_freezes_explicit_reference_scope (unit.test_chat_reference_retrieval.TestPiAndSpecializedIngress.test_pi_turn_freezes_explicit_reference_scope)"
+    ],
+    "error_names": [],
+    "log": "tasks/text-supplement-2026-11-04/round6/backend-full.log",
+    "process": {
+      "name": "backend-full",
+      "command": [
+        "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-textsupp/backend/.venv/bin/python",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "backend/tests",
+        "-p",
+        "test_*.py",
+        "-v"
+      ],
+      "exit": 1,
+      "seconds": 942.14
+    }
+  },
+  "main_comparison_sha": "8a9a0b57dd15a175b899b81723a5692380f7803b",
+  "main_comparison": {
+    "tests": 13,
+    "seconds": 2.694,
+    "failures": 3,
+    "errors": 0,
+    "skipped": 0,
+    "failure_names": [
+      "test_absence_completeness_is_request_scoped_for_record_and_tool (backend.tests.integration.test_label_catalog_pg.CatalogPg.test_absence_completeness_is_request_scoped_for_record_and_tool) (product={'generic_name': '缺货药注射液', 'approval_number': 'OTHER'})",
+      "test_absence_completeness_is_request_scoped_for_record_and_tool (backend.tests.integration.test_label_catalog_pg.CatalogPg.test_absence_completeness_is_request_scoped_for_record_and_tool) (product={'generic_name': '无关药片', 'approval_number': 'REQUEST'})",
+      "test_pi_turn_freezes_explicit_reference_scope (backend.tests.unit.test_chat_reference_retrieval.TestPiAndSpecializedIngress.test_pi_turn_freezes_explicit_reference_scope)"
+    ],
+    "error_names": [],
+    "log": "tasks/text-supplement-2026-11-04/round6/main-baseline.log",
+    "process": {
+      "name": "main-baseline",
+      "command": [
+        "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-textsupp/backend/.venv/bin/python",
+        "-m",
+        "unittest",
+        "backend.tests.integration.test_label_catalog_pg.CatalogPg.test_absence_completeness_is_request_scoped_for_record_and_tool",
+        "backend.tests.unit.test_chat_reference_retrieval.TestPiAndSpecializedIngress.test_pi_turn_freezes_explicit_reference_scope",
+        "backend.tests.unit.test_startup_ddl_lock_pileup",
+        "-v"
+      ],
+      "exit": 1,
+      "seconds": 4.49
+    }
+  },
+  "targeted": {
+    "tests": 141,
+    "seconds": 3.447,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0,
+    "failure_names": [],
+    "error_names": [],
+    "log": "tasks/text-supplement-2026-11-04/round6/backend-targeted-final.log",
+    "process": {
+      "name": "backend-targeted-final",
+      "command": [
+        "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-textsupp/backend/.venv/bin/python",
+        "-m",
+        "unittest",
+        "backend.tests.unit.test_text_supplement",
+        "backend.tests.unit.test_text_supplement_service",
+        "backend.tests.unit.test_text_supplement_pg",
+        "backend.tests.unit.test_text_supplement_round3",
+        "backend.tests.unit.test_text_supplement_round4",
+        "backend.tests.unit.test_text_supplement_round5",
+        "backend.tests.unit.test_document_rag_vnext_builders",
+        "backend.tests.unit.test_text_supplement_round6",
+        "-v"
+      ],
+      "exit": 0,
+      "seconds": 5.064
+    }
+  },
+  "frontend": [
+    {
+      "name": "frontend-build",
+      "command": [
+        "npm",
+        "run",
+        "build"
+      ],
+      "exit": 0,
+      "seconds": 43.066
+    },
+    {
+      "name": "frontend-document-chat",
+      "command": [
+        "npm",
+        "run",
+        "test:document-grounded-chat"
+      ],
+      "exit": 0,
+      "seconds": 4.38
+    },
+    {
+      "name": "frontend-editor",
+      "command": [
+        "node_modules/.bin/tsx",
+        "src/components/library/text-supplement/TextSupplementEditor.dom.test.tsx"
+      ],
+      "exit": 0,
+      "seconds": 3.402
+    },
+    {
+      "name": "frontend-library",
+      "command": [
+        "npm",
+        "run",
+        "test:library-document-knowledge"
+      ],
+      "exit": 0,
+      "seconds": 17.488
+    },
+    {
+      "name": "frontend-pi-chat",
+      "command": [
+        "npm",
+        "run",
+        "test:chat-pi-runtime"
+      ],
+      "exit": 0,
+      "seconds": 3.709
+    },
+    {
+      "name": "frontend-positions",
+      "command": [
+        "node_modules/.bin/tsx",
+        "src/components/library/text-supplement/positions.test.ts"
+      ],
+      "exit": 0,
+      "seconds": 0.306
+    },
+    {
+      "name": "frontend-radix",
+      "command": [
+        "node_modules/.bin/tsx",
+        "src/components/library/text-supplement/RadixLayers.dom.test.tsx"
+      ],
+      "exit": 0,
+      "seconds": 1.753
+    },
+    {
+      "name": "frontend-recognition",
+      "command": [
+        "node_modules/.bin/tsx",
+        "src/lib/evidence-recognition.test.ts"
+      ],
+      "exit": 0,
+      "seconds": 0.414
+    },
+    {
+      "name": "frontend-singletons",
+      "command": [
+        "node",
+        "scripts/check-radix-singletons.mjs"
+      ],
+      "exit": 0,
+      "seconds": 1.648
+    },
+    {
+      "name": "frontend-types",
+      "command": [
+        "node_modules/.bin/tsc",
+        "--noEmit"
+      ],
+      "exit": 0,
+      "seconds": 2.171
+    }
+  ],
+  "runtime": {
+    "status": "not_required",
+    "reason": "no agent-runtime changes in round6"
+  },
+  "production_sources_unchanged_since_full_launch": true,
+  "test_only_changes_after_full_launch": [
+    "backend/tests/unit/test_text_supplement_round5.py"
+  ],
+  "test_only_changes_validation": "final targeted modules include stronger full-unit publication, commit validation and exact-window receipt assertions",
+  "database_connection_log_unique": [
+    "pharmacy_review_textsupp_round6_test"
+  ],
+  "source_hashes_file": "round6/source-sha256-before-full.json",
+  "discarded_full_runs": [
+    {
+      "log": "round6/backend-full-superseded.log",
+      "reason": "interrupted before shared gateway failure mapping; no result count used"
+    }
+  ],
+  "scope": {
+    "env_and_secrets_files": "not read",
+    "acceptance_databases_and_storage": "not connected or modified",
+    "main_stack": "not started or stopped",
+    "git_commit": "not performed",
+    "qdrant": "HTTP stub only; no existing collection touched",
+    "browser": "DOM regressions; no new live model/browser acceptance claimed"
+  },
+  "verdict": "READY"
+}

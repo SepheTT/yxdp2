@@ -1,0 +1,10 @@
+{
+  "name": "runtime-build",
+  "command": [
+    "npm",
+    "run",
+    "build"
+  ],
+  "exit": 0,
+  "seconds": 2.386
+}

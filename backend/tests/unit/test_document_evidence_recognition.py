@@ -90,7 +90,7 @@ class RecognitionTests(unittest.TestCase):
                 self.assertEqual([first["candidate_id"]], [e["unit_ref"] for e in publication["excerpts"]])
                 ref = publication["excerpts"][0]["source_ref"]
                 self.assertEqual({ref: first["evidence_recognition"]}, publication["evidence_status_by_source_ref"])
-                self.assertIn("人工核验状态未确认", publication["body_markdown"])
+                self.assertIn(status.NOTICE, publication["body_markdown"])
                 self.assertNotIn("表格引用 2", publication["body_markdown"])
                 self.assertEqual(issued["evidence_hash"], publication["review"]["evidence_hash"])
 
@@ -231,12 +231,20 @@ class RecognitionTests(unittest.TestCase):
                     self.assertIn(rule, reviewed["system_prompt"])
                 self.assertEqual(1, reviewed["review_execution"]["max_attempts"])
                 publication = result["publication"]
-                self.assertEqual("document-source-limited-explanation-publication/v" + ("11" if multi else "10"), publication["schema_version"])
+                self.assertEqual(
+                    "document-source-limited-explanation-publication/v" + ("15" if multi else "14"),
+                    publication["schema_version"],
+                )
                 quote._validate_publication(publication, context=context)
                 limited.validate_limited_explanation_publication(publication, context=context)
                 self.assertEqual(1, publication["body_markdown"].count(status.NOTICE))
                 self.assertEqual(unit["text"], publication["excerpts"][0]["text"])
-                self.assertEqual(publication, _controlled_excerpt_from_artifact({"controlled_excerpt_publication": publication}))
+                from app.services.document_source_public_view import publication_view
+
+                self.assertEqual(
+                    publication_view(publication),
+                    _controlled_excerpt_from_artifact({"controlled_excerpt_publication": publication}),
+                )
                 plain = copy.deepcopy(unit); plain.pop("evidence_recognition")
                 self.assertEqual(quote._validate_full_unit(context, plain)["source_ref"], publication["excerpts"][0]["source_ref"])
 
@@ -277,7 +285,7 @@ class RecognitionTests(unittest.TestCase):
             excerpt = quote._validate_full_unit(context, unit)
             new = quote._publication(context=context, status="published", excerpts=[excerpt])
             quote._validate_publication(new, context=context)
-            self.assertEqual("document-source-excerpt-publication/v" + ("9" if multi else "8"), new["schema_version"])
+            self.assertEqual("document-source-excerpt-publication/v" + ("13" if multi else "12"), new["schema_version"])
             core = status.validate_extension(new)
             before = copy.deepcopy(core)
             quote._validate_publication(core, context=context)

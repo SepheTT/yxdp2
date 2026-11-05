@@ -1,0 +1,9 @@
+{
+  "name": "frontend-positions",
+  "command": [
+    "node_modules/.bin/tsx",
+    "src/components/library/text-supplement/positions.test.ts"
+  ],
+  "exit": 0,
+  "seconds": 0.329
+}

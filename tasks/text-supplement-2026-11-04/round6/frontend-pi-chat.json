@@ -1,0 +1,10 @@
+{
+  "name": "frontend-pi-chat",
+  "command": [
+    "npm",
+    "run",
+    "test:chat-pi-runtime"
+  ],
+  "exit": 0,
+  "seconds": 3.709
+}

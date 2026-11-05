@@ -840,11 +840,13 @@ def build_controlled_excerpt_answer(
             **retrieval_kwargs,
         )
     except Exception as exc:
+        from app.services.document_source_reading_service import DocumentSourceReadingError
+        source_invalid = isinstance(exc, DocumentSourceReadingError)
         return fixed_controlled_excerpt_result(
             context,
-            status=STATUS_RETRIEVAL_FAILED,
+            status=STATUS_SOURCE_INVALID if source_invalid else STATUS_RETRIEVAL_FAILED,
             retrieval_status="failed",
-            failure_kind=type(exc).__name__,
+            failure_kind=exc.code if source_invalid else type(exc).__name__,
         )
 
     retrieval_status = str(retrieval_meta.get("retrieval_status") or "unknown")

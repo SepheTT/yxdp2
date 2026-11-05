@@ -1,0 +1,9 @@
+{
+  "name": "frontend-types",
+  "command": [
+    "node_modules/.bin/tsc",
+    "--noEmit"
+  ],
+  "exit": 0,
+  "seconds": 2.416
+}

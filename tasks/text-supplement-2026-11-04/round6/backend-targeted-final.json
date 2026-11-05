@@ -1,0 +1,19 @@
+{
+  "name": "backend-targeted-final",
+  "command": [
+    "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-textsupp/backend/.venv/bin/python",
+    "-m",
+    "unittest",
+    "backend.tests.unit.test_text_supplement",
+    "backend.tests.unit.test_text_supplement_service",
+    "backend.tests.unit.test_text_supplement_pg",
+    "backend.tests.unit.test_text_supplement_round3",
+    "backend.tests.unit.test_text_supplement_round4",
+    "backend.tests.unit.test_text_supplement_round5",
+    "backend.tests.unit.test_document_rag_vnext_builders",
+    "backend.tests.unit.test_text_supplement_round6",
+    "-v"
+  ],
+  "exit": 0,
+  "seconds": 5.064
+}

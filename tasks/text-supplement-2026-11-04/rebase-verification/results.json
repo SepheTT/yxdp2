@@ -1,0 +1,186 @@
+{
+  "head": "e278dcc240d786970da669d999f26ca7cdc289d5",
+  "main": "8a9a0b57dd15a175b899b81723a5692380f7803b",
+  "backend": {
+    "tests": 15346,
+    "seconds": 971.136,
+    "failures": 3,
+    "errors": 0,
+    "skipped": 106,
+    "failure_names": [
+      "test_absence_completeness_is_request_scoped_for_record_and_tool (integration.test_label_catalog_pg.CatalogPg.test_absence_completeness_is_request_scoped_for_record_and_tool) (product={'generic_name': '缺货药注射液', 'approval_number': 'OTHER'})",
+      "test_absence_completeness_is_request_scoped_for_record_and_tool (integration.test_label_catalog_pg.CatalogPg.test_absence_completeness_is_request_scoped_for_record_and_tool) (product={'generic_name': '无关药片', 'approval_number': 'REQUEST'})",
+      "test_pi_turn_freezes_explicit_reference_scope (unit.test_chat_reference_retrieval.TestPiAndSpecializedIngress.test_pi_turn_freezes_explicit_reference_scope)"
+    ],
+    "assertion_signatures": [
+      "Lists differ: ['label_unconfirmed'] != ['label_catalog_identity_incomplete']",
+      "Lists differ: ['label_unconfirmed'] != ['label_catalog_identity_incomplete']",
+      "{'doc_ids': ['doc-1'], 'file_ids': ['ref-1']} != {'doc_ids': ['doc-1']}"
+    ],
+    "process": {
+      "name": "backend-full",
+      "command": [
+        "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-textsupp/backend/.venv/bin/python",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "backend/tests",
+        "-p",
+        "test_*.py",
+        "-v"
+      ],
+      "exit": 1,
+      "seconds": 993.837
+    }
+  },
+  "main_comparison": {
+    "tests": 13,
+    "seconds": 2.233,
+    "failures": 3,
+    "errors": 0,
+    "skipped": 0,
+    "failure_names": [
+      "test_absence_completeness_is_request_scoped_for_record_and_tool (backend.tests.integration.test_label_catalog_pg.CatalogPg.test_absence_completeness_is_request_scoped_for_record_and_tool) (product={'generic_name': '缺货药注射液', 'approval_number': 'OTHER'})",
+      "test_absence_completeness_is_request_scoped_for_record_and_tool (backend.tests.integration.test_label_catalog_pg.CatalogPg.test_absence_completeness_is_request_scoped_for_record_and_tool) (product={'generic_name': '无关药片', 'approval_number': 'REQUEST'})",
+      "test_pi_turn_freezes_explicit_reference_scope (backend.tests.unit.test_chat_reference_retrieval.TestPiAndSpecializedIngress.test_pi_turn_freezes_explicit_reference_scope)"
+    ],
+    "assertion_signatures": [
+      "Lists differ: ['label_unconfirmed'] != ['label_catalog_identity_incomplete']",
+      "Lists differ: ['label_unconfirmed'] != ['label_catalog_identity_incomplete']",
+      "{'doc_ids': ['doc-1'], 'file_ids': ['ref-1']} != {'doc_ids': ['doc-1']}"
+    ],
+    "process": {
+      "name": "main-baseline",
+      "command": [
+        "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-textsupp/backend/.venv/bin/python",
+        "-m",
+        "unittest",
+        "backend.tests.integration.test_label_catalog_pg.CatalogPg.test_absence_completeness_is_request_scoped_for_record_and_tool",
+        "backend.tests.unit.test_chat_reference_retrieval.TestPiAndSpecializedIngress.test_pi_turn_freezes_explicit_reference_scope",
+        "backend.tests.unit.test_startup_ddl_lock_pileup",
+        "-v"
+      ],
+      "exit": 1,
+      "seconds": 3.635
+    }
+  },
+  "runtime": {
+    "tests": 322,
+    "pass": 322,
+    "fail": 0,
+    "cancelled": 0,
+    "skipped": 0,
+    "todo": 0
+  },
+  "other_checks": {
+    "runtime-build": {
+      "name": "runtime-build",
+      "command": [
+        "npm",
+        "run",
+        "build"
+      ],
+      "exit": 0,
+      "seconds": 2.42
+    },
+    "runtime-full": {
+      "name": "runtime-full",
+      "command": [
+        "node",
+        "--test",
+        "--test-concurrency=1",
+        "dist/test/agent-runtime-phase4-crash-prefix.test.js",
+        "dist/test/agent-runtime-phase4-service.test.js",
+        "dist/test/agent-runtime-phase5-authoring-service.test.js",
+        "dist/test/agent-runtime-phase5-crash-position12.test.js",
+        "dist/test/agent-runtime-phase6-capacity.test.js",
+        "dist/test/agent-runtime-phase6-default-agent.test.js",
+        "dist/test/agent-runtime-phase6-foundation.test.js",
+        "dist/test/agent-runtime-service.test.js",
+        "dist/test/composable-boundary-contract.test.js",
+        "dist/test/config.test.js",
+        "dist/test/contracts.test.js",
+        "dist/test/controlled-action-schema.test.js",
+        "dist/test/controlled-input-measurement.test.js",
+        "dist/test/deep-retrieval-deadline-closeout.test.js",
+        "dist/test/enhanced-source-task-settlement.test.js",
+        "dist/test/evidence-presentation.test.js",
+        "dist/test/figure-text-review-view.test.js",
+        "dist/test/file-calc-kb-miss.test.js",
+        "dist/test/gateway-provider.test.js",
+        "dist/test/host-bound-review-decisions.test.js",
+        "dist/test/http-request-log.test.js",
+        "dist/test/isolated-review-context.test.js",
+        "dist/test/json-review-integration.test.js",
+        "dist/test/manual-drive-adapter.test.js",
+        "dist/test/postgres-conformance.test.js",
+        "dist/test/postgres-manual-drive-adapter.test.js",
+        "dist/test/postgres-migrations-unit.test.js",
+        "dist/test/postgres-storage.test.js",
+        "dist/test/postgres-test-utils.test.js",
+        "dist/test/review-conversation-input.test.js",
+        "dist/test/review-delta-projection.test.js",
+        "dist/test/review-truncation-gateway.test.js",
+        "dist/test/run-projection.test.js",
+        "dist/test/source-continuation.test.js",
+        "dist/test/terminal-input-budget.test.js",
+        "dist/test/text-supplement-review-view.test.js",
+        "dist/test/tool-argument-recovery.test.js",
+        "dist/test/tool-deadline-reconciliation.test.js"
+      ],
+      "exit": 0,
+      "seconds": 42.106
+    },
+    "frontend-types": {
+      "name": "frontend-types",
+      "command": [
+        "npx",
+        "--no-install",
+        "tsc",
+        "--noEmit"
+      ],
+      "exit": 0,
+      "seconds": 11.28
+    },
+    "frontend-editor": {
+      "name": "frontend-editor",
+      "command": [
+        "node_modules/.bin/tsx",
+        "src/components/library/text-supplement/TextSupplementEditor.dom.test.tsx"
+      ],
+      "exit": 0,
+      "seconds": 2.347
+    },
+    "frontend-radix": {
+      "name": "frontend-radix",
+      "command": [
+        "node_modules/.bin/tsx",
+        "src/components/library/text-supplement/RadixLayers.dom.test.tsx"
+      ],
+      "exit": 0,
+      "seconds": 0.761
+    },
+    "frontend-build": {
+      "name": "frontend-build",
+      "command": [
+        "npm",
+        "run",
+        "build"
+      ],
+      "exit": 0,
+      "seconds": 42.087
+    }
+  },
+  "runtime_dist_diff_after_build": false,
+  "database_connection_log_unique": [
+    "pharmacy_review_textsupp_rebase_test"
+  ],
+  "product_code_changes": [],
+  "unrelated_tracked_change_preserved": "M tasks/text-supplement-2026-11-04/regression-3000-plan.md",
+  "discarded_main_attempt": {
+    "log": "main-baseline-incomplete-archive.log",
+    "reason": "Temporary main archive omitted scripts/ddi and scripts/labels fixture imports; archive completed and comparison rerun."
+  },
+  "verdict": "READY"
+}

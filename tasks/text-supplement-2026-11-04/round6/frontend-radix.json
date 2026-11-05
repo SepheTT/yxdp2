@@ -1,0 +1,9 @@
+{
+  "name": "frontend-radix",
+  "command": [
+    "node_modules/.bin/tsx",
+    "src/components/library/text-supplement/RadixLayers.dom.test.tsx"
+  ],
+  "exit": 0,
+  "seconds": 1.753
+}

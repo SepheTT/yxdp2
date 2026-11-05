@@ -3510,7 +3510,9 @@ def _public_units(
                     visible["reading_group_chunk_id"] = authority["chunk_id"]
             return joined_model_units(visible_units)
         return visible_units
-    return result
+    from app.services.document_source_public_view import source_view
+
+    return [source_view(s) for s in result]
 
 
 def _scope_contexts(context: dict[str, Any]) -> list[dict[str, Any]]:

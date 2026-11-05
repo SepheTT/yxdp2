@@ -21,8 +21,8 @@ def delivered_text(item):
 
 
 def figure_text_notice(hit):
-    """Tell the model a figure-text hit is program-recognized text only."""
+    """State the verified figure-text capability boundary."""
     if hit.get('source_type') != 'figure_text':
         return {}
-    from app.services.document_evidence_status_service import FIGURE_TEXT_NOTICE
-    return dict(notice=FIGURE_TEXT_NOTICE)
+    from app.services.document_source_public_view import FIGURE_NOTICE
+    return dict(notice=FIGURE_NOTICE)

@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>版本与退回</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:#1B5FE0}a:hover{color:#1449B0}
+</style>
+</helmet>
+<div style="width: 1440px; height: 820px; box-sizing: border-box; background: #EEF4FB; font-family: 'PingFang SC','Microsoft YaHei',system-ui,sans-serif; color: #0F1C2E; padding: 28px; display: flex; gap: 28px">
+  <div style="width: 760px; background: #ffffff; border-radius: 12px; border: 1px solid #D6E0EE; padding: 22px; display: flex; flex-direction: column; gap: 14px">
+    <div style="font-size: 18px; font-weight: 700">正文版本记录 · 注射用乳糖酸红霉素说明书</div>
+    <div style="font-size: 13px; color: #5A6B82">原 PDF 没变过。这里是系统读这份 PDF 得到的文字的各个版本。（和“管理版本”不同：那里是换原文件。）</div>
+    <div style="border: 1px solid #1B5FE0; border-radius: 10px; padding: 14px; display: flex; flex-direction: column; gap: 6px">
+      <div style="display: flex; align-items: center; gap: 10px; font-size: 14px"><span style="color: #1B5FE0">●</span><b>当前</b><span>11-05 10:40</span><span>补录 2 处（王药师确认）</span><div style="flex-grow: 1"></div><span style="color: #5A6B82">▾</span></div>
+      <div style="font-size: 13px; line-height: 1.8; padding-left: 22px; color: #3A4A60">· 第 2 页 改错字 <span style="text-decoration: line-through; color: #B91C1C">贮 躹</span> → 贮藏<br>· 第 2 页 补/修标题 【包装】<br><span style="color: #5A6B82">累计包含补录 3 处 · 表格修复 1 处</span></div>
+      <div style="padding-left: 22px; font-size: 12px"><a href="#">撤销其中一处…</a> <span style="color: #5A6B82">（生成一条反向草稿，照常确认、应用）</span></div>
+    </div>
+    <div style="border: 1px solid #D6E0EE; border-radius: 10px; padding: 12px 14px; display: flex; align-items: center; gap: 10px; font-size: 14px"><span style="color: #9DB0CC">○</span><span>11-04 21:42</span><span>补录 1 处（Claude 代核）</span><div style="flex-grow: 1"></div><button type="button" style="height: 30px; padding: 0 12px; border-radius: 8px; border: 1px solid #9DB0CC; background: #ffffff; font-size: 12px">退回到这个版本</button></div>
+    <div style="border: 1px solid #D6E0EE; border-radius: 10px; padding: 12px 14px; display: flex; align-items: center; gap: 10px; font-size: 14px"><span style="color: #9DB0CC">○</span><span>11-03 03:10</span><span>重新识别</span><div style="flex-grow: 1"></div><button type="button" style="height: 30px; padding: 0 12px; border-radius: 8px; border: 1px solid #9DB0CC; background: #ffffff; font-size: 12px">退回到这个版本</button></div>
+    <div style="border: 1px solid #D6E0EE; border-radius: 10px; padding: 12px 14px; display: flex; align-items: center; gap: 10px; font-size: 14px"><span style="color: #9DB0CC">○</span><span>10-12 14:00</span><span>表格修复：第 2 页 表 1</span><div style="flex-grow: 1"></div><button type="button" style="height: 30px; padding: 0 12px; border-radius: 8px; border: 1px solid #9DB0CC; background: #ffffff; font-size: 12px">退回到这个版本</button></div>
+    <div style="font-size: 12px; color: #5A6B82">只有文档所有者中的管理员看得到“退回”和“撤销”。展开某个版本只看到它当时累计包含的补录，后来的不会倒灌。</div>
+  </div>
+  <div style="flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 14px">
+    <div style="font-size: 18px; font-weight: 700">退回确认（原因必填，列出会被撤掉的全部改动）</div>
+    <div style="background: #ffffff; border-radius: 16px; box-shadow: 0 16px 40px rgba(15,28,46,0.18); padding: 24px; display: flex; flex-direction: column; gap: 12px">
+      <div style="font-size: 17px; font-weight: 700">退回到 11-04 21:42 的正文版本？</div>
+      <div style="font-size: 13px">之后做的这些改动将不再生效：</div>
+      <div style="font-size: 13px; line-height: 1.9; background: rgba(220,38,38,0.05); border-radius: 10px; padding: 10px 14px">· 补录 2 处（第 2 页 贮藏、包装）<br>· 表格修复：无</div>
+      <div style="font-size: 13px; line-height: 1.9">原 PDF 不变；这些补录记录会保留，以后可以“重新提交”。<br>以前的回答和报告不受影响，仍指向当时的内容。</div>
+      <label for="why" style="font-size: 12px; color: #5A6B82">退回原因（必填）</label>
+      <input id="why" type="text" style="height: 36px; border: 1px solid #9DB0CC; border-radius: 8px; padding: 0 10px">
+      <div style="display: flex; justify-content: flex-end; gap: 10px"><button type="button" style="height: 36px; padding: 0 16px; border-radius: 8px; border: 1px solid #9DB0CC; background: #ffffff; font-size: 13px">取消</button><button type="button" style="height: 36px; padding: 0 16px; border-radius: 8px; border: 0; background: #B91C1C; color: #ffffff; font-size: 13px; font-weight: 600">退回</button></div>
+    </div>
+    <div style="font-size: 12px; color: #5A6B82; line-height: 1.8">退回后，被撤下的补录在清单里显示“已被后来的版本替代”，卡片上有“重新提交”（生成新的待确认草稿，需要重新确认）。</div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":820}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

@@ -1538,8 +1538,10 @@ def _raw_candidate_from_row(
     receipt = source_ref.get("source_boundary_receipt") or {}
     if not isinstance(receipt, dict):
         raise DocumentSourceReadingError("open_source_ref_invalid")
-    if _medical_evidence_contract_v2(context) and (receipt.get("contract_version") == "mineru_source_bound/v1"
-        or source_ref.get("program_recognition") == "binary_word_anydoc/v1"):
+    if _medical_evidence_contract_v2(context) and (
+        receipt.get("contract_version") == "mineru_source_bound/v1"
+        or source_ref.get("program_recognition") == "binary_word_anydoc/v1"
+    ):
         from app.services.document_evidence_status_service import block_snapshot
         candidate["evidence_recognition"] = block_snapshot(candidate, receipt)
     return candidate
@@ -2136,9 +2138,9 @@ def browse_bound_units(
 
 
 def _search_copy_as_canonical(candidate: dict[str, Any], canonical: dict[str, Any]) -> dict[str, Any]:
-    """The search index stores evidence with edge whitespace trimmed; the canonical
-    unit and its hash keep it. Only that difference is reconciled to the canonical
-    text; any other difference still fails the exact re-read."""
+    """Reconcile legacy search previews only; canonical slices are always exact."""
+    if candidate.get("projection_id"):
+        return candidate
     text, current = candidate.get("text"), canonical.get("text")
     if (isinstance(text, str) and isinstance(current, str) and text != current and text == current.strip()
             and candidate.get("evidence_text_hash") == canonical.get("evidence_text_hash")):
@@ -2429,16 +2431,18 @@ def revalidate_publication_excerpts(
         )
         if (
             current["source_type"] not in supported_source_types
-            or
-            excerpt.get("source_unit_id") != current["source_unit_id"]
+            or excerpt.get("source_unit_id") != current["source_unit_id"]
             or excerpt.get("page_no") != current["page_no"]
             or excerpt.get("locator") != current["paragraph_id"]
             or excerpt.get("text") != current["text"]
             or excerpt.get("content_hash") != current["evidence_text_hash"]
             or excerpt.get("source_type", "paragraph") != current["source_type"]
             or excerpt.get("structural_ref") != current.get("structural_ref")
-            or (evidence_status_by_source_ref is not None and excerpt.get("source_type") in {"table_row", "figure_text"}
-                and evidence_status_by_source_ref.get(excerpt.get("source_ref")) != current.get("evidence_recognition"))
+            or (
+                evidence_status_by_source_ref is not None
+                and excerpt.get("source_ref") in evidence_status_by_source_ref
+                and evidence_status_by_source_ref.get(excerpt.get("source_ref")) != current.get("evidence_recognition")
+            )
         ):
             raise DocumentSourceReadingError("commit_source_unit_changed")
 

@@ -121,7 +121,9 @@ class FigureTextPostgresTests(unittest.TestCase):
             self.assertIn(word,text)
         self.assertNotIn('INVENTED_VISUAL_ORDER',json.dumps(visible))
         qa.revalidate(self.conn,self.frozen,sources)
-        self.assertIn('程序识别、未人工核对',contract.source_recognition_notice(sources,list(sources)))
+        self.assertIn(
+            "图中文字，请对照原图；不包含图中连线或路径。", contract.source_recognition_notice(sources, list(sources))
+        )
         self.assertTrue(all(u['page_no']==7 and u['structural_ref']['node_id']=='node-1' for u in sources.values()))
         result={'status':'success','body':'来源文字 [S1]','completeness':'partial','source_ids':['S1']}
         expanded=contract.display_result(version=contract.VERSION,turn_id='fixture',result=result,sources=sources,frozen=self.frozen)

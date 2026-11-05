@@ -1,0 +1,30 @@
+[
+  {
+    "sample": "M32",
+    "blocks": 47,
+    "chunks": 61,
+    "split_chunks": 26,
+    "result": "PASS"
+  },
+  {
+    "sample": "M25",
+    "blocks": 63,
+    "chunks": 78,
+    "split_chunks": 34,
+    "result": "PASS"
+  },
+  {
+    "sample": "M24",
+    "blocks": 107,
+    "chunks": 111,
+    "split_chunks": 18,
+    "result": "PASS"
+  },
+  {
+    "sample": "M36",
+    "blocks": 208,
+    "chunks": 257,
+    "split_chunks": 6,
+    "result": "PASS"
+  }
+]

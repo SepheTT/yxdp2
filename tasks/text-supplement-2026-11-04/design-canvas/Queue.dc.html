@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>待确认清单</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:#1B5FE0}a:hover{color:#1449B0}
+</style>
+</helmet>
+<div style="width: 1440px; height: 860px; box-sizing: border-box; background: rgba(15,28,46,0.35); font-family: 'PingFang SC','Microsoft YaHei',system-ui,sans-serif; color: #0F1C2E; padding: 36px 120px">
+<div style="height: 100%; background: #ffffff; border-radius: 16px; box-shadow: 0 16px 48px rgba(15,28,46,0.25); display: flex; flex-direction: column; overflow: hidden">
+  <div style="padding: 18px 24px; border-bottom: 1px solid #E3EAF4; display: flex; flex-direction: column; gap: 12px">
+    <div style="display: flex; align-items: center"><div style="font-size: 18px; font-weight: 700; flex-grow: 1">正文补录</div><button type="button" aria-label="关闭" style="height: 32px; width: 32px; border-radius: 8px; border: 0; background: #F1F5FB">✕</button></div>
+    <div style="display: flex; flex-wrap: wrap; gap: 8px; font-size: 12px">
+      <span style="background: #1B5FE0; color: #ffffff; border-radius: 9999px; padding: 5px 12px">待确认 12</span>
+      <span style="border: 1px solid #9DB0CC; border-radius: 9999px; padding: 4px 12px">已确认未应用 3</span>
+      <span style="border: 1px solid #9DB0CC; border-radius: 9999px; padding: 4px 12px">正在生效 0</span>
+      <span style="border: 1px solid #9DB0CC; border-radius: 9999px; padding: 4px 12px">已生效 41</span>
+      <span style="border: 1px solid #9DB0CC; border-radius: 9999px; padding: 4px 12px">没有生效 1</span>
+      <span style="border: 1px solid #9DB0CC; border-radius: 9999px; padding: 4px 12px">需要重新选位置 2</span>
+      <span style="border: 1px solid #9DB0CC; border-radius: 9999px; padding: 4px 12px">已被替代 0</span>
+      <span style="border: 1px solid #9DB0CC; border-radius: 9999px; padding: 4px 12px">已拒绝 4</span>
+      <div style="flex-grow: 1"></div>
+      <label for="q" style="color: #5A6B82; align-self: center">搜索说明书名</label>
+      <input id="q" type="text" style="height: 30px; width: 200px; border: 1px solid #9DB0CC; border-radius: 8px; padding: 0 8px">
+      <label style="align-self: center"><input type="checkbox"> 只看我的</label>
+    </div>
+  </div>
+  <div style="flex-grow: 1; overflow: hidden; padding: 8px 24px; display: flex; flex-direction: column; gap: 4px">
+    <div style="border-bottom: 1px solid #E3EAF4; padding: 12px 0; display: flex; flex-direction: column; gap: 10px">
+      <div style="display: flex; align-items: center; gap: 12px"><span style="font-size: 14px; font-weight: 700; flex-grow: 1">▾ 注射用乳糖酸红霉素-美罗药业-0.3g.pdf</span><span style="font-size: 12px; color: #5A6B82">待确认 1 · 已确认 1</span><a href="Editor.dc.html" style="font-size: 13px; border: 1px solid #1B5FE0; border-radius: 8px; padding: 5px 12px; text-decoration: none">打开核对</a></div>
+      <div style="display: grid; grid-template-columns: 70px 110px minmax(0, 1fr) 120px; gap: 6px 12px; font-size: 13px; padding-left: 20px; align-items: start">
+        <span style="color: #5A6B82">第 1 页</span><span>补漏掉的文字</span><div style="display: flex; flex-direction: column; gap: 2px"><span>【禁　忌】对红霉素类药物过敏者禁用。</span><span style="font-size: 12px; color: #5A6B82">拟稿：Claude（对照原图抄录）· 批量导入：admin 11-04</span></div><span style="background: rgba(245,158,11,0.15); color: #B45309; border-radius: 9999px; padding: 2px 10px; width: fit-content; font-size: 12px">待确认</span>
+        <span style="color: #5A6B82">第 2 页</span><span>改错字</span><div style="display: flex; flex-direction: column; gap: 2px"><span><span style="text-decoration: line-through; color: #B91C1C">贮 躹</span> → 贮藏</span><span style="font-size: 12px; color: #5A6B82">确认：<span style="border: 1px solid #9DB0CC; border-radius: 9999px; padding: 0 6px">代核</span> Claude 代核（对照原件第 2 页）· 授权：admin 11-04 21:30</span></div><span style="background: rgba(27,95,224,0.1); color: #1B5FE0; border-radius: 9999px; padding: 2px 10px; width: fit-content; font-size: 12px">已确认，未应用</span>
+      </div>
+    </div>
+    <div style="border-bottom: 1px solid #E3EAF4; padding: 12px 0; display: flex; align-items: center; gap: 12px"><span style="font-size: 14px; font-weight: 700; flex-grow: 1">▸ 恩格列净片-江苏豪森药业-10mg.pdf</span><span style="font-size: 12px; color: #0F766E">已生效 1</span></div>
+    <div style="border-bottom: 1px solid #E3EAF4; padding: 12px 0; display: flex; align-items: center; gap: 12px"><span style="font-size: 14px; font-weight: 700; flex-grow: 1">▸ 盐酸倍他司汀片-乐普恒久远-4mg.pdf</span><span style="font-size: 12px; color: #B45309">需要重新选位置 1</span><a href="Editor.dc.html" style="font-size: 13px; border: 1px solid #1B5FE0; border-radius: 8px; padding: 5px 12px; text-decoration: none">打开核对</a></div>
+    <div style="border-bottom: 1px solid #E3EAF4; padding: 12px 0; display: flex; align-items: center; gap: 12px"><span style="font-size: 14px; font-weight: 700; flex-grow: 1">▸ 去氨加压素注射液-海南中和-1ml.pdf</span><span style="font-size: 12px; color: #5A6B82">待确认 1</span><span style="font-size: 12px; color: #5A6B82">仅文档所有者中的管理员可处理</span></div>
+    <div style="border-bottom: 1px solid #E3EAF4; padding: 12px 0; display: flex; align-items: center; gap: 12px"><span style="font-size: 14px; font-weight: 700; flex-grow: 1">▸ 孟鲁司特钠咀嚼片-齐鲁制药-5mg.pdf</span><span style="font-size: 12px; color: #5A6B82">待确认 1</span><a href="Editor.dc.html" style="font-size: 13px; border: 1px solid #1B5FE0; border-radius: 8px; padding: 5px 12px; text-decoration: none">打开核对</a></div>
+  </div>
+  <div style="padding: 12px 24px; border-top: 1px solid #E3EAF4; font-size: 12px; color: #5A6B82; background: #FBFCFE">清单里不能直接确认：确认必须在编辑器里、原图在旁边时做。非所有者管理员可看不可改。本批 58 份的代核由授权管理员在服务器上执行，不经浏览器输密码。</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":860}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,16 @@
+1778,1779c1778,1779
+<                 "bbox": (retrieval_source_boundary(block) or {}).get("bbox", block.get("bbox")),
+<                 "source_fragment_coverage_status": (retrieval_source_boundary(block) or {}).get(
+---
+>                 "bbox": (retrieval_source_boundary(original) or {}).get("bbox", block.get("bbox")),
+>                 "source_fragment_coverage_status": (retrieval_source_boundary(original) or {}).get(
+1782c1782
+<                 "source_boundary_receipt": retrieval_source_boundary(block),
+---
+>                 "source_boundary_receipt": retrieval_source_boundary(original),
+295a296
+>         region["bbox"] = [round(float(v), 2) for v in b]  # ACCEPT2 TEMP PATCH: qdrant float round-trip
+1799c1799
+<                 or str(candidate.get("evidence_text") or candidate.get("text") or "") != chunk["evidence_text"]
+---
+>                 or str(candidate.get("evidence_text") or candidate.get("text") or "").strip() != str(chunk["evidence_text"]).strip()  # ACCEPT2 TEMP PATCH: PG stores stripped evidence_text

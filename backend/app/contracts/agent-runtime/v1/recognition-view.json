@@ -1,0 +1,20 @@
+{
+  "notice": "内容据原件整理，使用时请对照原文。",
+  "figure_notice": "图中文字，请对照原图；不包含图中连线或路径。",
+  "record_keys": [
+    "method",
+    "scan_origin"
+  ],
+  "keys": [
+    "issue_codes",
+    "structure_status",
+    "matrix_status",
+    "empty_cell_ids",
+    "empty_cell_count",
+    "text_only"
+  ],
+  "table_keys": [
+    "origin",
+    "human_review"
+  ]
+}

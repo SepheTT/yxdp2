@@ -13,6 +13,7 @@ from unittest.mock import patch
 from app.services import agent_controlled_excerpt_contract_service as contracts
 from app.services import agent_controlled_excerpt_tool_service as tool
 from app.services import chat_evidence_display_service as display
+from app.services.document_source_public_view import FIGURE_NOTICE, publication_view
 from app.services import document_evidence_status_service as status
 from app.services import document_retrieval_gateway as gateway
 from app.services import document_source_limited_explanation_service as limited
@@ -307,9 +308,10 @@ class PublicationFigureTextTests(unittest.TestCase):
                 context = _scope_context(f.ir) if multi else f.context
                 publication = quote._publication(context=context, status="published",
                     excerpts=[quote._validate_full_unit(context, f.unit)])
-                self.assertEqual("document-source-excerpt-publication/v" + ("11" if multi else "10"),
-                                 publication["schema_version"])
-                self.assertIn("引用 1：" + status.FIGURE_TEXT_NOTICE, publication["body_markdown"])
+                self.assertEqual(
+                    "document-source-excerpt-publication/v" + ("13" if multi else "12"), publication["schema_version"]
+                )
+                self.assertIn("引用 1：" + FIGURE_NOTICE, publication["body_markdown"])
                 self.assertEqual(f.unit["structural_ref"], publication["sources"][0]["structural_ref"])
                 self.assertEqual(f.unit["evidence_recognition"],
                                  publication["evidence_status_by_source_ref"][publication["excerpts"][0]["source_ref"]])
@@ -355,16 +357,24 @@ class LimitedExplanationFigureTextTests(unittest.TestCase):
         unit = f.unit
         candidate, review_context, result = figure_explanation(f)
         view = review_context["evidence_model_view"]["units"][0]
-        self.assertEqual(status.FIGURE_TEXT_NOTICE, view["figure_text"]["notice"])
+        self.assertEqual(FIGURE_NOTICE, view["figure_text"]["notice"])
         publication = result["publication"]
-        self.assertEqual("document-source-limited-explanation-publication/v12", publication["schema_version"])
-        self.assertTrue(publication["body_markdown"].endswith(
-            status.recognition_note(publication["evidence_status_by_source_ref"], publication["excerpts"])))
-        self.assertIn("引用 1：" + status.FIGURE_TEXT_NOTICE, publication["body_markdown"])
+        self.assertEqual("document-source-limited-explanation-publication/v14", publication["schema_version"])
+        self.assertTrue(
+            publication["body_markdown"].endswith(
+                status.recognition_note(
+                    publication["evidence_status_by_source_ref"], publication["excerpts"], neutral=True
+                )
+            )
+        )
+        self.assertIn("引用 1：" + FIGURE_NOTICE, publication["body_markdown"])
         self.assertEqual(unit["structural_ref"], publication["excerpts"][0]["structural_ref"])
         limited.validate_limited_explanation_publication(publication, context=f.context)
         from app.services.chat_message_adapter import _controlled_excerpt_from_artifact
-        self.assertEqual(publication, _controlled_excerpt_from_artifact({"controlled_excerpt_publication": publication}))
+        self.assertEqual(
+            publication_view(publication),
+            _controlled_excerpt_from_artifact({"controlled_excerpt_publication": publication}),
+        )
         self.assertEqual("published", quote.validate_controlled_excerpt_result_for_commit(
             result, context=f.context)["publication"]["status"])
         with self.assertRaises(ValueError):
@@ -400,7 +410,11 @@ class DisplayFigureTextTests(unittest.TestCase):
         # frontend/src/lib/evidence-recognition.test.ts replays this exact Host output.
         f = figure_setup()
         publication = figure_explanation(f)[2]["publication"]
-        expected = {"message_id": "m1", "publication": publication, "display": organize(f, publication)[1]}
+        expected = {
+            "message_id": "m1",
+            "publication": publication_view(publication),
+            "display": organize(f, publication)[1],
+        }
         self.assertEqual(expected, json.loads(FRONTEND_FIXTURE.read_text()))
 
 

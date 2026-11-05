@@ -221,6 +221,9 @@ def enqueue_canonical_ingest(
     target_parse_run_id: str | None = None,
     structure_repair_id: str | None = None,
     job_action: str = "ingest",
+    text_supplement_ack: dict | None = None,
+    expected_active_pair: dict | None = None,
+    reparse_intent: str = "kb_reparse",
 ) -> dict:
     """Persist an ingest request, then deliver `doc_id + request_id` to the queue.
 
@@ -249,6 +252,15 @@ def enqueue_canonical_ingest(
         created_by=created_by,
         target_parse_run_id=target_parse_run_id,
         structure_repair_id=structure_repair_id,
+        **(
+            {
+                "text_supplement_ack": text_supplement_ack,
+                "expected_active_pair": expected_active_pair,
+                "reparse_intent": reparse_intent,
+            }
+            if text_supplement_ack is not None
+            else {}
+        ),
     )
     request_id = str(request["request_id"])
     job_id = _generate_job_id(doc_id, job_action)
@@ -1205,6 +1217,8 @@ def resume_deferred_ingest(conn, *, limit: int = KB_REPAIR_MAX_DOCUMENTS) -> dic
     for row in rows:
         did = str(row["doc_id"])
         try:
+            if _supplement_blocks_automatic_parse(conn, did):
+                continue
             execute(
                 conn,
                 """UPDATE kb_documents SET index_status = 'pending', availability_state = 'processing',
@@ -1226,6 +1240,19 @@ def resume_deferred_ingest(conn, *, limit: int = KB_REPAIR_MAX_DOCUMENTS) -> dic
             errors.append({"doc_id": did, "error": str(exc)[:200]})
             logger.warning("Resume of deferred doc %s failed: %s", did, exc)
     return {"resumed": resumed, "candidates": len(rows), "errors": errors[:20]}
+
+
+def _supplement_blocks_automatic_parse(conn, doc_id: str) -> bool:
+    from app.services.text_supplement_service import guard_reparse, SupplementError
+
+    try:
+        guard_reparse(conn, doc_id, intent="kb_reparse", ack=None, expected_active_pair=None)
+    except SupplementError as exc:
+        if exc.code == "text_supplement_reparse_confirmation_required":
+            logger.info("Skipped automatic parse of %s: active text supplements require owner confirmation", doc_id)
+            return True
+        raise
+    return False
 
 
 def _do_repair(conn, *, force: bool = False) -> int:
@@ -1257,6 +1284,8 @@ def _do_repair(conn, *, force: bool = False) -> int:
         if repaired >= max_repair:
             break
         did = row["doc_id"]
+        if _supplement_blocks_automatic_parse(conn, did):
+            continue
         if not _has_repairable_local_source(conn, did):
             continue
         # Save old state for rollback
@@ -1286,7 +1315,11 @@ def _do_repair(conn, *, force: bool = False) -> int:
             if repaired >= max_repair:
                 break
             did = row["doc_id"]
+            if _supplement_blocks_automatic_parse(conn, did) and not (row.get("latest_parse_run_id") or row.get("active_parse_run_id")):
+                continue
             if not _has_repairable_local_source(conn, did):
+                continue
+            if _supplement_blocks_automatic_parse(conn, did):
                 continue
             try:
                 enqueue_canonical_ingest(
@@ -1315,6 +1348,8 @@ def _do_repair(conn, *, force: bool = False) -> int:
             if repaired >= max_repair:
                 break
             did = row["doc_id"]
+            if _supplement_blocks_automatic_parse(conn, did) and not (row.get("latest_parse_run_id") or row.get("active_parse_run_id")):
+                continue
             try:
                 target_run = str(row.get("latest_parse_run_id") or row.get("active_parse_run_id") or "").strip()
                 execute(conn, """UPDATE kb_documents SET index_status = 'queued',
@@ -1345,6 +1380,8 @@ def _do_repair(conn, *, force: bool = False) -> int:
             if repaired >= max_repair:
                 break
             did = row["doc_id"]
+            if _supplement_blocks_automatic_parse(conn, did) and not (row.get("latest_parse_run_id") or row.get("active_parse_run_id")):
+                continue
             job_id = row.get("active_job_id")
 
             if row["parse_status"] in ("pending", "running") and not _has_repairable_local_source(conn, did):
@@ -1372,6 +1409,8 @@ def _do_repair(conn, *, force: bool = False) -> int:
             # Try to re-enqueue so work resumes in this repair pass
             try:
                 if new_parse == "failed":
+                    if _supplement_blocks_automatic_parse(conn, did):
+                        continue
                     # Was stuck in parse phase → new ensure request
                     execute(conn, """UPDATE kb_documents SET parse_status = 'pending',
                         status_updated_at = NOW() WHERE doc_id = %s""", (did,))
@@ -1953,6 +1992,8 @@ def reparse_kb_document(
     *,
     current_user_id: str = "system",
     current_user_role: str = "admin",
+    text_supplement_ack: dict | None = None,
+    expected_active_pair: dict | None = None,
 ) -> dict:
     row = fetch_one(
         conn,
@@ -1968,6 +2009,17 @@ def reparse_kb_document(
         raise ValueError("doc_id not found")
     if current_user_role != "admin" and row.get("owner_user_id") != current_user_id:
         raise ValueError("permission denied: you do not own this document")
+
+    from app.services.text_supplement_service import guard_reparse, SupplementError
+
+    guard_reparse(
+        conn,
+        doc_id,
+        intent="kb_reparse",
+        ack=text_supplement_ack,
+        expected_active_pair=expected_active_pair,
+        actor_user_id=current_user_id,
+    )
 
     # Async enqueue — only change parse_status, preserve index_status/is_searchable
     if _check_doc_ingest_lock(conn, doc_id):
@@ -1997,9 +2049,16 @@ def reparse_kb_document(
             operation_kind=contract.OPERATION_REPARSE,
             created_by=current_user_id,
             job_action="parse",
+            text_supplement_ack=text_supplement_ack,
+            expected_active_pair=expected_active_pair,
         )
-    except IngestRequestConflict as exc:
+    except (IngestRequestConflict, SupplementError) as exc:
         conn.rollback()
+        execute(conn, """UPDATE kb_documents SET parse_status = %s, last_parse_error_text = %s,
+               active_job_id = NULL, status_updated_at = NOW() WHERE doc_id = %s""", (old_parse, old_error, doc_id))
+        conn.commit()
+        if isinstance(exc, SupplementError):
+            raise
         raise ValueError("该文档正在处理中，请稍后重试") from exc
     except IngestEnqueueError as exc:
         # Restore old state on enqueue failure
@@ -2076,8 +2135,13 @@ def reindex_kb_document(
             target_parse_run_id=target_run or None,
             job_action="reindex",
         )
-    except IngestRequestConflict as exc:
+    except (IngestRequestConflict, SupplementError) as exc:
         conn.rollback()
+        execute(conn, """UPDATE kb_documents SET parse_status = %s, last_parse_error_text = %s,
+               active_job_id = NULL, status_updated_at = NOW() WHERE doc_id = %s""", (old_parse, old_error, doc_id))
+        conn.commit()
+        if isinstance(exc, SupplementError):
+            raise
         raise ValueError("该文档正在处理中，请稍后重试") from exc
     except IngestEnqueueError as exc:
         execute(conn,

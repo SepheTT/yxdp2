@@ -1,0 +1,10 @@
+{
+  "name": "frontend-document-chat",
+  "command": [
+    "npm",
+    "run",
+    "test:document-grounded-chat"
+  ],
+  "exit": 0,
+  "seconds": 4.141
+}

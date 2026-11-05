@@ -1,0 +1,21 @@
+{
+  "origin": "isolated acceptance original parse before supplements",
+  "document_id": "57fab641-5ae2-4a1e-b3cf-cc007de62db8",
+  "parse_run_id": "prun_e2a114b693216ca3b5c5107245930852",
+  "ir_file_sha256": "1d47d349c70cca7af9fb501b1bd1dd1c2021a67e231f127b871d35b411b40f3c",
+  "pdf_page5": {
+    "rect": [
+      0,
+      0,
+      842,
+      595
+    ],
+    "rotation": 0
+  },
+  "raw_page5_first_bbox": [
+    763,
+    0,
+    836,
+    438
+  ]
+}

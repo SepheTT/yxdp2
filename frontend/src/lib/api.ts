@@ -5598,7 +5598,10 @@ export async function listKbDocuments(): Promise<KbDocument[]> {
   return requestJson<KbDocument[]>("/kb/documents");
 }
 
-export async function reparseKbDocument(docId: string): Promise<{
+export async function reparseKbDocument(
+  docId: string,
+  preflight?: ReparsePreflight,
+): Promise<{
   doc_id: string;
   doc_title: string;
   parse_status: string;
@@ -5606,7 +5609,14 @@ export async function reparseKbDocument(docId: string): Promise<{
 }> {
   return requestJson(`/kb/documents/${docId}/reparse`, {
     method: "POST",
-    body: JSON.stringify({})
+    body: JSON.stringify(
+      preflight
+        ? {
+            text_supplement_ack: { ack_hash: preflight.ack_hash, acknowledged: true },
+            expected_active_pair: preflight.expected_active_pair,
+          }
+        : {},
+    ),
   });
 }
 
@@ -7853,6 +7863,8 @@ export type LibraryFile = {
   ingest_warning_codes?: string[];
   excluded_page_numbers?: number[];
   active_parse_run_id?: string | null;
+  active_retrieval_projection_id?: string | null;
+  text_supplement_summary?: SupplementSummary;
   latest_parse_run_id?: string | null;
   document_structure_summary?: {
     status: "ready" | "unavailable";
@@ -8461,10 +8473,16 @@ export async function listLibraryFilesForChat(
   );
 }
 
-export async function getLibraryFile(fileId: string): Promise<LibraryFile> {
-  return requestJson<LibraryFile>(`/library/files/${fileId}`, {
-    headers: libraryHeaders(),
-  });
+export async function getLibraryFile(
+  fileId: string,
+  options?: { includeTextSupplementSummary?: boolean },
+): Promise<LibraryFile> {
+  return requestJson<LibraryFile>(
+    `/library/files/${fileId}${options?.includeTextSupplementSummary ? "?include_text_supplement_summary=true" : ""}`,
+    {
+      headers: libraryHeaders(),
+    },
+  );
 }
 
 export async function patchLibraryFile(
@@ -8724,7 +8742,7 @@ export async function archiveLibraryDuplicateGroups(
 
 export async function reprocessLibraryFile(
   fileId: string,
-  options?: { targetParseStrategy?: "mineru_table_first" },
+  options?: { targetParseStrategy?: "mineru_table_first"; supplementPreflight?: ReparsePreflight },
 ): Promise<{
   file_id: string;
   doc_id: string;
@@ -8735,11 +8753,20 @@ export async function reprocessLibraryFile(
   return requestJson(`/library/files/${fileId}/reprocess`, {
     method: "POST",
     headers: libraryHeaders(),
-    body: JSON.stringify(
-      options?.targetParseStrategy
+    body: JSON.stringify({
+      ...(options?.targetParseStrategy
         ? { target_parse_strategy: options.targetParseStrategy }
-        : {}
-    ),
+        : {}),
+      ...(options?.supplementPreflight
+        ? {
+            text_supplement_ack: {
+              ack_hash: options.supplementPreflight.ack_hash,
+              acknowledged: true,
+            },
+            expected_active_pair: options.supplementPreflight.expected_active_pair,
+          }
+        : {}),
+    }),
   });
 }
 
@@ -11845,3 +11872,359 @@ export function recomputeDecisionExamples(id: string, context: DecisionTrialCont
 export function acceptDecisionExample(id: string, exampleId: string, payload: DecisionTrialContext & {expected_rules_hash: string}): Promise<AuthoringExample> {
   return requestJson(formPath(id, `decision/examples/${encodeURIComponent(exampleId)}/accept`), {method:'POST', body:JSON.stringify(payload)});
 }
+
+export type TextSupplementState =
+  | "pending"
+  | "confirmed"
+  | "applying"
+  | "active"
+  | "failed"
+  | "needs_reanchor"
+  | "superseded"
+  | "rejected";
+export type BodyPair = { parse_run_id: string; projection_id: string };
+export type SupplementBase = {
+  file_id: string;
+  source_file_sha256: string;
+  base_parse_run_id: string;
+  base_projection_id: string;
+  base_document_ir_hash: string;
+  raw_artifact_hash: string;
+};
+export type SupplementRange = {
+  unit_id: string;
+  start: number;
+  end: number;
+  expected_text: string;
+  text_hash: string;
+  block_hash: string;
+};
+export type SupplementRegion = { bbox: number[]; range_index?: number | null };
+export type SupplementAnchor = {
+  prev_unit_id?: string | null;
+  prev_unit_hash?: string | null;
+  context_hash?: string | null;
+  relation: string;
+  anchor_unit_id: string;
+  anchor_hash: string;
+  next_unit_id?: string | null;
+  next_unit_hash?: string | null;
+  offset?: number | null;
+  sequence: number;
+};
+export type SupplementPayload = {
+  inverse_preview?: { before_text: string; after_text: string }[];
+  base: SupplementBase;
+  page_no: number;
+  operation_kind: string;
+  text: string;
+  anchor: SupplementAnchor | null;
+  ranges: SupplementRange[];
+  comparison_regions: SupplementRegion[];
+  bbox_space: string;
+  small_scope_ack: boolean;
+  draft_source_note: string;
+  supersedes_draft_id?: string | null;
+  import_key?: string | null;
+};
+export type SupplementConfirmation = {
+  authorized_at?: string;
+  confirmer_type: "human" | "claude_proxy";
+  confirmed_at: string;
+  confirmed_by?: { display_name?: string; username?: string };
+  account_snapshot?: { display_name?: string; username?: string };
+  proxy_name?: string;
+  page_no: number;
+  render_id: string;
+  decision: string;
+};
+export type SupplementDisplayChange = { before_text: string; after_text: string };
+export type SupplementDraft = {
+  display_change?: SupplementDisplayChange;
+  location_unit_ids?: string[];
+  effective_ranges?: { block_id: string; start: number; end: number }[];
+  created_by_name?: string;
+  draft_id: string;
+  revision: number;
+  payload_hash: string;
+  payload: SupplementPayload;
+  ui_state: TextSupplementState;
+  ui_state_label: string;
+  message: string;
+  reason_code?: string;
+  can_edit: boolean;
+  can_confirm: boolean;
+  can_apply: boolean;
+  can_retry: boolean;
+  can_revert: boolean;
+  read_only: boolean;
+  confirmation?: SupplementConfirmation | null;
+  created_by: string;
+  created_at: string;
+  failure_stage?: string;
+  request_id?: string;
+  repair_id?: string;
+};
+export type SupplementSummary = {
+  unavailable?: boolean;
+  message?: string;
+  counts: Record<TextSupplementState, number>;
+  effective_count: number;
+  can_write: boolean;
+  actionable_pending_count: number;
+};
+export type SupplementLimits = {
+  schema_version: string;
+  max_operation_codepoints: { soft: number; hard: number };
+  max_effective_operations_per_document: { soft: number; hard: number };
+  max_operation_bbox_ratio: { soft: number; hard: number };
+  max_page_bbox_union_ratio: { hard: number };
+};
+export type SupplementUnit = {
+  edit_rejection_reason?: string | null;
+  unit_id: string;
+  block_id: string | null;
+  kind: string;
+  origin: string;
+  text: string;
+  text_hash: string;
+  block_hash: string;
+  bbox: number[] | null;
+  coordinate_status: string;
+  page_order_index: number;
+  body_order_index: number | null;
+  editable: boolean;
+  anchor_allowed: boolean;
+};
+export type SupplementEditorData = SupplementBase & {
+  page_no: number;
+  page_count: number;
+  units: SupplementUnit[];
+  page_image: {
+    render_id: string;
+    url: string;
+    sha256: string;
+    width_px: number;
+    height_px: number;
+    pdf_rotation: number;
+  } | null;
+  page_image_error?: string;
+  drafts: SupplementDraft[];
+  summary: SupplementSummary;
+  limits: SupplementLimits;
+  expected_active_pair: BodyPair;
+};
+export type SupplementListing = {
+  items: SupplementDraft[];
+  next_cursor: string | null;
+  summary: SupplementSummary;
+  expected_active_pair: BodyPair;
+  limits: SupplementLimits;
+};
+export type SupplementOperation = SupplementPayload & {
+  display_change?: SupplementDisplayChange;
+  drafted_by?: string;
+  drafted_at?: string;
+  activated_at?: string;
+  operation_id: string;
+  draft_id: string;
+  revision: number;
+  confirmation_receipt: SupplementConfirmation;
+  effective_ranges?: { block_id: string; start: number; end: number }[];
+  snapshot_url?: string;
+  effective_text?: string;
+};
+export type SupplementTrace = {
+  parse_run_id: string;
+  projection_id: string;
+  page_no: number;
+  items: SupplementOperation[];
+};
+export type BodyVersion = BodyPair & {
+  body_version_id: string;
+  ir_hash: string;
+  current: boolean;
+  created_at: string;
+  activated_at: string;
+  change_kind: string;
+  actor: string;
+  confirmation_summary: SupplementConfirmation[];
+  delta_operations: SupplementOperation[];
+  effective_supplements: SupplementOperation[];
+  repair_manifest: BodyChange[];
+  delta_repairs: BodyChange[];
+  can_rollback: boolean;
+  blocked_reason: string | null;
+};
+export type BodyChange = {
+  change_id: string;
+  change_kind: string;
+  page_no: number;
+  text?: string;
+  operation_kind?: string;
+  confirmation_type?: string;
+  confirmed_by?: string;
+  confirmed_at?: string;
+};
+export type BodyRollbackPreview = {
+  target_pair: BodyPair;
+  expected_active_pair: BodyPair;
+  removed_changes: BodyChange[];
+  restored_changes: BodyChange[];
+  retained_count: number;
+  preview_hash: string;
+  can_rollback: boolean;
+  blocked_reason: string | null;
+  body_unchanged: boolean;
+};
+export type SupplementQueue = {
+  groups: {
+    unavailable?: boolean;
+    message?: string;
+    doc_id: string;
+    file_id: string;
+    title: string;
+    counts: Record<TextSupplementState, number>;
+    items: SupplementDraft[];
+    can_write: boolean;
+    read_only: boolean;
+    next_item_cursor: string | null;
+  }[];
+  counts_by_state: Record<TextSupplementState, number>;
+  matching_count: number;
+  actionable_pending_count: number;
+  next_cursor: string | null;
+};
+export type ReparsePreflight = {
+  requires_confirmation: boolean;
+  effective_count: number;
+  ack_hash: string;
+  expected_active_pair: BodyPair;
+  message: string;
+};
+const supplementPath = (doc: string) =>
+  `/library/documents/${encodeURIComponent(doc)}/text-supplements`;
+export const getSupplementEditor = (doc: string, page: number) =>
+  requestJson<SupplementEditorData>(`${supplementPath(doc)}/editor?page_no=${page}`);
+export const listTextSupplements = (doc: string, cursor?: string) =>
+  requestJson<SupplementListing>(
+    `${supplementPath(doc)}?limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`,
+  );
+export const saveTextSupplement = (
+  doc: string,
+  draft: SupplementPayload,
+  existing?: SupplementDraft,
+) =>
+  requestJson<SupplementDraft>(`${supplementPath(doc)}${existing ? `/${existing.draft_id}` : ""}`, {
+    method: existing ? "PATCH" : "POST",
+    body: JSON.stringify(existing ? { draft, expected_revision: existing.revision } : draft),
+  });
+export const confirmTextSupplement = (
+  doc: string,
+  draft: SupplementDraft,
+  image: { render_id: string; sha256: string },
+) =>
+  requestJson<SupplementConfirmation>(`${supplementPath(doc)}/${draft.draft_id}/confirm`, {
+    method: "POST",
+    body: JSON.stringify({
+      expected_revision: draft.revision,
+      payload_hash: draft.payload_hash,
+      render_id: image.render_id,
+      image_sha256: image.sha256,
+    }),
+  });
+export const rejectTextSupplement = (doc: string, draft: SupplementDraft, reason: string) =>
+  requestJson(`${supplementPath(doc)}/${draft.draft_id}/reject`, {
+    method: "POST",
+    body: JSON.stringify({
+      expected_revision: draft.revision,
+      payload_hash: draft.payload_hash,
+      reason,
+    }),
+  });
+export const applyTextSupplements = (
+  doc: string,
+  items: SupplementDraft[],
+  expected_active_pair: BodyPair,
+  idempotency_key: string,
+) =>
+  requestJson(`${supplementPath(doc)}/apply`, {
+    method: "POST",
+    body: JSON.stringify({
+      items: items.map((d) => ({ draft_id: d.draft_id, revision: d.revision })),
+      expected_active_pair,
+      idempotency_key,
+    }),
+  });
+export const retryTextSupplement = (doc: string, draft: string) =>
+  requestJson(`${supplementPath(doc)}/${draft}/retry`, { method: "POST" });
+export const revertTextSupplement = (
+  doc: string,
+  draft: string,
+  operation_id: string,
+  expected_active_pair: BodyPair,
+) =>
+  requestJson<SupplementDraft>(`${supplementPath(doc)}/${draft}/revert-draft`, {
+    method: "POST",
+    body: JSON.stringify({ operation_id, expected_active_pair }),
+  });
+export const getSupplementQueue = (query: URLSearchParams) =>
+  requestJson<SupplementQueue>(`/library/text-supplements?${query}`);
+export const getSupplementTrace = (doc: string, page: number, pair: BodyPair) =>
+  requestJson<SupplementTrace>(
+    `${supplementPath(doc)}/trace?page_no=${page}&parse_run_id=${encodeURIComponent(pair.parse_run_id)}&projection_id=${encodeURIComponent(pair.projection_id)}`,
+  );
+export const getBodyVersions = (doc: string) =>
+  requestJson<{
+    versions: BodyVersion[];
+    activation_events: { reason: string; actor: string; time: string }[];
+  }>(`/library/documents/${doc}/body-versions`);
+export const previewBodyRollback = (
+  doc: string,
+  target_pair: BodyPair,
+  expected_active_pair: BodyPair,
+) =>
+  requestJson<BodyRollbackPreview>(`/library/documents/${doc}/body-versions/rollback-preview`, {
+    method: "POST",
+    body: JSON.stringify({ target_pair, expected_active_pair }),
+  });
+export const rollbackBodyVersion = (doc: string, preview: BodyRollbackPreview, reason: string) =>
+  requestJson(`/library/documents/${doc}/body-versions/rollback`, {
+    method: "POST",
+    body: JSON.stringify({
+      target_pair: preview.target_pair,
+      expected_active_pair: preview.expected_active_pair,
+      preview_hash: preview.preview_hash,
+      reason,
+    }),
+  });
+export const reparseSupplementPreflight = (doc: string, intent: string) =>
+  requestJson<ReparsePreflight>(`/library/documents/${doc}/reparse-preflight`, {
+    method: "POST",
+    body: JSON.stringify({ intent }),
+  });
+export async function fetchSupplementPageImage(doc: string, render: string): Promise<Blob> {
+  const response = await fetch(
+    `${API_BASE}${supplementPath(doc)}/page-image?render_id=${encodeURIComponent(render)}`,
+    { headers: userHeaders() },
+  );
+  if (!response.ok)
+    throw new ApiRequestError(response.status, "原图暂时打不开，不能确认补录（需要对照原图）。");
+  return response.blob();
+}
+
+export const reorderTextSupplements = (doc: string, items: SupplementDraft[]) =>
+  requestJson(`${supplementPath(doc)}/reorder`, {
+    method: "POST",
+    body: JSON.stringify({
+      items: items.map((d) => ({ draft_id: d.draft_id, revision: d.revision })),
+    }),
+  });
+
+export const getTextSupplementDetail = (doc: string, draft: string) =>
+  requestJson<
+    SupplementDraft & {
+      history: { event_kind: string; created_at: string; payload: Record<string, unknown> }[];
+      revision_history: SupplementDraft[];
+    }
+  >(`${supplementPath(doc)}/${draft}`);

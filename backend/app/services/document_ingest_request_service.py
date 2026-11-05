@@ -78,6 +78,9 @@ def create_ingest_request(
     structure_repair_id: str | None = None,
     queue_job_id: str | None = None,
     reuse_existing_ensure: bool = True,
+    text_supplement_ack: dict | None = None,
+    expected_active_pair: dict | None = None,
+    reparse_intent: str = "kb_reparse",
 ) -> dict[str, Any]:
     """Create (or re-use) the single non-terminal request for a document.
 
@@ -111,6 +114,20 @@ def create_ingest_request(
     )
     if not document:
         raise ValueError(f"kb_document_not_found:{doc_id}")
+
+    supplement_ack_proof = None
+    if operation_kind in {contract.OPERATION_REPARSE, contract.OPERATION_ENSURE, contract.OPERATION_MIGRATION}:
+        from app.services.text_supplement_service import guard_reparse
+
+        supplement_ack_proof = guard_reparse(
+            conn,
+            doc_id,
+            intent=reparse_intent,
+            ack=text_supplement_ack,
+            expected_active_pair=expected_active_pair,
+            actor_user_id=created_by.removeprefix("library_reprocess:"),
+        )
+
 
     current_request_id = str(document.get("current_ingest_request_id") or "").strip()
     if current_request_id:
@@ -230,6 +247,10 @@ def create_ingest_request(
             now,
         ),
     )
+    if supplement_ack_proof:
+        from app.services.text_supplement_service import audit
+
+        audit(conn, "reparse_ack", request_id, doc_id, supplement_ack_proof, created_by)
     execute(
         conn,
         """UPDATE kb_documents

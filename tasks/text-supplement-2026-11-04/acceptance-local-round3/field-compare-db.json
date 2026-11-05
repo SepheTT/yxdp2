@@ -1,0 +1,750 @@
+{
+ "544bb23f:46e83f59": {
+  "ordinary": {
+   "count": 61,
+   "examples": [
+    [
+     "kbc_0be19d55d3b6",
+     "化学结构式:",
+     [
+      119.0,
+      341.0,
+      193.0,
+      363.0
+     ]
+    ],
+    [
+     "kbc_71d6500f0a70",
+     "按红霉素计0.3g(30万单位)",
+     [
+      118.0,
+      872.0,
+      347.0,
+      897.0
+     ]
+    ],
+    [
+     "kbc_c7a8ab997600",
+     "密闭，在干燥处保存。",
+     [
+      365.0,
+      860.0,
+      583.0,
+      885.0
+     ]
+    ],
+    [
+     "kbc_56400a59d029",
+     "CS 扫描全能王™\n3亿人都在用的扫描App",
+     [
+      857.0,
+      931.0,
+      979.0,
+      983.0
+     ]
+    ]
+   ],
+   "shapes": [
+    "{\"bbox\": [\"float\"], \"block_id\": \"str\", \"block_kind\": \"str\", \"char_end\": \"int\", \"char_start\": \"int\", \"label_heading_span\": {\"block_id\": \"str\", \"char_end\": \"int\", \"char_start\": \"int\", \"policy\": \"str\"}, \"locator\": \"str\", \"page_no\": \"int\", \"page_order_index\": \"int\", \"role_hint\": \"str\", \"source_boundary_receipt\": {\"bbox\": [\"float\"], \"bbox_space\": \"str\", \"contract_version\": \"str\", \"page_no\": \"int\", \"parser_text_hash\": \"str\", \"quality_issues\": [\"str\"], \"reason\": \"str\", \"source_file_sha256\": \"str\", \"source_fragment_coverage_status\": \"str\", \"status\": \"str\", \"verifier_engine\": \"NoneType\"}, \"source_fragment_coverage_status\": \"str\", \"source_unit_id\": \"str\", \"unit_kind\": \"str\", \"window_count\": \"int\", \"window_index\": \"int\"}",
+    "{\"bbox\": [\"float\"], \"block_id\": \"str\", \"block_kind\": \"str\", \"char_end\": \"int\", \"char_start\": \"int\", \"locator\": \"str\", \"page_no\": \"int\", \"page_order_index\": \"int\", \"role_hint\": \"str\", \"source_boundary_receipt\": {\"bbox\": [\"float\"], \"bbox_space\": \"str\", \"contract_version\": \"str\", \"page_no\": \"int\", \"parser_text_hash\": \"str\", \"quality_issues\": [\"str\"], \"reason\": \"str\", \"source_file_sha256\": \"str\", \"source_fragment_coverage_status\": \"str\", \"status\": \"str\", \"verifier_engine\": \"NoneType\"}, \"source_fragment_coverage_status\": \"str\", \"source_unit_id\": \"str\", \"unit_kind\": \"str\", \"window_count\": \"int\", \"window_index\": \"int\"}"
+   ],
+   "row_key_sets": [
+    "[\"child_order_in_parent\", \"chunk_id\", \"chunk_text\", \"created_at\", \"doc_id\", \"doc_title\", \"doc_version\", \"evidence_text\", \"evidence_text_hash\", \"file_id\", \"is_searchable\", \"lexical_analyzer_version\", \"lexical_body_in_search\", \"lifecycle_status\", \"owner_user_id\", \"page_no\", \"paragraph_id\", \"projection_id\", \"projection_write_token\", \"retrieval_tier\", \"run_id\", \"search_text\", \"search_text_hash\", \"section_path_json\", \"semantic_parent_id\", \"source_ref_json\", \"source_scope\", \"source_unit_id\", \"structure_annotation_id\", \"structure_source_kind\", \"text_hash\", \"updated_at\", \"visibility_scope\", \"window_count\", \"window_index\"]",
+    "[\"chunk_id\", \"chunk_text\", \"created_at\", \"doc_id\", \"doc_title\", \"doc_version\", \"evidence_text\", \"evidence_text_hash\", \"file_id\", \"is_searchable\", \"lexical_analyzer_version\", \"lexical_body_in_search\", \"lifecycle_status\", \"owner_user_id\", \"page_no\", \"paragraph_id\", \"projection_id\", \"projection_write_token\", \"retrieval_tier\", \"run_id\", \"search_text\", \"search_text_hash\", \"section_path_json\", \"source_ref_json\", \"source_scope\", \"source_unit_id\", \"structure_annotation_id\", \"structure_source_kind\", \"text_hash\", \"updated_at\", \"visibility_scope\", \"window_count\", \"window_index\"]"
+   ],
+   "values": {
+    "block_kind": [
+     "\"section_heading\"",
+     "\"text_segment\""
+    ],
+    "role_hint": [
+     "\"body\"",
+     "\"heading\""
+    ],
+    "source_fragment_coverage_status": [
+     "\"complete\""
+    ],
+    "bbox_space": [
+     "null"
+    ],
+    "receipt.status": [
+     "\"ocr_accepted\""
+    ],
+    "receipt.reason": [
+     "\"mineru_source_bound\""
+    ],
+    "receipt.contract_version": [
+     "\"mineru_source_bound/v1\""
+    ],
+    "receipt.bbox_space": [
+     "\"mineru_normalized_1000\""
+    ],
+    "receipt.verifier_engine": [
+     "null"
+    ],
+    "receipt.quality_issues": [
+     "[\"source_pdf_bbox_text_unavailable\"]"
+    ],
+    "receipt.source_fragment_coverage_status": [
+     "\"complete\""
+    ],
+    "bbox_numeric_shape": [
+     "[\"int_float\", \"int_float\", \"int_float\", \"int_float\"]"
+    ],
+    "retrieval_tier": [
+     "\"canonical\""
+    ],
+    "structure_source_kind": [
+     "\"deterministic_bracket_heading\"",
+     "\"unresolved\""
+    ]
+   }
+  },
+  "supplement": {
+   "count": 2,
+   "examples": [
+    [
+     "kbc_93b154dadfcb",
+     "【禁忌】",
+     [
+      373.0,
+      726.0,
+      619.0,
+      758.0
+     ]
+    ],
+    [
+     "kbc_f6be1abe1047",
+     "对红霉素类药物过敏者禁用。",
+     [
+      373.0,
+      726.0,
+      619.0,
+      758.0
+     ]
+    ]
+   ],
+   "shapes": [
+    "{\"bbox\": [\"float\"], \"block_id\": \"str\", \"block_kind\": \"str\", \"char_end\": \"int\", \"char_start\": \"int\", \"label_heading_span\": {\"block_id\": \"str\", \"char_end\": \"int\", \"char_start\": \"int\", \"policy\": \"str\"}, \"locator\": \"str\", \"page_no\": \"int\", \"page_order_index\": \"int\", \"role_hint\": \"str\", \"source_boundary_receipt\": {\"bbox\": [\"float\"], \"bbox_space\": \"str\", \"contract_version\": \"str\", \"page_no\": \"int\", \"parser_text_hash\": \"str\", \"quality_issues\": [\"str\"], \"reason\": \"str\", \"source_file_sha256\": \"str\", \"source_fragment_coverage_status\": \"str\", \"status\": \"str\", \"verifier_engine\": \"NoneType\"}, \"source_fragment_coverage_status\": \"str\", \"source_unit_id\": \"str\", \"unit_kind\": \"str\", \"window_count\": \"int\", \"window_index\": \"int\"}"
+   ],
+   "row_key_sets": [
+    "[\"child_order_in_parent\", \"chunk_id\", \"chunk_text\", \"created_at\", \"doc_id\", \"doc_title\", \"doc_version\", \"evidence_text\", \"evidence_text_hash\", \"file_id\", \"is_searchable\", \"lexical_analyzer_version\", \"lexical_body_in_search\", \"lifecycle_status\", \"owner_user_id\", \"page_no\", \"paragraph_id\", \"projection_id\", \"projection_write_token\", \"retrieval_tier\", \"run_id\", \"search_text\", \"search_text_hash\", \"section_path_json\", \"semantic_parent_id\", \"source_ref_json\", \"source_scope\", \"source_unit_id\", \"structure_annotation_id\", \"structure_source_kind\", \"text_hash\", \"updated_at\", \"visibility_scope\", \"window_count\", \"window_index\"]"
+   ],
+   "values": {
+    "block_kind": [
+     "\"text_segment\""
+    ],
+    "role_hint": [
+     "\"body\""
+    ],
+    "source_fragment_coverage_status": [
+     "\"complete\""
+    ],
+    "bbox_space": [
+     "null"
+    ],
+    "receipt.status": [
+     "\"ocr_accepted\""
+    ],
+    "receipt.reason": [
+     "\"mineru_source_bound\""
+    ],
+    "receipt.contract_version": [
+     "\"mineru_source_bound/v1\""
+    ],
+    "receipt.bbox_space": [
+     "\"mineru_normalized_1000\""
+    ],
+    "receipt.verifier_engine": [
+     "null"
+    ],
+    "receipt.quality_issues": [
+     "[\"source_pdf_bbox_text_unavailable\"]"
+    ],
+    "receipt.source_fragment_coverage_status": [
+     "\"complete\""
+    ],
+    "bbox_numeric_shape": [
+     "[\"int_float\", \"int_float\", \"int_float\", \"int_float\"]"
+    ],
+    "retrieval_tier": [
+     "\"canonical\""
+    ],
+    "structure_source_kind": [
+     "\"deterministic_bracket_heading\""
+    ]
+   }
+  },
+  "supplement_shapes_subset": true,
+  "supplement_row_keys_subset": true,
+  "values_not_in_ordinary": {}
+ },
+ "7147d0c7:f73829a5": {
+  "ordinary": {
+   "count": 201,
+   "examples": [
+    [
+     "kbc_f66ce26f955c",
+     "(2) 心力衰竭 (10mg)",
+     [
+      248.0,
+      621.0,
+      379.0,
+      633.0
+     ]
+    ],
+    [
+     "kbc_0974a2e7d793",
+     "(2) 推荐的剂量",
+     [
+      248.0,
+      833.0,
+      344.0,
+      845.0
+     ]
+    ],
+    [
+     "kbc_5c6bb88de5a9",
+     "慢性肾脏病",
+     [
+      10.0,
+      112.0,
+      75.0,
+      123.0
+     ]
+    ],
+    [
+     "kbc_9c9c326b75ae",
+     "血容量不足",
+     [
+      510.0,
+      176.0,
+      574.0,
+      188.0
+     ]
+    ]
+   ],
+   "shapes": [
+    "{\"bbox\": [\"float\"], \"block_id\": \"str\", \"block_kind\": \"str\", \"char_end\": \"int\", \"char_start\": \"int\", \"label_heading_span\": {\"block_id\": \"str\", \"char_end\": \"int\", \"char_start\": \"int\", \"policy\": \"str\"}, \"locator\": \"str\", \"page_no\": \"int\", \"page_order_index\": \"int\", \"role_hint\": \"str\", \"source_boundary_receipt\": {\"bbox\": [\"float\"], \"bbox_space\": \"str\", \"contract_version\": \"str\", \"page_no\": \"int\", \"parser_text_hash\": \"str\", \"quality_issues\": [\"str\"], \"reason\": \"str\", \"source_file_sha256\": \"str\", \"source_fragment_coverage_status\": \"str\", \"status\": \"str\", \"verifier_engine\": \"NoneType\"}, \"source_fragment_coverage_status\": \"str\", \"source_unit_id\": \"str\", \"unit_kind\": \"str\", \"window_count\": \"int\", \"window_index\": \"int\"}",
+    "{\"bbox\": [\"float\"], \"block_id\": \"str\", \"block_kind\": \"str\", \"char_end\": \"int\", \"char_start\": \"int\", \"locator\": \"str\", \"page_no\": \"int\", \"page_order_index\": \"int\", \"role_hint\": \"str\", \"source_boundary_receipt\": {\"bbox\": [\"float\"], \"bbox_space\": \"str\", \"contract_version\": \"str\", \"page_no\": \"int\", \"parser_text_hash\": \"str\", \"quality_issues\": [\"str\"], \"reason\": \"str\", \"source_file_sha256\": \"str\", \"source_fragment_coverage_status\": \"str\", \"status\": \"str\", \"verifier_engine\": \"NoneType\"}, \"source_fragment_coverage_status\": \"str\", \"source_unit_id\": \"str\", \"unit_kind\": \"str\", \"window_count\": \"int\", \"window_index\": \"int\"}"
+   ],
+   "row_key_sets": [
+    "[\"child_order_in_parent\", \"chunk_id\", \"chunk_text\", \"created_at\", \"doc_id\", \"doc_title\", \"doc_version\", \"evidence_text\", \"evidence_text_hash\", \"file_id\", \"is_searchable\", \"lexical_analyzer_version\", \"lexical_body_in_search\", \"lifecycle_status\", \"owner_user_id\", \"page_no\", \"paragraph_id\", \"projection_id\", \"projection_write_token\", \"retrieval_tier\", \"run_id\", \"search_text\", \"search_text_hash\", \"section_path_json\", \"semantic_parent_id\", \"source_ref_json\", \"source_scope\", \"source_unit_id\", \"structure_annotation_id\", \"structure_source_kind\", \"text_hash\", \"updated_at\", \"visibility_scope\", \"window_count\", \"window_index\"]",
+    "[\"chunk_id\", \"chunk_text\", \"created_at\", \"doc_id\", \"doc_title\", \"doc_version\", \"evidence_text\", \"evidence_text_hash\", \"file_id\", \"is_searchable\", \"lexical_analyzer_version\", \"lexical_body_in_search\", \"lifecycle_status\", \"owner_user_id\", \"page_no\", \"paragraph_id\", \"projection_id\", \"projection_write_token\", \"retrieval_tier\", \"run_id\", \"search_text\", \"search_text_hash\", \"section_path_json\", \"source_ref_json\", \"source_scope\", \"source_unit_id\", \"structure_annotation_id\", \"structure_source_kind\", \"text_hash\", \"updated_at\", \"visibility_scope\", \"window_count\", \"window_index\"]"
+   ],
+   "values": {
+    "block_kind": [
+     "\"section_heading\"",
+     "\"text_segment\""
+    ],
+    "role_hint": [
+     "\"body\"",
+     "\"heading\""
+    ],
+    "source_fragment_coverage_status": [
+     "\"complete\""
+    ],
+    "bbox_space": [
+     "null"
+    ],
+    "receipt.status": [
+     "\"ocr_accepted\""
+    ],
+    "receipt.reason": [
+     "\"mineru_source_bound\""
+    ],
+    "receipt.contract_version": [
+     "\"mineru_source_bound/v1\""
+    ],
+    "receipt.bbox_space": [
+     "\"mineru_normalized_1000\""
+    ],
+    "receipt.verifier_engine": [
+     "null"
+    ],
+    "receipt.quality_issues": [
+     "[\"source_pdf_bbox_text_unavailable\"]"
+    ],
+    "receipt.source_fragment_coverage_status": [
+     "\"complete\""
+    ],
+    "bbox_numeric_shape": [
+     "[\"int_float\", \"int_float\", \"int_float\", \"int_float\"]"
+    ],
+    "retrieval_tier": [
+     "\"canonical\""
+    ],
+    "structure_source_kind": [
+     "\"deterministic_bracket_heading\"",
+     "\"deterministic_numbered\"",
+     "\"parser_inferred:unknown\"",
+     "\"unresolved\""
+    ]
+   }
+  },
+  "supplement": {
+   "count": 6,
+   "examples": [
+    [
+     "kbc_2e1463973bb4",
+     "在小鼠2年致癌性试验中，恩格列净在1000\\mathrm{m",
+     [
+      526.0,
+      452.0,
+      568.0,
+      897.0
+     ]
+    ],
+    [
+     "kbc_14a5148dcc45",
+     "【贮藏】",
+     [
+      526.0,
+      452.0,
+      568.0,
+      897.0
+     ]
+    ],
+    [
+     "kbc_1d54b35bb554",
+     "密闭保存。",
+     [
+      526.0,
+      452.0,
+      568.0,
+      897.0
+     ]
+    ],
+    [
+     "kbc_dc986c5efda2",
+     "【包装】",
+     [
+      526.0,
+      452.0,
+      568.0,
+      897.0
+     ]
+    ]
+   ],
+   "shapes": [
+    "{\"bbox\": [\"float\"], \"block_id\": \"str\", \"block_kind\": \"str\", \"char_end\": \"int\", \"char_start\": \"int\", \"label_heading_span\": {\"block_id\": \"str\", \"char_end\": \"int\", \"char_start\": \"int\", \"policy\": \"str\"}, \"locator\": \"str\", \"page_no\": \"int\", \"page_order_index\": \"int\", \"role_hint\": \"str\", \"source_boundary_receipt\": {\"bbox\": [\"float\"], \"bbox_space\": \"str\", \"contract_version\": \"str\", \"page_no\": \"int\", \"parser_text_hash\": \"str\", \"quality_issues\": [\"str\"], \"reason\": \"str\", \"source_file_sha256\": \"str\", \"source_fragment_coverage_status\": \"str\", \"status\": \"str\", \"verifier_engine\": \"NoneType\"}, \"source_fragment_coverage_status\": \"str\", \"source_unit_id\": \"str\", \"unit_kind\": \"str\", \"window_count\": \"int\", \"window_index\": \"int\"}",
+    "{\"bbox\": [\"float\"], \"block_id\": \"str\", \"block_kind\": \"str\", \"char_end\": \"int\", \"char_start\": \"int\", \"locator\": \"str\", \"page_no\": \"int\", \"page_order_index\": \"int\", \"role_hint\": \"str\", \"source_boundary_receipt\": {\"bbox\": [\"float\"], \"bbox_space\": \"str\", \"contract_version\": \"str\", \"page_no\": \"int\", \"parser_text_hash\": \"str\", \"quality_issues\": [\"str\"], \"reason\": \"str\", \"source_file_sha256\": \"str\", \"source_fragment_coverage_status\": \"str\", \"status\": \"str\", \"verifier_engine\": \"NoneType\"}, \"source_fragment_coverage_status\": \"str\", \"source_unit_id\": \"str\", \"unit_kind\": \"str\", \"window_count\": \"int\", \"window_index\": \"int\"}"
+   ],
+   "row_key_sets": [
+    "[\"child_order_in_parent\", \"chunk_id\", \"chunk_text\", \"created_at\", \"doc_id\", \"doc_title\", \"doc_version\", \"evidence_text\", \"evidence_text_hash\", \"file_id\", \"is_searchable\", \"lexical_analyzer_version\", \"lexical_body_in_search\", \"lifecycle_status\", \"owner_user_id\", \"page_no\", \"paragraph_id\", \"projection_id\", \"projection_write_token\", \"retrieval_tier\", \"run_id\", \"search_text\", \"search_text_hash\", \"section_path_json\", \"semantic_parent_id\", \"source_ref_json\", \"source_scope\", \"source_unit_id\", \"structure_annotation_id\", \"structure_source_kind\", \"text_hash\", \"updated_at\", \"visibility_scope\", \"window_count\", \"window_index\"]"
+   ],
+   "values": {
+    "block_kind": [
+     "\"text_segment\""
+    ],
+    "role_hint": [
+     "\"body\""
+    ],
+    "source_fragment_coverage_status": [
+     "\"complete\""
+    ],
+    "bbox_space": [
+     "null"
+    ],
+    "receipt.status": [
+     "\"ocr_accepted\""
+    ],
+    "receipt.reason": [
+     "\"mineru_source_bound\""
+    ],
+    "receipt.contract_version": [
+     "\"mineru_source_bound/v1\""
+    ],
+    "receipt.bbox_space": [
+     "\"mineru_normalized_1000\""
+    ],
+    "receipt.verifier_engine": [
+     "null"
+    ],
+    "receipt.quality_issues": [
+     "[\"source_pdf_bbox_text_unavailable\"]"
+    ],
+    "receipt.source_fragment_coverage_status": [
+     "\"complete\""
+    ],
+    "bbox_numeric_shape": [
+     "[\"int_float\", \"int_float\", \"int_float\", \"int_float\"]"
+    ],
+    "retrieval_tier": [
+     "\"canonical\""
+    ],
+    "structure_source_kind": [
+     "\"deterministic_bracket_heading\"",
+     "\"parser_inferred:unknown\""
+    ]
+   }
+  },
+  "supplement_shapes_subset": true,
+  "supplement_row_keys_subset": true,
+  "values_not_in_ordinary": {}
+ },
+ "0e1489ce:a32791aa": {
+  "ordinary": {
+   "count": 76,
+   "examples": [
+    [
+     "kbc_aafbcca4cae9",
+     "化学结构式:",
+     [
+      114.0,
+      296.0,
+      216.0,
+      312.0
+     ]
+    ],
+    [
+     "kbc_bfd810708d11",
+     "【药代动力学】",
+     [
+      104.0,
+      505.0,
+      929.0,
+      546.0
+     ]
+    ],
+    [
+     "kbc_f4ed04742c36",
+     "遮光，密闭保存。",
+     [
+      104.0,
+      554.0,
+      337.0,
+      570.0
+     ]
+    ],
+    [
+     "kbc_319ebd47dc56",
+     "企业名称：湖南一格制药有限公司",
+     [
+      157.0,
+      840.0,
+      426.0,
+      856.0
+     ]
+    ]
+   ],
+   "shapes": [
+    "{\"bbox\": [\"float\"], \"block_id\": \"str\", \"block_kind\": \"str\", \"char_end\": \"int\", \"char_start\": \"int\", \"label_heading_span\": {\"block_id\": \"str\", \"char_end\": \"int\", \"char_start\": \"int\", \"policy\": \"str\"}, \"locator\": \"str\", \"page_no\": \"int\", \"page_order_index\": \"int\", \"role_hint\": \"str\", \"source_boundary_receipt\": {\"bbox\": [\"float\"], \"bbox_space\": \"str\", \"contract_version\": \"str\", \"page_no\": \"int\", \"parser_text_hash\": \"str\", \"quality_issues\": [\"str\"], \"reason\": \"str\", \"source_file_sha256\": \"str\", \"source_fragment_coverage_status\": \"str\", \"status\": \"str\", \"verifier_engine\": \"NoneType\"}, \"source_fragment_coverage_status\": \"str\", \"source_unit_id\": \"str\", \"unit_kind\": \"str\", \"window_count\": \"int\", \"window_index\": \"int\"}",
+    "{\"bbox\": [\"float\"], \"block_id\": \"str\", \"block_kind\": \"str\", \"char_end\": \"int\", \"char_start\": \"int\", \"locator\": \"str\", \"page_no\": \"int\", \"page_order_index\": \"int\", \"role_hint\": \"str\", \"source_boundary_receipt\": {\"bbox\": [\"float\"], \"bbox_space\": \"str\", \"contract_version\": \"str\", \"page_no\": \"int\", \"parser_text_hash\": \"str\", \"quality_issues\": [\"str\"], \"reason\": \"str\", \"source_file_sha256\": \"str\", \"source_fragment_coverage_status\": \"str\", \"status\": \"str\", \"verifier_engine\": \"NoneType\"}, \"source_fragment_coverage_status\": \"str\", \"source_unit_id\": \"str\", \"unit_kind\": \"str\", \"window_count\": \"int\", \"window_index\": \"int\"}"
+   ],
+   "row_key_sets": [
+    "[\"child_order_in_parent\", \"chunk_id\", \"chunk_text\", \"created_at\", \"doc_id\", \"doc_title\", \"doc_version\", \"evidence_text\", \"evidence_text_hash\", \"file_id\", \"is_searchable\", \"lexical_analyzer_version\", \"lexical_body_in_search\", \"lifecycle_status\", \"owner_user_id\", \"page_no\", \"paragraph_id\", \"projection_id\", \"projection_write_token\", \"retrieval_tier\", \"run_id\", \"search_text\", \"search_text_hash\", \"section_path_json\", \"semantic_parent_id\", \"source_ref_json\", \"source_scope\", \"source_unit_id\", \"structure_annotation_id\", \"structure_source_kind\", \"text_hash\", \"updated_at\", \"visibility_scope\", \"window_count\", \"window_index\"]",
+    "[\"chunk_id\", \"chunk_text\", \"created_at\", \"doc_id\", \"doc_title\", \"doc_version\", \"evidence_text\", \"evidence_text_hash\", \"file_id\", \"is_searchable\", \"lexical_analyzer_version\", \"lexical_body_in_search\", \"lifecycle_status\", \"owner_user_id\", \"page_no\", \"paragraph_id\", \"projection_id\", \"projection_write_token\", \"retrieval_tier\", \"run_id\", \"search_text\", \"search_text_hash\", \"section_path_json\", \"source_ref_json\", \"source_scope\", \"source_unit_id\", \"structure_annotation_id\", \"structure_source_kind\", \"text_hash\", \"updated_at\", \"visibility_scope\", \"window_count\", \"window_index\"]"
+   ],
+   "values": {
+    "block_kind": [
+     "\"section_heading\"",
+     "\"text_segment\""
+    ],
+    "role_hint": [
+     "\"body\"",
+     "\"heading\""
+    ],
+    "source_fragment_coverage_status": [
+     "\"complete\""
+    ],
+    "bbox_space": [
+     "null"
+    ],
+    "receipt.status": [
+     "\"ocr_accepted\""
+    ],
+    "receipt.reason": [
+     "\"mineru_source_bound\""
+    ],
+    "receipt.contract_version": [
+     "\"mineru_source_bound/v1\""
+    ],
+    "receipt.bbox_space": [
+     "\"mineru_normalized_1000\""
+    ],
+    "receipt.verifier_engine": [
+     "null"
+    ],
+    "receipt.quality_issues": [
+     "[\"source_pdf_bbox_text_unavailable\"]"
+    ],
+    "receipt.source_fragment_coverage_status": [
+     "\"complete\""
+    ],
+    "bbox_numeric_shape": [
+     "[\"int_float\", \"int_float\", \"int_float\", \"int_float\"]"
+    ],
+    "retrieval_tier": [
+     "\"canonical\""
+    ],
+    "structure_source_kind": [
+     "\"deterministic_bracket_heading\"",
+     "\"parser_inferred:unknown\"",
+     "\"unresolved\""
+    ]
+   }
+  },
+  "supplement": {
+   "count": 2,
+   "examples": [
+    [
+     "kbc_a21b17f3fa93",
+     "【禁忌】",
+     [
+      115.0,
+      871.0,
+      917.0,
+      926.0
+     ]
+    ],
+    [
+     "kbc_884f06a30bc1",
+     "1、对本品过敏者禁用。2、出血性脑梗死患者禁用。3、脑梗死发",
+     [
+      115.0,
+      871.0,
+      917.0,
+      926.0
+     ]
+    ]
+   ],
+   "shapes": [
+    "{\"bbox\": [\"float\"], \"block_id\": \"str\", \"block_kind\": \"str\", \"char_end\": \"int\", \"char_start\": \"int\", \"locator\": \"str\", \"page_no\": \"int\", \"page_order_index\": \"int\", \"role_hint\": \"str\", \"source_boundary_receipt\": {\"bbox\": [\"float\"], \"bbox_space\": \"str\", \"contract_version\": \"str\", \"page_no\": \"int\", \"parser_text_hash\": \"str\", \"quality_issues\": [\"str\"], \"reason\": \"str\", \"source_file_sha256\": \"str\", \"source_fragment_coverage_status\": \"str\", \"status\": \"str\", \"verifier_engine\": \"NoneType\"}, \"source_fragment_coverage_status\": \"str\", \"source_unit_id\": \"str\", \"unit_kind\": \"str\", \"window_count\": \"int\", \"window_index\": \"int\"}"
+   ],
+   "row_key_sets": [
+    "[\"child_order_in_parent\", \"chunk_id\", \"chunk_text\", \"created_at\", \"doc_id\", \"doc_title\", \"doc_version\", \"evidence_text\", \"evidence_text_hash\", \"file_id\", \"is_searchable\", \"lexical_analyzer_version\", \"lexical_body_in_search\", \"lifecycle_status\", \"owner_user_id\", \"page_no\", \"paragraph_id\", \"projection_id\", \"projection_write_token\", \"retrieval_tier\", \"run_id\", \"search_text\", \"search_text_hash\", \"section_path_json\", \"semantic_parent_id\", \"source_ref_json\", \"source_scope\", \"source_unit_id\", \"structure_annotation_id\", \"structure_source_kind\", \"text_hash\", \"updated_at\", \"visibility_scope\", \"window_count\", \"window_index\"]"
+   ],
+   "values": {
+    "block_kind": [
+     "\"section_heading\"",
+     "\"text_segment\""
+    ],
+    "role_hint": [
+     "\"body\""
+    ],
+    "source_fragment_coverage_status": [
+     "\"complete\""
+    ],
+    "bbox_space": [
+     "null"
+    ],
+    "receipt.status": [
+     "\"ocr_accepted\""
+    ],
+    "receipt.reason": [
+     "\"mineru_source_bound\""
+    ],
+    "receipt.contract_version": [
+     "\"mineru_source_bound/v1\""
+    ],
+    "receipt.bbox_space": [
+     "\"mineru_normalized_1000\""
+    ],
+    "receipt.verifier_engine": [
+     "null"
+    ],
+    "receipt.quality_issues": [
+     "[\"source_pdf_bbox_text_unavailable\"]"
+    ],
+    "receipt.source_fragment_coverage_status": [
+     "\"complete\""
+    ],
+    "bbox_numeric_shape": [
+     "[\"int_float\", \"int_float\", \"int_float\", \"int_float\"]"
+    ],
+    "retrieval_tier": [
+     "\"canonical\""
+    ],
+    "structure_source_kind": [
+     "\"deterministic_bracket_heading\""
+    ]
+   }
+  },
+  "supplement_shapes_subset": true,
+  "supplement_row_keys_subset": true,
+  "values_not_in_ordinary": {}
+ },
+ "8c2b012d:3b68b3a7": {
+  "ordinary": {
+   "count": 109,
+   "examples": [
+    [
+     "kbc_e19105f8070b",
+     "核准日期：2008年08月01日\n修改日期：2010年12月",
+     [
+      48.0,
+      29.0,
+      226.0,
+      98.0
+     ]
+    ],
+    [
+     "kbc_ff9344b3f7dc",
+     "【药品名称】",
+     [
+      47.0,
+      173.0,
+      122.0,
+      186.0
+     ]
+    ],
+    [
+     "kbc_082a3364d0a7",
+     "通用名称：聚多卡醇注射液",
+     [
+      75.0,
+      188.0,
+      248.0,
+      201.0
+     ]
+    ],
+    [
+     "kbc_2e2b35f31a4b",
+     "偶见：菌血症。",
+     [
+      78.0,
+      647.0,
+      171.0,
+      659.0
+     ]
+    ]
+   ],
+   "shapes": [
+    "{\"bbox\": [\"float\"], \"block_id\": \"str\", \"block_kind\": \"str\", \"char_end\": \"int\", \"char_start\": \"int\", \"label_heading_span\": {\"block_id\": \"str\", \"char_end\": \"int\", \"char_start\": \"int\", \"policy\": \"str\"}, \"locator\": \"str\", \"page_no\": \"int\", \"page_order_index\": \"int\", \"role_hint\": \"str\", \"source_boundary_receipt\": {\"bbox\": [\"float\"], \"bbox_space\": \"str\", \"contract_version\": \"str\", \"page_no\": \"int\", \"parser_text_hash\": \"str\", \"quality_issues\": [\"str\"], \"reason\": \"str\", \"source_file_sha256\": \"str\", \"source_fragment_coverage_status\": \"str\", \"status\": \"str\", \"verifier_engine\": \"NoneType\"}, \"source_fragment_coverage_status\": \"str\", \"source_unit_id\": \"str\", \"unit_kind\": \"str\", \"window_count\": \"int\", \"window_index\": \"int\"}",
+    "{\"bbox\": [\"float\"], \"block_id\": \"str\", \"block_kind\": \"str\", \"char_end\": \"int\", \"char_start\": \"int\", \"locator\": \"str\", \"page_no\": \"int\", \"page_order_index\": \"int\", \"role_hint\": \"str\", \"source_boundary_receipt\": {\"bbox\": [\"float\"], \"bbox_space\": \"str\", \"contract_version\": \"str\", \"page_no\": \"int\", \"parser_text_hash\": \"str\", \"quality_issues\": [\"str\"], \"reason\": \"str\", \"source_file_sha256\": \"str\", \"source_fragment_coverage_status\": \"str\", \"status\": \"str\", \"verifier_engine\": \"NoneType\"}, \"source_fragment_coverage_status\": \"str\", \"source_unit_id\": \"str\", \"unit_kind\": \"str\", \"window_count\": \"int\", \"window_index\": \"int\"}"
+   ],
+   "row_key_sets": [
+    "[\"child_order_in_parent\", \"chunk_id\", \"chunk_text\", \"created_at\", \"doc_id\", \"doc_title\", \"doc_version\", \"evidence_text\", \"evidence_text_hash\", \"file_id\", \"is_searchable\", \"lexical_analyzer_version\", \"lexical_body_in_search\", \"lifecycle_status\", \"owner_user_id\", \"page_no\", \"paragraph_id\", \"projection_id\", \"projection_write_token\", \"retrieval_tier\", \"run_id\", \"search_text\", \"search_text_hash\", \"section_path_json\", \"semantic_parent_id\", \"source_ref_json\", \"source_scope\", \"source_unit_id\", \"structure_annotation_id\", \"structure_source_kind\", \"text_hash\", \"updated_at\", \"visibility_scope\", \"window_count\", \"window_index\"]",
+    "[\"chunk_id\", \"chunk_text\", \"created_at\", \"doc_id\", \"doc_title\", \"doc_version\", \"evidence_text\", \"evidence_text_hash\", \"file_id\", \"is_searchable\", \"lexical_analyzer_version\", \"lexical_body_in_search\", \"lifecycle_status\", \"owner_user_id\", \"page_no\", \"paragraph_id\", \"projection_id\", \"projection_write_token\", \"retrieval_tier\", \"run_id\", \"search_text\", \"search_text_hash\", \"section_path_json\", \"source_ref_json\", \"source_scope\", \"source_unit_id\", \"structure_annotation_id\", \"structure_source_kind\", \"text_hash\", \"updated_at\", \"visibility_scope\", \"window_count\", \"window_index\"]"
+   ],
+   "values": {
+    "block_kind": [
+     "\"section_heading\"",
+     "\"text_segment\""
+    ],
+    "role_hint": [
+     "\"body\"",
+     "\"heading\""
+    ],
+    "source_fragment_coverage_status": [
+     "\"complete\""
+    ],
+    "bbox_space": [
+     "null"
+    ],
+    "receipt.status": [
+     "\"ocr_accepted\""
+    ],
+    "receipt.reason": [
+     "\"mineru_source_bound\""
+    ],
+    "receipt.contract_version": [
+     "\"mineru_source_bound/v1\""
+    ],
+    "receipt.bbox_space": [
+     "\"mineru_normalized_1000\""
+    ],
+    "receipt.verifier_engine": [
+     "null"
+    ],
+    "receipt.quality_issues": [
+     "[\"source_pdf_bbox_text_unavailable\"]"
+    ],
+    "receipt.source_fragment_coverage_status": [
+     "\"complete\""
+    ],
+    "bbox_numeric_shape": [
+     "[\"int_float\", \"int_float\", \"int_float\", \"int_float\"]"
+    ],
+    "retrieval_tier": [
+     "\"canonical\""
+    ],
+    "structure_source_kind": [
+     "\"deterministic_bracket_heading\"",
+     "\"parser_inferred:unknown\"",
+     "\"unresolved\""
+    ]
+   }
+  },
+  "supplement": {
+   "count": 2,
+   "examples": [
+    [
+     "kbc_a11931e077db",
+     "、禁忌】",
+     [
+      43.0,
+      262.0,
+      121.0,
+      274.0
+     ]
+    ],
+    [
+     "kbc_90a824f8931d",
+     "【贮藏】",
+     [
+      45.0,
+      747.0,
+      122.0,
+      760.0
+     ]
+    ]
+   ],
+   "shapes": [
+    "{\"bbox\": [\"float\"], \"block_id\": \"str\", \"block_kind\": \"str\", \"char_end\": \"int\", \"char_start\": \"int\", \"locator\": \"str\", \"page_no\": \"int\", \"page_order_index\": \"int\", \"role_hint\": \"str\", \"source_boundary_receipt\": {\"bbox\": [\"float\"], \"bbox_space\": \"str\", \"contract_version\": \"str\", \"page_no\": \"int\", \"parser_text_hash\": \"str\", \"quality_issues\": [\"str\"], \"reason\": \"str\", \"source_file_sha256\": \"str\", \"source_fragment_coverage_status\": \"str\", \"status\": \"str\", \"verifier_engine\": \"NoneType\"}, \"source_fragment_coverage_status\": \"str\", \"source_unit_id\": \"str\", \"unit_kind\": \"str\", \"window_count\": \"int\", \"window_index\": \"int\"}"
+   ],
+   "row_key_sets": [
+    "[\"child_order_in_parent\", \"chunk_id\", \"chunk_text\", \"created_at\", \"doc_id\", \"doc_title\", \"doc_version\", \"evidence_text\", \"evidence_text_hash\", \"file_id\", \"is_searchable\", \"lexical_analyzer_version\", \"lexical_body_in_search\", \"lifecycle_status\", \"owner_user_id\", \"page_no\", \"paragraph_id\", \"projection_id\", \"projection_write_token\", \"retrieval_tier\", \"run_id\", \"search_text\", \"search_text_hash\", \"section_path_json\", \"semantic_parent_id\", \"source_ref_json\", \"source_scope\", \"source_unit_id\", \"structure_annotation_id\", \"structure_source_kind\", \"text_hash\", \"updated_at\", \"visibility_scope\", \"window_count\", \"window_index\"]"
+   ],
+   "values": {
+    "block_kind": [
+     "\"section_heading\""
+    ],
+    "role_hint": [
+     "\"heading\""
+    ],
+    "source_fragment_coverage_status": [
+     "\"complete\""
+    ],
+    "bbox_space": [
+     "null"
+    ],
+    "receipt.status": [
+     "\"ocr_accepted\""
+    ],
+    "receipt.reason": [
+     "\"mineru_source_bound\""
+    ],
+    "receipt.contract_version": [
+     "\"mineru_source_bound/v1\""
+    ],
+    "receipt.bbox_space": [
+     "\"mineru_normalized_1000\""
+    ],
+    "receipt.verifier_engine": [
+     "null"
+    ],
+    "receipt.quality_issues": [
+     "[\"source_pdf_bbox_text_unavailable\"]"
+    ],
+    "receipt.source_fragment_coverage_status": [
+     "\"complete\""
+    ],
+    "bbox_numeric_shape": [
+     "[\"int_float\", \"int_float\", \"int_float\", \"int_float\"]"
+    ],
+    "retrieval_tier": [
+     "\"canonical\""
+    ],
+    "structure_source_kind": [
+     "\"deterministic_bracket_heading\"",
+     "\"parser_inferred:unknown\""
+    ]
+   }
+  },
+  "supplement_shapes_subset": true,
+  "supplement_row_keys_subset": true,
+  "values_not_in_ordinary": {}
+ }
+}

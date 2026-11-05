@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>应用与状态</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:#1B5FE0}a:hover{color:#1449B0}
+</style>
+</helmet>
+<div style="width: 1440px; height: 800px; box-sizing: border-box; background: #EEF4FB; font-family: 'PingFang SC','Microsoft YaHei',system-ui,sans-serif; color: #0F1C2E; padding: 28px; display: flex; gap: 28px">
+  <div style="width: 600px; display: flex; flex-direction: column; gap: 16px">
+    <div style="font-size: 18px; font-weight: 700">点“应用已确认的 N 处”后的确认框</div>
+    <div style="background: #ffffff; border-radius: 16px; box-shadow: 0 16px 40px rgba(15,28,46,0.18); padding: 24px; display: flex; flex-direction: column; gap: 14px">
+      <div style="font-size: 17px; font-weight: 700">把 2 处补录用到这份说明书？</div>
+      <div style="font-size: 13px; line-height: 1.9; background: #F7FAFD; border-radius: 10px; padding: 10px 14px">
+        <div>· 第 1 页 补漏掉的文字：【禁　忌】对红霉素类药物过敏者禁用。</div>
+        <div>· 第 2 页 改错字：<span style="text-decoration: line-through; color: #B91C1C">贮 躹</span> → 贮藏</div>
+      </div>
+      <div style="font-size: 13px; line-height: 1.9">
+        <div>会生成新的正文版本，问答和技能以后读到的是补录后的内容。</div>
+        <div>原 PDF 不变；原来的正文版本保留，可以退回。</div>
+        <div>以前的回答和报告不受影响，仍指向当时的内容。</div>
+        <div style="color: #B45309">还有 1 处“待确认”的不会带上。</div>
+      </div>
+      <div style="display: flex; justify-content: flex-end; gap: 10px"><button type="button" style="height: 36px; padding: 0 16px; border-radius: 8px; border: 1px solid #9DB0CC; background: #ffffff; font-size: 13px">取消</button><button type="button" style="height: 36px; padding: 0 16px; border-radius: 8px; border: 0; background: #1B5FE0; color: #ffffff; font-size: 13px; font-weight: 600">应用</button></div>
+    </div>
+    <div style="background: #0F1C2E; color: #ffffff; border-radius: 10px; padding: 12px 16px; font-size: 13px; width: fit-content">已提交，正在生效，大约需要几分钟。期间仍用原来的内容。</div>
+    <div style="font-size: 12px; color: #5A6B82; line-height: 1.8">应用后抽屉可以关；状态落到资料详情“需要注意”里。N 统计整份文档已确认未应用的条数，为 0 时按钮置灰。</div>
+  </div>
+  <div style="flex: 1 1 0; min-width: 0; background: #ffffff; border-radius: 12px; border: 1px solid #D6E0EE; padding: 22px; display: flex; flex-direction: column; gap: 10px">
+    <div style="font-size: 18px; font-weight: 700">用户看到的 8 个状态（前后端统一）</div>
+    <div style="display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: 12px 16px; align-items: center; font-size: 13px; line-height: 1.6">
+      <span style="background: rgba(245,158,11,0.15); color: #B45309; border-radius: 9999px; padding: 3px 10px; width: fit-content">待确认</span><span>还没人确认，不会进入问答。</span>
+      <span style="background: rgba(27,95,224,0.1); color: #1B5FE0; border-radius: 9999px; padding: 3px 10px; width: fit-content">已确认，未应用</span><span>点“应用已确认的 N 处”后生效。</span>
+      <span style="background: rgba(27,95,224,0.1); color: #1B5FE0; border-radius: 9999px; padding: 3px 10px; width: fit-content">◌ 正在生效</span><span>期间仍用原来的内容。</span>
+      <span style="background: rgba(20,184,166,0.14); color: #0F766E; border-radius: 9999px; padding: 3px 10px; width: fit-content">已生效</span><span>问答和技能已能读到。</span>
+      <span style="background: rgba(220,38,38,0.1); color: #B91C1C; border-radius: 9999px; padding: 3px 10px; width: fit-content">没有生效</span><span>“这次没有生效，原来的内容照常可用。原因：版本变了 / 没通过系统检查 / 处理中断。” <a href="#">重试</a>（用同一组补录，不会重复）· 技术原因折叠</span>
+      <span style="background: rgba(245,158,11,0.15); color: #B45309; border-radius: 9999px; padding: 3px 10px; width: fit-content">需要重新选位置</span><span>“说明书的识别内容后来变了，原来选的位置对不上。内容已保留，请重新选位置后再确认。”</span>
+      <span style="border: 1px solid #9DB0CC; color: #5A6B82; border-radius: 9999px; padding: 2px 10px; width: fit-content">已被后来的版本替代</span><span>这条所在版本已退回或被重新解析替代；卡片上有“重新提交”。</span>
+      <span style="border: 1px solid #9DB0CC; color: #5A6B82; border-radius: 9999px; padding: 2px 10px; width: fit-content">已拒绝</span><span>显示拒绝原因；原因是“应该换文件”时显示“应换文件”并链接换文件说明。</span>
+    </div>
+    <div style="height: 1px; background: #E3EAF4; margin: 8px 0"></div>
+    <div style="font-size: 13px; font-weight: 700">确认来源的三种显示</div>
+    <div style="font-size: 13px; line-height: 1.9">
+      <div>确认：王药师 11-05 10:30</div>
+      <div>确认：<span style="border: 1px solid #9DB0CC; border-radius: 9999px; padding: 0 8px; font-size: 12px">代核</span> Claude 代核（对照原件第 2 页）· 授权：admin 11-04 21:30</div>
+      <div style="color: #5A6B82">未确认：不显示确认行</div>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":800}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

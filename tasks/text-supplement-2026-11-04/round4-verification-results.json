@@ -1,0 +1,456 @@
+{
+  "branch": "feat/text-supplement",
+  "head": "f58754e072512c7bfa171d846b3cb06f126128ee",
+  "database": "pharmacy_review_textsupp_round4_test",
+  "backend_full": {
+    "tests": 15308,
+    "seconds": 971.78,
+    "failures": 3,
+    "errors": 0,
+    "skipped": 106,
+    "result": "FAILED (failures=3, skipped=106)",
+    "failure_names": [
+      "test_absence_completeness_is_request_scoped_for_record_and_tool (integration.test_label_catalog_pg.CatalogPg.test_absence_completeness_is_request_scoped_for_record_and_tool) (product={'generic_name': '缺货药注射液', 'approval_number': 'OTHER'})",
+      "test_absence_completeness_is_request_scoped_for_record_and_tool (integration.test_label_catalog_pg.CatalogPg.test_absence_completeness_is_request_scoped_for_record_and_tool) (product={'generic_name': '无关药片', 'approval_number': 'REQUEST'})",
+      "test_pi_turn_freezes_explicit_reference_scope (unit.test_chat_reference_retrieval.TestPiAndSpecializedIngress.test_pi_turn_freezes_explicit_reference_scope)"
+    ],
+    "log": "/tmp/textsupp-round4/backend-full-standard.log",
+    "command": "backend/.venv/bin/python -m unittest discover -s backend/tests -p 'test_*.py' -v; clean process environment with the dedicated TEST_PG_DSN"
+  },
+  "affected_final": {
+    "tests": 327,
+    "seconds": 2.125,
+    "modules": 15,
+    "failures": 0,
+    "errors": 0,
+    "round4_regressions": 9,
+    "log": "/tmp/textsupp-round4/targeted-final5.log"
+  },
+  "main_comparison": {
+    "modules": [
+      "backend.tests.integration.test_label_catalog_pg.CatalogPg.test_absence_completeness_is_request_scoped_for_record_and_tool",
+      "backend.tests.unit.test_chat_reference_retrieval.TestPiAndSpecializedIngress.test_pi_turn_freezes_explicit_reference_scope",
+      "backend.tests.unit.test_startup_ddl_lock_pileup"
+    ],
+    "tests": 13,
+    "seconds": 3.496764957992127,
+    "failures": [
+      {
+        "test": "test_absence_completeness_is_request_scoped_for_record_and_tool (backend.tests.integration.test_label_catalog_pg.CatalogPg.test_absence_completeness_is_request_scoped_for_record_and_tool) (product={'generic_name': '缺货药注射液', 'approval_number': 'OTHER'})",
+        "trace": "Traceback (most recent call last):\n  File \"/private/tmp/textsupp-round4/main-baseline/backend/tests/integration/test_label_catalog_pg.py\", line 369, in test_absence_completeness_is_request_scoped_for_record_and_tool\n    self.assertEqual(record['reason_codes'],[expected])\nAssertionError: Lists differ: ['label_unconfirmed'] != ['label_catalog_identity_incomplete']\n\nFirst differing element 0:\n'label_unconfirmed'\n'label_catalog_identity_incomplete'\n\n- ['label_unconfirmed']\n+ ['label_catalog_identity_incomplete']\n"
+      },
+      {
+        "test": "test_absence_completeness_is_request_scoped_for_record_and_tool (backend.tests.integration.test_label_catalog_pg.CatalogPg.test_absence_completeness_is_request_scoped_for_record_and_tool) (product={'generic_name': '无关药片', 'approval_number': 'REQUEST'})",
+        "trace": "Traceback (most recent call last):\n  File \"/private/tmp/textsupp-round4/main-baseline/backend/tests/integration/test_label_catalog_pg.py\", line 369, in test_absence_completeness_is_request_scoped_for_record_and_tool\n    self.assertEqual(record['reason_codes'],[expected])\nAssertionError: Lists differ: ['label_unconfirmed'] != ['label_catalog_identity_incomplete']\n\nFirst differing element 0:\n'label_unconfirmed'\n'label_catalog_identity_incomplete'\n\n- ['label_unconfirmed']\n+ ['label_catalog_identity_incomplete']\n"
+      },
+      {
+        "test": "test_pi_turn_freezes_explicit_reference_scope (backend.tests.unit.test_chat_reference_retrieval.TestPiAndSpecializedIngress.test_pi_turn_freezes_explicit_reference_scope)",
+        "trace": "Traceback (most recent call last):\n  File \"/private/tmp/textsupp-round4/main-baseline/backend/tests/unit/test_chat_reference_retrieval.py\", line 231, in test_pi_turn_freezes_explicit_reference_scope\n    self.assertEqual(captured[\"dispatch_context\"][\"kb_scope\"], {\"doc_ids\": [\"doc-1\"]})\nAssertionError: {'doc_ids': ['doc-1'], 'file_ids': ['ref-1']} != {'doc_ids': ['doc-1']}\n- {'doc_ids': ['doc-1'], 'file_ids': ['ref-1']}\n+ {'doc_ids': ['doc-1']}\n"
+      }
+    ],
+    "errors": [],
+    "skipped": 0
+  },
+  "main_comparison_sha": "8a9a0b57dd15a175b899b81723a5692380f7803b",
+  "runtime": {
+    "tests": 322,
+    "pass": 322,
+    "fail": 0,
+    "skipped": 0,
+    "commands": [
+      {
+        "name": "build",
+        "command": [
+          "npm",
+          "run",
+          "build"
+        ],
+        "exit": 0,
+        "seconds": 2.622
+      },
+      {
+        "name": "dsn-preflight",
+        "command": [
+          "node",
+          "--input-type=module",
+          "-e",
+          "import { getPostgresTestDsn } from './dist/test/postgres-test-utils.js'; getPostgresTestDsn();"
+        ],
+        "exit": 0,
+        "seconds": 0.287
+      },
+      {
+        "name": "full",
+        "command": [
+          "node",
+          "--test",
+          "--test-concurrency=1",
+          "dist/test/agent-runtime-phase4-crash-prefix.test.js",
+          "dist/test/agent-runtime-phase4-service.test.js",
+          "dist/test/agent-runtime-phase5-authoring-service.test.js",
+          "dist/test/agent-runtime-phase5-crash-position12.test.js",
+          "dist/test/agent-runtime-phase6-capacity.test.js",
+          "dist/test/agent-runtime-phase6-default-agent.test.js",
+          "dist/test/agent-runtime-phase6-foundation.test.js",
+          "dist/test/agent-runtime-service.test.js",
+          "dist/test/composable-boundary-contract.test.js",
+          "dist/test/config.test.js",
+          "dist/test/contracts.test.js",
+          "dist/test/controlled-action-schema.test.js",
+          "dist/test/controlled-input-measurement.test.js",
+          "dist/test/deep-retrieval-deadline-closeout.test.js",
+          "dist/test/enhanced-source-task-settlement.test.js",
+          "dist/test/evidence-presentation.test.js",
+          "dist/test/figure-text-review-view.test.js",
+          "dist/test/file-calc-kb-miss.test.js",
+          "dist/test/gateway-provider.test.js",
+          "dist/test/host-bound-review-decisions.test.js",
+          "dist/test/http-request-log.test.js",
+          "dist/test/isolated-review-context.test.js",
+          "dist/test/json-review-integration.test.js",
+          "dist/test/manual-drive-adapter.test.js",
+          "dist/test/postgres-conformance.test.js",
+          "dist/test/postgres-manual-drive-adapter.test.js",
+          "dist/test/postgres-migrations-unit.test.js",
+          "dist/test/postgres-storage.test.js",
+          "dist/test/postgres-test-utils.test.js",
+          "dist/test/review-conversation-input.test.js",
+          "dist/test/review-delta-projection.test.js",
+          "dist/test/review-truncation-gateway.test.js",
+          "dist/test/run-projection.test.js",
+          "dist/test/source-continuation.test.js",
+          "dist/test/terminal-input-budget.test.js",
+          "dist/test/text-supplement-review-view.test.js",
+          "dist/test/tool-argument-recovery.test.js",
+          "dist/test/tool-deadline-reconciliation.test.js"
+        ],
+        "exit": 0,
+        "seconds": 42.18
+      }
+    ],
+    "log": "/tmp/textsupp-round4/runtime-full.log",
+    "modules": 38,
+    "dist_rebuilt": true,
+    "full_seconds_from_node_summary": 42.129428333,
+    "python_json_bridge": "/tmp/textsupp-round4/python-pg: repository test_env is initialized before the real Python JSON-review fixture; PostgreSQL is enabled on the dedicated database"
+  },
+  "frontend": [
+    {
+      "name": "types",
+      "command": [
+        "node_modules/.bin/tsc",
+        "--noEmit"
+      ],
+      "exit": 0,
+      "seconds": 1.863
+    },
+    {
+      "name": "positions",
+      "command": [
+        "node_modules/.bin/tsx",
+        "src/components/library/text-supplement/positions.test.ts"
+      ],
+      "exit": 0,
+      "seconds": 0.299
+    },
+    {
+      "name": "editor-dom",
+      "command": [
+        "node_modules/.bin/tsx",
+        "src/components/library/text-supplement/TextSupplementEditor.dom.test.tsx"
+      ],
+      "exit": 0,
+      "seconds": 2.298
+    },
+    {
+      "name": "recognition",
+      "command": [
+        "node_modules/.bin/tsx",
+        "src/lib/evidence-recognition.test.ts"
+      ],
+      "exit": 0,
+      "seconds": 0.247
+    },
+    {
+      "name": "library",
+      "command": [
+        "npm",
+        "run",
+        "test:library-document-knowledge"
+      ],
+      "exit": 0,
+      "seconds": 16.423
+    },
+    {
+      "name": "document-chat",
+      "command": [
+        "npm",
+        "run",
+        "test:document-grounded-chat"
+      ],
+      "exit": 0,
+      "seconds": 3.861
+    },
+    {
+      "name": "pi-chat",
+      "command": [
+        "npm",
+        "run",
+        "test:chat-pi-runtime"
+      ],
+      "exit": 0,
+      "seconds": 3.578
+    },
+    {
+      "name": "build",
+      "command": [
+        "npm",
+        "run",
+        "build"
+      ],
+      "exit": 0,
+      "seconds": 40.204
+    }
+  ],
+  "connection_database_audit": {
+    "affected-isolation": [
+      "pharmacy_review_textsupp_round4_test"
+    ],
+    "full-isolation": [
+      "pharmacy_review_textsupp_round4_test"
+    ],
+    "full-standard-isolation": [
+      "pharmacy_review_textsupp_round4_test"
+    ],
+    "main-isolation": [
+      "pharmacy_review_textsupp_round4_test"
+    ],
+    "runtime-isolation": [
+      "pharmacy_review_textsupp_round4_test"
+    ],
+    "targeted-isolation": [
+      "pharmacy_review_textsupp_round4_test"
+    ]
+  },
+  "source_changes_since_final_full_start": [],
+  "source_sha256_before_full": {
+    "agent-runtime/dist/runtime/joined-reading-view.js": "21bc2090caca01318071ac78003bb9e4f7a51b7322151e3dbf5a940d2afaf4f6",
+    "agent-runtime/dist/runtime/joined-reading-view.js.map": "99aa5bd63ea56b25b457e3fe6232f1fe3eb6c5790ea9f7a8fe893a2006bf1082",
+    "agent-runtime/dist/test/text-supplement-review-view.test.d.ts": "8e609bb71c20b858c77f0e9f90bb1319db8477b13f9f965f1a1e18524bf50881",
+    "agent-runtime/dist/test/text-supplement-review-view.test.js": "1dbc165fc44bb3eb8d25cbc2aa6fc286e440cf581a17987d8b5fc99a63489dbb",
+    "agent-runtime/dist/test/text-supplement-review-view.test.js.map": "f1a242546468b4b50df42e28a7c2cdded986293b3cfd254b386337af87ec59c1",
+    "agent-runtime/src/runtime/joined-reading-view.ts": "8c84d7dc808126fd78dc0fc5d20d70fc613917d01eef34654d9323ef971905d4",
+    "agent-runtime/src/test/fixtures/figure-text-review-view.json": "680a472e9c7f8a3bfed118f8feb65c0d81cbbebbeedb18cd2c945a422a278ac3",
+    "agent-runtime/src/test/text-supplement-review-view.test.ts": "43869124f93e7e3e56989260d7929bad3f82dc98f4b28c12dd25ac2a4ebafa42",
+    "backend/app/api/v1/kb.py": "a726cc08800299a2d29eca91f665a2a8f73c20b86fa4b9ca186c37338343ac7a",
+    "backend/app/api/v1/library.py": "18127e85945eebaddbeeba5ad7067ef9a6c8cfd267fbd6b355b974a1530add79",
+    "backend/app/api/v1/text_supplements.py": "f337a39bb39647b0de7c46c707ad9252dcd47a95c8054b13458fdd2fddee6b41",
+    "backend/app/contracts/agent-runtime/v1/recognition-view.json": "b8c28291270ffb95f27b4072cb644ccfdbf78d702dbf5eb6dc6bb33c83f00b3c",
+    "backend/app/core/database_pg.py": "decab2a819ecbcde05ea93934021375e795027e42fc8a32696818714d35ec169",
+    "backend/app/services/agent_controlled_excerpt_tool_service.py": "7ba2db71a0d8e2d6aebd288355faf73ca7262cb9b6c22d8ff715b447329c306a",
+    "backend/app/services/canonical_ingest_service.py": "0606b1823493cee2438f8ae8c4fa523ac45fb6b3eeb5816df12e15d60a915161",
+    "backend/app/services/chat_evidence_display_service.py": "3a71766ee97b32ca7eea03311f0ef0f03c8bbabb747781725c88df98a6c27f58",
+    "backend/app/services/chat_message_adapter.py": "29c1be453b5637e80564d1032fe55a487559596bf1b72a9974f28e653f5176f2",
+    "backend/app/services/content_release_service.py": "d2a3a91f9b9e34eb491f689331ba7646126ad285d6dcad0e33cb640ac7e09521",
+    "backend/app/services/document_distillation_ir_service.py": "1f571241352ea91c9569e21c961871ee379ac1329efe140f9a92d6723742d594",
+    "backend/app/services/document_evidence_status_service.py": "d35aa15a2bbb52ef02da86857cd334f5dd8b5c0851eb4f66dadcf7e6087bfb44",
+    "backend/app/services/document_ingest_request_service.py": "19b3067f5959341c87490993dbe2864d91db43b4153146f3b0e872639ac26e0e",
+    "backend/app/services/document_mineru_ir_service.py": "4cbf213c06ad10a4b9ecaa397677a2abed95bf3178c071cb203dcf6ba173aca4",
+    "backend/app/services/document_retrieval_gateway.py": "24bbafa67f0890f903eb311f96ac74c24b1d91b680ec3b6aa551dce9722ff70a",
+    "backend/app/services/document_retrieval_projection_service.py": "0195baa344300d0314a11b0aae120ec21ec65f38258ac3bc4c58e7f0bfea44aa",
+    "backend/app/services/document_source_limited_explanation_service.py": "6564f3bf78f9235f55958afe010d878b52e3c58c8f9b1565dffce9522d7d23ce",
+    "backend/app/services/document_source_public_view.py": "3e0d3c54afd9175885969cec05a887455cc382f96d04537f302dc7b2006f90c5",
+    "backend/app/services/document_source_reading_service.py": "99166147a50120d4985133b2c6581098e8262494599f008f94e5bbaf1ce926b4",
+    "backend/app/services/document_structure_repair_service.py": "58357fcad8e25705ef13a9d4719f69dec73a3a856725b898bba4142ec23975d6",
+    "backend/app/services/kb_service.py": "bd70e71f1929b616da2f3304807374a7502ff82a1253ed95e489f2e02b2231e8",
+    "backend/app/services/library_file_service.py": "18342d31325b29fe1bced9ba8888671a6d7b08a99cddcea4758e8a869b60a478",
+    "backend/app/services/source_qa_contract.py": "b32c53c865d19eafa160fbb0979f1a5c462be914b40ef6030b9cd13360bcd19c",
+    "backend/app/services/source_qa_model_view.py": "e842a7834547c23a7758d9cbbed4d34f835ca7dfeb2b7f191ae28fe3f3e1d9e4",
+    "backend/app/services/text_supplement_contract.py": "027fa0e414215600c3d32eae15a6a7f6c4c92df4715601d83cd5da8487c1435e",
+    "backend/app/services/text_supplement_service.py": "bd6fe4023871441383d13bb01dca46f5e4fee84b4e672beb3fde12eb1aaae320",
+    "backend/app/services/tool_runtime/kb_delivery.py": "6919b538dfe72b13205e9175c6a3c7b0609bdb8d199e54ad3b6ba9b91fe661d9",
+    "backend/tests/fixtures/chat_figure_text_publication.json": "3972012d2f2317242a0b46385abbbf77c13faea8cf1feddf05125af2f6b5a1ba",
+    "backend/tests/fixtures/text_supplement/e57feb4e-draft.json": "6736d8b7effb4cd059340a68cb527ec093bc57298346ba95b5d3d4a3a750e7f9",
+    "backend/tests/fixtures/text_supplement/e57feb4e-ir.json": "ab4e1f6cd83421587be2f690a6c2f52e550fe721ee22e33fbcd5e8e3fbe029d1",
+    "backend/tests/fixtures/text_supplement/f43048a1-draft.json": "d352adb6ffb58f71c344af32b625c997ad1f470efa8b2012b8f3c4e48e8e7a0d",
+    "backend/tests/fixtures/text_supplement/f43048a1-ir.json": "4224b288a633a7ebcb72da310f4b838585d0cfd762e1c390347dd2c9f681a6b3",
+    "backend/tests/fixtures/text_supplement/m36-accept-ir.json": "1d47d349c70cca7af9fb501b1bd1dd1c2021a67e231f127b871d35b411b40f3c",
+    "backend/tests/fixtures/text_supplement/m36-provenance.json": "30d62244e4f954c501cbaf5fc64cce6c2628720736e2699447cf73e28c5ff7c6",
+    "backend/tests/fixtures/text_supplement/provenance.json": "97c35e8ec5d3a8a8c52fff9b10aaf3944a26aea0e057bde6edbfbc4355449496",
+    "backend/tests/fixtures/text_supplement/review-view.json": "ef9e48c49a56ed0de3e99310c48740b55c464fea093df90c71af98e6a925fee5",
+    "backend/tests/integration/test_source_qa_figure_text_pg.py": "6f9dd8ac2a70c3b76afae757d513649d6c54e3b6682764e83e1e7b33408c71ad",
+    "backend/tests/unit/test_deep_retrieval_figure_text.py": "5cf31739f034ad081e1c3c2f55007a6b988186635b1afdf12642892806268987",
+    "backend/tests/unit/test_document_evidence_recognition.py": "e2b0c64282fcf4711420ed29b7c771c5b7c864c9a1ba6570fc4f6e92c8c691c7",
+    "backend/tests/unit/test_document_rag_vnext_builders.py": "c935a0f41fb28abc277d9b99b379fb9586afc21a2c1f5d216e55680a7695517a",
+    "backend/tests/unit/test_evidence_model_view.py": "5de523b8e7093df5dc42766e46f870878eb5e1f7da36f057fe5dfbf38013653b",
+    "backend/tests/unit/test_middle_retest_defects.py": "4ebb8bd6b1392d6ad8aa597f4d4c8702e2de8d4c55f3c8b7702e8c8be05c1e37",
+    "backend/tests/unit/test_skill_figure_text.py": "8e84c43e5fadc7e62b6bbe1059f7aaaa1b2110ef6622b63d0b79ad7042e1fd4c",
+    "backend/tests/unit/test_source_qa_figure_text.py": "d039b853570aa8813805ea7938c875af4f56ef2c535822382d4d491c2972b691",
+    "backend/tests/unit/test_source_recognition_admission.py": "afd73d963c7494faf0cc0ae21482c1903b6e175db0143515b08a6562a731045c",
+    "backend/tests/unit/test_text_supplement.py": "8ac2706b1b2339eaa06318a25dc79e63bc977426825b79cb8b621b36eb114649",
+    "backend/tests/unit/test_text_supplement_pg.py": "f580c4417445afb8bdc7e409ea8f38a9d3c3b7728ea192fd895ca52c18e5eadb",
+    "backend/tests/unit/test_text_supplement_round3.py": "6fd0ce37fe965c0d5e4aad25622d0b15d12d1b972d55408bd44508d137d69b0a",
+    "backend/tests/unit/test_text_supplement_round4.py": "9167289e287f398ef4605a470d1b6c563bcaff153672ef2cadc5401f074314d2",
+    "backend/tests/unit/test_text_supplement_service.py": "954d96302162efb86eed96968022c3e66f3613a65494d3f5b215e05e322396af",
+    "frontend/package-lock.json": "b46a205cc43e78b7762a0d69ff2fa2351f747be56048400a9f7470da8890b655",
+    "frontend/package.json": "430e06394a40775d74011b9d3e14eb130f5726d101bc581608b9a4bfdd723f1f",
+    "frontend/src/app/(admin)/kb/page.tsx": "4151ef91743205babebebd03feebf8b9ab7368c6a54f233790155d6c056b913f",
+    "frontend/src/app/(admin)/library/LibraryManagementMenu.tsx": "babb7e5ac600a16eb3aca41eddb6ab1d3f3b749bb7a7b06ed9a98acd06aff255",
+    "frontend/src/app/(admin)/library/page.tsx": "067d580244533b4e49db096f0155dee73a7e9ebe9fc25b1e060dc8b778c1dafb",
+    "frontend/src/components/kb/KbPreviewDrawer.tsx": "a0ad92edc06f6566a93b9903b68e536a91a9ce9edb21db9065dc4b9851d06728",
+    "frontend/src/components/library/DocumentParsedContentDrawer.tsx": "37dbd445fe0f3ef70972cd3e249837328b9682ee4126d507760ab0906ee5ec96",
+    "frontend/src/components/library/FileDetailPanel.tsx": "ba5e95917b3fa487645e1b1e5ca88d92388bcde400c8315a349224f3c220bf8e",
+    "frontend/src/components/library/FileMaintenanceDrawer.tsx": "08a85317dc921252619350281983a53eec8fe5833acac8f1d4a84d5b01f2ef00",
+    "frontend/src/components/library/LibraryFilePreviewDialog.tsx": "ee4c3fb44673221578c1241efe912a36ab31217cadfd872fa5bda515b5913ebe",
+    "frontend/src/components/library/text-supplement/BodyVersionsDialog.tsx": "86673fd53ccffcca3ea4a53e30727ec43b4b6b711d85f163540a4cabc40840b2",
+    "frontend/src/components/library/text-supplement/DiagnosticSupplementTrace.tsx": "21e7b5b017ae0027145879367c530a61413f43771f5b4c50a9ddad961fbbe9e3",
+    "frontend/src/components/library/text-supplement/LibrarySupplements.tsx": "a84a3e550fcb52d57760146e88182335cce8771686ad6df62ca9fa29ee2c52e2",
+    "frontend/src/components/library/text-supplement/ReparseGuardDialog.tsx": "9086a05a2047a68757e57cd6a2f34c06163637f83beb7214dfb7f1947074387d",
+    "frontend/src/components/library/text-supplement/TextSupplementEditor.dom.test.tsx": "e861321c8b3914d88c0cfd676cc4c6641f54ee4bb934c8773c6711a1c67f86d6",
+    "frontend/src/components/library/text-supplement/TextSupplementEditor.tsx": "9251fa344a617fcbd9c187dd75ceb673f781da1d263b27eb0c437438de854e3f",
+    "frontend/src/components/library/text-supplement/TextSupplementForm.tsx": "8fc696a5b97d5f0e21bc7e3717b6796b7bca2f4002feb8eb7d56695e169806a9",
+    "frontend/src/components/library/text-supplement/TextSupplementQueue.tsx": "3e539cd176a6d30f6ca16831ed5c670e0c41d48f05b1a7d7f2443d3f0e5ce22b",
+    "frontend/src/components/library/text-supplement/TextSupplementShared.tsx": "630df3d0f08474da1a2186c0037959b051dfe5cb93205d382ebfc9fb4af0a460",
+    "frontend/src/components/library/text-supplement/positions.test.ts": "e5d37275dff15bc863ef4b641d8f90e1b76218e2575b01a82263a7a450b917fd",
+    "frontend/src/components/library/text-supplement/positions.ts": "4d1d29d9a61099f93fed80d0d232f1a0e94a593bbc893e9c8810b24c5da8d1d1",
+    "frontend/src/lib/api.ts": "b8864dd95c451051953aaf5ffd90ed2cd9144269aad689ad694180d70a8b55da",
+    "frontend/src/lib/document-availability.ts": "d3418c31f432251d824c5ed1105fea32a634c7d29156bf27a234f8918483d5c0",
+    "frontend/src/lib/evidence-recognition.test.ts": "7b4b6e707b2a9fbe0a3d635ff24e6ed981f2af330c1e27539581c522fc0b5b7c",
+    "frontend/src/lib/evidence-recognition.ts": "63a87df436b3b83f41a058b662c67ce735d60fade6cbef4724706e447f45b42e",
+    "frontend/src/lib/local-time.ts": "1a3c5e7c79b9b83b4d22b2e8abd3690ca6e71478e0bc0f238af3199a54157f18"
+  },
+  "source_sha256_final": {
+    "agent-runtime/dist/runtime/joined-reading-view.js": "21bc2090caca01318071ac78003bb9e4f7a51b7322151e3dbf5a940d2afaf4f6",
+    "agent-runtime/dist/runtime/joined-reading-view.js.map": "99aa5bd63ea56b25b457e3fe6232f1fe3eb6c5790ea9f7a8fe893a2006bf1082",
+    "agent-runtime/dist/test/text-supplement-review-view.test.d.ts": "8e609bb71c20b858c77f0e9f90bb1319db8477b13f9f965f1a1e18524bf50881",
+    "agent-runtime/dist/test/text-supplement-review-view.test.js": "8dbc58e879da0da25037f90063138ee5f579dfe6d8377d4da09fad9ac431ac2e",
+    "agent-runtime/dist/test/text-supplement-review-view.test.js.map": "50e27b94d38d5f2fff1824928cf982b606ee183f7947302acc2273ecfc605133",
+    "agent-runtime/src/runtime/joined-reading-view.ts": "8c84d7dc808126fd78dc0fc5d20d70fc613917d01eef34654d9323ef971905d4",
+    "agent-runtime/src/test/fixtures/figure-text-review-view.json": "680a472e9c7f8a3bfed118f8feb65c0d81cbbebbeedb18cd2c945a422a278ac3",
+    "agent-runtime/src/test/text-supplement-review-view.test.ts": "43869124f93e7e3e56989260d7929bad3f82dc98f4b28c12dd25ac2a4ebafa42",
+    "backend/app/api/v1/kb.py": "a726cc08800299a2d29eca91f665a2a8f73c20b86fa4b9ca186c37338343ac7a",
+    "backend/app/api/v1/library.py": "18127e85945eebaddbeeba5ad7067ef9a6c8cfd267fbd6b355b974a1530add79",
+    "backend/app/api/v1/text_supplements.py": "f337a39bb39647b0de7c46c707ad9252dcd47a95c8054b13458fdd2fddee6b41",
+    "backend/app/contracts/agent-runtime/v1/recognition-view.json": "b8c28291270ffb95f27b4072cb644ccfdbf78d702dbf5eb6dc6bb33c83f00b3c",
+    "backend/app/core/database_pg.py": "decab2a819ecbcde05ea93934021375e795027e42fc8a32696818714d35ec169",
+    "backend/app/services/agent_controlled_excerpt_tool_service.py": "7ba2db71a0d8e2d6aebd288355faf73ca7262cb9b6c22d8ff715b447329c306a",
+    "backend/app/services/canonical_ingest_service.py": "0606b1823493cee2438f8ae8c4fa523ac45fb6b3eeb5816df12e15d60a915161",
+    "backend/app/services/chat_evidence_display_service.py": "3a71766ee97b32ca7eea03311f0ef0f03c8bbabb747781725c88df98a6c27f58",
+    "backend/app/services/chat_message_adapter.py": "29c1be453b5637e80564d1032fe55a487559596bf1b72a9974f28e653f5176f2",
+    "backend/app/services/content_release_service.py": "d2a3a91f9b9e34eb491f689331ba7646126ad285d6dcad0e33cb640ac7e09521",
+    "backend/app/services/document_distillation_ir_service.py": "1f571241352ea91c9569e21c961871ee379ac1329efe140f9a92d6723742d594",
+    "backend/app/services/document_evidence_status_service.py": "d35aa15a2bbb52ef02da86857cd334f5dd8b5c0851eb4f66dadcf7e6087bfb44",
+    "backend/app/services/document_ingest_request_service.py": "19b3067f5959341c87490993dbe2864d91db43b4153146f3b0e872639ac26e0e",
+    "backend/app/services/document_mineru_ir_service.py": "4cbf213c06ad10a4b9ecaa397677a2abed95bf3178c071cb203dcf6ba173aca4",
+    "backend/app/services/document_retrieval_gateway.py": "24bbafa67f0890f903eb311f96ac74c24b1d91b680ec3b6aa551dce9722ff70a",
+    "backend/app/services/document_retrieval_projection_service.py": "0195baa344300d0314a11b0aae120ec21ec65f38258ac3bc4c58e7f0bfea44aa",
+    "backend/app/services/document_source_limited_explanation_service.py": "6564f3bf78f9235f55958afe010d878b52e3c58c8f9b1565dffce9522d7d23ce",
+    "backend/app/services/document_source_public_view.py": "3e0d3c54afd9175885969cec05a887455cc382f96d04537f302dc7b2006f90c5",
+    "backend/app/services/document_source_reading_service.py": "99166147a50120d4985133b2c6581098e8262494599f008f94e5bbaf1ce926b4",
+    "backend/app/services/document_structure_repair_service.py": "58357fcad8e25705ef13a9d4719f69dec73a3a856725b898bba4142ec23975d6",
+    "backend/app/services/kb_service.py": "bd70e71f1929b616da2f3304807374a7502ff82a1253ed95e489f2e02b2231e8",
+    "backend/app/services/library_file_service.py": "18342d31325b29fe1bced9ba8888671a6d7b08a99cddcea4758e8a869b60a478",
+    "backend/app/services/source_qa_contract.py": "b32c53c865d19eafa160fbb0979f1a5c462be914b40ef6030b9cd13360bcd19c",
+    "backend/app/services/source_qa_model_view.py": "e842a7834547c23a7758d9cbbed4d34f835ca7dfeb2b7f191ae28fe3f3e1d9e4",
+    "backend/app/services/text_supplement_contract.py": "027fa0e414215600c3d32eae15a6a7f6c4c92df4715601d83cd5da8487c1435e",
+    "backend/app/services/text_supplement_service.py": "bd6fe4023871441383d13bb01dca46f5e4fee84b4e672beb3fde12eb1aaae320",
+    "backend/app/services/tool_runtime/kb_delivery.py": "6919b538dfe72b13205e9175c6a3c7b0609bdb8d199e54ad3b6ba9b91fe661d9",
+    "backend/tests/fixtures/chat_figure_text_publication.json": "3972012d2f2317242a0b46385abbbf77c13faea8cf1feddf05125af2f6b5a1ba",
+    "backend/tests/fixtures/text_supplement/e57feb4e-draft.json": "6736d8b7effb4cd059340a68cb527ec093bc57298346ba95b5d3d4a3a750e7f9",
+    "backend/tests/fixtures/text_supplement/e57feb4e-ir.json": "ab4e1f6cd83421587be2f690a6c2f52e550fe721ee22e33fbcd5e8e3fbe029d1",
+    "backend/tests/fixtures/text_supplement/f43048a1-draft.json": "d352adb6ffb58f71c344af32b625c997ad1f470efa8b2012b8f3c4e48e8e7a0d",
+    "backend/tests/fixtures/text_supplement/f43048a1-ir.json": "4224b288a633a7ebcb72da310f4b838585d0cfd762e1c390347dd2c9f681a6b3",
+    "backend/tests/fixtures/text_supplement/m36-accept-ir.json": "1d47d349c70cca7af9fb501b1bd1dd1c2021a67e231f127b871d35b411b40f3c",
+    "backend/tests/fixtures/text_supplement/m36-provenance.json": "30d62244e4f954c501cbaf5fc64cce6c2628720736e2699447cf73e28c5ff7c6",
+    "backend/tests/fixtures/text_supplement/provenance.json": "97c35e8ec5d3a8a8c52fff9b10aaf3944a26aea0e057bde6edbfbc4355449496",
+    "backend/tests/fixtures/text_supplement/review-view.json": "ef9e48c49a56ed0de3e99310c48740b55c464fea093df90c71af98e6a925fee5",
+    "backend/tests/integration/test_source_qa_figure_text_pg.py": "6f9dd8ac2a70c3b76afae757d513649d6c54e3b6682764e83e1e7b33408c71ad",
+    "backend/tests/unit/test_deep_retrieval_figure_text.py": "5cf31739f034ad081e1c3c2f55007a6b988186635b1afdf12642892806268987",
+    "backend/tests/unit/test_document_evidence_recognition.py": "e2b0c64282fcf4711420ed29b7c771c5b7c864c9a1ba6570fc4f6e92c8c691c7",
+    "backend/tests/unit/test_document_rag_vnext_builders.py": "c935a0f41fb28abc277d9b99b379fb9586afc21a2c1f5d216e55680a7695517a",
+    "backend/tests/unit/test_evidence_model_view.py": "5de523b8e7093df5dc42766e46f870878eb5e1f7da36f057fe5dfbf38013653b",
+    "backend/tests/unit/test_middle_retest_defects.py": "4ebb8bd6b1392d6ad8aa597f4d4c8702e2de8d4c55f3c8b7702e8c8be05c1e37",
+    "backend/tests/unit/test_skill_figure_text.py": "8e84c43e5fadc7e62b6bbe1059f7aaaa1b2110ef6622b63d0b79ad7042e1fd4c",
+    "backend/tests/unit/test_source_qa_figure_text.py": "d039b853570aa8813805ea7938c875af4f56ef2c535822382d4d491c2972b691",
+    "backend/tests/unit/test_source_recognition_admission.py": "afd73d963c7494faf0cc0ae21482c1903b6e175db0143515b08a6562a731045c",
+    "backend/tests/unit/test_text_supplement.py": "8ac2706b1b2339eaa06318a25dc79e63bc977426825b79cb8b621b36eb114649",
+    "backend/tests/unit/test_text_supplement_pg.py": "f580c4417445afb8bdc7e409ea8f38a9d3c3b7728ea192fd895ca52c18e5eadb",
+    "backend/tests/unit/test_text_supplement_round3.py": "6fd0ce37fe965c0d5e4aad25622d0b15d12d1b972d55408bd44508d137d69b0a",
+    "backend/tests/unit/test_text_supplement_round4.py": "9167289e287f398ef4605a470d1b6c563bcaff153672ef2cadc5401f074314d2",
+    "backend/tests/unit/test_text_supplement_service.py": "954d96302162efb86eed96968022c3e66f3613a65494d3f5b215e05e322396af",
+    "frontend/package-lock.json": "b46a205cc43e78b7762a0d69ff2fa2351f747be56048400a9f7470da8890b655",
+    "frontend/package.json": "430e06394a40775d74011b9d3e14eb130f5726d101bc581608b9a4bfdd723f1f",
+    "frontend/src/app/(admin)/kb/page.tsx": "4151ef91743205babebebd03feebf8b9ab7368c6a54f233790155d6c056b913f",
+    "frontend/src/app/(admin)/library/LibraryManagementMenu.tsx": "babb7e5ac600a16eb3aca41eddb6ab1d3f3b749bb7a7b06ed9a98acd06aff255",
+    "frontend/src/app/(admin)/library/page.tsx": "067d580244533b4e49db096f0155dee73a7e9ebe9fc25b1e060dc8b778c1dafb",
+    "frontend/src/components/kb/KbPreviewDrawer.tsx": "a0ad92edc06f6566a93b9903b68e536a91a9ce9edb21db9065dc4b9851d06728",
+    "frontend/src/components/library/DocumentParsedContentDrawer.tsx": "37dbd445fe0f3ef70972cd3e249837328b9682ee4126d507760ab0906ee5ec96",
+    "frontend/src/components/library/FileDetailPanel.tsx": "ba5e95917b3fa487645e1b1e5ca88d92388bcde400c8315a349224f3c220bf8e",
+    "frontend/src/components/library/FileMaintenanceDrawer.tsx": "08a85317dc921252619350281983a53eec8fe5833acac8f1d4a84d5b01f2ef00",
+    "frontend/src/components/library/LibraryFilePreviewDialog.tsx": "ee4c3fb44673221578c1241efe912a36ab31217cadfd872fa5bda515b5913ebe",
+    "frontend/src/components/library/text-supplement/BodyVersionsDialog.tsx": "86673fd53ccffcca3ea4a53e30727ec43b4b6b711d85f163540a4cabc40840b2",
+    "frontend/src/components/library/text-supplement/DiagnosticSupplementTrace.tsx": "21e7b5b017ae0027145879367c530a61413f43771f5b4c50a9ddad961fbbe9e3",
+    "frontend/src/components/library/text-supplement/LibrarySupplements.tsx": "a84a3e550fcb52d57760146e88182335cce8771686ad6df62ca9fa29ee2c52e2",
+    "frontend/src/components/library/text-supplement/ReparseGuardDialog.tsx": "9086a05a2047a68757e57cd6a2f34c06163637f83beb7214dfb7f1947074387d",
+    "frontend/src/components/library/text-supplement/TextSupplementEditor.dom.test.tsx": "e861321c8b3914d88c0cfd676cc4c6641f54ee4bb934c8773c6711a1c67f86d6",
+    "frontend/src/components/library/text-supplement/TextSupplementEditor.tsx": "9251fa344a617fcbd9c187dd75ceb673f781da1d263b27eb0c437438de854e3f",
+    "frontend/src/components/library/text-supplement/TextSupplementForm.tsx": "8fc696a5b97d5f0e21bc7e3717b6796b7bca2f4002feb8eb7d56695e169806a9",
+    "frontend/src/components/library/text-supplement/TextSupplementQueue.tsx": "3e539cd176a6d30f6ca16831ed5c670e0c41d48f05b1a7d7f2443d3f0e5ce22b",
+    "frontend/src/components/library/text-supplement/TextSupplementShared.tsx": "630df3d0f08474da1a2186c0037959b051dfe5cb93205d382ebfc9fb4af0a460",
+    "frontend/src/components/library/text-supplement/positions.test.ts": "e5d37275dff15bc863ef4b641d8f90e1b76218e2575b01a82263a7a450b917fd",
+    "frontend/src/components/library/text-supplement/positions.ts": "4d1d29d9a61099f93fed80d0d232f1a0e94a593bbc893e9c8810b24c5da8d1d1",
+    "frontend/src/lib/api.ts": "b8864dd95c451051953aaf5ffd90ed2cd9144269aad689ad694180d70a8b55da",
+    "frontend/src/lib/document-availability.ts": "d3418c31f432251d824c5ed1105fea32a634c7d29156bf27a234f8918483d5c0",
+    "frontend/src/lib/evidence-recognition.test.ts": "7b4b6e707b2a9fbe0a3d635ff24e6ed981f2af330c1e27539581c522fc0b5b7c",
+    "frontend/src/lib/evidence-recognition.ts": "63a87df436b3b83f41a058b662c67ce735d60fade6cbef4724706e447f45b42e",
+    "frontend/src/lib/local-time.ts": "1a3c5e7c79b9b83b4d22b2e8abd3690ca6e71478e0bc0f238af3199a54157f18"
+  },
+  "discarded_runs": [
+    {
+      "log": "/tmp/textsupp-round4/backend-full-superseded.log",
+      "reason": "Interrupted before adding the required body projection identity policy; no full-run claim"
+    },
+    {
+      "log": "/tmp/textsupp-round4/backend-full-superseded2.log",
+      "reason": "Interrupted before preserving the original OCR limitation in the common issue list; no full-run claim"
+    },
+    {
+      "log": "/tmp/textsupp-round4/backend-full-helper-discarded.log",
+      "reason": "Temporary JSON wrapper lacked a multiprocessing entry guard and rediscovered tests in child processes; invalidated, dedicated database recreated, replaced by the standard unittest command"
+    }
+  ],
+  "scope": {
+    "acceptance_database": "not read or written in round 4",
+    "production_database": "not read or written",
+    "env_and_secrets": "not read or printed",
+    "main_stack": "not started or stopped",
+    "git_commit": "not performed"
+  },
+  "comparison_with_round2": {
+    "label_catalog_subtest_failures": {
+      "round2": 2,
+      "round4": 2,
+      "main_current_snapshot_reproduced": 2
+    },
+    "chat_reference_failure": {
+      "round2": 1,
+      "round4": 1,
+      "main_current_snapshot_reproduced": 1
+    },
+    "obsolete_skill_figure_notice_assertion": {
+      "round2": 1,
+      "round4": 0
+    },
+    "startup_ddl_interference": {
+      "round2_failures": 2,
+      "round2_errors": 1,
+      "round4_failures": 0,
+      "round4_errors": 0,
+      "round4_ddl_tests_passed": 11,
+      "main_ddl_tests_passed": 11
+    },
+    "new_failures": 0
+  },
+  "source_freeze_boundary": "Final standard backend full run and subsequent checks used unchanged backend/frontend/agent-runtime source and fixtures. Only generated agent-runtime/dist outputs changed during the required npm build.",
+  "final_verdict": "READY: fourth-round code closure and requested automated checks complete; only three failures independently reproduced on main remain. Historical acceptance data is outside this round."
+}

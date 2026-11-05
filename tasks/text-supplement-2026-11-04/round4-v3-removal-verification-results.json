@@ -1,0 +1,178 @@
+{
+  "branch": "feat/text-supplement",
+  "scope": "fourth-round closure only: remove obsolete supplement v3 evidence readers",
+  "database": "pharmacy_review_textsupp_round4_test",
+  "backend_related": {
+    "command": [
+      "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-textsupp/backend/.venv/bin/python",
+      "-m",
+      "unittest",
+      "backend.tests.integration.test_source_qa_figure_text_pg",
+      "backend.tests.unit.test_canonical_ingest_v3",
+      "backend.tests.unit.test_deep_retrieval_figure_text",
+      "backend.tests.unit.test_document_evidence_recognition",
+      "backend.tests.unit.test_document_rag_vnext_builders",
+      "backend.tests.unit.test_document_retrieval_gateway",
+      "backend.tests.unit.test_kb_citation_audit",
+      "backend.tests.unit.test_skill_figure_text",
+      "backend.tests.unit.test_source_qa_figure_text",
+      "backend.tests.unit.test_source_recognition_admission",
+      "backend.tests.unit.test_text_supplement",
+      "backend.tests.unit.test_text_supplement_pg",
+      "backend.tests.unit.test_text_supplement_round3",
+      "backend.tests.unit.test_text_supplement_round4",
+      "backend.tests.unit.test_text_supplement_service",
+      "-v"
+    ],
+    "exit": 0,
+    "seconds": 5.751,
+    "log": "/tmp/textsupp-round4-cleanup/backend-related.log",
+    "modules": 15,
+    "tests": 327,
+    "test_seconds": 2.434,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0,
+    "round4_regressions": 9
+  },
+  "runtime_build": {
+    "command": [
+      "npm",
+      "run",
+      "build"
+    ],
+    "exit": 0,
+    "seconds": 2.57,
+    "log": "/tmp/textsupp-round4-cleanup/runtime-build.log"
+  },
+  "runtime_dsn_preflight": {
+    "command": [
+      "node",
+      "--input-type=module",
+      "-e",
+      "import { getPostgresTestDsn } from './dist/test/postgres-test-utils.js'; getPostgresTestDsn();"
+    ],
+    "exit": 0,
+    "seconds": 0.291,
+    "log": "/tmp/textsupp-round4-cleanup/runtime-dsn.log"
+  },
+  "runtime_full": {
+    "command": [
+      "node",
+      "--test",
+      "--test-concurrency=1",
+      "dist/test/agent-runtime-phase4-crash-prefix.test.js",
+      "dist/test/agent-runtime-phase4-service.test.js",
+      "dist/test/agent-runtime-phase5-authoring-service.test.js",
+      "dist/test/agent-runtime-phase5-crash-position12.test.js",
+      "dist/test/agent-runtime-phase6-capacity.test.js",
+      "dist/test/agent-runtime-phase6-default-agent.test.js",
+      "dist/test/agent-runtime-phase6-foundation.test.js",
+      "dist/test/agent-runtime-service.test.js",
+      "dist/test/composable-boundary-contract.test.js",
+      "dist/test/config.test.js",
+      "dist/test/contracts.test.js",
+      "dist/test/controlled-action-schema.test.js",
+      "dist/test/controlled-input-measurement.test.js",
+      "dist/test/deep-retrieval-deadline-closeout.test.js",
+      "dist/test/enhanced-source-task-settlement.test.js",
+      "dist/test/evidence-presentation.test.js",
+      "dist/test/figure-text-review-view.test.js",
+      "dist/test/file-calc-kb-miss.test.js",
+      "dist/test/gateway-provider.test.js",
+      "dist/test/host-bound-review-decisions.test.js",
+      "dist/test/http-request-log.test.js",
+      "dist/test/isolated-review-context.test.js",
+      "dist/test/json-review-integration.test.js",
+      "dist/test/manual-drive-adapter.test.js",
+      "dist/test/postgres-conformance.test.js",
+      "dist/test/postgres-manual-drive-adapter.test.js",
+      "dist/test/postgres-migrations-unit.test.js",
+      "dist/test/postgres-storage.test.js",
+      "dist/test/postgres-test-utils.test.js",
+      "dist/test/review-conversation-input.test.js",
+      "dist/test/review-delta-projection.test.js",
+      "dist/test/review-truncation-gateway.test.js",
+      "dist/test/run-projection.test.js",
+      "dist/test/source-continuation.test.js",
+      "dist/test/terminal-input-budget.test.js",
+      "dist/test/text-supplement-review-view.test.js",
+      "dist/test/tool-argument-recovery.test.js",
+      "dist/test/tool-deadline-reconciliation.test.js"
+    ],
+    "exit": 0,
+    "seconds": 46.568,
+    "log": "/tmp/textsupp-round4-cleanup/runtime-full.log",
+    "tests": 322,
+    "pass": 322,
+    "fail": 0,
+    "skipped": 0,
+    "modules": 38,
+    "test_seconds": 46.516421416,
+    "dist_rebuilt": true
+  },
+  "frontend_types": {
+    "command": [
+      "node_modules/.bin/tsc",
+      "--noEmit"
+    ],
+    "exit": 0,
+    "seconds": 1.917,
+    "log": "/tmp/textsupp-round4-cleanup/frontend-types.log"
+  },
+  "grep": {
+    "command": [
+      "grep",
+      "-RInE",
+      "--exclude-dir=test",
+      "--exclude-dir=tests",
+      "--exclude=*.test.*",
+      "--exclude=*.spec.*",
+      "document-evidence-recognition/v3|source_proof",
+      "backend/app",
+      "agent-runtime/src",
+      "frontend/src"
+    ],
+    "exit": 1,
+    "matches": 0,
+    "stdout": "",
+    "stderr": ""
+  },
+  "removed_names_check": {
+    "pattern": "SEGMENT_SCHEMA|original_risks|Python v3 view|Historical signed v3",
+    "matches": 0
+  },
+  "connection_database_audit": {
+    "backend-related-isolation": [
+      "pharmacy_review_textsupp_round4_test"
+    ],
+    "runtime-full-isolation": [
+      "pharmacy_review_textsupp_round4_test"
+    ]
+  },
+  "source_sha256": {
+    "agent-runtime/src/runtime/joined-reading-view.ts": "c1888b9f7fb3445f1a1b74ec0fef59319224a0d1aadf13363e87692647b60e09",
+    "agent-runtime/src/test/text-supplement-review-view.test.ts": "4c459cca777ee5d724c03ae42dbab20d8c3c4e5a278d304157414f9397aab125",
+    "backend/app/contracts/agent-runtime/v1/recognition-view.json": "3572b17db40cded64713bbd3e73123119573e806cdfa1acab5bc4f62220f1430",
+    "backend/app/services/document_evidence_status_service.py": "092954278fe4a0e7dd7a8389ad227889d09dc4db39de8555e930cada62a270d4",
+    "backend/app/services/document_retrieval_projection_service.py": "a3673bc9744957d9b53faaf84894f48faa45a7a2feca91576a8b06bb91657aab",
+    "backend/app/services/document_source_public_view.py": "613f00d66d61c4bd9a6ca1109f8a9fc7aa50bc6ebf1c83b9de3a380be67a7553",
+    "backend/app/services/text_supplement_contract.py": "d70a7a73130b4bbe2c50dbb581631b22006278d51ac3477938fe0a1c199678b3",
+    "backend/tests/unit/test_source_recognition_admission.py": "cf50b8388d87fd6836c78dbd248bbbeec69ac50b56d364e18a7c433e9ae308d4",
+    "backend/tests/unit/test_text_supplement_round3.py": "927ec3930bf153bc27f96b94481670973e6420305edfdb71efa593f0f12c909d",
+    "backend/tests/unit/test_text_supplement_service.py": "e7aa68b803d130427b53d82f89e816bedd3b82c7c7d36382d8de0b469a752fa5",
+    "backend/tests/unit/test_text_supplement_round4.py": "9167289e287f398ef4605a470d1b6c563bcaff153672ef2cadc5401f074314d2",
+    "backend/tests/fixtures/text_supplement/review-view.json": "ef9e48c49a56ed0de3e99310c48740b55c464fea093df90c71af98e6a925fee5",
+    "agent-runtime/dist/runtime/joined-reading-view.js": "23df41abf147ac4efa826fb4392c22beb20663ef680544271bc54d5d511e0290",
+    "agent-runtime/dist/runtime/joined-reading-view.js.map": "f9316faf9ff9def137e55fa2bb87fad14fc0ae62edfe40a5a378fabd792b33ba",
+    "agent-runtime/dist/test/text-supplement-review-view.test.js": "1d535bfe47ea3b7edabfbdb876351fe107eab58ffd234bc310ae8da53ec338c0",
+    "agent-runtime/dist/test/text-supplement-review-view.test.js.map": "c2ce8df237d3fdb973260ead76c37fe11f4a00bf8482c9490bf151f849e785a0",
+    "agent-runtime/dist/runtime/joined-reading-view.d.ts": "f6c51724a7f5701d87ef3147a6a90c2a5f64a67e6dab04016bfd9eb87ef3681b",
+    "agent-runtime/dist/test/text-supplement-review-view.test.d.ts": "8e609bb71c20b858c77f0e9f90bb1319db8477b13f9f965f1a1e18524bf50881"
+  },
+  "backend_full_rerun": false,
+  "backend_full_reason": "Changes are limited to the named evidence/projection modules and their tests; no DDL or unrelated public modules changed.",
+  "git_diff_check": {
+    "exit": 0
+  }
+}

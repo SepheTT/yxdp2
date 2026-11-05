@@ -1,0 +1,16 @@
+#!/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-textsupp/backend/.venv/bin/python
+"""Enter repository test isolation before the Node JSON-review Python bridge."""
+import runpy
+import sys
+from pathlib import Path
+repo=Path(__file__).resolve().parents[3]
+sys.path[:0]=[str(repo),str(repo/'backend')]
+import backend.tests
+if __name__=='__main__':
+    args=sys.argv[1:]
+    if args[0]=='-c':
+        sys.argv=['-c',*args[2:]]
+        exec(compile(args[1],'<isolated-node-python-bridge>','exec'),{'__name__':'__main__'})
+    else:
+        sys.argv=args
+        runpy.run_path(args[0],run_name='__main__')

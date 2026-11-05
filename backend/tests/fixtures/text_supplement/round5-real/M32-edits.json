@@ -1,0 +1,122 @@
+{
+  "operations": [
+    {
+      "anchor": {
+        "anchor_hash": "sha256:fbdd3a7bb66f618a05db292e5757535433b7a0306e43e0fc617c3fdea05a914e",
+        "anchor_unit_id": "dblock_bcfda98196765b438a243ed2",
+        "context_hash": null,
+        "next_unit_hash": "sha256:15ffe53680826c78740d72590551f51603916e896b5d3b3cf82f922e865c0f0e",
+        "next_unit_id": "dblock_024a1a2f77387f30d04fe320",
+        "offset": null,
+        "prev_unit_hash": null,
+        "prev_unit_id": null,
+        "relation": "after",
+        "sequence": 0
+      },
+      "base": {
+        "base_document_ir_hash": "sha256:04289580487a30d3b58700e8df0d037a4b59fd368953b3b423bd7e43640a5ac9",
+        "base_parse_run_id": "prun_ea9061a5f97eb94fa94145bc8cca4f10",
+        "base_projection_id": "drp_945b0ff486d1be030b0bcfb1f7854f52",
+        "file_id": "6b7782a3-8e91-43c7-948a-be0b50c190e9",
+        "raw_artifact_hash": "sha256:262696fa6980c61df5b17694d00dbc6d2b285dad08ea1848127bf567c40cd4e1",
+        "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f"
+      },
+      "bbox_space": "page_image_normalized_1000/v1",
+      "comparison_regions": [
+        {
+          "bbox": [
+            371.74047657271285,
+            726.4702064130857,
+            616.8612251450588,
+            757.6268986109308
+          ],
+          "range_index": null
+        }
+      ],
+      "confirmation_receipt": {
+        "base": {
+          "base_document_ir_hash": "sha256:04289580487a30d3b58700e8df0d037a4b59fd368953b3b423bd7e43640a5ac9",
+          "base_parse_run_id": "prun_ea9061a5f97eb94fa94145bc8cca4f10",
+          "base_projection_id": "drp_945b0ff486d1be030b0bcfb1f7854f52",
+          "file_id": "6b7782a3-8e91-43c7-948a-be0b50c190e9",
+          "raw_artifact_hash": "sha256:262696fa6980c61df5b17694d00dbc6d2b285dad08ea1848127bf567c40cd4e1",
+          "source_file_sha256": "25b2fc7b72d46494c9b6683010f956542942963c2fa5ccad9513170af6daba6f"
+        },
+        "bbox_space": "page_image_normalized_1000/v1",
+        "comparison_regions": [
+          {
+            "bbox": [
+              371.74047657271285,
+              726.4702064130857,
+              616.8612251450588,
+              757.6268986109308
+            ],
+            "range_index": null
+          }
+        ],
+        "confirmed_at": "2026-11-04T18:06:24.059071+00:00",
+        "confirmed_by": {
+          "display_name": "系统管理员",
+          "role": "admin",
+          "user_id": "admin",
+          "username": "admin"
+        },
+        "confirmer_type": "human",
+        "decision": "confirm",
+        "draft_id": "tsd_80dcaa5c6d5b452186364a20d6048827",
+        "page_image_sha256": "d0575d3134b0ad0f299dca117cbb792f23d6b8749a6c0e0e2329daf9d6832759",
+        "page_no": 1,
+        "payload_hash": "sha256:805f3134bf48083079f54a1dbc6b98c67914ffc0659e16436dee775a8df7de8a",
+        "receipt_hash": "sha256:b073e6e856ff9d1f25555c3ba93ea065f512366b66d68d270771dbdf35c66291",
+        "render_id": "tsimg_8fe7bc75ef081030229edc15ec773528d81ec1a783237e2f76537995a503c355",
+        "render_spec": {
+          "alpha": false,
+          "page_rect": [
+            0.0,
+            0.0,
+            842.0,
+            595.0
+          ],
+          "pdf_rotation": 0,
+          "renderer": "pymupdf/1.27.2.2",
+          "scale": 2,
+          "unrotated_page_size": [
+            842.0,
+            595.0
+          ]
+        },
+        "revision": 1,
+        "schema_version": "text-supplement-confirmation/v1"
+      },
+      "draft_id": "tsd_80dcaa5c6d5b452186364a20d6048827",
+      "draft_source_note": "",
+      "import_key": null,
+      "inverse": {
+        "expected_text": "【禁忌】对红霉素类药物过敏者禁用。",
+        "mode": "segments",
+        "restore_segments": []
+      },
+      "operation_id": "tsd_80dcaa5c6d5b452186364a20d6048827:1",
+      "operation_kind": "insert_missing_lines",
+      "page_no": 1,
+      "payload_hash": "sha256:805f3134bf48083079f54a1dbc6b98c67914ffc0659e16436dee775a8df7de8a",
+      "ranges": [],
+      "revision": 1,
+      "small_scope_ack": false,
+      "supersedes_draft_id": null,
+      "text": "【禁忌】对红霉素类药物过敏者禁用。"
+    }
+  ],
+  "pdf_geometry": {
+    "1": {
+      "words": [],
+      "source_page_text_hash": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "verifier_engine": "pymupdf/1.27.2.2"
+    },
+    "2": {
+      "words": [],
+      "source_page_text_hash": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "verifier_engine": "pymupdf/1.27.2.2"
+    }
+  }
+}

@@ -156,14 +156,20 @@ def run(conn, item: dict) -> dict:
     from app.services.canonical_ingest_service import run_canonical_ingest
     from app.services.document_ingest_request_service import create_ingest_request
 
-    if item["action"] in ("replay", "reparse"):
-        # A stale web page keeps its parse identity, so only an explicit reparse redoes it.
-        request = create_ingest_request(conn, doc_id=item["doc_id"],
-                                        operation_kind="ensure" if item["action"] == "replay" else "reparse",
-                                        created_by="ops-refresh-stale-documents")
-    else:
-        request = create_ingest_request(conn, doc_id=item["doc_id"], operation_kind="projection_repair",
-                                        target_parse_run_id=item["parse_run_id"], created_by="ops-refresh-stale-documents")
+    from app.services.text_supplement_contract import SupplementError
+
+    try:
+        if item["action"] in ("replay", "reparse"):
+            # A stale web page keeps its parse identity, so only an explicit reparse redoes it.
+            request = create_ingest_request(conn, doc_id=item["doc_id"],
+                                            operation_kind="ensure" if item["action"] == "replay" else "reparse",
+                                            created_by="ops-refresh-stale-documents")
+        else:
+            request = create_ingest_request(conn, doc_id=item["doc_id"], operation_kind="projection_repair",
+                                            target_parse_run_id=item["parse_run_id"], created_by="ops-refresh-stale-documents")
+    except SupplementError as exc:
+        conn.rollback()
+        return dict(item, status="skipped", reason=exc.code, message="含有效正文补录，请由所有者确认后重新解析。")
     conn.commit()
     try:
         result = run_canonical_ingest(conn, request_id=request["request_id"])
@@ -201,7 +207,7 @@ def main(argv=None) -> int:
             counts[item["action"]] += 1
             if args.execute and item["action"] in ("replay", "reparse", "projection"):
                 item = run(conn, item)
-                failed = failed or item["status"] != "success"
+                failed = failed or item["status"] not in {"success", "skipped"}
                 counts["status:" + str(item["status"])] += 1
             print(json.dumps(item, ensure_ascii=False), flush=True)
     print(json.dumps(dict(summary=True, live_documents=len(rows), **counts), ensure_ascii=False))
