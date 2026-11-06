@@ -1,5 +1,11 @@
 import type { ChatSession, SkillItem } from '@/lib/api';
 
+// Q&A preferences belong to factual questions; task owners choose their own verification.
+// Omission also avoids overwriting the saved Q&A preference when accepting a task.
+export function composerSourceQaMode(mode: 'source_qa' | 'enhanced' | undefined, hasTask: boolean) {
+  return hasTask ? undefined : mode;
+}
+
 // Explicit selection is independent of the user text; the material form pins run-config.
 export type ComposerSkill = {
   skillId: string;

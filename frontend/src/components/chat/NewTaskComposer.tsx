@@ -23,7 +23,7 @@ import { useChatSkillLaunch } from './useChatSkillLaunch';
 import { isDedicatedSkillRunEntry } from '@/lib/skill-launch';
 import { MaterialPreparationError, prepareSkillLaunch, validateSkillMaterials } from '@/components/skill-run/skill-run-launch';
 import { SkillMaterialChecklist, PendingComposerMaterials, useComposerMaterials } from "./SkillMaterialChecklist";
-import { menuComposerSkill } from "./composer-state";
+import { composerSourceQaMode, menuComposerSkill } from "./composer-state";
 import { DocumentSetPickerDialog } from "@/components/document-distillation/DocumentSetPickerDialog";
 import { ChatInputArea, type AttachedFile } from "@/components/chat/ChatInputArea";
 import { ReferencedFilePicker } from "@/components/chat/ReferencedFilePicker";
@@ -277,7 +277,7 @@ export function NewTaskComposer() {
       submissionId: newSubmissionId(),
       content: input,
       answerMode,
-      ...(sourceQaEnabled ? {sourceQaMode: requestedSkillId || readyFiles.length ? "enhanced" as const : sourceQaMode} : {}),
+      ...(sourceQaEnabled ? { sourceQaMode: composerSourceQaMode(sourceQaMode, Boolean(requestedSkillId || readyFiles.length || pendingRecord)) } : {}),
       selectedDocumentIds,
       selectedCollectionIds: [],
       requestedSkillId,
@@ -443,7 +443,7 @@ export function NewTaskComposer() {
             {phase === 'navigating' && handoff ? <Button type="button" variant="ghost" size="sm" className="mt-2" onClick={() => enterCreatedTask(handoff)}>仍未跳转？进入已创建任务</Button> : null}
             {skillLaunch.pending && !skillLaunch.error && !skillLaunch.busy ? <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-muted-foreground"><p>有一个启动结果未确认的任务。草稿已保留，请重试原请求确认结果。</p><Button type="button" variant="outline" size="sm" onClick={() => void submit()}>重试原任务</Button></div> : null}
           </>}
-          verificationControl={sourceQaEnabled ? <ComposerVerificationControl mode={sourceQaMode} onChange={setSourceQaMode} disabled={phase !== 'idle'} taskReason={requestedSkillId || attachedFiles.length || pendingRecord ? 'task' : undefined} /> : null}
+          verificationControl={sourceQaEnabled ? <ComposerVerificationControl mode={sourceQaMode} onChange={setSourceQaMode} disabled={phase !== 'idle'} taskReason={requestedSkillId ? 'skill' : attachedFiles.length || pendingRecord || materials.pendingRecords.length || materials.extraFiles.length ? 'material' : undefined} /> : null}
           materialChecklist={composerSkill ? <SkillMaterialChecklist key={requestedSkillId} skill={composerSkill} {...materials} onChange={materials.setDraft} onRetry={materials.retry} onCancel={() => setRequestedSkillId(undefined)} disabled={phase !== 'idle' || skillLaunch.busy || Boolean(skillLaunch.pending)} text={input} onRemovePending={() => materials.setPendingRecords([])} /> : null}
           scopeTags={!requestedSkillId ? <><PendingComposerMaterials records={materials.pendingRecords} files={materials.extraFiles} disabled={phase !== 'idle'} onClearRecords={() => materials.setPendingRecords([])} onRemoveFile={file => materials.setDraft(d => ({ ...d, files: d.files.filter(f => f !== file) }))} />{pendingRecord ? <PatientRecordDraftTag record={pendingRecord} disabled={phase !== 'idle'} onRemove={() => setPendingRecord(null)} skillId={requestedSkillId} /> : null}</> : null}
           selectedSkill={requestedSkillId ? { ...menuComposerSkill(requestedSkillId, skills), versionId: requestedSkillVersionId, source: requestedSkillVersionId ? 'publish_handoff' : 'menu' } : null}

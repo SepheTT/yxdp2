@@ -7638,6 +7638,10 @@ export type ChatModelCatalog = {
 };
 
 const CHAT_RUNTIME_ERROR_MESSAGES: Record<string, string> = {
+  source_qa_requires_text_only_request: "本次包含材料或处理任务，不能使用资料问答核验。请保留材料重新发送，或先选择处理技能。",
+  source_qa_disabled: "当前账号暂不能使用资料问答核验，请切换核验方式后重试。",
+  source_qa_mode_invalid: "核验方式无效，请刷新页面后重新选择。",
+  skill_materials_required: "请先选择技能并补齐材料，再发送处理任务。",
   agent_default_runtime_not_ready: "Agent Runtime 尚未就绪",
   agent_default_chat_disabled: "普通 Agent 对话当前已停用",
   agent_default_session_provision_failed: "Agent Runtime 暂时无法创建会话",

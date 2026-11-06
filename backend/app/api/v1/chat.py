@@ -4796,11 +4796,15 @@ async def api_send_message(
                     dispatch_context["execution_request"] = req.content
                     from app.services.source_qa_contract import resolve_mode
                     from app.services.source_qa_service import accept_context
-                    qa_mode = resolve_mode(session, req.source_qa_mode,
+                    has_qa_task = bool(req.composer_intent == "material_task" or session.get("default_skill_id") or structured_target or runtime_upload_ids or req.selection_source_turn_id or req.retry_source_message_id
+                        or controlled_contract or pinned_document_context)
+                    # Composer tasks own verification, including attachments inherited
+                    # by the Host that the frontend cannot see. Keep the Q&A preference.
+                    requested_qa_mode = None if req.composer_skill_mode == "prepare" and has_qa_task else req.source_qa_mode
+                    qa_mode = resolve_mode(session, requested_qa_mode,
                         enabled=source_qa_enabled_for_user(get_settings(), user_id),
                         has_skill=bool(structured_target),
-                        has_task=bool(req.composer_intent == "material_task" or session.get("default_skill_id") or structured_target or runtime_upload_ids or req.selection_source_turn_id or req.retry_source_message_id
-                            or controlled_contract or pinned_document_context))
+                        has_task=has_qa_task)
                     dispatch_context["answer_mode"] = qa_mode
                     if qa_mode == "source_qa":
                         dispatch_context["source_qa"] = accept_context(conn, session=session,
@@ -4823,7 +4827,7 @@ async def api_send_message(
                         capability_selection_decision=req.capability_selection_decision,
                         retry_source_message_id=req.retry_source_message_id,
                     )
-                    if req.source_qa_mode is not None and not turn.get("deduplicated"):
+                    if requested_qa_mode is not None and not turn.get("deduplicated"):
                         execute(conn, "UPDATE chat_sessions SET source_qa_preferences=%s::jsonb WHERE session_id=%s",
                             (json.dumps({"default": "source-qa/v2" if qa_mode == "source_qa" else "enhanced"}), session_id))
                     conn.commit()

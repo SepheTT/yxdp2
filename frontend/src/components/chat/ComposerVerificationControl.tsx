@@ -7,7 +7,7 @@ export function ComposerVerificationControl({ mode, onChange, disabled = false, 
   disabled?: boolean;
   taskReason?: string;
 }) {
-  if (taskReason) return <span className="text-xs text-muted-foreground" role="status">本次按技能要求处理材料</span>;
+  if (taskReason) return <span className="text-xs text-muted-foreground" role="status">{taskReason === 'material' ? '材料任务按技能要求处理，核验开关不适用' : '本次按技能要求处理材料'}</span>;
   return <div className="flex items-center gap-2 text-xs text-muted-foreground" aria-label="核验">
     <span>核验</span>
     <div className="flex rounded-sm border border-faint bg-surface-raised p-0.5">

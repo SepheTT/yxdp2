@@ -27,7 +27,8 @@ import {
   UserRound,
 } from "lucide-react";
 import { ComposerVerificationControl } from "./ComposerVerificationControl";
-import { composerCanSend, menuComposerSkill, type ComposerSkill } from "./composer-state";
+import { composerCanSend, composerSourceQaMode, menuComposerSkill, type ComposerSkill } from "./composer-state";
+import { RunFailureMessage } from '@/components/skill-run/RunFailureMessage';
 import { SourceQaSources, isSourceQaInvocation } from "@/components/chat/SourceQaSources";
 import { MarkdownRenderer } from "@/components/chat/MarkdownRenderer";
 import { CodeArtifact } from "@/components/chat/CodeArtifact";
@@ -1124,9 +1125,11 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
       if (requestedDocumentMode) {
         body.document_answer_mode = requestedDocumentMode;
       }
-      if (requestedSkillId || body.capability_selection_decision === "native" || uploadedIds.length || session.default_skill_id || controlledEvidence) {
-        if (body.source_qa_mode !== undefined) body.source_qa_mode = "enhanced";
-      }
+      const requestQaMode = composerSourceQaMode(body.source_qa_mode as 'source_qa' | 'enhanced' | undefined,
+        Boolean(body.composer_intent === 'material_task' || requestedSkillId || body.selection_source_turn_id
+          || body.retry_source_message_id || uploadedIds.length || session.default_skill_id || controlledEvidence));
+      if (requestQaMode) body.source_qa_mode = requestQaMode;
+      else delete body.source_qa_mode;
       if (body.source_qa_mode === "source_qa") {
         body.selected_document_ids = activeKbScope.selectedDocumentIds;
         body.selected_collection_ids = activeKbScope.selectedCollectionIds;
@@ -1172,7 +1175,7 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
     },
     onError: (err) => {
       if (composerSubmissionRef.current) composerSubmissionRef.current.failed = true;
-      setStreamError(chatRuntimeErrorMessage(err, "网络错误，请重试"));
+      setStreamError(err.message || "网络错误，请重试");
       finishActiveRequest("error");
     },
   });
@@ -1911,7 +1914,7 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
           finishActiveRequest("error");
         }
       }).catch((err) => {
-        setStreamError(chatRuntimeErrorMessage(err, "消息未发送，输入和附件已保留，请重试。"));
+        setStreamError(err instanceof Error ? err.message : "消息未发送，输入和附件已保留，请重试。");
         finishActiveRequest("error");
       }).finally(() => {
         if (!submission.accepted) {
@@ -2681,8 +2684,9 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
               />
 
               {(streamError || error) && (
-                <div className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-md border border-danger-border bg-danger-bg px-4 py-3 text-sm text-danger-fg">
-                  <span>{streamError || error?.message || "发生错误"}</span>
+                <div role="alert" className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-md border border-danger-border bg-danger-bg px-4 py-3 text-sm text-danger-fg">
+                  <RunFailureMessage status="failed" error={streamError || error?.message || "发生错误"}
+                    userMessage={chatRuntimeErrorMessage(new Error(streamError || error?.message || "发生错误"))} />
                   <Button
                     variant="outline"
                     size="sm"
@@ -2777,7 +2781,7 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
               materialChecklist={<>{skillLaunch.error ? <p role="alert" className="text-sm text-destructive">{skillLaunch.error}</p> : null}{skillLaunch.pending ? <Button type="button" disabled={skillLaunch.busy || lifecycleBusy} onClick={() => wrappedHandleSubmit({ preventDefault() {} } as React.FormEvent)}>重试原任务</Button> : null}{menuSkill ? <SkillMaterialChecklist key={menuSkill.skillId} skill={menuSkill} {...materials} onChange={materials.setDraft} onRetry={materials.retry} onCancel={() => { setMenuSkill(null); setDismissDefault(true); }} disabled={lifecycleBusy || skillLaunch.busy || Boolean(skillLaunch.pending) || status === 'submitted' || status === 'streaming'} text={input} onRemovePending={() => materials.setPendingRecords([])} /> : null}</>}
               selectedSkill={menuSkill}
               onClearSkill={() => { setMenuSkill(null); setDismissDefault(true); }}
-              verificationControl={!documentMode && session.source_qa_enabled && session.session_type === 'chat' ? <ComposerVerificationControl mode={sourceQaMode} onChange={setSourceQaMode} disabled={lifecycleBusy || status === 'submitted' || status === 'streaming'} taskReason={menuSkill || pendingRecord || session.default_skill_id || controlledEvidence || attachedFiles.length ? 'task' : undefined} /> : null}
+              verificationControl={!documentMode && session.source_qa_enabled && session.session_type === 'chat' ? <ComposerVerificationControl mode={sourceQaMode} onChange={setSourceQaMode} disabled={lifecycleBusy || status === 'submitted' || status === 'streaming'} taskReason={menuSkill || session.default_skill_id || controlledEvidence ? 'skill' : pendingRecord || attachedFiles.length || materials.pendingRecords.length || materials.extraFiles.length ? 'material' : undefined} /> : null}
               scopeTags={documentMode ? <span className="rounded-sm border border-faint bg-surface-raised px-2 py-1 text-xs text-muted-foreground">范围：{scopeLabel || '当前资料'}（固定版本）</span> : !menuSkill ? <><PendingComposerMaterials records={materials.pendingRecords} files={materials.extraFiles} disabled={lifecycleBusy} onClearRecords={() => materials.setPendingRecords([])} onRemoveFile={file => materials.setDraft(d => ({ ...d, files: d.files.filter(f => f !== file) }))} />{pendingRecord ? <PatientRecordDraftTag record={pendingRecord} onRemove={() => setPendingRecord(null)} disabled={lifecycleBusy || status === 'submitted' || status === 'streaming'} /> : null}</> : null}
               skills={isKnowledgeQuery || session.session_type === "pinned_skill" ? [] : skills}
               skillsLoading={!isKnowledgeQuery && session.session_type !== "pinned_skill" && skillsLoading}

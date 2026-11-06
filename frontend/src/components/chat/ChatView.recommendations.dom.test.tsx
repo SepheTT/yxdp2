@@ -27,8 +27,10 @@ mock('./PatientRecordPicker', {
 mock('@/lib/api', { ...api,
   getUserId: () => 'synthetic-user',
   listSkills: async () => [skill],
-  listChatModels: async () => ({ models: [], chat_skill_launch_supported: true }),
+  listChatModels: async () => ({ models: [], chat_skill_launch_supported: true, source_qa_enabled: true, source_qa_default_enabled: true }),
   createChatSession: async () => ({ session_id: 'new-material-chat' }),
+  listRunnableEncounters: async () => ({ items: [{ encounter_id: 'LOCAL_ONLY_RECORD', default_run_ready: true }], total: 1 }),
+  listPatientRecordEncounterVersions: async () => ({ items: [{ version_id: 'LOCAL_ONLY_VERSION', status: 'active', processing: { classification: { run_ready: true } } }] }),
   getSkillRunConfigV2: async (id: string, version: string) => { reads.push([id, version]);
     if (configStatus === 'denied') throw Error('所选技能已无运行权限');
     return { ...config, selected_version_id: configStatus === 'stale' ? 'new-v2' : 'fixed-v1' }; },
@@ -42,7 +44,7 @@ globalThis.fetch = async (_url, options) => {
 const { render, screen, fireEvent, waitFor, cleanup } = require('@testing-library/react') as typeof import('@testing-library/react');
 const { ChatView } = require('./ChatView') as typeof import('./ChatView');
 function show() { return render(<ChatView sessionId="existing" session={{ session_id: 'existing', session_type: 'chat', runtime_kind: 'pi_v1',
-  runtime_lifecycle_state: 'open', chat_skill_launch_supported: true } as never} initialMessages={messages as never}
+  runtime_lifecycle_state: 'open', chat_skill_launch_supported: true, source_qa_enabled: true, source_qa_preferences: { default: 'source-qa/v2' } } as never} initialMessages={messages as never}
   initialRunProgressByToolCall={{ tool: progress }} models={[]} skills={[skill] as never} onSessionUpdate={() => {}} />); }
 afterEach(() => { cleanup(); posts.length = reads.length = 0; configStatus = 'valid'; sessionStorage.clear(); });
 
@@ -55,6 +57,7 @@ test('restored recommendation preserves text and exact version; sending uses C f
   fireEvent.change(input, { target: { value: '  原有补充要求  ' } });
   fireEvent.click(screen.getByRole('button', { name: '用这个：材料整理' }));
   await waitFor(() => assert.ok(screen.getByTestId('skill-run-material-form')));
+  assert.ok(screen.getByText('本次按技能要求处理材料'));
   assert.equal(input.value, '  原有补充要求  '); assert.equal(posts.length, 0);
   assert.ok(reads.every(([id, version]) => id === 'material' && version === 'fixed-v1'));
   assert.equal((screen.getByRole('button', { name: '发送消息' }) as HTMLButtonElement).disabled, true);
@@ -66,6 +69,7 @@ test('restored recommendation preserves text and exact version; sending uses C f
   assert.equal((posts[0].chat_origin as Record<string, unknown>).selection_source_turn_id, 'origin');
   assert.equal((posts[0].chat_origin as Record<string, unknown>).user_text, '  原有补充要求  ');
   assert.equal(posts[0].requested_skill_id, undefined);
+  assert.equal('source_qa_mode' in posts[0], false);
 });
 
 test('ordinal only prepares; cancel starts nothing and preserves the entered number', async () => {
@@ -96,27 +100,71 @@ async function chooseMaterialRecord() {
   fireEvent.click(screen.getByRole('button', { name: '确认材料病历' }));
 }
 test('record shortcut sends only material intent and keeps its fixed identity in the draft', async () => {
-  show(); await chooseMaterialRecord();
+  show(); assert.equal(screen.getByRole('button', { name: '标准' }).getAttribute('aria-pressed'), 'true');
+  await chooseMaterialRecord();
+  assert.equal(screen.queryByRole('button', { name: '标准' }), null);
+  assert.ok(screen.getByText('材料任务按技能要求处理，核验开关不适用'));
   const input = screen.getByRole('textbox', { name: '消息' }) as HTMLTextAreaElement;
   assert.equal(input.value, '请推荐能处理所选病历的技能');
   fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
   await waitFor(() => assert.equal(posts.length, 1));
   assert.equal(posts[0].composer_intent, 'material_task');
   assert.equal(posts[0].composer_skill_mode, 'prepare');
+  assert.equal('source_qa_mode' in posts[0], false);
   assert.equal(JSON.stringify(posts[0]).includes('LOCAL_ONLY'), false);
   assert.ok(screen.getByText('合成病历草稿'));
   assert.equal(input.value, '请推荐能处理所选病历的技能');
 });
-test('new-task record shortcut transfers local draft while the first request contains no record ID', async () => {
+for (const mode of ['source_qa', 'enhanced'] as const) test(`new-task record shortcut with ${mode} hands off a task without Q&A mode or record IDs`, async () => {
   const { NewTaskComposer } = require('./NewTaskComposer') as typeof import('./NewTaskComposer');
   const { parsePendingFirstTurn, pendingFirstTurnRequestBody } = require('./first-turn') as typeof import('./first-turn');
-  render(<NewTaskComposer />); await chooseMaterialRecord();
+  render(<NewTaskComposer />);
+  await waitFor(() => assert.ok(screen.getByRole('button', { name: '标准' })));
+  fireEvent.click(screen.getByRole('button', { name: mode === 'source_qa' ? '标准' : '加强' }));
+  await chooseMaterialRecord();
+  fireEvent.change(screen.getByRole('textbox', { name: '消息' }), { target: { value: '帮我检查这份病历围手术期抗菌药物预防用药是否合理' } });
+  assert.equal(screen.queryByRole('button', { name: '标准' }), null);
   await waitFor(() => assert.equal((screen.getByRole('button', { name: '发送消息' }) as HTMLButtonElement).disabled, false));
   fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
   await waitFor(() => assert.ok(sessionStorage.getItem('chat:first-turn:new-material-chat')));
   const pending = parsePendingFirstTurn(sessionStorage.getItem('chat:first-turn:new-material-chat')!)!;
   assert.equal(pending.materialRecord?.versionId, 'LOCAL_ONLY_VERSION');
   assert.equal(pending.composerIntent, 'material_task');
+  assert.equal(pending.sourceQaMode, undefined);
+  assert.equal('source_qa_mode' in pendingFirstTurnRequestBody(pending), false);
   assert.equal(JSON.stringify(pendingFirstTurnRequestBody(pending)).includes('LOCAL_ONLY'), false);
   assert.equal(posts.length, 0);
+  cleanup();
+  render(<ChatView sessionId="new-material-chat" session={{ session_id: 'new-material-chat', session_type: 'chat', runtime_kind: 'pi_v1', source_qa_enabled: true } as never}
+    initialMessages={[]} initialRunProgressByToolCall={{}} models={[]} skills={[skill] as never} onSessionUpdate={() => {}} initialSubmission={pending} />);
+  await waitFor(() => assert.equal(posts.length, 1));
+  assert.equal(posts[0].composer_intent, 'material_task');
+  assert.equal(posts[0].composer_skill_mode, 'prepare');
+  assert.equal(posts[0].content, '帮我检查这份病历围手术期抗菌药物预防用药是否合理');
+  assert.equal('source_qa_mode' in posts[0], false);
+  assert.equal(JSON.stringify(posts[0]).includes('LOCAL_ONLY'), false);
+});
+
+test('restoring an older frozen material handoff strips its source_qa preference at transport', async () => {
+  render(<ChatView sessionId="old-material" session={{ session_id: 'old-material', session_type: 'chat', runtime_kind: 'pi_v1', source_qa_enabled: true } as never}
+    initialMessages={[]} initialRunProgressByToolCall={{}} models={[]} skills={[]} onSessionUpdate={() => {}}
+    initialSubmission={{ submissionId: 'old-submit', content: '处理病历', files: [], referencedFiles: [], sourceQaMode: 'source_qa', composerSkillMode: 'prepare', composerIntent: 'material_task' }} />);
+  await waitFor(() => assert.equal(posts.length, 1));
+  assert.equal(posts[0].composer_intent, 'material_task');
+  assert.equal('source_qa_mode' in posts[0], false);
+});
+
+test('cancelling a skill with unassigned records keeps task verification and recommendation routing', async () => {
+  show(); await chooseMaterialRecord();
+  fireEvent.click(screen.getByRole('button', { name: '用这个：材料整理' }));
+  await waitFor(() => assert.ok(screen.getByText(/1 份病历尚未分配/)));
+  fireEvent.click(screen.getByRole('button', { name: '取消技能 材料整理' }));
+  await waitFor(() => assert.ok(screen.getByText(/已选 1 份固定版本病历/)));
+  assert.equal(screen.queryByRole('button', { name: '标准' }), null);
+  assert.ok(screen.getByText('材料任务按技能要求处理，核验开关不适用'));
+  fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
+  await waitFor(() => assert.equal(posts.length, 1));
+  assert.equal(posts[0].composer_intent, 'material_task');
+  assert.equal('source_qa_mode' in posts[0], false);
+  assert.equal(JSON.stringify(posts[0]).includes('LOCAL_ONLY'), false);
 });
