@@ -28,8 +28,52 @@ class BatchSummaryPG(unittest.TestCase):
     encounter = fixture.BatchLedgerPG.encounter
     readable = fixture.BatchLedgerPG.readable
     raw = fixture.BatchLedgerPG.raw
-    setUp = fixture.BatchLedgerPG.setUp
+    def setUp(self):
+        fixture.BatchLedgerPG.setUp(self)
+        # SQL fixtures stand for an already accepted published single. D1 now
+        # rechecks this prerequisite; rejection itself is covered separately.
+        self.enterContext(patch('app.services.patient_record_publish_service.assert_encounter_publish_ready'))
     freeze = fixture.BatchLedgerPG.freeze
+
+    def test_saved_version_preview_freezes_record_batch_before_stream_execution(self):
+        import asyncio
+        from app.services import skill_run_service as streams
+        from app.services import general_task_service as tasks
+        resources = [self.raw()['record'], dict(zip(('encounter_id','version_id'), self.readable()))]
+        with self.connection() as conn:
+            conn.execute("UPDATE skills SET visibility_scope='user' WHERE skill_id=%s", (self.sid,))
+            conn.execute('UPDATE skill_versions SET is_published=0 WHERE skill_version_id=%s', (self.wrapper_id,))
+            skill = conn.execute('SELECT * FROM skills WHERE skill_id=%s', (self.sid,)).fetchone()
+            wrapper = conn.execute('SELECT * FROM skill_versions WHERE skill_version_id=%s', (self.wrapper_id,)).fetchone()
+            with patch.object(tasks, '_execute_deep_agent') as model:
+                rid, stream = asyncio.run(streams.stream_skill_run(conn, skill, wrapper, user_id=self.owner,
+                    is_admin=False, inputs={'encounters':resources,'focus':''}, run_purpose='studio_eval',
+                    lifecycle_enforcement='allow_non_active'))
+                parent = conn.execute('SELECT inputs_json FROM general_runs WHERE run_id=%s', (rid,)).fetchone()
+                self.assertIn('_batch_check', json.loads(parent['inputs_json']))
+                ledger = store.items(conn, rid)
+                self.assertEqual(len(ledger), len(resources))
+                self.assertEqual([{k:r[k] for k in ('encounter_id','version_id')} for r in ledger], resources)
+                for row in ledger:
+                    child = conn.execute('SELECT skill_version_id,status FROM general_runs WHERE run_id=%s', (row['child_run_id'],)).fetchone()
+                    self.assertEqual(child['skill_version_id'], self.svid)
+                    self.assertEqual(child['status'], 'queued')
+                model.assert_not_called()
+            child_ids = [r['child_run_id'] for r in ledger]
+        async def consume():
+            return [chunk async for chunk in stream]
+        with patch.object(streams, 'get_conn', self.connection), patch.object(tasks, 'get_conn', self.connection), \
+             patch('app.services.general_workflow_v2_runtime.get_conn', self.connection), \
+             patch.object(tasks, '_execute_deep_agent', return_value={'status':'success','output':'fixture',
+                 'output_object':{'analysis_completion':'partial','issues':[]},'patient_record_report_active':True,'artifacts':[]}), \
+             patch('app.services.batch_report_service.ensure_batch_report'):
+            asyncio.run(consume())
+        with self.connection() as conn:
+            parent = conn.execute('SELECT inputs_json,status FROM general_runs WHERE run_id=%s',(rid,)).fetchone()
+            self.assertIn('_batch_check',json.loads(parent['inputs_json']),'sync stream handoff must retain the host-frozen batch')
+            self.assertEqual([r['child_run_id'] for r in store.items(conn,rid)],child_ids)
+            children = conn.execute('SELECT status,error_text,error_stage FROM general_runs WHERE parent_run_id=%s',(rid,)).fetchall()
+            self.assertEqual([r['status'] for r in store.items(conn,rid)],['success','success'],children)
 
     def save_reports(self):
         self.freeze()
@@ -119,7 +163,7 @@ class BatchSummaryPG(unittest.TestCase):
                 {**self.wrapper, 'compiled_dsl_json': '{}'}, conn=conn))
             self.assertTrue(skills._should_warn_missing_kb_bindings(self.skill,
                 {**self.version, 'runtime_mode': 'deep_agent', 'tool_runtime_tools_json': json.dumps({'enabled_tools': ['search_skill_kb']})}, conn=conn))
-            with self.assertRaisesRegex(ValueError, 'batch_admin_publish_required'):
+            with self.assertRaisesRegex(ValueError, 'batch_flow_owner_required'):
                 skills.publish_version(conn, self.sid, self.wrapper_id, None, user_id=self.owner, is_admin=False)
             from app.services import general_workflow_v2_service as v2
             with patch.object(v2, 'require_workflow_v2_enabled'), patch.object(v2, 'assert_workflow_v2_publish_proof'):
@@ -127,7 +171,7 @@ class BatchSummaryPG(unittest.TestCase):
                 member = build_workflow_v2_publish_readiness(conn, skill_id=self.sid, version_id=self.wrapper_id, user_id=self.owner, is_admin=False)
                 admin = build_workflow_v2_publish_readiness(conn, skill_id=self.sid, version_id=self.wrapper_id, user_id=self.owner, is_admin=True)
             self.assertFalse(member['publishable'])
-            self.assertIn({'code': 'batch_admin_publish_required'}, member['blocking'])
+            self.assertIn({'code': 'batch_flow_owner_required'}, member['blocking'])
             self.assertTrue(admin['publishable'], admin)
 
 

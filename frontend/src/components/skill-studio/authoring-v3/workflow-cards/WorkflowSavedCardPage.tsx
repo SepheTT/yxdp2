@@ -10,6 +10,8 @@ import { workflowCardEditingHref, workflowSavedVersionHref, withStudioReturnTo, 
 import type { WorkflowCards } from '../../authoring/workflow-cards/workflow-card-types';
 import { formError, useAuthoringLeaveGuard } from '../use-authoring-form';
 import { WorkflowCardForm } from './WorkflowCardForm';
+import { BatchFlowTrialPanel } from '../BatchFlowTrialPanel';
+import type { WorkflowV2DraftRead } from '@/lib/api';
 
 /** After Apply, the exact saved graph owns editing; never write the historical PG form. */
 export function WorkflowSavedCardPage({ skillId, versionId }: { skillId: string; versionId: string }) {
@@ -20,6 +22,7 @@ export function WorkflowSavedCardPage({ skillId, versionId }: { skillId: string;
   }, []);
   const [projection, setProjection] = useState<WorkflowCardsProjection | null>(null);
   const [cards, setCards] = useState<WorkflowCards | null>(null);
+  const [batch, setBatch] = useState<WorkflowV2DraftRead | null>(null);
   const [published, setPublished] = useState(true);
   const [readonlyVersion, setReadonlyVersion] = useState<{ snapshot?: unknown; definition?: Record<string, unknown> } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -33,6 +36,7 @@ export function WorkflowSavedCardPage({ skillId, versionId }: { skillId: string;
     lock.current = true; setBusy(true); setError(null);
     try {
       const draft = await getWorkflowV2Draft(skillId, versionId);
+      if (draft.batch_plan) { setBatch(draft); return; }
       if (draft.is_published) {
         const version = (await listSkillVersions(skillId)).find(v => v.skill_version_id === versionId);
         if (!version) throw new Error('找不到所选精确版本');
@@ -59,6 +63,7 @@ export function WorkflowSavedCardPage({ skillId, versionId }: { skillId: string;
   }
   const editorHref = withStudioReturnTo(workflowSavedVersionHref(skillId, versionId), workflowCardEditingHref(skillId, versionId));
   const testHref = withStudioReturnTo(`/skill-studio/flow/${encodeURIComponent(skillId)}?${new URLSearchParams({ version_id: versionId, screen: 'test' })}`, workflowCardEditingHref(skillId, versionId));
+  if (batch?.batch_plan) return <><Header breadcrumbs={[{label:'能力',href:returnTo},{label:'逐项检查再汇总'}]} /><Main className="space-y-4"><h1 className="text-xl font-semibold">逐项检查，再汇总</h1><p>每份使用已确认的单份技能版本；检查结束后生成汇总。</p><p className="whitespace-pre-wrap">{batch.batch_plan.summary_requirement}</p><BatchFlowTrialPanel skillId={skillId} versionId={versionId} plan={batch.batch_plan} />{batch.batch_form_draft_id && <a className="text-sm underline" href={`/skill-studio/create?draft_id=${encodeURIComponent(batch.batch_form_draft_id)}`}>回到原创建任务，修改要求并生成新版本</a>}</Main></>;
   return <><Header breadcrumbs={[{ label: '能力', href: returnTo }, { label: '流程步骤' }]} /><Main className="min-w-0 space-y-4">
     <div className="flex flex-wrap items-start justify-between gap-3"><div><h1 className="text-xl font-semibold">已保存流程 · 步骤填写</h1><p className="mt-1 text-sm text-muted-foreground">{projection && !published ? '草稿已保存。下一步：分步试跑与发布，核对每步结果后再确认发布。' : '读取当前精确版本；原填写稿保留为历史，不会覆盖画布中的修改。'}</p></div>
       {projection && !published && !dirty && !busy && !conflict && <Button asChild><a href={testHref}>分步试跑与发布</a></Button>}

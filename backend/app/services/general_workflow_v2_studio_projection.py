@@ -193,7 +193,7 @@ def read_workflow_v2_draft(
         conn,
         """
         SELECT sv.skill_version_id, sv.is_published, sv.compiled_dsl_json,
-               sv.validation_result, sv.validation_messages_json,
+               sv.validation_result, sv.validation_messages_json, sv.authoring_meta_json,
                s.owner_user_id, s.updated_by
         FROM skill_versions sv
         JOIN skills s ON s.skill_id = sv.skill_id
@@ -215,6 +215,9 @@ def read_workflow_v2_draft(
         "version_id": version_id,
         "is_published": bool(row.get("is_published")),
         "workflow_definition": normalized,
+        **({'batch_plan': ((loads_json(row.get('authoring_meta_json'), {}) or {}).get('form_source') or {})['batch_form']['batch_plan'],
+            'batch_form_draft_id': ((loads_json(row.get('authoring_meta_json'), {}) or {}).get('form_source') or {}).get('form_draft_id')}
+            if ((loads_json(row.get('authoring_meta_json'), {}) or {}).get('form_source') or {}).get('batch_form') else {}),
         "validation_result": row.get("validation_result"),
         "validation_messages": loads_json(row.get("validation_messages_json"), []) or [],
         **workflow_v2_hashes(normalized),
@@ -309,9 +312,14 @@ def build_workflow_v2_publish_readiness(
 
     blocking: list[dict[str, Any]] = []
     from app.services.batch_check_service import fixed_batch_child
-    admin_required = fixed_batch_child(conn, stored) is not None and not is_admin
-    if admin_required:
-        blocking.append({"code": "batch_admin_publish_required"})
+    admin_required = False
+    if fixed_batch_child(conn, stored) is not None and not is_admin:
+        from app.services.fixed_batch_authoring import assert_record_version_author
+        try:
+            assert_record_version_author(conn, skill_id=skill_id, version_id=version_id, user_id=user_id)
+        except ValueError as exc:
+            admin_required = True
+            blocking.append({'code': str(exc)})
     dependencies: dict[str, Any] = {}
     frozen: dict[str, Any] = {}
     try:

@@ -8,7 +8,7 @@ import concurrent.futures
 import logging
 import math
 import time
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 from datetime import datetime, timedelta, timezone
 
 from fastapi import HTTPException
@@ -120,9 +120,9 @@ def freeze_batch_if_eligible(conn, run_id, definition, inputs, *, user_id, safe_
     if not parent or parent['user_id'] != user_id:
         raise ValueError('workflow_batch_parent_invalid')
     if parent.get('run_purpose') == 'studio_eval':
-        from app.services.patient_record_run_context import load_user
-        if load_user(conn, user_id).role != 'admin':
-            raise HTTPException(403, 'BATCH_ADMIN_TRIAL_REQUIRED')
+        from app.services.fixed_batch_authoring import assert_record_version_author
+        assert_record_version_author(conn, skill_id=parent['skill_id'],
+            version_id=parent['skill_version_id'], user_id=user_id)
     saved_inputs = loads_json(parent.get('inputs_json'), {})
     hashes = workflow_v2_hashes(definition)
     existing = saved_inputs.get('_batch_check')
@@ -329,6 +329,43 @@ def finish_item(conn, item, row):
     return False
 
 
+def _settle_finished_items(conn, run_id, *, child_id=None):
+    """Reconcile saved child terminals only while owning the ledger writer lock."""
+    with store.executor_lock(conn, run_id) as acquired:
+        if not acquired:
+            return  # A current controller owns observation and continuation.
+        for item in store.items(conn, run_id):
+            if (item['profile'] != 'encounter_batch_v1' or item['status'] != 'running'
+                    or not item['child_run_id']
+                    or (child_id is not None and item['child_run_id'] != child_id)):
+                continue
+            row = child_row(conn, item['child_run_id'])
+            if row['status'] in ('success', 'failed', 'cancelled'):
+                finish_item(conn, item, row)
+
+
+@contextmanager
+def _settle_after_executor_exit(ctx):
+    submitted = []
+
+    def settled(_future, identity):
+        try:
+            with ctx.conn_factory() as conn:
+                _settle_finished_items(conn, ctx.parent_run_id, child_id=identity)
+        except Exception:
+            logger.exception('Could not settle finished batch child %s', identity)
+
+    try:
+        yield submitted
+    except BaseException:
+        # Register only AFTER the controller releases its ledger lock. A child
+        # can outlive the bounded cancellation drain; observing its Future must
+        # not restart it or leave its original ledger row running forever.
+        for future, identity in submitted:
+            future.add_done_callback(lambda done, identity=identity: settled(done, identity))
+        raise
+
+
 def execute_iteration(ctx, *, control_conn=None):
     """One ledger writer; independent child connections and bounded in-flight work.
 
@@ -336,7 +373,8 @@ def execute_iteration(ctx, *, control_conn=None):
     Cancellation/quota interrupts admission, while already dispatched work retains
     its own persisted terminal state and immutable binding for continuation.
     """
-    with (nullcontext(control_conn) if control_conn is not None else ctx.conn_factory()) as conn, \
+    with _settle_after_executor_exit(ctx) as submitted, \
+            (nullcontext(control_conn) if control_conn is not None else ctx.conn_factory()) as conn, \
             store.executor_lock(conn, ctx.parent_run_id) as acquired:
         if not acquired:
             raise NodeFailure('workflow_batch_executor_busy', '该批次已有执行者')
@@ -406,6 +444,8 @@ def execute_iteration(ctx, *, control_conn=None):
                 return None
             item, queued = ready
             future = pool.submit(run_child, item['child_run_id']) if queued else None
+            if future is not None:
+                submitted.append((future, item['child_run_id']))
             return ItemTask(item['child_run_id'], item, future)
 
         def cancel(task, timed_out):
@@ -699,21 +739,32 @@ def available_wrapper(conn, *, skill_id, version_id, user_id, trial=False):
     from app.services.skill_runtime_policy import resolve_runtime_policy
     from app.services.patient_record_run_context import load_user
     actor = load_user(conn, user_id)
-    if trial and actor.role != 'admin':
-        raise HTTPException(403, 'BATCH_ADMIN_TRIAL_REQUIRED')
     try:
         launch.eligible_child(conn, skill_id=skill_id, version_id=version_id, user_id=user_id)
     except ValueError as exc:
         raise HTTPException(409, 'BATCH_PUBLISHED_CHILD_REQUIRED') from exc
     condition = "s.status<>'archived'" if trial else "sv.is_published=1 AND s.status='published'"
+    single = fetch_one(conn, 'SELECT authoring_meta_json FROM skill_versions WHERE skill_version_id=%s', (version_id,))
+    entry = (loads_json((single or {}).get('authoring_meta_json'), {}) or {}).get('record_batch_entry') or {}
     for candidate in fetch_all(conn, f'''SELECT sv.* FROM skill_versions sv JOIN skills s ON s.skill_id=sv.skill_id
             WHERE sv.runtime_mode='workflow' AND {condition}
             ORDER BY sv.created_at DESC,sv.skill_version_id DESC'''):
         definition = loads_json(candidate.get('compiled_dsl_json'), {})
+        if entry.get('skill_id') and candidate['skill_id'] != entry['skill_id']:
+            continue
+        # Named flows have their own exact-version entry and report requirements.
+        # A shortcut must never silently select one of them for the single skill.
+        if (loads_json(candidate.get('output_schema_json'), {}) or {}).get('batch_report') is not None:
+            continue
         frozen = fixed_batch_child(conn, definition)
         if not frozen or (frozen['skill_id'], frozen['skill_version_id']) != (skill_id, version_id):
             continue
         if trial:
+            from app.services.fixed_batch_authoring import assert_record_version_author
+            try:
+                assert_record_version_author(conn, skill_id=candidate['skill_id'], version_id=candidate['skill_version_id'], user_id=user_id)
+            except ValueError:
+                continue
             return candidate
         policy = resolve_runtime_policy(conn, candidate['skill_id'], user_id=user_id, is_admin=actor.role == 'admin',
             explicit_version_id=candidate['skill_version_id'], require_general=True, purpose='general_task')
@@ -750,8 +801,9 @@ def continue_batch(conn, run_id, *, user_id, janitor_claimed=False):
     # Request actor and original executor actor are separately checked live.
     from app.services.patient_record_run_context import load_user
     original_actor = load_user(conn, row['user_id'])
-    if row.get('run_purpose') == 'studio_eval' and original_actor.role != 'admin':
-        raise HTTPException(403, 'BATCH_ADMIN_TRIAL_REQUIRED')
+    if row.get('run_purpose') == 'studio_eval':
+        from app.services.fixed_batch_authoring import assert_record_version_author
+        assert_record_version_author(conn, skill_id=row['skill_id'], version_id=row['skill_version_id'], user_id=original_actor.user_id)
     version = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_version_id=%s', (row['skill_version_id'],))
     definition = loads_json((version or {}).get('compiled_dsl_json'), {})
     from app.services.patient_record_publish_service import version_fingerprint
@@ -818,6 +870,10 @@ def cancel_batch(conn, run_id, *, user_id):
                         WHERE run_id=%s AND status='running' ''', (utc_now_iso(), item['child_run_id']))
         current = fetch_one(conn, 'SELECT status,cancel_requested_at FROM general_runs WHERE run_id=%s', (run_id,))
     conn.commit()
+    if current['status'] == 'cancelled':
+        # Repeating Stop also closes historical rows whose child settled after
+        # the old controller had gone. No execution or report is scheduled.
+        _settle_finished_items(conn, run_id)
     if current['status'] == 'cancelled' and row['status'] == 'queued':
         from app.services.batch_report_service import ensure_batch_report
         ensure_batch_report(run_id)

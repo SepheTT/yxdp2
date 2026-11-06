@@ -970,6 +970,7 @@ export function preferredEntryShellFromLaunchContract(
 }
 
 export type SkillRunConfigV2 = {
+  batch_grouping?: "row" | "group" | null;
   description?: string | null;
   selected_version_published?: boolean;
   table_batch_entry?: { skill_id: string; skill_version_id: string } | null;
@@ -3869,7 +3870,12 @@ export type AbilityAuthoringFormInput = AuthoringFormCommonInput & {
 export type WorkflowAuthoringFormInput = AuthoringFormCommonInput & {
   mode: "workflow";
   cards: import("@/components/skill-studio/authoring/workflow-cards/workflow-card-types").WorkflowCards;
+  batch_plan?: BatchFlowPlan | null;
 };
+export type BatchFlowSuggestion = { object_kind: 'table' | 'encounter'; grouping: 'row' | 'group' | 'unspecified'; child_query: string; summary_requirement: string; unsupported_reason: string };
+export type BatchFlowPlan = BatchFlowSuggestion & { original_text: string; child_skill_id?: string | null; child_version_id?: string | null; confirmed: boolean };
+export type BatchFlowOption = { skill_id: string; version_id: string; object_kind: 'table' | 'encounter'; name: string; version_label: string; description: string };
+export const getBatchFlowOptions = () => requestJson<BatchFlowOption[]>('/general-authoring/batch-flow/options');
 export type AuthoringFormInput = AbilityAuthoringFormInput | WorkflowAuthoringFormInput;
 export type AuthoringFormSummary = {
   waiting_for_rule_package?: boolean;
@@ -3961,6 +3967,7 @@ export function reopenAuthoringForm(payload: { skill_id: string; version_id: str
 }
 /** "Describe first" suggestion: the author's own words split into sections; no form is written. */
 export type AuthoringFormTextDraft = {
+  batch_plan?: BatchFlowSuggestion;
   processing: "material" | "table" | "encounter" | "document"; multi_step: boolean; name: string;
   sections: Record<"purpose" | "input" | "checks" | "steps" | "output" | "basis" | "notes", string>;
   empty_sections: string[]; fallback: boolean;
@@ -4591,6 +4598,8 @@ export async function getWorkflowV2ResourceCatalog(): Promise<WorkflowV2Resource
 }
 
 export type WorkflowV2DraftRead = {
+  batch_plan?: BatchFlowPlan;
+  batch_form_draft_id?: string;
   skill_id: string;
   version_id: string;
   is_published: boolean;
@@ -11817,6 +11826,7 @@ export function listPendingEncounterTrials(): Promise<{ items: (EncounterTrialRe
 }
 
 export type BatchReport = {
+  confirmed?: boolean;
   delivery_scope?: {check: string; summary: string; verification: string} | null;
   runtime_limits?: import('./runtime-limit-visibility').RuntimeLimitVisibility;
   parent_run_id: string;
@@ -11832,6 +11842,9 @@ export function getBatchReport(runId: string): Promise<BatchReport> {
 }
 export function regenerateBatchReport(runId: string): Promise<BatchReport> {
   return requestJson(`/skill-runs/${encodeURIComponent(runId)}/batch-report`, { method: 'POST' });
+}
+export function confirmBatchReport(runId: string): Promise<BatchReport> {
+  return requestJson(`/skill-runs/${encodeURIComponent(runId)}/batch-report/confirm`, { method: 'POST' });
 }
 
 export const getDecisionRules = (skillId: string, versionId: string) => requestJson<{decision: import('@/components/decision-rules/types').DecisionRules | null}>(`/skills/${encodeURIComponent(skillId)}/versions/${encodeURIComponent(versionId)}/decision`, {cache:'no-store'});

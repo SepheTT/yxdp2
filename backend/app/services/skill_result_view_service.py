@@ -46,6 +46,7 @@ def _completion_view(view, report, *, status=None, trace=None, completion=None):
 
 # Presentation only. Saved coverage, author fields and evidence checks are untouched.
 ATTENTION_WORDS = {
+    'user_stop': '你已停止这份检查，尚未完成',
     '结果已生成，覆盖范围待核对': '无法确认是否查全。',
     '这个技能没有可逐项对照的检查清单，平台无法确认是否全部查完，请人工核对覆盖范围': '这个技能没有逐项检查清单，无法确认是否查全。',
     '有方面没查成，已查出的问题照常列出': '部分内容没查完，已查出的问题仍保留。',
@@ -93,6 +94,9 @@ def attention_messages(view):
         scope = None
     if scope or c.get('state') not in ('complete', 'processing'):
         add(scope or label, 'coverage', 'coverage', [v for v in (label, scope) if v])
+    limits = c.get('runtime_limits') or {}
+    if limits.get('message') and any(hit.get('effect') not in ('continued', 'complete_before_stop') for hit in limits.get('hits') or []):
+        add(limits['message'], 'runtime_limits', 'coverage')
     for reason in c.get('stop_reasons') or []:
         add('停止原因：' + reason, 'coverage', 'coverage')
     for category in ('pending', 'manual'):
@@ -347,7 +351,7 @@ def _decorate_row_completion(row, item, child, report, *, readable=True, parent_
         version = loads_json((child or {}).get('skill_version_snapshot_json'), {})
         c = derive(report, status=(child or {}).get('status') or item.get('status'), version=version, error_target=row,
             trace=completion_trace(child or {}),
-            reason='病历不可查看' if not readable else None if report else item.get('safe_reason'))
+            reason='病历不可查看' if not readable else None if report else attention_text(item.get('safe_reason')))
         if readable and item['profile'] == 'user_table_review/v1':
             from app.services.runtime_limit_visibility import safe_table_item_completion as table_item_completion
             frozen = loads_json(item.get('frozen_input_json'), {}) or {}
@@ -392,7 +396,8 @@ def _raw_row(item, child, edits, *, label, readable=True) -> dict:
     if status == 'success':
         display, summary = _legacy_summary(item, child)
         return dict(row, state='legacy', display=display or '完成', summary=summary, view=None)
-    return dict(row, state='not_checked', display=NOT_CHECKED, reasons=[item.get('safe_reason') or (child or {}).get('error_text') or '这一份没有完成'], view=None)
+    reason = item.get('safe_reason') or (child or {}).get('error_text') or '这一份没有完成'
+    return dict(row, state='not_checked', display=NOT_CHECKED, reasons=[attention_text(reason)], view=None)
 
 
 # Where a batch wrapper freezes the one skill version its objects run on.
@@ -401,6 +406,10 @@ FROZEN_CHILD = {'user_table_review/v1': 'judge', 'encounter_batch_v1': 'check_re
 
 def _frozen_child_versions(conn, parent_run_id) -> dict:
     from app.core.database import fetch_one
+    run = fetch_one(conn, 'SELECT skill_version_snapshot_json FROM general_runs WHERE run_id=%s', (parent_run_id,))
+    snapshot = loads_json((run or {}).get('skill_version_snapshot_json'), {}) or {}
+    if 'batch_child_versions' in snapshot:
+        return {profile: snapshot['batch_child_versions'].get(node) for profile, node in FROZEN_CHILD.items()}
     row = fetch_one(conn, '''SELECT sv.compiled_dsl_json FROM general_runs gr
         JOIN skill_versions sv ON sv.skill_version_id = gr.skill_version_id WHERE gr.run_id=%s''', (parent_run_id,))
     skills = ((loads_json((row or {}).get('compiled_dsl_json'), {}) or {}).get('frozen_dependencies') or {}).get('skills') or {}
@@ -514,6 +523,8 @@ def row_bucket(row):
         return 'problem'
     if (row.get('state') == 'manual_required' or row.get('display') == PENDING or c.get('manual_count', 0) or c.get('state') == 'coverage_unknown'
             or any(v.get('unknown_count') != 0 for v in (decision.get('checks') or {}).values())):
+        return 'manual'
+    if any(m['group'] == 'coverage' for m in attention_messages(view)):
         return 'manual'
     return 'clear'
 
@@ -645,8 +656,9 @@ def _field_source_text(view, values, parts):
 def attention_explanation(view):
     titles = {'coverage': '没查全的地方（需要人工核对）', 'manual': '需要人工核对的问题'}
     messages = attention_messages(view)
-    return '\n'.join(titles[group] + '：' + '；'.join(m['text'] for m in messages if m['group'] == group)
-                     for group in titles if any(m['group'] == group for m in messages))
+    parts = [titles[group] + '：' + '；'.join(m['text'] for m in messages if m['group'] == group)
+             for group in titles if any(m['group'] == group for m in messages)]
+    return '\n'.join(parts)
 
 
 def author_rows_xlsx(shape: dict, rows: list[dict]) -> bytes:
@@ -658,11 +670,11 @@ def author_rows_xlsx(shape: dict, rows: list[dict]) -> bytes:
     from app.services.batch_export_presentation import finish_workbook
     book = Workbook()
     book.remove(book.active)
-    _author_sheet(book, '明细', shape, rows)
+    _author_sheet(book, '明细', shape, rows, with_bucket=True)
     return finish_workbook(book)
 
 
-def _author_sheet(book, title, shape, rows):
+def _author_sheet(book, title, shape, rows, *, with_bucket=False):
     from app.services.batch_export_presentation import append_row
     shape = AuthorShape.model_validate(shape)
     sheet = book.create_sheet(title)
@@ -670,16 +682,18 @@ def _author_sheet(book, title, shape, rows):
     header = ['对象'] + ([shape.conclusion.label] if shape.conclusion else ['状态']) + [label for _, label in parts]
     with_completion = any(r.get('result_completion') or (r.get('view') or {}).get('result_completion') for r in rows)
     attributes = list(dict.fromkeys(key for row in rows for key in row.get('object_attributes', {})))
-    append_row(sheet, header + ['需人工核实' if shape.kind == 'sections' else '说明', '出处', '人工修改'] + (['检查完成情况'] if with_completion else []) + attributes)
+    append_row(sheet, header + ['需人工核实' if shape.kind == 'sections' else '说明', '出处', '人工修改'] + (['检查完成情况'] if with_completion else []) + (['结果分类'] if with_bucket else []) + attributes)
     for row in rows:
         view = row.get('view')
         attribute_values = [_cell(row.get('object_attributes', {}).get(key)) for key in attributes]
         from app.services.runtime_limit_visibility import safe_explanation as explanation
         c = row.get('result_completion') or (view or {}).get('result_completion')
         completion_text = explanation(c) if c else ''
+        # Use the page's exclusive buckets; a review limit can coexist with a found problem.
+        bucket_cells = [BUCKET_LABELS[row_bucket(row)]] if with_bucket else []
         if not view:
             append_row(sheet, [row['label'], row['display']] + [''] * len(parts) + ['；'.join(row.get('reasons') or []), '', '']
-                + ([completion_text] if with_completion else []) + attribute_values)
+                + ([completion_text] if with_completion else []) + bucket_cells + attribute_values)
             continue
         if c:
             completion_text = '；'.join([c['label'], *[m['text'] for m in attention_messages(view) if m['group'] == 'coverage']])
@@ -693,7 +707,7 @@ def _author_sheet(book, title, shape, rows):
         if conclusion.get('edit') and conclusion.get('value') != conclusion.get('display'):
             note += '；人工修改结论：' + str(conclusion.get('value') or '') + '（覆盖情况另列）'
         append_row(sheet, [row['label'], row['display']] + cells + [note, sources, '、'.join(
-            '结论' if p == 'conclusion' else p for p in edited)] + ([completion_text] if with_completion else []) + attribute_values)
+            '结论' if p == 'conclusion' else p for p in edited)] + ([completion_text] if with_completion else []) + bucket_cells + attribute_values)
     return sheet
 
 

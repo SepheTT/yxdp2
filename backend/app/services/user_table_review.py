@@ -190,6 +190,13 @@ def prepare(ctx, inputs):
     from app.services.patient_record_publish_service import version_fingerprint
     from app.services import workflow_v2_iteration_store as store
     with ctx.conn_factory() as conn:
+        from app.services.fixed_batch_authoring import validate_table_grouping
+        original=fetch_one(conn,'SELECT inputs_json,skill_version_snapshot_json FROM general_runs WHERE run_id=%s',(ctx.parent_run_id,))
+        try:
+            validate_table_grouping((loads_json((original or {}).get('skill_version_snapshot_json'), {}) or {}).get('batch_grouping'),
+                                    loads_json(inputs.get('mapping'), {}))
+        except ValueError as exc:
+            raise NodeFailure(str(exc), '对象口径与流程不一致：请按流程确认每行一份或同号分组，再预览') from exc
         from app.services.decision_rules_lifecycle import declaration
         for child in ctx.manifest.get('skills', {}).values():
             version = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_version_id=%s', (child['skill_version_id'],))
@@ -207,7 +214,6 @@ def prepare(ctx, inputs):
                   'item_count':len(material['objects']), 'budget_seconds':budget_seconds(len(material['objects']), {}),
                   'sources':[{'doc_id':d} for d in sorted({d for s in ctx.manifest.get('knowledge_scopes',{}).values() for d in s.get('resolved_doc_ids',[])})]}
         from app.services.runtime_limits import freeze_version, derive_budget, freeze_pool
-        original=fetch_one(conn,'SELECT inputs_json,skill_version_snapshot_json FROM general_runs WHERE run_id=%s',(ctx.parent_run_id,))
         child_limits = {}
         for node_id, child in (ctx.manifest.get('skills', {}) if loads_json(original['skill_version_snapshot_json'], {}).get('_runtime_limits_enabled') else {}).items():
             child_version = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_version_id=%s', (child['skill_version_id'],))

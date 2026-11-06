@@ -3,28 +3,29 @@ import {RuntimeLimitNotice} from './RuntimeLimitNotice';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { getBatchReport, regenerateBatchReport, downloadChatArtifact, type BatchReport } from '@/lib/api';
+import { getBatchReport, regenerateBatchReport, confirmBatchReport, downloadChatArtifact, type BatchReport } from '@/lib/api';
 
-export function BatchReportCard({ runId, runStatus, onDownloadDetails }: {
-  runId: string; runStatus?: string; onDownloadDetails?: () => Promise<void>;
+export function BatchReportCard({ runId, runStatus, onDownloadDetails, onConfirmed }: {
+  runId: string; runStatus?: string; onDownloadDetails?: () => Promise<void>; onConfirmed?: () => void;
 }) {
   const [report, setReport] = useState<BatchReport | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const checking = runStatus === 'running' || runStatus === 'queued';
   const current = useRef(runId); current.current = runId;
   const refresh = useCallback(async () => {
     try {
       const next = await getBatchReport(runId);
       if (current.current === runId) { setReport(next); setError(''); }
-    } catch { if (current.current === runId) setError('读取汇总报告状态失败，请刷新结果重试。'); }
-  }, [runId]);
+    } catch (error) { if (current.current === runId) setError(checking && (error as {error_code?:string})?.error_code === 'batch_report_not_batch' ? '' : '读取汇总报告状态失败，请刷新结果重试。'); }
+  }, [runId, checking]);
   useEffect(() => { setReport(null); setError(''); setBusy(false); void refresh(); }, [refresh, runStatus]);
   const generating = report?.status === 'pending' || report?.status === 'running';
   useEffect(() => {
-    if (!generating && report?.status !== 'waiting') return;
+    if (!generating && report?.status !== 'waiting' && !(checking && !report)) return;
     const timer = window.setInterval(() => void refresh(), 5000);
     return () => window.clearInterval(timer);
-  }, [generating, report?.status, refresh]);
+  }, [generating, report?.status, checking, report, refresh]);
   async function generate() {
     if (busy || generating || !report?.can_generate) return;
     setBusy(true); setError('');
@@ -49,7 +50,7 @@ export function BatchReportCard({ runId, runStatus, onDownloadDetails }: {
       <div><dt className="inline font-medium">汇总完整性：</dt><dd className="inline">{report.delivery_scope.summary}</dd></div>
       <div><dt className="inline font-medium">引用核验限制：</dt><dd className="inline">{report.delivery_scope.verification}</dd></div>
     </dl> : null}
-    {!report && !error ? <p role="status">正在读取…</p> : null}
+    {!report && !error ? <p role="status">{checking ? '逐项检查进行中，结束后生成汇总报告。' : '正在读取…'}</p> : null}
     {generating ? <p role="status">生成中，完成后可下载。</p> : null}
     {report?.status === 'waiting' ? <p role="status">批量跑完后自动生成。</p> : null}
     {report?.status === 'done' ? <p role="status">已生成{report.row_count != null ? ` · ${report.row_count} 个对象` : ''}。人工修改结果后，请重新生成。</p> : null}
@@ -57,6 +58,12 @@ export function BatchReportCard({ runId, runStatus, onDownloadDetails }: {
     {report?.status === 'not_supported' ? <p>此版本不支持汇总报告</p> : null}
     {error ? <p role="alert">{error}</p> : null}
     <div className="flex flex-wrap gap-2">
+      {report?.status === 'done' && onConfirmed && <Button disabled={busy || report.confirmed} onClick={() => void (async () => {
+        setBusy(true); setError('');
+        try { const next = await confirmBatchReport(runId); if (current.current === runId) { setReport(next); onConfirmed(); } }
+        catch { setError('报告或明细已变化，请重新生成后核对。'); }
+        finally { setBusy(false); }
+      })()}>{report.confirmed ? '已核对汇总与明细一致' : '我已核对汇总与明细一致'}</Button>}
       {report?.status === 'done' && report.docx_path ? <Button variant="outline" disabled={busy} onClick={() => void download('docx')}>下载汇总 Word</Button> : null}
       {report?.xlsx_path || onDownloadDetails ? <Button variant="outline" disabled={busy} onClick={() => void download('xlsx')}>导出全部明细 Excel</Button> : null}
       {report?.can_generate ? <Button variant="outline" disabled={busy || generating} onClick={() => void generate()}>重新生成汇总报告</Button> : null}

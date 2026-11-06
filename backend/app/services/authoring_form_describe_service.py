@@ -49,13 +49,17 @@ _PROCESSING_OPTIONS = [
 ]
 _INSTRUCTION = (
     '把用户用大白话写的工作描述分到表单七栏，只做分配，不改写、不补写、不总结。'
+    '另外识别批量流程：用户要求对一批病历每份、表格每行或每组按一个已有或待创建的技能处理，再汇总时，'
+    '必须填写 batch_plan：object_kind=table或encounter，grouping=row（每行）、group（同号多行）或unspecified，'
+    'child_query=用户指定的单份技能名或单份工作的原话，summary_requirement=汇总要求原话。没有说具体汇总要求可写“汇总每份结论、问题和出处，需人工和没查成单列，提供Word和Excel”。'
+    '此类流程multi_step=true。多技能串联、发消息、写回、跨对象关联、复杂分支不在本次范围，unsupported_reason用普通话写具体原因，绝不能删掉该要求后继续。非批量流程batch_plan=null。'
     'sections 每栏是一个片段列表，每个片段都从 user_text 逐字复制：必须是原文中能唯一定位的连续一段，'
     '不改动任何字、标点和空白；片段之间不能重叠，同一段不能放进两栏。一句话里含几栏的内容时，可以按逗号、分号拆成几个片段分别放。'
     '按 section_guide 的说明对号入座：要查什么、怎么判断放检查项，结果给谁看、要哪些栏目放输出要求，用途只放做什么工作、什么时候用。'
     '放不进任何栏的内容可以不放，平台会把它放进注意事项。'
     'processing 按要处理的对象从 processing_options 选一个。'
     '按文档逐段整理再汇总选择 document，这个固定过程的 multi_step 填 false。'
-    'multi_step：只有描述明显要由几个不同的能力先后完成时填 true；对表格每行或同组多行逐个检查再汇总、或对一份材料逐项检查，都是一个能力就能做完，填 false。'
+    'multi_step：只有描述明显要由几个不同的能力先后完成时填 true；对一份材料逐项检查填false；表格每行或同组多行、病历每份用技能检查再汇总，按batch_plan规则处理。'
     'name：用用户原话里的说法起一个不超过20字的名称，不加原文没有的内容。'
     '检查类默认只详列问题、需人工和没查成，正常项只计数；这是平台规矩，不要求用户补写。'
     '用户说列出所有项或包括正常的仍只分到输出栏，不设置展示勾选；表单会另行提示用户。'
@@ -181,17 +185,28 @@ def place_sections(raw: str, quoted: dict) -> tuple[dict, list]:
     return {key: '\n'.join(parts[key]) for key in SECTION_KEYS}, errors
 
 
-def _result(output: dict | None, sections: dict, *, fallback_reason: str | None = None) -> dict:
+def _result(output: dict | None, sections: dict, *, fallback_reason: str | None = None, original_text: str = '') -> dict:
     output = output or dict(processing='material')
     name = ' '.join((output.get('name') or '').split())[:NAME_MAX_CHARS]
+    plan = deepcopy(output.get('batch_plan'))
+    if plan and not plan.get('unsupported_reason'):
+        # Preserving raw words in the form is insufficient: the fixed graph
+        # consumes only X and Y. Do not silently discard a further requested
+        # action after those exact source spans, even if the model calls it safe.
+        child = _occurrences(original_text, plan.get('child_query') or '') if plan.get('child_query') else []
+        summary = _occurrences(original_text, plan.get('summary_requirement') or '') if plan.get('summary_requirement') else []
+        if len(child) == len(summary) == 1:
+            tail = original_text[max(child[0][1], summary[0][1]):].strip(' \t\r\n，,。.;；！!？?')
+            if tail:
+                plan['unsupported_reason'] = f'还有要求未安排进这三步：“{tail}”。当前流程只能逐项检查再汇总，不能直接按这份需求生成'
     return dict(processing=output['processing'], multi_step=bool(output.get('multi_step')), name=name,
                 sections=sections, empty_sections=[k for k in SECTION_KEYS if not sections[k].strip()],
-                fallback=fallback_reason is not None, fallback_reason=fallback_reason)
+                fallback=fallback_reason is not None, fallback_reason=fallback_reason, **({'batch_plan': plan} if plan else {}))
 
 
 def _fallback(text: str, output: dict | None, reason: str) -> dict:
     # Whole text in purpose: the author keeps every word and splits it by hand.
-    return _result(output, {key: text if key == 'purpose' else '' for key in SECTION_KEYS}, fallback_reason=reason)
+    return _result(output, {key: text if key == 'purpose' else '' for key in SECTION_KEYS}, fallback_reason=reason, original_text=text)
 
 
 def draft_form_from_text(conn, *, text: str, user_id: str, llm_client=None) -> dict:
@@ -232,7 +247,7 @@ def draft_form_from_text(conn, *, text: str, user_id: str, llm_client=None) -> d
             ('output', r'输出|结果|回答|列出|原文.{0,8}页码'))
             if not sections[key].strip() and re.search(marker, elsewhere)]
         if not errors and (not misplaced or attempt):
-            return _result(output, sections)
+            return _result(output, sections, original_text=text)
         if attempt == 0 and misplaced:
             context.update(misplaced_sections=misplaced, previous_sections=output['sections'],
                 instruction=_INSTRUCTION + '上次把明确的输入或输出信息塞进了其他栏：misplaced_sections 指出空栏。'
@@ -246,5 +261,5 @@ def draft_form_from_text(conn, *, text: str, user_id: str, llm_client=None) -> d
     # Quotes that still cannot be placed leave their text in notes; the placed ones stand.
     # Only when nothing at all was placed does the whole text go back to purpose.
     if any(sections[key].strip() for key in SECTION_KEYS if key != 'notes'):
-        return _result(output, sections)
+        return _result(output, sections, original_text=text)
     return _fallback(text, output, 'quote_unlocated')
