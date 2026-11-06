@@ -1,4 +1,4 @@
-"""Real PG predicates: the same filter constrains both COUNT and page selection."""
+"""Persisted completion: one Python authority before COUNT and pagination."""
 from tests.support import test_env  # noqa: F401
 from copy import deepcopy
 import json
@@ -7,27 +7,36 @@ import unittest
 from unittest.mock import patch
 from pathlib import Path
 from app.services.check_result_completion import derive
-from app.services.run_completion_sql import completion_state_sql
+from app.services.general_run_persistence import execute_run_write, project_completion
 from tests.unit import test_skill_run_controls_pg as fixture
 
 
-class CompletionQueryPG(unittest.TestCase):
+class CompletionPersistencePG(unittest.TestCase):
     setUpClass=classmethod(fixture.RunControlsPG.setUpClass.__func__)
     tearDownClass=classmethod(fixture.RunControlsPG.tearDownClass.__func__)
     connection=fixture.RunControlsPG.connection
     setUp=fixture.RunControlsPG.setUp
-    update=fixture.RunControlsPG.update
+    def update(self, query, args=()):
+        with self.connection() as conn:
+            execute_run_write(conn, query, args or (self.rid,))
 
-    def test_three_historical_fixtures_match_sql_detail_and_message(self):
+    def persisted(self, conn, values, *, with_status):
+        status, values = (values[0], values[1:]) if with_status else ('success', values)
+        report, trace, snapshot = [*values, '{}', '{}'][:3]
+        rid = uuid.uuid4().hex
+        execute_run_write(conn, '''INSERT INTO general_runs(run_id,skill_id,user_id,input_text,status,
+            created_at,output_object_json,trace_json,skill_version_snapshot_json)
+            VALUES(%s,%s,%s,'synthetic',%s,'fixture',%s,%s,%s)''',
+            (rid,self.sid,self.owner,status,report,trace,snapshot))
+        return conn.execute('SELECT completion_state AS state FROM general_runs WHERE run_id=%s',(rid,)).fetchone()
+
+    def test_three_historical_fixtures_match_persisted_detail_and_message(self):
         from app.services.check_result_completion import for_saved_run
         cases=json.loads((Path(__file__).parents[1]/'fixtures/runtime_limit_history.json').read_text())
         with self.connection() as conn:
             for case in cases:
                 with self.subTest(run_id=case['run_id']):
-                    value=conn.execute('''WITH gr AS (SELECT %s::text status,%s::text output_object_json,
-                        %s::text trace_json,%s::text skill_version_snapshot_json,'{}'::text agent_trace_json)
-                        SELECT '''+completion_state_sql()+' AS state FROM gr',(case['status'],
-                        json.dumps(case['output_object']),json.dumps(case['trace']),json.dumps(case['skill_version_snapshot']))).fetchone()
+                    value=self.persisted(conn, (case['status'], json.dumps(case['output_object']), json.dumps(case['trace']), json.dumps(case['skill_version_snapshot'])), with_status=True)
                     c=for_saved_run(case)
                     self.assertEqual(value['state'],c['state'])
                     self.assertEqual(c['state'],'incomplete')
@@ -39,7 +48,7 @@ class CompletionQueryPG(unittest.TestCase):
         with self.connection() as conn:
             self.assertEqual(additional_limit_rows(conn,since=datetime.now(timezone.utc)),[])
 
-    def test_sql_matches_negative_evidence_and_known_denominators(self):
+    def test_persisted_state_matches_negative_evidence_and_known_denominators(self):
         question = dict(encounter_ref=dict(encounter_id='synthetic',version_id='v'),facts=[],issues=[],ledger_status='not_applicable',ledger=[],gaps=[],
             material_coverage=dict(ledger_mode='not_applicable',question_scoped=True,
                 expected_count=12,delivered_count=12,pending_count=0))
@@ -64,9 +73,7 @@ class CompletionQueryPG(unittest.TestCase):
                     (required_missing,'success'),(malformed_required,'success'),(model_gap,'success'),
                     ({},'success'),({},'failed'),({},'running')]:
                 with self.subTest(report=report,status=status):
-                    result=conn.execute('''WITH gr AS (SELECT %s::text status,%s::text output_object_json,
-                        '{}'::text trace_json,'{}'::text skill_version_snapshot_json,'{}'::text agent_trace_json)
-                        SELECT '''+completion_state_sql()+ ' AS state FROM gr',(status,json.dumps(report))).fetchone()
+                    result=self.persisted(conn, (status, json.dumps(report)), with_status=True)
                     self.assertEqual(result['state'],derive(report,status=status)['state'])
 
     def test_second_page_and_total_apply_completion_and_acl_before_paging(self):
@@ -77,7 +84,7 @@ class CompletionQueryPG(unittest.TestCase):
             for index in range(1,7):
                 rid=uuid.uuid4().hex
                 if index in (1,3,5):incomplete_ids.append(rid)
-                conn.execute('''INSERT INTO general_runs(run_id,skill_id,skill_version_id,user_id,input_text,status,
+                execute_run_write(conn, '''INSERT INTO general_runs(run_id,skill_id,skill_version_id,user_id,input_text,status,
                     created_at,visibility_scope,run_purpose,output_object_json) VALUES(%s,%s,%s,%s,'合成输入',
                     'success',%s,'user','production_review',%s)''',
                     (rid,self.sid,self.vid,self.other if index==6 else self.owner,
@@ -102,9 +109,7 @@ class CompletionQueryPG(unittest.TestCase):
                         rows.append(f.row('c2'))
                     f.append(rows)
                     report = f.finish('tool_call_repeated')['output_object']
-                    value = conn.execute('''WITH gr AS (SELECT 'success'::text status,%s::text output_object_json,
-                        '{}'::text trace_json,'{}'::text skill_version_snapshot_json,'{}'::text agent_trace_json)
-                        SELECT ''' + completion_state_sql() + ' AS state FROM gr', (json.dumps(report),)).fetchone()
+                    value = self.persisted(conn, (json.dumps(report),), with_status=False)
                     completion = for_saved_run(dict(status='success', output_object=report))
                     self.assertEqual(value['state'], 'complete' if full else 'incomplete')
                     self.assertEqual(value['state'], completion['state'])
@@ -152,10 +157,7 @@ class CompletionQueryPG(unittest.TestCase):
                     row = dict(status='success',output_object=current,trace=trace)
                     projected = for_saved_run(row)
                     self.assertEqual(projected['state'],state)
-                    value = conn.execute('''WITH gr AS (SELECT 'success'::text status,%s::text output_object_json,
-                        %s::text trace_json,'{}'::text skill_version_snapshot_json,'{}'::text agent_trace_json)
-                        SELECT '''+completion_state_sql()+' AS state FROM gr',
-                        (json.dumps(current),json.dumps(trace))).fetchone()
+                    value = self.persisted(conn, (json.dumps(current), json.dumps(trace)), with_status=False)
                     self.assertEqual(value['state'],state)
                     self.assertEqual(value['state'],projected['state'])
                     self.assertEqual(current['analysis_completion'],'completed')
@@ -188,8 +190,10 @@ class CompletionQueryPG(unittest.TestCase):
                 data = listed.json()['data']
                 self.assertEqual(data['total'], 1)
                 self.assertEqual(data['items'][0]['status'], 'success')
-                self.assertEqual(data['items'][0]['result_completion']['state'], completed['state'])
-                self.assertIn('runtime_limits_error', data['items'][0])
+                self.assertEqual(data['items'][0]['result_completion']['state'], project_completion(dict(
+                    status='success', output_object_json=json.dumps(report), trace_json=json.dumps(dict(
+                        agent_trace=agent, runtime_limits=dict(result_completion=completed)))))[0])
+                self.assertNotIn('runtime_limits_error', data['items'][0])
                 self.assertEqual(detail.status_code, 200, detail.text)
                 value = detail.json()['data']
                 self.assertEqual(value['status'], 'success')
@@ -198,3 +202,123 @@ class CompletionQueryPG(unittest.TestCase):
                 self.assertEqual(value['analysis_result']['output_object'], report)
                 self.assertEqual(value['trace'], agent)
                 self.assertNotIn('PRIVATE_MATERIAL', detail.text)
+
+    def test_every_status_and_source_update_refreshes_atomically(self):
+        from app.services.general_run_persistence import fetch_one_run_write
+        from app.services.check_result_completion import for_saved_run
+        report = dict(schema_version='check_items/v1', table_ref='synthetic',
+            items=[dict(object_id='o', check_id='c', conclusion_code='manual_required')],
+            completion=dict(expected_pairs=1, host_missing_pairs=0, status='complete'))
+        with self.connection() as conn:
+            for state in ('queued','running','success','failed','cancelled','retrying','blocked'):
+                result = fetch_one_run_write(conn, '''UPDATE general_runs SET status=%s,
+                    output_object_json=%s WHERE run_id=%s RETURNING run_id,status''',
+                    (state,json.dumps(report),self.rid))
+                self.assertEqual(result['status'],state)
+                row = conn.execute('SELECT * FROM general_runs WHERE run_id=%s',(self.rid,)).fetchone()
+                self.assertEqual(row['completion_state'],for_saved_run(dict(row))['state'])
+            # No winning row means no projection write; source + projection rollback together.
+            self.assertIsNone(fetch_one_run_write(conn,
+                "UPDATE general_runs SET status='success' WHERE run_id=%s AND status='running' RETURNING run_id",(self.rid,)))
+            conn.rollback()
+        with self.connection() as conn:
+            row = conn.execute('SELECT status,completion_state FROM general_runs WHERE run_id=%s',(self.rid,)).fetchone()
+            self.assertEqual(row['status'],'success')
+            self.assertIsNone(row['completion_state'])
+
+    def test_backfill_idempotent_unknown_and_only_new_columns_change(self):
+        from scripts.ops.backfill_run_completion import backfill
+        with self.connection() as conn:
+            before = conn.execute('SELECT * FROM general_runs WHERE run_id=%s',(self.rid,)).fetchone()
+            self.assertIsNone(before['completion_state'])
+        response = self.client.get('/api/v1/skill-runs',params=dict(skill_id=self.sid,completion='coverage_unknown'))
+        self.assertEqual(response.json()['data']['items'][0]['result_completion']['label'],'未知')
+        with self.connection() as conn:
+            result = backfill(conn,batch_size=1,max_batches=1)
+            self.assertEqual(result['processed'],1)
+            after = conn.execute('SELECT * FROM general_runs WHERE run_id=%s',(self.rid,)).fetchone()
+            for key in before.keys() - {'completion_state','limit_codes','completion_summary_json'}:
+                self.assertEqual(before[key],after[key],key)
+            backfill(conn,batch_size=1)
+            self.assertEqual(backfill(conn,batch_size=1)['processed'],0)
+            self.assertEqual(conn.execute('SELECT completion_state FROM general_runs WHERE run_id=%s',
+                (self.rid,)).fetchone()['completion_state'],'coverage_unknown')
+
+    def test_projection_error_clears_previous_complete_without_failing_write(self):
+        self.update("UPDATE general_runs SET status='running' WHERE run_id=%s")
+        with patch('app.services.check_result_completion.for_saved_run',side_effect=RuntimeError('PRIVATE_MATERIAL')):
+            self.update("UPDATE general_runs SET status='success' WHERE run_id=%s")
+        with self.connection() as conn:
+            row=conn.execute('SELECT completion_state,completion_summary_json FROM general_runs WHERE run_id=%s',(self.rid,)).fetchone()
+        self.assertEqual(row['completion_state'],'coverage_unknown')
+        self.assertNotIn('PRIVATE_MATERIAL',row['completion_summary_json'])
+
+    def test_count_and_page_plans_do_not_touch_large_json(self):
+        from app.services.skill_run_router_service import _run_list_where, RUN_LIST_FROM
+        with self.connection() as conn:
+            where,params = _run_list_where(conn,user_id=self.owner,role='member',department='synthetic-dept',
+                completion='incomplete',limit_code='time_cap')
+            plan = conn.execute('EXPLAIN (FORMAT JSON, VERBOSE) SELECT count(*) '+RUN_LIST_FROM+where,params).fetchone()
+            serialized=json.dumps(plan)
+            for forbidden in ('::jsonb','jsonb_array_elements','output_object_json','trace_json','agent_trace_json','skill_version_snapshot_json'):
+                self.assertNotIn(forbidden,serialized)
+            self.assertIn('completion_state',serialized)
+            self.assertIn('limit_codes',serialized)
+
+    def test_batch_write_refreshes_every_winner(self):
+        from app.services.general_run_persistence import fetch_one_run_write
+        with self.connection() as conn:
+            second=uuid.uuid4().hex
+            execute_run_write(conn, "INSERT INTO general_runs(run_id,skill_id,user_id,input_text,status,created_at) VALUES(%s,%s,%s,'synthetic','queued','fixture')",(second,self.sid,self.owner))
+            fetch_one_run_write(conn,"UPDATE general_runs SET status='cancelled' WHERE skill_id=%s RETURNING run_id",(self.sid,))
+            rows=conn.execute('SELECT completion_state FROM general_runs WHERE skill_id=%s',(self.sid,)).fetchall()
+            self.assertEqual(len(rows),2)
+            self.assertEqual({r['completion_state'] for r in rows},{'incomplete'})
+
+    def test_backfill_skips_locked_run_then_uses_latest_committed_source(self):
+        from scripts.ops.backfill_run_completion import backfill
+        with self.connection() as writer:
+            writer.execute("UPDATE general_runs SET status='failed' WHERE run_id=%s",(self.rid,))
+            with self.connection() as worker:
+                backfill(worker,batch_size=2)
+                self.assertIsNone(worker.execute('SELECT completion_state FROM general_runs WHERE run_id=%s',(self.rid,)).fetchone()['completion_state'])
+        with self.connection() as worker:
+            backfill(worker,batch_size=2)
+            self.assertEqual(worker.execute('SELECT completion_state FROM general_runs WHERE run_id=%s',(self.rid,)).fetchone()['completion_state'],'incomplete')
+
+    def test_schema_install_is_repeatable_and_indexes_are_valid(self):
+        from scripts.ops.backfill_run_completion import install_schema
+        with self.connection() as conn:
+            conn.autocommit=True
+            conn.execute('DROP INDEX idx_general_runs_completion')
+            install_schema(conn)
+            install_schema(conn)
+            rows=conn.execute("SELECT indisvalid FROM pg_index WHERE indexrelid IN (to_regclass('idx_general_runs_completion'),to_regclass('idx_general_runs_limit_codes'))").fetchall()
+            self.assertEqual(len(rows),2)
+            self.assertTrue(all(row['indisvalid'] for row in rows))
+
+
+class WriteBoundaryAudit(unittest.TestCase):
+    def test_all_production_source_writes_use_explicit_projection_boundary(self):
+        """Guard every discovered writer, including conditional and batch updates."""
+        import ast,re
+        root=Path(__file__).parents[2]/'app'
+        missed=[]
+        for path in root.rglob('*.py'):
+            if path.name=='general_run_persistence.py':continue
+            tree=ast.parse(path.read_text())
+            adapted = {a.asname for n in tree.body if isinstance(n,ast.ImportFrom) and
+                n.module=='app.services.general_run_persistence' for a in n.names}
+            for node in ast.walk(tree):
+                if not isinstance(node,ast.Call):continue
+                name=ast.unparse(node.func)
+                if name not in ('execute','fetch_one','fetch_all','conn.execute') or name in adapted:continue
+                index=0 if name=='conn.execute' else 1
+                if len(node.args)<=index:continue
+                sql=ast.unparse(node.args[index]).replace('\\n',' ')
+                if not re.search(r'(UPDATE\s+general_runs\s+SET|INSERT\s+INTO\s+general_runs)',sql,re.I):continue
+                assignments=re.split(r'\bWHERE\b',sql,flags=re.I)[0]
+                if re.search(r'INSERT\s+INTO',sql,re.I) or re.search(
+                    r'\b(status|output_object_json|trace_json|agent_trace_json|skill_version_snapshot_json)\s*=',assignments):
+                    missed.append(f'{path.relative_to(root)}:{node.lineno}')
+        self.assertEqual(missed,[])

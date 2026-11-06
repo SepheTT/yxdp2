@@ -68,7 +68,10 @@ void(async()=>{
  assert.equal(matchCalculationColumns(exact).supply_days_mapping.dose,'每次剂量');
  const view=render(<UserTableReviewSummary runId="run"/>);
  await waitFor(()=>assert.match(view.container.textContent || '',/自动刷新中 · 上次更新 \d\d:\d\d:\d\d/));
- assert.deepEqual(delays,[5000]); assert.equal(timers.size,1);
+ // The report card now polls while its initial batch status is loading, then
+ // stops for not_supported. Only the table's live timer must remain.
+ await waitFor(()=>assert.equal(timers.size,1));
+ assert.ok(delays.length >= 1); assert.ok(delays.every(delay=>delay===5000));
  await waitFor(()=>assert.match(view.container.textContent || '',/已处理 1 \/ 3/));
  for(const name of ['全部 3','没问题 1','没查完 0']) assert.ok(view.getByRole('button',{name}));
  assert.equal(view.getByText('第4行').closest('tr')?.textContent,'第4行运行中—查看');

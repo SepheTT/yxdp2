@@ -3236,7 +3236,8 @@ def publish_version(
             if not record_batch_follow_single_version_id or not record_batch_follow_publish_source(conn,
                     skill_id=skill_id, version_id=version_id, workflow_definition=definition,
                     single_version_id=record_batch_follow_single_version_id):
-                raise ValueError("batch_admin_publish_required")
+                from app.services.fixed_batch_authoring import assert_record_author
+                assert_record_author(conn, skill=skill_row, definition=definition, user_id=actor_user_id)
 
     # Imported bundles must be published via publish_listing()
     if version.get("origin_listing_id"):

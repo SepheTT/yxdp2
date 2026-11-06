@@ -27,6 +27,92 @@ def report_requirement(schema):
     return str((schema.get('batch_report') or {}).get('requirement') or '').strip() or (PROMPTS / 'batch_report_default.md').read_text()
 
 
+def cells_hash(data):
+    from io import BytesIO
+    from openpyxl import load_workbook
+    book = load_workbook(BytesIO(data), read_only=True)
+    try:
+        cells = [[list(r) for r in sheet.values] for sheet in book]
+        return hashlib.sha256(json.dumps(cells, ensure_ascii=False, separators=(',', ':')).encode()).hexdigest()
+    finally:
+        book.close()
+
+
+def report_identity(report, schema):
+    return dict(started_at=str(report.get('started_at')), snapshot_hash=report.get('snapshot_hash'),
+                requirement=report_requirement(schema))
+
+
+def report_matches(conn, run_id, *, user_id, role, require_confirmation=True, lock=False):
+    """Match current ledger, edited details, report settings and author review."""
+    row, schema = _parent(conn, run_id, user_id=user_id, role=role)
+    if lock:
+        row = fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s FOR SHARE', (run_id,))
+    report = fetch_one(conn, 'SELECT * FROM batch_reports WHERE parent_run_id=%s' + (' FOR SHARE' if lock else ''), (run_id,))
+    if not report or report.get('status') != 'done' or not _terminal(row):
+        return False
+    if lock:
+        from app.core.database import fetch_all
+        # Result edits take each child run's UPDATE lock; continuation changes
+        # the parent. Keep those snapshots stable until publication commits.
+        fetch_all(conn, 'SELECT run_id FROM general_runs WHERE parent_run_id=%s ORDER BY run_id FOR SHARE', (run_id,))
+    rows, shape = batch_rows(conn, run_id, user_id=user_id, role=role)
+    count = fetch_one(conn, 'SELECT count(*) AS n FROM workflow_v2_iteration_items WHERE parent_run_id=%s', (run_id,))
+    if not rows or len(rows) != report.get('row_count') or len(rows) != (count or {}).get('n'):
+        return False
+    if cells_hash(author_rows_xlsx(schema.get('author_shape') or shape, rows)) != report.get('snapshot_hash'):
+        return False
+    from app.services.patient_record_publish_service import _timestamp
+    if row.get('ended_at') and _timestamp(report.get('started_at')) < _timestamp(row['ended_at']):
+        return False
+    snapshot = loads_json(row.get('skill_version_snapshot_json'), {}) or {}
+    return not require_confirmation or snapshot.get('batch_report_confirmation') == report_identity(report, schema)
+
+
+def confirm_report(conn, run_id, *, user_id, role):
+    row, schema = _parent(conn, run_id, user_id=user_id, role=role, generate=True)
+    if row['user_id'] != user_id:
+        raise ResultViewError('access_denied', 403)
+    if not report_matches(conn, run_id, user_id=user_id, role=role, require_confirmation=False, lock=True):
+        raise ResultViewError('batch_report_review_stale', 409)
+    # Serialize confirmation against regeneration and continuation.
+    row = fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s FOR UPDATE', (run_id,))
+    report = fetch_one(conn, 'SELECT * FROM batch_reports WHERE parent_run_id=%s FOR UPDATE', (run_id,))
+    if not report_matches(conn, run_id, user_id=user_id, role=role, require_confirmation=False):
+        raise ResultViewError('batch_report_review_stale', 409)
+    snapshot = loads_json(row.get('skill_version_snapshot_json'), {}) or {}
+    snapshot['batch_report_confirmation'] = report_identity(report, schema)
+    execute(conn, 'UPDATE general_runs SET skill_version_snapshot_json=%s WHERE run_id=%s',
+            (json.dumps(snapshot, ensure_ascii=False), run_id))
+    conn.commit()
+    return get_report(conn, run_id, user_id=user_id, role=role)
+
+
+def append_host_accounting(document, rows, *, report_limit_hits=None):
+    """Preserve counts and limitations even if the report model omits them."""
+    from collections import Counter
+    from io import BytesIO
+    from docx import Document
+    from app.services.skill_result_view_service import row_bucket, attention_explanation
+    doc = Document(BytesIO(document))
+    counts = Counter(row_bucket(r) for r in rows)
+    doc.add_heading('处理记录与检查限制', level=1)
+    doc.add_paragraph(f"对象共 {len(rows)} 个；发现问题 {counts['problem']} 个；需人工 {counts['manual']} 个；"
+                      f"未完成 {counts['not_finished']} 个；未发现问题 {counts['clear']} 个。以逐对象明细和原文为准。")
+    for row in rows:
+        explanation = attention_explanation(row.get('view') or {})
+        reasons = '；'.join(row.get('reasons') or [])
+        if explanation or reasons:
+            doc.add_paragraph(f"{row['label']}：{explanation or reasons}")
+    if report_limit_hits:
+        from app.services.runtime_limit_visibility import safe_build_visibility
+        visibility = safe_build_visibility(trace=dict(limit_hits=report_limit_hits))
+        if visibility.get('message'):
+            doc.add_paragraph('汇总整理限制：' + visibility['message'])
+    out = BytesIO(); doc.save(out)
+    return out.getvalue()
+
+
 def _parent(conn, run_id, *, user_id, role, generate=False):
     try:
         ensure_run_read_access(conn, run_id=run_id, user_id=user_id, role=role)
@@ -42,7 +128,11 @@ def _parent(conn, run_id, *, user_id, role, generate=False):
         raise ResultViewError('batch_report_not_batch', 409)
     child_id = _frozen_child_versions(conn, run_id).get(profile)
     version = fetch_one(conn, 'SELECT output_schema_json FROM skill_versions WHERE skill_version_id=%s', (child_id,)) if child_id else None
-    return row, loads_json((version or {}).get('output_schema_json'), {}) or {}
+    schema = loads_json((version or {}).get('output_schema_json'), {}) or {}
+    snapshot = loads_json(row.get('skill_version_snapshot_json'), {}) or {}
+    if snapshot.get('batch_report') is not None:
+        schema = {**schema, 'batch_report': snapshot['batch_report']}
+    return row, schema
 
 
 def _terminal(row):
@@ -59,6 +149,7 @@ def _view(row, report, schema, *, user_id, role):
         docx_path=(report or {}).get('docx_path') if (report or {}).get('status') == 'done' else None,
         xlsx_path=(report or {}).get('xlsx_path') if (report or {}).get('status') == 'done' else None,
         model_name=(report or {}).get('model_name'), duration_ms=(report or {}).get('duration_ms'),
+        confirmed=bool(report and (loads_json(row.get('skill_version_snapshot_json'), {}) or {}).get('batch_report_confirmation') == report_identity(report, schema)),
         can_generate=_terminal(row) and role != 'viewer' and (role == 'admin' or row['user_id'] == user_id))
 
 
@@ -77,13 +168,17 @@ def get_report(conn, run_id, *, user_id, role):
     if not report and _terminal(row):
         report = dict(status='failed', reason='尚未生成汇总报告', failure_code='not_requested')
     view = _view(row, report, schema, user_id=user_id, role=role)
+    if view.get('confirmed'):
+        view['confirmed'] = report_matches(conn, run_id, user_id=user_id, role=role)
     if report and report.get('started_at'):
         event = fetch_one(conn, """SELECT payload_json FROM general_run_events WHERE run_id=%s
             AND event_type='batch_report_limits' AND payload_json::jsonb->>'report_started_at'=%s
             AND (payload_json::jsonb->>'snapshot_hash') IS NOT DISTINCT FROM %s ORDER BY seq DESC LIMIT 1""",
             (run_id, str(report['started_at']), report.get('snapshot_hash')))
         if event:
-            view['runtime_limits'] = loads_json(event['payload_json'], {}).get('runtime_limits')
+            payload = loads_json(event['payload_json'], {})
+            view['runtime_limits'] = payload.get('runtime_limits')
+            view['delivery_scope'] = payload.get('delivery_scope')
     return view
 
 
@@ -152,7 +247,9 @@ def generate_document(run_id, data, requirement, *, limit_hits=None):
     settings.storage_root.mkdir(parents=True, exist_ok=True)
     deadline = time.monotonic() + 900
     limit_hits = [] if limit_hits is None else limit_hits
-    messages = [dict(role='system', content=(PROMPTS / 'batch_report_system.md').read_text()), dict(role='user', content=requirement)]
+    messages = [dict(role='system', content=(PROMPTS / 'batch_report_system.md').read_text()), dict(role='user',
+        content=f'{requirement}\n\n本次报告生成时间（UTC）：{utc_now_iso()}。'
+                '报告日期如需显示，必须使用这个真实时间并标明时区，不得使用示例日期或猜测日期。')]
     model_name, reminded, ran, repeats, temperature = None, False, {}, 0, None
     with TemporaryDirectory(prefix='batch-report-', dir=settings.storage_root) as tmp:
         root = Path(tmp); input_dir = root / 'input'; input_dir.mkdir(); output_dir = root / 'output'
@@ -247,15 +344,51 @@ def _report_hit(entries, run_id, code, key, maximum, unit):
         unfinished=[dict(kind='unorganized', known=False, unknown_reason='batch_report_not_completed')]))
 
 
-def _report_limit_event(conn, run_id, claimed, digest, entries):
-    if not entries:
+def _report_limit_event(conn, run_id, claimed, digest, entries, *, visibility=None, delivery_scope=None):
+    if not entries and delivery_scope is None:
         return
     from app.services.runtime_limit_visibility import safe_build_visibility as build_visibility
     from app.services.general_run_event_service import append_general_run_event
-    visibility = build_visibility(trace=dict(limit_hits=entries), run_id=run_id)
+    visibility = visibility if visibility is not None else build_visibility(trace=dict(limit_hits=entries), run_id=run_id)
     append_general_run_event(conn, run_id, event_type='batch_report_limits', status='done',
         label='汇总报告整理范围', payload=dict(report_started_at=str(claimed['started_at']),
-            snapshot_hash=digest, runtime_limits=visibility))
+            snapshot_hash=digest, runtime_limits=visibility, delivery_scope=delivery_scope))
+
+
+def _delivery_scope(rows, visibility):
+    from app.services.runtime_limit_visibility import safe_explanation
+    check = []
+    verification = []
+    for row in rows:
+        view = row.get('view') or {}
+        completion = row.get('result_completion') or view.get('result_completion')
+        check.append(str(row['label']) + '：' + (safe_explanation(completion) if completion else '检查覆盖范围未记录'))
+        unverified = sum(bool(f.get('unverified')) for f in [*(view.get('fields') or []), *(view.get('sections') or [])])
+        source_count = len(view.get('refs') or {})
+        evidence = (f'保留出处 {source_count} 条；整理字段未核对 {unverified} 项，临床判断仍需审核'
+                    if source_count else '本次结果未附可核对出处' if view else '引用核验状态未记录')
+        verification.append(str(row['label']) + '：' + evidence)
+    return dict(check='；'.join(check) or '无对象结果',
+        summary=visibility.get('message') or ('汇总完整性暂时无法确认，请人工核对' if visibility.get('runtime_limits_error') else '汇总文件已生成；未记录额外交付限制'),
+        verification='；'.join(v for v in verification) or '引用核验状态未记录')
+
+
+def _append_delivery_scope(document, data, scope):
+    from io import BytesIO
+    from docx import Document
+    from openpyxl import load_workbook
+    labels = dict(check='检查完成情况', summary='汇总完整性', verification='引用核验限制')
+    doc = Document(BytesIO(document))
+    doc.add_heading('交付完整性', level=1)
+    for key, label in labels.items():
+        doc.add_paragraph(label + '：' + scope[key])
+    out = BytesIO(); doc.save(out)
+    book = load_workbook(BytesIO(data))
+    sheet = book.create_sheet('交付完整性')
+    from app.services.batch_export_presentation import append_row, finish_workbook
+    for key, label in labels.items():
+        append_row(sheet, [label, scope[key]])
+    return out.getvalue(), finish_workbook(book)
 
 
 def run_report(run_id):
@@ -277,6 +410,10 @@ def run_report(run_id):
                     owner = load_user(conn, parent['user_id'])
                     _, schema = _parent(conn, run_id, user_id=owner.user_id, role=owner.role)
                     rows, shape = batch_rows(conn, run_id, user_id=owner.user_id, role=owner.role)
+                    # Cancellation can finish the wrapper before an in-flight child settles.
+                    # Do not pay to summarize a transient snapshot; a later click can retry.
+                    if any(r.get('state') == 'running' or r.get('execution_status') in ('queued', 'running', 'cancel_requested') for r in rows):
+                        raise ValueError('batch_report_children_running')
                     # Shape comes from the frozen version even if every object failed before arranging a result.
                     shape = schema.get('author_shape') or shape
                     if not shape and not schema.get('decision_rules'):
@@ -289,11 +426,7 @@ def run_report(run_id):
                         from app.services.decision_result_presentation import decision_xlsx, batch_rules
                         data = decision_xlsx(rows, rules=batch_rules(conn, run_id, rows, required=True))
                     # Hash logical cells, not ZIP timestamps; includes edits and redactions.
-                    from io import BytesIO
-                    from openpyxl import load_workbook
-                    book = load_workbook(BytesIO(data), read_only=True)
-                    snapshot = [[list(r) for r in sheet.values] for sheet in book]; book.close()
-                    digest = hashlib.sha256(json.dumps(snapshot, ensure_ascii=False, separators=(',', ':')).encode()).hexdigest()
+                    digest = cells_hash(data)
                     owned = fetch_one(conn, """UPDATE batch_reports SET row_count=%s,snapshot_hash=%s
                         WHERE parent_run_id=%s AND status='running' AND started_at=%s RETURNING parent_run_id""",
                         (len(rows), digest, run_id, claimed['started_at']))
@@ -308,6 +441,11 @@ def run_report(run_id):
                 time.sleep(5)
         document, model_name = (generate_decision_document(run_id, projection, report_requirement(schema), limit_hits=limit_hits) if projection is not None
             else generate_document(run_id, data, report_requirement(schema), limit_hits=limit_hits))
+        document = append_host_accounting(document, rows)
+        from app.services.runtime_limit_visibility import safe_build_visibility
+        visibility = safe_build_visibility(trace=dict(limit_hits=limit_hits), run_id=run_id)
+        delivery_scope = _delivery_scope(rows, visibility)
+        document, data = _append_delivery_scope(document, data, delivery_scope)
         with get_conn() as conn:
             from app.services.batch_export_presentation import register_export
             from app.core.config import get_settings
@@ -318,19 +456,21 @@ def run_report(run_id):
                 WHERE parent_run_id=%s AND status='running' AND started_at=%s RETURNING parent_run_id""", (docx.relative_to(artifact_root).as_posix(), xlsx.relative_to(artifact_root).as_posix(),
                 model_name, int((time.monotonic()-started)*1000), utc_now_iso(), run_id, claimed['started_at']))
             if won:
-                _report_limit_event(conn, run_id, claimed, digest, limit_hits)
+                _report_limit_event(conn, run_id, claimed, digest, limit_hits, visibility=visibility, delivery_scope=delivery_scope)
             conn.commit()
     except Exception as exc:
         log.exception('batch report generation failed: %s', run_id)
         with get_conn() as conn:
             code = str(exc).split(':', 1)[0]
-            code = code if code in ('report_deadline', 'report_round_limit', 'report_output_truncated') else 'generation_failed'
+            code = code if code in ('report_deadline', 'report_round_limit', 'report_output_truncated', 'batch_report_children_running') else 'generation_failed'
             if getattr(exc, 'finish_reason', None) == 'length':
                 code = 'report_output_truncated'
                 _report_hit(limit_hits, run_id, 'output_cap', 'max_tokens', 4096 if locals().get('projection') is not None else 8192, 'tokens')
-            won = fetch_one(conn, """UPDATE batch_reports SET status='failed',failure_code=%s,reason='汇总报告生成失败，请重新生成',
+            reason = ('还有检查正在结束，请稍后重新生成汇总报告。' if code == 'batch_report_children_running'
+                      else '汇总报告生成失败，请重新生成')
+            won = fetch_one(conn, """UPDATE batch_reports SET status='failed',failure_code=%s,reason=%s,
                 duration_ms=%s,ended_at=%s WHERE parent_run_id=%s AND status='running' AND started_at=%s RETURNING parent_run_id""",
-                (code, int((time.monotonic()-started)*1000), utc_now_iso(), run_id, claimed['started_at']))
+                (code, reason, int((time.monotonic()-started)*1000), utc_now_iso(), run_id, claimed['started_at']))
             if won:
                 _report_limit_event(conn, run_id, claimed, digest, limit_hits)
             conn.commit()

@@ -7,19 +7,30 @@ for (const key of ['window', 'document', 'navigator', 'HTMLElement', 'Element', 
   Object.defineProperty(globalThis, key, { value: dom.window[key], configurable: true });
 Object.assign(globalThis, { React, IS_REACT_ACT_ENVIRONMENT: true });
 let state: any = { status: 'waiting', can_generate: false };
+let notPrepared = false;
 let requested = 0; let downloads: any[] = []; let details = 0;
 let tick: (() => void) | undefined;
 window.setInterval = ((cb: () => void) => { tick = cb; return 1; }) as any;
 window.clearInterval = () => { tick = undefined; };
 const apiId = require.resolve("@/lib/api");
 require.cache[apiId] = { id: apiId, filename: apiId, loaded: true, exports: {
-  getBatchReport: async () => ({ parent_run_id: 'r', ...state }),
+  getBatchReport: async () => { if(notPrepared) throw {error_code:'batch_report_not_batch'}; return { parent_run_id: 'r', ...state }; },
   regenerateBatchReport: async () => { requested++; return { parent_run_id: 'r', status: 'pending', can_generate: true }; },
   downloadChatArtifact: async (...args: any[]) => { downloads.push(args); },
 } } as any;
 const { BatchReportCard } = require('./BatchReportCard');
 const { render, cleanup, screen, fireEvent, waitFor } = require('@testing-library/react');
-afterEach(() => { cleanup(); requested = 0; downloads = []; details = 0; tick = undefined; });
+afterEach(() => { cleanup(); requested = 0; downloads = []; details = 0; tick = undefined; notPrepared=false; });
+test('a newly launched batch waits for preparation instead of showing a report error',async()=>{
+  notPrepared=true;
+  render(<BatchReportCard runId="r" runStatus="running"/>);
+  await screen.findByText('逐项检查进行中，结束后生成汇总报告。');
+  assert.equal(screen.queryByText('读取汇总报告状态失败，请刷新结果重试。'),null);
+  assert.ok(tick,'poll until preparation creates the batch marker');
+  notPrepared=false;state={status:'waiting',can_generate:false};
+  await React.act(async()=>{tick?.();});
+  await screen.findByText('批量跑完后自动生成。');
+});
 test('pending/running poll to done; both downloads refer to the saved snapshot', async () => {
   state = { status: 'pending', can_generate: true };
   render(<BatchReportCard runId="r" onDownloadDetails={async () => { details++; }} />);

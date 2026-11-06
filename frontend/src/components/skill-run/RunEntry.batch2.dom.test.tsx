@@ -10,6 +10,7 @@ function mock(path:string,exports:object){const id=require.resolve(path);require
 const rows = Array.from({length:350},(_,i)=>({encounter_id:`e${i}`,uploaded_by:'u',hospital:'合成医院',source:'合成来源',hospital_values:['合成医院'],source_values:['合成来源'],display_summary:`合成病历${i}`,identifier_summary:[{identifier_type:'medical_record_no',raw_value:`SYN-${i}`}],encounter_time:`2026-10-${String(i%25+1).padStart(2,'0')}`,created_at:'2026-10-01',revision:1,default_readable_version_id:`v${i}`,default_run_ready:i!==1,version_count:1,active_version_count:1,voided_version_count:0,voided:false,latest_skill_run:i===0?{run_id:'old',created_at:'2026-10-20T00:00:00Z',status:'success',conclusion:'部分合理'}:undefined}));
 const calls:Array<{name:string;args:any[]}>=[];const pushes:string[]=[];
 let config:any;
+let recordAvailability:object|null=null;
 let actor='member';let startFailure=false;let refreshUpdated=false;
 let deferred: ((v:any)=>void)|null=null;
 const base={skill_id:'s',skill_name:'合成技能',skill_scope:'general',description:'合成的一句话说明',selected_version_id:'sv',selected_version_label:'package-20261024042033',selected_version_number:3,selected_version_published:true,can_run:true,skill_config_json:{},output_schema_json:{},input_schema:{fields:[{key:'record',label:'病历',type:'encounter',required:true}]}};
@@ -18,7 +19,7 @@ mock('@/lib/api',{...realApi,
  listSkills:async()=>[{skill_id:'s',skill_name:'合成技能',runnable_version_id:'sv',runnable_version_label:'package-20261024042033',runnable_version_number:3}],
  getLibraryFile:async(id:string)=>({file_id:id,original_name:id==='chat-file'?'chat.txt':'synthetic.xlsx',file_size_bytes:10,lifecycle_status:'active',storage_status:'available',stored_file_exists:true}),
  getBatchCheckReadiness:async()=>({ready:true,wrapper_version_id:'wv'}),
- getSkillRunConfigV2:async(...args:any[])=>{calls.push({name:'config',args});return config;},getSkillRunsMaintenanceStatus:async()=>null,
+ getSkillRunConfigV2:async(...args:any[])=>{calls.push({name:'config',args});return args[2]?.length && recordAvailability ? {...config,...recordAvailability} : config;},getSkillRunsMaintenanceStatus:async()=>null,
  listRunnableEncounters:async(filters:any,options:any={})=>{calls.push({name:'list',args:[filters,options]});
    if(filters.q==='defer')return new Promise(resolve=>{deferred=resolve;});
    let filtered=rows.filter(row=>(!filters.ready_only||row.default_run_ready)&&(!filters.q||row.display_summary.includes(filters.q)||row.identifier_summary[0].raw_value.includes(filters.q))&&(!filters.location||filters.location==='合成医院')&&(!filters.ran||Boolean(row.latest_skill_run)===(filters.ran==='yes')));
@@ -44,7 +45,41 @@ const {UnifiedSkillRunPage}=require('./UnifiedSkillRunPage');const {RecordPicker
 const {readRunPreselection}=require('./run-preselection');
 async function openRun(extra:object={}){config={...base};const view=render(<UnifiedSkillRunPage skillId="s" versionId="sv" {...extra}/>);await waitFor(()=>assert.ok(screen.getByText('合成的一句话说明')));return view;}
 afterEach(()=>reset());
-function reset(){cleanup();calls.length=0;pushes.length=0;sessionStorage.clear();actor='member';refreshUpdated=false;startFailure=false;}
+function reset(){cleanup();calls.length=0;pushes.length=0;sessionStorage.clear();actor='member';refreshUpdated=false;startFailure=false;recordAvailability=null;}
+
+test('selected fixed record prerequisites still block shared launch and preserve alternative-version handoff',async()=>{
+ recordAvailability={can_run:false,block_reason:'PATIENT_RECORD_FACTS_PAUSED',block_message:'所选病历的事实暂不可用',alternative_versions:[{version_id:'alternative',label:'可用版本'}]};
+ await openRun({fixedEncounter:{encounter_id:'e0',version_id:'v0'}});
+ await waitFor(()=>assert.match(screen.getByRole('alert').textContent||'',/所选病历的事实暂不可用/));
+ assert.ok(calls.some(c=>c.name==='config' && JSON.stringify(c.args[2])==='["v0"]'));
+ assert.equal((screen.getByTestId('create-run-button') as HTMLButtonElement).disabled,true);
+ const href=screen.getByRole('link',{name:'改用 可用版本'}).getAttribute('href')!;
+ const url=new URL(href,'http://localhost');
+ assert.equal(url.searchParams.get('skill_version_id'),'alternative');
+ assert.equal(url.searchParams.get('encounter_id'),'e0');assert.equal(url.searchParams.get('record_version_id'),'v0');
+ // A prerequisite block must still let users correct the material selection.
+ fireEvent.click(screen.getByRole('button',{name:'清空'}));
+ await waitFor(()=>assert.equal(screen.queryByRole('alert'),null));
+ assert.equal(calls.filter(c=>c.name==='single'||c.name==='batch').length,0);
+});
+
+test('row/group requirements reach both the formal page and the compact shared material form',async()=>{
+ const {SkillRunMaterialForm}=require('./SkillRunMaterialForm');
+ const {newSkillMaterialDraft}=require('./skill-run-launch');
+ for(const compact of [false,true])for(const grouping of ['row','group']){
+  config={...base,table_review_profile:'user_table_review/v1',batch_grouping:grouping,input_schema:{fields:[]}};
+  function Harness(){const [draft,setDraft]=React.useState(()=>newSkillMaterialDraft(config));return <SkillRunMaterialForm config={config} draft={draft} onChange={setDraft} compact preselectedFileId="attached"/>;}
+  render(compact?<Harness/>:<UnifiedSkillRunPage skillId="s" preselectedFileId="attached"/>);
+  await waitFor(()=>assert.ok(screen.getByLabelText('分组键列')));
+  const picker=screen.getByLabelText('分组键列') as HTMLSelectElement;
+  const preview=screen.getByRole('button',{name:'预览审核对象'}) as HTMLButtonElement;
+  assert.equal(picker.disabled,grouping==='row');assert.equal(picker.value,'');
+  assert.equal(preview.disabled,grouping==='group');assert.equal(preview.type,'button');
+  if(grouping==='group'){fireEvent.change(picker,{target:{value:'内容'}});assert.equal(preview.disabled,false);}
+  assert.equal(calls.filter(c=>c.name==='table').length,0);
+  reset();
+ }
+});
 
 test('record picker: five filters, page selection, pagination, cancel and latest conclusion',async()=>{
  let confirmed:any[]=[];let closed=false;

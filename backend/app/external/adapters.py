@@ -1,6 +1,9 @@
 """Adapter protocol and V0 adapter implementations for the external facade."""
 from __future__ import annotations
 
+from app.services.general_run_persistence import fetch_one_run_write as fetch_one
+
+
 import asyncio
 import json
 import logging
@@ -8,7 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
-from app.core.database import dumps_json, execute, fetch_one, utc_now_iso
+from app.core.database import dumps_json, execute, utc_now_iso
 from app.core.storage import FileResolverError, require_local_path, resolve_legacy_stored_path
 from app.external.projection import (
     ARTIFACT_JSON_RESULT_SHAPE,

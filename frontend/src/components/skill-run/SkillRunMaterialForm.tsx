@@ -92,7 +92,7 @@ export function SkillRunMaterialForm({ config, draft, onChange, disabled = false
   return <div className="min-w-0 space-y-3" data-testid="skill-run-material-form">
     {table ? <>
       {restore.notice ? <p role="note" className="text-xs text-muted-foreground">{restore.notice}</p> : null}
-      {restore.loading ? <p role="status">正在读取上次运行的设置…</p> : <TableReviewPrepare skillId={table.skill_id} versionId={table.skill_version_id} canRun={!disabled && config.can_run !== false}
+      {restore.loading ? <p role="status">正在读取上次运行的设置…</p> : <TableReviewPrepare requiredGrouping={config.batch_grouping} skillId={table.skill_id} versionId={table.skill_version_id} canRun={!disabled && config.can_run !== false}
         preparationOnly preselectedFileId={preselectedFileId} restoredMapping={restore.mapping} onPrepared={value => onChange(d => ({ ...d, preparedTable: value,
           files: value ? [...d.files.filter(f => f.fileId !== value.fileId && f.fileId !== preselectedFileId && f.fileId !== d.preparedTable?.fileId), { fileId: value.fileId, name: d.files.find(f => f.fileId === value.fileId)?.name || '审核表', status: 'readable', source: 'upload', ...d.files.find(f => f.fileId === value.fileId) }] : d.files }))} />}
     </> : <div data-testid={flow ? 'workflow-input-fields' : 'general-input-fields'} className="space-y-3">

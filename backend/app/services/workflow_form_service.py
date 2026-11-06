@@ -66,6 +66,18 @@ def _assemble(conn, form, revision, user_id, is_admin, base):
     bundle, external, errors = compile.read_assets(conn, form, user_id=user_id, is_admin=is_admin)
     value = form.cards.model_dump()
     value['form_revision'] = revision
+    if form.batch_plan:
+        from app.services.nl_batch_flow_service import assemble
+        try:
+            if not form.name.strip():
+                raise forms.AuthoringFormError('form_required_field')
+            candidate = assemble(conn, form, user_id=user_id, is_admin=is_admin)
+        except forms.AuthoringFormError as exc:
+            errors.append(dict(code=exc.code, field_keys=['batch_plan'], message_template='请核对单份技能、对象与汇总要求', owner_ref='nl_batch_flow_service.assemble'))
+            candidate = None
+        graph = (candidate or {}).get('workflow_spec', {}).get('workflow_definition')
+        projection = dict(projection=graph, step_node_map={}, warnings=[], execution_definition_hash=digest(graph))
+        return value, projection, candidate, resources, bundle, external, errors
     parent = fetch_one(conn, 'SELECT * FROM skills WHERE skill_id=%s', (base['skill_id'],)) if base else None
     projection = cards.assemble_workflow_cards(conn, value, user_id=user_id, is_admin=is_admin, parent_skill=parent)
     errors += projection['issues']
@@ -160,7 +172,8 @@ def generate_workflow_form(conn, *, form_draft_id, expected_revision, prepared_h
         raise forms.AuthoringFormError('form_source_changed', 409)
     source = dict(mode='workflow', form_draft_id=form_draft_id, source_revision=expected_revision, source_hash=g['source_hash'],
         assembler_version=ASSEMBLER_VERSION, candidate_hash=form_candidate_hash(candidate), confirmed=True,
-        workflow_cards=g['workflow_cards'], source_text=assemble_body(form), external_assets=external)
+        workflow_cards=g['workflow_cards'], source_text=assemble_body(form), external_assets=external,
+        **({'batch_form': form.model_dump()} if form.batch_plan else {}))
     row = _locked(conn, form_draft_id, user_id, expected_revision)
     if compile._generation(row, expected_revision)['prepared_hash'] != prepared_hash:
         raise forms.AuthoringFormError('form_revision_conflict', 409)
@@ -201,7 +214,9 @@ def create_return_context(conn, *, form_draft_id, expected_revision, request_id,
         raise forms.AuthoringFormError('workflow_return_step_missing', 409)
     previous = next((form.cards.steps[i - 1].handoff_text for i, item in enumerate(form.cards.steps) if item.step_id == step_id and i > 0), form.input)
     child = forms.create_form(conn, create_request_id=str(uuid4()), form=AuthoringFormInput(purpose=step.description,
-        input=previous, output=step.handoff_text), user_id=user_id, is_admin=is_admin)
+        processing='encounter' if form.batch_plan and form.batch_plan.object_kind == 'encounter' else 'table' if form.batch_plan else 'material',
+        input=previous, output=step.handoff_text, assets=form.assets if form.batch_plan else [],
+        basis_file_ids=form.basis_file_ids if form.batch_plan else []), user_id=user_id, is_admin=is_admin)
     context = dict(context_id=str(uuid4()), request_id=str(request_id), step_id=step_id, source_revision=expected_revision,
         step_hash=digest(step.model_dump()), child_form_draft_id=child['form_draft_id'], state='pending')
     contexts[context['context_id']] = context
@@ -252,10 +267,15 @@ def complete_return_context(conn, *, form_draft_id, context_id, expected_revisio
             raise forms.AuthoringFormError('workflow_skill_unavailable')
         from app.schemas.workflow_cards import SkillRef
         step.skill_ref = SkillRef(skill_id=result['skill_id'], skill_version_id=version_id)
+        if form.batch_plan:
+            form.batch_plan.child_skill_id = result['skill_id']
+            form.batch_plan.child_version_id = version_id
+            form.batch_plan.confirmed = False
         form = parse_form(form.model_dump())
         context.update(state='completed', skill_id=result['skill_id'], version_id=version_id)
         value = form.cards.model_dump();value['form_revision'] = expected_revision + 1
-        preparation = cards.assemble_workflow_cards(conn, value, user_id=user_id, is_admin=is_admin)
+        preparation = (dict(revision=expected_revision + 1, issues=[], warnings=[], step_node_map={}) if form.batch_plan
+            else cards.assemble_workflow_cards(conn, value, user_id=user_id, is_admin=is_admin))
         context['preparation'] = {k: preparation[k] for k in ('revision', 'issues', 'warnings', 'step_node_map')}
         row = fetch_one(conn, '''UPDATE authoring_form_drafts SET form_json=%s,revision=revision+1,
             state='editing',updated_at=now() WHERE form_draft_id=%s AND owner_user_id=%s AND revision=%s RETURNING *''',
@@ -272,6 +292,9 @@ def complete_return_context(conn, *, form_draft_id, context_id, expected_revisio
 def validate_workflow_form_source(conn, session, candidate, *, user_id, is_admin):
     """The formal write boundary verifies sidecar against a fresh compilation."""
     source = session['form_source']
+    if source.get('batch_form'):
+        from app.services.nl_batch_flow_service import validate_source
+        return validate_source(conn, session, candidate, user_id=user_id, is_admin=is_admin)
     if session.get('object_type') != 'workflow':
         return ['form_source_changed']
     sidecar = source.get('workflow_cards') or {}

@@ -608,10 +608,10 @@ def add_batch_inventory(conn, catalog, *, user_id):
 
 def batch_candidate_for(child, name):
     """The fixed record batch draft for one single-record version; runnability is checked at run time."""
-    from app.services.encounter_batch_workflow import fixed_batch_definition
+    from app.services.fixed_batch_authoring import definition_for
     return dict(object_type="workflow", display_name=f"{name}·病历批量",
                 description=f"选择病历中心的就诊清单，逐份调用单份技能「{name}」的已发布版本。",
-                workflow_spec=dict(format="general_workflow_v2", workflow_definition=fixed_batch_definition(child)),
+                workflow_spec=dict(format="general_workflow_v2", workflow_definition=definition_for(child, 'encounter')),
                 environment_requirements=[], resources=[], open_questions=[])
 
 

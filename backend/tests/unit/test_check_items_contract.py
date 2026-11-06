@@ -87,6 +87,17 @@ class CheckItemsTests(unittest.TestCase):
         self.assertEqual([(i['object_id'],i['check_id']) for i in report['items']],[(o,c) for o in ['o0','o1','o2'] for c in ['c0','c1']])
         self.assertEqual(report['completion']['status'],'complete');self.assertTrue(verify_submission(r,run_id='run',version_id='sv',original_input={'synthetic':'input'},check_input=True))
 
+    def test_search_exclusion_reaches_item_floor_without_licensing_affirmative_use(self):
+        payload = dict(ok=True, status='complete', **{k:self.context[k] for k in
+            ('general_run_id','encounter_id','version_id','parse_run_id')}, items=[], total=0, has_more=False,
+            search_scope=dict(kind='whole_record'))
+        self.delivery.returned('patient_record_search', payload, dict(keywords=['阿司匹林']))
+        self.delivery.input_sent([dict(role='tool', content=json.dumps(payload))])
+        self.append([self.row(reason='病历未见阿司匹林。'),
+                     self.row('o1', reason='患者使用阿司匹林，未见出血。')])
+        self.assertEqual(self.acc.item_rows['o0','c0']['conclusion_code'], 'issue')
+        self.assertIn('literal_claim_unverified', self.acc.item_rows['o1','c0']['gap_reasons'])
+
     def test_T02_same_names_new_generation_and_declaration_do_not_change_denominator(self):
         self.delivery.expected['new']=dict(name='新药');self.version['output_schema']['result_contract']['checks'].append(dict(check_id='new'))
         r=self.finish()['output_object'];self.assertEqual(len(r['items']),6);self.assertEqual(len({i['object_id'] for i in r['items']}),3)
@@ -345,7 +356,7 @@ class CheckItemsTests(unittest.TestCase):
         text='合成原文'*10000
         ref=self.window('object',text,source_kind='record');self.append([self.row(code='not_applicable',basis=[self.claim(ref)])])
         r=self.finish()['output_object'];book=load_workbook(BytesIO(workbook_bytes(r)))
-        self.assertEqual(''.join(row[9].value for row in list(book['原文依据'].rows)[1:]),text)
+        self.assertEqual(''.join(row[4].value for row in list(book['原文依据'].rows)[1:]),text)
 
 
 class CheckItemsRuntimePG(unittest.TestCase):

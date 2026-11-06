@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from app.services.general_run_persistence import execute_run_write as execute
+
 from app.services.document_figure_text_access import exclude_figure_text_sql
 
 from app.services.source_qa_contract import enabled_for_user as source_qa_enabled_for_user
@@ -26,7 +28,7 @@ from app.api.deps import get_current_user, get_db, get_user_id
 from app.core.config import get_settings
 from app.core.storage import FileResolverError, StorageKeyError, require_local_path, resolve_file_reference_path
 from app.services.visibility_policy import visibility_where_for_files
-from app.core.database import execute, fetch_all, fetch_one, get_conn, utc_now_iso, loads_json
+from app.core.database import fetch_all, fetch_one, get_conn, utc_now_iso, loads_json
 from app.llm.chat_stream import stream_chat_completion
 
 # Module-level bounded thread pool for chat tool execution.
@@ -2525,7 +2527,7 @@ def api_clear_messages(
     current_user: CurrentUser = Depends(get_current_user),
 ):
     """Clear messages. If after_seq given, only delete seq > after_seq."""
-    from app.core.database import execute, fetch_one, utc_now_iso
+    from app.core.database import fetch_one, utc_now_iso
     from app.services.agent_session_lifecycle_service import (
         AgentSessionLifecycleError,
         create_lifecycle_operation,

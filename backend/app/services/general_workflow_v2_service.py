@@ -22,6 +22,9 @@ deliberately absent; the format dispatchers fail closed until it lands.
 
 from __future__ import annotations
 
+from app.services.general_run_persistence import execute_run_write as execute
+
+
 import hashlib
 import json
 import re
@@ -29,7 +32,7 @@ from copy import deepcopy
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
-from app.core.database import dumps_json, execute, fetch_all, fetch_one, loads_json
+from app.core.database import dumps_json, fetch_all, fetch_one, loads_json
 from app.services.general_workflow_v2_registry import (
     CASE_PORT_PREFIX,
     CONTROL_PORT,
@@ -3550,6 +3553,14 @@ def match_workflow_v2_proof_runs(
     )
     from app.services.batch_check_service import fixed_batch_child
     fixed_batch = fixed_batch_child(conn, workflow_definition) is not None
+    from app.services.user_table_review import qualified_definition
+    required_report = None
+    required_grouping = None
+    if fixed_batch or qualified_definition(workflow_definition):
+        current_version = fetch_one(conn, 'SELECT output_schema_json,authoring_meta_json FROM skill_versions WHERE skill_version_id=%s', (version_id,))
+        required_report = (loads_json((current_version or {}).get('output_schema_json'), {}) or {}).get('batch_report')
+        from app.services.fixed_batch_authoring import table_grouping
+        required_grouping = table_grouping(current_version or {})
     matched_runs: list[str] = []
     matched_details: list[dict[str, Any]] = []
     covered_write_nodes: set[str] = set()
@@ -3557,12 +3568,18 @@ def match_workflow_v2_proof_runs(
     for row in rows:
         actor_id = str(row.get("user_id") or "")
         if fixed_batch:
-            # Fixed compositions can only be trialled/published by administrators,
-            # including when the platform generated the draft for a member.
             actor = fetch_one(conn, 'SELECT role,is_active,access_profile FROM users WHERE user_id=%s', (actor_id,))
-            if (not actor or actor.get('role') != 'admin' or actor.get('is_active') is not True
+            if (not actor or actor.get('role') not in ('admin', 'member') or actor.get('is_active') is not True
                     or actor.get('access_profile') == 'chat_first'):
                 continue
+            if actor.get('role') != 'admin':
+                if actor_id not in allowed_users:
+                    continue
+                from app.services.fixed_batch_authoring import assert_record_version_author
+                try:
+                    assert_record_version_author(conn, skill_id=skill_id, version_id=version_id, user_id=actor_id)
+                except ValueError:
+                    continue
         elif actor_id not in allowed_users:
             continue
         snapshot = loads_json(row.get("skill_version_snapshot_json"), {}) or {}
@@ -3584,6 +3601,13 @@ def match_workflow_v2_proof_runs(
         if dict(proof.get("resolved_model_snapshot") or {}) != current_model_snapshot:
             continue
         run_id = str(row.get("run_id") or "")
+        if required_report is not None:
+            if snapshot.get('batch_report') != required_report or snapshot.get('batch_grouping') != required_grouping:
+                continue
+            from app.services.batch_report_service import report_matches
+            actor = fetch_one(conn, 'SELECT role FROM users WHERE user_id=%s', (actor_id,)) or {}
+            if not report_matches(conn, run_id, user_id=actor_id, role=actor.get('role', 'viewer'), lock=True):
+                continue
         matched_runs.append(run_id)
         matched_details.append(
             {

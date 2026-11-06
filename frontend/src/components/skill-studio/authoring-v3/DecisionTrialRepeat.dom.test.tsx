@@ -96,24 +96,25 @@ test('persisted failed detail overrides a still-open stream, and old callbacks c
   assert.equal(screen.queryByText(/服务中断，已结束，可重新运行/),null);
 });
 
-test('missing ID or disconnected detail never remounts the same automatic run token',async()=>{
+test('missing ID ends safely; a known run ID reconciles without remounting its automatic token',async()=>{
   conditions={identity:'h',matches:[],unknown:[]};
   render(h(TrialCompare,compareProps));fireEvent.change(screen.getByRole('textbox',{name:'本次输入文字'}),{target:{value:'合成材料'}});
   fireEvent.click(screen.getByRole('button',{name:'开始试跑'}));await waitFor(()=>assert.equal(starts.length,1));
   const first=starts[0];
-  await act(async()=>first.onSavedVersionRunChange({runId:'done',running:false,detail:{run_id:'done',skill_id:'s',skill_version_id:'version-1',run_purpose:'studio_eval',status:'success',output:'完成',artifacts:[]}}));
-  for(const runId of [null,'done']) {
-    await act(async()=>first.onSavedVersionRunChange({runId,running:false,detail:null,error:runId?null:'没有运行编号'}));
-    assert.equal(starts.length,1,'clearing a result must not start another run');
-    assert.ok(screen.getByText(/服务中断，已结束，可重新运行/));
-    assert.equal(screen.queryByRole('button',{name:'停止试跑'}),null);
-    assert.equal(calls.filter(c=>c.name==='preview').length,0);
-  }
+  await act(async()=>first.onSavedVersionRunChange({runId:null,running:false,detail:null,error:'没有运行编号'}));
+  assert.equal(starts.length,1);
+  assert.ok(screen.getByText(/服务中断，已结束，可重新运行/));
+  assert.equal(calls.filter(c=>c.name==='preview').length,0);
   fireEvent.click(screen.getByRole('button',{name:'开始试跑'}));await waitFor(()=>assert.equal(starts.length,2));
   assert.equal(starts[1].autoRunToken,first.autoRunToken+1);
+  previewDetail=new Error('temporary read failure');
+  await act(async()=>starts[1].onSavedVersionRunChange({runId:'known',running:false,detail:null,error:'连接断开'}));
+  assert.ok(screen.getByText(/正在核对后台试跑结果/));
+  assert.equal(screen.queryByRole('button',{name:'开始试跑'}),null);
+  assert.equal(starts.length,2);
 });
 
-test('disconnected pending run reconciles once, then stops on pending status or read failure',async()=>{
+test('EX-003 pending or temporarily unreadable runs keep reconciling until the persisted terminal',async()=>{
   for(const status of ['running','queued','unavailable']) {
     cleanup();calls.length=0;starts.length=0;
     conditions={identity:'h',matches:[],unknown:[]};
@@ -122,13 +123,15 @@ test('disconnected pending run reconciles once, then stops on pending status or 
     render(h(TrialCompare,compareProps));fireEvent.change(screen.getByRole('textbox',{name:'本次输入文字'}),{target:{value:'合成材料'}});
     fireEvent.click(screen.getByRole('button',{name:'开始试跑'}));await waitFor(()=>assert.equal(starts.length,1));
     await act(async()=>starts[0].onSavedVersionRunChange({runId:'pending',running:false,detail:pending}));
-    await act(async()=>{await new Promise(resolve=>setTimeout(resolve,1100));});
-    assert.equal(calls.filter(c=>c.name==='preview').length,1);
-    assert.ok(screen.getByText(/无法确认试跑最终状态/));
-    assert.ok(screen.getByText(/服务中断，已结束，可重新运行/));
-    assert.equal(screen.queryByRole('button',{name:'停止试跑'}),null);
-    await act(async()=>{await new Promise(resolve=>setTimeout(resolve,1100));});
-    assert.equal(calls.filter(c=>c.name==='preview').length,1,'reconciliation must not poll or retry');
+    await act(async()=>{await new Promise(resolve=>setTimeout(resolve,2200));});
+    assert.ok(calls.filter(c=>c.name==='preview').length>=2);
+    assert.ok(screen.getByText(/正在核对后台试跑结果/));
+    assert.equal(screen.queryByText(/服务中断，已结束，可重新运行/),null);
     assert.equal(starts.length,1);
+    previewDetail={...pending,status:'success',output:'后台实际完成'};
+    await act(async()=>{await new Promise(resolve=>setTimeout(resolve,1100));});
+    assert.equal(screen.queryByText(/正在核对后台试跑结果/),null);
+    assert.equal((screen.getByRole('button',{name:/^(开始试跑|重新试跑)$/}) as HTMLButtonElement).disabled,false);
+    assert.equal(starts.length,1,'terminal recovery never starts a duplicate trial');
   }
 });

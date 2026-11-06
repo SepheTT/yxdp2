@@ -274,6 +274,7 @@ async function run() {
         active_parse_run_id: "parse-1",
         document_knowledge_summary: { availability: "available", chat_status: "ready", document_id: "doc-1" },
         document_source_qa_summary: { state: "available_with_limits", limitations: ["figure_structure_unavailable"], reason: "structure_limits_present" },
+        document_identity_conflict: {code:'filename_body_subject_conflict',filename_subject:'主题甲',body_subject:'主题乙',message:'文件名与正文识别出的主体不一致：请核对原件。'},
       }),
       READY_KNOWLEDGE,
       "my_files",
@@ -304,6 +305,7 @@ async function run() {
     // One plain-word status card: exactly one 能否问答 answer, no second badge.
     assert.equal(view.getAllByTestId("file-availability-badge").length, 1);
     assert.equal(view.getByTestId("file-availability-badge").textContent, "可以问答 · 部分内容待核对");
+    assert.match(view.getByTestId('file-subject-conflict').textContent || '', /主体不一致/);
     assert.equal(view.getByTestId("file-detail-availability-summary").getAttribute("data-tone"), "warning");
     assert.doesNotMatch(view.container.textContent || "", /原文问答：|整理结果：/);
     assert.match(view.getByTestId("file-detail-qa-explanation").textContent || "", /部分内容（如表格）识别没把握/);

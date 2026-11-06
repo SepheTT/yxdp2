@@ -777,7 +777,9 @@ export default function FileDetailPanel({
   const showReprocessPrimary = qaFailed && supportsReprocess && canWriteFile;
 
   let qaExplanation: string | null = null;
-  if (qaLimited) {
+  if (qaStatus.detail && sourceQaState !== 'available' && sourceQaState !== 'available_with_limits') {
+    qaExplanation = qaStatus.detail;
+  } else if (qaLimited) {
     const warnings = actionableWarningMessages(file);
     const tableNotes = [
       limitedTables > 0 ? `${limitedTables} 张表格只能有限问答` : "",
@@ -803,6 +805,9 @@ export default function FileDetailPanel({
   }
 
   const attention: Array<{ key: string; node: ReactNode }> = [];
+  if (file.document_identity_conflict) {
+    attention.push({key:'subject-conflict',node:<span data-testid="file-subject-conflict">{file.document_identity_conflict.message}</span>});
+  }
   if (identityView?.source_version_state === "superseded") {
     attention.push({
       key: "superseded",

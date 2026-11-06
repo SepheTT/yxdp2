@@ -310,16 +310,19 @@ class RequestWiringTests(unittest.TestCase):
 class MemorySQL:
     """Real SQLite transactions for the shared SQL subset used by activation.
 
-    Only row-lock syntax is removed. Runtime publication and smoke use stubs;
-    lifecycle writes, managed-state writes and rollback execute real SQL.
+    Row locks and PostgreSQL JSON-array append use SQLite equivalents. Runtime
+    publication and smoke use stubs; lifecycle writes, managed-state writes and
+    rollback execute real SQL.
     """
     def __init__(self):
         self.db = sqlite3.connect(':memory:'); self.db.row_factory = sqlite3.Row
+        self.db.create_function('json_array_concat', 2, lambda left, right: json.dumps(json.loads(left) + json.loads(right)))
         self.fail_activation = False; self.commit_count = 0
         self.db.executescript('''
             CREATE TABLE skills(skill_id TEXT PRIMARY KEY, skill_code TEXT, skill_name TEXT, status TEXT,
                 archived_at TEXT, archived_by TEXT, archived_reason TEXT, replaced_by_skill_id TEXT,
-                replaced_at TEXT, replacement_reason TEXT, updated_at TEXT);
+                replaced_at TEXT, replacement_reason TEXT, updated_at TEXT,
+                archived_from_status TEXT, lifecycle_history_json TEXT DEFAULT '[]');
             CREATE TABLE skill_versions(skill_id TEXT, skill_version_id TEXT, is_published INT, input_schema_json TEXT);
             CREATE TABLE skill_market_listings(listing_id TEXT PRIMARY KEY, skill_id TEXT, status TEXT, updated_at TEXT);
             CREATE TABLE scheduled_tasks(task_id TEXT PRIMARY KEY, skill_id TEXT, is_active BOOLEAN, next_run_at TEXT, updated_at TEXT);
@@ -344,6 +347,8 @@ class MemorySQL:
     def execute(self, sql, params=()):
         if self.fail_activation and 'INSERT INTO content_managed_assets' in sql:
             raise RuntimeError('synthetic activation failure after lifecycle writes')
+        sql = sql.replace("(COALESCE(lifecycle_history_json,'[]')::jsonb || %s::jsonb)::text",
+                          "json_array_concat(COALESCE(lifecycle_history_json,'[]'), %s)")
         sql = sql.replace('%s', '?').replace(' FOR UPDATE', '')
         return self.db.execute(sql, params or ())
 
@@ -500,6 +505,11 @@ class ActivationTransactionTests(unittest.TestCase):
         service._restore_replacements(self.conn, journal['replacements'])
         after = self.state()
         for table in ('skills','skill_versions','skill_market_listings','scheduled_tasks'):
+            if table == 'skills':
+                history = json.loads(after[table][0]['lifecycle_history_json'])
+                self.assertEqual([event['action'] for event in history], ['archive', 'restore'])
+                for row in after[table]:
+                    row['lifecycle_history_json'] = '[]'  # Audit survives a successful undo.
             self.assertEqual(after[table], before[table])
         self.assertEqual(self.conn.commit_count, 1)  # Undo stays in the caller's transaction.
         service._restore_replacements(self.conn, journal['replacements'])  # Whole DB restore/retry is idempotent.
@@ -583,6 +593,11 @@ class ActivationTransactionTests(unittest.TestCase):
         self.reconcile_restore(journal['replacements'])
         after = self.state()
         for table in ('skills','skill_versions','skill_market_listings','scheduled_tasks'):
+            if table == 'skills':
+                self.assertEqual([event['action'] for event in json.loads(after[table][0]['lifecycle_history_json'])],
+                                 ['archive', 'restore'])
+                for row in after[table]:
+                    row['lifecycle_history_json'] = '[]'
             self.assertEqual(after[table], before[table])
 
     def test_invalid_restore_anchor_cannot_undo_replacement(self):

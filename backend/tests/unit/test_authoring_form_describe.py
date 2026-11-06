@@ -25,6 +25,20 @@ def reply(processing='material', multi_step=False, name='出院小结核对', **
 
 
 class DescribeTests(unittest.TestCase):
+    def test_batch_plan_cannot_silently_drop_a_trailing_requested_action(self):
+        raw = '这张表每行按已发布技能查一遍，最后按科室汇总，再给医生发消息'
+        output = dict(processing='table',multi_step=True,name='逐行检查',sections=dict(purpose=[raw]),
+            batch_plan=dict(object_kind='table',grouping='row',child_query='每行按已发布技能查一遍',
+                summary_requirement='最后按科室汇总',unsupported_reason=''))
+        result, calls = self.run_describe(raw,[output])
+        self.assertIn('再给医生发消息',result['batch_plan']['unsupported_reason'])
+        self.assertIn('未安排',result['batch_plan']['unsupported_reason'])
+        self.assertEqual(len(calls),1,'source coverage must not spend another model call')
+        supported = raw.removesuffix('，再给医生发消息')
+        output['sections']={'purpose':[supported]}
+        result,_=self.run_describe(supported,[output])
+        self.assertEqual(result['batch_plan']['unsupported_reason'],'')
+
     def run_describe(self, raw, replies):
         model = MagicMock()
         contexts = []
@@ -56,6 +70,16 @@ class DescribeTests(unittest.TestCase):
         self.assertFalse(result['fallback'])
         rewritten, _ = self.run_describe(raw, [reply(checks=['审查抑酸药合理性'])])
         self.assertEqual(rewritten['fallback_reason'], 'quote_unlocated')
+
+    def test_EX001_input_output_misplaced_in_purpose_are_reassigned_before_creation(self):
+        raw = '我是医院药师，输入药品名称、厂家和特殊人群，请只依据本品说明书回答是否能用、如何用。每条结论必须给原文和页码。'
+        result, contexts = self.run_describe(raw, [reply(purpose=[raw]), reply(
+            purpose=['我是医院药师'], input=['输入药品名称、厂家和特殊人群'],
+            basis=['请只依据本品说明书'], output=['回答是否能用、如何用', '每条结论必须给原文和页码'])])
+        self.assertEqual(len(contexts), 2)
+        self.assertIn('输入药品名称', result['sections']['input'])
+        self.assertIn('回答是否能用', result['sections']['output'])
+        self.assertNotIn('输入药品名称', result['sections']['purpose'])
 
     def test_headings_and_list_markers_go_with_the_text_they_head(self):
         # A prompt pasted from another tool: headings and "- " markers are not part of any quote.

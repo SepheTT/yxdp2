@@ -31,7 +31,7 @@ def materialize_table_batch_after_publish(conn, *, skill_id, version_id, content
         apply_general_workflow_v2_draft, revise_general_workflow_v2_version,
         _find_existing_apply, _find_existing_revise_apply, _editor_contract,
     )
-    from app.services.user_table_review import FOLLOW_INSTRUCTIONS, definition
+    from app.services.fixed_batch_authoring import definition_for
     row = fetch_one(conn, '''SELECT sv.authoring_meta_json, sv.input_schema_json, s.owner_user_id, s.skill_name,
         sv.is_published FROM skill_versions sv JOIN skills s ON s.skill_id=sv.skill_id
         WHERE sv.skill_id=%s AND sv.skill_version_id=%s''', (skill_id, version_id))
@@ -77,8 +77,8 @@ def materialize_table_batch_after_publish(conn, *, skill_id, version_id, content
             request_id=meta.get('request_id') or draft_id,
             object_type='workflow', workflow_format='general_workflow_v2', display_name=f"{row['skill_name']}·表格批量",
             description=f"上传表格、确认列对应和分组键，逐对象调用单对象技能「{row['skill_name']}」的已核对发布版本。",
-            workflow_spec=dict(format='general_workflow_v2', workflow_definition=definition(FOLLOW_INSTRUCTIONS,
-                reviewer=dict(skill_id=skill_id, skill_version_id=version_id, input_key=fields[0]['key']))),
+            workflow_spec=dict(format='general_workflow_v2', workflow_definition=definition_for(
+                    dict(skill_id=skill_id, skill_version_id=version_id, input_schema={'fields': fields}), 'table')),
             resources=[], environment_requirements=[], authoring_model={})
         if base_entry:
             result = revise_general_workflow_v2_version(conn, draft=draft,

@@ -47,6 +47,15 @@ export function formError(error: unknown) {
       form_platform_issues: "平台目前做不到的要求还未解决，请重新核对并按提示修改后生成。原文仍保留在本页。",
       candidate_invalid: "生成的草稿没有通过平台检查，未保存为新版本。请重新核对后再生成；仍失败请联系管理员查看服务日志。原文仍保留在本页。",
       form_platform_check_unavailable: "暂时无法核对平台是否支持这些要求，请稍后重新核对再生成。",
+      batch_flow_out_of_scope: "目前支持一套只读技能逐份或逐行处理，再汇总。多技能串联、发消息、写回、跨对象关联和复杂分支需要另外安排。",
+      batch_flow_confirm_single_required: "请先选定已发布的单份技能版本，并确认这三步工作。",
+      batch_flow_grouping_required: "请确认每行一份，还是同一编号的多行合成一份。",
+      batch_flow_summary_required: "请写下最后要怎样汇总。",
+      batch_flow_report_contract_required: "这个技能还没有可汇总的结果栏目，请先在单份技能里确认结果样子。",
+      batch_flow_extra_inputs_unsupported: "这个技能还需要额外输入，目前的逐份流程无法完整传入。请先调整单份技能。",
+      batch_flow_published_readonly_required: "只能选已正式发布、没有外部写入的单份技能。",
+      batch_flow_owner_required: "只能试跑或发布你自己的个人只读批量流程。",
+      batch_flow_author_required: "需要有效的作者账号才能试跑或发布批量流程。",
       form_prepare_required: "请先核对当前填写内容，再生成草稿。",
       form_review_required: "检查项核对已失效，请重新核对后生成。",
       form_catalog_changed: "平台可用操作已变化，请重新核对填写内容后生成。",
@@ -141,8 +150,6 @@ function pendingAssetDeletes(error: unknown): PendingAssetDelete[] {
     && typeof f.path === "string" && typeof f.sha256 === "string") : [];
 }
 
-export const WORKFLOW_CARRY_KEY = "authoring:workflow-description";
-
 export function useAuthoringForm() {
   const [form, setForm] = useState<AuthoringFormInput>({ ...emptyForm });
   const [draft, setDraft] = useState<AuthoringFormDraft | null>(null);
@@ -213,10 +220,7 @@ export function useAuthoringForm() {
     if (params.get('skill_id') && params.get('version_id')) void load('version');
     else if (params.get('draft_id')) void load(params.get('draft_id')!);
     else if (params.get('mode') === 'workflow') {
-      // Words the author already wrote on the ability form come along as the workflow's purpose.
-      let carried = '';
-      try { carried = window.sessionStorage.getItem(WORKFLOW_CARRY_KEY) || ''; window.sessionStorage.removeItem(WORKFLOW_CARRY_KEY); } catch { /* unavailable storage carries nothing */ }
-      const initial = carried.trim() ? { ...emptyWorkflowForm(), purpose: carried } : emptyWorkflowForm();
+      const initial = emptyWorkflowForm();
       current.current = initial; setForm(initial);
     }
   }, [load]);

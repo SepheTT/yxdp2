@@ -167,6 +167,9 @@ _ALLOWED_DIRECT_SQL = {
     ("app/services/document_section_attribution_service.py", "freeze_requirements", "kb_chunks"),
     # Deterministic identity metadata preparation; exact active pair only, no ranking.
     ("app/services/document_identity_extractor.py", "generate_candidate", "kb_chunks"),
+    # EX-027: metadata-only warning for the already ACL-filtered file-list page;
+    # no ranking, no arbitrary document ids, no source excerpts returned.
+    ("app/services/file_subject_conflict_service.py", "attach_subject_conflicts", "kb_chunks"),
     # Launch readiness returns only existence for one authorized active triple.
     ("app/services/reference_readiness_service.py", "unavailable", "kb_chunks"),
     # Label navigation aliases: the 通用名称 line of already-authorized scope
@@ -239,6 +242,11 @@ _EXACT_BROWSE_REQUIREMENTS = {
     ("app/services/tool_runtime/read_skill_kb_section_tool.py", "ordered_children", "kb_chunks"): frozenset({"exact.doc_id", "exact.active_parse_run_id", "exact.active_projection_id", "document_blocks", "document_tables", "order_index"}),
     ("app/services/tool_runtime/read_skill_kb_section_tool.py", "execute", "retrieval_chunks"): frozenset({"_resolve_bound_doc_ids", "resolve_retrieval_scope", "source_file_id=r.file_id", "r.chunk_id=%s", "open_canonical_children"}),
     ("app/services/document_identity_extractor.py", "generate_candidate", "kb_chunks"): frozenset({"load_document", "doc_id=%s", "parse_run_id=%s", "projection_id=%s", "active_parse_run_id", "active_retrieval_projection_id", "order by chunk_order"}),
+    ("app/services/file_subject_conflict_service.py", "attach_subject_conflicts", "kb_chunks"): frozenset({
+        "i.get('doc_id')", "i.get('file_id')", "d.source_file_id=any(%s)",
+        "k.doc_id=d.doc_id", "k.parse_run_id=d.active_parse_run_id", "k.projection_id=d.active_retrieval_projection_id",
+        "k.page_no<=2", "limit 3", "subject_conflict",
+    }),
     ("app/services/reference_readiness_service.py", "unavailable", "kb_chunks"): frozenset({
         "select 1", "doc_id=%s and parse_run_id=%s and projection_id=%s", "limit 1",
         "active_parse_run_id", "active_retrieval_projection_id",

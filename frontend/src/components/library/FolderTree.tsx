@@ -69,6 +69,7 @@ type FolderTreeProps = {
   /** Reports the selected node's name so the list can title itself. */
   onSelectedLabelChange?: (label: string) => void;
   refreshKey?: number;
+  onLifecycleChange?: () => void;
   mode?: FolderTreeMode;
 };
 
@@ -131,10 +132,12 @@ export default function FolderTree({
   onSelect,
   onSelectedLabelChange,
   refreshKey,
+  onLifecycleChange,
   mode = "user_only",
 }: FolderTreeProps) {
   const { user } = useAuth();
   const scope: "system" | "user" = mode === "system_kb" ? "system" : "user";
+  const [showArchived, setShowArchived] = useState(false);
   const [allFolders, setAllFolders] = useState<LibraryFolder[]>([]);
   const [totals, setTotals] = useState<{ all: number; unfiled: number } | null>(null);
   const [loading, setLoading] = useState(false);
@@ -149,7 +152,7 @@ export default function FolderTree({
   useEffect(() => {
     void loadFolders();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [refreshKey, mode]);
+  }, [refreshKey, mode, showArchived]);
 
   async function loadFolders() {
     setLoading(true);
@@ -158,6 +161,7 @@ export default function FolderTree({
       // this category), so a folder's number matches what opening it shows.
       const res = await listLibraryFolders(mode === "system_kb" ? "system_kb" : "user", {
         category: mode === "system_kb" ? "system_knowledge_base" : "my_files",
+        ...(showArchived ? { include_archived: true } : {}),
       });
       setAllFolders(res.folders);
       setTotals(res.totals ?? null);
@@ -411,6 +415,7 @@ export default function FolderTree({
           >
             <FolderIcon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
             <span className="truncate" title={folder.folder_name}>{folder.folder_name}</span>
+            {folder.lifecycle_status === "archived" && <span className="text-[11px] text-muted-foreground">已归档</span>}
           </button>
           <span
             className="shrink-0 text-[11px] tabular-nums text-muted-foreground"
@@ -454,6 +459,9 @@ export default function FolderTree({
                   }}
                 >
                   移动到…
+                </DropdownMenuItem>
+                <DropdownMenuItem disabled={submitting} onSelect={() => void changeLifecycle(folder)}>
+                  {folder.lifecycle_status === "archived" ? "恢复目录" : "归档目录"}
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem
@@ -507,12 +515,26 @@ export default function FolderTree({
     );
   }
 
+  async function changeLifecycle(folder: LibraryFolder) {
+    setSubmitting(true);
+    try {
+      await updateLibraryFolder(folder.folder_id, { lifecycle_action: folder.lifecycle_status === "archived" ? "restore" : "archive" });
+      setMenuFolderId(null);
+      if (selectedFolderId && subtreeIds(folder.folder_id).has(selectedFolderId)) onSelect(null, scope);
+      onLifecycleChange?.();
+      await loadFolders();
+      toast.success(folder.lifecycle_status === "archived" ? "目录已恢复" : "目录已归档，可勾选显示已归档目录后恢复");
+    } catch (error) { toast.error(folderErrorMessage(error, "目录状态未能更新，请重试")); }
+    finally { setSubmitting(false); }
+  }
+
   const topFolders = childrenOf.get(null) ?? [];
   const moveParentOptions = dialog?.kind === "move" ? parentOptions(subtreeIds(dialog.folder.folder_id)) : [];
   const selectClass = "h-9 w-full rounded-md border border-input bg-background px-2 text-sm";
 
   return (
     <div className="folder-tree-container">
+      <label className="flex items-center gap-2 px-3 py-2 text-xs"><input type="checkbox" aria-label="显示已归档目录" checked={showArchived} onChange={event => setShowArchived(event.target.checked)} />显示已归档目录</label>
       <div className="folder-tree-header">
         <span className="text-[14px] font-semibold">目录</span>
         <div className="flex items-center gap-1">

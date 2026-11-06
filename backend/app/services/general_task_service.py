@@ -7,6 +7,12 @@ Supports two runtime modes:
 - deep_agent: Deep Agents + llm-sandbox execution
 """
 from __future__ import annotations
+
+from app.services.general_run_persistence import (
+    execute_run_write as execute,
+    fetch_one_run_write as fetch_one,
+)
+
 from app.llm.provider_quota import ProviderQuotaExhausted, find_quota_error, guarded_post
 
 from app.services.document_figure_text_access import exclude_figure_text_sql
@@ -30,7 +36,7 @@ import httpx
 from app.core.config import get_settings
 from app.core.execution_settings import GENERAL_TASK_WORKERS
 from app.core.private_file_sources import exclude_private_source_channels
-from app.core.database import dumps_json, execute, fetch_all, fetch_one, get_conn, loads_json, utc_now_iso
+from app.core.database import dumps_json, fetch_all, get_conn, loads_json, utc_now_iso
 from app.core.storage import FileResolverError, require_local_path, resolver_error_code
 from app.llm.output_sanitizer import sanitize_llm_text, strip_internal_tool_markup
 from app.qc_regression.llm_replay import ReplayLLMAdapter
@@ -122,7 +128,11 @@ def _assert_skill_active_published(skill: dict | None) -> None:
         raise ValueError("skill_not_active_published")
 
 
-def _assert_batch_trial_access(conn, skill, user_id):
+def _assert_batch_trial_access(conn, skill, user_id, version_id=None):
+    if version_id:
+        from app.services.fixed_batch_authoring import assert_record_version_author
+        assert_record_version_author(conn, skill_id=skill['skill_id'], version_id=version_id, user_id=user_id)
+        return
     from app.services.patient_record_run_context import load_user
     if not skill or load_user(conn, user_id).role != 'admin' or skill.get('status') == 'archived':
         raise ValueError('BATCH_ADMIN_TRIAL_REQUIRED')
@@ -425,6 +435,16 @@ def build_skill_version_snapshot(version: dict[str, Any], *, conn=None, packet_s
         "published_at": version.get("published_at"),
         "_unavailable_references": version.get("_unavailable_references"),
     }
+    if version.get('runtime_mode') == 'workflow':
+        from app.services.fixed_batch_authoring import table_grouping
+        if table_grouping(version):
+            snapshot['batch_grouping'] = table_grouping(version)
+        graph = version.get('compiled_dsl') or loads_json(version.get('compiled_dsl_json'), {}) or {}
+        snapshot['batch_child_versions'] = {node: child.get('skill_version_id') for node, child in
+            ((graph.get('frozen_dependencies') or {}).get('skills') or {}).items()}
+        report = (version.get('output_schema') or loads_json(version.get('output_schema_json'), {}) or {}).get('batch_report')
+        if report is not None:
+            snapshot['batch_report'] = report
     from app.services.skill_reference_scope_service import candidate
     reference_basis = candidate(version)
     if reference_basis is not None:
@@ -1028,7 +1048,7 @@ def _create_general_task_internal(
 
     # Gate 3: active published
     if batch_trial:
-        _assert_batch_trial_access(conn, skill, user_id)
+        _assert_batch_trial_access(conn, skill, user_id, skill_version_id)
     else:
         _assert_skill_active_published(skill)
 
@@ -2059,6 +2079,13 @@ def run_skill_sync(
             (existing or {}).get('inputs_json'), {}) or {}).get('general_input')
         if structured_inputs is not None:
             inputs_snapshot['general_input'] = structured_inputs
+        if runtime_mode == 'workflow' and effective_run_purpose == 'studio_eval' and existing:
+            # The streaming launcher has already frozen this batch and its
+            # children. Keep only the host's persisted marker across this handoff;
+            # the runtime revalidates its input/version hashes before dispatch.
+            batch_marker = (loads_json(existing.get('inputs_json'), {}) or {}).get('_batch_check')
+            if batch_marker:
+                inputs_snapshot['_batch_check'] = batch_marker
         from app.services.content_deployment_service import capture_content_release_run_proof
         release_proof = capture_content_release_run_proof(conn, version, inputs_snapshot)
         if release_proof:

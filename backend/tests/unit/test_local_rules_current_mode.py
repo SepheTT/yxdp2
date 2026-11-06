@@ -166,7 +166,7 @@ class LocalRules(unittest.TestCase):
         t,ref,_=self.setup_loop(True);t.append([t.row(code='issue',basis=[t.claim(),t.claim(ref)])])
         result=t.finish();self.assertIn('本院规则原文：test_rule · 技能版本 sv',result['output'])
         book=load_workbook(BytesIO(check_items_workbook_bytes(result['output_object'])))
-        rows=list(book['原文依据'].values);rule=next(r for r in rows if r[3]=='本院规则原文')
+        rows=list(book['技术详情'].values);rule=next(r for r in rows if r[3]=='本院规则原文')
         self.assertEqual(rule[12:14],('test_rule','sv'));self.assertIsNone(rule[5]);self.assertIsNone(rule[10])
         self.assertEqual(rows[1][3],'对象原文')
         self.assertEqual(list(book['逐项明细'].values)[0][-1],'本院规则依据')

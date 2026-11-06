@@ -360,6 +360,8 @@ skills = Table(
     Column("skill_scope", String, nullable=False, server_default="general"),
     Column("capability_type", String),
     Column("status", String, nullable=False, server_default="draft"),
+    Column("archived_from_status", String),
+    Column("lifecycle_history_json", Text, nullable=False, server_default="[]"),
     Column("updated_by", String),
     Column("created_at", String, nullable=False),
     Column("updated_at", String, nullable=False),
@@ -3349,6 +3351,9 @@ general_runs = Table(
     Column("options_json", Text),
     Column("output", Text),
     Column("output_object_json", Text),
+    Column("completion_state", String),
+    Column("limit_codes", ARRAY(Text)),
+    Column("completion_summary_json", Text),
     Column("output_file_id", String),
     Column("output_file_name", String),
     Column("output_file_size_bytes", Integer),
@@ -3390,6 +3395,8 @@ general_runs = Table(
     # the sealed output_object_json so the original result and its seal never change.
     Column("author_result_json", Text),
     Index("idx_general_runs_status", "status"),
+    Index("idx_general_runs_completion", "completion_state", "created_at"),
+    Index("idx_general_runs_limit_codes", "limit_codes", postgresql_using="gin"),
     Index("idx_general_runs_skill", "skill_id"),
     Index("idx_general_runs_parent_run_id", "parent_run_id"),
     Index(
@@ -4430,6 +4437,8 @@ library_folders = Table(
     Column("created_at", String, nullable=False),
     Column("updated_at", String, nullable=False),
     Column("deleted_at", String),
+    Column("lifecycle_status", String, nullable=False, server_default="active"),
+    Column("lifecycle_history_json", Text, nullable=False, server_default="[]"),
     Index("idx_library_folders_owner", "visibility_scope", "owner_user_id"),
 )
 
@@ -6150,7 +6159,18 @@ def init_pg_tables() -> None:
            ON skill_regression_suites(skill_id, archetype, LOWER(suite_name))""",
         """CREATE INDEX IF NOT EXISTS idx_skill_regression_suites_name
            ON skill_regression_suites(skill_id, archetype, suite_name)""",
+        # Small persisted list projection. Historical rows remain unknown until
+        # scripts/ops/backfill_run_completion.py is explicitly run.
+        "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS completion_state VARCHAR",
+        "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS limit_codes TEXT[]",
+        "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS completion_summary_json TEXT",
+        "CREATE INDEX IF NOT EXISTS idx_general_runs_completion ON general_runs(completion_state,created_at)",
+        "CREATE INDEX IF NOT EXISTS idx_general_runs_limit_codes ON general_runs USING gin(limit_codes)",
         # Deep Agents runtime: general_runs
+        "ALTER TABLE library_folders ADD COLUMN IF NOT EXISTS lifecycle_status VARCHAR NOT NULL DEFAULT 'active'",
+        "ALTER TABLE library_folders ADD COLUMN IF NOT EXISTS lifecycle_history_json TEXT NOT NULL DEFAULT '[]'",
+        "ALTER TABLE skills ADD COLUMN IF NOT EXISTS archived_from_status VARCHAR",
+        "ALTER TABLE skills ADD COLUMN IF NOT EXISTS lifecycle_history_json TEXT NOT NULL DEFAULT '[]'",
         "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS runtime_mode VARCHAR DEFAULT 'default'",
         "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS execution_protocol VARCHAR DEFAULT 'code_block_v1'",
         "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS sandbox_session_id VARCHAR",
@@ -6195,6 +6215,14 @@ def init_pg_tables() -> None:
            ON general_runs(external_run_id)
            WHERE external_run_id IS NOT NULL""",
         "CREATE INDEX IF NOT EXISTS idx_general_runs_parent_run_id ON general_runs (parent_run_id)",
+        # Independent cancellation intent must never wait for a general_runs FK/row lock.
+        """CREATE TABLE IF NOT EXISTS general_run_cancel_intents (
+           run_id VARCHAR NOT NULL,
+           attempt_key VARCHAR NOT NULL,
+           requested_at TIMESTAMPTZ NOT NULL,
+           reason TEXT,
+           PRIMARY KEY (run_id, attempt_key)
+        )""",
         """CREATE TABLE IF NOT EXISTS general_run_events (
            event_id VARCHAR PRIMARY KEY,
            run_id VARCHAR NOT NULL REFERENCES general_runs(run_id),

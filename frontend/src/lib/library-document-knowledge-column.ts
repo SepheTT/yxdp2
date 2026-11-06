@@ -320,6 +320,7 @@ export type LibraryQaStatus = {
 export type LibraryQaFileLike = DocumentIngestLike & {
   doc_id?: string | null;
   is_authoring_attachment?: boolean | null;
+  document_source_qa_summary?: {state: string; reason?: string | null; limitations?: string[]} | null;
 };
 
 const CELL_TONE: Record<LibraryDocumentKnowledgePrimaryTone, LibraryQaTone> = {
@@ -352,6 +353,22 @@ export function resolveLibraryQaStatus(
 ): LibraryQaStatus {
   if (file.is_authoring_attachment) {
     return { label: "能力随附文件", tone: "secondary", progressPercent: null, detail: null, limited: false };
+  }
+  const qa = file.document_source_qa_summary;
+  if (qa) {
+    if (qa.state === 'none' && !file.doc_id) return {label:ARCHIVE_ONLY_LABEL,tone:'secondary',progressPercent:null,detail:'文件仅存档，尚未建立原文问答索引。',limited:false};
+    if (qa.state === 'available' || qa.state === 'available_with_limits') {
+      const limited = qa.state === 'available_with_limits';
+      return {label: limited ? PARTIAL_QA_LABEL : '可以问答', tone: limited ? 'warning' : 'success', progressPercent: null, detail: null, limited};
+    }
+    if (qa.state === 'processing') return {label:'正在处理', tone:'info', progressPercent:parsePercent(file), detail:'原文处理完成后可提问。', limited:false};
+    const reasons: Record<string,string> = {
+      parse_not_complete:'当前原文解析未完成', active_projection_unavailable:'当前原文索引不可用',
+      document_not_readable:'当前账号无权读取这份原文', document_not_indexed:'尚未建立原文问答索引',
+    };
+    return {label:'原文问答不可用', tone:'danger', progressPercent:null, limited:false,
+      detail:(reasons[qa.reason || ''] || '当前原文未满足问答条件') + (qa.reason === 'document_not_readable'
+        ? '，请联系资料管理员确认权限。' : '，请打开文件详情，选择重新处理；无权限时请联系资料管理员。')};
   }
   if (file.doc_id) {
     const stage = ingestStageBadge(file);

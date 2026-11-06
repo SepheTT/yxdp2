@@ -34,6 +34,14 @@ def compact_source(source):
 
     safe = source_view(source)
     result = without_internal_identity({k: v for k, v in safe.items() if k != "recognition_policy"})
+    if (source.get('table_semantics') or {}).get('relation_status') == 'row_key_conflict':
+        # Original text remains available to the user in the source panel.
+        # A known fused row must not supply object/condition assertions to the
+        # answer model, even with a disclaimer at the end of its answer.
+        result = {k:v for k,v in result.items() if k in {'source_ref','citation','document_title','page_no',
+            'source_type','evidence_role','reading_status','evidence_recognition','_whole_table_key','_whole_document_context'}}
+        result['text'] = '该表格多个连续编号被合成一行，不能确认对象与条件的对应关系；请核对原件后重新整理。'
+        result['table_semantics'] = dict(relation_status='row_key_conflict', display=dict(target_row=dict(cells=[])))
     recognition = result.get('evidence_recognition')
     if recognition is not None and (safe.get("evidence_recognition") or {}).get("empty_cell_ids"):
         recognition["empty_cell_count"] = len(safe["evidence_recognition"]["empty_cell_ids"])

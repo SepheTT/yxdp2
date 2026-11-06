@@ -753,6 +753,7 @@ class WorkflowV2DraftSpec(BaseModel):
 
     format: Literal["general_workflow_v2"] | None = None
     workflow_definition: dict[str, Any]
+    batch_report: 'BatchReportRequirement | None' = None
     evidence_requirements: list[EvidenceRequirement] = Field(default_factory=list, max_length=100)
     conclusion_terms: list[str] = Field(default_factory=list, max_length=100)
     conclusion_format: dict[str, Any] | None = None

@@ -212,9 +212,18 @@ def prepare_start_request(conn, payload, *, current_user):
             user_id=current_user.user_id, generic=generic,
             tool_definitions=pinned_tool_definitions(conn, definition) if generic else None)
     except (ValueError, TypeError, KeyError) as exc:
-        raise HTTPException(422, 'TABLE_MAPPING_INVALID') from exc
+        raise HTTPException(422, preparation_error_code(exc)) from exc
     if not prepared['ready'] or prepared['material_hash'] != payload.material_hash:
         raise HTTPException(409, 'TABLE_PREVIEW_RECONFIRM_REQUIRED')
     return SkillRunCreateRequest(skill_id=payload.skill_id, skill_version_id=payload.skill_version_id,
         general_input={'file': payload.file_id, 'mapping': json.dumps(payload.mapping, ensure_ascii=False)},
         input_files=[payload.file_id], runtime_options={'options': {'table_material_hash': payload.material_hash}})
+
+
+def preparation_error_code(error):
+    known = {'empty_data_rows', 'empty_table', 'unsupported_table_format', 'sheet_not_found',
+        'invalid_header_or_data_rows', 'mapping_or_data_out_of_bounds', 'required_columns_missing',
+        'mapping_column_conflict', 'table_bounds_exceeded', 'formula_cell_requires_verified_value',
+        'tool_inputs_required', 'tool_inputs_invalid', 'merge_crosses_data_boundary',
+        'data_merge_mapping_conflict', 'invalid_column_coordinate'}
+    return str(error) if str(error) in known else 'TABLE_MAPPING_INVALID'

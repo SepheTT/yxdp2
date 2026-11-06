@@ -381,7 +381,7 @@ export default function ScheduledTasksPage() {
                   本页运行中 {pageStats.active + pageStats.executing} 条
                 </Badge>
                 <Badge variant="secondary" className="bg-background/80">
-                  已启用能力筛选 {distinctSkills.length} 项
+                  可选能力 {distinctSkills.length} 项
                 </Badge>
                 {activeFilterCount > 0 ? (
                   <Badge variant="warning" className="bg-background/80">

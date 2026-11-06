@@ -168,6 +168,10 @@ def library_file_base_where(
         where_clauses.append("f.original_name ILIKE %s")
         params.append(f"%{q}%")
 
+    if lifecycle_status in (None, 'active'):
+        from app.services.library_folder_service import active_folder_tree_sql
+        where_clauses.append(active_folder_tree_sql('f.folder_id'))
+
     if lifecycle_status == "all":
         pass
     elif lifecycle_status:
@@ -470,6 +474,8 @@ def _attach_document_source_qa_summary(
             str(item.get("file_id") or ""),
             {"state": "none", "limitations": [], "reason": "document_not_indexed"},
         )
+    from app.services.file_subject_conflict_service import attach_subject_conflicts
+    attach_subject_conflicts(conn, items)
 
 
 def _attach_latest_ingest_request_fields(conn, rows: list[dict[str, Any]]) -> None:

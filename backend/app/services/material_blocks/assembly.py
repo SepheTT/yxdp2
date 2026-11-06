@@ -90,7 +90,9 @@ def model_medication(row):
 class DeliverySet:
     """Only model-visible packets activate refs. Never use mark_returned alone."""
     def __init__(self, context):
+        from app.services.exclusion_mention_evidence import SearchMentionEvidence
         self.context = context
+        self.search_mentions = SearchMentionEvidence(context.get('general_run_id', ''))
         self.ranges = {}
         self.kb_content = {}
         self.kb_section_content = {}

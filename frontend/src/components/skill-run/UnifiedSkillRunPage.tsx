@@ -18,6 +18,7 @@ import { SkillRunsMaintenanceNotice, useSkillRunsMaintenanceStatus } from './Ski
 import { SkillRunMaterialForm } from './SkillRunMaterialForm';
 import { MaterialPreparationError, assignMaterialFiles, batchRecords, launchPreparedSkillRun, materialFields, newSkillMaterialDraft, prepareSkillLaunch, tableTarget, validateSkillMaterials, type SkillMaterialDraft } from './skill-run-launch';
 import type { BatchResource } from './batch-check-types';
+import { isWorkflowV2RunConfig } from './workflow-v2-run-form';
 
 type Props = { skillId: string; versionId?: string | null; preselectedFileId?: string | null; fromRunId?: string | null; fixedEncounter?: BatchResource | null; batchSelectionKey?: string | null; batchInitiallyOpen?: boolean };
 export function UnifiedSkillRunPage(props: Props) {
@@ -44,8 +45,20 @@ function RunForm({ skillId, config, fixedEncounter = null, batchSelectionKey = n
   const tableFileId = preselectedFileId || undefined;
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
   const lock = useRef(false);
-  const blocked = !['admin', 'member'].includes(user?.role || '') ? '当前账号没有运行权限。' : maintenance?.create_accept === false ? '当前处于运行维护状态，暂不接受新运行。' : '';
-  const validation = validateSkillMaterials(config, draft), records = batchRecords(config, draft);
+  const selectedVersionIds = [...new Set(Object.values(draft.recordsByField).flat().map(r => r.version_id))];
+  const [availability, setAvailability] = useState(config);
+  const [checkingAvailability, setCheckingAvailability] = useState(false);
+  useEffect(() => {
+    if (!selectedVersionIds.length) { setAvailability(config); setCheckingAvailability(false); return; }
+    let live = true; setCheckingAvailability(true);
+    void getSkillRunConfigV2(skillId, config.selected_version_id, selectedVersionIds).then(value => {
+      if (live) setAvailability(value);
+    }).catch(() => { if (live) setAvailability({ ...config, can_run: false, block_message: '暂时无法核对所选病历是否可运行，请重新选择或刷新。' }); })
+      .finally(() => { if (live) setCheckingAvailability(false); });
+    return () => { live = false; };
+  }, [selectedVersionIds.join('|'), skillId, config]); // eslint-disable-line react-hooks/exhaustive-deps
+  const blocked = !['admin', 'member'].includes(user?.role || '') ? '当前账号没有运行权限。' : checkingAvailability ? '正在核对所选病历的运行条件…' : availability.can_run === false ? availability.block_message || availability.block_reason || '当前能力不能运行。' : maintenance?.create_accept === false ? '当前处于运行维护状态，暂不接受新运行。' : '';
+  const validation = validateSkillMaterials(availability, draft), records = batchRecords(config, draft);
   const table = tableTarget(config);
   useEffect(() => {
     let live = true;
@@ -66,7 +79,7 @@ function RunForm({ skillId, config, fixedEncounter = null, batchSelectionKey = n
     if (lock.current || blocked || !validation.ready) return;
     lock.current = true; setBusy(true); setError('');
     try {
-      const prepared = await prepareSkillLaunch(config, draft);
+      const prepared = await prepareSkillLaunch(availability, draft);
       setDraft(d => ({ ...d, refreshResults: prepared.refreshResults }));
       const result = await launchPreparedSkillRun(prepared);
       router.push(`/skill-runs/${result.run_id}`);
@@ -77,16 +90,24 @@ function RunForm({ skillId, config, fixedEncounter = null, batchSelectionKey = n
     } finally { setBusy(false); lock.current = false; }
   }
   const version = config.selected_version_number ? `第 ${config.selected_version_number} 版` : '';
+  function alternativeUrl(versionId: string) {
+    const query = new URLSearchParams({ skill_version_id: versionId });
+    if (batchSelectionKey) query.set('batch_selection', batchSelectionKey);
+    if (fixedEncounter) { query.set('encounter_id', fixedEncounter.encounter_id); query.set('record_version_id', fixedEncounter.version_id); }
+    return `/skills/${encodeURIComponent(skillId)}/run?${query}`;
+  }
+  const stepTitle = materialFields(config).some(f => f.type === 'encounter') && !isWorkflowV2RunConfig(config) ? '选择要检查的病历' : table ? '上传表格' : isWorkflowV2RunConfig(config) ? '填写流程开始时需要的内容' : '填写运行内容';
   return <><Header fixed /><Main><div className="mx-auto max-w-[880px] space-y-4" data-testid="unified-skill-run-page">
     <Link href="/my-skills" className="text-sm text-primary">← 我的能力</Link>
     <SkillRunsMaintenanceNotice status={maintenance} />
     <Card><CardContent className="space-y-2 p-6"><div className="flex flex-wrap items-center justify-between gap-2"><h1 className="text-page-title">{config.skill_name}</h1><span className="text-sm text-muted-foreground">{config.selected_version_published === false ? '版本' : '已发布'} {version} · <Link href={`/skills/${encodeURIComponent(skillId)}?version_id=${encodeURIComponent(config.selected_version_id || '')}`} className="text-primary">看说明</Link></span></div><RunDescription description={config.description || '请按要求选择材料并开始运行。'} /></CardContent></Card>
-    <Card><CardHeader><CardTitle className="flex items-center gap-3 text-base"><Step n={1} />{records.length ? '选择要检查的病历' : table ? '上传表格' : '填写运行内容'}</CardTitle></CardHeader><CardContent>
-      {fixedEncounter ? <p role="note" className="mb-3 text-xs text-muted-foreground">已带入病历详情页选定的固定版本；修改选择后将使用新选择的版本。</p> : null}
-      <SkillRunMaterialForm config={config} draft={draft} onChange={setDraft} disabled={busy || Boolean(blocked)} preselectedFileId={tableFileId} fromRunId={fromRunId || undefined} initiallyPickRecords={batchInitiallyOpen} />
+    <Card><CardHeader><CardTitle className="flex items-center gap-3 text-base"><Step n={1} />{stepTitle}</CardTitle></CardHeader><CardContent>
+      {fixedEncounter && Object.values(draft.recordsByField).flat().some(row => row.encounter_id === fixedEncounter.encounter_id && row.version_id === fixedEncounter.version_id) ? <p role="note" className="mb-3 text-xs text-muted-foreground">已带入病历详情页选定的固定版本；修改选择后将使用新选择的版本。</p> : null}
+      <SkillRunMaterialForm config={availability} draft={draft} onChange={setDraft} disabled={busy || !['admin', 'member'].includes(user?.role || '') || maintenance?.create_accept === false} preselectedFileId={tableFileId} fromRunId={fromRunId || undefined} initiallyPickRecords={batchInitiallyOpen} />
     </CardContent></Card>
     <Card><CardHeader><CardTitle className="flex items-center gap-3 text-base"><Step n={2} />开始运行</CardTitle></CardHeader><CardContent className="space-y-3"><p className="text-sm leading-7 text-muted-foreground">运行在后台进行，点了之后可以离开这个页面，回来在“运行记录”里看{records.length > 1 ? '；每份跑完就能先看结果，不用等全部完成' : ''}。</p>
       {blocked || error ? <p role="alert" className="text-sm text-destructive">{blocked || error}</p> : null}
+      {blocked && availability.alternative_versions?.map(version => <p key={version.version_id}><Link className="text-primary underline" href={alternativeUrl(version.version_id)}>改用 {version.label}</Link></p>)}
       <Button size="lg" data-testid="create-run-button" disabled={busy || Boolean(blocked) || !validation.ready} onClick={() => void submit()}>{busy ? '正在创建…' : `开始运行${records.length > 1 ? `（${records.length} 份）` : ''}`}</Button>
     </CardContent></Card>
   </div></Main></>;

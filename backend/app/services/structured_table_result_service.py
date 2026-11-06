@@ -934,7 +934,8 @@ class TableRowAccumulator:
                         exc.details.update(object_id=key[0],check_id=key[1],row_index=index)
                         raise
                     table_domain = self.item_contract['object_collection'] == 'table_objects'
-                    gaps = [] if table_domain else literal_gaps(row['cells'],basis)
+                    gaps = [] if table_domain else literal_gaps(row['cells'],basis,
+                        searches=getattr(getattr(self.item_input.delivery, 'search_mentions', None), 'receipts', ()))
                     scope_gaps = []
                     packet_scope = getattr(self.item_input, "packet_scope", False)
                     if packet_scope and self.item_input.input_gaps:
