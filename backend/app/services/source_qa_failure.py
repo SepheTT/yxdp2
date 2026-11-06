@@ -17,6 +17,12 @@ def failure_notice(error, state):
                    "请稍后重试，或把问题拆成几次问。")
         if "queue_expired" in lower:
             message = "后台任务等待时间过长，本次还没有开始检索资料。请稍后重试。"
+    elif stage in {"retrieving", "supplementing", "reading"} and any(value in lower for value in (
+            "query_candidate_changed", "query_candidate_missing", "query_selected_unit_",
+            "open_source_unit_invalid", "reading_group_member_changed", "reading_group_seed_changed",
+            "reading_group_changed_after_delivery")):
+        kind = "reading_consistency"
+        message = "读取资料时发现资料索引需要更新，本次没有作答。请联系管理员更新资料索引后再试。"
     elif any(value in lower for value in ("citation", "source_changed", "source_unavailable",
             "source_qa_answer_", "source_qa_table_", "source_qa_completeness_invalid",
             "source_qa_object_required", "source_qa_invalid_json", "jsondecodeerror",

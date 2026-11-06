@@ -1,0 +1,19 @@
+{"doc_id": "0196d998-a2ee-4592-bcdc-856b2962f6b9", "affected_chunks": 1, "pg_chunks": 0, "qdrant_chunks": 1, "blocked_chunks": 0, "reasons": {}, "status": "scan"}
+{"doc_id": "0a3f2fe0-9d4a-4518-9460-7f50de2f8f5a", "affected_chunks": 2, "pg_chunks": 0, "qdrant_chunks": 2, "blocked_chunks": 0, "reasons": {}, "status": "scan"}
+{"doc_id": "26725c22-5e95-4d79-b1ec-5b071ecf6d58", "affected_chunks": 12, "pg_chunks": 0, "qdrant_chunks": 12, "blocked_chunks": 0, "reasons": {}, "status": "scan"}
+{"doc_id": "35467110-15af-4fbb-9218-4666b67e1561", "affected_chunks": 2, "pg_chunks": 0, "qdrant_chunks": 2, "blocked_chunks": 0, "reasons": {}, "status": "scan"}
+{"doc_id": "3b4eb4a5-a4d5-4d6a-8ee3-c30a3059e9eb", "affected_chunks": 1, "pg_chunks": 1, "qdrant_chunks": 0, "blocked_chunks": 0, "reasons": {}, "status": "scan"}
+{"doc_id": "3c5ba92b-8d35-4fab-a53c-bfec1e42d687", "affected_chunks": 83, "pg_chunks": 83, "qdrant_chunks": 0, "blocked_chunks": 0, "reasons": {}, "status": "scan"}
+{"doc_id": "49b65548-372c-4c0d-b6ff-544d828ac95c", "affected_chunks": 4, "pg_chunks": 4, "qdrant_chunks": 0, "blocked_chunks": 0, "reasons": {}, "status": "scan"}
+{"doc_id": "69dddc2e-d425-40ee-be63-7f93904d913b", "affected_chunks": 1, "pg_chunks": 1, "qdrant_chunks": 0, "blocked_chunks": 0, "reasons": {}, "status": "scan"}
+{"doc_id": "8582627a-bcc4-4788-b545-0d3afecf6b99", "affected_chunks": 7, "pg_chunks": 0, "qdrant_chunks": 7, "blocked_chunks": 0, "reasons": {}, "status": "scan"}
+{"doc_id": "88aafed2-e548-4852-86d9-ff85663f9006", "affected_chunks": 29, "pg_chunks": 29, "qdrant_chunks": 0, "blocked_chunks": 0, "reasons": {}, "status": "scan"}
+{"doc_id": "aca10e4e-a985-4f80-b899-b015fc591d19", "affected_chunks": 9, "pg_chunks": 0, "qdrant_chunks": 9, "blocked_chunks": 0, "reasons": {}, "status": "scan"}
+{"doc_id": "b3b9e47d-d713-479c-8ad5-545ccd80c28a", "affected_chunks": 1, "pg_chunks": 0, "qdrant_chunks": 1, "blocked_chunks": 0, "reasons": {}, "status": "scan"}
+{"doc_id": "b3cad7ed-4724-4306-9033-bc4a66d0a211", "affected_chunks": 13, "pg_chunks": 0, "qdrant_chunks": 13, "blocked_chunks": 0, "reasons": {}, "status": "scan"}
+{"doc_id": "b9e16600-4ca7-4e80-b92d-e0ae58e9ff85", "affected_chunks": 1, "pg_chunks": 0, "qdrant_chunks": 1, "blocked_chunks": 0, "reasons": {}, "status": "scan"}
+{"doc_id": "c2ea8223-65e0-441e-8a64-9e748d6d1c80", "affected_chunks": 3, "pg_chunks": 3, "qdrant_chunks": 0, "blocked_chunks": 0, "reasons": {}, "status": "scan"}
+{"doc_id": "cda8b87e-f69e-4285-9a50-825187d95c7b", "affected_chunks": 3, "pg_chunks": 0, "qdrant_chunks": 3, "blocked_chunks": 0, "reasons": {}, "status": "scan"}
+{"doc_id": "d9292460-92a4-406c-b4d0-46b27bc6f71f", "affected_chunks": 3, "pg_chunks": 0, "qdrant_chunks": 3, "blocked_chunks": 0, "reasons": {}, "status": "scan"}
+{"doc_id": "f835fa2a-0444-46a6-ba27-c9fa769fa9a3", "affected_chunks": 1, "pg_chunks": 1, "qdrant_chunks": 0, "blocked_chunks": 0, "reasons": {}, "status": "scan"}
+{"summary": true, "mode": "scan", "scanned_documents": 66, "affected_documents": 18, "affected_chunks": 176, "pg_chunks": 122, "qdrant_chunks": 54, "blocked_chunks": 0, "failed_documents": 0, "repaired_documents": 0}
