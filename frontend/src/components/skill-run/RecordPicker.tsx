@@ -1,9 +1,11 @@
 "use client";
 
 import { Files } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { BATCH_OBJECT_MAX, listRunnableEncounters, type EncounterRunFilters, type PatientRecordEncounter } from "@/lib/api";
-import { encounterLocationDisplay, encounterLocationValues, patientRecordDisplay, patientRecordNotReadyReason } from "@/lib/patient-records";
+import { encounterLocationDisplay, patientRecordDisplay, patientRecordNotReadyReason } from "@/lib/patient-records";
+import { ENCOUNTER_PAGE_SIZE as PAGE_SIZE, useEncounterPage } from "@/components/patient-records/useEncounterPage";
+import { RecordVersionChoices } from "@/components/patient-records/RecordVersionChoices";
 import { encounterDate } from "@/lib/encounter-date";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { localTime } from "@/lib/local-time";
@@ -12,12 +14,11 @@ import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import type { BatchResource } from "./batch-check-types";
 
-export type SelectedRecord = BatchResource & { record: PatientRecordEncounter; runReady?: boolean };
+export type SelectedRecord = BatchResource & { record: PatientRecordEncounter; runReady?: boolean; versionSequence?: number };
 export function selectedRecord(record: PatientRecordEncounter, versionId = record.default_readable_version_id): SelectedRecord | null {
   return versionId && record.default_run_ready ? { encounter_id: record.encounter_id, version_id: versionId, record, runReady: true } : null;
 }
 const selectClass = "h-10 rounded-md border border-input bg-background px-3 text-sm";
-const PAGE_SIZE = 50;
 
 export function RecordPicker({ open, onOpenChange, skillId, value, onConfirm, max = BATCH_OBJECT_MAX }: {
   open: boolean; onOpenChange: (open: boolean) => void; skillId: string; value: SelectedRecord[];
@@ -33,35 +34,11 @@ export function RecordPicker({ open, onOpenChange, skillId, value, onConfirm, ma
   const [ready, setReady] = useState(true);
   const [ran, setRan] = useState("");
   const [page, setPage] = useState(0);
-  const [items, setItems] = useState<PatientRecordEncounter[]>([]);
+  const [versionRecord, setVersionRecord] = useState<string | null>(null);
   const [locations, setLocations] = useState<string[]>([]);
   const [organizingCount, setOrganizingCount] = useState(0);
-  const [counts, setCounts] = useState({ total: 0, selectable: 0, returned: 0 });
-  const [loading, setLoading] = useState(false);
   const [selecting, setSelecting] = useState(false);
-  const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const epoch = useRef(0);
-  useEffect(() => { if (open) { setDraft(value); setConfirmDiscard(false); setError(""); setNotice(""); } }, [open, value]);
-  // The hospital/source menu is independent of the current page and filters.
-  useEffect(() => {
-    if (!open) return;
-    let live = true;
-    setOrganizingCount(0);
-    void (async () => {
-      const values = new Set<string>();
-      let offset = 0;
-      while (live) {
-        const result = await listRunnableEncounters({}, { limit: 200, offset });
-        if (live) setOrganizingCount(result.total - result.selectable_count);
-        result.items.forEach(row => ["hospital", "source"].forEach(field => encounterLocationValues(row, field as "hospital" | "source").forEach(v => values.add(v))));
-        offset += result.items.length;
-        if (!result.items.length || offset >= result.total) break;
-      }
-      if (live) setLocations([...values].sort());
-    })().catch(() => { if (live) setError("医院或来源选项加载失败，请关闭后重试。"); });
-    return () => { live = false; };
-  }, [open]);
   const filters = useMemo<EncounterRunFilters>(() => {
     let start = from;
     if (period === "7" || period === "30") {
@@ -73,23 +50,18 @@ export function RecordPicker({ open, onOpenChange, skillId, value, onConfirm, ma
       encounter_time_from: period === "all" ? undefined : start || undefined,
       encounter_time_to: period === "custom" ? to || undefined : undefined };
   }, [skillId, q, location, ready, ran, period, from, to]);
+  const { items, result, loading, setLoading, error, setError, epoch, retry } = useEncounterPage(open, filters, page);
+  const counts = { total: result?.total || 0, selectable: result?.selectable_count || 0 };
+  useEffect(() => { if (open) { setDraft(value); setConfirmDiscard(false); setError(""); setNotice(""); setVersionRecord(null); } }, [open, value, setError]);
   useEffect(() => {
-    const request = ++epoch.current;
-    setNotice("");
-    if (!open) return;
-    setLoading(true); setError("");
-    const timer = window.setTimeout(() => {
-      void listRunnableEncounters(filters, { limit: PAGE_SIZE, offset: page * PAGE_SIZE }).then(result => {
-        if (request !== epoch.current) return;
-        setItems(result.items); setCounts({ total: result.total, selectable: result.selectable_count, returned: result.returned_count });
-      }).catch(reason => { if (request === epoch.current) { setItems([]); setCounts({ total: 0, selectable: 0, returned: 0 }); setError(reason instanceof Error ? reason.message : "病历加载失败"); } })
-        .finally(() => { if (request === epoch.current) setLoading(false); });
-    }, 200);
-    return () => { window.clearTimeout(timer); epoch.current++; };
-  }, [open, filters, page]);
+    if (!result) return;
+    // The server supplies options/counts with the page; no hidden encounter scan.
+    setLocations(previous => [...new Set([...previous, ...(result.location_options || [])])].sort());
+    setOrganizingCount(result.organizing_count || 0);
+  }, [result]);
   const selectedIds = new Set(draft.map(row => row.encounter_id));
-  const selectable = items.filter(row => selectedRecord(row));
-  function changeFilter(fn: () => void) { epoch.current++; setLoading(true); setPage(0); fn(); }
+  const selectable = items.filter(row => selectedRecord(row) || draft.some(chosen => chosen.encounter_id === row.encounter_id && chosen.runReady));
+  function changeFilter(fn: () => void) { epoch.current++; setLoading(true); setPage(0); setVersionRecord(null); setNotice(""); fn(); }
   function toggle(rows: PatientRecordEncounter[], checked: boolean) {
     if (!checked) { const ids = new Set(rows.map(row => row.encounter_id)); setDraft(previous => previous.filter(row => !ids.has(row.encounter_id))); return; }
     const additions = rows.filter(row => !selectedIds.has(row.encounter_id)).map(row => selectedRecord(row)).filter((row): row is SelectedRecord => Boolean(row));
@@ -132,16 +104,23 @@ export function RecordPicker({ open, onOpenChange, skillId, value, onConfirm, ma
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={ready} onChange={e => changeFilter(() => setReady(e.target.checked))} />只看能运行的</label>
       {period === "custom" ? <><Input className="w-auto" type="date" aria-label="就诊开始日期" value={from} onChange={e => changeFilter(() => setFrom(e.target.value))} /><span>至</span><Input className="w-auto" type="date" aria-label="就诊结束日期" value={to} onChange={e => changeFilter(() => setTo(e.target.value))} /></> : null}
     </div>
-    {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
+    {error ? <p role="alert" className="text-sm text-destructive">{error} <button type="button" onClick={retry}>重试</button></p> : null}
     {ready && !loading && !q.trim() && !location && period === "all" && !ran && organizingCount > 0
       ? <p role="status" className="text-sm text-muted-foreground">另有 {organizingCount} 份病历尚未就绪，准备完成后才能选</p> : null}
     <div className="overflow-x-auto rounded-md border" aria-busy={loading}><table className="w-full text-left text-sm"><thead className="bg-muted"><tr>
       <th className="p-3"><input type="checkbox" aria-label="全选本页" disabled={loading || selecting || !selectable.length} checked={selectable.length > 0 && selectable.every(row => selectedIds.has(row.encounter_id))} onChange={e => toggle(selectable, e.target.checked)} /></th>
       {["病历", "病案号", "医院 / 来源", "就诊时间", "这个能力"].map(label => <th key={label} className="p-3 font-medium">{label}</th>)}</tr></thead>
       <tbody>{!loading && items.map(row => {
-        const runnable = Boolean(selectedRecord(row)); const title = patientRecordDisplay(row).title; const latest = row.latest_skill_run;
-        return <tr key={row.encounter_id} className={`border-t ${runnable ? "" : "text-muted-foreground"}`}><td className="p-3"><input type="checkbox" aria-label={runnable ? `选择${title}` : `${title} ${patientRecordNotReadyReason()}`} disabled={!runnable || selecting} checked={selectedIds.has(row.encounter_id)} onChange={e => toggle([row], e.target.checked)} /></td>
-          <td className="p-3">{title}</td><td className="p-3">{row.identifier_summary.find(v => v.identifier_type === "medical_record_no")?.raw_value || "—"}</td><td className="p-3">{encounterLocationDisplay(row) || "—"}</td><td className="p-3">{encounterDate(row.encounter_time) || "—"}</td><td className="p-3">{!runnable ? patientRecordNotReadyReason() : latest ? `这个能力最近一次：${localTime(latest.created_at)} · ${latest.conclusion || ({failed:"失败",cancelled:"已取消",running:"运行中",queued:"排队中"}[latest.status] || "暂无结论")}` : "没跑过"}</td></tr>;
+        const chosen = draft.find(record => record.encounter_id === row.encounter_id);
+        const runnable = Boolean(chosen?.runReady || selectedRecord(row)); const title = patientRecordDisplay(row).title; const latest = row.latest_skill_run;
+        return <Fragment key={row.encounter_id}><tr className={`border-t ${runnable ? "" : "text-muted-foreground"}`}><td className="p-3"><input type="checkbox" aria-label={runnable ? `选择${title}` : `${title} ${patientRecordNotReadyReason()}`} disabled={!runnable || selecting} checked={selectedIds.has(row.encounter_id)} onChange={e => toggle([row], e.target.checked)} /></td>
+          <td className="p-3">{title}<br /><button type="button" className="underline" disabled={selecting} aria-label={`选择${title}的版本`} onClick={() => setVersionRecord(current => current === row.encounter_id ? null : row.encounter_id)}>选择版本</button>{chosen && <span className="ml-2">已固定{chosen.versionSequence ? `第 ${chosen.versionSequence} 版` : "默认版本"}</span>}</td><td className="p-3">{row.identifier_summary.find(v => v.identifier_type === "medical_record_no")?.raw_value || "—"}</td><td className="p-3">{encounterLocationDisplay(row) || "—"}</td><td className="p-3">{encounterDate(row.encounter_time) || "—"}</td><td className="p-3">{!runnable ? patientRecordNotReadyReason() : latest ? `这个能力最近一次：${localTime(latest.created_at)} · ${latest.conclusion || ({failed:"失败",cancelled:"已取消",running:"运行中",queued:"排队中"}[latest.status] || "暂无结论")}` : "没跑过"}</td></tr>
+          {versionRecord === row.encounter_id && <tr><td colSpan={6} className="p-3"><RecordVersionChoices encounterId={row.encounter_id} requireReady disabled={selecting} actionLabel="选择此版" onChoose={version => {
+            if (!selectedIds.has(row.encounter_id) && draft.length >= max) { setError(`一次最多选择 ${max} 份病历，请调整选择。`); return; }
+            setDraft(previous => [...previous.filter(record => record.encounter_id !== row.encounter_id), { encounter_id: row.encounter_id, version_id: version.version_id, versionSequence: version.upload_sequence, record: row, runReady: true }]);
+            setError(""); setVersionRecord(null);
+          }} /></td></tr>}
+        </Fragment>;
       })}</tbody></table>{loading ? <p role="status" className="p-4">正在加载病历…</p> : !items.length ? <p className="p-4 text-sm">没有符合条件的病历</p> : null}</div>
     <div className="flex items-center justify-between text-sm text-muted-foreground"><span>共 {counts.total} 份 · 第 {page + 1} / {Math.max(1, Math.ceil(counts.total / PAGE_SIZE))} 页</span><div className="flex gap-2"><Button variant="outline" disabled={page === 0 || loading || selecting} onClick={() => setPage(p => p - 1)}>上一页</Button><Button variant="outline" disabled={(page + 1) * PAGE_SIZE >= counts.total || loading || selecting} onClick={() => setPage(p => p + 1)}>下一页</Button></div></div>
     <Button className="justify-start px-0" variant="link" disabled={loading || selecting || !counts.selectable} onClick={() => void selectAll()}>把筛选出来的 {counts.total} 份全部选上</Button>

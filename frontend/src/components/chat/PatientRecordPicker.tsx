@@ -1,36 +1,28 @@
 "use client";
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { listPatientRecordEncounters, listPatientRecordEncounterVersions, type PatientRecordEncounter, type PatientRecordVersion } from '@/lib/api';
+import { type PatientRecordEncounter, type PatientRecordVersion } from '@/lib/api';
 import { bindPatientRecord, newPatientRecordChat } from '@/lib/patient-record-chat';
-import { patientRecordEncounterLabel, patientRecordUploadTime, versionStatusLabel, patientRecordRunReady } from '@/lib/patient-records';
+import { patientRecordEncounterLabel, patientRecordRunReady } from '@/lib/patient-records';
+import { useEncounterPage } from '@/components/patient-records/useEncounterPage';
+import { RecordVersionChoices } from '@/components/patient-records/RecordVersionChoices';
+import { Input } from '@/components/ui/input';
 import { Files, X } from 'lucide-react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 
 export type PendingRecordSelection = {encounterId:string;versionId:string;label:string};
 export function PatientRecordPicker({open,onClose,sessionId,onBound,revision=0,mode='bind_chat',onSelect}:{open:boolean;onClose:()=>void;sessionId?:string;onBound?:()=>void;revision?:number;mode?:'bind_chat'|'select_material';onSelect?:(record:PendingRecordSelection)=>void}) {
   const router=useRouter();
-  const [encounters,setEncounters]=useState<PatientRecordEncounter[]>([]);
+  const [q,setQ]=useState('');
+  const [page,setPage]=useState(0);
+  const filters=useMemo(()=>({q:q.trim()||undefined}),[q]);
+  const {items:encounters,result,loading,error:loadError,retry}=useEncounterPage(open,filters,page,true);
   const [selected,setSelected]=useState<PatientRecordEncounter|null>(null);
-  const [versions,setVersions]=useState<PatientRecordVersion[]>([]);
   const [error,setError]=useState(''); const [busy,setBusy]=useState(false);
   useEffect(()=>{
     if (!open) return;
-    let stale=false; setSelected(null);setVersions([]);setEncounters([]);setError('');setBusy(true);
-    void (async()=>{
-      const items:PatientRecordEncounter[]=[];let offset=0;
-      while(true) {const page=await listPatientRecordEncounters('active',undefined,200,offset); items.push(...page.items);
-        if(items.length>=page.total)break;if(!page.items.length)throw new Error('病历列表未完整返回');offset+=page.items.length;}
-      if(!stale)setEncounters(items);
-    })().catch(e=>{if(!stale)setError(String(e.message));}).finally(()=>{if(!stale)setBusy(false);});
-    return ()=>{stale=true;};
+    setSelected(null);setError('');setQ('');setPage(0);
   },[open]);
-  useEffect(()=>{
-    if(!selected)return;let stale=false;setVersions([]);setError('');setBusy(true);
-    void listPatientRecordEncounterVersions(selected.encounter_id).then(r=>{if(!stale)setVersions(r.items);})
-      .catch(e=>{if(!stale)setError(String(e.message));}).finally(()=>{if(!stale)setBusy(false);});
-    return()=>{stale=true;};
-  },[selected]);
   async function choose(version:PatientRecordVersion) {
     if(!selected || mode==='select_material' && !patientRecordRunReady(version))return;setBusy(true);setError('');
     try {
@@ -44,15 +36,20 @@ export function PatientRecordPicker({open,onClose,sessionId,onBound,revision=0,m
     <DialogHeader><DialogTitle>选择病历</DialogTitle></DialogHeader>
     <p>{mode==='select_material'?'选择固定版本。确认后保留在草稿中，不会自动运行或切换会话。':'固定本次就诊的一个版本。病历会话只读取病历；有新版时可另开对话。'}</p>
     {error?<p role="alert">{error}</p>:null}{busy?<p role="status">正在读取…</p>:null}
-    {!selected?encounters.map(e=><button type="button" className="block w-full rounded border p-3 text-left" key={e.encounter_id} onClick={()=>setSelected(e)}>
+    {!selected?<>
+    <Input type="search" aria-label="搜索病历" placeholder="姓名、病案号" value={q} onChange={event=>{setPage(0);setQ(event.target.value);}} />
+    {loadError?<p role="alert">{loadError} <button type="button" onClick={retry}>重试</button></p>:null}
+    {loading?<p role="status">正在读取…</p>:null}
+    {encounters.map(e=><button type="button" className="block w-full rounded border p-3 text-left" key={e.encounter_id} onClick={()=>{setError('');setSelected(e);}}>
       {patientRecordEncounterLabel(e)}<br/>
       {e.version_count} 个版本 · {e.default_readable_version_id?'可查阅':'处理中'}
-    </button>):<><button type="button" className="underline" onClick={()=>setSelected(null)}>返回就诊列表</button>
-      {versions.map(v=><div key={v.version_id} className="rounded border p-3">
-        <p>第 {v.upload_sequence} 版 · {versionStatusLabel(v)} · {patientRecordUploadTime(v.created_at)} 上传</p>
-        <button type="button" className="underline" disabled={busy||v.status!=='active'||mode==='select_material'&&!patientRecordRunReady(v)} onClick={()=>void choose(v)}>{mode==='select_material'?'选择此版':<>固定此版{sessionId?'':'并新建对话'}</>}</button>
-      </div>)}</>}
-    {!busy&&!selected&&!encounters.length?<p>没有可读取的就诊。</p>:null}
+    </button>)}
+    {!loading&&!loadError&&!encounters.length?<p>没有可读取的就诊。</p>:null}
+    {result&&encounters.length<result.total?<button type="button" disabled={loading||Boolean(loadError)} onClick={()=>setPage(p=>p+1)}>加载更多</button>:null}
+    </>:<><button type="button" className="underline" disabled={busy} onClick={()=>{setError('');setSelected(null);}}>返回就诊列表</button>
+      <RecordVersionChoices encounterId={selected.encounter_id} requireReady={mode==='select_material'} disabled={busy}
+        actionLabel={mode==='select_material'?'选择此版':`固定此版${sessionId?'':'并新建对话'}`} onChoose={version=>void choose(version)} />
+    </>}
     <button type="button" onClick={onClose}>取消</button>
   </DialogContent></Dialog>;
 }

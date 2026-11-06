@@ -393,7 +393,7 @@ class WrapperAndDatePGTests(unittest.TestCase):
             self.conn.execute("INSERT INTO encounter_versions VALUES(%s,'u','active')", (str(index),))
         user = CurrentUser(user_id='u', role='member', display_name='成员', auth_method='test')
         def listing(start=None, end=None, ids=True):
-            with patch.object(records, '_encounter_view', side_effect=lambda _c, row: dict(row,
+            with patch.object(records, '_encounter_view', side_effect=lambda _c, row, **_kw: dict(row,
                     default_run_ready=True, default_readable_version_id='v'+row['encounter_id'])):
                 return records.list_encounters(status='active', uploaded_by=None, limit=200, offset=0, q='',
                     location=None, encounter_time_from=start, encounter_time_to=end, ready_only=False,
