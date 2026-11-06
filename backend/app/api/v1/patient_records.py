@@ -138,7 +138,7 @@ def _page_count(path: Path) -> int:
         raise HTTPException(422, "INVALID_PDF") from exc
 
 
-def _encounter_view(conn, row: dict) -> dict:
+def _encounter_view(conn, row: dict, *, list_view=False) -> dict:
     resolved = versioning.resolve(conn, row['encounter_id'])
     target = fetch_one(conn, 'SELECT * FROM encounters WHERE encounter_id=%s', (resolved,))
     if not target or target['uploaded_by'] != row['uploaded_by']:
@@ -153,10 +153,13 @@ def _encounter_view(conn, row: dict) -> dict:
     default = next((v for v in rows if v['version_id']==selected['default_readable_version_id']), None)
     default_run_ready = False
     if default:
-        from app.services.patient_record_facts_storage import run_ready
-        from app.services.patient_record_processing import bound_run
         try:
-            default_run_ready = bool(run_ready(conn, default, bound_run(conn, default)))
+            if list_view:
+                default_run_ready = versioning.list_processing_view(conn, default)['classification']['run_ready']
+            else:
+                from app.services.patient_record_facts_storage import run_ready
+                from app.services.patient_record_processing import bound_run
+                default_run_ready = bool(run_ready(conn, default, bound_run(conn, default)))
         except (ValueError, OSError):
             pass
     return {
@@ -376,24 +379,35 @@ def list_encounters(
         rows = fetch_all(conn, "SELECT e.* FROM encounters e WHERE " + condition +
                          " ORDER BY e.created_at DESC,e.encounter_id DESC LIMIT %s OFFSET %s",
                          tuple(params + [limit, offset]))
-        return ok({"items": [_encounter_view(conn, row) for row in rows], "total": total})
+        return ok({"items": [_encounter_view(conn, row, list_view=True) for row in rows], "total": total})
     # Readiness and confirmed locations use the same projection as the record centre.
     # Apply them before paging/capping, otherwise “all” silently misses records.
     rows = fetch_all(conn, "SELECT e.* FROM encounters e WHERE " + condition +
                      " ORDER BY e.created_at DESC,e.encounter_id DESC", tuple(params))
-    views = [_encounter_view(conn, row) for row in rows]
-    latest_runs = {}
-    if skill_id:
+    views = [_encounter_view(conn, row, list_view=True) for row in rows]
+    if ran:
         from app.services.patient_record_run_access import latest_encounter_runs
-        latest_runs = latest_encounter_runs(conn, [row['encounter_id'] for row in rows],
+        membership = latest_encounter_runs(conn, [row['encounter_id'] for row in rows],
+            skill_id=skill_id, user_id=user.user_id, include_reports=False)
+        for view in views:
+            view['latest_skill_run'] = membership.get(view['encounter_id'])
+    result = _select_encounters(views, location=location, ready_only=ready_only, ran=ran,
+                                ids_only=ids_only, limit=limit, offset=offset)
+    # Filters/counts need existence only. Decode saved reports for the visible page,
+    # never for every matching encounter (or for an ids-only selection).
+    if skill_id and not ids_only:
+        from app.services.patient_record_run_access import latest_encounter_runs
+        latest_runs = latest_encounter_runs(conn, [view['encounter_id'] for view in result['items']],
                                             skill_id=skill_id, user_id=user.user_id)
-    for view in views:
-        latest_run = latest_runs.get(view['encounter_id'])
-        if latest_run:
-            _present_encounter_run(latest_run)
-        view['latest_skill_run'] = latest_run
-    return ok(_select_encounters(views, location=location, ready_only=ready_only, ran=ran,
-                                 ids_only=ids_only, limit=limit, offset=offset))
+        for view in result['items']:
+            latest_run = latest_runs.get(view['encounter_id'])
+            if latest_run:
+                _present_encounter_run(latest_run)
+            view['latest_skill_run'] = latest_run
+    result['location_options'] = sorted({str(value) for view in views for value in
+        [view.get('hospital'), view.get('source'), *view.get('hospital_values', []), *view.get('source_values', [])] if value})
+    result['organizing_count'] = sum(not view['default_run_ready'] for view in views)
+    return ok(result)
 
 
 @router.get("/encounters/{encounter_id}")

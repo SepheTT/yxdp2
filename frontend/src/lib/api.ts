@@ -2694,7 +2694,7 @@ export type EncounterRunFilters = {
   q?: string; location?: string; encounter_time_from?: string; encounter_time_to?: string;
   ready_only?: boolean; skill_id?: string; ran?: "yes" | "no";
 };
-export type EncounterSelectionResult<T> = { items: T[]; total: number; selectable_count: number; returned_count: number };
+export type EncounterSelectionResult<T> = { items: T[]; total: number; selectable_count: number; returned_count: number; location_options?: string[]; organizing_count?: number };
 export function listRunnableEncounters(filters: EncounterRunFilters, options: { ids_only: true }): Promise<EncounterSelectionResult<{encounter_id: string; version_id: string}>>;
 export function listRunnableEncounters(filters: EncounterRunFilters, options?: { limit?: number; offset?: number; ids_only?: false }): Promise<EncounterSelectionResult<PatientRecordEncounter>>;
 export function listRunnableEncounters(filters: EncounterRunFilters, options: { limit?: number; offset?: number; ids_only?: boolean } = {}) {
