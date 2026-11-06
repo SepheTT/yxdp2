@@ -168,15 +168,33 @@ class AgentDefaultPolicyTests(unittest.TestCase):
         build_tools.assert_not_called()
 
     def test_executor_restores_structured_target_without_hidden_skill_row(self) -> None:
+        self._assert_executor_restores_structured_target(
+            tool_name="run_skill",
+            args={"skill_id": "skill-child", "input_text": "safe input"},
+            composer_context={},
+        )
+
+    def test_prepare_discovery_restores_target_and_composer_context_without_hidden_skill_row(self) -> None:
+        # prepare may carry a stale target, but only discovery may dispatch.
+        # plan.md section 3.6 forbids run_skill even for requested/default targets.
+        self._assert_executor_restores_structured_target(
+            tool_name="list_skills",
+            args={"keyword": "safe input"},
+            composer_context={"composer_skill_mode": "prepare", "composer_intent": "material_task"},
+        )
+
+    def _assert_executor_restores_structured_target(self, *, tool_name, args, composer_context) -> None:
         from app.services.agent_default_tool_executor_service import _dispatch
         from app.services.agent_default_tool_spec_service import get_default_agent_tool_specs
+        from app.services.agent_material_prepare_policy import discovery_only
         from app.services.agent_runtime_phase6_host_service import (
             default_capability_state,
             default_orchestration_state,
             default_runtime_counters,
         )
 
-        tool_specs = get_default_agent_tool_specs(include_web_search=False)
+        prepare = discovery_only(composer_context)
+        tool_specs = get_default_agent_tool_specs(include_web_search=False, material_prepare=prepare)
         structured_target = {
             "skill_id": "skill-child",
             "skill_version_id": "version-child",
@@ -188,13 +206,12 @@ class AgentDefaultPolicyTests(unittest.TestCase):
             "resource_id": "chat-1",
             "subject_user_id": "user-1",
             "department_id": "department-1",
-            "tool_name": "run_skill",
-            "args_json": {"skill_id": "skill-child", "input_text": "safe input"},
+            "tool_name": tool_name,
+            "args_json": args,
             "frozen_target_json": {
                 "caller_role": "member",
                 "current_user_message": "use the selected skill",
-                "composer_skill_mode": "prepare",
-                "composer_intent": "material_task",
+                **composer_context,
                 "runtime_file_ids": ["file-1"],
                 "kb_scope": {"doc_ids": ["doc-1"]},
                 "structured_skill_target": structured_target,
@@ -227,7 +244,7 @@ class AgentDefaultPolicyTests(unittest.TestCase):
             return_value=("workspace:fixture", Path("/tmp/workspace"), Path("/tmp/input")),
         ), patch(
             "app.services.agent_default_tool_executor_service._stage_runtime_inputs", return_value=([], []),
-        ), patch(
+        ) as stage_inputs, patch(
             "app.services.agent_default_tool_executor_service.LazySandboxSessionManager",
             return_value=manager,
         ) as sandbox_manager, patch(
@@ -257,13 +274,20 @@ class AgentDefaultPolicyTests(unittest.TestCase):
             from_run.call_args.kwargs["audit_source_context"]["structured_skill_target"],
             structured_target,
         )
-        self.assertEqual(from_run.call_args.kwargs['audit_source_context']['composer_skill_mode'], 'prepare')
-        self.assertEqual(from_run.call_args.kwargs['audit_source_context']['composer_intent'], 'material_task')
-        self.assertIs(build_tools.call_args.kwargs["run_ctx"], run_context)
-        tool_set.dispatch.assert_called_once_with(
-            "run_skill",
-            {"skill_id": "skill-child", "input_text": "safe input"},
+        self.assertEqual(
+            from_run.call_args.kwargs["audit_source_context"]["composer_skill_mode"],
+            composer_context.get("composer_skill_mode"),
         )
+        self.assertEqual(
+            from_run.call_args.kwargs["audit_source_context"]["composer_intent"],
+            composer_context.get("composer_intent"),
+        )
+        self.assertIs(build_tools.call_args.kwargs["run_ctx"], run_context)
+        tool_set.dispatch.assert_called_once_with(tool_name, args)
+        if prepare:
+            stage_inputs.assert_not_called()
+        else:
+            stage_inputs.assert_called_once_with(conn, invocation, Path("/tmp/input"))
 
     def test_selected_skill_must_run_before_a_new_qfo_subtask(self) -> None:
         from app.services.agent_default_tool_executor_service import _dispatch

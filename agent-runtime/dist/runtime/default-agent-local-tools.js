@@ -30,11 +30,13 @@ export class DefaultAgentLocalTools {
     session;
     authorization;
     now;
+    assertToolAllowed;
     tools;
-    constructor(session, specs, authorization, now = Date.now) {
+    constructor(session, specs, authorization, now = Date.now, assertToolAllowed) {
         this.session = session;
         this.authorization = authorization;
         this.now = now;
+        this.assertToolAllowed = assertToolAllowed;
         const selected = specs.filter((spec) => spec.owner === "node");
         if (selected.some((spec) => !TASK_NAMES.has(spec.name) || spec.execution_mode !== "immediate")) {
             throw new Error("agent_runtime_node_tool_spec_invalid");
@@ -53,6 +55,7 @@ export class DefaultAgentLocalTools {
                 const authorization = this.authorization();
                 if (authorization === undefined)
                     throw new Error("agent_tool_authorization_missing");
+                await this.assertToolAllowed?.(spec.name);
                 const args = record(rawArgs, "agent_task_args_invalid");
                 const argsHash = canonicalSha256(args);
                 const receiptKey = `${NODE_RECEIPT_PREFIX}${invocation.invocationId}`;

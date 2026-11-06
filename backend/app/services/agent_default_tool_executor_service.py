@@ -410,6 +410,10 @@ def _kb_search_invocation_ordinal(conn, invocation: dict[str, Any]) -> int | Non
 
 def _dispatch(invocation: dict[str, Any]) -> tuple[dict[str, Any], SandboxDispatchContext | None]:
     frozen = dict(invocation.get("frozen_target_json") or {})
+    from app.services.agent_material_prepare_policy import DISCOVERY_TOOLS, discovery_only
+    if discovery_only(frozen) and invocation['tool_name'] not in DISCOVERY_TOOLS:
+        return {'ok': False, 'code': 'material_prepare_tool_forbidden',
+                'error': '材料准备阶段只能查找和选择技能。'}, None
     frozen_specs = {
         str(item.get("name")): item
         for item in frozen.get("tool_specs") or []
@@ -459,7 +463,7 @@ def _dispatch(invocation: dict[str, Any]) -> tuple[dict[str, Any], SandboxDispat
             conn.rollback()
             return payload, None
         workspace_ref, workspace_root, input_dir = _workspace(str(invocation["run_id"]))
-        input_files, input_warnings = _stage_runtime_inputs(conn, invocation, input_dir)
+        input_files, input_warnings = ([], []) if discovery_only(frozen) else _stage_runtime_inputs(conn, invocation, input_dir)
         manager = LazySandboxSessionManager(
             image=str(DEFAULT_AGENT_POLICY.get("sandbox_image") or "skill-runtime:latest"),
             input_dir=input_dir,

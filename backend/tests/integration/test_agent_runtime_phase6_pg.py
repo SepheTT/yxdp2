@@ -1643,6 +1643,116 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
     def test_prepare_recommendation_executor_receipt_history_and_frontend_chain(self) -> None:
         self._assert_prepare_recommendation_chain(retry_with_filtered_row=False)
 
+    def test_material_prepare_zero_matches_host_tool_receipt_finalization_and_history(self) -> None:
+        self._assert_material_no_match_chain(real_acl=False)
+
+    def test_material_prepare_member_with_zero_authorized_skills_uses_real_pg_inventory(self) -> None:
+        self._assert_material_no_match_chain(real_acl=True)
+
+    def _assert_material_no_match_chain(self, *, real_acl: bool) -> None:
+        from contextlib import ExitStack
+        from pathlib import Path
+        from unittest.mock import MagicMock
+        from app.services import agent_default_tool_executor_service as executor
+        from app.services.agent_material_prepare_policy import DISCOVERY_TOOLS, NO_MATCH, NO_MATCH_TEXT
+        from app.services.capability_library_service import list_capability_library
+        from app.services.skill_service import list_skills
+
+        turn = self._create_projection_turn('material-no-match')
+        context = {**turn['dispatch_context_json'], 'composer_skill_mode': 'prepare',
+                   'composer_intent': 'material_task', 'answer_mode': 'enhanced', 'runtime_run_id': 'runtime-run-1'}
+        self.conn.execute('UPDATE chat_agent_turns SET dispatch_context_json=%s::jsonb WHERE turn_id=%s',
+                          (json.dumps(context), turn['turn_id']))
+        if real_acl:
+            # A real published catalog row exists, but belongs to another user.
+            # No inventory, visibility, permission or run-config owner is mocked.
+            self.conn.execute("""INSERT INTO skills (skill_id,skill_name,skill_code,skill_category,
+                applicable_review_type,status,visibility_scope,owner_user_id,created_at,updated_at)
+                VALUES ('private-record-check','private record check','private-record-check','test',
+                'general','published','user','another-user',%s,%s)""", (self.now.isoformat(), self.now.isoformat()))
+            self.assertGreater(self.conn.execute('SELECT count(*) AS n FROM skills').fetchone()['n'], 0)
+            self.assertEqual(list_skills(self.conn, user_id='user-1', role='member', active_published=True), [])
+            self.assertEqual(list_capability_library(self.conn, subject={'user_id': 'user-1', 'role': 'member'})['total'], 0)
+        self.grant = issue_grant(self.conn, subject_user_id='user-1', department_id='department-1',
+            allowed_tools=sorted(DISCOVERY_TOOLS), resource_scope={'resource_kind': 'chat_session', 'resource_ids': ['chat-1']},
+            max_effect='read', expires_at=self.now + timedelta(minutes=30), now=self.now, derivation_key=self.key)
+        self.conn.execute("UPDATE agent_run_bindings SET initial_grant_id=%s WHERE run_id='runtime-run-1'", (self.grant['grant_id'],))
+        # Even with the QFO feature available, this material run gets no QFO contract.
+        with patch('app.services.agent_controlled_excerpt_contract_service.composable_qfo_runtime_available', return_value=True), \
+             patch('app.services.agent_controlled_excerpt_contract_service.build_composable_qfo_contract') as qfo:
+            frozen = create_default_host_run_from_binding(self.conn, runtime_run_id='runtime-run-1',
+                attempt_id='attempt-1', now=self.now, allow_default_agent=True)['frozen_target_json']
+        qfo.assert_not_called()
+        self.assertEqual({spec['name'] for spec in frozen['tool_specs']}, DISCOVERY_TOOLS)
+        self.assertNotIn('composable_qfo_contract', frozen)
+        self.conn.commit()
+        refs = []
+        with ExitStack() as stack:
+            stack.enter_context(patch.object(executor, 'get_conn', side_effect=self._get_conn))
+            workspace = Path('/tmp/material-no-match-unused')
+            stack.enter_context(patch.object(executor, '_workspace', return_value=('unused', workspace, workspace)))
+            manager = stack.enter_context(patch.object(executor, 'LazySandboxSessionManager', return_value=MagicMock()))
+            stage = stack.enter_context(patch.object(executor, '_stage_runtime_inputs', side_effect=AssertionError('no material reads')))
+            if not real_acl:
+                stack.enter_context(patch('app.services.capability_library_service.list_capability_library', return_value={'items': [], 'total': 0}))
+            for number, keyword in enumerate(('围手术期抗菌药物预防用药合理性检查', '抗菌药物 用药 审查'), 1):
+                start_host_round(self.conn, runtime_run_id='runtime-run-1', attempt_id='attempt-1',
+                    round_number=number, request_hash=canonical_sha256({'round': number}), now=self.now)
+                invocation_id = f'018f3d2e-8f00-7abc-8def-{number:012x}'
+                spec = next(s for s in frozen['tool_specs'] if s['name'] == 'list_skills')
+                envelope = dict(schema_version='agent-runtime.v1', invocation_id=invocation_id,
+                    run_id='runtime-run-1', attempt_id='attempt-1', tool_batch_id=f'batch:{invocation_id}',
+                    tool_batch_size=1, tool_batch_index=0, tool_name='list_skills', args={'keyword': keyword}, args_hash='0'*64,
+                    grant_id=self.grant['grant_id'], grant_token=self.grant['grant_token'],
+                    deadline_at=(self.now + timedelta(milliseconds=spec['timeout_ms'])).isoformat(timespec='microseconds').replace('+00:00', 'Z'),
+                    cancellation_id=f'cancel:{invocation_id}', replay_policy=spec['replay_policy'])
+                envelope['args_hash'] = canonical_domain_hash('tool_args_hash', envelope)
+                accept_async_tool(self.conn, body=envelope, grant_token=self.grant['grant_token'], now=self.now,
+                                  derivation_key=self.key, allow_async=True)
+                self.conn.commit()
+                receipt = execute_agent_runtime_tool_job_sync(invocation_id, worker_id='no-match', now=self.now,
+                    completion_clock=lambda: self.now + timedelta(seconds=1))
+                refs.append(receipt['receipt_id'])
+                self.assertEqual(receipt['result']['code'], 'capability_discovery_empty' if number == 1 else NO_MATCH)
+            stage.assert_not_called()
+            manager.return_value.require_session.assert_not_called()
+        self.assertEqual(receipt['status'], 'succeeded')
+        self.assertEqual(receipt['result']['control'], 'request_user_selection')
+        self.assertFalse(receipt['termination_eligible'])
+        self.assertFalse(execute_agent_runtime_tool_job_sync(invocation_id, worker_id='replay', now=self.now)['claimed'])
+        self._insert_model_audit()
+        candidate = '我已自行读取病历并完成核查'
+        body = dict(schema_version='agent-runtime.v1', request_id='no-match-finalize', request_hash='', attempt_id='attempt-1',
+            candidate_text=candidate, candidate_text_hash=hashlib.sha256(candidate.encode()).hexdigest(),
+            tool_receipt_refs=refs, model_receipt_refs=['audit-1'])
+        body['request_hash'] = canonical_domain_hash('assistant_finalization_request_hash', body)
+        final = finalize_default_agent_assistant(self.conn, run_id='runtime-run-1', body=body, now=self.now, allow_default_agent=True)
+        self.assertEqual(final['final_text'], NO_MATCH_TEXT)
+        self.assertEqual(final['artifact_projection_json']['capability_status']['kind'], 'selection_no_match')
+        self.assertNotIn('controlled_excerpt_publication', final['artifact_projection_json'])
+        completion = self._verify_with_open_task(finalization=final, tool_receipt_refs=refs,
+            entry_id='no-match-entry', verification_id='no-match-completion')
+        self.assertTrue(completion['qualified'], completion)
+        self.conn.commit()
+        progress = {'call': dict(runId='runtime-run-1', status='success', events=[])}
+        with self._get_conn() as restored:
+            _attach_capability_selection_events(restored, progress)
+            _attach_capability_selection_events(restored, progress)
+            self.assertEqual(restored.execute('SELECT count(*) AS n FROM general_runs').fetchone()['n'], 0)
+            self.assertEqual(restored.execute('SELECT count(*) AS n FROM domain_tool_invocations').fetchone()['n'], 2)
+        self.assertEqual(len(progress['call']['events']), 1)
+        self.assertEqual(progress['call']['events'][0]['payload']['selection']['reason'], 'no_match')
+        self.assertEqual(progress['call']['events'][0]['payload']['selection']['candidates'], [])
+        item = self._projection_item(entry_id='no-match-entry', text=final['final_text'])
+        projected = project_terminal_turn(turn_id=turn['turn_id'],
+            lookup={'engine_state': 'terminal', 'terminal_outcome': 'succeeded'}, node=_ProjectionNode([item]))
+        self.assertEqual(projected['status'], 'success')
+        self.assertEqual(projected['final_text'], NO_MATCH_TEXT)
+        self.assertEqual(projected['safe_result']['answer_display']['mode'], 'ordinary')
+        message = self.conn.execute("SELECT content,artifact_json FROM chat_messages WHERE runtime_ref_id='run:runtime-run-1:final'").fetchone()
+        self.assertEqual(message['content'], NO_MATCH_TEXT)
+        self.assertNotIn('enhanced', message['artifact_json'])
+
     def test_prepare_retry_filters_unpublished_row_then_persists_selectable_recommendation(self) -> None:
         self._assert_prepare_recommendation_chain(retry_with_filtered_row=True)
 

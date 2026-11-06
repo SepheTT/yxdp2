@@ -17,6 +17,7 @@ from typing import Any
 from app.core.config import get_settings
 from app.core.database import execute, fetch_all, fetch_one, get_conn, utc_now_iso
 from app.services.agent_default_tool_spec_service import get_default_agent_tool_specs
+from app.services.agent_material_prepare_policy import discovery_only
 from app.services.agent_model_gateway_service import ensure_route_binding
 from app.services.agent_runtime_node_client import AgentRuntimeNodeClient, AgentRuntimeNodeError, reconcile_lookup_logging
 from app.services.agent_runtime_readiness_service import agent_runtime_readiness
@@ -126,7 +127,9 @@ def _default_agent_chat_prepare_body(
         raise AgentChatAdapterError("agent_chat_runtime_run_id_missing")
     content = str(context.get("execution_request") or user.get("content") or "")
     file_ids = list(context.get("runtime_file_ids") or [])
-    if file_ids:
+    if discovery_only(context):
+        content += '\n\n[材料准备] 本轮只查找并推荐技能，不读取或处理材料。请先 list_skills，再从候选中选择。'
+    elif file_ids:
         content += ("\n\n[本轮文件上下文]\n上传文件将在本 run 的沙箱 /input 中只读提供，"
             "保留原文件名；先用 list_files 查看 /input，工具回执会给出文件 ID 与路径。"
             "文件不可读时工具会明确报错。文件 ID：" + json.dumps(file_ids, ensure_ascii=False))
@@ -797,6 +800,7 @@ def dispatch_turn(*, turn_id: str, node: AgentRuntimeNodeClient) -> dict[str, An
             and bool(getattr(get_settings(), "default_agent_composable_qfo_enabled", False))
         ),
         fixed_document=pinned_document is not None,
+        material_prepare=discovery_only(context),
     )
     effects = [str(item.get("max_effect") or "read") for item in specs]
     max_effect = max(effects, key=lambda item: _EFFECT_RANK.get(item, -1))
@@ -1170,7 +1174,8 @@ def project_terminal_turn(
             attempt_id=attempt_id,
             terminal_status=terminal_status,
         )
-        if _turn_context(locked).get("answer_mode") == "enhanced":
+        enhanced_answer = _turn_context(locked).get('answer_mode') == 'enhanced' and not discovery_only(_turn_context(locked))
+        if enhanced_answer:
             projected = finalization.get("artifact_projection_json") or {}
             publications = [projected.get("controlled_excerpt_publication")]
             publications += list(projected.get("composable_evidence_publications") or [])
@@ -1220,7 +1225,7 @@ def project_terminal_turn(
         if qualified:
             artifact = dict(finalization.get("artifact_projection_json") or {})
             artifact['answer_display'] = safe_result.get('answer_display')
-            if _turn_context(locked).get("answer_mode") == "enhanced":
+            if enhanced_answer:
                 artifact["answer_mode"] = "enhanced"
                 artifact["answer_display"] = safe_result.get("answer_display")
             final_message_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"chat-final:{runtime_run_id}"))

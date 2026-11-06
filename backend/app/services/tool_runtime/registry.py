@@ -232,8 +232,13 @@ class RuntimeToolSet:
     budget_class_table: dict[str, BudgetClass] = field(default_factory=dict)
     spec_table: dict[str, ToolSpec] = field(default_factory=dict)
     dispatch_context: SandboxDispatchContext | None = None
+    discovery_only: bool = False
 
     def dispatch(self, name: str, args: dict) -> ToolDispatchResult:
+        from app.services.agent_material_prepare_policy import DISCOVERY_TOOLS
+        if self.discovery_only and name not in DISCOVERY_TOOLS:
+            return ToolDispatchResult({'ok': False, 'code': 'material_prepare_tool_forbidden',
+                                       'error': '材料准备阶段只能查找和选择技能。'})
         decision = (
             self.dispatch_context.capability_decision_state
             if self.dispatch_context is not None
@@ -301,6 +306,8 @@ def build_runtime_tool_set(
     run_ctx: RunToolContext,
     dispatch_ctx: SandboxDispatchContext,
 ) -> RuntimeToolSet:
+    from app.services.agent_material_prepare_policy import DISCOVERY_TOOLS, discovery_only
+    prepare = discovery_only(run_ctx.audit_source_context)
     from app.services.tool_runtime.patient_record_tool_catalog import PATIENT_RECORD_TOOL_NAMES, authorized_spec
     from app.services.tool_runtime.reference_data_tools import REFERENCE_DATA_TOOLS
     schemas: list[dict] = []
@@ -311,6 +318,8 @@ def build_runtime_tool_set(
     budget_class_table: dict[str, BudgetClass] = {}
     spec_table: dict[str, ToolSpec] = {}
     for spec in specs:
+        if prepare and spec.name not in DISCOVERY_TOOLS:
+            continue
         if spec.name in PATIENT_RECORD_TOOL_NAMES:
             if not run_ctx.encounter_context:
                 continue
@@ -399,4 +408,5 @@ def build_runtime_tool_set(
         budget_class_table=budget_class_table,
         spec_table=spec_table,
         dispatch_context=dispatch_ctx,
+        discovery_only=prepare,
     )
