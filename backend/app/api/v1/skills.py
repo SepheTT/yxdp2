@@ -511,6 +511,7 @@ def get_skills(
     active_published: bool = Query(default=False),
     encounter_input: bool = Query(default=False),
     lifecycle_state: Optional[str] = Query(default=None),
+    record_version_ids: Optional[str] = Query(default=None),
     conn=Depends(get_db),
     current_user: CurrentUser = Depends(require_role("viewer")),
 ):
@@ -552,14 +553,16 @@ def get_skills(
                 if item['skill_id'] not in declared:
                     continue
                 target = resolve_public_run_target(conn, item['skill_id'], user_id=current_user.user_id,
-                                                   is_admin=current_user.is_admin)
+                                                   is_admin=current_user.is_admin,
+                    **(dict(record_version_ids=[v for v in record_version_ids.split(',') if v]) if isinstance(record_version_ids,str) and record_version_ids else {}))
                 version = target.get('version') or {}
-                if target['can_run'] and any(f.get('type') == 'encounter' for f in schema_fields(version)):
+                if (target['can_run'] or target.get('block_reason') in {'PATIENT_RECORD_FACTS_PAUSED','PATIENT_RECORD_FACTS_NOT_READY'}) and any(f.get('type') == 'encounter' for f in schema_fields(version)):
                     try:
                         validate_encounter_launch_contract(version)
                     except ValueError:
                         continue
-                    runnable.append({**item, 'runnable_version_id': version['skill_version_id'],
+                    runnable.append({**item, 'run_available': bool(target['can_run']), 'run_block_message': target.get('block_message'),
+                                     'runnable_version_id': version['skill_version_id'],
                                      'runnable_version_label': version['version_label'],
                                      'runnable_version_number': version_numbers.get(version['skill_version_id'])})
             items = runnable
@@ -983,7 +986,7 @@ def get_skill_lifecycle_impact(
     skill = fetch_one(conn, "SELECT * FROM skills WHERE skill_id = %s", (skill_id,))
     if not skill:
         raise HTTPException(status_code=404, detail="skill not found")
-    if not can_manage_skill_lifecycle(vars(current_user), skill):
+    if not can_manage_skill_lifecycle(vars(current_user), skill, allow_owner=True):
         raise HTTPException(status_code=403, detail="无权查看该技能的生命周期信息")
     try:
         return ok(get_lifecycle_impact(conn, skill_id))
@@ -1002,7 +1005,7 @@ def archive_skill_item(
     skill = fetch_one(conn, "SELECT * FROM skills WHERE skill_id = %s", (skill_id,))
     if not skill:
         raise HTTPException(status_code=404, detail="skill not found")
-    if not can_manage_skill_lifecycle(vars(current_user), skill):
+    if not can_manage_skill_lifecycle(vars(current_user), skill, allow_owner=True):
         raise HTTPException(status_code=403, detail="无权管理该技能的生命周期")
     try:
         result = archive_skill(
@@ -1027,10 +1030,10 @@ def restore_skill_item(
     skill = fetch_one(conn, "SELECT * FROM skills WHERE skill_id = %s", (skill_id,))
     if not skill:
         raise HTTPException(status_code=404, detail="skill not found")
-    if not can_manage_skill_lifecycle(vars(current_user), skill):
+    if not can_manage_skill_lifecycle(vars(current_user), skill, allow_owner=True):
         raise HTTPException(status_code=403, detail="无权管理该技能的生命周期")
     try:
-        restored = restore_skill(conn, skill_id)
+        restored = restore_skill(conn, skill_id, restored_by=current_user.user_id)
         return ok(restored)
     except ValueError as exc:
         _raise_for_value_error(exc)

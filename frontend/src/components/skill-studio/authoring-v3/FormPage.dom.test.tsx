@@ -1625,7 +1625,7 @@ function review(extra: Record<string, unknown> = {}) {
     ],
     documents: [{ name: "药品说明书", status: "matched", candidates: [{ file_id: "label", name: "说明书.pdf", searchable: true, selected: false }] }], ...extra };
 }
-const reviewed = () => ({ ...emptyForm, purpose: "每天处理一份材料。", checks: "逐条看是否对得上", output: "结果给负责人看" });
+const reviewed = () => ({ ...emptyForm, purpose: "每天处理一份材料。", input: "一份材料", checks: "逐条看是否对得上", output: "结果给负责人看" });
 
 test("four steps: the step bar walks ① to ④; a saved draft opens on ②, a current trial on ④, and ② looks by itself", async () => {
   stored = draft(fullForm()); await mount(true);
@@ -2195,4 +2195,24 @@ test('waiting for a package does not block ordinary generation and trial',async(
   await mount(true);await goStep(4);await click('生成试跑版本');
   assert.ok(calls.some(c=>c.name==='generate'));
   await startTrial();assert.ok(button('发布能力'));
+});
+
+test("EX-003 dropped stream follows run_id past a still-running read to the actual terminal", async () => {
+  fakeTimers(); await generate(); await startTrial();
+  preview = trial({ status: "running", output: null });
+  await React.act(async () => { runnerProps.onSavedVersionRunChange({ runId: preview.run_id, running: false, detail: clone(preview), error: "流已断开" }); });
+  await advance(2500);
+  assert.equal(screen.queryByText(/本页已停止自动读取/), null);
+  preview = trial({ output: "断流后的真实结果" });
+  await advance(2500);
+  assert.ok(within(screen.getByTestId("trial-compare")).getByText("断流后的真实结果"));
+  assert.ok(screen.getByRole("button", { name: "发布能力" }));
+});
+
+
+test("EX-001 real missing input/output is handled in review before result layout", async () => {
+  stored = draft(fullForm({ input: "", output: "" }));
+  await mount(true); await goStep(2);
+  assert.ok(screen.getByText(/请先补全：输入说明、输出要求/));
+  assert.equal((screen.getByRole("button", { name: "处理完了，下一步：确认结果样子" }) as HTMLButtonElement).disabled, true);
 });

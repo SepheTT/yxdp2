@@ -360,6 +360,8 @@ skills = Table(
     Column("skill_scope", String, nullable=False, server_default="general"),
     Column("capability_type", String),
     Column("status", String, nullable=False, server_default="draft"),
+    Column("archived_from_status", String),
+    Column("lifecycle_history_json", Text, nullable=False, server_default="[]"),
     Column("updated_by", String),
     Column("created_at", String, nullable=False),
     Column("updated_at", String, nullable=False),
@@ -4435,6 +4437,8 @@ library_folders = Table(
     Column("created_at", String, nullable=False),
     Column("updated_at", String, nullable=False),
     Column("deleted_at", String),
+    Column("lifecycle_status", String, nullable=False, server_default="active"),
+    Column("lifecycle_history_json", Text, nullable=False, server_default="[]"),
     Index("idx_library_folders_owner", "visibility_scope", "owner_user_id"),
 )
 
@@ -6122,6 +6126,10 @@ def init_pg_tables() -> None:
         "CREATE INDEX IF NOT EXISTS idx_general_runs_completion ON general_runs(completion_state,created_at)",
         "CREATE INDEX IF NOT EXISTS idx_general_runs_limit_codes ON general_runs USING gin(limit_codes)",
         # Deep Agents runtime: general_runs
+        "ALTER TABLE library_folders ADD COLUMN IF NOT EXISTS lifecycle_status VARCHAR NOT NULL DEFAULT 'active'",
+        "ALTER TABLE library_folders ADD COLUMN IF NOT EXISTS lifecycle_history_json TEXT NOT NULL DEFAULT '[]'",
+        "ALTER TABLE skills ADD COLUMN IF NOT EXISTS archived_from_status VARCHAR",
+        "ALTER TABLE skills ADD COLUMN IF NOT EXISTS lifecycle_history_json TEXT NOT NULL DEFAULT '[]'",
         "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS runtime_mode VARCHAR DEFAULT 'default'",
         "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS execution_protocol VARCHAR DEFAULT 'code_block_v1'",
         "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS sandbox_session_id VARCHAR",
@@ -6166,6 +6174,14 @@ def init_pg_tables() -> None:
            ON general_runs(external_run_id)
            WHERE external_run_id IS NOT NULL""",
         "CREATE INDEX IF NOT EXISTS idx_general_runs_parent_run_id ON general_runs (parent_run_id)",
+        # Independent cancellation intent must never wait for a general_runs FK/row lock.
+        """CREATE TABLE IF NOT EXISTS general_run_cancel_intents (
+           run_id VARCHAR NOT NULL,
+           attempt_key VARCHAR NOT NULL,
+           requested_at TIMESTAMPTZ NOT NULL,
+           reason TEXT,
+           PRIMARY KEY (run_id, attempt_key)
+        )""",
         """CREATE TABLE IF NOT EXISTS general_run_events (
            event_id VARCHAR PRIMARY KEY,
            run_id VARCHAR NOT NULL REFERENCES general_runs(run_id),

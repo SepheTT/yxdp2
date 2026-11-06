@@ -40,7 +40,7 @@ _SKILL_HOST = frozenset("""
     skill_id status owner_user_id updated_by created_at updated_at publish_restricted
     replaced_by_skill_id replaced_at replacement_reason
     visibility_scope require_approval_before_export department_id archived_at
-    archived_by archived_reason
+    archived_by archived_reason archived_from_status lifecycle_history
 """.split())
 _VERSION_CONTENT = frozenset("""
     clinical_intent logic_notes contraindication_notes input_schema output_schema

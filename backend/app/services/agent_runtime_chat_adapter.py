@@ -358,6 +358,15 @@ def _insert_message(
     return {"message_id": message_id, "seq": seq, "created_at": now}
 
 
+def explicitly_declines_skills(content: str) -> bool:
+    """Only the current user's unquoted, unambiguous opt-out owns this flag."""
+    text = re.sub(r'```[\s\S]*?```|《[^》]*》|[“「"]+[^”」"]*[”」"]+', '', content)
+    return bool(re.search(r'(?:^|[，,。；;！!？?\n\s])(?:请)?(?:不要|不|无需|不用|不必)'
+        r'(?:再|先)?(?:运行|执行|使用|调用)(?:任何|所有)?(?:技能|能力|skills?)'
+        r'(?=$|[，,。；;！!？?\n\s])', text, re.I)
+        or re.search(r"\b(?:do not|don't|no need to)\s+(?:run|use|invoke)\s+(?:any\s+)?skills?\b", text, re.I))
+
+
 def accept_turn(
     conn,
     *,
@@ -442,7 +451,8 @@ def accept_turn(
                 raise AgentChatAdapterError("capability_selection_decision_invalid", status_code=422)
             # The selection card is already consumed. Restore its accepted
             # continuation, rather than consuming it again or trusting the client.
-            context["selection_source_turn_id"] = prior_context["selection_source_turn_id"]
+            if prior_context.get("selection_source_turn_id"):
+                context["selection_source_turn_id"] = prior_context["selection_source_turn_id"]
             context.pop("structured_skill_target", None)
             context.pop("selected_content_source", None)
             context["capability_native_opt_out"] = True
@@ -480,6 +490,11 @@ def accept_turn(
             context.pop("structured_skill_target", None)
             context.pop("selected_content_source", None)
             context["capability_native_opt_out"] = True
+
+    if explicitly_declines_skills(content):
+        context["capability_native_opt_out"] = True
+        context.pop("structured_skill_target", None)
+        context.pop("selected_content_source", None)
 
     from app.services.chat_source_continuation_policy import KEY, freeze
     from app.core.config import get_settings

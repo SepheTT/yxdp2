@@ -120,6 +120,7 @@ def resolve_public_run_target(
     user_id: str,
     is_admin: bool = False,
     version_id: str | None = None,
+    record_version_ids: list[str] | None = None,
 ) -> dict:
     """Resolve run target for public run page.
 
@@ -215,6 +216,21 @@ def resolve_public_run_target(
             result["block_message"] = "该技能未绑定任何文件，无法执行"
             return result
 
+    from app.services.patient_record_run_context import version_prerequisite
+    prerequisite = version_prerequisite(version, conn=conn, record_version_ids=record_version_ids, user_id=user_id)
+    if prerequisite is None and runtime_mode == 'workflow':
+        from app.services.batch_check_service import fixed_batch_child
+        definition = loads_json(version.get('compiled_dsl_json'), {}) or {}
+        child = fixed_batch_child(conn, definition)
+        if child:
+            pinned = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_id=%s AND skill_version_id=%s',
+                (child['skill_id'], child['skill_version_id']))
+            if pinned:
+                prerequisite = version_prerequisite(pinned, conn=conn, record_version_ids=record_version_ids, user_id=user_id)
+    if prerequisite:
+        result['block_reason'] = prerequisite['code']
+        result['block_message'] = prerequisite['message']
+        return result
     result["can_run"] = True
     return result
 
@@ -360,6 +376,7 @@ def get_run_config_v2(
     user_id: str,
     is_admin: bool = False,
     version_id: str | None = None,
+    record_version_ids: list[str] | None = None,
 ) -> Optional[dict]:
     run_target = resolve_public_run_target(
         conn,
@@ -367,6 +384,7 @@ def get_run_config_v2(
         user_id=user_id,
         is_admin=is_admin,
         version_id=version_id,
+        **(dict(record_version_ids=record_version_ids) if record_version_ids else {}),
     )
     skill = run_target.get("skill")
     if not skill:
@@ -465,6 +483,15 @@ def get_run_config_v2(
         block_reason = 'table_batch_unavailable'
         block_message = '这个能力的当前版本还没有可运行的表格流程，请联系创建者确认发布状态。'
 
+    alternatives = []
+    if block_reason == 'PATIENT_RECORD_FACTS_PAUSED':
+        for candidate in fetch_all(conn, "SELECT * FROM skill_versions WHERE skill_id=%s AND is_published=1 ORDER BY created_at DESC", (skill_id,)):
+            if candidate['skill_version_id'] == (version or {}).get('skill_version_id'):
+                continue
+            alternative = resolve_public_run_target(conn, skill_id, user_id=user_id, is_admin=is_admin,
+                version_id=candidate['skill_version_id'], record_version_ids=record_version_ids)
+            if alternative.get('can_run'):
+                alternatives.append(dict(version_id=candidate['skill_version_id'], label=candidate.get('version_label') or '其他已发布版本'))
     from app.services.published_version_display import published_version_numbers
     version_numbers = published_version_numbers(conn, [skill_id]) if version else {}
     return {
@@ -506,6 +533,7 @@ def get_run_config_v2(
         "can_run": can_run,
         "block_reason": block_reason,
         "block_message": block_message,
+        "alternative_versions": alternatives,
         "is_owner": run_target.get("is_owner", is_owner),
         "is_installed": run_target.get("is_installed", False),
         "effective_install_source": run_target.get("effective_install_source"),
@@ -1212,6 +1240,9 @@ def _finish_streamed_execution(run_id: str, version: dict, runtime_mode: str, ex
     result = None
     try:
         result = execute_fn()
+        from app.services.general_run_cancel_service import intent_requested
+        if conn is not None and intent_requested(conn, run_id):
+            result = {**result, 'status': 'cancelled', 'output': '', 'output_object': None}
         from app.services.common_result_exit_service import submit_result, submission_input
         result = submit_result(result, version=version, run_id=run_id,
             original_input=submission_input(version, None, conn=conn, run_id=run_id))
@@ -1283,7 +1314,9 @@ def _update_run_success(
             from app.services.general_task_service import _runtime_result_terminal_status
             from app.services.general_run_event_service import append_general_run_event
 
-            final_status = _runtime_result_terminal_status(result or {}, cancel_requested=bool(row.get("cancel_requested_at")))
+            from app.services.general_run_cancel_service import intent_requested
+            final_status = _runtime_result_terminal_status(result or {},
+                cancel_requested=bool(row.get("cancel_requested_at") or intent_requested(conn, run_id)))
             if (
                 (result or {}).get("patient_record_report_active") is True
                 and final_status == "success"

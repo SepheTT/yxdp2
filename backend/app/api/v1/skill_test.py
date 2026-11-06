@@ -148,6 +148,15 @@ def _cancel_saved_version_preview_run(
         or (not is_admin and str(row.get("user_id") or "") != user_id)
     ):
         raise HTTPException(status_code=404, detail="Preview run not found")
+    if row.get("status") in {"queued", "running"}:
+        from app.services.general_run_cancel_service import request_intent
+        intent = request_intent(conn, run_id, reason="user_stop")
+        conn.commit()  # Cancellation is durable before any row/event/FK lock.
+        available = conn.execute("SELECT run_id FROM general_runs WHERE run_id=%s "
+            "FOR NO KEY UPDATE SKIP LOCKED", (run_id,)).fetchone()
+        if not available:
+            return dict(run_id=run_id, status=row["status"], cancelled=False,
+                cancel_requested=True, cancel_requested_at=(intent or {}).get("requested_at"))
     from app.services.general_run_lifecycle_service import request_cancel_cascade
     request_cancel_cascade(conn, run_id, reason='user_stop', force_close=False)
     conn.commit()

@@ -57,6 +57,16 @@ class DescribeTests(unittest.TestCase):
         rewritten, _ = self.run_describe(raw, [reply(checks=['审查抑酸药合理性'])])
         self.assertEqual(rewritten['fallback_reason'], 'quote_unlocated')
 
+    def test_EX001_input_output_misplaced_in_purpose_are_reassigned_before_creation(self):
+        raw = '我是医院药师，输入药品名称、厂家和特殊人群，请只依据本品说明书回答是否能用、如何用。每条结论必须给原文和页码。'
+        result, contexts = self.run_describe(raw, [reply(purpose=[raw]), reply(
+            purpose=['我是医院药师'], input=['输入药品名称、厂家和特殊人群'],
+            basis=['请只依据本品说明书'], output=['回答是否能用、如何用', '每条结论必须给原文和页码'])])
+        self.assertEqual(len(contexts), 2)
+        self.assertIn('输入药品名称', result['sections']['input'])
+        self.assertIn('回答是否能用', result['sections']['output'])
+        self.assertNotIn('输入药品名称', result['sections']['purpose'])
+
     def test_headings_and_list_markers_go_with_the_text_they_head(self):
         # A prompt pasted from another tool: headings and "- " markers are not part of any quote.
         raw = '# Role\n你是一位药师。\n**核心身份定位**\n- 熟练掌握指南。\n- 熟悉流程。\n其他说明一句。\n# Workflow\n1. **解析药物**：识别药名。'

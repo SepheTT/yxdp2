@@ -139,7 +139,7 @@ class BatchMappingAcceptsModuleColumnsTests(unittest.TestCase):
         for tool_inputs in ({'module_one': {'extra': '名称'}}, {'module_two': {}}, {'unknown': {'value': '名称'}}):
             with self.subTest(tool_inputs=tool_inputs), self.assertRaises(HTTPException) as caught:
                 self.preview(tool_inputs)
-            self.assertEqual(caught.exception.detail, 'TABLE_MAPPING_INVALID')
+            self.assertIn(caught.exception.detail, ('tool_inputs_required', 'tool_inputs_invalid'))
 
     def test_runtime_read_checks_structure_without_pinned_declaration(self):
         from types import SimpleNamespace

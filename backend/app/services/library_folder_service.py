@@ -34,10 +34,13 @@ def list_folders(
     is_admin: bool = False,
     scope: Optional[str] = None,
     file_filters: Optional[dict[str, Any]] = None,
+    include_archived: bool = False,
 ) -> list[dict[str, Any]]:
     vis_sql, vis_params = _folder_visibility_where(conn, user_id=user_id, is_admin=is_admin)
     where_clauses = [vis_sql, "lf.deleted_at IS NULL"]
     params: list = list(vis_params)
+    if not include_archived:
+        where_clauses.append(active_folder_tree_sql('lf.folder_id'))
 
     if scope in ("system", "user"):
         where_clauses.append("lf.visibility_scope = %s")
@@ -69,7 +72,7 @@ def list_folders(
     rows = fetch_all(conn, f"""
         SELECT lf.folder_id, lf.folder_name, lf.visibility_scope,
                lf.owner_user_id, lf.parent_folder_id, lf.sort_order,
-               lf.created_at, lf.updated_at,
+               lf.created_at, lf.updated_at, lf.lifecycle_status,
                COUNT(f.file_id) AS file_count
         FROM library_folders lf
         LEFT JOIN files f ON f.folder_id = lf.folder_id
@@ -77,7 +80,7 @@ def list_folders(
         WHERE {where_sql}
         GROUP BY lf.folder_id, lf.folder_name, lf.visibility_scope,
                  lf.owner_user_id, lf.parent_folder_id, lf.sort_order,
-                 lf.created_at, lf.updated_at
+                 lf.created_at, lf.updated_at, lf.lifecycle_status
         ORDER BY lf.sort_order, lf.created_at
     """, tuple(params))
 
@@ -405,3 +408,33 @@ def _get_folder_or_raise(
     if not row:
         raise ValueError("FOLDER_NOT_FOUND")
     return dict(row)
+
+
+def active_folder_tree_sql(folder_expression):
+    # Expression is an owner-supplied SQL identifier, never a user value. UNION
+    # terminates even a corrupt cycle. Descendants inherit archive visibility;
+    # their independent states and every contained file state stay unchanged.
+    return f"""NOT EXISTS (WITH RECURSIVE ancestry AS (
+        SELECT folder_id,parent_folder_id,lifecycle_status FROM library_folders WHERE folder_id={folder_expression}
+        UNION SELECT p.folder_id,p.parent_folder_id,p.lifecycle_status FROM library_folders p
+        JOIN ancestry a ON p.folder_id=a.parent_folder_id)
+        SELECT 1 FROM ancestry WHERE lifecycle_status='archived')"""
+
+
+def set_folder_lifecycle(conn, *, folder_id, user_id, action, is_admin=False):
+    import json
+    if action not in ('archive','restore'):
+        raise ValueError('INVALID_LIFECYCLE_ACTION')
+    folder = fetch_one(conn, 'SELECT * FROM library_folders WHERE folder_id=%s AND deleted_at IS NULL FOR UPDATE', (folder_id,))
+    if not folder:
+        raise ValueError('FOLDER_NOT_FOUND')
+    _check_folder_write_permission(folder,user_id=user_id,is_admin=is_admin)
+    desired = 'archived' if action == 'archive' else 'active'
+    if folder.get('lifecycle_status','active') != desired:
+        now = utc_now_iso()
+        event = dict(action=action,actor=user_id,at=now,from_status=folder.get('lifecycle_status','active'),to_status=desired)
+        execute(conn, """UPDATE library_folders SET lifecycle_status=%s,updated_at=%s,
+            lifecycle_history_json=(COALESCE(lifecycle_history_json,'[]')::jsonb || %s::jsonb)::text
+            WHERE folder_id=%s""", (desired,now,json.dumps([event]),folder_id))
+        conn.commit()
+    return dict(fetch_one(conn,'SELECT * FROM library_folders WHERE folder_id=%s',(folder_id,)))

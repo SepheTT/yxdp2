@@ -194,3 +194,12 @@ def reuse_mapping(conn, run_id, user_id):
     _, error = table.read_access(conn, run_id, user_id)
     if error: raise HTTPException(403, error)
     return json.loads(marker['inputs']['mapping'])
+
+
+def preparation_error_code(error):
+    known = {'empty_data_rows', 'empty_table', 'unsupported_table_format', 'sheet_not_found',
+        'invalid_header_or_data_rows', 'mapping_or_data_out_of_bounds', 'required_columns_missing',
+        'mapping_column_conflict', 'table_bounds_exceeded', 'formula_cell_requires_verified_value',
+        'tool_inputs_required', 'tool_inputs_invalid', 'merge_crosses_data_boundary',
+        'data_merge_mapping_conflict', 'invalid_column_coordinate'}
+    return str(error) if str(error) in known else 'TABLE_MAPPING_INVALID'

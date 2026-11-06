@@ -57,6 +57,18 @@ class EncounterInputPGContracts(unittest.TestCase):
     def raw(self):
         return {'record': {'encounter_id': self.eid, 'version_id': self.vid}, 'focus': '关注用药'}
 
+    def test_entry_prerequisites_read_saved_facts_without_starting_a_run(self):
+        from app.services import patient_record_run_context as context
+        with self.connection() as conn, patch.object(context.facts, 'facts_enabled', return_value=False):
+            before = conn.execute('SELECT count(*) AS n FROM general_runs').fetchone()['n']
+            self.assertIsNone(context.version_prerequisite(self.version, conn=conn,
+                record_version_ids=[self.vid], user_id=self.owner))
+            conn.execute('UPDATE encounter_versions SET current_fact_generation_id=NULL WHERE version_id=%s', (self.vid,))
+            blocked = context.version_prerequisite(self.version, conn=conn,
+                record_version_ids=[self.vid], user_id=self.owner)
+            self.assertEqual(blocked['code'], 'PATIENT_RECORD_FACTS_PAUSED')
+            self.assertEqual(conn.execute('SELECT count(*) AS n FROM general_runs').fetchone()['n'], before)
+
     def launch(self, conn, stream, raw=None, user=None, version=None, files=None, case_id=None):
         raw = self.raw() if raw is None else raw
         user = user or self.owner

@@ -684,6 +684,8 @@ export type PlatformContext = {
 };
 
 export type SkillItem = {
+  run_available?: boolean;
+  run_block_message?: string | null;
   runnable_version_id?: string;
   runnable_version_label?: string;
   runnable_version_number?: number | null;
@@ -1018,6 +1020,7 @@ export type SkillRunConfigV2 = {
   can_run?: boolean;
   block_reason?: string | null;
   block_message?: string | null;
+  alternative_versions?: { version_id: string; label: string }[];
   is_owner?: boolean;
   is_installed?: boolean;
   effective_install_source?: "owner" | "user" | "system" | "default" | null;
@@ -3722,6 +3725,7 @@ export async function cancelChatRun(
 
 
 export async function listSkills(filters?: {
+  record_version_ids?: string[];
   encounter_input?: boolean;
   category?: string;
   status?: string;
@@ -3739,6 +3743,7 @@ export async function listSkills(filters?: {
   return requestJson<SkillItem[]>(
     withQuery("/skills", {
       encounter_input: filters?.encounter_input ? "true" : undefined,
+      record_version_ids: filters?.record_version_ids?.join(","),
       category: filters?.category,
       status: filters?.status,
       keyword: filters?.keyword,
@@ -8268,6 +8273,7 @@ export type DocumentKnowledgeSummary = {
 
 export type LibraryFolder = {
   folder_id: string;
+  lifecycle_status?: "active" | "archived";
   folder_name: string;
   visibility_scope: "system" | "user";
   owner_user_id: string;
@@ -8843,11 +8849,12 @@ export type LibraryFolderListResponse = {
 
 export async function listLibraryFolders(
   scope?: "system" | "user" | "system_kb",
-  pickerFilters?: Pick<LibraryFileQuery, "category" | "reference_documents_only" | "authoring_bindable_only" | "q">
+  pickerFilters?: Pick<LibraryFileQuery, "category" | "reference_documents_only" | "authoring_bindable_only" | "q"> & { include_archived?: boolean }
 ): Promise<LibraryFolderListResponse> {
   return requestJson<LibraryFolderListResponse>(
     withQuery("/library/folders", {
       scope,
+      include_archived: pickerFilters?.include_archived ? "true" : undefined,
       count_for_picker: pickerFilters ? "true" : undefined,
       category: pickerFilters?.category,
       reference_documents_only: pickerFilters?.reference_documents_only ? "true" : undefined,
@@ -8889,7 +8896,7 @@ export async function renameLibraryFolder(
  */
 export async function updateLibraryFolder(
   folderId: string,
-  changes: { folder_name?: string; parent_folder_id?: string },
+  changes: { folder_name?: string; parent_folder_id?: string; lifecycle_action?: "archive" | "restore" },
 ): Promise<LibraryFolder> {
   return requestJson<LibraryFolder>(`/library/folders/${encodeURIComponent(folderId)}`, {
     method: "PATCH",
@@ -9508,10 +9515,12 @@ export async function getSandboxBuildLog(buildId: string): Promise<string> {
 export async function getSkillRunConfigV2(
   skillId: string,
   versionId?: string | null,
+  recordVersionIds?: string[],
 ): Promise<SkillRunConfigV2> {
-  const pin = String(versionId ?? "").trim();
-  const query = pin ? `?version_id=${encodeURIComponent(pin)}` : "";
-  return requestJson<SkillRunConfigV2>(`/skills/${skillId}/run-config-v2${query}`);
+  return requestJson<SkillRunConfigV2>(withQuery(`/skills/${skillId}/run-config-v2`, {
+    version_id: String(versionId ?? "").trim() || undefined,
+    record_version_ids: recordVersionIds?.join(","),
+  }));
 }
 
 export async function listRuleCollections(): Promise<RuleCollectionOption[]> {

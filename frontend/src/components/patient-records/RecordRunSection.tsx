@@ -22,12 +22,12 @@ export function RecordRunEntry({ encounterId, versionId, disabled, unavailableRe
     if (!open) return;
     let live = true;
     setLoading(true); setError(""); setSkills([]); setSelection("");
-    void listSkills({ active_published: true, encounter_input: true }).then((items) => {
+    void listSkills({ active_published: true, encounter_input: true, record_version_ids: [versionId] }).then((items) => {
       if (live) setSkills(items);
     }).catch((reason) => { if (live) setError(patientRecordError(reason)); })
       .finally(() => { if (live) setLoading(false); });
     return () => { live = false; };
-  }, [open]);
+  }, [open, versionId]);
   return <div className="space-y-2">
     <Button variant="outline" disabled={disabled || Boolean(unavailableReason)} onClick={() => setOpen((value) => !value)}>运行能力</Button>
     {unavailableReason ? <p role="status" className="text-sm">{unavailableReason}</p> : null}
@@ -36,19 +36,20 @@ export function RecordRunEntry({ encounterId, versionId, disabled, unavailableRe
       <select aria-label="选择病历能力" className="h-10 w-full rounded-md border border-border bg-background px-3 text-sm"
         value={selection} onChange={(event) => setSelection(event.target.value)}>
         <option value="">请选择能力</option>
-        {skills.map((skill) => <option key={skill.skill_id} value={skill.skill_id}>
-          {skill.skill_name} · {skill.runnable_version_number ? `第 ${skill.runnable_version_number} 版` : "已发布"}
+        {skills.map((skill) => <option key={skill.skill_id} value={skill.skill_id} disabled={skill.run_available === false}>
+          {skill.skill_name}{skill.run_available === false ? "（暂不可用）" : ""} · {skill.runnable_version_number ? `第 ${skill.runnable_version_number} 版` : "已发布"}
         </option>)}
       </select>
       <Button disabled={disabled || Boolean(unavailableReason) || loading || !selection} onClick={() => {
         const skill = skills.find((item) => item.skill_id === selection);
-        if (!skill?.runnable_version_id) return;
+        if (!skill?.runnable_version_id || skill.run_available === false) return;
         const query = new URLSearchParams({ skill_version_id: skill.runnable_version_id,
           encounter_id: encounterId, record_version_id: versionId });
         router.push(`/skills/${encodeURIComponent(skill.skill_id)}/run?${query}`);
       }}>填写运行输入</Button>
       {loading ? <p role="status">正在读取可运行能力…</p> : !skills.length && !error ? <p>暂无可运行的病历能力。</p> : null}
-      {error ? <p role="alert">{error}</p> : null}
+      {skills.filter(s => s.run_available === false).map(s => <p key={s.skill_id} role="status" className="text-sm">{s.skill_name}：{s.run_block_message} <a href={`/skills/${encodeURIComponent(s.skill_id)}`} className="underline">选择其他版本</a></p>)}
+    {error ? <p role="alert">{error}</p> : null}
     </div> : null}
   </div>;
 }
