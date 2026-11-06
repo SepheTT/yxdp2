@@ -3349,6 +3349,9 @@ general_runs = Table(
     Column("options_json", Text),
     Column("output", Text),
     Column("output_object_json", Text),
+    Column("completion_state", String),
+    Column("limit_codes", ARRAY(Text)),
+    Column("completion_summary_json", Text),
     Column("output_file_id", String),
     Column("output_file_name", String),
     Column("output_file_size_bytes", Integer),
@@ -3390,6 +3393,8 @@ general_runs = Table(
     # the sealed output_object_json so the original result and its seal never change.
     Column("author_result_json", Text),
     Index("idx_general_runs_status", "status"),
+    Index("idx_general_runs_completion", "completion_state", "created_at"),
+    Index("idx_general_runs_limit_codes", "limit_codes", postgresql_using="gin"),
     Index("idx_general_runs_skill", "skill_id"),
     Index("idx_general_runs_parent_run_id", "parent_run_id"),
     Index(
@@ -6109,6 +6114,13 @@ def init_pg_tables() -> None:
            ON skill_regression_suites(skill_id, archetype, LOWER(suite_name))""",
         """CREATE INDEX IF NOT EXISTS idx_skill_regression_suites_name
            ON skill_regression_suites(skill_id, archetype, suite_name)""",
+        # Small persisted list projection. Historical rows remain unknown until
+        # scripts/ops/backfill_run_completion.py is explicitly run.
+        "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS completion_state VARCHAR",
+        "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS limit_codes TEXT[]",
+        "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS completion_summary_json TEXT",
+        "CREATE INDEX IF NOT EXISTS idx_general_runs_completion ON general_runs(completion_state,created_at)",
+        "CREATE INDEX IF NOT EXISTS idx_general_runs_limit_codes ON general_runs USING gin(limit_codes)",
         # Deep Agents runtime: general_runs
         "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS runtime_mode VARCHAR DEFAULT 'default'",
         "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS execution_protocol VARCHAR DEFAULT 'code_block_v1'",

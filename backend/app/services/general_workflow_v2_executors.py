@@ -22,6 +22,9 @@ frozen contract requires:
 """
 
 from __future__ import annotations
+
+from app.services.general_run_persistence import execute_run_write as execute
+
 from copy import deepcopy
 from app.llm.provider_quota import find_quota_error, ProviderQuotaExhausted, CODE as QUOTA_CODE
 
@@ -54,7 +57,7 @@ class ObservedLlmText(str):
                 unfinished=[dict(kind='unsubmitted', known=False, unknown_reason='model_output_truncated')]))
         return value
 
-from app.core.database import dumps_json, execute, fetch_all, fetch_one, loads_json
+from app.core.database import dumps_json, fetch_all, fetch_one, loads_json
 from app.services.general_workflow_v2_registry import (
     CASE_PORT_PREFIX,
     DEFAULT_OUTPUT_PORT,

@@ -3145,7 +3145,7 @@ export async function getChatFileParseStatus(fileId: string): Promise<{
   return requestJson(`/chat/files/${fileId}/parse-status`);
 }
 
-export async function listSkillRuns(query: ReviewQuery & { skill_version_id?: string }): Promise<ReviewListResponse> {
+export async function listSkillRuns(query: ReviewQuery & { skill_version_id?: string }, signal?: AbortSignal): Promise<ReviewListResponse> {
   return requestJson<ReviewListResponse>(
     withQuery("/skill-runs", {
       status: query.status,
@@ -3161,6 +3161,7 @@ export async function listSkillRuns(query: ReviewQuery & { skill_version_id?: st
       page: query.page ?? 1,
       page_size: query.page_size ?? 20,
     }),
+    { signal },
   );
 }
 

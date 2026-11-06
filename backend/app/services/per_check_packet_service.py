@@ -1,11 +1,14 @@
 """Opt-in single-pair execution inside the existing Python tool runtime."""
+
+from app.services.general_run_persistence import execute_run_write as execute
+
 from copy import deepcopy
 from types import SimpleNamespace
 import json
 import re
 
 from fastapi import HTTPException
-from app.core.database import get_conn, execute, fetch_one, loads_json, utc_now_iso
+from app.core.database import get_conn, fetch_one, loads_json, utc_now_iso
 from app.services import workflow_v2_iteration_store as store
 from app.services.check_items_contract import COLUMNS, CODES, ItemIdentityError, digest, render, validate_saved, authorize_saved_sources, build_check_items_report, qualify_no_concern_reference_checks
 from app.services.per_check_packet_contract import INTERNAL_KEY, validate_packet_snapshot, require_packet_executor

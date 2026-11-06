@@ -2,6 +2,9 @@
 
 No business vocabulary, check list, threshold or model route belongs here.
 """
+
+from app.services.general_run_persistence import execute_run_write as execute
+
 from copy import copy, deepcopy
 from collections import Counter
 from contextlib import nullcontext
@@ -15,7 +18,7 @@ from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
 
 from app.core.execution_settings import batch_concurrency, MAX_ITERATION_CONCURRENCY
 from fastapi import HTTPException
-from app.core.database import dumps_json, loads_json, execute, fetch_one, fetch_all, utc_now_iso
+from app.core.database import dumps_json, loads_json, fetch_one, fetch_all, utc_now_iso
 from app.services.general_workflow_v2_executors import NodeFailure, RuntimeValue, NodeResult, WorkflowReceiptRegistry
 from app.services.table_review_result_contract import bind_guideline_delivery, TableReviewProtocolError, _normalized
 

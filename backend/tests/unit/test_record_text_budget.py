@@ -33,7 +33,7 @@ class RecordTextBudgetTests(unittest.TestCase):
             return dict(unit_count=0 if chars is None else 715, text_chars=chars)
         conn = MagicMock()
         with patch('app.core.database.fetch_one', side_effect=read) as fetch, \
-             patch('app.core.database.execute') as execute:
+             patch.object(limits, 'execute') as execute:
             limits.freeze_bound_record_limits(conn, 'run', bound)
         saved = json.loads(execute.call_args.args[2][0])
         self.assertEqual(saved['untouched'], 'keep')
@@ -132,7 +132,7 @@ class RecordTextBudgetTests(unittest.TestCase):
     def test_general_route_and_missing_snapshot_are_unchanged(self):
         base = self.base(route='general')
         self.assertEqual(limits.record_text_budget(base, dict(record_text_chars=999999)), base)
-        with patch('app.core.database.fetch_one', return_value={}), patch('app.core.database.execute') as execute:
+        with patch('app.core.database.fetch_one', return_value={}), patch.object(limits, 'execute') as execute:
             limits.freeze_bound_record_limits(MagicMock(), 'run', {})
         execute.assert_not_called()
 

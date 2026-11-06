@@ -22,6 +22,9 @@ deliberately absent; the format dispatchers fail closed until it lands.
 
 from __future__ import annotations
 
+from app.services.general_run_persistence import execute_run_write as execute
+
+
 import hashlib
 import json
 import re
@@ -29,7 +32,7 @@ from copy import deepcopy
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
-from app.core.database import dumps_json, execute, fetch_all, fetch_one, loads_json
+from app.core.database import dumps_json, fetch_all, fetch_one, loads_json
 from app.services.general_workflow_v2_registry import (
     CASE_PORT_PREFIX,
     CONTROL_PORT,
