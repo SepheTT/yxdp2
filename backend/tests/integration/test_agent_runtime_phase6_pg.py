@@ -1641,21 +1641,36 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
         self.assertTrue(replay["capability_state_json"]["native_path_user_selected"])
 
     def test_prepare_recommendation_executor_receipt_history_and_frontend_chain(self) -> None:
-        """Actual Host/dispatcher/PG receipt/API projection -> actual TS parser/card.
+        self._assert_prepare_recommendation_chain(retry_with_filtered_row=False)
 
-        Only asset inventory/config and the unused sandbox transport are faked;
-        the candidate is never supplied directly to the frontend.
+    def test_prepare_retry_filters_unpublished_row_then_persists_selectable_recommendation(self) -> None:
+        self._assert_prepare_recommendation_chain(retry_with_filtered_row=True)
+
+    def _assert_prepare_recommendation_chain(self, *, retry_with_filtered_row: bool) -> None:
+        """Actual Host -> accepted job -> tool -> durable receipt -> TS parser/card.
+
+        Asset inventory/config and unused sandbox transport are fixtures. Host
+        reservations, candidate delivery, async execution and receipt writes use
+        production code and a private PostgreSQL schema. The retry scenario has
+        a complete catalog page with an unpublished row, as in the live failure.
         """
         from pathlib import Path
         import subprocess
         from unittest.mock import MagicMock
         from app.services import agent_default_tool_executor_service as executor
-        from app.services import agent_runtime_phase6_host_service as host
         from tests.unit.test_default_agent_capability_decision_protocol import _projection
 
         turn = accept_turn(self.conn, chat_session_id="chat-1", runtime_session_id="runtime-session-1",
             client_message_id="prepare-chain", content="检查所选病历", request_identity={},
             dispatch_context={"caller_role": "member", "composer_skill_mode": "prepare", "composer_intent": "material_task"})
+        # Give this fixture the same discovery/selection grants as ordinary chat.
+        self.grant = issue_grant(self.conn, subject_user_id="user-1", department_id="department-1",
+            allowed_tools=["list_skills", "request_skill_selection"],
+            resource_scope={"resource_kind": "chat_session", "resource_ids": ["chat-1"]},
+            max_effect="artifact_write", expires_at=self.now + timedelta(minutes=30), now=self.now,
+            derivation_key=self.key)
+        self.conn.execute("UPDATE agent_run_bindings SET initial_grant_id=%s WHERE run_id='runtime-run-1'",
+            (self.grant["grant_id"],))
         context = {**turn["dispatch_context_json"], "runtime_run_id": "runtime-run-1"}
         self.conn.execute("UPDATE chat_agent_turns SET runtime_run_id='runtime-run-1',dispatch_context_json=%s::jsonb WHERE turn_id=%s",
             (json.dumps(context), turn["turn_id"]))
@@ -1671,36 +1686,66 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
             input_schema={'fields': [dict(key='PRIVATE_KEY', label='一次就诊', type='encounter', required=True)]})
         projection = _projection('s0', auto=True)
         projection['display']['category'] = 'data_analysis'
+        unpublished = _projection('unpublished', auto=False)
+        unpublished['resolved_version_id'] = None
+        rows = [projection, unpublished, _projection('s1')] if retry_with_filtered_row else [projection]
+        def inventory(*_args, **kwargs):
+            if kwargs.get('query') == '首次无匹配':
+                return dict(items=[], total=0)
+            return dict(items=rows, total=len(rows))
+        def run_config(_conn, skill_id, **_kwargs):
+            if skill_id == 'unpublished':
+                raise ValueError('skill_material_requirements_unavailable')
+            return {**config, 'skill_id': skill_id, 'selected_version_id': f'version-{skill_id}'}
         workspace = Path('/tmp/composer-d-chain-unused')
         with patch.object(executor, 'get_conn', side_effect=self._get_conn), \
                 patch.object(executor, '_workspace', return_value=('workspace:chain', workspace, workspace)), \
                 patch.object(executor, 'LazySandboxSessionManager', return_value=MagicMock()), \
-                patch('app.services.skill_material_requirements_service.get_run_config_v2', return_value=config), \
-                patch('app.services.capability_library_service.list_capability_library', return_value=dict(items=[projection], total=1)):
-            for round_number, name, args in (
-                (1, 'list_skills', {'keyword': '病历'}),
-                (2, 'request_skill_selection', dict(skill_ids=['s0'], reason='confirmation_required', content_source={'kind': 'request'})),
-            ):
+                patch('app.services.skill_material_requirements_service.get_run_config_v2', side_effect=run_config), \
+                patch('app.services.capability_library_service.list_capability_library', side_effect=inventory):
+            calls = [('list_skills', {'keyword': '病历'})]
+            if retry_with_filtered_row:
+                calls.insert(0, ('list_skills', {'keyword': '首次无匹配'}))
+            calls.append(('request_skill_selection', dict(skill_ids=['s0'],
+                reason='confirmation_required', content_source={'kind': 'request'})))
+            for round_number, (name, args) in enumerate(calls, 1):
                 start_host_round(self.conn, runtime_run_id='runtime-run-1', attempt_id='attempt-1',
                     round_number=round_number, request_hash=canonical_sha256({'round': round_number}), now=self.now)
-                reserved = host.reserve_host_tool(self.conn, runtime_run_id='runtime-run-1', attempt_id='attempt-1',
-                    tool_name=name, args=args, now=self.now)
+                spec = next(spec for spec in frozen['tool_specs'] if spec['name'] == name)
+                invocation_id = f'018f3d2e-8f00-7abc-8def-{round_number:012x}'
+                envelope = dict(schema_version='agent-runtime.v1', invocation_id=invocation_id,
+                    run_id='runtime-run-1', attempt_id='attempt-1', tool_batch_id=f'batch:{invocation_id}',
+                    tool_batch_size=1, tool_batch_index=0, tool_name=name, args=args, args_hash='0' * 64,
+                    grant_id=self.grant['grant_id'], grant_token=self.grant['grant_token'],
+                    deadline_at=(self.now + timedelta(milliseconds=spec['timeout_ms'])).isoformat(
+                        timespec='microseconds').replace('+00:00', 'Z'),
+                    cancellation_id=f'cancel:{invocation_id}', replay_policy=spec['replay_policy'])
+                envelope['args_hash'] = canonical_domain_hash('tool_args_hash', envelope)
+                accept_async_tool(self.conn, body=envelope, grant_token=self.grant['grant_token'],
+                    now=self.now, derivation_key=self.key, allow_async=True)
                 self.conn.commit()
-                result, dispatched = executor._dispatch({**reserved, 'run_id': 'runtime-run-1',
-                    'invocation_id': str(uuid.uuid4()), 'resource_id': 'chat-1', 'subject_user_id': 'user-1',
-                    'tool_name': name, 'args_json': args})
-                result = executor._normalize_result(name, result)
-                self.assertTrue(result['ok'], result)
-                host.persist_host_tool_states(self.conn, runtime_run_id='runtime-run-1', attempt_id='attempt-1',
-                    capability=dispatched.capability_decision_state, orchestration=dispatched.orchestration_state,
-                    counters=dispatched.counters, expected_state_version=reserved['state_version'], now=self.now)
-                self.conn.commit()
+                receipt = execute_agent_runtime_tool_job_sync(invocation_id, worker_id='prepare-chain',
+                    now=self.now, completion_clock=lambda: self.now + timedelta(seconds=1))
+                result = receipt['result']
+                if retry_with_filtered_row and round_number == 1:
+                    self.assertEqual(receipt['status'], 'failed')
+                    self.assertEqual(result['code'], 'capability_discovery_empty')
+                else:
+                    self.assertEqual(receipt['status'], 'succeeded', result)
+                    self.assertTrue(result['ok'], result)
+                    if name == 'list_skills':
+                        self.assertFalse(result['truncated'])
+                        self.assertEqual([row['skill_id'] for row in result['skills']],
+                            ['s0', 's1'] if retry_with_filtered_row else ['s0'])
+                if name == 'request_skill_selection':
+                    self.assertEqual(receipt['result']['control'], 'request_user_selection')
+                    self.assertTrue(receipt['effect_committed'])
+                    self.assertFalse(receipt['termination_eligible'])
+                    replay = execute_agent_runtime_tool_job_sync(invocation_id, worker_id='replay', now=self.now)
+                    self.assertFalse(replay['claimed'])
 
         self.assertEqual(result['selection']['candidates'][0]['category'], 'data_analysis')
         self.assertEqual(result['selection']['candidates'][0]['material_requirements']['fields'][0]['label'], '一次就诊')
-        self._insert_tool_receipt(invocation_id=str(uuid.uuid4()), receipt_id='prepare-chain-receipt',
-            tool_name='request_skill_selection', result=result)
-        self.conn.commit()
         # Read the committed receipt through a fresh connection, as SSE and a
         # subsequent session GET do. Neither path relies on in-memory candidates.
         progress = {'call': dict(runId='runtime-run-1', status='success', events=[])}
@@ -1708,6 +1753,16 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
             _attach_capability_selection_events(restored, progress)
             _attach_capability_selection_events(restored, progress)
         self.assertEqual(len(progress['call']['events']), 1)
+        self.assertEqual(self.conn.execute(
+            "SELECT count(*) AS n FROM domain_tool_receipts WHERE tool_name='request_skill_selection'"
+        ).fetchone()['n'], 1)
+        state = self.conn.execute(
+            "SELECT capability_state_json FROM agent_host_runs WHERE runtime_run_id='runtime-run-1'"
+        ).fetchone()['capability_state_json']
+        self.assertNotIn('unpublished', state['delivered_candidates'])
+        self.assertEqual(set(state['delivered_candidates']),
+            {'s0', 's1'} if retry_with_filtered_row else {'s0'})
+        self.assertEqual(state['terminal_reason'], 'selection_required')
         self.assertNotIn('PRIVATE_KEY', json.dumps(progress))
         self.assertEqual(self.conn.execute('SELECT count(*) AS n FROM general_runs').fetchone()['n'], 0)
 
