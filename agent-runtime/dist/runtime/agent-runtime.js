@@ -54,6 +54,14 @@ export class AgentRuntimeService {
             throw new Error("agent_runtime_not_enabled");
         this.schema = config.pgSchema;
         this.pool = new Pool({ connectionString: config.pgDsn, max: config.pgPoolMax });
+        // An idle client dropped by Postgres (restart, OOM kill) emits "error" on the pool.
+        // Unhandled, it kills the whole process; the pool already discards that client.
+        this.pool.on("error", (error) => {
+            process.stderr.write(`${JSON.stringify({
+                event: "agent_runtime_pg_idle_client_error",
+                error: error instanceof Error ? error.message : String(error),
+            })}\n`);
+        });
         this.repository = new PostgresSessionRepository({
             pool: this.pool,
             schema: config.pgSchema,
