@@ -15,6 +15,7 @@ from app.services.launch_contract_service import (
     resolve_version_completion_contract,
 )
 from app.services.tool_runtime.registry import BudgetClass, Realm, ToolBuilder, ToolDispatchResult, ToolSpec
+from app.services.agent_material_prepare_policy import NO_MATCH, NO_MATCH_TEXT, discovery_only
 
 LIST_SKILLS_TOOL_NAME = "list_skills"
 RUN_SKILL_TOOL_NAME = "run_skill"
@@ -60,6 +61,7 @@ HOST_PRE_DISPATCH_DECISION_SOURCE = "host_pre_dispatch_multiple_candidates"
 HOST_PRE_DISPATCH_SELECTION_TERMINAL_REASON = "host_pre_dispatch_selection_required"
 HOST_PRE_DISPATCH_SELECTION_WARNING = "capability_decision_host_pre_dispatch_selection"
 CAPABILITY_SELECTION_TERMINAL_REASONS = frozenset({
+    NO_MATCH,
     "selection_required",
     "entry_shell_required",
     HOST_PRE_DISPATCH_SELECTION_TERMINAL_REASON,
@@ -110,6 +112,7 @@ def is_capability_selection_control(
         return False
 
     expected = {
+        LIST_SKILLS_TOOL_NAME: (NO_MATCH, NO_MATCH),
         REQUEST_SKILL_SELECTION_TOOL_NAME: (
             "skill_selection_required",
             "selection_required",
@@ -127,6 +130,16 @@ def is_capability_selection_control(
 
     selection = result.get("selection")
     candidates = selection.get("candidates") if isinstance(selection, dict) else None
+    if tool_name == LIST_SKILLS_TOOL_NAME:
+        budget = result.get('budget')
+        if not isinstance(budget, dict):
+            return False
+        used, maximum = budget.get('list_skills_calls'), budget.get('max_list_skills_calls')
+        return bool(result.get('ok') is True and result.get('skills') == []
+                    and result.get('truncated') is False and result.get('output') == NO_MATCH_TEXT
+                    and discovery_only(selection) and selection.get('reason') == 'no_match'
+                    and candidates == [] and type(used) is int and type(maximum) is int
+                    and maximum > 0 and used >= maximum)
     if not isinstance(candidates, list) or not candidates:
         return False
     return all(
@@ -1466,6 +1479,13 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                                 f"匹配 {matched_total} 个），请缩小关键词"
                             ),
                         })
+                    elif discovery_only(run_ctx.audit_source_context) and not skills and not retry_available:
+                        decision_state.record_pending([])
+                        decision_state.terminalize(NO_MATCH)
+                        payload.update(ok=True, code=NO_MATCH, terminal=True, terminal_reason=NO_MATCH,
+                            output=NO_MATCH_TEXT, display_title='暂无可用技能', display_summary=NO_MATCH_TEXT,
+                            selection=dict(reason='no_match', candidates=[], composer_skill_mode='prepare',
+                                           composer_intent='material_task'))
                     elif unavailable_candidates and not skills and retry_available:
                         # A matched catalog row is not evidence that it has an
                         # inline or dedicated action. Spend one focused retry

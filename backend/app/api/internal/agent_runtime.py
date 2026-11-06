@@ -426,6 +426,7 @@ def host_start(
     body: dict[str, Any] = Body(...),
     authorization: str | None = Header(default=None),
 ) -> dict[str, Any]:
+    from app.services.agent_material_prepare_policy import discovery_only, DISCOVERY_TOOLS
     _service_auth(authorization)
     full = {"attempt_id", "capability_state", "orchestration_state", "runtime_counters", "frozen_target"}
     if set(body) not in ({"attempt_id"}, full):
@@ -456,6 +457,8 @@ def host_start(
             conn.commit()
         return {
             **({"initial_tool_call": initial_call} if initial_call else {}),
+            **({'material_prepare_tools': sorted(DISCOVERY_TOOLS)}
+               if discovery_only(row['frozen_target_json']) else {}),
             "schema_version": "agent-runtime.v1",
             "run_id": run_id,
             "attempt_id": str(row["attempt_id"]),

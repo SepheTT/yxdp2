@@ -528,7 +528,7 @@ def _attach_capability_selection_events(conn, progress_by_tool_call: dict[str, d
                    ON host.runtime_run_id=invocation.run_id
             LEFT JOIN chat_agent_turns turn ON turn.runtime_run_id=invocation.run_id
                 WHERE invocation.run_id=%s
-                  AND invocation.tool_name IN ('request_skill_selection','run_skill')
+                  AND invocation.tool_name IN ('list_skills','request_skill_selection','run_skill')
                   AND receipt.status='succeeded'
                 ORDER BY invocation.created_at,invocation.invocation_id""",
             (run_id,),

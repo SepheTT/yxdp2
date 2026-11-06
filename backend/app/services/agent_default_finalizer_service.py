@@ -33,6 +33,7 @@ from app.services.tool_runtime.kb_citation_audit import (
     project_audited_kb_citations,
 )
 from app.services.tool_runtime.orchestration_tools import is_capability_selection_control
+from app.services.agent_material_prepare_policy import DISCOVERY_TOOLS, NO_MATCH_TEXT, discovery_only
 
 
 KB_EVIDENCE_BINDING_FAILED_CODE = "kb_evidence_binding_failed"
@@ -517,7 +518,7 @@ def _compose_composable_final_text(
     # A selection is Host control, not a model-authored factual answer. Never
     # exempt the model candidate: replace it with the verified fixed status.
     selection_required = bool(
-        capability_status and capability_status.get("kind") in {"selection_required", "selection_unresolved"}
+        capability_status and capability_status.get("kind") in {"selection_required", "selection_unresolved", "selection_no_match"}
     )
     candidate = "" if selection_required else candidate_text.strip()
     ordinary: dict[str, Any] | None = None
@@ -605,6 +606,8 @@ def capability_status_for_finalization(
             capability_executed=capability_executed,
             child_run_exists=bool((child or {}).get("child_exists", True)),
         ):
+            if (row['result_json'].get('selection') or {}).get('reason') == 'no_match':
+                return {'kind': 'selection_no_match', 'text': NO_MATCH_TEXT}
             return {"kind": "selection_required", "text": "请选择一个能力继续。"}
     # Pi argument rejection happens before Python dispatch and produces no
     # selection receipt. A durable discovery must not become a source-QA task
@@ -899,7 +902,19 @@ def finalize_default_agent_assistant(
     except AgentRuntimeContractError:
         _fatal(conn, run_id, "agent_finalizer_grounded_facts_contract_invalid", now)
     evidence_refs = sorted({str(ref) for row in rows for ref in row.get("evidence_refs") or []})
-    if controlled_contract is not None:
+    if discovery_only(frozen_target):
+        if any(row.get('tool_name') not in DISCOVERY_TOOLS for row in rows):
+            _fatal(conn, run_id, 'material_prepare_tool_forbidden', now)
+        status = capability_status_for_finalization(conn, rows=rows, run_id=run_id,
+            attempt_id=str(body['attempt_id']), capability_executed=False)
+        # Model prose cannot turn a material preparation into native execution,
+        # even if the model stops before discovery/selection has completed.
+        status = status or {'kind': 'selection_unresolved',
+                           'text': '尚未完成技能选择，请从“技能”菜单选择，或联系管理员安装。'}
+        artifact_projection['capability_status'] = status
+        final_text = status['text']
+        finalization_kind = 'generic_citation_audit'
+    elif controlled_contract is not None:
         from app.services.agent_controlled_excerpt_contract_service import (
             CONTRACT_VERSION,
             PRIOR_MEDICAL_CONTRACT_VERSION,

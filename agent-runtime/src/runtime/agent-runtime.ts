@@ -735,6 +735,12 @@ export class AgentRuntimeService {
       : async (payload: JsonValue): Promise<JsonValue> => {
           const current = authorization.current;
           if (current === undefined) throw new Error("agent_runtime_gateway_authorization_missing");
+          const identity = { run_id: current.runId, attempt_id: current.attemptId };
+          payload = await toolGateway.projectMaterialPreparation(identity, payload);
+          if (toolGateway.isMaterialPreparation(identity)) {
+            await toolGateway.prepareDefaultAgentModelRound(identity);
+            return payload;
+          }
           const payloadContext = (payload as Record<string, unknown>).context as Record<string, unknown>;
           const payloadMessages = Array.isArray(payloadContext?.messages)
             ? payloadContext.messages as import("@earendil-works/pi-agent-core").AgentMessage[]
@@ -781,10 +787,12 @@ export class AgentRuntimeService {
           if (current === undefined) throw new Error("agent_runtime_gateway_authorization_missing");
           return toolGateway.initialSelectedSkillCall({ run_id: current.runId, attempt_id: current.attemptId });
         },
-        beforeRequest: qfoModelBoundary ?? (async () => {
+        beforeRequest: qfoModelBoundary ?? (async (payload: JsonValue) => {
           const current = authorization.current;
           if (current === undefined) throw new Error("agent_runtime_gateway_authorization_missing");
+          const projected = await toolGateway.projectMaterialPreparation({run_id: current.runId, attempt_id: current.attemptId}, payload);
           await toolGateway.prepareDefaultAgentModelRound({ run_id: current.runId, attempt_id: current.attemptId });
+          return projected;
         }),
       }),
       ...(executionProfile?.controlledPublicationContractHash === undefined
@@ -796,6 +804,12 @@ export class AgentRuntimeService {
       session,
       executionProfile?.toolSpecs ?? [],
       () => authorization.current,
+      Date.now,
+      async (name) => {
+        const current = authorization.current;
+        if (current === undefined) throw new Error('agent_tool_authorization_missing');
+        await toolGateway.assertDefaultAgentToolAllowed({run_id: current.runId, attempt_id: current.attemptId}, name);
+      },
     );
     const tools = [...localTools.tools, ...toolGateway.tools];
     const runtime: RuntimeSession = {

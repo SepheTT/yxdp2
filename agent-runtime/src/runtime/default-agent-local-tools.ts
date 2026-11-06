@@ -46,6 +46,7 @@ export class DefaultAgentLocalTools {
     specs: readonly ExecutionToolSpec[],
     private readonly authorization: () => GatewayAuthorization | undefined,
     private readonly now: () => number = Date.now,
+    private readonly assertToolAllowed?: (name: string) => Promise<void>,
   ) {
     const selected = specs.filter((spec) => spec.owner === "node");
     if (selected.some((spec) => !TASK_NAMES.has(spec.name) || spec.execution_mode !== "immediate")) {
@@ -65,6 +66,7 @@ export class DefaultAgentLocalTools {
       execute: async (_toolCallId, rawArgs, _signal, _onUpdate, _context, invocation) => {
         const authorization = this.authorization();
         if (authorization === undefined) throw new Error("agent_tool_authorization_missing");
+        await this.assertToolAllowed?.(spec.name);
         const args = record(rawArgs, "agent_task_args_invalid");
         const argsHash = canonicalSha256(args);
         const receiptKey = `${NODE_RECEIPT_PREFIX}${invocation.invocationId}`;

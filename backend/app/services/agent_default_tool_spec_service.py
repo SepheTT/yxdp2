@@ -493,8 +493,14 @@ def get_default_agent_tool_specs(
     controlled_contract: dict[str, Any] | None = None,
     composable_qfo: bool = False,
     fixed_document: bool = False,
+    material_prepare: bool = False,
 ) -> list[dict[str, Any]]:
     """Return the stable, sorted execution-profile ToolSpec projection."""
+
+    if material_prepare:
+        from app.services.agent_material_prepare_policy import DISCOVERY_TOOLS
+        return sorted((_descriptor(schema) for schema in _catalog_schemas(include_web_search=False)
+                       if schema['function']['name'] in DISCOVERY_TOOLS), key=lambda spec: spec['name'])
 
     if controlled_contract is not None:
         return [controlled_document_source_tool_spec(controlled_contract)]
