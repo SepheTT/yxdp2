@@ -3300,7 +3300,14 @@ export const MessageBubble = React.memo(function MessageBubble({
       return true;
     });
   }, [isUser, message, messageBlocks]);
-  const piActivity = piDefaultAgentBlock?.runProgress?.activity;
+  // CompletionReceipt can qualify the run before Chat has delivered its
+  // terminal selection/text. Use the same delivery boundary as the composer
+  // Stop button; an early success snapshot must not announce an empty result.
+  const piDeliveryPending = isPiDefaultAgentTurn && isStreaming;
+  const rawPiActivity = piDefaultAgentBlock?.runProgress?.activity;
+  const piActivity = piDeliveryPending && rawPiActivity?.run_status === "success"
+    ? { ...rawPiActivity, run_status: "running" as const }
+    : rawPiActivity;
   const [selectedKnowledgeSourceRef, setSelectedKnowledgeSourceRef] = useState<string | null>(null);
   const [previewKnowledgeSourceRef, setPreviewKnowledgeSourceRef] = useState<string | null>(null);
   const previewKnowledgeSource = previewKnowledgeSourceRef
@@ -3414,7 +3421,11 @@ export const MessageBubble = React.memo(function MessageBubble({
   const turnCardNode = !isUser && !isSourceQaTurn && !documentAnswerEnvelope && turnView.kind !== "plain" ? (
     <AssistantTurnCard
       key={`${message.id}:assistant-turn`}
-      view={turnView}
+      view={piDeliveryPending && turnView.status === "success" ? {
+        ...turnView,
+        status: "running",
+        displayTitle: turnView.displayTitle === "已生成结果" ? "正在处理你的请求" : turnView.displayTitle,
+      } : turnView}
       artifactPanelState={artifactPanelState}
       onOpenArtifact={onOpenArtifact}
       onOpenSessionFiles={onOpenSessionFiles}
