@@ -78,7 +78,7 @@ export function SkillRunMaterialForm({ config, draft, onChange, disabled = false
       <Label htmlFor={id} className={compact ? 'min-w-24 pt-2 text-xs' : ''}>{label}{field.required ? ' *' : ''}</Label>
       <div className="min-w-0 flex-1 space-y-2">
         {type === 'encounter' || type === 'list<encounter>' ? <RecordSelectionSummary records={draft.recordsByField[key] || []}
-          max={flow && type === 'encounter' || recordFields.length > 1 && type === 'encounter' ? 1 : BATCH_OBJECT_MAX}
+          max={type === 'encounter' || field.multiple === false ? 1 : BATCH_OBJECT_MAX}
           showLimit={type === 'list<encounter>'}
           onEdit={() => setPickerField(key)} onClear={() => setRecords(key, [])} disabled={disabled} compact={compact} />
           : type === 'file' || type === 'list<file>' ? <Input id={id} aria-label={label} type="file" multiple={type === 'list<file>'} disabled={disabled}
@@ -114,7 +114,7 @@ export function SkillRunMaterialForm({ config, draft, onChange, disabled = false
     <p role="status" className={validation.ready ? 'text-xs text-success-fg' : 'text-xs text-muted-foreground'}>{materialStatus(validation, records.length)}</p>
     {files.some(f => f.metadataError || f.status === 'missing') || draft.batchReadiness?.ready === false ? <Button type="button" size="sm" variant="link" disabled={disabled} onClick={retry}><RefreshCw className="mr-1 size-3" />重新核对材料</Button> : null}
     {pickerField && !disabled ? <RecordPicker open skillId={config.skill_id} value={draft.recordsByField[pickerField] || []}
-      max={fields.find(f => f.key === pickerField)?.type === 'encounter' && (flow || recordFields.length > 1) ? 1 : BATCH_OBJECT_MAX}
+      max={fields.find(f => f.key === pickerField)?.type === 'encounter' || fields.find(f => f.key === pickerField)?.multiple === false ? 1 : BATCH_OBJECT_MAX}
       onOpenChange={open => { if (!open) setPickerField(null); }} onConfirm={selected => setRecords(pickerField, selected)} /> : null}
   </div>;
 }

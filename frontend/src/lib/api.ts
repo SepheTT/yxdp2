@@ -7271,6 +7271,7 @@ export type ChatSession = {
 };
 
 export type ApiChatMessage = {
+  composerRecord?: { encounter_id: string; version_id: string; label: string; source_turn_id: string };
   messageType?: 'skill_run_request' | 'skill_run_card';
   skillRunCard?: ChatSkillRunCardData;
   id: string;
@@ -7349,6 +7350,7 @@ export type ChatSessionDetail = ChatSession & {
 
 /** Body for POST /chat/sessions/:id/messages */
 export type SendChatMessageBody = {
+  composer_record?: { encounter_id: string; version_id: string; label: string };
   composer_skill_mode?: 'prepare';
   composer_intent?: 'material_task';
   source_qa_mode?: "source_qa" | "enhanced";

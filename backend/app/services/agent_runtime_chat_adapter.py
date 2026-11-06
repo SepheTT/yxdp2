@@ -510,7 +510,13 @@ def accept_turn(
     context["runtime_run_id"] = runtime_run_id
     user_message_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"chat-user:{run_seed}"))
     parent_message_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"chat-parent:{run_seed}"))
+    turn_id = "chat_turn_" + hashlib.sha256(run_seed.encode("utf-8")).hexdigest()[:48]
     meta = dict(message_meta or {})
+    if meta.get('tool_args_json'):
+        user_meta = json.loads(meta['tool_args_json'])
+        if user_meta.get('composer_record'):
+            user_meta['composer_record_turn_id'] = turn_id
+            meta['tool_args_json'] = json.dumps(user_meta, ensure_ascii=False)
     user = _insert_message(
         conn,
         message_id=user_message_id,
@@ -522,7 +528,6 @@ def accept_turn(
         **meta,
     )
     context["initial_message_timestamp_ms"] = _utc_epoch_milliseconds(user.get("created_at"))
-    turn_id = "chat_turn_" + hashlib.sha256(run_seed.encode("utf-8")).hexdigest()[:48]
     if isinstance(context.get("content_work_context"), dict):
         context["content_work_context"] = {
             **context["content_work_context"],

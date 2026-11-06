@@ -621,9 +621,22 @@ def core_to_ui_messages(
         text_part = {"type": "text", "text": content}
         runtime_ref = str(row.get("runtime_ref_id") or "")
         reference_owner = row_msg_id if role == "assistant" and runtime_ref.startswith("run:") and runtime_ref.endswith(":final") else None
+        composer_record = None
+        if role == 'user':
+            try:
+                meta = json.loads(row.get('tool_args_json') or '{}')
+                record = meta.get('composer_record')
+                if (isinstance(record, dict)
+                        and all(isinstance(record.get(k), str) and record[k] for k in ('encounter_id', 'version_id', 'label'))
+                        and isinstance(meta.get('composer_record_turn_id'), str) and meta['composer_record_turn_id']):
+                    composer_record = {**record, 'source_turn_id': meta['composer_record_turn_id']}
+            except (ValueError, TypeError, AttributeError):
+                pass
 
         if (
             ui_messages
+            and composer_record is None
+            and not ui_messages[-1].get('composerRecord')
             and ui_messages[-1]["role"] == row["role"]
             and ui_messages[-1].get("messageType") not in {"skill_run_request", "skill_run_card"}
             and source_qa is None
@@ -664,6 +677,8 @@ def core_to_ui_messages(
             }
             if reference_owner:
                 msg["modelReferenceSourceMessageId"] = reference_owner
+            if composer_record is not None:
+                msg['composerRecord'] = composer_record
             if has_artifact:
                 msg["hasArtifact"] = True
             if row_metas:

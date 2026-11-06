@@ -6,6 +6,11 @@ import type { RunProgressState } from '@/lib/run-progress';
 const api = require('@/lib/api');
 const posts: Record<string, unknown>[] = [], reads: string[][] = [];
 let configStatus = 'valid';
+let recordRequired = false, recordDenied = false;
+let fixedVersionMissing = false;
+let restoredHistory: unknown[] = [];
+const recordChecks: string[] = [];
+const persistedRecord = { encounter_id: 'SENT_RECORD', version_id: 'SENT_FIXED_VERSION', label: '发送时的病历', source_turn_id: 'origin' };
 const skill = { skill_id: 'material', skill_name: '材料整理', skill_category: 'data_analysis', skill_scope: 'general', status: 'published' };
 const config = { ...skill, selected_version_id: 'fixed-v1', selected_version_published: true, can_run: true,
   input_schema: { fields: [{ key: 'requirement', label: '处理要求', type: 'text', required: true }] } };
@@ -29,12 +34,15 @@ mock('@/lib/api', { ...api,
   listSkills: async () => [skill],
   listChatModels: async () => ({ models: [], chat_skill_launch_supported: true, source_qa_enabled: true, source_qa_default_enabled: true }),
   createChatSession: async () => ({ session_id: 'new-material-chat' }),
-  listRunnableEncounters: async () => ({ items: [{ encounter_id: 'LOCAL_ONLY_RECORD', default_run_ready: true }], total: 1 }),
-  listPatientRecordEncounterVersions: async () => ({ items: [{ version_id: 'LOCAL_ONLY_VERSION', status: 'active', processing: { classification: { run_ready: true } } }] }),
+  listRunnableEncounters: async () => ({ items: recordDenied ? [] : ['LOCAL_ONLY_RECORD', 'SENT_RECORD'].map(id => ({ encounter_id: id,
+    display_summary: id === 'SENT_RECORD' ? '发送时的病历' : '当前明确选择的病历', identifier_summary: [], default_readable_version_id: 'NEWER_VERSION', default_run_ready: true })), total: recordDenied ? 0 : 2 }),
+  getPatientRecordEncounter: async () => { throw Error('无权访问所选病历'); },
+  listPatientRecordEncounterVersions: async (id: string) => { recordChecks.push(id); if (recordDenied) throw Error('无权访问所选病历');
+    return { items: (fixedVersionMissing ? ['NEWER_VERSION'] : ['LOCAL_ONLY_VERSION', 'SENT_FIXED_VERSION', 'NEWER_VERSION']).map(version_id => ({ version_id, status: 'active', processing: { classification: { run_ready: true } } })) }; },
   getSkillRunConfigV2: async (id: string, version: string) => { reads.push([id, version]);
     if (configStatus === 'denied') throw Error('所选技能已无运行权限');
-    return { ...config, selected_version_id: configStatus === 'stale' ? 'new-v2' : 'fixed-v1' }; },
-  getChatSession: async () => ({ messages: [], run_progress_by_tool_call: { tool: progress } }),
+    return { ...config, ...(recordRequired ? { input_schema: { fields: [{ key: 'record', label: '一次就诊', type: 'encounter', required: true }] } } : {}), selected_version_id: configStatus === 'stale' ? 'new-v2' : 'fixed-v1' }; },
+  getChatSession: async () => ({ messages: restoredHistory, run_progress_by_tool_call: { tool: progress } }),
   createUnifiedSkillRun: async (body: Record<string, unknown>) => { posts.push(body); return { run_id: 'formal' }; },
 });
 globalThis.fetch = async (_url, options) => {
@@ -43,10 +51,72 @@ globalThis.fetch = async (_url, options) => {
 };
 const { render, screen, fireEvent, waitFor, cleanup } = require('@testing-library/react') as typeof import('@testing-library/react');
 const { ChatView } = require('./ChatView') as typeof import('./ChatView');
-function show() { return render(<ChatView sessionId="existing" session={{ session_id: 'existing', session_type: 'chat', runtime_kind: 'pi_v1',
-  runtime_lifecycle_state: 'open', chat_skill_launch_supported: true, source_qa_enabled: true, source_qa_preferences: { default: 'source-qa/v2' } } as never} initialMessages={messages as never}
+function show(history: unknown[] = messages) { restoredHistory = history; return render(<ChatView sessionId="existing" session={{ session_id: 'existing', session_type: 'chat', runtime_kind: 'pi_v1',
+  runtime_lifecycle_state: 'open', chat_skill_launch_supported: true, source_qa_enabled: true, source_qa_preferences: { default: 'source-qa/v2' } } as never} initialMessages={history as never}
   initialRunProgressByToolCall={{ tool: progress }} models={[]} skills={[skill] as never} onSessionUpdate={() => {}} />); }
-afterEach(() => { cleanup(); posts.length = reads.length = 0; configStatus = 'valid'; sessionStorage.clear(); });
+afterEach(() => { cleanup(); posts.length = reads.length = recordChecks.length = 0; configStatus = 'valid'; recordRequired = recordDenied = fixedVersionMissing = false; restoredHistory = []; sessionStorage.clear(); });
+
+const recordHistory = () => [{ id: 'original-user', role: 'user', content: '请推荐能处理所选病历的技能', parts: [], composerRecord: persistedRecord }, ...messages,
+  { id: 'other-user', role: 'user', content: '另一个任务', parts: [], composerRecord: { ...persistedRecord, encounter_id: 'OTHER_RECORD', source_turn_id: 'other-turn' } }];
+
+test('refresh restores only the recommendation turn record; use-this revalidates and never POSTs', async () => {
+  recordRequired = true;
+  const view = show(recordHistory());
+  view.unmount(); sessionStorage.clear(); // No browser draft survives the refresh.
+  show(recordHistory());
+  assert.equal(recordChecks.length, 0); assert.equal(posts.length, 0);
+  fireEvent.click(screen.getByRole('button', { name: '用这个：材料整理' }));
+  await waitFor(() => assert.ok(screen.getByText('发送时的病历 · 固定版本 · 可处理')));
+  assert.deepEqual(recordChecks, ['SENT_RECORD']);
+  assert.equal(screen.queryByText(/还缺：一次就诊/), null);
+  assert.equal(posts.length, 0);
+});
+
+test('restored record without current access stays missing and never POSTs', async () => {
+  recordRequired = recordDenied = true; show(recordHistory());
+  fireEvent.click(screen.getByRole('button', { name: '用这个：材料整理' }));
+  await waitFor(() => assert.ok(screen.getByText(/还缺：一次就诊.*无权访问所选病历/)));
+  assert.equal(screen.queryByText(/固定版本 · 可处理/), null);
+  assert.equal((screen.getByRole('button', { name: '发送消息' }) as HTMLButtonElement).disabled, true);
+  assert.equal(posts.length, 0);
+});
+
+test('the current explicitly chosen record wins over the recommendation snapshot', async () => {
+  recordRequired = true; show(recordHistory()); await chooseMaterialRecord();
+  fireEvent.click(screen.getByRole('button', { name: '用这个：材料整理' }));
+  await waitFor(() => assert.ok(screen.getByText('当前明确选择的病历 · 固定版本 · 可处理')));
+  assert.deepEqual(recordChecks, ['LOCAL_ONLY_RECORD']);
+  assert.equal(screen.queryByText('发送时的病历 · 固定版本 · 可处理'), null);
+  assert.equal(posts.length, 0);
+});
+
+test('a missing fixed version stays missing even when a newer runnable version exists', async () => {
+  recordRequired = fixedVersionMissing = true; show(recordHistory());
+  fireEvent.click(screen.getByRole('button', { name: '用这个：材料整理' }));
+  await waitFor(() => assert.ok(screen.getByText(/还缺：一次就诊.*预选病历暂不可运行/)));
+  assert.equal(screen.queryByText(/固定版本 · 可处理/), null);
+  assert.equal(posts.length, 0);
+});
+
+test('a newly chosen record replaces the record retained by cancelling the checklist', async () => {
+  recordRequired = true; show(recordHistory());
+  fireEvent.click(screen.getByRole('button', { name: '用这个：材料整理' }));
+  await waitFor(() => assert.ok(screen.getByText('发送时的病历 · 固定版本 · 可处理')));
+  fireEvent.click(screen.getByRole('button', { name: '取消技能 材料整理' }));
+  await chooseMaterialRecord();
+  fireEvent.click(screen.getByRole('button', { name: '用这个：材料整理' }));
+  await waitFor(() => assert.ok(screen.getByText('当前明确选择的病历 · 固定版本 · 可处理')));
+  assert.equal(screen.queryByText('发送时的病历 · 固定版本 · 可处理'), null);
+  assert.equal(screen.queryByText(/份病历将逐份检查/), null);
+  assert.equal(posts.length, 0);
+});
+
+test('old history without a saved record stays missing rather than guessing a record', async () => {
+  recordRequired = true; show();
+  fireEvent.click(screen.getByRole('button', { name: '用这个：材料整理' }));
+  await waitFor(() => assert.ok(screen.getByText('还缺：一次就诊')));
+  assert.deepEqual(recordChecks, []); assert.equal(posts.length, 0);
+});
 
 test('terminal no-match receipt is promoted to the existing recommendation surface after history restore', () => {
   const events = progress.events;
@@ -126,11 +196,11 @@ test('record shortcut sends only material intent and keeps its fixed identity in
   assert.equal(posts[0].composer_intent, 'material_task');
   assert.equal(posts[0].composer_skill_mode, 'prepare');
   assert.equal('source_qa_mode' in posts[0], false);
-  assert.equal(JSON.stringify(posts[0]).includes('LOCAL_ONLY'), false);
+  assert.deepEqual(posts[0].composer_record, { encounter_id: 'LOCAL_ONLY_RECORD', version_id: 'LOCAL_ONLY_VERSION', label: '合成病历草稿' });
   assert.ok(screen.getByText('合成病历草稿'));
   assert.equal(input.value, '请推荐能处理所选病历的技能');
 });
-for (const mode of ['source_qa', 'enhanced'] as const) test(`new-task record shortcut with ${mode} hands off a task without Q&A mode or record IDs`, async () => {
+for (const mode of ['source_qa', 'enhanced'] as const) test(`new-task record shortcut with ${mode} persists the fixed record without Q&A mode`, async () => {
   const { NewTaskComposer } = require('./NewTaskComposer') as typeof import('./NewTaskComposer');
   const { parsePendingFirstTurn, pendingFirstTurnRequestBody } = require('./first-turn') as typeof import('./first-turn');
   render(<NewTaskComposer />);
@@ -147,7 +217,7 @@ for (const mode of ['source_qa', 'enhanced'] as const) test(`new-task record sho
   assert.equal(pending.composerIntent, 'material_task');
   assert.equal(pending.sourceQaMode, undefined);
   assert.equal('source_qa_mode' in pendingFirstTurnRequestBody(pending), false);
-  assert.equal(JSON.stringify(pendingFirstTurnRequestBody(pending)).includes('LOCAL_ONLY'), false);
+  assert.deepEqual(pendingFirstTurnRequestBody(pending).composer_record, { encounter_id: 'LOCAL_ONLY_RECORD', version_id: 'LOCAL_ONLY_VERSION', label: '合成病历草稿' });
   assert.equal(posts.length, 0);
   cleanup();
   render(<ChatView sessionId="new-material-chat" session={{ session_id: 'new-material-chat', session_type: 'chat', runtime_kind: 'pi_v1', source_qa_enabled: true } as never}
@@ -157,7 +227,7 @@ for (const mode of ['source_qa', 'enhanced'] as const) test(`new-task record sho
   assert.equal(posts[0].composer_skill_mode, 'prepare');
   assert.equal(posts[0].content, '帮我检查这份病历围手术期抗菌药物预防用药是否合理');
   assert.equal('source_qa_mode' in posts[0], false);
-  assert.equal(JSON.stringify(posts[0]).includes('LOCAL_ONLY'), false);
+  assert.deepEqual(posts[0].composer_record, { encounter_id: 'LOCAL_ONLY_RECORD', version_id: 'LOCAL_ONLY_VERSION', label: '合成病历草稿' });
 });
 
 test('restoring an older frozen material handoff strips its source_qa preference at transport', async () => {
@@ -181,5 +251,5 @@ test('cancelling a skill with unassigned records keeps task verification and rec
   await waitFor(() => assert.equal(posts.length, 1));
   assert.equal(posts[0].composer_intent, 'material_task');
   assert.equal('source_qa_mode' in posts[0], false);
-  assert.equal(JSON.stringify(posts[0]).includes('LOCAL_ONLY'), false);
+  assert.deepEqual(posts[0].composer_record, { encounter_id: 'LOCAL_ONLY_RECORD', version_id: 'LOCAL_ONLY_VERSION', label: '当前明确选择的病历' });
 });
