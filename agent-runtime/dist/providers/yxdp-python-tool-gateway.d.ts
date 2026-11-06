@@ -98,6 +98,21 @@ export declare class YxdpPythonToolGateway {
     constructor(options: ToolGatewayOptions);
     installTestBoundaryHook(hook: ((boundary: "receipt_parsed_before_persist") => Promise<void>) | undefined): void;
     private startedHostIdentity;
+    private toolPolicyIdentity;
+    private materialPrepareTools;
+    private captureToolPolicy;
+    isMaterialPreparation(identity: {
+        run_id: string;
+        attempt_id: string;
+    }): boolean;
+    assertDefaultAgentToolAllowed(identity: {
+        run_id: string;
+        attempt_id: string;
+    }, name: string): Promise<void>;
+    projectMaterialPreparation(identity: {
+        run_id: string;
+        attempt_id: string;
+    }, payload: JsonValue): Promise<JsonValue>;
     initialSelectedSkillCall(identity: {
         run_id: string;
         attempt_id: string;

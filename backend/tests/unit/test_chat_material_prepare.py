@@ -77,12 +77,17 @@ class MaterialPrepareTests(unittest.TestCase):
                 write.assert_not_called()
 
     def test_executor_blocks_execution_before_database_or_sandbox_even_with_legacy_snapshot(self):
-        for name in ('document_source_quote', 'list_files', 'read_file', 'search_skill_kb', 'run_skill'):
-            with patch.object(executor, 'get_conn') as conn:
-                result, ctx = executor._dispatch(dict(tool_name=name, frozen_target_json=self.context))
-            self.assertEqual(result['code'], 'material_prepare_tool_forbidden')
-            self.assertIsNone(ctx)
-            conn.assert_not_called()
+        for source in (None, 'requested', 'default'):
+            frozen = dict(self.context)
+            if source:
+                frozen['structured_skill_target'] = dict(source=source, skill_id='s', skill_version_id='v')
+            for name in ('document_source_quote', 'list_files', 'read_file', 'search_skill_kb', 'run_skill'):
+                with self.subTest(source=source, tool=name), patch.object(executor, 'get_conn') as conn:
+                    result, ctx = executor._dispatch(dict(tool_name=name, frozen_target_json=frozen))
+                    self.assertFalse(result['ok'])
+                    self.assertEqual(result['code'], 'material_prepare_tool_forbidden')
+                    self.assertIsNone(ctx)
+                    conn.assert_not_called()
 
     def test_runtime_tool_set_filters_schemas_and_blocks_direct_executor_bypass(self):
         execute = Mock(side_effect=AssertionError('must not execute'))

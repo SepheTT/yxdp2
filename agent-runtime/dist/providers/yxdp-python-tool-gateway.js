@@ -407,11 +407,50 @@ export class YxdpPythonToolGateway {
         this.testBoundaryHook = hook;
     }
     startedHostIdentity;
+    toolPolicyIdentity;
+    materialPrepareTools;
+    captureToolPolicy(host, identity) {
+        if (host.run_id !== identity.run_id || host.attempt_id !== identity.attempt_id) {
+            throw new Error("agent_host_start_response_identity_mismatch");
+        }
+        const allowed = host.material_prepare_tools;
+        if (allowed !== undefined && (!Array.isArray(allowed) || allowed.length !== 2
+            || !allowed.includes("list_skills") || !allowed.includes("request_skill_selection"))) {
+            throw new Error("agent_material_prepare_tool_policy_invalid");
+        }
+        this.toolPolicyIdentity = `${identity.run_id}:${identity.attempt_id}`;
+        this.materialPrepareTools = allowed === undefined ? undefined : new Set(allowed);
+    }
+    isMaterialPreparation(identity) {
+        return this.toolPolicyIdentity === `${identity.run_id}:${identity.attempt_id}` && this.materialPrepareTools !== undefined;
+    }
+    async assertDefaultAgentToolAllowed(identity, name) {
+        await this.projectMaterialPreparation(identity, {});
+        if (this.materialPrepareTools !== undefined && !this.materialPrepareTools.has(name)) {
+            throw new Error("material_prepare_tool_forbidden");
+        }
+    }
+    async projectMaterialPreparation(identity, payload) {
+        if (this.toolPolicyIdentity !== `${identity.run_id}:${identity.attempt_id}`) {
+            const response = await fetch(`${this.options.baseUrl}/internal/agent-runtime/v1/runs/${encodeURIComponent(identity.run_id)}/host/start`, { method: "POST", headers: this.serviceHeaders(), body: JSON.stringify({ attempt_id: identity.attempt_id }) });
+            this.captureToolPolicy(record(await responseJson(response), "agent_host_start_response_invalid"), identity);
+            this.startedHostIdentity = `${identity.run_id}:${identity.attempt_id}`;
+        }
+        if (!this.materialPrepareTools)
+            return payload;
+        const request = record(payload, "agent_material_prepare_payload_invalid");
+        const context = request.context == null ? {} : record(request.context, "agent_material_prepare_context_invalid");
+        return { ...request, context: { ...context,
+                systemPrompt: "本轮是材料准备：只发现并推荐可用技能，不读材料、不执行任务。先 list_skills；有候选用 request_skill_selection；无候选由平台收尾。",
+                tools: (Array.isArray(context.tools) ? context.tools : []).filter(tool => tool !== null && typeof tool === "object" && !Array.isArray(tool) && this.materialPrepareTools.has(String(tool.name))),
+            } };
+    }
     async initialSelectedSkillCall(identity) {
         this.requireDefaultAgentProfile();
         const callId = `host-selected-skill:${identity.run_id}`;
         const response = await fetch(`${this.options.baseUrl}/internal/agent-runtime/v1/runs/${encodeURIComponent(identity.run_id)}/host/start`, { method: "POST", headers: this.serviceHeaders(), body: JSON.stringify({ attempt_id: identity.attempt_id }) });
         const host = record(await responseJson(response), "agent_host_start_response_invalid");
+        this.captureToolPolicy(host, identity);
         if (host.run_id !== identity.run_id || host.attempt_id !== identity.attempt_id) {
             throw new Error("agent_host_start_response_identity_mismatch");
         }
@@ -444,7 +483,7 @@ export class YxdpPythonToolGateway {
                 headers: this.serviceHeaders(),
                 body: JSON.stringify({ attempt_id: identity.attempt_id }),
             });
-            await responseJson(hostResponse);
+            this.captureToolPolicy(record(await responseJson(hostResponse), "agent_host_start_response_invalid"), identity);
         }
         this.startedHostIdentity = undefined;
         const context = await this.finalizationContext(identity);
@@ -783,6 +822,9 @@ export class YxdpPythonToolGateway {
                 const authorization = this.options.authorization();
                 if (authorization === undefined)
                     throw new Error("agent_tool_authorization_missing");
+                if (this.options.policy.runtimeProfile === 'default_agent_v1') {
+                    await this.assertDefaultAgentToolAllowed({ run_id: authorization.runId, attempt_id: authorization.attemptId }, name);
+                }
                 const metadata = await this.batchMetadata(invocation);
                 if (name === "document_source_quote" && metadata.toolBatchSize !== 1) {
                     // The controlled reading state machine is sequential: every legal

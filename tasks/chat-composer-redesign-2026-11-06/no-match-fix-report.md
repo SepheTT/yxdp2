@@ -84,3 +84,43 @@ READY（源码与独立测试）。本机运行中的主仓未更新/重启，�
 ## Git 收尾
 
 最终 `git add` 被文件系统沙箱拒绝：无法创建主仓共享元数据下的 `.git/worktrees/yxdp2-wt-nomatch/index.lock`（Operation not permitted）。没有提交号，没有 push。`finish-no-match-commit.sh` 是用户要求的收尾脚本：执行前校验工作区/分支/基线、所有实现与报告文件 SHA-256、无其他暂存文件；仅暂存本报告所列文件与脚本自身，创建 fix: 提交，末行为指定 Claude-Session。任何文件并发变化都会停止，避免提交未经本轮验证的内容。
+
+## 合并前回归复查收尾（基线 933970a79）
+
+根因：`backend/tests/unit/test_agent_default_policy.py` 原 196–197、235、242 行把 `prepare + material_task` 的 `run_skill` mock 成成功；`agent_default_tool_executor_service.py:414` 新增的前置守卫拒绝了本就不允许的执行，暴露了夹具与产品合同的矛盾。
+
+修改测试前的依据：`plan.md:304–307` 明确规定 prepare 不把 default/requested 目标转为执行，`run_skill` 一律不能隐式启动；`d-implementation-report.md:25–31` 记录了入口、Host 与真实工具的拦截。提交 `ddfc57eab` 却只给原成功夹具加了 prepare/material_task 及透传断言，没有更换 `run_skill` 或其成功 mock。因此 origin/main 上该测试通过，只能证明 mock 后的上下文透传，不能证明 prepare 执行合法。此次不放开产品守卫。
+
+本次改动：
+
+- `backend/tests/unit/test_agent_default_policy.py`：原具名用例恢复普通已选 `run_skill` 场景；新增合法的 prepare `list_skills` 场景，使用真实冻结的最小工具集。两者复用原目标恢复、默认策略身份、沙箱目录和上下文透传断言，另验证普通执行 staging 一次、准备发现完全不 staging。
+- `backend/tests/unit/test_chat_material_prepare.py`：拒绝执行测试覆盖无目标、requested、default 三种快照，均在数据库访问前拒绝材料读取与 `run_skill`。
+- `agent-runtime/dist/providers/yxdp-python-tool-gateway.{d.ts,js,js.map}`、`dist/runtime/agent-runtime.{js,js.map}`、`dist/runtime/default-agent-local-tools.{d.ts,js,js.map}` 和新增 `dist/test/material-prepare-tools.test.{d.ts,js,js.map}`：纳入源码对应的构建产物。
+- 本报告，以及 Git 写入被拒时生成的本次专用收尾脚本。
+
+验证记录（本次运行，不沿用前轮结果）：
+
+| 验证 | 结果 |
+|---|---|
+| 原失败用例，修改前独立复现 | 1 项，原 `payload["ok"]` 断言失败 |
+| 原失败用例，修改后独立运行 | **1/1** |
+| `test_agent_default_policy` | **10/10** |
+| `test_chat_material_prepare` | **8/8**，含 requested/default 执行拒绝子用例 |
+| `test_chat_skill_recommendations` | **21/21** |
+| `test_agent_runtime_phase6_pg` 独立进程、真实 PostgreSQL | **69/69**，0 跳过 |
+| agent-runtime `tsc --noEmit` | 通过 |
+| agent-runtime 完整测试，默认并发 | **322/324**；Phase 4 `10B` 等待业务提交超时，连同父测试计 2 项失败 |
+| agent-runtime 完整测试，`--test-concurrency=1` | **323/324**；Phase 4 全部通过；会话并发创建触发唯一键冲突 |
+| 会话创建失败项单独复跑 | **0/1**；同一唯一键冲突，非仅全量负载问题 |
+| 材料准备、Host review、Default Agent 相关 Node 模块独立运行 | **13/13** |
+| dist 重建一致性 | **189 个文件**，与用户提供的构建逐字节相同 |
+
+独立 Node 阻塞：`agent-runtime/src/runtime/agent-runtime.ts:184–186` 对同一 session 先查后建，无并发合并；`agent-runtime-service.test.ts:109–112` 的两个并发调用都可能查到不存在，再竞争插入，失败于 `agent_sessions_pkey`。已直接比较该方法与 `origin/main`，代码完全一致。未改此会话生命周期逻辑；依据 AGENTS.md 第 5 条，已提交“仅合并同一 session 的在途创建、保留每次鉴权与失败重试”的最小扩展方案，等待范围确认。当前不能声称完整 Node 测试已通过。
+
+日志：`/tmp/yxdp2-nomatch-regression-{before,case,units,pg,node,node-serial,node-service,node-related}.log`。PG 仅使用 loopback 的 `pharmacy_review_test` 及测试自有 schema。未读取环境文件或真实密钥，未改列明的其他 owner 文件，未操作运行中的应用服务。已知主干 `test_table_batch_rules_are_explicitly_rejected_before_material_reads` 不纳入此次修复。
+
+Now：修正矛盾夹具并增强执行隔离回归，补齐 dist。Later：无本任务必需项。Not needed：放开 prepare 执行、修改产品路由或技能资产、重启、push。
+
+NOT READY（完整 Node 验证被独立的主干会话创建竞争阻塞，范围确认仍待用户答复；原材料准备问题的验证已通过）。
+
+本次 Git 收尾：`git add` 全部 14 个改动文件（含 3 个新 dist/test 文件）被沙箱拒绝，无法创建 `/Users/ryan/Documents/dev/vscodeprjs/yxdp2/.git/worktrees/yxdp2-wt-nomatch/index.lock`（Operation not permitted）。没有本次新提交，没有 push。新脚本 `finish-no-match-regression-commit.sh` 冻结当前分支、HEAD、完整改动集合与文件哈希；先重新运行指定后端单测、独立真实 PG、Node tsc/build/完整测试，全部通过才暂存上述文件及脚本自身并创建 fix: 提交，末行是指定 Claude-Session。测试失败或并发文件变化都会停止。它不包含尚未批准的会话创建修复；旧 `finish-no-match-commit.sh` 仅为前轮历史收尾，不能用于本轮。

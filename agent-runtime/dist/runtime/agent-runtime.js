@@ -577,6 +577,12 @@ export class AgentRuntimeService {
                 const current = authorization.current;
                 if (current === undefined)
                     throw new Error("agent_runtime_gateway_authorization_missing");
+                const identity = { run_id: current.runId, attempt_id: current.attemptId };
+                payload = await toolGateway.projectMaterialPreparation(identity, payload);
+                if (toolGateway.isMaterialPreparation(identity)) {
+                    await toolGateway.prepareDefaultAgentModelRound(identity);
+                    return payload;
+                }
                 const payloadContext = payload.context;
                 const payloadMessages = Array.isArray(payloadContext?.messages)
                     ? payloadContext.messages
@@ -615,11 +621,13 @@ export class AgentRuntimeService {
                         throw new Error("agent_runtime_gateway_authorization_missing");
                     return toolGateway.initialSelectedSkillCall({ run_id: current.runId, attempt_id: current.attemptId });
                 },
-                beforeRequest: qfoModelBoundary ?? (async () => {
+                beforeRequest: qfoModelBoundary ?? (async (payload) => {
                     const current = authorization.current;
                     if (current === undefined)
                         throw new Error("agent_runtime_gateway_authorization_missing");
+                    const projected = await toolGateway.projectMaterialPreparation({ run_id: current.runId, attempt_id: current.attemptId }, payload);
                     await toolGateway.prepareDefaultAgentModelRound({ run_id: current.runId, attempt_id: current.attemptId });
+                    return projected;
                 }),
             }),
             ...(executionProfile?.controlledPublicationContractHash === undefined
@@ -627,7 +635,12 @@ export class AgentRuntimeService {
                 ? {}
                 : { parallelToolCalls: false }),
         });
-        const localTools = new DefaultAgentLocalTools(session, executionProfile?.toolSpecs ?? [], () => authorization.current);
+        const localTools = new DefaultAgentLocalTools(session, executionProfile?.toolSpecs ?? [], () => authorization.current, Date.now, async (name) => {
+            const current = authorization.current;
+            if (current === undefined)
+                throw new Error('agent_tool_authorization_missing');
+            await toolGateway.assertDefaultAgentToolAllowed({ run_id: current.runId, attempt_id: current.attemptId }, name);
+        });
         const tools = [...localTools.tools, ...toolGateway.tools];
         const runtime = {
             runtimeProfile: resolvedProfile,
