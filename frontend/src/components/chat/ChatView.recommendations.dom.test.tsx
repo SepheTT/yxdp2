@@ -9,6 +9,7 @@ let configStatus = 'valid';
 let recordRequired = false, recordDenied = false;
 let fixedVersionMissing = false;
 let restoredHistory: unknown[] = [];
+let streamResponse: Response | undefined;
 const recordChecks: string[] = [];
 const persistedRecord = { encounter_id: 'SENT_RECORD', version_id: 'SENT_FIXED_VERSION', label: '发送时的病历', source_turn_id: 'origin' };
 const skill = { skill_id: 'material', skill_name: '材料整理', skill_category: 'data_analysis', skill_scope: 'general', status: 'published' };
@@ -47,14 +48,77 @@ mock('@/lib/api', { ...api,
 });
 globalThis.fetch = async (_url, options) => {
   if (options?.method === 'POST') posts.push(JSON.parse(String(options.body)));
+  if (streamResponse) return streamResponse;
   return new Response('0:"普通回答"\nd:{"finishReason":"stop"}\n', { status: 200, headers: { 'x-vercel-ai-data-stream': 'v1' } });
 };
-const { render, screen, fireEvent, waitFor, cleanup } = require('@testing-library/react') as typeof import('@testing-library/react');
+const { render, screen, fireEvent, waitFor, cleanup, act } = require('@testing-library/react') as typeof import('@testing-library/react');
 const { ChatView } = require('./ChatView') as typeof import('./ChatView');
 function show(history: unknown[] = messages) { restoredHistory = history; return render(<ChatView sessionId="existing" session={{ session_id: 'existing', session_type: 'chat', runtime_kind: 'pi_v1',
   runtime_lifecycle_state: 'open', chat_skill_launch_supported: true, source_qa_enabled: true, source_qa_preferences: { default: 'source-qa/v2' } } as never} initialMessages={history as never}
   initialRunProgressByToolCall={{ tool: progress }} models={[]} skills={[skill] as never} onSessionUpdate={() => {}} />); }
-afterEach(() => { cleanup(); posts.length = reads.length = recordChecks.length = 0; configStatus = 'valid'; recordRequired = recordDenied = fixedVersionMissing = false; restoredHistory = []; sessionStorage.clear(); });
+afterEach(() => { cleanup(); posts.length = reads.length = recordChecks.length = 0; configStatus = 'valid'; recordRequired = recordDenied = fixedVersionMissing = false; restoredHistory = []; streamResponse = undefined; sessionStorage.clear(); });
+
+for (const earlyCompletedEvent of [false, true]) test(`recommendation delivery stays in progress after early ${earlyCompletedEvent ? 'completed event' : 'qualified activity'} until the cards arrive and the stream finishes`, async (t) => {
+  let controller!: ReadableStreamDefaultController<Uint8Array>;
+  streamResponse = new Response(new ReadableStream<Uint8Array>({ start(c) { controller = c; } }), {
+    headers: { 'content-type': 'text/plain', 'x-vercel-ai-data-stream': 'v1' },
+  });
+  t.after(() => { try { controller.close(); } catch { /* Already finished. */ } });
+  const view = show([]);
+  await chooseMaterialRecord();
+  const input = screen.getByRole('textbox', { name: '消息' });
+  fireEvent.change(input, { target: { value: '请推荐能处理所选病历的技能' } });
+  fireEvent.submit(input.closest('form')!);
+  await waitFor(() => assert.equal(posts.length, 1));
+  assert.equal(posts[0].composer_intent, 'material_task');
+  assert.equal(posts[0].composer_skill_mode, 'prepare');
+  const toolCallId = 'default-agent:delayed-recommendation';
+  const activity = {
+    contract_version: 'pi_chat_activity/v1', snapshot_seq: 8, revision: 'a'.repeat(64), run_status: 'success',
+    actions: [
+      { action_id: 'find', kind: 'skill_call', title: '查找可用能力', status: 'success' },
+      { action_id: 'select', kind: 'skill_call', title: '等待选择能力', status: 'success' },
+      { action_id: 'finalization', kind: 'finalization', title: '整理依据并生成答案', summary: '等待选择能力', status: 'success' },
+    ],
+    summary: { tool_calls: 2, adopted_documents: 0, verification: 'passed' },
+  };
+  const send = async (lines: string[]) => act(async () => {
+    controller.enqueue(new TextEncoder().encode(lines.join('\n') + '\n'));
+  });
+  await send([
+    '9:' + JSON.stringify({ toolCallId, toolName: 'default_agent', args: {} }),
+    '2:' + JSON.stringify([{ type: 'run_progress', toolCallId, runId: 'delayed-run', activity,
+      events: earlyCompletedEvent ? [{ seq: 8, event_type: 'completed', status: 'done', label: '执行完成' }] : [] }]),
+  ]);
+  await waitFor(() => assert.ok(screen.getByText('整理依据并生成答案')));
+  // Hold the stream open at the original gap: completion is known but its
+  // public selection has not arrived. No clock or real service is involved.
+  assert.equal(screen.queryByTestId('skill-recommendation-cards'), null);
+  assert.ok(screen.getByRole('button', { name: '停止生成' }));
+  assert.equal(screen.queryByText('已生成结果') === null, true, 'no empty completed-result title while delivery is pending');
+  assert.match(screen.getByTestId('pi-execution-rail').textContent || '', /进行中/);
+  assert.equal(view.container.querySelector('[data-assistant-turn-status]')?.getAttribute('data-assistant-turn-status'), 'running');
+
+  await send(['2:' + JSON.stringify([{ type: 'run_progress', toolCallId, runId: 'delayed-run', events: [
+    { ...progress.events[0], seq: 9 },
+  ] }])]);
+  await waitFor(() => assert.ok(screen.getByTestId('skill-recommendation-cards')));
+  assert.ok(screen.getByText('请选择一个能力继续'));
+  assert.match(screen.getByTestId('pi-execution-rail').textContent || '', /进行中/);
+  assert.ok(screen.getByRole('button', { name: '停止生成' }));
+
+  await send([
+    'a:' + JSON.stringify({ toolCallId, result: JSON.stringify({ contract_version: 'pi_default_agent_terminal/v1', run_id: 'delayed-run', status: 'success' }) }),
+    'd:' + JSON.stringify({ finishReason: 'stop' }),
+  ]);
+  await act(async () => { controller.close(); });
+  await waitFor(() => assert.ok(screen.getByRole('button', { name: '发送消息' })));
+  assert.equal(screen.queryByRole('button', { name: '停止生成' }), null);
+  assert.match(screen.getByTestId('pi-execution-rail').textContent || '', /已完成/);
+  assert.equal(screen.getAllByTestId('skill-recommendation-cards').length, 1);
+  assert.equal(screen.queryByText('已生成结果'), null);
+  assert.equal(view.container.querySelector('[data-assistant-turn-status]')?.getAttribute('data-assistant-turn-status'), 'success');
+});
 
 const recordHistory = () => [{ id: 'original-user', role: 'user', content: '请推荐能处理所选病历的技能', parts: [], composerRecord: persistedRecord }, ...messages,
   { id: 'other-user', role: 'user', content: '另一个任务', parts: [], composerRecord: { ...persistedRecord, encounter_id: 'OTHER_RECORD', source_turn_id: 'other-turn' } }];
