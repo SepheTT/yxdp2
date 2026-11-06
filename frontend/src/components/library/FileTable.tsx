@@ -750,6 +750,7 @@ export default function FileTable({
                         <span className="truncate" title={file.original_name}>
                           {file.original_name}
                         </span>
+                        {file.document_identity_conflict ? <Badge variant="warning" title={file.document_identity_conflict.message}>主体待核对</Badge> : null}
                         {file.visibility_scope === "system" && !isSystemKb && (
                           <Badge variant="info" className="shrink-0 text-[10px] px-1 py-0 h-4">
                             系统

@@ -3,10 +3,16 @@
 Children use the same exact skill, domain readers and common result exit. The
 parent adopts signed decisions; it neither lends receipts nor judges medicine.
 """
+
+from app.services.general_run_persistence import (
+    execute_run_write as execute,
+    fetch_one_run_write as fetch_one,
+)
+
 from copy import deepcopy
 import uuid
 
-from app.core.database import execute, fetch_one, fetch_all, loads_json, dumps_json, get_conn, utc_now_iso
+from app.core.database import fetch_all, loads_json, dumps_json, get_conn, utc_now_iso
 from app.services.check_items_contract import (
     PER_OBJECT_MARKER, MARKER, digest, validate_snapshot, validate_saved, render, ItemIdentityError,
 )

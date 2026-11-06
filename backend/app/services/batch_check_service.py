@@ -1,4 +1,7 @@
 """Host control for the fixed encounter composition (no model calls)."""
+
+from app.services.general_run_persistence import execute_run_write as execute
+
 from app.llm.provider_quota import ProviderQuotaExhausted, CODE as QUOTA_CODE
 from copy import deepcopy
 import concurrent.futures
@@ -11,7 +14,7 @@ from datetime import datetime, timedelta, timezone
 from fastapi import HTTPException
 from psycopg import Error as PGError
 
-from app.core.database import execute, fetch_one, dumps_json, loads_json, utc_now_iso
+from app.core.database import fetch_one, dumps_json, loads_json, utc_now_iso
 from app.schemas.skill_runs import BATCH_OBJECT_MAX
 from app.core.execution_settings import batch_concurrency
 from app.services import workflow_v2_iteration_store as store

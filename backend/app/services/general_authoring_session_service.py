@@ -2974,7 +2974,7 @@ def _align_check_quotes(checks, raw):
     return errors
 
 
-def organize_checks(conn, session, *, raw, user_id, llm_client=None):
+def organize_checks(conn, session, *, raw, user_id, llm_client=None, bound_reference_file_ids=()):
     """Creation model organizes explicit requirements before the user confirms C.
 
     Reuses the authoring route/schema; it cannot publish a skill or call runtime
@@ -2986,13 +2986,16 @@ def organize_checks(conn, session, *, raw, user_id, llm_client=None):
     client = llm_client or LLMClient()
     resolved = _assert_route_stable(conn, session)
     context = dict(object_type='table_checks',user_requirement=raw,
+            bound_reference_file_ids=list(bound_reference_file_ids),
             platform_modules=[dict(name=name, purpose=tool.purpose) for name, tool in REGISTRY.items()],
             instruction='只整理用户明确写出的检查要点，语义归并成检查清单，不机械按换行切分。'
                 '不要把输出字段、资料来源、展示要求当作检查项，不新增专业标准或阈值。'
                 '返回turn_type=checks及checks列表：每项含简短label、instruction（检查什么、怎么判断，只用用户写的内容）'
                 '和从需求原文逐字复制的source_quote。scope_text保留范围原话及条件，scope_mode填each（逐个）或group（整组）；'
                 '未写范围时scope_text填每组、scope_mode填group。检查项需要用到下列平台能力时，在tools填其名字，未用到填空列表。'
-                '若该项未发现问题必须以参考库已核对结果为依据，填写no_concern_requires_tools工具名数组，仅可check_drug_interactions/read_drug_label；例如相互作用检查依赖check_drug_interactions。不依赖时省略，不填空数组。'
+                '绑定文件是独立的资料原文来源，通过知识检索和原文读取核验；它不等于结构化说明书包。'
+                '用户要求按绑定文件核对时，使用reference_original依据角色，不得因为提到说明书就要求read_drug_label。'
+                '只有明确要求结构化参考库查询时才填写no_concern_requires_tools工具名数组，仅可check_drug_interactions/read_drug_label；例如相互作用检查依赖check_drug_interactions。不依赖时省略，不填空数组。'
                 'no_concern_basis_roles默认为[object_original]；用户要求该项判未发现问题也必须引用资料原文时，填[object_original,reference_original]，不得省略对象原文。用户没写出任何可检查的要点时返回turn_type=ask并在assistant_text说明需要补写什么。')
     for attempt in range(2):
         try:
@@ -3016,6 +3019,16 @@ def organize_checks(conn, session, *, raw, user_id, llm_client=None):
     checks = [dict(c, check_id=f'check_{i}',
                    no_concern_basis_roles=c.get('no_concern_basis_roles',['object_original']))
               for i, c in enumerate(draft['checks'], 1)]
+    if bound_reference_file_ids and not re.search(r'read_drug_label|结构化说明书', raw):
+        for check in checks:
+            # The model may not invent a second source dependency when the
+            # author selected original files. Explicit author overrides are
+            # applied later by the form compiler and remain authoritative.
+            required = [t for t in check.get('no_concern_requires_tools', []) if t != 'read_drug_label']
+            if required:
+                check['no_concern_requires_tools'] = required
+            else:
+                check.pop('no_concern_requires_tools', None)
     from app.services.check_runner.contract import authoring_enabled, legacy_checks
     if not authoring_enabled():
         contract = {'checks': legacy_checks(checks)}

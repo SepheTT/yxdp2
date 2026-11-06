@@ -424,6 +424,28 @@ def _table_footnotes_for_row(
     return linked, whole_table
 
 
+def _fused_sequence_row(table, row, rows, cells):
+    """Prove a fused sequence key from its two neighbours; never guess a split
+    of the other columns, whose lost boundaries still need the original page."""
+    ordered = sorted((r for r in rows if r.get('table_id') == row.get('table_id')),
+                     key=lambda r: int(r.get('row_index') or 0))
+    index = next((i for i,r in enumerate(ordered) if r.get('row_id') == row.get('row_id')), -1)
+    if index <= 0 or index >= len(ordered)-1:
+        return False
+    def numbers(r):
+        return {c.get('column_index'): str(c.get('text') or '').strip()
+                for cid in r.get('cell_ids') or [] if (c := cells.get(cid))
+                and re.fullmatch(r'[0-9]+',str(c.get('text') or '').strip())}
+    before, current, after = map(numbers,(ordered[index-1],row,ordered[index+1]))
+    for col,value in current.items():
+        if col not in before or col not in after:
+            continue
+        first,last=int(before[col])+1,int(after[col])
+        if 2 <= last-first <= 10 and value == ''.join(str(n) for n in range(first,last)):
+            return True
+    return False
+
+
 def build_table_row_context(
     table: dict[str, Any],
     row: dict[str, Any],
@@ -437,6 +459,7 @@ def build_table_row_context(
     be exposed as uncertain context; it is never labelled as a confirmed group.
     """
 
+    row_key_conflict = _fused_sequence_row(table,row,table_rows,cells_by_id)
     target_ids = _row_cell_ids_with_merged_origins(table, row)
     target_origin_ids = [str(value) for value in row.get("cell_ids") or [] if str(value)]
     inherited_target_ids = [value for value in target_ids if value not in set(target_origin_ids)]
@@ -513,7 +536,7 @@ def build_table_row_context(
                 + region_text
             )
     target_text = render_cells(row)
-    target_prefix = "目标表格行"
+    target_prefix = "结构冲突区域（多个连续编号被合成一行，不能确认对象与条件的对应关系）" if row_key_conflict else "目标表格行"
     if inherited_target_ids:
         target_prefix += "（含原表合并单元的矩阵继承；未单独证明医学归属）"
     pieces.append(target_prefix + "：" + (target_text or _compact(row.get("text"))))
@@ -560,7 +583,7 @@ def build_table_row_context(
         "whole_table_footnote_indices": [index for index, _ in whole_table],
         "context_scope": "bounded_position_region" if ambiguous_region else "target_row",
         "relation_status": (
-            "position_only"
+            "row_key_conflict" if row_key_conflict else "position_only"
             if ambiguous_region
             else "matrix_inheritance_not_semantically_validated"
             if inherited_target_ids

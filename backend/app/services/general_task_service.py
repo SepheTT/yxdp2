@@ -7,6 +7,12 @@ Supports two runtime modes:
 - deep_agent: Deep Agents + llm-sandbox execution
 """
 from __future__ import annotations
+
+from app.services.general_run_persistence import (
+    execute_run_write as execute,
+    fetch_one_run_write as fetch_one,
+)
+
 from app.llm.provider_quota import ProviderQuotaExhausted, find_quota_error, guarded_post
 
 from app.services.document_figure_text_access import exclude_figure_text_sql
@@ -30,7 +36,7 @@ import httpx
 from app.core.config import get_settings
 from app.core.execution_settings import GENERAL_TASK_WORKERS
 from app.core.private_file_sources import exclude_private_source_channels
-from app.core.database import dumps_json, execute, fetch_all, fetch_one, get_conn, loads_json, utc_now_iso
+from app.core.database import dumps_json, fetch_all, get_conn, loads_json, utc_now_iso
 from app.core.storage import FileResolverError, require_local_path, resolver_error_code
 from app.llm.output_sanitizer import sanitize_llm_text, strip_internal_tool_markup
 from app.qc_regression.llm_replay import ReplayLLMAdapter

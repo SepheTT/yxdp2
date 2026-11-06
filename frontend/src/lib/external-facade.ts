@@ -1,5 +1,24 @@
 import type { ExternalExposureReadiness } from "./api";
 
+export function externalReadinessCounts(items: ReadonlyArray<{status?: string | null}>) {
+  const counts = {total: items.length, ready: 0, setup_required: 0, blocked: 0, unsupported: 0, unknown: 0};
+  for (const {status} of items) {
+    if (status === 'ready' || status === 'setup_required' || status === 'blocked' || status === 'unsupported') counts[status]++;
+    else counts.unknown++;
+  }
+  return counts;
+}
+
+export function externalBlockerLabel(blocker: {code: string; message?: string}): string {
+  const labels: Record<string,string> = {
+    EXTERNAL_INPUT_CONTRACT_MISSING:'尚未定义外部调用需要的输入，请先配置输入要求。',
+    EXTERNAL_INPUT_CONTRACT_INVALID:'外部调用输入配置不完整，请核对输入要求。',
+    SKILL_VERSION_NOT_PUBLISHED:'此技能版本尚未发布。', SKILL_NOT_PUBLISHED:'技能尚未发布。',
+    RUNTIME_NOT_READY:'此版本尚未准备好运行。', BUNDLE_NOT_READY:'此版本的运行文件尚未就绪。',
+  };
+  return labels[blocker.code] || (blocker.message && /[\u3400-\u9fff]/.test(blocker.message) ? blocker.message : '当前条件不支持开放，请查看技术详情并联系管理员。');
+}
+
 export function externalReadinessLabel(status: string | null | undefined): string {
   switch (status) {
     case "ready":

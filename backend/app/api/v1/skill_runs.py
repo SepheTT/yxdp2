@@ -666,7 +666,8 @@ def preview_table_review_endpoint(payload: TableReviewPreviewRequest, conn=Depen
         return ok(preview(conn, file_id=payload.file_id, mapping=payload.mapping, user_id=current_user.user_id,generic=generic,
                           tool_definitions=pinned_tool_definitions(conn, definition) if generic else None))
     except (ValueError, TypeError, KeyError) as exc:
-        raise HTTPException(422, 'TABLE_MAPPING_INVALID') from exc
+        from app.services.table_review_entry_service import preparation_error_code
+        raise HTTPException(422, preparation_error_code(exc)) from exc
 
 
 @router.post("/table-review/start")
@@ -684,7 +685,8 @@ async def start_table_review_endpoint(payload: TableReviewStartRequest, conn=Dep
         prepared = preview(conn, file_id=payload.file_id, mapping=payload.mapping, user_id=current_user.user_id,generic=generic,
                            tool_definitions=pinned_tool_definitions(conn, definition) if generic else None)
     except (ValueError, TypeError, KeyError) as exc:
-        raise HTTPException(422, 'TABLE_MAPPING_INVALID') from exc
+        from app.services.table_review_entry_service import preparation_error_code
+        raise HTTPException(422, preparation_error_code(exc)) from exc
     if not prepared['ready'] or prepared['material_hash'] != payload.material_hash:
         raise HTTPException(409, 'TABLE_PREVIEW_RECONFIRM_REQUIRED')
     request = SkillRunCreateRequest(skill_id=payload.skill_id, skill_version_id=payload.skill_version_id,

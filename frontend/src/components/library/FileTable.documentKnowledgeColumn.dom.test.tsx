@@ -250,7 +250,7 @@ async function run() {
   assert.equal(within(attachments.getByTestId("library-file-row-missing-attachment"))
     .getByTestId("library-source-status").textContent, "原文件丢失", "physical source loss stays visible");
   assert.equal(within(attachments.getByTestId("library-file-row-normal-failure"))
-    .getByTestId("library-file-status").textContent, "处理失败");
+    .getByTestId("library-file-status").textContent, "原文问答不可用");
   cleanup();
 
   // ── §6.4 状态矩阵，纯函数逐行 ────────────────────────────────────────

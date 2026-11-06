@@ -1,5 +1,8 @@
 """Skill editor endpoints: test-prompt, models, metadata update."""
 from __future__ import annotations
+
+from app.services.general_run_persistence import fetch_one_run_write as fetch_one
+
 from app.schemas.skill_runs import SupplementaryFileInput
 
 import asyncio
@@ -19,7 +22,7 @@ from pydantic import BaseModel, Field
 from app.api.deps import get_db, get_user_id, require_role
 from app.schemas.auth import CurrentUser
 from app.core.config import get_settings
-from app.core.database import execute, fetch_all, fetch_one, get_conn, loads_json, utc_now_iso
+from app.core.database import execute, fetch_all, get_conn, loads_json, utc_now_iso
 from app.llm.chat_stream import stream_chat_completion
 from app.llm.data_stream_format import (
     data_stream_headers,
@@ -145,6 +148,15 @@ def _cancel_saved_version_preview_run(
         or (not is_admin and str(row.get("user_id") or "") != user_id)
     ):
         raise HTTPException(status_code=404, detail="Preview run not found")
+    if row.get("status") in {"queued", "running"}:
+        from app.services.general_run_cancel_service import request_intent
+        intent = request_intent(conn, run_id, reason="user_stop")
+        conn.commit()  # Cancellation is durable before any row/event/FK lock.
+        available = conn.execute("SELECT run_id FROM general_runs WHERE run_id=%s "
+            "FOR NO KEY UPDATE SKIP LOCKED", (run_id,)).fetchone()
+        if not available:
+            return dict(run_id=run_id, status=row["status"], cancelled=False,
+                cancel_requested=True, cancel_requested_at=(intent or {}).get("requested_at"))
     from app.services.general_run_lifecycle_service import request_cancel_cascade
     request_cancel_cascade(conn, run_id, reason='user_stop', force_close=False)
     conn.commit()

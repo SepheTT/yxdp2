@@ -150,9 +150,14 @@ export function ReviewStep({ draft, form, prepared, assist, dirty, busy, disable
   const conclusion = review?.written?.["结论选项"];
   const checks = preparedNow && prepared?.checks_status === "organized" ? prepared.checks : null;
   const documents = review?.documents || [];
-  const ready = review?.status === "failed" ? understood : !!review && open === 0 && understood;
+  const missingRequired = sections.filter(s => ["purpose", "input", "output"].includes(s.key) && !form[s.key].trim());
+  const ready = !missingRequired.length && (review?.status === "failed" ? understood : !!review && open === 0 && understood);
 
   return <div className="space-y-4" data-testid="review-step">
+    {!!missingRequired.length && <div role="alert" className="rounded-md border p-3 text-sm text-danger-fg">
+      <p>请先补全：{missingRequired.map(s => s.title.split(" · ")[0]).join("、")}。已在其他段落写过的内容可直接移到对应栏。</p>
+      {missingRequired.map(s => <Button key={s.key} variant="link" disabled={disabled} onClick={() => setEditing(s.key)}>补充{s.title.split(" · ")[0]}</Button>)}
+    </div>}
     {error && <p role="alert" className="rounded-md border p-3 text-sm text-danger-fg">{error}</p>}
     <Card><CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0">
       <CardTitle className="text-base">先看平台是不是这样理解的</CardTitle>
@@ -228,7 +233,7 @@ export function ReviewStep({ draft, form, prepared, assist, dirty, busy, disable
         {looking && <p role="status" className="text-sm">助手正在看你的描述，大约一分钟…</p>}
         {!looking && !review && <p role="status" className="text-sm text-muted-foreground">{dirty ? "描述保存后，助手会整段看一遍。" : "还没看过。"}</p>}
         {review?.status === "failed" && <p role="alert" className="text-sm">这次没看成。可以再看一遍，也可以先往下走。</p>}
-        {review?.status === "done" && !items.length && <p className="text-sm text-muted-foreground">没有要你决定的。</p>}
+        {review?.status === "done" && !items.length && !missingRequired.length && <p className="text-sm text-muted-foreground">没有要你决定的。</p>}
         {lookedAtOlder && <p role="status" className="rounded-md border p-3 text-sm">你自己改过描述，下面的建议是改之前看的；想按新内容再看，点下面“让助手再看一遍”。</p>}
         {items.map(item => {
           const choice = chosen(item.key);

@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input';
 import { BATCH_OBJECT_MAX, uploadFiles, inspectTableReview, previewTableReview, startTableReview, inspectCheckRunnerTrial, previewCheckRunnerTrial, type CheckRunnerTrialInspection, type CheckRunnerTrialPreview } from '@/lib/api';
 import type { TableInspection, TableMapping, TablePreview, TableToolInput } from './table-review-types';
 import { bindingColumn, bindingOption, toolBindingsValid } from './table-tool-bindings';
+import { tablePreparationError } from './table-review-errors';
 import { calculationFields, groupingSuggestion, matchCalculationColumns } from './table-review-preparation';
 
 export function TableReviewPrepare({ skillId, versionId, canRun = true, toolInputs = [], toolBindings, onPrepared, preselectedFileId, trial = false, restoredMapping, onInspected, onMappingChange, preparationOnly = false, requiredGrouping }: { requiredGrouping?: "row" | "group" | null; skillId: string; versionId: string; canRun?: boolean; preparationOnly?: boolean; generic?: boolean; toolInputs?: TableToolInput[]; toolBindings?: TableMapping['tool_inputs']; onMappingChange?: () => void; preselectedFileId?: string; trial?: boolean; restoredMapping?: TableMapping; onInspected?: (value: CheckRunnerTrialInspection) => void; onPrepared?: (value: { fileId: string; mapping: TableMapping; materialHash: string; mappingHash?: string; fileHash?: string } | null) => void }) {
@@ -72,7 +73,7 @@ export function TableReviewPrepare({ skillId, versionId, canRun = true, toolInpu
   function edit(value: TableMapping, changed = true) { if (changed) onMappingChange?.(); setReused(false); setDefaultGrouping(''); setMapping(value); setPreview(null); setConfirmed(false); onPrepared?.(null); }
   async function action(fn: () => Promise<void>) {
     const source = epoch.current; setBusy(true); setError('');
-    try { await fn(); } catch { if (source !== epoch.current) return; onPrepared?.(null); setPreview(null); setConfirmed(false); setError('操作未完成，请核对文件权限、列对应、发布版本及当前运行状态。'); }
+    try { await fn(); } catch (reason) { if (source !== epoch.current) return; onPrepared?.(null); setPreview(null); setConfirmed(false); setError(tablePreparationError(reason)); }
     finally { if(source === epoch.current) setBusy(false); }
   }
   return <section className="space-y-4 rounded-md border border-border bg-card p-5" data-testid="table-review-prepare">
@@ -85,6 +86,7 @@ export function TableReviewPrepare({ skillId, versionId, canRun = true, toolInpu
     {!trial && <label className="block">{"审核表"}（XLSX / CSV）<Input type="file" aria-label={"上传审核表"} accept=".xlsx,.csv" disabled={busy || !canRun}
       onChange={(event) => { const file = event.target.files?.[0]; if (!file) return;
         onPrepared?.(null); setInspection(null); setMapping(null); setFileId(''); setPreview(null); setConfirmed(false); setReused(false); setDefaultGrouping('');
+        if (!/\.(xlsx|csv)$/i.test(file.name)) { setError('这个入口只支持 XLSX / CSV，请另存为这两种格式后重新上传。'); return; }
         void action(async () => { const source=epoch.current; const [id] = await uploadFiles([file]); if(source!==epoch.current)return; setFileId(id);
           const result = await inspect({ ...identity, file_id: id }); setInspection(result); initializeMapping(result); }); }} /></label>}
     {!trial && preselectedFileId && fileId === preselectedFileId && inspection?.file_name ? <p role="note" className="text-sm text-muted-foreground">已带入文件：{inspection.file_name}（重新选择可替换）</p> : null}

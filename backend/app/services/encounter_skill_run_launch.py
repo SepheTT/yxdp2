@@ -2,6 +2,9 @@
 
 No batch loop, report algorithm or client-supplied authorization lives here.
 """
+
+from app.services.general_run_persistence import execute_run_write as execute
+
 from contextlib import contextmanager
 
 from app.core.database import fetch_one, loads_json
@@ -112,7 +115,7 @@ def retry_child(conn, run_id, *, allow_incomplete=False):
 def _retry_child(conn, run_id, *, allow_incomplete=False):
     """Clone the original host freeze; never bind against a newer parse/plan."""
     import uuid
-    from app.core.database import execute, dumps_json, utc_now_iso
+    from app.core.database import dumps_json, utc_now_iso
     row = fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s FOR UPDATE', (run_id,))
     from app.services.runtime_limit_visibility import safe_for_saved_run as for_saved_run
     incomplete = for_saved_run(row) if row and allow_incomplete and row['status'] == 'success' else None

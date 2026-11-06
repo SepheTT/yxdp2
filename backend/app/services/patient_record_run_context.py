@@ -60,13 +60,50 @@ def facts_required(conn, run_id):
     try:
         snapshot=json.loads((row or {}).get('skill_version_snapshot_json') or '{}')
         material=snapshot.get('_material_plan_snapshot') or {}
-        if material.get('record_reading_contract')!='skill_loop_v1' or not material.get('plan'):
-            return True
-        from app.services.material_blocks.contracts import validate_plan
-        from app.services.material_blocks.registry import plan_needs_facts
-        return plan_needs_facts(validate_plan(material['plan'],material.get('input_schema') or {}))
+        return version_requires_facts(dict(input_schema=material.get('input_schema') or {},
+            skill_config=dict(record_reading_contract=material.get('record_reading_contract'),
+                material_plan=material.get('plan'))))
     except (ValueError,TypeError,AttributeError,KeyError):
         return True
+
+
+def version_requires_facts(version):
+    """Same declaration as the frozen run gate; no skill names or business rules."""
+    from app.services.material_blocks.skill_input import config
+    from app.services.material_blocks.contracts import validate_plan
+    from app.services.material_blocks.registry import plan_needs_facts
+    from app.core.database import loads_json
+    try:
+        declared = config(version)
+        if declared.get('record_reading_contract') != 'skill_loop_v1' or not declared.get('material_plan'):
+            return True
+        schema = version.get('input_schema') or loads_json(version.get('input_schema_json'), {})
+        return plan_needs_facts(validate_plan(declared['material_plan'], schema))
+    except (ValueError, TypeError, KeyError, AttributeError):
+        return True
+
+
+def version_prerequisite(version, *, conn=None, record_version_ids=None, user_id=None):
+    from app.services.patient_record_skill_input import schema_fields
+    if not any(f.get('type') == 'encounter' for f in schema_fields(version)) or not version_requires_facts(version):
+        return None
+    if record_version_ids and conn is not None and user_id:
+        user = load_user(conn, user_id)
+        for version_id in dict.fromkeys(record_version_ids):
+            selected = access.version(conn, version_id, user)
+            try:
+                selected, run = authorized_version(conn, selected['encounter_id'], version_id, user)
+            except HTTPException as error:
+                if error.status_code != 409:
+                    raise
+                return dict(code=FACTS_NOT_READY, message='所选病历的原文还没准备好，请等待处理完成，或选择其他病历。')
+            if not facts.current_for_run(conn, selected, run):
+                return dict(code=FACTS_NOT_READY if facts.facts_enabled() else FACTS_PAUSED,
+                    message=FACTS_NOT_READY_MESSAGE if facts.facts_enabled() else FACTS_PAUSED_MESSAGE + '。也可先打开病历原文或在病历详情中提问；没有合适版本时，请联系创建者。')
+        return None  # Pausing generation never invalidates an existing usable snapshot.
+    if not facts.facts_enabled():
+        return dict(code=FACTS_PAUSED, message=FACTS_PAUSED_MESSAGE + '。也可选择已有分类信息的病历，或在病历详情中直接提问。')
+    return None
 
 
 def bind_run(conn, run_id, encounter_id, version_id):

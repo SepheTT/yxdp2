@@ -488,6 +488,10 @@ def propose_shape(conn, form, *, user_id, change_request=None, base=None, llm_cl
                     elapsed_s=round(time.monotonic() - started, 1))
     shape, notes, examples = shape_from_definition(out, marked=bool(change_request and base),
                                                    one_object=form.processing in ('material', 'encounter'))
+    # A material answer/extraction without an overall judgement is a delivery,
+    # not a checklist. Every requested answer belongs in the result.
+    if form.processing == 'material' and shape.conclusion is None:
+        shape = shape.model_copy(update={'show': 'all'})
     if change_request and base:
         shape = _keep_author_choices(shape, base)
     keys = {item.key for item in [*shape.fields, *shape.sections]}

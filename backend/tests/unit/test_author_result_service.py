@@ -337,7 +337,8 @@ class OrganizeTests(unittest.TestCase):
         def model(messages, tools):
             seen['user'] = messages[1]['content']
             return reply({'申诉理由': '已行胃镜检查', '_sources': {'申诉理由': ['S1']}})
-        out = svc.organize(version(shape), dict(status='success', output='已行胃镜[[source:r_ab12]]。'), call_model=model)
+        out = svc.organize(version(shape), dict(status='success', output='已行胃镜[[source:r_ab12]]。',
+            knowledge_grounding={'sources': [dict(source_ref='r_ab12', document_name='资料.pdf', page_no=1, excerpt='已行胃镜')]}), call_model=model)
         self.assertIn('已行胃镜[S1]', seen['user'])
         self.assertEqual(out['refs']['S1']['source_ref'], 'r_ab12')
         self.assertEqual(out['state'], 'done')

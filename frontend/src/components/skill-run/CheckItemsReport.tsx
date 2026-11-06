@@ -1,5 +1,6 @@
 "use client";
 import {CheckCompletion} from "./CheckCompletion";
+import {resultObjectLabel} from '@/lib/result-reader-labels';
 import type {CheckCompletionValue} from "@/lib/check-result-completion";
 import { MarkedText } from "@/components/result-view/MarkedText";
 import {resultVisibility, resultVisibilityNotice, type ResultDisplay} from "@/lib/result-visibility";
@@ -101,7 +102,7 @@ export function CheckItemsReport({ report, showDiagnostics = true, inProgress = 
       {!report.items.length && <p>无对象</p>}
       {notice && <p role="status">{notice}</p>}
       {visibleItems.map(item=><article key={`${item.object_id}:${item.check_id}`} className="space-y-2 rounded-md border border-border p-3 text-sm">
-        <h3 className="font-medium">{item.object_name} · {item.check_label} · {labels[item.conclusion_code]}</h3>
+        <h3 className="font-medium">{resultObjectLabel(item.object_name, [...new Set(report.items.map(i=>i.object_id))].indexOf(item.object_id)+1)} · {item.check_label} · {labels[item.conclusion_code]}</h3>
         {item.completion_state && <p>完成状态：{{done:'已完成',manual_required:'需人工',not_checked:'未检查'}[item.completion_state]}</p>}
         <p>引文核对：{basisLabel(item.evidence_floor_verdict)} · 待药师审核</p>
         <p className="whitespace-pre-wrap">结论：<MarkedText text={item.conclusion} /></p>

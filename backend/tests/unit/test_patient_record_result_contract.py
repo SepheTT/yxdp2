@@ -360,6 +360,24 @@ class PatientRecordResultContracts(unittest.TestCase):
             self.assertIn('【未核实】阿司匹林',result['output'])
             self.assertIn('【未核实】１００ 毫克',result['output'])
 
+    def test_report_gate_accepts_observed_exclusion_and_retains_other_gaps(self):
+        from app.services.material_blocks.assembly import DeliverySet
+        delivery = DeliverySet(self.context)
+        delivery.receive('patient_record_read_original', self.source)
+        payload = dict(ok=True, status='complete', **{k:self.context[k] for k in
+            ('general_run_id','encounter_id','version_id','parse_run_id')}, items=[], total=0, has_more=False,
+            search_scope=dict(kind='whole_record'))
+        delivery.search_mentions.returned('patient_record_search', payload, dict(keywords=['华法林']))
+        delivery.search_mentions.sent(payload)
+        issue = self.report['issues'][0]
+        issue['reasoning'] = '病历中未见华法林。'
+        result = gate.validate_report(None, 'run', self.report, self.registry, model_delivery=delivery)
+        self.assertEqual(result['output_object']['issues'][0]['record_evidence_status'], 'verified')
+        issue['reasoning'] += '患者使用华法林。'
+        result = gate.validate_report(None, 'run', self.report, self.registry, model_delivery=delivery)
+        self.assertEqual(result['output_object']['issues'][0]['record_evidence_status'], 'partial')
+        self.assertEqual([m['text'] for m in result['output_object']['issues'][0]['unreferenced_mentions']], ['华法林'])
+
     def test_guideline_numbers_are_basis_mentions_only(self):
         basis=self.registry.mint(document_id='kb',document_name='指南',chunk_id='limit',page_no=3,
             excerpt='预防用药不超过24小时，发布日期2026-10-01。',runtime_owner='tool_runtime',

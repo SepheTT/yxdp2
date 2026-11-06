@@ -96,7 +96,9 @@ def prepare_table_prescriptions(path: Path | str, *, file_id: str, sheet: str,
                 return value
         else:
             raise TableMaterialError("unsupported_table_format")
-        if data_start_row > rows or max(columns.values()) > width:
+        if data_start_row > rows:
+            raise TableMaterialError("empty_data_rows")
+        if max(columns.values()) > width:
             raise TableMaterialError("mapping_or_data_out_of_bounds")
 
         def resolved(row: int, col: int) -> tuple[str, dict]:
@@ -177,6 +179,8 @@ def prepare_table_prescriptions(path: Path | str, *, file_id: str, sheet: str,
             obj['rows'].append(material_row)
             for field, (_, ref) in cells.items():
                 obj['cell_refs'][ref['ref_id']] = dict(ref, field=field)
+        if not objects:
+            raise TableMaterialError('empty_data_rows')
         return dict(schema_version='user-table-material/v1', file_id=file_id, file_hash=file_hash,
                     sheet=sheet, header_rows=header_rows, data_start_row=data_start_row,
                     column_mapping=column_mapping, mapping_version=mapping_version,

@@ -2025,6 +2025,7 @@ def get_folders(
     reference_documents_only: bool = Query(default=False),
     authoring_bindable_only: bool = Query(default=False),
     q: Optional[str] = Query(default=None),
+    include_archived: bool = Query(default=False),
     conn=Depends(get_db),
     user_id: str = Depends(get_user_id),
     is_admin: bool = Depends(get_is_admin),
@@ -2042,7 +2043,7 @@ def get_folders(
             lifecycle_status="active", storage_status="usable",
             hide_system_kb=not _system_kb_enabled(),
         )
-    folders = list_folders(conn, user_id=user_id, is_admin=is_admin, scope=effective_scope, **kwargs)
+    folders = list_folders(conn, user_id=user_id, is_admin=is_admin, scope=effective_scope, include_archived=include_archived is True, **kwargs)
     if not count_for_picker:
         return ok({"folders": folders})
     totals = folder_file_totals(conn, user_id=user_id, is_admin=is_admin, file_filters=kwargs["file_filters"])
@@ -2103,6 +2104,8 @@ class FolderRenameBody(BaseModel):
     # "" moves the folder to the top level; leaving it out keeps it where it is.
     parent_folder_id: Optional[str] = None
 
+    lifecycle_action: Optional[Literal["archive", "restore"]] = None
+
 
 @router.patch("/folders/{folder_id}")
 def rename_folder_endpoint(
@@ -2114,6 +2117,16 @@ def rename_folder_endpoint(
     _current_user: CurrentUser = Depends(require_role("member")),
 ):
     before_row = _ensure_system_folder_write_enabled(conn, folder_id)
+    if body.lifecycle_action:
+        if body.folder_name is not None or body.parent_folder_id is not None:
+            raise HTTPException(400, 'FOLDER_LIFECYCLE_SEPARATE_ACTION')
+        from app.services.library_folder_service import set_folder_lifecycle
+        try:
+            return ok(set_folder_lifecycle(conn,folder_id=folder_id,user_id=user_id,
+                action=body.lifecycle_action,is_admin=is_admin))
+        except ValueError as error:
+            code=str(error)
+            raise HTTPException(403 if code == 'PERMISSION_DENIED' else 404 if code == 'FOLDER_NOT_FOUND' else 400, code) from error
     if body.folder_name is None and body.parent_folder_id is None:
         raise HTTPException(status_code=400, detail="FOLDER_NAME_REQUIRED")
     try:

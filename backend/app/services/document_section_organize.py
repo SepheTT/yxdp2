@@ -1,4 +1,7 @@
 """Bound document objects composed by V2; no model or scheduler lives here."""
+
+from app.services.general_run_persistence import execute_run_write as execute
+
 from copy import deepcopy
 from dataclasses import asdict
 import hashlib
@@ -6,7 +9,7 @@ import json
 import re
 import time
 
-from app.core.database import fetch_all, fetch_one, execute, loads_json, dumps_json, utc_now_iso
+from app.core.database import fetch_all, fetch_one, loads_json, dumps_json, utc_now_iso
 from app.services.document_structure_contract import TABLE_MATRIX_SAFE
 
 PROFILE = 'document_sections/v1'

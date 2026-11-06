@@ -5,7 +5,7 @@ import re
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font
 from app.services.batch_export_presentation import (text_cell, finish_workbook, append_audit_scope, append_row,
-    readable_value as _readable_value, source_location as _source_location, tool_returns as _tool_returns, USER_TOOL_LABELS)
+    readable_value as _readable_value, source_location as _source_location, tool_returns as _tool_returns, USER_TOOL_LABELS, state_label)
 from app.services.table_review_service import summary
 from app.services.evidence_floor_service import REASONS
 
@@ -159,6 +159,15 @@ def append_completion_sheet(book,projection):
 
 
 def append_check_items_sheets(book, report, *, prefix='', record_label=''):
+    from copy import deepcopy
+    from app.services.result_display import object_label, reader_text
+    report = deepcopy(report)
+    object_ids = list(dict.fromkeys(i['object_id'] for i in report['items']))
+    for item in report['items']:
+        item['object_name'] = object_label(item['object_name'], object_ids.index(item['object_id'])+1)
+        for key in ('conclusion','proposed_conclusion','reason','recommendation'):
+            if key in item:
+                item[key] = reader_text(item[key])
     from app.services.check_items_contract import LABELS
     from app.services.runtime_limits import completion_summary, pending_reason, stop_label
     from app.services.runtime_limit_visibility import safe_derive as derive, safe_explanation as explanation
@@ -167,18 +176,21 @@ def append_check_items_sheets(book, report, *, prefix='', record_label=''):
     local = bool(report.get('coverage_snapshot', {}).get('local_rule_snapshot'))
     sheet = book.create_sheet(prefix+'逐项明细')
     append_row(sheet,['表格对象' if table else '就诊','对象 / 条目' if table else '药品 / 条目','分区','检查项','结论状态','结论','待核原判断','原因','建议动作','对象依据','规范依据','依据核对','缺口','药师审核'])
-    sources=book.create_sheet(prefix+'原文依据')
+    public_sources=book.create_sheet(prefix+'原文依据')
+    append_row(public_sources,['对象','检查项','文档','物理页','原文','原页'])
+    sources=book.create_sheet(prefix+'技术详情')
     append_row(sources,['表格对象' if table else '就诊','对象 / 条目' if table else '药品 / 条目','检查项','依据角色','文档','物理页','单元','起点','终点','原文','原页','识别质量'])
     if local:
         sheet.cell(1,15,'本院规则依据')
         sources.cell(1,13,'规则ID'); sources.cell(1,14,'技能版本')
     for item in report['items']:
-        append_row(sheet,[record_label,item['object_name'],item.get('object_source_role'),item['check_label'],LABELS[item['conclusion_code']],
+        append_row(sheet,[record_label,item['object_name'],state_label(item.get('object_source_role')),item['check_label'],LABELS[item['conclusion_code']],
             item['conclusion'],item.get('proposed_conclusion'),item['reason'],item['recommendation'],
-            item['basis_status']['object_original'],item['basis_status']['reference_original'],item['evidence_floor_verdict'],
+            state_label(item['basis_status']['object_original']),state_label(item['basis_status']['reference_original']),state_label(item['evidence_floor_verdict']),
             '\n'.join(item.get('review_reasons',item['gap_reasons'])),'待药师审核'] + ([item['basis_status'].get('local_rule_original','not_required')] if local else []))
         for source in item['basis']:
             for offset in range(0,max(1,len(source['quote'])),30000):
+                append_row(public_sources,[item['object_name'],item['check_label'],source.get('document_name'),source.get('page_no'),source['quote'][offset:offset+30000],source.get('original_page_url')])
                 append_row(sources,[record_label,item['object_name'],item['check_label'],
                     ('本院规则原文' if source['role']=='local_rule_original' else '对象原文' if source['role']=='object_original' else '指南·说明书原文') if local else
                     ('表格对象原文' if table else '病历对象原文') if source['role']=='object_original' else '规范资料原文',source.get('document_name'),None if source['role']=='local_rule_original' else source.get('page_no'),

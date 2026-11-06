@@ -1150,6 +1150,16 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
             selection_source_turn_id=origin["turn_id"], capability_selection_decision="native",
         )
 
+    def test_explicit_text_refusal_freezes_native_path_without_a_selection_round(self):
+        turn = accept_turn(self.conn, chat_session_id="chat-1", runtime_session_id="runtime-session-1",
+            client_message_id="explicit-no-skill", content="只读上传的文件，不运行任何技能，请提取第1例信息。",
+            dispatch_context={"runtime_file_ids": ["uploaded"]}, request_identity={})
+        context = turn["dispatch_context_json"]
+        self.assertTrue(context.get("capability_native_opt_out"))
+        self.assertEqual(context["runtime_file_ids"], ["uploaded"])
+        from app.services.agent_runtime_phase6_host_service import default_capability_state
+        self.assertTrue(default_capability_state(frozen_target=context)["native_path_user_selected"])
+
     def test_native_selection_restores_material_and_replays_without_new_messages(self) -> None:
         origin = self._create_inline_selection_origin()
         continuation = self._decline_selection(origin)

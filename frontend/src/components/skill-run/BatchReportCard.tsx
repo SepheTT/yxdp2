@@ -45,6 +45,11 @@ export function BatchReportCard({ runId, runStatus, onDownloadDetails, onConfirm
   return <section className="space-y-3 rounded-md border border-faint p-4" aria-label="汇总报告">
     <h3 className="font-semibold">汇总报告</h3>
     <RuntimeLimitNotice value={report?.runtime_limits} />
+    {report?.delivery_scope ? <dl className="space-y-1 text-xs text-muted-foreground">
+      <div><dt className="inline font-medium">检查完成情况：</dt><dd className="inline">{report.delivery_scope.check}</dd></div>
+      <div><dt className="inline font-medium">汇总完整性：</dt><dd className="inline">{report.delivery_scope.summary}</dd></div>
+      <div><dt className="inline font-medium">引用核验限制：</dt><dd className="inline">{report.delivery_scope.verification}</dd></div>
+    </dl> : null}
     {!report && !error ? <p role="status">{checking ? '逐项检查进行中，结束后生成汇总报告。' : '正在读取…'}</p> : null}
     {generating ? <p role="status">生成中，完成后可下载。</p> : null}
     {report?.status === 'waiting' ? <p role="status">批量跑完后自动生成。</p> : null}

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { skillRunDetailHref } from "@/lib/skill-studio-navigation";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ArrowUpDown,
   ClipboardList,
@@ -107,6 +107,8 @@ function formatDateTime(value: string): string {
 
 function getActiveFilterCount(query: ReviewQuery): number {
   return [
+    query.completion,
+    query.limit_code,
     query.status,
     query.skill_id,
     query.conclusion,
@@ -262,6 +264,8 @@ export function SkillRunsBoardPage(): JSX.Element {
   const { user: authUser } = useAuth();
   const [items, setItems] = useState<ReviewListItem[]>([]);
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState("");
+  const loadController = useRef<AbortController | null>(null);
   const [query, setQuery] = useState<ReviewQuery>({ page: 1, page_size: 10 });
   const [keywordInput, setKeywordInput] = useState("");
   const [statusInput, setStatusInput] = useState<string>(ALL_VALUE);
@@ -290,20 +294,33 @@ export function SkillRunsBoardPage(): JSX.Element {
 
   useEffect(() => {
     void load();
+    return () => { loadController.current?.abort(); };
   }, [query]);
 
   async function load(): Promise<void> {
+    loadController.current?.abort();
+    const controller = new AbortController();
+    loadController.current = controller;
+    let timedOut = false;
+    const timeout = setTimeout(() => { timedOut = true; controller.abort(); }, 30_000);
     setLoading(true);
+    setLoadError("");
     try {
-      const result = await listSkillRuns(query);
+      const result = await listSkillRuns(query, controller.signal);
+      if (loadController.current !== controller || controller.signal.aborted) return;
       setItems(result.items);
       setTotal(result.total);
       setSkillOptions(result.skills ?? []);
       setConclusionOptions(result.conclusions ?? []);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "加载分析列表失败");
+      if (loadController.current !== controller || (controller.signal.aborted && !timedOut)) return;
+      const message = timedOut ? "筛选请求超时，请重试。" :
+        `筛选请求失败：${error instanceof Error ? error.message : "服务暂时不可用"}`;
+      setLoadError(message);
+      toast.error(message);
     } finally {
-      setLoading(false);
+      clearTimeout(timeout);
+      if (loadController.current === controller) setLoading(false);
     }
   }
 
@@ -571,6 +588,12 @@ export function SkillRunsBoardPage(): JSX.Element {
               </ToolbarField>
             </ListToolbar>
 
+            {loadError ? (
+              <div role="alert" className="mb-4 rounded-md border p-4 text-sm">
+                <p>{loadError} 已保留筛选条件。{items.length > 0 ? "下方为上次成功加载的结果。" : "尚未加载到结果。"}</p>
+                <Button variant="outline" size="sm" onClick={() => void load()} disabled={loading}>重试筛选</Button>
+              </div>
+            ) : null}
             {loading && items.length === 0 ? (
               <SectionSkeleton variant="table" />
             ) : visibleItems.length === 0 ? (
