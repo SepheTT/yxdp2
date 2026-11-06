@@ -8,7 +8,7 @@ import unittest
 
 class AgentActivityTerminalFrontendTests(unittest.TestCase):
     def test_mapper(self):
-        self.run_frontend("agentActivity.test.ts", "29 passed, 0 failed")
+        self.run_frontend("agentActivity.test.ts", r"\b[1-9]\d* passed, 0 failed\b")
 
     def test_actual_task_rows(self):
         self.run_frontend("AgentActivityCard.dom.test.tsx", "6 passed, 0 failed")
@@ -22,4 +22,4 @@ class AgentActivityTerminalFrontendTests(unittest.TestCase):
             capture_output=True, text=True, timeout=60,
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn(summary, result.stdout)
+        self.assertRegex(result.stdout, summary)

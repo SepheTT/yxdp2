@@ -14,9 +14,10 @@ mock('../../lib/api',{...api,
   getSkillRunConfigV2:async(id:string)=>{descriptionRequests++;return {skill_id:id,selected_version_id:id+'-v1',selected_version_published:true,input_schema:{fields:[]},description:id==='skill-one'?'整理一段文字':'生成一份报告'};},
   listSkills:async(filters:Parameters<typeof import('@/lib/api').listSkills>[0])=>{
     assert.equal(filters?.exclude_batch_wrappers,true,'both chat entries request structural wrapper filtering');
+    assert.equal(filters?.include_material_requirements,true,'both entries use the public material projection');
     skillsRequests++;
     if(skillsMode==='failed') throw new api.ApiRequestError(403,'synthetic denial');
-    return skillsMode==='empty'?[]:[skill('skill-one'),skill('skill-two',{owner_user_id:'other',published_version:'v2'}),skill('draft',{status:'draft'}),skill('archived',{archived_at:'2026-10-01'})];
+    return skillsMode==='empty'?[]:[skill('skill-one',{description:'整理一段文字',material_requirements:{description:'整理一段文字',category:'general',fields:[],file_constraints:{},chat_prepare_supported:true}}),skill('skill-two',{owner_user_id:'other',published_version:'v2',description:'生成一份报告'}),skill('draft',{status:'draft'}),skill('archived',{archived_at:'2026-10-01'})];
   },
   listDistilledDocuments:async()=>({documents:[]}),getChatSession:async()=>session,
   updateChatSession:async(_id:string,patch:object)=>{modelUpdates++;if(modelFailure)throw new api.ApiRequestError(403,'synthetic denial');return {...session,...patch};},
@@ -50,7 +51,7 @@ async function main(){
       await waitFor(()=>assert.ok(screen.getByTestId('skill-run-material-form')));
       assert.equal(screen.queryByRole('button',{name:'打开技能运行页'}),null);
       const beforeDescriptions=descriptionRequests;await open();
-      assert.equal(descriptionRequests,beforeDescriptions,'public run-config descriptions are cached per catalog version');
+      assert.equal(descriptionRequests,beforeDescriptions,'opening the menu never fetches a full run-config');
     });
     await test(`${name}403加载失败可重试且成功空列表有独立空态`,async()=>{
       skillsMode='failed';render(<Component/>);await waitFor(()=>assert.ok(screen.getByRole('button',{name:'技能'})));await open();

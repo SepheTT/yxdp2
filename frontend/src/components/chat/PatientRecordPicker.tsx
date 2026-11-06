@@ -57,7 +57,7 @@ export function PatientRecordPicker({open,onClose,sessionId,onBound,revision=0,m
   </DialogContent></Dialog>;
 }
 
-/** Unbound records remain a draft until the user chooses a skill or opens record QA. */
+/** Sending a record draft requests recommendations; choosing a skill prepares its materials. */
 export function PatientRecordDraftTag({record,onRemove,disabled,skillId}:{record:PendingRecordSelection;onRemove:()=>void;disabled:boolean;skillId?:string}) {
   const router=useRouter();
   const [opening,setOpening]=useState(false);
@@ -67,7 +67,7 @@ export function PatientRecordDraftTag({record,onRemove,disabled,skillId}:{record
       <button type="button" disabled={disabled||opening} aria-label="移除所选病历" onClick={onRemove}><X className="size-4" /></button>
     </span>
     <div className="flex flex-wrap gap-2">
-      <span>请先选技能并打开运行页处理，或另开病历问答。</span>
+      <span>发送后会推荐能处理这份病历的技能，也可从“技能”菜单直接选。</span>
       {skillId && <button type="button" disabled={disabled} className="text-primary" onClick={()=>router.push(`/skills/${encodeURIComponent(skillId)}/run?encounter_id=${encodeURIComponent(record.encounterId)}&record_version_id=${encodeURIComponent(record.versionId)}`)}>打开运行页</button>}
       <button type="button" disabled={disabled||opening} className="text-primary" onClick={async()=>{
         setOpening(true);setError('');try{const id=await newPatientRecordChat(record.encounterId,record.versionId);router.push(`/chat/${id}`);}

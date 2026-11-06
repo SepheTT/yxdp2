@@ -6,7 +6,6 @@ import type {
 } from "./agentActivity";
 import {
   capabilitySelectionCandidateForOrdinal,
-  capabilitySelectionCandidateLabel,
   capabilitySelectionNeedsMaterials,
   createFreshDedicatedSkillTask,
   currentCapabilitySelection,
@@ -518,11 +517,6 @@ async function main() {
     "ordinals beyond the current visible candidate list must be rejected",
   );
   assert.equal(
-    capabilitySelectionCandidateLabel(secondCandidate, 1),
-    "2. 能力二 · 在当前任务中使用",
-    "candidate labels must preserve payload order",
-  );
-  assert.equal(
     shouldIgnoreCapabilitySelectionStop(2, true),
     true,
     "the residual second click must not turn a selection double-click into cancel",
@@ -897,7 +891,6 @@ async function main() {
     assert.equal(lock.current, false);
   }
   assert.equal(dedicatedErrors, 3);
-  assert.equal(capabilitySelectionCandidateLabel(entryShellCandidate, 0), "1. 正式工作台 · 打开该能力继续");
 
   // A run page receives the first file the user attached in Chat; other targets never do.
   const runPageCandidate = { ...entryShellCandidate,
@@ -938,6 +931,14 @@ async function main() {
     assert.equal((body as { composer_skill_mode?: unknown }).composer_skill_mode, null);
   }
 
+  const publicRequirements = { description: '用途', category: 'data_analysis', fields: [{ label: '公开文件', type: 'file', required: true, multiple: false }], file_constraints: {}, chat_prepare_supported: true };
+  assert.equal(capabilitySelectionNeedsMaterials({ ...entryShellCandidate, materialRequirements: publicRequirements }), true);
+  assert.equal(capabilitySelectionNeedsMaterials({ ...childCandidate, materialRequirements: { ...publicRequirements, chat_prepare_supported: false } }), false);
+  const restoredPublic = currentCapabilitySelection([assistantMessage('public-tool')], {
+    'public-tool': selectionProgress({ ...childCandidate, materialRequirements: publicRequirements }),
+  });
+  // The parser only accepts the host wire shape; client camelCase metadata is never trusted as wire metadata.
+  assert.equal(restoredPublic?.candidates[0].materialRequirements, undefined);
   console.log("ChatView capability selection request tests passed");
 }
 

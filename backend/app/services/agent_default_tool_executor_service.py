@@ -478,6 +478,8 @@ def _dispatch(invocation: dict[str, Any]) -> tuple[dict[str, Any], SandboxDispat
             kb_scope=frozen.get("kb_scope") if isinstance(frozen.get("kb_scope"), dict) else None,
             audit_source_context={
                 "_source": "pi_default_agent_v1",
+                'composer_skill_mode': frozen.get('composer_skill_mode'),
+                'composer_intent': frozen.get('composer_intent'),
                 "parent_agent_invocation_id": str(invocation["invocation_id"]),
                 "host_skill_runtime_limits": frozen.get("skill_runtime_limits", {}),
                 "parent_tool_deadline_at": str(invocation["deadline_at"]) if invocation.get("deadline_at") else None,

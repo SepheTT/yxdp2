@@ -44,7 +44,7 @@ import type {
   AgentActivitySelection,
   AgentActivitySelectionCandidate,
 } from "./agentActivity";
-import { capabilitySelectionCandidateLabel } from "./capabilitySelection";
+import { SkillRecommendationCards } from "./SkillRecommendationCards";
 import { CheckRunnerReport } from "@/components/skill-run/CheckRunnerReport";
 import { RunAuthorCard } from "@/components/result-view/RunAuthorCard";
 
@@ -396,60 +396,6 @@ function ResultList({
   );
 }
 
-function CapabilitySelectionContent({
-  selection,
-  chatStatus,
-  submitting,
-  onSelectCapability,
-  onDeclineCapability,
-}: {
-  selection: AgentActivitySelection;
-  chatStatus: string;
-  submitting: boolean;
-  onDeclineCapability?: (selectionSourceTurnId: string) => void;
-  onSelectCapability?: (
-    candidate: AgentActivitySelectionCandidate,
-    visibleUserMessage: string,
-  ) => void;
-}) {
-  const question = selection.reason === "ambiguous"
-    ? "请选择一个能力继续"
-    : "确认使用此能力继续";
-  return (
-    <div className="space-y-3" data-testid="assistant-turn-capability-selection">
-      <p className="text-sm font-medium leading-6 text-foreground">{question}</p>
-      <div className="flex flex-wrap gap-2">
-        {selection.candidates.map((candidate, index) => (
-          <Button
-            key={candidate.skillId}
-            type="button"
-            variant="secondary"
-            size="sm"
-            className="rounded-full px-3 text-xs"
-            disabled={chatStatus !== "ready" || submitting || !onSelectCapability}
-            title={candidate.description}
-            aria-label={`选择能力 ${index + 1}：${candidate.name}`}
-            onClick={() => onSelectCapability?.(candidate, `使用能力：${candidate.name}`)}
-          >
-            {capabilitySelectionCandidateLabel(candidate, index)}
-          </Button>
-        ))}
-        <Button
-          type="button"
-          variant="secondary"
-          size="sm"
-          className="rounded-full px-3 text-xs"
-          disabled={chatStatus !== "ready" || submitting || !onDeclineCapability || !selection.candidates[0]?.selectionSourceTurnId}
-          onClick={() => onDeclineCapability?.(selection.candidates[0].selectionSourceTurnId!)}
-        >
-          都不用，直接处理
-        </Button>
-      </div>
-      <p className="text-xs text-muted-foreground">点击候选、回复编号，或选择‘都不用，直接处理’。</p>
-    </div>
-  );
-}
-
 export function AssistantTurnCard({
   view,
   artifactPanelState,
@@ -508,7 +454,7 @@ export function AssistantTurnCard({
     >
       <div className="grid gap-3" data-testid="assistant-turn-chrome">
         {selection ? (
-          <CapabilitySelectionContent
+          <SkillRecommendationCards
             selection={selection}
             chatStatus={chatStatus}
             submitting={selectionSubmitting}

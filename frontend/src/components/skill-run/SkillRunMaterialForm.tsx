@@ -79,6 +79,7 @@ export function SkillRunMaterialForm({ config, draft, onChange, disabled = false
       <div className="min-w-0 flex-1 space-y-2">
         {type === 'encounter' || type === 'list<encounter>' ? <RecordSelectionSummary records={draft.recordsByField[key] || []}
           max={flow && type === 'encounter' || recordFields.length > 1 && type === 'encounter' ? 1 : BATCH_OBJECT_MAX}
+          showLimit={type === 'list<encounter>'}
           onEdit={() => setPickerField(key)} onClear={() => setRecords(key, [])} disabled={disabled} compact={compact} />
           : type === 'file' || type === 'list<file>' ? <Input id={id} aria-label={label} type="file" multiple={type === 'list<file>'} disabled={disabled}
             onChange={e => { const added = Array.from(e.target.files || []).map(file => ({ ...localMaterialFile(file), slotKey: key })); onChange(d => ({ ...d, files: [...d.files, ...added] })); e.target.value = ''; }} />

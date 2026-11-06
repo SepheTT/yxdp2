@@ -128,7 +128,7 @@ async function main() {
   fireEvent.click(categories.getByRole('button',{name:'技能'}));
   for(const label of ['通用任务','用药审查','专病管理'])assert.ok(categories.getByText(label));
   for(const raw of ['general','drug','disease','new_internal_category','未分类'])assert.equal(categories.queryByText(raw),null);
-  for(const name of ['未知类别技能','空类别技能'])assert.equal(categories.getByRole('button',{name:new RegExp(name)}).querySelectorAll('span').length,2);
+  for(const name of ['未知类别技能','空类别技能'])assert.match(categories.getByRole('button',{name:new RegExp(name)}).textContent || '', /其他/);
   fireEvent.change(categories.getByRole('searchbox',{name:'搜索技能'}),{target:{value:'用药审查'}});
   assert.ok(categories.getByText('用药技能'));assert.equal(categories.queryByText('报告生成'),null);
   cleanup();

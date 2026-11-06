@@ -62,6 +62,22 @@ for (const shell of [null, 'chat'] as const) {
     assert.equal(screen.queryByText(/此技能使用专用运行入口/), null);
   });
 }
+for (const compact of [false, true]) test(`only a multi-record field shows the limit (compact=${compact})`, () => {
+  const { SkillRunMaterialForm } = require('../skill-run/SkillRunMaterialForm') as typeof import('../skill-run/SkillRunMaterialForm');
+  for (const type of ['encounter', 'list<encounter>']) {
+    const config = publishedConfig({ input_schema: { fields: [{ key: 'record', label: '一次就诊', type, required: true }] } });
+    const view = render(<SkillRunMaterialForm config={config} draft={newSkillMaterialDraft(config)} onChange={() => {}} compact={compact} />);
+    assert.equal(Boolean(view.queryByText(/最多 300 份/)), type === 'list<encounter>');
+    cleanup();
+  }
+});
+
+test('a record draft explains sending for recommendations and direct menu selection', () => {
+  const { PatientRecordDraftTag } = require('./PatientRecordPicker') as typeof import('./PatientRecordPicker');
+  render(<PatientRecordDraftTag record={{ encounterId: 'e', versionId: 'v', label: '合成病历' }} disabled={false} onRemove={() => {}} />);
+  assert.ok(screen.getByText('发送后会推荐能处理这份病历的技能，也可从“技能”菜单直接选。'));
+  assert.equal(screen.queryByText(/请先选技能并打开运行页处理/), null);
+});
 for (const entry of ['wrapper', 'table', 'file-fields'] as const) {
   test(`真实 file+mapping 配置 mode=chat 的 ${entry} 显示材料清单`, () => {
     renderChecklist(publishedConfig({ skill_name: '表格技能', input_schema: { fields: [

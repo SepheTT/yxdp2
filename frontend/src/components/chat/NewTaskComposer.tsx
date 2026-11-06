@@ -23,7 +23,7 @@ import { useChatSkillLaunch } from './useChatSkillLaunch';
 import { isDedicatedSkillRunEntry } from '@/lib/skill-launch';
 import { MaterialPreparationError, prepareSkillLaunch, validateSkillMaterials } from '@/components/skill-run/skill-run-launch';
 import { SkillMaterialChecklist, PendingComposerMaterials, useComposerMaterials } from "./SkillMaterialChecklist";
-import { menuComposerSkill, useComposerSkillDescriptions } from "./composer-state";
+import { menuComposerSkill } from "./composer-state";
 import { DocumentSetPickerDialog } from "@/components/document-distillation/DocumentSetPickerDialog";
 import { ChatInputArea, type AttachedFile } from "@/components/chat/ChatInputArea";
 import { ReferencedFilePicker } from "@/components/chat/ReferencedFilePicker";
@@ -123,7 +123,7 @@ export function NewTaskComposer() {
     let cancelled = false;
     setSkillsLoading(true);
     setSkillsError(null);
-    listSkills({ active_published: true, exclude_batch_wrappers: true })
+    listSkills({ active_published: true, exclude_batch_wrappers: true, include_material_requirements: true })
       .then((items) => {
         if (!cancelled) setSkills(filterActivePublishedSkills(items));
       })
@@ -135,7 +135,6 @@ export function NewTaskComposer() {
       });
     return () => { cancelled = true; };
   }, [skillsReload]);
-  const menuCatalog = useComposerSkillDescriptions(skills, user?.user_id);
   const [selectedModelId, setSelectedModelId] = useState("");
   const [requestedSkillId, setRequestedSkillId] = useState<string | undefined>(handoffSkillId);
   // The pin only survives while the pre-selected capability is still the chosen
@@ -188,7 +187,6 @@ export function NewTaskComposer() {
     && !runtimeUnavailable
     && !hasUploadingFiles
     && !hasParsingFiles
-    && !pendingRecord
     && Boolean(input.trim() || readyFiles.length > 0 || referencedFiles.length > 0));
 
   useEffect(() => {
@@ -275,6 +273,7 @@ export function NewTaskComposer() {
     const pending: PendingFirstTurn = {
       contractVersion: PENDING_FIRST_TURN_CONTRACT_VERSION,
       composerSkillMode: "prepare",
+      ...(pendingRecord ? { composerIntent: "material_task" as const, materialRecord: pendingRecord } : {}),
       submissionId: newSubmissionId(),
       content: input,
       answerMode,
@@ -329,7 +328,7 @@ export function NewTaskComposer() {
     referencedFiles,
     requestedSkillId,
     requestedSkillVersionId,
-    selectedModelId, sourceQaEnabled, sourceQaMode, skillLaunch, skillReady, materials, composerSkill,
+    selectedModelId, sourceQaEnabled, sourceQaMode, skillLaunch, skillReady, materials, composerSkill, pendingRecord,
   ]);
 
   const handleFileSelect = useCallback(async (event: ChangeEvent<HTMLInputElement>) => {
@@ -451,8 +450,7 @@ export function NewTaskComposer() {
           onClearSkill={() => setRequestedSkillId(undefined)}
           allowDocumentPicker
           onOpenDocumentPicker={() => void openDocumentPicker()}
-          skills={menuCatalog.skills}
-          onSkillsOpen={menuCatalog.loadDescriptions}
+          skills={skills}
           skillsLoading={skillsLoading}
           skillsError={skillsError}
           onRetrySkills={() => setSkillsReload((value) => value + 1)}

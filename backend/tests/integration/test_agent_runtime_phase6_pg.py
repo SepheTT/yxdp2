@@ -1630,6 +1630,99 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
             attempt_id="attempt-1", now=self.now, allow_default_agent=True)
         self.assertTrue(replay["capability_state_json"]["native_path_user_selected"])
 
+    def test_prepare_recommendation_executor_receipt_history_and_frontend_chain(self) -> None:
+        """Actual Host/dispatcher/PG receipt/API projection -> actual TS parser/card.
+
+        Only asset inventory/config and the unused sandbox transport are faked;
+        the candidate is never supplied directly to the frontend.
+        """
+        from pathlib import Path
+        import subprocess
+        from unittest.mock import MagicMock
+        from app.services import agent_default_tool_executor_service as executor
+        from app.services import agent_runtime_phase6_host_service as host
+        from tests.unit.test_default_agent_capability_decision_protocol import _projection
+
+        turn = accept_turn(self.conn, chat_session_id="chat-1", runtime_session_id="runtime-session-1",
+            client_message_id="prepare-chain", content="检查所选病历", request_identity={},
+            dispatch_context={"caller_role": "member", "composer_skill_mode": "prepare", "composer_intent": "material_task"})
+        context = {**turn["dispatch_context_json"], "runtime_run_id": "runtime-run-1"}
+        self.conn.execute("UPDATE chat_agent_turns SET runtime_run_id='runtime-run-1',dispatch_context_json=%s::jsonb WHERE turn_id=%s",
+            (json.dumps(context), turn["turn_id"]))
+        with patch("app.services.agent_controlled_excerpt_contract_service.composable_qfo_runtime_available", return_value=False):
+            frozen = create_default_host_run_from_binding(self.conn, runtime_run_id="runtime-run-1",
+                attempt_id="attempt-1", now=self.now, allow_default_agent=True)["frozen_target_json"]
+        self.assertEqual((frozen["composer_skill_mode"], frozen["composer_intent"]), ("prepare", "material_task"))
+        self.conn.commit()
+
+        config = dict(skill_id='s0', skill_name='合成材料技能', selected_version_id='version-s0',
+            selected_version_published=True, can_run=True, skill_scope='general', preferred_entry_shell='chat',
+            description='公开用途', skill_category='data_analysis', launch_contract={},
+            input_schema={'fields': [dict(key='PRIVATE_KEY', label='一次就诊', type='encounter', required=True)]})
+        projection = _projection('s0', auto=True)
+        projection['display']['category'] = 'data_analysis'
+        workspace = Path('/tmp/composer-d-chain-unused')
+        with patch.object(executor, 'get_conn', side_effect=self._get_conn), \
+                patch.object(executor, '_workspace', return_value=('workspace:chain', workspace, workspace)), \
+                patch.object(executor, 'LazySandboxSessionManager', return_value=MagicMock()), \
+                patch('app.services.skill_material_requirements_service.get_run_config_v2', return_value=config), \
+                patch('app.services.capability_library_service.list_capability_library', return_value=dict(items=[projection], total=1)):
+            for round_number, name, args in (
+                (1, 'list_skills', {'keyword': '病历'}),
+                (2, 'request_skill_selection', dict(skill_ids=['s0'], reason='confirmation_required', content_source={'kind': 'request'})),
+            ):
+                start_host_round(self.conn, runtime_run_id='runtime-run-1', attempt_id='attempt-1',
+                    round_number=round_number, request_hash=canonical_sha256({'round': round_number}), now=self.now)
+                reserved = host.reserve_host_tool(self.conn, runtime_run_id='runtime-run-1', attempt_id='attempt-1',
+                    tool_name=name, args=args, now=self.now)
+                self.conn.commit()
+                result, dispatched = executor._dispatch({**reserved, 'run_id': 'runtime-run-1',
+                    'invocation_id': str(uuid.uuid4()), 'resource_id': 'chat-1', 'subject_user_id': 'user-1',
+                    'tool_name': name, 'args_json': args})
+                result = executor._normalize_result(name, result)
+                self.assertTrue(result['ok'], result)
+                host.persist_host_tool_states(self.conn, runtime_run_id='runtime-run-1', attempt_id='attempt-1',
+                    capability=dispatched.capability_decision_state, orchestration=dispatched.orchestration_state,
+                    counters=dispatched.counters, expected_state_version=reserved['state_version'], now=self.now)
+                self.conn.commit()
+
+        self.assertEqual(result['selection']['candidates'][0]['category'], 'data_analysis')
+        self.assertEqual(result['selection']['candidates'][0]['material_requirements']['fields'][0]['label'], '一次就诊')
+        self._insert_tool_receipt(invocation_id=str(uuid.uuid4()), receipt_id='prepare-chain-receipt',
+            tool_name='request_skill_selection', result=result)
+        self.conn.commit()
+        # Read the committed receipt through a fresh connection, as SSE and a
+        # subsequent session GET do. Neither path relies on in-memory candidates.
+        progress = {'call': dict(runId='runtime-run-1', status='success', events=[])}
+        with self._get_conn() as restored:
+            _attach_capability_selection_events(restored, progress)
+            _attach_capability_selection_events(restored, progress)
+        self.assertEqual(len(progress['call']['events']), 1)
+        self.assertNotIn('PRIVATE_KEY', json.dumps(progress))
+        self.assertEqual(self.conn.execute('SELECT count(*) AS n FROM general_runs').fetchone()['n'], 0)
+
+        frontend = Path(__file__).resolve().parents[3] / 'frontend'
+        checked = subprocess.run(['node', '--import', 'tsx', '-e', r'''
+const assert = require('node:assert/strict');
+const React = require('react');
+require('./src/components/chat/entry-audit-test-support.ts');
+const {buildAgentActivityView} = require('./src/components/chat/agentActivity.ts');
+const {SkillRecommendationCards} = require('./src/components/chat/SkillRecommendationCards.tsx');
+const {render, cleanup} = require('@testing-library/react');
+const fs = require('node:fs');
+const progress = JSON.parse(fs.readFileSync(0, 'utf8'));
+const selection = buildAgentActivityView(progress).selection;
+assert.equal(selection.prepareMode, true);
+assert.equal(selection.candidates[0].category, 'data_analysis');
+assert.equal(selection.candidates[0].materialRequirements.fields[0].label, '一次就诊');
+const view = render(React.createElement(SkillRecommendationCards, {selection, chatStatus:'ready', submitting:false}));
+assert.match(view.container.textContent, /一次就诊（病历，必填）/);
+assert.doesNotMatch(view.container.textContent, /选择后读取|都不用，直接处理/);
+assert.equal(view.queryByText('其他'), null);
+cleanup();
+'''], cwd=frontend, input=json.dumps(progress['call']), capture_output=True, text=True, timeout=30)
+        self.assertEqual(checked.returncode, 0, checked.stdout + checked.stderr)
+
     def test_default_host_start_replays_after_mutable_state_advances_between_rounds(self) -> None:
         turn = accept_turn(
             self.conn,

@@ -1,3 +1,4 @@
+import type { SkillMaterialRequirements } from "@/lib/api";
 import {
   buildProtocolIncidentLedger,
   isRecoveredProtocolMarker,
@@ -37,6 +38,8 @@ export type AgentActivitySelectionCandidate = {
   contentSourceKind?: 'request' | 'previous_answer' | 'artifact';
   name: string;
   description?: string;
+  category?: string;
+  materialRequirements?: SkillMaterialRequirements;
   action: "inline" | "dedicated";
   validatedTarget: Record<string, unknown>;
   launchSummary: string;
@@ -62,6 +65,8 @@ export type AgentActivityDeliveryRecovery = {
 
 export type AgentActivitySelection = {
   reason: "ambiguous" | "confirmation_required";
+  prepareMode?: boolean;
+  moreAvailable?: boolean;
   candidates: AgentActivitySelectionCandidate[];
   seq: number;
 };
@@ -312,6 +317,26 @@ function buildDiscovery(events: RunProgressEvent[]): AgentActivityDiscovery | un
   return discovery;
 }
 
+function parseMaterialRequirements(value: unknown): SkillMaterialRequirements | undefined {
+  const raw = asRecord(value);
+  if (!Array.isArray(raw.fields) || typeof raw.chat_prepare_supported !== 'boolean') return undefined;
+  const constraints = asRecord(raw.file_constraints);
+  return {
+    description: userCopy(raw.description), category: userCopy(raw.category),
+    fields: raw.fields.map(value => {
+      const field = asRecord(value);
+      return { label: userCopy(field.label) || '材料', type: cleanString(field.type), required: field.required === true, multiple: field.multiple === true };
+    }),
+    file_constraints: {
+      ...(Array.isArray(constraints.accepts_file_types) ? { accepts_file_types: cleanStringArray(constraints.accepts_file_types) } : {}),
+      ...(typeof constraints.requires_upload === 'boolean' ? { requires_upload: constraints.requires_upload } : {}),
+      ...(typeof constraints.max_files_per_run === 'number' ? { max_files_per_run: constraints.max_files_per_run } : {}),
+      ...(typeof constraints.max_file_size_mb === 'number' ? { max_file_size_mb: constraints.max_file_size_mb } : {}),
+    },
+    chat_prepare_supported: raw.chat_prepare_supported,
+  };
+}
+
 function buildSelection(events: RunProgressEvent[]): AgentActivitySelection | undefined {
   let latest: AgentActivitySelection | undefined;
   for (const event of events) {
@@ -361,12 +386,14 @@ function buildSelection(events: RunProgressEvent[]): AgentActivitySelection | un
             selectedCollectionIds: cleanStringArray(rawHandoff.selected_collection_ids),
           }
         : undefined;
-      if (action === "dedicated" && !handoffContext) return [];
+      if (action === "dedicated" && !handoffContext && !candidate.material_requirements) return [];
       return [{
         skillId,
         skillVersionId,
         name,
         description: userCopy(candidate.description) || undefined,
+        category: userCopy(candidate.category) || undefined,
+        materialRequirements: parseMaterialRequirements(candidate.material_requirements),
         action,
         validatedTarget,
         launchSummary,
@@ -380,7 +407,10 @@ function buildSelection(events: RunProgressEvent[]): AgentActivitySelection | un
       } satisfies AgentActivitySelectionCandidate];
     });
     if (candidates.length === 0) continue;
-    latest = { reason: rawReason, candidates, seq: event.seq };
+    latest = { reason: rawReason, candidates, moreAvailable: selection.more_available === true, seq: event.seq,
+      ...(selection.composer_skill_mode === 'prepare' || candidates.some(candidate => candidate.materialRequirements)
+        ? { prepareMode: true } : {}),
+    };
   }
   return latest;
 }

@@ -1,4 +1,5 @@
 "use client";
+import { SkillRecommendationCards } from "./SkillRecommendationCards";
 import {RuntimeLimitNotice} from '@/components/skill-run/RuntimeLimitNotice';
 import { skillRunDetailHref } from "@/lib/skill-studio-navigation";
 
@@ -26,7 +27,7 @@ import {
   UserRound,
 } from "lucide-react";
 import { ComposerVerificationControl } from "./ComposerVerificationControl";
-import { composerCanSend, menuComposerSkill, useComposerSkillDescriptions, type ComposerSkill } from "./composer-state";
+import { composerCanSend, menuComposerSkill, type ComposerSkill } from "./composer-state";
 import { SourceQaSources, isSourceQaInvocation } from "@/components/chat/SourceQaSources";
 import { MarkdownRenderer } from "@/components/chat/MarkdownRenderer";
 import { CodeArtifact } from "@/components/chat/CodeArtifact";
@@ -39,8 +40,8 @@ import {
 } from "@/components/chat/agentActivity";
 import {
   capabilitySelectionCandidateForOrdinal,
-  capabilitySelectionCandidateLabel,
   capabilitySelectionNeedsMaterials,
+  dedicatedCapabilityEntryHref,
   canApplyTerminalHistoryHydration,
   createFreshDedicatedSkillTask,
   currentCapabilitySelection,
@@ -88,6 +89,7 @@ import {
 } from "@/components/ui/dialog";
 import {
   getChatSession,
+  getSkillRunConfigV2,
   createCurrentDocumentChatSession,
   createDocumentSetChatSession,
   requestChatModelReference,
@@ -670,9 +672,8 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
 }, ref) {
   const router = useRouter();
   const { user: recordUser } = useAuth();
-  const menuCatalog = useComposerSkillDescriptions(skills, recordUser?.user_id);
   const [patientPicker, setPatientPicker] = useState(false);
-  const [pendingRecord, setPendingRecord] = useState<PendingRecordSelection | null>(null);
+  const [pendingRecord, setPendingRecord] = useState<PendingRecordSelection | null>(initialSubmission?.materialRecord || null);
   const policyAllowsSend = composerCanSend(session, readOnly);
   const policyAllowsSendRef = useRef(policyAllowsSend);
   policyAllowsSendRef.current = policyAllowsSend;
@@ -944,6 +945,7 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
     /** The composer text as typed; it can differ from content (capability picker prompt). */
     draft: string;
     requestedSkillId?: string;
+    materialTask?: boolean;
     accepted: boolean;
     failed: boolean;
   } | null>(null);
@@ -1094,6 +1096,7 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
       const selectionBody = requestBody && typeof requestBody === "object"
         ? requestBody as Record<string, unknown>
         : {};
+      if (selectionBody.composer_intent === 'material_task') body.composer_intent = 'material_task';
       if (typeof selectionBody.retry_source_message_id === "string") {
         body.retry_source_message_id = selectionBody.retry_source_message_id;
         body.client_message_id = selectionBody.client_message_id;
@@ -1148,7 +1151,7 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
         const submission = composerSubmissionRef.current;
         if (submission) {
           submission.accepted = true;
-          if (composerInputRef.current === submission.draft) setInput("");
+          if (!submission.materialTask && composerInputRef.current === submission.draft) setInput("");
           setMenuSkill((selected) => selected?.skillId === submission.requestedSkillId ? null : selected);
         }
         const sent = submittedFileIdsRef.current;
@@ -1245,11 +1248,25 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
     candidate: AgentActivitySelectionCandidate,
     visibleUserMessage: string,
   ) => {
-    if (!policyAllowsSendRef.current) return;
+    if (!policyAllowsSendRef.current || statusRef.current !== 'ready' || capabilitySelectionSubmittingRef.current) return;
     if (!documentMode && session.session_type === 'chat' &&
-        capabilitySelectionNeedsMaterials(candidate)) {
-      setMenuSkill({ skillId: candidate.skillId, versionId: candidate.skillVersionId, name: candidate.name,
-        source: 'menu', selectionSourceTurnId: candidate.selectionSourceTurnId });
+        (capabilitySelectionNeedsMaterials(candidate) || candidate.materialRequirements)) {
+      capabilitySelectionSubmittingRef.current = true;
+      setCapabilitySelectionSubmitting(true);
+      void getSkillRunConfigV2(candidate.skillId, candidate.skillVersionId).then(config => {
+        if (!policyAllowsSendRef.current) return;
+        if (config.skill_id !== candidate.skillId || config.selected_version_id !== candidate.skillVersionId ||
+            !config.selected_version_published || !config.can_run) throw Error('所选技能版本已失效或无运行权限，请从技能菜单重新选择');
+        if (candidate.materialRequirements?.chat_prepare_supported === false) {
+          const href = dedicatedCapabilityEntryHref(candidate);
+          if (!href) throw Error('技能运行入口不可用，请从技能菜单重新选择');
+          router.push(href);
+        } else {
+          setMenuSkill({ skillId: candidate.skillId, versionId: candidate.skillVersionId, name: candidate.name,
+            source: 'recommendation', selectionSourceTurnId: candidate.selectionSourceTurnId });
+        }
+      }).catch(reason => { setStreamError(reason instanceof Error ? reason.message : '技能材料要求读取失败，请重试'); })
+        .finally(() => { capabilitySelectionSubmittingRef.current = false; setCapabilitySelectionSubmitting(false); });
       return true;
     }
     return dispatchCapabilitySelection(candidate, visibleUserMessage, {
@@ -1523,7 +1540,7 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
   const materials = useComposerMaterials(menuSkill, attachedFiles, referencedFiles, pendingRecord, () => setPendingRecord(null));
   const skillReady = session.chat_skill_launch_supported === true && Boolean(materials.config && !isDedicatedSkillRunEntry(materials.config)
     && validateSkillMaterials(materials.config, materials.draft).ready);
-  const canSubmit = !skillLaunch.busy && policyAllowsSend && !lifecycleBusy && (skillLaunch.pending ? true : menuSkill ? skillReady && !materials.pendingRecords.length : !menuSkill && !materials.pendingRecords.length && !materials.extraFiles.length && policyAllowsSend && !pendingRecord && !lifecycleBusy && !modelGeneralSubmitting && !submitBlockedReason && !!(input.trim() || attachedFiles.some((f) => f.fileId) || referencedFiles.length > 0));
+  const canSubmit = !skillLaunch.busy && policyAllowsSend && !lifecycleBusy && (skillLaunch.pending ? true : menuSkill ? skillReady && !materials.pendingRecords.length : !menuSkill && policyAllowsSend && !lifecycleBusy && !modelGeneralSubmitting && !submitBlockedReason && !!(input.trim() || attachedFiles.some((f) => f.fileId) || referencedFiles.length > 0));
   const hasUploadingFiles = attachedFiles.some((f) => f.uploading);
   // Block send while any file is still being parsed by KB worker
   const hasParsingFiles = attachedFiles.some((f) => f.fileId && !f.parseReady && !f.error);
@@ -1794,7 +1811,7 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
         });
         return;
       }
-      if (pendingRecord || materials.pendingRecords.length || materials.extraFiles.length) return;
+      const materialTask = Boolean(pendingRecord || materials.pendingRecords.length || materials.extraFiles.length);
       if (composerSubmissionRef.current || statusRef.current === "submitted" || statusRef.current === "streaming") {
         return;
       }
@@ -1880,13 +1897,14 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
         content: input,
         draft: input,
         requestedSkillId: selectedMenuSkillId,
+        materialTask,
         accepted: false,
         failed: false,
       };
       composerSubmissionRef.current = submission;
       composerRetryMessageRef.current = { id: submission.id, content: submission.draft };
       void append({ id: submission.id, role: "user", content: submission.content }, {
-        ...(selectedMenuSkillId ? { body: { requested_skill_id: selectedMenuSkillId } } : {}),
+        ...(materialTask ? { body: { composer_intent: 'material_task' } } : {}),
       }).then(() => {
         if (!submission.accepted && !submission.failed && !userStoppedRef.current) {
           setStreamError("消息未发送，输入和附件已保留，请重试。");
@@ -2761,8 +2779,7 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
               onClearSkill={() => { setMenuSkill(null); setDismissDefault(true); }}
               verificationControl={!documentMode && session.source_qa_enabled && session.session_type === 'chat' ? <ComposerVerificationControl mode={sourceQaMode} onChange={setSourceQaMode} disabled={lifecycleBusy || status === 'submitted' || status === 'streaming'} taskReason={menuSkill || pendingRecord || session.default_skill_id || controlledEvidence || attachedFiles.length ? 'task' : undefined} /> : null}
               scopeTags={documentMode ? <span className="rounded-sm border border-faint bg-surface-raised px-2 py-1 text-xs text-muted-foreground">范围：{scopeLabel || '当前资料'}（固定版本）</span> : !menuSkill ? <><PendingComposerMaterials records={materials.pendingRecords} files={materials.extraFiles} disabled={lifecycleBusy} onClearRecords={() => materials.setPendingRecords([])} onRemoveFile={file => materials.setDraft(d => ({ ...d, files: d.files.filter(f => f !== file) }))} />{pendingRecord ? <PatientRecordDraftTag record={pendingRecord} onRemove={() => setPendingRecord(null)} disabled={lifecycleBusy || status === 'submitted' || status === 'streaming'} /> : null}</> : null}
-              skills={isKnowledgeQuery || session.session_type === "pinned_skill" ? [] : menuCatalog.skills}
-              onSkillsOpen={menuCatalog.loadDescriptions}
+              skills={isKnowledgeQuery || session.session_type === "pinned_skill" ? [] : skills}
               skillsLoading={!isKnowledgeQuery && session.session_type !== "pinned_skill" && skillsLoading}
               skillsError={isKnowledgeQuery || session.session_type === "pinned_skill" ? null : skillsError}
               onRetrySkills={isKnowledgeQuery || session.session_type === "pinned_skill" ? undefined : onRetrySkills}
@@ -3116,59 +3133,6 @@ type CapabilitySelectionHandler = (
   candidate: AgentActivitySelectionCandidate,
   visibleUserMessage: string,
 ) => void;
-
-function CapabilitySelectionActions({
-  selection,
-  chatStatus,
-  submitting,
-  onSelectCapability,
-  onDeclineCapability,
-}: {
-  selection: AgentActivitySelection;
-  chatStatus: string;
-  submitting: boolean;
-  onSelectCapability?: CapabilitySelectionHandler;
-  onDeclineCapability?: (selectionSourceTurnId: string) => void;
-}) {
-  return (
-    <div className="space-y-2">
-      <div className="text-xs font-medium text-foreground">
-        {selection.reason === "ambiguous" ? "请选择最合适的能力" : "请确认是否使用此能力"}
-      </div>
-      <div className="text-xs text-muted-foreground">点击候选、回复编号，或选择‘都不用，直接处理’</div>
-      <div className="grid gap-2">
-        {selection.candidates.map((candidate, index) => (
-          <div key={`${candidate.skillId}:${candidate.action}`} className="space-y-1">
-            <Button
-              variant="secondary"
-              size="sm"
-              className="h-auto justify-start rounded-lg px-3 py-2 text-left text-xs"
-              disabled={
-                chatStatus !== "ready"
-                || submitting
-                || !onSelectCapability
-                || (candidate.action !== "dedicated" && !candidate.selectionSourceTurnId)
-              }
-              title={candidate.description}
-              onClick={() => onSelectCapability?.(candidate, `使用能力：${candidate.name}`)}
-            >
-              {capabilitySelectionCandidateLabel(candidate, index)}
-            </Button>
-          </div>
-        ))}
-        <Button
-          type="button"
-          variant="secondary"
-          size="sm"
-          disabled={chatStatus !== "ready" || submitting || !onDeclineCapability || !selection.candidates[0]?.selectionSourceTurnId}
-          onClick={() => onDeclineCapability?.(selection.candidates[0].selectionSourceTurnId!)}
-        >
-          都不用，直接处理
-        </Button>
-      </div>
-    </div>
-  );
-}
 
 export const MessageBubble = React.memo(function MessageBubble({
   message,
@@ -3998,7 +3962,7 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
       </div>
     ) : null;
   const capabilitySelectionActionSlot = inv.toolName === "default_agent" && capabilitySelection ? (
-    <CapabilitySelectionActions
+    <SkillRecommendationCards
       selection={capabilitySelection}
       chatStatus={chatStatus}
       submitting={capabilitySelectionSubmitting}

@@ -508,6 +508,7 @@ def get_skills(
     sort_order: str = Query(default="desc"),
     analysis_only: bool = Query(default=False),
     include_run_summary: bool = Query(default=False),
+    include_material_requirements: bool = Query(default=False),
     active_published: bool = Query(default=False),
     exclude_batch_wrappers: bool = False,
     encounter_input: bool = Query(default=False),
@@ -573,6 +574,25 @@ def get_skills(
                                      'runnable_version_label': version['version_label'],
                                      'runnable_version_number': version_numbers.get(version['skill_version_id'])})
             items = runnable
+        if include_material_requirements is True:
+            from app.services.skill_run_service import resolve_public_run_target
+            from app.services.skill_material_requirements_service import material_requirements
+            public_items = []
+            for item in items:
+                target = resolve_public_run_target(conn, item['skill_id'], user_id=current_user.user_id,
+                    is_admin=current_user.role == 'admin')
+                version_id = (target.get('version') or {}).get('skill_version_id')
+                try:
+                    requirements = material_requirements(conn, skill_id=item['skill_id'],
+                        version_id=version_id, current_user=current_user)
+                except ValueError:
+                    continue
+                public_items.append({**{key: item[key] for key in (
+                    'skill_id', 'skill_name', 'skill_code', 'skill_category', 'status', 'archived_at',
+                    'execution_profile', 'skill_scope', 'applicable_review_type') if key in item},
+                    'runnable_version_id': version_id,
+                    'description': requirements['description'], 'material_requirements': requirements})
+            items = public_items
         return ok(items)
     except ValueError as exc:
         if str(exc) in {"unsupported_sort_by", "unsupported_sort_order"}:

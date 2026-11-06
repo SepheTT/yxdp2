@@ -511,7 +511,7 @@ def _attach_capability_selection_events(conn, progress_by_tool_call: dict[str, d
             """SELECT invocation.tool_name,receipt.status,receipt.effect_committed,
                       receipt.termination_eligible,receipt.result_json,
                       receipt.business_refs,receipt.artifact_refs,
-                      host.capability_state_json,
+                      host.capability_state_json,turn.dispatch_context_json,
                       EXISTS(
                         SELECT 1 FROM general_runs child
                          WHERE COALESCE(child.options_json,'{}')::jsonb
@@ -524,6 +524,7 @@ def _attach_capability_selection_events(conn, progress_by_tool_call: dict[str, d
                    ON receipt.invocation_id=invocation.invocation_id
                  JOIN agent_host_runs host
                    ON host.runtime_run_id=invocation.run_id
+            LEFT JOIN chat_agent_turns turn ON turn.runtime_run_id=invocation.run_id
                 WHERE invocation.run_id=%s
                   AND invocation.tool_name IN ('request_skill_selection','run_skill')
                   AND receipt.status='succeeded'
@@ -549,11 +550,16 @@ def _attach_capability_selection_events(conn, progress_by_tool_call: dict[str, d
                 capability_executed=bool(capability_state.get("capability_executed")),
                 child_run_exists=bool(row.get("child_run_exists")),
             ):
-                controls.append(result)
+                controls.append((result, row.get("dispatch_context_json")))
         if len(controls) != 1:
             continue
-        result = controls[0]
-        selection = result["selection"]
+        result, dispatch_context = controls[0]
+        selection = dict(result["selection"])
+        # Presentation comes from the accepted turn even when a shared older
+        # Host emitted a legacy receipt. This never grants execution authority
+        # or manufactures missing material requirements.
+        if isinstance(dispatch_context, dict) and dispatch_context.get("composer_skill_mode") == "prepare":
+            selection["composer_skill_mode"] = "prepare"
         events = progress.get("events") if isinstance(progress.get("events"), list) else []
         if any(
             isinstance(event, dict)
@@ -4376,7 +4382,11 @@ async def api_send_message(
     # Resolve the mutually exclusive business owner before loading attachment
     # context or writing a user row.  Ordinary legacy sessions are local
     if req.composer_skill_mode == 'prepare' and req.requested_skill_id:
-        raise HTTPException(422, 'skill_materials_required')
+        config_url = f'/api/v1/skills/{urllib.parse.quote(req.requested_skill_id, safe="")}/run-config-v2'
+        if req.requested_skill_version_id:
+            config_url += '?' + urllib.parse.urlencode({'version_id': req.requested_skill_version_id})
+        raise HTTPException(422, dict(code='skill_materials_required',
+            message='请先选择技能、补齐材料，再发送。', run_config_url=config_url))
     # pre-cutover history only; they never fall through to another controller.
     with get_conn() as conn:
         session = _require_session_owner(conn, session_id, user_id)

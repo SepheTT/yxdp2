@@ -60,7 +60,7 @@ export default function ChatSessionPage() {
     let cancelled = false;
     setSkillsLoading(true);
     setSkillsError(null);
-    listSkills({ active_published: true, exclude_batch_wrappers: true })
+    listSkills({ active_published: true, exclude_batch_wrappers: true, include_material_requirements: true })
       .then((items) => {
         if (!cancelled) setSkills(filterActivePublishedSkills(items));
       })

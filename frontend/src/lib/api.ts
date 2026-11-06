@@ -683,7 +683,16 @@ export type PlatformContext = {
   extension_facts_status?: string;
 };
 
+export type SkillMaterialRequirements = {
+  description: string; category: string;
+  fields: { label: string; type: string; required: boolean; multiple: boolean }[];
+  file_constraints: { accepts_file_types?: string[]; requires_upload?: boolean; max_files_per_run?: number; max_file_size_mb?: number };
+  chat_prepare_supported: boolean;
+};
+
 export type SkillItem = {
+  description?: string | null;
+  material_requirements?: SkillMaterialRequirements;
   runnable_version_id?: string;
   runnable_version_label?: string;
   runnable_version_number?: number | null;
@@ -3752,6 +3761,7 @@ export async function listSkills(filters?: {
   sort_by?: "updated_at" | "created_at" | "name" | "category";
   sort_order?: "asc" | "desc";
   include_run_summary?: boolean;
+  include_material_requirements?: boolean;
   active_published?: boolean;
   lifecycle_state?: "drift" | "replaced";
 }): Promise<SkillItem[]> {
@@ -3769,6 +3779,7 @@ export async function listSkills(filters?: {
       sort_by: filters?.sort_by,
       sort_order: filters?.sort_order,
       include_run_summary: filters?.include_run_summary ? "true" : undefined,
+      include_material_requirements: filters?.include_material_requirements ? "true" : undefined,
       active_published: filters?.active_published ? "true" : undefined,
       lifecycle_state: filters?.lifecycle_state,
     })

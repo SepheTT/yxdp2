@@ -118,7 +118,7 @@ export function PendingComposerMaterials({ records, files, disabled, onClearReco
   const router = useRouter();
   const [error, setError] = useState('');
   return <div className="space-y-1 text-xs text-muted-foreground">
-    {records.length ? <div><Files className="mr-1 inline size-3" />已选 {records.length} 份固定版本病历。请选择技能处理。
+    {records.length ? <div><Files className="mr-1 inline size-3" />已选 {records.length} 份固定版本病历。发送后会推荐能处理这些病历的技能，也可从“技能”菜单直接选。
       <Button type="button" variant="link" disabled={disabled} onClick={onClearRecords}>移除病历</Button>
       {records.length === 1 ? <Button type="button" variant="link" disabled={disabled} onClick={async () => {
         try { const { newPatientRecordChat } = await import('@/lib/patient-record-chat'); const row = records[0]; const id = await newPatientRecordChat(row.encounter_id, row.version_id); router.push(`/chat/${id}`); }

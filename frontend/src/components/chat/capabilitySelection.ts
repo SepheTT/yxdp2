@@ -93,16 +93,9 @@ export function capabilitySelectionCandidateForOrdinal(
 
 /** Ordinary composer selections prepare the shared formal launch, without a Pi child. */
 export function capabilitySelectionNeedsMaterials(candidate: AgentActivitySelectionCandidate): boolean {
+  if (candidate.materialRequirements) return candidate.materialRequirements.chat_prepare_supported;
   return !['previous_answer', 'artifact'].includes(candidate.contentSourceKind || '')
     && (candidate.action === 'inline' || candidate.validatedTarget.kind === 'run_page');
-}
-
-export function capabilitySelectionCandidateLabel(
-  candidate: AgentActivitySelectionCandidate,
-  index: number,
-): string {
-  const summary = candidate.action === "dedicated" ? "打开该能力继续" : candidate.launchSummary;
-  return `${index + 1}. ${candidate.name} · ${summary}`;
 }
 
 export function dedicatedCapabilityClientRequestId(

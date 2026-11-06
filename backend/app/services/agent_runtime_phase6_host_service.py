@@ -344,6 +344,11 @@ def reserve_host_tool(
     _verify_row_hashes(host)
     if str(host["attempt_id"]) != attempt_id or host["state"] != "active":
         raise AgentHostPolicyError("agent_host_tool_state_invalid", status_code=409)
+    frozen = dict(host.get("frozen_target_json") or {})
+    # A preparation turn can discover/confirm, never reserve or dispatch a child,
+    # including a stale default/requested/ordinal target at round zero.
+    if frozen.get('composer_skill_mode') == 'prepare' and tool_name == 'run_skill':
+        raise AgentHostPolicyError('skill_materials_required', status_code=409)
     if int(host["current_round"]) < 1:
         initial = initial_selected_skill_call(conn, host)
         if initial is None or tool_name != initial["name"] or args != initial["arguments"]:
@@ -351,9 +356,6 @@ def reserve_host_tool(
     capability = capability_state_from_json(dict(host["capability_state_json"]))
     orchestration = orchestration_state_from_json(dict(host["orchestration_state_json"]))
     counters = runtime_counters_from_json(dict(host["runtime_counters_json"]))
-    frozen = dict(host.get("frozen_target_json") or {})
-    if frozen.get('composer_skill_mode') == 'prepare' and tool_name == 'run_skill':
-        raise AgentHostPolicyError('skill_materials_required', status_code=409)
     if frozen.get("controlled_publication_contract") is not None:
         from app.services.agent_controlled_excerpt_contract_service import (
             CONTROLLED_TOOL_NAME,

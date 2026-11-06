@@ -7,12 +7,9 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Textarea } from "@/components/ui/textarea";
 import type { SkillItem } from "@/lib/api";
 import { filterActivePublishedSkills } from "@/lib/skills";
-import { CATEGORY_OPTIONS } from "@/lib/capability-library-presenter";
+import { skillRecommendationCategory, SkillMaterialRequirementsSummary } from "./SkillRecommendationCards";
 import { ReferencedFileChips, type ReferencedFile } from "./ReferencedFileChips";
 import type { ComposerSkill } from './composer-state';
-
-const skillCategoryLabel = (category: string) =>
-  CATEGORY_OPTIONS.find(option => option.value !== 'all' && option.value === category)?.label;
 
 export type AttachedFile = {
   file: File; batchId: string; fileId?: string; uploading: boolean; error?: string;
@@ -63,7 +60,7 @@ export const ChatInputArea = React.memo(function ChatInputArea({
   const isBusy = status === 'submitted' || status === 'streaming';
   const controlsDisabled = disabled || isBusy;
   const activeSkills = useMemo(() => filterActivePublishedSkills(skills), [skills]);
-  const filteredSkills = activeSkills.filter(skill => `${skill.skill_name} ${skillCategoryLabel(skill.skill_category) || ''}`.toLocaleLowerCase().includes(skillSearch.toLocaleLowerCase()));
+  const filteredSkills = activeSkills.filter(skill => `${skill.skill_name} ${skillRecommendationCategory(skill.skill_category) || ''}`.toLocaleLowerCase().includes(skillSearch.toLocaleLowerCase()));
   useLayoutEffect(() => {
     const textarea = textareaRef.current;
     if (!textarea) return;
@@ -124,11 +121,12 @@ export const ChatInputArea = React.memo(function ChatInputArea({
                   <div className="max-h-60 overflow-auto">
                     {!filteredSkills.length && <p className="p-2 text-xs text-muted-foreground">暂无可用技能</p>}
                     {filteredSkills.map(skill => {
-                      const categoryLabel = skillCategoryLabel(skill.skill_category);
+                      const categoryLabel = skillRecommendationCategory(skill.skill_category);
                       return <button type="button" key={skill.skill_id} disabled={controlsDisabled} className="block w-full rounded-sm px-2 py-2 text-left hover:bg-surface-hover" onClick={() => { setSkillsOpen(false); setSkillSearch(''); onSkillSelect(skill.skill_id); }}>
                       <span className="block text-sm font-medium">{skill.skill_name}</span>
-                      <span className="block truncate text-xs text-muted-foreground" title={skill.clinical_intent || undefined}>{skill.clinical_intent?.trim() || '用途未填写'}</span>
+                      <span className="block truncate text-xs text-muted-foreground" title={skill.description || skill.clinical_intent || undefined}>{skill.material_requirements?.description || skill.description?.trim() || skill.clinical_intent?.trim() || '用途未填写'}</span>
                       {categoryLabel && <span className="block text-[11px] text-muted-foreground">{categoryLabel}</span>}
+                      <SkillMaterialRequirementsSummary requirements={skill.material_requirements} />
                     </button>;
                     })}
                   </div>
