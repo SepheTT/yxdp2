@@ -12,6 +12,9 @@ import { getPatientRecordRun,cancelPatientRecordRun,type PatientRecordProgress }
 import { PatientRecordPicker } from './PatientRecordPicker';
 import { RECORD_CATEGORIES } from './PatientRecordResultCard';
 import { Dialog,DialogContent,DialogHeader,DialogTitle } from '@/components/ui/dialog';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { patientRecordEncounterLabel } from '@/lib/patient-records';
 export function PatientRecordChat({sessionId}:{sessionId:string}) {
   const router=useRouter();const [binding,setBinding]=useState<PatientRecordBinding|null>(null);
@@ -113,43 +116,57 @@ export function PatientRecordChat({sessionId}:{sessionId:string}) {
     catch(e){if(alive.current&&request===imageRequest.current)setError(e instanceof Error?e.message:'原页无法读取');}
   }
   const base={binding_revision:binding?.revision||1};
-  return <div className="flex h-full flex-col">
-    <header className="sticky top-0 space-y-2 border-b bg-background p-4">
-      {binding?<><p>{patientRecordEncounterLabel(binding)} · 当前固定第 {binding.upload_sequence} 版</p>
-        <p>仅本次就诊、本版本</p>
-        {binding.status==='voided'?<p role="alert">当前版本已作废；历史记录和原页仍可查阅，恢复后可以重新操作。</p>:null}
-        {binding.latest_version_id!==binding.version_id?<p>当前固定第 {binding.upload_sequence} 版；已有第 {binding.latest_upload_sequence} 版（{binding.latest_status==='voided'?'已作废':binding.latest_readable?'可查阅':'处理中'}） <button type="button" className="underline" disabled={busy||!binding.latest_readable||binding.latest_status!=='active'} onClick={()=>{setBusy(true);void newPatientRecordChat(binding.encounter_id,binding.latest_version_id).then(id=>router.push(`/chat/${id}`)).catch(e=>setError(e.message)).finally(()=>setBusy(false));}}>用新版新建对话</button></p>:null}
-        {!messages.length?<button type="button" disabled={busy} className="underline" onClick={()=>void unbindPatientRecord(sessionId,binding.revision).then(()=>refresh()).catch(e=>setError(e.message))}>取消绑定</button>:null}
-      </>:<button type="button" onClick={()=>setPicker(true)}>选择病历</button>}
-      <p className="text-sm text-muted-foreground">只问本次病历记载；答案逐条核对原文，不判断用药合理性。</p>
+  return <div className="flex h-full min-h-0 min-w-0 flex-col bg-background text-foreground">
+    <header className="sticky top-0 z-10 shrink-0 border-b border-faint bg-surface px-6 py-2.5">
+      <div className="mx-auto max-w-[760px] space-y-2">
+        {binding?<>
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0 space-y-1.5">
+              <Badge asChild variant="outline" className="max-w-full justify-start whitespace-normal rounded-sm text-xs font-medium leading-5"><p>{patientRecordEncounterLabel(binding)} · 当前固定第 {binding.upload_sequence} 版</p></Badge>
+              <p className="text-xs text-muted-foreground">仅本次就诊、本版本</p>
+            </div>
+            {!messages.length?<Button type="button" variant="ghost" size="sm" disabled={busy} className="h-8 px-2.5 text-xs" onClick={()=>void unbindPatientRecord(sessionId,binding.revision).then(()=>refresh()).catch(e=>setError(e.message))}>取消绑定</Button>:null}
+          </div>
+          {binding.status==='voided'?<p role="alert" className="rounded-md border border-warning-border bg-warning-bg px-3 py-2 text-xs leading-5 text-warning-fg">当前版本已作废；历史记录和原页仍可查阅，恢复后可以重新操作。</p>:null}
+          {binding.latest_version_id!==binding.version_id?<p className="text-xs leading-5 text-muted-foreground">当前固定第 {binding.upload_sequence} 版；已有第 {binding.latest_upload_sequence} 版（{binding.latest_status==='voided'?'已作废':binding.latest_readable?'可查阅':'处理中'}） <Button type="button" variant="link" size="sm" className="h-auto px-1 py-0 text-xs" disabled={busy||!binding.latest_readable||binding.latest_status!=='active'} onClick={()=>{setBusy(true);void newPatientRecordChat(binding.encounter_id,binding.latest_version_id).then(id=>router.push(`/chat/${id}`)).catch(e=>setError(e.message)).finally(()=>setBusy(false));}}>用新版新建对话</Button></p>:null}
+        </>:<Button type="button" variant="outline" size="sm" className="h-8 text-xs" onClick={()=>setPicker(true)}>选择病历</Button>}
+        <p className="text-xs leading-5 text-muted-foreground">只问本次病历记载；答案逐条核对原文，不判断用药合理性。</p>
+      </div>
     </header>
-    {snapshotLinks.length ? <div aria-label="引用原明细" className="p-4">{snapshotLinks.map((link,i)=><a key={`${link.url}:${i}`} href={link.url} className="mr-3 underline">看原文 · {link.label} · 来源 {i+1}</a>)}<button onClick={()=>setSnapshotLinks([])}>关闭</button></div> : null}
-    {error?<p className="p-4" role="alert">{error}</p>:null}
-    <RecordRefreshNotice results={refreshResults} />
-    <div className="flex-1 space-y-4 overflow-auto p-4">
-      {messages.map(message=><PatientRecordMessage key={message.message_id} message={message}
-        onPage={s=>void openPage(s)}
-        onRead={s=>void send('读原文',{...base,tool:'patient_record_read_original',qa_run_id:message.result!.qa_run_id,source_ref:s.source_ref})}
-        onNext={result=>{const next=result.request&&nextPatientRecordOperation(result,result.request);if(next)void send('继续读取',next);}}/>)}
+    {snapshotLinks.length ? <div className="shrink-0 px-6 pt-3"><div aria-label="引用原明细" className="mx-auto flex max-w-[760px] flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-faint bg-surface-raised px-3 py-2">{snapshotLinks.map((link,i)=><a key={`${link.url}:${i}`} href={link.url} className="rounded-sm text-xs leading-5 text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">看原文 · {link.label} · 来源 {i+1}</a>)}<Button variant="ghost" size="sm" className="ml-auto h-7 px-2 text-xs" onClick={()=>setSnapshotLinks([])}>关闭</Button></div></div> : null}
+    {error?<div className="shrink-0 px-6 pt-3"><p className="mx-auto max-w-[760px] rounded-md border border-danger-border bg-danger-bg px-4 py-3 text-sm text-danger-fg" role="alert">{error}</p></div>:null}
+    <div className="shrink-0 px-6"><div className="mx-auto max-w-[760px] space-y-2 [&>p]:mt-3 [&>p]:rounded-md [&>p]:border [&>p]:border-warning-border [&>p]:bg-warning-bg [&>p]:px-3 [&>p]:py-2 [&>p]:text-xs [&>p]:leading-5"><RecordRefreshNotice results={refreshResults} /></div></div>
+    <div className="min-h-0 flex-1 overflow-auto px-6 py-6">
+      <div className="mx-auto max-w-[760px] space-y-6">
+        {messages.map(message=><div key={message.message_id} className={message.role==='user'?'ml-auto w-fit max-w-full rounded-[20px] bg-surface-subtle px-4 py-3 text-sm leading-7 text-foreground':'min-w-0 text-sm leading-7 text-foreground'}>
+          <PatientRecordMessage message={message}
+            onPage={s=>void openPage(s)}
+            onRead={s=>void send('读原文',{...base,tool:'patient_record_read_original',qa_run_id:message.result!.qa_run_id,source_ref:s.source_ref})}
+            onNext={result=>{const next=result.request&&nextPatientRecordOperation(result,result.request);if(next)void send('继续读取',next);}}/>
+        </div>)}
+      </div>
     </div>
-    {binding?<fieldset disabled={busy||!!progress||binding.status==='voided'} className="space-y-3 border-t p-4">
-      <div className="flex flex-wrap gap-3"><button type="button" onClick={()=>void send('查看概况',{...base,tool:'patient_record_overview'})}>查看概况</button>
-        <select aria-label="记录类别" value={category} onChange={e=>setCategory(e.target.value)}>{Object.entries(RECORD_CATEGORIES).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select>
-        <button type="button" onClick={()=>void send('查看分类',{...base,tool:'patient_record_list_records',category})}>查看分类</button></div>
-      <form className="flex flex-wrap gap-3" onSubmit={e=>{e.preventDefault();void send('搜索：'+keyword,{...base,tool:'patient_record_search',keywords:keyword.split(/[，,\n]/).map(s=>s.trim()).filter(Boolean),include_other_text:true});}}>
-        <input aria-label="搜索词" className="rounded border p-2" value={keyword} onChange={e=>setKeyword(e.target.value)} placeholder="关键词，逗号分隔，最多24词" required/><button>搜索</button></form>
-      {binding.source_kind!=="mda_medcase" ? <form className="flex gap-3" onSubmit={e=>{e.preventDefault();void send('读原文',{...base,tool:'patient_record_read_original',page_no:page});}}>
-        <input type="number" aria-label="原文页码" min={1} value={page} onChange={e=>setPage(Number(e.target.value))} className="w-20 rounded border p-2"/><button>读原文</button></form> : null}
-      <input aria-label="重点找什么" value={focus} onChange={e=>setFocus(e.target.value)} placeholder="重点找什么（可选，逗号分隔）" className="w-full rounded border p-2"/>
-      <form className="flex gap-3" onSubmit={e=>{e.preventDefault();void send(question);setQuestion('');}}>
-        <input aria-label="病历问题" value={question} onChange={e=>setQuestion(e.target.value)} placeholder="询问本版病历记载了什么" className="flex-1 rounded border p-2" required/><button>发送</button></form>
-    </fieldset>:null}
-    {progress?<section className="border-t p-4" role="status"><p>展开 → 查分类 → 查原文 → 整理 → 补查 → 核对</p><p>{progress.label} · 已调用 {progress.calls} 次 · 已读 {progress.read_count||0} 段</p>
-      <button type="button" className="underline" onClick={()=>void cancelPatientRecordRun(sessionId,progress.qa_run_id).catch(e=>setError(e.message))}>取消本次问答</button></section>:busy?<p role="status">正在读取病历…</p>:null}
+    {binding?<div className="shrink-0 px-6 pb-5 pt-2"><fieldset disabled={busy||!!progress||binding.status==='voided'} className="mx-auto w-full min-w-0 max-w-[760px] space-y-2 rounded-lg border border-border bg-surface px-3 py-2 shadow-sm focus-within:border-ring">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="flex shrink-0 items-center gap-1.5"><Button type="button" variant="ghost" size="sm" className="h-8 px-2 text-xs" onClick={()=>void send('查看概况',{...base,tool:'patient_record_overview'})}>查看概况</Button>
+          <select aria-label="记录类别" value={category} onChange={e=>setCategory(e.target.value)} className="h-8 w-28 rounded-sm border border-input bg-surface-raised px-2 text-xs text-foreground shadow-sm focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50">{Object.entries(RECORD_CATEGORIES).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select>
+          <Button type="button" variant="ghost" size="sm" className="h-8 px-2 text-xs" onClick={()=>void send('查看分类',{...base,tool:'patient_record_list_records',category})}>查看分类</Button></div>
+        <form className="flex min-w-[240px] flex-1 items-center gap-1.5" onSubmit={e=>{e.preventDefault();void send('搜索：'+keyword,{...base,tool:'patient_record_search',keywords:keyword.split(/[，,\n]/).map(s=>s.trim()).filter(Boolean),include_other_text:true});}}>
+          <Input aria-label="搜索词" className="h-8 min-w-0 flex-1 px-2 text-xs" value={keyword} onChange={e=>setKeyword(e.target.value)} placeholder="关键词，逗号分隔，最多24词" required/><Button variant="outline" size="sm" className="h-8 px-2 text-xs">搜索</Button></form>
+        {binding.source_kind!=="mda_medcase" ? <form className="flex shrink-0 items-center gap-1.5" onSubmit={e=>{e.preventDefault();void send('读原文',{...base,tool:'patient_record_read_original',page_no:page});}}>
+          <Input type="number" aria-label="原文页码" min={1} value={page} onChange={e=>setPage(Number(e.target.value))} className="h-8 w-16 px-2 text-xs"/><Button variant="outline" size="sm" className="h-8 px-2 text-xs">读原文</Button></form> : null}
+      </div>
+      <Input aria-label="重点找什么" value={focus} onChange={e=>setFocus(e.target.value)} placeholder="重点找什么（可选，逗号分隔）" className="h-8 px-2 text-xs"/>
+      <form className="flex items-end gap-3 border-t border-faint pt-1" onSubmit={e=>{e.preventDefault();void send(question);setQuestion('');}}>
+        <Input aria-label="病历问题" value={question} onChange={e=>setQuestion(e.target.value)} placeholder="询问本版病历记载了什么" className="h-16 min-w-0 flex-1 border-0 bg-transparent px-1 py-2 text-sm shadow-none focus-visible:ring-0" required/><Button size="icon" className="mb-1 size-9 shrink-0 rounded-[calc(var(--radius-md)-2px)] text-xs">发送</Button></form>
+    </fieldset></div>:null}
+    {progress?<div className="shrink-0 px-6 pb-5"><section className="mx-auto flex max-w-[760px] items-start justify-between gap-3 rounded-md border border-border bg-surface-raised px-4 py-3 shadow-sm" role="status">
+      <div className="min-w-0 space-y-1"><p className="text-xs leading-5 text-muted-foreground">展开 → 查分类 → 查原文 → 整理 → 补查 → 核对</p><p className="text-sm leading-6 text-foreground"><span aria-hidden="true" className="mr-2 inline-block size-3.5 rounded-full border-2 border-primary/25 border-t-primary align-middle motion-safe:animate-spin"/>{progress.label} · 已调用 {progress.calls} 次 · 已读 {progress.read_count||0} 段</p></div>
+      <Button type="button" variant="outline" size="sm" className="h-8 text-xs" onClick={()=>void cancelPatientRecordRun(sessionId,progress.qa_run_id).catch(e=>setError(e.message))}>取消本次问答</Button></section></div>:busy?<div className="shrink-0 px-6 pb-5"><p role="status" className="mx-auto flex max-w-[760px] items-center gap-2 text-sm text-muted-foreground"><span aria-hidden="true" className="inline-block size-3.5 rounded-full border-2 border-primary/25 border-t-primary motion-safe:animate-spin"/>正在读取病历…</p></div>:null}
     {picker?<PatientRecordPicker open onClose={()=>setPicker(false)} sessionId={sessionId} revision={revision} onBound={()=>void refresh()}/>:null}
     <Dialog open={!!original} onOpenChange={v=>{if(!v){imageRequest.current++;setOriginal(null);}}}><DialogContent aria-describedby={undefined} className="max-h-[90vh] max-w-4xl overflow-auto">
       <DialogHeader><DialogTitle>固定版本原件 · 第 {original?.page} 页</DialogTitle></DialogHeader>
-      <p>按物理页定位；未提供可靠坐标框，请对照整页核实。</p>
+      <p className="text-sm leading-6 text-muted-foreground">按物理页定位；未提供可靠坐标框，请对照整页核实。</p>
       {original?<img src={original.url} alt={`原件第 ${original.page} 页`} className="w-full"/>:null}
     </DialogContent></Dialog>
   </div>;
