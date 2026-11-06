@@ -163,6 +163,44 @@ class PrepareRecommendationsTests(unittest.TestCase):
         self.assertTrue(self.discover()['ok'])
         self.assertTrue(self.select(['s0'])['ok'])
 
+    def test_filtered_unpublished_row_does_not_make_complete_discovery_truncated(self):
+        self.rows = [_projection('s0'), _projection('unpublished')]
+        original = materials.material_requirements
+        def project(conn, **kwargs):
+            if kwargs['skill_id'] == 'unpublished':
+                raise ValueError('skill_material_requirements_unavailable')
+            return original(conn, **kwargs)
+        with patch.object(materials, 'material_requirements', side_effect=project):
+            result = self.discover()
+            self.assertTrue(result['ok'], result)
+            self.assertFalse(result['truncated'])
+            self.assertEqual([row['skill_id'] for row in result['skills']], ['s0'])
+            self.assertTrue(self.select(['s0'])['ok'])
+        self.assertNotIn('unpublished', self.ctx.capability_decision_state.delivered_candidates)
+        self.assertEqual(self.ctx.orchestration_state.child_runs_started, 0)
+
+    def test_real_catalog_pagination_still_fails_closed_after_prepare_filtering(self):
+        self.rows = [_projection('s0')]
+        with patch('app.services.capability_library_service.list_capability_library',
+                   return_value=dict(items=self.rows, total=2)):
+            result = self.discover()
+        self.assertFalse(result['ok'])
+        self.assertEqual(result['code'], 'capability_discovery_truncated')
+        self.assertTrue(result['truncated'])
+        self.assertFalse(self.ctx.capability_decision_state.delivered_candidates)
+
+    def test_complete_catalog_with_all_materials_filtered_is_empty_then_no_match(self):
+        with patch.object(materials, 'material_requirements', side_effect=ValueError('unavailable')):
+            first = self.discover()
+            self.assertEqual(first['code'], 'capability_discovery_empty')
+            self.assertFalse(first['truncated'])
+            second = tools.build_orchestration_tool_catalog()['list_skills'].build_executor(self.run, self.ctx)(
+                {'keyword': '另一种材料'}).payload
+        self.assertTrue(second['ok'], second)
+        self.assertEqual(second['code'], 'capability_discovery_no_match')
+        self.assertEqual(second['skills'], [])
+        self.assertIsNone(tools.build_host_recovery_selection(self.run, self.ctx))
+
     def test_projection_unavailable_and_no_run_permission_never_produce_a_card(self):
         self.rows = [_projection('s0')]; self.rows[0]['availability']['can_launch'] = False
         self.assertFalse(self.discover()['ok'])

@@ -1322,6 +1322,11 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                     ),
                 )
                 rows = [row for row in (projection.get("items") or []) if isinstance(row, dict)]
+                raw_total = int(projection.get("total") or 0)
+                # Pagination completeness describes the fetched catalog page.
+                # Prepare may discard unpublished/revoked rows; that is a
+                # complete eligibility decision, not evidence of a missing page.
+                raw_truncated = raw_total > len(rows)
                 rows = _prepare_rows(rows, run_ctx, dispatch_ctx)
                 if discovery_enabled:
                     # An exact public Skill name/code is an identity choice, not a
@@ -1345,9 +1350,8 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                     ]
                     if exact_rows:
                         rows = exact_rows
-                        projection = {**projection, "total": len(exact_rows)}
-                raw_total = int(projection.get("total") or 0)
-                raw_truncated = raw_total > len(rows)
+                        raw_total = len(exact_rows)
+                        raw_truncated = False
                 all_candidates: list[dict[str, Any]] = []
                 for row in rows:
                     skill_id = str(row.get("skill_id") or "").strip()
