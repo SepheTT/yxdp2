@@ -1,0 +1,849 @@
+{
+  "public_table_counts_before": {
+    "agent_effect_probes": 0,
+    "agent_host_evidence_tokens": 0,
+    "agent_host_rounds": 0,
+    "agent_host_runs": 0,
+    "agent_model_route_bindings": 0,
+    "agent_run_bindings": 0,
+    "agent_run_prepare_envelopes": 0,
+    "agent_session_bindings": 0,
+    "agent_session_lifecycle_operations": 0,
+    "artifact_block_evidence": 0,
+    "artifact_template": 0,
+    "artifact_versions": 0,
+    "assistant_finalization_receipts": 0,
+    "audit_runs": 0,
+    "authoring_draft_revisions": 0,
+    "authoring_drafts": 0,
+    "authoring_examples": 0,
+    "authoring_form_drafts": 0,
+    "batch_reports": 0,
+    "capability_grants": 0,
+    "case_document_sections": 0,
+    "chart_document": 0,
+    "chart_section": 0,
+    "chat_agent_turns": 0,
+    "chat_messages": 0,
+    "chat_patient_record_bindings": 0,
+    "chat_session_bulk_lifecycle_requests": 0,
+    "chat_sessions": 0,
+    "chat_skill_run_links": 0,
+    "completion_receipts": 0,
+    "content_deployment_items": 0,
+    "content_managed_assets": 0,
+    "data_table_query_log": 0,
+    "departments": 0,
+    "distilled_document_version_events": 0,
+    "distilled_document_versions": 0,
+    "distilled_documents": 0,
+    "document_blocks": 0,
+    "document_chat_message_feedback": 0,
+    "document_content_units": 0,
+    "document_coverage_units": 0,
+    "document_distillation_remediation_cases": 0,
+    "document_distillation_repair_revisions": 0,
+    "document_figure_edges": 0,
+    "document_figure_nodes": 0,
+    "document_figure_structure_reviews": 0,
+    "document_figures": 0,
+    "document_ingest_requests": 0,
+    "document_parse_pages": 0,
+    "document_parse_runs": 0,
+    "document_projection_assets": 0,
+    "document_retrieval_projections": 0,
+    "document_structure_annotations": 0,
+    "document_structure_nodes": 0,
+    "document_structure_repairs": 0,
+    "document_subtype_audit": 0,
+    "document_table_cells": 0,
+    "document_tables": 0,
+    "document_target_results": 0,
+    "documents": 0,
+    "domain_outbox": 0,
+    "domain_tool_invocations": 0,
+    "domain_tool_jobs": 0,
+    "domain_tool_receipts": 0,
+    "encounter_fact_generations": 0,
+    "encounter_fact_sources": 0,
+    "encounter_fact_work_items": 0,
+    "encounter_facts": 0,
+    "encounter_identifiers": 0,
+    "encounter_identity_confirmations": 0,
+    "encounter_identity_tasks": 0,
+    "encounter_lifecycle_events": 0,
+    "encounter_merges": 0,
+    "encounter_run_bindings": 0,
+    "encounter_versions": 0,
+    "encounters": 0,
+    "evidence_capsules": 0,
+    "evidence_links": 0,
+    "external_api_keys": 0,
+    "external_idempotency_keys": 0,
+    "external_run_artifacts": 0,
+    "external_skill_exposures": 0,
+    "external_skill_runs": 0,
+    "external_tenants": 0,
+    "files": 0,
+    "findings": 0,
+    "general_run_cancel_intents": 0,
+    "general_run_events": 0,
+    "general_runs": 0,
+    "im_user_bindings": 0,
+    "kb_chunks": 0,
+    "kb_document_identity_events": 0,
+    "kb_documents": 0,
+    "kb_upload_requests": 0,
+    "knowledge_item_collections": 0,
+    "knowledge_items": 0,
+    "library_folders": 0,
+    "library_saved_artifacts": 0,
+    "llm_call_audit": 0,
+    "llm_capability_health": 0,
+    "llm_config_snapshot": 0,
+    "llm_config_version": 1,
+    "llm_model_registry": 0,
+    "llm_provider": 0,
+    "llm_shadow_diff": 1,
+    "llm_task_routing": 0,
+    "managed_external_connections": 0,
+    "mcp_audit_log": 0,
+    "mda_medcase_data": 0,
+    "mda_medcase_info": 0,
+    "nl_authoring_alerts": 0,
+    "nl_authoring_events": 0,
+    "patient_record_parse_batches": 0,
+    "patient_record_qa_runs": 0,
+    "patient_record_report_drafts": 0,
+    "patient_record_returned_sources": 0,
+    "patient_record_snapshot_imports": 0,
+    "patient_record_sourceqa_indexes": 0,
+    "patient_record_structures": 0,
+    "pdf_page": 0,
+    "permission_grant_audit": 0,
+    "publish_attempt_audit": 0,
+    "qc_evidence": 0,
+    "qc_finding": 0,
+    "qc_finding_targets": 0,
+    "qc_projection_manifest": 0,
+    "qc_rule": 0,
+    "qc_run": 0,
+    "result_edits": 0,
+    "retrieval_chunks": 0,
+    "review_artifact": 0,
+    "review_case_files": 0,
+    "review_cases": 0,
+    "review_document_access_log": 0,
+    "review_run_events": 0,
+    "review_runs": 0,
+    "rule_asset_candidate_rows": 0,
+    "rule_asset_sources": 0,
+    "rule_assets": 0,
+    "rule_collections": 0,
+    "sandbox_build_jobs": 0,
+    "scheduled_tasks": 0,
+    "session_artifacts": 0,
+    "skill_asset_exports": 0,
+    "skill_asset_imports": 0,
+    "skill_data_tables": 0,
+    "skill_installs": 0,
+    "skill_kb_bindings": 0,
+    "skill_market_listings": 1,
+    "skill_packages": 0,
+    "skill_publish_approval_tokens": 0,
+    "skill_regression_suites": 0,
+    "skill_version_external_interfaces": 0,
+    "skill_versions": 1,
+    "skills": 1,
+    "source_file": 0,
+    "storage_integrity_scan_runs": 0,
+    "system_settings": 7,
+    "terminology_candidates": 0,
+    "terminology_occurrences": 0,
+    "terminology_releases": 1,
+    "terminology_scopes": 1,
+    "text_supplement_drafts": 0,
+    "text_supplement_events": 0,
+    "text_supplement_page_images": 0,
+    "trigraph_edges": 0,
+    "trigraph_entities": 0,
+    "user_api_tokens": 0,
+    "users": 0,
+    "web_search_provider_config": 0,
+    "workflow_v2_iteration_items": 0,
+    "writing_drafts": 0
+  },
+  "runs": [
+    {
+      "module": "tests.unit.test_pg_temp_schema",
+      "command": "PYTHONPATH=/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-deploybloat/backend YXDP2_TEST_MODE=1 /Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/bin/python /Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-deploybloat/tasks/content-deploy-bloat/validate.py --suite tests.unit.test_pg_temp_schema",
+      "exit_code": 0,
+      "seconds": 2.13,
+      "tables_compared": 172,
+      "public_table_deltas": {},
+      "owned_schema_names": [],
+      "owned_schema_count_before": 0,
+      "owned_schema_count_after": 0,
+      "global_schema_count_before": 2,
+      "global_schema_count_after": 2,
+      "other_schemas_added": [
+        "prp_m12_ee08b03777484296bdedd087a309aa06"
+      ],
+      "other_schemas_removed": [
+        "result_view_656b77dd01b7"
+      ],
+      "unittest_summary": [
+        "",
+        "----------------------------------------------------------------------",
+        "Ran 3 tests in 1.177s",
+        "",
+        "OK"
+      ]
+    },
+    {
+      "module": "tests.unit.test_content_general_install",
+      "command": "PYTHONPATH=/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-deploybloat/backend YXDP2_TEST_MODE=1 /Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/bin/python /Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-deploybloat/tasks/content-deploy-bloat/validate.py --suite tests.unit.test_content_general_install",
+      "exit_code": 1,
+      "seconds": 1.83,
+      "tables_compared": 172,
+      "public_table_deltas": {},
+      "owned_schema_names": [
+        "cr_general_1ab6dc478cdd"
+      ],
+      "owned_schema_count_before": 0,
+      "owned_schema_count_after": 0,
+      "global_schema_count_before": 2,
+      "global_schema_count_after": 2,
+      "other_schemas_added": [
+        "prp_m12_0a5ead2c3cd249f4862db764b984e6f3"
+      ],
+      "other_schemas_removed": [
+        "prp_m12_ee08b03777484296bdedd087a309aa06"
+      ],
+      "unittest_summary": [
+        "",
+        "----------------------------------------------------------------------",
+        "Ran 10 tests in 0.868s",
+        "",
+        "FAILED (errors=1)"
+      ]
+    },
+    {
+      "module": "tests.unit.test_content_general_install",
+      "command": "PYTHONPATH=/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-deploybloat/backend YXDP2_TEST_MODE=1 /Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/bin/python /Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-deploybloat/tasks/content-deploy-bloat/validate.py --suite tests.unit.test_content_general_install",
+      "exit_code": 0,
+      "seconds": 6.64,
+      "tables_compared": 172,
+      "public_table_deltas": {},
+      "owned_schema_names": [
+        "cr_general_74aa9a0ff5d1"
+      ],
+      "owned_schema_count_before": 0,
+      "owned_schema_count_after": 0,
+      "global_schema_count_before": 2,
+      "global_schema_count_after": 2,
+      "other_schemas_added": [
+        "prp_m12_1e7594b5903b4704b51326c8a1796e2a"
+      ],
+      "other_schemas_removed": [
+        "workflow_cards_a2c32ceb5b6a"
+      ],
+      "unittest_summary": [
+        "",
+        "----------------------------------------------------------------------",
+        "Ran 39 tests in 5.338s",
+        "",
+        "OK"
+      ]
+    },
+    {
+      "module": "tests.unit.test_content_general_lifecycle",
+      "command": "PYTHONPATH=/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-deploybloat/backend YXDP2_TEST_MODE=1 /Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/bin/python /Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-deploybloat/tasks/content-deploy-bloat/validate.py --suite tests.unit.test_content_general_lifecycle",
+      "exit_code": 1,
+      "seconds": 3.78,
+      "tables_compared": 172,
+      "public_table_deltas": {},
+      "owned_schema_names": [
+        "cr_general_aecbedb78b7f"
+      ],
+      "owned_schema_count_before": 0,
+      "owned_schema_count_after": 0,
+      "global_schema_count_before": 2,
+      "global_schema_count_after": 2,
+      "other_schemas_added": [
+        "prp_m12_6b39857ed81b42b7b93309ba3a0e3c19"
+      ],
+      "other_schemas_removed": [
+        "prp_m12_1e7594b5903b4704b51326c8a1796e2a"
+      ],
+      "unittest_summary": [
+        "",
+        "----------------------------------------------------------------------",
+        "Ran 5 tests in 2.399s",
+        "",
+        "FAILED (errors=1)"
+      ]
+    },
+    {
+      "module": "tests.unit.test_content_retain_assets",
+      "command": "PYTHONPATH=/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-deploybloat/backend YXDP2_TEST_MODE=1 /Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/bin/python /Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-deploybloat/tasks/content-deploy-bloat/validate.py --suite tests.unit.test_content_retain_assets",
+      "exit_code": 0,
+      "seconds": 4.08,
+      "tables_compared": 172,
+      "public_table_deltas": {},
+      "owned_schema_names": [
+        "cr_general_081522c9760e"
+      ],
+      "owned_schema_count_before": 0,
+      "owned_schema_count_after": 0,
+      "global_schema_count_before": 2,
+      "global_schema_count_after": 2,
+      "other_schemas_added": [],
+      "other_schemas_removed": [],
+      "unittest_summary": [
+        "",
+        "----------------------------------------------------------------------",
+        "Ran 16 tests in 2.946s",
+        "",
+        "OK"
+      ]
+    },
+    {
+      "module": "tests.unit.test_content_release_rename",
+      "command": "PYTHONPATH=/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-deploybloat/backend YXDP2_TEST_MODE=1 /Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/bin/python /Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-deploybloat/tasks/content-deploy-bloat/validate.py --suite tests.unit.test_content_release_rename",
+      "exit_code": 0,
+      "seconds": 7.8,
+      "tables_compared": 172,
+      "public_table_deltas": {},
+      "owned_schema_names": [
+        "cr_general_231332a59219"
+      ],
+      "owned_schema_count_before": 0,
+      "owned_schema_count_after": 0,
+      "global_schema_count_before": 2,
+      "global_schema_count_after": 2,
+      "other_schemas_added": [],
+      "other_schemas_removed": [],
+      "unittest_summary": [
+        "",
+        "----------------------------------------------------------------------",
+        "Ran 13 tests in 6.652s",
+        "",
+        "OK"
+      ]
+    },
+    {
+      "module": "tests.unit.test_content_release_record_wrapper",
+      "command": "PYTHONPATH=/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-deploybloat/backend YXDP2_TEST_MODE=1 /Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/bin/python /Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-deploybloat/tasks/content-deploy-bloat/validate.py --suite tests.unit.test_content_release_record_wrapper",
+      "exit_code": 0,
+      "seconds": 4.83,
+      "tables_compared": 172,
+      "public_table_deltas": {},
+      "owned_schema_names": [
+        "cr_general_d9a520ee0596"
+      ],
+      "owned_schema_count_before": 0,
+      "owned_schema_count_after": 0,
+      "global_schema_count_before": 2,
+      "global_schema_count_after": 2,
+      "other_schemas_added": [],
+      "other_schemas_removed": [],
+      "unittest_summary": [
+        "",
+        "----------------------------------------------------------------------",
+        "Ran 35 tests in 3.536s",
+        "",
+        "OK"
+      ]
+    },
+    {
+      "module": "tests.unit.test_content_deployment_record_approval",
+      "command": "PYTHONPATH=/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-deploybloat/backend YXDP2_TEST_MODE=1 /Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/bin/python /Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-deploybloat/tasks/content-deploy-bloat/validate.py --suite tests.unit.test_content_deployment_record_approval",
+      "exit_code": 1,
+      "seconds": 1.58,
+      "tables_compared": 172,
+      "public_table_deltas": {},
+      "owned_schema_names": [
+        "cr_record_approval_e6fa3a94d313"
+      ],
+      "owned_schema_count_before": 0,
+      "owned_schema_count_after": 0,
+      "global_schema_count_before": 2,
+      "global_schema_count_after": 2,
+      "other_schemas_added": [
+        "call_contract_4ae54eac1f74"
+      ],
+      "other_schemas_removed": [
+        "prp_m12_6b39857ed81b42b7b93309ba3a0e3c19"
+      ],
+      "unittest_summary": [
+        "",
+        "----------------------------------------------------------------------",
+        "Ran 0 tests in 0.277s",
+        "",
+        "FAILED (errors=1)"
+      ]
+    },
+    {
+      "module": "tests.unit.test_patient_record_api",
+      "command": "PYTHONPATH=/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-deploybloat/backend YXDP2_TEST_MODE=1 /Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/bin/python /Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-deploybloat/tasks/content-deploy-bloat/validate.py --suite tests.unit.test_patient_record_api",
+      "exit_code": 0,
+      "seconds": 5.89,
+      "tables_compared": 172,
+      "public_table_deltas": {},
+      "owned_schema_names": [
+        "prp_m12_74d95434a741409ba9007b17db7380b5"
+      ],
+      "owned_schema_count_before": 0,
+      "owned_schema_count_after": 0,
+      "global_schema_count_before": 2,
+      "global_schema_count_after": 1,
+      "other_schemas_added": [],
+      "other_schemas_removed": [
+        "call_contract_4ae54eac1f74"
+      ],
+      "unittest_summary": [
+        "",
+        "----------------------------------------------------------------------",
+        "Ran 11 tests in 4.654s",
+        "",
+        "OK"
+      ]
+    },
+    {
+      "module": "tests.unit.test_authoring_form_pg",
+      "command": "PYTHONPATH=/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-deploybloat/backend YXDP2_TEST_MODE=1 /Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/bin/python /Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-deploybloat/tasks/content-deploy-bloat/validate.py --suite tests.unit.test_authoring_form_pg",
+      "exit_code": 0,
+      "seconds": 8.1,
+      "tables_compared": 172,
+      "public_table_deltas": {},
+      "owned_schema_names": [
+        "authoring_form_6515a8e4c15d4773a98aa5913aaf430c"
+      ],
+      "owned_schema_count_before": 0,
+      "owned_schema_count_after": 0,
+      "global_schema_count_before": 1,
+      "global_schema_count_after": 1,
+      "other_schemas_added": [],
+      "other_schemas_removed": [],
+      "unittest_summary": [
+        "",
+        "----------------------------------------------------------------------",
+        "Ran 23 tests in 6.942s",
+        "",
+        "OK"
+      ]
+    },
+    {
+      "module": "tests.unit.test_kb_document_list_contract",
+      "command": "PYTHONPATH=/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-deploybloat/backend YXDP2_TEST_MODE=1 /Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/bin/python /Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-deploybloat/tasks/content-deploy-bloat/validate.py --suite tests.unit.test_kb_document_list_contract",
+      "exit_code": 0,
+      "seconds": 2.16,
+      "tables_compared": 172,
+      "public_table_deltas": {},
+      "owned_schema_names": [
+        "kb_list_dbd44e57edd74c19b7e8a1a8129cedf8"
+      ],
+      "owned_schema_count_before": 0,
+      "owned_schema_count_after": 0,
+      "global_schema_count_before": 1,
+      "global_schema_count_after": 1,
+      "other_schemas_added": [],
+      "other_schemas_removed": [],
+      "unittest_summary": [
+        "",
+        "----------------------------------------------------------------------",
+        "Ran 1 test in 0.644s",
+        "",
+        "OK"
+      ]
+    },
+    {
+      "module": "tests.unit.test_heartbeat_skip_locked",
+      "command": "PYTHONPATH=/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-deploybloat/backend YXDP2_TEST_MODE=1 /Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/bin/python /Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-deploybloat/tasks/content-deploy-bloat/validate.py --suite tests.unit.test_heartbeat_skip_locked",
+      "exit_code": 0,
+      "seconds": 0.83,
+      "tables_compared": 172,
+      "public_table_deltas": {},
+      "owned_schema_names": [
+        "hb_6a7c4db34700"
+      ],
+      "owned_schema_count_before": 0,
+      "owned_schema_count_after": 0,
+      "global_schema_count_before": 1,
+      "global_schema_count_after": 1,
+      "other_schemas_added": [],
+      "other_schemas_removed": [],
+      "unittest_summary": [
+        "",
+        "----------------------------------------------------------------------",
+        "Ran 1 test in 0.023s",
+        "",
+        "OK"
+      ]
+    },
+    {
+      "module": "tests.integration.test_content_deployment_candidates_pg",
+      "command": "PYTHONPATH=/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-deploybloat/backend YXDP2_TEST_MODE=1 /Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/bin/python /Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-deploybloat/tasks/content-deploy-bloat/validate.py --suite tests.integration.test_content_deployment_candidates_pg",
+      "exit_code": 0,
+      "seconds": 3.21,
+      "tables_compared": 172,
+      "public_table_deltas": {},
+      "owned_schema_names": [
+        "cr_general_273152a7e589"
+      ],
+      "owned_schema_count_before": 0,
+      "owned_schema_count_after": 0,
+      "global_schema_count_before": 1,
+      "global_schema_count_after": 1,
+      "other_schemas_added": [],
+      "other_schemas_removed": [],
+      "unittest_summary": [
+        "",
+        "----------------------------------------------------------------------",
+        "Ran 3 tests in 2.134s",
+        "",
+        "OK"
+      ]
+    },
+    {
+      "module": "tests.unit.test_content_deployment_service",
+      "command": "PYTHONPATH=/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-deploybloat/backend YXDP2_TEST_MODE=1 /Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/bin/python /Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-deploybloat/tasks/content-deploy-bloat/validate.py --suite tests.unit.test_content_deployment_service",
+      "exit_code": 0,
+      "seconds": 1.89,
+      "tables_compared": 172,
+      "public_table_deltas": {},
+      "owned_schema_names": [],
+      "owned_schema_count_before": 0,
+      "owned_schema_count_after": 0,
+      "global_schema_count_before": 1,
+      "global_schema_count_after": 1,
+      "other_schemas_added": [],
+      "other_schemas_removed": [],
+      "unittest_summary": [
+        "",
+        "----------------------------------------------------------------------",
+        "Ran 16 tests in 0.814s",
+        "",
+        "OK"
+      ]
+    },
+    {
+      "module": "tests.unit.test_content_retire_replace",
+      "command": "PYTHONPATH=/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-deploybloat/backend YXDP2_TEST_MODE=1 /Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/bin/python /Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-deploybloat/tasks/content-deploy-bloat/validate.py --suite tests.unit.test_content_retire_replace",
+      "exit_code": 0,
+      "seconds": 1.74,
+      "tables_compared": 172,
+      "public_table_deltas": {},
+      "owned_schema_names": [],
+      "owned_schema_count_before": 0,
+      "owned_schema_count_after": 0,
+      "global_schema_count_before": 1,
+      "global_schema_count_after": 1,
+      "other_schemas_added": [],
+      "other_schemas_removed": [],
+      "unittest_summary": [
+        "",
+        "----------------------------------------------------------------------",
+        "Ran 50 tests in 0.838s",
+        "",
+        "OK"
+      ]
+    },
+    {
+      "module": "tests.unit.test_content_general_lifecycle",
+      "command": "PYTHONPATH=/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-deploybloat/backend YXDP2_TEST_MODE=1 /Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/bin/python /Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-deploybloat/tasks/content-deploy-bloat/validate.py --suite tests.unit.test_content_general_lifecycle",
+      "exit_code": 0,
+      "seconds": 16.64,
+      "tables_compared": 172,
+      "public_table_deltas": {},
+      "owned_schema_names": [
+        "cr_general_8df6ae58cf75"
+      ],
+      "owned_schema_count_before": 0,
+      "owned_schema_count_after": 0,
+      "global_schema_count_before": 1,
+      "global_schema_count_after": 3,
+      "other_schemas_added": [
+        "agent_phase6_6e1fba46f6",
+        "agent_phase6_6e1fba46f6_seed"
+      ],
+      "other_schemas_removed": [],
+      "unittest_summary": [
+        "",
+        "----------------------------------------------------------------------",
+        "Ran 46 tests in 15.016s",
+        "",
+        "OK"
+      ],
+      "regression_metrics": []
+    },
+    {
+      "module": "tests.unit.test_content_deployment_record_approval",
+      "command": "PYTHONPATH=/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-deploybloat/backend YXDP2_TEST_MODE=1 /Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/bin/python /Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-deploybloat/tasks/content-deploy-bloat/validate.py --suite tests.unit.test_content_deployment_record_approval",
+      "exit_code": 0,
+      "seconds": 6.58,
+      "tables_compared": 172,
+      "public_table_deltas": {},
+      "owned_schema_names": [
+        "cr_record_approval_686fa4408036"
+      ],
+      "owned_schema_count_before": 0,
+      "owned_schema_count_after": 0,
+      "global_schema_count_before": 3,
+      "global_schema_count_after": 1,
+      "other_schemas_added": [],
+      "other_schemas_removed": [
+        "agent_phase6_6e1fba46f6",
+        "agent_phase6_6e1fba46f6_seed"
+      ],
+      "unittest_summary": [
+        "",
+        "----------------------------------------------------------------------",
+        "Ran 4 tests in 5.075s",
+        "",
+        "OK"
+      ],
+      "regression_metrics": []
+    },
+    {
+      "module": "tests.integration.test_content_deployment_candidates_pg",
+      "command": "PYTHONPATH=/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-deploybloat/backend YXDP2_TEST_MODE=1 /Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/bin/python /Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-deploybloat/tasks/content-deploy-bloat/validate.py --suite tests.integration.test_content_deployment_candidates_pg",
+      "exit_code": 0,
+      "seconds": 2.92,
+      "tables_compared": 172,
+      "public_table_deltas": {},
+      "owned_schema_names": [
+        "cr_general_3d46e3c826db"
+      ],
+      "owned_schema_count_before": 0,
+      "owned_schema_count_after": 0,
+      "global_schema_count_before": 2,
+      "global_schema_count_after": 1,
+      "other_schemas_added": [],
+      "other_schemas_removed": [
+        "label_catalog_726c57d1181f4a3ba5c067c862f770d3"
+      ],
+      "unittest_summary": [
+        "",
+        "----------------------------------------------------------------------",
+        "Ran 3 tests in 1.704s",
+        "",
+        "OK"
+      ],
+      "regression_metrics": [
+        {
+          "unrelated_skills": 2000,
+          "before_bytes": 1869,
+          "after_bytes": 1869,
+          "before_candidates": 0,
+          "after_candidates": 2000
+        }
+      ]
+    },
+    {
+      "module": "tests.integration.test_content_deployment_candidates_pg",
+      "command": "PYTHONPATH=/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-deploybloat/backend YXDP2_TEST_MODE=1 /Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/bin/python /Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-deploybloat/tasks/content-deploy-bloat/validate.py --suite tests.integration.test_content_deployment_candidates_pg",
+      "exit_code": 0,
+      "seconds": 2.91,
+      "tables_compared": 172,
+      "public_table_deltas": {},
+      "owned_schema_names": [
+        "cr_general_8b67f582263f"
+      ],
+      "owned_schema_count_before": 0,
+      "owned_schema_count_after": 0,
+      "global_schema_count_before": 1,
+      "global_schema_count_after": 1,
+      "other_schemas_added": [],
+      "other_schemas_removed": [],
+      "unittest_summary": [
+        "",
+        "----------------------------------------------------------------------",
+        "Ran 4 tests in 1.747s",
+        "",
+        "OK"
+      ],
+      "regression_metrics": [
+        {
+          "unrelated_skills": 2000,
+          "before_bytes": 1869,
+          "after_bytes": 1869,
+          "before_candidates": 0,
+          "after_candidates": 2000
+        }
+      ]
+    },
+    {
+      "module": "tests.unit.test_content_retire_replace",
+      "command": "PYTHONPATH=/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-deploybloat/backend YXDP2_TEST_MODE=1 /Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/bin/python /Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-deploybloat/tasks/content-deploy-bloat/validate.py --suite tests.unit.test_content_retire_replace",
+      "exit_code": 0,
+      "seconds": 1.61,
+      "tables_compared": 172,
+      "public_table_deltas": {},
+      "owned_schema_names": [],
+      "owned_schema_count_before": 0,
+      "owned_schema_count_after": 0,
+      "global_schema_count_before": 1,
+      "global_schema_count_after": 1,
+      "other_schemas_added": [],
+      "other_schemas_removed": [],
+      "unittest_summary": [
+        "",
+        "----------------------------------------------------------------------",
+        "Ran 50 tests in 0.809s",
+        "",
+        "OK"
+      ],
+      "regression_metrics": []
+    },
+    {
+      "module": "tests.unit.test_content_general_lifecycle",
+      "command": "PYTHONPATH=/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-deploybloat/backend YXDP2_TEST_MODE=1 /Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/bin/python /Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-deploybloat/tasks/content-deploy-bloat/validate.py --suite tests.unit.test_content_general_lifecycle",
+      "exit_code": 0,
+      "seconds": 14.51,
+      "tables_compared": 172,
+      "public_table_deltas": {},
+      "owned_schema_names": [
+        "cr_general_33db3a74fcb3"
+      ],
+      "owned_schema_count_before": 0,
+      "owned_schema_count_after": 0,
+      "global_schema_count_before": 1,
+      "global_schema_count_after": 1,
+      "other_schemas_added": [],
+      "other_schemas_removed": [],
+      "unittest_summary": [
+        "",
+        "----------------------------------------------------------------------",
+        "Ran 46 tests in 13.224s",
+        "",
+        "OK"
+      ],
+      "regression_metrics": []
+    },
+    {
+      "module": "tests.unit.test_content_retain_assets",
+      "command": "PYTHONPATH=/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-deploybloat/backend YXDP2_TEST_MODE=1 /Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/bin/python /Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-deploybloat/tasks/content-deploy-bloat/validate.py --suite tests.unit.test_content_retain_assets",
+      "exit_code": 0,
+      "seconds": 3.68,
+      "tables_compared": 172,
+      "public_table_deltas": {},
+      "owned_schema_names": [
+        "cr_general_6b21c14d4a78"
+      ],
+      "owned_schema_count_before": 0,
+      "owned_schema_count_after": 0,
+      "global_schema_count_before": 1,
+      "global_schema_count_after": 1,
+      "other_schemas_added": [],
+      "other_schemas_removed": [],
+      "unittest_summary": [
+        "",
+        "----------------------------------------------------------------------",
+        "Ran 16 tests in 2.666s",
+        "",
+        "OK"
+      ],
+      "regression_metrics": []
+    },
+    {
+      "module": "tests.unit.test_content_release_rename",
+      "command": "PYTHONPATH=/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-deploybloat/backend YXDP2_TEST_MODE=1 /Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/bin/python /Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-deploybloat/tasks/content-deploy-bloat/validate.py --suite tests.unit.test_content_release_rename",
+      "exit_code": 0,
+      "seconds": 7.35,
+      "tables_compared": 172,
+      "public_table_deltas": {},
+      "owned_schema_names": [
+        "cr_general_046d6f98948f"
+      ],
+      "owned_schema_count_before": 0,
+      "owned_schema_count_after": 0,
+      "global_schema_count_before": 1,
+      "global_schema_count_after": 1,
+      "other_schemas_added": [],
+      "other_schemas_removed": [],
+      "unittest_summary": [
+        "",
+        "----------------------------------------------------------------------",
+        "Ran 13 tests in 6.111s",
+        "",
+        "OK"
+      ],
+      "regression_metrics": []
+    },
+    {
+      "module": "tests.unit.test_content_release_record_wrapper",
+      "command": "PYTHONPATH=/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-deploybloat/backend YXDP2_TEST_MODE=1 /Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/bin/python /Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-deploybloat/tasks/content-deploy-bloat/validate.py --suite tests.unit.test_content_release_record_wrapper",
+      "exit_code": 0,
+      "seconds": 4.27,
+      "tables_compared": 172,
+      "public_table_deltas": {},
+      "owned_schema_names": [
+        "cr_general_f9fde41d314c"
+      ],
+      "owned_schema_count_before": 0,
+      "owned_schema_count_after": 0,
+      "global_schema_count_before": 1,
+      "global_schema_count_after": 1,
+      "other_schemas_added": [],
+      "other_schemas_removed": [],
+      "unittest_summary": [
+        "",
+        "----------------------------------------------------------------------",
+        "Ran 35 tests in 3.113s",
+        "",
+        "OK"
+      ],
+      "regression_metrics": []
+    },
+    {
+      "module": "tests.unit.test_content_deployment_record_approval",
+      "command": "PYTHONPATH=/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-deploybloat/backend YXDP2_TEST_MODE=1 /Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/bin/python /Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-deploybloat/tasks/content-deploy-bloat/validate.py --suite tests.unit.test_content_deployment_record_approval",
+      "exit_code": 0,
+      "seconds": 6.39,
+      "tables_compared": 172,
+      "public_table_deltas": {},
+      "owned_schema_names": [
+        "cr_record_approval_ae9e370b07ad"
+      ],
+      "owned_schema_count_before": 0,
+      "owned_schema_count_after": 0,
+      "global_schema_count_before": 1,
+      "global_schema_count_after": 1,
+      "other_schemas_added": [],
+      "other_schemas_removed": [],
+      "unittest_summary": [
+        "",
+        "----------------------------------------------------------------------",
+        "Ran 4 tests in 5.284s",
+        "",
+        "OK"
+      ],
+      "regression_metrics": []
+    },
+    {
+      "module": "tests.unit.test_content_deployment_service",
+      "command": "PYTHONPATH=/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-deploybloat/backend YXDP2_TEST_MODE=1 /Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/bin/python /Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-deploybloat/tasks/content-deploy-bloat/validate.py --suite tests.unit.test_content_deployment_service",
+      "exit_code": 0,
+      "seconds": 1.67,
+      "tables_compared": 172,
+      "public_table_deltas": {},
+      "owned_schema_names": [],
+      "owned_schema_count_before": 0,
+      "owned_schema_count_after": 0,
+      "global_schema_count_before": 1,
+      "global_schema_count_after": 1,
+      "other_schemas_added": [],
+      "other_schemas_removed": [],
+      "unittest_summary": [
+        "",
+        "----------------------------------------------------------------------",
+        "Ran 16 tests in 0.757s",
+        "",
+        "OK"
+      ],
+      "regression_metrics": []
+    }
+  ]
+}
