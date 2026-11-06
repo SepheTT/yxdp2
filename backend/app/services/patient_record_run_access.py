@@ -61,23 +61,29 @@ def formal_bound_runs_where(*, user_id):
             " WHERE i.child_run_id=gr.run_id AND i.profile='encounter_batch_v1'))"), params
 
 
-def latest_encounter_runs(conn, encounter_ids, *, skill_id, user_id):
+def latest_encounter_runs(conn, encounter_ids, *, skill_id, user_id, include_reports=True):
     """One query for all merge families, never a history request per row."""
     if not encounter_ids:
         return {}
     from app.core.database import fetch_all
     from app.services.skill_run_router_service import RUN_CONCLUSION_SQL
     condition, params = formal_bound_runs_where(user_id=user_id)
-    rows = fetch_all(conn, f"""WITH RECURSIVE family(root, encounter_id) AS (
+    family = """WITH RECURSIVE family(root, encounter_id) AS (
         SELECT e.encounter_id,e.encounter_id FROM encounters e WHERE e.encounter_id=ANY(%s)
         UNION SELECT f.root,m.source_encounter_id FROM family f
-          JOIN encounter_merges m ON m.target_encounter_id=f.encounter_id)
-        SELECT DISTINCT ON (family.root) family.root,gr.run_id,gr.status,gr.created_at,gr.ended_at,
-          gr.skill_id,gr.skill_version_id,sv.version_label,gr.output_object_json,gr.options_json,
-          gr.skill_version_snapshot_json,({RUN_CONCLUSION_SQL}) AS conclusion
+          JOIN encounter_merges m ON m.target_encounter_id=f.encounter_id)"""
+    latest = f"""SELECT DISTINCT ON (family.root) family.root,gr.run_id
         FROM family JOIN encounter_run_bindings b ON b.encounter_id=family.encounter_id
         JOIN general_runs gr ON gr.run_id=b.run_id
         JOIN skill_versions sv ON sv.skill_version_id=gr.skill_version_id
         WHERE {condition} AND gr.skill_id=%s
-        ORDER BY family.root,gr.created_at DESC,gr.run_id DESC""", (encounter_ids, *params, skill_id))
+        ORDER BY family.root,gr.created_at DESC,gr.run_id DESC"""
+    projection = f"""SELECT latest.root,gr.run_id,gr.status,gr.created_at,gr.ended_at,
+          gr.skill_id,gr.skill_version_id,sv.version_label,gr.output_object_json,gr.options_json,
+          gr.skill_version_snapshot_json,({RUN_CONCLUSION_SQL}) AS conclusion
+        FROM latest JOIN general_runs gr ON gr.run_id=latest.run_id
+        JOIN skill_versions sv ON sv.skill_version_id=gr.skill_version_id
+        """ if include_reports else "SELECT root,run_id FROM latest"
+    rows = fetch_all(conn, family + f", latest AS MATERIALIZED ({latest}) " + projection,
+                     (encounter_ids, *params, skill_id))
     return {row.pop('root'): row for row in rows}

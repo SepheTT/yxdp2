@@ -25,7 +25,7 @@ mock('@/lib/api',{...realApi,
    let filtered=rows.filter(row=>(!filters.ready_only||row.default_run_ready)&&(!filters.q||row.display_summary.includes(filters.q)||row.identifier_summary[0].raw_value.includes(filters.q))&&(!filters.location||filters.location==='合成医院')&&(!filters.ran||Boolean(row.latest_skill_run)===(filters.ran==='yes')));
    const selectable=filtered.filter(row=>row.default_run_ready);
    const items=options.ids_only?selectable.slice(0,300).map(row=>({encounter_id:row.encounter_id,version_id:row.default_readable_version_id})):filtered.slice(options.offset||0,(options.offset||0)+(options.limit||50));
-   return {items,total:filtered.length,selectable_count:selectable.length,returned_count:items.length};},
+   return {items,total:filtered.length,selectable_count:selectable.length,returned_count:items.length,location_options:['合成医院','合成来源'],organizing_count:1};},
  getPatientRecordEncounter:async(id:string)=>rows.find(row=>row.encounter_id===id),
  listPatientRecordEncounterVersions:async(id:string)=>({items:[{version_id:`v${id.slice(1)}`,status:'active',processing:{classification:{run_ready:true}}}]}),
  refreshPatientRecordBeforeRun:async(version_id:string)=>({status:refreshUpdated?'updated':'not_needed',version_id,new_version_id:'updated'}),
@@ -86,7 +86,7 @@ test('record picker: five filters, page selection, pagination, cancel and latest
  render(<RecordPicker open skillId="s" value={[]} onOpenChange={(v:boolean)=>{closed=!v;}} onConfirm={(v:any[])=>{confirmed=v;}}/>);
  await waitFor(()=>assert.ok(screen.getByLabelText('选择合成病历0')));
  assert.ok(screen.getByText('另有 1 份病历尚未就绪，准备完成后才能选'));
- assert.equal(calls.filter(c=>c.name==='list'&&!c.args[0].skill_id).length,2); // existing location pages only
+ assert.equal(calls.filter(c=>c.name==='list').length,1); // options and counts arrive with the first page
  assert.match(screen.getByRole('table').textContent||'',/这个能力最近一次：.*部分合理/);
  assert.match(screen.getByRole('table').textContent||'',/没跑过/);
  fireEvent.click(screen.getByLabelText('全选本页'));assert.ok(screen.getByRole('button',{name:'确定（50 份）'}));
