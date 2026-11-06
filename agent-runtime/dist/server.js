@@ -244,21 +244,49 @@ async function handle(request, response) {
         errorJson(request, response, runtimeHttpErrorStatus(error), code);
     }
 }
-async function bootstrap() {
-    if (config.enabled) {
+let shuttingDown = false;
+// Postgres or the Python gateway may be briefly unavailable when this process starts
+// (e.g. right after a database restart). Keep retrying instead of staying
+// not-ready forever while the process still looks alive to Docker.
+async function initializeRuntimeWithRetry() {
+    let delayMs = 1_000;
+    while (!shuttingDown) {
+        let candidate;
         try {
-            runtime = new AgentRuntimeService(config);
-            await runtime.initialize();
+            candidate = new AgentRuntimeService(config);
+            await candidate.initialize();
+            if (shuttingDown) {
+                await candidate.close();
+                return;
+            }
+            runtime = candidate;
+            startupError = undefined;
+            process.stdout.write(`${JSON.stringify({ event: "agent_runtime_ready" })}\n`);
+            return;
         }
         catch (error) {
             startupError = error instanceof Error ? error.message : String(error);
-            runtime = undefined;
+            process.stderr.write(`${JSON.stringify({
+                event: "agent_runtime_startup_retry",
+                error: startupError,
+                retry_in_ms: delayMs,
+            })}\n`);
+            await candidate?.close().catch(() => undefined);
         }
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
+        delayMs = Math.min(delayMs * 2, 30_000);
+    }
+}
+async function bootstrap() {
+    if (config.enabled) {
+        startupError = "agent_runtime_starting";
+        void initializeRuntimeWithRetry();
     }
     const server = createServer((request, response) => {
         void handle(request, response);
     });
     const shutdown = () => {
+        shuttingDown = true;
         server.close(() => {
             void runtime?.close().finally(() => process.exit(0));
         });
