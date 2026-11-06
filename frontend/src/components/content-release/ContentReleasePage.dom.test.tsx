@@ -35,7 +35,7 @@ mock('@/lib/api',{...require('@/lib/api'),
   installContentDeployment:async()=>{calls.push('install');return deployment();},
   createContentRelease:async(p:any)=>{calls.push(p);return {release_id:'release',status:'draft'};},preflightContentRelease:async()=>({release_id:'release',blockers:[]}),exportContentRelease:async()=>({release_id:'release',status:'exported',download_ready:true}),
   downloadContentAsset:async(p:string)=>{calls.push(p);if(downloadFailure)throw new Error('403');},
-  uploadFiles:async()=>['file'],inspectTableReview:async()=>({sheets:['CSV'],fields:{编号:'编号'},columns:[{column:'A',label:'编号'}],mapping:{sheet:'CSV',header_rows:[1],data_start_row:2,column_mapping:{编号:'A'},group_key_field:null,mapping_version:'user-table-coordinates/v1'}}),
+  uploadFiles:async()=>['file'],uploadCaseFiles:async()=>{calls.push('upload-case-files');return ['file'];},inspectTableReview:async()=>({sheets:['CSV'],fields:{编号:'编号'},columns:[{column:'A',label:'编号'}],mapping:{sheet:'CSV',header_rows:[1],data_start_row:2,column_mapping:{编号:'A'},group_key_field:null,mapping_version:'user-table-coordinates/v1'}}),
   previewTableReview:async(p:any)=>{calls.push(p);return {counts:{objects:3,rows:3,missing_group_keys:0},ready:true,material_hash:'table-hash',samples:[]};},
   runContentGeneralValidation:async(s:string,v:string,inputs:any,opts:any)=>{calls.push({s,v,inputs,opts});if(!opts.runId){previewStarted++;opts.onRunId('run-'+s);}if(validationMode==='timeout')throw new Error('等待超时，运行编号已保留');return opts.runId||'run-'+s;},
   getSavedVersionPreview:async(id:string)=>({run_id:id,skill_id:id.includes('batch')?'batch':'single',skill_version_id:id.includes('batch')?'target-batch':'target-single',status:validationMode==='timeout'?'running':'success',output:'合成结果',skill_version_snapshot:{reference_basis_hash:'target-basis'}}),
@@ -93,7 +93,15 @@ test('editing batch mapping invalidates prepared inputs and prevents an empty fi
   phase='prepared';const v=render(<ContentGeneralValidation deploymentId="dep" item={batch()} disabled={false} onChange={()=>{}}/>);
   assert.equal((v.getByRole('button',{name:'开始批量验证'}) as HTMLButtonElement).disabled,true);fireEvent.change(v.getByLabelText('上传审核表'),{target:{files:[new File(['编号\n1'],'table.csv')]}});
   await waitFor(()=>assert.ok(v.getByRole('button',{name:'预览审核对象'})));fireEvent.click(v.getByRole('button',{name:'预览审核对象'}));await waitFor(()=>assert.ok(v.getByRole('button',{name:'确认测试输入'})));fireEvent.click(v.getByRole('checkbox',{name:'我已核对列对应、分组键和完整审核对象'}));fireEvent.click(v.getByRole('button',{name:'确认测试输入'}));
+  assert.ok(calls.includes('upload-case-files'));assert.equal(previewStarted,0);
   await waitFor(()=>assert.equal((v.getByRole('button',{name:'开始批量验证'}) as HTMLButtonElement).disabled,false));fireEvent.change(v.getByLabelText('数据起始行'),{target:{value:'3'}});assert.equal((v.getByRole('button',{name:'开始批量验证'}) as HTMLButtonElement).disabled,true);
+  assert.equal(v.queryByRole('checkbox',{name:'我已核对列对应、分组键和完整审核对象'}),null);
+  fireEvent.click(v.getByRole('button',{name:'开始批量验证'}));assert.equal(previewStarted,0);
+  fireEvent.click(v.getByRole('button',{name:'预览审核对象'}));await waitFor(()=>assert.ok(v.getByRole('button',{name:'确认测试输入'})));
+  assert.equal((v.getByRole('button',{name:'开始批量验证'}) as HTMLButtonElement).disabled,true);
+  fireEvent.click(v.getByRole('checkbox',{name:'我已核对列对应、分组键和完整审核对象'}));fireEvent.click(v.getByRole('button',{name:'确认测试输入'}));
+  await waitFor(()=>assert.equal((v.getByRole('button',{name:'开始批量验证'}) as HTMLButtonElement).disabled,false));
+  assert.equal(calls.filter(c=>c.mapping).at(-1).mapping.data_start_row,3);assert.equal(previewStarted,0);
 });
 
 test('ambiguous start survives reload and blocks a second start until exact run reconciliation',async()=>{

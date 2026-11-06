@@ -198,6 +198,92 @@ class SelectedSkillDispatchTests(unittest.TestCase):
         finally:
             fixture._stop(patchers)
 
+    def test_dedicated_replay_keeps_composer_controls_and_other_inputs_exact(self):
+        from fastapi import HTTPException
+
+        identity = {'file_ids': [], 'referenced_file_ids': [], 'selected_document_ids': [],
+                    'selected_collection_ids': [], 'requested_skill_id': '',
+                    'requested_skill_version_id': '', 'source_qa_mode': 'enhanced'}
+        # Both pre-composer rows and rows accepted by A-D must replay unchanged.
+        for controls in ({}, {'composer_skill_mode': None, 'composer_intent': None},
+                         {'composer_skill_mode': None, 'composer_intent': 'material_task'}):
+            with self.subTest(controls=controls):
+                fixture = fixture_module.TestPiAndSpecializedIngress()
+                patchers, _ = fixture._patch_common({'session_id': 's1', 'runtime_kind': 'pi_v1',
+                    'runtime_lifecycle_state': 'open', 'session_type': 'chat', 'message_count': 2,
+                    'default_skill_id': 'changed-default'})
+                try:
+                    prior = {'role': 'user', 'content': '合成原文', 'seq': 1,
+                        'tool_args_json': json.dumps({'selected_skill_target': self.target('default'),
+                                                     'request_identity': {**identity, **controls}})}
+                    body = dict(content='合成原文', client_message_id='same-id', source_qa_mode='enhanced',
+                                composer_intent=controls.get('composer_intent'))
+                    with patch('app.services.agent_runtime_chat_adapter.require_default_agent_runtime_ready', return_value='pi_v1'), \
+                         patch('app.services.agent_runtime_chat_adapter.replay_accepted_turn', return_value=None), \
+                         patch.object(chat, 'fetch_one', return_value=prior), \
+                         patch.object(chat, '_replay_accepted_dedicated_first_turn') as replay, \
+                         patch.object(chat, '_handle_pinned_skill_turn') as run, \
+                         patch.object(chat, '_freeze_default_agent_target') as freeze:
+                        def send(changes):
+                            return asyncio.run(chat.api_send_message('s1', SendMessageRequest(**{**body, **changes}),
+                                fixture_module._dummy_request(), CurrentUser('u1', 'member', 'test', 'test')))
+
+                        send({})
+                        replay.assert_called_once()
+                        replay.reset_mock()
+                        changes = [dict(content='改动原文'), dict(file_ids=['new-file']),
+                            dict(referenced_file_ids=['new-ref']), dict(selected_document_ids=['new-doc']),
+                            dict(selected_collection_ids=['new-collection']), dict(requested_skill_id='other'),
+                            dict(requested_skill_version_id='other-version'), dict(source_qa_mode='source_qa'),
+                            dict(selection_source_turn_id='other-turn'), dict(retry_source_message_id='other-message'),
+                            dict(composer_skill_mode='prepare'),
+                            dict(composer_intent=None if controls.get('composer_intent') else 'material_task')]
+                        for changed in changes:
+                            with self.subTest(changed=changed), self.assertRaises(HTTPException) as raised:
+                                send(changed)
+                            self.assertEqual(raised.exception.status_code, 409)
+                            self.assertEqual(raised.exception.detail, 'client_message_id_conflict')
+                        replay.assert_not_called()
+                        run.assert_not_called()
+                        freeze.assert_not_called()
+                finally:
+                    fixture._stop(patchers)
+
+    def test_dedicated_replay_after_acceptance_race_preserves_legacy_identity(self):
+        from fastapi import HTTPException
+
+        fixture = fixture_module.TestPiAndSpecializedIngress()
+        patchers, mocks = fixture._patch_common({'session_id': 's1', 'runtime_kind': 'pi_v1',
+            'runtime_lifecycle_state': 'open', 'session_type': 'chat', 'message_count': 2,
+            'default_skill_id': 'ordinary'})
+        try:
+            mocks['fetch_all'].return_value = []
+            identity = {'file_ids': [], 'referenced_file_ids': [], 'selected_document_ids': [],
+                        'selected_collection_ids': [], 'requested_skill_id': '',
+                        'requested_skill_version_id': '', 'source_qa_mode': 'enhanced'}
+            prior = {'seq': 1, '_deduplicated': True, 'tool_args_json': json.dumps({'request_identity': identity})}
+            target = {**self.target('default'), 'capability_action': {'action': 'dedicated', 'target': {'kind': 'pinned_skill_chat'}}}
+            with patch('app.services.agent_runtime_chat_adapter.require_default_agent_runtime_ready', return_value='pi_v1'), \
+                 patch('app.services.agent_runtime_chat_adapter.replay_accepted_turn', return_value=None), \
+                 patch('app.services.agent_controlled_excerpt_contract_service.load_controlled_publication_contract', return_value=None), \
+                 patch.object(chat, 'fetch_one', return_value=None), \
+                 patch.object(chat, '_freeze_default_agent_target', return_value=target), \
+                 patch.object(chat, '_accept_specialized_user_message', return_value=prior), \
+                 patch.object(chat, '_replay_accepted_dedicated_first_turn') as replay, \
+                 patch.object(chat, '_handle_pinned_skill_turn') as run:
+                req = SendMessageRequest(content='合成原文', client_message_id='same-id', source_qa_mode='enhanced')
+                asyncio.run(chat.api_send_message('s1', req, fixture_module._dummy_request(), CurrentUser('u1', 'member', 'test', 'test')))
+                replay.assert_called_once()
+                req.composer_intent = 'material_task'
+                with self.assertRaises(HTTPException) as raised:
+                    asyncio.run(chat.api_send_message('s1', req, fixture_module._dummy_request(), CurrentUser('u1', 'member', 'test', 'test')))
+                self.assertEqual(raised.exception.status_code, 409)
+                self.assertEqual(raised.exception.detail, 'client_message_id_conflict')
+                replay.assert_called_once()
+                run.assert_not_called()
+        finally:
+            fixture._stop(patchers)
+
     def test_no_selection_preserves_plain_chat_and_pasted_question(self):
         for original in ('你好', '【合成说明书】过敏者禁用。\n有哪些禁忌？'):
             with patch.object(host, 'fetch_one') as fetch:

@@ -4154,6 +4154,17 @@ def _controlled_output_mode_for_dispatch(
     return None
 
 
+def _dedicated_request_identity_matches(prior: Any, current: dict[str, Any]) -> bool:
+    if not isinstance(prior, dict):
+        return False
+    # Pre-composer requests omitted these optional controls. Their absent and
+    # null forms both mean the legacy entry contract; non-null values stay exact.
+    normalized = dict(prior)
+    for field in ("composer_skill_mode", "composer_intent"):
+        normalized.setdefault(field, None)
+    return normalized == current
+
+
 def _accept_specialized_user_message(
     conn,
     *,
@@ -4512,7 +4523,7 @@ async def api_send_message(
         if direct_replay is not None and direct_replay.get("role") == "user":
             direct_meta = loads_json(direct_replay.get("tool_args_json"), {}) or {}
             if direct_meta.get("selected_skill_target"):
-                if str(direct_replay.get("content") or "") != req.content or direct_meta.get("request_identity") != request_identity:
+                if str(direct_replay.get("content") or "") != req.content or not _dedicated_request_identity_matches(direct_meta.get("request_identity"), request_identity):
                     raise HTTPException(409, "client_message_id_conflict")
                 return StreamingResponse(_replay_accepted_dedicated_first_turn(session_id=session_id,
                     user_seq=int(direct_replay["seq"])), headers=data_stream_headers())
@@ -4871,7 +4882,7 @@ async def api_send_message(
 
     if selected_direct is not None and accepted_user_message.get("_deduplicated"):
         prior_meta = loads_json(accepted_user_message.get("tool_args_json"), {}) or {}
-        if prior_meta.get("request_identity") != request_identity:
+        if not _dedicated_request_identity_matches(prior_meta.get("request_identity"), request_identity):
             raise HTTPException(409, "client_message_id_conflict")
 
     if (
