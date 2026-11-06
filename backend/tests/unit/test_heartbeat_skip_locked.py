@@ -19,12 +19,13 @@ class HeartbeatNeverWaitsOnRunRowTests(unittest.TestCase):
         self.dsn = os.environ['TEST_PG_DSN']
         with psycopg.connect(self.dsn, autocommit=True) as conn:
             conn.execute(f'CREATE SCHEMA {self.schema}')
+            self.addCleanup(self.tearDown)
             conn.execute(f'CREATE TABLE {self.schema}.general_runs (run_id text primary key, status text, last_heartbeat_at timestamptz)')
             conn.execute(f"INSERT INTO {self.schema}.general_runs VALUES ('r', 'running', NULL)")
 
     def tearDown(self):
         with psycopg.connect(self.dsn, autocommit=True) as conn:
-            conn.execute(f'DROP SCHEMA {self.schema} CASCADE')
+            conn.execute(f'DROP SCHEMA IF EXISTS {self.schema} CASCADE')
 
     def _connect(self):
         conn = psycopg.connect(self.dsn, row_factory=dict_row)

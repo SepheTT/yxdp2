@@ -1,0 +1,150 @@
+{
+  "main_commit": "e15782347642c439327081b1d736133ffe2d2872",
+  "branch_parent": "b902e4bcd",
+  "command": "PYTHONPATH=$PWD/backend PYTHONPYCACHEPREFIX=/tmp/deploybloat-pycache /Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/bin/python -m unittest discover -s backend/tests -p 'test_*.py'",
+  "execution": "main then fixed branch, serial, same interpreter and test database",
+  "passed_count_definition": "Ran minus skipped minus distinct failed/error test methods; fixture setup errors are not included in Ran; failing subtests are counted once per method",
+  "main": {
+    "log": "/tmp/deploybloat-main-full.log",
+    "ran": 15584,
+    "seconds": 1037.486,
+    "failures": 6,
+    "errors": 1,
+    "skipped": 106,
+    "fixture_errors": 0,
+    "failed_methods": 6,
+    "passed_methods": 15472,
+    "general_runs_missing": 0,
+    "invalid_options": 0,
+    "outcomes": [
+      {
+        "kind": "ERROR",
+        "method": "test_table_batch_rules_are_explicitly_rejected_before_material_reads",
+        "case": "unit.test_decision_runtime.DecisionRuntimeTests.test_table_batch_rules_are_explicitly_rejected_before_material_reads",
+        "subtest": ""
+      },
+      {
+        "kind": "FAIL",
+        "method": "test_absence_completeness_is_request_scoped_for_record_and_tool",
+        "case": "integration.test_label_catalog_pg.CatalogPg.test_absence_completeness_is_request_scoped_for_record_and_tool",
+        "subtest": "(product={'generic_name': '缺货药注射液', 'approval_number': 'OTHER'})"
+      },
+      {
+        "kind": "FAIL",
+        "method": "test_absence_completeness_is_request_scoped_for_record_and_tool",
+        "case": "integration.test_label_catalog_pg.CatalogPg.test_absence_completeness_is_request_scoped_for_record_and_tool",
+        "subtest": "(product={'generic_name': '无关药片', 'approval_number': 'REQUEST'})"
+      },
+      {
+        "kind": "FAIL",
+        "method": "test_post_explain_transport_regressions",
+        "case": "unit.test_deep_retrieval_post_explain_failure.PostExplainDispatchTests.test_post_explain_transport_regressions",
+        "subtest": ""
+      },
+      {
+        "kind": "FAIL",
+        "method": "test_compiled_host_closeout_without_model_retry",
+        "case": "unit.test_deep_retrieval_tool_deadline_closeout.DeadlineNodeAcceptanceTests.test_compiled_host_closeout_without_model_retry",
+        "subtest": ""
+      },
+      {
+        "kind": "FAIL",
+        "method": "test_node_consumer_contract_for_table_paragraph_and_heading",
+        "case": "unit.test_middle_retest_defects.RecognitionPolicyContractTests.test_node_consumer_contract_for_table_paragraph_and_heading",
+        "subtest": ""
+      },
+      {
+        "kind": "FAIL",
+        "method": "test_all_production_source_writes_use_explicit_projection_boundary",
+        "case": "unit.test_run_completion_persistence.WriteBoundaryAudit.test_all_production_source_writes_use_explicit_projection_boundary",
+        "subtest": ""
+      }
+    ]
+  },
+  "branch": {
+    "log": "/tmp/deploybloat-fixed-full.log",
+    "ran": 15562,
+    "seconds": 1011.56,
+    "failures": 6,
+    "errors": 1,
+    "skipped": 106,
+    "fixture_errors": 0,
+    "failed_methods": 6,
+    "passed_methods": 15450,
+    "general_runs_missing": 0,
+    "invalid_options": 0,
+    "outcomes": [
+      {
+        "kind": "ERROR",
+        "method": "test_table_batch_rules_are_explicitly_rejected_before_material_reads",
+        "case": "unit.test_decision_runtime.DecisionRuntimeTests.test_table_batch_rules_are_explicitly_rejected_before_material_reads",
+        "subtest": ""
+      },
+      {
+        "kind": "FAIL",
+        "method": "test_absence_completeness_is_request_scoped_for_record_and_tool",
+        "case": "integration.test_label_catalog_pg.CatalogPg.test_absence_completeness_is_request_scoped_for_record_and_tool",
+        "subtest": "(product={'generic_name': '缺货药注射液', 'approval_number': 'OTHER'})"
+      },
+      {
+        "kind": "FAIL",
+        "method": "test_absence_completeness_is_request_scoped_for_record_and_tool",
+        "case": "integration.test_label_catalog_pg.CatalogPg.test_absence_completeness_is_request_scoped_for_record_and_tool",
+        "subtest": "(product={'generic_name': '无关药片', 'approval_number': 'REQUEST'})"
+      },
+      {
+        "kind": "FAIL",
+        "method": "test_post_explain_transport_regressions",
+        "case": "unit.test_deep_retrieval_post_explain_failure.PostExplainDispatchTests.test_post_explain_transport_regressions",
+        "subtest": ""
+      },
+      {
+        "kind": "FAIL",
+        "method": "test_compiled_host_closeout_without_model_retry",
+        "case": "unit.test_deep_retrieval_tool_deadline_closeout.DeadlineNodeAcceptanceTests.test_compiled_host_closeout_without_model_retry",
+        "subtest": ""
+      },
+      {
+        "kind": "FAIL",
+        "method": "test_node_consumer_contract_for_table_paragraph_and_heading",
+        "case": "unit.test_middle_retest_defects.RecognitionPolicyContractTests.test_node_consumer_contract_for_table_paragraph_and_heading",
+        "subtest": ""
+      },
+      {
+        "kind": "FAIL",
+        "method": "test_all_production_source_writes_use_explicit_projection_boundary",
+        "case": "unit.test_run_completion_persistence.WriteBoundaryAudit.test_all_production_source_writes_use_explicit_projection_boundary",
+        "subtest": ""
+      }
+    ]
+  },
+  "added": [],
+  "resolved": [],
+  "test_count_difference": {
+    "main_only": 30,
+    "branch_only": 8,
+    "branch_minus_main": -22,
+    "main_only_modules": {
+      "unit.test_legacy_projection_text_repair": 10,
+      "unit.test_source_qa_table_positions": 20
+    },
+    "branch_only_modules": {
+      "integration.test_content_deployment_candidates_pg": 4,
+      "unit.test_pg_temp_schema": 4
+    }
+  },
+  "excluded_main_attempt": {
+    "log": "/tmp/deploybloat-main-first-full.log",
+    "ran": 15584,
+    "failures": 34,
+    "errors": 18,
+    "skipped": 106,
+    "reason": "Frontend dependency symlink was added after some tests had already run; final baseline rerun after matching prerequisites."
+  },
+  "targeted_regression": {
+    "log": "/tmp/deploybloat-repro-after.log",
+    "ran": 9,
+    "failures": 0,
+    "errors": 0
+  }
+}

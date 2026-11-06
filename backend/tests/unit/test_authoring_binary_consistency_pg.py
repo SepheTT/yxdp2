@@ -224,13 +224,14 @@ class FormExportConsistencyPGTests(unittest.TestCase):
         self.assertEqual(len([f for f in meta['bundle_assets']['result_files'] if f.get('source_file_id')]),4)
 
         source_ids=[f['source_file_id'] for f in meta['bundle_assets']['result_files'] if f.get('source_file_id')]
-        install.GeneralInstallPGTests.setUpClass()
         from tests.unit.test_patient_record_api import PatientRecordApiTests
         target_fixture=type('FormTargetFixture',(PatientRecordApiTests,),{})
-        target_fixture.setUpClass();self.addCleanup(target_fixture.tearDownClass)
+        self.addCleanup(target_fixture.doClassCleanups)
+        target_fixture.setUpClass()
         target_settings=replace(get_settings(),content_environment_key='binpr4-form-target',feature_general_engine=True,deep_agent_tool_runtime_enabled=True)
         with target_fixture.connection(target_fixture) as target, patch.object(deployments,'get_settings',return_value=target_settings), patch.object(skill_service,'get_settings',return_value=target_settings), patch('app.services.runtime_capability_catalog_service.get_settings',return_value=target_settings), patch('app.services.library_file_service.get_file_or_raise',side_effect=AssertionError('source file consulted')):
-            target.execute('INSERT INTO users SELECT * FROM public.users WHERE user_id=%s',('pr3-owner',));target.commit()
+            target.execute("""INSERT INTO users(user_id,username,password_hash,display_name,role,is_active,created_at,updated_at)
+                VALUES('pr3-owner','pr3-owner','fixture','Fixture','admin',TRUE,'2026-10-09','2026-10-09')""");target.commit()
             self.assertEqual(target.execute('SELECT count(*) AS n FROM files WHERE file_id=ANY(%s)',(source_ids,)).fetchone()['n'],0)
             deployment=deployments.create_content_deployment_from_archive(target,incoming_path=archive,created_by='pr3-owner');target.commit()
             try:

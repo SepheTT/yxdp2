@@ -132,8 +132,22 @@ def _ui_step(status: str) -> int:
 
 
 def _project_deployment(conn: Any, row: Mapping[str, Any]) -> dict[str, Any]:
-    item_rows = [_project_item(item) for item in _items(conn, str(row["import_id"]))]
+    raw_items = _items(conn, str(row["import_id"]))
+    item_rows = [_project_item(item) for item in raw_items]
     result = loads_json(row.get("result_json"), {}) or {}
+    # Candidates are picker data, not deployment evidence. Keep legacy snapshots
+    # readable; new preflight results compute the same inventory on read instead
+    # of duplicating it in every deployment. Decision validation already rechecks
+    # the live inventory under locks in _check_target_decisions.
+    candidates = result.get("replacement_candidates")
+    if candidates is None and "removals" in result:
+        candidates = _replacement_candidates(conn, raw_items)
+        # Activation archives chosen targets. Keep those selected options visible
+        # in the disabled historical picker without saving unrelated inventory.
+        selected_ids = set((result.get("target_decisions") or {}).get("replacements", {}).values())
+        live_ids = {candidate["skill_id"] for candidate in candidates}
+        candidates.extend(candidate for candidate in result.get("replacement_candidate_selections", [])
+                          if candidate["skill_id"] in selected_ids and candidate["skill_id"] not in live_ids)
     status = str(row.get("status") or "")
     return {
         "deployment_id": row.get("import_id"),
@@ -158,7 +172,7 @@ def _project_deployment(conn: Any, row: Mapping[str, Any]) -> dict[str, Any]:
         "blockers": result.get("blockers") or [],
         "maintenance": result.get("maintenance") or {},
         "removals": result.get("removals"),
-        "replacement_candidates": result.get("replacement_candidates") or [],
+        "replacement_candidates": candidates or [],
         "target_decisions": result.get("target_decisions") or {},
         "receipt": result.get("receipt"),
         "items": item_rows,
@@ -415,7 +429,7 @@ def preflight_content_deployment(
         removals, blockers = _removal_blockers(
             conn, target_environment_key=row["target_environment_key"], desired_items=items)
         result["removals"] = _project_removals(conn, removals, blockers)
-        result["replacement_candidates"] = _replacement_candidates(conn, items)
+        result.pop("replacement_candidates", None)
         if missing_removals:
             result["target_decisions"] = {**(result.get("target_decisions") or {}),
                                           "confirmed_removals": [], "retained_removals": []}
@@ -540,7 +554,7 @@ def preflight_content_deployment(
     removals, removal_blockers = _removal_blockers(
         conn, target_environment_key=configured_environment, desired_items=plan_items)
     result["removals"] = _project_removals(conn, removals, removal_blockers)
-    result["replacement_candidates"] = _replacement_candidates(conn, plan_items)
+    result.pop("replacement_candidates", None)
     for problem in removal_blockers:
         # A reference blocker can be resolved by a replacement selection made
         # after preflight. Keep it on the removal row; install rechecks it.
@@ -3085,6 +3099,13 @@ def _activate_content_deployment(conn: Any, deployment_id: str, *,
         conn, row, confirmed_removals=confirmed_removals, retained_removals=retained_removals, replacements=replacements)
     result = loads_json(row.get("result_json"), {}) or {}
     result["target_decisions"] = decisions
+    item_types = {item["asset_key"]: item["asset_type"] for item in desired_items}
+    result["replacement_candidate_selections"] = []
+    for change in replacement_plan:
+        target = fetch_one(conn, "SELECT skill_name,status FROM skills WHERE skill_id=%s", (change["old_skill_id"],))
+        result["replacement_candidate_selections"].append(dict(
+            skill_id=change["old_skill_id"], label=target["skill_name"], status=target["status"],
+            asset_type=item_types[change["asset_key"]]))
     activation_snapshot = {
         "schema_version": "yxdp2_content_activation_snapshot/v1",
         "deployment_id": deployment_id,

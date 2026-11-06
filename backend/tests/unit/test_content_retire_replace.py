@@ -481,6 +481,9 @@ class ActivationTransactionTests(unittest.TestCase):
         self.assertEqual(self.conn.one("SELECT is_published FROM skill_versions WHERE skill_id='old'")['is_published'], 1)
         self.assertEqual(self.conn.commit_count, 1)
         self.assertEqual(self.conn.one("SELECT is_active FROM scheduled_tasks")['is_active'], 0)
+        saved = json.loads(self.conn.one('SELECT result_json FROM skill_asset_imports')['result_json'])
+        self.assertEqual(saved['replacement_candidate_selections'], [dict(
+            skill_id='old', label='Old', status='published', asset_type='workflow')])
 
     def test_unmanaged_replacement(self):
         self.removals = []

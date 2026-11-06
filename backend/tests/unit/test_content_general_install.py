@@ -10,7 +10,7 @@ import uuid
 from unittest.mock import patch, MagicMock
 
 from app.core.config import get_settings
-from app.core.database import get_conn, init_db, fetch_one, fetch_all, dumps_json
+from app.core.database import get_conn, fetch_one, fetch_all, dumps_json
 from app.services import content_deployment_service as service
 from app.services.content_release_service import _general_configuration, _write_deterministic_zip
 from app.services.content_release_contract import ContentReleaseError, build_manifest, build_checksums, canonical_json_bytes, sha256_uri
@@ -93,7 +93,8 @@ class GeneralInstallPGTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         test_env.validate_test_pg_dsn(os.environ['TEST_PG_DSN'])
-        init_db()  # Unified #805 startup migration owner; no request-time DDL.
+        from tests.support.pg_temp_schema import set_up_temp_pg_schema
+        set_up_temp_pg_schema(cls, prefix="cr_general")
         with get_conn() as conn:
             conn.execute("""INSERT INTO users(user_id,username,password_hash,display_name,role,is_active,created_at,updated_at)
                 VALUES('pr3-owner','pr3-owner','fixture','Fixture','admin',TRUE,'2026-10-09','2026-10-09') ON CONFLICT(user_id) DO NOTHING""")

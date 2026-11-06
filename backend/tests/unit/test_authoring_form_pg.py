@@ -37,6 +37,8 @@ class AuthoringFormPGTests(unittest.TestCase):
         cls.admin_engine = create_engine(cls.url)
         with cls.admin_engine.begin() as conn:
             conn.execute(text(f'CREATE SCHEMA {cls.schema}'))
+        cls._schema_cleaned = False
+        cls.addClassCleanup(AuthoringFormPGTests.tearDownClass.__func__, cls)
         cls.engine = create_engine(cls.url, connect_args={'options': f'-csearch_path={cls.schema}'})
         with patch.object(db, 'get_engine', return_value=cls.engine), patch.object(
             db, 'get_settings', return_value=replace(get_settings(), pg_schema=cls.schema)
@@ -45,7 +47,10 @@ class AuthoringFormPGTests(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        cls.engine.dispose()
+        if cls.__dict__.get("_schema_cleaned", False):
+            return
+        if engine := getattr(cls, "engine", None):
+            engine.dispose()
         # Bounded cleanup like the other full-schema fixtures; private schema only.
         with cls.admin_engine.connect() as conn:
             names = conn.execute(text('SELECT tablename FROM pg_tables WHERE schemaname=:s'), {'s': cls.schema}).scalars().all()
@@ -55,6 +60,7 @@ class AuthoringFormPGTests(unittest.TestCase):
         with cls.admin_engine.begin() as conn:
             conn.execute(text(f'DROP SCHEMA "{cls.schema}" CASCADE'))
         cls.admin_engine.dispose()
+        cls._schema_cleaned = True
 
     def setUp(self):
         self.owner = 'form-owner-' + uuid4().hex
