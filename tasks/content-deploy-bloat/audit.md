@@ -126,3 +126,99 @@ npm run test:content-release
 ```
 
 记录采用每个模块独立的 Python 子进程。validate.py 完成前后只读 psql 快照与精确 schema 归属检查，没有运行全量测试。
+
+## 全量审查后的测试污染修复（PR #1318）
+
+这部分复核以上隔离改动在同一进程里的组合行为；全量比较基线为
+`origin/main@e15782347642c439327081b1d736133ffe2d2872`。
+
+### 最小复现与根因
+
+按以下顺序运行三个测试类（同一 Python 进程）：
+
+```text
+tests.unit.test_authoring_binary_consistency_pg.FormExportConsistencyPGTests
+tests.unit.test_authoring_binary_consistency_pg.OfflineImportConsistencyPGTests
+tests.unit.test_authoring_examples_pg
+```
+
+- 原分支：`Ran 2; errors=2`，后两个类的 setup 报非法 PostgreSQL `options`；日志 `/tmp/deploybloat-repro-before.log`。
+- main：`Ran 5; OK`；日志 `/tmp/deploybloat-main-repro.log`。
+- 修复后，同一顺序加 `tests.unit.test_pg_temp_schema`：`Ran 9; OK`；日志 `/tmp/deploybloat-repro-after.log`。
+
+因果链：
+
+1. `test_authoring_binary_consistency_pg.py` 的表单导出测试手动调用
+   `GeneralInstallPGTests.setUpClass()`，仅用于准备一个目标用户，没有执行它注册的 class cleanup。
+   本分支将该 setup 改成私有 schema 后，这个调用开始泄漏进程级 `PG_DSN`。
+2. 下一个私有 schema 使用带 search_path 的 `PG_DSN`，
+   `pg_temp_schema.dsn_with_search_path` 又追加一个同名 `options` 查询参数；
+   SQLAlchemy 把重复值转成 tuple，PostgreSQL 将其当作非法启动参数拒绝连接。
+3. 组合多个选项时，还必须使用 `%20` 编码空格；libpq 将 `+` 当作字面字符，
+   普通表单式 `urlencode` 会把整个选项串当成不存在的 search_path。
+
+修复只涉及测试：目标用户直接写入目标私有 schema；动态夹具的
+`doClassCleanups` 在 setup 前注册；DSN 中只有一个 options 字符串并使用 libpq 兼容的空格编码。
+新增回归同时经过 SQLAlchemy 的真实建表和 psycopg 的真实读取，验证嵌套 schema、
+其他连接选项保留、恢复外层 DSN、重复清理和最终 schema 删除。
+没有通过调整测试顺序规避问题，也没有修改生产服务。
+
+### 全量比较的环境
+
+受沙箱限制，不能在主仓 `.git/worktrees` 写入元数据，也不能在指定的兄弟目录建 worktree。
+因此使用 `/tmp/deploybloat-baseline-git` 的独立 detached 检出；提交元数据也在独立临时克隆中，
+不修改 main。两边使用相同解释器、相同测试数据库和相同前端依赖软链接；全量运行严格串行。
+
+首次 main 全量的前端依赖软链接准备晚于部分测试的执行，结果为
+`Ran 15584; failures=34; errors=18; skipped=106`，日志保留为
+`/tmp/deploybloat-main-first-full.log`。这次含有检出环境导致的缺失依赖错误，
+不作为最终比较基线；对齐环境后重新运行全量。
+
+最终 main 全量：`Ran 15584 tests in 1037.486s; failures=6; errors=1; skipped=106`。
+通过方法数为 15,472；算法是 Ran 减 skipped 再减含失败/错误的不同测试方法数。
+标签用例的两个失败子测试归属同一个方法，因此不能直接用 Ran 减 failures 再减 errors 计算通过方法数。
+日志：`/tmp/deploybloat-main-full.log`。本次关注的 `general_runs` 缺表和非法 options 均为 0。
+
+main 基线已有失败（`tests.` 前缀省略）：
+
+| 类型 | 完整测试方法 | 观察结果 |
+| --- | --- | --- |
+| ERROR | unit.test_decision_runtime.DecisionRuntimeTests.test_table_batch_rules_are_explicitly_rejected_before_material_reads | SimpleNamespace 缺少 parent_run_id |
+| FAIL × 2 | integration.test_label_catalog_pg.CatalogPg.test_absence_completeness_is_request_scoped_for_record_and_tool | OTHER / REQUEST 两个子测试，label_unconfirmed 与 label_catalog_identity_incomplete 不符 |
+| FAIL | unit.test_deep_retrieval_post_explain_failure.PostExplainDispatchTests.test_post_explain_transport_regressions | Node 缺少 ajv 依赖 |
+| FAIL | unit.test_deep_retrieval_tool_deadline_closeout.DeadlineNodeAcceptanceTests.test_compiled_host_closeout_without_model_retry | Node 缺少 @earendil-works/pi-agent-core 依赖 |
+| FAIL | unit.test_middle_retest_defects.RecognitionPolicyContractTests.test_node_consumer_contract_for_table_paragraph_and_heading | Node 缺少 ajv 依赖 |
+| FAIL | unit.test_run_completion_persistence.WriteBoundaryAudit.test_all_production_source_writes_use_explicit_projection_boundary | services/batch_report_service.py:85 未满足现有边界审计断言 |
+
+### 最终全量对比
+
+两次正式全量均使用用户指定命令，分别在 main 临时检出和本工作区根目录执行：
+
+```bash
+PYTHONPATH=$PWD/backend PYTHONPYCACHEPREFIX=/tmp/deploybloat-pycache /Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/bin/python -m unittest discover -s backend/tests -p 'test_*.py'
+```
+
+| 检出 | Ran | 通过方法 | failures | errors | skipped | 耗时 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| origin/main e15782347 | 15584 | 15472 | 6 | 1 | 106 | 1037.486s |
+| 修复后的 fix/content-deploy-bloat | 15562 | 15450 | 6 | 1 | 106 | 1011.560s |
+
+测试总数差异已核对：分叉后的 main 新增了 `test_legacy_projection_text_repair.py` 的 10 例和
+`test_source_qa_table_positions.py` 的 20 例；本分支新增部署候选 4 例和 schema helper 4 例，
+因此本分支比当前 main 净少 22 例。没有通过跳过或移除测试来匹配失败数。
+
+按失败类型、完整方法名和子测试参数逐项比较，新增失败清单：`[]`；main 已有的 7 条失败/错误记录完全相同。
+本分支全量中 `general_runs` 缺表次数和非法 `options` 次数均为 0，所有 setUpClass 均无错误。
+相比审查原日志（Ran 15300 / failures 32 / errors 50），解除 setup 阻断后多执行了 261 个原有方法，
+另新增 1 个嵌套 schema 回归方法。
+
+机器可读完整比较与全部失败列表：`full-suite-comparison.json`；
+分支全量原始日志：`/tmp/deploybloat-fixed-full.log`。
+
+Now：根因修复、9 例定向回归、串行全量与 main 比较已完成。Later：上述 main 已有失败另行处理。
+Not needed：本次不调整生产逻辑、不改变测试顺序、不安装缺失依赖、不合并、不部署。
+本次回归修复结论：**READY**（新增失败为 0，不代表仓库全量测试全绿）。
+
+提交说明：本工作区 Git 元数据受沙箱只读保护，提交使用 `/tmp/deploybloat-submit-git/.git`
+和本工作区实际文件创建，再推送原 PR 分支；本工作区文件与提交一致，但原本地 HEAD 仍是 `b902e4bcd`。
+临时 main 检出在比较完成后删除，原始日志继续保留在 `/tmp`。

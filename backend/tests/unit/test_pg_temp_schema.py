@@ -4,6 +4,7 @@ from tests.support import test_env  # noqa: F401
 import os
 import unittest
 from unittest.mock import patch
+from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
 
 import psycopg
 
@@ -40,6 +41,38 @@ class TempSchemaCleanupTests(unittest.TestCase):
         fixture.doClassCleanups()
         self.assertEqual(os.environ['PG_DSN'], original)
         self.assert_removed(original, fixture.schema)
+
+    def test_nested_schemas_initialize_and_restore_the_outer_dsn(self):
+        outer = type('OuterFixture', (unittest.TestCase,), {})
+        inner = type('InnerFixture', (unittest.TestCase,), {})
+        original = os.environ['PG_DSN']
+        self.addCleanup(outer.doClassCleanups)
+        self.addCleanup(inner.doClassCleanups)
+        schemas.set_up_temp_pg_schema(outer, prefix='cleanup_outer')
+        outer_dsn = os.environ['PG_DSN']
+        # Preserve other libpq settings while switching to the inner schema.
+        parts = urlsplit(outer_dsn)
+        query = parse_qsl(parts.query)
+        query = [(key, value + ' -cstatement_timeout=15000' if key == 'options' else value)
+                 for key, value in query]
+        outer_dsn = urlunsplit(parts._replace(query=urlencode(query, quote_via=quote)))
+        os.environ['PG_DSN'] = outer_dsn
+        schemas.set_up_temp_pg_schema(inner, prefix='cleanup_inner')
+        self.assertEqual(sum(key == 'options' for key, _ in
+                             parse_qsl(urlsplit(os.environ['PG_DSN']).query)), 1)
+        with psycopg.connect(os.environ['PG_DSN']) as conn:
+            self.assertEqual(conn.execute('SELECT current_schema()').fetchone()[0], inner.schema)
+            self.assertEqual(conn.execute('SHOW statement_timeout').fetchone()[0], '15s')
+            conn.execute('SELECT 1 FROM general_runs LIMIT 1')
+        inner.doClassCleanups()
+        self.assertEqual(os.environ['PG_DSN'], outer_dsn)
+        with psycopg.connect(os.environ['PG_DSN']) as conn:
+            self.assertEqual(conn.execute('SELECT current_schema()').fetchone()[0], outer.schema)
+            conn.execute('SELECT 1 FROM general_runs LIMIT 1')
+        outer.doClassCleanups()
+        self.assertEqual(os.environ['PG_DSN'], original)
+        self.assert_removed(original, outer.schema)
+        self.assert_removed(original, inner.schema)
 
     def test_full_schema_fixtures_clean_up_when_ddl_setup_fails(self):
         from tests.unit.test_patient_record_api import PatientRecordApiTests

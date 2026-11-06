@@ -4,7 +4,7 @@ from tests.support.test_env import DEFAULT_TEST_PG_DSN
 
 import os
 import uuid
-from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
 
 import psycopg
 from psycopg import sql
@@ -18,8 +18,14 @@ DEFAULT_PG_DSN = os.environ.get("PG_DSN", DEFAULT_TEST_PG_DSN)
 def dsn_with_search_path(dsn: str, schema: str) -> str:
     parts = urlsplit(dsn)
     query = parse_qsl(parts.query, keep_blank_values=True)
-    query.append(("options", f"-csearch_path={schema}"))
-    return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(query), parts.fragment))
+    # Duplicate URL keys become a tuple in SQLAlchemy's connect arguments.
+    # Keep one libpq options string; PostgreSQL applies the last search_path.
+    options = [value for key, value in query if key == "options"]
+    query = [(key, value) for key, value in query if key != "options"]
+    query.append(("options", " ".join([*options, f"-csearch_path={schema}"])))
+    # libpq decodes %20 as a space but treats form-encoded '+' literally.
+    return urlunsplit((parts.scheme, parts.netloc, parts.path,
+                       urlencode(query, quote_via=quote), parts.fragment))
 
 
 def clear_runtime_caches() -> None:
