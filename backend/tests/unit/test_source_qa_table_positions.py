@@ -227,6 +227,15 @@ class GenericTablePositionTests(unittest.TestCase):
         self.assertEqual(columns['header_status'],'first_rows_candidate')
         self.assertEqual(dict(columns['column_paths'])[1],['组'])
 
+    def test_incomplete_geometry_falls_back_instead_of_breaking_retrieval(self):
+        t,rs,cs = simple_table()
+        ctx = build_table_row_context(t,rs[1],rs,cs)
+        no_row_index = [dict(r) for r in rs]; no_row_index[0].pop('row_index')
+        self.assertIsNone(table_view(t,rs[1],no_row_index,cs,ctx))
+        bad_cell = copy.deepcopy(cs); bad_cell['c22']['column_index'] = None
+        self.assertIsNone(table_view(t,rs[1],rs,bad_cell,ctx))
+        self.assertIsNotNone(table_view(t,rs[1],rs,cs,ctx))
+
     def test_spans_restore_origin_and_inherited_values_in_context_rows(self):
         t,rs,cs = simple_table(); cs['c21'].update(rowspan=2,colspan=2)
         for cid in ('c22','c31','c32'): del cs[cid]

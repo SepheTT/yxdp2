@@ -6,10 +6,18 @@ bindings. In particular, physical proximity is not proof of a continuation.
 from copy import deepcopy
 
 
+def _positioned(value, *keys):
+    return all(isinstance(value.get(key), int) and not isinstance(value.get(key), bool) for key in keys)
+
+
 def table_view(table, row, rows, cells, context):
-    rows = sorted((r for r in rows if r.get('table_id') == table.get('table_id')),
-                  key=lambda r: r['row_index'])
+    """Return None when geometry is incomplete; callers keep the existing display."""
+    rows = [r for r in rows if r.get('table_id') == table.get('table_id')]
     members = [c for c in cells.values() if c.get('table_id') == table.get('table_id')]
+    if not (rows and _positioned(row, 'row_index') and all(_positioned(r, 'row_index') for r in rows)
+            and all(_positioned(c, 'row_index', 'column_index') for c in members)):
+        return None
+    rows = sorted(rows, key=lambda r: r['row_index'])
     width = max([table.get('column_count') or 0] + [
         c['column_index'] + (c.get('colspan') or 1) - 1 for c in members])
     # Expand only recorded spans, never compact nonempty values to the left.
