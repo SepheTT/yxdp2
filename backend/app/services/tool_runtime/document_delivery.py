@@ -33,7 +33,9 @@ def envelope(item):
 
 class DocumentDelivery:
     def __init__(self, registry, budget, steps):
+        from app.services.exclusion_mention_evidence import SearchMentionEvidence
         self.registry, self.loop_budget, self.steps = registry, budget, steps
+        self.search_mentions = SearchMentionEvidence(registry.run_id)
         self.skill_defined_scope = True
         self.expected, self.facts = {}, {}
         self.expected_complete = False
@@ -139,6 +141,7 @@ class DocumentDelivery:
                         source_kind='supplement' if ref.startswith('sup_') else 'record'))
 
     def returned(self, name, payload, args=None):
+        self.search_mentions.returned(name, payload, args)
         self.prepared(payload)
         for item in nodes(payload):
             source = envelope(item)
@@ -196,6 +199,9 @@ class DocumentDelivery:
                         text_hash=hashlib.sha256(text.encode()).hexdigest()))
             pending = self.pending.get(digest)
             if pending:
+                search_receipt = self.search_mentions.sent(payload)
+                if search_receipt:
+                    self.steps.append(dict(step='search_mention_delivery', **search_receipt))
                 name, original = pending
                 if name == 'patient_record_medication_list':
                     self.medications.append(deepcopy(original))

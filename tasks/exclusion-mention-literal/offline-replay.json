@@ -1,0 +1,402 @@
+{
+  "records": 17,
+  "same_mechanism_records": 2,
+  "changed_records": [
+    "MC00590",
+    "MC03867"
+  ],
+  "results": [
+    {
+      "case": "MC00463",
+      "run_id": "d3de3a76-ea00-4d9c-9b67-cbf4e96f4298",
+      "issues": 2,
+      "literal_baseline_matches_saved": true,
+      "changes": [],
+      "floor_before": [
+        "需人工",
+        "需人工"
+      ],
+      "floor_after": [
+        "需人工",
+        "需人工"
+      ],
+      "needs_manual_before": true,
+      "needs_manual_after": true
+    },
+    {
+      "case": "MC00473",
+      "run_id": "9b3a760c-70af-4356-8b38-37164771638d",
+      "issues": 2,
+      "literal_baseline_matches_saved": true,
+      "changes": [],
+      "floor_before": [
+        "需人工",
+        "需人工"
+      ],
+      "floor_after": [
+        "需人工",
+        "需人工"
+      ],
+      "needs_manual_before": true,
+      "needs_manual_after": true
+    },
+    {
+      "case": "MC00590",
+      "run_id": "e24a7b77-a6ca-4122-81bb-acc720014d8b",
+      "issues": 1,
+      "literal_baseline_matches_saved": true,
+      "changes": [
+        {
+          "issue_id": "I1",
+          "before": [
+            "2天",
+            "阿司匹林",
+            "氯吡格雷",
+            "华法林"
+          ],
+          "after": [
+            "2天"
+          ],
+          "record_status_before": "partial",
+          "record_status_after": "partial",
+          "search_evidence": [
+            {
+              "tool": "patient_record_search",
+              "payload_hash": "6cde917a406a896254ec84f4d1c9c627cb820f0472333985e7cb9d37c1a5d96b",
+              "general_run_id": "e24a7b77-a6ca-4122-81bb-acc720014d8b",
+              "keywords": [
+                "抗血小板",
+                "抗凝",
+                "NSAIDs",
+                "阿司匹林",
+                "氯吡格雷",
+                "华法林",
+                "激素"
+              ],
+              "search_scope": {
+                "kind": "whole_record",
+                "document_types": [],
+                "record_document_ids": []
+              },
+              "zero_hits": false
+            },
+            {
+              "tool": "patient_record_search",
+              "payload_hash": "6cde917a406a896254ec84f4d1c9c627cb820f0472333985e7cb9d37c1a5d96b",
+              "general_run_id": "e24a7b77-a6ca-4122-81bb-acc720014d8b",
+              "keywords": [
+                "抗血小板",
+                "抗凝",
+                "NSAIDs",
+                "阿司匹林",
+                "氯吡格雷",
+                "华法林",
+                "激素"
+              ],
+              "search_scope": {
+                "kind": "whole_record",
+                "document_types": [],
+                "record_document_ids": []
+              },
+              "zero_hits": false
+            },
+            {
+              "tool": "patient_record_search",
+              "payload_hash": "6cde917a406a896254ec84f4d1c9c627cb820f0472333985e7cb9d37c1a5d96b",
+              "general_run_id": "e24a7b77-a6ca-4122-81bb-acc720014d8b",
+              "keywords": [
+                "抗血小板",
+                "抗凝",
+                "NSAIDs",
+                "阿司匹林",
+                "氯吡格雷",
+                "华法林",
+                "激素"
+              ],
+              "search_scope": {
+                "kind": "whole_record",
+                "document_types": [],
+                "record_document_ids": []
+              },
+              "zero_hits": false
+            }
+          ]
+        }
+      ],
+      "floor_before": [
+        "需人工"
+      ],
+      "floor_after": [
+        "需人工"
+      ],
+      "needs_manual_before": true,
+      "needs_manual_after": true
+    },
+    {
+      "case": "MC01244",
+      "run_id": "97c61618-ac46-4a98-b457-25c3bbb2167e",
+      "issues": 2,
+      "literal_baseline_matches_saved": true,
+      "changes": [],
+      "floor_before": [
+        "需人工",
+        "需人工"
+      ],
+      "floor_after": [
+        "需人工",
+        "需人工"
+      ],
+      "needs_manual_before": true,
+      "needs_manual_after": true
+    },
+    {
+      "case": "MC01328",
+      "run_id": "cba2bb00-4ebf-4ba4-b20b-3900738ac687",
+      "issues": 2,
+      "literal_baseline_matches_saved": true,
+      "changes": [],
+      "floor_before": [
+        "需人工",
+        "需人工"
+      ],
+      "floor_after": [
+        "需人工",
+        "需人工"
+      ],
+      "needs_manual_before": true,
+      "needs_manual_after": true
+    },
+    {
+      "case": "MC01441",
+      "run_id": "18f1f805-3cc4-4cf3-9262-f42ad30c2043",
+      "issues": 1,
+      "literal_baseline_matches_saved": true,
+      "changes": [],
+      "floor_before": [
+        "需人工"
+      ],
+      "floor_after": [
+        "需人工"
+      ],
+      "needs_manual_before": true,
+      "needs_manual_after": true
+    },
+    {
+      "case": "MC01567",
+      "run_id": "c0c62149-8cfd-4982-b5e4-0ee03ca9f04c",
+      "issues": 2,
+      "literal_baseline_matches_saved": true,
+      "changes": [],
+      "floor_before": [
+        "需人工",
+        "需人工"
+      ],
+      "floor_after": [
+        "需人工",
+        "需人工"
+      ],
+      "needs_manual_before": true,
+      "needs_manual_after": true
+    },
+    {
+      "case": "MC01674",
+      "run_id": "25791911-8822-4111-b6a1-008e86004526",
+      "issues": 1,
+      "literal_baseline_matches_saved": true,
+      "changes": [],
+      "floor_before": [
+        "已核对依据"
+      ],
+      "floor_after": [
+        "已核对依据"
+      ],
+      "needs_manual_before": true,
+      "needs_manual_after": true
+    },
+    {
+      "case": "MC01805",
+      "run_id": "0e869a5c-4bf9-4464-ab57-57fad8f27db5",
+      "issues": 2,
+      "literal_baseline_matches_saved": true,
+      "changes": [],
+      "floor_before": [
+        "需人工",
+        "需人工"
+      ],
+      "floor_after": [
+        "需人工",
+        "需人工"
+      ],
+      "needs_manual_before": true,
+      "needs_manual_after": true
+    },
+    {
+      "case": "MC02254",
+      "run_id": "644ac2e0-17e7-4a63-8185-4bd1a202f3de",
+      "issues": 2,
+      "literal_baseline_matches_saved": true,
+      "changes": [],
+      "floor_before": [
+        "需人工",
+        "需人工"
+      ],
+      "floor_after": [
+        "需人工",
+        "需人工"
+      ],
+      "needs_manual_before": true,
+      "needs_manual_after": true
+    },
+    {
+      "case": "MC03422",
+      "run_id": "b89495bb-9b06-427e-9561-941f4e467bc4",
+      "issues": 3,
+      "literal_baseline_matches_saved": true,
+      "changes": [],
+      "floor_before": [
+        "需人工",
+        "需人工",
+        "需人工"
+      ],
+      "floor_after": [
+        "需人工",
+        "需人工",
+        "需人工"
+      ],
+      "needs_manual_before": true,
+      "needs_manual_after": true
+    },
+    {
+      "case": "MC03546",
+      "run_id": "7e4cd6b6-cec1-476e-8653-6ce32f3e2476",
+      "issues": 2,
+      "literal_baseline_matches_saved": true,
+      "changes": [],
+      "floor_before": [
+        "需人工",
+        "需人工"
+      ],
+      "floor_after": [
+        "需人工",
+        "需人工"
+      ],
+      "needs_manual_before": true,
+      "needs_manual_after": true
+    },
+    {
+      "case": "MC03867",
+      "run_id": "85ef4f60-ec43-4d2e-a1a5-c75a62f262c0",
+      "issues": 2,
+      "literal_baseline_matches_saved": true,
+      "changes": [
+        {
+          "issue_id": "I1",
+          "before": [
+            "雷贝拉唑"
+          ],
+          "after": [],
+          "record_status_before": "partial",
+          "record_status_after": "verified",
+          "search_evidence": [
+            {
+              "tool": "patient_record_search",
+              "payload_hash": "85ea215c595c41798d9690a1678d1f925a70986e6d6845478e7c81c486365003",
+              "general_run_id": "85ef4f60-ec43-4d2e-a1a5-c75a62f262c0",
+              "keywords": [
+                "泮托拉唑",
+                "雷贝拉唑"
+              ],
+              "search_scope": {
+                "kind": "documents",
+                "document_types": [
+                  "入院记录",
+                  "日常病程记录",
+                  "病案摘要",
+                  "病案首页"
+                ],
+                "record_document_ids": []
+              },
+              "zero_hits": true
+            }
+          ]
+        }
+      ],
+      "floor_before": [
+        "需人工",
+        "需人工"
+      ],
+      "floor_after": [
+        "已核对依据",
+        "需人工"
+      ],
+      "needs_manual_before": true,
+      "needs_manual_after": true
+    },
+    {
+      "case": "MC03902",
+      "run_id": "d7bb39df-fedd-4a82-a02c-be7b9b9d1704",
+      "issues": 2,
+      "literal_baseline_matches_saved": true,
+      "changes": [],
+      "floor_before": [
+        "需人工",
+        "已核对依据"
+      ],
+      "floor_after": [
+        "需人工",
+        "已核对依据"
+      ],
+      "needs_manual_before": true,
+      "needs_manual_after": true
+    },
+    {
+      "case": "MC03917",
+      "run_id": "24c73240-a732-4f67-9e5e-0f0fea9c2f09",
+      "issues": 2,
+      "literal_baseline_matches_saved": true,
+      "changes": [],
+      "floor_before": [
+        "需人工",
+        "需人工"
+      ],
+      "floor_after": [
+        "需人工",
+        "需人工"
+      ],
+      "needs_manual_before": true,
+      "needs_manual_after": true
+    },
+    {
+      "case": "MC04070",
+      "run_id": "7211e6c4-565b-43bd-a297-6cab7f8a8355",
+      "issues": 2,
+      "literal_baseline_matches_saved": true,
+      "changes": [],
+      "floor_before": [
+        "需人工",
+        "需人工"
+      ],
+      "floor_after": [
+        "需人工",
+        "需人工"
+      ],
+      "needs_manual_before": true,
+      "needs_manual_after": true
+    },
+    {
+      "case": "MC04189",
+      "run_id": "0c55cd3d-b673-4a9d-ab67-2efa89ecc644",
+      "issues": 1,
+      "literal_baseline_matches_saved": true,
+      "changes": [],
+      "floor_before": [
+        "需人工"
+      ],
+      "floor_after": [
+        "需人工"
+      ],
+      "needs_manual_before": true,
+      "needs_manual_after": true
+    }
+  ]
+}
