@@ -42,7 +42,7 @@ class RenameReleasePGTests(unittest.TestCase):
     def exported(self, *, batch=True, single_changes=None, batch_changes=None, description=False):
         """Separate source inventory in a private PG schema, real exporter/archives.
 
-        Shared public export/receipt tables allow real receipt import. Only source
+        Shared target export/receipt tables allow real receipt import. Only source
         skills/versions/bindings are shadowed, so target rows cannot collide with
         the source codes and cannot be mistaken for source data.
         """
@@ -63,9 +63,9 @@ class RenameReleasePGTests(unittest.TestCase):
         self.conn.execute(sql.SQL('CREATE SCHEMA {}').format(sql.Identifier(schema)))
         try:
             for table in ('skills', 'skill_versions', 'skill_kb_bindings', 'skill_data_tables'):
-                self.conn.execute(sql.SQL('CREATE TABLE {}.{} (LIKE public.{} INCLUDING ALL)').format(
-                    sql.Identifier(schema), sql.Identifier(table), sql.Identifier(table)))
-            self.conn.execute(sql.SQL('SET search_path TO {}, public').format(sql.Identifier(schema)))
+                self.conn.execute(sql.SQL('CREATE TABLE {}.{} (LIKE {}.{} INCLUDING ALL)').format(
+                    sql.Identifier(schema), sql.Identifier(table), sql.Identifier(self.schema), sql.Identifier(table)))
+            self.conn.execute(sql.SQL('SET search_path TO {}, {}').format(sql.Identifier(schema), sql.Identifier(self.schema)))
             source_single = self.source_skill
             source_batch = 'source-batch'
             pairs = [(p, source_single, 'source-version')]
@@ -103,8 +103,11 @@ class RenameReleasePGTests(unittest.TestCase):
             self.assertEqual(result['status'], 'exported', result)
             archive = release.content_release_download_path(self.conn, rid)
         finally:
-            self.conn.execute('SET search_path TO public')
-            self.conn.execute(sql.SQL('DROP SCHEMA {} CASCADE').format(sql.Identifier(schema)))
+            from psycopg.pq import TransactionStatus
+            if self.conn.info.transaction_status == TransactionStatus.INERROR:
+                self.conn.rollback()
+            self.conn.execute(sql.SQL('SET search_path TO {}').format(sql.Identifier(self.schema)))
+            self.conn.execute(sql.SQL('DROP SCHEMA IF EXISTS {} CASCADE').format(sql.Identifier(schema)))
         self.conn.commit()
         return archive
 

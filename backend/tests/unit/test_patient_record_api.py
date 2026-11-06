@@ -43,6 +43,8 @@ class PatientRecordApiTests(unittest.TestCase):
         cls.admin_engine = create_engine(url)
         with cls.admin_engine.begin() as conn:
             conn.execute(text(f"CREATE SCHEMA {cls.schema}"))
+        cls._schema_cleaned = False
+        cls.addClassCleanup(PatientRecordApiTests.tearDownClass.__func__, cls)
         cls.engine = create_engine(url, connect_args={"options": f"-csearch_path={cls.schema}"})
         with patch.object(db, "get_engine", return_value=cls.engine), patch.object(
             db, "get_settings", return_value=replace(get_settings(), pg_schema=cls.schema)
@@ -52,7 +54,10 @@ class PatientRecordApiTests(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        cls.engine.dispose()
+        if cls.__dict__.get("_schema_cleaned", False):
+            return
+        if engine := getattr(cls, "engine", None):
+            engine.dispose()
         # Each fixture contains the full platform schema. Dropping it in one
         # transaction locks every table/index and can exhaust the shared PG
         # lock table during full discovery. Keep cleanup transactions bounded;
@@ -67,6 +72,7 @@ class PatientRecordApiTests(unittest.TestCase):
         with cls.admin_engine.begin() as conn:
             conn.execute(text(f"DROP SCHEMA {cls.schema} CASCADE"))
         cls.admin_engine.dispose()
+        cls._schema_cleaned = True
 
     def setUp(self):
         self.owner = "owner-" + uuid.uuid4().hex
