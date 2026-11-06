@@ -778,11 +778,13 @@ def create_batch(conn, payload, *, user_id):
     from app.services.patient_record_run_context import load_user
     actor = load_user(conn, user_id)
     chat_launch = None
-    if payload.chat_origin:
+    # Chat origin is optional; existing non-chat callers may omit the attribute.
+    chat_origin = getattr(payload, 'chat_origin', None)
+    if chat_origin:
         from app.services.chat_skill_run_service import validate_chat_origin
         if payload.trial:
             raise HTTPException(422, 'chat_skill_run_trial_not_allowed')
-        chat_launch = validate_chat_origin(conn, payload.chat_origin, actor=actor,
+        chat_launch = validate_chat_origin(conn, chat_origin, actor=actor,
             requested_skill_id=payload.skill_id, requested_version_id=payload.skill_version_id,
             launch_kind='record_batch', business_request=payload.model_dump(exclude={'chat_origin'}))
     if chat_launch is not None:
