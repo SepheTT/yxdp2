@@ -4,7 +4,7 @@ import { useRouter } from 'next/navigation';
 import { type PatientRecordEncounter, type PatientRecordVersion } from '@/lib/api';
 import { bindPatientRecord, newPatientRecordChat } from '@/lib/patient-record-chat';
 import { patientRecordEncounterLabel, patientRecordRunReady } from '@/lib/patient-records';
-import { useEncounterPage } from '@/components/patient-records/useEncounterPage';
+import { ENCOUNTER_PAGE_SIZE, useEncounterPage } from '@/components/patient-records/useEncounterPage';
 import { RecordVersionChoices } from '@/components/patient-records/RecordVersionChoices';
 import { Input } from '@/components/ui/input';
 import { Files, X } from 'lucide-react';
@@ -45,7 +45,7 @@ export function PatientRecordPicker({open,onClose,sessionId,onBound,revision=0,m
       {e.version_count} 个版本 · {e.default_readable_version_id?'可查阅':'处理中'}
     </button>)}
     {!loading&&!loadError&&!encounters.length?<p>没有可读取的就诊。</p>:null}
-    {result&&encounters.length<result.total?<button type="button" disabled={loading||Boolean(loadError)} onClick={()=>setPage(p=>p+1)}>加载更多</button>:null}
+    {result&&(page+1)*ENCOUNTER_PAGE_SIZE<result.total?<button type="button" disabled={loading||Boolean(loadError)} onClick={()=>setPage(p=>p+1)}>加载更多</button>:null}
     </>:<><button type="button" className="underline" disabled={busy} onClick={()=>{setError('');setSelected(null);}}>返回就诊列表</button>
       <RecordVersionChoices encounterId={selected.encounter_id} requireReady={mode==='select_material'} disabled={busy}
         actionLabel={mode==='select_material'?'选择此版':`固定此版${sessionId?'':'并新建对话'}`} onChoose={version=>void choose(version)} />

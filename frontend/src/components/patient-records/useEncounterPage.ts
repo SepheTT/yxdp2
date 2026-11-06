@@ -24,9 +24,10 @@ export function useEncounterPage(open: boolean, filters: EncounterRunFilters, pa
     const timer = window.setTimeout(() => {
       void listRunnableEncounters(filters, { limit: ENCOUNTER_PAGE_SIZE, offset: page * ENCOUNTER_PAGE_SIZE }).then(response => {
         if (request !== epoch.current) return;
-        setItems(previous => append && page > 0
-          ? [...new Map([...previous, ...response.items].map(row => [row.encounter_id, row])).values()]
-          : response.items);
+        // Only paging keeps prior rows; every response is unique by encounter ID.
+        setItems(previous => [...new Map([
+          ...(append && page > 0 ? previous : []), ...response.items,
+        ].map(row => [row.encounter_id, row])).values()]);
         setResult(response);
       }).catch(reason => {
         if (request === epoch.current) setError(reason instanceof Error ? reason.message : "病历加载失败");

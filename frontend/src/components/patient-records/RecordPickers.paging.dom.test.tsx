@@ -22,6 +22,7 @@ const rows = Array.from({ length: 115 }, (_, i) => ({ encounter_id: `e${i}`, upl
 const calls: URL[] = [];
 let failMore = false;
 let held: { resolve: (response: Response) => void } | undefined;
+let intercept: ((url: URL) => Response | Promise<Response> | undefined) | undefined;
 function response(data: unknown) { return new Response(JSON.stringify({ success: true, data }), { headers: { 'Content-Type': 'application/json' } }); }
 function installFetch() {
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -33,6 +34,8 @@ function installFetch() {
       { version_id: 'voided', upload_sequence: 3, status: 'voided', processing: { classification: { run_ready: true } } },
     ], total: 3 });
     assert.ok(url.pathname.endsWith('/patient-records/encounters'));
+    const intercepted = intercept?.(url);
+    if (intercepted) return intercepted;
     if (url.searchParams.get('q') === 'held') return new Promise<Response>(resolve => { held = { resolve }; });
     const offset = Number(url.searchParams.get('offset'));
     if (failMore && offset) return new Response('{}', { status: 500 });
@@ -43,17 +46,116 @@ function installFetch() {
       location_options: ['医院', '第二院'], organizing_count: 0 });
   }) as typeof fetch;
 }
-afterEach(() => { cleanup(); calls.length = 0; failMore = false; held = undefined; });
-function mount(kind: 'chat' | 'run', onSelect: (value: any) => void = () => {}) {
+afterEach(() => { cleanup(); calls.length = 0; failMore = false; held = undefined; intercept = undefined; });
+function mount(kind: 'chat' | 'run', onSelect: (value: any) => void = () => {}, strict = false) {
   installFetch();
-  return render(kind === 'chat'
+  const picker = kind === 'chat'
     ? <AppRouterContext.Provider value={router}><PatientRecordPicker open mode="select_material" onClose={() => {}} onSelect={onSelect} /></AppRouterContext.Provider>
-    : <RecordPicker open skillId="s" value={[]} onOpenChange={() => {}} onConfirm={onSelect} />);
+    : <RecordPicker open skillId="s" value={[]} onOpenChange={() => {}} onConfirm={onSelect} />;
+  return render(strict ? <React.StrictMode>{picker}</React.StrictMode> : picker);
 }
 const encounterCalls = () => calls.filter(url => url.pathname.endsWith('/encounters'));
 async function ready(kind: 'chat' | 'run') {
   await waitFor(() => assert.ok(kind === 'chat' ? screen.getByRole('button', { name: /CASE-0/ }) : screen.getByLabelText('选择患者0')));
 }
+function choices(kind: 'chat' | 'run', index: number) {
+  return kind === 'chat'
+    ? screen.queryAllByRole('button', { name: new RegExp(`CASE-${index} `) })
+    : screen.queryAllByLabelText(`选择患者${index}`);
+}
+function pageResponse(items: typeof rows, total = items.length) {
+  return response({ items, total, selectable_count: total, returned_count: items.length });
+}
+
+for (const kind of ['chat', 'run'] as const) {
+  for (const strict of [false, true]) {
+    test(`${kind}${strict ? ' StrictMode' : ''}: search replaces loaded pages and deduplicates encounter IDs`, async () => {
+      intercept = url => url.searchParams.get('q') === 'CASE-114' ? pageResponse([rows[114], rows[114]]) : undefined;
+      mount(kind, undefined, strict); await ready(kind);
+      fireEvent.click(screen.getByRole('button', { name: kind === 'chat' ? '加载更多' : '下一页' }));
+      await waitFor(() => assert.equal(choices(kind, 50).length, 1));
+      fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'CASE-114' } });
+      await waitFor(() => assert.equal(choices(kind, 114).length, 1));
+      assert.equal(choices(kind, 0).length, 0);
+      assert.equal(choices(kind, 50).length, 0);
+      assert.deepEqual(encounterCalls().map(url => [url.searchParams.get('q'), url.searchParams.get('offset')]),
+        [[null, '0'], [null, '50'], ['CASE-114', '0']]);
+    });
+  }
+
+  test(`${kind} StrictMode: rapid input discards stale success, error and loading updates`, async () => {
+    const pending = new Map<string, (response: Response) => void>();
+    intercept = url => {
+      const q = url.searchParams.get('q');
+      return q === 'CASE-1' || q === 'CASE-11' || q === 'CASE-114'
+        ? new Promise<Response>(resolve => { pending.set(q, resolve); }) : undefined;
+    };
+    mount(kind, undefined, true); await ready(kind);
+    for (const q of ['CASE-1', 'CASE-11', 'CASE-114']) {
+      fireEvent.change(screen.getByRole('searchbox'), { target: { value: q } });
+      await waitFor(() => assert.ok(pending.has(q)));
+    }
+    await act(async () => { pending.get('CASE-11')!(new Response('{}', { status: 500 })); });
+    assert.equal(screen.queryByRole('alert'), null);
+    assert.equal(choices(kind, 114).length, 0);
+    if (kind === 'chat') assert.ok(screen.getByRole('status'));
+    else assert.equal(document.querySelector('[aria-busy]')?.getAttribute('aria-busy'), 'true');
+    await act(async () => { pending.get('CASE-114')!(pageResponse([rows[114]])); });
+    await waitFor(() => assert.equal(choices(kind, 114).length, 1));
+    await act(async () => { pending.get('CASE-1')!(pageResponse([rows[1]], 115)); });
+    assert.equal(choices(kind, 1).length, 0);
+    assert.equal(choices(kind, 114).length, 1);
+    assert.equal(screen.queryByRole('alert'), null);
+    assert.ok(!screen.queryByRole('button', { name: '加载更多' }));
+    if (kind === 'run') assert.match(screen.getByText(/共 1 份 · 第 1/).textContent || '', /第 1 \/ 1 页/);
+  });
+
+  test(`${kind} StrictMode: keystrokes within debounce send only the final query`, async () => {
+    mount(kind, undefined, true); await ready(kind);
+    for (const q of ['C', 'CA', 'CASE-', 'CASE-1', 'CASE-11', 'CASE-114']) {
+      fireEvent.change(screen.getByRole('searchbox'), { target: { value: q } });
+    }
+    await waitFor(() => assert.equal(choices(kind, 114).length, 1));
+    assert.deepEqual(encounterCalls().map(url => url.searchParams.get('q')), [null, 'CASE-114']);
+  });
+
+  test(`${kind} StrictMode: equal medical record numbers with distinct encounter IDs remain separate`, async () => {
+    intercept = url => url.searchParams.get('q') === 'CASE-114'
+      ? pageResponse([rows[114], { ...rows[114], encounter_id: 'another-encounter', default_readable_version_id: 'another-version' }]) : undefined;
+    mount(kind, undefined, true); await ready(kind);
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'CASE-114' } });
+    await waitFor(() => assert.equal(choices(kind, 114).length, 2));
+    assert.equal(choices(kind, 0).length, 0);
+  });
+}
+
+test('chat StrictMode: overlapping load-more page appends unique encounters and stops at the last server page', async () => {
+  intercept = url => Number(url.searchParams.get('offset')) === 50
+    ? pageResponse([rows[49], ...rows.slice(50, 99)], 100) : pageResponse(rows.slice(0, 50), 100);
+  mount('chat', undefined, true); await ready('chat');
+  fireEvent.click(screen.getByRole('button', { name: '加载更多' }));
+  await waitFor(() => assert.equal(choices('chat', 98).length, 1));
+  assert.equal(choices('chat', 0).length, 1);
+  assert.equal(choices('chat', 49).length, 1);
+  assert.equal(screen.queryAllByRole('button', { name: /CASE-/ }).length, 99);
+  assert.ok(!screen.queryByRole('button', { name: '加载更多' }));
+  assert.deepEqual(encounterCalls().map(url => url.searchParams.get('offset')), ['0', '50']);
+});
+
+test('chat StrictMode: a late load-more response cannot append to a newer search', async () => {
+  let resolveMore: ((response: Response) => void) | undefined;
+  intercept = url => Number(url.searchParams.get('offset')) === 50
+    ? new Promise<Response>(resolve => { resolveMore = resolve; }) : undefined;
+  mount('chat', undefined, true); await ready('chat');
+  fireEvent.click(screen.getByRole('button', { name: '加载更多' }));
+  await waitFor(() => assert.ok(resolveMore));
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'CASE-114' } });
+  await waitFor(() => assert.equal(choices('chat', 114).length, 1));
+  await act(async () => { resolveMore!(pageResponse(rows.slice(50, 100), 115)); });
+  assert.equal(choices('chat', 50).length, 0);
+  assert.equal(choices('chat', 114).length, 1);
+  assert.ok(!screen.queryByRole('button', { name: '加载更多' }));
+});
 
 for (const kind of ['chat', 'run'] as const) {
   test(`${kind}: first screen fetches exactly one page, even with more results`, async () => {
@@ -78,7 +180,7 @@ for (const kind of ['chat', 'run'] as const) {
     const search = encounterCalls().at(-1)!;
     assert.equal(search.searchParams.get('q'), 'CASE-114'); assert.equal(search.searchParams.get('offset'), '0');
     assert.equal(kind === 'chat' ? screen.queryByRole('button', { name: /CASE-0 / }) : screen.queryByLabelText('选择患者0'), null);
-    if (kind === 'chat') assert.equal(screen.queryByRole('button', { name: '加载更多' }), null);
+    if (kind === 'chat') assert.ok(!screen.queryByRole('button', { name: '加载更多' }));
   });
 
   test(`${kind}: explicit older version stays fixed and unavailable versions cannot be chosen`, async () => {
