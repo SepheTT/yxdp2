@@ -71,7 +71,9 @@ def list_audits(
     SELECT rr.run_id, rr.case_id, rr.status, rr.started_at, rr.ended_at,
            ar.skill_version_bundle_json, ar.kb_snapshot_id, ar.model_name,
            ar.prompt_hash, ar.retrieval_trace_json, ar.insufficient_judgement_count,
-           ar.evidence_link_rate, ar.error_type,
+           ar.error_type,
+           (SELECT COUNT(1) FROM findings f WHERE f.run_id = rr.run_id
+              AND EXISTS (SELECT 1 FROM evidence_links ev WHERE ev.finding_id = f.finding_id)) AS linked_finding_count,
            (SELECT COUNT(1) FROM findings f WHERE f.run_id = rr.run_id) AS finding_count
     {base}{where_clause} ORDER BY rr.created_at DESC LIMIT %s OFFSET %s
     """
@@ -79,6 +81,10 @@ def list_audits(
     rows = fetch_all(conn, query, tuple(params))
 
     for row in rows:
+        # A finding with several links contributes once. Historical audit rates
+        # used a different numerator and cannot be read as coverage percentages.
+        total_findings = row['finding_count']
+        row['evidence_link_rate'] = row['linked_finding_count'] / total_findings if total_findings else None
         row["skill_version"] = loads_json(row.pop("skill_version_bundle_json"), [])
         trace = loads_json(row.pop("retrieval_trace_json"), [])
         row["retrieval_trace_id"] = trace[0]["finding_id"] if trace else None

@@ -77,8 +77,23 @@ def validate_evidence_config(config: dict) -> None:
         raise ValueError('conclusion_format 必须声明 label 和 values')
 
 
+def text_answer_contract(version):
+    version = version or {}
+    raw = version.get('output_schema') or version.get('output_schema_json') or {}
+    if isinstance(raw, str):
+        raw = json.loads(raw)
+    from app.services.result_display import is_check_contract
+    contract = raw.get('result_contract') or {}
+    return contract.get('kind') == 'text' and not is_check_contract(contract)
+
+
 def evidence_prompt(version=None):
     config = evidence_config(version)
+    if text_answer_contract(version):
+        return ('\n按用户的问题和输出要求交付回答，不套检查台账，不把答案改成检查项。'
+                '每段有来源的回答须紧跟本次真实读取的出处：source_ref，或文件名、页码和逐字原文；'
+                '结论与其出处放在一起。只依据真实交付的来源回答，提问中的药名或问题本身不能证明资料结论。'
+                '来源不足的部分明确说明，已核对的其余回答和出处照常保留。')
     return ('\n判断类结论必须逐项写检查项、结论、理由和依据。依据可用本次工具真实返回的资料原文'
             '（文件名、页码、原文、source_ref），或本次审核对象原文（字段/行号/原值）。'
             '不要编造引用，不要把提示词和示例当审核对象。无依据写需人工。'
@@ -512,6 +527,13 @@ def audit_evidence_floor(text: str, *, version=None, records=None, sources=(), r
     config = evidence_config(version)
     # Invalid historical configs cannot silently weaken the floor.
     validate_evidence_config(config)
+    raw_schema = (version or {}).get('output_schema') or (version or {}).get('output_schema_json') or {}
+    raw_schema = json.loads(raw_schema) if isinstance(raw_schema,str) else raw_schema
+    answer_shape = raw_schema.get('author_shape') or {}
+    # A confirmed answer delivery has no overall check judgement. Historical
+    # unshaped material extractors retain their original-input quote contract.
+    answer_contract = (text_answer_contract(version) and source_required is True
+                       and bool(answer_shape) and not answer_shape.get('conclusion'))
     if allow_source_markers:
         sources = [s for s in sources if s.get('actually_sent') is True and s.get('origin_run_id') == run_id]
     raw = str(text or '')
@@ -525,15 +547,18 @@ def audit_evidence_floor(text: str, *, version=None, records=None, sources=(), r
     summaries = []
     derived, noted = [], set()
     for start, end, section in _sections(scoped, config,
-            answer_mode=allow_source_markers and bool(source_required or any(
+            answer_mode=answer_contract or allow_source_markers and bool(source_required or any(
                 e['require'] == 'source_text' for e in config.get('evidence_requirements', [])))):
-        if SUMMARY_LINE.match(re.sub(r'\*\*|__|`', '', section.splitlines()[0])):
+        if not answer_contract and SUMMARY_LINE.match(re.sub(r'\*\*|__|`', '', section.splitlines()[0])):
             # An overall line summarises the item judgements below it; it is
             # supported by them, not by a citation of its own.
             summaries.append((start, end, section))
             continue
         local_rejected = [*rejected_claims, *_ordinary_explicit_claim_rejections(section, sources)] if allow_source_markers else rejected_claims
-        if (allow_source_markers and not _judgement(section.splitlines()[0], config)
+        if answer_contract:
+            finding = _answer_floor(section, sources=list(sources), run_id=run_id,
+                rejected_claims=local_rejected, allow_source_markers=allow_source_markers)
+        elif (allow_source_markers and not _judgement(section.splitlines()[0], config)
                 and not object_original_quotes(section, records or {})):
             finding = _answer_floor(section, sources=list(sources), run_id=run_id,
                 rejected_claims=local_rejected, allow_source_markers=True)

@@ -83,7 +83,9 @@ def get_report(conn, run_id, *, user_id, role):
             AND (payload_json::jsonb->>'snapshot_hash') IS NOT DISTINCT FROM %s ORDER BY seq DESC LIMIT 1""",
             (run_id, str(report['started_at']), report.get('snapshot_hash')))
         if event:
-            view['runtime_limits'] = loads_json(event['payload_json'], {}).get('runtime_limits')
+            payload = loads_json(event['payload_json'], {})
+            view['runtime_limits'] = payload.get('runtime_limits')
+            view['delivery_scope'] = payload.get('delivery_scope')
     return view
 
 
@@ -247,15 +249,51 @@ def _report_hit(entries, run_id, code, key, maximum, unit):
         unfinished=[dict(kind='unorganized', known=False, unknown_reason='batch_report_not_completed')]))
 
 
-def _report_limit_event(conn, run_id, claimed, digest, entries):
-    if not entries:
+def _report_limit_event(conn, run_id, claimed, digest, entries, *, visibility=None, delivery_scope=None):
+    if not entries and delivery_scope is None:
         return
     from app.services.runtime_limit_visibility import safe_build_visibility as build_visibility
     from app.services.general_run_event_service import append_general_run_event
-    visibility = build_visibility(trace=dict(limit_hits=entries), run_id=run_id)
+    visibility = visibility if visibility is not None else build_visibility(trace=dict(limit_hits=entries), run_id=run_id)
     append_general_run_event(conn, run_id, event_type='batch_report_limits', status='done',
         label='汇总报告整理范围', payload=dict(report_started_at=str(claimed['started_at']),
-            snapshot_hash=digest, runtime_limits=visibility))
+            snapshot_hash=digest, runtime_limits=visibility, delivery_scope=delivery_scope))
+
+
+def _delivery_scope(rows, visibility):
+    from app.services.runtime_limit_visibility import safe_explanation
+    check = []
+    verification = []
+    for row in rows:
+        view = row.get('view') or {}
+        completion = row.get('result_completion') or view.get('result_completion')
+        check.append(str(row['label']) + '：' + (safe_explanation(completion) if completion else '检查覆盖范围未记录'))
+        unverified = sum(bool(f.get('unverified')) for f in [*(view.get('fields') or []), *(view.get('sections') or [])])
+        source_count = len(view.get('refs') or {})
+        evidence = (f'保留出处 {source_count} 条；整理字段未核对 {unverified} 项，临床判断仍需审核'
+                    if source_count else '本次结果未附可核对出处' if view else '引用核验状态未记录')
+        verification.append(str(row['label']) + '：' + evidence)
+    return dict(check='；'.join(check) or '无对象结果',
+        summary=visibility.get('message') or ('汇总完整性暂时无法确认，请人工核对' if visibility.get('runtime_limits_error') else '汇总文件已生成；未记录额外交付限制'),
+        verification='；'.join(v for v in verification) or '引用核验状态未记录')
+
+
+def _append_delivery_scope(document, data, scope):
+    from io import BytesIO
+    from docx import Document
+    from openpyxl import load_workbook
+    labels = dict(check='检查完成情况', summary='汇总完整性', verification='引用核验限制')
+    doc = Document(BytesIO(document))
+    doc.add_heading('交付完整性', level=1)
+    for key, label in labels.items():
+        doc.add_paragraph(label + '：' + scope[key])
+    out = BytesIO(); doc.save(out)
+    book = load_workbook(BytesIO(data))
+    sheet = book.create_sheet('交付完整性')
+    from app.services.batch_export_presentation import append_row, finish_workbook
+    for key, label in labels.items():
+        append_row(sheet, [label, scope[key]])
+    return out.getvalue(), finish_workbook(book)
 
 
 def run_report(run_id):
@@ -308,6 +346,10 @@ def run_report(run_id):
                 time.sleep(5)
         document, model_name = (generate_decision_document(run_id, projection, report_requirement(schema), limit_hits=limit_hits) if projection is not None
             else generate_document(run_id, data, report_requirement(schema), limit_hits=limit_hits))
+        from app.services.runtime_limit_visibility import safe_build_visibility
+        visibility = safe_build_visibility(trace=dict(limit_hits=limit_hits), run_id=run_id)
+        delivery_scope = _delivery_scope(rows, visibility)
+        document, data = _append_delivery_scope(document, data, delivery_scope)
         with get_conn() as conn:
             from app.services.batch_export_presentation import register_export
             from app.core.config import get_settings
@@ -318,7 +360,7 @@ def run_report(run_id):
                 WHERE parent_run_id=%s AND status='running' AND started_at=%s RETURNING parent_run_id""", (docx.relative_to(artifact_root).as_posix(), xlsx.relative_to(artifact_root).as_posix(),
                 model_name, int((time.monotonic()-started)*1000), utc_now_iso(), run_id, claimed['started_at']))
             if won:
-                _report_limit_event(conn, run_id, claimed, digest, limit_hits)
+                _report_limit_event(conn, run_id, claimed, digest, limit_hits, visibility=visibility, delivery_scope=delivery_scope)
             conn.commit()
     except Exception as exc:
         log.exception('batch report generation failed: %s', run_id)

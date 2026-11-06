@@ -209,6 +209,29 @@ class BatchReportTests(unittest.TestCase):
         self.assertEqual(saved['runtime_limits']['runtime_limits_error']['exception_type'], 'RuntimeError')
         self.assertNotIn('PRIVATE_MATERIAL', row['payload_json'])
 
+    def test_ex007_saved_limits_are_identical_in_word_excel_and_page(self):
+        from app.services.runtime_limit_visibility import hit
+        from openpyxl import load_workbook
+        def generate(*args, limit_hits):
+            limit_hits.append(hit('read_window_cap', phase='organize', unfinished=[dict(
+                kind='unread', known=True, remaining=16335, scope_ref={'tool':'run_python'}, range={'start':10,'end':16345})]))
+            return docx_bytes(), 'test-model'
+        with patch.object(reports, 'batch_rows', return_value=([dict(label='001',display='通过')],SHAPE)), \
+             patch.object(reports, 'generate_document', side_effect=generate):
+            self.request(); reports.run_report(self.parent)
+            saved = self.get()
+        from app.core.config import get_settings
+        root = get_settings().storage_root / 'artifacts' / self.parent
+        doc = Document(root / saved['docx_path'])
+        text = '\n'.join(p.text for p in doc.paragraphs)
+        message = saved['runtime_limits']['message']
+        self.assertIn('16335', message)
+        self.assertIn(message, text)
+        self.assertIn('检查完成情况', text)
+        self.assertIn('引用核验', text)
+        book = load_workbook(root / saved['xlsx_path'])
+        self.assertIn(message, str(list(book['交付完整性'].values)))
+
     def test_record_report_download_rechecks_record_source_permissions(self):
         self.update('UPDATE general_runs SET inputs_json=%s WHERE run_id=%s',
                     (json.dumps({'_batch_check': {'kind': 'encounter_batch_v1'}}), self.parent))

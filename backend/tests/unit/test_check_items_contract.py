@@ -356,7 +356,7 @@ class CheckItemsTests(unittest.TestCase):
         text='合成原文'*10000
         ref=self.window('object',text,source_kind='record');self.append([self.row(code='not_applicable',basis=[self.claim(ref)])])
         r=self.finish()['output_object'];book=load_workbook(BytesIO(workbook_bytes(r)))
-        self.assertEqual(''.join(row[9].value for row in list(book['原文依据'].rows)[1:]),text)
+        self.assertEqual(''.join(row[4].value for row in list(book['原文依据'].rows)[1:]),text)
 
 
 class CheckItemsRuntimePG(unittest.TestCase):

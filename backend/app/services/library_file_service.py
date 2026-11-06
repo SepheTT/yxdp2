@@ -474,6 +474,8 @@ def _attach_document_source_qa_summary(
             str(item.get("file_id") or ""),
             {"state": "none", "limitations": [], "reason": "document_not_indexed"},
         )
+    from app.services.file_subject_conflict_service import attach_subject_conflicts
+    attach_subject_conflicts(conn, items)
 
 
 def _attach_latest_ingest_request_fields(conn, rows: list[dict[str, Any]]) -> None:

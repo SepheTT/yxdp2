@@ -34,6 +34,7 @@ def append_check_completion(book, projection):
 EXCEL_CELL_LIMIT = 32767
 TRUNCATED_NOTE = '……（内容过长已截断，完整内容见运行详情）'
 STATE_LABELS = {
+    'table': '表格对象', 'reference': '参考资料', 'record': '病历对象', 'not_required': '本项不要求',
     'queued': '排队中', 'pending': '待处理', 'running': '运行中', 'success': '完成',
     'failed': '失败', 'cancelled': '已取消', 'partial': '部分完成', 'completed': '已完成',
     'complete': '完整', 'verified': '已核对', 'source_verified': '已核对资料原文',

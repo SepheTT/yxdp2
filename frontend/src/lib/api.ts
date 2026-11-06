@@ -1781,6 +1781,7 @@ export type AuditItem = {
   retrieval_trace_count?: number;
   insufficient_judgement_count?: number | null;
   evidence_link_rate?: number | null;
+  linked_finding_count?: number;
   error_type?: string | null;
   finding_count?: number;
 };
@@ -7857,6 +7858,7 @@ export type LibraryFile = {
   document_knowledge_summary?: DocumentKnowledgeSummary;
   /** Server-resolved canonical original-QA state, independent from 整理结果. */
   document_source_qa_summary?: DocumentSourceQaSummary;
+  document_identity_conflict?: {code: string; message: string; filename_subject: string; body_subject: string} | null;
   created_at: string;
   doc_id: string | null;
   doc_type: string | null;
@@ -11815,6 +11817,7 @@ export function listPendingEncounterTrials(): Promise<{ items: (EncounterTrialRe
 }
 
 export type BatchReport = {
+  delivery_scope?: {check: string; summary: string; verification: string} | null;
   runtime_limits?: import('./runtime-limit-visibility').RuntimeLimitVisibility;
   parent_run_id: string;
   status: 'waiting' | 'pending' | 'running' | 'done' | 'failed' | 'not_supported';
