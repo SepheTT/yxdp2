@@ -17,6 +17,8 @@ export function runAgainHref(detail: SkillRunDetail): string | null {
     query.set('encounter_id', detail.material_encounter_id);
     query.set('record_version_id', detail.material_record_version_id);
   }
+  // The run form normalises this legacy URL parameter into its per-slot material collection,
+  // then re-reads metadata. No scalar carried-file state or bypass remains.
   if (!detail.material_encounter_id && detail.material_file_id) query.set('file_id', detail.material_file_id);
   if (batchResultKind(detail) === 'table') query.set('from_run', detail.run_id);
   // Text or multiple files have no round-trip selection contract.

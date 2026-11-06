@@ -169,6 +169,12 @@ def _tool_action(row: dict[str, Any]) -> dict[str, Any]:
         status = "failed"
     elif tool_name == "search_skill_kb" and str(result.get("retrieval_status") or "") == "degraded":
         status = "degraded"
+    elif (tool_name == "list_skills" and result.get("code") == "capability_discovery_empty"
+          and result.get("control") == "continue"):
+        # An empty keyword result is the discovery protocol's expected broader
+        # retry, not an execution failure. Keep the failed receipt unchanged.
+        status = "no_match"
+        summary = "未找到匹配技能，换个关键词继续查找"
     elif receipt_status in {"failed", "rejected"} and result.get("code") == _CAPABILITY_DECISION_PENDING_CODE:
         # Shown, with its reason, as a step that did not run — not as a tool
         # failure (e.g. an attachment that could not be read).

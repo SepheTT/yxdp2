@@ -961,6 +961,19 @@ def _insert_general_run(
     )
 
 
+def _persist_queued_launch(conn, create_run, *, chat_launch):
+    """One commit-free persistence unit for the three formal chat launch branches."""
+    from app.services.chat_skill_run_service import lock_and_replay_chat_launch, attach_run_messages
+    # The savepoint also protects callers that catch a write/freeze failure and later commit.
+    with conn.transaction():
+        replay = lock_and_replay_chat_launch(conn, chat_launch)
+        if replay is not None:
+            return None, replay
+        run_id = create_run()
+        attach_run_messages(conn, chat_launch, run_id=run_id)
+        return run_id, None
+
+
 def create_general_task(
     conn: Any,
     payload: dict,
@@ -969,6 +982,7 @@ def create_general_task(
     is_admin: bool = False,
     external_run_id: str | None = None,
     skill_version_id: str | None = None,
+    chat_launch=None,
 ) -> dict:
     return _create_general_task_internal(
         conn,
@@ -978,6 +992,7 @@ def create_general_task(
         external_run_id=external_run_id,
         skill_version_id=skill_version_id,
         runtime_origin=_INTERNAL_RUNTIME_ORIGIN,
+        chat_launch=chat_launch,
     )
 
 
@@ -989,6 +1004,7 @@ def _create_general_task_internal(
     is_admin: bool = False,
     external_run_id: str | None = None,
     skill_version_id: str | None = None,
+    chat_launch=None,
     runtime_origin: str = _INTERNAL_RUNTIME_ORIGIN,
     defer_execution: bool = False,
     parent_run_id: str | None = None,
@@ -1216,118 +1232,123 @@ def _create_general_task_internal(
         if bound_files:
             bound_files_snapshot = freeze_bound_files_snapshot(bound_files)
 
-    # Persist queued run
-    now = utc_now_iso()
-    run_id = str(uuid.uuid4())
+    def persist_queued_run():
+        nonlocal batch_marker
+        # Persist queued run
+        now = utc_now_iso()
+        run_id = str(uuid.uuid4())
 
-    skill_snapshot = {
-        "skill_id": skill_id,
-        "skill_name": skill.get("skill_name"),
-        "skill_version_id": version.get("skill_version_id"),
-        "clinical_intent": version.get("clinical_intent"),
-        "execution_protocol": execution_protocol,
-    }
+        skill_snapshot = {
+            "skill_id": skill_id,
+            "skill_name": skill.get("skill_name"),
+            "skill_version_id": version.get("skill_version_id"),
+            "clinical_intent": version.get("clinical_intent"),
+            "execution_protocol": execution_protocol,
+        }
 
-    task_options = dict(payload.get("options") or {})
-    from app.services.skill_reference_scope_service import reject_external
-    reject_external(task_options)
-    # Host-owned run state never seeds another run (pools, limits, resume count).
-    for key in ('_runtime_input_pool','_workflow_runtime_limits','_resume_attempts'):
-        task_options.pop(key,None)
-    task_options.pop("label_catalog_scope", None)
-    task_options["_match_method"] = skill_match_method
-    from app.services.skill_reference_scope_service import freeze as freeze_references
-    frozen_kb_doc_ids, _ = freeze_references(conn, skill_id=skill_id, version=version,
-        user_id=user_id, is_admin=is_admin, run_purpose='studio_eval' if batch_trial else 'production_review', options=task_options,
-        run_id=run_id, requested_scope=explicit_kb_scope, candidate_trial=False)
-    task_options["kb_scope"] = {
-        "doc_ids": list(dict.fromkeys(frozen_kb_doc_ids)),
-        "collection_ids": [],
-    }
+        task_options = dict(payload.get("options") or {})
+        from app.services.skill_reference_scope_service import reject_external
+        reject_external(task_options)
+        # Host-owned run state never seeds another run (pools, limits, resume count).
+        for key in ('_runtime_input_pool','_workflow_runtime_limits','_resume_attempts'):
+            task_options.pop(key,None)
+        task_options.pop("label_catalog_scope", None)
+        task_options["_match_method"] = skill_match_method
+        from app.services.skill_reference_scope_service import freeze as freeze_references
+        frozen_kb_doc_ids, _ = freeze_references(conn, skill_id=skill_id, version=version,
+            user_id=user_id, is_admin=is_admin, run_purpose='studio_eval' if batch_trial else 'production_review', options=task_options,
+            run_id=run_id, requested_scope=explicit_kb_scope, candidate_trial=False)
+        task_options["kb_scope"] = {
+            "doc_ids": list(dict.fromkeys(frozen_kb_doc_ids)),
+            "collection_ids": [],
+        }
 
-    # Phase 2: snapshot user department for access control
-    _dept_id = None
-    if user_id and user_id != "system":
-        from app.services.auth_service import get_user_by_id as _get_user
-        _u = _get_user(conn, user_id)
-        if _u:
-            _dept_id = _u.get("department") or None
+        # Phase 2: snapshot user department for access control
+        _dept_id = None
+        if user_id and user_id != "system":
+            from app.services.auth_service import get_user_by_id as _get_user
+            _u = _get_user(conn, user_id)
+            if _u:
+                _dept_id = _u.get("department") or None
 
-    freeze_packet_run_options(version, run_id, task_options, conn=conn)
-    version_snapshot = build_skill_version_snapshot(version, conn=conn, packet_snapshot=task_options.get('_packet_execution'))
-    version_snapshot["_runtime_limits_enabled"] = True
-    if not resource_workflow and runtime_mode in ("default", "deep_agent"):
-        from app.services.runtime_limits import freeze_version
-        version_snapshot["_runtime_limits"] = freeze_version(conn, version, record=bool(encounter_input))
-    skill_version_snapshot_json = dumps_json(version_snapshot)
-    inputs_snapshot = build_inputs_snapshot(
-        input_text=payload.get("input_text", ""),
-        input_files=payload.get("input_files", []),
-        options=task_options,
-    )
-    if encounter_input or raw_inputs:
-        inputs_snapshot["general_input"] = raw_inputs
-    inputs_snapshot_json = dumps_json(inputs_snapshot)
-
-    from app.services.encounter_skill_run_launch import freeze_run
-    with freeze_run(conn, run_id, encounter_input, version=version,
-                    expected_content_hash=expected_content_hash) if encounter_input else (
-                        conn.transaction() if resource_workflow else nullcontext()):
-        from app.services.launch_contract_service import freeze_encounter_supplements
-        frozen_supplements = freeze_encounter_supplements(conn, version, payload.get("supplementary_files"),
-                                         user_id=user_id, encounter=encounter_input)
-        if frozen_supplements:
-            inputs_snapshot["supplementary_files"] = frozen_supplements
-            inputs_snapshot_json = dumps_json(inputs_snapshot)
-        actual_file_ids = list(payload.get("input_files") or []) + [f["file_id"] for f in frozen_supplements]
-        _insert_general_run(
-            conn,
-            run_id=run_id,
-            skill_id=skill_id,
-            skill_version_id=str(version.get("skill_version_id") or ""),
-            user_id=user_id,
+        freeze_packet_run_options(version, run_id, task_options, conn=conn)
+        version_snapshot = build_skill_version_snapshot(version, conn=conn, packet_snapshot=task_options.get('_packet_execution'))
+        version_snapshot["_runtime_limits_enabled"] = True
+        if not resource_workflow and runtime_mode in ("default", "deep_agent"):
+            from app.services.runtime_limits import freeze_version
+            version_snapshot["_runtime_limits"] = freeze_version(conn, version, record=bool(encounter_input))
+        skill_version_snapshot_json = dumps_json(version_snapshot)
+        inputs_snapshot = build_inputs_snapshot(
             input_text=payload.get("input_text", ""),
-            input_files=[
-                str(file_id)
-                for file_id in actual_file_ids
-                if str(file_id)
-            ],
-            task_options=task_options,
-            skill_snapshot=skill_snapshot,
-            skill_version_snapshot_json=skill_version_snapshot_json,
-            inputs_snapshot_json=inputs_snapshot_json,
-            runtime_mode=runtime_mode,
-            execution_protocol=execution_protocol,
-            bound_files_snapshot=bound_files_snapshot,
-            caller_is_admin=is_admin,
-            file_role_context_snapshot=file_role_context_snapshot,
-            department_id=_dept_id,
-            visibility_scope="user",
-            run_purpose="studio_eval" if batch_trial else "production_review",
-            external_run_id=external_run_id,
-            runtime_origin=runtime_origin,
-            created_at=now,
+            input_files=payload.get("input_files", []),
+            options=task_options,
         )
-        if parent_run_id:
-            execute(conn, 'UPDATE general_runs SET parent_run_id=%s WHERE run_id=%s', (parent_run_id, run_id))
-        if resource_workflow and not parent_run_id:
-            from app.services.batch_check_service import freeze_batch_if_eligible
-            if not table_workflow:
-                batch_marker = freeze_batch_if_eligible(conn, run_id, definition, workflow_inputs, user_id=user_id,
-                                                        safe_mode=safe_mode)
+        if encounter_input or raw_inputs:
+            inputs_snapshot["general_input"] = raw_inputs
+        inputs_snapshot_json = dumps_json(inputs_snapshot)
 
-    # Batch children participate in the parent's freeze transaction.
-    if commit_launch:
-        conn.commit()
+        from app.services.encounter_skill_run_launch import freeze_run
+        with freeze_run(conn, run_id, encounter_input, version=version,
+                        expected_content_hash=expected_content_hash) if encounter_input else (
+                            conn.transaction() if resource_workflow else nullcontext()):
+            from app.services.launch_contract_service import freeze_encounter_supplements
+            frozen_supplements = freeze_encounter_supplements(conn, version, payload.get("supplementary_files"),
+                                             user_id=user_id, encounter=encounter_input)
+            if frozen_supplements:
+                inputs_snapshot["supplementary_files"] = frozen_supplements
+                inputs_snapshot_json = dumps_json(inputs_snapshot)
+            actual_file_ids = list(payload.get("input_files") or []) + [f["file_id"] for f in frozen_supplements]
+            _insert_general_run(
+                conn,
+                run_id=run_id,
+                skill_id=skill_id,
+                skill_version_id=str(version.get("skill_version_id") or ""),
+                user_id=user_id,
+                input_text=payload.get("input_text", ""),
+                input_files=[
+                    str(file_id)
+                    for file_id in actual_file_ids
+                    if str(file_id)
+                ],
+                task_options=task_options,
+                skill_snapshot=skill_snapshot,
+                skill_version_snapshot_json=skill_version_snapshot_json,
+                inputs_snapshot_json=inputs_snapshot_json,
+                runtime_mode=runtime_mode,
+                execution_protocol=execution_protocol,
+                bound_files_snapshot=bound_files_snapshot,
+                caller_is_admin=is_admin,
+                file_role_context_snapshot=file_role_context_snapshot,
+                department_id=_dept_id,
+                visibility_scope="user",
+                run_purpose="studio_eval" if batch_trial else "production_review",
+                external_run_id=external_run_id,
+                runtime_origin=runtime_origin,
+                created_at=now,
+            )
+            if parent_run_id:
+                execute(conn, 'UPDATE general_runs SET parent_run_id=%s WHERE run_id=%s', (parent_run_id, run_id))
+            if resource_workflow and not parent_run_id:
+                from app.services.batch_check_service import freeze_batch_if_eligible
+                if not table_workflow:
+                    batch_marker = freeze_batch_if_eligible(conn, run_id, definition, workflow_inputs, user_id=user_id,
+                                                            safe_mode=safe_mode)
 
-    append_general_run_event(
-        conn,
-        run_id,
-        event_type="queued",
-        status="queued",
-        label="排队中",
-        payload={"runtime_mode": runtime_mode, "execution_protocol": execution_protocol},
-    )
+        append_general_run_event(
+            conn,
+            run_id,
+            event_type="queued",
+            status="queued",
+            label="排队中",
+            payload={"runtime_mode": runtime_mode, "execution_protocol": execution_protocol},
+        )
+
+        return run_id
+
+    run_id, replay = _persist_queued_launch(conn, persist_queued_run, chat_launch=chat_launch)
+    if replay is not None:
+        return replay
+    # Never submit until the run, frozen children, messages and link are durable.
     if commit_launch:
         conn.commit()
 
@@ -1349,8 +1370,10 @@ def _create_general_task_internal(
             conn.commit()
         except Exception:
             logger.exception("Failed to mark run %s as failed after submit error", run_id)
-        if batch_marker:
+        if not chat_launch and batch_marker:
             raise
+        if chat_launch:
+            return {"run_id": run_id, "status": "failed"}
 
     return {
         "run_id": run_id,

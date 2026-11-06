@@ -180,6 +180,8 @@ def initial_selected_skill_call(conn, host: dict[str, Any]) -> dict[str, Any] | 
     if host["state"] != "active" or int(host["current_round"]) != 0:
         return None
     frozen = dict(host["frozen_target_json"])
+    if frozen.get('composer_skill_mode') == 'prepare':
+        return None
     capability = capability_state_from_json(dict(host["capability_state_json"]))
     args = capability.selected_execution_args(
         str(frozen.get("execution_request") or frozen.get("current_user_message") or ""),
@@ -342,6 +344,11 @@ def reserve_host_tool(
     _verify_row_hashes(host)
     if str(host["attempt_id"]) != attempt_id or host["state"] != "active":
         raise AgentHostPolicyError("agent_host_tool_state_invalid", status_code=409)
+    frozen = dict(host.get("frozen_target_json") or {})
+    # A preparation turn can discover/confirm, never reserve or dispatch a child,
+    # including a stale default/requested/ordinal target at round zero.
+    if frozen.get('composer_skill_mode') == 'prepare' and tool_name == 'run_skill':
+        raise AgentHostPolicyError('skill_materials_required', status_code=409)
     if int(host["current_round"]) < 1:
         initial = initial_selected_skill_call(conn, host)
         if initial is None or tool_name != initial["name"] or args != initial["arguments"]:
@@ -349,7 +356,6 @@ def reserve_host_tool(
     capability = capability_state_from_json(dict(host["capability_state_json"]))
     orchestration = orchestration_state_from_json(dict(host["orchestration_state_json"]))
     counters = runtime_counters_from_json(dict(host["runtime_counters_json"]))
-    frozen = dict(host.get("frozen_target_json") or {})
     if frozen.get("controlled_publication_contract") is not None:
         from app.services.agent_controlled_excerpt_contract_service import (
             CONTROLLED_TOOL_NAME,
@@ -610,6 +616,8 @@ def create_default_host_run_from_binding(
     model_capacity = capacity_limits(SimpleNamespace(model_capacity=row.get('model_capacity')))
     frozen_target = {
         'model_capacity': model_capacity,
+        'composer_skill_mode': context.get('composer_skill_mode'),
+        'composer_intent': context.get('composer_intent'),
         "chat_session_id": str(row["chat_session_id"]),
         "subject_user_id": str(row["subject_user_id"]),
         "department_id": str(row["department_id"]),

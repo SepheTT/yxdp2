@@ -6,7 +6,7 @@ import type {
 } from "./agentActivity";
 import {
   capabilitySelectionCandidateForOrdinal,
-  capabilitySelectionCandidateLabel,
+  capabilitySelectionNeedsMaterials,
   createFreshDedicatedSkillTask,
   currentCapabilitySelection,
   dispatchCapabilitySelection,
@@ -162,6 +162,7 @@ function selectionProgress(
             execution_route: candidate.executionRoute,
             preferred_entry_shell: candidate.preferredEntryShell,
             selection_source_turn_id: candidate.selectionSourceTurnId,
+            ...(candidate.contentSourceKind ? { content_source: { kind: candidate.contentSourceKind } } : {}),
           }],
         },
       },
@@ -514,11 +515,6 @@ async function main() {
     capabilitySelectionCandidateForOrdinal("3", selection),
     null,
     "ordinals beyond the current visible candidate list must be rejected",
-  );
-  assert.equal(
-    capabilitySelectionCandidateLabel(secondCandidate, 1),
-    "2. 能力二 · 在当前任务中使用",
-    "candidate labels must preserve payload order",
   );
   assert.equal(
     shouldIgnoreCapabilitySelectionStop(2, true),
@@ -895,7 +891,6 @@ async function main() {
     assert.equal(lock.current, false);
   }
   assert.equal(dedicatedErrors, 3);
-  assert.equal(capabilitySelectionCandidateLabel(entryShellCandidate, 0), "1. 正式工作台 · 打开该能力继续");
 
   // A run page receives the first file the user attached in Chat; other targets never do.
   const runPageCandidate = { ...entryShellCandidate,
@@ -922,6 +917,28 @@ async function main() {
   await flushPromises();
   assert.equal(dedicatedRequests.length, requestsBefore + 1);
 
+  assert.equal(capabilitySelectionNeedsMaterials(childCandidate), true);
+  for (const contentSourceKind of ['previous_answer', 'artifact'] as const) {
+    const sourceCandidate = { ...childCandidate, contentSourceKind };
+    assert.equal(capabilitySelectionNeedsMaterials(sourceCandidate), false);
+    const selection = currentCapabilitySelection([assistantMessage('source-tool')],
+      { 'source-tool': selectionProgress(sourceCandidate) });
+    assert.equal(selection?.candidates[0].contentSourceKind, contentSourceKind);
+    let body: unknown;
+    dispatchCapabilitySelection(sourceCandidate, '处理原回答', { ...childOptions, lock: { current: false },
+      append: async (_message, options) => { body = options.body; } });
+    await flushPromises();
+    assert.equal((body as { composer_skill_mode?: unknown }).composer_skill_mode, null);
+  }
+
+  const publicRequirements = { description: '用途', category: 'data_analysis', fields: [{ label: '公开文件', type: 'file', required: true, multiple: false }], file_constraints: {}, chat_prepare_supported: true };
+  assert.equal(capabilitySelectionNeedsMaterials({ ...entryShellCandidate, materialRequirements: publicRequirements }), true);
+  assert.equal(capabilitySelectionNeedsMaterials({ ...childCandidate, materialRequirements: { ...publicRequirements, chat_prepare_supported: false } }), false);
+  const restoredPublic = currentCapabilitySelection([assistantMessage('public-tool')], {
+    'public-tool': selectionProgress({ ...childCandidate, materialRequirements: publicRequirements }),
+  });
+  // The parser only accepts the host wire shape; client camelCase metadata is never trusted as wire metadata.
+  assert.equal(restoredPublic?.candidates[0].materialRequirements, undefined);
   console.log("ChatView capability selection request tests passed");
 }
 

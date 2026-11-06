@@ -508,8 +508,12 @@ def build_session_ui_messages(
             conn, core_msgs, session_id=session_id, user_id=document_feedback_user_id,
             is_admin=evidence_display_is_admin,
         )
+    from app.services.chat_skill_run_service import card_lookup
+    cards = card_lookup(conn, session_id, user_id=document_feedback_user_id) if any(
+        r.get('message_type') == 'skill_run_card' for r in core_msgs) else {}
     return core_to_ui_messages(
         core_msgs,
+        skill_run_card_lookup=cards,
         artifacts_enabled=artifacts_enabled,
         artifact_lookup=artifact_lookup,
         document_feedback_lookup=document_feedback_lookup,

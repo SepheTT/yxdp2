@@ -683,7 +683,16 @@ export type PlatformContext = {
   extension_facts_status?: string;
 };
 
+export type SkillMaterialRequirements = {
+  description: string; category: string;
+  fields: { label: string; type: string; required: boolean; multiple: boolean }[];
+  file_constraints: { accepts_file_types?: string[]; requires_upload?: boolean; max_files_per_run?: number; max_file_size_mb?: number };
+  chat_prepare_supported: boolean;
+};
+
 export type SkillItem = {
+  description?: string | null;
+  material_requirements?: SkillMaterialRequirements;
   run_available?: boolean;
   run_block_message?: string | null;
   runnable_version_id?: string;
@@ -1106,7 +1115,26 @@ export function requestSavedVersionPreviewStream(skillId: string, versionId: str
   });
 }
 
+export type ChatRunOrigin = {
+  session_id: string; client_request_id: string; user_text: string; selection_source_turn_id?: string;
+  requested_skill_id?: string; requested_version_id?: string;
+};
+export type ChatSkillRunCardData = {
+  schema: 'chat_skill_run_card/v1'; link_id: string; run_id: string; title: string; status: string;
+  result_kind: 'check' | 'document' | 'other';
+  counts: { issues: number | null; manual: number | null; unfinished: number | null;
+    unit: 'item' | 'record' | 'object'; coverage_known: boolean } | null;
+  issues_preview: { title: string; kind?: 'issue' | 'manual'; report_href: string }[]; progress_label: string; report_href: string;
+  can_export: boolean; can_cancel: boolean; can_continue: boolean;
+  failure_summary?: string | null; failure_stage?: string | null; coverage_note?: string | null; can_rerun?: boolean;
+};
+export async function getChatSkillRunCard(sessionId: string, runId: string): Promise<ChatSkillRunCardData> {
+  return requestJson<ChatSkillRunCardData>(`/chat/sessions/${encodeURIComponent(sessionId)}/skill-runs/${encodeURIComponent(runId)}/card`,
+    { headers: userHeaders(), cache: 'no-store' });
+}
+
 export type SkillRunCreatePayload = {
+  chat_origin?: ChatRunOrigin;
   skill_id: string;
   /**
    * Exact published version to run. The publish handoff's 「立即运行」 opens a
@@ -3727,6 +3755,7 @@ export async function cancelChatRun(
 
 
 export async function listSkills(filters?: {
+  exclude_batch_wrappers?: boolean;
   record_version_ids?: string[];
   encounter_input?: boolean;
   category?: string;
@@ -3739,11 +3768,13 @@ export async function listSkills(filters?: {
   sort_by?: "updated_at" | "created_at" | "name" | "category";
   sort_order?: "asc" | "desc";
   include_run_summary?: boolean;
+  include_material_requirements?: boolean;
   active_published?: boolean;
   lifecycle_state?: "drift" | "replaced";
 }): Promise<SkillItem[]> {
   return requestJson<SkillItem[]>(
     withQuery("/skills", {
+      exclude_batch_wrappers: filters?.exclude_batch_wrappers ? "true" : undefined,
       encounter_input: filters?.encounter_input ? "true" : undefined,
       record_version_ids: filters?.record_version_ids?.join(","),
       category: filters?.category,
@@ -3756,6 +3787,7 @@ export async function listSkills(filters?: {
       sort_by: filters?.sort_by,
       sort_order: filters?.sort_order,
       include_run_summary: filters?.include_run_summary ? "true" : undefined,
+      include_material_requirements: filters?.include_material_requirements ? "true" : undefined,
       active_published: filters?.active_published ? "true" : undefined,
       lifecycle_state: filters?.lifecycle_state,
     })
@@ -7199,7 +7231,16 @@ export type ArtifactMeta = {
   source_type: ArtifactSourceType;
 };
 
+export type ComposerPolicy = {
+  can_send: boolean;
+  reason_code?: string;
+  reason?: string;
+  latest_target?: { kind: 'distilled_document'; document_id: string } | { kind: 'document_set'; document_ids: string[] };
+};
+
 export type ChatSession = {
+  chat_skill_launch_supported?: boolean;
+  composer_policy?: ComposerPolicy;
   matched_message_id?: string | null;
   match_snippet?: string;
   matched_at?: string | null;
@@ -7230,6 +7271,8 @@ export type ChatSession = {
 };
 
 export type ApiChatMessage = {
+  messageType?: 'skill_run_request' | 'skill_run_card';
+  skillRunCard?: ChatSkillRunCardData;
   id: string;
   role: "user" | "assistant";
   content: string;
@@ -7306,6 +7349,8 @@ export type ChatSessionDetail = ChatSession & {
 
 /** Body for POST /chat/sessions/:id/messages */
 export type SendChatMessageBody = {
+  composer_skill_mode?: 'prepare';
+  composer_intent?: 'material_task';
   source_qa_mode?: "source_qa" | "enhanced";
   content: string;
   client_message_id?: string;
@@ -7583,6 +7628,7 @@ export type ChatModel = {
 };
 
 export type ChatModelCatalog = {
+  chat_skill_launch_supported?: boolean;
   source_qa_enabled?: boolean;
   source_qa_default_enabled?: boolean;
   label_library_qa_available?: boolean;
@@ -11393,8 +11439,9 @@ export function getBatchCheckReadiness(skillId: string, versionId: string, trial
 }
 // Mirrors backend BATCH_OBJECT_MAX (schemas/skill_runs.py): objects per table or record batch.
 export const BATCH_OBJECT_MAX = 300;
-export function createBatchCheck(payload: { skill_id: string; skill_version_id: string;
-  encounters: import('@/components/skill-run/batch-check-types').BatchResource[]; focus: string; trial?: boolean; general_input?: Record<string, unknown> }) {
+export type BatchCheckCreatePayload = { chat_origin?: ChatRunOrigin; skill_id: string; skill_version_id: string;
+  encounters: import('@/components/skill-run/batch-check-types').BatchResource[]; focus: string; trial?: boolean; general_input?: Record<string, unknown> };
+export function createBatchCheck(payload: BatchCheckCreatePayload) {
   return requestJson<{ run_id: string }>('/skill-runs/batch-check', { method: 'POST', body: JSON.stringify(payload) });
 }
 export function getBatchCheckSummary(runId: string) {
@@ -11421,7 +11468,8 @@ export function inspectTableReview(payload: { skill_id: string; skill_version_id
 export function previewTableReview(payload: { skill_id: string; skill_version_id: string; file_id: string; mapping: import('@/components/skill-run/table-review-types').TableMapping }) {
   return requestJson<import('@/components/skill-run/table-review-types').TablePreview>('/skill-runs/table-review/preview', { method: 'POST', body: JSON.stringify(payload) });
 }
-export function startTableReview(payload: { skill_id: string; skill_version_id: string; file_id: string; mapping: import('@/components/skill-run/table-review-types').TableMapping; material_hash: string }) {
+export type TableReviewStartPayload = { chat_origin?: ChatRunOrigin; skill_id: string; skill_version_id: string; file_id: string; mapping: import('@/components/skill-run/table-review-types').TableMapping; material_hash: string };
+export function startTableReview(payload: TableReviewStartPayload) {
   return requestJson<{ run_id: string }>('/skill-runs/table-review/start', { method: 'POST', body: JSON.stringify(payload) });
 }
 export function getTableReviewSummary(runId: string) {

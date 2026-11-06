@@ -23,7 +23,7 @@ async function main(){
     if(init?.method&&init.method!=='GET')posts.push({url,body});
     let data:unknown;
     if(url.includes('/patient-records/encounters?'))data={success:true,data:{items:[{encounter_id:'e',identifier_summary:binding.identifiers,hospital:binding.hospital,source:null,encounter_time:binding.encounter_time,version_count:2,default_readable_version_id:'v1'}],total:1}};
-    else if(url.includes('/patient-records/encounters/e/versions'))data={success:true,data:{items:[{version_id:'v1',upload_sequence:1,status:'active',processing_status:'success',processing:{recognition:{status:'success'}},created_at:'2026-01-29T10:00:00Z'}],total:1}};
+    else if(url.includes('/patient-records/encounters/e/versions'))data={success:true,data:{items:[{version_id:'v1',upload_sequence:1,status:'active',processing_status:'success',processing:{recognition:{status:'success'},classification:{run_ready:true}},created_at:'2026-01-29T10:00:00Z'}],total:1}};
     else if(url.endsWith('/chat/sessions'))data={session_id:'new',session_type:'patient_record'};
     else if(url.endsWith('/patient-record/messages'))data={items:[]};
     else if(url.endsWith('/messages')&&init?.method==='POST')return new Response(JSON.stringify({}),{status:500,headers:{'Content-Type':'application/json'}});
@@ -42,6 +42,15 @@ async function main(){
   await waitFor(()=>assert.deepEqual(paths,['/chat/new']));
   assert.equal(posts[0].body.session_type,'patient_record');assert.equal(posts[1].body.version_id,'v1');assert.equal(cancel,1);
   cleanup();posts.length=0;paths.length=0;
+  let selected:any;
+  render(<AppRouterContext.Provider value={router}><PatientRecordPicker open mode="select_material" sessionId="existing"
+    onSelect={value=>{selected=value;}} onBound={()=>{throw new Error('selection must not bind');}} onClose={()=>cancel++}/></AppRouterContext.Provider>);
+  await waitFor(()=>assert.ok(screen.getByRole('button',{name:/济南市儿童医院 · 病案号 1212419/})));
+  fireEvent.click(screen.getByRole('button',{name:/济南市儿童医院 · 病案号 1212419/}));
+  await waitFor(()=>assert.ok(screen.getByText('选择此版')));fireEvent.click(screen.getByText('选择此版'));
+  await waitFor(()=>assert.equal(selected?.versionId,'v1'));
+  assert.equal(selected.encounterId,'e');assert.equal(posts.length,0);assert.deepEqual(paths,[]);
+  cleanup();
   render(<AppRouterContext.Provider value={router}><PatientRecordChat sessionId="s"/></AppRouterContext.Provider>);
   await waitFor(()=>assert.ok(screen.getByText(/济南市儿童医院 · 病案号 1212419 · 第 2 次住院 · 2026年01月29日 入院 · 当前固定第 1 版/)));
   assert.ok(screen.getByText(/已有第 2 版/));assert.ok(screen.getByText('查看概况'));assert.ok(screen.getByText('查看分类'));assert.ok(screen.getByRole('button',{name:'搜索'}));assert.ok(screen.getByRole('button',{name:'读原文'}));

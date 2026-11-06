@@ -196,6 +196,30 @@ def reuse_mapping(conn, run_id, user_id):
     return json.loads(marker['inputs']['mapping'])
 
 
+def prepare_start_request(conn, payload, *, current_user):
+    """Revalidate the confirmed preview at the formal launch boundary."""
+    import json
+    from app.core.database import loads_json
+    from app.schemas.skill_runs import SkillRunCreateRequest
+    from app.services.user_table_review import qualified_definition
+    from app.services.table_review_tool_inputs import pinned_tool_definitions
+    target = require_workflow(conn, payload.skill_id, payload.skill_version_id,
+                              current_user.user_id, current_user.role == 'admin')
+    definition = loads_json(target['version'].get('compiled_dsl_json'), {})
+    generic = qualified_definition(definition)
+    try:
+        prepared = preview(conn, file_id=payload.file_id, mapping=payload.mapping,
+            user_id=current_user.user_id, generic=generic,
+            tool_definitions=pinned_tool_definitions(conn, definition) if generic else None)
+    except (ValueError, TypeError, KeyError) as exc:
+        raise HTTPException(422, preparation_error_code(exc)) from exc
+    if not prepared['ready'] or prepared['material_hash'] != payload.material_hash:
+        raise HTTPException(409, 'TABLE_PREVIEW_RECONFIRM_REQUIRED')
+    return SkillRunCreateRequest(skill_id=payload.skill_id, skill_version_id=payload.skill_version_id,
+        general_input={'file': payload.file_id, 'mapping': json.dumps(payload.mapping, ensure_ascii=False)},
+        input_files=[payload.file_id], runtime_options={'options': {'table_material_hash': payload.material_hash}})
+
+
 def preparation_error_code(error):
     known = {'empty_data_rows', 'empty_table', 'unsupported_table_format', 'sheet_not_found',
         'invalid_header_or_data_rows', 'mapping_or_data_out_of_bounds', 'required_columns_missing',

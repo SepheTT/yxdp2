@@ -1,6 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { BookOpen, Upload } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { listLibraryFilesForChat, uploadSupplementaryFiles, type SupplementaryFileInput } from "@/lib/api";
 
 export type SupplementarySelection = {
@@ -30,6 +33,7 @@ export default function SupplementaryFilesControl({ value, onChange, disabled = 
   onBusyChange?: (busy: boolean) => void;
 }) {
   const [busy, setBusyState] = useState(false);
+  const uploadInput = useRef<HTMLInputElement>(null);
   function setBusy(next: boolean) { setBusyState(next); onBusyChange?.(next); }
   const [error, setError] = useState("");
   const [choices, setChoices] = useState<Array<{file_id: string; original_name: string}>>([]);
@@ -54,12 +58,13 @@ export default function SupplementaryFilesControl({ value, onChange, disabled = 
     } catch (caught) { setError(caught instanceof Error ? caught.message : "读取资料失败，请重试"); }
     finally { setBusy(false); }
   }
-  return <fieldset disabled={disabled || busy} className="space-y-3 rounded-md border p-3">
+  return <fieldset disabled={disabled || busy} className="space-y-3 rounded-md border border-faint bg-surface-raised p-3">
     <legend className="px-1 text-sm font-medium">补充资料（可不填，最多3份）</legend>
     <p className="text-xs text-muted-foreground">先选病历，再添加资料。补充资料不会替换病历中心的病历；附件中的用药不计入主用药清单的完整性。</p>
     <p className="text-xs text-muted-foreground">PDF只使用已解析的页面，未解析的内容会列为缺口。</p>
-    <label className="block text-sm">上传补充资料
-      <input aria-label="上传补充资料" type="file" multiple accept=".pdf,.xlsx,.csv,.tsv" disabled={value.length >= 3}
+    <div className="flex flex-wrap items-center gap-2">
+      <Button type="button" variant="outline" size="sm" disabled={disabled || busy || value.length >= 3} onClick={() => uploadInput.current?.click()}><Upload className="mr-1 size-4 text-muted-foreground" aria-hidden="true" />上传补充资料</Button>
+      <input ref={uploadInput} className="hidden" aria-label="上传补充资料" type="file" multiple accept=".pdf,.xlsx,.csv,.tsv" disabled={value.length >= 3}
         onChange={async (event) => {
           const files = Array.from(event.target.files ?? []); event.target.value = "";
           if (!files.length) return;
@@ -69,11 +74,9 @@ export default function SupplementaryFilesControl({ value, onChange, disabled = 
           catch (caught) { setError(caught instanceof Error ? caught.message : "上传失败，请重试"); }
           finally { setBusy(false); }
         }} />
-    </label>
-    <div className="flex gap-2">
-      <input aria-label="资料名称" placeholder="输入资料名称" value={query} onChange={(e) => setQuery(e.target.value)} className="rounded border px-2" />
-      <button type="button" onClick={() => void search()} disabled={value.length >= 3}>从资料库选择</button>
+      <Button type="button" variant="outline" size="sm" onClick={() => void search()} disabled={disabled || busy || value.length >= 3}><BookOpen className="mr-1 size-4 text-muted-foreground" aria-hidden="true" />从资料库选择</Button>
     </div>
+    <Input aria-label="资料名称" placeholder="输入资料名称" value={query} onChange={(e) => setQuery(e.target.value)} className="h-8 text-sm" />
     {picking && <div className="max-h-40 overflow-auto space-y-1">
       {choices.length ? choices.map((file) => <button type="button" key={file.file_id} className="block text-sm underline"
         disabled={value.length >= 3 || value.some((f) => f.file_id === file.file_id)}
@@ -93,6 +96,6 @@ export default function SupplementaryFilesControl({ value, onChange, disabled = 
       </label>}
     </div>)}
     {busy && <p role="status">正在读取资料…</p>}
-    {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
+    {error && <p role="alert" className="text-sm text-danger-fg">{error}</p>}
   </fieldset>;
 }

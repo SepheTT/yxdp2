@@ -54,7 +54,7 @@ export function DocumentSetPickerDialog({
   }
 
   async function create() {
-    if (selected.length === 0) return;
+    if (busy || selected.length === 0) return;
     setBusy(true);
     setError("");
     try {
@@ -66,8 +66,8 @@ export function DocumentSetPickerDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg p-0">
+    <Dialog open={open} onOpenChange={value => { if (!busy) onOpenChange(value); }}>
+      <DialogContent className="max-w-lg p-0" showCloseButton={!busy}>
         <DialogHeader className="border-b border-faint px-5 py-4 text-left">
           <DialogTitle className="flex items-center gap-2 text-base">
             <Files className="size-4 text-primary" />
@@ -83,6 +83,7 @@ export function DocumentSetPickerDialog({
           <label className="flex h-9 items-center gap-2 rounded-sm border border-border bg-surface px-3 text-sm">
             <Search className="size-4 text-muted-foreground" />
             <input
+              disabled={busy}
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               className="min-w-0 flex-1 bg-transparent outline-none"
@@ -95,6 +96,7 @@ export function DocumentSetPickerDialog({
               return (
                 <label key={document.document_id} className="flex cursor-pointer items-start gap-3 border-b border-faint px-2 py-3 last:border-b-0 hover:bg-surface-subtle">
                   <Checkbox
+                    disabled={busy}
                     checked={checked}
                     onCheckedChange={(value) => toggle(document.document_id, value === true)}
                     aria-label={`选择 ${document.title}`}

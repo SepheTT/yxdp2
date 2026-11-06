@@ -9,7 +9,7 @@ function mock(path:string,exports:object){const id=require.resolve(path);require
 const previews:any[]=[];const prepared:any[]=[];const routes:string[]=[];let failure=false;let retries=0;
 mock('next/navigation',{useRouter:()=>({push:(url:string)=>routes.push(url)})});
 mock('@/lib/api',{
-  uploadFiles:async()=>['file'],
+  uploadCaseFiles:async()=>['file'],
   inspectTableReview:async()=>({sheets:['CSV'],columns:[{column:'A',label:'分组'},{column:'B',label:'名称'}],fields:{分组:'分组',名称:'名称'},mapping:{sheet:'CSV',header_rows:[1],data_start_row:2,column_mapping:{分组:'A',名称:'B'},mapping_version:'user-table-coordinates/v1',group_key_field:null}}),
   previewTableReview:async(p:any)=>{previews.push(p);return {counts:{objects:1,rows:2,missing_group_keys:0},ready:true,material_hash:'hash',samples:[{rows:[2,3],fields:{分组键:'x'},gaps:[],medications:[],object_rows:[{row:2,fields:{分组:'x',名称:'1'},calculations:{supply_days:{status:'gap',reason:'missing_input',terminology_ref:{content_hash:'internal-hash'}}}},{row:3,fields:{分组:'x',名称:'2'}}]}]};},
   startTableReview:async()=>{throw new Error('Studio preparation must not start production');},

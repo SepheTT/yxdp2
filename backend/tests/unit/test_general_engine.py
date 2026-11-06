@@ -1113,7 +1113,7 @@ class TestCommitBeforeThread(unittest.TestCase):
     @patch("app.services.general_task_service.fetch_one")
     @patch("app.services.general_task_service.execute")
     def test_commit_before_thread(self, mock_execute, mock_fetch_one, mock_now, mock_uuid, mock_executor):
-        """T-G14: run row + queued event commits both happen before _EXECUTOR.submit()."""
+        """T-G14: run row + queued event commit together before _EXECUTOR.submit()."""
         from app.services.general_task_service import create_general_task
 
         skill = {"skill_id": "sk-1", "execution_profile": "general_flexible", "status": "published", "skill_name": "Test"}
@@ -1123,12 +1123,26 @@ class TestCommitBeforeThread(unittest.TestCase):
 
         conn = MagicMock()
         call_order = []
+
+        def record_run_write(_conn, sql, *args):
+            if "INSERT INTO general_runs" in sql:
+                call_order.append("run")
+
+        def record_event_write(sql, *args):
+            if "INSERT INTO general_run_events" in sql:
+                self.assertEqual(args[0][2:4], ("queued", "queued"))
+                call_order.append("queued_event")
+            return MagicMock()
+
+        mock_execute.side_effect = record_run_write
+        conn.execute.side_effect = record_event_write
         conn.commit.side_effect = lambda: call_order.append("commit")
         mock_executor.submit.side_effect = lambda *a, **k: call_order.append("submit")
 
         create_general_task(conn, {"skill_id": "sk-1", "input_text": "hello"})
 
-        self.assertEqual(call_order, ["commit", "commit", "submit"])
+        # Composer plan §3.4 keeps launch persistence atomic, with no early commit.
+        self.assertEqual(call_order, ["run", "queued_event", "commit", "submit"])
 
     @patch("app.services.general_task_service._build_file_role_context", return_value={"system": [], "data": [], "has_visible_samples": False})
     @patch("app.services.general_task_service._EXECUTOR")
@@ -1363,7 +1377,8 @@ class TestSystemVisibleSkillWithoutInstall(unittest.TestCase):
             if "FROM skill_versions" in call.args[1]
         )
         self.assertEqual(version_query_call[0][2], ("sk-system",))
-        self.assertEqual(conn.commit.call_count, 2)
+        # Run and queued event share the launch commit (composer plan §3.4).
+        self.assertEqual(conn.commit.call_count, 1)
         mock_executor.submit.assert_called_once()
 
 
@@ -1398,8 +1413,8 @@ class TestSubmitFailureReturnsQueued(unittest.TestCase):
         failed_call = [c for c in mock_execute.call_args_list if "failed" in str(c)]
         self.assertTrue(len(failed_call) > 0, "Expected UPDATE to failed status")
 
-        # Commits happen for: persisted run row, queued event, failure update
-        self.assertEqual(conn.commit.call_count, 3)
+        # Atomic run + queued event commit, then the submission-failure update.
+        self.assertEqual(conn.commit.call_count, 2)
 
 
 class TestFileRoleSafety(unittest.TestCase):

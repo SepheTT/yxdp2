@@ -2,7 +2,7 @@ export const PI_CHAT_ACTIVITY_VERSION = "pi_chat_activity/v1" as const;
 
 export type PiChatActivityStatus = "running" | "success" | "degraded" | "failed" | "cancelled";
 /** "skipped": a host rule refused the step before it ran; its summary says why. */
-export type PiChatActivityActionStatus = PiChatActivityStatus | "skipped";
+export type PiChatActivityActionStatus = PiChatActivityStatus | "skipped" | "no_match";
 
 export type PiChatActivityAction = {
   action_id: string;
@@ -40,7 +40,7 @@ export type PiChatActivity = {
 };
 
 const STATUSES = new Set(["running", "success", "degraded", "failed", "cancelled"]);
-const ACTION_STATUSES = new Set([...STATUSES, "skipped"]);
+const ACTION_STATUSES = new Set([...STATUSES, "skipped", "no_match"]);
 const KINDS = new Set([
   "knowledge_search", "skill_call", "file_work", "artifact_work",
   "web_lookup", "other_tool", "finalization",

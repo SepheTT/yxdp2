@@ -414,6 +414,38 @@ def _structured_target_from_audit_context(run_ctx: Any) -> dict[str, str] | None
     return target
 
 
+def _prepare_mode(run_ctx: Any) -> bool:
+    return (run_ctx.audit_source_context or {}).get('composer_skill_mode') == 'prepare'
+
+
+def _prepare_rows(rows, run_ctx, dispatch_ctx):
+    if not _prepare_mode(run_ctx):
+        return rows
+    from types import SimpleNamespace
+    from app.services.skill_material_requirements_service import material_requirements
+    from app.services.default_agent_capability_service import derive_default_agent_capability_action
+    result = []
+    for raw in rows:
+        row = dict(raw)
+        try:
+            row['material_requirements'] = material_requirements(dispatch_ctx.host_conn,
+                skill_id=row['skill_id'], version_id=row.get('resolved_version_id'),
+                current_user=SimpleNamespace(user_id=run_ctx.user_id, role=run_ctx.effective_role))
+        except ValueError:
+            # Revocation or a changed/unpublished version cannot become a card.
+            continue
+        row['capability_action'] = derive_default_agent_capability_action(row, composer_skill_mode='prepare')
+        result.append(row)
+    return result
+
+
+def _selection_rows(rows, run_ctx):
+    if not _prepare_mode(run_ctx):
+        return rows[:CAPABILITY_DISCOVERY_MAX_CANDIDATES]
+    # Keep the discovery set intact; only the public fallback is bounded.
+    return sorted(rows, key=lambda r: not (r.get('material_requirements') or {}).get('chat_prepare_supported'))[:3]
+
+
 def _project_capabilities(run_ctx: Any, dispatch_ctx: Any) -> dict[str, dict[str, Any]]:
     from app.services.capability_library_service import list_capability_library
 
@@ -425,7 +457,7 @@ def _project_capabilities(run_ctx: Any, dispatch_ctx: Any) -> dict[str, dict[str
     )
     return {
         str(row.get("skill_id") or "").strip(): row
-        for row in (projection.get("items") or [])
+        for row in _prepare_rows(projection.get("items") or [], run_ctx, dispatch_ctx)
         if str(row.get("skill_id") or "").strip()
     }
 
@@ -439,10 +471,11 @@ def _candidate_from_projection(row: dict[str, Any]) -> dict[str, Any]:
         else {}
     )
     action = str(capability_action.get("action") or "unavailable").strip()
-    return {
+    candidate = {
         "skill_id": str(row.get("skill_id") or "").strip(),
         "skill_name": str(display.get("name") or "").strip(),
-        "description": str(display.get("description") or "")[:240],
+        "description": str((row.get("material_requirements") or {}).get("description") or display.get("description") or "")[:240],
+        **({'material_requirements': row['material_requirements']} if 'material_requirements' in row else {}),
         "category": display.get("category") or "",
         "tags": list(display.get("tags") or []),
         "can_launch": bool(availability.get("can_launch")),
@@ -467,6 +500,12 @@ def _candidate_from_projection(row: dict[str, Any]) -> dict[str, Any]:
         "launch_summary": capability_action.get("launch_summary"),
         "warning": capability_action.get("warning"),
     }
+    if 'material_requirements' in row:
+        # Prepare discovery is public recommendation metadata. Neither the model
+        # nor a persisted tool result needs execution config or schema keys.
+        for key in ('launch_contract', 'completion_contract', 'output_object_types'):
+            candidate.pop(key, None)
+    return candidate
 
 
 def _stable_ids(values: Any) -> list[str]:
@@ -649,6 +688,8 @@ def _selection_candidate(
         "skill_version_id": candidate["resolved_version_id"],
         "skill_name": candidate["skill_name"],
         "description": candidate["description"],
+        'category': candidate['category'],
+        **({'material_requirements': candidate['material_requirements']} if 'material_requirements' in candidate else {}),
         "action": candidate["action"],
         "validated_target": candidate["validated_target"],
         "launch_summary": candidate["launch_summary"],
@@ -679,6 +720,8 @@ def _candidate_is_actionable(candidate: dict[str, Any]) -> bool:
         return False
     if not str(candidate.get("resolved_version_id") or "").strip():
         return False
+    if (candidate.get('material_requirements') or {}).get('chat_prepare_supported') is True:
+        return True  # Formal launch permission; delegation is never used in prepare mode.
     target = candidate.get("validated_target")
     if not isinstance(target, dict):
         return False
@@ -887,7 +930,7 @@ def build_host_recovery_selection(run_ctx: Any, dispatch_ctx: Any) -> dict[str, 
     handoff["content_source"] = content_source or {"kind": "request"}
     candidates = [
         _selection_candidate(row, handoff_context=handoff)
-        for row in ordered[:CAPABILITY_DISCOVERY_MAX_CANDIDATES]
+        for row in _selection_rows(ordered, run_ctx)
     ]
     reason = "ambiguous" if len(candidates) > 1 else "confirmation_required"
     state.terminalize("host_recovery_selection_required")
@@ -902,6 +945,7 @@ def build_host_recovery_selection(run_ctx: Any, dispatch_ctx: Any) -> dict[str, 
         "selection": {
             "reason": reason,
             "candidates": candidates,
+            'more_available': len(ordered) > len(candidates),
         },
         "display_title": "请选择能力",
         "display_summary": f"提供 {len(candidates)} 个已重新校验的候选",
@@ -926,10 +970,14 @@ def _host_pre_dispatch_selection(
     handoff["content_source"] = dict(content_source)
     candidates = [
         _selection_candidate(row, handoff_context=handoff)
-        for row in ordered_rows[:CAPABILITY_DISCOVERY_MAX_CANDIDATES]
+        for row in _selection_rows(ordered_rows, run_ctx)
     ]
     reason = "ambiguous" if len(candidates) > 1 else "confirmation_required"
-    selection = {"reason": reason, "candidates": candidates}
+    if not candidates:
+        return _terminal_result(dispatch_ctx,
+            _error_payload('没有匹配的可用技能，请从技能菜单选择', code='skill_selection_unavailable'),
+            reason='skill_selection_unavailable')
+    selection = {"reason": reason, "candidates": candidates, 'more_available': len(ordered_rows) > len(candidates)}
     display_summary = f"提供 {len(candidates)} 个已重新校验的候选"
     if HOST_PRE_DISPATCH_SELECTION_WARNING not in dispatch_ctx.warnings:
         dispatch_ctx.warnings.append(HOST_PRE_DISPATCH_SELECTION_WARNING)
@@ -1227,7 +1275,7 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
     def list_skills_executor(run_ctx: Any, dispatch_ctx: Any):
         def execute(args: dict[str, Any]) -> ToolDispatchResult:
             requested_target = dispatch_ctx.capability_decision_state.requested_target()
-            if requested_target is not None:
+            if requested_target is not None and not _prepare_mode(run_ctx):
                 # A client-confirmed target is already frozen by the Host. Do
                 # not spend discovery budget or manufacture a second choice;
                 # return the same opaque identity so the next model round can
@@ -1274,6 +1322,7 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                     ),
                 )
                 rows = [row for row in (projection.get("items") or []) if isinstance(row, dict)]
+                rows = _prepare_rows(rows, run_ctx, dispatch_ctx)
                 if discovery_enabled:
                     # An exact public Skill name/code is an identity choice, not a
                     # semantic-ranking decision. Prefer that single row so an
@@ -1360,6 +1409,12 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                         else f"{len(skills)}/{actionable_total} 个可见技能"
                     ),
                 }
+                if _prepare_mode(run_ctx):
+                    payload['selection_policy'] = (
+                        'Prepare mode: never execute run_skill. For a material task, choose 1-3 matching '
+                        'delivered skill IDs with request_skill_selection, even if can_auto_select=true. '
+                        'Selecting only opens the material checklist; the user sends explicitly. '
+                        'If nothing matches, report the gap and offer the skill menu.')
                 content_sources = _content_source_inventory(run_ctx, dispatch_ctx.host_conn)
                 if content_sources is not None:
                     payload["content_sources"] = content_sources
@@ -1479,6 +1534,10 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                         })
                     else:
                         dispatch_ctx.capability_decision_state.record_pending(skills)
+                        if _prepare_mode(run_ctx) and not skills:
+                            payload.update(code='capability_discovery_no_match',
+                                display_title='暂无匹配技能',
+                                display_summary='暂无匹配的可用技能，可从技能菜单重新选择。')
                 return ToolDispatchResult(payload)
             except Exception as exc:  # noqa: BLE001
                 if dispatch_ctx.capability_decision_state.enabled:
@@ -1490,7 +1549,7 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
     def request_skill_selection_executor(run_ctx: Any, dispatch_ctx: Any):
         def execute(args: dict[str, Any]) -> ToolDispatchResult:
             requested_target = dispatch_ctx.capability_decision_state.requested_target()
-            if requested_target is not None:
+            if requested_target is not None and not _prepare_mode(run_ctx):
                 # The model may redundantly ask for a picker after the user has
                 # already confirmed one candidate.  That is an invalid model
                 # action, but not a terminal task outcome: the Host still has a
@@ -1556,7 +1615,7 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                     _error_payload("歧义选择至少需要两个候选", code="skill_selection_invalid"),
                     reason="skill_selection_invalid",
                 )
-            if reason == "confirmation_required" and any(
+            if not _prepare_mode(run_ctx) and reason == "confirmation_required" and any(
                 _candidate_from_projection(row).get("action") == "inline"
                 and bool((row.get("availability") or {}).get("can_auto_select"))
                 for row in selected
@@ -1569,11 +1628,13 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                 )
             handoff = _selection_handoff_context(run_ctx, dispatch_ctx)
             handoff["content_source"] = content_source
+            visible_rows = _selection_rows(selected, run_ctx)
             selection = {
                 "reason": reason,
+                'more_available': len(selected) > len(visible_rows),
                 "candidates": [
                     _selection_candidate(row, handoff_context=handoff)
-                    for row in selected
+                    for row in visible_rows
                     if isinstance(row, dict)
                 ],
             }
@@ -1616,6 +1677,11 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
 
     def run_skill_executor(run_ctx: Any, dispatch_ctx: Any):
         def execute(args: dict[str, Any]) -> ToolDispatchResult:
+            if _prepare_mode(run_ctx):
+                # Before target/default/auto checks, child resolution, budget or side effects.
+                _current, rows = revalidate_delivered_candidates(run_ctx, dispatch_ctx)
+                return _host_pre_dispatch_selection(run_ctx, dispatch_ctx, rows,
+                    content_source={'kind': 'request'})
             decision = dispatch_ctx.capability_decision_state
             if decision.enabled and decision.native_path_user_selected:
                 return ToolDispatchResult(decision.capability_declined_payload())

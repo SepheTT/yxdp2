@@ -13,6 +13,10 @@ export type PendingFirstTurnFile = {
 };
 
 export type PendingFirstTurn = {
+  composerSkillMode?: "prepare";
+  composerIntent?: "material_task";
+  /** Local composer handoff only; never included in a chat/model request. */
+  materialRecord?: { encounterId: string; versionId: string; label: string };
   sourceQaMode?: "source_qa" | "enhanced";
   contractVersion?: typeof PENDING_FIRST_TURN_CONTRACT_VERSION;
   submissionId: string;
@@ -65,6 +69,12 @@ const FIRST_TURN_STORAGE_PREFIX = "chat:first-turn:";
 
 export function pendingFirstTurnStorageKey(sessionId: string): string {
   return `${FIRST_TURN_STORAGE_PREFIX}${sessionId}`;
+}
+
+function isMaterialRecord(value: unknown): value is NonNullable<PendingFirstTurn['materialRecord']> {
+  if (!value || typeof value !== 'object') return false;
+  const row = value as Record<string, unknown>;
+  return ['encounterId', 'versionId', 'label'].every(key => typeof row[key] === 'string' && Boolean(row[key]));
 }
 
 function isPendingFile(value: unknown): value is PendingFirstTurnFile {
@@ -150,6 +160,9 @@ export function parsePendingFirstTurn(value: string | null): PendingFirstTurn | 
       : undefined;
     return {
       ...(contractVersion ? { contractVersion } : {}),
+      ...(parsed.composerSkillMode === 'prepare' ? { composerSkillMode: 'prepare' as const } : {}),
+      ...(parsed.composerIntent === 'material_task' ? { composerIntent: 'material_task' as const } : {}),
+      ...(isMaterialRecord(parsed.materialRecord) ? { materialRecord: parsed.materialRecord } : {}),
       ...(parsed.sourceQaMode ? {sourceQaMode: parsed.sourceQaMode as "source_qa" | "enhanced"} : {}),
       submissionId: parsed.submissionId,
       content: parsed.content,
@@ -213,6 +226,8 @@ export function removePendingFirstTurn(
 export function pendingFirstTurnRequestBody(pending: PendingFirstTurn): SendChatMessageBody {
   const body: SendChatMessageBody = {
     content: pending.content,
+    ...(pending.composerSkillMode ? { composer_skill_mode: pending.composerSkillMode } : {}),
+    ...(pending.composerIntent ? { composer_intent: pending.composerIntent } : {}),
     client_message_id: pending.submissionId,
     ...(pending.sourceQaMode ? {source_qa_mode: pending.requestedSkillId || pending.files.length ? "enhanced" as const : pending.sourceQaMode} : {}),
   };

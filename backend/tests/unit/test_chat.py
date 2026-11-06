@@ -1428,7 +1428,7 @@ class TestPinnedSkillSessionRecovery(unittest.TestCase):
             },
         ]
 
-        with patch("app.api.v1.chat.fetch_all", return_value=candidate_runs) as mock_fetch_all:
+        with patch("app.api.v1.chat.fetch_all", side_effect=[candidate_runs, []]) as mock_fetch_all:
             runs = _fetch_runs_for_session(conn, "s1")
 
         query = mock_fetch_all.call_args[0][1]

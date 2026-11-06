@@ -91,6 +91,7 @@ def _dedicated_target(
 
 def derive_default_agent_capability_action(
     capability: dict[str, Any] | None,
+    *, composer_skill_mode: str | None = None,
 ) -> dict[str, Any]:
     """Derive the transient user action for one Capability Library row.
 
@@ -121,6 +122,17 @@ def derive_default_agent_capability_action(
             "target": None,
             "launch_summary": None,
             "warning": None,
+        }
+
+    if composer_skill_mode == 'prepare' and isinstance(row.get('material_requirements'), dict):
+        supported = row['material_requirements'].get('chat_prepare_supported') is True
+        return {
+            'action': 'inline' if supported else 'dedicated', 'reason': None,
+            'target': ({'kind': 'current_task', 'transport': 'messages'} if supported else {
+                'kind': 'run_page',
+                'product_entry': f'/skills/{quote(skill_id, safe="")}/run?skill_version_id={quote(version_id, safe="")}',
+            }),
+            'launch_summary': '选择后准备材料' if supported else '打开运行页', 'warning': None,
         }
 
     execution_route = str(row.get("execution_route") or "").strip()

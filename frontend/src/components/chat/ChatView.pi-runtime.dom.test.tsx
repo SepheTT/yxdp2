@@ -51,40 +51,15 @@ async function main() {
   const { AuthProvider } = await import("../../lib/auth-context");
   const { AppRouterContext } = await import("next/dist/shared/lib/app-router-context.shared-runtime");
   let modelChanges = 0;
-  render(
-    <ChatInputArea
-      input=""
-      onInputChange={() => undefined}
-      onSubmit={(event) => event.preventDefault()}
-      onKeyDown={() => undefined}
-      onStop={() => undefined}
-      status="ready"
-      models={[{ id: "agent-model", name: "Agent Model", default: true }]}
-      modelSelectionLocked
-      currentModel="agent-model"
-      onModelChange={async () => { modelChanges += 1; }}
-      skills={[]}
-      onSkillSelect={() => undefined}
-      attachedFiles={[]}
-      onFileSelect={() => undefined}
-      onRemoveFile={() => undefined}
-      fileInputRef={React.createRef<HTMLInputElement>()}
-      referencedFiles={[]}
-      onOpenReferencePicker={() => undefined}
-      onRemoveReference={() => undefined}
-      onClearContext={() => undefined}
-      messagesLength={1}
-      canSubmit={false}
-      hasUploadingFiles={false}
-    />,
-  );
-
-  fireEvent.click(screen.getByRole("button", { name: "工具" }));
-  await waitFor(() => assert.ok(screen.getByText("模型（本会话已锁定）")));
-  const modelButton = screen.getByRole("button", { name: /Agent Model/ });
-  assert.equal(modelButton.hasAttribute("disabled"), true);
-  fireEvent.click(modelButton);
-  assert.equal(modelChanges, 0);
+  const { ChatSessionMenu } = await import('./ChatSessionMenu');
+  render(<ChatSessionMenu session={{session_id:'locked'} as never} models={[{id:'agent-model',name:'Agent Model',default:true}]}
+    currentModel="agent-model" modelLocked onModelChange={async()=>{modelChanges++;}} skills={[]} canManageDefaultSkill={false}
+    onSessionUpdate={()=>{}} onClearContext={()=>{}} disabled={false} hasMessages />);
+  fireEvent.keyDown(screen.getByRole('button', {name:'会话菜单'}), {key:'Enter'});
+  await waitFor(()=>assert.ok(screen.getByText('模型 · 本会话已锁定')));
+  assert.ok(screen.getByText('Agent Model'));
+  assert.equal(screen.queryByRole('menuitem', {name:'Agent Model'}),null);
+  assert.equal(modelChanges,0);
   cleanup();
 
   const pendingPi = render(

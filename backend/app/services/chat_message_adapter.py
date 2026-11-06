@@ -386,6 +386,7 @@ def core_to_ui_messages(
     artifacts_enabled: bool = False,
     artifact_lookup: Optional[dict[str, dict[str, list[dict[str, Any]]]]] = None,
     document_feedback_lookup: Optional[dict[str, dict[str, Any]]] = None,
+    skill_run_card_lookup: dict[str, dict[str, Any]] | None = None,
     evidence_display_lookup: Optional[dict[str, list[dict[str, Any]]]] = None,
 ) -> list[dict[str, Any]]:
     """Convert CoreMessage DB rows to UiChatMessageResponse dicts.
@@ -449,6 +450,18 @@ def core_to_ui_messages(
         msg_type = row.get("message_type", "text")
         row_msg_id = row.get("message_id") or ""
 
+        if msg_type in {'skill_run_request', 'skill_run_card'}:
+            msg = dict(id=row_msg_id, role=role, content=row.get('content') or '',
+                       messageType=msg_type, createdAt=row.get('created_at'), parts=[])
+            if msg_type == 'skill_run_request':
+                msg['content'] = row.get('content') or '使用此技能处理所选材料'
+                msg['parts'] = [dict(type='text', text=msg['content'])]
+            else:
+                msg['skillRunCard'] = (skill_run_card_lookup or {}).get(row_msg_id) or dict(
+                    schema='chat_skill_run_card/v1', status='unavailable', title='当前无法查看此运行')
+            ui_messages.append(msg)
+            continue
+
         # Row-level metas (applies to assistant text rows; tool_call/result use by_run)
         row_metas: list[dict[str, Any]] = []
         if artifacts_enabled and row_msg_id and row_msg_id in by_msg:
@@ -500,7 +513,8 @@ def core_to_ui_messages(
                     },
                 }
 
-            if ui_messages and ui_messages[-1]["role"] == "assistant":
+            if (ui_messages and ui_messages[-1]["role"] == "assistant"
+                and ui_messages[-1].get("messageType") not in {"skill_run_request", "skill_run_card"}):
                 ui_messages[-1]["parts"].append(part)
             else:
                 ui_messages.append({
@@ -611,6 +625,7 @@ def core_to_ui_messages(
         if (
             ui_messages
             and ui_messages[-1]["role"] == row["role"]
+            and ui_messages[-1].get("messageType") not in {"skill_run_request", "skill_run_card"}
             and source_qa is None
             and not ui_messages[-1].get("sourceQa")
             and document_answer is None
@@ -754,6 +769,9 @@ def build_core_messages_for_llm(
         role = row.get("role", "user")
         content = row.get("content", "")
         msg_type = row.get("message_type", "text")
+
+        if msg_type in {'skill_run_request', 'skill_run_card'}:
+            continue
 
         # Always summarize artifacts in LLM history regardless of feature flag.
         artifact_raw = row.get("artifact_json")

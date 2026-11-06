@@ -1,5 +1,6 @@
 "use client";
 
+import { Files } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { BATCH_OBJECT_MAX, listRunnableEncounters, type EncounterRunFilters, type PatientRecordEncounter } from "@/lib/api";
 import { encounterLocationDisplay, encounterLocationValues, patientRecordDisplay, patientRecordNotReadyReason } from "@/lib/patient-records";
@@ -11,9 +12,9 @@ import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import type { BatchResource } from "./batch-check-types";
 
-export type SelectedRecord = BatchResource & { record: PatientRecordEncounter };
+export type SelectedRecord = BatchResource & { record: PatientRecordEncounter; runReady?: boolean };
 export function selectedRecord(record: PatientRecordEncounter, versionId = record.default_readable_version_id): SelectedRecord | null {
-  return versionId && record.default_run_ready ? { encounter_id: record.encounter_id, version_id: versionId, record } : null;
+  return versionId && record.default_run_ready ? { encounter_id: record.encounter_id, version_id: versionId, record, runReady: true } : null;
 }
 const selectClass = "h-10 rounded-md border border-input bg-background px-3 text-sm";
 const PAGE_SIZE = 50;
@@ -107,7 +108,7 @@ export function RecordPicker({ open, onOpenChange, skillId, value, onConfirm, ma
       const additions = result.items.filter(row => !selectedIds.has(row.encounter_id)).map(row => {
         const record = byId.get(row.encounter_id);
         if (!record || record.default_readable_version_id !== row.version_id || !record.default_run_ready) throw new Error("病历状态已变化，请重新筛选后选择。");
-        return { ...row, record };
+        return { ...row, record, runReady: true };
       });
       const kept = additions.slice(0, max - draft.length);
       setDraft(previous => [...previous, ...kept]);
@@ -153,7 +154,13 @@ export function RecordPicker({ open, onOpenChange, skillId, value, onConfirm, ma
     </AlertDialogContent></AlertDialog></>;
 }
 
-export function RecordSelectionSummary({ records, onEdit, onClear, max = BATCH_OBJECT_MAX }: { records: SelectedRecord[]; onEdit: () => void; onClear: () => void; max?: number }) {
+export function RecordSelectionSummary({ records, onEdit, onClear, max = BATCH_OBJECT_MAX, disabled = false, compact = false, showLimit = true }: { records: SelectedRecord[]; onEdit: () => void; onClear: () => void; max?: number; disabled?: boolean; compact?: boolean; showLimit?: boolean }) {
+  if (compact) return <div className="flex flex-wrap items-center gap-2 text-xs">
+    {records.slice(0, 5).map(row => <span key={row.encounter_id} className="inline-flex items-center gap-1 rounded-sm border border-faint bg-surface px-2 py-1"><Files className="size-3" />{patientRecordDisplay(row.record).title} · 固定版本 · {row.runReady ?? row.record.default_run_ready ? '可处理' : '不可用'}</span>)}
+    {records.length > 5 ? <span>等 {records.length} 份</span> : null}
+    <Button type="button" size="sm" variant="outline" disabled={disabled} onClick={onEdit}>{records.length ? '修改病历' : '选择病历'}</Button>
+    {records.length ? <Button type="button" size="sm" variant="link" disabled={disabled} onClick={onClear}>清空</Button> : null}{showLimit ? <span className="text-muted-foreground">最多 {max} 份</span> : null}
+  </div>;
   const dates = records.map(v => encounterDate(v.record.encounter_time)).filter(Boolean).sort();
   const hospitals = [...new Set(records.map(v => encounterLocationDisplay(v.record)).filter(Boolean))];
   const ran = records.filter(v => v.record.latest_skill_run).length;
@@ -161,6 +168,6 @@ export function RecordSelectionSummary({ records, onEdit, onClear, max = BATCH_O
     {records.length ? <div className="space-y-3 rounded-md border p-4"><div className="flex flex-wrap items-baseline justify-between gap-2"><p>已选 <strong className="text-xl">{records.length}</strong> 份病历</p><p className="text-sm text-muted-foreground">{dates.length ? `就诊时间 ${dates[0]} 至 ${dates[dates.length - 1]}` : "就诊时间未提供"}{hospitals.length ? ` · ${hospitals.join("、")}` : ""}</p></div>
       <div className="flex flex-wrap items-center gap-2">{records.slice(0, 5).map(v => <span className="rounded-full bg-muted px-3 py-1 text-sm" key={v.encounter_id}>{patientRecordDisplay(v.record).title}</span>)}{records.length > 5 ? <span className="text-sm text-muted-foreground">等 {records.length} 份</span> : null}</div>
       {ran ? <p className="text-sm text-warning-fg">其中 {ran} 份这个能力已经跑过，会再跑一次</p> : null}</div> : null}
-    <div className="flex flex-wrap items-center gap-3"><Button type="button" variant="outline" onClick={onEdit}>{records.length ? "查看和修改已选的病历" : "选择病历"}</Button>{records.length ? <Button variant="link" onClick={onClear}>清空</Button> : null}<span className="text-xs text-muted-foreground">一次最多 {max} 份；选择时使用病历的最新可运行版本</span></div>
+    <div className="flex flex-wrap items-center gap-3"><Button type="button" variant="outline" disabled={disabled} onClick={onEdit}>{records.length ? "查看和修改已选的病历" : "选择病历"}</Button>{records.length ? <Button variant="link" disabled={disabled} onClick={onClear}>清空</Button> : null}<span className="text-xs text-muted-foreground">{showLimit ? `一次最多 ${max} 份；` : ''}已选病历固定版本，新增选择使用最新可运行版本</span></div>
   </div>;
 }

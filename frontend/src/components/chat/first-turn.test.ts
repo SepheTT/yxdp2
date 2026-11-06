@@ -374,3 +374,12 @@ main().catch((error) => {
   console.error(error);
   process.exitCode = 1;
 });
+
+// Material identity remains in the local composer handoff, never in the message/model body.
+const materialPending: PendingFirstTurn = { ...pending, composerSkillMode: 'prepare', composerIntent: 'material_task',
+  materialRecord: { encounterId: 'LOCAL_ONLY_ENCOUNTER', versionId: 'LOCAL_ONLY_VERSION', label: '已选病历' } };
+assert.deepEqual(parsePendingFirstTurn(JSON.stringify(materialPending))?.materialRecord, materialPending.materialRecord);
+const materialRequest = pendingFirstTurnRequestBody(materialPending);
+assert.equal(materialRequest.composer_intent, 'material_task');
+assert.equal(materialRequest.composer_skill_mode, 'prepare');
+assert.equal(JSON.stringify(materialRequest).includes('LOCAL_ONLY'), false);

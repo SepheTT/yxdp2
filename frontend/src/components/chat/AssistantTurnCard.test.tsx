@@ -273,7 +273,7 @@ async function run() {
     assert.equal((text.match(/请选择一个能力继续/g) || []).length, 1);
     assert.equal(text.includes("请选择最合适的能力"), false);
     assert.equal(text.includes("部分完成"), false);
-    assert.equal(view.getAllByRole("button", { name: /选择能力/ }).length, 2);
+    assert.equal(view.getAllByRole("button", { name: /用这个：/ }).length, 2);
   });
 
   await test("native opt-out button shares selection status and submission guards", () => {
@@ -301,7 +301,7 @@ async function run() {
       assert.equal(button.disabled, disabled);
       fireEvent.click(button);
       assert.deepEqual(selected, disabled ? [] : ["origin-1"]);
-      assert.ok(view.container.textContent?.includes("点击候选、回复编号，或选择‘都不用，直接处理’"));
+      assert.ok(view.container.textContent?.includes("点击“用这个”后核对材料，再发送。"));
     }
   });
 

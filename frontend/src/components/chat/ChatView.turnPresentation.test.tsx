@@ -203,7 +203,7 @@ async function main() {
     />,
   );
   assert.equal(selection.container.querySelectorAll("[data-assistant-primary-surface]").length, 1);
-  assert.equal(selection.container.querySelectorAll("[data-testid='assistant-turn-capability-selection']").length, 1);
+  assert.equal(selection.container.querySelectorAll("[data-testid='skill-recommendation-cards']").length, 1);
   assert.equal((selection.container.textContent?.match(/请选择一个能力继续/g) || []).length, 1);
   cleanup();
 

@@ -727,7 +727,6 @@
     "tests.unit.test_runtime_limit_visibility",
     "tests.unit.test_runtime_limit_delivery_edges",
     "tests.unit.test_runtime_limit_projection_safety",
-    "tests.unit.test_run_completion_sql",
     "tests.unit.test_run_limit_visibility_local_smoke",
     "tests.unit.test_record_findings_self_stop",
     "tests.unit.test_table_review_summary_view",

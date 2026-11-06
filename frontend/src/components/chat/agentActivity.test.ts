@@ -513,6 +513,35 @@ test("terminal unavailable capability failure has one honest terminal notice and
   assert(view.notices[0].text.includes("没有可由助手自动执行"), "terminal notice must preserve the host reason");
 });
 
+test("prepare recommendation restores exact-version public requirements", () => {
+  const view = buildAgentActivityView({ runId: 'prepare', status: 'success', events: [event({
+    event_type: 'capability_selection_required', payload: { selection: {
+      reason: 'confirmation_required', more_available: true, candidates: [{
+        ...rawInlineCandidate(1, '材料技能'), category: 'data_analysis',
+        material_requirements: { description: '用途', category: 'data_analysis', chat_prepare_supported: true,
+          fields: [{ label: '固定版本文件', type: 'file', required: true, multiple: false, key: 'PRIVATE' }],
+          file_constraints: { accepts_file_types: ['pdf'], max_files_per_run: 1, internal_path: 'PRIVATE' }, skill_config_json: 'PRIVATE' },
+      }],
+    } },
+  })] }, { isComplete: true });
+  assert(view.selection?.moreAvailable === true);
+  assert(view.selection?.prepareMode === true);
+  const candidate = view.selection?.candidates[0];
+  assert(candidate?.skillVersionId === 'version-1');
+  assert(candidate?.materialRequirements?.fields[0].label === '固定版本文件');
+  assert(!JSON.stringify(candidate).includes('PRIVATE'));
+});
+
+test("legacy receipt uses the accepted prepare mode without inventing materials", () => {
+  const view = buildAgentActivityView({ runId: 'legacy-prepare', status: 'success', events: [event({
+    event_type: 'capability_selection_required', payload: { selection: {
+      reason: 'confirmation_required', composer_skill_mode: 'prepare', candidates: [rawInlineCandidate(1)],
+    } },
+  })] });
+  assert(view.selection?.prepareMode === true);
+  assert(view.selection?.candidates[0].materialRequirements === undefined);
+});
+
 test("host recovery selection keeps all delivered CTA candidates without projecting provenance fields", () => {
   const candidates = Array.from({ length: 6 }, (_, index) => rawInlineCandidate(index + 1));
   const view = buildAgentActivityView({
@@ -537,7 +566,7 @@ test("host recovery selection keeps all delivered CTA candidates without project
   assert(
     view.selection?.candidates.every((candidate) => Object.keys(candidate).every(
       (key) => [
-        "skillId", "skillVersionId", "name", "description", "action", "validatedTarget",
+        "skillId", "skillVersionId", "name", "description", "category", "materialRequirements", "action", "validatedTarget",
         "launchSummary", "warning", "handoffContext", "executionRoute", "preferredEntryShell",
         "selectionSourceTurnId",
       ].includes(key),
@@ -583,7 +612,7 @@ test("host pre-dispatch selection survives the run_skill result event that follo
   assert(
     view.selection?.candidates.every((candidate) => Object.keys(candidate).every(
       (key) => [
-        "skillId", "skillVersionId", "name", "description", "action", "validatedTarget",
+        "skillId", "skillVersionId", "name", "description", "category", "materialRequirements", "action", "validatedTarget",
         "launchSummary", "warning", "handoffContext", "executionRoute", "preferredEntryShell",
         "selectionSourceTurnId",
       ].includes(key),

@@ -91,12 +91,11 @@ export function capabilitySelectionCandidateForOrdinal(
   return selection.candidates[ordinal - 1] ?? null;
 }
 
-export function capabilitySelectionCandidateLabel(
-  candidate: AgentActivitySelectionCandidate,
-  index: number,
-): string {
-  const summary = candidate.action === "dedicated" ? "打开该能力继续" : candidate.launchSummary;
-  return `${index + 1}. ${candidate.name} · ${summary}`;
+/** Ordinary composer selections prepare the shared formal launch, without a Pi child. */
+export function capabilitySelectionNeedsMaterials(candidate: AgentActivitySelectionCandidate): boolean {
+  if (candidate.materialRequirements) return candidate.materialRequirements.chat_prepare_supported;
+  return !['previous_answer', 'artifact'].includes(candidate.contentSourceKind || '')
+    && (candidate.action === 'inline' || candidate.validatedTarget.kind === 'run_page');
 }
 
 export function dedicatedCapabilityClientRequestId(
@@ -194,6 +193,7 @@ export type CapabilitySelectionDispatcherOptions = {
   append: (
     message: CapabilitySelectionUserMessage,
     options: { body: {
+      composer_skill_mode?: null;
       requested_skill_id: string;
       requested_skill_version_id: string;
       selection_source_turn_id: string;
@@ -336,6 +336,7 @@ export function dispatchCapabilitySelection(
       { role: "user", content: visibleUserMessage },
       {
         body: {
+          ...(['previous_answer', 'artifact'].includes(candidate.contentSourceKind || '') ? { composer_skill_mode: null } : {}),
           requested_skill_id: candidate.skillId,
           requested_skill_version_id: candidate.skillVersionId,
           selection_source_turn_id: candidate.selectionSourceTurnId,

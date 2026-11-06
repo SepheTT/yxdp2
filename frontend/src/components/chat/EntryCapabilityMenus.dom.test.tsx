@@ -7,13 +7,17 @@ let skillsMode:'ok'|'empty'|'failed'='ok';
 let modelFailure=true;
 let modelUpdates=0;
 let skillsRequests=0;
+let descriptionRequests=0;
 const session={session_id:'existing',session_type:'chat',runtime_kind:'pi_v1',model_name:'model-a',message_count:1,messages:[]};
 mock('../../lib/api',{...api,
   listChatModels:async()=>({models:[{id:'model-a',name:'模型甲',default:true},{id:'model-b',name:'模型乙'}]}),
-  listSkills:async()=>{
+  getSkillRunConfigV2:async(id:string)=>{descriptionRequests++;return {skill_id:id,selected_version_id:id+'-v1',selected_version_published:true,input_schema:{fields:[]},description:id==='skill-one'?'整理一段文字':'生成一份报告'};},
+  listSkills:async(filters:Parameters<typeof import('@/lib/api').listSkills>[0])=>{
+    assert.equal(filters?.exclude_batch_wrappers,true,'both chat entries request structural wrapper filtering');
+    assert.equal(filters?.include_material_requirements,true,'both entries use the public material projection');
     skillsRequests++;
     if(skillsMode==='failed') throw new api.ApiRequestError(403,'synthetic denial');
-    return skillsMode==='empty'?[]:[skill('skill-one'),skill('skill-two',{owner_user_id:'other',published_version:'v2'}),skill('draft',{status:'draft'}),skill('archived',{archived_at:'2026-10-01'})];
+    return skillsMode==='empty'?[]:[skill('skill-one',{description:'整理一段文字',material_requirements:{description:'整理一段文字',category:'general',fields:[],file_constraints:{},chat_prepare_supported:true}}),skill('skill-two',{owner_user_id:'other',published_version:'v2',description:'生成一份报告'}),skill('draft',{status:'draft'}),skill('archived',{archived_at:'2026-10-01'})];
   },
   listDistilledDocuments:async()=>({documents:[]}),getChatSession:async()=>session,
   updateChatSession:async(_id:string,patch:object)=>{modelUpdates++;if(modelFailure)throw new api.ApiRequestError(403,'synthetic denial');return {...session,...patch};},
@@ -32,57 +36,58 @@ async function main(){
   const {TooltipProvider}=await import('../ui/tooltip');
   let passed=0;
   async function test(name:string,fn:()=>Promise<void>){cleanup();notices.length=0;await fn();passed++;console.log(`PASS ${name}`);}
-  const open=async()=>{fireEvent.click(screen.getByRole('button',{name:'工具'}));};
+  const open=async()=>{fireEvent.click(screen.getByRole('button',{name:'技能'}));};
   for(const [name,Component] of [['新任务',NewTaskComposer],['已有对话',ChatSessionPage]] as const){
     await test(`${name}同名能力均可选择且排除未发布/归档`,async()=>{
-      skillsMode='ok';render(<Component/>);await waitFor(()=>assert.ok(screen.getByRole('button',{name:'工具'})));await open();
+      skillsMode='ok';render(<Component/>);await waitFor(()=>assert.ok(screen.getByRole('button',{name:'技能'})));await open();
       await waitFor(()=>assert.equal(screen.getAllByText('同名合成能力').length,2));
-      assert.ok(screen.getByText('编号：skill-one'));assert.ok(screen.getByText('编号：skill-two'));
-      assert.ok(screen.getByText(/我的能力 · v1/));assert.ok(screen.getByText(/v2 · 更新于/));
-      assert.equal(screen.queryByText('编号：draft'),null);assert.equal(screen.queryByText('编号：archived'),null);
-      fireEvent.click(screen.getByText('编号：skill-two'));
-      assert.match((screen.getByRole('textbox') as HTMLTextAreaElement).value,/使用【同名合成能力】/);
+      await waitFor(()=>assert.ok(screen.getByText('整理一段文字')));
+      assert.ok(screen.getByText('生成一份报告'));
+      assert.equal(screen.queryByText(/编号：|更新于|我的能力/),null);
+      fireEvent.change(screen.getByRole('textbox'),{target:{value:'保留原文'}});
+      fireEvent.click(screen.getAllByText('同名合成能力')[1]);
+      assert.equal((screen.getByRole('textbox') as HTMLTextAreaElement).value,'保留原文');
+      assert.ok(screen.getByTestId('skill-material-checklist'));
+      await waitFor(()=>assert.ok(screen.getByTestId('skill-run-material-form')));
+      assert.equal(screen.queryByRole('button',{name:'打开技能运行页'}),null);
+      const beforeDescriptions=descriptionRequests;await open();
+      assert.equal(descriptionRequests,beforeDescriptions,'opening the menu never fetches a full run-config');
     });
     await test(`${name}403加载失败可重试且成功空列表有独立空态`,async()=>{
-      skillsMode='failed';render(<Component/>);await waitFor(()=>assert.ok(screen.getByRole('button',{name:'工具'})));await open();
+      skillsMode='failed';render(<Component/>);await waitFor(()=>assert.ok(screen.getByRole('button',{name:'技能'})));await open();
       await waitFor(()=>assert.ok(screen.getByText('加载能力列表失败，请重试')));
-      assert.equal(screen.queryByText('暂无可用能力'),null);
-      const before=skillsRequests;skillsMode='empty';fireEvent.click(screen.getByRole('button',{name:'重试加载能力'}));
-      await waitFor(()=>assert.ok(screen.getByText('暂无可用能力')));
+      assert.equal(screen.queryByText('暂无可用技能'),null);
+      const before=skillsRequests;skillsMode='empty';fireEvent.click(screen.getByRole('button',{name:'重试加载技能'}));
+      await waitFor(()=>assert.ok(screen.getByText('暂无可用技能')));
       assert.equal(skillsRequests,before+1);assert.equal(screen.queryByText('加载能力列表失败，请重试'),null);
     });
   }
-  await test('已有对话PATCH失败保留模型和菜单，点击同一模型可重试成功',async()=>{
+  await test('已有对话模型PATCH失败保留原模型，重试成功',async()=>{
     modelFailure=true;modelUpdates=0;let updated:unknown;
     render(<ChatView sessionId="existing" session={session as never} initialMessages={[]} initialRunProgressByToolCall={{}}
-      models={[{id:'model-a',name:'模型甲',default:true},{id:'model-b',name:'模型乙',default:false}]} skills={[]} onSessionUpdate={(s)=>{updated=s;}}/>);
-    await open();fireEvent.click(screen.getByRole('button',{name:'模型乙'}));
+      models={[{id:'model-a',name:'模型甲',default:true},{id:'model-b',name:'模型乙',default:false}]} skills={[]} onSessionUpdate={s=>{updated=s;}}/>);
+    const menu=()=>fireEvent.keyDown(screen.getByRole('button',{name:'会话菜单'}),{key:'Enter'});
+    menu();fireEvent.click(screen.getByRole('menuitem',{name:'模型乙'}));
     await waitFor(()=>assert.ok(notices.includes('切换模型失败，仍使用当前模型，请重试')));
-    assert.equal(updated,undefined);assert.ok(screen.getByRole('button',{name:/模型甲/}).querySelector('[aria-label="当前模型"]'));
-    modelFailure=false;fireEvent.click(screen.getByRole('button',{name:'模型乙'}));
-    await waitFor(()=>assert.equal((updated as {model_name:string}).model_name,'model-b'));
-    assert.equal(modelUpdates,2);await waitFor(()=>assert.equal(screen.queryByRole('button',{name:'模型乙'}),null));
+    assert.equal(updated,undefined);modelFailure=false;
+    menu();fireEvent.click(screen.getByRole('menuitem',{name:'模型乙'}));
+    await waitFor(()=>assert.equal((updated as {model_name:string}).model_name,'model-b'));assert.equal(modelUpdates,2);
   });
-  await test('模型锁定时不能发起PATCH',async()=>{
-    const before=modelUpdates;render(<ChatView sessionId="existing" session={session as never} initialMessages={[]}
-      initialRunProgressByToolCall={{}} modelSelectionLocked models={[{id:'model-b',name:'模型乙',default:false}]} skills={[]} onSessionUpdate={()=>{}}/>);
-    await open();const button=screen.getByRole('button',{name:'模型乙'}) as HTMLButtonElement;
-    assert.equal(button.disabled,true);fireEvent.click(button);assert.equal(modelUpdates,before);
+  await test('锁定模型在会话菜单只读，专属对话无跨技能菜单',async()=>{
+    const before=modelUpdates;render(<ChatView sessionId="existing" session={{...session,session_type:'pinned_skill',pinned_skill_id:'fixed'} as never}
+      initialMessages={[]} initialRunProgressByToolCall={{}} modelSelectionLocked skills={[skill('other')] as never} skillsError="failed"
+      models={[{id:'model-a',name:'模型甲',default:true}]} onSessionUpdate={()=>{}}/>);
+    assert.equal(screen.queryByRole('button',{name:'技能'}),null);
+    fireEvent.keyDown(screen.getByRole('button',{name:'会话菜单'}),{key:'Enter'});
+    assert.ok(screen.getByText('模型 · 本会话已锁定'));assert.ok(screen.getByText('模型甲'));
+    assert.equal(screen.queryByRole('menuitem',{name:'模型甲'}),null);assert.equal(modelUpdates,before);
   });
-  await test('专属对话隐藏全部跨能力选择和失败重试入口',async()=>{
-    render(<ChatView sessionId="existing" session={{...session,session_type:'pinned_skill',pinned_skill_id:'fixed'} as never}
-      initialMessages={[]} initialRunProgressByToolCall={{}} skills={[skill('other')] as never} skillsError="加载能力列表失败，请重试"
-      onRetrySkills={()=>{throw new Error('pinned retry forbidden');}} models={[{id:'model-a',name:'模型甲',default:true}]} onSessionUpdate={()=>{}}/>);
-    await open();assert.ok(screen.getByRole('button',{name:/模型甲/}));assert.equal(screen.queryByText('同名合成能力'),null);
-    assert.equal(screen.queryByRole('searchbox'),null);assert.equal(screen.queryByText('插入能力提示'),null);
-    assert.equal(screen.queryByRole('button',{name:'重试加载能力'}),null);
-  });
-  await test('同名能力点击回传各自ID',async()=>{
-    const ids:string[]=[];render(<TooltipProvider><ChatInputArea input="" onInputChange={()=>{}} onSubmit={()=>{}} onKeyDown={()=>{}} onStop={()=>{}}
-      status="ready" models={[]} currentModel="" onModelChange={async()=>{}} skills={[skill('one'),skill('two')] as never}
-      onSkillSelect={(_prompt,id)=>ids.push(id)} attachedFiles={[]} onFileSelect={()=>{}} onRemoveFile={()=>{}} fileInputRef={{current:null}}
-      referencedFiles={[]} onOpenReferencePicker={()=>{}} onRemoveReference={()=>{}} onClearContext={()=>{}} messagesLength={0} canSubmit={false} hasUploadingFiles={false}/></TooltipProvider>);
-    await open();fireEvent.click(screen.getByText('编号：one'));await open();fireEvent.click(screen.getByText('编号：two'));
+  await test('同名技能点击回传各自ID，菜单不展示内部标识',async()=>{
+    const ids:string[]=[];render(<ChatInputArea input="" onInputChange={()=>{}} onSubmit={()=>{}} onKeyDown={()=>{}} onStop={()=>{}}
+      status="ready" skills={[skill('one'),skill('two')] as never} onSkillSelect={id=>{ids.push(id);}} attachedFiles={[]}
+      onFileSelect={()=>{}} onRemoveFile={()=>{}} fileInputRef={{current:null}} referencedFiles={[]} onOpenReferencePicker={()=>{}}
+      onRemoveReference={()=>{}} canSubmit={false} hasUploadingFiles={false}/>);
+    await open();fireEvent.click(screen.getAllByText('同名合成能力')[0]);await open();fireEvent.click(screen.getAllByText('同名合成能力')[1]);
     assert.deepEqual(ids,['one','two']);
   });
   await test('回复复制被拒绝明确失败，重试成功才显示已复制',async()=>{

@@ -193,6 +193,8 @@ class AgentDefaultPolicyTests(unittest.TestCase):
             "frozen_target_json": {
                 "caller_role": "member",
                 "current_user_message": "use the selected skill",
+                "composer_skill_mode": "prepare",
+                "composer_intent": "material_task",
                 "runtime_file_ids": ["file-1"],
                 "kb_scope": {"doc_ids": ["doc-1"]},
                 "structured_skill_target": structured_target,
@@ -255,6 +257,8 @@ class AgentDefaultPolicyTests(unittest.TestCase):
             from_run.call_args.kwargs["audit_source_context"]["structured_skill_target"],
             structured_target,
         )
+        self.assertEqual(from_run.call_args.kwargs['audit_source_context']['composer_skill_mode'], 'prepare')
+        self.assertEqual(from_run.call_args.kwargs['audit_source_context']['composer_intent'], 'material_task')
         self.assertIs(build_tools.call_args.kwargs["run_ctx"], run_context)
         tool_set.dispatch.assert_called_once_with(
             "run_skill",
