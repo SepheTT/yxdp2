@@ -649,11 +649,11 @@ def admit_units(frozen, sources, units):
         sources["S" + str(len(sources)+1)] = unit
 
 
-def model_sources(sources, version=LEGACY_VERSION, *, section_context=False, table_rows_in_order=False, whole_document=False):
+def model_sources(sources, version=LEGACY_VERSION, *, section_context=False, table_rows_in_order=False, whole_document=False, table_positions=False):
     if any(u.get('source_type') == 'label_package' for u in sources.values()):
         from app.services.label_qa_source_service import public_metadata
         ordinary = {k: u for k, u in sources.items() if u.get('source_type') != 'label_package'}
-        values = {v['citation']: v for v in model_sources(ordinary, version, section_context=section_context, table_rows_in_order=table_rows_in_order, whole_document=whole_document)} if ordinary else {}
+        values = {v['citation']: v for v in model_sources(ordinary, version, section_context=section_context, table_rows_in_order=table_rows_in_order, whole_document=whole_document, table_positions=table_positions)} if ordinary else {}
         return [values[key] if key in values else {
             'citation': key, 'unit_ref': unit['candidate_id'], 'document_title': unit['doc_title'],
             'page_no': None, 'locator': unit['paragraph_id'], 'text': unit['text'],
@@ -683,6 +683,11 @@ def model_sources(sources, version=LEGACY_VERSION, *, section_context=False, tab
         # from joined display text. Public and expanded citation have one scope.
         visible["citation"] = key
         visible["text"] = authority["text"]
+        if table_positions and authority.get('_table_model_view'):
+            # Presentation travels separately from the unchanged citation binding.
+            visible['_table_model_view'] = authority['_table_model_view']
+            ref = authority['structural_ref']
+            visible['_model_table_key'] = (authority['doc_id'], authority['parse_run_id'], authority['projection_id'], ref['table_id'])
         if whole_document and authority.get('_whole_document_view'):
             if authority.get('source_type') == 'table_row':
                 ref = authority['structural_ref']
@@ -764,6 +769,7 @@ def compact_model_payload(frozen, payload, system):
 
 
 def generation_messages(frozen, sources, traces, feedback, can_lookup, *, answerability=None):
+    from app.services.source_qa_model_view import VERSION as POSITION_MODEL_VIEW, VERSION_V4
     new_whole = frozen.get('whole_document_policy') == WHOLE_DOCUMENT_POLICY
     trim_history = new_whole and any(d.get('history_trimmed') and d.get('fallback_path') == 'whole_document'
         for t in traces for d in t.get('whole_document', []))
@@ -771,7 +777,7 @@ def generation_messages(frozen, sources, traces, feedback, can_lookup, *, answer
         "sources": model_sources(sources, frozen["version"],
             section_context=frozen.get("section_context_policy") == SECTION_CONTEXT_POLICY,
             table_rows_in_order=frozen.get("table_group_policy") == TABLE_GROUP_POLICY,
-            whole_document=new_whole), "can_lookup": can_lookup,
+            whole_document=new_whole, table_positions=frozen.get('model_view_policy') == POSITION_MODEL_VIEW), "can_lookup": can_lookup,
         "scope": "本次已读资料；未证明全文穷尽",
         "reading_scope": [{"reads": t.get("reads", [])} for t in traces
             if not (frozen.get("supplement_input_policy") == SUPPLEMENT_INPUT_POLICY
@@ -789,8 +795,7 @@ def generation_messages(frozen, sources, traces, feedback, can_lookup, *, answer
     system = generation_system(frozen["version"], frozen.get("operation_notice_policy"),
         frozen.get("evidence_policy"), frozen.get("answer_fidelity_policy"), frozen.get("recognition_policy"), frozen.get("self_contained_policy"),
         frozen.get("section_context_policy"))
-    from app.services.source_qa_model_view import VERSION as WHOLE_MODEL_VIEW
-    if new_whole and frozen.get('model_view_policy') == WHOLE_MODEL_VIEW and any(
+    if new_whole and frozen.get('model_view_policy') in {VERSION_V4, POSITION_MODEL_VIEW} and any(
             u.get('_whole_document_view') and u.get('source_type') == 'table_row' for u in sources.values()):
         system += ("\n全文表格中，row 和 table 指向的 tables 表头、表注、关系是该 S 编号 text 的结构化视图，"
                    "替代重复渲染文本。引用范围仍绑定原行及核验过的上下文，不包含同表其他行；"

@@ -1509,6 +1509,8 @@ def _raw_candidate_from_row(
     }
     if isinstance(row.get("table_context"), dict):
         candidate["table_context"] = dict(row["table_context"])
+    if isinstance(row.get("_table_model_view"), dict):
+        candidate["_table_model_view"] = row["_table_model_view"]
     source_ref = row.get("source_ref")
     if source_ref is None:
         source_ref = {}

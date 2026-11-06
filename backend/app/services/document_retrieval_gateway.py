@@ -1938,6 +1938,8 @@ def _hydrate_structural_refs(conn: Any, candidates: list[dict[str, Any]]) -> Non
                     )
                 ):
                     candidate["table_context"] = table_context
+                    from app.services.source_qa_table_view import table_view
+                    candidate["_table_model_view"] = table_view(table, row, table_rows, cells_by_id, table_context)
                     from app.services.document_evidence_status_service import table_snapshot
                     candidate["evidence_recognition"] = table_snapshot(candidate, table, row, cells_by_id)
         source_identity = candidate.get("source_identity")
