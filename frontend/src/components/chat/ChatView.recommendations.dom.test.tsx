@@ -48,6 +48,21 @@ function show() { return render(<ChatView sessionId="existing" session={{ sessio
   initialRunProgressByToolCall={{ tool: progress }} models={[]} skills={[skill] as never} onSessionUpdate={() => {}} />); }
 afterEach(() => { cleanup(); posts.length = reads.length = 0; configStatus = 'valid'; sessionStorage.clear(); });
 
+test('terminal no-match receipt is promoted to the existing recommendation surface after history restore', () => {
+  const events = progress.events;
+  progress.events = [{ seq: 1, event_type: 'capability_selection_required', status: 'done', label: '暂无可用技能', created_at: '2026-11-06T00:00:00Z',
+    payload: { selection: { reason: 'no_match', candidates: [], composer_skill_mode: 'prepare', composer_intent: 'material_task' } } }];
+  try {
+    show();
+    assert.equal(screen.getAllByTestId('skill-recommendation-cards').length, 1);
+    assert.match(screen.getByRole('status').textContent || '', /当前没有能处理这份材料的可用技能/);
+    assert.ok(screen.getByText(/联系管理员安装/));
+    assert.equal(screen.queryByRole('button', { name: /用这个：/ }), null);
+    assert.equal(posts.length, 0);
+    assert.equal(reads.length, 0);
+  } finally { progress.events = events; }
+});
+
 test('restored recommendation preserves text and exact version; sending uses C formal launch', async () => {
   show();
   assert.equal(screen.getAllByTestId('skill-recommendation-cards').length, 1);

@@ -12,6 +12,7 @@ import json
 from typing import Any
 
 from app.core.database import fetch_one
+from app.services.agent_material_prepare_policy import DISCOVERY_TOOLS, discovery_only
 from app.services.agent_runtime_contracts import canonical_sha256
 from app.services.tool_runtime.capability_decision_state import CapabilityDecisionState
 from app.services.tool_runtime.sandbox_dispatch_context import OrchestrationState, ToolRuntimeCounters
@@ -345,6 +346,8 @@ def reserve_host_tool(
     if str(host["attempt_id"]) != attempt_id or host["state"] != "active":
         raise AgentHostPolicyError("agent_host_tool_state_invalid", status_code=409)
     frozen = dict(host.get("frozen_target_json") or {})
+    if discovery_only(frozen) and tool_name not in DISCOVERY_TOOLS:
+        raise AgentHostPolicyError('material_prepare_tool_forbidden', status_code=403)
     # A preparation turn can discover/confirm, never reserve or dispatch a child,
     # including a stale default/requested/ordinal target at round zero.
     if frozen.get('composer_skill_mode') == 'prepare' and tool_name == 'run_skill':
@@ -603,13 +606,14 @@ def create_default_host_run_from_binding(
         pinned_document = validate_dispatch_binding(conn, session_id=str(row["chat_session_id"]), dispatch=context)
     except ValueError as exc:
         raise AgentHostPolicyError(str(exc), status_code=409) from exc
-    composable_qfo = persisted_contract is None and composable_qfo_runtime_available()
+    composable_qfo = persisted_contract is None and not discovery_only(context) and composable_qfo_runtime_available()
     tool_specs = get_default_agent_tool_specs(
         controlled_contract=(
             dict(persisted_contract) if isinstance(persisted_contract, dict) else None
         ),
         composable_qfo=composable_qfo,
         fixed_document=pinned_document is not None,
+        material_prepare=discovery_only(context),
     )
     from types import SimpleNamespace
     from app.services.runtime_limits import capacity_limits
@@ -644,7 +648,7 @@ def create_default_host_run_from_binding(
         "model_route_fingerprint": row.get("route_fingerprint"),
         "tool_specs": tool_specs,
     }
-    if persisted_contract is not None:
+    if persisted_contract is not None and not discovery_only(context):
         controlled_prompt = controlled_system_prompt_for_contract(persisted_contract)
         frozen_target["controlled_publication_contract"] = dict(persisted_contract)
         frozen_target["controlled_publication_contract_hash"] = canonical_sha256(

@@ -27,6 +27,12 @@ export type SkillRecommendationCardsProps = {
 };
 
 export function SkillRecommendationCards({ selection, chatStatus, submitting, onSelectCapability, onDeclineCapability }: SkillRecommendationCardsProps) {
+  if (selection.reason === 'no_match' && selection.prepareMode && !selection.candidates.length) {
+    return <div className="space-y-2 rounded-md border border-faint bg-surface-raised p-3" data-testid="skill-recommendation-cards" role="status">
+      <p className="text-sm font-medium">暂无可用技能</p>
+      <p className="text-sm">当前没有能处理这份材料的可用技能（或你还没有可用技能）。可从“技能”菜单选择，或联系管理员安装。</p>
+    </div>;
+  }
   if (!selection.candidates.length) return null;
   return <div className="space-y-3" data-testid="skill-recommendation-cards">
     <p className="text-sm font-medium">请选择一个能力继续</p>

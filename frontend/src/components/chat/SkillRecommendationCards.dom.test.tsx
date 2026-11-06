@@ -3,6 +3,7 @@ import { afterEach, test } from 'node:test';
 import React from 'react';
 import './entry-audit-test-support';
 import type { AgentActivitySelectionCandidate } from './agentActivity';
+import { buildAgentActivityView } from './agentActivity';
 const { render, fireEvent, cleanup } = require('@testing-library/react') as typeof import('@testing-library/react');
 const { SkillRecommendationCards } = require('./SkillRecommendationCards') as typeof import('./SkillRecommendationCards');
 const candidate: AgentActivitySelectionCandidate = {
@@ -16,6 +17,25 @@ afterEach(cleanup);
 test('no candidates renders no recommendation surface', () => {
   const view = render(<SkillRecommendationCards selection={{ reason: 'confirmation_required', candidates: [], seq: 1 }} chatStatus="ready" submitting={false} />);
   assert.equal(view.container.textContent, '');
+});
+test('restored platform no-match selection renders the shared empty state with menu and admin guidance', () => {
+  const activity = buildAgentActivityView({ runId: 'r', status: 'success', events: [{ seq: 1,
+    event_type: 'capability_selection_required', status: 'done', label: '暂无可用技能', created_at: '2026-11-06T00:00:00Z',
+    payload: { selection: { reason: 'no_match', candidates: [], composer_skill_mode: 'prepare', composer_intent: 'material_task' } } }] });
+  assert.equal(activity.title, '暂无可用技能');
+  assert.equal(activity.selection?.reason, 'no_match');
+  const view = render(<SkillRecommendationCards selection={activity.selection!} chatStatus="ready" submitting={false} />);
+  assert.equal(view.getAllByTestId('skill-recommendation-cards').length, 1);
+  assert.match(view.getByRole('status').textContent || '', /当前没有能处理这份材料的可用技能/);
+  assert.match(view.container.textContent || '', /“技能”菜单选择，或联系管理员安装/);
+  assert.equal(view.queryAllByRole('button').length, 0);
+  assert.doesNotMatch(view.container.textContent || '', /资料处理执行失败|增强核验|请选择一个能力继续/);
+});
+test('an arbitrary empty selection cannot claim a material no-match outcome', () => {
+  const activity = buildAgentActivityView({ runId: 'r', status: 'success', events: [{ seq: 1,
+    event_type: 'capability_selection_required', status: 'done', label: '暂无可用技能', created_at: '2026-11-06T00:00:00Z',
+    payload: { selection: { reason: 'no_match', candidates: [] } } }] });
+  assert.equal(activity.selection, undefined);
 });
 test('shared card displays public materials and passes the precise candidate only on click', () => {
   const selected: AgentActivitySelectionCandidate[] = [];

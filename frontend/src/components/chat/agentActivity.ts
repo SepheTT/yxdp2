@@ -64,7 +64,7 @@ export type AgentActivityDeliveryRecovery = {
 };
 
 export type AgentActivitySelection = {
-  reason: "ambiguous" | "confirmation_required";
+  reason: "ambiguous" | "confirmation_required" | "no_match";
   prepareMode?: boolean;
   moreAvailable?: boolean;
   candidates: AgentActivitySelectionCandidate[];
@@ -346,6 +346,12 @@ function buildSelection(events: RunProgressEvent[]): AgentActivitySelection | un
       ? { reason: "confirmation_required", candidates: [entryShell] }
       : asRecord(payload.selection);
     const rawReason = cleanString(selection.reason);
+    if (rawReason === 'no_match' && selection.composer_skill_mode === 'prepare'
+      && selection.composer_intent === 'material_task' && Array.isArray(selection.candidates)
+      && selection.candidates.length === 0) {
+      latest = { reason: 'no_match', candidates: [], prepareMode: true, seq: event.seq };
+      continue;
+    }
     if (rawReason !== "ambiguous" && rawReason !== "confirmation_required") continue;
     const rawCandidates = Array.isArray(selection.candidates) ? selection.candidates : [];
     const candidates = rawCandidates.slice(0, 20).flatMap((value) => {
@@ -597,7 +603,7 @@ export function buildAgentActivityView(
   const notices = status === "success" ? [] : buildNotices(events, incidents, discovery);
   const awaitingUserSelection = status === "success" && Boolean(selection);
   const compact = !sourceQa && status === "success" && !awaitingUserSelection && tasks.length === 0 && !discovery && !selection && skillCalls.length === 0 && notices.length === 0;
-  const title = awaitingUserSelection
+  const title = selection?.reason === 'no_match' ? '暂无可用技能' : awaitingUserSelection
     ? "等待选择能力"
     : status === "running"
     ? "正在处理你的请求"
