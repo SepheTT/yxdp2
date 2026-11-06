@@ -24,6 +24,7 @@ export function RecordPicker({ open, onOpenChange, skillId, value, onConfirm, ma
   open: boolean; onOpenChange: (open: boolean) => void; skillId: string; value: SelectedRecord[];
   onConfirm: (records: SelectedRecord[]) => void; max?: number;
 }) {
+  const single = max === 1;
   const [draft, setDraft] = useState(value);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [q, setQ] = useState("");
@@ -52,7 +53,7 @@ export function RecordPicker({ open, onOpenChange, skillId, value, onConfirm, ma
   }, [skillId, q, location, ready, ran, period, from, to]);
   const { items, result, loading, setLoading, error, setError, epoch, retry } = useEncounterPage(open, filters, page);
   const counts = { total: result?.total || 0, selectable: result?.selectable_count || 0 };
-  useEffect(() => { if (open) { setDraft(value); setConfirmDiscard(false); setError(""); setNotice(""); setVersionRecord(null); } }, [open, value, setError]);
+  useEffect(() => { if (open) { setDraft(single ? value.slice(-1) : value); setConfirmDiscard(false); setError(""); setNotice(""); setVersionRecord(null); } }, [open, value, setError, single]);
   useEffect(() => {
     if (!result) return;
     // The server supplies options/counts with the page; no hidden encounter scan.
@@ -64,6 +65,7 @@ export function RecordPicker({ open, onOpenChange, skillId, value, onConfirm, ma
   function changeFilter(fn: () => void) { epoch.current++; setLoading(true); setPage(0); setVersionRecord(null); setNotice(""); fn(); }
   function toggle(rows: PatientRecordEncounter[], checked: boolean) {
     if (!checked) { const ids = new Set(rows.map(row => row.encounter_id)); setDraft(previous => previous.filter(row => !ids.has(row.encounter_id))); return; }
+    if (single) { const row = selectedRecord(rows[0]); if (row) { setDraft([row]); setError(""); } return; }
     const additions = rows.filter(row => !selectedIds.has(row.encounter_id)).map(row => selectedRecord(row)).filter((row): row is SelectedRecord => Boolean(row));
     if (draft.length + additions.length > max) { setError(`一次最多选择 ${max} 份病历，请调整选择。`); return; }
     setDraft(previous => [...previous, ...additions]); setError("");
@@ -95,7 +97,7 @@ export function RecordPicker({ open, onOpenChange, skillId, value, onConfirm, ma
     else onOpenChange(false);
   }
   return <><Dialog open={open} onOpenChange={next => { if (!next) requestClose(); }}><DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-5xl" onPointerDownOutside={event => event.preventDefault()} onInteractOutside={event => event.preventDefault()}>
-    <DialogHeader><DialogTitle>选择病历</DialogTitle><DialogDescription>一次最多 {max} 份；只选择准备完成的病历。</DialogDescription></DialogHeader>
+    <DialogHeader><DialogTitle>选择病历</DialogTitle><DialogDescription>{single ? '选择一份准备完成的病历。' : <>一次最多 {max} 份；只选择准备完成的病历。</>}</DialogDescription></DialogHeader>
     <div className="flex flex-wrap items-center gap-2">
       <Input type="search" aria-label="搜索病历" placeholder="姓名、病案号" className="min-w-52 flex-1" value={q} onChange={e => changeFilter(() => setQ(e.target.value))} />
       <select aria-label="医院或来源" className={selectClass} value={location} onChange={e => changeFilter(() => setLocation(e.target.value))}><option value="">全部医院 / 来源</option>{locations.map(v => <option key={v}>{v}</option>)}</select>
@@ -108,7 +110,7 @@ export function RecordPicker({ open, onOpenChange, skillId, value, onConfirm, ma
     {ready && !loading && !q.trim() && !location && period === "all" && !ran && organizingCount > 0
       ? <p role="status" className="text-sm text-muted-foreground">另有 {organizingCount} 份病历尚未就绪，准备完成后才能选</p> : null}
     <div className="overflow-x-auto rounded-md border" aria-busy={loading}><table className="w-full text-left text-sm"><thead className="bg-muted"><tr>
-      <th className="p-3"><input type="checkbox" aria-label="全选本页" disabled={loading || selecting || !selectable.length} checked={selectable.length > 0 && selectable.every(row => selectedIds.has(row.encounter_id))} onChange={e => toggle(selectable, e.target.checked)} /></th>
+      <th className="p-3">{!single && <input type="checkbox" aria-label="全选本页" disabled={loading || selecting || !selectable.length} checked={selectable.length > 0 && selectable.every(row => selectedIds.has(row.encounter_id))} onChange={e => toggle(selectable, e.target.checked)} />}</th>
       {["病历", "病案号", "医院 / 来源", "就诊时间", "这个能力"].map(label => <th key={label} className="p-3 font-medium">{label}</th>)}</tr></thead>
       <tbody>{!loading && items.map(row => {
         const chosen = draft.find(record => record.encounter_id === row.encounter_id);
@@ -116,14 +118,14 @@ export function RecordPicker({ open, onOpenChange, skillId, value, onConfirm, ma
         return <Fragment key={row.encounter_id}><tr className={`border-t ${runnable ? "" : "text-muted-foreground"}`}><td className="p-3"><input type="checkbox" aria-label={runnable ? `选择${title}` : `${title} ${patientRecordNotReadyReason()}`} disabled={!runnable || selecting} checked={selectedIds.has(row.encounter_id)} onChange={e => toggle([row], e.target.checked)} /></td>
           <td className="p-3">{title}<br /><button type="button" className="underline" disabled={selecting} aria-label={`选择${title}的版本`} onClick={() => setVersionRecord(current => current === row.encounter_id ? null : row.encounter_id)}>选择版本</button>{chosen && <span className="ml-2">已固定{chosen.versionSequence ? `第 ${chosen.versionSequence} 版` : "默认版本"}</span>}</td><td className="p-3">{row.identifier_summary.find(v => v.identifier_type === "medical_record_no")?.raw_value || "—"}</td><td className="p-3">{encounterLocationDisplay(row) || "—"}</td><td className="p-3">{encounterDate(row.encounter_time) || "—"}</td><td className="p-3">{!runnable ? patientRecordNotReadyReason() : latest ? `这个能力最近一次：${localTime(latest.created_at)} · ${latest.conclusion || ({failed:"失败",cancelled:"已取消",running:"运行中",queued:"排队中"}[latest.status] || "暂无结论")}` : "没跑过"}</td></tr>
           {versionRecord === row.encounter_id && <tr><td colSpan={6} className="p-3"><RecordVersionChoices encounterId={row.encounter_id} requireReady disabled={selecting} actionLabel="选择此版" onChoose={version => {
-            if (!selectedIds.has(row.encounter_id) && draft.length >= max) { setError(`一次最多选择 ${max} 份病历，请调整选择。`); return; }
-            setDraft(previous => [...previous.filter(record => record.encounter_id !== row.encounter_id), { encounter_id: row.encounter_id, version_id: version.version_id, versionSequence: version.upload_sequence, record: row, runReady: true }]);
+            if (!single && !selectedIds.has(row.encounter_id) && draft.length >= max) { setError(`一次最多选择 ${max} 份病历，请调整选择。`); return; }
+            setDraft(previous => [...(single ? [] : previous.filter(record => record.encounter_id !== row.encounter_id)), { encounter_id: row.encounter_id, version_id: version.version_id, versionSequence: version.upload_sequence, record: row, runReady: true }]);
             setError(""); setVersionRecord(null);
           }} /></td></tr>}
         </Fragment>;
       })}</tbody></table>{loading ? <p role="status" className="p-4">正在加载病历…</p> : !items.length ? <p className="p-4 text-sm">没有符合条件的病历</p> : null}</div>
     <div className="flex items-center justify-between text-sm text-muted-foreground"><span>共 {counts.total} 份 · 第 {page + 1} / {Math.max(1, Math.ceil(counts.total / PAGE_SIZE))} 页</span><div className="flex gap-2"><Button variant="outline" disabled={page === 0 || loading || selecting} onClick={() => setPage(p => p - 1)}>上一页</Button><Button variant="outline" disabled={(page + 1) * PAGE_SIZE >= counts.total || loading || selecting} onClick={() => setPage(p => p + 1)}>下一页</Button></div></div>
-    <Button className="justify-start px-0" variant="link" disabled={loading || selecting || !counts.selectable} onClick={() => void selectAll()}>把筛选出来的 {counts.total} 份全部选上</Button>
+    {!single && <Button className="justify-start px-0" variant="link" disabled={loading || selecting || !counts.selectable} onClick={() => void selectAll()}>把筛选出来的 {counts.total} 份全部选上</Button>}
     {notice ? <p role="status" className="text-sm text-muted-foreground">{notice}</p> : null}
     <div className="flex items-center justify-between border-t pt-4"><span className="text-sm">已选 <strong>{draft.length}</strong> 份 <Button variant="link" disabled={selecting} onClick={() => setDraft([])}>清空</Button></span><div className="flex gap-2"><Button variant="outline" onClick={requestClose}>取消</Button><Button disabled={selecting} onClick={() => { onConfirm(draft); onOpenChange(false); }}>确定（{draft.length} 份）</Button></div></div>
   </DialogContent></Dialog>

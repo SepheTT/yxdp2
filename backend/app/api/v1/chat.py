@@ -4486,6 +4486,17 @@ async def api_send_message(
                 req.requested_skill_version_id or ""
             ).strip(),
         }
+        if req.composer_record is not None:
+            if req.composer_skill_mode != 'prepare' or req.composer_intent != 'material_task':
+                raise HTTPException(422, 'composer_record_requires_material_preparation')
+            from app.services.patient_record_access import encounter, version
+            from app.services.patient_record_versions import resolve
+            with get_conn() as conn:
+                encounter(conn, req.composer_record.encounter_id, current_user)
+                record_version = version(conn, req.composer_record.version_id, current_user)
+                if resolve(conn, record_version.get('encounter_id')) != resolve(conn, req.composer_record.encounter_id):
+                    raise HTTPException(422, 'composer_record_version_mismatch')
+            request_identity['composer_record'] = req.composer_record.model_dump()
         if req.source_qa_mode is not None:
             request_identity["source_qa_mode"] = req.source_qa_mode
         if req.selection_source_turn_id:
@@ -4611,6 +4622,8 @@ async def api_send_message(
     all_snapshots = upload_snapshots + ref_snapshots
 
     meta_kwargs = {}
+    if ingress_owner == 'pi_ordinary' and req.composer_record is not None:
+        meta_kwargs['tool_args_json'] = json.dumps({'composer_record': req.composer_record.model_dump()}, ensure_ascii=False)
     if upload_snapshots:
         meta_kwargs["attachment_ids_json"] = json.dumps(
             [s["file_id"] for s in upload_snapshots], ensure_ascii=False

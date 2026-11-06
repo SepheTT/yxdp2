@@ -74,7 +74,7 @@ export function useComposerMaterials(skill: ComposerSkill | null, attached: Atta
     void hydrateRunPreselection([{ encounter_id: pending.encounterId, version_id: pending.versionId }], config?.skill_id || '').then(rows => {
       if (!live) return;
       const recordFields = config ? materialFields(config).filter(f => f.type === 'encounter' || f.type === 'list<encounter>') : [];
-      if (recordFields.length === 1) { setDraft(d => ({ ...d, recordsByField: { ...d.recordsByField, [String(recordFields[0].key)]: [...new Map([...(d.recordsByField[String(recordFields[0].key)] || []), ...rows].map(r => [`${r.encounter_id}:${r.version_id}`, r])).values()] }, preparing: false, preparationError: undefined, refreshResults: [] })); consumePending.current?.(); }
+      if (recordFields.length === 1) { setDraft(d => ({ ...d, recordsByField: { ...d.recordsByField, [String(recordFields[0].key)]: recordFields[0].type === 'encounter' ? rows : [...new Map([...(d.recordsByField[String(recordFields[0].key)] || []), ...rows].map(r => [`${r.encounter_id}:${r.version_id}`, r])).values()] }, preparing: false, preparationError: undefined, refreshResults: [] })); consumePending.current?.(); }
       else { setPendingRecords(rows); consumePending.current?.(); setDraft(d => ({ ...d, preparing: false })); }
     }).catch(reason => { if (live) setDraft(d => ({ ...d, preparing: false, preparationError: reason instanceof Error ? reason.message : '固定版本病历暂不可用' })); });
     return () => { live = false; };

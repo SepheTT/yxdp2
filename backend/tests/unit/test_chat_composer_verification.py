@@ -1,6 +1,7 @@
 """Exercise the actual acceptance caller while leaving the Source QA contract strict."""
 from contextlib import ExitStack
 import asyncio
+import json
 import unittest
 from unittest.mock import patch
 
@@ -12,7 +13,7 @@ from backend.tests.unit import test_chat_reference_retrieval as ingress_fixture
 
 
 class ComposerVerificationTests(unittest.TestCase):
-    def accept(self, *, task=None, mode='source_qa', prepare=True):
+    def accept(self, *, task=None, mode='source_qa', prepare=True, record=None, record_access_error=None, version_encounter='encounter'):
         session = dict(session_id='s1', runtime_kind='pi_v1', runtime_lifecycle_state='open',
                        session_type='chat', message_count=0,
                        source_qa_preferences={'default': 'source-qa/v2'})
@@ -29,6 +30,8 @@ class ComposerVerificationTests(unittest.TestCase):
             request_fields['composer_skill_mode'] = 'prepare'
         if task == 'material':
             request_fields['composer_intent'] = 'material_task'
+        if record is not None:
+            request_fields['composer_record'] = record
         if task == 'upload':
             request_fields['file_ids'] = ['upload-id']
         if task == 'retry':
@@ -47,6 +50,9 @@ class ComposerVerificationTests(unittest.TestCase):
             mock('app.services.chat_content_work_context_service.build_content_work_context', return_value={})
             mock('app.api.v1.chat._recent_session_runtime_file_ids', return_value=inherited)
             mock('app.api.v1.chat._soft_validate_inherited_runtime_file_ids', return_value=inherited)
+            mock('app.services.patient_record_access.encounter', side_effect=record_access_error, return_value={'encounter_id': 'encounter'})
+            mock('app.services.patient_record_access.version', return_value={'encounter_id': version_encounter})
+            mock('app.services.patient_record_versions.resolve', side_effect=lambda conn, eid: 'encounter' if eid == 'merged-member' else eid)
             qa = mock('app.services.source_qa_service.accept_context', return_value={'frozen': True})
             accepted = mock('app.services.agent_runtime_chat_adapter.accept_turn', return_value={'turn_id': 'new'})
             execute = mock('app.api.v1.chat.execute')
@@ -64,6 +70,30 @@ class ComposerVerificationTests(unittest.TestCase):
                 self.assertEqual(context['runtime_file_ids'], ['inherited-upload'])
             self.assertEqual(context['composer_skill_mode'], 'prepare' if prepare else None)
             return accepted.call_args.kwargs
+
+    def test_record_recommendation_persists_minimal_identity_in_message_meta_and_replay_identity(self):
+        record = dict(encounter_id='encounter', version_id='fixed-version', label='合成病历')
+        accepted = self.accept(task='material', record=record)
+        self.assertEqual(json.loads(accepted['message_meta']['tool_args_json']), {'composer_record': record})
+        self.assertEqual(accepted['request_identity']['composer_record'], record)
+        self.assertNotIn('composer_record', accepted['dispatch_context'])
+
+    def test_record_identity_rejects_denied_access_and_mismatched_version(self):
+        record = dict(encounter_id='encounter', version_id='fixed-version', label='合成病历')
+        with self.assertRaises(HTTPException) as denied:
+            self.accept(task='material', record=record, record_access_error=HTTPException(404, 'PATIENT_RECORD_ENCOUNTER_NOT_FOUND'))
+        self.assertEqual(denied.exception.status_code, 404)
+        with self.assertRaises(HTTPException) as mismatch:
+            self.accept(task='material', record=record, version_encounter='different')
+        self.assertEqual(mismatch.exception.detail, 'composer_record_version_mismatch')
+
+    def test_record_identity_accepts_an_existing_merged_encounter_member(self):
+        self.accept(task='material', record=dict(encounter_id='encounter', version_id='fixed-version', label='合成病历'), version_encounter='merged-member')
+
+    def test_record_metadata_cannot_be_sent_outside_material_preparation(self):
+        with self.assertRaises(HTTPException) as caught:
+            self.accept(record=dict(encounter_id='encounter', version_id='fixed-version', label='合成病历'))
+        self.assertEqual(caught.exception.detail, 'composer_record_requires_material_preparation')
 
     def test_material_recommendation_ignores_both_modes_and_omission_without_preference_write(self):
         for mode in ('source_qa', 'enhanced', None):

@@ -231,6 +231,8 @@ export function pendingFirstTurnRequestBody(pending: PendingFirstTurn): SendChat
     content: pending.content,
     ...(pending.composerSkillMode ? { composer_skill_mode: pending.composerSkillMode } : {}),
     ...(pending.composerIntent ? { composer_intent: pending.composerIntent } : {}),
+    ...(pending.materialRecord ? { composer_record: { encounter_id: pending.materialRecord.encounterId,
+      version_id: pending.materialRecord.versionId, label: pending.materialRecord.label } } : {}),
     client_message_id: pending.submissionId,
     ...(sourceQaMode ? { source_qa_mode: sourceQaMode } : {}),
   };

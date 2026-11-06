@@ -60,6 +60,7 @@ import { MessageBlockRenderer } from "@/components/chat/MessageBlockRenderer";
 import { RunProgressList } from "@/components/chat/RunProgress";
 import { useArtifactPanel } from "@/components/chat/useArtifactPanel";
 import { PatientRecordChat } from "./PatientRecordChat";
+import { patientRecordDisplay } from '@/lib/patient-records';
 import { ChatSkillRunCard } from "./ChatSkillRunCard";
 import { useChatSkillLaunch } from './useChatSkillLaunch';
 import { isDedicatedSkillRunEntry } from '@/lib/skill-launch';
@@ -972,6 +973,7 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
     })
     : null;
   const [menuSkill, setMenuSkill] = useState<ComposerSkill | null>(null);
+  const materials = useComposerMaterials(menuSkill, attachedFiles, referencedFiles, pendingRecord, () => setPendingRecord(null));
   const configuredRequestTransport: ChatRequestTransport = session.session_type === "knowledge_query"
     ? "fast_answer"
     : session.session_type === "chat"
@@ -1098,6 +1100,7 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
         ? requestBody as Record<string, unknown>
         : {};
       if (selectionBody.composer_intent === 'material_task') body.composer_intent = 'material_task';
+      if (selectionBody.composer_record) body.composer_record = selectionBody.composer_record;
       if (typeof selectionBody.retry_source_message_id === "string") {
         body.retry_source_message_id = selectionBody.retry_source_message_id;
         body.client_message_id = selectionBody.client_message_id;
@@ -1265,6 +1268,13 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
           if (!href) throw Error('技能运行入口不可用，请从技能菜单重新选择');
           router.push(href);
         } else {
+          // An explicit current draft wins; otherwise use only this recommendation's accepted user turn.
+          const hasDraftRecord = pendingRecord || materials.pendingRecords.length || Object.values(materials.draft.recordsByField).some(rows => rows.length);
+          if (!hasDraftRecord && candidate.selectionSourceTurnId) {
+            const record = (messages as unknown as ReturnType<typeof toInitialMessages>)
+              .find(message => message.role === 'user' && message.composerRecord?.source_turn_id === candidate.selectionSourceTurnId)?.composerRecord;
+            if (record) setPendingRecord({ encounterId: record.encounter_id, versionId: record.version_id, label: record.label });
+          }
           setMenuSkill({ skillId: candidate.skillId, versionId: candidate.skillVersionId, name: candidate.name,
             source: 'recommendation', selectionSourceTurnId: candidate.selectionSourceTurnId });
         }
@@ -1291,7 +1301,8 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
         setStreamError("无法继续所选能力，请重试");
       },
     });
-  }, [append, beginActiveRequest, configuredRequestTransport, kbAnswerMode, router, setInput, documentMode, session.session_type]);
+  }, [append, beginActiveRequest, configuredRequestTransport, kbAnswerMode, router, setInput, documentMode, session.session_type,
+    messages, pendingRecord, materials]);
 
   const declineCapability = useCallback((selectionSourceTurnId: string) => {
     if (!policyAllowsSendRef.current) return;
@@ -1540,7 +1551,6 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
     setMessages(toInitialMessages(full.messages) as unknown as Message[]);
     setInput(''); setAttachedFiles([]); setReferencedFiles([]); setMenuSkill(null); setDismissDefault(true);
   });
-  const materials = useComposerMaterials(menuSkill, attachedFiles, referencedFiles, pendingRecord, () => setPendingRecord(null));
   const skillReady = session.chat_skill_launch_supported === true && Boolean(materials.config && !isDedicatedSkillRunEntry(materials.config)
     && validateSkillMaterials(materials.config, materials.draft).ready);
   const canSubmit = !skillLaunch.busy && policyAllowsSend && !lifecycleBusy && (skillLaunch.pending ? true : menuSkill ? skillReady && !materials.pendingRecords.length : !menuSkill && policyAllowsSend && !lifecycleBusy && !modelGeneralSubmitting && !submitBlockedReason && !!(input.trim() || attachedFiles.some((f) => f.fileId) || referencedFiles.length > 0));
@@ -1906,8 +1916,14 @@ const OrdinaryChatView = forwardRef<ChatViewHandle, ChatViewProps>(function Chat
       };
       composerSubmissionRef.current = submission;
       composerRetryMessageRef.current = { id: submission.id, content: submission.draft };
+      const record = pendingRecord || (materials.pendingRecords.length === 1 ? {
+        encounterId: materials.pendingRecords[0].encounter_id, versionId: materials.pendingRecords[0].version_id,
+        label: patientRecordDisplay(materials.pendingRecords[0].record).title,
+      } : null);
       void append({ id: submission.id, role: "user", content: submission.content }, {
-        ...(materialTask ? { body: { composer_intent: 'material_task' } } : {}),
+        ...(materialTask ? { body: { composer_intent: 'material_task', ...(record ? { composer_record: {
+          encounter_id: record.encounterId, version_id: record.versionId, label: record.label,
+        } } : {}) } } : {}),
       }).then(() => {
         if (!submission.accepted && !submission.failed && !userStoppedRef.current) {
           setStreamError("消息未发送，输入和附件已保留，请重试。");
