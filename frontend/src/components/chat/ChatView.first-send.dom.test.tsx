@@ -160,7 +160,7 @@ async function main(){
  console.log('First-send draft DOM: acceptance, rejection, pre-network abort, retry ×2, duplicate guard, newer edit, unaccepted handoff passed');
  // Accepted Pi retries identify the durable source message and use a fresh run key.
  sessionType='chat';responseMode='hold';releaseResponse=undefined;
- const retryView=render(<ChatView sessionId="native-retry" session={{session_id:'native-retry',session_type:'chat',runtime_kind:'pi_v1'} as never}
+ const retryView=render(<ChatView sessionId="native-retry" session={{session_id:'native-retry',session_type:'chat',runtime_kind:'pi_v1',source_qa_enabled:true,source_qa_preferences:{default:'source-qa/v2'}} as never}
   initialMessages={[]} initialRunProgressByToolCall={{}} models={[]} skills={[]} onSessionUpdate={()=>{}}/>);
  fireEvent.change(screen.getByRole('textbox'),{target:{value:'都不用，直接处理'}});
  const retryStart=requests.length;
@@ -174,6 +174,7 @@ async function main(){
  assert.equal(requests[retryStart+1].body.retry_source_message_id,requests[retryStart].body.client_message_id);
  assert.notEqual(requests[retryStart+1].body.client_message_id,requests[retryStart].body.client_message_id);
  assert.equal(requests[retryStart+1].body.content,'都不用，直接处理');
+ assert.equal('source_qa_mode' in requests[retryStart+1].body,false);
  cleanup();
  responseMode='success';sessionType='chat';
  const {NewTaskComposer}=await import('./NewTaskComposer');
@@ -221,6 +222,7 @@ async function main(){
  sourceQaEnabled=false;
  console.log('Source QA new task DOM: automatic library scope, both modes first request and follow-up, scoped reference = 3 passed');
  for(const selected of [false,true]){
+  sourceQaEnabled=true;
   currentSessionId='new-task-'+selected;sessionStorage.clear();
   const view=render(<React.StrictMode><NewTaskEntry/></React.StrictMode>);
   await upload(view);
@@ -244,6 +246,7 @@ async function main(){
   assert.equal(requests[before].body.content,'新任务合成指令');
   assert.equal(requests[before].body.requested_skill_id,selected?'synthetic-skill':undefined);
   assert.deepEqual(requests[before].body.file_ids,['synthetic-file']);
+  assert.equal('source_qa_mode' in requests[before].body,false);
   await waitFor(()=>assert.equal(readPendingFirstTurn(sessionStorage,currentSessionId),null));
   assert.equal(view.queryByText('synthetic.txt'),null);
   cleanup();

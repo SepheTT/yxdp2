@@ -20,7 +20,7 @@ mock('@/components/skill-run/RecordPicker', {
 mock('@/lib/api', { ...api,
   getUserId: () => 'synthetic-user',
   listSkills: async () => [skill],
-  listChatModels: async () => ({ models: [], chat_skill_launch_supported: true }),
+  listChatModels: async () => ({ models: [], chat_skill_launch_supported: true, source_qa_enabled: true, source_qa_default_enabled: true }),
   getSkillRunConfigV2: async () => ({ ...skill, can_run: true, selected_version_id: 'pinned-v1', selected_version_published: true,
     input_schema: { fields: [{ key: 'record', label: '病历', type: 'encounter', required: true }] } }),
   listRunnableEncounters: async () => ({ items: [record.record], total: 1 }),
@@ -44,7 +44,7 @@ globalThis.fetch = async (_url, options) => {
 const { render, screen, fireEvent, waitFor, cleanup } = require('@testing-library/react') as typeof import('@testing-library/react');
 const { NewTaskComposer } = require('./NewTaskComposer') as typeof import('./NewTaskComposer');
 const { ChatView } = require('./ChatView') as typeof import('./ChatView');
-const session = { session_id: 'existing', session_type: 'chat', runtime_kind: 'pi_v1', runtime_lifecycle_state: 'open', chat_skill_launch_supported: true, default_skill_id: 'record-skill', default_skill_name: '固定病历检查' };
+const session = { session_id: 'existing', session_type: 'chat', runtime_kind: 'pi_v1', runtime_lifecycle_state: 'open', chat_skill_launch_supported: true, default_skill_id: 'record-skill', default_skill_name: '固定病历检查', source_qa_enabled: true, source_qa_preferences: { default: 'source-qa/v2' } };
 afterEach(() => { cleanup(); sessionStorage.clear(); creates = 0; nav = []; posts = []; ordinary = []; history = []; loseResponse = failCreation = failNavigation = false; });
 async function chooseRecord() {
   await waitFor(() => assert.ok(screen.getByRole('button', { name: '选择病历' })));
@@ -54,14 +54,17 @@ async function chooseRecord() {
 }
 test('new task sends a material-only fixed record into a formal run, with no Pi first-turn', async () => {
   render(<NewTaskComposer />);
+  await waitFor(() => assert.equal(screen.getByRole('button', { name: '标准' }).getAttribute('aria-pressed'), 'true'));
   await waitFor(() => assert.equal((screen.getByRole('button', { name: '技能' }) as HTMLButtonElement).disabled, false));
   fireEvent.click(screen.getByRole('button', { name: '技能' }));
   fireEvent.click(await screen.findByText('固定病历检查'));
   await chooseRecord();
+  assert.equal(screen.queryByRole('button', { name: '标准' }), null);
   fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
   await waitFor(() => assert.deepEqual(nav, ['/chat/new-chat']));
   assert.equal(creates, 1); assert.equal(posts.length, 1); assert.equal(ordinary.length, 0);
   assert.equal(posts[0].skill_version_id, 'pinned-v1');
+  assert.equal('source_qa_mode' in posts[0], false);
   assert.deepEqual(posts[0].general_input, { record: { encounter_id: 'record', version_id: 'fixed-old' } });
   assert.equal(posts[0].chat_origin?.user_text, '');
   assert.equal(posts[0].chat_origin?.session_id, 'new-chat');
@@ -77,6 +80,7 @@ test('existing default expands materials, retries an uncertain launch with the s
   await waitFor(() => assert.equal(screen.getAllByRole('region', { name: '技能运行结果' }).length, 1));
   assert.equal(creates, 0); assert.equal(posts.length, 2); assert.deepEqual(posts[0], posts[1]); assert.equal(ordinary.length, 0);
   assert.equal(posts[0].chat_origin?.session_id, 'existing');
+  assert.equal('source_qa_mode' in posts[0], false);
 });
 test('dismissing this draft default allows an ordinary prepare-mode question without changing session preference', async () => {
   render(<ChatView sessionId="existing" session={session as never} initialMessages={[]} initialRunProgressByToolCall={{}} models={[]} skills={[skill] as never} onSessionUpdate={() => {}} />);
@@ -87,6 +91,7 @@ test('dismissing this draft default allows an ordinary prepare-mode question wit
   await waitFor(() => assert.equal(ordinary.length, 1));
   assert.equal(ordinary[0].composer_skill_mode, 'prepare');
   assert.equal(ordinary[0].requested_skill_id, undefined);
+  assert.equal('source_qa_mode' in ordinary[0], false);
   assert.equal(posts.length, 0);
 });
 

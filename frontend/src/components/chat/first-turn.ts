@@ -1,6 +1,7 @@
 import type { KbAnswerMode } from "@/components/chat/kb-answer-routing";
 import type { ChatSession, SendChatMessageBody } from "@/lib/api";
 import type { DocumentInteractionMode } from "@/lib/document-grounded-chat";
+import { composerSourceQaMode } from './composer-state';
 
 export const PENDING_FIRST_TURN_CONTRACT_VERSION = 2 as const;
 
@@ -224,12 +225,14 @@ export function removePendingFirstTurn(
 }
 
 export function pendingFirstTurnRequestBody(pending: PendingFirstTurn): SendChatMessageBody {
+  const sourceQaMode = composerSourceQaMode(pending.sourceQaMode,
+    Boolean(pending.composerIntent === 'material_task' || pending.materialRecord || pending.requestedSkillId || pending.files.length));
   const body: SendChatMessageBody = {
     content: pending.content,
     ...(pending.composerSkillMode ? { composer_skill_mode: pending.composerSkillMode } : {}),
     ...(pending.composerIntent ? { composer_intent: pending.composerIntent } : {}),
     client_message_id: pending.submissionId,
-    ...(pending.sourceQaMode ? {source_qa_mode: pending.requestedSkillId || pending.files.length ? "enhanced" as const : pending.sourceQaMode} : {}),
+    ...(sourceQaMode ? { source_qa_mode: sourceQaMode } : {}),
   };
   const fileIds = pending.files.map((file) => file.fileId);
   const uploaded = new Set(fileIds);
