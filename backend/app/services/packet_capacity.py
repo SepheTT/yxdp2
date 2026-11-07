@@ -57,7 +57,9 @@ class PacketBudget(ToolLoopBudget):
         if parent.max_attempts is not None:
             self.max_attempts = max(0, parent.max_attempts - parent.attempts)
 
-    def admit(self, payload):
+    def admit(self, payload, *, input_reserved=False):
+        # input_reserved: a transport retry of a request already counted in
+        # total_input; it still passes the time, size and attempt guards.
         if self.admission_check is not None:
             self.admission_check()
         if self.remaining() <= 0:
@@ -66,5 +68,5 @@ class PacketBudget(ToolLoopBudget):
             raise ToolLoopBudgetExceeded('input_cap')
         if self.max_attempts is not None and self.attempts >= self.max_attempts:
             raise ToolLoopBudgetExceeded('model_attempt_cap')
-        if self.max_total_input is not None and self.total_input + self.admission_tokens(payload) > self.max_total_input:
+        if not input_reserved and self.max_total_input is not None and self.total_input + self.admission_tokens(payload) > self.max_total_input:
             raise ToolLoopBudgetExceeded('cumulative_input_cap')
