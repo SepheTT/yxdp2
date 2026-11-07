@@ -38,6 +38,27 @@ class PacketExecutorTests(unittest.TestCase):
         self.assertEqual(checks,['admit','admit'])
         self.assertIsNone(PacketBudget(budget).admission_check)
 
+    def test_transport_retry_reuses_input_reservation_but_keeps_attempt_cap(self):
+        parent=ToolLoopBudget(SimpleNamespace());parent.max_attempts=2;parent.max_total_input=100000
+        budget=PacketBudget(parent)
+        payload={'messages':[{'role':'user','content':'x'*400}]}
+        reserved=budget.reserve_attempt(payload)
+        total=budget.total_input
+        self.assertEqual(budget.reserve_attempt(payload,retry_reserved=reserved),reserved)
+        self.assertEqual((budget.attempts,budget.total_input),(2,total))
+        with self.assertRaisesRegex(ToolLoopBudgetExceeded,'model_attempt_cap'):
+            budget.reserve_attempt(payload,retry_reserved=reserved)
+
+    def test_transport_retry_is_not_blocked_by_its_own_cumulative_reservation(self):
+        parent=ToolLoopBudget(SimpleNamespace());parent.max_attempts=4
+        payload={'messages':[{'role':'user','content':'x'*400}]}
+        budget=PacketBudget(parent)
+        reserved=budget.reserve_attempt(payload)
+        budget.max_total_input=budget.total_input
+        self.assertEqual(budget.reserve_attempt(payload,retry_reserved=reserved),reserved)
+        with self.assertRaisesRegex(ToolLoopBudgetExceeded,'cumulative_input_cap'):
+            budget.reserve_attempt({'messages':[{'role':'user','content':'y'*400}]})
+
     def test_shape_rejects_multiple_rows_wrong_pair_and_extra_keys(self):
         resource=self.resource(); args=packets.example_submission(resource)
         response=lambda a:dict(tool_calls=[dict(function=dict(name='append_table_rows',arguments=json.dumps(a)))])
