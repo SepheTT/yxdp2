@@ -2,7 +2,10 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.routing import APIRoute
+from fastapi.responses import JSONResponse
+from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, Field
 from typing import Optional
 from uuid import UUID
@@ -55,8 +58,46 @@ from app.services import authoring_form_describe_service as form_describe
 from app.services import authoring_assist_service as assist
 from app.services import authoring_form_service as forms
 from app.services import workflow_form_service as workflow_forms
+from app.schemas.authoring_questions import ConfirmQuestionRequest, CompleteQuestionnaireRequest, ConfirmQuestionGroupRequest
 
-router = APIRouter(prefix="/general-authoring", tags=["general-authoring"])
+def _questionnaire_action_guard(request: Request, conn=Depends(get_db),
+                                current_user: CurrentUser = Depends(require_role('member'))):
+    draft_id = request.path_params.get('form_draft_id')
+    if not draft_id:
+        return
+    suffix = request.url.path.split('/forms/' + str(draft_id), 1)[-1]
+    if suffix in {'', '/shape-confirm', '/complete'} or (suffix.startswith(('/questions/', '/question-groups/')) and suffix.endswith('/confirm')):
+        return
+    try:
+        forms.reject_question_form(forms._owned(conn, str(draft_id), current_user.user_id))
+    except forms.AuthoringFormError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+
+
+class _QuestionnaireValidationRoute(APIRoute):
+    def get_route_handler(self):
+        original = super().get_route_handler()
+        async def handler(request):
+            try:
+                return await original(request)
+            except RequestValidationError as exc:
+                # FastAPI's default error echoes invalid input. An unpaired
+                # surrogate then makes the error response itself fail UTF-8.
+                try:
+                    body = await request.json()
+                except ValueError:
+                    raise exc
+                new_flow = isinstance(body, dict) and (body.get('authoring_flow') == 'questions_v1'
+                    or isinstance(body.get('form'), dict) and 'authoring_questions' in body['form'])
+                if new_flow or '/questions/' in request.url.path or '/question-groups/' in request.url.path or request.url.path.endswith('/complete'):
+                    return JSONResponse(status_code=422, content={'detail': {'code': 'questionnaire_input_invalid',
+                        'message': '填写内容的格式、字符或容量未通过检查；已保存的草稿保持不变。'}})
+                raise
+        return handler
+
+
+router = APIRouter(prefix="/general-authoring", tags=["general-authoring"], route_class=_QuestionnaireValidationRoute,
+                   dependencies=[Depends(_questionnaire_action_guard)])
 
 # Form persistence uses the router's existing Skill Studio feature gate and
 # member role; no model-readiness/session/experimental flag is required.
@@ -76,13 +117,14 @@ def create_form_endpoint(payload: CreateAuthoringFormRequest, conn=Depends(get_d
                          current_user: CurrentUser = Depends(require_role("member"))):
     return _form_call(forms.create_form, conn, current_user,
                       create_request_id=str(payload.create_request_id), form=payload.form,
+                      authoring_flow=payload.authoring_flow,
                       is_admin=current_user.role == "admin")
 
 
 @router.get("/forms")
 def list_forms_endpoint(page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100),
                         conn=Depends(get_db), current_user: CurrentUser = Depends(require_role("member"))):
-    return _form_call(forms.list_forms, conn, current_user, page=page, page_size=page_size)
+    return _form_call(forms.list_forms, conn, current_user, page=page, page_size=page_size, is_admin=current_user.role == 'admin')
 
 
 @router.post('/forms/reopen')
@@ -118,7 +160,29 @@ def update_form_endpoint(form_draft_id: UUID, payload: UpdateAuthoringFormReques
                          current_user: CurrentUser = Depends(require_role("member"))):
     return _form_call(forms.update_form, conn, current_user, form_draft_id=str(form_draft_id),
                       expected_revision=payload.expected_revision, form=payload.form, preview_run_id=payload.preview_run_id,
+                      request_id=payload.request_id, questionnaire_edits=payload.questionnaire_edits,
                       is_admin=current_user.role == "admin")
+
+
+@router.post('/forms/{form_draft_id}/questions/{question_id}/confirm')
+def confirm_question_endpoint(form_draft_id: UUID, question_id: UUID, payload: ConfirmQuestionRequest,
+                              conn=Depends(get_db), current_user: CurrentUser = Depends(require_role('member'))):
+    return _form_call(forms.confirm_question, conn, current_user, form_draft_id=str(form_draft_id),
+        question_id=str(question_id), payload=payload.model_dump(), is_admin=current_user.role == 'admin')
+
+
+@router.post('/forms/{form_draft_id}/complete')
+def complete_questionnaire_endpoint(form_draft_id: UUID, payload: CompleteQuestionnaireRequest,
+                                    conn=Depends(get_db), current_user: CurrentUser = Depends(require_role('member'))):
+    return _form_call(forms.complete_question_form, conn, current_user, form_draft_id=str(form_draft_id),
+        payload=payload.model_dump(), is_admin=current_user.role == 'admin')
+
+
+@router.post('/forms/{form_draft_id}/question-groups/{group_id}/confirm')
+def confirm_question_group_endpoint(form_draft_id: UUID, group_id: str, payload: ConfirmQuestionGroupRequest,
+                                    conn=Depends(get_db), current_user: CurrentUser = Depends(require_role('member'))):
+    return _form_call(forms.confirm_question_group, conn, current_user, form_draft_id=str(form_draft_id),
+        group_id=group_id, payload=payload.model_dump(), is_admin=current_user.role == 'admin')
 
 
 @router.delete("/forms/{form_draft_id}")
@@ -145,6 +209,7 @@ class ShapeConfirmRequest(BaseModel):
     model_config = {'extra': 'forbid'}
     expected_revision: int = Field(ge=0, strict=True)
     shape: dict
+    group_confirmation: ConfirmQuestionGroupRequest | None = None
 
 
 class AssistChoiceRequest(BaseModel):
@@ -267,6 +332,7 @@ def shape_confirm_endpoint(form_draft_id: UUID, payload: ShapeConfirmRequest, co
     try:
         return _form_call(assist.confirm_form_shape, conn, current_user, form_draft_id=str(form_draft_id),
                           expected_revision=payload.expected_revision, shape=payload.shape,
+                          **({'group_confirmation': payload.group_confirmation.model_dump()} if payload.group_confirmation else {}),
                           is_admin=current_user.role == 'admin')
     except ValidationError as exc:
         raise HTTPException(status_code=422, detail='author_shape_invalid') from exc

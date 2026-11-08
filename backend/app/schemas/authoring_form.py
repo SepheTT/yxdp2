@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field, TypeAdapter, model_serializer, model_vali
 from app.schemas.workflow_cards import WorkflowCards, Key
 from app.schemas.decision import Decision
 from app.schemas.author_shape import BatchReportRequirement, AuthorShape, ShapeConfirmation
+from app.schemas.authoring_questions import QuestionnaireMarker, QuestionnaireState, QuestionnaireEdit
 
 FormAssetRole = Literal['input_sample', 'output_sample', 'template', 'reference', 'script', 'readme']
 FormState = Literal['editing', 'generated', 'applied', 'published', 'archived']
@@ -158,6 +159,7 @@ class AuthoringFormInput(CommonFormInput):
     questions: list[DecisionQuestion] = Field(default_factory=list, max_length=256)
     decision_confirmation: DecisionConfirmation | None = None
     decision_chapter_reviews: dict[str, str] = Field(default_factory=dict, max_length=256)
+    authoring_questions: QuestionnaireState | None = None
 
     @model_validator(mode='before')
     @classmethod
@@ -194,7 +196,7 @@ class AuthoringFormInput(CommonFormInput):
             data.pop('show_normal_items', None)
         if not self.focus_scope_label:
             data.pop('focus_scope_label', None)
-        for key in ('author_shape', 'author_shape_confirmation', 'batch_report'):
+        for key in ('author_shape', 'author_shape_confirmation', 'batch_report', 'authoring_questions'):
             if getattr(self, key) is None:
                 data.pop(key, None)
         if self.decision is None:
@@ -250,6 +252,14 @@ class WorkflowFormInput(CommonFormInput):
 AuthoringForm = Union[AuthoringFormInput, WorkflowFormInput]
 
 
+class WritableAuthoringFormInput(AuthoringFormInput):
+    # Receipts, stable IDs and the denominator are never deserialised as public writes.
+    authoring_questions: QuestionnaireMarker | None = None
+
+
+WritableAuthoringForm = Union[WritableAuthoringFormInput, WorkflowFormInput]
+
+
 def parse_form(value) -> AuthoringForm:
     # Missing mode in existing JSONB records retains the ability contract.
     return TypeAdapter(AuthoringForm).validate_python(value)
@@ -258,14 +268,17 @@ def parse_form(value) -> AuthoringForm:
 class CreateAuthoringFormRequest(BaseModel):
     model_config = {'extra': 'forbid'}
     create_request_id: UUID
-    form: AuthoringForm = Field(default_factory=AuthoringFormInput)
+    form: WritableAuthoringForm = Field(default_factory=WritableAuthoringFormInput)
+    authoring_flow: Literal['questions_v1'] | None = None
 
 
 class UpdateAuthoringFormRequest(BaseModel):
     model_config = {'extra': 'forbid'}
     expected_revision: int = Field(ge=0, strict=True)
-    form: AuthoringForm
+    form: WritableAuthoringForm
     preview_run_id: FileId | None = None
+    request_id: str | None = Field(default=None, min_length=1, max_length=128, pattern=r'^[A-Za-z0-9_.:-]+$')
+    questionnaire_edits: list[QuestionnaireEdit] | None = Field(default=None, max_length=2000)
 
 
 class ReopenAuthoringFormRequest(BaseModel):

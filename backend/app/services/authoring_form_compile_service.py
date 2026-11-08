@@ -423,6 +423,7 @@ def deterministic_form_checks(form, catalog, resources, *, bundle, asset_errors,
 def prepare_form(conn, *, form_draft_id, expected_revision, user_id, is_admin=False,
                  retry_checks=False, no_concern_reference_check_ids=None, no_concern_requires_tools=None, scope_overrides=None, llm_client=None):
     row = forms._owned(conn, form_draft_id, user_id)
+    forms.reject_question_form(row)
     if parse_form(row['form_json']).mode == 'workflow':
         from app.services.workflow_form_service import prepare_workflow_form
         return prepare_workflow_form(conn, form_draft_id=form_draft_id, expected_revision=expected_revision,
@@ -602,6 +603,7 @@ def prepare_form(conn, *, form_draft_id, expected_revision, user_id, is_admin=Fa
 def generate_form(conn, *, form_draft_id, expected_revision, prepared_hash, checks_review_hash,
                   user_id, is_admin=False, review_mode='organized', store=None):
     row = forms._owned(conn, form_draft_id, user_id)
+    forms.reject_question_form(row)
     if parse_form(row['form_json']).mode == 'workflow':
         from app.services.workflow_form_service import generate_workflow_form
         return generate_workflow_form(conn, form_draft_id=form_draft_id, expected_revision=expected_revision,

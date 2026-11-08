@@ -275,7 +275,9 @@ async function advance(ms: number) {
   }
 }
 async function openNew() {
-  window.history.replaceState(null, "", "/skill-studio/create");
+  // This suite covers the preserved workflow-child/legacy form path. B1's
+  // root creation path has its own zero-assistant DOM suite.
+  window.history.replaceState(null, "", "/skill-studio/create?workflow_context=legacy-child-entry");
   render(<FormPage />); await settle();
 }
 /** A new ability past the first screen: step ① (what kind of job, basis), nothing saved yet. */
@@ -461,7 +463,7 @@ test('failed version recovery blocks writes and retries the same reopen request'
   window.history.replaceState(null, '', '/skill-studio/create?skill_id=skill-one&version_id=version-old');
   render(<FormPage />); await settle();
   assert.ok(screen.getByRole('alert'));
-  for (const radio of screen.getAllByRole('radio')) assert.equal((radio as HTMLButtonElement).disabled, true);
+  assert.equal(screen.queryAllByRole('radio').length, 0, 'unread provenance must not mount any legacy editor effects');
   assert.equal(calls.some(c => c.name === 'create' || c.name === 'update'), false);
   const request = calls.find(c => c.name === 'reopen')!.args[0]; loadError = null;
   await click('重新加载填写内容');
@@ -702,7 +704,8 @@ test("late prepare is discarded after a processing change", async () => {
 test("failed initial restore cannot silently create a different draft", async () => {
   loadError = new api.ApiRequestError(404, "missing"); await mount(true);
   assert.ok(screen.getByRole("alert"));
-  for (const radio of screen.getAllByRole("radio")) assert.equal((radio as HTMLButtonElement).disabled, true);
+  assert.equal(screen.queryAllByRole('radio').length, 0, 'unknown flow stays on the recovery screen');
+  assert.equal(calls.some(c => ['prepare','review','propose'].includes(c.name)), false);
   loadError = null; await click("重新加载填写内容"); assert.equal(calls.filter(call => call.name === "create").length, 0);
   assert.equal(currentStep(), 2);
 });
@@ -1330,7 +1333,7 @@ function described(extra: Record<string, unknown> = {}) {
 }
 function describeBox() { return document.getElementById("describe-text") as HTMLTextAreaElement; }
 function noteWith(pattern: RegExp) { return screen.queryAllByRole("note").find(item => pattern.test(item.textContent || "")); }
-test("new ability opens on describe first with both choices and no saved draft", async () => {
+test("legacy workflow-child ability opens on describe first with both choices and no saved draft", async () => {
   await openNew();
   assert.ok(screen.getByLabelText("把需求写下来，或者整段贴进来"));
   assert.match(document.body.textContent || "", /写清楚查什么、凭什么判断、结果要什么样/);

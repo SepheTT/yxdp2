@@ -1313,6 +1313,9 @@ def create_session(
     form_session_id: str | None = None,
 ) -> dict[str, Any]:
     """Create a session.  Never calls the model and never writes a business row."""
+    if form_source:
+        from app.services import authoring_form_service as forms
+        forms.reject_question_source(conn, form_source, user_id)
     session_store = store or GeneralAuthoringDraftStore()
     object_type = str(payload.get("object_type") or "")
     operation = str(payload.get("operation") or "create")
@@ -1662,6 +1665,8 @@ def validate_candidate_for_session(
     natural-language turn, ``PUT /candidate`` and Apply — comes through this
     function, so there is one place where the two can disagree.
     """
+    from app.services.authoring_form_service import reject_question_source
+    reject_question_source(conn, session.get('form_source'), user_id)
     from app.services.runtime_capability_catalog_service import build_runtime_capability_catalog, validate_catalog_selection, catalog_requires_resources
     # Brief freshness must use the confirmation view, not a candidate-dependent
     # inventory hash. Keep discovery narrowed to this session for selection/ACL.

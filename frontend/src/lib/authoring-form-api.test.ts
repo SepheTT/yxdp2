@@ -3,8 +3,24 @@ import { test } from "node:test";
 import {
   ApiRequestError, createAuthoringForm, getAuthoringForm,
   listAuthoringForms, updateAuthoringForm, prepareAuthoringForm, generateAuthoringForm, draftAuthoringFormFromText,
+  confirmAuthoringQuestion, completeAuthoringQuestionnaire, confirmAuthoringQuestionGroup, confirmAuthoringShape,
   type AuthoringFormAssetRole, type AuthoringFormDraft, type AuthoringFormInput,
 } from "./api";
+
+test('group and shape confirmation send one family and the exact displayed scope/source attestations',async()=>{
+  const payload={expected_revision:7,request_id:'group-request',family_id:'G6.availability',group_members_hash:'a'.repeat(64),
+    group_readback_hash:'b'.repeat(64),decision_bundle_hash:'c'.repeat(64),targets_before_hash:'d'.repeat(64),displayed_coverage_hash:'e'.repeat(64),
+    acknowledges_displayed_scope:true as const,source_context_attestations:{'decision:0':'f'.repeat(64)}};
+  await withFetch({success:true,data:{form_draft_id:'same-draft'}},200,async calls=>{
+    await confirmAuthoringQuestionGroup('a/b','G6.availability',payload);
+    assert.ok(calls[0].url.endsWith('/forms/a%2Fb/question-groups/G6.availability/confirm'));
+    assert.deepEqual(JSON.parse(String(calls[0].init.body)),payload);
+    const shape={kind:'row' as const,show:'all',fields:[{key:'content',label:'合成内容',type:'text',options:[],multi:false}],sections:[],conclusion:null};
+    await confirmAuthoringShape('a/b',7,shape,{...payload,family_id:'G8.shape'});
+    assert.deepEqual(JSON.parse(String(calls[1].init.body)),{expected_revision:7,shape,group_confirmation:{...payload,family_id:'G8.shape'}});
+    assert.equal(calls.length,2);
+  });
+});
 
 const roles: AuthoringFormAssetRole[] = ["input_sample", "output_sample", "template", "reference", "script", "readme"];
 const form: AuthoringFormInput = {
@@ -32,6 +48,24 @@ test("create transports partial raw form and six asset roles without model or ow
     assert.equal(calls[0].init.method, "POST");
     assert.deepEqual(JSON.parse(String(calls[0].init.body)), { create_request_id: "request", form });
     assert.deepEqual(form.assets.map((a) => a.role), roles);
+  });
+});
+
+test('questionnaire writes transport only the writable marker and typed edits; actions bind the readback', async () => {
+  const marker = {schema_version: 'authoring_questions/v1' as const, original_requirement: '  作者原话\r\n仅、不、除外 '};
+  const questionForm = {...form, authoring_questions: marker};
+  await withFetch({success:true,data:draft},200,async calls => {
+    await createAuthoringForm({create_request_id:'request',form:questionForm,authoring_flow:'questions_v1'});
+    await updateAuthoringForm('a/b',{expected_revision:1,form:questionForm,request_id:'edit-request',questionnaire_edits:[
+      {action:'add_item',kind:'aspect',label:'合成方面'}]});
+    const hashes={answer_hash:'a'.repeat(64),readback_hash:'b'.repeat(64),source_hash:'c'.repeat(64),target_before_hash:'d'.repeat(64)};
+    await confirmAuthoringQuestion('a/b','q/1',{expected_revision:2,request_id:'confirm-request',disposition:'author',...hashes});
+    await completeAuthoringQuestionnaire('a/b',{expected_revision:3,request_id:'complete-request',readback_hash:'e'.repeat(64)});
+    assert.ok(calls[2].url.endsWith('/forms/a%2Fb/questions/q%2F1/confirm'));
+    assert.ok(calls[3].url.endsWith('/forms/a%2Fb/complete'));
+    assert.deepEqual(JSON.parse(String(calls[0].init.body)).form.authoring_questions,marker);
+    assert.deepEqual(JSON.parse(String(calls[2].init.body)),{expected_revision:2,request_id:'confirm-request',disposition:'author',...hashes});
+    assert.ok(calls.every(call=>!/(prepare|generate|proposal|session)/.test(call.url)));
   });
 });
 test("list is paginated and reads do not use browser cache or session ids", async () => {
