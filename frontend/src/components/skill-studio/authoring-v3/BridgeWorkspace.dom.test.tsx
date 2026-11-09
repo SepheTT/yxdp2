@@ -192,3 +192,28 @@ test('a restored running trial uses saved stage states and hides a declared unne
   assert.equal(screen.queryByText('正在整理病程…'),null);assert.equal(screen.queryByText('已整理病程'),null);
   assert.ok(screen.getByText('已逐项检查'));assert.equal(calls.some(c=>c.name==='runner'),false);
 });
+
+
+test('background card shows the exact C4 words beside editable full-course categories',async()=>{
+  const data=bridge();data.suggestions.background_source_ids=['source-a'];
+  data.records_requirement={facts:'作者原话：001 与空值均保留。\n并需类别乙的更正。',limit:'作者原话：概括不能替代原行。'};
+  controlled(data);await settle();const section=screen.getByRole('region',{name:'还要参考哪些记录'});
+  assert.ok(within(section).getByText(/作者原话：001 与空值均保留/));
+  assert.ok(section.textContent?.includes(data.records_requirement.facts));
+  assert.ok(section.textContent?.includes(data.records_requirement.limit));
+  fireEvent.click(within(section).getByRole('button',{name:'修改'}));await settle();
+  const dialog=screen.getByRole('dialog');assert.equal((within(dialog).getByRole('checkbox',{name:'类别乙'}) as HTMLInputElement).checked,false);
+  fireEvent.click(within(dialog).getByRole('checkbox',{name:'类别乙'}));
+  fireEvent.click(within(dialog).getByRole('button',{name:'保存参考背景'}));await settle();
+  assert.ok(section.textContent?.includes('全部类别甲、类别乙'));
+});
+
+test('preview separates whole-record non-target count from this-object background count',async()=>{
+  const data=crossSampleBridge();previewResult={source_revision:7,identity:{},sample:data.samples[0]||null,
+    object_count:2,check_count:2,item_count:4,background_count:3,unknown_count:0,
+    objects:[{object_id:'object-one',name:'合成对象',sources:[],issues:[],background_count:4}]};
+  controlled(data);await settle();await click('用这个样例看看会查哪些记录');
+  const dialog=screen.getByRole('dialog');assert.ok(within(dialog).getByText('另有 3 条记录只作参考'));
+  assert.ok(within(dialog).getByText('这一条还会参考 4 条记录'));
+  assert.ok(within(dialog).getByText('这里只预览材料范围，最终以试跑结果为准。'));
+});

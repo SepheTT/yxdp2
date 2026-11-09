@@ -308,7 +308,7 @@ def authoring_bridge_sources(conn, *, user_id, is_admin):
         entries=entries, unknown_type_policy=value['unknown_type_policy'],
         narrative_scope=dict(version=value['version'], document_types=narrative,
             verified_free_text_data_types=value['verified_free_text_data_types']),
-        default_background_source_ids=list(groups))
+        default_background_source_ids=[])
 
 
 def validate_bridge_source_scope(snapshot, version):

@@ -69,7 +69,7 @@ def effective_confirmation(confirmation):
     return value
 
 
-def propose(checkpoint, capabilities, *, source_id=None):
+def propose(checkpoint, capabilities, *, source_id=None, required_source_ids=()):
     a = core_answers(checkpoint)
     aspects = a['C1']['aspects']
     standards = {s['aspect_id']: s for s in a['C3']['standards']}
@@ -92,7 +92,11 @@ def propose(checkpoint, capabilities, *, source_id=None):
     if source_id is not None and source_id not in {s['id'] for s in targets}:
         fail('bridge_source_changed', '请先选择当前支持的记录类别。', 422)
     source_id = source_id or (targets[0]['id'] if len(targets) == 1 else None)
-    background = list(dict.fromkeys([source_id, *capabilities.get('default_background_source_ids', [])])) if source_id else None
+    # Only explicit, already confirmed category bindings can broaden the first
+    # same-category suggestion. C4 prose is shown to the author, never classified.
+    if not set(required_source_ids) <= {s['id'] for s in sources}:
+        fail('bridge_source_changed', '已确认的参考记录类别已经变化，请重新核对。')
+    background = list(dict.fromkeys([source_id, *required_source_ids])) if source_id else None
     confirmation = BridgeConfirmation(checkpoint_id=checkpoint['checkpoint_id'], capabilities_hash=capabilities_hash(capabilities),
         target=dict(source_id=source_id), background_source_ids=background, columns=columns).model_dump(mode='json')
     return dict(confirmation=confirmation, aspects=aspects, labels=a['C10']['labels'],
@@ -446,7 +450,12 @@ def get_bridge(conn, *, form_draft_id, user_id, is_admin=False, source_id=None):
     selected=source_id or (_state(row).get('confirmation') or {}).get('target', {}).get('source_id')
     if selected not in {s['id'] for s in source_map(caps).values() if s.get('target_supported',True)}:
         selected=None
-    result = propose(checkpoint, caps, source_id=selected)
+    state = _state(row)
+    previous = state.get('confirmation') or {}
+    required = previous.get('background_source_ids') or []
+    if not set(required) <= set(source_map(caps)):
+        fail('bridge_source_changed', '已确认的参考记录类别已经变化，请重新核对。')
+    result = propose(checkpoint, caps, source_id=selected, required_source_ids=required)
     suggestions = deepcopy(result['confirmation'])
     state = _state(row)
     result.update(project_bridge(row, checkpoint, conn=conn, user_id=user_id, is_admin=is_admin), source_revision=row['revision'])
@@ -560,11 +569,15 @@ def preview(conn, *, form_draft_id, payload, user_id, is_admin=False):
         names=c['target']['exact_names'] if c['target']['mode']=='exact_names' else None)
     validate_samples(conn,c,caps,user_id=user_id,is_admin=is_admin,observed={vid:result})
     background_types={t for sid in c['background_source_ids'] or [] for t in source_map(caps)[sid]['data_types']}
-    targets={member['detail_id'] for obj in result['objects'].values() for member in obj['members']}
+    from app.services.packet_v2_required_sources import select
+    required = select(dict(objects=[dict(obj, object_id=oid) for oid,obj in result['objects'].items()]),
+        {'confirmed-background':dict(members=[r for r in result['all_rows'] if r['data_type'] in background_types])})
+    targets={member['row_id'] for obj in result['objects'].values() for member in obj['members']}
     count=len(result['objects']); checks=len(core_answers(checkpoint)['C1']['aspects'])
     return dict(source_revision=row['revision'], identity=result['identity'], object_count=count, check_count=checks, item_count=count*checks,
-        sample=deepcopy(result.get('sample')),objects=[dict(object_id=oid,name=obj['name'],sources=deepcopy(obj['sources']),issues=deepcopy(obj.get('issues',[]))) for oid,obj in result['objects'].items()],
-        background_count=sum(r['data_type'] in background_types and r['detail_id'] not in targets for r in result['all_rows']),
+        sample=deepcopy(result.get('sample')),objects=[dict(object_id=oid,name=obj['name'],sources=deepcopy(obj['sources']),issues=deepcopy(obj.get('issues',[])),
+            background_count=len(set(required['by_object'][oid]['row_ids'])-{m['row_id'] for m in obj['members']})) for oid,obj in result['objects'].items()],
+        background_count=len(set(required['rows'])-targets),
         unknown_count=sum(bool(o.get('issues')) for o in result['objects'].values()))
 
 

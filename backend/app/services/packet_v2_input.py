@@ -4,7 +4,7 @@ import json
 import math
 
 from app.services.check_items_contract import digest, ItemIdentityError
-from app.services.packet_fact_preparation import prepare_sets, event_shape, calculate, related_members
+from app.services.packet_fact_preparation import prepare_sets, event_shape, calculate
 
 MAX_PAIRS = 11
 
@@ -18,7 +18,7 @@ def read_source_rows(host, rows, authority):
         for location in row['sources']:
             key = location['unit_id']
             if key not in cache:
-                items, seen = [], set()
+                items, seen, unit_gaps = [], set(), []
                 args = dict(source_kind='record', unit_id=key, page_no=location.get('page_no'),
                     representation='full_text', max_chars=12000)
                 while True:
@@ -26,7 +26,7 @@ def read_source_rows(host, rows, authority):
                     response = host.dispatch('read_skill_kb_section', args).payload
                     host.returned('read_skill_kb_section', response, args)
                     if response.get('ok') is False:
-                        gaps.append(dict(row_id=row['row_id'], code='packet_source_read_failed'))
+                        unit_gaps.append('packet_source_read_failed')
                         break
                     for item in response.get('items', []):
                         if item['source'].get('unit_id') != key:
@@ -35,15 +35,16 @@ def read_source_rows(host, rows, authority):
                     token = response.get('continuation')
                     if not token:
                         if response.get('complete') is False:
-                            gaps.append(dict(row_id=row['row_id'], code='packet_source_read_incomplete'))
+                            unit_gaps.append('packet_source_read_incomplete')
                         break
                     if token in seen:
                         raise ItemIdentityError('packet_source_continuation_stalled')
                     seen.add(token)
                     args = dict(source_kind='record', continuation=token, max_chars=12000)
-                cache[key] = items
+                cache[key] = (items, unit_gaps)
+            gaps.extend(dict(row_id=row['row_id'], code=code) for code in cache[key][1])
             intervals = []
-            for item in cache[key]:
+            for item in cache[key][0]:
                 source = item['source']
                 lo, hi = max(source['start'], location['char_start']), min(source['end'], location['char_end'])
                 if lo >= hi:
@@ -73,8 +74,9 @@ def prepare(host, frozen, snapshot, authority):
     spec = frozen['fact_preparation']
     rows = record_input.source_enumeration['all_rows']
     sets = prepare_sets(rows, spec, complete=record_input.source_enumeration['complete'])
-    wanted = {m['row_id'] for s in sets.values() for m in s['members']}
-    wanted.update(snapshot['object_ids'])
+    from app.services.packet_v2_required_sources import select
+    required_sources = select(snapshot, sets)
+    wanted = set(required_sources['rows'])
     materials, gaps = read_source_rows(record_input, [r for r in rows if r['row_id'] in wanted], authority)
     scope, calculations, host_pairs = {}, {}, {}
     for obj in snapshot['objects']:
@@ -164,29 +166,43 @@ def prepare(host, frozen, snapshot, authority):
             unknown_fields=m['unknown_fields'], missing_identity_fields=m['missing_identity_fields']) for m in value['members']],
         excluded=deepcopy(value['excluded'])) for key, value in sets.items()}
     read_rows = {oid for m in unique for oid in m['object_ids'] if m['kind'] == 'source_row'}
+    # A partial row is not a completed read. Shared reader failures affect every
+    # required member, including rows with a different association/detail ID.
+    read_rows -= {g['row_id'] for g in gaps if g.get('row_id')}
+    recorded_gaps = {g.get('row_id') for g in gaps}
+    gaps.extend(dict(row_id=rid, code='packet_source_original_missing') for rid in sorted(wanted-read_rows-recorded_gaps))
     original_coverage = dict(expected_source_rows=sorted(wanted), read_source_rows=sorted(read_rows),
-        missing_source_rows=sorted(wanted-read_rows), complete=not any(g.get('row_id') for g in gaps))
+        missing_source_rows=sorted(wanted-read_rows), complete=not (wanted-read_rows) and record_input.source_enumeration['complete'])
     # Absence after a complete read is a model fact. Failure to deliver a
     # declared existing scope is execution incompleteness, not a quote warning.
     absent_context = {'packet_context_field_missing', 'packet_context_document_missing',
         'packet_context_association_missing'}
     pair_input_gaps = []
     for obj in snapshot['objects']:
-        required_rows = {obj['object_id']}
-        for value in sets.values():
-            peers, _ = related_members(value, obj)
-            required_rows.update(m['row_id'] for m in peers)
+        binding = required_sources['by_object'][obj['object_id']]
+        required_rows = set(binding['row_ids'])
+        binding['read_source_rows'] = sorted(required_rows & read_rows)
+        binding['missing_source_rows'] = sorted(required_rows - read_rows)
+        binding['complete'] = not binding['missing_source_rows'] and record_input.source_enumeration['complete']
+        if not record_input.source_enumeration['complete']:
+            gaps.append(dict(object_id=obj['object_id'], code='packet_source_enumeration_incomplete'))
         for cid in snapshot['check_ids']:
             affected = [g for g in gaps if g.get('row_id') in required_rows
+                or g.get('object_id') == obj['object_id']
                 or g.get('column_id') and g['code'] not in absent_context and cid in g['check_ids']
                 or g.get('check_id') == cid and g.get('delivery_required') and g['code'] in ('packet_reference_unavailable',
                     'packet_reference_read_failed', 'packet_reference_incomplete_section')]
             if affected:
                 pair_input_gaps.append(dict(object_id=obj['object_id'], check_id=cid, gaps=deepcopy(affected)))
+            if not binding['complete'] or not record_input.source_enumeration['complete']:
+                # A shape proof cannot complete an item whose declared source
+                # set was not read. Keep that pair in the unfinished denominator.
+                host_pairs.pop((obj['object_id'], cid), None)
     coverage = dict(source_enumeration=deepcopy(snapshot['source_enumeration']), columns=column_coverage,
         source_sets=source_set_coverage, originals=original_coverage, preparation_complete=not gaps, gaps=gaps)
     return dict(materials=unique, scope=scope, host_pairs=host_pairs, pair_input_gaps=pair_input_gaps,
-        calculations=calculations, coverage=coverage, narrative_sources=narrative_sources, narrative_columns=columns)
+        calculations=calculations, coverage=coverage, required_sources=required_sources,
+        narrative_sources=narrative_sources, narrative_columns=columns)
 
 
 def deduplicate_materials(materials):
@@ -269,8 +285,18 @@ def material_basis_roles(wire_kind):
 def request(frozen, snapshot, preparation, pairs, *, round_index=0, page_key=None, repairs=None):
     object_ids = list(dict.fromkeys(o for o, _ in pairs))
     check_ids = list(dict.fromkeys(c for _, c in pairs))
+    from app.services.packet_v2_background import ENCODING
+    encoding = frozen.get('background_encoding')
+    if encoding not in (None, ENCODING):
+        raise ItemIdentityError('packet_background_encoding_invalid')
+    required = None
+    if encoding:
+        from app.services.packet_v2_required_sources import page_scope
+        required = page_scope(preparation['required_sources'], object_ids)
     selected, mapping = [], {}
     for material in preparation['materials']:
+        if material['kind'] == 'source_row' and required is not None and not set(material['object_ids']).intersection(required['rows']):
+            continue
         if material['kind'] != 'source_row' and material['check_ids'] and not set(check_ids).intersection(material['check_ids']):
             continue
         if material['kind'] == 'calculation' and material['object_ids'] and not set(object_ids).intersection(material['object_ids']):
@@ -363,27 +389,64 @@ def request(frozen, snapshot, preparation, pairs, *, round_index=0, page_key=Non
     if modern and frozen.get('answer_scope_policy') == ANSWER_SCOPE_POLICY:
         system = SYSTEM_UNIQUE_LABEL
         body['response_requirements'] = dict(item_count=len(pairs), target_pairs=[list(p) for p in pairs])
-    messages = [dict(role='system', content=system), dict(role='user', content=json.dumps(body, ensure_ascii=False, separators=(',', ':')))]
-    serialized = json.dumps(messages, ensure_ascii=False, separators=(',', ':'))
+    from app.services.packet_v2_background import dumps, encode, publics, serialize_spans, INSTRUCTIONS
+    from app.services.packet_v2_capacity import count_request
+    def render(candidate):
+        return [dict(role='system', content=system+(INSTRUCTIONS if isinstance(candidate['background_do_not_answer'], dict) else '')),
+            dict(role='user', content=dumps(candidate))]
+    messages = render(body)
+    count = count_request(frozen, messages)
+    encoded = False
+    if encoding and body['background_do_not_answer']:
+        # Compare final messages using the frozen counter, including all syntax.
+        # The original representation wins ties and is always a valid fallback.
+        original_background = body['background_do_not_answer']
+        for templates in (False, True):
+            candidate = dict(body, background_do_not_answer=encode(original_background, templates=templates))
+            candidate_messages = render(candidate)
+            candidate_count = count_request(frozen, candidate_messages)
+            if candidate_count['input_upper_tokens'] < count['input_upper_tokens']:
+                messages, count, encoded = candidate_messages, candidate_count, True
+        if encoded:
+            body = json.loads(messages[1]['content'])
+    content, spans = serialize_spans(body)
+    if content != messages[1]['content']:
+        raise ItemIdentityError('packet_manifest_serialization_invalid')
+    serialized = dumps(messages)
     entries = []
-    for public in selected:
-        text = json.dumps(public, ensure_ascii=False, separators=(',', ':'))
-        start = messages[1]['content'].find(text)
-        if start < 0 or messages[1]['content'].count(text) != 1:
-            raise ItemIdentityError('packet_manifest_serialization_invalid')
-        entries.append(dict(ref=public['ref'], message_index=1, start=start, end=start+len(text),
-            serialized_hash=digest(text), material_hash=digest(mapping[public['ref']])))
-    manifest = dict(schema_version='sent_manifest/v1', messages_hash=digest(serialized),
+    delivered_publics = list(publics(body))
+    if not encoded:
+        # Historical v1 entries follow source-selection order, even though the
+        # message groups targets before backgrounds. Preserve replay hashes.
+        paths_by_ref = {public['ref']:paths for public,paths in delivered_publics}
+        delivered_publics = [(public,paths_by_ref[public['ref']]) for public in selected]
+    for public, paths in delivered_publics:
+        if encoded:
+            fragments = []
+            for path in paths:
+                start, end = spans[path]
+                fragments.append(dict(path=list(path), message_index=1, start=start, end=end,
+                    serialized_hash=digest(content[start:end])))
+            entries.append(dict(ref=public['ref'], fragments=fragments, material_hash=digest(mapping[public['ref']])))
+        else:
+            start, end = spans[paths[0]]
+            entries.append(dict(ref=public['ref'], message_index=1, start=start, end=end,
+                serialized_hash=digest(content[start:end]), material_hash=digest(mapping[public['ref']])))
+    manifest = dict(schema_version='sent_manifest/v2' if encoded else 'sent_manifest/v1', messages_hash=digest(serialized),
         serialized_messages=serialized, entries=entries, host_map=mapping, round_index=round_index,
         target_pairs=[list(p) for p in pairs])
+    if encoding:
+        from app.services.packet_v2_required_sources import validate_delivery
+        validate_delivery(required, mapping)
+        manifest['required_sources'] = required
+        manifest['background_encoding'] = ENCODING if encoded else 'original/v1'
     manifest['manifest_hash'] = digest(manifest)
     identity = dict(parent_run=frozen['run_id'], frozen_skill_hash=frozen['content_hash'],
         record_version=deepcopy(snapshot['encounter_ref']), page_target_pairs_hash=digest(pairs),
         sent_manifest_hash=manifest['manifest_hash'], policy_version=frozen['packet_spec']['evidence_policy'],
         round_index=round_index, page_key=page_key)
-    from app.services.packet_v2_capacity import count_request
     result = dict(messages=messages, manifest=manifest, request_identity=identity, request_id=digest(identity),
-        capacity_receipt=count_request(frozen, messages))
+        capacity_receipt=count)
     if repairs is not None:
         result['repair_requests'] = deepcopy(repairs)
     return result
@@ -458,7 +521,12 @@ def validate_manifest(manifest):
     refs = [entry['ref'] for entry in manifest['entries']]
     if len(set(refs)) != len(refs) or set(refs) != set(manifest['host_map']):
         raise ItemIdentityError('packet_sent_manifest_refs_invalid')
-    for entry in manifest['entries']:
+    schema = manifest.get('schema_version')
+    if schema == 'sent_manifest/v2':
+        _validate_encoded_manifest(manifest, messages)
+    elif schema != 'sent_manifest/v1':
+        raise ItemIdentityError('packet_sent_manifest_version_invalid')
+    for entry in manifest['entries'] if schema == 'sent_manifest/v1' else []:
         material = manifest['host_map'][entry['ref']]
         part = messages[entry['message_index']]['content'][entry['start']:entry['end']]
         public = json.loads(part)
@@ -466,4 +534,42 @@ def validate_manifest(manifest):
                 or public.get('ref') != entry['ref'] or public.get('text') != material['text']
                 or material['text_hash'] != digest(material['text']) or public.get('kind') != material['wire_kind']):
             raise ItemIdentityError('packet_sent_manifest_range_invalid')
+    if manifest.get('required_sources') is not None:
+        from app.services.packet_v2_required_sources import validate_delivery
+        validate_delivery(manifest['required_sources'], manifest['host_map'])
     return messages
+
+
+def _validate_encoded_manifest(manifest, messages):
+    from app.services.packet_v2_background import ENCODING, publics, serialize_spans
+    if manifest.get('background_encoding') != ENCODING:
+        raise ItemIdentityError('packet_background_encoding_invalid')
+    content = messages[1]['content']
+    body = json.loads(content)
+    serialized, spans = serialize_spans(body)
+    if serialized != content:
+        raise ItemIdentityError('packet_sent_manifest_range_invalid')
+    decoded = list(publics(body))
+    if len(decoded) != len(manifest['entries']):
+        raise ItemIdentityError('packet_sent_manifest_refs_invalid')
+    entries = {e['ref']:e for e in manifest['entries']}
+    seen = set()
+    for public, paths in decoded:
+        ref = public['ref']
+        if ref in seen or ref not in entries:
+            raise ItemIdentityError('packet_sent_manifest_refs_invalid')
+        seen.add(ref)
+        entry, material = entries[ref], manifest['host_map'][ref]
+        expected = []
+        for path in paths:
+            start, end = spans[path]
+            expected.append(dict(path=list(path), message_index=1, start=start, end=end,
+                serialized_hash=digest(content[start:end])))
+        if (entry['fragments'] != expected or digest(material) != entry['material_hash']
+                or public.get('text') != material['text'] or material['text_hash'] != digest(material['text'])
+                or public.get('kind') != material['wire_kind']
+                or public.get('basis_roles') != material_basis_roles(material['wire_kind'])
+                or material['wire_kind'] == 'background_row' and 'object_ids' in public
+                or material['wire_kind'] == 'target_row' and public.get('object_ids') != material['object_ids']
+                or (material.get('source') or {}).get('citation_eligible') is False):
+            raise ItemIdentityError('packet_sent_manifest_range_invalid')

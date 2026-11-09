@@ -1,0 +1,46 @@
+{
+  "schema_version": "b6b-verification/v1",
+  "base_commit": "32b7dd242",
+  "git_commit_created": false,
+  "model_calls": 0,
+  "business_db_writes": 0,
+  "business_service_restarts": 0,
+  "tests": {
+    "unit": {
+      "passed": 87,
+      "exit_code": 0,
+      "log": "tests-unit.log"
+    },
+    "pg": {
+      "passed": 66,
+      "exit_code": 0,
+      "log": "tests-pg.log"
+    },
+    "frontend": {
+      "passed": 64,
+      "exit_code": 0,
+      "log": "tests-frontend.log"
+    },
+    "typescript": {
+      "exit_code": 0
+    },
+    "diff_check": {
+      "exit_code": 0
+    }
+  },
+  "implementation_sha256": {
+    "backend/app/services/packet_v2_background.py": "b6f0299a9c007beb0fad11726f47df5679723925d60775319408d60abb8b4f94",
+    "backend/app/services/packet_v2_required_sources.py": "39c1cecc99476bf80a1fc3941e2082e3f2b65a1bb739a86e49a39894d9e83c2f",
+    "backend/app/services/packet_v2_input.py": "8fac6d8ef37cbbc6cc12aef599c811a19c5efae6b00df4bf11e9ea1f82f45509",
+    "backend/app/services/packet_v2_contract.py": "99ba1be8f40fb4b8f07a39c8861e42ba9ddffb2cc391de0916973d41ae4cb4f6",
+    "backend/app/services/per_check_packet_contract.py": "c7513c393e02fe25ba2a9535c0bdca1ed409d97345c49a1d89b013c4cac4f1d4",
+    "backend/app/services/authoring_runtime_bridge.py": "bde6730069b108036ee93376ad6651c43d925d4e75656e124e5bdd0718f2d051",
+    "backend/app/services/patient_record_snapshots.py": "91175d14eb8f2727340b33e36b0e6068fd9c98e47909a61215ff20f6e3058350",
+    "frontend/src/components/skill-studio/authoring-v3/BridgeGeneratePanel.tsx": "2f37f37cafdce4468ba76e736e07b832728e55bd9d5a9e40812b5d0d47029251",
+    "frontend/src/lib/api.ts": "9cbd0147caaadbffca46f90b1206cff21a8e60c172f375c367a3bcf2d7cbf1c6"
+  },
+  "limitations": [
+    "No model-understanding/clinical-quality acceptance",
+    "MC00761 and MC03997 complete narrative preparation unavailable"
+  ]
+}

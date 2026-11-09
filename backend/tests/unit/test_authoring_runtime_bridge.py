@@ -132,7 +132,11 @@ class BridgeCompilerTests(unittest.TestCase):
         caps['sources'].append(dict(id='summary',label='来源摘要',data_types=['SYNTHETIC_SUMMARY'],object_unit='source_row',unit_label='原始记录',target_supported=False))
         caps['default_background_source_ids']=['summary']
         p=bridge.propose(cp,caps,source_id='orders')
-        self.assertEqual(p['confirmation']['background_source_ids'],['orders','summary'])
+        self.assertEqual(p['confirmation']['background_source_ids'],['orders'])
+        bound=bridge.propose(cp,caps,source_id='orders',required_source_ids=['summary'])
+        self.assertEqual(bound['confirmation']['background_source_ids'],['orders','summary'])
+        self.assertEqual(bound['records_requirement'],bridge.core_answers(cp)['C4'])
+        self.assertEqual(caps['default_background_source_ids'],['summary'])
         with self.assertRaises(AuthoringFormError):bridge.propose(cp,caps,source_id='summary')
 
     def test_invalid_characters_and_reserved_aliases_fail_closed(self):

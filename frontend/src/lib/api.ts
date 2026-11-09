@@ -4044,7 +4044,7 @@ export type BridgePreview = {
   background_count: number; unknown_count: number;
   sample: BridgeSample | null;
   objects: {object_id: string; name: string; sources: {page_no: number | null; unit_id: string; char_start: number; char_end: number;
-    locator?: SnapshotLocator; detail_id?: string; source_date?: string | null; citation_eligible: boolean}[]; issues: unknown[]}[];
+    locator?: SnapshotLocator; detail_id?: string; source_date?: string | null; citation_eligible: boolean}[]; issues: unknown[]; background_count?: number}[];
 };
 export function getAuthoringBridge(formDraftId: string, sourceId?: string): Promise<AuthoringBridge> {
   return requestJson(withQuery(`/general-authoring/forms/${encodeURIComponent(formDraftId)}/bridge`, {source_id: sourceId}));

@@ -1,0 +1,117 @@
+{
+  "schema_version": "b6b-readonly-size/v1",
+  "business_db_read_only": true,
+  "model_calls": 0,
+  "tokenizer_sha256": "5f9e4d4901a92b997e463c1f46055088b6cca5ca61a6522d1b9f64c4bb81cb42",
+  "count": "max over single-object all-check pages; U=ceil(1.02*L)+2048, wrapper=64",
+  "cases": [
+    {
+      "case": "MC03844",
+      "run_id": "645c70f0-1bcf-487c-9a77-83eaa746cb8c",
+      "objects": 19,
+      "checks": 2,
+      "measurement": "complete saved preparation",
+      "full_page_known": true,
+      "immutable_snapshot_verified": true,
+      "before": {
+        "utf8_upper": 276664,
+        "local_tokenizer_upper": 107804,
+        "encoding_pages": {
+          "sent_manifest/v1": 19
+        },
+        "source_fragments_min": 708,
+        "source_fragments_max": 708
+      },
+      "after_same_scope": {
+        "utf8_upper": 116072,
+        "local_tokenizer_upper": 47892,
+        "encoding_pages": {
+          "sent_manifest/v2": 19
+        },
+        "source_fragments_min": 708,
+        "source_fragments_max": 708
+      },
+      "new_version_same_category_counterfactual": {
+        "utf8_upper": 67412,
+        "local_tokenizer_upper": 25859,
+        "encoding_pages": {
+          "sent_manifest/v2": 19
+        },
+        "source_fragments_min": 350,
+        "source_fragments_max": 350
+      }
+    },
+    {
+      "case": "MC00761",
+      "run_id": "aa73440c-9a37-4e8d-a930-6f8f99f59614",
+      "objects": 10,
+      "checks": 2,
+      "measurement": "structural originals + rules ONLY; complete narrative unavailable",
+      "full_page_known": false,
+      "immutable_snapshot_verified": true,
+      "before": {
+        "utf8_upper": 791361,
+        "local_tokenizer_upper": 326309,
+        "encoding_pages": {
+          "sent_manifest/v1": 10
+        },
+        "source_fragments_min": 2173,
+        "source_fragments_max": 2173
+      },
+      "after_same_scope": {
+        "utf8_upper": 326253,
+        "local_tokenizer_upper": 148777,
+        "encoding_pages": {
+          "sent_manifest/v2": 10
+        },
+        "source_fragments_min": 2173,
+        "source_fragments_max": 2173
+      },
+      "new_version_same_category_counterfactual": {
+        "utf8_upper": 61473,
+        "local_tokenizer_upper": 21071,
+        "encoding_pages": {
+          "sent_manifest/v2": 10
+        },
+        "source_fragments_min": 390,
+        "source_fragments_max": 390
+      }
+    },
+    {
+      "case": "MC03997",
+      "run_id": "e439f0a2-cb3d-4ed8-b870-61a5cb858a65",
+      "objects": 25,
+      "checks": 2,
+      "measurement": "structural originals + rules ONLY; complete narrative unavailable",
+      "full_page_known": false,
+      "immutable_snapshot_verified": true,
+      "before": {
+        "utf8_upper": 1409909,
+        "local_tokenizer_upper": 545041,
+        "encoding_pages": {
+          "sent_manifest/v1": 25
+        },
+        "source_fragments_min": 4132,
+        "source_fragments_max": 4132
+      },
+      "after_same_scope": {
+        "utf8_upper": 496632,
+        "local_tokenizer_upper": 205155,
+        "encoding_pages": {
+          "sent_manifest/v2": 25
+        },
+        "source_fragments_min": 4132,
+        "source_fragments_max": 4132
+      },
+      "new_version_same_category_counterfactual": {
+        "utf8_upper": 261417,
+        "local_tokenizer_upper": 101486,
+        "encoding_pages": {
+          "sent_manifest/v2": 25
+        },
+        "source_fragments_min": 2180,
+        "source_fragments_max": 2180
+      }
+    }
+  ]
+}
