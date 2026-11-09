@@ -1,0 +1,225 @@
+{
+  "run_id": "645c70f0-1bcf-487c-9a77-83eaa746cb8c",
+  "transaction_read_only": "on",
+  "rolled_back": true,
+  "model_calls": 0,
+  "live_asset_registration": false,
+  "counterfactual_only": true,
+  "tokenizer": {
+    "source": "platform_asset/v1",
+    "asset_id": "pta_bb802c97ee7922ddc9cdf475ed2ec600ab825f7abb00d0dc14a7b47fa9ae3fd5",
+    "sha256": "5f9e4d4901a92b997e463c1f46055088b6cca5ca61a6522d1b9f64c4bb81cb42",
+    "count_policy": "packet-final-messages/v1",
+    "chat_template_identity": "offline-candidate/content-encode-plus64/saved-relay-delta47/2026-11-10"
+  },
+  "tokenizer_bytes": 12807982,
+  "saved_chat_template_identity": "packet-final-messages/v1;utf8-byte-upper/v1;local-envelope-plus64;relay-template-unverified;2026-11-10",
+  "synthetic_text_count": {
+    "local_expected_upper": 2146,
+    "platform_counted_upper": 2146,
+    "equal": true
+  },
+  "context_window_tokens": 262144,
+  "output_reserve_tokens": 32768,
+  "input_budget": 180000,
+  "preparation_hash": "77cc23c6eb4efa67c118bae1aa93d5c3b8df198c1db5d9f280bacdebc38397bd",
+  "material_hash": "34a89262d41fb8d38cd94536050f7a8d9c78f66f9fd54158f248f6c86bb10a65",
+  "original_materials_unchanged": true,
+  "objects": 19,
+  "checks": 2,
+  "old": {
+    "pages": 0,
+    "blocked_pairs": 38,
+    "saved_blocked_pairs": 38
+  },
+  "new": {
+    "pages": 4,
+    "blocked_pairs": 0,
+    "admitted_pairs": 38,
+    "page_upper_tokens": [
+      109728,
+      109755,
+      109706,
+      109248
+    ],
+    "page_messages_hashes": [
+      "2e8ce63c9686957a9fe546f5fd8dd6713d437621c1f5693cbce5e78af26c535f",
+      "87dcd3c8608312a128c11a0bc7261c47e49abeaa248b13d6c2984bca1fc857d9",
+      "a7ed325f40a30b4987e96cf47742448ef4a40e494b3e6c83a8fec5d8e9a7d999",
+      "b304dcf73e36769b29fe13de52b40e4ad348bae78f8ac29e2868d83d27f4853a"
+    ]
+  },
+  "single_objects": [
+    {
+      "object_index": 1,
+      "pairs": 2,
+      "messages_hash": "30ad40a910b6a0a7db5bc868d6583764ca9e09096fe9388bf0ae23dd2c9573ae",
+      "old_upper": 276664,
+      "local_with_wrapper": 103658,
+      "new_upper": 107780,
+      "fits": true
+    },
+    {
+      "object_index": 2,
+      "pairs": 2,
+      "messages_hash": "cc2a1e7a95132d08599aedf558d564d8cad7ad5029b097256c66789def2b8870",
+      "old_upper": 276664,
+      "local_with_wrapper": 103679,
+      "new_upper": 107801,
+      "fits": true
+    },
+    {
+      "object_index": 3,
+      "pairs": 2,
+      "messages_hash": "1eb086a079510d16ddb555636bcc4834e38f1428f9b343fa2100ac231ae1acb4",
+      "old_upper": 276664,
+      "local_with_wrapper": 103667,
+      "new_upper": 107789,
+      "fits": true
+    },
+    {
+      "object_index": 4,
+      "pairs": 2,
+      "messages_hash": "36071de8887c18f60368fd8e8801bc7f53703d938a72e22465016124f69900f1",
+      "old_upper": 276664,
+      "local_with_wrapper": 103670,
+      "new_upper": 107792,
+      "fits": true
+    },
+    {
+      "object_index": 5,
+      "pairs": 2,
+      "messages_hash": "de59989788bc001b581fbe694e937e9452498c89fd1e8a938c7d8e10b1e6385c",
+      "old_upper": 276664,
+      "local_with_wrapper": 103673,
+      "new_upper": 107795,
+      "fits": true
+    },
+    {
+      "object_index": 6,
+      "pairs": 2,
+      "messages_hash": "7c48fbbc92709796bbb6516477b258793669b4d7f5daf8a9523b38d3c522fa61",
+      "old_upper": 276664,
+      "local_with_wrapper": 103673,
+      "new_upper": 107795,
+      "fits": true
+    },
+    {
+      "object_index": 7,
+      "pairs": 2,
+      "messages_hash": "7bff2dc14e8ee6626179c792038d3f0b1036e7e7809e9128868dffd7d974c974",
+      "old_upper": 276664,
+      "local_with_wrapper": 103664,
+      "new_upper": 107786,
+      "fits": true
+    },
+    {
+      "object_index": 8,
+      "pairs": 2,
+      "messages_hash": "2767873b419162a4ac57786568ad43180fe459cac0abb68432a9dc5de743233a",
+      "old_upper": 276664,
+      "local_with_wrapper": 103676,
+      "new_upper": 107798,
+      "fits": true
+    },
+    {
+      "object_index": 9,
+      "pairs": 2,
+      "messages_hash": "f8bbcda457fe89d81eb11cd11ac65814f322ea7d1013e9707d8c926346f4e53a",
+      "old_upper": 276664,
+      "local_with_wrapper": 103679,
+      "new_upper": 107801,
+      "fits": true
+    },
+    {
+      "object_index": 10,
+      "pairs": 2,
+      "messages_hash": "77a049b26880e866b02de3d08e43e90732dd1ebb0de04326a55ec3c6bcc4eaab",
+      "old_upper": 276664,
+      "local_with_wrapper": 103682,
+      "new_upper": 107804,
+      "fits": true
+    },
+    {
+      "object_index": 11,
+      "pairs": 2,
+      "messages_hash": "d05f98f87313632560a419f2ed7e194375b6f0484b359349c9437412778a5945",
+      "old_upper": 276664,
+      "local_with_wrapper": 103670,
+      "new_upper": 107792,
+      "fits": true
+    },
+    {
+      "object_index": 12,
+      "pairs": 2,
+      "messages_hash": "5636995faa14d0f73b0c77500a056fe406752a5f16760ebde0d0505a09e04c66",
+      "old_upper": 276664,
+      "local_with_wrapper": 103661,
+      "new_upper": 107783,
+      "fits": true
+    },
+    {
+      "object_index": 13,
+      "pairs": 2,
+      "messages_hash": "85e30c36bded39fe9487ed48354ef2244899c6dcd540e085cccdca349ea425f9",
+      "old_upper": 276664,
+      "local_with_wrapper": 103661,
+      "new_upper": 107783,
+      "fits": true
+    },
+    {
+      "object_index": 14,
+      "pairs": 2,
+      "messages_hash": "7a846dd76cf0fd8c8b41d76a7ad91ce9f07531e7561053bff62fa5925a219135",
+      "old_upper": 276664,
+      "local_with_wrapper": 103673,
+      "new_upper": 107795,
+      "fits": true
+    },
+    {
+      "object_index": 15,
+      "pairs": 2,
+      "messages_hash": "cc02be42be43bef085ff735671ea92fd7cf1972d65890cd04a9aa745195fe765",
+      "old_upper": 276664,
+      "local_with_wrapper": 103661,
+      "new_upper": 107783,
+      "fits": true
+    },
+    {
+      "object_index": 16,
+      "pairs": 2,
+      "messages_hash": "3178725b7bf781256fafe5e5be72ce3b7e5cc20829a8472c2823179273a557a5",
+      "old_upper": 276664,
+      "local_with_wrapper": 103673,
+      "new_upper": 107795,
+      "fits": true
+    },
+    {
+      "object_index": 17,
+      "pairs": 2,
+      "messages_hash": "c793735296ef86f07863c295df185632b5548c834ec7c1670a9099b1e4457911",
+      "old_upper": 276664,
+      "local_with_wrapper": 103673,
+      "new_upper": 107795,
+      "fits": true
+    },
+    {
+      "object_index": 18,
+      "pairs": 2,
+      "messages_hash": "b648a9d96b9d0f0a6b6097a8dfbee5462fafb64fd4072afeb59068ee82a6e367",
+      "old_upper": 276664,
+      "local_with_wrapper": 103670,
+      "new_upper": 107792,
+      "fits": true
+    },
+    {
+      "object_index": 19,
+      "pairs": 2,
+      "messages_hash": "a77308b3fcad3f0e4637357c610d0f3fc837c5365d2d2e64a2e9349f1ded2c25",
+      "old_upper": 276664,
+      "local_with_wrapper": 103667,
+      "new_upper": 107789,
+      "fits": true
+    }
+  ]
+}

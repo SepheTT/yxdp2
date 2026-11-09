@@ -1909,6 +1909,8 @@ def update_provider(conn, provider_id: str, *, display_name: str | None = None, 
 def create_model(conn, *, provider_id: str, model_alias: str, model_name: str, display_name: str | None, capabilities: list[str] | None, is_default_chat: bool = False, sort_order: int = 0, model_capacity: dict[str, Any] | None = None) -> dict[str, Any]:
     from app.services.runtime_limits import validate_capacity
     model_capacity = validate_capacity(model_capacity)
+    from app.services.packet_tokenizer_assets import validate_capacity_asset
+    validate_capacity_asset(model_capacity)
     alias = _validate_alias(model_alias)
     assert_model_allowed(alias, model_name, display_name, where="create_model")
     provider = fetch_one(conn, "SELECT provider_id, api_base FROM llm_provider WHERE provider_id = %s AND status != 'archived'", (provider_id,))
@@ -1960,6 +1962,8 @@ def update_model(conn, model_id: str, **fields: Any) -> dict[str, Any]:
     caps = fields.get("capabilities")
     from app.services.runtime_limits import validate_capacity
     capacity = validate_capacity(fields.get("model_capacity"))
+    from app.services.packet_tokenizer_assets import validate_capacity_asset
+    validate_capacity_asset(capacity)
     execute(
         conn,
         """
