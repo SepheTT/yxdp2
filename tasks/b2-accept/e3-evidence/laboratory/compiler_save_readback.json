@@ -1,0 +1,50 @@
+{
+  "domain": "laboratory",
+  "sample": "MC03463",
+  "actor_role": "admin",
+  "actor_id": "admin",
+  "form_draft_id": "010a9e2f-777f-4f01-8f11-d4232015bea5",
+  "skill_version_id": "3359b842-24ee-4ad9-a5f6-1cd090fd4ba9",
+  "run_id": null,
+  "revision": 22,
+  "checkpoint_id": "66b03bf8-ace4-423a-9815-7ecaba8b1916",
+  "checkpoint_hash": "5cbc7cfeffa7fc03307c173b30cff4eb139d02021f287d9bb5e3adaa7b5af022",
+  "answer_fixture_sha256": "959dabe4c395e20a9bdb17300b2ff80e60e0b7bd98e2d3c1c6e562f634cd936a",
+  "generation_key": "680ee45c7589e5e6211d4ff860039087ad3eea74c72bbc95a594d2519518c5d3",
+  "version_number": 2,
+  "confirmation_hash": "acec8d2dd544f565a0d57159ffb2869070cb48d8a7a45ed343b31af901eaa8f8",
+  "saved_api_version_hash": "d990444591b21a0926e3dd7255b426ae1ad818fa872e86767530393de7000a15",
+  "five_cards_confirmed": true,
+  "confirmed_author_choices": {
+    "source_id": "item_name",
+    "target_mode": "exact_names",
+    "background_source_ids": [],
+    "object_unit": "source_row",
+    "columns": [
+      {
+        "id": "column_18850ed9100072d361894fc2",
+        "aspect_ids": [
+          "aspect:0"
+        ],
+        "purpose_hash": "c3fa9be00772cb3eb4fc220b33b9dd1fc9b9b820b640450bff5a0873d24be951"
+      },
+      {
+        "id": "column_0c95012357a1ec58fe8730b2",
+        "aspect_ids": [
+          "aspect:1"
+        ],
+        "purpose_hash": "cbe4f38c6fb7843c0fc816cf61c21f98ac7993c607203fdf23ae47e58f2914d1"
+      }
+    ],
+    "label_categories": {
+      "ok": "no_concern",
+      "issue": "issue",
+      "manual": "manual_required"
+    },
+    "reference_roles": []
+  },
+  "selected_name_provenance_hash": "836648170bb292f35a40a619678af2ad6c3df612719493b243869c931dd99837",
+  "last_http_failure": null,
+  "safe_error": null,
+  "collector_sha256": "93cc2158b2419e3a189765474a91886dbc295da315fee93ff683235ba139ee95"
+}

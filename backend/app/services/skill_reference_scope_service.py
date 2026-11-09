@@ -258,10 +258,42 @@ def validate_source(conn, basis, *, lock=False):
         return
     row = fetch_one(conn, 'SELECT * FROM authoring_form_drafts WHERE form_draft_id=%s' + (' FOR UPDATE' if lock else ''),
         (source.get('form_draft_id'),))
+    if source.get('runtime_bridge'):
+        # Saved bridge versions refer to an immutable generation, never the
+        # currently edited questionnaire (including unadopted writing).
+        generation = _exact_bridge_generation(row, source)
+        version = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_id=%s AND skill_version_id=%s',
+            (source.get('skill_id'), source.get('version_id')))
+        form_source = meta(version or {}).get('form_source')
+        expected = {k:v for k,v in source.items() if k not in ('skill_id', 'version_id')}
+        result = generation.get('apply_result') or {}
+        if (not version or form_source != expected
+                or result and (result.get('skill_id'), result.get('version_id')) != (source.get('skill_id'), source.get('version_id'))
+                or _generation_file_ids(generation) != {m['file_id'] for m in basis['members'] if m['enabled']}):
+            raise ValueError('reference_source_changed_regenerate_required')
+        return
     if (not row or row['revision'] != source.get('source_revision')
             or digest(row['form_json']) != source.get('source_hash')
             or set(row['form_json'].get('basis_file_ids', [])) != {m['file_id'] for m in basis['members'] if m['enabled']}):
         raise ValueError('reference_source_changed_regenerate_required')
+
+
+def _generation_file_ids(generation):
+    return {r['file_id'] for r in generation['candidate'].get('resources', []) if r.get('role') == 'reference'}
+
+
+def _exact_bridge_generation(form, source):
+    from app.services.authoring_form_assembler import form_candidate_hash
+    marker = source.get('runtime_bridge') or {}
+    matches = [g for g in ((form or {}).get('generation_json') or {}).get('generations', [])
+        if g.get('generation_key') == marker.get('generation_key') and marker.get('generation_key')]
+    expected = {k:v for k,v in source.items() if k not in ('skill_id', 'version_id')}
+    if (len(matches) != 1 or not matches[0].get('started') or matches[0].get('bridge_source') != expected
+            or form_candidate_hash(matches[0]['candidate']) != source.get('candidate_hash')
+            or matches[0].get('checkpoint_id') != marker.get('checkpoint_id')
+            or matches[0].get('checkpoint_hash') != marker.get('checkpoint_hash')):
+        raise ValueError('reference_source_changed_regenerate_required')
+    return matches[0]
 
 
 def attach_candidate(conn, *, skill_id, version_id, source, user_id, is_admin):
@@ -271,11 +303,18 @@ def attach_candidate(conn, *, skill_id, version_id, source, user_id, is_admin):
     existing = candidate(row)
     if existing is not None:
         return
-    generation = next((g for g in (form.get('generation_json') or {}).get('generations', [])
+    bridge = bool(source.get('runtime_bridge'))
+    generation = _exact_bridge_generation(form, source) if bridge else next((g for g in (form.get('generation_json') or {}).get('generations', [])
         if g.get('source_revision') == source['source_revision']), {})
-    basis = generation.get('reference_basis') or build_candidate(conn, skill_id=skill_id, file_ids=form['form_json'].get('basis_file_ids', []),
-        source={k: source[k] for k in ('form_draft_id', 'source_revision', 'source_hash')},
+    basis_source = dict(source, skill_id=skill_id, version_id=version_id) if bridge else {k: source[k] for k in ('form_draft_id', 'source_revision', 'source_hash')}
+    basis = deepcopy(generation.get('reference_basis')) or build_candidate(conn, skill_id=skill_id,
+        file_ids=sorted(_generation_file_ids(generation)) if bridge else form['form_json'].get('basis_file_ids', []),
+        source=basis_source,
         user_id=user_id, is_admin=is_admin, base=base)
+    if bridge:
+        basis['source'] = basis_source
+        if _generation_file_ids(generation) != {m['file_id'] for m in basis['members'] if m['enabled']}:
+            raise ValueError('reference_source_changed_regenerate_required')
     if basis['baseline']['version_id'] is None:
         live = baseline(conn, skill_id)
         if live['version_id'] is None:

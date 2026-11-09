@@ -1,0 +1,229 @@
+{
+  "source_read_only": true,
+  "file": {
+    "file_id": "0c54cee6-2ead-48c3-973a-081b9eb6f63c",
+    "owner_user_id": "0e4039da-86f6-4705-8017-c33d7a84a8d7",
+    "uploaded_by": "0e4039da-86f6-4705-8017-c33d7a84a8d7",
+    "visibility_scope": "system",
+    "department_id": null,
+    "folder_id": null,
+    "source_channel": "library_upload",
+    "lifecycle_status": "active",
+    "file_sha256": "fab9244578f6537ba9a63847dcd6bf7b5f9e3798af6e697ae11ba9f5a08702d5"
+  },
+  "document": {
+    "doc_id": "d11fb7ad-f11f-446b-a295-f939817dfc5d",
+    "source_file_id": "0c54cee6-2ead-48c3-973a-081b9eb6f63c",
+    "owner_user_id": "0e4039da-86f6-4705-8017-c33d7a84a8d7",
+    "visibility_scope": "user",
+    "department_id": null,
+    "kb_tier": "personal",
+    "doc_type": "guideline",
+    "active_parse_run_id": "prun_c29d0c8d867248876ffa9d92aff2aa3e",
+    "active_retrieval_projection_id": "drp_4ca57281b1b16170545104ba97ca0573"
+  },
+  "owners": [
+    {
+      "owner_id": "0e4039da-86f6-4705-8017-c33d7a84a8d7",
+      "user_exists": true,
+      "role": "admin",
+      "department": null
+    }
+  ],
+  "schemas": {
+    "files": [
+      "file_id",
+      "original_name",
+      "stored_path",
+      "file_sha256",
+      "file_size_bytes",
+      "created_at",
+      "uploaded_by",
+      "visibility_scope",
+      "owner_user_id",
+      "folder_id",
+      "source_channel",
+      "lifecycle_status",
+      "inline_context",
+      "department_id",
+      "storage_backend",
+      "storage_key",
+      "storage_status",
+      "storage_last_checked_at",
+      "storage_missing_detected_at"
+    ],
+    "kb_documents": [
+      "doc_id",
+      "doc_title",
+      "doc_type",
+      "version_label",
+      "effective_date",
+      "source_file_id",
+      "upload_status",
+      "parse_status",
+      "index_status",
+      "total_pages",
+      "ocr_pages",
+      "parse_failed_pages",
+      "quality_score",
+      "created_at",
+      "visibility_scope",
+      "owner_user_id",
+      "source_channel",
+      "parse_sources_json",
+      "graph_status",
+      "graph_built_at",
+      "is_searchable",
+      "parse_strategy",
+      "last_parse_error_text",
+      "last_index_error_text",
+      "status_updated_at",
+      "active_job_id",
+      "graph_domain",
+      "graph_domain_stale",
+      "graph_entity_count",
+      "kb_tier",
+      "department_id",
+      "latest_parse_run_id",
+      "active_parse_run_id",
+      "active_projection_hash",
+      "last_ingest_stage",
+      "current_ingest_request_id",
+      "availability_state",
+      "ingest_warning_codes_json",
+      "active_retrieval_projection_id",
+      "retrieval_tier",
+      "lifecycle_identity",
+      "lifecycle_hash",
+      "identity_card_json",
+      "identity_card_draft_json",
+      "identity_card_revision",
+      "identity_card_state",
+      "identity_confirmed_by",
+      "identity_confirmed_at",
+      "document_family_key",
+      "source_version_state",
+      "replaced_by_doc_id",
+      "replacement_target_doc_id",
+      "default_retrieval_excluded"
+    ],
+    "documents": [
+      "document_id",
+      "owner_kind",
+      "created_by",
+      "created_at"
+    ],
+    "library_folders": [
+      "folder_id",
+      "visibility_scope",
+      "owner_user_id",
+      "parent_folder_id",
+      "folder_name",
+      "sort_order",
+      "created_at",
+      "updated_at",
+      "deleted_at",
+      "department_id",
+      "lifecycle_status",
+      "lifecycle_history_json"
+    ]
+  },
+  "related_schema": [
+    {
+      "table_name": "kb_chunks",
+      "column_name": "doc_id"
+    },
+    {
+      "table_name": "kb_document_identity_events",
+      "column_name": "doc_id"
+    },
+    {
+      "table_name": "kb_documents",
+      "column_name": "doc_id"
+    },
+    {
+      "table_name": "kb_documents",
+      "column_name": "doc_title"
+    },
+    {
+      "table_name": "kb_documents",
+      "column_name": "doc_type"
+    },
+    {
+      "table_name": "kb_documents",
+      "column_name": "document_family_key"
+    },
+    {
+      "table_name": "kb_documents",
+      "column_name": "kb_tier"
+    },
+    {
+      "table_name": "kb_documents",
+      "column_name": "owner_user_id"
+    },
+    {
+      "table_name": "kb_documents",
+      "column_name": "replaced_by_doc_id"
+    },
+    {
+      "table_name": "kb_documents",
+      "column_name": "replacement_target_doc_id"
+    },
+    {
+      "table_name": "kb_documents",
+      "column_name": "visibility_scope"
+    },
+    {
+      "table_name": "kb_upload_requests",
+      "column_name": "created_doc_id"
+    },
+    {
+      "table_name": "kb_upload_requests",
+      "column_name": "doc_title"
+    },
+    {
+      "table_name": "kb_upload_requests",
+      "column_name": "doc_type"
+    },
+    {
+      "table_name": "knowledge_item_collections",
+      "column_name": "collection_id"
+    },
+    {
+      "table_name": "knowledge_item_collections",
+      "column_name": "collection_name"
+    },
+    {
+      "table_name": "knowledge_item_collections",
+      "column_name": "owner_user_id"
+    },
+    {
+      "table_name": "library_folders",
+      "column_name": "folder_id"
+    },
+    {
+      "table_name": "library_folders",
+      "column_name": "owner_user_id"
+    },
+    {
+      "table_name": "library_folders",
+      "column_name": "visibility_scope"
+    },
+    {
+      "table_name": "rule_collections",
+      "column_name": "asset_doc_id"
+    },
+    {
+      "table_name": "rule_collections",
+      "column_name": "collection_id"
+    },
+    {
+      "table_name": "rule_collections",
+      "column_name": "collection_name"
+    },
+    {
+      "table_name": "rule_collections",
+      "column_name": "owner_user_id"
+    }
+  ]
+}

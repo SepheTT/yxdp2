@@ -295,7 +295,7 @@ def _project_saved_version_preview(
                output_artifacts_json, output_object_json, warnings_json, workflow_trace_json,
                agent_trace_json, trace_json, trace_version,
                started_at, ended_at, duration_ms, created_at, cancel_requested_at, skill_version_snapshot_json,
-               author_result_json, inputs_json
+               author_result_json, inputs_json, options_json
         FROM general_runs
         WHERE run_id = %s
         """,
@@ -345,6 +345,10 @@ def _project_saved_version_preview(
         "cancel_requested_at": row.get("cancel_requested_at"),
         "trace_version": trace_version,
     }
+    from app.services.packet_v2_progress import read_progress
+    packet_progress = read_progress(conn, dict(row))
+    if packet_progress is not None:
+        payload['packet_progress'] = packet_progress
     if agent_trace is not None:
         payload["trace"] = agent_trace
     if workflow_trace is not None:

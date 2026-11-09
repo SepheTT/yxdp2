@@ -205,8 +205,11 @@ def freeze_form_assets(conn, form, generation, candidate, *, previous, user_id, 
         # Uploads/explicit targets are host-owned, never model text candidates.
         uploaded_paths = {a.path for a in (op.upload for op in operations) if a}
         changed_paths = {entries[f['path']].path for f in prior_files if f['path'] in entries and entries[f['path']].asset_ref in targets}
+        from app.services.authoring_runtime_bridge import RULES_PATH
         candidate['skill_spec']['bundle_files'] = [f for f in candidate['skill_spec']['bundle_files']
-            if f['path'] not in uploaded_paths | changed_paths and (f['path'] == 'rules/decision.json' or not generation['base'] or f['path'] not in entries)]
+            if f['path'] not in uploaded_paths | changed_paths and (f['path'] == 'rules/decision.json'
+                or generation.get('bridge_version') and f['path'] == RULES_PATH
+                or not generation['base'] or f['path'] not in entries)]
         declarations = None
         if preserved:
             # The kept runtime's own declarations, never the form's.
@@ -283,7 +286,10 @@ def _persist(conn, *, form_draft_id, user_id, generation, state=None):
     row = fetch_one(conn, 'SELECT * FROM authoring_form_drafts WHERE form_draft_id=%s AND owner_user_id=%s FOR UPDATE',
                     (form_draft_id, user_id))
     data = deepcopy(row.get('generation_json') or {'generations': []})
-    data['generations'] = [g for g in data['generations'] if g['source_revision'] != generation['source_revision']] + [generation]
+    if generation.get('bridge_version'):
+        data['generations'] = [g for g in data['generations'] if g.get('generation_key') != generation['generation_key']] + [generation]
+    else:
+        data['generations'] = [g for g in data['generations'] if g['source_revision'] != generation['source_revision']] + [generation]
     conn.execute('''UPDATE authoring_form_drafts SET generation_json=%s,
         state=CASE WHEN revision=%s AND state<>'archived' THEN %s ELSE state END,updated_at=now()
         WHERE form_draft_id=%s AND owner_user_id=%s''',
@@ -423,6 +429,11 @@ def deterministic_form_checks(form, catalog, resources, *, bundle, asset_errors,
 def prepare_form(conn, *, form_draft_id, expected_revision, user_id, is_admin=False,
                  retry_checks=False, no_concern_reference_check_ids=None, no_concern_requires_tools=None, scope_overrides=None, llm_client=None):
     row = forms._owned(conn, form_draft_id, user_id)
+    if forms.is_question_form(row):
+        from app.services.authoring_runtime_bridge import prepare_bridge
+        if retry_checks or any(v is not None for v in (no_concern_reference_check_ids, no_concern_requires_tools, scope_overrides)):
+            raise forms.AuthoringFormError('bridge_legacy_options_forbidden', 422)
+        return prepare_bridge(conn, form_draft_id=form_draft_id, expected_revision=expected_revision, user_id=user_id, is_admin=is_admin)
     if parse_form(row['form_json']).mode == 'workflow':
         from app.services.workflow_form_service import prepare_workflow_form
         return prepare_workflow_form(conn, form_draft_id=form_draft_id, expected_revision=expected_revision,
@@ -602,6 +613,12 @@ def prepare_form(conn, *, form_draft_id, expected_revision, user_id, is_admin=Fa
 def generate_form(conn, *, form_draft_id, expected_revision, prepared_hash, checks_review_hash,
                   user_id, is_admin=False, review_mode='organized', store=None):
     row = forms._owned(conn, form_draft_id, user_id)
+    if forms.is_question_form(row):
+        from app.services.authoring_runtime_bridge import generate_bridge
+        if review_mode != 'organized':
+            raise forms.AuthoringFormError('bridge_legacy_options_forbidden', 422)
+        return generate_bridge(conn, form_draft_id=form_draft_id, expected_revision=expected_revision, prepared_hash=prepared_hash,
+            checks_review_hash=checks_review_hash, user_id=user_id, is_admin=is_admin, store=store)
     if parse_form(row['form_json']).mode == 'workflow':
         from app.services.workflow_form_service import generate_workflow_form
         return generate_workflow_form(conn, form_draft_id=form_draft_id, expected_revision=expected_revision,

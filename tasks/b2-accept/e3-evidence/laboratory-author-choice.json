@@ -1,0 +1,40 @@
+{
+  "authorization": "user E3 step 3: select 4-6 literal sample names with multiple measurements and reference ranges",
+  "sample": "MC03463",
+  "selected": [
+    {
+      "name": "IgG型M蛋白",
+      "rows": 2,
+      "distinct_measurement_times": 2,
+      "reference_range_rows": 2
+    },
+    {
+      "name": "轻链Lambda型M蛋白",
+      "rows": 2,
+      "distinct_measurement_times": 2,
+      "reference_range_rows": 2
+    },
+    {
+      "name": "轻链Kappa型M蛋白",
+      "rows": 2,
+      "distinct_measurement_times": 2,
+      "reference_range_rows": 2
+    },
+    {
+      "name": "IgA型M蛋白",
+      "rows": 2,
+      "distinct_measurement_times": 2,
+      "reference_range_rows": 2
+    },
+    {
+      "name": "IgM型M蛋白",
+      "rows": 2,
+      "distinct_measurement_times": 2,
+      "reference_range_rows": 2
+    }
+  ],
+  "object_count": 10,
+  "check_count": 2,
+  "item_count": 20,
+  "selection_policy": "explicit authored exact names; preserve every measurement; no platform rule change"
+}

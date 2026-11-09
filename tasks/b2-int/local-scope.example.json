@@ -1,0 +1,9 @@
+{
+  "environment": "local_isolated",
+  "git_branch": "b2/integration-20261110",
+  "worktree": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-int",
+  "pg_database": "yxdp2_b2_accept",
+  "pg_host": "127.0.0.1",
+  "pg_port": 5432,
+  "storage_root": "/Users/ryan/.yxdp2/b2-accept/storage"
+}

@@ -1,0 +1,304 @@
+"""Actual HIS/API/packet ledger/rebuild in a private PG schema, no model network."""
+from tests.support import test_env  # noqa: F401
+from copy import deepcopy
+from types import SimpleNamespace
+from unittest.mock import patch
+from uuid import uuid4
+import json
+import unittest
+
+from tests.support.packet_v2 import version, ROUTE, CAPACITY
+from tests.support.his_snapshot import SnapshotPGBase
+from tests.unit import test_per_check_packet_pg as fixture
+from tests.unit import test_his_snapshot_reading_pg as reading
+from app.services import per_check_packet_service as packets, general_task_service as tasks
+from app.services import workflow_v2_iteration_store as store
+from app.services.check_items_contract import validate_saved
+from app.services.common_result_exit_service import verify_submission
+
+
+class PacketV2PG(unittest.TestCase):
+    setUpClass=classmethod(fixture.PacketPG.setUpClass.__func__)
+    tearDownClass=classmethod(fixture.PacketPG.tearDownClass.__func__)
+    connection=fixture.PacketPG.connection
+    client=fixture.PacketPG.client
+    upload=fixture.PacketPG.upload
+    encounter=fixture.PacketPG.encounter
+    readable=fixture.PacketPG.readable
+    install_original=fixture.PacketPG.install_original
+    preview=fixture.PacketPG.preview
+    create_version=fixture.PacketPG.create_version
+    seed=SnapshotPGBase.seed
+    read=reading.SnapshotReadingPGTests.read
+    freeze=reading.SnapshotReadingPGTests.freeze
+    confirm=reading.SnapshotReadingPGTests.confirm
+
+    def setUp(self):
+        fixture.PacketPG.setUp(self)
+        self.mode=None;self.requests=[]
+        target=SimpleNamespace(**ROUTE, model_capacity=deepcopy(CAPACITY))
+        self.enterContext(patch('app.services.llm_registry_service.resolve_provider_for_model_name',return_value=target))
+        self.source=self.seed(body='合成原行，字段均为测试值。')
+        self.set_rows(5)
+        v=version()
+        v['input_schema']=deepcopy(self.content['input_schema'])
+        self.content.update({k:deepcopy(v[k]) for k in ('skill_config','output_schema','logic_notes')})
+        self.content['skill_config']['packet_runtime']['concurrency']=1
+        self.content['output_schema']['result_contract']['source_rows']['selections'][0]['data_types']=['MEDICATION']
+        self.content['skill_config']['material_plan']['fact_preparation']['source_sets'][0]['data_types']=['MEDICATION']
+        self.create_version()
+
+    def set_rows(self,n):
+        with self.connection() as conn:
+            conn.execute('DELETE FROM mda_medcase_data WHERE mcid=%s',(self.source,))
+            for i in range(n):
+                fields=dict(name='甲',date='2026-01-01',kind='x',amount=i+1)
+                conn.execute('''INSERT INTO mda_medcase_data(id,mcid,data_source,data_type,data_content,data_json,visit_date)
+                    VALUES(%s,%s,'LONGTERM_ORDER','MEDICATION',%s,%s::jsonb,'2026-01-01')''',
+                    (uuid4().hex,self.source,'合成原行 '+str(i+1),json.dumps(fields)))
+        record=self.freeze(self.read(self.source));self.vid=record['version_id'];self.eid=self.confirm(self.vid)
+
+    def model(self,messages,tools,**kwargs):
+        from app.services.tool_loop_budget import ACTIVE_TOOL_LOOP_BUDGET
+        self.assertEqual(tools,[]);self.assertFalse(kwargs['force_tool'])
+        self.assertEqual(kwargs['packet_v2_snapshot']['runtime_config']['temperature'],.3)
+        budget=ACTIVE_TOOL_LOOP_BUDGET.get();budget.reserve_attempt(budget.payload(messages,tools,kwargs));budget.input_sent(messages)
+        body=json.loads(messages[1]['content'])
+        pairs=[(t['object_id'],c['check_id']) for t in body['targets'] for c in t['checks']]
+        self.requests.append(deepcopy(pairs))
+        if self.mode == 'budget' and len(self.requests) == 2:
+            from app.services.tool_loop_budget import ToolLoopBudgetExceeded
+            raise ToolLoopBudgetExceeded('total_token_cap')
+        if self.mode in ('cancel_follow','fail_follow') and len(self.requests)==2:
+            if self.mode=='cancel_follow':
+                with self.connection() as conn:
+                    conn.execute('UPDATE general_runs SET cancel_requested_at=now() WHERE run_id=%s',(kwargs['source_context']['general_run_id'],))
+                raise InterruptedError('cancelled')
+            raise RuntimeError('synthetic_followup_failure')
+        if self.mode=='invalid':return dict(content='{"items":[',finish_reason='stop')
+        if self.mode=='truncated':return dict(content='{"items":[]}',finish_reason='length')
+        if self.mode=='missing':return dict(content='{"items":[]}',finish_reason='stop')
+        if self.mode in ('cancel_follow','fail_follow','partial') and len(self.requests)==1:pairs=pairs[:1]
+        originals=body['target_materials']
+        answers=[]
+        for oid,cid in pairs:
+            material=next(m for m in originals if oid in m['object_ids'])
+            if self.mode == 'gate_contract':
+                rule=next(m for m in body['materials'] if m['kind']=='local_rule' and cid in m['check_ids'])
+                answers.append(dict(object_id=oid,check_id=cid,label='issue',scope_code='applicable',reason='合成结论',recommendation='',
+                    basis=[dict(ref=material['ref'],role='object_original',quote=material['text']),
+                        dict(ref=rule['ref'],role='reference_original',quote=rule['text'])]))
+                continue
+            answers.append(dict(object_id=oid,check_id=cid,label='正常',scope_code='applicable',reason='合成结论',recommendation='',
+                basis=[dict(ref=material['ref'],role='object_original',quote=material['text'])]))
+        return dict(content=json.dumps({'items':answers},ensure_ascii=False),finish_reason='stop',usage=dict(prompt_tokens=100,completion_tokens=100))
+
+    def exercise(self,resume=False):
+        with patch('app.services.patient_record_medication_tool.material_list',side_effect=AssertionError('classification projection forbidden')), \
+             patch.object(tasks,'_call_llm_with_tools',side_effect=self.model):
+            response=self.preview(self.version_id)
+            self.assertEqual(response.status_code,200,response.text)
+            rid=response.headers['X-Run-Id']
+            with self.connection() as conn:
+                parent=conn.execute('SELECT * FROM general_runs WHERE run_id=%s',(rid,)).fetchone()
+                report=json.loads(parent['output_object_json'] or '{}')
+                self.assertIn('items',report,parent.get('error_text'))
+                validate_saved(report)
+                ledger=store.packet_items(conn,rid)
+            if resume:
+                calls=len(self.requests)
+                with self.connection() as conn,patch.object(tasks._EXECUTOR,'submit',side_effect=lambda fn,*a:fn(*a)):
+                    packets.continue_parent(conn,rid,user_id=self.owner)
+                self.assertEqual(len(self.requests),calls)
+                with self.connection() as conn:parent=conn.execute('SELECT * FROM general_runs WHERE run_id=%s',(rid,)).fetchone()
+                report=json.loads(parent['output_object_json'])
+            return parent,report,ledger
+
+    def test_real_his_to_page_ledger_report_readback_and_resume(self):
+        with patch('app.services.patient_record_models.resolve_skill_run_model',side_effect=AssertionError('v2 must not inherit ordinary record route')):
+            parent,report,ledger=self.exercise(resume=True)
+        self.assertEqual(len(ledger),2)
+        self.assertEqual(report['completion']['expected_pairs'],15)
+        self.assertEqual(report['completion']['model_pairs'],15)
+        self.assertEqual(report['completion']['uncompleted_pairs'],0)
+        self.assertEqual(report['packet_execution']['expected_packets'],2)
+        self.assertEqual([len(r) for r in self.requests],[9,6])
+        self.assertTrue(all(i['policy_notice'] for i in report['items']))
+        for page in ledger:
+            saved=json.loads(page['result_json']);resource=json.loads(page['frozen_input_json'])
+            self.assertTrue(verify_submission(saved['submission'],run_id=parent['run_id'],version_id=self.version_id,
+                original_input=packets.packet_seal_input(page,resource),check_input=True))
+        detail=self.http.get('/api/v1/skill-editor/previews/'+parent['run_id'])
+        self.assertEqual(detail.status_code,200,detail.text)
+        output=detail.json()['output_object']
+        self.assertEqual(output['completion'],report['completion'])
+        self.assertEqual(output['items'],report['items'])
+
+    def test_one_followup_only_for_missing_and_first_answers_not_reasked(self):
+        self.set_rows(2);self.mode='partial'
+        _,report,_=self.exercise()
+        self.assertEqual([len(r) for r in self.requests],[6,5])
+        self.assertNotIn(self.requests[0][0],self.requests[1])
+        self.assertEqual(report['completion']['model_pairs'],6)
+
+    def test_gate_contract_saved_readback_requalification_and_checkpoint_rebuild(self):
+        self.mode='gate_contract'
+        parent,report,ledger=self.exercise()
+        self.assertEqual(report['completion']['model_pairs'],15)
+        for item in report['items']:
+            self.assertEqual(item['normalized_label'],'issue')
+            self.assertEqual(item['adoption_status'],'adopted')
+            self.assertEqual(item['raw_answer']['basis'][1]['role'],'reference_original')
+            self.assertEqual(item['basis'][1]['role'],'local_rule_original')
+            self.assertEqual(item['rule_refs'],['rule_one'])
+            self.assertEqual(item['reference_refs'],[])
+            self.assertIn('standard_evidence_role_normalized',[w['code'] for w in item['evidence_warnings']])
+            self.assertNotIn('reference_original_basis_missing',[w['code'] for w in item['evidence_warnings']])
+        detail=self.http.get('/api/v1/skill-editor/previews/'+parent['run_id'])
+        self.assertEqual(detail.status_code,200,detail.text)
+        self.assertEqual(detail.json()['output_object']['items'],report['items'])
+        calls=len(self.requests)
+        with self.connection() as conn,patch.object(tasks._EXECUTOR,'submit',side_effect=lambda fn,*a:fn(*a)):
+            packets.continue_parent(conn,parent['run_id'],user_id=self.owner)
+        self.assertEqual(len(self.requests),calls)
+        with self.connection() as conn:
+            rebuilt=json.loads(conn.execute('SELECT output_object_json FROM general_runs WHERE run_id=%s',(parent['run_id'],)).fetchone()['output_object_json'])
+        self.assertEqual(rebuilt['completion'],report['completion'])
+        self.assertEqual(rebuilt['items'],report['items'])
+        self.assertEqual(rebuilt['evidence_floor'],report['evidence_floor'])
+        validate_saved(rebuilt)
+
+    def test_gate_preflight_clock_starts_only_for_a_wholly_unattempted_case(self):
+        from tests.support import b2_gate as gate
+        with patch.object(packets,'dispatch_items',return_value=None):
+            preview=self.preview(self.version_id)
+        self.assertEqual(preview.status_code,200)
+        rid=preview.headers['X-Run-Id']
+        with self.connection() as conn:
+            before=json.loads(conn.execute('SELECT options_json FROM general_runs WHERE run_id=%s',(rid,)).fetchone()['options_json'])
+        result=gate.start_unattempted_case_clock(self.connection,rid)
+        with self.connection() as conn:
+            after=json.loads(conn.execute('SELECT options_json FROM general_runs WHERE run_id=%s',(rid,)).fetchone()['options_json'])
+        expected=deepcopy(before);expected['_packet_parent_started_at']=result['execution_started_at']
+        self.assertEqual(after,expected)
+        self.assertEqual(result['previous'],before['_packet_parent_started_at'])
+        with self.connection() as conn:
+            conn.execute('UPDATE workflow_v2_iteration_items SET attempt=1 WHERE parent_run_id=%s',(rid,))
+        with self.assertRaisesRegex(ValueError,'already_attempted_or_not_pending'):
+            gate.start_unattempted_case_clock(self.connection,rid)
+        with self.connection() as conn:
+            unchanged=json.loads(conn.execute('SELECT options_json FROM general_runs WHERE run_id=%s',(rid,)).fetchone()['options_json'])
+        self.assertEqual(unchanged,after)
+
+    def test_missing_twice_stays_execution_uncompleted(self):
+        self.set_rows(2);self.mode='missing'
+        _,report,ledger=self.exercise()
+        self.assertEqual(len(self.requests),2)
+        self.assertEqual(report['completion']['uncompleted_pairs'],6)
+        self.assertEqual(report['completion']['clinical_manual_pairs'],0)
+        self.assertEqual(len(json.loads(ledger[0]['attempts_json'])[-1]['packet_responses']),2)
+
+    def test_illegal_json_and_truncation_have_no_followup(self):
+        self.set_rows(2)
+        for mode in ('invalid','truncated'):
+            self.mode=mode;self.requests=[]
+            _,report,_=self.exercise()
+            self.assertEqual(len(self.requests),1)
+            self.assertEqual(report['completion']['uncompleted_pairs'],6)
+
+    def test_cancel_in_followup_preserves_signed_first_answer(self):
+        self.set_rows(2);self.mode='cancel_follow'
+        parent,report,ledger=self.exercise()
+        self.assertEqual(report['completion']['model_pairs'],1)
+        self.assertEqual(report['completion']['uncompleted_pairs'],5)
+        self.assertEqual(len(json.loads(ledger[0]['result_json'])['submission']['output_object']['items']),1)
+        self.assertEqual(parent['status'],'cancelled')
+
+    def test_failed_followup_keeps_first_and_resume_does_not_replay(self):
+        self.set_rows(2);self.mode='fail_follow'
+        _,report,_=self.exercise(resume=True)
+        self.assertEqual(report['completion']['model_pairs'],1)
+        self.assertEqual(report['completion']['uncompleted_pairs'],5)
+
+    def test_all_host_excluded_has_zero_calls_and_not_applicable(self):
+        self.set_rows(1)
+        prep=self.content['skill_config']['material_plan']['fact_preparation']
+        prep['scope_annotation']['excluded_check_ids_by_shape']['verified_single_member']=['c1','c2','c3']
+        self.create_version()
+        _,report,ledger=self.exercise()
+        self.assertEqual(len(self.requests),0);self.assertEqual(len(ledger),0)
+        self.assertEqual(report['overall_verdict'],'不适用')
+        self.assertEqual(report['completion']['host_pairs'],3)
+
+    def test_budget_limit_keeps_completed_page_and_names_remaining_uncompleted(self):
+        self.mode='budget'
+        _,report,_=self.exercise()
+        self.assertEqual(report['completion']['model_pairs'],9)
+        self.assertEqual(report['completion']['uncompleted_pairs'],6)
+        self.assertEqual(report['completion']['clinical_manual_pairs'],0)
+        self.assertTrue(all(i['reason']=='预算到限，未完成' for i in report['items'] if i['execution_status']=='uncompleted'))
+
+    def test_signed_response_checkpoint_recovers_crash_before_progress_without_http_replay(self):
+        self.set_rows(2)
+        with patch.object(store,'save_packet_progress',side_effect=RuntimeError('synthetic crash after response checkpoint')):
+            _,report,ledger=self.exercise(resume=True)
+        self.assertEqual(len(self.requests),1)
+        self.assertEqual(report['completion']['model_pairs'],6)
+        history=json.loads(ledger[0]['attempts_json'])[-1]
+        self.assertIn('checkpoint',history['packet_responses'][0])
+
+    def test_p1_4_fatal_transport_stops_run_and_keeps_first_answer(self):
+        import httpx
+        from app.llm.provider_quota import ProviderQuotaExhausted
+        errors=[('packet_auth_rejected',httpx.HTTPStatusError('safe',request=httpx.Request('POST','http://127.0.0.1:9'),response=httpx.Response(401))),
+            ('provider_quota_exhausted',ProviderQuotaExhausted('insufficient_quota',429)),
+            ('packet_context_length_rejected',httpx.HTTPStatusError('safe',request=httpx.Request('POST','http://127.0.0.1:9'),response=httpx.Response(400,json={'error':{'code':'context_length_exceeded'}})))]
+        original=self.model
+        for expected,error in errors:
+            self.requests=[];self.mode='partial'
+            calls=[]
+            def send(*a,**kw):
+                calls.append(1)
+                if len(calls)==2:raise error
+                return original(*a,**kw)
+            with patch.object(self,'model',side_effect=send):parent,report,ledger=self.exercise()
+            self.assertEqual(len(calls),2)
+            self.assertEqual(report['completion']['model_pairs'],1)
+            self.assertEqual(report['completion']['uncompleted_pairs'],14)
+            self.assertEqual(report['completion']['stop_reason'],expected)
+            self.assertTrue(all(i['gap_reasons'] for i in report['items'] if i['execution_status']=='uncompleted'))
+            with self.connection() as conn:
+                options=json.loads(conn.execute('SELECT options_json FROM general_runs WHERE run_id=%s',(parent['run_id'],)).fetchone()['options_json'])
+            self.assertEqual(options['_packet_v2_stop_reason'],expected)
+
+    def test_pending_page_resume_rejects_route_capacity_drift_without_http(self):
+        from dataclasses import replace
+        from app.core.config import get_settings
+        with patch.object(packets,'dispatch_items',return_value=None):
+            preview=self.preview(self.version_id)
+        self.assertEqual(preview.status_code,200)
+        rid=preview.headers['X-Run-Id']
+        changed=SimpleNamespace(**ROUTE,model_capacity=deepcopy(CAPACITY))
+        changed.model_capacity['packet_v2']['context_window_tokens']=65536
+        with self.connection() as conn:
+            old=json.loads(conn.execute('SELECT options_json FROM general_runs WHERE run_id=%s',(rid,)).fetchone()['options_json'])['_packet_execution']
+        with patch('app.core.database.get_conn',self.connection),patch('app.services.llm_registry_service.resolve_provider_for_model_name',return_value=changed),patch.object(tasks,'get_settings',return_value=replace(get_settings(),llm_enabled=True,llm_mock_mode=False)),patch.object(tasks,'guarded_post',side_effect=AssertionError('drift must stop before HTTP')) as http,patch.object(tasks._EXECUTOR,'submit',side_effect=lambda fn,*args:fn(*args)):
+            with self.connection() as conn:packets.continue_parent(conn,rid,user_id=self.owner)
+        self.assertEqual(http.call_count,0)
+        with self.connection() as conn:parent=conn.execute('SELECT * FROM general_runs WHERE run_id=%s',(rid,)).fetchone()
+        options=json.loads(parent['options_json']);report=json.loads(parent['output_object_json'])
+        self.assertEqual(options['_packet_execution'],old)
+        self.assertEqual(report['completion']['stop_reason'],'packet_frozen_capacity_changed')
+        self.assertEqual(report['completion']['uncompleted_pairs'],15)
+        self.assertEqual(len(options['_runtime_input_pool']['packet_attempts']),0)
+
+    def test_required_material_over_capacity_is_uncompleted_without_sending(self):
+        target=SimpleNamespace(**ROUTE,model_capacity=deepcopy(CAPACITY))
+        target.model_capacity['packet_v2']['engineering_input_cap']=100
+        with patch('app.services.llm_registry_service.resolve_provider_for_model_name',return_value=target):
+            _,report,ledger=self.exercise()
+        self.assertEqual(self.requests,[]);self.assertEqual(ledger,[])
+        self.assertEqual(report['completion']['uncompleted_pairs'],15)
+        self.assertIsNone(report['completion']['stop_reason'])
+        self.assertEqual(len(report['blocked_pairs']),15)
+        self.assertTrue(all(i['reason']=='必需材料超出本次容量，未完成' for i in report['items']))

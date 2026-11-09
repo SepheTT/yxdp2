@@ -1,0 +1,16 @@
+{
+  "domain": "medication",
+  "sample": "MC01674",
+  "actor_role": "admin",
+  "actor_id": "admin",
+  "form_draft_id": "dc0482ec-d880-4b0f-973f-35e851340dc1",
+  "skill_version_id": null,
+  "run_id": null,
+  "preparation_seal_hash": null,
+  "runtime_frozen_hash": null,
+  "aggregate_seal_verified": null,
+  "preparation_key": null,
+  "runtime_preparation_hash": null,
+  "adoption": [],
+  "planning_only": true
+}

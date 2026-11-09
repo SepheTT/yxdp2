@@ -1,0 +1,12 @@
+{
+  "checked_at": "2026-11-09T18:28:34.480660+00:00",
+  "argv": [
+    "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/bin/python",
+    "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-int/tasks/b2-accept/admin_evidence.py",
+    "--domain",
+    "medication",
+    "--execute"
+  ],
+  "exit_code": 2,
+  "output": "E2_STOP: models_disabled_no_preview_posted; see private admin-evidence/error.json\n"
+}

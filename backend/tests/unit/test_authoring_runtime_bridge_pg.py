@@ -1,0 +1,389 @@
+"""Serial private-schema PG + private Redis; real session/apply/version owners.
+
+Source descriptors and v2 validators are read-only runtime fixtures, not an
+integrated runtime/admission claim. No model transport or business DB access.
+"""
+from tests.support import test_env  # noqa: F401
+from contextlib import ExitStack
+from copy import deepcopy
+from dataclasses import replace
+import json
+import os
+from pathlib import Path
+import unittest
+from unittest.mock import patch
+from uuid import uuid4
+import redis
+
+from app.core.config import get_settings
+from app.services import authoring_form_service as forms, authoring_runtime_bridge as bridge
+from app.services import general_authoring_session_service as sessions, general_authoring_service as apply_owner
+from app.services.general_authoring_draft_store import GeneralAuthoringDraftStore
+from backend.tests.unit import test_authoring_form_pg as base
+from backend.tests.unit import test_authoring_light_pg as light_pg
+from backend.tests.unit.test_authoring_runtime_bridge import FIX,ROOT,runtime_reference
+
+
+class BridgePGTests(unittest.TestCase):
+    setUpClass=classmethod(base.AuthoringFormPGTests.setUpClass.__func__)
+    tearDownClass=classmethod(base.AuthoringFormPGTests.tearDownClass.__func__)
+    connection=base.AuthoringFormPGTests.connection
+    file=base.AuthoringFormPGTests.file
+    path=base.AuthoringFormPGTests.path
+    create=light_pg.AuthoringLightPGTests.create
+    row=light_pg.AuthoringLightPGTests.row
+    confirm=light_pg.AuthoringLightPGTests.confirm
+    populated=light_pg.AuthoringLightPGTests.populated
+    confirmed=light_pg.AuthoringLightPGTests.confirmed
+    complete=light_pg.AuthoringLightPGTests.complete
+    edit=light_pg.AuthoringLightPGTests.edit
+    confirm_payload=light_pg.AuthoringLightPGTests.confirm_payload
+
+    def client(self,user=None,role='admin'):
+        return base.AuthoringFormPGTests.client(self,user,role)
+
+    def setUp(self):
+        import app
+        self.assertEqual(Path(app.__file__).resolve(),ROOT/'backend/app/__init__.py')
+        base.AuthoringFormPGTests.setUp(self)
+        self.guards.close()
+        with self.connection() as conn:
+            conn.execute("UPDATE users SET role='admin' WHERE user_id=%s",(self.owner,))
+        self.guards=ExitStack();self.addCleanup(self.guards.close)
+        self.guards.enter_context(runtime_reference())
+        self.caps=FIX['capabilities']()
+        self.guards.enter_context(patch.object(bridge,'load_capabilities',side_effect=lambda *a,**k:deepcopy(self.caps)))
+        self.settings=replace(get_settings(),feature_general_engine=True,feature_general_workflow_v2=True,deep_agent_tool_runtime_enabled=True)
+        for module in ('app.core.config','app.services.runtime_capability_catalog_service'):
+            self.guards.enter_context(patch(module+'.get_settings',return_value=self.settings))
+        for owner in (sessions,apply_owner):self.guards.enter_context(patch.object(owner,'_runtime_model_ready',return_value=True))
+        for target in ('app.llm.client.LLMClient.call_structured','app.llm.client.LLMClient.call_structured_exact',
+                       'app.services.general_authoring_session_service._resolve_route','app.services.general_authoring_session_service.organize_checks',
+                       'app.services.general_authoring_session_service.route_is_qualified','app.services.general_authoring_session_service.run_turn'):
+            self.guards.enter_context(patch(target,side_effect=AssertionError('bridge must never call a creation model')))
+        self.store=GeneralAuthoringDraftStore(redis.Redis.from_url(os.environ['REDIS_URL'],decode_responses=True))
+
+    def drafted(self,domain='medication'):
+        from app.services import authoring_light as light
+        d=self.create()
+        form=deepcopy(d['form']);form['processing']='encounter' if domain=='medication' else 'material'
+        d=self.edit(d,[dict(action='light_material',text='record' if domain=='medication' else 'report')]+[dict(action='core_answer',core_answer=a) for a in FIX['answers'](domain).values()],form=form)
+        self.assertEqual(d['processing'],'encounter' if domain=='medication' else 'material')
+        for key in light.ORDER:d=self.confirm(d,key)
+        return self.complete(d)[0]
+
+    def choices(self,d,domain='medication'):
+        r=self.client().get(self.path(d)+'/bridge');self.assertEqual(r.status_code,200,r.text)
+        data=r.json()['data'];c=data['suggestions']
+        c.update(target=dict(source_id='orders' if domain=='medication' else 'results',mode='all',exact_names=[],sample_version_ids=[]),
+            background_source_ids=['orders','results'],label_categories=dict(ok='no_concern',issue='issue',manual='manual_required'),object_unit='source_row')
+        payload=dict(expected_revision=d['revision'],expected_bridge_revision=data['bridge_revision'],request_id=str(uuid4()),confirmation=c)
+        return payload
+
+    def save(self,d,payload,status=200):
+        r=self.client().put(self.path(d)+'/bridge',json=payload);self.assertEqual(r.status_code,status,r.text)
+        return r.json()['data'] if status==200 else r
+
+    def prepare(self,d,status=200):
+        r=self.client().post(self.path(d)+'/prepare',json=dict(expected_revision=d['revision']))
+        self.assertEqual(r.status_code,status,r.text)
+        return r.json()['data'] if status==200 else r
+
+    def generate(self,d,p,status=None):
+        from app.services.authoring_form_compile_service import generate_form
+        with self.connection() as conn:
+            try:
+                return generate_form(conn,form_draft_id=d['form_draft_id'],expected_revision=d['revision'],prepared_hash=p['prepared_hash'],
+                    checks_review_hash=p['checks_review_hash'],user_id=self.owner,is_admin=True,store=self.store)
+            except sessions.AuthoringError as exc:
+                self.fail(str(exc.detail))
+
+    def test_two_complete_b1_drafts_apply_reopen_exact_unpublished_declarations(self):
+        for domain in ('medication','laboratory'):
+            with self.subTest(domain=domain):
+                d=self.drafted(domain);payload=self.choices(d,domain);saved=self.save(d,payload)
+                self.assertEqual(self.client().get(self.path(d)+'/bridge').json()['data']['confirmation'],saved['confirmation'])
+                p=self.prepare(d);result=self.generate(d,p)
+                self.assertEqual(result,self.generate(d,p))
+                self.assertTrue(result['runtime_bridge']['trial']['endpoint'].endswith('/preview-stream'))
+                with self.connection() as conn:
+                    version=conn.execute('SELECT * FROM skill_versions WHERE skill_version_id=%s',(result['version_id'],)).fetchone()
+                    self.assertFalse(version['is_published'])
+                    self.assertEqual(json.loads(version['output_schema_json'])['result_contract'],p['candidate']['skill_spec']['output_schema']['result_contract'])
+                    config=json.loads(version['skill_config_json'])
+                    for field in ('packet_runtime','answer_contract','judgement_policy','packet_execution','local_rules'):
+                        self.assertEqual(config[field],p['candidate']['skill_spec'][field])
+                    baseline=sessions.project_baseline_snapshot(conn,skill_id=result['skill_id'],version_id=result['version_id'],user_id=self.owner,is_admin=True)
+                    self.assertEqual(baseline['snapshot']['skill_spec']['output_schema']['result_contract'],p['candidate']['skill_spec']['output_schema']['result_contract'])
+                    for field in ('packet_runtime','answer_contract','judgement_policy','packet_execution','local_rules'):
+                        self.assertEqual(baseline['snapshot']['skill_spec'][field],config[field])
+                    self.assertEqual(conn.execute('SELECT count(*) AS n FROM skill_versions WHERE skill_id=%s',(result['skill_id'],)).fetchone()['n'],1)
+                    self.assertEqual(conn.execute('SELECT count(*) AS n FROM general_runs').fetchone()['n'],0)
+                    reopened=forms.reopen_version_form(conn,skill_id=result['skill_id'],version_id=result['version_id'],create_request_id=str(uuid4()),user_id=self.owner,is_admin=True)
+                    self.assertEqual(reopened['authoring_checkpoint']['checkpoint_id'],d['authoring_checkpoint']['checkpoint_id'])
+
+    def test_member_generate_exposes_pending_original_gate_then_accepts_five_scoped_proofs(self):
+        from app.schemas.runtime_capability_catalog import AcceptanceIndex, LocalAcceptanceScope
+        from app.services import runtime_capability_catalog_service as catalog
+        from tests.unit.test_runtime_capability_catalog_acceptance import CatalogAcceptanceTests
+        fixture = CatalogAcceptanceTests(); fixture.setUp(); self.addCleanup(fixture.doCleanups)
+        scope = LocalAcceptanceScope(environment='local_isolated', git_branch='b2/integration-20261110',
+            worktree=str(ROOT), pg_database='yxdp2_b2_accept', storage_root='/tmp/synthetic-i3-scope')
+        records = [r.model_copy(update={'approval_scope':scope}) if r.entry_ref.variant=='per_check_packet_v2' else r
+                   for r in fixture.proofs() if r.binding_ref != 'material.record.original_pages:material_plan']
+        pending = [r.model_copy(update={'status':'pending','approved_by':None,'approved_at':None})
+                   if r.binding_ref=='material.record.original_pages:per_check_packet/v2' else r for r in records]
+        with self.connection() as conn:
+            conn.execute("UPDATE users SET role='member' WHERE user_id=%s", (self.owner,))
+        member = self.client(role='member')
+        for domain in ('medication', 'laboratory'):
+            with self.subTest(domain=domain), patch.object(catalog, '_local_approval_context', return_value=scope.model_dump()):
+                with patch.object(catalog, '_load_catalog_metadata', return_value=(fixture.policy,
+                        AcceptanceIndex(schema_version='runtime_capability_acceptance_v1', records=pending))):
+                    d=self.drafted(domain);self.save(d,self.choices(d,domain))
+                    p=member.post(self.path(d)+'/prepare',json=dict(expected_revision=d['revision']))
+                    self.assertEqual(p.status_code,200,p.text)
+                    prepared=p.json()['data']
+                    payload={k:prepared[k] for k in ('prepared_hash','checks_review_hash')}
+                    response=member.post(self.path(d)+'/generate',json=dict(payload,expected_revision=d['revision']))
+                    self.assertEqual(response.status_code,422,response.text)
+                    self.assertEqual(response.json()['detail'],dict(code='candidate_invalid',
+                        blocking=['material_block_unavailable:record.original_pages']))
+                    self.assertEqual(member.get(self.path(d)+'/bridge').json()['data']['confirmation']['target']['source_id'],
+                        'orders' if domain=='medication' else 'results')
+                with patch.object(catalog, '_load_catalog_metadata', return_value=(fixture.policy,
+                        AcceptanceIndex(schema_version='runtime_capability_acceptance_v1', records=records))):
+                    p=member.post(self.path(d)+'/prepare',json=dict(expected_revision=d['revision']))
+                    self.assertEqual(p.status_code,200,p.text)
+                    payload={k:p.json()['data'][k] for k in ('prepared_hash','checks_review_hash')}
+                    response=member.post(self.path(d)+'/generate',json=dict(payload,expected_revision=d['revision']))
+                    self.assertEqual(response.status_code,200,response.text)
+                    version_id=response.json()['data']['version_id']
+                    with self.connection() as conn:
+                        v=conn.execute('SELECT skill_config_json,is_published FROM skill_versions WHERE skill_version_id=%s',(version_id,)).fetchone()
+                        self.assertEqual(json.loads(v['skill_config_json'])['packet_execution']['mode'],'per_check_packet/v2')
+                        self.assertFalse(v['is_published'])
+                        self.assertEqual(conn.execute('SELECT count(*) AS n FROM general_runs').fetchone()['n'],0)
+
+    def test_cas_duplicate_conflict_incomplete_and_cross_owner(self):
+        d=self.drafted();payload=self.choices(d)
+        first=self.save(d,payload);self.assertEqual(first,self.save(d,payload))
+        changed=deepcopy(payload);changed['confirmation']['columns']=[]
+        self.save(d,changed,status=409)
+        stale={**payload,'request_id':str(uuid4())};self.save(d,stale,status=409)
+        incomplete=deepcopy(payload);incomplete.update(expected_bridge_revision=first['bridge_revision'],request_id=str(uuid4()))
+        incomplete['confirmation']['label_categories']={}
+        self.save(d,incomplete);self.prepare(d,status=422)
+        for role in ('member','admin'):
+            r=self.client(self.other,role).get(self.path(d)+'/bridge');self.assertEqual(r.status_code,404,r.text)
+
+    def test_effective_edit_invalidates_new_generation_keeps_saved_version(self):
+        d=self.drafted();payload=self.choices(d);self.save(d,payload);p=self.prepare(d);result=self.generate(d,p)
+        a=deepcopy(self.row(d,'C2')['core_answer']);a['range']='作者明确修改了要检查的范围。'
+        edited=self.edit(d,[dict(action='core_answer',core_answer=a)])
+        self.prepare(edited,status=409)
+        with self.assertRaises(forms.AuthoringFormError):self.generate(edited,p)
+        with self.connection() as conn:
+            version=conn.execute('SELECT skill_config_json FROM skill_versions WHERE skill_version_id=%s',(result['version_id'],)).fetchone()
+            self.assertEqual(json.loads(version['skill_config_json'])['answer_contract'],p['candidate']['skill_spec']['answer_contract'])
+        edited=self.confirm(edited,'C2');edited=self.confirm(edited,'C3')
+        # Only invalidated questions need confirmation; complete supports bridge history.
+        for q in edited['questionnaire']['core_questions']:
+            if q['status'] not in ('confirmed','confirmed_not_applicable'):edited=self.confirm(edited,q['key'])
+        edited,_=self.complete(edited)
+        self.assertNotEqual(edited['authoring_checkpoint']['checkpoint_id'],d['authoring_checkpoint']['checkpoint_id'])
+        new=self.choices(edited);self.save(edited,new);p2=self.prepare(edited);r2=self.generate(edited,p2)
+        self.assertEqual(result['skill_id'],r2['skill_id']);self.assertNotEqual(result['version_id'],r2['version_id'])
+
+    def test_name_acl_and_source_change_rechecked_before_duplicate_generation(self):
+        d=self.drafted();payload=self.choices(d);vid=str(uuid4())
+        payload['confirmation']['target'].update(mode='exact_names',exact_names=['样例名称'],sample_version_ids=[vid])
+        rows=dict(identity=dict(version_id=vid,hash='one'),all_rows=[dict(data_type='SYNTHETIC_ORDER',raw_fields=dict(name='样例名称'),verified=True)])
+        with patch.object(bridge,'read_sample',return_value=rows):
+            self.save(d,payload);p=self.prepare(d);result=self.generate(d,p)
+        with patch.object(bridge,'read_sample',side_effect=forms.AuthoringFormError('sample_access_denied',404)):
+            with self.assertRaises(forms.AuthoringFormError):self.generate(d,p)
+            self.save(d,payload,status=404)
+        with patch.object(bridge,'read_sample',return_value={**rows,'identity':dict(version_id=vid,hash='changed')}):
+            with self.assertRaises(forms.AuthoringFormError):self.generate(d,p)
+        with self.connection() as conn:
+            self.assertEqual(conn.execute('SELECT count(*) AS n FROM skill_versions WHERE skill_id=%s',(result['skill_id'],)).fetchone()['n'],1)
+
+    def test_committed_version_recovers_after_lost_final_receipt_and_redis_expiry(self):
+        from app.services import authoring_form_compile_service as owner
+        d=self.drafted();self.save(d,self.choices(d));p=self.prepare(d)
+        original=owner._persist
+        def lose_receipt(conn,**kwargs):
+            if kwargs['generation'].get('apply_result'):
+                raise ConnectionError('synthetic lost response after commit')
+            return original(conn,**kwargs)
+        with patch.object(owner,'_persist',side_effect=lose_receipt),self.assertRaises(ConnectionError):self.generate(d,p)
+        reopened=self.client().get(self.path(d)).json()['data']
+        recovered=reopened['runtime_bridge']['generation']['apply_result']
+        self.assertIsNotNone(recovered)
+        with self.connection() as conn:
+            g=conn.execute('SELECT generation_json FROM authoring_form_drafts WHERE form_draft_id=%s',(d['form_draft_id'],)).fetchone()['generation_json']['generations'][0]
+            self.store._redis().delete(self.store.session_key(g['session_id']))
+        result=self.generate(d,p)
+        self.assertEqual(result['version_id'],recovered['version_id'])
+        with self.connection() as conn:self.assertEqual(conn.execute('SELECT count(*) AS n FROM skill_versions WHERE skill_id=%s',(result['skill_id'],)).fetchone()['n'],1)
+
+    def test_pending_optional_writing_keeps_generation_and_double_complete_does_not_duplicate(self):
+        d=self.drafted();self.save(d,self.choices(d));p=self.prepare(d);result=self.generate(d,p)
+        edited=self.edit(d,[dict(action='supplement',topic='T2',text='还没有采用的可选新写法。')])
+        self.assertEqual(edited['authoring_checkpoint']['checkpoint_id'],d['authoring_checkpoint']['checkpoint_id'])
+        repeated=self.generate(edited,self.prepare(edited))
+        self.assertEqual(repeated['version_id'],result['version_id'])
+        completed,_=self.complete(edited)
+        again=self.generate(completed,self.prepare(completed))
+        self.assertEqual(again['version_id'],result['version_id'])
+
+    def test_real_reference_withdrawal_and_ambiguous_use_guard(self):
+        fid=self.file(formal=True);a=FIX['answers']('medication')
+        a['C3']['standards'][0].update(mode='combined',parts=['reference','own'],file_ids=[fid])
+        d=self.complete(self.confirmed(basis=[fid],answers=a))[0]
+        payload=self.choices(d);self.save(d,payload);self.prepare(d,status=422)
+        payload.update(expected_bridge_revision=1,request_id=str(uuid4()))
+        payload['confirmation']['reference_roles']=[dict(aspect_id='aspect:0',file_id=fid,role='supplement')]
+        self.save(d,payload);p=self.prepare(d);result=self.generate(d,p)
+        self.assertTrue(p['notices'])
+        with self.connection() as conn:conn.execute("UPDATE files SET lifecycle_status='archived' WHERE file_id=%s",(fid,))
+        with self.assertRaises(forms.AuthoringFormError):self.generate(d,p)
+        with self.connection() as conn:self.assertEqual(conn.execute('SELECT count(*) AS n FROM skill_versions WHERE skill_id=%s',(result['skill_id'],)).fetchone()['n'],1)
+
+    def test_saved_version_preview_dispatches_exact_version_and_rejects_other_owner(self):
+        from app.api.v1 import skill_test
+        from unittest.mock import AsyncMock
+        d=self.drafted('laboratory');self.save(d,self.choices(d,'laboratory'));result=self.generate(d,self.prepare(d))
+        async def events():
+            yield 'data: [DONE]\n\n'
+        boundary=AsyncMock(return_value=('synthetic-preview',events()))
+        client=self.client();client.app.include_router(skill_test.router,prefix='/api/v1')
+        payload=dict(inputs=dict(encounter=dict(encounter_id='synthetic-encounter',version_id='synthetic-record-version')))
+        with patch('app.services.skill_run_service.stream_skill_run',boundary):
+            response=client.post(result['runtime_bridge']['trial']['endpoint'],json=payload)
+            self.assertEqual(response.status_code,200,response.text)
+            self.assertEqual(boundary.call_args.args[2]['skill_version_id'],result['version_id'])
+            self.assertEqual(boundary.call_args.kwargs['inputs'],payload['inputs'])
+            self.assertEqual(boundary.call_args.kwargs['run_purpose'],'studio_eval')
+            other=self.client(self.other,'member');other.app.include_router(skill_test.router,prefix='/api/v1')
+            denied=other.post(result['runtime_bridge']['trial']['endpoint'],json=payload)
+            self.assertEqual(denied.status_code,404,denied.text)
+            self.assertEqual(boundary.call_count,1)
+
+    def test_real_enumerator_candidates_preview_unknown_rows_and_exact_names(self):
+        from types import SimpleNamespace
+        d=self.drafted();payload=self.choices(d);vid=str(uuid4())
+        details=[];units=[]
+        for i,(typ,fields) in enumerate([('SYNTHETIC_ORDER',dict(name='名称甲')),('SYNTHETIC_ORDER',dict(name='名称甲')),('SYNTHETIC_ORDER',dict(name='名称乙')),('SYNTHETIC_ORDER',dict(other='缺名称')),('SYNTHETIC_RESULT',dict(item='背景项目'))]):
+            did='detail-'+str(i);uid='unit-'+str(i)
+            details.append(dict(id=did,data_type=typ,data_source='synthetic',visit_date='2026-01-01',source_order=i,data_json=fields,decode_status='decoded_object'))
+            units.append(dict(unit_id=uid,full_text='合成原文'+str(i),source=dict(locator=dict(detail_id=did,manifest_sha256='manifest'))))
+        snapshot=dict(manifest=dict(version_id=vid,parse_run_id='synthetic-parse',snapshot_sha256='synthetic-hash'),units=units,payload=SimpleNamespace(data=details))
+        directory=dict(items=[dict(document_id='structure:one',unit_ids=[u['unit_id'] for u in units])])
+        version=dict(encounter_id='synthetic-encounter',source_kind='mda_medcase')
+        with patch('app.services.patient_record_access.version',return_value=version),patch('app.services.patient_record_run_context.authorized_version',return_value=(version,{})),patch('app.services.patient_record_runtime_source.snapshot_material',return_value=(snapshot,directory)):
+            listed=self.client().get(self.path(d)+'/bridge/candidates',params=dict(source_id='orders',version_id=vid,search='名称甲',page_size=1))
+            self.assertEqual(listed.status_code,200,listed.text)
+            self.assertEqual(listed.json()['data']['items'],[dict(name='名称甲',count=2)])
+            self.assertEqual(listed.json()['data']['unknown_rows'],1)
+            payload['confirmation']['target'].update(mode='exact_names',exact_names=['名称甲'],sample_version_ids=[vid])
+            preview=self.client().post(self.path(d)+'/bridge/preview',json=dict(expected_revision=d['revision'],confirmation=payload['confirmation']))
+            self.assertEqual(preview.status_code,200,preview.text)
+            self.assertEqual({k:preview.json()['data'][k] for k in ('object_count','check_count','item_count','background_count','unknown_count')},dict(object_count=3,check_count=2,item_count=6,background_count=2,unknown_count=1))
+            self.save(d,payload)
+            # The literal variant did not occur in the sample; no fuzzy expansion.
+            bad=deepcopy(payload);bad.update(expected_bridge_revision=1,request_id=str(uuid4()));bad['confirmation']['target']['exact_names']=['名称甲的别名']
+            self.save(d,bad,status=422)
+        denied=self.client().get(self.path(d)+'/bridge/candidates',params=dict(source_id='orders',version_id=str(uuid4())))
+        self.assertEqual(denied.status_code,404,denied.text)
+
+    def test_forged_or_stripped_questionnaire_provenance_does_not_open_sessions(self):
+        d=self.drafted()
+        base=dict(object_type='skill',operation='create',request_id=str(uuid4()))
+        for source in (dict(form_draft_id=d['form_draft_id'],confirmed=True),dict(form_draft_id=d['form_draft_id'],confirmed=True,runtime_bridge=dict(schema_version=bridge.VERSION,generation_key='forged'))):
+            with self.connection() as conn,self.assertRaises(forms.AuthoringFormError):
+                sessions.create_session(conn,payload=base,user_id=self.owner,is_admin=True,form_source=source,form_session_id='forged',store=self.store)
+        self.assertEqual(self.client().put(self.path(d)+'/assist/trial-rounds',json={}).status_code,409)
+        legacy=self.client().post(self.path(d)+'/prepare',json=dict(expected_revision=d['revision'],retry_checks=True))
+        self.assertEqual(legacy.status_code,422,legacy.text)
+
+    def test_runtime_readiness_and_missing_approved_profile_cannot_be_bypassed(self):
+        d=self.drafted();self.save(d,self.choices(d));p=self.prepare(d)
+        with patch.object(apply_owner,'_runtime_model_ready',return_value=False),self.connection() as conn:
+            from app.services.authoring_form_compile_service import generate_form
+            with self.assertRaises(sessions.AuthoringError):
+                generate_form(conn,form_draft_id=d['form_draft_id'],expected_revision=d['revision'],prepared_hash=p['prepared_hash'],checks_review_hash=p['checks_review_hash'],user_id=self.owner,is_admin=True,store=self.store)
+        with self.connection() as conn:self.assertEqual(conn.execute('SELECT count(*) AS n FROM skill_versions v JOIN skills s ON s.skill_id=v.skill_id WHERE s.owner_user_id=%s',(self.owner,)).fetchone()['n'],0)
+        self.assertTrue(self.generate(d,p)['version_id'])
+        self.caps['packet_runtime']=None
+        other=self.drafted('laboratory');self.save(other,self.choices(other,'laboratory'));response=self.prepare(other,status=503)
+        self.assertEqual(response.json()['detail']['code'],'bridge_runtime_profile_unavailable')
+
+    def test_retry_old_failed_confirmation_after_another_success_revises_one_skill(self):
+        from app.services.authoring_form_compile_service import generate_form
+        d=self.drafted();a=self.choices(d);saved=self.save(d,a);p=self.prepare(d)
+        with patch.object(apply_owner,'_runtime_model_ready',return_value=False),self.connection() as conn,self.assertRaises(sessions.AuthoringError):
+            generate_form(conn,form_draft_id=d['form_draft_id'],expected_revision=d['revision'],prepared_hash=p['prepared_hash'],checks_review_hash=p['checks_review_hash'],user_id=self.owner,is_admin=True,store=self.store)
+        b=deepcopy(a);b.update(expected_bridge_revision=saved['bridge_revision'],request_id=str(uuid4()));b['confirmation']['columns']=[]
+        saved_b=self.save(d,b);first=self.generate(d,self.prepare(d))
+        a.update(expected_bridge_revision=saved_b['bridge_revision'],request_id=str(uuid4()))
+        self.save(d,a);second=self.generate(d,self.prepare(d))
+        self.assertEqual(first['skill_id'],second['skill_id']);self.assertNotEqual(first['version_id'],second['version_id'])
+        self.assertEqual(self.generate(d,self.prepare(d))['version_id'],second['version_id'])
+        with self.connection() as conn:
+            self.assertEqual(conn.execute('SELECT count(*) AS n FROM skills WHERE owner_user_id=%s',(self.owner,)).fetchone()['n'],1)
+            self.assertEqual(conn.execute('SELECT count(*) AS n FROM skill_versions WHERE skill_id=%s',(first['skill_id'],)).fetchone()['n'],2)
+
+    def test_stale_capabilities_get_new_suggestions_and_preserve_old_confirmation(self):
+        d=self.drafted();payload=self.choices(d);saved=self.save(d,payload)
+        self.caps['narrative_scope']['document_types']=['新核定的病程类别']
+        response=self.client().get(self.path(d)+'/bridge');self.assertEqual(response.status_code,200,response.text)
+        data=response.json()['data'];self.assertFalse(data['confirmation_current'])
+        self.assertEqual(data['confirmation'],saved['confirmation'])
+        self.assertNotEqual(data['suggestions']['capabilities_hash'],data['confirmation']['capabilities_hash'])
+        self.assertIsNone(data['generation'])
+        changed=self.client().get(self.path(d)+'/bridge',params=dict(source_id='results')).json()['data']
+        self.assertEqual(changed['suggestions']['target']['source_id'],'results')
+        self.assertEqual(changed['confirmation'],saved['confirmation'])
+
+    def trial_row(self,result,*,user=None,purpose='studio_eval',created='2026-11-09T00:00:00Z'):
+        run_id=str(uuid4())
+        with self.connection() as conn:
+            conn.execute('''INSERT INTO general_runs(run_id,skill_id,skill_version_id,user_id,input_text,status,created_at,run_purpose)
+                VALUES(%s,%s,%s,%s,'synthetic input','success',%s,%s)''',(run_id,result['skill_id'],result['version_id'],user or self.owner,created,purpose))
+        return run_id
+
+    def test_version_history_and_trial_recovery_are_bound_to_exact_saved_generation(self):
+        d=self.drafted();a=self.choices(d);state=self.save(d,a);p=self.prepare(d);first=self.generate(d,p)
+        b=deepcopy(a);b.update(expected_bridge_revision=state['bridge_revision'],request_id=str(uuid4()));b['confirmation']['columns']=[]
+        self.save(d,b);second=self.generate(d,self.prepare(d))
+        self.assertEqual((first['version_number'],second['version_number']),(1,2))
+        one=self.trial_row(first,created='2026-11-09T01:00:00Z');two=self.trial_row(first,created='2026-11-09T02:00:00Z')
+        # Persisted runs are discoverable even when the stream disconnected before PUT.
+        current=self.client().get(self.path(d)).json()['data']
+        histories={g['version_number']:g for g in current['runtime_bridge']['generations']}
+        self.assertEqual(histories[1]['preview_run_ids'],[one,two]);self.assertEqual(histories[1]['preview_run_id'],two)
+        self.assertEqual(histories[1]['confirmation'],a['confirmation'])
+        self.assertEqual(len(histories[1]['summary']['columns']),2);self.assertEqual(histories[2]['summary']['columns'],[])
+        self.assertTrue(histories[1]['created_at']);self.assertTrue(histories[2]['current'])
+        response=self.client().put(self.path(d),json=dict(expected_revision=d['revision'],form=current['form'],preview_run_id=one))
+        self.assertEqual(response.status_code,200,response.text)
+        with self.connection() as conn:
+            stored=conn.execute('SELECT generation_json FROM authoring_form_drafts WHERE form_draft_id=%s',(d['form_draft_id'],)).fetchone()['generation_json']
+            target=next(g for g in stored['generations'] if g.get('apply_result',{}).get('version_id')==first['version_id'])
+            self.assertIn(one,target['preview_run_ids'])
+        for invalid in (self.trial_row(first,user=self.other),self.trial_row(first,purpose='production_review')):
+            denied=self.client().put(self.path(d),json=dict(expected_revision=d['revision'],form=current['form'],preview_run_id=invalid))
+            self.assertEqual(denied.status_code,422,denied.text)
+        with patch('app.services.patient_record_run_access.bound_run_read_access',return_value=(True,'access_denied')):
+            denied=self.client().put(self.path(d),json=dict(expected_revision=d['revision'],form=current['form'],preview_run_id=one))
+            self.assertEqual(denied.status_code,403,denied.text)
+
+    def test_all_retained_names_survive_refresh_but_never_filter_or_create_a_version(self):
+        d=self.drafted();a=self.choices(d);a['confirmation']['target']['exact_names']=['未启用的旧名称']
+        state=self.save(d,a);p=self.prepare(d);first=self.generate(d,p)
+        self.assertEqual(self.client().get(self.path(d)+'/bridge').json()['data']['confirmation']['target']['exact_names'],['未启用的旧名称'])
+        b=deepcopy(a);b.update(expected_bridge_revision=state['bridge_revision'],request_id=str(uuid4()));b['confirmation']['target']['exact_names']=['其他保留名称']
+        self.save(d,b);self.assertEqual(self.generate(d,self.prepare(d))['version_id'],first['version_id'])
+        self.assertNotIn('exact_names',p['candidate']['skill_spec']['output_schema']['result_contract']['source_rows']['selections'][0])

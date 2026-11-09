@@ -221,7 +221,8 @@ def normalize_snapshot(snapshot: dict[str, Any]) -> dict[str, Any]:
             ),
         }
         # Keep declaration order: it is the host's material retention priority.
-        for key in ("template", "material_plan", "evidence_requirements", "conclusion_terms", "conclusion_format", "local_rules"):
+        from app.services.per_check_packet_contract import CONTENT_FIELDS
+        for key in dict.fromkeys(("template", "material_plan", "evidence_requirements", "conclusion_terms", "conclusion_format", *CONTENT_FIELDS)):
             if spec.get(key) is not None:
                 normalized["skill_spec"][key] = deepcopy(spec[key])
     workflow = snapshot.get("workflow_spec")
@@ -501,7 +502,8 @@ def _assert_skill_operations_from_catalog(
     return blocking
 
 
-def validate_skill_candidate(candidate: dict[str, Any], *, inherited_bundle: bool = False, issue_details: list[dict[str, str]] | None = None) -> list[str]:
+def validate_skill_candidate(candidate: dict[str, Any], *, inherited_bundle: bool = False, issue_details: list[dict[str, str]] | None = None,
+                             canonicalize: bool = False) -> list[str]:
     """Full host validator for a Skill candidate.  Returns blocking messages."""
     from app.services.patient_record_result_contract import normalize_result_contract
 
@@ -532,7 +534,12 @@ def validate_skill_candidate(candidate: dict[str, Any], *, inherited_bundle: boo
     # Keep authoring defaults visible in the reviewable candidate. Validation
     # alone would discard the schema-normalized plan in conversational creation.
     if validated.skill_spec is not None:
-        for key in ('template', 'material_plan', 'evidence_requirements', 'conclusion_terms', 'conclusion_format'):
+        if canonicalize:
+            # The deterministic bridge freezes the owner's normalized DTO once;
+            # saved/reopened declarations must not acquire different defaults.
+            candidate['skill_spec'] = validated.skill_spec.model_dump(by_alias=True)
+        from app.services.per_check_packet_contract import CONTENT_FIELDS
+        for key in dict.fromkeys(('template', 'material_plan', 'evidence_requirements', 'conclusion_terms', 'conclusion_format', *CONTENT_FIELDS)):
             value = validated.skill_spec.model_dump().get(key)
             if value is not None and (key in candidate['skill_spec'] or bool(value)):
                 candidate['skill_spec'][key] = deepcopy(value)
@@ -1015,7 +1022,8 @@ def project_baseline_snapshot(conn, *, skill_id: str, version_id: str, user_id: 
         from app.services.tool_runtime.tool_authority import load_tool_runtime_tools
         spec["tool_runtime_tools"] = (load_tool_runtime_tools(row.get("tool_runtime_tools_json")) or {}).get("enabled_tools", [])
         baseline_config = loads_json(row.get("skill_config_json"), {}) or {}
-        for key in ("template", "material_plan", "evidence_requirements", "conclusion_terms", "conclusion_format", "check_runner"):
+        from app.services.per_check_packet_contract import CONTENT_FIELDS
+        for key in dict.fromkeys(("template", "material_plan", "evidence_requirements", "conclusion_terms", "conclusion_format", "check_runner", *CONTENT_FIELDS)):
             if key in baseline_config:
                 spec[key] = deepcopy(baseline_config[key])
         spec["external_operations"] = candidate_external_operations(
@@ -1313,6 +1321,9 @@ def create_session(
     form_session_id: str | None = None,
 ) -> dict[str, Any]:
     """Create a session.  Never calls the model and never writes a business row."""
+    if form_source:
+        from app.services import authoring_form_service as forms
+        forms.reject_question_source(conn, form_source, user_id, is_admin=is_admin)
     session_store = store or GeneralAuthoringDraftStore()
     object_type = str(payload.get("object_type") or "")
     operation = str(payload.get("operation") or "create")
@@ -1334,8 +1345,9 @@ def create_session(
             raise AuthoringError('resource_change_requires_new_object', '绑定资料属于整个 skill，改造版本继承已有绑定；请在编辑器的绑定资料区调整。')
         projected = project_baseline_snapshot(conn, skill_id=skill_id, version_id=version_id, user_id=user_id, is_admin=is_admin)
 
-    resolved = _resolve_route(conn)
-    if not route_is_qualified(conn, resolved):
+    deterministic_bridge = bool(form_source and form_source.get('runtime_bridge'))
+    resolved = None if deterministic_bridge else _resolve_route(conn)
+    if not deterministic_bridge and not route_is_qualified(conn, resolved):
         raise AuthoringError("authoring_model_unqualified")
 
     session: dict[str, Any] = {
@@ -1352,7 +1364,7 @@ def create_session(
         "conversation": [],
         "active_turn": None,
         "apply_result": None,
-        "authoring_model_provenance": route_provenance(conn, resolved),
+        "authoring_model_provenance": ({"compiler": form_source["runtime_bridge"]["schema_version"]} if deterministic_bridge else route_provenance(conn, resolved)),
         "base": None,
         "resources": [],
         "collections": [],
@@ -1662,6 +1674,8 @@ def validate_candidate_for_session(
     natural-language turn, ``PUT /candidate`` and Apply — comes through this
     function, so there is one place where the two can disagree.
     """
+    from app.services.authoring_form_service import reject_question_source
+    reject_question_source(conn, session.get('form_source'), user_id, is_admin=is_admin)
     from app.services.runtime_capability_catalog_service import build_runtime_capability_catalog, validate_catalog_selection, catalog_requires_resources
     # Brief freshness must use the confirmation view, not a candidate-dependent
     # inventory hash. Keep discovery narrowed to this session for selection/ACL.
@@ -1674,6 +1688,9 @@ def validate_candidate_for_session(
     selection_errors = validate_catalog_selection(candidate, catalog)
     from app.services.authoring_form_assembler import validate_form_source
     selection_errors.extend(validate_form_source(session, candidate))
+    if (session.get('form_source') or {}).get('runtime_bridge'):
+        from app.services.authoring_runtime_bridge import validate_bridge_source
+        validate_bridge_source(conn, session['form_source'], user_id, is_admin=is_admin, candidate=candidate)
     if (session.get('form_source') or {}).get('mode') == 'workflow':
         from app.services.workflow_form_service import validate_workflow_form_source
         selection_errors.extend(validate_workflow_form_source(conn, session, candidate, user_id=user_id, is_admin=is_admin))
@@ -1682,7 +1699,7 @@ def validate_candidate_for_session(
     bound = candidate if str(session.get('operation') or 'create') != 'revise' else {**candidate, 'resources': session.get('resources') or []}
     # A form edit that keeps the baseline's runtime has no form choices to route.
     if (session.get('form_source') and session['form_source'].get('mode', 'ability') == 'ability'
-            and not session['form_source'].get('preserved_runtime')):
+            and not session['form_source'].get('preserved_runtime') and not session['form_source'].get('runtime_bridge')):
         from app.services.skill_brief import make_brief, route_errors, choice_errors
         source = session['form_source']
         live = _brief_catalog(conn, user_id=user_id, is_admin=is_admin)

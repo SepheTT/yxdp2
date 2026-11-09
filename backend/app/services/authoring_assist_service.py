@@ -516,6 +516,8 @@ def _current_form(conn, *, form_draft_id, expected_revision, user_id):
 def review_form(conn, *, form_draft_id, expected_revision, user_id, is_admin=False, llm_client=None):
     from app.services import authoring_assist_store as store
     form = _current_form(conn, form_draft_id=form_draft_id, expected_revision=expected_revision, user_id=user_id)
+    from app.services.authoring_form_service import reject_question_form
+    reject_question_form({'form_json': form.model_dump()})
     result = dict(review_requirement(conn, form, user_id=user_id, is_admin=is_admin, llm_client=llm_client),
                   revision=expected_revision)
     # Kept beside the draft, so a reload, another device or a later visit sees the same look.
@@ -527,6 +529,8 @@ def propose_form_shape(conn, *, form_draft_id, expected_revision, user_id, chang
                        is_admin=False, llm_client=None):
     """shape is what the author is editing now; without it a change starts from the saved shape."""
     form = _current_form(conn, form_draft_id=form_draft_id, expected_revision=expected_revision, user_id=user_id)
+    from app.services.authoring_form_service import reject_question_form
+    reject_question_form({'form_json': form.model_dump()})
     try:
         base = AuthorShape.model_validate(shape) if shape is not None else form.author_shape
     except ValidationError as exc:
@@ -541,10 +545,14 @@ def propose_form_shape(conn, *, form_draft_id, expected_revision, user_id, chang
     return result
 
 
-def confirm_form_shape(conn, *, form_draft_id, expected_revision, shape, user_id, is_admin=False):
+def confirm_form_shape(conn, *, form_draft_id, expected_revision, shape, user_id, is_admin=False, group_confirmation=None):
     """Save the shape the author confirmed, bound to the current output text; a new revision."""
     from app.schemas.author_shape import ShapeConfirmation, output_hash, shape_hash
     from app.services import authoring_form_service as forms
+    row = forms._owned(conn, form_draft_id, user_id)
+    if forms.is_question_form(row):
+        return forms.confirm_question_shape(conn, form_draft_id=form_draft_id, expected_revision=expected_revision,
+            shape=shape, user_id=user_id, is_admin=is_admin, group_confirmation=group_confirmation)
     form = _current_form(conn, form_draft_id=form_draft_id, expected_revision=expected_revision, user_id=user_id)
     shape = AuthorShape.model_validate(shape)
     confirmed = form.model_copy(update=dict(author_shape=shape, author_shape_confirmation=ShapeConfirmation(

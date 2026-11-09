@@ -1,0 +1,270 @@
+{
+  "schema_version": "record-source-description/v1",
+  "version": "his-inspected-20261109-R1",
+  "source_kind": "mda_medcase",
+  "directory_types_versions": [
+    "mda-source-types/v3"
+  ],
+  "row_unit": "one_snapshot_detail_not_one_nested_result",
+  "verified_free_text_data_types": [
+    "AUXILIARY_EXAMINATION",
+    "BASIC_INFO",
+    "CHIEF_COMPLAINT",
+    "COURSE_INFO",
+    "DISCHARGE_INFO",
+    "FAMILY_HISTORY",
+    "MARITAL_OBSTETRIC_HISTORY",
+    "PAST_MEDICAL_HISTORY",
+    "PERSONAL_HISTORY",
+    "PHYSICAL_EXAMINATION",
+    "PRELIMINARY_DIAGNOSIS",
+    "PRESENT_ILLNESS_HISTORY",
+    "TREATMENT_PLAN"
+  ],
+  "unknown_type_policy": "range_gap_no_inference",
+  "description_sha256": "ffb2cb7e3bc66b1df1157c3c375f1efec4008ddba921f97b54ac37083c22c024",
+  "entries": [
+    {
+      "data_type": "AUXILIARY_EXAMINATION",
+      "data_sources": [
+        "ADMISSION_RECORD"
+      ],
+      "document_types": [
+        "入院记录"
+      ],
+      "representation": "free_text",
+      "name_field": null,
+      "row_unit": "one_snapshot_detail"
+    },
+    {
+      "data_type": "BASIC_INFO",
+      "data_sources": [
+        "ADMISSION_RECORD",
+        "CASE_COVER"
+      ],
+      "document_types": [
+        "入院记录",
+        "病案首页"
+      ],
+      "representation": "free_text",
+      "name_field": null,
+      "row_unit": "one_snapshot_detail"
+    },
+    {
+      "data_type": "CASE_INFO",
+      "data_sources": [
+        "SUMMARY"
+      ],
+      "document_types": [
+        "病案摘要"
+      ],
+      "representation": "structured_record_with_text",
+      "name_field": null,
+      "row_unit": "one_snapshot_detail"
+    },
+    {
+      "data_type": "CHIEF_COMPLAINT",
+      "data_sources": [
+        "ADMISSION_RECORD"
+      ],
+      "document_types": [
+        "入院记录"
+      ],
+      "representation": "free_text",
+      "name_field": null,
+      "row_unit": "one_snapshot_detail"
+    },
+    {
+      "data_type": "COURSE_INFO",
+      "data_sources": [
+        "COURSE_RECORD"
+      ],
+      "document_types": [
+        "日常病程记录"
+      ],
+      "representation": "free_text",
+      "name_field": null,
+      "row_unit": "one_snapshot_detail"
+    },
+    {
+      "data_type": "DISCHARGE_INFO",
+      "data_sources": [
+        "ADMISSION_RECORD",
+        "DISCHARGE_RECORD"
+      ],
+      "document_types": [
+        "入院记录",
+        "出院记录"
+      ],
+      "representation": "free_text",
+      "name_field": null,
+      "row_unit": "one_snapshot_detail"
+    },
+    {
+      "data_type": "FAMILY_HISTORY",
+      "data_sources": [
+        "ADMISSION_RECORD"
+      ],
+      "document_types": [
+        "入院记录"
+      ],
+      "representation": "free_text",
+      "name_field": null,
+      "row_unit": "one_snapshot_detail"
+    },
+    {
+      "data_type": "LAB_ITEM",
+      "data_sources": [
+        "LABORATORY_REPORT"
+      ],
+      "document_types": [
+        "检验报告"
+      ],
+      "representation": "structured_row",
+      "name_field": "item_name",
+      "row_unit": "one_snapshot_detail"
+    },
+    {
+      "data_type": "MARITAL_OBSTETRIC_HISTORY",
+      "data_sources": [
+        "ADMISSION_RECORD"
+      ],
+      "document_types": [
+        "入院记录"
+      ],
+      "representation": "free_text",
+      "name_field": null,
+      "row_unit": "one_snapshot_detail"
+    },
+    {
+      "data_type": "MEDICATION",
+      "data_sources": [
+        "LONGTERM_ORDER",
+        "TEMPORARY_ORDER"
+      ],
+      "document_types": [
+        "医嘱单（临时）",
+        "医嘱单（长期）"
+      ],
+      "representation": "structured_row",
+      "name_field": "drug_name",
+      "row_unit": "one_snapshot_detail"
+    },
+    {
+      "data_type": "PAST_MEDICAL_HISTORY",
+      "data_sources": [
+        "ADMISSION_RECORD"
+      ],
+      "document_types": [
+        "入院记录"
+      ],
+      "representation": "free_text",
+      "name_field": null,
+      "row_unit": "one_snapshot_detail"
+    },
+    {
+      "data_type": "PERSONAL_HISTORY",
+      "data_sources": [
+        "ADMISSION_RECORD"
+      ],
+      "document_types": [
+        "入院记录"
+      ],
+      "representation": "free_text",
+      "name_field": null,
+      "row_unit": "one_snapshot_detail"
+    },
+    {
+      "data_type": "PHYSICAL_EXAMINATION",
+      "data_sources": [
+        "ADMISSION_RECORD"
+      ],
+      "document_types": [
+        "入院记录"
+      ],
+      "representation": "free_text",
+      "name_field": null,
+      "row_unit": "one_snapshot_detail"
+    },
+    {
+      "data_type": "PRELIMINARY_DIAGNOSIS",
+      "data_sources": [
+        "ADMISSION_RECORD"
+      ],
+      "document_types": [
+        "入院记录"
+      ],
+      "representation": "free_text",
+      "name_field": null,
+      "row_unit": "one_snapshot_detail"
+    },
+    {
+      "data_type": "PRESENT_ILLNESS_HISTORY",
+      "data_sources": [
+        "ADMISSION_RECORD"
+      ],
+      "document_types": [
+        "入院记录"
+      ],
+      "representation": "free_text",
+      "name_field": null,
+      "row_unit": "one_snapshot_detail"
+    },
+    {
+      "data_type": "TREATMENT",
+      "data_sources": [
+        "LONGTERM_ORDER",
+        "TEMPORARY_ORDER"
+      ],
+      "document_types": [
+        "医嘱单（临时）",
+        "医嘱单（长期）"
+      ],
+      "representation": "structured_row",
+      "name_field": "treatment_name",
+      "row_unit": "one_snapshot_detail"
+    },
+    {
+      "data_type": "TREATMENT_PLAN",
+      "data_sources": [
+        "ADMISSION_RECORD"
+      ],
+      "document_types": [
+        "入院记录"
+      ],
+      "representation": "free_text",
+      "name_field": null,
+      "row_unit": "one_snapshot_detail"
+    },
+    {
+      "data_type": "V_MEDICATION",
+      "data_sources": [
+        "LONGTERM_ORDER"
+      ],
+      "document_types": [
+        "医嘱单（长期）"
+      ],
+      "representation": "structured_row",
+      "name_field": "drug_name",
+      "row_unit": "one_snapshot_detail"
+    },
+    {
+      "data_type": "V_TREATMENT",
+      "data_sources": [
+        "LONGTERM_ORDER"
+      ],
+      "document_types": [
+        "医嘱单（长期）"
+      ],
+      "representation": "structured_row",
+      "name_field": "treatment_name",
+      "row_unit": "one_snapshot_detail"
+    }
+  ],
+  "source_labels": {
+    "drug_name": "用药记录",
+    "treatment_name": "治疗记录",
+    "item_name": "检验项目",
+    "CASE_INFO": "病案摘要"
+  }
+}

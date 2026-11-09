@@ -14,13 +14,7 @@ TASKS = (SCOPE_TASK, CELLS_TASK, ITEMS_TASK)
 
 
 def ensure_routes(conn) -> str:
-    from app.services.llm_registry_service import _capability_json, upsert_task_route
-    rows = fetch_all(conn, """SELECT m.model_id,m.model_name,m.model_alias,m.capabilities,p.api_base
-        FROM llm_model_registry m JOIN llm_provider p ON p.provider_id=m.provider_id
-        WHERE m.model_name=%s AND m.status='enabled' AND p.status='enabled' ORDER BY m.model_id""", (MODEL,))
-    rows = [r for r in rows if 'chat' in _capability_json(r['capabilities'])]
-    if not rows:
-        raise ValueError('CHECK_RUNNER_QWEN_NOT_REGISTERED')
+    from app.services.llm_registry_service import _capability_json, seed_task_route_if_missing
     routes = {task: fetch_one(conn, '''SELECT r.model_id,r.capability,m.model_name,m.model_alias,p.api_base
         FROM llm_task_routing r LEFT JOIN llm_model_registry m ON m.model_id=r.model_id
         LEFT JOIN llm_provider p ON p.provider_id=m.provider_id WHERE r.task_name=%s''', (task,))
@@ -29,16 +23,24 @@ def ensure_routes(conn) -> str:
         if route:
             assert_model_allowed(route.get('model_name'), route.get('model_alias'), where='check_runner_existing_route')
             assert_api_base_allowed(route.get('api_base'), where='check_runner_existing_route')
+    missing = [task for task, route in routes.items() if route is None]
+    if not missing:
+        return routes[TASKS[0]]['model_id']
+    rows = fetch_all(conn, """SELECT m.model_id,m.model_name,m.model_alias,m.capabilities,p.api_base
+        FROM llm_model_registry m JOIN llm_provider p ON p.provider_id=m.provider_id
+        WHERE m.model_name=%s AND m.status='enabled' AND p.status='enabled' ORDER BY m.model_id""", (MODEL,))
+    rows = [r for r in rows if 'chat' in _capability_json(r['capabilities'])]
+    if not rows:
+        raise ValueError('CHECK_RUNNER_QWEN_NOT_REGISTERED')
     selected = {r['model_id'] for r in routes.values() if r and r['model_id'] in {v['model_id'] for v in rows}}
     if len(rows) > 1 and len(selected) != 1:
         raise ValueError('CHECK_RUNNER_QWEN_AMBIGUOUS')
     target = next((r for r in rows if r['model_id'] in selected), rows[0])
     assert_model_allowed(target['model_name'], target['model_alias'], where='check_runner_route')
     assert_api_base_allowed(target['api_base'], where='check_runner_route')
-    for task, route in routes.items():
-        if not route or route['model_id'] != target['model_id'] or route['capability'] != 'chat':
-            upsert_task_route(conn, task_name=task, model_id=target['model_id'], capability='chat',
-                              description='Generic check runner: qwen3.8-27b, thinking disabled, no fallback')
+    for task in missing:
+        seed_task_route_if_missing(conn, task_name=task, model_id=target['model_id'], capability='chat',
+                                   description='Generic check runner: qwen3.8-27b, thinking disabled, no fallback')
     return target['model_id']
 
 

@@ -1,0 +1,14 @@
+{
+  "domain": "medication",
+  "sample": "MC01674",
+  "actor_role": "admin",
+  "actor_id": "admin",
+  "form_draft_id": "dc0482ec-d880-4b0f-973f-35e851340dc1",
+  "skill_version_id": null,
+  "run_id": null,
+  "actor_verified": true,
+  "sample_api_readable": true,
+  "reference_binding_verified": false,
+  "acl_basis": "real API reads and prepare/generate gates; no impersonation; false/pending means not proved",
+  "api_transcript_sha256": "31e4cc6afe59a990d520fced378d61f978de361a1d514bccc0fdc67928d2b8f1"
+}

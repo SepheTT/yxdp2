@@ -1,0 +1,7 @@
+backend/app/services/authoring_form_service.py
+backend/tests/support/b2_gate.py
+backend/tests/unit/test_patient_record_structure.py
+backend/tests/unit/test_b2_integration_registry_pg.py
+backend/tests/unit/test_authoring_questions_pg.py
+backend/tests/unit/test_authoring_question_groups_pg.py
+backend/tests/unit/test_authoring_light_pg.py

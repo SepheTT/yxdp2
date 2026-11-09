@@ -1,0 +1,45 @@
+{
+  "checked_at": "2026-11-09T18:18:06.019985+00:00",
+  "blockers": [
+    {
+      "id": "reference_admin_binding",
+      "classification": "isolated_environment_acl_precondition",
+      "sample": "MC01674",
+      "endpoint": "/general-authoring/forms/dc0482ec-d880-4b0f-973f-35e851340dc1/prepare",
+      "http_status": 409,
+      "code": "bridge_reference_changed",
+      "reference_metadata": {
+        "file_id": "0c54cee6-2ead-48c3-973a-081b9eb6f63c",
+        "lifecycle_status": "active",
+        "visibility_scope": "user",
+        "source_channel": "library_upload",
+        "owner_role": "member",
+        "doc_type": "guideline"
+      },
+      "bindable_by_role": {
+        "admin": false,
+        "member": true
+      },
+      "product_code_changed": false
+    },
+    {
+      "id": "laboratory_worst_reservation",
+      "classification": "budget_admission_refusal",
+      "sample": "MC03463",
+      "expected_pairs": 182,
+      "decision": {
+        "allowed": false,
+        "reasons": [
+          "session_budget_insufficient"
+        ],
+        "used_and_reserved": 0,
+        "next_worst_reservation": 38784056,
+        "projected_occupied": 38784056,
+        "limit": 3000000,
+        "remaining_before": 3000000
+      },
+      "runtime_pool_limit": 1000000,
+      "source_scope_auto_reduced": false
+    }
+  ]
+}

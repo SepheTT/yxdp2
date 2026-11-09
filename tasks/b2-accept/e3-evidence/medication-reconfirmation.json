@@ -1,0 +1,43 @@
+{
+  "checked_at": "2026-11-09T18:29:10.668495+00:00",
+  "form_draft_id": "dc0482ec-d880-4b0f-973f-35e851340dc1",
+  "revision": 23,
+  "checkpoint_id": "d1de66a0-76de-4d09-9695-f47ffb3426ba",
+  "ten_current_confirmations": 10,
+  "checkpoint_valid": true,
+  "preparation_failure": {
+    "method": "POST",
+    "path": "/general-authoring/forms/dc0482ec-d880-4b0f-973f-35e851340dc1/prepare",
+    "status": 409,
+    "code": "bridge_reference_changed",
+    "response_sha256": "b0959a654142a5966c96041d55e00be6b42e7264b7a290e2708af9394292d7c3"
+  },
+  "source_preview": {
+    "identity": {
+      "kind": "source_only",
+      "version_id": "e1d53039-7a90-43e9-879f-d8ca2f6110dd",
+      "parse_run_id": "69855c1e-5feb-422b-b050-02986c136bc9",
+      "snapshot_sha256": "995ecd6dc116c98b1abec5821d1ed0d2b757a36ad628ac3ba60a929743cc9560",
+      "manifest_sha256": "edebd972f9c8d589beaea145036253b2d47025bd059131222da6e18220eec657"
+    },
+    "object_count": 7,
+    "check_count": 2,
+    "item_count": 14,
+    "background_count": 49,
+    "unknown_count": 0
+  },
+  "skill_version_id": null,
+  "run_id": null,
+  "reference_bindings": [
+    {
+      "name": "质子泵抑制剂临床应用指导原则(2020年版).pdf",
+      "file_id": "0c54cee6-2ead-48c3-973a-081b9eb6f63c",
+      "version": "prun_c29d0c8d867248876ffa9d92aff2aa3e",
+      "category": "guideline",
+      "file_hash": "fab9244578f6537ba9a63847dcd6bf7b5f9e3798af6e697ae11ba9f5a08702d5",
+      "document_id": "d11fb7ad-f11f-446b-a295-f939817dfc5d",
+      "parse_run_id": "prun_c29d0c8d867248876ffa9d92aff2aa3e",
+      "version_label": "保存于 2026-09-23 00:46:28 · 版本 prun_c29"
+    }
+  ]
+}

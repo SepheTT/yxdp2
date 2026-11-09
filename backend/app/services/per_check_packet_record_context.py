@@ -48,11 +48,11 @@ class RecordContext:
                     gap = 'packet_context_original_unreliable'
                 text = item.get('text') or ''
                 chars += len(text)
-                if chars > MAX_DOCUMENT_CHARS:
+                if chars > MAX_DOCUMENT_CHARS and not getattr(self.host, 'source_rows', False):
                     gap = 'packet_context_read_limit';break
                 items.append(deepcopy(item))
             continuation = payload.get('continuation')
-            if chars > MAX_DOCUMENT_CHARS or not continuation:
+            if (chars > MAX_DOCUMENT_CHARS and not getattr(self.host, 'source_rows', False)) or not continuation:
                 if not continuation and payload.get('complete') is False:
                     gap = gap or 'packet_context_original_incomplete'
                 break
@@ -63,15 +63,57 @@ class RecordContext:
         self.documents[key] = (items, gap)
         return items, gap
 
-    def prepare(self, selector, authority):
+    def prepare(self, selector, authority, *, full_scope=False):
         authority()  # Even cache hits recheck the parent/ACL/cancel boundary.
-        key = digest(selector)
+        key = digest(dict(selector=selector, full_scope=True)) if full_scope else digest(selector)
         if key in self.fields:
             return deepcopy(self.fields[key])
         from app.services.tool_runtime.bound_record_reader import BoundRecordReader
         docs = BoundRecordReader.sections(self.host.context)
         spec = selector['record_source']
         result = dict(originals=[], gap=None, document_type=None)
+        if full_scope:
+            # v2 completeness is directory + every declared document, never
+            # keyword hits. Legacy v1 selection remains below unchanged.
+            complete = (self.host.context.get('directory') or {}).get('document_structure', {}).get('status') == 'complete'
+            candidates = docs if spec.get('mode') == 'entire_input' else [d for d in docs if d.get('document_type') in spec['document_types']]
+            gaps = [] if complete else ['packet_context_directory_incomplete']
+            expected_units, obtained_units = set(), set()
+            for doc in candidates:
+                expected_units.update(doc['unit_ids'])
+                items, gap = self.document(doc, authority)
+                if gap:
+                    gaps.append(gap)
+                for item in items:
+                    obtained_units.add(item['source']['unit_id'])
+                    result['originals'].append(dict(text=item['text'], source=deepcopy(item['source']), context_field=selector['field_key']))
+            if expected_units != obtained_units:
+                gaps.append('packet_context_original_incomplete')
+            result.update(document_type=deepcopy(spec.get('document_types') or []), gap=gaps[0] if gaps else None,
+                coverage=dict(candidate_documents=len(candidates), read_documents=len(candidates),
+                    expected_units=len(expected_units), read_units=len(obtained_units),
+                    matched_originals=len(result['originals']), complete=not gaps))
+            self.fields[key] = deepcopy(result)
+            return result
+        if spec.get('mode') == 'all_hits':
+            # A1 full-hit read: all matching documents, complete units and tails.
+            # Selection is a locator hint; include the whole matched document so
+            # negatives, temporal context and counterevidence are not cropped.
+            candidates = [d for d in docs if d.get('document_type') in spec['document_types']]
+            gaps = []
+            for doc in candidates:
+                items, gap = self.document(doc, authority)
+                if gap:
+                    gaps.append(gap)
+                if any(term in item['text'] for item in items for term in spec['keywords']):
+                    result['originals'].extend(dict(text=i['text'], source=deepcopy(i['source']),
+                        context_field=selector['field_key']) for i in items)
+            result.update(document_type=deepcopy(spec['document_types']),
+                gap=gaps[0] if gaps else None if result['originals'] else 'packet_context_field_missing',
+                coverage=dict(candidate_documents=len(candidates), read_documents=len(candidates),
+                    matched_originals=len(result['originals']), complete=not gaps))
+            self.fields[key] = deepcopy(result)
+            return result
         if not docs:
             result['gap'] = ('packet_context_directory_incomplete' if
                 (self.host.context.get('directory') or {}).get('document_structure', {}).get('status') != 'complete'

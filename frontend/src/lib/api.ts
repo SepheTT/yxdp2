@@ -3884,6 +3884,7 @@ export type AuthoringFormCommonInput = {
   basis_file_ids: string[];
 };
 export type AbilityAuthoringFormInput = AuthoringFormCommonInput & {
+  authoring_questions?: { schema_version: 'authoring_questions/v1' | 'authoring_questions/v2' | 'authoring_questions/v3'; original_requirement: string };
   decision?: DecisionRules | null;
   questions?: DecisionQuestion[];
   decision_confirmation?: { rules_hash: string; questions_hash: string; confirmed_by: string; confirmed_at: string } | null;
@@ -3913,6 +3914,10 @@ export type BatchFlowOption = { skill_id: string; version_id: string; object_kin
 export const getBatchFlowOptions = () => requestJson<BatchFlowOption[]>('/general-authoring/batch-flow/options');
 export type AuthoringFormInput = AbilityAuthoringFormInput | WorkflowAuthoringFormInput;
 export type AuthoringFormSummary = {
+  authoring_profile?:'b1_light/v1';
+  questionnaire_progress?: {total:number;confirmed:number;pending?:number;stale?:number;resolved_count?:number;total_instances?:number};
+  authoring_flow?: 'questions_v1';
+  authoring_status?: 'complete' | 'incomplete' | 'stale';
   waiting_for_rule_package?: boolean;
   rule_package_wait_stale?: boolean;
   name?: string;
@@ -3926,6 +3931,14 @@ export type AuthoringFormSummary = {
   updated_at: string;
 };
 export type AuthoringFormDraft = AuthoringFormSummary & { form: AuthoringFormInput; generation?: AuthoringFormPrepared;
+  questionnaire?: AuthoringQuestionnaire;
+  confirmed_body?: string;
+  registered_items?: QuestionnaireItem[];
+  registration_id_map?: Record<string,string>;
+  retired_items?: {item: QuestionnaireItem; reason: string}[];
+  confirmation_history?: Record<string, unknown>[];
+  authoring_checkpoint?: AuthoringCheckpoint | null;
+  authoring_checkpoints?: AuthoringCheckpoint[];
   reference_scope?: {current: {doc_id: string; file_id: string | null; status: string}[];
     added_file_ids: string[]; removed_file_ids: string[]; pending: boolean; baseline_version_id: string | null; baseline_changed?: boolean};
   decision_hash?: string | null; decision_confirmed?: boolean; decision_validation?: DecisionValidation;
@@ -3940,6 +3953,9 @@ export type AuthoringFormDraft = AuthoringFormSummary & { form: AuthoringFormInp
     files?: (Pick<AuthoringBundleAsset, "asset_ref" | "path" | "sha256" | "size_bytes"> & Partial<AuthoringBundleAsset>)[] } };
 export type AuthoringFormApplyResult = {
   skill_id: string; version_id: string; editor_kind?: string; editor_url: string;
+  version_number?: number; created_at?: string;
+  runtime_bridge?: {schema_version: 'authoring_runtime_bridge/v1'; state: 'generated_unpublished'; input_type: 'encounter';
+    trial: {skill_id: string; version_id: string; endpoint: string; method: 'POST'; input_key: 'encounter'}};
   notices?: string[];
   document_batch_entry?: { skill_id: string; version_id: string; editor_kind?: string; editor_url: string };
 };
@@ -3954,7 +3970,7 @@ export type AuthoringFormPrepared = {
   checks: Array<{ check_id: string; label: string; instruction: string; source_quote: string; no_concern_basis_roles?: string[]; no_concern_requires_tools?: ReferenceDataTool[];
     scope_id?: string; scope_text?: string; scope_mode?: "each" | "group"; requires?: string | null; tools?: string[] }>;
   platform_modules?: Array<{ name: string; label: string }>;
-  checks_status?: "empty" | "organized" | "failed";
+  checks_status?: "empty" | "organized" | "failed" | "deterministic";
   checks_error?: string | null;
   checks_review_hash?: string;
   issues: Array<{ code: string; field_keys: string[]; asset_id: string | null; message_template: string; owner_ref: string }
@@ -3984,9 +4000,155 @@ export function prepareAuthoringForm(formDraftId: string, payload: PrepareAuthor
 export function generateAuthoringForm(formDraftId: string, payload: GenerateAuthoringFormRequest): Promise<AuthoringFormApplyResult> {
   return requestJson(`/general-authoring/forms/${encodeURIComponent(formDraftId)}/generate`, { method: "POST", body: JSON.stringify(payload) });
 }
+/** Author choices only. Runtime routing, source structure and receipts remain server owned. */
+export type BridgeCategory = 'no_concern' | 'issue' | 'manual_required';
+export type BridgeColumn = {id: string; title: string; purpose: string; aspect_ids: string[]};
+export type BridgeReferenceRole = {aspect_id: string; file_id: string; role: 'standard' | 'supplement'};
+export type BridgeConfirmation = {
+  checkpoint_id: string; capabilities_hash: string;
+  target: {source_id: string | null; mode: 'exact_names' | 'all' | null; exact_names: string[]; sample_version_ids: string[]};
+  background_source_ids: string[] | null; columns: BridgeColumn[] | null;
+  label_categories: Record<string, BridgeCategory>; reference_roles: BridgeReferenceRole[]; object_unit: 'source_row' | null;
+};
+export type BridgeGeneration = {
+  generation_key: string; source_revision: number; checkpoint_id: string; checkpoint_hash: string;
+  prepared_hash: string | null; apply_result: AuthoringFormApplyResult | null; failed: boolean; current: boolean;
+  created_at: string | null; version_number: number | null; confirmation: BridgeConfirmation | null;
+  preview_run_id: string | null; preview_run_ids: string[];
+  summary: {target_label: string | null; mode: 'exact_names' | 'all' | null; exact_names: string[];
+    background_labels: (string | null)[]; columns: BridgeColumn[]; labels: Record<string, BridgeCategory>};
+};
+export type BridgeSample = {encounter_id: string; version_id: string; label: string};
+export type AuthoringBridge = {
+  source_revision: number; bridge_revision: number; checkpoint_id: string; confirmation_current: boolean;
+  confirmation: BridgeConfirmation | null; suggestions: BridgeConfirmation;
+  aspects: {id: string; label: string}[]; labels: {id: string; word: string; meaning: string}[];
+  reference_questions: {aspect_id: string; aspect_label: string; file_id: string; name: string; authored_usage: string}[];
+  object_requirement: {range: string; unit: string; note: string}; records_requirement: {facts: string; limit: string};
+  sources: {id: string; label: string; unit_label: string; target_supported: boolean}[];
+  narrative_scope: {document_types: string[]} | null;
+  categories: Record<BridgeCategory, string>; generation: BridgeGeneration | null; generations: BridgeGeneration[];
+  samples: BridgeSample[]; selected_name_samples: Readonly<Record<string, readonly string[]>>;
+  stale_reason?: string; sample_unavailable?: boolean;
+};
+export type SaveAuthoringBridgeRequest = {
+  expected_revision: number; expected_bridge_revision: number; request_id: string; confirmation: BridgeConfirmation;
+};
+export type BridgeCandidates = {
+  source_revision: number; source_id: string; version_id: string; identity: unknown;
+  items: {name: string; count: number}[]; total: number; page: number; page_size: number; unknown_rows: number;
+  sample: BridgeSample | null;
+};
+export type BridgePreview = {
+  source_revision: number; identity: unknown; object_count: number; check_count: number; item_count: number;
+  background_count: number; unknown_count: number;
+  sample: BridgeSample | null;
+  objects: {object_id: string; name: string; sources: {page_no: number | null; unit_id: string; char_start: number; char_end: number;
+    locator?: SnapshotLocator; detail_id?: string; source_date?: string | null; citation_eligible: boolean}[]; issues: unknown[]}[];
+};
+export function getAuthoringBridge(formDraftId: string, sourceId?: string): Promise<AuthoringBridge> {
+  return requestJson(withQuery(`/general-authoring/forms/${encodeURIComponent(formDraftId)}/bridge`, {source_id: sourceId}));
+}
+export function saveAuthoringBridge(formDraftId: string, payload: SaveAuthoringBridgeRequest): Promise<AuthoringBridge> {
+  return requestJson(`/general-authoring/forms/${encodeURIComponent(formDraftId)}/bridge`, {method: 'PUT', body: JSON.stringify(payload)});
+}
+export function listAuthoringBridgeCandidates(formDraftId: string, query: {
+  source_id: string; version_id: string; search?: string; page?: number; page_size?: number;
+}): Promise<BridgeCandidates> {
+  return requestJson(withQuery(`/general-authoring/forms/${encodeURIComponent(formDraftId)}/bridge/candidates`, query));
+}
+export function previewAuthoringBridge(formDraftId: string, payload: {expected_revision: number; confirmation: BridgeConfirmation; sample_version_id?: string}): Promise<BridgePreview> {
+  return requestJson(`/general-authoring/forms/${encodeURIComponent(formDraftId)}/bridge/preview`, {method: 'POST', body: JSON.stringify(payload)});
+}
 export type AuthoringFormList = { items: AuthoringFormSummary[]; total: number; page: number; page_size: number };
-export type CreateAuthoringFormRequest = { create_request_id: string; form?: Partial<AuthoringFormInput> };
-export type UpdateAuthoringFormRequest = { expected_revision: number; form: AuthoringFormInput; preview_run_id?: string };
+export type CreateAuthoringFormRequest = { create_request_id: string; form?: Partial<AuthoringFormInput>; authoring_flow?: 'questions_v1' };
+export type UpdateAuthoringFormRequest = { expected_revision: number; form: AuthoringFormInput; preview_run_id?: string;
+  request_id?: string; questionnaire_edits?: QuestionnaireEdit[] };
+
+export type QuestionnaireItem = {id: string; kind: 'aspect' | 'field' | 'scenario' | 'condition' | 'source' | 'relationship' | 'calculation' | 'representation' | 'expression' | 'rule' | 'parameter' | 'dispute' | 'inventory';
+  label: string; roles?: ('time' | 'summary')[]; aspect_ids: string[]; scenario_ids: string[]; field_ids: string[]; related_ids: string[]};
+export type QuestionSource = {kind: 'author_text' | 'source_text' | 'assistant_suggestion'; fragment: string; original_text: string;
+  origin_candidate_id?: string | null; file_id?: string | null; document_id?: string | null; parse_run_id?: string | null;
+  document_ir_hash?: string | null; item_id?: string | null; item_hash?: string | null; context_item_ids?: string[];
+  context_hash?: string | null; context_checked?: boolean; applicability?: string};
+export type QuestionAnswer = {text: string; requested_disposition: 'author' | 'source' | 'not_applicable' | 'reference' | 'pending';
+  scope: string; premise: string; reason: string; impact: string; pending_reason: string; responsibility: string;
+  empty_inventory_reason?: string;
+  labels: string[]; sources: QuestionSource[]; reference_question_id?: string | null; dependency_question_ids: string[]};
+export type AuthoringQuestion = {question_id: string; template_id: string; prompt: string; fingerprint: string; bindings: string[];
+  family_id?: string; resolution_ref?: string | null; resolution_kind?: 'direct' | 'shared' | 'not_applicable' | 'unresolved'; decision_ref?: string | null; scope_ready?: boolean;
+  dependencies_complete?: boolean; dependency_decision_ids?: string[];
+  impact_cases?: SharedQuestionDecisionInput['impact_cases'];
+  status: 'open' | 'draft' | 'pending' | 'stale' | 'confirmed_author' | 'confirmed_source' | 'confirmed_not_applicable';
+  destination: 'body_section' | 'output_shape' | 'authoring_only' | 'explicit_reference'; unexpanded: boolean;
+  answer: QuestionAnswer; source_unavailable?: boolean; readback: string; candidate_text: string;
+  answer_hash: string; readback_hash: string; source_hash: string; target_before_hash: string;
+  target_binding: {section: string; anchor: string; current_hash: string}; affected_question_ids: string[];
+  confirmation?: {adopted_text: string} | null};
+export type AuthoringQuestionnaire = {questions: AuthoringQuestion[]; total: number; unresolved_count: number; resolved_count: number;
+  authoring_profile?: 'b1_light/v1'; core_complete?: boolean; light_material?:string; optional_shape_valid?:boolean;
+  core_questions?: import('./authoring-light').CoreQuestion[]; supplements?: import('./authoring-light').SupplementQuestion[];
+  reference_options?: import('./authoring-light').MethodReference[]; metadata_errors?:string[];
+  upgrade_notices?: string[];
+  advanced_readback?:{id:string;title:string;text:string;scope:string[]}[];
+  advanced_total?:number;advanced_unresolved_count?:number;core_confirmation_count?:number;
+  template_responsibilities?:Record<string,'P'|'B'|'M'>;
+  general_policy_binding?:{version:string;notice:string;text:string;aspect_ids:string[];topics:Record<string,string>};
+  groups?: QuestionGroup[]; shared_decisions?: Record<string, SharedQuestionDecision>; registration_scopes?: Record<string, RegistrationScope>;
+  table_progress?: {total: number; confirmed: number; pending: number; stale: number}; confirmation_count?: number; independent_answer_count?: number;
+  legacy_confirmation_receipt_count?:number;
+  unresolved_question_ids: string[]; requirements_complete: boolean; shape_valid: boolean; readback_hash: string;
+  body_hash: string; sections: Record<string, string>};
+export type AuthoringCheckpoint = {checkpoint_id: string; source_revision: number; created_at: string; valid: boolean;
+  body?: Record<string, string>;
+  core_rules?: {key: import('./authoring-light').CoreKey; core_answer: import('./authoring-light').CoreAnswer; effective_answer?: import('./authoring-light').CoreAnswer}[];
+  reference_bindings?: Record<string, unknown>[];
+};
+export type RegistrationScope = {state: 'unresolved' | 'selected' | 'not_applicable'; reason: string; impact: string};
+export type SharedQuestionDecisionInput = {decision_id: string; template_id: string; answer: QuestionAnswer;
+  dependency_decision_ids: string[]; dependencies_complete: boolean; empty_inventory_kinds: QuestionnaireItem['kind'][];
+  impact_cases: {gap_types:('missing'|'unread'|'unreadable'|'conflict'|'invalid'|'ambiguous')[];fragment:string}[]};
+export type SharedQuestionDecision = SharedQuestionDecisionInput & {content_revision: number;source_unavailable?:boolean};
+export type QuestionGroupMember = {question_id: string; decision_id: string; replaces_resolution_ref: string | null; replace_independent: boolean};
+export type QuestionGroupDraft = {group_id: string; family_id: string; members: QuestionGroupMember[]};
+export type QuestionCoverageRow = {label: string; category: string; status: string;
+  cells: {template_id: string; decision_id: string | null; selected: boolean; pairs: {question_id: string; bindings: string[]; labels: string[]}[]}[]};
+export type QuestionGroup = {group_id: string; family_id: string; group: string; title: string; template_ids: string[]; template_prompts: Record<string,string>;
+  draft: QuestionGroupDraft; decisions: SharedQuestionDecision[]; members: {question_id: string; decision_id: string;forced_dependencies?:Record<string,string|null>}[];
+  unconfirmed_dependency_question_ids?:string[];
+  exceptions: {question_id: string; current_resolution_ref: string | null; status: string; remains_pending_or_separate: boolean}[];
+  coverage_rows: QuestionCoverageRow[]; source_contexts: Record<string,{id: string; text: string; page_no: number | null}[]>;
+  source_context_by_binding: Record<string,{id:string;text:string;page_no:number|null}[]>;
+  body_changes: {decision_id:string;before:string[];after:string;destinations:string[]}[];
+  registration_snapshot: {item:QuestionnaireItem;scope:RegistrationScope|null}[];
+  related_decision_refs: {decision_id:string;content_revision:number;template_id:string}[];
+  total: number; resolved_count: number; stale_count: number; unresolved_count: number; status: string; can_confirm: boolean; source_unavailable?: boolean;
+  group_members_hash: string; group_readback_hash: string; decision_bundle_hash: string; targets_before_hash: string;
+  displayed_coverage_hash: string; source_context_attestations: Record<string,string>};
+export type ConfirmQuestionGroupRequest = {expected_revision: number; request_id: string; family_id: string;
+  group_members_hash: string; group_readback_hash: string; decision_bundle_hash: string; targets_before_hash: string;
+  displayed_coverage_hash: string; acknowledges_displayed_scope: true; source_context_attestations: Record<string,string>};
+export type QuestionnaireEdit = {action: 'add_item' | 'rename_item' | 'request_remove' | 'answer' | 'add_question' | 'source_ambiguity' | 'requirement' |
+  'upgrade_groups' | 'register_items' | 'set_item_scope' | 'save_group' | 'request_item_update' |
+  'upgrade_light' | 'core_answer' | 'supplement' | 'light_material';
+  core_answer?:import('./authoring-light').CoreAnswer;topic?:import('./authoring-light').Topic;
+  registration_rows?: (QuestionnaireItem & {scope: RegistrationScope})[]; registration_scope?: RegistrationScope;
+  registration_row?: QuestionnaireItem & {scope: RegistrationScope}; impact_cases?: SharedQuestionDecisionInput['impact_cases'];
+  group?: QuestionGroupDraft; decisions?: SharedQuestionDecisionInput[]; dependencies_complete?: boolean; dependency_decision_ids?: string[];
+  item_id?: string; kind?: QuestionnaireItem['kind']; label?: string; roles?: ('time' | 'summary')[]; aspect_ids?: string[]; scenario_ids?: string[];
+  field_ids?: string[]; related_ids?: string[]; question_id?: string; answer?: QuestionAnswer; text?: string; reason?: string};
+export type ConfirmQuestionRequest = {expected_revision: number; request_id: string;
+  disposition: QuestionAnswer['requested_disposition'] | 'scope_change'; answer_hash: string; readback_hash: string;
+  source_hash: string; target_before_hash: string};
+export function confirmAuthoringQuestion(id: string, questionId: string, payload: ConfirmQuestionRequest): Promise<AuthoringFormDraft> {
+  return requestJson(formPath(id, `questions/${encodeURIComponent(questionId)}/confirm`), {method: 'POST', body: JSON.stringify(payload)});
+}
+export function confirmAuthoringQuestionGroup(id: string, groupId: string, payload: ConfirmQuestionGroupRequest): Promise<AuthoringFormDraft> {
+  return requestJson(formPath(id, `question-groups/${encodeURIComponent(groupId)}/confirm`), {method: 'POST', body: JSON.stringify(payload)});
+}
+export function completeAuthoringQuestionnaire(id: string, payload: {expected_revision: number; request_id: string; readback_hash: string}): Promise<AuthoringFormDraft> {
+  return requestJson(formPath(id, 'complete'), {method: 'POST', body: JSON.stringify(payload)});
+}
 
 export function createAuthoringForm(payload: CreateAuthoringFormRequest): Promise<AuthoringFormDraft> {
   return requestJson("/general-authoring/forms", { method: "POST", body: JSON.stringify(payload) });
@@ -4144,9 +4306,9 @@ export function proposeAuthoringShape(formDraftId: string, expectedRevision: num
   return requestJson(`/general-authoring/forms/${encodeURIComponent(formDraftId)}/shape-proposal`, { method: 'POST',
     body: JSON.stringify({ expected_revision: expectedRevision, ...(change ? { change_request: change.request, shape: change.shape || null } : {}) }) });
 }
-export function confirmAuthoringShape(formDraftId: string, expectedRevision: number, shape: AuthorShapeValue): Promise<AuthoringFormDraft> {
+export function confirmAuthoringShape(formDraftId: string, expectedRevision: number, shape: AuthorShapeValue, groupConfirmation?: ConfirmQuestionGroupRequest): Promise<AuthoringFormDraft> {
   return requestJson(`/general-authoring/forms/${encodeURIComponent(formDraftId)}/shape-confirm`,
-    { method: 'POST', body: JSON.stringify({ expected_revision: expectedRevision, shape }) });
+    { method: 'POST', body: JSON.stringify({ expected_revision: expectedRevision, shape, ...(groupConfirmation ? {group_confirmation: groupConfirmation} : {}) }) });
 }
 export function getCapabilityEditor(skillId: string, versionId: string): Promise<CapabilityLibraryItem['authoring']> {
   return requestJson(withQuery(`/capability-library/${encodeURIComponent(skillId)}/editor`, { version_id: versionId }), { cache: 'no-store' });
@@ -6902,6 +7064,18 @@ export async function cancelSavedVersionPreview(runId: string): Promise<{
  * `/general-tasks/{run_id}` cannot see (it reads a production-only view), so
  * polling must use this owner-scoped Studio endpoint instead.
  */
+export type PacketTrialStageCode = 'source_read' | 'narrative' | 'judgement' | 'followup' | 'summarizing';
+export type PacketTrialStage = {
+  code: PacketTrialStageCode; label: string; state: 'pending' | 'running' | 'completed' | 'not_required' | 'stopped';
+  segments?: {total: number; completed: number; failed: number; running: number; pending: number} | null;
+  pages?: {total: number; completed: number; failed: number; running: number; pending: number} | null;
+  requested_pages?: number; response_pages?: number;
+};
+export type PacketTrialProgress = {
+  schema_version: 'packet-progress/v1'; basis: 'persisted_execution_ledger'; run_status: RunStatus;
+  stage: PacketTrialStageCode | 'waiting' | 'finished' | 'stopped'; label: string; stages: PacketTrialStage[];
+  completion?: unknown; notice: string;
+};
 export type SavedVersionPreviewDetail<TOutput = import("@/components/skill-run/PatientRecordReport").PatientRecordReportValue | import("@/components/skill-run/CheckItemsReport").CheckItemsReportValue> = {
   result_completion?: import('./check-result-completion').CheckCompletionValue;
   result_view_source?: 'author' | 'legacy' | null;
@@ -6924,6 +7098,7 @@ export type SavedVersionPreviewDetail<TOutput = import("@/components/skill-run/P
   trace?: GeneralTaskTrace | null;
   workflow_trace?: WorkflowTraceStep[] | null;
   events?: Array<Record<string, unknown>>;
+  packet_progress?: PacketTrialProgress | null;
   trace_version?: string | null;
   started_at?: string | null;
   ended_at?: string | null;
@@ -11399,7 +11574,7 @@ export type CatalogAcceptanceRef = {
   metrics: Record<string, unknown>; limitations: string[]; approved_by?: string; approved_at?: string;
 };
 export type CatalogBinding = {
-  id: string; implementation_hash?: string; runtime_mode?: string; protocol?: string; tool_name?: string;
+  id: string; variant?: string; implementation_hash?: string; runtime_mode?: string; protocol?: string; tool_name?: string;
   node_type?: string; adapter?: string; profile?: string; resource_ref?: { kind: string; id: string };
   connection_id?: string; operation_id?: string; effect: string; required_context: string[];
   selectable_as: string[]; gate_refs: string[]; inputs: unknown; parameters: Record<string, unknown>;

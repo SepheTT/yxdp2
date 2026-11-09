@@ -35,10 +35,12 @@ class ProviderQuotaExhausted(RuntimeError):
     code = CODE
     error_stage = CODE
     retryable = False
-    def __init__(self, provider_code='circuit_open', status_code=None):
+    def __init__(self, provider_code='circuit_open', status_code=None, *, request_sent=False, explicit_rejection=True):
         super().__init__(MESSAGE)
         self.provider_code = provider_code if provider_code in _CODES.values() else 'circuit_open'
         self.status_code = status_code
+        self.request_sent = request_sent
+        self.explicit_rejection = explicit_rejection
 
 
 def quota_code(data):
@@ -181,11 +183,14 @@ def check_response(response, breaker, provider):
     # No response/request text ever leaves this classifier.
     status = getattr(response, "status_code", None)
     if isinstance(status, int) and status >= 400:
-        try: code = quota_code(response.json())
+        try:
+            data = response.json()
+            code = quota_code(data)
         except (ValueError, AttributeError, httpx.ResponseNotRead): code = None
         if code:
             breaker.trip(provider)
-            raise ProviderQuotaExhausted(code, response.status_code)
+            processing = isinstance(data, dict) and bool(data.get('usage') or data.get('choices') or data.get('id'))
+            raise ProviderQuotaExhausted(code, response.status_code, request_sent=True, explicit_rejection=not processing)
 
 
 def guarded_post(client, url, *, settings, resolved=None, api_base='', stream=False, **kwargs):

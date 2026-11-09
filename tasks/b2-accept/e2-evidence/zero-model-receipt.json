@@ -1,0 +1,50 @@
+{
+  "checked_at": "2026-11-09T18:18:06.019532+00:00",
+  "before": {
+    "checked_at": "2026-11-09T18:18:05.156097+00:00",
+    "known_actual": 0,
+    "unknown_reserved": 0,
+    "inflight_reserved": 0,
+    "occupied": 0,
+    "remaining": 3000000,
+    "limit": 3000000,
+    "audit_count": 0,
+    "run_count": 0,
+    "active_run_ids": [],
+    "errors": []
+  },
+  "after": {
+    "checked_at": "2026-11-09T18:18:05.506961+00:00",
+    "known_actual": 0,
+    "unknown_reserved": 0,
+    "inflight_reserved": 0,
+    "occupied": 0,
+    "remaining": 3000000,
+    "limit": 3000000,
+    "audit_count": 0,
+    "run_count": 0,
+    "active_run_ids": [],
+    "errors": []
+  },
+  "disabled_execution_refusal": {
+    "exit_code": 2,
+    "code": "models_disabled_no_preview_posted",
+    "preview_posted": false
+  },
+  "effective_backend": {
+    "pid": 87533,
+    "database": "yxdp2_b2_accept",
+    "storage_root": "/Users/ryan/.yxdp2/b2-accept/storage",
+    "redis_url": "redis://127.0.0.1:6391/0",
+    "mock": false,
+    "models_enabled": false,
+    "sandbox_janitor": "disabled; zero Docker scans",
+    "env_files_loaded": false,
+    "registry_startup_sync": "disabled; explicit admin configuration only"
+  },
+  "runtime_source_dependency_listener_cwd_match": true,
+  "model_calls": 0,
+  "preview_runs": 0,
+  "approvals_registered": false,
+  "script_sha256": "b55861158cb54371bd290a1587098d3c51524d6231496770cf0f4329e7d0618c"
+}

@@ -84,6 +84,17 @@ class Availability(CatalogModel):
     prerequisites: list[str] = Field(default_factory=list)
 
 
+class LocalAcceptanceScope(CatalogModel):
+    """A local trial approval must not become a deployment-wide approval."""
+    environment: Literal['local_isolated']
+    git_branch: str = Field(min_length=1)
+    worktree: str = Field(min_length=1)
+    pg_database: str = Field(min_length=1)
+    pg_host: str = '127.0.0.1'
+    pg_port: int = Field(default=5432, ge=1, le=65535)
+    storage_root: str = Field(min_length=1)
+
+
 class AcceptanceRef(CatalogModel):
     record_id: str
     kind: Literal['offline_contract', 'real_data', 'business_review', 'authoring_regression', 'consistency']
@@ -101,6 +112,7 @@ class AcceptanceRef(CatalogModel):
     limitations: list[str] = Field(default_factory=list)
     approved_by: str | None = None
     approved_at: str | None = None
+    approval_scope: LocalAcceptanceScope | None = None
 
     @model_validator(mode='after')
     def safe_pointer(self):
@@ -125,6 +137,7 @@ class AcceptanceIndex(CatalogModel):
 
 class Binding(CatalogModel):
     id: str
+    variant: str | None = None
     implementation_hash: str | None = None
     runtime_mode: str | None = None
     protocol: str | None = None

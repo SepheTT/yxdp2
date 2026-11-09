@@ -3307,8 +3307,18 @@ _WORKFLOW_ITERATION_PROFILE_CHECK = (
     f"item_index >= 0 AND ((profile='encounter_batch_v1' AND item_index<{BATCH_OBJECT_MAX} AND encounter_id IS NOT NULL AND version_id IS NOT NULL)"
     f" OR (profile='user_table_review/v1' AND item_index<{BATCH_OBJECT_MAX} AND item_key IS NOT NULL AND frozen_input_json IS NOT NULL AND encounter_id IS NULL AND version_id IS NULL)"
     " OR (profile IN ('record_per_object/v1','object_scope/v1') AND item_index<60 AND (profile<>'record_per_object/v1' OR item_index<50) AND item_key IS NOT NULL AND frozen_input_json IS NOT NULL AND encounter_id IS NULL AND version_id IS NULL)"
-    " OR (profile='per_check_packet/v1' AND item_index<10000 AND item_key IS NOT NULL AND frozen_input_json IS NOT NULL AND encounter_id IS NULL AND version_id IS NULL)"
+    " OR (profile IN ('per_check_packet/v1','per_check_packet/v2','narrative_prepare/v1') AND item_index<10000 AND item_key IS NOT NULL AND frozen_input_json IS NOT NULL AND encounter_id IS NULL AND version_id IS NULL)"
     " OR (profile='document_sections/v1' AND item_index<50 AND item_key IS NOT NULL AND frozen_input_json IS NOT NULL AND encounter_id IS NULL AND version_id IS NULL))"
+)
+
+record_narrative_preparations = Table(
+    'record_narrative_preparations', metadata,
+    Column('preparation_key', String, primary_key=True),
+    Column('owner_run_id', String, ForeignKey('general_runs.run_id'), nullable=False),
+    Column('plan_json', Text, nullable=False),
+    Column('result_json', Text),
+    Column('created_at', String, nullable=False),
+    Column('updated_at', String, nullable=False),
 )
 
 workflow_v2_iteration_items = Table(
@@ -5062,7 +5072,7 @@ def _ensure_workflow_iteration_table_profile(conn):
         WHERE conrelid='workflow_v2_iteration_items'::regclass AND conname='workflow_iteration_profile_check'""")).fetchone()
     # pg_get_constraintdef normalizes to "(item_index < N)"; the parentheses keep
     # the batch bound from matching the packet profile's "< 10000".
-    if old and ('ppi_table_review/' in old[0] or 'record_per_object/v1' not in old[0] or 'document_sections/v1' not in old[0] or 'object_scope/v1' not in old[0] or 'per_check_packet/v1' not in old[0]
+    if old and ('ppi_table_review/' in old[0] or 'record_per_object/v1' not in old[0] or 'document_sections/v1' not in old[0] or 'object_scope/v1' not in old[0] or 'per_check_packet/v2' not in old[0] or 'narrative_prepare/v1' not in old[0]
                 or f'(item_index < {BATCH_OBJECT_MAX})' not in old[0]
                 or "profile)::text = 'user_table_review/v1'::text" not in old[0]):
         conn.execute(text('ALTER TABLE workflow_v2_iteration_items DROP CONSTRAINT workflow_iteration_profile_check'))

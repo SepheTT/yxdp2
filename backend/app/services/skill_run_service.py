@@ -1251,7 +1251,12 @@ def _finish_streamed_execution(run_id: str, version: dict, runtime_mode: str, ex
         result = execute_fn()
         from app.services.general_run_cancel_service import intent_requested
         if conn is not None and intent_requested(conn, run_id):
-            result = {**result, 'status': 'cancelled', 'output': '', 'output_object': None}
+            from app.services.common_result_exit_service import verify_submission
+            if ((result.get('output_object') or {}).get('execution_mode') == 'per_check_packet/v2'
+                    and verify_submission(result, run_id=run_id)):
+                result = {**result, 'status': 'cancelled'}
+            else:
+                result = {**result, 'status': 'cancelled', 'output': '', 'output_object': None}
         from app.services.common_result_exit_service import submit_result, submission_input
         result = submit_result(result, version=version, run_id=run_id,
             original_input=submission_input(version, None, conn=conn, run_id=run_id))

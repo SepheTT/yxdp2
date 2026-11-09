@@ -279,6 +279,57 @@ LEGACY_SOURCE_TYPES={k:SOURCE_TYPES[k] for k in ('ADMISSION_RECORD','CASE_COVER'
 CATEGORY_SOURCES = {"ADMISSION_RECORD", "LONGTERM_ORDER", "TEMPORARY_ORDER"}
 
 
+def authoring_bridge_sources(conn, *, user_id, is_admin):
+    """Read inspected source metadata, without reading anyone's record data.
+
+    The asset is the R1 inspection's structural projection. It grants no data
+    access; candidate enumeration still authorizes the exact sample version.
+    """
+    value = json.loads((Path(__file__).resolve().parents[1] / 'assets' / 'record_source_description.json').read_text())
+    from app.services.authoring_runtime_bridge import fail
+    entries = value['entries']
+    if any(SOURCE_TYPES.get(code) not in entry['document_types']
+            for entry in entries for code in entry['data_sources']):
+        fail('bridge_source_descriptor_changed', '来源目录已变化，需要重新核准逐条记录范围。草稿已保留。', 503)
+    narrative = sorted({d for e in entries if e['representation'] == 'free_text' for d in e['document_types']})
+    if any(e['representation'] != 'free_text' and set(e['document_types']) & set(narrative) for e in entries):
+        fail('bridge_narrative_scope_unavailable', '当前目录不能单独区分已核正文，草稿已保留。', 503)
+    groups = {}
+    for entry in entries:
+        if entry['representation'] == 'free_text':
+            continue
+        key = entry['name_field'] or entry['data_type']
+        group = groups.setdefault(key, dict(id=key, label=value['source_labels'][key], data_types=[],
+            name_field=entry['name_field'], object_unit='source_row', unit_label='原始记录',
+            target_supported=bool(entry['name_field']), row_unit=value['row_unit'], description_version=value['version']))
+        group['data_types'].append(entry['data_type'])
+    return dict(version=value['version'], source_kind=value['source_kind'], sources=list(groups.values()),
+        description_sha256=value['description_sha256'], directory_types_versions=value['directory_types_versions'],
+        entries=entries, unknown_type_policy=value['unknown_type_policy'],
+        narrative_scope=dict(version=value['version'], document_types=narrative,
+            verified_free_text_data_types=value['verified_free_text_data_types']),
+        default_background_source_ids=list(groups))
+
+
+def validate_bridge_source_scope(snapshot, version):
+    """Reject uninspected types/representations instead of extending R1 by guess.
+
+    Called only for this bridge, before candidates or runtime preparation. It
+    verifies structural source semantics, never judges an authored conclusion.
+    """
+    descriptor = authoring_bridge_sources(None, user_id=None, is_admin=False)
+    if directory_version(version) not in descriptor['directory_types_versions']:
+        raise ValueError('record_source_description_mapping_unverified')
+    entries = {e['data_type']:e for e in descriptor['entries']}
+    for detail in snapshot['payload'].data:
+        entry = entries.get(detail['data_type'])
+        fields = detail.get('data_json')
+        if (not entry or detail['data_source'] not in entry['data_sources']
+                or entry['representation'] == 'free_text' and (not isinstance(fields, dict)
+                    or fields.get('content') != detail['data_content'])):
+            raise ValueError('record_source_description_range_unverified')
+
+
 def directory_version(version):
     metadata = version.get('source_metadata_json') or {}
     if isinstance(metadata, str): metadata = json.loads(metadata)
@@ -736,3 +787,89 @@ def detail_original(conn, version, detail_id):
             'data_content':detail['data_content'], 'data_json':detail['data_json'],
             'decode_status':detail['decode_status'], 'raw':snapshot['payload'].raw['data'][detail['source_order']],
             'status':'transcribed' if units else 'empty'}
+
+
+def enumerate_source_rows(snapshot, directory, declaration):
+    """A1 source enumeration, narrowed to exact filters and individual HIS rows.
+
+    Unknown selected rows remain objects. Association never merges the denominator.
+    The caller supplies an artifact-verified snapshot from snapshot_material.
+    """
+    from copy import deepcopy
+    from app.services.packet_fact_preparation import SourceRows, selected_fields
+    spec = SourceRows.model_validate(declaration).model_dump()
+    manifest = snapshot['manifest']
+    identity = {k:manifest[k] for k in ('version_id', 'parse_run_id', 'snapshot_sha256')}
+    identity['manifest_sha256'] = next((u['source']['locator']['manifest_sha256'] for u in snapshot['units']), None)
+    owners = {uid:d for d in directory['items'] for uid in d['unit_ids']}
+    units = {}
+    for u in snapshot['units']:
+        units.setdefault(u['source']['locator']['detail_id'], []).append(u)
+    selections = {t:s for s in spec['selections'] for t in s['data_types']}
+    objects, decisions, all_rows, counts = {}, [], [], {}
+    ordered = sorted(snapshot['payload'].data, key=lambda d:(not bool(d.get('visit_date')), d.get('visit_date') or '', d['source_order']))
+    for detail in ordered:
+        typ, did = detail['data_type'], detail['id']
+        tally = counts.setdefault(typ, dict(total=0, included=0, excluded=0, unknown=0))
+        tally['total'] += 1
+        raw = detail.get('data_json')
+        verified = detail.get('decode_status') == 'decoded_object' and isinstance(raw, dict)
+        raw = deepcopy(raw) if isinstance(raw, dict) else {}
+        # Envelope fields are verified originals too, kept distinct from data_json.
+        fields = dict(raw)
+        for key, value in dict(data_type=typ, data_source=detail.get('data_source'), visit_date=detail.get('visit_date')).items():
+            if key not in fields:
+                fields[key] = value
+            elif fields[key] != value:
+                verified = False
+        row_id = 'rs_' + digest([identity, did])[:32]
+        sources = [dict(page_no=None, unit_id=u['unit_id'], char_start=0, char_end=len(u['full_text']),
+            locator=dict(u['source']['locator'], record_document_id=owners[u['unit_id']]['document_id']),
+            detail_id=did, source_date=detail.get('visit_date'), citation_eligible=False) for u in units.get(did, [])]
+        row = dict(row_id=row_id, detail_id=did, data_type=typ, source_order=detail['source_order'],
+            raw_fields=fields, sources=sources, verified=verified and bool(sources))
+        all_rows.append(row)
+        selection = selections.get(typ)
+        decision = dict(detail_id=did, row_id=row_id, data_type=typ, status='excluded', reason='source_type_not_selected')
+        decisions.append(decision)
+        if selection is None:
+            tally['excluded'] += 1
+            continue
+        state, _, missing, mismatched = selected_fields(fields, selection)
+        name = fields.get(selection.get('name_field'))
+        issues = ([] if row['verified'] else ['source_fields_or_original_unverified'])
+        if selection.get('name_field') and (not isinstance(name, str) or not name.strip()):
+            issues.append('source_name_missing')
+        if state == 'unknown':
+            issues.append('source_field_unknown')
+        if state == 'excluded' and not issues:
+            decision.update(reason='exact_value_not_selected', fields=mismatched)
+            tally['excluded'] += 1
+            continue
+        state = 'unknown' if issues else 'included'
+        tally[state] += 1
+        decision.update(status=state, reason=issues[0] if issues else 'exact_selection', object_id=row_id)
+        field_sources = {k:deepcopy(sources) for k, v in fields.items() if v is not None and v != ''}
+        obj = dict(entry_id=row_id, name=name if isinstance(name, str) and name.strip() else '未识别来源条目',
+            source_role='source_row', source_status=state, members=[deepcopy(row)], raw_fields=fields,
+            sources=sources, field_sources=field_sources, issues=issues)
+        obj.update({k:deepcopy(v) for k, v in fields.items() if k not in obj})
+        objects[row_id] = obj
+    return dict(objects=objects, all_rows=all_rows, complete=True, identity=dict(kind='source_only', **identity),
+        counts=counts, decisions=decisions, rows_before_merge=len(objects), objects_after_merge=len(objects))
+
+
+def bound_source_rows(conn, context, declaration, *, inspected_scope=False):
+    from app.services.patient_record_run_context import revalidate
+    _, version, _ = revalidate(conn, context)
+    if version.get('source_kind') != 'mda_medcase':
+        raise ValueError('record_source_rows_requires_snapshot')
+    from app.services.patient_record_runtime_source import snapshot_material
+    snapshot, directory = snapshot_material(conn, version)
+    if inspected_scope:
+        validate_bridge_source_scope(snapshot, version)
+    if (snapshot['parse_run_id'] != context['parse_run_id']
+            or any(not d['document_id'].startswith(context['structure_id'] + ':') for d in directory['items'])
+            or any(u['source']['locator']['manifest_sha256'] != context['manifest_ref'] for u in snapshot['units'])):
+        raise ValueError('record_source_rows_identity_changed')
+    return enumerate_source_rows(snapshot, directory, declaration), snapshot

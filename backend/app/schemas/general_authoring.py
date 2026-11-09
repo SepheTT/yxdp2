@@ -165,7 +165,8 @@ class ResultContract(BaseModel):
     required_keys: list[str] = Field(default_factory=list)
     export_formats: list[Literal["xlsx"]] | None = None
     schema_version: Literal['check_items/v1', 'check_runner/v1'] | None = None
-    object_collection: Literal['medication_entries', 'table_objects'] | None = None
+    object_collection: Literal['medication_entries', 'table_objects', 'record_source_rows'] | None = None
+    source_rows: dict[str, Any] | None = None
     scopes: list[ScopeDeclaration] | None = None
     result_scope: Literal['issues', 'all'] | None = None
     display: ResultDisplay | None = Field(default=None, description="检查结果展示规矩；缺省详列问题、需人工与没查成，正常、不适用和范围外只计数。")
@@ -176,13 +177,16 @@ class ResultContract(BaseModel):
         result = handler(self)
         if not self.export_formats:
             result.pop('export_formats', None)
-        for key in ('schema_version','object_collection','checks','scopes','result_scope','display'):
+        for key in ('schema_version','object_collection','source_rows','checks','scopes','result_scope','display'):
             if result.get(key) is None:
                 result.pop(key,None)
         return result
 
     @model_validator(mode="after")
     def validate_required_keys(self, info: ValidationInfo) -> "ResultContract":
+        if self.source_rows is not None:
+            from app.services.packet_fact_preparation import SourceRows
+            self.source_rows = SourceRows.model_validate(self.source_rows).model_dump()
         normalized = [item.strip() for item in self.required_keys if item.strip()]
         if len(normalized) != len(set(normalized)):
             raise ValueError("result_contract.required_keys must be unique")
@@ -341,7 +345,10 @@ class SkillDraftSpec(BaseModel):
     template: dict[str, Any] | None = None
     material_plan: dict[str, Any] | None = None
     object_scope: ObjectScope | None = None
-    packet_execution: PacketExecution | None = None
+    packet_execution: dict[str, Any] | None = None
+    packet_runtime: dict[str, Any] | None = None
+    answer_contract: dict[str, Any] | None = None
+    judgement_policy: dict[str, Any] | None = None
     shared_instructions: str | None = None
     local_rules: list[LocalRule] | None = None
     tool_runtime_tools: list[str] = Field(default_factory=list, max_length=32)
@@ -352,10 +359,16 @@ class SkillDraftSpec(BaseModel):
     @model_serializer(mode='wrap')
     def serialize(self, handler):
         value = handler(self)
-        for key in ('packet_execution', 'shared_instructions', 'local_rules', 'object_scope', 'check_runner'):
+        for key in ('packet_execution', 'packet_runtime', 'answer_contract', 'judgement_policy', 'shared_instructions', 'local_rules', 'object_scope', 'check_runner'):
             if value.get(key) is None:
                 value.pop(key, None)
         return value
+
+    @field_validator('packet_execution')
+    @classmethod
+    def validate_packet_execution(cls, value):
+        from app.services.per_check_packet_contract import PacketExecution
+        return PacketExecution.model_validate(value).model_dump() if value is not None else None
 
     @field_validator('output_schema', mode='before')
     @classmethod
@@ -412,6 +425,13 @@ class SkillDraftSpec(BaseModel):
 
     @model_validator(mode="after")
     def validate_runtime_shape(self, info: ValidationInfo) -> "SkillDraftSpec":
+        v2_fields = ('packet_runtime', 'answer_contract', 'judgement_policy')
+        if any(getattr(self, key) is not None for key in v2_fields):
+            if (self.packet_execution or {}).get('mode') != 'per_check_packet/v2' or any(getattr(self, key) is None for key in v2_fields):
+                raise ValueError('packet_v2_explicit_content_required')
+            from app.services.packet_v2_contract import RuntimeConfig, AnswerContract, JudgementPolicy
+            for key, model in zip(v2_fields, (RuntimeConfig, AnswerContract, JudgementPolicy)):
+                setattr(self, key, model.model_validate(getattr(self, key)).model_dump())
         from app.services.runtime_capability_catalog_service import normalize_runtime_declarations
         from app.services.material_blocks.templates import normalize_material_config
         config = normalize_material_config({'template':self.template, 'material_plan':self.material_plan},
@@ -426,11 +446,16 @@ class SkillDraftSpec(BaseModel):
             from app.services.check_items_contract import PER_OBJECT_MARKER
             packet_config['record_reading_contract'] = PER_OBJECT_MARKER
         if self.packet_execution is not None:
-            packet_config['packet_execution'] = self.packet_execution.model_dump()
+            packet_config['packet_execution'] = self.packet_execution
         if self.shared_instructions is not None:
             packet_config['shared_instructions'] = self.shared_instructions
         if self.local_rules is not None:
             packet_config['local_rules'] = [r.model_dump() for r in self.local_rules]
+        if self.material_plan is not None:
+            packet_config['material_plan'] = self.material_plan
+        for key in ('packet_runtime', 'answer_contract', 'judgement_policy'):
+            if getattr(self, key) is not None:
+                packet_config[key] = getattr(self, key)
         normalized = normalize_runtime_declarations(
             input_schema=self.input_schema.model_dump(), output_schema=self.output_schema.model_dump(by_alias=True),
             runtime_mode=self.runtime_mode, execution_protocol=self.execution_protocol or "",

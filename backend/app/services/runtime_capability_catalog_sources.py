@@ -82,6 +82,55 @@ def _binding(identity, *, reason=None, prerequisites=(), **fields):
                 prerequisites=list(prerequisites)), **fields)
 
 
+# These are protocol/material guarantees, not aliases of a legacy template or
+# tools exposed to the model. Identity includes the selected packet runtime.
+PACKET_V2_CAPABILITIES = (
+    ('record_source_rows', 'input.record_source_rows', 'check_items/v1', 'input',
+     'output_schema.result_contract.object_collection', '逐条原始记录',
+     '每条核准来源行独立进入对象分母；缺字段和未知值保留。',
+     'app.services.patient_record_snapshots', 'enumerate_source_rows'),
+    ('per_check_packet/v2', 'guarantee.per_check_packet', 2, 'judgement',
+     'packet_execution', '逐对象检查包 v2',
+     '按对象携带全部检查项，保留唯一标签、分层依据、未完成和一次补问。',
+     'app.services.per_check_packet_service', 'run'),
+    ('fact_preparation/v1', 'material.record.fact_preparation', 1, 'material',
+     'material_plan.fact_preparation.columns', '病程栏目整理',
+     '只整理声明的自由文本目录；签封整理保留原文、否定、更正和来源。',
+     'app.services.packet_narrative_runtime', 'prepare'),
+    ('background_source_rows', 'material.record.background_source_rows', 1, 'material',
+     'material_plan.fact_preparation.source_sets', '背景原始行',
+     '按声明类型完整读取背景原行；背景不增加检查对象。',
+     'app.services.packet_v2_input', 'prepare'),
+    ('original_pages', 'material.record.original_pages', 1, 'material',
+     'material_plan.blocks', '病历原文页',
+     '按声明的文书范围读取完整原文及续页，保留来源和未完成缺口。',
+     'app.services.per_check_packet_record_context', 'RecordContext.prepare'),
+)
+
+
+def packet_v2_definitions(reason):
+    import importlib
+    result = []
+    for item, identity, version, category, slot, label, what, module, handler in PACKET_V2_CAPABILITIES:
+        owner = importlib.import_module(module)
+        for part in handler.split('.'):
+            owner = getattr(owner, part, None)
+        # Owner functions are inspected, never invoked by discovery.
+        item_reason = reason or (None if callable(owner) else 'runtime_handler_unavailable')
+        boundary = '只保证来源、交付、覆盖和回读合同；不证明临床正确，不授予病历、资料或模型路由权限。'
+        result.append(_definition('packet_v2', item, identity, category, 'guarantee', label,
+            (what, '病历原始行走 per_check_packet/v2 时。', '不能用旧模板、旧变体或合成试跑代替本绑定的真实验收。', '逐条检查用药或检验记录，其他记录作为背景。'),
+            boundary, _binding(identity + ':per_check_packet/v2', reason=item_reason,
+                variant='per_check_packet_v2',
+                prerequisites=['encounter', 'approved_packet_route'], runtime_mode='deep_agent',
+                protocol='tool_runtime_v1', adapter='per_check_packet/v2', selectable_as=[slot],
+                effect='read', required_context=['encounter'],
+                parameters={'owner': module + '.' + handler, 'contract': item},
+                outputs={'description': what}, evidence_boundary=boundary),
+            version=version, variant='per_check_packet_v2'))
+    return result
+
+
 def read_definitions(*, settings, role, access_profile, conn=None):
     from app.services.patient_record_result_contract import authoring_format_statement
     from app.services.patient_record_output_budget import BUDGETS
@@ -117,7 +166,11 @@ def read_definitions(*, settings, role, access_profile, conn=None):
     for name in sorted(REFERENCE_DATA_TOOLS):
         specs.append(REFERENCE_SPECS[name])
         builders[name] = build_reference_tool(name)
-    result = []
+    packet_definitions = packet_v2_definitions(reason)
+    # The original-pages block has one entry and two independently reviewed
+    # bindings. Its legacy material-plan proof must never approve packet v2.
+    packet_original = next(d for d in packet_definitions if d['id'] == 'material.record.original_pages')
+    result = [d for d in packet_definitions if d is not packet_original]
     for spec in specs:
         tool = patient_tools.CATALOG.get(spec.name)
         host_schema = builders[spec.name].schema['function'] if not tool else None
@@ -197,6 +250,8 @@ def read_definitions(*, settings, role, access_profile, conn=None):
                      budgets={'max_chars': block.max_chars}, evidence_boundary=legacy['evidence_boundary']),
             'material_blocks', legacy, version=block.version,
             dependencies=['tool.' + name for name in block.dependencies] + ['material.' + name for name in block.requires]))
+        if identity == packet_original['id']:
+            result[-1]['bindings'] = [result[-1].pop('binding'), packet_original['binding']]
     for template in TEMPLATES:
         legacy = template.catalog(privileged=True)
         identity = 'template.' + template.id
@@ -258,7 +313,8 @@ def registered_source_keys():
     from app.services.material_blocks.registry import DEFINITIONS
     from app.services.material_blocks.templates import TEMPLATES
     from app.services.general_workflow_v2_registry import NODE_SPECS, BASE_TYPES, START_FIELD_TYPES
-    result = [SourceKey(source_id='tool_runtime', item_id=name) for name in patient_tools.CATALOG]
+    result = [SourceKey(source_id='packet_v2', item_id=item[0]) for item in PACKET_V2_CAPABILITIES]
+    result.extend(SourceKey(source_id='tool_runtime', item_id=name) for name in patient_tools.CATALOG)
     result.append(SourceKey(source_id='tool_runtime', item_id=SEARCH_SKILL_KB_SPEC.name))
     result.append(SourceKey(source_id='tool_runtime', item_id='read_skill_kb_section'))
     result.extend(SourceKey(source_id='tool_runtime', item_id=name) for name in sorted(REFERENCE_DATA_TOOLS))

@@ -32,6 +32,7 @@ class AuthoringFormAnalysisService:
     @staticmethod
     def _row(conn, form_draft_id, user_id, expected_revision=None):
         row = forms._owned(conn, form_draft_id, user_id)
+        forms.reject_question_form(row)
         if expected_revision is not None and row['revision'] != expected_revision:
             raise forms.AuthoringFormError('form_revision_conflict', 409)
         if row['state'] == 'archived':

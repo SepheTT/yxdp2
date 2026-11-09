@@ -1,0 +1,313 @@
+{
+  "domain": "laboratory",
+  "sample": "MC03463",
+  "actor_role": "admin",
+  "actor_id": "admin",
+  "form_draft_id": "010a9e2f-777f-4f01-8f11-d4232015bea5",
+  "skill_version_id": "3359b842-24ee-4ad9-a5f6-1cd090fd4ba9",
+  "run_id": "68891c25-7fe3-451e-9795-cff6748fdf1b",
+  "request_manifest_hash": "03b5fc798b47a8ebce8c56e5036d7877e142927844b52b41785160d9e1ae51af",
+  "calls": [
+    {
+      "audit_call_id": "llma_1afc9c5df08e4e7e9210a2337bb423c0",
+      "logical_call_id": "llml_2c5fc637de2a459ca009692b67023bf1",
+      "retry_index": 0,
+      "run_id": "68891c25-7fe3-451e-9795-cff6748fdf1b",
+      "source_kind": "general_run",
+      "source_id": "68891c25-7fe3-451e-9795-cff6748fdf1b",
+      "task_name": "patient_record_skill_run",
+      "provider_id": "llmp_0129f5bdaaf34b03bc89f4185efb68ef",
+      "model_id": "llmm_20c2c065f6864a4aa8fc458d74c25c53",
+      "model_name": "qwen3.6-35b-a3b",
+      "config_version": 6,
+      "request_hash": "f9ec91a9e4f739f8c739c93b276ba542c8e12d67d5068b50fadde0218df7588e",
+      "status_code": 200,
+      "prompt_tokens": 9608,
+      "completion_tokens": 6983,
+      "error_kind": null,
+      "created_at": "2026-11-10 04:00:17.037817+08:00",
+      "accounted_tokens": 16591,
+      "cumulative_known_audit_tokens": 359121,
+      "generation_params_sha256": "bef98b06402455c866456f371258c3722432bcf9e0e19182358e98eb769d0a65",
+      "generation_params": {
+        "temperature": 0.3,
+        "top_p": 0.95,
+        "max_tokens": 16384,
+        "thinking": "enabled",
+        "finish_reason": "stop"
+      },
+      "audit_metadata": {
+        "stage": "check_packet_v2",
+        "batch_id": "db7dadcd448109ddba0367b29f62c66160aa7d5c1935bc6c23bbda052501b556",
+        "segment_index": 0
+      }
+    },
+    {
+      "audit_call_id": "llma_b7273ef77da64ca8933705c447e5fc38",
+      "logical_call_id": "llml_c5b60f1b00ff4cf4b886f1fe869543c6",
+      "retry_index": 0,
+      "run_id": "68891c25-7fe3-451e-9795-cff6748fdf1b",
+      "source_kind": "general_run",
+      "source_id": "68891c25-7fe3-451e-9795-cff6748fdf1b",
+      "task_name": "patient_record_skill_run",
+      "provider_id": "llmp_0129f5bdaaf34b03bc89f4185efb68ef",
+      "model_id": "llmm_20c2c065f6864a4aa8fc458d74c25c53",
+      "model_name": "qwen3.6-35b-a3b",
+      "config_version": 6,
+      "request_hash": "a7850412c2470822e6cb14b779f76145cf455272bc56051d761453f52d8c2d33",
+      "status_code": 200,
+      "prompt_tokens": 9578,
+      "completion_tokens": 6608,
+      "error_kind": null,
+      "created_at": "2026-11-10 04:00:17.284441+08:00",
+      "accounted_tokens": 16186,
+      "cumulative_known_audit_tokens": 375307,
+      "generation_params_sha256": "ef904c7b009ee9c45bb61e50e461554cade51b0454542c9b0821a10368418bf0",
+      "generation_params": {
+        "temperature": 0.3,
+        "top_p": 0.95,
+        "max_tokens": 16384,
+        "thinking": "enabled",
+        "finish_reason": "stop"
+      },
+      "audit_metadata": {
+        "stage": "check_packet_v2",
+        "batch_id": "3d2e1dc6224c072b5beafa4053b8ed7cee37e70f4236b588eb9c026af3778067",
+        "segment_index": 1
+      }
+    }
+  ],
+  "requests": [
+    {
+      "item_key": "db7dadcd448109ddba0367b29f62c66160aa7d5c1935bc6c23bbda052501b556",
+      "request_id": "7c4309ccd9d9705823e22bd2d77a23d56635e3ce255560f929846a63bd60388b",
+      "identity": {
+        "parent_run": "68891c25-7fe3-451e-9795-cff6748fdf1b",
+        "frozen_skill_hash": "501804ecbdd9a17c2383ac90d304a31c24787cb4017f9c3a2452f6dfca2eff5b",
+        "record_version": {
+          "encounter_id": "8cab8ff3-d2de-433d-8ebc-a94f2b1ecae1",
+          "version_id": "7a969abb-8cc4-4c9a-a0a5-ae83d8f61c4c"
+        },
+        "page_target_pairs_hash": "683556468eef7b2e21ec0cf18d535838af16fbf2f23b6a9dac5f926f388a9bac",
+        "sent_manifest_hash": "4769dc77aad787c16a223023ae486478c65429392e1139bf99e23e15ccab0832",
+        "policy_version": "layered_evidence/v1",
+        "round_index": 0,
+        "page_key": null
+      },
+      "capacity_receipt": {
+        "schema_version": "packet-count/v1",
+        "messages_hash": "01838f7cfab2b6da471310888450365060f582cc4d38a01392ec00459efc7c16",
+        "capacity_hash": "52bd060c642977bdc102a502773dde0215754ee69df9759458d6349cd3d112bb",
+        "tokenizer_identity": "utf8-byte-upper/v1",
+        "chat_template_identity": "packet-final-messages/v1;utf8-byte-upper/v1;local-envelope-plus64;relay-template-unverified;2026-11-10",
+        "count_policy": "packet-final-messages/v1",
+        "margin_policy": "ceil-1.02-plus-2048/v1",
+        "input_upper_tokens": 33519,
+        "output_reserve_tokens": 32768,
+        "reserved_tokens": 66287
+      },
+      "manifest_hash": "4769dc77aad787c16a223023ae486478c65429392e1139bf99e23e15ccab0832",
+      "message_hash": "9a31964c72c0cb99ff17b5a3444e92e2ba25eb5241ee579bafd43e278e631310",
+      "target_pairs": [
+        [
+          "rs_5073b920442367709760e647dea56a44",
+          "check_18850ed9100072d361894fc2"
+        ],
+        [
+          "rs_5073b920442367709760e647dea56a44",
+          "check_0c95012357a1ec58fe8730b2"
+        ],
+        [
+          "rs_f62a3755fbe7cbba7a2df59bb4b81ec2",
+          "check_18850ed9100072d361894fc2"
+        ],
+        [
+          "rs_f62a3755fbe7cbba7a2df59bb4b81ec2",
+          "check_0c95012357a1ec58fe8730b2"
+        ],
+        [
+          "rs_994a3a926beba90e293187bbf2b7b489",
+          "check_18850ed9100072d361894fc2"
+        ],
+        [
+          "rs_994a3a926beba90e293187bbf2b7b489",
+          "check_0c95012357a1ec58fe8730b2"
+        ],
+        [
+          "rs_dcad441968ddc5c808693b97f512c91b",
+          "check_18850ed9100072d361894fc2"
+        ],
+        [
+          "rs_dcad441968ddc5c808693b97f512c91b",
+          "check_0c95012357a1ec58fe8730b2"
+        ],
+        [
+          "rs_a79da20308083100a28ff3d8c6df523e",
+          "check_18850ed9100072d361894fc2"
+        ],
+        [
+          "rs_a79da20308083100a28ff3d8c6df523e",
+          "check_0c95012357a1ec58fe8730b2"
+        ]
+      ],
+      "round_index": 0,
+      "recorded_in_sealed_result": true
+    },
+    {
+      "item_key": "3d2e1dc6224c072b5beafa4053b8ed7cee37e70f4236b588eb9c026af3778067",
+      "request_id": "3d4d42fb71c0699c55cdb5a50953870ca20ba4ebb85509ab5749ccd070a04f23",
+      "identity": {
+        "parent_run": "68891c25-7fe3-451e-9795-cff6748fdf1b",
+        "frozen_skill_hash": "501804ecbdd9a17c2383ac90d304a31c24787cb4017f9c3a2452f6dfca2eff5b",
+        "record_version": {
+          "encounter_id": "8cab8ff3-d2de-433d-8ebc-a94f2b1ecae1",
+          "version_id": "7a969abb-8cc4-4c9a-a0a5-ae83d8f61c4c"
+        },
+        "page_target_pairs_hash": "900047ca7cd78bba9a57a02d2803e81599fcf433c6ef6b222c53db9e55d6d570",
+        "sent_manifest_hash": "29677fbfbd5f77469529bb1cc58c544fac9192caf4d1c69b5d51ed9c5f7dd210",
+        "policy_version": "layered_evidence/v1",
+        "round_index": 0,
+        "page_key": null
+      },
+      "capacity_receipt": {
+        "schema_version": "packet-count/v1",
+        "messages_hash": "3fbf587c6ff955a1c52791d5b0769b5597ec8b9fc436b42c6911c9f39b86bee3",
+        "capacity_hash": "52bd060c642977bdc102a502773dde0215754ee69df9759458d6349cd3d112bb",
+        "tokenizer_identity": "utf8-byte-upper/v1",
+        "chat_template_identity": "packet-final-messages/v1;utf8-byte-upper/v1;local-envelope-plus64;relay-template-unverified;2026-11-10",
+        "count_policy": "packet-final-messages/v1",
+        "margin_policy": "ceil-1.02-plus-2048/v1",
+        "input_upper_tokens": 33519,
+        "output_reserve_tokens": 32768,
+        "reserved_tokens": 66287
+      },
+      "manifest_hash": "29677fbfbd5f77469529bb1cc58c544fac9192caf4d1c69b5d51ed9c5f7dd210",
+      "message_hash": "2883b322f4c10c76e15b6ab97dd104657d9af7104d9ed1d9680c138c238b3a09",
+      "target_pairs": [
+        [
+          "rs_6728ec4a4cf50ded336299196986e267",
+          "check_18850ed9100072d361894fc2"
+        ],
+        [
+          "rs_6728ec4a4cf50ded336299196986e267",
+          "check_0c95012357a1ec58fe8730b2"
+        ],
+        [
+          "rs_20dfaa8e574161a7bf344ebce7795be8",
+          "check_18850ed9100072d361894fc2"
+        ],
+        [
+          "rs_20dfaa8e574161a7bf344ebce7795be8",
+          "check_0c95012357a1ec58fe8730b2"
+        ],
+        [
+          "rs_246415c331d9e05eba63ff10d5f2b820",
+          "check_18850ed9100072d361894fc2"
+        ],
+        [
+          "rs_246415c331d9e05eba63ff10d5f2b820",
+          "check_0c95012357a1ec58fe8730b2"
+        ],
+        [
+          "rs_debbfc6f6c8dea5ff358471f0fb8d8bd",
+          "check_18850ed9100072d361894fc2"
+        ],
+        [
+          "rs_debbfc6f6c8dea5ff358471f0fb8d8bd",
+          "check_0c95012357a1ec58fe8730b2"
+        ],
+        [
+          "rs_a006747b2ca3adbff291ca7ebbcd5f5a",
+          "check_18850ed9100072d361894fc2"
+        ],
+        [
+          "rs_a006747b2ca3adbff291ca7ebbcd5f5a",
+          "check_0c95012357a1ec58fe8730b2"
+        ]
+      ],
+      "round_index": 0,
+      "recorded_in_sealed_result": true
+    }
+  ],
+  "preflight": {
+    "checked_at": "2026-11-09T19:59:35.969729+00:00",
+    "frozen_skill_hash": "501804ecbdd9a17c2383ac90d304a31c24787cb4017f9c3a2452f6dfca2eff5b",
+    "compiled_candidate_hash": "7becc1da5b6b490f3fa4c83c5d009e82f5e1ae7da2f2b46050a1d956f0f41fbe",
+    "route_identity": {
+      "model_id": "llmm_20c2c065f6864a4aa8fc458d74c25c53",
+      "model_name": "qwen3.6-35b-a3b",
+      "provider_id": "llmp_0129f5bdaaf34b03bc89f4185efb68ef",
+      "api_base_fingerprint": "ac6cbaa81ae0531b",
+      "config_version": 6
+    },
+    "runtime_config": {
+      "temperature": 0.3,
+      "top_p": 0.95,
+      "thinking": "enabled",
+      "max_tokens": 16384,
+      "output_reserve_tokens": 32768,
+      "concurrency": 4,
+      "total_token_limit": 1000000,
+      "narrative_preparation": {
+        "thinking": "enabled",
+        "max_tokens": 16384,
+        "output_reserve_tokens": 32768,
+        "material_serialized_char_cap": 20000
+      },
+      "model": "qwen3.6-35b-a3b"
+    },
+    "source_snapshot_hash": "7d2e8a30452bb4bc226b1e42d654b2352d64031b3273793d35d61527c8a6d612",
+    "source_manifest_hash": "7d2e8a30452bb4bc226b1e42d654b2352d64031b3273793d35d61527c8a6d612",
+    "source_file_sha256": "e33b0c443b9c297ee27a68b6414fe46a59628e326dcde5c6b4e86b7123d91bc6",
+    "source_parse_run_id": "3a48df1d-3efd-440c-801a-4a3d46835396",
+    "planning_basis": "physical declared-scope units; conservative prelaunch projection; not a preparation seal",
+    "preparation_owner": "packet_v2_input.prepare (runtime only); packet_narrative_preparation.plan (this read-only preflight)",
+    "narrative_segments": 1,
+    "narrative_blocked_ranges": 0,
+    "narrative_reserve": 60280,
+    "run_pool_limit": 1000000,
+    "run_limit_owner": "general_task_service.freeze_packet_run_options -> runtime_config.total_token_limit",
+    "atomic_admission_owner": "runtime_limits.reserve_packet_attempt / packet_budget_block",
+    "full_completion_guaranteed": false,
+    "cap_hit_outcome": "partial; not full_success",
+    "usage": {
+      "checked_at": "2026-11-09T19:59:35.969546+00:00",
+      "known_actual": 342530,
+      "unknown_reserved": 0,
+      "inflight_reserved": 0,
+      "occupied": 342530,
+      "remaining": 2657470,
+      "limit": 3000000,
+      "audit_count": 13,
+      "run_count": 6,
+      "active_run_ids": [],
+      "errors": []
+    },
+    "decision": {
+      "allowed": true,
+      "reasons": [],
+      "admission_basis": "all_isolated_usage_plus_frozen_total_token_limit",
+      "known_actual": 342530,
+      "unknown_reserved": 0,
+      "inflight_reserved": 0,
+      "used_and_reserved": 342530,
+      "next_run_limit": 1000000,
+      "projected_occupied": 1342530,
+      "limit": 3000000,
+      "remaining_before": 2657470
+    }
+  },
+  "usage_after": {
+    "checked_at": "2026-11-09T20:00:25.762601+00:00",
+    "known_actual": 375307,
+    "unknown_reserved": 0,
+    "inflight_reserved": 0,
+    "occupied": 375307,
+    "remaining": 2624693,
+    "limit": 3000000,
+    "audit_count": 15,
+    "run_count": 7,
+    "active_run_ids": [],
+    "errors": []
+  }
+}

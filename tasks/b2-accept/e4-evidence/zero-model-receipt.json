@@ -1,0 +1,35 @@
+{
+  "checked_at": "2026-11-09T18:40:57.004461+00:00",
+  "before": {
+    "checked_at": "2026-11-09T18:37:15.781659+00:00",
+    "known_actual": 0,
+    "unknown_reserved": 0,
+    "inflight_reserved": 0,
+    "occupied": 0,
+    "remaining": 3000000,
+    "limit": 3000000,
+    "audit_count": 0,
+    "run_count": 0,
+    "active_run_ids": [],
+    "errors": []
+  },
+  "after": {
+    "checked_at": "2026-11-09T18:40:56.665737+00:00",
+    "known_actual": 0,
+    "unknown_reserved": 0,
+    "inflight_reserved": 0,
+    "occupied": 0,
+    "remaining": 3000000,
+    "limit": 3000000,
+    "audit_count": 0,
+    "run_count": 0,
+    "active_run_ids": [],
+    "errors": []
+  },
+  "models_enabled": false,
+  "mock": false,
+  "trial_launched": false,
+  "version_published": false,
+  "backend_unchanged": true,
+  "verdict": "zero_model_verified"
+}

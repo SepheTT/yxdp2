@@ -464,14 +464,14 @@ def with_general_run_heartbeat(fn):
                 result = fn(*args, **kwargs)
                 # A cancelled item executor has already sealed its partial denominator.
                 # Keep that host result rather than discarding it at the heartbeat boundary.
-                if result.get('status') == 'cancelled' and isinstance(result.get('output_object'), dict) and result['output_object'].get('execution_mode') in ('record_per_object/v1','per_check_packet/v1'):
+                if result.get('status') == 'cancelled' and isinstance(result.get('output_object'), dict) and result['output_object'].get('execution_mode') in ('record_per_object/v1','per_check_packet/v1','per_check_packet/v2'):
                     from app.services.common_result_exit_service import verify_submission
                     if verify_submission(result, run_id=run_id):
                         return result
                 check_general_run_control(run_id)
                 return result
         except GeneralRunCancelled:
-            if 'result' in locals() and isinstance(result.get('output_object'), dict) and result['output_object'].get('execution_mode') in ('record_per_object/v1','per_check_packet/v1'):
+            if 'result' in locals() and isinstance(result.get('output_object'), dict) and result['output_object'].get('execution_mode') in ('record_per_object/v1','per_check_packet/v1','per_check_packet/v2'):
                 from app.services.common_result_exit_service import verify_submission
                 if verify_submission(result, run_id=run_id):
                     result['status'] = 'cancelled'

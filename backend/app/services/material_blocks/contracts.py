@@ -10,9 +10,12 @@ def validate_plan(plan, input_schema, *, runtime_mode='deep_agent', execution_pr
         return None
     def fail(reason):
         raise ValueError('material_plan_invalid:' + reason)
-    if not isinstance(plan, dict) or set(plan) - {'schema_version', 'blocks', 'limits', 'profiles', 'ledger_mode', 'medication_kb_lookup'}:
+    if not isinstance(plan, dict) or set(plan) - {'schema_version', 'blocks', 'limits', 'profiles', 'ledger_mode', 'medication_kb_lookup', 'fact_preparation'}:
         fail('shape')
     if plan.get('schema_version') != 'material_plan_v1': fail('schema_version')
+    if 'fact_preparation' in plan:
+        from app.services.packet_fact_preparation import FactPreparation
+        FactPreparation.model_validate(plan['fact_preparation'])
     fields = {f['key']: f for f in input_schema.get('fields', []) if isinstance(f, dict) and 'key' in f}
     if len([f for f in fields.values() if f.get('type') == 'encounter' and f.get('required') is True]) != 1:
         fail('one_required_encounter')

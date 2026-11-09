@@ -1,0 +1,58 @@
+{
+  "domain": "medication",
+  "sample": "MC01674",
+  "actor_role": "admin",
+  "actor_id": "admin",
+  "form_draft_id": "dc0482ec-d880-4b0f-973f-35e851340dc1",
+  "skill_version_id": null,
+  "run_id": null,
+  "revision": 23,
+  "checkpoint_id": "d1de66a0-76de-4d09-9695-f47ffb3426ba",
+  "checkpoint_hash": "27316a39935bae04828f17a2bb2b1acbbafea66584b9f922947ca033cb5777a1",
+  "answer_fixture_sha256": "959dabe4c395e20a9bdb17300b2ff80e60e0b7bd98e2d3c1c6e562f634cd936a",
+  "generation_key": null,
+  "version_number": null,
+  "confirmation_hash": "2c0b52decf92ede26a959610ef972385bf08e52f81ae0e951081c71e661b8d40",
+  "saved_api_version_hash": null,
+  "five_cards_confirmed": true,
+  "confirmed_author_choices": {
+    "source_id": "drug_name",
+    "target_mode": "exact_names",
+    "background_source_ids": [
+      "drug_name"
+    ],
+    "object_unit": "source_row",
+    "columns": [
+      {
+        "id": "column_18850ed9100072d361894fc2",
+        "aspect_ids": [
+          "aspect:0"
+        ],
+        "purpose_hash": "859ad1bc077799c7077e525e47c95e57e2e31feec1869a092df3b6fe71fd9a1f"
+      },
+      {
+        "id": "column_0c95012357a1ec58fe8730b2",
+        "aspect_ids": [
+          "aspect:1"
+        ],
+        "purpose_hash": "576f9740c1ee7e616dbc69327d2f882e36bb2887584ba7178ad29d68a2c71b3d"
+      }
+    ],
+    "label_categories": {
+      "ok": "no_concern",
+      "issue": "issue",
+      "manual": "manual_required"
+    },
+    "reference_roles": []
+  },
+  "selected_name_provenance_hash": "f5aeeed103b8588509b6fdc662f8a79bf71d0f4ae56cb7f1771b102972525f0b",
+  "last_http_failure": {
+    "method": "POST",
+    "path": "/general-authoring/forms/dc0482ec-d880-4b0f-973f-35e851340dc1/prepare",
+    "status": 409,
+    "code": "bridge_reference_changed",
+    "response_sha256": "b0959a654142a5966c96041d55e00be6b42e7264b7a290e2708af9394292d7c3"
+  },
+  "safe_error": "http_409:bridge_reference_changed",
+  "collector_sha256": "93cc2158b2419e3a189765474a91886dbc295da315fee93ff683235ba139ee95"
+}

@@ -1,7 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ApiRequestError, createAuthoringForm, generateAuthoringForm, getAuthoringForm, reopenAuthoringForm, prepareAuthoringForm, updateAuthoringForm } from "@/lib/api";
+import { ApiRequestError, createAuthoringForm, generateAuthoringForm, getAuthoringForm, reopenAuthoringForm, prepareAuthoringForm, updateAuthoringForm,
+  confirmAuthoringQuestion, confirmAuthoringQuestionGroup, completeAuthoringQuestionnaire, confirmAuthoringShape } from "@/lib/api";
+import type { QuestionnaireEdit, AuthoringQuestion, AuthorShapeValue, QuestionGroup, ConfirmQuestionGroupRequest } from "@/lib/api";
 import type { AuthoringFormApplyResult, AuthoringFormDraft, AbilityAuthoringFormInput, AuthoringFormInput, AuthoringFormPrepared, PrepareAuthoringFormRequest } from "@/lib/api";
 import { emptyForm } from "./form-content";
 import { emptyWorkflowForm } from "./workflow-cards/workflow-form-model";
@@ -102,6 +104,37 @@ export function formError(error: unknown) {
       form_catalog_unavailable: "暂时无法核对平台能力，请稍后重试。",
       form_mode_change_requires_new_form: "已生成过版本的填写内容不能切换能力/流程，请新建一份。",
       form_archived: "这份填写内容已归档，不能再修改。",
+      questionnaire_runtime_not_open: "这份创建草稿尚未开放生成运行版本，请继续核对并保存完整草稿。",
+      questionnaire_light_answer_invalid: "请按题内提示补充后，再点“确认这一题”。已填写的内容会保留。",
+      questionnaire_light_supplement_invalid: "先写一条补充做法；不填写也可以继续完成。采用前请先确认主要要求。",
+      questionnaire_platform_readonly: "系统统一处理的说明无需填写、无需确认。",
+      questionnaire_light_scope_at_core: "要改变检查范围，请回对应的主要问题修改并重新确认。",
+      questionnaire_light_labels_at_core: "要增加或修改结论词，请回“结果用词”修改并重新确认。",
+      questionnaire_readback_changed: "服务器中的问题、正文或出处已有变化。请保留本页输入，重新读取并比较后再确认。",
+      questionnaire_source_changed: "资料无法读取或版本已变化，请重新选择原条款并核对适用范围。",
+      questionnaire_host_fields_readonly: "已采用正文只能回到对应问题修改并重新确认。",
+      questionnaire_incomplete: "仍有未核对的问题或输出样式，请按未解决目录逐条补充。",
+      questionnaire_bindings_unexpanded: "请先登记本题所需字段和情形；确实不涉及时请填写原因和影响范围。",
+      questionnaire_answer_scope_required: "请填写本次决定、适用范围和前提，再保存候选。",
+      questionnaire_na_reason_required: "请说明为什么不涉及，以及这一决定的影响范围。",
+      questionnaire_labels_unconfirmed: "请先回到②逐个确认允许的结论词，再确认样式。",
+      questionnaire_shape_business_labels_changed: "样式包含尚未在②确认的业务结论词，请先核对对应问题。",
+      questionnaire_capacity_exceeded: "草稿内容或历史超过容量，未截断任何已保存内容。请联系管理员核对。",
+      questionnaire_capacity_or_input_invalid: "内容、字符或确认历史超出允许容量或格式；没有截断已保存的草稿，请核对后重试。",
+      questionnaire_body_capacity_exceeded: "已确认正文超出现有表单容量，本次没有写入；请联系管理员核对，不会截断正文。",
+      questionnaire_source_context_required: "请展开相关前提、表头和脚注，并明确确认适用范围。",
+      questionnaire_scope_dependants_remain: "这项内容仍被其他登记项或补充问题引用，请先处理这些依赖再停止检查。",
+      questionnaire_aspect_required: "至少保留一个实际检查方面，并确认任务与清单。",
+      questionnaire_empty_inventory_reason_required: "必要字段清单仍为空，请先补登记；确实没有时，请明确说明理由并确认。",
+      questionnaire_scope_unresolved: "本表成员的关联范围尚未明确。请回登记表声明当前名单，再保存本表候选。",
+      questionnaire_explicit_scenarios_required: "字段的适用情形尚未选择；请选择具体情形，确实不涉及时说明理由与影响。",
+      questionnaire_exception_protected: "本次范围包含独立答案或待定例外。请保留它，或在单独例外入口明确取消后再沿用。",
+      questionnaire_resolution_changed: "某项当前采用关系已变化，请保留输入，重新保存候选并核对完整名单。",
+      questionnaire_empty_inventory_contradiction: "当前已有这一类登记项，不能以空清单声明关闭。请先核对任务范围。",
+      questionnaire_output_readback_required: "请先保存并展开完整输出表、采用名单与例外，再一并确认样式。",
+      questionnaire_reference_stale: "实际引用的决定尚未有效确认或已经变化，请先核对依赖。",
+      questionnaire_family_invalid: "只能确认当前主题表中的问题，请重新保存本表候选。",
+      questionnaire_impact_cases_required: "请分别填写六类缺口的影响，或明确声明哪些缺口共用同一说明，不能用一种缺口替其他种作答。",
       form_describe_text_empty: "请先用几句话说说你要做什么，再点“帮我整理成表单”。",
       form_describe_text_too_large: "这段描述太长，没法一次整理。请先写主要要求再整理，或直接填表。原文仍保留在本页。",
       form_text_invalid_character: "描述里有无法保存的特殊字符，请删除后重试。原文仍保留在本页。",
@@ -165,6 +198,7 @@ export function useAuthoringForm() {
   const [loading, setLoading] = useState(false);
   const [loadFailedId, setLoadFailedId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [questionErrorIds,setQuestionErrorIds]=useState<string[]>([]);
   const [conflict, setConflict] = useState(false);
   const [pendingDeletes, setPendingDeletes] = useState<PendingAssetDelete[]>([]);
   const current = useRef(form);
@@ -174,6 +208,8 @@ export function useAuthoringForm() {
   const reopenRequestId = useRef<string>();
   const epoch = useRef(0);
   const initialized = useRef(false);
+  const mounted = useRef(true);
+  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
   type Slot = { form: AuthoringFormInput; saved: AuthoringFormDraft | null; requestId?: string };
   const slots = useRef<Partial<Record<'ability' | 'workflow', Slot>>>({});
   const dirty = draft ? !same(form, draft.form) : !same(form, form.mode === 'workflow' ? emptyWorkflowForm() : emptyForm);
@@ -203,12 +239,14 @@ export function useAuthoringForm() {
       const next = id === 'version'
         ? await reopenAuthoringForm({ skill_id: params.get('skill_id') || '', version_id: params.get('version_id') || '', create_request_id: reopenRequestId.current })
         : await getAuthoringForm(id);
+      if (next.authoring_flow === 'questions_v1' && !mounted.current) return;
       receiveSaved(next);
       if (next.recovery_reason) setError("保存的文件准备已失效，原稿仍保留；请重新核对文件并试跑。");
       const url = new URL(window.location.href); url.searchParams.set("draft_id", next.form_draft_id);
       url.searchParams.delete('skill_id'); url.searchParams.delete('version_id');
       window.history.replaceState(window.history.state, "", url);
       setLoadFailedId(null);
+      return next;
     } catch (err) { setError(formError(err)); setLoadFailedId(id); }
     finally { operation.current = false; setLoading(false); }
   }, [receiveSaved]);
@@ -243,7 +281,9 @@ export function useAuthoringForm() {
     requestId.current ||= crypto.randomUUID();
     const next = saved.current
       ? await updateAuthoringForm(saved.current.form_draft_id, { expected_revision: saved.current.revision, form: snapshot })
-      : await createAuthoringForm({ create_request_id: requestId.current, form: snapshot });
+      : await createAuthoringForm({ create_request_id: requestId.current, form: snapshot,
+        ...(isAbility(snapshot) && snapshot.authoring_questions ? {authoring_flow: 'questions_v1' as const} : {}) });
+    if (isAbility(snapshot) && snapshot.authoring_questions && !mounted.current) return next;
     saved.current = next; setDraft(next);
     const url = new URL(window.location.href); url.searchParams.set("draft_id", next.form_draft_id);
     window.history.replaceState(window.history.state, "", url);
@@ -330,6 +370,79 @@ export function useAuthoringForm() {
     if (sourceEpoch === epoch.current) { saved.current = updated; setDraft(updated); setPreviewRunId(runId); }
   }, []);
 
+  const questionRequestIds = useRef(new Map<string, string>());
+  function questionRequestId(key: string) {
+    if (!questionRequestIds.current.has(key)) questionRequestIds.current.set(key, crypto.randomUUID());
+    return questionRequestIds.current.get(key)!;
+  }
+  // All manual actions wait for the same save slot. Editing while waiting cancels
+  // the intent; an older response can advance the saved revision but not replace local input.
+  const questionAction = useCallback(async (fn: (next: AuthoringFormDraft) => Promise<AuthoringFormDraft>) => {
+    const intentEpoch = epoch.current;
+    while (operation.current && mounted.current) await new Promise(resolve => setTimeout(resolve, 25));
+    if (!mounted.current || intentEpoch !== epoch.current || conflict || loadFailedId) return;
+    operation.current = true; setBusy(true); setError(null);setQuestionErrorIds([]);
+    try {
+      const next = await saveSnapshot(current.current);
+      if (!mounted.current || epoch.current !== intentEpoch) return;
+      const result = await fn(next);
+      if (!mounted.current) return;
+      saved.current = result;
+      if (epoch.current === intentEpoch) receiveSaved(result);
+      else {
+        const local = current.current;
+        // Rebase only host-owned text/receipts. Newer local metadata remains the author's input.
+        const rebased = {...result.form, ...Object.fromEntries(['name', 'processing', 'record_variant', 'focus_scope_label', 'assets', 'basis_file_ids']
+          .filter(key => key in local).map(key => [key, local[key as keyof typeof local]]))} as AuthoringFormInput;
+        current.current = rebased; setForm(rebased); setDraft(result);
+      }
+      return result;
+    } catch (err) {
+      if(err instanceof ApiRequestError&&err.raw_detail&&typeof err.raw_detail==='object'&&'question_ids' in err.raw_detail){
+        const ids=(err.raw_detail as {question_ids:unknown}).question_ids;
+        if(Array.isArray(ids))setQuestionErrorIds(ids.filter((id):id is string=>typeof id==='string'));
+      }
+      failed(err);
+    }
+    finally { operation.current = false; setBusy(false); }
+  }, [conflict, loadFailedId, saveSnapshot, receiveSaved, failed]);
+
+  function editQuestions(edits: QuestionnaireEdit[]) {
+    return questionAction(next => updateAuthoringForm(next.form_draft_id, {expected_revision: next.revision, form: next.form,
+      request_id: questionRequestId(JSON.stringify(['edit', next.form_draft_id, next.revision, edits])), questionnaire_edits: edits}));
+  }
+  function confirmQuestion(q: AuthoringQuestion) {
+    return questionAction(next => {
+      const latest = [...(next.questionnaire?.questions||[]),...(next.questionnaire?.core_questions||[]),...(next.questionnaire?.supplements||[])].find(item => item.question_id === q.question_id);
+      // Confirmation is for the readback the author actually saw, never a newer one.
+      if (!latest || latest.readback_hash !== q.readback_hash) throw new ApiRequestError(409, 'questionnaire_readback_changed', 'questionnaire_readback_changed');
+      return confirmAuthoringQuestion(next.form_draft_id, q.question_id, {expected_revision: next.revision,
+        request_id: questionRequestId(JSON.stringify(['confirm', next.form_draft_id, next.revision, q.question_id, q.readback_hash])),
+        disposition: q.template_id.startsWith('scope.') ? 'scope_change' : q.answer.requested_disposition,
+        answer_hash: q.answer_hash, readback_hash: q.readback_hash, source_hash: q.source_hash, target_before_hash: q.target_before_hash});
+    });
+  }
+  function groupPayload(next: AuthoringFormDraft, group: QuestionGroup): ConfirmQuestionGroupRequest {
+    const latest = next.questionnaire?.groups?.find(g=>g.group_id===group.group_id);
+    if(!latest || latest.group_readback_hash!==group.group_readback_hash)throw new ApiRequestError(409,'questionnaire_readback_changed','questionnaire_readback_changed');
+    return {expected_revision:next.revision,request_id:questionRequestId(JSON.stringify(['group',next.form_draft_id,next.revision,group.group_id,group.group_readback_hash])),
+      family_id:group.family_id,group_members_hash:group.group_members_hash,group_readback_hash:group.group_readback_hash,
+      decision_bundle_hash:group.decision_bundle_hash,targets_before_hash:group.targets_before_hash,displayed_coverage_hash:group.displayed_coverage_hash,
+      acknowledges_displayed_scope:true,source_context_attestations:group.source_context_attestations};
+  }
+  function confirmQuestionGroup(group: QuestionGroup) {
+    return questionAction(next=>confirmAuthoringQuestionGroup(next.form_draft_id,group.group_id,groupPayload(next,group)));
+  }
+  function confirmQuestionShape(shape: AuthorShapeValue, group?: QuestionGroup) {
+    return questionAction(next => confirmAuthoringShape(next.form_draft_id, next.revision, shape, group ? {...groupPayload(next,group),
+      request_id:questionRequestId(JSON.stringify(['shape',next.form_draft_id,next.revision,group.group_readback_hash,shape]))} : undefined));
+  }
+  function completeQuestions() {
+    return questionAction(next => completeAuthoringQuestionnaire(next.form_draft_id, {expected_revision: next.revision,
+      request_id: questionRequestId(JSON.stringify(['complete', next.form_draft_id, next.revision, next.questionnaire?.readback_hash])),
+      readback_hash: next.questionnaire!.readback_hash}));
+  }
+
   useEffect(() => {
     if (!dirty || busy || loading || error || conflict) return;
     const timer = setTimeout(() => void save(), 1500);
@@ -338,7 +451,8 @@ export function useAuthoringForm() {
 
   useAuthoringLeaveGuard(dirty);
 
-  return { form, draft, prepared, reviewed, setReviewed, generated, generationAttempt, generationStale, previewRunId, generate, recordPreview, change, switchMode, dirty, busy, loading, loadFailedId, error, conflict, pendingDeletes, load, receiveSaved, save, prepare };
+  return { form, draft, prepared, reviewed, setReviewed, generated, generationAttempt, generationStale, previewRunId, generate, recordPreview, change, switchMode, dirty, busy, loading, loadFailedId, error, conflict, pendingDeletes, load, receiveSaved, save, prepare,
+    editQuestions, confirmQuestion, confirmQuestionGroup, confirmQuestionShape, completeQuestions, questionErrorIds };
 }
 
 export function useAuthoringLeaveGuard(dirty: boolean) {

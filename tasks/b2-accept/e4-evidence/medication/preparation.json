@@ -1,0 +1,43 @@
+{
+  "domain": "medication",
+  "sample": "MC01674",
+  "actor_role": "admin",
+  "actor_id": "admin",
+  "form_draft_id": "dc0482ec-d880-4b0f-973f-35e851340dc1",
+  "skill_version_id": "ad6e3525-db13-4fc4-8a15-b93df74f7ebd",
+  "run_id": "1514a291-3fa5-4a1d-a058-fbbf818c6fd6",
+  "preparation_seal_hash": "ba33f076edef0f07748d02533c4a344da32fb7ae92a34482ebfdd96c9bfb6113",
+  "runtime_frozen_hash": "f44ba028e9dcb12071a4c055a63933c9b25e77d01641b61a37071cde9691c702",
+  "aggregate_seal_verified": true,
+  "preparation_key": "dc914be5cd81aceada3f1fb40efe9a2e868704e873df151305ab7540744a84e2",
+  "runtime_preparation_hash": "613232f8b41d69a1d63dac148ac8eebc08d5c9bd0cd67e05bc1c94e4fabf2726",
+  "adoption": [
+    {
+      "item_key": "dc4d5d600b59e0c29c94812010b7bf19da0f2542994dd68ff13e7472cbec08c7",
+      "status": "success",
+      "attempt": 1,
+      "profile": "per_check_packet/v2",
+      "response_rounds": [
+        0
+      ],
+      "seal_verified": true,
+      "frozen_input_hash": "c67339516305dad0ca3653740a02684d187ad3b4123e839a5f5966ec45a53c14",
+      "result_hash": "f54e1fc038a9cd988c45cccb16533e3d039c07cdfb83ff300fce7c630a6e7110",
+      "attempts_hash": "1ebb0306ad1ae07e96206648bb253f740152b72053962e54693e388b6596c64b"
+    },
+    {
+      "item_key": "bfb34c978cc1582b140266f86cc19eadbd2672695bcfee3264cc035535b1015d",
+      "status": "success",
+      "attempt": 1,
+      "profile": "per_check_packet/v2",
+      "response_rounds": [
+        0
+      ],
+      "seal_verified": true,
+      "frozen_input_hash": "c4a8ec6a59f4f37a30f1f99e471081b8b8f417871ad20d22daae87a1c5a4c248",
+      "result_hash": "4b182114b9eff2fa0154b1af61e2452f17c89dc0d5de745166d2370202d28112",
+      "attempts_hash": "7986235121f89528fbc418204a42a0eea77bf87f707e0f79f5e184fb9aacd3c2"
+    }
+  ],
+  "planning_only": false
+}

@@ -143,6 +143,7 @@ def diagnose(conn, *, form_draft_id, user_id, is_admin, run_id, feedback_kind, f
     from app.services.authoring_assist_service import _call, valid_edit
     from app.services.authoring_form_assembler import assemble_body
     draft = forms._owned(conn, form_draft_id, user_id)
+    forms.reject_question_form(draft)
     form = parse_form(draft['form_json'])
     if not isinstance(form, AuthoringFormInput):
         raise forms.AuthoringFormError('form_assist_ability_only', 409)

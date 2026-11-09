@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field, TypeAdapter, model_serializer, model_vali
 from app.schemas.workflow_cards import WorkflowCards, Key
 from app.schemas.decision import Decision
 from app.schemas.author_shape import BatchReportRequirement, AuthorShape, ShapeConfirmation
+from app.schemas.authoring_questions import QuestionnaireMarker, QuestionnaireState, QuestionnaireEdit
 
 FormAssetRole = Literal['input_sample', 'output_sample', 'template', 'reference', 'script', 'readme']
 FormState = Literal['editing', 'generated', 'applied', 'published', 'archived']
@@ -158,6 +159,7 @@ class AuthoringFormInput(CommonFormInput):
     questions: list[DecisionQuestion] = Field(default_factory=list, max_length=256)
     decision_confirmation: DecisionConfirmation | None = None
     decision_chapter_reviews: dict[str, str] = Field(default_factory=dict, max_length=256)
+    authoring_questions: QuestionnaireState | None = None
 
     @model_validator(mode='before')
     @classmethod
@@ -194,7 +196,7 @@ class AuthoringFormInput(CommonFormInput):
             data.pop('show_normal_items', None)
         if not self.focus_scope_label:
             data.pop('focus_scope_label', None)
-        for key in ('author_shape', 'author_shape_confirmation', 'batch_report'):
+        for key in ('author_shape', 'author_shape_confirmation', 'batch_report', 'authoring_questions'):
             if getattr(self, key) is None:
                 data.pop(key, None)
         if self.decision is None:
@@ -250,6 +252,14 @@ class WorkflowFormInput(CommonFormInput):
 AuthoringForm = Union[AuthoringFormInput, WorkflowFormInput]
 
 
+class WritableAuthoringFormInput(AuthoringFormInput):
+    # Receipts, stable IDs and the denominator are never deserialised as public writes.
+    authoring_questions: QuestionnaireMarker | None = None
+
+
+WritableAuthoringForm = Union[WritableAuthoringFormInput, WorkflowFormInput]
+
+
 def parse_form(value) -> AuthoringForm:
     # Missing mode in existing JSONB records retains the ability contract.
     return TypeAdapter(AuthoringForm).validate_python(value)
@@ -258,14 +268,17 @@ def parse_form(value) -> AuthoringForm:
 class CreateAuthoringFormRequest(BaseModel):
     model_config = {'extra': 'forbid'}
     create_request_id: UUID
-    form: AuthoringForm = Field(default_factory=AuthoringFormInput)
+    form: WritableAuthoringForm = Field(default_factory=WritableAuthoringFormInput)
+    authoring_flow: Literal['questions_v1'] | None = None
 
 
 class UpdateAuthoringFormRequest(BaseModel):
     model_config = {'extra': 'forbid'}
     expected_revision: int = Field(ge=0, strict=True)
-    form: AuthoringForm
+    form: WritableAuthoringForm
     preview_run_id: FileId | None = None
+    request_id: str | None = Field(default=None, min_length=1, max_length=128, pattern=r'^[A-Za-z0-9_.:-]+$')
+    questionnaire_edits: list[QuestionnaireEdit] | None = Field(default=None, max_length=2000)
 
 
 class ReopenAuthoringFormRequest(BaseModel):
@@ -291,6 +304,78 @@ class PrepareAuthoringFormRequest(BaseModel):
     no_concern_reference_check_ids: list[str] | None = Field(default=None, max_length=100)
     # An empty selection removes the optional requirement for that check.
     no_concern_requires_tools: dict[str, list[Literal['check_drug_interactions', 'read_drug_label']]] | None = None
+
+
+class BridgeTarget(BaseModel):
+    model_config = {'extra': 'forbid'}
+    source_id: FileId | None = None
+    mode: Literal['exact_names', 'all'] | None = None
+    exact_names: list[Annotated[str, Field(strict=True, min_length=1, max_length=1000)]] = Field(default_factory=list, max_length=1000)
+    sample_version_ids: list[UUID] = Field(default_factory=list, max_length=20)
+
+
+class BridgeColumn(BaseModel):
+    model_config = {'extra': 'forbid'}
+    id: FileId
+    title: str = Field(strict=True, min_length=1, max_length=500)
+    purpose: RawText
+    aspect_ids: list[FileId] = Field(min_length=1, max_length=100)
+
+
+class BridgeReferenceRole(BaseModel):
+    model_config = {'extra': 'forbid'}
+    aspect_id: FileId
+    file_id: FileId
+    role: Literal['standard', 'supplement']
+
+
+class BridgeConfirmation(BaseModel):
+    """Only author choices. Sources, runtime config and receipts are host owned."""
+    model_config = {'extra': 'forbid'}
+    checkpoint_id: UUID
+    capabilities_hash: str = Field(pattern=r'^[0-9a-f]{64}$')
+    target: BridgeTarget = Field(default_factory=BridgeTarget)
+    # None means not yet confirmed; [] is an explicit choice of no background/columns.
+    background_source_ids: list[FileId] | None = Field(default=None, max_length=100)
+    columns: list[BridgeColumn] | None = Field(default=None, max_length=100)
+    label_categories: dict[FileId, Literal['no_concern', 'issue', 'manual_required']] = Field(default_factory=dict, max_length=30)
+    reference_roles: list[BridgeReferenceRole] = Field(default_factory=list, max_length=1000)
+    object_unit: Literal['source_row'] | None = None
+
+    @model_validator(mode='after')
+    def validate_choices(self):
+        import json
+        raw = json.dumps(self.model_dump(mode='json'), ensure_ascii=False)
+        try:
+            size = len(raw.encode('utf-8'))
+        except UnicodeEncodeError as exc:
+            raise ValueError('bridge_text_invalid') from exc
+        if '\\u0000' in raw or size > 1048576:
+            raise ValueError('bridge_text_invalid_or_too_large')
+        target = self.target
+        groups = [target.exact_names, target.sample_version_ids, self.background_source_ids or [],
+                  [c.id for c in self.columns or []], [(r.aspect_id, r.file_id) for r in self.reference_roles]]
+        if any(len(v) != len(set(v)) for v in groups) or any(len(c.aspect_ids) != len(set(c.aspect_ids)) for c in self.columns or []):
+            raise ValueError('bridge_duplicate_choice')
+        # In all mode names are retained UI choices only. The compiler never
+        # emits their filter; switching back to exact revalidates the sample.
+        return self
+
+
+class SaveBridgeRequest(BaseModel):
+    model_config = {'extra': 'forbid'}
+    expected_revision: int = Field(ge=0, strict=True)
+    expected_bridge_revision: int = Field(ge=0, strict=True)
+    request_id: UUID
+    confirmation: BridgeConfirmation
+
+
+class PreviewBridgeRequest(BaseModel):
+    model_config = {'extra': 'forbid'}
+    expected_revision: int = Field(ge=0, strict=True)
+    confirmation: BridgeConfirmation
+    # A view pointer, never part of the global author confirmation.
+    sample_version_id: UUID | None = None
 
 
 class GenerateAuthoringFormRequest(BaseModel):

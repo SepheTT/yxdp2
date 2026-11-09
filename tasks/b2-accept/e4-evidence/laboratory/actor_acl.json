@@ -1,0 +1,14 @@
+{
+  "domain": "laboratory",
+  "sample": "MC03463",
+  "actor_role": "admin",
+  "actor_id": "admin",
+  "form_draft_id": "010a9e2f-777f-4f01-8f11-d4232015bea5",
+  "skill_version_id": "3359b842-24ee-4ad9-a5f6-1cd090fd4ba9",
+  "run_id": "68891c25-7fe3-451e-9795-cff6748fdf1b",
+  "actor_verified": true,
+  "sample_api_readable": true,
+  "reference_binding_verified": true,
+  "acl_basis": "real API reads and prepare/generate gates; no impersonation; false/pending means not proved",
+  "api_transcript_sha256": "f57c9571787cb0749a360a015004443289bf5dc572dacf457b79ec54a5d0b664"
+}

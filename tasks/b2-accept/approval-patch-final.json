@@ -1,0 +1,44 @@
+{
+  "model_capacity": {
+    "accepted_input_tokens": 221790,
+    "effective_input_tokens": 180000,
+    "output_tokens": 16384,
+    "source": "single-model-switch:2026-11-10; user decision 2026-11-09; batch0d/capacity-calibration.json: provider input 221790 accepted, local inputs 231337/231383 rejected; engineering input 180000; W=262144; output_tokens is visible-request cap, not total-output guarantee",
+    "packet_v2": {
+      "context_window_tokens": 262144,
+      "engineering_input_cap": 180000,
+      "max_tokens_semantics": "visible_output",
+      "total_output_limit_tokens": 32768,
+      "thinking_output_limit_tokens": null,
+      "output_bound_source": "USER_SELECTED_ENGINEERING_RESERVE_ONLY: 32768; tasks/b2-runtime/gate/result-10.json observed completion_tokens 22888 > max_tokens 16384; not a verified gateway hard bound; overrun/unknown must stop and settle under existing owner",
+      "thinking_budget_max_tokens": null,
+      "thinking_budget_transport": "unsupported",
+      "chat_template_identity": "packet-final-messages/v1;utf8-byte-upper/v1;local-envelope-plus64;relay-template-unverified;2026-11-10",
+      "tokenizer_sha256": null,
+      "temperature_range": [0.3, 0.3],
+      "top_p_range": [0.95, 0.95],
+      "thinking_modes": ["enabled"],
+      "thinking_transport": "top_level_enable_thinking",
+      "authoring_defaults": {
+        "temperature": 0.3,
+        "top_p": 0.95,
+        "thinking": "enabled",
+        "thinking_budget": null,
+        "max_tokens": 16384,
+        "output_reserve_tokens": 32768,
+        "concurrency": 4,
+        "total_token_limit": 1000000,
+        "stage_token_limit": null,
+        "authorized_batch_token_limit": null,
+        "tokenizer": null,
+        "narrative_preparation": {
+          "thinking": "enabled",
+          "thinking_budget": null,
+          "max_tokens": 16384,
+          "output_reserve_tokens": 32768,
+          "material_serialized_char_cap": 20000
+        }
+      }
+    }
+  }
+}

@@ -221,12 +221,12 @@ def accumulator_for(conn, host, snapshot, resource, budget, *, delivery_snapshot
     return acc
 
 
-def authority(conn, host, resource):
+def authority(conn, host, resource, *, allow_terminal=False):
     from app.services.patient_record_publish_service import version_fingerprint
     row=fetch_one(conn,'SELECT * FROM general_runs WHERE run_id=%s',(host.run_id,))
-    if row['cancel_requested_at'] or row['status']=='cancelled':
+    if not allow_terminal and (row['cancel_requested_at'] or row['status']=='cancelled'):
         raise InterruptedError('cancelled')
-    if row['status'] not in ('running','queued'):
+    if not allow_terminal and row['status'] not in ('running','queued'):
         raise RuntimeError('packet_parent_terminal')
     options=loads_json(row['options_json'],{})
     if options.get('_packet_run_input_hash') and options['_packet_run_input_hash']!=digest(loads_json(row['inputs_json'],{})):
@@ -239,11 +239,14 @@ def authority(conn, host, resource):
         raise ItemIdentityError('packet_version_content_drift')
     if host.item_snapshot['snapshot_hash']!=resource['parent_coverage_hash']:
         raise ItemIdentityError('packet_parent_coverage_drift')
-    if host.item_contract['object_collection']=='medication_entries':
+    if host.item_contract['object_collection'] in ('medication_entries', 'record_source_rows'):
         from app.services.patient_record_run_context import revalidate, load_user
         revalidate(conn,host.item_input.context)
         if row['run_purpose']=='studio_eval' and load_user(conn,row['user_id']).role!='admin':
-            raise ItemIdentityError('packet_admin_trial_required')
+            from app.services.runtime_capability_catalog_service import assert_packet_v2_catalog_selection
+            from app.services.per_check_packet_contract import object_value
+            if not assert_packet_v2_catalog_selection(object_value(version, 'skill_config')):
+                raise ItemIdentityError('packet_admin_trial_required')
     else:
         from app.services.check_items_contract import table_host_input
         obj=table_host_input(conn,host.run_id,host.item_input.table_user_input,host.item_input.table_binding)
@@ -373,6 +376,9 @@ def validate_resource(resource, host, snapshot):
 
 def run(accumulator, version, *, budget, call_model, kwargs, original_input, table_message=None, progress=lambda **kw:None):
     host=accumulator;conn=host.item_input.conn;run_id=host.run_id;snapshot=host.item_snapshot
+    if snapshot.get('packet_v2') is not None:
+        return _run_v2(host, version, budget=budget, call_model=call_model, kwargs=kwargs,
+            original_input=original_input, progress=progress)
     adapter=PacketInput(host,table_message)
     from app.services.record_per_object_fanout import MAX_OBJECTS
     if len(snapshot['object_ids'])>(60 if adapter.table else MAX_OBJECTS):
@@ -579,7 +585,7 @@ def continue_parent(conn, run_id, *, user_id):
     version=fetch_one(conn,'SELECT * FROM skill_versions WHERE skill_version_id=%s',(parent['skill_version_id'],))
     if not version or version_fingerprint(version)!=frozen['content_hash']:raise HTTPException(409,'PACKET_FREEZE_DRIFT')
     if parent['run_purpose']=='studio_eval' and load_user(conn,parent['user_id']).role!='admin':raise HTTPException(403,'PACKET_ADMIN_TRIAL_REQUIRED')
-    if frozen['object_collection']=='medication_entries':start_run_context(conn,run_id)
+    if frozen['object_collection'] in ('medication_entries', 'record_source_rows'):start_run_context(conn,run_id)
     conn.commit()
     with store.executor_lock(conn,run_id) as free:
         parent=fetch_one(conn,'SELECT * FROM general_runs WHERE run_id=%s FOR NO KEY UPDATE',(run_id,))
@@ -625,3 +631,414 @@ def real_trial_audits(conn, parent):
             (parent['run_id'],SKILL_RUN_TASK,MODEL,parent['run_id'],item['item_key'],str(item['item_index']),stage))
         if not audit:return False
     return bool(report['items'])
+
+
+def _v2_accumulator(conn, host, snapshot, resource, budget, *, delivery=None, requests=None):
+    windows = delivery or resource['windows']
+    registry = staged_registry(host.run_id, windows['windows'])
+    if delivery:
+        registry.restore_delivery_windows(delivery)
+    model_delivery = DocumentDelivery(registry, budget, [])
+    acc = TableRowAccumulator(registry=registry, run_id=host.run_id, item_contract=host.item_contract)
+    acc.item_snapshot = deepcopy(snapshot)
+    acc.item_input = SimpleNamespace(conn=conn, context=deepcopy(host.item_input.context), delivery=model_delivery,
+        registry=registry, packet_sent_requests=set((requests or {}).keys()), packet_requests=deepcopy(requests or {}),
+        packet_extra_answers={}, scope_annotations=deepcopy(resource['preparation']['scope']),
+        pair_input_gaps=deepcopy(resource['preparation'].get('pair_input_gaps', [])))
+    acc.item_revalidate = lambda: authority(conn, host, resource)
+    return acc
+
+
+def _v2_seal(item, resource, acc, *, error=None):
+    from app.services.common_result_exit_service import seal_submission
+    delivery = acc.registry.export_delivery_windows()
+    body = dict(schema_version='check_packet_result/v2', items=deepcopy(list(acc.item_rows.values())),
+        findings=deepcopy(list(acc.item_findings.values())), requests=deepcopy(acc.item_input.packet_requests),
+        extra_answers=deepcopy(acc.item_input.packet_extra_answers),
+        delivery_hash=digest(delivery), execution_state='partial' if error else 'technical_complete', error=error)
+    submission = dict(output='', output_object=body, trace=dict(evidence_floor=dict(findings=body['findings'])))
+    seal_submission(submission, run_id=item['parent_run_id'], version=dict(skill_version_id=resource['identity']['version_id']),
+        original_input=packet_seal_input(item, resource))
+    return dict(submission=submission, delivery=delivery, execution_state=body['execution_state'])
+
+
+def _v2_response_checkpoint(item, resource, acc, request, response, round_index):
+    from app.services.common_result_exit_service import seal_submission
+    if request['request_id'] not in acc.item_input.packet_sent_requests:
+        raise ItemIdentityError('packet_request_delivery_not_observed')
+    delivery = acc.registry.export_delivery_windows()
+    submission = dict(output='', output_object=dict(schema_version='packet_response/v2',
+        response=deepcopy(response), request=deepcopy(request), delivery_hash=digest(delivery)))
+    seal_submission(submission, run_id=item['parent_run_id'], version=dict(skill_version_id=resource['identity']['version_id']),
+        original_input=dict(packet_seal_input(item, resource), round_index=round_index, request_id=request['request_id']))
+    return dict(submission=submission, delivery=delivery)
+
+
+def _execute_v2_page(item, host, snapshot, parent_budget, call_model, kwargs):
+    """Same packet execution owner, with durable unique rows before one followup."""
+    from app.services.packet_v2_codec import parse as parse_json, submission
+    from app.services.packet_v2_input import request as page_request
+    from app.services.packet_v2_capacity import validate_count
+    from app.services.packet_v2_transport import PacketRunStopped, check_stop, latch_stop, fatal_reason
+    from app.services.packet_layered_evidence import mark_sent, repair_targets
+    resource = loads_json(item['frozen_input_json'], {})
+    with get_conn() as conn:
+        budget = PacketBudget(parent_budget)
+        # The persistent parent pool, rather than worker-local input growth,
+        # owns the v2 cumulative logical input+output ceiling.
+        budget.max_total_input = None
+        acc = _v2_accumulator(conn, host, snapshot, resource, budget)
+        frozen = resource['frozen']
+        targets = resource['target_pairs']
+        error = None
+        def check():
+            authority(conn, host, resource)
+            check_stop(conn, host.run_id)
+            store.packet_row(conn, item)
+            if budget.remaining() <= 0:
+                raise ToolLoopBudgetExceeded('time_cap')
+        def admit():
+            check()
+            conn.commit()
+        budget.admission_check = admit
+        try:
+            item = store.claim_packet(conn, item)
+            request = resource['request']
+            for round_index in range(2):
+                check()
+                validate_count(frozen, request['messages'], request['capacity_receipt'])
+                budget.packet_v2_snapshot = frozen
+                budget.packet_count_receipt = request['capacity_receipt']
+                acc.item_input.packet_request = request
+                budget.input_observer = lambda actual: mark_sent(acc, request, actual)
+                persisted_round = store.begin_packet_call(conn, item)
+                if persisted_round != round_index:
+                    raise ItemIdentityError('packet_v2_round_conflict')
+                source = dict(kwargs.get('source_context') or {}, stage='check_packet_v2', batch_id=item['item_key'],
+                    segment_index=item['item_index'], packet_request_id=request['request_id'])
+                # v2 transport, including each HTTP retry, owns its own slot.
+                with budget.activate():
+                    response = call_model(request['messages'], [], **{**kwargs, 'force_tool':False,
+                        'packet_v2_snapshot':frozen, 'packet_transport_check':admit,
+                        'source_context':source, 'temperature':frozen['runtime_config']['temperature'],
+                        'max_tokens':frozen['runtime_config']['max_tokens'], 'model':frozen['runtime_config']['model']})
+                checkpoint = _v2_response_checkpoint(item, resource, acc, request, response, round_index)
+                store.save_packet_attempt(conn, item, response, round_index=round_index, checkpoint=checkpoint)
+                # A response is not accepted unless the actual transport observed
+                # these precise serialized messages (also required by test stubs).
+                parsed = parse_json(response, targets)
+                if parsed['error']:
+                    error = parsed['error']
+                    break
+                if request['request_id'] not in acc.item_input.packet_sent_requests:
+                    raise ItemIdentityError('packet_request_delivery_not_observed')
+                acc.item_input.packet_requests[request['request_id']] = deepcopy(request)
+                acc.item_input.packet_extra_answers[request['request_id']] = deepcopy(parsed['extras'])
+                for raw in parsed['rows']:
+                    args = submission(raw, start_row=len(acc.item_rows))
+                    receipt = acc._append_items(args)
+                    if not receipt['ok']:
+                        raise ItemIdentityError('packet_v2_submission_owner_rejected')
+                # Never let followup or a later cancellation erase this commit.
+                sealed = _v2_seal(item, resource, acc)
+                item = store.save_packet_progress(conn, item, sealed)
+                repairs = repair_targets(acc, parsed, request)
+                if not repairs:
+                    break
+                if round_index == 1:
+                    error = 'missing_or_duplicate_after_followup'
+                    break
+                targets = [[r['object_id'], r['check_id']] for r in repairs]
+                request = page_request(frozen, snapshot, resource['preparation'], targets,
+                    round_index=1, page_key=item['item_key'],
+                    repairs=repairs if frozen.get('output_contract') == 'packet-answer/v2' else None)
+            check()
+            authorize_saved_sources(acc)
+            result = _v2_seal(item, resource, acc, error=error)
+            store.finish_packet(conn, item, result=result, error_code=error)
+            return result
+        except (InterruptedError, ToolLoopBudgetExceeded, PacketRunStopped) as exc:
+            conn.rollback()
+            reason = 'cancelled' if isinstance(exc, InterruptedError) else exc.reason
+            # Persisted first-answer seal is preserved by cancel_packets/CAS.
+            try:
+                live = store.packet_row(conn, item)
+                result = loads_json(live['result_json'], {})
+                store.update_table(conn, live, status='failed', result=result or None, error_code=reason)
+            except RuntimeError:
+                conn.rollback()  # Scheduler already terminalized the same page.
+            return dict(execution_state=reason)
+        except Exception as exc:
+            conn.rollback()
+            if isinstance(exc, ItemIdentityError):
+                raise
+            # No provider error body or patient content enters the public error.
+            stop = fatal_reason(exc)
+            reason = stop or 'packet_transport_or_processing_failed'
+            if stop:
+                latch_stop(conn, host.run_id, stop)
+            try:
+                live = store.packet_row(conn, item)
+                saved = loads_json(live['result_json'], {})
+                store.update_table(conn, live, status='failed', result=saved or None, error_code=reason)
+            except RuntimeError:
+                conn.rollback()
+            return dict(execution_state=reason)
+
+
+def _adopt_v2(conn, host, snapshot, item):
+    from app.services.common_result_exit_service import verify_submission
+    resource = loads_json(item['frozen_input_json'], {})
+    validate_resource(resource, host, snapshot)
+    authority(conn, host, resource, allow_terminal=True)
+    saved = loads_json(item['result_json'], {})
+    submission = saved.get('submission')
+    if submission and (not verify_submission(submission, run_id=host.run_id, version_id=resource['identity']['version_id'],
+            original_input=packet_seal_input(item, resource), check_input=True)
+            or submission['output_object']['delivery_hash'] != digest(saved.get('delivery'))):
+        raise ItemIdentityError('packet_v2_result_seal_invalid')
+    body = submission['output_object'] if submission else dict(items=[], findings=[], requests={})
+    expected = {tuple(p) for p in resource['target_pairs']}
+    keys = [(r['object_id'], r['check_id']) for r in body['items']]
+    if len(keys) != len(set(keys)) or not set(keys) <= expected:
+        raise ItemIdentityError('packet_v2_result_pairs_invalid')
+    # A crash after the response commit but before item-progress commit is
+    # recoverable without another HTTP call. Consume each signed response once
+    # in its original request scope and keep every first unique answer.
+    history = loads_json(item['attempts_json'], [])
+    responses = history[-1].get('packet_responses', []) if history else []
+    if not responses:
+        if body['items']:
+            raise ItemIdentityError('packet_v2_response_checkpoint_missing')
+        return {}, {}
+    from app.services.packet_v2_codec import parse as parse_json, submission as to_submission
+    from app.services.packet_v2_input import request as page_request
+    from app.services.packet_layered_evidence import repair_targets
+    acc = _v2_accumulator(conn, host, snapshot, resource, None)
+    acc.item_revalidate = lambda: authority(conn, host, resource, allow_terminal=True)
+    targets = resource['target_pairs']
+    expected_request = resource['request']
+    for round_index, record in enumerate(responses):
+        if round_index > 1 or record.get('round') != round_index:
+            raise ItemIdentityError('packet_v2_checkpoint_round_invalid')
+        checkpoint = record.get('checkpoint') or {}
+        signed = checkpoint.get('submission') or {}
+        data = signed.get('output_object') or {}
+        request = data.get('request') or {}
+        if (request != expected_request or not verify_submission(signed, run_id=host.run_id,
+                version_id=resource['identity']['version_id'], original_input=dict(packet_seal_input(item, resource),
+                    round_index=round_index, request_id=request.get('request_id')), check_input=True)
+                or data.get('delivery_hash') != digest(checkpoint.get('delivery'))
+                or data.get('response') != record.get('response')):
+            raise ItemIdentityError('packet_v2_response_checkpoint_invalid')
+        acc.registry.restore_delivery_windows(checkpoint['delivery'])
+        acc.item_input.packet_sent_requests.add(request['request_id'])
+        acc.item_input.packet_requests[request['request_id']] = request
+        acc.item_input.packet_request = request
+        parsed = parse_json(data['response'], targets)
+        if parsed['error']:
+            break
+        for raw in parsed['rows']:
+            receipt = acc._append_items(to_submission(raw, start_row=len(acc.item_rows)))
+            if not receipt['ok']:
+                raise ItemIdentityError('packet_v2_checkpoint_submission_rejected')
+        repairs = repair_targets(acc, parsed, request)
+        if not repairs:
+            if len(responses) != round_index+1:
+                raise ItemIdentityError('packet_v2_unnecessary_followup')
+            break
+        targets = [[r['object_id'], r['check_id']] for r in repairs]
+        expected_request = page_request(resource['frozen'], snapshot, resource['preparation'], targets,
+            round_index=1, page_key=item['item_key'],
+            repairs=repairs if resource['frozen'].get('output_contract') == 'packet-answer/v2' else None)
+    if any(key not in acc.item_rows or (acc.item_rows[key]['raw_answer'] != original['raw_answer'] and
+            (original['adoption_status'] == 'adopted' or not acc.item_rows[key].get('prior_answers') or
+             acc.item_rows[key]['prior_answers'][0]['raw_answer'] != original['raw_answer'])) for key, original in zip(keys, body['items'])):
+        raise ItemIdentityError('packet_v2_first_answer_changed')
+    # The same layered policy, without an authority cancellation check: first
+    # answers remain readable after cancellation; source ACL still revalidates.
+    authorize_saved_sources(acc)
+    return acc.item_rows, acc.item_findings
+
+
+def _run_v2(host, version, *, budget, call_model, kwargs, original_input, progress):
+    """Version branch of run(), using the existing ledger and item dispatcher."""
+    from app.core.database import dumps_json
+    from app.services.packet_v2_input import prepare, pages
+    from app.services.packet_layered_evidence import host_item
+    from app.services.runtime_limits import freeze_packet_pool
+    from app.services.packet_v2_transport import PacketRunStopped, check_stop
+    conn, run_id, snapshot = host.item_input.conn, host.run_id, host.item_snapshot
+    with store.executor_lock(conn, run_id) as free:
+        if not free:
+            raise ItemIdentityError('packet_parent_already_running')
+        parent = fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s', (run_id,))
+        options = loads_json(parent['options_json'], {})
+        require_packet_executor(options)
+        frozen = options[INTERNAL_KEY]
+        validate_packet_snapshot(frozen, run_id=run_id, version_id=parent['skill_version_id'])
+        if frozen['checks'] != snapshot['checks'] or frozen['object_collection'] != snapshot['object_collection']:
+            raise ItemIdentityError('packet_v2_frozen_checks_changed')
+        parent_budget = PacketBudget(budget)
+        parent_budget.max_output = frozen['runtime_config']['max_tokens']
+        parent_budget.max_input = frozen['capacity_contract']['input_budget']
+        parent_budget.max_total_input = None
+        started = options.get('_packet_parent_started_at') or parent['started_at'] or utc_now_iso()
+        from datetime import datetime, timezone
+        elapsed = max(0, (datetime.now(timezone.utc)-datetime.fromisoformat(str(started).replace('Z', '+00:00'))).total_seconds())
+        parent_budget.max_seconds = min(parent_budget.max_seconds, parent_budget.clock()-parent_budget.started + max(0, budget.max_seconds-elapsed))
+        if '_packet_parent_started_at' not in options:
+            execute(conn, "UPDATE general_runs SET options_json=(options_json::jsonb || jsonb_build_object('_packet_parent_started_at',%s::text,'_packet_run_input_hash',%s::text))::text WHERE run_id=%s",
+                (str(started), digest(loads_json(parent['inputs_json'], {})), run_id))
+            conn.commit()
+        probe = dict(parent_coverage_hash=snapshot['snapshot_hash'], version_snapshot_hash=frozen['snapshot_hash'])
+        def check():
+            authority(conn, host, probe)
+            check_stop(conn, run_id)
+            if parent_budget.remaining() <= 0:
+                raise ToolLoopBudgetExceeded('time_cap')
+        freeze_packet_pool(conn, run_id, frozen['runtime_config'])
+        qualified, findings, gaps = {}, {}, {}
+        stopped = options.get('_packet_v2_stop_reason')
+        rows = store.packet_items(conn, run_id)
+        cached = options.get('_packet_v2_preparation')
+        if rows and not cached:
+            raise ItemIdentityError('packet_v2_preparation_missing')
+        if cached:
+            if (cached['hash'] != digest({k:v for k,v in cached.items() if k != 'hash'})
+                    or cached['coverage_hash'] != snapshot['snapshot_hash']):
+                raise ItemIdentityError('packet_v2_preparation_drift')
+            preparation = cached['preparation']
+        else:
+            check()
+            from app.services.packet_v2_progress import mark_stage
+            mark_stage(conn, run_id, 'source_read')
+            preparation = prepare(host, frozen, snapshot, check)
+            if preparation.get('narrative_columns'):
+                mark_stage(conn, run_id, 'narrative')
+            from app.services.packet_narrative_runtime import prepare as prepare_narrative
+            preparation = prepare_narrative(conn,host,frozen,snapshot,preparation,parent_budget,call_model,kwargs,check)
+            stopped = stopped or (preparation.get('preparation_ref') or {}).get('stop_reason')
+            preparation['host_pairs'] = [dict(object_id=k[0], check_id=k[1], proof=p) for k, p in preparation['host_pairs'].items()]
+            cached = dict(coverage_hash=snapshot['snapshot_hash'], preparation=preparation,
+                windows=host.item_input.registry.export_delivery_windows())
+            cached['hash'] = digest(cached)
+            execute(conn, "UPDATE general_runs SET options_json=(options_json::jsonb || jsonb_build_object('_packet_v2_preparation',%s::jsonb))::text WHERE run_id=%s",
+                (dumps_json(cached), run_id))
+            conn.commit()
+        host_pairs = {(p['object_id'], p['check_id']):p['proof'] for p in preparation['host_pairs']}
+        for key, proof in host_pairs.items():
+            qualified[key], findings[key] = host_item(snapshot, key, proof)
+        # Deterministic planning also proves an old half-commit before recovery:
+        # frozen preparation, windows, every page byte and identity must agree.
+        if rows:
+            # options_json passes through JSONB (key order changes), while
+            # frozen_input_json preserves the original wire's insertion order.
+            # Verify semantic identity before using that exact representation.
+            first = loads_json(rows[0]['frozen_input_json'],{})
+            if digest(first['preparation'])!=digest(preparation):
+                raise ItemIdentityError('packet_v2_plan_preparation_drift')
+            preparation = first['preparation']
+        page_input = dict(preparation, host_pairs=host_pairs)
+        plan = pages(frozen, snapshot, page_input, input_cap=parent_budget.max_input)
+        resources = []
+        for index, page in enumerate(plan['pages']):
+            identity = dict(run_id=run_id, version_id=frozen['skill_version_id'], page_index=index,
+                packet_spec_hash=frozen['packet_spec_hash'], target_pairs_hash=digest(page['target_pairs']),
+                object_generation=snapshot['object_generation'])
+            resource = dict(identity=identity, item_key=digest(identity), target_pairs=page['target_pairs'],
+                request=page['request'], frozen=frozen, preparation=preparation, windows=cached['windows'],
+                parent_coverage_hash=snapshot['snapshot_hash'], version_snapshot_hash=frozen['snapshot_hash'])
+            resource['packet_hash'] = digest(resource)
+            resources.append(resource)
+        identity = dict(preparation_hash=cached['hash'],coverage_hash=snapshot['snapshot_hash'],
+            version_snapshot_hash=frozen['snapshot_hash'],input_cap=parent_budget.max_input,
+            page_hashes=[r['packet_hash'] for r in resources],blocked_hash=digest(plan['blocked_pairs']))
+        identity['plan_hash'] = digest(identity)
+        live = fetch_one(conn,'SELECT options_json FROM general_runs WHERE run_id=%s',(run_id,))
+        plan_options = loads_json(live['options_json'],{})
+        saved_plan = plan_options.get('_packet_v2_plan')
+        if (saved_plan is not None and saved_plan != identity
+                or rows and [digest(loads_json(r['frozen_input_json'],{})) for r in rows] != [digest(r) for r in resources]
+                or saved_plan is not None and len(rows)!=len(resources)
+                or '_packet_v2_blocked' in plan_options and plan_options['_packet_v2_blocked']!=plan['blocked_pairs']):
+            raise ItemIdentityError('packet_v2_plan_identity_drift')
+        if saved_plan is None:
+            if not rows:
+                for index,resource in enumerate(resources):
+                    store.insert_table(conn,run_id,index,resource,profile='per_check_packet/v2',iteration_node_id=NODE)
+            execute(conn,"UPDATE general_runs SET options_json=(options_json::jsonb || jsonb_build_object('_packet_v2_blocked',%s::jsonb,'_packet_v2_plan',%s::jsonb))::text WHERE run_id=%s",
+                (dumps_json(plan['blocked_pairs']),dumps_json(identity),run_id))
+            conn.commit()  # Pages, blocked ledger and plan identity become visible together.
+            rows = store.packet_items(conn,run_id)
+        live = fetch_one(conn,'SELECT options_json FROM general_runs WHERE run_id=%s',(run_id,))
+        blocked = loads_json(live['options_json'],{}).get('_packet_v2_blocked',[])
+        gaps.update({(b['object_id'],b['check_id']):b['code'] for b in blocked})
+        expected = [(o,c) for o in snapshot['object_ids'] for c in snapshot['check_ids'] if (o,c) not in host_pairs and (o,c) not in gaps]
+        actual = [tuple(p) for row in rows for p in loads_json(row['frozen_input_json'], {})['target_pairs']]
+        if not stopped and actual != expected:
+            raise ItemIdentityError('packet_v2_ledger_coverage_drift')
+        def consume(item):
+            saved, floor = _adopt_v2(conn, host, snapshot, item)
+            qualified.update(saved)
+            findings.update(floor)
+            for key in map(tuple, loads_json(item['frozen_input_json'], {})['target_pairs']):
+                if key not in saved:
+                    gaps[key] = item.get('error_code') or 'missing_or_duplicate_after_followup'
+        def start(item, pool):
+            return ItemTask(item['item_key'], item, future=pool.submit(_execute_v2_page, item, host, snapshot, parent_budget, call_model, kwargs))
+        def observe(task, stopping=False):
+            if not task.future.done():
+                return False
+            task.future.result()
+            if not stopping:
+                check_stop(conn, run_id)
+            return True
+        def cancel(task, timed_out):
+            current = fetch_one(conn, 'SELECT options_json FROM general_runs WHERE run_id=%s', (run_id,))
+            reason = loads_json(current['options_json'], {}).get('_packet_v2_stop_reason')
+            store.cancel_packets(conn, run_id, reason=reason or ('time_cap' if timed_out else 'cancelled'))
+            conn.commit()
+        try:
+            if stopped:
+                store.cancel_packets(conn,run_id,reason=stopped)
+                conn.commit()
+                rows = store.packet_items(conn,run_id)
+            for row in rows:
+                if row['status'] == 'running':
+                    # Resume consumes durable first answers; it never resends
+                    # a page whose HTTP outcome may be unknown.
+                    store.update_table(conn, row, status='failed', error_code='packet_attempt_outcome_unknown')
+            pending = [r for r in store.packet_items(conn, run_id) if r['status'] == 'pending']
+            if pending:
+                dispatch_items(pending, concurrency=frozen['runtime_config']['concurrency'], start=start, observe=observe,
+                    cancel=cancel, check=check, tick=lambda:progress(event_type='packet_progress', status='running',
+                        label='正在逐项检查', payload=dict(expected_pairs=len(expected)+len(host_pairs))))
+        except (InterruptedError, ToolLoopBudgetExceeded, PacketRunStopped) as exc:
+            conn.rollback()
+            stopped = 'cancelled' if isinstance(exc, InterruptedError) else exc.reason
+            store.cancel_packets(conn, run_id, reason=stopped)
+            conn.commit()
+        for row in store.packet_items(conn, run_id):
+            consume(row)
+        from app.services.packet_v2_progress import mark_stage
+        mark_stage(conn, run_id, 'summarizing')
+        report, floor = build_check_items_report(snapshot, qualified, findings, gaps,
+            dict(stop_reason=stopped,preparation_coverage=preparation['coverage']))
+        ledger = store.packet_items(conn, run_id)
+        report['execution_mode'] = 'per_check_packet/v2'
+        report['packet_execution'] = dict(mode='per_check_packet/v2', expected_packets=len(ledger),
+            sealed_packets=sum(bool(loads_json(r['result_json'], {}).get('submission')) for r in ledger),
+            **{k:report['completion'][k] for k in ('expected_pairs', 'model_pairs', 'host_pairs', 'uncompleted_pairs')})
+        report['preparation_coverage'] = deepcopy(preparation['coverage'])
+        report['preparation_ref'] = deepcopy(preparation.get('preparation_ref'))
+        report['blocked_pairs'] = deepcopy(blocked)
+        report['scope_annotations'] = list(preparation['scope'].values())
+        validate_saved(report, snapshot=snapshot)
+        result = dict(output=render(report), output_object=report, trace=dict(evidence_floor=floor,
+            check_items_snapshot=snapshot, patient_record_report=dict(step='check_items_contract', status='success')),
+            status='cancelled' if stopped == 'cancelled' else 'success', warnings=[], patient_record_report_active=True,
+            evidence_floor_active=True, verification_status='needs_manual' if floor['needs_manual'] else 'verified')
+        from app.services.common_result_exit_service import seal_submission
+        seal_submission(result, run_id=run_id, version=version, original_input=original_input)
+        return result

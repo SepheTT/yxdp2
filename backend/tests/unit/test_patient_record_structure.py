@@ -253,9 +253,12 @@ class StructureTests(unittest.TestCase):
 
     def test_missing_route_fails_closed(self):
         from app.services import patient_record_models as m
-        with patch.object(m,'fetch_all',return_value=[]):
+        from app.services import llm_registry_service as registry
+        with patch.object(m,'fetch_one',return_value=None), patch.object(m,'fetch_all',return_value=[]), \
+                patch.object(registry,'seed_task_route_if_missing') as seed:
             with self.assertRaisesRegex(ValueError,'PATIENT_RECORD_QWEN_NOT_REGISTERED'):
                 m.ensure_patient_record_task_routes(object())
+            seed.assert_not_called()
 
 
 class RealReplayStructureTests(unittest.TestCase):

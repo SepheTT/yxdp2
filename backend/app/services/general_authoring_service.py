@@ -838,6 +838,14 @@ def _normalized_draft_tools(spec):
 
 
 def _apply_deep_agent_skill(conn, *, draft: dict[str, Any], user_id: str, is_admin: bool) -> dict[str, str]:
+    if (draft.get('form_source') or {}).get('runtime_bridge'):
+        # v2 declarations reference frozen bundle originals. Stage the package
+        # before calling the same version writer used by revisions, so its
+        # source validator sees the actual directory at the write boundary.
+        skill_id = _create_skill_record(conn, draft=draft, user_id=user_id, skill_kind='package')
+        result = _revise_deep_agent_skill(conn, draft=draft, base={'skill_id': skill_id}, user_id=user_id, is_admin=is_admin)
+        _bind_resources(conn, skill_id=skill_id, draft=draft, user_id=user_id, is_admin=is_admin)
+        return result
     from app.services.local_skill_package_service import (
         import_local_skill_package,
         materialize_local_skill_package,
@@ -1559,6 +1567,8 @@ def _revise_preserved_skill(
 
 
 def apply_session_candidate(conn, *, session, user_id, is_admin):
+    from app.services.authoring_form_service import reject_question_source
+    reject_question_source(conn, session.get('form_source'), user_id, is_admin=is_admin)
     draft = _session_draft_payload(session)
     try:
         with conn.transaction():

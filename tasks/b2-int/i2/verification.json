@@ -1,0 +1,85 @@
+{
+  "head": "fec3f44ae4810662193d2f35c41f5cd888585ea9",
+  "branch": "b2/integration-20261110",
+  "staged_files": [],
+  "same_head_as_start": true,
+  "I2_source_sha256": {
+    "backend/app/services/authoring_form_service.py": "bc9c1425d548b0285d14acd983132881e43d1129c3ab9f42ecced2e171062c00",
+    "backend/tests/support/b2_gate.py": "5ef9997d0ee07cf431463ae29d41e27867c551ef5045de484d0b2759e328ca51",
+    "backend/tests/unit/test_patient_record_structure.py": "543d38bd360cbd6a51db4af8359dcc5fc20b5920c5cbda3f27c0851d8110d91f",
+    "backend/tests/unit/test_b2_integration_registry_pg.py": "ccd1b6d7d5dfade8e8ca1efaf51e45cfecdc1fc1ffff97575d51a23902bf167c",
+    "backend/tests/unit/test_authoring_questions_pg.py": "253fff9339d8d5e2174d23a5431f7cf0e41459622634467bc393e9ecc59875e5",
+    "backend/tests/unit/test_authoring_question_groups_pg.py": "a0dc11f4015e798c87b3d972dae27d0629f44a4c46ef9dbf01dff39779743eb7",
+    "backend/tests/unit/test_authoring_light_pg.py": "9d2903eabf5db5853c5255c0ee25301b5f7d24596a960e52477354832f73e183"
+  },
+  "other_initial_files_unchanged": true,
+  "unexpected_tracked_changes": [],
+  "targeted_executions": 369,
+  "targeted_unique_test_ids": 354,
+  "targeted_module_execution_counts": {
+    "test_authoring_runtime_bridge": 11,
+    "test_authoring_runtime_bridge_pg": 30,
+    "test_authoring_bridge_f5": 13,
+    "test_b2_junction1": 5,
+    "test_b2_junction1_pg": 3,
+    "test_authoring_light": 21,
+    "test_authoring_light_pg": 14,
+    "test_b2_j2prep": 14,
+    "test_b2_j2prep_pg": 4,
+    "test_b2_j2prep_configuration": 6,
+    "test_patient_record_models": 12,
+    "test_patient_record_structure": 16,
+    "test_b2_integration_registry_pg": 5,
+    "test_check_runner_llm": 17,
+    "test_b2_gate_policy": 5,
+    "test_b2_gate6": 5,
+    "test_packet_v2": 22,
+    "test_packet_v2_pg": 14,
+    "test_packet_v2_transport_pg": 13,
+    "test_packet_v2_fixes": 7,
+    "test_packet_v2_capacity": 9,
+    "test_packet_v2_gate_contract": 9,
+    "test_packet_narrative": 18,
+    "test_packet_narrative_policy": 9,
+    "test_packet_narrative_pg": 24,
+    "test_authoring_questions": 14,
+    "test_authoring_questions_pg": 19,
+    "test_authoring_question_groups": 20,
+    "test_authoring_question_groups_pg": 10
+  },
+  "targeted_result": "OK",
+  "clean_executions": 38,
+  "clean_source_overlay_matches_current": true,
+  "isolation": {
+    "clean-isolation": {
+      "database_names": [
+        "b2_i2_clean_test"
+      ],
+      "rejected_network_attempts": 0
+    },
+    "fixed-isolation": {
+      "database_names": [
+        "b2_i2_test"
+      ],
+      "rejected_network_attempts": 0
+    },
+    "reproduce-isolation": {
+      "database_names": [
+        "b2_i2_test"
+      ],
+      "rejected_network_attempts": 0
+    },
+    "targeted-isolation": {
+      "database_names": [
+        "b2_i2_regression_test"
+      ],
+      "rejected_network_attempts": 0
+    }
+  },
+  "real_model_requests": 0,
+  "model_isolation_basis": "mock defaults, explicit model/HTTP replacements or assertion traps, no nonlocal network attempts",
+  "concurrent_owner_excluded": "tasks/b2-accept/",
+  "existing_services_operated": false,
+  "business_database_written": false,
+  "backend_full_discover_run": false
+}

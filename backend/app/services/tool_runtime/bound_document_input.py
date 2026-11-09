@@ -99,6 +99,18 @@ class BoundDocumentInput(RecordSkillInput):
         medication_pages, directory_pages = [], []
         self.enumeration_pages = {}
         self.last_output_hash = None
+        from app.services.check_items_contract import declaration
+        contract = declaration(version)
+        self.source_rows = bool(contract and contract['object_collection'] == 'record_source_rows')
+        if self.source_rows:
+            if not self.packet or version['_packet_snapshot']['mode'] != 'per_check_packet/v2':
+                raise ValueError('record_source_rows_requires_packet_v2')
+            from app.services.patient_record_snapshots import bound_source_rows
+            from app.services.skill_reference_scope_service import meta
+            inspected = bool((meta(version).get('form_source') or {}).get('runtime_bridge'))
+            self.source_enumeration, self.source_snapshot = bound_source_rows(conn, self.context, contract['source_rows'], inspected_scope=inspected)
+            self.steps.append(dict(step='record_source_rows_enumeration', **{k:deepcopy(v)
+                for k,v in self.source_enumeration.items() if k not in ('objects', 'all_rows')}))
         from app.services.material_blocks.contracts import validate_plan
         from app.core.database import loads_json
         self.plan = validate_plan(config(version).get('material_plan') or default_plan(),
@@ -134,13 +146,15 @@ class BoundDocumentInput(RecordSkillInput):
                 if cursor in seen:
                     raise ValueError('record_medication_navigation_no_progress')
                 seen.add(cursor)
-                if self.object_scope is not None:
+                if self.source_rows:
+                    payload = dict(ok=True, items=list(self.source_enumeration['objects'].values()), next_cursor=None, status='complete')
+                elif self.object_scope is not None:
                     payload = dict(ok=True, **{k:self.context[k] for k in
                         ('general_run_id','encounter_id','version_id','parse_run_id')},
                         items=[deepcopy(self.object_scope['object'])],next_cursor=None,status='complete')
                 else:
                     payload = self.dispatch('patient_record_medication_list', dict(cursor=cursor,page_size=50)).payload
-                if self.per_object and self.object_scope is None:
+                if self.per_object and self.object_scope is None and not self.source_rows:
                     from app.services.patient_record_medication_tool import complete_material_entries
                     payload['items'] = complete_material_entries(self.context, payload.get('items', []))
                 if self.object_scope is not None:
@@ -172,7 +186,7 @@ class BoundDocumentInput(RecordSkillInput):
         finally:
             MATERIAL_FETCH.reset(fetch)
             MATERIAL_CACHE.reset(cache)
-        if conn is not None and self.delivery.expected:
+        if conn is not None and self.delivery.expected and not self.source_rows:
             from app.services.material_blocks.label_catalog import freeze
             with material_connection_scope(conn, cancelled, budget=loop_budget):
                 freeze(conn,run_id,context['user_id'],list(self.delivery.expected.values()))

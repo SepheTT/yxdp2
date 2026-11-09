@@ -1,0 +1,33 @@
+{
+  "reason": "I3 binding set and implementation dependencies changed; user explicitly requires new snapshot and evidence",
+  "previous_records": [
+    {
+      "record_id": "real-data:b2:input.record_source_rows:per_check_packet/v2",
+      "binding_ref": "input.record_source_rows:per_check_packet/v2",
+      "status": "passed",
+      "snapshot_hash": "0cc4fc317338bb9d441239aad10fa82fef40eb2d4789cfe67fb3076135dc8d8b",
+      "implementation_hash": "2d50db52afc0018706ae61ba62457d5b92a891a118b17f8e86c04d899733a92a"
+    },
+    {
+      "record_id": "real-data:b2:guarantee.per_check_packet:per_check_packet/v2",
+      "binding_ref": "guarantee.per_check_packet:per_check_packet/v2",
+      "status": "passed",
+      "snapshot_hash": "0cc4fc317338bb9d441239aad10fa82fef40eb2d4789cfe67fb3076135dc8d8b",
+      "implementation_hash": "1b46c9932e974ea828857e0e6342531f137a1c99afe17e4ba82c51a8a9f7a783"
+    },
+    {
+      "record_id": "real-data:b2:material.record.fact_preparation:per_check_packet/v2",
+      "binding_ref": "material.record.fact_preparation:per_check_packet/v2",
+      "status": "passed",
+      "snapshot_hash": "0cc4fc317338bb9d441239aad10fa82fef40eb2d4789cfe67fb3076135dc8d8b",
+      "implementation_hash": "c8caf1fd677ffc23c202afa4903046ac65a0134d9a8f505c04b067104c64f49a"
+    },
+    {
+      "record_id": "real-data:b2:material.record.background_source_rows:per_check_packet/v2",
+      "binding_ref": "material.record.background_source_rows:per_check_packet/v2",
+      "status": "passed",
+      "snapshot_hash": "0cc4fc317338bb9d441239aad10fa82fef40eb2d4789cfe67fb3076135dc8d8b",
+      "implementation_hash": "3e48a741aeaad83c647d2b801e43c4e02debbb7de08e5dba624a6d2b9c47ee78"
+    }
+  ]
+}

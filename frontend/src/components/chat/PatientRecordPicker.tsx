@@ -11,7 +11,7 @@ import { Files, X } from 'lucide-react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 
 export type PendingRecordSelection = {encounterId:string;versionId:string;label:string};
-export function PatientRecordPicker({open,onClose,sessionId,onBound,revision=0,mode='bind_chat',onSelect}:{open:boolean;onClose:()=>void;sessionId?:string;onBound?:()=>void;revision?:number;mode?:'bind_chat'|'select_material';onSelect?:(record:PendingRecordSelection)=>void}) {
+export function PatientRecordPicker({open,onClose,sessionId,onBound,revision=0,mode='bind_chat',onSelect,title,description,selectActionLabel}:{open:boolean;onClose:()=>void;sessionId?:string;onBound?:()=>void;revision?:number;mode?:'bind_chat'|'select_material';onSelect?:(record:PendingRecordSelection)=>void;title?:string;description?:string;selectActionLabel?:string}) {
   const router=useRouter();
   const [q,setQ]=useState('');
   const [page,setPage]=useState(0);
@@ -33,8 +33,8 @@ export function PatientRecordPicker({open,onClose,sessionId,onBound,revision=0,m
     }catch(e){setError(e instanceof Error?e.message:'绑定失败');}finally{setBusy(false);}
   }
   return <Dialog open={open} onOpenChange={value=>{if(!value)onClose();}}><DialogContent aria-describedby={undefined} className="max-h-[85vh] overflow-y-auto">
-    <DialogHeader><DialogTitle>选择病历</DialogTitle></DialogHeader>
-    <p>{mode==='select_material'?'选择固定版本。确认后保留在草稿中，不会自动运行或切换会话。':'固定本次就诊的一个版本。病历会话只读取病历；有新版时可另开对话。'}</p>
+    <DialogHeader><DialogTitle>{title||'选择病历'}</DialogTitle></DialogHeader>
+    <p>{description||(mode==='select_material'?'选择固定版本。确认后保留在草稿中，不会自动运行或切换会话。':'固定本次就诊的一个版本。病历会话只读取病历；有新版时可另开对话。')}</p>
     {error?<p role="alert">{error}</p>:null}{busy?<p role="status">正在读取…</p>:null}
     {!selected?<>
     <Input type="search" aria-label="搜索病历" placeholder="姓名、病案号" value={q} onChange={event=>{setPage(0);setQ(event.target.value);}} />
@@ -48,7 +48,7 @@ export function PatientRecordPicker({open,onClose,sessionId,onBound,revision=0,m
     {result&&(page+1)*ENCOUNTER_PAGE_SIZE<result.total?<button type="button" disabled={loading||Boolean(loadError)} onClick={()=>setPage(p=>p+1)}>加载更多</button>:null}
     </>:<><button type="button" className="underline" disabled={busy} onClick={()=>{setError('');setSelected(null);}}>返回就诊列表</button>
       <RecordVersionChoices encounterId={selected.encounter_id} requireReady={mode==='select_material'} disabled={busy}
-        actionLabel={mode==='select_material'?'选择此版':`固定此版${sessionId?'':'并新建对话'}`} onChoose={version=>void choose(version)} />
+        actionLabel={mode==='select_material'?(selectActionLabel||'选择此版'):`固定此版${sessionId?'':'并新建对话'}`} onChoose={version=>void choose(version)} />
     </>}
     <button type="button" onClick={onClose}>取消</button>
   </DialogContent></Dialog>;

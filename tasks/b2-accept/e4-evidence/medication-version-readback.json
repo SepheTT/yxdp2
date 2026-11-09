@@ -1,0 +1,310 @@
+{
+  "checked_at": "2026-11-09T18:40:56.666805+00:00",
+  "form_draft_id": "dc0482ec-d880-4b0f-973f-35e851340dc1",
+  "revision": 23,
+  "checkpoint_id": "d1de66a0-76de-4d09-9695-f47ffb3426ba",
+  "checkpoint_valid": true,
+  "confirmed_core_rules": 10,
+  "skill": {
+    "skill_id": "08243a80-56c6-496c-8a7f-c8a59cb4c428",
+    "status": "draft",
+    "visibility_scope": "user",
+    "owner_user_id": "admin"
+  },
+  "version": {
+    "skill_version_id": "ad6e3525-db13-4fc4-8a15-b93df74f7ebd",
+    "skill_id": "08243a80-56c6-496c-8a7f-c8a59cb4c428",
+    "version_label": "authoring-revise",
+    "is_published": 0,
+    "runtime_adapter": "deep_agent"
+  },
+  "saved_api_version_sha256": "eaa3df21a2a604dbf706d7c67add14c7686e2b71ccd338c37b4557b1f3ea435a",
+  "generation_history_count": 1,
+  "matching_generation_sha256": "b48fa948923b735e437ac7708ea5f2c826f4bafe67491180110847715b51b0b7",
+  "preflight": {
+    "checked_at": "2026-11-09T18:39:16.033154+00:00",
+    "frozen_skill_hash": "0ad3198cf1cb53421050e62c2c12d3cc7e277845d32f677ddcf224d020cbe458",
+    "compiled_candidate_hash": "5b606f2eac53b060952f482afcf9a73d652fd0c824f5c481085b06e5e28c9653",
+    "route_identity": {
+      "model_id": "llmm_20c2c065f6864a4aa8fc458d74c25c53",
+      "model_name": "qwen3.6-35b-a3b",
+      "provider_id": "llmp_0129f5bdaaf34b03bc89f4185efb68ef",
+      "api_base_fingerprint": "ac6cbaa81ae0531b",
+      "config_version": 6
+    },
+    "runtime_config": {
+      "temperature": 0.3,
+      "top_p": 0.95,
+      "thinking": "enabled",
+      "max_tokens": 16384,
+      "output_reserve_tokens": 32768,
+      "concurrency": 4,
+      "total_token_limit": 1000000,
+      "narrative_preparation": {
+        "thinking": "enabled",
+        "max_tokens": 16384,
+        "output_reserve_tokens": 32768,
+        "material_serialized_char_cap": 20000
+      },
+      "model": "qwen3.6-35b-a3b"
+    },
+    "capacity_contract": {
+      "schema_version": "packet-capacity/v1",
+      "context_window_tokens": 262144,
+      "route_input_limit": 180000,
+      "output_capability_tokens": 16384,
+      "output_reserve_tokens": 32768,
+      "max_tokens_semantics": "visible_output",
+      "total_output_limit_tokens": 32768,
+      "engineering_input_cap": 180000,
+      "input_budget": 180000,
+      "generation_params": {
+        "temperature": 0.3,
+        "top_p": 0.95,
+        "max_tokens": 16384,
+        "thinking": "enabled"
+      },
+      "request_options": {
+        "response_format": {
+          "type": "json_object"
+        },
+        "extra_body": {
+          "reasoning_split": true
+        },
+        "enable_thinking": true
+      },
+      "chat_template_identity": "packet-final-messages/v1;utf8-byte-upper/v1;local-envelope-plus64;relay-template-unverified;2026-11-10",
+      "tokenizer_identity": "utf8-byte-upper/v1",
+      "count_policy": "packet-final-messages/v1",
+      "margin_policy": "ceil-1.02-plus-2048/v1",
+      "wrapper_token_allowance": 64,
+      "capacity_source": "single-model-switch:2026-11-10; user decision 2026-11-09; batch0d/capacity-calibration.json: provider input 221790 accepted, local inputs 231337/231383 rejected; engineering input 180000; W=262144; output_tokens is visible-request cap, not total-output guarantee",
+      "approved_policy": {
+        "authoring_defaults": {
+          "top_p": 0.95,
+          "thinking": "enabled",
+          "tokenizer": null,
+          "max_tokens": 16384,
+          "concurrency": 4,
+          "temperature": 0.3,
+          "thinking_budget": null,
+          "stage_token_limit": null,
+          "total_token_limit": 1000000,
+          "narrative_preparation": {
+            "thinking": "enabled",
+            "max_tokens": 16384,
+            "thinking_budget": null,
+            "output_reserve_tokens": 32768,
+            "material_serialized_char_cap": 20000
+          },
+          "output_reserve_tokens": 32768,
+          "authorized_batch_token_limit": null
+        },
+        "context_window_tokens": 262144,
+        "engineering_input_cap": 180000,
+        "max_tokens_semantics": "visible_output",
+        "total_output_limit_tokens": 32768,
+        "output_bound_source": "USER_SELECTED_ENGINEERING_RESERVE_ONLY: 32768; tasks/b2-runtime/gate/result-10.json observed completion_tokens 22888 > max_tokens 16384; not a verified gateway hard bound; overrun/unknown must stop and settle under existing owner",
+        "thinking_budget_transport": "unsupported",
+        "chat_template_identity": "packet-final-messages/v1;utf8-byte-upper/v1;local-envelope-plus64;relay-template-unverified;2026-11-10",
+        "temperature_range": [
+          0.3,
+          0.3
+        ],
+        "top_p_range": [
+          0.95,
+          0.95
+        ],
+        "thinking_modes": [
+          "enabled"
+        ],
+        "thinking_transport": "top_level_enable_thinking"
+      }
+    },
+    "extract_profile": {
+      "runtime_config": {
+        "temperature": 0.3,
+        "top_p": 0.95,
+        "thinking": "enabled",
+        "max_tokens": 16384,
+        "output_reserve_tokens": 32768,
+        "concurrency": 4,
+        "total_token_limit": 1000000,
+        "narrative_preparation": {
+          "thinking": "enabled",
+          "max_tokens": 16384,
+          "output_reserve_tokens": 32768,
+          "material_serialized_char_cap": 20000
+        },
+        "model": "qwen3.6-35b-a3b"
+      },
+      "capacity_contract": {
+        "schema_version": "packet-capacity/v1",
+        "context_window_tokens": 262144,
+        "route_input_limit": 180000,
+        "output_capability_tokens": 16384,
+        "output_reserve_tokens": 32768,
+        "max_tokens_semantics": "visible_output",
+        "total_output_limit_tokens": 32768,
+        "engineering_input_cap": 180000,
+        "input_budget": 180000,
+        "generation_params": {
+          "temperature": 0.3,
+          "top_p": 0.95,
+          "max_tokens": 16384,
+          "thinking": "enabled"
+        },
+        "request_options": {
+          "response_format": {
+            "type": "json_object"
+          },
+          "extra_body": {
+            "reasoning_split": true
+          },
+          "enable_thinking": true
+        },
+        "chat_template_identity": "packet-final-messages/v1;utf8-byte-upper/v1;local-envelope-plus64;relay-template-unverified;2026-11-10",
+        "tokenizer_identity": "utf8-byte-upper/v1",
+        "count_policy": "packet-final-messages/v1",
+        "margin_policy": "ceil-1.02-plus-2048/v1",
+        "wrapper_token_allowance": 64,
+        "capacity_source": "single-model-switch:2026-11-10; user decision 2026-11-09; batch0d/capacity-calibration.json: provider input 221790 accepted, local inputs 231337/231383 rejected; engineering input 180000; W=262144; output_tokens is visible-request cap, not total-output guarantee",
+        "approved_policy": {
+          "authoring_defaults": {
+            "top_p": 0.95,
+            "thinking": "enabled",
+            "tokenizer": null,
+            "max_tokens": 16384,
+            "concurrency": 4,
+            "temperature": 0.3,
+            "thinking_budget": null,
+            "stage_token_limit": null,
+            "total_token_limit": 1000000,
+            "narrative_preparation": {
+              "thinking": "enabled",
+              "max_tokens": 16384,
+              "thinking_budget": null,
+              "output_reserve_tokens": 32768,
+              "material_serialized_char_cap": 20000
+            },
+            "output_reserve_tokens": 32768,
+            "authorized_batch_token_limit": null
+          },
+          "context_window_tokens": 262144,
+          "engineering_input_cap": 180000,
+          "max_tokens_semantics": "visible_output",
+          "total_output_limit_tokens": 32768,
+          "output_bound_source": "USER_SELECTED_ENGINEERING_RESERVE_ONLY: 32768; tasks/b2-runtime/gate/result-10.json observed completion_tokens 22888 > max_tokens 16384; not a verified gateway hard bound; overrun/unknown must stop and settle under existing owner",
+          "thinking_budget_transport": "unsupported",
+          "chat_template_identity": "packet-final-messages/v1;utf8-byte-upper/v1;local-envelope-plus64;relay-template-unverified;2026-11-10",
+          "temperature_range": [
+            0.3,
+            0.3
+          ],
+          "top_p_range": [
+            0.95,
+            0.95
+          ],
+          "thinking_modes": [
+            "enabled"
+          ],
+          "thinking_transport": "top_level_enable_thinking"
+        }
+      }
+    },
+    "references": [
+      {
+        "doc_id": "d11fb7ad-f11f-446b-a295-f939817dfc5d",
+        "document_name": "质子泵抑制剂临床应用指导原则(2020年版).pdf",
+        "exact": {
+          "doc_id": "d11fb7ad-f11f-446b-a295-f939817dfc5d",
+          "active_parse_run_id": "prun_c29d0c8d867248876ffa9d92aff2aa3e",
+          "active_projection_id": "drp_4ca57281b1b16170545104ba97ca0573",
+          "retrieval_tier": "canonical"
+        },
+        "gap": null
+      }
+    ],
+    "source_snapshot_hash": "3b3ecfc4c558e5cbc9437dd26546ad8e506c0654799818c06d4f514cde77a11e",
+    "source_manifest_hash": "3b3ecfc4c558e5cbc9437dd26546ad8e506c0654799818c06d4f514cde77a11e",
+    "source_file_sha256": "995ecd6dc116c98b1abec5821d1ed0d2b757a36ad628ac3ba60a929743cc9560",
+    "source_parse_run_id": "69855c1e-5feb-422b-b050-02986c136bc9",
+    "planning_basis": "physical declared-scope units; conservative prelaunch projection; not a preparation seal",
+    "preparation_owner": "packet_v2_input.prepare (runtime only); packet_narrative_preparation.plan (this read-only preflight)",
+    "narrative_segments": 1,
+    "narrative_blocked_ranges": 0,
+    "narrative_reserve": 59579,
+    "run_pool_limit": 1000000,
+    "run_limit_owner": "general_task_service.freeze_packet_run_options -> runtime_config.total_token_limit",
+    "atomic_admission_owner": "runtime_limits.reserve_packet_attempt / packet_budget_block",
+    "full_completion_guaranteed": false,
+    "cap_hit_outcome": "partial; not full_success",
+    "usage": {
+      "checked_at": "2026-11-09T18:39:16.033016+00:00",
+      "known_actual": 0,
+      "unknown_reserved": 0,
+      "inflight_reserved": 0,
+      "occupied": 0,
+      "remaining": 3000000,
+      "limit": 3000000,
+      "audit_count": 0,
+      "run_count": 0,
+      "active_run_ids": [],
+      "errors": []
+    },
+    "decision": {
+      "allowed": true,
+      "reasons": [],
+      "admission_basis": "all_isolated_usage_plus_frozen_total_token_limit",
+      "known_actual": 0,
+      "unknown_reserved": 0,
+      "inflight_reserved": 0,
+      "used_and_reserved": 0,
+      "next_run_limit": 1000000,
+      "projected_occupied": 1000000,
+      "limit": 3000000,
+      "remaining_before": 3000000
+    }
+  },
+  "source_preview": {
+    "identity": {
+      "kind": "source_only",
+      "version_id": "e1d53039-7a90-43e9-879f-d8ca2f6110dd",
+      "parse_run_id": "69855c1e-5feb-422b-b050-02986c136bc9",
+      "snapshot_sha256": "995ecd6dc116c98b1abec5821d1ed0d2b757a36ad628ac3ba60a929743cc9560",
+      "manifest_sha256": "edebd972f9c8d589beaea145036253b2d47025bd059131222da6e18220eec657"
+    },
+    "object_count": 7,
+    "check_count": 2,
+    "item_count": 14,
+    "background_count": 49,
+    "unknown_count": 0
+  },
+  "reference_bindings": [
+    {
+      "name": "质子泵抑制剂临床应用指导原则(2020年版).pdf",
+      "file_id": "0c54cee6-2ead-48c3-973a-081b9eb6f63c",
+      "version": "prun_c29d0c8d867248876ffa9d92aff2aa3e",
+      "category": "guideline",
+      "file_hash": "fab9244578f6537ba9a63847dcd6bf7b5f9e3798af6e697ae11ba9f5a08702d5",
+      "document_id": "d11fb7ad-f11f-446b-a295-f939817dfc5d",
+      "parse_run_id": "prun_c29d0c8d867248876ffa9d92aff2aa3e",
+      "version_label": "保存于 2026-09-23 00:46:28 · 版本 prun_c29"
+    }
+  ],
+  "persisted_skill_kb_bindings": [
+    {
+      "doc_id": "d11fb7ad-f11f-446b-a295-f939817dfc5d",
+      "enabled": true,
+      "binding_role": "reference"
+    }
+  ],
+  "has_launch_intent": false,
+  "run_id": null,
+  "reused_e3_checkpoint": true,
+  "laboratory_version_unchanged": {
+    "skill_version_id": "3359b842-24ee-4ad9-a5f6-1cd090fd4ba9",
+    "is_published": 0
+  },
+  "laboratory_state_unchanged": true
+}

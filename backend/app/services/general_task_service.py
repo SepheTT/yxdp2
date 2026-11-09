@@ -424,6 +424,7 @@ def build_skill_version_snapshot(version: dict[str, Any], *, conn=None, packet_s
     deliberately excluded. Owners who need those can resolve the live row via
     skill_version_id.
     """
+    from copy import deepcopy
     snapshot = {
         "skill_id": version.get("skill_id"),
         "skill_version_id": version.get("skill_version_id"),
@@ -465,6 +466,10 @@ def build_skill_version_snapshot(version: dict[str, Any], *, conn=None, packet_s
             "record_reading_contract": config.get("record_reading_contract"),
             "input_schema": version.get("input_schema") or loads_json(version.get("input_schema_json"), {}),
         }
+        if (config.get('packet_execution') or {}).get('mode') == 'per_check_packet/v2':
+            snapshot['_material_plan_snapshot'].update(
+                output_schema=version.get('output_schema') or loads_json(version.get('output_schema_json'), {}),
+                packet_execution=config['packet_execution'])
     from app.services.per_check_packet_contract import object_value
     declared_scope=object_value(version,'skill_config').get('object_scope')
     if declared_scope is not None:
@@ -473,6 +478,11 @@ def build_skill_version_snapshot(version: dict[str, Any], *, conn=None, packet_s
     if packet_snapshot is not None:
         from app.services.per_check_packet_contract import public_packet_snapshot
         snapshot['packet_execution'] = public_packet_snapshot(packet_snapshot)
+        if packet_snapshot.get('mode') == 'per_check_packet/v2':
+            snapshot['packet_runtime'] = deepcopy(packet_snapshot['runtime_config'])
+            snapshot['packet_route_identity'] = deepcopy(packet_snapshot['route_identity'])
+            snapshot['packet_capacity'] = deepcopy(packet_snapshot['capacity_contract'])
+            snapshot['judgement_policy'] = deepcopy(packet_snapshot['judgement_policy'])
     from app.services.check_runner.contract import declaration as check_runner_declaration
     check_runner_contract = check_runner_declaration(version)
     if check_runner_contract is not None:
@@ -503,10 +513,17 @@ def freeze_packet_run_options(version, run_id, options, *, conn=None):
         catalog['context'] = list(dict.fromkeys([*catalog['context'],
             *(s['field_key'] for c in contract['checks'] for s in c['input_scope'].get('fields') or []
               if s.get('record_source'))]))
+    elif contract['object_collection'] == 'record_source_rows':
+        fields = {s['field_key'] for c in contract['checks'] for s in
+            [*(c.get('focus_fields') or []), *(c['input_scope'].get('fields') or [])]}
+        catalog.update(object=sorted(fields), related_objects=sorted(fields))
+        catalog['context'] = sorted(set(catalog['context']) | fields)
+    from app.services.packet_v2_contract import enabled as v2_enabled, freeze_route
+    route = freeze_route(conn, object_value(version, 'skill_config')['packet_runtime'], version=version) if v2_enabled(version) else None
     from app.services.per_check_packet_retrieval import freeze_references
     options[INTERNAL_KEY] = freeze_packet_version(version, run_id=run_id,
         references=freeze_references(conn, (options.get('kb_scope') or {}).get('doc_ids', [])),
-        field_catalog=catalog, content_hash=version_fingerprint(version))
+        field_catalog=catalog, content_hash=version_fingerprint(version), route_identity=route)
 
 
 def build_inputs_snapshot(
@@ -1717,6 +1734,12 @@ def _author_result_json(version: dict, result: dict, *, run_id: str, record_obje
     output_object are never touched; record per-object children are parts of
     one record and only their parent is arranged.
     """
+    from app.services.packet_v2_contract import enabled as packet_v2_enabled
+    if ((result.get('output_object') or {}).get('execution_mode') == 'per_check_packet/v2'
+            and (packet_v2_enabled(version) or (version.get('packet_execution') or {}).get('mode') == 'per_check_packet/v2')):
+        # This version already returns the frozen item ledger/report. An extra
+        # arrangement call would escape its model/config/attempt budget owner.
+        return None
     from app.services.author_result_service import not_organized, organize, version_shape
     shape = version_shape(version)
     if shape is None or record_object_child:
@@ -4857,12 +4880,19 @@ def _call_llm_with_tools(
     response_format: dict[str, Any] | None = None,
     deadline: float | None = None,
     should_stop: Callable[[], bool] | None = None,
+    packet_v2_snapshot: dict[str, Any] | None = None,
+    packet_transport_check: Callable[[], None] | None = None,
 ) -> dict[str, Any]:
     """Call the LLM and return only a fully validated assistant response.
 
     deadline (time.monotonic) bounds the whole call, transport replays and streaming included;
     should_stop is asked before every attempt. Both are optional and unused by ordinary calls.
     """
+    if packet_v2_snapshot is not None:
+        if tools:
+            raise ValueError('packet_v2_tools_forbidden')
+        return _call_packet_v2_json(messages, packet_v2_snapshot, source_context=source_context,
+            deadline=deadline, should_stop=should_stop, check=packet_transport_check or (lambda: None))
     settings = get_settings()
     if patient_record_run_id:
         from app.services.patient_record_models import skill_run_target
@@ -5855,8 +5885,14 @@ def _execute_deep_agent(
             encounter_context, _, _ = start_run_context(conn, run_id)
             # Exact Version requirements for host arithmetic/scope screening.
             version_meta["record_check_requirements"] = version.get("logic_notes") or version.get("clinical_intent") or ""
-            resolve_skill_run_model(conn)
-            llm_config["model"] = MODEL
+            packet_frozen = (runtime_options or {}).get('_packet_execution') or {}
+            if packet_frozen.get('mode') == 'per_check_packet/v2':
+                llm_config.update(model=packet_frozen['runtime_config']['model'],
+                    temperature=packet_frozen['runtime_config']['temperature'],
+                    max_tokens=packet_frozen['runtime_config']['max_tokens'])
+            else:
+                resolve_skill_run_model(conn)
+                llm_config["model"] = MODEL
             frozen_inputs = fetch_one(conn, "SELECT inputs_json,skill_version_snapshot_json FROM general_runs WHERE run_id=%s", (run_id,))
             version_meta["material_inputs"] = (loads_json((frozen_inputs or {}).get("inputs_json"), {}) or {}).get("general_input", {})
             frozen_plan = (loads_json((frozen_inputs or {}).get("skill_version_snapshot_json"), {}) or {}).get("_material_plan_snapshot")
@@ -7139,3 +7175,196 @@ call_llm_raw_messages = _call_llm_raw_messages
 call_llm_raw_messages_envelope = _call_llm_raw_messages_envelope
 extract_model_config = _extract_model_config
 resolve_general_skill = _resolve_general_skill
+
+
+def _packet_retry_delay(response, retry_index):
+    """Ordinary rejected 429 only; Retry-After wins, always capped at 30s."""
+    import random
+    from datetime import datetime, timezone
+    from email.utils import parsedate_to_datetime
+    value = response.headers.get('Retry-After')
+    if value is not None:
+        try:
+            return min(30.0, max(0.0, float(value)))
+        except ValueError:
+            try:
+                return min(30.0, max(0.0, (parsedate_to_datetime(value)-datetime.now(timezone.utc)).total_seconds()))
+            except (ValueError, TypeError, OverflowError):
+                pass
+    return min(30.0, 2.0 * (2 ** retry_index) + random.uniform(0, 1))
+
+
+def _packet_plain_429(response):
+    """Do not replay quota/auth/context errors or a response with processing signs."""
+    if response.status_code != 429:
+        return False
+    try:
+        body = response.json()
+    except ValueError:
+        return False
+    if not isinstance(body, dict) or body.get('usage') or body.get('choices') or body.get('id'):
+        return False
+    error = body.get('error')
+    if not isinstance(error, dict):
+        return False
+    category = str(error.get('code') or error.get('type') or '').lower()
+    if any(term in category for term in ('quota', 'credit', 'balance', 'billing', 'auth', 'context', 'length', 'token_limit')):
+        return False
+    return category in ('rate_limit_exceeded', 'rate_limit_error', 'too_many_requests', 'rate_limit')
+
+
+def _packet_processing_signs(response):
+    try:
+        body = response.json()
+    except (ValueError, AttributeError):
+        return False
+    return isinstance(body, dict) and bool(body.get('usage') or body.get('choices') or body.get('id'))
+
+
+def _call_packet_v2_json(messages, frozen, *, source_context, deadline, should_stop, check):
+    """v2 transport inside _call_llm_with_tools; no second execution loop.
+
+    Every send owns a slot and an atomic attempt reservation. Backoff owns
+    neither a slot nor a read transaction. Sent timeouts/5xx are never replayed.
+    """
+    from contextlib import nullcontext
+    from copy import deepcopy
+    from app.core.database import get_conn
+    from app.llm.registry_runtime import new_logical_call_id, request_hash, record_chat_completion_attempt
+    from app.services.packet_v2_contract import resolve_target
+    from app.services.packet_v2_capacity import count_request, validate_count, payload_for, response_thinking_metadata
+    from app.services.packet_v2_transport import fatal_reason, latch_stop, PacketRunStopped
+    from app.services.packet_capacity import transport_slot
+    from app.services.runtime_limits import reserve_packet_attempt, settle_packet_attempt
+    from app.llm.provider_quota import ProviderQuotaExhausted
+    from app.services.tool_loop_budget import ACTIVE_TOOL_LOOP_BUDGET, ToolLoopBudgetExceeded
+    from app.services.per_check_packet_contract import validate_packet_snapshot
+    settings = get_settings()
+    if not settings.llm_enabled or settings.llm_mock_mode:
+        raise ValueError('MODEL_MOCK_REJECTED')
+    run_id = (source_context or {}).get('general_run_id')
+    validate_packet_snapshot(frozen, run_id=run_id, version_id=frozen['skill_version_id'])
+    target = resolve_target(frozen, run_id=run_id, source_context=source_context, settings=settings)
+    cfg = frozen['capacity_contract']['generation_params']
+    payload = payload_for(frozen, messages)
+    loop = ACTIVE_TOOL_LOOP_BUDGET.get()
+    receipt = getattr(loop, 'packet_count_receipt', None) or count_request(frozen, messages)
+    validate_count(frozen, messages, receipt)
+    logical = new_logical_call_id()
+    req_hash = request_hash(payload)
+    observer = getattr(loop,'packet_transport_observer',None)
+    def observe(event, **values):
+        if observer:
+            observer(dict(event=event,attempt_id=attempt_id,run_id=run_id,logical_call_id=logical,
+                retry_index=retry_index,request_hash=req_hash,**values))
+    def admit():
+        check()
+        if should_stop is not None and should_stop():
+            raise InterruptedError('cancelled')
+        if deadline is not None and deadline-time.monotonic() <= 0:
+            raise ToolLoopBudgetExceeded('time_cap')
+        if loop and loop.remaining() <= 0:
+            raise ToolLoopBudgetExceeded('time_cap')
+    timeout = max(settings.llm_timeout_seconds, 360)
+    with httpx.Client(timeout=httpx.Timeout(timeout, connect=10)) as client:
+        for retry_index in range(4):  # First send plus at most three ordinary 429 retries.
+            admit()
+            response = None
+            reservation = None
+            usage = {}
+            thinking_metadata = None
+            error = None
+            status = None
+            parsed = None
+            delay = None
+            started = time.monotonic()
+            send_entered = False
+            rejected = False
+            attempt_id = f'{logical}:{retry_index}'
+            with get_conn() as slot_conn:
+                with transport_slot(slot_conn, admit):
+                    admit()
+                    if loop:
+                        # Each attempt is a new input charge; no retry_reserved reuse.
+                        loop.reserve_attempt(payload)
+                    observe('opened')
+                    reservation = reserve_packet_attempt(target, payload, attempt_id, count_receipt=receipt)
+                    try:
+                        observe('reserved',reservation=reservation)
+                        admit()
+                        left = min(timeout, loop.remaining() if loop else timeout,
+                            deadline-time.monotonic() if deadline is not None else timeout)
+                        observe('sending')
+                        send_entered = True
+                        response = guarded_post(client, target.url, settings=settings, resolved=target.resolved,
+                            api_base=target.api_base, headers={'Authorization': f'Bearer {target.api_key}'} if target.api_key else {},
+                            json=payload, timeout=httpx.Timeout(max(.1, left), connect=min(10, max(.1, left))))
+                        status = response.status_code
+                        if _packet_plain_429(response):
+                            settle_packet_attempt(reservation, outcome='rejected')
+                            if retry_index < 3:
+                                delay = _packet_retry_delay(response, retry_index)
+                            response.raise_for_status()
+                        response.raise_for_status()
+                        if loop:
+                            loop.input_sent(messages)
+                        body = response.json()
+                        usage = body.get('usage', {}) if isinstance(body, dict) else {}
+                        thinking_metadata = response_thinking_metadata(body)
+                        parsed = _parse_non_stream_tool_response(body, strip_think=True)
+                        settle_packet_attempt(reservation, usage, outcome='success')
+                        if cfg['thinking'] == 'disabled' and (thinking_metadata['reasoning_present']
+                                or thinking_metadata['inline_reasoning_present'] or (thinking_metadata['reasoning_tokens'] or 0) > 0):
+                            raise PacketRunStopped('packet_thinking_disable_violated')
+                    except BaseException as exc:
+                        error = exc
+                        if isinstance(exc, ProviderQuotaExhausted):
+                            status = exc.status_code
+                        # Explicit 4xx rejection has no computed response. A 5xx,
+                        # timeout or parse error may have consumed full tokens.
+                        rejected = not send_entered or ((not exc.request_sent or exc.explicit_rejection) if isinstance(exc, ProviderQuotaExhausted) else (
+                            status is not None and 400 <= status < 500 and not _packet_processing_signs(response)))
+                        settle_packet_attempt(reservation, usage, outcome='rejected' if rejected else 'unknown')
+                        stop = fatal_reason(exc)
+                        if stop:
+                            with get_conn() as stop_conn:
+                                latch_stop(stop_conn, run_id, stop)
+                    finally:
+                        if response is not None:
+                            response.close()
+                        safe_error = error
+                        if isinstance(error, httpx.HTTPStatusError):
+                            safe_error = httpx.HTTPStatusError('packet_provider_http_error', request=error.request,
+                                response=httpx.Response(error.response.status_code, request=error.request))
+                        record_chat_completion_attempt(target, logical_call_id=logical, retry_index=retry_index,
+                            request_hash_value=req_hash, status_code=status, elapsed_ms=int((time.monotonic()-started)*1000),
+                            usage=usage, error=safe_error, generation_params=dict(temperature=cfg['temperature'], top_p=cfg['top_p'],
+                                max_tokens=cfg['max_tokens'], thinking=cfg['thinking'], response_format='json_object',
+                                request_options={k:deepcopy(payload[k]) for k in frozen['capacity_contract']['request_options']},
+                                response_thinking=thinking_metadata,
+                                reservation_settlement=dict(reserved_tokens=receipt['reserved_tokens'],
+                                    actual_tokens=sum(usage[k] for k in ('prompt_tokens','completion_tokens')),
+                                    overrun_tokens=max(0,sum(usage[k] for k in ('prompt_tokens','completion_tokens'))-receipt['reserved_tokens']))
+                                    if all(type(usage.get(k)) is int and usage[k]>=0 for k in ('prompt_tokens','completion_tokens')) else None,
+                                route_identity=frozen['route_identity'], budget_attempt_id=attempt_id,
+                                capacity_contract=frozen['capacity_contract'], count_receipt=receipt,
+                                finish_reason=(parsed or {}).get('finish_reason')))
+                        if reservation is not None:
+                            # A failed post may have computed tokens. Only an
+                            # explicit pre-send refusal proves no delivery.
+                            request_sent = send_entered
+                            if isinstance(error,ProviderQuotaExhausted):
+                                request_sent = error.request_sent
+                            observe('settled',outcome='success' if error is None else 'rejected' if rejected else 'unknown',
+                                request_sent=request_sent)
+            if parsed is not None and error is None:
+                parsed.update(model_name=target.model_name, transport_attempts=retry_index+1, logical_call_id=logical)
+                return parsed
+            if delay is None:
+                raise error
+            # Slot is released before sleeping; cancellation is checked each second.
+            until = time.monotonic()+delay
+            while time.monotonic() < until:
+                admit()
+                time.sleep(min(1.0, max(0, until-time.monotonic())))
+    raise RuntimeError('packet_transport_exhausted')

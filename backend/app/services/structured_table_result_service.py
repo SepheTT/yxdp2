@@ -759,6 +759,16 @@ class TableRowAccumulator:
             complete=record_input.delivery.expected_complete,
             generation={k:record_input.context.get(k) for k in ('generation_id','structure_id','parse_run_id','terminology_ref')},
             context=record_input.context, version_id=version_id)
+        if getattr(record_input, 'source_rows', False):
+            from app.services.check_items_contract import digest
+            self.item_snapshot['object_generation'] = dict(record_input.source_enumeration['identity'],
+                structure_id=record_input.context['structure_id'])
+            self.item_snapshot['source_enumeration'] = {k:deepcopy(v) for k,v in record_input.source_enumeration.items()
+                if k not in ('objects', 'all_rows')}
+            frozen = record_input.version['_packet_snapshot']
+            from app.services.packet_v2_contract import bound_content
+            self.item_snapshot['packet_v2'] = bound_content(frozen)
+            self.item_snapshot['snapshot_hash'] = digest({k:v for k,v in self.item_snapshot.items() if k != 'snapshot_hash'})
         self.item_revalidate = lambda: revalidate(record_input.conn, record_input.context)
 
     def item_correction_rows(self):
@@ -815,6 +825,9 @@ class TableRowAccumulator:
                        if corrected is not None else {})))
 
     def _append_items(self, args):
+        if self.item_snapshot is not None and self.item_snapshot.get('packet_v2') is not None:
+            from app.services.packet_layered_evidence import append
+            return append(self, args)
         from app.services.check_items_contract import COLUMNS, CODES, digest, validate_snapshot, ItemIdentityError, resolve_item_basis, literal_gaps, reason_object_claims, observed_reference_checks
         from app.services.evidence_floor_service import qualify_item
         if self.item_snapshot is None:

@@ -172,6 +172,10 @@ _ALLOWED_DIRECT_SQL = {
     ("app/services/file_subject_conflict_service.py", "attach_subject_conflicts", "kb_chunks"),
     # Launch readiness returns only existence for one authorized active triple.
     ("app/services/reference_readiness_service.py", "unavailable", "kb_chunks"),
+    # Questionnaire confirmation takes FOR SHARE locks on chunk ids of one
+    # ACL-checked file so a concurrent re-ingest cannot change the cited source
+    # mid-confirmation; no text, ranking or query. Text comes from parsed content.
+    ("app/services/authoring_form_service.py", "_question_sources", "kb_chunks"),
     # Label navigation aliases: the 通用名称 line of already-authorized scope
     # documents, used only to match a misspelled upload title; never evidence.
     ("app/services/agent_composable_delivery_service.py", "label_title_aliases", "retrieval_chunks"),

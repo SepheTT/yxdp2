@@ -23,7 +23,17 @@ ROLE_PATHS = {'input_sample': 'assets/samples/input', 'output_sample': 'assets/s
 
 
 def assemble_body(form: AuthoringFormInput) -> str:
-    return '# ' + form.name + ''.join('\n\n## ' + title + '\n' + getattr(form, key) for key, title in SECTIONS if getattr(form, key).strip())
+    # Workflow forms share this assembler but have no questionnaire field.
+    if getattr(form, 'authoring_questions', None) is not None:
+        raise ValueError('questionnaire_runtime_not_open')
+    return render_confirmed_draft(form.name, {key: getattr(form, key) for key, _ in SECTIONS})
+
+
+def render_confirmed_draft(name: str, sections: dict[str, str]) -> str:
+    """Pure rendering; the questionnaire owner supplies only effective receipt text."""
+    if set(sections) != {key for key, _ in SECTIONS}:
+        raise ValueError('questionnaire_body_sections_invalid')
+    return '# ' + name + ''.join('\n\n## ' + title + '\n' + sections[key] for key, title in SECTIONS if sections[key].strip())
 
 
 def form_choices(form: AuthoringFormInput) -> dict:
@@ -94,6 +104,8 @@ def document_columns(form: AuthoringFormInput) -> list[str]:
 
 
 def assemble_form_candidate(form: AuthoringFormInput, *, checks: list, bundle_files: list, resources: list, inherited_bundle=False) -> dict:
+    if getattr(form, 'authoring_questions', None) is not None:
+        raise ValueError('questionnaire_runtime_not_open')
     from app.services.general_authoring_service import _output_schema, _normalized_draft_tools
     from app.services.general_authoring_session_service import validate_skill_candidate
     from app.services.material_blocks.templates import resolve_template
@@ -174,6 +186,8 @@ def validate_form_source(session: dict, candidate: dict) -> list[str]:
     source = session.get('form_source')
     if not source:
         return []
+    if source.get('authoring_flow') == 'questions_v1' or source.get('authoring_questions'):
+        return ['questionnaire_runtime_not_open']
     if not source.get('confirmed'):
         return ['form_review_required']
     if source.get('prepared_asset_digest') and source['prepared_asset_digest'] != (session.get('bundle_asset_state') or {}).get('prepared_asset_digest'):

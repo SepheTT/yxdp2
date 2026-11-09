@@ -1,0 +1,10 @@
+{
+  "phase": "admin",
+  "errors": [
+    "real_evidence_not_supplied"
+  ],
+  "complete_manifest": false,
+  "model_calls": 0,
+  "approval": "pending",
+  "member_final_acceptance": "pending"
+}

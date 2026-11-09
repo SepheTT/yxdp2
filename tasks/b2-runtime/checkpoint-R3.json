@@ -1,0 +1,643 @@
+{
+  "schema_version": "b2-runtime-checkpoint/v1",
+  "verdict": "J2PREP_READY",
+  "created_at": "2026-11-09T15:45:55.080031+00:00",
+  "workspace": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b1-authoring",
+  "head": "a23c979d06167f747a32f19d16140b90d3222d35",
+  "branch": "feat/b2-record-runtime-20261109",
+  "predecessor": {
+    "path": "tasks/b2-runtime/checkpoint-R2.json",
+    "sha256": "8c42b9321d06d99f0659bdb74f99c3e5649a497d339bacf9ad1ce594570bd1ce",
+    "verdict": "JUNCTION1_READY"
+  },
+  "basis": "R3 incremental ownership whitelist, not a cumulative B2 patch or permission to overwrite shared work",
+  "whitelist": [
+    "backend/app/services/material_blocks/templates.py",
+    "backend/app/services/per_check_packet_service.py",
+    "backend/app/api/v1/skill_test.py",
+    "backend/app/services/packet_v2_progress.py",
+    "backend/tests/unit/test_b2_j2prep.py",
+    "backend/tests/unit/test_b2_j2prep_pg.py",
+    "backend/tests/unit/test_b2_j2prep_configuration.py",
+    "tasks/b2-runtime/REPORT.md",
+    "tasks/b2-runtime/INTERFACES-F1-F4.md",
+    "tasks/b2-runtime/APPROVAL-PATCH-DRAFT.md",
+    "tasks/b2-runtime/approval-patch-draft.json",
+    "tasks/b2-runtime/JUNCTION2-ACCEPTANCE-DRAFT.md",
+    "tasks/b2-runtime/NOTICE-C-R3.md",
+    "tasks/b2-runtime/NOTICE-D-R3.md",
+    "tasks/b2-runtime/run-r3-tests.py",
+    "tasks/b2-runtime/gate/probe-thinking-budget.py",
+    "tasks/b2-runtime/gate/probe-thinking-budget-bound.example.json",
+    "tasks/b2-runtime/gate/PROBE-THINKING-BUDGET.md",
+    "tasks/b2-runtime/r3-evidence/configuration-tests.log",
+    "tasks/b2-runtime/r3-evidence/final-isolation/database-connections.log",
+    "tasks/b2-runtime/r3-evidence/final-isolation/nonlocal-attempts.log",
+    "tasks/b2-runtime/r3-evidence/focused-regression.log",
+    "tasks/b2-runtime/r3-evidence/initial-tests.log",
+    "tasks/b2-runtime/r3-evidence/isolation/database-connections.log",
+    "tasks/b2-runtime/r3-evidence/isolation/nonlocal-attempts.log",
+    "tasks/b2-runtime/r3-evidence/junction1-receipt.json",
+    "tasks/b2-runtime/r3-evidence/laboratory-diagnostic.json",
+    "tasks/b2-runtime/r3-evidence/laboratory-report.json",
+    "tasks/b2-runtime/r3-evidence/medication-diagnostic.json",
+    "tasks/b2-runtime/r3-evidence/medication-report.json",
+    "tasks/b2-runtime/r3-evidence/member-progress-final.log",
+    "tasks/b2-runtime/r3-evidence/member-progress-tests.log",
+    "tasks/b2-runtime/r3-evidence/member-progress.json",
+    "tasks/b2-runtime/r3-evidence/model-capacity-consumers-rg.txt",
+    "tasks/b2-runtime/r3-evidence/projection-final-isolation/database-connections.log",
+    "tasks/b2-runtime/r3-evidence/projection-final-isolation/nonlocal-attempts.log",
+    "tasks/b2-runtime/r3-evidence/projection-final.log",
+    "tasks/b2-runtime/r3-evidence/route-metadata.json",
+    "tasks/b2-runtime/r3-evidence/start-state.json",
+    "tasks/b2-runtime/r3-evidence/verification.json",
+    "tasks/b2-runtime/r3-evidence/configuration-final.log"
+  ],
+  "file_count": 41,
+  "files": [
+    {
+      "path": "backend/app/services/material_blocks/templates.py",
+      "sha256": "4ba3a27a03265994e5e55f03b1d3b21c913d61ff2851ff3675d5d496322509d7",
+      "bytes": 12829,
+      "origin": "R3 modification of inherited file; preserve all earlier dirty changes",
+      "start_sha256": "e8b03e2b4d9341e6fb9fd9e528930c3ab54d0469b7611017553ec9856a3f6dd6"
+    },
+    {
+      "path": "backend/app/services/per_check_packet_service.py",
+      "sha256": "a5a11f9da33643afb452ed40562428c6996a82fbca59ffe7f163a945d47e30c7",
+      "bytes": 67985,
+      "origin": "R3 modification of inherited file; preserve all earlier dirty changes",
+      "start_sha256": "8992e091e972ac9f24f04faab78d6479cace0b90d3e88027ed026fbf20ba4aa3"
+    },
+    {
+      "path": "backend/app/api/v1/skill_test.py",
+      "sha256": "f67b93b7e45a138dd265cea0cdc38ca136aa5295a887252f14724b733e98e7af",
+      "bytes": 53930,
+      "origin": "R3 modification of inherited file; preserve all earlier dirty changes",
+      "start_sha256": "800587da1331ca690225c3d35e564a48f33e03c07286fce135b9051763b1ae5e"
+    },
+    {
+      "path": "backend/app/services/packet_v2_progress.py",
+      "sha256": "1cd413e29697b0f24a90fc07b5b7266f22850fad3bb7032d0363aeae498ad2bc",
+      "bytes": 7179,
+      "origin": "R3 new file or appended delivery"
+    },
+    {
+      "path": "backend/tests/unit/test_b2_j2prep.py",
+      "sha256": "df7294096cef616bad1d48841a653b6abb1ec4eb9b90c070896b5247af7c2b37",
+      "bytes": 10368,
+      "origin": "R3 new file or appended delivery"
+    },
+    {
+      "path": "backend/tests/unit/test_b2_j2prep_pg.py",
+      "sha256": "b2361d932d6b85812efd1db15ebb3f8ec09eaad49357a87eebc685108fb10fe2",
+      "bytes": 5395,
+      "origin": "R3 new file or appended delivery"
+    },
+    {
+      "path": "backend/tests/unit/test_b2_j2prep_configuration.py",
+      "sha256": "9386b2e711f40372833bf9474b1cc21163a738c3f70d6d8ede9fa5f1f351c852",
+      "bytes": 6528,
+      "origin": "R3 new file or appended delivery"
+    },
+    {
+      "path": "tasks/b2-runtime/REPORT.md",
+      "sha256": "06bcbb1014f72307f0e7aa8711e806f084a0ec5ee696f4c7e5dea91bb4992221",
+      "bytes": 158965,
+      "origin": "R3 new file or appended delivery"
+    },
+    {
+      "path": "tasks/b2-runtime/INTERFACES-F1-F4.md",
+      "sha256": "0ea888b66541a1b939c708bdfc2daf5074d1371348af07904ffb4c27cd1add41",
+      "bytes": 23853,
+      "origin": "R3 new file or appended delivery"
+    },
+    {
+      "path": "tasks/b2-runtime/APPROVAL-PATCH-DRAFT.md",
+      "sha256": "35297dd281e6e55ebb3ff116e845c753ce6ff7943a8d3b7b7b5c364a522bf8a0",
+      "bytes": 12543,
+      "origin": "R3 new file or appended delivery"
+    },
+    {
+      "path": "tasks/b2-runtime/approval-patch-draft.json",
+      "sha256": "4b930e183de495c7d5de7595a69ace3134d43856c69949a8c65188b42bbcf634",
+      "bytes": 1708,
+      "origin": "R3 new file or appended delivery"
+    },
+    {
+      "path": "tasks/b2-runtime/JUNCTION2-ACCEPTANCE-DRAFT.md",
+      "sha256": "cbb7acc70dbd440cfeb60c571475450d3643cca0af3ec103ceb03f2ba1fc0cc8",
+      "bytes": 11298,
+      "origin": "R3 new file or appended delivery"
+    },
+    {
+      "path": "tasks/b2-runtime/NOTICE-C-R3.md",
+      "sha256": "7d7650c065443673a8cb84b9381f351726be591aad75b045d4b71282ca36e31e",
+      "bytes": 1803,
+      "origin": "R3 new file or appended delivery"
+    },
+    {
+      "path": "tasks/b2-runtime/NOTICE-D-R3.md",
+      "sha256": "bda24c01185d1c138a54724d25d3db9b13b07d28ddf6e5a7325cabfb61e4c958",
+      "bytes": 1329,
+      "origin": "R3 new file or appended delivery"
+    },
+    {
+      "path": "tasks/b2-runtime/run-r3-tests.py",
+      "sha256": "f16573e012cab022d1ead8dea7978baedcc4fb04b2acfa025d3c43c26424d0c5",
+      "bytes": 1030,
+      "origin": "R3 new file or appended delivery"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/probe-thinking-budget.py",
+      "sha256": "e6d37883e104e6a1e997b842574266addcf4afb2818f641570f74a2642514ddd",
+      "bytes": 11709,
+      "origin": "R3 new file or appended delivery"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/probe-thinking-budget-bound.example.json",
+      "sha256": "a180bf829c8c9880f8b2906ec49a3cf77d8d654c1ff49f6550110348ecf25eda",
+      "bytes": 604,
+      "origin": "R3 new file or appended delivery"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/PROBE-THINKING-BUDGET.md",
+      "sha256": "44863d466811ebd4beeda4e7dd792148ca55e5434f1fe204440a0748b68e4503",
+      "bytes": 4701,
+      "origin": "R3 new file or appended delivery"
+    },
+    {
+      "path": "tasks/b2-runtime/r3-evidence/configuration-tests.log",
+      "sha256": "1fd6a4f04fc18b4439cd5fd507f7a165893fc0cf02c5711fb2011b3f692c15f3",
+      "bytes": 1286,
+      "origin": "R3 new file or appended delivery"
+    },
+    {
+      "path": "tasks/b2-runtime/r3-evidence/final-isolation/database-connections.log",
+      "sha256": "ddb1b7a6bf09c84492e324faab30d44224fadb2cca6f4058e20e95cbd014ff15",
+      "bytes": 42588,
+      "origin": "R3 new file or appended delivery"
+    },
+    {
+      "path": "tasks/b2-runtime/r3-evidence/final-isolation/nonlocal-attempts.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "origin": "R3 new file or appended delivery"
+    },
+    {
+      "path": "tasks/b2-runtime/r3-evidence/focused-regression.log",
+      "sha256": "814636d2bd0b66ced02441bf1c7693dff259ac5165f2b5b8a7ed24dca95dadcb",
+      "bytes": 41994,
+      "origin": "R3 new file or appended delivery"
+    },
+    {
+      "path": "tasks/b2-runtime/r3-evidence/initial-tests.log",
+      "sha256": "0f55998f1a77f74696f9ae4463a9f7b8650171db071b557268e8a96a918ae673",
+      "bytes": 14329,
+      "origin": "R3 new file or appended delivery"
+    },
+    {
+      "path": "tasks/b2-runtime/r3-evidence/isolation/database-connections.log",
+      "sha256": "694c048d8028940d55de4c61a83b5f9facde0af86bd212cad3da7d86b42ab0d8",
+      "bytes": 3570,
+      "origin": "R3 new file or appended delivery"
+    },
+    {
+      "path": "tasks/b2-runtime/r3-evidence/isolation/nonlocal-attempts.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "origin": "R3 new file or appended delivery"
+    },
+    {
+      "path": "tasks/b2-runtime/r3-evidence/junction1-receipt.json",
+      "sha256": "0a9e7d039a79d28d744c00db1a52fcf803c2729fbaea2cd229746c5cc62e2737",
+      "bytes": 25873,
+      "origin": "R3 new file or appended delivery"
+    },
+    {
+      "path": "tasks/b2-runtime/r3-evidence/laboratory-diagnostic.json",
+      "sha256": "87ca3e52bf400cbf4d0e12985e5a10f0fdeb76facdf9e066c6659a0509911f85",
+      "bytes": 3075,
+      "origin": "R3 new file or appended delivery"
+    },
+    {
+      "path": "tasks/b2-runtime/r3-evidence/laboratory-report.json",
+      "sha256": "353bf118c003021fd3ebeec5cbd854900f43d822732717f0754a73b69733f33d",
+      "bytes": 63737,
+      "origin": "R3 new file or appended delivery"
+    },
+    {
+      "path": "tasks/b2-runtime/r3-evidence/medication-diagnostic.json",
+      "sha256": "8f32f894239688b11558b5b21b4f81f641fcd35c386ca84ef082e82d92f86add",
+      "bytes": 3130,
+      "origin": "R3 new file or appended delivery"
+    },
+    {
+      "path": "tasks/b2-runtime/r3-evidence/medication-report.json",
+      "sha256": "d85b9e0d638d635cb45ffdbede08b480bea5b840dd00b61897910a453a2bc9e6",
+      "bytes": 63402,
+      "origin": "R3 new file or appended delivery"
+    },
+    {
+      "path": "tasks/b2-runtime/r3-evidence/member-progress-final.log",
+      "sha256": "26a21fa88902cfaf8a200dd2246bbc338484d851d28aeeec46f357b329df3fee",
+      "bytes": 2370,
+      "origin": "R3 new file or appended delivery"
+    },
+    {
+      "path": "tasks/b2-runtime/r3-evidence/member-progress-tests.log",
+      "sha256": "1ca59fa58af9961fc67bc10985e3db9faea74b05c3c145870c3a591fc6a2eaa9",
+      "bytes": 11259,
+      "origin": "R3 new file or appended delivery"
+    },
+    {
+      "path": "tasks/b2-runtime/r3-evidence/member-progress.json",
+      "sha256": "7a7e2587152ec3382baa56b4aa649d74b0dfed4a9067a041b2b2345166737595",
+      "bytes": 11770,
+      "origin": "R3 new file or appended delivery"
+    },
+    {
+      "path": "tasks/b2-runtime/r3-evidence/model-capacity-consumers-rg.txt",
+      "sha256": "a9e3af3158c458b74d9077b35e8265c81a86b159a797afc961c0bbae1392ff83",
+      "bytes": 5727,
+      "origin": "R3 new file or appended delivery"
+    },
+    {
+      "path": "tasks/b2-runtime/r3-evidence/projection-final-isolation/database-connections.log",
+      "sha256": "8db1a57229a66e079eaa675da0e222edbffda38633f02349ecad1455b0f3ad0a",
+      "bytes": 1764,
+      "origin": "R3 new file or appended delivery"
+    },
+    {
+      "path": "tasks/b2-runtime/r3-evidence/projection-final-isolation/nonlocal-attempts.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "origin": "R3 new file or appended delivery"
+    },
+    {
+      "path": "tasks/b2-runtime/r3-evidence/projection-final.log",
+      "sha256": "25d5c885df66cedaee2aa4182000765a3aa96ed13dafdc413ec6b7640e0c0edf",
+      "bytes": 2764,
+      "origin": "R3 new file or appended delivery"
+    },
+    {
+      "path": "tasks/b2-runtime/r3-evidence/route-metadata.json",
+      "sha256": "0b644d57f137bbbc348cd40fcfaeaeea724f6af741a202466545d68f8ca967a1",
+      "bytes": 4228,
+      "origin": "R3 new file or appended delivery"
+    },
+    {
+      "path": "tasks/b2-runtime/r3-evidence/start-state.json",
+      "sha256": "6b1247a0a60141426e95cd558cc1be2bbc2e10dbadac3d360ee9e25931fff510",
+      "bytes": 1340,
+      "origin": "R3 new file or appended delivery"
+    },
+    {
+      "path": "tasks/b2-runtime/r3-evidence/verification.json",
+      "sha256": "9b5ef170f42bc51afe8c3eed4354dea1000d320940c2f7b425d4dc6dc2c8f6bd",
+      "bytes": 1622,
+      "origin": "R3 new file or appended delivery"
+    },
+    {
+      "path": "tasks/b2-runtime/r3-evidence/configuration-final.log",
+      "origin": "R3 final pure probe/draft revalidation",
+      "sha256": "2a4ac986bdc1aad9449700242379409c66c3a53058657dc4e5ccaf67fa495eb8",
+      "bytes": 1286
+    }
+  ],
+  "appended_r2_prefixes": {
+    "tasks/b2-runtime/REPORT.md": {
+      "bytes": 148833,
+      "sha256": "b43fe5d3e1db89f41de25b6d386fc4e3e52d9a40cba0db04c6505f400abcb06b",
+      "preserved": true
+    },
+    "tasks/b2-runtime/INTERFACES-F1-F4.md": {
+      "bytes": 19239,
+      "sha256": "7c173ae27fc71bb35bc8126476d2ab8be51fe3f62bae86fb7cbe925a2c15d0c9",
+      "preserved": true
+    }
+  },
+  "prerequisites_not_exported": [
+    {
+      "path": "backend/app/api/v1/general_authoring.py",
+      "sha256": "c3da44322af506c96c3a7038f0ca365fdd1f3d296d0566a29e9e71ba1695580e",
+      "owner": "C/D or inherited runtime; read dependency only"
+    },
+    {
+      "path": "backend/app/core/database_pg.py",
+      "sha256": "ca2961971e2045636e818eebbbfae06fe64b334f35f5c8e8f4f8fa1b7a9ade04",
+      "owner": "C/D or inherited runtime; read dependency only"
+    },
+    {
+      "path": "backend/app/llm/provider_quota.py",
+      "sha256": "1caebf9104211d770d1ba3a4e4dce0be7395f8f405dbaa39f223a4873519460b",
+      "owner": "C/D or inherited runtime; read dependency only"
+    },
+    {
+      "path": "backend/app/schemas/authoring_form.py",
+      "sha256": "4607519de53b5f12be40e82186a7aff0593ec8b7972448249a45fc7cd0061833",
+      "owner": "C/D or inherited runtime; read dependency only"
+    },
+    {
+      "path": "backend/app/schemas/general_authoring.py",
+      "sha256": "5e0fb4856b239b3a59855b2fdf8e2662d27d81050600d0e6ca41f3f17f635288",
+      "owner": "C/D or inherited runtime; read dependency only"
+    },
+    {
+      "path": "backend/app/services/authoring_form_compile_service.py",
+      "sha256": "6457fe62657b86ac0171241e46c96d4115cbe14023d0eafe330f7fc0dc4961a1",
+      "owner": "C/D or inherited runtime; read dependency only"
+    },
+    {
+      "path": "backend/app/services/authoring_form_service.py",
+      "sha256": "3a9260bd81c3ce35384b09f7b60bb95f239229c08706ff01f65df10458ce8676",
+      "owner": "C/D or inherited runtime; read dependency only"
+    },
+    {
+      "path": "backend/app/services/check_items_contract.py",
+      "sha256": "f0c70d16630c63f91f9252266ba9f49113a7ea3715702a0cd259a19ee765943c",
+      "owner": "C/D or inherited runtime; read dependency only"
+    },
+    {
+      "path": "backend/app/services/general_authoring_service.py",
+      "sha256": "9d27709d09de80a52f098559d04a79259f03005f955d0e616679a9167efd8239",
+      "owner": "C/D or inherited runtime; read dependency only"
+    },
+    {
+      "path": "backend/app/services/general_authoring_session_service.py",
+      "sha256": "5ba134c1a926b1e38568a38adb865af7db10b6ab159e47ed0eed1ba67f84a329",
+      "owner": "C/D or inherited runtime; read dependency only"
+    },
+    {
+      "path": "backend/app/services/general_run_lifecycle_service.py",
+      "sha256": "0887323c9b9221bbb0828b8b4c7ba5095c8c223237660d49ec8af110eb97c363",
+      "owner": "C/D or inherited runtime; read dependency only"
+    },
+    {
+      "path": "backend/app/services/material_blocks/contracts.py",
+      "sha256": "f862ddf080ca5c13609e7420e1148a198eb05a875c454737ec4738f16aca66a1",
+      "owner": "C/D or inherited runtime; read dependency only"
+    },
+    {
+      "path": "backend/app/services/packet_capacity.py",
+      "sha256": "667d062573d93dc6f8a3b11dff00629d48f161dae92344adb9c8e990e1db88fe",
+      "owner": "C/D or inherited runtime; read dependency only"
+    },
+    {
+      "path": "backend/app/services/packet_fact_preparation.py",
+      "sha256": "beddb5e9ddccb8b75ce6def70c04c0729e97a372d99f9860af3f460a3490bbb8",
+      "owner": "C/D or inherited runtime; read dependency only"
+    },
+    {
+      "path": "backend/app/services/packet_layered_evidence.py",
+      "sha256": "ac0c574eebf73d5bf560a38664550ee4ed86d1cb564fec32fe22f5d13d5bcc62",
+      "owner": "C/D or inherited runtime; read dependency only"
+    },
+    {
+      "path": "backend/app/services/packet_narrative_preparation.py",
+      "sha256": "3260d1e8c8f00b338d4d4eb77eb9960e102e38cbe98e862cdda4f69cff368e7f",
+      "owner": "C/D or inherited runtime; read dependency only"
+    },
+    {
+      "path": "backend/app/services/packet_narrative_runtime.py",
+      "sha256": "93312a503d042573e9145b7a13234fb01752c67e0fec52df5df359fa45bc53a3",
+      "owner": "C/D or inherited runtime; read dependency only"
+    },
+    {
+      "path": "backend/app/services/packet_v2_codec.py",
+      "sha256": "f688fe8c6828025cb18e7d06e62b16736c1f5307422452b280fce7036b22cdb3",
+      "owner": "C/D or inherited runtime; read dependency only"
+    },
+    {
+      "path": "backend/app/services/packet_v2_input.py",
+      "sha256": "375fe6f7ce4d58b2a8b99ebccd48f4b5b6aa8fe5bea952dbff6878c6e37ec183",
+      "owner": "C/D or inherited runtime; read dependency only"
+    },
+    {
+      "path": "backend/app/services/packet_v2_transport.py",
+      "sha256": "baba9bda9088b6ef0b68e4ea74d2a23cda9c1e2098cead694702a24d85bdd412",
+      "owner": "C/D or inherited runtime; read dependency only"
+    },
+    {
+      "path": "backend/app/services/patient_record_run_context.py",
+      "sha256": "8bfc04d18d4b7a366f50037fe066a6330791d1e66da61a50f11faab1af9fd278",
+      "owner": "C/D or inherited runtime; read dependency only"
+    },
+    {
+      "path": "backend/app/services/per_check_packet_record_context.py",
+      "sha256": "9a0530bbd0be5ef9318c86f3491016ad2aa2afd18588b6b1740fbb48c16e5d40",
+      "owner": "C/D or inherited runtime; read dependency only"
+    },
+    {
+      "path": "backend/app/services/per_check_packet_retrieval.py",
+      "sha256": "e8459481c6f4ef8c92893c1169a005077d04b054efc61ff18723221724054bda",
+      "owner": "C/D or inherited runtime; read dependency only"
+    },
+    {
+      "path": "backend/app/services/runtime_capability_acceptance.json",
+      "sha256": "4a7c920bb148dd54fa0f62f80d73e6f1d5f2de3b093750f2fde4d3cb17136657",
+      "owner": "C/D or inherited runtime; read dependency only"
+    },
+    {
+      "path": "backend/app/services/runtime_capability_catalog_policy.json",
+      "sha256": "f318c62bf32f7a152258a9e8cf2d5e19f2c06fe4e358f6143808d9da581e44ab",
+      "owner": "C/D or inherited runtime; read dependency only"
+    },
+    {
+      "path": "backend/app/services/runtime_capability_catalog_service.py",
+      "sha256": "0382b2a00881248f757481790b79ab96128afbb24bc28eddcadbd4bbc09b89d1",
+      "owner": "C/D or inherited runtime; read dependency only"
+    },
+    {
+      "path": "backend/app/services/runtime_capability_catalog_sources.py",
+      "sha256": "562692ddd31244a20311ea0127789a38bd66ef6edb731133a54fe7715cbd3371",
+      "owner": "C/D or inherited runtime; read dependency only"
+    },
+    {
+      "path": "backend/app/services/skill_run_service.py",
+      "sha256": "6e1911d21fb31fbf990e4916ea731bf64b6756aeba2ac9c02bf4cb9978d1794c",
+      "owner": "C/D or inherited runtime; read dependency only"
+    },
+    {
+      "path": "backend/app/services/skill_service.py",
+      "sha256": "acfce81b1e5b1cd6c2b97e86858c94b3239301166c70a296181b3029db448c3d",
+      "owner": "C/D or inherited runtime; read dependency only"
+    },
+    {
+      "path": "backend/app/services/structured_table_result_service.py",
+      "sha256": "db15329a2cc9ff88e83a1606bf01130bf4c9af50d50e6aecc777542a136ac033",
+      "owner": "C/D or inherited runtime; read dependency only"
+    },
+    {
+      "path": "backend/app/services/workflow_v2_iteration_store.py",
+      "sha256": "44ee807e3dafb0ef8f3f6c1d32a822476c0f431dd2b2df02a74f3fa79cbe9fc6",
+      "owner": "C/D or inherited runtime; read dependency only"
+    },
+    {
+      "path": "backend/tests/support/packet_v2.py",
+      "sha256": "df15c0db19eb8686cafc39dc96618138b2220eb50d722d5fc9f20b2e1913ba16",
+      "owner": "C/D or inherited runtime; read dependency only"
+    },
+    {
+      "path": "backend/tests/unit/test_authoring_runtime_bridge.py",
+      "sha256": "d7cea54e99513718a7aafc192574d92222c59048d6d96e660535c29923a1ab82",
+      "owner": "C/D or inherited runtime; read dependency only"
+    },
+    {
+      "path": "backend/tests/unit/test_authoring_runtime_bridge_pg.py",
+      "sha256": "483febffb4dfeca25dc5f52cd7acbcf839db9a60300dc26fb7aec5afa2dcecd4",
+      "owner": "C/D or inherited runtime; read dependency only"
+    },
+    {
+      "path": "backend/tests/unit/test_b2_fix10.py",
+      "sha256": "67acdd63d4474f0a3ca353e12e842292534d686face84441e495cad3857322b6",
+      "owner": "C/D or inherited runtime; read dependency only"
+    },
+    {
+      "path": "backend/tests/unit/test_b2_fix11.py",
+      "sha256": "f616ce447fc4d922f7af575132d579798fb150fe6882cb6cb5834ee96e5f387d",
+      "owner": "C/D or inherited runtime; read dependency only"
+    },
+    {
+      "path": "backend/tests/unit/test_b2_gate6.py",
+      "sha256": "5726dd76f5be1367bb83371d795683a2def71fcc89e157a336c59e1b66821e9b",
+      "owner": "C/D or inherited runtime; read dependency only"
+    },
+    {
+      "path": "backend/tests/unit/test_b2_gate_policy.py",
+      "sha256": "142caf55cfc87c087ae002d1011c17c78f38590c43ff26c05eea9525e0072c6e",
+      "owner": "C/D or inherited runtime; read dependency only"
+    },
+    {
+      "path": "backend/tests/unit/test_b2_r1.py",
+      "sha256": "06ca7e4af1006c32721ce12560c2cb7f93b4a8bd7383b18c154a530bac0295e2",
+      "owner": "C/D or inherited runtime; read dependency only"
+    },
+    {
+      "path": "backend/tests/unit/test_b2_r1_chain_pg.py",
+      "sha256": "ba909c8f63d0c1f33eedbef6fdc8e3920faab5a350534fb565b95abcc5c51b70",
+      "owner": "C/D or inherited runtime; read dependency only"
+    },
+    {
+      "path": "backend/tests/unit/test_packet_narrative.py",
+      "sha256": "ab24aca7fbeb2c5aa4f21e2848f31476387b3ae381c4f6b5e5fe2c3bb1641305",
+      "owner": "C/D or inherited runtime; read dependency only"
+    },
+    {
+      "path": "backend/tests/unit/test_packet_narrative_pg.py",
+      "sha256": "eebb80397e5f048c6c24c2eb42163e422d6416fd0aa967b2dbf11d18b96d993b",
+      "owner": "C/D or inherited runtime; read dependency only"
+    },
+    {
+      "path": "backend/tests/unit/test_packet_narrative_policy.py",
+      "sha256": "ac253200e305ff9d532c8693eccc501f6864c970093de3cee029eefd37696018",
+      "owner": "C/D or inherited runtime; read dependency only"
+    },
+    {
+      "path": "backend/tests/unit/test_packet_v2.py",
+      "sha256": "924593d30c2e450235c403e7a33573c6afce89884ad081c94b1f9fc4ea2c340d",
+      "owner": "C/D or inherited runtime; read dependency only"
+    },
+    {
+      "path": "backend/tests/unit/test_packet_v2_capacity.py",
+      "sha256": "a010db700f56f89ce65cf802db3f084f6770cfcdcf0b15655e2f8f76734611ef",
+      "owner": "C/D or inherited runtime; read dependency only"
+    },
+    {
+      "path": "backend/tests/unit/test_packet_v2_fixes.py",
+      "sha256": "1fd1218f078728ab5a661f55564356a8a5ab01d1750baad76b183ac43adcf640",
+      "owner": "C/D or inherited runtime; read dependency only"
+    },
+    {
+      "path": "backend/tests/unit/test_packet_v2_gate_contract.py",
+      "sha256": "974ee11f622a3e389234f72ca813dc353d780066ac24256d8969c78b94d9f4d2",
+      "owner": "C/D or inherited runtime; read dependency only"
+    },
+    {
+      "path": "backend/tests/unit/test_packet_v2_pg.py",
+      "sha256": "ca4a86198bb6fa571e7657df7f73cde59a244ef0f1c0b54041f913786bb2d5f7",
+      "owner": "C/D or inherited runtime; read dependency only"
+    },
+    {
+      "path": "backend/tests/unit/test_packet_v2_transport_pg.py",
+      "sha256": "502efa35b19841a4711f48d413c71a1391ba175410be3f33540b41bc1631ec47",
+      "owner": "C/D or inherited runtime; read dependency only"
+    },
+    {
+      "path": "docs/skill-authoring/SKILL_CAPABILITY_SOURCES.md",
+      "sha256": "0ab50741f8f38e9ab1c822d6c4c3514d38d0ca8ec9031700670940cf4bf28472",
+      "owner": "C/D or inherited runtime; read dependency only"
+    },
+    {
+      "path": "docs/skill-authoring/SKILL_CREATION_PROTOCOL.md",
+      "sha256": "43b4787dda2968b0234354ba86a5efcc0fe07aebf25b9bf2e8f20a38d892fe08",
+      "owner": "C/D or inherited runtime; read dependency only"
+    },
+    {
+      "path": "tasks/b2-runtime/checkpoint-R2.json",
+      "sha256": "8c42b9321d06d99f0659bdb74f99c3e5649a497d339bacf9ad1ce594570bd1ce",
+      "owner": "C/D or inherited runtime; read dependency only"
+    },
+    {
+      "path": "tasks/b2-runtime/offline/REQUEST-A-CATALOG.md",
+      "sha256": "dd51d1b7a88da44ae8040b270dd7afe4de30c30e12c190ebbe22eda3c1e4dd4b",
+      "owner": "C/D or inherited runtime; read dependency only"
+    },
+    {
+      "path": "tasks/b2-runtime/run-r2-tests.py",
+      "sha256": "c1b0981292c250fa46d7c05e6cf0497f22ed7b6beebeeb79c2d203f19eccca90",
+      "owner": "C/D or inherited runtime; read dependency only"
+    }
+  ],
+  "tests": {
+    "focused": {
+      "passed": 138,
+      "seconds": 94.702,
+      "log": "tasks/b2-runtime/r3-evidence/focused-regression.log"
+    },
+    "final_projection_member": {
+      "passed": 15,
+      "seconds": 14.688,
+      "log": "tasks/b2-runtime/r3-evidence/projection-final.log",
+      "overlaps_focused": 14
+    },
+    "unique_passed": 139,
+    "failed": 0,
+    "errors": 0,
+    "skipped": 0,
+    "final_probe_draft": {
+      "passed": 6,
+      "log": "tasks/b2-runtime/r3-evidence/configuration-final.log",
+      "overlaps_focused": 6
+    }
+  },
+  "verification": "tasks/b2-runtime/r3-evidence/verification.json",
+  "request_a_catalog": "handled; same guard at template save/trial and runtime authority, legacy paths retained",
+  "runtime_config_patch": {
+    "path": "tasks/b2-runtime/APPROVAL-PATCH-DRAFT.md",
+    "execution": "not authorized or performed by R3",
+    "read_only_config_version": 60,
+    "approved": false,
+    "current_exact_model": "qwen3.8-27b"
+  },
+  "probe": {
+    "path": "tasks/b2-runtime/gate/probe-thinking-budget.py",
+    "executed": false,
+    "entrypoint_invocations": 0,
+    "planned_token_limit": 2999,
+    "blocked_for_execution": "Current relay has no reviewed independent output bound below 3000; small Qwen3.8 thinking budgets may be bucketed"
+  },
+  "model_calls": 0,
+  "business_database_writes": 0,
+  "git_index_changed": false,
+  "ready_for_execute": false,
+  "pending_execution_requirements": [
+    "current relay physical bound and template evidence",
+    "administrator approval of real packet_v2 and per-run/session budgets",
+    "D independent real-data catalog approval",
+    "two real B1 member model runs and C frontend acceptance"
+  ],
+  "transfer": "Verify listed hashes and predecessor before reuse. Preserve unrelated dirty/untracked work. Do not copy the active tree. No frontend/bridge/catalog/offline mutations by A.",
+  "manifest_self_excluded": true
+}

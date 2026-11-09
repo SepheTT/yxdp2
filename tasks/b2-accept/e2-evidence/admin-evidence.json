@@ -1,0 +1,280 @@
+{
+  "phase": "admin",
+  "code_revision": "fec3f44ae4810662193d2f35c41f5cd888585ea9",
+  "dependencies": {
+    "runtime_capability_catalog_sources.py": "562692ddd31244a20311ea0127789a38bd66ef6edb731133a54fe7715cbd3371",
+    "tool_runtime/patient_record_tool_catalog.py": "c9bbcd74cc77001396eb88d63886c405c9d98bb904aa3b25edb4e25e305833ca",
+    "tool_runtime/search_skill_kb_tool.py": "88ed68c85792e0cf4c4a712b76df9334f1baa39291b94f813d6cecc01dde66f9",
+    "tool_runtime/registry.py": "b0f2ae934e922737c9fbb7d287148d673037e02714629800a385274df2eafcec",
+    "tool_runtime/tool_authority.py": "ae594260b9067877deff08a69165718cc68d031586934f5bd6d2733ad9f88b27",
+    "tool_runtime/read_skill_kb_section_tool.py": "33d9bfd33458f49441536d1dcae9a2f4a280a92618df882623d49de42aecbb8c",
+    "structured_table_result_service.py": "db15329a2cc9ff88e83a1606bf01130bf4c9af50d50e6aecc777542a136ac033",
+    "patient_record_output_budget.py": "de914f1483f234f81d5b5381dd61eacb1715dcb2ad0ba1af828fa6063373368f",
+    "patient_record_slim_tools.py": "bac160c322880c10c243f5855e45444d504ec7b83992492a1d57e51863928777",
+    "patient_record_medication_tool.py": "2e694d9336c077eb7783338b16c036037b6f0b382f5b0b23ec4a212064647207",
+    "patient_record_result_contract.py": "9f0fe41761a0fcce648bec5aa470d349d4415dd4914d2da5b0213234870e21ed",
+    "patient_record_qa_contract.py": "efd6aff9c37d220590cc82cd0276fbba13fa7a29014b4879bdd51b2d042c387a",
+    "patient_record_run_context.py": "8bfc04d18d4b7a366f50037fe066a6330791d1e66da61a50f11faab1af9fd278",
+    "material_blocks/registry.py": "a16abf3cd6483baef945db5c377a5e8d7dd3bbf66f64feb12a25c56f7e2a990e",
+    "material_blocks/templates.py": "4ba3a27a03265994e5e55f03b1d3b21c913d61ff2851ff3675d5d496322509d7",
+    "material_blocks/assembly.py": "2e9320b355453457d9187221e55a22ce5a97bc8b9418d56793b68470dc6f24e1",
+    "material_blocks/compute.py": "954cc1610d74085a1c1bcd21666ba01254cbaf398840c933203d5a41ac219f61",
+    "material_blocks/run_budget.py": "7ebb425b511cfcf073aae5901232eee26d44a36d21ef4c4503734c1e0f7fbfa3",
+    "material_blocks/contracts.py": "f862ddf080ca5c13609e7420e1148a198eb05a875c454737ec4738f16aca66a1",
+    "general_workflow_v2_registry.py": "f982ad355c2f120736e52e4e64991bc0742b12f3d5750b5a708ae007b2604416",
+    "general_workflow_v2_executors.py": "b3a573c2c0d04e64cea16368c93016dc1e0eb6a5c012d8853537b4a022fabd8f",
+    "general_workflow_v2_service.py": "32a3b79556aecf37e08d6af15396099e58820ba2305f633c76d81fba5c469bb6",
+    "general_workflow_v2_runtime.py": "1db6022f0ab8cb52f4c4122f98cb705c618e9a381ae23bb1bce9d5bc1dac2f71",
+    "agent_controlled_excerpt_contract_service.py": "230dfd6d23cd6250e9d49d2434115e209009930bb2f57f753dfc600bb82c38c9",
+    "document_section_organize.py": "b9757d23f39e2e2e65e0131a2309ca182785d0d8d11eb0a0246eaba0d15abc92",
+    "user_table_review.py": "26e4b0e3f6b38425624e584cabdfb9a691d1b49da95c542e7d78a5b53a90b196",
+    "table_prescription_material.py": "f3930debba5b3866e320a3fa19a38e05b67c51982d69f0906f3fbfe75d54f909",
+    "table_review_result_contract.py": "281ab882ce89d63e46d5d6e2c5a15f7b35a4dc7fd98edeba1793cf33f1c21fd3",
+    "table_supply_days.py": "18a9d8be69b41acbf5dd925a7c31554503493a4375f0e0ce96b26b7878e5a946",
+    "runtime_capability_catalog_service.py": "549e83fa38720a384cbc159e163a44907a537cc28fb553b05c29db4269ecad1b",
+    "patient_record_snapshots.py": "523b26855af2bc595f6d4cb16e863b25670347435c6a6d5a7b9756a2a0758ccf",
+    "check_items_contract.py": "f0c70d16630c63f91f9252266ba9f49113a7ea3715702a0cd259a19ee765943c",
+    "per_check_packet_contract.py": "aaa6018f25cff9fd2a415d6204fd8eec68708364bf462e06e04b464ead2b399b",
+    "per_check_packet_service.py": "a5a11f9da33643afb452ed40562428c6996a82fbca59ffe7f163a945d47e30c7",
+    "per_check_packet_record_context.py": "9a0530bbd0be5ef9318c86f3491016ad2aa2afd18588b6b1740fbb48c16e5d40",
+    "packet_v2_contract.py": "d6e7f99e0f4aefcf253662f9b163fe3f3322ce15f5596b11ba42d4a5d50bdc04",
+    "packet_v2_input.py": "375fe6f7ce4d58b2a8b99ebccd48f4b5b6aa8fe5bea952dbff6878c6e37ec183",
+    "packet_v2_capacity.py": "122beddbe79afb6ac60aa479328d4e4e7c208cab9aa1b702b855ce8e280cf8c9",
+    "packet_v2_codec.py": "f688fe8c6828025cb18e7d06e62b16736c1f5307422452b280fce7036b22cdb3",
+    "packet_v2_transport.py": "baba9bda9088b6ef0b68e4ea74d2a23cda9c1e2098cead694702a24d85bdd412",
+    "packet_fact_preparation.py": "beddb5e9ddccb8b75ce6def70c04c0729e97a372d99f9860af3f460a3490bbb8",
+    "packet_narrative_preparation.py": "3260d1e8c8f00b338d4d4eb77eb9960e102e38cbe98e862cdda4f69cff368e7f",
+    "packet_narrative_runtime.py": "93312a503d042573e9145b7a13234fb01752c67e0fec52df5df359fa45bc53a3",
+    "packet_layered_evidence.py": "ac0c574eebf73d5bf560a38664550ee4ed86d1cb564fec32fe22f5d13d5bcc62",
+    "workflow_v2_iteration_store.py": "44ee807e3dafb0ef8f3f6c1d32a822476c0f431dd2b2df02a74f3fa79cbe9fc6",
+    "authoring_runtime_bridge.py": "e5185fc6790f020495a4f4277809e07a77573620dc92e1e826fc439fe24af540",
+    "../assets/record_source_description.json": "b791a7da7ecd6268b6f6b7b72631aee764fbb71f0e114966e43dcaa9ed3ab9bb"
+  },
+  "bindings": [
+    {
+      "entry_ref": {
+        "id": "input.record_source_rows",
+        "version": "check_items/v1",
+        "variant": "per_check_packet_v2"
+      },
+      "binding_ref": "input.record_source_rows:per_check_packet/v2",
+      "implementation_hash": "2d50db52afc0018706ae61ba62457d5b92a891a118b17f8e86c04d899733a92a"
+    },
+    {
+      "entry_ref": {
+        "id": "guarantee.per_check_packet",
+        "version": 2,
+        "variant": "per_check_packet_v2"
+      },
+      "binding_ref": "guarantee.per_check_packet:per_check_packet/v2",
+      "implementation_hash": "1b46c9932e974ea828857e0e6342531f137a1c99afe17e4ba82c51a8a9f7a783"
+    },
+    {
+      "entry_ref": {
+        "id": "material.record.fact_preparation",
+        "version": 1,
+        "variant": "per_check_packet_v2"
+      },
+      "binding_ref": "material.record.fact_preparation:per_check_packet/v2",
+      "implementation_hash": "c8caf1fd677ffc23c202afa4903046ac65a0134d9a8f505c04b067104c64f49a"
+    },
+    {
+      "entry_ref": {
+        "id": "material.record.background_source_rows",
+        "version": 1,
+        "variant": "per_check_packet_v2"
+      },
+      "binding_ref": "material.record.background_source_rows:per_check_packet/v2",
+      "implementation_hash": "3e48a741aeaad83c647d2b801e43c4e02debbb7de08e5dba624a6d2b9c47ee78"
+    },
+    {
+      "entry_ref": {
+        "id": "input.encounter",
+        "version": "catalog_metadata_v1"
+      },
+      "binding_ref": "input.encounter:authoring",
+      "implementation_hash": "4cb2499b5e5842d57845e3013c75fea72002de1746bcb0ce84d86f6675b1f349"
+    },
+    {
+      "entry_ref": {
+        "id": "material.record.original_pages",
+        "version": 1
+      },
+      "binding_ref": "material.record.original_pages:material_plan",
+      "implementation_hash": "3f29d58cddb52c97ce432345006c862716351bec25d428a865196bf502b03903"
+    }
+  ],
+  "snapshot_hash": "0cc4fc317338bb9d441239aad10fa82fef40eb2d4789cfe67fb3076135dc8d8b",
+  "dataset_ref": "tasks/b2-accept/e2-evidence/dataset.json",
+  "runs": [
+    {
+      "domain": "medication",
+      "sample": "MC01674",
+      "actor_role": "admin",
+      "actor_id": "admin",
+      "form_draft_id": "dc0482ec-d880-4b0f-973f-35e851340dc1",
+      "skill_version_id": null,
+      "run_id": null,
+      "status": "not_executed",
+      "model_calls": 0,
+      "mock": false,
+      "test_only": false,
+      "transport_stub": false,
+      "compiled_candidate_hash": null,
+      "saved_version_hash": null,
+      "source_snapshot_hash": null,
+      "route_identity_hash": null,
+      "request_manifest_hash": null,
+      "preparation_seal_hash": null,
+      "report_hash": null,
+      "expected_pairs": null,
+      "completed_pairs": null,
+      "completion_field_mapping": "completed_pairs <- packet report completion.resolved_pairs",
+      "evidence_refs": {
+        "actor_acl": [
+          {
+            "path": "tasks/b2-accept/e2-evidence/medication/actor_acl.json",
+            "sha256": "6e1136a508cebb97e04de7fd7505eded567e0f4b5f9895bd040928c2e40423c9"
+          }
+        ],
+        "compiler_save_readback": [
+          {
+            "path": "tasks/b2-accept/e2-evidence/medication/compiler_save_readback.json",
+            "sha256": "75925b20c9dd7054505820b7d9dcdb9cd073363b8dfcf79dc79b9523958549fc"
+          }
+        ],
+        "source": [
+          {
+            "path": "tasks/b2-accept/e2-evidence/medication/source.json",
+            "sha256": "2eedb164973605cab9b3490a49fdcdd5006b04970e2efc5431acb69b0944bf48"
+          }
+        ],
+        "references": [
+          {
+            "path": "tasks/b2-accept/e2-evidence/medication/references.json",
+            "sha256": "fd225f38730abb7dbcdbdc322d82b6cb36babedb06ea77f4e26669fa31a5e682"
+          }
+        ],
+        "route_capacity": [
+          {
+            "path": "tasks/b2-accept/e2-evidence/medication/route_capacity.json",
+            "sha256": "2008386f8b4e8b0e18f85881ca1e96ff222ac1186e8425aef8a1a4d0d00adca4"
+          }
+        ],
+        "requests": [
+          {
+            "path": "tasks/b2-accept/e2-evidence/medication/requests.json",
+            "sha256": "95286a60f84ad897975c9e2eb48fcc2e7c2992717ba622fd0a2092bb7cfd0bc0"
+          }
+        ],
+        "preparation": [
+          {
+            "path": "tasks/b2-accept/e2-evidence/medication/preparation.json",
+            "sha256": "e8d09782b3629cb58a9e6ca5935bd9517fb765e6a074628bb2e7b88a3042bebd"
+          }
+        ],
+        "adoption_report_readback": [
+          {
+            "path": "tasks/b2-accept/e2-evidence/medication/adoption_report_readback.json",
+            "sha256": "ceab1d78ba7f3fb917be5c3c1630523802ea80dc564d88c7a3c5c3c02e74a88b"
+          }
+        ]
+      }
+    },
+    {
+      "domain": "laboratory",
+      "sample": "MC03463",
+      "actor_role": "admin",
+      "actor_id": "admin",
+      "form_draft_id": "010a9e2f-777f-4f01-8f11-d4232015bea5",
+      "skill_version_id": "d3513ab6-78f4-43f9-a042-e02f5e172354",
+      "run_id": null,
+      "status": "not_executed",
+      "model_calls": 0,
+      "mock": false,
+      "test_only": false,
+      "transport_stub": false,
+      "compiled_candidate_hash": "97136edb73890fdb8211ba012c27c537f1446adde12ff719ddc8b8f46f316d3c",
+      "saved_version_hash": "9f1c211e48f1763f43b0bcf665cedc56d748683cd86b57bb3c45fe92c1d056a4",
+      "source_snapshot_hash": "7d2e8a30452bb4bc226b1e42d654b2352d64031b3273793d35d61527c8a6d612",
+      "route_identity_hash": null,
+      "request_manifest_hash": null,
+      "preparation_seal_hash": null,
+      "report_hash": null,
+      "expected_pairs": null,
+      "completed_pairs": null,
+      "completion_field_mapping": "completed_pairs <- packet report completion.resolved_pairs",
+      "evidence_refs": {
+        "actor_acl": [
+          {
+            "path": "tasks/b2-accept/e2-evidence/laboratory/actor_acl.json",
+            "sha256": "e3fc70c1089fd006e2a0f23977ee84ad464fbe6dc79c6570f19c46552b1b627a"
+          }
+        ],
+        "compiler_save_readback": [
+          {
+            "path": "tasks/b2-accept/e2-evidence/laboratory/compiler_save_readback.json",
+            "sha256": "7591aba422d67f6c669364540774346221f4e3fd4435f6981df2a9ada1e89933"
+          }
+        ],
+        "source": [
+          {
+            "path": "tasks/b2-accept/e2-evidence/laboratory/source.json",
+            "sha256": "b56a27aafc6436e7372c2f7ff797795d9ff980d089a7b3b3ca0f7c5930f2d841"
+          }
+        ],
+        "references": [
+          {
+            "path": "tasks/b2-accept/e2-evidence/laboratory/references.json",
+            "sha256": "17d4dd2026f20e87b9cab176638e42e7933d5ffceb8f0affa081840628e09fb3"
+          }
+        ],
+        "route_capacity": [
+          {
+            "path": "tasks/b2-accept/e2-evidence/laboratory/route_capacity.json",
+            "sha256": "f8a4c435a7f34ebeb16d3d55d02a847067402a51a1c623f53ddcb8b52723d37c"
+          }
+        ],
+        "requests": [
+          {
+            "path": "tasks/b2-accept/e2-evidence/laboratory/requests.json",
+            "sha256": "0c8b594f88009c5a3e85aea6b9cba946592e34b005ef94389e1071cd5cd6066e"
+          }
+        ],
+        "preparation": [
+          {
+            "path": "tasks/b2-accept/e2-evidence/laboratory/preparation.json",
+            "sha256": "5bd8d6de470ace8af1048a1cbc412bec8ae41054d84e219a7fbd4a4f24962852"
+          }
+        ],
+        "adoption_report_readback": [
+          {
+            "path": "tasks/b2-accept/e2-evidence/laboratory/adoption_report_readback.json",
+            "sha256": "13689c8ab26aeb33c186149dc1eff7b3cb1efdf9d71ae5ce7472c22e8a478b2a"
+          }
+        ]
+      }
+    }
+  ],
+  "approval": "pending; reviewer receipt must be independently authored by Claude 代审",
+  "completeness_errors": [
+    "run:0:complete_success_required",
+    "run:0:missing:compiled_candidate_hash",
+    "run:0:missing:preparation_seal_hash",
+    "run:0:missing:report_hash",
+    "run:0:missing:request_manifest_hash",
+    "run:0:missing:route_identity_hash",
+    "run:0:missing:run_id",
+    "run:0:missing:saved_version_hash",
+    "run:0:missing:skill_version_id",
+    "run:0:missing:source_snapshot_hash",
+    "run:0:real_admin_model_path_required",
+    "run:1:complete_success_required",
+    "run:1:missing:preparation_seal_hash",
+    "run:1:missing:report_hash",
+    "run:1:missing:request_manifest_hash",
+    "run:1:missing:route_identity_hash",
+    "run:1:missing:run_id",
+    "run:1:real_admin_model_path_required"
+  ]
+}

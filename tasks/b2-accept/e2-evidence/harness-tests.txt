@@ -1,0 +1,16 @@
+test_actual_over_reservation_is_counted_in_full (__main__.AccountingTests.test_actual_over_reservation_is_counted_in_full) ... ok
+test_all_earlier_nonpacket_calls_and_both_domains_share_budget (__main__.AccountingTests.test_all_earlier_nonpacket_calls_and_both_domains_share_budget) ... ok
+test_audit_above_settlement_and_divergent_mirror_fail_closed (__main__.AccountingTests.test_audit_above_settlement_and_divergent_mirror_fail_closed) ... ok
+test_explicit_zero_settlement_witnesses_free_rejection (__main__.AccountingTests.test_explicit_zero_settlement_witnesses_free_rejection) ... ok
+test_inflight_and_active_run_block_new_admission (__main__.AccountingTests.test_inflight_and_active_run_block_new_admission) ... ok
+test_missing_or_unknown_usage_cannot_be_treated_as_zero (__main__.AccountingTests.test_missing_or_unknown_usage_cannot_be_treated_as_zero) ... ok
+test_packet_ancestor_mirrors_and_audit_are_not_double_billed (__main__.AccountingTests.test_packet_ancestor_mirrors_and_audit_are_not_double_billed) ... ok
+test_citations_keep_locations_and_never_quote_or_name (__main__.BoundaryTests.test_citations_keep_locations_and_never_quote_or_name) ... ok
+test_disabled_models_refuse_before_preflight_or_http (__main__.BoundaryTests.test_disabled_models_refuse_before_preflight_or_http) ... ok
+test_e1_and_j2_registry_stages_cannot_be_substituted (__main__.BoundaryTests.test_e1_and_j2_registry_stages_cannot_be_substituted) ... ok
+test_progress_keeps_real_f4_stage_and_counts_without_text (__main__.BoundaryTests.test_progress_keeps_real_f4_stage_and_counts_without_text) ... ok
+
+----------------------------------------------------------------------
+Ran 11 tests in 0.001s
+
+OK

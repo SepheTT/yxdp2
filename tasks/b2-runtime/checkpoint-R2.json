@@ -1,0 +1,555 @@
+{
+  "schema_version": "b2-runtime-checkpoint/R2",
+  "verdict": "JUNCTION1_READY",
+  "created_at": "2026-11-09T15:17:18.705335+00:00",
+  "workspace": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b1-authoring",
+  "head": "a23c979d06167f747a32f19d16140b90d3222d35",
+  "branch": "feat/b2-record-runtime-20261109",
+  "basis": "R2 on the already integrated R1 + bridge working tree; not a standalone release",
+  "predecessor": {
+    "path": "tasks/b2-runtime/checkpoint-R1.json",
+    "sha256": "5d3289eecc24fa11b041c2a0e5a387accb3e4f8404d60910d7d7adcbaac3a75d"
+  },
+  "whitelist": {
+    "path": "tasks/b2-runtime/files-R2.txt",
+    "sha256": "519a44d26d04b2491598d66a2fcdf75e3128ee1cff84be3f7e42cdc9777962b0"
+  },
+  "file_count": 35,
+  "files": [
+    {
+      "path": "backend/app/assets/record_source_description.json",
+      "sha256": "b791a7da7ecd6268b6f6b7b72631aee764fbb71f0e114966e43dcaa9ed3ab9bb",
+      "bytes": 6439,
+      "tracked": false,
+      "origin": "R2_changed"
+    },
+    {
+      "path": "backend/app/services/authoring_runtime_bridge.py",
+      "sha256": "1473bf50c2ac970f57cf497053066977878dfc65546682021722f83889b45518",
+      "bytes": 51450,
+      "tracked": false,
+      "origin": "R2_changed",
+      "start_sha256": "8d8c9f872b226ca623ee8539739280b3b36bf30ccdd7dc83a0bb867262898db9"
+    },
+    {
+      "path": "backend/app/services/general_task_service.py",
+      "sha256": "7ec97182749fb7b229aae53305555b09b40ac9475f991773a594313dcf6996e6",
+      "bytes": 339771,
+      "tracked": true,
+      "origin": "R2_changed",
+      "start_sha256": "fcd95b609d1b78b5212e03206caef00c7f0040a3b422d1a9a672ca2e9aeb0b29"
+    },
+    {
+      "path": "backend/app/services/packet_v2_capacity.py",
+      "sha256": "122beddbe79afb6ac60aa479328d4e4e7c208cab9aa1b702b855ce8e280cf8c9",
+      "bytes": 10623,
+      "tracked": false,
+      "origin": "R2_changed",
+      "start_sha256": "c501bce229cd5eea9c258b05caf67b668dbd69c893a354fde724b70ffc4c615d"
+    },
+    {
+      "path": "backend/app/services/packet_v2_contract.py",
+      "sha256": "d6e7f99e0f4aefcf253662f9b163fe3f3322ce15f5596b11ba42d4a5d50bdc04",
+      "bytes": 20011,
+      "tracked": false,
+      "origin": "R2_changed",
+      "start_sha256": "87763017f721fecf214e4c9068703ca78a0fdf18b6d7a057201889af2c710e07"
+    },
+    {
+      "path": "backend/app/services/patient_record_skill_input.py",
+      "sha256": "31b6e172076cebad488ce1dce111b2da1d03a628b0a89f5d3449961e6cdda716",
+      "bytes": 6329,
+      "tracked": true,
+      "origin": "R2_changed",
+      "start_sha256": "f1158ce9a56792310338d41b8ea6b98edb848a08eab050e23ab9adb1ac140af2"
+    },
+    {
+      "path": "backend/app/services/patient_record_snapshots.py",
+      "sha256": "523b26855af2bc595f6d4cb16e863b25670347435c6a6d5a7b9756a2a0758ccf",
+      "bytes": 53186,
+      "tracked": true,
+      "origin": "R2_changed",
+      "start_sha256": "aebcfa838db97a1fb3b07511289b6dcabcf22ce0d85baaa309a090d97eac217d"
+    },
+    {
+      "path": "backend/app/services/per_check_packet_contract.py",
+      "sha256": "aaa6018f25cff9fd2a415d6204fd8eec68708364bf462e06e04b464ead2b399b",
+      "bytes": 23236,
+      "tracked": true,
+      "origin": "R2_changed",
+      "start_sha256": "aa5e1e4530aa98af75f51ebd1e5b550a2f7eef11bfadc3e7d1cdc6b41d65f51e"
+    },
+    {
+      "path": "backend/app/services/runtime_limits.py",
+      "sha256": "fc00c6df2e50f11eeb2a1a8b391af80f8b43a35e28689993702581ff4676acac",
+      "bytes": 40443,
+      "tracked": true,
+      "origin": "R2_changed",
+      "start_sha256": "29ec62c71ebaf47c17c195f3d57a3bcd2ee97f730447147d8b4b33e5cb488e29"
+    },
+    {
+      "path": "backend/app/services/skill_reference_scope_service.py",
+      "sha256": "5affdbbf1142d673fac3da8d8a8af1132bab3a107462e31304140b5a27c55623",
+      "bytes": 32313,
+      "tracked": true,
+      "origin": "R2_changed",
+      "start_sha256": "d916f958fda7690599d511be42d73530a84c72eb351cf21e4ec429dc5ef7853c"
+    },
+    {
+      "path": "backend/app/services/tool_runtime/bound_document_input.py",
+      "sha256": "04f0d80155ba79febcdb8196479ee5df14a07f0c688dd6ab8013df053641db4a",
+      "bytes": 34450,
+      "tracked": true,
+      "origin": "R2_changed",
+      "start_sha256": "1bcd5dc4be6284dcec79ed9057fde88d1af42324ba8b1d584353296ed69f8d44"
+    },
+    {
+      "path": "backend/pyproject.toml",
+      "sha256": "8ff5d435fac702ece2d8bb28527b43dafb7daad0bf9039596d2abfb05f5ede18",
+      "bytes": 2616,
+      "tracked": true,
+      "origin": "R2_changed"
+    },
+    {
+      "path": "backend/tests/unit/test_b2_junction1.py",
+      "sha256": "f1323e646b7a18a621cefaa2712f70172a37ec3dd28bb304f2ab7ade1b7fc609",
+      "bytes": 6815,
+      "tracked": false,
+      "origin": "R2_changed"
+    },
+    {
+      "path": "backend/tests/unit/test_b2_junction1_pg.py",
+      "sha256": "8a4e2ddd3b6504dd67866b7651fac56a0ed1e5bafbb726525173ced0447daad1",
+      "bytes": 27629,
+      "tracked": false,
+      "origin": "R2_changed"
+    },
+    {
+      "path": "tasks/b2-runtime/APPROVED-RUNTIME-R2.md",
+      "sha256": "744094b1ee8afcec3d6262dc2c074ead4bacafb801949ec16e1b3ec67984a94b",
+      "bytes": 4887,
+      "tracked": false,
+      "origin": "R2_delivery"
+    },
+    {
+      "path": "tasks/b2-runtime/INTERFACES-F1-F4.md",
+      "sha256": "7c173ae27fc71bb35bc8126476d2ab8be51fe3f62bae86fb7cbe925a2c15d0c9",
+      "bytes": 19239,
+      "tracked": false,
+      "origin": "R2_delivery"
+    },
+    {
+      "path": "tasks/b2-runtime/REPORT.md",
+      "sha256": "b43fe5d3e1db89f41de25b6d386fc4e3e52d9a40cba0db04c6505f400abcb06b",
+      "bytes": 148833,
+      "tracked": false,
+      "origin": "R2_delivery"
+    },
+    {
+      "path": "tasks/b2-runtime/checkpoint-R2.patch",
+      "sha256": "9f6b3d1cf935491d403d932a7fab894e55235734fd1931bbd942f490cf25ef5e",
+      "bytes": 61732,
+      "tracked": false,
+      "origin": "R2_delivery"
+    },
+    {
+      "path": "tasks/b2-runtime/r2-evidence/baseline.json",
+      "sha256": "6696566c901fcaf409106831dfcf092e005cfac49d20a69e521ea892fb8c8296",
+      "bytes": 314211,
+      "tracked": false,
+      "origin": "R2_delivery"
+    },
+    {
+      "path": "tasks/b2-runtime/r2-evidence/build-checkpoint-R2.py",
+      "sha256": "c38d1789da98e1822399915183bf862d1d0fb6d33d109bb65e3be40e2af8b291",
+      "bytes": 7248,
+      "tracked": false,
+      "origin": "R2_delivery"
+    },
+    {
+      "path": "tasks/b2-runtime/r2-evidence/focused-regression.log",
+      "sha256": "b5eceac3ce8da725c0c386962022e3d5ad605e6ab7abf4ec217ff1571421cf58",
+      "bytes": 49782,
+      "tracked": false,
+      "origin": "R2_delivery"
+    },
+    {
+      "path": "tasks/b2-runtime/r2-evidence/isolation/database-connections.log",
+      "sha256": "caa733d2ba7ca2dece0b0a38bc2b48c71db9a0d8e50359edc54adde2f7bff218",
+      "bytes": 71211,
+      "tracked": false,
+      "origin": "R2_delivery"
+    },
+    {
+      "path": "tasks/b2-runtime/r2-evidence/isolation/nonlocal-attempts.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "tracked": false,
+      "origin": "R2_delivery"
+    },
+    {
+      "path": "tasks/b2-runtime/r2-evidence/junction1-final.log",
+      "sha256": "cde2445a45f9bd253ec51527af28ecadb91283eef2d2f5988b87aa29660c828a",
+      "bytes": 758,
+      "tracked": false,
+      "origin": "R2_delivery"
+    },
+    {
+      "path": "tasks/b2-runtime/r2-evidence/junction1-receipt.json",
+      "sha256": "f202e9124ff69ace0fadaeee56fdbd86d5a44c65a2277c8a71276d625000e7b1",
+      "bytes": 25875,
+      "tracked": false,
+      "origin": "R2_delivery"
+    },
+    {
+      "path": "tasks/b2-runtime/r2-evidence/laboratory-diagnostic.json",
+      "sha256": "ce5e37591045678fba4b53c26d64c697b92e504e873f255897de448f883e5cc2",
+      "bytes": 3075,
+      "tracked": false,
+      "origin": "R2_delivery"
+    },
+    {
+      "path": "tasks/b2-runtime/r2-evidence/laboratory-report.json",
+      "sha256": "82a379e81bba66d529a6055576f27f2327387e8b06d89fa7123b19207b682c75",
+      "bytes": 63738,
+      "tracked": false,
+      "origin": "R2_delivery"
+    },
+    {
+      "path": "tasks/b2-runtime/r2-evidence/medication-diagnostic.json",
+      "sha256": "37db328e72daca5f8d66217c196fc26dac961d58fccc36f79df44b2e67387eb3",
+      "bytes": 3130,
+      "tracked": false,
+      "origin": "R2_delivery"
+    },
+    {
+      "path": "tasks/b2-runtime/r2-evidence/medication-report.json",
+      "sha256": "9277c6d057a34e40937d8707d4a98b93e90c7d9f82bab2a9e7d45e98b083a258",
+      "bytes": 63403,
+      "tracked": false,
+      "origin": "R2_delivery"
+    },
+    {
+      "path": "tasks/b2-runtime/r2-evidence/reference-repro.log",
+      "sha256": "eb6fdce1cc8412bf045026a3cb73b80af6861c03be1f8f0e27918fa09c0b97a9",
+      "bytes": 295,
+      "tracked": false,
+      "origin": "R2_delivery"
+    },
+    {
+      "path": "tasks/b2-runtime/r2-evidence/reference-source-gap.json",
+      "sha256": "e66c9ca9d5e6351b96557243fcf1f2ea322c3c668e9e63614af656e00357498e",
+      "bytes": 313,
+      "tracked": false,
+      "origin": "R2_delivery"
+    },
+    {
+      "path": "tasks/b2-runtime/r2-evidence/repro-isolation/database-connections.log",
+      "sha256": "cf7816206bc54ff479549032cffcac8e3fe119ac21f126e87d4533d2b7e73023",
+      "bytes": 609,
+      "tracked": false,
+      "origin": "R2_delivery"
+    },
+    {
+      "path": "tasks/b2-runtime/r2-evidence/repro-isolation/nonlocal-attempts.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "tracked": false,
+      "origin": "R2_delivery"
+    },
+    {
+      "path": "tasks/b2-runtime/r2-evidence/verification.json",
+      "sha256": "a33e7534a1cd116f273f7ef1c87a570e16fac7971e8bd5e09e4881a734ab66ab",
+      "bytes": 3538,
+      "tracked": false,
+      "origin": "R2_delivery"
+    },
+    {
+      "path": "tasks/b2-runtime/run-r2-tests.py",
+      "sha256": "c1b0981292c250fa46d7c05e6cf0497f22ed7b6beebeeb79c2d203f19eccca90",
+      "bytes": 2773,
+      "tracked": false,
+      "origin": "R2_delivery"
+    }
+  ],
+  "prerequisites_not_exported": [
+    {
+      "path": "backend/app/api/v1/general_authoring.py",
+      "sha256": "c3da44322af506c96c3a7038f0ca365fdd1f3d296d0566a29e9e71ba1695580e",
+      "owner": "inherited R1 or B/integrator"
+    },
+    {
+      "path": "backend/app/core/database_pg.py",
+      "sha256": "ca2961971e2045636e818eebbbfae06fe64b334f35f5c8e8f4f8fa1b7a9ade04",
+      "owner": "inherited R1 or B/integrator"
+    },
+    {
+      "path": "backend/app/llm/provider_quota.py",
+      "sha256": "1caebf9104211d770d1ba3a4e4dce0be7395f8f405dbaa39f223a4873519460b",
+      "owner": "inherited R1 or B/integrator"
+    },
+    {
+      "path": "backend/app/schemas/authoring_form.py",
+      "sha256": "3d4407cf41f204ed796e3fb533fce823737be6d175600e75106916115c94fce2",
+      "owner": "inherited R1 or B/integrator"
+    },
+    {
+      "path": "backend/app/schemas/general_authoring.py",
+      "sha256": "5e0fb4856b239b3a59855b2fdf8e2662d27d81050600d0e6ca41f3f17f635288",
+      "owner": "inherited R1 or B/integrator"
+    },
+    {
+      "path": "backend/app/services/authoring_form_compile_service.py",
+      "sha256": "6457fe62657b86ac0171241e46c96d4115cbe14023d0eafe330f7fc0dc4961a1",
+      "owner": "inherited R1 or B/integrator"
+    },
+    {
+      "path": "backend/app/services/authoring_form_service.py",
+      "sha256": "3a9260bd81c3ce35384b09f7b60bb95f239229c08706ff01f65df10458ce8676",
+      "owner": "inherited R1 or B/integrator"
+    },
+    {
+      "path": "backend/app/services/check_items_contract.py",
+      "sha256": "f0c70d16630c63f91f9252266ba9f49113a7ea3715702a0cd259a19ee765943c",
+      "owner": "inherited R1 or B/integrator"
+    },
+    {
+      "path": "backend/app/services/general_authoring_service.py",
+      "sha256": "9d27709d09de80a52f098559d04a79259f03005f955d0e616679a9167efd8239",
+      "owner": "inherited R1 or B/integrator"
+    },
+    {
+      "path": "backend/app/services/general_authoring_session_service.py",
+      "sha256": "5ba134c1a926b1e38568a38adb865af7db10b6ab159e47ed0eed1ba67f84a329",
+      "owner": "inherited R1 or B/integrator"
+    },
+    {
+      "path": "backend/app/services/general_run_lifecycle_service.py",
+      "sha256": "0887323c9b9221bbb0828b8b4c7ba5095c8c223237660d49ec8af110eb97c363",
+      "owner": "inherited R1 or B/integrator"
+    },
+    {
+      "path": "backend/app/services/material_blocks/contracts.py",
+      "sha256": "f862ddf080ca5c13609e7420e1148a198eb05a875c454737ec4738f16aca66a1",
+      "owner": "inherited R1 or B/integrator"
+    },
+    {
+      "path": "backend/app/services/packet_capacity.py",
+      "sha256": "667d062573d93dc6f8a3b11dff00629d48f161dae92344adb9c8e990e1db88fe",
+      "owner": "inherited R1 or B/integrator"
+    },
+    {
+      "path": "backend/app/services/packet_fact_preparation.py",
+      "sha256": "beddb5e9ddccb8b75ce6def70c04c0729e97a372d99f9860af3f460a3490bbb8",
+      "owner": "inherited R1 or B/integrator"
+    },
+    {
+      "path": "backend/app/services/packet_layered_evidence.py",
+      "sha256": "ac0c574eebf73d5bf560a38664550ee4ed86d1cb564fec32fe22f5d13d5bcc62",
+      "owner": "inherited R1 or B/integrator"
+    },
+    {
+      "path": "backend/app/services/packet_narrative_preparation.py",
+      "sha256": "3260d1e8c8f00b338d4d4eb77eb9960e102e38cbe98e862cdda4f69cff368e7f",
+      "owner": "inherited R1 or B/integrator"
+    },
+    {
+      "path": "backend/app/services/packet_narrative_runtime.py",
+      "sha256": "93312a503d042573e9145b7a13234fb01752c67e0fec52df5df359fa45bc53a3",
+      "owner": "inherited R1 or B/integrator"
+    },
+    {
+      "path": "backend/app/services/packet_v2_codec.py",
+      "sha256": "f688fe8c6828025cb18e7d06e62b16736c1f5307422452b280fce7036b22cdb3",
+      "owner": "inherited R1 or B/integrator"
+    },
+    {
+      "path": "backend/app/services/packet_v2_input.py",
+      "sha256": "375fe6f7ce4d58b2a8b99ebccd48f4b5b6aa8fe5bea952dbff6878c6e37ec183",
+      "owner": "inherited R1 or B/integrator"
+    },
+    {
+      "path": "backend/app/services/packet_v2_transport.py",
+      "sha256": "baba9bda9088b6ef0b68e4ea74d2a23cda9c1e2098cead694702a24d85bdd412",
+      "owner": "inherited R1 or B/integrator"
+    },
+    {
+      "path": "backend/app/services/patient_record_run_context.py",
+      "sha256": "8bfc04d18d4b7a366f50037fe066a6330791d1e66da61a50f11faab1af9fd278",
+      "owner": "inherited R1 or B/integrator"
+    },
+    {
+      "path": "backend/app/services/per_check_packet_record_context.py",
+      "sha256": "9a0530bbd0be5ef9318c86f3491016ad2aa2afd18588b6b1740fbb48c16e5d40",
+      "owner": "inherited R1 or B/integrator"
+    },
+    {
+      "path": "backend/app/services/per_check_packet_retrieval.py",
+      "sha256": "e8459481c6f4ef8c92893c1169a005077d04b054efc61ff18723221724054bda",
+      "owner": "inherited R1 or B/integrator"
+    },
+    {
+      "path": "backend/app/services/per_check_packet_service.py",
+      "sha256": "8992e091e972ac9f24f04faab78d6479cace0b90d3e88027ed026fbf20ba4aa3",
+      "owner": "inherited R1 or B/integrator"
+    },
+    {
+      "path": "backend/app/services/runtime_capability_acceptance.json",
+      "sha256": "4a7c920bb148dd54fa0f62f80d73e6f1d5f2de3b093750f2fde4d3cb17136657",
+      "owner": "D/catalog"
+    },
+    {
+      "path": "backend/app/services/runtime_capability_catalog_policy.json",
+      "sha256": "f318c62bf32f7a152258a9e8cf2d5e19f2c06fe4e358f6143808d9da581e44ab",
+      "owner": "D/catalog"
+    },
+    {
+      "path": "backend/app/services/runtime_capability_catalog_service.py",
+      "sha256": "0382b2a00881248f757481790b79ab96128afbb24bc28eddcadbd4bbc09b89d1",
+      "owner": "D/catalog"
+    },
+    {
+      "path": "backend/app/services/runtime_capability_catalog_sources.py",
+      "sha256": "562692ddd31244a20311ea0127789a38bd66ef6edb731133a54fe7715cbd3371",
+      "owner": "D/catalog"
+    },
+    {
+      "path": "backend/app/services/skill_run_service.py",
+      "sha256": "6e1911d21fb31fbf990e4916ea731bf64b6756aeba2ac9c02bf4cb9978d1794c",
+      "owner": "inherited R1 or B/integrator"
+    },
+    {
+      "path": "backend/app/services/skill_service.py",
+      "sha256": "acfce81b1e5b1cd6c2b97e86858c94b3239301166c70a296181b3029db448c3d",
+      "owner": "inherited R1 or B/integrator"
+    },
+    {
+      "path": "backend/app/services/structured_table_result_service.py",
+      "sha256": "db15329a2cc9ff88e83a1606bf01130bf4c9af50d50e6aecc777542a136ac033",
+      "owner": "inherited R1 or B/integrator"
+    },
+    {
+      "path": "backend/app/services/workflow_v2_iteration_store.py",
+      "sha256": "44ee807e3dafb0ef8f3f6c1d32a822476c0f431dd2b2df02a74f3fa79cbe9fc6",
+      "owner": "inherited R1 or B/integrator"
+    },
+    {
+      "path": "backend/tests/support/packet_v2.py",
+      "sha256": "df15c0db19eb8686cafc39dc96618138b2220eb50d722d5fc9f20b2e1913ba16",
+      "owner": "inherited R1 or B/integrator"
+    },
+    {
+      "path": "backend/tests/unit/test_authoring_runtime_bridge.py",
+      "sha256": "d7cea54e99513718a7aafc192574d92222c59048d6d96e660535c29923a1ab82",
+      "owner": "inherited R1 or B/integrator"
+    },
+    {
+      "path": "backend/tests/unit/test_authoring_runtime_bridge_pg.py",
+      "sha256": "483febffb4dfeca25dc5f52cd7acbcf839db9a60300dc26fb7aec5afa2dcecd4",
+      "owner": "inherited R1 or B/integrator"
+    },
+    {
+      "path": "backend/tests/unit/test_b2_fix10.py",
+      "sha256": "67acdd63d4474f0a3ca353e12e842292534d686face84441e495cad3857322b6",
+      "owner": "inherited R1 or B/integrator"
+    },
+    {
+      "path": "backend/tests/unit/test_b2_fix11.py",
+      "sha256": "f616ce447fc4d922f7af575132d579798fb150fe6882cb6cb5834ee96e5f387d",
+      "owner": "inherited R1 or B/integrator"
+    },
+    {
+      "path": "backend/tests/unit/test_b2_gate6.py",
+      "sha256": "5726dd76f5be1367bb83371d795683a2def71fcc89e157a336c59e1b66821e9b",
+      "owner": "inherited R1 or B/integrator"
+    },
+    {
+      "path": "backend/tests/unit/test_b2_gate_policy.py",
+      "sha256": "142caf55cfc87c087ae002d1011c17c78f38590c43ff26c05eea9525e0072c6e",
+      "owner": "inherited R1 or B/integrator"
+    },
+    {
+      "path": "backend/tests/unit/test_b2_r1.py",
+      "sha256": "06ca7e4af1006c32721ce12560c2cb7f93b4a8bd7383b18c154a530bac0295e2",
+      "owner": "inherited R1 or B/integrator"
+    },
+    {
+      "path": "backend/tests/unit/test_b2_r1_chain_pg.py",
+      "sha256": "ba909c8f63d0c1f33eedbef6fdc8e3920faab5a350534fb565b95abcc5c51b70",
+      "owner": "inherited R1 or B/integrator"
+    },
+    {
+      "path": "backend/tests/unit/test_packet_narrative.py",
+      "sha256": "ab24aca7fbeb2c5aa4f21e2848f31476387b3ae381c4f6b5e5fe2c3bb1641305",
+      "owner": "inherited R1 or B/integrator"
+    },
+    {
+      "path": "backend/tests/unit/test_packet_narrative_pg.py",
+      "sha256": "eebb80397e5f048c6c24c2eb42163e422d6416fd0aa967b2dbf11d18b96d993b",
+      "owner": "inherited R1 or B/integrator"
+    },
+    {
+      "path": "backend/tests/unit/test_packet_narrative_policy.py",
+      "sha256": "ac253200e305ff9d532c8693eccc501f6864c970093de3cee029eefd37696018",
+      "owner": "inherited R1 or B/integrator"
+    },
+    {
+      "path": "backend/tests/unit/test_packet_v2.py",
+      "sha256": "924593d30c2e450235c403e7a33573c6afce89884ad081c94b1f9fc4ea2c340d",
+      "owner": "inherited R1 or B/integrator"
+    },
+    {
+      "path": "backend/tests/unit/test_packet_v2_capacity.py",
+      "sha256": "a010db700f56f89ce65cf802db3f084f6770cfcdcf0b15655e2f8f76734611ef",
+      "owner": "inherited R1 or B/integrator"
+    },
+    {
+      "path": "backend/tests/unit/test_packet_v2_fixes.py",
+      "sha256": "1fd1218f078728ab5a661f55564356a8a5ab01d1750baad76b183ac43adcf640",
+      "owner": "inherited R1 or B/integrator"
+    },
+    {
+      "path": "backend/tests/unit/test_packet_v2_gate_contract.py",
+      "sha256": "974ee11f622a3e389234f72ca813dc353d780066ac24256d8969c78b94d9f4d2",
+      "owner": "inherited R1 or B/integrator"
+    },
+    {
+      "path": "backend/tests/unit/test_packet_v2_pg.py",
+      "sha256": "ca4a86198bb6fa571e7657df7f73cde59a244ef0f1c0b54041f913786bb2d5f7",
+      "owner": "inherited R1 or B/integrator"
+    },
+    {
+      "path": "backend/tests/unit/test_packet_v2_transport_pg.py",
+      "sha256": "502efa35b19841a4711f48d413c71a1391ba175410be3f33540b41bc1631ec47",
+      "owner": "inherited R1 or B/integrator"
+    }
+  ],
+  "tracked_diff": {
+    "path": "tasks/b2-runtime/checkpoint-R2.patch",
+    "sha256": "9f6b3d1cf935491d403d932a7fab894e55235734fd1931bbd942f490cf25ef5e",
+    "basis": "cumulative whitelisted tracked changes from HEAD, includes inherited uncommitted B2 changes"
+  },
+  "manifest_self_excluded": true,
+  "verification": "tasks/b2-runtime/r2-evidence/verification.json",
+  "tests": {
+    "focused": {
+      "passed": 194,
+      "seconds": 147.365,
+      "log": "tasks/b2-runtime/r2-evidence/focused-regression.log"
+    },
+    "final_strengthened_pg": {
+      "passed": 3,
+      "seconds": 20.15,
+      "log": "tasks/b2-runtime/r2-evidence/junction1-final.log"
+    }
+  },
+  "transfer": "Read only listed files and verify hashes. Do not copy the active tree or overwrite another owner. Recheck prerequisite hashes before reuse.",
+  "junction2_pending": [
+    "member exact capability acceptance and existing template guard wiring",
+    "approved real route capacity/defaults",
+    "real-model member runs"
+  ],
+  "model_calls": 0,
+  "business_database_writes": 0,
+  "git_index_changed": false
+}

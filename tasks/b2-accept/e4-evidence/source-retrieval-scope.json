@@ -1,0 +1,14 @@
+{
+  "retrieval_scope_columns": [
+    "visibility_scope",
+    "owner_user_id",
+    "folder_id"
+  ],
+  "retrieval_scope": [
+    {
+      "visibility_scope": "user",
+      "owner_user_id": "0e4039da-86f6-4705-8017-c33d7a84a8d7",
+      "folder_id": null
+    }
+  ]
+}

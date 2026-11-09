@@ -1,0 +1,110 @@
+import {lightSignature} from '@/lib/authoring-light';
+import {ApiRequestError,type AuthoringBridge,type BridgeConfirmation,type AuthoringFormApplyResult} from '@/lib/api';
+export type BridgeStep='draft'|'generate'|'version'|'trial'|'result'|'publish';
+export type BridgeSection='target'|'background'|'columns'|'labels'|'references';
+export const bridgeSections:Record<BridgeSection,string>={target:'检查哪些记录',background:'还要参考哪些记录',columns:'病程先整理这些要点',labels:'结果用词放在哪一类',references:'这份资料怎样用'};
+export const bridgeCategoryLabels={no_concern:'正常',issue:'有问题',manual_required:'需人工'} as const;
+export function bridgeMissing(data:AuthoringBridge,value:BridgeConfirmation):{section:BridgeSection;message:string}[] {
+  const errors:{section:BridgeSection;message:string}[]=[];
+  if(!value.target.source_id||!value.target.mode)errors.push({section:'target',message:'请选择从样例中选择名称，或这一类记录全部检查。'});
+  else if(value.target.mode==='exact_names'&&(!value.target.exact_names.length||!value.target.sample_version_ids.length))errors.push({section:'target',message:'请勾选至少一个名称，或选择“这一类记录全部检查”。'});
+  if(value.background_source_ids===null)errors.push({section:'background',message:'请选择记录类别，或明确选择“不额外参考其他记录”。'});
+  if(value.columns===null)errors.push({section:'columns',message:'请核对病程栏目；也可以删除全部栏目。'});
+  const missing=data.labels.filter(l=>!value.label_categories[l.id]);
+  if(missing.length)errors.push({section:'labels',message:`还有 ${missing.length} 个结论词没归类。`});
+  for(const q of data.reference_questions)if(!value.reference_roles.some(r=>r.file_id===q.file_id&&r.aspect_id===q.aspect_id)){
+    if(!errors.some(e=>e.section==='references'))errors.push({section:'references',message:`请说明《${q.name}》在“${q.aspect_label}”中怎样使用。`});
+  }
+  return errors;
+}
+export function bridgeBackground(data:AuthoringBridge,value:BridgeConfirmation) {
+  return value.background_source_ids?.length?`同一病历的全部${value.background_source_ids.map(id=>data.sources.find(s=>s.id===id)?.label||'所选记录').join('、')}作为参考背景。`:'不额外参考其他记录。';
+}
+export function bridgeError(error:unknown) {
+  if(error instanceof ApiRequestError){
+    if(error.status===410)return '生成准备已过期，请重新查看后生成。你的选择已保留。';
+    if(error.status===403)return '你目前没有执行这项操作的权限。草稿和选择已保留，请重新核对所选材料。';
+    const code=error.error_code||error.detail||error.message;
+    const blocking=(error.raw_detail as {blocking?:unknown}|null)?.blocking;
+    if(Array.isArray(blocking)&&blocking.includes('material_block_unavailable:record.original_pages'))return '这类检查需要的病历读取能力还没有对普通成员开放，请联系管理员。草稿和选择已保留。';
+    if(Array.isArray(blocking)&&blocking.some(b=>typeof b==='string'&&/^(material_block_unavailable|packet_v2_capability_unavailable):[a-z0-9_./]+$/.test(b)))return '这类检查需要的能力暂未开放，请联系管理员。草稿和选择已保留。';
+    const messages:Record<string,string>={
+      bridge_source_descriptor_unavailable:'当前来源还没有可核准的逐条记录描述，草稿已保留。',
+      bridge_runtime_unavailable:'当前还不能生成试跑版本，草稿和选择已保留。请联系管理员处理。',
+      bridge_runtime_profile_unavailable:'当前还不能生成试跑版本，草稿和选择已保留。请联系管理员处理。',
+      bridge_source_unsupported:'这类材料还不能按你要求的单位逐条检查。草稿已保留。',
+      bridge_narrative_scope_unavailable:'暂时无法确认哪些病程文字能用于整理。草稿已保留，请联系管理员处理。',
+      bridge_checkpoint_required:'检查要求已修改。请先保存完整草稿，再生成新版本。',
+      bridge_source_changed:'选用的材料已经变化，请重新查看后再生成。你的选择已保留。',
+      bridge_sample_changed:'选用的样例已经变化，请重新查看后再生成。你的选择已保留。',
+      bridge_revision_conflict:'这些选择已在其他页面修改，请重新查看。本页选择仍保留。',
+      form_revision_conflict:'草稿已在其他页面修改，请重新查看。本页选择仍保留。',
+      bridge_prepare_required:'检查要求或选择已修改，请重新查看后生成。',
+      form_source_changed:'检查要求或选择已修改，请重新查看后生成。',
+      questionnaire_runtime_not_open:'当前还不能保存这次试跑的关联，结果仍保留。请联系管理员处理。',
+    };
+    if(messages[code])return messages[code];
+    const detail=error.raw_detail as {message?:unknown}|null;
+    const text=detail?.message;
+    if(typeof text==='string'&&text.length<=240&&/[\u3400-\u9fff]/.test(text)&&!/[\r\n]|[a-z][a-z0-9]+_[a-z0-9_]+|Traceback|https?:\/\//i.test(text))return text;
+  }
+  return '操作未完成，草稿和选择已保留，请稍后重试。';
+}
+export function bridgeRequiresRefresh(error:unknown) {
+  return error instanceof ApiRequestError&&(error.status===410||error.status===409||['bridge_source_changed','bridge_sample_changed','bridge_reference_changed'].includes(error.error_code||''));
+}
+export function bridgeStepFromUrl():BridgeStep {
+  if(typeof window==='undefined')return 'draft';
+  const value=new URL(window.location.href).searchParams.get('bridge_step');
+  return ['draft','generate','version','trial','result','publish'].includes(value||'')?value as BridgeStep:'draft';
+}
+export function setBridgeUrl(step:BridgeStep,version?:AuthoringFormApplyResult|null,runId?:string|null) {
+  const url=new URL(window.location.href);url.searchParams.set('bridge_step',step);
+  if(version)url.searchParams.set('bridge_version',version.version_id);else url.searchParams.delete('bridge_version');
+  if(runId)url.searchParams.set('bridge_run',runId);else url.searchParams.delete('bridge_run');
+  window.history.replaceState(window.history.state,'',url);
+}
+export function focusBridgeSection(section:BridgeSection) {
+  const target=document.getElementById(`bridge-${section}`);target?.focus();target?.scrollIntoView?.({block:'start',behavior:window.matchMedia?.('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
+}
+
+/** Reuse unchanged author edits when a new complete checkpoint replaces the old one.
+ * This only proposes UI choices; the server validates their anchors, ACL and content on save/generate.
+ * Comparisons are exact author fields, never clinical text interpretation or runtime inference.
+ */
+export function rebaseBridgeChoices(data:AuthoringBridge,draft:import('@/lib/api').AuthoringFormDraft):BridgeConfirmation {
+  const previous=data.confirmation,next=structuredClone(data.suggestions);
+  if(!previous||previous.capabilities_hash!==next.capabilities_hash)return next;
+  const old=draft.authoring_checkpoints?.find(c=>c.checkpoint_id===previous.checkpoint_id);
+  const current=draft.authoring_checkpoints?.find(c=>c.checkpoint_id===next.checkpoint_id)||draft.authoring_checkpoint;
+  if(!old?.core_rules||!current?.core_rules)return next;
+  const answer=(checkpoint:NonNullable<typeof current>,key:import('@/lib/authoring-light').CoreKey)=>checkpoint.core_rules?.find(r=>r.key===key)?.effective_answer||checkpoint.core_rules?.find(r=>r.key===key)?.core_answer;
+  const same=(a:unknown,b:unknown)=>lightSignature(a)===lightSignature(b);
+  if(answer(old,'C2')?.key==='C2'&&answer(current,'C2')?.key==='C2'&&same(answer(old,'C2'),answer(current,'C2'))&&data.sources.some(s=>s.id===previous.target.source_id&&s.target_supported)){
+    next.target=structuredClone(previous.target);next.object_unit=previous.object_unit;next.background_source_ids=previous.background_source_ids?.filter(id=>data.sources.some(s=>s.id===id))??null;
+  }
+  const oldLabels=answer(old,'C10'),newLabels=answer(current,'C10');
+  if(oldLabels?.key==='C10'&&newLabels?.key==='C10')for(const label of newLabels.labels){
+    if(same(oldLabels.labels.find(l=>l.id===label.id),label)&&previous.label_categories[label.id])next.label_categories[label.id]=previous.label_categories[label.id];
+  }
+  const oldAspects=answer(old,'C1'),newAspects=answer(current,'C1'),oldStandards=answer(old,'C3'),newStandards=answer(current,'C3');
+  const referenced=(checkpoint:NonNullable<typeof current>,aspectId:string)=>{
+    const standards=answer(checkpoint,'C3');const ids=standards?.key==='C3'?standards.standards.find(s=>s.aspect_id===aspectId)?.file_ids||[]:[];
+    return (checkpoint.reference_bindings||[]).filter(r=>ids.includes(String(r.file_id))).sort((a,b)=>String(a.file_id).localeCompare(String(b.file_id)));
+  };
+  const sameJudgement=new Set(data.aspects.filter(a=>oldAspects?.key==='C1'&&newAspects?.key==='C1'&&oldStandards?.key==='C3'&&newStandards?.key==='C3'
+    &&oldAspects.aspects.some(x=>x.id===a.id)&&newAspects.aspects.some(x=>x.id===a.id)
+    &&same(oldAspects.aspects.find(x=>x.id===a.id),newAspects.aspects.find(x=>x.id===a.id))
+    &&same(oldStandards.standards.find(x=>x.aspect_id===a.id),newStandards.standards.find(x=>x.aspect_id===a.id))
+    &&same(referenced(old,a.id),referenced(current,a.id))).map(a=>a.id));
+  const unchanged=new Set([...sameJudgement].filter(()=>same(answer(old,'C4'),answer(current,'C4'))));
+  if(previous.columns?.length===0)next.columns=[];
+  else if(previous.columns){
+    const retained=previous.columns.flatMap(c=>{const ids=c.aspect_ids.filter(id=>unchanged.has(id));return ids.length?[{...structuredClone(c),aspect_ids:ids}]:[];});
+    const used=new Set(retained.map(c=>c.id));
+    const proposed=(next.columns||[]).filter(c=>c.aspect_ids.some(id=>!unchanged.has(id))).map(c=>{let id=c.id;let suffix=0;while(used.has(id))id=`${c.id}-${++suffix}`;used.add(id);return {...c,id};});
+    next.columns=[...retained,...proposed];
+  }
+  next.reference_roles=previous.reference_roles.filter(r=>sameJudgement.has(r.aspect_id)&&data.reference_questions.some(q=>q.aspect_id===r.aspect_id&&q.file_id===r.file_id));
+  return next;
+}

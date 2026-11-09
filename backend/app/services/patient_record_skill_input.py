@@ -93,8 +93,14 @@ def parse_input(conn, version, inputs, *, user_id, input_files=None, case_id=Non
     from app.services.launch_contract_service import validate_encounter_launch_contract
     validate_encounter_launch_contract(version)
     refresh_resource(conn, encounter.model_dump(), user_id, refresh_source=refresh_source)
-    from app.services.patient_record_models import resolve_skill_run_model
-    resolve_skill_run_model(conn)  # Missing/wrong routes fail before persistence.
+    from app.services.packet_v2_contract import enabled as packet_v2_enabled, freeze_route
+    if packet_v2_enabled(version):
+        from app.services.per_check_packet_contract import object_value, validate_packet_declaration
+        validate_packet_declaration(version)
+        freeze_route(conn, object_value(version, 'skill_config')['packet_runtime'], version=version)
+    else:
+        from app.services.patient_record_models import resolve_skill_run_model
+        resolve_skill_run_model(conn)  # Missing/wrong routes fail before persistence.
     return {k: v for k, v in inputs.items() if k != key}, encounter.model_dump()
 
 

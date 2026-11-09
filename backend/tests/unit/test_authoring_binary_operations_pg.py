@@ -5,6 +5,7 @@ import json
 import subprocess
 from pathlib import Path
 import unittest
+import unittest.mock
 from unittest.mock import patch
 from uuid import uuid4
 from app.schemas.authoring_form import AuthoringFormInput, FormAsset, FormAssetOperation
@@ -221,8 +222,12 @@ class BinaryFormOperationsPGTests(unittest.TestCase):
                  patch('subprocess.run', side_effect=available_image) as image_probe:
                 result = self.generate(draft, prepared)
             if role == 'script':
-                image_probe.assert_called_once_with(["docker", "image", "inspect", "skill-runtime:latest"],
-                                                    capture_output=True, timeout=15)
+                # Other subprocesses (e.g. the catalog's local approval-scope git
+                # lookup) may pass through; the image is still probed exactly once.
+                probes = [c for c in image_probe.call_args_list
+                          if c.args and c.args[0] == ["docker", "image", "inspect", "skill-runtime:latest"]]
+                self.assertEqual(probes, [unittest.mock.call(["docker", "image", "inspect", "skill-runtime:latest"],
+                                                             capture_output=True, timeout=15)])
             self.assertEqual((Path(self.row(result)['bundle_root_path']) / expected).read_bytes(), payload)
         for role, name, payload in [('script','run.py',b'\0binary'),('script','run.bin',b'text'),('readme','guide.pdf',b'%PDF-1.4')]:
             fid=self.asset(name,payload)

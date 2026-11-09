@@ -216,7 +216,7 @@ class PolicyTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'uncovered'):
             sources.assert_source_coverage([*_static_keys(), SourceKey(source_id='workflow_v2',item_id='new_node')], policy)
         catalogs = json.loads((ROOT / 'tasks/platform-capability/inventory/catalogs.json').read_text())
-        self.assertEqual(set(policy.source_catalogs), {c['catalog_id'] for c in catalogs} | {'material_blocks','material_templates'})
+        self.assertEqual(set(policy.source_catalogs), {c['catalog_id'] for c in catalogs} | {'material_blocks','material_templates','packet_v2'})
         with (ROOT / 'tasks/platform-capability/inventory/capabilities.csv').open(encoding='utf-8-sig') as snapshot:
             rows = list(csv.DictReader(snapshot))
         current = {(k.source_id,k.item_id) for k in _static_keys()}

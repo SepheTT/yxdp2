@@ -1,0 +1,27 @@
+{
+  "phase": "admin",
+  "errors": [
+    "run:0:complete_success_required",
+    "run:0:missing:compiled_candidate_hash",
+    "run:0:missing:preparation_seal_hash",
+    "run:0:missing:report_hash",
+    "run:0:missing:request_manifest_hash",
+    "run:0:missing:route_identity_hash",
+    "run:0:missing:run_id",
+    "run:0:missing:saved_version_hash",
+    "run:0:missing:skill_version_id",
+    "run:0:missing:source_snapshot_hash",
+    "run:0:real_admin_model_path_required",
+    "run:1:complete_success_required",
+    "run:1:missing:preparation_seal_hash",
+    "run:1:missing:report_hash",
+    "run:1:missing:request_manifest_hash",
+    "run:1:missing:route_identity_hash",
+    "run:1:missing:run_id",
+    "run:1:real_admin_model_path_required"
+  ],
+  "complete_manifest": false,
+  "model_calls": 0,
+  "approval": "pending",
+  "member_final_acceptance": "pending"
+}

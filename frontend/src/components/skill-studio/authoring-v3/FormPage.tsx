@@ -48,6 +48,9 @@ import type { AuthoringAssist, ReviewEdit } from "@/lib/api";
 
 import { WorkflowSavedCardPage } from "./workflow-cards/WorkflowSavedCardPage";
 import { RuntimeCapabilityAcceptanceNotice } from "../RuntimeCapabilityAcceptanceNotice";
+import { QuestionnaireWorkspace } from "./QuestionnaireWorkspace";
+import { LightQuestionnaireWorkspace } from "./LightQuestionnaireWorkspace";
+import { emptyForm } from "./form-content";
 
 export function FormPage({ savedVersion }: { savedVersion?: { skillId: string; versionId: string } }) {
   const params = useSearchParams();
@@ -58,7 +61,11 @@ function FormEntryPage() {
   const state = useAuthoringForm();
   const [returnTo, setReturnTo] = useState("/skill-studio");
   // A brand-new ability opens on "describe first"; saved drafts, versions and workflow mode do not.
-  const [describing, setDescribing] = useState(false);
+  const [describing, setDescribing] = useState(() => {
+    if (typeof window === 'undefined') return true;
+    const params = new URL(window.location.href).searchParams;
+    return !params.get('draft_id') && !(params.get('skill_id') && params.get('version_id'));
+  });
   const describeOpen = useRef(false);
   const [filled, setFilled] = useState<{ empty: string[]; fallback: AuthoringFormTextDraft["fallback_reason"]; multiStep: boolean; text: string } | null>(null);
   const [publishedVersion, setPublishedVersion] = useState<string | null>(null);
@@ -112,6 +119,7 @@ function FormEntryPage() {
   const revising = !workflow && (!!preserved || !!state.draft?.last_applied_generation?.apply_result);
   // Adding the first file can autosave a draft; only leaving this screen closes the description.
   const showDescribe = describing && !loading;
+  const workflowChild = typeof window !== 'undefined' && new URL(window.location.href).searchParams.has('workflow_context');
   describeOpen.current = showDescribe;
   useEffect(() => {
     if (state.generated && !workflow) {
@@ -163,6 +171,13 @@ function FormEntryPage() {
   function switchToWorkflow(text: string) {
     state.change({ ...emptyWorkflowForm(), purpose: text, assets: formRef.current.assets, basis_file_ids: formRef.current.basis_file_ids });
     setDescribing(false); window.setTimeout(() => void state.save(), 0);
+  }
+  function beginQuestions(text: string) {
+    state.change({...emptyForm, name:formRef.current.name, assets:formRef.current.assets,
+      basis_file_ids:formRef.current.basis_file_ids,
+      authoring_questions:{schema_version:'authoring_questions/v2',original_requirement:text}});
+    setDescribing(false);
+    window.setTimeout(()=>void state.save(),0);
   }
   function update(next: Partial<AuthoringFormCommonInput> & Partial<Pick<AbilityAuthoringFormInput, "processing" | "record_variant" | "focus_scope_label" | "body" | "show_normal_items" | "batch_report">>) {
     const merged = { ...formRef.current, ...next, ...(next.processing === "document" ? { operation: undefined } : {}) };
@@ -325,10 +340,11 @@ function FormEntryPage() {
     return (abilityProcessing === "document" ? result.document_batch_entry || result : result).version_id;
   }
   function renderAbilityFlow() {
-    const nav = <StepNav step={showDescribe ? 1 : step} states={stepStates} notes={stepNotes} hasRules={hasRules}
+    const nav = <StepNav questions={showDescribe && !workflowChild} step={showDescribe ? 1 : step} states={stepStates} notes={stepNotes} hasRules={hasRules}
       onOpen={target => { if (!showDescribe && state.draft) setStep(target); }} />;
     if (showDescribe) return <>{modeTabs}{nav}<DescribeFirst disabled={disabled} onFill={fillFromText}
-      materials={materialsCard()} onSkip={text => { if (text.trim()) update({ purpose: text }); setDescribing(false); }} /></>;
+      onQuestions={workflowChild ? undefined : beginQuestions}
+      materials={workflowChild ? materialsCard() : <p className="text-sm">下一步可选择资料库中已有的授权原文；现在可以只写需求。</p>} onSkip={text => { if (text.trim()) update({ purpose: text }); setDescribing(false); }} /></>;
     if (step === 1) return <>{nav}{childReturn}{saveFailed}<DescribeSettings mode={modeTabs} name={nameCard} processing={processingCard} basis={basisField} materials={materialsCard()} onNext={() => setStep(2)} /></>;
     if (step === 2) return <>{nav}{childReturn}{saveFailed}
       {filled?.multiStep && <p role="note" className="rounded-md border p-4 text-sm">你的描述像是要分几步做，可以改用流程模式（你写的描述会一起带过去）。
@@ -403,7 +419,7 @@ function FormEntryPage() {
               <span className="w-full min-w-0"><span className="block font-medium">{option.title}</span><span className="mt-2 block text-xs font-normal leading-5 text-muted-foreground">{option.hint}</span></span>
             </Button>)}
           </div>
-          {form.processing === "encounter" && <div className="space-y-2"><label htmlFor="record-report" className="text-sm">病历检查侧重</label>
+          {!form.authoring_questions && form.processing === "encounter" && <div className="space-y-2"><label htmlFor="record-report" className="text-sm">病历检查侧重</label>
             <Select value={form.record_variant} disabled={disabled} onValueChange={value => update({ record_variant: value as AbilityAuthoringFormInput["record_variant"] })}>
               <SelectTrigger id="record-report" className="w-full sm:w-64"><SelectValue /></SelectTrigger><SelectContent>
                 <SelectItem value="general_record_check">病历逐项检查</SelectItem><SelectItem value="medication_review">用药点评报告</SelectItem>
@@ -412,7 +428,7 @@ function FormEntryPage() {
             <Input id="focus-scope-label" maxLength={100} value={form.focus_scope_label || ""} disabled={disabled}
               onChange={event => update({ focus_scope_label: event.target.value })} />
           </div>}
-          {form.processing === "document" ? <p className="text-sm">资料从哪来：使用下方依据资料中选定的文档，运行时只补充说明。</p> : <ExternalOperationSource form={form} disabled={disabled || busy} onChange={operation => {
+          {form.authoring_questions ? <p className="text-sm">这里只登记材料形态；来源角色和字段由你在②确认，运行接线尚未开放。</p> : form.processing === "document" ? <p className="text-sm">资料从哪来：使用下方依据资料中选定的文档，运行时只补充说明。</p> : <ExternalOperationSource form={form} disabled={disabled || busy} onChange={operation => {
             const { operation: previous, ...rest } = form;
             state.change(operation ? { ...rest, operation } : rest);
           }} />}
@@ -461,6 +477,26 @@ function FormEntryPage() {
   // Autosave stops after a failed save; the four screens have no save button, so say so and offer one.
   const saveFailed = dirty && !busy && !!state.error && !conflict && <p role="status" className="flex flex-wrap items-center gap-2 rounded-md border p-3 text-sm">
     改动还没保存上，原因见页面顶部。<Button size="sm" variant="outline" disabled={disabled} onClick={() => void state.save()}>重新保存</Button></p>;
+  // Do not mount a legacy editor before the persisted opt-in marker is known.
+  // Its catalog/review effects would otherwise run during the first paint.
+  const awaitingRestore = !state.draft && typeof window !== 'undefined'
+    && (new URL(window.location.href).searchParams.has('draft_id')
+      || new URL(window.location.href).searchParams.has('skill_id'));
+  if (awaitingRestore) return <><Header breadcrumbs={[{label:'能力',href:returnTo},{label:'继续填写'}]}/><Main>
+    {state.error ? <div role="alert"><p>{state.error}</p><Button variant="outline" onClick={()=>void state.load(state.loadFailedId||new URL(window.location.href).searchParams.get('draft_id')||'version')}>重新加载填写内容</Button></div>
+      : <p role="status">正在加载保存的填写内容…</p>}
+  </Main></>;
+  if (!workflow && (form.authoring_questions?.schema_version==='authoring_questions/v3'
+      || !state.draft && showDescribe && !workflowChild)) return <LightQuestionnaireWorkspace state={state} returnTo={returnTo}
+        onLoad={id=>{setDescribing(false);void state.load(id);}}/>;
+  if (!workflow && form.authoring_questions) return <>
+    <QuestionnaireWorkspace key={state.draft?.form_draft_id || 'new-questionnaire'} state={state} names={names}
+      name={nameCard} processing={processingCard} basis={basisField} returnTo={returnTo} onLoad={id=>{setDescribing(false);void state.load(id);}}/>
+    <EnhancedFilePicker open={pickerOpen} referenceDocumentsOnly authoringBindableOnly maxFiles={100}
+      excludeFileIds={new Set(form.basis_file_ids)} onClose={()=>setPickerOpen(false)} onConfirm={selection=>{
+        selectBasis(selection.map(item=>item.file.file_id));setPickerOpen(false);
+      }}/>
+  </>;
   const abilityFlow = renderAbilityFlow();
   if (showDescribe && workflow) return <><Header breadcrumbs={[{ label: '能力', href: returnTo }, { label: '创建流程' }]} /><Main className="space-y-4"><DescribeFirst disabled={disabled} onFill={fillFromText} onSkip={text => { if (text.trim()) update({ purpose: text }); setDescribing(false); }} materials={materialsCard()} /></Main></>;
   if (workflow && form.batch_plan) return <><Header breadcrumbs={[{ label: '能力', href: returnTo }, { label: '逐项检查再汇总' }]} /><Main className="space-y-4">

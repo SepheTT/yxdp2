@@ -1,0 +1,15 @@
+{
+  "domain": "medication",
+  "sample": "MC01674",
+  "actor_role": "admin",
+  "actor_id": "admin",
+  "form_draft_id": "dc0482ec-d880-4b0f-973f-35e851340dc1",
+  "skill_version_id": "ad6e3525-db13-4fc4-8a15-b93df74f7ebd",
+  "run_id": "1514a291-3fa5-4a1d-a058-fbbf818c6fd6",
+  "frozen_reference_hash": "db5781c36ed3bbf1dae30cd9700a46a5408c2573851f21008588f007ec4574f4",
+  "reference_count": 1,
+  "expected_reference_file_ids": [
+    "0c54cee6-2ead-48c3-973a-081b9eb6f63c"
+  ],
+  "source_owner": "saved B1 C3 method references and exact runtime document scope"
+}

@@ -48,13 +48,16 @@ def stop_label(reason):
 def validate_capacity(value):
     if value is None:
         return None
-    if not isinstance(value, dict) or set(value) - set(QWEN_CAPACITY):
+    if not isinstance(value, dict) or set(value) - (set(QWEN_CAPACITY) | {'packet_v2'}):
         raise ValueError('model_capacity_invalid')
     for key in ('accepted_input_tokens', 'effective_input_tokens', 'output_tokens'):
         if type(value.get(key)) is not int or value[key] <= 0:
             raise ValueError('model_capacity_invalid')
     if value['effective_input_tokens'] > value['accepted_input_tokens']:
         raise ValueError('model_capacity_invalid')
+    if value.get('packet_v2') is not None:
+        from app.services.packet_v2_capacity import RoutePolicy
+        RoutePolicy.model_validate(value['packet_v2'])
     return deepcopy(value)
 
 
@@ -240,7 +243,17 @@ def freeze_version(conn, version, *, record=False):
     from app.llm.registry_runtime import resolve_chat_completion_target
     from app.core.database import loads_json
     cfg = version.get('llm_config') or loads_json(version.get('llm_config_json'), {}) or {}
-    if record:
+    from app.services.packet_v2_contract import enabled as packet_v2_enabled
+    packet_v2 = packet_v2_enabled(version)
+    if packet_v2:
+        from app.services.per_check_packet_contract import object_value
+        from app.services.packet_v2_contract import RuntimeConfig
+        from app.services.packet_v2_contract import resolve_runtime_route
+        runtime = RuntimeConfig.model_validate(object_value(version, 'skill_config').get('packet_runtime')).model_dump()
+        target = resolve_runtime_route(conn, runtime, version)
+        if target.model_name != runtime['model']:
+            raise ValueError('packet_model_exact_name_required')
+    elif record:
         from app.services.patient_record_models import resolve_skill_run_model
         target = resolve_skill_run_model(conn)
     else:
@@ -257,6 +270,11 @@ def freeze_version(conn, version, *, record=False):
     budget.update(model_name=target.model_name if isinstance(target.model_name, str) else None,
         model_id=resolved.model_id if isinstance(getattr(resolved, 'model_id', None), str) else None,
         config_version=resolved.config_version if type(getattr(resolved, 'config_version', None)) is int else None)
+    if packet_v2:
+        from app.services.packet_v2_capacity import freeze_capacity
+        capacity_contract = freeze_capacity(target, runtime)
+        budget.update(S=capacity_contract['input_budget'], O=capacity_contract['output_reserve_tokens'], concurrency=runtime['concurrency'],
+            C=runtime['total_token_limit'], C_base=runtime['total_token_limit'], packet_v2=True, packet_capacity=capacity_contract)
     if record:
         # The skill alone has no encounter identity. Launch completes this
         # snapshot after bind_run, in the same transaction as the run INSERT.
@@ -269,7 +287,7 @@ def freeze_version(conn, version, *, record=False):
 def record_text_budget(frozen, text_basis):
     """Only single-record cumulative input changes; all other guards survive."""
     budget = deepcopy(frozen)
-    if budget.get('route') != 'record':
+    if budget.get('route') != 'record' or budget.get('packet_v2'):
         return budget
     for key in ('record_text_chars', 'record_text_chars_source',
                 'record_text_chars_unavailable_reason', 'record_text_version_id',
@@ -354,7 +372,7 @@ def workflow_tool_budget(base, workflow):
 def apply_budget(loop, frozen, *, objects=None):
     if not isinstance(frozen, dict) or frozen.get('schema_version') != 'runtime-limits/v1':
         return False
-    budget = frozen if objects is None else derive_budget(
+    budget = frozen if objects is None or frozen.get('packet_v2') else derive_budget(
         {k:frozen[k] for k in ('S','O','capacity_source')}, route=frozen['route'],
         checks=frozen['checks'], objects=objects, concurrency=frozen['concurrency'])
     if objects is not None:
@@ -363,7 +381,7 @@ def apply_budget(loop, frozen, *, objects=None):
     loop.max_output = budget['O']
     if budget['route'] != 'general' or loop.max_total_input is not None:
         loop.max_total_input = budget['C']
-        if objects is None and budget.get('object_count', 1) > 1:
+        if objects is None and budget.get('object_count', 1) > 1 and not frozen.get('packet_v2'):
             # One object of a batch: its fair share of the shared pool, so a heavy
             # object degrades only itself instead of starving the objects after it.
             loop.max_total_input = -(-budget['C'] // budget['object_count'])
@@ -558,3 +576,125 @@ def table_completion(projection, marker):
     return dict(expected=len(rows),submitted=submitted,resolved=resolved,missing=len(rows)-submitted,
         status='complete' if submitted==len(rows) else 'partial' if submitted else 'not_completed',items=rows,
         notice=conclusion_notice(rows))
+
+
+def freeze_packet_pool(conn, run_id, runtime):
+    """Extend the existing parent input pool, without resetting prior attempts."""
+    from app.core.database import fetch_one, dumps_json, loads_json
+    row = fetch_one(conn, 'SELECT options_json FROM general_runs WHERE run_id=%s FOR NO KEY UPDATE', (run_id,))
+    options = loads_json(row['options_json'], {})
+    pool = options.setdefault('_runtime_input_pool', {})
+    limits = {k:runtime[k] for k in ('total_token_limit', 'stage_token_limit', 'authorized_batch_token_limit') if runtime.get(k) is not None}
+    if 'packet_attempts' in pool:
+        if pool['packet_limits'] != limits:
+            raise ValueError('packet_pool_limits_changed')
+        return
+    pool.update(packet_limits=limits, packet_attempts={}, packet_overrun=False)
+    execute(conn, 'UPDATE general_runs SET options_json=%s WHERE run_id=%s', (dumps_json(options), run_id))
+    conn.commit()
+
+
+def packet_occupancy(pool):
+    attempts = pool['packet_attempts'].values()
+    return dict(known=sum(a['actual'] for a in attempts if a['state'] == 'settled'),
+        unknown=sum(a['reserved'] for a in attempts if a['state'] == 'unknown'),
+        inflight=sum(a['reserved'] for a in attempts if a['state'] == 'inflight'))
+
+
+def packet_budget_block(pool, reserved):
+    """An overrun is historical disclosure, not an admission veto."""
+    occupancy = packet_occupancy(pool)
+    occupied = sum(occupancy.values())
+    violations = {name: dict(limit=limit, remaining=limit-occupied, deficit=occupied+reserved-limit)
+        for name, limit in pool['packet_limits'].items() if occupied+reserved > limit}
+    return dict(reason='remaining_tokens_insufficient', occupancy=occupancy,
+        requested_reservation=reserved, violated_limits=violations) if violations else None
+
+
+def reserve_packet_attempt(target, payload, attempt_id, *, count_receipt):
+    """Persist one U(input)+max(output) reservation per HTTP attempt, atomically.
+
+    The same attempt is charged to each frozen ancestor scope (record, stage,
+    authorized batch) in one transaction. Locks always go from root to leaf.
+    """
+    from app.core.database import get_conn, fetch_one, fetch_all, dumps_json, loads_json
+    from app.services.tool_loop_budget import ToolLoopBudgetExceeded
+    from app.services.check_items_contract import digest
+    source = getattr(target, 'source_context', {}) or {}
+    run_id = source.get('general_run_id')
+    if not run_id:
+        raise ValueError('packet_budget_run_required')
+    if count_receipt['messages_hash'] != digest(payload['messages']):
+        raise ValueError('packet_count_receipt_changed')
+    reserved = count_receipt['reserved_tokens']
+    with get_conn() as conn:
+        owners = fetch_all(conn, '''WITH RECURSIVE lineage AS (
+            SELECT run_id,parent_run_id,options_json,0 AS depth FROM general_runs WHERE run_id=%s
+            UNION ALL SELECT p.run_id,p.parent_run_id,p.options_json,l.depth+1 FROM general_runs p
+            JOIN lineage l ON p.run_id=l.parent_run_id WHERE l.depth<16)
+            SELECT run_id,(SELECT bool_or(depth=16 AND parent_run_id IS NOT NULL) FROM lineage) AS lineage_invalid
+            FROM lineage WHERE options_json::jsonb #> '{_runtime_input_pool,packet_attempts}' IS NOT NULL
+            ORDER BY depth DESC''', (run_id,))
+        if not owners:
+            raise ValueError('packet_budget_pool_required')
+        if owners[0]['lineage_invalid']:
+            raise ValueError('packet_budget_lineage_invalid')
+        from app.services.check_items_contract import digest
+        updates = []
+        for owner in owners:
+            row = fetch_one(conn, 'SELECT options_json FROM general_runs WHERE run_id=%s FOR NO KEY UPDATE', (owner['run_id'],))
+            options = loads_json(row['options_json'], {})
+            pool = options['_runtime_input_pool']
+            if attempt_id in pool['packet_attempts']:
+                raise ValueError('packet_budget_attempt_already_reserved')
+            block = packet_budget_block(pool, reserved)
+            if block:
+                block.update(owner_run_id=owner['run_id'], attempt_id=attempt_id)
+                # Nothing has been reserved in any scope. Retain a content-free
+                # explanation on the requesting run without changing pool usage.
+                execute(conn, """UPDATE general_runs SET options_json=jsonb_set(
+                    COALESCE(options_json,'{}')::jsonb,'{_packet_budget_last_block}',%s::jsonb)::text
+                    WHERE run_id=%s""", (dumps_json(block), run_id))
+                conn.commit()
+                error = ToolLoopBudgetExceeded('total_token_cap')
+                error.budget_details = block
+                raise error
+            pool['packet_attempts'][attempt_id] = dict(state='inflight', reserved=reserved, actual=None,
+                request_hash=digest(payload), run_id=run_id, count_receipt=deepcopy(count_receipt))
+            updates.append((options,owner['run_id']))
+        for options, owner_id in updates:
+            execute(conn, 'UPDATE general_runs SET options_json=%s WHERE run_id=%s', (dumps_json(options), owner_id))
+        conn.commit()
+    return dict(run_id=owners[0]['run_id'], run_ids=[o['run_id'] for o in owners], attempt_id=attempt_id, reserved=reserved)
+
+
+def settle_packet_attempt(reservation, usage=None, *, outcome='unknown'):
+    """CAS settlement is idempotent; unknown outcomes keep their full reserve."""
+    if reservation is None:
+        return
+    from app.core.database import get_conn, fetch_one, dumps_json, loads_json
+    actual = None
+    usage = usage or {}
+    if outcome == 'rejected':
+        actual = 0
+    elif all(type(usage.get(k)) is int and usage[k] >= 0 for k in ('prompt_tokens', 'completion_tokens')):
+        # Completion already includes reasoning; prompt includes cached tokens.
+        actual = usage['prompt_tokens'] + usage['completion_tokens']
+    state = 'settled' if actual is not None else 'unknown'
+    with get_conn() as conn:
+        for owner_id in reservation.get('run_ids', [reservation['run_id']]):
+            row = fetch_one(conn, 'SELECT options_json FROM general_runs WHERE run_id=%s FOR NO KEY UPDATE', (owner_id,))
+            options = loads_json(row['options_json'], {})
+            pool = options['_runtime_input_pool']
+            attempt = pool['packet_attempts'][reservation['attempt_id']]
+            if attempt['state'] != 'inflight':
+                # A later known receipt may resolve a previously unknown attempt once.
+                if attempt['state'] != 'unknown' or actual is None:
+                    continue
+            attempt.update(state=state, actual=actual)
+            if actual is not None and actual > attempt['reserved']:
+                pool['packet_overrun'] = True
+                attempt['overrun'] = actual-attempt['reserved']
+            pool['packet_usage'] = packet_occupancy(pool)
+            execute(conn, 'UPDATE general_runs SET options_json=%s WHERE run_id=%s', (dumps_json(options), owner_id))
+        conn.commit()

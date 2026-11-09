@@ -1,0 +1,13 @@
+{
+  "checked_at": "2026-11-09T18:25:39.761710+00:00",
+  "known_actual": 0,
+  "unknown_reserved": 0,
+  "inflight_reserved": 0,
+  "occupied": 0,
+  "remaining": 3000000,
+  "limit": 3000000,
+  "audit_count": 0,
+  "run_count": 0,
+  "active_run_ids": [],
+  "errors": []
+}

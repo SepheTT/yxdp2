@@ -1,0 +1,194 @@
+import assert from 'node:assert/strict';
+import {afterEach,test} from 'node:test';
+import React,{useEffect} from 'react';
+import {JSDOM} from 'jsdom';
+import {webcrypto} from 'node:crypto';
+import type {AuthoringBridge,AuthoringFormDraft,BridgeCandidates,BridgePreview,SavedVersionPreviewDetail} from '@/lib/api';
+import {bridge,completeBridge,savedBridge,draft,generated,skillVersion,detail,clone,trialProgress} from './bridge-fixtures.test-support';
+const dom=new JSDOM('<!doctype html><html><body></body></html>',{url:'http://localhost/skill-studio/create?draft_id=draft-synthetic',pretendToBeVisual:true});
+for(const key of ['window','document','navigator','HTMLElement','HTMLInputElement','HTMLTextAreaElement','Element','Node','NodeFilter','DocumentFragment','MutationObserver','Event','CustomEvent','MouseEvent','KeyboardEvent','FocusEvent'] as const)Object.defineProperty(globalThis,key,{value:dom.window[key],configurable:true});
+Object.assign(globalThis,{React,IS_REACT_ACT_ENVIRONMENT:true,getComputedStyle:dom.window.getComputedStyle.bind(dom.window)});
+Object.defineProperty(globalThis,'crypto',{value:webcrypto,configurable:true});dom.window.HTMLElement.prototype.scrollIntoView=()=>{};dom.window.confirm=()=>true;
+const api=require('@/lib/api') as typeof import('@/lib/api');
+function mock(path:string,exports:unknown){const id=require.resolve(path);require.cache[id]={id,filename:id,loaded:true,exports} as never;}
+let stored:AuthoringBridge=bridge(),run=detail('partial'),saveFailure:unknown=null,generateFailure:unknown=null,prepareFailure:unknown=null,saveWait:Promise<void>|null=null,generateWait:Promise<void>|null=null,gateReady=false,gateWaiting=true,publishFailure=false,trialMode='success';
+const calls:{name:string;payload:any}[]=[],edited:(string|undefined)[]=[],downloads:{blob:Blob;name:string}[]=[];
+let runnerProps:any=null,previewResult:BridgePreview|null=null;
+mock('@/lib/api',{...api,
+  getAuthoringBridge:async(_id:string,sourceId?:string)=>{calls.push({name:'get',payload:sourceId});const result=clone(stored);if(sourceId)result.suggestions.target.source_id=sourceId;return result;},
+  saveAuthoringBridge:async(_id:string,payload:any)=>{calls.push({name:'save',payload:clone(payload)});if(saveWait)await saveWait;if(saveFailure)throw saveFailure;stored={...stored,confirmation:clone(payload.confirmation),confirmation_current:true,bridge_revision:stored.bridge_revision+1};return clone(stored);},
+  listAuthoringBridgeCandidates:async(_id:string,query:any):Promise<BridgeCandidates>=>{calls.push({name:'candidates',payload:query});const names=Array.from({length:24},(_,i)=>({name:`名称${String(i+1).padStart(2,'0')}`,count:i%3+1})).filter(n=>n.name.includes(query.search||''));return {source_revision:7,source_id:query.source_id,version_id:query.version_id,identity:{},sample:null,total:names.length,page:query.page,page_size:20,unknown_rows:0,items:names.slice((query.page-1)*20,query.page*20)};},
+  previewAuthoringBridge:async(_id:string,payload:any)=>{calls.push({name:'preview',payload:clone(payload)});return previewResult?clone(previewResult):{source_revision:7,identity:{},object_count:4,check_count:2,item_count:8,background_count:6,unknown_count:0,objects:[],sample:null};},
+  prepareAuthoringForm:async(_id:string,payload:any)=>{calls.push({name:'prepare',payload});if(prepareFailure)throw prepareFailure;return {source_revision:7,prepared_hash:'prepared',checks_review_hash:'reviewed',checks:[],issues:[],checks_status:'deterministic'};},
+  generateAuthoringForm:async(_id:string,payload:any)=>{calls.push({name:'generate',payload});if(generateWait)await generateWait;if(generateFailure)throw generateFailure;stored=savedBridge();return clone(generated);},
+  getAuthoringForm:async()=>({...draft(),generation:{source_revision:7,checks:[],issues:[],apply_result:generated}}),
+  listSkillVersions:async()=>[skillVersion()],getSkillDetail:async()=>({visibility_scope:'user'}),
+  getPatientRecordVersion:async(id:string)=>({version_id:id,encounter_id:id==='record-a'?'encounter-a':'encounter-b',upload_sequence:1,identifier_summary:[],status:'active',processing:{classification:{run_ready:true}}}),
+  getSavedVersionPreview:async()=>{calls.push({name:'read-run',payload:run.run_id});return clone(run);},
+  cancelSavedVersionPreview:async(id:string)=>{calls.push({name:'cancel',payload:id});return {run_id:id,cancel_requested:true,status:'running',cancelled:false};},
+  getDecisionPublishGate:async()=>{calls.push({name:'gate',payload:null});return {ready:gateReady,items:[{code:'record_admin_review',passed:gateReady,message:gateReady?'管理员已核对批准，可以发布。':gateWaiting?'等待管理员核对批准。':'请先完成符合发布要求的试跑。'},{code:'trial_ready',passed:gateReady||gateWaiting,message:'试跑记录已核对。'}]};},
+  publishSkillVersion:async(...args:any[])=>{calls.push({name:'publish',payload:args});if(publishFailure)throw Error('synthetic publish failure');return {};},
+});
+mock('@/components/layout/header',{Header:()=>null});
+mock('@/components/chat/PatientRecordPicker',{PatientRecordPicker:({open,onSelect,onClose,title}:any)=>open?<section role="dialog" aria-label={title}><button onClick={()=>{onSelect({encounterId:'encounter-a',versionId:'record-a',label:'样例甲'});onClose();}}>使用样例甲</button><button onClick={()=>{onSelect({encounterId:'encounter-b',versionId:'record-b',label:'样例乙'});onClose();}}>使用样例乙</button></section>:null});
+mock('@/components/skill-editor/TestRunner',{__esModule:true,default:(props:any)=>{runnerProps=props;useEffect(()=>{calls.push({name:'runner',payload:{skillId:props.skillId,skillVersionId:props.skillVersionId,inputs:props.inputs}});void props.onSavedVersionRunChange({runId:'run-synthetic',running:trialMode==='running',detail:clone(run)});},[]);return null;}});
+mock('@/lib/artifact-export',{downloadBlob:(blob:Blob,name:string)=>downloads.push({blob,name})});
+const {BridgeWorkspace}=require('./BridgeWorkspace') as typeof import('./BridgeWorkspace');
+const {BridgeGeneratePanel}=require('./BridgeGeneratePanel') as typeof import('./BridgeGeneratePanel');
+const {BridgePublishPanel}=require('./BridgePublishPanel') as typeof import('./BridgePublishPanel');
+const {render,screen,fireEvent,cleanup,act,within}=require('@testing-library/react') as typeof import('@testing-library/react');
+async function settle(ms=20){for(const style of document.querySelectorAll('style'))style.textContent=style.textContent?.replace(/[^{}]*:has\([^)]*\)\{[^}]*\}/g,'')||'';await act(async()=>{await new Promise(r=>setTimeout(r,ms));});}
+const onDraft=(_d:AuthoringFormDraft)=>{};const onRecordPreview=async(id:string)=>{calls.push({name:'attach',payload:id});};
+async function mount(step='draft',data:AuthoringBridge=bridge(),savedDraft=draft()){stored=clone(data);window.history.replaceState(null,'',`/skill-studio/create?draft_id=draft-synthetic&bridge_step=${step}`);render(<BridgeWorkspace draft={savedDraft} returnTo="/skill-studio" onEdit={key=>edited.push(key)} onDraft={onDraft} onRecordPreview={onRecordPreview}/>);await settle();}
+async function click(name:string|RegExp){fireEvent.click(screen.getByRole('button',{name}));await settle();}
+async function fill(){fireEvent.click(screen.getByRole('radio',{name:/这一类记录全部检查/}));for(const [word,category] of [['符合','正常'],['需处理','有问题'],['待核','需人工']]){const group=screen.getByRole('group',{name:`“${word}”`});fireEvent.click(within(group).getByRole('radio',{name:category}));}await settle();}
+function controlled(data=bridge()){function Harness(){const [value,setValue]=React.useState(clone(data.suggestions));return <BridgeGeneratePanel draftId="draft-synthetic" data={data} value={value} disabled={false} attempted={false} onChange={setValue} onSourceChange={async()=>{}} onEditWords={()=>{}} onSample={()=>{}}/>;}return render(<Harness/>);}
+afterEach(()=>{cleanup();calls.length=0;edited.length=0;downloads.length=0;stored=bridge();run=detail('partial');saveFailure=null;generateFailure=null;prepareFailure=null;saveWait=null;generateWait=null;gateReady=false;gateWaiting=true;publishFailure=false;runnerProps=null;previewResult=null;trialMode='success';});
+test('approved complete draft has one main generation action, no demo switches and no auto generation/run',async()=>{await mount();assert.ok(screen.getByRole('heading',{level:1,name:'草稿已完成，尚未生成版本'}));assert.ok(screen.getByRole('button',{name:'生成可试跑的版本'}));assert.equal(calls.some(c=>['prepare','generate','runner'].includes(c.name)),false);assert.equal(screen.queryByText('查看示例'),null);assert.equal(screen.queryByText('查看状态'),null);});
+test('four visible sections unless a material role is ambiguous; no default target mode or result category',async()=>{await mount('generate');assert.equal(screen.queryByRole('region',{name:'这份资料怎样用'}),null);assert.equal(screen.getAllByRole('radio').some(r=>(r as HTMLInputElement).checked),false);assert.ok(screen.getByText('已备好 2 / 4 处'));await click('确认并生成第 1 版');assert.ok(screen.getByText('还有 2 处需要选择，其他内容已保留'));assert.equal(calls.some(c=>c.name==='prepare'),false);});
+test('name selection survives search, pagination, viewing selected, changing sample and all-mode round trip',async()=>{controlled();await click('选择样例');await click('使用样例甲');fireEvent.click(screen.getByRole('radio',{name:/从样例中选择名称/}));await settle();fireEvent.click(screen.getByRole('checkbox',{name:/名称01/}));await click('下一页');fireEvent.click(screen.getByRole('checkbox',{name:/名称21/}));await click('查看已选（2）');assert.ok(screen.getByRole('checkbox',{name:'名称01'}));assert.ok(screen.getByRole('checkbox',{name:'名称21'}));await click('查看样例名称');fireEvent.change(screen.getByRole('searchbox',{name:'查找名称'}),{target:{value:'名称02'}});await settle(300);assert.ok(screen.getByText(/已选 2 个名称/));await click('更换 / 补充样例');await click('使用样例乙');fireEvent.click(screen.getByRole('radio',{name:/这一类记录全部检查/}));await settle();assert.equal(screen.queryByRole('searchbox',{name:'查找名称'}),null);fireEvent.click(screen.getByRole('radio',{name:/从样例中选择名称/}));await settle();assert.ok(screen.getByText(/已选 2 个名称/));await click('查看已选（2）');assert.equal(screen.getAllByRole('checkbox').filter(c=>(c as HTMLInputElement).checked).length,2);});
+test('background editor distinguishes an empty list from explicit no additional background',async()=>{controlled();const section=screen.getByRole('region',{name:'还要参考哪些记录'});fireEvent.click(within(section).getByRole('button',{name:'修改'}));await settle();const dialog=screen.getByRole('dialog');fireEvent.click(within(dialog).getByRole('checkbox',{name:'类别甲'}));fireEvent.click(within(dialog).getByRole('checkbox',{name:'类别乙'}));fireEvent.click(within(dialog).getByRole('button',{name:'保存参考背景'}));await settle();assert.ok(screen.getByText('请选择记录类别，或明确选择“不额外参考其他记录”。'));fireEvent.click(within(dialog).getByRole('checkbox',{name:'不额外参考其他记录'}));fireEvent.click(within(dialog).getByRole('button',{name:'保存参考背景'}));await settle();assert.ok(within(section).getByText('不额外参考其他记录。'));});
+test('column edit validates title, purpose, unique title and aspect; deleting all never resurrects suggestions',async()=>{controlled();await click('添加栏目');await click('保存栏目');assert.ok(screen.getByText('请填写栏目名称。'));assert.ok(screen.getByText('请说明要整理哪些内容。'));assert.ok(screen.getByText('请至少选择一个使用此栏目的检查方面。'));const dialog=screen.getByRole('dialog');fireEvent.change(within(dialog).getByLabelText('栏目名称'),{target:{value:'方面甲相关记载'}});fireEvent.change(within(dialog).getByLabelText('整理哪些内容'),{target:{value:'核对相关内容'}});fireEvent.click(within(dialog).getByRole('checkbox',{name:'方面甲'}));await click('保存栏目');assert.ok(screen.getByText('已有同名栏目，请换一个容易区分的名称。'));await click('取消');await click('删除方面甲相关记载');assert.ok(screen.getByText('本版不整理病程'));assert.equal(screen.queryByRole('button',{name:'修改方面甲相关记载'}),null);});
+test('only ambiguous reference pairs require a role; no whole-form approval buttons are added',async()=>{controlled(bridge(true));assert.ok(screen.getByRole('region',{name:'这份资料怎样用'}));assert.equal(screen.getAllByRole('radio',{name:/作为判断标准|作为补充说明/}).length,2);assert.equal(screen.queryByRole('button',{name:/确认此块|确认资料/}),null);});
+test('save persists incomplete choices server-side and reloading restores them',async()=>{await mount('generate');fireEvent.click(screen.getByRole('radio',{name:/这一类记录全部检查/}));await click('保存，稍后继续');assert.equal(calls.filter(c=>c.name==='save').length,1);assert.equal(stored.confirmation!.target.mode,'all');cleanup();await mount('generate',stored);assert.equal((screen.getByRole('radio',{name:/这一类记录全部检查/}) as HTMLInputElement).checked,true);assert.ok(screen.getByText('已备好 3 / 4 处'));});
+test('generation performs save then deterministic prepare then generate, binds the saved version and does not run automatically',async()=>{await mount('generate');await fill();await click('确认并生成第 1 版');assert.deepEqual(calls.filter(c=>['save','prepare','generate'].includes(c.name)).map(c=>c.name),['save','prepare','generate']);assert.ok(screen.getByRole('heading',{level:1,name:'第 1 版已生成，尚未试跑'}));assert.equal(calls.some(c=>c.name==='runner'),false);await click('查看这一版内容');assert.ok(screen.getByText('这是已经保存的版本原文；当前草稿的修改不能覆盖它。'));});
+test('rapid repeated generate clicks issue exactly one generation and preserve choices after failure',async()=>{await mount('generate');await fill();let release!:()=>void;generateWait=new Promise(r=>{release=r;});const button=screen.getByRole('button',{name:'确认并生成第 1 版'});fireEvent.click(button);fireEvent.click(button);await settle();assert.equal(calls.filter(c=>c.name==='generate').length,1);assert.equal((screen.getByRole('button',{name:'正在生成第 1 版…'}) as HTMLButtonElement).disabled,true);generateFailure=Error('synthetic failure');await act(async()=>{release();await new Promise(r=>setTimeout(r,15));});assert.ok(screen.getByText(/这次未能生成版本，你的选择已保留/));assert.equal((screen.getByRole('radio',{name:/这一类记录全部检查/}) as HTMLInputElement).checked,true);assert.ok(screen.getByRole('button',{name:'重试生成'}));});
+test('expired generation keeps author choices and requires rereading rather than silently generating with new anchors',async()=>{await mount('generate');await fill();prepareFailure=new api.ApiRequestError(410,'expired','bridge_prepare_required');await click('确认并生成第 1 版');assert.ok(screen.getByText(/生成准备已过期/));assert.equal(calls.some(c=>c.name==='generate'),false);assert.equal((screen.getByRole('radio',{name:/这一类记录全部检查/}) as HTMLInputElement).checked,true);assert.equal((screen.getByRole('button',{name:'确认并生成第 1 版'}) as HTMLButtonElement).disabled,true);});
+test('saved partial results restore by exact run/version and remain partial on an outer success response',async()=>{const d=draft();d.generation={source_revision:7,checks:[],issues:[],apply_result:generated,preview_run_id:run.run_id};await mount('result',savedBridge(),d);assert.ok(screen.getByText('已完成的 3 项照常保留；未完成的 3 项不计为正常，不能把本次结果当作全部检查完成。'));assert.ok(screen.getByRole('button',{name:'查看发布前核对'}));assert.equal(calls.some(c=>c.name==='runner'),false);});
+test('result download retains denominator, individual unfinished causes, general policy and deduplicated preparation warnings',async()=>{run=detail('partial');const result=run.output_object!;result.items[0].policy_notice='notice';result.items[0].policy_applied=true;result.items[0].preparation_warnings=[{code:'narrative_proposals_discarded',notice:'不能据此认定原文没有相关记载。',discarded_count:1,discarded:[{segment_id:'segment-a',proposal_index:1}]}];const d=draft();d.generation={source_revision:7,checks:[],issues:[],apply_result:generated,preview_run_id:run.run_id};await mount('result',savedBridge(),d);await click('下载本次结果');assert.equal(downloads.length,1);const text=await downloads[0].blob.text();for(const expected of ['已完成 3 项；未完成 3 项','资料过长，未处理完','病程整理未完成','有 1 项使用通用判断（未定院内口径）','有 1 条要点找不回原文','不代表原文没有相关记载'])assert.ok(text.includes(expected),expected);});
+test('trial is an explicit action bound to saved skill/version and selected encounter; no new version is generated',async()=>{await mount('trial',savedBridge());await click('开始试跑');assert.ok(screen.getByText('请先选择一份病历，再开始试跑。'));await click('选择病历');await click('使用样例甲');await click('开始试跑');assert.deepEqual(calls.find(c=>c.name==='runner')?.payload,{skillId:generated.skill_id,skillVersionId:generated.version_id,inputs:{encounter:{encounter_id:'encounter-a',version_id:'record-a'}}});assert.equal(calls.some(c=>c.name==='generate'),false);assert.equal(calls.filter(c=>c.name==='attach').length,1);});
+test('running and disconnected state prevents duplicate trial and keeps a secondary stop action',async()=>{run={...detail('partial'),status:'running',events:[{event_type:'packet_progress'}]};trialMode='running';await mount('trial',savedBridge());await click('选择病历');await click('使用样例甲');await click('开始试跑');assert.equal(screen.queryByRole('button',{name:'开始试跑'}),null);assert.ok(screen.getByRole('button',{name:'停止试跑'}));assert.ok(screen.getByText('正在逐项检查…'));assert.equal(screen.queryByText('已逐项检查'),null);assert.equal(screen.getByRole('button',{name:'生成版本'}).hasAttribute('disabled'),true);await act(async()=>{await runnerProps.onSavedVersionRunChange({runId:run.run_id,running:false,detail:clone(run),error:'synthetic connection failure'});});assert.ok(screen.getByText('连接已断开，正在查看后台结果，请勿重复试跑。'));await click('停止试跑');assert.equal(calls.filter(c=>c.name==='cancel').length,1);assert.equal((screen.getByRole('button',{name:'正在停止试跑…'}) as HTMLButtonElement).disabled,true);});
+test('publication waiting state uses server gate; author cannot self-approve or fake readiness from a complete report',async()=>{render(<BridgePublishPanel version={generated} versionNumber={1} name="记录核对" detail={detail('success')} stale={false} disabled={false} onBusyChange={()=>{}} onResult={()=>{}} onTrial={()=>{}} onPublished={()=>{}}/>);await settle();assert.ok(screen.getByText('等待管理员核对'));assert.ok(screen.getByRole('button',{name:'刷新核对状态'}));assert.equal(screen.queryByRole('button',{name:'发布第 1 版'}),null);assert.equal(screen.queryByRole('button',{name:'自行批准'}),null);});
+test('server-passed publish still requires existing confirmation and rechecks gate/run; failure retains version and note',async()=>{gateReady=true;publishFailure=true;render(<BridgePublishPanel version={generated} versionNumber={1} name="记录核对" detail={detail('success')} stale={false} disabled={false} onBusyChange={()=>{}} onResult={()=>{}} onTrial={()=>{}} onPublished={()=>{}}/>);await settle();await click('发布第 1 版');assert.equal((screen.getByRole('button',{name:'确认发布'}) as HTMLButtonElement).disabled,true);fireEvent.change(screen.getByLabelText('版本说明（选填）'),{target:{value:'作者的版本说明'}});fireEvent.click(screen.getByRole('checkbox',{name:'我已看过检查项和试跑结果'}));await click('确认发布');assert.ok(screen.getAllByText(/这次未能发布，当前版本和试跑结果已保留/).length>0);assert.equal((screen.getByLabelText('版本说明（选填）') as HTMLTextAreaElement).value,'作者的版本说明');assert.equal(calls.filter(c=>c.name==='publish').length,1);assert.ok(calls.filter(c=>c.name==='gate').length>=2);});
+
+test('search empty state keeps earlier selections and never broadens to all records',async()=>{controlled();await click('选择样例');await click('使用样例甲');fireEvent.click(screen.getByRole('radio',{name:/从样例中选择名称/}));await settle();fireEvent.click(screen.getByRole('checkbox',{name:/名称01/}));fireEvent.change(screen.getByRole('searchbox',{name:'查找名称'}),{target:{value:'没有这个名称'}});await settle(300);assert.ok(screen.getByText('没有找到这个名称'));assert.ok(screen.getByText('试试更短的名称；搜索不会取消已选名称。'));assert.ok(screen.getByText(/已选 1 个名称/));assert.equal((screen.getByRole('radio',{name:/这一类记录全部检查/}) as HTMLInputElement).checked,false);});
+test('failed save preserves choices and retries the same idempotency key',async()=>{await mount('generate');fireEvent.click(screen.getByRole('radio',{name:/这一类记录全部检查/}));saveFailure=Error('synthetic uncertain save');await click('保存，稍后继续');assert.equal((screen.getByRole('radio',{name:/这一类记录全部检查/}) as HTMLInputElement).checked,true);saveFailure=null;await click('保存，稍后继续');const saves=calls.filter(c=>c.name==='save');assert.equal(saves.length,2);assert.equal(saves[0].payload.request_id,saves[1].payload.request_id);assert.equal(stored.confirmation!.target.mode,'all');});
+test('capability-blocked generation explains the gate and retains saved choices without exposing raw details',async()=>{
+  await mount('generate');await fill();
+  generateFailure=new api.ApiRequestError(422,'candidate_invalid','candidate_invalid',undefined,{code:'candidate_invalid',
+    blocking:['material_block_unavailable:record.original_pages'],message:'patient prose /private/source.txt'});
+  await click('确认并生成第 1 版');
+  assert.ok(screen.getByText(/这类检查需要的病历读取能力还没有对普通成员开放，请联系管理员。草稿和选择已保留。/));
+  assert.equal(screen.queryByText(/patient prose|\/private\/|material_block_unavailable/),null);
+  assert.equal((screen.getByRole('radio',{name:/这一类记录全部检查/}) as HTMLInputElement).checked,true);
+  assert.equal(stored.confirmation!.target.mode,'all');assert.ok(screen.getByRole('button',{name:'重试生成'}));
+});
+test('choosing a sample before the first category and changing category retain the record and URL while resetting category-specific choices',async()=>{
+  const data=bridge();data.sources[1].target_supported=true;data.suggestions.target.source_id=null;
+  await mount('generate',data);await click('选择样例');await click('使用样例甲');
+  const category=screen.getByRole('combobox',{name:'记录类别'});
+  fireEvent.change(category,{target:{value:'source-a'}});await settle();
+  const assertSample=()=>{assert.ok(screen.getByText('样例甲'));assert.equal(screen.queryByText('还没有选择样例'),null);
+    const query=new URL(window.location.href).searchParams;assert.equal(query.get('bridge_record'),'record-a');assert.equal(query.get('bridge_encounter'),'encounter-a');};
+  assertSample();fireEvent.click(screen.getByRole('radio',{name:/从样例中选择名称/}));await settle();
+  fireEvent.click(screen.getByRole('checkbox',{name:/名称01/}));
+  fireEvent.change(category,{target:{value:'source-b'}});await settle();assertSample();
+  assert.equal(screen.getAllByRole('radio').some(r=>(r as HTMLInputElement).checked),false);
+  fireEvent.click(screen.getByRole('radio',{name:/从样例中选择名称/}));await settle();
+  assert.ok(screen.getByText(/已选 0 个名称/));assert.ok(calls.some(c=>c.name==='candidates'&&c.payload.source_id==='source-b'&&c.payload.version_id==='record-a'));
+  await click('保存，稍后继续');assert.deepEqual(stored.confirmation!.target.sample_version_ids,['record-a']);
+  assert.deepEqual(stored.confirmation!.target.exact_names,[]);
+});
+test('published success appears only after the actual publish response and keeps the existing scope',async()=>{gateReady=true;let published=0;render(<BridgePublishPanel version={generated} versionNumber={1} name="记录核对" detail={detail('success')} stale={false} disabled={false} onBusyChange={()=>{}} onResult={()=>{}} onTrial={()=>{}} onPublished={()=>{published++;}}/>);await settle();await click('发布第 1 版');fireEvent.click(screen.getByRole('checkbox',{name:'我已看过检查项和试跑结果'}));await click('确认发布');assert.equal(published,1);assert.ok(screen.getByRole('heading',{name:'第 1 版已发布。'}));assert.equal(screen.getByRole('link',{name:'查看技能'}).getAttribute('href'),'/skills/skill-synthetic?version_id=version-one');assert.ok(screen.getByText('仅本人'));});
+
+test('refresh restores the chosen trial record from a revalidated pointer without substituting a new record or starting a run',async()=>{
+  stored=savedBridge();window.history.replaceState(null,'','/skill-studio/create?draft_id=draft-synthetic&bridge_step=trial&bridge_record=record-b&bridge_encounter=encounter-b');
+  const element=<BridgeWorkspace draft={draft()} returnTo="/skill-studio" onEdit={()=>{}} onDraft={onDraft} onRecordPreview={onRecordPreview}/>;render(element);await settle();assert.ok(screen.getByRole('button',{name:'更换病历'}));assert.equal(calls.some(c=>c.name==='runner'),false);
+  cleanup();render(element);await settle();assert.equal(calls.some(c=>c.name==='runner'),false);await click('开始试跑');assert.equal(calls.find(c=>c.name==='runner')!.payload.inputs.encounter.version_id,'record-b');assert.equal(calls.find(c=>c.name==='runner')!.payload.inputs.encounter.encounter_id,'encounter-b');
+});
+
+function crossSampleBridge() {
+  const data=completeBridge();data.confirmation!.target={source_id:'source-a',mode:'exact_names',
+    exact_names:['名称01','名称21','共有名称'],sample_version_ids:['record-a','record-b']};
+  data.suggestions=clone(data.confirmation!);
+  data.samples=[{encounter_id:'encounter-a',version_id:'record-a',label:'样例甲'},
+    {encounter_id:'encounter-b',version_id:'record-b',label:'样例乙'}];
+  data.selected_name_samples={'名称01':['record-a'],'名称21':['record-b'],'共有名称':['record-a','record-b']};
+  return data;
+}
+test('cross-sample zero-match preview sends a separate view pointer and preserves the entire global confirmation',async()=>{
+  const data=crossSampleBridge();data.confirmation!.target.exact_names=['名称01'];data.suggestions=clone(data.confirmation!);
+  data.selected_name_samples={'名称01':['record-a']};previewResult={source_revision:7,identity:{},sample:data.samples[1],objects:[],
+    object_count:0,check_count:2,item_count:0,background_count:3,unknown_count:0};
+  controlled(data);await settle();await click('用这个样例看看会查哪些记录');
+  assert.deepEqual(calls.find(c=>c.name==='preview')!.payload,{expected_revision:7,confirmation:data.confirmation,sample_version_id:'record-b'});
+  assert.ok(screen.getByText('本样例将检查 0 条记录、2 个方面，共 0 项。'));
+  assert.ok(screen.getByText('这个样例中没有符合所选名称的记录。可以更换样例，已选名称仍保留。'));
+  assert.equal(screen.queryByRole('alert'),null);fireEvent.click(screen.getByText('关闭',{selector:'button'}));await settle();await click('查看已选（1）');
+  for(const name of data.confirmation!.target.exact_names)assert.equal((screen.getByRole('checkbox',{name}) as HTMLInputElement).checked,true);
+  assert.equal(calls.some(c=>['prepare','generate','runner'].includes(c.name)),false);
+});
+test('changing the preview sample preserves both samples and every chosen name',async()=>{
+  const data=crossSampleBridge();controlled(data);await settle();await click('更换 / 补充样例');await click('使用样例甲');
+  await click('用这个样例看看会查哪些记录');const payload=calls.find(c=>c.name==='preview')!.payload;
+  assert.equal(payload.sample_version_id,'record-a');assert.deepEqual(payload.confirmation.target.sample_version_ids,['record-a','record-b']);
+  assert.deepEqual(payload.confirmation.target.exact_names,data.confirmation!.target.exact_names);
+});
+test('selected view uses server name origins even for a local name missing from the current candidate page',async()=>{
+  controlled(crossSampleBridge());await settle();assert.equal(screen.queryByRole('checkbox',{name:/名称21/}),null);
+  await click('查看已选（3）');
+  const origin=(name:string)=>screen.getByRole('checkbox',{name}).closest('label')!.textContent;
+  assert.match(origin('名称01')!,/来自其他已选样例：样例甲/);
+  assert.match(origin('名称21')!,/来自：样例乙/);assert.doesNotMatch(origin('名称21')!,/其他已选样例/);
+  assert.match(origin('共有名称')!,/来自：样例甲、样例乙/);
+});
+test('refresh and all-mode round trip retain server-provided name provenance',async()=>{
+  const data=crossSampleBridge();await mount('generate',data);await click('查看已选（3）');assert.ok(screen.getByText('来自其他已选样例：样例甲'));
+  fireEvent.click(screen.getByRole('radio',{name:/这一类记录全部检查/}));await settle();await click('保存，稍后继续');
+  assert.deepEqual(stored.confirmation!.target.sample_version_ids,['record-a','record-b']);
+  assert.deepEqual(stored.confirmation!.target.exact_names,data.confirmation!.target.exact_names);
+  cleanup();await mount('generate',stored);fireEvent.click(screen.getByRole('radio',{name:/从样例中选择名称/}));await settle();
+  await click('查看已选（3）');assert.ok(screen.getByText('来自其他已选样例：样例甲'));assert.ok(screen.getByText('来自：样例乙'));
+});
+test('unavailable or unconfirmed provenance stays pending and is never guessed from the candidate page',async()=>{
+  const data=crossSampleBridge();data.selected_name_samples={'名称01':['revoked-sample'],'名称21':[]};
+  controlled(data);await settle();await click('查看已选（3）');
+  assert.equal(screen.getAllByText('名称来源待核对').length,3);assert.equal(screen.queryByText(/来自其他已选样例/),null);
+  assert.equal(screen.getAllByRole('checkbox').filter(c=>(c as HTMLInputElement).checked).length,3);
+});
+test('selected name origins update only after the server save response supplies the projection',async()=>{
+  const data=crossSampleBridge();data.selected_name_samples={};await mount('generate',data);await click('查看已选（3）');
+  assert.equal(screen.getAllByText('名称来源待核对').length,3);
+  stored.selected_name_samples={'名称01':['record-a'],'名称21':['record-b']};
+  fireEvent.click(screen.getByRole('checkbox',{name:'共有名称'}));await click('保存，稍后继续');
+  assert.ok(screen.getByText('来自其他已选样例：样例甲'));assert.ok(screen.getByText('来自：样例乙'));
+  assert.equal(screen.queryByText('名称来源待核对'),null);
+});
+test('a selected literal name matching a JavaScript prototype key cannot invent a provenance row',async()=>{
+  const data=crossSampleBridge();data.suggestions.target.exact_names=['__proto__'];data.selected_name_samples={};
+  controlled(data);await settle();await click('查看已选（1）');assert.ok(screen.getByText('名称来源待核对'));
+});
+test('without durable stage projection an active preview remains trial-in-progress with no completed stages',async()=>{
+  run={...detail('partial'),status:'running',events:[]};trialMode='running';await mount('trial',savedBridge());
+  await click('选择病历');await click('使用样例甲');await click('开始试跑');
+  assert.ok(screen.getByText('试跑中'));assert.equal(screen.queryByText('已完成'),null);
+  const stages=screen.getByRole('list',{name:'试跑进度'});assert.equal(stages.querySelector('[aria-current="step"]'),null);
+});
+test('persisted trial stages override legacy events and do not infer earlier completion from the current stage',async()=>{
+  const progress=trialProgress('judgement');progress.stages.find(s=>s.code==='source_read')!.state='pending';
+  progress.stages.find(s=>s.code==='judgement')!.pages={total:3,completed:1,failed:0,running:1,pending:1};
+  run={...detail('partial'),status:'running',packet_progress:progress,events:[{event_type:'report'}]};trialMode='running';
+  await mount('trial',savedBridge());await click('选择病历');await click('使用样例甲');await click('开始试跑');
+  const stages=screen.getByRole('list',{name:'试跑进度'});
+  assert.match(stages.querySelector('[aria-current="step"]')!.textContent!,/正在逐项检查/);
+  assert.equal(screen.queryByText('已读取材料'),null);assert.equal(screen.queryByText('已汇总结果'),null);
+  assert.ok(screen.getByText('已处理 1 / 3 组'));assert.ok(screen.getByText('阶段结束表示该步骤已返回；检查完成程度以最终报告为准。'));
+});
+test('narrative segment progress and missing-item followup come from the returned ledger projection',async()=>{
+  const progress=trialProgress('narrative');progress.stages.find(s=>s.code==='narrative')!.segments={total:3,completed:1,failed:1,running:1,pending:0};
+  run={...detail('partial'),status:'running',packet_progress:progress};trialMode='running';
+  await mount('trial',savedBridge());await click('选择病历');await click('使用样例甲');await click('开始试跑');
+  assert.ok(screen.getByText('已整理完成 1 / 3 段；1 段未完成'));assert.equal(screen.queryByText('已逐项检查'),null);
+  const followup=trialProgress('followup');Object.assign(followup.stages.find(s=>s.code==='followup')!,{requested_pages:2,response_pages:1});
+  await act(async()=>{await runnerProps.onSavedVersionRunChange({runId:run.run_id,running:true,detail:{...run,packet_progress:followup}});});
+  assert.ok(screen.getByText('正在补充未完成项…'));assert.ok(screen.getByText('已返回 1 / 2 组补充结果'));
+  assert.equal(screen.queryByText('已逐项检查'),null);
+  assert.match(screen.getByRole('list',{name:'试跑进度'}).querySelector('[aria-current="step"]')!.textContent!,/正在补充未完成项/);
+});
+test('a restored running trial uses saved stage states and hides a declared unnecessary narrative step',async()=>{
+  const data=savedBridge(),d=draft();data.generations[0].preview_run_ids=['run-synthetic'];data.generations[0].preview_run_id='run-synthetic';
+  run={...detail('partial'),status:'running',packet_progress:trialProgress('summarizing',false)};
+  await mount('trial',data,d);assert.ok(screen.getByText('正在汇总结果…'));
+  assert.equal(screen.queryByText('正在整理病程…'),null);assert.equal(screen.queryByText('已整理病程'),null);
+  assert.ok(screen.getByText('已逐项检查'));assert.equal(calls.some(c=>c.name==='runner'),false);
+});

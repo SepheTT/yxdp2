@@ -28,7 +28,7 @@ class CatalogAcceptanceTests(unittest.TestCase):
     def proofs(self, entries=None):
         """Populate the EXISTING gate's required fields, never the deployed index."""
         return [AcceptanceRef(record_id='synthetic:' + binding['id'], kind='real_data',
-            entry_ref=EntryRef(**{k: entry[k] for k in ('id', 'version', 'variant') if k in entry}),
+            entry_ref=catalog.binding_entry_ref(entry, binding),
             binding_ref=binding['id'], status='passed', code_revision='unit-test-revision',
             implementation_hash=binding['implementation_hash'], dependencies=self.dependencies,
             dataset_ref='tests/fixtures/synthetic', protocol_ref='tests/fixtures/synthetic',
@@ -42,7 +42,7 @@ class CatalogAcceptanceTests(unittest.TestCase):
             return catalog.build_runtime_capability_catalog(include_resources=False, **kwargs)
 
     def test_deployed_index_covers_every_exact_binding_and_discloses_gaps(self):
-        expected = {(e['id'], str(e['version']), e.get('variant'), b['id'])
+        expected = {(e['id'], str(e['version']), b.get('variant') or e.get('variant'), b['id'])
                     for e in self.original['entries'] for b in e['bindings']}
         actual = {(r.entry_ref.id, str(r.entry_ref.version), r.entry_ref.variant, r.binding_ref)
                   for r in self.index.records if r.kind == 'real_data'}

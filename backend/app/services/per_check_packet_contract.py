@@ -11,7 +11,10 @@ MODE = 'per_check_packet/v1'
 INTERNAL_KEY = '_packet_execution'
 CHECK_FIELDS = ('local_instructions', 'focus_fields', 'references', 'local_rule_ids',
                 'aspects', 'input_scope', 'basis_policy')
-CONTENT_FIELDS = ('packet_execution', 'shared_instructions', 'local_rules', 'object_scope')
+# Authorable declarations only. output_contract / answer_scope_policy are host
+# opt-ins frozen at admission; accepting them from a draft would forge policy.
+CONTENT_FIELDS = ('packet_execution', 'shared_instructions', 'local_rules', 'object_scope',
+                  'packet_runtime', 'answer_contract', 'judgement_policy')
 
 
 class ContentModel(BaseModel):
@@ -23,8 +26,11 @@ class ContentModel(BaseModel):
 
 
 class PacketExecution(ContentModel):
-    mode: Literal['per_check_packet/v1']
-    packet_spec_version: Literal[1]
+    mode: Literal['per_check_packet/v1', 'per_check_packet/v2']
+    packet_spec_version: Literal[1, 2]
+    group_by: Literal['record'] | None = None
+    page_unit: Literal['object_with_all_checks'] | None = None
+    evidence_policy: Literal['layered_evidence/v1'] | None = None
 
     @model_validator(mode='before')
     @classmethod
@@ -33,21 +39,36 @@ class PacketExecution(ContentModel):
             raise ValueError('packet_spec_version_invalid')
         return value
 
+    @model_validator(mode='after')
+    def version_fields(self):
+        if self.mode == 'per_check_packet/v1':
+            if self.packet_spec_version != 1 or any(v is not None for v in (self.group_by, self.page_unit, self.evidence_policy)):
+                raise ValueError('packet_v1_fields_invalid')
+        elif (self.packet_spec_version != 2 or self.group_by != 'record'
+                or self.page_unit != 'object_with_all_checks' or self.evidence_policy != 'layered_evidence/v1'):
+            raise ValueError('packet_v2_fields_required')
+        return self
+
 
 class RecordSource(ContentModel):
-    document_types: list[str] = Field(min_length=1, max_length=12)
-    keywords: list[str] = Field(min_length=1, max_length=12)
+    mode: Literal['all_hits', 'entire_input'] | None = None
+    document_types: list[str] = Field(default_factory=list, max_length=12)
+    keywords: list[str] = Field(default_factory=list, max_length=12)
     association_document_types: list[str] | None = None
     association_keywords: list[str] | None = None
 
     @model_validator(mode='after')
     def validate_terms(self):
-        for terms in (self.document_types, self.keywords, self.association_document_types, self.association_keywords):
-            if terms is not None and (not terms or len(terms) > 12 or len(set(terms)) != len(terms)
+        for index, terms in enumerate((self.document_types, self.keywords, self.association_document_types, self.association_keywords)):
+            if terms is not None and ((not terms and (index >= 2 or self.mode != 'entire_input')) or len(terms) > 12 or len(set(terms)) != len(terms)
                     or any(not t.strip() or len(t) > 100 for t in terms)):
                 raise ValueError('packet_record_source_invalid')
         if self.association_keywords and not self.association_document_types:
             raise ValueError('packet_record_association_source_required')
+        if self.mode != 'entire_input' and (not self.document_types or not self.keywords):
+            raise ValueError('packet_record_source_invalid')
+        if self.mode == 'entire_input' and any((self.document_types, self.keywords, self.association_document_types, self.association_keywords)):
+            raise ValueError('packet_entire_input_cannot_filter')
         return self
 
 
@@ -299,9 +320,12 @@ def validate_packet_declaration(version, *, field_catalog=None, authorized_doc_i
         # Pending policy/associations are content, never an evidence grant. PR1
         # freezes them; require_packet_executor prevents all consumption.
         selectors = (content.get('focus_fields') or []) + (content['input_scope'].get('fields') or [])
+        if cfg['packet_execution']['mode'] != 'per_check_packet/v2' and any(
+                (s.get('record_source') or {}).get('mode') == 'entire_input' for s in selectors):
+            raise ValueError('packet_entire_input_requires_v2')
         if any(s.get('record_source') for s in content.get('focus_fields') or []):
             raise ValueError('packet_record_context_input_scope_required')
-        if any(s.get('record_source') for s in selectors) and contract['object_collection'] != 'medication_entries':
+        if any(s.get('record_source') for s in selectors) and contract['object_collection'] not in ('medication_entries', 'record_source_rows'):
             raise ValueError('packet_record_context_requires_record_adapter')
         if field_catalog is not None:
             for selector in selectors:
@@ -310,12 +334,17 @@ def validate_packet_declaration(version, *, field_catalog=None, authorized_doc_i
         if authorized_doc_ids is not None:
             if any(r['doc_id'] not in authorized_doc_ids for r in content.get('references') or []):
                 raise ValueError('packet_reference_outside_scope')
+    from app.services.packet_v2_contract import enabled, validate
+    if enabled(version):
+        validate(version, contract)
+    elif contract['object_collection'] == 'record_source_rows':
+        raise ValueError('record_source_rows_requires_packet_v2')
     return deepcopy(contract)
 
 
 def reject_external_packet_options(options):
     if isinstance(options, dict):
-        if INTERNAL_KEY in options or 'packet_execution' in options or SCOPE_KEY in options or 'object_scope' in options:
+        if INTERNAL_KEY in options or 'packet_execution' in options or SCOPE_KEY in options or 'object_scope' in options or '_packet_v2_preparation' in options or '_packet_v2_stop_reason' in options or '_packet_v2_blocked' in options:
             raise ValueError('packet_options_host_owned')
         for value in options.values():
             reject_external_packet_options(value)
@@ -324,7 +353,7 @@ def reject_external_packet_options(options):
             reject_external_packet_options(value)
 
 
-def freeze_packet_version(version, *, run_id, references=(), field_catalog=None, content_hash):
+def freeze_packet_version(version, *, run_id, references=(), field_catalog=None, content_hash, route_identity=None):
     """The host supplies ACL-checked identities/catalog and the existing fingerprint."""
     if not packet_enabled(version):
         return None
@@ -346,6 +375,23 @@ def freeze_packet_version(version, *, run_id, references=(), field_catalog=None,
         display=display_for(contract),
         object_collection=contract['object_collection'], input_schema=deepcopy(object_value(version, 'input_schema')),
         field_catalog=catalog, references=references, limits=dict(max_checks=100, max_pairs=10000))
+    from app.services.packet_v2_contract import enabled, validate, MODE as V2
+    if enabled(version):
+        if not route_identity:
+            raise ValueError('packet_frozen_route_required')
+        if not route_identity.get('capacity_contract'):
+            raise ValueError('packet_approved_route_capacity_required')
+        snapshot.update(mode=V2, packet_spec_version=2, source_rows=deepcopy(contract['source_rows']),
+            output_contract='packet-answer/v2',
+            route_identity={k:deepcopy(v) for k,v in route_identity.items() if k != 'capacity_contract'},
+            capacity_contract=deepcopy(route_identity['capacity_contract']), **validate(version, contract))
+        from app.services.packet_v2_contract import validate_bridge_approval
+        validate_bridge_approval(version, snapshot['runtime_config'], snapshot['route_identity'], snapshot['capacity_contract'])
+        from app.services.packet_v2_contract import freeze_tokenizer, ANSWER_SCOPE_POLICY
+        snapshot['answer_scope_policy'] = ANSWER_SCOPE_POLICY
+        snapshot['tokenizer_artifact'] = freeze_tokenizer(version, snapshot['runtime_config'])
+        from app.services.packet_v2_contract import extract_profile
+        snapshot['extract_profile'] = extract_profile(snapshot)
     snapshot['packet_spec_hash'] = digest({k: v for k, v in snapshot.items() if k != 'run_id'})
     snapshot['snapshot_hash'] = digest(snapshot)
     return snapshot
@@ -357,12 +403,14 @@ def validate_packet_snapshot(snapshot, *, run_id, version_id):
             or digest({k: v for k, v in snapshot.items() if k != 'snapshot_hash'}) != snapshot.get('snapshot_hash')
             or digest({k: v for k, v in snapshot.items() if k not in ('run_id', 'packet_spec_hash', 'snapshot_hash')}) != snapshot.get('packet_spec_hash')):
         raise ValueError('packet_snapshot_identity_invalid')
+    if snapshot.get('mode') == 'per_check_packet/v2' and not snapshot.get('capacity_contract'):
+        raise ValueError('packet_capacity_snapshot_required')
 
 
 def public_packet_snapshot(snapshot):
     if snapshot is None:
         return None
-    return dict(mode=snapshot['mode'], execution_available=packet_executor_available(), packet_spec_version=1,
+    return dict(mode=snapshot['mode'], execution_available=packet_executor_available(), packet_spec_version=snapshot['packet_spec_version'],
         packet_spec_hash=snapshot['packet_spec_hash'], limits=deepcopy(snapshot['limits']),
         checks=[dict(check_id=c['check_id'], label=c['label']) for c in snapshot['checks']])
 
@@ -379,9 +427,9 @@ def require_packet_executor(options):
             raise ValueError('packet_executor_not_available')
         frozen=options[INTERNAL_KEY]
         validate_packet_snapshot(frozen,run_id=frozen.get('run_id'),version_id=frozen.get('skill_version_id'))
-        if frozen.get('object_collection') not in ('table_objects','medication_entries'):
+        if frozen.get('object_collection') not in ('table_objects','medication_entries','record_source_rows'):
             raise ValueError('packet_input_adapter_not_available')
-        if any(c.get('local_rule_ids') or c.get('basis_policy') for c in frozen['checks']):
+        if frozen.get('mode') != 'per_check_packet/v2' and any(c.get('local_rule_ids') or c.get('basis_policy') for c in frozen['checks']):
             raise ValueError('packet_pr4_policy_not_available')
 
 

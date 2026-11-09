@@ -1,0 +1,289 @@
+{
+  "domain": "medication",
+  "sample": "MC01674",
+  "actor_role": "admin",
+  "actor_id": "admin",
+  "form_draft_id": "dc0482ec-d880-4b0f-973f-35e851340dc1",
+  "skill_version_id": "ad6e3525-db13-4fc4-8a15-b93df74f7ebd",
+  "run_id": "1514a291-3fa5-4a1d-a058-fbbf818c6fd6",
+  "request_manifest_hash": "978b2569b35228ff99966065c11121af625a8fbe42ef4ccdd6f44ddbd6b64c1e",
+  "calls": [
+    {
+      "audit_call_id": "llma_0e72a18ecf764fb39ddf2472e2859099",
+      "logical_call_id": "llml_b08eed7b0ab84b8b9c99c6aaeb9c7bb0",
+      "retry_index": 0,
+      "run_id": "1514a291-3fa5-4a1d-a058-fbbf818c6fd6",
+      "source_kind": "general_run",
+      "source_id": "1514a291-3fa5-4a1d-a058-fbbf818c6fd6",
+      "task_name": "patient_record_skill_run",
+      "provider_id": "llmp_0129f5bdaaf34b03bc89f4185efb68ef",
+      "model_id": "llmm_20c2c065f6864a4aa8fc458d74c25c53",
+      "model_name": "qwen3.6-35b-a3b",
+      "config_version": 6,
+      "request_hash": "38e169e07d9958441f08d3e07c2de702f66f8a59674c77505e142672c30e8566",
+      "status_code": 200,
+      "prompt_tokens": 22982,
+      "completion_tokens": 6006,
+      "error_kind": null,
+      "created_at": "2026-11-10 03:59:01.345478+08:00",
+      "accounted_tokens": 28988,
+      "cumulative_known_audit_tokens": 308157,
+      "generation_params_sha256": "47495f76d99cc07cf0417ed4d0573a033d28a7c280ecafc366ff802220ebaca4",
+      "generation_params": {
+        "temperature": 0.3,
+        "top_p": 0.95,
+        "max_tokens": 16384,
+        "thinking": "enabled",
+        "finish_reason": "stop"
+      },
+      "audit_metadata": {
+        "stage": "check_packet_v2",
+        "batch_id": "bfb34c978cc1582b140266f86cc19eadbd2672695bcfee3264cc035535b1015d",
+        "segment_index": 1
+      }
+    },
+    {
+      "audit_call_id": "llma_38c6c711dc41429f80eb5613d1ab216c",
+      "logical_call_id": "llml_31b5be14ad2d456a93b6f3b7f2966b14",
+      "retry_index": 0,
+      "run_id": "1514a291-3fa5-4a1d-a058-fbbf818c6fd6",
+      "source_kind": "general_run",
+      "source_id": "1514a291-3fa5-4a1d-a058-fbbf818c6fd6",
+      "task_name": "patient_record_skill_run",
+      "provider_id": "llmp_0129f5bdaaf34b03bc89f4185efb68ef",
+      "model_id": "llmm_20c2c065f6864a4aa8fc458d74c25c53",
+      "model_name": "qwen3.6-35b-a3b",
+      "config_version": 6,
+      "request_hash": "46ceaf4e5d838ef1619a1e3d63eca3d6747cd42f204d2e0304653bd55ab2f9aa",
+      "status_code": 200,
+      "prompt_tokens": 24165,
+      "completion_tokens": 10208,
+      "error_kind": null,
+      "created_at": "2026-11-10 03:59:20.220747+08:00",
+      "accounted_tokens": 34373,
+      "cumulative_known_audit_tokens": 342530,
+      "generation_params_sha256": "0c66dcdce3aa0a9e47b905c4b08eddf17ce89e3c80f21b76e7301df1cf225405",
+      "generation_params": {
+        "temperature": 0.3,
+        "top_p": 0.95,
+        "max_tokens": 16384,
+        "thinking": "enabled",
+        "finish_reason": "stop"
+      },
+      "audit_metadata": {
+        "stage": "check_packet_v2",
+        "batch_id": "dc4d5d600b59e0c29c94812010b7bf19da0f2542994dd68ff13e7472cbec08c7",
+        "segment_index": 0
+      }
+    }
+  ],
+  "requests": [
+    {
+      "item_key": "dc4d5d600b59e0c29c94812010b7bf19da0f2542994dd68ff13e7472cbec08c7",
+      "request_id": "23f3abf623e3a545bcd3eb444b3da363dde4dc676ba685faab847c688c55f382",
+      "identity": {
+        "parent_run": "1514a291-3fa5-4a1d-a058-fbbf818c6fd6",
+        "frozen_skill_hash": "0ad3198cf1cb53421050e62c2c12d3cc7e277845d32f677ddcf224d020cbe458",
+        "record_version": {
+          "encounter_id": "a2fe8de7-3f25-44e8-8873-bbc0e3970f18",
+          "version_id": "e1d53039-7a90-43e9-879f-d8ca2f6110dd"
+        },
+        "page_target_pairs_hash": "c6949b1e85b865750deb2988302f2bee9d6d1e65680aaf363c3c7aad9ea3f38e",
+        "sent_manifest_hash": "9c4db4f0128a50cc857708221b9c868efdeb6747c68517b7475b057be4738148",
+        "policy_version": "layered_evidence/v1",
+        "round_index": 0,
+        "page_key": null
+      },
+      "capacity_receipt": {
+        "schema_version": "packet-count/v1",
+        "messages_hash": "ddb46f0ff028d8dea44e7a087c4e16bd0561b7ac584798db94b15e625fba554a",
+        "capacity_hash": "52bd060c642977bdc102a502773dde0215754ee69df9759458d6349cd3d112bb",
+        "tokenizer_identity": "utf8-byte-upper/v1",
+        "chat_template_identity": "packet-final-messages/v1;utf8-byte-upper/v1;local-envelope-plus64;relay-template-unverified;2026-11-10",
+        "count_policy": "packet-final-messages/v1",
+        "margin_policy": "ceil-1.02-plus-2048/v1",
+        "input_upper_tokens": 79478,
+        "output_reserve_tokens": 32768,
+        "reserved_tokens": 112246
+      },
+      "manifest_hash": "9c4db4f0128a50cc857708221b9c868efdeb6747c68517b7475b057be4738148",
+      "message_hash": "2b09337be404fadf837d2d32906817bdb26c08e6ae6d6243d16766585512649d",
+      "target_pairs": [
+        [
+          "rs_0608d57e9b32fe9a2bc5ac069c2da385",
+          "check_18850ed9100072d361894fc2"
+        ],
+        [
+          "rs_0608d57e9b32fe9a2bc5ac069c2da385",
+          "check_0c95012357a1ec58fe8730b2"
+        ],
+        [
+          "rs_058193d649878049aac7ba73c9e9d837",
+          "check_18850ed9100072d361894fc2"
+        ],
+        [
+          "rs_058193d649878049aac7ba73c9e9d837",
+          "check_0c95012357a1ec58fe8730b2"
+        ],
+        [
+          "rs_9d64717cb3f484670a21a724c40767c2",
+          "check_18850ed9100072d361894fc2"
+        ],
+        [
+          "rs_9d64717cb3f484670a21a724c40767c2",
+          "check_0c95012357a1ec58fe8730b2"
+        ],
+        [
+          "rs_f51c0e4e8e7832b9d1f96408263dc129",
+          "check_18850ed9100072d361894fc2"
+        ],
+        [
+          "rs_f51c0e4e8e7832b9d1f96408263dc129",
+          "check_0c95012357a1ec58fe8730b2"
+        ],
+        [
+          "rs_25614aeaf7a3c6510c783e6e28b96302",
+          "check_18850ed9100072d361894fc2"
+        ],
+        [
+          "rs_25614aeaf7a3c6510c783e6e28b96302",
+          "check_0c95012357a1ec58fe8730b2"
+        ]
+      ],
+      "round_index": 0,
+      "recorded_in_sealed_result": true
+    },
+    {
+      "item_key": "bfb34c978cc1582b140266f86cc19eadbd2672695bcfee3264cc035535b1015d",
+      "request_id": "4f0a35a6a27c0047427bd89b4d6dd74325dc675d86791f5de44d2ba74cd1e904",
+      "identity": {
+        "parent_run": "1514a291-3fa5-4a1d-a058-fbbf818c6fd6",
+        "frozen_skill_hash": "0ad3198cf1cb53421050e62c2c12d3cc7e277845d32f677ddcf224d020cbe458",
+        "record_version": {
+          "encounter_id": "a2fe8de7-3f25-44e8-8873-bbc0e3970f18",
+          "version_id": "e1d53039-7a90-43e9-879f-d8ca2f6110dd"
+        },
+        "page_target_pairs_hash": "2b33925346511cffc49150e160ffc1f578de168feaadaad7503380c6eb66ff42",
+        "sent_manifest_hash": "aa98d92a05693a7bc34435b672ab3e0b7df5072ba50213f625799054df33d05a",
+        "policy_version": "layered_evidence/v1",
+        "round_index": 0,
+        "page_key": null
+      },
+      "capacity_receipt": {
+        "schema_version": "packet-count/v1",
+        "messages_hash": "c314f5560f80e151027ea36fd2c95c88e0aca164f046f356214c0e1824d98e27",
+        "capacity_hash": "52bd060c642977bdc102a502773dde0215754ee69df9759458d6349cd3d112bb",
+        "tokenizer_identity": "utf8-byte-upper/v1",
+        "chat_template_identity": "packet-final-messages/v1;utf8-byte-upper/v1;local-envelope-plus64;relay-template-unverified;2026-11-10",
+        "count_policy": "packet-final-messages/v1",
+        "margin_policy": "ceil-1.02-plus-2048/v1",
+        "input_upper_tokens": 75658,
+        "output_reserve_tokens": 32768,
+        "reserved_tokens": 108426
+      },
+      "manifest_hash": "aa98d92a05693a7bc34435b672ab3e0b7df5072ba50213f625799054df33d05a",
+      "message_hash": "4e19790e09ad61fc8e1c28ad1bd502a2c3e6a8194ac77ffda16e14e82c851c2f",
+      "target_pairs": [
+        [
+          "rs_b38066f1dc9eaaf6807cfc7d1c26a22e",
+          "check_18850ed9100072d361894fc2"
+        ],
+        [
+          "rs_b38066f1dc9eaaf6807cfc7d1c26a22e",
+          "check_0c95012357a1ec58fe8730b2"
+        ],
+        [
+          "rs_77bf8f2e603469e097c029ce82a79ccf",
+          "check_18850ed9100072d361894fc2"
+        ],
+        [
+          "rs_77bf8f2e603469e097c029ce82a79ccf",
+          "check_0c95012357a1ec58fe8730b2"
+        ]
+      ],
+      "round_index": 0,
+      "recorded_in_sealed_result": true
+    }
+  ],
+  "preflight": {
+    "checked_at": "2026-11-09T19:58:04.280334+00:00",
+    "frozen_skill_hash": "0ad3198cf1cb53421050e62c2c12d3cc7e277845d32f677ddcf224d020cbe458",
+    "compiled_candidate_hash": "5b606f2eac53b060952f482afcf9a73d652fd0c824f5c481085b06e5e28c9653",
+    "route_identity": {
+      "model_id": "llmm_20c2c065f6864a4aa8fc458d74c25c53",
+      "model_name": "qwen3.6-35b-a3b",
+      "provider_id": "llmp_0129f5bdaaf34b03bc89f4185efb68ef",
+      "api_base_fingerprint": "ac6cbaa81ae0531b",
+      "config_version": 6
+    },
+    "runtime_config": {
+      "temperature": 0.3,
+      "top_p": 0.95,
+      "thinking": "enabled",
+      "max_tokens": 16384,
+      "output_reserve_tokens": 32768,
+      "concurrency": 4,
+      "total_token_limit": 1000000,
+      "narrative_preparation": {
+        "thinking": "enabled",
+        "max_tokens": 16384,
+        "output_reserve_tokens": 32768,
+        "material_serialized_char_cap": 20000
+      },
+      "model": "qwen3.6-35b-a3b"
+    },
+    "source_snapshot_hash": "3b3ecfc4c558e5cbc9437dd26546ad8e506c0654799818c06d4f514cde77a11e",
+    "source_manifest_hash": "3b3ecfc4c558e5cbc9437dd26546ad8e506c0654799818c06d4f514cde77a11e",
+    "source_file_sha256": "995ecd6dc116c98b1abec5821d1ed0d2b757a36ad628ac3ba60a929743cc9560",
+    "source_parse_run_id": "69855c1e-5feb-422b-b050-02986c136bc9",
+    "planning_basis": "physical declared-scope units; conservative prelaunch projection; not a preparation seal",
+    "preparation_owner": "packet_v2_input.prepare (runtime only); packet_narrative_preparation.plan (this read-only preflight)",
+    "narrative_segments": 1,
+    "narrative_blocked_ranges": 0,
+    "narrative_reserve": 59579,
+    "run_pool_limit": 1000000,
+    "run_limit_owner": "general_task_service.freeze_packet_run_options -> runtime_config.total_token_limit",
+    "atomic_admission_owner": "runtime_limits.reserve_packet_attempt / packet_budget_block",
+    "full_completion_guaranteed": false,
+    "cap_hit_outcome": "partial; not full_success",
+    "usage": {
+      "checked_at": "2026-11-09T19:58:04.280149+00:00",
+      "known_actual": 279169,
+      "unknown_reserved": 0,
+      "inflight_reserved": 0,
+      "occupied": 279169,
+      "remaining": 2720831,
+      "limit": 3000000,
+      "audit_count": 11,
+      "run_count": 5,
+      "active_run_ids": [],
+      "errors": []
+    },
+    "decision": {
+      "allowed": true,
+      "reasons": [],
+      "admission_basis": "all_isolated_usage_plus_frozen_total_token_limit",
+      "known_actual": 279169,
+      "unknown_reserved": 0,
+      "inflight_reserved": 0,
+      "used_and_reserved": 279169,
+      "next_run_limit": 1000000,
+      "projected_occupied": 1279169,
+      "limit": 3000000,
+      "remaining_before": 2720831
+    }
+  },
+  "usage_after": {
+    "checked_at": "2026-11-09T19:59:32.067107+00:00",
+    "known_actual": 342530,
+    "unknown_reserved": 0,
+    "inflight_reserved": 0,
+    "occupied": 342530,
+    "remaining": 2657470,
+    "limit": 3000000,
+    "audit_count": 13,
+    "run_count": 6,
+    "active_run_ids": [],
+    "errors": []
+  }
+}
