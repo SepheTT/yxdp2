@@ -1,0 +1,16 @@
+app.__file__=/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-index-retry/backend/app/__init__.py
+{"version_id": "0183bd39-86b8-4ce5-942b-cd3129c2d420", "projection_changed": false, "outcome": "build_succeeded_rolled_back", "chunks": 195, "seconds": 4.152}
+{"version_id": "350c875c-f439-4381-9f98-d7bb6a4ba887", "projection_changed": false, "outcome": "build_succeeded_rolled_back", "chunks": 566, "seconds": 9.463}
+{"version_id": "42a70e62-632e-4a95-b118-43d4edbd019b", "projection_changed": false, "outcome": "build_succeeded_rolled_back", "chunks": 259, "seconds": 4.122}
+{"version_id": "49be28b7-406e-498f-895c-4012bef3ee10", "projection_changed": false, "outcome": "build_succeeded_rolled_back", "chunks": 1617, "seconds": 38.958}
+{"version_id": "5d9a8e1a-d759-48f0-a8b6-15d53c12243e", "outcome": "exception", "exception_type": "FileNotFoundError", "error_code": "PATIENT_RECORD_INDEX_BUILD_FAILED", "retryable": true, "locations": ["backend/app/services/patient_record_sourceqa_index.py:73", "backend/app/services/patient_record_runtime_source.py:223", "backend/app/services/patient_record_runtime_source.py:204", "backend/app/services/patient_record_runtime_source.py:185", "backend/app/services/patient_record_snapshots.py:600", "backend/app/services/patient_record_snapshots.py:245", "backend/app/services/patient_record_processing.py:42"], "seconds": 0.169}
+{"version_id": "7718e5ad-a578-4aa4-84eb-15a47d9db66b", "projection_changed": false, "outcome": "build_succeeded_rolled_back", "chunks": 423, "seconds": 8.49}
+{"version_id": "7ff46390-0d34-4c6f-abc1-978f521ba6c8", "projection_changed": false, "outcome": "build_succeeded_rolled_back", "chunks": 2510, "seconds": 76.208}
+{"version_id": "81229d5f-3927-4d88-bed8-f5770198b727", "projection_changed": false, "outcome": "build_succeeded_rolled_back", "chunks": 167, "seconds": 2.436}
+{"version_id": "9aedba4c-c20a-4210-a067-352c2fdd17fc", "projection_changed": false, "outcome": "build_succeeded_rolled_back", "chunks": 595, "seconds": 10.376}
+{"version_id": "9e3f3c83-64ca-41d0-aef1-c4073c2e31cc", "projection_changed": false, "outcome": "build_succeeded_rolled_back", "chunks": 766, "seconds": 15.053}
+{"version_id": "a55bf39d-5452-4c70-a90a-3a7d4d2c06b6", "projection_changed": false, "outcome": "build_succeeded_rolled_back", "chunks": 910, "seconds": 22.705}
+{"version_id": "aa7040df-0ece-44ef-bc90-ece48d6f3afc", "projection_changed": false, "outcome": "build_succeeded_rolled_back", "chunks": 493, "seconds": 8.492}
+{"version_id": "ad888ed8-3b9b-4bc7-9e0e-5f20fcd2830c", "projection_changed": false, "outcome": "build_succeeded_rolled_back", "chunks": 1595, "seconds": 39.379}
+{"version_id": "d34ec8e6-1ba6-4b0e-8bef-65a3a3a55dec", "projection_changed": false, "outcome": "build_succeeded_rolled_back", "chunks": 115, "seconds": 1.977}
+{"version_id": "e52d5c53-af59-43d9-8242-32c14d554c55", "projection_changed": false, "outcome": "exception", "exception_type": "ValueError", "error_code": "PATIENT_RECORD_INDEX_EMPTY", "retryable": false, "locations": ["backend/app/services/patient_record_sourceqa_index.py:175"], "seconds": 0.185}

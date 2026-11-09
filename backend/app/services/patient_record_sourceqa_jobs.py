@@ -42,9 +42,16 @@ def schedule_version(conn, version_id):
     row=index.index_row(conn,version_id)
     if row:
         if row['status']=='running': return None
-        # Authorization failures require deliberate operator repair/rebuild, even after reorganization.
-        if row['status']=='failed' and row.get('error_code') in index.ERROR_REASONS and row.get('error_code') not in {
-            'PATIENT_RECORD_INDEX_EMPTY','PATIENT_RECORD_INDEX_WORKER_INTERRUPTED'}: return None
+        if row['status']=='failed' and row['projection_id']==projection:
+            # A recovered interruption spends the remaining budget, never a new
+            # budget for the same input. Other unchanged failures stay terminal.
+            if row.get('error_code')=='PATIENT_RECORD_INDEX_WORKER_INTERRUPTED' and row['attempts']<ATTEMPTS:
+                execute(conn,"""UPDATE patient_record_sourceqa_indexes SET status='pending',
+                    lease_token=NULL,lease_until=0,updated_at=now()
+                    WHERE version_id=%s AND status='failed' AND attempts<%s
+                    AND error_code='PATIENT_RECORD_INDEX_WORKER_INTERRUPTED'""",(version_id,ATTEMPTS))
+                return version_id
+            return None
         if row['projection_id']==projection and row['collection_name']==collection:
             if row['status']=='pending': return version_id
             if row['status']=='failed': return None
@@ -85,8 +92,10 @@ def pending(*, full=False, after=''):
         if not full:
             sql+=""" AND (i.version_id IS NULL OR i.status='pending' OR
                 (i.status='running' AND i.lease_until<%s) OR
-                (i.status='complete' AND s.updated_at::timestamptz>i.updated_at))"""
-            params=(time.time(),)
+                (i.status IN ('complete','failed') AND s.updated_at::timestamptz>i.updated_at) OR
+                (i.status='failed' AND i.error_code='PATIENT_RECORD_INDEX_WORKER_INTERRUPTED'
+                 AND i.attempts<%s))"""
+            params=(time.time(),ATTEMPTS)
         return jobs.scan(conn,sql,params,key='version_id',after=after)
 
 
@@ -131,12 +140,13 @@ def failure(exc):
     if isinstance(exc,ForbiddenModelError): return 'FORBIDDEN_MODEL_CONFIGURATION',False
     if isinstance(exc,HTTPException) and exc.status_code in {401,403,404}:
         return 'PATIENT_RECORD_INDEX_ACCESS_DENIED',False
+    if isinstance(exc,PermissionError): return 'PATIENT_RECORD_INDEX_ACCESS_DENIED',False
+    if isinstance(exc,TimeoutError): return 'PATIENT_RECORD_INDEX_TIMEOUT',True
+    if isinstance(exc,OSError): return 'PATIENT_RECORD_INDEX_IO_UNAVAILABLE',True
     code=str(exc)
-    if code in index.ERROR_REASONS: return code,False
+    if code in index.ERROR_REASONS: return code,code in index.RETRYABLE_ERRORS
     if isinstance(exc,ValueError):
-        retryable=code in {'PATIENT_RECORD_INDEX_EMBEDDING_UNAVAILABLE','PATIENT_RECORD_INDEX_VECTOR_INCOMPLETE',
-            'PATIENT_RECORD_INDEX_LEXICAL_INCOMPLETE','PATIENT_RECORD_CONTENT_CHANGED_RETRY'}
-        return 'PATIENT_RECORD_INDEX_BUILD_FAILED',retryable
+        return 'PATIENT_RECORD_INDEX_INVALID_INPUT',False
     return 'PATIENT_RECORD_INDEX_BUILD_FAILED',True
 
 
