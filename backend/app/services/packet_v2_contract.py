@@ -6,6 +6,7 @@ from typing import Literal
 from pydantic import Field, model_validator
 
 from app.services.per_check_packet_contract import ContentModel, RuleLocator, digest, object_value
+from app.services.packet_tokenizer_assets import PlatformTokenizerReference
 
 MODE = 'per_check_packet/v2'
 POLICY = 'layered_evidence/v1'
@@ -61,7 +62,7 @@ class GenerationDefaults(ContentModel):
     total_token_limit: int = Field(gt=0)
     stage_token_limit: int | None = Field(default=None, gt=0)
     authorized_batch_token_limit: int | None = Field(default=None, gt=0)
-    tokenizer: TokenizerReference | None = None
+    tokenizer: TokenizerReference | PlatformTokenizerReference | None = None
     narrative_preparation: NarrativeConfig = Field(default_factory=NarrativeConfig)
 
 
@@ -107,10 +108,12 @@ def authoring_bridge_runtime(conn, *, user_id, is_admin):
             if narrative.get(key) is not None:
                 stage[key] = narrative[key]
         freeze_capacity(target, stage)
-        # Bridge versions contain no tokenizer artifact. An exact tokenizer
-        # needs a separately approved packaging path, never a machine-local path.
-        if runtime.get('tokenizer') is not None:
+        # Platform references resolve outside the skill bundle. Historical
+        # bundle references still require their original packaging path.
+        reference = runtime.get('tokenizer')
+        if reference is not None and reference.get('source') != 'platform_asset/v1':
             raise ValueError('packet_authoring_tokenizer_packaging_unavailable')
+        freeze_tokenizer({}, runtime)
         return runtime
     except ForbiddenModelError:
         raise
@@ -298,6 +301,9 @@ def freeze_tokenizer(version, runtime):
     reference = runtime.get('tokenizer')
     if not reference:
         return None  # Explicit conservative byte bound; never a silent chars/4 estimate.
+    if reference.get('source') == 'platform_asset/v1':
+        from app.services.packet_tokenizer_assets import resolve_tokenizer_asset
+        return resolve_tokenizer_asset(reference)
     if not version.get('bundle_root_path'):
         raise ValueError('packet_tokenizer_bundle_required')
     root = Path(version['bundle_root_path']).resolve()
