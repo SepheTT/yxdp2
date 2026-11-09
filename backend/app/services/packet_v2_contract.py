@@ -16,12 +16,12 @@ NOTICE = '此项按通用判断（未定院内口径）'
 # Optional opt-ins stay absent on historical runs; never backfill live defaults.
 BOUND_FIELDS = ('packet_spec', 'judgement_policy', 'answer_contract', 'fact_preparation',
                 'route_identity', 'runtime_config', 'skill_version_id', 'content_hash',
-                'output_contract', 'answer_scope_policy')
+                'output_contract', 'answer_scope_policy', 'background_encoding')
 
 
 def bound_content(frozen):
     return {key:deepcopy(frozen[key]) for key in BOUND_FIELDS
-            if key not in ('output_contract', 'answer_scope_policy') or key in frozen}
+            if key not in ('output_contract', 'answer_scope_policy', 'background_encoding') or key in frozen}
 
 
 class TokenizerReference(ContentModel):

@@ -172,7 +172,8 @@ class Junction1PG(unittest.TestCase):
         else:
             pairs=[(t['object_id'],c['check_id']) for t in body['targets'] for c in t['checks']]
             self.judge_calls.append(deepcopy(pairs))
-            self.assertEqual(len(body['background_do_not_answer']),5)
+            from app.services.packet_v2_background import publics
+            self.assertEqual(sum(m['kind']=='background_row' for m,_ in publics(body)),5)
             # First answer leaves 3 missing; one follow-up answers 2 and leaves
             # one genuine execution gap, separate from an active manual label.
             chosen=pairs[:1] if len(self.judge_calls)==1 else pairs[:2]

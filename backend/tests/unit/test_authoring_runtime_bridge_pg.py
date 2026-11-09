@@ -118,7 +118,7 @@ class BridgePGTests(unittest.TestCase):
                     for field in ('packet_runtime','answer_contract','judgement_policy','packet_execution','local_rules'):
                         self.assertEqual(baseline['snapshot']['skill_spec'][field],config[field])
                     self.assertEqual(conn.execute('SELECT count(*) AS n FROM skill_versions WHERE skill_id=%s',(result['skill_id'],)).fetchone()['n'],1)
-                    self.assertEqual(conn.execute('SELECT count(*) AS n FROM general_runs').fetchone()['n'],0)
+                    self.assertEqual(conn.execute('SELECT count(*) AS n FROM general_runs WHERE skill_id=%s',(result['skill_id'],)).fetchone()['n'],0)
                     reopened=forms.reopen_version_form(conn,skill_id=result['skill_id'],version_id=result['version_id'],create_request_id=str(uuid4()),user_id=self.owner,is_admin=True)
                     self.assertEqual(reopened['authoring_checkpoint']['checkpoint_id'],d['authoring_checkpoint']['checkpoint_id'])
 
@@ -163,7 +163,7 @@ class BridgePGTests(unittest.TestCase):
                         v=conn.execute('SELECT skill_config_json,is_published FROM skill_versions WHERE skill_version_id=%s',(version_id,)).fetchone()
                         self.assertEqual(json.loads(v['skill_config_json'])['packet_execution']['mode'],'per_check_packet/v2')
                         self.assertFalse(v['is_published'])
-                        self.assertEqual(conn.execute('SELECT count(*) AS n FROM general_runs').fetchone()['n'],0)
+                        self.assertEqual(conn.execute('SELECT count(*) AS n FROM general_runs WHERE skill_version_id=%s',(version_id,)).fetchone()['n'],0)
 
     def test_cas_duplicate_conflict_incomplete_and_cross_owner(self):
         d=self.drafted();payload=self.choices(d)
@@ -291,6 +291,7 @@ class BridgePGTests(unittest.TestCase):
             preview=self.client().post(self.path(d)+'/bridge/preview',json=dict(expected_revision=d['revision'],confirmation=payload['confirmation']))
             self.assertEqual(preview.status_code,200,preview.text)
             self.assertEqual({k:preview.json()['data'][k] for k in ('object_count','check_count','item_count','background_count','unknown_count')},dict(object_count=3,check_count=2,item_count=6,background_count=2,unknown_count=1))
+            self.assertEqual([o['background_count'] for o in preview.json()['data']['objects']],[4,4,4])
             self.save(d,payload)
             # The literal variant did not occur in the sample; no fuzzy expansion.
             bad=deepcopy(payload);bad.update(expected_bridge_revision=1,request_id=str(uuid4()));bad['confirmation']['target']['exact_names']=['名称甲的别名']

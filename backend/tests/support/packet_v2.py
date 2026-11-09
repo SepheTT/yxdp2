@@ -76,6 +76,7 @@ def frozen(version_value=None, *, modern=False):
     if not modern:
         # Explicit historical snapshot for the existing legacy-wire regressions.
         result.pop('output_contract')
+        result.pop('background_encoding')
         result['packet_spec_hash'] = digest({k:v for k,v in result.items() if k not in ('run_id','packet_spec_hash','snapshot_hash')})
         result['snapshot_hash'] = digest({k:v for k,v in result.items() if k != 'snapshot_hash'})
     return result
@@ -101,7 +102,10 @@ def preparation(rows):
         unit_id=f'u{n}',page_no=1,start=0,end=len(f'合成原行{n}')),object_ids=[r['row_id']],check_ids=[])
         for n,r in enumerate(rows,1)]
     materials.append(dict(kind='local_rule',text=TEXT,rule_id='rule_one',object_ids=[],check_ids=['c1','c2','c3']))
-    return dict(materials=materials,scope={},host_pairs={},coverage=dict(preparation_complete=True,gaps=[]))
+    from app.services.packet_v2_required_sources import select
+    required = select(dict(objects=[dict(object_id=r['row_id'], members=[r]) for r in rows]),
+        {'synthetic-background':dict(members=rows)})
+    return dict(materials=materials,scope={},host_pairs={},coverage=dict(preparation_complete=True,gaps=[]), required_sources=required)
 
 
 def answer(oid='o1', cid='c1', label='正常', scope='applicable', basis=None, reason='合成判断'):
