@@ -54,6 +54,7 @@ class PacketBudget(ToolLoopBudget):
         self.admission_check = None
         self.total_input = self.attempts = 0
         self.last_request = None  # Each packet is its own conversation.
+        self.packet_v2_snapshot = self.packet_count_receipt = None
         if parent.max_attempts is not None:
             self.max_attempts = max(0, parent.max_attempts - parent.attempts)
 
@@ -64,9 +65,26 @@ class PacketBudget(ToolLoopBudget):
             self.admission_check()
         if self.remaining() <= 0:
             raise ToolLoopBudgetExceeded('time_cap')
-        if estimate_tokens(payload) > self.max_input:
+        if self.packet_v2_snapshot is not None:
+            from app.services.packet_v2_capacity import validate_count
+            validate_count(self.packet_v2_snapshot, payload['messages'], self.packet_count_receipt)
+        elif estimate_tokens(payload) > self.max_input:
             raise ToolLoopBudgetExceeded('input_cap')
         if self.max_attempts is not None and self.attempts >= self.max_attempts:
             raise ToolLoopBudgetExceeded('model_attempt_cap')
         if not input_reserved and self.max_total_input is not None and self.total_input + self.admission_tokens(payload) > self.max_total_input:
             raise ToolLoopBudgetExceeded('cumulative_input_cap')
+
+    def reserve_attempt(self, payload, *, retry_reserved=None):
+        if self.packet_v2_snapshot is None:
+            return super().reserve_attempt(payload, retry_reserved=retry_reserved)
+        self.admit(payload)
+        self.attempts += 1
+        tokens = self.packet_count_receipt['input_upper_tokens']
+        self.total_input += tokens
+        return tokens
+
+    def admission_tokens(self, payload):
+        if self.packet_v2_snapshot is not None:
+            return self.packet_count_receipt['input_upper_tokens']
+        return super().admission_tokens(payload)

@@ -193,6 +193,10 @@ REMOVED_CODE_KEYS = frozenset({
 })
 # Explicit code additions after the frozen inventory; never infer a keep verdict.
 NEW_CODE_KEYS = {
+    ('packet_v2', 'record_source_rows'): 'input.record_source_rows',
+    ('packet_v2', 'per_check_packet/v2'): 'guarantee.per_check_packet',
+    ('packet_v2', 'fact_preparation/v1'): 'material.record.fact_preparation',
+    ('packet_v2', 'background_source_rows'): 'material.record.background_source_rows',
     ('workflow_v2', 'document_prepare'): 'workflow.document_prepare',
     ('workflow_v2', 'document_merge'): 'workflow.document_merge',
     ('tool_runtime', 'read_skill_kb_section'): 'tool.read_skill_kb_section',
@@ -348,7 +352,8 @@ def compile_policy(snapshot: bytes):
         decisions.append(dict(source_key=source_key(source, item),
             verdict='merged' if ref == 'input.encounter' else 'canonical', canonical_ref=ref,
             excluded_reason=None, binding_scope=scope,
-            decision_ref=('tasks/platform-capability/prompts/document-organize-route.report.md; user-confirmed-2026-10-07' if (source,item)==('tool_runtime','read_skill_kb_section') else
+            decision_ref=('tasks/b2-runtime/offline/C-ACCEPTANCE-PROTOCOL.md; user-authorized-O2-C-2026-11-09' if source == 'packet_v2' else
+                          'tasks/platform-capability/prompts/document-organize-route.report.md; user-confirmed-2026-10-07' if (source,item)==('tool_runtime','read_skill_kb_section') else
                           'tasks/patient-record-platform/his-source-plan-2026-10-08.md#7; user-authorized-batch1-continuation' if source == 'rag_dependencies' and item in {'artifact_paths.patient_record_snapshots', 'patient_record_snapshots.version'} else
                           'tasks/platform-capability/document-identity-cards-plan.md#已确认决定; user-approved-Now1-2026-10-06' if source == 'rag_dependencies' else
                           'tasks/platform-capability/authoring-v3-phase1-implementation-plan.md#4.6; user-approved-2026-10-09' if (source,item)==('frontend_navigation','agent_admin.structured_create') else
@@ -372,7 +377,7 @@ def compile_policy(snapshot: bytes):
     return dict(schema_version='runtime_capability_catalog_policy_v1', source_snapshot_sha256=SNAPSHOT_SHA256,
                 decision_status='confirmed', confirmed_at='2026-10-04', decision_ref=DECISION_REF,
                 baseline_counts=dict(sorted(counts.items())), confirmed_pending_counts=dict(sorted(pending_counts.items())),
-                source_catalogs=sorted({c['catalog_id'] for c in catalogs} | {'material_blocks', 'material_templates'}),
+                source_catalogs=sorted({c['catalog_id'] for c in catalogs} | {'material_blocks', 'material_templates', 'packet_v2'}),
                 targets=dict(sorted(targets.items())), decisions=sorted(decisions, key=lambda d: json.dumps(d['source_key'], sort_keys=True)))
 
 

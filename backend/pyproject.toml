@@ -73,6 +73,7 @@ include = ["app*"]
 
 [tool.setuptools.package-data]
 app = [
+  "assets/record_source_description.json",
   "data/terminology/*.json",
   "llm/prompts/system/*.md",
   "llm/prompts/tasks/*.md",

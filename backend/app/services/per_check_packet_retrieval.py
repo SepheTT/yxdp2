@@ -240,3 +240,72 @@ def prepare_references(conn, host, frozen, resource, budget, kwargs, check_autho
     data['reference_preparation'] = meta
     resource['packet_hash'] = digest({k:v for k,v in resource.items() if k!='packet_hash'})
     return resource
+
+
+def prepare_v2_references(conn, host, frozen, check, authority):
+    """Same authorized KB owners, complete selected sections and continuations.
+
+    Preparation never crops to fit a page. The page preflight owns capacity.
+    A search is only a locator; its top-k does not establish absence.
+    """
+    from app.services.tool_runtime.search_skill_kb_tool import build_search_skill_kb_payload_executor
+    from app.services.tool_runtime.read_skill_kb_section_tool import build_read_skill_kb_section_tool, MAX_CHARS
+    from app.services.deep_agent_tool_runtime_service import _build_generic_kb_receipt_minter
+    from app.services.patient_record_run_context import load_user
+    from app.services.check_items_contract import ItemIdentityError
+    refs, gaps = select_references(check, frozen['references'])
+    if not refs:
+        return [], gaps
+    authority()
+    reference_scope(conn, host, refs)
+    registry = host.item_input.registry
+    minter = _build_generic_kb_receipt_minter(registry, channel='packet_reference')
+    actor = load_user(conn, host.item_input.context['user_id'])
+    ctx = SimpleNamespace(run_id=host.run_id, user_id=actor.user_id, is_admin=actor.role == 'admin',
+        kb_scope=dict(doc_ids=[r['doc_id'] for r in refs]))
+    dispatch = SimpleNamespace(version_meta=dict(skill_id=frozen['skill_id']), evidence_ledger=None,
+        kb_search_audit=[], kb_read_progress={})
+    tasks = []
+    for r in refs:
+        if r.get('section_path'):
+            tasks.append((r['doc_id'], dict(document_name=r['document_name'], section_path=r['section_path'])))
+        else:
+            execute = build_search_skill_kb_payload_executor(conn, skill_id=frozen['skill_id'],
+                bound_doc_ids=[r['doc_id']], linearrag_trace=[], actor_user_id=actor.user_id, query_title_context=True)
+            query = build_packet_query(check, [], [r], frozen['field_catalog'])['query']
+            found = execute(dict(query=query, top_k=TOP_K, _runtime_general_run_id=host.run_id))
+            tasks.extend((r['doc_id'], dict(source_chunk_id=h['source_chunk_id'])) for h in found.get('results', [])
+                if h.get('document_id') == r['doc_id'])
+            if not found.get('results'):
+                gaps.append('packet_reference_unavailable')
+    materials = []
+    for doc_id, args in tasks:
+        tool = build_read_skill_kb_section_tool(conn, receipt_minter=minter, bound_document_id=doc_id)
+        executor = tool.build_executor(ctx, dispatch)
+        seen = set()
+        while True:
+            authority()
+            reference_scope(conn, host, refs)
+            result = executor(dict(args, max_chars=MAX_CHARS)).payload
+            if result.get('ok') is False:
+                gaps.append('packet_reference_read_failed')
+                break
+            for hit in result.get('results', []):
+                ref = hit.get('source_ref')
+                if ref not in registry.delivery_windows:
+                    raise ItemIdentityError('packet_reference_window_missing')
+                w = registry.delivery_windows[ref]
+                registry.return_window(ref)
+                materials.append(dict(kind='reference', text=hit['content'], source=dict(deepcopy(w['source']),
+                    start=w['start'], end=w['end']), check_ids=[check['check_id']], object_ids=[]))
+            token = result.get('continuation')
+            if not token:
+                if not result.get('complete', True):
+                    gaps.append('packet_reference_incomplete_section')
+                break
+            if token in seen:
+                raise ItemIdentityError('packet_reference_continuation_stalled')
+            seen.add(token)
+            args = dict(continuation=token)
+    reference_scope(conn, host, refs)
+    return materials, list(dict.fromkeys(gaps))

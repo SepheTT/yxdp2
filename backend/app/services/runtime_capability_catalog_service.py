@@ -24,7 +24,8 @@ def normalize_runtime_declarations(*, input_schema, output_schema, runtime_mode,
     validate_packet_declaration(dict(input_schema=input_schema, output_schema=output_schema,
         runtime_mode=runtime_mode, execution_protocol=execution_protocol, tool_runtime_tools=tools,
         evidence_required=evidence_required, skill_config=packet_config,
-        external_operations=external_operations))
+        external_operations=external_operations, logic_notes=logic_notes,
+        bundle_files=bundle_files, bundle_root_path=bundle_root_path))
     from app.services.per_check_packet_contract import validate_object_scope
     validate_object_scope(dict(input_schema=input_schema, output_schema=output_schema, runtime_mode=runtime_mode,
         execution_protocol=execution_protocol, evidence_required=evidence_required, skill_config=packet_config,
@@ -144,6 +145,13 @@ def build_runtime_capability_catalog(conn=None, *, user_id=None, role='member', 
         'general_workflow_v2_registry.py', 'general_workflow_v2_executors.py', 'general_workflow_v2_service.py',
         'general_workflow_v2_runtime.py', 'agent_controlled_excerpt_contract_service.py',
         'document_section_organize.py', 'user_table_review.py', 'table_prescription_material.py', 'table_review_result_contract.py', 'table_supply_days.py',
+        'runtime_capability_catalog_service.py', 'patient_record_snapshots.py', 'check_items_contract.py',
+        'per_check_packet_contract.py', 'per_check_packet_service.py', 'per_check_packet_record_context.py',
+        'packet_v2_contract.py', 'packet_v2_input.py', 'packet_v2_capacity.py', 'packet_v2_codec.py',
+        'packet_v2_transport.py', 'packet_fact_preparation.py', 'packet_narrative_preparation.py',
+        'packet_narrative_runtime.py', 'packet_layered_evidence.py', 'workflow_v2_iteration_store.py',
+        'authoring_runtime_bridge.py',
+        '../assets/record_source_description.json',
     ]
     import hashlib
     dependencies = {name: hashlib.sha256((Path(__file__).parent / name).read_bytes()).hexdigest() for name in dependency_paths}
@@ -200,7 +208,8 @@ def build_runtime_capability_catalog(conn=None, *, user_id=None, role='member', 
         reasons = sorted({reason for b in bindings for reason in b['availability']['reasons']})
         prerequisites = sorted({p for b in bindings for p in b['availability']['prerequisites']})
         restricted_trial = not accepted and (definition['kind'] in ('template', 'block') or
-                                             definition['id'] == 'input.list<encounter>')
+                                             definition['id'] == 'input.list<encounter>' or
+                                             key.source_id == 'packet_v2')
         if restricted_trial and not privileged:
             reasons.append('trial_admin_dev_required')
         available = any(b['availability']['available'] for b in bindings) and (not restricted_trial or privileged)
@@ -307,6 +316,14 @@ def validate_catalog_selection(candidate: dict[str, Any], catalog: dict[str, Any
         add_error('encounter_input_unavailable', 'encounter_input_unavailable', spec_path + 'input_schema.fields')
     config = spec.get('skill_config') or spec
     config_path = spec_path + ('skill_config.' if spec.get('skill_config') else '')
+    packet_v2 = (config.get('packet_execution') or {}).get('mode') == 'per_check_packet/v2'
+    for requirement in packet_v2_selection_requirements(config):
+        identity, version, slot = requirement
+        if not available(identity, slot, version=version, variant='per_check_packet_v2',
+                         runtime_mode=spec.get('runtime_mode', 'deep_agent'),
+                         protocol=spec.get('execution_protocol', 'tool_runtime_v1'), adapter='per_check_packet/v2'):
+            add_error('packet_v2_capability_unavailable:' + identity, 'packet_v2_capability_unavailable',
+                      spec_path + slot if slot.startswith('output_schema.') else config_path + slot)
     reference = config.get('template')
     if reference is not None:
         from app.services.material_blocks.templates import resolve_template
@@ -317,7 +334,7 @@ def validate_catalog_selection(candidate: dict[str, Any], catalog: dict[str, Any
         except ValueError as exc:
             add_error(str(exc), 'catalog_template_resolution_error', config_path + 'template')
     # This kind has a template. Other kinds keep their current creation path.
-    elif encounter and 'encounter' in catalog.get('selection_policy', {}).get('template_required_for', []):
+    elif encounter and not packet_v2 and 'encounter' in catalog.get('selection_policy', {}).get('template_required_for', []):
         add_error('material_template_required:check_one_record', 'material_template_required', config_path + 'template')
     plan = config.get('material_plan') or {}
     if not isinstance(plan, dict):
@@ -367,6 +384,32 @@ def validate_catalog_selection(candidate: dict[str, Any], catalog: dict[str, Any
         if isinstance(operation, dict) and not available(operation_identity(operation.get('connection_id'), operation.get('operation_id')), 'external_operations'):
             add_error('external_operation_unavailable:' + str(operation.get('operation_id')), 'external_operation_unavailable', f'{config_path}external_operations.{operation_index}')
     return list(dict.fromkeys(errors))
+
+
+def packet_v2_selection_requirements(config):
+    """Exact used bindings; absent optional material is not claimed exercised."""
+    if (config.get('packet_execution') or {}).get('mode') != 'per_check_packet/v2':
+        return []
+    from app.services.runtime_capability_catalog_sources import PACKET_V2_CAPABILITIES
+    prep = (config.get('material_plan') or {}).get('fact_preparation') or {}
+    return [(identity, version, slot) for item, identity, version, _, slot, *_ in PACKET_V2_CAPABILITIES
+            if item not in ('fact_preparation/v1', 'background_source_rows') or
+            prep.get('columns' if item == 'fact_preparation/v1' else 'source_sets')]
+
+
+def assert_packet_v2_catalog_selection(config, *, privileged=False):
+    """Shared narrow guard for material-plan save and studio trial owners.
+
+    Return False for other runtimes so their existing template guard is kept.
+    Shape, encounter/KB authority and model admission remain with their owners.
+    """
+    if not packet_v2_selection_requirements(config):
+        return False
+    catalog = build_runtime_capability_catalog(role='admin' if privileged else 'member', include_resources=False)
+    errors = validate_catalog_selection({'skill_config': config}, catalog)
+    if errors:
+        raise ValueError('; '.join(errors))
+    return True
 
 
 def operation_identity(connection_id, operation_id):

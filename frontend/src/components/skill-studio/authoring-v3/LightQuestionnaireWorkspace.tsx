@@ -15,6 +15,7 @@ import {QuestionGroupChecklist} from './QuestionGroupEditor';
 import {QuestionRegistration} from './QuestionChecklist';
 import {ManualQuestionShape} from './QuestionnaireWorkspace';
 import {lightAuthoringStyles} from './light-authoring-styles';
+import {BridgeWorkspace} from './BridgeWorkspace';
 
 type State=ReturnType<typeof useAuthoringForm>;
 type Answers=Partial<Record<CoreKey,CoreAnswer>>;
@@ -154,6 +155,10 @@ export function LightQuestionnaireWorkspace({state,returnTo,onLoad}: {state:Stat
   const extraCount=(Object.keys(topics) as Topic[]).filter(extraEffective).length;
   const adoptedRows=q?.advanced_readback||[];
 
+  if(page===4&&draft?.authoring_checkpoint)return <BridgeWorkspace key={draft.form_draft_id} draft={draft} returnTo={returnTo}
+    onDraft={state.receiveSaved} onRecordPreview={state.recordPreview}
+    onEdit={key=>{setPage(2);if(key)setCurrent(key);focus('light-question-title');}}/>;
+
   return <><Header breadcrumbs={[{label:'能力',href:returnTo},{label:'创建能力'}]}/><style>{lightAuthoringStyles}</style><a className="bl-skip" href="#light-filling">跳到填写区域</a>
     <main ref={mainRef} className="b1-light" id="light-filling"><div className="bl-page-head"><div><h1 id="light-page-title" tabIndex={-1}>{page===1?'先说说，你想检查什么':page===2?'核对与补充':page===3?'系统会这样理解你的要求':'创建完成'}</h1>
       <p>{page===1?'一句话写清需求，再选需要参考的资料。':page===2?'把主要做法说清楚，就可以保存完整草稿。':page===3?'下面逐条列出你确认的检查要求，保存前再看一遍。':'主要要求已经保存，你可以随时回来修改。'}</p></div><div className="bl-row"><Button variant="ghost" asChild><a href={returnTo}>返回</a></Button><Button variant="outline" disabled={locked} onClick={()=>setResume(true)}>继续填写</Button></div></div>
@@ -194,7 +199,6 @@ export function LightQuestionnaireWorkspace({state,returnTo,onLoad}: {state:Stat
           <p className="bl-callout">结果会标明：{generalNotice}。<br/>信息不足仍按你确认的办法处理，不据此补造事实或默认判正常。</p></section><section className="bl-card bl-summary-card"><h2>系统统一处理（无需填写）</h2><Platform/></section></div>
         <aside className="bl-card bl-aside bl-summary-aside"><strong>10 / 10</strong><h3>主要要求已确认</h3><p className="bl-muted">进阶内容可以以后再补，不增加必须回答的问题。</p><div className="bl-divider"/><h3>本次保存完成后</h3><p>获得一份完整草稿，保留你确认的范围、标准和处理办法。</p><p className="bl-muted">尚未试用，也未发布使用。</p><div className="bl-divider"/><p className="bl-help-text">要改某一项，点击该项右侧的“修改”。有关联的题目会提示重新确认。</p></aside></div>
         <div className="bl-footer"><Button className="bl-footer-back" variant="outline" onClick={()=>openPage(2)}>返回核对</Button><div className="bl-footer-actions">{completionHelp()||<span className="bl-help-text">{saveState}</span>}<Button variant="outline" disabled={locked} onClick={()=>void saveDraft()}>保存草稿</Button><Button disabled={locked||!completeReady} onClick={()=>void finish()}>完成并保存</Button></div></div></>}
-      {page===4&&draft?.authoring_checkpoint&&<section className="bl-card bl-success"><div className="bl-success-icon"><Check size={28}/></div><h2>草稿已完成，尚未试用</h2><p className="bl-muted">你的检查要求已保存，可以先到这里。</p><dl><dt>草稿名称</dt><dd>{name}</dd><dt>主要要求</dt><dd>10 件事均已确认</dd><dt>未补充的细节</dt><dd>按已选标准和通常的判断方法，结果中会标明</dd><dt>保存时间</dt><dd>{new Date(draft.authoring_checkpoint.created_at).toLocaleString('zh-CN')}</dd><dt>保存位置</dt><dd>我的创建草稿</dd></dl><div className="bl-row"><Button variant="outline" onClick={()=>openPage(2)}>继续修改</Button><Button onClick={()=>openPage(3)}>查看已保存内容</Button></div><div className="bl-divider"/><h3>下一步：用少量材料试用</h3><p className="bl-muted">试用用于检查结果是否符合预期。当前已保存草稿，尚未实际使用。</p></section>}
     </main>
     <ReferencePicker open={picker} selected={selected} onClose={()=>setPicker(false)} onConfirm={files=>{meta(()=>{setSelected(files.map(f=>f.file_id));setReferences(files.map(fileOption));});setPicker(false);}}/>
     <Dialog open={!!viewing} onOpenChange={v=>{if(!v)setViewing(null);}}><DialogContent><DialogHeader><DialogTitle>资料说明</DialogTitle><DialogDescription>{viewing?.name}</DialogDescription></DialogHeader><p>{viewing?.version_label} · {viewing?.category}</p><p>是否作为标准、用于哪里，以“判断标准”一项为准。</p><DialogFooter><Button variant="outline" onClick={()=>setViewing(null)}>关闭</Button></DialogFooter></DialogContent></Dialog>

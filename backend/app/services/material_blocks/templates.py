@@ -127,6 +127,9 @@ def resolve_template(reference):
 
 
 def assert_template_selection(config, *, privileged):
+    from app.services.runtime_capability_catalog_service import assert_packet_v2_catalog_selection
+    if assert_packet_v2_catalog_selection(config, privileged=privileged):
+        return
     if config.get('material_plan') is not None and config.get('template') is None and not privileged:
         raise ValueError('material_blocks_trial_admin_required')
     if config.get('template') is not None:

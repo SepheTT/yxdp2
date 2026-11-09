@@ -210,24 +210,27 @@ def table_cost_total(row):
 # PACK-PR2 uses the same durable rows, with a narrow profile and attempt CAS.
 PACKET_PROFILE = 'per_check_packet/v1'
 PACKET_NODE = 'check_packets'
+PACKET_PROFILES = (PACKET_PROFILE, 'per_check_packet/v2')
 
 
 def packet_items(conn, run_id):
-    return profile_items(conn, run_id, profile=PACKET_PROFILE, node=PACKET_NODE)
+    return fetch_all(conn, '''SELECT * FROM workflow_v2_iteration_items
+        WHERE parent_run_id=%s AND profile=ANY(%s) AND iteration_node_id=%s ORDER BY item_index''',
+        (run_id, list(PACKET_PROFILES), PACKET_NODE))
 
 
 def packet_row(conn, item, *, lock=False):
     row = fetch_one(conn, '''SELECT * FROM workflow_v2_iteration_items
         WHERE parent_run_id=%s AND iteration_node_id=%s AND item_index=%s AND profile=%s'''
         + (' FOR UPDATE' if lock else ''),
-        (item['parent_run_id'], PACKET_NODE, item['item_index'], PACKET_PROFILE))
+        (item['parent_run_id'], PACKET_NODE, item['item_index'], item['profile']))
     if not row or row['attempt'] != item['attempt'] or row['status'] != item['status']:
         raise RuntimeError('packet_attempt_conflict')
     return row
 
 
 def claim_packet(conn, item):
-    if item['profile'] != PACKET_PROFILE or item['iteration_node_id'] != PACKET_NODE or item['status'] != 'pending':
+    if item['profile'] not in PACKET_PROFILES or item['iteration_node_id'] != PACKET_NODE or item['status'] != 'pending':
         raise RuntimeError('packet_not_pending')
     packet_row(conn, item, lock=True)
     return update_table(conn, item, status='running', retry=True)
@@ -244,38 +247,46 @@ def begin_packet_call(conn, item):
     execute(conn, '''UPDATE workflow_v2_iteration_items SET attempts_json=%s
         WHERE parent_run_id=%s AND iteration_node_id=%s AND item_index=%s
         AND profile=%s AND attempt=%s AND status='running' ''',
-        (dumps_json(history), item['parent_run_id'], PACKET_NODE, item['item_index'], PACKET_PROFILE, item['attempt']))
+        (dumps_json(history), item['parent_run_id'], PACKET_NODE, item['item_index'], item['profile'], item['attempt']))
     conn.commit()
     return round_index
 
 
-def save_packet_attempt(conn, item, response, *, round_index):
+def save_packet_attempt(conn, item, response, *, round_index, checkpoint=None):
+    if checkpoint is not None:
+        lock_parent_for_submission(conn, item['parent_run_id'])
     live = packet_row(conn, item, lock=True)
     history = loads_json(live['attempts_json'], [])
     if history[-1].get('logical_calls') != round_index + 1:
         raise RuntimeError('packet_attempt_conflict')
-    history[-1].setdefault('packet_responses', []).append(dict(round=round_index, response=deepcopy(response)))
+    entry = dict(round=round_index, response=deepcopy(response))
+    if checkpoint is not None:
+        entry['checkpoint'] = deepcopy(checkpoint)
+    history[-1].setdefault('packet_responses', []).append(entry)
     execute(conn, '''UPDATE workflow_v2_iteration_items SET attempts_json=%s
         WHERE parent_run_id=%s AND iteration_node_id=%s AND item_index=%s
         AND profile=%s AND attempt=%s AND status='running' ''',
-        (dumps_json(history), item['parent_run_id'], PACKET_NODE, item['item_index'], PACKET_PROFILE, item['attempt']))
+        (dumps_json(history), item['parent_run_id'], PACKET_NODE, item['item_index'], item['profile'], item['attempt']))
     conn.commit()
 
 
 def finish_packet(conn, item, *, result, error_code=None):
     lock_parent_for_submission(conn,item["parent_run_id"])
     packet_row(conn, item, lock=True)
+    if item['profile'] == 'per_check_packet/v2':
+        return update_table(conn, item, status='success', result=result, error_code=error_code)
     return update_table(conn, item, status='success' if result['execution_state'] in
         ('technical_complete', 'manual_required') else 'failed', result=result, error_code=error_code)
 
 
 def cancel_packets(conn, run_id, *, reason='cancelled'):
     rows = fetch_all(conn, '''SELECT * FROM workflow_v2_iteration_items
-        WHERE parent_run_id=%s AND profile=%s AND iteration_node_id=%s
-        AND status IN ('pending','running') FOR UPDATE''', (run_id, PACKET_PROFILE, PACKET_NODE))
+        WHERE parent_run_id=%s AND profile=ANY(%s) AND iteration_node_id=%s
+        AND status IN ('pending','running') FOR UPDATE''', (run_id, list(PACKET_PROFILES), PACKET_NODE))
     for row in rows:
+        preserved = loads_json(row['result_json'], {}) if row['profile'] == 'per_check_packet/v2' else {}
         update_table(conn, row, status='failed', error_code=reason,
-                     result=dict(execution_state='cancelled'), commit=False)
+                     result=dict(preserved, execution_state='cancelled'), commit=False)
     # Scope shares the parent lifetime; its late response CAS must fail too.
     rows = fetch_all(conn, '''SELECT * FROM workflow_v2_iteration_items
         WHERE parent_run_id=%s AND profile='object_scope/v1' AND iteration_node_id='classify_object_scope'
@@ -291,3 +302,152 @@ def lock_parent_for_submission(conn, run_id):
         raise InterruptedError('cancelled')
     if row['status'] not in ('running','queued'):
         raise RuntimeError('packet_parent_terminal')
+
+
+def save_packet_progress(conn, item, result):
+    """Commit the signed first unique answers before any missing-item followup."""
+    lock_parent_for_submission(conn, item['parent_run_id'])
+    packet_row(conn, item, lock=True)
+    return update_table(conn, item, status='running', result=result)
+
+
+NARRATIVE_PROFILE = 'narrative_prepare/v1'
+
+
+def narrative_items(conn, key):
+    return fetch_all(conn, '''SELECT * FROM workflow_v2_iteration_items
+        WHERE profile=%s AND iteration_node_id=%s ORDER BY item_index''', (NARRATIVE_PROFILE,'prepare:'+key))
+
+
+def begin_narrative_call(conn, item):
+    live = fetch_one(conn, '''SELECT * FROM workflow_v2_iteration_items WHERE parent_run_id=%s
+        AND iteration_node_id=%s AND item_index=%s FOR UPDATE''',
+        (item['parent_run_id'],item['iteration_node_id'],item['item_index']))
+    if not live or live['status'] != 'running' or live['attempt'] != item['attempt']:
+        raise RuntimeError('narrative_attempt_conflict')
+    history = loads_json(live['attempts_json'],[])
+    if history[-1].get('logical_calls',0):
+        raise RuntimeError('narrative_attempt_already_started')
+    history[-1]['logical_calls'] = 1
+    history[-1]['narrative_transport'] = dict(state='claimed', attempts=[])
+    execute(conn, '''UPDATE workflow_v2_iteration_items SET attempts_json=%s WHERE parent_run_id=%s
+        AND iteration_node_id=%s AND item_index=%s''',
+        (dumps_json(history),item['parent_run_id'],item['iteration_node_id'],item['item_index']))
+    conn.commit()
+
+
+def narrative_row(conn, item):
+    live = fetch_one(conn,'''SELECT * FROM workflow_v2_iteration_items WHERE parent_run_id=%s
+        AND iteration_node_id=%s AND item_index=%s AND profile=%s FOR UPDATE''',
+        (item['parent_run_id'],item['iteration_node_id'],item['item_index'],NARRATIVE_PROFILE))
+    if not live or live['attempt']!=item['attempt'] or live['status']!=item['status']:
+        raise RuntimeError('narrative_attempt_conflict')
+    return live
+
+
+def narrative_transport_event(conn, item, event):
+    """Persist transport evidence before send, on the existing attempt ledger."""
+    live = narrative_row(conn,item)
+    history = loads_json(live['attempts_json'],[])
+    transport = history[-1].get('narrative_transport') if history else None
+    if transport is None:
+        raise RuntimeError('narrative_transport_not_claimed')
+    kind = event['event']
+    if kind == 'opened':
+        if any(a['attempt_id']==event['attempt_id'] for a in transport['attempts']):
+            raise RuntimeError('narrative_transport_attempt_conflict')
+        transport['attempts'].append(dict(attempt_id=event['attempt_id'],run_id=event['run_id'],
+            logical_call_id=event['logical_call_id'],retry_index=event['retry_index'],request_hash=event['request_hash'],sent=False))
+    elif kind == 'delivery_observed':
+        transport['delivery_observed'] = True
+    else:
+        attempt = next(a for a in transport['attempts'] if a['attempt_id']==event['attempt_id'])
+        if kind == 'reserved':
+            attempt['reservation'] = deepcopy(event['reservation'])
+        elif kind == 'sending':
+            attempt['sent'] = True
+        elif kind == 'settled':
+            attempt.update(settlement=event['outcome'],sent=event['request_sent'])
+        else:
+            raise RuntimeError('narrative_transport_event_invalid')
+    transport['state'] = 'sent_unknown' if transport.get('delivery_observed') or any(a['sent'] for a in transport['attempts']) else 'claimed'
+    execute(conn,'''UPDATE workflow_v2_iteration_items SET attempts_json=%s WHERE parent_run_id=%s
+        AND iteration_node_id=%s AND item_index=%s AND attempt=%s''',
+        (dumps_json(history),item['parent_run_id'],item['iteration_node_id'],item['item_index'],item['attempt']))
+    conn.commit()
+
+
+def narrative_dispatch_state(conn, item):
+    """No-send is reusable only with zero unresolved fee reservations.
+
+    Missing legacy evidence stays unknown. Opened IDs cover a crash between
+    the fee commit and its ledger callback; the atomic leaf pool is authoritative.
+    """
+    history = loads_json(item['attempts_json'],[])
+    if not history:
+        return 'unclaimed'
+    last = history[-1]
+    if last.get('narrative_response'):
+        return 'responded'
+    transport = last.get('narrative_transport')
+    if not transport or transport.get('delivery_observed') or any(a.get('sent') for a in transport['attempts']):
+        return 'sent_unknown'
+    for attempt in transport['attempts']:
+        row = fetch_one(conn,'SELECT options_json FROM general_runs WHERE run_id=%s',(attempt['run_id'],))
+        pool = loads_json(row['options_json'],{}).get('_runtime_input_pool',{}) if row else {}
+        if 'packet_attempts' not in pool:
+            return 'sent_unknown'
+        fee = pool['packet_attempts'].get(attempt['attempt_id'])
+        if fee and (fee['state']!='settled' or fee.get('actual')!=0):
+            return 'sent_unknown'
+    return 'not_sent'
+
+
+def reclaim_narrative_item(conn, item, run_id):
+    live = narrative_row(conn,item)
+    if live['result_json'] or narrative_dispatch_state(conn,live) not in ('unclaimed','not_sent'):
+        raise RuntimeError('narrative_segment_not_resumable')
+    row = fetch_one(conn,'''UPDATE workflow_v2_iteration_items SET parent_run_id=%s,status='pending',error_code=NULL
+        WHERE parent_run_id=%s AND iteration_node_id=%s AND item_index=%s AND attempt=%s
+        AND status=%s AND attempts_json=%s AND result_json IS NULL RETURNING *''',
+        (run_id,live['parent_run_id'],live['iteration_node_id'],live['item_index'],live['attempt'],live['status'],live['attempts_json']))
+    if not row:
+        raise RuntimeError('narrative_attempt_conflict')
+    conn.commit()
+    return row
+
+
+def mark_narrative_not_sent(conn, item):
+    live = narrative_row(conn,item)
+    if narrative_dispatch_state(conn,live) != 'not_sent':
+        return False
+    history = loads_json(live['attempts_json'],[])
+    history[-1]['narrative_transport']['state'] = 'not_sent'
+    execute(conn,'''UPDATE workflow_v2_iteration_items SET attempts_json=%s,status='failed',error_code='narrative_not_sent'
+        WHERE parent_run_id=%s AND iteration_node_id=%s AND item_index=%s AND attempt=%s''',
+        (dumps_json(history),item['parent_run_id'],item['iteration_node_id'],item['item_index'],item['attempt']))
+    conn.commit()
+    return True
+
+
+def save_narrative_response(conn, item, checkpoint):
+    """Raw response before parsing, including a concurrent cancellation.
+
+    A cancellation stops dispatch; it cannot erase an already received response.
+    Attempt CAS and the unique response slot reject late/duplicate overwrites.
+    """
+    live = fetch_one(conn, '''SELECT * FROM workflow_v2_iteration_items WHERE parent_run_id=%s
+        AND iteration_node_id=%s AND item_index=%s FOR UPDATE''',
+        (item['parent_run_id'],item['iteration_node_id'],item['item_index']))
+    if not live or live['attempt'] != item['attempt'] or live['status'] not in ('running','failed'):
+        raise RuntimeError('narrative_attempt_conflict')
+    history = loads_json(live['attempts_json'],[])
+    if not history or history[-1].get('logical_calls') != 1 or history[-1].get('narrative_response'):
+        raise RuntimeError('narrative_response_conflict')
+    history[-1]['narrative_response'] = deepcopy(checkpoint)
+    if history[-1].get('narrative_transport'):
+        history[-1]['narrative_transport']['state'] = 'responded'
+    execute(conn, '''UPDATE workflow_v2_iteration_items SET attempts_json=%s WHERE parent_run_id=%s
+        AND iteration_node_id=%s AND item_index=%s''',
+        (dumps_json(history),item['parent_run_id'],item['iteration_node_id'],item['item_index']))
+    conn.commit()

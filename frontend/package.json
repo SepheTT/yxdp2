@@ -46,7 +46,8 @@
     "test:document-sections": "node --import tsx --test src/components/skill-run/DocumentSectionResult.test.tsx",
     "test:run-ui-batch2": "node --import tsx --test src/components/skill-run/RunEntry.batch2.dom.test.tsx && node --import tsx src/components/skill-run/UnifiedSkillRunPage.result-surface.test.ts && node --import tsx src/components/skill-run/PatientRecordRun.dom.test.tsx && node --import tsx src/components/skill-run/UnifiedSkillRunPage.workflowV2.dom.test.tsx && node --import tsx src/components/chat/ChatView.capabilitySelection.test.ts && node --import tsx src/components/chat/ChatView.first-send.dom.test.tsx && node --import tsx src/lib/skill-launch.test.ts",
     "test:record-skill-path": "node --import tsx --test src/components/skills/EncounterTrialReview.dom.test.tsx src/components/skill-studio/authoring-v3/FormPage.dom.test.tsx src/components/patient-records/PatientRecordUploadPage.dom.test.tsx src/lib/patient-records.test.ts src/components/skills/SkillDetailPage.dom.test.tsx src/components/skill-run/PatientRecordRun.dom.test.tsx",
-    "test:run-ui-batch3": "node --import tsx --test src/components/skill-run/RunResults.batch3.dom.test.tsx src/components/result-view/AuthorResult.dom.test.tsx src/components/result-view/BatchResultTable.dom.test.tsx"
+    "test:run-ui-batch3": "node --import tsx --test src/components/skill-run/RunResults.batch3.dom.test.tsx src/components/result-view/AuthorResult.dom.test.tsx src/components/result-view/BatchResultTable.dom.test.tsx",
+    "test:b2-bridge": "node --import tsx --test --test-concurrency=1 src/lib/authoring-bridge-api.test.ts src/components/skill-run/PacketCheckItemsReport.dom.test.tsx src/components/skill-studio/authoring-v3/BridgeWorkspace.dom.test.tsx src/components/skill-studio/authoring-v3/BridgeTrialTransport.dom.test.tsx"
   },
   "dependencies": {
     "@ai-sdk/react": "^1.2.12",

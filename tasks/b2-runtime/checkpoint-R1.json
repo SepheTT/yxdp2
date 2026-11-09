@@ -1,0 +1,2146 @@
+{
+  "schema_version": "b2-runtime-checkpoint/R1",
+  "verdict": "R1_READY",
+  "created_at": "2026-11-09T14:14:55.848679+00:00",
+  "workspace": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b1-authoring",
+  "head": "a23c979d06167f747a32f19d16140b90d3222d35",
+  "branch": "feat/b2-record-runtime-20261109",
+  "interface_version": "b2-runtime/R1",
+  "source_description_version": "his-inspected-20261109-R1",
+  "whitelist": "tasks/b2-runtime/files.txt",
+  "whitelist_sha256": "32f20f15bd9922b79374269989929beb3acd06501020c1ad2c1505290c5c56d4",
+  "file_count": 299,
+  "files": [
+    {
+      "path": "backend/app/core/database_pg.py",
+      "sha256": "ca2961971e2045636e818eebbbfae06fe64b334f35f5c8e8f4f8fa1b7a9ade04",
+      "bytes": 439934,
+      "tracked": true,
+      "origin": "inherited_unchanged",
+      "apply_owner": "integration_only_inherited_schema_diff"
+    },
+    {
+      "path": "backend/app/llm/provider_quota.py",
+      "sha256": "1caebf9104211d770d1ba3a4e4dce0be7395f8f405dbaa39f223a4873519460b",
+      "bytes": 9142,
+      "tracked": true,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "backend/app/services/check_items_contract.py",
+      "sha256": "f0c70d16630c63f91f9252266ba9f49113a7ea3715702a0cd259a19ee765943c",
+      "bytes": 61936,
+      "tracked": true,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "backend/app/services/general_run_lifecycle_service.py",
+      "sha256": "0887323c9b9221bbb0828b8b4c7ba5095c8c223237660d49ec8af110eb97c363",
+      "bytes": 18834,
+      "tracked": true,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "backend/app/services/general_task_service.py",
+      "sha256": "fcd95b609d1b78b5212e03206caef00c7f0040a3b422d1a9a672ca2e9aeb0b29",
+      "bytes": 339754,
+      "tracked": true,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "backend/app/services/material_blocks/contracts.py",
+      "sha256": "f862ddf080ca5c13609e7420e1148a198eb05a875c454737ec4738f16aca66a1",
+      "bytes": 5585,
+      "tracked": true,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "backend/app/services/packet_capacity.py",
+      "sha256": "667d062573d93dc6f8a3b11dff00629d48f161dae92344adb9c8e990e1db88fe",
+      "bytes": 3883,
+      "tracked": true,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "backend/app/services/packet_fact_preparation.py",
+      "sha256": "beddb5e9ddccb8b75ce6def70c04c0729e97a372d99f9860af3f460a3490bbb8",
+      "bytes": 26444,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "backend/app/services/packet_layered_evidence.py",
+      "sha256": "ac0c574eebf73d5bf560a38664550ee4ed86d1cb564fec32fe22f5d13d5bcc62",
+      "bytes": 31431,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "backend/app/services/packet_narrative_preparation.py",
+      "sha256": "3260d1e8c8f00b338d4d4eb77eb9960e102e38cbe98e862cdda4f69cff368e7f",
+      "bytes": 28463,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "backend/app/services/packet_narrative_runtime.py",
+      "sha256": "93312a503d042573e9145b7a13234fb01752c67e0fec52df5df359fa45bc53a3",
+      "bytes": 18053,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "backend/app/services/packet_v2_capacity.py",
+      "sha256": "c501bce229cd5eea9c258b05caf67b668dbd69c893a354fde724b70ffc4c615d",
+      "bytes": 10194,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "backend/app/services/packet_v2_codec.py",
+      "sha256": "f688fe8c6828025cb18e7d06e62b16736c1f5307422452b280fce7036b22cdb3",
+      "bytes": 3546,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "backend/app/services/packet_v2_contract.py",
+      "sha256": "87763017f721fecf214e4c9068703ca78a0fdf18b6d7a057201889af2c710e07",
+      "bytes": 15772,
+      "tracked": false,
+      "origin": "R1_modified"
+    },
+    {
+      "path": "backend/app/services/packet_v2_input.py",
+      "sha256": "375fe6f7ce4d58b2a8b99ebccd48f4b5b6aa8fe5bea952dbff6878c6e37ec183",
+      "bytes": 30332,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "backend/app/services/packet_v2_transport.py",
+      "sha256": "baba9bda9088b6ef0b68e4ea74d2a23cda9c1e2098cead694702a24d85bdd412",
+      "bytes": 2473,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "backend/app/services/patient_record_run_context.py",
+      "sha256": "8bfc04d18d4b7a366f50037fe066a6330791d1e66da61a50f11faab1af9fd278",
+      "bytes": 14077,
+      "tracked": true,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "backend/app/services/patient_record_skill_input.py",
+      "sha256": "f1158ce9a56792310338d41b8ea6b98edb848a08eab050e23ab9adb1ac140af2",
+      "bytes": 6312,
+      "tracked": true,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "backend/app/services/patient_record_snapshots.py",
+      "sha256": "aebcfa838db97a1fb3b07511289b6dcabcf22ce0d85baaa309a090d97eac217d",
+      "bytes": 49839,
+      "tracked": true,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "backend/app/services/per_check_packet_contract.py",
+      "sha256": "aa5e1e4530aa98af75f51ebd1e5b550a2f7eef11bfadc3e7d1cdc6b41d65f51e",
+      "bytes": 23030,
+      "tracked": true,
+      "origin": "R1_modified"
+    },
+    {
+      "path": "backend/app/services/per_check_packet_record_context.py",
+      "sha256": "9a0530bbd0be5ef9318c86f3491016ad2aa2afd18588b6b1740fbb48c16e5d40",
+      "bytes": 14631,
+      "tracked": true,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "backend/app/services/per_check_packet_retrieval.py",
+      "sha256": "e8459481c6f4ef8c92893c1169a005077d04b054efc61ff18723221724054bda",
+      "bytes": 17431,
+      "tracked": true,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "backend/app/services/per_check_packet_service.py",
+      "sha256": "8992e091e972ac9f24f04faab78d6479cace0b90d3e88027ed026fbf20ba4aa3",
+      "bytes": 67367,
+      "tracked": true,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "backend/app/services/runtime_limits.py",
+      "sha256": "29ec62c71ebaf47c17c195f3d57a3bcd2ee97f730447147d8b4b33e5cb488e29",
+      "bytes": 40514,
+      "tracked": true,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "backend/app/services/skill_run_service.py",
+      "sha256": "6e1911d21fb31fbf990e4916ea731bf64b6756aeba2ac9c02bf4cb9978d1794c",
+      "bytes": 71938,
+      "tracked": true,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "backend/app/services/skill_service.py",
+      "sha256": "acfce81b1e5b1cd6c2b97e86858c94b3239301166c70a296181b3029db448c3d",
+      "bytes": 170090,
+      "tracked": true,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "backend/app/services/structured_table_result_service.py",
+      "sha256": "db15329a2cc9ff88e83a1606bf01130bf4c9af50d50e6aecc777542a136ac033",
+      "bytes": 72021,
+      "tracked": true,
+      "origin": "R1_modified"
+    },
+    {
+      "path": "backend/app/services/tool_runtime/bound_document_input.py",
+      "sha256": "1bcd5dc4be6284dcec79ed9057fde88d1af42324ba8b1d584353296ed69f8d44",
+      "bytes": 34258,
+      "tracked": true,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "backend/app/services/workflow_v2_iteration_store.py",
+      "sha256": "44ee807e3dafb0ef8f3f6c1d32a822476c0f431dd2b2df02a74f3fa79cbe9fc6",
+      "bytes": 24351,
+      "tracked": true,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "backend/tests/support/packet_v2.py",
+      "sha256": "df15c0db19eb8686cafc39dc96618138b2220eb50d722d5fc9f20b2e1913ba16",
+      "bytes": 8416,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "backend/tests/unit/test_b2_fix10.py",
+      "sha256": "67acdd63d4474f0a3ca353e12e842292534d686face84441e495cad3857322b6",
+      "bytes": 9854,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "backend/tests/unit/test_b2_fix11.py",
+      "sha256": "f616ce447fc4d922f7af575132d579798fb150fe6882cb6cb5834ee96e5f387d",
+      "bytes": 12162,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "backend/tests/unit/test_b2_gate6.py",
+      "sha256": "5726dd76f5be1367bb83371d795683a2def71fcc89e157a336c59e1b66821e9b",
+      "bytes": 4735,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "backend/tests/unit/test_b2_gate_policy.py",
+      "sha256": "142caf55cfc87c087ae002d1011c17c78f38590c43ff26c05eea9525e0072c6e",
+      "bytes": 4973,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "backend/tests/unit/test_b2_r1.py",
+      "sha256": "06ca7e4af1006c32721ce12560c2cb7f93b4a8bd7383b18c154a530bac0295e2",
+      "bytes": 4100,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "backend/tests/unit/test_b2_r1_chain_pg.py",
+      "sha256": "ba909c8f63d0c1f33eedbef6fdc8e3920faab5a350534fb565b95abcc5c51b70",
+      "bytes": 9990,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "backend/tests/unit/test_packet_narrative.py",
+      "sha256": "ab24aca7fbeb2c5aa4f21e2848f31476387b3ae381c4f6b5e5fe2c3bb1641305",
+      "bytes": 26126,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "backend/tests/unit/test_packet_narrative_pg.py",
+      "sha256": "eebb80397e5f048c6c24c2eb42163e422d6416fd0aa967b2dbf11d18b96d993b",
+      "bytes": 41451,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "backend/tests/unit/test_packet_narrative_policy.py",
+      "sha256": "ac253200e305ff9d532c8693eccc501f6864c970093de3cee029eefd37696018",
+      "bytes": 10684,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "backend/tests/unit/test_packet_v2.py",
+      "sha256": "924593d30c2e450235c403e7a33573c6afce89884ad081c94b1f9fc4ea2c340d",
+      "bytes": 21410,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "backend/tests/unit/test_packet_v2_capacity.py",
+      "sha256": "a010db700f56f89ce65cf802db3f084f6770cfcdcf0b15655e2f8f76734611ef",
+      "bytes": 8942,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "backend/tests/unit/test_packet_v2_fixes.py",
+      "sha256": "1fd1218f078728ab5a661f55564356a8a5ab01d1750baad76b183ac43adcf640",
+      "bytes": 8239,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "backend/tests/unit/test_packet_v2_gate_contract.py",
+      "sha256": "974ee11f622a3e389234f72ca813dc353d780066ac24256d8969c78b94d9f4d2",
+      "bytes": 9733,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "backend/tests/unit/test_packet_v2_pg.py",
+      "sha256": "ca4a86198bb6fa571e7657df7f73cde59a244ef0f1c0b54041f913786bb2d5f7",
+      "bytes": 20120,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "backend/tests/unit/test_packet_v2_transport_pg.py",
+      "sha256": "502efa35b19841a4711f48d413c71a1391ba175410be3f33540b41bc1631ec47",
+      "bytes": 21551,
+      "tracked": false,
+      "origin": "R1_modified"
+    },
+    {
+      "path": "tasks/b2-runtime/INTERFACES-F1-F4.md",
+      "sha256": "2896d34cf6c9593387dab312f19a1959b12d589e50fecb71a353a87630069b77",
+      "bytes": 17044,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/PLAN.md",
+      "sha256": "b81479570ef79bd5aeb66b906b7d5d8fb7295db701fb4531f88675f74a32d459",
+      "bytes": 2348,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/REPORT.md",
+      "sha256": "52aa4581b7b64ea7f875cfa4017c63c4359909f97435ffc9d56f11292d9fc3db",
+      "bytes": 138509,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/b2c-evidence/baseline.json",
+      "sha256": "a197a0751ab94a317b82e5792b4c687ff489b6b34154011964d12167bce19d9b",
+      "bytes": 1883,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/b2c-evidence/continuation-baseline.json",
+      "sha256": "ef28b7416ac46a786b574c7419cb6806490a44340b3aed404867b82df6a93cdf",
+      "bytes": 6348,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/b2c-evidence/continuation-preflight-3.log",
+      "sha256": "eea502d84cee3926a5af6a6a1da01a4e8c94c2d61c09d99a3daac7edc94af4dc",
+      "bytes": 3599,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/b2c-evidence/continuation-real-response-replay.log",
+      "sha256": "87237d0ba1400cabd96cd4849d10e6c7155ddcd597e2902cb339d4b62004cbbb",
+      "bytes": 231,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/b2c-evidence/continuation-tests.log",
+      "sha256": "2a919e59113d345e146bb891a3e569ef1e35fe5fcdc38a51a6dee4194967c702",
+      "bytes": 71248,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/b2c-evidence/final-directed-hygiene.log",
+      "sha256": "6e8d6cfca7d9a9ce47284eb40c451ca7dd2a1c8b3561d9618ecca610432979de",
+      "bytes": 18599,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/b2c-evidence/final-parser-tests.log",
+      "sha256": "09380f315aa1774316573bce4fe72ee34b249792e96451e5fb364168620fd108",
+      "bytes": 3188,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/b2c-evidence/final-tests.log",
+      "sha256": "5d34fffbeaafb182e8f54ffa4358424daff5edfc05cfb822b48a7a16da5f3691",
+      "bytes": 71248,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/b2c-evidence/malformed-relation-closure.log",
+      "sha256": "b87542f2f366bd68d8b563db90bd745464a31c1ec0fbc74dee1e39ec3e03929c",
+      "bytes": 192,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/b2c-evidence/offline-final-frozen.log",
+      "sha256": "f9451fe60b0ce71f8a076e5346818bbf6e3a094b0b056437a595f26988143f1c",
+      "bytes": 1959,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/b2c-evidence/offline-summary.json",
+      "sha256": "f3c7f1388e04c8f4bdcd5c97513f190e392264ccbfb56ac5aa01884c7f95bf75",
+      "bytes": 213020,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/b2c-evidence/preflight-3-ready.log",
+      "sha256": "d34bca474934ac26e2b87d733d46e4930fbac771683d535feb9942ea6315f5c8",
+      "bytes": 1372,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/b2c-evidence/real-response-replay.log",
+      "sha256": "87237d0ba1400cabd96cd4849d10e6c7155ddcd597e2902cb339d4b62004cbbb",
+      "bytes": 231,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/b2c-evidence/verification.json",
+      "sha256": "c3dffac74c194f691873e5db26af09e05032b82d50ef6049b6693d333f135d3b",
+      "bytes": 16850,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/b2c-fix-evidence/audit-hook-red.log",
+      "sha256": "e40f71143f78289ad37dd35a2a2827b7b07c2ee11b2fee3b12c86c67e885be72",
+      "bytes": 975,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/b2c-fix-evidence/baseline.json",
+      "sha256": "b0a53fcc351cfa55de51b1e5b1d205a15c32f26975c09e91c1a5be0032f44e3e",
+      "bytes": 1624,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/b2c-fix-evidence/durable-boundaries.log",
+      "sha256": "33f5efe4cc4de6da4a0c79db1e89622146bea6b6a1023f3823870771730b7d11",
+      "bytes": 17482,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/b2c-fix-evidence/isolation/database-connections.log",
+      "sha256": "db7373ea226ef02d655f88d5a6763969615a9152378b8e57b39f2897fa824d6b",
+      "bytes": 710116,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/b2c-fix-evidence/isolation/nonlocal-attempts.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/b2c-fix-evidence/p1-1-2-green.log",
+      "sha256": "c8b712f6ec2fe4503a82a2d7c51025c37d917af23e8bc5222bf68d350c13472b",
+      "bytes": 10083,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/b2c-fix-evidence/p1-1-2-red.log",
+      "sha256": "f9ca025de850bbf4c23dae112a3d7616df09d41de1344aec95caa492d7f0ba37",
+      "bytes": 5410,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/b2c-fix-evidence/p1-1-3-green.log",
+      "sha256": "dc40796e49231f4f2d662112eee92b11ab718bec342cdb3074b72ef7566f2f6e",
+      "bytes": 9194,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/b2c-fix-evidence/p1-3-4-red.log",
+      "sha256": "a297ac87db1b1d0922ff3891fb939d3fb8f79d5165dffda09491c5284f7db2f7",
+      "bytes": 88181,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/b2c-fix-evidence/p1-3-5-green.log",
+      "sha256": "c8aaea65a472c885e1ebefba93937e65244f5487e814c1bcd40b069e7b2078ff",
+      "bytes": 15181,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/b2c-fix-evidence/p1-5-green.log",
+      "sha256": "a239e09031bfe363bad1b6ed14ef980f27404d1d6f89f21231cf1bc7a8c4ba41",
+      "bytes": 11069,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/b2c-fix-evidence/p1-5-p2-1-green.log",
+      "sha256": "15b41fdf8a8191a04b48e7b36a63db6c3393c2da36b6d89d3083f5e5a04fefb1",
+      "bytes": 12234,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/b2c-fix-evidence/p1-5-red.log",
+      "sha256": "c8973a617ffd038c82bc4566132921ebd9a5fdac9e5f3a5a231cf58d60c5e3f2",
+      "bytes": 10717,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/b2c-fix-evidence/p1-green.log",
+      "sha256": "ff8b702557c07eb0899764f69722c909bed051a30c122cf8d6eaa1aa1df6f3ad",
+      "bytes": 34277,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/b2c-fix-evidence/p2-1-red.log",
+      "sha256": "16bf7ad4098889fd100c45801bff9d9b0c5621e2d70132c4ac9d24c5c6a79864",
+      "bytes": 5072,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/b2c-fix-evidence/plan-diagnostic.log",
+      "sha256": "d5286dcdb37ecc4fd4faccf0085d2cad501a81351241d49ef4d0547a49bcaec2",
+      "bytes": 12923,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/b2c-fix-evidence/preflight-4-final.log",
+      "sha256": "d74b50cc24b0012ec9598a4c975bb2b65f53edf84a809776beccfc4aa7699985",
+      "bytes": 1248,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/b2c-fix-evidence/preflight-4-frozen-final.log",
+      "sha256": "577b5113548563c6503226499e08fc62cd82ab2f491b4e8eac5f4b6d7401518c",
+      "bytes": 2183,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/b2c-fix-evidence/preflight-4-frozen.log",
+      "sha256": "60ea84ca55a7933fcc1e80c0151b2605c0c3b0efff4e4832d45c88146e21314e",
+      "bytes": 2183,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/b2c-fix-evidence/preflight-4.log",
+      "sha256": "0f77453cef0ca8c212b486ab330bd464c713d1712b45a21c2f644a8d20ade0d7",
+      "bytes": 2183,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/b2c-fix-evidence/reading-scope-inventory.json",
+      "sha256": "7c46d38525a5a175c5ef45ab115455d99034ba793dfe4d99a4f93aad04914e9b",
+      "bytes": 34655,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/b2c-fix-evidence/reading-scope.log",
+      "sha256": "024af063dc00d32291e8b7c2cb50c111df278f81ad50375bd8fa92b96356d0dd",
+      "bytes": 449,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/b2c-fix-evidence/regression-final.log",
+      "sha256": "c196cf3e91e3633ae37041aaf31e32e4d6d64b100bf019c5a9b836973ce76bbc",
+      "bytes": 97164,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/b2c-fix-evidence/regression.log",
+      "sha256": "845981023564d33b92f2647f5680ce6f2b63b4db334a0c9bc3f0d94e194a9cf9",
+      "bytes": 96747,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/b2c-fix-evidence/relation-dedup-red.log",
+      "sha256": "e58a09094a7b28710af6844998286ece73e4c1c0b4625d704777dcb0908712d4",
+      "bytes": 1114,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/b2c-fix-evidence/targeted-final-2.log",
+      "sha256": "f12e12e27638dbf8fe7ddc23658221d6716febff1a423074dc5251e8c0d2c5e9",
+      "bytes": 44576,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/b2c-fix-evidence/targeted-final-3.log",
+      "sha256": "f920289853b70e54e733a551973fc7c0b0488d46250da7f4853782b5e197de32",
+      "bytes": 44785,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/b2c-fix-evidence/targeted-final.log",
+      "sha256": "a450b0a0ad451ed6bfcf62fe00b083ddda18a026d2d912a44e70480a4000d9b3",
+      "bytes": 44368,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/b2c-fix-evidence/targeted-green.log",
+      "sha256": "dade9b56192730fe796bd3f9db18a8e5d69acf7fdf8134684fd0eaaf986447a3",
+      "bytes": 29382,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/b2c-fix-evidence/verification.json",
+      "sha256": "f46d16d53aece1b91862f9cb0dd1e7225bbcf1b505fe2bd13491653f11075fc4",
+      "bytes": 1287,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/b2c-fix-evidence/verification.log",
+      "sha256": "a3a2f07a629cc002091879a48fd83c32095d8b62c534a74dff1f23d7723f6b86",
+      "bytes": 1071,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/b2c-fix-evidence/wire-diagnostic.log",
+      "sha256": "8adf205b59133f1795d1acd2f9ff46124b5121fc56d15755cc38c5396f64d1aa",
+      "bytes": 3121,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/b2c-fix-evidence/wire-provenance-green.log",
+      "sha256": "12e1ff9ed04c589b4c2379b44a9c68a2fc7e916db43d79c76d6f24e0716c2605",
+      "bytes": 262,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/checkpoint-R1.patch",
+      "sha256": "e19dab76cd9e6f46648ab679929c8fce94f74c30d1a5be60214d488e906f2840",
+      "bytes": 130292,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/example-v2.json",
+      "sha256": "0185108dc78db4000c71268abb72e021ec798aa8eb1a26f2832bcb0b8d964e33",
+      "bytes": 9427,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/files.txt",
+      "sha256": "32f20f15bd9922b79374269989929beb3acd06501020c1ad2c1505290c5c56d4",
+      "bytes": 13604,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/gate-policy-evidence/gate-final.log",
+      "sha256": "afc094a46fc3e463700d6afd2d94d48763ff1ad77a0aaa026be861afd9ffca55",
+      "bytes": 826,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/gate-policy-evidence/policy-green.log",
+      "sha256": "19e2e89264c8009601a138f7cb57924caf6048b04151387afdd53fae04e2f66b",
+      "bytes": 2250,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/gate-policy-evidence/policy-red.log",
+      "sha256": "62839bcfeeaa367b82ead69574981305711c41d440de1d8271de13aaeac741a9",
+      "bytes": 14952,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/gate-policy-evidence/preflight-5-before-codec-check.log",
+      "sha256": "af1f86089d2838bd5a818be409a383ed92f7093222e44d0c744e5e51a35d343e",
+      "bytes": 726,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/gate-policy-evidence/preflight-5-final.log",
+      "sha256": "af1f86089d2838bd5a818be409a383ed92f7093222e44d0c744e5e51a35d343e",
+      "bytes": 726,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/gate-policy-evidence/preflight-5-first.log",
+      "sha256": "0c20dd2da3f876157e5485ee169a8eec1a95f8a3fc662b07735dec771da68a32",
+      "bytes": 111,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/gate-policy-evidence/preflight-5-second.log",
+      "sha256": "2a20ca8cf65563eb2ea06551cd4cfcf023b7da1f43c5df86a58e9473a3a5cfc2",
+      "bytes": 1133,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/gate-policy-evidence/pure-final.log",
+      "sha256": "47d5d70e0b3e55391305e4c487c1a476e157f9d94e049b6fbf70dcf141d81207",
+      "bytes": 2287,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/gate-policy-evidence/regression-351.log",
+      "sha256": "653b581e22747087139351a2ced684f5003da3f3ae69019ec536c065c4cc2438",
+      "bytes": 87530,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/gate-policy-evidence/regression-final.log",
+      "sha256": "7b3bf3a982e3faa3f3d1fdd626bc0aa25d7ebede031e7b506306fe106c325493",
+      "bytes": 87724,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/gate-policy-evidence/targeted-1.log",
+      "sha256": "0946f0e844c5799489936d4e3c586c6ab9dc1a812aa1bffdcc54736a6624c6ae",
+      "bytes": 45906,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/gate-policy-evidence/targeted-2.log",
+      "sha256": "b5f00dee1b3413a0f428c3e3f8af7b4e93ecfd2a92fd82ce90c6cfb41af9b62f",
+      "bytes": 10375,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/gate-policy-evidence/targeted-final.log",
+      "sha256": "1cb9e70abd0968f81da329a632da073a42bac75f6ef30bb8436e838ada106d9b",
+      "bytes": 9683,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/gate-policy-evidence/verification-final.log",
+      "sha256": "896b6b10f6b3c5b619c84d664f8cd03a8fd190a4d403bad1334c9a098af9bc59",
+      "bytes": 2035,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/gate-policy-evidence/verification-first.log",
+      "sha256": "4a6f935ae2e16f05b35d9de3e3470ff971a12e53c1a25642aaa5e503ca3a1cd2",
+      "bytes": 1476,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/gate-policy-evidence/verification.json",
+      "sha256": "a6780e62942d0304bbb988b28cbbcb899c5a58b0cdf8fbf2914a0df4e4e13359",
+      "bytes": 2475,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/.gitignore",
+      "sha256": "48fca7bf2eaca6dab68265e25b38c38c27eaf3cbde15c4f627b6f916515bf9a7",
+      "bytes": 10,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/DIAGNOSIS-9.md",
+      "sha256": "11a8e93b59fd6e633c34055ea9c4c9df9f7fc03dfef4842d5fe9f594d64d227d",
+      "bytes": 24984,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/PREFLIGHT-SUMMARY-10.md",
+      "sha256": "452484f62fbfad298d31710d590a59122a82e88fd6d51c96fa2f2ff0871114be",
+      "bytes": 10381,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/PREFLIGHT-SUMMARY-11.md",
+      "sha256": "e945029071cfb6e7124b88e05809721a18296ec3fc781c61758e2ae43b4a2836",
+      "bytes": 13335,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/PREFLIGHT-SUMMARY-2.md",
+      "sha256": "8dfd284e74577fd7883345a53e9f58fc440cec7502719588ff0db7e6052a3e35",
+      "bytes": 6589,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/PREFLIGHT-SUMMARY-3.md",
+      "sha256": "4f0696be97fb78bdaa3ee69254fe70dd59e797a43ea2a5944497f4a01213dd78",
+      "bytes": 5445,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/PREFLIGHT-SUMMARY-4.md",
+      "sha256": "2a0f9f5ec6315b1131d4e0b4f25ce8600ef62ce503b1b3193b2a68c4d25bfd72",
+      "bytes": 4383,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/PREFLIGHT-SUMMARY-5.md",
+      "sha256": "c9528d32d51fa9b277fe155f859f07894d635e799ea0c5001d4f45a0df1d6b48",
+      "bytes": 5229,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/PREFLIGHT-SUMMARY-6.md",
+      "sha256": "372b658c84edb982b87c94814cf49efb8c45d132bee341f4a914aaf895e6f183",
+      "bytes": 4095,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/PREFLIGHT-SUMMARY-7.md",
+      "sha256": "ac1cd24ab0d16a7ab6f82a1c250d9bfe7b3291dbba40674345c782bc601b3532",
+      "bytes": 5476,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/PREFLIGHT-SUMMARY-8.md",
+      "sha256": "4b622bc91bf2f7ec0cedd40b45e8df6a412987c72a5c46a2a6273527d9ba9d03",
+      "bytes": 5892,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/PREFLIGHT-SUMMARY.md",
+      "sha256": "a453972699e4f681f1b63b441fe1930b645ddea5d9652edba4007513683982db",
+      "bytes": 8264,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/README-B2C.md",
+      "sha256": "00948e911843a86ab486a16f2d1ecdd6e8d0cfea446c7bdf3548d107fde93e6b",
+      "bytes": 2901,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/README.md",
+      "sha256": "c27df6712f359cbcb32f4385750ea26f8523302498ea547c443fa6f21a670aac",
+      "bytes": 4916,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/WAITING_FOR_CLAUDE",
+      "sha256": "e306ed469fd976c968035cf67017ccc3bdd7d3ff1eadfd6f0d5eca050743ca01",
+      "bytes": 283,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/WAITING_FOR_CLAUDE_10",
+      "sha256": "b19e7c43f831b99b572005d89aeca2d364be67796438ce7ff6918fb5558794e3",
+      "bytes": 684,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/WAITING_FOR_CLAUDE_11",
+      "sha256": "a715e6fbb8f2fd577250418b9874034ea4959beb25db1d310a56fddbc4ac4cf6",
+      "bytes": 431,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/WAITING_FOR_CLAUDE_2",
+      "sha256": "0425f100d0cb7d22e2d58ca0441b40c964abb88d19bd43973e21b03e75e0ede6",
+      "bytes": 598,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/WAITING_FOR_CLAUDE_3",
+      "sha256": "d22cb7e5121be2c156b7943df8d93267bf5da84f6673c39542196efa2ed32dd6",
+      "bytes": 1441,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/WAITING_FOR_CLAUDE_4",
+      "sha256": "8d7e98b4f735b372ffef4620623927a7f8bc91a22909b07118157de561caeff8",
+      "bytes": 1078,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/WAITING_FOR_CLAUDE_5",
+      "sha256": "00eaddbbb18b63f6a59d74ce0da5b88cdf2d26c6e097f1824eab71d3fe334dc4",
+      "bytes": 1728,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/WAITING_FOR_CLAUDE_6",
+      "sha256": "ec182704eca83e87233790e6eec312b4850769945757bbcdc4c59ce4c7b2aca4",
+      "bytes": 2708,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/WAITING_FOR_CLAUDE_7",
+      "sha256": "37f4797694e02c590bd27041f1e3d54587cd10364e7cfbc52b4d35a23a6996c6",
+      "bytes": 5138,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/WAITING_FOR_CLAUDE_8",
+      "sha256": "f6f73ea29bba50f306ce08fda3293037aab55326ccae347e6fa3f3d64c19851f",
+      "bytes": 1874,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/analysis-11.json",
+      "sha256": "776e59b4f428542dde62ed4bd46422e4a63af8b34be24e06a951715af221ae19",
+      "bytes": 85396,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/analysis-11.log",
+      "sha256": "d93f90d6d1e131c1aa94cda6c5c08c4e01cecb70ea7a6fa8f66a7371abc7436c",
+      "bytes": 1365,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/analyze-11.py",
+      "sha256": "f52bc9e99f9ef789272028c1621aaaf1e3de9e716018ac5fb8f0ac37471d9ea6",
+      "bytes": 10065,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/asset-provenance.json",
+      "sha256": "2376fedf4198042f81f83eeae320ac69ef91b5c191da6b1cb8070f8472868724",
+      "bytes": 1769,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/background-manifests-10.json",
+      "sha256": "0244dc7e1165e1ce0c47d3921ec10d8aca4e5af2e7cbf228f84b3b2b57170f13",
+      "bytes": 57831,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/background-manifests-11.json",
+      "sha256": "a6cc2ca32fc26f5877f0a28ad5a03d064296b81363e8036fd7c5cbdcf92e8725",
+      "bytes": 115615,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/background-manifests-7.json",
+      "sha256": "8035cb6baedf78d0184dbc87a263c45948fe1a65da9998011629a57141eb03d6",
+      "bytes": 78216,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/background-manifests-8.json",
+      "sha256": "6886df6bd54e358650a742a9d9759f619167c56eafb845632b06ed0fe95889e3",
+      "bytes": 78568,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/build-background-content-7.py",
+      "sha256": "b41cb2d2f818c2d5379ffde317ae788590686099e33215f6f5a0f6fcd356a1cf",
+      "bytes": 2095,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/build-content-b2c.py",
+      "sha256": "fce489588a79c70b53688b21ef6a23cad0eeb636e94596f471f7ecc3baa609d9",
+      "bytes": 4908,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/build-content.py",
+      "sha256": "f81a42e77e18be98288049c5c0c57d33e8fdbb20e792796c4136a1d410cb2662",
+      "bytes": 10292,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/build-reading-scope.py",
+      "sha256": "c5fd0469831691ed983b9739ef72c0a082b508b6f349cb93f6a9e15f43261266",
+      "bytes": 4080,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/compare-6.py",
+      "sha256": "f653e857f8cc016cfcdba2b79164ec4819271803d71664a3c3abd74347e2ff34",
+      "bytes": 6670,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/comparison-6.json",
+      "sha256": "6f9df420e90fdaf11869edc9fda852bfa353941edfb9e9a13acf55c3248c1a71",
+      "bytes": 51381,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/database-baseline-10.json",
+      "sha256": "6154fb7f42be532c17ac693f793a967b27b58fe7adf256328b23f4c9a95d4b5d",
+      "bytes": 47886,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/database-baseline-11.json",
+      "sha256": "3ac4fefea7f77a0edc5186df35c7a2d255530ab9abe7d6d0cef61d460a8dc6ef",
+      "bytes": 23877,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/diagnose-6.py",
+      "sha256": "4a774075ff33f50bc1b51f13717fe144c9df7ba3939378e746ddb5367ce03815",
+      "bytes": 12366,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/diagnose-9.py",
+      "sha256": "fda3c81086ad86da9c1feee602bfb10ffa068385b6541b545c3fd2e074632f2a",
+      "bytes": 29792,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/diagnosis-6.json",
+      "sha256": "d43bd186709811332e2c920caa3c7004ce4cf2c4437a4666b971a87d18a28739",
+      "bytes": 108070,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/diagnosis-9.json",
+      "sha256": "d7c60ad290d1d22146995f617093e122e437a6ebf3c3265c85c69d10f91273ae",
+      "bytes": 392248,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/preflight-10.json",
+      "sha256": "1c2503a267e3b2605c3c934203108f36afc994c2f939c7888860dcaf75b29d17",
+      "bytes": 87257,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/preflight-10.log",
+      "sha256": "dd1c6ae4790014d2e0a3dd419f350742dd6066d55d8c1efcbb39dd7e36528220",
+      "bytes": 288,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/preflight-10.py",
+      "sha256": "4f3cbea917cd58bb220174f2c6d0e391ddd0ea2a2dbc6f7426f13fd0d7887f14",
+      "bytes": 16963,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/preflight-11.json",
+      "sha256": "fa25b67760e204820c0c61dd21cb02104c693aeff1db64d24005d8ecb065be2a",
+      "bytes": 110147,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/preflight-11.log",
+      "sha256": "dba9c2b99bd4b1bf4fe581149780c9f3e3ce3a6c65e5acf8c0f6b746235340b1",
+      "bytes": 416,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/preflight-11.py",
+      "sha256": "3f3d1584850b2e505a8ab2f1992855f405d5589a5c0983d36dde1999cf523908",
+      "bytes": 20183,
+      "tracked": false,
+      "origin": "R1_modified"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/preflight-2.json",
+      "sha256": "04d839c96dc03523e19b1105091307b896162acebfe6bf511ac15b9e5f166428",
+      "bytes": 26861,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/preflight-2.py",
+      "sha256": "f5fc3b639c3d332f8fa8048639527d3f628a940fd712963c72fbbe275dd351ea",
+      "bytes": 17780,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/preflight-3.json",
+      "sha256": "625ba9015df67c695e552bba0463d414746fbc1654ced57dd7a5b0975a5b723b",
+      "bytes": 69509,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/preflight-4.json",
+      "sha256": "77d61daf5898e784a822f9a89a92f0a949d9aab2fec130f4202b6e0e2d2c8d4b",
+      "bytes": 49460,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/preflight-4.py",
+      "sha256": "b519f42be5d10e578311df45abf0345075e7381755e3e9c44b696259d4fa1ff6",
+      "bytes": 1639,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/preflight-5.json",
+      "sha256": "7cd7b339312164084c7917ad0e02a6079794ee7f72652399ce2ccd7025d9bf24",
+      "bytes": 59503,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/preflight-5.py",
+      "sha256": "cf288dcfe555fc03c2f345548d827eb7afacb49cd815535ad0564e402bad0c72",
+      "bytes": 18082,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/preflight-6.json",
+      "sha256": "14643c5d1cb7e479a616535609261c240d080861e34efd8a5264b4c04f79baf6",
+      "bytes": 109562,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/preflight-6.py",
+      "sha256": "1d59ad596bf16106f88436eb6051a0c59e8675eb7b243b72073b904e2e3058d4",
+      "bytes": 13336,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/preflight-7.json",
+      "sha256": "f11a91c23aaa56746e789406b3172177eb3f85c8a49a20267f422a102d60d47a",
+      "bytes": 94614,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/preflight-7.log",
+      "sha256": "c97da1ee4e64fbdcae0fd17bb0e63ecd27a43db40de89d22f4481f418e52fb73",
+      "bytes": 610,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/preflight-7.py",
+      "sha256": "a02fe5335e95a8a65115051e0a868bd9075bc47c365cc369ef900e8376e64ae5",
+      "bytes": 25968,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/preflight-8.json",
+      "sha256": "765bb62bee044e99ed7300fa3d3306186f67bc440fc65194f144b7ffbd19cb9e",
+      "bytes": 92039,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/preflight-8.log",
+      "sha256": "07a6bc5ff3205524e8a93e4b039df1dee7dc87f02c2f196193dee585e99b0abd",
+      "bytes": 518,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/preflight-8.py",
+      "sha256": "25c5e66700e6779f0b3cbb4e09507e5d31985a9ecabddd085f8f60de522f19d7",
+      "bytes": 14199,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/preflight.json",
+      "sha256": "399479d84c1d3a075705d4cf3de03247b9364d8ab6a82bff4260ae9f1889cb75",
+      "bytes": 34149,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/probe-thinking-budget-11.py",
+      "sha256": "94eec1f2b6f60e1097a0f1743607e4bc8a0036eace1cde103045505dfd854651",
+      "bytes": 7146,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/probe-thinking.py",
+      "sha256": "65608baa4271d0c97fe013bdc82b334c3e189623a9d86b20ec8b5c9b4ff7e182",
+      "bytes": 6212,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/reading-scope.json",
+      "sha256": "840efb899ccfa1dab78239d216738747d2550a51ca3c42ff59cb1acf08a2b06a",
+      "bytes": 4067,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/reference-results.json",
+      "sha256": "f199ba1a0298438b8af082123d57fbf3768cf8fb7cdf99991aed92473d660f09",
+      "bytes": 1503,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/replay-10.json",
+      "sha256": "fc00c8dcf5f05168ab9d0c9a44fb804a2ef06f995a07adf53a95378f9f050ffb",
+      "bytes": 69187,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/replay-10.log",
+      "sha256": "bfb98f1c64f3565a54785ac262351b4b00e320572ec952c87107c8f042b0839f",
+      "bytes": 1464,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/replay-10.py",
+      "sha256": "aac591faaa18144640270a5de6647e6ea8156ed088eea2af1feec96e6226797b",
+      "bytes": 7368,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/replay-MC03463.json",
+      "sha256": "b0dd246c14ceefcb434bf4789bf90d8114f62a3ebe84d45e1f4b8e1db2368cbb",
+      "bytes": 2407,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/replay-narrative-5.json",
+      "sha256": "92b860d02833cf1886528447c19b91da91fee3ea19e9757cdb0e75e1f6dd7cea",
+      "bytes": 5589,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/replay-real-b2c.json",
+      "sha256": "f4e50dc8790303798f7bfa4968834584e95286f573d075da9c8025ba5585ea29",
+      "bytes": 4483,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/replay-real-b2c.py",
+      "sha256": "57c441a4d196b57ce158ec3650c676c9d84ee0f5f2a248f206b14c49b09400e4",
+      "bytes": 7646,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/result-2.json",
+      "sha256": "1222e745f7f1b747c72db8fef8c67908cb12f051efec28ab913222d71b7f7c0d",
+      "bytes": 29135,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/result-4.json",
+      "sha256": "6e80228ee1d54f769e11f64ea23d33d262b556ef25f6dbe9dd1818e91fa0f0de",
+      "bytes": 115980,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/result.json",
+      "sha256": "0b6653b30e406589e1b2725fd1c280a632004cc3ab6c01c5296c4175e04c1115",
+      "bytes": 16704,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/route-policy-11.json",
+      "sha256": "8f5dcbf93ba370e720f01b9c072c5cf337cfd3f325ff2051640123e705952e1b",
+      "bytes": 2859,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/run-gate-b2c-10.py",
+      "sha256": "b346b2d630908fd500f4f86f5eb0d973dae8486db4ddf0ef19ecd466da7b35f0",
+      "bytes": 26816,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/run-gate-b2c-11.py",
+      "sha256": "1429c7f9898037771b2ec9f0e0a602d85fd08c4cd7b8f92e696a80ce437caba5",
+      "bytes": 32725,
+      "tracked": false,
+      "origin": "R1_modified"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/run-gate-b2c-8.py",
+      "sha256": "6ea372906a753cde65a89c054ba43ad272fd114b29c1300b2d2432413e2f9c39",
+      "bytes": 26488,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/run-gate-b2c.py",
+      "sha256": "910e9a1caf00668bb7ea460dea2dd0db8a139d016ad23570e261824b1a775370",
+      "bytes": 39444,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/run-gate.py",
+      "sha256": "bfc52f038c0ca5e196a2adc3489c21f5610ba6e6b3c0f3e516674c95dad8a685",
+      "bytes": 39023,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/run-tests-10.py",
+      "sha256": "c9be9e9f09c116f76bd66f7fae580b2b34a2d53847bbd057b0c54324ed9c91e7",
+      "bytes": 1920,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/run-tests-11.py",
+      "sha256": "b5f950c5bc43923e85982802e980ac68e308bb58f251fdf9513cbe8300285dd1",
+      "bytes": 1920,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/run-tests-7.py",
+      "sha256": "398e6f8fc95a5224f36152746d665fec0b83dcbbe217f67881ec2f3b82d735a6",
+      "bytes": 1576,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/run-tests-8.py",
+      "sha256": "667a21cfbd8e762655a42d37fb50e01f2718c773148b5ff85dc56f0b1fa89eed",
+      "bytes": 1384,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/skill-content-b2c-10.json",
+      "sha256": "1dda29335eb2ac938d7c60de4976b4e5ece0f82ee39cee4af34db94bb1b0384c",
+      "bytes": 282682,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/skill-content-b2c-11.json",
+      "sha256": "1e76f207caa0a10e80022dba82945ead50981afc10fa441153c7d54af5e79306",
+      "bytes": 282683,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/skill-content-b2c-7.json",
+      "sha256": "1dda29335eb2ac938d7c60de4976b4e5ece0f82ee39cee4af34db94bb1b0384c",
+      "bytes": 282682,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/skill-content-b2c.json",
+      "sha256": "b74fb67c7d2ab9109260989b18af26325ce3c9d8e9415a53ee56d50c5a622bb7",
+      "bytes": 281729,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/skill-content-v2.json",
+      "sha256": "f0b7901d8d34b0bd64ff9409490963f888f6e3cabd06283ca4b5895c6c28828d",
+      "bytes": 187416,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/source-provenance.json",
+      "sha256": "9b69f48832b30d415dd941dbf96a11decec5d401b8ef86ac312c3ad6eabfe530",
+      "bytes": 1952,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/test-background-7.py",
+      "sha256": "e27c65213ee3b86a65b02485481051bd96640d519e3cb63f5348591de955d23a",
+      "bytes": 6776,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/test-executor-10.py",
+      "sha256": "4efcf9037712ae053291dfa6847b89f82c6181af8b4e084dfe315e65b5979f18",
+      "bytes": 16503,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/test-executor-8.py",
+      "sha256": "49fb15a18c484a0f21c5fcccdd8554694c48a87ddce4c38d13ae7b5b270febec",
+      "bytes": 16383,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/test-isolation-10/database-connections.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/test-isolation-10/nonlocal-attempts.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/test-isolation-11/database-connections.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/test-isolation-11/nonlocal-attempts.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/test-isolation-7/database-connections.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/test-isolation-7/nonlocal-attempts.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/test-isolation-8/database-connections.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/test-isolation-8/nonlocal-attempts.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/test-pool-pg-11.py",
+      "sha256": "9aed823d4f9d79fee7348a0d68831a62e59605fb07ac23bb27fc18d599623c1c",
+      "bytes": 6777,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/test-preparation-11.py",
+      "sha256": "0e081b12d4bbd9fae7f34453728c0c68ebc8e710dd4f5740ce2158a670bebff1",
+      "bytes": 6445,
+      "tracked": false,
+      "origin": "R1_modified"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/test-probe-10.py",
+      "sha256": "a7b7cffe966dbd88b0e6c0737cbcc4c1090f7ffa71706074e55632a918df7b16",
+      "bytes": 3301,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/test-r1-pool-pg.py",
+      "sha256": "2bf0e30ceede8fbd582eb0697c6ff6c1ea848575d1b46a8a32b9356fa436ddde",
+      "bytes": 1382,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/test-r1-preparation.py",
+      "sha256": "3b034d9fe477454aada441c773dcc9080811a1c1981392b1f31bf51c659f0a01",
+      "bytes": 5074,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/tests-background-7.log",
+      "sha256": "0da6c3353512432839f2a82c6a98582c4f4fbe59bca82bb1b486d8cb0ddb5faf",
+      "bytes": 1614,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/tests-background-8.log",
+      "sha256": "5c7fd5ed5168b5f19783bbdb3b005c972a80987e3c8c319f83a548ff025486a8",
+      "bytes": 1614,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/tests-bootstrap-7.log",
+      "sha256": "4d03a71f4914013d8153571f484e2a60538a38ca0ba0da33b1e1b5b3d038f4a0",
+      "bytes": 6361,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/tests-executor-10.log",
+      "sha256": "d14208d1e2290d134a3a18fbedcadf9915cdd072f382a753c023da46f256da53",
+      "bytes": 2613,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/tests-executor-8.log",
+      "sha256": "fccb52e9b34dfab70de1f7aa8abf720f916b78fc52280a078fee456c1d2be161",
+      "bytes": 2559,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/tests-fix10.log",
+      "sha256": "c749ca13d9310e05ec8bf7ae6ff858b7ec64b5234798d872ada559b23692a19b",
+      "bytes": 1312,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/tests-fix11.log",
+      "sha256": "5db77eb2b3350f6405a7ef5cedf076f6992002f97f08b9bb123b324cf760e4c9",
+      "bytes": 1724,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/tests-pool-pg-11.log",
+      "sha256": "416a788ffc139365dd99d28ec53d94be5112770779c8494beff69e70a849140b",
+      "bytes": 839,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/tests-preparation-11.log",
+      "sha256": "86ade9c454094c3f469d5d7cf63eb6a66a4ca057cccc9dd2113443ef52236084",
+      "bytes": 1369,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/tests-probe-preparation-10.log",
+      "sha256": "2808e76e16325ff6edc2bcad895572817c1d68797882f265a9e0a7c605e0957b",
+      "bytes": 832,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/tests-regression-10.log",
+      "sha256": "8f47a9993ab84edb8fa76710bd14d88e59150ff4fdffba2346bd3609dfaa8a8a",
+      "bytes": 9877,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/tests-regression-11.log",
+      "sha256": "03ffbc8c49e46aeac44e3048e35ac0cbe6a33f3af52805fa29f1f5412621e0ff",
+      "bytes": 13634,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/tests-regression-7.log",
+      "sha256": "3054121bcdfccfa632b7b9db3545a4bde96c6abcbed73b284d5cca6ee28044cb",
+      "bytes": 6265,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/tests-regression-8.log",
+      "sha256": "de2bb090586ccdae2d5c0c82462e37bc4d1fc4508a50c25de5c9bd5bb4a41754",
+      "bytes": 6265,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/tests-reproduction-10.log",
+      "sha256": "e6c6c34e147716a2246ee3da85b1aca8d5e89f73629c71377233be77be2fb4ad",
+      "bytes": 15761,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/verification-10.json",
+      "sha256": "b202b339a0f28a58ad8c24f3bdb4266f0cfc02044b5f06ef57664c7b17b0f95d",
+      "bytes": 5016,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/verification-10.log",
+      "sha256": "75c097a69a99416723593faefd0be3946a42914d414ac10f3db4e637463052d7",
+      "bytes": 217,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/verification-11.json",
+      "sha256": "bf020710cc08084ffe62c460cd22e2c9a1986aada5cd0d2727afb6592d1776aa",
+      "bytes": 5196,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/verification-11.log",
+      "sha256": "512470fdd7f9305cb0410eb0ba2777ab12708b6b3fda71713da257407b298b14",
+      "bytes": 248,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/verification-2.json",
+      "sha256": "ee98e476eddafbc9597a5b03ffed0b44c30a430667b88400a4472f336bfbb69c",
+      "bytes": 3620,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/verification-6.json",
+      "sha256": "98fea74ff76b5440129e3239555dd71a5c12d743fe8929e1679d136b71d545f3",
+      "bytes": 1915,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/verification-7.json",
+      "sha256": "6d0cce9ee38103f4de9e667811847c4b88a62d81b1bbc592500d3210382db4b7",
+      "bytes": 3691,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/verification-7.log",
+      "sha256": "0b30f72c177f9b522f96dc20efabebd90941d88ccac2051dbcdbeda15dfa8720",
+      "bytes": 290,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/verification-8.json",
+      "sha256": "f0fbc2c43edf86d4f87bd2c8fa2ab9990fd1a644c5bbd6cdd94925401ef437fe",
+      "bytes": 3885,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/verification-8.log",
+      "sha256": "8e7a22d95830f17c3598c2ca29a52edde1f8dd42d7e555d5b26fd2c5e2075c0d",
+      "bytes": 314,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/verification.json",
+      "sha256": "a3fd7e1f30c425c3cf3caac5877aefe268c2f117ac351e597107f3520751ebd7",
+      "bytes": 3607,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/verify-10.py",
+      "sha256": "c7a27decdd1714afd47109c14fc078ac927fbaa433dd7f0b4c2535043bd9c466",
+      "bytes": 11459,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/verify-11.py",
+      "sha256": "daaebcc608e9fde700b4639590e816ec83ccc12b7de966632bfe5bad1dd7700a",
+      "bytes": 11047,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/verify-6.py",
+      "sha256": "53029c229fceb558521a435b795ccd1aa22c1bd824ce35b471a5a0e15ae5210a",
+      "bytes": 6462,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/verify-7.py",
+      "sha256": "58f75f395aea219fb793ef1f0927acf25aab64a651316b21421dbb7a2cdbd4ff",
+      "bytes": 11827,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/verify-8.py",
+      "sha256": "23c628d3cb225db673f2fb2f48e5fe00d32a631cc1beb1e23bb4eafce3d2587a",
+      "bytes": 8951,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/verify-fix.py",
+      "sha256": "6a1df1ecdfd08628cf78cd228edbcc3215f5c6cd7c13bf5033701be9efd0337b",
+      "bytes": 6143,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/verify-policy-5.py",
+      "sha256": "1afce0c433f1c40ee5cae4326a1b49ca6bf13e0dcfe1b68fbb761e3b9b4a4dec",
+      "bytes": 10308,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/workspace-baseline-10.json",
+      "sha256": "2870a5344bebc9590900a01d08afa15f51a5999434e1c59e530371e50de8e051",
+      "bytes": 1864143,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/workspace-baseline-11.json",
+      "sha256": "6edd2202bce6df38d05d52656b2cc2d3d76e136f0aa059576cfdb69909802ebd",
+      "bytes": 1927172,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/workspace-baseline-7.json",
+      "sha256": "0a5db2d7d423739bb1ca6aa27a447c12f314ed493b3af06aff77b1ca71b8cdb2",
+      "bytes": 153266,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate/workspace-baseline-8.json",
+      "sha256": "1d8944fb3710f399fa848f75299c1eecfb1cec5ebcedb9207c95721baf710325",
+      "bytes": 166183,
+      "tracked": false,
+      "origin": "inherited_unchanged"
+    },
+    {
+      "path": "tasks/b2-runtime/gate6-admission.log",
+      "sha256": "973dc53486d824a8fe62d7799dc2b545a7350ef8338f3c07764be8134c837b51",
+      "bytes": 316,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/gate6-comparison.log",
+      "sha256": "bb9d4075730784cedf1c8a4c39ce8cc9c1df584ef1d1060790965f198e46b04c",
+      "bytes": 880,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/gate6-diagnosis.log",
+      "sha256": "6b1d3a80266ed5c1aaded065111a86c73f8b0675f0fdd09f9276616639ab8214",
+      "bytes": 882,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/gate6-disabled-key-test.log",
+      "sha256": "2e0bad3f04403f3e52696fd8ba1845994d180536e191ce5f91bfa65648630038",
+      "bytes": 322,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/gate6-final-tests.log",
+      "sha256": "f03b45d3c0ae073069d27b96e2c8fcb710374b5ccf5c13b82be28657bb5373af",
+      "bytes": 89651,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/gate6-preflight.log",
+      "sha256": "142463b08d056bd264a267b42b9d7a2878393807daa4e49dbd938cd78e204185",
+      "bytes": 617,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/gate6-regression.log",
+      "sha256": "4fe5633280ca1c7db5f19ed5c76c8d377a202161a4310eeb7970b9c49f2a56b2",
+      "bytes": 56516,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/gate6-scope-final.log",
+      "sha256": "ed5c1bcfa0071519bec495f683fca760b9d003b09bfe07122274067c2ca70f01",
+      "bytes": 1022,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/gate6-scope-red.log",
+      "sha256": "4318422ea35d4337ae03c88e2f96888e4811c814e86e432f2aada5836e70f7c5",
+      "bytes": 3903,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/gate6-targeted.log",
+      "sha256": "a0b96bd07f451ac12d6d7e313b88f761166a3c98388a66975df7bdcafa4ae041",
+      "bytes": 9289,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/gate6-verification.log",
+      "sha256": "3e7a6628902f173d62e0cdc62f3b8315a0e89897c8b79d38c3ec853f061d75fe",
+      "bytes": 1795,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/offline-summary.json",
+      "sha256": "71f4e0756cccddf53b6f4c10e5004eb29a0ed3684b41183fafd1e7be0d35937a",
+      "bytes": 2388,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/r1-evidence/baseline.json",
+      "sha256": "c92074ad491a759bb3ebda6b10408ea84603f45435b27b65cf371cd25a531578",
+      "bytes": 374743,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/r1-evidence/build-checkpoint-R1.py",
+      "sha256": "5d07fdd6e02f417400df7a4171590859c73dca052bb4b686f78c4013bd66fe90",
+      "bytes": 3639,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/r1-evidence/build-source-description.py",
+      "sha256": "8686f3582eb3a2559436e7a4a6e70a621101cb702c3f322b8bbc4f3c74dced57",
+      "bytes": 6504,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/r1-evidence/chain-pg-final.log",
+      "sha256": "321fd366e7a7a73207db98c565b1f6943858b7aa29209a64e55dcfc73346a1c0",
+      "bytes": 297,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/r1-evidence/chain-pg.log",
+      "sha256": "362f3c070409310b5b4cc8cbd47b92e322a76efc8d95ffc74df7a720a3ef5666",
+      "bytes": 297,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/r1-evidence/chain-receipt.json",
+      "sha256": "fd94612cc1f168f79ad414d38ef93fc02e601be6600e865c17bbd457659dbe31",
+      "bytes": 8618,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/r1-evidence/chain-report.json",
+      "sha256": "842247a420cc268e137219b975417d7c7ed9e01fad34cb5f85d4396ce8758591",
+      "bytes": 65497,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/r1-evidence/isolation/database-connections.log",
+      "sha256": "068ab7cb03013a378dd25e4183944ef57ca705468893a8249f324c2b52d960a3",
+      "bytes": 48334,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/r1-evidence/isolation/nonlocal-attempts.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/r1-evidence/pg-regression.log",
+      "sha256": "86d9a373861c1898be1597e93106a65f1499f9942ce8e5a6c4b9a997d7b62de4",
+      "bytes": 10517,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/r1-evidence/pure-regression-final.log",
+      "sha256": "7efbfd0e5c91af4a4252dd3e8c3ecef68c2490d3278de3ee9a5f13924400b640",
+      "bytes": 19152,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/r1-evidence/pure-regression.log",
+      "sha256": "bea5224fd75f9090032b50da5dccb7c53fa7b6daeba1e9bac7019ef2fb174c28",
+      "bytes": 18781,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/r1-evidence/pure.log",
+      "sha256": "a0f25b1d6bc93877317241b276e86a1021d4bf8738684d8d9907c241225d3e36",
+      "bytes": 2668,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/r1-evidence/runtime-pg-final.log",
+      "sha256": "b391b916cc9f27db4b15aa5463ff465d901ed56c488d5a1f5cc5a73b6b52ae7d",
+      "bytes": 8428,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/r1-evidence/source-description.log",
+      "sha256": "f28aea44c9055786a53f2957f27a3b8de5738164e3674ddd516e309a272d8a6a",
+      "bytes": 351,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/r1-evidence/transport-pool-final.log",
+      "sha256": "3994e8b39bf5464bf7668e3c2649010a206724c7793326160da8440c91b12f50",
+      "bytes": 3788,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/r1-evidence/verification.json",
+      "sha256": "7df8a0ca972f0f7f5a3b6d8c93d586d16b7656faaf8b0a63ac27d2360bc82faf",
+      "bytes": 1821,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/r1-evidence/verification.log",
+      "sha256": "2707e19c8dacb75d96f0b5f07c46de14d7f0edef310bf59015c05c374131d638",
+      "bytes": 101,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/r1-evidence/verify-R1.py",
+      "sha256": "5e4539d6dc7cd16036272f5ed2be27e219d1d3d1592bf851725b37b449bfd881",
+      "bytes": 3715,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/run-fix-tests.py",
+      "sha256": "2d1c10509a3923e9a0d699bb7b22072ad8e2124211413df5000e4688d45ec22d",
+      "bytes": 1285,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/run-r1-tests.py",
+      "sha256": "f2205e737dc8a05ba10f6c3c58f7203e0fe757ef771f3e738365a899fb0157e6",
+      "bytes": 2651,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/run-tests.sh",
+      "sha256": "d2e64f0db13cb3ec758b91d791b25d527a49561989270f4604113535e3966636",
+      "bytes": 1556,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/source-description-R1.json",
+      "sha256": "fe2ba975b1fc2defa7394beedbf8673476733b807b87f4d0ed22bc63ece45afa",
+      "bytes": 31638,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    },
+    {
+      "path": "tasks/b2-runtime/verification.json",
+      "sha256": "b8d2f2a96910f246739d074a404d4dfa95e100c6365b4009fbb530361fd225ab",
+      "bytes": 14268,
+      "tracked": false,
+      "origin": "R1_added_or_delivery_artifact"
+    }
+  ],
+  "tracked_diff": {
+    "path": "tasks/b2-runtime/checkpoint-R1.patch",
+    "basis": "cumulative whitelisted tracked changes from HEAD, includes inherited uncommitted B2 changes",
+    "sha256": "e19dab76cd9e6f46648ab679929c8fce94f74c30d1a5be60214d488e906f2840"
+  },
+  "untracked_transfer": "Copy only listed paths and verify sha256. The patch contains tracked files only. Do not copy the active tree or overwrite dirty consumer worktrees.",
+  "unchanged_shared_prerequisites_not_exported": [
+    {
+      "path": "backend/app/services/runtime_capability_catalog_service.py",
+      "owner": "C/integrator",
+      "sha256": "ef120d9a80c38fae725c5aeb20c75d554a334744cf980368a52f777e2262f5b8",
+      "changed_by_R": false
+    },
+    {
+      "path": "backend/tests/unit/test_authoring_question_groups_pg.py",
+      "owner": "B/integrator",
+      "sha256": "e3c15e7cf216306f640ec4f579af0a8cb5c157d5c3b057f21787aa46ac3e240b",
+      "changed_by_R": false
+    }
+  ],
+  "manifest_self_excluded": "checkpoint-R1.json is the manifest; it is outside its own whitelist to avoid a recursive hash.",
+  "verification": "tasks/b2-runtime/r1-evidence/verification.json",
+  "tests": {
+    "unique": 141,
+    "model_calls": 0,
+    "gate_executions": 0
+  },
+  "non_goals": [
+    "bridge authoring schema",
+    "frontend",
+    "offline package owned by sol D",
+    "model calls",
+    "business DB writes",
+    "git add/commit",
+    "gate execution",
+    "release"
+  ]
+}

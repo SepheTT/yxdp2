@@ -52,7 +52,8 @@ from app.services.general_workflow_v2_service import (
 )
 from app.schemas.authoring_form import (CreateAuthoringFormRequest, UpdateAuthoringFormRequest, ReopenAuthoringFormRequest,
     PrepareAuthoringFormRequest, GenerateAuthoringFormRequest, WorkflowReturnContextRequest, CompleteWorkflowReturnRequest,
-    BeginAuthoringFormAnalysisRequest, AnalyzeAuthoringFormTargetRequest, DraftFormFromTextRequest)
+    BeginAuthoringFormAnalysisRequest, AnalyzeAuthoringFormTargetRequest, DraftFormFromTextRequest,
+    SaveBridgeRequest, PreviewBridgeRequest)
 from app.services import authoring_form_compile_service as form_compile
 from app.services import authoring_form_describe_service as form_describe
 from app.services import authoring_assist_service as assist
@@ -69,6 +70,12 @@ def _questionnaire_action_guard(request: Request, conn=Depends(get_db),
     if suffix in {'', '/shape-confirm', '/complete'} or (suffix.startswith(('/questions/', '/question-groups/')) and suffix.endswith('/confirm')):
         return
     try:
+        if suffix in {'/bridge', '/bridge/candidates', '/bridge/preview', '/prepare', '/generate'}:
+            row = forms._owned(conn, str(draft_id), current_user.user_id)
+            from app.services.authoring_light import is_light
+            if forms.is_question_form(row) and is_light(row['form_json']['authoring_questions']):
+                # Each handler validates the persisted complete checkpoint.
+                return
         forms.reject_question_form(forms._owned(conn, str(draft_id), current_user.user_id))
     except forms.AuthoringFormError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
@@ -89,7 +96,7 @@ class _QuestionnaireValidationRoute(APIRoute):
                     raise exc
                 new_flow = isinstance(body, dict) and (body.get('authoring_flow') == 'questions_v1'
                     or isinstance(body.get('form'), dict) and 'authoring_questions' in body['form'])
-                if new_flow or '/questions/' in request.url.path or '/question-groups/' in request.url.path or request.url.path.endswith('/complete'):
+                if new_flow or '/bridge' in request.url.path or '/questions/' in request.url.path or '/question-groups/' in request.url.path or request.url.path.endswith('/complete'):
                     return JSONResponse(status_code=422, content={'detail': {'code': 'questionnaire_input_invalid',
                         'message': '填写内容的格式、字符或容量未通过检查；已保存的草稿保持不变。'}})
                 raise
@@ -99,6 +106,33 @@ class _QuestionnaireValidationRoute(APIRoute):
 router = APIRouter(prefix="/general-authoring", tags=["general-authoring"], route_class=_QuestionnaireValidationRoute,
                    dependencies=[Depends(_questionnaire_action_guard)])
 
+
+@router.get('/forms/{form_draft_id}/bridge')
+def get_bridge_endpoint(form_draft_id: UUID, source_id: str | None = None, conn=Depends(get_db), current_user: CurrentUser = Depends(require_role('member'))):
+    from app.services.authoring_runtime_bridge import get_bridge
+    return _form_call(get_bridge, conn, current_user, form_draft_id=str(form_draft_id), source_id=source_id, is_admin=current_user.is_admin)
+
+
+@router.put('/forms/{form_draft_id}/bridge')
+def save_bridge_endpoint(form_draft_id: UUID, payload: SaveBridgeRequest, conn=Depends(get_db), current_user: CurrentUser = Depends(require_role('member'))):
+    from app.services.authoring_runtime_bridge import save_bridge
+    return _form_call(save_bridge, conn, current_user, form_draft_id=str(form_draft_id), payload=payload.model_dump(mode='json'), is_admin=current_user.is_admin)
+
+
+@router.get('/forms/{form_draft_id}/bridge/candidates')
+def bridge_candidates_endpoint(form_draft_id: UUID, source_id: str, version_id: UUID, search: str = Query('', max_length=1000),
+                               page: int = Query(1, ge=1), page_size: int = Query(50, ge=1, le=100), conn=Depends(get_db),
+                               current_user: CurrentUser = Depends(require_role('member'))):
+    from app.services.authoring_runtime_bridge import candidates
+    return _form_call(candidates, conn, current_user, form_draft_id=str(form_draft_id), source_id=source_id, version_id=str(version_id),
+        search=search, page=page, page_size=page_size, is_admin=current_user.is_admin)
+
+
+@router.post('/forms/{form_draft_id}/bridge/preview')
+def bridge_preview_endpoint(form_draft_id: UUID, payload: PreviewBridgeRequest, conn=Depends(get_db), current_user: CurrentUser = Depends(require_role('member'))):
+    from app.services.authoring_runtime_bridge import preview
+    return _form_call(preview, conn, current_user, form_draft_id=str(form_draft_id), payload=payload.model_dump(mode='json'), is_admin=current_user.is_admin)
+
 # Form persistence uses the router's existing Skill Studio feature gate and
 # member role; no model-readiness/session/experimental flag is required.
 
@@ -106,6 +140,8 @@ router = APIRouter(prefix="/general-authoring", tags=["general-authoring"], rout
 def _form_call(fn, conn, current_user, **kwargs):
     try:
         return ok(fn(conn, user_id=current_user.user_id, **kwargs))
+    except HTTPException:
+        raise
     except forms.AuthoringFormError as exc:
         raise HTTPException(status_code=exc.status_code, detail=getattr(exc, 'detail', exc.code)) from exc
     except Exception as exc:

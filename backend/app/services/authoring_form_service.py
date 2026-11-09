@@ -176,7 +176,11 @@ def reopen_version_form(conn, *, skill_id: str, version_id: str, create_request_
                     (source['form_draft_id'],))
     if not row or (row['owner_user_id'] != user_id and not is_admin):
         raise AuthoringFormError('form_not_found', 404)
-    generation = _generation(row, source.get('source_revision'))
+    if source.get('runtime_bridge'):
+        from app.services.authoring_runtime_bridge import _bridge_generation
+        generation = _bridge_generation(row, source['runtime_bridge'].get('generation_key'))
+    else:
+        generation = _generation(row, source.get('source_revision'))
     exact = _result(conn, generation, user_id=row['owner_user_id'], is_admin=is_admin) if generation else None
     if not exact or exact['skill_id'] != skill_id or exact['version_id'] != version_id:
         raise AuthoringFormError('form_version_source_unavailable', 409)
@@ -335,7 +339,7 @@ def update_form(conn, *, form_draft_id: str, expected_revision: int, form: Autho
     if parse_form(current['form_json']).mode != form.mode and (current.get('generation_json') or {}).get('generations'):
         raise AuthoringFormError('form_mode_change_requires_new_form', 409)
     if preview_run_id is not None:
-        return _attach_preview(conn, current, form=form, run_id=preview_run_id, user_id=user_id, expected_revision=expected_revision)
+        return _attach_preview(conn, current, form=form, run_id=preview_run_id, user_id=user_id, expected_revision=expected_revision,is_admin=is_admin)
     if isinstance(form, AuthoringFormInput):
         from app.services.decision_rules_lifecycle import questions_hash
         from app.services.decision_rules import rules_hash
@@ -421,7 +425,7 @@ def cancel_current_analysis(*, user_id, form_draft_id):
         pass
 
 
-def _attach_preview(conn, current, *, form, run_id, user_id, expected_revision):
+def _attach_preview(conn, current, *, form, run_id, user_id, expected_revision, is_admin=False):
     """Store only a pointer to the owner's exact-version studio trial, never its verdict."""
     if form.mode != 'ability':
         raise AuthoringFormError('form_preview_ability_required')
@@ -432,9 +436,20 @@ def _attach_preview(conn, current, *, form, run_id, user_id, expected_revision):
                         (current['form_draft_id'], user_id))
     if current['revision'] != expected_revision or current['form_json'] != form.model_dump() or current['state'] == 'archived':
         raise AuthoringFormError('form_source_changed', 409)
-    generation = _generation(current, current['revision'])
-    applied = _result(conn, generation, user_id=user_id, is_admin=False) if generation else None
     run = fetch_one(conn, "SELECT * FROM general_runs WHERE run_id=%s AND user_id=%s AND run_purpose='studio_eval'", (run_id, user_id))
+    if is_question_form(current):
+        from app.services.authoring_runtime_bridge import VERSION
+        matches=[]
+        for g in (current.get('generation_json') or {}).get('generations',[]):
+            if g.get('bridge_version')!=VERSION:
+                continue
+            target=_result(conn,g,user_id=user_id,is_admin=is_admin)
+            if target and run and str(run['skill_id'])==target['skill_id'] and str(run['skill_version_id'])==target['version_id']:
+                matches.append((g,target))
+        generation,applied=matches[0] if len(matches)==1 else (None,None)
+    else:
+        generation = _generation(current, current['revision'])
+        applied = _result(conn, generation, user_id=user_id, is_admin=is_admin) if generation else None
     trial_target = ((applied or {}).get('document_batch_entry') or applied) if form.processing == 'document' else applied
     if (not trial_target or not run or str(run['skill_id']) != trial_target['skill_id']
             or str(run['skill_version_id']) != trial_target['version_id']):
@@ -443,10 +458,14 @@ def _attach_preview(conn, current, *, form, run_id, user_id, expected_revision):
     if error:
         raise AuthoringFormError('form_preview_unavailable', 403)
     data = deepcopy(current['generation_json'])
-    next(g for g in data['generations'] if g['source_revision'] == current['revision'])['preview_run_id'] = run_id
+    saved=next(g for g in data['generations'] if g.get('generation_key')==generation['generation_key']) if generation.get('bridge_version') else next(g for g in data['generations'] if g['source_revision']==current['revision'])
+    saved['preview_run_id']=run_id
+    if generation.get('bridge_version'):
+        saved['preview_run_ids']=list(dict.fromkeys([*saved.get('preview_run_ids',[]),run_id]))
     conn.execute('UPDATE authoring_form_drafts SET generation_json=%s WHERE form_draft_id=%s AND owner_user_id=%s',
                  (Jsonb(data), current['form_draft_id'], user_id))
-    return _project({**current, 'generation_json': data})
+    updated={**current,'generation_json':data}
+    return question_project(conn,updated,user_id=user_id,is_admin=is_admin) if is_question_form(current) else _project(updated)
 
 
 def _decision_form(conn, form_draft_id, user_id, expected_revision):
@@ -530,8 +549,12 @@ def reject_question_form(row):
             detail='这份创建草稿尚未开放生成运行版本，请继续逐题核对并保存完整草稿。')
 
 
-def reject_question_source(conn, source, user_id):
+def reject_question_source(conn, source, user_id, *, is_admin=False):
     if not source:
+        return
+    if source.get('runtime_bridge'):
+        from app.services.authoring_runtime_bridge import validate_bridge_source
+        validate_bridge_source(conn, source, user_id, is_admin=is_admin)
         return
     if source.get('authoring_flow') == 'questions_v1' or source.get('authoring_questions'):
         raise AuthoringFormError('questionnaire_runtime_not_open', 409)
@@ -761,6 +784,8 @@ def question_project(conn, row, *, user_id, is_admin=False, detail=True):
     from app.services.authoring_question_groups import compact_public_projection
     compact_public_projection(projected)
     from app.services.authoring_form_assembler import render_confirmed_draft
+    from app.services.authoring_runtime_bridge import project_bridge
+    result['runtime_bridge'] = project_bridge(row, current, conn=conn, user_id=user_id, is_admin=is_admin)
     result.update(form=form, questionnaire=projected, confirmed_body=render_confirmed_draft(form['name'], projected['sections']), authoring_checkpoint=current,
                   authoring_checkpoints=checkpoints, assist={})
     return result
@@ -898,7 +923,14 @@ def update_question_form(conn, row, *, expected_revision, form, user_id, is_admi
     if edits and not request_id:
         raise AuthoringFormError('questionnaire_request_id_required')
     if preview_run_id is not None:
-        raise AuthoringFormError('questionnaire_runtime_not_open', 409)
+        from app.services.authoring_runtime_bridge import VERSION
+        if not light.is_light(state) or edits or not any(g.get('bridge_version')==VERSION for g in (row.get('generation_json') or {}).get('generations', [])):
+            raise AuthoringFormError('questionnaire_runtime_not_open', 409)
+        public=question_project(conn,row,user_id=user_id,is_admin=is_admin)['form']
+        if incoming!=public:
+            raise AuthoringFormError('form_source_changed',409)
+        return _attach_preview(conn,row,form=parse_form(row['form_json']),run_id=preview_run_id,user_id=user_id,
+            expected_revision=expected_revision,is_admin=is_admin)
     live, live_sources, _ = _question_projection(conn, row, user_id=user_id, is_admin=is_admin)
     for key in questions.BODY_KEYS + ('body', 'decision', 'questions', 'decision_confirmation',
         'decision_chapter_reviews', 'author_shape', 'author_shape_confirmation', 'batch_report',
@@ -1349,7 +1381,8 @@ def complete_question_form(conn, *, form_draft_id, payload, user_id, is_admin=Fa
     row = _question_row(conn, form_draft_id, user_id)
     data = deepcopy(row.get('generation_json') or {})
     data.setdefault('generations', [])
-    if data['generations'] or data.get('preserved_runtime'):
+    from app.services.authoring_runtime_bridge import VERSION as BRIDGE_VERSION
+    if any(g.get('bridge_version') != BRIDGE_VERSION or not g.get('generation_key') for g in data['generations']) or data.get('preserved_runtime'):
         raise AuthoringFormError('questionnaire_runtime_pointer_forbidden')
     checkpoints = data.setdefault('authoring_checkpoints', [])
     if _question_request_seen(row, payload['request_id'], 'complete', questions.digest(payload)):

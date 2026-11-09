@@ -3950,6 +3950,9 @@ export type AuthoringFormDraft = AuthoringFormSummary & { form: AuthoringFormInp
     files?: (Pick<AuthoringBundleAsset, "asset_ref" | "path" | "sha256" | "size_bytes"> & Partial<AuthoringBundleAsset>)[] } };
 export type AuthoringFormApplyResult = {
   skill_id: string; version_id: string; editor_kind?: string; editor_url: string;
+  version_number?: number; created_at?: string;
+  runtime_bridge?: {schema_version: 'authoring_runtime_bridge/v1'; state: 'generated_unpublished'; input_type: 'encounter';
+    trial: {skill_id: string; version_id: string; endpoint: string; method: 'POST'; input_key: 'encounter'}};
   notices?: string[];
   document_batch_entry?: { skill_id: string; version_id: string; editor_kind?: string; editor_url: string };
 };
@@ -3964,7 +3967,7 @@ export type AuthoringFormPrepared = {
   checks: Array<{ check_id: string; label: string; instruction: string; source_quote: string; no_concern_basis_roles?: string[]; no_concern_requires_tools?: ReferenceDataTool[];
     scope_id?: string; scope_text?: string; scope_mode?: "each" | "group"; requires?: string | null; tools?: string[] }>;
   platform_modules?: Array<{ name: string; label: string }>;
-  checks_status?: "empty" | "organized" | "failed";
+  checks_status?: "empty" | "organized" | "failed" | "deterministic";
   checks_error?: string | null;
   checks_review_hash?: string;
   issues: Array<{ code: string; field_keys: string[]; asset_id: string | null; message_template: string; owner_ref: string }
@@ -3993,6 +3996,66 @@ export function prepareAuthoringForm(formDraftId: string, payload: PrepareAuthor
 }
 export function generateAuthoringForm(formDraftId: string, payload: GenerateAuthoringFormRequest): Promise<AuthoringFormApplyResult> {
   return requestJson(`/general-authoring/forms/${encodeURIComponent(formDraftId)}/generate`, { method: "POST", body: JSON.stringify(payload) });
+}
+/** Author choices only. Runtime routing, source structure and receipts remain server owned. */
+export type BridgeCategory = 'no_concern' | 'issue' | 'manual_required';
+export type BridgeColumn = {id: string; title: string; purpose: string; aspect_ids: string[]};
+export type BridgeReferenceRole = {aspect_id: string; file_id: string; role: 'standard' | 'supplement'};
+export type BridgeConfirmation = {
+  checkpoint_id: string; capabilities_hash: string;
+  target: {source_id: string | null; mode: 'exact_names' | 'all' | null; exact_names: string[]; sample_version_ids: string[]};
+  background_source_ids: string[] | null; columns: BridgeColumn[] | null;
+  label_categories: Record<string, BridgeCategory>; reference_roles: BridgeReferenceRole[]; object_unit: 'source_row' | null;
+};
+export type BridgeGeneration = {
+  generation_key: string; source_revision: number; checkpoint_id: string; checkpoint_hash: string;
+  prepared_hash: string | null; apply_result: AuthoringFormApplyResult | null; failed: boolean; current: boolean;
+  created_at: string | null; version_number: number | null; confirmation: BridgeConfirmation | null;
+  preview_run_id: string | null; preview_run_ids: string[];
+  summary: {target_label: string | null; mode: 'exact_names' | 'all' | null; exact_names: string[];
+    background_labels: (string | null)[]; columns: BridgeColumn[]; labels: Record<string, BridgeCategory>};
+};
+export type BridgeSample = {encounter_id: string; version_id: string; label: string};
+export type AuthoringBridge = {
+  source_revision: number; bridge_revision: number; checkpoint_id: string; confirmation_current: boolean;
+  confirmation: BridgeConfirmation | null; suggestions: BridgeConfirmation;
+  aspects: {id: string; label: string}[]; labels: {id: string; word: string; meaning: string}[];
+  reference_questions: {aspect_id: string; aspect_label: string; file_id: string; name: string; authored_usage: string}[];
+  object_requirement: {range: string; unit: string; note: string}; records_requirement: {facts: string; limit: string};
+  sources: {id: string; label: string; unit_label: string; target_supported: boolean}[];
+  narrative_scope: {document_types: string[]} | null;
+  categories: Record<BridgeCategory, string>; generation: BridgeGeneration | null; generations: BridgeGeneration[];
+  samples: BridgeSample[]; selected_name_samples: Readonly<Record<string, readonly string[]>>;
+  stale_reason?: string; sample_unavailable?: boolean;
+};
+export type SaveAuthoringBridgeRequest = {
+  expected_revision: number; expected_bridge_revision: number; request_id: string; confirmation: BridgeConfirmation;
+};
+export type BridgeCandidates = {
+  source_revision: number; source_id: string; version_id: string; identity: unknown;
+  items: {name: string; count: number}[]; total: number; page: number; page_size: number; unknown_rows: number;
+  sample: BridgeSample | null;
+};
+export type BridgePreview = {
+  source_revision: number; identity: unknown; object_count: number; check_count: number; item_count: number;
+  background_count: number; unknown_count: number;
+  sample: BridgeSample | null;
+  objects: {object_id: string; name: string; sources: {page_no: number | null; unit_id: string; char_start: number; char_end: number;
+    locator?: SnapshotLocator; detail_id?: string; source_date?: string | null; citation_eligible: boolean}[]; issues: unknown[]}[];
+};
+export function getAuthoringBridge(formDraftId: string, sourceId?: string): Promise<AuthoringBridge> {
+  return requestJson(withQuery(`/general-authoring/forms/${encodeURIComponent(formDraftId)}/bridge`, {source_id: sourceId}));
+}
+export function saveAuthoringBridge(formDraftId: string, payload: SaveAuthoringBridgeRequest): Promise<AuthoringBridge> {
+  return requestJson(`/general-authoring/forms/${encodeURIComponent(formDraftId)}/bridge`, {method: 'PUT', body: JSON.stringify(payload)});
+}
+export function listAuthoringBridgeCandidates(formDraftId: string, query: {
+  source_id: string; version_id: string; search?: string; page?: number; page_size?: number;
+}): Promise<BridgeCandidates> {
+  return requestJson(withQuery(`/general-authoring/forms/${encodeURIComponent(formDraftId)}/bridge/candidates`, query));
+}
+export function previewAuthoringBridge(formDraftId: string, payload: {expected_revision: number; confirmation: BridgeConfirmation; sample_version_id?: string}): Promise<BridgePreview> {
+  return requestJson(`/general-authoring/forms/${encodeURIComponent(formDraftId)}/bridge/preview`, {method: 'POST', body: JSON.stringify(payload)});
 }
 export type AuthoringFormList = { items: AuthoringFormSummary[]; total: number; page: number; page_size: number };
 export type CreateAuthoringFormRequest = { create_request_id: string; form?: Partial<AuthoringFormInput>; authoring_flow?: 'questions_v1' };
@@ -4034,7 +4097,10 @@ export type AuthoringQuestionnaire = {questions: AuthoringQuestion[]; total: num
   unresolved_question_ids: string[]; requirements_complete: boolean; shape_valid: boolean; readback_hash: string;
   body_hash: string; sections: Record<string, string>};
 export type AuthoringCheckpoint = {checkpoint_id: string; source_revision: number; created_at: string; valid: boolean;
-  body?: Record<string, string>};
+  body?: Record<string, string>;
+  core_rules?: {key: import('./authoring-light').CoreKey; core_answer: import('./authoring-light').CoreAnswer; effective_answer?: import('./authoring-light').CoreAnswer}[];
+  reference_bindings?: Record<string, unknown>[];
+};
 export type RegistrationScope = {state: 'unresolved' | 'selected' | 'not_applicable'; reason: string; impact: string};
 export type SharedQuestionDecisionInput = {decision_id: string; template_id: string; answer: QuestionAnswer;
   dependency_decision_ids: string[]; dependencies_complete: boolean; empty_inventory_kinds: QuestionnaireItem['kind'][];
@@ -6995,6 +7061,18 @@ export async function cancelSavedVersionPreview(runId: string): Promise<{
  * `/general-tasks/{run_id}` cannot see (it reads a production-only view), so
  * polling must use this owner-scoped Studio endpoint instead.
  */
+export type PacketTrialStageCode = 'source_read' | 'narrative' | 'judgement' | 'followup' | 'summarizing';
+export type PacketTrialStage = {
+  code: PacketTrialStageCode; label: string; state: 'pending' | 'running' | 'completed' | 'not_required' | 'stopped';
+  segments?: {total: number; completed: number; failed: number; running: number; pending: number} | null;
+  pages?: {total: number; completed: number; failed: number; running: number; pending: number} | null;
+  requested_pages?: number; response_pages?: number;
+};
+export type PacketTrialProgress = {
+  schema_version: 'packet-progress/v1'; basis: 'persisted_execution_ledger'; run_status: RunStatus;
+  stage: PacketTrialStageCode | 'waiting' | 'finished' | 'stopped'; label: string; stages: PacketTrialStage[];
+  completion?: unknown; notice: string;
+};
 export type SavedVersionPreviewDetail<TOutput = import("@/components/skill-run/PatientRecordReport").PatientRecordReportValue | import("@/components/skill-run/CheckItemsReport").CheckItemsReportValue> = {
   result_completion?: import('./check-result-completion').CheckCompletionValue;
   result_view_source?: 'author' | 'legacy' | null;
@@ -7017,6 +7095,7 @@ export type SavedVersionPreviewDetail<TOutput = import("@/components/skill-run/P
   trace?: GeneralTaskTrace | null;
   workflow_trace?: WorkflowTraceStep[] | null;
   events?: Array<Record<string, unknown>>;
+  packet_progress?: PacketTrialProgress | null;
   trace_version?: string | null;
   started_at?: string | null;
   ended_at?: string | null;

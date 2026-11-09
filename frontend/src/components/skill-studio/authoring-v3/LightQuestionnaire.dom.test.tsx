@@ -19,6 +19,7 @@ globalThis.fetch=async()=>{throw new Error('Unexpected network or model request 
 dom.window.confirm=()=>true;
 const clone=<T,>(v:T):T=>JSON.parse(JSON.stringify(v));
 const snapshots=JSON.parse(readFileSync(resolve(process.cwd(),'../tasks/b1-authoring/light-dom-fixtures.json'),'utf8'));
+const {bridge}=require('./bridge-fixtures.test-support') as typeof import('./bridge-fixtures.test-support');
 const api=require('@/lib/api') as typeof import('@/lib/api');
 const model=require('@/lib/authoring-light') as typeof import('@/lib/authoring-light');
 const calls:{name:string;args:any[]}[]=[];
@@ -27,6 +28,7 @@ const hash=(v:unknown)=>createHash('sha256').update(JSON.stringify(v)).digest('h
 function mock(path:string,exports:any){const id=require.resolve(path);require.cache[id]={id,filename:id,loaded:true,exports} as any;}
 const never=(name:string)=>(...args:any[])=>{calls.push({name,args});throw new Error('Forbidden model/runtime entry: '+name);};
 mock('@/lib/api',{...api,
+  getAuthoringBridge:async()=>bridge(),
   getAuthoringForm:async()=>{if(loadFailure)throw new Error('synthetic reload failure');return clone(stored);},listAuthoringForms:async()=>({items:[clone(stored)],page:1,page_size:10,total:1}),
   draftAuthoringFormFromText:never('describe'),reviewAuthoringRequirement:never('review'),prepareAuthoringForm:never('prepare'),generateAuthoringForm:never('generate'),
   proposeAuthoringShape:never('propose'),beginAuthoringFormAnalysis:never('analysis'),getRuntimeCapabilityCatalog:never('catalog'),getSkillBriefOptions:never('qualification'),requestSavedVersionPreviewStream:never('run'),
@@ -62,11 +64,11 @@ const {useAuthoringForm}=require('./use-authoring-form') as typeof import('./use
 const {LightQuestionnaireWorkspace}=require('./LightQuestionnaireWorkspace') as typeof import('./LightQuestionnaireWorkspace');
 const {LightCoreEditor}=require('./LightCoreEditor') as typeof import('./LightCoreEditor');
 const {render,screen,fireEvent,act,cleanup,within}=require('@testing-library/react') as typeof import('@testing-library/react');
-async function settle(){await act(async()=>{await new Promise(r=>setTimeout(r,30));});}
+async function settle(){for(const style of document.querySelectorAll('style'))style.textContent=style.textContent?.replace(/[^{}]*:has\([^)]*\)\{[^}]*\}/g,'')||'';await act(async()=>{await new Promise(r=>setTimeout(r,30));});}
 function Harness(){const state=useAuthoringForm();if(new URL(window.location.href).searchParams.has('draft_id')&&!state.draft)return <p>正在加载</p>;return <LightQuestionnaireWorkspace state={state} returnTo="/skill-studio" onLoad={id=>void state.load(id)}/>;}
 async function mount(which:string='populated'){stored=clone(snapshots[which]);window.history.replaceState(null,'','/skill-studio/create?draft_id='+stored.form_draft_id);render(<Harness/>);await settle();}
 async function fresh(){window.history.replaceState(null,'','/skill-studio/create');render(<Harness/>);await settle();}
-async function click(name:string|RegExp){fireEvent.click(screen.getByRole('button',{name}));await settle();}
+async function click(name:string|RegExp){for(const style of document.querySelectorAll('style'))style.textContent=style.textContent?.replace(/[^{}]*:has\([^)]*\)\{[^}]*\}/g,'')||'';fireEvent.click(screen.getByRole('button',{name}));await settle();}
 async function go(key:CoreKey){if(!screen.queryByRole('button',{name:new RegExp('^'+model.coreCopy[key].title+'，')}))await click('核对与补充');await click(new RegExp('^'+model.coreCopy[key].title+'，'));}
 function change(label:string,value:string){fireEvent.change(screen.getByLabelText(new RegExp('^'+label.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'))),{target:{value}});}
 function currentQuestion(){return document.getElementById('light-question-title')!.textContent;}
@@ -149,7 +151,7 @@ test('review F5: upgraded drafts explain why incompatible old answers need reche
 
 test('fresh page uses approved copy, three required inputs and no assistant/demo controls',async()=>{await fresh();assert.ok(screen.getByRole('heading',{level:1,name:'先说说，你想检查什么'}));assert.equal((screen.getByLabelText('以后会用到什么材料？') as HTMLSelectElement).value,'');assert.equal(screen.queryByText('演示：一键填好示例'),null);await click('下一步：核对与补充');assert.ok(screen.getByText('请给这项工作起个名字。'));assert.ok(screen.getByText('请先写一句你希望完成的检查。'));assert.equal(calls.length,0);assert.equal(document.activeElement?.id,'light-intro-name');});
 
-test('save incomplete permits blank input and creates explicit light marker without a model',async()=>{await fresh();await click('保存草稿');assert.equal(calls.find(c=>c.name==='create')!.args[0].form.authoring_questions.schema_version,'authoring_questions/v3');assert.equal(calls.find(c=>c.name==='create')!.args[0].form.authoring_questions.original_requirement,'');assert.equal(screen.queryByText('草稿已完成，尚未试用'),null);assert.ok(calls.every(c=>['create','update'].includes(c.name)));});
+test('save incomplete permits blank input and creates explicit light marker without a model',async()=>{await fresh();await click('保存草稿');assert.equal(calls.find(c=>c.name==='create')!.args[0].form.authoring_questions.schema_version,'authoring_questions/v3');assert.equal(calls.find(c=>c.name==='create')!.args[0].form.authoring_questions.original_requirement,'');assert.equal(screen.queryByText('草稿已完成，尚未生成版本'),null);assert.ok(calls.every(c=>['create','update'].includes(c.name)));});
 
 test('core readback in the UI equals the real backend readback for all ten authored requirements',()=>{const p=snapshots.populated.questionnaire,aspects=p.core_questions.find((r:any)=>r.key==='C1').core_answer.aspects,labels=p.core_questions.find((r:any)=>r.key==='C10').core_answer.labels;for(const row of p.core_questions)assert.equal(model.renderCore(row.core_answer,aspects,labels,p.reference_options),row.readback,row.key);});
 
@@ -161,11 +163,11 @@ test('incomplete summary uses the amber guidance, does not jump automatically an
 
 test('four not-involved choices are the first option and do not add progress before confirmation',async()=>{stored=clone(snapshots.confirmations[3]);window.history.replaceState(null,'','/skill-studio/create?draft_id='+stored.form_draft_id);render(<Harness/>);await settle();for(const key of ['C5','C6','C7','C8'] as CoreKey[]){await go(key);const radios=screen.getAllByRole('radio');assert.match(radios[0].closest('label')!.textContent!,/^不涉及/);assert.equal(radios.length,key==='C7'?2:key==='C6'?5:4);assert.equal(progress(),4);}await click('确认这一题');assert.equal(progress(),5);assert.equal(calls.filter(c=>c.name==='confirm')[0].args[2].disposition,'not_applicable');});
 
-test('exactly ten explicit core actions lead to summary, then server-confirmed complete and reload',async()=>{await mount();for(let i=0;i<10;i++){assert.equal(progress(),i);await click('确认这一题');}assert.ok(screen.getByRole('heading',{level:1,name:'系统会这样理解你的要求'}));assert.equal(calls.filter(c=>c.name==='confirm').length,10);assert.equal(calls.filter(c=>c.name==='complete').length,0);assert.ok(screen.getByText('暂未补充，不影响保存完整草稿。'));await click('完成并保存');assert.ok(screen.getByRole('heading',{name:'草稿已完成，尚未试用'}));assert.equal(calls.filter(c=>c.name==='complete').length,1);assert.equal(screen.queryByRole('button',{name:/试用|发布/}),null);cleanup();render(<Harness/>);await settle();assert.ok(screen.getByRole('heading',{name:'草稿已完成，尚未试用'}));await click('查看已保存内容');assert.equal(screen.getByRole('heading',{name:'已确认的 10 件事'}).textContent,'已确认的 10 件事');});
+test('exactly ten explicit core actions lead to summary, then server-confirmed complete and reload',async()=>{await mount();for(let i=0;i<10;i++){assert.equal(progress(),i);await click('确认这一题');}assert.ok(screen.getByRole('heading',{level:1,name:'系统会这样理解你的要求'}));assert.equal(calls.filter(c=>c.name==='confirm').length,10);assert.equal(calls.filter(c=>c.name==='complete').length,0);assert.ok(screen.getByText('暂未补充，不影响保存完整草稿。'));await click('完成并保存');assert.ok(screen.getByRole('heading',{name:'草稿已完成，尚未生成版本'}));assert.equal(calls.filter(c=>c.name==='complete').length,1);assert.equal((screen.getByRole('button',{name:'发布'}) as HTMLButtonElement).disabled,true);cleanup();render(<Harness/>);await settle();assert.ok(screen.getByRole('heading',{name:'草稿已完成，尚未生成版本'}));await click('查看已保存内容');assert.ok(screen.getByRole('heading',{name:'查看已保存内容'}));});
 
-test('sidebar complete is enabled at ten and confirmed question keeps its disabled confirm button',async()=>{stored=clone(snapshots.confirmations[9]);window.history.replaceState(null,'','/skill-studio/create?draft_id='+stored.form_draft_id);render(<Harness/>);await settle();assert.equal(progress(),10);assert.equal((screen.getByRole('button',{name:'确认这一题'}) as HTMLButtonElement).disabled,true);assert.equal((screen.getByRole('button',{name:'完成并保存'}) as HTMLButtonElement).disabled,false);await click('完成并保存');assert.ok(screen.getByRole('heading',{name:'草稿已完成，尚未试用'}));});
+test('sidebar complete is enabled at ten and confirmed question keeps its disabled confirm button',async()=>{stored=clone(snapshots.confirmations[9]);window.history.replaceState(null,'','/skill-studio/create?draft_id='+stored.form_draft_id);render(<Harness/>);await settle();assert.equal(progress(),10);assert.equal((screen.getByRole('button',{name:'确认这一题'}) as HTMLButtonElement).disabled,true);assert.equal((screen.getByRole('button',{name:'完成并保存'}) as HTMLButtonElement).disabled,false);await click('完成并保存');assert.ok(screen.getByRole('heading',{name:'草稿已完成，尚未生成版本'}));});
 
-test('complete failure retains summary and never shows success',async()=>{stored=clone(snapshots.confirmations[9]);window.history.replaceState(null,'','/skill-studio/create?draft_id='+stored.form_draft_id);render(<Harness/>);await settle();await click('确认内容');completeFailure=true;await click('完成并保存');assert.equal(screen.queryByRole('heading',{name:'草稿已完成，尚未试用'}),null);assert.ok(screen.getByRole('heading',{level:1,name:'系统会这样理解你的要求'}));assert.ok(screen.getByRole('alert'));});
+test('complete failure retains summary and never shows success',async()=>{stored=clone(snapshots.confirmations[9]);window.history.replaceState(null,'','/skill-studio/create?draft_id='+stored.form_draft_id);render(<Harness/>);await settle();await click('确认内容');completeFailure=true;await click('完成并保存');assert.equal(screen.queryByRole('heading',{name:'草稿已完成，尚未生成版本'}),null);assert.ok(screen.getByRole('heading',{level:1,name:'系统会这样理解你的要求'}));assert.ok(screen.getByRole('alert'));});
 
 test('failed save and a late response preserve the latest local input and do not confirm old content',async()=>{await mount();await go('C2');change('哪些记录在这次检查范围内？','失败后要保留的原话');saveFailure=true;await click('保存草稿');assert.equal((screen.getByLabelText('哪些记录在这次检查范围内？') as HTMLTextAreaElement).value,'失败后要保留的原话');saveFailure=false;let release!:()=>void;gate=new Promise<void>(r=>release=r);fireEvent.click(screen.getByRole('button',{name:'确认这一题'}));await settle();change('哪些记录在这次检查范围内？','等待期间继续输入的新原话');await act(async()=>{release();await new Promise(r=>setTimeout(r,40));});gate=null;assert.equal((screen.getByLabelText('哪些记录在这次检查范围内？') as HTMLTextAreaElement).value,'等待期间继续输入的新原话');assert.equal(calls.filter(c=>c.name==='confirm').length,0);});
 
@@ -227,7 +229,7 @@ test('ten confirmed requirements can finish with a complete unsaved name; finish
   await click('写下需求');change('给这项工作起个名字','作者修改后的名称');await click('确认内容');
   const complete=screen.getByRole('button',{name:'完成并保存'}) as HTMLButtonElement;
   assert.equal(complete.disabled,false);fireEvent.click(complete);await settle();
-  assert.ok(screen.getByRole('heading',{name:'草稿已完成，尚未试用'}));assert.equal(stored.form.name,'作者修改后的名称');assert.equal(leaveIsBlocked(),false);
+  assert.ok(screen.getByRole('heading',{name:'草稿已完成，尚未生成版本'}));assert.equal(stored.form.name,'作者修改后的名称');assert.equal(leaveIsBlocked(),false);
 });
 
 test('all ten question editors submit the last input before confirmation and clear the leave guard after saving',async()=>{

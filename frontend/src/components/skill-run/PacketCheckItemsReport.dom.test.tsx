@@ -1,0 +1,78 @@
+import assert from 'node:assert/strict';
+import {afterEach,test} from 'node:test';
+import React from 'react';
+import {JSDOM} from 'jsdom';
+const dom=new JSDOM('<!doctype html><html><body></body></html>',{url:'http://localhost/',pretendToBeVisual:true});
+for(const key of ['window','document','navigator','HTMLElement','HTMLInputElement','Element','Node','NodeFilter','DocumentFragment','MutationObserver','Event','CustomEvent','MouseEvent'] as const)Object.defineProperty(globalThis,key,{value:dom.window[key],configurable:true});
+Object.assign(globalThis,{React,IS_REACT_ACT_ENVIRONMENT:true,getComputedStyle:dom.window.getComputedStyle.bind(dom.window)});
+globalThis.fetch=async()=>{throw Error('Unexpected network/model in result DOM test');};
+const {render,screen,fireEvent,cleanup,within}=require('@testing-library/react') as typeof import('@testing-library/react');
+const {CheckItemsReport}=require('./CheckItemsReport') as typeof import('./CheckItemsReport');
+const {report,item}=require('@/components/skill-studio/authoring-v3/bridge-fixtures.test-support') as typeof import('@/components/skill-studio/authoring-v3/bridge-fixtures.test-support');
+afterEach(cleanup);
+test('F4 partial: outer success cannot erase unfinished pairs; normal has a count and no item detail',()=>{
+  render(<CheckItemsReport report={report('partial')}/>);
+  assert.ok(screen.getByText('已完成的 3 项照常保留；未完成的 3 项不计为正常，不能把本次结果当作全部检查完成。'));
+  assert.ok(screen.getByText('资料过长，未处理完'));assert.ok(screen.getByText('病程整理未完成'));assert.ok(screen.getByText('未得到可用结果'));
+  assert.equal(document.querySelectorAll('article').length,5);assert.equal(screen.queryByText('记录1 · 方面甲 · 符合'),null);
+  assert.equal(screen.getByLabelText('结果数量').querySelector('[data-category="manual_required"] strong')?.textContent,'1');
+  assert.equal(screen.getByLabelText('结果数量').querySelector('[data-category="not_checked"] strong')?.textContent,'3');
+});
+test('F4 all unfinished stays not completed; technical failures never become author manual words',()=>{
+  render(<CheckItemsReport report={report('not_completed')}/>);
+  assert.ok(screen.getByText('本次检查尚未完成'));assert.equal(screen.getByLabelText('结果数量').querySelector('[data-category="manual_required"] strong')?.textContent,'0');
+  assert.equal(screen.getAllByText('这不是“需人工”的判断结论，也不计为正常。').length,2);
+});
+test('F4 general judgement on hidden normal items stays in the top notice, never on unfinished/scope items',()=>{
+  const value=report('partial');for(const i of [value.items[0],value.items[3]]){i.policy_notice='runtime notice';i.policy_applied=true;}
+  render(<CheckItemsReport report={value}/>);assert.ok(screen.getByText('有 1 项使用通用判断（未定院内口径）。'));
+  assert.ok(screen.getByText('其中包括只计数量的正常项；提醒在这里保留。'));assert.equal(screen.queryByText('此项按通用判断（未定院内口径）'),null);
+});
+test('F4 preparation warnings deduplicate proposal identities across objects, columns and hidden normal',()=>{
+  const value=report('success');const warning={code:'narrative_proposals_discarded',notice:'保留整理提醒原文。',discarded_count:2,discarded:[{segment_id:'segment-a',proposal_index:1},{segment_id:'segment-a',proposal_index:2}]};
+  value.items[0].preparation_warnings=[warning];value.items[1].preparation_warnings=[warning];value.items[2].preparation_warnings=[warning];
+  render(<CheckItemsReport report={value}/>);assert.ok(screen.getByText('整理提醒：有 2 条要点找不回原文，已丢弃。'));
+  assert.ok(screen.getByText('整理时有 2 条要点无法对应到原文，已忽略。这不代表原文没有相关记载。'));
+});
+test('F4 authoritative run unique rejected count is not summed from per-item counts',()=>{
+  const value=report('success');value.preparation_coverage={narrative:{counts:{rejected:3}}};
+  render(<CheckItemsReport report={value}/>);assert.ok(screen.getByText('整理提醒：有 3 条要点找不回原文，已丢弃。'));
+});
+test('F4 accepted model manual is completed, evidence warnings are nonblocking and do not change its class',()=>{
+  const value=report('success');value.items[2].evidence_warnings=[{code:'literal_claim_unverified'}];render(<CheckItemsReport report={value}/>);
+  assert.ok(screen.getByText('本次检查已完成，有需要处理的结果'));fireEvent.click(screen.getByRole('button',{name:'需人工 1'}));assert.equal(document.querySelectorAll('article').length,1);
+  assert.ok(screen.getByText('记录3 · 方面甲 · 待核'));assert.ok(screen.getByText('部分说明还需结合原文核对。',{selector:'summary'}));
+});
+test('F4 raw answer wins only when matching frozen author alias; ambiguous canonical label is not assigned a random author word',()=>{
+  const value=report('success');value.coverage_snapshot!.packet_v2!.answer_contract!.label_aliases['另一问题词']='issue';value.items[1].raw_answer={label:'issue'};
+  render(<CheckItemsReport report={value}/>);assert.ok(screen.getByText('记录2 · 方面甲 · 有问题'));assert.ok(screen.getByText('作者对应词：需处理、另一问题词；本次未选明具体用词'));
+});
+test('F4 rejected answer cannot appear as a completed issue even if execution completed',()=>{
+  const value=report('not_completed');value.items[0]={...item(1,'issue'),adoption_status:'rejected',gap_reasons:['source_ref_unknown_or_unsent']};render(<CheckItemsReport report={value}/>);
+  assert.equal(screen.getByLabelText('结果数量').querySelector('[data-category="issue"] strong')?.textContent,'0');assert.ok(screen.getByText('这项结果的出处无法核对，未采用这项结论。'));
+});
+test('F4 zero objects and all host-scope exclusions have distinct messages, never all normal',()=>{
+  const view=render(<CheckItemsReport report={report('zero')}/>);assert.ok(screen.getByText('本次没有符合所选范围的记录'));assert.ok(screen.getByText(/没有符合的记录，不等于全部正常/));
+  view.rerender(<CheckItemsReport report={report('excluded')}/>);assert.ok(screen.getByText('按已确认范围，本次没有需要继续检查的项目'));assert.ok(screen.getByText('这些记录按已确认范围不需继续检查；不等于它们全部正常。'));
+});
+test('F4 empty filter is a filter empty state, not a successful all-clear claim',()=>{
+  render(<CheckItemsReport report={report('not_completed')}/>);fireEvent.click(screen.getByRole('button',{name:'有问题 0'}));assert.ok(screen.getByText('这一类暂时没有结果'));assert.ok(screen.getByText('可以切换其他类别查看；正常项只在上方计数。'));
+});
+test('F4 zero columns never fabricates a narrative preparation failure',()=>{
+  const value=report('partial');value.coverage_snapshot!.packet_v2!.fact_preparation={columns:[]};render(<CheckItemsReport report={value}/>);
+  assert.equal(screen.queryByText('病程整理未完成'),null);assert.ok(screen.getByText('必需材料没有读全'));
+});
+test('F4 evidence dialog distinguishes actual roles and retains original quote/location',()=>{
+  render(<CheckItemsReport report={report('success')}/>);fireEvent.click(screen.getAllByRole('button',{name:'查看出处'})[0]);const dialog=screen.getByRole('dialog');
+  assert.ok(within(dialog).getByText('原文类别：当前对象'));assert.ok(within(dialog).getByText('原始记录里的可核对片段。',{selector:'mark'}));
+  assert.ok(within(dialog).getByText('这段原文属于当前检查的这条记录。'));assert.equal(within(dialog).queryByText('原文类别：依据资料'),null);
+});
+
+test('F4 a model-adopted range exclusion is distinct from host exclusion but neither is normal or unfinished',()=>{
+  const value=report('excluded');for(const i of value.items){i.origin='model';i.execution_status='completed';}value.completion.host_pairs=0;value.completion.model_pairs=2;
+  render(<CheckItemsReport report={value}/>);assert.ok(screen.getByText('按已确认范围，本次没有需要继续检查的项目'));assert.ok(screen.getByText('按范围无需检查 2 项 · 正常结果只计数量'));
+});
+test('F4 a nonblocking unverified quotation stays visible with its warning and is not highlighted as verified source text',()=>{
+  const value=report('success');value.items[1].basis[0].wire_ref='E1';value.items[1].evidence_warnings=[{code:'literal_quote_unverified',ref:'E1'}];
+  render(<CheckItemsReport report={value}/>);fireEvent.click(screen.getAllByRole('button',{name:'查看出处'})[0]);const dialog=screen.getByRole('dialog');assert.ok(within(dialog).getByText('这段引用文字尚未与原文对应，请打开原文核对。'));assert.equal(dialog.querySelector('mark'),null);
+});

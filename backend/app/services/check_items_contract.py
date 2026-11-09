@@ -214,8 +214,13 @@ def normalize_required_reference_tools(tools):
 
 def validate_declaration(contract):
     table = contract.get('kind') == 'table_review_report' and contract.get('object_collection') == 'table_objects'
-    if not table and (contract.get('kind') != 'patient_record_report' or contract.get('object_collection') != 'medication_entries'):
+    if not table and (contract.get('kind') != 'patient_record_report' or contract.get('object_collection') not in ('medication_entries', 'record_source_rows')):
         raise ValueError('check_items_collection_invalid')
+    if contract.get('object_collection') == 'record_source_rows':
+        from app.services.packet_fact_preparation import SourceRows
+        SourceRows.model_validate(contract.get('source_rows'))
+    elif 'source_rows' in contract:
+        raise ValueError('record_source_rows_collection_required')
     checks = contract.get('checks')
     if not isinstance(checks, list) or not 1 <= len(checks) <= 100:
         raise ValueError('check_items_checks_invalid')
@@ -279,7 +284,9 @@ def freeze(contract, objects, *, complete, generation, context, version_id):
     from app.services.result_display import display_for
     snapshot = dict(display=display_for(contract), object_collection=contract['object_collection'], object_ids=list(objects),
         check_ids=[c['check_id'] for c in contract['checks']], object_generation=deepcopy(generation),
-        objects=[dict(object_id=k, **{n:deepcopy(v.get(n)) for n in ('name', 'source_role', 'sources')})
+        objects=[dict(object_id=k, **{n:deepcopy(v.get(n)) for n in ('name', 'source_role', 'sources')},
+            **({n:deepcopy(v.get(n)) for n in ('members', 'raw_fields', 'source_status', 'issues')}
+               if contract['object_collection']=='record_source_rows' else {}))
                  for k,v in objects.items()], checks=deepcopy(contract['checks']),
         **({'table_ref':deepcopy(context['table_ref'])} if contract['object_collection'] == 'table_objects' else
            {'encounter_ref':{k:context[k] for k in ('encounter_id', 'version_id')}}),
@@ -442,6 +449,9 @@ def literal_gaps(draft, basis, computed=(), *, searches=()):
 
 
 def render(report):
+    if report.get('evidence_policy') == 'layered_evidence/v1':
+        from app.services.packet_layered_evidence import render as render_layered
+        return render_layered(report)
     c = report['completion']
     table = report.get('table_review_contract') == TABLE_MARKER
     from app.services.runtime_limits import completion_summary
@@ -482,6 +492,9 @@ def render(report):
 
 
 def validate_saved(report, *, snapshot=None):
+    if isinstance(report, dict) and report.get('evidence_policy') == 'layered_evidence/v1':
+        from app.services.packet_layered_evidence import validate_saved as validate_layered
+        return validate_layered(report, snapshot)
     if not isinstance(report, dict) or report.get('schema_version') != SCHEMA or not (report.get('record_reading_contract') == MARKER or report.get('table_review_contract') == TABLE_MARKER):
         raise ValueError('check_items_saved_contract_invalid')
     coverage = report['coverage_snapshot']
@@ -622,6 +635,9 @@ def authorize_source(source, ref, *, registry, run_id, context, conn, delivery):
 
 
 def authorize_saved_sources(accumulator, *, checked=None):
+    if accumulator.item_snapshot.get('packet_v2') is not None:
+        from app.services.packet_layered_evidence import revalidate
+        return revalidate(accumulator)
     from app.services.evidence_floor_service import qualify_item
     checked={} if checked is None else checked
     checks={c['check_id']:c for c in accumulator.item_snapshot['checks']}
@@ -845,6 +861,10 @@ def observed_reference_checks(check, *, reference_tools_called, reference_tools_
 def qualify_no_concern_reference_checks(snapshot, qualified_items, qualified_findings, *,
                                        reference_tools_called, reference_tools_unverified, reference_tools_hit=frozenset()):
     """Attach host tool observations and update both pair-keyed item/finding maps."""
+    if snapshot.get('packet_v2') is not None:
+        # The same layered qualification already ran at receipt/re-authorization.
+        # v1 reference-tool floors must not convert v2 warnings to clinical manual.
+        return
     from app.services.evidence_floor_service import qualify_item, reference_tool_gaps
     checks = {c['check_id']: c for c in snapshot['checks']}
     for key, item in list(qualified_items.items()):
@@ -865,6 +885,9 @@ def qualify_no_concern_reference_checks(snapshot, qualified_items, qualified_fin
 
 def build_check_items_report(snapshot, qualified_items, qualified_findings, missing_reasons=None, completion_metadata=None):
     """Pure matrix/report assembly; source qualification belongs to the executor."""
+    if snapshot.get('packet_v2') is not None:
+        from app.services.packet_layered_evidence import report
+        return report(snapshot, qualified_items, qualified_findings, missing_reasons, completion_metadata)
     from app.services.evidence_floor_service import qualify_item
     from app.services.check_items_contract import table_item_verdict
     validate_snapshot(snapshot)

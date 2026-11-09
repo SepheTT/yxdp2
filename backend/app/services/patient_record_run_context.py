@@ -18,7 +18,7 @@ FACTS_PAUSED_MESSAGE = '分类信息已暂停整理，此技能需要分类信�
 SNAPSHOT_KEYS = ('user_id', 'general_run_id', 'encounter_id', 'version_id', 'document_id',
                  'file_id', 'file_sha256', 'parse_run_id', 'version_revision', 'page_manifest',
                  'structure_id', 'generation_id', 'directory', 'terminology_ref',
-                 'source_kind', 'source_manifest', 'source_metadata', 'manifest_ref', 'expected_detail_count')
+                 'source_kind', 'source_manifest', 'source_metadata', 'manifest_ref', 'expected_detail_count', 'object_collection')
 
 
 def load_user(conn, user_id):
@@ -61,8 +61,9 @@ def facts_required(conn, run_id):
         snapshot=json.loads((row or {}).get('skill_version_snapshot_json') or '{}')
         material=snapshot.get('_material_plan_snapshot') or {}
         return version_requires_facts(dict(input_schema=material.get('input_schema') or {},
+            output_schema=material.get('output_schema') or {},
             skill_config=dict(record_reading_contract=material.get('record_reading_contract'),
-                material_plan=material.get('plan'))))
+                packet_execution=material.get('packet_execution'), material_plan=material.get('plan'))))
     except (ValueError,TypeError,AttributeError,KeyError):
         return True
 
@@ -75,6 +76,14 @@ def version_requires_facts(version):
     from app.core.database import loads_json
     try:
         declared = config(version)
+        from app.services.check_items_contract import declaration
+        from app.services.per_check_packet_contract import PacketExecution
+        contract = declaration(version)
+        if contract and contract['object_collection'] == 'record_source_rows':
+            packet = PacketExecution.model_validate(declared.get('packet_execution'))
+            if packet.packet_spec_version != 2:
+                return True
+            return False
         if declared.get('record_reading_contract') != 'skill_loop_v1' or not declared.get('material_plan'):
             return True
         schema = version.get('input_schema') or loads_json(version.get('input_schema_json'), {})
@@ -144,6 +153,10 @@ def bind_run(conn, run_id, encounter_id, version_id):
     context['terminology_ref']=vocabulary.ref if vocabulary else dict(LEGACY_REF)
     from app.services.patient_record_runtime_source import source_context
     context.update(source_context(conn,version))
+    frozen = fetch_one(conn, 'SELECT options_json FROM general_runs WHERE run_id=%s', (run_id,))
+    from app.core.database import loads_json
+    if ((loads_json((frozen or {}).get('options_json'), {}) or {}).get('_packet_execution') or {}).get('object_collection') == 'record_source_rows':
+        context['object_collection'] = 'record_source_rows'
     execute(conn,'''INSERT INTO encounter_run_bindings(run_id,encounter_id,version_id,context_json,created_at)
         VALUES(%s,%s,%s,%s,%s)''',(run_id,encounter_id,version_id,json.dumps(context,ensure_ascii=False),utc_now_iso()))
     return context
@@ -158,6 +171,12 @@ def start_run_context(conn, run_id, qa_run_id=None, *, lock=False):
             ('encounter_id',bound['encounter_id']),('version_id',bound['version_id']))):
         raise HTTPException(404,'PATIENT_RECORD_SCOPE_INVALID')
     version,run=authorized_version(conn,bound['encounter_id'],bound['version_id'],user,lock=lock)
+    if context.get('object_collection') == 'record_source_rows':
+        structure = fetch_one(conn, """SELECT structure_id FROM patient_record_structures
+            WHERE structure_id=%s AND version_id=%s AND parse_run_id=%s AND status='complete'""",
+            (context['structure_id'], context['version_id'], context['parse_run_id']))
+        if not structure:
+            raise HTTPException(409, 'PATIENT_RECORD_CONTENT_CHANGED_RETRY')
     live=dict(document_id=version['document_id'],file_id=version['file_id'],file_sha256=version['file_sha256'],
               parse_run_id=run['parse_run_id'],version_revision=version['revision'],page_manifest=chat.page_manifest(conn,run))
     from app.services.patient_record_runtime_source import source_context

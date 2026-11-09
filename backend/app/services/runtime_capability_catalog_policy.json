@@ -6073,6 +6073,19 @@
       "verdict": "merged"
     },
     {
+      "binding_scope": "implementation",
+      "canonical_ref": "material.record.background_source_rows",
+      "decision_ref": "tasks/b2-runtime/offline/C-ACCEPTANCE-PROTOCOL.md; user-authorized-O2-C-2026-11-09",
+      "excluded_reason": null,
+      "source_key": {
+        "contract_revision": null,
+        "environment": "code",
+        "item_id": "background_source_rows",
+        "source_id": "packet_v2"
+      },
+      "verdict": "canonical"
+    },
+    {
       "binding_scope": "support",
       "canonical_ref": "guarantee.runtime_specific_evidence",
       "decision_ref": "tasks/platform-capability/catalog-unify-plan.v1.md#6; user-confirmed-2026-10-04-slices-AB",
@@ -8738,6 +8751,19 @@
       "verdict": "excluded"
     },
     {
+      "binding_scope": "implementation",
+      "canonical_ref": "material.record.fact_preparation",
+      "decision_ref": "tasks/b2-runtime/offline/C-ACCEPTANCE-PROTOCOL.md; user-authorized-O2-C-2026-11-09",
+      "excluded_reason": null,
+      "source_key": {
+        "contract_revision": null,
+        "environment": "code",
+        "item_id": "fact_preparation/v1",
+        "source_id": "packet_v2"
+      },
+      "verdict": "canonical"
+    },
+    {
       "binding_scope": "support",
       "canonical_ref": "source.rag_dependencies/files.document_parse_runs",
       "decision_ref": "tasks/platform-capability/catalog-unify-plan.v1.md#6; user-confirmed-2026-10-04-slices-AB",
@@ -11039,6 +11065,19 @@
       "verdict": "canonical"
     },
     {
+      "binding_scope": "implementation",
+      "canonical_ref": "guarantee.per_check_packet",
+      "decision_ref": "tasks/b2-runtime/offline/C-ACCEPTANCE-PROTOCOL.md; user-authorized-O2-C-2026-11-09",
+      "excluded_reason": null,
+      "source_key": {
+        "contract_revision": null,
+        "environment": "code",
+        "item_id": "per_check_packet/v2",
+        "source_id": "packet_v2"
+      },
+      "verdict": "canonical"
+    },
+    {
       "binding_scope": "support",
       "canonical_ref": null,
       "decision_ref": "tasks/platform-capability/catalog-unify-plan.v1.md#6; user-confirmed-2026-10-04-slices-AB",
@@ -11789,6 +11828,19 @@
         "environment": "code",
         "item_id": "record.procedures",
         "source_id": "material_blocks"
+      },
+      "verdict": "canonical"
+    },
+    {
+      "binding_scope": "implementation",
+      "canonical_ref": "input.record_source_rows",
+      "decision_ref": "tasks/b2-runtime/offline/C-ACCEPTANCE-PROTOCOL.md; user-authorized-O2-C-2026-11-09",
+      "excluded_reason": null,
+      "source_key": {
+        "contract_revision": null,
+        "environment": "code",
+        "item_id": "record_source_rows",
+        "source_id": "packet_v2"
       },
       "verdict": "canonical"
     },
@@ -13350,6 +13402,7 @@
     "network_tools",
     "orchestration_tools",
     "output_contracts",
+    "packet_v2",
     "patient_tools",
     "pipeline_contracts",
     "policy_references",
@@ -13419,6 +13472,9 @@
     "guarantee.patient_record_report_gate": {
       "scope": "support"
     },
+    "guarantee.per_check_packet": {
+      "scope": "implementation"
+    },
     "guarantee.required_check_command_coverage": {
       "scope": "support"
     },
@@ -13455,6 +13511,9 @@
     "input.number": {
       "scope": "implementation"
     },
+    "input.record_source_rows": {
+      "scope": "implementation"
+    },
     "input.select": {
       "scope": "implementation"
     },
@@ -13479,10 +13538,16 @@
     "material.knowledge.topic_search": {
       "scope": "implementation"
     },
+    "material.record.background_source_rows": {
+      "scope": "implementation"
+    },
     "material.record.basics": {
       "scope": "implementation"
     },
     "material.record.diagnoses": {
+      "scope": "implementation"
+    },
+    "material.record.fact_preparation": {
       "scope": "implementation"
     },
     "material.record.key_labs": {

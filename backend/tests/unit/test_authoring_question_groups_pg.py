@@ -299,5 +299,8 @@ class AuthoringQuestionGroupsPGTests(unittest.TestCase):
                     self.assertEqual(conn.execute(f'SELECT count(*) AS n FROM {table}').fetchone()['n'],0)
                 self.assertEqual(forms._owned(conn,draft['form_draft_id'],self.owner)['generation_json']['generations'],[])
         for spy in self.model_spies:spy.assert_not_called()
-        path=Path(__file__).resolve().parents[3]/'tasks/b1-authoring/burden-pg-evidence.json'
-        path.write_text(json.dumps(evidence,ensure_ascii=False,indent=2)+'\n')
+        # Evidence refresh is an explicit opt-in; ordinary tests never rewrite
+        # a reviewed, committed artifact in the checkout.
+        import os
+        if os.environ.get('B1_BURDEN_EVIDENCE_PATH'):
+            Path(os.environ['B1_BURDEN_EVIDENCE_PATH']).write_text(json.dumps(evidence,ensure_ascii=False,indent=2)+'\n')

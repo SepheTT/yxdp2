@@ -11,6 +11,7 @@ import type { OriginalSource } from './ReportSources';
 import { ReportNotes } from './ReportNotes';
 import { downloadSupplementSource, getSupplementSource } from '@/lib/api';
 import { useState } from 'react';
+import {PacketCheckItemsReport} from './PacketCheckItemsReport';
 
 export type CheckItem = {
   object_id: string; check_id: string; object_name: string; object_source_role?: string; check_label: string;
@@ -18,20 +19,29 @@ export type CheckItem = {
   origin?: 'model' | 'host_missing' | 'host_scope';
   completion_state?: 'done' | 'manual_required' | 'not_checked';
   conclusion: string; proposed_conclusion?: string; proposed_conclusion_code?: string; reason: string; recommendation: string;
-  basis: (OriginalSource & { quote: string; role: 'object_original' | 'reference_original' | 'local_rule_original'; rule_id?: string; skill_version_id?: string; general_run_id?: string; channel?: string; row?: number })[];
+  basis: (OriginalSource & { quote: string; wire_ref?: string; role: 'object_original' | 'reference_original' | 'local_rule_original' | 'background' | 'calculation'; source_role?: string; rule_id?: string; skill_version_id?: string; general_run_id?: string; channel?: string; row?: number })[];
   basis_status: { object_original: string; reference_original: string; local_rule_original?: string }; evidence_floor_verdict: string;
   gap_reasons: string[]; review_reasons?: string[]; rejected_citations?: { code: string }[]; clinical_review_status: string;
+  raw_answer?: {label?: string; reason?: string; recommendation?: string} | null;
+  normalized_label?: string | null; adoption_status?: 'adopted' | 'rejected' | 'not_adopted';
+  execution_status?: 'completed' | 'uncompleted' | 'host_completed';
+  policy_applied?: boolean; policy_notice?: string; general_policy_topic_refs?: string[];
+  evidence_warnings?: {code: string; ref?: string; mentions?: unknown}[];
+  preparation_warnings?: {code: string; notice: string; discarded_count: number; discarded: {segment_id: string; proposal_index: number; code?: string; relation_gap?: unknown}[]}[];
 };
 export type CheckItemsReportValue = {
   result_completion?: CheckCompletionValue;
   display?: ResultDisplay;
   schema_version: 'check_items/v1'; record_reading_contract?: 'bound_document_items_v1';
   table_review_contract?: 'frozen_table_items_v1'; table_ref?: {file_id: string; sheet: string; row_indices: number[]; source_type: string}; overall_verdict?: string;
-  coverage_snapshot?: {local_rule_snapshot?: unknown};
+  evidence_policy?: string;
+  coverage_snapshot?: {local_rule_snapshot?: unknown; object_ids?: string[]; check_ids?: string[]; packet_v2?: {answer_contract?: {label_aliases: Record<string, string>}; [key: string]: unknown}};
+  preparation_coverage?: {narrative?: {counts?: {rejected?: number}; segments?: {status: string}[]}};
   encounter_ref?: { encounter_id: string; version_id: string }; items: CheckItem[];
   object_scope?: {mode: 'scope_first/v1'; excluded_objects: number; call_usage?: {http_attempts: number; logical_calls: number; prompt_tokens: number | null; unknown_usage_attempts: number}; decisions: {object_id: string; decision: string; scope_quote?: string; reason?: string; check_ids?: string[]; items?: CheckItem[]}[]};
   record_identity?: { label: string };
   completion: { status: string; expected_pairs: number; addressed_pairs: number; resolved_pairs: number;
+    model_pairs?: number; host_pairs?: number; uncompleted_pairs?: number; clinical_manual_pairs?: number;
     scope_excluded_objects?: number; uncertain_objects?: number; host_scope_pairs?: number; scope_checked_pairs?: number; assessed_pairs?: number;
     model_submitted_pairs: number; host_missing_pairs: number; stop_reason: string | null; counts: Record<string, number> };
   clinical_review_status: string;
@@ -74,6 +84,8 @@ export function conclusionNotice(items: CheckItem[]) {
   return head + parts.map(p => `。${p}`).join('');
 }
 export function CheckItemsReport({ report, showDiagnostics = true, inProgress = false }: { report: CheckItemsReportValue; showDiagnostics?: boolean; inProgress?: boolean }) {
+  if (report.evidence_policy === 'layered_evidence/v1' || report.coverage_snapshot?.packet_v2)
+    return <PacketCheckItemsReport report={report} inProgress={inProgress}/>;
   const c=report.completion;
   const priority = (item: CheckItem) => item.conclusion_code === 'issue' ? 0
     : item.conclusion_code === 'manual_required' || item.completion_state === 'manual_required' ? 1

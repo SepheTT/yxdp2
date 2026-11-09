@@ -1,0 +1,325 @@
+"""Per-attempt transport slots and atomic PG budget, all HTTP replaced in-process."""
+from tests.support import test_env  # noqa: F401
+from concurrent.futures import ThreadPoolExecutor
+from collections import Counter
+from copy import deepcopy
+from dataclasses import replace
+from types import SimpleNamespace
+from unittest.mock import patch
+import json
+import threading
+import time
+import unittest
+
+import httpx
+from tests.unit import test_packet_v2_pg as fixtures
+from tests.support.packet_v2 import ROUTE, CAPACITY
+from app.core.config import get_settings
+from app.services import general_task_service as tasks, runtime_limits as limits
+from app.services.packet_capacity import slot_key
+from app.services.packet_v2_input import input_upper
+from app.services.tool_loop_budget import ToolLoopBudgetExceeded
+
+
+class PacketV2TransportPG(unittest.TestCase):
+    setUpClass=classmethod(fixtures.PacketV2PG.setUpClass.__func__)
+    tearDownClass=classmethod(fixtures.PacketV2PG.tearDownClass.__func__)
+    connection=fixtures.PacketV2PG.connection
+    client=fixtures.PacketV2PG.client
+    upload=fixtures.PacketV2PG.upload
+    encounter=fixtures.PacketV2PG.encounter
+    readable=fixtures.PacketV2PG.readable
+    install_original=fixtures.PacketV2PG.install_original
+    preview=fixtures.PacketV2PG.preview
+    create_version=fixtures.PacketV2PG.create_version
+    seed=fixtures.PacketV2PG.seed
+    read=fixtures.PacketV2PG.read
+    freeze=fixtures.PacketV2PG.freeze
+    confirm=fixtures.PacketV2PG.confirm
+    set_rows=fixtures.PacketV2PG.set_rows
+
+    def setUp(self):
+        fixtures.PacketV2PG.setUp(self)
+        self.enterContext(patch('app.core.database.get_conn',self.connection))
+        with self.connection() as conn,patch.object(tasks,'resolve_runtime_policy',return_value=dict(can_run=True,skill=self.skill,version=self.version)):
+            row=tasks._create_general_task_internal(conn,dict(skill_id=self.sid,
+                general_input=dict(encounter=dict(encounter_id=self.eid,version_id=self.vid))),
+                user_id=self.owner,is_admin=True,skill_version_id=self.version_id,defer_execution=True)
+            self.rid=row['run_id']
+            parent=conn.execute("UPDATE general_runs SET status='running' WHERE run_id=%s RETURNING *",(self.rid,)).fetchone()
+            self.frozen=json.loads(parent['options_json'])['_packet_execution']
+            limits.freeze_packet_pool(conn,self.rid,self.frozen['runtime_config'])
+        resolved=SimpleNamespace(**ROUTE,model_capacity=deepcopy(CAPACITY))
+        self.target=SimpleNamespace(model_name=ROUTE['model_name'],resolved=resolved,source_context=dict(general_run_id=self.rid),
+            api_key='',api_base='http://127.0.0.1:9',url='http://127.0.0.1:9/v1/chat/completions')
+        self.messages=[dict(role='user',content='合成运输请求')]
+        self.payload=dict(messages=self.messages,max_tokens=16384)
+        self.enterContext(patch('app.services.packet_v2_contract.resolve_target',return_value=self.target))
+        self.enterContext(patch.object(tasks,'get_settings',return_value=replace(get_settings(),llm_enabled=True,llm_mock_mode=False)))
+        self.audits=[]
+        self.enterContext(patch('app.llm.registry_runtime.record_chat_completion_attempt',side_effect=lambda *a,**kw:self.audits.append(kw)))
+        self.enterContext(patch.object(tasks.httpx,'Client'))
+
+    def call(self):
+        return tasks._call_llm_with_tools(self.messages,[],packet_v2_snapshot=self.frozen,
+            source_context=dict(general_run_id=self.rid))
+
+    def reserve(self,target,payload,attempt_id):
+        from app.services.packet_v2_capacity import count_request
+        return limits.reserve_packet_attempt(target,payload,attempt_id,count_receipt=count_request(self.frozen,payload['messages']))
+
+    def pool(self):
+        with self.connection() as conn:
+            return json.loads(conn.execute('SELECT options_json FROM general_runs WHERE run_id=%s',(self.rid,)).fetchone()['options_json'])['_runtime_input_pool']
+
+    def set_limit(self,value):
+        with self.connection() as conn:
+            row=conn.execute('SELECT options_json FROM general_runs WHERE run_id=%s',(self.rid,)).fetchone()
+            options=json.loads(row['options_json']);options['_runtime_input_pool']['packet_limits']={'total_token_limit':value}
+            conn.execute('UPDATE general_runs SET options_json=%s WHERE run_id=%s',(json.dumps(options),self.rid))
+
+    def response(self,status=200,body=None,headers=None,*,reasoning_tokens=10):
+        return httpx.Response(status,request=httpx.Request('POST','http://127.0.0.1:9/v1/chat/completions'),
+            headers=headers,json=body or dict(choices=[dict(message=dict(content='{"items":[]}'),finish_reason='stop')],
+                usage=dict(prompt_tokens=80,completion_tokens=20,prompt_tokens_details={'cached_tokens':50},completion_tokens_details={'reasoning_tokens':reasoning_tokens})))
+
+    def slots_free(self):
+        with self.connection() as conn:
+            free=[]
+            try:
+                for i in range(4):
+                    if conn.execute('SELECT pg_try_advisory_lock(%s) AS held',(slot_key(i),)).fetchone()['held']:free.append(i)
+                return len(free)
+            finally:
+                for i in free:conn.execute('SELECT pg_advisory_unlock(%s)',(slot_key(i),))
+
+    def test_429_uses_new_attempt_releases_slots_in_backoff_and_preserves_config(self):
+        calls=[];waits=[];sleep=time.sleep
+        def send(*a,**kw):
+            self.assertEqual(self.slots_free(),3)
+            self.assertEqual(kw['json']['temperature'],.3);self.assertEqual(kw['json']['top_p'],.95)
+            self.assertEqual(kw['json']['chat_template_kwargs']['enable_thinking'],True)
+            self.assertNotIn('tools',kw['json'])
+            calls.append(kw)
+            return self.response(429,dict(error=dict(code='rate_limit_exceeded')),{'Retry-After':'0.01'}) if len(calls)<4 else self.response()
+        def wait(seconds):
+            waits.append(seconds);self.assertEqual(self.slots_free(),4);sleep(seconds)
+        with patch.object(tasks,'guarded_post',side_effect=send),patch.object(tasks.time,'sleep',side_effect=wait):
+            result=self.call()
+        self.assertEqual(len(calls),4);self.assertEqual(len(waits),3);self.assertEqual(result['transport_attempts'],4)
+        pool=self.pool();self.assertEqual(len(pool['packet_attempts']),4)
+        self.assertEqual(limits.packet_occupancy(pool),dict(known=100,unknown=0,inflight=0))
+        self.assertEqual(len(self.audits),4)
+
+    def test_retry_after_precedence_and_exponential_jitter_cap(self):
+        with patch('random.uniform',return_value=.5):
+            self.assertEqual(tasks._packet_retry_delay(self.response(429,headers={'Retry-After':'80'}),0),30)
+            self.assertEqual(tasks._packet_retry_delay(self.response(429,headers={'Retry-After':'0'}),2),0)
+            self.assertEqual([tasks._packet_retry_delay(self.response(429),i) for i in range(3)],[2.5,4.5,8.5])
+
+    def test_sent_timeouts_and_5xx_never_replay_and_cost_stays_unknown(self):
+        for failure in (httpx.ReadTimeout('synthetic timeout'),self.response(503)):
+            with self.subTest(type=type(failure).__name__):
+                def send(*a,**kw):
+                    if isinstance(failure,Exception):raise failure
+                    return failure
+                with patch.object(tasks,'guarded_post',side_effect=send) as sender:
+                    with self.assertRaises((httpx.ReadTimeout,httpx.HTTPStatusError)):self.call()
+                self.assertEqual(sender.call_count,1)
+        pool=self.pool();self.assertEqual(len(pool['packet_attempts']),2)
+        self.assertEqual(limits.packet_occupancy(pool)['unknown'],2*(input_upper(self.messages)+16384))
+
+    def test_quota_or_processing_signs_in_429_are_not_replayed(self):
+        for body in (dict(error=dict(code='insufficient_quota')),dict(error=dict(code='rate_limit_exceeded'),usage={'prompt_tokens':3}),
+                     dict(error=dict(code='context_length_exceeded'))):
+            with patch.object(tasks,'guarded_post',return_value=self.response(429,body)) as sender:
+                with self.assertRaises(httpx.HTTPStatusError):self.call()
+            self.assertEqual(sender.call_count,1)
+        self.assertEqual(sum(a['state']=='unknown' for a in self.pool()['packet_attempts'].values()),1)
+
+    def test_actual_http_inflight_never_exceeds_four_shared_slots(self):
+        active=0;maximum=0;lock=threading.Lock()
+        def send(*a,**kw):
+            nonlocal active,maximum
+            with lock:active+=1;maximum=max(maximum,active)
+            try:
+                time.sleep(.03)
+                return self.response()
+            finally:
+                with lock:active-=1
+        with patch.object(tasks,'guarded_post',side_effect=send),ThreadPoolExecutor(max_workers=8) as workers:
+            result=list(workers.map(lambda _:self.call(),range(8)))
+        self.assertEqual(len(result),8)
+        self.assertLessEqual(maximum,4)
+        self.assertGreater(maximum,1)
+
+    def test_extract_and_judge_share_slots_attempt_budget_and_frozen_counts(self):
+        from app.services.packet_v2_contract import extract_profile,extraction_snapshot
+        from app.services.packet_v2_capacity import count_request
+        extract=deepcopy(self.frozen)
+        extract['runtime_config']['narrative_preparation']['thinking']='disabled'
+        extract['extract_profile']=extract_profile(extract)
+        extract=extraction_snapshot(extract)
+        active=maximum=0;lock=threading.Lock();seen=[]
+        def send(*a,**kw):
+            nonlocal active,maximum
+            payload=kw['json']
+            with lock:
+                active+=1;maximum=max(maximum,active);seen.append(payload['chat_template_kwargs']['enable_thinking'])
+            try:
+                time.sleep(.02)
+                return self.response(reasoning_tokens=10 if payload['chat_template_kwargs']['enable_thinking'] else 0)
+            finally:
+                with lock:active-=1
+        def call(index):
+            frozen=extract if index%2 else self.frozen
+            return tasks._call_llm_with_tools(self.messages,[],packet_v2_snapshot=frozen,
+                source_context=dict(general_run_id=self.rid,stage='narrative_prepare/v1' if index%2 else 'check_packet_v2'))
+        with patch.object(tasks,'guarded_post',side_effect=send),ThreadPoolExecutor(max_workers=8) as workers:
+            results=list(workers.map(call,range(8)))
+        self.assertEqual(len(results),8);self.assertLessEqual(maximum,4)
+        self.assertEqual(Counter(seen),Counter({True:4,False:4}))
+        self.assertEqual(len(self.pool()['packet_attempts']),8)
+        self.assertEqual(limits.packet_occupancy(self.pool()),dict(known=800,unknown=0,inflight=0))
+        for audit in self.audits:
+            receipt=audit['generation_params']['count_receipt']
+            stage=extract if audit['generation_params']['thinking']=='disabled' else self.frozen
+            self.assertEqual(receipt,count_request(stage,self.messages))
+
+    def test_reservation_idempotent_settlement_unknown_cost_and_overrun_disclosure(self):
+        size=input_upper(self.messages)+16384
+        self.set_limit(size)
+        a=self.reserve(self.target,self.payload,'one')
+        with self.assertRaises(ToolLoopBudgetExceeded):self.reserve(self.target,self.payload,'two')
+        limits.settle_packet_attempt(a,outcome='unknown')
+        with self.assertRaises(ToolLoopBudgetExceeded):self.reserve(self.target,self.payload,'two')
+        limits.settle_packet_attempt(a,dict(prompt_tokens=40,completion_tokens=60),outcome='success')
+        limits.settle_packet_attempt(a,dict(prompt_tokens=40,completion_tokens=60),outcome='success')
+        self.assertEqual(limits.packet_occupancy(self.pool())['known'],100)
+        self.set_limit(2*size)
+        b=self.reserve(self.target,self.payload,'two')
+        limits.settle_packet_attempt(b,dict(prompt_tokens=size,completion_tokens=1),outcome='success')
+        self.assertTrue(self.pool()['packet_overrun'])
+        self.set_limit(3*size)
+        self.reserve(self.target,self.payload,'three')
+        with self.assertRaises(ToolLoopBudgetExceeded):self.reserve(self.target,self.payload,'four')
+        with self.assertRaisesRegex(ValueError,'already_reserved'):self.reserve(self.target,self.payload,'one')
+
+    def test_atomic_parent_pool_does_not_oversubscribe_concurrent_attempts(self):
+        size=input_upper(self.messages)+16384;self.set_limit(2*size)
+        barrier=threading.Barrier(8)
+        def reserve(n):
+            barrier.wait()
+            try:return self.reserve(self.target,self.payload,f'parallel-{n}')
+            except ToolLoopBudgetExceeded:return None
+        with ThreadPoolExecutor(max_workers=8) as pool:results=list(pool.map(reserve,range(8)))
+        self.assertEqual(sum(r is not None for r in results),2)
+        self.assertEqual(limits.packet_occupancy(self.pool())['inflight'],2*size)
+
+    def test_child_attempts_share_parent_and_tighter_stage_batch_ceiling(self):
+        size=input_upper(self.messages)+16384
+        with self.connection() as conn,patch.object(tasks,'resolve_runtime_policy',return_value=dict(can_run=True,skill=self.skill,version=self.version)):
+            child=tasks._create_general_task_internal(conn,dict(skill_id=self.sid,
+                general_input=dict(encounter=dict(encounter_id=self.eid,version_id=self.vid))),user_id=self.owner,
+                is_admin=True,skill_version_id=self.version_id,defer_execution=True)['run_id']
+            conn.execute('UPDATE general_runs SET parent_run_id=%s WHERE run_id=%s',(self.rid,child))
+            limits.freeze_packet_pool(conn,child,dict(total_token_limit=size,stage_token_limit=None,authorized_batch_token_limit=None))
+            row=conn.execute('SELECT options_json FROM general_runs WHERE run_id=%s',(self.rid,)).fetchone()
+            options=json.loads(row['options_json']);options['_runtime_input_pool']['packet_limits']=dict(
+                total_token_limit=3*size,stage_token_limit=size,authorized_batch_token_limit=2*size)
+            conn.execute('UPDATE general_runs SET options_json=%s WHERE run_id=%s',(json.dumps(options),self.rid))
+        child_target=deepcopy(self.target);child_target.source_context={'general_run_id':child}
+        first=self.reserve(self.target,self.payload,'parent-attempt')
+        with self.assertRaises(ToolLoopBudgetExceeded):self.reserve(child_target,self.payload,'child-attempt')
+        limits.settle_packet_attempt(first,outcome='rejected')
+        second=self.reserve(child_target,self.payload,'child-attempt')
+        self.assertEqual(second['run_id'],self.rid)
+        self.assertEqual(second['run_ids'],[self.rid,child])
+        self.assertEqual(self.pool()['packet_attempts']['child-attempt']['run_id'],child)
+        self.set_limit(3*size)
+        with self.assertRaises(ToolLoopBudgetExceeded):self.reserve(child_target,self.payload,'child-blocked')
+        self.assertNotIn('child-blocked',self.pool()['packet_attempts'])
+        limits.settle_packet_attempt(second,dict(prompt_tokens=50,completion_tokens=50),outcome='success')
+        with self.connection() as conn:
+            pool=json.loads(conn.execute('SELECT options_json FROM general_runs WHERE run_id=%s',(child,)).fetchone()['options_json'])['_runtime_input_pool']
+        self.assertEqual(limits.packet_occupancy(pool)['known'],100)
+
+    def test_p2_2_real_quota_guard_explicit_rejection_and_local_open_are_zero(self):
+        from app.llm import provider_quota as quota
+        breaker=quota.QuotaCircuit();breaker.local={}
+        with patch.object(quota,'circuit',return_value=breaker),patch.object(tasks,'guarded_post',side_effect=quota.guarded_post):
+            client=tasks.httpx.Client.return_value.__enter__.return_value
+            client.post.return_value=self.response(429,dict(error=dict(code='insufficient_quota')))
+            for _ in range(2):
+                with self.assertRaises(quota.ProviderQuotaExhausted):self.call()
+        self.assertEqual(client.post.call_count,1)
+        self.assertEqual(limits.packet_occupancy(self.pool()),dict(known=0,unknown=0,inflight=0))
+        self.assertEqual([a['status_code'] for a in self.audits],[429,None])
+
+    def test_frozen_nonbaseline_params_retry_receipt_and_total_reserve_agree(self):
+        from app.services.packet_v2_capacity import freeze_capacity, count_request
+        from app.services.per_check_packet_contract import digest
+        from app.services.packet_capacity import PacketBudget
+        from app.services.tool_loop_budget import ToolLoopBudget
+        cfg=self.frozen['runtime_config'];cfg.update(temperature=.8,top_p=.8,thinking='disabled',max_tokens=8192,output_reserve_tokens=20000)
+        self.frozen['capacity_contract']=freeze_capacity(self.target,cfg)
+        self.frozen['packet_spec_hash']=digest({k:v for k,v in self.frozen.items() if k not in ('run_id','packet_spec_hash','snapshot_hash')})
+        self.frozen['snapshot_hash']=digest({k:v for k,v in self.frozen.items() if k!='snapshot_hash'})
+        receipt=count_request(self.frozen,self.messages)
+        budget=PacketBudget(ToolLoopBudget(SimpleNamespace()));budget.packet_v2_snapshot=self.frozen;budget.packet_count_receipt=receipt
+        requests=[]
+        def send(*a,**kw):
+            requests.append(deepcopy(kw['json']))
+            return self.response(429,dict(error=dict(code='rate_limit_exceeded')),{'Retry-After':'0'}) if len(requests)==1 else self.response(reasoning_tokens=0)
+        with budget.activate(),patch.object(tasks,'guarded_post',side_effect=send):self.call()
+        self.assertEqual(requests[0],requests[1]);wire=requests[0]
+        self.assertEqual((wire['temperature'],wire['top_p'],wire['max_tokens']),(.8,.8,8192))
+        self.assertFalse(wire['chat_template_kwargs']['enable_thinking'])
+        for a in self.pool()['packet_attempts'].values():
+            self.assertEqual(a['count_receipt'],receipt)
+            self.assertEqual(a['reserved'],receipt['input_upper_tokens']+20000)
+        self.assertEqual(budget.total_input,2*receipt['input_upper_tokens'])
+
+    def test_p2_3_actual_transport_uses_same_tokenizer_receipt_as_admission(self):
+        import hashlib,tempfile
+        from pathlib import Path
+        from tokenizers import Tokenizer,models,pre_tokenizers
+        from app.services.packet_v2_capacity import freeze_capacity,count_request
+        from app.services.per_check_packet_contract import digest
+        from app.services.packet_capacity import PacketBudget
+        from app.services.tool_loop_budget import ToolLoopBudget
+        encoder=Tokenizer(models.WordLevel({'[UNK]':0,'hello':1,'world':2},unk_token='[UNK]'));encoder.pre_tokenizer=pre_tokenizers.Whitespace()
+        with tempfile.TemporaryDirectory() as folder:
+            path=Path(folder)/'tokenizer.json';encoder.save(str(path))
+            self.frozen['tokenizer_artifact']=dict(path=str(path),sha256=hashlib.sha256(path.read_bytes()).hexdigest())
+            self.target.resolved.model_capacity['effective_input_tokens']=100000
+            self.target.resolved.model_capacity['packet_v2']['tokenizer_sha256']=self.frozen['tokenizer_artifact']['sha256']
+            self.frozen['runtime_config']['tokenizer']=dict(bundle_path='tokenizer.json',sha256=self.frozen['tokenizer_artifact']['sha256'])
+            self.frozen['capacity_contract']=freeze_capacity(self.target,self.frozen['runtime_config'])
+            self.frozen['packet_spec_hash']=digest({k:v for k,v in self.frozen.items() if k not in ('run_id','packet_spec_hash','snapshot_hash')})
+            self.frozen['snapshot_hash']=digest({k:v for k,v in self.frozen.items() if k!='snapshot_hash'})
+            self.messages=[dict(role='user',content='hello world '*40000)]
+            payload=dict(messages=self.messages,max_tokens=16384)
+            old=PacketBudget(ToolLoopBudget(SimpleNamespace(skill_tool_loop_max_input_tokens=100000)))
+            with self.assertRaisesRegex(ToolLoopBudgetExceeded,'input_cap'):old.reserve_attempt(payload)
+            receipt=count_request(self.frozen,self.messages)
+            old.packet_v2_snapshot=self.frozen;old.packet_count_receipt=receipt
+            with old.activate(),patch.object(tasks,'guarded_post',return_value=self.response()) as sender:self.call()
+            self.assertEqual(sender.call_count,1)
+            attempt=next(iter(self.pool()['packet_attempts'].values()))
+            self.assertEqual(attempt['count_receipt'],receipt)
+            self.assertEqual(attempt['reserved'],receipt['reserved_tokens'])
+
+    def test_narrative_ledger_failure_does_not_erase_existing_transport_audit(self):
+        from app.services.packet_capacity import PacketBudget
+        from app.services.tool_loop_budget import ToolLoopBudget
+        from app.services.packet_v2_capacity import count_request
+        budget=PacketBudget(ToolLoopBudget(SimpleNamespace()))
+        budget.packet_v2_snapshot=self.frozen;budget.packet_count_receipt=count_request(self.frozen,self.messages)
+        def observer(event):
+            if event['event']=='settled':raise RuntimeError('synthetic ledger failure after response')
+        budget.packet_transport_observer=observer
+        with budget.activate(),patch.object(tasks,'guarded_post',return_value=self.response()):
+            with self.assertRaisesRegex(RuntimeError,'synthetic ledger failure'):self.call()
+        self.assertEqual(len(self.audits),1)
+        self.assertGreater(limits.packet_occupancy(self.pool())['known'],0)
