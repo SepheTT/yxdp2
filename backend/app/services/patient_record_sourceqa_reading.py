@@ -50,6 +50,7 @@ def freeze_context(context, question, history):
     from app.services.source_qa_model_view import VERSION_V1
     result['model_view_policy'] = VERSION_V1
     result.pop('whole_document_policy', None)
+    result.pop('whole_document_scope_policy', None)
     result.pop('whole_document_max_bytes', None)
     result.pop('whole_document_max_input_bytes', None)
     override=os.getenv('PATIENT_RECORD_SOURCEQA_DEADLINE_SECONDS')

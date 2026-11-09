@@ -16,7 +16,8 @@ from backend.tests.unit.test_source_qa_supplement_input_capacity import unit
 
 def frozen(history=()):
     return contract.freeze(question='各项分别是什么？', actor='u', session_id='s',
-        context={'documents': [{'source_document_id': 'doc-1'}]}, history=list(history), scope={})
+        context={'documents': [{'source_document_id': 'doc-1'}],
+                 'delivery_requirement': {'target_document_ids': ['doc-1']}}, history=list(history), scope={})
 
 
 def table_unit(i, *, whole=True):
@@ -97,6 +98,7 @@ class WholeTableViewTests(unittest.TestCase):
             legacy={**f,'whole_document_policy':policy,'model_view_policy':view.VERSION_V3}
             if policy is None:
                 legacy.pop('whole_document_max_bytes'); legacy.pop('whole_document_max_input_bytes')
+            legacy.pop('whole_document_scope_policy', None)
             legacy['hash']=contract.digest({k:v for k,v in legacy.items() if k!='hash'})
             saved=copy.deepcopy(legacy); contract.validate_frozen(legacy)
             self.assertEqual(saved,legacy)
@@ -176,6 +178,7 @@ class CapacityAndTraceTests(unittest.TestCase):
             f.update(whole_document_policy=contract.LEGACY_WHOLE_DOCUMENT_POLICY,model_view_policy=view.VERSION_V3)
         found={**_candidate(),'candidate_id':'found','doc_id':'doc-1','parse_run_id':'p','projection_id':'v',
                'source_type':'paragraph','retrieval_scores':{'hybrid':1}}
+        f.pop('whole_document_scope_policy', None)  # Historical individual-read receipts.
         row=_row(text='正文',chunk_order=0)
         real=reading.prepare_small_document_query_read
         def small(conn,**kw):

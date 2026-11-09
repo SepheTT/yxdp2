@@ -133,6 +133,7 @@ def _plain_markup(value: str) -> str:
 
 def _title(value: str) -> str:
     text = unicodedata.normalize("NFKC", _plain_markup(value)).casefold()
+    text = re.sub(r"[‐‑‒–—−]", "-", text)
     text = re.sub(r"\s+|[《》]", "", text)
     return re.sub(r"\.(pdf|docx?|md|txt|rtf|csv|tsv|xlsx?|html?)$", "", text)
 
@@ -197,9 +198,10 @@ def _qualifiers(value: str) -> tuple[str, list[str]]:
         return value, []
     # A maker and strength are independent identity fields even without a
     # comma: "厂家有限公司0.5g" and "厂家有限公司-0.5g" name the same fields.
-    qualifier_text = re.sub(r"(?<=[^\d.])(?=\d+(?:\.\d+)?(?:mg|mcg|ug|μg|g|ml|l|iu|%)(?:$|[^a-z]))",
+    qualifier_text = re.sub(r"(?<=[^\d./:])(?=\d+(?:\.\d+)?(?:mg|mcg|ug|μg|g|ml|l|iu|%)(?:$|[^a-z]))",
         ",", value[index + 1:-1], flags=re.I)
-    quals = [q.strip("-—–_ ：:") for q in re.split(r"[,，、;；/]", qualifier_text) if len(q.strip("-—–_ ：:")) >= 2]
+    qualifier_text = re.sub(r"规格$", "", qualifier_text)
+    quals = [q.strip("-—–_ ：:") for q in re.split(r"[,，、;；]|/(?!(?:\d+(?:\.\d+)?)?(?:ml|l)(?:$|[^a-z]))", qualifier_text) if len(q.strip("-—–_ ：:")) >= 2]
     return value[:index], [q for q in quals if q not in _NON_IDENTITY_QUALIFIERS]
 
 
@@ -359,16 +361,15 @@ def _leading_maker(text: str, start: int, by_title: dict[str, list[str]]) -> str
 
 
 def _mentioned_products(text: str, by_title: dict[str, list[str]],
-                        labels: frozenset[str] = frozenset()) -> tuple[list[str], list[tuple[str, list[str]]]]:
+                        labels: frozenset[str] = frozenset()) -> list[dict[str, Any]]:
     """Label documents whose product an unquoted question names, e.g. "阿莫西林胶囊（石药集团）的贮藏".
 
-    Returns (ids, misses). Only confident references narrow the scope: the full
-    product name, a unique form-less name, or a brand-stripped name confirmed
-    by its qualifiers. A named maker/brand that matches no label is a miss: the
-    caller asks instead of answering from another maker's label.
+    Return identity occurrences and their constrained candidates. The caller
+    intersects mentions of one entity before deciding whether a weak mention
+    is ambiguous; it never unions a restatement back into a precise identity.
     """
     if re.search(r"指南|共识|指导原则|规范|教材|文献", text):
-        return [], []
+        return []
     products = {title: _product(title, labels) for title in by_title}
     prefixes = _product_prefixes(set(products.values()) - {""})
     found = []
@@ -391,20 +392,52 @@ def _mentioned_products(text: str, by_title: dict[str, list[str]],
                     continue
                 maker = _leading_maker(text, match.start(), by_title)
                 tail = re.match(r"\((?:[^()]|\([^()]*\))+\)", text[match.end():])
+                suffix = text[match.end():]
+                # Only a delimited identity field can constrain a suffix. A
+                # question's later dose (e.g. 每日10mg) is never a strength.
+                fields = re.match(r"[-/](.*?)(?=[\n，,。；;！？?!《》]|$)", suffix)
+                extras = []
+                if fields:
+                    extras = re.split(r"[-/](?!(?:\d+(?:\.\d+)?)?(?:ml|l)(?:$|[^a-z]))", fields.group(1))
+                    # Keep concentration denominators with their strength.
+                    strength = r"\d+(?:\.\d+)?(?:mg|mcg|ug|μg|g|ml|l|iu|%)(?::\d+(?:\.\d+)?(?:mg|mcg|ug|μg|g|ml|l|iu|%))?(?:/(?:\d+(?:\.\d+)?)?(?:ml|l))?"
+                    bounded = []
+                    for field in extras:
+                        dose = re.match(strength, field)
+                        bounded.append(dose.group(0) if dose else field)
+                        if dose:
+                            break
+                    extras = bounded
                 reference = name + (tail.group(0) if tail else "")
+                if extras:
+                    quals = (_qualifiers(reference)[1] if tail else []) + extras
+                    reference = name + "(" + ",".join(quals) + ")"
                 if maker:
-                    quals = [maker] + (_qualifiers("x" + tail.group(0))[1] if tail else [])
+                    quals = [maker] + _qualifiers(reference)[1]
                     reference = name + "(" + ",".join(quals) + ")"
                 found.append((match.start(), match.end(), reference, needs_qualifier))
     maximal = [item for item in found
                if not any(a <= item[0] and item[1] <= b and (a, b) != item[:2] for a, b, _, _ in found)]
-    ids: list[str] = []
-    misses: list[tuple[str, list[str]]] = []
+    references = []
     spans: dict[tuple[int, int, str], bool] = {}
     for start, end, name, branded in maximal:
         # One mention per span; it is brand-stripped only if no reading of it is plain.
         spans[(start, end, name)] = spans.get((start, end, name), True) and branded
-    for (_, _, name), branded in spans.items():
+    for (start, end, name), branded in spans.items():
+        identity_start, identity_end = start, end
+        tail = re.match(r"\((?:[^()]|\([^()]*\))*\)", text[end:])
+        if tail:
+            identity_end += len(tail.group(0))
+        elif text[end:end+1] in {'-', '/'}:
+            # The last parsed qualifier is a bounded strength/maker field.
+            quals = _qualifiers(name)[1]
+            if quals:
+                last = text.find(quals[-1], end + 1)
+                if last >= 0:
+                    identity_end = last + len(quals[-1])
+        maker = _leading_maker(text, start, by_title)
+        if maker:
+            identity_start = text.rfind(maker, 0, start)
         qualified = bool(_qualifiers(name)[1])
         if branded and not qualified:
             continue
@@ -418,17 +451,13 @@ def _mentioned_products(text: str, by_title: dict[str, list[str]],
             plain = set(_product_documents(base, by_title, brand_prefix=False, labels=labels)[0])
             resolved = list(dict.fromkeys(doc_id for title, doc_ids in by_title.items() for doc_id in doc_ids
                                          if doc_id in plain and all(_qualifier_matches(q, title) for q in known)))
-        elif not resolved and near:
-            # A named maker that matches no label is asked about.
-            misses.append((name, near))
+        if not resolved and not near:
+            continue
         base = _qualifiers(name)[0]
-        if len(resolved) > 1 and not any(_product(t, labels) == base for t in by_title):
-            # Missing dosage form cannot choose between makers/forms. Exact
-            # unqualified products retain the existing all-labels scope.
-            misses.append((name, resolved))
-        else:
-            ids.extend(resolved)
-    return list(dict.fromkeys(ids)), misses
+        references.append(dict(start=identity_start, end=identity_end, name=name, base=base,
+            ids=resolved, near=near, qualified=qualified,
+            weak=not any(_product(t, labels) == base for t in by_title)))
+    return references
 
 
 def _output_mode(question: str) -> str:
@@ -504,6 +533,7 @@ def freeze_delivery_requirement(question: str, documents: list[dict[str, Any]],
     ambiguous_ids: set[str] = set()
     near_ids: set[str] = set()
     unmatched_names: list[str] = []
+    ambiguous_names: list[str] = []
 
     def named_documents(title: str) -> list[str]:
         # The caller supplies only currently readable, version-resolved documents.
@@ -524,55 +554,166 @@ def freeze_delivery_requirement(question: str, documents: list[dict[str, Any]],
             return by_subject
         # A label named as "<product>（<maker or brand>）" for "<product>-<maker>-<strength>".
         resolved, near = _product_documents(title, product_titles, brand_prefix=True, labels=labels)
-        if not resolved:
-            unmatched_names.append(title)
-            near_ids.update(near)
         return list(dict.fromkeys(resolved))
 
-    def matches(value: str) -> tuple[list[str], bool]:
-        named_choices = [named_documents(_title(name)) for name in re.findall(r"《([^》]+)》", value)]
-        # Only a quoted title or a library title names a document; a source
-        # verb before a generic noun is generic scope, never an unresolved name.
-        # Strip definite scope operands so they are not read as unquoted
-        # library titles. Quoted titles, selected sets and history references
-        # use the original text.
-        name_probe = re.sub(
-            r"((?:根据|依据|参照|比较|对比)\s*)"
-            r"(?:全部|所有)?(?:知识库(?:中|内|里)?的?|已授权的?|所选的?|已选的?|已选择的|选中的)?"
-            r"(?:全部|所有)?资料"
-            r"(?=$|[\s，。！？：:；;]|回答|中|里|的|及|和|与)",
-            r"\1", re.sub(r"《[^》]+》", "", value))
-        normalized = _title(name_probe)
+    reference_audit: list[dict[str, Any]] = []
+
+    def matches(value: str, origin: str = "question") -> tuple[list[str], bool]:
+        # Map normalized navigation coordinates back to the user's exact text.
+        chars, offsets = [], []
+        for index, char in enumerate(value):
+            for normalized_char in unicodedata.normalize("NFKC", char).casefold():
+                if not normalized_char.isspace() or normalized_char == "\n":
+                    chars.append("-" if normalized_char in "‐‑‒–—−" else normalized_char)
+                    offsets.append(index)
+        normalized = "".join(chars)
+        def original(start, end):
+            return value[offsets[start]:offsets[end - 1] + 1] if end > start else ""
+        records, unknown = [], []
+        quoted_ranges = []
+        for match in re.finditer(r"《([^》]+)》(\((?:[^()]|\([^()]*\))*\))?", normalized):
+            quoted_ranges.append(match.span())
+            name = _title(match.group(1))
+            external = match.group(2) or ""
+            ids = named_documents(name + external)
+            near = []
+            if not ids:
+                # 说明书 is grammatical packaging only for a verified product.
+                base, quals = _qualifiers(name)
+                if base.endswith("说明书"):
+                    base = base[:-3]
+                    wrapped = base + "(" + ",".join(quals + _qualifiers("x" + external)[1]) + ")" if quals or external else base
+                    ids, near = _product_documents(wrapped, product_titles, brand_prefix=True, labels=labels)
+                    name = wrapped
+                else:
+                    ids, near = _product_documents(name + external, product_titles, brand_prefix=True, labels=labels)
+            record = dict(start=match.start(), end=match.end(), name=name, ids=same_content(ids), near=near,
+                qualified=True, weak=False, base=_qualifiers(name)[0], quoted=True)
+            (records if ids or near else unknown).append(record)
+        # Do not scan inside book quotes as if their product words were sources.
+        probe = list(normalized)
+        for start, end in quoted_ranges:
+            probe[start:end] = " " * (end - start)
+        probe = "".join(probe)
+        generic_scope = (r"(?:根据|依据|参照|比较|对比)(?:全部|所有)?"
+            r"(?:知识库(?:中|内|里)?的?|已授权的?|所选的?|已选的?|已选择的|选中的)?(?:全部|所有)?资料"
+            r"(?=$|[\s,，。！？?!：:；;]|回答|中|里|的|及|和|与)")
+        probe = re.sub(generic_scope, lambda m: ' ' * len(m.group(0)), probe)
         occurrences = [(m.start(), m.end(), title) for title in by_title if title
-                       for m in re.finditer(re.escape(title), normalized)]
+                       for m in re.finditer(re.escape(title), probe)]
         maximal = [(start, end, title) for start, end, title in occurrences
-                   if not any(a <= start and end <= b and (a, b) != (start, end)
-                              for a, b, _ in occurrences)]
-        # A named but unavailable parenthesized version is not its base edition.
-        unavailable_version = any(normalized[end:].startswith("(") for _, end, _ in maximal)
-        unquoted = [title for _, end, title in maximal if not normalized[end:].startswith("(")]
-        # Unquoted mentions keep A's longest independent-occurrence rule.
-        # Each complete quoted title resolves by exact, selected alias, then subject.
-        choices = [same_content(values) for values in named_choices + [by_title[title] for title in unquoted]]
-        ambiguous_ids.update(doc_id for values in choices if len(values) > 1 for doc_id in values)
-        ids = [values[0] for values in choices if len(values) == 1]
-        ambiguous = unavailable_version or any(len(values) != 1 for values in choices)
-        # An unquoted product name ("阿莫西林胶囊…") narrows to its labels; all
-        # makers' labels when no maker is named.
-        # A quoted title is the source the user named ("依据《A》回答B"): another
-        # product in the question is the subject asked about, not a source.
-        if not named_choices:
-            mentioned, misses = _mentioned_products(normalized, product_titles, labels)
-            ids += mentioned
-            for name, near in misses:
-                unmatched_names.append(name)
-                near_ids.update(near)
-            ambiguous = ambiguous or bool(misses)
+                   if not any(a <= start and end <= b and (a, b) != (start, end) for a, b, _ in occurrences)]
+        for start, end, title in maximal:
+            unavailable = probe[end:].startswith("(")
+            records.append(dict(start=start, end=end, name=title, base=_product(title, labels) or title,
+                ids=[] if unavailable else same_content(by_title[title]), near=by_title[title] if unavailable else [],
+                qualified=True, weak=False))
+        # A known quoted source makes other unquoted products question subjects.
+        # Unknown quotes must not suppress a real source identity outside them.
+        if not any(r.get('quoted') for r in records):
+            # Keep newline boundaries so a title's suffix cannot absorb the question.
+            product_probe = probe
+            for record in _mentioned_products(product_probe, product_titles, labels):
+                covered = next((r for r in records if r['start'] <= record['start'] and record['end'] <= r['end']), None)
+                # Exact upload titles and parsed qualifiers are intersected too:
+                # an extra conflicting parenthesis cannot be discarded.
+                if covered and not record['qualified']:
+                    continue
+                records.append(record)
+        # Qualified references of the same product form one entity unless an
+        # explicit comparison distinguishes them. Weak restatements inherit it.
+        for record in records:
+            broad = _product_documents(record['base'], product_titles, brand_prefix=False, labels=labels)[0]
+            record['candidate_ids'] = list(dict.fromkeys(record['ids'] + record['near'] + broad))
+        compare = bool(re.search(r"比较|对比|分别|以及|另(?:一|份|本)|\bcompare\b", value, re.I))
+        groups: dict[str, list[dict[str, Any]]] = {}
+        for record in records:
+            groups.setdefault(record['base'], []).append(record)
+        for members in groups.values():
+            strong = [r for r in members if r['qualified']]
+            if not strong:
+                continue
+            connector = any(re.search(r"与|和|及|、", normalized[left['end']:right['start']])
+                for left in strong for right in strong if left['end'] <= right['start'])
+            independent_sources = compare or connector
+            if independent_sources:
+                # A comparison verb does not turn a broader restatement into
+                # a new source. Distinct non-overlapping identities may coexist.
+                original_sets = [set(r['ids']) for r in strong]
+                for record, candidates in zip(strong, original_sets):
+                    narrower = [values for values in original_sets if values and values < candidates]
+                    if narrower:
+                        keep = set.union(*narrower)
+                        record['ids'] = [d for d in record['ids'] if d in keep]
+            constrained = set(strong[0]['ids'])
+            for r in strong[1:]:
+                if independent_sources:
+                    constrained.update(r['ids'])
+                else:
+                    constrained.intersection_update(r['ids'])
+            for r in members:
+                if independent_sources and r['qualified']:
+                    continue
+                if r['ids']:
+                    r['ids'] = [d for d in r['ids'] if d in constrained]
+                if not r['ids']:
+                    r['near'] = list(dict.fromkeys(r['near'] + [d for s in strong for d in s['ids']]))
+        established = [r for r in records if r['ids'] and not r['weak']]
+        for record in records:
+            if record['weak'] and record['ids']:
+                inherited = {d for r in established for d in r['ids'] if d in record['ids']}
+                if inherited:
+                    record['ids'] = [d for d in record['ids'] if d in inherited]
+        ids, ambiguous = [], False
+        for record in records:
+            values = record['ids']
+            matched_titles = {title: [doc_id for doc_id in doc_ids if doc_id in values]
+                for title, doc_ids in by_title.items() if any(doc_id in values for doc_id in doc_ids)}
+            products = {_product(title, labels) for title in matched_titles}
+            same_product = len(products) == 1 and "" not in products
+            # A maker may intentionally name all its strengths. That is a
+            # constrained source set, not an unresolved single-file identity.
+            # Weak cross-product names and genuinely distinct same-title
+            # versions still need a choice; never silently pick a version.
+            distinct_versions = any(len(same_content(doc_ids)) > 1 for doc_ids in matched_titles.values())
+            is_ambiguous = len(values) > 1 and (distinct_versions
+                or (record['weak'] and not record['qualified'])
+                or ((record['qualified'] or record['weak']) and not same_product))
+            if is_ambiguous:
+                ambiguous_ids.update(values)
+            if not values or is_ambiguous:
+                ambiguous = True
+                display_name = original(record['start'], record['end'])
+                if record.get('quoted'):
+                    display_name = display_name.replace('《', '', 1).replace('》', '', 1)
+                unmatched_names.append(display_name)
+                if is_ambiguous:
+                    ambiguous_names.append(display_name)
+                near_ids.update(record['near'])
+            else:
+                ids.extend(values)
+            reference_audit.append(dict(origin=origin, text=original(record['start'], record['end']),
+                span=[offsets[record['start']], offsets[record['end']-1]+1],
+                retained_document_ids=[] if is_ambiguous else list(values),
+                excluded_document_ids=[d for d in record['candidate_ids'] if d not in values],
+                exclusion_reason='identity_qualifier_mismatch' if values else 'identity_unresolved',
+                reason='ambiguous_identity' if is_ambiguous else 'identity_intersection' if values else 'identity_not_found'))
+        for record in unknown:
+            # An unmatched quote following an established source is internal
+            # text, unless syntax explicitly requests another source.
+            lead = normalized[:record['start']]
+            independent = bool(re.search(r"(?:比较|对比|参照|另一本|另一份|以及|与|和|及)\s*$", lead))
+            if ids and not independent and any(r['start'] < record['start'] and r['ids'] for r in records):
+                reference_audit.append(dict(origin=origin, text=original(record['start'], record['end']),
+                    reason='internal_reference'))
+            else:
+                ambiguous = True
+                unmatched_names.append(original(record['start']+1, record['end']-1))
         return list(dict.fromkeys(ids)), ambiguous
 
     ids, unresolved = matches(text)
     selected_scope_used = selected_reference(text)
-    if selected_scope_used:
+    if selected_scope_used and (not ids or re.search(r"比较|对比|全部|所有|分别", text)):
         # Explicit names still have to resolve. A selected set never rescues an
         # unavailable named version or a conflicting second named document.
         ids = list(dict.fromkeys(ids + [str(d["source_document_id"]) for d in documents
@@ -592,13 +733,14 @@ def freeze_delivery_requirement(question: str, documents: list[dict[str, Any]],
         for message in reversed(history or []):
             if message.get("role") not in {"user", "assistant"}:
                 continue
-            previous, uncertain = matches(str(message.get("content") or ""))
+            previous, uncertain = matches(str(message.get("content") or ""), "history")
             if previous or uncertain:
                 ids = previous if len(previous) == 1 and not uncertain else []
                 break
             if message.get("role") == "user":
                 break
         unmatched_names.clear()
+        ambiguous_names.clear()
         near_ids.clear()
     if not ids and not unresolved and deictic:
         for message in reversed(history or []):
@@ -607,7 +749,7 @@ def freeze_delivery_requirement(question: str, documents: list[dict[str, Any]],
             # named sources remain ambiguous for a singular reference.
             if message.get("role") not in {"user", "assistant"}:
                 continue
-            previous, uncertain = matches(str(message.get("content") or ""))
+            previous, uncertain = matches(str(message.get("content") or ""), "history")
             if previous or uncertain:
                 ids, unresolved = previous, uncertain or len(previous) != 1
                 break
@@ -624,6 +766,8 @@ def freeze_delivery_requirement(question: str, documents: list[dict[str, Any]],
             **({"title_resolution_policy": "selected-upload-copy-title/v1"}
                if selected_document_ids is not None else {}),
             **({"selected_scope_resolution_policy": "explicit-selected-document-set/v3" if selected_source_classes else "explicit-selected-document-set/v1"} if selected_scope_used else {}),
+            "source_reference_policy": "source-identity-intersection/v1",
+            "source_references": reference_audit,
             "output_operation_policy": "explicit-output-operation/v2",
             "bounded_status_policy": "host-owned-notice/v2",
             "mode": output_mode,
@@ -631,6 +775,7 @@ def freeze_delivery_requirement(question: str, documents: list[dict[str, Any]],
             **({"unmatched_titles": list(dict.fromkeys(unmatched_names)),
                 "unmatched_scope": "selected" if selected_document_ids is not None else "available"}
                if unresolved and unmatched_names else {}),
+            **({"ambiguous_titles": list(dict.fromkeys(ambiguous_names))} if ambiguous_names and unresolved else {}),
             **({"title_candidates": [
                 {"document_id": str(doc["source_document_id"]),
                  "document_title": str(doc.get("document_title") or "")}
@@ -691,6 +836,11 @@ def clarification_text(base: str, requirement: dict[str, Any] | None, *, render_
     requirement = requirement or {}
     candidates = requirement.get("title_candidates") or []
     unmatched = requirement.get("unmatched_titles") or []
+    if requirement.get("ambiguous_titles"):
+        return ("本次没有作答：" + "、".join(f"《{render_title(name)}》" for name in requirement['ambiguous_titles'])
+            + "对应到多份资料，无法确定是哪一份：\n"
+            + "\n".join(f"- {render_title(item['document_title'])}（文档 ID：{item['document_id']}）" for item in candidates)
+            + "\n请在输入框左侧“＋ → 引用资料库文件”中选定资料，再重新发送完整问题。")
     if unmatched:
         # Not answered because the named source is not available; distinct from
         # a source that was read and does not cover the question.

@@ -307,3 +307,31 @@ class DeliveryEdgeTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class UnreadSourceNoticeTests(unittest.TestCase):
+    def test_model_and_user_receive_the_same_named_unread_scope(self):
+        from app.services import source_qa_contract as contract, source_qa_service as qa
+        f = contract.freeze(question='有什么禁忌？', actor='u', session_id='s', history=[], scope={},
+            context={'documents': [dict(source_document_id='a', document_title='资料甲.pdf'),
+                                   dict(source_document_id='b', document_title='资料乙.pdf')]})
+        traces = [dict(whole_document=[dict(document_id='a', attempted=True, rejection_reason='source_bytes_exceeded',
+            unit_count=20, delivered_unit_count=2, fallback_path='target_sections_existing_query_read'),
+            dict(document_id='b', attempted=False, rejection_reason='not_attempted:reading_budget_exhausted')],
+            budget=dict(action_count=3, max_actions=3))]
+        messages, _ = qa.generation_messages(f, {}, traces, None, False)
+        payload = json.loads(messages[1]['content'])
+        named = next(item['unread_documents'] for item in payload['reading_scope'] if 'unread_documents' in item)
+        self.assertEqual(['资料甲.pdf', '资料乙.pdf'], [d['document_title'] for d in named])
+        self.assertIn('只能说“本次未读到”', messages[0]['content'])
+        visible = source_qa_visibility(f, dict(traces=traces), dict(status='success', completeness='partial'), turn_id='t')
+        self.assertIn('本次没能读完《资料甲.pdf》、《资料乙.pdf》', visible['message'])
+        self.assertNotIn('本次读取额度已用完', visible['message'])
+        self.assertIn('不能说“资料里没写”', visible['message'])
+
+    def test_a_later_complete_read_resolves_the_previous_target_gap_for_model(self):
+        from app.services.runtime_limit_visibility import source_qa_unread_documents
+        traces = [dict(whole_document=[dict(document_id='a', attempted=False,
+            rejection_reason='not_attempted:reading_budget_exhausted')]),
+            dict(whole_document=[dict(document_id='a', fallback_path='whole_document', rejection_reason=None)])]
+        self.assertEqual([], source_qa_unread_documents({}, traces))

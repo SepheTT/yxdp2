@@ -1,0 +1,90 @@
+[
+  {
+    "case": "F05",
+    "documents": [
+      {
+        "document_id": "020b71f6-51b1-4e77-bf85-4882e7896b66",
+        "parse_run_id": "prun_d0c804eb0e7be0bfc8d810052f0367e7",
+        "projection_id": "drp_d98d350be1cbd4e698b2656a4792b566",
+        "inventory_count": 114
+      }
+    ],
+    "delivered_units": 114,
+    "source_bytes": 11689,
+    "input_bytes": 40612,
+    "input_tokens": 14693,
+    "reading_actions": 1,
+    "targets": [
+      {
+        "table_id": "dtable_246ecfa64e968e2ea7ada891",
+        "chunk_ids": [
+          "kbc_fb50e92c0ea59d94116e9bdeb063c8ca6d2bbdb1",
+          "kbc_121a31415418d31230ef1ed399589315a2586e9d",
+          "kbc_04952c85b5591b7c69bdf0d1340a24c6e17237bd",
+          "kbc_f2d5b9d5ae4110333f9a7a239c17b62b15865260"
+        ]
+      }
+    ],
+    "target_present_in_model_input": true
+  },
+  {
+    "case": "F08",
+    "documents": [
+      {
+        "document_id": "569e3eaa-5dc7-470b-bd12-bb9a9202c9eb",
+        "parse_run_id": "prun_5400f4ed00b491adc8edd4e563354f1c",
+        "projection_id": "drp_e43e5518e58a07c79f612073c568ea50",
+        "inventory_count": 104
+      }
+    ],
+    "delivered_units": 103,
+    "source_bytes": 10374,
+    "input_bytes": 35158,
+    "input_tokens": 13071,
+    "reading_actions": 1,
+    "targets": [
+      {
+        "table_id": "dtable_bf578ca10b19313364ba719c",
+        "chunk_ids": [
+          "kbc_44631f7207654e1322d6be74dcfc6854abc73fea",
+          "kbc_3cdb21c09e0100ac6e588a4737a97bb9f55e40ca",
+          "kbc_8f654da66a45d54b8fa2c3412962dfc6621fd38b",
+          "kbc_e53d9eb544fb1b0d4c24363f01d184222f83c9d2",
+          "kbc_eb22afe7a2a369c79fe3ad6dc34a6c237612dc63",
+          "kbc_72c81befcceca28973a3773768635d2b1547272d"
+        ]
+      }
+    ],
+    "target_present_in_model_input": true
+  },
+  {
+    "case": "F08-other",
+    "documents": [
+      {
+        "document_id": "4ef59b4a-0f88-4b42-88ad-1685171b73eb",
+        "parse_run_id": "prun_9ddb0795a7b8eb2d11ece49ffe89c07c",
+        "projection_id": "drp_a05654ce4707a29f278f39f36ce2f56e",
+        "inventory_count": 103
+      }
+    ],
+    "delivered_units": 102,
+    "source_bytes": 10392,
+    "input_bytes": 35085,
+    "input_tokens": 13020,
+    "reading_actions": 1,
+    "targets": [
+      {
+        "table_id": "dtable_a84a170fd8bef237672529bd",
+        "chunk_ids": [
+          "kbc_78061b5f134867c07612527f20126a8d9b9d1814",
+          "kbc_6b4adbe6b3039c5e8d8d0d83cf37053e5583c5bc",
+          "kbc_6832e79cb9a0acc3e8cbc58d923073eecc6eeeab",
+          "kbc_b56fb63d8bfab1cd820175e86c66e5652d13afb1",
+          "kbc_32f0f767360280e27a998a5d64356c504dd9aec1",
+          "kbc_69eae2d7abd46d0ca5a2a04c8ccd4abef1476a35"
+        ]
+      }
+    ],
+    "target_present_in_model_input": true
+  }
+]

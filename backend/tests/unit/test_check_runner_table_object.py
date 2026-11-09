@@ -1,6 +1,7 @@
 """One synthetic object through scope, cells, sealing and table adoption."""
 from contextlib import nullcontext
 from copy import deepcopy
+from datetime import datetime, timezone
 import json
 import threading
 import time
@@ -280,7 +281,9 @@ class TableObjectPersistencePGTests(unittest.TestCase):
                      inputs_json,skill_version_snapshot_json,created_at)
                     VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)''',
                     ('run1', 'skill1', 'version1', 'system', 'running', 'general_flexible', 'deep_agent',
-                     'tool_runtime_v1', '合成输入', json.dumps({'input_text': '合成输入'}), json.dumps(v), '2026-10-15T00:00:00Z'))
+                     'tool_runtime_v1', '合成输入', json.dumps({'input_text': '合成输入'}), json.dumps(v),
+                     # Relative to now: a fixed date overflows the int duration_ms after ~24.8 days.
+                     datetime.now(timezone.utc).isoformat()))
                 self.conn.commit()
                 streams._finish_streamed_execution('run1', v, 'deep_agent', lambda: execute('run1', v), conn=self.conn)
             else:
