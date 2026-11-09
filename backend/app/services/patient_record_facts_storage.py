@@ -21,6 +21,7 @@ from app.services.patient_record_models import MODEL, call_model
 from app.services.patient_record_reading import page_reading_view
 from app.services.patient_record_fact_schema import DIMENSIONS
 from app.services import terminology_store as vocabulary, patient_record_terminology as terms
+from app.services import patient_record_fact_maintenance as maintenance
 
 
 from app.services import patient_record_job_process as jobs
@@ -30,6 +31,7 @@ QUEUE = 'arq:patient_record_facts'
 # Same hard timeout/lease as before; the soft deadline reserves cleanup time.
 JOB_SECONDS = parsing.JOB_SECONDS
 PAUSED = 'PATIENT_RECORD_FACTS_PAUSED'
+_SELECT_STRUCTURE = object()
 
 
 def facts_enabled():
@@ -42,7 +44,7 @@ def _rule_mapping(snapshot):
     return snapshot.get('source_kind')=='mda_medcase' and snapshot.get('mapping_version')==MAPPING_VERSION
 
 
-def manifest(conn,version,*,pinned=None,_encoded=None,mapping_version=None):
+def manifest(conn,version,*,pinned=None,_encoded=None,mapping_version=None,maintenance_request_id=None):
     run=parsing.bound_run(conn,version)
     if version.get('source_kind')=='mda_medcase':
         from app.services import patient_record_snapshots as his
@@ -71,6 +73,11 @@ def manifest(conn,version,*,pinned=None,_encoded=None,mapping_version=None):
         snapshot.pop('terminology_context',None)
     if pinned and pinned.get('narrative_supplement'):
         snapshot['narrative_supplement']=pinned['narrative_supplement']
+    # A revived directory can have a retired, already-published input hash.
+    # Give the explicitly authorized rebuild its own stable input identity;
+    # never reopen/overwrite that historical publication or copy its facts.
+    rebuild_id=pinned.get('fact_maintenance_request_id') if pinned is not None else maintenance_request_id
+    if rebuild_id:snapshot['fact_maintenance_request_id']=rebuild_id
     if pinned is not None and pinned.get('mapping_version')=='mda-structured-facts/v2':
         # Early v2 imports predate this provenance marker. Frozen verification
         # must not inject a later metadata field and change their input hash.
@@ -136,24 +143,52 @@ def load_input(conn,version,row,*,frozen=None,directory=None,mapping_version=Non
 
 
 def schedule(conn,version,*,preparation=None):
-    if not facts_enabled() and version.get('source_kind')!='mda_medcase': return None
+    if not version or version['status']!='active': return None
+    target=structures.readable_row(conn,version['version_id'],version['parse_run_id'])
+    receipt=maintenance.permit(conn,version,target) if target else None
+    saved=maintenance.request(target)
+    if saved and saved['status'] in ('failed','cancelled','superseded'): return None
+    if not facts_enabled() and version.get('source_kind')!='mda_medcase' and not receipt: return None
+    if receipt:
+        usable=fetch_one(conn,"""SELECT g.generation_id FROM encounter_fact_generations g
+            JOIN encounter_versions v ON v.current_fact_generation_id=g.generation_id
+            WHERE v.version_id=%s AND g.version_id=v.version_id AND g.parse_run_id=v.parse_run_id
+            AND g.structure_id=%s AND g.status='published'""",(version['version_id'],target['structure_id']))
+        if usable:
+            receipt.update(status='completed',generation_id=usable['generation_id'])
+            maintenance.save(conn,target['structure_id'],receipt)
+            return usable['generation_id']
     if version.get('source_kind') == 'mda_medcase':
         live=fetch_one(conn,'SELECT * FROM encounter_versions WHERE version_id=%s FOR UPDATE',(version['version_id'],))
         if not live or live['status']!='active': return None
         version={**version,**live}
         if parsing.bound_run(conn,version)['parse_status']!='success': return None
     serialized=[]
-    row,digest,snapshot=manifest(conn,version,**({'_encoded':serialized,
+    row,digest,snapshot=manifest(conn,version,maintenance_request_id=receipt['request_id'] if receipt else None,**({'_encoded':serialized,
         **({'mapping_version':json.loads(preparation['state_json'])['mapping_version']} if preparation else {})}
         if version.get('source_kind')=='mda_medcase' else {}))
     if not row: return None
     # Paused: only deterministic HIS rule mapping (no model calls) may be scheduled.
-    if not facts_enabled() and not _rule_mapping(snapshot): return None
+    if receipt and row['structure_id']!=receipt['target_structure_id']: return None
+    if not facts_enabled() and not _rule_mapping(snapshot) and not receipt: return None
+    if receipt:
+        # Same lock order as publication/cancellation: structure, then generation.
+        target=fetch_one(conn,'SELECT * FROM patient_record_structures WHERE structure_id=%s FOR UPDATE',(row['structure_id'],))
+        receipt=maintenance.permit(conn,version,target)
+        if not receipt: return None
     existing=fetch_one(conn,'SELECT generation_id FROM encounter_fact_generations WHERE version_id=%s AND input_hash=%s',
                        (version['version_id'],digest))
     if existing:
         if preparation:
             execute(conn,"UPDATE encounter_fact_generations SET status='superseded',lease_token=NULL WHERE generation_id=%s",(preparation['generation_id'],))
+        if receipt:
+            gid=existing['generation_id']
+            generation=fetch_one(conn,'SELECT * FROM encounter_fact_generations WHERE generation_id=%s',(gid,))
+            # Existing terminal work is never implicitly restarted by dispatch.
+            state=json.loads(generation['state_json']);state[maintenance.KEY]=receipt
+            execute(conn,'UPDATE encounter_fact_generations SET state_json=%s WHERE generation_id=%s', (facts.encode(state),gid))
+            receipt.update(generation_id=gid,status='completed' if generation['status']=='published' else generation['status'])
+            maintenance.save(conn,row['structure_id'],receipt)
         return existing['generation_id']
     work=facts.build_work(snapshot)
     gid=preparation['generation_id'] if preparation else uuid.uuid4().hex; now=utc_now_iso()
@@ -171,8 +206,16 @@ def schedule(conn,version,*,preparation=None):
     if _rule_mapping(snapshot):
         from app.services.patient_record_his_facts_publish import publish as publish_his
         publish_his(conn,version,gid,snapshot,work)
+        if receipt:
+            receipt.update(generation_id=gid,status='completed')
+            maintenance.save(conn,row['structure_id'],receipt)
         execute(conn,"UPDATE encounter_fact_generations SET status='superseded',lease_token=NULL WHERE version_id=%s AND generation_id<>%s AND status IN ('pending','running','failed')",(version['version_id'],gid))
         return gid
+    if receipt:
+        receipt.update(generation_id=gid,status='pending')
+        execute(conn,"UPDATE encounter_fact_generations SET state_json=(state_json::jsonb || %s::jsonb)::text WHERE generation_id=%s",
+                (facts.encode({maintenance.KEY:receipt}),gid))
+        maintenance.save(conn,row['structure_id'],receipt)
     for w in work:
         execute(conn,"""INSERT INTO encounter_fact_work_items(generation_id,work_index,document_id,input_hash,input_json)
             VALUES(%s,%s,%s,%s,%s)""",(gid,w['work_index'],w['atoms'][0]['document_id'],w['input_hash'],facts.encode(w)))
@@ -241,8 +284,10 @@ def pending_versions(*, after=''):
         return jobs.scan(conn, """SELECT DISTINCT v.version_id FROM encounter_versions v
             JOIN patient_record_structures s ON s.version_id=v.version_id
                 AND s.parse_run_id=v.parse_run_id AND s.status='complete'
-            WHERE v.status='active' AND """+
-            ('' if facts_enabled() else "v.source_kind='mda_medcase' AND ")+preparation_filter(),
+            WHERE v.status='active' AND COALESCE(s.state_json::jsonb->'facts_maintenance'->>'status','')
+                NOT IN ('failed','cancelled','superseded') AND """+
+            ('' if facts_enabled() else "(v.source_kind='mda_medcase' OR "+maintenance.permission_sql("(s.state_json::jsonb->'facts_maintenance')")+") AND ")+"("+preparation_filter()+
+            " OR s.state_json::jsonb->'facts_maintenance'->>'status'='requested')",
             preparation_params(), key='version_id', after=after)
 
 
@@ -253,14 +298,31 @@ def prepare_facts(version_id):
         row=fetch_one(conn, """SELECT s.structure_id FROM patient_record_structures s
             JOIN encounter_versions v ON v.version_id=s.version_id
             WHERE s.version_id=%s AND s.parse_run_id=%s AND s.status='complete'
-            AND """+preparation_filter(),
+            AND ("""+preparation_filter()+" OR s.state_json::jsonb->'facts_maintenance'->>'status'='requested')",
             (version_id,version['parse_run_id'],*preparation_params()))
         if not row:
             if facts_enabled():
                 from app.services.patient_record_his_supplement import prepare
                 prepare(conn,version,manifest)
             conn.commit();return
-        if version.get('source_kind')=='mda_medcase':
+        target=fetch_one(conn,'SELECT * FROM patient_record_structures WHERE structure_id=%s',(row['structure_id'],))
+        receipt=maintenance.permit(conn,version,target)
+        if maintenance.request(target) and maintenance.request(target)['status']!='completed' and not receipt:
+            saved=maintenance.request(target)
+            if saved['status'] in maintenance.ACTIVE:
+                saved['status']='superseded';maintenance.save(conn,target['structure_id'],saved)
+            conn.commit();return
+        if receipt:
+            try:
+                # Persist a visible terminal receipt even if preparation fails
+                # before a generation exists. The periodic scan must not storm.
+                with conn.transaction():schedule(conn,version)
+            except DatabaseError:
+                raise
+            except Exception as exc:
+                receipt.update(status='failed',error_code=facts.safe_error(exc))
+                maintenance.save(conn,target['structure_id'],receipt)
+        elif version.get('source_kind')=='mda_medcase':
             # Reuse generation leases/attempts for heavy deterministic mapping.
             # This committed small receipt survives child failure/timeout; a
             # failed generation is not recreated on every dispatch round.
@@ -286,7 +348,7 @@ def pending(*, after=''):
             JOIN encounter_versions v ON v.version_id=g.version_id
             WHERE v.status='active' AND (g.status='pending' OR
                 (g.status='running' AND g.lease_until<%s))"""+
-            ('' if facts_enabled() else " AND g.state_json::jsonb->>'his_mapping_preparation'='true'"), (time.time(),),
+            ('' if facts_enabled() else " AND (g.state_json::jsonb->>'his_mapping_preparation'='true' OR EXISTS (SELECT 1 FROM patient_record_structures s WHERE s.structure_id=g.structure_id AND "+maintenance.permission_sql("(s.state_json::jsonb->'facts_maintenance')",generation='g')+"))"), (time.time(),),
             key='generation_id', after=after, limit=jobs.JOB_LIMIT)
 
 
@@ -315,6 +377,8 @@ def publish(job,work_results=None,cache=None,*,finalize=True):
     with get_conn() as conn:
         fetch_one(conn,'SELECT parse_run_id FROM document_parse_runs WHERE parse_run_id=%s FOR UPDATE',(job['parse_run_id'],))
         version=fetch_one(conn,'SELECT * FROM encounter_versions WHERE version_id=%s FOR UPDATE',(job['version_id'],))
+        if json.loads(job['state_json']).get(maintenance.KEY):
+            fetch_one(conn,'SELECT structure_id FROM patient_record_structures WHERE structure_id=%s FOR UPDATE',(job['structure_id'],))
         current=fetch_one(conn,"""SELECT * FROM encounter_fact_generations WHERE generation_id=%s AND status='running'
             AND lease_token=%s AND lease_until>%s FOR UPDATE""",(job['generation_id'],job['lease_token'],time.time()))
         if not current: return False
@@ -324,8 +388,13 @@ def publish(job,work_results=None,cache=None,*,finalize=True):
             if current['lease_until']<=time.time():
                 conn.rollback(); return False
             conn.commit(); return True
+        if json.loads(job['state_json']).get(maintenance.KEY) and not maintenance.generation_permit(conn,current):
+            maintenance.transition(conn,current,'superseded')
+            execute(conn,"UPDATE encounter_fact_generations SET status='superseded',lease_token=NULL WHERE generation_id=%s",(job['generation_id'],))
+            commit_if_leased();return False
         _,digest,_=manifest(conn,version,pinned=json.loads(job['snapshot_json']))
-        if digest!=job['input_hash']:
+        if version['status']!='active' or digest!=job['input_hash']:
+            maintenance.transition(conn,current,'superseded')
             execute(conn,"UPDATE encounter_fact_generations SET status='superseded',lease_token=NULL WHERE generation_id=%s",(job['generation_id'],))
             commit_if_leased(); return False
         # Every checkpoint is fenced; only the final checkpoint releases the
@@ -341,7 +410,7 @@ def publish(job,work_results=None,cache=None,*,finalize=True):
                  next((o['reason_code'] for o in result['outcomes'] if o['reason_code'] and o['status']!='no_fact'),None),job['generation_id'],index))
         if not finalize:
             execute(conn,'UPDATE encounter_fact_generations SET state_json=%s,updated_at=%s WHERE generation_id=%s',
-                    (facts.encode({'maps':cache or {}}),utc_now_iso(),job['generation_id']))
+                    (facts.encode({**json.loads(current['state_json']),'maps':cache or {}}),utc_now_iso(),job['generation_id']))
             return commit_if_leased()
         rows=fetch_all(conn,'SELECT * FROM encounter_fact_work_items WHERE generation_id=%s ORDER BY work_index',(job['generation_id'],))
         complete=all(r['status']!='pending' for r in rows)
@@ -384,7 +453,8 @@ def publish(job,work_results=None,cache=None,*,finalize=True):
                     (facts.encode(coverage),facts.encode(failures),job['generation_id']))
         execute(conn,"""UPDATE encounter_fact_generations SET status=%s,state_json=%s,attempts=0,error_code=NULL,
             lease_token=NULL,updated_at=%s WHERE generation_id=%s""",
-            ('published' if complete else 'pending',facts.encode({'maps':cache or {}}),utc_now_iso(),job['generation_id']))
+            ('published' if complete else 'pending',facts.encode({**json.loads(current['state_json']),'maps':cache or {}}),utc_now_iso(),job['generation_id']))
+        maintenance.transition(conn,current,'completed' if complete else 'pending')
         return commit_if_leased()
 
 
@@ -392,7 +462,14 @@ def process_step(gid):
     started=time.monotonic()
     job=claim(gid)
     if not job: return
-    if not facts_enabled() and not json.loads(job['state_json']).get('his_mapping_preparation'):
+    with get_conn() as conn:
+        allowed=maintenance.generation_permit(conn,job)
+        if json.loads(job['state_json']).get(maintenance.KEY) and not allowed:
+            fetch_one(conn,'SELECT structure_id FROM patient_record_structures WHERE structure_id=%s FOR UPDATE',(job['structure_id'],))
+            maintenance.transition(conn,job,'superseded')
+            execute(conn,"UPDATE encounter_fact_generations SET status='superseded',lease_token=NULL WHERE generation_id=%s AND lease_token=%s",(gid,job['lease_token']))
+            conn.commit();return
+    if not facts_enabled() and not json.loads(job['state_json']).get('his_mapping_preparation') and not allowed:
         # Paused: hand the lease back unconsumed; model work (incl. narrative) waits.
         with get_conn() as conn:
             execute(conn,"""UPDATE encounter_fact_generations SET status='pending',attempts=attempts-1,lease_token=NULL
@@ -502,6 +579,11 @@ def process_step(gid):
         code=QUOTA_CODE if quota_error else facts.safe_error(exc)
         terminal=quota_error is not None or code in facts.CONFIG_ERRORS or job['attempts']>=WORK_ATTEMPTS
         with get_conn() as conn:
+            if json.loads(job['state_json']).get(maintenance.KEY):
+                fetch_one(conn,'SELECT structure_id FROM patient_record_structures WHERE structure_id=%s FOR UPDATE',(job['structure_id'],))
+                leased=fetch_one(conn,"SELECT generation_id FROM encounter_fact_generations WHERE generation_id=%s AND lease_token=%s AND status='running' AND lease_until>%s FOR UPDATE",(gid,job['lease_token'],time.time()))
+                if not leased:return
+                maintenance.transition(conn,job,'failed' if terminal else 'pending',code)
             execute(conn,"""UPDATE encounter_fact_generations SET status=%s,error_code=%s,lease_token=NULL,updated_at=%s
                 WHERE generation_id=%s AND lease_token=%s AND status='running' AND lease_until>%s""",
                 ('failed' if terminal else 'pending',code,utc_now_iso(),gid,job['lease_token'],time.time()))
@@ -509,6 +591,18 @@ def process_step(gid):
 
 
 def progress(conn,run):
+    version=fetch_one(conn,'SELECT * FROM encounter_versions WHERE parse_run_id=%s',(run,))
+    availability=current_selection(conn,version,{'parse_run_id':run},light=True) if version else {}
+    if availability.get('reason')=='stale_structure':
+        state=availability['maintenance_status']
+        status='pending' if state=='requested' else 'paused' if state in ('cancelled','superseded') else 'not_started' if state=='required' else state
+        counts=dict(completed=0,total=0,failed=0)
+        target=structures.readable_row(conn,version['version_id'],run)
+        receipt=maintenance.request(target)
+        if receipt and receipt.get('generation_id'):
+            counts=fetch_one(conn,"""SELECT count(*) AS total,count(*) FILTER(WHERE status<>'pending') AS completed,
+                count(*) FILTER(WHERE status='failed') AS failed FROM encounter_fact_work_items WHERE generation_id=%s""",(receipt['generation_id'],))
+        return {'status':status,'label':'用药整理',**counts,**{k:v for k,v in availability.items() if k!='generation'}}
     row=fetch_one(conn,"""SELECT g.* FROM encounter_fact_generations g JOIN encounter_versions v ON v.version_id=g.version_id
         WHERE v.parse_run_id=%s AND g.parse_run_id=%s AND g.status<>'superseded' ORDER BY g.created_at DESC LIMIT 1""",(run,run))
     # Paused; a queued HIS rule mapping still runs and keeps its real status.
@@ -531,17 +625,61 @@ def current(conn,version,run):
 
 def current_for_run(conn, version, run):
     """Only published facts for the selected version's current completed structure."""
-    generation = current(conn, version, run)
-    if not generation:
-        return None
-    row = structures.readable_row(conn, version['version_id'], run['parse_run_id'])
-    if not row or row['status'] != 'complete' or row['structure_id'] != generation['structure_id']:
-        return None
-    return generation
+    return current_selection(conn,version,run)['generation']
+
+
+def current_selection(conn,version,run,*,directory=None,structure=_SELECT_STRUCTURE,light=False):
+    """Bind facts to THIS selected directory, never a second directory lookup.
+
+    No new locks: publication uses parse -> structure while callers may already
+    hold a version lock. A final complete-row check catches a concurrent switch.
+    """
+    if structure is _SELECT_STRUCTURE:
+        if directory is None:
+            structure=structures.readable_row(conn,version['version_id'],run['parse_run_id'])
+        else:
+            sid=directory.get('structure_id') or next((d['document_id'].split(':')[0] for d in directory['items']),None)
+            if any(not d['document_id'].startswith((sid or '')+':') for d in directory['items']):
+                raise ValueError('medication_generation_scope_mismatch')
+            structure=fetch_one(conn,"SELECT * FROM patient_record_structures WHERE structure_id=%s AND version_id=%s AND parse_run_id=%s AND status='complete'",
+                (sid,version['version_id'],run['parse_run_id'])) if sid else None
+            if sid and not structure: raise ValueError('PATIENT_RECORD_CONTENT_CHANGED_RETRY')
+    columns='g.generation_id,g.version_id,g.parse_run_id,g.structure_id,g.status' if light else 'g.*'
+    generation=fetch_one(conn,'SELECT '+columns+''' FROM encounter_fact_generations g
+        JOIN encounter_versions v ON v.current_fact_generation_id=g.generation_id WHERE v.version_id=%s''',(version['version_id'],))
+    result=dict(generation=None)
+    if directory is not None and structure and not fetch_one(conn,"SELECT structure_id FROM patient_record_structures WHERE structure_id=%s AND status='complete'",(structure['structure_id'],)):
+        raise ValueError('PATIENT_RECORD_CONTENT_CHANGED_RETRY')
+    if not generation:return result
+    if generation['version_id']!=version['version_id'] or generation['parse_run_id']!=run['parse_run_id']:
+        raise ValueError('medication_generation_scope_mismatch')
+    if not structure or structure['status']!='complete': return result
+    if generation['structure_id']==structure['structure_id']:
+        if generation['status']=='published':result['generation']=generation
+        return result
+    old=fetch_one(conn,"SELECT structure_id FROM patient_record_structures WHERE structure_id=%s AND version_id=%s AND parse_run_id=%s AND status='superseded'",
+        (generation['structure_id'],version['version_id'],run['parse_run_id']))
+    if not old: raise ValueError('medication_generation_scope_mismatch')
+    return {**result,**maintenance.view(conn,structure)}
+
+
+def validate_frozen(conn,context):
+    """Reject an old mixed tuple; never rewrite consistent historical bindings."""
+    sid=context.get('structure_id')
+    if context.get('directory',{}).get('structure_id',sid)!=sid:
+        raise ValueError('medication_generation_scope_mismatch')
+    if sid and any(not d['document_id'].startswith(sid+':') for d in context.get('directory',{}).get('items',[])):
+        raise ValueError('medication_generation_scope_mismatch')
+    if not context.get('generation_id'):return
+    row=fetch_one(conn,"""SELECT structure_id FROM encounter_fact_generations WHERE generation_id=%s
+        AND version_id=%s AND parse_run_id=%s AND structure_id=%s AND status IN ('published','superseded')""",
+        (context['generation_id'],context['version_id'],context['parse_run_id'],sid))
+    if not row:raise ValueError('medication_generation_scope_mismatch')
 
 
 def summary(conn,version,run):
-    row=current(conn,version,run)
+    availability=current_selection(conn,version,run)
+    row=availability['generation']
     counts={d:{'count':0,'needs_review':0} for d in DIMENSIONS}
     if row:
         for r in fetch_all(conn,"""SELECT dimension,count(*) AS count,count(*) FILTER(WHERE quality='needs_review') AS needs_review
@@ -589,7 +727,7 @@ def summary(conn,version,run):
             frozen.update(encounter_id=version['encounter_id'],file_sha256=version['file_sha256'],generation_id=row['generation_id'],
                 facts=values,facts_status='published',fact_coverage=json.loads(row['coverage_json']),fact_failures=failures,page_count=None)
             extra['medications']=compute_medication_list(frozen,catalog)
-    return {**extra,'dimensions':counts,'facts':stage,
+    return {**extra,**{k:v for k,v in availability.items() if k!='generation'},'dimensions':counts,'facts':stage,
             'batch_status':row['status'] if row else None,'coverage':json.loads(row['coverage_json']) if row else None,
             'failures':failures,'has_published':bool(row)}
 
@@ -608,10 +746,10 @@ def run_ready(conn,version,run):
 def list_facts(conn,version,run,dimension=None,page=1,needs_review_only=False,page_size=50,*,generation_id=None):
     row = (fetch_one(conn, """SELECT * FROM encounter_fact_generations WHERE generation_id=%s
         AND version_id=%s AND parse_run_id=%s AND status IN ('published','superseded')""",
-        (generation_id,version['version_id'],run['parse_run_id'])) if generation_id else current(conn,version,run))
+        (generation_id,version['version_id'],run['parse_run_id'])) if generation_id else current_for_run(conn,version,run))
     if generation_id and not row:
         raise ValueError('PATIENT_RECORD_GENERATION_CHANGED')
-    if not row: return {'items':[],'total':0,'page':page,'page_size':page_size,**summary(conn,version,run)}
+    if not row: return {'items':[],'total':None,'status':'classification_unavailable','page':page,'page_size':page_size,**summary(conn,version,run)}
     where='f.generation_id=%s'; args=[row['generation_id']]
     if dimension: where+=' AND f.dimension=%s'; args.append(dimension)
     if needs_review_only: where+=" AND f.quality='needs_review'"
@@ -683,6 +821,13 @@ if __name__=='__main__': main()
 def resume_quota(conn, version, run):
     """Resume this exact generation; keep successes and all pending work."""
     if version['status'] != 'active': raise ValueError('PATIENT_RECORD_VERSION_VOIDED')
+    target=structures.readable_row(conn,version['version_id'],run['parse_run_id'])
+    receipt=maintenance.request(target)
+    if receipt and maintenance.verified(conn,version,target,receipt,active=False) and receipt.get('generation_id'):
+        generation=fetch_one(conn,'SELECT status,error_code FROM encounter_fact_generations WHERE generation_id=%s',(receipt['generation_id'],))
+        if generation and generation['status']=='failed' and generation['error_code']==QUOTA_CODE and receipt['status']!='cancelled':
+            maintenance.control(conn,version['version_id'],receipt['request_id'],action='resume',origin=receipt['origin'])
+            conn.commit();return {'resumed':True}
     if not facts_enabled(): return {'resumed': False, 'paused': True}
     row=fetch_one(conn,"""UPDATE encounter_fact_generations SET status='pending',attempts=0,
         error_code=NULL,lease_token=NULL,updated_at=%s WHERE version_id=%s AND parse_run_id=%s

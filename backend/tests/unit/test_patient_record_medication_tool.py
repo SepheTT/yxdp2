@@ -128,6 +128,8 @@ class MedicationServicePG(unittest.TestCase):
             conn.execute('UPDATE encounter_versions SET current_fact_generation_id=%s WHERE version_id=%s',
                 (current_id, self.vid))
             context.update(structure_id=structure_id, generation_id=generation_id)
+            # This historical fixture must freeze one consistent directory too.
+            context['directory']={**context['directory'],'structure_id':structure_id,'items':[],'total':0}
             conn.execute('UPDATE encounter_run_bindings SET context_json=%s WHERE run_id=%s',
                 (json.dumps(context), run_id))
         with patch.object(tool, 'get_conn', self.connection), self.connection() as conn:

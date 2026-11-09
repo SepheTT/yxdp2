@@ -56,7 +56,7 @@ class FactRequirements(unittest.TestCase):
         stack.enter_context(patch.object(contexts,'host_user',return_value=SimpleNamespace(user_id='user')))
         version=dict(version_id='version',document_id='doc',file_id='file',file_sha256='hash',revision=1,source_kind=kind)
         stack.enter_context(patch.object(contexts,'authorized_version',return_value=(version,{'parse_run_id':'parse'})))
-        stack.enter_context(patch.object(contexts.facts,'current_for_run',return_value=generation))
+        stack.enter_context(patch.object(contexts.facts,'current_selection',return_value={'generation':generation}))
         stack.enter_context(patch.object(contexts,'fetch_one',return_value={'skill_version_snapshot_json':json.dumps(frozen)}))
         stack.enter_context(patch.object(contexts.structures,'directory',return_value=directory if directory is not None else
             dict(structure_id='structure',items=[dict(document_id='structure:0')],document_structure={'status':'complete'})))
@@ -97,6 +97,19 @@ class FactRequirements(unittest.TestCase):
             write.assert_called_once()
             write=self.bind_stack({},generation=dict(generation_id='generation',structure_id='structure'))
             self.assertEqual(contexts.bind_run(None,'run','encounter','version')['generation_id'],'generation')
+
+    def test_maintenance_notice_blocks_fact_contract_and_preserves_original_contract(self):
+        notice='病历结构已更新，用药整理正在重建。本次先按病历原文查找。'
+        for material in (snapshot('record.medications'),snapshot()):
+            write=self.bind_stack(material)
+            with patch.object(contexts.facts,'facts_enabled',return_value=False),patch.object(contexts.facts,'current_selection',return_value=dict(
+                    generation=None,reason='stale_structure',maintenance_status='pending',notice=notice)):
+                if material['_material_plan_snapshot']['plan']['blocks'][0]['block']=='record.medications':
+                    with self.assertRaises(HTTPException) as error:contexts.bind_run(None,'run','encounter','version')
+                    self.assertEqual(error.exception.detail,dict(code=contexts.FACTS_PAUSED,message=notice));write.assert_not_called()
+                else:
+                    context=contexts.bind_run(None,'run','encounter','version')
+                    self.assertIsNone(context['generation_id']);self.assertEqual(context['facts_availability']['notice'],notice)
 
     def test_published_generation_keeps_default_binding(self):
         write=self.bind_stack({},generation=dict(generation_id='generation',structure_id='structure'))

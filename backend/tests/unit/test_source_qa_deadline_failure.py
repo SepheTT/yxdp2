@@ -12,6 +12,18 @@ from app.services import patient_record_sourceqa_service as patient
 from app.services import patient_record_sourceqa_reading as reading
 from app.services.source_qa_contract import DEADLINE_SECONDS, digest, freeze, validate_frozen
 from app.services.source_qa_failure import failure_notice
+
+
+class RecordConsistencyNotices(unittest.TestCase):
+    def test_record_mismatch_and_directory_drift_are_precise_without_ids(self):
+        for code,text in (
+            ('medication_generation_scope_mismatch','读取的用药整理与这份病历对不上'),
+            ('PATIENT_RECORD_CONTENT_CHANGED_RETRY','病历刚刚更新'),
+            ('PATIENT_RECORD_INDEX_STRUCTURE_CHANGED','病历刚刚更新')):
+            notice=failure_notice(code+':private-technical-id',{'stage':'retrieving'})
+            self.assertEqual(notice['kind'],'reading_consistency')
+            self.assertIn(text,notice['message'])
+            self.assertNotIn('后台任务出现异常',notice['message']);self.assertNotIn('private-technical-id',notice['message'])
 from app.services.patient_record_qa_store import recovery_deadline
 
 

@@ -130,7 +130,8 @@ async def execute_run(session_id,user,run_id,accepted,*,execute_source_qa_fn=Non
                     if row['cancel_requested'] or time.time()>=execution['deadline_epoch']:raise ValueError('source_qa_cancelled_or_expired')
                     reading.live(conn,frozen)
                 execution.update(values)
-                if progress:state['progress']={'step':1,'calls':execution['calls'],'label':progress['label']}
+                if progress:state['progress']={'step':1,'calls':execution['calls'],'label':
+                    ((context.get('facts_availability') or {}).get('notice','')+' '+progress['label']).strip()}
                 state['source_qa_execution']=execution
                 execute(conn,'UPDATE patient_record_qa_runs SET state_json=%s WHERE qa_run_id=%s',(encoded(state),run_id))
                 conn.commit()
@@ -160,7 +161,7 @@ async def execute_run(session_id,user,run_id,accepted,*,execute_source_qa_fn=Non
                     if result['gaps'] and result['status']=='complete':result['status']='partial'
                 if result['status'] in {'failed','cancelled'}:
                     notice=failure_notice(error,execution)
-                    notice['message']=index.index_notice(error) or notice['message']
+                    if notice['kind']!='reading_consistency':notice['message']=index.index_notice(error) or notice['message']
                     result.update(failure=notice)
                     result['gaps']=[{'reason':notice['message']}]
                     execution['error']=error
@@ -176,6 +177,10 @@ async def execute_run(session_id,user,run_id,accepted,*,execute_source_qa_fn=Non
                 result['steps'].sort(key=lambda step:step.get('started_epoch',0))
                 result['calls']=len(result['steps'])
                 result['notice']='资料问答增强；语义核验仅针对本次已读资料，不代表全文穷尽或医疗适用性判断。'
+                transition=(context.get('facts_availability') or {}).get('notice')
+                if transition:
+                    result['notice']=transition+' '+result['notice']
+                    result['facts_availability']=context['facts_availability']
                 result.update(upload_sequence=state['upload_sequence'],uploaded_at=state['uploaded_at'])
                 if context.get('general_run_id'):result['general_run_id']=context['general_run_id']
                 else:result['binding_revision']=context['revision']
@@ -249,6 +254,8 @@ async def execute_general_run(run_id, question, *, execute_source_qa_fn=None):
             state.update(status='failed',result=dict(kind='patient_record_qa',engine='source_qa',
                 status='failed',qa_run_id=context['qa_run_id'],general_run_id=run_id,
                 version_id=context['version_id'],answer_body='',failure=notice,facts=[],citations=[],
+                notice=(context.get('facts_availability') or {}).get('notice',''),
+                facts_availability=context.get('facts_availability') or {},
                 gaps=[{'reason':notice['message']}]))
             write_terminal(conn,context['qa_run_id'],state)
             conn.commit()

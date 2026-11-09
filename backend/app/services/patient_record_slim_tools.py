@@ -48,7 +48,7 @@ def overview(conn, ctx, version, run, args, call_id):
             **({'source_kind':'mda_medcase'} if ctx.get('source_kind')=='mda_medcase' else {})))
     return navigation_page(args, ctx, documents, {**old.metadata(conn, ctx),
         'total':len(documents), 'document_type_counts':counts,
-        'notice':'计数不证明完整。' + NAVIGATION_NOTICE}, dict(document_type=args.document_type))
+        'notice':(ctx.get('facts_availability') or {}).get('notice','')+'计数不证明完整。' + NAVIGATION_NOTICE}, dict(document_type=args.document_type))
 
 
 def records(conn, ctx, version, run, args, call_id):
@@ -92,7 +92,8 @@ def records(conn, ctx, version, run, args, call_id):
             row['sources'] = [{k:s.get(k) for k in source_fields} for s in fact['sources']]
             if not MATERIAL_FETCH.get(): row['normalized'] = fact.get('normalized', {})
         items.append(row)
-    return paginate(args.tool, items, {**meta, 'total': len(items)}, args.cursor, args.page_size)
+    return paginate(args.tool, items, {**meta, 'total': len(items) if ctx['generation_id'] else None,
+        'notice':(ctx.get('facts_availability') or {}).get('notice') or meta['notice']}, args.cursor, args.page_size)
 
 
 def snapshot_search(conn, version, keywords, allowed):

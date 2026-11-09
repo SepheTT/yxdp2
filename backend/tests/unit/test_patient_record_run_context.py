@@ -28,6 +28,8 @@ class RunContextTests(unittest.TestCase):
         stack.enter_context(patch.object(contexts.structures,'directory',return_value={'structure_id':'structure','items':[],'document_structure':{'status':'complete'}}))
         stack.enter_context(patch.object(contexts.structures,'current_row',return_value={'structure_id':'structure','status':'complete'}))
         stack.enter_context(patch.object(contexts.facts,'current',return_value={'generation_id':'g1','structure_id':'structure'}))
+        stack.enter_context(patch.object(contexts.facts,'current_selection',side_effect=lambda *a,**k: dict(generation=contexts.facts.current(*a))))
+        stack.enter_context(patch.object(contexts.facts,'validate_frozen'))
 
     def fetch(self,c,sql,params):
         if 'FROM general_runs' in sql:return self.host

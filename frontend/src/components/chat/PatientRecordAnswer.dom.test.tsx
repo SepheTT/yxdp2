@@ -18,6 +18,13 @@ async function main(){
   fireEvent.click(screen.getByRole('button',{name:'查看来源S1'}));
   assert.deepEqual(opened,['s']);
   cleanup();
+  const transition='病历结构已更新，用药整理正在重建。本次先按病历原文查找。';
+  render(<PatientRecordAnswer result={{kind:'patient_record_qa',engine:'source_qa',qa_run_id:'r',version_id:'v',
+    binding_revision:1,status:'complete',answer_body:'本次按原文查找。',facts:[],citations:[],
+    facts_availability:{reason:'stale_structure',maintenance_status:'running',notice:transition}}} onPage={()=>{}}/>);
+  assert.equal(screen.getByRole('status').textContent,transition);
+  assert.equal(screen.getByRole('status').closest('details'),null);
+  cleanup();
   for (const reason of ['模型服务当前较慢，本次在规定时间内没有完成。停在写答案这一步。请稍后重试，或把问题拆成几次问。',
                         '回答或引用未通过核验，本次没有发布答案。请稍后重试。',
                         '后台任务出现异常，本次资料问答没有完成。请稍后重试。',

@@ -134,6 +134,9 @@ def _prepare(conn, frozen, version, run, budget, check, *, entry_ids=None, progr
     if not kinds:
         return [], audit
     if not context.get('generation_id'):
+        if context.get('facts_availability',{}).get('notice'):
+            audit['gaps'].append(context['facts_availability']['notice'])
+            audit['facts_availability']=context['facts_availability']
         audit['gaps'].append('无已发布事实代次，退回原文读取；不能把事实缺失解释为无用药或无疾病。')
         return [], audit
     from app.services import patient_record_slim_tools as slim, patient_record_qa_evidence as evidence

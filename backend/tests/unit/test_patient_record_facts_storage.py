@@ -187,7 +187,7 @@ class PublicationBoundaryTests(FactStorageTests):
         data=self.client().get(f'/api/v1/patient-records/versions/{v}/facts').json()['data']
         self.assertEqual(data['total'],1); self.assertEqual(len(data['items'][0]['sources']),2)
         v2,_,_=self.create_facts()
-        self.assertEqual(self.client().get(f'/api/v1/patient-records/versions/{v2}/facts').json()['data']['total'],0)
+        self.assertIsNone(self.client().get(f'/api/v1/patient-records/versions/{v2}/facts').json()['data']['total'])
 
     def test_one_step_runs_several_work_items_concurrently_and_keeps_all_results(self):
         # One unit per work item so the fixture yields several items.

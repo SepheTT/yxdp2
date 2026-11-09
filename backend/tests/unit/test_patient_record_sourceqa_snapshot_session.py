@@ -18,6 +18,7 @@ from app.services import patient_record_sourceqa_index as index
 from app.services import patient_record_chat as chat, patient_record_access as access
 from app.services import patient_record_processing as processing, patient_record_versions as versions
 from app.services import patient_record_run_context as run_context
+from app.services import patient_record_facts_storage as facts_storage
 from app.services import patient_record_structure_storage as storage
 from app.services.source_qa_contract import digest
 from tests.support.his_facts import detail
@@ -64,7 +65,7 @@ class SnapshotSessionTests(unittest.TestCase):
             file_sha256=self.version['file_sha256'],file_id='f',structure_id='sid',generation_id='g',terminology_ref={'mode':'legacy'})
         self.missing=set()
         self.conn=MagicMock()
-        for module in (runtime,his,index,chat,access,versions,processing,run_context):
+        for module in (runtime,his,index,chat,access,versions,processing,run_context,facts_storage):
             self.stack.enter_context(patch.object(module,'fetch_one',side_effect=self.sql))
         self.stack.enter_context(patch.object(his,'fetch_all',side_effect=self.rows))
         self.context.update(runtime.source_context(self.conn,self.version))
@@ -87,7 +88,11 @@ class SnapshotSessionTests(unittest.TestCase):
         elif 'FROM files' in query: result=dict(stored_path=self.version['stored_path'],storage_backend='local',storage_key=None)
         elif 'FROM document_parse_runs' in query:
             result=self.run if all(self.run.get(k)==v for k,v in zip(('parse_run_id','source_document_id','source_file_id','source_file_sha256','parse_strategy'),args)) else None
-        elif 'FROM encounter_fact_generations' in query: result=self.generation
+        elif 'FROM encounter_fact_generations' in query:
+            result=self.generation
+            if "AND structure_id=%s" in query:
+                result=self.generation if all(self.generation.get(k)==value for k,value in zip(
+                    ('generation_id','version_id','parse_run_id','structure_id'),args)) else None
         elif 'FROM patient_record_sourceqa_indexes' in query: result=self.index_row
         elif 'FROM patient_record_structures' in query:
             if 'status=\'complete\'' in query:
@@ -304,6 +309,31 @@ class SnapshotSessionTests(unittest.TestCase):
         self.assertEqual(len(public_calls[0]['citations']),1)
         self.assertIsNone(runtime.active_session())
         self.assertIn('preparation',state['source_qa_execution'])
+
+    def test_stale_transition_is_visible_in_progress_success_and_failure(self):
+        from app.services import patient_record_sourceqa_service as service
+        from app.services import patient_record_qa_evidence as evidence
+        notice='病历结构已更新，用药整理正在重建。本次先按病历原文查找。'
+        self.context['facts_availability']=dict(reason='stale_structure',maintenance_status='pending',notice=notice)
+        for failed in (False,True):
+            with self.subTest(failed=failed):
+                state=dict(question='住院期间用过甲药吗？',recent=[],upload_sequence=1,uploaded_at='t')
+                saved=[]
+                async def loop(frozen,**kw):
+                    unit=index.page_units(self.conn,self.context,self.version,self.run,None)[0]
+                    kw['checkpoint_fn']('qa','qa',sources={'S1':unit},progress={'label':'读取原文'})
+                    self.assertIn(notice,state['progress']['label'])
+                    kw['finish_fn']('qa','qa',None if failed else dict(body='记录见原文 [S1]',completeness='answered'),
+                        **({'error':'PATIENT_RECORD_INDEX_FAILED:unknown'} if failed else {}))
+                with patch.object(service,'get_conn',return_value=self.conn), \
+                     patch.object(service,'fetch_one',return_value=dict(cancel_requested=False,state_json='{"status":"running"}')), \
+                     patch.object(service,'execute'),patch.object(reading,'warm_reranker'), \
+                     patch.object(service,'Enhanced',return_value=MagicMock()),patch.object(evidence,'execute'),patch.object(evidence,'mark_returned'), \
+                     patch('app.services.patient_record_qa_store.write_terminal',side_effect=lambda *a:saved.append(copy.deepcopy(a[-1]))):
+                    asyncio.run(service.execute_run('s',None,'qa',(self.context,state,{}),execute_source_qa_fn=loop))
+                self.assertIn(notice,saved[-1]['result']['notice'])
+                self.assertEqual(saved[-1]['result']['status'],'failed' if failed else 'complete')
+                if failed:self.assertIn('索引建立失败',saved[-1]['result']['failure']['message'])
 
     def test_checkpoint_cancel_terminal_missing_deadline_before_dispatch_and_audit_keeps_error(self):
         from app.services import patient_record_sourceqa_service as service

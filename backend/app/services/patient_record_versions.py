@@ -112,16 +112,16 @@ def list_processing_view(conn, row):
             directory = {'status': structure['status'], 'structure_id': structure['structure_id']} if structure else {'status': 'waiting'}
             directory_ready = directory['status'] == 'complete'
         # Frozen fact snapshots can be megabytes; the list needs only the binding.
-        generation = fetch_one(conn, """SELECT structure_id FROM encounter_fact_generations
-            WHERE generation_id=%s AND version_id=%s AND parse_run_id=%s AND status='published'""",
-            (row['current_fact_generation_id'], row['version_id'], run['parse_run_id'])) if row.get('current_fact_generation_id') else None
-        has_published = bool(generation and directory['status'] == 'complete'
-                             and generation['structure_id'] == directory.get('structure_id'))
+        availability=facts.current_selection(conn,row,run,structure=structure,light=True)
+        has_published=bool(availability.pop('generation'))
         if row.get('source_kind') == 'mda_medcase' and not available:
             has_published = False
         enabled = facts.facts_enabled()
         return {'recognition': recognition, 'directory': {'status': directory['status']},
-                'classification': {'status': ('published' if has_published else 'not_started') if enabled else 'paused',
+                'classification': {**availability,'status': ('pending' if availability.get('maintenance_status')=='requested' else
+                    'paused' if availability.get('maintenance_status') in ('cancelled','superseded') else
+                    availability.get('maintenance_status') if availability.get('maintenance_status') in ('pending','running','failed') else
+                    'published' if has_published else 'not_started' if enabled else 'paused'),
                                    'has_published': has_published,
                                    'run_ready': has_published or (not enabled and bool(directory_ready))}}
     except (ValueError, OSError, KeyError, TypeError):
