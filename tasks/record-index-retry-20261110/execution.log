@@ -1,0 +1,4 @@
+目标：修复索引失败后的有界恢复；范围仅本 worktree 和本机测试数据。
+证据：baseline.json、diagnosis.jsonl、requeue-execute.jsonl、tests.log、local-final.json。
+
+改动摘要：保留具体封闭错误码，输入改变重置预算，同输入失败不无限重试，中断最多三次；新增白名单运维脚本与测试。测试结果：45 项定向测试通过，git diff --check 通过。本机修复结果：13 个版本恢复 complete，共 10211 chunks，13/13 当前 projection 与 PG/Qdrant 计数核验一致；2 个输入阻断版本保留 failed。verdict：DONE；未提交、未访问两机、未部署。

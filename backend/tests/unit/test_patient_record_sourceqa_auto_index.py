@@ -74,9 +74,7 @@ class Schedule(unittest.TestCase):
 
     def test_valid_manual_index_running_failed_and_voided_skip(self):
         cases=[(pointer(),VERSION),({**pointer(),'status':'running'},VERSION),
-            ({**pointer(),'status':'failed'},VERSION),(None,{**VERSION,'status':'voided'}),
-            ({**pointer(),'status':'failed','projection_id':'old',
-              'error_code':'PATIENT_RECORD_RETRIEVAL_ENDPOINT_NOT_AUTHORIZED'},VERSION)]
+            ({**pointer(),'status':'failed'},VERSION),(None,{**VERSION,'status':'voided'})]
         for row,version in cases:
             with self.subTest(row=row,version=version),ExitStack() as stack:
                 write=self.setup_schedule(stack,row,version=version)
@@ -243,7 +241,7 @@ class Work(unittest.TestCase):
         for attempt,status in ((1,'pending'),(2,'pending'),(3,'failed')):
             _,_,write=self.run_job(TimeoutError('secret'),attempt)
             self.assertEqual(write.call_args.args[2][0],status)
-            self.assertEqual(write.call_args.args[2][1],'PATIENT_RECORD_INDEX_BUILD_FAILED')
+            self.assertEqual(write.call_args.args[2][1],'PATIENT_RECORD_INDEX_TIMEOUT')
 
     def test_expired_owner_does_not_build(self):
         with patch.object(jobs,'claim',return_value={'lease_token':'old'}),patch.object(jobs,'get_conn',return_value=MagicMock()), \

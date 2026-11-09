@@ -1,0 +1,14 @@
+{
+  "version_id": "e52d5c53-af59-43d9-8242-32c14d554c55",
+  "original_exists": true,
+  "failure_markers": {
+    "PermissionError": 0,
+    "TimeoutError": 0,
+    "504": 0,
+    "OCR": 0,
+    "VLM": 0
+  },
+  "physical_pages": 1,
+  "native_text_chars": 67,
+  "images": 0
+}
