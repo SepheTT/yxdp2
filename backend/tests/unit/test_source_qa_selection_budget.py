@@ -32,7 +32,7 @@ class SelectionBudgetTests(unittest.TestCase):
 
     def test_cancelled_phase_preserves_consumption_and_original_limits(self):
         budget = ReadingBudget(max_actions=3, max_total_bytes=24000)
-        def cancelled(frozen, query, phase, *args):
+        def cancelled(frozen, query, phase, *args, **kwargs):
             phase.begin()
             phase.consume(100, per_call_remaining=100)
             raise ValueError('cancelled')

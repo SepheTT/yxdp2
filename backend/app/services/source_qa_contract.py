@@ -38,15 +38,14 @@ SECTION_CONTEXT_POLICY = "source-qa-section-context/v1"
 # A delivered row of a small table brings the table's other rows, continuation
 # parts included; bytes bound it, reading actions do not.
 TABLE_GROUP_POLICY = "source-qa-table-group/v1"
-# When the question is about one or two named or selected documents, a document
-# small enough for the read budget is delivered whole, in reading order, instead
-# of the ranked fragments (complete lists and unlabeled value lines included).
+# Whole target sets are delivered in reading order when their total material
+# fits the existing capacity (complete lists and unlabeled value lines included).
 LEGACY_WHOLE_DOCUMENT_POLICY = "source-qa-whole-target-document/v1"
 WHOLE_DOCUMENT_POLICY = "source-qa-whole-target-document/v2"
 WHOLE_DOCUMENT_POLICIES = {LEGACY_WHOLE_DOCUMENT_POLICY, WHOLE_DOCUMENT_POLICY}
-WHOLE_DOCUMENT_MAX_TARGETS = 2
-# Turn read budget and model input ceiling when the question targets that few
-# documents. Middle-machine labels (10-23, 471): median 7.6 KB, 99% <= 80 KB,
+WHOLE_DOCUMENT_MAX_TARGETS = 2  # Historical frozen requests only.
+TOTAL_CAPACITY_POLICY = "source-qa-total-capacity/v1"
+# Turn read budget and model input ceiling for a whole target set. Middle-machine labels (10-23, 471): median 7.6 KB, 99% <= 80 KB,
 # largest 116 KB of text; qwen3.8-27b accepts ~100K input tokens, and 220 KB of
 # mostly Chinese JSON stays well under that with room for the answer.
 WHOLE_DOCUMENT_MAX_BYTES = 120000
@@ -122,6 +121,7 @@ def freeze(*, question: str, actor: str, session_id: str, context: dict,
         "section_context_policy": SECTION_CONTEXT_POLICY,
         "table_group_policy": TABLE_GROUP_POLICY,
         "whole_document_policy": WHOLE_DOCUMENT_POLICY,
+        "whole_document_scope_policy": TOTAL_CAPACITY_POLICY,
         "whole_document_max_bytes": WHOLE_DOCUMENT_MAX_BYTES,
         "whole_document_max_input_bytes": WHOLE_DOCUMENT_MAX_INPUT_BYTES,
         "supplement_input_policy": SUPPLEMENT_INPUT_POLICY,
@@ -163,6 +163,9 @@ def validate_frozen(value: dict) -> None:
         raise ValueError("source_qa_table_group_policy_invalid")
     if (value.get("whole_document_policy") not in {None, *WHOLE_DOCUMENT_POLICIES}
             or (value.get("whole_document_policy") and value.get("version") != VERSION)):
+        raise ValueError("source_qa_whole_document_policy_invalid")
+    if (value.get("whole_document_scope_policy") not in {None, TOTAL_CAPACITY_POLICY}
+            or (value.get("whole_document_scope_policy") and value.get("whole_document_policy") != WHOLE_DOCUMENT_POLICY)):
         raise ValueError("source_qa_whole_document_policy_invalid")
     whole_input = value.get("whole_document_max_input_bytes")
     if whole_input is not None and (type(whole_input) is not int or not value.get("whole_document_policy")

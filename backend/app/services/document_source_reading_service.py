@@ -796,7 +796,7 @@ def prepare_small_document_query_read(
     # A widened (whole target document) read skips units this reader cannot
     # cite (e.g. table footnotes) and reports them; the ordinary small read
     # stays all-or-nothing over every unit.
-    skip_unsupported = max_units > MAX_SMALL_DOCUMENT_UNITS
+    skip_unsupported = source_accounting or max_units > MAX_SMALL_DOCUMENT_UNITS
     unsupported = 0
     for row in rows:
         order = row.get("chunk_order")

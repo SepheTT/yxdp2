@@ -17,8 +17,10 @@ def candidate(i, doc):
 
 class WholeDocumentRetrieveTests(unittest.TestCase):
     def freeze(self, docs):
-        return contract.freeze(question='禁忌有哪些？', actor='u', session_id='s',
+        frozen = contract.freeze(question='禁忌有哪些？', actor='u', session_id='s',
                                context={'documents': [{'source_document_id': d} for d in docs]}, history=[], scope={})
+        frozen.pop('whole_document_scope_policy')  # Historical per-document path.
+        return frozen
 
     def retrieve(self, frozen, pool, previously_read=()):
         calls = []
@@ -143,24 +145,40 @@ class WholeDocumentBudgetTests(unittest.TestCase):
             context['delivery_requirement'] = {'target_document_ids': targets}
         return contract.freeze(question='禁忌？', actor='u', session_id='s', context=context, history=[], scope={})
 
-    def test_targeted_turns_get_the_whole_document_budget_others_do_not(self):
-        self.assertTrue(qa.whole_document_scope(self.frozen(['a'])))
-        self.assertTrue(qa.whole_document_scope(self.frozen(['a', 'b', 'c'], targets=['b'])))
-        self.assertFalse(qa.whole_document_scope(self.frozen(['a', 'b', 'c'])))
-        legacy = self.frozen(['a'])
-        legacy.pop('whole_document_policy')
-        self.assertFalse(qa.whole_document_scope(legacy))
+    def test_new_generic_and_unproven_targets_keep_the_ordinary_budget(self):
+        for docs, targets in [(['a'], None), (['a', 'b', 'c'], None), (['a', 'b', 'c'], ['b'])]:
+            with self.subTest(docs=docs, targets=targets):
+                frozen = self.frozen(docs, targets)
+                self.assertFalse(qa.whole_document_scope(frozen))
+                self.assertEqual(96000, qa.input_limit(frozen))
 
-    def test_targeted_turns_get_the_larger_model_input_ceiling(self):
-        targeted, wide = self.frozen(['a']), self.frozen(['a', 'b', 'c'])
-        self.assertEqual(contract.WHOLE_DOCUMENT_MAX_INPUT_BYTES, qa.input_limit(targeted))
-        self.assertEqual(targeted['max_input_bytes'], qa.input_limit(wide))
-        legacy = dict(targeted)
-        legacy.pop('whole_document_max_input_bytes')
-        self.assertEqual(targeted['max_input_bytes'], qa.input_limit(legacy))
+    def test_only_a_complete_target_receipt_earns_the_larger_input_ceiling(self):
+        frozen = self.frozen(['a', 'b', 'c'], ['a', 'b', 'c'])
+        complete = [{'whole_document': [dict(document_id=d, fallback_path='whole_document', rejection_reason=None)
+            for d in 'abc']}]
+        self.assertTrue(qa.whole_document_scope(frozen, complete))
+        self.assertEqual(contract.WHOLE_DOCUMENT_MAX_INPUT_BYTES, qa.input_limit(frozen, complete))
+        partial = copy.deepcopy(complete)
+        partial[0]['whole_document'][-1]['fallback_path'] = 'target_sections_existing_query_read'
+        self.assertFalse(qa.whole_document_scope(frozen, partial))
+        self.assertEqual(96000, qa.input_limit(frozen, partial))
+        generic = self.frozen(['a', 'b', 'c'])
+        self.assertEqual(96000, qa.input_limit(generic, complete))
         for bad in [10 ** 7, '220000', 1000]:
             with self.subTest(bad=bad), self.assertRaises(ValueError):
-                contract.validate_frozen(dict(targeted, whole_document_max_input_bytes=bad))
+                contract.validate_frozen(dict(frozen, whole_document_max_input_bytes=bad))
+
+    def test_old_frozen_one_or_two_document_budgets_and_hashes_are_unchanged(self):
+        for docs in [['a'], ['a', 'b'], ['a', 'b', 'c']]:
+            with self.subTest(docs=docs):
+                frozen = self.frozen(docs)
+                frozen.pop('whole_document_scope_policy')
+                frozen['hash'] = contract.digest({k:v for k,v in frozen.items() if k != 'hash'})
+                saved = copy.deepcopy(frozen)
+                self.assertEqual(len(docs) <= 2, qa.whole_document_scope(frozen))
+                self.assertEqual(220000 if len(docs) <= 2 else 96000, qa.input_limit(frozen))
+                contract.validate_frozen(frozen)
+                self.assertEqual(saved, frozen)
 
     def test_budget_value_is_validated(self):
         frozen = self.frozen(['a'])
@@ -170,6 +188,24 @@ class WholeDocumentBudgetTests(unittest.TestCase):
                 changed = dict(frozen, whole_document_max_bytes=bad)
                 with self.assertRaises(ValueError):
                     contract.validate_frozen(changed)
+
+    def test_execute_starts_new_turns_with_ordinary_credit_and_keeps_legacy_credit(self):
+        import asyncio
+        for count, legacy in [(1, False), (5, False), (1, True), (2, True), (5, True)]:
+            with self.subTest(count=count, legacy=legacy):
+                frozen = self.frozen([str(i) for i in range(count)], [str(i) for i in range(count)])
+                if legacy:
+                    frozen.pop('whole_document_scope_policy')
+                observed = []
+                def retrieve(frozen, query, budget, *args, **kwargs):
+                    observed.append(budget.max_total_bytes)
+                    return [], {'reads': []}
+                with patch.object(qa, 'retrieve', side_effect=retrieve):
+                    asyncio.run(qa.execute_source_qa(frozen, turn_id='offline', token='offline',
+                        runtime_run_id='offline', checkpoint_fn=lambda *a, **kw: None,
+                        finish_fn=lambda *a, **kw: None,
+                        resolve_target=MagicMock(side_effect=RuntimeError('stop before model resolution'))))
+                self.assertEqual([120000 if legacy and count <= 2 else 24000], observed)
 
 
 class WholeDocumentInputFitTests(unittest.TestCase):
@@ -187,7 +223,8 @@ class WholeDocumentInputFitTests(unittest.TestCase):
 
     def test_token_heavy_input_is_rejected_even_under_the_byte_ceiling(self):
         frozen = contract.freeze(question='禁忌？', actor='u', session_id='s',
-                                 context={'documents': [{'source_document_id': 'd'}]}, history=[], scope={})
+                                 context={'documents': [{'source_document_id': 'd'}],
+                                          'delivery_requirement': {'target_document_ids': ['d']}}, history=[], scope={})
         english = [{'role': 'user', 'content': 'x' * 200_000}]
         with patch.object(qa, 'generation_messages', return_value=(english, 200_000)):
             self.assertFalse(qa.whole_document_fits(frozen, [], 1))
@@ -197,7 +234,8 @@ class WholeDocumentInputFitTests(unittest.TestCase):
 
     def test_fit_is_measured_on_the_real_model_input(self):
         frozen = contract.freeze(question='禁忌？', actor='u', session_id='s',
-                                 context={'documents': [{'source_document_id': 'd'}]}, history=[], scope={})
+                                 context={'documents': [{'source_document_id': 'd'}],
+                                          'delivery_requirement': {'target_document_ids': ['d']}}, history=[], scope={})
         ceiling = contract.WHOLE_DOCUMENT_MAX_INPUT_BYTES
         # Byte checks only: an empty message list costs no tokens.
         with patch.object(qa, 'generation_messages', return_value=([], ceiling - 1000)):
@@ -212,12 +250,170 @@ class WholeDocumentInputFitTests(unittest.TestCase):
 class SupplementTokenGuardTests(unittest.TestCase):
     def test_supplement_into_a_whole_document_turn_respects_the_token_estimate(self):
         frozen = contract.freeze(question='禁忌？', actor='u', session_id='s',
-                                 context={'documents': [{'source_document_id': 'd'}]}, history=[], scope={})
+                                 context={'documents': [{'source_document_id': 'd'}],
+                                          'delivery_requirement': {'target_document_ids': ['d']}}, history=[], scope={})
         english = [{'role': 'user', 'content': 'x' * 200_000}]
-        self.assertTrue(qa.over_input(frozen, english, 150_000))
-        self.assertFalse(qa.over_input(frozen, [{'role': 'user', 'content': '中' * 50_000}], 150_000))
+        traces = [{'whole_document': [dict(document_id='d', fallback_path='whole_document', rejection_reason=None)]}]
+        self.assertTrue(qa.over_input(frozen, english, 150_000, traces))
+        self.assertFalse(qa.over_input(frozen, [{'role': 'user', 'content': '中' * 50_000}], 150_000, traces))
         wide = contract.freeze(question='禁忌？', actor='u', session_id='s',
                                context={'documents': [{'source_document_id': d} for d in 'abc']}, history=[], scope={})
-        # Ordinary turns keep their byte ceiling only.
+        wide.pop('whole_document_scope_policy')
+        # Historical ordinary turns keep their byte ceiling only.
         self.assertFalse(qa.over_input(wide, english, 90_000))
         self.assertTrue(qa.over_input(wide, [], 100_000))
+
+
+class TotalCapacityReadTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        import json
+        from pathlib import Path
+        cls.fixture = json.loads((Path(__file__).parents[1] / 'fixtures/source_qa_scope_real.json').read_text())
+
+    def retrieve_set(self, *, max_bytes=120000, max_input_bytes=220000, extra_units=0, reject_input=False,
+                     generic=False, fallback=False, document_count=5):
+        from contextlib import ExitStack
+        from app.services.agent_composable_delivery_service import freeze_delivery_requirement
+        from backend.tests.unit.test_source_qa_supplement_input_capacity import unit
+        inventories = self.fixture['inventories']
+        docs = [d for d in self.fixture['documents'] if d['source_document_id'] in inventories][:document_count]
+        question = next(c['question'] for c in self.fixture['cases'] if c['case'] == 'G2')
+        requirement = freeze_delivery_requirement(question, docs)
+        if generic:
+            requirement['target_document_ids'] = []
+        frozen = contract.freeze(question=question, actor='u', session_id='s', history=[], scope={},
+            context={'documents': docs, 'delivery_requirement': requirement})
+        frozen['whole_document_max_input_bytes'] = max_input_bytes
+        frozen['whole_document_max_bytes'] = max_bytes
+        budget = ReadingBudget(max_total_bytes=frozen['max_read_bytes'])
+        self.last_probe_calls = []
+        self.last_fallback_limits = []
+        pool = []
+        if fallback:
+            from app.services.document_version_scope_service import CanonicalDocumentScope
+            for i, doc in enumerate(docs):
+                row = _row(chunk_id=f'anchor-{i}', text='文' * 3000, chunk_order=0)
+                exact = CanonicalDocumentScope(doc['source_document_id'], doc['parse_run_id'], doc['retrieval_projection_id'])
+                candidate = reading._candidate_from_row(context=doc, exact=exact, row=row, unit_ref=f'candidate-{i}')
+                candidate['retrieval_scores'] = {'hybrid': 1}
+                pool.append(candidate)
+        original_read = reading.prepare_small_document_query_read
+        def whole(conn, **kw):
+            if kw.get('source_accounting'):
+                self.last_probe_calls.append(kw['context']['source_document_id'])
+            doc = kw['context']
+            values = inventories[doc['source_document_id']]['evidence_texts']
+            if extra_units:
+                values = values + ['额外单元'] * extra_units
+            rows = [_row(chunk_id=f"{doc['source_document_id']}:{i}", text=t, chunk_order=i) for i,t in enumerate(values)]
+            # Fixture rows retain real text, count and byte size. The reader's
+            # ACL/projection adapter is synthetic; real IR hydration is replayed separately.
+            from app.services.document_version_scope_service import CanonicalDocumentScope
+            def resolve(conn, auth, scope):
+                result = _resolver(conn, auth, scope)
+                result.authoritative_doc_title = lambda _: doc['document_title']
+                result.canonical_scopes = (CanonicalDocumentScope(doc['source_document_id'], doc['parse_run_id'], doc['retrieval_projection_id']),)
+                return result
+            return original_read(conn, **kw, resolve_fn=resolve, fetch_fn=lambda *_: copy.deepcopy(rows))
+        def ordinary_read(**kw):
+            budget = kw['budget']
+            self.last_fallback_limits.append(budget.max_total_bytes)
+            budget.begin()
+            cost = sum(len(c['text'].encode()) for c in kw['candidates'])
+            budget.consume(cost, per_call_remaining=budget.remaining_bytes)
+            return {'citeable_units': kw['candidates'], 'status': 'complete'}
+        with ExitStack() as stack:
+            stack.enter_context(patch.object(qa, 'get_conn', return_value=MagicMock()))
+            stack.enter_context(patch('app.services.agent_controlled_excerpt_tool_service._controlled_retrieval_kwargs', return_value=({}, {})))
+            stack.enter_context(patch('app.services.document_dual_layer_rag_service.retrieve_dual_layer_candidates',
+                return_value=(pool, _query_meta(question, pool))))
+            stack.enter_context(patch.object(reading, 'prepare_small_document_query_read', side_effect=whole))
+            stack.enter_context(patch.object(reading, 'revalidate_query_candidates_before_model', side_effect=lambda conn, **kw: kw['candidates']))
+            stack.enter_context(patch.object(reading, 'prepare_query_read', side_effect=ordinary_read))
+            stack.enter_context(patch.object(reading, 'read_bound_parent_siblings', return_value={'citeable_units': [], 'unread_siblings': []}))
+            if reject_input:
+                stack.enter_context(patch.object(qa, 'whole_document_fits', return_value=False))
+            units, trace = qa.retrieve(frozen, question, budget, time.monotonic()+30, lambda: None)
+        return frozen, budget, units, trace
+
+    def test_five_real_labels_all_fit_and_consume_one_action_without_raising_limits(self):
+        frozen, budget, units, trace = self.retrieve_set()
+        self.assertEqual(540, len(units))
+        self.assertEqual(120000, budget.max_total_bytes)
+        self.assertEqual(220000, qa.input_limit(frozen, [trace]))
+        self.assertEqual(96000, qa.input_limit(frozen))
+        self.assertEqual(60009, budget.consumed_bytes)
+        self.assertEqual((1, 3), (budget.action_count, budget.max_actions))
+        self.assertEqual(5, len(trace['whole_document']))
+        self.assertTrue(all(d['fallback_path'] == 'whole_document' for d in trace['whole_document']))
+        self.assertEqual(600, qa.WHOLE_DOCUMENT_MAX_UNITS)
+        self.assertEqual(85000, qa.WHOLE_DOCUMENT_MAX_INPUT_TOKENS)
+        self.assertEqual({d['document_title'] for d in frozen['context']['documents']}, {u['doc_title'] for u in units})
+        self.assertEqual('source-qa-total-capacity/v1', frozen['whole_document_scope_policy'])
+        self.assertFalse(any(u['text'] == '额外单元' for u in units))
+        import json
+        sources = {}
+        qa.admit_units(frozen, sources, units)
+        shown = json.loads(qa.generation_messages(frozen, sources, [trace], None, False)[0][1]['content'])
+        self.assertEqual({d['document_title'] for d in frozen['context']['documents']},
+            {s['document_title'] for s in shown['sources'] if s.get('document_title')})
+
+    def test_total_units_bytes_and_model_capacity_fall_back_without_charging_trial_reads(self):
+        for options, reason in [({'extra_units': 20}, 'unit_count_exceeded'),
+                                ({'max_bytes': 30000}, 'source_bytes_exceeded'),
+                                ({'reject_input': True}, 'model_input_exceeded')]:
+            with self.subTest(options=options):
+                frozen, budget, units, trace = self.retrieve_set(**options)
+                self.assertEqual([], units)
+                self.assertEqual((0, 0), (budget.action_count, budget.consumed_bytes))
+                self.assertEqual(24000, budget.max_total_bytes)
+                self.assertEqual(19904, trace['phase_budget']['max_total_bytes'])
+                self.assertEqual(96000, qa.input_limit(frozen, [trace]))
+                self.assertTrue(all(d['rejection_reason'] == reason for d in trace['whole_document']))
+                self.assertTrue(all(d['fallback_path'] != 'whole_document' for d in trace['whole_document']))
+                from app.services.runtime_limit_visibility import source_qa_visibility
+                messages, _ = qa.generation_messages(frozen, {}, [trace], None, False)
+                self.assertIn('只能说“本次未读到”', messages[0]['content'])
+                visible = source_qa_visibility(frozen, dict(traces=[trace]),
+                    dict(status='success', completeness='partial'), turn_id='t')
+                for doc in frozen['context']['documents']:
+                    self.assertIn(doc['document_title'], messages[1]['content'])
+                    self.assertIn(doc['document_title'], visible['message'])
+
+    def test_generic_questions_never_probe_or_enlarge_any_budget(self):
+        for count in [1, 2, 5]:
+            with self.subTest(document_count=count):
+                frozen, budget, units, trace = self.retrieve_set(generic=True, document_count=count)
+                self.assertEqual([], self.last_probe_calls)
+                self.assertEqual([], units)
+                self.assertEqual(24000, budget.max_total_bytes)
+                self.assertEqual(19904, trace['phase_budget']['max_total_bytes'])
+                self.assertEqual(96000, qa.input_limit(frozen, [trace]))
+                self.assertTrue(all(d['attempted'] is False for d in trace['whole_document']))
+
+    def test_oversized_target_fallback_and_later_lookup_keep_ordinary_limits(self):
+        for count in [1, 2, 5]:
+            with self.subTest(document_count=count):
+                frozen, budget, units, trace = self.retrieve_set(reject_input=True, fallback=True, document_count=count)
+                self.assertTrue(units)
+                self.assertTrue(self.last_fallback_limits)
+                self.assertEqual({19904}, set(self.last_fallback_limits))
+                self.assertEqual(24000, budget.max_total_bytes)
+                self.assertLessEqual(budget.consumed_bytes, 19904)
+                self.assertEqual(96000, qa.input_limit(frozen, [trace]))
+                sources = {}
+                qa.admit_units(frozen, sources, units)
+                from backend.tests.unit.test_source_qa_supplement_input_capacity import unit
+                too_large = unit(999, '文' * 40000)
+                self.assertEqual(0, qa.admit_supplement(frozen, sources, [too_large], [trace], {}))
+
+    def test_old_frozen_scope_and_hash_are_not_migrated(self):
+        frozen = contract.freeze(question='用法？', actor='u', session_id='s', history=[], scope={},
+            context={'documents': [dict(source_document_id=str(i)) for i in range(5)]})
+        frozen.pop('whole_document_scope_policy')
+        frozen['hash'] = contract.digest({k:v for k,v in frozen.items() if k != 'hash'})
+        saved = copy.deepcopy(frozen)
+        self.assertFalse(qa.whole_document_scope(frozen))
+        contract.validate_frozen(frozen)
+        self.assertEqual(saved, frozen)

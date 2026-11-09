@@ -201,14 +201,14 @@ class QuotedLabelTitleTests(unittest.TestCase):
         result = resolve('请依据《阿莫西林胶囊（联邦制药）》说明书回答：疗程？')
         self.assertEqual([], result['target_document_ids'])
         self.assertTrue(result['needs_clarification'])
-        self.assertEqual(['阿莫西林胶囊(联邦制药)'], result['unmatched_titles'])
+        self.assertEqual(['阿莫西林胶囊（联邦制药）'], result['unmatched_titles'])
         self.assertEqual(['amox'], [c['document_id'] for c in result['title_candidates']])
 
     def test_missing_label_says_it_was_not_answered(self):
         result = resolve('请依据《雷贝拉唑钠肠溶片（湖南九典）》说明书回答：剂量？')
         self.assertTrue(result['needs_clarification'])
         text = clarification_text('不能唯一对应', result)
-        self.assertTrue(text.startswith('本次没有作答：可用资料里没有找到《雷贝拉唑钠肠溶片(湖南九典)》'))
+        self.assertTrue(text.startswith('本次没有作答：可用资料里没有找到《雷贝拉唑钠肠溶片（湖南九典）》'))
         self.assertNotIn('不能唯一对应', text)
 
     def test_unrecognized_qualifier_never_picks_a_label(self):
@@ -392,8 +392,7 @@ class StrictMatchingTests(unittest.TestCase):
         self.assertTrue(result['needs_clarification'])
 
 
-if __name__ == '__main__':
-    unittest.main()
+
 
 
 class LabelWithUnlistedDosageFormTests(unittest.TestCase):
@@ -412,3 +411,132 @@ class LabelWithUnlistedDosageFormTests(unittest.TestCase):
     def test_without_a_generic_name_line_the_title_alone_does_not_make_a_label(self):
         result = freeze_delivery_requirement('复方鲜竹沥液的辅料是什么？', self.DOCS)
         self.assertEqual([], result['target_document_ids'])
+
+
+class ScopeR3RealQuestionTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        import json
+        from pathlib import Path
+        cls.fixture = json.loads((Path(__file__).parents[1] / 'fixtures/source_qa_scope_real.json').read_text())
+        cls.docs = cls.fixture['documents']
+
+    def assert_scope(self, question, prefixes, clarification=False, **kwargs):
+        result = freeze_delivery_requirement(question, self.docs, **kwargs)
+        self.assertEqual(set(prefixes), {i[:8] for i in result['target_document_ids']})
+        self.assertEqual(clarification, result['needs_clarification'])
+        return result
+
+    def test_real_original_questions_and_frozen_selection(self):
+        expected = {'F05': ['020b71f6'], 'F06': ['6f63cee7'], 'F11': ['a3c55d06'],
+            'F13': ['a088a171'], 'F14': ['e37b87a6']}
+        for case in self.fixture['cases']:
+            with self.subTest(case=case['case'], seq=case['seq']):
+                if case['case'] == 'F06' and case['seq'] == 21:
+                    selected = case['selected_document_ids']
+                    result = self.assert_scope(case['question'], [], selected_document_ids=selected)
+                    self.assertEqual(['6f63cee7'], [d['source_document_id'][:8] for d in self.docs if d['source_document_id'] in selected])
+                elif case['case'] in expected:
+                    self.assert_scope(case['question'], expected[case['case']])
+                elif case['case'] == 'F08':
+                    self.assert_scope(case['question'], ['569e3eaa'] if case['seq'] == 37 else ['569e3eaa', '4ef59b4a', 'eed5bd79'])
+                elif case['case'] == 'B2':
+                    self.assert_scope(case['question'], ['020b71f6', '3756cbf2'] if case['seq'] < 4 else
+                        ['020b71f6', '3756cbf2', '9e9213c0', '7776ee2d', 'e4e62d36'])
+                elif case['case'] in {'G2', 'G3'}:
+                    self.assert_scope(case['question'], ['020b71f6', '3756cbf2', '9e9213c0', '7776ee2d', 'e4e62d36'])
+                else:
+                    self.assert_scope(case['question'], [] if case['seq'] == 73 else ['140d9619'], case['seq'] == 73)
+
+    def test_g4_clarification_names_multiple_matches_and_preserves_original_case(self):
+        case = next(c for c in self.fixture['cases'] if c['case'] == 'G4' and c['seq'] == 73)
+        result = freeze_delivery_requirement(case['question'], self.docs)
+        message = clarification_text('', result)
+        self.assertIn('《维生素B6》对应到多份资料', message)
+        self.assertNotIn('没有找到', message)
+        self.assertNotIn('维生素b6', message)
+
+    def test_delimited_maker_strength_and_restatement_only_narrow(self):
+        for name in ['注射用苯唑西林钠-瑞阳制药-0.5g', '注射用苯唑西林钠—瑞阳制药—0.5g',
+                     '注射用苯唑西林钠–瑞阳制药–0.5g', '注射用苯唑西林钠/瑞阳制药/0.5g',
+                     '注射用苯唑西林钠（瑞阳制药）', '注射用苯唑西林钠(瑞阳制药/0.5g)', '瑞阳制药的注射用苯唑西林钠',
+                     '瑞阳制药生产的注射用苯唑西林钠', '《注射用苯唑西林钠说明书》（瑞阳制药，0.5g规格）']:
+            with self.subTest(name=name):
+                result = self.assert_scope(name + '\n注射用苯唑西林钠禁忌有哪些？', ['9e9213c0'])
+                self.assertEqual('source-identity-intersection/v1', result['source_reference_policy'])
+                self.assertTrue(result['source_references'])
+                self.assertNotIn('content_locators', result)
+
+    def test_comparing_question_fields_does_not_expand_a_broader_restatement(self):
+        self.assert_scope('注射用苯唑西林钠-倍特药业-0.5g\n分别说明注射用苯唑西林钠(倍特药业)的禁忌和用法', ['020b71f6'])
+
+    def test_maker_without_strength_keeps_every_matching_strength(self):
+        for question in ['注射用苯唑西林钠（倍特药业）的禁忌有哪些？',
+                         '倍特药业的注射用苯唑西林钠禁忌有哪些？',
+                         '注射用苯唑西林钠-倍特药业\n禁忌有哪些？',
+                         '《注射用苯唑西林钠说明书》（倍特药业）的禁忌有哪些？']:
+            with self.subTest(question=question):
+                self.assert_scope(question, ['020b71f6', '3756cbf2'])
+
+    def test_same_title_different_content_versions_still_require_clarification(self):
+        doc = next(d for d in self.docs if d['source_document_id'].startswith('020b71f6'))
+        duplicate = dict(doc, source_document_id='other-version', source_file_sha256='different-content')
+        for question in ['注射用苯唑西林钠-倍特药业-0.5g\n禁忌有哪些？',
+                         '注射用苯唑西林钠（倍特药业）的禁忌有哪些？']:
+            with self.subTest(question=question):
+                result = freeze_delivery_requirement(question, [doc, duplicate])
+                self.assertTrue(result['needs_clarification'])
+
+    def test_metoclopramide_without_maker_keeps_both_labels(self):
+        self.assert_scope('盐酸甲氧氯普胺注射液的静脉给药注意事项？', ['879a5c27', '3fb79318'])
+
+    def test_qualified_identity_conflicts_do_not_fall_back_to_generic_product(self):
+        for question in ['注射用苯唑西林钠-不存在制药-0.5g\n禁忌？',
+                         '注射用苯唑西林钠（不存在制药）的禁忌有哪些？',
+                         '注射用苯唑西林钠（倍特药业，2g）的禁忌有哪些？',
+                         '注射用苯唑西林钠-瑞阳制药-1g\n禁忌？',
+                         '注射用苯唑西林钠-倍特药业-0.5g（瑞阳制药）禁忌？']:
+            with self.subTest(question=question):
+                self.assert_scope(question, [], True)
+
+    def test_independent_explicit_sources_are_kept_in_comparisons(self):
+        self.assert_scope('比较注射用苯唑西林钠-倍特药业-0.5g与注射用苯唑西林钠-瑞阳制药-0.5g的禁忌',
+                          ['020b71f6', '9e9213c0'])
+
+    def test_internal_quote_does_not_hide_unknown_second_source(self):
+        docs = [dict(source_document_id='a', document_title='甲指南.pdf'),
+                dict(source_document_id='b', document_title='乙指南.pdf')]
+        for question, expected, clarify in [
+            ('根据《甲指南》中的《表题略有不同》回答', ['a'], False),
+            ('根据《甲指南》比较《不存在指南》', ['a'], True),
+            ('根据《不存在指南》回答', [], True),
+            ('根据《不存在指南》比较《乙指南》', ['b'], True),
+            ('根据《甲指南》中的《乙指南》回答', ['a', 'b'], False),
+        ]:
+            with self.subTest(question=question):
+                result = freeze_delivery_requirement(question, docs)
+                self.assertEqual(expected, result['target_document_ids'])
+                self.assertEqual(clarify, result['needs_clarification'])
+                if not clarify:
+                    self.assertNotIn('unmatched_titles', result)
+
+    def test_selected_set_is_upper_bound_until_all_sources_are_requested(self):
+        docs = [dict(source_document_id='a', document_title='甲指南.pdf'),
+                dict(source_document_id='b', document_title='乙指南.pdf')]
+        for question, expected in [('根据所选资料中的《甲指南》回答', ['a']),
+                                   ('比较全部所选资料和《甲指南》', ['a', 'b'])]:
+            result = freeze_delivery_requirement(question, docs, selected_document_ids=['a', 'b'])
+            self.assertEqual(expected, result['target_document_ids'])
+
+    def test_strength_concentration_and_nested_product_parentheses_remain_distinct(self):
+        docs = [dict(source_document_id=str(i), document_title=f'某某注射液-甲制药-{strength}.pdf')
+                for i, strength in enumerate(['10mg', '110mg', '10mg/ml', '10mg/2ml'])]
+        for strength, expected in [('10mg', '0'), ('10mg/ml', '2'), ('10mg/2ml', '3')]:
+            with self.subTest(strength=strength):
+                result = freeze_delivery_requirement(f'某某注射液/甲制药/{strength}\n用法？', docs)
+                self.assertEqual([expected], result['target_document_ids'])
+                self.assertFalse(result['needs_clarification'])
+
+
+if __name__ == '__main__':
+    unittest.main()

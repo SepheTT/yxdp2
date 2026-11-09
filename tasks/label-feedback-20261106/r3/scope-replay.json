@@ -1,0 +1,1325 @@
+[
+  {
+    "case": "F05",
+    "seq": 1,
+    "question": "根据注射用苯唑西林钠-倍特药业-0.5g\n说明书药敏试验标准表，纸片扩散法（1μg苯唑西林纸片）测得金黄色葡萄球菌的抑菌圈直径为12mm，应判定为敏感、中介还是耐药？\n",
+    "before": {
+      "schema_version": "composable-delivery-requirement/v1",
+      "output_operation_policy": "explicit-output-operation/v2",
+      "bounded_status_policy": "host-owned-notice/v2",
+      "mode": "explanation",
+      "target_document_ids": [
+        "020b71f6-51b1-4e77-bf85-4882e7896b66",
+        "3756cbf2-bdd1-4a79-b63a-d220bdd9c6eb",
+        "9e9213c0-e48d-4fc6-a535-72d60fc8aeb2",
+        "7776ee2d-4309-4f6d-b535-ccf73631e3ea",
+        "e4e62d36-ee8d-41f4-ac11-e5737006131a"
+      ],
+      "needs_clarification": false
+    },
+    "before_review_fix": {
+      "target_document_ids": [
+        "020b71f6-51b1-4e77-bf85-4882e7896b66"
+      ],
+      "needs_clarification": false
+    },
+    "after": {
+      "schema_version": "composable-delivery-requirement/v1",
+      "source_reference_policy": "source-identity-intersection/v1",
+      "source_references": [
+        {
+          "origin": "question",
+          "text": "注射用苯唑西林钠-倍特药业-0.5g",
+          "span": [
+            2,
+            20
+          ],
+          "retained_document_ids": [
+            "020b71f6-51b1-4e77-bf85-4882e7896b66"
+          ],
+          "excluded_document_ids": [
+            "3756cbf2-bdd1-4a79-b63a-d220bdd9c6eb",
+            "9e9213c0-e48d-4fc6-a535-72d60fc8aeb2",
+            "7776ee2d-4309-4f6d-b535-ccf73631e3ea",
+            "e4e62d36-ee8d-41f4-ac11-e5737006131a"
+          ],
+          "exclusion_reason": "identity_qualifier_mismatch",
+          "reason": "identity_intersection"
+        },
+        {
+          "origin": "question",
+          "text": "注射用苯唑西林钠-倍特药业-0.5g",
+          "span": [
+            2,
+            20
+          ],
+          "retained_document_ids": [
+            "020b71f6-51b1-4e77-bf85-4882e7896b66"
+          ],
+          "excluded_document_ids": [
+            "3756cbf2-bdd1-4a79-b63a-d220bdd9c6eb",
+            "9e9213c0-e48d-4fc6-a535-72d60fc8aeb2",
+            "7776ee2d-4309-4f6d-b535-ccf73631e3ea",
+            "e4e62d36-ee8d-41f4-ac11-e5737006131a"
+          ],
+          "exclusion_reason": "identity_qualifier_mismatch",
+          "reason": "identity_intersection"
+        }
+      ],
+      "output_operation_policy": "explicit-output-operation/v2",
+      "bounded_status_policy": "host-owned-notice/v2",
+      "mode": "explanation",
+      "target_document_ids": [
+        "020b71f6-51b1-4e77-bf85-4882e7896b66"
+      ],
+      "needs_clarification": false
+    },
+    "effective_selected_targets": null
+  },
+  {
+    "case": "F06",
+    "seq": 9,
+    "question": "甲泼尼龙片-山东新华鲁抗医药有限公司-4mg\n什么是隔日疗法（ADT）？采用这种方法的目的是什么？\n",
+    "before": {
+      "schema_version": "composable-delivery-requirement/v1",
+      "output_operation_policy": "explicit-output-operation/v2",
+      "bounded_status_policy": "host-owned-notice/v2",
+      "mode": "explanation",
+      "target_document_ids": [
+        "6f63cee7-8791-417c-a5de-fd37ca7074d2",
+        "41bf9b5f-0a9f-49e0-be2b-f280fbc7b039"
+      ],
+      "needs_clarification": false
+    },
+    "before_review_fix": {
+      "target_document_ids": [
+        "6f63cee7-8791-417c-a5de-fd37ca7074d2"
+      ],
+      "needs_clarification": false
+    },
+    "after": {
+      "schema_version": "composable-delivery-requirement/v1",
+      "source_reference_policy": "source-identity-intersection/v1",
+      "source_references": [
+        {
+          "origin": "question",
+          "text": "甲泼尼龙片-山东新华鲁抗医药有限公司-4mg",
+          "span": [
+            0,
+            22
+          ],
+          "retained_document_ids": [
+            "6f63cee7-8791-417c-a5de-fd37ca7074d2"
+          ],
+          "excluded_document_ids": [
+            "41bf9b5f-0a9f-49e0-be2b-f280fbc7b039"
+          ],
+          "exclusion_reason": "identity_qualifier_mismatch",
+          "reason": "identity_intersection"
+        },
+        {
+          "origin": "question",
+          "text": "甲泼尼龙片-山东新华鲁抗医药有限公司-4mg",
+          "span": [
+            0,
+            22
+          ],
+          "retained_document_ids": [
+            "6f63cee7-8791-417c-a5de-fd37ca7074d2"
+          ],
+          "excluded_document_ids": [
+            "41bf9b5f-0a9f-49e0-be2b-f280fbc7b039"
+          ],
+          "exclusion_reason": "identity_qualifier_mismatch",
+          "reason": "identity_intersection"
+        }
+      ],
+      "output_operation_policy": "explicit-output-operation/v2",
+      "bounded_status_policy": "host-owned-notice/v2",
+      "mode": "explanation",
+      "target_document_ids": [
+        "6f63cee7-8791-417c-a5de-fd37ca7074d2"
+      ],
+      "needs_clarification": false
+    },
+    "effective_selected_targets": null
+  },
+  {
+    "case": "F06",
+    "seq": 17,
+    "question": "根据《甲泼尼龙片说明书》（山东新华鲁抗医药有限公司，4mg规格）什么是隔日疗法（ADT）？采用这种方法的目的是什么？\n",
+    "before": {
+      "schema_version": "composable-delivery-requirement/v1",
+      "output_operation_policy": "explicit-output-operation/v2",
+      "bounded_status_policy": "host-owned-notice/v2",
+      "mode": "explanation",
+      "target_document_ids": [],
+      "needs_clarification": true,
+      "unmatched_titles": [
+        "甲泼尼龙片说明书"
+      ],
+      "unmatched_scope": "available"
+    },
+    "before_review_fix": {
+      "target_document_ids": [
+        "6f63cee7-8791-417c-a5de-fd37ca7074d2"
+      ],
+      "needs_clarification": false
+    },
+    "after": {
+      "schema_version": "composable-delivery-requirement/v1",
+      "source_reference_policy": "source-identity-intersection/v1",
+      "source_references": [
+        {
+          "origin": "question",
+          "text": "《甲泼尼龙片说明书》（山东新华鲁抗医药有限公司，4mg规格）",
+          "span": [
+            2,
+            32
+          ],
+          "retained_document_ids": [
+            "6f63cee7-8791-417c-a5de-fd37ca7074d2"
+          ],
+          "excluded_document_ids": [
+            "41bf9b5f-0a9f-49e0-be2b-f280fbc7b039"
+          ],
+          "exclusion_reason": "identity_qualifier_mismatch",
+          "reason": "identity_intersection"
+        }
+      ],
+      "output_operation_policy": "explicit-output-operation/v2",
+      "bounded_status_policy": "host-owned-notice/v2",
+      "mode": "explanation",
+      "target_document_ids": [
+        "6f63cee7-8791-417c-a5de-fd37ca7074d2"
+      ],
+      "needs_clarification": false
+    },
+    "effective_selected_targets": null
+  },
+  {
+    "case": "F06",
+    "seq": 21,
+    "question": "什么是隔日疗法（ADT）？采用这种方法的目的是什么？\n",
+    "selected_document_ids": [
+      "6f63cee7-8791-417c-a5de-fd37ca7074d2"
+    ],
+    "before": {
+      "schema_version": "composable-delivery-requirement/v1",
+      "title_resolution_policy": "selected-upload-copy-title/v1",
+      "output_operation_policy": "explicit-output-operation/v2",
+      "bounded_status_policy": "host-owned-notice/v2",
+      "mode": "explanation",
+      "target_document_ids": [],
+      "needs_clarification": false
+    },
+    "before_review_fix": {
+      "target_document_ids": [],
+      "needs_clarification": false
+    },
+    "after": {
+      "schema_version": "composable-delivery-requirement/v1",
+      "title_resolution_policy": "selected-upload-copy-title/v1",
+      "source_reference_policy": "source-identity-intersection/v1",
+      "source_references": [],
+      "output_operation_policy": "explicit-output-operation/v2",
+      "bounded_status_policy": "host-owned-notice/v2",
+      "mode": "explanation",
+      "target_document_ids": [],
+      "needs_clarification": false
+    },
+    "effective_selected_targets": [
+      "6f63cee7-8791-417c-a5de-fd37ca7074d2"
+    ]
+  },
+  {
+    "case": "F08",
+    "seq": 29,
+    "question": "根据单唾液酸四己糖神经节苷脂钠注射液的不良反应频率表，「常见」频率等级下列出了哪些系统损害及其不良反应？\n",
+    "before": {
+      "schema_version": "composable-delivery-requirement/v1",
+      "output_operation_policy": "explicit-output-operation/v2",
+      "bounded_status_policy": "host-owned-notice/v2",
+      "mode": "explanation",
+      "target_document_ids": [
+        "eed5bd79-a9c6-49ab-8dc2-6ded838b4dec",
+        "569e3eaa-5dc7-470b-bd12-bb9a9202c9eb",
+        "4ef59b4a-0f88-4b42-88ad-1685171b73eb"
+      ],
+      "needs_clarification": false
+    },
+    "before_review_fix": {
+      "target_document_ids": [
+        "eed5bd79-a9c6-49ab-8dc2-6ded838b4dec",
+        "569e3eaa-5dc7-470b-bd12-bb9a9202c9eb",
+        "4ef59b4a-0f88-4b42-88ad-1685171b73eb"
+      ],
+      "needs_clarification": false
+    },
+    "after": {
+      "schema_version": "composable-delivery-requirement/v1",
+      "source_reference_policy": "source-identity-intersection/v1",
+      "source_references": [
+        {
+          "origin": "question",
+          "text": "单唾液酸四己糖神经节苷脂钠注射液",
+          "span": [
+            2,
+            18
+          ],
+          "retained_document_ids": [
+            "eed5bd79-a9c6-49ab-8dc2-6ded838b4dec",
+            "569e3eaa-5dc7-470b-bd12-bb9a9202c9eb",
+            "4ef59b4a-0f88-4b42-88ad-1685171b73eb"
+          ],
+          "excluded_document_ids": [],
+          "exclusion_reason": "identity_qualifier_mismatch",
+          "reason": "identity_intersection"
+        }
+      ],
+      "output_operation_policy": "explicit-output-operation/v2",
+      "bounded_status_policy": "host-owned-notice/v2",
+      "mode": "explanation",
+      "target_document_ids": [
+        "eed5bd79-a9c6-49ab-8dc2-6ded838b4dec",
+        "569e3eaa-5dc7-470b-bd12-bb9a9202c9eb",
+        "4ef59b4a-0f88-4b42-88ad-1685171b73eb"
+      ],
+      "needs_clarification": false
+    },
+    "effective_selected_targets": null
+  },
+  {
+    "case": "F08",
+    "seq": 37,
+    "question": "单唾液酸四己糖神经节苷脂钠注射液-齐鲁制药-2ml：20mg\n根据单唾液酸四己糖神经节苷脂钠注射液的不良反应频率表，「常见」频率等级下列出了哪些系统损害及其不良反应？\n",
+    "before": {
+      "schema_version": "composable-delivery-requirement/v1",
+      "output_operation_policy": "explicit-output-operation/v2",
+      "bounded_status_policy": "host-owned-notice/v2",
+      "mode": "explanation",
+      "target_document_ids": [
+        "569e3eaa-5dc7-470b-bd12-bb9a9202c9eb",
+        "eed5bd79-a9c6-49ab-8dc2-6ded838b4dec",
+        "4ef59b4a-0f88-4b42-88ad-1685171b73eb"
+      ],
+      "needs_clarification": false
+    },
+    "before_review_fix": {
+      "target_document_ids": [
+        "569e3eaa-5dc7-470b-bd12-bb9a9202c9eb"
+      ],
+      "needs_clarification": false
+    },
+    "after": {
+      "schema_version": "composable-delivery-requirement/v1",
+      "source_reference_policy": "source-identity-intersection/v1",
+      "source_references": [
+        {
+          "origin": "question",
+          "text": "单唾液酸四己糖神经节苷脂钠注射液-齐鲁制药-2ml：20mg",
+          "span": [
+            0,
+            30
+          ],
+          "retained_document_ids": [
+            "569e3eaa-5dc7-470b-bd12-bb9a9202c9eb"
+          ],
+          "excluded_document_ids": [
+            "eed5bd79-a9c6-49ab-8dc2-6ded838b4dec",
+            "4ef59b4a-0f88-4b42-88ad-1685171b73eb"
+          ],
+          "exclusion_reason": "identity_qualifier_mismatch",
+          "reason": "identity_intersection"
+        },
+        {
+          "origin": "question",
+          "text": "单唾液酸四己糖神经节苷脂钠注射液-齐鲁制药-2ml：20mg",
+          "span": [
+            0,
+            30
+          ],
+          "retained_document_ids": [
+            "569e3eaa-5dc7-470b-bd12-bb9a9202c9eb"
+          ],
+          "excluded_document_ids": [
+            "4ef59b4a-0f88-4b42-88ad-1685171b73eb",
+            "eed5bd79-a9c6-49ab-8dc2-6ded838b4dec"
+          ],
+          "exclusion_reason": "identity_qualifier_mismatch",
+          "reason": "identity_intersection"
+        },
+        {
+          "origin": "question",
+          "text": "单唾液酸四己糖神经节苷脂钠注射液",
+          "span": [
+            33,
+            49
+          ],
+          "retained_document_ids": [
+            "569e3eaa-5dc7-470b-bd12-bb9a9202c9eb"
+          ],
+          "excluded_document_ids": [
+            "eed5bd79-a9c6-49ab-8dc2-6ded838b4dec",
+            "4ef59b4a-0f88-4b42-88ad-1685171b73eb"
+          ],
+          "exclusion_reason": "identity_qualifier_mismatch",
+          "reason": "identity_intersection"
+        }
+      ],
+      "output_operation_policy": "explicit-output-operation/v2",
+      "bounded_status_policy": "host-owned-notice/v2",
+      "mode": "explanation",
+      "target_document_ids": [
+        "569e3eaa-5dc7-470b-bd12-bb9a9202c9eb"
+      ],
+      "needs_clarification": false
+    },
+    "effective_selected_targets": null
+  },
+  {
+    "case": "F11",
+    "seq": 21,
+    "question": "舒肝解郁胶囊-四川济生堂药业有限公司-0.36g\n根据表1《舒肝解郁胶囊上市后收集的新发现的不良反应列表》，报告例数最多的具体不良反应是什么？多少例？「其他」栏代表什么？\n",
+    "before": {
+      "schema_version": "composable-delivery-requirement/v1",
+      "output_operation_policy": "explicit-output-operation/v2",
+      "bounded_status_policy": "host-owned-notice/v2",
+      "mode": "explanation",
+      "target_document_ids": [
+        "a3c55d06-b10c-4924-850c-c92b099bcb1c"
+      ],
+      "needs_clarification": true,
+      "unmatched_titles": [
+        "舒肝解郁胶囊上市后收集的新发现的不良反应列表"
+      ],
+      "unmatched_scope": "available"
+    },
+    "before_review_fix": {
+      "target_document_ids": [
+        "a3c55d06-b10c-4924-850c-c92b099bcb1c"
+      ],
+      "needs_clarification": false
+    },
+    "after": {
+      "schema_version": "composable-delivery-requirement/v1",
+      "source_reference_policy": "source-identity-intersection/v1",
+      "source_references": [
+        {
+          "origin": "question",
+          "text": "舒肝解郁胶囊-四川济生堂药业有限公司-0.36g",
+          "span": [
+            0,
+            24
+          ],
+          "retained_document_ids": [
+            "a3c55d06-b10c-4924-850c-c92b099bcb1c"
+          ],
+          "excluded_document_ids": [],
+          "exclusion_reason": "identity_qualifier_mismatch",
+          "reason": "identity_intersection"
+        },
+        {
+          "origin": "question",
+          "text": "舒肝解郁胶囊-四川济生堂药业有限公司-0.36g",
+          "span": [
+            0,
+            24
+          ],
+          "retained_document_ids": [
+            "a3c55d06-b10c-4924-850c-c92b099bcb1c"
+          ],
+          "excluded_document_ids": [],
+          "exclusion_reason": "identity_qualifier_mismatch",
+          "reason": "identity_intersection"
+        },
+        {
+          "origin": "question",
+          "text": "《舒肝解郁胶囊上市后收集的新发现的不良反应列表》",
+          "reason": "internal_reference"
+        }
+      ],
+      "output_operation_policy": "explicit-output-operation/v2",
+      "bounded_status_policy": "host-owned-notice/v2",
+      "mode": "explanation",
+      "target_document_ids": [
+        "a3c55d06-b10c-4924-850c-c92b099bcb1c"
+      ],
+      "needs_clarification": false
+    },
+    "effective_selected_targets": null
+  },
+  {
+    "case": "F11",
+    "seq": 29,
+    "question": " 根据舒肝解郁胶囊-四川济生堂药业有限公司-0.36g说明书中的表1《舒肝解郁胶囊上市后收集的新发现的不良反应列表》，报告例数最多的具体不良反应是什么？多少例？「其他」栏代表什么？",
+    "before": {
+      "schema_version": "composable-delivery-requirement/v1",
+      "output_operation_policy": "explicit-output-operation/v2",
+      "bounded_status_policy": "host-owned-notice/v2",
+      "mode": "explanation",
+      "target_document_ids": [
+        "a3c55d06-b10c-4924-850c-c92b099bcb1c"
+      ],
+      "needs_clarification": true,
+      "unmatched_titles": [
+        "舒肝解郁胶囊上市后收集的新发现的不良反应列表"
+      ],
+      "unmatched_scope": "available"
+    },
+    "before_review_fix": {
+      "target_document_ids": [
+        "a3c55d06-b10c-4924-850c-c92b099bcb1c"
+      ],
+      "needs_clarification": false
+    },
+    "after": {
+      "schema_version": "composable-delivery-requirement/v1",
+      "source_reference_policy": "source-identity-intersection/v1",
+      "source_references": [
+        {
+          "origin": "question",
+          "text": "舒肝解郁胶囊-四川济生堂药业有限公司-0.36g",
+          "span": [
+            3,
+            27
+          ],
+          "retained_document_ids": [
+            "a3c55d06-b10c-4924-850c-c92b099bcb1c"
+          ],
+          "excluded_document_ids": [],
+          "exclusion_reason": "identity_qualifier_mismatch",
+          "reason": "identity_intersection"
+        },
+        {
+          "origin": "question",
+          "text": "舒肝解郁胶囊-四川济生堂药业有限公司-0.36g",
+          "span": [
+            3,
+            27
+          ],
+          "retained_document_ids": [
+            "a3c55d06-b10c-4924-850c-c92b099bcb1c"
+          ],
+          "excluded_document_ids": [],
+          "exclusion_reason": "identity_qualifier_mismatch",
+          "reason": "identity_intersection"
+        },
+        {
+          "origin": "question",
+          "text": "《舒肝解郁胶囊上市后收集的新发现的不良反应列表》",
+          "reason": "internal_reference"
+        }
+      ],
+      "output_operation_policy": "explicit-output-operation/v2",
+      "bounded_status_policy": "host-owned-notice/v2",
+      "mode": "explanation",
+      "target_document_ids": [
+        "a3c55d06-b10c-4924-850c-c92b099bcb1c"
+      ],
+      "needs_clarification": false
+    },
+    "effective_selected_targets": null
+  },
+  {
+    "case": "F11",
+    "seq": 33,
+    "question": "根据舒肝解郁胶囊说明书中的表1《舒肝解郁胶囊上市后收集的新发现的不良反应列表》，报告例数最多的具体不良反应是什么？多少例？「其他」栏代表什么？\n",
+    "before": {
+      "schema_version": "composable-delivery-requirement/v1",
+      "output_operation_policy": "explicit-output-operation/v2",
+      "bounded_status_policy": "host-owned-notice/v2",
+      "mode": "explanation",
+      "target_document_ids": [],
+      "needs_clarification": true,
+      "unmatched_titles": [
+        "舒肝解郁胶囊上市后收集的新发现的不良反应列表"
+      ],
+      "unmatched_scope": "available"
+    },
+    "before_review_fix": {
+      "target_document_ids": [
+        "a3c55d06-b10c-4924-850c-c92b099bcb1c"
+      ],
+      "needs_clarification": false
+    },
+    "after": {
+      "schema_version": "composable-delivery-requirement/v1",
+      "source_reference_policy": "source-identity-intersection/v1",
+      "source_references": [
+        {
+          "origin": "question",
+          "text": "舒肝解郁胶囊",
+          "span": [
+            2,
+            8
+          ],
+          "retained_document_ids": [
+            "a3c55d06-b10c-4924-850c-c92b099bcb1c"
+          ],
+          "excluded_document_ids": [],
+          "exclusion_reason": "identity_qualifier_mismatch",
+          "reason": "identity_intersection"
+        },
+        {
+          "origin": "question",
+          "text": "《舒肝解郁胶囊上市后收集的新发现的不良反应列表》",
+          "reason": "internal_reference"
+        }
+      ],
+      "output_operation_policy": "explicit-output-operation/v2",
+      "bounded_status_policy": "host-owned-notice/v2",
+      "mode": "explanation",
+      "target_document_ids": [
+        "a3c55d06-b10c-4924-850c-c92b099bcb1c"
+      ],
+      "needs_clarification": false
+    },
+    "effective_selected_targets": null
+  },
+  {
+    "case": "F11",
+    "seq": 37,
+    "question": "根据舒肝解郁胶囊说明书中的表1，报告例数最多的具体不良反应是什么？多少例？「其他」栏代表什么？",
+    "before": {
+      "schema_version": "composable-delivery-requirement/v1",
+      "output_operation_policy": "explicit-output-operation/v2",
+      "bounded_status_policy": "host-owned-notice/v2",
+      "mode": "explanation",
+      "target_document_ids": [
+        "a3c55d06-b10c-4924-850c-c92b099bcb1c"
+      ],
+      "needs_clarification": false
+    },
+    "before_review_fix": {
+      "target_document_ids": [
+        "a3c55d06-b10c-4924-850c-c92b099bcb1c"
+      ],
+      "needs_clarification": false
+    },
+    "after": {
+      "schema_version": "composable-delivery-requirement/v1",
+      "source_reference_policy": "source-identity-intersection/v1",
+      "source_references": [
+        {
+          "origin": "question",
+          "text": "舒肝解郁胶囊",
+          "span": [
+            2,
+            8
+          ],
+          "retained_document_ids": [
+            "a3c55d06-b10c-4924-850c-c92b099bcb1c"
+          ],
+          "excluded_document_ids": [],
+          "exclusion_reason": "identity_qualifier_mismatch",
+          "reason": "identity_intersection"
+        }
+      ],
+      "output_operation_policy": "explicit-output-operation/v2",
+      "bounded_status_policy": "host-owned-notice/v2",
+      "mode": "explanation",
+      "target_document_ids": [
+        "a3c55d06-b10c-4924-850c-c92b099bcb1c"
+      ],
+      "needs_clarification": false
+    },
+    "effective_selected_targets": null
+  },
+  {
+    "case": "F13",
+    "seq": 0,
+    "question": "根据熊去氧胆酸胶囊-安式制药有限公司-250mg\n说明书中的体重-每日剂量-服药时间表，体重60kg的胆囊胆固醇结石患者每日应服用几粒？什么时间服？\n",
+    "before": {
+      "schema_version": "composable-delivery-requirement/v1",
+      "output_operation_policy": "explicit-output-operation/v2",
+      "bounded_status_policy": "host-owned-notice/v2",
+      "mode": "explanation",
+      "target_document_ids": [
+        "a088a171-fe78-4496-98dd-21e07fcc521d",
+        "e37b87a6-78bd-44d3-b66b-26d677fe0669"
+      ],
+      "needs_clarification": false
+    },
+    "before_review_fix": {
+      "target_document_ids": [
+        "a088a171-fe78-4496-98dd-21e07fcc521d"
+      ],
+      "needs_clarification": false
+    },
+    "after": {
+      "schema_version": "composable-delivery-requirement/v1",
+      "source_reference_policy": "source-identity-intersection/v1",
+      "source_references": [
+        {
+          "origin": "question",
+          "text": "熊去氧胆酸胶囊-安式制药有限公司-250mg",
+          "span": [
+            2,
+            24
+          ],
+          "retained_document_ids": [
+            "a088a171-fe78-4496-98dd-21e07fcc521d"
+          ],
+          "excluded_document_ids": [
+            "e37b87a6-78bd-44d3-b66b-26d677fe0669"
+          ],
+          "exclusion_reason": "identity_qualifier_mismatch",
+          "reason": "identity_intersection"
+        },
+        {
+          "origin": "question",
+          "text": "熊去氧胆酸胶囊-安式制药有限公司-250mg",
+          "span": [
+            2,
+            24
+          ],
+          "retained_document_ids": [
+            "a088a171-fe78-4496-98dd-21e07fcc521d"
+          ],
+          "excluded_document_ids": [
+            "e37b87a6-78bd-44d3-b66b-26d677fe0669"
+          ],
+          "exclusion_reason": "identity_qualifier_mismatch",
+          "reason": "identity_intersection"
+        }
+      ],
+      "output_operation_policy": "explicit-output-operation/v2",
+      "bounded_status_policy": "host-owned-notice/v2",
+      "mode": "explanation",
+      "target_document_ids": [
+        "a088a171-fe78-4496-98dd-21e07fcc521d"
+      ],
+      "needs_clarification": false
+    },
+    "effective_selected_targets": null
+  },
+  {
+    "case": "F14",
+    "seq": 0,
+    "question": "根据熊去氧胆酸胶囊-优思弗-250mg\n说明书中的体重-每日剂量-服药时间表，体重100kg的胆汁淤积性肝病患者每日应服用几粒？如何分配服药时间？\n",
+    "before": {
+      "schema_version": "composable-delivery-requirement/v1",
+      "output_operation_policy": "explicit-output-operation/v2",
+      "bounded_status_policy": "host-owned-notice/v2",
+      "mode": "explanation",
+      "target_document_ids": [
+        "e37b87a6-78bd-44d3-b66b-26d677fe0669",
+        "a088a171-fe78-4496-98dd-21e07fcc521d"
+      ],
+      "needs_clarification": false
+    },
+    "before_review_fix": {
+      "target_document_ids": [
+        "e37b87a6-78bd-44d3-b66b-26d677fe0669"
+      ],
+      "needs_clarification": false
+    },
+    "after": {
+      "schema_version": "composable-delivery-requirement/v1",
+      "source_reference_policy": "source-identity-intersection/v1",
+      "source_references": [
+        {
+          "origin": "question",
+          "text": "熊去氧胆酸胶囊-优思弗-250mg",
+          "span": [
+            2,
+            19
+          ],
+          "retained_document_ids": [
+            "e37b87a6-78bd-44d3-b66b-26d677fe0669"
+          ],
+          "excluded_document_ids": [
+            "a088a171-fe78-4496-98dd-21e07fcc521d"
+          ],
+          "exclusion_reason": "identity_qualifier_mismatch",
+          "reason": "identity_intersection"
+        },
+        {
+          "origin": "question",
+          "text": "熊去氧胆酸胶囊-优思弗-250mg",
+          "span": [
+            2,
+            19
+          ],
+          "retained_document_ids": [
+            "e37b87a6-78bd-44d3-b66b-26d677fe0669"
+          ],
+          "excluded_document_ids": [
+            "a088a171-fe78-4496-98dd-21e07fcc521d"
+          ],
+          "exclusion_reason": "identity_qualifier_mismatch",
+          "reason": "identity_intersection"
+        }
+      ],
+      "output_operation_policy": "explicit-output-operation/v2",
+      "bounded_status_policy": "host-owned-notice/v2",
+      "mode": "explanation",
+      "target_document_ids": [
+        "e37b87a6-78bd-44d3-b66b-26d677fe0669"
+      ],
+      "needs_clarification": false
+    },
+    "effective_selected_targets": null
+  },
+  {
+    "case": "G3",
+    "seq": 1,
+    "question": "注射用苯唑西林钠体重低于2kg的新生儿出生12天内静脉给药剂量是多少？体重恰为2kg的新生儿单次给药量是多少mg？按0.5g/瓶规格相当于几分之几瓶？\n",
+    "before": {
+      "schema_version": "composable-delivery-requirement/v1",
+      "output_operation_policy": "explicit-output-operation/v2",
+      "bounded_status_policy": "host-owned-notice/v2",
+      "mode": "explanation",
+      "target_document_ids": [
+        "020b71f6-51b1-4e77-bf85-4882e7896b66",
+        "3756cbf2-bdd1-4a79-b63a-d220bdd9c6eb",
+        "9e9213c0-e48d-4fc6-a535-72d60fc8aeb2",
+        "7776ee2d-4309-4f6d-b535-ccf73631e3ea",
+        "e4e62d36-ee8d-41f4-ac11-e5737006131a"
+      ],
+      "needs_clarification": false
+    },
+    "before_review_fix": {
+      "target_document_ids": [
+        "020b71f6-51b1-4e77-bf85-4882e7896b66",
+        "3756cbf2-bdd1-4a79-b63a-d220bdd9c6eb",
+        "9e9213c0-e48d-4fc6-a535-72d60fc8aeb2",
+        "7776ee2d-4309-4f6d-b535-ccf73631e3ea",
+        "e4e62d36-ee8d-41f4-ac11-e5737006131a"
+      ],
+      "needs_clarification": false
+    },
+    "after": {
+      "schema_version": "composable-delivery-requirement/v1",
+      "source_reference_policy": "source-identity-intersection/v1",
+      "source_references": [
+        {
+          "origin": "question",
+          "text": "注射用苯唑西林钠",
+          "span": [
+            0,
+            8
+          ],
+          "retained_document_ids": [
+            "020b71f6-51b1-4e77-bf85-4882e7896b66",
+            "3756cbf2-bdd1-4a79-b63a-d220bdd9c6eb",
+            "9e9213c0-e48d-4fc6-a535-72d60fc8aeb2",
+            "7776ee2d-4309-4f6d-b535-ccf73631e3ea",
+            "e4e62d36-ee8d-41f4-ac11-e5737006131a"
+          ],
+          "excluded_document_ids": [],
+          "exclusion_reason": "identity_qualifier_mismatch",
+          "reason": "identity_intersection"
+        }
+      ],
+      "output_operation_policy": "explicit-output-operation/v2",
+      "bounded_status_policy": "host-owned-notice/v2",
+      "mode": "explanation",
+      "target_document_ids": [
+        "020b71f6-51b1-4e77-bf85-4882e7896b66",
+        "3756cbf2-bdd1-4a79-b63a-d220bdd9c6eb",
+        "9e9213c0-e48d-4fc6-a535-72d60fc8aeb2",
+        "7776ee2d-4309-4f6d-b535-ccf73631e3ea",
+        "e4e62d36-ee8d-41f4-ac11-e5737006131a"
+      ],
+      "needs_clarification": false
+    },
+    "effective_selected_targets": null
+  },
+  {
+    "case": "G2",
+    "seq": 33,
+    "question": "注射用苯唑西林钠在过敏防治方面有哪些关键要求（用药前询问与皮试、何种情况禁用、发生过敏性休克时如何处理）？\n",
+    "before": {
+      "schema_version": "composable-delivery-requirement/v1",
+      "output_operation_policy": "explicit-output-operation/v2",
+      "bounded_status_policy": "host-owned-notice/v2",
+      "mode": "explanation",
+      "target_document_ids": [
+        "020b71f6-51b1-4e77-bf85-4882e7896b66",
+        "3756cbf2-bdd1-4a79-b63a-d220bdd9c6eb",
+        "9e9213c0-e48d-4fc6-a535-72d60fc8aeb2",
+        "7776ee2d-4309-4f6d-b535-ccf73631e3ea",
+        "e4e62d36-ee8d-41f4-ac11-e5737006131a"
+      ],
+      "needs_clarification": false
+    },
+    "before_review_fix": {
+      "target_document_ids": [
+        "020b71f6-51b1-4e77-bf85-4882e7896b66",
+        "3756cbf2-bdd1-4a79-b63a-d220bdd9c6eb",
+        "9e9213c0-e48d-4fc6-a535-72d60fc8aeb2",
+        "7776ee2d-4309-4f6d-b535-ccf73631e3ea",
+        "e4e62d36-ee8d-41f4-ac11-e5737006131a"
+      ],
+      "needs_clarification": false
+    },
+    "after": {
+      "schema_version": "composable-delivery-requirement/v1",
+      "source_reference_policy": "source-identity-intersection/v1",
+      "source_references": [
+        {
+          "origin": "question",
+          "text": "注射用苯唑西林钠",
+          "span": [
+            0,
+            8
+          ],
+          "retained_document_ids": [
+            "020b71f6-51b1-4e77-bf85-4882e7896b66",
+            "3756cbf2-bdd1-4a79-b63a-d220bdd9c6eb",
+            "9e9213c0-e48d-4fc6-a535-72d60fc8aeb2",
+            "7776ee2d-4309-4f6d-b535-ccf73631e3ea",
+            "e4e62d36-ee8d-41f4-ac11-e5737006131a"
+          ],
+          "excluded_document_ids": [],
+          "exclusion_reason": "identity_qualifier_mismatch",
+          "reason": "identity_intersection"
+        }
+      ],
+      "output_operation_policy": "explicit-output-operation/v2",
+      "bounded_status_policy": "host-owned-notice/v2",
+      "mode": "explanation",
+      "target_document_ids": [
+        "020b71f6-51b1-4e77-bf85-4882e7896b66",
+        "3756cbf2-bdd1-4a79-b63a-d220bdd9c6eb",
+        "9e9213c0-e48d-4fc6-a535-72d60fc8aeb2",
+        "7776ee2d-4309-4f6d-b535-ccf73631e3ea",
+        "e4e62d36-ee8d-41f4-ac11-e5737006131a"
+      ],
+      "needs_clarification": false
+    },
+    "effective_selected_targets": null
+  },
+  {
+    "case": "G4",
+    "seq": 65,
+    "question": "维生素B6注射液-瑞阳制药-2ml：0.1g\n用于异烟肼中毒解毒时，每1g异烟肼应静脉给予多少维生素B6？按2ml:0.1g规格，为误服1g异烟肼的患者解毒需用几支？\n",
+    "before": {
+      "schema_version": "composable-delivery-requirement/v1",
+      "output_operation_policy": "explicit-output-operation/v2",
+      "bounded_status_policy": "host-owned-notice/v2",
+      "mode": "explanation",
+      "target_document_ids": [
+        "140d9619-35f2-4754-898c-f974bb6fdace"
+      ],
+      "needs_clarification": true,
+      "unmatched_titles": [
+        "维生素b6"
+      ],
+      "unmatched_scope": "available",
+      "title_candidates": [
+        {
+          "document_id": "140d9619-35f2-4754-898c-f974bb6fdace",
+          "document_title": "维生素B6注射液-瑞阳制药股份有限公司-2ml：0.1g.pdf"
+        },
+        {
+          "document_id": "b98c2401-94eb-4da3-a963-2f97baa9f3b4",
+          "document_title": "维生素B6片-宜昌人福药业-10mg.pdf"
+        }
+      ]
+    },
+    "before_review_fix": {
+      "target_document_ids": [
+        "140d9619-35f2-4754-898c-f974bb6fdace"
+      ],
+      "needs_clarification": false
+    },
+    "after": {
+      "schema_version": "composable-delivery-requirement/v1",
+      "source_reference_policy": "source-identity-intersection/v1",
+      "source_references": [
+        {
+          "origin": "question",
+          "text": "维生素B6注射液-瑞阳制药-2ml：0.1g",
+          "span": [
+            0,
+            22
+          ],
+          "retained_document_ids": [
+            "140d9619-35f2-4754-898c-f974bb6fdace"
+          ],
+          "excluded_document_ids": [],
+          "exclusion_reason": "identity_qualifier_mismatch",
+          "reason": "identity_intersection"
+        },
+        {
+          "origin": "question",
+          "text": "维生素B6",
+          "span": [
+            47,
+            52
+          ],
+          "retained_document_ids": [
+            "140d9619-35f2-4754-898c-f974bb6fdace"
+          ],
+          "excluded_document_ids": [
+            "b98c2401-94eb-4da3-a963-2f97baa9f3b4"
+          ],
+          "exclusion_reason": "identity_qualifier_mismatch",
+          "reason": "identity_intersection"
+        }
+      ],
+      "output_operation_policy": "explicit-output-operation/v2",
+      "bounded_status_policy": "host-owned-notice/v2",
+      "mode": "explanation",
+      "target_document_ids": [
+        "140d9619-35f2-4754-898c-f974bb6fdace"
+      ],
+      "needs_clarification": false
+    },
+    "effective_selected_targets": null
+  },
+  {
+    "case": "G4",
+    "seq": 69,
+    "question": "儿童患者使用维生素B6注射液-瑞阳制药-2ml：0.1g\n的推荐剂量是多少？\n",
+    "before": {
+      "schema_version": "composable-delivery-requirement/v1",
+      "output_operation_policy": "explicit-output-operation/v2",
+      "bounded_status_policy": "host-owned-notice/v2",
+      "mode": "explanation",
+      "target_document_ids": [
+        "140d9619-35f2-4754-898c-f974bb6fdace"
+      ],
+      "needs_clarification": false
+    },
+    "before_review_fix": {
+      "target_document_ids": [
+        "140d9619-35f2-4754-898c-f974bb6fdace"
+      ],
+      "needs_clarification": false
+    },
+    "after": {
+      "schema_version": "composable-delivery-requirement/v1",
+      "source_reference_policy": "source-identity-intersection/v1",
+      "source_references": [
+        {
+          "origin": "question",
+          "text": "维生素B6注射液-瑞阳制药-2ml：0.1g",
+          "span": [
+            6,
+            28
+          ],
+          "retained_document_ids": [
+            "140d9619-35f2-4754-898c-f974bb6fdace"
+          ],
+          "excluded_document_ids": [],
+          "exclusion_reason": "identity_qualifier_mismatch",
+          "reason": "identity_intersection"
+        }
+      ],
+      "output_operation_policy": "explicit-output-operation/v2",
+      "bounded_status_policy": "host-owned-notice/v2",
+      "mode": "explanation",
+      "target_document_ids": [
+        "140d9619-35f2-4754-898c-f974bb6fdace"
+      ],
+      "needs_clarification": false
+    },
+    "effective_selected_targets": null
+  },
+  {
+    "case": "G4",
+    "seq": 73,
+    "question": "用于异烟肼中毒解毒时，每1g异烟肼应静脉给予多少维生素B6？按2ml:0.1g规格，为误服1g异烟肼的患者解毒需用几支？\n",
+    "before": {
+      "schema_version": "composable-delivery-requirement/v1",
+      "output_operation_policy": "explicit-output-operation/v2",
+      "bounded_status_policy": "host-owned-notice/v2",
+      "mode": "explanation",
+      "target_document_ids": [],
+      "needs_clarification": true,
+      "unmatched_titles": [
+        "维生素b6"
+      ],
+      "unmatched_scope": "available",
+      "title_candidates": [
+        {
+          "document_id": "140d9619-35f2-4754-898c-f974bb6fdace",
+          "document_title": "维生素B6注射液-瑞阳制药股份有限公司-2ml：0.1g.pdf"
+        },
+        {
+          "document_id": "b98c2401-94eb-4da3-a963-2f97baa9f3b4",
+          "document_title": "维生素B6片-宜昌人福药业-10mg.pdf"
+        }
+      ]
+    },
+    "before_review_fix": {
+      "target_document_ids": [],
+      "needs_clarification": true
+    },
+    "after": {
+      "schema_version": "composable-delivery-requirement/v1",
+      "source_reference_policy": "source-identity-intersection/v1",
+      "source_references": [
+        {
+          "origin": "question",
+          "text": "维生素B6",
+          "span": [
+            24,
+            29
+          ],
+          "retained_document_ids": [],
+          "excluded_document_ids": [],
+          "exclusion_reason": "identity_qualifier_mismatch",
+          "reason": "ambiguous_identity"
+        }
+      ],
+      "output_operation_policy": "explicit-output-operation/v2",
+      "bounded_status_policy": "host-owned-notice/v2",
+      "mode": "explanation",
+      "target_document_ids": [],
+      "needs_clarification": true,
+      "unmatched_titles": [
+        "维生素B6"
+      ],
+      "unmatched_scope": "available",
+      "ambiguous_titles": [
+        "维生素B6"
+      ],
+      "title_candidates": [
+        {
+          "document_id": "140d9619-35f2-4754-898c-f974bb6fdace",
+          "document_title": "维生素B6注射液-瑞阳制药股份有限公司-2ml：0.1g.pdf"
+        },
+        {
+          "document_id": "b98c2401-94eb-4da3-a963-2f97baa9f3b4",
+          "document_title": "维生素B6片-宜昌人福药业-10mg.pdf"
+        }
+      ]
+    },
+    "effective_selected_targets": null
+  },
+  {
+    "case": "B2",
+    "seq": 1,
+    "question": "注射用苯唑西林钠（倍特药业）的禁忌有哪些？",
+    "before": {
+      "schema_version": "composable-delivery-requirement/v1",
+      "output_operation_policy": "explicit-output-operation/v2",
+      "bounded_status_policy": "host-owned-notice/v2",
+      "mode": "explanation",
+      "target_document_ids": [
+        "020b71f6-51b1-4e77-bf85-4882e7896b66",
+        "3756cbf2-bdd1-4a79-b63a-d220bdd9c6eb"
+      ],
+      "needs_clarification": false
+    },
+    "before_review_fix": {
+      "target_document_ids": [],
+      "needs_clarification": true
+    },
+    "after": {
+      "schema_version": "composable-delivery-requirement/v1",
+      "source_reference_policy": "source-identity-intersection/v1",
+      "source_references": [
+        {
+          "origin": "question",
+          "text": "注射用苯唑西林钠（倍特药业）",
+          "span": [
+            0,
+            14
+          ],
+          "retained_document_ids": [
+            "020b71f6-51b1-4e77-bf85-4882e7896b66",
+            "3756cbf2-bdd1-4a79-b63a-d220bdd9c6eb"
+          ],
+          "excluded_document_ids": [
+            "9e9213c0-e48d-4fc6-a535-72d60fc8aeb2",
+            "7776ee2d-4309-4f6d-b535-ccf73631e3ea",
+            "e4e62d36-ee8d-41f4-ac11-e5737006131a"
+          ],
+          "exclusion_reason": "identity_qualifier_mismatch",
+          "reason": "identity_intersection"
+        }
+      ],
+      "output_operation_policy": "explicit-output-operation/v2",
+      "bounded_status_policy": "host-owned-notice/v2",
+      "mode": "explanation",
+      "target_document_ids": [
+        "020b71f6-51b1-4e77-bf85-4882e7896b66",
+        "3756cbf2-bdd1-4a79-b63a-d220bdd9c6eb"
+      ],
+      "needs_clarification": false
+    },
+    "effective_selected_targets": null
+  },
+  {
+    "case": "B2",
+    "seq": 2,
+    "question": "倍特药业的注射用苯唑西林钠禁忌有哪些？",
+    "before": {
+      "schema_version": "composable-delivery-requirement/v1",
+      "output_operation_policy": "explicit-output-operation/v2",
+      "bounded_status_policy": "host-owned-notice/v2",
+      "mode": "explanation",
+      "target_document_ids": [
+        "020b71f6-51b1-4e77-bf85-4882e7896b66",
+        "3756cbf2-bdd1-4a79-b63a-d220bdd9c6eb"
+      ],
+      "needs_clarification": false
+    },
+    "before_review_fix": {
+      "target_document_ids": [],
+      "needs_clarification": true
+    },
+    "after": {
+      "schema_version": "composable-delivery-requirement/v1",
+      "source_reference_policy": "source-identity-intersection/v1",
+      "source_references": [
+        {
+          "origin": "question",
+          "text": "倍特药业的注射用苯唑西林钠",
+          "span": [
+            0,
+            13
+          ],
+          "retained_document_ids": [
+            "020b71f6-51b1-4e77-bf85-4882e7896b66",
+            "3756cbf2-bdd1-4a79-b63a-d220bdd9c6eb"
+          ],
+          "excluded_document_ids": [
+            "9e9213c0-e48d-4fc6-a535-72d60fc8aeb2",
+            "7776ee2d-4309-4f6d-b535-ccf73631e3ea",
+            "e4e62d36-ee8d-41f4-ac11-e5737006131a"
+          ],
+          "exclusion_reason": "identity_qualifier_mismatch",
+          "reason": "identity_intersection"
+        }
+      ],
+      "output_operation_policy": "explicit-output-operation/v2",
+      "bounded_status_policy": "host-owned-notice/v2",
+      "mode": "explanation",
+      "target_document_ids": [
+        "020b71f6-51b1-4e77-bf85-4882e7896b66",
+        "3756cbf2-bdd1-4a79-b63a-d220bdd9c6eb"
+      ],
+      "needs_clarification": false
+    },
+    "effective_selected_targets": null
+  },
+  {
+    "case": "B2",
+    "seq": 3,
+    "question": "注射用苯唑西林钠-倍特药业\n禁忌有哪些？",
+    "before": {
+      "schema_version": "composable-delivery-requirement/v1",
+      "output_operation_policy": "explicit-output-operation/v2",
+      "bounded_status_policy": "host-owned-notice/v2",
+      "mode": "explanation",
+      "target_document_ids": [
+        "020b71f6-51b1-4e77-bf85-4882e7896b66",
+        "3756cbf2-bdd1-4a79-b63a-d220bdd9c6eb",
+        "9e9213c0-e48d-4fc6-a535-72d60fc8aeb2",
+        "7776ee2d-4309-4f6d-b535-ccf73631e3ea",
+        "e4e62d36-ee8d-41f4-ac11-e5737006131a"
+      ],
+      "needs_clarification": false
+    },
+    "before_review_fix": {
+      "target_document_ids": [],
+      "needs_clarification": true
+    },
+    "after": {
+      "schema_version": "composable-delivery-requirement/v1",
+      "source_reference_policy": "source-identity-intersection/v1",
+      "source_references": [
+        {
+          "origin": "question",
+          "text": "注射用苯唑西林钠-倍特药业",
+          "span": [
+            0,
+            13
+          ],
+          "retained_document_ids": [
+            "020b71f6-51b1-4e77-bf85-4882e7896b66",
+            "3756cbf2-bdd1-4a79-b63a-d220bdd9c6eb"
+          ],
+          "excluded_document_ids": [
+            "9e9213c0-e48d-4fc6-a535-72d60fc8aeb2",
+            "7776ee2d-4309-4f6d-b535-ccf73631e3ea",
+            "e4e62d36-ee8d-41f4-ac11-e5737006131a"
+          ],
+          "exclusion_reason": "identity_qualifier_mismatch",
+          "reason": "identity_intersection"
+        }
+      ],
+      "output_operation_policy": "explicit-output-operation/v2",
+      "bounded_status_policy": "host-owned-notice/v2",
+      "mode": "explanation",
+      "target_document_ids": [
+        "020b71f6-51b1-4e77-bf85-4882e7896b66",
+        "3756cbf2-bdd1-4a79-b63a-d220bdd9c6eb"
+      ],
+      "needs_clarification": false
+    },
+    "effective_selected_targets": null
+  },
+  {
+    "case": "B2",
+    "seq": 4,
+    "question": "注射用苯唑西林钠的禁忌有哪些？",
+    "before": {
+      "schema_version": "composable-delivery-requirement/v1",
+      "output_operation_policy": "explicit-output-operation/v2",
+      "bounded_status_policy": "host-owned-notice/v2",
+      "mode": "explanation",
+      "target_document_ids": [
+        "020b71f6-51b1-4e77-bf85-4882e7896b66",
+        "3756cbf2-bdd1-4a79-b63a-d220bdd9c6eb",
+        "9e9213c0-e48d-4fc6-a535-72d60fc8aeb2",
+        "7776ee2d-4309-4f6d-b535-ccf73631e3ea",
+        "e4e62d36-ee8d-41f4-ac11-e5737006131a"
+      ],
+      "needs_clarification": false
+    },
+    "before_review_fix": {
+      "target_document_ids": [
+        "020b71f6-51b1-4e77-bf85-4882e7896b66",
+        "3756cbf2-bdd1-4a79-b63a-d220bdd9c6eb",
+        "9e9213c0-e48d-4fc6-a535-72d60fc8aeb2",
+        "7776ee2d-4309-4f6d-b535-ccf73631e3ea",
+        "e4e62d36-ee8d-41f4-ac11-e5737006131a"
+      ],
+      "needs_clarification": false
+    },
+    "after": {
+      "schema_version": "composable-delivery-requirement/v1",
+      "source_reference_policy": "source-identity-intersection/v1",
+      "source_references": [
+        {
+          "origin": "question",
+          "text": "注射用苯唑西林钠",
+          "span": [
+            0,
+            8
+          ],
+          "retained_document_ids": [
+            "020b71f6-51b1-4e77-bf85-4882e7896b66",
+            "3756cbf2-bdd1-4a79-b63a-d220bdd9c6eb",
+            "9e9213c0-e48d-4fc6-a535-72d60fc8aeb2",
+            "7776ee2d-4309-4f6d-b535-ccf73631e3ea",
+            "e4e62d36-ee8d-41f4-ac11-e5737006131a"
+          ],
+          "excluded_document_ids": [],
+          "exclusion_reason": "identity_qualifier_mismatch",
+          "reason": "identity_intersection"
+        }
+      ],
+      "output_operation_policy": "explicit-output-operation/v2",
+      "bounded_status_policy": "host-owned-notice/v2",
+      "mode": "explanation",
+      "target_document_ids": [
+        "020b71f6-51b1-4e77-bf85-4882e7896b66",
+        "3756cbf2-bdd1-4a79-b63a-d220bdd9c6eb",
+        "9e9213c0-e48d-4fc6-a535-72d60fc8aeb2",
+        "7776ee2d-4309-4f6d-b535-ccf73631e3ea",
+        "e4e62d36-ee8d-41f4-ac11-e5737006131a"
+      ],
+      "needs_clarification": false
+    },
+    "effective_selected_targets": null
+  }
+]
