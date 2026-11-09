@@ -96,12 +96,13 @@ class RuntimeChain(unittest.IsolatedAsyncioTestCase):
         finish = MagicMock()
         with patch.object(qa, 'retrieve', side_effect=retrieve), \
              patch.object(qa, 'get_conn', return_value=MagicMock()), \
-             patch.object(qa, 'revalidate'), \
+             patch.object(qa, 'revalidate') as validations, \
              patch.object(enhanced, 'before_generate', new=AsyncMock(return_value=None)) as advisory, \
              patch.object(enhanced, 'call', side_effect=call), \
              patch('app.llm.chat_stream.stream_chat_completion_to_target', side_effect=stream):
             await qa.execute_source_qa(frozen, turn_id='t', token='synthetic', runtime_run_id='r',
                 checkpoint_fn=checkpoint, finish_fn=finish, resolve_target=lambda **kw: target, enhanced=enhanced)
+        self.revalidations = validations
         return finish, advisory
 
     async def test_prepare_generate_review_revision_without_source_packet(self):
@@ -169,6 +170,7 @@ class RuntimeChain(unittest.IsolatedAsyncioTestCase):
         finish, advisory = await self.execute(setup, retrieve, stream, call)
         advisory.assert_awaited_once()
         self.assertEqual(len(queries), 1)  # Lookup reused the revalidated originals.
+        self.assertTrue(any(set(call.args[2]) == {'0'} for call in self.revalidations.call_args_list))
         self.assertEqual(audit['initial_delivery_degraded'], 'target_facts_to_index')
         self.assertLessEqual(state['attempts'][0]['input_bytes'], 96000 * .7)
         self.assertEqual(count, 2)
@@ -193,7 +195,7 @@ class RuntimeChain(unittest.IsolatedAsyncioTestCase):
         self.assertIn('patient_record_initial_delivery_target_exceeded', error)
         notice = failure_notice(error, state)
         self.assertEqual(notice['kind'], 'capacity')
-        self.assertIn('编号索引后仍超出', notice['message'])
+        self.assertIn('只提供编号索引也超出', notice['message'])
 
     async def test_malformed_review_row_is_validated_without_row_get_crash(self):
         setup = self.setup_runtime()
@@ -245,3 +247,136 @@ class InitialNavigation(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class LongLookupRuntime(unittest.IsolatedAsyncioTestCase):
+    setup_runtime = RuntimeChain.setup_runtime
+    execute = RuntimeChain.execute
+    async def test_583_char_lookup_reaches_real_fact_reader_once_and_binds_originals(self):
+        from contextlib import ExitStack
+        from app.services import patient_record_sourceqa_reading as reading
+        from app.services import patient_record_medication_tool as med
+        from tests.unit.test_patient_record_medication_tool import sourceqa_fixture
+        raw = sourceqa_fixture(23)
+        raw.update(status='complete')
+        raw['coverage']['status'] = 'complete'
+        lines = [r['name'] + ' 开始：2026-10-01 12:00 停止：2026-10-03 06:00' for r in raw['items']]
+        text = '\n'.join(lines)
+        offset = 0
+        for row, line in zip(raw['items'], lines):
+            row['sources'] = [dict(page_no=1, unit_id='u', char_start=offset, char_end=offset+len(line))]
+            offset += len(line) + 1
+        ids = [r['entry_id'] for r in med.SourceQAMedications(raw).navigation]
+        query = 'entry_id:' + ','.join(ids)
+        self.assertEqual(len(query), 583)
+        setup = self.setup_runtime()
+        frozen, _, _, enhanced, _, state, _ = setup
+        original = dict(items=[dict(text=text, source=dict(source_ref='receipt', page_no=1, unit_id='u',
+            representation='full_text', start=0, end=len(text), citation_eligible=True))], has_more=False)
+        budgets, supplements, sent = [], [], []
+        def retrieve(*args, **kwargs):
+            budgets.append(args[2])
+            supplements.append(kwargs.get('supplement', False))
+            return reading.retrieve(*args, **kwargs)
+        async def stream(*args, **kwargs):
+            payload = json.loads(kwargs['messages'][1]['content'])
+            sent.append(payload)
+            if len(sent) == 1:
+                self.assertEqual({r['entry_id'] for r in payload['record_materials']['medication_index']}, set(ids))
+                response = dict(kind='lookup', query=query)
+            else:
+                self.assertFalse(payload['can_lookup'])
+                self.assertEqual({r['entry_id'] for r in payload['record_materials']['facts']}, set(ids))
+                response = dict(kind='answer', body='本次已读医嘱中的合成未知药0[S1]。', completeness='partial')
+            yield SimpleNamespace(type='text', data=json.dumps(response))
+            yield SimpleNamespace(type='terminal_receipt', data=dict(stop_reason='stop'))
+        async def review(role, task, messages, deadline):
+            return supported(json.loads(messages[1]['content']))
+        conn = MagicMock(); conn.__enter__.return_value = conn
+        with ExitStack() as stack:
+            stack.enter_context(patch.object(reading, 'get_conn', return_value=conn))
+            stack.enter_context(patch.object(reading, 'live', return_value=({}, {}, {})))
+            stack.enter_context(patch.object(med, 'load_list', return_value=raw))
+            stack.enter_context(patch('app.services.patient_record_qa_evidence.mark_returned'))
+            stack.enter_context(patch('app.services.patient_record_sourceqa_index.page_units', return_value=[parent(text)]))
+            stack.enter_context(patch.dict('app.services.patient_record_slim_tools.EXECUTORS', {
+                'patient_record_read_original': lambda *a: original}))
+            prepare = stack.enter_context(patch.object(facts, 'prepare', wraps=facts.prepare))
+            finish, _ = await self.execute(setup, retrieve, stream, review)
+        self.assertEqual(supplements, [False, True])
+        self.assertIs(budgets[0], budgets[1])
+        self.assertEqual(prepare.call_args.kwargs['entry_ids'], set(ids))
+        self.assertEqual(len(sent), 2)
+        self.assertIsNotNone(finish.call_args.args[2])
+        trace = next(t['record_lookup'] for t in state['traces'] if 'record_lookup' in t)
+        self.assertEqual(trace, dict(requested_ids=ids, delivered_ids=ids, unread=[]))
+
+    def test_mixed_deferred_hit_does_not_claim_full_cache_and_partial_delivery_is_explicit(self):
+        ids = ['a'*24, 'b'*24]
+        first = parent('原文一')
+        first['_record_fact_packet'] = dict(facts=[dict(entry_id=ids[0], dimension='record.medications', source_chunks=[first['chunk_id']])], calculations=[])
+        deferred = {'S1': first}
+        self.assertIsNone(qa.deferred_fact_lookup('entry_id:' + ','.join(ids), deferred))
+        trace = qa.record_lookup_delivery(ids, {}, [first])
+        self.assertEqual(trace['delivered_ids'], [])
+        self.assertEqual([r['reason'] for r in trace['unread']], ['supplement_input_capacity_exceeded', 'fact_original_not_delivered'])
+        self.assertEqual(trace['requested_ids'], ids)
+        second = copy.deepcopy(first)
+        second['chunk_id'] = 'second'
+        second['_record_fact_packet']['facts'][0].update(entry_id=ids[1], source_chunks=['second'])
+        partial = qa.record_lookup_delivery(ids, {'S1': first}, [first, second])
+        self.assertEqual(partial['delivered_ids'], ids[:1])
+        self.assertEqual(partial['unread'], [dict(entry_id=ids[1], reason='supplement_input_capacity_exceeded')])
+
+    async def test_read_failure_no_credit_and_input_omission_keep_unread_reasons(self):
+        from app.services.material_blocks.run_budget import BudgetExceeded
+        for mode in ('failure', 'no_credit', 'input_omission'):
+            with self.subTest(mode=mode):
+                setup = self.setup_runtime()
+                _, _, audit, _, _, state, _ = setup
+                calls = []
+                ident = 'b' * 24
+                def retrieve(*args, **kwargs):
+                    calls.append(kwargs.get('supplement', False))
+                    if len(calls) == 1:
+                        if mode == 'no_credit':
+                            args[2].action_count = args[2].max_actions
+                        return [], dict(record_facts_audit=audit, reads=[])
+                    if mode == 'failure':
+                        raise BudgetExceeded('prefetch_time_cap')
+                    original = parent('新' * 100000)
+                    original['_record_fact_packet'] = dict(facts=[dict(entry_id=ident,
+                        dimension='record.medications', source_chunks=[original['chunk_id']])], calculations=[])
+                    return [original], dict(reads=[])
+                count = 0
+                async def stream(*args, **kwargs):
+                    nonlocal count
+                    payload = json.loads(kwargs['messages'][1]['content'])
+                    if count == 0:
+                        response = dict(kind='lookup', query='entry_id:' + ident)
+                    else:
+                        self.assertEqual(payload['sources'], [])
+                        response = dict(kind='answer', body='本次未能核实相关医嘱。', completeness='insufficient')
+                    count += 1
+                    yield SimpleNamespace(type='text', data=json.dumps(response))
+                    yield SimpleNamespace(type='terminal_receipt', data=dict(stop_reason='stop'))
+                async def review(role, task, messages, deadline):
+                    return supported(json.loads(messages[1]['content']))
+                finish, _ = await self.execute(setup, retrieve, stream, review)
+                trace = next(t['record_lookup'] for t in state['traces'] if 'record_lookup' in t)
+                self.assertEqual(trace['requested_ids'], [ident])
+                self.assertEqual(trace['delivered_ids'], [])
+                reason = trace['unread'][0]['reason']
+                if mode == 'failure':
+                    self.assertEqual(calls, [False, True])
+                    self.assertIn('prefetch_time_cap', reason)
+                    self.assertIn('prefetch_time_cap', finish.call_args.kwargs['error'])
+                    self.assertEqual(count, 1)
+                elif mode == 'no_credit':
+                    self.assertEqual(calls, [False])
+                    self.assertEqual(reason, 'reading_actions_exhausted')
+                    self.assertEqual(count, 2)
+                else:
+                    self.assertEqual(calls, [False, True])
+                    self.assertEqual(reason, 'supplement_input_capacity_exceeded')
+                    self.assertEqual(count, 2)

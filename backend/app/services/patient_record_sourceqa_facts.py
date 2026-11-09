@@ -26,8 +26,9 @@ CLASS_NOTICE = ('问题指向药类时，先覆盖scope_screen=in_scope的每个
 
 SELECTION_POLICY = 'question_selected_facts/v1'
 INDEX_NOTICE = ('平台已按问题类别筛选完整事实。medication_index只供导航，不能引用或据此计算时长。'
-    '先逐条判断索引药名是否属于所问类别；需引用或核对的条目使用现有kind=lookup、query中写entry_id，'
-    '可在同一次query中写多个编号；平台复用patient_record_medication_list与patient_record_read_original读取完整事实、原文及display。'
+    '先逐条判断索引药名是否属于所问类别；需引用或核对的条目使用kind=lookup，query严格写成entry_id:编号1,编号2，'
+    '一次最多32个编号（重复也计数），只能从本次展示的medication_index选择；索引本身不可引用。'
+    '预算不足时须说明未读条目，不能称已全部核对。平台复用patient_record_medication_list与patient_record_read_original读取完整事实、原文及display。'
     '不得把同组溶媒当作抗菌药。只总结已核对条目，不把所见条目概括为住院完整清单。'
     '只有medication_coverage.category_complete=true，或index_complete=true且索引每条均已取原文并逐条引用排除后，'
     '才可陈述未使用/未记载某类药；投影partial、索引未读或未逐条排除时禁止否定。')
@@ -46,8 +47,8 @@ def select_medications(rows, question, entry_ids=None):
     selected, unknown, excluded = [], [], []
     for row in rows:
         scope = screen(row.get('name') or row.get('name_raw'), question)
-        nav = dict(entry_id=row['entry_id'], name=row.get('name') or row.get('name_raw'),
-                   has_start=bool(row.get('start_time')), has_stop=bool(row.get('stop_time')))
+        from app.services.patient_record_medication_tool import medication_navigation
+        nav = medication_navigation(row)
         if scope['status'] == 'undetermined':
             unknown.append(nav)
         elif scope['status'] == 'outside_scope':
@@ -113,19 +114,21 @@ def prepare(conn, frozen, version, run, budget, check, *, entry_ids=None):
         audit['gaps'].append('无已发布事实代次，退回原文读取；不能把事实缺失解释为无用药或无疾病。')
         return [], audit
     from app.services import patient_record_slim_tools as slim, patient_record_qa_evidence as evidence
-    from app.services.patient_record_medication_tool import bounded_list, material_list, MedicationInput
+    from app.services.patient_record_medication_tool import SourceQAMedications, material_list, MedicationInput, medication_navigation
     from app.services.patient_record_qa_contract import ToolInput
     medication_index, exclusions, enumerated_ids, target_ids = {}, {}, set(), set()
     enumeration_finished = False
+    medication_projection = None
     def dispatch(name, params):
-        nonlocal enumeration_finished
+        nonlocal medication_projection
         check()
         call_id = str(uuid.uuid4())
         if name == 'patient_record_medication_list':
-            projection = material_list(context)
-            result = bounded_list(medication_view(projection, frozen['question']),
-                                  MedicationInput(**params), material_sources=True)
-            audit['medication_projection_status'] = projection.get('status')
+            if medication_projection is None:
+                projection = material_list(context)
+                medication_projection = SourceQAMedications(medication_view(projection, frozen['question']))
+                audit['medication_projection_status'] = projection.get('status')
+            result = medication_projection.page(MedicationInput(**params), navigation_only=not params.get('detail'))
         else:
             args = ToolInput(tool=name, binding_revision=context.get('revision', 1), **params)
             result = slim.EXECUTORS[name](conn, context, version, run, args, call_id)
@@ -142,13 +145,14 @@ def prepare(conn, frozen, version, run, budget, check, *, entry_ids=None):
     delivery.facts_first = True
     preparation = Preparation(dispatch, RunBudget(), delivery)
     materials = []
-    if 'medications' in kinds and (scope_classes(frozen['question']) or entry_ids is not None):
-        # Reconstruct the existing paginated/fragmented tool stream before selection.
-        all_pairs = list(preparation.rows('patient_record_medication_list', {'detail':True}))
+    if 'medications' in kinds:
+        # Every navigation, selected detail and original page uses this same budget.
+        all_pairs = list(preparation.rows('patient_record_medication_list', {}))
         rows = [row for row, _ in all_pairs]
         selected, unknown, excluded = select_medications(rows, frozen['question'], entry_ids)
         selected_ids = {r['entry_id'] for r in selected}
-        preparation.medication_rows = [(r, payload) for r, payload in all_pairs if r['entry_id'] in selected_ids]
+        medication_projection.select(selected_ids if entry_ids is None else entry_ids)
+        preparation.medication_rows = list(preparation.rows('patient_record_medication_list', {'detail': True})) if selected_ids else []
         medication_index.update((r['entry_id'], r) for r in unknown)
         exclusions.update((r['entry_id'], r) for r in excluded)
         enumerated_ids.update(r['entry_id'] for r in rows)
@@ -285,15 +289,18 @@ def prepare(conn, frozen, version, run, budget, check, *, entry_ids=None):
             target_facts_complete=target_ids <= delivered_ids)
         audit.update(selection_policy=SELECTION_POLICY, medication_index=list(medication_index.values()),
                      category_exclusions=list(exclusions.values()),
-                     target_medication_index=[dict(entry_id=r['entry_id'], name=r.get('name') or r.get('name_raw'),
-                         has_start=bool(r.get('start_time')), has_stop=bool(r.get('stop_time')))
-                         for r in rows if r['entry_id'] in target_ids])
+                     target_medication_index=[medication_navigation(r) for r in rows if r['entry_id'] in target_ids])
         if entry_ids is not None:
             audit['lookup_requested_ids'] = sorted(entry_ids)
             audit['lookup_delivered_ids'] = sorted(delivered_ids)
     elif entry_ids is not None:
         audit['lookup_requested_ids'] = sorted(entry_ids)
         audit['lookup_delivered_ids'] = sorted(f.get('entry_id') for f in medication_facts)
+    if entry_ids is not None:
+        delivered = set(audit.get('lookup_delivered_ids', []))
+        audit['lookup_unread_ids'] = sorted(set(entry_ids) - delivered)
+        audit['lookup_unread_reason'] = 'fact_original_not_delivered' if audit['lookup_unread_ids'] else None
+    audit['prefetch'] = dict(responses=preparation.budget.responses, prepared_chars=preparation.budget.prepared_chars)
     audit['medication_coverage'] = coverage
     if units:
         next(iter(units.values()))['_record_fact_packet'] = dict(facts=facts, calculations=calculations,

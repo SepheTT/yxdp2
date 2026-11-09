@@ -1,0 +1,126 @@
+{
+  "label": "MC02321",
+  "binding_id": "97020dfb-6d45-40e4-990d-0d170efa4122",
+  "app_file": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-record-qa/backend/app/__init__.py",
+  "elapsed_seconds": 15.583404708013404,
+  "prefetch_seconds": 14.792211124964524,
+  "status": "stopped_before_first_receipt_register",
+  "scope": "Actual prepare to receipt boundary; checkpoint read-only live only; no state/receipt writes, model or external retrieval. Not full-answer acceptance.",
+  "pages": [
+    {
+      "kind": "navigation",
+      "page": 1,
+      "page_count": 11,
+      "chars": 5346,
+      "items": 50
+    },
+    {
+      "kind": "navigation",
+      "page": 2,
+      "page_count": 11,
+      "chars": 5317,
+      "items": 50
+    },
+    {
+      "kind": "navigation",
+      "page": 3,
+      "page_count": 11,
+      "chars": 5339,
+      "items": 50
+    },
+    {
+      "kind": "navigation",
+      "page": 4,
+      "page_count": 11,
+      "chars": 5371,
+      "items": 50
+    },
+    {
+      "kind": "navigation",
+      "page": 5,
+      "page_count": 11,
+      "chars": 5423,
+      "items": 50
+    },
+    {
+      "kind": "navigation",
+      "page": 6,
+      "page_count": 11,
+      "chars": 5424,
+      "items": 50
+    },
+    {
+      "kind": "navigation",
+      "page": 7,
+      "page_count": 11,
+      "chars": 5385,
+      "items": 50
+    },
+    {
+      "kind": "navigation",
+      "page": 8,
+      "page_count": 11,
+      "chars": 5406,
+      "items": 50
+    },
+    {
+      "kind": "navigation",
+      "page": 9,
+      "page_count": 11,
+      "chars": 5397,
+      "items": 50
+    },
+    {
+      "kind": "navigation",
+      "page": 10,
+      "page_count": 11,
+      "chars": 5356,
+      "items": 50
+    },
+    {
+      "kind": "navigation",
+      "page": 11,
+      "page_count": 11,
+      "chars": 2217,
+      "items": 19
+    },
+    {
+      "kind": "selected_details",
+      "page": 1,
+      "page_count": 3,
+      "chars": 7162,
+      "items": 3
+    },
+    {
+      "kind": "selected_details",
+      "page": 2,
+      "page_count": 3,
+      "chars": 5878,
+      "items": 3
+    },
+    {
+      "kind": "selected_details",
+      "page": 3,
+      "page_count": 3,
+      "chars": 4126,
+      "items": 1
+    }
+  ],
+  "projection_loads": 1,
+  "checkpoints": 15,
+  "selected": 7,
+  "enumerated": 519,
+  "returned_pages": 14,
+  "returned_chars": 73147,
+  "prefetch_responses": 15,
+  "prepared_chars": 73147,
+  "requested_ids_count": null,
+  "limits": {
+    "max_prefetch_seconds": 45,
+    "max_prefetch_responses": 128,
+    "max_prepared_chars": 1000000
+  },
+  "sql_count": 850,
+  "sql_seconds": 0.721690020582173,
+  "audit_counts": {}
+}
