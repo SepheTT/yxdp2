@@ -165,9 +165,12 @@ def bind_run(conn, run_id, encounter_id, version_id):
 
 def start_run_context(conn, run_id, qa_run_id=None, *, lock=False):
     user=host_user(conn,run_id)  # Never trust RunToolContext.is_admin or cached actor grants.
-    bound=fetch_one(conn,'SELECT * FROM encounter_run_bindings WHERE run_id=%s',(run_id,))
+    from app.services.patient_record_bound_snapshot import active
+    session = active()
+    bound=(session.binding(conn, run_id) if session is not None else
+        fetch_one(conn,'SELECT * FROM encounter_run_bindings WHERE run_id=%s',(run_id,)))
     if not bound:raise HTTPException(409,'PATIENT_RECORD_NOT_BOUND')
-    context=json.loads(bound['context_json'])
+    context=bound['validated_context'] if session is not None else json.loads(bound['context_json'])
     if any(context.get(k)!=v for k,v in (('general_run_id',run_id),('user_id',user.user_id),
             ('encounter_id',bound['encounter_id']),('version_id',bound['version_id']))):
         raise HTTPException(404,'PATIENT_RECORD_SCOPE_INVALID')
@@ -194,6 +197,8 @@ def start_run_context(conn, run_id, qa_run_id=None, *, lock=False):
             raise HTTPException(404,'PATIENT_RECORD_SCOPE_INVALID')
         context=qa
     facts.validate_frozen(conn,context)
+    if session is not None:
+        session.check_bound(conn, context, version)
     return context,version,run
 
 

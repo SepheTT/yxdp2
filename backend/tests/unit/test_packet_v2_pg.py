@@ -134,6 +134,24 @@ class PacketV2PG(unittest.TestCase):
         self.assertEqual(output['completion'],report['completion'])
         self.assertEqual(output['items'],report['items'])
 
+    def test_execution_owns_one_full_snapshot_validation_and_closes_it(self):
+        from app.services import patient_record_bound_snapshot as bound
+        from app.services import patient_record_snapshots as snapshots
+        sessions,loads = [],[]
+        original = snapshots.load_snapshot
+        def observed(*args,**kwargs):
+            session = bound.active()
+            if session is not None:
+                sessions.append(session);loads.append(1)
+            return original(*args,**kwargs)
+        with patch.object(snapshots,'load_snapshot',side_effect=observed):
+            _,report,_ = self.exercise()
+        self.assertEqual(len(loads),1)
+        self.assertEqual(report['completion']['expected_pairs'],15)
+        self.assertEqual(report['completion']['model_pairs'],15)
+        self.assertTrue(sessions[0].closed)
+        self.assertIsNone(bound.active())
+
     def test_one_followup_only_for_missing_and_first_answers_not_reasked(self):
         self.set_rows(2);self.mode='partial'
         _,report,_=self.exercise()

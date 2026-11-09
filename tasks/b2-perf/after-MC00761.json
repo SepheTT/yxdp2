@@ -1,0 +1,8922 @@
+{
+  "run_prefix": "aa73440c",
+  "complete": true,
+  "elapsed_seconds": 45.176850290969014,
+  "enumeration_seconds": 0.8426800409797579,
+  "prepare_seconds": 44.33417141693644,
+  "total_units": 2231,
+  "source_rows": 2231,
+  "target_rows": 10,
+  "read_count": 2221,
+  "reads": [
+    {
+      "phase": "prepare",
+      "seconds": 0.01088883401826024
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006833125022239983
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00600220903288573
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006038957973942161
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005667207995429635
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005997500033117831
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005647915997542441
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005763667053543031
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005899791955016553
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006349000032059848
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006055166013538837
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005322708981111646
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005172292003408074
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005810625036247075
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005733083002269268
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005764665897004306
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005719207925722003
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006143833976238966
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006538083078339696
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00607379199936986
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005556249991059303
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00584516697563231
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0056385829811915755
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006093874922953546
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006071208976209164
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00598537502810359
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0058111659018322825
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006137708085589111
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006035167025402188
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005489874980412424
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005235542077571154
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0057432090397924185
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006521541974507272
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006099124904721975
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005769375013187528
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005148832919076085
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0057775420136749744
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005817583994939923
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005725666997022927
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005780124920420349
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006283167051151395
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0057897919323295355
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0055614999728277326
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005686749937012792
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005694999941624701
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007370208972133696
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005975999985821545
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005984458024613559
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005823833053000271
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005541166989132762
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006404959014616907
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006106000044383109
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005763084045611322
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005958291003480554
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0060815829783678055
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006255958927795291
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006405833060853183
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006126875057816505
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006371084018610418
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007723750080913305
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006129290908575058
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005840458907186985
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006431707995943725
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006045792018994689
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005600458011031151
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005616332986392081
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005555375013500452
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005606416962109506
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006410749978385866
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006052957964129746
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006299999891780317
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006379000027664006
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0058159580221399665
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006219750037416816
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007859208970330656
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0065813749097287655
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006305917049758136
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00585770804900676
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00604870798997581
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00588070903904736
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006864125025458634
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005748791969381273
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006091749994084239
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006154958973638713
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005771625088527799
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006435291958041489
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006046624970622361
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.009583791950717568
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.009003583109006286
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008845250005833805
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.010163916042074561
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007907332968898118
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006757416995242238
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005959540954791009
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0061460830038413405
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006313542020507157
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005699250032193959
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0052904170006513596
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005301417084410787
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005368207930587232
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006104000029154122
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005325792008079588
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0055889589712023735
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00586837506853044
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005853916984051466
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006506624980829656
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0064707910642027855
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0069590420462191105
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006509958067908883
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006196833914145827
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006247292039915919
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006097500096075237
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005961874965578318
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0060195840196684
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00591791607439518
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006493999972008169
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006911417003720999
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0061001250287517905
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005969958030618727
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005850916961207986
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005694958963431418
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005903333076275885
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0062919160118326545
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006197249982506037
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005716665997169912
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005861166981048882
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0055279170628637075
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005800582934170961
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005644457996822894
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006036542006768286
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006079709040932357
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006492790998890996
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006599999964237213
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007172750076279044
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00641700008418411
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006109333015047014
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005645249970257282
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005816624965518713
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005860124947503209
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006079624989069998
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006007542018778622
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005617500049993396
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005812625051476061
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005701833986677229
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006290707970038056
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005832083057612181
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005559083074331284
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005786208086647093
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005842708051204681
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007670124992728233
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00704799999948591
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006114459014497697
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0061215420719236135
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006223458098247647
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006282250047661364
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006035250029526651
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006147583015263081
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005804584012366831
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006109624984674156
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005871500005014241
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005645625060424209
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005634082946926355
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00559970794711262
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005444334005005658
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005530540947802365
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005361667019315064
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006425999919883907
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006353541975840926
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00682129105553031
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006108500063419342
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006151375011540949
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005622666096314788
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006195875001139939
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006287458003498614
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006224874989129603
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0061186670791357756
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007493083016015589
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006263292045332491
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006058250088244677
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005947291967459023
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005721666966564953
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005814332980662584
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00580220902338624
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005923042073845863
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006131125031970441
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005708416923880577
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005618082941509783
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005945999990217388
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005892166984267533
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006129625020548701
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005715708015486598
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005679291905835271
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005844249972142279
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00652629102114588
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005948791978880763
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005841500009410083
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006902000051923096
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005840125028043985
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0063162080477923155
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005611625034362078
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005477042053826153
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006216334062628448
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00645058392547071
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006728208041749895
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006810458027757704
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006232792045921087
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005952917039394379
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006157874944619834
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006010832963511348
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006095084012486041
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006256749969907105
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0056374999694526196
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005739000043831766
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005447541945613921
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006140541052445769
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005868249922059476
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006041333079338074
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006005541887134314
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006113915937021375
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006713417009450495
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006198583054356277
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006165375001728535
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006470374995842576
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00674525008071214
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006107749999500811
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005772375036031008
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00584654207341373
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0060016249772161245
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006072832969948649
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005950791062787175
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006241541006602347
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005658207926899195
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00534854200668633
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005832500057294965
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006254500010982156
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0056663749273866415
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006338875042274594
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005637874943204224
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005934666958637536
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0061507499776780605
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006176166934892535
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006309457938186824
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0064359999960288405
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006372416974045336
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005992708960548043
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0058835409581661224
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006077915895730257
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005778291029855609
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008691375027410686
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006353958044201136
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005977583001367748
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005800332990474999
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00571954098995775
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005750874988734722
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007122165989130735
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0069469999289140105
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007477083010599017
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007752374978736043
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007965500000864267
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007842125021852553
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.009495208971202374
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.010511917062103748
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008447000058367848
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006884792004711926
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007819749996997416
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007224125089123845
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007436790969222784
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007014125003479421
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007685541990213096
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00796354201156646
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007688374957069755
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007476250058971345
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008629459072835743
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007756708073429763
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008376666926778853
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008888582931831479
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00899962498806417
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0068754160311073065
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00536908395588398
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005699208006262779
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005773583077825606
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005532999988645315
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006210666964761913
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005255540949292481
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005415207939222455
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005846457905136049
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005491957999765873
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005766291986219585
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005358833004720509
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005455499980598688
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006448665983043611
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005981417023576796
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0064533749828115106
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005901374970562756
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005807833978906274
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005915916990488768
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006353124976158142
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006103625055402517
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006210666033439338
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006544000003486872
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00622220803052187
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005754958023317158
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006241083960048854
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007189041003584862
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006821874994784594
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0061253749299794436
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00614995788782835
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006315000005997717
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0064374159555882215
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006498207920230925
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006449540960602462
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0059789580991491675
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005905917030759156
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0060171670047566295
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005860541947185993
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0058952500112354755
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005855124909430742
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00649883400183171
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006191499996930361
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005923917051404715
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005995417013764381
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005789209040813148
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005846209009177983
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0056142499670386314
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006226792000234127
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006248667021282017
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006172541994601488
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006386540946550667
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005831583985127509
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005813291994854808
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005666667013429105
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0068233340280130506
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008618791005574167
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006356250029057264
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005872000008821487
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00593341700732708
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005608250037766993
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006247958051972091
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006128499982878566
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006583707989193499
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006431041983887553
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006345125031657517
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006405167048797011
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005912792054004967
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005891375010833144
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005626542028039694
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0059122920501977205
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005357790971174836
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005844375002197921
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006142540951259434
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006762542063370347
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006692333961836994
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005751208984293044
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008632290991954505
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0068472090642899275
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006674707983620465
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006702749989926815
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006496542016975582
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006207917002029717
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0062238749815151095
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006144333980046213
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005834624986164272
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005635416018776596
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006268625031225383
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0057425000704824924
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005939124966971576
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005743500078096986
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005744167021475732
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006443665944971144
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006312333978712559
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006510292063467205
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007376292021945119
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0063208750216290355
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006595875020138919
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006301291985437274
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006317083025351167
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006047834060154855
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006005999981425703
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005726292030885816
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005456750048324466
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006274125073105097
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005571333924308419
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006256874999962747
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005706791067495942
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0058532500406727195
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00625079101882875
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005967332981526852
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005635541980154812
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005908542079851031
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006467250059358776
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006280125002376735
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005793666001409292
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007035500020720065
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006508458056487143
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008386833011172712
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008061332977376878
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008773625013418496
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007729208096861839
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00837254198268056
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007420332985930145
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007564374944195151
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007808957947418094
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007605666993185878
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007830874994397163
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007847917033359408
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007199374958872795
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007462708046659827
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007804000051692128
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007701583090238273
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007622750010341406
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00828866707161069
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007893875008448958
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.010166082996875048
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0067237080074846745
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006688417051918805
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007742041954770684
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0052957909647375345
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0055838749976828694
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0060212500393390656
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006161708966828883
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005841166013851762
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005515084019862115
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0056562499376013875
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006273124949075282
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0071538330521434546
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006571499980054796
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00579820794519037
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0060917079681530595
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006305708084255457
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00616049999371171
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006178000010550022
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006741207907907665
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006867291056551039
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007067875005304813
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006613416015170515
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0063740829937160015
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006490624975413084
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0062390409875661135
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006573165999725461
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005955542088486254
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0060010000597685575
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006453917012549937
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0060688749654218554
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006168499938212335
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006092999945394695
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006329750060103834
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006288333097472787
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006563749979250133
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006383041036315262
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00666012498550117
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006725042010657489
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006198833929374814
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006211707950569689
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007171667064540088
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006804624921642244
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005598583957180381
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006165999919176102
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.009280874975956976
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.009019374963827431
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00757154100574553
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006537624984048307
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006423666956834495
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00646145804785192
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007729874923825264
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00675054092425853
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006172124994918704
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006377666024491191
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006404208950698376
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006137584103271365
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006240874994546175
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00587058300152421
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006982915918342769
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006164874997921288
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00570316705852747
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005395666928961873
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006380542065016925
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006167500047013164
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006072415970265865
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0063071249751374125
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006244624964892864
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006263582967221737
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006668749963864684
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006751416018232703
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006257249973714352
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0062329169595614076
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005961291957646608
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006144875078462064
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006080917082726955
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006214375025592744
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006994625087827444
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00614091707393527
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006152583984658122
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005929500097408891
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0075280830496922135
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00619662506505847
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006643083062954247
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006626292015425861
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006335874903015792
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006166541948914528
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006227000034414232
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006683208979666233
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006440541939809918
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005941250012256205
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006299415952526033
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00613041699398309
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006167249986901879
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00633245799690485
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006257291999645531
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006308333016932011
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006067333044484258
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006526208017021418
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006664999993517995
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006601457949727774
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006267290911637247
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006474624969996512
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0061532920226454735
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006208166945725679
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006042290944606066
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0067563330521807075
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006645415909588337
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0061025419272482395
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0059655000222846866
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006213208078406751
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0060747499810531735
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007902000099420547
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005862542078830302
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006744208047166467
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006743374979123473
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006070917006582022
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006110124988481402
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006039874977432191
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006163207930512726
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006607042043469846
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0062665409641340375
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006673709023743868
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006259332993067801
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0062187499133870006
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0061162089696154
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006172791006974876
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006365999928675592
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006269417004659772
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006284166011027992
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006130457972176373
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006479250034317374
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00635604199487716
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00630075007211417
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006414417061023414
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006429042085073888
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006522250012494624
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006353499949909747
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0062042089411988854
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006506207981146872
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0062160000670701265
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006166582927107811
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006290416931733489
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006600416963919997
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006270540994592011
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006255541928112507
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006193040986545384
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006050375057384372
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0059214161010459065
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006047624978236854
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006082249921746552
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0059908340917900205
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006743917008861899
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007079000002704561
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0066118750255554914
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006854500039480627
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006110707996413112
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006436708965338767
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006333332974463701
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006317041930742562
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006166458013467491
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00608633307274431
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006014166981913149
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006663542008027434
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005776750040240586
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005414291052147746
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005765042034909129
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005824249936267734
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005699916975572705
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006159375072456896
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005888666957616806
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006495040957815945
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006156750023365021
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0063307080417871475
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006536083994433284
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005605374928563833
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006282040965743363
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006624083966016769
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006105207954533398
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005965833086520433
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006071459036320448
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006122499937191606
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006445458973757923
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005682832910679281
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0059828340308740735
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005844834027811885
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005659291986376047
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00656104099471122
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006888791918754578
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0058188330149278045
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005987375043332577
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0059224170399829745
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006373333046212792
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006158540956676006
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00604350003413856
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006511167041026056
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006296125007793307
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006153165944851935
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005931499996222556
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006155916023999453
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006085040979087353
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0064366249134764075
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00784654205199331
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0074951250571757555
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008383208070881665
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0068120419746264815
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00607674999628216
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005911584012210369
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00567920901812613
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0060038340743631124
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006083333981223404
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006002417067065835
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006589957978576422
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006183749996125698
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006236665998585522
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006347874994389713
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00730687496252358
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008901875000447035
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008430792018771172
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00838654104154557
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00832954200450331
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008366167079657316
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006842290982604027
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007246916997246444
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007290416047908366
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007649917039088905
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008139291079714894
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006167042069137096
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007011666079051793
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008853374980390072
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00908633298240602
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.009389125043526292
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00899029104039073
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.009576499927788973
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.009479374974034727
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008709165966138244
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008042792091146111
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.009714332991279662
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008900167071260512
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0076873340876773
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.009238791069947183
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008861082955263555
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00931941601447761
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00903725007083267
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.009346875012852252
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.010102582979016006
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006818791036494076
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008492624969221652
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00644891697447747
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006156250019557774
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006168374908156693
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006478124996647239
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008453584043309093
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.009105624980293214
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008858249988406897
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008984041982330382
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00888770807068795
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00853458303026855
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008863958064466715
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.009128291974775493
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.009345665923319757
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008922584005631506
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00930749997496605
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00891308393329382
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.009342541103251278
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.009311333997175097
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008311166078783572
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.009088209015317261
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008936624974012375
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008018083986826241
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008308124961331487
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008908624993637204
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008042291970923543
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006032000062987208
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006402416969649494
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006391917006112635
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0067167499801144
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00839287496637553
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0063954590586945415
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006469041923992336
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00638254196383059
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0065610830206424
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0064446249743923545
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005734666017815471
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006235625012777746
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006468374980613589
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007546375039964914
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00695004197768867
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006380583974532783
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006718791904859245
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005897499970160425
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006079624989069998
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006770708016119897
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007104333024471998
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006639000028371811
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00826912501361221
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007794791948981583
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007419166038744152
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005999666987918317
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0056839160388335586
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005826749955303967
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005826624925248325
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006377708981744945
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006314166006632149
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006524291937239468
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006273583974689245
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006953874952159822
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007524415967054665
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008323292015120387
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0064891669899225235
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006117750075645745
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006137083051726222
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006007166928611696
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006223499891348183
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006529250065796077
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006929417024366558
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008366666035726666
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007983666029758751
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008215415989980102
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00873945897910744
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00861937494482845
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006921333028003573
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008648375049233437
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007102917064912617
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00789758306927979
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006183124962262809
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006757333059795201
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007799915969371796
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008810375002212822
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008777083014138043
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006386582972481847
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00662083295173943
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006366707966662943
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006751749897375703
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006160791963338852
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007278708042576909
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005721541936509311
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005847249994985759
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0059021670604124665
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005969166988506913
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006218292051926255
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0062789999647066
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005953124957159162
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006745666032657027
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008710209047421813
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0063732919516041875
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0069315420696511865
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006726750056259334
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007937624934129417
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007483791094273329
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008496375055983663
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0068572909804061055
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008359208004549146
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007787707960233092
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007760790991596878
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007433042046613991
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00860866706352681
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0091694591101259
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00748649996239692
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006168624968267977
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005969707970507443
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006114667048677802
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0062448750250041485
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006485500023700297
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006276082945987582
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006167832994833589
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006083542015403509
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006005167029798031
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005991875077597797
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006305707967840135
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006630207994021475
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007627959013916552
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008572124992497265
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008844499941915274
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00613508396781981
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006074458011426032
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007228125003166497
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008168000029399991
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00848208402749151
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0057215000269934535
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0062821249011904
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006099708960391581
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007321832934394479
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006769167026504874
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007014582981355488
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008422499988228083
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00776366691570729
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007246082997880876
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007562916958704591
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007117292028851807
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007505167042836547
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007493457989767194
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007244125008583069
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007035291055217385
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006655125063844025
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006802542018704116
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0081402090145275
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006494374945759773
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006732082925736904
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00816649990156293
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006107458961196244
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0063272500410676
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006644834065809846
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006795124965719879
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005852666101418436
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008837459026835859
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007015750044956803
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.009168916963972151
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007883041980676353
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007084625074639916
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007591582951135933
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006081624887883663
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006478291004896164
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005944667034782469
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0062980829970911145
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005996542051434517
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00628145900554955
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006332834018394351
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007094707922078669
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008418291923590004
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0077075830195099115
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007742541027255356
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007842708029784262
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007589000044390559
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0074659999227151275
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005776333971880376
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005673917010426521
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0075091669568791986
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006095084012486041
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006993541959673166
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006523167015984654
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006307083065621555
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00612875004298985
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00644425000064075
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006418999982997775
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006741916993632913
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006795624969527125
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006565417046658695
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006202791002579033
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006151249981485307
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006884124944917858
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006672415998764336
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006380624952726066
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0060873329639434814
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006388208013959229
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00653100002091378
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006287250085733831
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006300624925643206
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0061579999746754766
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006172749912366271
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006726709078066051
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006777083035558462
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0065909590339288116
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00580287491902709
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0059964160900563
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00562174990773201
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005917040980421007
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006849625031463802
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006118958932347596
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006225916091352701
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006158916978165507
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007186749950051308
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008707374916411936
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007090333034284413
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008551207953132689
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0078092500334605575
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005732041085138917
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005692125065252185
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005532291950657964
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005940750008448958
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005908749997615814
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0063584999879822135
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006052082986570895
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006063250009901822
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006334166973829269
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006283750059083104
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0062238749815151095
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008222624892368913
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008243917021900415
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007564833969809115
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007487083901651204
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007874457980506122
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006198916933499277
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006121334037743509
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008959083934314549
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00820349995046854
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007818958023563027
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007601917022839189
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008569583995267749
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006811125087551773
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006844374933280051
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00725004100240767
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006378290941938758
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006283583934418857
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006058375001884997
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00581558293197304
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005975792068056762
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0064087919890880585
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006652790936641395
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0064044579630717635
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006950375041924417
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006637457991018891
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.009117292007431388
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006760042044334114
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006626541959121823
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006642416934482753
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008719709003344178
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006391332950443029
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006699042045511305
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007435582927428186
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006636457983404398
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008032666984945536
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008424208965152502
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007045250036753714
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006287125055678189
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008203459088690579
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007703165989369154
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006782166077755392
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006595041020773351
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00846224999986589
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007484207977540791
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006099833059124649
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006708916975185275
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006085250061005354
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006914458004757762
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006489916937425733
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006078833946958184
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005962082999758422
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006097042001783848
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006207500002346933
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0064642500365152955
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005981000023894012
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006428333930671215
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005879958043806255
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0052914159605279565
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005714291939511895
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005399166024290025
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00514537503477186
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005196790909394622
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005331624997779727
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005711833946406841
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005189583986066282
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005106959026306868
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.004004125017672777
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.004022917011752725
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.003998624975793064
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.003986832918599248
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.004111582995392382
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.004155833041295409
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.003991542034782469
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.003776749945245683
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005098000052385032
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005238499958068132
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0054691670229658484
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005787916947156191
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005703457980416715
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005757541977800429
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00623137503862381
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005963083007372916
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005832082941196859
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006031292024999857
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006041291053406894
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0063149589113891125
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006976333912461996
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006863165996037424
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005785334040410817
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006427583983168006
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006460708100348711
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006894333986565471
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008487541927024722
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007485791924409568
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008475332986563444
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008124833926558495
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008142375038005412
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007306750048883259
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0075134169310331345
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008788750041276217
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0084100830135867
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006162957986816764
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006154207978397608
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006363374995999038
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006896500010043383
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008605833048932254
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006736709037795663
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00794020900502801
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006408250075764954
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006993666989728808
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008483957964926958
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008603667025454342
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008448124979622662
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006308624986559153
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006314624915830791
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006796709029003978
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007491749944165349
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006369209033437073
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006460458040237427
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007874291972257197
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0074129580752924085
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008473749971017241
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.009186082985252142
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008170666988007724
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00707137503195554
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007394124986603856
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008499667048454285
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006516083027236164
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008466625004075468
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007028375053778291
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007016875082626939
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006263707997277379
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007712207967415452
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00687066710088402
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008981916937045753
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007716708001680672
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007056250004097819
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007983457995578647
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008944708039052784
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0060168750351294875
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0054920000256970525
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005707583972252905
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0058252919698134065
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006196292000822723
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006529084057547152
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006717167096212506
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008632958983071148
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006710042012855411
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007713999948464334
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005495916004292667
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005392624996602535
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00504929106682539
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007035208051092923
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008024165988899767
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007145917043089867
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0049446249613538384
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005428124917671084
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00519599998369813
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005718249944038689
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00406395795289427
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.003975083003751934
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.004245084011927247
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.003913040971383452
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0042320420034229755
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.003846291918307543
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.003941499977372587
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00413133401889354
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.003988416050560772
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00391445797868073
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.004093124996870756
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.004061208106577396
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006315374979749322
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005693875020369887
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005871208035387099
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005842457991093397
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005658083013258874
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005970375030301511
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0061036660335958
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0064259161008521914
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006211375002749264
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005982875009067357
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005962625029496849
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0063697079895064235
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006310874945484102
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006399500067345798
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006345000001601875
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006449833046644926
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008960957988165319
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006352583062835038
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008282792055979371
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007033917005173862
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006886375020258129
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006384375039488077
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007244333042763174
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008352583041414618
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008443999919109046
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006055999896489084
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006607374991290271
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007239541970193386
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00834516598843038
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006557541084475815
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.009072165936231613
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005988042103126645
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006145665887743235
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006457249983213842
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0061989170499145985
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008866499993018806
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.009089707979001105
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00705566699616611
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008373333024792373
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008826375007629395
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006913042045198381
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007167750038206577
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006228249985724688
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008877709042280912
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008076167083345354
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007314916932955384
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006487500038929284
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.009101332980208099
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007087500067427754
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008500583004206419
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006608833093196154
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006892291945405304
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006900249980390072
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00678300007712096
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006452917004935443
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007582999998703599
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008794000023044646
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0068012080155313015
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006492665968835354
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006146084051579237
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006021665991283953
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006768084014765918
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0065055000595748425
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006340917083434761
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0064247919945046306
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006860958994366229
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006387542001903057
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006835667067207396
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006523709045723081
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00652649998664856
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006144958082586527
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00691566604655236
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005947374971583486
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0064254580065608025
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006243749987334013
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0065941660432145
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006333707948215306
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0062452920246869326
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006083209067583084
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005953375017270446
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005922999931499362
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006293833954259753
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00661937496624887
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00779812503606081
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006939625018276274
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.009289250010624528
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007910000043921173
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0067968330113217235
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005872540990822017
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0059637080412358046
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006579415989108384
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0071468750247731805
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007348250015638769
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008380791987292469
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007549582980573177
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006846708944067359
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006402209051884711
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007112500024959445
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007953915977850556
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007107083103619516
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0066810420248657465
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006203249911777675
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008300332934595644
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0076868749456480145
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00872879195958376
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00863216700963676
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0069666249910369515
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008321541943587363
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006642624968662858
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007542124949395657
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008181125042028725
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0065800410229712725
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.009173832950182259
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008163458900526166
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008013208978809416
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007501792046241462
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008866457967087626
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.009745209012180567
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.009121792041696608
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.009110084036365151
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00897920795250684
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.009728541015647352
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.009128291974775493
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.009022333892062306
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008958542020991445
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008934875018894672
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.010376250022090971
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00920337496791035
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.009214333025738597
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007719333050772548
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0074682909762486815
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008497040951624513
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0075758330058306456
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008073708042502403
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.009102417039684951
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.009100374998524785
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.009327959036454558
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008757540956139565
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008494749898090959
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007663334021344781
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008731667068786919
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008983375038951635
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008806708035990596
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.009380541974678636
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.010100667015649378
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.009088125079870224
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.009537875070236623
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.009486833005212247
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00867287500295788
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007883167010731995
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.009221791988238692
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0067534580593928695
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006569375051185489
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006913208984769881
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007690166006796062
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0065572920721024275
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007685167016461492
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007866958039812744
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0068442500196397305
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008749583037570119
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008723667007870972
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006882332963868976
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006927124923095107
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006214249995537102
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006125167012214661
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006056624930351973
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005727958050556481
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0060443750116974115
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005871791974641383
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006760124932043254
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.009096791036427021
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007358083035796881
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006843541981652379
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006529332953505218
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006326250033453107
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00851200008764863
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006170292035676539
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006679291953332722
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007456541992723942
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006947832996957004
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007652417058125138
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007841499987989664
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007877207943238318
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008627749979496002
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0070187910459935665
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007000042009167373
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008154166047461331
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007681041024625301
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006273249979130924
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006087166024371982
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0064493329264223576
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008588833967223763
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008172583067789674
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006335000041872263
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00729700003284961
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008495500078424811
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00884054193738848
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008864291943609715
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008546832948923111
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00714441598393023
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008419750025495887
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007890917011536658
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006947916001081467
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008216375019401312
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00869849999435246
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008465916034765542
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008416082942858338
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00746541703119874
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006157124997116625
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007752583944238722
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00802012498024851
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008715040981769562
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007880834047682583
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007379124988801777
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008863084018230438
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006115791969932616
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006135584088042378
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006812499952502549
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007248957990668714
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00883883296046406
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006774042034521699
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007504250039346516
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008664665976539254
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008371082949452102
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006222084048204124
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008031333098188043
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0075446669943630695
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006692791008390486
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008214417030103505
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006389042013324797
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006918000057339668
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007089040940627456
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.009115041932091117
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006937541998922825
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007209624978713691
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006186833023093641
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007354917004704475
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007542334031313658
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006733415997587144
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006662457948550582
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006389333982951939
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007220541010610759
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006630624993704259
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008326790994033217
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008345999987795949
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008359125000424683
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006282791029661894
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0063584999879822135
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0067761249374598265
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007139875087887049
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008969458984211087
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008407332934439182
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007945833029225469
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006578042055480182
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00839870807249099
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00678929197601974
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008250750019215047
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008584916009567678
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008428792003542185
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006910832948051393
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0072536669904366136
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006169125088490546
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006852416088804603
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006842333939857781
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00814462499693036
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008520666044205427
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006261750007979572
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006152958027087152
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006708041997626424
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007690957980230451
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00783545896410942
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006284583010710776
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007108707912266254
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008812459069304168
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008831707993522286
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007131041958928108
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0069062080001458526
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006709416047669947
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006291666999459267
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00821866700425744
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008018749998882413
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006902500055730343
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007606875034980476
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008660375024192035
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.009123625000938773
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00822441594209522
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006447334075346589
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007041416014544666
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006619667052291334
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006558124907314777
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0062025419902056456
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00827891705557704
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008454957976937294
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007779750041663647
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00681937497574836
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006272624945268035
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006479957955889404
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006178958108648658
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006443792022764683
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006912333075888455
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006191874970681965
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006306625087745488
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006655499921180308
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0062201670370996
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006693125003948808
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006053833058103919
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006698791985400021
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006114000105299056
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006068499991670251
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005597415962256491
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005822666105814278
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006155124981887639
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006279665976762772
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007486250018700957
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008071457967162132
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006466749939136207
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0076225410448387265
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006342582986690104
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0064425000455230474
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007282624952495098
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007093499996699393
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00867891707457602
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007604958955198526
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008954833028838038
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008440207922831178
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008405125001445413
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007511334028095007
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006185665959492326
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007182291941717267
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008563417010009289
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00767962506506592
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008459041942842305
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00718387495726347
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00677325006108731
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00875287491362542
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008037458988837898
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007938000024296343
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007720416993834078
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008194625028409064
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006087832967750728
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005574083072133362
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005680166999809444
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006525625009089708
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006492165965028107
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007494165911339223
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007780165993608534
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0075055420165881515
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00733158306684345
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0074744169833138585
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00845845800358802
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007681707968004048
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008057500002905726
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0061511670937761664
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.009251666953787208
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008772959001362324
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0071585000259801745
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00878954108338803
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007309959037229419
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006197792012244463
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007865499937906861
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007439792039804161
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008837625035084784
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007328083971515298
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007841792074032128
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008792708977125585
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0059119160287082195
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006099541904404759
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00652279204223305
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007560042082332075
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006538375047966838
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006483249948360026
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006760875112377107
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006812209030613303
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006835749954916537
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006041041924618185
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005894790985621512
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0059099579229950905
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006227999925613403
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0058879590360447764
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005864374921657145
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006107749999500811
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006370540941134095
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007346041034907103
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008185832994058728
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007089124992489815
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006358957965858281
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00592870800755918
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005801292019896209
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006340916967019439
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005907958024181426
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005387999932281673
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005726874922402203
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.009327834006398916
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005430416902527213
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.004086791072040796
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.004085625056177378
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00403295794967562
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005829332978464663
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005797166028060019
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0056722910376265645
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006593624944798648
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005843833088874817
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005956333014182746
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006591832963749766
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007495790952816606
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0084764159983024
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008767166058532894
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008416041964665055
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007571624941192567
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008192207897081971
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00809229095466435
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008731292095035315
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008747083018533885
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008839249960146844
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007386457989923656
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007146832998842001
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005985583993606269
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006096292054280639
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007112625055015087
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006199416005983949
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007813250063918531
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007612832938320935
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008920582942664623
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008467874955385923
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00688124995213002
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008238457958213985
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006660708109848201
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008536749985069036
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007965208031237125
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007978250039741397
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008917500032112002
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007044916972517967
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00626462500076741
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006033041980117559
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006336375023238361
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008467542007565498
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0072177499532699585
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006740416050888598
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006710957968607545
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006157750030979514
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007337167044170201
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007615957991220057
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008751124958507717
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006304917042143643
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006377791985869408
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.009243124979548156
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00858983292710036
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007139874971471727
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008523792028427124
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006520500057376921
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008308415999636054
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007849999936297536
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008529790909960866
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008849999983794987
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008553749998100102
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005966625059954822
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006014041951857507
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006061125081032515
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006719583994708955
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005095125059597194
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006026417016983032
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0052298749797046185
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0059126249980181456
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005547041073441505
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0069956660736352205
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0050645420560613275
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005097166984342039
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.004762417054735124
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.004189500003121793
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.003978666965849698
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0042063340079039335
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.004229458048939705
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.004045250010676682
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0056844999780878425
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00385729200206697
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0038423329824581742
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.003982375026680529
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0058444589376449585
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005674957996234298
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006166334031149745
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006203416967764497
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006233417079783976
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007273417082615197
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007847834029234946
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00627212505787611
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006391624920070171
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0073050420032814145
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0063816249603405595
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008415791089646518
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006577666965313256
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006666666944511235
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007543834042735398
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007892999914474785
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0077912090346217155
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008202500059269369
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00855437503196299
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007837667013518512
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008203917066566646
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00852691603358835
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007192707969807088
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006315000005997717
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006545291049405932
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006230457918718457
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008809917024336755
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007450290955603123
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00782633398193866
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008603416965343058
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007627957966178656
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0061626659007743
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006389165995642543
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007071458036080003
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007197000086307526
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007364958990365267
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007117792032659054
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005914417095482349
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00607995898462832
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006232124986127019
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00790237495675683
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007493417011573911
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007986041950061917
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00852804200258106
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007940290961414576
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008470333064906299
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007433000020682812
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006049875053577125
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006823832984082401
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006649625021964312
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006036457954905927
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006802040967158973
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006826042081229389
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006513332948088646
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006277958047576249
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006354750017635524
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00642891600728035
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0060599580174311996
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006233749911189079
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006619291962124407
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006050167023204267
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00597320799715817
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005940999952144921
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005979000008665025
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006216084002517164
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007085249992087483
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007246916997246444
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006548832985572517
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006899167085066438
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008869291981682181
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006396375014446676
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0068445829674601555
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007481541950255632
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008715583011507988
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00701845798175782
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0075454580364748836
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008229125058278441
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007546582957729697
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007053749985061586
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007435249979607761
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007429791963659227
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008701459039002657
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008893541991710663
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008551790961064398
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006061207968741655
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005986167001537979
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007412625011056662
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00718537496868521
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00769700005184859
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00979287491645664
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008922124980017543
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008936542086303234
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0076597910374403
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008880458073690534
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.009214124991558492
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00866241694893688
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008971458999440074
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.009240041952580214
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.01099666696973145
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008358333026990294
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00922612496651709
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00929550000000745
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007970959064550698
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006391500006429851
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00647533405572176
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007565582985989749
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.009137875051237643
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.009246874949894845
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008870332967489958
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.009430125006474555
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.009152624988928437
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00932708301115781
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.010389290982857347
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0091224160278216
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008156875032000244
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.009390958002768457
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008329082978889346
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008659167098812759
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.009540917002595961
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.009962958050891757
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007953583961352706
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008638959028758109
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.009006292093545198
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007621041964739561
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00754750007763505
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007300458964891732
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006360959028825164
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006188499974086881
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005723416921682656
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005950083956122398
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0056833329144865274
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005839582998305559
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005991624901071191
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005751958931796253
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005769583047367632
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0057819170178845525
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006133000017143786
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005756917060352862
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0061557089211419225
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005876041017472744
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0057926669251173735
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006199624971486628
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006326292059384286
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0061339579988271
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005930291023105383
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006167166982777417
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005804000073112547
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005918249953538179
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006464125006459653
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005784542066976428
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0058412919752299786
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005752166034653783
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006395291886292398
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006145583000034094
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0059302919544279575
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0058432091027498245
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005744207999669015
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005551459034904838
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0056812500115484
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005859582917764783
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005744665977545083
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006061500054784119
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00593658396974206
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006457041949033737
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0065691249910742044
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007671582978218794
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007383332937024534
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006769458064809442
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008449958055280149
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008149457979016006
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007461832952685654
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00799170893151313
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007334791007451713
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0070614590076729655
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006361334002576768
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006575833074748516
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007060625008307397
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007281208992935717
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007696249987930059
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007125124917365611
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008193416986614466
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007200583931989968
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008393874973990023
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008551124949008226
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008271833066828549
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00761545798741281
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006371041992679238
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006710832938551903
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006915041012689471
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008347250055521727
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008990209084004164
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00651974999345839
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008116542012430727
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007475666934624314
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006057541002519429
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0071154170436784625
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006556708016432822
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006047750008292496
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00660349999088794
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00856441690120846
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006133790942840278
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008817708003334701
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00729845801834017
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007884165970608592
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008312041987664998
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007650165935046971
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008533124928362668
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0064968750812113285
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006793666980229318
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0075573750073090196
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00660866592079401
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007131290971301496
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006929749972186983
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006661750026978552
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.009012041031382978
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008346290909685194
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008105540997348726
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006725625018589199
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006322458968497813
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007506792084313929
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006394583033397794
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00888179091271013
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008528833044692874
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0075327500235289335
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007019457989372313
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006556333042681217
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006259166984818876
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008954999968409538
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0075841660145670176
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008472625049762428
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00742766703478992
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0060635419795289636
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00619975000154227
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0062477909959852695
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006886666989885271
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008983958046883345
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007745583076030016
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007890250068157911
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006022917106747627
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0073778750374913216
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0074124999810010195
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008867416996508837
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007687749923206866
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007197458064183593
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0069498749217018485
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007886999985203147
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008719124947674572
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00786970800254494
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006805249955505133
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007930750027298927
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007001084042713046
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007009249995462596
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00626162497792393
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006481959018856287
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006506667006760836
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006489624967798591
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006388624897226691
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00679283298086375
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006942874984815717
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007034791982732713
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006498000002466142
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0069101250264793634
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005752791999839246
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0061347499722614884
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006154124974273145
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.009027249994687736
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007580542005598545
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007313208072446287
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006786874961107969
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008544874959625304
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007690542028285563
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007542041945271194
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008360042003914714
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0076417080126702785
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007149582961574197
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007651458028703928
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007596916053444147
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00576650002039969
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008376665995456278
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008910499978810549
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008720334037207067
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0071182079846039414
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006283374968916178
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008463083999231458
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008457666030153632
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00647533405572176
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006772749940864742
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00768049992620945
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007843583007343113
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006245500058867037
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007872374961152673
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00876183295622468
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007980458089150488
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008778874995186925
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.009020166005939245
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007922249962575734
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00802745798137039
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008375459001399577
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008293582941405475
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0061217909678816795
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007641167030669749
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008099457947537303
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007210209034383297
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007084915996529162
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006157000083476305
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006622540997341275
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00789641693700105
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008453708025626838
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007210082956589758
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008152791066095233
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006472042063251138
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006446791929192841
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006178874988108873
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006561042042449117
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00896033295430243
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006333708064630628
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005933832959271967
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006170624983496964
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006119417026638985
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008391916984692216
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0071012499975040555
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00747662503272295
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.009121499955654144
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00726858398411423
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0069478340446949005
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006367750000208616
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007935207919217646
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006244833930395544
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008126124972477555
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008533500018529594
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006720207980833948
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006425792002119124
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0059390830574557185
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0057490000035613775
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005774457938969135
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00604050001129508
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005473207915201783
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005802333005703986
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.004381708917208016
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005792125011794269
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005861082929186523
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006098291953094304
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006422749953344464
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005919957999140024
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005973457940854132
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00626408401876688
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005994457984343171
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0062614589696750045
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006616541068069637
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006140332901850343
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007049374980852008
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007845332962460816
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006670624949038029
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007014250033535063
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008906207978725433
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008618665975518525
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006458583055064082
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008106458932161331
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008465833030641079
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008653791970573366
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007785291993059218
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00798129104077816
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007243875064887106
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00790016702376306
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007980791968293488
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007362291915342212
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008706833003088832
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006937541998922825
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005792332929559052
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006143999984487891
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006736582960002124
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007427792064845562
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006031374912708998
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007582582999020815
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008505125064402819
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007830124930478632
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00696429202798754
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007576333009637892
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006919375038705766
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008389833034016192
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007222334039397538
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006063665961846709
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005848958971910179
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008347875089384615
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007948749931529164
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006389542017132044
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0061835829401388764
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0067587499506771564
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006474833004176617
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006551333935931325
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006363915977999568
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006217333022505045
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006300500012002885
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007007917040027678
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005895124981179833
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005529082962311804
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005644208984449506
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005111499922350049
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005202458007261157
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00506466708611697
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00615379202645272
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.004947291919961572
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.004232167033478618
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0039905409794300795
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.004354125005193055
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.004392500035464764
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0039311249274760485
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.004093084018677473
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005396957974880934
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005837834090925753
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005930500105023384
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005679083056747913
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006720375036820769
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00649941700976342
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0060654160333797336
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006212417036294937
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006255791988223791
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008075208985246718
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008876499952748418
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006689292029477656
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006465582991950214
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007387291989289224
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00811962503939867
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006656666984781623
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008511541993357241
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008500625030137599
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008286625030450523
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008295082952827215
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008091458003036678
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00852183299139142
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0071013340493664145
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007317292038351297
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007927958038635552
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007395374937914312
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005686499993316829
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005820083897560835
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0059490419225767255
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0068772080121561885
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007475375081412494
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.009211500058881938
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00707341602537781
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006640792009420693
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007496583042666316
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006894125021062791
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006386582972481847
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00756433408241719
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007986083044670522
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008488457999192178
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0078034159960225224
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00650854199193418
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006384833017364144
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006059583043679595
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006410417030565441
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006911249947734177
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006046750000678003
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006263625109568238
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006373749929480255
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006727374973706901
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0060992499347776175
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006721582962200046
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006361166946589947
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00601095799356699
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005863499944098294
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006637749960646033
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007739207940176129
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007772417040541768
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00640433409716934
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00817458308301866
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008649458992294967
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006862416979856789
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008073040982708335
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008361416985280812
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008918209001421928
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006473541958257556
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00870504102203995
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006265582982450724
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00628516694996506
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0063263330375775695
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007093790918588638
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006556916981935501
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00920949992723763
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008565999916754663
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.009233041084371507
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.009163875016383827
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.009149499936029315
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008748042047955096
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008760500000789762
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.009536958998069167
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.009437832981348038
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.010672292090021074
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008787665981799364
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.009289875044487417
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.01088491699192673
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008886042051017284
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008866207906976342
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007999624940566719
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00878358306363225
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.009283042047172785
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00937549991067499
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.010146082961000502
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0098998750327155
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.009333583991974592
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.009110292070545256
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00953683303669095
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007600207929499447
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00951962498947978
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.009408541955053806
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.010595083003863692
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.009448500000871718
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006830333964899182
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007289249915629625
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006628333008848131
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006169083993881941
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006301459041424096
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006330791977234185
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006101417005993426
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00668574997689575
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006303125061094761
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006093416945077479
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00676729204133153
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0067468329798430204
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006186457932926714
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005584542057476938
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006198375020176172
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00636370899155736
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005998917040415108
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006187458988279104
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006059292005375028
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006921291002072394
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006465249927714467
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0066220000153407454
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00602816604077816
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0069854590110480785
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00617883400991559
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006408042041584849
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006580415996722877
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005668209050782025
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006283542024902999
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006151417037472129
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0059747499180957675
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006306041032075882
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00621716701425612
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006182041019201279
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008565541007556021
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006892374949529767
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007487541064620018
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006240000016987324
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0062866669613868
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006493333959951997
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0063292080303654075
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0066570829367265105
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00599470897577703
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006373291020281613
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00609766598790884
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0060697500593960285
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007573458016850054
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008841207949444652
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00860879197716713
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006392500014044344
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006139792036265135
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005783959059044719
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0064866660395637155
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007813125033862889
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008246209006756544
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008680041995830834
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007374541950412095
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008501083008013666
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006993040908128023
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008298165979795158
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008295124978758395
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006215582950972021
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006397000048309565
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005724875023588538
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008629375020973384
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006641915999352932
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007940832991153002
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008676417055539787
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007592459092848003
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006755499984137714
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00747866602614522
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.009164166986010969
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007140167057514191
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006407457985915244
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008484666934236884
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00877233303617686
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006992375012487173
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006952041992917657
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008625791990198195
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007368541089817882
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008537124958820641
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006284583010710776
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006843790994025767
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0058116670697927475
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00620291696395725
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006905333022587001
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006968749919906259
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007247332949191332
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008500832947902381
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007153708022087812
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00830670795403421
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007786625064909458
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008804042008705437
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008546542027033865
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007458499982021749
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0075123340357095
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008752916008234024
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.009373834007419646
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007179499953053892
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008356250007636845
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006967875058762729
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006556915934197605
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006531958002597094
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006068875081837177
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.009239000035449862
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008257915964350104
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.009061292046681046
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008031666046008468
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008360083913430572
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00887366698589176
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006626374903135002
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00801208394113928
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00900616601575166
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006318749976344407
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007996916072443128
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008393041091039777
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006420667050406337
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.009185332921333611
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007135166088119149
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0071172090247273445
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0067729579750448465
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00620891700964421
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006220374954864383
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006683000014163554
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006523750023916364
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006053792079910636
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0068377499701455235
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006535707972943783
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006234249914996326
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006847291020676494
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007383708958514035
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006288041942752898
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.005669625010341406
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008857292006723583
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008467416977509856
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007892667083069682
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007995915948413312
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008022999973036349
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006093624979257584
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0063469159649685025
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00681937497574836
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.009508125018328428
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007044208003208041
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006760291988030076
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0063584999879822135
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.009123415919020772
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00832641706801951
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006588499993085861
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.009236040990799665
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006920832907781005
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008432750008068979
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008112207986414433
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008996209013275802
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008550625061616302
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00715158402454108
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0064544170163571835
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006010667071677744
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006640209001488984
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006253999890759587
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008754917071200907
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0074732499197125435
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007334540947340429
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008462792029604316
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007434708997607231
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006230667000636458
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0065901660127565265
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0063367499969899654
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007918458082713187
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0057805420365184546
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.0062610829481855035
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.006703292019665241
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.008773916983045638
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.00779200007673353
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.010259666945785284
+    },
+    {
+      "phase": "prepare",
+      "seconds": 0.007810167036950588
+    }
+  ],
+  "load_snapshot": {
+    "count": 1,
+    "seconds": 0.19157562498003244
+  },
+  "receipts": 2231,
+  "qa_contexts": 2221,
+  "sql_counts": {
+    "SELECT": 174329,
+    "INSERT": 4452,
+    "UPDATE": 4442
+  },
+  "model_calls": 0,
+  "business_writes": 0,
+  "profile": [],
+  "material_count": 2186,
+  "narrative_count": 58,
+  "material_hash": "1431be9ddc828eb1bc2ab9195b55d9efadd6d0e7edb31cfb36acf7d2b8ea451a",
+  "coverage": {
+    "expected_source_rows": 2173,
+    "read_source_rows": 2173,
+    "missing_source_rows": 0,
+    "complete": true
+  },
+  "gaps": 0,
+  "code_ref": "working_tree"
+}

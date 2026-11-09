@@ -4120,7 +4120,10 @@ def run_tool_runtime_agent(
             emit=emit,
             run_id=run_id,
         )
-        with sandbox_manager:
+        from app.services.patient_record_bound_snapshot import reading_session
+        snapshot_read_context = (run_tool_context.encounter_context if run_tool_context and packet_snapshot
+            and packet_snapshot.get('mode') == 'per_check_packet/v2' else None)
+        with sandbox_manager, reading_session(snapshot_read_context):
             yibao_runtime_active = sandbox_available and _yibao_appeal_runtime_active(version_meta, _skill_dir)
             if yibao_runtime_active:
                 session = sandbox_manager.ensure("yibao_runtime_notice")
