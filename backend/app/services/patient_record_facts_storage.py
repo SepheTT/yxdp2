@@ -143,7 +143,14 @@ def load_input(conn,version,row,*,frozen=None,directory=None,mapping_version=Non
 
 
 def schedule(conn,version,*,preparation=None):
-    if not version or version['status']!='active': return None
+    if not version: return None
+    if version.get('source_kind') == 'mda_medcase':
+        # Original HIS order: lock and re-read the live version before anything else.
+        live=fetch_one(conn,'SELECT * FROM encounter_versions WHERE version_id=%s FOR UPDATE',(version['version_id'],))
+        if not live or live['status']!='active': return None
+        version={**version,**live}
+        if parsing.bound_run(conn,version)['parse_status']!='success': return None
+    elif version.get('status')!='active': return None
     target=structures.readable_row(conn,version['version_id'],version['parse_run_id'])
     receipt=maintenance.permit(conn,version,target) if target else None
     saved=maintenance.request(target)
@@ -158,11 +165,6 @@ def schedule(conn,version,*,preparation=None):
             receipt.update(status='completed',generation_id=usable['generation_id'])
             maintenance.save(conn,target['structure_id'],receipt)
             return usable['generation_id']
-    if version.get('source_kind') == 'mda_medcase':
-        live=fetch_one(conn,'SELECT * FROM encounter_versions WHERE version_id=%s FOR UPDATE',(version['version_id'],))
-        if not live or live['status']!='active': return None
-        version={**version,**live}
-        if parsing.bound_run(conn,version)['parse_status']!='success': return None
     serialized=[]
     row,digest,snapshot=manifest(conn,version,maintenance_request_id=receipt['request_id'] if receipt else None,**({'_encoded':serialized,
         **({'mapping_version':json.loads(preparation['state_json'])['mapping_version']} if preparation else {})}
@@ -638,8 +640,9 @@ def current_selection(conn,version,run,*,directory=None,structure=_SELECT_STRUCT
         if directory is None:
             structure=structures.readable_row(conn,version['version_id'],run['parse_run_id'])
         else:
-            sid=directory.get('structure_id') or next((d['document_id'].split(':')[0] for d in directory['items']),None)
-            if any(not d['document_id'].startswith((sid or '')+':') for d in directory['items']):
+            items=directory.get('items') or []
+            sid=directory.get('structure_id') or next((d['document_id'].split(':')[0] for d in items),None)
+            if any(not d['document_id'].startswith((sid or '')+':') for d in items):
                 raise ValueError('medication_generation_scope_mismatch')
             structure=fetch_one(conn,"SELECT * FROM patient_record_structures WHERE structure_id=%s AND version_id=%s AND parse_run_id=%s AND status='complete'",
                 (sid,version['version_id'],run['parse_run_id'])) if sid else None

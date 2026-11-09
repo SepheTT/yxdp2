@@ -129,12 +129,20 @@ class PublicationTests(unittest.TestCase):
 
 class ReadinessTests(unittest.TestCase):
     def test_generation_must_match_selected_completed_structure(self):
+        g=dict(version_id='v',parse_run_id='p',status='published')
         for structure, generation, ready in [
-            (None, None, False), ({'status':'pending','structure_id':'s'}, {'structure_id':'s'}, False),
-            ({'status':'complete','structure_id':'s2'}, {'structure_id':'s'}, False),
-            ({'status':'complete','structure_id':'s'}, {'structure_id':'s','generation_id':'g'}, True),
+            (None, None, False), ({'status':'pending','structure_id':'s'}, {**g,'structure_id':'s'}, False),
+            ({'status':'complete','structure_id':'s2'}, {**g,'structure_id':'s'}, False),
+            ({'status':'complete','structure_id':'s'}, {**g,'structure_id':'s','generation_id':'g'}, True),
         ]:
-            with self.subTest(ready=ready), patch.object(facts,'current',return_value=generation), \
+            # The selected generation is read through the version's current pointer;
+            # a generation on a superseded structure yields no usable facts.
+            def rows(conn, sql, params=(), generation=generation):
+                if 'encounter_fact_generations' in sql: return generation
+                if "status='superseded'" in sql: return {'structure_id':'s'}
+                return None
+            with self.subTest(ready=ready), patch.object(facts,'fetch_one',side_effect=rows), \
+                 patch.object(facts.maintenance,'view',return_value={}), \
                  patch.object(facts.structures,'readable_row',return_value=structure):
                 self.assertEqual(bool(facts.current_for_run(None, {'version_id':'v'}, {'parse_run_id':'p'})), ready)
 
@@ -144,7 +152,7 @@ class ReadinessTests(unittest.TestCase):
             with self.subTest(generation=bool(generation)), ExitStack() as stack:
                 stack.enter_context(patch.object(contexts,'host_user',return_value=MagicMock(user_id='u')))
                 stack.enter_context(patch.object(contexts,'authorized_version',return_value=({},{})))
-                stack.enter_context(patch.object(facts,'current_for_run',return_value=generation))
+                stack.enter_context(patch.object(facts,'current_selection',return_value={'generation':generation}))
                 stack.enter_context(patch.object(contexts,'fetch_one',return_value={'skill_version_snapshot_json':'{}'}))
                 stack.enter_context(patch.object(contexts.structures,'directory',return_value=directory))
                 insert = stack.enter_context(patch.object(contexts,'execute'))
