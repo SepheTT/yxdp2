@@ -1,0 +1,21 @@
+test_projection_preparation_releases_both_rows_and_deduplicates (backend.tests.unit.test_patient_record_sourceqa_lock_boundary.LockBoundaryTests.test_projection_preparation_releases_both_rows_and_deduplicates) ... FAIL
+
+======================================================================
+FAIL: test_projection_preparation_releases_both_rows_and_deduplicates (backend.tests.unit.test_patient_record_sourceqa_lock_boundary.LockBoundaryTests.test_projection_preparation_releases_both_rows_and_deduplicates)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-index-retry/backend/tests/unit/test_patient_record_sourceqa_lock_boundary.py", line 20, in test_projection_preparation_releases_both_rows_and_deduplicates
+    v,run,gid=self.create_facts()
+              ^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-index-retry/backend/tests/unit/test_patient_record_facts_storage.py", line 22, in create_facts
+    v,run,sid=self.create(); self.assertEqual(self.drain(sid)['status'],'complete')
+              ^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-index-retry/backend/tests/unit/test_patient_record_structure_storage.py", line 34, in create
+    self.assertIsNotNone(task)
+AssertionError: unexpectedly None
+
+----------------------------------------------------------------------
+Ran 1 test in 1.492s
+
+FAILED (failures=1)
+Consider using the pymupdf_layout package for a greatly improved page layout analysis.
