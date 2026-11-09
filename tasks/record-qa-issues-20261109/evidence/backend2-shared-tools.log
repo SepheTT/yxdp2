@@ -1,0 +1,137 @@
+test_copied_registration_failure_cleans_only_new_copy (backend.tests.unit.test_ci_storage_paths.StorageKeyConsumerTests.test_copied_registration_failure_cleans_only_new_copy) ... ok
+test_document_reuse_uses_key_and_keeps_system_scope_boundary (backend.tests.unit.test_ci_storage_paths.StorageKeyConsumerTests.test_document_reuse_uses_key_and_keeps_system_scope_boundary) ... ok
+test_knowledge_consumers_reject_unsafe_key_with_existing_error_codes (backend.tests.unit.test_ci_storage_paths.StorageKeyConsumerTests.test_knowledge_consumers_reject_unsafe_key_with_existing_error_codes) ... ok
+test_knowledge_target_uses_key_and_preserves_hash_drift_error (backend.tests.unit.test_ci_storage_paths.StorageKeyConsumerTests.test_knowledge_target_uses_key_and_preserves_hash_drift_error) ... ok
+test_material_fingerprint_uses_key_and_preserves_fingerprint_shape (backend.tests.unit.test_ci_storage_paths.StorageKeyConsumerTests.test_material_fingerprint_uses_key_and_preserves_fingerprint_shape) ... ok
+test_stored_registration_preserves_snapshot_location_identity_and_bytes (backend.tests.unit.test_ci_storage_paths.StorageKeyConsumerTests.test_stored_registration_preserves_snapshot_location_identity_and_bytes) ... ok
+test_stored_registration_rejects_absolute_and_traversal_keys_before_insert (backend.tests.unit.test_ci_storage_paths.StorageKeyConsumerTests.test_stored_registration_rejects_absolute_and_traversal_keys_before_insert) ... ok
+test_table_entry_keeps_acl_resolver_and_uses_key (backend.tests.unit.test_ci_storage_paths.StorageKeyConsumerTests.test_table_entry_keeps_acl_resolver_and_uses_key) ... Refusing to run with unreachable attachments (1/1); first failure: runtime file_id 'file' was not found or is not visible. Total unreachable: 1/1.
+ok
+test_terminology_hash_and_pdf_read_use_same_resolved_key (backend.tests.unit.test_ci_storage_paths.StorageKeyConsumerTests.test_terminology_hash_and_pdf_read_use_same_resolved_key) ... ok
+test_terminology_rejects_unsafe_key_before_reading_or_selecting_vocabulary (backend.tests.unit.test_ci_storage_paths.StorageKeyConsumerTests.test_terminology_rejects_unsafe_key_before_reading_or_selecting_vocabulary) ... ok
+test_changed_queues_once_no_half_finished_binding_and_old_run_frozen (backend.tests.unit.test_his_prerun_refresh_pg.RefreshPG.test_changed_queues_once_no_half_finished_binding_and_old_run_frozen) ... ok
+test_expired_unchanged_reuses_and_second_launch_no_transcription (backend.tests.unit.test_his_prerun_refresh_pg.RefreshPG.test_expired_unchanged_reuses_and_second_launch_no_transcription) ... ok
+test_http_preflight_acl_no_payload_and_private_headers (backend.tests.unit.test_his_prerun_refresh_pg.RefreshPG.test_http_preflight_acl_no_payload_and_private_headers) ... ok
+test_qa_accept_changes_block_before_messages_and_replay_never_refreshes (backend.tests.unit.test_his_prerun_refresh_pg.RefreshPG.test_qa_accept_changes_block_before_messages_and_replay_never_refreshes) ... ok
+test_qa_read_failure_accepts_old_version_and_persists_warning (backend.tests.unit.test_his_prerun_refresh_pg.RefreshPG.test_qa_read_failure_accepts_old_version_and_persists_warning) ... ok
+test_ten_minutes_within_does_not_read (backend.tests.unit.test_his_prerun_refresh_pg.RefreshPG.test_ten_minutes_within_does_not_read) ... ok
+test_unreachable_source_falls_back_and_launch_still_binds_old (backend.tests.unit.test_his_prerun_refresh_pg.RefreshPG.test_unreachable_source_falls_back_and_launch_still_binds_old) ... ok
+test_directory_keeps_legacy_order_empty_details_and_category_groups (backend.tests.unit.test_huge_record_version_view.HugeRecordVersionViewTests.test_directory_keeps_legacy_order_empty_details_and_category_groups) ... ok
+test_display_uses_persisted_counts_without_snapshot_or_files (backend.tests.unit.test_huge_record_version_view.HugeRecordVersionViewTests.test_display_uses_persisted_counts_without_snapshot_or_files) ... ok
+test_large_directory_scans_units_a_bounded_number_of_times (backend.tests.unit.test_huge_record_version_view.HugeRecordVersionViewTests.test_large_directory_scans_units_a_bounded_number_of_times) ... ok
+test_lifecycle_commits_then_returns_without_processing (backend.tests.unit.test_huge_record_version_view.HugeRecordVersionViewTests.test_lifecycle_commits_then_returns_without_processing) ... ok
+test_lifecycle_event_failure_never_commits (backend.tests.unit.test_huge_record_version_view.HugeRecordVersionViewTests.test_lifecycle_event_failure_never_commits) ... ok
+test_list_detail_progress_and_lifecycle_never_load_snapshot (backend.tests.unit.test_huge_record_version_view.SnapshotDisplayRouteTests.test_list_detail_progress_and_lifecycle_never_load_snapshot) ... ok
+test_list_enabled_unpublished_and_published_facts_keep_current_structure_binding (backend.tests.unit.test_patient_record_facts_pause_pg.PausedPdfFactsTests.test_list_enabled_unpublished_and_published_facts_keep_current_structure_binding) ... FAIL
+test_list_paused_directory_running_then_complete_without_heavy_progress (backend.tests.unit.test_patient_record_facts_pause_pg.PausedPdfFactsTests.test_list_paused_directory_running_then_complete_without_heavy_progress) ... FAIL
+test_paused_dispatch_skips_narrative_scan (backend.tests.unit.test_patient_record_facts_pause_pg.PausedPdfFactsTests.test_paused_dispatch_skips_narrative_scan) ... ok
+test_paused_existing_generation_is_not_dispatched_claimed_or_resumed (backend.tests.unit.test_patient_record_facts_pause_pg.PausedPdfFactsTests.test_paused_existing_generation_is_not_dispatched_claimed_or_resumed) ... FAIL
+test_paused_pdf_creates_no_work_progress_paused_and_directory_makes_run_ready (backend.tests.unit.test_patient_record_facts_pause_pg.PausedPdfFactsTests.test_paused_pdf_creates_no_work_progress_paused_and_directory_makes_run_ready) ... FAIL
+test_published_facts_stay_readable_and_runnable_when_paused (backend.tests.unit.test_patient_record_facts_pause_pg.PausedPdfFactsTests.test_published_facts_stay_readable_and_runnable_when_paused) ... FAIL
+test_list_snapshot_readiness_without_loading_snapshot_and_missing_original_is_not_ready (backend.tests.unit.test_patient_record_facts_pause_pg.PausedHisFactsTests.test_list_snapshot_readiness_without_loading_snapshot_and_missing_original_is_not_ready) ... ok
+test_paused_his_model_mapping_is_not_scheduled_but_directory_is_runnable (backend.tests.unit.test_patient_record_facts_pause_pg.PausedHisFactsTests.test_paused_his_model_mapping_is_not_scheduled_but_directory_is_runnable) ... ok
+test_paused_his_rule_mapping_publishes_without_narrative_supplement (backend.tests.unit.test_patient_record_facts_pause_pg.PausedHisFactsTests.test_paused_his_rule_mapping_publishes_without_narrative_supplement) ... ok
+test_complete_initial_navigation_over_200_objects (backend.tests.unit.test_record_facts_first_check.FactsFirstTests.test_complete_initial_navigation_over_200_objects) ... ok
+test_cut_class_literal_preserved_and_local_bad_fact_does_not_erase_other_issue (backend.tests.unit.test_record_facts_first_check.FactsFirstTests.test_cut_class_literal_preserved_and_local_bad_fact_does_not_erase_other_issue) ... ok
+test_entry_identity_and_clinical_boundaries_are_explicit (backend.tests.unit.test_record_facts_first_check.FactsFirstTests.test_entry_identity_and_clinical_boundaries_are_explicit) ... ok
+test_fact_id_referenced_directly_by_ledger_expands_without_duplicate_definition (backend.tests.unit.test_record_facts_first_check.FactsFirstTests.test_fact_id_referenced_directly_by_ledger_expands_without_duplicate_definition) ... ok
+test_ledger_evidence_contract_is_explicit (backend.tests.unit.test_record_facts_first_check.FactsFirstTests.test_ledger_evidence_contract_is_explicit) ... ok
+test_no_generation_retains_explicit_gap_not_empty_clinical_claim (backend.tests.unit.test_record_facts_first_check.FactsFirstTests.test_no_generation_retains_explicit_gap_not_empty_clinical_claim) ... ok
+test_one_malformed_classification_does_not_clear_verified_report (backend.tests.unit.test_record_facts_first_check.FactsFirstTests.test_one_malformed_classification_does_not_clear_verified_report) ... ok
+test_same_schema_pdf_and_his_locator_actual_send_and_forgery (backend.tests.unit.test_record_facts_first_check.FactsFirstTests.test_same_schema_pdf_and_his_locator_actual_send_and_forgery) ... ok
+test_shared_contract_prevents_whole_drug_exemption_format_failures (backend.tests.unit.test_record_facts_first_check.FactsFirstTests.test_shared_contract_prevents_whole_drug_exemption_format_failures) ... ok
+test_short_fact_only_expands_after_actual_send_and_explicit_bad_ref_is_not_repaired (backend.tests.unit.test_record_facts_first_check.FactsFirstTests.test_short_fact_only_expands_after_actual_send_and_explicit_bad_ref_is_not_repaired) ... ok
+test_whole_page_prefetch_is_replaced_by_navigation (backend.tests.unit.test_record_facts_first_check.FactsFirstTests.test_whole_page_prefetch_is_replaced_by_navigation) ... ok
+test_wrong_entry_and_exemption_shape_still_rejected (backend.tests.unit.test_record_facts_first_check.FactsFirstTests.test_wrong_entry_and_exemption_shape_still_rejected) ... ok
+test_extended_decodes_only_visible_page_and_returns_options_without_extra_scan (backend.tests.unit.test_record_picker_paging.RecordPickerPagingTests.test_extended_decodes_only_visible_page_and_returns_options_without_extra_scan) ... ok
+test_ids_only_never_fetches_or_decodes_reports (backend.tests.unit.test_record_picker_paging.RecordPickerPagingTests.test_ids_only_never_fetches_or_decodes_reports) ... ok
+test_list_readiness_skips_runtime_snapshot_validation_but_detail_keeps_it (backend.tests.unit.test_record_picker_paging.RecordPickerPagingTests.test_list_readiness_skips_runtime_snapshot_validation_but_detail_keeps_it) ... ok
+test_ran_filter_uses_existence_before_paging (backend.tests.unit.test_record_picker_paging.RecordPickerPagingTests.test_ran_filter_uses_existence_before_paging) ... ok
+test_run_detail_projection_happens_after_materialized_latest_selection (backend.tests.unit.test_record_picker_paging.RecordPickerPagingTests.test_run_detail_projection_happens_after_materialized_latest_selection) ... ok
+test_run_membership_sql_contains_no_report_projection_or_json_parsing (backend.tests.unit.test_record_picker_paging.RecordPickerPagingTests.test_run_membership_sql_contains_no_report_projection_or_json_parsing) ... ok
+test_simple_list_pages_in_sql_and_escapes_server_search (backend.tests.unit.test_record_picker_paging.RecordPickerPagingTests.test_simple_list_pages_in_sql_and_escapes_server_search) ... ok
+test_actual_original_only_adapter_prepares_without_classification_or_medication_reads (backend.tests.unit.test_record_run_fact_requirements.FactRequirements.test_actual_original_only_adapter_prepares_without_classification_or_medication_reads) ... ok
+test_bound_document_contracts_eagerly_require_medications (backend.tests.unit.test_record_run_fact_requirements.FactRequirements.test_bound_document_contracts_eagerly_require_medications) ... ok
+test_every_classification_block_and_medication_ledger_requires_facts (backend.tests.unit.test_record_run_fact_requirements.FactRequirements.test_every_classification_block_and_medication_ledger_requires_facts) ... ok
+test_explicit_original_only_plan_needs_structure_but_not_facts (backend.tests.unit.test_record_run_fact_requirements.FactRequirements.test_explicit_original_only_plan_needs_structure_but_not_facts) ... ok
+test_fact_consumer_is_rejected_before_binding_insert (backend.tests.unit.test_record_run_fact_requirements.FactRequirements.test_fact_consumer_is_rejected_before_binding_insert) ... ok
+test_missing_default_invalid_and_unknown_declarations_fail_closed (backend.tests.unit.test_record_run_fact_requirements.FactRequirements.test_missing_default_invalid_and_unknown_declarations_fail_closed) ... ok
+test_original_only_binding_cannot_silently_use_medication_tool (backend.tests.unit.test_record_run_fact_requirements.FactRequirements.test_original_only_binding_cannot_silently_use_medication_tool) ... ok
+test_original_only_plan_freezes_an_existing_published_generation (backend.tests.unit.test_record_run_fact_requirements.FactRequirements.test_original_only_plan_freezes_an_existing_published_generation) ... ok
+test_original_only_plan_opens_all_read_tools (backend.tests.unit.test_record_run_fact_requirements.FactRequirements.test_original_only_plan_opens_all_read_tools) ... ok
+test_original_only_still_rejects_incomplete_or_inconsistent_directory (backend.tests.unit.test_record_run_fact_requirements.FactRequirements.test_original_only_still_rejects_incomplete_or_inconsistent_directory) ... ok
+test_original_plan_pins_generation_and_does_not_follow_new_publication (backend.tests.unit.test_record_run_fact_requirements.FactRequirements.test_original_plan_pins_generation_and_does_not_follow_new_publication) ... ok
+test_original_read_binding_keeps_directory_without_inventing_generation (backend.tests.unit.test_record_run_fact_requirements.FactRequirements.test_original_read_binding_keeps_directory_without_inventing_generation) ... ok
+test_original_unreadable_and_missing_parse_keep_facts_not_ready (backend.tests.unit.test_record_run_fact_requirements.FactRequirements.test_original_unreadable_and_missing_parse_keep_facts_not_ready) ... ok
+test_paused_classification_rejects_fact_consumers_with_paused_code_and_binds_originals (backend.tests.unit.test_record_run_fact_requirements.FactRequirements.test_paused_classification_rejects_fact_consumers_with_paused_code_and_binds_originals) ... ok
+test_published_generation_keeps_default_binding (backend.tests.unit.test_record_run_fact_requirements.FactRequirements.test_published_generation_keeps_default_binding) ... ok
+
+======================================================================
+FAIL: test_list_enabled_unpublished_and_published_facts_keep_current_structure_binding (backend.tests.unit.test_patient_record_facts_pause_pg.PausedPdfFactsTests.test_list_enabled_unpublished_and_published_facts_keep_current_structure_binding)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-record-qa/backend/tests/unit/test_patient_record_facts_pause_pg.py", line 50, in test_list_enabled_unpublished_and_published_facts_keep_current_structure_binding
+    v, run, gid = self.create_facts()
+                  ^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-record-qa/backend/tests/unit/test_patient_record_facts_storage.py", line 22, in create_facts
+    v,run,sid=self.create(); self.assertEqual(self.drain(sid)['status'],'complete')
+              ^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-record-qa/backend/tests/unit/test_patient_record_structure_storage.py", line 34, in create
+    self.assertIsNotNone(task)
+AssertionError: unexpectedly None
+
+======================================================================
+FAIL: test_list_paused_directory_running_then_complete_without_heavy_progress (backend.tests.unit.test_patient_record_facts_pause_pg.PausedPdfFactsTests.test_list_paused_directory_running_then_complete_without_heavy_progress)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-record-qa/backend/tests/unit/test_patient_record_facts_pause_pg.py", line 37, in test_list_paused_directory_running_then_complete_without_heavy_progress
+    v, run, sid = self.create()
+                  ^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-record-qa/backend/tests/unit/test_patient_record_structure_storage.py", line 34, in create
+    self.assertIsNotNone(task)
+AssertionError: unexpectedly None
+
+======================================================================
+FAIL: test_paused_existing_generation_is_not_dispatched_claimed_or_resumed (backend.tests.unit.test_patient_record_facts_pause_pg.PausedPdfFactsTests.test_paused_existing_generation_is_not_dispatched_claimed_or_resumed)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-record-qa/backend/tests/unit/test_patient_record_facts_pause_pg.py", line 89, in test_paused_existing_generation_is_not_dispatched_claimed_or_resumed
+    v, run, gid = self.create_facts()
+                  ^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-record-qa/backend/tests/unit/test_patient_record_facts_storage.py", line 22, in create_facts
+    v,run,sid=self.create(); self.assertEqual(self.drain(sid)['status'],'complete')
+              ^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-record-qa/backend/tests/unit/test_patient_record_structure_storage.py", line 34, in create
+    self.assertIsNotNone(task)
+AssertionError: unexpectedly None
+
+======================================================================
+FAIL: test_paused_pdf_creates_no_work_progress_paused_and_directory_makes_run_ready (backend.tests.unit.test_patient_record_facts_pause_pg.PausedPdfFactsTests.test_paused_pdf_creates_no_work_progress_paused_and_directory_makes_run_ready)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-record-qa/backend/tests/unit/test_patient_record_facts_pause_pg.py", line 73, in test_paused_pdf_creates_no_work_progress_paused_and_directory_makes_run_ready
+    v, run, sid = self.create()
+                  ^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-record-qa/backend/tests/unit/test_patient_record_structure_storage.py", line 34, in create
+    self.assertIsNotNone(task)
+AssertionError: unexpectedly None
+
+======================================================================
+FAIL: test_published_facts_stay_readable_and_runnable_when_paused (backend.tests.unit.test_patient_record_facts_pause_pg.PausedPdfFactsTests.test_published_facts_stay_readable_and_runnable_when_paused)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-record-qa/backend/tests/unit/test_patient_record_facts_pause_pg.py", line 105, in test_published_facts_stay_readable_and_runnable_when_paused
+    v, run, gid = self.create_facts()
+                  ^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-record-qa/backend/tests/unit/test_patient_record_facts_storage.py", line 22, in create_facts
+    v,run,sid=self.create(); self.assertEqual(self.drain(sid)['status'],'complete')
+              ^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-record-qa/backend/tests/unit/test_patient_record_structure_storage.py", line 34, in create
+    self.assertIsNotNone(task)
+AssertionError: unexpectedly None
+
+----------------------------------------------------------------------
+Ran 66 tests in 7.104s
+
+FAILED (failures=5)
+Consider using the pymupdf_layout package for a greatly improved page layout analysis.

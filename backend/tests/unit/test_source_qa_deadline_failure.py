@@ -191,14 +191,14 @@ class PreparationFailureNotices(unittest.TestCase):
             ('source_qa_lookup_entry_not_in_index', 'lookup', '索引对不上'),
             ('source_qa_lookup_shape', 'lookup', '请求格式不正确'),
             ('source_qa_lookup_not_text', 'lookup', '请求格式不正确'),
-            ('patient_record_initial_delivery_target_exceeded', 'capacity', '只提供编号索引也超出')]
+            ('patient_record_initial_delivery_target_exceeded', 'capacity', '资料目录已超出单次问答容量')]
         for stage in ('retrieving', 'supplementing'):
             for code, kind, text in cases:
                 with self.subTest(stage=stage, code=code):
                     notice = failure_notice('BudgetExceeded:' + code, {'stage': stage, 'calls': 1})
                     self.assertEqual(notice['kind'], kind)
                     self.assertIn(text, notice['message'])
-                    for false_claim in ('模型服务当前较慢', '后台任务出现异常', '尚未调用模型'):
+                    for false_claim in ('模型服务当前较慢', '后台任务出现异常', '尚未调用模型', '按药类', '药类拆开'):
                         self.assertNotIn(false_claim, notice['message'])
         self.assertIn('模型服务当前较慢', failure_notice('TimeoutError:', {})['message'])
         self.assertIn('后台任务等待时间过长', failure_notice('source_qa_queue_expired', {})['message'])

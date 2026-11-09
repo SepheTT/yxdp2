@@ -229,6 +229,11 @@ class SourceQAMedications:
         self.full = None
         self.selected_groups = None
 
+    def name_candidates(self):
+        # Host-only candidate names; public navigation and grouping IDs stay exact.
+        return {fields['entry_id']: [fields.get(k) for k in ('name','name_raw','canonical_name') if fields.get(k)]
+                for fields, _ in self.groups}
+
     def select(self, entry_ids):
         if not set(entry_ids) <= {r['entry_id'] for r in self.navigation}:
             raise ValueError('source_qa_lookup_entry_not_in_index')

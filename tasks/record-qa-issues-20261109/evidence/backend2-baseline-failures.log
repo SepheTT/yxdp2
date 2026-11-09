@@ -1,0 +1,180 @@
+BASE=d8b1f57d3; eight changed modules restored in memory; isolated *_test database.
+F...........FFFFFFFFF.FFF...
+======================================================================
+FAIL: test_accept_persists_model_in_context_state_and_initial_result (backend.tests.unit.test_patient_record_qa_comparison.ComparisonRecordTests.test_accept_persists_model_in_context_state_and_initial_result)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-record-qa/backend/tests/unit/test_patient_record_qa_comparison.py", line 154, in test_accept_persists_model_in_context_state_and_initial_result
+    self.assertEqual(accepted[0]['model_name'], 'deepseek-v4-flash')
+AssertionError: 'qwen3.8-27b' != 'deepseek-v4-flash'
+- qwen3.8-27b
++ deepseek-v4-flash
+
+
+======================================================================
+FAIL: test_projection_preparation_releases_both_rows_and_deduplicates (backend.tests.unit.test_patient_record_sourceqa_lock_boundary.LockBoundaryTests.test_projection_preparation_releases_both_rows_and_deduplicates)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-record-qa/backend/tests/unit/test_patient_record_sourceqa_lock_boundary.py", line 20, in test_projection_preparation_releases_both_rows_and_deduplicates
+    v,run,gid=self.create_facts()
+              ^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-record-qa/backend/tests/unit/test_patient_record_facts_storage.py", line 22, in create_facts
+    v,run,sid=self.create(); self.assertEqual(self.drain(sid)['status'],'complete')
+              ^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-record-qa/backend/tests/unit/test_patient_record_structure_storage.py", line 34, in create
+    self.assertIsNotNone(task)
+AssertionError: unexpectedly None
+
+======================================================================
+FAIL: test_projection_version_change_is_not_scheduled (backend.tests.unit.test_patient_record_sourceqa_lock_boundary.LockBoundaryTests.test_projection_version_change_is_not_scheduled)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-record-qa/backend/tests/unit/test_patient_record_sourceqa_lock_boundary.py", line 64, in test_projection_version_change_is_not_scheduled
+    v,run,gid=self.create_facts()
+              ^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-record-qa/backend/tests/unit/test_patient_record_facts_storage.py", line 22, in create_facts
+    v,run,sid=self.create(); self.assertEqual(self.drain(sid)['status'],'complete')
+              ^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-record-qa/backend/tests/unit/test_patient_record_structure_storage.py", line 34, in create
+    self.assertIsNotNone(task)
+AssertionError: unexpectedly None
+
+======================================================================
+FAIL: test_vector_version_directory_or_lease_change_cannot_publish (backend.tests.unit.test_patient_record_sourceqa_lock_boundary.LockBoundaryTests.test_vector_version_directory_or_lease_change_cannot_publish) (change='version')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-record-qa/backend/tests/unit/test_patient_record_sourceqa_lock_boundary.py", line 81, in test_vector_version_directory_or_lease_change_cannot_publish
+    v,run,gid=self.create_facts()
+              ^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-record-qa/backend/tests/unit/test_patient_record_facts_storage.py", line 22, in create_facts
+    v,run,sid=self.create(); self.assertEqual(self.drain(sid)['status'],'complete')
+              ^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-record-qa/backend/tests/unit/test_patient_record_structure_storage.py", line 34, in create
+    self.assertIsNotNone(task)
+AssertionError: unexpectedly None
+
+======================================================================
+FAIL: test_vector_version_directory_or_lease_change_cannot_publish (backend.tests.unit.test_patient_record_sourceqa_lock_boundary.LockBoundaryTests.test_vector_version_directory_or_lease_change_cannot_publish) (change='directory')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-record-qa/backend/tests/unit/test_patient_record_sourceqa_lock_boundary.py", line 81, in test_vector_version_directory_or_lease_change_cannot_publish
+    v,run,gid=self.create_facts()
+              ^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-record-qa/backend/tests/unit/test_patient_record_facts_storage.py", line 22, in create_facts
+    v,run,sid=self.create(); self.assertEqual(self.drain(sid)['status'],'complete')
+              ^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-record-qa/backend/tests/unit/test_patient_record_structure_storage.py", line 34, in create
+    self.assertIsNotNone(task)
+AssertionError: unexpectedly None
+
+======================================================================
+FAIL: test_vector_version_directory_or_lease_change_cannot_publish (backend.tests.unit.test_patient_record_sourceqa_lock_boundary.LockBoundaryTests.test_vector_version_directory_or_lease_change_cannot_publish) (change='lease')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-record-qa/backend/tests/unit/test_patient_record_sourceqa_lock_boundary.py", line 81, in test_vector_version_directory_or_lease_change_cannot_publish
+    v,run,gid=self.create_facts()
+              ^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-record-qa/backend/tests/unit/test_patient_record_facts_storage.py", line 22, in create_facts
+    v,run,sid=self.create(); self.assertEqual(self.drain(sid)['status'],'complete')
+              ^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-record-qa/backend/tests/unit/test_patient_record_structure_storage.py", line 34, in create
+    self.assertIsNotNone(task)
+AssertionError: unexpectedly None
+
+======================================================================
+FAIL: test_vector_work_releases_both_rows (backend.tests.unit.test_patient_record_sourceqa_lock_boundary.LockBoundaryTests.test_vector_work_releases_both_rows)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-record-qa/backend/tests/unit/test_patient_record_sourceqa_lock_boundary.py", line 37, in test_vector_work_releases_both_rows
+    v,run,gid=self.create_facts()
+              ^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-record-qa/backend/tests/unit/test_patient_record_facts_storage.py", line 22, in create_facts
+    v,run,sid=self.create(); self.assertEqual(self.drain(sid)['status'],'complete')
+              ^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-record-qa/backend/tests/unit/test_patient_record_structure_storage.py", line 34, in create
+    self.assertIsNotNone(task)
+AssertionError: unexpectedly None
+
+======================================================================
+FAIL: test_worker_artifact_validation_releases_both_rows (backend.tests.unit.test_patient_record_sourceqa_lock_boundary.LockBoundaryTests.test_worker_artifact_validation_releases_both_rows)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-record-qa/backend/tests/unit/test_patient_record_sourceqa_lock_boundary.py", line 50, in test_worker_artifact_validation_releases_both_rows
+    v,run,gid=self.create_facts()
+              ^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-record-qa/backend/tests/unit/test_patient_record_facts_storage.py", line 22, in create_facts
+    v,run,sid=self.create(); self.assertEqual(self.drain(sid)['status'],'complete')
+              ^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-record-qa/backend/tests/unit/test_patient_record_structure_storage.py", line 34, in create
+    self.assertIsNotNone(task)
+AssertionError: unexpectedly None
+
+======================================================================
+FAIL: test_list_enabled_unpublished_and_published_facts_keep_current_structure_binding (backend.tests.unit.test_patient_record_facts_pause_pg.PausedPdfFactsTests.test_list_enabled_unpublished_and_published_facts_keep_current_structure_binding)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-record-qa/backend/tests/unit/test_patient_record_facts_pause_pg.py", line 50, in test_list_enabled_unpublished_and_published_facts_keep_current_structure_binding
+    v, run, gid = self.create_facts()
+                  ^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-record-qa/backend/tests/unit/test_patient_record_facts_storage.py", line 22, in create_facts
+    v,run,sid=self.create(); self.assertEqual(self.drain(sid)['status'],'complete')
+              ^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-record-qa/backend/tests/unit/test_patient_record_structure_storage.py", line 34, in create
+    self.assertIsNotNone(task)
+AssertionError: unexpectedly None
+
+======================================================================
+FAIL: test_list_paused_directory_running_then_complete_without_heavy_progress (backend.tests.unit.test_patient_record_facts_pause_pg.PausedPdfFactsTests.test_list_paused_directory_running_then_complete_without_heavy_progress)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-record-qa/backend/tests/unit/test_patient_record_facts_pause_pg.py", line 37, in test_list_paused_directory_running_then_complete_without_heavy_progress
+    v, run, sid = self.create()
+                  ^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-record-qa/backend/tests/unit/test_patient_record_structure_storage.py", line 34, in create
+    self.assertIsNotNone(task)
+AssertionError: unexpectedly None
+
+======================================================================
+FAIL: test_paused_existing_generation_is_not_dispatched_claimed_or_resumed (backend.tests.unit.test_patient_record_facts_pause_pg.PausedPdfFactsTests.test_paused_existing_generation_is_not_dispatched_claimed_or_resumed)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-record-qa/backend/tests/unit/test_patient_record_facts_pause_pg.py", line 89, in test_paused_existing_generation_is_not_dispatched_claimed_or_resumed
+    v, run, gid = self.create_facts()
+                  ^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-record-qa/backend/tests/unit/test_patient_record_facts_storage.py", line 22, in create_facts
+    v,run,sid=self.create(); self.assertEqual(self.drain(sid)['status'],'complete')
+              ^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-record-qa/backend/tests/unit/test_patient_record_structure_storage.py", line 34, in create
+    self.assertIsNotNone(task)
+AssertionError: unexpectedly None
+
+======================================================================
+FAIL: test_paused_pdf_creates_no_work_progress_paused_and_directory_makes_run_ready (backend.tests.unit.test_patient_record_facts_pause_pg.PausedPdfFactsTests.test_paused_pdf_creates_no_work_progress_paused_and_directory_makes_run_ready)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-record-qa/backend/tests/unit/test_patient_record_facts_pause_pg.py", line 73, in test_paused_pdf_creates_no_work_progress_paused_and_directory_makes_run_ready
+    v, run, sid = self.create()
+                  ^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-record-qa/backend/tests/unit/test_patient_record_structure_storage.py", line 34, in create
+    self.assertIsNotNone(task)
+AssertionError: unexpectedly None
+
+======================================================================
+FAIL: test_published_facts_stay_readable_and_runnable_when_paused (backend.tests.unit.test_patient_record_facts_pause_pg.PausedPdfFactsTests.test_published_facts_stay_readable_and_runnable_when_paused)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-record-qa/backend/tests/unit/test_patient_record_facts_pause_pg.py", line 105, in test_published_facts_stay_readable_and_runnable_when_paused
+    v, run, gid = self.create_facts()
+                  ^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-record-qa/backend/tests/unit/test_patient_record_facts_storage.py", line 22, in create_facts
+    v,run,sid=self.create(); self.assertEqual(self.drain(sid)['status'],'complete')
+              ^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-record-qa/backend/tests/unit/test_patient_record_structure_storage.py", line 34, in create
+    self.assertIsNotNone(task)
+AssertionError: unexpectedly None
+
+----------------------------------------------------------------------
+Ran 26 tests in 4.942s
+
+FAILED (failures=13)
+Consider using the pymupdf_layout package for a greatly improved page layout analysis.

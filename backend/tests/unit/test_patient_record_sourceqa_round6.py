@@ -195,7 +195,7 @@ class RuntimeChain(unittest.IsolatedAsyncioTestCase):
         self.assertIn('patient_record_initial_delivery_target_exceeded', error)
         notice = failure_notice(error, state)
         self.assertEqual(notice['kind'], 'capacity')
-        self.assertIn('只提供编号索引也超出', notice['message'])
+        self.assertIn('资料目录已超出单次问答容量', notice['message'])
 
     async def test_malformed_review_row_is_validated_without_row_get_crash(self):
         setup = self.setup_runtime()

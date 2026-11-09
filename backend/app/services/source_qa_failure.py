@@ -12,15 +12,15 @@ def failure_notice(error, state):
     if "source_qa_cancelled" in lower and "expired" not in lower:
         kind, message = "cancelled", "本次资料问答已取消。"
     elif 'patient_record_initial_delivery_target_exceeded' in lower:
-        kind, message = 'capacity', '本次用药条目较多，只提供编号索引也超出单次问答容量。请按具体药名或药类拆开提问。'
+        kind, message = 'capacity', '本次病历的用药条目较多，资料目录已超出单次问答容量。请直接问具体药名，比如“头孢呋辛用了几天？”'
     elif 'prefetch_time_cap' in reasons:
-        kind, message = 'timeout', '准备这次问题所需的资料用时过长，本次未能完成回答。请把问题拆开；用药问题可按具体药名或药类分别问。'
+        kind, message = 'timeout', '准备这次问题所需的资料用时过长，本次未能完成回答。请缩小提问范围；用药问题请直接问具体药名，比如“头孢呋辛用了几天？”'
     elif 'prefetch_response_cap' in reasons:
-        kind, message = 'capacity', '这次需要分批读取的资料太多，已达到单次问答的读取次数上限。请缩小提问范围，或分几次问。'
+        kind, message = 'capacity', '这次需要读取的资料较多，已达到单次问答的读取次数上限。请缩小提问范围；用药问题请直接问具体药名，比如“头孢呋辛用了几天？”'
     elif 'prefetch_storage_cap' in reasons:
-        kind, message = 'capacity', '这次准备的资料内容过多，超过单次问答的读取容量。请缩小提问范围；用药问题可按具体药名或药类分别问。'
+        kind, message = 'capacity', '这次准备的资料内容较多，已超过单次问答的读取容量。请缩小提问范围；用药问题请直接问具体药名，比如“头孢呋辛用了几天？”'
     elif 'source_qa_lookup_entry_limit' in reasons:
-        kind, message = 'lookup', '这次需要补充核对的条目过多，未能完成读取。请按具体药名或药类拆开提问。'
+        kind, message = 'lookup', '这次需要补充核对的条目过多，本次未能完成回答。请直接问具体药名，比如“头孢呋辛用了几天？”'
     elif 'source_qa_lookup_entry_not_in_index' in reasons:
         kind, message = 'lookup', '系统请求读取的条目与本次资料索引对不上，未能继续查找。请重试；若仍失败，请联系管理员。'
     elif reasons & {'source_qa_lookup_shape', 'source_qa_lookup_not_text'}:

@@ -4,6 +4,8 @@ from dataclasses import replace
 import json
 import re
 import uuid
+import time
+from app.services.patient_record_runtime_source import record_metric
 
 from app.services.material_blocks.assembly import DeliverySet, Preparation, assemble
 from app.services.material_blocks.registry import BLOCKS
@@ -104,6 +106,27 @@ def requested_blocks(question):
 
 
 def prepare(conn, frozen, version, run, budget, check, *, entry_ids=None):
+    started = time.monotonic()
+    progress = dict(stage='start', responses=0, prepared_chars=0, original_pages=0, original_chars=0)
+    try:
+        return _prepare(conn, frozen, version, run, budget, check, entry_ids=entry_ids, progress=progress)
+    except BaseException as exc:
+        progress['failure'] = type(exc).__name__
+        # Budget/error codes only; never persist arbitrary exception text.
+        code = str(getattr(exc, 'detail', None) or exc)
+        progress['reason'] = code if re.fullmatch(r'(?:PATIENT_RECORD|SNAPSHOT|source_qa|medication)_[A-Za-z0-9_]+', code) else None
+        raise
+    finally:
+        prefetch = progress.pop('budget', None)
+        if prefetch is not None:
+            progress.update(responses=prefetch.responses, prepared_chars=prefetch.prepared_chars,
+                reason=prefetch.reason or progress.get('reason'),
+                prefetch_seconds=prefetch.clock()-prefetch.prefetch_started,
+                prefetch_time_exceeded=prefetch.clock()-prefetch.prefetch_started >= prefetch.limits['max_prefetch_seconds'])
+        record_metric('preparation', time.monotonic()-started, **progress)
+
+
+def _prepare(conn, frozen, version, run, budget, check, *, entry_ids=None, progress):
     context = {**frozen['patient_record_context'], 'general_run_id': frozen['patient_record_context'].get('general_run_id')}
     kinds = ['medications'] if entry_ids is not None else requested_blocks(frozen['question'])
     audit = dict(requested_dimensions=kinds, generation_id=context.get('generation_id'), facts=0,
@@ -119,13 +142,18 @@ def prepare(conn, frozen, version, run, budget, check, *, entry_ids=None):
     medication_index, exclusions, enumerated_ids, target_ids = {}, {}, set(), set()
     enumeration_finished = False
     medication_projection = None
-    def dispatch(name, params):
+    def dispatch_body(name, params):
         nonlocal medication_projection
+        progress['stage'] = ('details' if params.get('detail') else 'navigation') if name == 'patient_record_medication_list' else name
         check()
         call_id = str(uuid.uuid4())
         if name == 'patient_record_medication_list':
             if medication_projection is None:
-                projection = material_list(context)
+                started = time.monotonic()
+                try:
+                    projection = material_list(context)
+                finally:
+                    record_metric('medication_projection', time.monotonic()-started)
                 medication_projection = SourceQAMedications(medication_view(projection, frozen['question']))
                 audit['medication_projection_status'] = projection.get('status')
             result = medication_projection.page(MedicationInput(**params), navigation_only=not params.get('detail'))
@@ -135,21 +163,45 @@ def prepare(conn, frozen, version, run, budget, check, *, entry_ids=None):
             # Same host envelope as the tool catalog: compact sources rely on it.
             result = {**result, 'tool': name, 'qa_run_id': context['qa_run_id'], 'tool_call_id': call_id,
                       **{k: context.get(k) for k in ('general_run_id', 'encounter_id', 'version_id', 'parse_run_id')}}
+        if name == 'patient_record_read_original':
+            progress['original_pages'] += 1
+            progress['original_chars'] += sum(len(i.get('text', '')) for i in result.get('items', []))
         evidence.mark_returned(conn, context, call_id, result)
         # Source receipt inserts hold a foreign-key lock on this QA run. Release
         # it before the next cancellation checkpoint uses its own FOR UPDATE
         # connection, as the existing tool transport does after each delivery.
         conn.commit()
         return result
+    def dispatch(name, params):
+        started = time.monotonic()
+        phase = ('details' if params.get('detail') else 'navigation') if name == 'patient_record_medication_list' else name
+        try:
+            return dispatch_body(name, params)
+        finally:
+            record_metric('prepare_' + phase, time.monotonic()-started)
     delivery = DeliverySet(context)
     delivery.facts_first = True
     preparation = Preparation(dispatch, RunBudget(), delivery)
+    progress['budget'] = preparation.budget
+    named = None
     materials = []
     if 'medications' in kinds:
         # Every navigation, selected detail and original page uses this same budget.
         all_pairs = list(preparation.rows('patient_record_medication_list', {}))
         rows = [row for row, _ in all_pairs]
+        if entry_ids is None:
+            from app.services.patient_record_sourceqa_names import named_selection
+            named = named_selection(rows, frozen['question'], candidates=medication_projection.name_candidates())
+            if named:
+                audit['medication_selection'] = named
         selected, unknown, excluded = select_medications(rows, frozen['question'], entry_ids)
+        if named and named['selected_ids']:
+            selected = [r for r in rows if r['entry_id'] in named['selected_ids']]
+            unknown, excluded = [], []
+        elif named:
+            audit['gaps'].append(dict(code='named_medication_not_matched',
+                detail='导航未匹配请求药名，继续原文回退；不能据此认定未使用。'))
+
         selected_ids = {r['entry_id'] for r in selected}
         medication_projection.select(selected_ids if entry_ids is None else entry_ids)
         preparation.medication_rows = list(preparation.rows('patient_record_medication_list', {'detail': True})) if selected_ids else []
@@ -182,7 +234,11 @@ def prepare(conn, frozen, version, run, budget, check, *, entry_ids=None):
     def units_for(original):
         source = original['source']; page = source['page_no']
         if page not in pages:
-            pages[page] = index.page_units(conn, context, version, run, page)
+            started = time.monotonic()
+            try:
+                pages[page] = index.page_units(conn, context, version, run, page)
+            finally:
+                record_metric('page_units', time.monotonic()-started)
         if source.get('physical_spans'):
             # A read-time fragment ID is not a stored unit. Reuse the existing
             # literal physical-window mapper for each delivered intersection.
@@ -219,6 +275,7 @@ def prepare(conn, frozen, version, run, budget, check, *, entry_ids=None):
         if sum(len(u['evidence_text']) for u in matches) != len(original['text']):
             raise ValueError('PATIENT_RECORD_FACT_ORIGINAL_NOT_MAPPED')
         return matches
+    progress['stage'] = 'mapping'
     units, kept, refs = {}, [], {}
     budget.begin()
     for material in materials:
@@ -287,6 +344,7 @@ def prepare(conn, frozen, version, run, budget, check, *, entry_ids=None):
             index_complete=index_complete, target_count=len(target_ids),
             category_complete=index_complete and not medication_index and target_ids <= delivered_ids,
             target_facts_complete=target_ids <= delivered_ids)
+        audit['medication_selection'] = dict(kind='class', requested_classes=scope_classes(frozen['question']), selected_ids=sorted(selected_ids))
         audit.update(selection_policy=SELECTION_POLICY, medication_index=list(medication_index.values()),
                      category_exclusions=list(exclusions.values()),
                      target_medication_index=[medication_navigation(r) for r in rows if r['entry_id'] in target_ids])
@@ -300,6 +358,15 @@ def prepare(conn, frozen, version, run, budget, check, *, entry_ids=None):
         delivered = set(audit.get('lookup_delivered_ids', []))
         audit['lookup_unread_ids'] = sorted(set(entry_ids) - delivered)
         audit['lookup_unread_reason'] = 'fact_original_not_delivered' if audit['lookup_unread_ids'] else None
+    delivered_ids = {f.get('entry_id') for f in medication_facts}
+    if named:
+        coverage['complete'] = False
+        coverage['scope'] = 'named_medications_only' if named['selected_ids'] else 'named_unmatched_fallback'
+    if audit.get('medication_selection'):
+        audit['medication_selection'].update(navigation_total=len(enumerated_ids), delivered_ids=sorted(delivered_ids),
+            unread_ids=sorted(enumerated_ids - delivered_ids),
+            selected_unread_ids=sorted(set(audit['medication_selection']['selected_ids']) - delivered_ids))
+    progress['stage'] = 'complete'
     audit['prefetch'] = dict(responses=preparation.budget.responses, prepared_chars=preparation.budget.prepared_chars)
     audit['medication_coverage'] = coverage
     if units:

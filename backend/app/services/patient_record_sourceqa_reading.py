@@ -29,7 +29,13 @@ def auth_for(frozen):
 def live(conn,frozen,*,lock=False):
     c=frozen['patient_record_context']
     current,version,run=index.authorize(conn,auth_for(frozen),RequestedScope(requested_doc_ids=(c['document_id'],)),lock=lock)
-    index.require_index(conn,current)
+    from app.services.patient_record_runtime_source import scoped_session
+    session = scoped_session()
+    if session is not None:
+        session.check(conn, frozen, current, version)
+    row = index.require_index(conn,current)
+    if session is not None:
+        session.check_index(row)
     return current,version,run
 
 
@@ -64,11 +70,13 @@ def freeze_context(context, question, history):
 
 
 def revalidate(conn,frozen,sources,*,lock=False):
-    c,v,r=live(conn,frozen,lock=lock)
-    for original,current in zip(sources.values(),index.hydrate(conn,c,v,r,list(sources.values()))):
-        if any(original.get(k)!=current.get(k) for k in ('text','evidence_text','system_annotations','page_no','source_unit_id','source_identity','representation',
-            'physical_spans','locators','doc_title','record_document_id','evidence_recognition','recognition','scan_origin','page_handwriting_signal','handwriting_notice','usage_restrictions')):
-            raise ValueError('PATIENT_RECORD_CITATION_CHANGED')
+    from app.services.patient_record_runtime_source import full_validation
+    with full_validation():
+        c,v,r=live(conn,frozen,lock=lock)
+        for original,current in zip(sources.values(),index.hydrate(conn,c,v,r,list(sources.values()))):
+            if any(original.get(k)!=current.get(k) for k in ('text','evidence_text','system_annotations','page_no','source_unit_id','source_identity','representation',
+                'physical_spans','locators','doc_title','record_document_id','evidence_recognition','recognition','scan_origin','page_handwriting_signal','handwriting_notice','usage_restrictions')):
+                raise ValueError('PATIENT_RECORD_CITATION_CHANGED')
 
 
 def read(conn,frozen,anchors,budget,check,*,pages=(),previously_read=()):

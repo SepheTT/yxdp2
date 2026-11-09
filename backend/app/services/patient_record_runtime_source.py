@@ -1,7 +1,174 @@
 """Snapshot runtime provenance, verified against immutable originals; PDF stays unchanged."""
 import json
+import time
+from copy import deepcopy
+from contextlib import contextmanager
+from contextvars import ContextVar
+from pathlib import Path
+from threading import RLock
 from urllib.parse import quote
+
 from fastapi import HTTPException
+
+from app.core.database import fetch_one
+
+# A capability owned by one execute_run, never keyed globally by a patient/version.
+_QA_SESSION = ContextVar('record_qa_validation_session', default=None)
+_FULL_VALIDATION = ContextVar('record_qa_full_validation', default=False)
+
+
+@contextmanager
+def full_validation():
+    token = _FULL_VALIDATION.set(True)
+    try:
+        yield
+    finally:
+        _FULL_VALIDATION.reset(token)
+
+
+@contextmanager
+def qa_validation_session(frozen):
+    session = SnapshotSession(frozen) if frozen['patient_record_context'].get('source_kind') == 'mda_medcase' else None
+    token = _QA_SESSION.set(session)
+    try:
+        yield session
+    finally:
+        # to_thread may outlive a cancelled await. Its copied context must not
+        # keep an authorized capability alive after the owner has exited.
+        if session is not None:
+            session.closed = True
+        _QA_SESSION.reset(token)
+
+
+def scoped_session():
+    session = _QA_SESSION.get()
+    if session is not None and session.closed:
+        raise ValueError('PATIENT_RECORD_QA_SESSION_CLOSED')
+    return session
+
+
+def active_session():
+    session = scoped_session()
+    return None if _FULL_VALIDATION.get() else session
+
+
+def record_metric(name, seconds=0, **values):
+    session = _QA_SESSION.get()
+    if session is not None:
+        with session.mutex:
+            metric = session.metrics.setdefault(name, dict(count=0, seconds=0))
+            metric['count'] += 1
+            metric['seconds'] += seconds
+            if name == 'preparation':
+                metric.setdefault('attempts', []).append(dict(seconds=seconds, **values))
+                for key in ('responses','prepared_chars','original_pages','original_chars'):
+                    metric[key] = metric.get(key, 0) + values.pop(key, 0)
+            metric.update(values)
+
+
+class SnapshotSession:
+    def __init__(self, frozen):
+        self.context = deepcopy(frozen['patient_record_context'])
+        self.frozen_hash = frozen['hash']
+        self.closed = False
+        self.mutex = RLock()
+        self.metrics = {}
+        self.baseline = self.canonical = self.owned = self.source = None
+        self.index_identity = None
+
+    def _stamp(self, conn, version):
+        from app.services.patient_record_processing import bound_run
+        from app.core.storage import require_local_path
+        run = bound_run(conn, version)
+        asset = fetch_one(conn, 'SELECT stored_path,storage_backend,storage_key FROM files WHERE file_id=%s', (version['file_id'],))
+        if not asset:
+            raise ValueError('SNAPSHOT_ORIGINAL_CORRUPT')
+        paths = json.loads(run['artifact_paths_json'] or '{}')
+        structure = fetch_one(conn, "SELECT structure_id,version_id,parse_run_id,input_hash,status,"
+            "artifact_path,artifact_sha256,result_json,state_json FROM patient_record_structures "
+            "WHERE structure_id=%s AND version_id=%s AND parse_run_id=%s",
+            (self.context.get('structure_id'), version['version_id'], run['parse_run_id']))
+        if not structure or structure['status'] != 'complete':
+            raise ValueError('PATIENT_RECORD_INDEX_STRUCTURE_CHANGED')
+        generation = None
+        if self.context.get('generation_id'):
+            generation = fetch_one(conn, "SELECT generation_id,version_id,parse_run_id,structure_id,input_hash,status,"
+                "coverage_json, snapshot_json::jsonb->'terminology_context' AS terminology_context "
+                "FROM encounter_fact_generations WHERE generation_id=%s", (self.context['generation_id'],))
+            if not generation or any(generation[k] != self.context[k] for k in ('generation_id','version_id','parse_run_id','structure_id')):
+                raise ValueError('PATIENT_RECORD_SCOPE_CHANGED')
+            coverage = generation['coverage_json']
+            coverage = json.loads(coverage) if isinstance(coverage, str) else coverage or {}
+            if not (generation['status'] == 'published' or generation['status'] == 'superseded'
+                    and generation['terminology_context'] is not None and 'units' in coverage):
+                raise ValueError('PATIENT_RECORD_SCOPE_CHANGED')
+            # A legitimately superseded *pinned* generation is still usable.
+            generation = {k:v for k,v in generation.items() if k not in ('status','coverage_json')}
+        files = [require_local_path({**version, **asset}), Path(paths['normalized']['path']),
+                 Path(paths['manifest']['path']), Path(structure['artifact_path'])]
+        stats = []
+        for path in files:
+            st = path.stat()
+            stats.append((str(path), st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns))
+        return dict(version={k:version.get(k) for k in ('version_id','encounter_id','revision','status','document_id',
+            'file_id','file_sha256','parse_run_id','source_kind','source_metadata_json','uploaded_by')},
+            run={k:run.get(k) for k in ('parse_run_id','parse_status','parse_strategy','parser_backend','artifact_paths_json',
+                'source_document_id','source_file_id','source_file_sha256')}, asset=dict(asset),
+            structure=dict(structure), generation=generation, files=stats)
+
+    def material(self, conn, version, *, canonical=False):
+        with self.mutex:
+            if self.closed:
+                raise ValueError('PATIENT_RECORD_QA_SESSION_CLOSED')
+            if version['version_id'] != self.context['version_id']:
+                raise ValueError('PATIENT_RECORD_SCOPE_CHANGED')
+            if self.canonical is None:
+                started = time.monotonic()
+                try:
+                    before = self._stamp(conn, version)
+                    snap, directory = _load_material(conn, version)
+                    after = self._stamp(conn, version)
+                    if before != after:
+                        raise ValueError('PATIENT_RECORD_SCOPE_CHANGED')
+                    owned = deepcopy(snap)
+                    _bind_owners(owned, directory)
+                    if self.closed:
+                        raise ValueError('PATIENT_RECORD_QA_SESSION_CLOSED')
+                    # Publish the capability only after all validation succeeded.
+                    self.baseline, self.canonical, self.owned = after, (snap, directory), (owned, directory)
+                finally:
+                    record_metric('initial_full_validation', time.monotonic()-started)
+            result = deepcopy(self.canonical if canonical else self.owned)
+            if self.closed:
+                raise ValueError('PATIENT_RECORD_QA_SESSION_CLOSED')
+            return result
+
+    def check(self, conn, frozen, current, version):
+        started = time.monotonic()
+        try:
+            if self.closed or frozen['hash'] != self.frozen_hash or frozen['patient_record_context'] != self.context:
+                raise ValueError('PATIENT_RECORD_SCOPE_CHANGED')
+            keys = ('generation_id','structure_id','terminology_ref','file_id','manifest_ref','expected_detail_count','directory')
+            if any(current.get(k) != self.context.get(k) for k in keys):
+                raise ValueError('PATIENT_RECORD_SCOPE_CHANGED')
+            if self.baseline is None or self._stamp(conn, version) != self.baseline:
+                raise ValueError('PATIENT_RECORD_SCOPE_CHANGED')
+        finally:
+            record_metric('light_check', time.monotonic()-started)
+
+    def check_index(self, row):
+        identity = {k:row.get(k) for k in ('projection_id','collection_name','chunk_count')}
+        if self.index_identity is None:
+            self.index_identity = identity
+        elif identity != self.index_identity:
+            raise ValueError('PATIENT_RECORD_INDEX_MISSING_OR_STALE')
+
+
+def canonical_snapshot(conn, version):
+    """Medication's exact comparisons need units before directory ownership is added."""
+    session = active_session()
+    return session.material(conn, version, canonical=True) if session is not None else None
+
 
 def metadata(version):
     raw=version['source_metadata_json']
@@ -11,32 +178,63 @@ def metadata(version):
 SOURCE_KEYS = ('source_kind', 'source_manifest', 'source_metadata', 'manifest_ref', 'expected_detail_count')
 
 
-def snapshot_material(conn, version):
+def _load_material(conn, version):
     from app.services.patient_record_snapshots import load_snapshot, snapshot_directory
-    snap = load_snapshot(conn, version)
-    directory = snapshot_directory(conn, version, snap)
+    started = time.monotonic()
+    try:
+        snap = load_snapshot(conn, version)
+        directory = snapshot_directory(conn, version, snap)
+    finally:
+        record_metric('full_material_validation', time.monotonic()-started)
     if not snap['units'] or directory['document_structure']['status'] != 'complete':
         raise ValueError('PATIENT_RECORD_NOT_READABLE')
+    return snap, directory
+
+
+def _bind_owners(snap, directory):
     owners = {uid:d for d in directory['items'] for uid in d['unit_ids']}
     for unit in snap['units']:
         unit['source']['locator']['record_document_id'] = owners[unit['unit_id']]['document_id']
+
+
+def snapshot_material(conn, version):
+    session = active_session()
+    if session is not None:
+        return session.material(conn, version)
+    snap, directory = _load_material(conn, version)
+    _bind_owners(snap, directory)
     return snap, directory
+
+
+def snapshot_directory_proof(conn, version):
+    session = active_session()
+    if session is not None and session.canonical is not None:
+        return deepcopy(session.canonical[1])
+    return snapshot_material(conn, version)[1]
 
 
 def source_context(conn, version):
     if version.get('source_kind') != 'mda_medcase': return {}
+    session = active_session()
+    if session is not None and session.source is not None:
+        if version['version_id'] != session.context['version_id']:
+            raise ValueError('PATIENT_RECORD_SCOPE_CHANGED')
+        return deepcopy(session.source)
     snap, _ = snapshot_material(conn, version)
     from app.services.patient_record_processing import bound_run
     run = bound_run(conn, version)
     paths = json.loads(run['artifact_paths_json'])
     meta = metadata(version)
-    return dict(source_kind='mda_medcase', source_manifest=paths['manifest']['sha256'],
+    result = dict(source_kind='mda_medcase', source_manifest=paths['manifest']['sha256'],
         manifest_ref=snap['units'][0]['source']['locator']['manifest_sha256'],expected_detail_count=len(snap['payload'].data),
         source_metadata=dict(read_at=meta['source'].get('source_read_completed_at'),imported_at=meta.get('imported_at'),
             processing_mode=meta.get('processing_mode'),business_as_of=meta['source'].get('business_as_of'),
             as_of_basis=meta['source'].get('as_of_basis'),completeness=meta['source'].get('completeness'),
             notice='静态院内快照；读取时间不代表业务截至时间，医院资料完整性未建立。'),
         page_manifest=paths['manifest']['sha256'])
+    if session is not None:
+        session.source = deepcopy(result)
+    return result
 
 
 def require_readable(conn, version, run):
