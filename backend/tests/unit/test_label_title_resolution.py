@@ -440,6 +440,9 @@ class ScopeR3RealQuestionTests(unittest.TestCase):
                     self.assert_scope(case['question'], expected[case['case']])
                 elif case['case'] == 'F08':
                     self.assert_scope(case['question'], ['569e3eaa'] if case['seq'] == 37 else ['569e3eaa', '4ef59b4a', 'eed5bd79'])
+                elif case['case'] == 'B2':
+                    self.assert_scope(case['question'], ['020b71f6', '3756cbf2'] if case['seq'] < 4 else
+                        ['020b71f6', '3756cbf2', '9e9213c0', '7776ee2d', 'e4e62d36'])
                 elif case['case'] in {'G2', 'G3'}:
                     self.assert_scope(case['question'], ['020b71f6', '3756cbf2', '9e9213c0', '7776ee2d', 'e4e62d36'])
                 else:
@@ -467,11 +470,30 @@ class ScopeR3RealQuestionTests(unittest.TestCase):
     def test_comparing_question_fields_does_not_expand_a_broader_restatement(self):
         self.assert_scope('注射用苯唑西林钠-倍特药业-0.5g\n分别说明注射用苯唑西林钠(倍特药业)的禁忌和用法', ['020b71f6'])
 
+    def test_maker_without_strength_keeps_every_matching_strength(self):
+        for question in ['注射用苯唑西林钠（倍特药业）的禁忌有哪些？',
+                         '倍特药业的注射用苯唑西林钠禁忌有哪些？',
+                         '注射用苯唑西林钠-倍特药业\n禁忌有哪些？',
+                         '《注射用苯唑西林钠说明书》（倍特药业）的禁忌有哪些？']:
+            with self.subTest(question=question):
+                self.assert_scope(question, ['020b71f6', '3756cbf2'])
+
+    def test_same_title_different_content_versions_still_require_clarification(self):
+        doc = next(d for d in self.docs if d['source_document_id'].startswith('020b71f6'))
+        duplicate = dict(doc, source_document_id='other-version', source_file_sha256='different-content')
+        for question in ['注射用苯唑西林钠-倍特药业-0.5g\n禁忌有哪些？',
+                         '注射用苯唑西林钠（倍特药业）的禁忌有哪些？']:
+            with self.subTest(question=question):
+                result = freeze_delivery_requirement(question, [doc, duplicate])
+                self.assertTrue(result['needs_clarification'])
+
     def test_metoclopramide_without_maker_keeps_both_labels(self):
         self.assert_scope('盐酸甲氧氯普胺注射液的静脉给药注意事项？', ['879a5c27', '3fb79318'])
 
     def test_qualified_identity_conflicts_do_not_fall_back_to_generic_product(self):
         for question in ['注射用苯唑西林钠-不存在制药-0.5g\n禁忌？',
+                         '注射用苯唑西林钠（不存在制药）的禁忌有哪些？',
+                         '注射用苯唑西林钠（倍特药业，2g）的禁忌有哪些？',
                          '注射用苯唑西林钠-瑞阳制药-1g\n禁忌？',
                          '注射用苯唑西林钠-倍特药业-0.5g（瑞阳制药）禁忌？']:
             with self.subTest(question=question):

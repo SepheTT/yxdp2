@@ -16,7 +16,8 @@ from backend.tests.unit.test_source_qa_supplement_input_capacity import unit
 
 def frozen(history=()):
     return contract.freeze(question='各项分别是什么？', actor='u', session_id='s',
-        context={'documents': [{'source_document_id': 'doc-1'}]}, history=list(history), scope={})
+        context={'documents': [{'source_document_id': 'doc-1'}],
+                 'delivery_requirement': {'target_document_ids': ['doc-1']}}, history=list(history), scope={})
 
 
 def table_unit(i, *, whole=True):

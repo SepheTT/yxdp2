@@ -12,12 +12,17 @@ fixture = json.loads((ROOT / 'backend/tests/fixtures/source_qa_scope_real.json')
 baseline = types.ModuleType('baseline_scope')
 exec(subprocess.check_output(['git', 'show', '623e08b9c:backend/app/services/agent_composable_delivery_service.py'],
     cwd=ROOT, text=True), baseline.__dict__)
+review_baseline = types.ModuleType('review_baseline_scope')
+exec(subprocess.check_output(['git', 'show', '0708b73ae:backend/app/services/agent_composable_delivery_service.py'],
+    cwd=ROOT, text=True), review_baseline.__dict__)
 results = []
 for case in fixture['cases']:
     arguments = {'selected_document_ids': case['selected_document_ids']} if 'selected_document_ids' in case else {}
     before = baseline.freeze_delivery_requirement(case['question'], fixture['documents'], **arguments)
     after = freeze_delivery_requirement(case['question'], fixture['documents'], **arguments)
-    results.append(dict(**case, before=before, after=after,
+    review_before = review_baseline.freeze_delivery_requirement(case['question'], fixture['documents'], **arguments)
+    results.append(dict(**case, before=before, before_review_fix={k: review_before[k] for k in
+        ('target_document_ids', 'needs_clarification')}, after=after,
         effective_selected_targets=case.get('selected_document_ids') if not after['target_document_ids'] else None))
 (Path(__file__).parent / 'scope-replay.json').write_text(json.dumps(results, ensure_ascii=False, indent=2) + '\n')
 for item in results:

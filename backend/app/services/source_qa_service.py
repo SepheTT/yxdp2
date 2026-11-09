@@ -278,6 +278,7 @@ def retrieve(frozen, query, budget, deadline, check_execution, previously_read=(
     from dataclasses import replace
     current = frozen.get("retrieval_policy") == RETRIEVAL_POLICY
     phase = budget
+    reserve_bytes = 4096 if current and not supplement else 0
     if current and not supplement:
         phase = replace(budget,
             max_actions=max(budget.action_count, budget.max_actions - 1),
@@ -286,11 +287,15 @@ def retrieve(frozen, query, budget, deadline, check_execution, previously_read=(
         previously_read = [u for u in previously_read if u.get('source_type') != 'label_package']
     try:
         units, trace = _retrieve(frozen, query, phase, deadline, check_execution,
-                                previously_read, progress)
+                                previously_read, progress,
+                                whole_read_max_bytes=(max(frozen["max_read_bytes"],
+                                    frozen.get("whole_document_max_bytes") or 0) - reserve_bytes)
+                                    if _whole_target_set(frozen) else None)
     finally:
         if phase is not budget:
             budget.action_count = phase.action_count
             budget.consumed_bytes = phase.consumed_bytes
+            budget.max_total_bytes = max(budget.max_total_bytes, phase.max_total_bytes + reserve_bytes)
     if current:
         trace["reading_phase"] = "supplement" if supplement else "initial"
         trace["phase_budget"] = vars(phase).copy()
@@ -323,7 +328,11 @@ def whole_document_fits(frozen, units, document_count, *, decision=None, traces=
     sources = {}
     admit_units(frozen, sources, units)
     messages, input_bytes = generation_messages(frozen, sources, traces, None, True)
-    byte_limit = input_limit(frozen) // document_count - WHOLE_DOCUMENT_INPUT_RESERVE
+    # This is only a staged whole-read fit check, not an allowance for the
+    # ordinary path. New turns acquire that allowance after complete delivery.
+    ceiling = (max(frozen["max_input_bytes"], frozen.get("whole_document_max_input_bytes") or 0)
+        if _whole_target_set(frozen) else input_limit(frozen))
+    byte_limit = ceiling // document_count - WHOLE_DOCUMENT_INPUT_RESERVE
     token_limit = WHOLE_DOCUMENT_MAX_INPUT_TOKENS // document_count
     tokens = estimate_tokens({"messages": messages})
     if decision is not None:
@@ -344,48 +353,75 @@ def whole_document_fits(frozen, units, document_count, *, decision=None, traces=
     return input_bytes <= byte_limit and tokens <= token_limit
 
 
-def over_input(frozen, messages, input_bytes) -> bool:
+def over_input(frozen, messages, input_bytes, traces=()) -> bool:
     """Beyond the model input ceiling: bytes, and for the enlarged whole-document
     ceiling also the transport's token estimate (its hard limit is 100K)."""
-    if input_bytes > input_limit(frozen):
+    if input_bytes > input_limit(frozen, traces):
         return True
-    if input_limit(frozen) > frozen["max_input_bytes"]:
+    if input_limit(frozen, traces) > frozen["max_input_bytes"]:
         from app.services.material_blocks.run_budget import estimate_tokens
         return estimate_tokens({"messages": messages}) > WHOLE_DOCUMENT_TRANSPORT_TOKENS
     return False
 
 
-def input_limit(frozen) -> int:
+def input_limit(frozen, traces=()) -> int:
     """Model input ceiling: the frozen whole-document ceiling for a targeted turn."""
-    if whole_document_scope(frozen) and frozen.get("whole_document_max_input_bytes"):
+    if whole_document_scope(frozen, traces) and frozen.get("whole_document_max_input_bytes"):
         return max(frozen["max_input_bytes"], frozen["whole_document_max_input_bytes"])
     return frozen["max_input_bytes"]
 
 
-def whole_document_scope(frozen) -> bool:
-    """Eligible for a bounded whole-read probe; capacity decides actual delivery."""
+def _whole_target_set(frozen) -> set[str]:
+    """Only explicit, authorized targets can authorize a new whole-read probe."""
+    if (frozen.get("whole_document_scope_policy") != TOTAL_CAPACITY_POLICY
+            or frozen.get("whole_document_policy") != WHOLE_DOCUMENT_POLICY):
+        return set()
+    context = frozen.get("context") or {}
+    targets = set((context.get("delivery_requirement") or {}).get("target_document_ids") or [])
+    available = {d.get("source_document_id") for d in context.get("documents") or []}
+    return targets if targets <= available else set()
+
+
+def whole_document_scope(frozen, traces=()) -> bool:
+    """New turns earn whole-read budgets from an actual complete-set receipt.
+
+    Old frozen turns keep their original at-most-two-documents allowance.
+    Neither eligibility nor a rejected probe raises an ordinary turn's limits.
+    """
     if frozen.get("whole_document_policy") not in WHOLE_DOCUMENT_POLICIES:
         return False
+    if frozen.get("whole_document_scope_policy") == TOTAL_CAPACITY_POLICY:
+        targets = _whole_target_set(frozen)
+        return bool(targets) and any(targets <= {
+            d.get("document_id") for d in t.get("whole_document") or []
+            if d.get("fallback_path") == "whole_document" and not d.get("rejection_reason")
+        } for t in traces)
     context = frozen.get("context") or {}
     targets = (context.get("delivery_requirement") or {}).get("target_document_ids")
     documents = [d for d in context.get("documents") or [] if not targets or d.get("source_document_id") in targets]
-    return bool(documents) and (frozen.get("whole_document_scope_policy") == TOTAL_CAPACITY_POLICY
-        or len(documents) <= WHOLE_DOCUMENT_MAX_TARGETS)
+    return 0 < len(documents) <= WHOLE_DOCUMENT_MAX_TARGETS
 
 
 def _read_whole_targets(conn, *, frozen, documents, candidates, meta, auth, budget,
-                        decisions, previously_read, allowed_types, query, check_execution):
+                        decisions, previously_read, allowed_types, query, check_execution,
+                        max_total_bytes=None):
     """Stage the complete target set against one shared capacity, then charge
     one bounded read. A rejected set publishes nothing and keeps the ordinary
     query path's original action credit. ACL/version checks stay in the reader.
     """
     from app.services.document_source_reading_service import ReadingBudget, prepare_small_document_query_read
-    if previously_read or budget.action_count >= budget.max_actions or not budget.remaining_bytes:
+    if (not _whole_target_set(frozen) or previously_read
+            or budget.action_count >= budget.max_actions or not budget.remaining_bytes):
         return None
+    # Trial credit is private to the all-or-nothing read. It is never available
+    # to ranked fragments, sibling reads or supplements after a rejection.
+    whole_limit = (max_total_bytes if max_total_bytes is not None else
+        max(frozen["max_read_bytes"], frozen.get("whole_document_max_bytes") or 0))
+    remaining = max(0, whole_limit - budget.consumed_bytes)
     units, reads, source_bytes, unit_count = [], [], 0, 0
     for doc, decision in zip(documents, decisions):
         check_execution()
-        staged = ReadingBudget(max_total_bytes=budget.remaining_bytes - source_bytes, max_actions=1)
+        staged = ReadingBudget(max_total_bytes=remaining - source_bytes, max_actions=1)
         read = prepare_small_document_query_read(conn, question=query,
             candidates=[c for c in candidates if c.get('doc_id') == doc['source_document_id']],
             retrieval_meta=meta, context=doc, authorization_context=auth, budget=staged,
@@ -410,6 +446,7 @@ def _read_whole_targets(conn, *, frozen, documents, candidates, meta, auth, budg
                 fallback_path='target_sections_existing_query_read', delivered_unit_count=0)
         return None
     check_execution()
+    budget.max_total_bytes = whole_limit
     budget.begin()
     budget.consume(source_bytes, per_call_remaining=budget.remaining_bytes)
     for decision in decisions:
@@ -419,7 +456,8 @@ def _read_whole_targets(conn, *, frozen, documents, candidates, meta, auth, budg
     return units, reads
 
 
-def _retrieve(frozen, query, budget, deadline, check_execution, previously_read=(), progress=None):
+def _retrieve(frozen, query, budget, deadline, check_execution, previously_read=(), progress=None,
+              *, whole_read_max_bytes=None):
     from app.services.agent_controlled_excerpt_tool_service import _controlled_retrieval_kwargs
     from app.services.document_dual_layer_rag_service import retrieve_dual_layer_candidates
     from app.services.document_retrieval_gateway import AuthorizationContext
@@ -441,7 +479,7 @@ def _retrieve(frozen, query, budget, deadline, check_execution, previously_read=
     decisions = []
     if frozen.get('whole_document_policy') == WHOLE_DOCUMENT_POLICY:
         for doc in documents:
-            reason = ('scope_too_wide' if not whole_document_scope(frozen) else
+            reason = ('scope_too_wide' if not (whole_document_scope(frozen) or _whole_target_set(frozen)) else
                       'already_read' if any(u.get('doc_id') == doc['source_document_id'] for u in previously_read)
                       else 'no_admitted_candidate')
             decisions.append(dict(document_id=doc['source_document_id'], attempted=False,
@@ -498,10 +536,11 @@ def _retrieve(frozen, query, budget, deadline, check_execution, previously_read=
             candidates = [c for c in candidates if c["candidate_id"] not in meta["already_read_candidate_ids"]]
         if frozen.get("figure_text_policy") != FIGURE_TEXT_POLICY:
             candidates = [c for c in candidates if c.get("source_type") != "figure_text"]
-        if frozen.get('whole_document_scope_policy') == TOTAL_CAPACITY_POLICY and whole_document_scope(frozen):
+        if _whole_target_set(frozen):
             complete = _read_whole_targets(conn, frozen=frozen, documents=documents, candidates=candidates,
                 meta=meta, auth=auth, budget=budget, decisions=decisions, previously_read=previously_read,
-                allowed_types=allowed_types, query=query, check_execution=check_execution)
+                allowed_types=allowed_types, query=query, check_execution=check_execution,
+                max_total_bytes=whole_read_max_bytes)
             if complete is not None:
                 units, reads = complete
                 progress(label="资料全文读取完成", detail=f"已读取全部 {len(documents)} 份资料。" + source_summary(units))
@@ -976,25 +1015,25 @@ def admit_supplement(frozen, sources, units, traces, feedback, *, answerability=
     original_count = len(sources)
     while len(candidate_sources) > original_count:
         messages, input_bytes = generation_messages(frozen, candidate_sources, traces, feedback, False, answerability=answerability)
-        if not over_input(frozen, messages, input_bytes):
+        if not over_input(frozen, messages, input_bytes, traces):
             break
         candidate_sources.popitem()
     if frozen.get("supplement_input_policy") == SUPPLEMENT_INPUT_POLICY:
         # Even zero new sources can overflow on this lookup's scope/feedback.
         # Omit only the model projection; keep complete reads in audit traces.
         messages, input_bytes = generation_messages(frozen, candidate_sources, traces, feedback, False, answerability=answerability)
-        if over_input(frozen, messages, input_bytes):
+        if over_input(frozen, messages, input_bytes, traces):
             if traces:
                 traces[-1]["model_reading_scope_omitted"] = "supplement_input_capacity"
             messages, input_bytes = generation_messages(frozen, candidate_sources, traces, feedback, False, answerability=answerability)
-            if over_input(frozen, messages, input_bytes) and isinstance(feedback, dict):
+            if over_input(frozen, messages, input_bytes, traces) and isinstance(feedback, dict):
                 if traces:
                     traces[-1]["input_capacity_omitted_feedback"] = dict(feedback)
                 # can_lookup=False retains the end-of-lookup instruction in the
                 # existing system contract. No source or safety rule is removed.
                 feedback.clear()
                 messages, input_bytes = generation_messages(frozen, candidate_sources, traces, feedback, False, answerability=answerability)
-            if over_input(frozen, messages, input_bytes):
+            if over_input(frozen, messages, input_bytes, traces):
                 raise ValueError("source_qa_input_capacity_exceeded")
     sources.update(candidate_sources)
     return len(sources) - original_count
@@ -1186,7 +1225,7 @@ def finish(turn_id, token, answer, *, error=None):
             result["citation_normalizations"] = answer["citation_normalizations"]
         from app.services.runtime_limit_visibility import safe_source_qa_visibility as source_qa_visibility
         result['runtime_limits'] = state['runtime_limits'] = source_qa_visibility(
-            frozen, state, result, turn_id=turn_id, input_ceiling=lambda: input_limit(frozen))
+            frozen, state, result, turn_id=turn_id, input_ceiling=lambda: input_limit(frozen, state.get("traces") or []))
         append_event(state, {"success":"回答已生成", "cancelled":"已取消"}.get(result["status"], "本次未完成"),
             detail=failure["message"] if failure else "资料问答未执行独立模型核查。", terminal=result["status"])
         # Text and local source mapping commit atomically. No Review claim is made.
@@ -1319,7 +1358,7 @@ async def _execute_source_qa(frozen, *, turn_id, token, runtime_run_id,
             if index == 0 and any(t.get('record_facts_audit', {}).get('selection_policy') for t in traces):
                 if input_bytes > int(frozen['max_input_bytes'] * .70):
                     raise ValueError('patient_record_initial_delivery_target_exceeded')
-            if input_bytes > input_limit(frozen):
+            if input_bytes > input_limit(frozen, traces):
                 raise ValueError("source_qa_input_capacity_exceeded")
             checkpoint(turn_id, token, calls=index+1, input_bytes=input_bytes,
                 **({'traces': traces} if any(t.get('whole_document') for t in traces) else {}),

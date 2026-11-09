@@ -667,7 +667,18 @@ def freeze_delivery_requirement(question: str, documents: list[dict[str, Any]],
         ids, ambiguous = [], False
         for record in records:
             values = record['ids']
-            is_ambiguous = len(values) > 1 and (record['qualified'] or record['weak'])
+            matched_titles = {title: [doc_id for doc_id in doc_ids if doc_id in values]
+                for title, doc_ids in by_title.items() if any(doc_id in values for doc_id in doc_ids)}
+            products = {_product(title, labels) for title in matched_titles}
+            same_product = len(products) == 1 and "" not in products
+            # A maker may intentionally name all its strengths. That is a
+            # constrained source set, not an unresolved single-file identity.
+            # Weak cross-product names and genuinely distinct same-title
+            # versions still need a choice; never silently pick a version.
+            distinct_versions = any(len(same_content(doc_ids)) > 1 for doc_ids in matched_titles.values())
+            is_ambiguous = len(values) > 1 and (distinct_versions
+                or (record['weak'] and not record['qualified'])
+                or ((record['qualified'] or record['weak']) and not same_product))
             if is_ambiguous:
                 ambiguous_ids.update(values)
             if not values or is_ambiguous:

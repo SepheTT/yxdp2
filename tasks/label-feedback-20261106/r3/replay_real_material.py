@@ -76,7 +76,8 @@ for case, prefixes, targets in [
     with patch.object(reading, 'prepare_small_document_query_read', side_effect=read):
         result = qa._read_whole_targets(object(), frozen=frozen, documents=contexts, candidates=[], meta=meta,
             auth=SimpleNamespace(session_id='offline'), budget=budget, decisions=decisions, previously_read=(),
-            allowed_types={'paragraph', 'heading', 'table_row'}, query=question, check_execution=lambda: None)
+            allowed_types={'paragraph', 'heading', 'table_row'}, query=question, check_execution=lambda: None,
+            max_total_bytes=budget.max_total_bytes)
     assert result is not None, (case, decisions)
     units, reads = result
     sources = {}

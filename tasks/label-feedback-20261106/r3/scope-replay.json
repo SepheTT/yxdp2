@@ -17,6 +17,12 @@
       ],
       "needs_clarification": false
     },
+    "before_review_fix": {
+      "target_document_ids": [
+        "020b71f6-51b1-4e77-bf85-4882e7896b66"
+      ],
+      "needs_clarification": false
+    },
     "after": {
       "schema_version": "composable-delivery-requirement/v1",
       "source_reference_policy": "source-identity-intersection/v1",
@@ -85,6 +91,12 @@
       ],
       "needs_clarification": false
     },
+    "before_review_fix": {
+      "target_document_ids": [
+        "6f63cee7-8791-417c-a5de-fd37ca7074d2"
+      ],
+      "needs_clarification": false
+    },
     "after": {
       "schema_version": "composable-delivery-requirement/v1",
       "source_reference_policy": "source-identity-intersection/v1",
@@ -148,6 +160,12 @@
       ],
       "unmatched_scope": "available"
     },
+    "before_review_fix": {
+      "target_document_ids": [
+        "6f63cee7-8791-417c-a5de-fd37ca7074d2"
+      ],
+      "needs_clarification": false
+    },
     "after": {
       "schema_version": "composable-delivery-requirement/v1",
       "source_reference_policy": "source-identity-intersection/v1",
@@ -195,6 +213,10 @@
       "target_document_ids": [],
       "needs_clarification": false
     },
+    "before_review_fix": {
+      "target_document_ids": [],
+      "needs_clarification": false
+    },
     "after": {
       "schema_version": "composable-delivery-requirement/v1",
       "title_resolution_policy": "selected-upload-copy-title/v1",
@@ -219,6 +241,14 @@
       "output_operation_policy": "explicit-output-operation/v2",
       "bounded_status_policy": "host-owned-notice/v2",
       "mode": "explanation",
+      "target_document_ids": [
+        "eed5bd79-a9c6-49ab-8dc2-6ded838b4dec",
+        "569e3eaa-5dc7-470b-bd12-bb9a9202c9eb",
+        "4ef59b4a-0f88-4b42-88ad-1685171b73eb"
+      ],
+      "needs_clarification": false
+    },
+    "before_review_fix": {
       "target_document_ids": [
         "eed5bd79-a9c6-49ab-8dc2-6ded838b4dec",
         "569e3eaa-5dc7-470b-bd12-bb9a9202c9eb",
@@ -272,6 +302,12 @@
         "569e3eaa-5dc7-470b-bd12-bb9a9202c9eb",
         "eed5bd79-a9c6-49ab-8dc2-6ded838b4dec",
         "4ef59b4a-0f88-4b42-88ad-1685171b73eb"
+      ],
+      "needs_clarification": false
+    },
+    "before_review_fix": {
+      "target_document_ids": [
+        "569e3eaa-5dc7-470b-bd12-bb9a9202c9eb"
       ],
       "needs_clarification": false
     },
@@ -359,6 +395,12 @@
       ],
       "unmatched_scope": "available"
     },
+    "before_review_fix": {
+      "target_document_ids": [
+        "a3c55d06-b10c-4924-850c-c92b099bcb1c"
+      ],
+      "needs_clarification": false
+    },
     "after": {
       "schema_version": "composable-delivery-requirement/v1",
       "source_reference_policy": "source-identity-intersection/v1",
@@ -425,6 +467,12 @@
       ],
       "unmatched_scope": "available"
     },
+    "before_review_fix": {
+      "target_document_ids": [
+        "a3c55d06-b10c-4924-850c-c92b099bcb1c"
+      ],
+      "needs_clarification": false
+    },
     "after": {
       "schema_version": "composable-delivery-requirement/v1",
       "source_reference_policy": "source-identity-intersection/v1",
@@ -489,6 +537,12 @@
       ],
       "unmatched_scope": "available"
     },
+    "before_review_fix": {
+      "target_document_ids": [
+        "a3c55d06-b10c-4924-850c-c92b099bcb1c"
+      ],
+      "needs_clarification": false
+    },
     "after": {
       "schema_version": "composable-delivery-requirement/v1",
       "source_reference_policy": "source-identity-intersection/v1",
@@ -537,6 +591,12 @@
       ],
       "needs_clarification": false
     },
+    "before_review_fix": {
+      "target_document_ids": [
+        "a3c55d06-b10c-4924-850c-c92b099bcb1c"
+      ],
+      "needs_clarification": false
+    },
     "after": {
       "schema_version": "composable-delivery-requirement/v1",
       "source_reference_policy": "source-identity-intersection/v1",
@@ -578,6 +638,12 @@
       "target_document_ids": [
         "a088a171-fe78-4496-98dd-21e07fcc521d",
         "e37b87a6-78bd-44d3-b66b-26d677fe0669"
+      ],
+      "needs_clarification": false
+    },
+    "before_review_fix": {
+      "target_document_ids": [
+        "a088a171-fe78-4496-98dd-21e07fcc521d"
       ],
       "needs_clarification": false
     },
@@ -640,6 +706,12 @@
       "target_document_ids": [
         "e37b87a6-78bd-44d3-b66b-26d677fe0669",
         "a088a171-fe78-4496-98dd-21e07fcc521d"
+      ],
+      "needs_clarification": false
+    },
+    "before_review_fix": {
+      "target_document_ids": [
+        "e37b87a6-78bd-44d3-b66b-26d677fe0669"
       ],
       "needs_clarification": false
     },
@@ -708,6 +780,16 @@
       ],
       "needs_clarification": false
     },
+    "before_review_fix": {
+      "target_document_ids": [
+        "020b71f6-51b1-4e77-bf85-4882e7896b66",
+        "3756cbf2-bdd1-4a79-b63a-d220bdd9c6eb",
+        "9e9213c0-e48d-4fc6-a535-72d60fc8aeb2",
+        "7776ee2d-4309-4f6d-b535-ccf73631e3ea",
+        "e4e62d36-ee8d-41f4-ac11-e5737006131a"
+      ],
+      "needs_clarification": false
+    },
     "after": {
       "schema_version": "composable-delivery-requirement/v1",
       "source_reference_policy": "source-identity-intersection/v1",
@@ -754,6 +836,16 @@
       "output_operation_policy": "explicit-output-operation/v2",
       "bounded_status_policy": "host-owned-notice/v2",
       "mode": "explanation",
+      "target_document_ids": [
+        "020b71f6-51b1-4e77-bf85-4882e7896b66",
+        "3756cbf2-bdd1-4a79-b63a-d220bdd9c6eb",
+        "9e9213c0-e48d-4fc6-a535-72d60fc8aeb2",
+        "7776ee2d-4309-4f6d-b535-ccf73631e3ea",
+        "e4e62d36-ee8d-41f4-ac11-e5737006131a"
+      ],
+      "needs_clarification": false
+    },
+    "before_review_fix": {
       "target_document_ids": [
         "020b71f6-51b1-4e77-bf85-4882e7896b66",
         "3756cbf2-bdd1-4a79-b63a-d220bdd9c6eb",
@@ -828,6 +920,12 @@
         }
       ]
     },
+    "before_review_fix": {
+      "target_document_ids": [
+        "140d9619-35f2-4754-898c-f974bb6fdace"
+      ],
+      "needs_clarification": false
+    },
     "after": {
       "schema_version": "composable-delivery-requirement/v1",
       "source_reference_policy": "source-identity-intersection/v1",
@@ -882,6 +980,12 @@
       "output_operation_policy": "explicit-output-operation/v2",
       "bounded_status_policy": "host-owned-notice/v2",
       "mode": "explanation",
+      "target_document_ids": [
+        "140d9619-35f2-4754-898c-f974bb6fdace"
+      ],
+      "needs_clarification": false
+    },
+    "before_review_fix": {
       "target_document_ids": [
         "140d9619-35f2-4754-898c-f974bb6fdace"
       ],
@@ -942,6 +1046,10 @@
         }
       ]
     },
+    "before_review_fix": {
+      "target_document_ids": [],
+      "needs_clarification": true
+    },
     "after": {
       "schema_version": "composable-delivery-requirement/v1",
       "source_reference_policy": "source-identity-intersection/v1",
@@ -981,6 +1089,236 @@
           "document_title": "维生素B6片-宜昌人福药业-10mg.pdf"
         }
       ]
+    },
+    "effective_selected_targets": null
+  },
+  {
+    "case": "B2",
+    "seq": 1,
+    "question": "注射用苯唑西林钠（倍特药业）的禁忌有哪些？",
+    "before": {
+      "schema_version": "composable-delivery-requirement/v1",
+      "output_operation_policy": "explicit-output-operation/v2",
+      "bounded_status_policy": "host-owned-notice/v2",
+      "mode": "explanation",
+      "target_document_ids": [
+        "020b71f6-51b1-4e77-bf85-4882e7896b66",
+        "3756cbf2-bdd1-4a79-b63a-d220bdd9c6eb"
+      ],
+      "needs_clarification": false
+    },
+    "before_review_fix": {
+      "target_document_ids": [],
+      "needs_clarification": true
+    },
+    "after": {
+      "schema_version": "composable-delivery-requirement/v1",
+      "source_reference_policy": "source-identity-intersection/v1",
+      "source_references": [
+        {
+          "origin": "question",
+          "text": "注射用苯唑西林钠（倍特药业）",
+          "span": [
+            0,
+            14
+          ],
+          "retained_document_ids": [
+            "020b71f6-51b1-4e77-bf85-4882e7896b66",
+            "3756cbf2-bdd1-4a79-b63a-d220bdd9c6eb"
+          ],
+          "excluded_document_ids": [
+            "9e9213c0-e48d-4fc6-a535-72d60fc8aeb2",
+            "7776ee2d-4309-4f6d-b535-ccf73631e3ea",
+            "e4e62d36-ee8d-41f4-ac11-e5737006131a"
+          ],
+          "exclusion_reason": "identity_qualifier_mismatch",
+          "reason": "identity_intersection"
+        }
+      ],
+      "output_operation_policy": "explicit-output-operation/v2",
+      "bounded_status_policy": "host-owned-notice/v2",
+      "mode": "explanation",
+      "target_document_ids": [
+        "020b71f6-51b1-4e77-bf85-4882e7896b66",
+        "3756cbf2-bdd1-4a79-b63a-d220bdd9c6eb"
+      ],
+      "needs_clarification": false
+    },
+    "effective_selected_targets": null
+  },
+  {
+    "case": "B2",
+    "seq": 2,
+    "question": "倍特药业的注射用苯唑西林钠禁忌有哪些？",
+    "before": {
+      "schema_version": "composable-delivery-requirement/v1",
+      "output_operation_policy": "explicit-output-operation/v2",
+      "bounded_status_policy": "host-owned-notice/v2",
+      "mode": "explanation",
+      "target_document_ids": [
+        "020b71f6-51b1-4e77-bf85-4882e7896b66",
+        "3756cbf2-bdd1-4a79-b63a-d220bdd9c6eb"
+      ],
+      "needs_clarification": false
+    },
+    "before_review_fix": {
+      "target_document_ids": [],
+      "needs_clarification": true
+    },
+    "after": {
+      "schema_version": "composable-delivery-requirement/v1",
+      "source_reference_policy": "source-identity-intersection/v1",
+      "source_references": [
+        {
+          "origin": "question",
+          "text": "倍特药业的注射用苯唑西林钠",
+          "span": [
+            0,
+            13
+          ],
+          "retained_document_ids": [
+            "020b71f6-51b1-4e77-bf85-4882e7896b66",
+            "3756cbf2-bdd1-4a79-b63a-d220bdd9c6eb"
+          ],
+          "excluded_document_ids": [
+            "9e9213c0-e48d-4fc6-a535-72d60fc8aeb2",
+            "7776ee2d-4309-4f6d-b535-ccf73631e3ea",
+            "e4e62d36-ee8d-41f4-ac11-e5737006131a"
+          ],
+          "exclusion_reason": "identity_qualifier_mismatch",
+          "reason": "identity_intersection"
+        }
+      ],
+      "output_operation_policy": "explicit-output-operation/v2",
+      "bounded_status_policy": "host-owned-notice/v2",
+      "mode": "explanation",
+      "target_document_ids": [
+        "020b71f6-51b1-4e77-bf85-4882e7896b66",
+        "3756cbf2-bdd1-4a79-b63a-d220bdd9c6eb"
+      ],
+      "needs_clarification": false
+    },
+    "effective_selected_targets": null
+  },
+  {
+    "case": "B2",
+    "seq": 3,
+    "question": "注射用苯唑西林钠-倍特药业\n禁忌有哪些？",
+    "before": {
+      "schema_version": "composable-delivery-requirement/v1",
+      "output_operation_policy": "explicit-output-operation/v2",
+      "bounded_status_policy": "host-owned-notice/v2",
+      "mode": "explanation",
+      "target_document_ids": [
+        "020b71f6-51b1-4e77-bf85-4882e7896b66",
+        "3756cbf2-bdd1-4a79-b63a-d220bdd9c6eb",
+        "9e9213c0-e48d-4fc6-a535-72d60fc8aeb2",
+        "7776ee2d-4309-4f6d-b535-ccf73631e3ea",
+        "e4e62d36-ee8d-41f4-ac11-e5737006131a"
+      ],
+      "needs_clarification": false
+    },
+    "before_review_fix": {
+      "target_document_ids": [],
+      "needs_clarification": true
+    },
+    "after": {
+      "schema_version": "composable-delivery-requirement/v1",
+      "source_reference_policy": "source-identity-intersection/v1",
+      "source_references": [
+        {
+          "origin": "question",
+          "text": "注射用苯唑西林钠-倍特药业",
+          "span": [
+            0,
+            13
+          ],
+          "retained_document_ids": [
+            "020b71f6-51b1-4e77-bf85-4882e7896b66",
+            "3756cbf2-bdd1-4a79-b63a-d220bdd9c6eb"
+          ],
+          "excluded_document_ids": [
+            "9e9213c0-e48d-4fc6-a535-72d60fc8aeb2",
+            "7776ee2d-4309-4f6d-b535-ccf73631e3ea",
+            "e4e62d36-ee8d-41f4-ac11-e5737006131a"
+          ],
+          "exclusion_reason": "identity_qualifier_mismatch",
+          "reason": "identity_intersection"
+        }
+      ],
+      "output_operation_policy": "explicit-output-operation/v2",
+      "bounded_status_policy": "host-owned-notice/v2",
+      "mode": "explanation",
+      "target_document_ids": [
+        "020b71f6-51b1-4e77-bf85-4882e7896b66",
+        "3756cbf2-bdd1-4a79-b63a-d220bdd9c6eb"
+      ],
+      "needs_clarification": false
+    },
+    "effective_selected_targets": null
+  },
+  {
+    "case": "B2",
+    "seq": 4,
+    "question": "注射用苯唑西林钠的禁忌有哪些？",
+    "before": {
+      "schema_version": "composable-delivery-requirement/v1",
+      "output_operation_policy": "explicit-output-operation/v2",
+      "bounded_status_policy": "host-owned-notice/v2",
+      "mode": "explanation",
+      "target_document_ids": [
+        "020b71f6-51b1-4e77-bf85-4882e7896b66",
+        "3756cbf2-bdd1-4a79-b63a-d220bdd9c6eb",
+        "9e9213c0-e48d-4fc6-a535-72d60fc8aeb2",
+        "7776ee2d-4309-4f6d-b535-ccf73631e3ea",
+        "e4e62d36-ee8d-41f4-ac11-e5737006131a"
+      ],
+      "needs_clarification": false
+    },
+    "before_review_fix": {
+      "target_document_ids": [
+        "020b71f6-51b1-4e77-bf85-4882e7896b66",
+        "3756cbf2-bdd1-4a79-b63a-d220bdd9c6eb",
+        "9e9213c0-e48d-4fc6-a535-72d60fc8aeb2",
+        "7776ee2d-4309-4f6d-b535-ccf73631e3ea",
+        "e4e62d36-ee8d-41f4-ac11-e5737006131a"
+      ],
+      "needs_clarification": false
+    },
+    "after": {
+      "schema_version": "composable-delivery-requirement/v1",
+      "source_reference_policy": "source-identity-intersection/v1",
+      "source_references": [
+        {
+          "origin": "question",
+          "text": "注射用苯唑西林钠",
+          "span": [
+            0,
+            8
+          ],
+          "retained_document_ids": [
+            "020b71f6-51b1-4e77-bf85-4882e7896b66",
+            "3756cbf2-bdd1-4a79-b63a-d220bdd9c6eb",
+            "9e9213c0-e48d-4fc6-a535-72d60fc8aeb2",
+            "7776ee2d-4309-4f6d-b535-ccf73631e3ea",
+            "e4e62d36-ee8d-41f4-ac11-e5737006131a"
+          ],
+          "excluded_document_ids": [],
+          "exclusion_reason": "identity_qualifier_mismatch",
+          "reason": "identity_intersection"
+        }
+      ],
+      "output_operation_policy": "explicit-output-operation/v2",
+      "bounded_status_policy": "host-owned-notice/v2",
+      "mode": "explanation",
+      "target_document_ids": [
+        "020b71f6-51b1-4e77-bf85-4882e7896b66",
+        "3756cbf2-bdd1-4a79-b63a-d220bdd9c6eb",
+        "9e9213c0-e48d-4fc6-a535-72d60fc8aeb2",
+        "7776ee2d-4309-4f6d-b535-ccf73631e3ea",
+        "e4e62d36-ee8d-41f4-ac11-e5737006131a"
+      ],
+      "needs_clarification": false
     },
     "effective_selected_targets": null
   }
