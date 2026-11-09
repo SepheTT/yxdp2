@@ -620,9 +620,13 @@ def progress(conn,run):
     return {'status':row['status'],'label':'整理分类信息','error_code':row['error_code'],**counts}
 
 
-def current(conn,version,run):
-    return fetch_one(conn,"""SELECT * FROM encounter_fact_generations WHERE generation_id=%s AND version_id=%s
-        AND parse_run_id=%s AND status='published'""",(version['current_fact_generation_id'],version['version_id'],run['parse_run_id']))
+def current(conn,version,run,*,light=False):
+    # No pointer, no query (lists of huge records must not touch the DB for facts).
+    if not version.get('current_fact_generation_id'): return None
+    # light: lists/progress must not load the large snapshot_json column.
+    columns='generation_id,version_id,parse_run_id,structure_id,status' if light else '*'
+    return fetch_one(conn,"SELECT "+columns+""" FROM encounter_fact_generations WHERE generation_id=%s AND version_id=%s
+        AND parse_run_id=%s AND status='published'""",(version.get('current_fact_generation_id'),version['version_id'],run['parse_run_id']))
 
 
 def current_for_run(conn, version, run):
@@ -636,26 +640,25 @@ def current_selection(conn,version,run,*,directory=None,structure=_SELECT_STRUCT
     No new locks: publication uses parse -> structure while callers may already
     hold a version lock. A final complete-row check catches a concurrent switch.
     """
-    if structure is _SELECT_STRUCTURE:
-        if directory is None:
-            structure=structures.readable_row(conn,version['version_id'],run['parse_run_id'])
-        else:
-            items=directory.get('items') or []
-            sid=directory.get('structure_id') or next((d['document_id'].split(':')[0] for d in items),None)
-            if any(not d['document_id'].startswith((sid or '')+':') for d in items):
-                raise ValueError('medication_generation_scope_mismatch')
-            structure=fetch_one(conn,"SELECT * FROM patient_record_structures WHERE structure_id=%s AND version_id=%s AND parse_run_id=%s AND status='complete'",
-                (sid,version['version_id'],run['parse_run_id'])) if sid else None
-            if sid and not structure: raise ValueError('PATIENT_RECORD_CONTENT_CHANGED_RETRY')
-    columns='g.generation_id,g.version_id,g.parse_run_id,g.structure_id,g.status' if light else 'g.*'
-    generation=fetch_one(conn,'SELECT '+columns+''' FROM encounter_fact_generations g
-        JOIN encounter_versions v ON v.current_fact_generation_id=g.generation_id WHERE v.version_id=%s''',(version['version_id'],))
+    if structure is _SELECT_STRUCTURE and directory is not None:
+        items=directory.get('items') or []
+        sid=directory.get('structure_id') or next((d['document_id'].split(':')[0] for d in items),None)
+        if any(not d['document_id'].startswith((sid or '')+':') for d in items):
+            raise ValueError('medication_generation_scope_mismatch')
+        structure=fetch_one(conn,"SELECT * FROM patient_record_structures WHERE structure_id=%s AND version_id=%s AND parse_run_id=%s AND status='complete'",
+            (sid,version['version_id'],run['parse_run_id'])) if sid else None
+        if sid and not structure: raise ValueError('PATIENT_RECORD_CONTENT_CHANGED_RETRY')
+    generation=current(conn,version,run,light=light)
     result=dict(generation=None)
     if directory is not None and structure and not fetch_one(conn,"SELECT structure_id FROM patient_record_structures WHERE structure_id=%s AND status='complete'",(structure['structure_id'],)):
         raise ValueError('PATIENT_RECORD_CONTENT_CHANGED_RETRY')
     if not generation:return result
     if generation['version_id']!=version['version_id'] or generation['parse_run_id']!=run['parse_run_id']:
         raise ValueError('medication_generation_scope_mismatch')
+    if structure is _SELECT_STRUCTURE:
+        # Like the original current_for_run: no generation, no directory lookup.
+        # readable_row may hash a large snapshot manifest; lists must not pay it.
+        structure=structures.readable_row(conn,version['version_id'],run['parse_run_id'])
     if not structure or structure['status']!='complete': return result
     if generation['structure_id']==structure['structure_id']:
         if generation['status']=='published':result['generation']=generation

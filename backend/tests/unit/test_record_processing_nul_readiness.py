@@ -144,7 +144,7 @@ class ReadinessTests(unittest.TestCase):
             with self.subTest(ready=ready), patch.object(facts,'fetch_one',side_effect=rows), \
                  patch.object(facts.maintenance,'view',return_value={}), \
                  patch.object(facts.structures,'readable_row',return_value=structure):
-                self.assertEqual(bool(facts.current_for_run(None, {'version_id':'v'}, {'parse_run_id':'p'})), ready)
+                self.assertEqual(bool(facts.current_for_run(None, {'version_id':'v','current_fact_generation_id':'g'}, {'parse_run_id':'p'})), ready)
 
     def test_bind_rejects_unready_before_context_insert(self):
         for generation, directory in [(None, {}), ({'generation_id':'g','structure_id':'s'}, {'items':[],'document_structure':{'status':'pending'}}),
