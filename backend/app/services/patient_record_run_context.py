@@ -17,7 +17,7 @@ FACTS_PAUSED_MESSAGE = '分类信息已暂停整理，此技能需要分类信�
 
 SNAPSHOT_KEYS = ('user_id', 'general_run_id', 'encounter_id', 'version_id', 'document_id',
                  'file_id', 'file_sha256', 'parse_run_id', 'version_revision', 'page_manifest',
-                 'structure_id', 'generation_id', 'directory', 'terminology_ref',
+                 'structure_id', 'generation_id', 'directory', 'terminology_ref', 'facts_availability',
                  'source_kind', 'source_manifest', 'source_metadata', 'manifest_ref', 'expected_detail_count')
 
 
@@ -98,8 +98,9 @@ def version_prerequisite(version, *, conn=None, record_version_ids=None, user_id
                     raise
                 return dict(code=FACTS_NOT_READY, message='所选病历的原文还没准备好，请等待处理完成，或选择其他病历。')
             if not facts.current_for_run(conn, selected, run):
+                availability=facts.current_selection(conn,selected,run,light=True)
                 return dict(code=FACTS_NOT_READY if facts.facts_enabled() else FACTS_PAUSED,
-                    message=FACTS_NOT_READY_MESSAGE if facts.facts_enabled() else FACTS_PAUSED_MESSAGE + '。也可先打开病历原文或在病历详情中提问；没有合适版本时，请联系创建者。')
+                    message=availability.get('notice') or (FACTS_NOT_READY_MESSAGE if facts.facts_enabled() else FACTS_PAUSED_MESSAGE + '。也可先打开病历原文或在病历详情中提问；没有合适版本时，请联系创建者。'))
         return None  # Pausing generation never invalidates an existing usable snapshot.
     if not facts.facts_enabled():
         return dict(code=FACTS_PAUSED, message=FACTS_PAUSED_MESSAGE + '。也可选择已有分类信息的病历，或在病历详情中直接提问。')
@@ -115,16 +116,16 @@ def bind_run(conn, run_id, encounter_id, version_id):
         if exc.status_code==409 and exc.detail in ('PATIENT_RECORD_PARSE_NOT_FOUND','PATIENT_RECORD_NOT_READABLE'):
             raise HTTPException(409, {'code':FACTS_NOT_READY,'message':FACTS_NOT_READY_MESSAGE}) from exc
         raise
-    generation=facts.current_for_run(conn,version,run)
-    required=facts_required(conn,run_id)
-    if not generation and required:
-        if not facts.facts_enabled():
-            raise HTTPException(409, {'code':FACTS_PAUSED,'message':FACTS_PAUSED_MESSAGE})
-        raise HTTPException(409, {'code':FACTS_NOT_READY,'message':FACTS_NOT_READY_MESSAGE})
     try:
         directory=structures.directory(conn,version,run)
     except (ValueError,OSError) as exc:
         raise HTTPException(409, {'code':FACTS_NOT_READY,'message':FACTS_NOT_READY_MESSAGE}) from exc
+    availability=facts.current_selection(conn,version,run,directory=directory)
+    generation=availability.pop('generation')
+    if not generation and facts_required(conn,run_id):
+        paused=not facts.facts_enabled()
+        raise HTTPException(409, {'code':FACTS_PAUSED if paused else FACTS_NOT_READY,
+            'message':availability.get('notice') or (FACTS_PAUSED_MESSAGE if paused else FACTS_NOT_READY_MESSAGE)})
     structure_id=(generation['structure_id'] if generation else directory.get('structure_id') or
                   next((d['document_id'].split(':')[0] for d in directory['items']),None))
     if (directory.get('document_structure',{}).get('status')!='complete'
@@ -138,7 +139,7 @@ def bind_run(conn, run_id, encounter_id, version_id):
         # Optional classification reads use this same frozen generation throughout the run.
         generation_id=generation['generation_id'] if generation else None,
         structure_id=structure_id,
-        directory=directory)
+        directory=directory,facts_availability=availability)
     from app.services.patient_record_terminology import restore, LEGACY_REF
     vocabulary=restore(json.loads(generation.get('snapshot_json') or '{}').get('terminology_context')) if generation else None
     context['terminology_ref']=vocabulary.ref if vocabulary else dict(LEGACY_REF)
@@ -173,6 +174,7 @@ def start_run_context(conn, run_id, qa_run_id=None, *, lock=False):
         if qa.get('qa_run_id')!=qa_run_id or any(qa.get(k)!=context.get(k) for k in SNAPSHOT_KEYS):
             raise HTTPException(404,'PATIENT_RECORD_SCOPE_INVALID')
         context=qa
+    facts.validate_frozen(conn,context)
     return context,version,run
 
 

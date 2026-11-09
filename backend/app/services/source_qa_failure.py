@@ -11,6 +11,10 @@ def failure_notice(error, state):
             "reading": "阅读资料", "generating": "写答案", "verifying": "核验引用"}.get(stage, "处理资料")
     if "source_qa_cancelled" in lower and "expired" not in lower:
         kind, message = "cancelled", "本次资料问答已取消。"
+    elif 'medication_generation_scope_mismatch' in lower:
+        kind, message = 'reading_consistency', '读取的用药整理与这份病历对不上，本次没有作答。请重新提问；若仍失败，请联系管理员。'
+    elif any(value in lower for value in ('patient_record_content_changed_retry','patient_record_index_structure_changed')):
+        kind, message = 'reading_consistency', '病历刚刚更新，本次读取已停止。请重新提问。'
     elif 'patient_record_initial_delivery_target_exceeded' in lower:
         kind, message = 'capacity', '本次病历的用药条目较多，资料目录已超出单次问答容量。请直接问具体药名，比如“头孢呋辛用了几天？”'
     elif 'prefetch_time_cap' in reasons:

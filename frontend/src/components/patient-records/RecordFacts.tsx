@@ -232,6 +232,8 @@ export function RecordFacts({ versionId, onLocate, onPage }: {
   const [refresh, setRefresh] = useState(0);
   const [organizing, setOrganizing] = useState(false);
 
+  useEffect(() => { setSummary(null); setItems(null); }, [versionId]);
+
   useEffect(() => {
     let active = true;
     void getPatientRecordFactsSummary(versionId)
@@ -258,7 +260,7 @@ export function RecordFacts({ versionId, onLocate, onPage }: {
       for (let page = 1; ; page++) {
         const batch = await listPatientRecordFacts(versionId, dimension, page);
         result.push(...batch.items);
-        if (result.length >= batch.total || batch.items.length === 0) return result;
+        if (batch.total === null || result.length >= batch.total || batch.items.length === 0) return result;
       }
     }
     void loadAll()
@@ -304,13 +306,14 @@ export function RecordFacts({ versionId, onLocate, onPage }: {
       ) : null}
       {(!summary?.has_published || stage?.error_code === "provider_quota_exhausted") && stage ? (
         <div className="rounded-lg border border-border p-4 text-sm" role="status">
-          {stage.status === "paused" ? PATIENT_RECORD_FACTS_PAUSED_STATUS : stage.status === "not_started" ? (structureStatus === "failed"
+          {stage.notice || (stage.status === "paused" ? PATIENT_RECORD_FACTS_PAUSED_STATUS : stage.status === "not_started" ? (structureStatus === "failed"
             ? "文书目录整理失败，分类信息无法生成。原文仍然可以查阅。"
             : "文书目录整理完成后会自动开始。") :
             stage.error_code === "provider_quota_exhausted" ? "模型账号额度不足，已暂停，充值后可继续" :
             stage.status === "failed" || stage.failed > 0 ? (
               <>分类信息整理未完成：{failures[0]?.message || "部分内容处理失败"}。原文仍然可以查阅。</>
-            ) : <>正在整理分类信息：已完成 {stage.completed} / {stage.total} 项。</>}
+            ) : <>正在整理分类信息：已完成 {stage.completed} / {stage.total} 项。</>)}
+          {stage.notice && stage.error_code === "provider_quota_exhausted" ? <p>模型账号额度不足，已暂停，充值后可继续</p> : null}
         </div>
       ) : null}
       <nav aria-label="分类维度" className="flex flex-wrap gap-2">

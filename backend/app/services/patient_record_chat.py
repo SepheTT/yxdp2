@@ -138,12 +138,14 @@ def start_context(conn,session_id,user,revision,qa_run_id=None,*,lock_version=Tr
         live=source_context(conn,version)
         if any(context.get(k)!=v for k,v in live.items()):
             raise HTTPException(409,'PATIENT_RECORD_CONTENT_CHANGED_RETRY')
+        facts.validate_frozen(conn,context)
         return context,version,run
     try:
         directory=structures.directory(conn,version,run)
     except (ValueError,OSError):
         directory={'items':[],'total':0,'document_structure':{'status':'failed'}}
-    generation=facts.current(conn,version,run)
+    availability=facts.current_selection(conn,version,run,directory=directory)
+    generation=availability.pop('generation')
     context={**{k:bound[k] for k in ('binding_id','session_id','encounter_id','version_id','revision')},
              'qa_run_id':str(uuid.uuid4()),'user_id':user.user_id,'parse_run_id':run['parse_run_id'],
              'document_id':version['document_id'],'file_id':version['file_id'],'file_sha256':version['file_sha256'],
@@ -151,6 +153,7 @@ def start_context(conn,session_id,user,revision,qa_run_id=None,*,lock_version=Tr
              'generation_id':generation['generation_id'] if generation else None,
              'structure_id':directory.get('structure_id') or next((d['document_id'].split(':')[0] for d in directory['items']),None),
              'directory':directory}
+    context['facts_availability']=availability
     from app.services.patient_record_terminology import restore, LEGACY_REF
     vocabulary=restore(json.loads(generation.get('snapshot_json') or '{}').get('terminology_context')) if generation else None
     context['terminology_ref']=vocabulary.ref if vocabulary else dict(LEGACY_REF)

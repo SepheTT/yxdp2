@@ -76,7 +76,7 @@ export function RecordProgress({ versionId, canRetry, onFilter, onPage, onRetry,
     : qaIndex?.status === "failed" ? `失败：${qaIndex.reason || "请联系管理员"}` : "建立中";
   const facts = progress?.facts;
   const quotaPaused = facts?.error_code === "provider_quota_exhausted";
-  const factsText = quotaPaused ? "模型账号额度不足，已暂停，充值后可继续" : facts?.status === "paused"
+  const factsText = facts?.notice ? facts.notice + (quotaPaused ? " 模型账号额度不足，已暂停，充值后可继续" : "") : quotaPaused ? "模型账号额度不足，已暂停，充值后可继续" : facts?.status === "paused"
     ? PATIENT_RECORD_FACTS_PAUSED_STATUS : facts?.status === "published"
     ? facts.failed ? "部分未能整理" : "已整理"
     : facts?.status === "failed" || (facts?.failed && facts.completed === facts.total)

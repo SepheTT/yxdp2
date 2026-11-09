@@ -283,7 +283,7 @@ class Status(unittest.TestCase):
                 write=stack.enter_context(patch('app.services.patient_record_qa_store.write_terminal'))
                 asyncio.run(service.execute_run('s',object(),'r',(c,state,{})))
                 self.assertEqual(state['result']['status'],'failed')
-                self.assertIn('问答索引',state['result']['gaps'][0]['reason'])
+                self.assertIn('病历刚刚更新' if code=='PATIENT_RECORD_INDEX_STRUCTURE_CHANGED' else '问答索引',state['result']['gaps'][0]['reason'])
                 self.assertEqual(state['result']['calls'],0)
                 run.assert_not_awaited();warm.assert_not_called();write.assert_called_once()
 
@@ -306,7 +306,7 @@ class Status(unittest.TestCase):
                 schedule.assert_called_once_with(schedule_conn.__enter__.return_value,'v')
                 self.assertEqual(schedule_conn.__enter__.return_value.commit.called,schedule_error is None)
                 self.assertTrue(finish_conn.__enter__.return_value.commit.called)
-                self.assertIn('问答索引正在建立',state['result']['gaps'][0]['reason'])
+                self.assertIn('病历刚刚更新' if code=='PATIENT_RECORD_INDEX_STRUCTURE_CHANGED' else '问答索引正在建立',state['result']['gaps'][0]['reason'])
                 self.assertEqual(warning.called,schedule_error is not None)
 
     def test_progress_projects_stale_as_building(self):

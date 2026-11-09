@@ -15,6 +15,7 @@ export type PatientRecordSource = {
   page_handwriting_signal?:boolean;
 };
 export type PatientRecordResult = {
+  facts_availability?: { reason?: "stale_structure"; maintenance_status?: string; notice?: string };
   source_refresh?:import('./api').PatientRecordRefresh;
   kind?:'patient_record_qa'; source_kind?:string;source_metadata?:{read_at?:string;notice?:string}; upload_sequence?:number; uploaded_at?:string;
   model_name?:string; comparison?:boolean;

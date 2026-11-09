@@ -49,6 +49,27 @@ require.cache[apiPath] = {
   },
 } as never;
 
+test("maintenance remains active under the global pause and stops on failure", async () => {
+  const { act, cleanup, render, screen, waitFor } = await import("@testing-library/react");
+  const { RecordProgress } = await import("./RecordProgress");
+  const rebuilding = "病历结构已更新，用药整理正在重建。本次先按病历原文查找。";
+  current = { ...complete,
+    document_structure: { status: "complete", label: "目录", completed_windows: 1, total_windows: 1 },
+    sourceqa_index: { status: "complete" },
+    facts: { status: "running", label: "用药整理", completed: 1, total: 3, failed: 0,
+      reason: "stale_structure", maintenance_status: "running", notice: rebuilding },
+  };
+  render(<RecordProgress versionId="v" canRetry={false} />);
+  await waitFor(() => assert.ok(screen.getByText(`整理分类信息：${rebuilding}`)));
+  assert.ok(poll);
+  const failed = "病历结构已更新，用药整理暂未完成。你可以先查看原文；需要完整用药清单的检查请稍后重试。";
+  current = { ...current, facts: { ...current.facts!, status: "failed", maintenance_status: "failed", notice: failed } };
+  await act(async () => { poll?.(); });
+  await waitFor(() => assert.ok(screen.getByText(`整理分类信息：${failed}`)));
+  assert.equal(poll, null);
+  cleanup(); current = running;
+});
+
 test("real progress polls while running, stops at completion, and retries a failed page", async () => {
   const { act, cleanup, fireEvent, render, screen, waitFor } = await import("@testing-library/react");
   const { RecordProgress } = await import("./RecordProgress");

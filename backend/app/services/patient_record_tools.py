@@ -34,7 +34,7 @@ def metadata(conn,ctx):
             WHERE generation_id=%s GROUP BY dimension""",(ctx['generation_id'],)):
             counts[row['dimension']]={k:row[k] for k in ('count','needs_review')}
     return {'dimensions':counts,'classification_status':'published' if ctx['generation_id'] else 'unavailable',
-            'generation_id':ctx['generation_id']}
+            'has_published':bool(ctx['generation_id']),'generation_id':ctx['generation_id'],**(ctx.get('facts_availability') or {})}
 
 
 def _patient_record_overview(conn,ctx,version,run,args,call_id):
@@ -49,7 +49,7 @@ def _patient_record_overview(conn,ctx,version,run,args,call_id):
             'low_confidence_pages':[r['page_no'] for r in rows if r['quality_grade']=='低可信度'],
             'needs_review_pages':[r['page_no'] for r in rows if r['quality_grade']=='需核对'],
             'scan_origin_pages':scan_pages,
-            'notice':'计数不代表事实完整；未报警也不代表转录完整。'+
+            'notice':(ctx.get('facts_availability') or {}).get('notice','')+'计数不代表事实完整；未报警也不代表转录完整。'+
                      (SCAN_HINT+'。' if scan_pages else '')}
 
 

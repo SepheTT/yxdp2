@@ -109,6 +109,13 @@ def supersede_others(conn,version_id,run,sid):
     execute(conn,"""UPDATE patient_record_structures SET status='superseded',lease_token=NULL,updated_at=%s
         WHERE version_id=%s AND parse_run_id=%s AND structure_id<>%s AND status<>'superseded'""",
         (utc_now_iso(),version_id,run,sid))
+    from app.services import patient_record_fact_maintenance as maintenance
+    execute(conn, """UPDATE patient_record_structures SET state_json=jsonb_set(state_json::jsonb,
+        '{facts_maintenance,status}', '"superseded"'::jsonb)::text
+        WHERE version_id=%s AND parse_run_id=%s AND structure_id<>%s
+        AND state_json::jsonb->'facts_maintenance'->>'status' IN ('requested','pending','running')""",
+        (version_id,run,sid))
+    maintenance.register(conn,version_id,run,sid)
 
 
 def schedule_run(conn,run):

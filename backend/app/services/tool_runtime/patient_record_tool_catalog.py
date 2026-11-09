@@ -112,7 +112,7 @@ def execute_general_tool(conn, run_id, name, params):
         label = '分类清单' if name == 'patient_record_list_records' else '用药清单'
         result = paginate(name, [], dict(status='classification_unavailable', total=None,
             citation_eligible=False, generation_id=None,
-            notice=label + '未就绪，请读原文；清单可能不完整，未就绪不代表没有记录。'), args.cursor, args.page_size)
+            notice=(context.get('facts_availability') or {}).get('notice') or label + '未就绪，请读原文；清单可能不完整，未就绪不代表没有记录。'), args.cursor, args.page_size)
     elif name=='patient_record_medication_list':
         from app.services.patient_record_medication_tool import bounded_list, material_list
         from app.services.material_blocks.assembly import MATERIAL_FETCH

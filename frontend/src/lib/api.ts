@@ -2495,6 +2495,8 @@ export type PatientRecordDimension =
 export type PatientRecordFactsProgress = {
   status: "not_started" | "pending" | "running" | "failed" | "published" | "superseded" | "paused";
   label: string; completed: number; total: number; failed: number; error_code?: string | null;
+  reason?: "stale_structure"; maintenance_status?: "required" | "requested" | "pending" | "running" | "failed" | "cancelled" | "superseded" | "completed";
+  notice?: string;
 };
 export type PatientRecordFactSource = {
   source_id: string; version_id: string; parse_run_id: string;
@@ -2519,6 +2521,7 @@ export type PatientRecordFactsSummary = {
   version_id: string; parse_run_id: string; voided: boolean;
   dimensions: Record<PatientRecordDimension, { count: number; needs_review: number }>;
   facts: PatientRecordFactsProgress; has_published: boolean;
+  reason?: "stale_structure"; notice?: string;
   failures: { page_no: number | null; message: string; reason_code: string }[];
   source_kind?: "pdf" | "mda_medcase"; processing_mode?: "readable_only" | "full";
   narrative_status?: "not_started" | "running" | "complete" | "partial";
@@ -2539,7 +2542,7 @@ export type PatientRecordHisMedication = {
 };
 export type PatientRecordFactList = {
   version_id: string; parse_run_id: string; voided: boolean;
-  items: PatientRecordFact[]; total: number; page: number; page_size: number;
+  items: PatientRecordFact[]; total: number | null; page: number; page_size: number;
 };
 export type PatientRecordDocumentStructure = {
   status: "waiting" | "pending" | "running" | "failed" | "complete" | "superseded";
