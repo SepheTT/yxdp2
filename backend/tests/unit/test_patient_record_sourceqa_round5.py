@@ -11,7 +11,7 @@ from app.services import patient_record_sourceqa_reading as reading
 from app.services import patient_record_sourceqa_index as index
 from app.services.document_source_reading_service import ReadingBudget
 from app.services.source_qa_service import generation_messages, admit_units
-from tests.unit.test_patient_record_sourceqa_facts import parent
+from tests.unit.test_patient_record_sourceqa_facts import parent, fake_medication_projection
 from tests.unit.test_patient_record_sourceqa_review_batches import fixture, supported
 
 
@@ -64,7 +64,7 @@ class Selection(unittest.TestCase):
             stack.enter_context(patch.object(index,'page_units',return_value=[physical]))
             stack.enter_context(patch('app.services.patient_record_qa_evidence.mark_returned'))
             stack.enter_context(patch('app.services.patient_record_medication_tool.material_list',return_value={'status':'complete'}))
-            stack.enter_context(patch('app.services.patient_record_medication_tool.bounded_list',return_value=dict(items=[row],has_more=False,status='complete')))
+            stack.enter_context(patch('app.services.patient_record_medication_tool.SourceQAMedications',return_value=fake_medication_projection(row)))
             reader=stack.enter_context(patch.dict('app.services.patient_record_slim_tools.EXECUTORS', {
                 'patient_record_read_original':lambda *a:dict(items=[dict(text=text,source=source)],has_more=False)}))
             units,audit=facts.prepare(MagicMock(),frozen,{}, {},ReadingBudget(max_total_bytes=24000,max_actions=3),lambda:None,
@@ -102,8 +102,8 @@ class Selection(unittest.TestCase):
         self.assertEqual(materials['medication_index'],[])
 
     def test_unknown_or_cross_record_lookup_id_does_not_mint_a_fact(self):
-        _,units,audit=self.prepare({'a'*24})
-        self.assertEqual(units,[]);self.assertEqual(audit['lookup_delivered_ids'],[])
+        with self.assertRaisesRegex(ValueError, 'source_qa_lookup_entry_not_in_index'):
+            self.prepare({'a'*24})
         self.assertEqual(facts.lookup_entry_ids('核对 m_'+ 'b'*24 +' 和 '+ 'a'*24),{'a'*24,'b'*24})
         self.assertEqual(facts.lookup_entry_ids('prefix'+ 'b'*24+'suffix'),set())
 

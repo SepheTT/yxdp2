@@ -27,6 +27,23 @@ def parent(text, his=False):
     return result
 
 
+def fake_medication_projection(row):
+    """Fixed-ID reader fixture; real grouping/selection is tested separately."""
+    from app.services.patient_record_medication_tool import medication_navigation
+    projection = MagicMock()
+    selected = set()
+    def select(ids):
+        if not set(ids) <= {row['entry_id']}:
+            raise ValueError('source_qa_lookup_entry_not_in_index')
+        selected.update(ids)
+    def page(args, *, navigation_only=False):
+        items = [medication_navigation(row)] if navigation_only else ([row] if row['entry_id'] in selected else [])
+        return dict(items=items, has_more=False, status='complete')
+    projection.select.side_effect = select
+    projection.page.side_effect = page
+    return projection
+
+
 class FactDelivery(unittest.TestCase):
     def prepare(self, question, category='medication_order', cap=24000, generation='g', his=False, text=None, fragment=False, separator='\n'):
         text = text or '合成药 开始：2026-10-01 12:00 停止：2026-10-03 06:00'
@@ -58,7 +75,7 @@ class FactDelivery(unittest.TestCase):
             stack.enter_context(patch.object(index, 'page_units', return_value=[p]))
             stack.enter_context(patch('app.services.patient_record_qa_evidence.mark_returned', side_effect=lambda *a: dirty.update(locked=True)))
             stack.enter_context(patch('app.services.patient_record_medication_tool.material_list', return_value={}))
-            stack.enter_context(patch('app.services.patient_record_medication_tool.bounded_list', return_value=dict(items=[medication],has_more=False)))
+            stack.enter_context(patch('app.services.patient_record_medication_tool.SourceQAMedications', return_value=fake_medication_projection(medication)))
             stack.enter_context(patch.dict('app.services.patient_record_slim_tools.EXECUTORS', {
                 'patient_record_list_records': lambda *args: dict(items=[record],has_more=False),
                 'patient_record_read_original': lambda *args: dict(items=[dict(text=text,source=source)],has_more=False)}))
@@ -211,3 +228,93 @@ class ReviewerMaterials(unittest.IsolatedAsyncioTestCase):
         with patch.object(enhanced,'call',side_effect=capture):
             self.assertTrue(await enhanced.assess(dict(body='医嘱跨度42.0 小时（跨 2 个日期）[S1]',source_ids=['S1']),
                 sources,time.monotonic()+10,'semantic_review'))
+
+
+class PrefilterBudgets(unittest.TestCase):
+    def pipeline(self, budget, original):
+        from app.services import patient_record_medication_tool as med
+        from app.services.material_blocks.assembly import Preparation, DeliverySet
+        from tests.unit.test_patient_record_medication_tool import sourceqa_fixture
+        projection = med.SourceQAMedications(sourceqa_fixture(600))
+        calls = []
+        def dispatch(name, params):
+            calls.append(name)
+            if name == 'patient_record_read_original':
+                return original()
+            return projection.page(med.MedicationInput(**params), navigation_only=not params.get('detail'))
+        p = Preparation(dispatch, budget, DeliverySet({}))
+        rows = [r for r, _ in p.rows('patient_record_medication_list', {})]
+        self.assertEqual(len(rows), 600)
+        projection.select({rows[300]['entry_id']})
+        p.medication_rows = list(p.rows('patient_record_medication_list', {'detail': True}))
+        self.assertEqual(len(p.medication_rows), 1)
+        return p, calls
+
+    def original(self, text='原文'):
+        return dict(items=[dict(text=text, source=dict(citation_eligible=True, source_ref='r', start=0, end=len(text)))],
+                    has_more=True, continuation='next')
+
+    def test_response_cap_at_128_includes_navigation_details_and_continuations(self):
+        from app.services.material_blocks.run_budget import RunBudget, BudgetExceeded
+        budget = RunBudget(clock=lambda: 0)
+        p, calls = self.pipeline(budget, self.original)
+        nav_and_detail = budget.responses
+        self.assertGreater(nav_and_detail, 2)
+        with self.assertRaisesRegex(BudgetExceeded, 'prefetch_response_cap'):
+            p.original({'unit_id': 'u'}, max_packages=200)
+        self.assertEqual(budget.responses, 128)
+        self.assertEqual(len(calls), 128)
+        self.assertEqual(calls.count('patient_record_read_original'), 128 - nav_and_detail)
+
+    def test_45_second_boundary_never_starts_another_original(self):
+        from app.services.material_blocks.run_budget import RunBudget, BudgetExceeded
+        now = [0]
+        budget = RunBudget(clock=lambda: now[0])
+        def original():
+            now[0] = 45
+            return self.original()
+        p, calls = self.pipeline(budget, original)
+        before = budget.responses
+        with self.assertRaisesRegex(BudgetExceeded, 'prefetch_time_cap'):
+            p.original({'unit_id': 'u'}, max_packages=200)
+        self.assertEqual(budget.responses, before + 1)
+        self.assertEqual(calls.count('patient_record_read_original'), 1)
+
+    def test_exact_million_chars_accepted_next_response_stops(self):
+        from app.services.material_blocks.run_budget import RunBudget, BudgetExceeded
+        from app.services.patient_record_output_budget import size
+        budget = RunBudget(clock=lambda: 0)
+        payloads = []
+        p, calls = self.pipeline(budget, lambda: payloads.pop(0))
+        # Fixed-width source end keeps the envelope length stable while padding.
+        payload = self.original('')
+        payload['items'][0]['source']['end'] = 1000000
+        payload['items'][0]['text'] = '字' * (1000000 - budget.prepared_chars - size(payload))
+        self.assertEqual(budget.prepared_chars + size(payload), 1000000)
+        payloads.extend([payload, self.original()])
+        before = budget.responses
+        with self.assertRaisesRegex(BudgetExceeded, 'prefetch_storage_cap'):
+            p.original({'unit_id': 'u'}, max_packages=200)
+        self.assertEqual(budget.responses, before + 2)
+        self.assertGreater(budget.prepared_chars, 1000000)
+        self.assertEqual(len(calls), budget.responses)
+
+    def test_preparations_do_not_share_projection_across_version_or_generation(self):
+        from app.services import patient_record_medication_tool as med
+        from tests.unit.test_patient_record_medication_tool import sourceqa_fixture
+        raw = sourceqa_fixture(600)
+        context = dict(user_id='u', qa_run_id='q', version_id='v', parse_run_id='p', encounter_id='e', generation_id='g')
+        check = MagicMock()
+        with patch.object(med, 'load_list', return_value=raw) as load, \
+             patch.object(med, 'entry_groups', wraps=med.entry_groups) as grouped, \
+             patch('app.services.patient_record_qa_evidence.mark_returned'):
+            for version, generation in [('v', 'g'), ('v2', 'g'), ('v2', 'g2')]:
+                frozen = dict(question='用了哪些抗菌药？', patient_record_context={**context, 'version_id':version, 'generation_id':generation})
+                units, audit = facts.prepare(MagicMock(), frozen, {}, {}, ReadingBudget(), check)
+                self.assertEqual(units, [])
+                self.assertEqual(len(audit['medication_index']), 600)
+                self.assertEqual(audit['medication_coverage']['enumerated_count'], 600)
+                self.assertFalse(audit['medication_coverage']['index_complete'])  # partial fixture
+            self.assertEqual(load.call_count, 3)
+            self.assertEqual(grouped.call_count, 3)
+            self.assertGreater(check.call_count, 30)

@@ -58,6 +58,7 @@ export function PatientRecordAnswer({result,onPage}:{result:PatientRecordResult;
     </article>;
   });
   return <section className="space-y-3 rounded border p-4" aria-label="病历问答答案">
+    {result.facts_availability?.notice ? <p role="status">{result.facts_availability.notice}</p> : null}
     {result.status==='failed' && !result.answer_body && gaps.length ? <p role="alert">{reviewText(gaps[0].reason)}</p> : null}
     <VerificationStatus outcome={result.publication_outcome} issues={issues}
       label={result.publication_outcome==='published_with_notice'||result.publication_outcome==='unverified_with_notice' ? undefined : statusLabels[result.semantic_review||'']}>
@@ -71,7 +72,7 @@ export function PatientRecordAnswer({result,onPage}:{result:PatientRecordResult;
     {renderFacts(result.facts||[])}
     {result.background?.length?<details><summary className="cursor-pointer">背景</summary>{renderFacts(result.background)}</details>:null}
     {result.other_related?.length?<details><summary className="cursor-pointer">其他相关记载</summary>{renderFacts(result.other_related)}</details>:null}
-    {!result.answer_body&&!result.facts?.length&&result.status!=='running'?<p>在本版已查范围内未找到足够的、已核实的信息。</p>:null}
+    {!result.answer_body&&!result.facts?.length&&!['running','failed','cancelled'].includes(result.status || '')?<p>在本版已查范围内未找到足够的、已核实的信息。</p>:null}
     {(result.citations||[]).map(source=><details key={source.citation}>
       <summary className="cursor-pointer">[{source.citation}] {citationLocationLabel(source)} · {source.document_title||source.document_type||'病历文书'} · 原文</summary>
       <blockquote className="whitespace-pre-wrap border-l pl-3">{source.excerpt}</blockquote>

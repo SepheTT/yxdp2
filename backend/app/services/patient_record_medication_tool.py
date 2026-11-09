@@ -85,7 +85,7 @@ def navigation(source):
     }
 
 
-def slim_list(result, args):
+def entry_groups(result, args):
     partitions = result['partitions']
     selected_ids = set(partitions.get(args.partition, [])) if args.partition else set(
         partitions.get('order', []) + partitions.get('discharge_medication', []))
@@ -102,15 +102,22 @@ def slim_list(result, args):
         if item['classification'] != 'drug':
             fields['name_raw'] = item.get('name_raw')
         key = identity([result['list_id'], fields])
-        entry = groups.setdefault(key, {**fields, 'entry_id': key, 'citation_eligible': False,
+        group = groups.setdefault(key, ({**fields, 'entry_id': key, 'citation_eligible': False,
             'reference_only': args.partition in REFERENCE_PARTITIONS,
-            'reference_note': REFERENCE_ONLY_NOTE if args.partition in REFERENCE_PARTITIONS else None,
-            'occurrences': []})
-        entry['occurrences'].append({**{k: item.get(k) for k in
-            ('item_id', 'group_id', 'group_member_index', 'group_raw')},
-            'sources': [navigation(s) for s in item['sources']]})
-    entries = list(groups.values())
+            'reference_note': REFERENCE_ONLY_NOTE if args.partition in REFERENCE_PARTITIONS else None}, []))
+        group[1].append(item)
+    return list(groups.values())
+
+
+def slim_list(result, args, *, groups=None):
+    groups = entry_groups(result, args) if groups is None else groups
+    entries = [{**fields, 'occurrences': [{**{k: item.get(k) for k in
+        ('item_id', 'group_id', 'group_member_index', 'group_raw')},
+        'sources': [navigation(s) for s in item['sources']]} for item in members]}
+        for fields, members in groups]
     page = entries[args.cursor:args.cursor + args.page_size]
+    partitions = result['partitions']
+    all_items = [i for bucket in ('items', 'unresolved_items', 'excluded_items') for i in result[bucket]]
     summaries = {}
     for partition in PARTITIONS:
         ids = set(partitions.get(partition, []))
@@ -157,9 +164,13 @@ def execute(context, args):
 
 def bounded_list(result, args, *, material_sources=False):
     """Catalog default: semantic values, occurrence counts/pages, no audit ledger."""
-    from app.services.patient_record_output_budget import paginate
     total = sum(len(result[key]) for key in ('items', 'unresolved_items', 'excluded_items'))
     full = slim_list(result, args.model_copy(update={'cursor': 0, 'page_size': max(1, total)}))
+    return bounded_page(result, args, full, material_sources=material_sources)
+
+
+def bounded_page(result, args, full, *, material_sources=False):
+    from app.services.patient_record_output_budget import paginate
     items = []
     for entry in full['items']:
         if args.detail and not material_sources:
@@ -201,6 +212,48 @@ def bounded_list(result, args, *, material_sources=False):
             citation_policy=('仅供导航，必须按明细／单元读原文后引用；参考分区仅供参考，可能不全；partial 不证明完整。'
                 if result.get('source_kind')=='mda_medcase' else '仅供导航，必须按页读原文后引用；参考分区仅供参考，可能不全；partial 不证明完整。')),
         args.cursor, args.page_size)
+
+
+def medication_navigation(row):
+    return dict(entry_id=row['entry_id'], name=row.get('name') or row.get('name_raw'),
+        has_start=row.get('has_start', bool(row.get('start_time'))),
+        has_stop=row.get('has_stop', bool(row.get('stop_time'))))
+
+
+class SourceQAMedications:
+    """Preparation-local grouping; project source locations only after selection."""
+    def __init__(self, result):
+        self.result = result
+        self.groups = entry_groups(result, MedicationInput())
+        self.navigation = [medication_navigation(fields) for fields, _ in self.groups]
+        self.full = None
+        self.selected_groups = None
+
+    def name_candidates(self):
+        # Host-only candidate names; public navigation and grouping IDs stay exact.
+        return {fields['entry_id']: [fields.get(k) for k in ('name','name_raw','canonical_name') if fields.get(k)]
+                for fields, _ in self.groups}
+
+    def select(self, entry_ids):
+        if not set(entry_ids) <= {r['entry_id'] for r in self.navigation}:
+            raise ValueError('source_qa_lookup_entry_not_in_index')
+        self.selected_groups = [g for g in self.groups if g[0]['entry_id'] in entry_ids]
+        self.full = None
+
+    def page(self, args, *, navigation_only=False):
+        from app.services.patient_record_output_budget import paginate
+        if navigation_only:
+            return paginate('patient_record_medication_list', self.navigation,
+                dict(list_id=self.result['list_id'], status=self.result['status'], total=len(self.navigation),
+                    citation_policy='derived_navigation_only; read original before citing'),
+                args.cursor, args.page_size)
+        if self.selected_groups is None:
+            raise ValueError('record_medications_not_selected')
+        if self.full is None:
+            # The host dispatch has already checkpointed and charged prefetch.
+            self.full = slim_list(self.result, MedicationInput().model_copy(update={
+                'page_size': max(1, len(self.selected_groups))}), groups=self.selected_groups)
+        return bounded_page(self.result, args, self.full, material_sources=True)
 
 
 def complete_material_entries(context, entries):

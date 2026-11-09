@@ -1,0 +1,21 @@
+{
+  "app_file": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stale-facts/backend/app/__init__.py",
+  "related_backend_modules": 82,
+  "backend_tests": 1068,
+  "skipped": 16,
+  "backend_status": "OK",
+  "frontend_record_suite": "PASS",
+  "answer_dom": "PASS",
+  "tsc": "PASS",
+  "database_names": [
+    "record_stale_facts_codex_20261110_test"
+  ],
+  "database_connections": 5690,
+  "nonlocal_attempts": 0,
+  "synthetic_fake_calls": 5,
+  "idempotent_extra_calls": 0,
+  "deployed": false,
+  "existing_data_repaired": false,
+  "real_model_calls": 0,
+  "verdict": "DONE"
+}

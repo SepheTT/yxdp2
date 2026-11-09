@@ -1,0 +1,270 @@
+
+> pharmacy-review-mvp-frontend@0.1.0 test:patient-records
+> node --import tsx src/lib/patient-records.test.ts && node --import tsx src/lib/patient-record-reading.test.ts && node --import tsx src/components/patient-records/RecordStatusBanner.dom.test.tsx && node --import tsx src/components/patient-records/RecordProgress.dom.test.tsx && node --import tsx src/components/patient-records/RecordWorkspace.dom.test.tsx && node --import tsx src/components/patient-records/RecordFacts.dom.test.tsx && node --import tsx src/components/patient-records/RecordTranscript.dom.test.tsx && node --import tsx src/components/patient-records/RecordReader.dom.test.tsx && node --import tsx src/components/patient-records/RecordTableViewer.dom.test.tsx && node --import tsx src/components/patient-records/PatientRecordUploadPage.dom.test.tsx && node --import tsx src/components/patient-records/HisSourceList.dom.test.tsx && node --import tsx src/components/patient-records/PatientRecordsPage.dom.test.tsx && node --import tsx src/components/patient-records/PatientRecordDetailPage.dom.test.tsx && node --import tsx src/components/patient-records/RecordVersionPanel.dom.test.tsx && node --import tsx src/components/patient-records/RecordMergeDialog.dom.test.tsx && node --import tsx src/components/patient-records/PatientRecordM5BPage.dom.test.tsx && node --import tsx src/components/chat/PatientRecordChat.test.tsx && node --import tsx src/components/chat/PatientRecordPicker.dom.test.tsx && node --import tsx src/components/skill-run/PatientRecordRun.dom.test.tsx && node --import tsx src/components/patient-records/RecordSnapshotReader.dom.test.tsx && node --import tsx src/components/patient-records/RecordSearch.dom.test.tsx && node --import tsx src/components/chat/PatientRecordAnswer.dom.test.tsx && node --import tsx src/components/chat/PatientRecordSnapshotAnswer.dom.test.tsx && node --import tsx src/components/skill-run/PatientRecordReport.items.dom.test.tsx && node --import tsx src/components/skill-run/ReportSources.dom.test.tsx && node --import tsx src/components/chat/PatientRecordSnapshotChat.dom.test.tsx && node --import tsx src/components/patient-records/RecordReadiness.dom.test.tsx
+
+✔ oversized medication index explains how to narrow the question (0.599542ms)
+✔ conflicting recognized numbers require a choice; single values are preselected (0.751542ms)
+✔ manual addition and recognized correction require a basis (0.079459ms)
+✔ parser coordinates highlight the right area after page rotation (0.133083ms)
+✔ list filters round trip without putting search text in the URL (0.30175ms)
+✔ HIS return URLs preserve tab and pagination without source filter values (0.070417ms)
+✔ both navigation branches expose records to standard users only (0.139417ms)
+✔ chat first cannot enter any record route; viewer can read but cannot write (0.489958ms)
+✔ patient display uses record number and hospital when name is absent (0.126333ms)
+✔ voiding the only active version explains that the record will be hidden (0.132708ms)
+✔ numbers confirmed by several versions are shown once (0.075083ms)
+✔ unchanged inpatient number and admission date preserve recognized bytes and need no basis (0.0625ms)
+✔ paused classification: runnable when the directory is ready, and the paused code has its own message (0.142292ms)
+ℹ tests 13
+ℹ suites 0
+ℹ pass 13
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 10.192958
+✔ page coordinates use the 2x PNG scale and keep the same CSS position (1.271916ms)
+✔ table HTML is reduced to escaped cell text and structural spans (54.229958ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 64.525583
+✔ pending identity shows real received state and permits original reading (5.150541ms)
+✔ voided version keeps explicit recovery guidance (0.227458ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 15.9805
+✔ maintenance remains active under the global pause and stops on failure (172.61325ms)
+✔ real progress polls while running, stops at completion, and retries a failed page (56.464166ms)
+✔ document directory stage remains visible and polling continues after recognition (12.7485ms)
+✔ classification stage shows completed work and keeps polling until publication (12.965708ms)
+✔ paused classification stops polling and says the original stays readable (18.915958ms)
+✔ QA index keeps polling after other stages and displays success or failure (11.737166ms)
+✔ HIS progress counts details, polls and retries transcription without page APIs (34.553792ms)
+✔ zero-detail snapshot shows a terminal explanation and Beijing read time (6.947792ms)
+ℹ tests 8
+ℹ suites 0
+ℹ pass 8
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 331.168875
+✔ reading modes retain page and selected block; unsafe table markup stays inert; failed page retries (515.045333ms)
+✔ quality summary filters the page list without labelling reliable pages (44.12975ms)
+✔ a source returns to comparison, selects its block, and calls the location callback (55.923584ms)
+✔ directory starts at its first block; search stays open across hits and separates empty from failure (77.94475ms)
+✔ page list uses coverage grade and the reading view shows its hint (19.32125ms)
+✔ comparison and transcription both show the scan origin of a selected text block (16.061333ms)
+✔ snapshot workspace never mounts PDF page hooks or reader (7.01325ms)
+✔ rebuilding directory keeps previous documents usable and switches after publication (12.4435ms)
+ℹ tests 8
+ℹ suites 0
+ℹ pass 8
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 751.387833
+✔ each classified fact with an OCR source shows its own scan hint (183.7365ms)
+✔ stale facts remove old classifications and poll the maintenance receipt (7.396875ms)
+✔ eight dimension counts and a descriptive empty state (37.98175ms)
+✔ billing shows source amounts and eight navigation items without calculating totals (16.704917ms)
+✔ lab keeps units separate, puts unknown time in its own column, and only shows source flags (49.932375ms)
+✔ medication preserves raw fields and flags unclear combinations without inferred status (13.996041ms)
+✔ every row can reach its exact source and expose additional page-only sources (22.66125ms)
+✔ pending, failure, published gaps, and not-started states keep the original readable (28.607ms)
+✔ paused classification without published facts says the original stays readable (5.619541ms)
+✔ HIS eight dimensions show exact detail sources, gaps and closed runtime entries (13.958959ms)
+✔ legacy narrative upgrade retries submission and keeps published facts while organizing (40.840459ms)
+✔ HIS v2 shows explicit missing fields and recorded allergen (8.205083ms)
+✔ HIS JSON-only frequency is visible as unbound, not source absence (15.673166ms)
+✔ HIS facts distinguish structured fields, model extraction and original prose and refresh after supplementation (2512.66275ms)
+ℹ tests 14
+ℹ suites 0
+ℹ pass 14
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2963.45925
+✔ table notices distinguish numeric alignment from a structural defect (154.820333ms)
+✔ reading view separates other text and old unit lists still render (7.619583ms)
+✔ coverage hint is gentle, links to original, and disappears on a complete page (9.314958ms)
+✔ OCR units on a mixed page carry a visible scan hint in transcription and comparison (2.092ms)
+✔ existing page handwriting signal is labelled as suspected, not assigned to a unit (2.280666ms)
+✔ inline image markers are styled annotations and preserve table presentation (3.769917ms)
+✔ snapshot raw text preserves whitespace and renders literal markup (73.294083ms)
+ℹ tests 7
+ℹ suites 0
+ℹ pass 7
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 269.032042
+✔ original renders dashed display-coordinate regions, survives zoom, clears stale page hints (137.116459ms)
+✔ snapshot text highlighter uses code points including emoji and newlines (47.158667ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 187.347791
+✔ defective tables show original text; sound tables show merged, blank and unknown cells (241.083208ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 244.29925
+✔ empty identity after upload polls until candidates appear without reload (266.455083ms)
+✔ hospital-unconfirmed append is selectable only after explicit confirmation; conflicts stay disabled (673.168333ms)
+✔ admission-date append requires one in-app check for one or both warnings (653.190541ms)
+✔ HIS identity confirmation replays JSON fields without a PDF reader or fake page (25.983417ms)
+✔ two unchanged recognized candidates can be confirmed without a modification basis (15.529417ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1637.496958
+✔ shared table, pagination, Enter/code and immediate/date filters; retry uses same read key (280.174208ms)
+✔ zero details use secondary explanation, disable read and explain on hover (19.363459ms)
+✔ typing debounce and shared empty/loading/error states (423.759625ms)
+✔ read rows link directly to the exact encounter/version and put reread in More (47.935458ms)
+✔ pending identity keeps the version entry; zero details allow View but disable reread with reason (26.552375ms)
+✔ selection survives paging; selected records read 3 at a time with one key each and a status per row (200.903041ms)
+✔ select / unselect the whole page; selection stops at 100 with a notice (246.911958ms)
+ℹ tests 7
+ℹ suites 0
+ℹ pass 7
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1249.094041
+✔ tabs replace the table, keep URL through refresh/history and scope upload to My records (295.833959ms)
+✔ HIS pagination persists in URL and read navigation carries the return destination (25.509791ms)
+✔ read permission hides HIS tab even when URL requests it (16.624ms)
+✔ pending HIS rows display frozen source number or HIS fallback while PDF retains filename (22.389959ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 4
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 363.330959
+✔ missing records render a clean state and version guidance needs multiple versions (270.408625ms)
+✔ confirmed HIS version uses snapshot workspace and blocks unready skill entry (22.027458ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 303.035334
+✔ version panel shows status, current/default markers and version-specific actions (210.376041ms)
+✔ merged versions retain their original numbering and show their origin (12.288583ms)
+✔ snapshot version labels read time and remains unavailable for analysis (9.459083ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 3
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 244.512625
+✔ merge dialog handles empty and non-selectable conflict hints (217.549792ms)
+✔ merge choices start empty and conflict reload preserves choice with updated comparison (38.525042ms)
+✔ hospital-unconfirmed merge candidate is selectable and requires an explicit choice (19.640667ms)
+✔ admission-date merge candidate lists its check, alongside hospital when present (27.706041ms)
+✔ duplicate identity confirmations appear once while distinct numbers remain visible (14.976375ms)
+✔ comparison, similarity and candidate label use aggregated hospitals and sources (25.645292ms)
+✔ a field with an additional distinct value is not called a match (11.96975ms)
+✔ candidate label omits missing visit fields (11.047458ms)
+✔ separate and defer choices do not submit a merge (28.164458ms)
+ℹ tests 9
+ℹ suites 0
+ℹ pass 9
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 398.674333
+✔ rapid switches keep one version across the workspace and drop stale responses (197.312625ms)
+✔ failed switch preserves the old version and historical banner links to default (34.574667ms)
+✔ void and restore wording is version scoped; conflict refreshes count before reconfirmation (69.905ms)
+✔ old encounter link announces destination and offers navigation (7.31025ms)
+✔ record detail blocks unready runs and unlocks after published facts (10.737041ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 322.990375
+PatientRecordChat: passed
+PatientRecordChat structured refresh gate error: passed
+PatientRecordPicker + PatientRecordChat DOM: passed
+S4 DOM: primary pin, secondary selector, identical object request, failed/partial list, structured report and ordinary run passed
+✔ snapshot workspace reads exact version text/raw JSON, highlights code points and has zero PDF calls (308.088541ms)
+✔ empty snapshot is explicit; stale detail URL does not jump to first detail (19.253875ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 331.45275
+✔ snapshot search paginates, preserves locator and distinguishes no result from incomplete/empty (223.224ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 226.063166
+PatientRecordAnswer citation and failure display: passed
+PatientRecordAnswer typed locator and notice: passed (1 scenario)
+病历台账只展开问题、人工和没查成条目 passed
+Source disclosure: page links, physical spans, preserved excerpt and hidden internal IDs passed
+PatientRecordChat historical originals and prerun changed/fallback: passed (3 scenarios)
+✔ centre disables unreadied default version and enables published version selection (112.916208ms)
+✔ batch preselection cannot dispatch unreadied facts (32.181208ms)
+✔ readiness API error without stage data uses the shared generic explanation (0.228208ms)
+✔ paused classification names the pending directory in centre and EncounterSelector, then enables selection (30.938125ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 4
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 712.063292
+
+PatientRecordAnswer citation and failure display: passed
+
+TypeScript: npx tsc --noEmit --incremental false: exit 0
+
+改动摘要：维护状态、轮询和答案提示已完成；测试结果：病历 DOM 整组、答案 DOM、tsc 通过。verdict：DONE（离线验证）。

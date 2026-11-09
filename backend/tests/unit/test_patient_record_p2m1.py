@@ -126,6 +126,7 @@ class BindingTests(unittest.TestCase):
 
     def test_context_rejects_parse_and_page_drift_and_other_run_user(self):
         import json
+        self.enterContext(patch.object(self.chat.facts,'validate_frozen')) # tuple validation has real PG coverage
         ctx={**self.bound,'qa_run_id':'r','user_id':'a','parse_run_id':'p','page_manifest':'h','version_revision':1,'generation_id':'g1'}
         with patch.object(self.chat,'binding',return_value=(self.bound,self.version)), patch.object(self.chat.processing,'bound_run',return_value={'parse_run_id':'p'}), patch.object(self.chat,'page_manifest',return_value='h'), patch.object(self.chat,'fetch_one',side_effect=lambda *a:{'context_json':json.dumps(ctx)}):
             self.assertEqual(self.chat.start_context(None,'s',self.user,1,'r')[0]['generation_id'],'g1')

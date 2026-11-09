@@ -1,0 +1,26 @@
+PatientRecordAnswer citation and failure display: passed
+✔ src/components/chat/PatientRecordAnswer.dom.test.tsx (2335.058792ms)
+PatientRecordAnswer: passed
+PatientRecordAnswer source QA trial: passed
+PatientRecordAnswer enhanced: 5 states passed
+PatientRecordAnswer unverified history: passed
+PatientRecordAnswer display regressions: passed
+✔ src/components/chat/PatientRecordAnswer.test.tsx (1404.178ms)
+PatientRecordChat live DOM: 2 terminal-order replays passed; immediate question, terminal answer, no refresh, no late progress resurrection
+✔ src/components/chat/PatientRecordChat.live.dom.test.tsx (5514.319667ms)
+PatientRecordAnswer typed locator and notice: passed (1 scenario)
+✔ src/components/chat/PatientRecordSnapshotAnswer.dom.test.tsx (2354.793417ms)
+PatientRecordChat historical originals and prerun changed/fallback: passed (3 scenarios)
+✔ src/components/chat/PatientRecordSnapshotChat.dom.test.tsx (2387.436875ms)
+source QA shared card, replay, inline timeline, failure/cancel and enhanced compatibility passed
+✔ src/components/chat/SourceQaProgress.dom.test.tsx (2064.3535ms)
+source QA state, AST citations, live-source rendering and explicit enhancement-prefill tests passed
+✔ src/components/chat/SourceQaSources.dom.test.tsx (2679.800292ms)
+ℹ tests 7
+ℹ suites 0
+ℹ pass 7
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 5526.208417

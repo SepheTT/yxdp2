@@ -1,0 +1,33 @@
+{
+  "saved_frozen_contexts_valid": 4,
+  "results": [
+    {
+      "label": "MC02321",
+      "enumerated": 519,
+      "selected": 7,
+      "unknown": 456,
+      "excluded": 56,
+      "index_only_input_bytes": 77625,
+      "initial_input_target": 67200,
+      "error": "patient_record_initial_delivery_target_exceeded",
+      "failure": {
+        "kind": "capacity",
+        "stage": "retrieving",
+        "message": "本次用药条目较多，只提供编号索引也超出单次问答容量。请按具体药名或药类拆开提问。"
+      },
+      "scope": "Index-only lower bound: no diagnosis/selected originals/answerability; not full answer or prepared input."
+    },
+    {
+      "label": "MC00941",
+      "enumerated": 26,
+      "selected": 0,
+      "unknown": 23,
+      "excluded": 3,
+      "index_only_input_bytes": 12331,
+      "initial_input_target": 67200,
+      "error": null,
+      "failure": null,
+      "scope": "Index-only lower bound: no diagnosis/selected originals/answerability; not full answer or prepared input."
+    }
+  ]
+}

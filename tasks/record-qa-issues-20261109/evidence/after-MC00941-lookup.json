@@ -1,0 +1,84 @@
+{
+  "label": "MC00941-lookup",
+  "binding_id": "b84cbcf0-ad0a-44c3-b225-90d35e9a9aa4",
+  "app_file": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-record-qa/backend/app/__init__.py",
+  "elapsed_seconds": 0.8246079999953508,
+  "prefetch_seconds": 0.7543333329958841,
+  "status": "stopped_before_first_receipt_register",
+  "scope": "Actual prepare to receipt boundary; checkpoint read-only live only; no state/receipt writes, model or external retrieval. Not full-answer acceptance.",
+  "pages": [
+    {
+      "kind": "navigation",
+      "page": 1,
+      "page_count": 1,
+      "chars": 2902,
+      "items": 26
+    },
+    {
+      "kind": "selected_details",
+      "page": 1,
+      "page_count": 7,
+      "chars": 6547,
+      "items": 3
+    },
+    {
+      "kind": "selected_details",
+      "page": 2,
+      "page_count": 7,
+      "chars": 7169,
+      "items": 4
+    },
+    {
+      "kind": "selected_details",
+      "page": 3,
+      "page_count": 7,
+      "chars": 7155,
+      "items": 4
+    },
+    {
+      "kind": "selected_details",
+      "page": 4,
+      "page_count": 7,
+      "chars": 6625,
+      "items": 3
+    },
+    {
+      "kind": "selected_details",
+      "page": 5,
+      "page_count": 7,
+      "chars": 5995,
+      "items": 3
+    },
+    {
+      "kind": "selected_details",
+      "page": 6,
+      "page_count": 7,
+      "chars": 6639,
+      "items": 3
+    },
+    {
+      "kind": "selected_details",
+      "page": 7,
+      "page_count": 7,
+      "chars": 6666,
+      "items": 3
+    }
+  ],
+  "projection_loads": 1,
+  "checkpoints": 9,
+  "selected": 23,
+  "enumerated": 26,
+  "returned_pages": 8,
+  "returned_chars": 49698,
+  "prefetch_responses": 9,
+  "prepared_chars": 49698,
+  "requested_ids_count": 23,
+  "limits": {
+    "max_prefetch_seconds": 45,
+    "max_prefetch_responses": 128,
+    "max_prepared_chars": 1000000
+  },
+  "sql_count": 233,
+  "sql_seconds": 0.19941891223425046,
+  "audit_counts": {}
+}

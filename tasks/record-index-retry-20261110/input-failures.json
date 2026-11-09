@@ -1,0 +1,19 @@
+{
+  "missing_original": {
+    "version_id": "5d9a8e1a-d759-48f0-a8b6-15d53c12243e",
+    "resolved_original_exists": false,
+    "shadow_original_exists": false,
+    "original_under_tmp": false
+  },
+  "empty_input": {
+    "version_id": "e52d5c53-af59-43d9-8242-32c14d554c55",
+    "pages": [
+      {
+        "status": "failed",
+        "count": 1
+      }
+    ],
+    "units": 0,
+    "nonblank_text_units": 0
+  }
+}

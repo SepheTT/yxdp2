@@ -1,0 +1,6 @@
+test_actual_read_only_service_uses_host_frozen_generation (backend.tests.unit.test_patient_record_medication_tool.MedicationServicePG.test_actual_read_only_service_uses_host_frozen_generation) ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 0.997s
+
+OK

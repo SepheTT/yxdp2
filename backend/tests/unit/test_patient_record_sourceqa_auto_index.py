@@ -74,9 +74,7 @@ class Schedule(unittest.TestCase):
 
     def test_valid_manual_index_running_failed_and_voided_skip(self):
         cases=[(pointer(),VERSION),({**pointer(),'status':'running'},VERSION),
-            ({**pointer(),'status':'failed'},VERSION),(None,{**VERSION,'status':'voided'}),
-            ({**pointer(),'status':'failed','projection_id':'old',
-              'error_code':'PATIENT_RECORD_RETRIEVAL_ENDPOINT_NOT_AUTHORIZED'},VERSION)]
+            ({**pointer(),'status':'failed'},VERSION),(None,{**VERSION,'status':'voided'})]
         for row,version in cases:
             with self.subTest(row=row,version=version),ExitStack() as stack:
                 write=self.setup_schedule(stack,row,version=version)
@@ -243,7 +241,7 @@ class Work(unittest.TestCase):
         for attempt,status in ((1,'pending'),(2,'pending'),(3,'failed')):
             _,_,write=self.run_job(TimeoutError('secret'),attempt)
             self.assertEqual(write.call_args.args[2][0],status)
-            self.assertEqual(write.call_args.args[2][1],'PATIENT_RECORD_INDEX_BUILD_FAILED')
+            self.assertEqual(write.call_args.args[2][1],'PATIENT_RECORD_INDEX_TIMEOUT')
 
     def test_expired_owner_does_not_build(self):
         with patch.object(jobs,'claim',return_value={'lease_token':'old'}),patch.object(jobs,'get_conn',return_value=MagicMock()), \
@@ -278,14 +276,14 @@ class Status(unittest.TestCase):
             with self.subTest(code=code),ExitStack() as stack:
                 stack.enter_context(patch.object(service,'get_conn',return_value=MagicMock()))
                 stack.enter_context(patch.object(service,'fetch_one',return_value={'cancel_requested':False,'state_json':'{"status":"running"}'}))
-                stack.enter_context(patch.object(service.reading,'freeze_context',return_value={'deadline_seconds':360}))
+                stack.enter_context(patch.object(service.reading,'freeze_context',return_value={'deadline_seconds':360,'patient_record_context':c}))
                 stack.enter_context(patch.object(service.reading,'live',side_effect=ValueError(code)))
                 warm=stack.enter_context(patch.object(service.reading,'warm_reranker'))
                 run=stack.enter_context(patch('app.services.source_qa_service.execute_source_qa',new_callable=AsyncMock))
                 write=stack.enter_context(patch('app.services.patient_record_qa_store.write_terminal'))
                 asyncio.run(service.execute_run('s',object(),'r',(c,state,{})))
                 self.assertEqual(state['result']['status'],'failed')
-                self.assertIn('问答索引',state['result']['gaps'][0]['reason'])
+                self.assertIn('病历刚刚更新' if code=='PATIENT_RECORD_INDEX_STRUCTURE_CHANGED' else '问答索引',state['result']['gaps'][0]['reason'])
                 self.assertEqual(state['result']['calls'],0)
                 run.assert_not_awaited();warm.assert_not_called();write.assert_called_once()
 
@@ -299,7 +297,7 @@ class Status(unittest.TestCase):
                     stack.enter_context(patch.object(service,'get_conn',side_effect=(
                         preflight_conn,schedule_conn,finish_conn)))
                     stack.enter_context(patch.object(service,'fetch_one',return_value={'cancel_requested':False,'state_json':'{"status":"running"}'}))
-                    stack.enter_context(patch.object(service.reading,'freeze_context',return_value={'deadline_seconds':360}))
+                    stack.enter_context(patch.object(service.reading,'freeze_context',return_value={'deadline_seconds':360,'patient_record_context':c}))
                     stack.enter_context(patch.object(service.reading,'live',side_effect=ValueError(code)))
                     schedule=stack.enter_context(patch.object(jobs,'schedule_version',side_effect=schedule_error))
                     warning=stack.enter_context(patch.object(service.logging,'getLogger',return_value=MagicMock())).return_value.warning
@@ -308,7 +306,7 @@ class Status(unittest.TestCase):
                 schedule.assert_called_once_with(schedule_conn.__enter__.return_value,'v')
                 self.assertEqual(schedule_conn.__enter__.return_value.commit.called,schedule_error is None)
                 self.assertTrue(finish_conn.__enter__.return_value.commit.called)
-                self.assertIn('问答索引正在建立',state['result']['gaps'][0]['reason'])
+                self.assertIn('病历刚刚更新' if code=='PATIENT_RECORD_INDEX_STRUCTURE_CHANGED' else '问答索引正在建立',state['result']['gaps'][0]['reason'])
                 self.assertEqual(warning.called,schedule_error is not None)
 
     def test_progress_projects_stale_as_building(self):

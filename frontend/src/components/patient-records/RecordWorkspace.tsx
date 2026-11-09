@@ -141,7 +141,7 @@ function PdfRecordWorkspace({ versionId, page, pageCount, filter, onFilter, onPa
       for (let next = 0; ; next += 500) {
         const batch = await listPatientRecordPages(versionId, "all", 500, next);
         result.push(...batch.items);
-        if (result.length >= batch.total || batch.items.length === 0) return result;
+        if (batch.total === null || result.length >= batch.total || batch.items.length === 0) return result;
       }
     }
     void loadPages()

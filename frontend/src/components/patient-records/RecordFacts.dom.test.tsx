@@ -88,6 +88,30 @@ require.cache[apiPath] = {
   },
 } as never;
 
+test("stale facts remove old classifications and poll the maintenance receipt", async () => {
+  const { act, cleanup, render, screen, waitFor } = await import("@testing-library/react");
+  const { RecordFacts } = await import("./RecordFacts");
+  let tick: (() => void) | null = null;
+  const originalSet = window.setInterval, originalClear = window.clearInterval;
+  window.setInterval = ((callback: () => void) => { tick = callback; return 1; }) as typeof window.setInterval;
+  window.clearInterval = (() => { tick = null; }) as typeof window.clearInterval;
+  try {
+    const notice = "病历结构已更新，用药整理正在重建。本次先按病历原文查找。";
+    data = { basic_info: [fact("basic_info", { name: "旧分类", value: "旧值" })] };
+    currentSummary = { ...baseSummary, has_published: false,
+      facts: { ...baseSummary.facts, status: "running", reason: "stale_structure", maintenance_status: "running", notice } };
+    render(<RecordFacts versionId="v" onLocate={() => {}} onPage={() => {}} />);
+    await waitFor(() => assert.ok(screen.getByText(notice)));
+    assert.ok(tick); assert.equal(screen.queryByText("旧分类"), null);
+    assert.equal(screen.queryByText(/暂未整理到基本信息/), null);
+    currentSummary = { ...currentSummary, facts: { ...currentSummary.facts, status: "paused", maintenance_status: "cancelled",
+      notice: "病历结构已更新，用药整理已暂停。你可以先查看原文或直接提问。" } };
+    await act(async () => { tick?.(); });
+    await waitFor(() => assert.ok(screen.getByText(/用药整理已暂停/)));
+    assert.equal(tick, null);
+  } finally { cleanup(); window.setInterval = originalSet; window.clearInterval = originalClear; currentSummary = baseSummary; }
+});
+
 test("eight dimension counts and a descriptive empty state", async () => {
   const { cleanup, fireEvent, render, screen, waitFor } = await import("@testing-library/react");
   const { RecordFacts } = await import("./RecordFacts");
