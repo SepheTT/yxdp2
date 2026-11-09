@@ -1,0 +1,47 @@
+{
+  "label": "MC00941",
+  "binding_id": "b84cbcf0-ad0a-44c3-b225-90d35e9a9aa4",
+  "app_file": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-record-qa/backend/app/__init__.py",
+  "elapsed_seconds": 0.24477454205043614,
+  "prefetch_seconds": 0.18124908400932327,
+  "status": "prepare_returned_no_receipt_needed",
+  "scope": "Actual prepare to receipt boundary; checkpoint read-only live only; no state/receipt writes, model or external retrieval. Not full-answer acceptance.",
+  "pages": [
+    {
+      "kind": "navigation",
+      "page": 1,
+      "page_count": 1,
+      "chars": 2902,
+      "items": 26
+    }
+  ],
+  "projection_loads": 1,
+  "checkpoints": 1,
+  "selected": 0,
+  "enumerated": 26,
+  "returned_pages": 1,
+  "returned_chars": 2902,
+  "prefetch_responses": 1,
+  "prepared_chars": 2902,
+  "requested_ids_count": null,
+  "limits": {
+    "max_prefetch_seconds": 45,
+    "max_prefetch_responses": 128,
+    "max_prepared_chars": 1000000
+  },
+  "sql_count": 78,
+  "sql_seconds": 0.05821316479705274,
+  "audit_counts": {
+    "facts": 0,
+    "computed": 0,
+    "medication_coverage": {
+      "complete": false,
+      "enumerated_count": 26,
+      "delivered_count": 0,
+      "index_complete": false,
+      "target_count": 0,
+      "category_complete": false,
+      "target_facts_complete": true
+    }
+  }
+}

@@ -1,16 +1,30 @@
 """Host-owned failure presentation; never changes answer acceptance rules."""
+import re
 
 
 def failure_notice(error, state):
     code = str(error or "")
     lower = code.lower()
+    reasons = set(re.findall(r'[a-z][a-z0-9_]+', lower))
     stage = state.get("stage", "retrieving")
     step = {"queued": "等待后台处理", "retrieving": "检索", "supplementing": "检索",
             "reading": "阅读资料", "generating": "写答案", "verifying": "核验引用"}.get(stage, "处理资料")
     if "source_qa_cancelled" in lower and "expired" not in lower:
         kind, message = "cancelled", "本次资料问答已取消。"
     elif 'patient_record_initial_delivery_target_exceeded' in lower:
-        kind, message = 'capacity', '本次用药条目较多，改为编号索引后仍超出读取容量。请按具体药名或药类拆开提问。'
+        kind, message = 'capacity', '本次病历的用药条目较多，资料目录已超出单次问答容量。请直接问具体药名，比如“头孢呋辛用了几天？”'
+    elif 'prefetch_time_cap' in reasons:
+        kind, message = 'timeout', '准备这次问题所需的资料用时过长，本次未能完成回答。请缩小提问范围；用药问题请直接问具体药名，比如“头孢呋辛用了几天？”'
+    elif 'prefetch_response_cap' in reasons:
+        kind, message = 'capacity', '这次需要读取的资料较多，已达到单次问答的读取次数上限。请缩小提问范围；用药问题请直接问具体药名，比如“头孢呋辛用了几天？”'
+    elif 'prefetch_storage_cap' in reasons:
+        kind, message = 'capacity', '这次准备的资料内容较多，已超过单次问答的读取容量。请缩小提问范围；用药问题请直接问具体药名，比如“头孢呋辛用了几天？”'
+    elif 'source_qa_lookup_entry_limit' in reasons:
+        kind, message = 'lookup', '这次需要补充核对的条目过多，本次未能完成回答。请直接问具体药名，比如“头孢呋辛用了几天？”'
+    elif 'source_qa_lookup_entry_not_in_index' in reasons:
+        kind, message = 'lookup', '系统请求读取的条目与本次资料索引对不上，未能继续查找。请重试；若仍失败，请联系管理员。'
+    elif reasons & {'source_qa_lookup_shape', 'source_qa_lookup_not_text'}:
+        kind, message = 'lookup', '系统生成的补充查找请求格式不正确，未能继续读取资料。请重试；若仍失败，请联系管理员。'
     elif any(value in lower for value in ("timeout", "deadline", "expired", "time_cap")):
         kind = "timeout"
         message = (f"模型服务当前较慢，本次在规定时间内没有完成。停在{step}这一步。"

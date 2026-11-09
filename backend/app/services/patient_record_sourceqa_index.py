@@ -248,9 +248,9 @@ def require_index(conn, context):
     from app.core.config import get_settings
     if 'directory' in context:
         if context.get('source_kind')=='mda_medcase':
-            from app.services.patient_record_runtime_source import snapshot_material
+            from app.services.patient_record_runtime_source import snapshot_directory_proof
             version=fetch_one(conn,'SELECT * FROM encounter_versions WHERE version_id=%s',(context['version_id'],))
-            _,current=snapshot_material(conn,version)
+            current=snapshot_directory_proof(conn,version)
         else:
             current=load_directory(conn,{'version_id':context['version_id']},{'parse_run_id':context['parse_run_id']})
         if projection({**context,'directory':current})!=projection(context):

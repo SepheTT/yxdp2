@@ -41,7 +41,12 @@ def load_medication_snapshot(conn, scope: MedicationScope):
         if (version.get('source_kind')!='mda_medcase' or frozen.get('source_kind')!='mda_medcase' or
                 frozen.get('manifest_ref')!=scope.manifest_ref or frozen.get('expected_detail_count')!=scope.expected_detail_count):
             raise ValueError('medication_frozen_transcription_unavailable')
-        live=his.load_snapshot(conn,version); directory=his.snapshot_directory(conn,version,live)
+        from app.services.patient_record_runtime_source import canonical_snapshot
+        verified = canonical_snapshot(conn, version)
+        if verified is None:
+            live=his.load_snapshot(conn,version); directory=his.snapshot_directory(conn,version,live)
+        else:
+            live, directory = verified
         # v2's fact input omits the redundant row payload in unit.content. The
         # immutable original, every live unit, details and manifest are still
         # fully verified. This adapts source reading, not medication reasoning.

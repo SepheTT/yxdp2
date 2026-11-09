@@ -275,3 +275,62 @@ class SourceQaOperationNoticeTests(unittest.TestCase):
         view=core_to_ui_messages([row])[0]
         self.assertEqual(view['sourceQa']['display'],public['display'])
         self.assertEqual(view['content'],row['content']);self.assertNotIn('秘密',json.dumps(view))
+
+
+class RecordLookupContract(unittest.TestCase):
+    def parse(self, query, ids=None):
+        import json
+        return parse_answer(json.dumps(dict(kind='lookup', query=query)), {}, transport_complete=True,
+                            record_lookup_entry_ids=ids)
+
+    def test_original_23_ids_583_chars_requires_patient_opt_in(self):
+        ids = [f'{n:024x}' for n in range(23)]
+        query = 'entry_id:' + ','.join(ids)
+        self.assertEqual(len(query), 583)
+        self.assertEqual(self.parse(query, set(ids))['query'], query)
+        with self.assertRaisesRegex(ValueError, 'lookup_shape'):
+            self.parse(query)  # Ordinary source QA never gets the exemption.
+        for allowed in (None, set(ids)):
+            with self.assertRaisesRegex(ValueError, 'lookup_shape'):
+                self.parse('文' * 201, allowed)
+
+    def test_list_counts_precede_deduplication_and_preserve_order(self):
+        from app.services.source_qa_contract import record_lookup_ids
+        ids = [f'{n:024x}' for n in range(33)]
+        for count in (1, 32):
+            query = 'entry_id:' + ','.join(ids[:count])
+            self.assertEqual(record_lookup_ids(query, ids), ids[:count])
+            self.parse(query, ids)
+        for elements in (ids, [ids[0]] * 33):
+            with self.assertRaisesRegex(ValueError, 'lookup_entry_limit'):
+                self.parse('entry_id:' + ','.join(elements), ids)
+        query = 'entry_id:' + ','.join([ids[2], ids[0], ids[2]])
+        self.assertEqual(record_lookup_ids(query, ids), [ids[2], ids[0]])
+        self.assertEqual(record_lookup_ids('entry_id:' + ','.join(['m_' + i for i in ids[:32]]), ids), ids[:32])
+
+    def test_strict_format_empty_bad_case_injection_and_unshown_ids(self):
+        ident = 'abcdef' * 4
+        for query in ('', 'entry_id:', 'entry_id:,' + ident, 'entry_id:' + ident + ',',
+                      'entry_id:' + ident + ',bad', 'entry_id:' + ident + ', ' + ident,
+                      'entry_id:' + ident.upper(), 'entry_id:M_' + ident,
+                      'entry_id:' + ident + ';SELECT x', 'entry_id:' + ident + ',https://x',
+                      'entry_id:' + ident + '\n', 'entry_id:' + ident + ' 额外文字',
+                      '核对 ' + ('entry_id:' + ident + ',') * 8):
+            with self.subTest(query=query), self.assertRaisesRegex(ValueError, 'lookup_shape'):
+                self.parse(query, {ident})
+        for query in ('entry_id:' + ident, '核对 m_' + ident):
+            with self.assertRaisesRegex(ValueError, 'lookup_entry_not_in_index'):
+                self.parse(query, {'0' * 24})
+        self.parse('核对 m_' + ident, {ident})  # Legacy short sentence and prefix.
+        for query in ('https://x/' + ident, 'SELECT ' + ident):
+            with self.assertRaisesRegex(ValueError, 'lookup_not_text'):
+                self.parse(query, {ident})
+
+    def test_whitelist_is_the_index_in_this_exact_model_input(self):
+        import json
+        from app.services import source_qa_service as qa
+        messages = [{}, {'content': json.dumps(dict(record_materials=dict(
+            medication_index=[dict(entry_id='a' * 24)],
+            facts=[dict(entry_id='b' * 24)], category_exclusions=[dict(entry_id='c' * 24)])))}]
+        self.assertEqual(qa.displayed_record_lookup_ids({'patient_record_context': {'version_id': 'v'}}, messages), {'a' * 24})
+        self.assertIsNone(qa.displayed_record_lookup_ids({}, messages))

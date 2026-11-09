@@ -1,0 +1,6 @@
+test_mixed_deferred_hit_does_not_claim_full_cache_and_partial_delivery_is_explicit (backend.tests.unit.test_patient_record_sourceqa_round6.LongLookupRuntime.test_mixed_deferred_hit_does_not_claim_full_cache_and_partial_delivery_is_explicit) ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 0.004s
+
+OK

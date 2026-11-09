@@ -1,0 +1,38 @@
+{
+  "backend_final": {
+    "modules": 25,
+    "tests_run": 365,
+    "result": "OK",
+    "skipped": 11
+  },
+  "backend_first_all": {
+    "modules": 27,
+    "tests_run": 381,
+    "failures": 8,
+    "skipped": 11
+  },
+  "baseline_failure_recheck": {
+    "modules": 2,
+    "tests_run": 17,
+    "failures_current": 8,
+    "failures_base": 8,
+    "base": "7fc297182"
+  },
+  "frontend": {
+    "tests": 7,
+    "passed": 7,
+    "failed": 0
+  },
+  "typescript_exit_code": 0,
+  "extra_partial_delivery": {
+    "tests_run": 1,
+    "result": "OK"
+  },
+  "public_projection_equivalence": {
+    "assertions": 243,
+    "result": "PASS"
+  },
+  "formal_database_writes": false,
+  "provider_calls": false,
+  "imported_app": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-record-qa/backend/app/__init__.py"
+}

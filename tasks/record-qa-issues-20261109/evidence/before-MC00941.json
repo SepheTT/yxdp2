@@ -1,0 +1,1168 @@
+{
+  "label": "MC00941",
+  "run_id": "62bb4c65-1c79-4968-b721-5ffc85b8a035",
+  "scope": "read-only medication enumeration component; no checkpoints/receipts/model/network retrieval executed",
+  "counts": {
+    "directory_items": 12,
+    "detail_ids": 277,
+    "expected_detail_count": 277,
+    "enumerated": 26,
+    "selected": 0,
+    "unknown": 23,
+    "excluded": 3
+  },
+  "error": null,
+  "enumeration_seconds": 0.6614008750184439,
+  "check_calls": 8,
+  "budget": {
+    "limits": {
+      "max_supplement_rounds": 2,
+      "max_supplement_calls": 4,
+      "max_calls_per_round": 2,
+      "max_qa_calls": 1,
+      "max_kb_queries_total": 3,
+      "max_prompt_tokens": 48000,
+      "max_total_prompt_tokens": 360000,
+      "max_outer_model_attempts": 5,
+      "max_model_attempts_total": 12,
+      "max_qa_model_attempts": 6,
+      "max_run_seconds": 900,
+      "stop_supplement_seconds": 720,
+      "max_prefetch_seconds": 45,
+      "max_prefetch_responses": 128,
+      "max_prepared_chars": 1000000
+    },
+    "responses": 8,
+    "prepared_chars": 52739,
+    "kb_queries": 0,
+    "host_kb_queries": 0,
+    "supplement_rounds": 0,
+    "supplement_calls": 0,
+    "qa_calls": 0,
+    "attempts": 0,
+    "outer_attempts": 0,
+    "qa_attempts": 0,
+    "total_tokens": 0,
+    "reason": null,
+    "outer": true
+  },
+  "phases": {
+    "patient_record_snapshots.read_original": {
+      "count": 19,
+      "seconds": 0.1337046260596253,
+      "sql_count": 0,
+      "sql_seconds": 0.0
+    },
+    "patient_record_snapshots.build_units": {
+      "count": 19,
+      "seconds": 0.010782249039039016,
+      "sql_count": 0,
+      "sql_seconds": 0.0
+    },
+    "patient_record_snapshots.load_snapshot": {
+      "count": 19,
+      "seconds": 0.39227129198843613,
+      "sql_count": 48,
+      "sql_seconds": 0.04710029187845066
+    },
+    "patient_record_snapshots.build_directory": {
+      "count": 19,
+      "seconds": 0.006414960022084415,
+      "sql_count": 0,
+      "sql_seconds": 0.0
+    },
+    "patient_record_snapshots.snapshot_directory": {
+      "count": 19,
+      "seconds": 0.08859491610201076,
+      "sql_count": 19,
+      "sql_seconds": 0.014309745864011347
+    },
+    "initial_live": {
+      "count": 1,
+      "seconds": 0.0963246250175871,
+      "sql_count": 19,
+      "sql_seconds": 0.022158289910294116
+    },
+    "checkpoint_read_only_live": {
+      "count": 8,
+      "seconds": 0.47944175312295556,
+      "sql_count": 152,
+      "sql_seconds": 0.13947086845291778
+    },
+    "patient_record_medication_service.load_medication_snapshot": {
+      "count": 1,
+      "seconds": 0.03634091600542888,
+      "sql_count": 38,
+      "sql_seconds": 0.007698251865804195
+    },
+    "patient_record_medication_service.compute_medication_list": {
+      "count": 1,
+      "seconds": 0.029334874998312443,
+      "sql_count": 0,
+      "sql_seconds": 0.0
+    },
+    "patient_record_medication_tool.load_list": {
+      "count": 1,
+      "seconds": 0.09623204200761393,
+      "sql_count": 40,
+      "sql_seconds": 0.007980752852745354
+    },
+    "material_list": {
+      "count": 8,
+      "seconds": 0.09632695891195908,
+      "sql_count": 40,
+      "sql_seconds": 0.007980752852745354
+    },
+    "medication_view": {
+      "count": 8,
+      "seconds": 0.021713208931032568,
+      "sql_count": 0,
+      "sql_seconds": 0.0
+    },
+    "patient_record_medication_tool.slim_list": {
+      "count": 8,
+      "seconds": 0.003476416110061109,
+      "sql_count": 0,
+      "sql_seconds": 0.0
+    },
+    "bounded_list": {
+      "count": 8,
+      "seconds": 0.012361627887003124,
+      "sql_count": 0,
+      "sql_seconds": 0.0
+    },
+    "select_medications": {
+      "count": 1,
+      "seconds": 0.0008899589884094894,
+      "sql_count": 0,
+      "sql_seconds": 0.0
+    }
+  },
+  "page_results": [
+    {
+      "cursor": 0,
+      "page": 1,
+      "page_count": 8,
+      "has_more": true,
+      "items": 3,
+      "chars": 6547
+    },
+    {
+      "cursor": 3,
+      "page": 2,
+      "page_count": 8,
+      "has_more": true,
+      "items": 4,
+      "chars": 7169
+    },
+    {
+      "cursor": 7,
+      "page": 3,
+      "page_count": 8,
+      "has_more": true,
+      "items": 4,
+      "chars": 7155
+    },
+    {
+      "cursor": 11,
+      "page": 4,
+      "page_count": 8,
+      "has_more": true,
+      "items": 3,
+      "chars": 6625
+    },
+    {
+      "cursor": 14,
+      "page": 5,
+      "page_count": 8,
+      "has_more": true,
+      "items": 3,
+      "chars": 5995
+    },
+    {
+      "cursor": 17,
+      "page": 6,
+      "page_count": 8,
+      "has_more": true,
+      "items": 3,
+      "chars": 6639
+    },
+    {
+      "cursor": 20,
+      "page": 7,
+      "page_count": 8,
+      "has_more": true,
+      "items": 3,
+      "chars": 6663
+    },
+    {
+      "cursor": 23,
+      "page": 8,
+      "page_count": 8,
+      "has_more": false,
+      "items": 3,
+      "chars": 5946
+    }
+  ],
+  "metrics": [
+    {
+      "name": "patient_record_snapshots.read_original",
+      "seconds": 0.008014541992451996,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "patient_record_snapshots.build_units",
+      "seconds": 0.0005659169983118773,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "patient_record_snapshots.load_snapshot",
+      "seconds": 0.020841041987296194,
+      "sql_count": 2,
+      "sql_seconds": 0.003748999966774136
+    },
+    {
+      "name": "patient_record_snapshots.build_directory",
+      "seconds": 0.00034137500915676355,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "patient_record_snapshots.snapshot_directory",
+      "seconds": 0.005963041970971972,
+      "sql_count": 1,
+      "sql_seconds": 0.0014714159769937396
+    },
+    {
+      "name": "patient_record_snapshots.read_original",
+      "seconds": 0.006903083005454391,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "patient_record_snapshots.build_units",
+      "seconds": 0.0005271249683573842,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "patient_record_snapshots.load_snapshot",
+      "seconds": 0.04827512503834441,
+      "sql_count": 3,
+      "sql_seconds": 0.002710666973143816
+    },
+    {
+      "name": "patient_record_snapshots.build_directory",
+      "seconds": 0.00034141604555770755,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "patient_record_snapshots.snapshot_directory",
+      "seconds": 0.004599499981850386,
+      "sql_count": 1,
+      "sql_seconds": 0.0005155410035513341
+    },
+    {
+      "name": "initial_live",
+      "seconds": 0.0963246250175871,
+      "sql_count": 19,
+      "sql_seconds": 0.022158289910294116
+    },
+    {
+      "name": "patient_record_snapshots.read_original",
+      "seconds": 0.007130875019356608,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "patient_record_snapshots.build_units",
+      "seconds": 0.0007092499872669578,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "patient_record_snapshots.load_snapshot",
+      "seconds": 0.01803004095563665,
+      "sql_count": 2,
+      "sql_seconds": 0.0029350410331971943
+    },
+    {
+      "name": "patient_record_snapshots.build_directory",
+      "seconds": 0.0004015839658677578,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "patient_record_snapshots.snapshot_directory",
+      "seconds": 0.004563125025015324,
+      "sql_count": 1,
+      "sql_seconds": 0.0005249580135568976
+    },
+    {
+      "name": "patient_record_snapshots.read_original",
+      "seconds": 0.00730162498075515,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "patient_record_snapshots.build_units",
+      "seconds": 0.0005601660232059658,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "patient_record_snapshots.load_snapshot",
+      "seconds": 0.01674295897828415,
+      "sql_count": 3,
+      "sql_seconds": 0.001095249957870692
+    },
+    {
+      "name": "patient_record_snapshots.build_directory",
+      "seconds": 0.00031987502006813884,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "patient_record_snapshots.snapshot_directory",
+      "seconds": 0.003914417000487447,
+      "sql_count": 1,
+      "sql_seconds": 0.00017570797353982925
+    },
+    {
+      "name": "checkpoint_read_only_live",
+      "seconds": 0.056042542040813714,
+      "sql_count": 19,
+      "sql_seconds": 0.016150665935128927
+    },
+    {
+      "name": "patient_record_snapshots.read_original",
+      "seconds": 0.0072355419979430735,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "patient_record_snapshots.build_units",
+      "seconds": 0.0005515000084415078,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "patient_record_snapshots.load_snapshot",
+      "seconds": 0.01752379204845056,
+      "sql_count": 3,
+      "sql_seconds": 0.0022092919680289924
+    },
+    {
+      "name": "patient_record_snapshots.build_directory",
+      "seconds": 0.0003357090172357857,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "patient_record_snapshots.snapshot_directory",
+      "seconds": 0.0041962090181186795,
+      "sql_count": 1,
+      "sql_seconds": 0.00039008399471640587
+    },
+    {
+      "name": "patient_record_medication_service.load_medication_snapshot",
+      "seconds": 0.03634091600542888,
+      "sql_count": 38,
+      "sql_seconds": 0.007698251865804195
+    },
+    {
+      "name": "patient_record_medication_service.compute_medication_list",
+      "seconds": 0.029334874998312443,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "patient_record_medication_tool.load_list",
+      "seconds": 0.09623204200761393,
+      "sql_count": 40,
+      "sql_seconds": 0.007980752852745354
+    },
+    {
+      "name": "material_list",
+      "seconds": 0.09625220799352974,
+      "sql_count": 40,
+      "sql_seconds": 0.007980752852745354
+    },
+    {
+      "name": "medication_view",
+      "seconds": 0.015020042017567903,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "patient_record_medication_tool.slim_list",
+      "seconds": 0.0004892080323770642,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "bounded_list",
+      "seconds": 0.0016215419746004045,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "patient_record_snapshots.read_original",
+      "seconds": 0.006941791973076761,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "patient_record_snapshots.build_units",
+      "seconds": 0.000777541019488126,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "patient_record_snapshots.load_snapshot",
+      "seconds": 0.017226790951099247,
+      "sql_count": 2,
+      "sql_seconds": 0.0022780830040574074
+    },
+    {
+      "name": "patient_record_snapshots.build_directory",
+      "seconds": 0.0003392079961486161,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "patient_record_snapshots.snapshot_directory",
+      "seconds": 0.004803834017366171,
+      "sql_count": 1,
+      "sql_seconds": 0.0010010420228354633
+    },
+    {
+      "name": "patient_record_snapshots.read_original",
+      "seconds": 0.007006167026702315,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "patient_record_snapshots.build_units",
+      "seconds": 0.0005280420300550759,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "patient_record_snapshots.load_snapshot",
+      "seconds": 0.016484541993122548,
+      "sql_count": 3,
+      "sql_seconds": 0.0015710829757153988
+    },
+    {
+      "name": "patient_record_snapshots.build_directory",
+      "seconds": 0.0003422909649088979,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "patient_record_snapshots.snapshot_directory",
+      "seconds": 0.004106207983568311,
+      "sql_count": 1,
+      "sql_seconds": 0.0002807909622788429
+    },
+    {
+      "name": "checkpoint_read_only_live",
+      "seconds": 0.05313616700004786,
+      "sql_count": 19,
+      "sql_seconds": 0.014344957889989018
+    },
+    {
+      "name": "material_list",
+      "seconds": 1.1249969247728586e-05,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "medication_view",
+      "seconds": 0.0009904580074362457,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "patient_record_medication_tool.slim_list",
+      "seconds": 0.000447416037786752,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "bounded_list",
+      "seconds": 0.0015962919569574296,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "patient_record_snapshots.read_original",
+      "seconds": 0.00706408399855718,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "patient_record_snapshots.build_units",
+      "seconds": 0.0004949580179527402,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "patient_record_snapshots.load_snapshot",
+      "seconds": 0.017496875021606684,
+      "sql_count": 2,
+      "sql_seconds": 0.0029823760269209743
+    },
+    {
+      "name": "patient_record_snapshots.build_directory",
+      "seconds": 0.0003224170068278909,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "patient_record_snapshots.snapshot_directory",
+      "seconds": 0.004745582991745323,
+      "sql_count": 1,
+      "sql_seconds": 0.0009022500016726553
+    },
+    {
+      "name": "patient_record_snapshots.read_original",
+      "seconds": 0.006892667035572231,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "patient_record_snapshots.build_units",
+      "seconds": 0.0004998749936930835,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "patient_record_snapshots.load_snapshot",
+      "seconds": 0.0162348750163801,
+      "sql_count": 3,
+      "sql_seconds": 0.0016196239739656448
+    },
+    {
+      "name": "patient_record_snapshots.build_directory",
+      "seconds": 0.0003291670000180602,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "patient_record_snapshots.snapshot_directory",
+      "seconds": 0.004387082997709513,
+      "sql_count": 1,
+      "sql_seconds": 0.0004172499757260084
+    },
+    {
+      "name": "checkpoint_read_only_live",
+      "seconds": 0.055184500000905246,
+      "sql_count": 19,
+      "sql_seconds": 0.016876582754775882
+    },
+    {
+      "name": "material_list",
+      "seconds": 1.0665971785783768e-05,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "medication_view",
+      "seconds": 0.0009963749907910824,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "patient_record_medication_tool.slim_list",
+      "seconds": 0.0004247499746270478,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "bounded_list",
+      "seconds": 0.0015637920005246997,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "patient_record_snapshots.read_original",
+      "seconds": 0.0071009169914759696,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "patient_record_snapshots.build_units",
+      "seconds": 0.0007008339744061232,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "patient_record_snapshots.load_snapshot",
+      "seconds": 0.0175492080161348,
+      "sql_count": 2,
+      "sql_seconds": 0.002740125055424869
+    },
+    {
+      "name": "patient_record_snapshots.build_directory",
+      "seconds": 0.0003282909747213125,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "patient_record_snapshots.snapshot_directory",
+      "seconds": 0.005032000015489757,
+      "sql_count": 1,
+      "sql_seconds": 0.0013366659986786544
+    },
+    {
+      "name": "patient_record_snapshots.read_original",
+      "seconds": 0.006820250011514872,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "patient_record_snapshots.build_units",
+      "seconds": 0.0005077079986222088,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "patient_record_snapshots.load_snapshot",
+      "seconds": 0.017358707962557673,
+      "sql_count": 3,
+      "sql_seconds": 0.002714125032071024
+    },
+    {
+      "name": "patient_record_snapshots.build_directory",
+      "seconds": 0.0003327500307932496,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "patient_record_snapshots.snapshot_directory",
+      "seconds": 0.0042714579612948,
+      "sql_count": 1,
+      "sql_seconds": 0.0004867499810643494
+    },
+    {
+      "name": "checkpoint_read_only_live",
+      "seconds": 0.05712595902150497,
+      "sql_count": 19,
+      "sql_seconds": 0.018816498981323093
+    },
+    {
+      "name": "material_list",
+      "seconds": 1.0417017620056868e-05,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "medication_view",
+      "seconds": 0.0009387909667566419,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "patient_record_medication_tool.slim_list",
+      "seconds": 0.00042675004806369543,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "bounded_list",
+      "seconds": 0.0015155839500948787,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "patient_record_snapshots.read_original",
+      "seconds": 0.006911041971761733,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "patient_record_snapshots.build_units",
+      "seconds": 0.0004905840032733977,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "patient_record_snapshots.load_snapshot",
+      "seconds": 0.017197249981109053,
+      "sql_count": 2,
+      "sql_seconds": 0.0026956669753417373
+    },
+    {
+      "name": "patient_record_snapshots.build_directory",
+      "seconds": 0.0003127080271951854,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "patient_record_snapshots.snapshot_directory",
+      "seconds": 0.005134166043717414,
+      "sql_count": 1,
+      "sql_seconds": 0.001261125027667731
+    },
+    {
+      "name": "patient_record_snapshots.read_original",
+      "seconds": 0.006805917015299201,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "patient_record_snapshots.build_units",
+      "seconds": 0.0004989159642718732,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "patient_record_snapshots.load_snapshot",
+      "seconds": 0.016451709030661732,
+      "sql_count": 3,
+      "sql_seconds": 0.0018994169658981264
+    },
+    {
+      "name": "patient_record_snapshots.build_directory",
+      "seconds": 0.00031620898516848683,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "patient_record_snapshots.snapshot_directory",
+      "seconds": 0.00439691700739786,
+      "sql_count": 1,
+      "sql_seconds": 0.00045595801202580333
+    },
+    {
+      "name": "checkpoint_read_only_live",
+      "seconds": 0.05555466702207923,
+      "sql_count": 19,
+      "sql_seconds": 0.01742887304862961
+    },
+    {
+      "name": "material_list",
+      "seconds": 9.70897963270545e-06,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "medication_view",
+      "seconds": 0.0009307920117862523,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "patient_record_medication_tool.slim_list",
+      "seconds": 0.00041979202069342136,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "bounded_list",
+      "seconds": 0.0015037090051919222,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "patient_record_snapshots.read_original",
+      "seconds": 0.007027040992397815,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "patient_record_snapshots.build_units",
+      "seconds": 0.0006663330132141709,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "patient_record_snapshots.load_snapshot",
+      "seconds": 0.017555207945406437,
+      "sql_count": 2,
+      "sql_seconds": 0.0028812920209020376
+    },
+    {
+      "name": "patient_record_snapshots.build_directory",
+      "seconds": 0.00032570899929851294,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "patient_record_snapshots.snapshot_directory",
+      "seconds": 0.004740250005852431,
+      "sql_count": 1,
+      "sql_seconds": 0.0010373329860158265
+    },
+    {
+      "name": "patient_record_snapshots.read_original",
+      "seconds": 0.006913000019267201,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "patient_record_snapshots.build_units",
+      "seconds": 0.0005088750040158629,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "patient_record_snapshots.load_snapshot",
+      "seconds": 0.017174500040709972,
+      "sql_count": 3,
+      "sql_seconds": 0.002427374944090843
+    },
+    {
+      "name": "patient_record_snapshots.build_directory",
+      "seconds": 0.0003335829824209213,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "patient_record_snapshots.snapshot_directory",
+      "seconds": 0.004251041042152792,
+      "sql_count": 1,
+      "sql_seconds": 0.0004289579810574651
+    },
+    {
+      "name": "checkpoint_read_only_live",
+      "seconds": 0.05693566700210795,
+      "sql_count": 19,
+      "sql_seconds": 0.018611581879667938
+    },
+    {
+      "name": "material_list",
+      "seconds": 1.029198756441474e-05,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "medication_view",
+      "seconds": 0.0009339579846709967,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "patient_record_medication_tool.slim_list",
+      "seconds": 0.00042883300920948386,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "bounded_list",
+      "seconds": 0.0015355829964391887,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "patient_record_snapshots.read_original",
+      "seconds": 0.007036666036583483,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "patient_record_snapshots.build_units",
+      "seconds": 0.0004897500039078295,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "patient_record_snapshots.load_snapshot",
+      "seconds": 0.017314249998889863,
+      "sql_count": 2,
+      "sql_seconds": 0.0027669169940054417
+    },
+    {
+      "name": "patient_record_snapshots.build_directory",
+      "seconds": 0.0003332500346004963,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "patient_record_snapshots.snapshot_directory",
+      "seconds": 0.00528495799517259,
+      "sql_count": 1,
+      "sql_seconds": 0.0012934999540448189
+    },
+    {
+      "name": "patient_record_snapshots.read_original",
+      "seconds": 0.006842290982604027,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "patient_record_snapshots.build_units",
+      "seconds": 0.0005041250260546803,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "patient_record_snapshots.load_snapshot",
+      "seconds": 0.017068999994080514,
+      "sql_count": 3,
+      "sql_seconds": 0.0025084170047193766
+    },
+    {
+      "name": "patient_record_snapshots.build_directory",
+      "seconds": 0.0003166249953210354,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "patient_record_snapshots.snapshot_directory",
+      "seconds": 0.0044553750194609165,
+      "sql_count": 1,
+      "sql_seconds": 0.000494833046104759
+    },
+    {
+      "name": "checkpoint_read_only_live",
+      "seconds": 0.05712533404584974,
+      "sql_count": 19,
+      "sql_seconds": 0.018760459031909704
+    },
+    {
+      "name": "material_list",
+      "seconds": 1.0749965440481901e-05,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "medication_view",
+      "seconds": 0.0009518339647911489,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "patient_record_medication_tool.slim_list",
+      "seconds": 0.00041849998524412513,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "bounded_list",
+      "seconds": 0.0015170419937931001,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "patient_record_snapshots.read_original",
+      "seconds": 0.006917208025697619,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "patient_record_snapshots.build_units",
+      "seconds": 0.0006798749673180282,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "patient_record_snapshots.load_snapshot",
+      "seconds": 0.017380708013661206,
+      "sql_count": 2,
+      "sql_seconds": 0.002834749990142882
+    },
+    {
+      "name": "patient_record_snapshots.build_directory",
+      "seconds": 0.00034845899790525436,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "patient_record_snapshots.snapshot_directory",
+      "seconds": 0.005100791982840747,
+      "sql_count": 1,
+      "sql_seconds": 0.0012757909717038274
+    },
+    {
+      "name": "patient_record_snapshots.read_original",
+      "seconds": 0.006839916983153671,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "patient_record_snapshots.build_units",
+      "seconds": 0.0005208750371821225,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "patient_record_snapshots.load_snapshot",
+      "seconds": 0.04836470901500434,
+      "sql_count": 3,
+      "sql_seconds": 0.0024817910161800683
+    },
+    {
+      "name": "patient_record_snapshots.build_directory",
+      "seconds": 0.0003943339688703418,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "patient_record_snapshots.snapshot_directory",
+      "seconds": 0.004648958041798323,
+      "sql_count": 1,
+      "sql_seconds": 0.0005597919807769358
+    },
+    {
+      "name": "checkpoint_read_only_live",
+      "seconds": 0.08833691698964685,
+      "sql_count": 19,
+      "sql_seconds": 0.01848124893149361
+    },
+    {
+      "name": "material_list",
+      "seconds": 1.166702713817358e-05,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "medication_view",
+      "seconds": 0.0009509589872322977,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "patient_record_medication_tool.slim_list",
+      "seconds": 0.0004211670020595193,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "bounded_list",
+      "seconds": 0.0015080840094015002,
+      "sql_count": 0,
+      "sql_seconds": 0
+    },
+    {
+      "name": "select_medications",
+      "seconds": 0.0008899589884094894,
+      "sql_count": 0,
+      "sql_seconds": 0
+    }
+  ],
+  "sql_total": 212,
+  "sql_seconds": 0.17247236921684816,
+  "sql_groups": [
+    {
+      "query": "SELECT qa_run_id,binding_id,context_json,state_json,created_at FROM patient_record_qa_runs WHERE qa_run_id=%s",
+      "count": 1,
+      "seconds": 0.0028624580008909106
+    },
+    {
+      "query": "SELECT user_id,role,display_name,access_profile,is_active FROM users WHERE user_id=%s",
+      "count": 9,
+      "seconds": 0.017616040888242424
+    },
+    {
+      "query": "SELECT * FROM chat_sessions WHERE session_id=%s",
+      "count": 9,
+      "seconds": 0.011608124885242432
+    },
+    {
+      "query": "SELECT * FROM chat_patient_record_bindings WHERE session_id=%s",
+      "count": 9,
+      "seconds": 0.0039199129096232355
+    },
+    {
+      "query": "SELECT * FROM encounters WHERE encounter_id=%s",
+      "count": 9,
+      "seconds": 0.005347000085748732
+    },
+    {
+      "query": "SELECT v.*, f.original_name, f.file_size_bytes, f.storage_backend, f.storage_key, f.stored_path, f.source_channel, d.owner_kind FROM encounter_versions v JOIN documents d ON d.document_id = v.document_id JOIN files f ON f.file_id = v.file_id WHERE v.version_id = %s AND d.owner_kind = 'encounter' AND ((v.source_kind='pdf' AND f.source_channel='patient_record_upload') OR (v.source_kind='mda_medcase' AND f.source_channel='patient_record_snapshot'))",
+      "count": 9,
+      "seconds": 0.02661758300382644
+    },
+    {
+      "query": "SELECT target_encounter_id FROM encounter_merges WHERE source_encounter_id=%s",
+      "count": 18,
+      "seconds": 0.006303626927547157
+    },
+    {
+      "query": "SELECT * FROM document_parse_runs WHERE parse_run_id=%s AND source_document_id=%s AND source_file_id=%s AND source_file_sha256=%s AND parse_strategy=%s",
+      "count": 37,
+      "seconds": 0.020572916720993817
+    },
+    {
+      "query": "SELECT context_json FROM patient_record_qa_runs WHERE qa_run_id=%s AND binding_id=%s",
+      "count": 9,
+      "seconds": 0.00521108292741701
+    },
+    {
+      "query": "SELECT * FROM document_content_units WHERE parse_run_id=%s ORDER BY order_index,unit_id",
+      "count": 19,
+      "seconds": 0.04092350200517103
+    },
+    {
+      "query": "SELECT * FROM patient_record_structures WHERE version_id=%s AND parse_run_id=%s AND input_hash=%s AND status='complete'",
+      "count": 19,
+      "seconds": 0.014309745864011347
+    },
+    {
+      "query": "SELECT * FROM encounter_versions WHERE version_id=%s",
+      "count": 10,
+      "seconds": 0.0018225000239908695
+    },
+    {
+      "query": "SELECT stored_path,storage_backend,storage_key FROM files WHERE file_id=%s",
+      "count": 10,
+      "seconds": 0.0017376240575686097
+    },
+    {
+      "query": "SELECT * FROM patient_record_sourceqa_indexes WHERE version_id=%s",
+      "count": 9,
+      "seconds": 0.008422249055001885
+    },
+    {
+      "query": "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY",
+      "count": 1,
+      "seconds": 0.0001995839993469417
+    },
+    {
+      "query": "SET LOCAL default_transaction_read_only=on",
+      "count": 1,
+      "seconds": 8.291698759421706e-05
+    },
+    {
+      "query": "SHOW default_transaction_read_only",
+      "count": 1,
+      "seconds": 0.00010733300587162375
+    },
+    {
+      "query": "SHOW transaction_read_only",
+      "count": 1,
+      "seconds": 7.845897926017642e-05
+    },
+    {
+      "query": "SHOW transaction_isolation",
+      "count": 1,
+      "seconds": 7.595797069370747e-05
+    },
+    {
+      "query": "SELECT version_id,encounter_id,file_sha256,status FROM encounter_versions WHERE version_id=%s",
+      "count": 1,
+      "seconds": 0.0007410410325974226
+    },
+    {
+      "query": "SELECT generation_id,version_id,parse_run_id,structure_id,status,input_hash,snapshot_json,coverage_json,failures_json FROM encounter_fact_generations WHERE generation_id=%s",
+      "count": 1,
+      "seconds": 0.0012772920308634639
+    },
+    {
+      "query": "SELECT * FROM encounter_facts WHERE generation_id=%s AND dimension='medication_order' ORDER BY occurrence_id",
+      "count": 1,
+      "seconds": 0.000348250032402575
+    },
+    {
+      "query": "SELECT * FROM encounter_fact_sources WHERE generation_id=%s AND occurrence_id=%s ORDER BY source_index",
+      "count": 27,
+      "seconds": 0.0022871678229421377
+    }
+  ]
+}

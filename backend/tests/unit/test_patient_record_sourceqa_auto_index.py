@@ -278,7 +278,7 @@ class Status(unittest.TestCase):
             with self.subTest(code=code),ExitStack() as stack:
                 stack.enter_context(patch.object(service,'get_conn',return_value=MagicMock()))
                 stack.enter_context(patch.object(service,'fetch_one',return_value={'cancel_requested':False,'state_json':'{"status":"running"}'}))
-                stack.enter_context(patch.object(service.reading,'freeze_context',return_value={'deadline_seconds':360}))
+                stack.enter_context(patch.object(service.reading,'freeze_context',return_value={'deadline_seconds':360,'patient_record_context':c}))
                 stack.enter_context(patch.object(service.reading,'live',side_effect=ValueError(code)))
                 warm=stack.enter_context(patch.object(service.reading,'warm_reranker'))
                 run=stack.enter_context(patch('app.services.source_qa_service.execute_source_qa',new_callable=AsyncMock))
@@ -299,7 +299,7 @@ class Status(unittest.TestCase):
                     stack.enter_context(patch.object(service,'get_conn',side_effect=(
                         preflight_conn,schedule_conn,finish_conn)))
                     stack.enter_context(patch.object(service,'fetch_one',return_value={'cancel_requested':False,'state_json':'{"status":"running"}'}))
-                    stack.enter_context(patch.object(service.reading,'freeze_context',return_value={'deadline_seconds':360}))
+                    stack.enter_context(patch.object(service.reading,'freeze_context',return_value={'deadline_seconds':360,'patient_record_context':c}))
                     stack.enter_context(patch.object(service.reading,'live',side_effect=ValueError(code)))
                     schedule=stack.enter_context(patch.object(jobs,'schedule_version',side_effect=schedule_error))
                     warning=stack.enter_context(patch.object(service.logging,'getLogger',return_value=MagicMock())).return_value.warning

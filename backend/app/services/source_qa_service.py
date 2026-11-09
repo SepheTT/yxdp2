@@ -885,6 +885,13 @@ def generation_messages(frozen, sources, traces, feedback, can_lookup, *, answer
     if unread_documents:
         payload['reading_scope'].append({'unread_documents': unread_documents,
             'notice': '以上资料本次未读完。不得据此写“资料未提及”“未列出”或“没有”；尚未核实的部分只能写“本次未读到”。'})
+    for trace in traces:
+        if trace.get('record_lookup') and not trace.get('model_reading_scope_omitted'):
+            lookup = record_lookup_delivery(trace['record_lookup']['requested_ids'], sources)
+            reasons = {r['entry_id']: r['reason'] for r in trace['record_lookup']['unread']}
+            for unread in lookup['unread']:
+                unread['reason'] = reasons.get(unread['entry_id'], 'supplement_input_capacity_exceeded')
+            payload['reading_scope'].append({'record_lookup': lookup})
     if answerability is not None:
         payload["answerability"] = answerability
     from app.services.patient_record_sourceqa_facts import navigation_from_traces
@@ -978,6 +985,25 @@ def initial_fact_delivery(frozen, sources, traces, *, answerability=None):
     if compact_size > limit:
         raise ValueError('patient_record_initial_delivery_target_exceeded')
     return deferred
+
+
+def displayed_record_lookup_ids(frozen, messages):
+    if not frozen.get('patient_record_context'):
+        return None
+    payload = json.loads(messages[1]['content'])
+    return {r['entry_id'] for r in payload.get('record_materials', {}).get('medication_index', [])}
+
+
+def record_lookup_delivery(requested, sources, read_units=(), reason=None):
+    """Delivery means all fact originals survived the model-input admission."""
+    from app.services.patient_record_sourceqa_facts import model_materials
+    delivered = {f.get('entry_id') for f in model_materials(sources)['facts']
+                 if f.get('dimension') == 'record.medications'}
+    read = {f.get('entry_id') for u in read_units for f in u.get('_record_fact_packet', {}).get('facts', [])
+            if f.get('dimension') == 'record.medications'}
+    return dict(requested_ids=list(requested), delivered_ids=[i for i in requested if i in delivered],
+        unread=[dict(entry_id=i, reason=reason or ('supplement_input_capacity_exceeded' if i in read
+            else 'fact_original_not_delivered')) for i in requested if i not in delivered])
 
 
 def deferred_fact_lookup(query, deferred):
@@ -1151,7 +1177,7 @@ def name_citation_outcome(answer, frozen, sources, *, can_correct):
 MAX_FIRST_CITATION_RANGE = 10
 
 
-def parse_with_name_fallback(raw, sources, frozen, fallback, *, strict_ranges=False):
+def parse_with_name_fallback(raw, sources, frozen, fallback, *, strict_ranges=False, record_lookup_entry_ids=None):
     """A malformed name-only correction cannot erase a previously valid answer."""
     try:
         from app.services.source_qa_contract import CITATION_FORMAT_POLICIES, CITATION_FORMAT_POLICY_V2, SELF_CONTAINED_POLICY
@@ -1159,7 +1185,8 @@ def parse_with_name_fallback(raw, sources, frozen, fallback, *, strict_ranges=Fa
             normalize_citation_ranges=frozen.get("citation_format_policy") in CITATION_FORMAT_POLICIES,
             normalize_citation_lists=frozen.get("citation_format_policy") == CITATION_FORMAT_POLICY_V2,
             allow_self_contained=frozen.get("self_contained_policy") == SELF_CONTAINED_POLICY,
-            max_citation_range=MAX_FIRST_CITATION_RANGE if strict_ranges else None)
+            max_citation_range=MAX_FIRST_CITATION_RANGE if strict_ranges else None,
+            record_lookup_entry_ids=record_lookup_entry_ids)
     except ValueError:
         if fallback is None:
             raise
@@ -1392,7 +1419,8 @@ async def _execute_source_qa(frozen, *, turn_id, token, runtime_run_id,
                 raise ValueError("source_qa_transport_incomplete")
             try:
                 answer, name_fallback_used = parse_with_name_fallback(
-                    raw, sources, frozen, name_fallback_answer, strict_ranges=not corrected and index != 2)
+                    raw, sources, frozen, name_fallback_answer, strict_ranges=not corrected and index != 2,
+                    record_lookup_entry_ids=displayed_record_lookup_ids(frozen, messages))
             except ValueError as exc:
                 if corrected or index == 2:
                     raise
@@ -1416,6 +1444,13 @@ async def _execute_source_qa(frozen, *, turn_id, token, runtime_run_id,
             if answer["kind"] == "lookup":
                 if not has_documents:
                     raise ValueError("source_qa_lookup_unavailable")
+                from app.services.source_qa_contract import record_lookup_ids
+                requested_ids = (record_lookup_ids(answer['query'], displayed_record_lookup_ids(frozen, messages))
+                    if frozen.get('patient_record_context') else [])
+                lookup_trace = {}
+                if requested_ids:
+                    lookup_trace['record_lookup'] = record_lookup_delivery(requested_ids, sources, reason='read_not_completed')
+                    traces.append(lookup_trace)  # Retain the request even if reading raises.
                 cached = deferred_fact_lookup(answer['query'], deferred_facts)
                 if frozen.get("retrieval_policy") in RETRIEVAL_POLICIES:
                     available, reason = lookup_capacity(budget, deadline,
@@ -1423,6 +1458,9 @@ async def _execute_source_qa(frozen, *, turn_id, token, runtime_run_id,
                     if cached is not None and reason in {'reading_actions_exhausted', 'reading_bytes_exhausted'}:
                         available = True
                     if not available or query_key(answer["query"]) in attempted_queries:
+                        if requested_ids:
+                            lookup_trace['record_lookup'] = record_lookup_delivery(requested_ids, sources,
+                                reason=reason or 'same_query_already_retrieved')
                         traces.append({"lookup_not_executed": reason or "same_query_already_retrieved",
                             "budget": vars(budget).copy()})
                         supplemented = True
@@ -1443,11 +1481,20 @@ async def _execute_source_qa(frozen, *, turn_id, token, runtime_run_id,
                         revalidate(conn, frozen, {str(i):u for i,u in enumerate(new_units)}, deadline=deadline)
                 else:
                     new_units, trace = await asyncio.to_thread(retrieve, frozen, answer["query"], budget, deadline, lambda: checkpoint(turn_id, token), list(sources.values()), progress=progress, supplement=True)
+                if requested_ids:
+                    lookup_trace.update(trace)
+                    trace = lookup_trace
+                else:
+                    traces.append(trace)
                 if enhanced is not None:
                     trace["elapsed_seconds"] = time.monotonic() - retrieval_started
-                traces.append(trace)
                 feedback = {"instruction": "补查已结束；用现有证据回答并明确剩余缺口，不再请求补查。"}
+                if requested_ids:
+                    # Give trial admission the same unread reasons as the final input.
+                    trace['record_lookup'] = record_lookup_delivery(requested_ids, sources, new_units)
                 delivered = admit_supplement(frozen, sources, new_units, traces, feedback, answerability=answerability)
+                if requested_ids:
+                    trace['record_lookup'] = record_lookup_delivery(requested_ids, sources, new_units)
                 if frozen.get("supplement_input_policy") in SUPPLEMENT_INPUT_POLICIES:
                     trace["delivery"] = {"new_sources": delivered, "reason":
                         "supplement_input_capacity_exceeded" if new_units and not delivered else None}
@@ -1463,6 +1510,10 @@ async def _execute_source_qa(frozen, *, turn_id, token, runtime_run_id,
             return {"completed": answer is not None}
         raise ValueError("source_qa_call_limit")
     except Exception as exc:
+        for trace in traces:
+            for unread in trace.get('record_lookup', {}).get('unread', []):
+                if unread['reason'] == 'read_not_completed':
+                    unread['reason'] = type(exc).__name__ + ':' + str(exc)[:160]
         # Fail closed; never give the accepted turn to a new worker for free retry.
         try:
             checkpoint(turn_id, token, audit_only=True, attempts=attempts, sources=sources, traces=traces, budget=vars(budget))

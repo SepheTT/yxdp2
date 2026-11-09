@@ -191,11 +191,34 @@ def validate_frozen(value: dict) -> None:
         raise ValueError("source_qa_frozen_mismatch")
 
 
+RECORD_LOOKUP_MAX_IDS = 32
+RECORD_ENTRY_ID = r'(?:m_)?[a-f0-9]{24}'
+RECORD_LOOKUP_MAX_CHARS = len('entry_id:') + RECORD_LOOKUP_MAX_IDS * 26 + RECORD_LOOKUP_MAX_IDS - 1
+
+
+def record_lookup_ids(query, displayed_entry_ids):
+    """Patient caller opt-in: strict long lists, legacy short text, same whitelist."""
+    if query.startswith('entry_id:'):
+        if len(query) > RECORD_LOOKUP_MAX_CHARS or query.count(',') + 1 > RECORD_LOOKUP_MAX_IDS:
+            raise ValueError('source_qa_lookup_entry_limit')
+        if not re.fullmatch('entry_id:' + RECORD_ENTRY_ID + '(?:,' + RECORD_ENTRY_ID + ')*', query):
+            raise ValueError('source_qa_lookup_shape')
+        requested = [item.removeprefix('m_') for item in query[len('entry_id:'):].split(',')]
+    else:
+        if not 1 <= len(query) <= 200:
+            raise ValueError('source_qa_lookup_shape')
+        requested = re.findall(r'(?<![a-zA-Z0-9])(?:m_)?([a-f0-9]{24})(?![a-zA-Z0-9])', query)
+    if not set(requested) <= set(displayed_entry_ids):
+        raise ValueError('source_qa_lookup_entry_not_in_index')
+    return list(dict.fromkeys(requested))
+
+
 def parse_answer(raw: str, sources: dict, *, transport_complete: bool,
                  normalize_citation_ranges: bool = False,
                  normalize_citation_lists: bool = False,
                  allow_self_contained: bool = False,
-                 max_citation_range: int | None = None) -> dict:
+                 max_citation_range: int | None = None,
+                 record_lookup_entry_ids=None) -> dict:
     from app.services.document_source_json_review_service import json_review_body, _unique_object
     if not transport_complete:
         raise ValueError("source_qa_transport_incomplete")
@@ -213,8 +236,12 @@ def parse_answer(raw: str, sources: dict, *, transport_complete: bool,
             raise ValueError("source_qa_table_requires_read_row")
         return value
     if value.get("kind") == "lookup":
-        if set(value) != {"kind", "query"} or not isinstance(value["query"], str) or not 1 <= len(value["query"]) <= 200:
+        if set(value) != {"kind", "query"} or not isinstance(value["query"], str):
             raise ValueError("source_qa_lookup_shape")
+        if record_lookup_entry_ids is not None:
+            record_lookup_ids(value['query'], record_lookup_entry_ids)
+        elif not 1 <= len(value['query']) <= 200:
+            raise ValueError('source_qa_lookup_shape')
         if re.search(r"https?://|\b(?:SELECT|INSERT|DELETE|UPDATE)\b", value["query"], re.I):
             raise ValueError("source_qa_lookup_not_text")
         return value
