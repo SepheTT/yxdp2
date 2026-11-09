@@ -15,7 +15,7 @@ import uuid
 from app.core.database import get_conn, fetch_one, fetch_all, execute
 from app.services.source_qa_contract import (VERSION, LEGACY_VERSION, EVIDENCE_POLICY, PARENT_SIBLING_POLICY,
     PARENT_SIBLING_POLICY_V2, PARENT_SIBLING_POLICY_V3, PARENT_SIBLING_POLICIES, SECTION_CONTEXT_POLICY,
-    TABLE_GROUP_POLICY, WHOLE_DOCUMENT_POLICY, WHOLE_DOCUMENT_POLICIES, WHOLE_DOCUMENT_MAX_TARGETS,
+    TABLE_GROUP_POLICY, WHOLE_DOCUMENT_POLICY, WHOLE_DOCUMENT_POLICIES, WHOLE_DOCUMENT_MAX_TARGETS, TOTAL_CAPACITY_POLICY,
     ANSWER_FIDELITY_POLICY, ANSWER_FIDELITY_POLICIES,
     CAPTION_NAVIGATION_POLICY, SUPPORTED_EVIDENCE_POLICIES, FIGURE_TEXT_POLICY,
     SUPPLEMENT_INPUT_POLICY, SUPPLEMENT_INPUT_POLICIES,
@@ -363,13 +363,60 @@ def input_limit(frozen) -> int:
 
 
 def whole_document_scope(frozen) -> bool:
-    """True when this frozen turn reads its (at most two) target documents whole."""
+    """Eligible for a bounded whole-read probe; capacity decides actual delivery."""
     if frozen.get("whole_document_policy") not in WHOLE_DOCUMENT_POLICIES:
         return False
     context = frozen.get("context") or {}
     targets = (context.get("delivery_requirement") or {}).get("target_document_ids")
     documents = [d for d in context.get("documents") or [] if not targets or d.get("source_document_id") in targets]
-    return 0 < len(documents) <= WHOLE_DOCUMENT_MAX_TARGETS
+    return bool(documents) and (frozen.get("whole_document_scope_policy") == TOTAL_CAPACITY_POLICY
+        or len(documents) <= WHOLE_DOCUMENT_MAX_TARGETS)
+
+
+def _read_whole_targets(conn, *, frozen, documents, candidates, meta, auth, budget,
+                        decisions, previously_read, allowed_types, query, check_execution):
+    """Stage the complete target set against one shared capacity, then charge
+    one bounded read. A rejected set publishes nothing and keeps the ordinary
+    query path's original action credit. ACL/version checks stay in the reader.
+    """
+    from app.services.document_source_reading_service import ReadingBudget, prepare_small_document_query_read
+    if previously_read or budget.action_count >= budget.max_actions or not budget.remaining_bytes:
+        return None
+    units, reads, source_bytes, unit_count = [], [], 0, 0
+    for doc, decision in zip(documents, decisions):
+        check_execution()
+        staged = ReadingBudget(max_total_bytes=budget.remaining_bytes - source_bytes, max_actions=1)
+        read = prepare_small_document_query_read(conn, question=query,
+            candidates=[c for c in candidates if c.get('doc_id') == doc['source_document_id']],
+            retrieval_meta=meta, context=doc, authorization_context=auth, budget=staged,
+            accepted_retrieval_statuses={'complete', 'degraded'}, supported_source_types=allowed_types,
+            max_units=WHOLE_DOCUMENT_MAX_UNITS - unit_count, max_bytes=staged.max_total_bytes,
+            source_accounting=True, decision=decision)
+        unit_count += max(decision.get('unit_count') or 0, len(read['citeable_units']) if read else 0)
+        if read is None:
+            # Every target falls back if the set cannot be delivered together.
+            reason = decision.get('rejection_reason') or 'unit_count_exceeded'
+            for item in decisions:
+                item.update(attempted=True, rejection_reason=reason,
+                    fallback_path='target_sections_existing_query_read', delivered_unit_count=0)
+            return None
+        source_bytes += staged.consumed_bytes
+        units.extend(read['citeable_units'])
+        reads.append({k: v for k, v in read.items() if k not in {'citeable_units', 'navigation_contexts'}})
+    fit = {}
+    if not whole_document_fits(frozen, units, 1, decision=fit, traces=[{'reads': reads}]):
+        for decision in decisions:
+            decision.update(fit, attempted=True, rejection_reason='model_input_exceeded',
+                fallback_path='target_sections_existing_query_read', delivered_unit_count=0)
+        return None
+    check_execution()
+    budget.begin()
+    budget.consume(source_bytes, per_call_remaining=budget.remaining_bytes)
+    for decision in decisions:
+        decision.update(fit, fallback_path='whole_document', rejection_reason=None)
+        decision['unsupported_units'] = [{k: v for k, v in u.items() if k != 'text'}
+            for u in decision['unsupported_units']]
+    return units, reads
 
 
 def _retrieve(frozen, query, budget, deadline, check_execution, previously_read=(), progress=None):
@@ -451,6 +498,15 @@ def _retrieve(frozen, query, budget, deadline, check_execution, previously_read=
             candidates = [c for c in candidates if c["candidate_id"] not in meta["already_read_candidate_ids"]]
         if frozen.get("figure_text_policy") != FIGURE_TEXT_POLICY:
             candidates = [c for c in candidates if c.get("source_type") != "figure_text"]
+        if frozen.get('whole_document_scope_policy') == TOTAL_CAPACITY_POLICY and whole_document_scope(frozen):
+            complete = _read_whole_targets(conn, frozen=frozen, documents=documents, candidates=candidates,
+                meta=meta, auth=auth, budget=budget, decisions=decisions, previously_read=previously_read,
+                allowed_types=allowed_types, query=query, check_execution=check_execution)
+            if complete is not None:
+                units, reads = complete
+                progress(label="资料全文读取完成", detail=f"已读取全部 {len(documents)} 份资料。" + source_summary(units))
+                return units, {'retrieval': meta, 'reads': reads, 'whole_document': decisions,
+                    'budget': vars(budget).copy()}
         groups = {d["source_document_id"]: [c for c in candidates if c.get("doc_id") == d["source_document_id"]] for d in documents}
         units, reads = [], []
         # Preserve the historical admission path for pre-policy requests.
@@ -515,7 +571,7 @@ def _retrieve(frozen, query, budget, deadline, check_execution, previously_read=
             # it fits its share of the budget (labels typically do).
             whole = ({"max_units": WHOLE_DOCUMENT_MAX_UNITS, "max_bytes": budget.max_total_bytes // len(documents),
                       "fits": lambda units: whole_document_fits(frozen, units, len(documents))}
-                     if whole_document_scope(frozen)
+                     if whole_document_scope(frozen) and frozen.get('whole_document_scope_policy') != TOTAL_CAPACITY_POLICY
                      and not any(u.get("doc_id") == doc["source_document_id"] for u in previously_read) else {})
             decision = next((d for d in decisions if d['document_id'] == doc['source_document_id']), None)
             if whole and decision is not None:
@@ -542,7 +598,7 @@ def _retrieve(frozen, query, budget, deadline, check_execution, previously_read=
                     supported_source_types=allowed_types,
                     **({"navigate_table_captions": True} if frozen.get("caption_navigation_policy") == CAPTION_NAVIGATION_POLICY else {}),
                     **({"include_following_context": True, "complete_intro_context": True} if frozen.get("retrieval_policy") == RETRIEVAL_POLICY else {}), **common)
-            elif decision is not None and decision['attempted']:
+            elif whole and decision is not None and decision['attempted']:
                 decision['fallback_path'] = 'whole_document'
                 if expansion and expansion[0]['source_document_id'] == doc['source_document_id']:
                     expansion = None
@@ -785,6 +841,11 @@ def generation_messages(frozen, sources, traces, feedback, can_lookup, *, answer
     if new_whole and any(d.get('attempted') and d.get('rejection_reason')
                          for t in traces for d in t.get('whole_document', [])):
         payload['reading_scope'].append({'notice': '目标资料全文未能交付，已回退到相关章节读取；未读部分不能认定为原文未包含。'})
+    from app.services.runtime_limit_visibility import source_qa_unread_documents
+    unread_documents = source_qa_unread_documents(frozen, traces)
+    if unread_documents:
+        payload['reading_scope'].append({'unread_documents': unread_documents,
+            'notice': '以上资料本次未读完。不得据此写“资料未提及”“未列出”或“没有”；尚未核实的部分只能写“本次未读到”。'})
     if answerability is not None:
         payload["answerability"] = answerability
     from app.services.patient_record_sourceqa_facts import navigation_from_traces
@@ -800,6 +861,8 @@ def generation_messages(frozen, sources, traces, feedback, can_lookup, *, answer
         system += ("\n全文表格中，row 和 table 指向的 tables 表头、表注、关系是该 S 编号 text 的结构化视图，"
                    "替代重复渲染文本。引用范围仍绑定原行及核验过的上下文，不包含同表其他行；"
                    "表注只按本行 linked_footnotes/whole_table_footnotes 索引使用；context_rows 只说明位置，不证明人群或剂量归属。")
+    if unread_documents:
+        system += '\n本次存在未读完的目标资料，名单见 reading_scope。不得把本次未读到写成资料未提及、未列出或没有；保留已有原文支持的事实，未核实部分只能说“本次未读到”。'
     payload = compact_model_payload(frozen, payload, system)
     messages = [{"role": "system", "content": system},
         {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}]

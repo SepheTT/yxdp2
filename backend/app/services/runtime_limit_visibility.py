@@ -444,6 +444,12 @@ def message(entries, *, report=None, completion=None, version=None):
                 text += '；材料清单为空，检查范围未知'
             return text + '；请补查未读或未查范围，或缩小范围重新运行。'
         return ''
+    unread_titles = list(dict.fromkeys((u.get('scope_ref') or {}).get('document_title')
+        for e in entries if e.get('limit_key', '').startswith(('source_qa.whole_document.', 'source_qa.read_budget.'))
+        for u in e.get('unfinished') or [] if (u.get('scope_ref') or {}).get('document_title')))
+    if unread_titles:
+        return ('本次没能读完' + '、'.join('《' + title + '》' for title in unread_titles)
+            + '，这些资料里可能还有相关内容。未核实的部分只能说“本次未读到”，不能说“资料里没写”；请缩小资料范围或分开提问，也可核对原文。')
     entry = next((e for e in entries if e['effect'] == 'incomplete' and e.get('phase') != 'organize'),
         next((e for e in entries if e['effect'] == 'incomplete'),
             next((e for e in entries if e['effect'] == 'unknown'),entries[0])))
@@ -491,6 +497,22 @@ def message(entries, *, report=None, completion=None, version=None):
         text += '；请按列出的未读或未查范围补查，或缩小范围重新运行。'
     pending = sum(e['effect'] in ('incomplete', 'unknown') for e in entries)
     return text + (f'另有 {pending - 1} 处需要核对。' if pending > 1 else '')
+
+
+def source_qa_unread_documents(frozen, traces):
+    """Use the existing whole-read limit receipts, shared by model and user."""
+    titles = {d['source_document_id']: d.get('document_title') or d.get('source_title') or d['source_document_id']
+        for d in (frozen.get('context') or {}).get('documents') or []}
+    complete = {d.get('document_id') for t in traces for d in t.get('whole_document') or []
+        if d.get('fallback_path') == 'whole_document' and not d.get('rejection_reason')}
+    unfinished = {}
+    for trace in traces:
+        for entry in whole_document_hits(frozen, trace, turn_id=None):
+            for item in entry.get('unfinished') or []:
+                doc_id = (item.get('scope_ref') or {}).get('document_id')
+                if doc_id and doc_id not in complete:
+                    unfinished[doc_id] = dict(document_id=doc_id, document_title=titles.get(doc_id, doc_id))
+    return list(unfinished.values())
 
 
 def source_qa_visibility(frozen, state, result, *, turn_id, input_ceiling=None):
@@ -546,6 +568,12 @@ def source_qa_visibility(frozen, state, result, *, turn_id, input_ceiling=None):
                 effective_value=None, unit='tokens', source='unknown', owner=dict(turn_id=turn_id),
                 constraints=[dict(key='requested_max_tokens',value=4096,source='platform_default')],
                 effect='continued' if result.get('status') == 'success' else 'incomplete'))
+    titles = {d['document_id']: d['document_title'] for d in source_qa_unread_documents(frozen, state.get('traces') or []) if d['document_title'] != d['document_id']}
+    for entry in entries:
+        for item in entry.get('unfinished') or []:
+            scope = item.get('scope_ref') or {}
+            if scope.get('document_id') in titles:
+                scope['document_title'] = titles[scope['document_id']]
     c = derive({}, status=result.get('status'))
     if result.get('completeness') in ('partial', 'insufficient'):
         c.update(state='incomplete', label='未完成')
