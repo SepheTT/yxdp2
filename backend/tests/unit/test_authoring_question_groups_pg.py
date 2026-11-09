@@ -265,7 +265,13 @@ class AuthoringQuestionGroupsPGTests(unittest.TestCase):
                 by_answers[group['group']]=by_answers.get(group['group'],0)+len(dids)
             self.assertEqual(sum(by_answers.values()),draft['questionnaire']['independent_answer_count'])
             payload=dict(expected_revision=draft['revision'],request_id=str(uuid4()),readback_hash=draft['questionnaire']['readback_hash'])
-            response=self.client().post(self.path(draft)+'/complete',json=payload);self.assertEqual(response.status_code,200,response.text);draft=response.json()['data']
+            with patch('app.services.authoring_runtime_bridge.project_bridge',
+                       side_effect=AssertionError('v2 questionnaire must not enter the light bridge')) as bridge:
+                response=self.client().post(self.path(draft)+'/complete',json=payload)
+                self.assertEqual(response.status_code,200,response.text)
+                draft=response.json()['data']
+                bridge.assert_not_called()
+            self.assertNotIn('runtime_bridge',draft)
             self.assertEqual(len(draft['authoring_checkpoint']['resolution_map']),n)
             if file_id:self.assertEqual(len(draft['authoring_checkpoint']['source_bindings']),1)
             reopened=self.client().get(self.path(draft)).json()['data'];self.assertEqual(reopened,draft)

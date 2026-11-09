@@ -1,0 +1,13 @@
+{
+  "checked_at": "2026-11-09T18:40:56.973494+00:00",
+  "backend_pid": 87533,
+  "same_backend_pid": true,
+  "models_enabled": false,
+  "mock": false,
+  "changed_since_process_manifest": [
+    "backend/app/services/authoring_form_service.py"
+  ],
+  "head": "fec3f44ae4810662193d2f35c41f5cd888585ea9",
+  "running_manifest_sha256": "857629ed65f7613c2ba7e298b2e248206357d8df1986587c57abaf9019f64181",
+  "running_identity_sha256": "e401bc9cc757d4447f3beb21a3c945a57168b8b3998508c8c24e43229c883481"
+}

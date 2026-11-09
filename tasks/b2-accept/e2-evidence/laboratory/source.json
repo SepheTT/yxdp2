@@ -1,0 +1,28 @@
+{
+  "domain": "laboratory",
+  "sample": "MC03463",
+  "actor_role": "admin",
+  "actor_id": "admin",
+  "form_draft_id": "010a9e2f-777f-4f01-8f11-d4232015bea5",
+  "skill_version_id": "d3513ab6-78f4-43f9-a042-e02f5e172354",
+  "run_id": null,
+  "preview": {
+    "identity": {
+      "kind": "source_only",
+      "version_id": "7a969abb-8cc4-4c9a-a0a5-ae83d8f61c4c",
+      "parse_run_id": "3a48df1d-3efd-440c-801a-4a3d46835396",
+      "snapshot_sha256": "e33b0c443b9c297ee27a68b6414fe46a59628e326dcde5c6b4e86b7123d91bc6",
+      "manifest_sha256": "4d5d931a64ac3278b978d16d3a0780d935be78bc5e268b245fb47fa946d11f9d"
+    },
+    "object_count": 91,
+    "check_count": 2,
+    "item_count": 182,
+    "background_count": 0,
+    "unknown_count": 0
+  },
+  "selected_names_hash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+  "selected_name_count": 0,
+  "source_snapshot_hash": "7d2e8a30452bb4bc226b1e42d654b2352d64031b3273793d35d61527c8a6d612",
+  "source_parse_run_id": "3a48df1d-3efd-440c-801a-4a3d46835396",
+  "source_file_sha256": "e33b0c443b9c297ee27a68b6414fe46a59628e326dcde5c6b4e86b7123d91bc6"
+}

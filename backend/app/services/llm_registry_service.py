@@ -1968,7 +1968,7 @@ def update_model(conn, model_id: str, **fields: Any) -> dict[str, Any]:
             model_name = COALESCE(%s, model_name),
             display_name = COALESCE(%s, display_name),
             capabilities = COALESCE(%s::jsonb, capabilities),
-            model_capacity = COALESCE(%s::jsonb, model_capacity),
+            model_capacity = CASE WHEN %s THEN %s::jsonb ELSE model_capacity END,
             status = COALESCE(%s, status),
             sort_order = COALESCE(%s, sort_order),
             updated_at = now()
@@ -1979,6 +1979,7 @@ def update_model(conn, model_id: str, **fields: Any) -> dict[str, Any]:
             fields.get("model_name"),
             fields.get("display_name"),
             json.dumps(caps) if caps is not None else None,
+            "model_capacity" in fields,
             json.dumps(capacity) if capacity is not None else None,
             status,
             fields.get("sort_order"),
@@ -2099,6 +2100,28 @@ def set_model_status(conn, model_id: str, *, status: str, fallback_default_model
     version = _bump_config_version(conn)
     _after_config_write(conn, version)
     return {"model_id": model_id, "status": status, "global_config_version": version}
+
+
+def seed_task_route_if_missing(conn, *, task_name: str, model_id: str,
+                               capability: str = "chat", description: str | None = None) -> bool:
+    """Provision a default without replacing an explicit (even concurrent) route."""
+    if capability not in CAPABILITIES:
+        raise ValueError("capability_invalid")
+    _require_active_model(conn, model_id, capability=capability, where=f"seed_task_route(task={task_name!r})")
+    if task_name == GENERAL_CAPABILITY_AUTHORING_ROUTE:
+        _require_authoring_model_qualified(conn, model_id)
+    inserted = fetch_one(conn, """
+        INSERT INTO llm_task_routing
+            (task_name, capability, model_id, description, is_bootstrap, created_at, updated_at)
+        VALUES (%s, %s, %s, %s, false, now(), now())
+        ON CONFLICT (task_name) DO NOTHING
+        RETURNING task_name
+        """, (task_name, capability, model_id, description))
+    if not inserted:
+        return False
+    version = _bump_config_version(conn)
+    _after_config_write(conn, version)
+    return True
 
 
 def upsert_task_route(conn, *, task_name: str, model_id: str, capability: str = "chat", description: str | None = None) -> dict[str, Any]:

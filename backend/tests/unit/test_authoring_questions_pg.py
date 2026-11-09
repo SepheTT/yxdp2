@@ -123,7 +123,11 @@ class AuthoringQuestionsPGTests(unittest.TestCase):
         return response.json()['data'],payload
 
     def test_manual_full_roundtrip_zero_model_and_zero_business_records(self):
-        draft,payload=self.finish(self.registered())
+        with patch('app.services.authoring_runtime_bridge.project_bridge',
+                   side_effect=AssertionError('legacy questionnaire must not enter the light bridge')) as bridge:
+            draft,payload=self.finish(self.registered())
+            bridge.assert_not_called()
+        self.assertNotIn('runtime_bridge',draft)
         self.assertIsNotNone(draft['authoring_checkpoint'])
         self.assertEqual(draft['revision'],payload['expected_revision'])
         self.assertEqual(draft['state'],'editing')

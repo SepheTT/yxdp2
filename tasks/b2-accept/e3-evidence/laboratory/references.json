@@ -1,0 +1,13 @@
+{
+  "domain": "laboratory",
+  "sample": "MC03463",
+  "actor_role": "admin",
+  "actor_id": "admin",
+  "form_draft_id": "010a9e2f-777f-4f01-8f11-d4232015bea5",
+  "skill_version_id": "3359b842-24ee-4ad9-a5f6-1cd090fd4ba9",
+  "run_id": null,
+  "frozen_reference_hash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+  "reference_count": 0,
+  "expected_reference_file_ids": [],
+  "source_owner": "saved B1 C3 method references and exact runtime document scope"
+}

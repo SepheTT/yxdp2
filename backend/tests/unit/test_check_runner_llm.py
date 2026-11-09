@@ -23,7 +23,7 @@ class CheckRunnerRouteTests(unittest.TestCase):
         conn = object()
         with patch.object(llm, 'fetch_all', return_value=[self.row()]), \
              patch.object(llm, 'fetch_one', return_value=None), \
-             patch.object(registry, 'upsert_task_route') as upsert:
+             patch.object(registry, 'seed_task_route_if_missing') as upsert:
             self.assertEqual(llm.ensure_routes(conn), 'model-1')
             self.assertEqual({c.kwargs['task_name'] for c in upsert.call_args_list},
                              set(llm.TASKS))
@@ -34,14 +34,15 @@ class CheckRunnerRouteTests(unittest.TestCase):
                 self.assertEqual(call.kwargs['capability'], 'chat')
         with patch.object(llm, 'fetch_all', return_value=[self.row()]), \
              patch.object(llm, 'fetch_one', return_value={**self.row(), 'capability': 'chat'}), \
-             patch.object(registry, 'upsert_task_route') as upsert:
+             patch.object(registry, 'seed_task_route_if_missing') as upsert:
             self.assertEqual(llm.ensure_routes(conn), 'model-1')
             upsert.assert_not_called()
 
     def test_missing_chat_model_is_rejected(self):
         for rows in ([], [{**self.row(), 'capabilities': ['vision']}]):
             with self.subTest(rows=rows), patch.object(llm, 'fetch_all', return_value=rows), \
-                 patch.object(registry, 'upsert_task_route') as upsert:
+                 patch.object(llm, 'fetch_one', return_value=None), \
+                 patch.object(registry, 'seed_task_route_if_missing') as upsert:
                 with self.assertRaisesRegex(ValueError, 'NOT_REGISTERED'):
                     llm.ensure_routes(object())
                 upsert.assert_not_called()
@@ -51,26 +52,25 @@ class CheckRunnerRouteTests(unittest.TestCase):
         for routes in ([None, None, None], [rows[0], rows[1], None]):
             with self.subTest(routes=routes), patch.object(llm, 'fetch_all', return_value=rows), \
                  patch.object(llm, 'fetch_one', side_effect=routes), \
-                 patch.object(registry, 'upsert_task_route') as upsert:
+                 patch.object(registry, 'seed_task_route_if_missing') as upsert:
                 with self.assertRaisesRegex(ValueError, 'AMBIGUOUS'):
                     llm.ensure_routes(object())
                 upsert.assert_not_called()
         with patch.object(llm, 'fetch_all', return_value=rows), \
              patch.object(llm, 'fetch_one', side_effect=[{**rows[1], 'capability': 'chat'}, None, None]), \
-             patch.object(registry, 'upsert_task_route') as upsert:
+             patch.object(registry, 'seed_task_route_if_missing') as upsert:
             self.assertEqual(llm.ensure_routes(object()), 'model-2')
             self.assertEqual(upsert.call_count, 2)
             self.assertEqual({c.kwargs['task_name'] for c in upsert.call_args_list}, {llm.CELLS_TASK, llm.ITEMS_TASK})
 
-    def test_wrong_route_or_capability_is_repaired(self):
+    def test_existing_explicit_route_or_capability_is_preserved(self):
         for route in ({**self.row('old-model'), 'capability': 'chat'},
                       {**self.row(), 'capability': 'embedding'}):
             with self.subTest(route=route), patch.object(llm, 'fetch_all', return_value=[self.row()]), \
                  patch.object(llm, 'fetch_one', return_value=route), \
-                 patch.object(registry, 'upsert_task_route') as upsert:
+                 patch.object(registry, 'seed_task_route_if_missing') as upsert:
                 llm.ensure_routes(object())
-                self.assertEqual(upsert.call_count, 3)
-                self.assertTrue(all(c.kwargs['model_id'] == 'model-1' for c in upsert.call_args_list))
+                upsert.assert_not_called()
 
     def test_existing_routes_and_selected_provider_pass_policy_gates(self):
         for gate in ('assert_model_allowed', 'assert_api_base_allowed'):
@@ -79,7 +79,7 @@ class CheckRunnerRouteTests(unittest.TestCase):
                      patch.object(llm, 'fetch_all', return_value=[self.row()]), \
                      patch.object(llm, 'fetch_one', return_value=route), \
                      patch.object(llm, gate, side_effect=ForbiddenModelError('blocked')), \
-                     patch.object(registry, 'upsert_task_route') as upsert:
+                     patch.object(registry, 'seed_task_route_if_missing') as upsert:
                     with self.assertRaises(ForbiddenModelError):
                         llm.ensure_routes(object())
                     upsert.assert_not_called()

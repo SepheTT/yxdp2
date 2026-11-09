@@ -1,0 +1,81 @@
+{
+  "domain": "laboratory",
+  "sample": "MC03463",
+  "actor_role": "admin",
+  "actor_id": "admin",
+  "form_draft_id": "010a9e2f-777f-4f01-8f11-d4232015bea5",
+  "skill_version_id": "3359b842-24ee-4ad9-a5f6-1cd090fd4ba9",
+  "run_id": null,
+  "request_manifest_hash": null,
+  "calls": [],
+  "requests": [],
+  "preflight": {
+    "checked_at": "2026-11-09T18:26:50.309019+00:00",
+    "frozen_skill_hash": "501804ecbdd9a17c2383ac90d304a31c24787cb4017f9c3a2452f6dfca2eff5b",
+    "compiled_candidate_hash": "7becc1da5b6b490f3fa4c83c5d009e82f5e1ae7da2f2b46050a1d956f0f41fbe",
+    "route_identity": {
+      "model_id": "llmm_20c2c065f6864a4aa8fc458d74c25c53",
+      "model_name": "qwen3.6-35b-a3b",
+      "provider_id": "llmp_0129f5bdaaf34b03bc89f4185efb68ef",
+      "api_base_fingerprint": "ac6cbaa81ae0531b",
+      "config_version": 6
+    },
+    "runtime_config": {
+      "temperature": 0.3,
+      "top_p": 0.95,
+      "thinking": "enabled",
+      "max_tokens": 16384,
+      "output_reserve_tokens": 32768,
+      "concurrency": 4,
+      "total_token_limit": 1000000,
+      "narrative_preparation": {
+        "thinking": "enabled",
+        "max_tokens": 16384,
+        "output_reserve_tokens": 32768,
+        "material_serialized_char_cap": 20000
+      },
+      "model": "qwen3.6-35b-a3b"
+    },
+    "source_snapshot_hash": "7d2e8a30452bb4bc226b1e42d654b2352d64031b3273793d35d61527c8a6d612",
+    "source_manifest_hash": "7d2e8a30452bb4bc226b1e42d654b2352d64031b3273793d35d61527c8a6d612",
+    "source_file_sha256": "e33b0c443b9c297ee27a68b6414fe46a59628e326dcde5c6b4e86b7123d91bc6",
+    "source_parse_run_id": "3a48df1d-3efd-440c-801a-4a3d46835396",
+    "planning_basis": "physical declared-scope units; conservative prelaunch projection; not a preparation seal",
+    "preparation_owner": "packet_v2_input.prepare (runtime only); packet_narrative_preparation.plan (this read-only preflight)",
+    "narrative_segments": 1,
+    "narrative_blocked_ranges": 0,
+    "narrative_reserve": 60280,
+    "run_pool_limit": 1000000,
+    "run_limit_owner": "general_task_service.freeze_packet_run_options -> runtime_config.total_token_limit",
+    "atomic_admission_owner": "runtime_limits.reserve_packet_attempt / packet_budget_block",
+    "full_completion_guaranteed": false,
+    "cap_hit_outcome": "partial; not full_success",
+    "usage": {
+      "checked_at": "2026-11-09T18:26:50.308893+00:00",
+      "known_actual": 0,
+      "unknown_reserved": 0,
+      "inflight_reserved": 0,
+      "occupied": 0,
+      "remaining": 3000000,
+      "limit": 3000000,
+      "audit_count": 0,
+      "run_count": 0,
+      "active_run_ids": [],
+      "errors": []
+    },
+    "decision": {
+      "allowed": true,
+      "reasons": [],
+      "admission_basis": "all_isolated_usage_plus_frozen_total_token_limit",
+      "known_actual": 0,
+      "unknown_reserved": 0,
+      "inflight_reserved": 0,
+      "used_and_reserved": 0,
+      "next_run_limit": 1000000,
+      "projected_occupied": 1000000,
+      "limit": 3000000,
+      "remaining_before": 3000000
+    }
+  },
+  "usage_after": null
+}

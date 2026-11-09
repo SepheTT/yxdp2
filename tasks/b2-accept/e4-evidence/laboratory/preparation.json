@@ -1,0 +1,43 @@
+{
+  "domain": "laboratory",
+  "sample": "MC03463",
+  "actor_role": "admin",
+  "actor_id": "admin",
+  "form_draft_id": "010a9e2f-777f-4f01-8f11-d4232015bea5",
+  "skill_version_id": "3359b842-24ee-4ad9-a5f6-1cd090fd4ba9",
+  "run_id": "68891c25-7fe3-451e-9795-cff6748fdf1b",
+  "preparation_seal_hash": "b379ea258b6580669dec5bd70eafab837bec17937841df403221348a4a77492b",
+  "runtime_frozen_hash": "06ab46f489084564881ecb8a4323f76f7a78134bfbd96ba002d6d331c32decbb",
+  "aggregate_seal_verified": true,
+  "preparation_key": "abffc520223e52b2a7edb3fcf81c0bceb378de3f73e3bff7589d2019f75ac01a",
+  "runtime_preparation_hash": "72776e665d76302a980b5e76de37477c05e439a382882cf301a2cf49028bd04c",
+  "adoption": [
+    {
+      "item_key": "db7dadcd448109ddba0367b29f62c66160aa7d5c1935bc6c23bbda052501b556",
+      "status": "success",
+      "attempt": 1,
+      "profile": "per_check_packet/v2",
+      "response_rounds": [
+        0
+      ],
+      "seal_verified": true,
+      "frozen_input_hash": "4576bd4624dc88373e997f24c8cfaf19c11b66ebefe0a8b454c6a768c831243d",
+      "result_hash": "777d7e032a1c45a6128fddca5a0b476d2f64f30399bf8a022a9970c1bddc93d7",
+      "attempts_hash": "049d6a5db741bad0d50e76408c5958e86b9bbbe3c1dc6de92cb375724cdb5e65"
+    },
+    {
+      "item_key": "3d2e1dc6224c072b5beafa4053b8ed7cee37e70f4236b588eb9c026af3778067",
+      "status": "success",
+      "attempt": 1,
+      "profile": "per_check_packet/v2",
+      "response_rounds": [
+        0
+      ],
+      "seal_verified": true,
+      "frozen_input_hash": "4e3a9e9067e08f1f6b65004e30e346d5b3db21f398eec068c6f7a7ca1f219f4b",
+      "result_hash": "8b44b6202c4d487b843ce6c2746d0bb1a433a166db054ff2df60f62480eef328",
+      "attempts_hash": "7931e7a1b2f4f13065e4c9d76c359b8d548819d677d09c9bdee77cd2a1a861ac"
+    }
+  ],
+  "planning_only": false
+}

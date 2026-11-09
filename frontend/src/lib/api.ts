@@ -11571,7 +11571,7 @@ export type CatalogAcceptanceRef = {
   metrics: Record<string, unknown>; limitations: string[]; approved_by?: string; approved_at?: string;
 };
 export type CatalogBinding = {
-  id: string; implementation_hash?: string; runtime_mode?: string; protocol?: string; tool_name?: string;
+  id: string; variant?: string; implementation_hash?: string; runtime_mode?: string; protocol?: string; tool_name?: string;
   node_type?: string; adapter?: string; profile?: string; resource_ref?: { kind: string; id: string };
   connection_id?: string; operation_id?: string; effect: string; required_context: string[];
   selectable_as: string[]; gate_refs: string[]; inputs: unknown; parameters: Record<string, unknown>;

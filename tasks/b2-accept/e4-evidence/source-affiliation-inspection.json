@@ -1,0 +1,105 @@
+{
+  "document_identity": {
+    "document_id": "d11fb7ad-f11f-446b-a295-f939817dfc5d",
+    "owner_kind": "knowledge",
+    "created_by": "0e4039da-86f6-4705-8017-c33d7a84a8d7",
+    "created_at": "2026-09-23T00:46:28.908935+00:00"
+  },
+  "source_document_links_schema": [
+    {
+      "table_name": "distilled_document_version_events",
+      "column_name": "document_id"
+    },
+    {
+      "table_name": "distilled_document_versions",
+      "column_name": "document_id"
+    },
+    {
+      "table_name": "distilled_documents",
+      "column_name": "document_id"
+    },
+    {
+      "table_name": "document_parse_runs",
+      "column_name": "document_id"
+    },
+    {
+      "table_name": "document_target_results",
+      "column_name": "document_id"
+    },
+    {
+      "table_name": "documents",
+      "column_name": "document_id"
+    },
+    {
+      "table_name": "encounter_fact_sources",
+      "column_name": "document_id"
+    },
+    {
+      "table_name": "encounter_fact_work_items",
+      "column_name": "document_id"
+    },
+    {
+      "table_name": "encounter_versions",
+      "column_name": "document_id"
+    },
+    {
+      "table_name": "files",
+      "column_name": "folder_id"
+    },
+    {
+      "table_name": "kb_chunks",
+      "column_name": "doc_id"
+    },
+    {
+      "table_name": "kb_document_identity_events",
+      "column_name": "doc_id"
+    },
+    {
+      "table_name": "kb_documents",
+      "column_name": "doc_id"
+    },
+    {
+      "table_name": "library_folders",
+      "column_name": "folder_id"
+    },
+    {
+      "table_name": "retrieval_chunks",
+      "column_name": "doc_id"
+    },
+    {
+      "table_name": "retrieval_chunks",
+      "column_name": "folder_id"
+    },
+    {
+      "table_name": "rule_collections",
+      "column_name": "asset_doc_id"
+    },
+    {
+      "table_name": "skill_kb_bindings",
+      "column_name": "doc_id"
+    },
+    {
+      "table_name": "text_supplement_drafts",
+      "column_name": "doc_id"
+    },
+    {
+      "table_name": "text_supplement_events",
+      "column_name": "doc_id"
+    },
+    {
+      "table_name": "text_supplement_page_images",
+      "column_name": "doc_id"
+    },
+    {
+      "table_name": "trigraph_edges",
+      "column_name": "doc_id"
+    },
+    {
+      "table_name": "trigraph_entities",
+      "column_name": "doc_id"
+    }
+  ],
+  "rule_collection_membership": [],
+  "file_folder_is_null": true,
+  "transaction_read_only": "on"
+}

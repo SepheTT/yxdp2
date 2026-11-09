@@ -2,7 +2,6 @@
 from tests.support import test_env  # noqa: F401
 from copy import deepcopy
 import hashlib
-import importlib.util
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -10,10 +9,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-ROOT = Path(__file__).resolve().parents[3]
-spec = importlib.util.spec_from_file_location('prepared_probe_r3', ROOT/'tasks/b2-runtime/gate/probe-thinking-budget.py')
-probe = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(probe)
+from tests.support import b2_configuration as probe
 
 
 class ProbePreparationTests(unittest.TestCase):
@@ -27,7 +23,7 @@ class ProbePreparationTests(unittest.TestCase):
         self.assertTrue(all(p['stream'] is False for _, p in variants))
 
     def test_bound_cannot_be_claimed_from_small_requested_cap(self):
-        template = json.loads((ROOT/'tasks/b2-runtime/gate/probe-thinking-budget-bound.example.json').read_text())
+        template = deepcopy(probe.BOUND)
         with self.assertRaisesRegex(ValueError, 'reviewed_relay_total_output_bound_required'):
             probe.validate_bound(template, template['route'], probe.payloads('synthetic'))
         with TemporaryDirectory() as d:
@@ -68,8 +64,8 @@ class CapacityDraftTests(unittest.TestCase):
     def test_complete_payload_preserves_all_legacy_capacity_keys(self):
         from app.services.runtime_limits import validate_capacity, capacity_limits, admit_target_payload
         from app.services.tool_loop_budget import ACTIVE_TOOL_LOOP_BUDGET
-        before = json.loads((ROOT/'tasks/b2-runtime/r3-evidence/route-metadata.json').read_text())['target']['model_capacity']
-        payload = json.loads((ROOT/'tasks/b2-runtime/approval-patch-draft.json').read_text())
+        before = deepcopy(probe.LEGACY_CAPACITY)
+        payload = dict(model_capacity=deepcopy(probe.CAPACITY))
         self.assertEqual(set(payload), {'model_capacity'})
         after = validate_capacity(payload['model_capacity'])
         self.assertEqual({k:v for k,v in after.items() if k != 'packet_v2'}, before)
@@ -88,7 +84,7 @@ class CapacityDraftTests(unittest.TestCase):
     def test_packet_profiles_validate_but_do_not_claim_live_approval(self):
         from app.services.packet_v2_capacity import freeze_capacity
         from app.services.packet_v2_contract import approved_generation_defaults, RuntimeConfig
-        value = json.loads((ROOT/'tasks/b2-runtime/approval-patch-draft.json').read_text())['model_capacity']
+        value = dict(model_capacity=deepcopy(probe.CAPACITY))['model_capacity']
         cfg = dict(approved_generation_defaults(value['packet_v2']['authoring_defaults']), model='synthetic')
         frozen = freeze_capacity(SimpleNamespace(model_capacity=value), cfg)
         self.assertEqual(frozen['input_budget'], 100000)

@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from backend.tests.unit import test_b2_junction1_pg as junction1
 from app.services import runtime_capability_catalog_service as catalog
-from app.schemas.runtime_capability_catalog import AcceptanceIndex, AcceptanceRef, EntryRef
+from app.schemas.runtime_capability_catalog import AcceptanceIndex, AcceptanceRef
 
 
 class Junction2MemberPG(junction1.Junction1PG):
@@ -25,7 +25,7 @@ class Junction2MemberPG(junction1.Junction1PG):
             admin = catalog.build_runtime_capability_catalog(role='admin', include_resources=False)
         deps = next(c.args[0]['dependencies'] for c in hashes.call_args_list if 'entry' in c.args[0])
         records = [AcceptanceRef(record_id='SYNTHETIC-J2:' + b['id'], kind='real_data',
-            entry_ref=EntryRef(**{k:e[k] for k in ('id','version','variant') if k in e}),
+            entry_ref=catalog.binding_entry_ref(e, b),
             binding_ref=b['id'], status='passed', code_revision='SYNTHETIC-NOT-ACCEPTANCE',
             implementation_hash=b['implementation_hash'], dependencies=deps,
             dataset_ref='tests/fixtures/synthetic', protocol_ref='tests/fixtures/synthetic',

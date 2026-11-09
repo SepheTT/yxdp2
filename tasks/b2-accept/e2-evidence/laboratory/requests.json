@@ -1,0 +1,79 @@
+{
+  "domain": "laboratory",
+  "sample": "MC03463",
+  "actor_role": "admin",
+  "actor_id": "admin",
+  "form_draft_id": "010a9e2f-777f-4f01-8f11-d4232015bea5",
+  "skill_version_id": "d3513ab6-78f4-43f9-a042-e02f5e172354",
+  "run_id": null,
+  "request_manifest_hash": null,
+  "calls": [],
+  "requests": [],
+  "preflight": {
+    "checked_at": "2026-11-09T18:15:11.393576+00:00",
+    "frozen_skill_hash": "9f1c211e48f1763f43b0bcf665cedc56d748683cd86b57bb3c45fe92c1d056a4",
+    "compiled_candidate_hash": "97136edb73890fdb8211ba012c27c537f1446adde12ff719ddc8b8f46f316d3c",
+    "route_identity": {
+      "model_id": "llmm_20c2c065f6864a4aa8fc458d74c25c53",
+      "model_name": "qwen3.6-35b-a3b",
+      "provider_id": "llmp_0129f5bdaaf34b03bc89f4185efb68ef",
+      "api_base_fingerprint": "ac6cbaa81ae0531b",
+      "config_version": 6
+    },
+    "runtime_config": {
+      "temperature": 0.3,
+      "top_p": 0.95,
+      "thinking": "enabled",
+      "max_tokens": 16384,
+      "output_reserve_tokens": 32768,
+      "concurrency": 4,
+      "total_token_limit": 1000000,
+      "narrative_preparation": {
+        "thinking": "enabled",
+        "max_tokens": 16384,
+        "output_reserve_tokens": 32768,
+        "material_serialized_char_cap": 20000
+      },
+      "model": "qwen3.6-35b-a3b"
+    },
+    "source_snapshot_hash": "7d2e8a30452bb4bc226b1e42d654b2352d64031b3273793d35d61527c8a6d612",
+    "source_manifest_hash": "7d2e8a30452bb4bc226b1e42d654b2352d64031b3273793d35d61527c8a6d612",
+    "source_file_sha256": "e33b0c443b9c297ee27a68b6414fe46a59628e326dcde5c6b4e86b7123d91bc6",
+    "source_parse_run_id": "3a48df1d-3efd-440c-801a-4a3d46835396",
+    "planning_basis": "physical declared-scope units; conservative prelaunch projection; not a preparation seal",
+    "preparation_owner": "packet_v2_input.prepare (runtime only); packet_narrative_preparation.plan (this read-only preflight)",
+    "narrative_segments": 1,
+    "narrative_blocked_ranges": 0,
+    "narrative_reserve": 60280,
+    "judgment_pages_max": 91,
+    "judgment_reserve": 38723776,
+    "worst_reservation": 38784056,
+    "run_pool_limit": 1000000,
+    "full_completion_within_run_pool": false,
+    "usage": {
+      "checked_at": "2026-11-09T18:15:11.393452+00:00",
+      "known_actual": 0,
+      "unknown_reserved": 0,
+      "inflight_reserved": 0,
+      "occupied": 0,
+      "remaining": 3000000,
+      "limit": 3000000,
+      "audit_count": 0,
+      "run_count": 0,
+      "active_run_ids": [],
+      "errors": []
+    },
+    "decision": {
+      "allowed": false,
+      "reasons": [
+        "session_budget_insufficient"
+      ],
+      "used_and_reserved": 0,
+      "next_worst_reservation": 38784056,
+      "projected_occupied": 38784056,
+      "limit": 3000000,
+      "remaining_before": 3000000
+    }
+  },
+  "usage_after": null
+}

@@ -169,15 +169,7 @@ class PacketV2PG(unittest.TestCase):
         validate_saved(rebuilt)
 
     def test_gate_preflight_clock_starts_only_for_a_wholly_unattempted_case(self):
-        import importlib.util
-        from pathlib import Path
-        path=Path(__file__).resolve().parents[3]/'tasks/b2-runtime/gate/run-gate.py'
-        spec=importlib.util.spec_from_file_location('gate_clock_test',path)
-        # The gate script silences all logging at import (it is a console tool);
-        # restore it so later tests in the same process can still assert on logs.
-        import logging
-        self.addCleanup(logging.disable,logging.NOTSET)
-        gate=importlib.util.module_from_spec(spec);spec.loader.exec_module(gate)
+        from tests.support import b2_gate as gate
         with patch.object(packets,'dispatch_items',return_value=None):
             preview=self.preview(self.version_id)
         self.assertEqual(preview.status_code,200)

@@ -1,0 +1,20 @@
+{
+  "checked_at": "2026-11-09T18:44:38.698318+00:00",
+  "python_syntax_files": 3,
+  "credential_value_matches": 0,
+  "model_audits": 0,
+  "general_runs": 0,
+  "backend_pid": 87533,
+  "models_enabled": false,
+  "changed_since_runtime_manifest": [
+    "backend/app/services/authoring_form_service.py"
+  ],
+  "delivered_sha256": {
+    "e4_reference_seed.py": "1604a22b6d1b8f6a7af76c82946a332d1d3fa7a14b59205e8e36cde7828f74d6",
+    "verify.py": "9e4cb786fed257a128c72c8c61758a4251753fb059c7ff0e8b4bb293f2908aa5",
+    "admin_evidence.py": "191ae2fa653b3f881dae4a4f2eee2bca5de91d07aea981817e81f0a85f3a984d",
+    "RUNBOOK.md": "cd65438c5a8b03cd2b0138128a46d6c1727bab22f5b96c261bfed08bb41505e0",
+    "REPORT-E4.md": "54f98a8c240f56447373e7cab94bc02547310cdf237917ac7dce34f1182a2bff"
+  },
+  "report_verdict": "E4_READY"
+}

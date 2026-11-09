@@ -1,0 +1,27 @@
+{
+  "backend": {
+    "tests": 114,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0,
+    "seconds": 148.68
+  },
+  "frontend": {
+    "tests": 62,
+    "failures": 0,
+    "skipped": 0
+  },
+  "typecheck_exit_code": 0,
+  "policy_check_exit_code": 0,
+  "diff_check_exit_code": 0,
+  "nonlocal_network_attempts": 0,
+  "connected_databases": [
+    "b2_i2_regression_test"
+  ],
+  "real_model_calls": 0,
+  "log_sha256": {
+    "final-backend-tests.log": "b871089061c434ff18f163f7606b9c612e8f5d26d4d30e14251b7afd13c2651f",
+    "frontend-bridge-tests.log": "8e188ee15a8a554a96f2c485bce6d31d73fcdae129971b7df9cce612deebd489",
+    "frontend-typecheck.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+}

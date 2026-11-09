@@ -5,9 +5,9 @@
 ## 开跑前门
 
 1. Claude/集成人核对当前服务进程的cwd、HEAD/dirty文件hash及本轮checkpoint，确认运行的确为集成后的代码。本轮未重启/部署，不能把源码已改当本机服务已生效。
-2. 模型参数和额度经用户/既有授权的审批人核准，按APPROVAL-PATCH-DRAFT走既有admin API完成；这一步本轮未执行。读回精确task/model/provider/config_version、capacity及两阶段profile，不从旧gate复制模型、思考界、tokenizer或原费用池。
-3. D的实际使用绑定已获有效目录资格。pending时普通member保存/试跑应拒绝且不触发模型；不能为这次验收手填passed或使用进程patch。需要初始取证时，按D既有admin/dev取证及独立审核程序办理，admin证据不算member成功。目录当前允许获批stale记录继续授权，真实验收仍需冻结当前实现与依赖hash，不能宣称旧证明已验证新代码。
-4. 用已有普通member测试账号登录，核真实users.role=member、不是admin/dev/冒充header；来源版本与依据资产对该账号有真实ACL。不要在此脚本里创建/提权账号，不复制他人凭据。管理员会话只用于上一项批准，试跑使用独立member会话。
+2. 2026-11-10 用户已授权方案 C，本机隔离环境由“Claude 代审”审核能力资格，汇合二管理员取证与成员终验共用 300 万额度。模型容量采用经审核的 35B 最终配置，经既有 admin API 写入，先证实显式 null 可回滚；不得套用旧 27B APPROVAL-PATCH-DRAFT。读回精确task/model/provider/config_version、capacity及两阶段profile，不从旧gate复制模型、思考界、tokenizer或原费用池。
+3. D的实际使用绑定已获有效目录资格。pending时普通member保存/试跑应拒绝且不触发模型；不能为这次验收手填passed或使用进程patch。先按 C-ACCEPTANCE-PROTOCOL 阶段一执行 admin/dev 真实取证，再由本轮授权的“Claude 代审”出具带审核人、范围、时间的回执，使用 prepare_c_acceptance.py 登记仅本整合分支/私库/存储有效的成员终验资格。此时 member_final_acceptance 仍为 pending，admin 证据不算 member 成功。目录当前允许获批stale记录继续授权，真实验收仍需冻结当前实现与依赖hash，不能宣称旧证明已验证新代码。
+4. 用已有普通member测试账号登录，核真实users.role=member、不是admin/dev/冒充header；来源版本与依据资产对该账号有真实ACL。不要在此脚本里创建/提权账号，不复制他人凭据。管理员会话用于阶段一取证及配置；阶段二试跑使用独立 member 会话。
 5. 冻结两份真实B1稿身份、checkpoint/hash、来源版本/manifest/hash、依据文档/文件hash与角色，以及作者选定名称的候选样例来历。正文和患者信息仅留仓库外受控位置；交付只放hash/计数/脱敏指针。
 6. 另有明确的两份试跑**累计授权额度**。`authorized_batch_token_limit`这个字段只约束当前run及已有祖先，两个无共同parent的preview不会自动共享费用池。没有合法祖先池时，执行人仍须串行维护会话授权余额并在每份前核准；没有明确累计授权不得开跑。不得借用/清零旧gate祖先池。
 
@@ -73,4 +73,4 @@ for draft in (real_b1_medication, real_b1_laboratory):
 
 局部条目失败保留其他结果，背景/资料未核与主动人工独立显示。完成条件是两类member链均真实执行并能复核：来源身份、十个冻结字段、一次补问、完成分母守恒与历史回读。临床结果/稳定性不在本次签收；合法partial能证明隔离/停止语义，不能登记为“完整检查成功”。任何一类没跑清楚记NOT READY/未执行及原因，不以第一份成功替两份完成。
 
-交付每份脱敏run/version/checkpoint/route/config身份、原文/材料/请求/报告hash、实际HTTP审计、known/unknown/inflight及余额、completion、stage投影、独立核查结论。复用D `C-ACCEPTANCE-PROTOCOL.md` 的精确绑定取证，不修改D文件或自行批准passed。Now仅此草案；真实执行、模型/额度审批、目录审核与C前端验收留待汇合二实施。
+交付每份脱敏run/version/checkpoint/route/config身份、原文/材料/请求/报告hash、实际HTTP审计、known/unknown/inflight及余额、completion、stage投影、独立核查结论。复用D `C-ACCEPTANCE-PROTOCOL.md` 的精确绑定取证，不手改 passed。阶段一批准只打开成员终验资格；两类真实 member 闭环和独立回读完成后才签最终 READY。Now 已具备两阶段协议及登记工具；真实管理员取证、Claude 代审和成员终验留待汇合二。

@@ -150,7 +150,7 @@ export function BridgeWorkspace({draft,returnTo,onEdit,onDraft,onRecordPreview}:
   async function sourceChange(id:string) {
     if(locked||lock.current||!value)return;lock.current=true;setOperation('saving');setError('');
     try{const next=await getAuthoringBridge(draft.form_draft_id,id);if(!alive.current)return;host.current=next;setData(next);
-      const proposed=next.suggestions;change({...value,capabilities_hash:proposed.capabilities_hash,target:{source_id:id,mode:null,exact_names:[],sample_version_ids:[]},background_source_ids:proposed.background_source_ids,columns:proposed.columns,object_unit:null});chooseRecord(null);setAttempted(false);
+      const proposed=next.suggestions;change({...value,capabilities_hash:proposed.capabilities_hash,target:{source_id:id,mode:null,exact_names:[],sample_version_ids:[...value.target.sample_version_ids]},background_source_ids:proposed.background_source_ids,columns:proposed.columns,object_unit:null});setAttempted(false);
       setNotice('记录类别已更换，请重新核对检查对象、参考背景和病程范围。');
     }catch(reason){setError(bridgeError(reason));}finally{lock.current=false;setOperation(null);}
   }

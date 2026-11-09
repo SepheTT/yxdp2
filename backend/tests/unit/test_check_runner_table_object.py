@@ -330,7 +330,10 @@ class TableObjectPersistencePGTests(unittest.TestCase):
         injected = deps(cells_call=Mock(return_value={'cells': [dict(check_id='c1', target_id='u1', conclusion_code='no_concern',
             explanation='已核对', unit_ids=['u1'], basis_ids=['b1'], pair_ids=[])]}))
         injected.pop('providers')
-        with patch.dict(os.environ, {'CHECK_RUNNER_LABEL_PACKAGE': str(Path(temp.name) / 'package')}):
+        # The shared library's primary setting wins over the compatibility key.
+        # Do not inherit a developer's unrelated package instead of this fixture.
+        with patch.dict(os.environ, {'LABEL_LIBRARY_PACKAGE': '',
+                                     'CHECK_RUNNER_LABEL_PACKAGE': str(Path(temp.name) / 'package')}):
             result = run_table_object(self.conn, run_id='run-label', version_meta=v, obj=obj,
                                       user_id='system', emit=Mock(), deps=injected)
         report = result['output_object']

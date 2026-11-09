@@ -558,6 +558,13 @@ def _raise_session_error(exc: Exception) -> None:
     }:
         raise HTTPException(status_code=409, detail=reason) from exc
     if reason:
+        if reason == 'candidate_invalid':
+            # Validator details can contain prose, resource names or paths.
+            # Only an exact host-owned capability identifier may leave here.
+            from app.services.runtime_capability_catalog_service import public_capability_blocking
+            blocking = public_capability_blocking(getattr(exc, 'detail', None))
+            if blocking:
+                raise HTTPException(status_code=422, detail={'code': reason, 'blocking': blocking}) from exc
         if reason == 'resource_binding_invalid':
             raise HTTPException(status_code=422, detail=getattr(exc, 'detail', None) or str(exc)) from exc
         if getattr(exc, "detail", None) == AUTHORING_MESSAGE_TOO_LONG:

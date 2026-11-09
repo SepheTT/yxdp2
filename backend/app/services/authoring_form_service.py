@@ -784,8 +784,10 @@ def question_project(conn, row, *, user_id, is_admin=False, detail=True):
     from app.services.authoring_question_groups import compact_public_projection
     compact_public_projection(projected)
     from app.services.authoring_form_assembler import render_confirmed_draft
-    from app.services.authoring_runtime_bridge import project_bridge
-    result['runtime_bridge'] = project_bridge(row, current, conn=conn, user_id=user_id, is_admin=is_admin)
+    from app.services.authoring_light import is_light
+    if is_light(state):
+        from app.services.authoring_runtime_bridge import project_bridge
+        result['runtime_bridge'] = project_bridge(row, current, conn=conn, user_id=user_id, is_admin=is_admin)
     result.update(form=form, questionnaire=projected, confirmed_body=render_confirmed_draft(form['name'], projected['sections']), authoring_checkpoint=current,
                   authoring_checkpoints=checkpoints, assist={})
     return result

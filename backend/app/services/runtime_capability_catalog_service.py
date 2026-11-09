@@ -96,12 +96,50 @@ def _catalog_hash(value):
     return hashlib.sha256(json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
 
 
-def _acceptance_for(ref, binding, implementation_hash, index):
+def binding_entry_ref(entry, binding):
+    """A binding may narrow the shared entry to an independently reviewed variant."""
+    from app.schemas.runtime_capability_catalog import EntryRef
+    return EntryRef(id=entry['id'], version=entry.get('version', 'catalog_metadata_v1'),
+        variant=binding.get('variant') or entry.get('variant'))
+
+
+def public_capability_blocking(detail):
+    """Exact safe gate codes only, never validator prose or user identifiers."""
+    from app.services.material_blocks.registry import DEFINITIONS
+    from app.services.runtime_capability_catalog_sources import PACKET_V2_CAPABILITIES
+    allowed = {'material_block_unavailable:' + block.id for block in DEFINITIONS}
+    allowed.update('packet_v2_capability_unavailable:' + c[1] for c in PACKET_V2_CAPABILITIES)
+    parts = detail.split('; ') if isinstance(detail, str) else []
+    return list(dict.fromkeys(p for p in parts if p in allowed))
+
+
+def _local_approval_context():
+    """Resolve only for scoped records; missing Git/runtime identity fails closed."""
+    from pathlib import Path
+    import subprocess
+    from psycopg.conninfo import conninfo_to_dict
+    root = Path(__file__).resolve().parents[3]
+    try:
+        branch = subprocess.check_output(['git', 'symbolic-ref', '--quiet', '--short', 'HEAD'],
+            cwd=root, text=True, stderr=subprocess.DEVNULL, timeout=2).strip()
+        settings = get_settings()
+        pg = conninfo_to_dict(settings.pg_dsn)
+        return dict(environment='local_isolated', git_branch=branch, worktree=str(root),
+            pg_database=pg.get('dbname'), pg_host=pg.get('host'), pg_port=int(pg.get('port', 5432)),
+            storage_root=str(Path(settings.storage_root).resolve()))
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
+def _acceptance_for(ref, binding, implementation_hash, index, approval_context=None):
     from app.schemas.runtime_capability_catalog import AcceptanceRef
     records = []
     for record in index.records:
         if record.entry_ref != ref or record.binding_ref != binding['id']:
             continue
+        if record.approval_scope and record.approval_scope.model_dump() != approval_context:
+            record = record.model_copy(update={'status': 'pending',
+                'limitations': [*record.limitations, '本地审批范围与当前分支或隔离环境不匹配。']})
         if record.status == 'passed' and record.implementation_hash != implementation_hash:
             record = record.model_copy(update={'status': 'stale'})
         records.append(record)
@@ -125,6 +163,7 @@ def build_runtime_capability_catalog(conn=None, *, user_id=None, role='member', 
         else:
             role = 'inactive'
     policy, acceptance = _load_catalog_metadata()
+    approval_context = _local_approval_context() if any(r.approval_scope for r in acceptance.records) else None
     sources.assert_source_coverage(sources.registered_source_keys(), policy)
     definitions, workflow_contract = sources.read_definitions(settings=get_settings(), role=role,
         access_profile=access_profile, conn=conn)
@@ -151,11 +190,17 @@ def build_runtime_capability_catalog(conn=None, *, user_id=None, role='member', 
         'packet_v2_transport.py', 'packet_fact_preparation.py', 'packet_narrative_preparation.py',
         'packet_narrative_runtime.py', 'packet_layered_evidence.py', 'workflow_v2_iteration_store.py',
         'authoring_runtime_bridge.py',
+        '../schemas/runtime_capability_catalog.py', 'tool_runtime/bound_record_reader.py',
+        'tool_runtime/bound_document_input.py', 'material_blocks/skill_input.py',
+        'per_check_packet_input.py', 'patient_record_runtime_source.py',
+        'patient_record_access.py', 'patient_record_processing.py', 'patient_record_tools.py',
+        'patient_record_search.py', 'patient_record_qa_evidence.py', 'patient_record_line_groups.py',
+        'knowledge_source_projection_service.py',
         '../assets/record_source_description.json',
     ]
     import hashlib
     dependencies = {name: hashlib.sha256((Path(__file__).parent / name).read_bytes()).hexdigest() for name in dependency_paths}
-    full_entries, static_definitions = [], []
+    full_entries, static_definitions, approval_states = [], [], {}
     for definition in definitions:
         key = definition.pop('source_key')
         decision = decisions.get(key.key())
@@ -186,9 +231,10 @@ def build_runtime_capability_catalog(conn=None, *, user_id=None, role='member', 
         proof_approved, proof_current = [], []
         records = []
         for binding, static_binding in zip(bindings, static_bindings):
-            fingerprint = _catalog_hash(dict(entry=ref.model_dump(), binding=static_binding, dependencies=dependencies))
+            binding_ref = binding_entry_ref(definition, binding)
+            fingerprint = _catalog_hash(dict(entry=binding_ref.model_dump(), binding=static_binding, dependencies=dependencies))
             binding['implementation_hash'] = fingerprint
-            refs = _acceptance_for(ref, binding, fingerprint, acceptance)
+            refs = _acceptance_for(binding_ref, binding, fingerprint, acceptance, approval_context)
             consistency = [r for r in refs if r.kind == 'consistency']
             proofs = [r for r in refs if r.kind != 'consistency']
             binding['acceptance_refs'], binding['consistency_refs'] = proofs, consistency
@@ -202,21 +248,22 @@ def build_runtime_capability_catalog(conn=None, *, user_id=None, role='member', 
                             r.status == 'stale' and r.implementation_hash != fingerprint)]
             proof_approved.append(bool(approved))
             proof_current.append(any(r.status == 'passed' for r in approved))
+            approval_states[binding['id']] = (proof_approved[-1], proof_current[-1])
             records.extend(proofs)
         accepted = all(proof_approved)
         acceptance_stale = any(approved and not current for approved, current in zip(proof_approved, proof_current))
-        reasons = sorted({reason for b in bindings for reason in b['availability']['reasons']})
-        prerequisites = sorted({p for b in bindings for p in b['availability']['prerequisites']})
-        restricted_trial = not accepted and (definition['kind'] in ('template', 'block') or
-                                             definition['id'] == 'input.list<encounter>' or
-                                             key.source_id == 'packet_v2')
-        if restricted_trial and not privileged:
-            reasons.append('trial_admin_dev_required')
-        available = any(b['availability']['available'] for b in bindings) and (not restricted_trial or privileged)
-        for binding in bindings:
-            if restricted_trial and not privileged:
+        trial_gate = (definition['kind'] in ('template', 'block') or
+                      definition['id'] == 'input.list<encounter>' or key.source_id == 'packet_v2')
+        independent = any(b.get('variant') and b['variant'] != ref.variant for b in bindings)
+        restrictions = [trial_gate and not (approved if independent else accepted) for approved in proof_approved]
+        restricted_trial = all(restrictions)
+        for binding, restricted in zip(bindings, restrictions):
+            if restricted and not privileged:
                 binding['availability']['available'] = False
                 binding['availability']['reasons'].append('trial_admin_dev_required')
+        reasons = sorted({reason for b in bindings for reason in b['availability']['reasons']})
+        prerequisites = sorted({p for b in bindings for p in b['availability']['prerequisites']})
+        available = any(b['availability']['available'] for b in bindings)
         first = bindings[0]
         entry = CatalogEntry(**definition, inputs=first.get('inputs', {}), parameters=first.get('parameters', {}),
             outputs=first.get('outputs', {}), bindings=bindings,
@@ -236,6 +283,18 @@ def build_runtime_capability_catalog(conn=None, *, user_id=None, role='member', 
             available = entry.availability.available
             selectable = entry.selectable
             reasons = entry.availability.reasons
+            legacy_status, legacy_stale = entry.status, entry.acceptance_stale
+            if entry.legacy_view == 'material_blocks':
+                # This compatibility view declares material_plan_v1 only. A
+                # packet approval cannot advertise the legacy block as usable.
+                legacy = [b for b in entry.bindings if b.adapter == 'material_plan_v1']
+                if not privileged and all('trial_admin_dev_required' in b.availability.reasons for b in legacy):
+                    continue
+                available = selectable = any(b.availability.available for b in legacy)
+                reasons = sorted({r for b in legacy for r in b.availability.reasons})
+                legacy_proven = all(approval_states[b.id][0] for b in legacy)
+                legacy_status = 'unavailable' if not available else 'accepted' if legacy_proven else 'trial'
+                legacy_stale = any(approved and not current for b in legacy for approved, current in [approval_states[b.id]])
             if entry.legacy_view == 'input_types':
                 # A workflow binding cannot make the Skill form input usable.
                 form_bindings = [b for b in entry.bindings if 'input_schema.fields' in b.selectable_as]
@@ -244,10 +303,10 @@ def build_runtime_capability_catalog(conn=None, *, user_id=None, role='member', 
                 reasons = sorted({r for b in form_bindings for r in b.availability.reasons})
             views[entry.legacy_view].append({**entry.legacy_payload, 'available': available,
                 'catalog_entry_ref': entry.model_dump(include={'id', 'version', 'variant'}),
-                'selectable': selectable, 'catalog_status': entry.status,
-                **({'acceptance_stale': True} if entry.acceptance_stale else {}),
+                'selectable': selectable, 'catalog_status': legacy_status,
+                **({'acceptance_stale': True} if legacy_stale else {}),
                 'unavailable_reason': reasons[0] if reasons else None,
-                **({'status': entry.status} if 'status' in entry.legacy_payload else {})})
+                **({'status': legacy_status} if 'status' in entry.legacy_payload else {})})
     resource_views = {v: views.pop(v) for v in ('documents', 'collections', 'capabilities')}
     connections = {}
     for operation in views.pop('operations'):
@@ -289,8 +348,8 @@ def validate_catalog_selection(candidate: dict[str, Any], catalog: dict[str, Any
     def available(identity, slot, *, version=None, variant=None, **binding_fields):
         return any(e['id'] == identity and e.get('selectable') and
             (version is None or e['version'] == version) and
-            (variant is None or e.get('variant') == variant) and
-            any(b['availability']['available'] and slot in b['selectable_as'] and
+            any((variant is None or (b.get('variant') or e.get('variant')) == variant) and
+                b['availability']['available'] and slot in b['selectable_as'] and
                 all(b.get(k) == v for k, v in binding_fields.items()) for b in e['bindings']) for e in entries)
 
     adapter = spec.get('runtime_adapter')
@@ -341,7 +400,10 @@ def validate_catalog_selection(candidate: dict[str, Any], catalog: dict[str, Any
         add_error('catalog_declaration_invalid:material_plan', 'catalog_declaration_invalid', config_path + 'material_plan')
         return errors
     for block_index, declaration in enumerate(plan.get('blocks', [])):
-        if isinstance(declaration, dict) and not available('material.' + str(declaration.get('block', '')), 'material_plan.blocks', version=declaration.get('version')):
+        binding_fields = ({'variant': 'per_check_packet_v2', 'adapter': 'per_check_packet/v2'}
+            if packet_v2 and isinstance(declaration, dict) and declaration.get('block') == 'record.original_pages'
+            else {'adapter': 'material_plan_v1'})
+        if isinstance(declaration, dict) and not available('material.' + str(declaration.get('block', '')), 'material_plan.blocks', version=declaration.get('version'), **binding_fields):
             add_error('material_block_unavailable:' + str(declaration.get('block', '')), 'material_block_unavailable', f'{config_path}material_plan.blocks.{block_index}')
 
     workflow = (candidate.get('workflow_spec') or {}).get('workflow_definition') or spec.get('workflow_definition')
@@ -393,6 +455,7 @@ def packet_v2_selection_requirements(config):
     from app.services.runtime_capability_catalog_sources import PACKET_V2_CAPABILITIES
     prep = (config.get('material_plan') or {}).get('fact_preparation') or {}
     return [(identity, version, slot) for item, identity, version, _, slot, *_ in PACKET_V2_CAPABILITIES
+            if item != 'original_pages'
             if item not in ('fact_preparation/v1', 'background_source_rows') or
             prep.get('columns' if item == 'fact_preparation/v1' else 'source_sets')]
 

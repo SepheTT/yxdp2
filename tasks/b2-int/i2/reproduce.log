@@ -1,0 +1,93 @@
+test_gate_replacement_admission_uses_fresh_contract_same_input_and_original_pool (backend.tests.unit.test_packet_narrative_pg.NarrativePG.test_gate_replacement_admission_uses_fresh_contract_same_input_and_original_pool) ... /Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg_pool/pool.py:130: DeprecationWarning: the default for the ConnectionPool 'open' parameter will become 'False' in a future release. Please use open={True|False} explicitly, or use the pool as context manager using: `with ConnectionPool(...) as pool: ...`
+  warnings.warn(
+ERROR
+test_missing_route_fails_closed (backend.tests.unit.test_patient_record_structure.StructureTests.test_missing_route_fails_closed) ... ERROR
+test_checkpoint_retries_title_change_and_immutable_history (backend.tests.unit.test_authoring_questions_pg.AuthoringQuestionsPGTests.test_checkpoint_retries_title_change_and_immutable_history) ... FAIL
+test_manual_full_roundtrip_zero_model_and_zero_business_records (backend.tests.unit.test_authoring_questions_pg.AuthoringQuestionsPGTests.test_manual_full_roundtrip_zero_model_and_zero_business_records) ... FAIL
+test_source_acl_revocation_redacts_completed_history_and_retry_cannot_revive_it (backend.tests.unit.test_authoring_questions_pg.AuthoringQuestionsPGTests.test_source_acl_revocation_redacts_completed_history_and_retry_cannot_revive_it) ... FAIL
+test_two_full_synthetic_case_manifests_fit_storage_without_the_old_cap (backend.tests.unit.test_authoring_questions_pg.AuthoringQuestionsPGTests.test_two_full_synthetic_case_manifests_fit_storage_without_the_old_cap) ... FAIL
+test_t28_two_full_synthetic_packages_real_roundtrip_and_revision (backend.tests.unit.test_authoring_question_groups_pg.AuthoringQuestionGroupsPGTests.test_t28_two_full_synthetic_packages_real_roundtrip_and_revision) ... FAIL
+
+======================================================================
+ERROR: test_gate_replacement_admission_uses_fresh_contract_same_input_and_original_pool (backend.tests.unit.test_packet_narrative_pg.NarrativePG.test_gate_replacement_admission_uses_fresh_contract_same_input_and_original_pool)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-int/backend/tests/unit/test_packet_narrative_pg.py", line 301, in test_gate_replacement_admission_uses_fresh_contract_same_input_and_original_pool
+    new = gate.admit_replacement(self.connection,plan,case)
+          ^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'tests.support.b2_gate' has no attribute 'admit_replacement'
+
+======================================================================
+ERROR: test_missing_route_fails_closed (backend.tests.unit.test_patient_record_structure.StructureTests.test_missing_route_fails_closed)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-int/backend/tests/unit/test_patient_record_structure.py", line 258, in test_missing_route_fails_closed
+    m.ensure_patient_record_task_routes(object())
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-int/backend/app/services/patient_record_models.py", line 53, in ensure_patient_record_task_routes
+    routes = {task: fetch_one(conn,'''SELECT r.model_id,r.capability,m.model_name,m.model_alias,p.api_base
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-int/backend/app/services/patient_record_models.py", line 53, in <dictcomp>
+    routes = {task: fetch_one(conn,'''SELECT r.model_id,r.capability,m.model_name,m.model_alias,p.api_base
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-int/backend/app/core/database.py", line 152, in fetch_one
+    row = conn.execute(query, params).fetchone()
+          ^^^^^^^^^^^^
+AttributeError: 'object' object has no attribute 'execute'
+
+======================================================================
+FAIL: test_checkpoint_retries_title_change_and_immutable_history (backend.tests.unit.test_authoring_questions_pg.AuthoringQuestionsPGTests.test_checkpoint_retries_title_change_and_immutable_history)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-int/backend/tests/unit/test_authoring_questions_pg.py", line 216, in test_checkpoint_retries_title_change_and_immutable_history
+    draft,payload=self.finish(self.registered())
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-int/backend/tests/unit/test_authoring_questions_pg.py", line 122, in finish
+    self.assertEqual(response.status_code,200,response.text)
+AssertionError: 409 != 200 : {"detail":{"code":"bridge_checkpoint_invalid","message":"请先保存完整草稿。"}}
+
+======================================================================
+FAIL: test_manual_full_roundtrip_zero_model_and_zero_business_records (backend.tests.unit.test_authoring_questions_pg.AuthoringQuestionsPGTests.test_manual_full_roundtrip_zero_model_and_zero_business_records)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-int/backend/tests/unit/test_authoring_questions_pg.py", line 126, in test_manual_full_roundtrip_zero_model_and_zero_business_records
+    draft,payload=self.finish(self.registered())
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-int/backend/tests/unit/test_authoring_questions_pg.py", line 122, in finish
+    self.assertEqual(response.status_code,200,response.text)
+AssertionError: 409 != 200 : {"detail":{"code":"bridge_checkpoint_invalid","message":"请先保存完整草稿。"}}
+
+======================================================================
+FAIL: test_source_acl_revocation_redacts_completed_history_and_retry_cannot_revive_it (backend.tests.unit.test_authoring_questions_pg.AuthoringQuestionsPGTests.test_source_acl_revocation_redacts_completed_history_and_retry_cannot_revive_it)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-int/backend/tests/unit/test_authoring_questions_pg.py", line 364, in test_source_acl_revocation_redacts_completed_history_and_retry_cannot_revive_it
+    complete,payload=self.finish(draft,preserve_answers=True)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-int/backend/tests/unit/test_authoring_questions_pg.py", line 122, in finish
+    self.assertEqual(response.status_code,200,response.text)
+AssertionError: 409 != 200 : {"detail":{"code":"bridge_checkpoint_invalid","message":"请先保存完整草稿。"}}
+
+======================================================================
+FAIL: test_two_full_synthetic_case_manifests_fit_storage_without_the_old_cap (backend.tests.unit.test_authoring_questions_pg.AuthoringQuestionsPGTests.test_two_full_synthetic_case_manifests_fit_storage_without_the_old_cap)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-int/backend/tests/unit/test_authoring_questions_pg.py", line 387, in test_two_full_synthetic_case_manifests_fit_storage_without_the_old_cap
+    complete,_=self.finish(draft)
+               ^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-int/backend/tests/unit/test_authoring_questions_pg.py", line 122, in finish
+    self.assertEqual(response.status_code,200,response.text)
+AssertionError: 409 != 200 : {"detail":{"code":"bridge_checkpoint_invalid","message":"请先保存完整草稿。"}}
+
+======================================================================
+FAIL: test_t28_two_full_synthetic_packages_real_roundtrip_and_revision (backend.tests.unit.test_authoring_question_groups_pg.AuthoringQuestionGroupsPGTests.test_t28_two_full_synthetic_packages_real_roundtrip_and_revision)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-int/backend/tests/unit/test_authoring_question_groups_pg.py", line 268, in test_t28_two_full_synthetic_packages_real_roundtrip_and_revision
+    response=self.client().post(self.path(draft)+'/complete',json=payload);self.assertEqual(response.status_code,200,response.text);draft=response.json()['data']
+                                                                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 409 != 200 : {"detail":{"code":"bridge_checkpoint_invalid","message":"请先保存完整草稿。"}}
+
+----------------------------------------------------------------------
+Ran 7 tests in 166.522s
+
+FAILED (failures=5, errors=2)

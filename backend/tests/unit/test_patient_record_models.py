@@ -10,11 +10,11 @@ class PatientModelTests(unittest.TestCase):
 
     def test_all_three_routes_written_idempotently_without_default(self):
         from app.services import llm_registry_service as registry
-        with patch.object(m,'fetch_all',return_value=[self.target()]), patch.object(m,'fetch_one',return_value=None), patch.object(registry,'upsert_task_route') as upsert:
+        with patch.object(m,'fetch_all',return_value=[self.target()]), patch.object(m,'fetch_one',return_value=None), patch.object(registry,'seed_task_route_if_missing') as upsert:
             m.ensure_patient_record_task_routes(object())
             self.assertEqual({c.kwargs['task_name'] for c in upsert.call_args_list},set(m.TASKS))
             self.assertTrue(all(c.kwargs['model_id']=='qwen-test' for c in upsert.call_args_list))
-        with patch.object(m,'fetch_all',return_value=[self.target()]), patch.object(m,'fetch_one',return_value={'model_id':'qwen-test','capability':'chat'}), patch.object(registry,'upsert_task_route') as upsert:
+        with patch.object(m,'fetch_all',return_value=[self.target()]), patch.object(m,'fetch_one',return_value={'model_id':'qwen-test','capability':'chat'}), patch.object(registry,'seed_task_route_if_missing') as upsert:
             m.ensure_patient_record_task_routes(object()); upsert.assert_not_called()
 
     def test_exact_resolver_rejects_wrong_target_and_never_uses_default(self):

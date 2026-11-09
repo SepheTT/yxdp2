@@ -58,6 +58,9 @@ class AuthoringLightPGTests(unittest.TestCase):
         self.assertTrue(saved['authoring_checkpoint']['valid'])
         self.assertEqual(saved['authoring_checkpoint']['authoring_profile'],light.PROFILE)
         self.assertEqual(len(saved['authoring_checkpoint']['core_rules']),10)
+        self.assertEqual(saved['runtime_bridge']['checkpoint_id'],saved['authoring_checkpoint']['checkpoint_id'])
+        self.assertEqual(saved['runtime_bridge']['bridge_revision'],0)
+        self.assertFalse(saved['runtime_bridge']['confirmation_current'])
         reopened=self.client().get(self.path(saved)).json()['data']
         self.assertEqual(reopened['authoring_checkpoint'],saved['authoring_checkpoint'])
         self.assertEqual(reopened['questionnaire']['sections'],saved['questionnaire']['sections'])

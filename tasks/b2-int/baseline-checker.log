@@ -1,0 +1,21 @@
+/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg_pool/pool.py:130: DeprecationWarning: the default for the ConnectionPool 'open' parameter will become 'False' in a future release. Please use open={True|False} explicitly, or use the pool as context manager using: `with ConnectionPool(...) as pool: ...`
+  warnings.warn(
+test_real_label_wiring_falls_back_to_package_with_level_and_reason (backend.tests.unit.test_check_runner_table_object.TableObjectPersistencePGTests.test_real_label_wiring_falls_back_to_package_with_level_and_reason)
+Real module wiring: no hospital catalogue for this run, so the package answers. ... <frozen importlib._bootstrap>:241: DeprecationWarning: builtin type SwigPyPacked has no __module__ attribute
+<frozen importlib._bootstrap>:241: DeprecationWarning: builtin type SwigPyObject has no __module__ attribute
+<frozen importlib._bootstrap>:241: DeprecationWarning: builtin type swigvarlink has no __module__ attribute
+FAIL
+
+======================================================================
+FAIL: test_real_label_wiring_falls_back_to_package_with_level_and_reason (backend.tests.unit.test_check_runner_table_object.TableObjectPersistencePGTests.test_real_label_wiring_falls_back_to_package_with_level_and_reason)
+Real module wiring: no hospital catalogue for this run, so the package answers.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/private/var/folders/60/1kx6j9_90fs6yp24pzy0rm200000gn/T/yxdp2-b2-i1-baseline-56z9txv7/backend/tests/unit/test_check_runner_table_object.py", line 338, in test_real_label_wiring_falls_back_to_package_with_level_and_reason
+    self.assertEqual(len(report['basis']), 1)
+AssertionError: 0 != 1
+
+----------------------------------------------------------------------
+Ran 1 test in 1.018s
+
+FAILED (failures=1)

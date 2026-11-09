@@ -25,6 +25,9 @@ export function bridgeError(error:unknown) {
     if(error.status===410)return '生成准备已过期，请重新查看后生成。你的选择已保留。';
     if(error.status===403)return '你目前没有执行这项操作的权限。草稿和选择已保留，请重新核对所选材料。';
     const code=error.error_code||error.detail||error.message;
+    const blocking=(error.raw_detail as {blocking?:unknown}|null)?.blocking;
+    if(Array.isArray(blocking)&&blocking.includes('material_block_unavailable:record.original_pages'))return '这类检查需要的病历读取能力还没有对普通成员开放，请联系管理员。草稿和选择已保留。';
+    if(Array.isArray(blocking)&&blocking.some(b=>typeof b==='string'&&/^(material_block_unavailable|packet_v2_capability_unavailable):[a-z0-9_./]+$/.test(b)))return '这类检查需要的能力暂未开放，请联系管理员。草稿和选择已保留。';
     const messages:Record<string,string>={
       bridge_source_descriptor_unavailable:'当前来源还没有可核准的逐条记录描述，草稿已保留。',
       bridge_runtime_unavailable:'当前还不能生成试跑版本，草稿和选择已保留。请联系管理员处理。',

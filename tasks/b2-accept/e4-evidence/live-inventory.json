@@ -1,0 +1,56 @@
+{
+  "/skills/runtime-capability-catalog": {
+    "available": true,
+    "response_sha256": "e9dd47f714f346936ea494157537e1084423265713676fa3c461fd48ba91c792",
+    "response_keys": [
+      "availability_scope",
+      "catalog_revision",
+      "categories",
+      "entries",
+      "input_types",
+      "material_blocks",
+      "nodes",
+      "operations",
+      "resources",
+      "schema_version",
+      "selection_policy",
+      "templates",
+      "tools",
+      "workflow_contract"
+    ],
+    "item_count": null
+  },
+  "/skills": {
+    "available": true,
+    "response_sha256": "0c301d2973acb8c196a8f83e06e2aa0dad9dd871e7f933a219b6a2f86af7c69e",
+    "response_keys": null,
+    "item_count": 1
+  },
+  "/kb/documents": {
+    "available": true,
+    "response_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+    "response_keys": null,
+    "item_count": 0
+  },
+  "isolated_skill_inventory": [
+    {
+      "skill_id": "f57d9c26-6176-41c0-9f69-297a3656582f",
+      "status": "draft",
+      "visibility_scope": "user",
+      "owner_user_id": "admin"
+    }
+  ],
+  "baseline_usage": {
+    "checked_at": "2026-11-09T18:37:15.781659+00:00",
+    "known_actual": 0,
+    "unknown_reserved": 0,
+    "inflight_reserved": 0,
+    "occupied": 0,
+    "remaining": 3000000,
+    "limit": 3000000,
+    "audit_count": 0,
+    "run_count": 0,
+    "active_run_ids": [],
+    "errors": []
+  }
+}

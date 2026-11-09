@@ -20,7 +20,8 @@ class MemberTemplateGuardTests(unittest.TestCase):
     proofs = catalog_fixtures.CatalogAcceptanceTests.proofs
 
     def config(self, domain='medication'):
-        return json.loads((ROOT / f'tasks/b2-bridge/example-{domain}.json').read_text())['prepared']['candidate']['skill_spec']
+        from tests.support.authoring_bridge import candidate
+        return candidate(domain)['skill_spec']
 
     def test_pending_does_not_bypass_template_guard(self):
         for domain in ('medication', 'laboratory'):
@@ -43,8 +44,11 @@ class MemberTemplateGuardTests(unittest.TestCase):
                            {'status': 'pending'}):
                 changed = [r.model_copy(update=change) if r.record_id == proof.record_id else r for r in records]
                 index = self.index.model_copy(update={'records': changed})
+                # The original-pages v2 binding gates the declared material block.
+                expected = ('material_block_unavailable:record.original_pages'
+                            if proof.entry_ref.id == 'material.record.original_pages' else 'packet_v2_capability_unavailable')
                 with self.subTest(binding=proof.binding_ref, change=change), patch.object(catalog, '_load_catalog_metadata',
-                        return_value=(self.policy, index)), self.assertRaisesRegex(ValueError, 'packet_v2_capability_unavailable'):
+                        return_value=(self.policy, index)), self.assertRaisesRegex(ValueError, expected):
                     assert_template_selection(self.config(), privileged=False)
 
     def test_catalog_approved_stale_policy_is_preserved(self):

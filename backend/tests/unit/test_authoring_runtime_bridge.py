@@ -1,14 +1,8 @@
-"""Zero-model compiler proof. Runtime reference modules are read-only fixtures."""
+"""Zero-model compiler proof against the installed integration runtime."""
 from tests.support import test_env  # noqa: F401
 from contextlib import contextmanager
 from copy import deepcopy
-import importlib.util
-import hashlib
-import json
-import os
 from pathlib import Path
-import runpy
-import sys
 import unittest
 from unittest.mock import patch
 from uuid import uuid4
@@ -19,8 +13,8 @@ from app.services.authoring_form_assembler import render_confirmed_draft
 from app.services.authoring_form_service import AuthoringFormError
 
 ROOT=Path(__file__).resolve().parents[3]
-FIX=runpy.run_path(str(ROOT/'tasks/b2-bridge/fixtures.py'))
-REFERENCE=Path('/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b1-authoring/backend/app/services')
+from tests.support.authoring_bridge import answers, capabilities
+FIX = dict(answers=answers, capabilities=capabilities)
 
 
 def checkpoint(domain):
@@ -45,45 +39,12 @@ def confirmation(cp,domain='medication',columns=True):
 
 @contextmanager
 def runtime_reference():
-    """Use A's validators as fixtures, without copying/editing execution code.
-
-    This is deliberately test-only. Production on B1 continues to fail closed.
-    At convergence replace this context with the installed runtime validators.
-    """
-    if os.environ.get('B2_BRIDGE_USE_INSTALLED_RUNTIME') == '1':
-        yield
-        return
-    frozen=json.loads((REFERENCE.parents[2]/'tasks/b2-runtime/checkpoint-R1.json').read_text())
-    hashes={f['path']:f['sha256'] for f in [*frozen['files'],*frozen['unchanged_shared_prerequisites_not_exported']]}
-    names=['patient_record_snapshots','per_check_packet_contract','packet_fact_preparation','packet_v2_contract','check_items_contract','material_blocks.contracts','runtime_capability_catalog_service']
-    import app.services
-    import app.services.material_blocks
-    with patch.dict(sys.modules):
-        saved=[]
-        try:
-            for relative in names:
-                name='app.services.'+relative
-                parent_name,attr=name.rsplit('.',1)
-                parent=sys.modules[parent_name]
-                saved.append((parent,attr,getattr(parent,attr,None),hasattr(parent,attr)))
-                path=REFERENCE/(relative.replace('.','/')+'.py')
-                relative_path=str(path.relative_to(REFERENCE.parents[2]))
-                if hashlib.sha256(path.read_bytes()).hexdigest()!=hashes.get(relative_path):
-                    raise AssertionError('runtime fixture drift: '+relative_path)
-                spec=importlib.util.spec_from_file_location(name,path)
-                module=importlib.util.module_from_spec(spec)
-                sys.modules[name]=module
-                spec.loader.exec_module(module)
-                setattr(parent,attr,module)
-            yield
-        finally:
-            for parent,attr,old,present in reversed(saved):
-                if present:setattr(parent,attr,old)
-                elif hasattr(parent,attr):delattr(parent,attr)
+    """All bridge tests validate the installed integration runtime."""
+    yield
 
 
 class BridgeCompilerTests(unittest.TestCase):
-    def test_two_domains_same_compiler_match_reference_contract_and_all_locators(self):
+    def test_two_domains_same_compiler_match_installed_contract_and_all_locators(self):
         with runtime_reference():
             from app.services.per_check_packet_contract import validate_packet_declaration
             from app.schemas.general_authoring import SkillDraftSpec

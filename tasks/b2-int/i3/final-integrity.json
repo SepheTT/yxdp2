@@ -1,0 +1,23 @@
+{
+  "changed_records": [
+    "real-data:b2:input.record_source_rows:per_check_packet/v2",
+    "real-data:b2:guarantee.per_check_packet:per_check_packet/v2",
+    "real-data:b2:material.record.fact_preparation:per_check_packet/v2",
+    "real-data:b2:material.record.background_source_rows:per_check_packet/v2"
+  ],
+  "added_records": [
+    "real-data:b2:material.record.original_pages:per_check_packet/v2"
+  ],
+  "old_original_pages_unchanged": true,
+  "other_records_unchanged": 71,
+  "five_v2_pending": true,
+  "prior_snapshot_hashes": [
+    "0cc4fc317338bb9d441239aad10fa82fef40eb2d4789cfe67fb3076135dc8d8b"
+  ],
+  "new_snapshot_hash": "8fc88bde94a83f1ac7a31a73de5cb012b3f8d2181ffa29dfe4a8eee5729e1769",
+  "snapshot_dependencies_match_current_files": true,
+  "pending_records_match_snapshot": true,
+  "protected_files_unchanged": 152,
+  "branch": "b2/integration-20261110",
+  "head": "fec3f44ae4810662193d2f35c41f5cd888585ea9"
+}

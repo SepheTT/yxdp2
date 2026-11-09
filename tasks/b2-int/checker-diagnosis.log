@@ -1,0 +1,15 @@
+F
+======================================================================
+FAIL: test_real_label_wiring_falls_back_to_package_with_level_and_reason (tests.unit.test_check_runner_table_object.TableObjectPersistencePGTests.test_real_label_wiring_falls_back_to_package_with_level_and_reason)
+Real module wiring: no hospital catalogue for this run, so the package answers.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-int/backend/tests/unit/test_check_runner_table_object.py", line 338, in test_real_label_wiring_falls_back_to_package_with_level_and_reason
+    self.assertEqual(len(report['basis']), 1)
+AssertionError: 0 != 1
+
+----------------------------------------------------------------------
+Ran 1 test in 0.192s
+
+FAILED (failures=1)
+SYNTHETIC_PACKAGE_INPUT {'name': '甲药片', 'route': None, 'specification': None, 'approval_number': None} INDEX ['阿托伐他汀钙', '乳果糖', '维生素b2'] RESULT ['no_drug_label']

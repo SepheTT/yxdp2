@@ -1,0 +1,109 @@
+test_complete_payload_preserves_all_legacy_capacity_keys (backend.tests.unit.test_b2_j2prep_configuration.CapacityDraftTests.test_complete_payload_preserves_all_legacy_capacity_keys) ... ok
+test_packet_profiles_validate_but_do_not_claim_live_approval (backend.tests.unit.test_b2_j2prep_configuration.CapacityDraftTests.test_packet_profiles_validate_but_do_not_claim_live_approval) ... ok
+test_bound_cannot_be_claimed_from_small_requested_cap (backend.tests.unit.test_b2_j2prep_configuration.ProbePreparationTests.test_bound_cannot_be_claimed_from_small_requested_cap) ... ok
+test_missing_usage_is_unknown_and_http_error_has_no_error_body (backend.tests.unit.test_b2_j2prep_configuration.ProbePreparationTests.test_missing_usage_is_unknown_and_http_error_has_no_error_body) ... ok
+test_usage_counts_reasoning_once_and_reports_exceedance (backend.tests.unit.test_b2_j2prep_configuration.ProbePreparationTests.test_usage_counts_reasoning_once_and_reports_exceedance) ... ok
+test_wire_shape_matches_existing_packet_owner_not_nested_sdk_options (backend.tests.unit.test_b2_j2prep_configuration.ProbePreparationTests.test_wire_shape_matches_existing_packet_owner_not_nested_sdk_options) ... ok
+test_all_four_partial_runs_continue_and_keep_denominators (backend.tests.unit.test_b2_gate_policy.GatePolicyTests.test_all_four_partial_runs_continue_and_keep_denominators) ... ok
+test_automatic_rates_distinguish_model_eligibility_from_total_pairs (backend.tests.unit.test_b2_gate_policy.GatePolicyTests.test_automatic_rates_distinguish_model_eligibility_from_total_pairs) ... ok
+test_failed_preflight_cannot_report_forecast_as_real_preparation (backend.tests.unit.test_b2_gate_policy.GatePolicyTests.test_failed_preflight_cannot_report_forecast_as_real_preparation) ... ok
+test_protocol_transport_and_identity_stop_subsequent_runs (backend.tests.unit.test_b2_gate_policy.GatePolicyTests.test_protocol_transport_and_identity_stop_subsequent_runs) ... ok
+test_segment_capacity_loss_and_time_limit_are_legal_partial_results (backend.tests.unit.test_b2_gate_policy.GatePolicyTests.test_segment_capacity_loss_and_time_limit_are_legal_partial_results) ... ok
+test_priority_only_when_configured_and_only_for_patient_record_tasks (backend.tests.unit.test_patient_record_models.BackgroundPriorityTests.test_priority_only_when_configured_and_only_for_patient_record_tasks) ... ok
+test_all_three_routes_written_idempotently_without_default (backend.tests.unit.test_patient_record_models.PatientModelTests.test_all_three_routes_written_idempotently_without_default) ... ok
+test_exact_resolver_rejects_wrong_target_and_never_uses_default (backend.tests.unit.test_patient_record_models.PatientModelTests.test_exact_resolver_rejects_wrong_target_and_never_uses_default) ... ok
+test_forbidden_endpoint_rejected (backend.tests.unit.test_patient_record_models.PatientModelTests.test_forbidden_endpoint_rejected) ... ok
+test_qwen38_thinking_transport_is_off_for_every_task (backend.tests.unit.test_patient_record_models.PatientModelTests.test_qwen38_thinking_transport_is_off_for_every_task) ... ok
+test_skill_run_exact_route_fails_closed_and_never_seeds_at_runtime (backend.tests.unit.test_patient_record_models.PatientModelTests.test_skill_run_exact_route_fails_closed_and_never_seeds_at_runtime) ... ok
+test_skill_run_target_cannot_use_mock_or_disabled_transport (backend.tests.unit.test_patient_record_models.PatientModelTests.test_skill_run_target_cannot_use_mock_or_disabled_transport) ... ok
+test_startup_and_identity_use_patient_exact_path (backend.tests.unit.test_patient_record_models.PatientModelTests.test_startup_and_identity_use_patient_exact_path) ... ok
+test_non_stream_usage_is_preserved (backend.tests.unit.test_patient_record_models.SkillRunUsageAuditTests.test_non_stream_usage_is_preserved) ... /Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg_pool/pool.py:130: DeprecationWarning: the default for the ConnectionPool 'open' parameter will become 'False' in a future release. Please use open={True|False} explicitly, or use the pool as context manager using: `with ConnectionPool(...) as pool: ...`
+  warnings.warn(
+ok
+test_provider_without_usage_is_not_fabricated (backend.tests.unit.test_patient_record_models.SkillRunUsageAuditTests.test_provider_without_usage_is_not_fabricated) ... ok
+test_stream_usage_chunk_reaches_existing_audit_columns (backend.tests.unit.test_patient_record_models.SkillRunUsageAuditTests.test_stream_usage_chunk_reaches_existing_audit_columns) ... ok
+test_client_decodes_stringified_list_fields_only (backend.tests.unit.test_patient_record_models.TransportDecodeTests.test_client_decodes_stringified_list_fields_only) ... ok
+test_arguments_accept_json_object_and_dict_with_usage_and_call_id (backend.tests.unit.test_check_runner_llm.CheckRunnerCallTests.test_arguments_accept_json_object_and_dict_with_usage_and_call_id) ... ok
+test_callback_budget_and_context_are_forwarded_unchanged (backend.tests.unit.test_check_runner_llm.CheckRunnerCallTests.test_callback_budget_and_context_are_forwarded_unchanged) ... ok
+test_control_and_network_errors_propagate_unchanged (backend.tests.unit.test_check_runner_llm.CheckRunnerCallTests.test_control_and_network_errors_propagate_unchanged) ... ok
+test_default_budget_and_optional_audit_id (backend.tests.unit.test_check_runner_llm.CheckRunnerCallTests.test_default_budget_and_optional_audit_id) ... ok
+test_default_client_uses_existing_cached_client (backend.tests.unit.test_check_runner_llm.CheckRunnerCallTests.test_default_client_uses_existing_cached_client) ... ok
+test_invalid_arguments_or_response_return_none (backend.tests.unit.test_check_runner_llm.CheckRunnerCallTests.test_invalid_arguments_or_response_return_none) ... ok
+test_only_matching_tool_is_accepted (backend.tests.unit.test_check_runner_llm.CheckRunnerCallTests.test_only_matching_tool_is_accepted) ... ok
+test_existing_explicit_route_or_capability_is_preserved (backend.tests.unit.test_check_runner_llm.CheckRunnerRouteTests.test_existing_explicit_route_or_capability_is_preserved) ... ok
+test_existing_routes_and_selected_provider_pass_policy_gates (backend.tests.unit.test_check_runner_llm.CheckRunnerRouteTests.test_existing_routes_and_selected_provider_pass_policy_gates) ... ok
+test_missing_chat_model_is_rejected (backend.tests.unit.test_check_runner_llm.CheckRunnerRouteTests.test_missing_chat_model_is_rejected) ... ok
+test_multiple_providers_require_one_existing_choice (backend.tests.unit.test_check_runner_llm.CheckRunnerRouteTests.test_multiple_providers_require_one_existing_choice) ... ok
+test_resolve_ensures_before_exact_lookup_for_each_call (backend.tests.unit.test_check_runner_llm.CheckRunnerRouteTests.test_resolve_ensures_before_exact_lookup_for_each_call) ... ok
+test_resolve_rejects_wrong_model_and_policy_failures (backend.tests.unit.test_check_runner_llm.CheckRunnerRouteTests.test_resolve_rejects_wrong_model_and_policy_failures) ... ok
+test_routes_created_and_existing_routes_are_idempotent (backend.tests.unit.test_check_runner_llm.CheckRunnerRouteTests.test_routes_created_and_existing_routes_are_idempotent) ... ok
+test_startup_missing_model_is_logged_with_transaction_rollback (backend.tests.unit.test_check_runner_llm.CheckRunnerRouteTests.test_startup_missing_model_is_logged_with_transaction_rollback) ... ok
+test_tasks_disable_thinking_and_use_explicit_output_budget (backend.tests.unit.test_check_runner_llm.CheckRunnerRouteTests.test_tasks_disable_thinking_and_use_explicit_output_budget) ... ok
+test_unknown_task_is_rejected_before_ensure (backend.tests.unit.test_check_runner_llm.CheckRunnerRouteTests.test_unknown_task_is_rejected_before_ensure) ... ok
+test_admin_patch_omitted_preserves_explicit_null_restores_sql_null_and_version (backend.tests.unit.test_b2_integration_registry_pg.IntegrationRegistryPG.test_admin_patch_omitted_preserves_explicit_null_restores_sql_null_and_version) ... ERROR
+test_complete_explicit_routes_need_no_seed_model_and_missing_only_is_seeded (backend.tests.unit.test_b2_integration_registry_pg.IntegrationRegistryPG.test_complete_explicit_routes_need_no_seed_model_and_missing_only_is_seeded) ... ERROR
+test_explicit_wrong_model_or_capability_fails_without_repair (backend.tests.unit.test_b2_integration_registry_pg.IntegrationRegistryPG.test_explicit_wrong_model_or_capability_fails_without_repair) ... ERROR
+test_fresh_database_seeds_once_then_keeps_admin_35b_across_startup_and_record_entries (backend.tests.unit.test_b2_integration_registry_pg.IntegrationRegistryPG.test_fresh_database_seeds_once_then_keeps_admin_35b_across_startup_and_record_entries) ... ERROR
+test_insert_conflict_keeps_concurrent_admin_route_and_version (backend.tests.unit.test_b2_integration_registry_pg.IntegrationRegistryPG.test_insert_conflict_keeps_concurrent_admin_route_and_version) ... ERROR
+test_admin_can_manage_other_upload_without_changing_owner (tests.unit.test_patient_record_api.PatientRecordApiTests.test_admin_can_manage_other_upload_without_changing_owner) ... ok
+test_duplicate_upload_mints_versions_and_retry_reuses_one (tests.unit.test_patient_record_api.PatientRecordApiTests.test_duplicate_upload_mints_versions_and_retry_reuses_one) ... ok
+test_reader_permissions_and_voided_old_links (tests.unit.test_patient_record_api.PatientRecordApiTests.test_reader_permissions_and_voided_old_links) ... ok
+test_record_api_and_idempotent_retry_use_record_limit (tests.unit.test_patient_record_api.PatientRecordApiTests.test_record_api_and_idempotent_retry_use_record_limit) ... ok
+test_record_file_is_rejected_by_binding_and_general_task (tests.unit.test_patient_record_api.PatientRecordApiTests.test_record_file_is_rejected_by_binding_and_general_task) ... Refusing to run with unreachable attachments (1/1); first failure: runtime file_id 'aa5ce7af-be73-4bb7-9045-0adaafba7beb' was not found or is not visible. Total unreachable: 1/1.
+ok
+test_record_limit_is_separate_from_general_limit_and_streamed (tests.unit.test_patient_record_api.PatientRecordApiTests.test_record_limit_is_separate_from_general_limit_and_streamed) ... ok
+test_record_then_library_upload_keeps_separate_files (tests.unit.test_patient_record_api.PatientRecordApiTests.test_record_then_library_upload_keeps_separate_files) ... ok
+test_single_and_whole_encounter_lifecycle_with_revisions (tests.unit.test_patient_record_api.PatientRecordApiTests.test_single_and_whole_encounter_lifecycle_with_revisions) ... ok
+test_streaming_storage_accepts_100mb_with_bounded_reads (tests.unit.test_patient_record_api.PatientRecordApiTests.test_streaming_storage_accepts_100mb_with_bounded_reads) ... ok
+test_upload_page_count_resolves_storage_key_when_shadow_path_is_obsolete (tests.unit.test_patient_record_api.PatientRecordApiTests.test_upload_page_count_resolves_storage_key_when_shadow_path_is_obsolete) ... ok
+test_versions_without_status_returns_all_versions (tests.unit.test_patient_record_api.PatientRecordApiTests.test_versions_without_status_returns_all_versions) ... ok
+
+======================================================================
+ERROR: test_admin_patch_omitted_preserves_explicit_null_restores_sql_null_and_version (backend.tests.unit.test_b2_integration_registry_pg.IntegrationRegistryPG.test_admin_patch_omitted_preserves_explicit_null_restores_sql_null_and_version)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-int/backend/tests/unit/test_b2_integration_registry_pg.py", line 31, in setUp
+    self.models[name] = registry.create_model(conn, provider_id=provider['provider_id'],
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: create_model() missing 1 required keyword-only argument: 'display_name'
+
+======================================================================
+ERROR: test_complete_explicit_routes_need_no_seed_model_and_missing_only_is_seeded (backend.tests.unit.test_b2_integration_registry_pg.IntegrationRegistryPG.test_complete_explicit_routes_need_no_seed_model_and_missing_only_is_seeded)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-int/backend/tests/unit/test_b2_integration_registry_pg.py", line 31, in setUp
+    self.models[name] = registry.create_model(conn, provider_id=provider['provider_id'],
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: create_model() missing 1 required keyword-only argument: 'display_name'
+
+======================================================================
+ERROR: test_explicit_wrong_model_or_capability_fails_without_repair (backend.tests.unit.test_b2_integration_registry_pg.IntegrationRegistryPG.test_explicit_wrong_model_or_capability_fails_without_repair)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-int/backend/tests/unit/test_b2_integration_registry_pg.py", line 31, in setUp
+    self.models[name] = registry.create_model(conn, provider_id=provider['provider_id'],
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: create_model() missing 1 required keyword-only argument: 'display_name'
+
+======================================================================
+ERROR: test_fresh_database_seeds_once_then_keeps_admin_35b_across_startup_and_record_entries (backend.tests.unit.test_b2_integration_registry_pg.IntegrationRegistryPG.test_fresh_database_seeds_once_then_keeps_admin_35b_across_startup_and_record_entries)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-int/backend/tests/unit/test_b2_integration_registry_pg.py", line 31, in setUp
+    self.models[name] = registry.create_model(conn, provider_id=provider['provider_id'],
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: create_model() missing 1 required keyword-only argument: 'display_name'
+
+======================================================================
+ERROR: test_insert_conflict_keeps_concurrent_admin_route_and_version (backend.tests.unit.test_b2_integration_registry_pg.IntegrationRegistryPG.test_insert_conflict_keeps_concurrent_admin_route_and_version)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-int/backend/tests/unit/test_b2_integration_registry_pg.py", line 31, in setUp
+    self.models[name] = registry.create_model(conn, provider_id=provider['provider_id'],
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: create_model() missing 1 required keyword-only argument: 'display_name'
+
+----------------------------------------------------------------------
+Ran 56 tests in 5.120s
+
+FAILED (errors=5)

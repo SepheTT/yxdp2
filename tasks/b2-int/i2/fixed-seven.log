@@ -1,0 +1,14 @@
+test_gate_replacement_admission_uses_fresh_contract_same_input_and_original_pool (backend.tests.unit.test_packet_narrative_pg.NarrativePG.test_gate_replacement_admission_uses_fresh_contract_same_input_and_original_pool) ... /Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg_pool/pool.py:130: DeprecationWarning: the default for the ConnectionPool 'open' parameter will become 'False' in a future release. Please use open={True|False} explicitly, or use the pool as context manager using: `with ConnectionPool(...) as pool: ...`
+  warnings.warn(
+ok
+test_missing_route_fails_closed (backend.tests.unit.test_patient_record_structure.StructureTests.test_missing_route_fails_closed) ... ok
+test_checkpoint_retries_title_change_and_immutable_history (backend.tests.unit.test_authoring_questions_pg.AuthoringQuestionsPGTests.test_checkpoint_retries_title_change_and_immutable_history) ... ok
+test_manual_full_roundtrip_zero_model_and_zero_business_records (backend.tests.unit.test_authoring_questions_pg.AuthoringQuestionsPGTests.test_manual_full_roundtrip_zero_model_and_zero_business_records) ... ok
+test_source_acl_revocation_redacts_completed_history_and_retry_cannot_revive_it (backend.tests.unit.test_authoring_questions_pg.AuthoringQuestionsPGTests.test_source_acl_revocation_redacts_completed_history_and_retry_cannot_revive_it) ... ok
+test_two_full_synthetic_case_manifests_fit_storage_without_the_old_cap (backend.tests.unit.test_authoring_questions_pg.AuthoringQuestionsPGTests.test_two_full_synthetic_case_manifests_fit_storage_without_the_old_cap) ... ok
+test_t28_two_full_synthetic_packages_real_roundtrip_and_revision (backend.tests.unit.test_authoring_question_groups_pg.AuthoringQuestionGroupsPGTests.test_t28_two_full_synthetic_packages_real_roundtrip_and_revision) ... ok
+
+----------------------------------------------------------------------
+Ran 7 tests in 511.202s
+
+OK

@@ -1,0 +1,19 @@
+{
+  "decision": "approve_member_validation",
+  "approved_by": "Claude 代审",
+  "approved_at": "2026-11-09T20:01:18.403304+00:00",
+  "review_basis": "Claude 代审（第二次，取代 I3 前的四绑定登记），2026-11-10 本机隔离环境（分支 b2/integration-20261110，库 yxdp2_b2_accept），快照含 5 条 per_check_packet_v2 绑定（新增 material.record.original_pages:per_check_packet/v2）及共享 input.encounter、旧原文页绑定。独立只读核对：1) 管理员试跑 1514a291（用药 MC01674）、68891c25（检验 MC03463）status=success、studio_eval、版本未发布、tool_runtime_v1；2) llm_call_audit 各 2 次（逐对象判断 2 页；病程整理复用同一 preparation_key 的已签封结果，new_calls=0，原文读取与目录映射本次仍逐次执行），全部 qwen3.6-35b-a3b、patient_record_skill_run、config_version 6、HTTP 200、思考 enabled、地址与路由一致，无 mock/桩；3) 分母：用药 7 原行×2=14、检验 10 原行×2=20，全部采纳无未完成；背景未进分母；4) 依据引用均指向本次病历版本且带原文片段；仅病历原文、无指南原文，分层“出处提醒”只标记不降级；5) 清单 completeness_errors=[]，当前 snapshot 与清单一致。失败/停止证据同审：I3 后首轮用药 7b9a009d 0/14——同输入下模型把可选字段 recommendation/scenario 写成 null，结构校验判不完整、补问照旧，属平台宽容解析缺陷，已在 packet_layered_evidence.qualify 归一化（null 可选字段视为省略、null 建议视为空），junction1 PG 回归覆盖（去掉修复即失败）。更早两次尝试（脚本解析错误、隔离库缺外发授权）未消耗额度。不签临床正确性：同一病历两次有效运行用药结论分布不同（10/2/2 vs 7/5/2），模型判断波动留待 L 小批量统计。",
+  "scope": {
+    "environment": "local_isolated",
+    "git_branch": "b2/integration-20261110",
+    "worktree": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-int",
+    "pg_database": "yxdp2_b2_accept",
+    "pg_host": "127.0.0.1",
+    "pg_port": 5432,
+    "storage_root": "/Users/ryan/.yxdp2/b2-accept/storage"
+  },
+  "snapshot_hash": "8f7d5abd4e8b6aae107c91d772b29511afc9c6fde0081535cec16e68cb5a32ca",
+  "evidence_ref": "tasks/b2-accept/e4-evidence/admin-evidence.json",
+  "evidence_hash": "4fefcfb14266e600ac823d58cc58d7ec4365e796c41a6b6512adf8507e737ae6",
+  "authorization_ref": "user:2026-11-10:plan-C"
+}

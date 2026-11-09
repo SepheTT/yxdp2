@@ -63,6 +63,32 @@ test('server-passed publish still requires existing confirmation and rechecks ga
 
 test('search empty state keeps earlier selections and never broadens to all records',async()=>{controlled();await click('选择样例');await click('使用样例甲');fireEvent.click(screen.getByRole('radio',{name:/从样例中选择名称/}));await settle();fireEvent.click(screen.getByRole('checkbox',{name:/名称01/}));fireEvent.change(screen.getByRole('searchbox',{name:'查找名称'}),{target:{value:'没有这个名称'}});await settle(300);assert.ok(screen.getByText('没有找到这个名称'));assert.ok(screen.getByText('试试更短的名称；搜索不会取消已选名称。'));assert.ok(screen.getByText(/已选 1 个名称/));assert.equal((screen.getByRole('radio',{name:/这一类记录全部检查/}) as HTMLInputElement).checked,false);});
 test('failed save preserves choices and retries the same idempotency key',async()=>{await mount('generate');fireEvent.click(screen.getByRole('radio',{name:/这一类记录全部检查/}));saveFailure=Error('synthetic uncertain save');await click('保存，稍后继续');assert.equal((screen.getByRole('radio',{name:/这一类记录全部检查/}) as HTMLInputElement).checked,true);saveFailure=null;await click('保存，稍后继续');const saves=calls.filter(c=>c.name==='save');assert.equal(saves.length,2);assert.equal(saves[0].payload.request_id,saves[1].payload.request_id);assert.equal(stored.confirmation!.target.mode,'all');});
+test('capability-blocked generation explains the gate and retains saved choices without exposing raw details',async()=>{
+  await mount('generate');await fill();
+  generateFailure=new api.ApiRequestError(422,'candidate_invalid','candidate_invalid',undefined,{code:'candidate_invalid',
+    blocking:['material_block_unavailable:record.original_pages'],message:'patient prose /private/source.txt'});
+  await click('确认并生成第 1 版');
+  assert.ok(screen.getByText(/这类检查需要的病历读取能力还没有对普通成员开放，请联系管理员。草稿和选择已保留。/));
+  assert.equal(screen.queryByText(/patient prose|\/private\/|material_block_unavailable/),null);
+  assert.equal((screen.getByRole('radio',{name:/这一类记录全部检查/}) as HTMLInputElement).checked,true);
+  assert.equal(stored.confirmation!.target.mode,'all');assert.ok(screen.getByRole('button',{name:'重试生成'}));
+});
+test('choosing a sample before the first category and changing category retain the record and URL while resetting category-specific choices',async()=>{
+  const data=bridge();data.sources[1].target_supported=true;data.suggestions.target.source_id=null;
+  await mount('generate',data);await click('选择样例');await click('使用样例甲');
+  const category=screen.getByRole('combobox',{name:'记录类别'});
+  fireEvent.change(category,{target:{value:'source-a'}});await settle();
+  const assertSample=()=>{assert.ok(screen.getByText('样例甲'));assert.equal(screen.queryByText('还没有选择样例'),null);
+    const query=new URL(window.location.href).searchParams;assert.equal(query.get('bridge_record'),'record-a');assert.equal(query.get('bridge_encounter'),'encounter-a');};
+  assertSample();fireEvent.click(screen.getByRole('radio',{name:/从样例中选择名称/}));await settle();
+  fireEvent.click(screen.getByRole('checkbox',{name:/名称01/}));
+  fireEvent.change(category,{target:{value:'source-b'}});await settle();assertSample();
+  assert.equal(screen.getAllByRole('radio').some(r=>(r as HTMLInputElement).checked),false);
+  fireEvent.click(screen.getByRole('radio',{name:/从样例中选择名称/}));await settle();
+  assert.ok(screen.getByText(/已选 0 个名称/));assert.ok(calls.some(c=>c.name==='candidates'&&c.payload.source_id==='source-b'&&c.payload.version_id==='record-a'));
+  await click('保存，稍后继续');assert.deepEqual(stored.confirmation!.target.sample_version_ids,['record-a']);
+  assert.deepEqual(stored.confirmation!.target.exact_names,[]);
+});
 test('published success appears only after the actual publish response and keeps the existing scope',async()=>{gateReady=true;let published=0;render(<BridgePublishPanel version={generated} versionNumber={1} name="记录核对" detail={detail('success')} stale={false} disabled={false} onBusyChange={()=>{}} onResult={()=>{}} onTrial={()=>{}} onPublished={()=>{published++;}}/>);await settle();await click('发布第 1 版');fireEvent.click(screen.getByRole('checkbox',{name:'我已看过检查项和试跑结果'}));await click('确认发布');assert.equal(published,1);assert.ok(screen.getByRole('heading',{name:'第 1 版已发布。'}));assert.equal(screen.getByRole('link',{name:'查看技能'}).getAttribute('href'),'/skills/skill-synthetic?version_id=version-one');assert.ok(screen.getByText('仅本人'));});
 
 test('refresh restores the chosen trial record from a revalidated pointer without substituting a new record or starting a run',async()=>{

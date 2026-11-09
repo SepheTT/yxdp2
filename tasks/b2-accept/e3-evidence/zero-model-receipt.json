@@ -1,0 +1,129 @@
+{
+  "checked_at": "2026-11-09T18:33:38.512442+00:00",
+  "usage": {
+    "checked_at": "2026-11-09T18:33:38.511944+00:00",
+    "known_actual": 0,
+    "unknown_reserved": 0,
+    "inflight_reserved": 0,
+    "occupied": 0,
+    "remaining": 3000000,
+    "limit": 3000000,
+    "audit_count": 0,
+    "run_count": 0,
+    "active_run_ids": [],
+    "errors": []
+  },
+  "effective_backend": {
+    "pid": 87533,
+    "database": "yxdp2_b2_accept",
+    "storage_root": "/Users/ryan/.yxdp2/b2-accept/storage",
+    "redis_url": "redis://127.0.0.1:6391/0",
+    "mock": false,
+    "models_enabled": false,
+    "sandbox_janitor": "disabled; zero Docker scans",
+    "env_files_loaded": false,
+    "registry_startup_sync": "disabled; explicit admin configuration only"
+  },
+  "source_and_dependency_manifest_verified": true,
+  "no_launch_intent_both_domains": true,
+  "no_run_id_both_domains": true,
+  "product_source_tree_sha256": "5083796ce92342ad1e4536cf2df521d3bebddae4181a1f2a409adb4515fb8d78",
+  "reference_identity_and_bytes_preserved": true,
+  "verification": {
+    "checked_at": 1794248914.572932,
+    "phase": "j2",
+    "checks": {
+      "verifier_nonmock_with_models_disabled": true,
+      "all_runtime_directories_private": true,
+      "private_credentials_ignored_and_owner_only": true,
+      "real_admin_member_auth_and_negative_role_check": true,
+      "j2_approved_35b_capacity_and_exact_route": true,
+      "full_fastapi_bridge_and_health": true,
+      "frontend_login_proxy_and_compiled_api_target_8111": true,
+      "independent_redis": true,
+      "provider_cipher_preserved_without_plaintext_export": true,
+      "snapshots_hashes_identity_and_member_acl": true,
+      "medication_background_and_repeated_lab_samples": true,
+      "exact_reference_ir_and_member_acl": true,
+      "j2_usage_counts_read_without_reset": true,
+      "sandbox_janitor_disabled_and_expected_model_mode": true,
+      "all_acceptance_listeners_loopback_only": true,
+      "live_backend_db_connections_correlated": true,
+      "restricted_private_role_has_no_elevated_cluster_privileges": true,
+      "no_credentials_in_process_logs": true
+    },
+    "registry": {
+      "model_name": "qwen3.6-35b-a3b",
+      "model_id": "llmm_20c2c065f6864a4aa8fc458d74c25c53",
+      "provider_id": "llmp_0129f5bdaaf34b03bc89f4185efb68ef",
+      "config_version": 6,
+      "routes": 1,
+      "capacity_sha256": "c8f0ab0143ed835c534f1939e6bf31f77db38cb9c13464935a1af91e725b7748"
+    },
+    "seeds": [
+      {
+        "sample": "MC01674",
+        "source_rows": 198,
+        "lab_rows": 69,
+        "lab_rows_with_reference_range": 65,
+        "repeated_lab_names_across_times": 0,
+        "medication_rows": 56,
+        "ppi_rows": 7,
+        "other_medication_rows": 49,
+        "snapshot_file_sha256": "995ecd6dc116c98b1abec5821d1ed0d2b757a36ad628ac3ba60a929743cc9560",
+        "member_acl": true,
+        "structure": "complete"
+      },
+      {
+        "sample": "MC03463",
+        "source_rows": 154,
+        "lab_rows": 91,
+        "lab_rows_with_reference_range": 88,
+        "repeated_lab_names_across_times": 3,
+        "medication_rows": 20,
+        "ppi_rows": 1,
+        "other_medication_rows": 19,
+        "snapshot_file_sha256": "e33b0c443b9c297ee27a68b6414fe46a59628e326dcde5c6b4e86b7123d91bc6",
+        "member_acl": true,
+        "structure": "complete"
+      }
+    ],
+    "redis": {
+      "port": 6391,
+      "db": 0,
+      "process_id": 87530,
+      "clients": 2
+    },
+    "listeners": "COMMAND     PID USER   FD   TYPE             DEVICE SIZE/OFF NODE NAME\nredis-ser 87530 ryan    6u  IPv4 0x24f8560974fbaa86      0t0  TCP 127.0.0.1:6391 (LISTEN)\npython3.1 87533 ryan   13u  IPv4 0x20ce217501d822f0      0t0  TCP 127.0.0.1:8111 (LISTEN)\nnode      87587 ryan   13u  IPv4 0xf1b8df9c24129ff8      0t0  TCP 127.0.0.1:3111 (LISTEN)\n",
+    "backend_db_socket_mapping": [
+      {
+        "client_port": 64589,
+        "datname": "yxdp2_b2_accept",
+        "usename": "yxdp2_b2_accept"
+      },
+      {
+        "client_port": 50760,
+        "datname": "yxdp2_b2_accept",
+        "usename": "yxdp2_b2_accept"
+      },
+      {
+        "client_port": 50763,
+        "datname": "yxdp2_b2_accept",
+        "usename": "yxdp2_b2_accept"
+      }
+    ],
+    "model_audits": 0,
+    "skill_runs": 0,
+    "verdict": "J2_CONFIG_READY"
+  },
+  "artifact_validation": {
+    "task_python_ast": true,
+    "own_files_whitespace": true,
+    "private_values_absent": true
+  },
+  "changed_task_files": {
+    "admin_evidence.py": "93cc2158b2419e3a189765474a91886dbc295da315fee93ff683235ba139ee95",
+    "test_admin_evidence.py": "8cb486bb121a77f32fd1c0458b28913d864eaac51a0ea5d356910c64d8dc1ef0",
+    "e3_reference_probe.py": "77c5b2804c756dd14d8c0f25358c2e1b923235853d3d5f20c2a1e2f437e4ec5b"
+  }
+}

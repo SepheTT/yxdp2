@@ -1,0 +1,252 @@
+{
+  "skill_version_id": "d3513ab6-78f4-43f9-a042-e02f5e172354",
+  "source_preview": {
+    "identity": {
+      "kind": "source_only",
+      "version_id": "7a969abb-8cc4-4c9a-a0a5-ae83d8f61c4c",
+      "parse_run_id": "3a48df1d-3efd-440c-801a-4a3d46835396",
+      "snapshot_sha256": "e33b0c443b9c297ee27a68b6414fe46a59628e326dcde5c6b4e86b7123d91bc6",
+      "manifest_sha256": "4d5d931a64ac3278b978d16d3a0780d935be78bc5e268b245fb47fa946d11f9d"
+    },
+    "object_count": 91,
+    "check_count": 2,
+    "item_count": 182,
+    "background_count": 0,
+    "unknown_count": 0
+  },
+  "preflight": {
+    "checked_at": "2026-11-09T18:31:20.672426+00:00",
+    "frozen_skill_hash": "9f1c211e48f1763f43b0bcf665cedc56d748683cd86b57bb3c45fe92c1d056a4",
+    "compiled_candidate_hash": "97136edb73890fdb8211ba012c27c537f1446adde12ff719ddc8b8f46f316d3c",
+    "route_identity": {
+      "model_id": "llmm_20c2c065f6864a4aa8fc458d74c25c53",
+      "model_name": "qwen3.6-35b-a3b",
+      "provider_id": "llmp_0129f5bdaaf34b03bc89f4185efb68ef",
+      "api_base_fingerprint": "ac6cbaa81ae0531b",
+      "config_version": 6
+    },
+    "runtime_config": {
+      "temperature": 0.3,
+      "top_p": 0.95,
+      "thinking": "enabled",
+      "max_tokens": 16384,
+      "output_reserve_tokens": 32768,
+      "concurrency": 4,
+      "total_token_limit": 1000000,
+      "narrative_preparation": {
+        "thinking": "enabled",
+        "max_tokens": 16384,
+        "output_reserve_tokens": 32768,
+        "material_serialized_char_cap": 20000
+      },
+      "model": "qwen3.6-35b-a3b"
+    },
+    "capacity_contract": {
+      "schema_version": "packet-capacity/v1",
+      "context_window_tokens": 262144,
+      "route_input_limit": 180000,
+      "output_capability_tokens": 16384,
+      "output_reserve_tokens": 32768,
+      "max_tokens_semantics": "visible_output",
+      "total_output_limit_tokens": 32768,
+      "engineering_input_cap": 180000,
+      "input_budget": 180000,
+      "generation_params": {
+        "temperature": 0.3,
+        "top_p": 0.95,
+        "max_tokens": 16384,
+        "thinking": "enabled"
+      },
+      "request_options": {
+        "response_format": {
+          "type": "json_object"
+        },
+        "extra_body": {
+          "reasoning_split": true
+        },
+        "enable_thinking": true
+      },
+      "chat_template_identity": "packet-final-messages/v1;utf8-byte-upper/v1;local-envelope-plus64;relay-template-unverified;2026-11-10",
+      "tokenizer_identity": "utf8-byte-upper/v1",
+      "count_policy": "packet-final-messages/v1",
+      "margin_policy": "ceil-1.02-plus-2048/v1",
+      "wrapper_token_allowance": 64,
+      "capacity_source": "single-model-switch:2026-11-10; user decision 2026-11-09; batch0d/capacity-calibration.json: provider input 221790 accepted, local inputs 231337/231383 rejected; engineering input 180000; W=262144; output_tokens is visible-request cap, not total-output guarantee",
+      "approved_policy": {
+        "authoring_defaults": {
+          "top_p": 0.95,
+          "thinking": "enabled",
+          "tokenizer": null,
+          "max_tokens": 16384,
+          "concurrency": 4,
+          "temperature": 0.3,
+          "thinking_budget": null,
+          "stage_token_limit": null,
+          "total_token_limit": 1000000,
+          "narrative_preparation": {
+            "thinking": "enabled",
+            "max_tokens": 16384,
+            "thinking_budget": null,
+            "output_reserve_tokens": 32768,
+            "material_serialized_char_cap": 20000
+          },
+          "output_reserve_tokens": 32768,
+          "authorized_batch_token_limit": null
+        },
+        "context_window_tokens": 262144,
+        "engineering_input_cap": 180000,
+        "max_tokens_semantics": "visible_output",
+        "total_output_limit_tokens": 32768,
+        "output_bound_source": "USER_SELECTED_ENGINEERING_RESERVE_ONLY: 32768; tasks/b2-runtime/gate/result-10.json observed completion_tokens 22888 > max_tokens 16384; not a verified gateway hard bound; overrun/unknown must stop and settle under existing owner",
+        "thinking_budget_transport": "unsupported",
+        "chat_template_identity": "packet-final-messages/v1;utf8-byte-upper/v1;local-envelope-plus64;relay-template-unverified;2026-11-10",
+        "temperature_range": [
+          0.3,
+          0.3
+        ],
+        "top_p_range": [
+          0.95,
+          0.95
+        ],
+        "thinking_modes": [
+          "enabled"
+        ],
+        "thinking_transport": "top_level_enable_thinking"
+      }
+    },
+    "extract_profile": {
+      "runtime_config": {
+        "temperature": 0.3,
+        "top_p": 0.95,
+        "thinking": "enabled",
+        "max_tokens": 16384,
+        "output_reserve_tokens": 32768,
+        "concurrency": 4,
+        "total_token_limit": 1000000,
+        "narrative_preparation": {
+          "thinking": "enabled",
+          "max_tokens": 16384,
+          "output_reserve_tokens": 32768,
+          "material_serialized_char_cap": 20000
+        },
+        "model": "qwen3.6-35b-a3b"
+      },
+      "capacity_contract": {
+        "schema_version": "packet-capacity/v1",
+        "context_window_tokens": 262144,
+        "route_input_limit": 180000,
+        "output_capability_tokens": 16384,
+        "output_reserve_tokens": 32768,
+        "max_tokens_semantics": "visible_output",
+        "total_output_limit_tokens": 32768,
+        "engineering_input_cap": 180000,
+        "input_budget": 180000,
+        "generation_params": {
+          "temperature": 0.3,
+          "top_p": 0.95,
+          "max_tokens": 16384,
+          "thinking": "enabled"
+        },
+        "request_options": {
+          "response_format": {
+            "type": "json_object"
+          },
+          "extra_body": {
+            "reasoning_split": true
+          },
+          "enable_thinking": true
+        },
+        "chat_template_identity": "packet-final-messages/v1;utf8-byte-upper/v1;local-envelope-plus64;relay-template-unverified;2026-11-10",
+        "tokenizer_identity": "utf8-byte-upper/v1",
+        "count_policy": "packet-final-messages/v1",
+        "margin_policy": "ceil-1.02-plus-2048/v1",
+        "wrapper_token_allowance": 64,
+        "capacity_source": "single-model-switch:2026-11-10; user decision 2026-11-09; batch0d/capacity-calibration.json: provider input 221790 accepted, local inputs 231337/231383 rejected; engineering input 180000; W=262144; output_tokens is visible-request cap, not total-output guarantee",
+        "approved_policy": {
+          "authoring_defaults": {
+            "top_p": 0.95,
+            "thinking": "enabled",
+            "tokenizer": null,
+            "max_tokens": 16384,
+            "concurrency": 4,
+            "temperature": 0.3,
+            "thinking_budget": null,
+            "stage_token_limit": null,
+            "total_token_limit": 1000000,
+            "narrative_preparation": {
+              "thinking": "enabled",
+              "max_tokens": 16384,
+              "thinking_budget": null,
+              "output_reserve_tokens": 32768,
+              "material_serialized_char_cap": 20000
+            },
+            "output_reserve_tokens": 32768,
+            "authorized_batch_token_limit": null
+          },
+          "context_window_tokens": 262144,
+          "engineering_input_cap": 180000,
+          "max_tokens_semantics": "visible_output",
+          "total_output_limit_tokens": 32768,
+          "output_bound_source": "USER_SELECTED_ENGINEERING_RESERVE_ONLY: 32768; tasks/b2-runtime/gate/result-10.json observed completion_tokens 22888 > max_tokens 16384; not a verified gateway hard bound; overrun/unknown must stop and settle under existing owner",
+          "thinking_budget_transport": "unsupported",
+          "chat_template_identity": "packet-final-messages/v1;utf8-byte-upper/v1;local-envelope-plus64;relay-template-unverified;2026-11-10",
+          "temperature_range": [
+            0.3,
+            0.3
+          ],
+          "top_p_range": [
+            0.95,
+            0.95
+          ],
+          "thinking_modes": [
+            "enabled"
+          ],
+          "thinking_transport": "top_level_enable_thinking"
+        }
+      }
+    },
+    "references": [],
+    "source_snapshot_hash": "7d2e8a30452bb4bc226b1e42d654b2352d64031b3273793d35d61527c8a6d612",
+    "source_manifest_hash": "7d2e8a30452bb4bc226b1e42d654b2352d64031b3273793d35d61527c8a6d612",
+    "source_file_sha256": "e33b0c443b9c297ee27a68b6414fe46a59628e326dcde5c6b4e86b7123d91bc6",
+    "source_parse_run_id": "3a48df1d-3efd-440c-801a-4a3d46835396",
+    "planning_basis": "physical declared-scope units; conservative prelaunch projection; not a preparation seal",
+    "preparation_owner": "packet_v2_input.prepare (runtime only); packet_narrative_preparation.plan (this read-only preflight)",
+    "narrative_segments": 1,
+    "narrative_blocked_ranges": 0,
+    "narrative_reserve": 60280,
+    "run_pool_limit": 1000000,
+    "run_limit_owner": "general_task_service.freeze_packet_run_options -> runtime_config.total_token_limit",
+    "atomic_admission_owner": "runtime_limits.reserve_packet_attempt / packet_budget_block",
+    "full_completion_guaranteed": false,
+    "cap_hit_outcome": "partial; not full_success",
+    "usage": {
+      "checked_at": "2026-11-09T18:31:20.672304+00:00",
+      "known_actual": 0,
+      "unknown_reserved": 0,
+      "inflight_reserved": 0,
+      "occupied": 0,
+      "remaining": 3000000,
+      "limit": 3000000,
+      "audit_count": 0,
+      "run_count": 0,
+      "active_run_ids": [],
+      "errors": []
+    },
+    "decision": {
+      "allowed": true,
+      "reasons": [],
+      "admission_basis": "all_isolated_usage_plus_frozen_total_token_limit",
+      "known_actual": 0,
+      "unknown_reserved": 0,
+      "inflight_reserved": 0,
+      "used_and_reserved": 0,
+      "next_run_limit": 1000000,
+      "projected_occupied": 1000000,
+      "limit": 3000000,
+      "remaining_before": 3000000
+    }
+  },
+  "read_only": true,
+  "not_selected_for_execution": true
+}

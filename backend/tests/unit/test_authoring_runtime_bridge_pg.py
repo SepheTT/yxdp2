@@ -122,6 +122,49 @@ class BridgePGTests(unittest.TestCase):
                     reopened=forms.reopen_version_form(conn,skill_id=result['skill_id'],version_id=result['version_id'],create_request_id=str(uuid4()),user_id=self.owner,is_admin=True)
                     self.assertEqual(reopened['authoring_checkpoint']['checkpoint_id'],d['authoring_checkpoint']['checkpoint_id'])
 
+    def test_member_generate_exposes_pending_original_gate_then_accepts_five_scoped_proofs(self):
+        from app.schemas.runtime_capability_catalog import AcceptanceIndex, LocalAcceptanceScope
+        from app.services import runtime_capability_catalog_service as catalog
+        from tests.unit.test_runtime_capability_catalog_acceptance import CatalogAcceptanceTests
+        fixture = CatalogAcceptanceTests(); fixture.setUp(); self.addCleanup(fixture.doCleanups)
+        scope = LocalAcceptanceScope(environment='local_isolated', git_branch='b2/integration-20261110',
+            worktree=str(ROOT), pg_database='yxdp2_b2_accept', storage_root='/tmp/synthetic-i3-scope')
+        records = [r.model_copy(update={'approval_scope':scope}) if r.entry_ref.variant=='per_check_packet_v2' else r
+                   for r in fixture.proofs() if r.binding_ref != 'material.record.original_pages:material_plan']
+        pending = [r.model_copy(update={'status':'pending','approved_by':None,'approved_at':None})
+                   if r.binding_ref=='material.record.original_pages:per_check_packet/v2' else r for r in records]
+        with self.connection() as conn:
+            conn.execute("UPDATE users SET role='member' WHERE user_id=%s", (self.owner,))
+        member = self.client(role='member')
+        for domain in ('medication', 'laboratory'):
+            with self.subTest(domain=domain), patch.object(catalog, '_local_approval_context', return_value=scope.model_dump()):
+                with patch.object(catalog, '_load_catalog_metadata', return_value=(fixture.policy,
+                        AcceptanceIndex(schema_version='runtime_capability_acceptance_v1', records=pending))):
+                    d=self.drafted(domain);self.save(d,self.choices(d,domain))
+                    p=member.post(self.path(d)+'/prepare',json=dict(expected_revision=d['revision']))
+                    self.assertEqual(p.status_code,200,p.text)
+                    prepared=p.json()['data']
+                    payload={k:prepared[k] for k in ('prepared_hash','checks_review_hash')}
+                    response=member.post(self.path(d)+'/generate',json=dict(payload,expected_revision=d['revision']))
+                    self.assertEqual(response.status_code,422,response.text)
+                    self.assertEqual(response.json()['detail'],dict(code='candidate_invalid',
+                        blocking=['material_block_unavailable:record.original_pages']))
+                    self.assertEqual(member.get(self.path(d)+'/bridge').json()['data']['confirmation']['target']['source_id'],
+                        'orders' if domain=='medication' else 'results')
+                with patch.object(catalog, '_load_catalog_metadata', return_value=(fixture.policy,
+                        AcceptanceIndex(schema_version='runtime_capability_acceptance_v1', records=records))):
+                    p=member.post(self.path(d)+'/prepare',json=dict(expected_revision=d['revision']))
+                    self.assertEqual(p.status_code,200,p.text)
+                    payload={k:p.json()['data'][k] for k in ('prepared_hash','checks_review_hash')}
+                    response=member.post(self.path(d)+'/generate',json=dict(payload,expected_revision=d['revision']))
+                    self.assertEqual(response.status_code,200,response.text)
+                    version_id=response.json()['data']['version_id']
+                    with self.connection() as conn:
+                        v=conn.execute('SELECT skill_config_json,is_published FROM skill_versions WHERE skill_version_id=%s',(version_id,)).fetchone()
+                        self.assertEqual(json.loads(v['skill_config_json'])['packet_execution']['mode'],'per_check_packet/v2')
+                        self.assertFalse(v['is_published'])
+                        self.assertEqual(conn.execute('SELECT count(*) AS n FROM general_runs').fetchone()['n'],0)
+
     def test_cas_duplicate_conflict_incomplete_and_cross_owner(self):
         d=self.drafted();payload=self.choices(d)
         first=self.save(d,payload);self.assertEqual(first,self.save(d,payload))

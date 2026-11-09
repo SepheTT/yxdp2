@@ -1,0 +1,12 @@
+{
+  "python": "3.11.14 (main, Jan 27 2026, 23:58:06) [Clang 21.1.4 ]",
+  "executable": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/bin/python",
+  "packages": {
+    "fastapi": "0.135.1",
+    "pydantic": "2.12.5",
+    "psycopg": "3.3.3",
+    "sqlalchemy": "2.0.48",
+    "redis": "5.3.1",
+    "httpx": "0.28.1"
+  }
+}

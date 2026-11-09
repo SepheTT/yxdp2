@@ -1,0 +1,70 @@
+{
+  "at": "2026-11-09T17:48:50.142288+00:00",
+  "head": "fec3f44ae4810662193d2f35c41f5cd888585ea9",
+  "branch": "b2/integration-20261110",
+  "source_sha256": {
+    "backend/app/schemas/runtime_capability_catalog.py": "9d1a0044c25210512a6cf91aab1f71116ff167256ffa77d3bd86a5d6c2ba629c",
+    "backend/app/services/check_runner/llm.py": "36c7394e1e7728cdb0e91e8c59c4d166c848452782ee31c25b2a892de08ec6fa",
+    "backend/app/services/llm_registry_service.py": "20c23d05b6c175dda72a6d4e5afe9376c60ff5dfa890a4c21ca05294c8eebbd4",
+    "backend/app/services/patient_record_models.py": "532bd5a00d20a0af2306e0c49af0ae7603b689ab52757c9378c55daf69c41e17",
+    "backend/app/services/runtime_capability_acceptance.json": "637dc7ed5a772b4f78eaf288d31fe1a185beb443d5b06d943f84e38eaeeb800d",
+    "backend/app/services/runtime_capability_catalog_service.py": "549e83fa38720a384cbc159e163a44907a537cc28fb553b05c29db4269ecad1b",
+    "backend/tests/support/authoring_bridge.py": "959dabe4c395e20a9bdb17300b2ff80e60e0b7bd98e2d3c1c6e562f634cd936a",
+    "backend/tests/support/b2_configuration.py": "0ce631f3a79961823df7e138e422f385d4c48232158738d1903b40d2298c2e4e",
+    "backend/tests/support/b2_gate.py": "8caccea76f6585c0f803cbecc9debe49a006f945122fe638ac2883ba33d1886d",
+    "backend/tests/unit/test_authoring_runtime_bridge.py": "29296599543caf54354926afadb0aac3ba91a13df2dce8434ee6f4d04bd63ba2",
+    "backend/tests/unit/test_b2_c_acceptance_tool.py": "eb7f44d3fcf60c88feb318064f93d46e2b3539a91f963800a31fba4695898e7d",
+    "backend/tests/unit/test_b2_gate_policy.py": "3377cfa43184ef043744f9041308bd47c159f552b40f6ef64c1778081bb5ff10",
+    "backend/tests/unit/test_b2_integration_registry_pg.py": "d3fe001e491e0c17f45fc07023b16ec99e3557dc7daa4bbc8526a063cebe5546",
+    "backend/tests/unit/test_b2_j2prep.py": "fc59a098e9d694bfb3ad8856b7c6e9aaa1bba04df5fd681af70c03f196af1f3b",
+    "backend/tests/unit/test_b2_j2prep_configuration.py": "de192c14a25a3700e6b67a4b2b2fee4a944574d1afc51958f38def2c2b6e1ba2",
+    "backend/tests/unit/test_check_runner_llm.py": "ce56068575583760553883c7b2cfdb8e52d5331791e0dceda38a089eb941e1fe",
+    "backend/tests/unit/test_check_runner_table_object.py": "a8ef1ca34a5a6955888277d2c2b899768227a59fecffc60d82b55dff66a8b185",
+    "backend/tests/unit/test_packet_v2_pg.py": "eb70b06c8b677fd71faf66aa1b9dfefbcf43030cb43ab7600d6de50879560458",
+    "backend/tests/unit/test_patient_record_models.py": "6523b4cc66791f93606c8bbb1f5a996767777074ba95d4a2ba4272c08c4f84bf",
+    "backend/tests/unit/test_runtime_capability_catalog_packet_v2.py": "fa1be0e54cc424fe7e812aa0b79f551ebbbbb9800b9bb45d01fb3503ce5ffa60",
+    "tasks/b2-runtime/JUNCTION2-ACCEPTANCE-DRAFT.md": "1f44c3df13622cd0bff21983d4c136596426d6b7cd36b84ffd5bee8bbe13b4e9",
+    "tasks/b2-runtime/offline/C-ACCEPTANCE-PROTOCOL.md": "5e25baac655649db2b3c4aabbf94e0a864a3fcf92bdc30075eb7f1eb1084f48d",
+    "tasks/b2-runtime/offline/prepare_c_acceptance.py": "c54c695d89b759274722862b6014944d7cdcf092615b03c421b53d2cb4e98d69"
+  },
+  "clean_overlay_matches_final": true,
+  "staged_files": [],
+  "model_calls": 0,
+  "acceptance_changed_records": [
+    "real-data:b2:input.record_source_rows:per_check_packet/v2",
+    "real-data:b2:guarantee.per_check_packet:per_check_packet/v2",
+    "real-data:b2:material.record.fact_preparation:per_check_packet/v2",
+    "real-data:b2:material.record.background_source_rows:per_check_packet/v2"
+  ],
+  "all_other_acceptance_records_unchanged": true,
+  "acceptance_approved_this_step": false,
+  "checks": {
+    "targeted": {
+      "tests": 468,
+      "seconds": 207.472,
+      "passed": true,
+      "databases": [
+        "b2_i1_test"
+      ],
+      "rejected_nonlocal_attempts": 0
+    },
+    "clean": {
+      "tests": 70,
+      "seconds": 34.017,
+      "passed": true,
+      "databases": [
+        "b2_i1_clean_test"
+      ],
+      "rejected_nonlocal_attempts": 0
+    },
+    "final-focused": {
+      "tests": 30,
+      "seconds": 5.25,
+      "passed": true,
+      "databases": [
+        "b2_i1_test"
+      ],
+      "rejected_nonlocal_attempts": 0
+    }
+  }
+}

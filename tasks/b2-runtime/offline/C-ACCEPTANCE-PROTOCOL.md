@@ -1,38 +1,56 @@
-# C：packet v2 精确绑定真实验收
+# C：packet v2 两阶段真实验收
 
-目标：普通 member 创建、保存、选择并试跑原始行病历技能，来源、整理、资料、分母和回读可追。输入为完整 B1 检查稿和获授权病历/资料；输出为带精确版本/变体/绑定的验收记录。判断型临床硬判/非硬判：N/A，本验收检查平台合同，不签临床正确性。主轨沿用 `deep_agent + tool_runtime_v1 + per_check_packet/v2`。不创建业务技能、执行器、资料库或发布事实。
+目标：普通 member 从两类完整 B1 稿创建、保存、选择、试跑并回读报告，来源、整理、资料和分母可追。沿用 `deep_agent + tool_runtime_v1 + per_check_packet/v2`；不创建业务技能或新执行轨，不签临床正确性。
 
-本轮用户已授权 C/O2 范围。已按 `docs/skill-authoring/SKILL_CREATION_PROTOCOL.md` 读能力索引、现场目录/编译器/运行 owner 和既有 `tasks/platform-capability/acceptance/catalog-verify.protocol.md`。实例技能、包、真实知识文档与账号库存本轮不查询业务库，状态为 `inventory_unavailable`；不据此断言实例不存在。
+依据：2026-11-10 用户决定采用方案 C，授权 Claude 在**本机隔离环境**代审能力验收，登记审核人统一为“Claude 代审”；汇合二累计额度上限 300 万，管理员取证和成员终验共用这一余额。授权不是已经审核通过。本轮 I3 不调用模型、不产生真实运行证据；绑定集合及依赖变化，原四条 real_data 批准恢复 pending，并新增原文页 v2 的第五条 pending，须重新取证和代审。
 
-## 接线与身份
+已读 `docs/skill-authoring/SKILL_CREATION_PROTOCOL.md` 和能力索引；本次为用户明确批准的既有平台门与取证流程修复，不新增或接线业务 skill，不重复请求批准。实例技能、包、资料和账号库存由隔离环境实测阶段查询；I1 未读业务库，记 `inventory_unavailable`。
 
-| entry | version / variant | binding | 实际调用点 |
+## 精确绑定
+
+| entry | version / variant | binding | 实际 owner |
 |---|---|---|---|
 | input.record_source_rows | check_items/v1 / per_check_packet_v2 | input.record_source_rows:per_check_packet/v2 | patient_record_snapshots.enumerate_source_rows → TableRowAccumulator.bind_items |
-| guarantee.per_check_packet | 2 / per_check_packet_v2 | guarantee.per_check_packet:per_check_packet/v2 | per_check_packet_service.run → _run_v2；packet_v2_contract/codec/layered_evidence |
+| guarantee.per_check_packet | 2 / per_check_packet_v2 | guarantee.per_check_packet:per_check_packet/v2 | per_check_packet_service._run_v2、packet_v2_contract/codec/layered_evidence |
 | material.record.fact_preparation | 1 / per_check_packet_v2 | material.record.fact_preparation:per_check_packet/v2 | packet_v2_input.prepare → packet_narrative_runtime.prepare |
-| material.record.background_source_rows | 1 / per_check_packet_v2 | material.record.background_source_rows:per_check_packet/v2 | packet_fact_preparation.prepare_sets → packet_v2_input.prepare/read_source_rows |
+| material.record.background_source_rows | 1 / per_check_packet_v2 | material.record.background_source_rows:per_check_packet/v2 | packet_fact_preparation.prepare_sets、packet_v2_input.prepare/read_source_rows |
+| material.record.original_pages | 1 / per_check_packet_v2（绑定变体；复用原 entry） | material.record.original_pages:per_check_packet/v2 | packet_v2_input.prepare → per_check_packet_record_context.RecordContext.prepare(full_scope=True) / document → 病历读取宿主 |
 
-栏目或背景没有声明时不要求其绑定，也不得宣称验收曾用到。共享 `material.record.original_pages / 1 / 无变体 / :material_plan` 仍独立要求目录资格，不能借新轨绕过；encounter、实际使用的资料工具、KB 精确文档、权限和路由门仍按各 owner 执行。四个新 entry 不冒用旧模板。它们是合同/材料保证，不是可调用工具或 material template，因此不注入旧 tools/templates/material_blocks 兼容列表。
+没有声明的栏目或背景不要求其绑定，也不宣称已验收。`input.encounter` 及实际使用的资料、权限、路由仍有独立门；不能借五条 v2 绑定绕过。原文页复用既有 entry，按 binding.variant 区分验收；旧 `material.record.original_pages:material_plan` 保持 pending 和原条件，不借 v2 的原文/续读证据。新绑定不向 tools/templates/material_blocks 兼容列表新增工具或开放旧轨。旧轨未被全面取代，保留其原条件。
 
-无真实证据时四条 real_data 记录保持 pending；离线合同测试放在报告，不转写 real_data passed。旧模板和旧版本运行路径保持原条件，非 v2 不进入新目录门。旧轨没有被全面取代，本次不移除。
+## 阶段一：管理员取证 → 独立审核 → 成员终验资格
 
-## 取证步骤和责任
+1. 用受追踪工具 `tasks/b2-runtime/offline/prepare_c_acceptance.py` 冻结当前 Git revision、dirty 状态、目录 revision、七条相关绑定（五条 v2、旧原文页、一次就诊）和代码/依赖 SHA。无证据时仅生成 pending 草稿。`--register-pending` 只能刷新这五条未审批记录，不更新历史记录或已有批准。
+2. 隔离环境管理员/dev 使用真实认证、完整 FastAPI、非 mock 的获准 35B 路由，在同一 300 万额度内为用药、检验两类稿各收集真实运行证据。管理员证据的实际 `actor_role` 必须如实标为 admin/dev。不用 member 证据作此阶段前置条件。
+3. “Claude 代审”独立回读原始运行、请求、审计及持久化结果，核对当前代码/依赖、精确绑定、样本/资料权限、冻结配置/容量、来源交付、分母、签封、引用隔离、首答/补问/采纳及历史回读。API 200、离线 PASS 或管理员成功本身都不足以批准。必要失败/停止证据与成功证据同时审阅；合法 partial 只证明停止/部分完成语义。
+4. 审核者亲自形成回执，记录审核人、带时区时间、批准依据、证据文件/hash、snapshot_hash、授权依据 `user:2026-11-10:plan-C`、决定 `approve_member_validation` 和精确 scope。取证脚本不生成审核人或时间，不代签。
+5. 维护者用工具的 `--register-approved` 核验完整管理员清单和审核回执后登记。`status=passed` 在此仅表示**批准普通成员进入终验的目录资格**；`metrics.acceptance_stage=member_validation_authorized`、`member_final_acceptance=pending`。不能据此宣称汇合二完成。
 
-1. **C 取证人**运行 `prepare_c_acceptance.py`，固定目录 revision、精确 entry/version/variant/binding、implementation_hash、依赖 SHA、Git revision 和 dirty 状态。脚本不连接 DB、不调用模型，只生成 pending 草稿；仅 `--register-pending` 可新增/刷新这四条尚无审批的 pending 行，不能更新其他旧记录、已有审批或生成 passed。
-2. **R/L 运行 owner**在获准真实批次执行时复用同一证据：真实部署代码/进程与依赖指纹、两类完整 B1 稿与 compiler 版本/输出 hash、保存后重开 hash、真实来源 snapshot/parse/structure/hash、资料精确版本与授权/实际交付 hash、配置与路由 identity/容量证据、父/子运行及每次调用 ID、整理签封与请求 manifest/hash、逐对象每项的分母、首答/补问/采纳与最终报告回读。不得以 TEST_ONLY 路由、mock、合成 transport 或旧运行代替。病历正文仅留仓库外，仓库只存脱敏身份/hash/计数和安全相对指针。
-3. **C 独立核查人**逐绑定核对成功与必要失败。用药、检验各至少一条真实路径，不能只验 API 200。核对 member 实际角色与权限，背景不作答/不扩分母，栏目只读核准目录类型，原行/原文 hash 不变，引用不跨病历/对象，正常/问题/主动人工/未完成/宿主不适用可区分。合法 partial 只证明失败语义，不能充完整成功。资料没用到的分支写未验证，不扩大验收范围。
-4. **用户 Ryan 或本轮明确授权的独立审核者**审阅上述证据及限制，形成带审核人、时间、批准依据指针的审核回执。历史“Claude 代审”标签不自动授权本轮。取证人或脚本不能自填 approved_by。没有本轮授权或证据缺失，保持 pending。
-5. **获授权维护者**按既有流程登记真实 `AcceptanceRef`。C 复核精确匹配、文件 hash、完整依赖及证据归属后，重跑普通 member 的可见/可选/保存/试跑/回读路径。业务库模型调用不属于本 O2；不因这一轮测试替身通过就宣布 C 完成。发布/部署另行授权。
+scope 必须是 `environment=local_isolated`、分支 `b2/integration-20261110`、本整合 worktree、回环 DB `yxdp2_b2_accept`（host/port 也精确绑定）及隔离 `storage_root`。记录带 `approval_scope`；目录逐次核当前 Git 分支、worktree、DB 和 storage，任一不匹配或无法读取即不授予此资格。因此合到 main、复制到别的工作区/库或打包成无 Git 的部署都不能继承本次批准。历史无 scope 记录维持原有语义；本次不扩大历史审批范围。
 
-## 记录格式和机械核验
+## 阶段二：普通成员终验
 
-目录仍使用现有 `AcceptanceRef`：record_id、kind=real_data、精确 entry_ref、binding_ref、status、code_revision、implementation_hash、dependencies、dataset_ref、protocol_ref、result_ref/result_hash、metrics、limitations、approved_by/approved_at。四条样式见 `C-registration-draft.json`。result_ref/result_hash 对应审核报告的实际文件，dataset_ref 为脱敏冻结数据集摘要；不放患者正文或密钥。
+使用独立且真实 role=member 的会话，从两类完整 B1 稿各自新建开始，确认 → 确定性生成未发布版本 → 保存/重开 → 实际 preview-stream → run_id → 结果 → 刷新/历史回读。管理员不得冒充 member。阶段一证据不能替代这两条成员闭环。
 
-`prepare_c_acceptance.py --evidence <仓库相对JSON路径>` 核验取证清单的基本完整性和安全相对文件 hash：`bindings` 必须覆盖当前实际选用绑定，`runs` 含两类真实 member 路径，含运行/版本/来源/资料/配置/路由/分母/签封/回读引用；每个引用须存在且 hash 相符。代码/依赖须与快照一致，真实运行不得标 mock/test_only/transport_stub。机械核验通过仍只生成 pending 草稿，不能证明清单真实性，必须独立回读原始运行与审核。
+逐路径核来源 snapshot/parse/structure/hash、精确资料版本/ACL/交付、父子运行/调用 ID、配置身份、整理签封/请求 manifest、原行×检查项分母、背景不扩分母、正常/问题/主动人工/宿主不适用/未完成的区分。已采纳首答不重问，仅一次规定补问。患者正文、凭据及原始模型消息只留受控私有存储；Git 清单仅放脱敏身份、hash、计数和安全相对指针。
 
-当验收前后源码漂移时重取快照并说明差异；不把旧通过移植为新绑定。当前普通 member 真实可用、真实路由容量、真实资料闭环均为待验。
+`--phase member --evidence ...` 另验成员清单；它只报告清单完整性，不改变审批、不把阶段一变成终验通过。两类真实成员路径及独立回读均完成才可在最终验收报告标 READY。任一未完成、partial、证据不齐或身份漂移，保留事实并标 NOT READY。后续 main/正式环境批准、发布和部署另行办理。
 
-## 验证和边界
+## 工具与文件合同
 
-Now：四条身份、精确门、pending 记录、取证清单、离线 member 门测试和隔离 schema 的真实保存/运行链（模型边界替身）。Later：获准真实批次和审核后登记及普通 member 最终验收。Not needed：全平台重验、新服务/新审批系统、临床规则 DSL、扩大准确率评测、手改 passed。
+使用后端 Python 环境，从本工作区根目录运行；工具隔绝 .env、DB 和网络，无模型入口。默认输出 `tasks/b2-int/c-acceptance/`，患者资料不得放这里。
+
+```sh
+python tasks/b2-runtime/offline/prepare_c_acceptance.py --register-pending
+python tasks/b2-runtime/offline/prepare_c_acceptance.py --evidence tasks/b2-int/admin-evidence.json
+python tasks/b2-runtime/offline/prepare_c_acceptance.py --evidence tasks/b2-int/admin-evidence.json --review-receipt tasks/b2-int/claude-review.json --scope tasks/b2-int/local-scope.json --register-approved
+python tasks/b2-runtime/offline/prepare_c_acceptance.py --phase member --evidence tasks/b2-int/member-evidence.json
+```
+
+前两条不能生成 passed；第三条只能在本整合分支、清单和本轮授权回执均有效时更新五条 pending 记录，拒绝覆盖已有审批。机械核验不证明清单真实性，审核者必须独立核原始证据。
+
+清单顶层带 `phase=admin|member`，与 binding-snapshot 完全相同的 `code_revision/dependencies/bindings/snapshot_hash`，以及安全 `dataset_ref` 和 `runs`。每条 run 带 `domain=medication|laboratory`、实际 actor_role、正整数 model_calls、三个明确 false 的 `mock/test_only/transport_stub`、status=success、相同且正整数的 expected_pairs/completed_pairs，以及工具 `RUN_FIELDS` 列出的身份/hash。`evidence_refs` 按 `CATEGORIES` 覆盖 ACL、编译/保存/回读、来源、资料、路由容量、请求、整理、采纳/报告回读，每项为 `{path,sha256}`；必须是存在、hash 匹配、无路径穿越或外逃符号链接的仓库相对脱敏文件。
+
+审核回执字段：`decision/approved_by/approved_at/review_basis/scope/snapshot_hash/evidence_ref/evidence_hash/authorization_ref`，具体约束见工具常量及验证函数。代码/依赖或绑定集合漂移后重取 snapshot 和证据，不移植旧证明。I3 按用户明确授权将原四条批准重置为 pending：清空 approved_by/approved_at，移除 approval_scope 及旧 dataset/ref/hash，metrics.acceptance_stage 回到 admin_evidence_pending；新增第五条 pending。工具仍拒绝覆盖已有审批，后续必须以新 snapshot 重新取证，由 Claude 代审回执后一次登记五条。最终成员报告引用阶段一回执和自身证据，保持两阶段的事实区分。
+
+Now：修复顺序、可追踪安全工具、scope 门及合成回归。Later：隔离真实取证、Claude 代审、普通成员终验。Not needed：新增审批服务、全平台重验、临床规则、手改 passed。

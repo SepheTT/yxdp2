@@ -10493,6 +10493,19 @@
       "verdict": "canonical"
     },
     {
+      "binding_scope": "implementation",
+      "canonical_ref": "material.record.original_pages",
+      "decision_ref": "tasks/b2-runtime/offline/C-ACCEPTANCE-PROTOCOL.md; user-authorized-I3-C-2026-11-10",
+      "excluded_reason": null,
+      "source_key": {
+        "contract_revision": null,
+        "environment": "code",
+        "item_id": "original_pages",
+        "source_id": "packet_v2"
+      },
+      "verdict": "merged"
+    },
+    {
       "binding_scope": "support",
       "canonical_ref": null,
       "decision_ref": "tasks/platform-capability/catalog-unify-plan.v1.md#6; user-confirmed-2026-10-04-slices-AB",

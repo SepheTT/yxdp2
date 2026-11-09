@@ -1,0 +1,9 @@
+{
+  "restored_functions": [
+    "admit_replacement",
+    "start_clock"
+  ],
+  "clock_logic_matches_old_script": true,
+  "old_script_executed": false,
+  "admission_changes": "self-contained test imports; synthetic display label; HTTP assertion trap instead of external guard helper"
+}

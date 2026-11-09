@@ -1,17 +1,12 @@
 """Four-run continuation accepts partial coverage and reports automatic rates."""
 from tests.support import test_env  # noqa: F401
 from copy import deepcopy
-import importlib.util
-from pathlib import Path
 import unittest
 
 from tests.support.packet_v2 import row, snapshot
 from app.services import packet_layered_evidence as layered
 
-ROOT=Path(__file__).resolve().parents[3]
-spec=importlib.util.spec_from_file_location('tested_b2_gate',ROOT/'tasks/b2-runtime/gate/run-gate-b2c.py')
-gate=importlib.util.module_from_spec(spec)
-spec.loader.exec_module(gate)
+from tests.support import b2_gate as gate
 
 
 class GatePolicyTests(unittest.TestCase):

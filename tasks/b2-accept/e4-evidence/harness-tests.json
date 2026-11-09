@@ -1,0 +1,7 @@
+{
+  "command": "TASK_PY tasks/b2-accept/test_admin_evidence.py -v",
+  "passed": 13,
+  "failed": 0,
+  "exit_code": 0,
+  "model_calls": 0
+}

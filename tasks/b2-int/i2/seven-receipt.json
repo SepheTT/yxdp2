@@ -1,0 +1,32 @@
+{
+  "before": {
+    "log": "reproduce.log",
+    "count": 7,
+    "seconds": 166.522,
+    "cases": {
+      "backend.tests.unit.test_packet_narrative_pg.NarrativePG.test_gate_replacement_admission_uses_fresh_contract_same_input_and_original_pool": "ERROR",
+      "backend.tests.unit.test_patient_record_structure.StructureTests.test_missing_route_fails_closed": "ERROR",
+      "backend.tests.unit.test_authoring_questions_pg.AuthoringQuestionsPGTests.test_checkpoint_retries_title_change_and_immutable_history": "FAIL",
+      "backend.tests.unit.test_authoring_questions_pg.AuthoringQuestionsPGTests.test_manual_full_roundtrip_zero_model_and_zero_business_records": "FAIL",
+      "backend.tests.unit.test_authoring_questions_pg.AuthoringQuestionsPGTests.test_source_acl_revocation_redacts_completed_history_and_retry_cannot_revive_it": "FAIL",
+      "backend.tests.unit.test_authoring_questions_pg.AuthoringQuestionsPGTests.test_two_full_synthetic_case_manifests_fit_storage_without_the_old_cap": "FAIL",
+      "backend.tests.unit.test_authoring_question_groups_pg.AuthoringQuestionGroupsPGTests.test_t28_two_full_synthetic_packages_real_roundtrip_and_revision": "FAIL"
+    }
+  },
+  "after": {
+    "log": "fixed-seven.log",
+    "count": 7,
+    "seconds": 511.202,
+    "cases": {
+      "backend.tests.unit.test_packet_narrative_pg.NarrativePG.test_gate_replacement_admission_uses_fresh_contract_same_input_and_original_pool": "ok",
+      "backend.tests.unit.test_patient_record_structure.StructureTests.test_missing_route_fails_closed": "ok",
+      "backend.tests.unit.test_authoring_questions_pg.AuthoringQuestionsPGTests.test_checkpoint_retries_title_change_and_immutable_history": "ok",
+      "backend.tests.unit.test_authoring_questions_pg.AuthoringQuestionsPGTests.test_manual_full_roundtrip_zero_model_and_zero_business_records": "ok",
+      "backend.tests.unit.test_authoring_questions_pg.AuthoringQuestionsPGTests.test_source_acl_revocation_redacts_completed_history_and_retry_cannot_revive_it": "ok",
+      "backend.tests.unit.test_authoring_questions_pg.AuthoringQuestionsPGTests.test_two_full_synthetic_case_manifests_fit_storage_without_the_old_cap": "ok",
+      "backend.tests.unit.test_authoring_question_groups_pg.AuthoringQuestionGroupsPGTests.test_t28_two_full_synthetic_packages_real_roundtrip_and_revision": "ok"
+    }
+  },
+  "original_reproduction_exit_code": 1,
+  "fixed_exit_code": 0
+}

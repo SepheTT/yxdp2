@@ -1,0 +1,23 @@
+{
+  "domain": "laboratory",
+  "sample": "MC03463",
+  "actor_role": "admin",
+  "actor_id": "admin",
+  "form_draft_id": "010a9e2f-777f-4f01-8f11-d4232015bea5",
+  "skill_version_id": "d3513ab6-78f4-43f9-a042-e02f5e172354",
+  "run_id": null,
+  "revision": 11,
+  "checkpoint_id": "a0ea973c-cc84-4856-acad-9eeecca44f4c",
+  "checkpoint_hash": "1f93315907ad55b9b8e6998a52a011a2e32a1a8e2fd8be73b72b3942c98dd71a",
+  "answer_fixture_sha256": "959dabe4c395e20a9bdb17300b2ff80e60e0b7bd98e2d3c1c6e562f634cd936a",
+  "generation_key": "66e1bbb5e2098bf328caafd6eedc2e3b53989e3a0660ea44dbd5922fdfe4c8bc",
+  "version_number": 1,
+  "confirmation_hash": "9e0a0b753bcd3f5025be7c6d8f5ab06fafc6b6bb8895725f37dce58a307a20e5",
+  "saved_api_version_hash": "87640f0401e77700c5d02f336040c42632a14f01ec0f1ccc186134640a719a6e",
+  "five_cards_confirmed": true,
+  "confirmed_author_choices": null,
+  "selected_name_provenance_hash": null,
+  "last_http_failure": null,
+  "safe_error": null,
+  "collector_sha256": "b55861158cb54371bd290a1587098d3c51524d6231496770cf0f4329e7d0618c"
+}

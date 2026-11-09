@@ -1,0 +1,14 @@
+{
+  "domain": "medication",
+  "sample": "MC01674",
+  "actor_role": "admin",
+  "actor_id": "admin",
+  "form_draft_id": "dc0482ec-d880-4b0f-973f-35e851340dc1",
+  "skill_version_id": null,
+  "run_id": null,
+  "route_identity": null,
+  "runtime_config": null,
+  "capacity_contract": null,
+  "extract_profile": null,
+  "frozen_skill_hash": null
+}

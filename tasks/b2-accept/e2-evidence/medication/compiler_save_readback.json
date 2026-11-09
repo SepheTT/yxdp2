@@ -1,0 +1,29 @@
+{
+  "domain": "medication",
+  "sample": "MC01674",
+  "actor_role": "admin",
+  "actor_id": "admin",
+  "form_draft_id": "dc0482ec-d880-4b0f-973f-35e851340dc1",
+  "skill_version_id": null,
+  "run_id": null,
+  "revision": 12,
+  "checkpoint_id": "264dfa19-f611-470c-b652-beacd2a9dc83",
+  "checkpoint_hash": "295daac76983c86c62d430f02bb55cfbc91c389b8a31876718052caf0c2f75b2",
+  "answer_fixture_sha256": "959dabe4c395e20a9bdb17300b2ff80e60e0b7bd98e2d3c1c6e562f634cd936a",
+  "generation_key": null,
+  "version_number": null,
+  "confirmation_hash": "512be7065e7df6bd19228c6655998d852f588260ef88abf372da4d9e0702cf8d",
+  "saved_api_version_hash": null,
+  "five_cards_confirmed": true,
+  "confirmed_author_choices": null,
+  "selected_name_provenance_hash": null,
+  "last_http_failure": {
+    "method": "POST",
+    "path": "/general-authoring/forms/dc0482ec-d880-4b0f-973f-35e851340dc1/prepare",
+    "status": 409,
+    "code": "bridge_reference_changed",
+    "response_sha256": "b0959a654142a5966c96041d55e00be6b42e7264b7a290e2708af9394292d7c3"
+  },
+  "safe_error": "http_409:bridge_reference_changed",
+  "collector_sha256": "b55861158cb54371bd290a1587098d3c51524d6231496770cf0f4329e7d0618c"
+}

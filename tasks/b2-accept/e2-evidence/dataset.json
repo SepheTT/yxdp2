@@ -1,0 +1,9 @@
+{
+  "samples": [
+    "MC01674",
+    "MC03463"
+  ],
+  "phase": "admin",
+  "authorization_ref": "user:2026-11-10:plan-C",
+  "source": "isolated seeded HIS snapshots; record bodies remain in private storage"
+}
