@@ -227,6 +227,8 @@ def bootstrap() -> None:
     os.environ["FEATURE_SKILL_STUDIO"] = "true"
     # Existing record tests cover extraction; the paused path has its own tests.
     os.environ["PATIENT_RECORD_FACTS_ENABLED"] = "true"
+    # Record QA engine follows the code default; tests that need another engine patch it.
+    os.environ.pop("PATIENT_RECORD_QA_ENGINE", None)
     os.environ["STUDIO_TOKEN_SECRET"] = "isolated-test-studio-secret"
     # Legacy queue tests use unscoped job IDs. The Redis server itself is private
     # to this test process; namespace-specific tests set their own runtime ID.
