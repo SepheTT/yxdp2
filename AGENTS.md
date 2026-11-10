@@ -71,6 +71,7 @@ All AI agents and developers working in this repository must follow these rules:
 - Claude 对话原文：上述 memory 目录的上一级 `*.jsonl`，按修改时间取最近的，从末尾往前读。
 - Codex 对话原文：`~/.codex/sessions/<年>/<月>/<日>/rollout-*.jsonl`。
 - 教训：`tasks/lessons.md`；用户纠正之后，把规律补进去。
+- 已停用、只作历史（不是当前进度，也不要再维护）：`tasks/roadmap-2026-10.md`（11-02 后不更新）、`tasks/codex-master-board/`（11-04 核对快照，未纳入 git）。
 - Claude 账号里文档的本地副本：`~/Documents/yxdp2-claude-docs-backup/`（四份技术交底书 Word+纯文本、设计页 HTML）。
 - Codex 当主力时的分工（用户 2026-11-11 同意）：主会话用 `gpt-6-astra`（xhigh），负责设计、调度和审核；写代码、修复、实验、部署另派 `gpt-6.1-sol`（xhigh）会话执行，主会话审核结果并做真实验证。
 

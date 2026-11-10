@@ -1,4 +1,6 @@
-# 开发看板（2026-10，Claude 维护，状态变化即更新）
+# 开发看板（2026-10，已停用，只作历史）
+
+> 2026-11-04 起停止维护（最后实质更新 11-02），下面内容不是当前进度。当前进度看 Claude 长期记忆 `~/.claude/projects/-Users-ryan-Documents-dev-vscodeprjs-yxdp2/memory/MEMORY.md` 的“进行中/待问”，接手方法见 `AGENTS.md` 的“接手（Claude Code ⇄ Codex）”。
 
 ## 10-21～10-22（最新）
 
