@@ -1,0 +1,3172 @@
+{
+  "schema_version": "n2-offline-counts/v1",
+  "model_calls": 0,
+  "default_transaction_read_only": "on",
+  "tokenizer_sha256": "5f9e4d4901a92b997e463c1f46055088b6cca5ca61a6522d1b9f64c4bb81cb42",
+  "W": 64000,
+  "O": 16384,
+  "input_budget": 47616,
+  "R1_estimated_reference_tokens": 15290,
+  "prototype_available": false,
+  "R1_method": "L_estimate=L_grouped-actual_reference_fragment_tokens+15290; U=ceil(1.02*L)+2048",
+  "R1_author_confirmed": false,
+  "replay_controls": [
+    {
+      "messages_equal": true,
+      "manifest_equal": true,
+      "messages_hash": "b2cff74016892c5ed4a40cc907e84d9bddf37738171e1eaa45fe570c26414dee"
+    },
+    {
+      "messages_equal": true,
+      "manifest_equal": true,
+      "messages_hash": "5cfffa68e7291cd37c804a36049fc5cc53d01dd9891d6fc42ee0d95ffa06cdf1"
+    },
+    {
+      "messages_equal": true,
+      "manifest_equal": true,
+      "messages_hash": "6af494149d09b0febed82b0482aef296d3579b483d284fb6a9424cc45d9e5257"
+    },
+    {
+      "messages_equal": true,
+      "manifest_equal": true,
+      "messages_hash": "703ec2b564b56711a0e6ef5a41b77adb22feb7ec74c45311b031e9096d9b0acb"
+    },
+    {
+      "messages_equal": true,
+      "manifest_equal": true,
+      "messages_hash": "4da93b70956b703da475b2e766067e7c1c06d1ffb61de2850256b09a5a686bb3"
+    }
+  ],
+  "cases": [
+    {
+      "case": "MC00761-R0",
+      "objects": 10,
+      "checks": 4,
+      "expected_pairs": 40,
+      "narrative": "exact_saved_narrative",
+      "original_groups": {
+        "pages": [
+          {
+            "index": 0,
+            "pairs": 8,
+            "current": {
+              "L": 54342,
+              "U": 57477,
+              "background": 14062,
+              "reference": 21423,
+              "narrative": 6449,
+              "targets": 2,
+              "headroom": -9861,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 581,
+              "messages_hash": "bd68992b51a92d043972629bb99e955cc14cee2c551cdacc649b7eeb1015e31e",
+              "manifest_hash": "fb2971162edc2e00abd01c03d02c5a348f7aa75022ac65a7e0aaadb3cd25fd75"
+            },
+            "grouped": {
+              "L": 51258,
+              "U": 54332,
+              "background": 10929,
+              "reference": 21423,
+              "narrative": 6449,
+              "targets": 2,
+              "headroom": -6716,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 581,
+              "messages_hash": "c853b9acaa7594135c0a23a9ca83b72badea889f57e5ad55a1c9f01dafdd0810",
+              "manifest_hash": "a1bf5e2d50eed9b8c017b961166d65e40810a46b15b8b92879a740d23c4ae08d",
+              "followup_U": 55380,
+              "followup_pairs": 8,
+              "followup_manifest_valid": true,
+              "followup_R1_estimate_U": 49125
+            },
+            "grouped_R1_estimate": {
+              "L": 45125,
+              "U": 48076,
+              "headroom": -460,
+              "reference": 15290,
+              "actual_sent_request": false
+            }
+          },
+          {
+            "index": 1,
+            "pairs": 8,
+            "current": {
+              "L": 54337,
+              "U": 57472,
+              "background": 14075,
+              "reference": 21423,
+              "narrative": 6449,
+              "targets": 2,
+              "headroom": -9856,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 581,
+              "messages_hash": "fb46197db23e1f16a848dba5bb6f625de0ed926de9892bbd81f66008fec2e933",
+              "manifest_hash": "262e90428a0a1d187d3c9090794b8a7df942d798d81bd421a7b12fb97fa79095"
+            },
+            "grouped": {
+              "L": 51253,
+              "U": 54327,
+              "background": 10942,
+              "reference": 21423,
+              "narrative": 6449,
+              "targets": 2,
+              "headroom": -6711,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 581,
+              "messages_hash": "a24987767b12f6f2f4556dbacf49c8390c9ac48cf65c644b25dd9b3f8e197e63",
+              "manifest_hash": "e0b7d2636a0e2374de1414fa2f63eb4afad30ecad670b3a7a202a43e85f038b4",
+              "followup_U": 55375,
+              "followup_pairs": 8,
+              "followup_manifest_valid": true,
+              "followup_R1_estimate_U": 49119
+            },
+            "grouped_R1_estimate": {
+              "L": 45120,
+              "U": 48071,
+              "headroom": -455,
+              "reference": 15290,
+              "actual_sent_request": false
+            }
+          },
+          {
+            "index": 2,
+            "pairs": 8,
+            "current": {
+              "L": 54355,
+              "U": 57491,
+              "background": 14077,
+              "reference": 21423,
+              "narrative": 6449,
+              "targets": 2,
+              "headroom": -9875,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 581,
+              "messages_hash": "fb632d5b30ae5ebcf8408c80097b6f24fcaf9838699841976f568302cd803a24",
+              "manifest_hash": "cbf8121368a2be1afba51965becee4bc248139368ec68b7f3813be0f35666b75"
+            },
+            "grouped": {
+              "L": 51271,
+              "U": 54345,
+              "background": 10944,
+              "reference": 21423,
+              "narrative": 6449,
+              "targets": 2,
+              "headroom": -6729,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 581,
+              "messages_hash": "ce60cd13b6605d12dd20e09c3b9d7e6b5ecb5976bcf4db04fe9f1db65f6cc612",
+              "manifest_hash": "365fbe109abcb4d26fcd13162b5bdf70f16a5c62f2139d02f71af54fa4a1acaf",
+              "followup_U": 55406,
+              "followup_pairs": 8,
+              "followup_manifest_valid": true,
+              "followup_R1_estimate_U": 49150
+            },
+            "grouped_R1_estimate": {
+              "L": 45138,
+              "U": 48089,
+              "headroom": -473,
+              "reference": 15290,
+              "actual_sent_request": false
+            }
+          },
+          {
+            "index": 3,
+            "pairs": 8,
+            "current": {
+              "L": 54356,
+              "U": 57492,
+              "background": 14085,
+              "reference": 21423,
+              "narrative": 6449,
+              "targets": 2,
+              "headroom": -9876,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 581,
+              "messages_hash": "e4ee4fe244f6d998dd88659d49d2a9385f9cd6ca99e9e06f9d3a1ecc2fea24a0",
+              "manifest_hash": "6f7022a2cc2b09c6b0800b47f513735bbf9042f7222f33b91877349d9bfa0981"
+            },
+            "grouped": {
+              "L": 51251,
+              "U": 54325,
+              "background": 10931,
+              "reference": 21423,
+              "narrative": 6449,
+              "targets": 2,
+              "headroom": -6709,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 581,
+              "messages_hash": "df22772d5be503ce00b48da5ac1c0965ee0e21a21ed7e23a3134bc710fc41b67",
+              "manifest_hash": "1e3fdc1d63e58f4fa58549ff27ad24e069f4d0d91309ec87faab59a8807b2a97",
+              "followup_U": 55389,
+              "followup_pairs": 8,
+              "followup_manifest_valid": true,
+              "followup_R1_estimate_U": 49134
+            },
+            "grouped_R1_estimate": {
+              "L": 45118,
+              "U": 48069,
+              "headroom": -453,
+              "reference": 15290,
+              "actual_sent_request": false
+            }
+          },
+          {
+            "index": 4,
+            "pairs": 8,
+            "current": {
+              "L": 54372,
+              "U": 57508,
+              "background": 14062,
+              "reference": 21423,
+              "narrative": 6449,
+              "targets": 2,
+              "headroom": -9892,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 581,
+              "messages_hash": "934cc304b3828b4a7aa9d1cc6a2f677c7d7ea7f0e61bb9fa6a7f254a17634be0",
+              "manifest_hash": "d262a48b6c12b469bc8a32b93d950c0191d8d784c46543bf8e4f52f341823e0c"
+            },
+            "grouped": {
+              "L": 51267,
+              "U": 54341,
+              "background": 10908,
+              "reference": 21423,
+              "narrative": 6449,
+              "targets": 2,
+              "headroom": -6725,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 581,
+              "messages_hash": "2eb0bb30c886170b13d7b0a0df8a59fae7350b9938c389eebb0b04d10b34a720",
+              "manifest_hash": "7a432ed33e21b51c0745a87315ece9854a54a948486b45a6208ba08006e4b523",
+              "followup_U": 55410,
+              "followup_pairs": 8,
+              "followup_manifest_valid": true,
+              "followup_R1_estimate_U": 49154
+            },
+            "grouped_R1_estimate": {
+              "L": 45134,
+              "U": 48085,
+              "headroom": -469,
+              "reference": 15290,
+              "actual_sent_request": false
+            }
+          }
+        ],
+        "maximum_U": {
+          "current": 57508,
+          "grouped": 54345,
+          "grouped_R1_estimate": 48089
+        },
+        "maximum_followup_U": 55410,
+        "maximum_followup_R1_estimate_U": 49154
+      },
+      "single_objects": {
+        "pages": [
+          {
+            "index": 0,
+            "pairs": 4,
+            "current": {
+              "L": 53068,
+              "U": 56178,
+              "background": 14100,
+              "reference": 21423,
+              "narrative": 6449,
+              "targets": 1,
+              "headroom": -8562,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 581,
+              "messages_hash": "db28c5160690a373d74d2172e8ad2071b63b9179fbc2cf50e1e527d81accfdc0",
+              "manifest_hash": "264852a1e4304396de3c6e3f7b74250bf3d10069ee3f283ff0d6b639cb54e2ec"
+            },
+            "grouped": {
+              "L": 49963,
+              "U": 53011,
+              "background": 10946,
+              "reference": 21423,
+              "narrative": 6449,
+              "targets": 1,
+              "headroom": -5395,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 581,
+              "messages_hash": "bc653b6b3aeeb8ce126cf0175de9f9d3df9899607d913c44082399669b32871f",
+              "manifest_hash": "d7dba6f29499d61a70c4aecd434b45fb89d43f4883f4ab0da297fe787e67fd45",
+              "followup_U": 53535,
+              "followup_pairs": 4,
+              "followup_manifest_valid": true,
+              "followup_R1_estimate_U": 47279
+            },
+            "grouped_R1_estimate": {
+              "L": 43830,
+              "U": 46755,
+              "headroom": 861,
+              "reference": 15290,
+              "actual_sent_request": false
+            }
+          },
+          {
+            "index": 1,
+            "pairs": 4,
+            "current": {
+              "L": 53074,
+              "U": 56184,
+              "background": 14103,
+              "reference": 21423,
+              "narrative": 6449,
+              "targets": 1,
+              "headroom": -8568,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 581,
+              "messages_hash": "e6ec6e9c4b725d67bc4707077eb55c2d91e6d92f19b2885cf35fceb04f51f39b",
+              "manifest_hash": "735c82e5c45b74da519e4132863913252dfd23da355c954932cb3a697d5dc309"
+            },
+            "grouped": {
+              "L": 49990,
+              "U": 53038,
+              "background": 10970,
+              "reference": 21423,
+              "narrative": 6449,
+              "targets": 1,
+              "headroom": -5422,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 581,
+              "messages_hash": "5fd43e7cb8cf6cb86dab90896281a4f7997fb42b515ade46cd29e8f1f8aef1de",
+              "manifest_hash": "650ccd077c22ed15d1ec59f699fbefe3d7fb60e1a93c8eba137addb8b0018fa2",
+              "followup_U": 53567,
+              "followup_pairs": 4,
+              "followup_manifest_valid": true,
+              "followup_R1_estimate_U": 47311
+            },
+            "grouped_R1_estimate": {
+              "L": 43857,
+              "U": 46783,
+              "headroom": 833,
+              "reference": 15290,
+              "actual_sent_request": false
+            }
+          },
+          {
+            "index": 2,
+            "pairs": 4,
+            "current": {
+              "L": 53069,
+              "U": 56179,
+              "background": 14113,
+              "reference": 21423,
+              "narrative": 6449,
+              "targets": 1,
+              "headroom": -8563,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 581,
+              "messages_hash": "7e2dd8af8a6ebb0c299c569450413b2657c95392854e4a6b03a0eeb6065c0383",
+              "manifest_hash": "34d77a503113b3bb56b9f78c81f64af0bf9f4d573f6e6e66e2c658e0ea69add8"
+            },
+            "grouped": {
+              "L": 49964,
+              "U": 53012,
+              "background": 10959,
+              "reference": 21423,
+              "narrative": 6449,
+              "targets": 1,
+              "headroom": -5396,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 581,
+              "messages_hash": "a69a0f174499102577c2531b56da0898fcc13f5f917ea3c87bc5f65916872a61",
+              "manifest_hash": "0f5e2f1aa57d0c6e34235b7cebdc69f9f5916dc78dfbb113ad909e601bbb7801",
+              "followup_U": 53540,
+              "followup_pairs": 4,
+              "followup_manifest_valid": true,
+              "followup_R1_estimate_U": 47284
+            },
+            "grouped_R1_estimate": {
+              "L": 43831,
+              "U": 46756,
+              "headroom": 860,
+              "reference": 15290,
+              "actual_sent_request": false
+            }
+          },
+          {
+            "index": 3,
+            "pairs": 4,
+            "current": {
+              "L": 53068,
+              "U": 56178,
+              "background": 14103,
+              "reference": 21423,
+              "narrative": 6449,
+              "targets": 1,
+              "headroom": -8562,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 581,
+              "messages_hash": "e7d85ee07476e0d95148d0d827f313d5d1f168c4a5afd09b419877abb6e43b33",
+              "manifest_hash": "20ae66d8393eedcc7b343d6b5652c07aee69b5595a891f438f908e7ae007b220"
+            },
+            "grouped": {
+              "L": 49984,
+              "U": 53032,
+              "background": 10970,
+              "reference": 21423,
+              "narrative": 6449,
+              "targets": 1,
+              "headroom": -5416,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 581,
+              "messages_hash": "3449f087dbeb6eaf3c01ae902d549f78c38774d4876492dd932fd10c30329dd6",
+              "manifest_hash": "bb72e5995cc2ec50adcbf608a2f864a0f9385a8ade2a9fd03d69262f91b01cfb",
+              "followup_U": 53556,
+              "followup_pairs": 4,
+              "followup_manifest_valid": true,
+              "followup_R1_estimate_U": 47301
+            },
+            "grouped_R1_estimate": {
+              "L": 43851,
+              "U": 46777,
+              "headroom": 839,
+              "reference": 15290,
+              "actual_sent_request": false
+            }
+          },
+          {
+            "index": 4,
+            "pairs": 4,
+            "current": {
+              "L": 53086,
+              "U": 56196,
+              "background": 14103,
+              "reference": 21423,
+              "narrative": 6449,
+              "targets": 1,
+              "headroom": -8580,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 581,
+              "messages_hash": "49aedfd6a847db2723d9e306d7645fc218a685eda5368aba3375a3a1c2f8cf85",
+              "manifest_hash": "8346a47fe0cfec7c4fbe55281ecd37230876a913a65fc9d91c943514d7e76015"
+            },
+            "grouped": {
+              "L": 50002,
+              "U": 53051,
+              "background": 10970,
+              "reference": 21423,
+              "narrative": 6449,
+              "targets": 1,
+              "headroom": -5435,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 581,
+              "messages_hash": "7f859b4dbcb7a2cac9807c86b0ecb049148d8bf20af301c9b95af92686d9b724",
+              "manifest_hash": "e3f3a684a13a617405b010ed0e465d11eccff1801b9b889d28ef0538b6f9ae99",
+              "followup_U": 53587,
+              "followup_pairs": 4,
+              "followup_manifest_valid": true,
+              "followup_R1_estimate_U": 47331
+            },
+            "grouped_R1_estimate": {
+              "L": 43869,
+              "U": 46795,
+              "headroom": 821,
+              "reference": 15290,
+              "actual_sent_request": false
+            }
+          },
+          {
+            "index": 5,
+            "pairs": 4,
+            "current": {
+              "L": 53069,
+              "U": 56179,
+              "background": 14115,
+              "reference": 21423,
+              "narrative": 6449,
+              "targets": 1,
+              "headroom": -8563,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 581,
+              "messages_hash": "1973e352b9300bbac769820451de10cc30b69e747785c474706711c9f443a042",
+              "manifest_hash": "2fc2bf1d2a44862758f373dccb15d40029f6ec9f3ca56bcb97642556882d15f3"
+            },
+            "grouped": {
+              "L": 49964,
+              "U": 53012,
+              "background": 10961,
+              "reference": 21423,
+              "narrative": 6449,
+              "targets": 1,
+              "headroom": -5396,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 581,
+              "messages_hash": "7061932a43a226442da3dc0fb9865143e36fabe5a66a33f31746089aca9a3b70",
+              "manifest_hash": "04c6cf7dde7b8ea096e6b3946b0d09834d754cf2ae867b2ee0f24ffd35b076d6",
+              "followup_U": 53540,
+              "followup_pairs": 4,
+              "followup_manifest_valid": true,
+              "followup_R1_estimate_U": 47284
+            },
+            "grouped_R1_estimate": {
+              "L": 43831,
+              "U": 46756,
+              "headroom": 860,
+              "reference": 15290,
+              "actual_sent_request": false
+            }
+          },
+          {
+            "index": 6,
+            "pairs": 4,
+            "current": {
+              "L": 53081,
+              "U": 56191,
+              "background": 14113,
+              "reference": 21423,
+              "narrative": 6449,
+              "targets": 1,
+              "headroom": -8575,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 581,
+              "messages_hash": "c6f74c51cb45f15ee23d5a67ddfda8f2007f325621f10f0eca43d369e44629e9",
+              "manifest_hash": "2dbf7a2e253abf1d37701333251eff77c4ef06b2c4e2496d618f6cf4232f4b04"
+            },
+            "grouped": {
+              "L": 49976,
+              "U": 53024,
+              "background": 10959,
+              "reference": 21423,
+              "narrative": 6449,
+              "targets": 1,
+              "headroom": -5408,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 581,
+              "messages_hash": "12fe17230b6ff0387d07214aebfb71c17447e326db94eedde1546bfefe87222a",
+              "manifest_hash": "592324b9e2da9902752c5b1fa7a68589c350c711cb5530425ea7b8fb4bba3185",
+              "followup_U": 53561,
+              "followup_pairs": 4,
+              "followup_manifest_valid": true,
+              "followup_R1_estimate_U": 47305
+            },
+            "grouped_R1_estimate": {
+              "L": 43843,
+              "U": 46768,
+              "headroom": 848,
+              "reference": 15290,
+              "actual_sent_request": false
+            }
+          },
+          {
+            "index": 7,
+            "pairs": 4,
+            "current": {
+              "L": 53075,
+              "U": 56185,
+              "background": 14113,
+              "reference": 21423,
+              "narrative": 6449,
+              "targets": 1,
+              "headroom": -8569,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 581,
+              "messages_hash": "342e9b3bc9cd3609f98bff85ed5e2f8621247a27ff0afacd3d0b360c28927f82",
+              "manifest_hash": "407de8315ed3719fcace9b3d797fd3c9e87ece644ac2e68097f14220c004d6d9"
+            },
+            "grouped": {
+              "L": 49970,
+              "U": 53018,
+              "background": 10959,
+              "reference": 21423,
+              "narrative": 6449,
+              "targets": 1,
+              "headroom": -5402,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 581,
+              "messages_hash": "9115984a6dd43491c5662a178ae39c999c72a7df1e83acafb4571a948555edb0",
+              "manifest_hash": "65b306268411858ec641d5ed8c174032679b03536470b976ee0fd07b70480548",
+              "followup_U": 53550,
+              "followup_pairs": 4,
+              "followup_manifest_valid": true,
+              "followup_R1_estimate_U": 47295
+            },
+            "grouped_R1_estimate": {
+              "L": 43837,
+              "U": 46762,
+              "headroom": 854,
+              "reference": 15290,
+              "actual_sent_request": false
+            }
+          },
+          {
+            "index": 8,
+            "pairs": 4,
+            "current": {
+              "L": 53074,
+              "U": 56184,
+              "background": 14101,
+              "reference": 21423,
+              "narrative": 6449,
+              "targets": 1,
+              "headroom": -8568,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 581,
+              "messages_hash": "381cd1f3b706c9f5c8d9572865a11dfed7782d74b504e77882be09e3bb33d892",
+              "manifest_hash": "ca05f18fc588a021adb694c7bfb1a1a9306d18a6af6b3bc655c3f6be92c4ca0c"
+            },
+            "grouped": {
+              "L": 49969,
+              "U": 53017,
+              "background": 10947,
+              "reference": 21423,
+              "narrative": 6449,
+              "targets": 1,
+              "headroom": -5401,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 581,
+              "messages_hash": "efc3cbdb4d53e64fd22e5c72eb78af7524841f78f47523d28d5586b81bbfb517",
+              "manifest_hash": "3a14839e1ab91a6bee8d6a9b3fa174730044bec9fd08cdf72ec45b3e7eaaf56b",
+              "followup_U": 53545,
+              "followup_pairs": 4,
+              "followup_manifest_valid": true,
+              "followup_R1_estimate_U": 47290
+            },
+            "grouped_R1_estimate": {
+              "L": 43836,
+              "U": 46761,
+              "headroom": 855,
+              "reference": 15290,
+              "actual_sent_request": false
+            }
+          },
+          {
+            "index": 9,
+            "pairs": 4,
+            "current": {
+              "L": 53098,
+              "U": 56208,
+              "background": 14102,
+              "reference": 21423,
+              "narrative": 6449,
+              "targets": 1,
+              "headroom": -8592,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 581,
+              "messages_hash": "d69f8838f72327f242b2ac111985b3a5398e5f24ddb9dbf58774625ff563858d",
+              "manifest_hash": "38bb6b3ae149aac69b3b588816969830cd00788117d1acabb626d26f7769e5c9"
+            },
+            "grouped": {
+              "L": 49993,
+              "U": 53041,
+              "background": 10948,
+              "reference": 21423,
+              "narrative": 6449,
+              "targets": 1,
+              "headroom": -5425,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 581,
+              "messages_hash": "a7da1f3db21447a9a88a47dc104ea4ff07f8fc256c6400c3d63787514b21af3f",
+              "manifest_hash": "346659238c9d4f5a287a95f8a7dee1ec2e0b42d80d3afae68dde0ef05cd92056",
+              "followup_U": 53586,
+              "followup_pairs": 4,
+              "followup_manifest_valid": true,
+              "followup_R1_estimate_U": 47330
+            },
+            "grouped_R1_estimate": {
+              "L": 43860,
+              "U": 46786,
+              "headroom": 830,
+              "reference": 15290,
+              "actual_sent_request": false
+            }
+          }
+        ],
+        "maximum_U": {
+          "current": 56208,
+          "grouped": 53051,
+          "grouped_R1_estimate": 46795
+        },
+        "maximum_followup_U": 53587,
+        "maximum_followup_R1_estimate_U": 47331
+      }
+    },
+    {
+      "case": "MC01674",
+      "objects": 7,
+      "checks": 4,
+      "expected_pairs": 28,
+      "narrative": "full_original_upper_bound",
+      "original_groups": {
+        "pages": [
+          {
+            "index": 0,
+            "pairs": 8,
+            "current": {
+              "L": 46059,
+              "U": 49029,
+              "background": 3194,
+              "reference": 21423,
+              "narrative": 9490,
+              "targets": 2,
+              "headroom": -1413,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 242,
+              "messages_hash": "b34e3952d86e719b9b0b4485ce1e9b0f7893aed486478a75222bb499337724c0",
+              "manifest_hash": "ca2be6669fcd88f9821d13b3c92a4e666a4ac0e8064d1d1f294bcd78fd06eb22"
+            },
+            "grouped": {
+              "L": 45649,
+              "U": 48610,
+              "background": 2735,
+              "reference": 21423,
+              "narrative": 9490,
+              "targets": 2,
+              "headroom": -994,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 242,
+              "messages_hash": "2a16d1ab18e81a98549ad6d32c892ff85f5f4194e918a44dd534510cca7200af",
+              "manifest_hash": "7f0583b4cc5ba9ffaac5415b20ac48ec9a0df8d50d643686d6c33684f7d60658",
+              "followup_U": 49671,
+              "followup_pairs": 8,
+              "followup_manifest_valid": true,
+              "followup_R1_estimate_U": 43416
+            },
+            "grouped_R1_estimate": {
+              "L": 39516,
+              "U": 42355,
+              "headroom": 5261,
+              "reference": 15290,
+              "actual_sent_request": false
+            }
+          },
+          {
+            "index": 1,
+            "pairs": 8,
+            "current": {
+              "L": 46059,
+              "U": 49029,
+              "background": 3194,
+              "reference": 21423,
+              "narrative": 9490,
+              "targets": 2,
+              "headroom": -1413,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 242,
+              "messages_hash": "9dab6e8cdfbdd6c02fdf8629e6bdb708c1905879a55c90c1a8178dd54930e77f",
+              "manifest_hash": "591a36dfc7fd96a79834916bd2f11f7fd2fd804bf9ec322844443075be11e0b7"
+            },
+            "grouped": {
+              "L": 45649,
+              "U": 48610,
+              "background": 2735,
+              "reference": 21423,
+              "narrative": 9490,
+              "targets": 2,
+              "headroom": -994,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 242,
+              "messages_hash": "cbd18d5faa0819fa51523097b9f16e7cd30b650fe56b7ce81fb3d08e5ffc657d",
+              "manifest_hash": "332443760ea5578ca1272617121068561d2d4ca4ff67976c513e05318d475823",
+              "followup_U": 49671,
+              "followup_pairs": 8,
+              "followup_manifest_valid": true,
+              "followup_R1_estimate_U": 43416
+            },
+            "grouped_R1_estimate": {
+              "L": 39516,
+              "U": 42355,
+              "headroom": 5261,
+              "reference": 15290,
+              "actual_sent_request": false
+            }
+          },
+          {
+            "index": 2,
+            "pairs": 8,
+            "current": {
+              "L": 46065,
+              "U": 49035,
+              "background": 3182,
+              "reference": 21423,
+              "narrative": 9490,
+              "targets": 2,
+              "headroom": -1419,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 242,
+              "messages_hash": "d87e8018265586418579195ba0b894c3a63680ed9eed41f7bb92343496866b0a",
+              "manifest_hash": "2784dff3f2f6c88cdb9ee9671a5c08440a1a4d8d1ba7f7eaa39664d0259ce525"
+            },
+            "grouped": {
+              "L": 45663,
+              "U": 48625,
+              "background": 2731,
+              "reference": 21423,
+              "narrative": 9490,
+              "targets": 2,
+              "headroom": -1009,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 242,
+              "messages_hash": "60caa2558d43fb86e378b47d48c0132db791c71bc8dcc08d3a10b5dab71fd980",
+              "manifest_hash": "778fae30cad9764e05a7391a6268b1473b3f40c2cc713fa012fd7474411b36b9",
+              "followup_U": 49686,
+              "followup_pairs": 8,
+              "followup_manifest_valid": true,
+              "followup_R1_estimate_U": 43430
+            },
+            "grouped_R1_estimate": {
+              "L": 39530,
+              "U": 42369,
+              "headroom": 5247,
+              "reference": 15290,
+              "actual_sent_request": false
+            }
+          },
+          {
+            "index": 3,
+            "pairs": 4,
+            "current": {
+              "L": 44785,
+              "U": 47729,
+              "background": 3235,
+              "reference": 21423,
+              "narrative": 9490,
+              "targets": 1,
+              "headroom": -113,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 242,
+              "messages_hash": "c4a4b62591039b91f28bdeb08e5be61ce115067188dbe41f04af304312716d59",
+              "manifest_hash": "8bb6eb9a71a89c58f5c6e773b34748fe73ce0acec57efb28a9813c6a3c613cee"
+            },
+            "grouped": {
+              "L": 44359,
+              "U": 47295,
+              "background": 2760,
+              "reference": 21423,
+              "narrative": 9490,
+              "targets": 1,
+              "headroom": 321,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 242,
+              "messages_hash": "80465cbc900f0f330409db3c5aebb5990846216bab3bac182887b75ea51337a0",
+              "manifest_hash": "ca12910482f72002d349335cfac41c0aff6227b464a7d03252c576bba3ceb384",
+              "followup_U": 47831,
+              "followup_pairs": 4,
+              "followup_manifest_valid": true,
+              "followup_R1_estimate_U": 41576
+            },
+            "grouped_R1_estimate": {
+              "L": 38226,
+              "U": 41039,
+              "headroom": 6577,
+              "reference": 15290,
+              "actual_sent_request": false
+            }
+          }
+        ],
+        "maximum_U": {
+          "current": 49035,
+          "grouped": 48625,
+          "grouped_R1_estimate": 42369
+        },
+        "maximum_followup_U": 49686,
+        "maximum_followup_R1_estimate_U": 43430
+      },
+      "single_objects": {
+        "pages": [
+          {
+            "index": 0,
+            "pairs": 4,
+            "current": {
+              "L": 44773,
+              "U": 47717,
+              "background": 3247,
+              "reference": 21423,
+              "narrative": 9490,
+              "targets": 1,
+              "headroom": -101,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 242,
+              "messages_hash": "be4f2ec3578de4162a6513de244fe36b1a75d907a5fd8c4ec5f6489a5245fe46",
+              "manifest_hash": "fa5cda46f3e2d70c7798b425016e01ee1d064fc69b09f4479f8427edaa830e01"
+            },
+            "grouped": {
+              "L": 44339,
+              "U": 47274,
+              "background": 2764,
+              "reference": 21423,
+              "narrative": 9490,
+              "targets": 1,
+              "headroom": 342,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 242,
+              "messages_hash": "55397b0394c76854960655081f4dd1186cbd3deaf245335c4397b43debe2f796",
+              "manifest_hash": "ed5b9219cbc0eb7ae901df7cf8493a95568a1d55c79bc4a759f2e039d290bf9c",
+              "followup_U": 47807,
+              "followup_pairs": 4,
+              "followup_manifest_valid": true,
+              "followup_R1_estimate_U": 41551
+            },
+            "grouped_R1_estimate": {
+              "L": 38206,
+              "U": 41019,
+              "headroom": 6597,
+              "reference": 15290,
+              "actual_sent_request": false
+            }
+          },
+          {
+            "index": 1,
+            "pairs": 4,
+            "current": {
+              "L": 44779,
+              "U": 47723,
+              "background": 3235,
+              "reference": 21423,
+              "narrative": 9490,
+              "targets": 1,
+              "headroom": -107,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 242,
+              "messages_hash": "3048a98a34f4b90c7fe8c1bf7f9237db0e65aecc717ce5489121b01a4c08bd31",
+              "manifest_hash": "1b54e403d9ff16010f5b7c5f023c5cddd7f0cf0057c747d29f1a18672fe3ba5c"
+            },
+            "grouped": {
+              "L": 44353,
+              "U": 47289,
+              "background": 2760,
+              "reference": 21423,
+              "narrative": 9490,
+              "targets": 1,
+              "headroom": 327,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 242,
+              "messages_hash": "a42429bef9724c08cebe6b5401ac0e6e177c50ab323c10b4df4077e6141b8013",
+              "manifest_hash": "4c4c7cbac161630e93af149aecb6b356078d0b855a53732e1747e302ffbcf7d8",
+              "followup_U": 47821,
+              "followup_pairs": 4,
+              "followup_manifest_valid": true,
+              "followup_R1_estimate_U": 41565
+            },
+            "grouped_R1_estimate": {
+              "L": 38220,
+              "U": 41033,
+              "headroom": 6583,
+              "reference": 15290,
+              "actual_sent_request": false
+            }
+          },
+          {
+            "index": 2,
+            "pairs": 4,
+            "current": {
+              "L": 44773,
+              "U": 47717,
+              "background": 3235,
+              "reference": 21423,
+              "narrative": 9490,
+              "targets": 1,
+              "headroom": -101,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 242,
+              "messages_hash": "6612b18bcb32b66861967ceac1e01c718c50cb8aef4db6ffa2ef1685e95ce09f",
+              "manifest_hash": "11cb5e89262175468a5e731fbf640cbe7c2a4807c029186e0877725568690029"
+            },
+            "grouped": {
+              "L": 44347,
+              "U": 47282,
+              "background": 2760,
+              "reference": 21423,
+              "narrative": 9490,
+              "targets": 1,
+              "headroom": 334,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 242,
+              "messages_hash": "6b87d1c3fe457deb8b76c1c38b9af68364b44a7fd277ee541dc7ef0f9ab5353c",
+              "manifest_hash": "f576aeabc3d075907e96f19b2ee637e44ac6e4129c7deeecceec3427d6ab7227",
+              "followup_U": 47811,
+              "followup_pairs": 4,
+              "followup_manifest_valid": true,
+              "followup_R1_estimate_U": 41555
+            },
+            "grouped_R1_estimate": {
+              "L": 38214,
+              "U": 41027,
+              "headroom": 6589,
+              "reference": 15290,
+              "actual_sent_request": false
+            }
+          },
+          {
+            "index": 3,
+            "pairs": 4,
+            "current": {
+              "L": 44779,
+              "U": 47723,
+              "background": 3247,
+              "reference": 21423,
+              "narrative": 9490,
+              "targets": 1,
+              "headroom": -107,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 242,
+              "messages_hash": "6c51fbe4bc99779134855d6e37edc5da4651083dec921a8f6572a924e8bc1bf5",
+              "manifest_hash": "7afb4fe8d24f6a6daa8657a8942e61d099117ffa4175a64bea8394b83241cf1a"
+            },
+            "grouped": {
+              "L": 44345,
+              "U": 47280,
+              "background": 2764,
+              "reference": 21423,
+              "narrative": 9490,
+              "targets": 1,
+              "headroom": 336,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 242,
+              "messages_hash": "c3e789c963df285dd009afa03348e73d4c37c56d379d650d7dcc0e174fe94622",
+              "manifest_hash": "c2d84667c92b5e4c638738d2be6eb79e279aa111ec8d3132064f6546b38e3c5a",
+              "followup_U": 47817,
+              "followup_pairs": 4,
+              "followup_manifest_valid": true,
+              "followup_R1_estimate_U": 41561
+            },
+            "grouped_R1_estimate": {
+              "L": 38212,
+              "U": 41025,
+              "headroom": 6591,
+              "reference": 15290,
+              "actual_sent_request": false
+            }
+          },
+          {
+            "index": 4,
+            "pairs": 4,
+            "current": {
+              "L": 44791,
+              "U": 47735,
+              "background": 3235,
+              "reference": 21423,
+              "narrative": 9490,
+              "targets": 1,
+              "headroom": -119,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 242,
+              "messages_hash": "1f3b93e8346666b9b986a06e5609029319547a2baed9377f139c2f717bd599e2",
+              "manifest_hash": "87904b9ead80408725115400f065538916aa59c9e1ee2ab8daaf01977f23d922"
+            },
+            "grouped": {
+              "L": 44365,
+              "U": 47301,
+              "background": 2760,
+              "reference": 21423,
+              "narrative": 9490,
+              "targets": 1,
+              "headroom": 315,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 242,
+              "messages_hash": "aeb282c8a4a2ef2decf94e9c44123be2c97b9d6fe228c8d2e9f0f17b260e081c",
+              "manifest_hash": "c141378f907c5559b228bd37cca898d74c19005ef11948492c2a4fd5033e3e45",
+              "followup_U": 47841,
+              "followup_pairs": 4,
+              "followup_manifest_valid": true,
+              "followup_R1_estimate_U": 41586
+            },
+            "grouped_R1_estimate": {
+              "L": 38232,
+              "U": 41045,
+              "headroom": 6571,
+              "reference": 15290,
+              "actual_sent_request": false
+            }
+          },
+          {
+            "index": 5,
+            "pairs": 4,
+            "current": {
+              "L": 44767,
+              "U": 47711,
+              "background": 3235,
+              "reference": 21423,
+              "narrative": 9490,
+              "targets": 1,
+              "headroom": -95,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 242,
+              "messages_hash": "0e83545a779822b6187b20a088b37535d5439851fff686b22506dc9f9f342ae8",
+              "manifest_hash": "220a3d04ef7f9a4c6586c47b5b89bd669eac54d9e1a8e0a13081b6ba72bfcd12"
+            },
+            "grouped": {
+              "L": 44341,
+              "U": 47276,
+              "background": 2760,
+              "reference": 21423,
+              "narrative": 9490,
+              "targets": 1,
+              "headroom": 340,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 242,
+              "messages_hash": "d5e30e9a54c5eedce301d4390be419d82178d403c3c4f634c2f7adfbf7be732e",
+              "manifest_hash": "099554a2ea4bd993fd8fa5cde68f5269215e2e274fa2a66cef5794ac1c59323a",
+              "followup_U": 47801,
+              "followup_pairs": 4,
+              "followup_manifest_valid": true,
+              "followup_R1_estimate_U": 41545
+            },
+            "grouped_R1_estimate": {
+              "L": 38208,
+              "U": 41021,
+              "headroom": 6595,
+              "reference": 15290,
+              "actual_sent_request": false
+            }
+          },
+          {
+            "index": 6,
+            "pairs": 4,
+            "current": {
+              "L": 44785,
+              "U": 47729,
+              "background": 3235,
+              "reference": 21423,
+              "narrative": 9490,
+              "targets": 1,
+              "headroom": -113,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 242,
+              "messages_hash": "c4a4b62591039b91f28bdeb08e5be61ce115067188dbe41f04af304312716d59",
+              "manifest_hash": "8bb6eb9a71a89c58f5c6e773b34748fe73ce0acec57efb28a9813c6a3c613cee"
+            },
+            "grouped": {
+              "L": 44359,
+              "U": 47295,
+              "background": 2760,
+              "reference": 21423,
+              "narrative": 9490,
+              "targets": 1,
+              "headroom": 321,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 242,
+              "messages_hash": "80465cbc900f0f330409db3c5aebb5990846216bab3bac182887b75ea51337a0",
+              "manifest_hash": "ca12910482f72002d349335cfac41c0aff6227b464a7d03252c576bba3ceb384",
+              "followup_U": 47831,
+              "followup_pairs": 4,
+              "followup_manifest_valid": true,
+              "followup_R1_estimate_U": 41576
+            },
+            "grouped_R1_estimate": {
+              "L": 38226,
+              "U": 41039,
+              "headroom": 6577,
+              "reference": 15290,
+              "actual_sent_request": false
+            }
+          }
+        ],
+        "maximum_U": {
+          "current": 47735,
+          "grouped": 47301,
+          "grouped_R1_estimate": 41045
+        },
+        "maximum_followup_U": 47841,
+        "maximum_followup_R1_estimate_U": 41586
+      }
+    },
+    {
+      "case": "MC03844",
+      "objects": 19,
+      "checks": 4,
+      "expected_pairs": 76,
+      "narrative": "full_original_upper_bound",
+      "original_groups": {
+        "pages": [
+          {
+            "index": 0,
+            "pairs": 8,
+            "current": {
+              "L": 60331,
+              "U": 63586,
+              "background": 17503,
+              "reference": 21423,
+              "narrative": 9450,
+              "targets": 2,
+              "headroom": -15970,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 536,
+              "messages_hash": "964c2565679bcf1dca88d71c42ed42cc00978fb2e698cd6b6fe9a77d6c6f7b36",
+              "manifest_hash": "ea0d12d1bf0f06864b25466f4bd4f8f310882aebb9c505a6e82bf5bcb16ad64f"
+            },
+            "grouped": {
+              "L": 54358,
+              "U": 57494,
+              "background": 11481,
+              "reference": 21423,
+              "narrative": 9450,
+              "targets": 2,
+              "headroom": -9878,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 536,
+              "messages_hash": "e25cd851433a2e238bcb2738801d3026a83996f170809b6e78230478a2895a9c",
+              "manifest_hash": "a93f66be5bad7e2d324c976cb6409325a698cef94e336bedf2459f5f37b40348",
+              "followup_U": 58550,
+              "followup_pairs": 8,
+              "followup_manifest_valid": true,
+              "followup_R1_estimate_U": 52295
+            },
+            "grouped_R1_estimate": {
+              "L": 48225,
+              "U": 51238,
+              "headroom": -3622,
+              "reference": 15290,
+              "actual_sent_request": false
+            }
+          },
+          {
+            "index": 1,
+            "pairs": 8,
+            "current": {
+              "L": 60338,
+              "U": 63593,
+              "background": 17491,
+              "reference": 21423,
+              "narrative": 9450,
+              "targets": 2,
+              "headroom": -15977,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 536,
+              "messages_hash": "973b183df97c9264dde6aba2bd304896a5af72b7dab05a2c52e5b1d742e40b10",
+              "manifest_hash": "acc5173bd1e8ae541b6ba878e57147e0ba440d558e2af6ee136908110047b25a"
+            },
+            "grouped": {
+              "L": 54387,
+              "U": 57523,
+              "background": 11491,
+              "reference": 21423,
+              "narrative": 9450,
+              "targets": 2,
+              "headroom": -9907,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 536,
+              "messages_hash": "20cf02e617422c8555c3587f1975f0e7e1b00168ce664105e4886c735c92b51a",
+              "manifest_hash": "30a2941bcfbfbadc87459bee56810d7273f8c73cb55369e75dd27c65f186c624",
+              "followup_U": 58580,
+              "followup_pairs": 8,
+              "followup_manifest_valid": true,
+              "followup_R1_estimate_U": 52324
+            },
+            "grouped_R1_estimate": {
+              "L": 48254,
+              "U": 51268,
+              "headroom": -3652,
+              "reference": 15290,
+              "actual_sent_request": false
+            }
+          },
+          {
+            "index": 2,
+            "pairs": 8,
+            "current": {
+              "L": 60356,
+              "U": 63612,
+              "background": 17492,
+              "reference": 21423,
+              "narrative": 9450,
+              "targets": 2,
+              "headroom": -15996,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 536,
+              "messages_hash": "d4d1158920dac984bdb0043c00d75cc9452fb9b12891d3e67b45e646685afd17",
+              "manifest_hash": "a45957df734654f212574c76f8f5bd05c3ef20bfe2bd5aba6e83a177bdefb3de"
+            },
+            "grouped": {
+              "L": 54404,
+              "U": 57541,
+              "background": 11491,
+              "reference": 21423,
+              "narrative": 9450,
+              "targets": 2,
+              "headroom": -9925,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 536,
+              "messages_hash": "a5d0d8ecd706490cd9ef5dd533ff9691de3bb801c2c266d0b1a65ed4c549dfe3",
+              "manifest_hash": "384c4833a3a0a9eefbc6ee91225214b966330136791f4914d983ee9b0f621eca",
+              "followup_U": 58610,
+              "followup_pairs": 8,
+              "followup_manifest_valid": true,
+              "followup_R1_estimate_U": 52354
+            },
+            "grouped_R1_estimate": {
+              "L": 48271,
+              "U": 51285,
+              "headroom": -3669,
+              "reference": 15290,
+              "actual_sent_request": false
+            }
+          },
+          {
+            "index": 3,
+            "pairs": 8,
+            "current": {
+              "L": 60344,
+              "U": 63599,
+              "background": 17491,
+              "reference": 21423,
+              "narrative": 9450,
+              "targets": 2,
+              "headroom": -15983,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 536,
+              "messages_hash": "0e144389fe10c69017ec5b422dbf42095d77c86074352f08e1e229ca25c5880e",
+              "manifest_hash": "6a4758a64765b64fe3c4545bfdaaf2aad67164c21376386faa602cbf975581cb"
+            },
+            "grouped": {
+              "L": 54393,
+              "U": 57529,
+              "background": 11491,
+              "reference": 21423,
+              "narrative": 9450,
+              "targets": 2,
+              "headroom": -9913,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 536,
+              "messages_hash": "6c201f1d8e4e142a8b5cc1971f78e0ac1f4bbfa3c6604d91e3f529d6bd2d20de",
+              "manifest_hash": "5e1fa036652f54bad6fd10310ce3b2fbb139b243939e419f763f51ac07c50ccf",
+              "followup_U": 58590,
+              "followup_pairs": 8,
+              "followup_manifest_valid": true,
+              "followup_R1_estimate_U": 52334
+            },
+            "grouped_R1_estimate": {
+              "L": 48260,
+              "U": 51274,
+              "headroom": -3658,
+              "reference": 15290,
+              "actual_sent_request": false
+            }
+          },
+          {
+            "index": 4,
+            "pairs": 8,
+            "current": {
+              "L": 60386,
+              "U": 63642,
+              "background": 17491,
+              "reference": 21423,
+              "narrative": 9450,
+              "targets": 2,
+              "headroom": -16026,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 536,
+              "messages_hash": "46eeda1dabc88fe674a8ef4eacc8417bc91c4f28a9dfe7a1f095a993b293ef75",
+              "manifest_hash": "c68ac21d58c7e70cb3697044fa5f73d934d756af7168e4367d55b717341bef23"
+            },
+            "grouped": {
+              "L": 54435,
+              "U": 57572,
+              "background": 11491,
+              "reference": 21423,
+              "narrative": 9450,
+              "targets": 2,
+              "headroom": -9956,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 536,
+              "messages_hash": "1630217029e5e6b5a9f6ea1bcc61922a54b6227585e5d4dfa0130bae8bfc721d",
+              "manifest_hash": "f6ada79ae6324fad5c4a8b9cad855bb2083f91c427e0097fa4d8d2741871fbbc",
+              "followup_U": 58662,
+              "followup_pairs": 8,
+              "followup_manifest_valid": true,
+              "followup_R1_estimate_U": 52406
+            },
+            "grouped_R1_estimate": {
+              "L": 48302,
+              "U": 51317,
+              "headroom": -3701,
+              "reference": 15290,
+              "actual_sent_request": false
+            }
+          },
+          {
+            "index": 5,
+            "pairs": 8,
+            "current": {
+              "L": 60326,
+              "U": 63581,
+              "background": 17490,
+              "reference": 21423,
+              "narrative": 9450,
+              "targets": 2,
+              "headroom": -15965,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 536,
+              "messages_hash": "c0b66d5d177cdd727141b618d7aecbedcf82eae9d739a6f0d7c800fb5db88bc8",
+              "manifest_hash": "36af7e331f1c22afd92d88ccb38bb8e267a731928ef997dca3792121849cec40"
+            },
+            "grouped": {
+              "L": 54376,
+              "U": 57512,
+              "background": 11491,
+              "reference": 21423,
+              "narrative": 9450,
+              "targets": 2,
+              "headroom": -9896,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 536,
+              "messages_hash": "8022062af085cffab922bbf01744f1bb6db1f2bdcfff8b3ecb72485154ac0fdc",
+              "manifest_hash": "718af8a2a8a5ec755572ba77a2a64c5e40eedc89ed64a8869ffc834a78c7737b",
+              "followup_U": 58561,
+              "followup_pairs": 8,
+              "followup_manifest_valid": true,
+              "followup_R1_estimate_U": 52305
+            },
+            "grouped_R1_estimate": {
+              "L": 48243,
+              "U": 51256,
+              "headroom": -3640,
+              "reference": 15290,
+              "actual_sent_request": false
+            }
+          },
+          {
+            "index": 6,
+            "pairs": 8,
+            "current": {
+              "L": 60332,
+              "U": 63587,
+              "background": 17492,
+              "reference": 21423,
+              "narrative": 9450,
+              "targets": 2,
+              "headroom": -15971,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 536,
+              "messages_hash": "348ab55e05920a25d7b0b1e070273253ccfd01e8e4960df2c7e0df9134f1ff80",
+              "manifest_hash": "913cfff187df4e11a2f071fc2c908d51eb555823206d40e15ff853892e6525ea"
+            },
+            "grouped": {
+              "L": 54380,
+              "U": 57516,
+              "background": 11491,
+              "reference": 21423,
+              "narrative": 9450,
+              "targets": 2,
+              "headroom": -9900,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 536,
+              "messages_hash": "e7fa8514de0593421f91311c0dcb0de8ae23cb1248d3da09ae9ea8a8c708a27a",
+              "manifest_hash": "559c77c6c0a275b3c8e09e2c94bd130f58e6b1154e6557f762c8792058efb6a1",
+              "followup_U": 58569,
+              "followup_pairs": 8,
+              "followup_manifest_valid": true,
+              "followup_R1_estimate_U": 52313
+            },
+            "grouped_R1_estimate": {
+              "L": 48247,
+              "U": 51260,
+              "headroom": -3644,
+              "reference": 15290,
+              "actual_sent_request": false
+            }
+          },
+          {
+            "index": 7,
+            "pairs": 8,
+            "current": {
+              "L": 60332,
+              "U": 63587,
+              "background": 17491,
+              "reference": 21423,
+              "narrative": 9450,
+              "targets": 2,
+              "headroom": -15971,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 536,
+              "messages_hash": "38d978fd5ad277c825c24a34981cf8e6a8f85419e872ac87233f24c3a625a5cc",
+              "manifest_hash": "206d23c5c1882c9d1c70d24e1ee38be39b75ffb37f020782392e083f4e7b0a02"
+            },
+            "grouped": {
+              "L": 54381,
+              "U": 57517,
+              "background": 11491,
+              "reference": 21423,
+              "narrative": 9450,
+              "targets": 2,
+              "headroom": -9901,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 536,
+              "messages_hash": "741ffe6a0f168d0a2de44b705aacc8ec21897a9e778dc13eb888c9da3c0d977c",
+              "manifest_hash": "72fc0586aa63d207d9a362c4f5ee20220f5daff1edf1301e2fb02de2b0e2ddfc",
+              "followup_U": 58570,
+              "followup_pairs": 8,
+              "followup_manifest_valid": true,
+              "followup_R1_estimate_U": 52314
+            },
+            "grouped_R1_estimate": {
+              "L": 48248,
+              "U": 51261,
+              "headroom": -3645,
+              "reference": 15290,
+              "actual_sent_request": false
+            }
+          },
+          {
+            "index": 8,
+            "pairs": 8,
+            "current": {
+              "L": 60350,
+              "U": 63605,
+              "background": 17490,
+              "reference": 21423,
+              "narrative": 9450,
+              "targets": 2,
+              "headroom": -15989,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 536,
+              "messages_hash": "11e8739a618eedcb06ad58a29857758f61c6865e09129d0a716e06659d0fedbb",
+              "manifest_hash": "fad4c93c975567dfda6c85cd85247f5337c11ff9a444f6a94998f62436d35da3"
+            },
+            "grouped": {
+              "L": 54392,
+              "U": 57528,
+              "background": 11483,
+              "reference": 21423,
+              "narrative": 9450,
+              "targets": 2,
+              "headroom": -9912,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 536,
+              "messages_hash": "525f424f2aa22b587ccc827eaf7bea88064ccfacd8ace95c4edfeb32ff2f3092",
+              "manifest_hash": "894f1e070703f47dc666c7ece969658b922134f4f2fe37b92b7faad6780ac8a3",
+              "followup_U": 58593,
+              "followup_pairs": 8,
+              "followup_manifest_valid": true,
+              "followup_R1_estimate_U": 52338
+            },
+            "grouped_R1_estimate": {
+              "L": 48259,
+              "U": 51273,
+              "headroom": -3657,
+              "reference": 15290,
+              "actual_sent_request": false
+            }
+          },
+          {
+            "index": 9,
+            "pairs": 4,
+            "current": {
+              "L": 59051,
+              "U": 62281,
+              "background": 17541,
+              "reference": 21423,
+              "narrative": 9450,
+              "targets": 1,
+              "headroom": -14665,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 536,
+              "messages_hash": "657888a96974f05a944a0dc10db34e946bcd2721e78aa688ef75dc3d718a5025",
+              "manifest_hash": "92c4291bb71f5137648f639e4ad1528e64a7d5833db793c5cc266df21e6c55ac"
+            },
+            "grouped": {
+              "L": 53071,
+              "U": 56181,
+              "background": 11512,
+              "reference": 21423,
+              "narrative": 9450,
+              "targets": 1,
+              "headroom": -8565,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 536,
+              "messages_hash": "e58980e05af33ca8949b6c7d2f41232f16dd7ab0e228b98a7e8e93f72128b7ff",
+              "manifest_hash": "d3afab880cd501267d14943b567ee423de5ebf155ccdc025db3639df89d4421e",
+              "followup_U": 56709,
+              "followup_pairs": 4,
+              "followup_manifest_valid": true,
+              "followup_R1_estimate_U": 50454
+            },
+            "grouped_R1_estimate": {
+              "L": 46938,
+              "U": 49925,
+              "headroom": -2309,
+              "reference": 15290,
+              "actual_sent_request": false
+            }
+          }
+        ],
+        "maximum_U": {
+          "current": 63642,
+          "grouped": 57572,
+          "grouped_R1_estimate": 51317
+        },
+        "maximum_followup_U": 58662,
+        "maximum_followup_R1_estimate_U": 52406
+      },
+      "single_objects": {
+        "pages": [
+          {
+            "index": 0,
+            "pairs": 4,
+            "current": {
+              "L": 59026,
+              "U": 62255,
+              "background": 17555,
+              "reference": 21423,
+              "narrative": 9450,
+              "targets": 1,
+              "headroom": -14639,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 536,
+              "messages_hash": "5ec6d7d749406a1e8506e0f48779aede1b6a3abf197e9ae65539bb6928dd1966",
+              "manifest_hash": "23bdcc17154449b68eeebc3664dc25f3c852ced8c06f0bb04ff800e31419b54c"
+            },
+            "grouped": {
+              "L": 53030,
+              "U": 56139,
+              "background": 11510,
+              "reference": 21423,
+              "narrative": 9450,
+              "targets": 1,
+              "headroom": -8523,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 536,
+              "messages_hash": "1c19e8d85b7af69bb01ca0b99dd4fc1554f2acb7e9543040b4cf5a734b56238d",
+              "manifest_hash": "be70493db81b029e8ae1b87150fd09e9addc805bbf7392a8db8f849c9bd13d77",
+              "followup_U": 56655,
+              "followup_pairs": 4,
+              "followup_manifest_valid": true,
+              "followup_R1_estimate_U": 50400
+            },
+            "grouped_R1_estimate": {
+              "L": 46897,
+              "U": 49883,
+              "headroom": -2267,
+              "reference": 15290,
+              "actual_sent_request": false
+            }
+          },
+          {
+            "index": 1,
+            "pairs": 4,
+            "current": {
+              "L": 59075,
+              "U": 62305,
+              "background": 17542,
+              "reference": 21423,
+              "narrative": 9450,
+              "targets": 1,
+              "headroom": -14689,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 536,
+              "messages_hash": "1237bdb1dd851515f2490815d71303043aa9c35ec3c87716828ac1e6f99ba1fb",
+              "manifest_hash": "64d7f01d56c47e82447426f4aa8cd151a35aa92c6f67d1f028c27160887c1439"
+            },
+            "grouped": {
+              "L": 53102,
+              "U": 56213,
+              "background": 11520,
+              "reference": 21423,
+              "narrative": 9450,
+              "targets": 1,
+              "headroom": -8597,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 536,
+              "messages_hash": "e11c015b9f9493c003c27af6f4990e3604eb8d9853f16e0384ac7de5317b8d6d",
+              "manifest_hash": "d2b7983ee4daa63418c51836e2bbb1883a95c6960c9240c887223bddb15902e1",
+              "followup_U": 56757,
+              "followup_pairs": 4,
+              "followup_manifest_valid": true,
+              "followup_R1_estimate_U": 50502
+            },
+            "grouped_R1_estimate": {
+              "L": 46969,
+              "U": 49957,
+              "headroom": -2341,
+              "reference": 15290,
+              "actual_sent_request": false
+            }
+          },
+          {
+            "index": 2,
+            "pairs": 4,
+            "current": {
+              "L": 59051,
+              "U": 62281,
+              "background": 17543,
+              "reference": 21423,
+              "narrative": 9450,
+              "targets": 1,
+              "headroom": -14665,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 536,
+              "messages_hash": "a5ffb2f1760ef0be264329559b99f2447850c12ebbf1f32665f080ff8841849e",
+              "manifest_hash": "cbb3927b4c8453e41aae47fc66f7b1db53bc15ff4abf9c887f55e083b856fe40"
+            },
+            "grouped": {
+              "L": 53077,
+              "U": 56187,
+              "background": 11520,
+              "reference": 21423,
+              "narrative": 9450,
+              "targets": 1,
+              "headroom": -8571,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 536,
+              "messages_hash": "ae4aca38e25d87cdafaf7a7845461c41f1b77e0de863e5ecfb8e9b1fcb557630",
+              "manifest_hash": "6416433cb300ffc5a5ab96a18627251246871dd770ce09241a09d4e699ce363e",
+              "followup_U": 56715,
+              "followup_pairs": 4,
+              "followup_manifest_valid": true,
+              "followup_R1_estimate_U": 50460
+            },
+            "grouped_R1_estimate": {
+              "L": 46944,
+              "U": 49931,
+              "headroom": -2315,
+              "reference": 15290,
+              "actual_sent_request": false
+            }
+          },
+          {
+            "index": 3,
+            "pairs": 4,
+            "current": {
+              "L": 59057,
+              "U": 62287,
+              "background": 17542,
+              "reference": 21423,
+              "narrative": 9450,
+              "targets": 1,
+              "headroom": -14671,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 536,
+              "messages_hash": "b75941039ce7bcea791a2b93ae94aaa83670b0cbe23953d4e5ec334d455e09ea",
+              "manifest_hash": "b33f20b49b7f619ebe588a1f627c9003c1df15b04815e5594df5486589782e9f"
+            },
+            "grouped": {
+              "L": 53084,
+              "U": 56194,
+              "background": 11520,
+              "reference": 21423,
+              "narrative": 9450,
+              "targets": 1,
+              "headroom": -8578,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 536,
+              "messages_hash": "d7768960d81f21b611df7f2ee727167d277f820868e8127f9169c5b2ba9e0f5f",
+              "manifest_hash": "cd36535dbf7d08497a69ceec651402f9c8f996adab065926766d9383fdfa436c",
+              "followup_U": 56727,
+              "followup_pairs": 4,
+              "followup_manifest_valid": true,
+              "followup_R1_estimate_U": 50471
+            },
+            "grouped_R1_estimate": {
+              "L": 46951,
+              "U": 49939,
+              "headroom": -2323,
+              "reference": 15290,
+              "actual_sent_request": false
+            }
+          },
+          {
+            "index": 4,
+            "pairs": 4,
+            "current": {
+              "L": 59063,
+              "U": 62293,
+              "background": 17543,
+              "reference": 21423,
+              "narrative": 9450,
+              "targets": 1,
+              "headroom": -14677,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 536,
+              "messages_hash": "2958b7eb21c502685f16c2d7afb9bf483ecfab5a5513b6a5dc0637eaef91de0f",
+              "manifest_hash": "af11bad2a152211abca63cbbf5682e5bd85a513e26533cd77eb76c83116be284"
+            },
+            "grouped": {
+              "L": 53089,
+              "U": 56199,
+              "background": 11520,
+              "reference": 21423,
+              "narrative": 9450,
+              "targets": 1,
+              "headroom": -8583,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 536,
+              "messages_hash": "5dabd5b117cc7ba6e40ea0dbdaa921b070c59d3f016993df0c00a32ad50e9b5c",
+              "manifest_hash": "090b714d85efd8757884759200d91bccdc95b00ef6219202d3283937fbb12df1",
+              "followup_U": 56736,
+              "followup_pairs": 4,
+              "followup_manifest_valid": true,
+              "followup_R1_estimate_U": 50480
+            },
+            "grouped_R1_estimate": {
+              "L": 46956,
+              "U": 49944,
+              "headroom": -2328,
+              "reference": 15290,
+              "actual_sent_request": false
+            }
+          },
+          {
+            "index": 5,
+            "pairs": 4,
+            "current": {
+              "L": 59063,
+              "U": 62293,
+              "background": 17543,
+              "reference": 21423,
+              "narrative": 9450,
+              "targets": 1,
+              "headroom": -14677,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 536,
+              "messages_hash": "2210f36c2e4fdaaf459231e3a796c4a911f187059a04c68e2422a07fc9bfa69c",
+              "manifest_hash": "b9e293b605a5f00be279279b7408b4731c6c11ec6326f39a375f4fa8a4b290cb"
+            },
+            "grouped": {
+              "L": 53089,
+              "U": 56199,
+              "background": 11520,
+              "reference": 21423,
+              "narrative": 9450,
+              "targets": 1,
+              "headroom": -8583,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 536,
+              "messages_hash": "dcadcb8691e6bddaf7b3e9a6dccdf2df2e732484e7f3bef4ecce499400e1bede",
+              "manifest_hash": "cd01a9ca2cf17d1e4e1c523fe8e6871ad8e543fc69848b20c1438818efb20edb",
+              "followup_U": 56736,
+              "followup_pairs": 4,
+              "followup_manifest_valid": true,
+              "followup_R1_estimate_U": 50480
+            },
+            "grouped_R1_estimate": {
+              "L": 46956,
+              "U": 49944,
+              "headroom": -2328,
+              "reference": 15290,
+              "actual_sent_request": false
+            }
+          },
+          {
+            "index": 6,
+            "pairs": 4,
+            "current": {
+              "L": 59045,
+              "U": 62274,
+              "background": 17542,
+              "reference": 21423,
+              "narrative": 9450,
+              "targets": 1,
+              "headroom": -14658,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 536,
+              "messages_hash": "01fa44400afc164e874c92c2280f9e899c36ef3193f92bab8287a1808accd437",
+              "manifest_hash": "dd2a10b95cd87bbac6658ed62525ec8757c64cb224eccadd766235b212f01907"
+            },
+            "grouped": {
+              "L": 53072,
+              "U": 56182,
+              "background": 11520,
+              "reference": 21423,
+              "narrative": 9450,
+              "targets": 1,
+              "headroom": -8566,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 536,
+              "messages_hash": "67c9c4227889119c3533f7d834e26707adbb0d846c24e96532a3103e3c6d7743",
+              "manifest_hash": "935d7a4c301db3f34a87426ce491ca2d044b342ad434bc1b22ed5a6f08b1c1b6",
+              "followup_U": 56706,
+              "followup_pairs": 4,
+              "followup_manifest_valid": true,
+              "followup_R1_estimate_U": 50451
+            },
+            "grouped_R1_estimate": {
+              "L": 46939,
+              "U": 49926,
+              "headroom": -2310,
+              "reference": 15290,
+              "actual_sent_request": false
+            }
+          },
+          {
+            "index": 7,
+            "pairs": 4,
+            "current": {
+              "L": 59069,
+              "U": 62299,
+              "background": 17543,
+              "reference": 21423,
+              "narrative": 9450,
+              "targets": 1,
+              "headroom": -14683,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 536,
+              "messages_hash": "b8a6e542c122d6be9dcf837fae745ac47a6da8971865912efd5f08b1adb01937",
+              "manifest_hash": "b14f3cd315eaed850c890b422b7e357a2644516ed2b8adb6408622a799b698e5"
+            },
+            "grouped": {
+              "L": 53095,
+              "U": 56205,
+              "background": 11520,
+              "reference": 21423,
+              "narrative": 9450,
+              "targets": 1,
+              "headroom": -8589,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 536,
+              "messages_hash": "aedfb512d5560a9564c523bade0c2a3071473f3c31157e301c5829d194d5229e",
+              "manifest_hash": "8b3b23d038d1359da8881ff1bd83159ca340f3383dcad817bb35d20fba26bbef",
+              "followup_U": 56746,
+              "followup_pairs": 4,
+              "followup_manifest_valid": true,
+              "followup_R1_estimate_U": 50490
+            },
+            "grouped_R1_estimate": {
+              "L": 46962,
+              "U": 49950,
+              "headroom": -2334,
+              "reference": 15290,
+              "actual_sent_request": false
+            }
+          },
+          {
+            "index": 8,
+            "pairs": 4,
+            "current": {
+              "L": 59075,
+              "U": 62305,
+              "background": 17542,
+              "reference": 21423,
+              "narrative": 9450,
+              "targets": 1,
+              "headroom": -14689,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 536,
+              "messages_hash": "24ccd7bd4a12ec462f032d39a08ac767d8f7a77dd4fb8630daa61d26ae69d8ac",
+              "manifest_hash": "e502369efc4fb38b302a60f8b828ed6e95b38a4bfb80b38344e3babca1ba1f15"
+            },
+            "grouped": {
+              "L": 53102,
+              "U": 56213,
+              "background": 11520,
+              "reference": 21423,
+              "narrative": 9450,
+              "targets": 1,
+              "headroom": -8597,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 536,
+              "messages_hash": "b294660bb3edd0e50f638cfa29c0cdfaaf8f7094dfedfe3a6cbe90bb064596c4",
+              "manifest_hash": "526bf82c297dc6016968ac1be1cf936558c08e0450584e355e50ab03ac32fe82",
+              "followup_U": 56757,
+              "followup_pairs": 4,
+              "followup_manifest_valid": true,
+              "followup_R1_estimate_U": 50502
+            },
+            "grouped_R1_estimate": {
+              "L": 46969,
+              "U": 49957,
+              "headroom": -2341,
+              "reference": 15290,
+              "actual_sent_request": false
+            }
+          },
+          {
+            "index": 9,
+            "pairs": 4,
+            "current": {
+              "L": 59081,
+              "U": 62311,
+              "background": 17543,
+              "reference": 21423,
+              "narrative": 9450,
+              "targets": 1,
+              "headroom": -14695,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 536,
+              "messages_hash": "85882f6595094e3bd43e2b643030d6431e785ce0715b5ef50616315016d9a2d2",
+              "manifest_hash": "ca7533ae39491a2a0a1602c31dc2c3837843316d75a41913cca46367fe49324f"
+            },
+            "grouped": {
+              "L": 53107,
+              "U": 56218,
+              "background": 11520,
+              "reference": 21423,
+              "narrative": 9450,
+              "targets": 1,
+              "headroom": -8602,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 536,
+              "messages_hash": "609bcf9d7650dd0a8c1365714089d791242fb1d609e1ec4319688074428bdd09",
+              "manifest_hash": "cc513e9ac661bd4f9b161902b9d0facdd401a7c2210c7f309aefd7d7f65dde30",
+              "followup_U": 56766,
+              "followup_pairs": 4,
+              "followup_manifest_valid": true,
+              "followup_R1_estimate_U": 50511
+            },
+            "grouped_R1_estimate": {
+              "L": 46974,
+              "U": 49962,
+              "headroom": -2346,
+              "reference": 15290,
+              "actual_sent_request": false
+            }
+          },
+          {
+            "index": 10,
+            "pairs": 4,
+            "current": {
+              "L": 59057,
+              "U": 62287,
+              "background": 17542,
+              "reference": 21423,
+              "narrative": 9450,
+              "targets": 1,
+              "headroom": -14671,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 536,
+              "messages_hash": "2f682065c70dfe6f86d7579969f3584bab08205849982c6b0fcc51c2ab7a6126",
+              "manifest_hash": "12ed5662d295b4b01d295ae034b4fbe0d10157de27898f1fc62836cdded39119"
+            },
+            "grouped": {
+              "L": 53084,
+              "U": 56194,
+              "background": 11520,
+              "reference": 21423,
+              "narrative": 9450,
+              "targets": 1,
+              "headroom": -8578,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 536,
+              "messages_hash": "514bdc2225d63ed8e58893207a65c3cdb4ab9fdd91508db7ce27ec18c2d8fba8",
+              "manifest_hash": "62a9993abe296ccbafc70031cd950e7bf2ba643515b0189b729d01cdcd0bb82a",
+              "followup_U": 56727,
+              "followup_pairs": 4,
+              "followup_manifest_valid": true,
+              "followup_R1_estimate_U": 50471
+            },
+            "grouped_R1_estimate": {
+              "L": 46951,
+              "U": 49939,
+              "headroom": -2323,
+              "reference": 15290,
+              "actual_sent_request": false
+            }
+          },
+          {
+            "index": 11,
+            "pairs": 4,
+            "current": {
+              "L": 59039,
+              "U": 62268,
+              "background": 17542,
+              "reference": 21423,
+              "narrative": 9450,
+              "targets": 1,
+              "headroom": -14652,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 536,
+              "messages_hash": "daff5310162287c3095e25aa89e5e10f4de9cdc3091307ebcf43235bf0c0a7fd",
+              "manifest_hash": "cf4a404dda4bd1b4d29778aba9a2431ed51f26102165fc6fe7841b0b130e921f"
+            },
+            "grouped": {
+              "L": 53066,
+              "U": 56176,
+              "background": 11520,
+              "reference": 21423,
+              "narrative": 9450,
+              "targets": 1,
+              "headroom": -8560,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 536,
+              "messages_hash": "1893c7f92813f0b501d4fa5ec1832e6b44ca8848469c4f35e42575c482d9f1e9",
+              "manifest_hash": "a4f62daddaccaf9e235f501a5b160d2042f7accf7d5b874753cca42c83937f52",
+              "followup_U": 56696,
+              "followup_pairs": 4,
+              "followup_manifest_valid": true,
+              "followup_R1_estimate_U": 50440
+            },
+            "grouped_R1_estimate": {
+              "L": 46933,
+              "U": 49920,
+              "headroom": -2304,
+              "reference": 15290,
+              "actual_sent_request": false
+            }
+          },
+          {
+            "index": 12,
+            "pairs": 4,
+            "current": {
+              "L": 59039,
+              "U": 62268,
+              "background": 17543,
+              "reference": 21423,
+              "narrative": 9450,
+              "targets": 1,
+              "headroom": -14652,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 536,
+              "messages_hash": "dde9dd47916a6a646a347fea52816dd2c201fb2a5cd33b9ac7d3a3e0a918a3a1",
+              "manifest_hash": "22fea8511ccdb5aefc9a8b1631e2e4d2fc7013ffc42515ecf5d377675d1d5f4b"
+            },
+            "grouped": {
+              "L": 53065,
+              "U": 56175,
+              "background": 11520,
+              "reference": 21423,
+              "narrative": 9450,
+              "targets": 1,
+              "headroom": -8559,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 536,
+              "messages_hash": "e48e5d849b201a39b4f1de50231f02918a916bbd819ac7605aae8f665ce0b82e",
+              "manifest_hash": "cad80b16657394f558ed992a93960efb13b4c3c61877ac44ea3f7c2828190a31",
+              "followup_U": 56695,
+              "followup_pairs": 4,
+              "followup_manifest_valid": true,
+              "followup_R1_estimate_U": 50439
+            },
+            "grouped_R1_estimate": {
+              "L": 46932,
+              "U": 49919,
+              "headroom": -2303,
+              "reference": 15290,
+              "actual_sent_request": false
+            }
+          },
+          {
+            "index": 13,
+            "pairs": 4,
+            "current": {
+              "L": 59063,
+              "U": 62293,
+              "background": 17543,
+              "reference": 21423,
+              "narrative": 9450,
+              "targets": 1,
+              "headroom": -14677,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 536,
+              "messages_hash": "c23bff47eeb9c7b92b631b71e639032cdf258fd73d761a2b212e9d71edf1ab27",
+              "manifest_hash": "d441422a467f3e1467d81dbd3d613e66d73f9848f386576ad16dda1f447440ff"
+            },
+            "grouped": {
+              "L": 53089,
+              "U": 56199,
+              "background": 11520,
+              "reference": 21423,
+              "narrative": 9450,
+              "targets": 1,
+              "headroom": -8583,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 536,
+              "messages_hash": "81d3998cd09dad5caa7112b0cfd1a8a8bda3f2cfc1e5f7ba447a556dd234da47",
+              "manifest_hash": "44de50e657928eb4c850d5341113ade7713c83b03e8ed7edc4dde442c217e2b3",
+              "followup_U": 56736,
+              "followup_pairs": 4,
+              "followup_manifest_valid": true,
+              "followup_R1_estimate_U": 50480
+            },
+            "grouped_R1_estimate": {
+              "L": 46956,
+              "U": 49944,
+              "headroom": -2328,
+              "reference": 15290,
+              "actual_sent_request": false
+            }
+          },
+          {
+            "index": 14,
+            "pairs": 4,
+            "current": {
+              "L": 59039,
+              "U": 62268,
+              "background": 17543,
+              "reference": 21423,
+              "narrative": 9450,
+              "targets": 1,
+              "headroom": -14652,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 536,
+              "messages_hash": "d38c881bd7f70020e1018727cf494fa0b802a4dd3d7eea8d60a9930f158d1e6c",
+              "manifest_hash": "88a99525bac716b8024e9719ea41cd68812a4280123bcfe27159cd5ceee75acb"
+            },
+            "grouped": {
+              "L": 53065,
+              "U": 56175,
+              "background": 11520,
+              "reference": 21423,
+              "narrative": 9450,
+              "targets": 1,
+              "headroom": -8559,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 536,
+              "messages_hash": "f5bcc6f3b5c23418f64788d1fb0e662e4d233ef83e8463e4931eab1a1e43e226",
+              "manifest_hash": "d7b884157d46bcffd8416f245f0dd1fb17fab561c9a93f19538018aa4ed7de0d",
+              "followup_U": 56695,
+              "followup_pairs": 4,
+              "followup_manifest_valid": true,
+              "followup_R1_estimate_U": 50439
+            },
+            "grouped_R1_estimate": {
+              "L": 46932,
+              "U": 49919,
+              "headroom": -2303,
+              "reference": 15290,
+              "actual_sent_request": false
+            }
+          },
+          {
+            "index": 15,
+            "pairs": 4,
+            "current": {
+              "L": 59063,
+              "U": 62293,
+              "background": 17542,
+              "reference": 21423,
+              "narrative": 9450,
+              "targets": 1,
+              "headroom": -14677,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 536,
+              "messages_hash": "4ee5c016efae43039df88a560011d20868de57645650f9d524f9a16b3d4690c8",
+              "manifest_hash": "0ba5b6415e328ff08e7fe4d41a21e48aafe2685fc933e057e65880aa0f75cf66"
+            },
+            "grouped": {
+              "L": 53090,
+              "U": 56200,
+              "background": 11520,
+              "reference": 21423,
+              "narrative": 9450,
+              "targets": 1,
+              "headroom": -8584,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 536,
+              "messages_hash": "ab0c9079f3aa9db454ff3ca27363229a8a5e6f34f6316f822f97c40b2c4b1ba7",
+              "manifest_hash": "a32459aa7c443ab41cd9f13db265107851b9e3f1b4bce406b1d4e59d7f9cbd47",
+              "followup_U": 56737,
+              "followup_pairs": 4,
+              "followup_manifest_valid": true,
+              "followup_R1_estimate_U": 50481
+            },
+            "grouped_R1_estimate": {
+              "L": 46957,
+              "U": 49945,
+              "headroom": -2329,
+              "reference": 15290,
+              "actual_sent_request": false
+            }
+          },
+          {
+            "index": 16,
+            "pairs": 4,
+            "current": {
+              "L": 59063,
+              "U": 62293,
+              "background": 17541,
+              "reference": 21423,
+              "narrative": 9450,
+              "targets": 1,
+              "headroom": -14677,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 536,
+              "messages_hash": "4408264bdb3b0e0bfad51c080aed8df1f31ff8afbd60314db3677f0d639b82c0",
+              "manifest_hash": "f03bfd8ebab080a883548c1a85e98da92576c1d0eab31296518236b9ed9b4418"
+            },
+            "grouped": {
+              "L": 53083,
+              "U": 56193,
+              "background": 11512,
+              "reference": 21423,
+              "narrative": 9450,
+              "targets": 1,
+              "headroom": -8577,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 536,
+              "messages_hash": "316f25c9bb4be51945850ea16e1e70ff86f7073b0cd0191fe129adb41f5a1836",
+              "manifest_hash": "06713823928a8b7d3d77397bee8f6158cb86663405fba9f503d035a8113723f5",
+              "followup_U": 56730,
+              "followup_pairs": 4,
+              "followup_manifest_valid": true,
+              "followup_R1_estimate_U": 50474
+            },
+            "grouped_R1_estimate": {
+              "L": 46950,
+              "U": 49937,
+              "headroom": -2321,
+              "reference": 15290,
+              "actual_sent_request": false
+            }
+          },
+          {
+            "index": 17,
+            "pairs": 4,
+            "current": {
+              "L": 59057,
+              "U": 62287,
+              "background": 17543,
+              "reference": 21423,
+              "narrative": 9450,
+              "targets": 1,
+              "headroom": -14671,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 536,
+              "messages_hash": "f5fb07e8f4948a32a1daf37d8a9276d52c85070d3c028339ed3637587faad9f3",
+              "manifest_hash": "59dd7618ab2733a9ed8d97af4a5c0cb44f6cdb7f8731ca23cb639c84204ee421"
+            },
+            "grouped": {
+              "L": 53083,
+              "U": 56193,
+              "background": 11520,
+              "reference": 21423,
+              "narrative": 9450,
+              "targets": 1,
+              "headroom": -8577,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 536,
+              "messages_hash": "2fd9ee0af8b37cf583effbf5ee2d6b9c5e3d1221610cf3d1ca7e67b4a78d0723",
+              "manifest_hash": "3e502291fd53db7111d273cbb925ca6a2336c422cbea69b16a1e49c42a90fa11",
+              "followup_U": 56726,
+              "followup_pairs": 4,
+              "followup_manifest_valid": true,
+              "followup_R1_estimate_U": 50470
+            },
+            "grouped_R1_estimate": {
+              "L": 46950,
+              "U": 49937,
+              "headroom": -2321,
+              "reference": 15290,
+              "actual_sent_request": false
+            }
+          },
+          {
+            "index": 18,
+            "pairs": 4,
+            "current": {
+              "L": 59051,
+              "U": 62281,
+              "background": 17541,
+              "reference": 21423,
+              "narrative": 9450,
+              "targets": 1,
+              "headroom": -14665,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 536,
+              "messages_hash": "657888a96974f05a944a0dc10db34e946bcd2721e78aa688ef75dc3d718a5025",
+              "manifest_hash": "92c4291bb71f5137648f639e4ad1528e64a7d5833db793c5cc266df21e6c55ac"
+            },
+            "grouped": {
+              "L": 53071,
+              "U": 56181,
+              "background": 11512,
+              "reference": 21423,
+              "narrative": 9450,
+              "targets": 1,
+              "headroom": -8565,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 536,
+              "messages_hash": "e58980e05af33ca8949b6c7d2f41232f16dd7ab0e228b98a7e8e93f72128b7ff",
+              "manifest_hash": "d3afab880cd501267d14943b567ee423de5ebf155ccdc025db3639df89d4421e",
+              "followup_U": 56709,
+              "followup_pairs": 4,
+              "followup_manifest_valid": true,
+              "followup_R1_estimate_U": 50454
+            },
+            "grouped_R1_estimate": {
+              "L": 46938,
+              "U": 49925,
+              "headroom": -2309,
+              "reference": 15290,
+              "actual_sent_request": false
+            }
+          }
+        ],
+        "maximum_U": {
+          "current": 62311,
+          "grouped": 56218,
+          "grouped_R1_estimate": 49962
+        },
+        "maximum_followup_U": 56766,
+        "maximum_followup_R1_estimate_U": 50511
+      }
+    },
+    {
+      "case": "MC00761-real-frozen",
+      "objects": 10,
+      "checks": 4,
+      "expected_pairs": 40,
+      "narrative": "exact_real_run_frozen_narrative",
+      "run_id": "14e3fd9b-78ec-4ba5-8589-8abd5c759706",
+      "requests_sent": false,
+      "original_groups": {
+        "pages": [
+          {
+            "index": 0,
+            "pairs": 8,
+            "current": {
+              "L": 54187,
+              "U": 57319,
+              "background": 14062,
+              "reference": 21423,
+              "narrative": 6548,
+              "targets": 2,
+              "headroom": -9703,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 580,
+              "messages_hash": "3b789413eb307c0512b493354723c563bae5d676a6279a31f87d7227ea32f75d",
+              "manifest_hash": "6f4de92dca439af3c84b95e2d8e7a55881b8be0b88425913ce2c9c8e40a40172"
+            },
+            "grouped": {
+              "L": 51103,
+              "U": 54174,
+              "background": 10929,
+              "reference": 21423,
+              "narrative": 6548,
+              "targets": 2,
+              "headroom": -6558,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 580,
+              "messages_hash": "ae66e534c2b8accf8b25fa08881c6583f612012f3c4181e2dcd6169a3c437724",
+              "manifest_hash": "88ea2df45755b24f28bfc0539b6fe7152c265eaf43118f3343ea534a734fa869",
+              "followup_U": 55222,
+              "followup_pairs": 8,
+              "followup_manifest_valid": true,
+              "followup_R1_estimate_U": 48966
+            },
+            "grouped_R1_estimate": {
+              "L": 44970,
+              "U": 47918,
+              "headroom": -302,
+              "reference": 15290,
+              "actual_sent_request": false
+            }
+          },
+          {
+            "index": 1,
+            "pairs": 8,
+            "current": {
+              "L": 54182,
+              "U": 57314,
+              "background": 14075,
+              "reference": 21423,
+              "narrative": 6548,
+              "targets": 2,
+              "headroom": -9698,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 580,
+              "messages_hash": "6d74e59c70208b87f4f77f854de393a7e17e0525abd92921d2d16f2fe2d78297",
+              "manifest_hash": "31d2cbea954a3b25f1cf584862a40102fdbd37772de4614be0421d45f68dc7f6"
+            },
+            "grouped": {
+              "L": 51098,
+              "U": 54168,
+              "background": 10942,
+              "reference": 21423,
+              "narrative": 6548,
+              "targets": 2,
+              "headroom": -6552,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 580,
+              "messages_hash": "4d259f6b88034caf1c691b9d9ca9fd88769ce7cbf2be800dfe4503d5fea02fd1",
+              "manifest_hash": "d76575c41c0f09e9a63cecc56a98455b0a81966fff84fa3e382484a50be05915",
+              "followup_U": 55217,
+              "followup_pairs": 8,
+              "followup_manifest_valid": true,
+              "followup_R1_estimate_U": 48961
+            },
+            "grouped_R1_estimate": {
+              "L": 44965,
+              "U": 47913,
+              "headroom": -297,
+              "reference": 15290,
+              "actual_sent_request": false
+            }
+          },
+          {
+            "index": 2,
+            "pairs": 8,
+            "current": {
+              "L": 54200,
+              "U": 57332,
+              "background": 14077,
+              "reference": 21423,
+              "narrative": 6548,
+              "targets": 2,
+              "headroom": -9716,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 580,
+              "messages_hash": "ef6288d521952ef81e4cbe3560c2e89fd9482d87e4920f2ca825333931a0f0bf",
+              "manifest_hash": "4962fac2a2af4a4e72c5368ccf4d645783952393a37b3d62f7d8b1854c0dc9bd"
+            },
+            "grouped": {
+              "L": 51116,
+              "U": 54187,
+              "background": 10944,
+              "reference": 21423,
+              "narrative": 6548,
+              "targets": 2,
+              "headroom": -6571,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 580,
+              "messages_hash": "634cce86bc1da3e1e1459bd88f391b6991940209982765661d4b35f71abcd584",
+              "manifest_hash": "086d655233690263357cd629d7dc2da3071dbd07daaaebc27a4365a78ff6e111",
+              "followup_U": 55248,
+              "followup_pairs": 8,
+              "followup_manifest_valid": true,
+              "followup_R1_estimate_U": 48992
+            },
+            "grouped_R1_estimate": {
+              "L": 44983,
+              "U": 47931,
+              "headroom": -315,
+              "reference": 15290,
+              "actual_sent_request": false
+            }
+          },
+          {
+            "index": 3,
+            "pairs": 8,
+            "current": {
+              "L": 54201,
+              "U": 57334,
+              "background": 14085,
+              "reference": 21423,
+              "narrative": 6548,
+              "targets": 2,
+              "headroom": -9718,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 580,
+              "messages_hash": "37f3e2889516e2c5a7f8494c5963571b6af068e52ec94fb2aeae5ea874711350",
+              "manifest_hash": "f189b32675f51097492ddba96c3a6ccf48ff2b4df24513c85f8a3e1907e45113"
+            },
+            "grouped": {
+              "L": 51096,
+              "U": 54166,
+              "background": 10931,
+              "reference": 21423,
+              "narrative": 6548,
+              "targets": 2,
+              "headroom": -6550,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 580,
+              "messages_hash": "254cbc5ca8e4e6a10d4ee3e62e8ccbd35f2ee1e7e546b3fe25b8b237b514417c",
+              "manifest_hash": "c69b857810702fc844761946a0121968b2a1cce72143cd58099cde5534451a79",
+              "followup_U": 55231,
+              "followup_pairs": 8,
+              "followup_manifest_valid": true,
+              "followup_R1_estimate_U": 48976
+            },
+            "grouped_R1_estimate": {
+              "L": 44963,
+              "U": 47911,
+              "headroom": -295,
+              "reference": 15290,
+              "actual_sent_request": false
+            }
+          },
+          {
+            "index": 4,
+            "pairs": 8,
+            "current": {
+              "L": 54217,
+              "U": 57350,
+              "background": 14062,
+              "reference": 21423,
+              "narrative": 6548,
+              "targets": 2,
+              "headroom": -9734,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 580,
+              "messages_hash": "10a4a30d2b8204022fd437e0c97f96312b432079f1a8bdb6d4b47d6587407bb8",
+              "manifest_hash": "66a983eae752be7fbb5fc897c07f37e120f59fb931ce8726e90a448ff7a7bf1e"
+            },
+            "grouped": {
+              "L": 51112,
+              "U": 54183,
+              "background": 10908,
+              "reference": 21423,
+              "narrative": 6548,
+              "targets": 2,
+              "headroom": -6567,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 580,
+              "messages_hash": "43e89c6f7879774a264e8c0dd160ffd495810e75c6dfe2a0bffdbd3a7fe7e5d5",
+              "manifest_hash": "3bc48cec928223dbf20fc4b6d158dc81789fff4966ec3b4e519d06e240679b9c",
+              "followup_U": 55252,
+              "followup_pairs": 8,
+              "followup_manifest_valid": true,
+              "followup_R1_estimate_U": 48996
+            },
+            "grouped_R1_estimate": {
+              "L": 44979,
+              "U": 47927,
+              "headroom": -311,
+              "reference": 15290,
+              "actual_sent_request": false
+            }
+          }
+        ],
+        "maximum_U": {
+          "current": 57350,
+          "grouped": 54187,
+          "grouped_R1_estimate": 47931
+        },
+        "maximum_followup_U": 55252,
+        "maximum_followup_R1_estimate_U": 48996
+      },
+      "single_objects": {
+        "pages": [
+          {
+            "index": 0,
+            "pairs": 4,
+            "current": {
+              "L": 52913,
+              "U": 56020,
+              "background": 14100,
+              "reference": 21423,
+              "narrative": 6548,
+              "targets": 1,
+              "headroom": -8404,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 580,
+              "messages_hash": "e626cf19e00d9bd9e7dd64a7466358cb6c5efb09a254cdeebe562b80e9dc8b79",
+              "manifest_hash": "d778e733873e727e77e63d0f3bb01251698ec57ac8db63c303da436adbe63ec5"
+            },
+            "grouped": {
+              "L": 49808,
+              "U": 52853,
+              "background": 10946,
+              "reference": 21423,
+              "narrative": 6548,
+              "targets": 1,
+              "headroom": -5237,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 580,
+              "messages_hash": "adcc69dfa46463cd0f4d1e9fd47485fc499af53b9aeb5c6483e5884020d2cf1a",
+              "manifest_hash": "7d082b4afb74197200e3b9af6c6fbadebc5894e40c93c5318ebb314a92566089",
+              "followup_U": 53377,
+              "followup_pairs": 4,
+              "followup_manifest_valid": true,
+              "followup_R1_estimate_U": 47121
+            },
+            "grouped_R1_estimate": {
+              "L": 43675,
+              "U": 46597,
+              "headroom": 1019,
+              "reference": 15290,
+              "actual_sent_request": false
+            }
+          },
+          {
+            "index": 1,
+            "pairs": 4,
+            "current": {
+              "L": 52919,
+              "U": 56026,
+              "background": 14103,
+              "reference": 21423,
+              "narrative": 6548,
+              "targets": 1,
+              "headroom": -8410,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 580,
+              "messages_hash": "a071ff5870029fe448345e023bb0baefa10ae8c46ed84a543c9b91fa0561cdc3",
+              "manifest_hash": "a35cc4250211f7d8fe2f8f4e22436f23cd85ae41cbfd6d7b5a8ae77c76cb60e1"
+            },
+            "grouped": {
+              "L": 49835,
+              "U": 52880,
+              "background": 10970,
+              "reference": 21423,
+              "narrative": 6548,
+              "targets": 1,
+              "headroom": -5264,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 580,
+              "messages_hash": "17d87bfe8c3c916d0a19a174038ce67a48dc4ecaee0d8ce4610c4b7449548e38",
+              "manifest_hash": "4991d25eec4f509bf9fd98750a85835a0f83bde173fd16fa2863e192477f3c74",
+              "followup_U": 53409,
+              "followup_pairs": 4,
+              "followup_manifest_valid": true,
+              "followup_R1_estimate_U": 47153
+            },
+            "grouped_R1_estimate": {
+              "L": 43702,
+              "U": 46625,
+              "headroom": 991,
+              "reference": 15290,
+              "actual_sent_request": false
+            }
+          },
+          {
+            "index": 2,
+            "pairs": 4,
+            "current": {
+              "L": 52914,
+              "U": 56021,
+              "background": 14113,
+              "reference": 21423,
+              "narrative": 6548,
+              "targets": 1,
+              "headroom": -8405,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 580,
+              "messages_hash": "e0a4ef1892cf54a8e671de919ef831ad15b5fa1c66a83f959cfd2cafc8329020",
+              "manifest_hash": "741069675a6cf2f3e9d9d90ef7c5e1722ebd7049b183039b8e1b4e5a2252a02b"
+            },
+            "grouped": {
+              "L": 49809,
+              "U": 52854,
+              "background": 10959,
+              "reference": 21423,
+              "narrative": 6548,
+              "targets": 1,
+              "headroom": -5238,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 580,
+              "messages_hash": "2e3c87234cb4f1d203d59c33cd8a8d0fa55f08e47cbadf66275611aa265ddba5",
+              "manifest_hash": "5ae20da13a4915c876f656c3b283004de0a7994dba0223c4941977d912ba37c8",
+              "followup_U": 53382,
+              "followup_pairs": 4,
+              "followup_manifest_valid": true,
+              "followup_R1_estimate_U": 47126
+            },
+            "grouped_R1_estimate": {
+              "L": 43676,
+              "U": 46598,
+              "headroom": 1018,
+              "reference": 15290,
+              "actual_sent_request": false
+            }
+          },
+          {
+            "index": 3,
+            "pairs": 4,
+            "current": {
+              "L": 52913,
+              "U": 56020,
+              "background": 14103,
+              "reference": 21423,
+              "narrative": 6548,
+              "targets": 1,
+              "headroom": -8404,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 580,
+              "messages_hash": "43ffc4cb37151fb59b8258c4ff17abc5e48f17b9908dcd9d12dcc2d161f71aea",
+              "manifest_hash": "839d923fdb520fbf6015ec99469ec3309aff0d5ab619f1ae143c5a38d852c23d"
+            },
+            "grouped": {
+              "L": 49829,
+              "U": 52874,
+              "background": 10970,
+              "reference": 21423,
+              "narrative": 6548,
+              "targets": 1,
+              "headroom": -5258,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 580,
+              "messages_hash": "d3105e8b325615167b6a947acce283ebc6d6fe17a617637132c1c413e77497f0",
+              "manifest_hash": "3ebc7d4fcca8f24a0eaef25e13fb8045434a2ae2d938d09d12c15ca69233a5b7",
+              "followup_U": 53398,
+              "followup_pairs": 4,
+              "followup_manifest_valid": true,
+              "followup_R1_estimate_U": 47143
+            },
+            "grouped_R1_estimate": {
+              "L": 43696,
+              "U": 46618,
+              "headroom": 998,
+              "reference": 15290,
+              "actual_sent_request": false
+            }
+          },
+          {
+            "index": 4,
+            "pairs": 4,
+            "current": {
+              "L": 52931,
+              "U": 56038,
+              "background": 14103,
+              "reference": 21423,
+              "narrative": 6548,
+              "targets": 1,
+              "headroom": -8422,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 580,
+              "messages_hash": "cca4cdd2835a75f5b27b9b2b799edefdecb93f4074c1b5d9d2f87532bf6d7b3e",
+              "manifest_hash": "4d4075f19d80c8c099e2af5f9a31f2e15e17a2199edf8d47caf63dd721ce7786"
+            },
+            "grouped": {
+              "L": 49847,
+              "U": 52892,
+              "background": 10970,
+              "reference": 21423,
+              "narrative": 6548,
+              "targets": 1,
+              "headroom": -5276,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 580,
+              "messages_hash": "8885945d3474dcc756eb5fa5cbde72751fddb6f404d0a4029e1d9a22d708d63f",
+              "manifest_hash": "35663542312fcde0a2529574277ea2947b6685eb0ccf681bb01a550235c37385",
+              "followup_U": 53429,
+              "followup_pairs": 4,
+              "followup_manifest_valid": true,
+              "followup_R1_estimate_U": 47173
+            },
+            "grouped_R1_estimate": {
+              "L": 43714,
+              "U": 46637,
+              "headroom": 979,
+              "reference": 15290,
+              "actual_sent_request": false
+            }
+          },
+          {
+            "index": 5,
+            "pairs": 4,
+            "current": {
+              "L": 52914,
+              "U": 56021,
+              "background": 14115,
+              "reference": 21423,
+              "narrative": 6548,
+              "targets": 1,
+              "headroom": -8405,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 580,
+              "messages_hash": "a934383c879364686310588ac55121280b9e41eff021c2a63dc14c8e8fe5b2fb",
+              "manifest_hash": "0d751e41f66e278512c1645ea01c2574d9635cea7ed3cb8fa6d0e433e4fec26e"
+            },
+            "grouped": {
+              "L": 49809,
+              "U": 52854,
+              "background": 10961,
+              "reference": 21423,
+              "narrative": 6548,
+              "targets": 1,
+              "headroom": -5238,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 580,
+              "messages_hash": "04ce8c771c8a8f22328444086f934065997a9caa1860386b124ce010803a7ad2",
+              "manifest_hash": "3e41e7409ed20b923ad582f1c7aa3e76cdb6f4727bc28b6f43217c0c1cd095e6",
+              "followup_U": 53382,
+              "followup_pairs": 4,
+              "followup_manifest_valid": true,
+              "followup_R1_estimate_U": 47126
+            },
+            "grouped_R1_estimate": {
+              "L": 43676,
+              "U": 46598,
+              "headroom": 1018,
+              "reference": 15290,
+              "actual_sent_request": false
+            }
+          },
+          {
+            "index": 6,
+            "pairs": 4,
+            "current": {
+              "L": 52926,
+              "U": 56033,
+              "background": 14113,
+              "reference": 21423,
+              "narrative": 6548,
+              "targets": 1,
+              "headroom": -8417,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 580,
+              "messages_hash": "a4526db6d9251fcb6e28951061c04ebf3c532f1202b2532b396e82056f2941e2",
+              "manifest_hash": "a5cbaed974ad12d655d6e6c86194063ca672639fbd4b9a85d1658c5034311b28"
+            },
+            "grouped": {
+              "L": 49821,
+              "U": 52866,
+              "background": 10959,
+              "reference": 21423,
+              "narrative": 6548,
+              "targets": 1,
+              "headroom": -5250,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 580,
+              "messages_hash": "76d860ebc5810fd8f5f78d53457f9273e593413b27055e5240889dfa43412636",
+              "manifest_hash": "91a6149e414183d84801b6a89078db11d9a525d9ffd689d567790eaeef725a4f",
+              "followup_U": 53402,
+              "followup_pairs": 4,
+              "followup_manifest_valid": true,
+              "followup_R1_estimate_U": 47147
+            },
+            "grouped_R1_estimate": {
+              "L": 43688,
+              "U": 46610,
+              "headroom": 1006,
+              "reference": 15290,
+              "actual_sent_request": false
+            }
+          },
+          {
+            "index": 7,
+            "pairs": 4,
+            "current": {
+              "L": 52920,
+              "U": 56027,
+              "background": 14113,
+              "reference": 21423,
+              "narrative": 6548,
+              "targets": 1,
+              "headroom": -8411,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 580,
+              "messages_hash": "fea4b266a4c19d356171bf39a833e8f115ce9ccd436551e8da6997af111ff6b7",
+              "manifest_hash": "b60dc6268033988f2d8a656b18ab75e98b7026c50664da47ec2ba730ecd553a7"
+            },
+            "grouped": {
+              "L": 49815,
+              "U": 52860,
+              "background": 10959,
+              "reference": 21423,
+              "narrative": 6548,
+              "targets": 1,
+              "headroom": -5244,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 580,
+              "messages_hash": "9d5360eb2e49a15852324a2ec9925f8b71eda4301856e75cd23ef22bcaf43b8e",
+              "manifest_hash": "76d31339bcc0a83a346224bd23cd3e360b4fa7ae88e3f5ad040e72cfa2f8502d",
+              "followup_U": 53392,
+              "followup_pairs": 4,
+              "followup_manifest_valid": true,
+              "followup_R1_estimate_U": 47137
+            },
+            "grouped_R1_estimate": {
+              "L": 43682,
+              "U": 46604,
+              "headroom": 1012,
+              "reference": 15290,
+              "actual_sent_request": false
+            }
+          },
+          {
+            "index": 8,
+            "pairs": 4,
+            "current": {
+              "L": 52919,
+              "U": 56026,
+              "background": 14101,
+              "reference": 21423,
+              "narrative": 6548,
+              "targets": 1,
+              "headroom": -8410,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 580,
+              "messages_hash": "0d390c485cf278888c4a8ea203b7d72b8e8e2407be7954f7c42162d8da409b1d",
+              "manifest_hash": "a08fe07374135553dabb5e50db413be1a688d68748f32887e3809e6e6d895649"
+            },
+            "grouped": {
+              "L": 49814,
+              "U": 52859,
+              "background": 10947,
+              "reference": 21423,
+              "narrative": 6548,
+              "targets": 1,
+              "headroom": -5243,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 580,
+              "messages_hash": "e1a65a8ffc9da21eabc8a05c258c735592ebd9d897fba66f875c65ec7dbf7174",
+              "manifest_hash": "d85240a272a6ef063e0f78b1dff89d356d4ab6680efe04ac21cc705b6fb3b7c8",
+              "followup_U": 53387,
+              "followup_pairs": 4,
+              "followup_manifest_valid": true,
+              "followup_R1_estimate_U": 47131
+            },
+            "grouped_R1_estimate": {
+              "L": 43681,
+              "U": 46603,
+              "headroom": 1013,
+              "reference": 15290,
+              "actual_sent_request": false
+            }
+          },
+          {
+            "index": 9,
+            "pairs": 4,
+            "current": {
+              "L": 52943,
+              "U": 56050,
+              "background": 14102,
+              "reference": 21423,
+              "narrative": 6548,
+              "targets": 1,
+              "headroom": -8434,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 580,
+              "messages_hash": "048fa332eefb2b4266122534e6149056294dde86a982cc70edee9f2020ba269a",
+              "manifest_hash": "e6b1f47c22bb244aef5ee6d0bd7c59518eca6b4da39ddbad8c42618e0e146557"
+            },
+            "grouped": {
+              "L": 49838,
+              "U": 52883,
+              "background": 10948,
+              "reference": 21423,
+              "narrative": 6548,
+              "targets": 1,
+              "headroom": -5267,
+              "manifest_valid": true,
+              "e_equal": true,
+              "evidence_count": 580,
+              "messages_hash": "011a16441a5b0735be02a765df163fb6cd2a7087a2e907b47fd8c1d385767445",
+              "manifest_hash": "79458c489f5a9c6301915ce8b5c5d140aadfccdfbd6888d5c0e5fe3320d8abae",
+              "followup_U": 53428,
+              "followup_pairs": 4,
+              "followup_manifest_valid": true,
+              "followup_R1_estimate_U": 47172
+            },
+            "grouped_R1_estimate": {
+              "L": 43705,
+              "U": 46628,
+              "headroom": 988,
+              "reference": 15290,
+              "actual_sent_request": false
+            }
+          }
+        ],
+        "maximum_U": {
+          "current": 56050,
+          "grouped": 52892,
+          "grouped_R1_estimate": 46637
+        },
+        "maximum_followup_U": 53429,
+        "maximum_followup_R1_estimate_U": 47173
+      }
+    }
+  ],
+  "followup_scenario": "existing repair_targets: every pair missing; full allowed options and reasons",
+  "result_hash": "46f837301174d340504f272c9400f9e3674177860f6f9379fcd0885945a5ed4f"
+}

@@ -313,12 +313,21 @@ def plain_fits(frozen, count):
     return count['input_upper_tokens'] <= frozen['capacity_contract']['input_budget']
 
 
+def _bind_relation_targets(public, mapping):
+    for annotation in public.get('annotations', []):
+        relation = annotation.get('relation')
+        if relation:
+            annotation['relation'] = dict(deepcopy(relation), target_refs=[ref for ref,m in mapping.items()
+                if any(a.get('segment_id') == annotation.get('segment_id') and a.get('proposal_index') in relation['target_indexes']
+                    for a in m.get('annotations', []))])
+
+
 def request(frozen, snapshot, preparation, pairs, *, round_index=0, page_key=None, repairs=None):
     object_ids = list(dict.fromkeys(o for o, _ in pairs))
     check_ids = list(dict.fromkeys(c for _, c in pairs))
-    from app.services.packet_v2_background import ENCODING
+    from app.services.packet_v2_background import ENCODING, ENCODINGS
     encoding = frozen.get('background_encoding')
-    if encoding not in (None, ENCODING):
+    if encoding is not None and encoding not in ENCODINGS:
         raise ItemIdentityError('packet_background_encoding_invalid')
     required = None
     if encoding or (frozen.get('background_selection') or {}).get('mode') == 'author_relevant':
@@ -353,12 +362,7 @@ def request(frozen, snapshot, preparation, pairs, *, round_index=0, page_key=Non
         mapping[ref] = dict(deepcopy(material), wire_kind=kind, text_hash=digest(material['text']))
     for public in selected:
         material = mapping[public['ref']]
-        for annotation in public.get('annotations',[]):
-            relation = annotation.get('relation')
-            if relation:
-                annotation['relation'] = dict(deepcopy(relation),target_refs=[ref for ref,m in mapping.items()
-                    if any(a.get('segment_id') == annotation.get('segment_id') and a.get('proposal_index') in relation['target_indexes']
-                        for a in m.get('annotations',[]))])
+        _bind_relation_targets(public, mapping)
         if material['kind'] == 'calculation' and material.get('calculation'):
             receipt = material['calculation']
             projection = {k:deepcopy(receipt[k]) for k in ('operation', 'operation_version', 'result', 'status',
@@ -425,10 +429,10 @@ def request(frozen, snapshot, preparation, pairs, *, round_index=0, page_key=Non
     if modern and frozen.get('answer_scope_policy') == ANSWER_SCOPE_POLICY:
         system = SYSTEM_UNIQUE_LABEL
         body['response_requirements'] = dict(item_count=len(pairs), target_pairs=[list(p) for p in pairs])
-    from app.services.packet_v2_background import dumps, encode, publics, serialize_spans, INSTRUCTIONS
+    from app.services.packet_v2_background import dumps, encode, publics, serialize_spans, instructions
     from app.services.packet_v2_capacity import count_request
     def render(candidate):
-        return [dict(role='system', content=system+(INSTRUCTIONS if isinstance(candidate['background_do_not_answer'], dict) else '')),
+        return [dict(role='system', content=system+(instructions(encoding) if isinstance(candidate['background_do_not_answer'], dict) else '')),
             dict(role='user', content=dumps(candidate))]
     messages = render(body)
     count = count_request(frozen, messages)
@@ -436,11 +440,16 @@ def request(frozen, snapshot, preparation, pairs, *, round_index=0, page_key=Non
     if encoding and body['background_do_not_answer'] and not plain_fits(frozen, count):
         # Plain rows are read more reliably by the model, so the lossless
         # compact forms are used only when the plain page does not fit. Compare
-        # final messages with the frozen counter; stop at the first form that
-        # fits, otherwise keep the shortest for the normal admission refusal.
+        # final messages with the frozen counter and stop at the least
+        # transformed form that fits (v3 only adds value groups as the last
+        # resort); otherwise keep the shortest for the normal admission refusal.
         original_background = body['background_do_not_answer']
-        for templates in (False, True):
-            candidate = dict(body, background_do_not_answer=encode(original_background, templates=templates))
+        forms = [(False, False), (True, False)]
+        if encoding == ENCODING:
+            forms.append((True, True))
+        for templates, group_values in forms:
+            candidate = dict(body, background_do_not_answer=encode(original_background,
+                templates=templates, encoding=encoding, group_values=group_values))
             candidate_messages = render(candidate)
             candidate_count = count_request(frozen, candidate_messages)
             if candidate_count['input_upper_tokens'] < count['input_upper_tokens']:
@@ -480,7 +489,7 @@ def request(frozen, snapshot, preparation, pairs, *, round_index=0, page_key=Non
         validate_delivery(required, mapping)
         manifest['required_sources'] = required
         if encoding:
-            manifest['background_encoding'] = ENCODING if encoded else 'original/v1'
+            manifest['background_encoding'] = encoding if encoded else 'original/v1'
         if coverage.get('background_selection'):
             manifest['background_selection_hash'] = coverage['background_selection']['result_hash']
     manifest['manifest_hash'] = digest(manifest)
@@ -584,11 +593,14 @@ def validate_manifest(manifest):
 
 
 def _validate_encoded_manifest(manifest, messages):
-    from app.services.packet_v2_background import ENCODING, publics, serialize_spans
-    if manifest.get('background_encoding') != ENCODING:
+    from app.services.packet_v2_background import ENCODING, ENCODINGS, publics, serialize_spans
+    if manifest.get('background_encoding') not in ENCODINGS:
         raise ItemIdentityError('packet_background_encoding_invalid')
     content = messages[1]['content']
     body = json.loads(content)
+    background = body['background_do_not_answer']
+    if not isinstance(background, dict) or background.get('schema_version') != manifest['background_encoding']:
+        raise ItemIdentityError('packet_background_encoding_invalid')
     serialized, spans = serialize_spans(body)
     if serialized != content:
         raise ItemIdentityError('packet_sent_manifest_range_invalid')
@@ -616,3 +628,18 @@ def _validate_encoded_manifest(manifest, messages):
                 or material['wire_kind'] == 'target_row' and public.get('object_ids') != material['object_ids']
                 or (material.get('source') or {}).get('citation_eligible') is False):
             raise ItemIdentityError('packet_sent_manifest_range_invalid')
+        if manifest['background_encoding'] == ENCODING and material['wire_kind'] == 'background_row':
+            # Shared metadata is evidence-bearing too. Matching text alone
+            # must not authorise a changed check binding or extra public field.
+            original = dict(ref=ref, kind='background_row', basis_roles=material_basis_roles('background_row'),
+                text=material['text'])
+            for key in ('check_ids','column_id','column_ids','annotations'):
+                if material.get(key):
+                    original[key] = deepcopy(material[key])
+            if original.get('annotations'):
+                checks = {cid for _,cid in manifest['target_pairs']}
+                original['annotations'] = [a for a in original['annotations']
+                    if set(a.get('check_ids',material['check_ids'])).intersection(checks)]
+            _bind_relation_targets(original, manifest['host_map'])
+            if digest(public) != digest(original):
+                raise ItemIdentityError('packet_sent_manifest_range_invalid')

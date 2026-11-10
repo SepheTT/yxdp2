@@ -8,7 +8,7 @@ from unittest.mock import patch
 from tests.unit import test_packet_v2_pg as fixture
 from tests.support.packet_v2 import LOC
 from app.services import packet_v2_input as inputs
-from app.services.packet_v2_background import publics
+from app.services.packet_v2_background import ENCODING, publics
 
 
 class BackgroundPG(unittest.TestCase):
@@ -68,7 +68,7 @@ class BackgroundPG(unittest.TestCase):
         self.assertEqual(inputs.validate_manifest(req['manifest']),req['messages'])
         self.assertEqual(sum(m['kind']=='source_row' for m in req['manifest']['host_map'].values()),32)
         self.assertTrue(all(any(b['role']=='background' and b['wire_ref'].startswith('E') for b in item['basis']) for item in report['items']))
-        self.assertEqual(report['coverage_snapshot']['packet_v2']['background_encoding'],'background-rows/v2')
+        self.assertEqual(report['coverage_snapshot']['packet_v2']['background_encoding'],ENCODING)
 
     def test_unrelated_detail_read_gap_blocks_all_dependent_objects(self):
         from tests.support.packet_v2 import version
