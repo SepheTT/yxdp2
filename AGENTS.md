@@ -8,7 +8,7 @@ General AI agent platform; healthcare is the application scenario, not the platf
 
 The platform itself only provides thin generic shells: citation checking, batch execution, coverage (nothing silently skipped), capacity (a large patient record is delivered as a directory and read on demand; other material still pages through continuation reads and end-of-loop compaction), tolerant output parsing, and traceability. Current direction and acceptance criteria: `tasks/skill-framework-v2/goal-2026-10-16.md`.
 
-**Core invariant:** Every conclusion must be traceable to its source text or reference; no black-box conclusions. Target (Now, not yet uniform across runtimes): an item whose citation cannot be verified is downgraded to "待人工核对" instead of discarding the whole report.
+**Core invariant:** Every conclusion must be traceable to its source text or reference; no black-box conclusions. Target (Now, not yet uniform across runtimes): an item whose citation cannot be verified is downgraded to "待人工核对" instead of discarding the whole report. Citation checks are tiered (user, 2026-11-08; `docs/handoff/RULES.md` R34): fabrication-type failures are hard-blocked; unverifiable details are flagged, not downgraded.
 
 **Priority docs:** `00_READ_FIRST_FOR_CODER_CLAUDE.md` — current developer guide (overrides older docs on conflict); `tasks/skill-framework-v2/goal-2026-10-16.md` — current direction.
 
@@ -25,17 +25,34 @@ All AI agents and developers working in this repository must follow these rules:
 7. **Stop when done.** Verify with the original reproduction and proportionate tests, report what remains optional, and stop once the completion condition is met. If three consecutive actions do not improve the target metric, stop and re-check the root cause.
 8. **Review discipline.** A read-only review changes no code, database, running state, branch, or plan. Read the current git state, code, database, and runtime evidence yourself — do not defer to a plan, a Codex summary, or another agent's conclusion. When a review is scoped `closure-only`, re-check only the named findings; do not reopen the architecture. Reserve P0/P1 for issues that directly block the current goal, safety, data consistency, or release; P2 goes to follow-up unless you explain why it blocks. Never describe a planned test as one that already passed — unit tests, real runs, database checks, and browser verification prove different facts, so pick by risk. End with an explicit `APPROVE / CHANGES REQUIRED` or `READY / NOT READY`.
 9. **MiniMax-M2.7 is permanently banned.** Never select, recommend, configure, route to, or silently retain it; MiniMax provider endpoints are banned too. The ban is enforced in code at three layers from a single source (`backend/app/core/forbidden_models.py`): config load, registry writes, and model resolution. If a plan, config, environment variable, or database row names it, report the conflict before acting and propose a non-M2.7 alternative — never switch silently, and never carry it forward. An explicit user ban or non-goal outranks any historical plan or default config.
-10. **Git and dirty-worktree discipline.** Tracked and untracked user changes belong to the user unless proven part of the current task; never overwrite, revert, delete, or incidentally reformat unrelated work, and never use destructive git operations to clean the tree. Stage only files the current task explicitly covers. Review, implementation, commit, push, merge, and release are separate authorization stages — none of the later ones is implied by an earlier one. If concurrent external edits appear, re-read the affected files and re-judge rather than assuming the repository is unchanged.
+10. **Git and dirty-worktree discipline.** Tracked and untracked user changes belong to the user unless proven part of the current task; never overwrite, revert, delete, or incidentally reformat unrelated work, and never use destructive git operations to clean the tree. Stage only files the current task explicitly covers. Review, implementation, commit, push, merge, and release are separate authorization stages — none of the later ones is implied by an earlier one. Standing exception: merging to main is pre-authorized under the conditions in `docs/handoff/RULES.md` R6; deploying to the two test machines still needs per-deploy user confirmation (R2). If concurrent external edits appear, re-read the affected files and re-judge rather than assuming the repository is unchanged.
 
 ### Skill Authoring
 
 当任务涉及创建、改造、迁移、评估或接线 skill 时,在修改生产文件前必须先读
 `docs/skill-authoring/SKILL_CREATION_PROTOCOL.md`,按其中流程查询实时平台能力与资产,
-提交接线方案并等待用户确认。查不到的能力必须报告为缺口,不得猜测或自创平台机制。
+提交接线方案并等待用户确认。查不到的能力必须报告为缺口,不得猜测或自创平台机制。例外:用户已拍板口径和方向之下的纯技术接线,由主会话审核后代确认(`docs/handoff/RULES.md` R7);新口径、新方向、用户可见变化仍等用户。
 
 ## 协作规则（Claude Code 与 Codex 共用）
 
-以下是用户对所有助手的长期要求。具体事项上，用户更新的原话（见下文“接手”里的交接记录）优先于本节；发现两者冲突先向用户报告，不要自行择一。
+以下是用户对所有助手的长期要求。完整版（每条带用户原话、日期、来源，以及已作废的旧规则）在 `docs/handoff/RULES.md`，下面的编号与它对应。用户给出新要求或改口时，当场改那份文件和这里的摘要（走 PR）；新原话与旧规则冲突时以更新的为准，拿不准就问用户。
+
+### 用户长期规则（摘要）
+
+- **红线**：R1 禁用 MiniMax-M2.7（第 9 条）。R2 部署中间机/验证机前要用户对这一次部署确认。R3 执行会话可读配置和密钥，但不打印、不写入；汇报不出现患者身份。
+- **R4 一口气做完（长期）**：已定目标内的诊断、开发、合并 main、派执行会话、本机测试、两机只读排查都直接做，权限关卡不问，额度不限；改目标/方向、换全局模型或部署策略、把单个案例做成平台机制，先说一句并等回复（等待时并行干别的）；工具层权限拒绝不绕过。
+- **R6 合并 main 长期授权**：亲自读过报告和关键 diff、已合最新 origin/main、safe_merge 验收与相关单测通过，就用 `~/.yxdp2/ops/safe_merge.sh` 合并并告知；要登记主干已知失败才能过的先问。
+- **R7 代确认**：测试资料是否与医院一致、已定口径下的纯技术接线，主会话审完代确认并在记录里标明；新口径、新方向、用户可见变化仍问。R8 两机运维走固定脚本（前端包只用 `build_frontend.sh`；改入库规则后重做老文件；切换版本要在跑任务为 0）。
+- **汇报**：R10 写清替用户做的决定、做了什么和怎么回退、额度用量、检查类任务的自动结论率；分批交付说清这批在总计划的位置和合并后用户多了少了什么；先用三句话回主线，不用测试编号。R11 承诺的下一步当条就启动，改顺序先说理由。R12 交接记录随状态即时更新，不另建看板或 `tasks/todo.md`。
+- **R13 七问（第一要务）**：方向、合理正确、易用、能否更快、顺序、已有能力、需不需要业务判断；每个派活提示词和批量试跑前写出来，答不上来就不发。
+- **R14** 同根因第二次出现或连续三次没改善就停下回到设计；新加规则/门禁前先问防什么风险、有没有更简单的办法；先看结论对不对再看格式。**R15** 先查已有能力（前后端都搜、点名文件），能用就不造新轮子。
+- **R16** 单个技能的问题在技能内容里解决，不动平台；动平台必须对象无关，并用用药、医保/收费、检查检验三类对象检验；系统是通用智能体平台不是药学系统；模型答错只改输入表达和技能内容，不提换模型。**R17** 需要业务判断的机制只能由技能作者声明，技术和证据处理归平台。R18 检查类结果只列问题和需人工项，形态由技能定。R19 新旧同批清理。
+- **R20 界面**：商业产品标准，普通医务人员能用、无技术词、与现有页面同一套组件；先出可点原型；模型起草不了就给引导式填写；只做桌面宽度。
+- **R21 别把想象当现实**：改造前亲自核对执行路径和读回链路；“没有/做不到/模型能力如何”这类断言宽搜并实测；记录里的“现状”只是线索，说之前先查库或代码；文档标成熟度。**R22** 院内三个硬约束：进院后程序不能改、只有一个大模型（qwen3.6-35b-a3b）、上下文可能只有 64K。
+- **执行会话协作**：R23 主会话负责骨架、调度、审核、真实验证，开发/修复/实验/部署派 `gpt-6.1-sol` xhigh，设计评审讨论用 `gpt-6-astra` xhigh；主会话直接派，不让用户转贴。R24 派活提示词带七问、可复用能力清单、密钥不打印、界面对照页、通用性自查，验收条件先查 main 基线再写，续派贴上一轮 verdict 原句。R25 执行会话运行中不改它的文件，派下一轮前确认上一轮已退出。
+- **开发与验证**：R26 调试用小样逐步扩大，全量只在最后验收。R27 现行合并前 safe_merge 全量验收加相关单测（“只跑受影响测试”已批准、待落地），不靠删测试提速。R28 讨论评审阶段不动生产代码。R29 工程纪律见完整版（排除自身干扰、查实际进程与版本、偶发失败转确定性测试、git 链失败即停、改共享契约列全消费方等）。
+- **验收**：R30 能写出 → 能通用 → 稳定准确，缺一不可。R31 最终验收挑难例重跑，两次结论一致率 ≥80% 算稳定。R32 真实数据加冻结参照，与参照一致即正确。R33 精度大差不差，必报自动结论率，转人工不是方案。R34 引用核对分层。R35 以普通用户身份在浏览器走完真实任务，排查交付按功能区的缺口清单。R36 流程跑通不等于内容完成。
+- **运维**：R37 后台等待只按 PID 并设超时（`~/.yxdp2/bin/wait-pid.sh`）。R38 硬盘低于 20GB 主动清理（PG 数据目录与被库引用的不动），Docker 用清华镜像，运维脚本在 `~/.yxdp2/ops`。
 
 ### 沟通风格
 
@@ -67,10 +84,11 @@ All AI agents and developers working in this repository must follow these rules:
 
 用户说“接手”时，按 work-continuity 技能（`~/.agents/skills/work-continuity/`）做：找到对方的记录 → 对照现场核实 → 在原授权范围内继续。记录只是线索，动手前对照 git、代码、数据库和正在跑的任务核实。本项目的记录位置：
 
-- Claude 交接记录（进度、优先级、用户原话决定、授权）：`~/.claude/projects/-Users-ryan-Documents-dev-vscodeprjs-yxdp2/memory/MEMORY.md`。先读“★★ 第一要务”和“进行中/待问”，再按链接读条目；`feedback_*.md` 是用户长期规矩和授权，条目之间冲突时以日期更新、写明“以本条为准”的那条为准。
+- Claude 交接记录（进度、优先级、用户原话决定、授权）：`~/.claude/projects/-Users-ryan-Documents-dev-vscodeprjs-yxdp2/memory/MEMORY.md`。先读“进行中/待问”，再按链接读条目。用户长期规则已于 2026-11-11 全部移入 `docs/handoff/RULES.md`，记忆里不再存规则。
 - Claude 对话原文：上述 memory 目录的上一级 `*.jsonl`，按修改时间取最近的，从末尾往前读。
 - Codex 对话原文：`~/.codex/sessions/<年>/<月>/<日>/rollout-*.jsonl`。
-- 教训：`tasks/lessons.md`；用户纠正之后，把规律补进去。
+- 历史与关键决定（阶段、方向为什么变、已退役的东西、试过不行的路）：`docs/handoff/HISTORY.md`。
+- 教训：`tasks/lessons.md` 是犯错记录（其中仍有效的规则已提炼进 RULES.md R29 等）；用户纠正之后，把规律补进去，形成长期规则的同时改 RULES.md。
 - 已停用、只作历史（不是当前进度，也不要再维护）：`tasks/roadmap-2026-10.md`（11-02 后不更新）、`tasks/codex-master-board/`（11-04 核对快照，未纳入 git）。
 - Claude 账号里文档的本地副本：`~/Documents/yxdp2-claude-docs-backup/`（四份技术交底书 Word+纯文本、设计页 HTML）。
 - Codex 当主力时的分工（用户 2026-11-11 同意）：主会话用 `gpt-6-astra`（xhigh），负责设计、调度和审核；写代码、修复、实验、部署另派 `gpt-6.1-sol`（xhigh）会话执行，主会话审核结果并做真实验证。
@@ -182,7 +200,7 @@ docker-compose up -d   # PostgreSQL 16, Redis 7, Qdrant v1.11
 
 ### Retrieval Stack (`backend/app/retrieval/`)
 
-Hybrid search: BM25 (PostgreSQL FTS) + Qdrant vector search → RRF merge (0.40 lexical + 0.50 semantic + 0.10 rrf) → optional BGE reranker.
+Hybrid search: BM25 (PostgreSQL FTS) + Qdrant vector search → RRF merge (0.55 lexical + 0.35 semantic + 0.10 rrf; `hybrid_search.py`, `pg_qdrant_stack.py`) → optional BGE reranker.
 
 ### LLM Integration (`backend/app/llm/`)
 
