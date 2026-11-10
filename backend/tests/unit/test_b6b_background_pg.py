@@ -31,6 +31,8 @@ class BackgroundPG(unittest.TestCase):
 
     def setUp(self):
         fixture.PacketV2PG.setUp(self)
+        patcher = patch.object(inputs, 'plain_fits', return_value=False)
+        patcher.start(); self.addCleanup(patcher.stop)
         self.set_rows(32)
         with self.connection() as conn:
             for row in conn.execute('SELECT id,data_json FROM mda_medcase_data WHERE mcid=%s',(self.source,)).fetchall():
