@@ -103,7 +103,7 @@ class BackgroundTests(unittest.TestCase):
             return result
         with patch('app.services.packet_v2_capacity.count_request',side_effect=counter):
             request=inputs.request(f,s,p,[('o1','c1')])
-        self.assertEqual(len(seen),3)
+        self.assertEqual(len(seen),4)
         self.assertEqual(request['messages'],seen[0])
         self.assertEqual(request['capacity_receipt'],count_request(f,seen[0]))
 
