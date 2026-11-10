@@ -1,0 +1,115 @@
+
+> pharmacy-review-mvp-frontend@0.1.0 test:b2-bridge
+> node --import tsx --test --test-concurrency=1 src/lib/authoring-bridge-api.test.ts src/components/skill-run/PacketCheckItemsReport.dom.test.tsx src/components/skill-studio/authoring-v3/BridgeWorkspace.dom.test.tsx src/components/skill-studio/authoring-v3/BridgeTrialTransport.dom.test.tsx
+
+✔ F4 partial: outer success cannot erase unfinished pairs; normal has a count and no item detail (27.043583ms)
+✔ F4 all unfinished stays not completed; technical failures never become author manual words (3.643917ms)
+✔ F4 general judgement on hidden normal items stays in the top notice, never on unfinished/scope items (5.063667ms)
+✔ F4 preparation warnings deduplicate proposal identities across objects, columns and hidden normal (8.186667ms)
+✔ F4 authoritative run unique rejected count is not summed from per-item counts (2.856042ms)
+✔ F4 accepted model manual is completed, evidence warnings are nonblocking and do not change its class (39.049292ms)
+✔ F4 raw answer wins only when matching frozen author alias; ambiguous canonical label is not assigned a random author word (2.322416ms)
+✔ F4 rejected answer cannot appear as a completed issue even if execution completed (2.667ms)
+✔ F4 zero objects and all host-scope exclusions have distinct messages, never all normal (1.752666ms)
+✔ F4 empty filter is a filter empty state, not a successful all-clear claim (4.345042ms)
+✔ F4 zero columns never fabricates a narrative preparation failure (2.599416ms)
+✔ F4 evidence dialog distinguishes actual roles and retains original quote/location (16.56875ms)
+✔ F4 a model-adopted range exclusion is distinct from host exclusion but neither is normal or unfinished (1.131875ms)
+✔ F4 a nonblocking unverified quotation stays visible with its warning and is not highlighted as verified source text (9.585875ms)
+✔ R2 result reports actual background deliveries and the two record lists (6.729792ms)
+✔ R2 unresolved all-retained and genuinely unread backgrounds have the approved minimal text (3.122125ms)
+✔ same unfinished cause becomes one expandable card; distinct causes and accepted findings stay separate (7.767333ms)
+✔ generic check reports also group unfinished items and retain the original answer inside details (2.95875ms)
+✔ real TestRunner posts exact saved encounter without model parameters, input file fallback or auto publication (80.764042ms)
+✔ real strict mode transport does not issue a duplicate preview POST (41.060916ms)
+✔ a connection failure before receiving run ID requires recovery; rereading never creates another run (85.371792ms)
+✔ real preview HTTP decoder and TestRunner carry persisted stage projection through to the bridge progress display (47.243667ms)
+✔ approved complete draft has one main generation action, no demo switches and no auto generation/run (93.45425ms)
+✔ four visible sections unless a material role is ambiguous; no default target mode or result category (82.891125ms)
+✔ name selection survives search, pagination, viewing selected, changing sample and all-mode round trip (739.146708ms)
+✔ background editor distinguishes an empty list from explicit no additional background (133.083292ms)
+✔ column edit validates title, purpose, unique title and aspect; deleting all never resurrects suggestions (213.923ms)
+✔ only ambiguous reference pairs require a role; no whole-form approval buttons are added (15.988166ms)
+✔ save persists incomplete choices server-side and reloading restores them (136.062958ms)
+✔ generation performs save then deterministic prepare then generate, binds the saved version and does not run automatically (184.436ms)
+✔ rapid repeated generate clicks issue exactly one generation and preserve choices after failure (211.779542ms)
+✔ expired generation keeps author choices and requires rereading rather than silently generating with new anchors (204.482708ms)
+✔ saved partial results restore by exact run/version and remain partial on an outer success response (57.445875ms)
+✔ result download retains denominator, individual unfinished causes, general policy and deduplicated preparation warnings (87.093417ms)
+✔ trial is an explicit action bound to saved skill/version and selected encounter; no new version is generated (170.291083ms)
+✔ running and disconnected state prevents duplicate trial and keeps a secondary stop action (172.1995ms)
+✔ publication waiting state uses server gate; author cannot self-approve or fake readiness from a complete report (27.960083ms)
+✔ server-passed publish still requires existing confirmation and rechecks gate/run; failure retains version and note (91.588667ms)
+✔ search empty state keeps earlier selections and never broadens to all records (452.699167ms)
+✔ failed save preserves choices and retries the same idempotency key (144.739833ms)
+✔ capability-blocked generation explains the gate and retains saved choices without exposing raw details (145.873041ms)
+✔ choosing a sample before the first category and changing category retain the record and URL while resetting category-specific choices (316.558083ms)
+✔ published success appears only after the actual publish response and keeps the existing scope (84.63225ms)
+✔ refresh restores the chosen trial record from a revalidated pointer without substituting a new record or starting a run (90.605416ms)
+✔ cross-sample zero-match preview sends a separate view pointer and preserves the entire global confirmation (119.750209ms)
+✔ changing the preview sample preserves both samples and every chosen name (123.539625ms)
+✔ selected view uses server name origins even for a local name missing from the current candidate page (72.603375ms)
+✔ refresh and all-mode round trip retain server-provided name provenance (245.052791ms)
+✔ unavailable or unconfirmed provenance stays pending and is never guessed from the candidate page (59.446709ms)
+✔ selected name origins update only after the server save response supplies the projection (113.772333ms)
+✔ a selected literal name matching a JavaScript prototype key cannot invent a provenance row (56.065625ms)
+✔ without durable stage projection an active preview remains trial-in-progress with no completed stages (119.232708ms)
+✔ persisted trial stages override legacy events and do not infer earlier completion from the current stage (120.4755ms)
+✔ narrative segment progress and missing-item followup come from the returned ledger projection (122.218584ms)
+✔ a restored running trial uses saved stage states and hides a declared unnecessary narrative step (27.582584ms)
+✔ background card shows the exact C4 words beside editable full-course categories (84.032292ms)
+✔ preview separates whole-record non-target count from this-object background count (63.669042ms)
+✔ hidden background mode legacy all survives category edits, save and reopening (208.579375ms)
+✔ hidden background mode all survives category edits, save and reopening (212.484083ms)
+✔ hidden background mode author_relevant survives category edits, save and reopening (225.8515ms)
+✔ preview uses the approved reference count and saved selection progress remains unchanged (223.876542ms)
+✔ reopening a published draft lands on latest saved version and shows published next steps (104.131875ms)
+✔ unchanged generated content opens the saved version; edits alone offer the true next ordinal (91.679792ms)
+✔ trial completed but unpublished offers results and publishing; never prompts the first trial (37.103541ms)
+✔ generated version without a trial still offers its first trial (35.603583ms)
+Warning: Encountered two children with the same key, `latest`. Keys should be unique so that components maintain their identity across updates. Non-unique keys may cause children to be duplicated and/or omitted — the behavior is unsupported and could change in a future version.
+    at select
+    at label
+    at div
+    at section
+    at div
+    at main
+    at BridgeWorkspace (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-createfix/frontend/src/components/skill-studio/authoring-v3/BridgeWorkspace.tsx:28:34)
+Warning: Encountered two children with the same key, `latest`. Keys should be unique so that components maintain their identity across updates. Non-unique keys may cause children to be duplicated and/or omitted — the behavior is unsupported and could change in a future version.
+    at select
+    at label
+    at div
+    at section
+    at div
+    at main
+    at BridgeWorkspace (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-createfix/frontend/src/components/skill-studio/authoring-v3/BridgeWorkspace.tsx:28:34)
+Warning: Encountered two children with the same key, `latest`. Keys should be unique so that components maintain their identity across updates. Non-unique keys may cause children to be duplicated and/or omitted — the behavior is unsupported and could change in a future version.
+    at select
+    at label
+    at div
+    at section
+    at div
+    at main
+    at BridgeWorkspace (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-createfix/frontend/src/components/skill-studio/authoring-v3/BridgeWorkspace.tsx:28:34)
+✔ reopen selects the latest applied version even when an older generation matches current choices (77.728709ms)
+✔ pending publication metadata never claims the saved version is unpublished or invites a first trial (67.965875ms)
+✔ generation never guesses the next number before the complete version list is read (85.788209ms)
+✔ F5 typed client uses real scoped bridge routes and preserves unfilled author choices without runtime fields (20.804583ms)
+✔ F5 candidates query binds exact sample, category, search and paging and does not call a model endpoint (0.292ms)
+✔ F5 preview is a read-only request using author confirmation and current form revision (0.22725ms)
+✔ F5 preview serializes the independent sample pointer without shrinking global name evidence (0.198333ms)
+✔ F5 GET carries read-only selected name origins rather than reconstructing them in the client (0.226333ms)
+✔ F5 generation reuses prepare and generate routes with hashes, never an alternate backend or model override (0.325458ms)
+✔ F5 expired response remains a typed error for the page; no fallback fabrication (0.426375ms)
+✔ F4 synthetic successful, partial and wholly unfinished payloads preserve completion separately from outer status (0.224ms)
+✔ new complete checkpoint retains only unchanged author label mappings; changing one meaning reopens that word alone (11.715125ms)
+✔ explicitly empty narrative columns stay empty when the author changes unrelated requirements (0.943417ms)
+✔ changing one aspect re-proposes only its column and retains author edits for the unaffected aspect (2.7825ms)
+ℹ tests 79
+ℹ suites 0
+ℹ pass 79
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 10299.234541

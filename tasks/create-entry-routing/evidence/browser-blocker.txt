@@ -1,0 +1,8 @@
+2026-11-11 Asia/Shanghai
+范围：仅本工作树，独立 Next 预览 127.0.0.1:3017；API_BASE 指向同一隔离端口，无业务后端代理。
+独立预览 HTTP：GET /skill-studio/create -> 200，仅证明页面可编译，未作浏览器验收。
+Playwright CLI：已把 npm/daemon/browser/profile 缓存改到 /tmp；Chrome 启动仍失败。
+原始关键错误：bootstrap_check_in org.chromium.crashpad.child_port_handshake ... Permission denied (1100)；Chrome/Crashpad/settings.dat: Operation not permitted (1)；SIGABRT。
+内置浏览器：cua.createBrowserTab("iab", "about:blank", {visible:true}) -> The browser access host is unavailable。
+未完成浏览器场景和截图；无浏览器通过声明。
+独立预览进程已停止，生成缓存及 Next 自动添加的 tsconfig include 已精确清理；未重启既有服务。

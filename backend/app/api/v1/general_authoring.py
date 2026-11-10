@@ -192,6 +192,20 @@ def batch_flow_options_endpoint(conn=Depends(get_db), current_user: CurrentUser 
     return ok(options(conn, user_id=current_user.user_id, is_admin=current_user.role == 'admin'))
 
 
+@router.get('/forms/bridge-availability')
+def bridge_availability_endpoint(conn=Depends(get_db), current_user: CurrentUser = Depends(require_role('member'))):
+    # Same read-only approval owner as Bridge; never expose runtime defaults,
+    # credentials, or a second flag that can drift from the generation gate.
+    from app.services.packet_v2_contract import authoring_bridge_runtime
+    try:
+        authoring_bridge_runtime(conn, user_id=current_user.user_id, is_admin=current_user.is_admin)
+    except forms.AuthoringFormError as exc:
+        if exc.code != 'bridge_runtime_approval_required':
+            raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+        return ok({'available': False, 'reason': exc.code})
+    return ok({'available': True})
+
+
 @router.get("/forms/{form_draft_id}")
 def get_form_endpoint(form_draft_id: UUID, conn=Depends(get_db),
                       current_user: CurrentUser = Depends(require_role("member"))):

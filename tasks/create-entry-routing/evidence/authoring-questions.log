@@ -1,0 +1,97 @@
+
+> pharmacy-review-mvp-frontend@0.1.0 test:authoring-questions
+> tsx src/components/skill-studio/authoring-v3/Questionnaire.dom.test.tsx && tsx src/components/skill-studio/authoring-v3/QuestionGroups.dom.test.tsx && tsx src/components/skill-studio/authoring-v3/ShapeConfirm.dom.test.tsx && tsx src/components/skill-studio/authoring-v3/LightQuestionnaire.dom.test.tsx
+
+✔ new root preserves the raw requirement and advances with no model or ingestion entry (175.645083ms)
+✔ all questions remain in the directory while only one answer is edited and no disposition is preselected (57.116ms)
+✔ candidate save is separate from confirmation and preserves negation and newer typing during save (152.905292ms)
+✔ CAS conflict keeps local input and presents an explicit reload choice (98.91475ms)
+✔ manual blank output structure confirms independently, completes and reopens the same checkpoint (236.273083ms)
+✔ manual source UI reads the authorized clause and preserves context attestation; denied source has no cached excerpt (29.451375ms)
+✔ manual describe path remains editable and has no assistant busy dependency (4.821375ms)
+✔ a late first save cannot change the URL or inputs of the page opened after leaving (54.127459ms)
+✔ time field roles are explicit author registrations and are sent as typed edits (7.1255ms)
+ℹ tests 9
+ℹ suites 0
+ℹ pass 9
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 820.172708
+✔ light output details can be adopted separately from the optional presentation (135.047042ms)
+✔ T01 T10: 696 leaves remain, primary navigation has themes, final action needs the rendered complete seven-row list (902.988875ms)
+✔ T03 T11 T14: range filtering creates an explicit subset and keeps other problem columns separate (658.91825ms)
+✔ T05 T06: pending independent exception is kept outside bulk adoption and never falls back to the shared answer (497.2235ms)
+✔ T09: compression does not invent A-beta or B-alpha and keeps pending distinct (1.085042ms)
+✔ T27: delayed table save and a failed save preserve all newer local text and invalidate the old preview (1000.335583ms)
+✔ T10 T24: output table remains unapproved until its full preview is opened and is delegated to the shape action (114.155208ms)
+✔ source selection in a table saves a candidate with no extra applicability approval checkbox (12.452958ms)
+✔ T27: batch registrations are rebased to returned stable IDs when the author continues typing during save (56.816667ms)
+✔ impact table exposes six distinct content cells and preserves their own exact fragments (1305.888ms)
+✔ T16: withdrawn source erases cached table input and still permits a fresh author replacement (645.761833ms)
+✔ template N/A is one explicitly authored statement within one family, without any approval or default (528.0435ms)
+✔ G1 group preview displays the actual registration inventory, rather than only a task count (769.299083ms)
+✔ an incomplete saved scope or N/A impact remains visible on reopen without inventing an answer (304.470125ms)
+✔ registered parameter prerequisites remain visible even with a complete empty prose dependency list (595.572083ms)
+✔ a delayed source digest appends to the latest cell without replacing another cell or a newly typed premise (1106.747625ms)
+✔ loading another draft discards the previous draft table caches and restores that draft requirement (2144.3795ms)
+ℹ tests 17
+ℹ suites 0
+ℹ pass 17
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 10783.459625
+✔ assistant drafts the optional batch requirement, and the author can edit it (29.500625ms)
+✔ single material and document shapes have no batch requirement field (2.425542ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 34.708709
+✔ review F1: same-draft conflict reload replaces all metadata before the next save (438.40575ms)
+✔ review F1: failed reload preserves local writing; retry replaces it only on success (573.646542ms)
+✔ review F1: a normal save response preserves metadata typed while the request is pending (282.444875ms)
+✔ review F3: reducing two aspects to one keeps the remaining standard editable and confirmable (370.407667ms)
+✔ review F3: an unavailable reference used only by a retired aspect cannot make current C3 stale (126.797625ms)
+✔ review F5: upgraded drafts explain why incompatible old answers need rechecking (41.844292ms)
+✔ fresh page uses approved copy, three required inputs and no assistant/demo controls (102.802833ms)
+✔ save incomplete permits blank input and creates explicit light marker without a model (102.576792ms)
+✔ core readback in the UI equals the real backend readback for all ten authored requirements (0.299625ms)
+✔ help never fills input; ten navigation items and progress are independent from optional ledgers (171.954333ms)
+✔ moving between questions retains unconfirmed writing and saving never confirms it (320.004875ms)
+✔ incomplete summary uses the amber guidance, does not jump automatically and can locate first item (221.668417ms)
+✔ four not-involved choices are the first option and do not add progress before confirmation (400.323833ms)
+✔ exactly ten explicit core actions lead to summary, then server-confirmed complete and reload (816.515334ms)
+✔ sidebar complete is enabled at ten and confirmed question keeps its disabled confirm button (131.80775ms)
+✔ complete failure retains summary and never shows success (210.219417ms)
+✔ failed save and a late response preserve the latest local input and do not confirm old content (278.36275ms)
+✔ platform disclosure has no author inputs or confirmation controls (75.976375ms)
+✔ one reference remains unselected until user chooses its source; checking details is optional (37.376875ms)
+✔ source choices preserve author text, use exact selected documents and copy only explicit targets (81.16ms)
+✔ information gap continuation has no label value and sparse differences keep per-aspect scope (41.706458ms)
+✔ boundary display choice never changes participation and no-time mode keeps previously typed evidence (2.55025ms)
+✔ an optional stale edit is excluded from summary while core completion stays available (170.977208ms)
+✔ editing scope immediately marks only its real dependencies and preserves answers before saving (222.469417ms)
+✔ mixed source edits confirm the current text once, stay confirmed after same-value save, and leave cleanly (377.685625ms)
+✔ ten confirmed requirements can finish with a complete unsaved name; finish saves it before completing (221.193042ms)
+✔ all ten question editors submit the last input before confirmation and clear the leave guard after saving (2957.781125ms)
+✔ new rows receive focus in the commit, including consecutive rapid additions (572.646709ms)
+✔ saving unconfirmed text clears the saved indicator and leave guard; only a real later edit blocks leaving (188.399459ms)
+✔ confirmation waits for the in-flight save and confirms the displayed input only once (359.209792ms)
+✔ an incomplete optional row explains the disabled completion and its action opens the place to fix it (224.45525ms)
+✔ the footer keeps fixed geometry and the primary action in the rightmost reserved slot (180.192709ms)
+✔ the summary footer keeps the back button at natural width on the left and save actions on the right (181.392333ms)
+ℹ tests 33
+ℹ suites 0
+ℹ pass 33
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 10490.76975

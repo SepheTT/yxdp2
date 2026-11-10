@@ -139,6 +139,11 @@ function mock(path: string, exports: unknown) {
   require.cache[resolved] = { id: resolved, filename: resolved, loaded: true, exports } as never;
 }
 mock("@/lib/api", { ...api,
+  getAuthoringBridgeAvailability: async () => { calls.push({ name: "bridge-availability", args: [] });
+    if (creationAvailability === "error") throw new Error("availability unavailable");
+    if (availabilityDelay) return availabilityDelay;
+    return { available: creationAvailability }; },
+  getAuthoringBridge: async (...args: any[]) => { calls.push({ name: "bridge", args }); throw new Error("bridge not expected in entry tests"); },
   getRuntimeCapabilityCatalog: async () => ({ entries: [{ id: "template.check_one_record", variant: "general_record_check",
     acceptance_stale: capabilityStale, dependencies: [] }] }),
   getSkillBriefOptions: async () => { if (sourceFailure) throw new Error("catalog unavailable"); return { operations: sourceOperations, objects: sourceRecordNote ? [{id:"single",available:false,note:sourceRecordNote}] : [] }; },
@@ -241,6 +246,8 @@ mock("@/lib/api", { ...api,
   }; },
 });
 let professionalReadFailure = false;
+let creationAvailability: boolean | "error" = false;
+let availabilityDelay: Promise<{ available: boolean }> | null = null;
 let trialRole = "admin";
 let encounterApproved = false;
 mock("@/lib/auth-context", { useAuth: () => ({ user: { role: trialRole, access_profile: "standard" } }) });
@@ -343,6 +350,7 @@ function checklist() {
 }
 const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 afterEach(() => {
+  creationAvailability = false; availabilityDelay = null;
   savedFocusLabel = undefined; savedDecisionFields = [];
   sourceOperations = []; sourceFailure = false; sourceRecordNote = ""; capabilityStale = false; encounterApproved = false; batchMissing = false;
   cleanup(); describeResult = null; describeError = null; describeDelay = null; professionalReadFailure = false; trialRole = "admin"; calls.length = 0; stored = draft(); analysisResult = null; targetFailure = null; analysisDelay = null; beginDelay = null; refreshFailure = null; generationFailure = null; generateDelay = null; scrollTargets = []; saveError = null; loadError = null; delayedSave = null;
@@ -2208,4 +2216,103 @@ test("EX-001 real missing input/output is handled in review before result layout
   await mount(true); await goStep(2);
   assert.ok(screen.getByText(/请先补全：输入说明、输出要求/));
   assert.equal((screen.getByRole("button", { name: "处理完了，下一步：确认结果样子" }) as HTMLButtonElement).disabled, true);
+});
+
+// Creation regression: use the actual FormPage, legacy editor and light questionnaire.
+// Any unmocked transport throws above; no test may reach a model or the business DB.
+async function rootCreation() {
+  window.history.replaceState(null, '', '/skill-studio/create');
+  render(<FormPage />); await settle();
+}
+for (const approved of [false, true]) {
+  for (const [label, processing, radio] of [
+    ['逐条检查病历', 'encounter', '一次住院病历'],
+    ['逐行检查表格', 'table', '表格逐行或分组'],
+    ['问答或处理资料/文档', 'material', '一份材料'],
+  ] as const) test(`creation routing: ${approved ? 'approved' : 'unapproved'} / ${processing}`, async () => {
+    fakeTimers(); creationAvailability = approved; await rootCreation();
+    assert.ok(screen.getByRole('button', { name: '逐行检查表格' }));
+    if (!approved) assert.ok(screen.getByText(/当前系统暂未开放新的病历逐条检查创建方式/));
+    await click(label);
+    if (approved && processing === 'encounter') {
+      assert.ok(screen.getByRole('heading', { name: '先说说，你想检查什么' }));
+      const material = screen.getByLabelText('以后会用到什么材料？') as HTMLSelectElement;
+      assert.equal(material.value, 'record'); assert.equal(material.disabled, true);
+      // Selecting a type must not autosave a legacy draft and displace the new flow.
+      await advance(1700);
+      assert.ok(screen.getByRole('heading', { name: '先说说，你想检查什么' }));
+      assert.equal(calls.some(c => c.name === 'create'), false);
+    } else {
+      assert.ok(screen.getByLabelText('把需求写下来，或者整段贴进来'));
+      assert.ok(screen.getByRole('button', { name: '下一步：让助手看一遍' }));
+      assert.equal(screen.queryByRole('button', { name: '按问题补充' }), null);
+      await click('先不贴，下一步分段写');
+      assert.equal(screen.getByRole('radio', { name: new RegExp(radio) }).getAttribute('aria-checked'), 'true');
+      if (processing === 'material') {
+        fireEvent.click(screen.getByRole('radio', { name: /按文档逐段整理/ })); await settle();
+        assert.equal(screen.getByRole('radio', { name: /按文档逐段整理/ }).getAttribute('aria-checked'), 'true');
+      }
+    }
+    assert.equal(calls.filter(c => c.name === 'bridge-availability').length, 1);
+    assert.equal(calls.some(c => ['bridge', 'describe'].includes(c.name)), false);
+  });
+}
+
+for (const checkpoint of [false, true]) test(`saved v3 blocked before any questionnaire or bridge: checkpoint=${checkpoint}`, async () => {
+  stored = draft({ ...emptyForm, authoring_questions: { schema_version: 'authoring_questions/v3', original_requirement: '作者保留的需求' } });
+  if (checkpoint) stored.authoring_checkpoint = { checkpoint_id: 'saved-checkpoint' } as any;
+  const before = clone(stored); await mount(true);
+  assert.ok(screen.getByRole('alert').textContent?.includes('当前系统暂未开放这种创建方式，草稿已保留'));
+  const link = screen.getByRole('link', { name: '用原来的方式新建' }) as HTMLAnchorElement;
+  assert.equal(new URL(link.href).searchParams.get('creation'), 'legacy');
+  assert.equal(new URL(link.href).searchParams.has('draft_id'), false);
+  assert.equal(screen.queryByLabelText('给这项工作起个名字'), null);
+  assert.equal(screen.queryByText('核对与补充'), null);
+  assert.equal(calls.some(c => ['bridge', 'update', 'create', 'generate'].includes(c.name)), false);
+  assert.deepEqual(stored, before);
+  cleanup(); window.history.replaceState(null, '', new URL(link.href).pathname + new URL(link.href).search);
+  calls.length = 0; render(<FormPage />); await settle();
+  assert.ok(screen.getByLabelText('把需求写下来，或者整段贴进来'));
+  assert.equal(calls.some(c => ['bridge', 'bridge-availability'].includes(c.name)), false);
+});
+
+test('saved v3 waits for approval before mounting and approved drafts retain the questionnaire', async () => {
+  stored = draft({ ...emptyForm, authoring_questions: { schema_version: 'authoring_questions/v3', original_requirement: '已保存需求' } });
+  let release!: (value: { available: boolean }) => void;
+  availabilityDelay = new Promise(resolve => { release = resolve; });
+  await mount(true);
+  assert.ok(screen.getByRole('status').textContent?.includes('正在查看当前系统'));
+  assert.equal(screen.queryByLabelText('给这项工作起个名字'), null);
+  assert.equal(calls.some(c => c.name === 'bridge'), false);
+  await React.act(async () => { release({ available: true }); }); await settle();
+  assert.ok(screen.getByLabelText('给这项工作起个名字'));
+  assert.equal((screen.getByLabelText('你希望完成什么检查？') as HTMLTextAreaElement).value, '已保存需求');
+});
+
+test('availability failure keeps root legacy creation usable and a saved draft retryable', async () => {
+  creationAvailability = 'error'; await rootCreation();
+  assert.ok(screen.getByText(/现在选择任一类型/)); await click('逐条检查病历');
+  assert.ok(screen.getByLabelText('把需求写下来，或者整段贴进来'));
+  cleanup(); stored = draft({ ...emptyForm, authoring_questions: { schema_version: 'authoring_questions/v3', original_requirement: '已保存需求' } });
+  await mount(true); assert.ok(screen.getByRole('alert').textContent?.includes('暂时无法确认'));
+  assert.equal(calls.some(c => c.name === 'bridge'), false);
+  creationAvailability = true; await click('重新查看');
+  assert.ok(screen.getByLabelText('给这项工作起个名字'));
+});
+
+test('new workflow bypasses creation type and runtime-approval lookup', async () => {
+  window.history.replaceState(null, '', '/skill-studio/create?mode=workflow'); render(<FormPage />); await settle();
+  assert.ok(screen.getByLabelText('把需求写下来，或者整段贴进来'));
+  assert.equal(screen.queryByRole('button', { name: '逐条检查病历' }), null);
+  assert.equal(calls.some(c => ['bridge', 'bridge-availability'].includes(c.name)), false);
+});
+
+test('approved completed v3 draft still mounts the existing Bridge', async () => {
+  creationAvailability = true;
+  stored = draft({ ...emptyForm, authoring_questions: { schema_version: 'authoring_questions/v3', original_requirement: '已保存需求' } });
+  stored.authoring_checkpoint = { checkpoint_id: 'saved-checkpoint' } as any;
+  await mount(true);
+  assert.equal(calls.filter(c => c.name === 'bridge-availability').length, 1);
+  assert.equal(calls.filter(c => c.name === 'bridge').length, 1);
+  assert.equal(calls.find(c => c.name === 'bridge')!.args[0], 'draft-one');
 });

@@ -1,0 +1,39 @@
+test_bad_shape_still_rejected (backend.tests.unit.test_packet_narrative.HostSegmentTests.test_bad_shape_still_rejected) ... <frozen importlib._bootstrap>:241: DeprecationWarning: builtin type SwigPyPacked has no __module__ attribute
+<frozen importlib._bootstrap>:241: DeprecationWarning: builtin type SwigPyObject has no __module__ attribute
+<frozen importlib._bootstrap>:241: DeprecationWarning: builtin type swigvarlink has no __module__ attribute
+ok
+test_legacy_request_plan_result_and_cache_key_remain_byte_identical (backend.tests.unit.test_packet_narrative.HostSegmentTests.test_legacy_request_plan_result_and_cache_key_remain_byte_identical) ... ok
+test_missing_wrong_or_matching_returned_identity_uses_request_binding (backend.tests.unit.test_packet_narrative.HostSegmentTests.test_missing_wrong_or_matching_returned_identity_uses_request_binding) ... ok
+test_new_freeze_binds_contract_without_backfilling_historical_identity (backend.tests.unit.test_packet_narrative.HostSegmentTests.test_new_freeze_binds_contract_without_backfilling_historical_identity) ... ok
+test_quotes_remain_unique_contiguous_in_the_delivered_unit_and_segment (backend.tests.unit.test_packet_narrative.HostSegmentTests.test_quotes_remain_unique_contiguous_in_the_delivered_unit_and_segment) ... FAIL
+test_cached_span_rebind_checks_acl_live_bytes_and_new_source_identity (backend.tests.unit.test_packet_narrative.NarrativeTests.test_cached_span_rebind_checks_acl_live_bytes_and_new_source_identity) ... ok
+test_empty_incomplete_directory_and_atomic_table_cannot_claim_absence (backend.tests.unit.test_packet_narrative.NarrativeTests.test_empty_incomplete_directory_and_atomic_table_cannot_claim_absence) ... ok
+test_explicit_document_scope_has_no_keyword_filter_and_changes_preparation_identity (backend.tests.unit.test_packet_narrative.NarrativeTests.test_explicit_document_scope_has_no_keyword_filter_and_changes_preparation_identity) ... ok
+test_explicit_relation_projects_both_sides_across_check_bindings (backend.tests.unit.test_packet_narrative.NarrativeTests.test_explicit_relation_projects_both_sides_across_check_bindings) ... ok
+test_final_serialized_materials_and_final_message_capacity_both_bind (backend.tests.unit.test_packet_narrative.NarrativeTests.test_final_serialized_materials_and_final_message_capacity_both_bind) ... ok
+test_isolated_rejection_and_broken_relation_preserve_valid_facts_with_notices (backend.tests.unit.test_packet_narrative.NarrativeTests.test_isolated_rejection_and_broken_relation_preserve_valid_facts_with_notices) ... ok
+test_local_dependencies_and_capacity_keep_denominator (backend.tests.unit.test_packet_narrative.NarrativeTests.test_local_dependencies_and_capacity_keep_denominator) ... ok
+test_neutral_content_roundtrip_changes_binding_without_mutating_old_version (backend.tests.unit.test_packet_narrative.NarrativeTests.test_neutral_content_roundtrip_changes_binding_without_mutating_old_version) ... ok
+test_parse_failures_and_rejected_only_column_never_mean_unmentioned (backend.tests.unit.test_packet_narrative.NarrativeTests.test_parse_failures_and_rejected_only_column_never_mean_unmentioned) ... ok
+test_physical_dedup_cannot_leak_a_broken_relation_into_an_independent_check (backend.tests.unit.test_packet_narrative.NarrativeTests.test_physical_dedup_cannot_leak_a_broken_relation_into_an_independent_check) ... ok
+test_physical_dedup_preserves_bindings_states_dates_and_overlap (backend.tests.unit.test_packet_narrative.NarrativeTests.test_physical_dedup_preserves_bindings_states_dates_and_overlap) ... ok
+test_recovery_is_unique_contiguous_and_only_whitespace_escape_normalization (backend.tests.unit.test_packet_narrative.NarrativeTests.test_recovery_is_unique_contiguous_and_only_whitespace_escape_normalization) ... ok
+test_stage_thinking_is_independent_and_frozen_in_content_identity (backend.tests.unit.test_packet_narrative.NarrativeTests.test_stage_thinking_is_independent_and_frozen_in_content_identity) ... ok
+test_three_node_relation_failure_closes_material_and_gap_dependencies (backend.tests.unit.test_packet_narrative.NarrativeTests.test_three_node_relation_failure_closes_material_and_gap_dependencies) ... ok
+test_unattributable_rejection_warns_all_applicable_columns_and_keeps_pairs (backend.tests.unit.test_packet_narrative.NarrativeTests.test_unattributable_rejection_warns_all_applicable_columns_and_keeps_pairs) ... ok
+test_host_single_scope_removes_closed_field_and_prose_is_never_inferred (backend.tests.unit.test_packet_narrative.OutputContractTests.test_host_single_scope_removes_closed_field_and_prose_is_never_inferred) ... ok
+test_menu_plus_evidence_fault_and_duplicate_evidence_fault_are_not_repaired (backend.tests.unit.test_packet_narrative.OutputContractTests.test_menu_plus_evidence_fault_and_duplicate_evidence_fault_are_not_repaired) ... ok
+test_pure_menu_repair_preserves_rejected_first_and_never_overwrites_adopted (backend.tests.unit.test_packet_narrative.OutputContractTests.test_pure_menu_repair_preserves_rejected_first_and_never_overwrites_adopted) ... ok
+
+======================================================================
+FAIL: test_quotes_remain_unique_contiguous_in_the_delivered_unit_and_segment (backend.tests.unit.test_packet_narrative.HostSegmentTests.test_quotes_remain_unique_contiguous_in_the_delivered_unit_and_segment)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/tests/unit/test_packet_narrative.py", line 362, in test_quotes_remain_unique_contiguous_in_the_delivered_unit_and_segment
+    self.assertEqual(len(plan['segments']),2)
+AssertionError: 1 != 2
+
+----------------------------------------------------------------------
+Ran 23 tests in 0.877s
+
+FAILED (failures=1)
