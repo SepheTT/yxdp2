@@ -422,6 +422,12 @@ def generation_system(version, operation_notice_policy=None, evidence_policy=Non
         system += "\n若问题明确要求操作方法，只给原文确有支持且保留条件的部分，其余说明缺口。未要求的解释性扩展没有依据就省略；资料中明确给出的方法和专业限制仍可正常归纳并引用。不要用无关引用装饰‘本次未读到’的检索状态。"
     if answer_fidelity_policy in ANSWER_FIDELITY_POLICIES:
         system += "\n只回答当前问题所问的内容；不要附加问题未要求的治疗建议、延伸说明或其他资料的内容；确有必要提示的边界，一句话说明即可。"
+        # Small models read a listed point literally and miss the same fact
+        # phrased differently in another section (pharmacist feedback G1).
+        system += ("\n问题列出多个要点时逐点回应。某一要点在原文中没有同名条文时，先在本次全部来源的其他项目中找与该要点直接相关的内容"
+                   "（常以不同说法出现在别的项目，例如问‘体位’时，不良反应中的‘直立性低血压’即与体位有关），"
+                   "找到就引用原文并用一句话说明它与该要点的关系，不加‘遵循医院规范或医师指导’等套话；"
+                   "本次来源中都没有相关内容，才说明本次读取的原文未提及该点。")
     if recognition_policy == RECOGNITION_POLICY:
         from app.services.document_evidence_status_service import POLICY
         system += "\n" + POLICY
