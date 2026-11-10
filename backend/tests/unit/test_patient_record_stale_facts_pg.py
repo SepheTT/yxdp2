@@ -47,6 +47,10 @@ class StaleFactsPGTests(FactStorageTests):
     def setUp(self):
         super().setUp()
         self.enterContext(patch.object(store,'call_model',side_effect=medication_fake))
+        # These tests exercise the maintenance machinery itself. In production the
+        # automatic request follows the global switch (off by default; see
+        # test_inline_image_render_offsets.MaintenanceFollowsGlobalSwitchTests).
+        self.enterContext(patch.object(maintenance,'auto_rebuild_enabled',return_value=True))
         # Keep all test artifacts under the framework's isolated storage even
         # when a developer .env defines a separate DOCUMENT_IR_STORAGE_ROOT.
         self.enterContext(patch.dict('os.environ',DOCUMENT_IR_STORAGE_ROOT=str(store.get_settings().storage_root/'document-ir')))
@@ -374,6 +378,11 @@ from tests.unit.test_his_snapshot_facts_pg import HisFactsPGTests
 
 
 class HisReplacementPGTests(HisFactsPGTests):
+    def setUp(self):
+        super().setUp()
+        # Maintenance machinery under test; production follows the global switch.
+        self.enterContext(patch.object(maintenance,'auto_rebuild_enabled',return_value=True))
+
     def test_his_common_publication_registers_scoped_maintenance_while_narrative_paused(self):
         from app.services import patient_record_snapshots as his
         from tests.support.his_facts import detail
