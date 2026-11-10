@@ -20,13 +20,13 @@ NOTICE = '此项按通用判断（未定院内口径）'
 BOUND_FIELDS = ('packet_spec', 'judgement_policy', 'answer_contract', 'fact_preparation',
                 'route_identity', 'runtime_config', 'skill_version_id', 'content_hash',
                 'output_contract', 'answer_scope_policy', 'background_encoding', 'background_selection',
-                'input_projection', 'citation_role_policy')
+                'input_projection', 'citation_role_policy', 'narrative_request_contract')
 
 
 def bound_content(frozen):
     return {key:deepcopy(frozen[key]) for key in BOUND_FIELDS
             if key not in ('output_contract', 'answer_scope_policy', 'background_encoding', 'background_selection',
-                           'input_projection', 'citation_role_policy') or key in frozen}
+                           'input_projection', 'citation_role_policy', 'narrative_request_contract') or key in frozen}
 
 
 class TokenizerReference(ContentModel):

@@ -391,6 +391,8 @@ def freeze_packet_version(version, *, run_id, references=(), field_catalog=None,
         snapshot['answer_scope_policy'] = ANSWER_SCOPE_POLICY
         snapshot['input_projection'] = INPUT_PROJECTION
         snapshot['citation_role_policy'] = CITATION_ROLE_POLICY
+        from app.services.packet_narrative_preparation import REQUEST_CONTRACT
+        snapshot['narrative_request_contract'] = REQUEST_CONTRACT
         from app.services.packet_v2_background import ENCODING
         snapshot['background_encoding'] = ENCODING
         snapshot['tokenizer_artifact'] = freeze_tokenizer(version, snapshot['runtime_config'])

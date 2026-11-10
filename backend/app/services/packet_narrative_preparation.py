@@ -16,6 +16,7 @@ POLICY = 'narrative-prepare/v1'
 # Derived results may change without changing a single extraction request byte.
 RESULT_POLICY = 'narrative-drop-and-notice/v2'
 SCHEMA = 'narrative-facts/v1'
+REQUEST_CONTRACT = 'host-segment/v1'
 SOURCE_KEYS = ('encounter_id', 'version_id', 'parse_run_id', 'record_document_id', 'unit_id', 'representation')
 
 
@@ -116,8 +117,14 @@ SYSTEM = ('按冻结栏目逐条摘录本请求原文，不作最终判断，不
     'relation仅原文明示时填写{"kind":"corrects/retracts/conflicts之一","target_indexes":[本请求facts零起始下标]}，'
     '两侧都要摘录，不因较新就删除旧记载。无关联填null。不得返回顶层数组，不调用工具。')
 
+# Keep historical messages byte-for-byte; only explicitly frozen requests opt in.
+HOST_SEGMENT_SYSTEM = SYSTEM.replace(',"segment_id":"本段ID"', '') + '本请求只有一段，段身份由宿主绑定，不返回segment_id。'
+
 
 def segment_request(frozen, columns, segment):
+    contract = frozen.get('narrative_request_contract')
+    if contract is not None and contract != REQUEST_CONTRACT:
+        raise ItemIdentityError('narrative_request_contract_invalid')
     public, mapping = [], {}
     active = {cid for u in segment['units'] for cid in u['column_ids']}
     for unit in segment['units']:
@@ -130,10 +137,15 @@ def segment_request(frozen, columns, segment):
     body = dict(schema_version=SCHEMA, segment_id=segment['segment_id'],
         columns=[{k:deepcopy(c[k]) for k in ('id','purpose','preserve','check_ids') if k in c} for c in columns if c['id'] in active],
         materials=public)
-    messages = [dict(role='system',content=SYSTEM),dict(role='user',content=compact(body))]
-    return dict(messages=messages, unit_map=mapping, segment_id=segment['segment_id'],
+    if contract:
+        body.pop('segment_id')
+    messages = [dict(role='system',content=HOST_SEGMENT_SYSTEM if contract else SYSTEM),dict(role='user',content=compact(body))]
+    request = dict(messages=messages, unit_map=mapping, segment_id=segment['segment_id'],
         request_id=digest(dict(segment_id=segment['segment_id'], messages=messages, profile=profile_identity(frozen['extract_profile']))),
         capacity_receipt=count_request(frozen, messages), material_serialized_chars=len(compact(public)))
+    if contract:
+        request['narrative_request_contract'] = contract
+    return request
 
 
 def plan(frozen, sources, columns, *, reading_coverage=None):
@@ -247,7 +259,16 @@ def process(segment, response):
             parse_constant=lambda _: (_ for _ in ()).throw(ValueError('nonfinite_json')))
     except (ValueError,TypeError):
         return reject('narrative_invalid_json')
-    if (not isinstance(value,dict) or set(value) != {'schema_version','segment_id','facts'}
+    contract = segment['request'].get('narrative_request_contract')
+    if contract is not None and contract != REQUEST_CONTRACT:
+        raise ItemIdentityError('narrative_request_contract_invalid')
+    if contract and segment['request']['segment_id'] != segment['segment_id']:
+        raise ItemIdentityError('narrative_request_segment_identity_invalid')
+    if contract:
+        if (not isinstance(value,dict) or not {'schema_version','facts'} <= set(value) <= {'schema_version','segment_id','facts'}
+                or value['schema_version'] != SCHEMA or not isinstance(value['facts'],list)):
+            return reject('narrative_response_shape_invalid')
+    elif (not isinstance(value,dict) or set(value) != {'schema_version','segment_id','facts'}
             or value['schema_version'] != SCHEMA or value['segment_id'] != segment['segment_id'] or not isinstance(value['facts'],list)):
         return reject('narrative_response_shape_invalid')
     mapping = segment['request']['unit_map']
@@ -340,6 +361,9 @@ def process(segment, response):
         column_counts={c:dict(counts) for c,counts in column_counts.items()},
         validation_gap_columns=[], counts=dict(proposed=len(value['facts']),accepted_before_dedup=len(accepted),
             rejected=len(rejected),duplicates=len(accepted)-len(facts),physical_spans=len(facts)))
+    if contract and 'segment_id' in value and value['segment_id'] != segment['segment_id']:
+        result['identity_warnings'] = [dict(code='narrative_segment_id_mismatch_ignored',
+            expected_segment_id=segment['segment_id'], returned_segment_id_hash=digest(value['segment_id']))]
     return result
 
 
@@ -410,6 +434,8 @@ def finalize(plan, results):
                     detail['relation_gap']=deepcopy(rejected['relation_gap'])
                 discarded[cid].append(detail)
         segment_status.append(dict(segment_id=segment['segment_id'],status=result['status'],code=result['code'],counts=result['counts']))
+        if result.get('identity_warnings'):
+            segment_status[-1]['identity_warnings'] = deepcopy(result['identity_warnings'])
         for cid in result['validation_gap_columns']:
             issues.append(dict(column_ids=[cid],code=result['code'] or 'narrative_validation_gap',segment_id=segment['segment_id']))
     physical = deduplicate(facts)
