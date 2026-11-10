@@ -116,6 +116,8 @@ def public_capability_blocking(detail):
 def _local_approval_context():
     """Resolve only for scoped records; missing Git/runtime identity fails closed."""
     from pathlib import Path
+    import ipaddress
+    import os
     import subprocess
     from psycopg.conninfo import conninfo_to_dict
     root = Path(__file__).resolve().parents[3]
@@ -124,8 +126,13 @@ def _local_approval_context():
             cwd=root, text=True, stderr=subprocess.DEVNULL, timeout=2).strip()
         settings = get_settings()
         pg = conninfo_to_dict(settings.pg_dsn)
-        return dict(environment='local_isolated', git_branch=branch, worktree=str(root),
-            pg_database=pg.get('dbname'), pg_host=pg.get('host'), pg_port=int(pg.get('port', 5432)),
+        host = pg.get('host')
+        if (not ipaddress.ip_address(host).is_loopback or pg.get('service')
+                or pg.get('hostaddr', os.environ.get('PGHOSTADDR', host)) != host):
+            return None
+        return dict(environment='local_business' if branch == 'main' else 'local_isolated',
+            git_branch=branch, worktree=str(root),
+            pg_database=pg.get('dbname'), pg_host=host, pg_port=int(pg.get('port', os.environ.get('PGPORT', 5432))),
             storage_root=str(Path(settings.storage_root).resolve()))
     except (OSError, ValueError, subprocess.SubprocessError):
         return None
@@ -139,7 +146,7 @@ def _acceptance_for(ref, binding, implementation_hash, index, approval_context=N
             continue
         if record.approval_scope and record.approval_scope.model_dump() != approval_context:
             record = record.model_copy(update={'status': 'pending',
-                'limitations': [*record.limitations, '本地审批范围与当前分支或隔离环境不匹配。']})
+                'limitations': [*record.limitations, '本地审批范围与当前分支、工作区、数据库或存储不匹配。']})
         if record.status == 'passed' and record.implementation_hash != implementation_hash:
             record = record.model_copy(update={'status': 'stale'})
         records.append(record)

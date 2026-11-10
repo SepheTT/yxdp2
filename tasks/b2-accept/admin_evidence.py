@@ -76,18 +76,24 @@ def json_value(value, default=None):
     return json.loads(value) if isinstance(value, str) else value if value is not None else default
 
 
-def usage_snapshot(conn):
+def usage_snapshot(conn, run_ids=None):
     """All attempts in the isolated DB, deduplicating ancestor pool mirrors.
 
     Packet settlement is the billing owner; llm_call_audit is independently
     checked and covers non-packet calls too. Never sum both for the same run.
     Missing usage outside a settled packet pool blocks new admissions.
     """
-    audits = conn.execute('''SELECT audit_call_id,logical_call_id,retry_index,run_id,source_kind,source_id,task_name,
+    audit_sql = '''SELECT audit_call_id,logical_call_id,retry_index,run_id,source_kind,source_id,task_name,
         provider_id,model_id,model_name,config_version,request_hash,generation_params_json,
-        status_code,prompt_tokens,completion_tokens,error_kind,created_at FROM llm_call_audit
-        ORDER BY created_at,audit_call_id''').fetchall()
-    runs = conn.execute('SELECT run_id,parent_run_id,status,options_json FROM general_runs').fetchall()
+        status_code,prompt_tokens,completion_tokens,error_kind,created_at FROM llm_call_audit'''
+    run_sql = 'SELECT run_id,parent_run_id,status,options_json FROM general_runs'
+    if run_ids is None:
+        audits = conn.execute(audit_sql + ' ORDER BY created_at,audit_call_id').fetchall()
+        runs = conn.execute(run_sql).fetchall()
+    else:
+        require(bool(run_ids), 'explicit_run_ids_required')
+        audits = conn.execute(audit_sql + ' WHERE run_id=ANY(%s) ORDER BY created_at,audit_call_id', (run_ids,)).fetchall()
+        runs = conn.execute(run_sql + ' WHERE run_id=ANY(%s)', (run_ids,)).fetchall()
     attempts, covered, errors = {}, set(), []
     for run in runs:
         pool = json_value(run['options_json'], {}).get('_runtime_input_pool', {})
@@ -486,15 +492,15 @@ class Collector:
                 raise Stop('cancel_requested_wait_terminal_and_collect_before_next_domain')
             time.sleep(2)
 
-    def collect(self):
+    def collect(self, *, connection=None, run_ids=None):
         self.recover_run()
         detail = self.call('GET','/skill-editor/previews/'+self.state['run_id'])
         again = self.call('GET','/skill-editor/previews/'+self.state['run_id'])
         report = detail.get('output_object') or {}
         require(digest(report) == digest(again.get('output_object') or {}),'report_readback_changed')
-        with readonly() as conn:
+        with (connection or readonly)() as conn:
             run = conn.execute('SELECT * FROM general_runs WHERE run_id=%s',(self.state['run_id'],)).fetchone()
-            usage = usage_snapshot(conn)
+            usage = usage_snapshot(conn, run_ids=run_ids)
             stages = conn.execute('SELECT * FROM workflow_v2_iteration_items WHERE parent_run_id=%s ORDER BY created_at,item_key',(self.state['run_id'],)).fetchall()
             run_options = json_value(run['options_json'],{})
             frozen = run_options.get('_packet_execution',{})
@@ -582,7 +588,7 @@ class Collector:
         self.publish()
 
     def publish(self):
-        directory = OUT/self.domain
+        directory = getattr(self, 'output_root', OUT)/self.domain
         directory.mkdir(parents=True,exist_ok=True)
         st = self.state
         pre = st.get('preflight',{})
@@ -619,8 +625,11 @@ class Collector:
         for category, value in categories.items():
             target = directory/(category+'.json')
             save(target,dict(**base,**value))
-            refs[category] = [dict(path=str(target.relative_to(REPO)),sha256=digest(target.read_bytes()))]
-        return dict(**base,status='success' if st.get('full_success') else st.get('run_status','not_executed'),
+            refs[category] = [dict(path=str(target.relative_to(getattr(self, 'repository_root', REPO))),sha256=digest(target.read_bytes()))]
+        status = 'success' if st.get('full_success') else st.get('run_status','not_executed')
+        if not st.get('full_success') and status == 'success':
+            status = 'evidence_incomplete'
+        return dict(**base,status=status,
             model_calls=st.get('model_calls',0),mock=False,test_only=False,transport_stub=False,
             compiled_candidate_hash=pre.get('compiled_candidate_hash'),saved_version_hash=st.get('actual_saved_version_hash') or pre.get('frozen_skill_hash'),
             source_snapshot_hash=pre.get('source_snapshot_hash'),route_identity_hash=st.get('actual_route_identity_hash'),

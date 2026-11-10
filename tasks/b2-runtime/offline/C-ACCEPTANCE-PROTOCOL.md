@@ -1,5 +1,15 @@
 # C：packet v2 两阶段真实验收
 
+## C2 补充：本机业务范围（2026-11-10）
+
+用户新增授权 `user:2026-11-10:local-business`，与隔离授权 `user:2026-11-10:plan-C` 并列。允许 `environment=local_business`，精确绑定 `main`、主工作区 `/Users/ryan/Documents/dev/vscodeprjs/yxdp2`、回环 PostgreSQL 的 `pharmacy_review`（host/port 也绑定）及实际 `storage_root`。中间机、验证机和其他工作区不在此范围。下文原始 I3 流程中“只限隔离、main 另行办理”的描述仅对应隔离授权；C2 的业务授权按本节办理。
+
+两种范围各自取证、各自由 Claude 代审写回执；业务清单额外必须带精确 `approval_scope` 和业务 `authorization_ref`，隔离证据或回执不能用于业务登记。审批主键为 `(record_id, 完整 approval_scope)`；同一主键已有审批拒绝覆盖，不同范围的五条记录可以并存。不改写旧隔离批准，不新增全局无范围批准。仅历史未审批、无范围的 pending 占位记录可由一次完整审批填充范围。
+
+业务取证优先复用已通过真实管理员 `POST /api/v1/skill-editor/{skill_id}/versions/{version_id}/preview-stream` 发起的运行。`tasks/b2-bizacc/collect_admin_evidence.py --scope ... --run-id medication=... --run-id laboratory=...` 只收指定现有 run 及其子运行，使用原管理员会话 GET API 回读和只读数据库查证；不发起新运行、不写库、不生成审核回执。检查 `studio_eval`、`_source=skill_studio_preview`、原管理员身份和冻结 v2 内容；复用原取证器的请求 manifest、整理签封、采纳和报告核验。API 成功但证据核对失败时清单状态为 `evidence_incomplete`，不能登记。缺少一类运行时可收部分证据，但清单仍不完整。
+
+目录继续逐字段比较完整 scope；任一不同或身份不可读都不授予该记录的成员终验资格。指纹过期仍按既有规则提示，不扩张 scope。登记仍是离线零网络、零数据库、零模型工具；`--scope tasks/b2-bizacc/local-business-scope.json` 仅在主工作区 main 登记，详情和准确命令见 `tasks/b2-bizacc/REPORT-C2.md`。C2 只实现取证和登记路径，不代表业务审批或成员终验已完成。
+
 目标：普通 member 从两类完整 B1 稿创建、保存、选择、试跑并回读报告，来源、整理、资料和分母可追。沿用 `deep_agent + tool_runtime_v1 + per_check_packet/v2`；不创建业务技能或新执行轨，不签临床正确性。
 
 依据：2026-11-10 用户决定采用方案 C，授权 Claude 在**本机隔离环境**代审能力验收，登记审核人统一为“Claude 代审”；汇合二累计额度上限 300 万，管理员取证和成员终验共用这一余额。授权不是已经审核通过。本轮 I3 不调用模型、不产生真实运行证据；绑定集合及依赖变化，原四条 real_data 批准恢复 pending，并新增原文页 v2 的第五条 pending，须重新取证和代审。

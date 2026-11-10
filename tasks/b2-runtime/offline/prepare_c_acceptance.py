@@ -2,7 +2,7 @@
 """Zero-model C evidence/approval registration. No DB/network; default is pending.
 
 Approval is a reviewer receipt, never inferred from a successful admin run.
-Only this integration branch's five packet-v2 records may be registered.
+Only the five packet-v2 records in an authorized local scope may be registered.
 """
 from __future__ import annotations
 
@@ -25,6 +25,9 @@ WORK = Path(__file__).resolve().parents[3]
 PROTOCOL = 'tasks/b2-runtime/offline/C-ACCEPTANCE-PROTOCOL.md'
 INDEX = 'backend/app/services/runtime_capability_acceptance.json'
 BRANCH = 'b2/integration-20261110'
+BUSINESS_WORKTREE = Path('/Users/ryan/Documents/dev/vscodeprjs/yxdp2')
+AUTHORIZATIONS = {'local_isolated': 'user:2026-11-10:plan-C',
+                  'local_business': 'user:2026-11-10:local-business'}
 REVIEWER = 'Claude 代审'
 CATEGORIES = ('actor_acl', 'compiler_save_readback', 'source', 'references', 'route_capacity',
               'requests', 'preparation', 'adoption_report_readback')
@@ -53,7 +56,7 @@ def file_hash(root, value):
     return hashlib.sha256(safe_path(root, value).read_bytes()).hexdigest()
 
 
-def validate_evidence(value, snapshot, *, phase='admin', root=WORK):
+def validate_evidence(value, snapshot, *, phase='admin', root=WORK, scope=None):
     """Completeness/hashes only. The reviewer must verify real-run provenance."""
     errors = []
     if not isinstance(value, dict):
@@ -64,6 +67,15 @@ def validate_evidence(value, snapshot, *, phase='admin', root=WORK):
             errors.append(field + '_mismatch')
     if value.get('phase') != phase:
         errors.append('evidence_phase_mismatch')
+    # Old isolated manifests remain readable; business approval always requires
+    # its own explicit provenance, never an isolated manifest plus a new receipt.
+    if scope and (scope['environment'] == 'local_business' or 'approval_scope' in value):
+        if value.get('approval_scope') != scope:
+            errors.append('evidence_scope_mismatch')
+        if value.get('authorization_ref') != AUTHORIZATIONS[scope['environment']]:
+            errors.append('evidence_authorization_mismatch')
+    if value.get('completeness_errors'):
+        errors.append('collector_reported_incomplete_evidence')
     if not value.get('dataset_ref'):
         errors.append('dataset_ref_required')
     else:
@@ -110,26 +122,34 @@ def validate_evidence(value, snapshot, *, phase='admin', root=WORK):
 def validate_scope(value, *, root=WORK, branch=BRANCH):
     from app.schemas.runtime_capability_catalog import LocalAcceptanceScope
     scope = LocalAcceptanceScope.model_validate(value)
-    # A receipt cannot approve main, a remote DB or the normal storage root.
-    if scope.git_branch != BRANCH or branch != BRANCH or Path(scope.worktree).resolve() != root.resolve():
-        raise ValueError('integration_branch_scope_required')
-    if not ipaddress.ip_address(scope.pg_host).is_loopback or scope.pg_database != 'yxdp2_b2_accept':
-        raise ValueError('isolated_database_scope_required')
     storage = Path(scope.storage_root)
-    if not storage.is_absolute() or storage.resolve() == Path.home() / '.yxdp2/storage' or storage.resolve().is_relative_to(root):
-        raise ValueError('isolated_storage_scope_required')
+    if scope.environment == 'local_business':
+        if (scope.git_branch != 'main' or branch != 'main' or root.resolve() != BUSINESS_WORKTREE.resolve()
+                or Path(scope.worktree).resolve() != root.resolve()):
+            raise ValueError('business_main_worktree_scope_required')
+        database = 'pharmacy_review'
+    else:
+        if scope.git_branch != BRANCH or branch != BRANCH or Path(scope.worktree).resolve() != root.resolve():
+            raise ValueError('integration_branch_scope_required')
+        database = 'yxdp2_b2_accept'
+        if storage.resolve() == Path.home() / '.yxdp2/storage' or storage.resolve().is_relative_to(root.resolve()):
+            raise ValueError('isolated_storage_scope_required')
+    if not ipaddress.ip_address(scope.pg_host).is_loopback or scope.pg_database != database:
+        raise ValueError('local_database_scope_required')
+    if not storage.is_absolute():
+        raise ValueError('absolute_storage_scope_required')
     return {**scope.model_dump(), 'worktree': str(root.resolve()), 'storage_root': str(storage.resolve())}
 
 
 def approved_records(snapshot, evidence, review, scope, *, evidence_ref, review_ref, root=WORK, branch=BRANCH):
-    errors = validate_evidence(evidence, snapshot, phase='admin', root=root)
+    scope = validate_scope(scope, root=root, branch=branch)
+    errors = validate_evidence(evidence, snapshot, phase='admin', root=root, scope=scope)
     if errors:
         raise ValueError('admin_evidence_incomplete:' + ','.join(errors))
-    scope = validate_scope(scope, root=root, branch=branch)
     if not isinstance(review, dict) or any(review.get(k) != v for k, v in dict(
             decision='approve_member_validation', approved_by=REVIEWER, scope=scope,
             snapshot_hash=snapshot['snapshot_hash'], evidence_ref=evidence_ref,
-            evidence_hash=file_hash(root, evidence_ref), authorization_ref='user:2026-11-10:plan-C').items()):
+            evidence_hash=file_hash(root, evidence_ref), authorization_ref=AUTHORIZATIONS[scope['environment']]).items()):
         raise ValueError('authorized_independent_review_receipt_required')
     try:
         at = datetime.fromisoformat(review['approved_at'].replace('Z', '+00:00'))
@@ -146,11 +166,11 @@ def approved_records(snapshot, evidence, review, scope, *, evidence_ref, review_
             approval_scope=scope, metrics=dict(acceptance_stage='member_validation_authorized',
                 admin_evidence_ref=evidence_ref, admin_evidence_hash=file_hash(root, evidence_ref),
                 member_final_acceptance='pending', snapshot_hash=snapshot['snapshot_hash']),
-            limitations=['仅批准本机隔离环境的普通成员终验资格；不是成员终验、临床正确性或发布批准。'])
+            limitations=['仅批准此本地范围的普通成员终验资格；不是成员终验、临床正确性或发布批准。'])
     return records
 
 
-def pending_records(snapshot):
+def pending_records(snapshot, scope=None):
     return [dict(record_id='real-data:b2:' + b['binding_ref'], kind='real_data',
         entry_ref=b['entry_ref'], binding_ref=b['binding_ref'], status='pending',
         code_revision=snapshot['code_revision'], implementation_hash=b['implementation_hash'],
@@ -158,26 +178,41 @@ def pending_records(snapshot):
         result_hash=file_hash(WORK, PROTOCOL), metrics=dict(acceptance_stage='admin_evidence_pending',
             member_final_acceptance='pending', snapshot_hash=snapshot['snapshot_hash']),
         limitations=['先由管理员真实取证，再由本轮授权审核者批准成员终验资格；零模型测试不构成通过。'],
-        approved_by=None, approved_at=None)
+        approved_by=None, approved_at=None, **({'approval_scope': scope} if scope else {}))
         for b in snapshot['bindings'] if b['entry_ref'].get('variant') == 'per_check_packet_v2']
 
 
 def merge_records(index, records):
-    from app.schemas.runtime_capability_catalog import AcceptanceIndex
+    from app.schemas.runtime_capability_catalog import AcceptanceIndex, AcceptanceRef
     updated = deepcopy(index)
-    wanted = {r['record_id']: r for r in records}
-    for i, previous in enumerate(updated['records']):
-        fresh = wanted.pop(previous['record_id'], None)
-        if fresh is None:
+    AcceptanceIndex.model_validate(index)
+    AcceptanceIndex.model_validate(dict(schema_version=index['schema_version'], records=records))
+    def key(record):
+        parsed = AcceptanceRef.model_validate(record)
+        return (parsed.record_id, parsed.approval_scope.key() if parsed.approval_scope else None)
+    for fresh in records:
+        position = next((i for i, old in enumerate(updated['records']) if key(old) == key(fresh)), None)
+        if position is None and fresh.get('approval_scope'):
+            # Consume only a never-reviewed unscoped placeholder. An isolated
+            # approval cannot be consumed or relabelled as a business approval.
+            position = next((i for i, old in enumerate(updated['records'])
+                if old['record_id'] == fresh['record_id'] and not old.get('approval_scope')
+                and old['status'] == 'pending' and not old.get('approved_by') and not old.get('approved_at')), None)
+        if position is None:
+            if not fresh.get('approval_scope') and any(old['record_id'] == fresh['record_id']
+                    and (old['status'] != 'pending' or old.get('approved_by') or old.get('approved_at'))
+                    for old in updated['records']):
+                raise ValueError('cannot_overwrite_reviewed_acceptance')
+            updated['records'].append(deepcopy(fresh))
             continue
+        previous = updated['records'][position]
         if fresh == previous:
             continue
         if previous['status'] != 'pending' or previous.get('approved_by') or previous.get('approved_at'):
             raise ValueError('cannot_overwrite_reviewed_acceptance')
         if any(previous[k] != fresh[k] for k in ('entry_ref', 'binding_ref', 'kind')):
             raise ValueError('pending_identity_changed')
-        updated['records'][i] = fresh
-    updated['records'].extend(wanted.values())
+        updated['records'][position] = deepcopy(fresh)
     AcceptanceIndex.model_validate(updated)
     return updated
 
@@ -220,8 +255,11 @@ def main():
     group.add_argument('--register-pending', action='store_true')
     group.add_argument('--register-approved', action='store_true')
     args = parser.parse_args()
-    if git('symbolic-ref', '--short', 'HEAD') != BRANCH and (args.register_pending or args.register_approved):
-        parser.error('registration only allowed on the integration branch')
+    branch = git('symbolic-ref', '--short', 'HEAD')
+    if (args.register_pending or args.register_approved) and branch not in (BRANCH, 'main'):
+        parser.error('registration only allowed on an authorized local branch')
+    if branch == 'main' and (args.register_pending or args.register_approved) and not args.scope:
+        parser.error('main registration requires an explicit local_business scope')
     if args.register_approved and (not args.evidence or not args.review_receipt or not args.scope or args.phase != 'admin'):
         parser.error('approval registration requires admin evidence, reviewer receipt and local scope')
     # This tool does not open DB connections or model sockets, even accidentally.
@@ -241,15 +279,16 @@ def main():
         from app.core.config import get_settings
         get_settings.cache_clear()
         snapshot = collect_snapshot()
+        scope = validate_scope(read(WORK, args.scope), branch=branch) if args.scope else None
         evidence = read(WORK, args.evidence) if args.evidence else None
-        errors = validate_evidence(evidence, snapshot, phase=args.phase) if evidence else ['real_evidence_not_supplied']
-        records = pending_records(snapshot)
+        errors = validate_evidence(evidence, snapshot, phase=args.phase, scope=scope) if evidence else ['real_evidence_not_supplied']
+        records = pending_records(snapshot, scope)
         if args.register_approved:
             records = approved_records(snapshot, evidence, read(WORK, args.review_receipt), read(WORK, args.scope),
-                evidence_ref=args.evidence, review_ref=args.review_receipt)
+                evidence_ref=args.evidence, review_ref=args.review_receipt, branch=branch)
         output = safe_path(WORK, args.output_dir)
-        if not output.is_relative_to(WORK / 'tasks/b2-int'):
-            raise ValueError('output_must_stay_in_b2_int')
+        if not any(output.is_relative_to(WORK / directory) for directory in ('tasks/b2-int', 'tasks/b2-bizacc')):
+            raise ValueError('output_must_stay_in_acceptance_tasks')
         write(output / 'binding-snapshot.json', snapshot)
         write(output / 'evidence-check.json', dict(phase=args.phase, errors=errors,
             complete_manifest=not errors, model_calls=0, approval='registered' if args.register_approved else 'pending',

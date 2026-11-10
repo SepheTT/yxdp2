@@ -1,0 +1,9 @@
+{
+  "environment": "local_business",
+  "git_branch": "main",
+  "worktree": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2",
+  "pg_database": "pharmacy_review",
+  "pg_host": "127.0.0.1",
+  "pg_port": 5432,
+  "storage_root": "/Users/ryan/.yxdp2/storage-rebuilt-20260923"
+}
