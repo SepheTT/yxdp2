@@ -74,6 +74,10 @@ class NameCitationTests(unittest.TestCase):
         old = generation_system(f["version"], f["operation_notice_policy"], f["evidence_policy"])
         self.assertIn("只回答当前问题所问的内容", new)
         self.assertNotIn("只回答当前问题所问的内容", old)
+        # G1: a listed point without a same-named clause is looked up across sections.
+        self.assertIn("问题列出多个要点时逐点回应", new)
+        self.assertIn("直立性低血压", new)
+        self.assertNotIn("问题列出多个要点时逐点回应", old)
         legacy = dict(f)
         legacy.pop("answer_fidelity_policy")
         legacy.pop("hash")
