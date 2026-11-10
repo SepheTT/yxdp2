@@ -50,7 +50,7 @@ All AI agents and developers working in this repository must follow these rules:
 - **R20 界面**：商业产品标准，普通医务人员能用、无技术词、与现有页面同一套组件；先出可点原型；模型起草不了就给引导式填写；只做桌面宽度。
 - **R21 别把想象当现实**：改造前亲自核对执行路径和读回链路；“没有/做不到/模型能力如何”这类断言宽搜并实测；记录里的“现状”只是线索，说之前先查库或代码；文档标成熟度。**R22** 院内三个硬约束：进院后程序不能改、只有一个大模型（qwen3.6-35b-a3b）、上下文可能只有 64K。
 - **执行会话协作**：R23 主会话负责骨架、调度、审核、真实验证，开发/修复/实验/部署派 `gpt-6.1-sol` xhigh，设计评审讨论用 `gpt-6-astra` xhigh；主会话直接派，不让用户转贴。R24 派活提示词带七问、可复用能力清单、密钥不打印、界面对照页、通用性自查，验收条件先查 main 基线再写，续派贴上一轮 verdict 原句。R25 执行会话运行中不改它的文件，派下一轮前确认上一轮已退出。
-- **开发与验证**：R26 调试用小样逐步扩大，全量只在最后验收。R27 现行合并前 safe_merge 全量验收加相关单测（“只跑受影响测试”已批准、待落地），不靠删测试提速。R28 讨论评审阶段不动生产代码。R29 工程纪律见完整版（排除自身干扰、查实际进程与版本、偶发失败转确定性测试、git 链失败即停、改共享契约列全消费方等）。
+- **开发与验证**：R26 调试用小样逐步扩大，全量只在最后验收。R27 平时用 test-affected 静态选测加固定冒烟，共用核心/清单/配置退回全量；部署构建前和每晚 02:30 在 main 上并行全量，显式隔离项仍执行并报告，不靠删测试提速。R28 讨论评审阶段不动生产代码。R29 工程纪律见完整版（排除自身干扰、查实际进程与版本、偶发失败转确定性测试、git 链失败即停、改共享契约列全消费方等）。
 - **验收**：R30 能写出 → 能通用 → 稳定准确，缺一不可。R31 最终验收挑难例重跑，两次结论一致率 ≥80% 算稳定。R32 真实数据加冻结参照，与参照一致即正确。R33 精度大差不差，必报自动结论率，转人工不是方案。R34 引用核对分层。R35 以普通用户身份在浏览器走完真实任务，排查交付按功能区的缺口清单。R36 流程跑通不等于内容完成。
 - **运维**：R37 后台等待只按 PID 并设超时（`~/.yxdp2/bin/wait-pid.sh`）。R38 硬盘低于 20GB 主动清理（PG 数据目录与被库引用的不动），Docker 用清华镜像，运维脚本在 `~/.yxdp2/ops`。
 
@@ -94,6 +94,20 @@ All AI agents and developers working in this repository must follow these rules:
 - Codex 当主力时的分工（用户 2026-11-11 同意）：主会话用 `gpt-6-astra`（xhigh），负责设计、调度和审核；写代码、修复、实验、部署另派 `gpt-6.1-sol`（xhigh）会话执行，主会话审核结果并做真实验证。
 
 ## Commands
+
+### 测试提速（已落地，2026-11-10）
+
+```bash
+scripts/dev/test-affected.sh [基准分支]   # 平时：传递依赖选测 + 固定冒烟；默认 origin/main
+scripts/dev/test-full.sh [--workers N]   # main 每晚 02:30、两机部署构建前；默认 4 组
+```
+
+平时只跑受影响测试；共用核心、清单、配置或无法可靠分析的改动自动退回全量。
+前端改动跑相关离线测试脚本与 tsc。部署前必须对拟部署的 main 精确提交跑全量，
+不能拿选测、`--backend-only`、dry-run、旧提交或跳过的夜跑代替。显式隔离项仍单独执行、
+逐项报告；新增或变型失败阻断。测试不删，原有专门验收/E2E 门禁保持。
+仓库隔离清单与选测边界：`scripts/dev/test_quarantine.json`、`scripts/dev/test_policy.json`；
+结果默认在 `~/.yxdp2/logs/tests/`，操作与验证证据见 `tasks/test-speedup/REPORT.md`。
 
 ### Local Dev Full Stack (canonical first)
 When the user asks to start/restart all local services, use these scripts first. Do not hand-start backend/frontend/workers/databases unless these scripts fail and you are diagnosing the failure.

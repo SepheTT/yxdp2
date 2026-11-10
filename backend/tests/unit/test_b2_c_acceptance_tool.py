@@ -184,6 +184,19 @@ class AcceptanceToolTests(unittest.TestCase):
 
 
 class LocalApprovalCatalogTests(unittest.TestCase):
+    def test_read_only_snapshot_supports_a_detached_head(self):
+        # No commits/worktree registration in the source repository. A tiny
+        # local clone shares objects and deliberately has no checked-out files.
+        revision = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
+        with TemporaryDirectory() as directory:
+            clone = Path(directory) / 'detached'
+            subprocess.run(['git', 'clone', '--quiet', '--shared', '--no-checkout', str(ROOT), str(clone)], check=True)
+            (clone / '.git' / 'HEAD').write_text(revision + '\n')
+            with patch.object(tool, 'WORK', clone):
+                snapshot = tool.collect_snapshot()
+                self.assertEqual(snapshot['branch'], '')
+                self.assertEqual(snapshot['code_revision'], revision)
+
     setUp = fixtures.CatalogAcceptanceTests.setUp
     proofs = fixtures.CatalogAcceptanceTests.proofs
     build = fixtures.CatalogAcceptanceTests.build

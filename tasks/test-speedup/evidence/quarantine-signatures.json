@@ -1,0 +1,12 @@
+{
+  "successful": true,
+  "membership_unchanged": true,
+  "non_signature_fields_unchanged": true,
+  "known_single_writer_accepted": true,
+  "old_signature_accepts_extra_writer": true,
+  "final_signature_accepts_extra_writer": false,
+  "raw_events_replayed": 24,
+  "changed_classification": [],
+  "final_manifest_sha256": "70c2edf513c0eb674c7fdfaeddceee1bc2c6590d3ee9053e5ae2a5169c4d919c",
+  "executed_manifest_sha256": "3e4056b595c9dca8379d5f4bdd3dbf898979b3709e2cde09b2d8e4544827debf"
+}

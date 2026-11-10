@@ -1,0 +1,35 @@
+{
+  "scope": "extracted new validation branch only; real safe_merge not executed",
+  "script_sha256": "ba427f543cf2918911fa14185f0138414862a3547c1fc5e7ee0c69a30bf6b016",
+  "cases": [
+    {
+      "FULL": 0,
+      "PERF": 0,
+      "stub_exit": 0,
+      "command": "test-affected.sh",
+      "exit": 0
+    },
+    {
+      "FULL": 1,
+      "PERF": 0,
+      "stub_exit": 0,
+      "command": "test-full.sh",
+      "exit": 0
+    },
+    {
+      "FULL": 0,
+      "PERF": 1,
+      "stub_exit": 0,
+      "command": "test-full.sh",
+      "exit": 0
+    },
+    {
+      "FULL": 0,
+      "PERF": 0,
+      "stub_exit": 2,
+      "command": "test-affected.sh",
+      "exit": 8
+    }
+  ],
+  "all_passed": true
+}

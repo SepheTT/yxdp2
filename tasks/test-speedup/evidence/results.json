@@ -1,0 +1,644 @@
+{
+  "time": "2026-11-11T07:37:08.493809",
+  "original_baseline": {
+    "revision": "0c4faa24bc778ef6efa2e30e69aad4dc3cbe8ce4",
+    "summary": "/Users/ryan/.yxdp2/logs/test-speedup-20261110/original-baseline.json",
+    "seconds": 2259.439951583001,
+    "collected": 16235,
+    "tests_run": 16170,
+    "failure_records": 10,
+    "error_records": 3,
+    "skip_records": 108
+  },
+  "source": {
+    "revision": "9119c40868ff6963b62abb2b21f2036a2e5beadd",
+    "task_patch_sha256": "3c5da19c756356591f0a887e79b11f6716cb0b72850bb5623ba3ae155092e067",
+    "working_tree": "/tmp/yxdp2-test-speedup/final-main-9119",
+    "committed": false,
+    "validation_order": [
+      "group2-original-order",
+      "parallel-full",
+      "serial-full",
+      "compare"
+    ],
+    "quarantine_sha256": "70c2edf513c0eb674c7fdfaeddceee1bc2c6590d3ee9053e5ae2a5169c4d919c"
+  },
+  "serial": {
+    "summary": "/Users/ryan/.yxdp2/logs/test-speedup-20261110/closure-20261111/serial-full/summary.json",
+    "revision": "9119c40868ff6963b62abb2b21f2036a2e5beadd",
+    "seconds": 2363.054,
+    "backend_seconds": 2129.804,
+    "workers": 1,
+    "backend_only": false,
+    "selected_modules": 1283,
+    "collected": 16326,
+    "tests_run": 16261,
+    "active_counts": {
+      "skipped": 154,
+      "passed": 16168
+    },
+    "active_subtest_skips": 9,
+    "quarantine_counts": {
+      "error": 1,
+      "passed": 2,
+      "failed": 1
+    },
+    "quarantine": [
+      {
+        "id": "unit.test_decision_runtime.DecisionRuntimeTests.test_table_batch_rules_are_explicitly_rejected_before_material_reads",
+        "status": "error",
+        "failure_messages": [
+          "AttributeError: 'types.SimpleNamespace' object has no attribute 'parent_run_id'\n"
+        ]
+      },
+      {
+        "id": "unit.test_record_per_object_fanout.FanoutEntriesPG.test_reference_revocation_keeps_child_parent_and_sibling_results",
+        "status": "passed",
+        "failure_messages": []
+      },
+      {
+        "id": "unit.test_run_completion_persistence.WriteBoundaryAudit.test_all_production_source_writes_use_explicit_projection_boundary",
+        "status": "failed",
+        "failure_messages": [
+          "AssertionError: Lists differ: ['services/batch_report_service.py:85'] != []\n\nFirst list contains 1 additional elements.\nFirst extra element 0:\n'services/batch_report_service.py:85'\n\n- ['services/batch_report_service.py:85']\n+ []\n"
+        ]
+      },
+      {
+        "id": "unit.test_table_check_items.TableItems.test_forged_quote_and_foreign_object_are_local",
+        "status": "passed",
+        "failure_messages": []
+      }
+    ],
+    "frontend_commands": 205,
+    "frontend_seconds": 221.651,
+    "frontend_failed": 0,
+    "selection": "/Users/ryan/.yxdp2/logs/test-speedup-20261110/closure-20261111/serial-full/selection.json",
+    "changed_tests": [],
+    "changed_tests_not_selected": [],
+    "shards": [
+      {
+        "lane": "active",
+        "modules": 1283,
+        "tests": 16257,
+        "collected": 16322,
+        "seconds": 2123.547,
+        "database": "yxdp2_suite_1111065725_764640bd_1_test",
+        "redis_port": 49520,
+        "redis_database": 15,
+        "audit_database_targets": [
+          "yxdp2_suite_1111065725_764640bd_1_test"
+        ],
+        "blocked_network_attempts": 0
+      },
+      {
+        "lane": "quarantine",
+        "modules": 4,
+        "tests": 4,
+        "collected": 4,
+        "seconds": 8.512,
+        "database": "yxdp2_suite_1111065725_764640bd_2_test",
+        "redis_port": 49521,
+        "redis_database": 15,
+        "audit_database_targets": [
+          "yxdp2_suite_1111065725_764640bd_2_test"
+        ],
+        "blocked_network_attempts": 0
+      }
+    ],
+    "cleanup_errors": [],
+    "successful": true
+  },
+  "parallel": {
+    "summary": "/Users/ryan/.yxdp2/logs/test-speedup-20261110/closure-20261111/parallel-full/summary.json",
+    "revision": "9119c40868ff6963b62abb2b21f2036a2e5beadd",
+    "seconds": 849.035,
+    "backend_seconds": 625.287,
+    "workers": 4,
+    "backend_only": false,
+    "selected_modules": 1283,
+    "collected": 16326,
+    "tests_run": 16261,
+    "active_counts": {
+      "passed": 16168,
+      "skipped": 154
+    },
+    "active_subtest_skips": 9,
+    "quarantine_counts": {
+      "error": 1,
+      "passed": 2,
+      "failed": 1
+    },
+    "quarantine": [
+      {
+        "id": "unit.test_decision_runtime.DecisionRuntimeTests.test_table_batch_rules_are_explicitly_rejected_before_material_reads",
+        "status": "error",
+        "failure_messages": [
+          "AttributeError: 'types.SimpleNamespace' object has no attribute 'parent_run_id'\n"
+        ]
+      },
+      {
+        "id": "unit.test_record_per_object_fanout.FanoutEntriesPG.test_reference_revocation_keeps_child_parent_and_sibling_results",
+        "status": "passed",
+        "failure_messages": []
+      },
+      {
+        "id": "unit.test_run_completion_persistence.WriteBoundaryAudit.test_all_production_source_writes_use_explicit_projection_boundary",
+        "status": "failed",
+        "failure_messages": [
+          "AssertionError: Lists differ: ['services/batch_report_service.py:85'] != []\n\nFirst list contains 1 additional elements.\nFirst extra element 0:\n'services/batch_report_service.py:85'\n\n- ['services/batch_report_service.py:85']\n+ []\n"
+        ]
+      },
+      {
+        "id": "unit.test_table_check_items.TableItems.test_forged_quote_and_foreign_object_are_local",
+        "status": "passed",
+        "failure_messages": []
+      }
+    ],
+    "frontend_commands": 205,
+    "frontend_seconds": 221.185,
+    "frontend_failed": 0,
+    "selection": "/Users/ryan/.yxdp2/logs/test-speedup-20261110/closure-20261111/parallel-full/selection.json",
+    "changed_tests": [],
+    "changed_tests_not_selected": [],
+    "shards": [
+      {
+        "lane": "active",
+        "modules": 316,
+        "tests": 3623,
+        "collected": 3641,
+        "seconds": 603.255,
+        "database": "yxdp2_suite_1111064316_dc8538b2_1_test",
+        "redis_port": 51828,
+        "redis_database": 15,
+        "audit_database_targets": [
+          "yxdp2_suite_1111064316_dc8538b2_1_test"
+        ],
+        "blocked_network_attempts": 0
+      },
+      {
+        "lane": "active",
+        "modules": 319,
+        "tests": 3817,
+        "collected": 3833,
+        "seconds": 598.246,
+        "database": "yxdp2_suite_1111064316_dc8538b2_2_test",
+        "redis_port": 51821,
+        "redis_database": 15,
+        "audit_database_targets": [
+          "yxdp2_suite_1111064316_dc8538b2_2_test"
+        ],
+        "blocked_network_attempts": 0
+      },
+      {
+        "lane": "active",
+        "modules": 325,
+        "tests": 4342,
+        "collected": 4344,
+        "seconds": 622.465,
+        "database": "yxdp2_suite_1111064316_dc8538b2_3_test",
+        "redis_port": 51820,
+        "redis_database": 15,
+        "audit_database_targets": [
+          "yxdp2_suite_1111064316_dc8538b2_3_test"
+        ],
+        "blocked_network_attempts": 0
+      },
+      {
+        "lane": "active",
+        "modules": 323,
+        "tests": 4475,
+        "collected": 4504,
+        "seconds": 613.849,
+        "database": "yxdp2_suite_1111064316_dc8538b2_4_test",
+        "redis_port": 51824,
+        "redis_database": 15,
+        "audit_database_targets": [
+          "yxdp2_suite_1111064316_dc8538b2_4_test"
+        ],
+        "blocked_network_attempts": 0
+      },
+      {
+        "lane": "quarantine",
+        "modules": 4,
+        "tests": 4,
+        "collected": 4,
+        "seconds": 11.285,
+        "database": "yxdp2_suite_1111064316_dc8538b2_5_test",
+        "redis_port": 51822,
+        "redis_database": 15,
+        "audit_database_targets": [
+          "yxdp2_suite_1111064316_dc8538b2_5_test"
+        ],
+        "blocked_network_attempts": 0
+      }
+    ],
+    "cleanup_errors": [],
+    "successful": true
+  },
+  "comparison": {
+    "left": "/Users/ryan/.yxdp2/logs/test-speedup-20261110/closure-20261111/serial-full/summary.json",
+    "right": "/Users/ryan/.yxdp2/logs/test-speedup-20261110/closure-20261111/parallel-full/summary.json",
+    "tests_left": 16306,
+    "tests_right": 16306,
+    "records_left": 16325,
+    "records_right": 16325,
+    "events_left": 16345,
+    "events_right": 16345,
+    "differences": [],
+    "identical": true
+  },
+  "backend_speedup": 3.406,
+  "affected": {
+    "1341": {
+      "summary": "/Users/ryan/.yxdp2/logs/test-speedup-20261110/final-9119-fixed/history-1341/summary.json",
+      "revision": "9119c40868ff6963b62abb2b21f2036a2e5beadd",
+      "seconds": 605.881,
+      "backend_seconds": 589.365,
+      "workers": 4,
+      "backend_only": false,
+      "selected_modules": 1037,
+      "collected": 14327,
+      "tests_run": 14262,
+      "active_counts": {
+        "passed": 14204,
+        "skipped": 119
+      },
+      "active_subtest_skips": 9,
+      "quarantine_counts": {
+        "error": 1,
+        "passed": 2,
+        "failed": 1
+      },
+      "quarantine": [
+        {
+          "id": "unit.test_decision_runtime.DecisionRuntimeTests.test_table_batch_rules_are_explicitly_rejected_before_material_reads",
+          "status": "error",
+          "failure_messages": [
+            "AttributeError: 'types.SimpleNamespace' object has no attribute 'parent_run_id'\n"
+          ]
+        },
+        {
+          "id": "unit.test_record_per_object_fanout.FanoutEntriesPG.test_reference_revocation_keeps_child_parent_and_sibling_results",
+          "status": "passed",
+          "failure_messages": []
+        },
+        {
+          "id": "unit.test_run_completion_persistence.WriteBoundaryAudit.test_all_production_source_writes_use_explicit_projection_boundary",
+          "status": "failed",
+          "failure_messages": [
+            "AssertionError: Lists differ: ['services/batch_report_service.py:85'] != []\n\nFirst list contains 1 additional elements.\nFirst extra element 0:\n'services/batch_report_service.py:85'\n\n- ['services/batch_report_service.py:85']\n+ []\n"
+          ]
+        },
+        {
+          "id": "unit.test_table_check_items.TableItems.test_forged_quote_and_foreign_object_are_local",
+          "status": "passed",
+          "failure_messages": []
+        }
+      ],
+      "frontend_commands": 0,
+      "frontend_seconds": 0,
+      "frontend_failed": 0,
+      "selection": "/Users/ryan/.yxdp2/logs/test-speedup-20261110/final-9119-fixed/history-1341/selection.json",
+      "changed_tests": [
+        "backend/tests/unit/test_b6b_background.py",
+        "backend/tests/unit/test_b6b_background_grouping.py",
+        "backend/tests/unit/test_b6b_background_pg.py"
+      ],
+      "changed_tests_not_selected": [],
+      "shards": [
+        {
+          "lane": "active",
+          "modules": 254,
+          "tests": 3302,
+          "collected": 3320,
+          "seconds": 540.273,
+          "database": "yxdp2_suite_1111044611_d947f07e_1_test",
+          "redis_port": 56553,
+          "redis_database": 15,
+          "audit_database_targets": [
+            "yxdp2_suite_1111044611_d947f07e_1_test"
+          ],
+          "blocked_network_attempts": 0
+        },
+        {
+          "lane": "active",
+          "modules": 259,
+          "tests": 3462,
+          "collected": 3466,
+          "seconds": 541.399,
+          "database": "yxdp2_suite_1111044611_d947f07e_2_test",
+          "redis_port": 56549,
+          "redis_database": 15,
+          "audit_database_targets": [
+            "yxdp2_suite_1111044611_d947f07e_2_test"
+          ],
+          "blocked_network_attempts": 0
+        },
+        {
+          "lane": "active",
+          "modules": 262,
+          "tests": 3698,
+          "collected": 3738,
+          "seconds": 586.7,
+          "database": "yxdp2_suite_1111044611_d947f07e_3_test",
+          "redis_port": 56548,
+          "redis_database": 15,
+          "audit_database_targets": [
+            "yxdp2_suite_1111044611_d947f07e_3_test"
+          ],
+          "blocked_network_attempts": 0
+        },
+        {
+          "lane": "active",
+          "modules": 262,
+          "tests": 3796,
+          "collected": 3799,
+          "seconds": 559.176,
+          "database": "yxdp2_suite_1111044611_d947f07e_4_test",
+          "redis_port": 56552,
+          "redis_database": 15,
+          "audit_database_targets": [
+            "yxdp2_suite_1111044611_d947f07e_4_test"
+          ],
+          "blocked_network_attempts": 0
+        },
+        {
+          "lane": "quarantine",
+          "modules": 4,
+          "tests": 4,
+          "collected": 4,
+          "seconds": 10.399,
+          "database": "yxdp2_suite_1111044611_d947f07e_5_test",
+          "redis_port": 56556,
+          "redis_database": 15,
+          "audit_database_targets": [
+            "yxdp2_suite_1111044611_d947f07e_5_test"
+          ],
+          "blocked_network_attempts": 0
+        }
+      ],
+      "cleanup_errors": [],
+      "successful": true
+    },
+    "1340": {
+      "summary": "/Users/ryan/.yxdp2/logs/test-speedup-20261110/final-9119-fixed/history-1340/summary.json",
+      "revision": "9119c40868ff6963b62abb2b21f2036a2e5beadd",
+      "seconds": 685.301,
+      "backend_seconds": 581.32,
+      "workers": 4,
+      "backend_only": false,
+      "selected_modules": 1039,
+      "collected": 14330,
+      "tests_run": 14265,
+      "active_counts": {
+        "passed": 14207,
+        "skipped": 119
+      },
+      "active_subtest_skips": 9,
+      "quarantine_counts": {
+        "error": 1,
+        "passed": 2,
+        "failed": 1
+      },
+      "quarantine": [
+        {
+          "id": "unit.test_decision_runtime.DecisionRuntimeTests.test_table_batch_rules_are_explicitly_rejected_before_material_reads",
+          "status": "error",
+          "failure_messages": [
+            "AttributeError: 'types.SimpleNamespace' object has no attribute 'parent_run_id'\n"
+          ]
+        },
+        {
+          "id": "unit.test_record_per_object_fanout.FanoutEntriesPG.test_reference_revocation_keeps_child_parent_and_sibling_results",
+          "status": "passed",
+          "failure_messages": []
+        },
+        {
+          "id": "unit.test_run_completion_persistence.WriteBoundaryAudit.test_all_production_source_writes_use_explicit_projection_boundary",
+          "status": "failed",
+          "failure_messages": [
+            "AssertionError: Lists differ: ['services/batch_report_service.py:85'] != []\n\nFirst list contains 1 additional elements.\nFirst extra element 0:\n'services/batch_report_service.py:85'\n\n- ['services/batch_report_service.py:85']\n+ []\n"
+          ]
+        },
+        {
+          "id": "unit.test_table_check_items.TableItems.test_forged_quote_and_foreign_object_are_local",
+          "status": "passed",
+          "failure_messages": []
+        }
+      ],
+      "frontend_commands": 29,
+      "frontend_seconds": 92.745,
+      "frontend_failed": 0,
+      "selection": "/Users/ryan/.yxdp2/logs/test-speedup-20261110/final-9119-fixed/history-1340/selection.json",
+      "changed_tests": [
+        "backend/tests/unit/test_authoring_runtime_bridge.py",
+        "backend/tests/unit/test_authoring_runtime_bridge_pg.py"
+      ],
+      "changed_tests_not_selected": [],
+      "shards": [
+        {
+          "lane": "active",
+          "modules": 255,
+          "tests": 3746,
+          "collected": 3758,
+          "seconds": 548.592,
+          "database": "yxdp2_suite_1111045618_ec615717_1_test",
+          "redis_port": 53024,
+          "redis_database": 15,
+          "audit_database_targets": [
+            "yxdp2_suite_1111045618_ec615717_1_test"
+          ],
+          "blocked_network_attempts": 0
+        },
+        {
+          "lane": "active",
+          "modules": 258,
+          "tests": 3187,
+          "collected": 3218,
+          "seconds": 543.201,
+          "database": "yxdp2_suite_1111045618_ec615717_2_test",
+          "redis_port": 53026,
+          "redis_database": 15,
+          "audit_database_targets": [
+            "yxdp2_suite_1111045618_ec615717_2_test"
+          ],
+          "blocked_network_attempts": 0
+        },
+        {
+          "lane": "active",
+          "modules": 263,
+          "tests": 3622,
+          "collected": 3627,
+          "seconds": 552.572,
+          "database": "yxdp2_suite_1111045618_ec615717_3_test",
+          "redis_port": 53028,
+          "redis_database": 15,
+          "audit_database_targets": [
+            "yxdp2_suite_1111045618_ec615717_3_test"
+          ],
+          "blocked_network_attempts": 0
+        },
+        {
+          "lane": "active",
+          "modules": 263,
+          "tests": 3706,
+          "collected": 3723,
+          "seconds": 578.524,
+          "database": "yxdp2_suite_1111045618_ec615717_4_test",
+          "redis_port": 53027,
+          "redis_database": 15,
+          "audit_database_targets": [
+            "yxdp2_suite_1111045618_ec615717_4_test"
+          ],
+          "blocked_network_attempts": 0
+        },
+        {
+          "lane": "quarantine",
+          "modules": 4,
+          "tests": 4,
+          "collected": 4,
+          "seconds": 10.139,
+          "database": "yxdp2_suite_1111045618_ec615717_5_test",
+          "redis_port": 53030,
+          "redis_database": 15,
+          "audit_database_targets": [
+            "yxdp2_suite_1111045618_ec615717_5_test"
+          ],
+          "blocked_network_attempts": 0
+        }
+      ],
+      "cleanup_errors": [],
+      "successful": true
+    },
+    "1339": {
+      "summary": "/Users/ryan/.yxdp2/logs/test-speedup-20261110/final-9119-fixed/history-1339/summary.json",
+      "revision": "9119c40868ff6963b62abb2b21f2036a2e5beadd",
+      "seconds": 603.164,
+      "backend_seconds": 586.736,
+      "workers": 4,
+      "backend_only": false,
+      "selected_modules": 1037,
+      "collected": 14327,
+      "tests_run": 14262,
+      "active_counts": {
+        "passed": 14204,
+        "skipped": 119
+      },
+      "active_subtest_skips": 9,
+      "quarantine_counts": {
+        "error": 1,
+        "passed": 2,
+        "failed": 1
+      },
+      "quarantine": [
+        {
+          "id": "unit.test_decision_runtime.DecisionRuntimeTests.test_table_batch_rules_are_explicitly_rejected_before_material_reads",
+          "status": "error",
+          "failure_messages": [
+            "AttributeError: 'types.SimpleNamespace' object has no attribute 'parent_run_id'\n"
+          ]
+        },
+        {
+          "id": "unit.test_record_per_object_fanout.FanoutEntriesPG.test_reference_revocation_keeps_child_parent_and_sibling_results",
+          "status": "passed",
+          "failure_messages": []
+        },
+        {
+          "id": "unit.test_run_completion_persistence.WriteBoundaryAudit.test_all_production_source_writes_use_explicit_projection_boundary",
+          "status": "failed",
+          "failure_messages": [
+            "AssertionError: Lists differ: ['services/batch_report_service.py:85'] != []\n\nFirst list contains 1 additional elements.\nFirst extra element 0:\n'services/batch_report_service.py:85'\n\n- ['services/batch_report_service.py:85']\n+ []\n"
+          ]
+        },
+        {
+          "id": "unit.test_table_check_items.TableItems.test_forged_quote_and_foreign_object_are_local",
+          "status": "passed",
+          "failure_messages": []
+        }
+      ],
+      "frontend_commands": 0,
+      "frontend_seconds": 0,
+      "frontend_failed": 0,
+      "selection": "/Users/ryan/.yxdp2/logs/test-speedup-20261110/final-9119-fixed/history-1339/selection.json",
+      "changed_tests": [
+        "backend/tests/unit/test_packet_v2_publish_proof_pg.py"
+      ],
+      "changed_tests_not_selected": [],
+      "shards": [
+        {
+          "lane": "active",
+          "modules": 254,
+          "tests": 3302,
+          "collected": 3320,
+          "seconds": 537.511,
+          "database": "yxdp2_suite_1111050743_e96e9cae_1_test",
+          "redis_port": 49750,
+          "redis_database": 15,
+          "audit_database_targets": [
+            "yxdp2_suite_1111050743_e96e9cae_1_test"
+          ],
+          "blocked_network_attempts": 0
+        },
+        {
+          "lane": "active",
+          "modules": 259,
+          "tests": 3462,
+          "collected": 3466,
+          "seconds": 542.575,
+          "database": "yxdp2_suite_1111050743_e96e9cae_2_test",
+          "redis_port": 49745,
+          "redis_database": 15,
+          "audit_database_targets": [
+            "yxdp2_suite_1111050743_e96e9cae_2_test"
+          ],
+          "blocked_network_attempts": 0
+        },
+        {
+          "lane": "active",
+          "modules": 262,
+          "tests": 3698,
+          "collected": 3738,
+          "seconds": 584.013,
+          "database": "yxdp2_suite_1111050743_e96e9cae_3_test",
+          "redis_port": 49746,
+          "redis_database": 15,
+          "audit_database_targets": [
+            "yxdp2_suite_1111050743_e96e9cae_3_test"
+          ],
+          "blocked_network_attempts": 0
+        },
+        {
+          "lane": "active",
+          "modules": 262,
+          "tests": 3796,
+          "collected": 3799,
+          "seconds": 557.128,
+          "database": "yxdp2_suite_1111050743_e96e9cae_4_test",
+          "redis_port": 49752,
+          "redis_database": 15,
+          "audit_database_targets": [
+            "yxdp2_suite_1111050743_e96e9cae_4_test"
+          ],
+          "blocked_network_attempts": 0
+        },
+        {
+          "lane": "quarantine",
+          "modules": 4,
+          "tests": 4,
+          "collected": 4,
+          "seconds": 10.012,
+          "database": "yxdp2_suite_1111050743_e96e9cae_5_test",
+          "redis_port": 49749,
+          "redis_database": 15,
+          "audit_database_targets": [
+            "yxdp2_suite_1111050743_e96e9cae_5_test"
+          ],
+          "blocked_network_attempts": 0
+        }
+      ],
+      "cleanup_errors": [],
+      "successful": true
+    }
+  },
+  "history_receipts_precede_two_fixture_closure": true
+}

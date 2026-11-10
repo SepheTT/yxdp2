@@ -1,0 +1,9 @@
+{
+  "revision": "9119c40868ff6963b62abb2b21f2036a2e5beadd",
+  "reason": "CLAUDE.md now imports AGENTS.md; assertions must inspect effective imported content",
+  "tests": 24,
+  "successful": true,
+  "missing": [],
+  "extra": [],
+  "log": "/Users/ryan/.yxdp2/logs/test-speedup-20261110/docs-import/unit.log"
+}

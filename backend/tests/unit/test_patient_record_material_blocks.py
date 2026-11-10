@@ -54,7 +54,12 @@ class DeclarationTests(unittest.TestCase):
         with self.assertRaises(ValueError):validate_plan(plan(),{'fields':[{'key':'x','type':'string'}]})
         with self.assertRaises(ValueError):validate_plan(plan(),INPUT,runtime_mode='workflow')
 
-    def test_catalog_generated_and_save_validation_uses_same_definition(self):
+    @patch('app.services.runtime_capability_catalog_service.get_settings')
+    def test_catalog_generated_and_save_validation_uses_same_definition(self, settings):
+        from dataclasses import replace
+        from app.core.config import get_settings
+        settings.return_value = replace(get_settings(), feature_general_engine=True,
+                                        deep_agent_tool_runtime_enabled=True)
         from app.services.runtime_capability_catalog_service import build_runtime_capability_catalog, normalize_runtime_declarations
         from app.services.skill_config_service import normalize_skill_config
         value=build_runtime_capability_catalog(role='admin')
@@ -62,7 +67,10 @@ class DeclarationTests(unittest.TestCase):
         for item in value['material_blocks']:
             self.assertEqual(item['max_chars'],BLOCKS[item['id']].max_chars)
             for field in ('description','when_to_use','when_not_to_use','example','evidence_boundary','acceptance'):self.assertTrue(item[field])
-            self.assertTrue(callable(BLOCKS[item['id']].executor));self.assertFalse(item['available'])
+            # Admin/dev trial now exposes every implemented material block;
+            # acceptance is a separate state, not an availability ban.
+            self.assertTrue(callable(BLOCKS[item['id']].executor));self.assertTrue(item['available'])
+            self.assertIn(item['catalog_status'], ('trial', 'accepted'))
         config=normalize_skill_config('general',{'material_plan':plan()})
         result=normalize_runtime_declarations(input_schema=INPUT,output_schema={},runtime_mode='deep_agent',
             execution_protocol='tool_runtime_v1',tools=[],evidence_required=True,material_plan=config['material_plan'])

@@ -167,9 +167,14 @@ class Junction1PG(unittest.TestCase):
             self.extract_calls.append(deepcopy(body))
             from tests.unit.test_packet_narrative import proposal
             facts=[proposal(m['text'],ref=m['ref'],columns=m.get('column_ids',[c['id'] for c in body['columns']])) for m in body['materials']]
-            result=dict(schema_version='narrative-facts/v1',segment_id=body['segment_id'],facts=facts)
             from app.services.packet_narrative_preparation import SCHEMA
-            result['schema_version']=SCHEMA
+            result=dict(schema_version=SCHEMA,facts=facts)
+            if 'segment_id' in body:
+                result['segment_id']=body['segment_id']
+            else:
+                # Fresh versions bind the one segment on the host; the model
+                # no longer receives or echoes its identifier.
+                self.assertEqual(frozen.get('narrative_request_contract'),'host-segment/v1')
         else:
             pairs=[(t['object_id'],c['check_id']) for t in body['targets'] for c in t['checks']]
             self.judge_calls.append(deepcopy(pairs))

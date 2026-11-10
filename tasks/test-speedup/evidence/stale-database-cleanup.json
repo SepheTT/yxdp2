@@ -1,0 +1,180 @@
+{
+  "time": "2026-11-11T06:14:43.124408",
+  "no_force": true,
+  "no_session_termination": true,
+  "databases": [
+    {
+      "database": "yxdp2_suite_1111005258_9c510155_2_test",
+      "bytes": 19110935,
+      "connections_before": 0,
+      "ownership_evidence": [
+        "/Users/ryan/.yxdp2/logs/test-speedup-20261110/serial/quarantine-2.json"
+      ],
+      "deleted": true
+    },
+    {
+      "database": "yxdp2_suite_1111011522_bb693e35_1_test",
+      "bytes": 73726999,
+      "connections_before": 0,
+      "ownership_evidence": [
+        "/Users/ryan/.yxdp2/logs/test-speedup-20261110/latest-66b/serial/summary.json"
+      ],
+      "deleted": true
+    },
+    {
+      "database": "yxdp2_suite_1111020128_3cce94bb_1_test",
+      "bytes": 74054679,
+      "connections_before": 0,
+      "ownership_evidence": [
+        "/Users/ryan/.yxdp2/logs/test-speedup-20261110/latest-66b/serial-interrupted-subtest-audit/active-1-1111020128_3cce94bb.plan.json",
+        "/Users/ryan/.yxdp2/logs/test-speedup-20261110/latest-66b/serial-interrupted-subtest-audit/quarantine-2-1111020128_3cce94bb.plan.json"
+      ],
+      "deleted": true
+    },
+    {
+      "database": "yxdp2_suite_1111020128_3cce94bb_2_test",
+      "bytes": 19127319,
+      "connections_before": 0,
+      "ownership_evidence": [
+        "/Users/ryan/.yxdp2/logs/test-speedup-20261110/latest-66b/serial-interrupted-subtest-audit/active-1-1111020128_3cce94bb.plan.json",
+        "/Users/ryan/.yxdp2/logs/test-speedup-20261110/latest-66b/serial-interrupted-subtest-audit/quarantine-2-1111020128_3cce94bb.plan.json"
+      ],
+      "deleted": true
+    },
+    {
+      "database": "yxdp2_suite_1111021604_118e92ff_1_test",
+      "bytes": 152402967,
+      "connections_before": 0,
+      "ownership_evidence": [
+        "/Users/ryan/.yxdp2/logs/test-speedup-20261110/latest-66b/serial-interrupted-cross-language/active-1-1111021604_118e92ff.plan.json",
+        "/Users/ryan/.yxdp2/logs/test-speedup-20261110/latest-66b/serial-interrupted-cross-language/quarantine-2-1111021604_118e92ff.plan.json"
+      ],
+      "deleted": true
+    },
+    {
+      "database": "yxdp2_suite_1111021604_118e92ff_2_test",
+      "bytes": 21265431,
+      "connections_before": 0,
+      "ownership_evidence": [
+        "/Users/ryan/.yxdp2/logs/test-speedup-20261110/latest-66b/serial-interrupted-cross-language/active-1-1111021604_118e92ff.plan.json",
+        "/Users/ryan/.yxdp2/logs/test-speedup-20261110/latest-66b/serial-interrupted-cross-language/quarantine-2-1111021604_118e92ff.plan.json"
+      ],
+      "deleted": true
+    },
+    {
+      "database": "yxdp2_suite_1111035708_db3645a0_1_test",
+      "bytes": 159095831,
+      "connections_before": 0,
+      "ownership_evidence": [
+        "/Users/ryan/.yxdp2/logs/test-speedup-20261110/latest-66b/history-1341/active-2-1111035708_db3645a0.plan.json",
+        "/Users/ryan/.yxdp2/logs/test-speedup-20261110/latest-66b/history-1341/active-4-1111035708_db3645a0.plan.json",
+        "/Users/ryan/.yxdp2/logs/test-speedup-20261110/latest-66b/history-1341/active-3-1111035708_db3645a0.plan.json"
+      ],
+      "deleted": true
+    },
+    {
+      "database": "yxdp2_suite_1111035708_db3645a0_2_test",
+      "bytes": 147143703,
+      "connections_before": 0,
+      "ownership_evidence": [
+        "/Users/ryan/.yxdp2/logs/test-speedup-20261110/latest-66b/history-1341/active-2-1111035708_db3645a0.plan.json",
+        "/Users/ryan/.yxdp2/logs/test-speedup-20261110/latest-66b/history-1341/active-4-1111035708_db3645a0.plan.json",
+        "/Users/ryan/.yxdp2/logs/test-speedup-20261110/latest-66b/history-1341/active-3-1111035708_db3645a0.plan.json"
+      ],
+      "deleted": true
+    },
+    {
+      "database": "yxdp2_suite_1111035708_db3645a0_3_test",
+      "bytes": 176241687,
+      "connections_before": 0,
+      "ownership_evidence": [
+        "/Users/ryan/.yxdp2/logs/test-speedup-20261110/latest-66b/history-1341/active-2-1111035708_db3645a0.plan.json",
+        "/Users/ryan/.yxdp2/logs/test-speedup-20261110/latest-66b/history-1341/active-4-1111035708_db3645a0.plan.json",
+        "/Users/ryan/.yxdp2/logs/test-speedup-20261110/latest-66b/history-1341/active-3-1111035708_db3645a0.plan.json"
+      ],
+      "deleted": true
+    },
+    {
+      "database": "yxdp2_suite_1111035708_db3645a0_4_test",
+      "bytes": 158702615,
+      "connections_before": 0,
+      "ownership_evidence": [
+        "/Users/ryan/.yxdp2/logs/test-speedup-20261110/latest-66b/history-1341/active-2-1111035708_db3645a0.plan.json",
+        "/Users/ryan/.yxdp2/logs/test-speedup-20261110/latest-66b/history-1341/active-4-1111035708_db3645a0.plan.json",
+        "/Users/ryan/.yxdp2/logs/test-speedup-20261110/latest-66b/history-1341/active-3-1111035708_db3645a0.plan.json"
+      ],
+      "deleted": true
+    },
+    {
+      "database": "yxdp2_suite_1111035708_db3645a0_5_test",
+      "bytes": 18940431,
+      "connections_before": 0,
+      "ownership_evidence": [
+        "/Users/ryan/.yxdp2/logs/test-speedup-20261110/latest-66b/history-1341/active-2-1111035708_db3645a0.plan.json",
+        "/Users/ryan/.yxdp2/logs/test-speedup-20261110/latest-66b/history-1341/active-4-1111035708_db3645a0.plan.json",
+        "/Users/ryan/.yxdp2/logs/test-speedup-20261110/latest-66b/history-1341/active-3-1111035708_db3645a0.plan.json"
+      ],
+      "deleted": true
+    },
+    {
+      "database": "yxdp2_suite_bootstrap_final_20261111_test",
+      "bytes": 17734679,
+      "connections_before": 0,
+      "ownership_evidence": [
+        "/Users/ryan/.codex/sessions/2026/11/10/rollout-2026-11-10T23-31-49-01a1c616-3e96-7712-adc6-49dee55a47ab.jsonl:785 (executed task tool input)",
+        "/Users/ryan/.codex/sessions/2026/11/10/rollout-2026-11-10T23-31-49-01a1c616-3e96-7712-adc6-49dee55a47ab.jsonl:815 (executed task tool input)",
+        "/Users/ryan/.codex/sessions/2026/11/10/rollout-2026-11-10T23-31-49-01a1c616-3e96-7712-adc6-49dee55a47ab.jsonl:825 (executed task tool input)"
+      ],
+      "deleted": true
+    },
+    {
+      "database": "yxdp2_suite_childentry_20261111_test",
+      "bytes": 17841175,
+      "connections_before": 0,
+      "ownership_evidence": [
+        "/Users/ryan/.codex/sessions/2026/11/10/rollout-2026-11-10T23-31-49-01a1c616-3e96-7712-adc6-49dee55a47ab.jsonl:1787 (executed task tool input)"
+      ],
+      "deleted": true
+    },
+    {
+      "database": "yxdp2_suite_guard_regressions_20261111_test",
+      "bytes": 17800215,
+      "connections_before": 0,
+      "ownership_evidence": [
+        "/Users/ryan/.codex/sessions/2026/11/10/rollout-2026-11-10T23-31-49-01a1c616-3e96-7712-adc6-49dee55a47ab.jsonl:1705 (executed task tool input)",
+        "/Users/ryan/.codex/sessions/2026/11/10/rollout-2026-11-10T23-31-49-01a1c616-3e96-7712-adc6-49dee55a47ab.jsonl:1724 (executed task tool input)",
+        "/Users/ryan/.codex/sessions/2026/11/10/rollout-2026-11-10T23-31-49-01a1c616-3e96-7712-adc6-49dee55a47ab.jsonl:1787 (executed task tool input)"
+      ],
+      "deleted": true
+    },
+    {
+      "database": "yxdp2_suite_guardfinal2_20261111_test",
+      "bytes": 17572367,
+      "connections_before": 0,
+      "ownership_evidence": [
+        "/Users/ryan/.codex/sessions/2026/11/10/rollout-2026-11-10T23-31-49-01a1c616-3e96-7712-adc6-49dee55a47ab.jsonl:2070 (executed task tool input)"
+      ],
+      "deleted": true
+    },
+    {
+      "database": "yxdp2_suite_latest_guardfinal_20261111_test",
+      "bytes": 17832983,
+      "connections_before": 0,
+      "ownership_evidence": [
+        "/Users/ryan/.codex/sessions/2026/11/10/rollout-2026-11-10T23-31-49-01a1c616-3e96-7712-adc6-49dee55a47ab.jsonl:1831 (executed task tool input)"
+      ],
+      "deleted": true
+    },
+    {
+      "database": "yxdp2_suite_latest_named_20261111_test",
+      "bytes": 19037207,
+      "connections_before": 0,
+      "ownership_evidence": [
+        "/Users/ryan/.codex/sessions/2026/11/10/rollout-2026-11-10T23-31-49-01a1c616-3e96-7712-adc6-49dee55a47ab.jsonl:1440 (executed task tool input)"
+      ],
+      "deleted": true
+    }
+  ],
+  "deleted_count": 17,
+  "bytes_reclaimed": 1127631223
+}

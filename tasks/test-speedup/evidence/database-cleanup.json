@@ -1,0 +1,12 @@
+{
+  "drains": {
+    "seconds": 1.274,
+    "database_absent": true
+  },
+  "held": {
+    "timed_out": true,
+    "connection_still_usable": true,
+    "database_still_present": true
+  },
+  "successful": true
+}

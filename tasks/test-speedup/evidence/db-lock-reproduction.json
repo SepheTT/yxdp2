@@ -1,0 +1,10 @@
+{
+  "same_database_different_schemas": {
+    "table_after_deferred_init": null,
+    "next_query_sqlstate": "42P01",
+    "missing_relation_reproduced": true
+  },
+  "startup_logged_deferral": true,
+  "different_databases_same_lock_id_acquired": true,
+  "successful": true
+}

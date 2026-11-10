@@ -29,9 +29,14 @@ import uuid
 from dotenv import dotenv_values
 from psycopg.types.json import Jsonb
 
-import default_agent_controlled_excerpt_e_probe as native_probe
-import qfo_e_controlled_probe as fixture_probe
-from active_kb_snapshot import copy_active_kb_documents
+if __package__:
+    from . import default_agent_controlled_excerpt_e_probe as native_probe
+    from . import qfo_e_controlled_probe as fixture_probe
+    from .active_kb_snapshot import copy_active_kb_documents
+else:  # Direct CLI invocation puts scripts/ on sys.path.
+    import default_agent_controlled_excerpt_e_probe as native_probe
+    import qfo_e_controlled_probe as fixture_probe
+    from active_kb_snapshot import copy_active_kb_documents
 
 
 REPO = Path(__file__).resolve().parents[1]

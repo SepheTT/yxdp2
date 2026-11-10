@@ -314,8 +314,13 @@ def document_reader(files: dict[str, dict[str, Any]]):
                 return entry.get("chunks") or []
         return []
 
+    # The extractor's safety check owns separate DB bindings. Answer those
+    # queries too, while keeping its real canonical-source decision in play.
+    safety = "app.services.document_table_page_safety_service"
     with patch(f"{EXECUTORS}.fetch_one", side_effect=fetch_one), \
-         patch(f"{EXECUTORS}.fetch_all", side_effect=fetch_all):
+         patch(f"{EXECUTORS}.fetch_all", side_effect=fetch_all), \
+         patch(f"{safety}.fetch_one", side_effect=fetch_one), \
+         patch(f"{safety}.fetch_all", side_effect=fetch_all):
         yield
 
 
