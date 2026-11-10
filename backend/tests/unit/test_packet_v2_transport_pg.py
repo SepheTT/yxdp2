@@ -117,6 +117,23 @@ class PacketV2TransportPG(unittest.TestCase):
             self.assertEqual(tasks._packet_retry_delay(self.response(429,headers={'Retry-After':'0'}),2),0)
             self.assertEqual([tasks._packet_retry_delay(self.response(429),i) for i in range(3)],[2.5,4.5,8.5])
 
+    def test_judgment_429_exhaustion_is_rejected_and_next_call_can_send(self):
+        def rejected(*args, **kwargs):
+            return self.response(429,dict(error=dict(code='rate_limit_exceeded')),{'Retry-After':'0'})
+        with patch.object(tasks,'guarded_post',side_effect=rejected) as sender:
+            with self.assertRaises(httpx.HTTPStatusError):self.call()
+        self.assertEqual(sender.call_count,4)
+        self.assertEqual(len(self.audits),4)
+        self.assertEqual([a['retry_index'] for a in self.audits],[0,1,2,3])
+        self.assertEqual(limits.packet_occupancy(self.pool()),dict(known=0,unknown=0,inflight=0))
+        self.assertTrue(all(a['state']=='settled' and a['actual']==0 for a in self.pool()['packet_attempts'].values()))
+        with patch.object(tasks,'guarded_post',return_value=self.response()) as sender:
+            result=self.call()
+        self.assertEqual(sender.call_count,1)
+        self.assertEqual(result['transport_attempts'],1)
+        self.assertEqual(len(self.pool()['packet_attempts']),5)
+        self.assertEqual(limits.packet_occupancy(self.pool()),dict(known=100,unknown=0,inflight=0))
+
     def test_sent_timeouts_and_5xx_never_replay_and_cost_stays_unknown(self):
         for failure in (httpx.ReadTimeout('synthetic timeout'),self.response(503)):
             with self.subTest(type=type(failure).__name__):

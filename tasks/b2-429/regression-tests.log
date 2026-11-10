@@ -1,0 +1,659 @@
+test_all_host_excluded_is_not_normal (tests.unit.test_packet_v2.EvidenceTests.test_all_host_excluded_is_not_normal) ... ok
+test_bad_label_scope_and_exact_alias_raw_preserved (tests.unit.test_packet_v2.EvidenceTests.test_bad_label_scope_and_exact_alias_raw_preserved) ... ok
+test_delivered_background_accepted_and_literal_gap_only_warns (tests.unit.test_packet_v2.EvidenceTests.test_delivered_background_accepted_and_literal_gap_only_warns) ... ok
+test_empty_clinical_manual_is_completed_and_distinct_from_missing (tests.unit.test_packet_v2.EvidenceTests.test_empty_clinical_manual_is_completed_and_distinct_from_missing) ... ok
+test_pair_shape_permissions_are_checked_on_host (tests.unit.test_packet_v2.EvidenceTests.test_pair_shape_permissions_are_checked_on_host) ... ok
+test_range_requires_every_sent_member_and_known_rule_is_not_number (tests.unit.test_packet_v2.EvidenceTests.test_range_requires_every_sent_member_and_known_rule_is_not_number) ... ok
+test_unknown_host_only_number_and_wrong_object_hard (tests.unit.test_packet_v2.EvidenceTests.test_unknown_host_only_number_and_wrong_object_hard) ... ok
+test_unread_required_material_is_execution_incomplete_not_a_literal_downgrade (tests.unit.test_packet_v2.EvidenceTests.test_unread_required_material_is_execution_incomplete_not_a_literal_downgrade) ... ok
+test_all_finite_operations_and_unknown_inputs_are_replayable (tests.unit.test_packet_v2.FactsTests.test_all_finite_operations_and_unknown_inputs_are_replayable) ... ok
+test_all_hits_reads_multiple_complete_documents_and_keeps_counterevidence (tests.unit.test_packet_v2.FactsTests.test_all_hits_reads_multiple_complete_documents_and_keeps_counterevidence) ... ok
+test_calculation_window_and_unknown_field_are_not_silently_ignored (tests.unit.test_packet_v2.FactsTests.test_calculation_window_and_unknown_field_are_not_silently_ignored) ... ok
+test_conflicting_member_cannot_be_its_own_second_witness (tests.unit.test_packet_v2.FactsTests.test_conflicting_member_cannot_be_its_own_second_witness) ... ok
+test_exact_names_unknown_retained_and_alias (tests.unit.test_packet_v2.FactsTests.test_exact_names_unknown_retained_and_alias) ... ok
+test_finite_calculations_parameters_and_replay (tests.unit.test_packet_v2.FactsTests.test_finite_calculations_parameters_and_replay) ... ok
+test_invalid_json_and_truncation_never_guess_partial_rows (tests.unit.test_packet_v2.FactsTests.test_invalid_json_and_truncation_never_guess_partial_rows) ... ok
+test_only_explicit_v2_and_frozen_copy (tests.unit.test_packet_v2.FactsTests.test_only_explicit_v2_and_frozen_copy) ... ok
+test_page_pair_limit_whole_objects_and_preflight (tests.unit.test_packet_v2.FactsTests.test_page_pair_limit_whole_objects_and_preflight) ... ok
+test_preparation_records_missing_original_as_pair_execution_gap (tests.unit.test_packet_v2.FactsTests.test_preparation_records_missing_original_as_pair_execution_gap) ... ok
+test_reference_union_deduplicates_same_physical_span_only (tests.unit.test_packet_v2.FactsTests.test_reference_union_deduplicates_same_physical_span_only) ... ok
+test_tokenizer_is_bundle_bound_hashed_and_used_for_final_messages (tests.unit.test_packet_v2.FactsTests.test_tokenizer_is_bundle_bound_hashed_and_used_for_final_messages) ... ok
+test_unique_needs_complete_but_positive_witnesses_do_not (tests.unit.test_packet_v2.FactsTests.test_unique_needs_complete_but_positive_witnesses_do_not) ... ok
+test_v2_reference_preparation_reads_continuation_through_the_tail (tests.unit.test_packet_v2.FactsTests.test_v2_reference_preparation_reads_continuation_through_the_tail) ... /Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/table_supply_days.py:84: DeprecationWarning: invalid escape sequence '\*'
+  pack = re.fullmatch(f"({NUMBER}[a-zμ\u4e00-\u9fff]+)\*({NUMBER})([片粒支袋丸瓶枚])?(?:/([盒瓶袋板]))?", spec)
+ok
+test_25_objects_four_checks_freeze_scaled_time_and_recover_the_same_snapshot (tests.unit.test_packet_v2_pg.PacketV2PG.test_25_objects_four_checks_freeze_scaled_time_and_recover_the_same_snapshot) ... /Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg_pool/pool.py:130: DeprecationWarning: the default for the ConnectionPool 'open' parameter will become 'False' in a future release. Please use open={True|False} explicitly, or use the pool as context manager using: `with ConnectionPool(...) as pool: ...`
+  warnings.warn(
+ok
+test_all_host_excluded_has_zero_calls_and_not_applicable (tests.unit.test_packet_v2_pg.PacketV2PG.test_all_host_excluded_has_zero_calls_and_not_applicable) ... ok
+test_budget_limit_keeps_completed_page_and_names_remaining_uncompleted (tests.unit.test_packet_v2_pg.PacketV2PG.test_budget_limit_keeps_completed_page_and_names_remaining_uncompleted) ... ok
+test_cancel_in_followup_preserves_signed_first_answer (tests.unit.test_packet_v2_pg.PacketV2PG.test_cancel_in_followup_preserves_signed_first_answer) ... ok
+test_execution_owns_one_full_snapshot_validation_and_closes_it (tests.unit.test_packet_v2_pg.PacketV2PG.test_execution_owns_one_full_snapshot_validation_and_closes_it) ... ok
+test_failed_followup_keeps_first_and_resume_does_not_replay (tests.unit.test_packet_v2_pg.PacketV2PG.test_failed_followup_keeps_first_and_resume_does_not_replay) ... ok
+test_gate_contract_saved_readback_requalification_and_checkpoint_rebuild (tests.unit.test_packet_v2_pg.PacketV2PG.test_gate_contract_saved_readback_requalification_and_checkpoint_rebuild) ... ok
+test_gate_preflight_clock_starts_only_for_a_wholly_unattempted_case (tests.unit.test_packet_v2_pg.PacketV2PG.test_gate_preflight_clock_starts_only_for_a_wholly_unattempted_case) ... ok
+test_illegal_json_and_truncation_have_no_followup (tests.unit.test_packet_v2_pg.PacketV2PG.test_illegal_json_and_truncation_have_no_followup) ... ok
+test_missing_twice_stays_execution_uncompleted (tests.unit.test_packet_v2_pg.PacketV2PG.test_missing_twice_stays_execution_uncompleted) ... ok
+test_one_followup_only_for_missing_and_first_answers_not_reasked (tests.unit.test_packet_v2_pg.PacketV2PG.test_one_followup_only_for_missing_and_first_answers_not_reasked) ... ok
+test_p1_4_fatal_transport_stops_run_and_keeps_first_answer (tests.unit.test_packet_v2_pg.PacketV2PG.test_p1_4_fatal_transport_stops_run_and_keeps_first_answer) ... ok
+test_pending_page_resume_rejects_route_capacity_drift_without_http (tests.unit.test_packet_v2_pg.PacketV2PG.test_pending_page_resume_rejects_route_capacity_drift_without_http) ... ok
+test_real_his_to_page_ledger_report_readback_and_resume (tests.unit.test_packet_v2_pg.PacketV2PG.test_real_his_to_page_ledger_report_readback_and_resume) ... ok
+test_required_material_over_capacity_is_uncompleted_without_sending (tests.unit.test_packet_v2_pg.PacketV2PG.test_required_material_over_capacity_is_uncompleted_without_sending) ... ok
+test_signed_response_checkpoint_recovers_crash_before_progress_without_http_replay (tests.unit.test_packet_v2_pg.PacketV2PG.test_signed_response_checkpoint_recovers_crash_before_progress_without_http_replay) ... ok
+test_p1_1_unknown_association_cannot_witness_but_two_confirmed_can (tests.unit.test_packet_v2_fixes.ReviewRegressions.test_p1_1_unknown_association_cannot_witness_but_two_confirmed_can) ... ok
+test_p1_2_swapping_bindings_changes_wire_and_targets_keep_meaning (tests.unit.test_packet_v2_fixes.ReviewRegressions.test_p1_2_swapping_bindings_changes_wire_and_targets_keep_meaning) ... ok
+test_p1_3_all_v2_context_entry_points_require_all_hits (tests.unit.test_packet_v2_fixes.ReviewRegressions.test_p1_3_all_v2_context_entry_points_require_all_hits) ... ok
+test_p1_3_genuine_absence_is_not_technical_failure_and_column_bindings_do_not_leak (tests.unit.test_packet_v2_fixes.ReviewRegressions.test_p1_3_genuine_absence_is_not_technical_failure_and_column_bindings_do_not_leak) ... ok
+test_p1_3_material_read_failure_is_bound_to_affected_checks (tests.unit.test_packet_v2_fixes.ReviewRegressions.test_p1_3_material_read_failure_is_bound_to_affected_checks) ... ok
+test_p2_1_comparison_cannot_feed_lookup_or_numeric_operations (tests.unit.test_packet_v2_fixes.ReviewRegressions.test_p2_1_comparison_cannot_feed_lookup_or_numeric_operations) ... ok
+test_p2_1_factual_numeric_chain_still_works_and_bool_is_not_number (tests.unit.test_packet_v2_fixes.ReviewRegressions.test_p2_1_factual_numeric_chain_still_works_and_bool_is_not_number) ... ok
+test_256k_baseline_wire_generation_is_byte_identical (tests.unit.test_packet_v2_capacity.CapacityTests.test_256k_baseline_wire_generation_is_byte_identical) ... ok
+test_256k_capacity_metadata_does_not_change_messages_or_page_boundaries (tests.unit.test_packet_v2_capacity.CapacityTests.test_256k_capacity_metadata_does_not_change_messages_or_page_boundaries) ... ok
+test_64k_128k_lower_route_and_output_reserve_boundaries (tests.unit.test_packet_v2_capacity.CapacityTests.test_64k_128k_lower_route_and_output_reserve_boundaries) ... ok
+test_count_is_exact_boundary_and_margin_once (tests.unit.test_packet_v2_capacity.CapacityTests.test_count_is_exact_boundary_and_margin_once) ... ok
+test_p2_3_one_count_receipt_admits_old_character_estimator_counterexample (tests.unit.test_packet_v2_capacity.CapacityTests.test_p2_3_one_count_receipt_admits_old_character_estimator_counterexample) ... ok
+test_resolve_rejects_capacity_drift_even_without_registry_version_bump (tests.unit.test_packet_v2_capacity.CapacityTests.test_resolve_rejects_capacity_drift_even_without_registry_version_bump) ... ok
+test_route_owns_tokenizer_and_old_capacityless_v2_cannot_resume (tests.unit.test_packet_v2_capacity.CapacityTests.test_route_owns_tokenizer_and_old_capacityless_v2_cannot_resume) ... ok
+test_separate_total_output_reserve_visible_output_requires_verified_bound (tests.unit.test_packet_v2_capacity.CapacityTests.test_separate_total_output_reserve_visible_output_requires_verified_bound) ... ok
+test_supported_params_freeze_and_unsupported_rejected_before_send (tests.unit.test_packet_v2_capacity.CapacityTests.test_supported_params_freeze_and_unsupported_rejected_before_send) ... ok
+test_alias_cannot_redefine_a_canonical_label (tests.unit.test_packet_v2_gate_contract.GateContractTests.test_alias_cannot_redefine_a_canonical_label) ... ok
+test_each_delivered_material_displays_its_legal_roles (tests.unit.test_packet_v2_gate_contract.GateContractTests.test_each_delivered_material_displays_its_legal_roles) ... ok
+test_every_label_copied_from_the_frozen_menu_and_aliases_is_accepted (tests.unit.test_packet_v2_gate_contract.GateContractTests.test_every_label_copied_from_the_frozen_menu_and_aliases_is_accepted) ... ok
+test_labels_are_exact_and_scope_is_never_inferred_from_shape_or_reason (tests.unit.test_packet_v2_gate_contract.GateContractTests.test_labels_are_exact_and_scope_is_never_inferred_from_shape_or_reason) ... ok
+test_local_rule_is_a_standard_basis_without_claiming_a_kb_reference (tests.unit.test_packet_v2_gate_contract.GateContractTests.test_local_rule_is_a_standard_basis_without_claiming_a_kb_reference) ... ok
+test_normalization_cannot_bypass_sent_binding_range_or_authority (tests.unit.test_packet_v2_gate_contract.GateContractTests.test_normalization_cannot_bypass_sent_binding_range_or_authority) ... ok
+test_object_and_standard_identity_misuse_is_still_hard_including_known_rule_names (tests.unit.test_packet_v2_gate_contract.GateContractTests.test_object_and_standard_identity_misuse_is_still_hard_including_known_rule_names) ... ok
+test_saved_requalification_json_readback_and_report_rebuild_are_identical (tests.unit.test_packet_v2_gate_contract.GateContractTests.test_saved_requalification_json_readback_and_report_rebuild_are_identical) ... ok
+test_standard_text_roles_normalize_in_both_directions_without_state_leak (tests.unit.test_packet_v2_gate_contract.GateContractTests.test_standard_text_roles_normalize_in_both_directions_without_state_leak) ... ok
+test_429_uses_new_attempt_releases_slots_in_backoff_and_preserves_config (tests.unit.test_packet_v2_transport_pg.PacketV2TransportPG.test_429_uses_new_attempt_releases_slots_in_backoff_and_preserves_config) ... ok
+test_actual_http_inflight_never_exceeds_four_shared_slots (tests.unit.test_packet_v2_transport_pg.PacketV2TransportPG.test_actual_http_inflight_never_exceeds_four_shared_slots) ... ok
+test_atomic_parent_pool_does_not_oversubscribe_concurrent_attempts (tests.unit.test_packet_v2_transport_pg.PacketV2TransportPG.test_atomic_parent_pool_does_not_oversubscribe_concurrent_attempts) ... ok
+test_child_attempts_share_parent_and_tighter_stage_batch_ceiling (tests.unit.test_packet_v2_transport_pg.PacketV2TransportPG.test_child_attempts_share_parent_and_tighter_stage_batch_ceiling) ... ok
+test_extract_and_judge_share_slots_attempt_budget_and_frozen_counts (tests.unit.test_packet_v2_transport_pg.PacketV2TransportPG.test_extract_and_judge_share_slots_attempt_budget_and_frozen_counts) ... ok
+test_frozen_nonbaseline_params_retry_receipt_and_total_reserve_agree (tests.unit.test_packet_v2_transport_pg.PacketV2TransportPG.test_frozen_nonbaseline_params_retry_receipt_and_total_reserve_agree) ... ok
+test_judgment_429_exhaustion_is_rejected_and_next_call_can_send (tests.unit.test_packet_v2_transport_pg.PacketV2TransportPG.test_judgment_429_exhaustion_is_rejected_and_next_call_can_send) ... ok
+test_narrative_ledger_failure_does_not_erase_existing_transport_audit (tests.unit.test_packet_v2_transport_pg.PacketV2TransportPG.test_narrative_ledger_failure_does_not_erase_existing_transport_audit) ... ok
+test_p2_2_real_quota_guard_explicit_rejection_and_local_open_are_zero (tests.unit.test_packet_v2_transport_pg.PacketV2TransportPG.test_p2_2_real_quota_guard_explicit_rejection_and_local_open_are_zero) ... ok
+test_p2_3_actual_transport_uses_same_tokenizer_receipt_as_admission (tests.unit.test_packet_v2_transport_pg.PacketV2TransportPG.test_p2_3_actual_transport_uses_same_tokenizer_receipt_as_admission) ... ok
+test_quota_or_processing_signs_in_429_are_not_replayed (tests.unit.test_packet_v2_transport_pg.PacketV2TransportPG.test_quota_or_processing_signs_in_429_are_not_replayed) ... ok
+test_reservation_idempotent_settlement_unknown_cost_and_overrun_disclosure (tests.unit.test_packet_v2_transport_pg.PacketV2TransportPG.test_reservation_idempotent_settlement_unknown_cost_and_overrun_disclosure) ... ok
+test_retry_after_precedence_and_exponential_jitter_cap (tests.unit.test_packet_v2_transport_pg.PacketV2TransportPG.test_retry_after_precedence_and_exponential_jitter_cap) ... ok
+test_sent_timeouts_and_5xx_never_replay_and_cost_stays_unknown (tests.unit.test_packet_v2_transport_pg.PacketV2TransportPG.test_sent_timeouts_and_5xx_never_replay_and_cost_stays_unknown) ... ok
+test_cached_span_rebind_checks_acl_live_bytes_and_new_source_identity (tests.unit.test_packet_narrative.NarrativeTests.test_cached_span_rebind_checks_acl_live_bytes_and_new_source_identity) ... ok
+test_empty_incomplete_directory_and_atomic_table_cannot_claim_absence (tests.unit.test_packet_narrative.NarrativeTests.test_empty_incomplete_directory_and_atomic_table_cannot_claim_absence) ... ok
+test_explicit_document_scope_has_no_keyword_filter_and_changes_preparation_identity (tests.unit.test_packet_narrative.NarrativeTests.test_explicit_document_scope_has_no_keyword_filter_and_changes_preparation_identity) ... ok
+test_explicit_relation_projects_both_sides_across_check_bindings (tests.unit.test_packet_narrative.NarrativeTests.test_explicit_relation_projects_both_sides_across_check_bindings) ... ok
+test_final_serialized_materials_and_final_message_capacity_both_bind (tests.unit.test_packet_narrative.NarrativeTests.test_final_serialized_materials_and_final_message_capacity_both_bind) ... ok
+test_isolated_rejection_and_broken_relation_preserve_valid_facts_with_notices (tests.unit.test_packet_narrative.NarrativeTests.test_isolated_rejection_and_broken_relation_preserve_valid_facts_with_notices) ... ok
+test_local_dependencies_and_capacity_keep_denominator (tests.unit.test_packet_narrative.NarrativeTests.test_local_dependencies_and_capacity_keep_denominator) ... ok
+test_neutral_content_roundtrip_changes_binding_without_mutating_old_version (tests.unit.test_packet_narrative.NarrativeTests.test_neutral_content_roundtrip_changes_binding_without_mutating_old_version) ... ok
+test_parse_failures_and_rejected_only_column_never_mean_unmentioned (tests.unit.test_packet_narrative.NarrativeTests.test_parse_failures_and_rejected_only_column_never_mean_unmentioned) ... ok
+test_physical_dedup_cannot_leak_a_broken_relation_into_an_independent_check (tests.unit.test_packet_narrative.NarrativeTests.test_physical_dedup_cannot_leak_a_broken_relation_into_an_independent_check) ... ok
+test_physical_dedup_preserves_bindings_states_dates_and_overlap (tests.unit.test_packet_narrative.NarrativeTests.test_physical_dedup_preserves_bindings_states_dates_and_overlap) ... ok
+test_recovery_is_unique_contiguous_and_only_whitespace_escape_normalization (tests.unit.test_packet_narrative.NarrativeTests.test_recovery_is_unique_contiguous_and_only_whitespace_escape_normalization) ... ok
+test_stage_thinking_is_independent_and_frozen_in_content_identity (tests.unit.test_packet_narrative.NarrativeTests.test_stage_thinking_is_independent_and_frozen_in_content_identity) ... ok
+test_three_node_relation_failure_closes_material_and_gap_dependencies (tests.unit.test_packet_narrative.NarrativeTests.test_three_node_relation_failure_closes_material_and_gap_dependencies) ... ok
+test_unattributable_rejection_warns_all_applicable_columns_and_keeps_pairs (tests.unit.test_packet_narrative.NarrativeTests.test_unattributable_rejection_warns_all_applicable_columns_and_keeps_pairs) ... ok
+test_host_single_scope_removes_closed_field_and_prose_is_never_inferred (tests.unit.test_packet_narrative.OutputContractTests.test_host_single_scope_removes_closed_field_and_prose_is_never_inferred) ... ok
+test_menu_plus_evidence_fault_and_duplicate_evidence_fault_are_not_repaired (tests.unit.test_packet_narrative.OutputContractTests.test_menu_plus_evidence_fault_and_duplicate_evidence_fault_are_not_repaired) ... ok
+test_pure_menu_repair_preserves_rejected_first_and_never_overwrites_adopted (tests.unit.test_packet_narrative.OutputContractTests.test_pure_menu_repair_preserves_rejected_first_and_never_overwrites_adopted) ... ok
+test_all_proposals_rejected_is_undetermined_not_unmentioned (tests.unit.test_packet_narrative_policy.NarrativePolicyTests.test_all_proposals_rejected_is_undetermined_not_unmentioned) ... ok
+test_broken_column_binding_uses_trusted_unit_applicability (tests.unit.test_packet_narrative_policy.NarrativePolicyTests.test_broken_column_binding_uses_trusted_unit_applicability) ... ok
+test_entire_segment_failure_blocks_bound_pairs_and_preserves_denominator (tests.unit.test_packet_narrative_policy.NarrativePolicyTests.test_entire_segment_failure_blocks_bound_pairs_and_preserves_denominator) ... ok
+test_rejection_in_one_segment_and_valid_fact_in_another_keeps_notice (tests.unit.test_packet_narrative_policy.NarrativePolicyTests.test_rejection_in_one_segment_and_valid_fact_in_another_keeps_notice) ... ok
+test_relation_missing_end_warns_transitive_dependencies_and_keeps_valid_text (tests.unit.test_packet_narrative_policy.NarrativePolicyTests.test_relation_missing_end_warns_transitive_dependencies_and_keeps_valid_text) ... ok
+test_report_notices_survive_rebuild_without_changing_conclusions (tests.unit.test_packet_narrative_policy.NarrativePolicyTests.test_report_notices_survive_rebuild_without_changing_conclusions) ... ok
+test_same_discard_across_columns_counts_once_per_object_check (tests.unit.test_packet_narrative_policy.NarrativePolicyTests.test_same_discard_across_columns_counts_once_per_object_check) ... ok
+test_single_rejection_warns_column_and_pairs_without_blocking (tests.unit.test_packet_narrative_policy.NarrativePolicyTests.test_single_rejection_warns_column_and_pairs_without_blocking) ... ok
+test_unattributable_proposal_warns_unit_columns_and_missing_unit_warns_segment (tests.unit.test_packet_narrative_policy.NarrativePolicyTests.test_unattributable_proposal_warns_unit_columns_and_missing_unit_warns_segment) ... ok
+test_rejected_http_send_requires_a_zero_settled_fee_receipt (tests.unit.test_packet_narrative_pg.NarrativeDispatchEvidenceTests.test_rejected_http_send_requires_a_zero_settled_fee_receipt) ... ok
+test_zero_fee_cannot_override_unknown_send_or_observed_delivery (tests.unit.test_packet_narrative_pg.NarrativeDispatchEvidenceTests.test_zero_fee_cannot_override_unknown_send_or_observed_delivery) ... ok
+test_all_shared_dependencies_failed_is_zero_judgment_not_unmentioned (tests.unit.test_packet_narrative_pg.NarrativePG.test_all_shared_dependencies_failed_is_zero_judgment_not_unmentioned) ... ok
+test_boundary_stops_before_between_and_after_segments_seal_partial_results (tests.unit.test_packet_narrative_pg.NarrativePG.test_boundary_stops_before_between_and_after_segments_seal_partial_results) ... ok
+test_cancel_preserves_completed_segments_and_never_replays_unknown (tests.unit.test_packet_narrative_pg.NarrativePG.test_cancel_preserves_completed_segments_and_never_replays_unknown) ... ok
+test_cancel_with_all_shared_checks_blocked_still_marks_parent_cancelled (tests.unit.test_packet_narrative_pg.NarrativePG.test_cancel_with_all_shared_checks_blocked_still_marks_parent_cancelled) ... ok
+test_competing_runs_prepare_each_segment_only_once (tests.unit.test_packet_narrative_pg.NarrativePG.test_competing_runs_prepare_each_segment_only_once) ... ok
+test_crash_after_response_checkpoint_recovers_without_resend (tests.unit.test_packet_narrative_pg.NarrativePG.test_crash_after_response_checkpoint_recovers_without_resend) ... Tool runtime execution failed for run da59e881-880b-4f17-9930-7a9aeab0d78f
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/deep_agent_tool_runtime_service.py", line 4476, in run_tool_runtime_agent
+    result=run_packets(table_rows,version_meta,budget=loop_budget,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/per_check_packet_service.py", line 381, in run
+    return _run_v2(host, version, budget=budget, call_model=call_model, kwargs=kwargs,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/per_check_packet_service.py", line 921, in _run_v2
+    preparation = prepare_narrative(conn,host,frozen,snapshot,preparation,parent_budget,call_model,kwargs,check)
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/packet_narrative_runtime.py", line 230, in prepare
+    result = narrative.process(segment,response)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1124, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1128, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1189, in _execute_mock_call
+    result = effect(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/tests/unit/test_packet_narrative_pg.py", line 641, in crash_once
+    if len(processed)==2:raise RuntimeError('synthetic processing crash after durable raw response')
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+RuntimeError: synthetic processing crash after durable raw response
+Streamed deep_agent execution failed for run_id=da59e881-880b-4f17-9930-7a9aeab0d78f
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/deep_agent_tool_runtime_service.py", line 4476, in run_tool_runtime_agent
+    result=run_packets(table_rows,version_meta,budget=loop_budget,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/per_check_packet_service.py", line 381, in run
+    return _run_v2(host, version, budget=budget, call_model=call_model, kwargs=kwargs,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/per_check_packet_service.py", line 921, in _run_v2
+    preparation = prepare_narrative(conn,host,frozen,snapshot,preparation,parent_budget,call_model,kwargs,check)
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/packet_narrative_runtime.py", line 230, in prepare
+    result = narrative.process(segment,response)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1124, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1128, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1189, in _execute_mock_call
+    result = effect(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/tests/unit/test_packet_narrative_pg.py", line 641, in crash_once
+    if len(processed)==2:raise RuntimeError('synthetic processing crash after durable raw response')
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+RuntimeError: synthetic processing crash after durable raw response
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/skill_run_service.py", line 1251, in _finish_streamed_execution
+    result = execute_fn()
+             ^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/skill_run_service.py", line 978, in <lambda>
+    return _finish_streamed_execution(run_id, version, runtime_mode, lambda: _execute_deep_agent(
+                                                                             ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/general_run_lifecycle_service.py", line 464, in wrapped
+    result = fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/general_task_service.py", line 5938, in _execute_deep_agent
+    return run_tool_runtime_agent(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/deep_agent_tool_runtime_service.py", line 7030, in run_tool_runtime_agent
+    raise DeepAgentError(
+app.services.general_agent_runtime_service.DeepAgentError: tool runtime failed: synthetic processing crash after durable raw response
+public run-stream error for run_id=da59e881-880b-4f17-9930-7a9aeab0d78f
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/deep_agent_tool_runtime_service.py", line 4476, in run_tool_runtime_agent
+    result=run_packets(table_rows,version_meta,budget=loop_budget,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/per_check_packet_service.py", line 381, in run
+    return _run_v2(host, version, budget=budget, call_model=call_model, kwargs=kwargs,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/per_check_packet_service.py", line 921, in _run_v2
+    preparation = prepare_narrative(conn,host,frozen,snapshot,preparation,parent_budget,call_model,kwargs,check)
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/packet_narrative_runtime.py", line 230, in prepare
+    result = narrative.process(segment,response)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1124, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1128, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1189, in _execute_mock_call
+    result = effect(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/tests/unit/test_packet_narrative_pg.py", line 641, in crash_once
+    if len(processed)==2:raise RuntimeError('synthetic processing crash after durable raw response')
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+RuntimeError: synthetic processing crash after durable raw response
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/skill_run_service.py", line 997, in generate
+    result = await asyncio.to_thread(_run_deep_agent_sync)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/asyncio/threads.py", line 25, in to_thread
+    return await loop.run_in_executor(None, func_call)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/concurrent/futures/thread.py", line 58, in run
+    result = self.fn(*self.args, **self.kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/skill_run_service.py", line 978, in _run_deep_agent_sync
+    return _finish_streamed_execution(run_id, version, runtime_mode, lambda: _execute_deep_agent(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/skill_run_service.py", line 1251, in _finish_streamed_execution
+    result = execute_fn()
+             ^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/skill_run_service.py", line 978, in <lambda>
+    return _finish_streamed_execution(run_id, version, runtime_mode, lambda: _execute_deep_agent(
+                                                                             ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/general_run_lifecycle_service.py", line 464, in wrapped
+    result = fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/general_task_service.py", line 5938, in _execute_deep_agent
+    return run_tool_runtime_agent(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/deep_agent_tool_runtime_service.py", line 7030, in run_tool_runtime_agent
+    raise DeepAgentError(
+app.services.general_agent_runtime_service.DeepAgentError: tool runtime failed: synthetic processing crash after durable raw response
+ok
+test_crash_before_response_commit_never_reissues_that_segment (tests.unit.test_packet_narrative_pg.NarrativePG.test_crash_before_response_commit_never_reissues_that_segment) ... ok
+test_failed_shared_column_blocks_only_its_checks_and_denominator_balances (tests.unit.test_packet_narrative_pg.NarrativePG.test_failed_shared_column_blocks_only_its_checks_and_denominator_balances) ... ok
+test_fatal_extraction_stops_all_new_dispatch_and_preserves_denominator (tests.unit.test_packet_narrative_pg.NarrativePG.test_fatal_extraction_stops_all_new_dispatch_and_preserves_denominator) ... ok
+test_format_followup_uses_one_repair_and_saved_first_answer_survives_readback (tests.unit.test_packet_narrative_pg.NarrativePG.test_format_followup_uses_one_repair_and_saved_first_answer_survives_readback) ... ok
+test_gate_replacement_admission_uses_fresh_contract_same_input_and_original_pool (tests.unit.test_packet_narrative_pg.NarrativePG.test_gate_replacement_admission_uses_fresh_contract_same_input_and_original_pool) ... ok
+test_half_commit_recovery_rejects_page_or_preparation_drift (tests.unit.test_packet_narrative_pg.NarrativePG.test_half_commit_recovery_rejects_page_or_preparation_drift) ... General task 7b92b745-4fd5-458f-a0db-ed4a829b31e2 failed
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/deep_agent_tool_runtime_service.py", line 4476, in run_tool_runtime_agent
+    result=run_packets(table_rows,version_meta,budget=loop_budget,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/per_check_packet_service.py", line 381, in run
+    return _run_v2(host, version, budget=budget, call_model=call_model, kwargs=kwargs,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/per_check_packet_service.py", line 966, in _run_v2
+    raise ItemIdentityError('packet_v2_plan_identity_drift')
+app.services.check_items_contract.ItemIdentityError: packet_v2_plan_identity_drift
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/general_task_service.py", line 6223, in _run_task
+    result = _execute_deep_agent(
+             ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/general_run_lifecycle_service.py", line 464, in wrapped
+    result = fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/general_task_service.py", line 5938, in _execute_deep_agent
+    return run_tool_runtime_agent(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/deep_agent_tool_runtime_service.py", line 7021, in run_tool_runtime_agent
+    raise fatal from exc
+app.services.general_agent_runtime_service.DeepAgentError: packet_v2_plan_identity_drift
+General task d98eb441-ebcc-41d5-b3f6-e2fff82739e8 failed
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/deep_agent_tool_runtime_service.py", line 4476, in run_tool_runtime_agent
+    result=run_packets(table_rows,version_meta,budget=loop_budget,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/per_check_packet_service.py", line 381, in run
+    return _run_v2(host, version, budget=budget, call_model=call_model, kwargs=kwargs,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/per_check_packet_service.py", line 941, in _run_v2
+    raise ItemIdentityError('packet_v2_plan_preparation_drift')
+app.services.check_items_contract.ItemIdentityError: packet_v2_plan_preparation_drift
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/general_task_service.py", line 6223, in _run_task
+    result = _execute_deep_agent(
+             ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/general_run_lifecycle_service.py", line 464, in wrapped
+    result = fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/general_task_service.py", line 5938, in _execute_deep_agent
+    return run_tool_runtime_agent(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/deep_agent_tool_runtime_service.py", line 7021, in run_tool_runtime_agent
+    raise fatal from exc
+app.services.general_agent_runtime_service.DeepAgentError: packet_v2_plan_preparation_drift
+ok
+test_invalid_complete_aggregate_is_still_a_hard_identity_failure (tests.unit.test_packet_narrative_pg.NarrativePG.test_invalid_complete_aggregate_is_still_a_hard_identity_failure) ... Streamed deep_agent execution failed for run_id=4efbcf16-593b-4edb-b77d-fb94c8919e06
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/deep_agent_tool_runtime_service.py", line 4476, in run_tool_runtime_agent
+    result=run_packets(table_rows,version_meta,budget=loop_budget,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/per_check_packet_service.py", line 381, in run
+    return _run_v2(host, version, budget=budget, call_model=call_model, kwargs=kwargs,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/per_check_packet_service.py", line 921, in _run_v2
+    preparation = prepare_narrative(conn,host,frozen,snapshot,preparation,parent_budget,call_model,kwargs,check)
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/packet_narrative_runtime.py", line 133, in prepare
+    result = unseal(cached,root_input,version_id=version_id)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/packet_narrative_runtime.py", line 31, in unseal
+    raise ItemIdentityError('narrative_checkpoint_seal_invalid')
+app.services.check_items_contract.ItemIdentityError: narrative_checkpoint_seal_invalid
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/skill_run_service.py", line 1251, in _finish_streamed_execution
+    result = execute_fn()
+             ^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/skill_run_service.py", line 978, in <lambda>
+    return _finish_streamed_execution(run_id, version, runtime_mode, lambda: _execute_deep_agent(
+                                                                             ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/general_run_lifecycle_service.py", line 464, in wrapped
+    result = fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/general_task_service.py", line 5938, in _execute_deep_agent
+    return run_tool_runtime_agent(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/deep_agent_tool_runtime_service.py", line 7021, in run_tool_runtime_agent
+    raise fatal from exc
+app.services.general_agent_runtime_service.DeepAgentError: narrative_checkpoint_seal_invalid
+public run-stream error for run_id=4efbcf16-593b-4edb-b77d-fb94c8919e06
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/deep_agent_tool_runtime_service.py", line 4476, in run_tool_runtime_agent
+    result=run_packets(table_rows,version_meta,budget=loop_budget,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/per_check_packet_service.py", line 381, in run
+    return _run_v2(host, version, budget=budget, call_model=call_model, kwargs=kwargs,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/per_check_packet_service.py", line 921, in _run_v2
+    preparation = prepare_narrative(conn,host,frozen,snapshot,preparation,parent_budget,call_model,kwargs,check)
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/packet_narrative_runtime.py", line 133, in prepare
+    result = unseal(cached,root_input,version_id=version_id)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/packet_narrative_runtime.py", line 31, in unseal
+    raise ItemIdentityError('narrative_checkpoint_seal_invalid')
+app.services.check_items_contract.ItemIdentityError: narrative_checkpoint_seal_invalid
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/skill_run_service.py", line 997, in generate
+    result = await asyncio.to_thread(_run_deep_agent_sync)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/asyncio/threads.py", line 25, in to_thread
+    return await loop.run_in_executor(None, func_call)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/concurrent/futures/thread.py", line 58, in run
+    result = self.fn(*self.args, **self.kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/skill_run_service.py", line 978, in _run_deep_agent_sync
+    return _finish_streamed_execution(run_id, version, runtime_mode, lambda: _execute_deep_agent(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/skill_run_service.py", line 1251, in _finish_streamed_execution
+    result = execute_fn()
+             ^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/skill_run_service.py", line 978, in <lambda>
+    return _finish_streamed_execution(run_id, version, runtime_mode, lambda: _execute_deep_agent(
+                                                                             ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/general_run_lifecycle_service.py", line 464, in wrapped
+    result = fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/general_task_service.py", line 5938, in _execute_deep_agent
+    return run_tool_runtime_agent(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/deep_agent_tool_runtime_service.py", line 7021, in run_tool_runtime_agent
+    raise fatal from exc
+app.services.general_agent_runtime_service.DeepAgentError: narrative_checkpoint_seal_invalid
+ok
+test_invalid_incomplete_aggregate_cannot_resend_unknown_segment (tests.unit.test_packet_narrative_pg.NarrativePG.test_invalid_incomplete_aggregate_cannot_resend_unknown_segment) ... ok
+test_invalid_incomplete_aggregate_rebuilds_from_ledger_and_preserves_rejected_cache (tests.unit.test_packet_narrative_pg.NarrativePG.test_invalid_incomplete_aggregate_rebuilds_from_ledger_and_preserves_rejected_cache) ... ok
+test_narrative_time_is_charged_to_the_frozen_whole_record_budget (tests.unit.test_packet_narrative_pg.NarrativePG.test_narrative_time_is_charged_to_the_frozen_whole_record_budget) ... ok
+test_no_eligible_pairs_and_host_excluded_only_columns_skip_narrative (tests.unit.test_packet_narrative_pg.NarrativePG.test_no_eligible_pairs_and_host_excluded_only_columns_skip_narrative) ... ok
+test_page_insert_failure_rolls_back_pages_and_plan_metadata (tests.unit.test_packet_narrative_pg.NarrativePG.test_page_insert_failure_rolls_back_pages_and_plan_metadata) ... Tool runtime execution failed for run a343e4d8-741e-424e-9966-02e06b868a6e
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/deep_agent_tool_runtime_service.py", line 4476, in run_tool_runtime_agent
+    result=run_packets(table_rows,version_meta,budget=loop_budget,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/per_check_packet_service.py", line 381, in run
+    return _run_v2(host, version, budget=budget, call_model=call_model, kwargs=kwargs,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/per_check_packet_service.py", line 971, in _run_v2
+    execute(conn,"UPDATE general_runs SET options_json=(options_json::jsonb || jsonb_build_object('_packet_v2_blocked',%s::jsonb,'_packet_v2_plan',%s::jsonb))::text WHERE run_id=%s",
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1124, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1128, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1189, in _execute_mock_call
+    result = effect(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/tests/unit/test_packet_narrative_pg.py", line 535, in before_metadata
+    if "jsonb_build_object('_packet_v2_blocked'" in sql:raise RuntimeError('synthetic transaction interruption')
+                                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+RuntimeError: synthetic transaction interruption
+Streamed deep_agent execution failed for run_id=a343e4d8-741e-424e-9966-02e06b868a6e
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/deep_agent_tool_runtime_service.py", line 4476, in run_tool_runtime_agent
+    result=run_packets(table_rows,version_meta,budget=loop_budget,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/per_check_packet_service.py", line 381, in run
+    return _run_v2(host, version, budget=budget, call_model=call_model, kwargs=kwargs,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/per_check_packet_service.py", line 971, in _run_v2
+    execute(conn,"UPDATE general_runs SET options_json=(options_json::jsonb || jsonb_build_object('_packet_v2_blocked',%s::jsonb,'_packet_v2_plan',%s::jsonb))::text WHERE run_id=%s",
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1124, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1128, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1189, in _execute_mock_call
+    result = effect(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/tests/unit/test_packet_narrative_pg.py", line 535, in before_metadata
+    if "jsonb_build_object('_packet_v2_blocked'" in sql:raise RuntimeError('synthetic transaction interruption')
+                                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+RuntimeError: synthetic transaction interruption
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/skill_run_service.py", line 1251, in _finish_streamed_execution
+    result = execute_fn()
+             ^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/skill_run_service.py", line 978, in <lambda>
+    return _finish_streamed_execution(run_id, version, runtime_mode, lambda: _execute_deep_agent(
+                                                                             ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/general_run_lifecycle_service.py", line 464, in wrapped
+    result = fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/general_task_service.py", line 5938, in _execute_deep_agent
+    return run_tool_runtime_agent(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/deep_agent_tool_runtime_service.py", line 7030, in run_tool_runtime_agent
+    raise DeepAgentError(
+app.services.general_agent_runtime_service.DeepAgentError: tool runtime failed: synthetic transaction interruption
+public run-stream error for run_id=a343e4d8-741e-424e-9966-02e06b868a6e
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/deep_agent_tool_runtime_service.py", line 4476, in run_tool_runtime_agent
+    result=run_packets(table_rows,version_meta,budget=loop_budget,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/per_check_packet_service.py", line 381, in run
+    return _run_v2(host, version, budget=budget, call_model=call_model, kwargs=kwargs,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/per_check_packet_service.py", line 971, in _run_v2
+    execute(conn,"UPDATE general_runs SET options_json=(options_json::jsonb || jsonb_build_object('_packet_v2_blocked',%s::jsonb,'_packet_v2_plan',%s::jsonb))::text WHERE run_id=%s",
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1124, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1128, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1189, in _execute_mock_call
+    result = effect(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/tests/unit/test_packet_narrative_pg.py", line 535, in before_metadata
+    if "jsonb_build_object('_packet_v2_blocked'" in sql:raise RuntimeError('synthetic transaction interruption')
+                                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+RuntimeError: synthetic transaction interruption
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/skill_run_service.py", line 997, in generate
+    result = await asyncio.to_thread(_run_deep_agent_sync)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/asyncio/threads.py", line 25, in to_thread
+    return await loop.run_in_executor(None, func_call)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/concurrent/futures/thread.py", line 58, in run
+    result = self.fn(*self.args, **self.kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/skill_run_service.py", line 978, in _run_deep_agent_sync
+    return _finish_streamed_execution(run_id, version, runtime_mode, lambda: _execute_deep_agent(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/skill_run_service.py", line 1251, in _finish_streamed_execution
+    result = execute_fn()
+             ^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/skill_run_service.py", line 978, in <lambda>
+    return _finish_streamed_execution(run_id, version, runtime_mode, lambda: _execute_deep_agent(
+                                                                             ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/general_run_lifecycle_service.py", line 464, in wrapped
+    result = fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/general_task_service.py", line 5938, in _execute_deep_agent
+    return run_tool_runtime_agent(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/deep_agent_tool_runtime_service.py", line 7030, in run_tool_runtime_agent
+    raise DeepAgentError(
+app.services.general_agent_runtime_service.DeepAgentError: tool runtime failed: synthetic transaction interruption
+ok
+test_page_plan_atomic_commit_and_legacy_half_commit_recovery (tests.unit.test_packet_narrative_pg.NarrativePG.test_page_plan_atomic_commit_and_legacy_half_commit_recovery) ... Tool runtime execution failed for run dce9dc7e-53a1-4246-b287-74f98a693c07
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/deep_agent_tool_runtime_service.py", line 4476, in run_tool_runtime_agent
+    result=run_packets(table_rows,version_meta,budget=loop_budget,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/per_check_packet_service.py", line 381, in run
+    return _run_v2(host, version, budget=budget, call_model=call_model, kwargs=kwargs,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/per_check_packet_service.py", line 974, in _run_v2
+    rows = store.packet_items(conn,run_id)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1124, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1128, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1189, in _execute_mock_call
+    result = effect(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/tests/unit/test_packet_narrative_pg.py", line 392, in after_commit
+    crashed.append(1);raise RuntimeError('synthetic crash after page plan commit')
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+RuntimeError: synthetic crash after page plan commit
+Streamed deep_agent execution failed for run_id=dce9dc7e-53a1-4246-b287-74f98a693c07
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/deep_agent_tool_runtime_service.py", line 4476, in run_tool_runtime_agent
+    result=run_packets(table_rows,version_meta,budget=loop_budget,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/per_check_packet_service.py", line 381, in run
+    return _run_v2(host, version, budget=budget, call_model=call_model, kwargs=kwargs,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/per_check_packet_service.py", line 974, in _run_v2
+    rows = store.packet_items(conn,run_id)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1124, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1128, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1189, in _execute_mock_call
+    result = effect(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/tests/unit/test_packet_narrative_pg.py", line 392, in after_commit
+    crashed.append(1);raise RuntimeError('synthetic crash after page plan commit')
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+RuntimeError: synthetic crash after page plan commit
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/skill_run_service.py", line 1251, in _finish_streamed_execution
+    result = execute_fn()
+             ^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/skill_run_service.py", line 978, in <lambda>
+    return _finish_streamed_execution(run_id, version, runtime_mode, lambda: _execute_deep_agent(
+                                                                             ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/general_run_lifecycle_service.py", line 464, in wrapped
+    result = fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/general_task_service.py", line 5938, in _execute_deep_agent
+    return run_tool_runtime_agent(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/deep_agent_tool_runtime_service.py", line 7030, in run_tool_runtime_agent
+    raise DeepAgentError(
+app.services.general_agent_runtime_service.DeepAgentError: tool runtime failed: synthetic crash after page plan commit
+public run-stream error for run_id=dce9dc7e-53a1-4246-b287-74f98a693c07
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/deep_agent_tool_runtime_service.py", line 4476, in run_tool_runtime_agent
+    result=run_packets(table_rows,version_meta,budget=loop_budget,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/per_check_packet_service.py", line 381, in run
+    return _run_v2(host, version, budget=budget, call_model=call_model, kwargs=kwargs,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/per_check_packet_service.py", line 974, in _run_v2
+    rows = store.packet_items(conn,run_id)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1124, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1128, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1189, in _execute_mock_call
+    result = effect(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/tests/unit/test_packet_narrative_pg.py", line 392, in after_commit
+    crashed.append(1);raise RuntimeError('synthetic crash after page plan commit')
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+RuntimeError: synthetic crash after page plan commit
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/skill_run_service.py", line 997, in generate
+    result = await asyncio.to_thread(_run_deep_agent_sync)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/asyncio/threads.py", line 25, in to_thread
+    return await loop.run_in_executor(None, func_call)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/concurrent/futures/thread.py", line 58, in run
+    result = self.fn(*self.args, **self.kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/skill_run_service.py", line 978, in _run_deep_agent_sync
+    return _finish_streamed_execution(run_id, version, runtime_mode, lambda: _execute_deep_agent(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/skill_run_service.py", line 1251, in _finish_streamed_execution
+    result = execute_fn()
+             ^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/skill_run_service.py", line 978, in <lambda>
+    return _finish_streamed_execution(run_id, version, runtime_mode, lambda: _execute_deep_agent(
+                                                                             ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/general_run_lifecycle_service.py", line 464, in wrapped
+    result = fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/general_task_service.py", line 5938, in _execute_deep_agent
+    return run_tool_runtime_agent(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/app/services/deep_agent_tool_runtime_service.py", line 7030, in run_tool_runtime_agent
+    raise DeepAgentError(
+app.services.general_agent_runtime_service.DeepAgentError: tool runtime failed: synthetic crash after page plan commit
+ok
+test_policy_reprocesses_signed_raw_response_without_new_extraction_or_attempt (tests.unit.test_packet_narrative_pg.NarrativePG.test_policy_reprocesses_signed_raw_response_without_new_extraction_or_attempt) ... ok
+test_pre_send_refusal_can_resume_across_runs_but_sent_timeout_cannot (tests.unit.test_packet_narrative_pg.NarrativePG.test_pre_send_refusal_can_resume_across_runs_but_sent_timeout_cannot) ... ok
+test_real_preparation_checkpoint_manifest_readback_and_cross_run_cache (tests.unit.test_packet_narrative_pg.NarrativePG.test_real_preparation_checkpoint_manifest_readback_and_cross_run_cache) ... ok
+test_rejected_only_proposals_warn_items_and_judgment_still_runs (tests.unit.test_packet_narrative_pg.NarrativePG.test_rejected_only_proposals_warn_items_and_judgment_still_runs) ... ok
+test_simultaneous_evidence_error_has_no_format_followup (tests.unit.test_packet_narrative_pg.NarrativePG.test_simultaneous_evidence_error_has_no_format_followup) ... ok
+test_transport_fee_evidence_controls_cross_run_resume (tests.unit.test_packet_narrative_pg.NarrativePG.test_transport_fee_evidence_controls_cross_run_resume) ... ok
+test_response_absence_is_separate_from_unknown_reasoning_usage (tests.unit.test_b2_fix11.Capacity11Tests.test_response_absence_is_separate_from_unknown_reasoning_usage) ... ok
+test_verified_optional_budget_top_level_and_no_unsupported_silent_send (tests.unit.test_b2_fix11.Capacity11Tests.test_verified_optional_budget_top_level_and_no_unsupported_silent_send) ... ok
+test_visible_and_thinking_are_separately_bounded_and_frozen (tests.unit.test_b2_fix11.Capacity11Tests.test_visible_and_thinking_are_separately_bounded_and_frozen) ... ok
+test_historical_latch_does_not_block_and_exact_remaining_boundary (tests.unit.test_b2_fix11.Pool11Tests.test_historical_latch_does_not_block_and_exact_remaining_boundary) ... ok
+test_observed_overrun_settles_actual_discloses_and_continues_in_all_scopes (tests.unit.test_b2_fix11.Pool11Tests.test_observed_overrun_settles_actual_discloses_and_continues_in_all_scopes) ... ok
+test_stage_insufficient_does_not_partially_reserve_ancestor (tests.unit.test_b2_fix11.Pool11Tests.test_stage_insufficient_does_not_partially_reserve_ancestor) ... ok
+test_unknown_stays_reserved_until_known_and_actual_can_exhaust_ancestor (tests.unit.test_b2_fix11.Pool11Tests.test_unknown_stays_reserved_until_known_and_actual_can_exhaust_ancestor) ... ok
+test_real_wire_shape_and_returned_absence_are_audited (tests.unit.test_b2_fix11.Transport11Tests.test_real_wire_shape_and_returned_absence_are_audited) ... ok
+test_returned_reasoning_on_disabled_is_charged_then_stopped_without_retry (tests.unit.test_b2_fix11.Transport11Tests.test_returned_reasoning_on_disabled_is_charged_then_stopped_without_retry) ... ok
+
+----------------------------------------------------------------------
+Ran 140 tests in 106.451s
+
+OK
