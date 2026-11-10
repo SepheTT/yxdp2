@@ -21,7 +21,7 @@ void(async()=>{
   const view=render(<UserTableReviewSummary runId="run1"/>);
   await waitFor(()=>assert.ok(view.getByText('组1')));
   assert.equal(view.getByText('组1').closest('tr')?.textContent,'组1不合理—查看');
-  assert.ok(view.getByRole('button',{name:'问题 1'}));
+  assert.ok(view.getByRole('button',{name:'有问题 1'}));
   assert.deepEqual(itemReads,[]);
   assert.doesNotMatch(document.body.textContent || '',/合成疗程原因/);
   fireEvent.click(view.getByText('组1'));

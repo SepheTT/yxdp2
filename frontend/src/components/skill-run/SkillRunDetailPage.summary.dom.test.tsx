@@ -104,8 +104,8 @@ async function batchCase() {
   const rows = () => [...section.querySelectorAll("tbody tr")];
   await waitFor(() => assert.equal(rows().length, 3));
   assert.equal(view.getByRole("tab", { name: "结果" }).getAttribute("aria-selected"), "true");
-  assert.match(view.container.textContent || "", /3 份：问题 1、需核对 0、没查完 1、没问题 1/);
-  for (const name of ["全部 3", "问题 1", "没查完 1", "没问题 1"]) assert.ok(view.getByRole("button", { name }));
+  assert.match(view.container.textContent || "", /3 份：有问题 1、需人工 0、未完成 1、正常 1/);
+  for (const name of ["全部 3", "有问题 1", "未完成 1", "正常 1"]) assert.ok(view.getByRole("button", { name }));
   assert.doesNotMatch(view.container.textContent || "", /分析结果包含 1 个字段/);
   for (const [i, item] of batchSummary.items.entries()) {
     const sheet = await openRecord(rows()[i]);
@@ -174,8 +174,8 @@ async function queuedBatchCase() {
   await waitFor(() => assert.ok(view.queryByTestId("batch-check-summary")));
   const section = view.getByTestId("batch-check-summary");
   await waitFor(() => assert.equal(section.querySelectorAll("tbody tr").length, 3));
-  assert.match(view.container.textContent || "", /3 份：问题 0、需核对 0、没查完 3、没问题 0/);
-  assert.ok(view.getByRole("button", { name: "没查完 3" }));
+  assert.match(view.container.textContent || "", /3 份：有问题 0、需人工 0、未完成 3、正常 0/);
+  assert.ok(view.getByRole("button", { name: "未完成 3" }));
   assert.match(view.container.textContent || "", /正在逐份处理/);
   for (const row of [...section.querySelectorAll("tbody tr")]) {
     assert.equal(within(await openRecord(row)).queryAllByRole("link", { name: "查看子报告" }).length, 0);

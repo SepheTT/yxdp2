@@ -212,6 +212,7 @@ def derive(report=None, *, status=None, trace=None, reason=None, version=None):
     report = report or {}
     question = question_report(report, version)
     pending, manual = [], []
+    unfinished_reasons = []
     known = False
     expected = None
     issue_count = done = 0
@@ -237,7 +238,9 @@ def derive(report=None, *, status=None, trace=None, reason=None, version=None):
             label = (i.get('object_name') or '') + ' · ' + (i.get('check_label') or '检查项')
             state = i.get('completion_state')
             if i.get('conclusion_code') == 'not_checked' or state == 'not_checked' or i.get('origin') == 'host_missing':
-                pending.append(_pending(label, i.get('reason')))
+                why = pending_reason(i)
+                pending.append(_pending(label, why))
+                unfinished_reasons.append(why)
             elif state == 'manual_required' or i.get('conclusion_code') == 'manual_required' or i.get('gap_reasons'):
                 manual.append(_pending(label, pending_reason(i), manual=True))
             else:
@@ -378,7 +381,9 @@ def derive(report=None, *, status=None, trace=None, reason=None, version=None):
     if question_scoped_delivery(report, version) and material_delivery_missing(report):
         scope_note = ('本次按问题读取；其余预先整理的条目未全读，尚未确认是否属于本次要求。'
             '完成判断另以明确缺口、执行中断及实际提交为准。')
+    from collections import Counter
     return dict(state=state, label=label, coverage_known=known, expected=expected, scope_note=scope_note,
+        **(dict(unfinished_reasons=[dict(reason=why, count=count) for why, count in Counter(unfinished_reasons).items()]) if unfinished_reasons else {}),
         checked=done, manual_count=len(manual), issue_count=issue_count,
         pending=pending, manual=manual, stop_reasons=[stop_label(c) + ('（各项结论已全部提交）' if after_all_submitted else '')
             for c in stops if c != 'findings_complete'],

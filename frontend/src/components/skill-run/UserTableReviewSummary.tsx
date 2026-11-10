@@ -14,7 +14,7 @@ import { CheckRunnerReport, type CheckRunnerReportValue } from './CheckRunnerRep
 import { CheckRunnerSummary, type CheckRunnerSummaryValue } from './CheckRunnerSummary';
 type Basis = { kind: 'record'; row: number; column_name: string; value: string; quote: string } | { kind?: 'kb'; source_ref: string; document_name: string; page_no: number; quote: string };
 type Finding = { verdict: string; reason: string; basis?: Basis[]; [key: string]: unknown };
-type Item = { retry_available?: boolean; verdict?: string | null; item_index: number; group_key: string | null; row_indices: number[]; status: string; execution_status?: string; attempt?: number; error_code?: string; cell_refs?: Record<string,{file_id:string; file_hash:string; sheet:string; coordinate:string}>; result?: { display?: ResultDisplay; verdict?: string; findings: Finding[]; check_items_report?: CheckItemsReportValue; check_runner_report?: CheckRunnerReportValue }; child_run?: { run_id: string; skill_id: string; skill_version_id: string; source_refs?: unknown[] } | null; tool_calls?: unknown[]; deliveries?: unknown[] };
+type Item = { retry_available?: boolean; retry_block_reason?: string | null; verdict?: string | null; item_index: number; group_key: string | null; row_indices: number[]; status: string; execution_status?: string; attempt?: number; error_code?: string; cell_refs?: Record<string,{file_id:string; file_hash:string; sheet:string; coordinate:string}>; result?: { display?: ResultDisplay; verdict?: string; findings: Finding[]; check_items_report?: CheckItemsReportValue; check_runner_report?: CheckRunnerReportValue }; child_run?: { run_id: string; skill_id: string; skill_version_id: string; source_refs?: unknown[] } | null; tool_calls?: unknown[]; deliveries?: unknown[] };
 type Summary = { can_continue?: boolean; completion_counts?: import("@/lib/check-result-completion").CheckCompletionCounts; owner_user_id?: string; completion?: {notice:string}; check_runner_summary?: CheckRunnerSummaryValue; status: string; counts: Record<string, number>; items: Item[] };
 export function tableReviewDownloadName(date = new Date()) {
   const pad = (n: number) => String(n).padStart(2,'0');
@@ -92,12 +92,14 @@ export function UserTableReviewSummary({ runId, runStatus, embedded = false, onR
       setActionError('停止审核没成功，请稍后重试；也可以刷新结果确认当前状态。');
     }
   }
+  const capacityCount=summary?.items.filter(i=>i.retry_block_reason).length||0;
   const failedGroups = summary?.items.filter(i => i.retry_available === true).length || 0;
   return <section className="space-y-4 rounded-[10px] border border-faint bg-surface px-6 py-4" data-testid="user-table-summary"><h2 className="font-semibold">多份运行结果</h2>
     <div className="flex flex-wrap gap-2"><Button variant="outline" onClick={()=>void refresh()}>刷新结果</Button>
       {!embedded && (active || stopPhase !== 'idle') ? <Button variant="outline" disabled={!canExecute || stopping} title={!canExecute ? readOnlyReason : undefined} onClick={()=>void stop()}>{stopping ? '停止中…' : '停止'}</Button> : null}
-      <Button variant="outline" disabled={busy || !canExecute || !summary?.can_continue || failedGroups === 0 || active || stopping} title={!canExecute ? readOnlyReason : undefined} onClick={()=>void rerunFailed(failedGroups)}>补跑没查完的（{failedGroups}）</Button>
+      {failedGroups>0&&<Button variant="outline" disabled={busy || !canExecute || !summary?.can_continue || failedGroups === 0 || active || stopping} title={!canExecute ? readOnlyReason : undefined} onClick={()=>void rerunFailed(failedGroups)}>补跑未完成的（{failedGroups}）</Button>}
     </div>
+    {capacityCount>0&&<p className="text-sm text-muted-foreground">另有 {capacityCount} 份资料太多，补跑也无法完成，需要缩小技能里的资料范围后重新生成版本。</p>}
     {summary ? <BatchReportCard runId={runId} runStatus={status} onDownloadDetails={embedded ? undefined : download} /> : null}
     {error || actionError ? <p role="alert">{actionError || error}</p> : null}
     {summary && !canExecute ? <p className="text-sm text-muted-foreground">{readOnlyReason}</p> : null}

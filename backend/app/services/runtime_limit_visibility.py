@@ -203,9 +203,9 @@ LIMITS = {
     'input_cap': ('S', 'tokens', '单次输入放不下本次所需内容'),
     'cumulative_input_cap': ('C', 'tokens', '本次剩余额度不足以继续并完成收尾'),
     'output_cap': ('O', 'tokens', '本次输出达到上限，部分结果尚未完整提交'),
-    'max_steps': ('max_steps', 'calls', '本次工具调用次数已用完'),
-    'max_rounds': ('max_rounds', 'calls', '本次模型轮次已用完'),
-    'model_attempt_cap': ('max_attempts', 'calls', '本次模型调用次数已用完'),
+    'max_steps': ('max_steps', 'calls', '本次检查已达到处理次数上限'),
+    'max_rounds': ('max_rounds', 'calls', '本次检查已达到处理次数上限'),
+    'model_attempt_cap': ('max_attempts', 'calls', '本次检查已达到处理次数上限'),
     'time_cap': ('T', 'seconds', '本次剩余时间不足以继续'),
     'node_time_cap': ('item_seconds', 'seconds', '部分对象或步骤的处理时间已用完'),
     'read_window_cap': ('read.max_chars', 'chars', '部分资料尚未完整交付'),
@@ -437,7 +437,7 @@ def message(entries, *, report=None, completion=None, version=None):
             return (f'本次按问题读取，覆盖范围待核对；{material_scope}{expected}条材料、实际交付{delivered}条，'
                 '其余条目未全读，尚未确认是否属于本次要求；请按当前问题核对范围，必要时补读。')
         if completion and completion['state'] == 'incomplete' and (model_gap or missing_delivery):
-            text = '本次未完成' + ('：模型说明仍有要求未检查' if model_gap else '')
+            text = '本次未完成' + ('：仍有要求未检查' if model_gap else '')
             if type(expected) is int and type(delivered) is int and expected > delivered:
                 text += f'；{material_scope}{expected}条材料、实际交付{delivered}条，尚有{expected-delivered}条未交付'
             elif expected == 0:
@@ -478,9 +478,9 @@ def message(entries, *, report=None, completion=None, version=None):
         text = LIMITS[entry['code']][2] + '；请明确所需来源，并核对完整原文。'
     else:
         source = {'platform_default':'平台规则', 'skill_declared':'技能声明', 'frozen':'本次运行已确定的额度',
-            'environment':'运行配置', 'model_registry':'模型容量', 'unknown':'具体来源未记录'}.get(entry.get('source'), '具体来源未记录')
+            'environment':'运行配置', 'model_registry':'资料处理容量', 'unknown':'具体来源未记录'}.get(entry.get('source'), '具体来源未记录')
         if entry['code'] == 'model_attempt_cap' and entry.get('effective_value') is not None:
-            text = f"本次模型调用上限为{entry['effective_value']}次（{source}），剩余次数不足以继续"
+            text = f"本次检查的处理次数上限为{entry['effective_value']}次（{source}），剩余次数不足以继续"
         else:
             text = LIMITS[entry['code']][2]
         unfinished = entry.get('unfinished') or []
@@ -493,7 +493,7 @@ def message(entries, *, report=None, completion=None, version=None):
         elif any(not u.get('known') for u in unfinished):
             text += '；材料清单为空，检查范围未知' if expected == 0 else '；未完成范围的数量暂时无法确定'
         if model_gap:
-            text += '；模型另报仍有要求未检查'
+            text += '；另有要求未检查'
         text += '；请按列出的未读或未查范围补查，或缩小范围重新运行。'
     pending = sum(e['effect'] in ('incomplete', 'unknown') for e in entries)
     return text + (f'另有 {pending - 1} 处需要核对。' if pending > 1 else '')

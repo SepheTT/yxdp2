@@ -73,7 +73,7 @@ class VisibilityTests(unittest.TestCase):
         self.assertEqual(report,before)
         report['gaps'] = [dict(code='coverage_incomplete',detail_origin='model',detail='合成未检查范围')]
         self.assertEqual(derive(report,status='success')['state'],'incomplete')
-        self.assertIn('模型说明仍有要求未检查',build_visibility(report=report,status='success')['message'])
+        self.assertIn('仍有要求未检查',build_visibility(report=report,status='success')['message'])
         report['gaps'] = []
         report['material_coverage']['required_delivered_count'] = 1
         report['material_coverage']['required_pending_count'] = 1

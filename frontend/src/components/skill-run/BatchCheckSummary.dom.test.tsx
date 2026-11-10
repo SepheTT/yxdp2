@@ -60,9 +60,9 @@ void (async () => {
   }
   await waitFor(() => assert.equal(rows(), 2));
   const text = view.container.textContent ?? "";
-  assert.match(text, /2 份：问题 0、需核对 0、没查完 1、没问题 1/);
-  assert.ok(view.getByRole("button", { name: "没问题 1" }));
-  assert.ok(view.getByRole("button", { name: "没查完 1" }));
+  assert.match(text, /2 份：有问题 0、需人工 0、未完成 1、正常 1/);
+  assert.ok(view.getByRole("button", { name: "正常 1" }));
+  assert.ok(view.getByRole("button", { name: "未完成 1" }));
 
   const unchecked = await openRecord("1223249");
   assert.match(unchecked.textContent ?? "", /需人工确认药物类别：3/);

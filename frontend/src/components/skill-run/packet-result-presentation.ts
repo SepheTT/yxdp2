@@ -36,13 +36,31 @@ export function packetNotices(report: CheckItemsReportValue) {
     discardedCount:count,preparationAspects:[...aspects],preparationMessages:[...messages]};
 }
 export function unfinishedExplanation(item: CheckItem, hasColumns=true) {
-  const codes=[...(item.gap_reasons || []),...(item as CheckItem & {execution_errors?:string[]}).execution_errors || []];
-  if (codes.some(c=>['packet_single_object_capacity_blocked','input_cap'].includes(c))) return {title:'资料过长，未处理完',reason:'这项需要一起查看的材料太多，本次没有处理完。',next:'请联系管理员检查资料处理范围，再重新试跑。'};
+  const codes=[...(item.gap_reasons || []),...(item.execution_errors || []),...(item.hard_failures || []),...(item.format_errors || []),...(item.rejected_citations || []).map(r=>r.code)];
+  if (codes.some(c=>['packet_single_object_capacity_blocked','packet_context_length_rejected','input_cap'].includes(c))) return {title:'资料太多，超出一次能处理的量',reason:'这项需要一起查看的材料太多，本次没有处理完。',next:'可以在技能里缩小参考资料或背景记录的范围后重新生成版本。'};
   if (hasColumns && codes.some(c=>c==='material_preparation_incomplete'||c.startsWith('narrative_'))) return {title:'病程整理未完成',reason:'相关病程还没有整理完成，这一项暂时没有结果。',next:'可稍后再次试跑；仍未完成时联系管理员。'};
-  if (codes.some(c=>['cancelled','user_cancelled','cancel_requested'].includes(c))) return {title:'试跑已停止',reason:'本次试跑已停止，这一项尚未完成。',next:'可重新选择病历试跑。'};
-  if (codes.includes('time_cap')) return {title:'未得到可用结果',reason:'本次检查时间已用完，剩余项目未完成。',next:'查看已完成结果；按已有规则重新试跑'};
-  if (codes.some(c=>['cumulative_input_cap','total_token_cap','budget_exhausted'].includes(c))) return {title:'未得到可用结果',reason:'本次检查已达到使用限额，剩余项目未完成。',next:'查看已完成结果；按已有规则重新试跑'};
-  if (item.adoption_status==='rejected'&&codes.some(code=>/evidence|citation|quote|source|basis|cross_object|unsent/.test(code))) return {title:'未得到可用结果',reason:'这项结果的出处无法核对，未采用这项结论。',next:'查看涉及材料，联系管理员处理'};
-  if (!hasColumns && codes.some(c=>c==='material_preparation_incomplete'||c.startsWith('narrative_')) || codes.some(c=>/missing_material|read_incomplete|input_incomplete/.test(c))) return {title:'必需材料没有读全',reason:'这项需要的材料没有读全，暂时无法完成判断。',next:'核对材料后再次试跑'};
-  return {title:'未得到可用结果',reason:'系统未能给出这项可用的结果。',next:'可再次试跑；已完成的其他结果仍保留。'};
+  if (codes.some(c=>['cancelled','user_cancelled','cancel_requested'].includes(c))) return {title:'检查已停止',reason:'本次检查已停止，这一项尚未完成。',next:'可重新试跑；其他已完成的结果仍保留。'};
+  if (codes.some(c=>['time_cap','object_timeout','record_object_parent_budget_exhausted'].includes(c))) return {title:'检查时间已用完',reason:'本次检查时间已用完，剩余项目未完成。',next:'查看已完成结果，可重新试跑。'};
+  if (codes.some(c=>['cumulative_input_cap','total_token_cap','budget_exhausted'].includes(c))) return {title:'本次检查已达到使用限额',reason:'本次检查已达到使用限额，剩余项目未完成。',next:'查看已完成结果，可重新试跑。'};
+  const rejected:Record<string,string>={
+    object_or_evidence_role_mismatch:'回答引用的原文与本条不符，未采用',
+    invalid_basis_claim:'回答的出处说明不完整，未采用',basis_shape_invalid:'回答的出处说明不完整，未采用',basis_structure_incomplete:'回答的出处说明不完整，未采用',
+    source_ref_unknown_or_unsent:'回答引用的出处未找到，未采用',
+    explicit_range_not_sent:'回答引用的内容不在本次提供的原文中，未采用',source_range_not_sent:'回答引用的内容不在本次提供的原文中，未采用',
+    cross_object_reference:'回答引用了其他对象的原文，未采用',
+    invalid_label:'回答未使用已确认的结果用词，未采用',invalid_label_scope_combination:'回答与已确认的检查范围不符，未采用',
+    answer_structure_incomplete:'回答内容不完整，未采用',determinate_reason_missing:'回答未说明判断原因，未采用',unverified_calculation:'回答中的计算未能核对，未采用',
+  };
+  const reasons=[...new Set(codes.map(code=>rejected[code]).filter(Boolean))];
+  if (reasons.length) return {title:reasons[0],reason:reasons.join('；'),next:'请核对涉及的原文后重试；其他已完成的结果仍保留。'};
+  if (item.adoption_status==='rejected'&&codes.some(code=>/evidence|citation|quote|source|basis|cross_object|unsent/.test(code))) return {title:'回答的出处无法核对，未采用',reason:'这项结果的出处无法核对，未采用这项结论。',next:'请核对涉及的原文后重试。'};
+  if ((!hasColumns && codes.some(c=>c==='material_preparation_incomplete'||c.startsWith('narrative_'))) || codes.some(c=>/missing_material|read_incomplete|input_incomplete/.test(c))) return {title:'必需材料没有读全',reason:'这项需要的材料没有读全，暂时无法完成判断。',next:'核对材料后再次试跑。'};
+  return {title:'尚未形成可用的检查结果',reason:'系统未能给出这项可用的结果。',next:'可再次试跑；已完成的其他结果仍保留。'};
+}
+
+export function unfinishedGroups(items: CheckItem[], hasColumns=true) {
+  const groups=new Map<string,{explanation:ReturnType<typeof unfinishedExplanation>;items:CheckItem[]}>();
+  for(const item of items){const explanation=unfinishedExplanation(item,hasColumns),key=JSON.stringify([explanation.title,explanation.next]);
+    const group=groups.get(key)||{explanation,items:[]};group.items.push(item);groups.set(key,group);}
+  return [...groups.values()];
 }

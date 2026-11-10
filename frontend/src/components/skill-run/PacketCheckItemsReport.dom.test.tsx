@@ -13,7 +13,7 @@ afterEach(cleanup);
 test('F4 partial: outer success cannot erase unfinished pairs; normal has a count and no item detail',()=>{
   render(<CheckItemsReport report={report('partial')}/>);
   assert.ok(screen.getByText('已完成的 3 项照常保留；未完成的 3 项不计为正常，不能把本次结果当作全部检查完成。'));
-  assert.ok(screen.getByText('资料过长，未处理完'));assert.ok(screen.getByText('病程整理未完成'));assert.ok(screen.getByText('未得到可用结果'));
+  assert.ok(screen.getByText('1 项未完成：资料太多，超出一次能处理的量'));assert.ok(screen.getByText('1 项未完成：病程整理未完成'));assert.ok(screen.getByText('1 项未完成：尚未形成可用的检查结果'));
   assert.equal(document.querySelectorAll('article').length,5);assert.equal(screen.queryByText('记录1 · 方面甲 · 符合'),null);
   assert.equal(screen.getByLabelText('结果数量').querySelector('[data-category="manual_required"] strong')?.textContent,'1');
   assert.equal(screen.getByLabelText('结果数量').querySelector('[data-category="not_checked"] strong')?.textContent,'3');
@@ -21,7 +21,7 @@ test('F4 partial: outer success cannot erase unfinished pairs; normal has a coun
 test('F4 all unfinished stays not completed; technical failures never become author manual words',()=>{
   render(<CheckItemsReport report={report('not_completed')}/>);
   assert.ok(screen.getByText('本次检查尚未完成'));assert.equal(screen.getByLabelText('结果数量').querySelector('[data-category="manual_required"] strong')?.textContent,'0');
-  assert.equal(screen.getAllByText('这不是“需人工”的判断结论，也不计为正常。').length,2);
+  assert.equal(screen.getAllByText(/这不是“需人工”的判断结论，也不计为正常。/).length,1);
 });
 test('F4 general judgement on hidden normal items stays in the top notice, never on unfinished/scope items',()=>{
   const value=report('partial');for(const i of [value.items[0],value.items[3]]){i.policy_notice='runtime notice';i.policy_applied=true;}
@@ -49,7 +49,7 @@ test('F4 raw answer wins only when matching frozen author alias; ambiguous canon
 });
 test('F4 rejected answer cannot appear as a completed issue even if execution completed',()=>{
   const value=report('not_completed');value.items[0]={...item(1,'issue'),adoption_status:'rejected',gap_reasons:['source_ref_unknown_or_unsent']};render(<CheckItemsReport report={value}/>);
-  assert.equal(screen.getByLabelText('结果数量').querySelector('[data-category="issue"] strong')?.textContent,'0');assert.ok(screen.getByText('这项结果的出处无法核对，未采用这项结论。'));
+  assert.equal(screen.getByLabelText('结果数量').querySelector('[data-category="issue"] strong')?.textContent,'0');assert.ok(screen.getByText('1 项未完成：回答引用的出处未找到，未采用'));
 });
 test('F4 zero objects and all host-scope exclusions have distinct messages, never all normal',()=>{
   const view=render(<CheckItemsReport report={report('zero')}/>);assert.ok(screen.getByText('本次没有符合所选范围的记录'));assert.ok(screen.getByText(/没有符合的记录，不等于全部正常/));
@@ -60,7 +60,7 @@ test('F4 empty filter is a filter empty state, not a successful all-clear claim'
 });
 test('F4 zero columns never fabricates a narrative preparation failure',()=>{
   const value=report('partial');value.coverage_snapshot!.packet_v2!.fact_preparation={columns:[]};render(<CheckItemsReport report={value}/>);
-  assert.equal(screen.queryByText('病程整理未完成'),null);assert.ok(screen.getByText('必需材料没有读全'));
+  assert.equal(screen.queryByText(/项未完成：病程整理未完成/),null);assert.ok(screen.getByText('1 项未完成：必需材料没有读全'));
 });
 test('F4 evidence dialog distinguishes actual roles and retains original quote/location',()=>{
   render(<CheckItemsReport report={report('success')}/>);fireEvent.click(screen.getAllByRole('button',{name:'查看出处'})[0]);const dialog=screen.getByRole('dialog');
@@ -93,4 +93,34 @@ test('R2 unresolved all-retained and genuinely unread backgrounds have the appro
   value.preparation_coverage.background_delivery!.unread_count=3;view.rerender(<CheckItemsReport report={value}/>);
   assert.ok(screen.getByText('还有 3 条背景记录没看完，相关判断未完成。'));
   assert.equal(screen.queryByText('这次没能完成挑选，背景记录已全部参考。'),null);
+});
+
+test('same unfinished cause becomes one expandable card; distinct causes and accepted findings stay separate',()=>{
+  const value=report('not_completed');value.items=Array.from({length:40},(_,index)=>({...item(index+1,'not_checked'),gap_reasons:['packet_single_object_capacity_blocked']}));
+  value.items.push({...item(41,'not_checked'),gap_reasons:['time_cap']},item(42,'issue'),item(43,'manual_required'));
+  value.completion={...value.completion,expected_pairs:43,resolved_pairs:2,uncompleted_pairs:41};
+  render(<CheckItemsReport report={value}/>);
+  assert.equal(document.querySelectorAll('article[data-category="not_checked"]').length,2);
+  assert.equal(document.querySelectorAll('article[data-category="issue"]').length,1);
+  assert.equal(document.querySelectorAll('article[data-category="manual_required"]').length,1);
+  const heading=screen.getByRole('heading',{name:'40 项未完成：资料太多，超出一次能处理的量'});
+  const card=heading.closest('article')!,details=card.querySelector('details')!;
+  assert.equal(details.open,false);fireEvent.click(within(card).getByText('查看受影响的对象与方面（40 项）'));
+  // jsdom does not implement the native summary toggle; all rows remain available to a real browser.
+  assert.equal(card.querySelectorAll('tbody tr').length,40);
+  assert.match(card.textContent||'',/缩小参考资料或背景记录的范围后重新生成版本/);
+  assert.match(card.textContent||'',/这不是“需人工”的判断结论，也不计为正常/);
+});
+
+test('generic check reports also group unfinished items and retain the original answer inside details',()=>{
+  const value=report('not_completed');delete value.evidence_policy;delete value.coverage_snapshot?.packet_v2;
+  value.items=value.items.map(i=>({...i,origin:'model',gap_reasons:['object_or_evidence_role_mismatch'],reason:'原回答的说明留在详情中'}));
+  value.items[1].gap_reasons.push('invalid_basis_claim');
+  render(<CheckItemsReport report={value} showDiagnostics={false}/>);
+  assert.equal(document.querySelectorAll('article').length,1);
+  assert.ok(screen.getByRole('heading',{name:'2 项未完成：回答引用的原文与本条不符，未采用'}));
+  assert.equal(document.querySelectorAll('details tbody tr').length,2);
+  assert.ok(screen.getByText(/回答的出处说明不完整，未采用/).closest('details'));
+  assert.doesNotMatch(screen.getByRole('heading',{name:/2 项未完成/}).textContent||'',/模型|token|JSON|manifest|v2|_mismatch/);
+  assert.equal(screen.getAllByText('原回答的说明留在详情中').every(node=>!!node.closest('details')),true);
 });

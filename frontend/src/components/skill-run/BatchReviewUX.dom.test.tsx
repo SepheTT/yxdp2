@@ -73,7 +73,7 @@ void(async()=>{
  await waitFor(()=>assert.equal(timers.size,1));
  assert.ok(delays.length >= 1); assert.ok(delays.every(delay=>delay===5000));
  await waitFor(()=>assert.match(view.container.textContent || '',/已处理 1 \/ 3/));
- for(const name of ['全部 3','没问题 1','没查完 0']) assert.ok(view.getByRole('button',{name}));
+ for(const name of ['全部 3','正常 1','未完成 0']) assert.ok(view.getByRole('button',{name}));
  assert.equal(view.getByText('第4行').closest('tr')?.textContent,'第4行运行中—查看');
  assert.match(view.container.textContent || '',/可以离开后回来查看/);
  assert.doesNotMatch(view.container.textContent || '',/已给出结论|pending|technical_failures/);
@@ -92,7 +92,7 @@ void(async()=>{
  currentStatus='success'; await act(async()=>{timers.values().next().value!();});
  await waitFor(()=>assert.equal(timers.size,0));
  assert.equal(view.queryByText(/自动刷新中/),null); assert.match(view.container.textContent || '',/已给出结论/);
- await waitFor(()=>assert.ok(view.getByRole('button',{name:'没查完 1'})));
+ await waitFor(()=>assert.ok(view.getByRole('button',{name:'未完成 1'})));
  fireEvent.click(view.getByRole('button',{name:'导出全部明细 Excel'}));
  await waitFor(()=>assert.match(downloaded,/^明细总表-\d{8}-\d{4}\.xlsx$/));
  backendFilename='后端文件.xlsx'; fireEvent.click(view.getByRole('button',{name:'导出全部明细 Excel'}));

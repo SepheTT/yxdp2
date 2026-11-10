@@ -22,12 +22,12 @@ const legacy={encounter_ref:report.encounter_ref,record_evidence_status:'verifie
 const facts=renderToStaticMarkup(<PatientRecordReport report={legacy}/>);assert.match(facts,/detail=two/);assert.doesNotMatch(facts,/page=null/);
 console.log('CheckItemsReport and PatientRecordReport typed originals: passed (4 scenarios)');
 
-for (const [code,label] of Object.entries({input_cap:'单次输入已达到模型的有效容量',cumulative_input_cap:'本次累计输入额度已用完',time_cap:'本次检查时间已用完'})) {
+for (const [code,label] of Object.entries({input_cap:'资料太多，超出一次能处理的量',cumulative_input_cap:'本次检查已达到使用限额',time_cap:'本次检查时间已用完'})) {
  const stopped=renderToStaticMarkup(<CheckItemsReport report={{...report,completion:{...report.completion,stop_reason:code}}}/>);
  assert.match(stopped,/已给出结论 1\/1 项（已核对 0，需人工 1）/);assert.ok(stopped.includes(label));
 }
 const tableStopped=renderToStaticMarkup(<CheckItemsReport report={{...report,table_review_contract:'frozen_table_items_v1',table_ref:{sheet:'合成表',row_indices:[2]},completion:{...report.completion,status:'complete',host_missing_pairs:0,stop_reason:'cumulative_input_cap'}} as CheckItemsReportValue}/>);
-assert.ok(tableStopped.includes('本次累计输入额度已用完（各项结论已全部提交）'));
+assert.ok(tableStopped.includes('本次检查已达到使用限额（各项结论已全部提交）'));
 console.log('Completion DOM: three budget stop reasons passed');
 
 const excluded:CheckItemsReportValue={...report,overall_verdict:'本技能无范围内对象',completion:{...report.completion,status:'complete',resolved_pairs:1,model_submitted_pairs:0,host_scope_pairs:1,scope_checked_pairs:1,assessed_pairs:0},object_scope:{mode:'scope_first/v1',excluded_objects:1,decisions:[{object_id:'o',decision:'out_of_scope',scope_quote:'明确排除家具',reason:'属于家具',check_ids:['c'],items:[{...report.items[0],origin:'host_scope',basis:report.items[0].basis}]}]}};
@@ -50,8 +50,18 @@ const mixed: CheckItemsReportValue = {...report, completion: {...report.completi
  ({...report.items[0],check_id:code,object_name:`对象_${code}`,conclusion_code:code}))};
 const mixedHtml=renderToStaticMarkup(<PatientRecordReport report={mixed}/>);
 for (const code of ['no_concern','not_applicable','out_of_scope']) assert.ok(!mixedHtml.includes(`对象_${code}`));
-for (const label of ['未见可疑 1 项','不适用 1 项','范围外 1 项','问题提示 1 项','需人工 1 项','没查成 1 项']) assert.ok(mixedHtml.includes(label));
+for (const label of ['正常 1 项','按范围无需检查 2 项','有问题 1 项','需人工 1 项','未完成 1 项']) assert.ok(mixedHtml.includes(label));
 assert.ok(mixedHtml.indexOf('对象_issue') < mixedHtml.indexOf('对象_manual_required'));
 assert.ok(mixedHtml.indexOf('对象_manual_required') < mixedHtml.indexOf('对象_not_checked'));
 assert.equal(mixed.items.length,6);assert.equal(mixed.completion.expected_pairs,6);
 console.log('CheckItemsReport issues first, normal counts only, coverage preserved: passed');
+
+const unfinishedReference=renderToStaticMarkup(<CheckItemsReport showDiagnostics={false} report={{...report,items:[{...report.items[0],origin:'model',conclusion_code:'not_checked',gap_reasons:['invalid_basis_claim'],basis:[{...source,quote:source.excerpt,role:'reference_original'}]}]}}/>);
+assert.match(unfinishedReference,/甲😀/);
+assert.doesNotMatch(unfinishedReference,/href="[^"]*patient-records/,'reference material must not acquire a link to the current record when unfinished cards merge');
+console.log('Grouped unfinished references retain quotes without inventing current-record links: passed');
+
+const groupedRule=renderToStaticMarkup(<CheckItemsReport showDiagnostics={false} report={{...ruleReport,items:[{...ruleReport.items[0],conclusion_code:'not_checked',gap_reasons:['invalid_basis_claim']}]}}/>);
+assert.match(groupedRule,/本院规则原文/);assert.match(groupedRule,/TEST-R1 · 技能版本 rule-version/);
+assert.match(groupedRule,/测试用本院规定/);assert.match(groupedRule,/指南·说明书原文/);
+console.log('Grouped unfinished sources reuse original role labels and frozen rule identity: passed');

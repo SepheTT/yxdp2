@@ -55,11 +55,14 @@ export function BatchCheckSummary({ runId, runStatus, embedded = false, onReady,
     } catch { setSummary(null); setError(kind === 'continue' ? '继续检查没成功，请刷新结果，确认当前账号有操作权限后重试。' : '下载 Excel 没成功，请稍后重试，或联系管理员核对下载权限。'); }
     finally { setBusy(false); }
   }
+  const retryCount=summary?.items.filter(i=>i.retry_available).length||0;
+  const capacityCount=summary?.items.filter(i=>i.retry_block_reason).length||0;
   return <section className="space-y-4 rounded-[10px] border border-faint bg-surface px-6 py-4" data-testid="batch-check-summary">
     <div className="flex flex-wrap items-center gap-2"><h2 className="mr-auto text-base font-semibold">多份运行结果</h2>
       <Button variant="outline" disabled={busy} onClick={() => { setBusy(true); void refresh().finally(() => setBusy(false)); }}>刷新结果</Button>
-      <Button variant="outline" disabled={busy || !summary || !canExecute || summary.can_continue !== true} title={!canExecute ? readOnlyReason : undefined} onClick={() => void action('continue')}>补跑没查完的（{summary?.items.filter(i => i.retry_available).length || 0}）</Button>
+      {retryCount>0&&<Button variant="outline" disabled={busy || !summary || !canExecute || summary.can_continue !== true} title={!canExecute ? readOnlyReason : undefined} onClick={() => void action('continue')}>补跑未完成的（{retryCount}）</Button>}
       </div>
+    {capacityCount>0&&<p className="text-sm text-muted-foreground">另有 {capacityCount} 份资料太多，补跑也无法完成，需要缩小技能里的资料范围后重新生成版本。</p>}
     {summary ? <BatchReportCard runId={runId} runStatus={status} onDownloadDetails={embedded ? undefined : () => action("export")} /> : null}
     {summary && !canExecute ? <p className="text-sm text-muted-foreground">{readOnlyReason}</p> : null}
     {error ? <p role="alert" className="text-destructive">{error}</p> : null}

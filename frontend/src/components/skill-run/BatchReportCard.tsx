@@ -42,9 +42,10 @@ export function BatchReportCard({ runId, runStatus, onDownloadDetails, onConfirm
     } catch { if (current.current === runId) setError('下载失败，请核对源资料查看权限后重试。'); }
     finally { if (current.current === runId) setBusy(false); }
   }
+  if (report?.status === 'not_supported') return onDownloadDetails?<div className="space-y-2"><Button variant="outline" disabled={busy} onClick={()=>void download('xlsx')}>导出全部明细 Excel</Button>{error&&<p role="alert">{error}</p>}</div>:null;
   return <section className="space-y-3 rounded-md border border-faint p-4" aria-label="汇总报告">
     <h3 className="font-semibold">汇总报告</h3>
-    <RuntimeLimitNotice value={report?.runtime_limits} />
+    <RuntimeLimitNotice simple value={report?.runtime_limits} />
     {report?.delivery_scope ? <dl className="space-y-1 text-xs text-muted-foreground">
       <div><dt className="inline font-medium">检查完成情况：</dt><dd className="inline">{report.delivery_scope.check}</dd></div>
       <div><dt className="inline font-medium">汇总完整性：</dt><dd className="inline">{report.delivery_scope.summary}</dd></div>
@@ -55,7 +56,6 @@ export function BatchReportCard({ runId, runStatus, onDownloadDetails, onConfirm
     {report?.status === 'waiting' ? <p role="status">批量跑完后自动生成。</p> : null}
     {report?.status === 'done' ? <p role="status">已生成{report.row_count != null ? ` · ${report.row_count} 个对象` : ''}。人工修改结果后，请重新生成。</p> : null}
     {report?.status === 'failed' ? <p role="alert">{report.reason || '汇总报告生成失败'}</p> : null}
-    {report?.status === 'not_supported' ? <p>此版本不支持汇总报告</p> : null}
     {error ? <p role="alert">{error}</p> : null}
     <div className="flex flex-wrap gap-2">
       {report?.status === 'done' && onConfirmed && <Button disabled={busy || report.confirmed} onClick={() => void (async () => {

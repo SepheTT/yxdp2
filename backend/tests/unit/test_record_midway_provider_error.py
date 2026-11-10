@@ -56,7 +56,7 @@ class RecordMidwayProviderErrorTests(unittest.TestCase):
         self.assertEqual(len(report['facts']), 1)
         self.assertEqual(report['facts'][0]['record_evidence_status'], 'verified')
         self.assertNotEqual(report['analysis_completion'], 'completed')
-        self.assertTrue(any('模型服务中途报错' in g['detail'] for g in report['gaps']))
+        self.assertTrue(any('检查服务中途出错' in g['detail'] for g in report['gaps']))
         self.assertIn('tool_loop_provider_error_reached', result['warnings'])
         steps = result['trace']['steps']
         error = next(s for s in steps if s.get('tool') == 'model_provider_error')
@@ -73,7 +73,7 @@ class RecordMidwayProviderErrorTests(unittest.TestCase):
         report = result['output_object']
         self.assertFalse(report['facts'])
         self.assertEqual(report['analysis_completion'], 'not_completed')
-        self.assertIn('模型服务中途报错', report['report_degradation']['detail'])
+        self.assertIn('检查服务中途出错', report['report_degradation']['detail'])
         self.assertNotIn('报告格式不合格', report['report_degradation']['detail'])
 
     def test_first_round_400_still_fails_the_run(self):

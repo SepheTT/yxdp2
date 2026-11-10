@@ -350,7 +350,7 @@ class RuntimeLimitsTests(unittest.TestCase):
         self.assertEqual((completion['expected'],completion['submitted'],completion['resolved'],completion['missing']),(4,1,1,3))
         self.assertEqual([r['status'] for r in completion['items']],['done','not_checked','not_checked','not_checked'])
         self.assertIn('已给出结论 1/4 项',completion['notice'])
-        self.assertIn('累计输入额度已用完',completion['notice'])
+        self.assertIn('本次检查已达到使用限额',completion['notice'])
 
     def test_manual_items_count_as_delivered_and_show_the_platform_reason(self):
         from app.services.runtime_limits import table_completion, completion_summary
@@ -364,7 +364,7 @@ class RuntimeLimitsTests(unittest.TestCase):
         completion = table_completion(projection, dict(kind='user_table_review/v1'))
         self.assertEqual((completion['status'], completion['resolved'], completion['submitted']), ('complete', 2, 6))
         self.assertEqual(completion['notice'], '已给出结论 6/6 项（已核对 2，需人工 4）。需人工：'
-            '联用 2 项——本项缺少所需参考资料工具回执的引用；人群 2 项——模型判为需人工，理由见该项')
+            '联用 2 项——本项缺少所需参考资料工具回执的引用；人群 2 项——需要人工核对，原因见该项')
         self.assertNotIn('模型原话', completion_summary(report))
 
     def test_text_completion_preserves_the_evidence_floor_and_omissions(self):

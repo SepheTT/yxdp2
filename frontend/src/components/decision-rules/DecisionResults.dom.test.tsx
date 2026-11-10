@@ -69,9 +69,9 @@ test('readonly rule view supports search and chapter filtering',()=>{
 });
 test('batch counts, filters, export and explicit persistent review',async()=>{
   await act(async()=>{render(<DecisionBatchResults runId="batch" canReview/>);});
-  assert.ok(screen.getByText('3 份：问题 1、需核对 1、没查完 1、没问题 0'));
+  assert.ok(screen.getByText('3 份：有问题 1、需人工 1、未完成 1、正常 0'));
   assert.equal(screen.getAllByText('未核对').length,3);assert.equal(calls.some(c=>c[0]==='review'),false);
-  await act(async()=>fireEvent.click(screen.getByRole('button',{name:'需核对 1'})));assert.equal(screen.getAllByText('未核对').length,1);
+  await act(async()=>fireEvent.click(screen.getByRole('button',{name:'需人工 1'})));assert.equal(screen.getAllByText('未核对').length,1);
   await act(async()=>fireEvent.click(screen.getByRole('button',{name:'导出筛选明细'})));assert.deepEqual(calls.find(c=>c[0]==='export')?.[1],{display:'manual',problem:''});
   await act(async()=>fireEvent.click(screen.getByRole('button',{name:'全部 3'})));
   await act(async()=>fireEvent.click(screen.getByRole('button',{name:'1 份'})));assert.ok(screen.getByRole('button',{name:'住院号 0418'}));

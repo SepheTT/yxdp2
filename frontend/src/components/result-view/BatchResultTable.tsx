@@ -1,5 +1,4 @@
 "use client";
-import {RuntimeLimitNotice} from '@/components/skill-run/RuntimeLimitNotice';
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { ApiRequestError, getSavedVersionPreview, getUnifiedSkillRunDetail, getResultViewItems, downloadResultView, type SkillRunDetail, type BatchResultRow, type BatchResultView } from "@/lib/api";
@@ -96,7 +95,7 @@ export function BatchResultTable({ runId, legacyDetail, refreshKey, onOverviewCh
             onClick={() => setOpen(row)} onKeyDown={e => { if (e.key === "Enter") setOpen(row); }}>
           <td className="whitespace-nowrap px-3 py-2">{row.label}</td>
           <td className="whitespace-nowrap px-3 py-2 font-medium">{row.display}</td>
-          <td className="px-3 py-2 leading-6">{row.summary}<RuntimeLimitNotice value={row.result_completion?.runtime_limits} /></td>
+          <td className="px-3 py-2 leading-6">{row.summary}</td>
           <td className="whitespace-nowrap px-3 py-2">{runDuration(row.duration_ms)}</td>
           <td className="whitespace-nowrap px-3 py-2"><button type="button" className="text-primary underline" onClick={e => { e.stopPropagation(); setOpen(row); }}>查看</button>{edited(row) ? <span className="ml-2 text-xs text-warning-fg">已修改</span> : null}</td>
         </tr>)}</tbody>
@@ -122,12 +121,12 @@ export function BatchResultTable({ runId, legacyDetail, refreshKey, onOverviewCh
 export function BatchResultOverview({data, display, pick}: {data: BatchResultView; display: string | null; pick: (value: string | null) => void}) {
   const done = data.completion_counts ? data.total - data.completion_counts.processing : null;
   return <div className="space-y-3" data-testid="batch-result-overview">
-    <p role="status">{data.total} 份：问题 {data.counts.problem || 0}、需核对 {data.counts.manual || 0}、没查完 {data.counts.not_finished || 0}、没问题 {data.counts.clear || 0}</p>
+    <p role="status">{data.total} 份：有问题 {data.counts.problem || 0}、需人工 {data.counts.manual || 0}、未完成 {data.counts.not_finished || 0}、正常 {data.counts.clear || 0}</p>
     {data.unfinished ? <div className="space-y-1"><p className="text-sm text-muted-foreground">{done === null ? "正在逐份处理" : `已处理 ${done} / ${data.total}`}，可以离开后回来查看。</p>
       {done !== null && <div className="h-2 overflow-hidden rounded-full bg-secondary"><div className="h-2 bg-primary" style={{width: `${data.total ? Math.round(done * 100 / data.total) : 0}%`}} /></div>}</div> : null}
     <div className="flex flex-wrap gap-2" role="group" aria-label="按结果筛选">
       <Button size="sm" variant={display === null ? "default" : "outline"} onClick={() => pick(null)}>全部 {data.total}</Button>
-      {([['problem', '问题'], ['manual', '需核对'], ['not_finished', '没查完'], ['clear', '没问题']] as const).map(([bucket, label]) =>
+      {([['problem', '有问题'], ['manual', '需人工'], ['not_finished', '未完成'], ['clear', '正常']] as const).map(([bucket, label]) =>
         <Button key={bucket} size="sm" variant={display === bucket ? 'default' : 'outline'} onClick={() => pick(bucket)}>{label} {data.counts[bucket] || 0}</Button>)}
     </div>
   </div>;

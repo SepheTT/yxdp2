@@ -13,7 +13,7 @@ mock('@/lib/api',{
   inspectTableReview:async()=>({sheets:['CSV'],columns:[{column:'A',label:'分组'},{column:'B',label:'名称'}],fields:{分组:'分组',名称:'名称'},mapping:{sheet:'CSV',header_rows:[1],data_start_row:2,column_mapping:{分组:'A',名称:'B'},mapping_version:'user-table-coordinates/v1',group_key_field:null}}),
   previewTableReview:async(p:any)=>{previews.push(p);return {counts:{objects:1,rows:2,missing_group_keys:0},ready:true,material_hash:'hash',samples:[{rows:[2,3],fields:{分组键:'x'},gaps:[],medications:[],object_rows:[{row:2,fields:{分组:'x',名称:'1'},calculations:{supply_days:{status:'gap',reason:'missing_input',terminology_ref:{content_hash:'internal-hash'}}}},{row:3,fields:{分组:'x',名称:'2'}}]}]};},
   startTableReview:async()=>{throw new Error('Studio preparation must not start production');},
-  getTableReviewSummary:async()=>({kind:'user_table_review/v1',can_continue:failure,owner_user_id:'test-owner',status:'success',completion:{notice:'已给出结论 1/2 项（已核对 0，需人工 1，未检查 1）。未检查：结果 1 项——本次累计输入额度已用完。需人工：结果 1 项——依据未核实'},counts:{total:1,需人工:1,...(failure?{technical_failures:1}:{})},items:[{item_index:0,group_key:'x',row_indices:[2,3],status:'需人工',execution_status:failure?'failed':'success',retry_available:failure,attempt:1,result:{findings:[{verdict:'需人工',reason:'依据未核实',用户栏目:'结果',basis:[{kind:'record',row:2,column_name:'名称',value:'1',quote:'1'},{kind:'kb',document_name:'通用标准',page_no:4,source_ref:'source-one',quote:'真实原文'}]}]},child_run:{run_id:'child-run',skill_id:'child-skill',skill_version_id:'child-pin',source_refs:[]},tool_calls:[{tool:'search_skill_kb'}],deliveries:[]}]}),
+  getTableReviewSummary:async()=>({kind:'user_table_review/v1',can_continue:failure,owner_user_id:'test-owner',status:'success',completion:{notice:'已给出结论 1/2 项（已核对 0，需人工 1，未检查 1）。未检查：结果 1 项——本次检查已达到使用限额。需人工：结果 1 项——依据未核实'},counts:{total:1,需人工:1,...(failure?{technical_failures:1}:{})},items:[{item_index:0,group_key:'x',row_indices:[2,3],status:'需人工',execution_status:failure?'failed':'success',retry_available:failure,attempt:1,result:{findings:[{verdict:'需人工',reason:'依据未核实',用户栏目:'结果',basis:[{kind:'record',row:2,column_name:'名称',value:'1',quote:'1'},{kind:'kb',document_name:'通用标准',page_no:4,source_ref:'source-one',quote:'真实原文'}]}]},child_run:{run_id:'child-run',skill_id:'child-skill',skill_version_id:'child-pin',source_refs:[]},tool_calls:[{tool:'search_skill_kb'}],deliveries:[]}]}),
   // The batch table row for the same object; a failed object shows as not checked.
   getUnifiedSkillRunDetail:async(id:string)=>({run_id:id,runner_scope:'general',status:'success',events:[],result_view_source:'legacy',analysis_result:{output:'依据未核实'}}),
   getResultViewItems:async()=>{const row=failure ? {item_index:0,label:'x',child_run_id:'child-run',state:'not_checked',display:'没查成',reasons:['这一份没有完成'],view:null}
@@ -110,10 +110,10 @@ void(async()=>{
   assert.doesNotMatch(report(),/审核对象原文|search_skill_kb/);
   cleanup();failure=true;
   const failed=render(<UserTableReviewSummary runId="failed-run"/>);
-  await waitFor(()=>assert.ok(failed.getByRole('button',{name:/补跑没查完的/})));
-  await waitFor(()=>assert.ok(failed.getByRole('button',{name:'没查完 1'})));
-  fireEvent.click(failed.getByRole('button',{name:/补跑没查完的/}));
+  await waitFor(()=>assert.ok(failed.getByRole('button',{name:/补跑未完成的/})));
+  await waitFor(()=>assert.ok(failed.getByRole('button',{name:'未完成 1'})));
+  fireEvent.click(failed.getByRole('button',{name:/补跑未完成的/}));
   await waitFor(()=>assert.equal(retries,1));
-  await waitFor(()=>assert.equal((failed.getByRole('button',{name:/补跑没查完的/}) as HTMLButtonElement).disabled,true));
+  await waitFor(()=>assert.equal(failed.queryByRole('button',{name:/补跑未完成的/}),null));
   cleanup(); console.log('User table DOM: grouping, preview confirmation, draft inputs, invalidation, result and audit passed');
 })().catch(e=>{console.error(e);process.exitCode=1;});

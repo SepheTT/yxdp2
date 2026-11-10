@@ -19,11 +19,11 @@ let reads=0, owner='owner', failDownload=false;
 mock('@/lib/api',{
   getBatchReport:async()=>({status:'not_supported',can_generate:false}),
   getTableReviewSummary:async()=>{reads++;return {can_continue:['success','failed','cancelled'].includes(status),owner_user_id:owner,status,counts:{total:1,technical_failures:1},items:[{item_index:0,group_key:'组1',row_indices:[2],status:'technical_failures',execution_status:'failed',retry_available:true,attempt:1,tool_calls:[],deliveries:[]}]};},
-  getBatchCheckSummary:async()=>({can_continue:true,owner_user_id:owner,status:'failed',counts:{total:0},items:[]}),
+  getBatchCheckSummary:async()=>({can_continue:true,owner_user_id:owner,status:'failed',counts:{total:1},items:[{item_index:0,status:'failed',execution_status:'failed',retry_available:true,issues:[]}]}),
   cancelSkillRun:async()=>{cancelCalls++;await new Promise<void>(resolve=>releaseCancel=resolve);if(failCancel)throw Error('network');return {status:'running'};},
   rerunFailedTableGroups:async()=>{retryCalls++;if(failRetry)throw Error('denied');return {status:'queued'};},
   continueBatchCheck:async()=>{retryCalls++;if(failRetry)throw Error('denied');return {status:'queued'};},
-  // The batch tables read their rows from the result view: the failed table object, and an empty record batch.
+  // The batch tables read their rows from the result view: the failed table object, and a retryable record batch.
   getResultViewItems:async(runId:string)=>{const rows=runId==='batch' ? [] : [{item_index:0,label:'组1',child_run_id:null,state:'not_checked',display:'没查成',reasons:['这一份没有完成'],view:null}];
     return {schema:'result_view/v1',source:'batch',run_id:runId,total:rows.length,counts:rows.length ? {没查成:1} : {},filtered:rows.length,offset:0,rows,shape:null,unfinished:false};},
   // Older results have no author export, so downloads fall back to the original workbook.
@@ -50,7 +50,7 @@ void(async()=>{
   assert.equal(timers.size,1,'keep polling after acknowledgement');
   status='cancelled';await act(async()=>{timers.values().next().value!();});
   await waitFor(()=>assert.equal(timers.size,0));assert.equal(view.queryByText(/已请求停止/),null);
-  assert.ok(view.getByRole('button',{name:/补跑没查完的/}));cleanup();
+  assert.ok(view.getByRole('button',{name:/补跑未完成的/}));cleanup();
   status='cancel_requested';
   const pending=render(<UserTableReviewSummary runId="pending"/>);
   await waitFor(()=>assert.equal((pending.getByRole('button',{name:'停止中…'}) as HTMLButtonElement).disabled,true));
@@ -74,22 +74,22 @@ void(async()=>{
     assert.equal((readOnly.getByRole('button',{name:'停止'}) as HTMLButtonElement).disabled,true);
     assert.equal((readOnly.getByRole('button',{name:'导出全部明细 Excel'}) as HTMLButtonElement).disabled,false);cleanup();
     status='failed';const terminal=render(<UserTableReviewSummary runId="readonly-failed"/>);
-    await waitFor(()=>assert.equal((terminal.getByRole('button',{name:/补跑没查完的/}) as HTMLButtonElement).disabled,true));
-    const retries=retryCalls;fireEvent.click(terminal.getByRole('button',{name:/补跑没查完的/}));assert.equal(retryCalls,retries);cleanup();
+    await waitFor(()=>assert.equal((terminal.getByRole('button',{name:/补跑未完成的/}) as HTMLButtonElement).disabled,true));
+    const retries=retryCalls;fireEvent.click(terminal.getByRole('button',{name:/补跑未完成的/}));assert.equal(retryCalls,retries);cleanup();
     const batch=render(<BatchCheckSummary runId="batch"/>);
     await waitFor(()=>assert.ok(batch.getByText(/只能查看和下载/)));
-    assert.equal((batch.getByRole('button',{name:/补跑没查完的/}) as HTMLButtonElement).disabled,true);
+    assert.equal((batch.getByRole('button',{name:/补跑未完成的/}) as HTMLButtonElement).disabled,true);
     assert.equal((batch.getByRole('button',{name:'导出全部明细 Excel'}) as HTMLButtonElement).disabled,false);cleanup();
   }
   user={...user,role:'admin'};status='failed';failRetry=true;
   const admin=render(<UserTableReviewSummary runId="admin"/>);
-  await waitFor(()=>assert.equal((admin.getByRole('button',{name:/补跑没查完的/}) as HTMLButtonElement).disabled,false));
-  fireEvent.click(admin.getByRole('button',{name:/补跑没查完的/}));
+  await waitFor(()=>assert.equal((admin.getByRole('button',{name:/补跑未完成的/}) as HTMLButtonElement).disabled,false));
+  fireEvent.click(admin.getByRole('button',{name:/补跑未完成的/}));
   await waitFor(()=>assert.match(admin.getByText(/重跑失败的没成功/).textContent || '',/重跑失败的没成功/));cleanup();
   user={...user,role:'member',user_id:'owner'};
   const batch=render(<BatchCheckSummary runId="batch"/>);
-  await waitFor(()=>assert.equal((batch.getByRole('button',{name:/补跑没查完的/}) as HTMLButtonElement).disabled,false));
-  fireEvent.click(batch.getByRole('button',{name:/补跑没查完的/}));
+  await waitFor(()=>assert.equal((batch.getByRole('button',{name:/补跑未完成的/}) as HTMLButtonElement).disabled,false));
+  fireEvent.click(batch.getByRole('button',{name:/补跑未完成的/}));
   await waitFor(()=>assert.match(batch.getByText(/继续检查没成功/).textContent || '',/继续检查没成功/));cleanup();
   assert.equal(timers.size,0);
   console.log('Entry permissions DOM: stop duplicate/failure/terminal polling, viewer/non-owner read-only, admin and retry/continue failure passed');

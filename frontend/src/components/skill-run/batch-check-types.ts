@@ -8,7 +8,7 @@ export type BatchIssue = {
   record_evidence_status: string; basis_status: string; clinical_review_status: string;
 };
 export type BatchItem = BatchResource & {
-  retry_available?: boolean; started_at?: string | null; ended_at?: string | null; duration_ms?: number | null;
+  retry_available?: boolean; retry_block_reason?: string | null; started_at?: string | null; ended_at?: string | null; duration_ms?: number | null;
   result_completion?: import("@/lib/check-result-completion").CheckCompletionValue;
   item_index: number; child_run_id: string | null; record_label: string | null;
   execution_status: string; status: 'success' | 'not_applicable' | 'partial' | 'not_completed' | 'failed' | 'not_run';
