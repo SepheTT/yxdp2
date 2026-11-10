@@ -1,0 +1,225 @@
+"""Publish proofs use real isolated PG/seals and synthetic transports/audits only."""
+from tests.support import test_env  # noqa: F401
+from copy import deepcopy
+import unittest
+from unittest.mock import patch
+from uuid import uuid4
+
+from app.core.database import dumps_json, loads_json
+from app.services import per_check_packet_service as packets, patient_record_publish_service as gate
+from app.services.common_result_exit_service import seal_submission
+from app.services.patient_record_models import MODEL, SKILL_RUN_TASK
+from tests.unit import test_packet_v2_pg as fixtures
+
+
+class PacketV2PublishProofPG(unittest.TestCase):
+    setUpClass = classmethod(fixtures.PacketV2PG.setUpClass.__func__)
+    tearDownClass = classmethod(fixtures.PacketV2PG.tearDownClass.__func__)
+    connection = fixtures.PacketV2PG.connection
+    client = fixtures.PacketV2PG.client
+    upload = fixtures.PacketV2PG.upload
+    encounter = fixtures.PacketV2PG.encounter
+    readable = fixtures.PacketV2PG.readable
+    install_original = fixtures.PacketV2PG.install_original
+    preview = fixtures.PacketV2PG.preview
+    create_version = fixtures.PacketV2PG.create_version
+    seed = fixtures.PacketV2PG.seed
+    read = fixtures.PacketV2PG.read
+    freeze = fixtures.PacketV2PG.freeze
+    confirm = fixtures.PacketV2PG.confirm
+    set_rows = fixtures.PacketV2PG.set_rows
+    model = fixtures.PacketV2PG.model
+    exercise = fixtures.PacketV2PG.exercise
+
+    def setUp(self):
+        fixtures.PacketV2PG.setUp(self)
+
+    def run_fixture(self, *, audits=True):
+        self.parent, self.report, self.ledger = self.exercise()
+        self.rid = self.parent['run_id']
+        self.assertEqual(len(self.ledger), 2)  # One page's audit must never prove another page.
+        if audits:
+            with self.connection() as conn:
+                for page in self.ledger:
+                    self.add_audit(conn, page)
+
+    def add_audit(self, conn, page):
+        route = loads_json(self.parent['options_json'], {})['_packet_execution']['route_identity']
+        aid = uuid4().hex
+        conn.execute('''INSERT INTO llm_call_audit(audit_call_id,logical_call_id,source_kind,source_id,run_id,
+            task_name,capability,provider_id,provider_name,api_base_fingerprint,model_id,model_alias,model_name,
+            config_version,status_code,request_hash,generation_params_json)
+            VALUES(%s,%s,'general_run',%s,%s,%s,'chat',%s,'synthetic',%s,%s,'synthetic',%s,%s,200,'synthetic',%s::jsonb)''',
+            (aid, aid, self.rid, self.rid, SKILL_RUN_TASK, route['provider_id'], route['api_base_fingerprint'],
+             route['model_id'], route['model_name'], route['config_version'], dumps_json(dict(audit_metadata=dict(
+                 stage='check_packet_v2', batch_id=page['item_key'], segment_index=page['item_index'])))))
+
+    def proof(self, conn):
+        return gate.trial_proof(conn, self.sid, self.version_id, self.rid, lock=False)
+
+    def rejected(self, conn, reason='encounter_trial_real_model_required'):
+        with self.assertRaisesRegex(ValueError, '^' + reason + '$'):
+            self.proof(conn)
+
+    def save_report(self, conn, report):
+        """Re-sign synthetic parent fixtures so the targeted gate is reached."""
+        parent = conn.execute('SELECT * FROM general_runs WHERE run_id=%s', (self.rid,)).fetchone()
+        trace = loads_json(parent['agent_trace_json'], {})
+        trace['check_items_snapshot'] = deepcopy(report['coverage_snapshot'])
+        trace['evidence_floor'] = deepcopy(report['evidence_floor'])
+        result = dict(output=parent['output'], output_object=report, trace=trace)
+        seal_submission(result, run_id=self.rid, version=self.version,
+            original_input=loads_json(parent['inputs_json'], {}))
+        conn.execute('UPDATE general_runs SET output_object_json=%s,trace_json=%s,agent_trace_json=%s WHERE run_id=%s',
+            (dumps_json(report), dumps_json(result['trace']), dumps_json(result['trace']), self.rid))
+
+    def test_complete_trial_uses_frozen_route_and_admin_can_approve(self):
+        self.run_fixture()
+        route = loads_json(self.parent['options_json'], {})['_packet_execution']['route_identity']
+        self.assertNotEqual(route['model_name'], MODEL)
+        with self.connection() as conn:
+            self.assertTrue(packets.real_trial_audits(conn, self.parent))
+            _, proof = self.proof(conn)
+            self.assertEqual(proof['record_version_id'], self.vid)
+            self.assertEqual(proof['content_hash'], gate.version_fingerprint(self.version))
+            ready = gate.encounter_trial_readiness(conn, skill_id=self.sid, version_id=self.version_id,
+                version=self.version, role='admin', run_id=self.rid)
+            self.assertTrue(ready['trial_valid'])
+            self.assertTrue(ready['can_approve'])
+            self.assertFalse(ready['approved'])
+            gate.approve_encounter_trial(conn, skill_id=self.sid, version_id=self.version_id,
+                run_id=self.rid, user_id=self.owner)
+            version = conn.execute('SELECT * FROM skill_versions WHERE skill_version_id=%s', (self.version_id,)).fetchone()
+            self.assertIsNone(gate.encounter_publish_readiness(conn, self.sid, self.version_id, version, lock=False))
+
+    def test_every_page_requires_its_own_successful_real_audit(self):
+        self.run_fixture(audits=False)
+        with self.connection() as conn:
+            self.rejected(conn)
+            self.add_audit(conn, self.ledger[0])
+            self.rejected(conn)
+            self.add_audit(conn, self.ledger[1])
+            self.proof(conn)
+
+    def test_mixed_host_scope_proofs_keep_the_real_model_page_requirement(self):
+        self.set_rows(1)
+        self.parent, self.report, self.ledger = self.exercise()
+        self.rid = self.parent['run_id']
+        self.assertEqual(self.report['completion']['host_pairs'], 2)
+        self.assertEqual(self.report['completion']['model_pairs'], 1)
+        with self.connection() as conn:
+            self.rejected(conn)
+            self.add_audit(conn, self.ledger[0])
+            self.proof(conn)
+
+    def test_failed_wrong_route_empty_hash_or_wrong_source_audits_fail_closed(self):
+        self.run_fixture()
+        cases = [('status_code', 500), ('status_code', 199), ('status_code', 300),
+            ('error_kind', 'synthetic_error'), ('request_hash', None), ('request_hash', ''), ('request_hash', '   '),
+            ('model_name', MODEL), ('model_id', 'other'), ('provider_id', 'other'),
+            ('api_base_fingerprint', 'other'), ('config_version', 999), ('task_name', 'other'),
+            ('source_kind', 'sandbox'), ('source_id', 'other'), ('run_id', 'other')]
+        with self.connection() as conn:
+            for column, value in cases:
+                with self.subTest(column=column, value=value), conn.transaction(force_rollback=True):
+                    conn.execute(f'UPDATE llm_call_audit SET {column}=%s WHERE run_id=%s', (value, self.rid))
+                    self.rejected(conn)
+
+    def test_wrong_stage_page_or_segment_cannot_borrow_another_audit(self):
+        self.run_fixture()
+        with self.connection() as conn:
+            for key, value in [('stage', 'check_packet'), ('stage', 'narrative_prepare/v1'),
+                    ('batch_id', self.ledger[1]['item_key']), ('segment_index', 99)]:
+                with self.subTest(key=key, value=value), conn.transaction(force_rollback=True):
+                    metadata = dict(stage='check_packet_v2', batch_id=self.ledger[0]['item_key'], segment_index=0)
+                    metadata[key] = value
+                    conn.execute('''UPDATE llm_call_audit SET generation_params_json=%s::jsonb
+                        WHERE run_id=%s AND generation_params_json->'audit_metadata'->>'batch_id'=%s''',
+                        (dumps_json(dict(audit_metadata=metadata)), self.rid, self.ledger[0]['item_key']))
+                    self.rejected(conn)
+
+    def test_missing_tampered_or_replayed_page_seal_fails_closed(self):
+        self.run_fixture()
+        page = self.ledger[0]
+        with self.connection() as conn:
+            for case in ('missing', 'body', 'delivery', 'attempt', 'input', 'failed', 'profile', 'malformed_result'):
+                with self.subTest(case=case), conn.transaction(force_rollback=True):
+                    saved = loads_json(page['result_json'], {})
+                    resource = loads_json(page['frozen_input_json'], {})
+                    if case == 'missing':
+                        saved.pop('submission')
+                    elif case == 'body':
+                        saved['submission']['output_object']['items'][0]['raw_answer']['reason'] = 'changed'
+                    elif case == 'delivery':
+                        saved['delivery'] = {}
+                    elif case == 'input':
+                        resource['target_pairs'].pop()
+                    elif case == 'attempt':
+                        conn.execute('UPDATE workflow_v2_iteration_items SET attempt=attempt+1 WHERE parent_run_id=%s AND item_index=0', (self.rid,))
+                    elif case == 'failed':
+                        conn.execute("UPDATE workflow_v2_iteration_items SET status='failed' WHERE parent_run_id=%s AND item_index=0", (self.rid,))
+                    elif case == 'profile':
+                        conn.execute("UPDATE workflow_v2_iteration_items SET profile='per_check_packet/v1' WHERE parent_run_id=%s AND item_index=0", (self.rid,))
+                    elif case == 'malformed_result':
+                        saved = []
+                    conn.execute('UPDATE workflow_v2_iteration_items SET result_json=%s,frozen_input_json=%s WHERE parent_run_id=%s AND item_index=0',
+                        (dumps_json(saved), dumps_json(resource), self.rid))
+                    self.rejected(conn)
+
+    def test_report_answer_must_match_its_sealed_page(self):
+        self.run_fixture()
+        report = deepcopy(self.report)
+        report['items'][0]['raw_answer']['reason'] = 'changed'
+        with self.connection() as conn:
+            self.save_report(conn, report)
+            self.rejected(conn)
+
+    def test_incomplete_report_cannot_be_a_publish_proof(self):
+        self.mode = 'missing'
+        self.run_fixture()
+        self.assertNotEqual(self.report['completion']['status'], 'complete')
+        with self.connection() as conn:
+            self.rejected(conn)
+
+    def test_malformed_or_wrong_execution_mode_report_fails_closed(self):
+        self.run_fixture()
+        with self.connection() as conn:
+            for report in ({}, None, dict(self.report, execution_mode='per_check_packet/v1')):
+                with self.subTest(mode=(report or {}).get('execution_mode')), conn.transaction(force_rollback=True):
+                    conn.execute('UPDATE general_runs SET output_object_json=%s WHERE run_id=%s', (dumps_json(report), self.rid))
+                    self.rejected(conn)
+
+    def test_changed_version_or_wrong_version_run_is_rejected(self):
+        self.run_fixture()
+        with self.connection() as conn:
+            with conn.transaction(force_rollback=True):
+                conn.execute("UPDATE skill_versions SET logic_notes=logic_notes || 'changed' WHERE skill_version_id=%s", (self.version_id,))
+                self.rejected(conn, 'encounter_trial_version_changed')
+            with conn.transaction(force_rollback=True):
+                conn.execute('UPDATE general_runs SET skill_version_id=%s WHERE run_id=%s', (self.svid, self.rid))
+                self.rejected(conn, 'encounter_trial_exact_version_required')
+
+    def test_other_owners_record_binding_and_report_identity_are_rejected(self):
+        self.run_fixture()
+        with self.connection() as conn:
+            with conn.transaction(force_rollback=True):
+                conn.execute('UPDATE general_runs SET user_id=%s WHERE run_id=%s', (self.other, self.rid))
+                self.rejected(conn, 'encounter_trial_active_record_required')
+            report = deepcopy(self.report)
+            report['encounter_ref']['version_id'] = 'another-record'
+            self.save_report(conn, report)
+            self.rejected(conn, 'encounter_trial_report_gate_required')
+
+    def test_source_only_identity_checks_every_frozen_source_field(self):
+        self.run_fixture()
+        from app.services import patient_record_run_context as context_service
+        with self.connection() as conn:
+            context, version, run = context_service.start_run_context(conn, self.rid, lock=False)
+            for field in ('version_id', 'parse_run_id', 'file_sha256', 'manifest_ref', 'structure_id', 'source_kind', 'object_collection'):
+                changed = dict(context, **{field: 'other'})
+                with self.subTest(field=field), patch.object(context_service, 'start_run_context', return_value=(changed, version, run)):
+                    self.rejected(conn, 'encounter_trial_report_gate_required')
+
+
+if __name__ == '__main__':
+    unittest.main()

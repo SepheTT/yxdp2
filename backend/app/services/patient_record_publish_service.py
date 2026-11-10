@@ -110,8 +110,20 @@ def trial_proof(conn, skill_id, version_id, run_id, *, lock=True):
             raise ValueError('encounter_trial_report_gate_required')
         validate_saved(report,snapshot=stored_trace.get('check_items_snapshot'))
         coverage=report['coverage_snapshot']
+        generation_matches = not any(coverage['object_generation'].get(k) != context.get(k)
+            for k in ('generation_id','structure_id','parse_run_id','terminology_ref'))
+        from app.services.packet_v2_contract import MODE as PACKET_V2
+        if report.get('execution_mode') == PACKET_V2:
+            # v2 enumerates original source rows, not classified fact generations.
+            # Match the exact identity frozen by TableRowAccumulator.bind_items.
+            generation_matches = (context.get('object_collection') == 'record_source_rows'
+                and context.get('source_kind') == 'mda_medcase'
+                and coverage['object_generation'] == dict(kind='source_only',
+                    version_id=context['version_id'], parse_run_id=context['parse_run_id'],
+                    snapshot_sha256=context['file_sha256'], manifest_sha256=context['manifest_ref'],
+                    structure_id=context['structure_id']))
         if (coverage['checks']!=contract['checks'] or coverage['skill_version_id']!=version_id or coverage['run_id']!=run_id
-                or any(coverage['object_generation'].get(k)!=context.get(k) for k in ('generation_id','structure_id','parse_run_id','terminology_ref'))
+                or not generation_matches
                 or report['evidence_floor']!=stored_trace.get('evidence_floor')):
             raise ValueError('encounter_trial_report_gate_required')
         if report['completion']['status']=='not_completed':

@@ -1,0 +1,339 @@
+{
+  "modules": [
+    {
+      "module": "backend.tests.unit.test_batch_check_concurrency_pg",
+      "tests": 7,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "seconds": 4.891,
+      "ok": true
+    },
+    {
+      "module": "backend.tests.unit.test_batch_check_export",
+      "tests": 12,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "seconds": 0.157,
+      "ok": true
+    },
+    {
+      "module": "backend.tests.unit.test_batch_check_pg",
+      "tests": 12,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "seconds": 2.581,
+      "ok": true
+    },
+    {
+      "module": "backend.tests.unit.test_batch_check_s3s4_contract",
+      "tests": 7,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "seconds": 0.01,
+      "ok": true
+    },
+    {
+      "module": "backend.tests.unit.test_batch_check_s3s4_pg",
+      "tests": 27,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "seconds": 15.983,
+      "ok": true
+    },
+    {
+      "module": "backend.tests.unit.test_batch_check_summary_pg",
+      "tests": 14,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "seconds": 5.122,
+      "ok": true
+    },
+    {
+      "module": "backend.tests.unit.test_check_items_contract",
+      "tests": 36,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "seconds": 2.455,
+      "ok": true
+    },
+    {
+      "module": "backend.tests.unit.test_content_deployment_record_approval",
+      "tests": 4,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "seconds": 5.0,
+      "ok": true
+    },
+    {
+      "module": "backend.tests.unit.test_content_release_record_wrapper",
+      "tests": 35,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "seconds": 2.687,
+      "ok": true
+    },
+    {
+      "module": "backend.tests.unit.test_general_authoring_material_templates",
+      "tests": 5,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "seconds": 2.242,
+      "ok": true
+    },
+    {
+      "module": "backend.tests.unit.test_general_authoring_patient_record",
+      "tests": 14,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "seconds": 2.3,
+      "ok": true
+    },
+    {
+      "module": "backend.tests.unit.test_packet_v2",
+      "tests": 22,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "seconds": 0.098,
+      "ok": true
+    },
+    {
+      "module": "backend.tests.unit.test_packet_v2_capacity",
+      "tests": 9,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "seconds": 0.153,
+      "ok": true
+    },
+    {
+      "module": "backend.tests.unit.test_packet_v2_fixes",
+      "tests": 7,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "seconds": 0.015,
+      "ok": true
+    },
+    {
+      "module": "backend.tests.unit.test_packet_v2_gate_contract",
+      "tests": 9,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "seconds": 0.04,
+      "ok": true
+    },
+    {
+      "module": "backend.tests.unit.test_packet_v2_pg",
+      "tests": 16,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "seconds": 32.345,
+      "ok": true
+    },
+    {
+      "module": "backend.tests.unit.test_packet_v2_publish_proof_pg",
+      "tests": 12,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "seconds": 17.246,
+      "ok": true
+    },
+    {
+      "module": "backend.tests.unit.test_packet_v2_transport_pg",
+      "tests": 14,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "seconds": 11.837,
+      "ok": true
+    },
+    {
+      "module": "backend.tests.unit.test_per_check_packet_contract",
+      "tests": 25,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "seconds": 2.589,
+      "ok": true
+    },
+    {
+      "module": "backend.tests.unit.test_per_check_packet_executor",
+      "tests": 7,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "seconds": 0.005,
+      "ok": true
+    },
+    {
+      "module": "backend.tests.unit.test_per_check_packet_input",
+      "tests": 5,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "seconds": 0.006,
+      "ok": true
+    },
+    {
+      "module": "backend.tests.unit.test_per_check_packet_issue_gate",
+      "tests": 7,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "seconds": 0.012,
+      "ok": true
+    },
+    {
+      "module": "backend.tests.unit.test_per_check_packet_pg",
+      "tests": 20,
+      "failures": 0,
+      "errors": 13,
+      "skipped": 0,
+      "seconds": 10.914,
+      "ok": false
+    },
+    {
+      "module": "backend.tests.unit.test_per_check_packet_plain_query",
+      "tests": 5,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "seconds": 0.002,
+      "ok": true
+    },
+    {
+      "module": "backend.tests.unit.test_per_check_packet_pr3b",
+      "tests": 5,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "seconds": 0.002,
+      "ok": true
+    },
+    {
+      "module": "backend.tests.unit.test_per_check_packet_record_context",
+      "tests": 11,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "seconds": 0.02,
+      "ok": true
+    },
+    {
+      "module": "backend.tests.unit.test_per_check_packet_record_context_pg",
+      "tests": 0,
+      "failures": 0,
+      "errors": 1,
+      "skipped": 0,
+      "seconds": 0.004,
+      "ok": false
+    },
+    {
+      "module": "backend.tests.unit.test_per_check_packet_reference_tools",
+      "tests": 1,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "seconds": 0.004,
+      "ok": true
+    },
+    {
+      "module": "backend.tests.unit.test_per_check_packet_retrieval",
+      "tests": 11,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "seconds": 0.012,
+      "ok": true
+    },
+    {
+      "module": "backend.tests.unit.test_per_check_packet_shape_object_basis",
+      "tests": 5,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "seconds": 0.003,
+      "ok": true
+    },
+    {
+      "module": "backend.tests.unit.test_per_check_packet_table_headers_context_query",
+      "tests": 8,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "seconds": 0.008,
+      "ok": true
+    },
+    {
+      "module": "backend.tests.unit.test_per_check_packet_table_pg",
+      "tests": 0,
+      "failures": 0,
+      "errors": 1,
+      "skipped": 0,
+      "seconds": 0.003,
+      "ok": false
+    },
+    {
+      "module": "backend.tests.unit.test_per_object_scope_contract",
+      "tests": 4,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "seconds": 0.002,
+      "ok": true
+    },
+    {
+      "module": "backend.tests.unit.test_publish_gate_errors",
+      "tests": 5,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "seconds": 0.002,
+      "ok": true
+    },
+    {
+      "module": "backend.tests.unit.test_publish_patient_record_trial",
+      "tests": 0,
+      "failures": 0,
+      "errors": 1,
+      "skipped": 0,
+      "seconds": 0.005,
+      "ok": false
+    },
+    {
+      "module": "backend.tests.unit.test_record_per_object_fanout",
+      "tests": 11,
+      "failures": 0,
+      "errors": 1,
+      "skipped": 0,
+      "seconds": 0.007,
+      "ok": false
+    },
+    {
+      "module": "backend.tests.unit.test_record_skill_path",
+      "tests": 20,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "seconds": 0.309,
+      "ok": true
+    }
+  ],
+  "total_seconds": 119.079,
+  "complete": false
+}

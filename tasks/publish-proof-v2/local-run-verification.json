@@ -1,0 +1,100 @@
+{
+  "checked_at": "2026-11-10T11:58:42.730048+00:00",
+  "workspace": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp",
+  "default_transaction_read_only": "on",
+  "transaction_read_only": "on",
+  "run_id": "48a6c4ee-9426-4a5b-86f4-26ca68a72055",
+  "run_status": "success",
+  "run_purpose": "studio_eval",
+  "skill_version_id": "5e529a15-ba8f-4af2-b319-2236fe273c64",
+  "execution_mode": "per_check_packet/v2",
+  "version_fingerprint_matches": true,
+  "completion": {
+    "status": "complete",
+    "expected_pairs": 4,
+    "addressed_pairs": 4,
+    "resolved_pairs": 4,
+    "model_pairs": 4,
+    "host_pairs": 0,
+    "uncompleted_pairs": 0,
+    "clinical_manual_pairs": 1,
+    "model_submitted_pairs": 4,
+    "rejected_pairs": 0,
+    "host_missing_pairs": 0,
+    "missing_items": [],
+    "automatic_pairs": 0,
+    "stop_reason": null,
+    "counts": {
+      "issue": 0,
+      "no_concern": 0,
+      "manual_required": 1,
+      "not_applicable": 3,
+      "out_of_scope": 0,
+      "not_checked": 0
+    },
+    "evidence_warning_pairs": 4,
+    "notice": "",
+    "correction_counts": {}
+  },
+  "packet_execution": {
+    "mode": "per_check_packet/v2",
+    "expected_packets": 1,
+    "sealed_packets": 1,
+    "expected_pairs": 4,
+    "model_pairs": 4,
+    "host_pairs": 0,
+    "uncompleted_pairs": 0
+  },
+  "frozen_route": {
+    "model_id": "llmm_20c2c065f6864a4aa8fc458d74c25c53",
+    "model_name": "qwen3.6-35b-a3b",
+    "provider_id": "llmp_0129f5bdaaf34b03bc89f4185efb68ef",
+    "config_version": 65,
+    "api_base_fingerprint": "ac6cbaa81ae0531b"
+  },
+  "real_trial_audits": true,
+  "trial_proof": {
+    "run_id": "48a6c4ee-9426-4a5b-86f4-26ca68a72055",
+    "skill_id": "d4898708-9617-402f-8d56-159197c6c4ce",
+    "skill_version_id": "5e529a15-ba8f-4af2-b319-2236fe273c64",
+    "encounter_id": "5429ef16-6e20-42aa-8f4a-433a41fafa31",
+    "record_version_id": "0d1de60f-83e2-4fbc-8576-54817bb5e852",
+    "content_hash": "34147b6be5f298c67b5e9989dadf6ce83d9ba9df469c7b91c6142bb217ec6641",
+    "report_hash": "21dab07bebd6ad5b31c8ba53a29f3a590567145a0da475ae5ea9c295b099767f"
+  },
+  "readiness": {
+    "trial_valid": true,
+    "reason": null,
+    "can_approve": true,
+    "approved": false,
+    "publish_reason": "encounter_trial_run_required"
+  },
+  "is_published": 0,
+  "business_rows_unchanged": true,
+  "audits": [
+    {
+      "audit_call_id": "llma_9be9d684f6554a1681d3f2a93237a349",
+      "model_name": "qwen3.6-35b-a3b",
+      "status_code": 200,
+      "error_kind": null,
+      "request_hash_nonempty": true,
+      "stage": "narrative_prepare/v1",
+      "batch_id": "5030cc9eb3db782d263de0b085a10f7707018dc69ceac61ff7ef043880dea846",
+      "segment_index": 0
+    },
+    {
+      "audit_call_id": "llma_9739d5e158dd44f1bc335f0a5c5311c5",
+      "model_name": "qwen3.6-35b-a3b",
+      "status_code": 200,
+      "error_kind": null,
+      "request_hash_nonempty": true,
+      "stage": "check_packet_v2",
+      "batch_id": "c61ef9f24fcaf60fd4a6966ee02bead20619c668f6655388446a56bb3ef40dec",
+      "segment_index": 0
+    }
+  ],
+  "code_sha256": {
+    "backend/app/services/per_check_packet_service.py": "3c00e84ba196c92e18f2ba0eaa8cd44e6f0cd50c4d724a991c044c92cc26e48f",
+    "backend/app/services/patient_record_publish_service.py": "66338824ed961e20a45c5c238b4ff9acab8c94266d43a7b283c959ab5ed5609f"
+  }
+}
