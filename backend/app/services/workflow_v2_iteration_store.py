@@ -378,7 +378,7 @@ def narrative_transport_event(conn, item, event):
 
 
 def narrative_dispatch_state(conn, item):
-    """No-send is reusable only with zero unresolved fee reservations.
+    """Unprocessed requests are reusable only with zero unresolved fees.
 
     Missing legacy evidence stays unknown. Opened IDs cover a crash between
     the fee commit and its ledger callback; the atomic leaf pool is authoritative.
@@ -390,14 +390,20 @@ def narrative_dispatch_state(conn, item):
     if last.get('narrative_response'):
         return 'responded'
     transport = last.get('narrative_transport')
-    if not transport or transport.get('delivery_observed') or any(a.get('sent') for a in transport['attempts']):
+    if not transport or transport.get('delivery_observed'):
         return 'sent_unknown'
     for attempt in transport['attempts']:
+        # HTTP delivery alone is not processing: an explicit rejection (e.g.
+        # 429) plus its zero-cost settlement proves this attempt is safe to retry.
+        if attempt.get('sent') and attempt.get('settlement') != 'rejected':
+            return 'sent_unknown'
         row = fetch_one(conn,'SELECT options_json FROM general_runs WHERE run_id=%s',(attempt['run_id'],))
         pool = loads_json(row['options_json'],{}).get('_runtime_input_pool',{}) if row else {}
         if 'packet_attempts' not in pool:
             return 'sent_unknown'
         fee = pool['packet_attempts'].get(attempt['attempt_id'])
+        if attempt.get('sent') and not fee:
+            return 'sent_unknown'
         if fee and (fee['state']!='settled' or fee.get('actual')!=0):
             return 'sent_unknown'
     return 'not_sent'

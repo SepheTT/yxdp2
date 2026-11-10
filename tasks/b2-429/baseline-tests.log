@@ -1,0 +1,33 @@
+test_transport_fee_evidence_controls_cross_run_resume (tests.unit.test_packet_narrative_pg.NarrativePG.test_transport_fee_evidence_controls_cross_run_resume) ... /Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg_pool/pool.py:130: DeprecationWarning: the default for the ConnectionPool 'open' parameter will become 'False' in a future release. Please use open={True|False} explicitly, or use the pool as context manager using: `with ConnectionPool(...) as pool: ...`
+  warnings.warn(
+
+  test_transport_fee_evidence_controls_cross_run_resume (tests.unit.test_packet_narrative_pg.NarrativePG.test_transport_fee_evidence_controls_cross_run_resume) (mode='rate_limit') ... FAIL
+  test_transport_fee_evidence_controls_cross_run_resume (tests.unit.test_packet_narrative_pg.NarrativePG.test_transport_fee_evidence_controls_cross_run_resume) (mode='gateway_429') ... FAIL
+test_judgment_429_exhaustion_is_rejected_and_next_call_can_send (tests.unit.test_packet_v2_transport_pg.PacketV2TransportPG.test_judgment_429_exhaustion_is_rejected_and_next_call_can_send) ... ok
+
+======================================================================
+FAIL: test_transport_fee_evidence_controls_cross_run_resume (tests.unit.test_packet_narrative_pg.NarrativePG.test_transport_fee_evidence_controls_cross_run_resume) (mode='rate_limit')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/tests/unit/test_packet_narrative_pg.py", line 455, in test_transport_fee_evidence_controls_cross_run_resume
+    self.assertEqual(transport['state'],'sent_unknown' if unknown else 'not_sent')
+AssertionError: 'sent_unknown' != 'not_sent'
+- sent_unknown
++ not_sent
+
+
+======================================================================
+FAIL: test_transport_fee_evidence_controls_cross_run_resume (tests.unit.test_packet_narrative_pg.NarrativePG.test_transport_fee_evidence_controls_cross_run_resume) (mode='gateway_429')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-b2-429/backend/tests/unit/test_packet_narrative_pg.py", line 455, in test_transport_fee_evidence_controls_cross_run_resume
+    self.assertEqual(transport['state'],'sent_unknown' if unknown else 'not_sent')
+AssertionError: 'sent_unknown' != 'not_sent'
+- sent_unknown
++ not_sent
+
+
+----------------------------------------------------------------------
+Ran 2 tests in 11.127s
+
+FAILED (failures=2)

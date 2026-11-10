@@ -17,6 +17,31 @@ from app.services.tool_loop_budget import ACTIVE_TOOL_LOOP_BUDGET
 from app.services.tool_loop_budget import ToolLoopBudgetExceeded
 
 
+class NarrativeDispatchEvidenceTests(unittest.TestCase):
+    def dispatch(self, attempts, pool, **transport):
+        item=dict(attempts_json=json.dumps([dict(narrative_transport=dict(attempts=attempts,**transport))]))
+        with patch.object(store,'fetch_one',return_value=dict(options_json=json.dumps(pool))):
+            return store.narrative_dispatch_state(None,item)
+
+    def test_rejected_http_send_requires_a_zero_settled_fee_receipt(self):
+        attempt=dict(attempt_id='a',run_id='synthetic',sent=True,settlement='rejected')
+        for fee in (None,dict(state='inflight',actual=None),dict(state='unknown',actual=None),
+                    dict(state='settled',actual=1),dict(state='settled',actual=0)):
+            with self.subTest(fee=fee):
+                pool=dict(_runtime_input_pool=dict(packet_attempts={'a':fee} if fee else {}))
+                self.assertEqual(self.dispatch([attempt],pool),'not_sent' if fee and fee.get('actual')==0 else 'sent_unknown')
+        self.assertEqual(self.dispatch([attempt],{}),'sent_unknown')
+
+    def test_zero_fee_cannot_override_unknown_send_or_observed_delivery(self):
+        rejected=dict(attempt_id='a',run_id='synthetic',sent=True,settlement='rejected')
+        pool=dict(_runtime_input_pool=dict(packet_attempts={'a':dict(state='settled',actual=0)}))
+        for settlement in (None,'unknown','success'):
+            with self.subTest(settlement=settlement):
+                unknown=dict(rejected,settlement=settlement)
+                self.assertEqual(self.dispatch([rejected,unknown],pool),'sent_unknown')
+        self.assertEqual(self.dispatch([rejected],pool,delivery_observed=True),'sent_unknown')
+
+
 class NarrativePG(unittest.TestCase):
     setUpClass=classmethod(fixture.PacketV2PG.setUpClass.__func__)
     tearDownClass=classmethod(fixture.PacketV2PG.tearDownClass.__func__)
@@ -401,9 +426,12 @@ class NarrativePG(unittest.TestCase):
         from tests.support.packet_v2 import ROUTE,CAPACITY
         from app.core.config import get_settings
         from app.services import packet_capacity
+        self.content['skill_config']['material_plan']['fact_preparation']['columns'][0]['check_ids']=['c1','c2','c3']
+        self.create_version()
         original=self.model
-        for mode in ('budget','queue_cancel','sent_timeout'):
+        for mode in ('budget','queue_cancel','rate_limit','rate_limit_cancel','gateway_429','sent_timeout','sent_5xx','processed_429'):
             with self.subTest(mode=mode):
+                unknown=mode in ('sent_timeout','sent_5xx','processed_429')
                 self.set_rows(3);self.extract_calls=[];self.requests=[]
                 first=[];sends=[];audits=[]
                 @contextmanager
@@ -425,6 +453,10 @@ class NarrativePG(unittest.TestCase):
                     def post(*args,**kw):
                         sends.append(1)
                         if fail and mode=='sent_timeout':raise httpx.ReadTimeout('synthetic sent timeout')
+                        if fail and mode in ('rate_limit','rate_limit_cancel','gateway_429','sent_5xx','processed_429'):
+                            error=dict(error=dict(code='rate_limit_exceeded')) if mode!='gateway_429' else dict(error='Too Many Requests')
+                            if mode=='processed_429':error['usage']=dict(prompt_tokens=3)
+                            return httpx.Response(503 if mode=='sent_5xx' else 429,json=error,headers={'Retry-After':'0'},request=httpx.Request('POST',target.url))
                         body=json.loads(messages[1]['content'])
                         facts=[proposal(u['text'],ref=u['ref'],columns=u.get('column_ids',[c['id'] for c in body['columns']])) for u in body['materials']]
                         content=json.dumps(dict(schema_version=narrative.SCHEMA,segment_id=body['segment_id'],facts=facts),ensure_ascii=False)
@@ -439,7 +471,7 @@ class NarrativePG(unittest.TestCase):
                                 return tasks._call_packet_v2_json(messages,kwargs['packet_v2_snapshot'],source_context=kwargs['source_context'],
                                     deadline=None,should_stop=None,check=kwargs['packet_transport_check'])
                         return tasks._call_packet_v2_json(messages,kwargs['packet_v2_snapshot'],source_context=kwargs['source_context'],
-                            deadline=None,should_stop=None,check=kwargs['packet_transport_check'])
+                            deadline=None,should_stop=lambda:mode=='rate_limit_cancel' and fail and bool(sends),check=kwargs['packet_transport_check'])
                 with patch.object(self,'model',side_effect=wire):
                     parent,report,_=self.exercise()
                     key=report['preparation_ref']['preparation_key']
@@ -447,21 +479,38 @@ class NarrativePG(unittest.TestCase):
                         before=store.narrative_items(conn,key)
                         transport=json.loads(before[0]['attempts_json'])[-1]['narrative_transport']
                         pool=json.loads(conn.execute('SELECT options_json FROM general_runs WHERE run_id=%s',(parent['run_id'],)).fetchone()['options_json'])['_runtime_input_pool']
-                    self.assertEqual(transport['state'],'sent_unknown' if mode=='sent_timeout' else 'not_sent')
+                    self.assertEqual(transport['state'],'sent_unknown' if unknown else 'not_sent')
                     if mode=='queue_cancel':self.assertEqual(transport['attempts'],[])
                     else:
                         attempt=transport['attempts'][0]
                         self.assertEqual(attempt['attempt_id'],attempt['logical_call_id']+':0')
                         if mode=='budget':self.assertNotIn(attempt['attempt_id'],pool['packet_attempts'])
-                        else:
+                        elif unknown:
                             self.assertEqual(pool['packet_attempts'][attempt['attempt_id']]['state'],'unknown')
                             self.assertEqual(attempt['reservation']['attempt_id'],attempt['attempt_id'])
+                        else:
+                            self.assertEqual(len(transport['attempts']),4 if mode=='rate_limit' else 1)
+                            for attempt in transport['attempts']:
+                                self.assertTrue(attempt['sent'])  # Preserve the actual HTTP-send evidence.
+                                self.assertEqual(attempt['settlement'],'rejected')
+                                fee=pool['packet_attempts'][attempt['attempt_id']]
+                                self.assertEqual((fee['state'],fee['actual']),('settled',0))
+                            self.assertEqual(before[0]['error_code'],'narrative_not_sent')
+                            self.assertIsNone(before[0]['result_json'])
+                            self.assertEqual(report['completion']['model_pairs'],0)
+                            self.assertEqual(report['completion']['uncompleted_pairs'],9)
+                            self.assertEqual(self.requests,[])
                     _,later,_=self.exercise()
                 with self.connection() as conn:after=store.narrative_items(conn,key)
-                self.assertEqual(after[0]['attempt'],1 if mode=='sent_timeout' else 2)
-                self.assertEqual(later['completion']['uncompleted_pairs'],3 if mode=='sent_timeout' else 0)
-                self.assertEqual(len(sends),1)
-                self.assertEqual(len(audits),1)
+                self.assertEqual(after[0]['attempt'],1 if unknown else 2)
+                self.assertEqual(later['completion']['uncompleted_pairs'],9 if unknown else 0)
+                if not unknown:
+                    self.assertEqual(after[0]['status'],'success')
+                    self.assertNotEqual(after[0]['parent_run_id'],before[0]['parent_run_id'])
+                    self.assertEqual(later['completion']['model_pairs'],9)
+                expected_sends=5 if mode=='rate_limit' else 2 if mode in ('gateway_429','rate_limit_cancel') else 1
+                self.assertEqual(len(sends),expected_sends)
+                self.assertEqual(len(audits),expected_sends)
 
     def test_half_commit_recovery_rejects_page_or_preparation_drift(self):
         from app.services.check_items_contract import digest
