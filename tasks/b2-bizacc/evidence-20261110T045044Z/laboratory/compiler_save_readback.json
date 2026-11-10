@@ -1,0 +1,28 @@
+{
+  "domain": "laboratory",
+  "sample": "existing:5e6f201b-708b-4b59-82b4-3f779970484c",
+  "actor_role": "admin",
+  "actor_id": "0e4039da-86f6-4705-8017-c33d7a84a8d7",
+  "form_draft_id": "0bc770ff-63a6-45fb-8664-741f598e3172",
+  "skill_version_id": "b7cec65b-8186-4239-81e6-78a514c8af45",
+  "run_id": "5e6f201b-708b-4b59-82b4-3f779970484c",
+  "revision": 11,
+  "checkpoint_id": "be3c6289-193a-4d9e-a0e9-f57f66062492",
+  "checkpoint_hash": "a4d882beb685c440ed0ebce9466a1380786853b1d17062ed5cb8d6fbaabd9342",
+  "answer_fixture_sha256": null,
+  "generation_key": "80b81e83fffab1c12597138563d0461e6b577947adf5b850e0ec5624a6bc662e",
+  "version_number": null,
+  "confirmation_hash": null,
+  "saved_api_version_hash": "3b6e85efc5e6388af2cd3a670025961d95bf440f351f99d3de75881db21fa808",
+  "five_cards_confirmed": null,
+  "confirmed_author_choices": {
+    "source_data_types": [
+      "LAB_ITEM"
+    ],
+    "source_selection_hash": "4899f5f7fe39eac98c442f44f41668dbb9eaafac5811f4b1b9cb982eb6379253"
+  },
+  "selected_name_provenance_hash": null,
+  "last_http_failure": null,
+  "safe_error": null,
+  "collector_sha256": "8cf476a8dbc4e884c102bf7d2b5e3ba23c835311fb8a4e86dddbd15a67f1222a"
+}

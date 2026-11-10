@@ -1,0 +1,26 @@
+{
+  "domain": "medication",
+  "sample": "existing:8a56d47b-6b30-4cd2-b3fc-b722a3f996b5",
+  "actor_role": "admin",
+  "actor_id": "0e4039da-86f6-4705-8017-c33d7a84a8d7",
+  "form_draft_id": "3b5e44fc-225f-424d-8844-d86224d17ec8",
+  "skill_version_id": "b111d8f4-8228-47f7-87a6-cde1402d41b8",
+  "run_id": "8a56d47b-6b30-4cd2-b3fc-b722a3f996b5",
+  "preview": {
+    "identity": {
+      "kind": "source_only",
+      "version_id": "68cb7a20-6430-4a1a-a86d-53037b915b4e",
+      "parse_run_id": "94e813f3-ba10-4129-b60a-c1df83a1c7a2",
+      "snapshot_sha256": "995ecd6dc116c98b1abec5821d1ed0d2b757a36ad628ac3ba60a929743cc9560",
+      "manifest_sha256": "f134a981ad2f3dbb9c75046ffc8c1225789f77b232f09efa9119d9747484003b"
+    },
+    "object_count": 7,
+    "check_count": 2,
+    "item_count": 14
+  },
+  "selected_names_hash": null,
+  "selected_name_count": null,
+  "source_snapshot_hash": "99465de33180a055f00a2b155da7d268f0f28a59ef3ae2404ad551f7cb3ca372",
+  "source_parse_run_id": "94e813f3-ba10-4129-b60a-c1df83a1c7a2",
+  "source_file_sha256": "995ecd6dc116c98b1abec5821d1ed0d2b757a36ad628ac3ba60a929743cc9560"
+}

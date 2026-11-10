@@ -1,0 +1,43 @@
+{
+  "domain": "medication",
+  "sample": "existing:8a56d47b-6b30-4cd2-b3fc-b722a3f996b5",
+  "actor_role": "admin",
+  "actor_id": "0e4039da-86f6-4705-8017-c33d7a84a8d7",
+  "form_draft_id": "3b5e44fc-225f-424d-8844-d86224d17ec8",
+  "skill_version_id": "b111d8f4-8228-47f7-87a6-cde1402d41b8",
+  "run_id": "8a56d47b-6b30-4cd2-b3fc-b722a3f996b5",
+  "preparation_seal_hash": "10ef171ce0410c83d42e9cef907800a3c4d1f29d6deb161e6a94ad3cc1c49a33",
+  "runtime_frozen_hash": "b7a81036c9275b2f5825529a5678877204d69b995540687b6be7b3d6d3bff943",
+  "aggregate_seal_verified": true,
+  "preparation_key": "764b1dc9d6aa789e440502067ffd2b9a3169ae7c5b55924e88cecc2c8a116553",
+  "runtime_preparation_hash": "3681cee1f7742f54f7a77ed6965b8088c8a9241bbe31a575906bbaf17e368501",
+  "adoption": [
+    {
+      "item_key": "b310bea2f59094eaac29f88b2efe95a9a07d0e783864bcae7e5fe8e4f8a7fcfc",
+      "status": "success",
+      "attempt": 1,
+      "profile": "per_check_packet/v2",
+      "response_rounds": [
+        0
+      ],
+      "seal_verified": true,
+      "frozen_input_hash": "6fd7a80d535f0b957f80fdefb3541da7819cb9896f56a304f973fba42a0a86a9",
+      "result_hash": "7a8109c3dceae29b70c9d28658d902b4c9d7e03908451ba038adaf1f77abaa2a",
+      "attempts_hash": "83b4f9f11a19481cd9c0b19e8c09b3617699dafc8596d5211dbb16e5efdfb331"
+    },
+    {
+      "item_key": "2ca4b2eeda1f858771516adca7ce1cdd68fb26de28dbb5148c1487ccc0e5e194",
+      "status": "success",
+      "attempt": 1,
+      "profile": "per_check_packet/v2",
+      "response_rounds": [
+        0
+      ],
+      "seal_verified": true,
+      "frozen_input_hash": "9b8141ea19d5b4e353a1660ee9a15bc7a77b693479736e33577eb8fbbe302e51",
+      "result_hash": "b843286204d70ba4b1007b847b36d7a484bc4d6b40b3c8bc77e57ea256261356",
+      "attempts_hash": "54ccb94d3eb5564a7a0a1526da2c3345e78a6f443fef93a8cb243bf35c53a75d"
+    }
+  ],
+  "planning_only": false
+}

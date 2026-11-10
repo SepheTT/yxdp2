@@ -1,0 +1,19 @@
+{
+  "decision": "approve_member_validation",
+  "approved_by": "Claude 代审",
+  "approved_at": "2026-11-10T04:51:41.694785+00:00",
+  "review_basis": "Claude 代审（本机业务环境，用户 2026-11-10 授权“本机业务环境也授权你代审”），main ded0cbe43 主工作区、库 pharmacy_review、存储 storage-rebuilt-20260923。独立只读核对业务库：用药 8a56d47b（技能 5be5da78 第 3 版，MC01674）、检验 5e6f201b（技能 e1237edd，MC03463）均为管理员经真实 preview-stream 发起的 studio_eval 运行，success，版本未发布；llm_call_audit 用药 2 次、检验 3 次，全部 qwen3.6-35b-a3b、patient_record_skill_run、HTTP 200、思考 enabled、请求地址与当前路由一致（config 63/64，均为当次批准配置）；分母：用药 7 原行×2=14、检验 10 原行×2=20，全部采纳无未完成；依据引用 21/20 条全部指向本次病历版本。取证器只读收证、新增模型调用 0、写库 0；预检 errors=[]。同期业务环境 7 次大病历试跑全部完整（MC03844 38/38、MC00761 20/20、MC03997 50/50 与 4 方面版 100/100），MC02817（212 项）为局部完成（总 token 上限与格式问题），属已知局限。不签临床正确性与准确率；不批准中间机/验证机。",
+  "scope": {
+    "environment": "local_business",
+    "git_branch": "main",
+    "worktree": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2",
+    "pg_database": "pharmacy_review",
+    "pg_host": "127.0.0.1",
+    "pg_port": 5432,
+    "storage_root": "/Users/ryan/.yxdp2/storage-rebuilt-20260923"
+  },
+  "snapshot_hash": "82ba2f900481585150cef390348a0f45b39c32efd2c4b8c5da4b24b754c22fee",
+  "evidence_ref": "tasks/b2-bizacc/evidence-20261110T045044Z/admin-evidence.json",
+  "evidence_hash": "bf5f6689ee26fd9a6c96c496036020708052b730ab963aab24d47659d34af2c6",
+  "authorization_ref": "user:2026-11-10:local-business"
+}
