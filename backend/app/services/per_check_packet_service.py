@@ -223,7 +223,8 @@ def accumulator_for(conn, host, snapshot, resource, budget, *, delivery_snapshot
 
 def authority(conn, host, resource, *, allow_terminal=False):
     from app.services.patient_record_publish_service import version_fingerprint
-    row=fetch_one(conn,'SELECT * FROM general_runs WHERE run_id=%s',(host.run_id,))
+    row=fetch_one(conn,'''SELECT run_id,user_id,status,cancel_requested_at,options_json,inputs_json,run_purpose
+        FROM general_runs WHERE run_id=%s''',(host.run_id,))
     if not allow_terminal and (row['cancel_requested_at'] or row['status']=='cancelled'):
         raise InterruptedError('cancelled')
     if not allow_terminal and row['status'] not in ('running','queued'):

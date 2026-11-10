@@ -1,0 +1,356 @@
+{
+  "run_prefix": "aa73440c",
+  "complete": false,
+  "elapsed_seconds": 67.10316008410882,
+  "enumeration_seconds": 1.2789102090755478,
+  "prepare_seconds": 65.83158512494992,
+  "total_units": 2231,
+  "source_rows": 2231,
+  "target_rows": 10,
+  "read_count": 12,
+  "reads": [
+    {
+      "phase": "prepare",
+      "seconds": 4.856947249965742
+    },
+    {
+      "phase": "prepare",
+      "seconds": 5.0288303749402985
+    },
+    {
+      "phase": "prepare",
+      "seconds": 4.757512167096138
+    },
+    {
+      "phase": "prepare",
+      "seconds": 4.781574584078044
+    },
+    {
+      "phase": "prepare",
+      "seconds": 4.558323374949396
+    },
+    {
+      "phase": "prepare",
+      "seconds": 4.883349249954335
+    },
+    {
+      "phase": "prepare",
+      "seconds": 4.799309250083752
+    },
+    {
+      "phase": "prepare",
+      "seconds": 4.3090879580704495
+    },
+    {
+      "phase": "prepare",
+      "seconds": 4.214600457926281
+    },
+    {
+      "phase": "prepare",
+      "seconds": 4.349633125006221
+    },
+    {
+      "phase": "prepare",
+      "seconds": 4.246859750011936
+    },
+    {
+      "phase": "prepare",
+      "seconds": 4.216913833050057
+    }
+  ],
+  "load_snapshot": {
+    "count": 159,
+    "seconds": 52.1631489105057
+  },
+  "receipts": 12,
+  "qa_contexts": 12,
+  "sql_counts": {
+    "SELECT": 1223,
+    "INSERT": 24,
+    "UPDATE": 24
+  },
+  "model_calls": 0,
+  "business_writes": 0,
+  "profile": [
+    {
+      "file": "packet_v2_input.py",
+      "line": 70,
+      "function": "prepare",
+      "calls": 1,
+      "self_seconds": 2.9165000000000003e-05,
+      "cumulative_seconds": 65.8221195
+    },
+    {
+      "file": "packet_v2_input.py",
+      "line": 12,
+      "function": "read_source_rows",
+      "calls": 1,
+      "self_seconds": 0.000296457,
+      "cumulative_seconds": 65.620517042
+    },
+    {
+      "file": "patient_record_runtime_source.py",
+      "line": 208,
+      "function": "snapshot_material",
+      "calls": 147,
+      "self_seconds": 0.003644801,
+      "cumulative_seconds": 60.217121002000006
+    },
+    {
+      "file": "patient_record_runtime_source.py",
+      "line": 189,
+      "function": "_load_material",
+      "calls": 147,
+      "self_seconds": 0.31332866600000003,
+      "cumulative_seconds": 60.091014994000005
+    },
+    {
+      "file": "replay_prepare.py",
+      "line": 144,
+      "function": "dispatch",
+      "calls": 12,
+      "self_seconds": 7.487700000000001e-05,
+      "cumulative_seconds": 55.002981751
+    },
+    {
+      "file": "bound_document_input.py",
+      "line": 455,
+      "function": "dispatch",
+      "calls": 12,
+      "self_seconds": 6.321e-05,
+      "cumulative_seconds": 55.002898041
+    },
+    {
+      "file": "bound_document_input.py",
+      "line": 470,
+      "function": "_dispatch_correctable",
+      "calls": 12,
+      "self_seconds": 3.1209e-05,
+      "cumulative_seconds": 55.002829791
+    },
+    {
+      "file": "bound_document_input.py",
+      "line": 479,
+      "function": "_dispatch",
+      "calls": 12,
+      "self_seconds": 0.00016141000000000001,
+      "cumulative_seconds": 55.002798582000004
+    },
+    {
+      "file": "replay_prepare.py",
+      "line": 124,
+      "function": "<lambda>",
+      "calls": 12,
+      "self_seconds": 0.002122501,
+      "cumulative_seconds": 55.002199292
+    },
+    {
+      "file": "bound_record_reader.py",
+      "line": 163,
+      "function": "read",
+      "calls": 12,
+      "self_seconds": 0.057625666000000006,
+      "cumulative_seconds": 55.000051333
+    },
+    {
+      "file": "replay_prepare.py",
+      "line": 132,
+      "function": "load",
+      "calls": 159,
+      "self_seconds": 0.382216673,
+      "cumulative_seconds": 52.163532712000006
+    },
+    {
+      "file": "patient_record_snapshots.py",
+      "line": 638,
+      "function": "load_snapshot",
+      "calls": 159,
+      "self_seconds": 2.525509205,
+      "cumulative_seconds": 51.781247492000006
+    },
+    {
+      "file": "patient_record_run_context.py",
+      "line": 166,
+      "function": "start_run_context",
+      "calls": 61,
+      "self_seconds": 0.380047631,
+      "cumulative_seconds": 50.910582587
+    },
+    {
+      "file": "patient_record_run_context.py",
+      "line": 212,
+      "function": "revalidate",
+      "calls": 49,
+      "self_seconds": 0.0009279170000000001,
+      "cumulative_seconds": 40.966010458
+    },
+    {
+      "file": "patient_record_run_context.py",
+      "line": 38,
+      "function": "authorized_version",
+      "calls": 61,
+      "self_seconds": 0.00111343,
+      "cumulative_seconds": 25.268679332
+    },
+    {
+      "file": "patient_record_runtime_source.py",
+      "line": 248,
+      "function": "require_readable",
+      "calls": 61,
+      "self_seconds": 0.27309217,
+      "cumulative_seconds": 25.186324293000002
+    },
+    {
+      "file": "patient_record_runtime_source.py",
+      "line": 224,
+      "function": "source_context",
+      "calls": 61,
+      "self_seconds": 0.001445328,
+      "cumulative_seconds": 25.111123165000002
+    },
+    {
+      "file": "__init__.py",
+      "line": 299,
+      "function": "loads",
+      "calls": 1420147,
+      "self_seconds": 0.537763202,
+      "cumulative_seconds": 23.857425316
+    },
+    {
+      "file": "decoder.py",
+      "line": 332,
+      "function": "decode",
+      "calls": 1420147,
+      "self_seconds": 0.888859893,
+      "cumulative_seconds": 23.164254664
+    },
+    {
+      "file": "patient_record_snapshots.py",
+      "line": 243,
+      "function": "read_original",
+      "calls": 159,
+      "self_seconds": 0.18358491200000002,
+      "cumulative_seconds": 22.078138877
+    },
+    {
+      "file": "decoder.py",
+      "line": 343,
+      "function": "raw_decode",
+      "calls": 1420147,
+      "self_seconds": 21.722143948000003,
+      "cumulative_seconds": 21.722143948000003
+    },
+    {
+      "file": "bound_record_reader.py",
+      "line": 32,
+      "function": "authorize",
+      "calls": 24,
+      "self_seconds": 0.000123253,
+      "cumulative_seconds": 20.073182128000003
+    },
+    {
+      "file": "patient_record_snapshots.py",
+      "line": 733,
+      "function": "snapshot_directory",
+      "calls": 159,
+      "self_seconds": 0.7610187460000001,
+      "cumulative_seconds": 12.525567451
+    },
+    {
+      "file": "patient_record_snapshots.py",
+      "line": 53,
+      "function": "normalize_payload",
+      "calls": 159,
+      "self_seconds": 0.007985634,
+      "cumulative_seconds": 11.524864586000001
+    },
+    {
+      "file": "replay_prepare.py",
+      "line": 139,
+      "function": "authority",
+      "calls": 13,
+      "self_seconds": 0.0027185010000000003,
+      "cumulative_seconds": 10.605285208000002
+    },
+    {
+      "file": "per_check_packet_service.py",
+      "line": 224,
+      "function": "authority",
+      "calls": 12,
+      "self_seconds": 0.001340966,
+      "cumulative_seconds": 10.60256275
+    },
+    {
+      "file": "patient_record_run_context.py",
+      "line": 204,
+      "function": "new_qa_context",
+      "calls": 12,
+      "self_seconds": 0.0005869580000000001,
+      "cumulative_seconds": 9.970428250000001
+    },
+    {
+      "file": "patient_record_structure_storage.py",
+      "line": 223,
+      "function": "read_artifact",
+      "calls": 159,
+      "self_seconds": 0.024069302,
+      "cumulative_seconds": 9.323180667
+    },
+    {
+      "file": "patient_record_snapshots.py",
+      "line": 31,
+      "function": "normalized_rows",
+      "calls": 318,
+      "self_seconds": 1.161833381,
+      "cumulative_seconds": 7.280885077000001
+    },
+    {
+      "file": "patient_record_snapshots.py",
+      "line": 36,
+      "function": "digest",
+      "calls": 2708,
+      "self_seconds": 0.045015966000000004,
+      "cumulative_seconds": 5.5879596330000005
+    },
+    {
+      "file": "main.py",
+      "line": 677,
+      "function": "model_validate",
+      "calls": 354890,
+      "self_seconds": 0.08462636300000001,
+      "cumulative_seconds": 5.310151014000001
+    },
+    {
+      "file": "~",
+      "line": 0,
+      "function": "<method 'validate_python' of 'pydantic_core._pydantic_core.SchemaValidator' objects>",
+      "calls": 354890,
+      "self_seconds": 1.2802840960000001,
+      "cumulative_seconds": 5.225524651000001
+    },
+    {
+      "file": "patient_record_qa_evidence.py",
+      "line": 87,
+      "function": "register",
+      "calls": 12,
+      "self_seconds": 0.042112461000000004,
+      "cumulative_seconds": 5.007719248
+    },
+    {
+      "file": "patient_record_access.py",
+      "line": 214,
+      "function": "unit_content",
+      "calls": 12,
+      "self_seconds": 0.049350042000000004,
+      "cumulative_seconds": 4.989352498000001
+    },
+    {
+      "file": "patient_record_runtime_source.py",
+      "line": 270,
+      "function": "receipt_provenance",
+      "calls": 12,
+      "self_seconds": 0.00041604200000000004,
+      "cumulative_seconds": 4.964432127
+    }
+  ]
+}

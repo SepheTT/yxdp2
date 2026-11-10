@@ -49,11 +49,19 @@ def scoped_session():
 
 def active_session():
     session = scoped_session()
-    return None if _FULL_VALIDATION.get() else session
+    if _FULL_VALIDATION.get():
+        return None
+    if session is None:
+        from app.services.patient_record_bound_snapshot import active
+        session = active()
+    return session
 
 
 def record_metric(name, seconds=0, **values):
     session = _QA_SESSION.get()
+    if session is None:
+        from app.services.patient_record_bound_snapshot import active
+        session = active()
     if session is not None:
         with session.mutex:
             metric = session.metrics.setdefault(name, dict(count=0, seconds=0))
@@ -239,7 +247,13 @@ def source_context(conn, version):
 
 def require_readable(conn, version, run):
     if version.get('source_kind') == 'mda_medcase':
-        try: snapshot_material(conn, version)
+        try:
+            from app.services.patient_record_bound_snapshot import active
+            session = active()
+            if session is not None:
+                session.ensure(conn, version)
+            else:
+                snapshot_material(conn, version)
         except (ValueError,OSError,KeyError,TypeError) as exc:
             raise HTTPException(409,'PATIENT_RECORD_NOT_READABLE') from exc
     else:
@@ -257,7 +271,10 @@ def receipt_provenance(conn, context, unit_id, start, end, excerpt, representati
     from app.services import patient_record_access as access
     from app.services.patient_record_run_context import load_user
     version = access.version(conn, context['version_id'], load_user(conn, context['user_id']))
-    snap, directory = snapshot_material(conn, version)
+    from app.services.patient_record_bound_snapshot import active
+    session = active()
+    snap, directory = (session.receipt_material(conn,version,unit_id,provenance)
+        if session is not None else snapshot_material(conn, version))
     if snap['parse_run_id'] != context['parse_run_id']:
         raise ValueError('PATIENT_RECORD_SOURCE_SCOPE_INVALID')
     units = {u['unit_id']:u for u in snap['units']}

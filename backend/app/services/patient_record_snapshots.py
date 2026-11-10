@@ -308,7 +308,7 @@ def authoring_bridge_sources(conn, *, user_id, is_admin):
         entries=entries, unknown_type_policy=value['unknown_type_policy'],
         narrative_scope=dict(version=value['version'], document_types=narrative,
             verified_free_text_data_types=value['verified_free_text_data_types']),
-        default_background_source_ids=list(groups))
+        default_background_source_ids=[])
 
 
 def validate_bridge_source_scope(snapshot, version):
@@ -656,7 +656,10 @@ def load_snapshot(conn, version):
         if file_hash(path)!=item['sha256']: raise ValueError('SNAPSHOT_ARTIFACT_CORRUPT')
         artifacts[name]=json.loads(path.read_text())
     if artifacts['normalized']!=payload.model_dump(): raise ValueError('SNAPSHOT_NORMALIZED_CORRUPT')
-    rows=fetch_all(conn,'SELECT * FROM document_content_units WHERE parse_run_id=%s ORDER BY order_index,unit_id',(run['parse_run_id'],))
+    from app.services.patient_record_bound_snapshot import active
+    session = active()
+    columns = '*,xmin::text AS row_revision' if session is not None else '*'
+    rows=fetch_all(conn,f'SELECT {columns} FROM document_content_units WHERE parse_run_id=%s ORDER BY order_index,unit_id',(run['parse_run_id'],))
     expected={u['unit_id']:u for u in build_units(payload,version)}
     units=[]
     for index,row in enumerate(rows):
@@ -674,6 +677,8 @@ def load_snapshot(conn, version):
     rebuilt=build_manifest(payload,version,[{**u,'source':{'method':'snapshot_text','locator':{
         k:v for k,v in u['source']['locator'].items() if k not in ('manifest_sha256','record_document_id','json_pointer')}}} for u in units])
     if rebuilt!=artifacts['manifest']: raise ValueError('SNAPSHOT_MANIFEST_CORRUPT')
+    if session is not None:
+        session.unit_revisions = {row['unit_id']:row['row_revision'] for row in rows}
     input_hash=digest({'snapshot':version['file_sha256'],'manifest':paths['manifest']['sha256'],
                        'ruleset':directory_ruleset(version),'mapping':MAPPING_VERSION,'segments':SEGMENT_VERSION})
     return {'version_id':version['version_id'],'parse_run_id':run['parse_run_id'],
@@ -766,6 +771,10 @@ def snapshot_readiness(conn, version):
 
 
 def unit_content(conn, version, unit_id):
+    from app.services.patient_record_bound_snapshot import active
+    session = active()
+    if session is not None:
+        return session.unit_content(conn, version, unit_id)
     snapshot=load_snapshot(conn,version); directory=snapshot_directory(conn,version,snapshot,include_display=True)
     unit=next((u for u in snapshot['units'] if u['unit_id']==unit_id),None)
     if not unit: raise LookupError('SNAPSHOT_UNIT_NOT_FOUND')

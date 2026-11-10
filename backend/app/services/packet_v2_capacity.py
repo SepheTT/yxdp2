@@ -9,8 +9,8 @@ from typing import Literal
 from pydantic import Field, model_validator
 from app.services.per_check_packet_contract import ContentModel, digest
 from app.services.tool_loop_budget import ToolLoopBudgetExceeded
+from app.services.packet_tokenizer_assets import COUNT_POLICY, PlatformTokenizerReference, resolve_tokenizer_asset
 
-COUNT_POLICY = 'packet-final-messages/v1'
 MARGIN_POLICY = 'ceil-1.02-plus-2048/v1'
 
 
@@ -28,6 +28,7 @@ class RoutePolicy(ContentModel):
     thinking_budget_transport: Literal['top_level_thinking_budget', 'unsupported'] | None = None
     chat_template_identity: str = Field(min_length=1)
     tokenizer_sha256: str | None = Field(default=None, pattern=r'^[0-9a-f]{64}$')
+    platform_tokenizer: PlatformTokenizerReference | None = None
     temperature_range: list[float] = Field(min_length=2, max_length=2)
     top_p_range: list[float] = Field(min_length=2, max_length=2)
     thinking_modes: list[Literal['enabled', 'disabled']]
@@ -38,6 +39,17 @@ class RoutePolicy(ContentModel):
         if self.authoring_defaults is not None:
             from app.services.packet_v2_contract import approved_generation_defaults
             self.authoring_defaults = approved_generation_defaults(self.authoring_defaults)
+        reference = self.platform_tokenizer.model_dump() if self.platform_tokenizer is not None else None
+        if reference is not None:
+            if (reference['sha256'] != self.tokenizer_sha256
+                    or reference['chat_template_identity'] != self.chat_template_identity
+                    or reference['count_policy'] != COUNT_POLICY):
+                raise ValueError('packet_route_tokenizer_not_approved')
+        if self.authoring_defaults is not None:
+            default_tokenizer = self.authoring_defaults.get('tokenizer')
+            if ((reference is not None or (default_tokenizer or {}).get('source') == 'platform_asset/v1')
+                    and default_tokenizer != reference):
+                raise ValueError('packet_authoring_tokenizer_not_approved')
         a,b = self.temperature_range
         c,d = self.top_p_range
         if not (0 <= a <= b <= 2 and 0 < c <= d <= 1) or not self.thinking_modes:
@@ -63,6 +75,11 @@ def freeze_capacity(target, runtime):
     tokenizer = cfg.get('tokenizer')
     if tokenizer and tokenizer['sha256'] != policy.get('tokenizer_sha256'):
         raise ValueError('packet_route_tokenizer_not_approved')
+    platform_reference = tokenizer if tokenizer and tokenizer.get('source') == 'platform_asset/v1' else None
+    if platform_reference is not None:
+        if platform_reference != policy.get('platform_tokenizer'):
+            raise ValueError('packet_route_tokenizer_not_approved')
+        resolve_tokenizer_asset(platform_reference)
     if (not policy['temperature_range'][0] <= cfg['temperature'] <= policy['temperature_range'][1]
             or not policy['top_p_range'][0] <= cfg['top_p'] <= policy['top_p_range'][1]
             or cfg['thinking'] not in policy['thinking_modes'] or policy['thinking_transport'] == 'unsupported'):
@@ -106,6 +123,8 @@ def freeze_capacity(target, runtime):
             output_bound_source=policy['output_bound_source'])
     if thinking_budget is not None:
         result['generation_params']['thinking_budget'] = thinking_budget
+    if platform_reference is not None:
+        result['tokenizer_reference'] = deepcopy(platform_reference)
     return result
 
 
@@ -146,6 +165,17 @@ def count_request(frozen, messages):
     if cap['count_policy'] != COUNT_POLICY or cap['margin_policy'] != MARGIN_POLICY or cap['wrapper_token_allowance'] != 64:
         raise ValueError('packet_count_policy_unsupported')
     tokenizer = frozen.get('tokenizer_artifact')
+    reference = cap.get('tokenizer_reference')
+    if reference is not None:
+        if (reference != frozen['runtime_config'].get('tokenizer')
+                or reference != cap['approved_policy'].get('platform_tokenizer')
+                or reference['chat_template_identity'] != cap['chat_template_identity']
+                or reference['count_policy'] != cap['count_policy']
+                or tokenizer != resolve_tokenizer_asset(reference)):
+            raise ValueError('packet_count_tokenizer_changed')
+    elif ((tokenizer or {}).get('reference') is not None
+            or (frozen.get('runtime_config', {}).get('tokenizer') or {}).get('source') == 'platform_asset/v1'):
+        raise ValueError('packet_count_tokenizer_changed')
     identity = tokenizer['sha256'] if tokenizer else 'utf8-byte-upper/v1'
     if identity != cap['tokenizer_identity']:
         raise ValueError('packet_count_tokenizer_changed')

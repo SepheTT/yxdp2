@@ -1,0 +1,11 @@
+........................................................../Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg_pool/pool.py:130: DeprecationWarning: the default for the ConnectionPool 'open' parameter will become 'False' in a future release. Please use open={True|False} explicitly, or use the pool as context manager using: `with ConnectionPool(...) as pool: ...`
+  warnings.warn(
+......................................................................................................................................Failed to read Qwen3.6 thinking mode from system_settings: 'object' object has no attribute 'execute'
+.............Failed to read Qwen3.6 thinking mode from system_settings: 'object' object has no attribute 'execute'
+..Failed to read Qwen3.6 thinking mode from system_settings: 'object' object has no attribute 'execute'
+registry true non-clinical resolution unavailable; falling back to settings task=chat source_kind=chat_session error=registry_missing
+....
+----------------------------------------------------------------------
+Ran 211 tests in 102.022s
+
+OK

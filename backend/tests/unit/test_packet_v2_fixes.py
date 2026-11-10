@@ -65,7 +65,7 @@ class ReviewRegressions(unittest.TestCase):
         f=frozen();f['checks']=deepcopy(v['output_schema']['result_contract']['checks']);s=snapshot([row(1)])
         record=SimpleNamespace(conn=None,source_enumeration=dict(all_rows=[row(1)],complete=True))
         host=SimpleNamespace(item_input=record)
-        with patch.object(inputs,'read_source_rows',return_value=([],[])),patch('app.services.per_check_packet_record_context.RecordContext.prepare',return_value=dict(originals=[],gap='packet_context_document_ambiguous',coverage={})),patch('app.services.per_check_packet_retrieval.prepare_v2_references',return_value=([],[])):
+        with patch.object(inputs,'read_source_rows',return_value=(preparation([row(1)])['materials'][:1],[])),patch('app.services.per_check_packet_record_context.RecordContext.prepare',return_value=dict(originals=[],gap='packet_context_document_ambiguous',coverage={})),patch('app.services.per_check_packet_retrieval.prepare_v2_references',return_value=([],[])):
             p=inputs.prepare(host,f,s,lambda:None)
         self.assertEqual([(g['object_id'],g['check_id']) for g in p['pair_input_gaps']],[('o1','c1')])
 
@@ -94,6 +94,6 @@ class ReviewRegressions(unittest.TestCase):
         f['checks'][1]['input_scope']['fields']=[dict(deepcopy(selector),record_source=dict(mode='all_hits',document_types=['synthetic'],keywords=['other']))]
         s=snapshot([row(1)]);host=SimpleNamespace(item_input=SimpleNamespace(conn=None,source_enumeration=dict(all_rows=[row(1)],complete=True)))
         results=[dict(originals=[],gap='packet_context_original_incomplete',coverage={}),dict(originals=[],gap='packet_context_field_missing',coverage={})]
-        with patch.object(inputs,'read_source_rows',return_value=([],[])),patch('app.services.per_check_packet_record_context.RecordContext.prepare',side_effect=results),patch('app.services.per_check_packet_retrieval.prepare_v2_references',return_value=([],[])):
+        with patch.object(inputs,'read_source_rows',return_value=(preparation([row(1)])['materials'][:1],[])),patch('app.services.per_check_packet_record_context.RecordContext.prepare',side_effect=results),patch('app.services.per_check_packet_retrieval.prepare_v2_references',return_value=([],[])):
             p=inputs.prepare(host,f,s,lambda:None)
         self.assertEqual([(g['object_id'],g['check_id']) for g in p['pair_input_gaps']],[('o1','c1')])

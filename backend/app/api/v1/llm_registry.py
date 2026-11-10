@@ -3,7 +3,7 @@ from __future__ import annotations
 from ipaddress import ip_address
 from typing import Any, Optional
 
-from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query, Request
+from fastapi import APIRouter, Body, Depends, File, Form, Header, HTTPException, Query, Request, UploadFile
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
@@ -159,6 +159,40 @@ def _check_etag(conn, if_match: Optional[str]) -> None:
     current = get_config_version(conn)
     if expected != current:
         raise HTTPException(status_code=412, detail={"code": "etag_mismatch", "current": current})
+
+
+def _require_capacity_etag(payload, if_match):
+    # Existing unrelated registry edits retain their API contract. Approval and
+    # rollback of platform tokenizers must always use optimistic concurrency.
+    # Check field presence as well as value: replacing/removing a capacity (or
+    # clearing it to null) must not bypass the approval/rollback version gate.
+    if 'model_capacity' in payload.model_fields_set and if_match is None:
+        raise HTTPException(status_code=428, detail={"code": "if_match_required"})
+
+
+@router.post("/tokenizer-assets")
+def api_register_tokenizer_asset(
+    request: Request,
+    file: UploadFile = File(...),
+    sha256: str = Form(...),
+    chat_template_identity: str = Form(...),
+    count_policy: str = Form(...),
+    if_match: str = Header(..., alias="If-Match"),
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("admin")),
+):
+    """Register a file once; the model PATCH separately approves its route use."""
+    from app.services.packet_tokenizer_assets import MAX_TOKENIZER_BYTES, register_tokenizer_asset
+    _require_tls(request)
+    _require_phase0(conn)
+    _check_etag(conn, if_match)
+    try:
+        reference = register_tokenizer_asset(file.file.read(MAX_TOKENIZER_BYTES + 1),
+            sha256=sha256, chat_template_identity=chat_template_identity,
+            count_policy=count_policy, registered_by=current_user.user_id)
+    except ValueError as exc:
+        return JSONResponse(status_code=422, content=fail(str(exc), str(exc)))
+    return ok(dict(tokenizer=reference, global_config_version=get_config_version(conn)))
 
 
 def _response(payload: dict[str, Any]) -> JSONResponse:
@@ -413,6 +447,7 @@ def api_create_model(
 ):
     _require_tls(request)
     _require_phase0(conn)
+    _require_capacity_etag(payload, if_match)
     _check_etag(conn, if_match)
     try:
         result = create_model(conn, **payload.model_dump())
@@ -434,6 +469,7 @@ def api_update_model(
 ):
     _require_tls(request)
     _require_phase0(conn)
+    _require_capacity_etag(payload, if_match)
     _check_etag(conn, if_match)
     if payload.status is not None:
         return JSONResponse(status_code=400, content=fail("use_model_action_endpoint", "use_model_action_endpoint"))

@@ -1,0 +1,907 @@
+{
+  "run_prefix": "aa73440c",
+  "complete": false,
+  "elapsed_seconds": 900.529018457979,
+  "enumeration_seconds": 0.8381939999526367,
+  "prepare_seconds": 899.6908255000599,
+  "total_units": 2231,
+  "source_rows": 2231,
+  "target_rows": 10,
+  "read_count": 220,
+  "reads": [
+    {
+      "phase": "prepare",
+      "seconds": 3.505765082896687
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.3352289999602363
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.285654417006299
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.359602167038247
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.2012862920528278
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.288857707986608
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.2101272920845076
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.1069279580842704
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.214481540955603
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.115007415995933
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.1290201660012826
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.1693866250570863
+    },
+    {
+      "phase": "prepare",
+      "seconds": 2.9976397920399904
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.8292131250491366
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.407399999909103
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.5783052920596674
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.522947582998313
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.867069249972701
+    },
+    {
+      "phase": "prepare",
+      "seconds": 4.166556249954738
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.750672167050652
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.998896791948937
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.7785197920165956
+    },
+    {
+      "phase": "prepare",
+      "seconds": 4.123924791929312
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.773905750014819
+    },
+    {
+      "phase": "prepare",
+      "seconds": 4.069465709035285
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.7406972080934793
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.9213010830571875
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.9509685420198366
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.7591356670018286
+    },
+    {
+      "phase": "prepare",
+      "seconds": 4.412179583916441
+    },
+    {
+      "phase": "prepare",
+      "seconds": 4.070203833980486
+    },
+    {
+      "phase": "prepare",
+      "seconds": 4.325753082986921
+    },
+    {
+      "phase": "prepare",
+      "seconds": 4.187699457979761
+    },
+    {
+      "phase": "prepare",
+      "seconds": 4.312505875015631
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.593339583952911
+    },
+    {
+      "phase": "prepare",
+      "seconds": 4.641510416986421
+    },
+    {
+      "phase": "prepare",
+      "seconds": 4.196366624906659
+    },
+    {
+      "phase": "prepare",
+      "seconds": 4.078389500034973
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.8090438750805333
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.8294100840575993
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.894000667030923
+    },
+    {
+      "phase": "prepare",
+      "seconds": 4.236927291029133
+    },
+    {
+      "phase": "prepare",
+      "seconds": 4.258529791957699
+    },
+    {
+      "phase": "prepare",
+      "seconds": 4.5303702499950305
+    },
+    {
+      "phase": "prepare",
+      "seconds": 4.2491976249730214
+    },
+    {
+      "phase": "prepare",
+      "seconds": 4.117186792078428
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.9561331659788266
+    },
+    {
+      "phase": "prepare",
+      "seconds": 4.233696833020076
+    },
+    {
+      "phase": "prepare",
+      "seconds": 4.112152584013529
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.93720579193905
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.6243740420322865
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.809827165910974
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.6450922079384327
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.7085265420610085
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.673277667025104
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.5583731658989564
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.665270083001815
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.57723737496417
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.7581361250486225
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.486644917051308
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.5970725000370294
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.650391833973117
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.490803000051528
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.786910332972184
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.590667541953735
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.821214708033949
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.4023170419968665
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.326083790976554
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.505164209054783
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.369321750011295
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.7432270830031484
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.4871642080834135
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.4517598749371246
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.414111291989684
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.422692207968794
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.4642482500057667
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.3271252079866827
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.407348999986425
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.3100727919954807
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.2885640000458807
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.418783082976006
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.25806470902171
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.3431017089169472
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.356329249916598
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.274341708049178
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.475764041999355
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.336101541062817
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.342528749955818
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.6042773330118507
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.3493944999063388
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.589666874962859
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.4308574580354616
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.562378790928051
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.52339591702912
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.5984300419222564
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.490474166930653
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.421282917028293
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.581899791955948
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.398515458102338
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.498152666958049
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.4751589170191437
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.3930406250292435
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.6095682500163093
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.4145645420067012
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.629175291978754
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.4124851670349017
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.4259874999988824
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.566581999999471
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.4361263340106234
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.5161349589470774
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.4126949169440195
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.337047250010073
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.4903802080079913
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.446425333037041
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.533025332959369
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.4360392920207232
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.4839113749330863
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.492329000029713
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.2931020410032943
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.3537706659408286
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.1976165840169415
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.185404833056964
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.1760092918993905
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.152584500028752
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.274602000019513
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.1504444170277566
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.1732840000186116
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.2658410420408472
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.193868791917339
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.2039797089528292
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.255411708028987
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.1976553339045495
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.460279499995522
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.377885832916945
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.6221799589693546
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.2695949159096926
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.205872124992311
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.3230574999470264
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.152051917044446
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.2139502920908853
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.323354291031137
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.228262084070593
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.184463041019626
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.0610480830073357
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.068371166009456
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.177822666009888
+    },
+    {
+      "phase": "prepare",
+      "seconds": 2.9989132079062983
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.0507734999991953
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.1435819999314845
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.0657173339277506
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.48784658301156
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.3598661250434816
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.18394475011155
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.409278041101061
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.224539167014882
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.2592812919756398
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.2690097090089694
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.255979041918181
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.3600032079266384
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.213006791076623
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.1682380830170587
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.419336916995235
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.2003735000034794
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.459001165931113
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.215640457929112
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.2439810839714482
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.3994239579187706
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.328006334020756
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.3321467919740826
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.2353727500885725
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.1872289159800857
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.3744032500544563
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.1588223750004545
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.3073821669677272
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.1977522909874097
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.258337458013557
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.4386633329559118
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.251466666930355
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.261140791932121
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.3060034580994397
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.330915333935991
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.317461416940205
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.176927875028923
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.1878227500710636
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.2240234999917448
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.218335875077173
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.266315541928634
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.2327186670154333
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.1752202920615673
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.3056886250851676
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.152780917007476
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.249978916021064
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.2200650830054656
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.2390652500325814
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.2478188750101253
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.2143320420291275
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.1355948749696836
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.342030458035879
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.203047083108686
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.2751684590475634
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.1861602920107543
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.216734124929644
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.3977138329064474
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.276530124945566
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.1814771249191836
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.142814625054598
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.1150030000135303
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.2496831249445677
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.093491208041087
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.1441463340306655
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.167056875070557
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.1381253330037
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.1940982079831883
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.151325959013775
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.1719054999994114
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.228616625070572
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.0363791250856593
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.1200532090151682
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.1634231669595465
+    },
+    {
+      "phase": "prepare",
+      "seconds": 3.1139210410183296
+    }
+  ],
+  "load_snapshot": {
+    "count": 2863,
+    "seconds": 686.3413850654615
+  },
+  "receipts": 220,
+  "qa_contexts": 220,
+  "sql_counts": {
+    "SELECT": 22023,
+    "INSERT": 440,
+    "UPDATE": 440
+  },
+  "model_calls": 0,
+  "business_writes": 0,
+  "profile": []
+}

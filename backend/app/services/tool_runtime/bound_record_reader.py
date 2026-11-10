@@ -129,11 +129,16 @@ class BoundRecordReader:
         if context.get('source_kind')=='mda_medcase':
             if args.get('page_no') is not None: raise ValueError('record_snapshot_page_invalid')
             if not section and not args.get('unit_id'): raise ValueError('record_unit_or_section_required')
-            from app.services.patient_record_runtime_source import snapshot_material
-            snap,_=snapshot_material(self.conn,version)
-            selected=[(None,u['unit_id']) for u in snap['units'] if
-                (not section or u['unit_id'] in section['unit_ids']) and
-                (not args.get('unit_id') or u['unit_id']==args['unit_id'])]
+            from app.services.patient_record_bound_snapshot import active
+            session = active()
+            if session is not None:
+                selected = session.selection(self.conn, version, section, args.get('unit_id'))
+            else:
+                from app.services.patient_record_runtime_source import snapshot_material
+                snap,_=snapshot_material(self.conn,version)
+                selected=[(None,u['unit_id']) for u in snap['units'] if
+                    (not section or u['unit_id'] in section['unit_ids']) and
+                    (not args.get('unit_id') or u['unit_id']==args['unit_id'])]
             if not selected: raise HTTPException(404,'PATIENT_RECORD_SOURCE_INVALID')
             return selected
         if not section and not args.get('page_no'):
@@ -173,11 +178,15 @@ class BoundRecordReader:
         if not 1 <= budget <= 12000 or representation not in ('full_text', 'table_text'):
             raise ValueError('record_read_limit_or_representation_invalid')
         pending, pages, bounds = [], {}, {}
-        owners = {uid: s['document_id'] for s in self.sections(context) for uid in s['unit_ids']}
+        from app.services.patient_record_bound_snapshot import active
+        session = active()
+        owners = (None if session is not None else
+            {uid: s['document_id'] for s in self.sections(context) for uid in s['unit_ids']})
         while index < len(selected) and budget:
             number, uid = selected[index]
             if context.get('source_kind')=='mda_medcase':
-                content=access.unit_content(self.conn,version,run,uid)
+                content=(dict(units=[session.unit(self.conn,version,uid)]) if session is not None
+                    else access.unit_content(self.conn,version,run,uid))
                 page=dict(units=content['units'],page={'quality_grade':'snapshot_original'})
                 page_bounds = None
             else:
@@ -196,7 +205,7 @@ class BoundRecordReader:
             if unit.get('unit_type') == 'table' and not text:
                 rep = 'table_text'
                 text = search.physical_text(unit, rep)
-            document = owners.get(uid)
+            document = session.owners[uid]['document_id'] if session is not None else owners.get(uid)
             end = min(len(text), offset + budget)
             if end > offset:
                 pending.append(TextWindow(number, unit, text, rep, offset, end, document, position, page_bounds=page_bounds))
