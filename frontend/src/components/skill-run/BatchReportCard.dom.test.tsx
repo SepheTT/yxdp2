@@ -56,8 +56,18 @@ test('failed says why, and repeated clicks while pending do not regenerate', asy
 test('read-only and old versions have no generation button; live detail fallback remains available', async () => {
   state = { status: 'not_supported', can_generate: false };
   render(<BatchReportCard runId="r" onDownloadDetails={async () => { details++; }} />);
-  await screen.findByText('此版本不支持汇总报告');
+  await waitFor(()=>assert.equal(screen.queryByRole('region',{name:'汇总报告'}),null));
+  assert.equal(screen.queryByText('此版本不支持汇总报告'),null);
   assert.equal(screen.queryByRole('button', { name: '重新生成汇总报告' }), null);
   fireEvent.click(screen.getByRole('button', { name: '导出全部明细 Excel' }));
   await waitFor(() => assert.equal(details, 1));
+});
+test('standalone detail export keeps failure feedback without restoring the unavailable report card', async () => {
+  state = { status: 'not_supported', can_generate: false };
+  render(<BatchReportCard runId="r" onDownloadDetails={async () => { throw new Error('denied'); }} />);
+  await waitFor(()=>assert.equal(screen.queryByRole('region',{name:'汇总报告'}),null));
+  fireEvent.click(screen.getByRole('button', { name: '导出全部明细 Excel' }));
+  assert.equal((await screen.findByRole('alert')).textContent,'下载失败，请核对源资料查看权限后重试。');
+  assert.equal(screen.queryByRole('region',{name:'汇总报告'}),null);
+  assert.equal((screen.getByRole('button', { name: '导出全部明细 Excel' }) as HTMLButtonElement).disabled,false);
 });

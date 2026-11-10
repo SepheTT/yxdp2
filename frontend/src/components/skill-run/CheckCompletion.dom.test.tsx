@@ -102,7 +102,7 @@ test('限额先显示大白话，实际值与预留放技术折叠，未知范�
 
 test('60次门禁显示实际值、来源、未完成范围与下一步', () => {
   const c=limitCompletion();
-  c.runtime_limits.message='本次模型调用上限为60次（平台规则），剩余次数不足以继续；尚有8条材料未完成；请缩小范围重新运行。';
+  c.runtime_limits.message='本次检查的处理次数上限为60次（平台规则），剩余次数不足以继续；尚有8条材料未完成；请缩小范围重新运行。';
   Object.assign(c.runtime_limits.hits[0],{code:'model_attempt_cap',raw_codes:['model_attempt_cap'],
     limit_key:'max_attempts',effective_value:60,unit:'calls',source:'platform_default'});
   const page=render(<CheckCompletion value={c}/>);

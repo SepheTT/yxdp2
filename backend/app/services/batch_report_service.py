@@ -157,7 +157,7 @@ def get_report(conn, run_id, *, user_id, role):
     row, schema = _parent(conn, run_id, user_id=user_id, role=role)
     if not schema.get('author_shape') and not schema.get('decision_rules'):
         return dict(_view(row, None, schema, user_id=user_id, role=role), status='not_supported', can_generate=False,
-                    reason='此版本不支持汇总报告')
+                    reason=None)
     # GET is the only recovery owner; no retry cron, no second paid attempt without a click.
     execute(conn, """UPDATE batch_reports SET status='failed',failure_code='interrupted',reason='生成中断',ended_at=%s
         WHERE parent_run_id=%s AND status IN ('pending','running') AND started_at::timestamptz < NOW() - INTERVAL '30 minutes'""",
@@ -196,7 +196,7 @@ def request_report(conn, run_id, *, user_id, role, trigger='manual'):
     row, schema = _parent(conn, run_id, user_id=user_id, role=role, generate=True)
     if not schema.get('author_shape') and not schema.get('decision_rules'):
         return dict(_view(row, None, schema, user_id=user_id, role=role), status='not_supported', can_generate=False,
-                    reason='此版本不支持汇总报告')
+                    reason=None)
     if not _terminal(row):
         raise ResultViewError('batch_report_batch_running', 409)
     now = utc_now_iso()

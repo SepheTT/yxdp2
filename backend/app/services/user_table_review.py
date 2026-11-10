@@ -635,6 +635,8 @@ def execute_items(ctx, callback, *, control_conn=None, definition=None, iteratio
     def run_row(row, stop):
         if row['status'] == 'success':
             return {'item_index': row['item_index'], 'status': 'success', **loads_json(row['result_json'], {})}
+        if blocked := table_retry_block_reason(row):
+            return {'item_index':row['item_index'],'status':'failed','safe_reason':blocked,**loads_json(row.get('result_json'),{})}
         if row['attempt'] >= MAX_ITEM_ATTEMPTS:
             if row['status'] != 'failed':
                 # Persist the end state; otherwise the object reads as queued forever.
@@ -795,12 +797,21 @@ def execute_items(ctx, callback, *, control_conn=None, definition=None, iteratio
     return sorted(values, key=lambda value: value['item_index'])
 
 
+def table_retry_block_reason(item):
+    from app.services.runtime_limits import retry_block_reason
+    saved = loads_json(item.get('result_json'), {}) or {}
+    result = saved.get('result') or item.get('result') or {}
+    return retry_block_reason(result.get('check_items_report') or result.get('check_runner_report'), item.get('error_code'))
+
+
 def unfinished_saved_item(item):
     """Manual retry of a saved check, using the same completion rules as its UI."""
     from app.services.runtime_limit_visibility import safe_table_item_completion as table_item_completion
     saved = loads_json(item.get('result_json'), {}) or {}
     child = saved.get('child_run') or item.get('child_run') or {}
     result = saved.get('result') or item.get('result') or {}
+    if table_retry_block_reason(item):
+        return False
     if not (result.get('check_items_report') or result.get('check_runner_report')):
         return False
     completion = table_item_completion(dict(item, result=result), error_target=item, trace=child.get('trace'))
@@ -838,9 +849,10 @@ def summary(conn,run_id,*,user_id):
         for i in items if (i.get('child_run') or {}).get('run_id'))
     terminal = row['status'] in ('success', 'partial_failed', 'failed', 'blocked', 'cancelled')
     projection['can_continue'] = terminal and not live_children and any(
-        i['execution_status'] != 'success' or unfinished_saved_item(i) for i in items)
+        not table_retry_block_reason(i) and (i['execution_status'] != 'success' or unfinished_saved_item(i)) for i in items)
     for item in items:
-        item['retry_available'] = projection['can_continue'] and (
+        item['retry_block_reason'] = table_retry_block_reason(item)
+        item['retry_available'] = projection['can_continue'] and not item['retry_block_reason'] and (
             item['execution_status'] != 'success' or unfinished_saved_item(item))
     from app.services.check_runner.contract import declaration
     from app.services.check_runner.report import table_summary, basis_gap_details
@@ -907,14 +919,14 @@ def _requeue(conn, run_id, *, user_id, janitor_claimed=False, failed_only=False)
         _, error = read_access(conn, run_id, user_id)
         if error: raise HTTPException(403, error)
         rows = store.items(conn, run_id)
-        failed = [r for r in rows if r['status'] == 'failed']
+        failed = [r for r in rows if r['status'] == 'failed' and not table_retry_block_reason(r)]
         incomplete = [r for r in rows if r['status'] == 'success' and unfinished_saved_item(r)] if not janitor_claimed else []
         # An ended run shows its interrupted objects as failed too; they still have
         # attempts and simply continue, so only an all-success run has nothing to redo.
-        if failed_only and all(r['status'] == 'success' for r in rows) and not incomplete:
+        if failed_only and not failed and not incomplete and not any(r['status'] in ('pending','running') and not table_retry_block_reason(r) for r in rows):
             raise HTTPException(409, 'TABLE_REVIEW_NO_FAILED_ITEMS')
         # A stranded run may have lost only its summary; it is finished again.
-        if not failed_only and row['status'] != 'running' and not incomplete and not any(r['status'] != 'success' and r['attempt'] < MAX_ITEM_ATTEMPTS for r in rows):
+        if not failed_only and row['status'] != 'running' and not incomplete and not any(r['status'] != 'success' and r['attempt'] < MAX_ITEM_ATTEMPTS and not table_retry_block_reason(r) for r in rows):
             raise HTTPException(409, 'TABLE_REVIEW_NO_RETRYABLE_ITEMS')
         # Do not overlap a timed-out child that has not settled yet.
         for item in rows:

@@ -186,14 +186,14 @@ function batchRows():BatchResultView{return {schema:'result_view/v1',source:'bat
 test('batch notice separates manual conclusions from decided objects that still have manual items',async()=>{
  rows=batchRows();rows.completion_counts={...rows.completion_counts!,manual:3,incomplete:0,manual_conclusion:1};
  render(<BatchResultTable runId="batch" legacyDetail={()=>null}/>);await screen.findByText('病历 A');
- assert.ok(screen.getByText('3 份：问题 1、需核对 1、没查完 1、没问题 0'));
+ assert.ok(screen.getByText('3 份：有问题 1、需人工 1、未完成 1、正常 0'));
 });
 test('batch table has server conclusion counts/filtering, separate manual and coverage counts, one problem summary and child timing',async()=>{
  rows=batchRows();render(<BatchResultTable runId="batch" legacyDetail={()=>null}/>);await screen.findByText('病历 A');
- for(const name of ['问题 1','需核对 1','没查完 1','没问题 0'])assert.ok(screen.getByRole('button',{name}));
- assert.ok(screen.getByText('3 份：问题 1、需核对 1、没查完 1、没问题 0'));assert.ok(screen.getByRole('columnheader',{name:'用时'}));assert.ok(screen.getByText('2 分 10 秒'));
+ for(const name of ['有问题 1','需人工 1','未完成 1','正常 0'])assert.ok(screen.getByRole('button',{name}));
+ assert.ok(screen.getByText('3 份：有问题 1、需人工 1、未完成 1、正常 0'));assert.ok(screen.getByRole('columnheader',{name:'用时'}));assert.ok(screen.getByText('2 分 10 秒'));
  assert.equal(document.querySelectorAll('tbody tr').length,3);
- fireEvent.click(screen.getByRole('button',{name:'需核对 1'}));await waitFor(()=>assert.equal(document.querySelectorAll('tbody tr').length,1));assert.equal(filters.at(-1),'manual');
+ fireEvent.click(screen.getByRole('button',{name:'需人工 1'}));await waitFor(()=>assert.equal(document.querySelectorAll('tbody tr').length,1));assert.equal(filters.at(-1),'manual');
  assert.equal(document.querySelector('tbody tr')?.firstElementChild?.textContent,'病历 B');
  fireEvent.click(screen.getByRole('button',{name:'查看'}));assert.ok(await screen.findByRole('dialog'));
 });
@@ -202,13 +202,13 @@ for(const kind of ['record','table'])test(`${kind} retry uses server eligibility
  rows=batchRows();batch={owner_user_id:'owner',kind:'encounter_batch_summary_v1',status:'success',unfinished:false,counts:{},items:[{item_index:0,execution_status:'success',status:'success',issues:[],row_indices:[2]}],can_continue:false};
  const Component=kind==='record'?BatchCheckSummary:UserTableReviewSummary;
  const page=render(<Component runId="batch"/>);await screen.findByText('病历 A');
- assert.equal((screen.getByRole('button',{name:/补跑没查完的/}) as HTMLButtonElement).disabled,true);fireEvent.click(screen.getByRole('button',{name:/补跑没查完的/}));assert.equal(retries.length,0);
+ assert.equal(screen.queryByRole('button',{name:/补跑未完成的/}),null);assert.equal(retries.length,0);
  batch={...batch,can_continue:true,items:[...batch.items,
    {item_index:1,status:'not_completed',execution_status:'success',retry_available:true,row_indices:[3],attempt:1},
    {item_index:2,status:'failed',execution_status:'failed',retry_available:true,row_indices:[4],attempt:3}]};
- fireEvent.click(screen.getByRole('button',{name:'刷新结果'}));await waitFor(()=>assert.equal((screen.getByRole('button',{name:/补跑没查完的/}) as HTMLButtonElement).disabled,false));
- assert.ok(screen.getByRole('button',{name:'补跑没查完的（2）'}));
- fireEvent.click(screen.getByRole('button',{name:/补跑没查完的/}));await waitFor(()=>assert.deepEqual(retries,[`${kind}:batch`]));
+ fireEvent.click(screen.getByRole('button',{name:'刷新结果'}));await waitFor(()=>assert.equal((screen.getByRole('button',{name:/补跑未完成的/}) as HTMLButtonElement).disabled,false));
+ assert.ok(screen.getByRole('button',{name:'补跑未完成的（2）'}));
+ fireEvent.click(screen.getByRole('button',{name:/补跑未完成的/}));await waitFor(()=>assert.deepEqual(retries,[`${kind}:batch`]));
  page.unmount();
 });
 
@@ -219,12 +219,12 @@ test('batch detail uses frozen child header, current-round start, header overvie
  analysis_result:{batch_check_summary:{kind:'encounter_batch_summary_v1'}}};
  render(<SkillRunDetailPage runId="batch"/>);await screen.findByText('病历 A');
  const header=screen.getByTestId('run-result-header');assert.ok(within(header).getByText('本轮开始'));
- assert.ok(within(header).getByText('冻结子能力'));assert.ok(within(header).getByRole('button',{name:'问题 1'}));
+ assert.ok(within(header).getByText('冻结子能力'));assert.equal(within(header).queryByText('能力版本'),null);assert.ok(within(header).getByRole('button',{name:'有问题 1'}));
  assert.equal(screen.queryAllByRole('button',{name:'导出 Excel'}).length,1);
- fireEvent.click(screen.getByRole('button',{name:'问题 1'}));
+ fireEvent.click(screen.getByRole('button',{name:'有问题 1'}));
  await waitFor(()=>assert.equal(document.querySelectorAll('tbody tr').length,1));
  fireEvent.click(screen.getByRole('button',{name:'刷新结果'}));
- await screen.findByText('病历 A');await waitFor(()=>assert.ok(screen.getByRole('button',{name:'问题 1'})));
+ await screen.findByText('病历 A');await waitFor(()=>assert.ok(screen.getByRole('button',{name:'有问题 1'})));
  assert.equal(document.querySelectorAll('tbody tr').length,1);assert.equal(filters.at(-1),'problem');
 });
 
@@ -277,10 +277,9 @@ test('both batch summaries explain saved gaps once and put retry scope beside bu
    rows=batchRows();batch={owner_user_id:'owner',status:'success',unfinished:false,counts:{},items:[],can_continue:false,completion:{notice:'检查项缺少原文，等待补材料'}};
    let page=render(<Component runId="batch"/>);await screen.findByText('病历 A');
    assert.equal(screen.getAllByTestId('batch-result-overview').length,1);
-   assert.ok(screen.getByText('3 份：问题 1、需核对 1、没查完 1、没问题 0'));
+   assert.ok(screen.getByText('3 份：有问题 1、需人工 1、未完成 1、正常 0'));
    if(Component===UserTableReviewSummary) assert.equal(screen.getByText('逐项检查情况').closest('details')!.open,false);
-   const button=screen.getByRole('button',{name:/补跑没查完的/});
-   assert.ok(button);
+   assert.equal(screen.queryByRole('button',{name:/补跑未完成的/}),null);
    assert.doesNotMatch(page.container.textContent||'',/临床结论待药师审核|不会自动补跑/);page.unmount();
    rows={...rows,completion_counts:{...rows.completion_counts!,manual:0,incomplete:0,coverage_unknown:0}};
    page=render(<Component runId="batch"/>);await screen.findByText('病历 A');
@@ -402,4 +401,14 @@ test('batch trial child uses the existing authorized Studio detail after product
  render(<BatchResultTable runId="batch" legacyDetail={()=>null}/>);fireEvent.click(await screen.findByText('病历 A'));
  await screen.findByTestId('legacy-run-result');fireEvent.click(screen.getByRole('button',{name:'下载原始结果'}));
  assert.equal(downloads.at(-1)?.name,'原始结果-trial-child.txt');assert.equal(await downloads.at(-1)!.blob.text(),'试跑原始内容');
+});
+
+for(const Component of [BatchCheckSummary,UserTableReviewSummary])test(`${Component.name} excludes capacity failures and explains adjustment beside retry`,async()=>{
+ rows=batchRows();batch={owner_user_id:'owner',status:'success',counts:{},items:[{item_index:0,execution_status:'success',status:'not_completed',retry_block_reason:'资料太多',row_indices:[2]}],can_continue:false};
+ const page=render(<Component runId="batch"/>);await screen.findByText('病历 A');
+ assert.equal(screen.queryByRole('button',{name:/补跑未完成的/}),null);
+ assert.ok(screen.getByText('另有 1 份资料太多，补跑也无法完成，需要缩小技能里的资料范围后重新生成版本。'));
+ batch={...batch,can_continue:true,items:[...batch.items,{item_index:1,execution_status:'failed',retry_available:true,row_indices:[3]}]};
+ fireEvent.click(screen.getByRole('button',{name:'刷新结果'}));await screen.findByRole('button',{name:'补跑未完成的（1）'});
+ assert.ok(screen.getByText(/另有 1 份资料太多/));page.unmount();
 });

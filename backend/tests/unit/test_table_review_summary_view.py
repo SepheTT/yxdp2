@@ -23,6 +23,17 @@ class TableReviewSummaryViewTests(unittest.TestCase):
         self.assertEqual(view['completion'], dict(notice='已给出结论 9/9 项', status='complete'))
         self.assertEqual((view['counts'], view['owner_user_id'], view['status']), ({'total': 1, '不合理': 1}, 'o', 'success'))
 
+    def test_retry_eligibility_and_block_explanation_survive_the_public_summary(self):
+        from app.services.table_review_service import summary_view
+        full=self.full()
+        full['items'][0].update(retry_available=False,retry_block_reason='资料太多')
+        item=summary_view(full)['items'][0]
+        self.assertFalse(item['retry_available'])
+        self.assertEqual(item['retry_block_reason'],'资料太多')
+        self.assertNotIn('result',item)
+        full['items'][0].update(retry_available=True,retry_block_reason=None)
+        self.assertTrue(summary_view(full)['items'][0]['retry_available'])
+
     def test_one_object_returns_its_full_saved_item(self):
         from fastapi import HTTPException
         from app.services import table_review_service

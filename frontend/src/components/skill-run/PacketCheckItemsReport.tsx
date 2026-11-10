@@ -4,9 +4,10 @@ import {Button} from '@/components/ui/button';
 import {Dialog,DialogContent,DialogDescription,DialogFooter,DialogHeader,DialogTitle} from '@/components/ui/dialog';
 import {ReportSources} from './ReportSources';
 import {citationLocationLabel} from '@/lib/patient-record-location';
+import {UnfinishedCheckItems} from './UnfinishedCheckItems';
 import {MarkedText} from '@/components/result-view/MarkedText';
 import type {CheckItem,CheckItemsReportValue} from './CheckItemsReport';
-import {packetAuthorWord,packetCategory,packetLabels,packetNotices,unfinishedExplanation,usesGeneralPolicy,type PacketCategory} from './packet-result-presentation';
+import {packetAuthorWord,packetCategory,packetLabels,packetNotices,usesGeneralPolicy,type PacketCategory} from './packet-result-presentation';
 
 type Filter='pending'|'issue'|'manual_required'|'not_checked';
 const filterLabels:Record<Filter,string>={pending:'待处理',issue:'有问题',manual_required:'需人工',not_checked:'未完成'};
@@ -33,7 +34,7 @@ export function PacketCheckItemsReport({report,inProgress=false}:{report:CheckIt
   return <div className="b2-report bl-stack" data-testid="packet-check-items-report"><style>{packetReportStyles}</style>
     <section aria-label="检查完成情况" className={`bl-callout ${unfinished?'bl-warning':''}`}>
       <h2>{inProgress?'试跑中':heading}</h2><p>检查 {objects} 条记录、{checks} 个方面，共 {c.expected_pairs} 项；已完成 {c.resolved_pairs} 项。</p>
-      {!inProgress&&unfinished>0&&<p>已完成的 {c.resolved_pairs} 项照常保留；未完成的 {unfinished} 项不计为正常，不能把本次结果当作全部检查完成。</p>}
+      {!inProgress&&unfinished>0&&<p>{c.resolved_pairs>0?`已完成的 ${c.resolved_pairs} 项照常保留；`:""}未完成的 {unfinished} 项不计为正常，不能把本次结果当作全部检查完成。</p>}
       <p>结果需人工复核</p>
     </section>
     <div className="b2-counts" aria-label="结果数量">{(['no_concern','issue','manual_required','not_checked'] as const).map(code=><div key={code} data-category={code}><span>{packetLabels[code]}</span><strong>{code==='not_checked'?unfinished:counts[code]}</strong></div>)}</div>
@@ -50,16 +51,18 @@ export function PacketCheckItemsReport({report,inProgress=false}:{report:CheckIt
     {zero||excluded?<section className="bl-empty"><h3>{zero?'没有可展示的检查结果':'这次没有继续判断的项目'}</h3><p>{zero?'可以更换一份病历试跑，或返回修改检查对象。没有符合的记录，不等于全部正常。':'这些记录按已确认范围不需继续检查；不等于它们全部正常。'}</p></section>:<>
       <div className="b2-filters" role="group" aria-label="按结果类别筛选">{(Object.keys(filterLabels) as Filter[]).map(key=><Button key={key} variant="outline" aria-pressed={filter===key} onClick={()=>setFilter(key)}>{filterLabels[key]} {key==='pending'?counts.issue+counts.manual_required+unfinished:key==='not_checked'?unfinished:counts[key]}</Button>)}</div>
       <section aria-label="逐项检查结果" className="bl-stack">{!visible.length&&<div className="bl-empty"><h3>这一类暂时没有结果</h3><p>可以切换其他类别查看；正常项只在上方计数。</p></div>}
-      {visible.map(item=>{const category=packetCategory(item),word=packetAuthorWord(item,report),explanation=unfinishedExplanation(item,frozenColumns(report));return <article key={`${item.object_id}:${item.check_id}`} className="b2-result-item" data-category={category}>
+      {visible.filter(i=>packetCategory(i)!=='not_checked').map(item=>{const category=packetCategory(item),word=packetAuthorWord(item,report);return <article key={`${item.object_id}:${item.check_id}`} className="b2-result-item" data-category={category}>
         <div className="bl-between"><h3>{item.object_name}{item.basis.find(b=>b.role==='object_original')?.source_date?` · ${item.basis.find(b=>b.role==='object_original')?.source_date}`:''} · {item.check_label} · {word.word}</h3><span className="bl-chip">{packetLabels[category]}</span></div>
-        {category==='not_checked'?<><h4>{explanation.title}</h4><p>{explanation.reason}</p><p>建议：{explanation.next}</p><p className="bl-help-text">这不是“需人工”的判断结论，也不计为正常。</p></>:<>
+        <>
           {word.corresponding.length>0&&<p className="bl-help-text">作者对应词：{word.corresponding.join('、')}；本次未选明具体用词</p>}
           <p>问题：<MarkedText text={word.word}/></p><p>理由：<MarkedText text={item.reason}/></p><p>建议：<MarkedText text={item.recommendation||'请结合原文核对。'}/></p>
           {usesGeneralPolicy(item)&&<p className="b2-general">此项按通用判断（未定院内口径）</p>}
-        </>}
+        </>
         {!!item.evidence_warnings?.length&&<details className="bl-help"><summary>部分说明还需结合原文核对。</summary><div>{item.evidence_warnings.map((w,i)=><p key={i}>{evidenceMessages[w.code]||'部分说明还需结合原文核对。'}</p>)}</div></details>}
         {item.basis.length>0&&<div className="bl-between"><p className="bl-help-text">原文出处：{item.basis[0].document_name||'相关记录'} · {citationLocationLabel(item.basis[0])}</p><Button variant="outline" onClick={()=>setSourceItem(item)}>查看出处</Button></div>}
-      </article>;})}</section>
+      </article>;})}
+      <UnfinishedCheckItems items={visible.filter(i=>packetCategory(i)==='not_checked')} hasColumns={frozenColumns(report)} renderSources={item=>item.basis.length>0?<Button variant="outline" onClick={()=>setSourceItem(item)}>查看出处</Button>:null}/>
+      </section>
     </>}
     <Dialog open={!!sourceItem} onOpenChange={open=>{if(!open)setSourceItem(null);}}><DialogContent className="b1-light b2-dialog b2-source-dialog"><DialogHeader><DialogTitle>查看原文出处</DialogTitle><DialogDescription>{sourceItem?.object_name} · {sourceItem?.check_label}</DialogDescription></DialogHeader>
       <div className="b2-dialog-scroll">{sourceItem?.basis.map((b,i)=>{const background=b.role==='background';

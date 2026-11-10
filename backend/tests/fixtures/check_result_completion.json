@@ -151,13 +151,19 @@
       "pending": [
         {
           "label": "合成对象 · 检查1",
-          "reason": "合成原因",
+          "reason": "尚未形成可用的检查结果",
           "next_step": "重试"
         }
       ],
       "manual": [],
       "stop_reasons": [],
-      "can_claim_clear": false
+      "can_claim_clear": false,
+      "unfinished_reasons": [
+        {
+          "reason": "尚未形成可用的检查结果",
+          "count": 1
+        }
+      ]
     }
   },
   {

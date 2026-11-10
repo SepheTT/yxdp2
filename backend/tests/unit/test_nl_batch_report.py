@@ -15,7 +15,7 @@ class BatchReportOwnershipTests(unittest.TestCase):
         child = dict(status='cancelled', error_text='user_stop')
         row = views.project_batch_row(views._row(item, child, [], label='第一份', parent_status='cancelled'))
         self.assertEqual(row['bucket'], 'not_finished')
-        self.assertEqual(row['summary'], '没查完：你已停止这份检查，尚未完成')
+        self.assertEqual(row['summary'], '未完成：你已停止这份检查，尚未完成')
         shape = dict(version=1, kind='row', conclusion=dict(label='结论', options=['通过']), fields=[], sections=[])
         values = list(load_workbook(BytesIO(views.author_rows_xlsx(shape, [row]))).active.values)
         self.assertNotIn('user_stop', str(values))
@@ -43,7 +43,7 @@ class BatchReportOwnershipTests(unittest.TestCase):
         values = list(book.active.values)
         self.assertIn('结果分类', values[0], 'report must receive the same exclusive buckets as the page')
         column = values[0].index('结果分类')
-        self.assertEqual([r[column] for r in values[1:]], ['问题', '需核对', '没查完', '没问题'])
+        self.assertEqual([r[column] for r in values[1:]], ['有问题', '需人工', '未完成', '正常'])
         self.assertIn(message, ' '.join(str(c) for c in values[1]))
         # Limits describe what still needs review; they do not erase an already found problem.
         self.assertEqual([views.BUCKET_LABELS[views.row_bucket(r)] for r in rows], [r[column] for r in values[1:]])

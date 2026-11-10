@@ -82,7 +82,7 @@ class ResultPageTests(unittest.TestCase):
         row['display'] = '没问题'
         self.assertEqual(views.project_batch_row(row)['summary'], '')
         row['state'] = 'not_checked'; row['reasons'] = ['模型调用失败。第二句']
-        self.assertEqual(views.project_batch_row(row)['summary'], '没查完：模型调用失败')
+        self.assertEqual(views.project_batch_row(row)['summary'], '未完成：模型调用失败')
         row['state'] = 'running'; row['display'] = '运行中'; row['reasons'] = []
         self.assertIn('运行中', views.project_batch_row(row)['summary'])
 

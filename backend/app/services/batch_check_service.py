@@ -295,6 +295,9 @@ def prepare_item(conn, ctx, item):
         store.update(conn, item, status='success')
         return None
     if row['status'] in ('failed', 'cancelled'):
+        from app.services.runtime_limits import retry_block_reason
+        if retry_block_reason(loads_json(row.get('output_object_json'), {}), item.get('error_code')):
+            return None
         try:
             with conn.transaction():
                 child_id = launch.retry_child(conn, item['child_run_id'])
@@ -568,7 +571,10 @@ def _decorate_item_completion(result, item, child, report):
             not_applicable_count=None, checked_ok_count=None, class_confirmation_count=None,
             expected_complete=None, analysis_completion='completed' if result['status'] == 'success' else 'not_completed',
             unfinished_scope=[p['reason'] for p in result['result_completion']['pending']])
-    result['retry_available'] = ((child or {}).get('status') not in ('queued', 'running', 'cancel_requested')
+    from app.services.runtime_limits import retry_block_reason
+    blocked = retry_block_reason(report if available else None, item.get('error_code'))
+    result['retry_block_reason'] = blocked
+    result['retry_available'] = (not blocked and (child or {}).get('status') not in ('queued', 'running', 'cancel_requested')
         and ((item['status'] in ('failed', 'pending') and (child or {}).get('status') != 'success')
             or available and not report.get('decision') and result['result_completion']['state'] == 'incomplete'))
     return result

@@ -160,7 +160,7 @@ export function SkillRunDetailPage({ runId }: SkillRunDetailPageProps): JSX.Elem
     <Main><div className="mx-auto max-w-[1240px]">
       <RunWorkbenchShell overview={batchOverview} title={detail.capability_name || '运行结果'}
         statusLabel={detail.status === 'success' ? '已完成' : status.label} statusBadge={status.badge}
-        objectLabel={detail.object_display_name} versionLabel={detail.capability_version_number ? `第 ${detail.capability_version_number} 版` : null}
+        objectLabel={detail.object_display_name} versionLabel={!batchKind && detail.capability_version_number ? `第 ${detail.capability_version_number} 版` : null}
         startedLabel={batchKind ? '本轮开始' : '开始时间'}
         startedAt={start ? new Date(start).toLocaleString('zh-CN', {hour12: false}) : null}
         operatorLabel={detail.operator_display_name} durationLabel={runDuration(elapsed)} active={active}

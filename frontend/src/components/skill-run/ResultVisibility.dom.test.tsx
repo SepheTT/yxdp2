@@ -29,7 +29,7 @@ for(const [format,Component] of Object.entries(components)) {
   const view=render(<Component report={report(format)}/>);
   for(const code of ['issue','manual_required','not_checked']) assert.ok(view.container.textContent.includes('项目_'+code));
   for(const code of ['no_concern','not_applicable','out_of_scope']) assert.equal(view.container.textContent.includes('项目_'+code),false);
-  assert.ok(view.getAllByText(/没查成/).length>0);
+  assert.ok(view.getAllByText(format==='items'?/未完成/:/没查成/).length>0);
   assert.ok(view.getAllByText('查看出处').some((e:HTMLElement)=>e.tagName==='SUMMARY'));
  });
  test(format+' all normal notice',()=>{

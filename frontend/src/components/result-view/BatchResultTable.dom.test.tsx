@@ -52,9 +52,9 @@ test('four fixed buckets show server summaries and export the selected bucket', 
     rows:['problem','manual','not_finished','clear'].map((bucket,i)=>({item_index:i,label:`对象${i}`,bucket,state:'done',display:'已保存',
       summary:`服务端摘要${i}`,view:{fields:[{key:'misleading',value:'前端不应选取的字段'}],sections:[]},child_run_id:null}))};
   render(<BatchResultTable runId="b" legacyDetail={()=>null}/>);await act(async()=>calls.at(-1)!.finish());
-  assert.ok(screen.getByText('4 份：问题 1、需核对 1、没查完 1、没问题 1'));
+  assert.ok(screen.getByText('4 份：有问题 1、需人工 1、未完成 1、正常 1'));
   assert.equal(screen.queryByText('前端不应选取的字段'),null);
-  for(const [bucket,label,i] of [['problem','问题',0],['manual','需核对',1],['not_finished','没查完',2],['clear','没问题',3]] as const){
+  for(const [bucket,label,i] of [['problem','有问题',0],['manual','需人工',1],['not_finished','未完成',2],['clear','正常',3]] as const){
     fireEvent.click(screen.getByRole('button',{name:`${label} 1`}));await act(async()=>calls.at(-1)!.finish());
     assert.equal(calls.at(-1)!.display,bucket);assert.equal(document.querySelectorAll('tbody tr').length,1);
     assert.ok(screen.getByText(`服务端摘要${i}`));

@@ -340,7 +340,7 @@ def _row_without_limits(item, child, edits, *, label, readable=True, parent_stat
 
 
 def _decorate_row_completion(row, item, child, report, *, readable=True, parent_status=None):
-    from app.services.check_result_completion import is_check_result
+    from app.services.check_result_completion import is_check_result, question_report
     from app.services.runtime_limit_visibility import safe_derive as derive
     # Old table batches store their check contract on the iteration item.
     saved = loads_json(item.get('result_json'), {}) or {}
@@ -360,6 +360,8 @@ def _decorate_row_completion(row, item, child, report, *, readable=True, parent_
         if c is None:
             return row
         row['result_completion'] = c
+        # Author-shaped and legacy table conclusions retain their own vocabulary.
+        row['is_check_result'] = is_check_result(report) and not question_report(report, version) and not row.get('view')
         if c['state'] == 'incomplete':
             row['display'] = c['label']
             if not row.get('view'):
@@ -506,12 +508,18 @@ def batch_rows(conn, parent_run_id, *, user_id, role) -> tuple[list[dict], dict 
     return rows, shape
 
 
-BUCKET_LABELS = dict(problem='问题', manual='需核对', not_finished='没查完', clear='没问题')
+BUCKET_LABELS = dict(problem='有问题', manual='需人工', not_finished='未完成', clear='正常')
 
 
 def row_bucket(row):
     """Mutually exclusive presentation buckets. Never changes a saved judgement or evidence."""
     c, view, decision = row.get('result_completion') or {}, row.get('view') or {}, row.get('decision') or {}
+    if row.get('is_check_result'):
+        if c.get('issue_count', 0):
+            return 'problem'
+        if c.get('manual_count', 0) or c.get('state') == 'coverage_unknown':
+            return 'manual'
+        return 'not_finished' if c.get('state') in ('processing', 'incomplete') else 'clear'
     if (row.get('state') in ('running', 'not_checked') or c.get('state') in ('processing', 'incomplete')
             or row.get('display') == NOT_CHECKED or view.get('organized') is False
             or (row.get('decision_batch') and not decision)):
@@ -543,10 +551,23 @@ def row_summary(row):
     """A bounded first sentence from the saved conclusion and first populated problem field."""
     view, c = row.get('view') or {}, row.get('result_completion') or {}
     conclusion = _sentence(row.get('display'))
+    if row.get('is_check_result'):
+        groups = c.get('unfinished_reasons') or []
+        unfinished = '；'.join(f"{g['count']} 项未完成：{g['reason']}" for g in groups)
+        if not unfinished and c.get('state') == 'incomplete':
+            unfinished = '未完成：' + _sentence(next(iter(c.get('stop_reasons') or []), '本次尚未完成检查'))
+        parts = []
+        if row['bucket'] == 'problem':
+            parts.append(f"有问题 {c['issue_count']} 项")
+        if c.get('manual_count'):
+            parts.append(f"需人工 {c['manual_count']} 项")
+        if unfinished:
+            parts.append(unfinished)
+        return '；'.join(parts)
     if row['bucket'] == 'not_finished':
         reasons = (row.get('reasons') or view.get('reasons') or c.get('stop_reasons')
                    or [p.get('reason') for p in c.get('pending') or []] or ['这一份尚未完成'])
-        status = '运行中' if row.get('state') == 'running' else '运行失败' if row.get('execution_status') == 'failed' else '没查完'
+        status = '运行中' if row.get('state') == 'running' else '运行失败' if row.get('execution_status') == 'failed' else '未完成'
         return (status + '：' + _sentence(reasons[0]))[:60]
     problem = ''
     if row['bucket'] != 'clear':
@@ -574,6 +595,8 @@ def row_summary(row):
 
 def project_batch_row(row):
     row['bucket'] = row_bucket(row)
+    if row.get('is_check_result'):
+        row['display'] = BUCKET_LABELS[row['bucket']]
     row['summary'] = row_summary(row)
     return row
 

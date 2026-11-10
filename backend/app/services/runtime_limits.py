@@ -13,7 +13,7 @@ import math
 
 QWEN_CAPACITY = dict(accepted_input_tokens=191239, effective_input_tokens=100000,
                      output_tokens=16384, source='runtime-limits-audit:2026-10-09:5.1; L7 56643 pass/113242 fail')
-STOP_LABELS = dict(input_cap='单次输入已达到模型的有效容量',
+STOP_LABELS = dict(input_cap='资料太多，超出一次能处理的量',
     findings_complete='已转为提交报告，检查覆盖范围仍需核对',
     tool_call_repeated='工具和参数连续重复，已停止继续读取',
     tool_call_incomplete='工具连续执行失败，已转为提交已保存结果',
@@ -25,12 +25,12 @@ STOP_LABELS = dict(input_cap='单次输入已达到模型的有效容量',
     prefetch_response_cap='材料准备次数已用完，部分材料尚未交付',
     item_submission_correction='部分检查结果提交不合格，已转为收尾',
     findings_required='连续读取原文后未记录发现，已停止继续读取',
-    cumulative_input_cap='本次累计输入额度已用完', time_cap='本次检查时间已用完',
-    max_steps='本次工具次数已用完', max_rounds='本次模型轮次已用完',
-    model_attempt_cap='本次模型调用次数已用完', cancelled='用户已停止本次检查',
+    cumulative_input_cap='本次检查已达到使用限额', time_cap='本次检查时间已用完',
+    max_steps='本次检查已达到处理次数上限', max_rounds='本次检查已达到处理次数上限',
+    model_attempt_cap='本次检查已达到处理次数上限', cancelled='用户已停止本次检查',
     finalize_output_truncated='收尾答复过长，未能完整保存',
-    finalize_empty_output='模型未返回可保存的答复',
-    provider_error='模型服务中途报错，未能继续检查',
+    finalize_empty_output='本次未返回可保存的答复',
+    provider_error='检查服务中途出错，未能继续检查',
     object_timeout='该对象的检查时间已用完',object_cancelled='该对象检查已停止',
     record_object_parent_budget_exhausted='本次检查时间已用完')
 
@@ -444,15 +444,70 @@ def parent_seconds(seconds, snapshot):
     return min(seconds,max(0,(datetime.fromisoformat(deadline.replace('Z','+00:00'))-datetime.now(timezone.utc)).total_seconds()))
 
 
+# Display only: saved reasons, judgements and evidence remain untouched.
+UNFINISHED_REASONS = dict(
+    packet_single_object_capacity_blocked='资料太多，超出一次能处理的量',
+    packet_context_length_rejected='资料太多，超出一次能处理的量',
+    input_cap='资料太多，超出一次能处理的量',
+    object_or_evidence_role_mismatch='回答引用的原文与本条不符，未采用',
+    invalid_basis_claim='回答的出处说明不完整，未采用',
+    basis_shape_invalid='回答的出处说明不完整，未采用',
+    basis_structure_incomplete='回答的出处说明不完整，未采用',
+    source_ref_unknown_or_unsent='回答引用的出处未找到，未采用',
+    explicit_range_not_sent='回答引用的内容不在本次提供的原文中，未采用',
+    source_range_not_sent='回答引用的内容不在本次提供的原文中，未采用',
+    cross_object_reference='回答引用了其他对象的原文，未采用',
+    invalid_label='回答未使用已确认的结果用词，未采用',
+    invalid_label_scope_combination='回答与已确认的检查范围不符，未采用',
+    answer_structure_incomplete='回答内容不完整，未采用',
+    determinate_reason_missing='回答未说明判断原因，未采用',
+    unverified_calculation='回答中的计算未能核对，未采用',
+    material_preparation_incomplete='所需材料尚未整理完成',
+    result_not_submitted='尚未收到这项检查的结果',
+    not_submitted='尚未收到这项检查的结果',
+    invalid_submission='这项检查结果未能保存',
+    call_failed='检查服务中途出错，未能完成',
+    total_token_cap='本次检查已达到使用限额',
+    budget_exhausted='本次检查已达到使用限额',
+)
+CAPACITY_REASONS = {'packet_single_object_capacity_blocked', 'packet_context_length_rejected', 'input_cap', 'workflow_table_input_too_large'}
+
+
+def item_failure_codes(item):
+    return list(dict.fromkeys([*(item.get('gap_reasons') or []),
+        *(item.get('hard_failures') or []), *(item.get('execution_errors') or []),
+        *(item.get('format_errors') or []),
+        *(r.get('code') for r in item.get('rejected_citations') or [] if r.get('code'))]))
+
+
+def retry_block_reason(report, error_code=None):
+    """A new attempt keeps the same materials; it cannot cure a size rejection."""
+    report = report or {}
+    codes = {error_code, (report.get('completion') or {}).get('stop_reason')}
+    for item in report.get('items') or []:
+        if item.get('conclusion_code') == 'not_checked' or item.get('completion_state') == 'not_checked':
+            codes.update(item_failure_codes(item))
+    # Historical unledgered loops may deliver less on a retry. Only explicit
+    # per-item size rejection (or an explicit transport error) blocks retry.
+    if (codes & (CAPACITY_REASONS - {'input_cap'}) or
+            report.get('schema_version') == 'check_items/v1' and 'input_cap' in codes):
+        return '资料太多，补跑也无法完成，需要缩小技能里的资料范围后重新生成版本'
+    return None
+
+
 def pending_reason(item):
-    """The platform's own reason an item is not 已核对; the model's reasoning stays on the item."""
-    if item['conclusion_code'] == 'not_checked':
-        return (item.get('reason') or '尚未形成该项检查结论').removeprefix('【未检查】')
+    """Host failure explanations, never an unaccepted answer's reasoning."""
+    if item.get('conclusion_code') == 'not_checked' or item.get('completion_state') == 'not_checked':
+        codes = item_failure_codes(item)
+        if set(codes) & CAPACITY_REASONS:
+            return UNFINISHED_REASONS['input_cap']
+        reasons = [UNFINISHED_REASONS.get(code) or STOP_LABELS.get(code) for code in codes]
+        return next((r for r in reasons if r), '尚未形成可用的检查结果')
     from app.services.evidence_floor_service import ITEM_REASONS
     reasons = item.get('review_reasons') or [
-        '模型判为需人工，理由见该项' if g == 'manual_required' else ITEM_REASONS.get(g, g)
+        '需要人工核对，原因见该项' if g == 'manual_required' else ITEM_REASONS.get(g, g if any('\u3400' <= c <= '\u9fff' for c in g) else '需要人工核对，原因见该项')
         for g in item.get('gap_reasons') or []]
-    return '；'.join(dict.fromkeys(r for r in reasons if r)) or '模型判为需人工，理由见该项'
+    return '；'.join(dict.fromkeys(r.replace('模型判为需人工，理由见该项', '需要人工核对，原因见该项') for r in reasons if r)) or '需要人工核对，原因见该项'
 
 
 def conclusion_notice(rows):
