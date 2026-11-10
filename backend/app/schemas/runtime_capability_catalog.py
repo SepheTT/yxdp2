@@ -86,13 +86,16 @@ class Availability(CatalogModel):
 
 class LocalAcceptanceScope(CatalogModel):
     """A local trial approval must not become a deployment-wide approval."""
-    environment: Literal['local_isolated']
+    environment: Literal['local_isolated', 'local_business']
     git_branch: str = Field(min_length=1)
     worktree: str = Field(min_length=1)
     pg_database: str = Field(min_length=1)
     pg_host: str = '127.0.0.1'
     pg_port: int = Field(default=5432, ge=1, le=65535)
     storage_root: str = Field(min_length=1)
+
+    def key(self) -> str:
+        return json.dumps(self.model_dump(), sort_keys=True, separators=(',', ':'))
 
 
 class AcceptanceRef(CatalogModel):
@@ -129,7 +132,7 @@ class AcceptanceIndex(CatalogModel):
 
     @model_validator(mode='after')
     def unique_records(self):
-        ids = [r.record_id for r in self.records]
+        ids = [(r.record_id, r.approval_scope.key() if r.approval_scope else None) for r in self.records]
         if len(ids) != len(set(ids)):
             raise ValueError('duplicate acceptance record')
         return self

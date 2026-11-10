@@ -11,7 +11,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from app.schemas.runtime_capability_catalog import AcceptanceRef, EntryRef
+from app.schemas.runtime_capability_catalog import AcceptanceIndex, AcceptanceRef, EntryRef, LocalAcceptanceScope
 from app.services import runtime_capability_catalog_service as catalog
 from app.services.runtime_capability_catalog_sources import PACKET_V2_CAPABILITIES
 from tests.unit import test_runtime_capability_catalog_acceptance as fixtures
@@ -132,6 +132,56 @@ class AcceptanceToolTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'cannot_overwrite_reviewed_acceptance'):
             tool.merge_records(updated,records)
 
+    def business_approval(self):
+        scope = {**self.scope, 'environment':'local_business', 'git_branch':'main',
+                 'pg_database':'pharmacy_review', 'storage_root':str(Path('/tmp/business-storage').resolve())}
+        evidence = dict(self.evidence, approval_scope=scope,
+                        authorization_ref=tool.AUTHORIZATIONS['local_business'])
+        self.put('business-evidence.json', evidence)
+        review = dict(self.review, scope=scope, evidence_ref='business-evidence.json',
+            evidence_hash=tool.file_hash(self.root,'business-evidence.json'),
+            authorization_ref=tool.AUTHORIZATIONS['local_business'])
+        self.put('business-review.json', review)
+        with patch.object(tool,'BUSINESS_WORKTREE',self.root):
+            records = tool.approved_records(self.snapshot,evidence,review,scope,
+                evidence_ref='business-evidence.json',review_ref='business-review.json',root=self.root,branch='main')
+        return scope,evidence,review,records
+
+    def test_two_scopes_coexist_without_migrating_or_overwriting_isolated_approval(self):
+        isolated = self.approve()
+        _,_,_,business = self.business_approval()
+        index = dict(schema_version='runtime_capability_acceptance_v1',records=isolated)
+        combined = tool.merge_records(index,business)
+        self.assertEqual(len(combined['records']),10)
+        self.assertEqual(combined['records'][:5],isolated)
+        self.assertEqual(tool.merge_records(combined,business),combined)
+        AcceptanceIndex.model_validate(combined)
+        with self.assertRaisesRegex(ValueError,'duplicate acceptance record'):
+            AcceptanceIndex.model_validate(dict(combined,records=combined['records']+[business[0]]))
+        changed=deepcopy(business);changed[0]['approved_at']='2026-10-01T00:00:00Z'
+        with self.assertRaisesRegex(ValueError,'cannot_overwrite_reviewed_acceptance'):
+            tool.merge_records(combined,changed)
+
+    def test_business_requires_its_own_evidence_authorization_and_review(self):
+        scope,evidence,review,_ = self.business_approval()
+        with patch.object(tool,'BUSINESS_WORKTREE',self.root):
+            for candidate,receipt in ((self.evidence,review),(evidence,self.review),
+                    (dict(evidence,authorization_ref=tool.AUTHORIZATIONS['local_isolated']),review),
+                    (dict(evidence,completeness_errors=['missing_runtime_proof']),review)):
+                with self.subTest(receipt=receipt['authorization_ref']),self.assertRaises(ValueError):
+                    tool.approved_records(self.snapshot,candidate,receipt,scope,
+                        evidence_ref='business-evidence.json',review_ref='business-review.json',root=self.root,branch='main')
+            for field,value in [('worktree',str(self.root/'other')),('git_branch',tool.BRANCH),
+                    ('pg_database','yxdp2_b2_accept'),('pg_host','192.0.2.1'),('storage_root','relative')]:
+                with self.subTest(field=field),self.assertRaises(ValueError):
+                    tool.validate_scope(dict(scope,**{field:value}),root=self.root,branch='main')
+        with self.assertRaisesRegex(ValueError,'business_main_worktree_scope_required'):
+            tool.validate_scope(scope,root=self.root,branch='main')
+        for category in tool.CATEGORIES:
+            incomplete=deepcopy(evidence);incomplete['runs'][0]['evidence_refs'].pop(category)
+            with self.subTest(category=category):
+                self.assertTrue(tool.validate_evidence(incomplete,self.snapshot,root=self.root,scope=scope))
+
 
 class LocalApprovalCatalogTests(unittest.TestCase):
     setUp = fixtures.CatalogAcceptanceTests.setUp
@@ -175,3 +225,42 @@ class LocalApprovalCatalogTests(unittest.TestCase):
             pg_port=5432, storage_root=str(Path('/tmp/synthetic-storage').resolve())))
         with patch('subprocess.check_output', side_effect=subprocess.CalledProcessError(1, ['git'])):
             self.assertIsNone(catalog._local_approval_context())
+
+    def test_business_and_isolated_approvals_each_require_every_current_scope_field(self):
+        scopes = [dict(environment=env,git_branch=branch,worktree=str(ROOT),pg_database=db,
+            pg_host='127.0.0.1',pg_port=5432,storage_root='/tmp/' + env)
+            for env,branch,db in [('local_isolated',tool.BRANCH,'yxdp2_b2_accept'),
+                                 ('local_business','main','pharmacy_review')]]
+        original = self.proofs()
+        common = [r for r in original if r.entry_ref.variant != 'per_check_packet_v2']
+        by_scope = [[r.model_copy(update={'approval_scope':LocalAcceptanceScope(**scope)})
+            for r in original if r.entry_ref.variant == 'per_check_packet_v2'] for scope in scopes]
+        changes = dict(environment='other',git_branch='other',worktree='/tmp/other',
+                       pg_database='other',pg_host='127.0.0.2',pg_port=5433,storage_root='/tmp/other')
+        for scope,proofs in zip(scopes,by_scope):
+            with patch.object(catalog,'_local_approval_context',return_value=scope):
+                self.assertTrue(any(e['id']=='input.record_source_rows'
+                    for e in self.build(common+by_scope[0]+by_scope[1],role='member')['entries']))
+            for field,value in changes.items():
+                with self.subTest(environment=scope['environment'],field=field), \
+                     patch.object(catalog,'_local_approval_context',return_value=dict(scope,**{field:value})):
+                    self.assertFalse(any(e['id']=='input.record_source_rows'
+                        for e in self.build(common+proofs,role='member')['entries']))
+        with patch.object(catalog,'_local_approval_context',return_value=scopes[1]):
+            self.assertFalse(any(e['id']=='input.record_source_rows'
+                for e in self.build(common+by_scope[0],role='member')['entries']))
+
+    def test_business_context_uses_main_and_effective_storage(self):
+        settings=replace(self.settings,pg_dsn='postgresql://offline@127.0.0.1:5432/pharmacy_review',
+                         storage_root=Path('/tmp/actual-business-storage'))
+        with patch.object(catalog,'get_settings',return_value=settings), \
+             patch('subprocess.check_output',return_value='main\n'):
+            context=catalog._local_approval_context()
+        self.assertEqual(context['environment'],'local_business')
+        self.assertEqual(context['pg_database'],'pharmacy_review')
+        self.assertEqual(context['storage_root'],str(settings.storage_root.resolve()))
+        for dsn in ('postgresql://offline@192.0.2.1:5432/pharmacy_review',
+                    'postgresql://offline@127.0.0.1:5432/pharmacy_review?hostaddr=192.0.2.1'):
+            with self.subTest(dsn=dsn),patch.object(catalog,'get_settings',return_value=replace(settings,pg_dsn=dsn)), \
+                 patch('subprocess.check_output',return_value='main\n'):
+                self.assertIsNone(catalog._local_approval_context())
