@@ -204,7 +204,11 @@ class BoundDocumentInput(RecordSkillInput):
                 cursor = payload['next_cursor']
         if loop_budget.frozen_limits is not None:
             from app.services.runtime_limits import apply_budget, freeze_pool
-            apply_budget(loop_budget, version['_runtime_limits'], objects=1 if self.object_scope is not None else len(self.delivery.expected))
+            limits = version['_runtime_limits']
+            if limits.get('packet_v2') and conn is not None and self.object_scope is None:
+                from app.services.runtime_limits import freeze_packet_record_time_budget
+                limits = freeze_packet_record_time_budget(conn, run_id, objects=len(self.delivery.expected))
+            apply_budget(loop_budget, limits, objects=1 if self.object_scope is not None else len(self.delivery.expected))
             if conn is not None and self.object_scope is None:
                 freeze_pool(conn,run_id,loop_budget.frozen_limits)
                 conn.commit()

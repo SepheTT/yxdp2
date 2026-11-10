@@ -1,9 +1,10 @@
 from tests.support import test_env  # noqa: F401
 from copy import deepcopy
 from io import BytesIO
+import json
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from app.services.runtime_limits import (
     QWEN_CAPACITY, capacity_limits, validate_capacity, derive_budget, apply_budget,
@@ -148,6 +149,98 @@ class RuntimeLimitsTests(unittest.TestCase):
         self.assertEqual(many['C'],60*derive_budget(cap,route='record',checks=checks*100)['C'])
         bigger_model = derive_budget({**cap,'S':180000},route='record',checks=checks)
         self.assertEqual(bigger_model['C'],one['C'])
+
+    def test_packet_record_freezes_actual_objects_once_and_preserves_token_policy(self):
+        from app.services.runtime_limits import freeze_packet_record_time_budget
+        checks = [dict(check_id=f'c{i}',label=f'check {i}') for i in range(4)]
+        base = derive_budget(dict(S=180000,O=16384,capacity_source='fixture'),
+            route='record',checks=checks)
+        base.update(packet_v2=True,concurrency=4,C=1000000,C_base=1000000,
+            packet_capacity=dict(input_budget=180000),model_name='synthetic')
+        snapshot = dict(_runtime_limits=base,preserved=dict(exact=True))
+        row = dict(skill_version_snapshot_json=json.dumps(snapshot),options_json='{}')
+        with patch('app.core.database.fetch_one',return_value=row), \
+             patch('app.services.runtime_limits.execute') as save:
+            frozen = freeze_packet_record_time_budget(MagicMock(),'run',objects=25)
+        self.assertEqual((base['object_count'],base['T']), (1,1500))
+        self.assertEqual((frozen['object_count'],frozen['T']), (25,6900))
+        self.assertEqual(frozen['T_source'],'record_object_formula')
+        for key in set(base)-{'object_count','T','item_seconds'}:
+            self.assertEqual(frozen[key],base[key],key)
+        sql, params = save.call_args.args[1:]
+        self.assertIn('UPDATE general_runs SET skill_version_snapshot_json',sql)
+        saved = json.loads(params[0])
+        self.assertEqual(saved,dict(snapshot,_runtime_limits=frozen))
+        # A smaller recovery enumeration or changed current policy cannot
+        # rederive an already frozen run or grant it another time window.
+        row['skill_version_snapshot_json'] = params[0]
+        with patch('app.core.database.fetch_one',return_value=row), \
+             patch('app.services.runtime_limits.execute') as save, \
+             patch('app.services.runtime_limits.derive_budget',side_effect=AssertionError('refreeze')):
+            self.assertEqual(freeze_packet_record_time_budget(None,'run',objects=1),frozen)
+        save.assert_not_called()
+        for objects in (None,1,25):
+            loop = ToolLoopBudget(SimpleNamespace(),clock=lambda:0)
+            apply_budget(loop,frozen,objects=objects)
+            self.assertEqual((loop.max_seconds,loop.max_total_input),(6300,1000000))
+            self.assertEqual(loop.frozen_limits['T'],frozen['T'])
+
+    def test_packet_record_time_uses_frozen_concurrency_and_existing_ceiling(self):
+        from app.services.runtime_limits import freeze_packet_record_time_budget
+        checks = [dict(check_id=f'c{i}',label=f'check {i}') for i in range(4)]
+        for objects, concurrency, expected in ((25,1,23100),(25,2,12300),(25,4,6900),
+                                               (0,4,1500),(1000000,1,432600)):
+            with self.subTest(objects=objects,concurrency=concurrency):
+                base = derive_budget(dict(S=180000,O=16384,capacity_source='fixture'),
+                    route='record',checks=checks)
+                base.update(packet_v2=True,concurrency=concurrency)
+                row = dict(skill_version_snapshot_json=json.dumps(dict(_runtime_limits=base)),options_json='{}')
+                with patch('app.core.database.fetch_one',return_value=row), \
+                     patch('app.services.runtime_limits.execute'):
+                    frozen = freeze_packet_record_time_budget(None,'run',objects=objects)
+                self.assertEqual(frozen['T'],expected)
+                self.assertLessEqual(frozen['T'],432600)
+                self.assertEqual(frozen['C'],base['C'])
+
+    def test_packet_time_freeze_leaves_non_v2_and_started_historical_runs_unchanged(self):
+        from app.services.runtime_limits import freeze_packet_record_time_budget
+        base = derive_budget(dict(S=100000,O=16384,capacity_source='fixture'),route='record',checks=[])
+        for packet, options in ((False,{}),(True,dict(_packet_parent_started_at='2026-01-01T00:00:00+00:00'))):
+            frozen = {**base,**(dict(packet_v2=True) if packet else {})}
+            row = dict(skill_version_snapshot_json=json.dumps(dict(_runtime_limits=frozen)),options_json=json.dumps(options))
+            with patch('app.core.database.fetch_one',return_value=row), \
+                 patch('app.services.runtime_limits.execute') as save, \
+                 patch('app.services.runtime_limits.derive_budget',side_effect=AssertionError('unexpected rescale')):
+                self.assertEqual(freeze_packet_record_time_budget(None,'run',objects=25),frozen)
+            save.assert_not_called()
+        loop = ToolLoopBudget(SimpleNamespace(),clock=lambda:0)
+        apply_budget(loop,base)
+        self.assertEqual(loop.max_seconds,900)
+        apply_budget(loop,base,objects=25)
+        self.assertEqual((loop.max_seconds,loop.frozen_limits['T']),(22500,23100))
+
+    def test_packet_preparation_and_judgement_share_the_original_clock_and_parent_deadline(self):
+        from app.services.packet_capacity import PacketBudget
+        now = [0]
+        frozen = derive_budget(dict(S=180000,O=16384,capacity_source='fixture'),
+            route='record',checks=[dict(check_id=f'c{i}',label=f'check {i}') for i in range(4)],
+            objects=25,concurrency=4)
+        frozen.update(packet_v2=True,T_source='record_object_formula')
+        loop = ToolLoopBudget(SimpleNamespace(),clock=lambda:now[0])
+        apply_budget(loop,frozen)
+        narrative = PacketBudget(loop)
+        now[0] = 1200  # Source/narrative preparation, beyond the old 900s cap.
+        self.assertEqual(narrative.remaining(),5100)
+        judgement = PacketBudget(narrative)
+        self.assertEqual((judgement.started,judgement.remaining()),(0,5100))
+        now[0] = 6300
+        with self.assertRaises(ToolLoopBudgetExceeded) as stopped:
+            judgement.admit(dict(messages=[]))
+        self.assertEqual(stopped.exception.reason,'time_cap')
+        from datetime import datetime, timedelta, timezone
+        frozen['parent_deadline_at'] = (datetime.now(timezone.utc)+timedelta(seconds=30)).isoformat()
+        apply_budget(loop,frozen)
+        self.assertLessEqual(loop.max_seconds,30)
 
     def test_old_freeze_remains_and_record_input_follows_model(self):
         for capacity in (None,QWEN_CAPACITY,{**QWEN_CAPACITY,'effective_input_tokens':120000}):
