@@ -1,0 +1,316 @@
+{
+  "domain": "laboratory",
+  "sample": "existing:5e6f201b-708b-4b59-82b4-3f779970484c",
+  "actor_role": "admin",
+  "actor_id": "0e4039da-86f6-4705-8017-c33d7a84a8d7",
+  "form_draft_id": "0bc770ff-63a6-45fb-8664-741f598e3172",
+  "skill_version_id": "b7cec65b-8186-4239-81e6-78a514c8af45",
+  "run_id": "5e6f201b-708b-4b59-82b4-3f779970484c",
+  "request_manifest_hash": "3770df5b8b2505c8d671653a1d20b9e563e7332270cea4351671b410657089c8",
+  "calls": [
+    {
+      "audit_call_id": "llma_82b0fca067b54fe2920e6526a13b68e9",
+      "logical_call_id": "llml_4e6740171d164130926a642e7989889b",
+      "retry_index": 0,
+      "run_id": "5e6f201b-708b-4b59-82b4-3f779970484c",
+      "source_kind": "general_run",
+      "source_id": "5e6f201b-708b-4b59-82b4-3f779970484c",
+      "task_name": "patient_record_skill_run",
+      "provider_id": "llmp_0129f5bdaaf34b03bc89f4185efb68ef",
+      "model_id": "llmm_20c2c065f6864a4aa8fc458d74c25c53",
+      "model_name": "qwen3.6-35b-a3b",
+      "config_version": 64,
+      "request_hash": "33ba772fbeb64161568174bf9f49fa481ef77a24435d3ae499f98538303e7832",
+      "status_code": 200,
+      "prompt_tokens": 7495,
+      "completion_tokens": 14287,
+      "error_kind": null,
+      "created_at": "2026-11-10 12:32:50.022919+08:00",
+      "accounted_tokens": 21782,
+      "cumulative_known_audit_tokens": 21782,
+      "generation_params_sha256": "404b772bca80c6a2a2ab43c395305a58bab1a45428d8c580f949b453b660f835",
+      "generation_params": {
+        "temperature": 0.3,
+        "top_p": 0.95,
+        "max_tokens": 16384,
+        "thinking": "enabled",
+        "finish_reason": "stop"
+      },
+      "audit_metadata": {
+        "stage": "narrative_prepare/v1",
+        "batch_id": "3898e9e518438c2d6b849e4ff9eedf61bcd23b65bcf942ee449c0df23a25f55d",
+        "segment_index": 0
+      }
+    },
+    {
+      "audit_call_id": "llma_00f3698fb92641b09ed1e9cfb6d45e2c",
+      "logical_call_id": "llml_f14e69ba031849d294fd86561b3d451a",
+      "retry_index": 0,
+      "run_id": "5e6f201b-708b-4b59-82b4-3f779970484c",
+      "source_kind": "general_run",
+      "source_id": "5e6f201b-708b-4b59-82b4-3f779970484c",
+      "task_name": "patient_record_skill_run",
+      "provider_id": "llmp_0129f5bdaaf34b03bc89f4185efb68ef",
+      "model_id": "llmm_20c2c065f6864a4aa8fc458d74c25c53",
+      "model_name": "qwen3.6-35b-a3b",
+      "config_version": 64,
+      "request_hash": "a3b2b63511e765723ce9cef74050df1ffe4a65922b952e8b8b574f5989cb865d",
+      "status_code": 200,
+      "prompt_tokens": 13745,
+      "completion_tokens": 5639,
+      "error_kind": null,
+      "created_at": "2026-11-10 12:33:27.419046+08:00",
+      "accounted_tokens": 19384,
+      "cumulative_known_audit_tokens": 41166,
+      "generation_params_sha256": "f81b87c7ad3756c3f198fae68b36df3cfd62760ad275bf4aaf09b6ef3d30ebe4",
+      "generation_params": {
+        "temperature": 0.3,
+        "top_p": 0.95,
+        "max_tokens": 16384,
+        "thinking": "enabled",
+        "finish_reason": "stop"
+      },
+      "audit_metadata": {
+        "stage": "check_packet_v2",
+        "batch_id": "787edb4bb70cbcf430f7d5de1d5c5bb9986454fdb20067056096629a4dbe9721",
+        "segment_index": 1
+      }
+    },
+    {
+      "audit_call_id": "llma_553aaa3024144c43905d6c7a724f5e0c",
+      "logical_call_id": "llml_c1a3a153a43c4fa5baa1f625b6303752",
+      "retry_index": 0,
+      "run_id": "5e6f201b-708b-4b59-82b4-3f779970484c",
+      "source_kind": "general_run",
+      "source_id": "5e6f201b-708b-4b59-82b4-3f779970484c",
+      "task_name": "patient_record_skill_run",
+      "provider_id": "llmp_0129f5bdaaf34b03bc89f4185efb68ef",
+      "model_id": "llmm_20c2c065f6864a4aa8fc458d74c25c53",
+      "model_name": "qwen3.6-35b-a3b",
+      "config_version": 64,
+      "request_hash": "3fbeaff801317851caa6f5f12d6688ce04a8a790abd5cb1c3be24ba2075e25f1",
+      "status_code": 200,
+      "prompt_tokens": 13775,
+      "completion_tokens": 6124,
+      "error_kind": null,
+      "created_at": "2026-11-10 12:33:35.310729+08:00",
+      "accounted_tokens": 19899,
+      "cumulative_known_audit_tokens": 61065,
+      "generation_params_sha256": "a61caab09b7e3d6058d49772db6bf1d139f0044eb4f4c07bbf34ba5e1f666464",
+      "generation_params": {
+        "temperature": 0.3,
+        "top_p": 0.95,
+        "max_tokens": 16384,
+        "thinking": "enabled",
+        "finish_reason": "stop"
+      },
+      "audit_metadata": {
+        "stage": "check_packet_v2",
+        "batch_id": "98461e1fec82793b0060932e247580ec6a4ca1ce41e55ac9997a4327f9854600",
+        "segment_index": 0
+      }
+    }
+  ],
+  "requests": [
+    {
+      "item_key": "98461e1fec82793b0060932e247580ec6a4ca1ce41e55ac9997a4327f9854600",
+      "request_id": "61357111135f0b790442aecda1e79a3ffd539f2c13807771dda4410a82cafd16",
+      "identity": {
+        "parent_run": "5e6f201b-708b-4b59-82b4-3f779970484c",
+        "frozen_skill_hash": "64dcc39c1a83f52487a772d85a310b068ed3e77c323b192bcd0f3c4986d7ea24",
+        "record_version": {
+          "encounter_id": "1200607d-871e-45c6-9354-64c4252706c1",
+          "version_id": "49305841-3125-409d-afb9-c41295a39643"
+        },
+        "page_target_pairs_hash": "f910f8cbae1002378a98e837356ba4522a7d7af89fa7163882a2a2e2593990a7",
+        "sent_manifest_hash": "ddcab512512e0c98069dfda08f69dc2e3171552d3274edf14455000678867782",
+        "policy_version": "layered_evidence/v1",
+        "round_index": 0,
+        "page_key": null
+      },
+      "capacity_receipt": {
+        "schema_version": "packet-count/v1",
+        "messages_hash": "01b4b442a151ca69fbc9f1147a925f914d60209d2f953049195316148d3ca56d",
+        "capacity_hash": "12da80d7e17d76b7ddc4f68582cbedadcb86721709da13e1d2c9da8a6fab0d74",
+        "tokenizer_identity": "5f9e4d4901a92b997e463c1f46055088b6cca5ca61a6522d1b9f64c4bb81cb42",
+        "chat_template_identity": "qwen3.6-35b-a3b@aiapi.chocwell.com/v1;packet-final-messages/v1;tokenizer-sha256:5f9e4d49;verified: local count == provider prompt_tokens - 47 on 7 sent pages (3 shapes), 2026-11-10; approved by Claude for local business env",
+        "count_policy": "packet-final-messages/v1",
+        "margin_policy": "ceil-1.02-plus-2048/v1",
+        "input_upper_tokens": 16147,
+        "output_reserve_tokens": 32768,
+        "reserved_tokens": 48915
+      },
+      "manifest_hash": "ddcab512512e0c98069dfda08f69dc2e3171552d3274edf14455000678867782",
+      "message_hash": "259eba24b2f5548dacc32741f1e7999dbe354505e06ef2b26bd4c49321301b4d",
+      "target_pairs": [
+        [
+          "rs_1be0b78db32277579de8cad21b56b8dd",
+          "check_18850ed9100072d361894fc2"
+        ],
+        [
+          "rs_1be0b78db32277579de8cad21b56b8dd",
+          "check_0c95012357a1ec58fe8730b2"
+        ],
+        [
+          "rs_3bba023385552b583e3d14764d440966",
+          "check_18850ed9100072d361894fc2"
+        ],
+        [
+          "rs_3bba023385552b583e3d14764d440966",
+          "check_0c95012357a1ec58fe8730b2"
+        ],
+        [
+          "rs_7149e0bcc773c7d58a3b6443f7bd44a0",
+          "check_18850ed9100072d361894fc2"
+        ],
+        [
+          "rs_7149e0bcc773c7d58a3b6443f7bd44a0",
+          "check_0c95012357a1ec58fe8730b2"
+        ],
+        [
+          "rs_869543542b8b35b6a17a16500a058986",
+          "check_18850ed9100072d361894fc2"
+        ],
+        [
+          "rs_869543542b8b35b6a17a16500a058986",
+          "check_0c95012357a1ec58fe8730b2"
+        ],
+        [
+          "rs_13f8074bb6239c3b2f16c598a989a4cc",
+          "check_18850ed9100072d361894fc2"
+        ],
+        [
+          "rs_13f8074bb6239c3b2f16c598a989a4cc",
+          "check_0c95012357a1ec58fe8730b2"
+        ]
+      ],
+      "round_index": 0,
+      "recorded_in_sealed_result": true
+    },
+    {
+      "item_key": "787edb4bb70cbcf430f7d5de1d5c5bb9986454fdb20067056096629a4dbe9721",
+      "request_id": "7136393e06d2d0862b3a0a188e0bc6a24dfaaedf6a6dda5fbd179621c2a22b33",
+      "identity": {
+        "parent_run": "5e6f201b-708b-4b59-82b4-3f779970484c",
+        "frozen_skill_hash": "64dcc39c1a83f52487a772d85a310b068ed3e77c323b192bcd0f3c4986d7ea24",
+        "record_version": {
+          "encounter_id": "1200607d-871e-45c6-9354-64c4252706c1",
+          "version_id": "49305841-3125-409d-afb9-c41295a39643"
+        },
+        "page_target_pairs_hash": "dc906299d267dbe992e5ee7774b1e90ab4299a8b55e845e061c1e784717c6f9c",
+        "sent_manifest_hash": "8aef0fd7aa3479f6ed6989f0a0aed4cd272c1df3d731bb144911ae535f5a388b",
+        "policy_version": "layered_evidence/v1",
+        "round_index": 0,
+        "page_key": null
+      },
+      "capacity_receipt": {
+        "schema_version": "packet-count/v1",
+        "messages_hash": "1dd35f169715dd4606d2c7af2f9afeeeefe26185c7827083023476da4e64e937",
+        "capacity_hash": "12da80d7e17d76b7ddc4f68582cbedadcb86721709da13e1d2c9da8a6fab0d74",
+        "tokenizer_identity": "5f9e4d4901a92b997e463c1f46055088b6cca5ca61a6522d1b9f64c4bb81cb42",
+        "chat_template_identity": "qwen3.6-35b-a3b@aiapi.chocwell.com/v1;packet-final-messages/v1;tokenizer-sha256:5f9e4d49;verified: local count == provider prompt_tokens - 47 on 7 sent pages (3 shapes), 2026-11-10; approved by Claude for local business env",
+        "count_policy": "packet-final-messages/v1",
+        "margin_policy": "ceil-1.02-plus-2048/v1",
+        "input_upper_tokens": 16116,
+        "output_reserve_tokens": 32768,
+        "reserved_tokens": 48884
+      },
+      "manifest_hash": "8aef0fd7aa3479f6ed6989f0a0aed4cd272c1df3d731bb144911ae535f5a388b",
+      "message_hash": "0176ae36cfba0684c88dd3a88a336c1b425aba58094e40a22641b3d11b5a2199",
+      "target_pairs": [
+        [
+          "rs_12e955ae0ae8781bcc7077ecda2e38b7",
+          "check_18850ed9100072d361894fc2"
+        ],
+        [
+          "rs_12e955ae0ae8781bcc7077ecda2e38b7",
+          "check_0c95012357a1ec58fe8730b2"
+        ],
+        [
+          "rs_19682fd0eb45575030d597f5c07b2c67",
+          "check_18850ed9100072d361894fc2"
+        ],
+        [
+          "rs_19682fd0eb45575030d597f5c07b2c67",
+          "check_0c95012357a1ec58fe8730b2"
+        ],
+        [
+          "rs_e2bd6669a4851f133ee5b381c6c6e012",
+          "check_18850ed9100072d361894fc2"
+        ],
+        [
+          "rs_e2bd6669a4851f133ee5b381c6c6e012",
+          "check_0c95012357a1ec58fe8730b2"
+        ],
+        [
+          "rs_e7bd754367c062df6683cd181cc9738c",
+          "check_18850ed9100072d361894fc2"
+        ],
+        [
+          "rs_e7bd754367c062df6683cd181cc9738c",
+          "check_0c95012357a1ec58fe8730b2"
+        ],
+        [
+          "rs_39b71a3423567f8b2ca805d9f206506f",
+          "check_18850ed9100072d361894fc2"
+        ],
+        [
+          "rs_39b71a3423567f8b2ca805d9f206506f",
+          "check_0c95012357a1ec58fe8730b2"
+        ]
+      ],
+      "round_index": 0,
+      "recorded_in_sealed_result": true
+    }
+  ],
+  "preflight": {
+    "compiled_candidate_hash": "285857dd97604c2cbd5b3717daf9ecb2f80e13d69d3a2f75bd6fbc3779c9e726",
+    "frozen_skill_hash": "64dcc39c1a83f52487a772d85a310b068ed3e77c323b192bcd0f3c4986d7ea24",
+    "source_snapshot_hash": "82a1ffbd7bdd5a71d3244c0ba45e7f1a914716d2be79d28e7663dbc5544d104f",
+    "source_parse_run_id": "87bfff6f-7d48-4bbd-a077-4ca60dc074f2",
+    "source_file_sha256": "e33b0c443b9c297ee27a68b6414fe46a59628e326dcde5c6b4e86b7123d91bc6",
+    "route_identity": {
+      "model_id": "llmm_20c2c065f6864a4aa8fc458d74c25c53",
+      "model_name": "qwen3.6-35b-a3b",
+      "provider_id": "llmp_0129f5bdaaf34b03bc89f4185efb68ef",
+      "config_version": 64,
+      "api_base_fingerprint": "ac6cbaa81ae0531b"
+    },
+    "runtime_config": {
+      "model": "qwen3.6-35b-a3b",
+      "top_p": 0.95,
+      "thinking": "enabled",
+      "tokenizer": {
+        "sha256": "5f9e4d4901a92b997e463c1f46055088b6cca5ca61a6522d1b9f64c4bb81cb42",
+        "source": "platform_asset/v1",
+        "asset_id": "pta_ffcae15ddbe728d1943510aef79b11f8bfb7bdbf2f74e71c9de87a2929a6b501",
+        "count_policy": "packet-final-messages/v1",
+        "chat_template_identity": "qwen3.6-35b-a3b@aiapi.chocwell.com/v1;packet-final-messages/v1;tokenizer-sha256:5f9e4d49;verified: local count == provider prompt_tokens - 47 on 7 sent pages (3 shapes), 2026-11-10; approved by Claude for local business env"
+      },
+      "max_tokens": 16384,
+      "concurrency": 4,
+      "temperature": 0.3,
+      "total_token_limit": 3000000,
+      "narrative_preparation": {
+        "thinking": "enabled",
+        "max_tokens": 16384,
+        "output_reserve_tokens": 32768,
+        "material_serialized_char_cap": 20000
+      },
+      "output_reserve_tokens": 32768
+    }
+  },
+  "usage_after": {
+    "checked_at": "2026-11-10T04:50:46.618425+00:00",
+    "known_actual": 61065,
+    "unknown_reserved": 0,
+    "inflight_reserved": 0,
+    "occupied": 61065,
+    "remaining": 2938935,
+    "limit": 3000000,
+    "audit_count": 3,
+    "run_count": 1,
+    "active_run_ids": [],
+    "errors": []
+  }
+}

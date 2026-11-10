@@ -1,0 +1,29 @@
+{
+  "domain": "medication",
+  "sample": "existing:8a56d47b-6b30-4cd2-b3fc-b722a3f996b5",
+  "actor_role": "admin",
+  "actor_id": "0e4039da-86f6-4705-8017-c33d7a84a8d7",
+  "form_draft_id": "3b5e44fc-225f-424d-8844-d86224d17ec8",
+  "skill_version_id": "b111d8f4-8228-47f7-87a6-cde1402d41b8",
+  "run_id": "8a56d47b-6b30-4cd2-b3fc-b722a3f996b5",
+  "revision": 11,
+  "checkpoint_id": "18cdcc3a-1059-46e0-9c75-ac5872665213",
+  "checkpoint_hash": "c6786853ee5a0ec05cf5c68621d15e1df258808ee23f753559a7bcc3ff04a28e",
+  "answer_fixture_sha256": null,
+  "generation_key": "2f01b767c80dd353504c813898188af5206d13f8d43d4cc4d780b075b8d67703",
+  "version_number": null,
+  "confirmation_hash": null,
+  "saved_api_version_hash": "46f3b1369445dc24d0cf2401a399e1ffaf2f3760ab1fba9b308ef59aeca7618c",
+  "five_cards_confirmed": null,
+  "confirmed_author_choices": {
+    "source_data_types": [
+      "MEDICATION",
+      "V_MEDICATION"
+    ],
+    "source_selection_hash": "7958049d7286052eae1915f3bfaea983349daf5f4a07ce6c10bdcd1bfa7f2d23"
+  },
+  "selected_name_provenance_hash": null,
+  "last_http_failure": null,
+  "safe_error": null,
+  "collector_sha256": "8cf476a8dbc4e884c102bf7d2b5e3ba23c835311fb8a4e86dddbd15a67f1222a"
+}

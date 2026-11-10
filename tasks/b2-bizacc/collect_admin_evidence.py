@@ -82,7 +82,8 @@ def assert_listener(base):
     pids = {line[1:] for line in lines if line.startswith('p')}
     require(len(pids) == 1, 'unique_api_listener_required')
     cwd = subprocess.check_output(['lsof', '-a', '-p', next(iter(pids)), '-d', 'cwd', '-Fn'], text=True, timeout=5)
-    require('n' + str(WORK / 'backend') in cwd.splitlines(), 'api_main_worktree_mismatch')
+    # The local restart scripts start uvicorn from the repository root; both are the main worktree.
+    require(bool({'n' + str(WORK), 'n' + str(WORK / 'backend')} & set(cwd.splitlines())), 'api_main_worktree_mismatch')
 
 
 def connection_factory(settings, scope):

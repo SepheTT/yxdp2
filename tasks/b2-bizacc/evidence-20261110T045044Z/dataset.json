@@ -1,0 +1,18 @@
+{
+  "phase": "admin",
+  "approval_scope": {
+    "environment": "local_business",
+    "git_branch": "main",
+    "worktree": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2",
+    "pg_database": "pharmacy_review",
+    "pg_host": "127.0.0.1",
+    "pg_port": 5432,
+    "storage_root": "/Users/ryan/.yxdp2/storage-rebuilt-20260923"
+  },
+  "authorization_ref": "user:2026-11-10:local-business",
+  "run_ids": [
+    "8a56d47b-6b30-4cd2-b3fc-b722a3f996b5",
+    "5e6f201b-708b-4b59-82b4-3f779970484c"
+  ],
+  "source": "existing local-business admin preview runs; no new executions"
+}

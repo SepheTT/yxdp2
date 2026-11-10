@@ -1,0 +1,54 @@
+{
+  "domain": "laboratory",
+  "sample": "existing:5e6f201b-708b-4b59-82b4-3f779970484c",
+  "actor_role": "admin",
+  "actor_id": "0e4039da-86f6-4705-8017-c33d7a84a8d7",
+  "form_draft_id": "0bc770ff-63a6-45fb-8664-741f598e3172",
+  "skill_version_id": "b7cec65b-8186-4239-81e6-78a514c8af45",
+  "run_id": "5e6f201b-708b-4b59-82b4-3f779970484c",
+  "preparation_seal_hash": "62e7528a6323f050c5cda29e8459cb64ea85c85505588c10a8e21350e8d7b2df",
+  "runtime_frozen_hash": "42e183e554ee3b7d92672613ff9fa1dcaeb5d10f97cca4cafe83667e25b61258",
+  "aggregate_seal_verified": true,
+  "preparation_key": "8c89344c3bd1097db1479755bed4403910c011b107b5b5001812c0d40a70b74b",
+  "runtime_preparation_hash": "67c76580ed5b5f9028f335b5fdc68ed1676fa68192ae9d9f0253ee38bcd260d7",
+  "adoption": [
+    {
+      "item_key": "3898e9e518438c2d6b849e4ff9eedf61bcd23b65bcf942ee449c0df23a25f55d",
+      "status": "success",
+      "attempt": 1,
+      "profile": "narrative_prepare/v1",
+      "response_rounds": [],
+      "seal_verified": true,
+      "frozen_input_hash": "88e79a9fb479ac3965edf93e509bbfe355996189340e489bd3dc3d5eb96ea649",
+      "result_hash": "2756ceb167815514c0cbafc8457116a0c8b7e004bdb86e37c88d822f3e241723",
+      "attempts_hash": "989ba701e059cb26daf2cd07a9fc2a1a90a15856d7ee1f4a70b7185fbcbe769d"
+    },
+    {
+      "item_key": "98461e1fec82793b0060932e247580ec6a4ca1ce41e55ac9997a4327f9854600",
+      "status": "success",
+      "attempt": 1,
+      "profile": "per_check_packet/v2",
+      "response_rounds": [
+        0
+      ],
+      "seal_verified": true,
+      "frozen_input_hash": "55b0dca70895fc4bf7f433d9bc4cfe65ae285af9eb694f8c5c9e697df346b82d",
+      "result_hash": "1e67fd0f125675b4e9ff75c1bdf118e3ac41985f77d3042f2e3029ac5e3ea10f",
+      "attempts_hash": "773cd63dba39d7f0797fa9485d69efa850fd4d9aec8acaaa3ca9c587398da46e"
+    },
+    {
+      "item_key": "787edb4bb70cbcf430f7d5de1d5c5bb9986454fdb20067056096629a4dbe9721",
+      "status": "success",
+      "attempt": 1,
+      "profile": "per_check_packet/v2",
+      "response_rounds": [
+        0
+      ],
+      "seal_verified": true,
+      "frozen_input_hash": "5a67425a7b9c951ff1438f8c527b2b21d3288de07aa7ddbf2499d100cecb0555",
+      "result_hash": "cdada81003ff606f129ddf893f99a7e7078ccbe3c5e233edb32faf4a4bd9e3e1",
+      "attempts_hash": "d179e15098a38c0baeb4a18d9c534097db139f4423d76b83228f3bc43586f04b"
+    }
+  ],
+  "planning_only": false
+}
