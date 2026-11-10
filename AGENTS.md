@@ -1,6 +1,6 @@
 # AGENTS.md
 
-This file provides guidance to Codex (Codex.ai/code) when working with code in this repository.
+This file is the single source of repository rules for every agent working here — Codex reads it directly, and Claude Code loads it through the `@AGENTS.md` import in `CLAUDE.md`. Change rules here only; do not copy them into `CLAUDE.md`.
 
 ## Project Overview
 
@@ -32,6 +32,47 @@ All AI agents and developers working in this repository must follow these rules:
 当任务涉及创建、改造、迁移、评估或接线 skill 时,在修改生产文件前必须先读
 `docs/skill-authoring/SKILL_CREATION_PROTOCOL.md`,按其中流程查询实时平台能力与资产,
 提交接线方案并等待用户确认。查不到的能力必须报告为缺口,不得猜测或自创平台机制。
+
+## 协作规则（Claude Code 与 Codex 共用）
+
+以下是用户对所有助手的长期要求。具体事项上，用户更新的原话（见下文“接手”里的交接记录）优先于本节；发现两者冲突先向用户报告，不要自行择一。
+
+### 沟通风格
+
+1. 始终用中文交流。
+2. 先用大白话说根因和最短解决方案，再列可选增强；不要先摆框架、术语或模板。
+3. 直接指出不必要、绕远或扩大范围的方案。
+4. 不用赞美、客套或冗长背景稀释结论；只保留会改变用户决策的信息。
+5. 必须停下来提问时，说明缺哪个具体决策、为什么不能安全假设、不同选择会改变什么。
+
+### 提示词与 Review 输出格式
+
+用户要“给我提示词”或要 Review 结果时：
+
+1. 整份交付必须能一次复制粘贴，优先用一个完整的外层代码块。
+2. **外层代码块内不嵌套代码块**；里面的命令和代码一律写成缩进纯文本行。
+3. 不要把交付拆散到解释、多个代码块或多条消息里。
+4. 必须带真实锚点（工作区路径、分支、计划文件、diff/commit），并写明范围、非目标、验证方式和最终 verdict 格式。
+5. 已有指定 finding 时，提示词要求 closure-only，不重开全架构评审。
+
+### 中间机与验证机
+
+两台都是测试机，验证机与中间机同一标准（地址、端口、发布脚本和回退命令见交接记录里的 `reference_middle_machine_release.md`、`reference_verification_machine.md`）。
+
+- 不必每次问、事后在汇报里说明做了什么和怎么回退：`ssh`/`scp` 登录、只读查库/看日志、容器内只读脚本、接口原题重问、只读排查。
+- **部署到任何一台之前，必须先得到用户对这一次部署的确认**（用户 2026-11-10：“部署中间机前与我确认”）。两机上会改变已有数据的修复或重建，随部署一起问；删除或覆盖已有数据先问。
+- 新功能先在本机验证通过再上机；部署前先备份。
+
+### 接手（Claude Code ⇄ Codex）
+
+用户说“接手”时，按 work-continuity 技能（`~/.agents/skills/work-continuity/`）做：找到对方的记录 → 对照现场核实 → 在原授权范围内继续。记录只是线索，动手前对照 git、代码、数据库和正在跑的任务核实。本项目的记录位置：
+
+- Claude 交接记录（进度、优先级、用户原话决定、授权）：`~/.claude/projects/-Users-ryan-Documents-dev-vscodeprjs-yxdp2/memory/MEMORY.md`。先读“★★ 第一要务”和“进行中/待问”，再按链接读条目；`feedback_*.md` 是用户长期规矩和授权，条目之间冲突时以日期更新、写明“以本条为准”的那条为准。
+- Claude 对话原文：上述 memory 目录的上一级 `*.jsonl`，按修改时间取最近的，从末尾往前读。
+- Codex 对话原文：`~/.codex/sessions/<年>/<月>/<日>/rollout-*.jsonl`。
+- 教训：`tasks/lessons.md`；用户纠正之后，把规律补进去。
+- Claude 账号里文档的本地副本：`~/Documents/yxdp2-claude-docs-backup/`（四份技术交底书 Word+纯文本、设计页 HTML）。
+- Codex 当主力时的分工（用户 2026-11-11 同意）：主会话用 `gpt-6-astra`（xhigh），负责设计、调度和审核；写代码、修复、实验、部署另派 `gpt-6.1-sol`（xhigh）会话执行，主会话审核结果并做真实验证。
 
 ## Commands
 
@@ -72,17 +113,26 @@ Local stack rules:
 - KB repair has one automatic owner: backend startup. Restarting only `kb-worker` does not run repair; on a long-running backend use the admin `POST /api/v1/kb/repair` endpoint for an explicit repair pass.
 
 ### Backend
+
+测试从**仓库根**运行，用 venv 解释器（`backend/.venv/bin/python` 已把 `backend/` 放进 `sys.path`，无需 activate，也无需 `PYTHONPATH`）：
+
+```bash
+# Run all tests
+PYTHONPYCACHEPREFIX=/tmp/pycache backend/.venv/bin/python -m unittest discover -s backend/tests -p 'test_*.py' -v
+
+# Run single test
+PYTHONPYCACHEPREFIX=/tmp/pycache backend/.venv/bin/python -m unittest backend.tests.unit.test_phase1_workflow -v
+```
+
+模块路径 `backend.tests.*` 与 `-s backend/tests` **只在仓库根成立**：`cd backend` 后 `backend` 这个包名就不存在了（改用 `tests.*`）。用系统 `python3` 而非 venv 解释器则会 `ModuleNotFoundError: No module named 'app'`。
+
+其余命令在 `backend/` 内运行：
+
 ```bash
 cd backend && source .venv/bin/activate
 
 # Run dev server
 uvicorn app.main:app --reload
-
-# Run all tests
-PYTHONPYCACHEPREFIX=/tmp/pycache python3 -m unittest discover -s backend/tests -p 'test_*.py' -v
-
-# Run single test
-PYTHONPYCACHEPREFIX=/tmp/pycache python3 -m unittest backend.tests.unit.test_phase1_workflow -v
 
 # Start async job workers (Redis required)
 arq app.worker.WorkerSettings         # review worker + KB compatibility fallback
@@ -164,6 +214,8 @@ Config loaded from `.env` at repo root or `backend/.env` (existing env vars take
 
 ```
 LLM_MOCK_MODE=true          # false to use real LLM
+MODEL_REGISTRY_ENABLED=false # false | shadow | true
+SETTINGS_ENCRYPTION_KEY=     # required outside mock; 32-byte base64
 LLM_API_BASE / OPENAI_BASE_URL
 LLM_API_KEY / OPENAI_API_KEY
 LLM_MODEL_NAME=qwen3-32b
