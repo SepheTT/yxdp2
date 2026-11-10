@@ -13,6 +13,7 @@ POLICY = 'layered_evidence/v1'
 ANSWER_SCOPE_POLICY = 'unique-label/v1'
 INPUT_PROJECTION = 'packet-input/v2'
 CITATION_ROLE_POLICY = 'host-evidence-role/v1'
+OUTPUT_PARSE_POLICY = 'tolerant-output/v1'
 NOTICE = '此项按通用判断（未定院内口径）'
 
 # One projection owner for bind -> qualification/follow-up -> saved coverage.
@@ -20,13 +21,13 @@ NOTICE = '此项按通用判断（未定院内口径）'
 BOUND_FIELDS = ('packet_spec', 'judgement_policy', 'answer_contract', 'fact_preparation',
                 'route_identity', 'runtime_config', 'skill_version_id', 'content_hash',
                 'output_contract', 'answer_scope_policy', 'background_encoding', 'background_selection',
-                'input_projection', 'citation_role_policy', 'narrative_request_contract')
+                'input_projection', 'citation_role_policy', 'narrative_request_contract', 'output_parse_policy')
 
 
 def bound_content(frozen):
     return {key:deepcopy(frozen[key]) for key in BOUND_FIELDS
             if key not in ('output_contract', 'answer_scope_policy', 'background_encoding', 'background_selection',
-                           'input_projection', 'citation_role_policy', 'narrative_request_contract') or key in frozen}
+                           'input_projection', 'citation_role_policy', 'narrative_request_contract', 'output_parse_policy') or key in frozen}
 
 
 class TokenizerReference(ContentModel):

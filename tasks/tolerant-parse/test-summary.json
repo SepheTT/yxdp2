@@ -1,0 +1,13 @@
+{
+  "modules": 23,
+  "tests": 320,
+  "failures": 0,
+  "errors": 0,
+  "skipped": 0,
+  "seconds": 165.393,
+  "databases": [
+    "packet_tolerant_parse_test"
+  ],
+  "nonlocal_network_attempts": 0,
+  "full_backend_suite_run": false
+}

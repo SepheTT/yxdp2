@@ -1,0 +1,17 @@
+test_conflicting_quote_cannot_make_an_unsent_reference_eligible_for_repair (backend.tests.unit.test_packet_v2_tolerant_parse.TolerantParseTests.test_conflicting_quote_cannot_make_an_unsent_reference_eligible_for_repair) ... <frozen importlib._bootstrap>:241: DeprecationWarning: builtin type SwigPyPacked has no __module__ attribute
+<frozen importlib._bootstrap>:241: DeprecationWarning: builtin type SwigPyObject has no __module__ attribute
+<frozen importlib._bootstrap>:241: DeprecationWarning: builtin type swigvarlink has no __module__ attribute
+ok
+test_conflicting_quote_only_blocks_one_item_and_repairs_without_overwriting_sibling (backend.tests.unit.test_packet_v2_tolerant_parse.TolerantParseTests.test_conflicting_quote_only_blocks_one_item_and_repairs_without_overwriting_sibling) ... ok
+test_duplicate_identity_keys_do_not_choose_an_owner_or_discard_siblings (backend.tests.unit.test_packet_v2_tolerant_parse.TolerantParseTests.test_duplicate_identity_keys_do_not_choose_an_owner_or_discard_siblings) ... ok
+test_equal_duplicate_quote_is_adopted_warned_and_survives_json_requalification (backend.tests.unit.test_packet_v2_tolerant_parse.TolerantParseTests.test_equal_duplicate_quote_is_adopted_warned_and_survives_json_requalification) ... ok
+test_equal_identity_and_container_duplicates_warn_without_becoming_duplicate_answers (backend.tests.unit.test_packet_v2_tolerant_parse.TolerantParseTests.test_equal_identity_and_container_duplicates_warn_without_becoming_duplicate_answers) ... ok
+test_extra_basis_keys_are_ignored_but_raw_answer_and_warnings_are_retained (backend.tests.unit.test_packet_v2_tolerant_parse.TolerantParseTests.test_extra_basis_keys_are_ignored_but_raw_answer_and_warnings_are_retained) ... ok
+test_historical_policy_and_saved_report_bytes_stay_unchanged (backend.tests.unit.test_packet_v2_tolerant_parse.TolerantParseTests.test_historical_policy_and_saved_report_bytes_stay_unchanged) ... ok
+test_ignored_keys_never_bypass_unsent_range_object_acl_or_delivery_gates (backend.tests.unit.test_packet_v2_tolerant_parse.TolerantParseTests.test_ignored_keys_never_bypass_unsent_range_object_acl_or_delivery_gates) ... ok
+test_page_duplicate_values_are_type_aware_and_ambiguous_containers_still_fail (backend.tests.unit.test_packet_v2_tolerant_parse.TolerantParseTests.test_page_duplicate_values_are_type_aware_and_ambiguous_containers_still_fail) ... ok
+
+----------------------------------------------------------------------
+Ran 9 tests in 0.895s
+
+OK

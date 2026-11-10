@@ -811,7 +811,7 @@ def _execute_v2_page(item, host, snapshot, parent_budget, call_model, kwargs):
                 store.save_packet_attempt(conn, item, response, round_index=round_index, checkpoint=checkpoint)
                 # A response is not accepted unless the actual transport observed
                 # these precise serialized messages (also required by test stubs).
-                parsed = parse_json(response, targets)
+                parsed = parse_json(response, targets, policy=frozen.get('output_parse_policy'))
                 if parsed['error']:
                     error = parsed['error']
                     break
@@ -922,7 +922,7 @@ def _adopt_v2(conn, host, snapshot, item, *, on_delivery=None):
         acc.item_input.packet_request = request
         if on_delivery is not None:
             on_delivery(request)
-        parsed = parse_json(data['response'], targets)
+        parsed = parse_json(data['response'], targets, policy=resource['frozen'].get('output_parse_policy'))
         if parsed['error']:
             break
         for raw in parsed['rows']:

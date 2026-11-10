@@ -40,10 +40,19 @@ def evidence(acc, raw, oid, cid, request):
     basis, rejected, warnings = [], [], []
     if not isinstance(raw, list):
         return basis, [dict(code='basis_shape_invalid')], warnings
-    for claim in raw:
-        if not isinstance(claim, dict) or set(claim) - {'ref', 'role', 'quote', 'start', 'end'}:
+    from app.services.packet_v2_contract import OUTPUT_PARSE_POLICY
+    tolerant = frozen.get('output_parse_policy') == OUTPUT_PARSE_POLICY
+    for index, claim in enumerate(raw):
+        if not isinstance(claim, dict):
             rejected.append(dict(code='invalid_basis_claim', claim=deepcopy(claim)))
             continue
+        extra = set(claim) - {'ref', 'role', 'quote', 'start', 'end'}
+        if extra:
+            if not tolerant:
+                rejected.append(dict(code='invalid_basis_claim', claim=deepcopy(claim)))
+                continue
+            warnings.append(dict(code='basis_extra_fields_ignored', basis_index=index, fields=sorted(extra)))
+            claim = {k:v for k,v in claim.items() if k not in extra}
         role, value = claim.get('role'), claim.get('ref')
         quote = claim.get('quote', '')
         if (not host_roles and role not in ROLES) or not isinstance(quote, str):
@@ -150,6 +159,10 @@ def qualify(acc, row, request):
     code = normalize_label(frozen['answer_contract'], raw.get('label'))
     modern = frozen.get('output_contract') == 'packet-answer/v2'
     hard, format_errors = [], []
+    from app.services.packet_v2_contract import OUTPUT_PARSE_POLICY
+    diagnostics = deepcopy(row.get('packet_v2_parse', [])) if frozen.get('output_parse_policy') == OUTPUT_PARSE_POLICY else []
+    if any(d['code'] == 'packet_duplicate_json_key_conflict' for d in diagnostics):
+        format_errors.append('packet_duplicate_json_key_conflict')
     if code is None:
         hard.append('invalid_label')
     scope_proof = getattr(acc.item_input, 'scope_annotations', {}).get(oid)
@@ -177,6 +190,7 @@ def qualify(acc, row, request):
         if (entry['object_id'], entry['check_id']) == (oid, cid) for g in entry['gaps']]
     execution_errors = ['material_preparation_incomplete'] if input_failures else []
     basis, bad, warnings = evidence(acc, raw.get('basis'), oid, cid, request)
+    warnings.extend(d for d in diagnostics if d['code'] == 'packet_duplicate_json_key_ignored')
     hard.extend(b['code'] for b in bad)
     roles = {b['role'] for b in basis}
     if 'object_original' not in roles:
@@ -205,6 +219,8 @@ def qualify(acc, row, request):
         request_id=request['request_id'], sent_manifest_hash=request['manifest']['manifest_hash'])
     if modern:
         item['resolved_scope_code'] = scope
+    if diagnostics:
+        item['parse_diagnostics'] = diagnostics
     if scope_proof:
         item['scope_annotation'] = deepcopy(scope_proof)
     if not adopted:
@@ -236,7 +252,8 @@ def answer_scope(frozen, raw, combinations):
 MENU_ERRORS = {'invalid_label', 'invalid_label_scope_combination'}
 REPAIR_REASONS = dict(invalid_label='标签不在允许菜单',invalid_label_scope_combination='标签与范围码组合不在允许菜单',
     answer_structure_incomplete='字段缺失、类型错误或包含未要求字段',host_scope_field_not_requested='范围已由宿主确定，请省略范围字段',
-    determinate_reason_missing='确定结论缺少说明',missing='缺答',duplicate_identity='同一对象与检查项重复作答')
+    determinate_reason_missing='确定结论缺少说明',missing='缺答',duplicate_identity='同一对象与检查项重复作答',
+    packet_duplicate_json_key_conflict='同一字段重复且值不一致，请只给出一个明确值')
 
 
 def repair_targets(acc, parsed, request):
@@ -303,6 +320,8 @@ def append(acc, args):
         if key in acc.item_rows:
             old = acc.item_rows[key]
             item['prior_answers'] = [{k:deepcopy(old[k]) for k in ('raw_answer','request_id','adoption_status','hard_failures','format_errors')}]
+            if old.get('parse_diagnostics'):
+                item['prior_answers'][0]['parse_diagnostics'] = deepcopy(old['parse_diagnostics'])
         acc.item_rows[key], acc.item_findings[key] = item, record
         accepted.append(dict(object_id=key[0], check_id=key[1]))
     return dict(ok=True, accepted_pairs=accepted, rejected_rows=rejected, saved_rows=len(acc.item_rows), correction_rows=[])
@@ -315,7 +334,7 @@ def revalidate(acc):
         if item['origin'] != 'model':
             continue
         request = acc.item_input.packet_requests[item['request_id']]
-        row = submission(item['raw_answer'], start_row=0)['rows'][0]
+        row = submission(item['raw_answer'], start_row=0, parse_diagnostics=item.get('parse_diagnostics'))['rows'][0]
         updated, record = qualify(acc, row, request)
         if item.get('prior_answers'):
             updated['prior_answers'] = deepcopy(item['prior_answers'])
