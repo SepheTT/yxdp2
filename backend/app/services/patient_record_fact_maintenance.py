@@ -71,12 +71,23 @@ def verified(conn, version, target, receipt, *, active=True):
         (json.dumps(receipt),version['version_id'],target['structure_id'])))
 
 
+def auto_rebuild_enabled():
+    """Automatic rebuild on structure replacement follows the global fact switch."""
+    from app.services.patient_record_facts_storage import facts_enabled
+    return facts_enabled()
+
+
 def register(conn, version_id, run_id, sid, *, origin='structure_publication', batch_id=None):
     # The common publication boundary already owns the target row. The ops path
     # takes the same row lock; no parse lock is added after a caller's version lock.
     target = fetch_one(conn, 'SELECT * FROM patient_record_structures WHERE structure_id=%s FOR UPDATE', (sid,))
     version = fetch_one(conn, 'SELECT * FROM encounter_versions WHERE version_id=%s', (version_id,))
     if not target or not version or run_id != version['parse_run_id']: return None
+    if origin == 'structure_publication' and not auto_rebuild_enabled():
+        # User decision (11-10): while the global switch pauses fact extraction,
+        # a structure replacement must not start model work on its own. Readers
+        # still show “需要重新生成”; an operator batch can request a rebuild.
+        return None
     existing = request(target)
     if existing and not (origin=='structure_publication'
             and existing.get('from_generation_id')!=version['current_fact_generation_id']):
