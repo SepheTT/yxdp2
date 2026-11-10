@@ -65,7 +65,7 @@ def row(n, name='甲', day='2026-01-01', kind='x', *, verified=True):
         sources=[dict(unit_id=f'u{n}', page_no=1, char_start=0, char_end=4)])
 
 
-def frozen(version_value=None, *, modern=False):
+def frozen(version_value=None, *, modern=False, projected=False):
     from app.services.packet_v2_capacity import freeze_capacity
     v = version_value or version()
     capacity=deepcopy(CAPACITY)
@@ -73,6 +73,12 @@ def frozen(version_value=None, *, modern=False):
     if tokenizer:capacity['packet_v2']['tokenizer_sha256']=tokenizer['sha256']
     route = dict(**ROUTE,capacity_contract=freeze_capacity(SimpleNamespace(model_capacity=capacity),v['skill_config']['packet_runtime']))
     result = freeze_packet_version(v, run_id='synthetic-run', content_hash='synthetic-content', route_identity=route)
+    if not projected:
+        # Historical wire/qualification fixtures opt in to new contracts explicitly.
+        result.pop('input_projection')
+        result.pop('citation_role_policy')
+        result['packet_spec_hash'] = digest({k:v for k,v in result.items() if k not in ('run_id','packet_spec_hash','snapshot_hash')})
+        result['snapshot_hash'] = digest({k:v for k,v in result.items() if k != 'snapshot_hash'})
     if not modern:
         # Explicit historical snapshot for the existing legacy-wire regressions.
         result.pop('output_contract')

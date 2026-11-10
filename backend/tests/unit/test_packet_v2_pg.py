@@ -203,7 +203,7 @@ class PacketV2PG(unittest.TestCase):
             self.assertEqual(item['basis'][1]['role'],'local_rule_original')
             self.assertEqual(item['rule_refs'],['rule_one'])
             self.assertEqual(item['reference_refs'],[])
-            self.assertIn('standard_evidence_role_normalized',[w['code'] for w in item['evidence_warnings']])
+            self.assertIn('evidence_role_overridden',[w['code'] for w in item['evidence_warnings']])
             self.assertNotIn('reference_original_basis_missing',[w['code'] for w in item['evidence_warnings']])
         detail=self.http.get('/api/v1/skill-editor/previews/'+parent['run_id'])
         self.assertEqual(detail.status_code,200,detail.text)

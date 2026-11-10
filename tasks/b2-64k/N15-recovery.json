@@ -1,0 +1,714 @@
+{
+  "reason": "Final full suite: 77 direct PostgreSQL too-many-clients errors; rerun every suppressed class and affected method serially.",
+  "database": "pharmacy_review_n15_recovery_test",
+  "groups": [
+    {
+      "module": "unit.test_local_rules_current_mode",
+      "targets": [
+        "backend.tests.unit.test_local_rules_current_mode.LocalRulesRuntimePG.test_first_request_rule_windows_shared_accumulator_and_sealed_report"
+      ],
+      "status": 0,
+      "tests": 1,
+      "elapsed_seconds": 2.337,
+      "log": "/private/tmp/n15-recovery/unit.test_local_rules_current_mode.log",
+      "sha256": "5823c1d2e1cc3fbc7333eb92506c3d4c56043bfd3fa447ff5b007beb1fcc8c94",
+      "failures": [],
+      "skipped": 0
+    },
+    {
+      "module": "unit.test_material_batch_lock_pg",
+      "targets": [
+        "backend.tests.unit.test_material_batch_lock_pg.MaterialBatchLockPG"
+      ],
+      "status": 0,
+      "tests": 11,
+      "elapsed_seconds": 11.07,
+      "log": "/private/tmp/n15-recovery/unit.test_material_batch_lock_pg.log",
+      "sha256": "7aa32707c01426a98cec4c42a1c6d2ebc308aa06e497620c6636dd0898fdfffe",
+      "failures": [],
+      "skipped": 0
+    },
+    {
+      "module": "unit.test_medication_template_kb_lookup",
+      "targets": [
+        "backend.tests.unit.test_medication_template_kb_lookup.BoundKbPG.test_applied_template_bound_documents_host_drug_and_theme_search_reach_report"
+      ],
+      "status": 0,
+      "tests": 1,
+      "elapsed_seconds": 3.043,
+      "log": "/private/tmp/n15-recovery/unit.test_medication_template_kb_lookup.log",
+      "sha256": "ebe6f5738147f21000b07c330989c5d64e13d106e43d618ddfb873aafed34d29",
+      "failures": [],
+      "skipped": 0
+    },
+    {
+      "module": "unit.test_middle_test_defects",
+      "targets": [
+        "backend.tests.unit.test_middle_test_defects.RetrievalDDLTests.test_original_read_lock_then_case_index_can_complete"
+      ],
+      "status": 0,
+      "tests": 1,
+      "elapsed_seconds": 1.383,
+      "log": "/private/tmp/n15-recovery/unit.test_middle_test_defects.log",
+      "sha256": "ad9e95af5045191b908781697e45d3c4f5c4d633525bf6f230361c701bdb5d2d",
+      "failures": [],
+      "skipped": 0
+    },
+    {
+      "module": "unit.test_nl_batch_flow",
+      "targets": [
+        "backend.tests.unit.test_nl_batch_flow.BatchFlowPGTests"
+      ],
+      "status": 0,
+      "tests": 2,
+      "elapsed_seconds": 3.261,
+      "log": "/private/tmp/n15-recovery/unit.test_nl_batch_flow.log",
+      "sha256": "0fd91fbe14fdd78bd68d0a99b2c46a6796628264124e734c2d50a25befc61370",
+      "failures": [],
+      "skipped": 0
+    },
+    {
+      "module": "unit.test_ocr_parse_progress",
+      "targets": [
+        "backend.tests.unit.test_ocr_parse_progress.OcrParseProgressTests.test_api_projection_and_old_or_malformed_receipts_fallback",
+        "backend.tests.unit.test_ocr_parse_progress.OcrParseProgressTests.test_progress_durable_monotonic_and_not_a_stage_completion",
+        "backend.tests.unit.test_ocr_parse_progress.OcrParseProgressTests.test_reclaimed_lease_resets_only_its_own_progress",
+        "backend.tests.unit.test_ocr_parse_progress.OcrParseProgressTests.test_stale_owner_terminal_and_invalid_progress_cannot_write"
+      ],
+      "status": 0,
+      "tests": 4,
+      "elapsed_seconds": 0.678,
+      "log": "/private/tmp/n15-recovery/unit.test_ocr_parse_progress.log",
+      "sha256": "5921fea0b78042de1e651e15a4570a03912e20c2a8740796e88614c93fedc0f1",
+      "failures": [],
+      "skipped": 0
+    },
+    {
+      "module": "unit.test_organize_rows_rejected",
+      "targets": [
+        "backend.tests.unit.test_organize_rows_rejected.OrganizeRowsRuntimePG"
+      ],
+      "status": 0,
+      "tests": 3,
+      "elapsed_seconds": 4.114,
+      "log": "/private/tmp/n15-recovery/unit.test_organize_rows_rejected.log",
+      "sha256": "8f2f396824c2bdf08c0a680c7b50be02a93a6573afda3bb8e5272590c2c3178f",
+      "failures": [],
+      "skipped": 0
+    },
+    {
+      "module": "unit.test_organize_section_cost_columns",
+      "targets": [
+        "backend.tests.unit.test_organize_section_cost_columns.SectionCostPG"
+      ],
+      "status": 0,
+      "tests": 7,
+      "elapsed_seconds": 6.309,
+      "log": "/private/tmp/n15-recovery/unit.test_organize_section_cost_columns.log",
+      "sha256": "6392d28a369ebf8c48a208b03095fb77cda88e5f65ccc3ab562197c1b98a2c1e",
+      "failures": [],
+      "skipped": 0
+    },
+    {
+      "module": "unit.test_organize_steps_basis",
+      "targets": [
+        "backend.tests.unit.test_organize_steps_basis.OrganizeStepsBasisPG"
+      ],
+      "status": 0,
+      "tests": 6,
+      "elapsed_seconds": 5.69,
+      "log": "/private/tmp/n15-recovery/unit.test_organize_steps_basis.log",
+      "sha256": "64ce03b6f84a45ae2d8765d48f5df45c5660f78e920967ff9ae711298ddefc3a",
+      "failures": [],
+      "skipped": 0
+    },
+    {
+      "module": "unit.test_packet_material_selection_pg",
+      "targets": [
+        "backend.tests.unit.test_packet_material_selection_pg.SelectionRuntimePG"
+      ],
+      "status": 0,
+      "tests": 7,
+      "elapsed_seconds": 12.993,
+      "log": "/private/tmp/n15-recovery/unit.test_packet_material_selection_pg.log",
+      "sha256": "29996a69a4fd2cdfac92d0cbc4677d03c765943b8805f797a2690cbc11c29980",
+      "failures": [],
+      "skipped": 0
+    },
+    {
+      "module": "unit.test_packet_narrative_pg",
+      "targets": [
+        "backend.tests.unit.test_packet_narrative_pg.NarrativePG"
+      ],
+      "status": 0,
+      "tests": 25,
+      "elapsed_seconds": 58.691,
+      "log": "/private/tmp/n15-recovery/unit.test_packet_narrative_pg.log",
+      "sha256": "9b4c85a81639412b1d86d100a16484edbf44cf6dc85f43515f0aea4a09c50ffb",
+      "failures": [],
+      "skipped": 0
+    },
+    {
+      "module": "unit.test_packet_tokenizer_assets",
+      "targets": [
+        "backend.tests.unit.test_packet_tokenizer_assets.TokenizerRegistryPGTests"
+      ],
+      "status": 0,
+      "tests": 1,
+      "elapsed_seconds": 2.273,
+      "log": "/private/tmp/n15-recovery/unit.test_packet_tokenizer_assets.log",
+      "sha256": "18a96c1929628a9c7ce73c6d18ab0125c288660a44259e96a097c0a43d748283",
+      "failures": [],
+      "skipped": 0
+    },
+    {
+      "module": "unit.test_packet_v2_pg",
+      "targets": [
+        "backend.tests.unit.test_packet_v2_pg.PacketV2PG"
+      ],
+      "status": 0,
+      "tests": 16,
+      "elapsed_seconds": 42.434,
+      "log": "/private/tmp/n15-recovery/unit.test_packet_v2_pg.log",
+      "sha256": "d64cb395811071e5779afdb93f04830c79325379b6bfdf997982a9de35dd70d4",
+      "failures": [],
+      "skipped": 0
+    },
+    {
+      "module": "unit.test_packet_v2_publish_proof_pg",
+      "targets": [
+        "backend.tests.unit.test_packet_v2_publish_proof_pg.PacketV2PublishProofPG"
+      ],
+      "status": 0,
+      "tests": 12,
+      "elapsed_seconds": 20.928,
+      "log": "/private/tmp/n15-recovery/unit.test_packet_v2_publish_proof_pg.log",
+      "sha256": "6caf297ee0cc06c0583211b8bcfe4326490e85bd196e700046d6b1cb83c7f0b3",
+      "failures": [],
+      "skipped": 0
+    },
+    {
+      "module": "unit.test_packet_v2_transport_pg",
+      "targets": [
+        "backend.tests.unit.test_packet_v2_transport_pg.PacketV2TransportPG"
+      ],
+      "status": 0,
+      "tests": 14,
+      "elapsed_seconds": 13.074,
+      "log": "/private/tmp/n15-recovery/unit.test_packet_v2_transport_pg.log",
+      "sha256": "cf189842c518b932df0f2556672c94fa05f295daa587e6deb15a2df36198e5a2",
+      "failures": [],
+      "skipped": 0
+    },
+    {
+      "module": "unit.test_patient_record_api",
+      "targets": [
+        "backend.tests.unit.test_patient_record_api.PatientRecordApiTests"
+      ],
+      "status": 0,
+      "tests": 11,
+      "elapsed_seconds": 5.202,
+      "log": "/private/tmp/n15-recovery/unit.test_patient_record_api.log",
+      "sha256": "f40b7deac6a12407f885b7e215d65caa427508b8bca638311a2f469f28100e4c",
+      "failures": [],
+      "skipped": 0
+    },
+    {
+      "module": "unit.test_patient_record_attached_runs",
+      "targets": [
+        "backend.tests.unit.test_patient_record_attached_runs.AttachedRunReadsPG"
+      ],
+      "status": 0,
+      "tests": 6,
+      "elapsed_seconds": 10.034,
+      "log": "/private/tmp/n15-recovery/unit.test_patient_record_attached_runs.log",
+      "sha256": "8a36316efb31692fe9479f5a87637829f7fe9f9bfa814a091c7684d0ba4bf010",
+      "failures": [],
+      "skipped": 0
+    },
+    {
+      "module": "unit.test_patient_record_audit",
+      "targets": [
+        "backend.tests.unit.test_patient_record_audit.PatientRecordAuditTests"
+      ],
+      "status": 0,
+      "tests": 2,
+      "elapsed_seconds": 1.641,
+      "log": "/private/tmp/n15-recovery/unit.test_patient_record_audit.log",
+      "sha256": "083bd240c26ff32123cc0a3eb4b8958b58867f020db5b59a69d671fe1fa852e8",
+      "failures": [],
+      "skipped": 0
+    },
+    {
+      "module": "unit.test_patient_record_coverage",
+      "targets": [
+        "backend.tests.unit.test_patient_record_coverage.CoverageBackfillTests.test_transactional_backfill_dry_run_idempotency_and_hash_guard"
+      ],
+      "status": 0,
+      "tests": 1,
+      "elapsed_seconds": 1.043,
+      "log": "/private/tmp/n15-recovery/unit.test_patient_record_coverage.log",
+      "sha256": "2294d49d36e61dc8c84b806066dafbde8adfac499ee25614b4cc40518beb1503",
+      "failures": [],
+      "skipped": 0
+    },
+    {
+      "module": "unit.test_patient_record_dispatch_light",
+      "targets": [
+        "backend.tests.unit.test_patient_record_dispatch_light.ChildTests.test_real_cancel_reaps_child_threads_and_connections",
+        "backend.tests.unit.test_patient_record_dispatch_light.ChildTests.test_real_timeout_reaps_child_threads_and_connections",
+        "backend.tests.unit.test_patient_record_dispatch_light.OwnershipTests"
+      ],
+      "status": 0,
+      "tests": 7,
+      "elapsed_seconds": 10.341,
+      "log": "/private/tmp/n15-recovery/unit.test_patient_record_dispatch_light.log",
+      "sha256": "78c56f221187d163781341bad66515aaea0331fdafbb311c628e4c6a3e47a324",
+      "failures": [],
+      "skipped": 0
+    },
+    {
+      "module": "unit.test_patient_record_document_ownership",
+      "targets": [
+        "backend.tests.unit.test_patient_record_document_ownership.PatientRecordDocumentOwnershipTests.test_encounter_document_can_own_all_four_sources_after_restart",
+        "backend.tests.unit.test_patient_record_document_ownership.PatientRecordDocumentOwnershipTests.test_fresh_initialization_twice_is_identical",
+        "backend.tests.unit.test_patient_record_document_ownership.PatientRecordDocumentOwnershipTests.test_kb_delete_retains_old_dependency_restriction_then_cleans_identity",
+        "backend.tests.unit.test_patient_record_document_ownership.PatientRecordDocumentOwnershipTests.test_kb_insert_upsert_bulk_and_rollback_are_atomic",
+        "backend.tests.unit.test_patient_record_document_ownership.PatientRecordDocumentOwnershipTests.test_legacy_backfill_preserves_ids_rows_and_switches_all_fks",
+        "backend.tests.unit.test_patient_record_document_ownership.PatientRecordDocumentOwnershipTests.test_nonexistent_document_rejected_by_all_four_sources",
+        "backend.tests.unit.test_patient_record_document_ownership.PatientRecordDocumentOwnershipTests.test_owner_collision_is_rejected",
+        "backend.tests.unit.test_patient_record_document_ownership.PatientRecordDocumentOwnershipTests.test_skipped_insert_on_other_unique_key_does_not_leave_identity",
+        "backend.tests.unit.test_patient_record_document_ownership.PatientRecordDocumentOwnershipTests.test_version_pending_identity_lifecycle_and_idempotency_constraints"
+      ],
+      "status": 0,
+      "tests": 9,
+      "elapsed_seconds": 7.316,
+      "log": "/private/tmp/n15-recovery/unit.test_patient_record_document_ownership.log",
+      "sha256": "12036bc12d541158304ffedf5fef65b2fc6bcb18abe86231697b8ce84e6474a5",
+      "failures": [],
+      "skipped": 0
+    },
+    {
+      "module": "unit.test_patient_record_facts_fix8",
+      "targets": [
+        "backend.tests.unit.test_patient_record_facts_fix8.Fix8RecordingIntegrationTests"
+      ],
+      "status": 0,
+      "tests": 1,
+      "elapsed_seconds": 2.176,
+      "log": "/private/tmp/n15-recovery/unit.test_patient_record_facts_fix8.log",
+      "sha256": "4c3166db9e1053d70ac123c0665806b23fb3c3b1bde373f310c01f96877bd9e1",
+      "failures": [],
+      "skipped": 0
+    },
+    {
+      "module": "unit.test_patient_record_facts_pause_pg",
+      "targets": [
+        "backend.tests.unit.test_patient_record_facts_pause_pg.PausedHisFactsTests",
+        "backend.tests.unit.test_patient_record_facts_pause_pg.PausedPdfFactsTests"
+      ],
+      "status": 0,
+      "tests": 19,
+      "elapsed_seconds": 9.693,
+      "log": "/private/tmp/n15-recovery/unit.test_patient_record_facts_pause_pg.log",
+      "sha256": "985bf25c91fa2c4a2c4682942f6b915bfbf1cd2e0857c9042f955ce3d0f68203",
+      "failures": [],
+      "skipped": 0
+    },
+    {
+      "module": "unit.test_patient_record_facts_revalidate",
+      "targets": [
+        "backend.tests.unit.test_patient_record_facts_revalidate.IsolatedPublicationTests"
+      ],
+      "status": 0,
+      "tests": 3,
+      "elapsed_seconds": 2.707,
+      "log": "/private/tmp/n15-recovery/unit.test_patient_record_facts_revalidate.log",
+      "sha256": "12736d86825c3d9a54f5495f65d8d4f05550fe025948c03815f7133b573f0773",
+      "failures": [],
+      "skipped": 0
+    },
+    {
+      "module": "unit.test_patient_record_facts_speed",
+      "targets": [
+        "backend.tests.unit.test_patient_record_facts_speed.PipelineTests"
+      ],
+      "status": 0,
+      "tests": 5,
+      "elapsed_seconds": 4.108,
+      "log": "/private/tmp/n15-recovery/unit.test_patient_record_facts_speed.log",
+      "sha256": "f78826208a84acc8bdb5c301bec3be7a1d0439b48f1374b59f8345f7a7401013",
+      "failures": [],
+      "skipped": 0
+    },
+    {
+      "module": "unit.test_patient_record_facts_storage",
+      "targets": [
+        "backend.tests.unit.test_patient_record_facts_storage.FactPersistenceTests",
+        "backend.tests.unit.test_patient_record_facts_storage.FactStorageTests",
+        "backend.tests.unit.test_patient_record_facts_storage.HorizontalPublicationTests",
+        "backend.tests.unit.test_patient_record_facts_storage.IdentityMergePublicationTests",
+        "backend.tests.unit.test_patient_record_facts_storage.NativeLayoutPublicationTests",
+        "backend.tests.unit.test_patient_record_facts_storage.PublicationBoundaryTests",
+        "backend.tests.unit.test_patient_record_facts_storage.VocabularyS3Storage"
+      ],
+      "status": 0,
+      "tests": 23,
+      "elapsed_seconds": 16.147,
+      "log": "/private/tmp/n15-recovery/unit.test_patient_record_facts_storage.log",
+      "sha256": "3e82b024a7b379c39bb57dc4cbaf3ab5c799e81a9c6be0e1d5ac0a448c63b988",
+      "failures": [],
+      "skipped": 0
+    },
+    {
+      "module": "unit.test_patient_record_historical_report",
+      "targets": [
+        "backend.tests.unit.test_patient_record_historical_report.HistoricalReportPG"
+      ],
+      "status": 0,
+      "tests": 1,
+      "elapsed_seconds": 2.391,
+      "log": "/private/tmp/n15-recovery/unit.test_patient_record_historical_report.log",
+      "sha256": "697fc405eac6bdc2cdad95105b6a32dfbdc4bf7aac059eb356702f5b4738bab0",
+      "failures": [],
+      "skipped": 0
+    },
+    {
+      "module": "unit.test_patient_record_identity",
+      "targets": [
+        "backend.tests.unit.test_patient_record_identity.IdentityApiTests",
+        "backend.tests.unit.test_patient_record_identity.IdentitySafetyTests"
+      ],
+      "status": 0,
+      "tests": 15,
+      "elapsed_seconds": 6.07,
+      "log": "/private/tmp/n15-recovery/unit.test_patient_record_identity.log",
+      "sha256": "abfff37d78bafe472d0235524138117ec046ab99b5527db04134604c44fc8987",
+      "failures": [],
+      "skipped": 0
+    },
+    {
+      "module": "unit.test_patient_record_m5a",
+      "targets": [
+        "backend.tests.unit.test_patient_record_m5a.M5ATests"
+      ],
+      "status": 0,
+      "tests": 19,
+      "elapsed_seconds": 15.838,
+      "log": "/private/tmp/n15-recovery/unit.test_patient_record_m5a.log",
+      "sha256": "d733dea01752ff27d182539cf1b138004042a08e414b8f6c075dbc36e62b20f2",
+      "failures": [],
+      "skipped": 0
+    },
+    {
+      "module": "unit.test_patient_record_material_blocks_pg",
+      "targets": [
+        "backend.tests.unit.test_patient_record_material_blocks_pg.MaterialPG",
+        "backend.tests.unit.test_patient_record_material_blocks_pg.NotCompletedTrialPG"
+      ],
+      "status": 0,
+      "tests": 4,
+      "elapsed_seconds": 4.821,
+      "log": "/private/tmp/n15-recovery/unit.test_patient_record_material_blocks_pg.log",
+      "sha256": "90d91f5a7efa9aff1e0a9fbfc63080f851813d0144b90307dabc92c81501e61b",
+      "failures": [],
+      "skipped": 0
+    },
+    {
+      "module": "unit.test_patient_record_medication_tool",
+      "targets": [
+        "backend.tests.unit.test_patient_record_medication_tool.MedicationServicePG"
+      ],
+      "status": 0,
+      "tests": 1,
+      "elapsed_seconds": 1.963,
+      "log": "/private/tmp/n15-recovery/unit.test_patient_record_medication_tool.log",
+      "sha256": "fb643b361d77d9043ee35cd27e58ff8beddd9e09ebe97674da26a3f229c18046",
+      "failures": [],
+      "skipped": 0
+    },
+    {
+      "module": "unit.test_patient_record_p2m1_pg",
+      "targets": [
+        "backend.tests.unit.test_patient_record_p2m1_pg.PatientRecordM1PGTests"
+      ],
+      "status": 0,
+      "tests": 8,
+      "elapsed_seconds": 4.59,
+      "log": "/private/tmp/n15-recovery/unit.test_patient_record_p2m1_pg.log",
+      "sha256": "ea3c9d3aeef9cf9ca9c5dd8a5df12b75bdb79f579aa0b96113f954f51f89ff3a",
+      "failures": [],
+      "skipped": 0
+    },
+    {
+      "module": "unit.test_patient_record_p2m2_pg",
+      "targets": [
+        "backend.tests.unit.test_patient_record_p2m2_pg.PatientRecordM2PGTests"
+      ],
+      "status": 0,
+      "tests": 3,
+      "elapsed_seconds": 3.706,
+      "log": "/private/tmp/n15-recovery/unit.test_patient_record_p2m2_pg.log",
+      "sha256": "106339e1f5fc47e4aa064b5e0aaeab89353abf0b29a26f710bb24097d1ec9a52",
+      "failures": [],
+      "skipped": 0
+    },
+    {
+      "module": "unit.test_patient_record_processing",
+      "targets": [
+        "backend.tests.unit.test_patient_record_processing.PatientRecordProcessingTests"
+      ],
+      "status": 0,
+      "tests": 16,
+      "elapsed_seconds": 2.584,
+      "log": "/private/tmp/n15-recovery/unit.test_patient_record_processing.log",
+      "sha256": "c925e96a4e95ccbf577dfe3f9860fd8f72e883ac23038204f477818d526e0001",
+      "failures": [],
+      "skipped": 13
+    },
+    {
+      "module": "unit.test_patient_record_sourceqa_lock_boundary",
+      "targets": [
+        "backend.tests.unit.test_patient_record_sourceqa_lock_boundary.LockBoundaryTests"
+      ],
+      "status": 0,
+      "tests": 5,
+      "elapsed_seconds": 3.681,
+      "log": "/private/tmp/n15-recovery/unit.test_patient_record_sourceqa_lock_boundary.log",
+      "sha256": "7f0103106f296dffb936df9d60390e0cf9d4f6f84ace3df4f81ebe38d1234383",
+      "failures": [],
+      "skipped": 0
+    },
+    {
+      "module": "unit.test_patient_record_sourceqa_retry",
+      "targets": [
+        "backend.tests.unit.test_patient_record_sourceqa_retry.RetryPostgres"
+      ],
+      "status": 0,
+      "tests": 8,
+      "elapsed_seconds": 7.467,
+      "log": "/private/tmp/n15-recovery/unit.test_patient_record_sourceqa_retry.log",
+      "sha256": "28f8366d550b46d9249ac37338b0f1b87a3f99cf008dce2b9686b32962c52203",
+      "failures": [],
+      "skipped": 0
+    },
+    {
+      "module": "unit.test_patient_record_stale_facts_pg",
+      "targets": [
+        "backend.tests.unit.test_patient_record_stale_facts_pg.HisReplacementPGTests",
+        "backend.tests.unit.test_patient_record_stale_facts_pg.StaleFactsPGTests"
+      ],
+      "status": 0,
+      "tests": 23,
+      "elapsed_seconds": 16.353,
+      "log": "/private/tmp/n15-recovery/unit.test_patient_record_stale_facts_pg.log",
+      "sha256": "95fb45763d5705ff5b8ecd4f7f9d3d5065553bcc1d8d6c8722fec06f6fce4402",
+      "failures": [],
+      "skipped": 0
+    },
+    {
+      "module": "unit.test_patient_record_structure_storage",
+      "targets": [
+        "backend.tests.unit.test_patient_record_structure_storage.StructureStorageTests"
+      ],
+      "status": 0,
+      "tests": 18,
+      "elapsed_seconds": 13.85,
+      "log": "/private/tmp/n15-recovery/unit.test_patient_record_structure_storage.log",
+      "sha256": "42d0c68f490fa4a5dcfb6859203737b2fededfca8781f5bbb013e3d7ba2ab99a",
+      "failures": [],
+      "skipped": 0
+    },
+    {
+      "module": "unit.test_patient_record_supplements",
+      "targets": [
+        "backend.tests.unit.test_patient_record_supplements.SupplementPG"
+      ],
+      "status": 0,
+      "tests": 12,
+      "elapsed_seconds": 4.276,
+      "log": "/private/tmp/n15-recovery/unit.test_patient_record_supplements.log",
+      "sha256": "153da429b137d9d98e476379abf00f6a245a565136dd4bdb2058a3f11617cdc7",
+      "failures": [],
+      "skipped": 0
+    },
+    {
+      "module": "unit.test_per_check_packet_contract",
+      "targets": [
+        "backend.tests.unit.test_per_check_packet_contract.PacketLaunchPG"
+      ],
+      "status": 0,
+      "tests": 5,
+      "elapsed_seconds": 4.618,
+      "log": "/private/tmp/n15-recovery/unit.test_per_check_packet_contract.log",
+      "sha256": "465ef98724f3ebdffb406b5f6e2c08958c4bf10e05c6e65551bab6f787ecc0ed",
+      "failures": [],
+      "skipped": 0
+    },
+    {
+      "module": "unit.test_per_check_packet_pg",
+      "targets": [
+        "backend.tests.unit.test_per_check_packet_pg.PacketPG"
+      ],
+      "status": 0,
+      "tests": 20,
+      "elapsed_seconds": 23.395,
+      "log": "/private/tmp/n15-recovery/unit.test_per_check_packet_pg.log",
+      "sha256": "bf4aad9eb8184a7e694050941a0caa694559f5de670d31aa7bdd01dcf971483b",
+      "failures": [],
+      "skipped": 0
+    },
+    {
+      "module": "unit.test_per_check_packet_record_context_pg",
+      "targets": [
+        "backend.tests.unit.test_per_check_packet_record_context_pg.RecordContextPG"
+      ],
+      "status": 0,
+      "tests": 1,
+      "elapsed_seconds": 4.067,
+      "log": "/private/tmp/n15-recovery/unit.test_per_check_packet_record_context_pg.log",
+      "sha256": "25624ddf43c095b10fd849f3b0092b8909bad72355472a0dab5bfc4b7dd37507",
+      "failures": [],
+      "skipped": 0
+    },
+    {
+      "module": "unit.test_per_check_packet_table_pg",
+      "targets": [
+        "backend.tests.unit.test_per_check_packet_table_pg.PacketTablePG"
+      ],
+      "status": 0,
+      "tests": 2,
+      "elapsed_seconds": 2.858,
+      "log": "/private/tmp/n15-recovery/unit.test_per_check_packet_table_pg.log",
+      "sha256": "7242cc00acc5955e8e50c22c32ee906bc85f7af1c828ae57f6666fc801fb6da1",
+      "failures": [],
+      "skipped": 0
+    },
+    {
+      "module": "unit.test_per_object_context_txn",
+      "targets": [
+        "backend.tests.unit.test_per_object_context_txn.ObjectSQLIsolationPG"
+      ],
+      "status": 0,
+      "tests": 6,
+      "elapsed_seconds": 7.051,
+      "log": "/private/tmp/n15-recovery/unit.test_per_object_context_txn.log",
+      "sha256": "dcd5be1189c62c82ed7250d82715d817e10bde116abdabe13d5a22da09182242",
+      "failures": [],
+      "skipped": 0
+    },
+    {
+      "module": "unit.test_per_object_failure_isolation",
+      "targets": [
+        "backend.tests.unit.test_per_object_failure_isolation.UnknownObjectFailuresPG"
+      ],
+      "status": 0,
+      "tests": 6,
+      "elapsed_seconds": 10.811,
+      "log": "/private/tmp/n15-recovery/unit.test_per_object_failure_isolation.log",
+      "sha256": "e0c4210270525f411f54332eebe40b6ac0d442989d5c587634bea738e8563ac4",
+      "failures": [],
+      "skipped": 0
+    },
+    {
+      "module": "unit.test_per_object_fanout_budget_context",
+      "targets": [
+        "backend.tests.unit.test_per_object_fanout_budget_context.FanoutBudgetPathPG"
+      ],
+      "status": 0,
+      "tests": 2,
+      "elapsed_seconds": 4.082,
+      "log": "/private/tmp/n15-recovery/unit.test_per_object_fanout_budget_context.log",
+      "sha256": "163c0858bb505308096ab7ced58b99a7662180f8ff9c6f2226a01a5330081696",
+      "failures": [],
+      "skipped": 0
+    },
+    {
+      "module": "unit.test_per_object_scope_fanout_pg",
+      "targets": [
+        "backend.tests.unit.test_per_object_scope_fanout_pg.ScopeFanoutPG"
+      ],
+      "status": 0,
+      "tests": 4,
+      "elapsed_seconds": 5.013,
+      "log": "/private/tmp/n15-recovery/unit.test_per_object_scope_fanout_pg.log",
+      "sha256": "9478b058e03f4cef37bb64fd786616a07a695a9c9762b8aa41baebdefcfaa077",
+      "failures": [],
+      "skipped": 0
+    },
+    {
+      "module": "unit.test_pg_temp_schema",
+      "targets": [
+        "backend.tests.unit.test_pg_temp_schema.TempSchemaCleanupTests.test_committed_data_and_explicit_teardown_are_cleaned_once",
+        "backend.tests.unit.test_pg_temp_schema.TempSchemaCleanupTests.test_full_schema_fixtures_clean_up_when_ddl_setup_fails",
+        "backend.tests.unit.test_pg_temp_schema.TempSchemaCleanupTests.test_nested_schemas_initialize_and_restore_the_outer_dsn",
+        "backend.tests.unit.test_pg_temp_schema.TempSchemaCleanupTests.test_schema_initialization_failure_still_runs_class_cleanup"
+      ],
+      "status": 0,
+      "tests": 4,
+      "elapsed_seconds": 3.13,
+      "log": "/private/tmp/n15-recovery/unit.test_pg_temp_schema.log",
+      "sha256": "746f8af481616e6a23c94186113f15b0e1512452c49f5cdb3d7f29da286b6240",
+      "failures": [],
+      "skipped": 0
+    },
+    {
+      "module": "unit.test_platform_acceptance",
+      "targets": [
+        "backend.tests.unit.test_platform_acceptance.BindingAcceptance.test_concurrent_bind_requests_do_not_overwrite_siblings",
+        "backend.tests.unit.test_platform_acceptance.BindingAcceptance.test_response_is_visible_from_an_independent_connection"
+      ],
+      "status": 0,
+      "tests": 2,
+      "elapsed_seconds": 1.535,
+      "log": "/private/tmp/n15-recovery/unit.test_platform_acceptance.log",
+      "sha256": "82c76df9e2d14dcd2810550be955482f26ff96618429f694e4cbc1330fe3ea42",
+      "failures": [],
+      "skipped": 0
+    },
+    {
+      "module": "unit.test_preserved_form_edit_pg",
+      "targets": [
+        "backend.tests.unit.test_preserved_form_edit_pg.PreservedFormEditPGTests"
+      ],
+      "status": 0,
+      "tests": 15,
+      "elapsed_seconds": 12.753,
+      "log": "/private/tmp/n15-recovery/unit.test_preserved_form_edit_pg.log",
+      "sha256": "7ce60e43c772a9ae8b6b2498332ba601dc60cf913875341c79502ce43985f1ba",
+      "failures": [],
+      "skipped": 0
+    },
+    {
+      "module": "unit.test_preview_cancel_intent_pg",
+      "targets": [
+        "backend.tests.unit.test_preview_cancel_intent_pg.PreviewCancelIntentPG.test_stop_is_durable_and_observable_while_host_holds_row_lock"
+      ],
+      "status": 0,
+      "tests": 1,
+      "elapsed_seconds": 0.942,
+      "log": "/private/tmp/n15-recovery/unit.test_preview_cancel_intent_pg.log",
+      "sha256": "4de6d43185a22e7208f2df727bc39bfeb1658f646929c82c618c9dbaec36e998",
+      "failures": [],
+      "skipped": 0
+    },
+    {
+      "module": "unit.test_publish_patient_record_trial",
+      "targets": [
+        "backend.tests.unit.test_publish_patient_record_trial.TrialGatePG"
+      ],
+      "status": 0,
+      "tests": 16,
+      "elapsed_seconds": 8.91,
+      "log": "/private/tmp/n15-recovery/unit.test_publish_patient_record_trial.log",
+      "sha256": "002fb1911a70de1b7dcb6497ec253b666390e292ee6b4b01f7613a6bd81b33bc",
+      "failures": [],
+      "skipped": 0
+    }
+  ],
+  "complete": true,
+  "total_tests": 415,
+  "total_skipped": 13,
+  "all_success": true,
+  "all_nonbaseline_failure_targets_covered": true
+}

@@ -1,0 +1,396 @@
+{
+  "business_readonly": true,
+  "model_calls": 0,
+  "planned_calls": 5,
+  "pages": [
+    {
+      "case": "MC00075",
+      "index": 0,
+      "repeats": 1,
+      "old_summary": {
+        "parse_success": true,
+        "parse_error": null,
+        "missing": 0,
+        "extras": 0,
+        "expected": 4,
+        "adopted": 1,
+        "hard_failures": {
+          "object_or_evidence_role_mismatch": 3,
+          "invalid_basis_claim": 1
+        },
+        "warning_codes": {
+          "object_original_basis_missing": 2,
+          "reference_original_basis_missing": 3,
+          "literal_claim_unverified": 3,
+          "literal_quote_unverified": 1
+        },
+        "items": [
+          {
+            "index": 0,
+            "adoption_status": "rejected",
+            "hard_failures": [
+              "object_or_evidence_role_mismatch"
+            ],
+            "format_errors": [],
+            "execution_errors": [],
+            "warning_codes": [
+              "object_original_basis_missing",
+              "reference_original_basis_missing",
+              "literal_claim_unverified"
+            ]
+          },
+          {
+            "index": 1,
+            "adoption_status": "adopted",
+            "hard_failures": [],
+            "format_errors": [],
+            "execution_errors": [],
+            "warning_codes": [
+              "literal_quote_unverified",
+              "literal_claim_unverified"
+            ]
+          },
+          {
+            "index": 2,
+            "adoption_status": "rejected",
+            "hard_failures": [
+              "object_or_evidence_role_mismatch",
+              "invalid_basis_claim"
+            ],
+            "format_errors": [],
+            "execution_errors": [],
+            "warning_codes": [
+              "object_original_basis_missing",
+              "reference_original_basis_missing"
+            ]
+          },
+          {
+            "index": 3,
+            "adoption_status": "rejected",
+            "hard_failures": [
+              "object_or_evidence_role_mismatch"
+            ],
+            "format_errors": [],
+            "execution_errors": [],
+            "warning_codes": [
+              "reference_original_basis_missing",
+              "literal_claim_unverified"
+            ]
+          }
+        ],
+        "role_rejections": 4
+      },
+      "historical_fourth_round": [],
+      "fourth_round_author_bytes_equal": null,
+      "input_U": 41049,
+      "messages_hash": "4dc894504e4e9bb6667ccd2a65faf4ffc9667010f9612ceb6aed49bab2f643a0"
+    },
+    {
+      "case": "MC00040",
+      "index": 0,
+      "repeats": 2,
+      "old_summary": {
+        "parse_success": true,
+        "parse_error": null,
+        "missing": 0,
+        "extras": 0,
+        "expected": 8,
+        "adopted": 8,
+        "hard_failures": {},
+        "warning_codes": {
+          "literal_quote_unverified": 3,
+          "reference_original_basis_missing": 7,
+          "evidence_bound_to_other_check": 1,
+          "literal_claim_unverified": 2
+        },
+        "items": [
+          {
+            "index": 0,
+            "adoption_status": "adopted",
+            "hard_failures": [],
+            "format_errors": [],
+            "execution_errors": [],
+            "warning_codes": [
+              "literal_quote_unverified",
+              "reference_original_basis_missing"
+            ]
+          },
+          {
+            "index": 1,
+            "adoption_status": "adopted",
+            "hard_failures": [],
+            "format_errors": [],
+            "execution_errors": [],
+            "warning_codes": []
+          },
+          {
+            "index": 2,
+            "adoption_status": "adopted",
+            "hard_failures": [],
+            "format_errors": [],
+            "execution_errors": [],
+            "warning_codes": [
+              "evidence_bound_to_other_check",
+              "literal_quote_unverified",
+              "reference_original_basis_missing",
+              "literal_claim_unverified"
+            ]
+          },
+          {
+            "index": 3,
+            "adoption_status": "adopted",
+            "hard_failures": [],
+            "format_errors": [],
+            "execution_errors": [],
+            "warning_codes": [
+              "reference_original_basis_missing"
+            ]
+          },
+          {
+            "index": 4,
+            "adoption_status": "adopted",
+            "hard_failures": [],
+            "format_errors": [],
+            "execution_errors": [],
+            "warning_codes": [
+              "literal_quote_unverified",
+              "reference_original_basis_missing"
+            ]
+          },
+          {
+            "index": 5,
+            "adoption_status": "adopted",
+            "hard_failures": [],
+            "format_errors": [],
+            "execution_errors": [],
+            "warning_codes": [
+              "reference_original_basis_missing",
+              "literal_claim_unverified"
+            ]
+          },
+          {
+            "index": 6,
+            "adoption_status": "adopted",
+            "hard_failures": [],
+            "format_errors": [],
+            "execution_errors": [],
+            "warning_codes": [
+              "reference_original_basis_missing"
+            ]
+          },
+          {
+            "index": 7,
+            "adoption_status": "adopted",
+            "hard_failures": [],
+            "format_errors": [],
+            "execution_errors": [],
+            "warning_codes": [
+              "reference_original_basis_missing"
+            ]
+          }
+        ],
+        "role_rejections": 0
+      },
+      "historical_fourth_round": [
+        {
+          "mode": "after1",
+          "expected": 8,
+          "adopted": 6,
+          "hard_failures": {
+            "object_or_evidence_role_mismatch": 2
+          },
+          "warning_codes": {
+            "reference_original_basis_missing": 7,
+            "literal_claim_unverified": 4
+          }
+        },
+        {
+          "mode": "after2",
+          "expected": 8,
+          "adopted": 8,
+          "hard_failures": {},
+          "warning_codes": {
+            "literal_quote_unverified": 4,
+            "reference_original_basis_missing": 7,
+            "literal_claim_unverified": 3
+          }
+        }
+      ],
+      "fourth_round_author_bytes_equal": true,
+      "input_U": 34344,
+      "messages_hash": "f1dc32b4047a808ef202e0ddbb5190009559e39c07766a396af286e5b539b85a"
+    },
+    {
+      "case": "MC00463",
+      "index": 0,
+      "repeats": 1,
+      "old_summary": {
+        "parse_success": true,
+        "parse_error": null,
+        "missing": 0,
+        "extras": 0,
+        "expected": 4,
+        "adopted": 4,
+        "hard_failures": {},
+        "warning_codes": {
+          "literal_quote_unverified": 1,
+          "reference_original_basis_missing": 3,
+          "literal_claim_unverified": 1
+        },
+        "items": [
+          {
+            "index": 0,
+            "adoption_status": "adopted",
+            "hard_failures": [],
+            "format_errors": [],
+            "execution_errors": [],
+            "warning_codes": [
+              "literal_quote_unverified",
+              "reference_original_basis_missing",
+              "literal_claim_unverified"
+            ]
+          },
+          {
+            "index": 1,
+            "adoption_status": "adopted",
+            "hard_failures": [],
+            "format_errors": [],
+            "execution_errors": [],
+            "warning_codes": []
+          },
+          {
+            "index": 2,
+            "adoption_status": "adopted",
+            "hard_failures": [],
+            "format_errors": [],
+            "execution_errors": [],
+            "warning_codes": [
+              "reference_original_basis_missing"
+            ]
+          },
+          {
+            "index": 3,
+            "adoption_status": "adopted",
+            "hard_failures": [],
+            "format_errors": [],
+            "execution_errors": [],
+            "warning_codes": [
+              "reference_original_basis_missing"
+            ]
+          }
+        ],
+        "role_rejections": 0
+      },
+      "historical_fourth_round": [
+        {
+          "mode": "after1",
+          "expected": 4,
+          "adopted": 4,
+          "hard_failures": {},
+          "warning_codes": {
+            "literal_quote_unverified": 3,
+            "reference_original_basis_missing": 1,
+            "literal_claim_unverified": 1
+          }
+        },
+        {
+          "mode": "after2",
+          "expected": 4,
+          "adopted": 4,
+          "hard_failures": {},
+          "warning_codes": {
+            "literal_quote_unverified": 1,
+            "reference_original_basis_missing": 4,
+            "literal_claim_unverified": 1
+          }
+        }
+      ],
+      "fourth_round_author_bytes_equal": true,
+      "input_U": 34069,
+      "messages_hash": "6821fb6d4b89f07d5f3ee3c5d4514fdc948d418a3e7300be727e64773da8eb7c"
+    },
+    {
+      "case": "MC00590",
+      "index": 0,
+      "repeats": 1,
+      "old_summary": {
+        "parse_success": true,
+        "parse_error": null,
+        "missing": 0,
+        "extras": 0,
+        "expected": 4,
+        "adopted": 4,
+        "hard_failures": {},
+        "warning_codes": {
+          "reference_original_basis_missing": 4
+        },
+        "items": [
+          {
+            "index": 0,
+            "adoption_status": "adopted",
+            "hard_failures": [],
+            "format_errors": [],
+            "execution_errors": [],
+            "warning_codes": [
+              "reference_original_basis_missing"
+            ]
+          },
+          {
+            "index": 1,
+            "adoption_status": "adopted",
+            "hard_failures": [],
+            "format_errors": [],
+            "execution_errors": [],
+            "warning_codes": [
+              "reference_original_basis_missing"
+            ]
+          },
+          {
+            "index": 2,
+            "adoption_status": "adopted",
+            "hard_failures": [],
+            "format_errors": [],
+            "execution_errors": [],
+            "warning_codes": [
+              "reference_original_basis_missing"
+            ]
+          },
+          {
+            "index": 3,
+            "adoption_status": "adopted",
+            "hard_failures": [],
+            "format_errors": [],
+            "execution_errors": [],
+            "warning_codes": [
+              "reference_original_basis_missing"
+            ]
+          }
+        ],
+        "role_rejections": 0
+      },
+      "historical_fourth_round": [
+        {
+          "mode": "after1",
+          "expected": 4,
+          "adopted": 4,
+          "hard_failures": {},
+          "warning_codes": {
+            "reference_original_basis_missing": 4
+          }
+        },
+        {
+          "mode": "after2",
+          "expected": 4,
+          "adopted": 4,
+          "hard_failures": {},
+          "warning_codes": {
+            "reference_original_basis_missing": 4
+          }
+        }
+      ],
+      "fourth_round_author_bytes_equal": true,
+      "input_U": 34640,
+      "messages_hash": "22e90fb7acb73bf6ce5154cdd7250441828c6b120526185b68f16cc9a0d2f01e"
+    }
+  ]
+}

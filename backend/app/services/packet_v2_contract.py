@@ -11,18 +11,22 @@ from app.services.packet_tokenizer_assets import PlatformTokenizerReference
 MODE = 'per_check_packet/v2'
 POLICY = 'layered_evidence/v1'
 ANSWER_SCOPE_POLICY = 'unique-label/v1'
+INPUT_PROJECTION = 'packet-input/v2'
+CITATION_ROLE_POLICY = 'host-evidence-role/v1'
 NOTICE = '此项按通用判断（未定院内口径）'
 
 # One projection owner for bind -> qualification/follow-up -> saved coverage.
 # Optional opt-ins stay absent on historical runs; never backfill live defaults.
 BOUND_FIELDS = ('packet_spec', 'judgement_policy', 'answer_contract', 'fact_preparation',
                 'route_identity', 'runtime_config', 'skill_version_id', 'content_hash',
-                'output_contract', 'answer_scope_policy', 'background_encoding', 'background_selection')
+                'output_contract', 'answer_scope_policy', 'background_encoding', 'background_selection',
+                'input_projection', 'citation_role_policy')
 
 
 def bound_content(frozen):
     return {key:deepcopy(frozen[key]) for key in BOUND_FIELDS
-            if key not in ('output_contract', 'answer_scope_policy', 'background_encoding', 'background_selection') or key in frozen}
+            if key not in ('output_contract', 'answer_scope_policy', 'background_encoding', 'background_selection',
+                           'input_projection', 'citation_role_policy') or key in frozen}
 
 
 class TokenizerReference(ContentModel):

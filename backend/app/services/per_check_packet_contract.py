@@ -387,8 +387,10 @@ def freeze_packet_version(version, *, run_id, references=(), field_catalog=None,
             capacity_contract=deepcopy(route_identity['capacity_contract']), **validate(version, contract))
         from app.services.packet_v2_contract import validate_bridge_approval
         validate_bridge_approval(version, snapshot['runtime_config'], snapshot['route_identity'], snapshot['capacity_contract'])
-        from app.services.packet_v2_contract import freeze_tokenizer, ANSWER_SCOPE_POLICY
+        from app.services.packet_v2_contract import freeze_tokenizer, ANSWER_SCOPE_POLICY, INPUT_PROJECTION, CITATION_ROLE_POLICY
         snapshot['answer_scope_policy'] = ANSWER_SCOPE_POLICY
+        snapshot['input_projection'] = INPUT_PROJECTION
+        snapshot['citation_role_policy'] = CITATION_ROLE_POLICY
         from app.services.packet_v2_background import ENCODING
         snapshot['background_encoding'] = ENCODING
         snapshot['tokenizer_artifact'] = freeze_tokenizer(version, snapshot['runtime_config'])

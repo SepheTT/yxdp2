@@ -1,0 +1,1676 @@
+{
+  "schema_version": "n15-offline-counts/v1",
+  "model_calls": 0,
+  "default_transaction_read_only": "on",
+  "tokenizer_sha256": "5f9e4d4901a92b997e463c1f46055088b6cca5ca61a6522d1b9f64c4bb81cb42",
+  "W": 64000,
+  "O": 16384,
+  "input_budget": 47616,
+  "delta_method": "incremental maximum U: baseline -> author (includes projection envelope) -> narrative -> roles",
+  "author_ablation_final_contract": false,
+  "cases": [
+    {
+      "case": "MC00473",
+      "material": "batch-53c91d65 exact frozen preparation",
+      "objects": 1,
+      "checks": 4,
+      "pages": [
+        {
+          "object_index": 0,
+          "pairs": 4,
+          "stages": {
+            "baseline": {
+              "L": 47682,
+              "U": 50684,
+              "messages_hash": "ae39ee0acf474cae4c5439261389ef30c676006e7a010151fc8ba777ef0c2535",
+              "manifest_hash": "27167f831450eddfaec44a476abc7141f44c44536ef042925e1c187da2a22cc7",
+              "background_encoding": "background-rows/v3"
+            },
+            "author": {
+              "L": 43872,
+              "U": 46798,
+              "messages_hash": "57adbe43bed6f796c94b03631d0266f97f1484d10d8cd6d7839a26317ae2445d",
+              "manifest_hash": "2a95a854849515d7eacb7a9cecf3a37e634e7a41713794e6f26a94ee84b42d24",
+              "background_encoding": "original/v1"
+            },
+            "narrative": {
+              "L": 42463,
+              "U": 45361,
+              "messages_hash": "ef2e358db729098b47624db64c75dcf494656ee578e569f363a4e949fb0b6a72",
+              "manifest_hash": "4895f3a0a8e14d81667edec1549e4a6beaa7dcff235fa804278b30f57f9d80a6",
+              "background_encoding": "original/v1"
+            },
+            "roles": {
+              "L": 41144,
+              "U": 44015,
+              "messages_hash": "ee15cf6e3d357692b33813ad3558fabcae3f97f41fc32af271910ad3295d3b50",
+              "manifest_hash": "d861537eecab1e135f6b4b9a98de5a5198679debe33a56edf4202b640e36c168",
+              "background_encoding": "original/v1"
+            }
+          },
+          "original_encoding_U": 50875,
+          "followup_U": 44548,
+          "final_manifest_valid": true
+        }
+      ],
+      "baseline_background_encoding": "background-rows/v3",
+      "original_background_encoding": "background-rows/v2",
+      "maximum_U": {
+        "baseline": 50684,
+        "author": 46798,
+        "narrative": 45361,
+        "roles": 44015
+      },
+      "savings": {
+        "author": 3886,
+        "narrative": 1437,
+        "roles": 1346
+      },
+      "headroom": 3601,
+      "maximum_followup_U": 44548,
+      "maximum_original_encoding_U": 50875
+    },
+    {
+      "case": "MC00413",
+      "material": "batch-53c91d65 exact frozen preparation",
+      "objects": 3,
+      "checks": 4,
+      "pages": [
+        {
+          "object_index": 0,
+          "pairs": 4,
+          "stages": {
+            "baseline": {
+              "L": 48259,
+              "U": 51273,
+              "messages_hash": "c885f119883f748816c9ecdab34c6fc142009f3e7e3c6201cfcec1c9325dc7ce",
+              "manifest_hash": "ce29662a27c888df9d240f0444c5163f6924be8c6a3f3df2f5af182a3d3256d8",
+              "background_encoding": "background-rows/v3"
+            },
+            "author": {
+              "L": 42933,
+              "U": 45840,
+              "messages_hash": "938801bd04468fc5ae111f8837df888fee2014a1dde6ea2aa48e8ef88b3894ac",
+              "manifest_hash": "a83e6ab2b8c870609c86a828fce0245969da9fda2686f1662fdf73e95ea149c5",
+              "background_encoding": "background-rows/v3"
+            },
+            "narrative": {
+              "L": 41232,
+              "U": 44105,
+              "messages_hash": "66ac00b8d43d40a15a8ce0cd37d8ad0add302666472db5fa41922f8cd0b54bfa",
+              "manifest_hash": "eeff6ab6a168f1e941c3edaaef053b340e5acc2d8a8342db72cd2b2f6aa51741",
+              "background_encoding": "background-rows/v3"
+            },
+            "roles": {
+              "L": 40097,
+              "U": 42947,
+              "messages_hash": "de125a23d16a69c68b5fdf74c36d948cca27fb0fad53fcd0ba4c43dfa4b1a467",
+              "manifest_hash": "0c3e15d65a8d2ba02f82d18fd5e622bd3cf800f029e689776c8541d8e21c4537",
+              "background_encoding": "background-rows/v3"
+            }
+          },
+          "original_encoding_U": 52599,
+          "followup_U": 43480,
+          "final_manifest_valid": true
+        },
+        {
+          "object_index": 1,
+          "pairs": 4,
+          "stages": {
+            "baseline": {
+              "L": 48248,
+              "U": 51261,
+              "messages_hash": "a1167593afb495068b11f47c8d9b1e84bef2ebd8f145e397185904c889004f12",
+              "manifest_hash": "831448d1771e9b29451dfcea5e0fdeeac3927c53a21370869bfbe25033667268",
+              "background_encoding": "background-rows/v3"
+            },
+            "author": {
+              "L": 42922,
+              "U": 45829,
+              "messages_hash": "7981a260c9519938c8e091785a0e8bf96dd70f065298083e1a2c06263c709439",
+              "manifest_hash": "52ac73b613f3f17e1ae290eadb7cccd94163bfbb2a4f9eedb601244bb855f09f",
+              "background_encoding": "background-rows/v3"
+            },
+            "narrative": {
+              "L": 41221,
+              "U": 44094,
+              "messages_hash": "3f38756a17fde295935893573eec5b04bb64d8399e32d94984a9d4734e862d91",
+              "manifest_hash": "01388d661c741cdb884f0b77e645f7ce0d1ae302a854cd9fa8f455c76eb42855",
+              "background_encoding": "background-rows/v3"
+            },
+            "roles": {
+              "L": 40086,
+              "U": 42936,
+              "messages_hash": "c556f1f968da14dff36b598aea007e1ad0d8b2038a022bd5404878a0a7751e41",
+              "manifest_hash": "03bd52e97bb55a048fa86dc5cffd79dd6ff7bc406e46032d904d2e7360399647",
+              "background_encoding": "background-rows/v3"
+            }
+          },
+          "original_encoding_U": 52587,
+          "followup_U": 43465,
+          "final_manifest_valid": true
+        },
+        {
+          "object_index": 2,
+          "pairs": 4,
+          "stages": {
+            "baseline": {
+              "L": 48236,
+              "U": 51249,
+              "messages_hash": "f7163bddcdeebfb1f7a5b5f0054797f25a760e2b46f66ac5c45876e15d1cd0ab",
+              "manifest_hash": "e7f128570f2edc6722d8958e2f4de64d061fb28d6f6f58e6f9d4d7cf351662f0",
+              "background_encoding": "background-rows/v3"
+            },
+            "author": {
+              "L": 42910,
+              "U": 45817,
+              "messages_hash": "4cb3eea13e750a0611d8e830a56dfab099df709f3fffe32b309482d41a649ddb",
+              "manifest_hash": "462adb57c1bd29ed133c649e7ba4dce1ec1629727415275512b0b6bfb2628770",
+              "background_encoding": "background-rows/v3"
+            },
+            "narrative": {
+              "L": 41209,
+              "U": 44082,
+              "messages_hash": "b3932def59ffba97b6d281cef617213a0c7fe7527b589916b092f185ed184593",
+              "manifest_hash": "0eba5330ad904d4612d7574db86c541c9f0af82845ff526ca2a6c13d00bd2798",
+              "background_encoding": "background-rows/v3"
+            },
+            "roles": {
+              "L": 40074,
+              "U": 42924,
+              "messages_hash": "f3da828fb4ec5b674cd910fc049514bd4295874672b4b7765889c356f3cb5216",
+              "manifest_hash": "696df9a44b88852c032011b19f974abfbaa8043d171fa7de02db71f825b2cfcd",
+              "background_encoding": "background-rows/v3"
+            }
+          },
+          "original_encoding_U": 52575,
+          "followup_U": 43444,
+          "final_manifest_valid": true
+        }
+      ],
+      "baseline_background_encoding": "background-rows/v3",
+      "original_background_encoding": "background-rows/v2",
+      "maximum_U": {
+        "baseline": 51273,
+        "author": 45840,
+        "narrative": 44105,
+        "roles": 42947
+      },
+      "savings": {
+        "author": 5433,
+        "narrative": 1735,
+        "roles": 1158
+      },
+      "headroom": 4669,
+      "maximum_followup_U": 43480,
+      "maximum_original_encoding_U": 52599
+    },
+    {
+      "case": "MC00761",
+      "material": "actual-run exact frozen narrative; background v3",
+      "objects": 10,
+      "checks": 4,
+      "pages": [
+        {
+          "object_index": 0,
+          "pairs": 4,
+          "stages": {
+            "baseline": {
+              "L": 49808,
+              "U": 52853,
+              "messages_hash": "adcc69dfa46463cd0f4d1e9fd47485fc499af53b9aeb5c6483e5884020d2cf1a",
+              "manifest_hash": "7d082b4afb74197200e3b9af6c6fbadebc5894e40c93c5318ebb314a92566089",
+              "background_encoding": "background-rows/v3"
+            },
+            "author": {
+              "L": 46565,
+              "U": 49545,
+              "messages_hash": "a342308519c32b5c286d0178e8102b899e7ebff927f0f91936b837a8b4ef5259",
+              "manifest_hash": "26d8f3d699ec6d46660ca09b96271b51cc8e3927588d9cdc6b2560a97728e5f2",
+              "background_encoding": "background-rows/v3"
+            },
+            "narrative": {
+              "L": 43733,
+              "U": 46656,
+              "messages_hash": "a00d73db2768f47f3754c83938d2a378588f0f59cf609f981d936a8189c3cb92",
+              "manifest_hash": "94ad0b8d13e4ab5a348e56a3f1541539826278c0a18873eb8a241369374642ae",
+              "background_encoding": "background-rows/v3"
+            },
+            "roles": {
+              "L": 42550,
+              "U": 45449,
+              "messages_hash": "3b555af2ad681ef5287b56f7ddde0d6b282d324253e3c85f6fd6b63c50f9eecf",
+              "manifest_hash": "3f5bc38aec5fecd4f7d83bdb826c55d5739e850161ae7b61805de3e0f4bec92c",
+              "background_encoding": "background-rows/v3"
+            }
+          },
+          "original_encoding_U": 56020,
+          "followup_U": 45974,
+          "final_manifest_valid": true
+        },
+        {
+          "object_index": 1,
+          "pairs": 4,
+          "stages": {
+            "baseline": {
+              "L": 49835,
+              "U": 52880,
+              "messages_hash": "17d87bfe8c3c916d0a19a174038ce67a48dc4ecaee0d8ce4610c4b7449548e38",
+              "manifest_hash": "4991d25eec4f509bf9fd98750a85835a0f83bde173fd16fa2863e192477f3c74",
+              "background_encoding": "background-rows/v3"
+            },
+            "author": {
+              "L": 46592,
+              "U": 49572,
+              "messages_hash": "b7cba5bdba2ab4fb739664d652733db65466c94121342a573d496c65ec58bdde",
+              "manifest_hash": "4dd6c7b00f1f7bbd63c50370c8cc1d969e0bf1bee6f442cb3242073d2f0e8ea9",
+              "background_encoding": "background-rows/v3"
+            },
+            "narrative": {
+              "L": 43760,
+              "U": 46684,
+              "messages_hash": "dcaa0e4c8bd0a7807f93fedf930479448d36a631663fc961c7973e4cdbedf1f1",
+              "manifest_hash": "efb5cc2b68c98d3e4a3fe3fdb260a3ade37849e824fefafa3a634a4f211245f3",
+              "background_encoding": "background-rows/v3"
+            },
+            "roles": {
+              "L": 42577,
+              "U": 45477,
+              "messages_hash": "4f473eec701ea6d777a678072930be9c40ac2919f3f0ae8050b2dd5b3f4e29f3",
+              "manifest_hash": "a507771e8ce285df0cd72d06cf69db5519fa653578715d814dd7d21a1ce7eb33",
+              "background_encoding": "background-rows/v3"
+            }
+          },
+          "original_encoding_U": 56026,
+          "followup_U": 46005,
+          "final_manifest_valid": true
+        },
+        {
+          "object_index": 2,
+          "pairs": 4,
+          "stages": {
+            "baseline": {
+              "L": 49809,
+              "U": 52854,
+              "messages_hash": "2e3c87234cb4f1d203d59c33cd8a8d0fa55f08e47cbadf66275611aa265ddba5",
+              "manifest_hash": "5ae20da13a4915c876f656c3b283004de0a7994dba0223c4941977d912ba37c8",
+              "background_encoding": "background-rows/v3"
+            },
+            "author": {
+              "L": 46566,
+              "U": 49546,
+              "messages_hash": "ac6a91b551be885cbda9255059c4b0b9f6069cc46960cfffadc1e7f13b9e2788",
+              "manifest_hash": "935c10ebef681d94d074956fef97ae03ba962a5622918dc36ba4f08cc2fbb21c",
+              "background_encoding": "background-rows/v3"
+            },
+            "narrative": {
+              "L": 43734,
+              "U": 46657,
+              "messages_hash": "ae793c588688d0ae2bac6d52475fbfe291accc851339ec263778d5659f25c045",
+              "manifest_hash": "ad90356b2280596e30d35747bb11fa88a9b84b887a1aa7ed63ff34844eee2834",
+              "background_encoding": "background-rows/v3"
+            },
+            "roles": {
+              "L": 42551,
+              "U": 45451,
+              "messages_hash": "199653e0345671417fd158f07f4f38dffe7767421df42f64c06ee304882f996f",
+              "manifest_hash": "6c4401e3c7d392f5bf8419c3165b81f2fa077196a7f494d2b4dd92a7822aac80",
+              "background_encoding": "background-rows/v3"
+            }
+          },
+          "original_encoding_U": 56021,
+          "followup_U": 45979,
+          "final_manifest_valid": true
+        },
+        {
+          "object_index": 3,
+          "pairs": 4,
+          "stages": {
+            "baseline": {
+              "L": 49829,
+              "U": 52874,
+              "messages_hash": "d3105e8b325615167b6a947acce283ebc6d6fe17a617637132c1c413e77497f0",
+              "manifest_hash": "3ebc7d4fcca8f24a0eaef25e13fb8045434a2ae2d938d09d12c15ca69233a5b7",
+              "background_encoding": "background-rows/v3"
+            },
+            "author": {
+              "L": 46586,
+              "U": 49566,
+              "messages_hash": "06dd8986bcb78fbcd46a842c1dfef2f0debcf7e26e701553bd081615ffc559e8",
+              "manifest_hash": "0ba2ca78976f679ad5ccb9dd198ad3daf9f20325f52e487c6a7de8b0a82a3ef6",
+              "background_encoding": "background-rows/v3"
+            },
+            "narrative": {
+              "L": 43754,
+              "U": 46678,
+              "messages_hash": "37a12ccb18e6353f98519ff511fa15e502f62b28cbc7b0b51676199bf6d8adfc",
+              "manifest_hash": "bff101bb41e77f77cea677a3bc1c30fefe615bcb7a73051fc2f94e4e68fe8ef6",
+              "background_encoding": "background-rows/v3"
+            },
+            "roles": {
+              "L": 42571,
+              "U": 45471,
+              "messages_hash": "b93853151cdf1ed0d72709527686f4c71834b5699aae4a0cd61a7336f3397692",
+              "manifest_hash": "9739a9daea4ccf7a012411bd51ed540112e64c22f9ceb2e0a695079ffa0dcc1f",
+              "background_encoding": "background-rows/v3"
+            }
+          },
+          "original_encoding_U": 56020,
+          "followup_U": 45995,
+          "final_manifest_valid": true
+        },
+        {
+          "object_index": 4,
+          "pairs": 4,
+          "stages": {
+            "baseline": {
+              "L": 49847,
+              "U": 52892,
+              "messages_hash": "8885945d3474dcc756eb5fa5cbde72751fddb6f404d0a4029e1d9a22d708d63f",
+              "manifest_hash": "35663542312fcde0a2529574277ea2947b6685eb0ccf681bb01a550235c37385",
+              "background_encoding": "background-rows/v3"
+            },
+            "author": {
+              "L": 46604,
+              "U": 49585,
+              "messages_hash": "e40f7110463540da775e4b527123cfe6873dbcaf2dae720b631c0ed347746e46",
+              "manifest_hash": "6d7496d4cc47afb93c2e1e30e0b6b8b609a564d6f891fee958f0786e103113a1",
+              "background_encoding": "background-rows/v3"
+            },
+            "narrative": {
+              "L": 43772,
+              "U": 46696,
+              "messages_hash": "575e47ecd60bc9b888320319dac81f1df9c6dbbc559a3241c69a77bfa402b99c",
+              "manifest_hash": "2700e38c7603fb660fab4e6ac2454518ba13fdaf08708d71ab7520f88a41db00",
+              "background_encoding": "background-rows/v3"
+            },
+            "roles": {
+              "L": 42589,
+              "U": 45489,
+              "messages_hash": "5a49a153030306d81c1f473247bad69e32130f7373f576fdd174843c373d09ba",
+              "manifest_hash": "2236f73082c99a534a1b5a031d74669f16f59b99e45dbbdd4edafe0accb21f13",
+              "background_encoding": "background-rows/v3"
+            }
+          },
+          "original_encoding_U": 56038,
+          "followup_U": 46026,
+          "final_manifest_valid": true
+        },
+        {
+          "object_index": 5,
+          "pairs": 4,
+          "stages": {
+            "baseline": {
+              "L": 49809,
+              "U": 52854,
+              "messages_hash": "04ce8c771c8a8f22328444086f934065997a9caa1860386b124ce010803a7ad2",
+              "manifest_hash": "3e41e7409ed20b923ad582f1c7aa3e76cdb6f4727bc28b6f43217c0c1cd095e6",
+              "background_encoding": "background-rows/v3"
+            },
+            "author": {
+              "L": 46566,
+              "U": 49546,
+              "messages_hash": "7e51c0518ea9813c03a309a0d705c482aa74a4f2d868682d9c109a937761afa2",
+              "manifest_hash": "f63df887d2ac1d1d2ebe7ddf5171dcc1e4040662d9916485bc8ac88d1c079a51",
+              "background_encoding": "background-rows/v3"
+            },
+            "narrative": {
+              "L": 43734,
+              "U": 46657,
+              "messages_hash": "7a0e7f7b31240257f6fc52a344c20cddd33614b2d99d759efcf8d65111dc3e9c",
+              "manifest_hash": "eecbe1623f4654b8b9141a7879ce7f258d5c00bc2eb315ef3e583de25d5c328d",
+              "background_encoding": "background-rows/v3"
+            },
+            "roles": {
+              "L": 42551,
+              "U": 45451,
+              "messages_hash": "2f888fb9f636280a5d909c76663342dc6cb10e6939d557ad98e03941f7ec1673",
+              "manifest_hash": "de69e2ae4c4872fef299d6c78a65d6f7402eaf4c16f13bb981ed3e4e0b48398d",
+              "background_encoding": "background-rows/v3"
+            }
+          },
+          "original_encoding_U": 56021,
+          "followup_U": 45979,
+          "final_manifest_valid": true
+        },
+        {
+          "object_index": 6,
+          "pairs": 4,
+          "stages": {
+            "baseline": {
+              "L": 49821,
+              "U": 52866,
+              "messages_hash": "76d860ebc5810fd8f5f78d53457f9273e593413b27055e5240889dfa43412636",
+              "manifest_hash": "91a6149e414183d84801b6a89078db11d9a525d9ffd689d567790eaeef725a4f",
+              "background_encoding": "background-rows/v3"
+            },
+            "author": {
+              "L": 46578,
+              "U": 49558,
+              "messages_hash": "2df21f10fb9f66346b32bbdb0f313b8118bcee5efdff9a90c3d5ce3c4af678f4",
+              "manifest_hash": "414b26087c63e323d74fa47fe2c4c9c1a41f01188c89bcfdb8b3675e56ad6a61",
+              "background_encoding": "background-rows/v3"
+            },
+            "narrative": {
+              "L": 43746,
+              "U": 46669,
+              "messages_hash": "9becc95bef99b581c84fcbe566bc455a0d9d8b506f68cdc9d53708ae60d9eeea",
+              "manifest_hash": "e0406cc329739c86702e32cb2b15f4c98344e9d881e7cf015ed0c3b2d654871e",
+              "background_encoding": "background-rows/v3"
+            },
+            "roles": {
+              "L": 42563,
+              "U": 45463,
+              "messages_hash": "080c53319b155a2c63d6b493ccdc28447593a043e328c2e6ef786d13b53c7e1d",
+              "manifest_hash": "bed8df289afd232ef508e01610a97ecc3fa6110a944bb22deacd9a4e5556bdc7",
+              "background_encoding": "background-rows/v3"
+            }
+          },
+          "original_encoding_U": 56033,
+          "followup_U": 45999,
+          "final_manifest_valid": true
+        },
+        {
+          "object_index": 7,
+          "pairs": 4,
+          "stages": {
+            "baseline": {
+              "L": 49815,
+              "U": 52860,
+              "messages_hash": "9d5360eb2e49a15852324a2ec9925f8b71eda4301856e75cd23ef22bcaf43b8e",
+              "manifest_hash": "76d31339bcc0a83a346224bd23cd3e360b4fa7ae88e3f5ad040e72cfa2f8502d",
+              "background_encoding": "background-rows/v3"
+            },
+            "author": {
+              "L": 46572,
+              "U": 49552,
+              "messages_hash": "df75c6ccc1144d4f6db58e78f2f04855a6d07343742d67daa0f075afeb9fad72",
+              "manifest_hash": "a8a10773e77a0afcb74888041c83d0809b8f3b45cdd3cf08b88c436163db6a48",
+              "background_encoding": "background-rows/v3"
+            },
+            "narrative": {
+              "L": 43740,
+              "U": 46663,
+              "messages_hash": "74962ab512564476db3e70ff144ae03cbb443f88eaaa11909f94955afff1d076",
+              "manifest_hash": "d9e9dfee1a840924c2e6e9aea00d75ef609305fa6cdca0965d4184383ec4f3e0",
+              "background_encoding": "background-rows/v3"
+            },
+            "roles": {
+              "L": 42557,
+              "U": 45457,
+              "messages_hash": "3406ad705ad94d52812708d93b55e152afc7cdc8c004ff2378b218ca084d7165",
+              "manifest_hash": "5e9b2a6699388910a248979cbf1db7cdd8c1a7781150ec89088c8ebe7d473f6e",
+              "background_encoding": "background-rows/v3"
+            }
+          },
+          "original_encoding_U": 56027,
+          "followup_U": 45989,
+          "final_manifest_valid": true
+        },
+        {
+          "object_index": 8,
+          "pairs": 4,
+          "stages": {
+            "baseline": {
+              "L": 49814,
+              "U": 52859,
+              "messages_hash": "e1a65a8ffc9da21eabc8a05c258c735592ebd9d897fba66f875c65ec7dbf7174",
+              "manifest_hash": "d85240a272a6ef063e0f78b1dff89d356d4ab6680efe04ac21cc705b6fb3b7c8",
+              "background_encoding": "background-rows/v3"
+            },
+            "author": {
+              "L": 46571,
+              "U": 49551,
+              "messages_hash": "8debdd38f094eb57ae640f693a11524cf8a0220bd11340a074a4d804e88466e5",
+              "manifest_hash": "9a92c08112c51c97a1e732d899b7aa5f1c439ce0052dff8baba6f16263213cd5",
+              "background_encoding": "background-rows/v3"
+            },
+            "narrative": {
+              "L": 43739,
+              "U": 46662,
+              "messages_hash": "f50861917680cd01b803774f472e7546b42234f456438c6124b7b9dee10c3c2b",
+              "manifest_hash": "40d7e512ff3d08852979b566cbc962252fb7e96c2b0b71bfe5259f2890ea7e32",
+              "background_encoding": "background-rows/v3"
+            },
+            "roles": {
+              "L": 42556,
+              "U": 45456,
+              "messages_hash": "dbbdf20599b814044ee28c8469352e4192381c890a4e9da77295f2640a8e3fff",
+              "manifest_hash": "45540332dfa68488dde0dda2a7d6be0aa0b978133423fc1ced4018803870d274",
+              "background_encoding": "background-rows/v3"
+            }
+          },
+          "original_encoding_U": 56026,
+          "followup_U": 45984,
+          "final_manifest_valid": true
+        },
+        {
+          "object_index": 9,
+          "pairs": 4,
+          "stages": {
+            "baseline": {
+              "L": 49838,
+              "U": 52883,
+              "messages_hash": "011a16441a5b0735be02a765df163fb6cd2a7087a2e907b47fd8c1d385767445",
+              "manifest_hash": "79458c489f5a9c6301915ce8b5c5d140aadfccdfbd6888d5c0e5fe3320d8abae",
+              "background_encoding": "background-rows/v3"
+            },
+            "author": {
+              "L": 46595,
+              "U": 49575,
+              "messages_hash": "15fa6fef777585290ff24c01e87136e573f8098e7991a7d458d9f6343194a846",
+              "manifest_hash": "8115d6f673df6be409e8443e755e089db66db9d9bb4c38e88934b2deaa686d7c",
+              "background_encoding": "background-rows/v3"
+            },
+            "narrative": {
+              "L": 43763,
+              "U": 46687,
+              "messages_hash": "b2a1bb77e1e2b9d052eb4e576a80adc12414b502c7e0a2ffe34ebb6122fd96f1",
+              "manifest_hash": "1373732e647d9ab66796563cd3b07f996dcdc8e3eecc3b5288f65d0f6b638e31",
+              "background_encoding": "background-rows/v3"
+            },
+            "roles": {
+              "L": 42580,
+              "U": 45480,
+              "messages_hash": "c0caa62f91bcab1b8e97d217445b8ed2e515ce0a6715f0d5668a3f235e9493a8",
+              "manifest_hash": "a825640514a8ae87afdfc519b05763f45579d230e31c82b467fe99a39731d606",
+              "background_encoding": "background-rows/v3"
+            }
+          },
+          "original_encoding_U": 56050,
+          "followup_U": 46025,
+          "final_manifest_valid": true
+        }
+      ],
+      "baseline_background_encoding": "background-rows/v3",
+      "original_background_encoding": "background-rows/v2",
+      "maximum_U": {
+        "baseline": 52892,
+        "author": 49585,
+        "narrative": 46696,
+        "roles": 45489
+      },
+      "savings": {
+        "author": 3307,
+        "narrative": 2889,
+        "roles": 1207
+      },
+      "headroom": 2127,
+      "maximum_followup_U": 46026,
+      "maximum_original_encoding_U": 56050
+    },
+    {
+      "case": "MC01674",
+      "material": "full_original_upper_bound",
+      "objects": 7,
+      "checks": 4,
+      "pages": [
+        {
+          "object_index": 0,
+          "pairs": 4,
+          "stages": {
+            "baseline": {
+              "L": 44339,
+              "U": 47274,
+              "messages_hash": "55397b0394c76854960655081f4dd1186cbd3deaf245335c4397b43debe2f796",
+              "manifest_hash": "ed5b9219cbc0eb7ae901df7cf8493a95568a1d55c79bc4a759f2e039d290bf9c",
+              "background_encoding": "background-rows/v3"
+            },
+            "author": {
+              "L": 43297,
+              "U": 46211,
+              "messages_hash": "f10986f2d78121ffa5bb8f330ebbd89fb8d2ec8b4b2f9006ce88c971ab02066a",
+              "manifest_hash": "f777d0880ad9de6939da4ccac4a3ae3a7e1904b235e49d60e0425c536967a6e2",
+              "background_encoding": "background-rows/v3"
+            },
+            "narrative": {
+              "L": 43297,
+              "U": 46211,
+              "messages_hash": "f10986f2d78121ffa5bb8f330ebbd89fb8d2ec8b4b2f9006ce88c971ab02066a",
+              "manifest_hash": "f777d0880ad9de6939da4ccac4a3ae3a7e1904b235e49d60e0425c536967a6e2",
+              "background_encoding": "background-rows/v3"
+            },
+            "roles": {
+              "L": 44478,
+              "U": 47416,
+              "messages_hash": "62ed126cb32ffe81bec78cc6d191825c2d2d934528c656c772de850ca094e408",
+              "manifest_hash": "a837aec64567081a41ae04bdeb2332b5aa4b8a65c248ab1aa12981d1d9b52f3b",
+              "background_encoding": "original/v1"
+            }
+          },
+          "original_encoding_U": 47717,
+          "followup_U": 45558,
+          "final_manifest_valid": true,
+          "fixed_plain_role_counterfactual_U": {
+            "False": 48882,
+            "True": 47416
+          }
+        },
+        {
+          "object_index": 1,
+          "pairs": 4,
+          "stages": {
+            "baseline": {
+              "L": 44353,
+              "U": 47289,
+              "messages_hash": "a42429bef9724c08cebe6b5401ac0e6e177c50ab323c10b4df4077e6141b8013",
+              "manifest_hash": "4c4c7cbac161630e93af149aecb6b356078d0b855a53732e1747e302ffbcf7d8",
+              "background_encoding": "background-rows/v3"
+            },
+            "author": {
+              "L": 43297,
+              "U": 46211,
+              "messages_hash": "045c845734a80136305f58638bb3fdb1cb30a59b658c5657e12c7c9fe59df318",
+              "manifest_hash": "ac69440a8406c81689db29632e1f61efcc793896a0335121cfe2a03731c3fab9",
+              "background_encoding": "background-rows/v3"
+            },
+            "narrative": {
+              "L": 43297,
+              "U": 46211,
+              "messages_hash": "045c845734a80136305f58638bb3fdb1cb30a59b658c5657e12c7c9fe59df318",
+              "manifest_hash": "ac69440a8406c81689db29632e1f61efcc793896a0335121cfe2a03731c3fab9",
+              "background_encoding": "background-rows/v3"
+            },
+            "roles": {
+              "L": 44478,
+              "U": 47416,
+              "messages_hash": "aaf77b9968bbeddc5136ff8ba676718903ab0cffeb79b931192330ff64b654a7",
+              "manifest_hash": "44ca1f73283f4893c0221a8f95c349e1df230a6584bacbb29b496d6ecf11c212",
+              "background_encoding": "original/v1"
+            }
+          },
+          "original_encoding_U": 47723,
+          "followup_U": 45558,
+          "final_manifest_valid": true,
+          "fixed_plain_role_counterfactual_U": {
+            "False": 48882,
+            "True": 47416
+          }
+        },
+        {
+          "object_index": 2,
+          "pairs": 4,
+          "stages": {
+            "baseline": {
+              "L": 44347,
+              "U": 47282,
+              "messages_hash": "6b87d1c3fe457deb8b76c1c38b9af68364b44a7fd277ee541dc7ef0f9ab5353c",
+              "manifest_hash": "f576aeabc3d075907e96f19b2ee637e44ac6e4129c7deeecceec3427d6ab7227",
+              "background_encoding": "background-rows/v3"
+            },
+            "author": {
+              "L": 43291,
+              "U": 46205,
+              "messages_hash": "42d4998001b731b1bd2b100aa85d1126eb2bab27e0f97e526bbf58319c54a4d7",
+              "manifest_hash": "57589241bb401be29434378871e4ba73a3491ce60b03e5baf3bfbc14f4e5e58c",
+              "background_encoding": "background-rows/v3"
+            },
+            "narrative": {
+              "L": 43291,
+              "U": 46205,
+              "messages_hash": "42d4998001b731b1bd2b100aa85d1126eb2bab27e0f97e526bbf58319c54a4d7",
+              "manifest_hash": "57589241bb401be29434378871e4ba73a3491ce60b03e5baf3bfbc14f4e5e58c",
+              "background_encoding": "background-rows/v3"
+            },
+            "roles": {
+              "L": 44473,
+              "U": 47411,
+              "messages_hash": "d1bebdbf73f2feea50c108069cc8630fdefcbab15bd26b64c6af48b11deef96e",
+              "manifest_hash": "f7e78235bdffb2a32a6797a7b159931fd5495f1d8cb8df7e332cdae1cf2dd9df",
+              "background_encoding": "original/v1"
+            }
+          },
+          "original_encoding_U": 47717,
+          "followup_U": 45547,
+          "final_manifest_valid": true,
+          "fixed_plain_role_counterfactual_U": {
+            "False": 48877,
+            "True": 47411
+          }
+        },
+        {
+          "object_index": 3,
+          "pairs": 4,
+          "stages": {
+            "baseline": {
+              "L": 44345,
+              "U": 47280,
+              "messages_hash": "c3e789c963df285dd009afa03348e73d4c37c56d379d650d7dcc0e174fe94622",
+              "manifest_hash": "c2d84667c92b5e4c638738d2be6eb79e279aa111ec8d3132064f6546b38e3c5a",
+              "background_encoding": "background-rows/v3"
+            },
+            "author": {
+              "L": 43303,
+              "U": 46218,
+              "messages_hash": "13708701c02abe9d05ecc5aa5ff64c00a0b549c7a59b1bb483e5d209bf102fed",
+              "manifest_hash": "4d2a6401cdda80fa30b24f0bba0b66aa734ff180c5b6800bfb013d40b4d89734",
+              "background_encoding": "background-rows/v3"
+            },
+            "narrative": {
+              "L": 43303,
+              "U": 46218,
+              "messages_hash": "13708701c02abe9d05ecc5aa5ff64c00a0b549c7a59b1bb483e5d209bf102fed",
+              "manifest_hash": "4d2a6401cdda80fa30b24f0bba0b66aa734ff180c5b6800bfb013d40b4d89734",
+              "background_encoding": "background-rows/v3"
+            },
+            "roles": {
+              "L": 44483,
+              "U": 47421,
+              "messages_hash": "0d0359e385b59f0b646d5893bc6b543c71c60a7ca859d86e7ce5f6dab4e8be71",
+              "manifest_hash": "9fc51f95615f287f73d0a9d73f67befa81ab89f576c0fa7854698210389c4b60",
+              "background_encoding": "original/v1"
+            }
+          },
+          "original_encoding_U": 47723,
+          "followup_U": 45568,
+          "final_manifest_valid": true,
+          "fixed_plain_role_counterfactual_U": {
+            "False": 48887,
+            "True": 47421
+          }
+        },
+        {
+          "object_index": 4,
+          "pairs": 4,
+          "stages": {
+            "baseline": {
+              "L": 44365,
+              "U": 47301,
+              "messages_hash": "aeb282c8a4a2ef2decf94e9c44123be2c97b9d6fe228c8d2e9f0f17b260e081c",
+              "manifest_hash": "c141378f907c5559b228bd37cca898d74c19005ef11948492c2a4fd5033e3e45",
+              "background_encoding": "background-rows/v3"
+            },
+            "author": {
+              "L": 43309,
+              "U": 46224,
+              "messages_hash": "9718fb1fbedbe6d77c4271aef7014b2e8e370842cd3bfa6097f212ec9aa234bc",
+              "manifest_hash": "018523d22cbc3dc59ee93bacaf71e33a1e78631e321b7f0d4a65407595273a1d",
+              "background_encoding": "background-rows/v3"
+            },
+            "narrative": {
+              "L": 43309,
+              "U": 46224,
+              "messages_hash": "9718fb1fbedbe6d77c4271aef7014b2e8e370842cd3bfa6097f212ec9aa234bc",
+              "manifest_hash": "018523d22cbc3dc59ee93bacaf71e33a1e78631e321b7f0d4a65407595273a1d",
+              "background_encoding": "background-rows/v3"
+            },
+            "roles": {
+              "L": 44488,
+              "U": 47426,
+              "messages_hash": "e2dd2815e769887672b1275e2a4aeabd07a2b7dbeed885c983afb637ade7a44b",
+              "manifest_hash": "fa06984c5c8adc50b45bb4f1293a3552506fe16325f3ec7d904fc775cc2d7a6a",
+              "background_encoding": "original/v1"
+            }
+          },
+          "original_encoding_U": 47735,
+          "followup_U": 45578,
+          "final_manifest_valid": true,
+          "fixed_plain_role_counterfactual_U": {
+            "False": 48892,
+            "True": 47426
+          }
+        },
+        {
+          "object_index": 5,
+          "pairs": 4,
+          "stages": {
+            "baseline": {
+              "L": 44341,
+              "U": 47276,
+              "messages_hash": "d5e30e9a54c5eedce301d4390be419d82178d403c3c4f634c2f7adfbf7be732e",
+              "manifest_hash": "099554a2ea4bd993fd8fa5cde68f5269215e2e274fa2a66cef5794ac1c59323a",
+              "background_encoding": "background-rows/v3"
+            },
+            "author": {
+              "L": 43285,
+              "U": 46199,
+              "messages_hash": "c301d0504fbe2a714a6807d9bcc8596dd7eda15d922b20c9e5187bd2c0d7d501",
+              "manifest_hash": "e477125c276d9ea6a9a421a78324a7bd291f5963be19019c8d5c311bdb19556e",
+              "background_encoding": "background-rows/v3"
+            },
+            "narrative": {
+              "L": 43285,
+              "U": 46199,
+              "messages_hash": "c301d0504fbe2a714a6807d9bcc8596dd7eda15d922b20c9e5187bd2c0d7d501",
+              "manifest_hash": "e477125c276d9ea6a9a421a78324a7bd291f5963be19019c8d5c311bdb19556e",
+              "background_encoding": "background-rows/v3"
+            },
+            "roles": {
+              "L": 44468,
+              "U": 47406,
+              "messages_hash": "ca65e6ae2bb29752b3f0539f731e2da5059400d762f572651f3ba552dd58ca3d",
+              "manifest_hash": "8f207f761e0d66953f99ea9a9e5c2f8b1dd71a2a52dfd909d66721159f9733e8",
+              "background_encoding": "original/v1"
+            }
+          },
+          "original_encoding_U": 47711,
+          "followup_U": 45537,
+          "final_manifest_valid": true,
+          "fixed_plain_role_counterfactual_U": {
+            "False": 48872,
+            "True": 47406
+          }
+        },
+        {
+          "object_index": 6,
+          "pairs": 4,
+          "stages": {
+            "baseline": {
+              "L": 44359,
+              "U": 47295,
+              "messages_hash": "80465cbc900f0f330409db3c5aebb5990846216bab3bac182887b75ea51337a0",
+              "manifest_hash": "ca12910482f72002d349335cfac41c0aff6227b464a7d03252c576bba3ceb384",
+              "background_encoding": "background-rows/v3"
+            },
+            "author": {
+              "L": 43303,
+              "U": 46218,
+              "messages_hash": "81f3ce1c21eacaea605c9feeb9c276177e068912e087cc9fe1fa1d783f8f24c4",
+              "manifest_hash": "e8600c14c6c4412d7c4113834588846ce65da06868a15e6d844b1e4590cb2675",
+              "background_encoding": "background-rows/v3"
+            },
+            "narrative": {
+              "L": 43303,
+              "U": 46218,
+              "messages_hash": "81f3ce1c21eacaea605c9feeb9c276177e068912e087cc9fe1fa1d783f8f24c4",
+              "manifest_hash": "e8600c14c6c4412d7c4113834588846ce65da06868a15e6d844b1e4590cb2675",
+              "background_encoding": "background-rows/v3"
+            },
+            "roles": {
+              "L": 44483,
+              "U": 47421,
+              "messages_hash": "55c0d9e044dc5b2fe75b80f91e8ac6ac53adb5165eb128d97a93f89d8dfa69f0",
+              "manifest_hash": "1c84acbc23d1dfd53f16219575a447ace6de4ff1f0d23bce98d34221f5eb95e7",
+              "background_encoding": "original/v1"
+            }
+          },
+          "original_encoding_U": 47729,
+          "followup_U": 45568,
+          "final_manifest_valid": true,
+          "fixed_plain_role_counterfactual_U": {
+            "False": 48887,
+            "True": 47421
+          }
+        }
+      ],
+      "baseline_background_encoding": "background-rows/v3",
+      "original_background_encoding": "background-rows/v2",
+      "maximum_U": {
+        "baseline": 47301,
+        "author": 46224,
+        "narrative": 46224,
+        "roles": 47426
+      },
+      "savings": {
+        "author": 1077,
+        "narrative": 0,
+        "roles": -1202
+      },
+      "headroom": 190,
+      "maximum_followup_U": 45578,
+      "maximum_original_encoding_U": 47735,
+      "fixed_plain_role_counterfactual": {
+        "maximum_U": {
+          "False": 48892,
+          "True": 47426
+        },
+        "saving": 1466
+      }
+    },
+    {
+      "case": "MC03844",
+      "material": "full_original_upper_bound",
+      "objects": 19,
+      "checks": 4,
+      "pages": [
+        {
+          "object_index": 0,
+          "pairs": 4,
+          "stages": {
+            "baseline": {
+              "L": 53030,
+              "U": 56139,
+              "messages_hash": "1c19e8d85b7af69bb01ca0b99dd4fc1554f2acb7e9543040b4cf5a734b56238d",
+              "manifest_hash": "be70493db81b029e8ae1b87150fd09e9addc805bbf7392a8db8f849c9bd13d77",
+              "background_encoding": "background-rows/v3"
+            },
+            "author": {
+              "L": 49787,
+              "U": 52831,
+              "messages_hash": "64b8e3232bfa81ecb273594f26cc378176039da34ec3fa6d26f857eab5ca421b",
+              "manifest_hash": "0e71e650538d68653ae8b8e0f1fa21c0bd542ff0683eefc555c50cf8e5bb2247",
+              "background_encoding": "background-rows/v3"
+            },
+            "narrative": {
+              "L": 49787,
+              "U": 52831,
+              "messages_hash": "64b8e3232bfa81ecb273594f26cc378176039da34ec3fa6d26f857eab5ca421b",
+              "manifest_hash": "0e71e650538d68653ae8b8e0f1fa21c0bd542ff0683eefc555c50cf8e5bb2247",
+              "background_encoding": "background-rows/v3"
+            },
+            "roles": {
+              "L": 48624,
+              "U": 51645,
+              "messages_hash": "28df4b50c55e3f1d0581d160b4d56e2a1eaf56587e59d87d58aa850ef6df0ef9",
+              "manifest_hash": "3973e20da91e38888809025921c4b3bba15761cd478ce75a00b73f65485da78a",
+              "background_encoding": "background-rows/v3"
+            }
+          },
+          "original_encoding_U": 62255,
+          "followup_U": 52161,
+          "final_manifest_valid": true
+        },
+        {
+          "object_index": 1,
+          "pairs": 4,
+          "stages": {
+            "baseline": {
+              "L": 53102,
+              "U": 56213,
+              "messages_hash": "e11c015b9f9493c003c27af6f4990e3604eb8d9853f16e0384ac7de5317b8d6d",
+              "manifest_hash": "d2b7983ee4daa63418c51836e2bbb1883a95c6960c9240c887223bddb15902e1",
+              "background_encoding": "background-rows/v3"
+            },
+            "author": {
+              "L": 49859,
+              "U": 52905,
+              "messages_hash": "2256801ee40fe78401b52162d7f14fe30ef66fe8359c2a281023434a70d6ba62",
+              "manifest_hash": "e20f5f93b67b09f5bcb3045d38ea03f149cc0e383088f3a2aa239af93af47ee9",
+              "background_encoding": "background-rows/v3"
+            },
+            "narrative": {
+              "L": 49859,
+              "U": 52905,
+              "messages_hash": "2256801ee40fe78401b52162d7f14fe30ef66fe8359c2a281023434a70d6ba62",
+              "manifest_hash": "e20f5f93b67b09f5bcb3045d38ea03f149cc0e383088f3a2aa239af93af47ee9",
+              "background_encoding": "background-rows/v3"
+            },
+            "roles": {
+              "L": 48696,
+              "U": 51718,
+              "messages_hash": "920114567e05d0a5505165f3db89bfb2977262a1ba17b97ecc516e9c9217f8ac",
+              "manifest_hash": "34e8c6353d1e6aeeb17cc10524a86ffa91ff553b2efd48a97d884936bf0a1de7",
+              "background_encoding": "background-rows/v3"
+            }
+          },
+          "original_encoding_U": 62305,
+          "followup_U": 52263,
+          "final_manifest_valid": true
+        },
+        {
+          "object_index": 2,
+          "pairs": 4,
+          "stages": {
+            "baseline": {
+              "L": 53077,
+              "U": 56187,
+              "messages_hash": "ae4aca38e25d87cdafaf7a7845461c41f1b77e0de863e5ecfb8e9b1fcb557630",
+              "manifest_hash": "6416433cb300ffc5a5ab96a18627251246871dd770ce09241a09d4e699ce363e",
+              "background_encoding": "background-rows/v3"
+            },
+            "author": {
+              "L": 49834,
+              "U": 52879,
+              "messages_hash": "c32eda0bb152edccf4c121773268649b7fe24ccd515c3a242e840efef19dadff",
+              "manifest_hash": "77fa03d757141bc6cbc543ccbf33436228e95327fe9794cade78d7e174304f80",
+              "background_encoding": "background-rows/v3"
+            },
+            "narrative": {
+              "L": 49834,
+              "U": 52879,
+              "messages_hash": "c32eda0bb152edccf4c121773268649b7fe24ccd515c3a242e840efef19dadff",
+              "manifest_hash": "77fa03d757141bc6cbc543ccbf33436228e95327fe9794cade78d7e174304f80",
+              "background_encoding": "background-rows/v3"
+            },
+            "roles": {
+              "L": 48671,
+              "U": 51693,
+              "messages_hash": "46930c720ce1f48a3020bd46b641b4da607498571ca9d064e59287d2bba97878",
+              "manifest_hash": "7b23c52265a368f57257da03a27754275135754d4e3bf2b1b681a578ec2ab34f",
+              "background_encoding": "background-rows/v3"
+            }
+          },
+          "original_encoding_U": 62281,
+          "followup_U": 52221,
+          "final_manifest_valid": true
+        },
+        {
+          "object_index": 3,
+          "pairs": 4,
+          "stages": {
+            "baseline": {
+              "L": 53084,
+              "U": 56194,
+              "messages_hash": "d7768960d81f21b611df7f2ee727167d277f820868e8127f9169c5b2ba9e0f5f",
+              "manifest_hash": "cd36535dbf7d08497a69ceec651402f9c8f996adab065926766d9383fdfa436c",
+              "background_encoding": "background-rows/v3"
+            },
+            "author": {
+              "L": 49841,
+              "U": 52886,
+              "messages_hash": "d038cd90a689f2d3aff28abf77ea1886187996c265068bdc09f8a1693d065b8c",
+              "manifest_hash": "d418669b3ce59d0f2e3dd4633ec85f11d0d2d869f4fae4fb9711391fbc476fd8",
+              "background_encoding": "background-rows/v3"
+            },
+            "narrative": {
+              "L": 49841,
+              "U": 52886,
+              "messages_hash": "d038cd90a689f2d3aff28abf77ea1886187996c265068bdc09f8a1693d065b8c",
+              "manifest_hash": "d418669b3ce59d0f2e3dd4633ec85f11d0d2d869f4fae4fb9711391fbc476fd8",
+              "background_encoding": "background-rows/v3"
+            },
+            "roles": {
+              "L": 48678,
+              "U": 51700,
+              "messages_hash": "b427ae726cadc9dda9d5d850bd8a0e9d49fd743c9dd48154b84a1d42553fee22",
+              "manifest_hash": "9be048ac369958d45402cf636c16a3580344bda4ee40da3b9defb0ea6646de3d",
+              "background_encoding": "background-rows/v3"
+            }
+          },
+          "original_encoding_U": 62287,
+          "followup_U": 52232,
+          "final_manifest_valid": true
+        },
+        {
+          "object_index": 4,
+          "pairs": 4,
+          "stages": {
+            "baseline": {
+              "L": 53089,
+              "U": 56199,
+              "messages_hash": "5dabd5b117cc7ba6e40ea0dbdaa921b070c59d3f016993df0c00a32ad50e9b5c",
+              "manifest_hash": "090b714d85efd8757884759200d91bccdc95b00ef6219202d3283937fbb12df1",
+              "background_encoding": "background-rows/v3"
+            },
+            "author": {
+              "L": 49846,
+              "U": 52891,
+              "messages_hash": "178d83b2362a1c2473d5fcbb4b2ef413ffb39e6822e898c53308bba32c0f76d0",
+              "manifest_hash": "643a8f1a4bf458d87bf5041a344dd226129e9dffc8f8e4812da00a7dc4844618",
+              "background_encoding": "background-rows/v3"
+            },
+            "narrative": {
+              "L": 49846,
+              "U": 52891,
+              "messages_hash": "178d83b2362a1c2473d5fcbb4b2ef413ffb39e6822e898c53308bba32c0f76d0",
+              "manifest_hash": "643a8f1a4bf458d87bf5041a344dd226129e9dffc8f8e4812da00a7dc4844618",
+              "background_encoding": "background-rows/v3"
+            },
+            "roles": {
+              "L": 48683,
+              "U": 51705,
+              "messages_hash": "a6666408f14614bad730653db137a918e9954be5d92f23ece828ae47a6303d8e",
+              "manifest_hash": "28303dfb9fb9b17f36a7e9163960f320d967fab8dab2dea3f28d0acd056cdfcb",
+              "background_encoding": "background-rows/v3"
+            }
+          },
+          "original_encoding_U": 62293,
+          "followup_U": 52242,
+          "final_manifest_valid": true
+        },
+        {
+          "object_index": 5,
+          "pairs": 4,
+          "stages": {
+            "baseline": {
+              "L": 53089,
+              "U": 56199,
+              "messages_hash": "dcadcb8691e6bddaf7b3e9a6dccdf2df2e732484e7f3bef4ecce499400e1bede",
+              "manifest_hash": "cd01a9ca2cf17d1e4e1c523fe8e6871ad8e543fc69848b20c1438818efb20edb",
+              "background_encoding": "background-rows/v3"
+            },
+            "author": {
+              "L": 49846,
+              "U": 52891,
+              "messages_hash": "19e963422ded3408754071f2fed6cbe3d695d3810ab099d5e07d877d2ab56d07",
+              "manifest_hash": "360597c762ded894a0c88d79e5bbcab4b13c67d15652bb01233c7f9a4e25edc1",
+              "background_encoding": "background-rows/v3"
+            },
+            "narrative": {
+              "L": 49846,
+              "U": 52891,
+              "messages_hash": "19e963422ded3408754071f2fed6cbe3d695d3810ab099d5e07d877d2ab56d07",
+              "manifest_hash": "360597c762ded894a0c88d79e5bbcab4b13c67d15652bb01233c7f9a4e25edc1",
+              "background_encoding": "background-rows/v3"
+            },
+            "roles": {
+              "L": 48683,
+              "U": 51705,
+              "messages_hash": "874602c1d0cc6bfaa1c4611c282b8c04c807313d99b569c48bf891eeffac6a39",
+              "manifest_hash": "500f7ca090d55165a549cd7179cdcce2090b9779760445d1265400bc15e13177",
+              "background_encoding": "background-rows/v3"
+            }
+          },
+          "original_encoding_U": 62293,
+          "followup_U": 52242,
+          "final_manifest_valid": true
+        },
+        {
+          "object_index": 6,
+          "pairs": 4,
+          "stages": {
+            "baseline": {
+              "L": 53072,
+              "U": 56182,
+              "messages_hash": "67c9c4227889119c3533f7d834e26707adbb0d846c24e96532a3103e3c6d7743",
+              "manifest_hash": "935d7a4c301db3f34a87426ce491ca2d044b342ad434bc1b22ed5a6f08b1c1b6",
+              "background_encoding": "background-rows/v3"
+            },
+            "author": {
+              "L": 49829,
+              "U": 52874,
+              "messages_hash": "0116e379ea8568b3180bfe1f4f4e1dc391cf0fdee53a0dd10b7985dfc608a308",
+              "manifest_hash": "6df0744f5b6a12249c3ea0151e91b7cd2747940009ee4c1f0bde4eb5b1c59e16",
+              "background_encoding": "background-rows/v3"
+            },
+            "narrative": {
+              "L": 49829,
+              "U": 52874,
+              "messages_hash": "0116e379ea8568b3180bfe1f4f4e1dc391cf0fdee53a0dd10b7985dfc608a308",
+              "manifest_hash": "6df0744f5b6a12249c3ea0151e91b7cd2747940009ee4c1f0bde4eb5b1c59e16",
+              "background_encoding": "background-rows/v3"
+            },
+            "roles": {
+              "L": 48666,
+              "U": 51688,
+              "messages_hash": "268e6b37f4284233d8ddf9be2b4e6a0171f1741197f203c2bb57b43b497aabab",
+              "manifest_hash": "1c3a4e23ffe5a7de79a744d5280089aeb98fba7251c43675ca5066f5724280a0",
+              "background_encoding": "background-rows/v3"
+            }
+          },
+          "original_encoding_U": 62274,
+          "followup_U": 52212,
+          "final_manifest_valid": true
+        },
+        {
+          "object_index": 7,
+          "pairs": 4,
+          "stages": {
+            "baseline": {
+              "L": 53095,
+              "U": 56205,
+              "messages_hash": "aedfb512d5560a9564c523bade0c2a3071473f3c31157e301c5829d194d5229e",
+              "manifest_hash": "8b3b23d038d1359da8881ff1bd83159ca340f3383dcad817bb35d20fba26bbef",
+              "background_encoding": "background-rows/v3"
+            },
+            "author": {
+              "L": 49852,
+              "U": 52898,
+              "messages_hash": "f6366d58353c746ca0d287399d0fe1e1322cfa27feb455feefdce2be3bafbe88",
+              "manifest_hash": "3e4ef313db4078d366d85d92009914f5973afeebd40cf671fa35cb59020bcd93",
+              "background_encoding": "background-rows/v3"
+            },
+            "narrative": {
+              "L": 49852,
+              "U": 52898,
+              "messages_hash": "f6366d58353c746ca0d287399d0fe1e1322cfa27feb455feefdce2be3bafbe88",
+              "manifest_hash": "3e4ef313db4078d366d85d92009914f5973afeebd40cf671fa35cb59020bcd93",
+              "background_encoding": "background-rows/v3"
+            },
+            "roles": {
+              "L": 48689,
+              "U": 51711,
+              "messages_hash": "2ed941d75ec3edc9c316754006f690e31ef1f86fae308c9a5125c526d859c9f7",
+              "manifest_hash": "cceb13c32c182c714bed1aa31866b31b3e05faae72963f227e01d8c01695f398",
+              "background_encoding": "background-rows/v3"
+            }
+          },
+          "original_encoding_U": 62299,
+          "followup_U": 52252,
+          "final_manifest_valid": true
+        },
+        {
+          "object_index": 8,
+          "pairs": 4,
+          "stages": {
+            "baseline": {
+              "L": 53102,
+              "U": 56213,
+              "messages_hash": "b294660bb3edd0e50f638cfa29c0cdfaaf8f7094dfedfe3a6cbe90bb064596c4",
+              "manifest_hash": "526bf82c297dc6016968ac1be1cf936558c08e0450584e355e50ab03ac32fe82",
+              "background_encoding": "background-rows/v3"
+            },
+            "author": {
+              "L": 49859,
+              "U": 52905,
+              "messages_hash": "ed50d575580b5c2aafac214ed25905c77fce7fda7dea5fc2b8b3b52c8a1a6dfb",
+              "manifest_hash": "43c777e845d18379b494202fae424e0659cc62f0f95048b2770c4cb23f55ef2e",
+              "background_encoding": "background-rows/v3"
+            },
+            "narrative": {
+              "L": 49859,
+              "U": 52905,
+              "messages_hash": "ed50d575580b5c2aafac214ed25905c77fce7fda7dea5fc2b8b3b52c8a1a6dfb",
+              "manifest_hash": "43c777e845d18379b494202fae424e0659cc62f0f95048b2770c4cb23f55ef2e",
+              "background_encoding": "background-rows/v3"
+            },
+            "roles": {
+              "L": 48696,
+              "U": 51718,
+              "messages_hash": "72110ba03b6dbf7576634bdb7b643e7cb50c0992a7b08a53c7cecec6682235ef",
+              "manifest_hash": "634adfec0149d9a110bf6b952cc15dd6dc794392825d237893f9e78b366ccce6",
+              "background_encoding": "background-rows/v3"
+            }
+          },
+          "original_encoding_U": 62305,
+          "followup_U": 52263,
+          "final_manifest_valid": true
+        },
+        {
+          "object_index": 9,
+          "pairs": 4,
+          "stages": {
+            "baseline": {
+              "L": 53107,
+              "U": 56218,
+              "messages_hash": "609bcf9d7650dd0a8c1365714089d791242fb1d609e1ec4319688074428bdd09",
+              "manifest_hash": "cc513e9ac661bd4f9b161902b9d0facdd401a7c2210c7f309aefd7d7f65dde30",
+              "background_encoding": "background-rows/v3"
+            },
+            "author": {
+              "L": 49864,
+              "U": 52910,
+              "messages_hash": "3d6ae8c6a8ff0336e2f3d4263f26f4996932e12b21ca943e5f43c3aea297c950",
+              "manifest_hash": "5a0567ae921568f32dd4dadad4ca1a01f4a1a2a49e0a433aed3e01a763b74479",
+              "background_encoding": "background-rows/v3"
+            },
+            "narrative": {
+              "L": 49864,
+              "U": 52910,
+              "messages_hash": "3d6ae8c6a8ff0336e2f3d4263f26f4996932e12b21ca943e5f43c3aea297c950",
+              "manifest_hash": "5a0567ae921568f32dd4dadad4ca1a01f4a1a2a49e0a433aed3e01a763b74479",
+              "background_encoding": "background-rows/v3"
+            },
+            "roles": {
+              "L": 48701,
+              "U": 51724,
+              "messages_hash": "8dca3428a94903fd461286da50344952ca1b8a6d894df54afab2eec07350f2c4",
+              "manifest_hash": "3934b62f5406f7c1114e503b42ccb4c4bca2e7dd44a0c29a3466cfd0b0a84915",
+              "background_encoding": "background-rows/v3"
+            }
+          },
+          "original_encoding_U": 62311,
+          "followup_U": 52272,
+          "final_manifest_valid": true
+        },
+        {
+          "object_index": 10,
+          "pairs": 4,
+          "stages": {
+            "baseline": {
+              "L": 53084,
+              "U": 56194,
+              "messages_hash": "514bdc2225d63ed8e58893207a65c3cdb4ab9fdd91508db7ce27ec18c2d8fba8",
+              "manifest_hash": "62a9993abe296ccbafc70031cd950e7bf2ba643515b0189b729d01cdcd0bb82a",
+              "background_encoding": "background-rows/v3"
+            },
+            "author": {
+              "L": 49841,
+              "U": 52886,
+              "messages_hash": "0e7691a470fbf05eb7ded4b63887034193cf55a1fd5e9e6611e31589fd149f8c",
+              "manifest_hash": "bb80041e605eaf9f4014f19506cd90b51408ac5189750fbe1023b7358235db49",
+              "background_encoding": "background-rows/v3"
+            },
+            "narrative": {
+              "L": 49841,
+              "U": 52886,
+              "messages_hash": "0e7691a470fbf05eb7ded4b63887034193cf55a1fd5e9e6611e31589fd149f8c",
+              "manifest_hash": "bb80041e605eaf9f4014f19506cd90b51408ac5189750fbe1023b7358235db49",
+              "background_encoding": "background-rows/v3"
+            },
+            "roles": {
+              "L": 48678,
+              "U": 51700,
+              "messages_hash": "c23e9fcda0d1d53f2f3c5d06f4c3d3763faac5146f1ab1767530c164b82986f2",
+              "manifest_hash": "ff6fcdfa93985227ea8e18d103ab8813bd7aebe93e20b2df980f508bb9054d8a",
+              "background_encoding": "background-rows/v3"
+            }
+          },
+          "original_encoding_U": 62287,
+          "followup_U": 52232,
+          "final_manifest_valid": true
+        },
+        {
+          "object_index": 11,
+          "pairs": 4,
+          "stages": {
+            "baseline": {
+              "L": 53066,
+              "U": 56176,
+              "messages_hash": "1893c7f92813f0b501d4fa5ec1832e6b44ca8848469c4f35e42575c482d9f1e9",
+              "manifest_hash": "a4f62daddaccaf9e235f501a5b160d2042f7accf7d5b874753cca42c83937f52",
+              "background_encoding": "background-rows/v3"
+            },
+            "author": {
+              "L": 49823,
+              "U": 52868,
+              "messages_hash": "ef595d8f6355037e922f3b04a835934205c7d333e09582d022cc1b69246840ef",
+              "manifest_hash": "45e332bc8cfbb8f624512643dbc7db8e28147ff4ecf9fc30836e220bbb766c31",
+              "background_encoding": "background-rows/v3"
+            },
+            "narrative": {
+              "L": 49823,
+              "U": 52868,
+              "messages_hash": "ef595d8f6355037e922f3b04a835934205c7d333e09582d022cc1b69246840ef",
+              "manifest_hash": "45e332bc8cfbb8f624512643dbc7db8e28147ff4ecf9fc30836e220bbb766c31",
+              "background_encoding": "background-rows/v3"
+            },
+            "roles": {
+              "L": 48660,
+              "U": 51682,
+              "messages_hash": "420fc2e17bb7dac4e9d0a0eaf31df886b3db963128c66e3c1fd4e6c25bf8fa8b",
+              "manifest_hash": "a30668d0a67ac7823363b56dd8a2d92bc227a8f745a294edd38453cb838c8bee",
+              "background_encoding": "background-rows/v3"
+            }
+          },
+          "original_encoding_U": 62268,
+          "followup_U": 52202,
+          "final_manifest_valid": true
+        },
+        {
+          "object_index": 12,
+          "pairs": 4,
+          "stages": {
+            "baseline": {
+              "L": 53065,
+              "U": 56175,
+              "messages_hash": "e48e5d849b201a39b4f1de50231f02918a916bbd819ac7605aae8f665ce0b82e",
+              "manifest_hash": "cad80b16657394f558ed992a93960efb13b4c3c61877ac44ea3f7c2828190a31",
+              "background_encoding": "background-rows/v3"
+            },
+            "author": {
+              "L": 49822,
+              "U": 52867,
+              "messages_hash": "5992782c27b03ab666f95712daa8f2360a77e92c6d3736e110d1fc76379a4d93",
+              "manifest_hash": "07804a0a7a0f51855a0b58f4f89e49f8af4372909c3c522bae386747b2f67655",
+              "background_encoding": "background-rows/v3"
+            },
+            "narrative": {
+              "L": 49822,
+              "U": 52867,
+              "messages_hash": "5992782c27b03ab666f95712daa8f2360a77e92c6d3736e110d1fc76379a4d93",
+              "manifest_hash": "07804a0a7a0f51855a0b58f4f89e49f8af4372909c3c522bae386747b2f67655",
+              "background_encoding": "background-rows/v3"
+            },
+            "roles": {
+              "L": 48659,
+              "U": 51681,
+              "messages_hash": "1b2f29f47561eb21a352a8ff0549aa7ab1a123b9ce104358ece6c5af59225db0",
+              "manifest_hash": "dc78236bc546cf8b452f3d87e0937d33dc5f3153c476c5d6a7383de3af6b4e91",
+              "background_encoding": "background-rows/v3"
+            }
+          },
+          "original_encoding_U": 62268,
+          "followup_U": 52201,
+          "final_manifest_valid": true
+        },
+        {
+          "object_index": 13,
+          "pairs": 4,
+          "stages": {
+            "baseline": {
+              "L": 53089,
+              "U": 56199,
+              "messages_hash": "81d3998cd09dad5caa7112b0cfd1a8a8bda3f2cfc1e5f7ba447a556dd234da47",
+              "manifest_hash": "44de50e657928eb4c850d5341113ade7713c83b03e8ed7edc4dde442c217e2b3",
+              "background_encoding": "background-rows/v3"
+            },
+            "author": {
+              "L": 49846,
+              "U": 52891,
+              "messages_hash": "94cf614a55e7a56e8951f844253d800f0a525eff3d53d214652eebdaaf700370",
+              "manifest_hash": "896c0cf8a1629279becc1c426d217c38b8795897115b9505ad5e61b1b8ccd808",
+              "background_encoding": "background-rows/v3"
+            },
+            "narrative": {
+              "L": 49846,
+              "U": 52891,
+              "messages_hash": "94cf614a55e7a56e8951f844253d800f0a525eff3d53d214652eebdaaf700370",
+              "manifest_hash": "896c0cf8a1629279becc1c426d217c38b8795897115b9505ad5e61b1b8ccd808",
+              "background_encoding": "background-rows/v3"
+            },
+            "roles": {
+              "L": 48683,
+              "U": 51705,
+              "messages_hash": "82e2feca6002d6d4ee7a61da69410c18a408f440b37296e944192a3db249f689",
+              "manifest_hash": "55d54a1077db2a51719cabf6eaca05d22fbee5660a395e14a1000e909d663cba",
+              "background_encoding": "background-rows/v3"
+            }
+          },
+          "original_encoding_U": 62293,
+          "followup_U": 52242,
+          "final_manifest_valid": true
+        },
+        {
+          "object_index": 14,
+          "pairs": 4,
+          "stages": {
+            "baseline": {
+              "L": 53065,
+              "U": 56175,
+              "messages_hash": "f5bcc6f3b5c23418f64788d1fb0e662e4d233ef83e8463e4931eab1a1e43e226",
+              "manifest_hash": "d7b884157d46bcffd8416f245f0dd1fb17fab561c9a93f19538018aa4ed7de0d",
+              "background_encoding": "background-rows/v3"
+            },
+            "author": {
+              "L": 49822,
+              "U": 52867,
+              "messages_hash": "feda58d5b901eaf513da6590136ff249ab4aa9084cdfb7205068cf197530e760",
+              "manifest_hash": "bd9ae0715c77ec3391ebd8db845ea5659eebf6d3d3cbe4413ae5dc11dfd37f53",
+              "background_encoding": "background-rows/v3"
+            },
+            "narrative": {
+              "L": 49822,
+              "U": 52867,
+              "messages_hash": "feda58d5b901eaf513da6590136ff249ab4aa9084cdfb7205068cf197530e760",
+              "manifest_hash": "bd9ae0715c77ec3391ebd8db845ea5659eebf6d3d3cbe4413ae5dc11dfd37f53",
+              "background_encoding": "background-rows/v3"
+            },
+            "roles": {
+              "L": 48659,
+              "U": 51681,
+              "messages_hash": "aba90648338293148fa80099ba78d183288b4f76e9e2ac3c247b37b307931f9c",
+              "manifest_hash": "716845439c44321a586d9022cfef9a972134fd14f448ad0f1fbcaeeb33fbbe6b",
+              "background_encoding": "background-rows/v3"
+            }
+          },
+          "original_encoding_U": 62268,
+          "followup_U": 52201,
+          "final_manifest_valid": true
+        },
+        {
+          "object_index": 15,
+          "pairs": 4,
+          "stages": {
+            "baseline": {
+              "L": 53090,
+              "U": 56200,
+              "messages_hash": "ab0c9079f3aa9db454ff3ca27363229a8a5e6f34f6316f822f97c40b2c4b1ba7",
+              "manifest_hash": "a32459aa7c443ab41cd9f13db265107851b9e3f1b4bce406b1d4e59d7f9cbd47",
+              "background_encoding": "background-rows/v3"
+            },
+            "author": {
+              "L": 49847,
+              "U": 52892,
+              "messages_hash": "4ef9d51f3075e7848ffac17fba3ba1be74105e03769ed00cea91a162a7fb1912",
+              "manifest_hash": "15b7cf5debf84da7d6a7402c7ff308cfe67d91b0e3c99533b9ddf2ab04ff06e7",
+              "background_encoding": "background-rows/v3"
+            },
+            "narrative": {
+              "L": 49847,
+              "U": 52892,
+              "messages_hash": "4ef9d51f3075e7848ffac17fba3ba1be74105e03769ed00cea91a162a7fb1912",
+              "manifest_hash": "15b7cf5debf84da7d6a7402c7ff308cfe67d91b0e3c99533b9ddf2ab04ff06e7",
+              "background_encoding": "background-rows/v3"
+            },
+            "roles": {
+              "L": 48684,
+              "U": 51706,
+              "messages_hash": "00c7d0fa2c4a0cb06ee45214a68661d5b4ce7229a4c3b0035edf9707d91a7233",
+              "manifest_hash": "ffedba1fa5ab83c8cd868390855c528938b761be9ab3006baa250437274c14e8",
+              "background_encoding": "background-rows/v3"
+            }
+          },
+          "original_encoding_U": 62293,
+          "followup_U": 52243,
+          "final_manifest_valid": true
+        },
+        {
+          "object_index": 16,
+          "pairs": 4,
+          "stages": {
+            "baseline": {
+              "L": 53083,
+              "U": 56193,
+              "messages_hash": "316f25c9bb4be51945850ea16e1e70ff86f7073b0cd0191fe129adb41f5a1836",
+              "manifest_hash": "06713823928a8b7d3d77397bee8f6158cb86663405fba9f503d035a8113723f5",
+              "background_encoding": "background-rows/v3"
+            },
+            "author": {
+              "L": 49840,
+              "U": 52885,
+              "messages_hash": "bcfe0cee4075c355ec294c35b017df2f62dffbc37f2741e6468ce72327181f74",
+              "manifest_hash": "469d9c13298fad2a57d37f3a6c4561763481ba08ddac83405d1100cee12a1af9",
+              "background_encoding": "background-rows/v3"
+            },
+            "narrative": {
+              "L": 49840,
+              "U": 52885,
+              "messages_hash": "bcfe0cee4075c355ec294c35b017df2f62dffbc37f2741e6468ce72327181f74",
+              "manifest_hash": "469d9c13298fad2a57d37f3a6c4561763481ba08ddac83405d1100cee12a1af9",
+              "background_encoding": "background-rows/v3"
+            },
+            "roles": {
+              "L": 48677,
+              "U": 51699,
+              "messages_hash": "65b4a62243b2f82cfc02246ad2149d85b84df364c1411c2bfce75d57391c4c99",
+              "manifest_hash": "346245533fa0f64fe1e14ed82ac6860bd0414730559c6796fe570fd8816903d4",
+              "background_encoding": "background-rows/v3"
+            }
+          },
+          "original_encoding_U": 62293,
+          "followup_U": 52236,
+          "final_manifest_valid": true
+        },
+        {
+          "object_index": 17,
+          "pairs": 4,
+          "stages": {
+            "baseline": {
+              "L": 53083,
+              "U": 56193,
+              "messages_hash": "2fd9ee0af8b37cf583effbf5ee2d6b9c5e3d1221610cf3d1ca7e67b4a78d0723",
+              "manifest_hash": "3e502291fd53db7111d273cbb925ca6a2336c422cbea69b16a1e49c42a90fa11",
+              "background_encoding": "background-rows/v3"
+            },
+            "author": {
+              "L": 49840,
+              "U": 52885,
+              "messages_hash": "26ae06f29daf7b8ad681e0b7533d1dd95f27425faa398625d018df10b2495005",
+              "manifest_hash": "210f0974e34b786a4be1892657351484e55dc4cdf963731b05b5bb3e511458f9",
+              "background_encoding": "background-rows/v3"
+            },
+            "narrative": {
+              "L": 49840,
+              "U": 52885,
+              "messages_hash": "26ae06f29daf7b8ad681e0b7533d1dd95f27425faa398625d018df10b2495005",
+              "manifest_hash": "210f0974e34b786a4be1892657351484e55dc4cdf963731b05b5bb3e511458f9",
+              "background_encoding": "background-rows/v3"
+            },
+            "roles": {
+              "L": 48677,
+              "U": 51699,
+              "messages_hash": "479409ce2851f706d5a57082441f2a4cec1198b48744b4230daa6b6b13035eef",
+              "manifest_hash": "e7c0080fffa17c0c72ce551f7dac4ccf05a7730c683259b1a44796596984dcfc",
+              "background_encoding": "background-rows/v3"
+            }
+          },
+          "original_encoding_U": 62287,
+          "followup_U": 52231,
+          "final_manifest_valid": true
+        },
+        {
+          "object_index": 18,
+          "pairs": 4,
+          "stages": {
+            "baseline": {
+              "L": 53071,
+              "U": 56181,
+              "messages_hash": "e58980e05af33ca8949b6c7d2f41232f16dd7ab0e228b98a7e8e93f72128b7ff",
+              "manifest_hash": "d3afab880cd501267d14943b567ee423de5ebf155ccdc025db3639df89d4421e",
+              "background_encoding": "background-rows/v3"
+            },
+            "author": {
+              "L": 49828,
+              "U": 52873,
+              "messages_hash": "2bd81bdf6067f695b7c8cb6f1422321f5773901f58860edbc85451a78b4b525c",
+              "manifest_hash": "66d92507ac53f9ebecf7de4440064d572fd9bb96bd2f686249e50d1bbb3f4ae7",
+              "background_encoding": "background-rows/v3"
+            },
+            "narrative": {
+              "L": 49828,
+              "U": 52873,
+              "messages_hash": "2bd81bdf6067f695b7c8cb6f1422321f5773901f58860edbc85451a78b4b525c",
+              "manifest_hash": "66d92507ac53f9ebecf7de4440064d572fd9bb96bd2f686249e50d1bbb3f4ae7",
+              "background_encoding": "background-rows/v3"
+            },
+            "roles": {
+              "L": 48665,
+              "U": 51687,
+              "messages_hash": "f0a5f58830d88d874b8edd596dbc492672de9df6a59ea24269a226c5212f04ac",
+              "manifest_hash": "86bc260f3aa95aca8d296a28e86e2a88fd28b63cde6c9c0459d5b5e694e6a605",
+              "background_encoding": "background-rows/v3"
+            }
+          },
+          "original_encoding_U": 62281,
+          "followup_U": 52215,
+          "final_manifest_valid": true
+        }
+      ],
+      "baseline_background_encoding": "background-rows/v3",
+      "original_background_encoding": "background-rows/v2",
+      "maximum_U": {
+        "baseline": 56218,
+        "author": 52910,
+        "narrative": 52910,
+        "roles": 51724
+      },
+      "savings": {
+        "author": 3308,
+        "narrative": 0,
+        "roles": 1186
+      },
+      "headroom": -4108,
+      "maximum_followup_U": 52272,
+      "maximum_original_encoding_U": 62311
+    }
+  ],
+  "historical_replay": [
+    {
+      "messages_equal": true,
+      "manifest_equal": true,
+      "messages_hash": "b2cff74016892c5ed4a40cc907e84d9bddf37738171e1eaa45fe570c26414dee"
+    },
+    {
+      "messages_equal": true,
+      "manifest_equal": true,
+      "messages_hash": "5cfffa68e7291cd37c804a36049fc5cc53d01dd9891d6fc42ee0d95ffa06cdf1"
+    },
+    {
+      "messages_equal": true,
+      "manifest_equal": true,
+      "messages_hash": "6af494149d09b0febed82b0482aef296d3579b483d284fb6a9424cc45d9e5257"
+    },
+    {
+      "messages_equal": true,
+      "manifest_equal": true,
+      "messages_hash": "703ec2b564b56711a0e6ef5a41b77adb22feb7ec74c45311b031e9096d9b0acb"
+    },
+    {
+      "messages_equal": true,
+      "manifest_equal": true,
+      "messages_hash": "4da93b70956b703da475b2e766067e7c1c06d1ffb61de2850256b09a5a686bb3"
+    }
+  ],
+  "result_hash": "f4216f1b523fd74e228b9f18e91bac322257d86bc21eb164af413b17d0a8c63c"
+}

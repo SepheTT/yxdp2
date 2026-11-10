@@ -64,7 +64,7 @@ class BackgroundPG(unittest.TestCase):
         self.assertEqual(report['completion']['model_pairs'],6)
         self.assertEqual(len(ledger),1)
         resource=json.loads(ledger[0]['frozen_input_json']);req=resource['request']
-        self.assertEqual(req['manifest']['schema_version'],'sent_manifest/v2')
+        self.assertEqual(req['manifest']['schema_version'],'sent_manifest/v3')
         self.assertEqual(inputs.validate_manifest(req['manifest']),req['messages'])
         self.assertEqual(sum(m['kind']=='source_row' for m in req['manifest']['host_map'].values()),32)
         self.assertTrue(all(any(b['role']=='background' and b['wire_ref'].startswith('E') for b in item['basis']) for item in report['items']))
