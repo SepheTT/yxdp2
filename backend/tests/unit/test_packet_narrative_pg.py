@@ -95,6 +95,34 @@ class NarrativePG(unittest.TestCase):
         self.assertEqual(again['preparation_ref']['new_calls'],0)
         validate_saved(again)
 
+    def test_narrative_time_is_charged_to_the_frozen_whole_record_budget(self):
+        from app.services.tool_loop_budget import ToolLoopBudget
+        elapsed = [0]
+        seen = []
+        original_init, original_model = ToolLoopBudget.__init__, self.model
+        def initialize(budget,*args,**kwargs):
+            original_init(budget,*args,**kwargs)
+            clock = budget.clock
+            budget.clock = lambda:clock()+elapsed[0]
+        def model(messages,tools,**kwargs):
+            stage = kwargs.get('source_context',{}).get('stage')
+            if stage == store.NARRATIVE_PROFILE and not elapsed[0]:
+                elapsed[0] = 1200  # No sleep/model: advance only the owning clock.
+            budget = ACTIVE_TOOL_LOOP_BUDGET.get()
+            seen.append((stage,budget.started,budget.remaining(),budget.frozen_limits['T']))
+            return original_model(messages,tools,**kwargs)
+        with patch.object(ToolLoopBudget,'__init__',initialize), patch.object(self,'model',side_effect=model):
+            parent,report,_ = self.exercise()
+        self.assertTrue(self.extract_calls)
+        self.assertTrue(self.requests)
+        self.assertEqual((report['completion']['expected_pairs'],report['completion']['model_pairs']),(15,15))
+        self.assertEqual(len({started for _,started,_,_ in seen}),1)
+        self.assertTrue(all(3000 < remaining < 3300 and cap == 5100 for _,_,remaining,cap in seen))
+        self.assertIn(store.NARRATIVE_PROFILE,{stage for stage,_,_,_ in seen})
+        self.assertIn('check_packet_v2',{stage for stage,_,_,_ in seen})
+        frozen = json.loads(parent['skill_version_snapshot_json'])['_runtime_limits']
+        self.assertEqual((frozen['object_count'],frozen['T']),(5,5100))
+
     def test_policy_reprocesses_signed_raw_response_without_new_extraction_or_attempt(self):
         # Model stubs still use the real preparation/ledger/budget owners.
         self.set_rows(2)

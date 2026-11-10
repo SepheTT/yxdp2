@@ -369,6 +369,33 @@ def workflow_tool_budget(base, workflow):
         'workflow':deepcopy(workflow)}
 
 
+def freeze_packet_record_time_budget(conn, run_id, *, objects):
+    """Complete the v2 launch budget once navigation knows the whole record.
+
+    Preparation and judgement spend this same wall clock. Only time scales;
+    the packet's explicit capacity and token pools remain independently frozen.
+    """
+    from app.core.database import fetch_one, loads_json, dumps_json
+    row = fetch_one(conn, '''SELECT skill_version_snapshot_json,options_json FROM general_runs
+        WHERE run_id=%s FOR NO KEY UPDATE''', (run_id,))
+    snapshot = loads_json((row or {}).get('skill_version_snapshot_json'), {}) or {}
+    frozen = snapshot.get('_runtime_limits')
+    if not isinstance(frozen, dict) or not frozen.get('packet_v2') or frozen.get('route') != 'record':
+        return frozen
+    if frozen.get('T_source') == 'record_object_formula' or (loads_json(row['options_json'], {}) or {}).get('_packet_parent_started_at'):
+        # Recovery never extends a completed freeze, including historical runs
+        # which already began execution under their original one-object cap.
+        return frozen
+    derived = derive_budget({k:frozen[k] for k in ('S','O','capacity_source')},
+        route=frozen['route'], checks=frozen['checks'], objects=objects, concurrency=frozen['concurrency'])
+    frozen = {**frozen, **{k:derived[k] for k in ('object_count','item_seconds','T')},
+        'T_source':'record_object_formula'}
+    snapshot['_runtime_limits'] = frozen
+    execute(conn, 'UPDATE general_runs SET skill_version_snapshot_json=%s WHERE run_id=%s',
+        (dumps_json(snapshot), run_id))
+    return frozen
+
+
 def apply_budget(loop, frozen, *, objects=None):
     if not isinstance(frozen, dict) or frozen.get('schema_version') != 'runtime-limits/v1':
         return False
@@ -385,7 +412,8 @@ def apply_budget(loop, frozen, *, objects=None):
             # One object of a batch: its fair share of the shared pool, so a heavy
             # object degrades only itself instead of starving the objects after it.
             loop.max_total_input = -(-budget['C'] // budget['object_count'])
-    loop.max_seconds = budget['item_seconds'] if objects is None else budget['T'] - 600
+    whole_run = objects is not None or bool(budget.get('packet_v2'))
+    loop.max_seconds = budget['T'] - 600 if whole_run else budget['item_seconds']
     if frozen.get('parent_deadline_at'):
         from datetime import datetime, timezone
         deadline = datetime.fromisoformat(frozen['parent_deadline_at'].replace('Z','+00:00'))
@@ -401,7 +429,7 @@ def apply_budget(loop, frozen, *, objects=None):
             dict(key='object_count', value=budget.get('object_count'), source='frozen',
                 basis='ceil(C/object_count)' if objects is None and budget.get('object_count', 1) > 1 else None)]),
         T=dict(source='frozen', origin='platform_default', constraints=[
-            dict(key='item_seconds' if objects is None else 'T-600', value=budget['item_seconds'] if objects is None else budget['T']-600,
+            dict(key='T-600' if whole_run else 'item_seconds', value=budget['T']-600 if whole_run else budget['item_seconds'],
                 source='frozen'), dict(key='parent_deadline_at', value=frozen.get('parent_deadline_at'), source='frozen')]))
     if loop.max_output:
         loop.final_output_tokens = min(loop.final_output_tokens, loop.max_output)

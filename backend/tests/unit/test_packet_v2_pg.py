@@ -134,6 +134,39 @@ class PacketV2PG(unittest.TestCase):
         self.assertEqual(output['completion'],report['completion'])
         self.assertEqual(output['items'],report['items'])
 
+    def test_25_objects_four_checks_freeze_scaled_time_and_recover_the_same_snapshot(self):
+        from app.services.runtime_limits import freeze_packet_record_time_budget, apply_budget
+        from app.services.tool_loop_budget import ToolLoopBudget, ACTIVE_TOOL_LOOP_BUDGET
+        self.set_rows(25)
+        v = version(4)
+        self.content.update({k:deepcopy(v[k]) for k in ('skill_config','output_schema','logic_notes')})
+        self.content['skill_config']['packet_runtime']['concurrency'] = 4
+        self.content['output_schema']['result_contract']['source_rows']['selections'][0]['data_types'] = ['MEDICATION']
+        self.content['skill_config']['material_plan']['fact_preparation']['source_sets'][0]['data_types'] = ['MEDICATION']
+        self.create_version()
+        seen = []
+        original = self.model
+        def model(*args,**kwargs):
+            budget = ACTIVE_TOOL_LOOP_BUDGET.get()
+            seen.append((budget.max_seconds,budget.frozen_limits['object_count']))
+            return original(*args,**kwargs)
+        with patch.object(self,'model',side_effect=model):
+            parent,report,_ = self.exercise(resume=True)
+        self.assertEqual((report['completion']['expected_pairs'],report['completion']['model_pairs']),(100,100))
+        frozen = json.loads(parent['skill_version_snapshot_json'])['_runtime_limits']
+        self.assertEqual((frozen['object_count'],frozen['concurrency'],frozen['T']),(25,4,6900))
+        self.assertEqual(frozen['C'],self.content['skill_config']['packet_runtime']['total_token_limit'])
+        self.assertTrue(seen)
+        self.assertTrue(all(seconds > 6000 and objects == 25 for seconds,objects in seen))
+        with self.connection() as conn:
+            self.assertEqual(freeze_packet_record_time_budget(conn,parent['run_id'],objects=1),frozen)
+            saved = conn.execute('SELECT skill_version_snapshot_json FROM general_runs WHERE run_id=%s',
+                (parent['run_id'],)).fetchone()
+        self.assertEqual(json.loads(saved['skill_version_snapshot_json'])['_runtime_limits'],frozen)
+        loop = ToolLoopBudget(SimpleNamespace())
+        apply_budget(loop,frozen)
+        self.assertEqual(loop.max_seconds,6300)
+
     def test_execution_owns_one_full_snapshot_validation_and_closes_it(self):
         from app.services import patient_record_bound_snapshot as bound
         from app.services import patient_record_snapshots as snapshots
