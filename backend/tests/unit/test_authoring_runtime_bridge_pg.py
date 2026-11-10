@@ -122,6 +122,25 @@ class BridgePGTests(unittest.TestCase):
                     reopened=forms.reopen_version_form(conn,skill_id=result['skill_id'],version_id=result['version_id'],create_request_id=str(uuid4()),user_id=self.owner,is_admin=True)
                     self.assertEqual(reopened['authoring_checkpoint']['checkpoint_id'],d['authoring_checkpoint']['checkpoint_id'])
 
+    def test_new_proposal_defaults_to_full_background_through_save_and_generation(self):
+        d=self.drafted()
+        data=self.client().get(self.path(d)+'/bridge').json()['data']
+        self.assertNotIn('background_mode',data['suggestions'])
+        payload=self.choices(d);payload['confirmation'].pop('background_mode')
+        saved=self.save(d,payload)
+        self.assertNotIn('background_mode',saved['confirmation'])
+        self.assertEqual(self.client().get(self.path(d)+'/bridge').json()['data']['confirmation'],saved['confirmation'])
+        with self.connection() as conn:
+            row=conn.execute('SELECT generation_json FROM authoring_form_drafts WHERE form_draft_id=%s',(d['form_draft_id'],)).fetchone()
+            self.assertEqual(row['generation_json']['runtime_bridge']['confirmation_hash'],
+                bridge.digest(bridge.effective_confirmation(payload['confirmation'],d['authoring_checkpoint'])))
+        prepared=self.prepare(d)
+        self.assertNotIn('background_selection',prepared['candidate']['skill_spec'])
+        result=self.generate(d,prepared)
+        with self.connection() as conn:
+            version=conn.execute('SELECT skill_config_json FROM skill_versions WHERE skill_version_id=%s',(result['version_id'],)).fetchone()
+            self.assertNotIn('background_selection',json.loads(version['skill_config_json']))
+
     def test_relevant_confirmation_refresh_generation_and_version_baseline_keep_selection(self):
         self.caps['packet_runtime']['background_selection']=dict(thinking='disabled',max_tokens=8192,output_reserve_tokens=8192)
         d=self.drafted();payload=self.choices(d);payload['confirmation']['background_mode']='author_relevant'

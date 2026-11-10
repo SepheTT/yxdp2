@@ -101,7 +101,7 @@ def propose(checkpoint, capabilities, *, source_id=None, required_source_ids=())
         fail('bridge_source_changed', '已确认的参考记录类别已经变化，请重新核对。')
     background = list(dict.fromkeys([source_id, *required_source_ids])) if source_id else None
     confirmation = BridgeConfirmation(checkpoint_id=checkpoint['checkpoint_id'], capabilities_hash=capabilities_hash(capabilities),
-        target=dict(source_id=source_id), background_source_ids=background, background_mode='author_relevant', columns=columns).model_dump(mode='json')
+        target=dict(source_id=source_id), background_source_ids=background, columns=columns).model_dump(mode='json')
     return dict(confirmation=confirmation, aspects=aspects, labels=a['C10']['labels'],
         reference_questions=ambiguous, object_requirement=a['C2'], records_requirement=a['C4'],
         sources=[{**{k: s[k] for k in ('id', 'label', 'unit_label')}, 'target_supported':s.get('target_supported', True)} for s in sources],

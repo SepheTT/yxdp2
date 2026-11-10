@@ -44,6 +44,19 @@ def runtime_reference():
 
 
 class BridgeCompilerTests(unittest.TestCase):
+    def test_new_proposal_defaults_to_full_background_with_legacy_confirmation_identity(self):
+        cp=checkpoint('medication');caps=FIX['capabilities']()
+        proposed=bridge.propose(cp,caps,source_id='orders')['confirmation']
+        self.assertNotIn('background_mode',proposed)
+        self.assertEqual(proposed['background_source_ids'],['orders'])
+        c=confirmation(cp);c.pop('background_mode')
+        proposed.update(target=c['target'],background_source_ids=c['background_source_ids'],
+            label_categories=c['label_categories'],object_unit=c['object_unit'])
+        self.assertEqual(bridge.effective_confirmation(proposed,cp),bridge.effective_confirmation(c,cp))
+        compiled=bridge.compile_bridge(cp,proposed,caps,name='x')
+        self.assertNotIn('background_selection',compiled['candidate']['skill_spec'])
+        self.assertEqual(compiled,bridge.compile_bridge(cp,c,caps,name='x'))
+
     def test_background_selection_uses_checkpoint_words_and_survives_draft_projection(self):
         from app.schemas.general_authoring import SkillDraftSpec
         from app.services.general_authoring_service import _draft_skill_config
@@ -66,10 +79,9 @@ class BridgeCompilerTests(unittest.TestCase):
         legacy={k:v for k,v in c.items() if k!='background_mode'}
         self.assertEqual(bridge.effective_confirmation(legacy,cp),bridge.effective_confirmation(legacy,changed))
 
-    def test_background_selection_recommendation_old_confirmation_and_approval_gap(self):
+    def test_background_selection_old_confirmation_and_approval_gap(self):
         from app.schemas.authoring_form import BridgeConfirmation
         cp=checkpoint('medication');caps=FIX['capabilities']();c=confirmation(cp)
-        self.assertEqual(bridge.propose(cp,caps)['confirmation']['background_mode'],'author_relevant')
         c.pop('background_mode')
         old=BridgeConfirmation.model_validate(c).model_dump(mode='json')
         self.assertNotIn('background_mode',old)
