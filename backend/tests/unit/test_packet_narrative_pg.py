@@ -95,7 +95,11 @@ class NarrativePG(unittest.TestCase):
             import httpx
             raise httpx.HTTPStatusError('synthetic auth refusal',request=httpx.Request('POST','http://127.0.0.1:9'),response=httpx.Response(401))
         values=[proposal(u['text'],ref=u['ref'],columns=u.get('column_ids',[c['id'] for c in body['columns']])) for u in body['materials']]
-        return dict(content=json.dumps(dict(schema_version=narrative.SCHEMA,segment_id=body['segment_id'],facts=values),ensure_ascii=False),
+        answer = dict(schema_version=narrative.SCHEMA,facts=values)
+        if 'segment_id' in body:
+            answer['segment_id'] = body['segment_id']
+        if self.extract_mode=='wrong_segment_id':answer['segment_id']='f'*63
+        return dict(content=json.dumps(answer,ensure_ascii=False),
             finish_reason='stop',usage=dict(prompt_tokens=10,completion_tokens=10))
 
     def test_real_preparation_checkpoint_manifest_readback_and_cross_run_cache(self):
@@ -119,6 +123,24 @@ class NarrativePG(unittest.TestCase):
         self.assertEqual(again['preparation_ref']['preparation_key'],ref['preparation_key'])
         self.assertEqual(again['preparation_ref']['new_calls'],0)
         validate_saved(again)
+
+    def test_host_identity_mismatch_is_audited_and_cache_resume_do_not_resend(self):
+        self.extract_mode='wrong_segment_id'
+        parent,report,_=self.exercise(resume=True)
+        self.assertEqual(report['completion']['model_pairs'],15)
+        self.assertTrue(all('segment_id' not in call for call in self.extract_calls))
+        segments=report['preparation_coverage']['narrative']['segments']
+        self.assertTrue(all(s['identity_warnings'][0]['code']=='narrative_segment_id_mismatch_ignored' for s in segments))
+        with self.connection() as conn:
+            before=store.narrative_items(conn,report['preparation_ref']['preparation_key'])
+        calls=len(self.extract_calls)
+        _,again,_=self.exercise()
+        self.assertEqual(len(self.extract_calls),calls)
+        self.assertEqual(again['preparation_ref']['new_calls'],0)
+        self.assertEqual(again['preparation_coverage']['narrative']['segments'],segments)
+        with self.connection() as conn:
+            after=store.narrative_items(conn,report['preparation_ref']['preparation_key'])
+        self.assertEqual([r['attempts_json'] for r in before],[r['attempts_json'] for r in after])
 
     def test_narrative_time_is_charged_to_the_frozen_whole_record_budget(self):
         from app.services.tool_loop_budget import ToolLoopBudget
@@ -459,7 +481,9 @@ class NarrativePG(unittest.TestCase):
                             return httpx.Response(503 if mode=='sent_5xx' else 429,json=error,headers={'Retry-After':'0'},request=httpx.Request('POST',target.url))
                         body=json.loads(messages[1]['content'])
                         facts=[proposal(u['text'],ref=u['ref'],columns=u.get('column_ids',[c['id'] for c in body['columns']])) for u in body['materials']]
-                        content=json.dumps(dict(schema_version=narrative.SCHEMA,segment_id=body['segment_id'],facts=facts),ensure_ascii=False)
+                        answer=dict(schema_version=narrative.SCHEMA,facts=facts)
+                        if 'segment_id' in body:answer['segment_id']=body['segment_id']
+                        content=json.dumps(answer,ensure_ascii=False)
                         return httpx.Response(200,json=dict(choices=[dict(message=dict(content=content),finish_reason='stop')],usage=dict(prompt_tokens=10,completion_tokens=10)),request=httpx.Request('POST',target.url))
                     with patch('app.services.packet_v2_contract.resolve_target',return_value=target),\
                             patch('app.core.database.get_conn',self.connection),\

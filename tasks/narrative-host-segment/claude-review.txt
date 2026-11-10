@@ -1,0 +1,84 @@
+```
+病程整理宿主段身份修复 · 独立只读审查结果
+
+implementation verdict: APPROVE
+
+结论：没有 P0/P1 问题。新冻结快照的请求不再发 segment_id，也不再要求模型抄回；回了错的 ID 只留警告。段、单元、栏目和原文找回都只认这次封存的请求。没带新字段的旧快照，代码路径与改前逐字等价，运行时 owner 没有改动。有两处要补：159 项回归跑在最终字节之前（见“证据”），真实小样还没发。这两处都不改变代码结论。
+
+锚点
+  工作区：/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp
+  分支：fix/narrative-host-segment；HEAD = 基线 a34565ef70384fd177d48717c314dec4e256ac18
+  diff：未提交，6 个 backend 文件，+158/-8；git diff --check 我已重跑，通过
+  只读：没改文件/分支/库/服务，没跑测试，没调模型，没读 .env、旧产物或患者原文
+
+一、五个核查点（都是我自己读代码得出的）
+
+1. 契约字段是否进入新冻结身份：是
+  - per_check_packet_contract.py:394-395 只在新冻结时写入 narrative_request_contract=host-segment/v1；:405-406 的 packet_spec_hash/snapshot_hash 会把它算进去。
+  - packet_v2_contract.py:20-29：进入 BOUND_FIELDS，但只在快照里有这个字段时才投影。历史快照不补默认；全仓只用 .get 读取，没有 setdefault。
+  - 请求封存：segment_request 把契约写进 request（packet_narrative_preparation.py:146-147）。request 同时进入 plan_json、台账 frozen_input_json 和响应检查点签名（packet_narrative_runtime.py:251）。
+  - 缓存隔离：preparation_key 算法没变（:231-234），但它含 plan_hash，plan_hash 又含新 messages 和契约字段，所以新旧计划自然隔离。
+  - 没复用 input_projection：用的是独立字段，所以原故障快照（input_projection=v2、没有新字段）仍走旧分支。
+  - 全仓 freeze_packet_version 只有一处调用（general_task_service.py:524），不存在“重新冻结再比对”导致历史快照失配的路径。
+
+2. 新处理只认封存请求：是
+  - 单元只从 request.unit_map 查（:285）；栏目只接受该单元的 column_ids（:297）；原文找回仍要求在实送单元范围内唯一、连续（recover :39-56，未改）。
+  - 宿主段与请求段不一致、或契约值未知，都直接报错（:262-266）。顶层形状仍严格：只允许 schema_version/facts，外加可选的 segment_id，别的多余键照样拒收（:267-270）。
+  - 返回值是非字符串（null、对象）时只生成警告，警告里存 digest 值（:364-366）。结果和标注里的 segment_id 一律取宿主值。
+  - 警告不会混进判断页的模型请求：packet_v2_input.py:552-568 的 model_coverage 不包含 coverage['narrative']。
+
+3. 旧路径不变：是
+  - SYSTEM 文本没改。HOST_SEGMENT_SYSTEM 用 replace 去掉的示例片段，在 SYSTEM 里只出现一次（我已核对）。
+  - contract 为 None 时，segment_request、process、finalize 的输出键、顺序和判断条件都与基线一致。
+  - 固定哈希测试（test_packet_narrative.py:383）用的是 frozen(modern=True, projected=True)，也就是带 input_projection v2、没有新字段的快照，正是原故障那种形态，覆盖了 system、request、messages、plan、processed、key。“哈希取自修改前代码”这一点我没在基线上重算，只按代码等价性确认。
+  - 不会触发全局重处理：RESULT_POLICY 和缓存键算法都没变。outcome_unknown 不重发的分支在 runtime :209-217，未改。
+
+4. 警告持久化与 owner
+  - packet_narrative_runtime.py 不在 diff 里。replay_checkpoint（:35-42）仍要求 request 完全相同，否则 narrative_response_request_changed。
+  - 警告的持久化路径：段结果整体签名进台账 result_json → finalize 时复制到 segments（:437-438）→ 聚合 result_json → inject → report.preparation_coverage.narrative.segments。
+  - PG 测试 test_packet_narrative_pg.py:127 覆盖了：报告带警告、跨 run 命中聚合缓存后结果相同、attempts_json 不变（没有重发）。
+
+5. 长编号排查：没有遗漏
+  - 病程回答里要模型回传的只有：unit_ref（短号 U0001）、relation.target_indexes（整数）、schema_version（短字面量）、column_ids。
+  - column_ids 格式是 field_key + ':' + digest[:16]（packet_v2_input.py:114），实测长 31。抄错只会让这一条判为 column_invalid 并附丢弃提醒（:297-298），不会整段失败、整病例未完成。REPORT 已明确把它划出本次范围，这个判断合理（见 Later-1）。
+
+二、Findings
+  P0：无
+  P1：无
+  P2（Later，不阻断）
+  - Later-1 栏目 ID 仍要抄回
+    文件：packet_v2_input.py:114，packet_narrative_preparation.py:297
+    触发：模型抄错 16 位十六进制后缀
+    后果：这一条丢弃并附提醒；栏目没有其它摘录时显示为待定，不会让准备不完整
+    证据：replay.json 4 段里 column_invalid 为 0
+    最小修复：先在真实小样里统计 column_invalid；不为 0 再另立题目讨论宿主短别名
+  - Later-2 两处测试缺口
+    a. narrative_response_request_changed 没有单元测试断言（backend/tests/unit 里 grep 为空），只有 replay.json 的 4/4 拦截作证据；runtime 本身没改。
+    b. “从段台账重建”时的警告读回没有直接断言；按构造是成立的。
+    最小修复：之后补两条小断言
+  - Not needed：process 先解析 JSON 再校验契约。契约被篡改且 JSON 无效时，会走 reject 而不是 raise。实际走不到：plan 身份校验（runtime :152-153）和段输入校验（:188-190）已经先挡住了。
+
+三、测试与取证实际证明了什么
+  - narrative-tests.log 61/61（test_packet_narrative、_policy、_pg），约 01:17:42 开始，01:18:41 结束，晚于最终代码修改（01:17:40），堆栈路径都指向本工作树。
+    证明了：新契约在合成数据下的单元行为；真实冻结 → PG 台账 → 报告 → 缓存 → 恢复 → outcome_unknown 这条链在新契约下正常工作（PG 用例经真实 freeze，模型桩确实收到没有 segment_id 的请求）；旧路径的固定哈希。
+  - regression.log 159/159（14 个指定模块，不是全量）。按日志修改时间和耗时倒推，大约 01:16:48 就开始了，早于 packet_narrative_preparation.py 和 test_packet_narrative.py 的最后修改（01:17:40）。
+    所以它证明的是：packet_v2_contract、per_check_packet_contract 和夹具的最终版本，加上 narrative 模块的较早版本。不能把它当成最终字节的回归证据。
+  - unit.log 是早期失败的那次运行（23 项，1 项失败），REPORT 已说明已被后来的日志取代。
+  - replay.json：零调用，业务库只读。
+    证明了：4 段原签名都验证通过并能按旧请求重放；改了请求后用旧签名恢复，4 次都被拦下；同一份回答按新契约反事实处理，MC00761 段 0 从身份失败变为采纳 8/11，其余 3 条仍被原文校验拒收（ambiguous×2、not_found×1）。
+    没证明：历史 run 被修好了；整病例 40 项能完成；模型在新提示词下的真实输出。
+
+四、剩余验收缺口（单列，不影响代码结论）
+  - 真实小样 0 次，没有通过。待用户决定“本机网关”是不是指现有 aiapi.chocwell.com 配置（与 realrun2 相同）。verify_readonly.py --real 默认要求 127.0.0.1，现在会拒绝发送。
+  - 就算 4 次小样都发了，那个脚本是直接 httpx 调用、只做病程整理这一阶段，证明不了平台全链路和整病例完成。端到端要另外跑，且需另行授权。
+
+五、Now / Later / Not needed
+  Now：
+  - 提交前在最终树上重跑 regression-modules.txt 里的 14 个模块（约 90 秒），换掉早于最终修改的那份 159/159 日志。命令（仓库根目录）：
+      cat tasks/narrative-host-segment/regression-modules.txt | xargs env PYTHONPYCACHEPREFIX=/tmp/pycache <解释器> -m unittest -v
+  - 用户确认网关后，按计划发 4 次真实小样（关思考、不重试），记录 status、identity_warnings 和 column_invalid 计数。
+  Later：Later-1 栏目短别名评估（看小样数据再说）；Later-2 补两条断言；其它事实字段的格式容错另立题目。
+  Not needed：迁移或重封存旧快照与旧缓存；给历史快照补默认值；改 runtime owner 或 RESULT_POLICY；全量重跑批量；复用 input_projection。
+
+implementation verdict: APPROVE
+```

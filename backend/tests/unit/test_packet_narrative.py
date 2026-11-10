@@ -310,6 +310,100 @@ class NarrativeTests(unittest.TestCase):
         validate_saved(report)
 
 
+class HostSegmentTests(unittest.TestCase):
+    def plan(self, **kwargs):
+        return n.plan(frozen(modern=True,projected=True,host_segment=True),
+            [source('合成甲。合成乙。')],[column()],**kwargs)
+
+    def test_new_freeze_binds_contract_without_backfilling_historical_identity(self):
+        from app.services.packet_v2_contract import bound_content
+        from app.services.per_check_packet_contract import validate_packet_snapshot
+        new=frozen(modern=True,projected=True,host_segment=True)
+        old=frozen(modern=True,projected=True)
+        self.assertEqual(bound_content(new)['narrative_request_contract'],n.REQUEST_CONTRACT)
+        self.assertNotIn('narrative_request_contract',bound_content(old))
+        self.assertNotEqual(digest(bound_content(new)),digest(bound_content(old)))
+        self.assertNotEqual(new['snapshot_hash'],old['snapshot_hash'])
+        for f in (old,new):validate_packet_snapshot(f,run_id=f['run_id'],version_id=f['skill_version_id'])
+        request=self.plan()['segments'][0]['request']
+        self.assertEqual(request['narrative_request_contract'],n.REQUEST_CONTRACT)
+        self.assertNotIn('segment_id',json.loads(request['messages'][1]['content']))
+        self.assertNotIn(request['segment_id'],n.compact(request['messages']))
+        self.assertNotIn('"segment_id":',request['messages'][0]['content'])
+
+    def test_missing_wrong_or_matching_returned_identity_uses_request_binding(self):
+        plan=self.plan();seg=plan['segments'][0]
+        for identity in ('missing',seg['segment_id'],seg['segment_id'][:-1],None,{'foreign':'identity'}):
+            with self.subTest(identity=identity):
+                body=dict(schema_version=n.SCHEMA,facts=[proposal('合成甲。')])
+                if identity!='missing':body['segment_id']=identity
+                result=n.process(seg,dict(content=n.compact(body),finish_reason='stop'))
+                self.assertEqual(result['status'],'completed')
+                self.assertEqual(result['counts']['accepted_before_dedup'],1)
+                self.assertEqual(result['segment_id'],seg['request']['segment_id'])
+                self.assertEqual(result['facts'][0]['annotations'][0]['segment_id'],seg['request']['segment_id'])
+                mismatch=identity not in ('missing',seg['segment_id'])
+                self.assertEqual(bool(result.get('identity_warnings')),mismatch)
+                final=n.finalize(plan,[result]);self.assertTrue(final['complete'])
+                self.assertEqual(bool(final['segments'][0].get('identity_warnings')),mismatch)
+
+    def test_bad_shape_still_rejected(self):
+        seg=self.plan()['segments'][0]
+        for body in ([],dict(schema_version=n.SCHEMA),dict(schema_version=n.SCHEMA,facts={}),
+                dict(schema_version='other',facts=[]),dict(schema_version=n.SCHEMA,facts=[],source_id='foreign')):
+            self.assertEqual(n.process(seg,dict(content=n.compact(body),finish_reason='stop'))['code'],
+                'narrative_response_shape_invalid')
+
+    def test_unknown_contract_and_host_identity_drift_fail_closed(self):
+        f=frozen(modern=True,host_segment=True)
+        f['narrative_request_contract']='host-segment/unknown'
+        with self.assertRaisesRegex(ValueError,'narrative_request_contract_invalid'):
+            n.plan(f,[source('合成甲。')],[column()])
+        seg=self.plan()['segments'][0]
+        changed=deepcopy(seg);changed['request']['narrative_request_contract']='host-segment/unknown'
+        with self.assertRaisesRegex(ValueError,'narrative_request_contract_invalid'):
+            n.process(changed,response(seg))
+        changed=deepcopy(seg);changed['segment_id']='other-host-segment'
+        with self.assertRaisesRegex(ValueError,'narrative_request_segment_identity_invalid'):
+            n.process(changed,response(seg))
+
+    def test_quotes_remain_unique_contiguous_in_the_delivered_unit_and_segment(self):
+        f=frozen(modern=True,host_segment=True)
+        f['runtime_config']['narrative_preparation']['material_serialized_char_cap']=140
+        f['extract_profile']=extract_profile(f)
+        plan=n.plan(f,[source('甲'*60+'。'+'乙'*60+'。')],[column()])
+        self.assertEqual(len(plan['segments']),2)
+        seg=plan['segments'][0]
+        bad=[proposal('乙'*60+'。'),proposal('甲。乙'),proposal('甲'),proposal('甲',ref='U0002')]
+        result=n.process(seg,response(seg,[proposal('甲'*60+'。'),*bad]))
+        self.assertEqual(result['counts']['accepted_before_dedup'],1)
+        self.assertEqual([r['code'] for r in result['rejected']],['not_found','not_found','ambiguous','unit_unknown_or_unsent'])
+        self.assertTrue(all(fact['end']<=seg['units'][0]['end'] for fact in result['facts']))
+
+    def test_legacy_request_plan_result_and_cache_key_remain_byte_identical(self):
+        f=frozen(modern=True,projected=True)
+        p=n.plan(f,[source('合成甲。合成乙。')],[column()]);s=p['segments'][0]
+        values=dict(system=n.SYSTEM,request=s['request'],messages=s['request']['messages'],plan=p,
+            processed=n.process(s,response(s,[proposal('合成甲。')])),
+            key=n.preparation_key(f,p,isolation_domain='synthetic',record_ref='synthetic'))
+        expected=dict(system='15307a60c98d269049fcae9a6e16f403b7b25ad025a129c79113a4804e95739a',
+            request='38cb1927f14b2334c17bf32a030bccc2426aa8258f192b1ebe60b866085471a0',
+            messages='f867c4bf6bf47d6f994ed946be0325f06f3a4295d42f10393b84fa2a1a0ec039',
+            plan='affe46bda65c9534c71cff8d9f9e953353e2b80f15b6a23d1ec9fdc49784ed25',
+            processed='269dc4091d0b393f25a47375a38b09d12c60462fecd2e2e28c9bb569f3b8baae',
+            key='baab4a76cd789b53250382a183ca491eeb8aea852abb8a64742bd9782671af7c')
+        self.assertEqual({k:digest(v) for k,v in values.items()},expected)
+        for identity in ('missing',s['segment_id'][:-1]):
+            body=json.loads(response(s)['content'])
+            if identity=='missing':body.pop('segment_id')
+            else:body['segment_id']=identity
+            self.assertEqual(n.process(s,dict(content=n.compact(body),finish_reason='stop'))['code'],
+                'narrative_response_shape_invalid')
+        new=self.plan()
+        self.assertNotEqual(new['plan_hash'],p['plan_hash'])
+        self.assertNotEqual(n.preparation_key(f,new,isolation_domain='synthetic',record_ref='synthetic'),values['key'])
+
+
 class OutputContractTests(unittest.TestCase):
     setUp=evidence_fixture.EvidenceTests.setUp
     submit=evidence_fixture.EvidenceTests.submit

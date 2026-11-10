@@ -1,0 +1,27 @@
+请对以下已完成代码作一次独立只读审查，中文结论先行。
+
+工作区：/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp
+分支：fix/narrative-host-segment
+基线：a34565ef70384fd177d48717c314dec4e256ac18
+diff：当前未提交 git diff，6 个 backend 文件；报告 tasks/narrative-host-segment/REPORT.md。
+
+先自行读取 AGENTS.md、00_READ_FIRST_FOR_CODER_CLAUDE.md、git status、git diff；不要接受实现者结论作为证据。严格只读：不能改文件、分支、计划、数据库或运行状态，不能提交、暂存、重启、部署或调用真实模型。不要启动其他 agent，不要加载任何技能或插件。未跟踪 tasks/snapshot-stamp/、tasks/publish-proof-v2/regression.log 是旧产物，不读不动。不要查看 .env、密钥或患者原文；只看本任务脱敏 replay.json、日志及合成测试。
+
+本次目标：模型不再需要精确抄回长 segment_id；新冻结契约由平台按该请求确定段身份。新请求不用回 ID，错误 ID 只留审计警告。原文仍须在本请求当前单元唯一连续找回。旧冻结请求和原身份校验分支逐字保留，旧缓存键/恢复/outcome_unknown 不变。
+
+重点独立核查：
+1. narrative_request_contract=host-segment/v1 是否确实进入新冻结身份、bound_content、请求封存与计划缓存隔离；历史快照不补默认。不能复用 input_projection=v2，因为原故障已携带此值。
+2. 新处理是否只按封存请求的段、unit_map、栏目绑定，且不能因忽略模型 ID 越段、越单元或采纳不唯一摘录；模型额外返回非字符串 ID 是否只影响警告。
+3. 旧 SYSTEM、旧请求、旧 process 分支和结果是否保持原样；固定哈希测试是否真的针对旧投影快照。是否有意外全局缓存重处理或补发未知结果。
+4. 差异警告是否沿真实 PG 台账/聚合/报告持久化。准备运行时 owner 没有改动，replay_checkpoint 对变更请求仍硬拒绝。
+5. 长编号排查是否遗漏病程回答中其他必须抄回的 proposal/source 编号；只评当前病程请求，不扩大到其他运行时。
+
+证据与已执行验证：
+- tasks/narrative-host-segment/narrative-tests.log：61/61；合成数据、narrative_host_segment_test 隔离库。
+- tasks/narrative-host-segment/regression.log 与 regression-modules.txt：159/159，严格指定模块，没有全量。
+- tasks/narrative-host-segment/replay.json：原封存签名验证+旧请求真实 replay；同回答在新契约下反事实处理段0采纳8/11；3条仍被原文校验拒收；改变请求后旧签名恢复均拒绝。不要把反事实说成历史 run 被修复。
+- 真实小样尚待用户澄清“本机网关”：当前本机配置指向 aiapi.chocwell.com，与 realrun2 一致，尚未发真实请求。请将此验收缺口单列，不因这个已明示的待决策事项把代码正确性误判；不要自行请求模型。
+
+范围：本次宿主段身份修复与不回归证据。非目标：业务规则、R1、UI、容量、事实其他字段容错、全平台协议、模型策略、部署、发布。仅直接阻断当前目标或破坏安全/一致性的才是 P0/P1；P2 明确 Later。
+
+输出一次可复制的审查结果：先给 implementation verdict APPROVE 或 CHANGES REQUIRED，然后若有 finding，给等级、文件:行号、触发条件、可复核证据、最小修复；说明测试日志实际证明什么和剩余验收缺口。最后给 Now / Later / Not needed，结束行 implementation verdict: APPROVE 或 CHANGES REQUIRED。不要把尚未执行的实跑描述为已通过。
