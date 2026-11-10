@@ -1,0 +1,579 @@
+
+> pharmacy-review-mvp-frontend@0.1.0 test:authoring-forms
+> tsx src/components/skill-studio/authoring-v3/BatchFlowCards.dom.test.tsx && tsx src/components/skill-studio/authoring-v3/BatchFlowTrialPanel.dom.test.tsx && tsx src/components/skill-studio/authoring-v3/TrialPanel.dom.test.tsx && tsx src/components/skill-studio/authoring-v3/TrialTransport.dom.test.tsx && tsx src/lib/authoring-form-api.test.ts && tsx src/lib/authoring-form-analysis-api.test.ts && tsx src/components/skill-studio/authoring-v3/FormPage.dom.test.tsx && tsx src/components/skill-studio/authoring-v3/WorkflowFormPage.dom.test.tsx && tsx src/components/skill-studio/authoring-v3/AnnotatedField.test.ts && tsx "src/app/(admin)/skill-studio/import/ImportPage.dom.test.tsx" && node --import tsx src/components/skill-run/DocumentSectionResult.test.tsx && tsx src/components/skill-studio/authoring-v3/DecisionRules.dom.test.tsx && tsx src/lib/decision-authoring-api.test.ts && tsx src/components/skill-studio/authoring-v3/DecisionTrial.dom.test.tsx && tsx src/components/skill-studio/authoring-v3/DecisionTrialRepeat.dom.test.tsx && tsx src/components/skill-studio/authoring-v3/DecisionSource.export.dom.test.tsx && npm run test:authoring-questions
+
+✔ ambiguous skill choices stay unselected; summary changes require a fresh confirmation (65.663333ms)
+✔ unsupported requests explain their scope and cannot be confirmed (9.381583ms)
+✔ ordinary authors see readable version labels instead of internal release codes (8.860458ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 3
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 86.762167
+✔ record trial sends a typed list of exact encounter versions to the real preview boundary (46.08ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 51.551166
+✔ restores list totals, original scope text, reason groups, unassigned and pending without running (27.124ms)
+✔ corrections append one line each to notes and require regeneration (13.983167ms)
+✔ revision change marks old and a late recovery cannot overwrite it (2.629125ms)
+✔ file and mapping edits mark restored results old (6.436209ms)
+✔ list preview carries typed options and late run callback is discarded after revision change (5.832834ms)
+✔ list completion alone cannot publish (4.377709ms)
+✔ no sample can publish with acknowledgement and callback (46.566917ms)
+✔ refresh resumes polling the persisted running fill pointer (1006.089917ms)
+✔ real column UI inspects preselected sample, binds platform columns and uses private preview (15.110083ms)
+✔ late preselected inspection cannot replace the next sample (26.724542ms)
+✔ fill reuses the formal checklist and unchanged basis title with source text (41.486416ms)
+✔ fill request refers to the successful list and persists the running pointer (20.58525ms)
+✔ switching samples away and back still rejects the original late recovery (4.88525ms)
+✔ an earlier run cannot overwrite a newer run with identical inputs (17.992917ms)
+✔ reload continues from the latest list mapping: unchanged it can fill, edited it turns old (22.143041ms)
+✔ real column UI shows the restored grouping, continuation and module columns without invalidating them (11.735666ms)
+ℹ tests 16
+ℹ suites 0
+ℹ pass 16
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1278.051
+✔ real saved-version transport uses exact version, input body and file ID without model overrides (37.819ms)
+✔ missing X-Run-Id is a caller-visible failure even when the stream ends (32.051875ms)
+✔ HTTP missing inputs carries the existing human-readable reason to the headless caller (32.427417ms)
+✔ connection failure cannot fabricate a completed run (31.360875ms)
+✔ broken stream recovers real terminal detail and failed persisted status stays failed (64.508709ms)
+✔ development strict mode remount neither aborts nor duplicates the auto run (31.827959ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 234.951458
+✔ group and shape confirmation send one family and the exact displayed scope/source attestations (24.403834ms)
+✔ create transports partial raw form and six asset roles without model or owner fields (0.240042ms)
+✔ questionnaire writes transport only the writable marker and typed edits; actions bind the readback (1.186ms)
+✔ list is paginated and reads do not use browser cache or session ids (0.5325ms)
+✔ update preserves raw strings and sends expected_revision (0.220666ms)
+✔ 409 and 422 propagate without retrying or changing caller input (0.478041ms)
+✔ prepare and generate bind the saved revision, checks review and explicit mode (0.268041ms)
+✔ describe first posts only the raw text and propagates the reason code (0.231459ms)
+✔ creation availability is a read-only uncached lookup, without draft, model or approval overrides (4.617666ms)
+ℹ tests 9
+ℹ suites 0
+ℹ pass 9
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 42.114541
+✔ initialization sends only saved revision, request and selected ability sections (18.333125ms)
+✔ target/manual retry sends exact attempt without chaining targets (1.251875ms)
+✔ query bypasses cache and cancellation calls the server lifecycle (0.262666ms)
+✔ stale and ability/workflow boundary remain explicit (0.164583ms)
+✔ 409, expiry, platform and service errors do not cause automatic model retries (0.690917ms)
+✔ saved-form mode mismatch never silently changes the requested mode (0.129208ms)
+✔ annotation contract preserves quote, UTF16 coordinates and host authority (0.058291ms)
+✔ workflow transport preserves selected card IDs and exact workflow mode (0.325917ms)
+ℹ tests 8
+ℹ suites 0
+ℹ pass 8
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 27.591584
+✔ workflow draft opens cards and cannot enter ability trial or publication (94.724ms)
+✔ existing version reopens exact form and a revision generates on that same draft, not a new one (57.926417ms)
+✔ imported skill reopens as one prose box with its runtime kept, then checks and generates on that draft (86.249375ms)
+✔ C1 shows actual formal basis and preserves a draft removal across reloads (1741.586834ms)
+✔ preserved tool runtime can edit its draft reference membership (46.295542ms)
+✔ failed version recovery blocks writes and retries the same reopen request (18.433208ms)
+✔ seven raw sections round-trip exactly through step ② and reopen unchanged (101.048125ms)
+✔ step ④ names the required sections still missing and generates only once they are written (45.219125ms)
+✔ restored CRLF is sent unchanged when another section changes (17.596167ms)
+✔ existing scenarios keep substantial writing examples and document has all seven fields (0.468833ms)
+✔ the ability steps offer no per-section writing examples (kept on the workflow form only) (43.040875ms)
+✔ processing switch on ① drops the prepared checklist; ② asks to confirm the platform's understanding again (46.248792ms)
+✔ all three processing choices on ① persist and the cards support the keyboard (49.912208ms)
+✔ expired capability approval informs a member and does not block generating the record trial version (41.560041ms)
+✔ only record skills offer an optional name for the extra input and save the author's choice (32.106541ms)
+✔ six asset roles restore on ④ with the correct planned paths, without declaring binary materialized (135.476125ms)
+✔ upload on ④ goes through library then explicit role confirmation before saving (48.446667ms)
+✔ asset role dialog keeps six roles editable and explains them without directory paths (104.994875ms)
+✔ basis picker is restricted to reference documents and selected IDs persist separately (62.88775ms)
+✔ partial form autosaves with a stable draft ID and later saves use the latest revision (31.021208ms)
+✔ server-normalized form (mode added, other key order) is not a change and does not autosave in a loop (16.402834ms)
+✔ a failed autosave keeps the text and a later save reuses the same create request ID (30.170167ms)
+✔ 409 never overwrites local text; server reload requires the author's choice (33.815875ms)
+✔ continue lists saved forms, restores the sections and the server's checklist, and asks to confirm again (39.925083ms)
+✔ SKILL preview on ④ uses the server response only (18.601834ms)
+✔ late save keeps a choice made while the request was pending (33.289333ms)
+✔ late prepare is discarded after a processing change (16.898958ms)
+✔ failed initial restore cannot silently create a different draft (8.446916ms)
+✔ dirty form warns on close and cancelling internal navigation keeps raw text (21.607625ms)
+✔ ability generation stays on ④ of the same page and exposes trial and publish (30.6955ms)
+✔ processing cards align left and resume identifies name, type and save time (25.318333ms)
+✔ confirmed asset landing paths are consistent before save and after resume and truncate filenames (71.622958ms)
+✔ generate uses confirmed hashes; trial sends real text and exact saved version then compares sample (75.926833ms)
+✔ a material trial with no text and no file does not start (36.681542ms)
+✔ trial renders rule user fields with labels and submits exact binding keys while blanks stay absent (54.420584ms)
+✔ no sample renders only real results; binary output sample stays file preview and download (77.9435ms)
+✔ table trial uses the current ordinary text result when no checker report is returned (28.4885ms)
+✔ table trial reads one object's text and never sends a file it would ignore (49.614666ms)
+✔ every raw section, processing choice, assets and basis change expires the prior trial even after save (630.777333ms)
+✔ publish confirmation requires review and gate refusal preserves actual reason and original text (74.39975ms)
+✔ failed, cancelled, in-flight and wrong-version trials never enable publish (155.402667ms)
+✔ missing run ID or disconnected stream does not authorize publish (44.267458ms)
+✔ resume opens on ④, fetches the persisted exact-version preview and resets human confirmation (20.251916ms)
+✔ publication re-reads current run; a changed persisted verdict blocks the API call (61.574083ms)
+✔ optional empty headings are absent from the server body shown in the preview (17.48125ms)
+✔ regeneration resets the trial even if an idempotent generate returns the same version (58.4595ms)
+✔ expired trial offers regenerate in place: check and generate in one go, disabled while running, then a fresh start (59.53325ms)
+✔ a trial vetoed because the draft expired shows the reason instead of silently doing nothing (35.851125ms)
+✔ result sources and artifacts reuse their owners with the persisted preview run ID (44.104375ms)
+✔ material trial with an evidence object renders as normal output and stays publishable (42.715792ms)
+✔ encounter trial sends the fixed record version and keeps the existing patient report renderer (38.053292ms)
+✔ record trial takes the saved schema's custom label and preserves a long multiline input (34.008917ms)
+✔ changing trial input expires review and a fresh trial restores eligibility (51.809458ms)
+✔ single publication displays the pending table batch warning (59.546083ms)
+✔ publication freezes editing and restored published versions do not offer another publish (82.844208ms)
+✔ return_to is sanitized and survives saved draft recovery alongside continue filling (17.250875ms)
+✔ workflow analysis sequentially drives the six saved prose columns with progress and no raw text edits (25.685791ms)
+✔ unsaved workflow draft has disabled analysis and explains save first (23.044958ms)
+✔ workflow mode exposes saved-form analysis (19.046958ms)
+✔ empty optional fields skip calls and never claim AI found no problems (27.186375ms)
+✔ empty required field shows the platform's deterministic must change (23.77575ms)
+✔ unique emoji newline quote uses UTF16 and list and highlight locate each other (58.658125ms)
+✔ overlap retains both annotations and highlighter click cycles their IDs (53.695625ms)
+✔ ambiguous quote falls back without false highlight (38.698459ms)
+✔ missing quote falls back without false highlight (33.982708ms)
+✔ field_only quote falls back without false highlight (32.391541ms)
+✔ invalid server unique offset falls back without highlighting wrong characters (19.732458ms)
+✔ IME composition and textarea scrolling retain raw text and annotations never replace text (24.592ms)
+✔ ignore suggestion only changes presentation and may restore without saving (58.589625ms)
+✔ model supplied must fix cannot become a platform hard block (31.31175ms)
+✔ verified platform issue cannot be ignored (31.558667ms)
+✔ partial transport failure continues remaining fields and retries only failed field (36.135375ms)
+✔ server target failure retains previous annotations and gets fresh retry attempt (37.890875ms)
+✔ cancel responds immediately and late in-flight result cannot continue or appear (30.600417ms)
+✔ cancel before initialization settles still cancels initialized session without targets (27.313042ms)
+✔ unsaved edit invalidates highlighting immediately and saved edit remains stale (51.482ms)
+✔ edit during target call rejects late output and stops further calls (27.920834ms)
+✔ expired server analysis on focus retains raw text and marks old annotations stale (30.691ms)
+✔ server dependency freshness change is reflected on focus (27.305041ms)
+✔ server rejects generate even when AI was unused and raw text stays intact (29.38775ms)
+✔ selected basis and file role edits invalidate annotations without replacing text (69.912417ms)
+✔ cancelled analysis may restart with new request ID and stale old result stays rejected (47.838125ms)
+✔ late initialization after edit is cancelled and cannot start model targets (21.055041ms)
+✔ unknown data comparison is a limitation, not actionable advice or a clean analysis (29.076292ms)
+✔ unavailable platform checks are explicitly unverified without claiming cannot do or clean (23.773875ms)
+✔ BIN-PR3 directory on ④ uses host binary manifest and does not offer binary text preview (23.748875ms)
+✔ BIN-PR3 deletion confirms exact target and hash, invalidates trial and retains operation on conflict (40.752ms)
+✔ BIN-PR3 replacement target survives saved revision and stores explicit old hash (33.661583ms)
+✔ after generating in this session, file removal and replacement target what that generation wrote (56.340792ms)
+✔ a delete the server still requires is listed and confirmed in place, then re-checked (27.088167ms)
+✔ a refusal with a server-written reason shows that reason, not the generic 422 sentence (5.36325ms)
+✔ formError names known codes in Chinese, shows unknown codes, and never shows raw internals (0.342333ms)
+✔ walkthrough: generating moves to the trial; uploaded runtime file and Markdown result (31.202ms)
+✔ material trial uses temporary chat upload and refuses an unreadable PDF (24.316417ms)
+✔ members retain trial and publishing without the retired editor (24.650708ms)
+✔ F06 failed professional route read cannot expose an unchecked editor link (23.184ms)
+✔ legacy workflow-child ability opens on describe first with both choices and no saved draft (30.258291ms)
+✔ skipping the paste opens ① settings, then ② with all seven sections still to write (54.182584ms)
+✔ organizing fills sections, type and name, saves at once and the assistant looks once by itself (53.93375ms)
+✔ switching to the workflow tab the first time brings the ability's words along; switching back keeps both (69.079917ms)
+✔ multi-step suggestion changes the current creation task while retaining the author's words (21.3665ms)
+✔ fallback on ② says the text went to purpose, worded by why (27.963833ms)
+✔ organizing failure stays on the first screen with the reason and the original text (8.242334ms)
+✔ skipping the paste keeps text already typed as the purpose and saves it as usual (23.974916ms)
+✔ editing a saved draft or an existing version never shows describe first (17.656208ms)
+✔ a late organizing result is dropped once another draft is loaded and never saved into it (29.412292ms)
+✔ a late organizing result is dropped after the page is left (7.320833ms)
+✔ material saves external source on ① as two IDs and can restore the original source (43.4705ms)
+✔ table saves external source on ① as two IDs and can restore the original source (48.544417ms)
+✔ encounter saves external source on ① as two IDs and can restore the original source (51.834291ms)
+✔ empty source catalog disables selection and explains administrator configuration (28.350708ms)
+✔ source catalog failure leaves external selection unavailable (14.203ms)
+✔ preserved runtime hides external source controls (9.0945ms)
+✔ the retired show-normal-items checkbox is gone; step ③ asks whether fine aspects are written (30.185833ms)
+✔ document type card on ① persists, says where its documents come from, and supports keyboard (38.002375ms)
+✔ document entry is displayed and trial uses its exact workflow version and notes (31.260416ms)
+✔ encounter approval unlocks publication and the generated batch draft link is shown (85.302875ms)
+✔ record availability explanation appears immediately on selection (15.557625ms)
+✔ record publication stays successful with a readable batch failure and can retry in place (81.914291ms)
+✔ four steps: the step bar walks ① to ④; a saved draft opens on ②, a current trial on ④, and ② looks by itself (35.493375ms)
+✔ four steps ②: 照这样改 edits the text and records apply, 撤回 restores it, an answer is written in, 先不管 is recorded (46.615917ms)
+✔ four steps ②: only the author's own typing says the suggestions predate the change; a new look clears it (33.454959ms)
+✔ four steps ②: a table check can require a basis or a library lookup before it may say no concern (24.552958ms)
+✔ four steps ②: 理解对了 confirms the platform's own checklist, and only then does ② lead on to ③ (31.669917ms)
+✔ four steps ②: open suggestions also hold ② back until each one is chosen (58.857666ms)
+✔ four steps ②: a look that did not finish and a checklist that was not organized say so plainly and block nothing once understood (42.21775ms)
+✔ four steps ③: the result shape is laid out once ③ opens, edited, confirmed, and holds ④ back until then (109.042041ms)
+✔ four steps ③: a shape with an added item reads as confirmed once the server stores it with its defaults (67.426208ms)
+✔ four steps ③: pressing the current form keeps the items, and a one-sentence change starts from the shape on screen (38.057542ms)
+✔ four steps ③ → ④: generating a trial version prepares the current text, then generates with the hash confirmed in ② (74.906042ms)
+✔ four steps ④: a checklist organized differently from the one confirmed in ② goes back to ② instead of generating (88.507875ms)
+✔ four steps ④: marks saved in quick succession reach the server in order, so the later one stands (64.803709ms)
+✔ four steps ④: a result the platform left for a person is kept as 待人工判断, not as the option the model picked (38.727791ms)
+✔ four steps ③: a one-sentence change on a confirmed shape shows the changed layout, not the saved one (19.047833ms)
+✔ four steps ④: 不对 is kept at once, so a wrong trial can be saved as an example without asking the assistant (43.209875ms)
+✔ four steps ④: when the run did not read the right pages, 重跑看看 reruns just that material on the same version (76.735083ms)
+✔ four steps ④: each trial lands in this round; marking it right or wrong, with the assistant's reason, is saved as trial_rounds (73.431417ms)
+✔ four steps ④: before publishing the trial lists what was confirmed, left or tried; after publishing it says where the skill is used (71.8135ms)
+✔ four steps ④: suggestions left with 先不管 and a document chosen in ② are listed before publishing (62.435958ms)
+✔ four steps ④: a version reopened with a started but unconfirmed result shape waits for ③ (30.532917ms)
+✔ four steps ④: a version reopened without any result shape keeps its old result and can still generate (35.408875ms)
+✔ four steps ②: the section being typed in stays editable while autosave and the checklist refresh run (16.463375ms)
+✔ four steps ④: after taking a fix from the first round, that round can be rerun on the new description (80.897792ms)
+✔ a brand-new draft's first autosave on ① keeps the author on ① (38.203708ms)
+✔ ③ batch report requirement is saved on batch-capable forms and editing it voids confirmation (40.56425ms)
+✔ ③ single material forms hide batch report requirements (18.573875ms)
+✔ homepage accepts input_sample before a draft exists and keeps it across all four steps (163.5195ms)
+✔ homepage accepts output_sample before a draft exists and keeps it across all four steps (175.528458ms)
+✔ homepage accepts template before a draft exists and keeps it across all four steps (101.099792ms)
+✔ homepage accepts reference before a draft exists and keeps it across all four steps (78.1325ms)
+✔ changing an attachment role clears prepared state, advances revision and keeps the trial old after save (58.673542ms)
+✔ unclassified inherited attachments stay visible with explicit deletion and replacement, alongside linked originals (22.775875ms)
+✔ an existing library-only file still requires explicit addition to the new version (27.6615ms)
+✔ sections offer show-all by default and the same visibility choice; changing it requires confirmation (36.164667ms)
+✔ a rules draft reviews package context and confirms its readonly result layout without a prose proposal (40.228541ms)
+✔ deterministic rule answer adopts returned revision without refetch (39.818458ms)
+✔ waiting draft resumes at upload even with a generated version and the list shows its stale marker (28.532042ms)
+✔ waiting for a package does not block ordinary generation and trial (38.646334ms)
+✔ EX-003 dropped stream follows run_id past a still-running read to the actual terminal (39.950583ms)
+✔ EX-001 real missing input/output is handled in review before result layout (17.303333ms)
+✔ creation routing: unapproved / encounter (18.874792ms)
+✔ creation routing: unapproved / table (16.475583ms)
+✔ creation routing: unapproved / material (24.857208ms)
+✔ creation routing: approved / encounter (34.143833ms)
+✔ creation routing: approved / table (16.648834ms)
+✔ creation routing: approved / material (23.543375ms)
+✔ saved v3 blocked before any questionnaire or bridge: checkpoint=false (5.8335ms)
+✔ saved v3 blocked before any questionnaire or bridge: checkpoint=true (5.270667ms)
+✔ saved v3 waits for approval before mounting and approved drafts retain the questionnaire (10.851167ms)
+✔ availability failure keeps root legacy creation usable and a saved draft retryable (16.958916ms)
+✔ new workflow bypasses creation type and runtime-approval lookup (8.917917ms)
+✔ approved completed v3 draft still mounts the existing Bridge (6.763208ms)
+ℹ tests 172
+ℹ suites 0
+ℹ pass 172
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 9540.715375
+✔ workflow name is a placeholder for new and legacy unnamed drafts, typing replaces it (128.203416ms)
+✔ each and all keep legal input binding and child delivery and clear only removed final port (203.000916ms)
+✔ published version choices display supplied publication times and exclude drafts (75.92ms)
+✔ workflow examples match mode including the replaced steps field and preserve cards and raw text (393.686208ms)
+✔ workflow copies examples into text sections without changing cards; steps example is reference only (1840.259625ms)
+✔ read-only workflow examples do not offer copying (12.451041ms)
+✔ same-route query navigation opens the child and restores the parent without cleanup (91.043084ms)
+✔ workflow cards restore exact raw design after refresh without an authoring session (67.719042ms)
+✔ mode switch saves two separate drafts and restores both raw texts (84.270917ms)
+✔ failed mode save keeps current text and does not open another draft (26.701083ms)
+✔ add delete and keyboard-operable reorder preserve identities and dependent sources (134.979292ms)
+✔ incomplete design saves but missing capability cannot generate executable draft (89.437583ms)
+✔ fixed version selector uses business name publication time and excludes unpublished versions (30.76075ms)
+✔ changing exact version clears previous mapping and delivery and reads new requirements (80.182375ms)
+✔ required input source encoding and actual delivery are explicit choices (122.33ms)
+✔ switching to all clears the obsolete object list and explains the change at this step (97.4925ms)
+✔ shared reference picker samples and role dialog remain in workflow form (146.121667ms)
+✔ prepare response edited in flight cannot certify the newer revision (55.756667ms)
+✔ revision conflict blocks writes without replacing the workflow raw design (63.494167ms)
+✔ expired generation retains saved design and allows prepare again (117.941583ms)
+✔ restored saved workflow offers exact version without another generate or ability publication (32.36875ms)
+✔ stale restored prepared draft is not executable and still restores text (31.914125ms)
+✔ create child saves parent first and uses durable server seed context for navigation (62.380291ms)
+✔ cancel child after refresh returns without assigning or publishing an ability (58.942792ms)
+✔ Apply result alone cannot fill original workflow without publication (56.537584ms)
+✔ published child restores exact version returns and duplicate callback does not overwrite another step (69.500792ms)
+✔ actual publish callback fills exact version and failed return leaves successful publication recoverable (114.6785ms)
+✔ a child ability published from ④ fills the exact version into its workflow step and returns to the workflow (90.016667ms)
+✔ deleted card and parent changes refuse callback without losing newly published child (59.422292ms)
+✔ capability catalog failures preserve editing and retry reads available versions (82.868875ms)
+✔ two upstream source picker and final output preserve explicit delivery refs (106.957125ms)
+✔ late contract for previous version is discarded after a pin change (54.438042ms)
+✔ saved exact graph cards are authoritative and writes use both host hashes without historical form writes (35.710125ms)
+✔ unreversible graph displays all nodes read-only and cannot be simplified or overwritten (3.896375ms)
+✔ published exact version is read-only in card editing surface (2.119875ms)
+✔ saved graph conflict retains local text and requires reload with current graph (42.407125ms)
+✔ pure version selection retains four raw fields and discards old typed choices (0.124375ms)
+✔ pure field source choices contain only upstream results and current object for each handling (0.074458ms)
+✔ field paths accept intermediate typing and persist only explicit complete choices (87.735666ms)
+✔ server ability defaults and field ordering do not leave saved raw text dirty (1727.544875ms)
+✔ server workflow options and null transform defaults do not prevent generation after save (129.777625ms)
+✔ F05 new workflow URL opens plain words; advanced entry initializes cards without creating an ability draft (41.742916ms)
+✔ F05 draft restoration wins over workflow query (6.620542ms)
+✔ F16 saved workflow breadcrumb returns to my abilities or validated source (69.8075ms)
+✔ F17 resume workflow is labelled workflow rather than material (63.383875ms)
+✔ workflow analysis uses saved workflow mode and six columns plus stable cards without writing form (53.354042ms)
+✔ workflow column and per-card notes appear in their exact originals (58.320125ms)
+✔ workflow card UTF16 navigation selects the exact field even when other card has same words (101.51225ms)
+✔ ignoring and restoring workflow suggestion never alters prose or wiring (107.5705ms)
+✔ related workflow notes navigate to another card or a prose column (66.009ms)
+✔ card failure can retry only that target and preserves the same failure copy (72.052459ms)
+✔ local card edit removes highlights and invalidates entire workflow analysis (82.700292ms)
+✔ reordering cards marks analysis stale and card IDs keep annotations on the same card (73.041209ms)
+✔ cancelling in-flight workflow card discards late result and subsequent card calls (62.06025ms)
+✔ empty workflow cards skip model calls and do not claim AI inspected their text (47.040083ms)
+✔ partly empty analyzed card does not label its blank field as AI checked (48.456291ms)
+ℹ tests 56
+ℹ suites 0
+ℹ pass 56
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 7671.616291
+✔ UTF16 offsets preserve emoji CRLF and whitespace (1.427875ms)
+✔ overlap is segmented with all annotation identities intact (0.108125ms)
+✔ ambiguous repeated quotes never select first occurrence (0.0795ms)
+✔ invalid missing empty fractional and out-of-bounds anchors fail closed (0.066584ms)
+✔ editing text invalidates previously correct coordinate (0.07ms)
+✔ identical spans preserve multiple annotations and long lines remain exact (0.100417ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 9.461875
+✔ imported skill continues in the form on its exact version (63.480125ms)
+✔ imported workflow still opens the canvas (10.579542ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 77.028666
+✔ 段信息显示文件名，未覆盖块逐个显示页码与片段 (29.516209ms)
+✔ 无条目段显示声明和原因，真实缺口同时保留人工核对提示 (3.833416ms)
+✔ 旧结果缺片段时显式提示，缺文件名时回退文档编号 (2.829125ms)
+✔ 整理正文与单独出处保留在不同格子 (2.70675ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 4
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 43.315042
+✔ collapsed rule content has no empty frame, while editing still renders (69.716167ms)
+✔ step ③ expands the right question, never preselects, and skipped questions still block (64.964208ms)
+✔ pending and changed filters, search, and inline typed editing preserve the selected block (30.517292ms)
+✔ hundreds of conditions stay collapsed and search finds a condition beyond the summary (13.250458ms)
+✔ calculator labels example data and sends explicit unknown state to the readonly endpoint (18.134042ms)
+✔ unanswered questions, validator errors and unconfirmed result shape each block confirmation (10.529166ms)
+✔ calculator generates choices, booleans, times and repeatable records with explicit unknown states (43.380959ms)
+✔ publish window expands blockers, folds completed items and provides direct actions (26.924917ms)
+✔ publish hints do not block, and gate is checked again immediately before publishing (17.549583ms)
+✔ equal scoring choices submit their ids in calculator, conditions and missing defaults (22.306959ms)
+✔ technical adjustments are separate from confirmations and jump to the affected rule (15.047917ms)
+✔ more than twenty independent business decisions fold without dropping or preanswering any (53.782417ms)
+✔ a shared business question appears once with links from its other affected rules (14.53675ms)
+✔ ratio trial submits both raw costs and displays the host calculation and formula (14.243375ms)
+✔ walkthrough chapters order material, scoring and subtotal and show sum and ratio descriptions (5.830167ms)
+✔ walkthrough conclusion heading, legacy option values and equivalent rows are readable (7.424125ms)
+✔ walkthrough missing author quote is omitted and inline editing shows both origins once per block (15.101667ms)
+✔ third walkthrough question counts belong to the primary chapter and pending filter hides related and clear chapters (8.123875ms)
+✔ select references display named scores in author rows and editing without object text or numeric inputs (14.055417ms)
+✔ chapter reviews persist on remount and edits invalidate the changed and dependent chapters (54.58475ms)
+✔ chapter review conflict does not check a box and technical hints stay out of the author view (11.227833ms)
+✔ direct editing immediately clears that chapter and saving leaves unchanged chapters checked (30.093458ms)
+✔ chapter maximum hint reuses known item maxima and does not guess when a branch refers to another score (7.205ms)
+✔ any saved ability can upload a rule package without identification, then open scoring rules (7.178958ms)
+✔ replacing saved rules requires confirmation and cancellation sends no request (4.448083ms)
+✔ malformed or rejected packages keep existing rules and show readable errors (7.48325ms)
+✔ waiting is saved against the current revision and stale context survives until upload succeeds (8.789917ms)
+✔ uploads and waiting are disabled while form edits are unsaved (3.649417ms)
+✔ the rule package entry stays one line until opened, so ordinary skills are not cluttered (1.525917ms)
+ℹ tests 29
+ℹ suites 0
+ℹ pass 29
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 606.13175
+✔ package import, waiting and deterministic rules endpoints bind revisions and encode IDs (19.772792ms)
+✔ a revision conflict is surfaced once without retrying package import (0.395875ms)
+✔ rule review, snapshots and comparisons carry the revision/version and encode IDs (4.64025ms)
+✔ chapter review saves exact revision and chapter hash and preserves Chinese chapter names (0.456417ms)
+✔ PR6 condition and comparison APIs send full input and revisions, and package download surfaces conflicts (0.532875ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 32.174834
+Warning: An update to DecisionTrialReview inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at DecisionTrialReview (/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-createfix/frontend/src/components/skill-studio/authoring-v3/DecisionTrialReview.tsx:18:38)
+✔ rule trial uses the host manual conclusion, confirmed deductions, concrete time meanings and only two item actions (63.644875ms)
+(node:28005) Warning: `--localstorage-file` was provided without a valid path
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ source, missed and other feedback record the choice without calling a model or navigating (97.010917ms)
+✔ standard feedback persists first, then opens the corresponding rule; CAS failure preserves the explanation (42.66675ms)
+✔ standard feedback on the overall conclusion persists first, then opens the conclusion rule (19.965958ms)
+✔ save example offers author conclusion and optional key score; completion is a separate write (28.566791ms)
+✔ examples automatically compare with changes and score-only changes visible, unchanged folded and changed inputs rerunnable (14.22725ms)
+✔ an example that can no longer be rerun can be dropped and stops blocking (7.007875ms)
+✔ acceptance conflict leaves the changed example for review (6.622375ms)
+✔ calculator hides prior-material action without a trial; otherwise fills accepted states and values (12.024333ms)
+✔ calculator has raw text inputs, blank means missing, costs fold and prior text refreshes exactly (18.094959ms)
+✔ returning from problem feedback opens and locates the corresponding rule card (9.324208ms)
+✔ the existing fourth step selects item review and deterministic examples for rule skills only (22.313375ms)
+ℹ tests 12
+ℹ suites 0
+ℹ pass 12
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 344.901625
+✔ same conditions prompt, viewing and intentional repeat; immediate double click creates one request (58.191417ms)
+✔ a running matching trial cannot be repeated; old snapshots say unknown (11.18125ms)
+✔ terminal interruption stops polling and reruns original structured values as a new run (24.364417ms)
+✔ semantic comparison shows five fact differences then score impact and conclusion (5.536792ms)
+✔ persisted failed detail overrides a still-open stream, and old callbacks cannot overwrite a new trial (13.654625ms)
+✔ missing ID ends safely; a known run ID reconciles without remounting its automatic token (14.36075ms)
+✔ EX-003 pending or temporarily unreadable runs keep reconciling until the persisted terminal (9947.605667ms)
+ℹ tests 7
+ℹ suites 0
+ℹ pass 7
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 10080.198
+✔ download requires per-file selection and preview; cancel downloads nothing; revision expires (80.728917ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 83.690917
+
+> pharmacy-review-mvp-frontend@0.1.0 test:authoring-questions
+> tsx src/components/skill-studio/authoring-v3/Questionnaire.dom.test.tsx && tsx src/components/skill-studio/authoring-v3/QuestionGroups.dom.test.tsx && tsx src/components/skill-studio/authoring-v3/ShapeConfirm.dom.test.tsx && tsx src/components/skill-studio/authoring-v3/LightQuestionnaire.dom.test.tsx
+
+✔ new root preserves the raw requirement and advances with no model or ingestion entry (181.452416ms)
+✔ all questions remain in the directory while only one answer is edited and no disposition is preselected (64.558083ms)
+✔ candidate save is separate from confirmation and preserves negation and newer typing during save (168.4735ms)
+✔ CAS conflict keeps local input and presents an explicit reload choice (110.626209ms)
+✔ manual blank output structure confirms independently, completes and reopens the same checkpoint (279.870625ms)
+✔ manual source UI reads the authorized clause and preserves context attestation; denied source has no cached excerpt (23.764084ms)
+✔ manual describe path remains editable and has no assistant busy dependency (4.047ms)
+✔ a late first save cannot change the URL or inputs of the page opened after leaving (69.852125ms)
+✔ time field roles are explicit author registrations and are sent as typed edits (10.299084ms)
+ℹ tests 9
+ℹ suites 0
+ℹ pass 9
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 917.043917
+✔ light output details can be adopted separately from the optional presentation (189.41775ms)
+✔ T01 T10: 696 leaves remain, primary navigation has themes, final action needs the rendered complete seven-row list (1095.155333ms)
+✔ T03 T11 T14: range filtering creates an explicit subset and keeps other problem columns separate (762.700334ms)
+✔ T05 T06: pending independent exception is kept outside bulk adoption and never falls back to the shared answer (704.330458ms)
+✔ T09: compression does not invent A-beta or B-alpha and keeps pending distinct (3.65925ms)
+✔ T27: delayed table save and a failed save preserve all newer local text and invalidate the old preview (1449.6065ms)
+✔ T10 T24: output table remains unapproved until its full preview is opened and is delegated to the shape action (130.4315ms)
+✔ source selection in a table saves a candidate with no extra applicability approval checkbox (16.980334ms)
+✔ T27: batch registrations are rebased to returned stable IDs when the author continues typing during save (87.923916ms)
+✔ impact table exposes six distinct content cells and preserves their own exact fragments (1632.860833ms)
+✔ T16: withdrawn source erases cached table input and still permits a fresh author replacement (720.783958ms)
+✔ template N/A is one explicitly authored statement within one family, without any approval or default (657.403584ms)
+✔ G1 group preview displays the actual registration inventory, rather than only a task count (797.272375ms)
+✔ an incomplete saved scope or N/A impact remains visible on reopen without inventing an answer (302.089042ms)
+✔ registered parameter prerequisites remain visible even with a complete empty prose dependency list (566.464667ms)
+✔ a delayed source digest appends to the latest cell without replacing another cell or a newly typed premise (1304.594333ms)
+✔ loading another draft discards the previous draft table caches and restores that draft requirement (2745.145333ms)
+ℹ tests 17
+ℹ suites 0
+ℹ pass 17
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 13173.828792
+✔ assistant drafts the optional batch requirement, and the author can edit it (60.525291ms)
+✔ single material and document shapes have no batch requirement field (3.4475ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 67.61725
+✔ review F1: same-draft conflict reload replaces all metadata before the next save (632.988833ms)
+✔ review F1: failed reload preserves local writing; retry replaces it only on success (561.72625ms)
+✔ review F1: a normal save response preserves metadata typed while the request is pending (288.804292ms)
+✔ review F3: reducing two aspects to one keeps the remaining standard editable and confirmable (432.246833ms)
+✔ review F3: an unavailable reference used only by a retired aspect cannot make current C3 stale (132.61ms)
+✔ review F5: upgraded drafts explain why incompatible old answers need rechecking (43.346333ms)
+✔ fresh page uses approved copy, three required inputs and no assistant/demo controls (104.003292ms)
+✔ save incomplete permits blank input and creates explicit light marker without a model (101.022916ms)
+✔ core readback in the UI equals the real backend readback for all ten authored requirements (0.246084ms)
+✔ help never fills input; ten navigation items and progress are independent from optional ledgers (165.664917ms)
+✔ moving between questions retains unconfirmed writing and saving never confirms it (318.254083ms)
+✔ incomplete summary uses the amber guidance, does not jump automatically and can locate first item (228.760667ms)
+✔ four not-involved choices are the first option and do not add progress before confirmation (412.377583ms)
+✔ exactly ten explicit core actions lead to summary, then server-confirmed complete and reload (863.470375ms)
+✔ sidebar complete is enabled at ten and confirmed question keeps its disabled confirm button (127.990833ms)
+✔ complete failure retains summary and never shows success (198.438625ms)
+✔ failed save and a late response preserve the latest local input and do not confirm old content (298.749916ms)
+✔ platform disclosure has no author inputs or confirmation controls (81.582375ms)
+✔ one reference remains unselected until user chooses its source; checking details is optional (37.742375ms)
+✔ source choices preserve author text, use exact selected documents and copy only explicit targets (81.788834ms)
+✔ information gap continuation has no label value and sparse differences keep per-aspect scope (41.817167ms)
+✔ boundary display choice never changes participation and no-time mode keeps previously typed evidence (2.717791ms)
+✔ an optional stale edit is excluded from summary while core completion stays available (172.179125ms)
+✔ editing scope immediately marks only its real dependencies and preserves answers before saving (203.443916ms)
+✔ mixed source edits confirm the current text once, stay confirmed after same-value save, and leave cleanly (467.400083ms)
+✔ ten confirmed requirements can finish with a complete unsaved name; finish saves it before completing (234.776334ms)
+✔ all ten question editors submit the last input before confirmation and clear the leave guard after saving (3001.975416ms)
+✔ new rows receive focus in the commit, including consecutive rapid additions (490.56425ms)
+✔ saving unconfirmed text clears the saved indicator and leave guard; only a real later edit blocks leaving (178.256917ms)
+✔ confirmation waits for the in-flight save and confirms the displayed input only once (313.119541ms)
+✔ an incomplete optional row explains the disabled completion and its action opens the place to fix it (220.605041ms)
+✔ the footer keeps fixed geometry and the primary action in the rightmost reserved slot (171.637333ms)
+✔ the summary footer keeps the back button at natural width on the left and save actions on the right (180.048666ms)
+ℹ tests 33
+ℹ suites 0
+ℹ pass 33
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 10795.777084

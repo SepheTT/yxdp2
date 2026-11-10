@@ -1,0 +1,38 @@
+{
+  "authoring-forms": {
+    "tests": 398,
+    "failures": 0,
+    "skipped": 0
+  },
+  "authoring-questions": {
+    "tests": 61,
+    "failures": 0,
+    "skipped": 0
+  },
+  "workflow-cards": {
+    "tests": 23,
+    "failures": 0,
+    "skipped": 0
+  },
+  "b2-bridge": {
+    "tests": 79,
+    "failures": 0,
+    "skipped": 0
+  },
+  "backend-related": {
+    "modules": 27,
+    "tests": 569,
+    "ok_modules": 27,
+    "failed_modules": 0
+  },
+  "tsc": {
+    "exit_code": 0,
+    "diagnostics": ""
+  },
+  "database_isolation": {
+    "database_names": [
+      "create_entry_routing_test"
+    ],
+    "nonlocal_attempts": 0
+  }
+}

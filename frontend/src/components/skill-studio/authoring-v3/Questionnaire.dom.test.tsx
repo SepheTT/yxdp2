@@ -45,6 +45,7 @@ function fixture(ready=false):AuthoringFormDraft{
     authoring_checkpoint:null,authoring_checkpoints:[],confirmation_history:[],assist:{}};
 }
 mock('@/lib/api',{...api,
+  getAuthoringBridgeAvailability:async()=>{calls.push({name:'bridge-availability',args:[]});return {available:true};},
   draftAuthoringFormFromText:never('describe'),reviewAuthoringRequirement:never('review'),prepareAuthoringForm:never('prepare'),
   generateAuthoringForm:never('generate'),proposeAuthoringShape:never('propose'),beginAuthoringFormAnalysis:never('analysis'),
   getRuntimeCapabilityCatalog:never('qualification'),getSkillBriefOptions:never('catalog'),requestSavedVersionPreviewStream:never('run'),
@@ -102,7 +103,7 @@ const {QuestionRegistration}=require('./QuestionChecklist') as typeof import('./
 const {DescribeFirst}=require('./DescribeFirst') as typeof import('./DescribeFirst');
 async function settle(){await React.act(async()=>{await new Promise(resolve=>setImmediate(resolve));});}
 async function click(name:string|RegExp){fireEvent.click(screen.getByRole('button',{name}));await settle();}
-async function open(saved=false){window.history.replaceState(null,'',saved?'/skill-studio/create?draft_id=draft-b1':'/skill-studio/create');render(<FormPage/>);await settle();}
+async function open(saved=false){window.history.replaceState(null,'',saved?'/skill-studio/create?draft_id=draft-b1':'/skill-studio/create');render(<FormPage/>);await settle();if(!saved)await click('逐条检查病历');}
 function forbiddenCalls(){return calls.filter(c=>['describe','review','prepare','generate','propose','analysis','qualification','catalog','run'].includes(c.name));}
 afterEach(()=>{cleanup();calls.length=0;stored=fixture();failConfirm=false;editDelay=null;createDelay=null;sourceFailure=false;window.history.replaceState(null,'','/skill-studio/create');});
 
@@ -112,7 +113,8 @@ test('new root preserves the raw requirement and advances with no model or inges
   fireEvent.change(screen.getByLabelText('你希望完成什么检查？'),{target:{value:raw}});
   // HTML textareas normalize CRLF; the API receives exactly the control's current value.
   const control=(screen.getByLabelText('你希望完成什么检查？') as HTMLTextAreaElement).value;
-  fireEvent.change(screen.getByLabelText('给这项工作起个名字'),{target:{value:'作者任务'}});fireEvent.change(screen.getByLabelText('以后会用到什么材料？'),{target:{value:'other'}});
+  fireEvent.change(screen.getByLabelText('给这项工作起个名字'),{target:{value:'作者任务'}});
+  assert.equal((screen.getByLabelText('以后会用到什么材料？') as HTMLSelectElement).value,'record');
   await click('下一步：核对与补充');await new Promise(resolve=>setTimeout(resolve,15));await settle();
   const create=calls.find(c=>c.name==='create')!.args[0];
   assert.equal(create.authoring_flow,'questions_v1');
@@ -225,7 +227,7 @@ test('a late first save cannot change the URL or inputs of the page opened after
   let release!:()=>void;createDelay=new Promise<void>(resolve=>{release=resolve;});
   await open();
   fireEvent.change(screen.getByLabelText('你希望完成什么检查？'),{target:{value:'先保存这份合成需求。'}});
-  fireEvent.change(screen.getByLabelText('给这项工作起个名字'),{target:{value:'作者任务'}});fireEvent.change(screen.getByLabelText('以后会用到什么材料？'),{target:{value:'other'}});
+  fireEvent.change(screen.getByLabelText('给这项工作起个名字'),{target:{value:'作者任务'}});
   await click('下一步：核对与补充');await new Promise(resolve=>setTimeout(resolve,10));await settle();
   assert.equal(calls.filter(c=>c.name==='create').length,1);
   cleanup();window.history.replaceState(null,'','/other-work?keep=this');

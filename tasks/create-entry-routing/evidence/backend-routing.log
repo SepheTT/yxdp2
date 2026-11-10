@@ -1,0 +1,11 @@
+test_approved_member_and_admin_use_exact_existing_approval (backend.tests.unit.test_creation_entry_routing.CreationAvailabilityTests.test_approved_member_and_admin_use_exact_existing_approval) ... ok
+test_existing_bridge_gate_still_rejects_missing_approval (backend.tests.unit.test_creation_entry_routing.CreationAvailabilityTests.test_existing_bridge_gate_still_rejects_missing_approval) ... ok
+test_forbidden_model_exception_is_never_converted_to_availability (backend.tests.unit.test_creation_entry_routing.CreationAvailabilityTests.test_forbidden_model_exception_is_never_converted_to_availability) ... ok
+test_missing_and_incomplete_approval_return_unavailable_without_mutation (backend.tests.unit.test_creation_entry_routing.CreationAvailabilityTests.test_missing_and_incomplete_approval_return_unavailable_without_mutation) ... ok
+test_no_client_approval_override_and_public_response_has_no_defaults (backend.tests.unit.test_creation_entry_routing.CreationAvailabilityTests.test_no_client_approval_override_and_public_response_has_no_defaults) ... ok
+test_unrelated_errors_are_not_misreported_as_unapproved (backend.tests.unit.test_creation_entry_routing.CreationAvailabilityTests.test_unrelated_errors_are_not_misreported_as_unapproved) ... ok
+
+----------------------------------------------------------------------
+Ran 6 tests in 0.433s
+
+OK

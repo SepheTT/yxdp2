@@ -50,7 +50,7 @@ import { WorkflowSavedCardPage } from "./workflow-cards/WorkflowSavedCardPage";
 import { RuntimeCapabilityAcceptanceNotice } from "../RuntimeCapabilityAcceptanceNotice";
 import { QuestionnaireWorkspace } from "./QuestionnaireWorkspace";
 import { LightQuestionnaireWorkspace } from "./LightQuestionnaireWorkspace";
-import { emptyForm } from "./form-content";
+import { CreateEntryRouting } from "./CreateEntryRouting";
 
 export function FormPage({ savedVersion }: { savedVersion?: { skillId: string; versionId: string } }) {
   const params = useSearchParams();
@@ -60,6 +60,8 @@ function FormEntryPage() {
   const router = useRouter();
   const state = useAuthoringForm();
   const [returnTo, setReturnTo] = useState("/skill-studio");
+  const [creationRoute, setCreationRoute] = useState<"legacy" | "record" | null>(() =>
+    typeof window !== "undefined" && new URL(window.location.href).searchParams.get("creation") === "legacy" ? "legacy" : null);
   // A brand-new ability opens on "describe first"; saved drafts, versions and workflow mode do not.
   const [describing, setDescribing] = useState(() => {
     if (typeof window === 'undefined') return true;
@@ -120,6 +122,7 @@ function FormEntryPage() {
   // Adding the first file can autosave a draft; only leaving this screen closes the description.
   const showDescribe = describing && !loading;
   const workflowChild = typeof window !== 'undefined' && new URL(window.location.href).searchParams.has('workflow_context');
+  const workflowEntry = typeof window !== 'undefined' && new URL(window.location.href).searchParams.get('mode') === 'workflow';
   describeOpen.current = showDescribe;
   useEffect(() => {
     if (state.generated && !workflow) {
@@ -171,13 +174,6 @@ function FormEntryPage() {
   function switchToWorkflow(text: string) {
     state.change({ ...emptyWorkflowForm(), purpose: text, assets: formRef.current.assets, basis_file_ids: formRef.current.basis_file_ids });
     setDescribing(false); window.setTimeout(() => void state.save(), 0);
-  }
-  function beginQuestions(text: string) {
-    state.change({...emptyForm, name:formRef.current.name, assets:formRef.current.assets,
-      basis_file_ids:formRef.current.basis_file_ids,
-      authoring_questions:{schema_version:'authoring_questions/v2',original_requirement:text}});
-    setDescribing(false);
-    window.setTimeout(()=>void state.save(),0);
   }
   function update(next: Partial<AuthoringFormCommonInput> & Partial<Pick<AbilityAuthoringFormInput, "processing" | "record_variant" | "focus_scope_label" | "body" | "show_normal_items" | "batch_report">>) {
     const merged = { ...formRef.current, ...next, ...(next.processing === "document" ? { operation: undefined } : {}) };
@@ -340,11 +336,10 @@ function FormEntryPage() {
     return (abilityProcessing === "document" ? result.document_batch_entry || result : result).version_id;
   }
   function renderAbilityFlow() {
-    const nav = <StepNav questions={showDescribe && !workflowChild} step={showDescribe ? 1 : step} states={stepStates} notes={stepNotes} hasRules={hasRules}
+    const nav = <StepNav step={showDescribe ? 1 : step} states={stepStates} notes={stepNotes} hasRules={hasRules}
       onOpen={target => { if (!showDescribe && state.draft) setStep(target); }} />;
     if (showDescribe) return <>{modeTabs}{nav}<DescribeFirst disabled={disabled} onFill={fillFromText}
-      onQuestions={workflowChild ? undefined : beginQuestions}
-      materials={workflowChild ? materialsCard() : <p className="text-sm">下一步可选择资料库中已有的授权原文；现在可以只写需求。</p>} onSkip={text => { if (text.trim()) update({ purpose: text }); setDescribing(false); }} /></>;
+      materials={materialsCard()} onSkip={text => { if (text.trim()) update({ purpose: text }); setDescribing(false); }} /></>;
     if (step === 1) return <>{nav}{childReturn}{saveFailed}<DescribeSettings mode={modeTabs} name={nameCard} processing={processingCard} basis={basisField} materials={materialsCard()} onNext={() => setStep(2)} /></>;
     if (step === 2) return <>{nav}{childReturn}{saveFailed}
       {filled?.multiStep && <p role="note" className="rounded-md border p-4 text-sm">你的描述像是要分几步做，可以改用流程模式（你写的描述会一起带过去）。
@@ -486,9 +481,13 @@ function FormEntryPage() {
     {state.error ? <div role="alert"><p>{state.error}</p><Button variant="outline" onClick={()=>void state.load(state.loadFailedId||new URL(window.location.href).searchParams.get('draft_id')||'version')}>重新加载填写内容</Button></div>
       : <p role="status">正在加载保存的填写内容…</p>}
   </Main></>;
-  if (!workflow && (form.authoring_questions?.schema_version==='authoring_questions/v3'
-      || !state.draft && showDescribe && !workflowChild)) return <LightQuestionnaireWorkspace state={state} returnTo={returnTo}
-        onLoad={id=>{setDescribing(false);void state.load(id);}}/>;
+  if (!workflow && (form.authoring_questions?.schema_version === 'authoring_questions/v3'
+      || !workflowEntry && !state.draft && showDescribe && !workflowChild && creationRoute !== 'legacy')) return <CreateEntryRouting
+        existingDraft={!!state.draft} recordSelected={creationRoute === 'record'} returnTo={returnTo}
+        onChoose={(processing, questions) => { if (!questions) update({ processing }); setCreationRoute(questions ? 'record' : 'legacy'); }}>
+      <LightQuestionnaireWorkspace state={state} returnTo={returnTo} recordOnly={creationRoute === 'record'}
+        onLoad={id=>{setCreationRoute(null);setDescribing(false);void state.load(id);}}/>
+    </CreateEntryRouting>;
   if (!workflow && form.authoring_questions) return <>
     <QuestionnaireWorkspace key={state.draft?.form_draft_id || 'new-questionnaire'} state={state} names={names}
       name={nameCard} processing={processingCard} basis={basisField} returnTo={returnTo} onLoad={id=>{setDescribing(false);void state.load(id);}}/>
