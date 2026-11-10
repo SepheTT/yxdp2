@@ -604,6 +604,16 @@ def continue_parent(conn, run_id, *, user_id):
 
 def real_trial_audits(conn, parent):
     """Each assessed pair needs its own successful real parent transport audit."""
+    from app.services.packet_v2_contract import MODE as V2
+    report = loads_json(parent.get('output_object_json'), {})
+    options = loads_json(parent.get('options_json'), {})
+    frozen = options.get(INTERNAL_KEY) if isinstance(options, dict) else None
+    if ((isinstance(report, dict) and report.get('execution_mode') == V2)
+            or (isinstance(frozen, dict) and frozen.get('mode') == V2)):
+        try:
+            return _real_trial_audits_v2(conn, parent)
+        except (ValueError, KeyError, TypeError, IndexError, AttributeError):
+            return False
     from app.services.patient_record_models import SKILL_RUN_TASK, MODEL
     report=loads_json(parent.get('output_object_json'),{})
     validate_saved(report)
@@ -632,6 +642,80 @@ def real_trial_audits(conn, parent):
             (parent['run_id'],SKILL_RUN_TASK,MODEL,parent['run_id'],item['item_key'],str(item['item_index']),stage))
         if not audit:return False
     return bool(report['items'])
+
+
+def _real_trial_audits_v2(conn, parent):
+    """Bind adopted answers to sealed v2 pages and their frozen-route audits.
+
+    The publish owner separately verifies the current version fingerprint,
+    parent submission and live record authorization. No replay or writes here.
+    """
+    from app.services.common_result_exit_service import verify_submission
+    from app.services.packet_v2_contract import MODE, bound_content
+    from app.services.patient_record_models import SKILL_RUN_TASK
+
+    report = loads_json(parent.get('output_object_json'), {})
+    validate_saved(report)
+    frozen = loads_json(parent.get('options_json'), {})[INTERNAL_KEY]
+    validate_packet_snapshot(frozen, run_id=parent['run_id'], version_id=parent['skill_version_id'])
+    coverage = report['coverage_snapshot']
+    completion = report['completion']
+    if (parent['status'] != 'success' or report.get('execution_mode') != MODE or frozen['mode'] != MODE
+            or coverage['packet_v2'] != bound_content(frozen)
+            or completion['status'] != 'complete' or completion['uncompleted_pairs'] != 0
+            or not completion['model_pairs']):
+        return False
+    route = frozen['route_identity']
+    if not route['model_name'].strip() or route['model_name'] != frozen['runtime_config']['model']:
+        return False
+    adopted = {(r['object_id'], r['check_id']): r for r in report['items'] if r['origin'] == 'model'}
+    proven = set()
+    for item in store.packet_items(conn, parent['run_id']):
+        resource = loads_json(item['frozen_input_json'], {})
+        validate_resource(resource, SimpleNamespace(run_id=parent['run_id']), coverage)
+        if (item['profile'] != MODE or item['status'] != 'success'
+                or resource['frozen'] != frozen or resource['version_snapshot_hash'] != frozen['snapshot_hash']
+                or resource['identity']['version_id'] != parent['skill_version_id']
+                or resource['identity']['page_index'] != item['item_index']
+                or resource['item_key'] != item['item_key'] or digest(resource['identity']) != item['item_key']):
+            return False
+        saved = loads_json(item['result_json'], {})
+        submission = saved.get('submission') or {}
+        if not verify_submission(submission, run_id=parent['run_id'], version_id=parent['skill_version_id'],
+                original_input=packet_seal_input(item, resource), check_input=True):
+            return False
+        body = submission['output_object']
+        if (body['schema_version'] != 'check_packet_result/v2'
+                or body['delivery_hash'] != digest(saved.get('delivery'))):
+            return False
+        targets = [tuple(p) for p in resource['target_pairs']]
+        rows = {(r['object_id'], r['check_id']): r for r in body['items']}
+        if (len(rows) != len(body['items']) or len(targets) != len(set(targets))
+                or set(rows) != set(targets) or not set(targets) <= adopted.keys() or proven.intersection(targets)):
+            return False
+        for key, row in rows.items():
+            answer = adopted[key]
+            request = body['requests'][row['request_id']]
+            if (row['adoption_status'] != 'adopted' or answer['adoption_status'] != 'adopted'
+                    or any(row[k] != answer[k] for k in ('raw_answer', 'request_id', 'sent_manifest_hash'))
+                    or request['request_id'] != row['request_id']
+                    or request['manifest']['manifest_hash'] != row['sent_manifest_hash']
+                    or list(key) not in request['manifest']['target_pairs']):
+                return False
+        audit = fetch_one(conn, '''SELECT audit_call_id FROM llm_call_audit
+            WHERE run_id=%s AND task_name=%s AND source_kind='general_run' AND source_id=%s
+            AND model_name=%s AND model_id=%s AND provider_id=%s AND api_base_fingerprint=%s AND config_version=%s
+            AND generation_params_json->'audit_metadata'->>'batch_id'=%s
+            AND generation_params_json->'audit_metadata'->>'segment_index'=%s
+            AND generation_params_json->'audit_metadata'->>'stage'='check_packet_v2'
+            AND status_code BETWEEN 200 AND 299 AND error_kind IS NULL
+            AND request_hash IS NOT NULL AND BTRIM(request_hash)<>'' LIMIT 1''',
+            (parent['run_id'], SKILL_RUN_TASK, parent['run_id'], route['model_name'], route['model_id'],
+             route['provider_id'], route['api_base_fingerprint'], route['config_version'], item['item_key'], str(item['item_index'])))
+        if not audit:
+            return False
+        proven.update(targets)
+    return bool(proven) and proven == adopted.keys()
 
 
 def _v2_accumulator(conn, host, snapshot, resource, budget, *, delivery=None, requests=None):
