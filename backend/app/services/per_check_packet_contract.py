@@ -14,7 +14,7 @@ CHECK_FIELDS = ('local_instructions', 'focus_fields', 'references', 'local_rule_
 # Authorable declarations only. output_contract / answer_scope_policy are host
 # opt-ins frozen at admission; accepting them from a draft would forge policy.
 CONTENT_FIELDS = ('packet_execution', 'shared_instructions', 'local_rules', 'object_scope',
-                  'packet_runtime', 'answer_contract', 'judgement_policy')
+                  'packet_runtime', 'answer_contract', 'judgement_policy', 'background_selection')
 
 
 class ContentModel(BaseModel):
@@ -394,6 +394,10 @@ def freeze_packet_version(version, *, run_id, references=(), field_catalog=None,
         snapshot['tokenizer_artifact'] = freeze_tokenizer(version, snapshot['runtime_config'])
         from app.services.packet_v2_contract import extract_profile
         snapshot['extract_profile'] = extract_profile(snapshot)
+        if ((snapshot.get('background_selection') or {}).get('mode') == 'author_relevant'
+                and snapshot['background_selection']['candidate_source_set_refs']):
+            from app.services.packet_v2_contract import selection_profile
+            snapshot['selection_profile'] = selection_profile(snapshot)
     snapshot['packet_spec_hash'] = digest({k: v for k, v in snapshot.items() if k != 'run_id'})
     snapshot['snapshot_hash'] = digest(snapshot)
     return snapshot

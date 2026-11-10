@@ -1,0 +1,177 @@
+{
+  "schema_version": "r2-offline-capacity/v1",
+  "mc": "MC00761",
+  "model_calls": 0,
+  "default_transaction_read_only": "on",
+  "annotation_hash": "cb2899da2fc151fa91d299dd6cc86c55bdda2f72785e76dd5f3a005f67b3c4a9",
+  "source_sha256": "914ec1fc2c0beabf2be1c2d06934e50a1bcbd803450a31e483c67c1d89342aa1",
+  "tokenizer_sha256": "5f9e4d4901a92b997e463c1f46055088b6cca5ca61a6522d1b9f64c4bb81cb42",
+  "W": 64000,
+  "O": 16384,
+  "input_budget": 47616,
+  "objects": 10,
+  "checks": 4,
+  "capacity_parameters": "synthetic offline 64K total_output contract; not live administrator approval",
+  "candidate_count": 391,
+  "kept": 53,
+  "excluded": 338,
+  "effective_original_rows": 53,
+  "kept_unresolved": 2,
+  "directory_pages": [
+    {
+      "rows": 29,
+      "L": 21919,
+      "U": 24406
+    },
+    {
+      "rows": 29,
+      "L": 21959,
+      "U": 24447
+    },
+    {
+      "rows": 29,
+      "L": 21943,
+      "U": 24430
+    },
+    {
+      "rows": 29,
+      "L": 21971,
+      "U": 24459
+    },
+    {
+      "rows": 29,
+      "L": 22031,
+      "U": 24520
+    },
+    {
+      "rows": 29,
+      "L": 21982,
+      "U": 24470
+    },
+    {
+      "rows": 29,
+      "L": 21999,
+      "U": 24487
+    },
+    {
+      "rows": 29,
+      "L": 21969,
+      "U": 24457
+    },
+    {
+      "rows": 28,
+      "L": 22018,
+      "U": 24507
+    },
+    {
+      "rows": 29,
+      "L": 21972,
+      "U": 24460
+    },
+    {
+      "rows": 29,
+      "L": 21975,
+      "U": 24463
+    },
+    {
+      "rows": 29,
+      "L": 21941,
+      "U": 24428
+    },
+    {
+      "rows": 29,
+      "L": 21961,
+      "U": 24449
+    },
+    {
+      "rows": 15,
+      "L": 19323,
+      "U": 21758
+    }
+  ],
+  "directory_unreviewed": 0,
+  "pages": [
+    {
+      "page": 0,
+      "pairs": 8,
+      "reference": 21423,
+      "author_rules": 7736,
+      "background": 3538,
+      "narrative": 6449,
+      "target_and_contract": 4724,
+      "L": 43870,
+      "U": 46796,
+      "headroom": 820,
+      "encoding": "background-rows/v2",
+      "manifest_valid": true,
+      "messages_hash": "2b8bc20c5aa8252e663ca5cda390693c10e9feca6e1f7ede94ffd0afd3d055b2",
+      "manifest_hash": "851430ffd4feff6337b6be2ba021d1766804fe62512edc52c877d5ff2ddad684"
+    },
+    {
+      "page": 1,
+      "pairs": 8,
+      "reference": 21423,
+      "author_rules": 7736,
+      "background": 3556,
+      "narrative": 6449,
+      "target_and_contract": 4706,
+      "L": 43870,
+      "U": 46796,
+      "headroom": 820,
+      "encoding": "background-rows/v2",
+      "manifest_valid": true,
+      "messages_hash": "48eef43d9a8cff3afb7cd98d3c70179a62b615002b24e88f0295aaa8dc9d62f3",
+      "manifest_hash": "95f838d6bb66c1f63b3487212c2000f221a2012c70dda79c4434f31bded1ef08"
+    },
+    {
+      "page": 2,
+      "pairs": 8,
+      "reference": 21423,
+      "author_rules": 7736,
+      "background": 3558,
+      "narrative": 6449,
+      "target_and_contract": 4722,
+      "L": 43888,
+      "U": 46814,
+      "headroom": 802,
+      "encoding": "background-rows/v2",
+      "manifest_valid": true,
+      "messages_hash": "9e0cbd490734e0cd34aed488ff19dfad90dbefca839fbabe254f314c1fa9372e",
+      "manifest_hash": "5e1e27add778148191847a64941781c6310402dace7f13df327e46af901051e6"
+    },
+    {
+      "page": 3,
+      "pairs": 8,
+      "reference": 21423,
+      "author_rules": 7736,
+      "background": 3571,
+      "narrative": 6449,
+      "target_and_contract": 4715,
+      "L": 43894,
+      "U": 46820,
+      "headroom": 796,
+      "encoding": "background-rows/v2",
+      "manifest_valid": true,
+      "messages_hash": "c56738c1cc541d539544617b02519c02048f24c57979523a491889925edea5fe",
+      "manifest_hash": "89c1a400f7d6813cd9b1bd779986e82f698bb71f88cd1cba58c7130a0ff11863"
+    },
+    {
+      "page": 4,
+      "pairs": 8,
+      "reference": 21423,
+      "author_rules": 7736,
+      "background": 3538,
+      "narrative": 6449,
+      "target_and_contract": 4754,
+      "L": 43900,
+      "U": 46826,
+      "headroom": 790,
+      "encoding": "background-rows/v2",
+      "manifest_valid": true,
+      "messages_hash": "0e8a71d7e8ddcd1d2d371de11dde50ccc8d3100a88dda042a3b24e5f2a9d7f09",
+      "manifest_hash": "e437d6a08af236033611c46037d7ac2ad8f42694689d1c3b271de2af98addf11"
+    }
+  ],
+  "all_pages_fit": true,
+  "result_hash": "9bb6830d2e66534b02e34af5b8fa94440b6ce36117cf30a50e728be4ddce8255"
+}

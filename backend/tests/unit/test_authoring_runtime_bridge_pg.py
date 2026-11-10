@@ -76,7 +76,7 @@ class BridgePGTests(unittest.TestCase):
         r=self.client().get(self.path(d)+'/bridge');self.assertEqual(r.status_code,200,r.text)
         data=r.json()['data'];c=data['suggestions']
         c.update(target=dict(source_id='orders' if domain=='medication' else 'results',mode='all',exact_names=[],sample_version_ids=[]),
-            background_source_ids=['orders','results'],label_categories=dict(ok='no_concern',issue='issue',manual='manual_required'),object_unit='source_row')
+            background_source_ids=['orders','results'],background_mode='all',label_categories=dict(ok='no_concern',issue='issue',manual='manual_required'),object_unit='source_row')
         payload=dict(expected_revision=d['revision'],expected_bridge_revision=data['bridge_revision'],request_id=str(uuid4()),confirmation=c)
         return payload
 
@@ -121,6 +121,23 @@ class BridgePGTests(unittest.TestCase):
                     self.assertEqual(conn.execute('SELECT count(*) AS n FROM general_runs WHERE skill_id=%s',(result['skill_id'],)).fetchone()['n'],0)
                     reopened=forms.reopen_version_form(conn,skill_id=result['skill_id'],version_id=result['version_id'],create_request_id=str(uuid4()),user_id=self.owner,is_admin=True)
                     self.assertEqual(reopened['authoring_checkpoint']['checkpoint_id'],d['authoring_checkpoint']['checkpoint_id'])
+
+    def test_relevant_confirmation_refresh_generation_and_version_baseline_keep_selection(self):
+        self.caps['packet_runtime']['background_selection']=dict(thinking='disabled',max_tokens=8192,output_reserve_tokens=8192)
+        d=self.drafted();payload=self.choices(d);payload['confirmation']['background_mode']='author_relevant'
+        saved=self.save(d,payload)
+        self.assertEqual(self.client().get(self.path(d)+'/bridge').json()['data']['confirmation'],saved['confirmation'])
+        with self.connection() as conn:
+            row=conn.execute('SELECT generation_json FROM authoring_form_drafts WHERE form_draft_id=%s',(d['form_draft_id'],)).fetchone()
+            state=row['generation_json']['runtime_bridge']
+            self.assertEqual(state['confirmation_hash'],bridge.digest(bridge.effective_confirmation(saved['confirmation'],d['authoring_checkpoint'])))
+        prepared=self.prepare(d);result=self.generate(d,prepared)
+        with self.connection() as conn:
+            version=conn.execute('SELECT skill_config_json FROM skill_versions WHERE skill_version_id=%s',(result['version_id'],)).fetchone()
+            config=json.loads(version['skill_config_json'])
+            self.assertEqual(config['background_selection'],prepared['candidate']['skill_spec']['background_selection'])
+            baseline=sessions.project_baseline_snapshot(conn,skill_id=result['skill_id'],version_id=result['version_id'],user_id=self.owner,is_admin=True)
+            self.assertEqual(baseline['snapshot']['skill_spec']['background_selection'],config['background_selection'])
 
     def test_member_generate_exposes_pending_original_gate_then_accepts_five_scoped_proofs(self):
         from app.schemas.runtime_capability_catalog import AcceptanceIndex, LocalAcceptanceScope

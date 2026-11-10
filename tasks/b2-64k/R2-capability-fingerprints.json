@@ -1,0 +1,143 @@
+{
+  "catalog_revision": "d25cf89b9472e1755865db767f800f4cf5b02043a9a28c3f3c44ea9e35771eab",
+  "dependencies": {
+    "runtime_capability_catalog_sources.py": "cc870f462597c79d39ce36e501f355fe6d8259ec8ccd15924451c1304bd98b14",
+    "tool_runtime/patient_record_tool_catalog.py": "2995890ee2c6d71e3c61b424c1492d1d158cd6fa3cd7866981a717e7d43e2034",
+    "tool_runtime/search_skill_kb_tool.py": "88ed68c85792e0cf4c4a712b76df9334f1baa39291b94f813d6cecc01dde66f9",
+    "tool_runtime/registry.py": "b0f2ae934e922737c9fbb7d287148d673037e02714629800a385274df2eafcec",
+    "tool_runtime/tool_authority.py": "ae594260b9067877deff08a69165718cc68d031586934f5bd6d2733ad9f88b27",
+    "tool_runtime/read_skill_kb_section_tool.py": "33d9bfd33458f49441536d1dcae9a2f4a280a92618df882623d49de42aecbb8c",
+    "structured_table_result_service.py": "db15329a2cc9ff88e83a1606bf01130bf4c9af50d50e6aecc777542a136ac033",
+    "patient_record_output_budget.py": "de914f1483f234f81d5b5381dd61eacb1715dcb2ad0ba1af828fa6063373368f",
+    "patient_record_slim_tools.py": "985c922ba150335b35630cc775003cddae751c552f7590d9a2f268afa6bafdfc",
+    "patient_record_medication_tool.py": "ae97e7c17bba894618394984b2d9c8c2e7948c9bd340e490b6a8d7dac1b2ae4a",
+    "patient_record_result_contract.py": "9f0fe41761a0fcce648bec5aa470d349d4415dd4914d2da5b0213234870e21ed",
+    "patient_record_qa_contract.py": "efd6aff9c37d220590cc82cd0276fbba13fa7a29014b4879bdd51b2d042c387a",
+    "patient_record_run_context.py": "57199320fa597980a373d29137251691a07a54df189c757045f81344681ccece",
+    "material_blocks/registry.py": "a16abf3cd6483baef945db5c377a5e8d7dd3bbf66f64feb12a25c56f7e2a990e",
+    "material_blocks/templates.py": "4ba3a27a03265994e5e55f03b1d3b21c913d61ff2851ff3675d5d496322509d7",
+    "material_blocks/assembly.py": "2e9320b355453457d9187221e55a22ce5a97bc8b9418d56793b68470dc6f24e1",
+    "material_blocks/compute.py": "954cc1610d74085a1c1bcd21666ba01254cbaf398840c933203d5a41ac219f61",
+    "material_blocks/run_budget.py": "7ebb425b511cfcf073aae5901232eee26d44a36d21ef4c4503734c1e0f7fbfa3",
+    "material_blocks/contracts.py": "f862ddf080ca5c13609e7420e1148a198eb05a875c454737ec4738f16aca66a1",
+    "general_workflow_v2_registry.py": "f982ad355c2f120736e52e4e64991bc0742b12f3d5750b5a708ae007b2604416",
+    "general_workflow_v2_executors.py": "b3a573c2c0d04e64cea16368c93016dc1e0eb6a5c012d8853537b4a022fabd8f",
+    "general_workflow_v2_service.py": "32a3b79556aecf37e08d6af15396099e58820ba2305f633c76d81fba5c469bb6",
+    "general_workflow_v2_runtime.py": "1db6022f0ab8cb52f4c4122f98cb705c618e9a381ae23bb1bce9d5bc1dac2f71",
+    "agent_controlled_excerpt_contract_service.py": "230dfd6d23cd6250e9d49d2434115e209009930bb2f57f753dfc600bb82c38c9",
+    "document_section_organize.py": "b9757d23f39e2e2e65e0131a2309ca182785d0d8d11eb0a0246eaba0d15abc92",
+    "user_table_review.py": "26e4b0e3f6b38425624e584cabdfb9a691d1b49da95c542e7d78a5b53a90b196",
+    "table_prescription_material.py": "f3930debba5b3866e320a3fa19a38e05b67c51982d69f0906f3fbfe75d54f909",
+    "table_review_result_contract.py": "281ab882ce89d63e46d5d6e2c5a15f7b35a4dc7fd98edeba1793cf33f1c21fd3",
+    "table_supply_days.py": "18a9d8be69b41acbf5dd925a7c31554503493a4375f0e0ce96b26b7878e5a946",
+    "runtime_capability_catalog_service.py": "4df54bc189f6452c0e90038bb7eca119bd6be785c53b07b4f96bf4cc48797d14",
+    "patient_record_snapshots.py": "91175d14eb8f2727340b33e36b0e6068fd9c98e47909a61215ff20f6e3058350",
+    "check_items_contract.py": "f0c70d16630c63f91f9252266ba9f49113a7ea3715702a0cd259a19ee765943c",
+    "per_check_packet_contract.py": "d930d61a664b5838b4c50a600dc52745978fa583e45e189d5f979d7fea07ec54",
+    "per_check_packet_service.py": "611b0707311be7fd9658bf643fd2a8246b1e95fc36028e5bde8a5c220e4965a5",
+    "per_check_packet_record_context.py": "9a0530bbd0be5ef9318c86f3491016ad2aa2afd18588b6b1740fbb48c16e5d40",
+    "packet_v2_contract.py": "e3f954c4645e9fabeef01c5fcdbf837ba55ae1582fa04116444dafd40ae4f385",
+    "packet_v2_input.py": "a8d5bd2292ede0c87d76e326a89dad492a017c8cc2a0426cae3110ab5adae5b3",
+    "packet_v2_capacity.py": "2f58f60242b56157f81b9ebcf4743553f3aa59d42f9e696f6919db6f3e92668b",
+    "packet_tokenizer_assets.py": "e28e421223807ff8bf6154931e2754de39e36b0337ced5cecfb73c94d563363d",
+    "packet_v2_codec.py": "f688fe8c6828025cb18e7d06e62b16736c1f5307422452b280fce7036b22cdb3",
+    "packet_v2_transport.py": "baba9bda9088b6ef0b68e4ea74d2a23cda9c1e2098cead694702a24d85bdd412",
+    "packet_fact_preparation.py": "84cdff9c30aed5e537f3ed7eca33c5b03d34d93ff6f5eb59b365c8b042b2cf91",
+    "packet_narrative_preparation.py": "3260d1e8c8f00b338d4d4eb77eb9960e102e38cbe98e862cdda4f69cff368e7f",
+    "packet_material_selection.py": "963044684aba88f217da0eb9831d707e24268a68aa8150b894c42f2f98bb80a8",
+    "packet_v2_required_sources.py": "1cd1d25e37a8426d6c86b3ec39b4c7eedf6ec7fd5f8bd2c281d80c9aeebfc87c",
+    "packet_v2_background.py": "b6f0299a9c007beb0fad11726f47df5679723925d60775319408d60abb8b4f94",
+    "packet_narrative_runtime.py": "2ae198b61d7033b30fcb6e554bc68a8dfe2121b2df145350b467d0ff6e74b1d1",
+    "packet_layered_evidence.py": "cb4f50662adfe2603957cf6ec01a048a47cb45f70dea38fed37668107e14b234",
+    "workflow_v2_iteration_store.py": "e065909cafacfb73e3d967eaf16ac4156ebc599e486a768919a46c5cad7f0968",
+    "authoring_runtime_bridge.py": "a677ee537ef956e92ecf199cbee1a5d44b494b9121d70a146ed596c80a3b100d",
+    "../schemas/runtime_capability_catalog.py": "567d8086846d147ae3c870210b184f8d50158c55b5e76391fa581ab9ac4b00ac",
+    "tool_runtime/bound_record_reader.py": "adfe097edea1667c4efdac198d0f23a4916ac3678fd00ab1aa8a715229a34b12",
+    "tool_runtime/bound_document_input.py": "2faa585b6aa4a61cdd2d2a372c4d58f89b248ee5d13f49ee9795bb64dc260deb",
+    "material_blocks/skill_input.py": "ddf70afd3434bde011daa21b7c3663e02f1d22d3f422bf1010d99437c6bbe965",
+    "per_check_packet_input.py": "b3ca1d10bc35b1218f6f4316d4823658401774f02dfc63b6a37705a42fea81ce",
+    "patient_record_runtime_source.py": "b2f7eb5c87fd333a67a5a8b550bc268fb6926d6c3353dc95875c831494ed9d33",
+    "patient_record_bound_snapshot.py": "5edcd2879328494c30f40e9fd007957443df02f6892b3bfed36485c6d9b8b142",
+    "patient_record_access.py": "474925218b25885e9bb58867abefefa560058ad4a14ad32902180d884855c092",
+    "patient_record_processing.py": "be16ab5eaa2a04e11553388e62e02b54a30ad54560baf3fd3f7ed7ad9ac644df",
+    "patient_record_tools.py": "6666f1514553e67518e117e271eb4ed8b1cb04a8e36a419cc1ca46ade2773852",
+    "patient_record_search.py": "2161a5e3379f779eca9d5614c4e4fc5f7313809f71dee7628c9d983875cec295",
+    "patient_record_qa_evidence.py": "5ff3c16d13ae41e3d427a2f948ad86a0b065803323498488faa1f4bb8eb79f9a",
+    "patient_record_line_groups.py": "8d77d997ebca64c31e40c2164c46f17ba0e1f2b4d4b4ad7f9e4030449e7a96ef",
+    "knowledge_source_projection_service.py": "1df4c9254e40935435657d07941b7a6b97c132962f5e0d6e7c69c3628b383122",
+    "../assets/record_source_description.json": "b791a7da7ecd6268b6f6b7b72631aee764fbb71f0e114966e43dcaa9ed3ab9bb"
+  },
+  "entries": [
+    {
+      "id": "input.record_source_rows",
+      "status": "trial",
+      "binding": "input.record_source_rows:per_check_packet/v2",
+      "implementation_hash": "4e01d41be39d2bc6dcd61702270d7c7ad7cbfb813efc382cbc797e6f8e537083",
+      "availability": {
+        "available": true,
+        "reasons": [],
+        "prerequisites": [
+          "encounter",
+          "approved_packet_route"
+        ]
+      }
+    },
+    {
+      "id": "guarantee.per_check_packet",
+      "status": "trial",
+      "binding": "guarantee.per_check_packet:per_check_packet/v2",
+      "implementation_hash": "df9621f06c068629706102e381b99c3567f7a267eb992aff83b140de7317a0cb",
+      "availability": {
+        "available": true,
+        "reasons": [],
+        "prerequisites": [
+          "encounter",
+          "approved_packet_route"
+        ]
+      }
+    },
+    {
+      "id": "material.record.fact_preparation",
+      "status": "trial",
+      "binding": "material.record.fact_preparation:per_check_packet/v2",
+      "implementation_hash": "69ec36d1708b9223e8e5d7c6c745780a7a81d35a525b3647934870f1c997874e",
+      "availability": {
+        "available": true,
+        "reasons": [],
+        "prerequisites": [
+          "encounter",
+          "approved_packet_route"
+        ]
+      }
+    },
+    {
+      "id": "material.record.background_source_rows",
+      "status": "trial",
+      "binding": "material.record.background_source_rows:per_check_packet/v2",
+      "implementation_hash": "ce846b8c6fef3a796ef3fe5733dd47c4c2dd819473cc1497a753df7f9ee548a9",
+      "availability": {
+        "available": true,
+        "reasons": [],
+        "prerequisites": [
+          "encounter",
+          "approved_packet_route"
+        ]
+      }
+    },
+    {
+      "id": "material.record.original_pages",
+      "status": "trial",
+      "binding": "material.record.original_pages:per_check_packet/v2",
+      "implementation_hash": "d779fd72dab6587a641fa5cb910cc5d3af3af3645b73458bbdd304614325eac2",
+      "availability": {
+        "available": true,
+        "reasons": [],
+        "prerequisites": [
+          "encounter",
+          "approved_packet_route"
+        ]
+      }
+    }
+  ],
+  "note": "Current computed fingerprints only. No historical real-data approval was rewritten or promoted."
+}

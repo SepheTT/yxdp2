@@ -68,14 +68,21 @@ def read_source_rows(host, rows, authority):
     return materials, gaps
 
 
-def prepare(host, frozen, snapshot, authority):
+def prepare(host, frozen, snapshot, authority, *, source_sets=None, selection_result=None, selection_ref=None):
     """One preparation per frozen record, never one semantic summary per check."""
     record_input = host.item_input
     spec = frozen['fact_preparation']
     rows = record_input.source_enumeration['all_rows']
-    sets = prepare_sets(rows, spec, complete=record_input.source_enumeration['complete'])
+    sets = source_sets if source_sets is not None else prepare_sets(rows, spec, complete=record_input.source_enumeration['complete'])
+    from app.services.packet_material_selection import active
+    if active(frozen):
+        refs = frozen['background_selection']['candidate_source_set_refs']
+        if any(sets[key]['members'] for key in refs) and selection_result is None:
+            raise ItemIdentityError('background_selection_result_missing')
+    elif selection_result is not None:
+        raise ItemIdentityError('background_selection_not_enabled')
     from app.services.packet_v2_required_sources import select
-    required_sources = select(snapshot, sets)
+    required_sources = select(snapshot, sets, selection=selection_result)
     wanted = set(required_sources['rows'])
     materials, gaps = read_source_rows(record_input, [r for r in rows if r['row_id'] in wanted], authority)
     scope, calculations, host_pairs = {}, {}, {}
@@ -200,9 +207,28 @@ def prepare(host, frozen, snapshot, authority):
                 host_pairs.pop((obj['object_id'], cid), None)
     coverage = dict(source_enumeration=deepcopy(snapshot['source_enumeration']), columns=column_coverage,
         source_sets=source_set_coverage, originals=original_coverage, preparation_complete=not gaps, gaps=gaps)
-    return dict(materials=unique, scope=scope, host_pairs=host_pairs, pair_input_gaps=pair_input_gaps,
+    if selection_result is not None:
+        coverage['background_selection'] = deepcopy(selection_result)
+    result = dict(materials=unique, scope=scope, host_pairs=host_pairs, pair_input_gaps=pair_input_gaps,
         calculations=calculations, coverage=coverage, required_sources=required_sources,
         narrative_sources=narrative_sources, narrative_columns=columns)
+    if selection_ref is not None:
+        result['selection_ref'] = deepcopy(selection_ref)
+    return result
+
+
+def stopped_selection(frozen, snapshot, sets, result, reference, reason):
+    """A parent stop cannot authorize source reads or another preparation call."""
+    from app.services.packet_v2_required_sources import select
+    required = select(snapshot,sets,selection=result)
+    gaps = [dict(code=reason)]
+    for binding in required['by_object'].values():
+        binding.update(read_source_rows=[],missing_source_rows=deepcopy(binding['row_ids']),complete=False)
+    return dict(materials=[],scope={},host_pairs={},calculations={},required_sources=required,
+        pair_input_gaps=[dict(object_id=o,check_id=c,gaps=deepcopy(gaps)) for o in snapshot['object_ids'] for c in snapshot['check_ids']],
+        coverage=dict(preparation_complete=False,gaps=gaps,columns=[],background_selection=deepcopy(result),
+            originals=dict(expected_source_rows=sorted(required['rows']),read_source_rows=[],missing_source_rows=sorted(required['rows']),complete=False)),
+        selection_ref=deepcopy(reference))
 
 
 def deduplicate_materials(materials):
@@ -295,7 +321,7 @@ def request(frozen, snapshot, preparation, pairs, *, round_index=0, page_key=Non
     if encoding not in (None, ENCODING):
         raise ItemIdentityError('packet_background_encoding_invalid')
     required = None
-    if encoding:
+    if encoding or (frozen.get('background_selection') or {}).get('mode') == 'author_relevant':
         from app.services.packet_v2_required_sources import page_scope
         required = page_scope(preparation['required_sources'], object_ids)
     selected, mapping = [], {}
@@ -382,6 +408,11 @@ def request(frozen, snapshot, preparation, pairs, *, round_index=0, page_key=Non
         model_coverage['source_sets'] = {key:dict(enumeration_complete=value['enumeration_complete'],
             members=len(value['members']), unknown=sum(m['selected'] == 'unknown' or not m['verified'] for m in value['members']),
             excluded=len(value['excluded'])) for key,value in coverage['source_sets'].items()}
+    if coverage.get('background_selection'):
+        selection = coverage['background_selection']
+        model_coverage['background_selection'] = dict(mode='author_relevant',
+            retained_rows=len(selection['kept_row_ids']),excluded_rows=len(selection['excluded_row_ids']),
+            notice='背景已按作者要求选择；拿不准的已保留。选择不是证据，只使用本页实送原文。')
     body = dict(targets=target_data, label_aliases=frozen['answer_contract']['label_aliases'],
         target_materials=[m for m in selected if m['kind'] == 'target_row'],
         background_do_not_answer=[m for m in selected if m['kind'] == 'background_row'],
@@ -444,11 +475,14 @@ def request(frozen, snapshot, preparation, pairs, *, round_index=0, page_key=Non
     manifest = dict(schema_version='sent_manifest/v2' if encoded else 'sent_manifest/v1', messages_hash=digest(serialized),
         serialized_messages=serialized, entries=entries, host_map=mapping, round_index=round_index,
         target_pairs=[list(p) for p in pairs])
-    if encoding:
+    if encoding or (frozen.get('background_selection') or {}).get('mode') == 'author_relevant':
         from app.services.packet_v2_required_sources import validate_delivery
         validate_delivery(required, mapping)
         manifest['required_sources'] = required
-        manifest['background_encoding'] = ENCODING if encoded else 'original/v1'
+        if encoding:
+            manifest['background_encoding'] = ENCODING if encoded else 'original/v1'
+        if coverage.get('background_selection'):
+            manifest['background_selection_hash'] = coverage['background_selection']['result_hash']
     manifest['manifest_hash'] = digest(manifest)
     identity = dict(parent_run=frozen['run_id'], frozen_skill_hash=frozen['content_hash'],
         record_version=deepcopy(snapshot['encounter_ref']), page_target_pairs_hash=digest(pairs),

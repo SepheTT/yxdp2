@@ -337,10 +337,18 @@ class BridgeConfirmation(BaseModel):
     target: BridgeTarget = Field(default_factory=BridgeTarget)
     # None means not yet confirmed; [] is an explicit choice of no background/columns.
     background_source_ids: list[FileId] | None = Field(default=None, max_length=100)
+    background_mode: Literal['all', 'author_relevant'] | None = None
     columns: list[BridgeColumn] | None = Field(default=None, max_length=100)
     label_categories: dict[FileId, Literal['no_concern', 'issue', 'manual_required']] = Field(default_factory=dict, max_length=30)
     reference_roles: list[BridgeReferenceRole] = Field(default_factory=list, max_length=1000)
     object_unit: Literal['source_row'] | None = None
+
+    @model_serializer(mode='wrap')
+    def serialize(self, handler):
+        value = handler(self)
+        if value.get('background_mode') is None:
+            value.pop('background_mode',None)
+        return value
 
     @model_validator(mode='after')
     def validate_choices(self):

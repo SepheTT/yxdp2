@@ -1,0 +1,12 @@
+{
+  "baseline": "35af62fc1065cee51002074e66a0d8a51d438e02",
+  "synthetic_fixture": "backend/tests/support/packet_v2.py:frozen(modern=True)",
+  "identical": true,
+  "hashes": {
+    "runtime_config": "f5bf9753d1566664ed0bc9dda0d80b63a382a65081c478f318262d783cf3c7f8",
+    "capacity_contract": "3bf54687833653c34066e76933b74b0aaeb2ddcbc009a928e8c2a280d04810a5",
+    "extract_profile": "391ca575994ddb100d23c0be505ae1153a2839222fddadc7721af4f4a67de49c",
+    "packet_spec_hash": "90385a4a1ae9ca3b7ab1ab7866734775d0a33e9fc9bb3a205225bb6f0d87517f",
+    "snapshot_hash": "892b9094b50640cc0b89efec0de0d7d1b5317de076285e05692e1181aacbbf85"
+  }
+}

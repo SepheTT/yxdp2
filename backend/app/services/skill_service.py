@@ -2003,7 +2003,7 @@ def create_skill_version(
     if "skill_config" not in payload:
         previous_config = loads_json((prev_structured_version or {}).get("skill_config_json"), {}) or {}
         for key in ("material_plan", "template", "packet_execution", "shared_instructions", "local_rules", "object_scope", "check_runner",
-                    "packet_runtime", "judgement_policy", "answer_contract"):
+                    "packet_runtime", "judgement_policy", "answer_contract", "background_selection"):
             if key in previous_config:
                 skill_config[key] = previous_config[key]
         # A packet declaration and its existing v1 marker are one contract.

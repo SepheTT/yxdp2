@@ -43,10 +43,11 @@ class JunctionInputs(unittest.TestCase):
         self.assertNotIn('chat_template_kwargs',cap['request_options'])
         self.assertEqual(cap['tokenizer_identity'],'utf8-byte-upper/v1')
         self.assertNotIn('api_key',result);self.assertNotIn('api_base',result)
+        self.assertNotIn('background_selection',result)  # Historical approvals stay unchanged.
 
     def test_missing_incomplete_unsupported_approval_fails_closed(self):
         cases=[None,{},deepcopy(CAPACITY)]
-        for field in contract.GenerationDefaults.model_fields:
+        for field in approved_capacity()['packet_v2']['authoring_defaults']:
             value=approved_capacity();value['packet_v2']['authoring_defaults'].pop(field);cases.append(value)
         for field in contract.NarrativeConfig.model_fields:
             value=approved_capacity();value['packet_v2']['authoring_defaults']['narrative_preparation'].pop(field);cases.append(value)

@@ -787,7 +787,7 @@ def _execute_v2_page(item, host, snapshot, parent_budget, call_model, kwargs):
             return dict(execution_state=reason)
 
 
-def _adopt_v2(conn, host, snapshot, item):
+def _adopt_v2(conn, host, snapshot, item, *, on_delivery=None):
     from app.services.common_result_exit_service import verify_submission
     resource = loads_json(item['frozen_input_json'], {})
     validate_resource(resource, host, snapshot)
@@ -836,6 +836,8 @@ def _adopt_v2(conn, host, snapshot, item):
         acc.item_input.packet_sent_requests.add(request['request_id'])
         acc.item_input.packet_requests[request['request_id']] = request
         acc.item_input.packet_request = request
+        if on_delivery is not None:
+            on_delivery(request)
         parsed = parse_json(data['response'], targets)
         if parsed['error']:
             break
@@ -913,11 +915,32 @@ def _run_v2(host, version, *, budget, call_model, kwargs, original_input, progre
         else:
             check()
             from app.services.packet_v2_progress import mark_stage
+            from app.services import packet_material_selection as selection
+            from app.services.packet_narrative_runtime import prepare as prepare_narrative
+            selected = None
+            source_sets = None
+            if selection.active(frozen):
+                from app.services.packet_fact_preparation import prepare_sets
+                source_sets = prepare_sets(host.item_input.source_enumeration['all_rows'],frozen['fact_preparation'],
+                    complete=host.item_input.source_enumeration['complete'])
+                if any(source_sets[key]['members'] for key in frozen['background_selection']['candidate_source_set_refs']):
+                    mark_stage(conn,run_id,'background_select')
+                    selected = prepare_narrative(conn,host,frozen,snapshot,dict(source_sets=source_sets),
+                        parent_budget,call_model,kwargs,check,kind=selection.KIND)
+                    stopped = stopped or selected['selection_ref'].get('stop_reason')
             mark_stage(conn, run_id, 'source_read')
-            preparation = prepare(host, frozen, snapshot, check)
+            # Parent stop/cancellation still blocks reads and further sends;
+            # an ordinary unresolved selection conservatively retains originals.
+            if selected is not None and stopped:
+                from app.services.packet_v2_input import stopped_selection
+                preparation = stopped_selection(frozen,snapshot,source_sets,selected['selection_result'],selected['selection_ref'],stopped)
+            elif selected is not None:
+                preparation = prepare(host,frozen,snapshot,check,source_sets=source_sets,
+                    selection_result=selected['selection_result'],selection_ref=selected['selection_ref'])
+            else:
+                preparation = prepare(host, frozen, snapshot, check)
             if preparation.get('narrative_columns'):
                 mark_stage(conn, run_id, 'narrative')
-            from app.services.packet_narrative_runtime import prepare as prepare_narrative
             preparation = prepare_narrative(conn,host,frozen,snapshot,preparation,parent_budget,call_model,kwargs,check)
             stopped = stopped or (preparation.get('preparation_ref') or {}).get('stop_reason')
             preparation['host_pairs'] = [dict(object_id=k[0], check_id=k[1], proof=p) for k, p in preparation['host_pairs'].items()]
@@ -979,8 +1002,13 @@ def _run_v2(host, version, *, budget, call_model, kwargs, original_input, progre
         actual = [tuple(p) for row in rows for p in loads_json(row['frozen_input_json'], {})['target_pairs']]
         if not stopped and actual != expected:
             raise ItemIdentityError('packet_v2_ledger_coverage_drift')
+        background_deliveries = {}
+        def delivered(request):
+            rows = {rid for m in request['manifest']['host_map'].values() if m['kind']=='source_row' for rid in m['object_ids']}
+            for oid in {p[0] for p in request['manifest']['target_pairs']}:
+                background_deliveries.setdefault(oid,set()).update(rows)
         def consume(item):
-            saved, floor = _adopt_v2(conn, host, snapshot, item)
+            saved, floor = _adopt_v2(conn, host, snapshot, item,on_delivery=delivered)
             qualified.update(saved)
             findings.update(floor)
             for key in map(tuple, loads_json(item['frozen_input_json'], {})['target_pairs']):
@@ -1024,14 +1052,22 @@ def _run_v2(host, version, *, budget, call_model, kwargs, original_input, progre
             consume(row)
         from app.services.packet_v2_progress import mark_stage
         mark_stage(conn, run_id, 'summarizing')
+        report_coverage = deepcopy(preparation['coverage'])
+        if report_coverage.get('background_selection'):
+            from app.services.packet_material_selection import delivery_summary
+            report_coverage['background_delivery'] = delivery_summary(report_coverage['background_selection'],snapshot,
+                preparation['required_sources'],background_deliveries)
+            report_coverage['background_required_sources'] = deepcopy(preparation['required_sources'])
         report, floor = build_check_items_report(snapshot, qualified, findings, gaps,
-            dict(stop_reason=stopped,preparation_coverage=preparation['coverage']))
+            dict(stop_reason=stopped,preparation_coverage=report_coverage))
         ledger = store.packet_items(conn, run_id)
         report['execution_mode'] = 'per_check_packet/v2'
         report['packet_execution'] = dict(mode='per_check_packet/v2', expected_packets=len(ledger),
             sealed_packets=sum(bool(loads_json(r['result_json'], {}).get('submission')) for r in ledger),
             **{k:report['completion'][k] for k in ('expected_pairs', 'model_pairs', 'host_pairs', 'uncompleted_pairs')})
-        report['preparation_coverage'] = deepcopy(preparation['coverage'])
+        report['preparation_coverage'] = report_coverage
+        if preparation.get('selection_ref'):
+            report['selection_ref'] = deepcopy(preparation['selection_ref'])
         report['preparation_ref'] = deepcopy(preparation.get('preparation_ref'))
         report['blocked_pairs'] = deepcopy(blocked)
         report['scope_annotations'] = list(preparation['scope'].values())

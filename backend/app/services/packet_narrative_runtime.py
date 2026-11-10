@@ -37,7 +37,9 @@ def replay_checkpoint(segment, checkpoint, original_input, *, version_id):
     raw = unseal(checkpoint,original_input,version_id=version_id)
     if raw['request'] != segment['request'] or raw.get('delivered_messages_hash') != digest(segment['request']['messages']):
         raise ItemIdentityError('narrative_response_request_changed')
-    return narrative.process(segment,raw['response'])
+    from app.services import packet_material_selection as selection
+    adapter = selection if segment.get('preparation_kind') == selection.KIND else narrative
+    return adapter.process(segment,raw['response'])
 
 
 @contextmanager
@@ -105,18 +107,40 @@ def _bind_verified_source(record_input, fact, grouped, physical):
     return source
 
 
-def prepare(conn, host, frozen, snapshot, preparation, parent_budget, call_model, kwargs, check):
+def prepare(conn, host, frozen, snapshot, preparation, parent_budget, call_model, kwargs, check, *, kind=None):
+    from app.services import packet_material_selection as selection
+    from app.services.packet_v2_contract import selection_snapshot
+    if kind not in (None, selection.KIND):
+        raise ItemIdentityError('preparation_kind_invalid')
+    selecting = kind == selection.KIND
+    adapter = selection if selecting else narrative
     columns = preparation.get('narrative_columns',[])
-    if not columns:
+    if not selecting and not columns:
         return preparation
     check()
-    plan = narrative.plan(frozen, preparation['narrative_sources'],columns,reading_coverage=preparation['coverage']['columns'])
+    plan = (selection.plan(frozen,snapshot,preparation['source_sets']) if selecting else
+        narrative.plan(frozen, preparation['narrative_sources'],columns,reading_coverage=preparation['coverage']['columns']))
     domain = {k:host.item_input.context.get(k) for k in ('user_id','tenant_id','organization_id')}
     ref = {k:host.item_input.context.get(k) for k in ('encounter_id','version_id','parse_run_id','structure_id','file_sha256','source_manifest')}
-    key = narrative.preparation_key(frozen,plan,isolation_domain=domain,record_ref=ref)
-    stage = extraction_snapshot(frozen)
+    key = adapter.preparation_key(frozen,plan,isolation_domain=domain,record_ref=ref)
+    stage = selection_snapshot(frozen) if selecting else extraction_snapshot(frozen)
     version_id = frozen['skill_version_id']
     root_input = dict(preparation_key=key,plan_hash=plan['plan_hash'])
+    if selecting:
+        root_input['preparation_kind'] = kind
+    def inject(result):
+        if selecting:
+            selection.validate_result(result)
+            return dict(deepcopy(preparation),selection_result=deepcopy(result))
+        return narrative.inject(preparation,result,snapshot,
+            source_binder(host.item_input,preparation['narrative_sources']))
+    def reference(result, reused, calls, stopped=None):
+        value = dict(preparation_key=key,result_hash=result['result_hash'],reused_segments=reused,new_calls=calls)
+        value['selection_profile' if selecting else 'extract_profile'] = deepcopy(frozen['selection_profile' if selecting else 'extract_profile'])
+        if stopped is not None:
+            value['stop_reason'] = stopped
+        return value
+    ref_field = 'selection_ref' if selecting else 'preparation_ref'
     reused, calls, results, stopped = 0, 0, [], None
     cache_recovery = None
     with preparation_lock(conn,key,check):
@@ -142,12 +166,10 @@ def prepare(conn, host, frozen, snapshot, preparation, parent_budget, call_model
                 cache_recovery = dict(code='invalid_incomplete_aggregate_rebuilt',
                     previous_hash=digest(cached), previous_cache=cached)
                 result = dict(complete=False)
-            if result['complete'] and result.get('result_policy') == narrative.RESULT_POLICY:
+            if result['complete'] and result.get('result_policy') == adapter.RESULT_POLICY:
                 check()
-                injected = narrative.inject(preparation,result,snapshot,
-                    source_binder(host.item_input,preparation['narrative_sources']))
-                injected['preparation_ref'] = dict(preparation_key=key,result_hash=result['result_hash'],
-                    reused_segments=len(plan['segments']),new_calls=0,extract_profile=deepcopy(frozen['extract_profile']))
+                injected = inject(result)
+                injected[ref_field] = reference(result,len(plan['segments']),0)
                 conn.commit()
                 return injected
         rows = store.narrative_items(conn,key)
@@ -171,7 +193,9 @@ def prepare(conn, host, frozen, snapshot, preparation, parent_budget, call_model
                 checkpoint = history[-1].get('narrative_response') if history else None
                 if item['result_json']:
                     result = unseal(loads_json(item['result_json'],{}),original,version_id=version_id)
-                    if result.get('result_policy') == narrative.RESULT_POLICY or not result.get('response_processed'):
+                    if result.get('result_policy') == adapter.RESULT_POLICY or not result.get('response_processed'):
+                        if selecting and result.get('preparation_kind') != kind:
+                            raise ItemIdentityError('preparation_result_kind_invalid')
                         results.append(result);reused += 1
                         continue
                     if not checkpoint:
@@ -186,7 +210,7 @@ def prepare(conn, host, frozen, snapshot, preparation, parent_budget, call_model
                 if item['attempt'] and state not in ('unclaimed','not_sent'):
                     # A crash before response persistence may have consumed the
                     # remote call. Never reissue it or release its reservation.
-                    result = narrative.failed(segment,item['error_code'] or 'narrative_attempt_outcome_unknown')
+                    result = adapter.failed(segment,item['error_code'] or 'narrative_attempt_outcome_unknown')
                     signed = seal(result,run_id=item['parent_run_id'],version_id=version_id,original_input=original)
                     store.update_table(conn,item,status='failed',result=signed,error_code=result['code'])
                     results.append(result)
@@ -218,7 +242,7 @@ def prepare(conn, host, frozen, snapshot, preparation, parent_budget, call_model
                         calls += 1
                         response = call_model(segment['request']['messages'],[],**{**kwargs,'force_tool':False,
                             'packet_v2_snapshot':stage,'packet_transport_check':admit,
-                            'source_context':dict(kwargs.get('source_context') or {},stage=store.NARRATIVE_PROFILE,
+                            'source_context':dict(kwargs.get('source_context') or {},stage=kind if selecting else store.NARRATIVE_PROFILE,
                                 batch_id=segment['segment_id'],segment_index=item['item_index'],preparation_key=key),
                             'temperature':stage['runtime_config']['temperature'],'max_tokens':stage['runtime_config']['max_tokens'],
                             'model':stage['runtime_config']['model']})
@@ -227,7 +251,7 @@ def prepare(conn, host, frozen, snapshot, preparation, parent_budget, call_model
                     checkpoint = seal(dict(response=response,request=segment['request'],delivered_messages_hash=delivered[-1]),
                         run_id=host.run_id,version_id=version_id,original_input=original)
                     store.save_narrative_response(conn,item,checkpoint)
-                    result = narrative.process(segment,response)
+                    result = adapter.process(segment,response)
                     signed = seal(result,run_id=host.run_id,version_id=version_id,original_input=original)
                     item = store.update_table(conn,item,status='success' if result['status']=='completed' else 'failed',result=signed,error_code=result['code'])
                     results.append(result)
@@ -247,10 +271,10 @@ def prepare(conn, host, frozen, snapshot, preparation, parent_budget, call_model
                         latch_stop(conn,host.run_id,stop)
                         raise PacketRunStopped(stop)
                     if store.mark_narrative_not_sent(conn,live):
-                        results.append(narrative.failed(segment,'narrative_not_started'))
+                        results.append(adapter.failed(segment,'narrative_not_started'))
                         continue
                     # Ordinary segment failure has only its declared dependencies.
-                    result = narrative.failed(segment,'narrative_attempt_outcome_unknown')
+                    result = adapter.failed(segment,'narrative_attempt_outcome_unknown')
                     store.update_table(conn,item,status='failed',result=seal(result,run_id=host.run_id,
                         version_id=version_id,original_input=original),error_code=result['code'])
                     results.append(result)
@@ -269,8 +293,8 @@ def prepare(conn, host, frozen, snapshot, preparation, parent_budget, call_model
                 state = store.narrative_dispatch_state(conn,live) if live else 'unclaimed'
                 if live and state == 'not_sent':
                     store.mark_narrative_not_sent(conn,live)
-                results.append(narrative.failed(segment,'narrative_attempt_outcome_unknown' if state in ('sent_unknown','responded') else 'narrative_not_started'))
-        result = narrative.finalize(plan,results)
+                results.append(adapter.failed(segment,'narrative_attempt_outcome_unknown' if state in ('sent_unknown','responded') else 'narrative_not_started'))
+        result = adapter.finalize(plan,results)
         if cache_recovery:
             result['cache_recovery'] = cache_recovery
             result['result_hash'] = digest({k:v for k,v in result.items() if k != 'result_hash'})
@@ -278,11 +302,10 @@ def prepare(conn, host, frozen, snapshot, preparation, parent_budget, call_model
         execute(conn,'''UPDATE record_narrative_preparations SET result_json=%s,updated_at=%s WHERE preparation_key=%s''',
             (dumps_json(signed),utc_now_iso(),key))
         conn.commit()
-    injected = narrative.inject(preparation,result,snapshot,
-        source_binder(host.item_input,preparation['narrative_sources']))
-    injected['preparation_ref'] = dict(preparation_key=key,result_hash=result['result_hash'],reused_segments=reused,
-        new_calls=calls,extract_profile=deepcopy(frozen['extract_profile']),stop_reason=stopped)
+    injected = inject(result)
+    injected[ref_field] = reference(result,reused,calls)
+    injected[ref_field]['stop_reason'] = stopped
     if cache_recovery:
-        injected['preparation_ref']['cache_recovery'] = {k:cache_recovery[k] for k in ('code','previous_hash')}
+        injected[ref_field]['cache_recovery'] = {k:cache_recovery[k] for k in ('code','previous_hash')}
     conn.commit()
     return injected

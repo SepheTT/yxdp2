@@ -61,11 +61,14 @@ def capabilities_hash(capabilities):
     return digest(capabilities)
 
 
-def effective_confirmation(confirmation):
+def effective_confirmation(confirmation, checkpoint=None):
     value=deepcopy(confirmation)
     value.pop('checkpoint_id', None)
     if value['target']['mode']=='all':
         value['target'].update(exact_names=[],sample_version_ids=[])
+    if value.get('background_mode') is not None and checkpoint is not None:
+        requirement = core_answers(checkpoint)['C4']
+        value['background_author_requirement'] = {key:deepcopy(requirement[key]) for key in ('facts','limit','overview')}
     return value
 
 
@@ -98,7 +101,7 @@ def propose(checkpoint, capabilities, *, source_id=None, required_source_ids=())
         fail('bridge_source_changed', '已确认的参考记录类别已经变化，请重新核对。')
     background = list(dict.fromkeys([source_id, *required_source_ids])) if source_id else None
     confirmation = BridgeConfirmation(checkpoint_id=checkpoint['checkpoint_id'], capabilities_hash=capabilities_hash(capabilities),
-        target=dict(source_id=source_id), background_source_ids=background, columns=columns).model_dump(mode='json')
+        target=dict(source_id=source_id), background_source_ids=background, background_mode='author_relevant', columns=columns).model_dump(mode='json')
     return dict(confirmation=confirmation, aspects=aspects, labels=a['C10']['labels'],
         reference_questions=ambiguous, object_requirement=a['C2'], records_requirement=a['C4'],
         sources=[{**{k: s[k] for k in ('id', 'label', 'unit_label')}, 'target_supported':s.get('target_supported', True)} for s in sources],
@@ -138,6 +141,8 @@ def validate_confirmation(checkpoint, confirmation, capabilities, *, complete=Fa
             fail('bridge_narrative_scope_unavailable', '暂时无法确认哪些病程文字能用于整理。草稿已保留，请联系管理员处理。', 503)
         if not capabilities.get('packet_runtime'):
             fail('bridge_runtime_profile_unavailable', '暂时没有已核准的运行配置，草稿和选择已保留。', 503)
+        if c.get('background_mode') == 'author_relevant' and c['background_source_ids'] and not capabilities['packet_runtime'].get('background_selection'):
+            fail('background_selection_approval_required', '管理员尚未批准挑选背景记录的运行配置，草稿和选择已保留。', 503)
     return c
 
 
@@ -203,9 +208,15 @@ def compile_bridge(checkpoint, confirmation, capabilities, *, name):
     background = []
     for sid in c['background_source_ids']:
         source = sources[sid]
-        loc = segment('参考背景', '同一病历的全部'+source['label']+'只作参考背景，不增加检查对象。')
+        text = ('同一病历的'+source['label']+'作为候选背景，按你写的要求逐条挑选，拿不准的保留，不增加检查对象。'
+            if c.get('background_mode') == 'author_relevant' else '同一病历的全部'+source['label']+'只作参考背景，不增加检查对象。')
+        loc = segment('参考背景', text)
         background.append(dict(id=stable_id('background', sid), record_source='source_rows', data_types=deepcopy(source['data_types']),
             unresolved_policy='retain_as_unknown', member_identity_fields=['detail_id'], association_fields=['detail_id'], source_locator=loc))
+        if c.get('background_mode') == 'author_relevant' and source.get('name_field'):
+            background[-1]['name_field'] = source['name_field']
+        if c.get('background_mode') == 'author_relevant':
+            background[-1]['display_label'] = source['label']
     if not background:
         segment('参考背景', '不额外参考其他记录。')
     columns = []
@@ -263,7 +274,7 @@ def compile_bridge(checkpoint, confirmation, capabilities, *, name):
         if a['C5']['mode']=='partial' and aid not in a['C5']['aspect_ids'] or a['C6']['mode'] in ('exclude','background','conditional','partial'):
             combinations[cid]['excluded'] = ['not_applicable']
     # Rules added for later aspects are per-aspect, so earlier bindings remain exact.
-    key = digest(dict(checkpoint=effective_checkpoint_hash(checkpoint), confirmation=effective_confirmation(c), compiler=VERSION, contract=CONTRACT,
+    key = digest(dict(checkpoint=effective_checkpoint_hash(checkpoint), confirmation=effective_confirmation(c,checkpoint), compiler=VERSION, contract=CONTRACT,
         capabilities=capabilities_hash(capabilities)))
     policy = dict(schema_version='judgement_policy/v1', policy_id='b1-'+key, policy_version='1',
         authoring_checkpoint_ref=dict(id=checkpoint['checkpoint_id'], hash=effective_checkpoint_hash(checkpoint),
@@ -282,6 +293,11 @@ def compile_bridge(checkpoint, confirmation, capabilities, *, name):
         packet_execution=dict(mode=CONTRACT, packet_spec_version=2, group_by='record', page_unit='object_with_all_checks', evidence_policy='layered_evidence/v1'),
         packet_runtime=deepcopy(capabilities['packet_runtime']), answer_contract=dict(label_aliases=alias,allowed_combinations=combinations),
         judgement_policy=policy, shared_instructions=body, local_rules=rules))
+    if c.get('background_mode') is not None:
+        candidate['skill_spec']['background_selection'] = dict(schema_version='background-selection/v1',mode=c['background_mode'],
+            candidate_source_set_refs=[s['id'] for s in background],check_ids=all_ids,
+            author_requirement=dict(facts=a['C4']['facts'],limit=a['C4']['limit'],overview=a['C4'].get('overview',''),
+                source_locator=deepcopy(next(r['source_locator'] for r in rules if r['rule_id']==stable_id('rule','C4')))))
     return dict(candidate=candidate, generation_key=key, compiler_version=VERSION, checkpoint_hash=effective_checkpoint_hash(checkpoint), confirmation=c)
 
 
@@ -424,6 +440,8 @@ def project_bridge(row, checkpoint=None, *, conn=None, user_id=None, is_admin=Fa
             background_labels=[description.get(sid,{}).get('label') for sid in confirmation.get('background_source_ids') or []],
             columns=deepcopy(confirmation.get('columns') or []),
             labels=deepcopy(((g.get('candidate') or {}).get('skill_spec') or {}).get('answer_contract',{}).get('label_aliases',{})))
+        if confirmation.get('background_mode') is not None:
+            entry['summary']['background_mode'] = confirmation['background_mode']
         if entry['apply_result'] and conn is not None:
             entry['apply_result']=trial_result(entry['apply_result'],conn=conn)
             entry.update(version_number=entry['apply_result'].get('version_number'),created_at=entry['apply_result'].get('created_at'))
@@ -519,7 +537,7 @@ def save_bridge(conn, *, form_draft_id, payload, user_id, is_admin=False):
     c = validate_confirmation(checkpoint, payload['confirmation'], caps)
     samples = validate_samples(conn, c, caps, user_id=user_id, is_admin=is_admin)
     # All new access checks happen before accepting a duplicate or storing choices.
-    state.update(revision=state['revision']+1, confirmation=c, confirmation_hash=digest(effective_confirmation(c)),
+    state.update(revision=state['revision']+1, confirmation=c, confirmation_hash=digest(effective_confirmation(c,checkpoint)),
         checkpoint_hash=effective_checkpoint_hash(checkpoint), samples=samples)
     state['receipts'][request_id] = dict(payload_hash=payload_hash, revision=state['revision'])
     data = deepcopy(row.get('generation_json') or {})

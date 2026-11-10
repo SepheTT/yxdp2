@@ -1,0 +1,183 @@
+{
+  "default_transaction_read_only": "on",
+  "records": {
+    "MC01674": {
+      "version_id": "68cb7a20-6430-4a1a-a86d-53037b915b4e",
+      "file_sha256": "995ecd6dc116c98b1abec5821d1ed0d2b757a36ad628ac3ba60a929743cc9560",
+      "source_raw_sha256": "995ecd6dc116c98b1abec5821d1ed0d2b757a36ad628ac3ba60a929743cc9560",
+      "directory_complete": true,
+      "counts": {
+        "LAB_ITEM": 69,
+        "MEDICATION": 33,
+        "V_MEDICATION": 23,
+        "TREATMENT": 32,
+        "PRESENT_ILLNESS_HISTORY": 1,
+        "V_TREATMENT": 22,
+        "COURSE_INFO": 5,
+        "PHYSICAL_EXAMINATION": 2,
+        "BASIC_INFO": 2,
+        "DISCHARGE_INFO": 1,
+        "FAMILY_HISTORY": 1,
+        "MARITAL_OBSTETRIC_HISTORY": 1,
+        "PERSONAL_HISTORY": 1,
+        "PRELIMINARY_DIAGNOSIS": 1,
+        "PAST_MEDICAL_HISTORY": 1,
+        "AUXILIARY_EXAMINATION": 1,
+        "CASE_INFO": 1,
+        "CHIEF_COMPLAINT": 1
+      }
+    },
+    "MC00761": {
+      "version_id": "9fedb195-4f68-4df3-b99c-4c9ce4b38fdf",
+      "file_sha256": "914ec1fc2c0beabf2be1c2d06934e50a1bcbd803450a31e483c67c1d89342aa1",
+      "source_raw_sha256": "914ec1fc2c0beabf2be1c2d06934e50a1bcbd803450a31e483c67c1d89342aa1",
+      "directory_complete": true,
+      "counts": {
+        "LAB_ITEM": 1526,
+        "MEDICATION": 390,
+        "COURSE_INFO": 45,
+        "TREATMENT": 256,
+        "DISCHARGE_INFO": 1,
+        "MARITAL_OBSTETRIC_HISTORY": 1,
+        "PRELIMINARY_DIAGNOSIS": 1,
+        "BASIC_INFO": 2,
+        "PERSONAL_HISTORY": 1,
+        "PRESENT_ILLNESS_HISTORY": 1,
+        "PAST_MEDICAL_HISTORY": 1,
+        "PHYSICAL_EXAMINATION": 2,
+        "CASE_INFO": 1,
+        "CHIEF_COMPLAINT": 1,
+        "FAMILY_HISTORY": 1,
+        "AUXILIARY_EXAMINATION": 1
+      }
+    },
+    "MC03844": {
+      "version_id": "605e53a4-b45b-445d-9779-c725afbc0909",
+      "file_sha256": "79ddf118895b193f173339fc2b6853ef98d6715a7c822410c819dc81d21ebccb",
+      "source_raw_sha256": "79ddf118895b193f173339fc2b6853ef98d6715a7c822410c819dc81d21ebccb",
+      "directory_complete": true,
+      "counts": {
+        "MEDICATION": 102,
+        "LAB_ITEM": 154,
+        "TREATMENT": 71,
+        "V_MEDICATION": 248,
+        "V_TREATMENT": 132,
+        "COURSE_INFO": 5,
+        "MARITAL_OBSTETRIC_HISTORY": 1,
+        "PAST_MEDICAL_HISTORY": 1,
+        "CASE_INFO": 1,
+        "PERSONAL_HISTORY": 1,
+        "BASIC_INFO": 2,
+        "PRESENT_ILLNESS_HISTORY": 1,
+        "PHYSICAL_EXAMINATION": 2,
+        "FAMILY_HISTORY": 1,
+        "AUXILIARY_EXAMINATION": 1,
+        "DISCHARGE_INFO": 1,
+        "PRELIMINARY_DIAGNOSIS": 1,
+        "CHIEF_COMPLAINT": 1
+      }
+    },
+    "MC03463": {
+      "version_id": "49305841-3125-409d-afb9-c41295a39643",
+      "file_sha256": "e33b0c443b9c297ee27a68b6414fe46a59628e326dcde5c6b4e86b7123d91bc6",
+      "source_raw_sha256": "e33b0c443b9c297ee27a68b6414fe46a59628e326dcde5c6b4e86b7123d91bc6",
+      "directory_complete": true,
+      "counts": {
+        "PRELIMINARY_DIAGNOSIS": 1,
+        "LAB_ITEM": 91,
+        "TREATMENT": 20,
+        "V_TREATMENT": 7,
+        "BASIC_INFO": 3,
+        "PERSONAL_HISTORY": 1,
+        "MEDICATION": 20,
+        "CASE_INFO": 1,
+        "CHIEF_COMPLAINT": 1,
+        "COURSE_INFO": 2,
+        "AUXILIARY_EXAMINATION": 1,
+        "PRESENT_ILLNESS_HISTORY": 1,
+        "PHYSICAL_EXAMINATION": 1,
+        "MARITAL_OBSTETRIC_HISTORY": 1,
+        "DISCHARGE_INFO": 1,
+        "FAMILY_HISTORY": 1,
+        "PAST_MEDICAL_HISTORY": 1
+      }
+    }
+  },
+  "skill_versions": {
+    "91687798": {
+      "skill_id": "d4898708-9617-402f-8d56-159197c6c4ce",
+      "skill_version_id": "91687798-9377-4027-954e-b81b14378ff0",
+      "background_data_types": [
+        [
+          "CASE_INFO"
+        ],
+        [
+          "MEDICATION",
+          "V_MEDICATION"
+        ]
+      ]
+    },
+    "b7cec65b": {
+      "skill_id": "e1237edd-7327-4e86-b29b-df2f2f60c6e3",
+      "skill_version_id": "b7cec65b-8186-4239-81e6-78a514c8af45",
+      "background_data_types": []
+    }
+  },
+  "proposed_slots": [
+    {
+      "kind": "PPI",
+      "mc": "MC01674",
+      "skill_version_prefix": "91687798",
+      "record_version_id": "68cb7a20-6430-4a1a-a86d-53037b915b4e"
+    },
+    {
+      "kind": "PPI",
+      "mc": "MC00761",
+      "skill_version_prefix": "91687798",
+      "record_version_id": "9fedb195-4f68-4df3-b99c-4c9ce4b38fdf"
+    },
+    {
+      "kind": "PPI",
+      "mc": "MC03844",
+      "skill_version_prefix": "91687798",
+      "record_version_id": "605e53a4-b45b-445d-9779-c725afbc0909"
+    },
+    {
+      "kind": "LAB",
+      "mc": "MC03463",
+      "skill_version_prefix": "b7cec65b",
+      "record_version_id": "49305841-3125-409d-afb9-c41295a39643"
+    },
+    {
+      "kind": "LAB",
+      "mc": "MC01674",
+      "skill_version_prefix": "b7cec65b",
+      "record_version_id": "68cb7a20-6430-4a1a-a86d-53037b915b4e"
+    },
+    {
+      "kind": "LAB",
+      "mc": "MC03844",
+      "skill_version_prefix": "b7cec65b",
+      "record_version_id": "605e53a4-b45b-445d-9779-c725afbc0909"
+    },
+    {
+      "kind": "TREATMENT",
+      "mc": "MC01674",
+      "skill_version_prefix": null,
+      "record_version_id": "68cb7a20-6430-4a1a-a86d-53037b915b4e"
+    },
+    {
+      "kind": "TREATMENT",
+      "mc": "MC00761",
+      "skill_version_prefix": null,
+      "record_version_id": "9fedb195-4f68-4df3-b99c-4c9ce4b38fdf"
+    },
+    {
+      "kind": "TREATMENT",
+      "mc": "MC03844",
+      "skill_version_prefix": null,
+      "record_version_id": "605e53a4-b45b-445d-9779-c725afbc0909"
+    }
+  ],
+  "treatment_candidate": "not_compiled_pending_R0_decision"
+}

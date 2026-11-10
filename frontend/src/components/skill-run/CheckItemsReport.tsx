@@ -36,7 +36,9 @@ export type CheckItemsReportValue = {
   table_review_contract?: 'frozen_table_items_v1'; table_ref?: {file_id: string; sheet: string; row_indices: number[]; source_type: string}; overall_verdict?: string;
   evidence_policy?: string;
   coverage_snapshot?: {local_rule_snapshot?: unknown; object_ids?: string[]; check_ids?: string[]; packet_v2?: {answer_contract?: {label_aliases: Record<string, string>}; [key: string]: unknown}};
-  preparation_coverage?: {narrative?: {counts?: {rejected?: number}; segments?: {status: string}[]}};
+  preparation_coverage?: {narrative?: {counts?: {rejected?: number}; segments?: {status: string}[]};
+    background_delivery?: {referenced_count:number;not_used_count:number;unread_count:number;all_retained_fallback:boolean;
+      candidates:{row_id:string;name:string|null;source:string;time:(string|null)[];reason:string;referenced:boolean;unread:boolean}[]}};
   encounter_ref?: { encounter_id: string; version_id: string }; items: CheckItem[];
   object_scope?: {mode: 'scope_first/v1'; excluded_objects: number; call_usage?: {http_attempts: number; logical_calls: number; prompt_tokens: number | null; unknown_usage_attempts: number}; decisions: {object_id: string; decision: string; scope_quote?: string; reason?: string; check_ids?: string[]; items?: CheckItem[]}[]};
   record_identity?: { label: string };

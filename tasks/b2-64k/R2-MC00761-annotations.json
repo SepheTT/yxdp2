@@ -1,0 +1,2757 @@
+{
+  "schema_version": "r2-offline-annotation/v1",
+  "mc": "MC00761",
+  "skill_version_id": "91687798-9377-4027-954e-b81b14378ff0",
+  "record_version_id": "9fedb195-4f68-4df3-b99c-4c9ce4b38fdf",
+  "source_sha256": "914ec1fc2c0beabf2be1c2d06934e50a1bcbd803450a31e483c67c1d89342aa1",
+  "author_requirement_hash": "00e289b86d368484bb5d587a1a9023162eab17226c8241603f11788024de34bc",
+  "objects_hash": "273d92ba83ae1939346721c528fad1e1eb58e813bc9c2dcc8e1c2303889a9f70",
+  "check_ids": [
+    "check_18850ed9100072d361894fc2",
+    "check_0c95012357a1ec58fe8730b2",
+    "check_9d2f9ba8ade82f5e66060a2d",
+    "check_493a0e74ece74d94b96aaf7c"
+  ],
+  "review_scope": "all 10 objects x 4 checks; shared union; complete originals; direct identifiers hidden",
+  "reviewer": "Codex offline reading; no separate model call; no external clinical signoff",
+  "decisions": [
+    {
+      "index": 0,
+      "row_id": "rs_eba0e50ccaed6fad8da18a881eb026d6",
+      "original_hash": "8b05a97348fadc2cb5ddddf1f9c80fb5dc96dbf39db8cba2cc3460d39cbbff04",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 1,
+      "row_id": "rs_ba124abf1dd78a9a1bb06b4134be6db3",
+      "original_hash": "c3e7b49147b6a552a97485d1d36d63880fc58cb16bffc753ef4f435a7d550466",
+      "decision": "keep",
+      "reason_code": "OBJECT_COURSE"
+    },
+    {
+      "index": 2,
+      "row_id": "rs_563b558bc698d653ae57dfa840ea9c54",
+      "original_hash": "19b891e97197ed0a36bd4ab7dab33a2254d54ed693614dc95f0b07c9a89ee31f",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 3,
+      "row_id": "rs_dd931fe9c0f5346f881d00f8719955cf",
+      "original_hash": "88456d5eba61b5993d1dcb22c754665c43790bbe490f2fc22d213ee928eda0cc",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 4,
+      "row_id": "rs_00e4da392bba6960d8273a2320ff6cb9",
+      "original_hash": "99de0c0f5da6db691b9b89435d7e5609f17f09f62aa457737fcd31a651d2d259",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 5,
+      "row_id": "rs_7c38bfc6e0f21153351e28c345aa4274",
+      "original_hash": "49d21016c893fbca83fa110f618427083fc4014ac42b84d9523192b3dc0a83fe",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 6,
+      "row_id": "rs_ecbe1f8a6af892c27df6d371e5f3d72f",
+      "original_hash": "5d1f2538b857e6a9a54e6b29ee2ea4530673755ee0d69e154e92e1e02e9fd697",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 7,
+      "row_id": "rs_4be861903b4eade4cc6778f2069a2fe4",
+      "original_hash": "7cce20ff5dedb252a4d15d219b0622eccdc8289856c9f235d0ced68b27cd6952",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 8,
+      "row_id": "rs_23ce1fcc2fccb75167aceaa8c7c816d9",
+      "original_hash": "91389ba318354c18f1a7b15b167a74118f3bd4442e75d9e979190eac3682225b",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 9,
+      "row_id": "rs_56882018ba2aa59f31266c1b976bdd85",
+      "original_hash": "11164cf61cf47c51ddf8d96dd10bd2e94f1764c78654db829fa11c680a60cddf",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 10,
+      "row_id": "rs_aed9999154003518102fb3a3e72066cb",
+      "original_hash": "5fb838c89d9bdce0834095029aa6dac8c070e1a1f9d802160a59343a932f8c14",
+      "decision": "keep",
+      "reason_code": "RECORD_CONTEXT"
+    },
+    {
+      "index": 11,
+      "row_id": "rs_3cc71f89062b37cc0582b9e66cacee13",
+      "original_hash": "d92208305ab6baefab5ff121cf37059e6e94972d225d07b1dd594bd77e2b230f",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 12,
+      "row_id": "rs_9b1ffa71a4bab4afd3bc304eb9e89dac",
+      "original_hash": "59a56938c7fd4785716c6806001a682f661b0c2f793abf3ab301868a67a38004",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 13,
+      "row_id": "rs_bfed2f0624b01354aae6c0863cd12403",
+      "original_hash": "88456d5eba61b5993d1dcb22c754665c43790bbe490f2fc22d213ee928eda0cc",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 14,
+      "row_id": "rs_fddd4f92c31dd1b9e3bd9495228c041d",
+      "original_hash": "18550d6587d9b4d1ca515513a02dfb81383bc4a302501cc4ed7d4e9cad28b953",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 15,
+      "row_id": "rs_a38334840c1e193e9bbdff1a394569db",
+      "original_hash": "11ed8519edf60d371ac626759791614b45dbbc2a84f25e208ae37aeb4337b0af",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 16,
+      "row_id": "rs_72e7b6119cbc3c99d308f06c8706b896",
+      "original_hash": "b55f7130eb95cef5eb181158788912150eeb880a0c59abd6678df32f3344db5b",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 17,
+      "row_id": "rs_19f00a23ac39d40745c748fd40e07fe6",
+      "original_hash": "1b7e0d9a6b70bf37ede1ba1aae313f64e540af012557025a6f15fdb064c85fd6",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 18,
+      "row_id": "rs_61cb102af26c9c9bf728ba9b528f1078",
+      "original_hash": "eb066c466ab85968c289d132301e7b781c06bb51124724f23357787498235967",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 19,
+      "row_id": "rs_20909288ac59f37d9c1450e83600f8ce",
+      "original_hash": "d54de8e2b00b52e2cf0194c1ec74f85c0f801a39bbc580de5b7228e75d444265",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 20,
+      "row_id": "rs_79f79825a6a409b864a2da791e6b5f10",
+      "original_hash": "5e0796940aadc14ac4ea1e66222acf931218658e999039adffc4de2c37f0aa24",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 21,
+      "row_id": "rs_cbe4fb406d310dc6c833340ae397670c",
+      "original_hash": "1eb6577f06139fe4e143712652c689f13b9f5639d04339272a8444e420f8e15a",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 22,
+      "row_id": "rs_6518d96e8e12c9a9c19ee7c1d3e0fd6f",
+      "original_hash": "eea15eb45d51db2679129b8522276105699a186200b479fceaf9a5eff66fa618",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 23,
+      "row_id": "rs_4d0af5e2b809563ee54a242065ca9544",
+      "original_hash": "ed3db690640632e14d02e70d0fc658d417716be7504d4052c561fdf36c5a9f8b",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 24,
+      "row_id": "rs_388a19a10587f2d273eeb942296fed97",
+      "original_hash": "1da01ea244ff54befcbbba4fcdcdad394fc41a088a8b70c383d5d634c09cad2b",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 25,
+      "row_id": "rs_71984c1b5e53cd6f81af4b8d1647a2a4",
+      "original_hash": "e1adf29bcc398e77e750d76a873bacdc8ad704f78888856710882f60088223b7",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 26,
+      "row_id": "rs_2d9c3ba03a66c1f13175d78cedcf0eed",
+      "original_hash": "183331894d22a0a0980c627a9ca78038a4c0238bb389d92e98240731240b75c9",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 27,
+      "row_id": "rs_e18ec47e5d7c7b16d2baad46d16bb202",
+      "original_hash": "1da01ea244ff54befcbbba4fcdcdad394fc41a088a8b70c383d5d634c09cad2b",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 28,
+      "row_id": "rs_326c54d509e3155cf9d6009e410d951c",
+      "original_hash": "402a0b3a50b0bd43806e46788470671a22eb31c72c98b1a62dd6c762c4815fa8",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 29,
+      "row_id": "rs_c8b9df54dd3e5f0e2646e3a7ec067357",
+      "original_hash": "c8d986eb45e556ab8932a747aaf5da6b91e15ffd1c5a80f77d38c8cd1fcc538e",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 30,
+      "row_id": "rs_960e71c8c35d28678d51a98c5638b649",
+      "original_hash": "8b4e2c64e6ed3629e71c63bce43608871069ff8f655ba0d82858478ea278f899",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 31,
+      "row_id": "rs_93d792af4a8fafeb4773a51ff1e02b57",
+      "original_hash": "0c77249ccc9c5d96fa8d656b52ec9c366d708ce474eb199af497f3198689994c",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 32,
+      "row_id": "rs_ab02c90f4f9a21a9a7e8d0dead5acbea",
+      "original_hash": "84769140f03f42ba6cd81bbd041e2c88671a8556ccbef4656d8808a1bf65cc37",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 33,
+      "row_id": "rs_ac9edbee7e8711e72e2068266ac79a3c",
+      "original_hash": "9665f5f3a89af12f3e9cfff4f0928a3596319fcfba1ef9df41f72c9ec1d9831f",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 34,
+      "row_id": "rs_8654baaddca1a01479f22df12ab37ab5",
+      "original_hash": "5d85a425d43cfd458a6c4c490ee791ae4da52d4f2ad85950b0b2a8f9616da474",
+      "decision": "keep",
+      "reason_code": "AUTHOR_BACKGROUND"
+    },
+    {
+      "index": 35,
+      "row_id": "rs_e83f4c7061793f5d08b422f06af78bff",
+      "original_hash": "2b8892f698b22390fc92f0cad1bf72ecfc93b59f023027bcba6dd2d16660858b",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 36,
+      "row_id": "rs_0a699971c8b5028220cd6c5396b0c82d",
+      "original_hash": "74395a870aa00c305db3eea6c809c98c818955ba3a49cb96d2846b32bcf8c4aa",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 37,
+      "row_id": "rs_d9c43f4402c84a9b89e2984250fc19c9",
+      "original_hash": "a0126d7c8129315728f1e01ff3e049acb46279f6fa39bfdf7ebd043283ec1713",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 38,
+      "row_id": "rs_c7737a353ad7d7d14e848c78d751d3f6",
+      "original_hash": "1655936a2fb67f55bc45029da3aa5c2930d00aeaae11c9f599f884890fb71cbc",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 39,
+      "row_id": "rs_a854ec877f9215d6d77d2b90b50999ea",
+      "original_hash": "77e5697217701db87c2321f9bcc598a975b89939bbe41bd67bde1845a14e53f4",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 40,
+      "row_id": "rs_c8e27f98db12e99fac7aa1d37abf647d",
+      "original_hash": "1da01ea244ff54befcbbba4fcdcdad394fc41a088a8b70c383d5d634c09cad2b",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 41,
+      "row_id": "rs_8bcc652f7dd3cb0bcf2203b0838ae3ec",
+      "original_hash": "c93a4f19d1946c7d59493c3c01110c9bee2aaebe014e87ae756ff15be10f60e0",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 42,
+      "row_id": "rs_6ca509877fc0007b2654fc75c3721c17",
+      "original_hash": "a0126d7c8129315728f1e01ff3e049acb46279f6fa39bfdf7ebd043283ec1713",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 43,
+      "row_id": "rs_00602f9803d1242d671be82e2d4ca334",
+      "original_hash": "6d22a424f0bfbfd74c49d9027b7248759c371b86f5f145ac48541e04d108d000",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 44,
+      "row_id": "rs_81dd9bfbcf55aefe9d8e8aa4a7142e2c",
+      "original_hash": "402a0b3a50b0bd43806e46788470671a22eb31c72c98b1a62dd6c762c4815fa8",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 45,
+      "row_id": "rs_f0df51bcbcd1ce9030d9216b139b6e1d",
+      "original_hash": "20b9258c8318db8e775cdd940adc8025bf2a9a9f42814694345178ef3cf79e00",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 46,
+      "row_id": "rs_4a7f8b241300dbdd869351d64e5fb8e9",
+      "original_hash": "64ed093081c24b7d8cba0db4e34d6efff10674c99e45512a1030ae4d93c9052d",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 47,
+      "row_id": "rs_8e9e42d6fcafe91f8fa03423d1bb9a05",
+      "original_hash": "48e1edfe352318210268b95faba6ff282f2ceef41852586ccd3ebe29148948a1",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 48,
+      "row_id": "rs_779b5c8d901577289a88c566e5a78157",
+      "original_hash": "959d24588fba97402a4f74b4b678726635287a330bd890ab9517d6aada9d64c5",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 49,
+      "row_id": "rs_65fa08dfaf330d2faa0992027fdf5128",
+      "original_hash": "0bbeb052edafab27bd1dea6a7363f40daf94809385feaaa01544803807e36337",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 50,
+      "row_id": "rs_27757f27b153025cbdfce40f18ddd237",
+      "original_hash": "c63847d5463bcde71657fce9630189d9566946681acc2cea6ca6fe33f334152c",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 51,
+      "row_id": "rs_e11b359e4cd2874d06075d1ffa910906",
+      "original_hash": "466c45544566e79de58fec67ccd4371d6d1805abc55a46f6333cd9220745f2d3",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 52,
+      "row_id": "rs_24b89f145155e677498b3a9f7c473a58",
+      "original_hash": "a689efb84f05604e286565984a7b9912bbfacfa614c6a414b303df3ccb9cbf2d",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 53,
+      "row_id": "rs_d4f57adb533bbfe25fd9bbe5e7249494",
+      "original_hash": "05086a444c25256eeedc8d3ead4ca5da6bd0c999a395fa72591239039bb73c23",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 54,
+      "row_id": "rs_f49d8abf8ca9b07b8fb47c5e0282cabc",
+      "original_hash": "7bee693401c0d71e8dc60177457fd4b0e688594d11e51667c334ead0a394dada",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 55,
+      "row_id": "rs_56c180e44e1035e5471e85f7fee2c404",
+      "original_hash": "729bbce3ac8b6485391d53476df281e217b02b91c5173a355d0aedefb166a6ee",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 56,
+      "row_id": "rs_42c9ae61d8561866a4acaa0a4e656efe",
+      "original_hash": "23ff83584a64708071d4ad8862e6b0bca03f38f974bea4202cab77a4bc4c6bad",
+      "decision": "keep",
+      "reason_code": "OBJECT_COURSE"
+    },
+    {
+      "index": 57,
+      "row_id": "rs_69de7c553ab628c81cf23cf47170e334",
+      "original_hash": "860d0b33b6f7680ea1b2c4c9cbfe9cd97a8ff942199709f83745ac9931a0de70",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 58,
+      "row_id": "rs_d0c6f6033dbc0c071da266fcafea9695",
+      "original_hash": "c7cfd29f3bebd967a74919bf399ad1ec4557a720b1b4c050d2b989880a1df759",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 59,
+      "row_id": "rs_8dcaf084ad84e1f929089dabaaed8885",
+      "original_hash": "959d24588fba97402a4f74b4b678726635287a330bd890ab9517d6aada9d64c5",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 60,
+      "row_id": "rs_f43f6b3d2fb71a4f2b94d87b3159325a",
+      "original_hash": "b65ef65cb1b0212031effdc951d215d01729931fd2905cda9b0b93e87c029447",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 61,
+      "row_id": "rs_c55b424d56a61d71c6a80ce9cced3df3",
+      "original_hash": "c7cfd29f3bebd967a74919bf399ad1ec4557a720b1b4c050d2b989880a1df759",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 62,
+      "row_id": "rs_e4da77bf5cec73a9d6f758c6b0d96462",
+      "original_hash": "67a38724ff4a43657544379048f6c34a0e9363e133efbc83190d57873ca21c39",
+      "decision": "keep",
+      "reason_code": "OBJECT_COURSE"
+    },
+    {
+      "index": 63,
+      "row_id": "rs_75d5f0bd04e9f6d012c44d99eab3b39e",
+      "original_hash": "432dea56b9a974bb78b6831b24ddb1d09d3b88e9dacc4a6da8d3a0b6d7de8277",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 64,
+      "row_id": "rs_cd4c40492c4215bab304ed61fc59a496",
+      "original_hash": "29c29de5c37f9f63b45b56f76ac808c36fa7b1cccbbefa251ca2a439393481a0",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 65,
+      "row_id": "rs_bad8054ec097b8f54f66fad6f551db56",
+      "original_hash": "729bbce3ac8b6485391d53476df281e217b02b91c5173a355d0aedefb166a6ee",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 66,
+      "row_id": "rs_430f22706258a6d9250e5de41c1251c5",
+      "original_hash": "936bb9a22a63af1024b89aa5f2584a55670b0f52484f67affaf80f71058a639d",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 67,
+      "row_id": "rs_4ec59d3c470e61877d8a7cba77e72992",
+      "original_hash": "f92e140f8e72be585fc72f433aa58d72d2343da72103ca662931447511725647",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 68,
+      "row_id": "rs_2e85ec25503367d0df8596b6cabc668c",
+      "original_hash": "c17ec5a93bba309c3e216f3e99e49ef12e268262ac93b3ba5c102cb489c1bcdb",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 69,
+      "row_id": "rs_78609c3c1da6e86be996e699a3b86ae1",
+      "original_hash": "dc5ce1e77bbbc9156ee9aa7fe20e8f1206c8a120855485aae6af99de7837f39f",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 70,
+      "row_id": "rs_425448f88e2be60abffaea1867ca0821",
+      "original_hash": "d2ea0790c245c8c6eb77ce4587144d5a300b05e1b2947ecb68f9020c2aa6cc35",
+      "decision": "keep",
+      "reason_code": "OBJECT_COURSE"
+    },
+    {
+      "index": 71,
+      "row_id": "rs_0d2c75befc2d472e302bcde6f88ed35b",
+      "original_hash": "e93baaa265b216808d424d44296cf83f2f5b053e4deddeb9b0151bd771e6169e",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 72,
+      "row_id": "rs_b6a5876b957d869720eb19237a2a33dc",
+      "original_hash": "d2ea0790c245c8c6eb77ce4587144d5a300b05e1b2947ecb68f9020c2aa6cc35",
+      "decision": "keep",
+      "reason_code": "OBJECT_COURSE"
+    },
+    {
+      "index": 73,
+      "row_id": "rs_c15a942112222369d8fa3cf678210cde",
+      "original_hash": "76000e0aeed161d5a01b95cc15ac92033dd291bc1f018106e0362b7213ec9aab",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 74,
+      "row_id": "rs_a3e199aeb46851f174794af3057da44b",
+      "original_hash": "a1c39b889dc37d465da1608abcc698b4dcff62bbe407da6a634e182ff20cea6f",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 75,
+      "row_id": "rs_a5fbbe205c0bbecd9b0c851f40a75cfe",
+      "original_hash": "93979617ab1e9120260c4e877e2e050b9430daad83c335144f52916a82c43126",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 76,
+      "row_id": "rs_3e9c1a451025a4a14b030610290ceedd",
+      "original_hash": "bb4aa57e611b598fc83f15c677a5904cfdd718913f6593a02ebfdcd8c7164a3d",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 77,
+      "row_id": "rs_5e393a53f86806cae060d7e20426ffd8",
+      "original_hash": "6557151ce6ca4d65d76ea70cba9a71eaf9943b2783aea91b790b023f9cc4979e",
+      "decision": "keep",
+      "reason_code": "AUTHOR_BACKGROUND"
+    },
+    {
+      "index": 78,
+      "row_id": "rs_781c85d6e4ac123c7ea08622baa1ba8c",
+      "original_hash": "d2042f34d6616f192a4f6ec2eede375ab3faa97296140137e560890ed06ce9e4",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 79,
+      "row_id": "rs_09d61d61c86b7c93438276222cd814c6",
+      "original_hash": "330585a6cc8a653a58f8f63f48019f324bbea945c88c6abfe91fc3c599583b9c",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 80,
+      "row_id": "rs_6cd26d768d2e8d23ee63ebde4bb508be",
+      "original_hash": "88aeab53f6aa65a37834595dfa0d729bdeff9f86bab57e78bb74be054f1bd431",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 81,
+      "row_id": "rs_2a4e6b7c01a3174a6c5442d34234e09c",
+      "original_hash": "89918ab5f57b78acdfc04910350f1408a3d4d6e8f3416d93cc2b761208383064",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 82,
+      "row_id": "rs_37e23ac6f97cfd5702f1ad0ad5ae31f4",
+      "original_hash": "96212d819fd670ae652339ab78fd610f99ee405f5f92f6e27c2bc5bdfba81255",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 83,
+      "row_id": "rs_e95a44cf6637b17316278fae386f1cd1",
+      "original_hash": "3dccd431830cb62e63001eb0573005d91c97ea43de0caa30bcb3caa85b6ac9d2",
+      "decision": "keep",
+      "reason_code": "ROUTE_CONTEXT"
+    },
+    {
+      "index": 84,
+      "row_id": "rs_9d4968e06b4ebe7d6be4fbcda616e190",
+      "original_hash": "7f0f0b1db29946c450316fe15370b882d46e22cf90c74e61b09d349445dd122d",
+      "decision": "keep",
+      "reason_code": "AUTHOR_BACKGROUND"
+    },
+    {
+      "index": 85,
+      "row_id": "rs_5ff532d4290872b6daabd330e804235c",
+      "original_hash": "9bef35837db47c8614ecc147b2920cf937a7e2ea98a0017121a82c34a412c9ee",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 86,
+      "row_id": "rs_84407ec4bf318ff2c202f3382ba81e5c",
+      "original_hash": "4c51f899b8d7b2dbd8d3f6f046cb4c66c9c56ea9b652de372e88230fd2f8e7a0",
+      "decision": "keep",
+      "reason_code": "ROUTE_CONTEXT"
+    },
+    {
+      "index": 87,
+      "row_id": "rs_f00f41215a55579bca6f62e8079a2556",
+      "original_hash": "18ca35fbf7b903d1c6291232fb3dda4220e6e44c237635603cd69c6ee2c2c4e0",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 88,
+      "row_id": "rs_f86ec7e52650838b658d549ffc598e5e",
+      "original_hash": "7241835a8a2006eaa931abd89c931d1aab7f05587e9f8187c41e36bd6e737f58",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 89,
+      "row_id": "rs_81dc8cb834319c137e53d00a107140aa",
+      "original_hash": "f39a59fa0b3f6ed69b434bd29025992d751d0567285fda59b22ec2629c5f1b32",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 90,
+      "row_id": "rs_8e982302d53b50a34ac34eed8ef7a075",
+      "original_hash": "226cde05f55fc686a4975ad4a0a09a8ac3633d605d965d8be7ef3957743cb760",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 91,
+      "row_id": "rs_61ae87e3b713934ccfc48e9675e9cdc2",
+      "original_hash": "5051cff5e5c5d41c3f69b9ef0793d20e9dd6f325544646702b1643547e14325a",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 92,
+      "row_id": "rs_78a6416e4458043973a248e36df1ab16",
+      "original_hash": "f39a59fa0b3f6ed69b434bd29025992d751d0567285fda59b22ec2629c5f1b32",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 93,
+      "row_id": "rs_2862f63b8c43b5f0f0f6f0800942fd63",
+      "original_hash": "85a33a7311bba1e3bf6697c5e8cb9fe69f79807c8eaeb0ac25a57cc54c49b214",
+      "decision": "keep",
+      "reason_code": "ROUTE_CONTEXT"
+    },
+    {
+      "index": 94,
+      "row_id": "rs_35ae79c2049f62171d7a141c7f947d85",
+      "original_hash": "c4786235d3709397f1f7d822766a7f48a1073335d592c891bbbf3d0325c4a72d",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 95,
+      "row_id": "rs_cce86cd22619c3456eeb3f1e55776d28",
+      "original_hash": "c4786235d3709397f1f7d822766a7f48a1073335d592c891bbbf3d0325c4a72d",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 96,
+      "row_id": "rs_b2cc348283c584ff83e71823058c78f8",
+      "original_hash": "226cde05f55fc686a4975ad4a0a09a8ac3633d605d965d8be7ef3957743cb760",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 97,
+      "row_id": "rs_f828c838a69c71eaf54ac2bb8700cfc6",
+      "original_hash": "03578b9d1dd3a5d7f6c520ddfd6dbc36b697434d3d9f1922a54a4609880c2c7c",
+      "decision": "keep",
+      "reason_code": "ROUTE_CONTEXT"
+    },
+    {
+      "index": 98,
+      "row_id": "rs_7f1422c4c3f4c4eab22f6aab11238b41",
+      "original_hash": "6622c7aecb6c13055eb8fde1c8e162a4a502a0a36ff9a0741c4f7699fef0d2ba",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 99,
+      "row_id": "rs_716f3b77e0242ac30c828920df51e073",
+      "original_hash": "7196702957f107606bab94b93215f2cb6d7bc286a3bfc69f23dacc0f5e4a5e4c",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 100,
+      "row_id": "rs_ba0e02eede7b72989564c85154b9b436",
+      "original_hash": "f4b8180981a8fa4ff88161b755edd526e721110d11a95d1be28ac305764c293b",
+      "decision": "keep",
+      "reason_code": "AUTHOR_BACKGROUND"
+    },
+    {
+      "index": 101,
+      "row_id": "rs_e357ae8235552a64dc04db00c4fab26d",
+      "original_hash": "35b1b8336af040408cee3b9f315d109d08493669f4e04a642bafd07ab475f467",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 102,
+      "row_id": "rs_65c3f8b008d8243f49ecb9a4e890ecc9",
+      "original_hash": "b8e98fbfa8394aa1ec20dc81e6745ae1562f6058264a0209852ce5d04dd56696",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 103,
+      "row_id": "rs_835fe628407d17d045cac2a919a93d8b",
+      "original_hash": "8aa4f92a65d140b6b5cf28e3fb74519e3457c3c09f075d55959436b1bc7c7c0b",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 104,
+      "row_id": "rs_735e437eee275cf7b780fdb91989d827",
+      "original_hash": "a142f5d49ab67f61fcdb9b749d7100550b2f224599d152198bade08d7a230846",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 105,
+      "row_id": "rs_c42d873a68e3726f30d9335707a03018",
+      "original_hash": "7b0aa764cfe0ba46002ce39520b0fd96c32c9d602d411999081a5225d1a0492f",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 106,
+      "row_id": "rs_c2b3eb35b513fded6db8378b41fcb947",
+      "original_hash": "8a3bc604d00e3b0630f2fbc2a1b3363acde8b22dcf6371b9ef61dc71d7362f8c",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 107,
+      "row_id": "rs_884886ba2b371fb51eebe718effecd06",
+      "original_hash": "348838bb8f4ed421543fe392ba916b72b2aafb3afb4f0bd640505161d6cec31a",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 108,
+      "row_id": "rs_d2b333c0b98f0e7e58bf3ad97a1e671d",
+      "original_hash": "eb103e2b05818ca17212913f0777f9ebd2fce9f435bcd0f5c09b90095d0eb4d4",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 109,
+      "row_id": "rs_08ebe6973fd97c49292a313d4f4638c9",
+      "original_hash": "7b0aa764cfe0ba46002ce39520b0fd96c32c9d602d411999081a5225d1a0492f",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 110,
+      "row_id": "rs_5d0b64be1f1a3d0f0699154e4ea0d96e",
+      "original_hash": "fc4a6dafba10b107019900f8b46d614a429baf90d4f50aafa2e176e472c20057",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 111,
+      "row_id": "rs_b022c903e6985b96bc1a96dafed9e15f",
+      "original_hash": "8bbc8a0ed5747ddff647b8128ce7370510758009f676eff595b7f3f87e9ca7b0",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 112,
+      "row_id": "rs_735ba7ea3693814fd9ad963c7727fa18",
+      "original_hash": "595e6ddbabfceca78f9ed518ff7f9fa8d82cddea79cb245f91c23ca48dbddaab",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 113,
+      "row_id": "rs_a6e66b851793905e7b08992f36389088",
+      "original_hash": "eb103e2b05818ca17212913f0777f9ebd2fce9f435bcd0f5c09b90095d0eb4d4",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 114,
+      "row_id": "rs_46c225104519edcc7b26010e86aac8f7",
+      "original_hash": "8a3bc604d00e3b0630f2fbc2a1b3363acde8b22dcf6371b9ef61dc71d7362f8c",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 115,
+      "row_id": "rs_fb49104b44ecafefed83ab40610739ef",
+      "original_hash": "6c691b150d82092ef96c4836f458bd246ee253a65facde6edd90a4b83d51e655",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 116,
+      "row_id": "rs_1058862595e3604bfc99c6f489de2587",
+      "original_hash": "416b807a7a0652b627d6204c2e975e011ad92096a050502cf1c63a49828b22b2",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 117,
+      "row_id": "rs_b8016b9cf166612ca7211b657576cff9",
+      "original_hash": "fc4a6dafba10b107019900f8b46d614a429baf90d4f50aafa2e176e472c20057",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 118,
+      "row_id": "rs_d08200c5cf42f1f4c727d4be707f7b5d",
+      "original_hash": "991da9c6e146608dd545dae94605dc8b61aafc2e946a065fba9e850d33635ab3",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 119,
+      "row_id": "rs_0eac5ade3f46d4af435dc6cdd851fc50",
+      "original_hash": "78d9f1e7f6d3c1bc160921644cff10fc8438d18f385ad0ed0ea5aee6b8b7d6b4",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 120,
+      "row_id": "rs_ac92116d11cb6e7005f15897d3bbc817",
+      "original_hash": "97823e97fa4d029e7605304107bf061eab99f37f8e91221871254fb08c33b7f1",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 121,
+      "row_id": "rs_6160cbf79c31b558bef4760700ffcf08",
+      "original_hash": "959612f56c3e85f1a5965c21a76c5a06febf1df5dcdc62a2654337d08cdfb972",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 122,
+      "row_id": "rs_57e3b784b69df0efe530e814ce96dc5a",
+      "original_hash": "7c445b8b7a27d1bb1ab8e70bf3b315c81eb642061b54550736b4d2a9614104fa",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 123,
+      "row_id": "rs_53ae220264eb8a4726780d4b470903d0",
+      "original_hash": "cb06cffbd81e270b21767bf54da07e2ea431b678243d679f4c0c5b6d8ed52bde",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 124,
+      "row_id": "rs_c4fcf05ccf91022902eae160b88fdb68",
+      "original_hash": "0cb505e9b96fae9bb206ad505bb615b1d457cc591091866ea1624cf86c74ed42",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 125,
+      "row_id": "rs_057082523e777f1397d72f07699e87eb",
+      "original_hash": "3907db8c88c9fa766df953887c90a62835462889a33b0d8206eaaa700638e058",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 126,
+      "row_id": "rs_4700f5665038d83ba8c5c0de6ef1d63b",
+      "original_hash": "b0791c695542e2bf27c67d8cad66dfaa83756469aa1350f97aad7fc98e563350",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 127,
+      "row_id": "rs_0cf8fd4aa4b56c64e919dcf65a6b9911",
+      "original_hash": "d4abc66d9586b82c98322f67a4da6489cb39452d3f1ba82166e47a90eecddd08",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 128,
+      "row_id": "rs_882d862595b4196ec9a1de88258ee14e",
+      "original_hash": "c77f6fd038d950e07e57ebfb4fe0bb6cbc03de77be5718e51b9db438f3fd3644",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 129,
+      "row_id": "rs_eb461e5c0546db089ace7c62fa084139",
+      "original_hash": "991da9c6e146608dd545dae94605dc8b61aafc2e946a065fba9e850d33635ab3",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 130,
+      "row_id": "rs_0301f3df01cb5700b7deb48bd99c29c1",
+      "original_hash": "9189315f4b1eb2a4c5a82a159d6df8237b93559dae9932d4103ef2f7439ec739",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 131,
+      "row_id": "rs_922efd3a71b3739da3f1d5afa7db0438",
+      "original_hash": "c5782eba3d4001a5786cc4465d278299431f76728087297d7191f7a620690fab",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 132,
+      "row_id": "rs_8c7445c3fbb00055d069077a54065a01",
+      "original_hash": "5249188955f4fd2a5ad6527d628dbc43e2dee8520947b51ff435b5271a95fefd",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 133,
+      "row_id": "rs_9a36d225ca767d816e9466a7c926d261",
+      "original_hash": "38d6e417bff01fe987ebb7c7ffb314a46a79b7babbd6e9225684fb80227255aa",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 134,
+      "row_id": "rs_d5b6646776189810afedbc83e386e16c",
+      "original_hash": "81137cd2064682d6d8fcd8ddeba64c435602c0b26c0dd100d32f6c1c2798b4fe",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 135,
+      "row_id": "rs_140f9f984d776470c776e5a2b24a7782",
+      "original_hash": "02bda61ea0326c590f181a70962c32c5baacc2131a21de71f51211a1be63f12b",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 136,
+      "row_id": "rs_13886536427c03db21142be52efc8b0d",
+      "original_hash": "959612f56c3e85f1a5965c21a76c5a06febf1df5dcdc62a2654337d08cdfb972",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 137,
+      "row_id": "rs_91a7b08613400312467a353568474a9f",
+      "original_hash": "3971e777fed6ab0a689a81253409ef170199e033192bb8d7dc3584695056e5bd",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 138,
+      "row_id": "rs_7f72ef63512cb723e0975a7402bc7bec",
+      "original_hash": "65ab4fce032c35dfd6f39da20d4e0895c92dc30e443c1adb5c0b0b4f6eb0f5c4",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 139,
+      "row_id": "rs_3f08ba6cc7e52f6f45625fc9eaa8ed5c",
+      "original_hash": "d6344e06648b09f6e64eba123ef1effaaf89a4ab9792d8f1b7257fe86dd715ef",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 140,
+      "row_id": "rs_c23d51fea6d45d18ddeda966feab03a4",
+      "original_hash": "9c8ec2450184387d94941af290c05c6fffeea2e60eeffc20044e2688829209e6",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 141,
+      "row_id": "rs_b6a454e6d1a4b567049aeff701e5b1f6",
+      "original_hash": "63ab67f9b8ec9fd5e31af8fe605596897215965a8f1c00bb6819eb0d0a89ecd2",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 142,
+      "row_id": "rs_a397d23c95862aa63aa709b069c4ebb7",
+      "original_hash": "0fd81936df629d550819dfbe3062a8797850403148078826604eeaa86cf7815b",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 143,
+      "row_id": "rs_cfc03d884a675552d5e59db3c285ab0f",
+      "original_hash": "4fae40d0b039ba78d5868310371331f32d773e586da7d7d62e6f2a5b10b0c2cb",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 144,
+      "row_id": "rs_8ac07ef27e45b2f9904589ea60b53459",
+      "original_hash": "ab4458d18580e802a6e02cd81fbd37ab2c18ff0dd1006a991ada1c8dc3291378",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 145,
+      "row_id": "rs_31599ff7e4388c11d5b097f915d63c6c",
+      "original_hash": "5fea75980499d94f981ebc4b984052198c7ff40ab37d01a1e0c32baa64a345b0",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 146,
+      "row_id": "rs_6e64799f213d1669cd2543824d55392b",
+      "original_hash": "e848e5af18abeb151ac2665c763074eed710092f3650def9a31ba76b6c104b53",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 147,
+      "row_id": "rs_beec1aa24b00a56e3d12ec48e041e651",
+      "original_hash": "4fae40d0b039ba78d5868310371331f32d773e586da7d7d62e6f2a5b10b0c2cb",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 148,
+      "row_id": "rs_799ba1babba583f3227c20870eb17599",
+      "original_hash": "483623958e402b8af85b827dabaf4fbf51dfabd6cca9ee693f003e7a1fb61f1c",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 149,
+      "row_id": "rs_7e08264e3df11760f22380352e755516",
+      "original_hash": "74fb280f41167d8dfc9e28eccde6b10d8c7bdeddad05d78bdb49fcae6a551fc7",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 150,
+      "row_id": "rs_1745dfe3200c86bd2afa5e10c3aee6a2",
+      "original_hash": "67171a011496531759a1e0d74f2cdabde67cbb2bbf60a5c4e43236e2580d2a8b",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 151,
+      "row_id": "rs_8c08deb587e430c2c4b2120073e5cb00",
+      "original_hash": "0869ae0c3680b4da0f79421d6e18b02b1dc8af7ad5d57f257496385a57404c3a",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 152,
+      "row_id": "rs_36597daf91fdecc7cd370dcaa2293a32",
+      "original_hash": "7b56f8c128526da32acc7df39a1597de5e969d99b896e7d4f471346ae5199697",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 153,
+      "row_id": "rs_b90ea386558f5138b1a676e17e8055fb",
+      "original_hash": "32af9607ea62bddee999b32d7ad0c47843ac27a59fe021144d377e0ebb5a2126",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 154,
+      "row_id": "rs_b4dae3e53d5c66333cb8ed1cba47c07f",
+      "original_hash": "590d9dd83b91321ba496136ed39631e6c29a4f29eaca3decb4a4a18ec72a60d6",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 155,
+      "row_id": "rs_c8b9c3d68c3f58968df2882baeecfd38",
+      "original_hash": "590d9dd83b91321ba496136ed39631e6c29a4f29eaca3decb4a4a18ec72a60d6",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 156,
+      "row_id": "rs_4f239af1de111ad354a2fcd3845d3e46",
+      "original_hash": "f1522bccf2c7fe2805a97e6ceaa8cbb3615b59f284ef5ce3917b87ac12ec7b65",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 157,
+      "row_id": "rs_26229ca25dcd53242cc896c24d5d4200",
+      "original_hash": "71a4910f8d9add1650e56284309e2187fd700b3fcabd69c2d2b972201883e368",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 158,
+      "row_id": "rs_4f215321a2ceee0d6a5da6d71a8fa6ef",
+      "original_hash": "3ca89c22d194d45e6c475e8b173dd123d28933d44856531c4ea99788c841c696",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 159,
+      "row_id": "rs_cc927b484ff693b8180d058e56681500",
+      "original_hash": "68f04704c53097824ef5adfe1a01d7040a7633a11d5d53318028c029a7c1d411",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 160,
+      "row_id": "rs_b3ea33520e75b9e771e6db143883a569",
+      "original_hash": "c201f7663c946d7083b6916abdd1d2e6c9495d277f45931ec7a7a6e1144af545",
+      "decision": "keep",
+      "reason_code": "AUTHOR_BACKGROUND"
+    },
+    {
+      "index": 161,
+      "row_id": "rs_6b4fb6f3c81dd267324141a7c78afc77",
+      "original_hash": "7b958c6cd9249beb8603f2fa79db398be49ec4db52f14927de2647a58d8ab0c7",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 162,
+      "row_id": "rs_7738668b76aa0f6fa8ddfbe743a0d28f",
+      "original_hash": "bd25b989fabace468c82fc47bf7182d17eb982665eb8df2b7fc307a16f2536bd",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 163,
+      "row_id": "rs_3778a42215b3f8463ba9454768ed3410",
+      "original_hash": "9714edb12eaaec059c908a15e9d177ac63fda07e135da6fc1a7db6b279a91d9e",
+      "decision": "keep",
+      "reason_code": "AUTHOR_BACKGROUND"
+    },
+    {
+      "index": 164,
+      "row_id": "rs_a17dec062710e90807503eb56655dc38",
+      "original_hash": "3ca89c22d194d45e6c475e8b173dd123d28933d44856531c4ea99788c841c696",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 165,
+      "row_id": "rs_635ea363e8d85913b767e16fa3f64809",
+      "original_hash": "2dd477523c1bb15609785965e2d7c3425a96f988220d24683edf21a52d476351",
+      "decision": "keep",
+      "reason_code": "AUTHOR_BACKGROUND"
+    },
+    {
+      "index": 166,
+      "row_id": "rs_9c9af92069847ef2cc3bf0788ea3fbd8",
+      "original_hash": "b1908faf0c9a1a2c3c897428f196d9d7b27e1d7078a883d84a3323909169c7f4",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 167,
+      "row_id": "rs_5f503c2d15fa720aa80d785a5356081c",
+      "original_hash": "b1908faf0c9a1a2c3c897428f196d9d7b27e1d7078a883d84a3323909169c7f4",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 168,
+      "row_id": "rs_8fd69a79e3d6f0e30413d7c5bf8ce01d",
+      "original_hash": "1641f7204b47ae9c7b25a6710d49970506cdb2401564c60ffde7b39eb7ad0c23",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 169,
+      "row_id": "rs_e053a099800e89d7db9111d0436071d0",
+      "original_hash": "9802e2cdf209adfb1262907d8ec74b9b32ae49203d4124ae93687973ae5c6f78",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 170,
+      "row_id": "rs_25c9e4cc7651df57491d3e4ff6616e5a",
+      "original_hash": "9802e2cdf209adfb1262907d8ec74b9b32ae49203d4124ae93687973ae5c6f78",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 171,
+      "row_id": "rs_7cfe89ef1df848291796d46a30b8fd46",
+      "original_hash": "ff78a5e404997b9b4412e1d24db286b865b7200863f4ea1628524116bd87a0f0",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 172,
+      "row_id": "rs_c9f7af6bb0c538c1db4461da61741dbd",
+      "original_hash": "1641f7204b47ae9c7b25a6710d49970506cdb2401564c60ffde7b39eb7ad0c23",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 173,
+      "row_id": "rs_52fe7e9fccd7b3d496a0a84cd0839824",
+      "original_hash": "3ca89c22d194d45e6c475e8b173dd123d28933d44856531c4ea99788c841c696",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 174,
+      "row_id": "rs_60406ea367179dbbc69544692c773778",
+      "original_hash": "26850ced3c14dd17a3063774a102cb96e4015fc0a3c3ea4061f75da397740516",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 175,
+      "row_id": "rs_62d29d2bd8abd827d0241c522b6ef2f9",
+      "original_hash": "50f119fddc5a8a4c6ee81d7ee66499207d91b2f2d7f980ac5999c3ae145c797d",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 176,
+      "row_id": "rs_22140cc130c843320ec028626fc6c336",
+      "original_hash": "923e5abc8582eab270ef7880a6e6509bdd85b32b14fba7b369fbd224a61794cb",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 177,
+      "row_id": "rs_d883542c0ef2a901965a5fb2725ab64f",
+      "original_hash": "0601d83e7b1b346bc634c09011846f72b5f9c2cb108d419eec81496f2c0b0a5d",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 178,
+      "row_id": "rs_5e37b250fcbf4750d1ff92611c2dd5a4",
+      "original_hash": "572bec893fe198a050cd690e4ee2655dae3b22c2e4c7142f2ae4f5b57fe399fe",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 179,
+      "row_id": "rs_b89a560c060bb5642b6ba5165088e47e",
+      "original_hash": "c6785a1f3c97531728c0e63a915db7825dada9f36ff1d564f72e47160ae52ddb",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 180,
+      "row_id": "rs_cdb488109c93a8263821dc5cc907b413",
+      "original_hash": "6f9faaebd9789307adcc8476adfbee7d650b9cdf4686cd7a4528c5f07f14f858",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 181,
+      "row_id": "rs_906fa87ab1b48b3bc9f8d83362e8f8fb",
+      "original_hash": "919016d7006e8866dd3d5b6e3dd8b5ea0c7dbac78d7bdaad2975188d85e1d089",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 182,
+      "row_id": "rs_5866ad48ada0ca6e39f383662e1c8e8a",
+      "original_hash": "c6785a1f3c97531728c0e63a915db7825dada9f36ff1d564f72e47160ae52ddb",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 183,
+      "row_id": "rs_973c191e06429758a256cfaafb9c58df",
+      "original_hash": "c2bbdaf5adf427d7fd2d190f5841381873674bc53342bab50ebc10d1b92690e8",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 184,
+      "row_id": "rs_ec4d957640cd4d7e160fb454200a0cb6",
+      "original_hash": "7b958c6cd9249beb8603f2fa79db398be49ec4db52f14927de2647a58d8ab0c7",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 185,
+      "row_id": "rs_10cbb67ccae52847cff68faffe7d9a66",
+      "original_hash": "b8409847dd06e41726da6a1b8f053c84117498a2dbae368dd24b59199e824593",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 186,
+      "row_id": "rs_fb4fdc7f3ab430d050de2d2b6645a8be",
+      "original_hash": "0e91aa235a35dcd96cc96a069058d3282dc1d4b1d2b99a768971800202a5d584",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 187,
+      "row_id": "rs_a6cd722f8f15791f6fec79c41ad20ed2",
+      "original_hash": "b1825e27b95a6f4ef48b7a99e3687b901e2d09a7d7331bccdd4506aad349ceb2",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 188,
+      "row_id": "rs_7569ef6f07aa19abe90abfa9cf3e1266",
+      "original_hash": "51d63fb1330b535104d06d632b0d42bb069651e954f499f0c897bd1ea5f342d4",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 189,
+      "row_id": "rs_b86c4505f0c31e59dfb8ec3be4953b13",
+      "original_hash": "7717241db3b699fece30712ae1b90e21dd4864348dae815a847c22fbbd499a29",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 190,
+      "row_id": "rs_f12640744b0a0d5b0770e2c56938d024",
+      "original_hash": "b8409847dd06e41726da6a1b8f053c84117498a2dbae368dd24b59199e824593",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 191,
+      "row_id": "rs_85b75d18afc015b8f07bcc7d0ea44ffa",
+      "original_hash": "a7438aec2a91e1f6cafce67e36a2ead6e9d62ce962ac3b8c0aa064ad3ddfe6f5",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 192,
+      "row_id": "rs_2b4be8c73bdd1683c18c2d2d6b65f862",
+      "original_hash": "ff2c7b7fcea09f342f39ad48f383af9ba130dbdd436f757302c91a01bec3b473",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 193,
+      "row_id": "rs_ccc67f99713c0890c77d215edd340956",
+      "original_hash": "040fcdb2401966368b2cd3dfb48487b647e74e71eca7825eb163660e3b26f301",
+      "decision": "keep",
+      "reason_code": "AUTHOR_BACKGROUND"
+    },
+    {
+      "index": 194,
+      "row_id": "rs_e6eefecc8bf2ae1f8b4776d0dac0959c",
+      "original_hash": "1013f86d422c9c1862dd6f40519f9c85a2db50de582e3d05ffb47c629a06bf46",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 195,
+      "row_id": "rs_da02d091ec221038a72ba6ef0a5a4de1",
+      "original_hash": "04c18beedd96a1ccebab498e279e98f9004eeb2d47ce22ba1a815fb47c2ef67b",
+      "decision": "keep",
+      "reason_code": "AUTHOR_BACKGROUND"
+    },
+    {
+      "index": 196,
+      "row_id": "rs_4431312fa2a73a51db76516998d6880b",
+      "original_hash": "1013f86d422c9c1862dd6f40519f9c85a2db50de582e3d05ffb47c629a06bf46",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 197,
+      "row_id": "rs_92973b1d93e4e779251c7dd7d01e7ccb",
+      "original_hash": "672118f0868f2a1646a4ed0e4327684c8f7c5cf800485cad37647073f1794131",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 198,
+      "row_id": "rs_9c94f29bd5a5451d2e1a115138d8a188",
+      "original_hash": "5274e5514cddbc46a5d4764cb81f9265251f86c8a50844e4b934d66571a306f0",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 199,
+      "row_id": "rs_c6b2550109288d65490414212b081dee",
+      "original_hash": "cc259443d6a50b3ca57a7b63bacbd5b91727f3988e0ebde11bf8fc297fe272f3",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 200,
+      "row_id": "rs_1b9bb2ba5b6ed5d955bc2dfc9ae89d97",
+      "original_hash": "c3151b82564d8cbab5683d550c6e1e4c33ea7e0299fa73a9c439997ddc91a800",
+      "decision": "keep",
+      "reason_code": "ROUTE_CONTEXT"
+    },
+    {
+      "index": 201,
+      "row_id": "rs_c3c2a5477d618056a9cf053061ce7842",
+      "original_hash": "ef6c0a71e1170d79d029c991896266b5d98ac63f1421263a429009b923900dd7",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 202,
+      "row_id": "rs_b6be65771b049bd8b5afd300f6a9d639",
+      "original_hash": "0858b32b8737a4d5a0dc6e7ed350b925bedb4839d06a2541f9fe287b69113144",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 203,
+      "row_id": "rs_86d4ea7ccf04978db78e0bcedf90eb4d",
+      "original_hash": "f24a316cbc7ac02fc2cf249616e91da6e2036369ea8c9c1b56962027cc4add3c",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 204,
+      "row_id": "rs_f69926641cdd0109f899217bc6ef0b33",
+      "original_hash": "97cc2873084fbdddf55ce580ceb0e58a4527ffc7b7b500a00846031bb15e2c04",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 205,
+      "row_id": "rs_6342b024de6a124b2381af2fedcb0166",
+      "original_hash": "3471c060b0367b71d552a0d1496165688878eb44f4ef5d9a728cefb3642e30ec",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 206,
+      "row_id": "rs_141169a8e7868f232f7e5c44730e03dd",
+      "original_hash": "39b8152bdcf5eb891ea5675f9a83d6207f3ac6748b3cbdc09ee496d8c82fa992",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 207,
+      "row_id": "rs_07e62ff49f510866e2e709b3b8d7743c",
+      "original_hash": "371b6f2083edaf338c5f4d535607cf79e49928fd5b33197c20b46915b4ccd6a6",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 208,
+      "row_id": "rs_f5164c63eee617b4f9559308f7d82a7c",
+      "original_hash": "371b6f2083edaf338c5f4d535607cf79e49928fd5b33197c20b46915b4ccd6a6",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 209,
+      "row_id": "rs_c39410833b642044d44a1baa4100ce86",
+      "original_hash": "142bf8b4fb43920dda551534426b010308f0d533d2861886a6439ef574d0ab8c",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 210,
+      "row_id": "rs_8d4c89b62a54525237baf085a9cbfc71",
+      "original_hash": "784bc90b761a773bc94f24e13958e043fba441f34a17067d7f49b83d4e4da8ef",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 211,
+      "row_id": "rs_00daa36c96a3a0b198429ba53d07e6c5",
+      "original_hash": "6c4c35bc5c655e3a500a762764e059dff75fef6bc174b37a8f4efea2b72b5ac3",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 212,
+      "row_id": "rs_1ee2cc8c58510b3a42d432d3646b3073",
+      "original_hash": "d0b289afeda4d872f6731aa8f7c2428a2cbd138bcf476c0bd1b137c8affbc753",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 213,
+      "row_id": "rs_e23edc809dd1fce3b16978bc2c1c4d93",
+      "original_hash": "99f418ff37568d91d7b52a33ae0695df45cc0a0142bea4a5b9ac14e8ad02a4e4",
+      "decision": "keep",
+      "reason_code": "AUTHOR_BACKGROUND"
+    },
+    {
+      "index": 214,
+      "row_id": "rs_185f521afd33134e248c668b53b2e317",
+      "original_hash": "a0bdb7cdfd13dd907d9eb25bdb8f5062fab0872c11f3b8dd0716700b3eac4429",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 215,
+      "row_id": "rs_5ef7536517cd7364728e39cc98c0eb4d",
+      "original_hash": "6c4c35bc5c655e3a500a762764e059dff75fef6bc174b37a8f4efea2b72b5ac3",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 216,
+      "row_id": "rs_46e9f871cf47c47a76cbb2f70730346e",
+      "original_hash": "e227dc06e3169ea3c2a311a64cdf35f9ff33d8abc74977a6de7137d44a6e74f1",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 217,
+      "row_id": "rs_36cd5c8f4e99dad2beafd37e1aa9e8cd",
+      "original_hash": "5ab8abf464c875ac90571d384a6d42c0b36bd1549164a086d6fe899ea8fc8673",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 218,
+      "row_id": "rs_e257207a80968e4c8303dc5c82a47907",
+      "original_hash": "efe4ef6e0617d53f69a95832d669dd0715591794dda3137bc13a2684533c09cb",
+      "decision": "keep",
+      "reason_code": "AUTHOR_BACKGROUND"
+    },
+    {
+      "index": 219,
+      "row_id": "rs_70c87df857594717805002885d434152",
+      "original_hash": "d0b289afeda4d872f6731aa8f7c2428a2cbd138bcf476c0bd1b137c8affbc753",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 220,
+      "row_id": "rs_70a9ba36d81e945909a48c70e9363b76",
+      "original_hash": "e053df42f90c184ff63134ff915692e3d0293a1071d03e8889fc665ef224675a",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 221,
+      "row_id": "rs_faef85a87aa61b59bbc3810852a2cd7a",
+      "original_hash": "bf7606fa9900348095f06d004344b701bd988d39d52281d049d92067775aee36",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 222,
+      "row_id": "rs_0721f375f3a3ccee4545892946d07986",
+      "original_hash": "a4cc6987e2bac6f938b111a1bf9300c2753550704aa96c2c07a33acc82e0a480",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 223,
+      "row_id": "rs_db0248cc40a2352395eb4c5c4eb554d9",
+      "original_hash": "7cf3149287528b3e683b24d86e6fae6018541b8024bd0642f45071d6775a69de",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 224,
+      "row_id": "rs_eaa08a32e3cb51ac6f0e21a8c2346082",
+      "original_hash": "9535f1b90390a5116815ef4deb8af709f20005931de5e57c2688fa9f394218c4",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 225,
+      "row_id": "rs_6e2741da96bfe82d13043242998dda04",
+      "original_hash": "a9aa6cd745d2ff2c30840a8e831db329729d7d95c4823f523439a4a8b1a5a551",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 226,
+      "row_id": "rs_28626541ada7f92889fd798af0f5cbb4",
+      "original_hash": "677a21a2830a31f2b76ffb3fb9c05fcb6aea702cf222157d85827ba3b7538e9e",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 227,
+      "row_id": "rs_d0018fcd57781f28d8224adb9bebd975",
+      "original_hash": "677a21a2830a31f2b76ffb3fb9c05fcb6aea702cf222157d85827ba3b7538e9e",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 228,
+      "row_id": "rs_e70e16775392ca886347ba6cef10e0d8",
+      "original_hash": "677a21a2830a31f2b76ffb3fb9c05fcb6aea702cf222157d85827ba3b7538e9e",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 229,
+      "row_id": "rs_a5b56c06a410d2490911d059dd66a58c",
+      "original_hash": "a30ff53fdf8df9174cee1838eedf8bdd1b69a19f0ec4b84822de3026968ce99a",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 230,
+      "row_id": "rs_7aa2411f077c4440f5f6b23a9dd69a28",
+      "original_hash": "fbf2d525f44a2e8e17fe2e359e8adf7c6116dbd4b1624ca3a228f300c452cb48",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 231,
+      "row_id": "rs_a6978221ccc8554fc48101e5948976a1",
+      "original_hash": "7d434e82339c15747348a42b8feba6ddbce288aa8fa29cd33295782555fc85af",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 232,
+      "row_id": "rs_a0305cc048fd9d5b0b452ab6bc891914",
+      "original_hash": "6cb00104a612008e6c0ebcd4451d178dff16b33a9f921984cd28400318542f52",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 233,
+      "row_id": "rs_faea99521ba0e0d91684cca7f0535f21",
+      "original_hash": "6756583c1262dd6ed7c7bceacb0d6a449502ab0d6623a61637d5d57755beff54",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 234,
+      "row_id": "rs_fd6f143ca53ab1500d5b9445a30162e2",
+      "original_hash": "7ea32e0b0ea95994ac69d03e23681e5f63bc6cf43f232f4fe2210e963335ebc0",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 235,
+      "row_id": "rs_f986cb1782ee815dc22a825dccd72ccd",
+      "original_hash": "ba3a499957f695b10e719d8eae64da3dc6234388321baa43d66c9a451f5550a0",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 236,
+      "row_id": "rs_3d0358084ca6f1bd1ca5d58048987e94",
+      "original_hash": "f202d60108be13b3c600b272bb8919de2c5f21c728e540c64fd2ae303e726654",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 237,
+      "row_id": "rs_79128a490a93de9479b90c188316e56b",
+      "original_hash": "f2deb6371521690c9c5216071fdb408acbc755bb6120830eed2bc41d8cae3c50",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 238,
+      "row_id": "rs_505f762ce5e272d4a4d6a210db06c343",
+      "original_hash": "6cb00104a612008e6c0ebcd4451d178dff16b33a9f921984cd28400318542f52",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 239,
+      "row_id": "rs_f3c0d8768ecf3e8f6cbbdff789d74c2a",
+      "original_hash": "e20f150a070b2aad6486d9b0199f04f3868abe7211673e82defc3e7f93295a2f",
+      "decision": "keep",
+      "reason_code": "OBJECT_COURSE"
+    },
+    {
+      "index": 240,
+      "row_id": "rs_7bc6dbe035069cc5d70be56e8a342976",
+      "original_hash": "8bf414e9f160828249c43b2381911efb21c53c3f5a2088a45b60203778d5c11c",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 241,
+      "row_id": "rs_b88484fa98c7d1c077f91839ab5b597b",
+      "original_hash": "c42aa4b9d4804569f226f7341512d963c00e60e63c6f0e202536c472653d2865",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 242,
+      "row_id": "rs_6d085aaf08ec3ecc2188dae68a6e1fac",
+      "original_hash": "0194b569100466bc812441736e5f129bab3699c53abf3bcd84038149a9896b23",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 243,
+      "row_id": "rs_8b1b1eebda04443cb4f40d81ebda813d",
+      "original_hash": "95cd65ccdfb575f431152581b73e98099a54e70b6562d47d483e363b70843dcc",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 244,
+      "row_id": "rs_22cf98ca6a0f051e0de5eb492255fe1e",
+      "original_hash": "8e8542aa9b329b256ecff7a5fd99f5c00178e9a0d668b88ebbde1847d2e55cd3",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 245,
+      "row_id": "rs_ff047d5263b69665c09bed9b2886f155",
+      "original_hash": "80072553f5b70a49429137fd263a2f1d104b2e77b10a3e9146a997108fdd5224",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 246,
+      "row_id": "rs_e08fadda291174bb729e4778ce299ee4",
+      "original_hash": "a6d1bdb449c3f8b6b8aa9791a3b225c4d59bbcb5023adf00cfd36741b2b7c2c4",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 247,
+      "row_id": "rs_4840d30e77e2d4eabe37bc27cdae699e",
+      "original_hash": "1044e35b11dd1d33844b1125eeeab15c9fe0a58a63dba0a80a9c28df1cfead1a",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 248,
+      "row_id": "rs_dde748a8f3c8c7cb3b6471e49ef5ae2c",
+      "original_hash": "880e6cd60dce6da9edcf050553d040f070c50af9d4027c044b72b94b3cd8cf65",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 249,
+      "row_id": "rs_a90bf444036f8a6e5c65679339c76844",
+      "original_hash": "b4737d45c95f9d2f71268191d04457530ab348097252e3f55eb34adafd6b3a7b",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 250,
+      "row_id": "rs_c48e0539d6c553e786cfa1953f09837d",
+      "original_hash": "ac722951309b453f3c5ce88678c35f3d2792e6a6500c121bf3da6198e2e88a8e",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 251,
+      "row_id": "rs_7088eb2d5b5268e1c38a5caa3fd6824d",
+      "original_hash": "6756583c1262dd6ed7c7bceacb0d6a449502ab0d6623a61637d5d57755beff54",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 252,
+      "row_id": "rs_38f6c4deee392bc6879d07f33a020726",
+      "original_hash": "67a38724ff4a43657544379048f6c34a0e9363e133efbc83190d57873ca21c39",
+      "decision": "keep",
+      "reason_code": "OBJECT_COURSE"
+    },
+    {
+      "index": 253,
+      "row_id": "rs_8b5d10a36df748ca851f47bf669cb914",
+      "original_hash": "f202d60108be13b3c600b272bb8919de2c5f21c728e540c64fd2ae303e726654",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 254,
+      "row_id": "rs_7a4610f56b183eb965af5200795adb1a",
+      "original_hash": "5b91ab90e2110d9c190a42bc75e832de2b2134d19d97ea1156d8b0a17d86f9e8",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 255,
+      "row_id": "rs_a7351b64e7c888c1fcb4f459a13b0de6",
+      "original_hash": "588f9dabfb7e2940c80163a1c7607db474e211789445e9a4a1a0202b54a6206c",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 256,
+      "row_id": "rs_667dd1859d8023223d19f6c1daa15fce",
+      "original_hash": "6e699c38093788058ecc6e41192314c2ecbc1b6a831723ce6e2a32e2aed66a6d",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 257,
+      "row_id": "rs_a19002389230509d50cc1380cbb1a760",
+      "original_hash": "64be5bb34ac2ad89aac4c91614d53ddbb3020c5757ec2a2689e206403144eaca",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 258,
+      "row_id": "rs_61fd370d0160a54e058db2ed3bdd1507",
+      "original_hash": "a6d1bdb449c3f8b6b8aa9791a3b225c4d59bbcb5023adf00cfd36741b2b7c2c4",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 259,
+      "row_id": "rs_ba19c9ce9a573ecd857847e79184de20",
+      "original_hash": "40c5c51c47a9aabf157661d1d7753d89de80326ddd56141cb12851c6219f898a",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 260,
+      "row_id": "rs_7054a42d7520e7bbb8c0f9d8d16fa16a",
+      "original_hash": "466c45544566e79de58fec67ccd4371d6d1805abc55a46f6333cd9220745f2d3",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 261,
+      "row_id": "rs_f08664a7428c80908f5c398c3a933c6e",
+      "original_hash": "80072553f5b70a49429137fd263a2f1d104b2e77b10a3e9146a997108fdd5224",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 262,
+      "row_id": "rs_854d863ba82832e18e1fac1b27dc95f8",
+      "original_hash": "c7cfd29f3bebd967a74919bf399ad1ec4557a720b1b4c050d2b989880a1df759",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 263,
+      "row_id": "rs_8c2cce19403ad4aa96eb15965ecb7301",
+      "original_hash": "c7cfd29f3bebd967a74919bf399ad1ec4557a720b1b4c050d2b989880a1df759",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 264,
+      "row_id": "rs_202cd62939e8f3ca50e4fd59a26b84f2",
+      "original_hash": "c7cfd29f3bebd967a74919bf399ad1ec4557a720b1b4c050d2b989880a1df759",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 265,
+      "row_id": "rs_a937fd763678c5d0a3ca131b95145459",
+      "original_hash": "cc5665a19c75b8f273f86b17bdb153bd0b33733630bde793cb9ad85a62dd7764",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 266,
+      "row_id": "rs_258568fee64c9c33fba57bc5bc995e7b",
+      "original_hash": "c1b0b02f01f69ced69ea1082632b8d9c505a93937a97feee90dcc1c0c94b8acf",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 267,
+      "row_id": "rs_a7ed0a88d701c3787a5f0ee68de76669",
+      "original_hash": "ad2f5789d988e714cda2e18423633a9c9c36d2aa6eeffd5e64ad46f0379f4bae",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 268,
+      "row_id": "rs_b85119183c2ed1859a666b0bff0e3038",
+      "original_hash": "9d50be750a83a390f76e3cd8b09603084fa035bbe779456363aac133a957ab1c",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 269,
+      "row_id": "rs_613b6ace6e215087d3c72acae47e566f",
+      "original_hash": "6756583c1262dd6ed7c7bceacb0d6a449502ab0d6623a61637d5d57755beff54",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 270,
+      "row_id": "rs_48f56c10a772bb3ae322dcf105dbe66e",
+      "original_hash": "64be5bb34ac2ad89aac4c91614d53ddbb3020c5757ec2a2689e206403144eaca",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 271,
+      "row_id": "rs_1044289e82e30469b3e3dbe49853279b",
+      "original_hash": "7c8f84a60a95ef474a29023e5368697220d36cb6c68ac8ffd654f6398c8ecb3a",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 272,
+      "row_id": "rs_eb6198fdd914dfcf9c31951a6ac91ac8",
+      "original_hash": "1642a2ded0344628adb9bb8ff4d2f4934433195d1725c6b32ab0f74902364719",
+      "decision": "need_original",
+      "reason_code": "UNRESOLVED"
+    },
+    {
+      "index": 273,
+      "row_id": "rs_0009a9b4574c6e83f11bc3b6ac504c77",
+      "original_hash": "a0bdb7cdfd13dd907d9eb25bdb8f5062fab0872c11f3b8dd0716700b3eac4429",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 274,
+      "row_id": "rs_b3689b87d45838feb6aa6b091dd6607a",
+      "original_hash": "6e699c38093788058ecc6e41192314c2ecbc1b6a831723ce6e2a32e2aed66a6d",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 275,
+      "row_id": "rs_cce4055e7ccb134f44fe49470ce97d6e",
+      "original_hash": "1488fd8742e63aa4e0255530d39907ac912c32fb6fab2ce7d023ea2626ebd781",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 276,
+      "row_id": "rs_b07b25012bd72f5a4edb64d00b42c3da",
+      "original_hash": "5b91ab90e2110d9c190a42bc75e832de2b2134d19d97ea1156d8b0a17d86f9e8",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 277,
+      "row_id": "rs_dc4419b189ef96224bfec05aecedf712",
+      "original_hash": "cc5665a19c75b8f273f86b17bdb153bd0b33733630bde793cb9ad85a62dd7764",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 278,
+      "row_id": "rs_5b51cd9c62e847a5b8aa735faae231b3",
+      "original_hash": "b4737d45c95f9d2f71268191d04457530ab348097252e3f55eb34adafd6b3a7b",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 279,
+      "row_id": "rs_62a97800981ed22c7fa9df9684006f0f",
+      "original_hash": "9cd68b7ce5d20033dfd8e60c40d4dbbab5218f82e226eed5b2288ee7970eda25",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 280,
+      "row_id": "rs_bf17efeea3992d540048bf2fcec6912e",
+      "original_hash": "c42aa4b9d4804569f226f7341512d963c00e60e63c6f0e202536c472653d2865",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 281,
+      "row_id": "rs_6b3a84e757e9d51d938f08f92f30bed3",
+      "original_hash": "ca9d4a7eb2eb0506e98e5c527293c0f06b1a24dbc4f90dc2029ca07ef1235e23",
+      "decision": "keep",
+      "reason_code": "ROUTE_CONTEXT"
+    },
+    {
+      "index": 282,
+      "row_id": "rs_d8164e581da69bc0b4c74412019da869",
+      "original_hash": "67a38724ff4a43657544379048f6c34a0e9363e133efbc83190d57873ca21c39",
+      "decision": "keep",
+      "reason_code": "OBJECT_COURSE"
+    },
+    {
+      "index": 283,
+      "row_id": "rs_4ad14606d5df399a7b61790d4904beff",
+      "original_hash": "2f38d2e92dbf6c41094313689f07d988ed87e673545ca25ca07118c5c5ced2b4",
+      "decision": "keep",
+      "reason_code": "ROUTE_CONTEXT"
+    },
+    {
+      "index": 284,
+      "row_id": "rs_48f2a7d36baa8481c82f33ab779753aa",
+      "original_hash": "5b91ab90e2110d9c190a42bc75e832de2b2134d19d97ea1156d8b0a17d86f9e8",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 285,
+      "row_id": "rs_fbc2fbaa592ef0ca89ee6c4cdb382736",
+      "original_hash": "f1e57032d5e03e9bbc170e71e19acb27731774655085426fa03734a388b2059d",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 286,
+      "row_id": "rs_9d91a2a138acc6148dd42f6a1b5acfc8",
+      "original_hash": "466c45544566e79de58fec67ccd4371d6d1805abc55a46f6333cd9220745f2d3",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 287,
+      "row_id": "rs_86766269014f55f65a85f6a4f9e187bd",
+      "original_hash": "7d6980d9158325f01b9e7951ab654d6df309d74f1acbbbb8f18d1f36566f37f6",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 288,
+      "row_id": "rs_fbd2ac34211232a49321fa4dec6b1687",
+      "original_hash": "1488fd8742e63aa4e0255530d39907ac912c32fb6fab2ce7d023ea2626ebd781",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 289,
+      "row_id": "rs_17959175752592c62110fe0f9c35ba2b",
+      "original_hash": "80072553f5b70a49429137fd263a2f1d104b2e77b10a3e9146a997108fdd5224",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 290,
+      "row_id": "rs_8f0066c42d2efba4e8c7948cf1ed4c2d",
+      "original_hash": "1ae7895793b29e105307029f44fd42b47523de3484dcc97228cadead22e320c6",
+      "decision": "keep",
+      "reason_code": "ROUTE_CONTEXT"
+    },
+    {
+      "index": 291,
+      "row_id": "rs_579a91f67e26a1c5337b762dc5bfb86c",
+      "original_hash": "cb7f856181547ac19824eb42011eb2973b9985844214985a613d22ba8494942a",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 292,
+      "row_id": "rs_0302a641ac2fe45d2960a31405822fb3",
+      "original_hash": "265fc171ad3ea3aa70104a031987825358dc80764f153cf1c19ef4e5c4344c93",
+      "decision": "keep",
+      "reason_code": "AUTHOR_BACKGROUND"
+    },
+    {
+      "index": 293,
+      "row_id": "rs_1de96cf3c7ae853c208cca1246836058",
+      "original_hash": "f380fcc9241b124b510e8dcf1dbd8d95443a6a9db14f04d01e53b16e5290ed89",
+      "decision": "keep",
+      "reason_code": "TOLERANCE_CONTEXT"
+    },
+    {
+      "index": 294,
+      "row_id": "rs_e914234f522d1666ffbb4a045fe27bc8",
+      "original_hash": "fdaea6798f692473da92bcd517d4835f802dc7492c53bc22ff31dec60a756a88",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 295,
+      "row_id": "rs_fa3a514f8bc54083bfb4dcc6a65a2161",
+      "original_hash": "51a47f7f67f03b1a35c9e468f1c8f1e7be184a572978a4b66fb6535735eae96c",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 296,
+      "row_id": "rs_03aedc2e64c864c9053891ee32bb619c",
+      "original_hash": "5fa9659cf665d8865e10b62d0c3f075a486a53f45c17018bf51dac7695822043",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 297,
+      "row_id": "rs_e7be6494cc74db4fae35067216d9c3b7",
+      "original_hash": "0f58e063bd1de58403202c93f29a18610f033b94a3768c6a9dc8b464cbf04ada",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 298,
+      "row_id": "rs_ea5dcae575c3745fd31e11dc43577919",
+      "original_hash": "ba25dfc0b7cac60c7cf7f08ea80209d27a385528332971f9dec5ba6d47934e4a",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 299,
+      "row_id": "rs_da9aa66ed9eac9a69d53823a4fec0373",
+      "original_hash": "6142c8f7f859402369f6d10f062bd8e5ef12eae84d0cb66488cd783d458d6656",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 300,
+      "row_id": "rs_8acb3a7f96367957155bfc809df1db80",
+      "original_hash": "3f114f7b78e6ef4b38d86b209f8dfdc344a62f69b6ea89d4d49dbbc672ed94a1",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 301,
+      "row_id": "rs_421703e1dbcaf167be43f5fec81ea44e",
+      "original_hash": "c02b24865de8f63bffea7415f2836c97464026def0edde6766260f15b132239f",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 302,
+      "row_id": "rs_d62d32596d4689dd728514680ef1ca18",
+      "original_hash": "4376d81310231fdb24063e32dbe8988ac352be5e2b816627b726d21be89dc22b",
+      "decision": "keep",
+      "reason_code": "AUTHOR_BACKGROUND"
+    },
+    {
+      "index": 303,
+      "row_id": "rs_d1ed0b6a072b13a5e5ef146a08f4c6c1",
+      "original_hash": "d52e9e6a086926a3c32125a91639b187a227253734c5b3b2f4d20f0e9def22d8",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 304,
+      "row_id": "rs_710363047632d48892f309a742ed79d7",
+      "original_hash": "07471ce644371a7508317ee473aa9716e5b22aace8519e521ed93b133b7706e4",
+      "decision": "keep",
+      "reason_code": "ROUTE_CONTEXT"
+    },
+    {
+      "index": 305,
+      "row_id": "rs_5ca96c89f7bfe98c9193ee5e9f80a14c",
+      "original_hash": "9a045ef751c5351131c14c22341d538e0a0318cba9841b7ae0ef4b5cf5a75881",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 306,
+      "row_id": "rs_08e9e6d1e4a0eb9fb503f23918f1e95d",
+      "original_hash": "c02b24865de8f63bffea7415f2836c97464026def0edde6766260f15b132239f",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 307,
+      "row_id": "rs_e7a8a9db957738c3590c0b716aa941e2",
+      "original_hash": "09b98438756842ffa398cc6482aa8085bf1edba432a8a1d5cd42105160501aad",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 308,
+      "row_id": "rs_5f1d9ed10db7eac70ee9e332aa7f8d35",
+      "original_hash": "a8180e7b2664007876b8f2d37b0b090424ad3e6cd02453e9c208410e054e0ab4",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 309,
+      "row_id": "rs_c1bf62a2ef0644b7b017c93aaf461a8a",
+      "original_hash": "4ccaf3b1d6185a5464d6528a38e59da41c72497a368be6ed4c3f6ee07170f60b",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 310,
+      "row_id": "rs_cd3be1e15bcaea600b731448cb23cf80",
+      "original_hash": "bba3e55c0f6fb5f100cb4c08608a95249ea27e9957616682b2d823a63d6d931d",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 311,
+      "row_id": "rs_e772336da89b21e4e9c9d94d353eeab7",
+      "original_hash": "3f114f7b78e6ef4b38d86b209f8dfdc344a62f69b6ea89d4d49dbbc672ed94a1",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 312,
+      "row_id": "rs_bacd5393229afcb5b25989ef3eaaa48b",
+      "original_hash": "bba3e55c0f6fb5f100cb4c08608a95249ea27e9957616682b2d823a63d6d931d",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 313,
+      "row_id": "rs_61ebdd72c64396515a8fbe9915f1919b",
+      "original_hash": "c1ff9e90fde8d01f03327be92ee39bf889b0829616167d7e8ba15d209cdc6691",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 314,
+      "row_id": "rs_a8b555e1b9d515afd0c607bd82c1cb3f",
+      "original_hash": "e2322c093252d35f2c314533cfb4e5ca89b80056970fcfdd2c234bf506ab7bb4",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 315,
+      "row_id": "rs_fee6226f32a736d627c8c4d069d30102",
+      "original_hash": "57bb9c3e932b438b0dc0838f1d8636043c7a0adc13e4ce953c7cde05e2bbd9e8",
+      "decision": "keep",
+      "reason_code": "TOLERANCE_CONTEXT"
+    },
+    {
+      "index": 316,
+      "row_id": "rs_2b0de221f5e750f68d4631c17b674e99",
+      "original_hash": "bb8cafbfd8387ea0a1924bab9102d3476ab7aedc9809c41f048c13c1aa59b9b0",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 317,
+      "row_id": "rs_edd08769901b5cd7545094a84b1ac2cf",
+      "original_hash": "466c45544566e79de58fec67ccd4371d6d1805abc55a46f6333cd9220745f2d3",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 318,
+      "row_id": "rs_dc6f691a06e2169a067cb0b9843649dd",
+      "original_hash": "f6d44a3751a64814803664838dbd112b9f040d3d2f1aa60b4773e911197f724d",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 319,
+      "row_id": "rs_5ede1ee0dc8ddf3b0852997155dc0c8f",
+      "original_hash": "be189962c31ecf47f8bab7995c8c77232d6723734164bd24bd758ce3a0b0e2d1",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 320,
+      "row_id": "rs_d65bb8c8119853ddba80abc1c11cb064",
+      "original_hash": "f6bc424ca970b6a330dd8ef7edd074ef09d1ee39eb36ba1d2b3b202c2fab6d80",
+      "decision": "keep",
+      "reason_code": "ROUTE_CONTEXT"
+    },
+    {
+      "index": 321,
+      "row_id": "rs_77a27116ef752e76d399ac251789e7ba",
+      "original_hash": "36ad9ca638bf321844a4df6fbb3997457dc2224a3a810928ed703d6e64ab616b",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 322,
+      "row_id": "rs_c4c181b20465a07788d6e063ca411baf",
+      "original_hash": "8535e0553433222cd9c58698a49ee7b2ad27f70a870bbbbb864633c112b581c1",
+      "decision": "keep",
+      "reason_code": "TOLERANCE_CONTEXT"
+    },
+    {
+      "index": 323,
+      "row_id": "rs_bdf4f71d5f33e0dcdb15d677016d8118",
+      "original_hash": "e4e10f2daf03b9b9eaef9d9c7b5f2290b45dfd271d91a5d9722c6f019d4f9c8a",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 324,
+      "row_id": "rs_3975d25f15e3f6a663ac38055f299087",
+      "original_hash": "2d2cc3ece34f9dd52d73cf80480be1d8b95b0a3aeac5abac2f58b05bb4a53ed9",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 325,
+      "row_id": "rs_ce0f89afc8df2ccaffe118833229d8ac",
+      "original_hash": "2a03db2b0b7a4e06a72c7ca7daf20d6c56c6ad6368238d84452c6f33eb8e47cc",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 326,
+      "row_id": "rs_4ab7700a3719634e0c96abb7cf8b2f6b",
+      "original_hash": "6613d992a0500e59376f1a2d4093beed8137c24f37d909e42c5f77165f6205ae",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 327,
+      "row_id": "rs_678404de1fe133bf7de72c8c2810db3c",
+      "original_hash": "466c45544566e79de58fec67ccd4371d6d1805abc55a46f6333cd9220745f2d3",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 328,
+      "row_id": "rs_fdf591cafe5c79deea0aefe1ca863629",
+      "original_hash": "c7cfd29f3bebd967a74919bf399ad1ec4557a720b1b4c050d2b989880a1df759",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 329,
+      "row_id": "rs_fe6ed76f79f162b7461321d1b6d1d24f",
+      "original_hash": "9b4b55ffdebe52422833c2ae4c65bada08bd4e81730271203d65be8308bb1680",
+      "decision": "keep",
+      "reason_code": "ROUTE_CONTEXT"
+    },
+    {
+      "index": 330,
+      "row_id": "rs_cae40eafbc5ef08248683c23dd2ad596",
+      "original_hash": "c1ff9e90fde8d01f03327be92ee39bf889b0829616167d7e8ba15d209cdc6691",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 331,
+      "row_id": "rs_24e603350c87c13eebfb40edf786cd45",
+      "original_hash": "964741785ac375343368bea128013e2eea50aef5a167b7379fd5e0bcb69526de",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 332,
+      "row_id": "rs_0da8d60310b2b1abc1f788c339ca2771",
+      "original_hash": "466c45544566e79de58fec67ccd4371d6d1805abc55a46f6333cd9220745f2d3",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 333,
+      "row_id": "rs_c94fdbb2049bbd08cefa1b7572ca5246",
+      "original_hash": "b2f6a1aefb3438d4304753776ef5b342c0eb370b309521f47bc365cca96da9f1",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 334,
+      "row_id": "rs_d8e18a420f1cf5382d5855ed8dcc1f6b",
+      "original_hash": "9a045ef751c5351131c14c22341d538e0a0318cba9841b7ae0ef4b5cf5a75881",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 335,
+      "row_id": "rs_b10c840f23b9c9432f910fe6cf773011",
+      "original_hash": "bb8cafbfd8387ea0a1924bab9102d3476ab7aedc9809c41f048c13c1aa59b9b0",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 336,
+      "row_id": "rs_01a4bc6f6a73a4f07c3fe09d7b6a539d",
+      "original_hash": "b321ad1627c4748149dc4877a50747b0e73467236962d2e73c66ade47136f3b7",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 337,
+      "row_id": "rs_444201153f0c40b38df03886390079c4",
+      "original_hash": "b2f6a1aefb3438d4304753776ef5b342c0eb370b309521f47bc365cca96da9f1",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 338,
+      "row_id": "rs_ac8da309d13820d1154d222a777bc818",
+      "original_hash": "b2f6a1aefb3438d4304753776ef5b342c0eb370b309521f47bc365cca96da9f1",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 339,
+      "row_id": "rs_9193301073fbfef2c3d78e7bee9da583",
+      "original_hash": "e785a0949257c23816df2e1f5a25614ffbe3576215474b9e22a15ca87c396331",
+      "decision": "keep",
+      "reason_code": "ROUTE_CONTEXT"
+    },
+    {
+      "index": 340,
+      "row_id": "rs_e819926bab840ed74cdeb0a995231f01",
+      "original_hash": "73476a8f268420f98ea607fec74f056fdbf69520ef3ce5d9ea14b5d87d0178eb",
+      "decision": "keep",
+      "reason_code": "TOLERANCE_CONTEXT"
+    },
+    {
+      "index": 341,
+      "row_id": "rs_7a628c9ec91a97a459113a19583cb5f9",
+      "original_hash": "ddfb77234df1a9413e8029995ef560c634395a4446ff7848d7d1ce0e40c382d0",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 342,
+      "row_id": "rs_4b430bd4efab4a8f3a2adc9078ccac3f",
+      "original_hash": "5929e1d2c0ad53945e670979f01b823d8a6628ebe6065ac51784f60a06bbfdd3",
+      "decision": "keep",
+      "reason_code": "ROUTE_CONTEXT"
+    },
+    {
+      "index": 343,
+      "row_id": "rs_94a1cf0198d7969e0492b476898db4fb",
+      "original_hash": "e9c1060f2b8d67fde274e4b90e59819b5b0f6115fd9639fe0c4bc54492cae3ef",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 344,
+      "row_id": "rs_83587d331da40ab24c0cf44d14dd3d15",
+      "original_hash": "53a1c27f22cfa45723d4ee9e5bf4a5e30862dbb69984b68b8d6b8619c8384518",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 345,
+      "row_id": "rs_653004197a7f2b01b643c2b7448aff2b",
+      "original_hash": "76794649b326874b877ab0e776ca4210f15a6d21989041e032661fc3b17361c6",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 346,
+      "row_id": "rs_7a00978407872ab1b688c1de15b14def",
+      "original_hash": "43412daf43d4a321e5cc797f4c255e85982562dd7ac6671b04fe61244bbe61fe",
+      "decision": "keep",
+      "reason_code": "ROUTE_CONTEXT"
+    },
+    {
+      "index": 347,
+      "row_id": "rs_bbc9964047b0fa2b1934e95646efd9b8",
+      "original_hash": "79e22f094cee017c58b6f74dad5e1cdbec6071007c3a11fb27807d9f920abf7d",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 348,
+      "row_id": "rs_7f2666fd94be9bce373e097d1e7551b4",
+      "original_hash": "e785a0949257c23816df2e1f5a25614ffbe3576215474b9e22a15ca87c396331",
+      "decision": "keep",
+      "reason_code": "ROUTE_CONTEXT"
+    },
+    {
+      "index": 349,
+      "row_id": "rs_b9a24cb66bc06f1bce4c1f4c60799b8e",
+      "original_hash": "79e22f094cee017c58b6f74dad5e1cdbec6071007c3a11fb27807d9f920abf7d",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 350,
+      "row_id": "rs_222fd18864a2e51fa25e28dc36364c15",
+      "original_hash": "964741785ac375343368bea128013e2eea50aef5a167b7379fd5e0bcb69526de",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 351,
+      "row_id": "rs_b56d6f0d756ccd24203db1a2ba2bfb62",
+      "original_hash": "6a03becf4d9abb3b64ff3758c5deb8431c6cfb5b5c327c03a0ea01973c143c7c",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 352,
+      "row_id": "rs_277322b331fef90e361f12fc15626575",
+      "original_hash": "85573cbe570b910f212098e77ed3a091e6d826bbde0068ccc27b07543b101955",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 353,
+      "row_id": "rs_e8f4e105c523ec0dc0a60f16923809f2",
+      "original_hash": "bf4f8f570fa18ece07ba648c9f5c6ea95c6438e864d78c1956886cb64b6c4bbe",
+      "decision": "keep",
+      "reason_code": "ROUTE_CONTEXT"
+    },
+    {
+      "index": 354,
+      "row_id": "rs_b3546549fdcec5d9ec2aa9de95b77b07",
+      "original_hash": "ae2406aadf7c96907a16a048cd3a65e103b05f89075d1522e0929c37b88ac577",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 355,
+      "row_id": "rs_26b04dce29e1a3bac9e759dbd98067cb",
+      "original_hash": "71b1eb2f923d2ddd1e08f263f51ec8eeb779a1824e4dae5879b1d87edafbbbe3",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 356,
+      "row_id": "rs_c90e9bd30b1d30bb4bfc9c214884f6e5",
+      "original_hash": "4589a7567c4279f2884ad1d3fc307db1482630c3a59f8c55c90d55dbe0fe8972",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 357,
+      "row_id": "rs_f77ef8b53a032a6dc2629deb52d2a975",
+      "original_hash": "42ee47841b8968e89602284e37a3f1334d810f7fa462c40e59eb3ef65ab25bcf",
+      "decision": "keep",
+      "reason_code": "OBJECT_COURSE"
+    },
+    {
+      "index": 358,
+      "row_id": "rs_2c202003fd3f37baec6b649a194166ca",
+      "original_hash": "344acb5f57211b6dd6f9bc6963f858323605b6ac011e99ca01617c4555951326",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 359,
+      "row_id": "rs_0940370feae634919359e8460e2605d9",
+      "original_hash": "a7f36f904efbfa3bec7d5b97eec41c56700a815add84ed26c2dfe1b9475e115e",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 360,
+      "row_id": "rs_476d83e8b5d55ad4109159457fbf7f84",
+      "original_hash": "8b0644bf2d4ad110dbf925c2ee43848e1217a6a63d757280e48b76dd2f4489d6",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 361,
+      "row_id": "rs_b370ba6c4e3c217f83f3778952ef494b",
+      "original_hash": "8b0644bf2d4ad110dbf925c2ee43848e1217a6a63d757280e48b76dd2f4489d6",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 362,
+      "row_id": "rs_105132eb0d705513ac57bf319e91ee9d",
+      "original_hash": "97181c3a60a986bd079abf530143a5beb6440f3d1da241d26f61b1d5fd25d1fa",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 363,
+      "row_id": "rs_ed2421c57cc2ff332bfb434439f5c7ca",
+      "original_hash": "7e316ffa446ee382f81a62f935ee1a5b6ad82a07839fca7e1bb199a9b6006e1b",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 364,
+      "row_id": "rs_e75660ca7c27fb4063178c5fd1d4d30c",
+      "original_hash": "95f8186e2aee48051059c30ddd3513559474cb90f44bdf41899202566162af7e",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 365,
+      "row_id": "rs_20aac6a06c6ee9cbebb94371629168c1",
+      "original_hash": "a54bd27f79fd5c4020341a933b1c6d90401aea5312408ac93f79e67953a52ac7",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 366,
+      "row_id": "rs_0417ba80767c5b9b14ef5ed5cf265a1b",
+      "original_hash": "344acb5f57211b6dd6f9bc6963f858323605b6ac011e99ca01617c4555951326",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 367,
+      "row_id": "rs_c35deefa2562f11db8246ee131548026",
+      "original_hash": "f31a9fd93e4bc85742c254a16753589d783a0d61a5c515eb7171a51dd03d12db",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 368,
+      "row_id": "rs_c8434174711f80da2b50544a5f253295",
+      "original_hash": "4a168a55021bcf5435e9dbb76c4d47ec48dac0bfb06c1012c22e448171724aca",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 369,
+      "row_id": "rs_a589c2a7cbf922f117659ba486c80020",
+      "original_hash": "90760f5782df0cbc631ad5ec86e2b3b084af903b962a901b05a0cc0df2072d5b",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 370,
+      "row_id": "rs_ab5799c38990aa295ee4789bee11deac",
+      "original_hash": "252efe8421ec25097ba7d6e3adfebad6147fd662a7fc0ff81e1a6f24d5d498b6",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 371,
+      "row_id": "rs_7da29f74bca67d5597c1de84ed94ffb4",
+      "original_hash": "a7f36f904efbfa3bec7d5b97eec41c56700a815add84ed26c2dfe1b9475e115e",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 372,
+      "row_id": "rs_93c6cf1cef491ee91baf1aebaed88efb",
+      "original_hash": "fe34c27f61d90b876e1cca7791a6a0b270bb08bd87263615ada98c5056f99cc2",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 373,
+      "row_id": "rs_f19091952640fffa2e19d8dcea0da7c1",
+      "original_hash": "df815442f540e34c06431b173686eec015495a090a2b30f51f560a2b1a3ed293",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 374,
+      "row_id": "rs_a9cbefbb12df8d937113404ca36b9bf7",
+      "original_hash": "ee39e9ffdd4f23594eb171c9ba1761d3a1fb7db831fcd683e687c6c296ac8768",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 375,
+      "row_id": "rs_2ff096b4d43f7bef110fcc25c83461fd",
+      "original_hash": "29fb7b8d489a04788c22914ea56e3fd27f4d74300717fa593322dbf48db25866",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 376,
+      "row_id": "rs_cb92310e6f54069d22aa87f0c977dbde",
+      "original_hash": "303a81bdc97ede76bacdcfe70639ce6791a9e832b3d73f27b14ca8bd4ed2f235",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 377,
+      "row_id": "rs_4973de977ffcdf727ed57352f908fb0f",
+      "original_hash": "3b4277da0c1b6c2b97ec724d3460ac7e1ceea6dd43d2e457c1838ed1874c29e4",
+      "decision": "keep",
+      "reason_code": "ROUTE_CONTEXT"
+    },
+    {
+      "index": 378,
+      "row_id": "rs_a71c5b3e426290e2c4a28f6bc77cfdb7",
+      "original_hash": "2b096cd196c2bdaa9029f0f77289ed47bfd46ac6f1c8298c4aded564316f2e2c",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 379,
+      "row_id": "rs_24946b833e92b2ccbb56db7ca0f21895",
+      "original_hash": "0883737dd00b159e8973f37248fe92950bc4363de3f711f69e07950eaece68f4",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 380,
+      "row_id": "rs_946130668c49aa6c63a40da057ffde2c",
+      "original_hash": "a526d6ceeb4a8fed0a60b8d0471756203039e8b9d56245a9d7cb5bd4c7cbab35",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 381,
+      "row_id": "rs_931dc0bae84e619e394ffa62946aef8f",
+      "original_hash": "8213fba8670052b868850b3c21effb4ddc60ce211f47c0c5dc7a8807a941d84e",
+      "decision": "keep",
+      "reason_code": "ROUTE_CONTEXT"
+    },
+    {
+      "index": 382,
+      "row_id": "rs_57d21731ad454803f26cb7be5b5c92a2",
+      "original_hash": "7a56730e88b35a0c07ad24cbe4521eff6244f5056c6ea2b3c58d68441063f43e",
+      "decision": "keep",
+      "reason_code": "ROUTE_CONTEXT"
+    },
+    {
+      "index": 383,
+      "row_id": "rs_c76058be76535bbfb0635f6472a2cfdb",
+      "original_hash": "67cba03b282fe34b8c2315b2575193957d0b4a537b4624907f44a58abb39ea8b",
+      "decision": "keep",
+      "reason_code": "ROUTE_CONTEXT"
+    },
+    {
+      "index": 384,
+      "row_id": "rs_b80c8eca965ad785e59465f7f283ebcc",
+      "original_hash": "f8a2570a77029877cded80b3b4e0860bdf23bad9e0678c28b6e18ca4382d0dcc",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 385,
+      "row_id": "rs_6df5484e96c09dc94e42a12960c5d57d",
+      "original_hash": "bddd9c14e8b2e44fdbaffb4ed4257af6df9988045bd63dde1804cfbef5b5afd7",
+      "decision": "keep",
+      "reason_code": "ROUTE_CONTEXT"
+    },
+    {
+      "index": 386,
+      "row_id": "rs_7f64b5ac837f0653e060c539a99186d4",
+      "original_hash": "a06552a08c3c3785629bdc47cc7395838cea6f42d21b3bf3c3e2c47dd7127142",
+      "decision": "keep",
+      "reason_code": "OBJECT_COURSE"
+    },
+    {
+      "index": 387,
+      "row_id": "rs_6465e4141ef419c4e05cb3cf79e0dec6",
+      "original_hash": "8bf70c42154945ab4a3f6e0d20047e4e1f1b14f59ba7de0175ac7b1bed66d6fc",
+      "decision": "exclude",
+      "reason_code": "OUTSIDE_AUTHORED_PURPOSE"
+    },
+    {
+      "index": 388,
+      "row_id": "rs_163d2ac2921d2a8f51eb67104dd883d1",
+      "original_hash": "f1a4d9460d3aeae6ed33b96289cba3ef0ca6e4250e9b663e1c62fb42b2928a50",
+      "decision": "keep",
+      "reason_code": "ROUTE_CONTEXT"
+    },
+    {
+      "index": 389,
+      "row_id": "rs_94c5d05c01ab5f762c7ef994815e77c5",
+      "original_hash": "d9e84deb61a981d2a97e3f13554b62717f63af1a4c76c31eb5dbd668ec697d3e",
+      "decision": "keep",
+      "reason_code": "ROUTE_CONTEXT"
+    },
+    {
+      "index": 390,
+      "row_id": "rs_ccdec6065dc6e144fc978b6fd648578a",
+      "original_hash": "efd8f8640930860d3812973e612992189a419ac7067c65640c6131c7a25d5c21",
+      "decision": "keep",
+      "reason_code": "ROUTE_CONTEXT"
+    }
+  ],
+  "annotation_hash": "cb2899da2fc151fa91d299dd6cc86c55bdda2f72785e76dd5f3a005f67b3c4a9"
+}

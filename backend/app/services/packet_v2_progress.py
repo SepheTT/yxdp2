@@ -1,7 +1,7 @@
 """Content-free trial progress from durable packet ledgers, never elapsed time."""
 from app.core.database import fetch_all, loads_json
 
-LABELS = dict(source_read='读取来源', narrative='整理原文要点', judgement='逐项判断',
+LABELS = dict(background_select='正在挑选参考记录', source_read='读取来源', narrative='整理原文要点', judgement='逐项判断',
               followup='补问缺失项', summarizing='汇总结果')
 TERMINAL = {'success', 'failed', 'cancelled'}
 
@@ -14,7 +14,7 @@ def mark_stage(conn, run_id, stage):
     conn.commit()
 
 
-def project(row, *, events=(), narrative=(), packets=()):
+def project(row, *, events=(), narrative=(), packets=(), selection=()):
     """A read projection, not execution/adoption authority or a percent estimate."""
     snapshot = loads_json(row.get('skill_version_snapshot_json'), {})
     if (snapshot.get('packet_execution') or {}).get('mode') != 'per_check_packet/v2':
@@ -45,6 +45,8 @@ def project(row, *, events=(), narrative=(), packets=()):
         current, label = 'judgement', LABELS['judgement']
     elif cached:
         current, label = 'judgement', '准备逐项判断'
+    elif last_stage == 'background_select':
+        current, label = 'background_select', LABELS['background_select']
     elif narrative or last_stage == 'narrative':
         current, label = 'narrative', LABELS['narrative']
     elif last_stage == 'source_read':
@@ -65,8 +67,17 @@ def project(row, *, events=(), narrative=(), packets=()):
     if '_packet_execution' not in options:
         needs_narrative = None
     for code in LABELS:
+        if code == 'background_select':
+            declaration = options.get('_packet_execution',{}).get('background_selection') or {}
+            if declaration.get('mode') != 'author_relevant' or not declaration.get('candidate_source_set_refs'):
+                continue
         state = 'pending'
-        if code == 'source_read':
+        if code == 'background_select':
+            if cached or packets or final or last_stage in ('source_read','narrative','summarizing'):
+                state = 'completed'
+            elif selection or last_stage == code:
+                state = 'running'
+        elif code == 'source_read':
             if cached or packets or narrative or last_stage in ('narrative', 'summarizing') or final:
                 state = 'completed'
             elif reached_source:
@@ -120,7 +131,7 @@ def read_progress(conn, row):
     # JSON projections keep raw messages/responses out of this polling read.
     events = fetch_all(conn, '''SELECT payload_json FROM general_run_events
         WHERE run_id=%s AND event_type='packet_stage' ORDER BY seq''', (row['run_id'],))
-    items = fetch_all(conn, '''SELECT profile,status,
+    items = fetch_all(conn, '''SELECT profile,status,frozen_input_json::jsonb->'segment'->>'preparation_kind' AS preparation_kind,
         jsonb_build_array(jsonb_build_object(
             'logical_calls',attempts_json::jsonb->-1->'logical_calls','packet_responses',
             (SELECT jsonb_agg(jsonb_build_object('round',r->'round'))
@@ -130,5 +141,6 @@ def read_progress(conn, row):
           ((profile='per_check_packet/v2' AND iteration_node_id='check_packets') OR
            (profile='narrative_prepare/v1' AND iteration_node_id LIKE 'prepare:%%'))''', (row['run_id'],))
     return project(row, events=[dict(payload=loads_json(e['payload_json'], {})) for e in events],
-                   narrative=[p for p in items if p['profile'] == 'narrative_prepare/v1'],
+                   narrative=[p for p in items if p['profile'] == 'narrative_prepare/v1' and p.get('preparation_kind') != 'background_select/v1'],
+                   selection=[p for p in items if p.get('preparation_kind') == 'background_select/v1'],
                    packets=[p for p in items if p['profile'] == 'per_check_packet/v2'])

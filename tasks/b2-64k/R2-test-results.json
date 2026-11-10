@@ -1,0 +1,266 @@
+{
+  "schema": "r2b-test-results/v1",
+  "base_commit": "35af62fc1065cee51002074e66a0d8a51d438e02",
+  "branch": "feat/b2-64k-r2",
+  "command": "PYTHONPYCACHEPREFIX=/tmp/pycache /Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/bin/python -m unittest discover -s backend/tests -p 'test_*.py'",
+  "baseline": {
+    "log": "/tmp/r2b-baseline-git-full.log",
+    "log_sha256": "c2ace1be8a5a700d7716eda37b3b5db14b6c6a9a37b26d4e98d2aefc7dd63c52",
+    "tests": 16117,
+    "elapsed_seconds": 2246.313,
+    "failures": 10,
+    "errors": 4,
+    "skipped": 108,
+    "failure_records": {
+      "ERROR: unit.test_b2_c_acceptance_tool.LocalApprovalCatalogTests.test_snapshot_contains_five_v2_and_two_unchanged_shared_bindings": {
+        "test_id": "unit.test_b2_c_acceptance_tool.LocalApprovalCatalogTests.test_snapshot_contains_five_v2_and_two_unchanged_shared_bindings",
+        "kind": "ERROR",
+        "reason": "subprocess.CalledProcessError: Command '['git', 'symbolic-ref', '--short', 'HEAD']' returned non-zero exit status 128."
+      },
+      "ERROR: unit.test_decision_runtime.DecisionRuntimeTests.test_table_batch_rules_are_explicitly_rejected_before_material_reads": {
+        "test_id": "unit.test_decision_runtime.DecisionRuntimeTests.test_table_batch_rules_are_explicitly_rejected_before_material_reads",
+        "kind": "ERROR",
+        "reason": "AttributeError: 'types.SimpleNamespace' object has no attribute 'parent_run_id'"
+      },
+      "ERROR: unit.test_document_partial_ingest.DocumentPartialIngestTests.test_canonical_ir_projection_and_persisted_raw_keep_exclusion_boundary": {
+        "test_id": "unit.test_document_partial_ingest.DocumentPartialIngestTests.test_canonical_ir_projection_and_persisted_raw_keep_exclusion_boundary",
+        "kind": "ERROR",
+        "reason": "AttributeError: 'NoneType' object has no attribute 'execute'"
+      },
+      "ERROR: unit.test_kb_page_coverage.PageCoverageTests.test_legacy_alignment_quarantine_is_detected_after_filtering": {
+        "test_id": "unit.test_kb_page_coverage.PageCoverageTests.test_legacy_alignment_quarantine_is_detected_after_filtering",
+        "kind": "ERROR",
+        "reason": "AttributeError: 'NoneType' object has no attribute 'execute'"
+      },
+      "FAIL: integration.test_agent_runtime_phase6_pg.AgentRuntimePhase6PostgresTests.test_default_host_snapshot_is_database_independent_and_preserves_structured_target": {
+        "test_id": "integration.test_agent_runtime_phase6_pg.AgentRuntimePhase6PostgresTests.test_default_host_snapshot_is_database_independent_and_preserves_structured_target",
+        "kind": "FAIL",
+        "reason": "AssertionError: {'ski[41 chars]kill_name': 'Default Agent Chat', 'runtime_mod[925 chars]v1'}} != {'ski[41 chars]kill_version_id': 'platform-default-agent-chat[925 chars]a18'}"
+      },
+      "FAIL: integration.test_label_catalog_pg.CatalogPg.test_absence_completeness_is_request_scoped_for_record_and_tool": {
+        "test_id": "integration.test_label_catalog_pg.CatalogPg.test_absence_completeness_is_request_scoped_for_record_and_tool",
+        "kind": "FAIL",
+        "reason": "AssertionError: Lists differ: ['label_unconfirmed'] != ['label_catalog_identity_incomplete']"
+      },
+      "FAIL: integration.test_label_catalog_pg.CatalogPg.test_absence_completeness_is_request_scoped_for_record_and_tool [subcase 2]": {
+        "test_id": "integration.test_label_catalog_pg.CatalogPg.test_absence_completeness_is_request_scoped_for_record_and_tool",
+        "kind": "FAIL",
+        "reason": "AssertionError: Lists differ: ['label_unconfirmed'] != ['label_catalog_identity_incomplete']"
+      },
+      "FAIL: unit.test_check_runner_label_package.PackageTest.test_no_configuration_and_environment_path": {
+        "test_id": "unit.test_check_runner_label_package.PackageTest.test_no_configuration_and_environment_path",
+        "kind": "FAIL",
+        "reason": "AssertionError: <app.services.label_library.Package object at 0xADDRESS> is not <app.services.label_library.Package object at 0xADDRESS>"
+      },
+      "FAIL: unit.test_patient_record_material_blocks.DeclarationTests.test_catalog_generated_and_save_validation_uses_same_definition": {
+        "test_id": "unit.test_patient_record_material_blocks.DeclarationTests.test_catalog_generated_and_save_validation_uses_same_definition",
+        "kind": "FAIL",
+        "reason": "AssertionError: True is not false"
+      },
+      "FAIL: unit.test_pinned_chat_first_send_frontend.PinnedChatFirstSendFrontendTests.test_entry_handoff_and_unsent_draft_dom": {
+        "test_id": "unit.test_pinned_chat_first_send_frontend.PinnedChatFirstSendFrontendTests.test_entry_handoff_and_unsent_draft_dom",
+        "kind": "FAIL",
+        "reason": "AssertionError: 0 != 1 : AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:"
+      },
+      "FAIL: unit.test_pinned_skill_stream_frontend.PinnedSkillStreamFrontendTests.test_captured_stream_dom_and_accepted_attachment_cleanup": {
+        "test_id": "unit.test_pinned_skill_stream_frontend.PinnedSkillStreamFrontendTests.test_captured_stream_dom_and_accepted_attachment_cleanup",
+        "kind": "FAIL",
+        "reason": "AssertionError: 0 != 1 : AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:"
+      },
+      "FAIL: unit.test_record_per_object_fanout.FanoutEntriesPG.test_reference_revocation_keeps_child_parent_and_sibling_results": {
+        "test_id": "unit.test_record_per_object_fanout.FanoutEntriesPG.test_reference_revocation_keeps_child_parent_and_sibling_results",
+        "kind": "FAIL",
+        "reason": "AssertionError: 12 != 8"
+      },
+      "FAIL: unit.test_run_completion_persistence.WriteBoundaryAudit.test_all_production_source_writes_use_explicit_projection_boundary": {
+        "test_id": "unit.test_run_completion_persistence.WriteBoundaryAudit.test_all_production_source_writes_use_explicit_projection_boundary",
+        "kind": "FAIL",
+        "reason": "AssertionError: Lists differ: ['services/batch_report_service.py:85'] != []"
+      },
+      "FAIL: unit.test_table_check_items.TableItems.test_forged_quote_and_foreign_object_are_local": {
+        "test_id": "unit.test_table_check_items.TableItems.test_forged_quote_and_foreign_object_are_local",
+        "kind": "FAIL",
+        "reason": "AssertionError: 'citation_rejected' not found in ['object_original_not_for_object']"
+      }
+    }
+  },
+  "final": {
+    "log": "/tmp/r2b-final-full.log",
+    "log_sha256": "3d5e7e9049aca3822c7a8e36cf1f50142d7ed5bb42a7adee5ca267ee3d3bbdb6",
+    "tests": 16140,
+    "elapsed_seconds": 2227.23,
+    "failures": 10,
+    "errors": 3,
+    "skipped": 108,
+    "failure_records": {
+      "ERROR: unit.test_decision_runtime.DecisionRuntimeTests.test_table_batch_rules_are_explicitly_rejected_before_material_reads": {
+        "test_id": "unit.test_decision_runtime.DecisionRuntimeTests.test_table_batch_rules_are_explicitly_rejected_before_material_reads",
+        "kind": "ERROR",
+        "reason": "AttributeError: 'types.SimpleNamespace' object has no attribute 'parent_run_id'"
+      },
+      "ERROR: unit.test_document_partial_ingest.DocumentPartialIngestTests.test_canonical_ir_projection_and_persisted_raw_keep_exclusion_boundary": {
+        "test_id": "unit.test_document_partial_ingest.DocumentPartialIngestTests.test_canonical_ir_projection_and_persisted_raw_keep_exclusion_boundary",
+        "kind": "ERROR",
+        "reason": "AttributeError: 'NoneType' object has no attribute 'execute'"
+      },
+      "ERROR: unit.test_kb_page_coverage.PageCoverageTests.test_legacy_alignment_quarantine_is_detected_after_filtering": {
+        "test_id": "unit.test_kb_page_coverage.PageCoverageTests.test_legacy_alignment_quarantine_is_detected_after_filtering",
+        "kind": "ERROR",
+        "reason": "AttributeError: 'NoneType' object has no attribute 'execute'"
+      },
+      "FAIL: integration.test_agent_runtime_phase6_pg.AgentRuntimePhase6PostgresTests.test_default_host_snapshot_is_database_independent_and_preserves_structured_target": {
+        "test_id": "integration.test_agent_runtime_phase6_pg.AgentRuntimePhase6PostgresTests.test_default_host_snapshot_is_database_independent_and_preserves_structured_target",
+        "kind": "FAIL",
+        "reason": "AssertionError: {'ski[41 chars]kill_name': 'Default Agent Chat', 'runtime_mod[943 chars]v1'}} != {'ski[41 chars]kill_version_id': 'platform-default-agent-chat[943 chars]a18'}"
+      },
+      "FAIL: integration.test_label_catalog_pg.CatalogPg.test_absence_completeness_is_request_scoped_for_record_and_tool": {
+        "test_id": "integration.test_label_catalog_pg.CatalogPg.test_absence_completeness_is_request_scoped_for_record_and_tool",
+        "kind": "FAIL",
+        "reason": "AssertionError: Lists differ: ['label_unconfirmed'] != ['label_catalog_identity_incomplete']"
+      },
+      "FAIL: integration.test_label_catalog_pg.CatalogPg.test_absence_completeness_is_request_scoped_for_record_and_tool [subcase 2]": {
+        "test_id": "integration.test_label_catalog_pg.CatalogPg.test_absence_completeness_is_request_scoped_for_record_and_tool",
+        "kind": "FAIL",
+        "reason": "AssertionError: Lists differ: ['label_unconfirmed'] != ['label_catalog_identity_incomplete']"
+      },
+      "FAIL: unit.test_check_runner_label_package.PackageTest.test_no_configuration_and_environment_path": {
+        "test_id": "unit.test_check_runner_label_package.PackageTest.test_no_configuration_and_environment_path",
+        "kind": "FAIL",
+        "reason": "AssertionError: <app.services.label_library.Package object at 0xADDRESS> is not <app.services.label_library.Package object at 0xADDRESS>"
+      },
+      "FAIL: unit.test_patient_record_material_blocks.DeclarationTests.test_catalog_generated_and_save_validation_uses_same_definition": {
+        "test_id": "unit.test_patient_record_material_blocks.DeclarationTests.test_catalog_generated_and_save_validation_uses_same_definition",
+        "kind": "FAIL",
+        "reason": "AssertionError: True is not false"
+      },
+      "FAIL: unit.test_pinned_chat_first_send_frontend.PinnedChatFirstSendFrontendTests.test_entry_handoff_and_unsent_draft_dom": {
+        "test_id": "unit.test_pinned_chat_first_send_frontend.PinnedChatFirstSendFrontendTests.test_entry_handoff_and_unsent_draft_dom",
+        "kind": "FAIL",
+        "reason": "AssertionError: 0 != 1 : AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:"
+      },
+      "FAIL: unit.test_pinned_skill_stream_frontend.PinnedSkillStreamFrontendTests.test_captured_stream_dom_and_accepted_attachment_cleanup": {
+        "test_id": "unit.test_pinned_skill_stream_frontend.PinnedSkillStreamFrontendTests.test_captured_stream_dom_and_accepted_attachment_cleanup",
+        "kind": "FAIL",
+        "reason": "AssertionError: 0 != 1 : AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:"
+      },
+      "FAIL: unit.test_record_per_object_fanout.FanoutEntriesPG.test_reference_revocation_keeps_child_parent_and_sibling_results": {
+        "test_id": "unit.test_record_per_object_fanout.FanoutEntriesPG.test_reference_revocation_keeps_child_parent_and_sibling_results",
+        "kind": "FAIL",
+        "reason": "AssertionError: 12 != 8"
+      },
+      "FAIL: unit.test_run_completion_persistence.WriteBoundaryAudit.test_all_production_source_writes_use_explicit_projection_boundary": {
+        "test_id": "unit.test_run_completion_persistence.WriteBoundaryAudit.test_all_production_source_writes_use_explicit_projection_boundary",
+        "kind": "FAIL",
+        "reason": "AssertionError: Lists differ: ['services/batch_report_service.py:85'] != []"
+      },
+      "FAIL: unit.test_table_check_items.TableItems.test_forged_quote_and_foreign_object_are_local": {
+        "test_id": "unit.test_table_check_items.TableItems.test_forged_quote_and_foreign_object_are_local",
+        "kind": "FAIL",
+        "reason": "AssertionError: 'citation_rejected' not found in ['object_original_not_for_object']"
+      }
+    }
+  },
+  "comparison": {
+    "new_failure_records": [],
+    "resolved_baseline_failure_records": [],
+    "shared_failure_records": [
+      "ERROR: unit.test_decision_runtime.DecisionRuntimeTests.test_table_batch_rules_are_explicitly_rejected_before_material_reads",
+      "ERROR: unit.test_document_partial_ingest.DocumentPartialIngestTests.test_canonical_ir_projection_and_persisted_raw_keep_exclusion_boundary",
+      "ERROR: unit.test_kb_page_coverage.PageCoverageTests.test_legacy_alignment_quarantine_is_detected_after_filtering",
+      "FAIL: integration.test_agent_runtime_phase6_pg.AgentRuntimePhase6PostgresTests.test_default_host_snapshot_is_database_independent_and_preserves_structured_target",
+      "FAIL: integration.test_label_catalog_pg.CatalogPg.test_absence_completeness_is_request_scoped_for_record_and_tool",
+      "FAIL: integration.test_label_catalog_pg.CatalogPg.test_absence_completeness_is_request_scoped_for_record_and_tool [subcase 2]",
+      "FAIL: unit.test_check_runner_label_package.PackageTest.test_no_configuration_and_environment_path",
+      "FAIL: unit.test_patient_record_material_blocks.DeclarationTests.test_catalog_generated_and_save_validation_uses_same_definition",
+      "FAIL: unit.test_pinned_chat_first_send_frontend.PinnedChatFirstSendFrontendTests.test_entry_handoff_and_unsent_draft_dom",
+      "FAIL: unit.test_pinned_skill_stream_frontend.PinnedSkillStreamFrontendTests.test_captured_stream_dom_and_accepted_attachment_cleanup",
+      "FAIL: unit.test_record_per_object_fanout.FanoutEntriesPG.test_reference_revocation_keeps_child_parent_and_sibling_results",
+      "FAIL: unit.test_run_completion_persistence.WriteBoundaryAudit.test_all_production_source_writes_use_explicit_projection_boundary",
+      "FAIL: unit.test_table_check_items.TableItems.test_forged_quote_and_foreign_object_are_local"
+    ],
+    "shared_reasons_differ_after_address_normalization": [
+      "FAIL: integration.test_agent_runtime_phase6_pg.AgentRuntimePhase6PostgresTests.test_default_host_snapshot_is_database_independent_and_preserves_structured_target"
+    ],
+    "baseline_environment_error": {
+      "ERROR: unit.test_b2_c_acceptance_tool.LocalApprovalCatalogTests.test_snapshot_contains_five_v2_and_two_unchanged_shared_bindings": {
+        "test_id": "unit.test_b2_c_acceptance_tool.LocalApprovalCatalogTests.test_snapshot_contains_five_v2_and_two_unchanged_shared_bindings",
+        "kind": "ERROR",
+        "reason": "subprocess.CalledProcessError: Command '['git', 'symbolic-ref', '--short', 'HEAD']' returned non-zero exit status 128."
+      }
+    },
+    "baseline_environment_rerun": {
+      "log": "/tmp/r2b-baseline-attached-head.log",
+      "tests": 1,
+      "result": "OK",
+      "cause": "detached HEAD; same commit attached to local main in temporary clone"
+    },
+    "reason_difference_explanations": {
+      "FAIL: integration.test_agent_runtime_phase6_pg.AgentRuntimePhase6PostgresTests.test_default_host_snapshot_is_database_independent_and_preserves_structured_target": {
+        "cause": "unittest truncated repr length differs by 18 characters because bundle_root_path contains different checkout roots",
+        "expanded_failure_diff_identical_after_checkout_path_normalization": true,
+        "both_actual_method_compile_hash": "228b7a40d4e3832bd640678c459bb060d6a0f5f8d658fe3e699e72202151bb0f",
+        "both_expected_method_compile_hash": "f44d4f7e2e6b3176122cf33a1a92f2c403f70017129223f68665387c4faf1a18",
+        "baseline_expanded_rerun_log": "/tmp/r2b-host-diff-base.log",
+        "final_expanded_rerun_log": "/tmp/r2b-host-diff-current.log",
+        "both_single_test_result": "FAIL; same existing hash mismatch"
+      }
+    },
+    "unexplained_reason_differences": []
+  },
+  "frontend": {
+    "dom_command": "cd frontend && npm run test:b2-bridge",
+    "tests": 68,
+    "failures": 0,
+    "log": "/tmp/r2b-typecheck-final.log",
+    "typecheck_command": "cd frontend && npx tsc --noEmit",
+    "result": "PASS"
+  },
+  "targeted_logs": [
+    "/tmp/r2b-regression.log",
+    "/tmp/r2b-selection-final.log",
+    "/tmp/r2b-progress-final.log",
+    "/tmp/r2b-author-hash-final.log",
+    "/tmp/r2b-legacy-junction-final.log"
+  ],
+  "isolation": {
+    "database_names": [
+      "yxdp2_r2b_final_verified_test"
+    ],
+    "all_test_suffix": true,
+    "nonlocal_attempt_bytes": 0
+  },
+  "tested_code_sha256": {
+    "backend/app/schemas/authoring_form.py": "ac8e826c7476d171428fe0a73d8f569d4462c91b9a0c4c35c8bd0b84e9768f02",
+    "backend/app/schemas/general_authoring.py": "6c3a6b9543456ef136195b24dc3b909fb8187905c9e3352b94613ce7df57498b",
+    "backend/app/services/authoring_runtime_bridge.py": "a677ee537ef956e92ecf199cbee1a5d44b494b9121d70a146ed596c80a3b100d",
+    "backend/app/services/packet_fact_preparation.py": "84cdff9c30aed5e537f3ed7eca33c5b03d34d93ff6f5eb59b365c8b042b2cf91",
+    "backend/app/services/packet_layered_evidence.py": "cb4f50662adfe2603957cf6ec01a048a47cb45f70dea38fed37668107e14b234",
+    "backend/app/services/packet_material_selection.py": "963044684aba88f217da0eb9831d707e24268a68aa8150b894c42f2f98bb80a8",
+    "backend/app/services/packet_narrative_runtime.py": "2ae198b61d7033b30fcb6e554bc68a8dfe2121b2df145350b467d0ff6e74b1d1",
+    "backend/app/services/packet_v2_contract.py": "e3f954c4645e9fabeef01c5fcdbf837ba55ae1582fa04116444dafd40ae4f385",
+    "backend/app/services/packet_v2_input.py": "a8d5bd2292ede0c87d76e326a89dad492a017c8cc2a0426cae3110ab5adae5b3",
+    "backend/app/services/packet_v2_progress.py": "fec372ab3048425d64a9741f3499f4e1c9c8555c2e82a0fc7836313079833452",
+    "backend/app/services/packet_v2_required_sources.py": "1cd1d25e37a8426d6c86b3ec39b4c7eedf6ec7fd5f8bd2c281d80c9aeebfc87c",
+    "backend/app/services/per_check_packet_contract.py": "d930d61a664b5838b4c50a600dc52745978fa583e45e189d5f979d7fea07ec54",
+    "backend/app/services/per_check_packet_service.py": "611b0707311be7fd9658bf643fd2a8246b1e95fc36028e5bde8a5c220e4965a5",
+    "backend/app/services/runtime_capability_catalog_service.py": "4df54bc189f6452c0e90038bb7eca119bd6be785c53b07b4f96bf4cc48797d14",
+    "backend/app/services/skill_service.py": "13a5c199aa6cbe9a117e1198476b0b6aed2e5860b5b3954c9e3d153199dcea77",
+    "backend/tests/support/packet_material_selection.py": "54e214da6cdb5b8387b0ac59a6a07a79741893c9da4a838b3a8ee7479b72c673",
+    "backend/tests/unit/test_authoring_runtime_bridge.py": "c0f32c69851ad0797c75a1e1001f03f22f1a795a3198ee4a27bb7c0cb86683fa",
+    "backend/tests/unit/test_authoring_runtime_bridge_pg.py": "6306c1e3c22c28fc5e40d45d0a9bbf91ad549ec5365bd1a72a950ddbd51f1f02",
+    "backend/tests/unit/test_b2_junction1.py": "4bd33262be61c0362a6567cb00c3fb5756b608f05c4071061e1726fc2ea4d373",
+    "backend/tests/unit/test_b2_junction1_pg.py": "afb8c2565b4ef24ee0eef40efce2cdd88f3d94b78a320a3e698550e6099717c6",
+    "backend/tests/unit/test_packet_material_selection.py": "343c5f27c25db745a1961a88e6a3e5ef3c9cdba339b23d68819958f3a3fae6a6",
+    "backend/tests/unit/test_packet_material_selection_pg.py": "d4f10e3ac662a4fa0022cc21e0ba19626bc72b9b403d293eb825c374136927e2",
+    "frontend/src/components/skill-run/CheckItemsReport.tsx": "95dc17d77710904e8a936b983942c7e8c3ca3e3535c3dca75a3ff7a6bea518ac",
+    "frontend/src/components/skill-run/PacketCheckItemsReport.dom.test.tsx": "c3a5eaf2ed62894b03344ac3855e0a850aa84b7661ca5fb8bfa10fe5730e5493",
+    "frontend/src/components/skill-run/PacketCheckItemsReport.tsx": "2202c23698f1ad62d14df17ededaf235de980c828614d15ed3218b938df05b48",
+    "frontend/src/components/skill-studio/authoring-v3/BridgeGeneratePanel.tsx": "f6c4fd122fd6bdc39dda37b08dd2484e26de2d8fd5b49af6c62dc28f9ea67108",
+    "frontend/src/components/skill-studio/authoring-v3/BridgeTrialPanel.tsx": "46803683a418067a4d993798b3e4579d388c99cf127396de25ff3f6d702fea0f",
+    "frontend/src/components/skill-studio/authoring-v3/BridgeWorkspace.dom.test.tsx": "ff6da9fb73e80366ced8f50ac03c534fc9c6d41c17920dda8eac61816635cba2",
+    "frontend/src/components/skill-studio/authoring-v3/BridgeWorkspace.tsx": "06d76882620d314785e92675bfd70cbb9aefae7cc1487a47a7b23f618095609e",
+    "frontend/src/components/skill-studio/authoring-v3/bridge-model.ts": "70ccd82bff9e1316674f2c91028796f3b5c3a51db35ee4a123fe0c96a69d954e",
+    "frontend/src/lib/api.ts": "e3e6186e685cd7950eda4fee51ebed4f4f57e6c84e03798a8e5de46a70d9e317"
+  },
+  "no_commit_no_real_model_no_service_restart": true
+}
