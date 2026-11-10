@@ -106,11 +106,31 @@ def detect(page, blocks, *, scan=False, tables=()):
 
 
 def render_text(text, markers):
-    for marker in sorted(markers,key=lambda m:m['char_offset'],reverse=True):
+    """Insert markers at offsets of the ORIGINAL text in one pass.
+
+    The old in-place loop re-sliced a string that earlier insertions had already
+    stripped, so several markers in one whitespace run (or at one offset at the
+    end) produced offsets past the shortened text or split a marker. Same output
+    as before whenever that loop succeeded cleanly, including the reversed order
+    of markers that share one offset.
+    """
+    for marker in markers:
         offset=marker['char_offset']
         if type(offset) is not int or not 0<=offset<=len(text):raise ValueError('INLINE_IMAGE_OFFSET_INVALID')
-        text=text[:offset].rstrip()+MARKERS[marker['kind']]+text[offset:].lstrip()
-    return text
+    indexed=list(enumerate(markers))
+    # Ascending offset; equal offsets keep the legacy reversed insertion order.
+    ordered=[m for _,m in sorted(indexed,key=lambda item:(item[1]['char_offset'],-item[0]))]
+    segments,previous=[],0
+    for marker in ordered:
+        segments.append(text[previous:marker['char_offset']]);previous=marker['char_offset']
+    segments.append(text[previous:])
+    out=[]
+    for i,marker in enumerate(ordered):
+        out.append(segments[i].lstrip() if i else segments[i])
+        out[-1]=out[-1].rstrip()
+        out.append(MARKERS[marker['kind']])
+    out.append(segments[-1].lstrip() if ordered else segments[-1])
+    return ''.join(out)
 
 
 def annotate_page(page, pdf_page):
