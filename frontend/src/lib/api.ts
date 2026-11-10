@@ -4047,6 +4047,10 @@ export type BridgePreview = {
   objects: {object_id: string; name: string; sources: {page_no: number | null; unit_id: string; char_start: number; char_end: number;
     locator?: SnapshotLocator; detail_id?: string; source_date?: string | null; citation_eligible: boolean}[]; issues: unknown[]; background_count?: number}[];
 };
+export function getAuthoringBridgeAvailability(): Promise<{ available: boolean; reason?: string }> {
+  return requestJson('/general-authoring/forms/bridge-availability', { cache: 'no-store' });
+}
+
 export function getAuthoringBridge(formDraftId: string, sourceId?: string): Promise<AuthoringBridge> {
   return requestJson(withQuery(`/general-authoring/forms/${encodeURIComponent(formDraftId)}/bridge`, {source_id: sourceId}));
 }

@@ -1,0 +1,45 @@
+
+> pharmacy-review-mvp-frontend@0.1.0 test:workflow-cards-runs
+> tsx src/components/skill-studio/authoring/workflow-cards/workflow-card-run-projection.test.ts && tsx src/components/skill-studio/authoring/workflow-cards/WorkflowCardRunResults.dom.test.tsx
+
+✔ card success requires merge, skill and extract persisted success (0.834083ms)
+✔ one failed card leaves downstream unexecuted (0.067709ms)
+✔ multiple items keep separate node,index and replace only matching retry (0.70575ms)
+✔ container success plus item failure is partial even with downstream success (0.100458ms)
+✔ bounded first20 item statuses do not hide item21 failure in body trace (0.151875ms)
+✔ incomplete body trace cannot claim all items complete (0.055666ms)
+✔ empty actual iteration is complete while unknown count is unproven (0.055ms)
+✔ cancellation keeps completed card, cancels activated item, never starts missing card (0.052958ms)
+✔ waiting/running use trace instead of finished parent outcome (0.064709ms)
+✔ different run snapshot is never mapped using another version (0.079375ms)
+✔ legacy/malformed map returns historical fallback (0.058125ms)
+ℹ tests 11
+ℹ suites 0
+ℹ pass 11
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 6.991959
+✔ empty structured outputs collapse into one readable empty state without raw arrays (17.694958ms)
+✔ nonempty output and recorded step input metadata are both displayed (1.9255ms)
+✔ per card and per object partial warning distinguishes bounded summary and full child result (51.99925ms)
+Warning: Missing `Description` or `aria-describedby={undefined}` for {DialogContent}.
+Warning: Missing `Description` or `aria-describedby={undefined}` for {DialogContent}.
+✔ child access failure never substitutes parent or another result (17.4125ms)
+✔ formal child links target existing exact result route (3.470875ms)
+✔ old run has original node label and original trace only (0.969833ms)
+✔ fixed pin and runtime warning require checkbox; checkbox cannot bypass real gate (24.713709ms)
+✔ new proof or changed warning resets human acknowledgment (12.04625ms)
+✔ public display works with minimal snapshot, old complex definition preserves all nodes (1.351875ms)
+✔ reference samples load only form still applied to this exact version (4.462917ms)
+✔ publish success reads exact receipt, fixed pins and warnings; uncertain result offers no formal launch (13.749333ms)
+✔ workflow child popup forwards the author result from that exact child (8.692125ms)
+ℹ tests 12
+ℹ suites 0
+ℹ pass 12
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 163.356625

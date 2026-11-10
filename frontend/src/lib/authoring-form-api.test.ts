@@ -132,3 +132,22 @@ test("describe first posts only the raw text and propagates the reason code", as
       error instanceof ApiRequestError && error.status === 409 && error.error_code === "route_unavailable");
   });
 });
+
+test('creation availability is a read-only uncached lookup, without draft, model or approval overrides', async () => {
+  const { getAuthoringBridgeAvailability } = await import('./api');
+  const previous = globalThis.fetch;
+  const requests: { url: string; init: RequestInit }[] = [];
+  globalThis.fetch = async (url, init = {}) => {
+    requests.push({ url: String(url), init });
+    return new Response(JSON.stringify({ success: true, data: { available: false, reason: 'bridge_runtime_approval_required' } }),
+      { status: 200, headers: { 'content-type': 'application/json' } });
+  };
+  try {
+    assert.deepEqual(await getAuthoringBridgeAvailability(), { available: false, reason: 'bridge_runtime_approval_required' });
+    assert.equal(requests.length, 1);
+    assert.match(requests[0].url, /\/general-authoring\/forms\/bridge-availability$/);
+    assert.equal(requests[0].init.cache, 'no-store');
+    assert.equal(requests[0].init.body, undefined);
+    assert.ok(!requests[0].init.method || requests[0].init.method === 'GET');
+  } finally { globalThis.fetch = previous; }
+});
