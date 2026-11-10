@@ -4004,12 +4004,22 @@ export function generateAuthoringForm(formDraftId: string, payload: GenerateAuth
 export type BridgeCategory = 'no_concern' | 'issue' | 'manual_required';
 export type BridgeColumn = {id: string; title: string; purpose: string; aspect_ids: string[]};
 export type BridgeReferenceRole = {aspect_id: string; file_id: string; role: 'standard' | 'supplement'};
+export type BridgeReferenceScope = {proposal_hash: string; selected_ids: string[]; by_aspect?: Record<string,string[]>};
+export type BridgeReferenceSuggestion = {id: string; reason: string; dependency: 'none'|'definition'|'exception'|'cross_reference'};
+export type BridgeReferenceProposal = BridgeReferenceScope & {
+  algorithm: string;
+  status?: 'not_suggested'|'outdated'|'suggested';
+  aspects?: {aspect_id: string; file_ids?: string[]; suggested: BridgeReferenceSuggestion[]; possible: BridgeReferenceSuggestion[]}[];
+  aspect_files?: Record<string,string[]>;
+  entries: {id: string; file_id: string; document_id: string; document_name: string; title: string; pages: number[]; text: string}[];
+};
 export type BridgeConfirmation = {
   checkpoint_id: string; capabilities_hash: string;
   target: {source_id: string | null; mode: 'exact_names' | 'all' | null; exact_names: string[]; sample_version_ids: string[]};
   background_source_ids: string[] | null; columns: BridgeColumn[] | null;
   background_mode?: 'all' | 'author_relevant';
   label_categories: Record<string, BridgeCategory>; reference_roles: BridgeReferenceRole[]; object_unit: 'source_row' | null;
+  reference_scope?: BridgeReferenceScope;
 };
 export type BridgeGeneration = {
   generation_key: string; source_revision: number; checkpoint_id: string; checkpoint_hash: string;
@@ -4017,7 +4027,8 @@ export type BridgeGeneration = {
   created_at: string | null; version_number: number | null; confirmation: BridgeConfirmation | null;
   preview_run_id: string | null; preview_run_ids: string[];
   summary: {target_label: string | null; mode: 'exact_names' | 'all' | null; exact_names: string[];
-    background_labels: (string | null)[]; background_mode?: 'all' | 'author_relevant'; columns: BridgeColumn[]; labels: Record<string, BridgeCategory>};
+    background_labels: (string | null)[]; background_mode?: 'all' | 'author_relevant'; columns: BridgeColumn[]; labels: Record<string, BridgeCategory>;
+    reference_clauses?: {document_name: string; title: string; pages: number[]}[]};
 };
 export type BridgeSample = {encounter_id: string; version_id: string; label: string};
 export type AuthoringBridge = {
@@ -4031,6 +4042,8 @@ export type AuthoringBridge = {
   categories: Record<BridgeCategory, string>; generation: BridgeGeneration | null; generations: BridgeGeneration[];
   samples: BridgeSample[]; selected_name_samples: Readonly<Record<string, readonly string[]>>;
   stale_reason?: string; sample_unavailable?: boolean;
+  reference_scope_proposal?: BridgeReferenceProposal;
+  reference_scope_unavailable?: boolean;
 };
 export type SaveAuthoringBridgeRequest = {
   expected_revision: number; expected_bridge_revision: number; request_id: string; confirmation: BridgeConfirmation;
@@ -4052,6 +4065,9 @@ export function getAuthoringBridge(formDraftId: string, sourceId?: string): Prom
 }
 export function saveAuthoringBridge(formDraftId: string, payload: SaveAuthoringBridgeRequest): Promise<AuthoringBridge> {
   return requestJson(`/general-authoring/forms/${encodeURIComponent(formDraftId)}/bridge`, {method: 'PUT', body: JSON.stringify(payload)});
+}
+export function suggestAuthoringBridgeReferences(formDraftId: string, payload: {expected_revision:number;expected_bridge_revision:number;request_id:string}): Promise<AuthoringBridge> {
+  return requestJson(`/general-authoring/forms/${encodeURIComponent(formDraftId)}/bridge/reference-suggestions`,{method:'POST',body:JSON.stringify(payload)});
 }
 export function listAuthoringBridgeCandidates(formDraftId: string, query: {
   source_id: string; version_id: string; search?: string; page?: number; page_size?: number;

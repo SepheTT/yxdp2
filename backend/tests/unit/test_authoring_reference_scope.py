@@ -1,0 +1,335 @@
+"""Confirmed KB ranges: immutable originals, actual reader and zero search."""
+from tests.support import test_env  # noqa: F401
+from copy import deepcopy
+from dataclasses import asdict
+import json
+from types import SimpleNamespace
+import unittest
+from unittest.mock import MagicMock, patch
+
+from app.services import authoring_reference_scope as owner, authoring_runtime_bridge as bridge
+from app.services import per_check_packet_retrieval as retrieval, packet_v2_input as inputs
+from app.services.per_check_packet_contract import ReferenceSelector
+from app.services.document_version_scope_service import CanonicalDocumentScope
+from app.services.knowledge_source_projection_service import HostReceiptRegistry, SCOPE_SKILL_KB
+from app.services.tool_runtime import read_skill_kb_section_tool as reader
+
+EXACT = CanonicalDocumentScope('d', 'parse', 'projection')
+IDENTITY = dict(exact=asdict(EXACT), file_id='f', file_hash='a'*64,
+    document_ir_hash='b'*64, projection_identity_hash='c'*64, projection_hash='d'*64,
+    structure_annotation_id=None, annotation_identity_hash=None, annotation_hash=None)
+
+
+def originals():
+    texts = ['1.1 安装要求 安装前核对连接。', '1.2 维护周期 每月进行检查。',
+             '维护表：检查周期与任务', '表头：周期；任务', '每月；维护', '注：保留记录',
+             '图题：连接示意', '图示全部说明', '无关公告']
+    units, hits = [], []
+    for i, text in enumerate(texts):
+        ref = dict(table_id='table') if 2 <= i <= 5 else dict(figure_id='figure') if 6 <= i <= 7 else {}
+        units.append(dict(kb_chunk_id=f'c{i}', source_unit_id=f'u{i}', page_no=1+i//3,
+            chars=len(text), source_ref_json=ref, section_path_json=['设备手册'], ir_order=i,
+            semantic_parent_id=None))
+        hits.append(dict(chunk_id=f'c{i}', page_no=1+i//3, text=text, doc_id='d',
+            doc_title='设备手册', parse_run_id='parse', projection_id='projection',
+            section_path_json=['设备手册']))
+    return units, hits
+
+
+def proposal_fixture(file_id='f', doc_id='d'):
+    units, hits = originals()
+    identity = deepcopy(IDENTITY)
+    identity['file_id'] = file_id
+    identity['exact']['doc_id'] = doc_id
+    entries = [dict(e, file_id=file_id, document_id=doc_id, document_name='设备手册')
+        for e in owner.candidates(identity, units, hits)]
+    return dict(proposal_hash=owner.digest([e['id'] for e in entries]),catalog_hash=owner.digest([e['id'] for e in entries]),algorithm=owner.ALGORITHM,
+        entries=entries, selected_ids=[entries[0]['id']],status='suggested',
+        aspects=[dict(aspect_id='aspect:0',suggested=[dict(id=entries[0]['id'],reason='合成关联',dependency='none')],possible=[]),
+            dict(aspect_id='aspect:1',suggested=[],possible=[])])
+
+
+class SemanticSuggestionTests(unittest.TestCase):
+    def setUp(self):
+        self.proposal=proposal_fixture()
+        self.answers=dict(C1=dict(aspects=[dict(id='aspect:0',label='安装'),dict(id='aspect:1',label='维护')]),
+            C3=dict(standards=[dict(aspect_id=f'aspect:{i}',file_ids=['f'],method=f'作者原话{i}',note='资料原用途') for i in range(2)]))
+        self.resolved=SimpleNamespace(model_name='synthetic-approved',model_id='model',provider_id='provider',
+            config_version=1,model_capacity=dict(effective_input_tokens=64000))
+        self.runtime=dict(model='synthetic-approved',temperature=0,top_p=1)
+
+    def output(self,page):
+        ids=[r['id'] for r in page['candidates']]
+        item=lambda i:dict(id=ids[i],reason='核对作者要求',dependency='definition')
+        return dict(reviewed_ids=ids,aspects=[dict(aspect_id='aspect:0',suggested=[item(0)],possible=[item(1)]),
+            dict(aspect_id='aspect:1',suggested=[],possible=[])])
+
+    def run_suggestion(self,mutate=lambda o:o,upper=lambda _:10000):
+        self.client=MagicMock()
+        def call(**kwargs):
+            kwargs['request_admission'](dict(model='synthetic-approved',max_tokens=8000,messages=[dict(role='user',content=json.dumps(kwargs['context']))]))
+            return mutate(self.output(kwargs['context'])),dict(prompt_hash='prompt')
+        self.client.call_structured_exact.side_effect=call
+        with patch.object(bridge,'core_answers',return_value=self.answers), \
+             patch('app.services.llm_registry_service.resolve_provider_for_model_name',return_value=self.resolved), \
+             patch.object(owner,'token_upper_counter',return_value=upper):
+            return owner.make_suggestions(None,{},self.proposal,self.runtime,user_id='actor',llm_client=self.client)
+
+    def test_pagination_covers_every_whole_candidate_once_and_refuses_oversize(self):
+        upper=lambda value:100+1000*len(value['candidates'])
+        pages,ids=owner.plan_suggestions(self.proposal,[],upper=upper,input_cap=3124)
+        self.assertGreater(len(pages),1)
+        self.assertEqual([r['id'] for p in pages for r in p['candidates']],list(ids))
+        self.assertTrue(all(upper(p)<=3124-1024 for p in pages))
+        self.assertEqual([r['text'] for p in pages for r in p['candidates']],[e['text'] for e in self.proposal['entries']])
+        with self.assertRaisesRegex(ValueError,'unit_capacity'):
+            owner.plan_suggestions(self.proposal,[],upper=upper,input_cap=2000)
+        with patch.object(owner,'MAX_PAGES',1),self.assertRaisesRegex(ValueError,'page_limit'):
+            owner.plan_suggestions(self.proposal,[],upper=upper,input_cap=3124)
+
+    def test_semantic_result_uses_author_words_exact_route_and_excludes_uncertain_defaults(self):
+        result=self.run_suggestion()
+        call=self.client.call_structured_exact.call_args.kwargs
+        self.assertIs(call['resolved'],self.resolved)
+        self.assertEqual(call['context']['requirements'][0]['method'],'作者原话0')
+        self.assertEqual(call['context']['requirements'][0]['note'],'资料原用途')
+        self.assertEqual(result['model_calls'],1)
+        self.assertEqual(result['pages'][0]['output_reserve_tokens'],8000)
+        self.assertEqual(result['aspects'][0]['possible'][0]['id'],self.proposal['entries'][1]['id'])
+        merged=owner.with_suggestion(self.proposal,result)
+        self.assertEqual(owner.default_choices(merged)['selected_ids'],[self.proposal['entries'][0]['id']])
+
+    def test_bad_coverage_unknown_member_duplicate_and_wrong_file_are_rejected(self):
+        def missing(o):o['reviewed_ids'].pop();return o
+        def wrong_aspect(o):o['aspects'][1]['aspect_id']='foreign';return o
+        def unknown(o):o['aspects'][0]['suggested'][0]['id']='foreign';return o
+        def duplicate(o):o['aspects'][0]['possible']=deepcopy(o['aspects'][0]['suggested']);return o
+        for mutate in (missing,wrong_aspect,unknown,duplicate):
+            with self.subTest(mutate=mutate.__name__),self.assertRaisesRegex(ValueError,'reference_scope_'):
+                self.run_suggestion(mutate)
+        self.proposal['entries'][0]['file_id']='unbound'
+        with self.assertRaisesRegex(ValueError,'member_invalid'):self.run_suggestion()
+
+    def test_final_payload_capacity_blocks_before_model_submission(self):
+        # Planning fits, but the actual outbound model wrapper is larger.
+        with self.assertRaisesRegex(ValueError,'request_capacity'):
+            self.run_suggestion(upper=lambda p:57000 if 'messages' in p else 10000)
+
+    def test_exact_wrapper_admits_final_payload_and_keeps_generic_prompt(self):
+        from dataclasses import replace
+        from app.llm.client import LLMClient
+        from app.schemas.authoring_assist import ReferenceSuggestionOutput
+        from tests.unit.test_llm_client_determinism import _settings
+        from tests.unit.test_llm_client_visual_exact import _resolved
+        task='general_capability_authoring_v1'
+        resolved=replace(_resolved(capability='chat',task_name=task),model_name='qwen3.6-35b-a3b')
+        client=LLMClient.__new__(LLMClient);client.settings=_settings();client._http=MagicMock()
+        output=dict(reviewed_ids=['R00001'],aspects=[dict(aspect_id='a',suggested=[],possible=[])])
+        response=client._http.post.return_value;response.status_code=200
+        response.json.return_value=dict(choices=[dict(message=dict(content='',tool_calls=[dict(type='function',
+            function=dict(name='submit_reference_scope_v1',arguments=json.dumps(output)))]))],usage={})
+        admitted=[]
+        with patch.object(client,'_record_attempt_audit'),patch('app.llm.client.get_effective_qwen36_thinking_mode',return_value=('enabled','test')):
+            parsed,_=client.call_structured_exact(task_name=task,resolved=resolved,context={},output_model=ReferenceSuggestionOutput,
+                request_admission=lambda payload:admitted.append(deepcopy(payload)))
+            self.assertEqual(parsed,output)
+            sent=client._http.post.call_args.kwargs['json']
+            self.assertEqual(admitted,[sent]);self.assertEqual(sent['max_tokens'],8000)
+            self.assertEqual(sent['tool_choice']['function']['name'],'submit_reference_scope_v1')
+            self.assertIn('通用技能',sent['messages'][0]['content'])
+            client._http.post.reset_mock()
+            with self.assertRaisesRegex(ValueError,'capacity-block'):
+                client.call_structured_exact(task_name=task,resolved=resolved,context={},output_model=ReferenceSuggestionOutput,
+                    request_admission=lambda _:(_ for _ in ()).throw(ValueError('capacity-block')))
+            client._http.post.assert_not_called()
+
+
+class ReferenceScopeTests(unittest.TestCase):
+    def setUp(self):
+        self.units, self.hits = originals()
+        self.entries = owner.candidates(IDENTITY, self.units, self.hits)
+
+    def scope(self, chunk_ids):
+        selected = owner.structural_members(self.units, chunk_ids)
+        by_id = {h['chunk_id']:h for h in self.hits}
+        return owner.freeze(IDENTITY, [dict(chunk_id=u['kb_chunk_id'],unit_id=u['source_unit_id'],
+            start=0,end=u['chars'],text_hash=owner.text_hash(by_id[u['kb_chunk_id']]['text']),
+            page_no=u['page_no'],order=self.units.index(u)) for u in selected], '维护内容')
+
+    def install_reader(self, scope):
+        resolved = SimpleNamespace(canonical_scopes=(EXACT,))
+        self.enterContext(patch('app.services.document_section_organize.bound_item', return_value=None))
+        self.enterContext(patch.object(reader, '_resolve_bound_doc_ids', return_value=['d']))
+        self.enterContext(patch.object(reader, 'resolve_retrieval_scope', return_value=resolved))
+        self.enterContext(patch.object(retrieval, 'resolve_retrieval_scope', return_value=resolved))
+        self.enterContext(patch.object(reader, 'ordered_children', return_value=self.units))
+        self.enterContext(patch.object(owner, 'document_identity', side_effect=lambda *_:deepcopy(IDENTITY)))
+        self.enterContext(patch.object(reader, 'fetch_one', return_value=dict(doc_title='设备手册')))
+        self.open = self.enterContext(patch.object(reader, 'open_canonical_children',
+            side_effect=lambda *a,chunk_ids,**k:[deepcopy(h) for cid in chunk_ids for h in self.hits if h['chunk_id']==cid]))
+        self.enterContext(patch('app.services.patient_record_run_context.load_user',
+            return_value=SimpleNamespace(role='admin',user_id='actor')))
+        self.search = self.enterContext(patch('app.services.tool_runtime.search_skill_kb_tool.build_search_skill_kb_payload_executor',
+            side_effect=AssertionError('confirmed ranges must never search or embed')))
+        self.registry = HostReceiptRegistry(request_id='r',run_id='r',scope=SCOPE_SKILL_KB,registry_token='scope-test')
+        self.registry.windowed_delivery = True
+        self.host = SimpleNamespace(run_id='r',item_input=SimpleNamespace(registry=self.registry,context=dict(user_id='actor')))
+        self.frozen = dict(skill_id='s',field_catalog={},references=[dict(doc_id='d',document_name='设备手册',exact=asdict(EXACT))])
+        self.check = dict(check_id='check',label='维护',references=[dict(doc_id='d',confirmed_scope=scope)])
+        ctx = SimpleNamespace(run_id='r',user_id='actor',is_admin=True,kb_scope=dict(doc_ids=['d']))
+        dispatch = SimpleNamespace(version_meta=dict(skill_id='s'),evidence_ledger=None,kb_search_audit=[],kb_read_progress={})
+        self.minted = []
+        tool = reader.build_read_skill_kb_section_tool(None,bound_document_id='d',confirmed_reference_scope=scope,
+            receipt_minter=lambda hit:self.minted.append(deepcopy(hit)) or f'source-{len(self.minted)}')
+        return tool.build_executor(ctx,dispatch)
+
+    def test_semantic_defaults_keep_possible_unselected_and_bind_each_aspect(self):
+        proposal=proposal_fixture();result=dict(catalog_hash=proposal['catalog_hash'],aspects=deepcopy(proposal['aspects']))
+        result['aspects'][0]['possible']=[dict(id=proposal['entries'][1]['id'],reason='可能有关',dependency='exception')]
+        result['hash']=owner.digest(result)
+        merged=owner.with_suggestion(proposal,result);choices=owner.default_choices(merged)
+        self.assertEqual(choices['selected_ids'],[proposal['entries'][0]['id']])
+        self.assertEqual(choices['by_aspect']['aspect:1'],[])
+        self.assertNotIn(proposal['entries'][1]['id'],choices['selected_ids'])
+        self.assertEqual(owner.with_suggestion(dict(proposal,catalog_hash='changed'),result)['status'],'outdated')
+
+    def test_full_containers_and_split_windows_are_never_partial_choices(self):
+        table = next(e for e in self.entries if '表头' in e['text'])
+        self.assertEqual([r['chunk_id'] for r in table['scope']['ranges']],['c2','c3','c4','c5'])
+        figure = next(e for e in self.entries if '图题' in e['text'])
+        self.assertEqual([r['chunk_id'] for r in figure['scope']['ranges']],['c6','c7'])
+        self.assertEqual([u['kb_chunk_id'] for u in owner.structural_members(self.units,['c4'])],['c2','c3','c4','c5'])
+        bad = deepcopy(table['scope']);bad['ranges'].pop(1);bad=owner.freeze(bad['identity'],bad['ranges'],bad['title'])
+        with self.assertRaisesRegex(ValueError,'reconfirmation'):
+            owner.validate_structure(self.units,bad)
+        self.units[1]['source_unit_id']=self.units[0]['source_unit_id']
+        self.assertEqual([u['kb_chunk_id'] for u in owner.structural_members(self.units,['c1'])],['c0','c1'])
+
+    def test_saved_version_clause_count_deduplicates_shared_aspect_originals(self):
+        proposal=proposal_fixture();first,second=proposal['entries'][:2]
+        scope1=owner.resolve_choices(proposal,dict(proposal_hash=proposal['proposal_hash'],selected_ids=[first['id']]),required_files=['f'])['f']
+        scope2=owner.resolve_choices(proposal,dict(proposal_hash=proposal['proposal_hash'],selected_ids=[first['id'],second['id']]),required_files=['f'])['f']
+        generation=dict(bridge_version=bridge.VERSION,confirmation=dict(reference_scope={}),candidate=dict(skill_spec=dict(output_schema=dict(result_contract=dict(
+            checks=[dict(references=[dict(confirmed_scope=scope1)]),dict(references=[dict(confirmed_scope=scope2)])])))))
+        view=bridge.project_bridge(dict(generation_json=dict(generations=[generation])))
+        self.assertEqual(len(view['generations'][0]['summary']['reference_clauses']),2)
+
+    def test_reader_reconstructs_exact_ranges_through_continuations_without_neighbors(self):
+        scope=self.scope(['c4','c7']);execute=self.install_reader(scope)
+        args=dict(document_name='设备手册',max_chars=5);returned=[]
+        while True:
+            result=execute(args).payload;self.assertTrue(result['ok'],result)
+            returned.extend((h['source_chunk_id'],h['content']) for h in result['results'])
+            if not result['continuation']:break
+            args=dict(continuation=result['continuation'],max_chars=5)
+        actual={cid:''.join(text for c,text in returned if c==cid) for cid in {c for c,_ in returned}}
+        expected={h['chunk_id']:h['text'] for h in self.hits if h['chunk_id'] in {r['chunk_id'] for r in scope['ranges']}}
+        self.assertEqual(actual,expected)
+        self.assertEqual(result['reading_progress']['scope'],'confirmed_reference_scope')
+        self.assertNotIn('c1',actual);self.search.assert_not_called()
+        self.assertGreater(len(returned),len(expected))
+
+    def test_drift_hash_order_and_permission_cannot_mint_a_receipt_or_search_fallback(self):
+        scope=self.scope(['c4']);execute=self.install_reader(scope)
+        self.hits[3]['text']+='被修改'
+        result=execute(dict(document_name='设备手册')).payload
+        self.assertFalse(result['ok']);self.assertEqual(result['error'],'reference_scope_reconfirmation_required')
+        self.assertEqual(self.minted,[])
+        self.hits[3]['text']=self.hits[3]['text'][:-3]
+        with patch.object(owner,'document_identity',return_value={**IDENTITY,'file_hash':'changed'}):
+            self.assertFalse(execute({}).payload['ok'])
+        with patch.object(reader,'resolve_retrieval_scope',return_value=SimpleNamespace(canonical_scopes=())):
+            self.assertFalse(execute({}).payload['ok'])
+        reversed_units=list(reversed(self.units))
+        with patch.object(reader,'ordered_children',return_value=reversed_units):
+            self.assertFalse(execute({}).payload['ok'])
+        self.assertEqual(self.minted,[]);self.search.assert_not_called()
+
+    def test_v2_reads_complete_scope_and_deduplicates_check_binding(self):
+        scope=self.scope(['c4','c7']);self.install_reader(scope)
+        materials,gaps=retrieval.prepare_v2_references(None,self.host,self.frozen,self.check,lambda:None)
+        self.assertEqual(gaps,[]);self.assertEqual(len(materials),6)
+        another=deepcopy(self.check);another['check_id']='other'
+        repeated,gaps=retrieval.prepare_v2_references(None,self.host,self.frozen,another,lambda:None)
+        unique=inputs.deduplicate_materials(materials+repeated)
+        self.assertEqual(len(unique),6)
+        self.assertTrue(all(m['check_ids']==['check','other'] for m in unique))
+        self.assertTrue(all(m['source']['source_ref'] in self.registry.delivery_windows for m in unique))
+        self.search.assert_not_called()
+
+    def test_v2_version_change_and_mid_read_hash_drift_discard_all_materials(self):
+        scope=self.scope(['c4']);self.install_reader(scope)
+        changed=deepcopy(self.frozen);changed['references'][0]['exact']['active_projection_id']='new'
+        materials,gaps=retrieval.prepare_v2_references(None,self.host,changed,self.check,lambda:None)
+        self.assertEqual(materials,[]);self.assertIn('packet_reference_scope_reconfirmation_required',gaps)
+        self.hits[3]['text']+='changed'
+        materials,gaps=retrieval.prepare_v2_references(None,self.host,self.frozen,self.check,lambda:None)
+        self.assertEqual(materials,[]);self.assertIn('packet_reference_scope_reconfirmation_required',gaps)
+        self.search.assert_not_called()
+
+    def test_v2_projection_or_permission_drift_after_read_keeps_reconfirmation_reason(self):
+        scope=self.scope(['c4']);self.install_reader(scope)
+        with patch.object(retrieval,'reference_scope',side_effect=[None,None,ValueError('packet_reference_version_changed')]):
+            materials,gaps=retrieval.prepare_v2_references(None,self.host,self.frozen,self.check,lambda:None)
+        self.assertEqual(materials,[])
+        self.assertEqual(gaps,['packet_reference_scope_reconfirmation_required'])
+
+    def test_reconfirmation_gap_blocks_judgement_with_visible_reason_and_full_denominator(self):
+        from tests.support.packet_v2 import frozen,snapshot,row,preparation
+        rows=[row(1)];f=frozen();s=snapshot(rows);original=preparation(rows)
+        f['fact_preparation'].pop('scope_annotation')
+        f['checks'][0]['references']=[dict(doc_id='d',confirmed_scope=self.scope(['c4']))]
+        record=SimpleNamespace(conn=None,source_enumeration=dict(all_rows=rows,complete=True))
+        with patch.object(inputs,'read_source_rows',return_value=([m for m in original['materials'] if m['kind']=='source_row'],[])), \
+             patch.object(retrieval,'prepare_v2_references',return_value=([],['packet_reference_scope_reconfirmation_required'])):
+            prepared=inputs.prepare(SimpleNamespace(item_input=record),f,s,lambda:None)
+        plan=inputs.pages(f,s,prepared,input_cap=f['capacity_contract']['input_budget'])
+        self.assertEqual(len(plan['blocked_pairs']),1)
+        self.assertEqual(plan['blocked_pairs'][0]['code'],'packet_reference_scope_reconfirmation_required')
+        submitted=sum(len(p['target_pairs']) for p in plan['pages'])
+        self.assertEqual(submitted+len(plan['blocked_pairs']),len(s['object_ids'])*len(s['check_ids']))
+
+    def test_compilation_is_version_local_legacy_identity_unchanged_and_selection_changes_key(self):
+        from tests.unit.test_authoring_runtime_bridge import checkpoint,confirmation,FIX
+        from app.schemas.authoring_form import BridgeConfirmation
+        cp=checkpoint('medication');c=confirmation(cp);caps=FIX['capabilities']()
+        cp['reference_bindings']=[dict(file_id='f',document_id='d',name='设备手册')]
+        cp['core_rules'][2]['effective_answer']['standards'][0].update(mode='reference',file_ids=['f'])
+        legacy=bridge.compile_bridge(cp,c,caps,name='x')
+        parsed=BridgeConfirmation.model_validate(c).model_dump(mode='json')
+        self.assertNotIn('reference_scope',parsed)
+        self.assertEqual(legacy,bridge.compile_bridge(cp,parsed,caps,name='x'))
+        proposal=proposal_fixture();c['reference_scope']={k:proposal[k] for k in ('proposal_hash','selected_ids')}
+        scopes=owner.resolve_choices(proposal,c['reference_scope'],required_files=['f'])
+        new=bridge.compile_bridge(cp,c,caps,name='x',reference_scopes=scopes)
+        selectors=new['candidate']['skill_spec']['output_schema']['result_contract']['checks'][0]['references']
+        self.assertEqual(ReferenceSelector.model_validate(selectors[0]).model_dump(),selectors[0])
+        self.assertNotIn('confirmed_scope',legacy['candidate']['skill_spec']['output_schema']['result_contract']['checks'][0]['references'][0])
+        c['reference_scope']['selected_ids'].append(proposal['entries'][1]['id'])
+        other=bridge.compile_bridge(cp,c,caps,name='x',reference_scopes=owner.resolve_choices(proposal,c['reference_scope'],required_files=['f']))
+        self.assertNotEqual(new['generation_key'],other['generation_key'])
+        self.assertNotEqual(new['generation_key'],legacy['generation_key'])
+        self.assertEqual(selectors[0]['confirmed_scope'],json.loads(json.dumps(selectors[0]))['confirmed_scope'])
+        with self.assertRaisesRegex(ValueError,'reconfirmation'):
+            owner.resolve_choices({**proposal,'proposal_hash':'e'*64},c['reference_scope'],required_files=['f'])
+        with self.assertRaisesRegex(ValueError,'selection_required'):
+            owner.resolve_choices(proposal,dict(proposal_hash=proposal['proposal_hash'],selected_ids=[]),required_files=['f'])
+
+    def test_manifest_and_repair_preserve_only_confirmed_material_bytes(self):
+        from tests.support.packet_v2 import frozen,snapshot,row,preparation
+        scope=self.scope(['c4']);self.install_reader(scope)
+        materials,gaps=retrieval.prepare_v2_references(None,self.host,self.frozen,self.check,lambda:None)
+        for material in materials:material['check_ids']=['c1','c2','c3']
+        rows=[row(1)];f=frozen();s=snapshot(rows);p=preparation(rows)
+        p['materials'].extend(materials)
+        first=inputs.request(f,s,p,[[rows[0]['row_id'],'c1']])
+        from app.services.packet_layered_evidence import repair_targets
+        accumulator=SimpleNamespace(item_snapshot=dict(packet_v2=f),item_input=SimpleNamespace(scope_annotations=p['scope']))
+        repairs=repair_targets(accumulator,dict(rows=[],candidates=[],missing=[[rows[0]['row_id'],'c1']]),first)
+        follow=inputs.request(f,s,p,[[rows[0]['row_id'],'c1']],round_index=1,repairs=repairs)
+        self.assertEqual(inputs.validate_manifest(first['manifest']),first['messages'])
+        self.assertEqual(inputs.validate_manifest(follow['manifest']),follow['messages'])
+        for request in (first,follow):
+            body=json.loads(request['messages'][1]['content'])
+            refs=[m['text'] for m in body['materials'] if m['kind']=='reference']
+            self.assertEqual(refs,[h['text'] for h in self.hits[2:6]])

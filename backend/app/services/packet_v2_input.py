@@ -199,7 +199,8 @@ def prepare(host, frozen, snapshot, authority, *, source_sets=None, selection_re
                 or g.get('object_id') == obj['object_id']
                 or g.get('column_id') and g['code'] not in absent_context and cid in g['check_ids']
                 or g.get('check_id') == cid and g.get('delivery_required') and g['code'] in ('packet_reference_unavailable',
-                    'packet_reference_read_failed', 'packet_reference_incomplete_section')]
+                    'packet_reference_read_failed', 'packet_reference_incomplete_section',
+                    'packet_reference_scope_reconfirmation_required')]
             if affected:
                 pair_input_gaps.append(dict(object_id=obj['object_id'], check_id=cid, gaps=deepcopy(affected)))
             if not binding['complete'] or not record_input.source_enumeration['complete']:
@@ -720,7 +721,11 @@ def pages(frozen, snapshot, preparation, *, input_cap, token_counter=None):
     for oid in snapshot['object_ids']:
         for cid in snapshot['check_ids']:
             if (oid, cid) in input_gaps and (oid,cid) not in excluded:
-                blocked.append(dict(object_id=oid, check_id=cid, code='material_preparation_incomplete',
+                reasons = input_gaps[oid,cid]['gaps']
+                code = ('packet_reference_scope_reconfirmation_required' if any(
+                    g.get('code') == 'packet_reference_scope_reconfirmation_required' for g in reasons)
+                    else 'material_preparation_incomplete')
+                blocked.append(dict(object_id=oid, check_id=cid, code=code,
                     gaps=deepcopy(input_gaps[oid, cid]['gaps'])))
         group = [(oid, cid) for cid in snapshot['check_ids'] if (oid, cid) not in excluded and (oid, cid) not in input_gaps]
         if not group:

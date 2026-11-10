@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 
 from pydantic import BaseModel, Field, model_validator
+from typing import Literal
 
 OBJECTS = ['单个病人病历', '一批病人或处方', '一份表格', '一份材料', '对话问答', '运营数据', '其他']
 ISSUE_KINDS = ['前后矛盾', '复制残留', '应由程序计算', '每次运行会变的内容', '平台做不到', '需要病历以外的数据',
@@ -39,6 +40,26 @@ class Tolerant(BaseModel):
     @classmethod
     def _decode(cls, data):
         return _unstring(data) if isinstance(data, (dict, str)) else data
+
+
+class ReferenceSuggestionItem(Tolerant):
+    model_config = {'extra':'forbid'}
+    id: str = Field(min_length=1, max_length=40)
+    reason: str = Field(min_length=1, max_length=300)
+    dependency: Literal['none','definition','exception','cross_reference']
+
+
+class ReferenceSuggestionAspect(Tolerant):
+    model_config = {'extra':'forbid'}
+    aspect_id: str = Field(min_length=1, max_length=160)
+    suggested: list[ReferenceSuggestionItem] = Field(max_length=10000)
+    possible: list[ReferenceSuggestionItem] = Field(max_length=10000)
+
+
+class ReferenceSuggestionOutput(Tolerant):
+    model_config = {'extra':'forbid'}
+    reviewed_ids: list[str] = Field(max_length=10000)
+    aspects: list[ReferenceSuggestionAspect] = Field(min_length=1, max_length=100)
 
 
 class ReviewJob(Tolerant):

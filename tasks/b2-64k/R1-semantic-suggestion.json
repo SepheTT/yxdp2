@@ -1,0 +1,113 @@
+{
+  "schema_version": "author_semantic_scope/v1",
+  "catalog_hash": "8af6c9d934a9c628fde340463b5c4b7e02d08d0c5d8cffef56411472a8a94a17",
+  "aspects": [
+    {
+      "aspect_id": "aspect:0",
+      "suggested": [
+        {
+          "id": "c474074bd605acff48c867ce2684b608a5389b316e4295093ab255646c6b97f4",
+          "reason": "明确提到需严格遵循适应证用药，并指引查看表1-1和表1-2以确认不同PPI的适应证。",
+          "dependency": "none"
+        },
+        {
+          "id": "c632d0858af1d743daf1286bdfb3d0b359d93c5413f032a48ee47ab5f43e45c5",
+          "reason": "提供口服剂型的具体适应证列表（如GERD、消化性溃疡等），支持判断治疗性依据。",
+          "dependency": "definition"
+        },
+        {
+          "id": "cabf91bba83cd8ecac4f583c0c2e3b15b7cd482045e16c2a254ac7860bd1be03",
+          "reason": "提供注射剂型的具体适应证列表，包括预防应激性黏膜损伤，支持判断静脉用药适应证。",
+          "dependency": "definition"
+        },
+        {
+          "id": "d16b757f0f1abeb3cc5e3a7f4ad886f7c0a02bb045ab57139d30b01967b7a7b6",
+          "reason": "列出NSAIDs溃疡并发症的风险等级及预防建议，包含抗凝/抗血小板等危险因素，支持判断胃肠损伤预防适应证。",
+          "dependency": "cross_reference"
+        },
+        {
+          "id": "ad5b8a1c5a57e916ad437d0f161675de25b35234dae78c72d1a2c879f99f9f77",
+          "reason": "列出预防SRMD的药物使用指征，区分严重危险因素和潜在危险因素，支持判断重症应激预防适应证。",
+          "dependency": "definition"
+        }
+      ],
+      "possible": []
+    },
+    {
+      "aspect_id": "aspect:1",
+      "suggested": [
+        {
+          "id": "935d7ed929b74dd4211ce2ad5f2b74df0273a6547726c2098b2e5cb87f3b053b",
+          "reason": "规定根据治疗目的选择给药途径及频次，个体化制订方案，是核对剂量频次的原则依据。",
+          "dependency": "none"
+        },
+        {
+          "id": "564b08c9ff181940342f821119b923a6d9d902d8a4f65feed214a0d76d0cd325",
+          "reason": "提供各常用PPI口服剂的标准剂量和低维持剂量，用于核对具体药物剂量是否合理。",
+          "dependency": "definition"
+        },
+        {
+          "id": "8c8f218978cf1d02ea18852100a58010b3b125192523e49026628c2d1b27ad66",
+          "reason": "提供上消化道出血治疗方案中PPI的剂量及疗程参考，用于核对特定场景下的剂量频次。",
+          "dependency": "definition"
+        }
+      ],
+      "possible": []
+    },
+    {
+      "aspect_id": "aspect:2",
+      "suggested": [
+        {
+          "id": "935d7ed929b74dd4211ce2ad5f2b74df0273a6547726c2098b2e5cb87f3b053b",
+          "reason": "明确指出对于轻中度患者应予口服治疗，好转后转为口服治疗，是静脉转口服的核心原则。",
+          "dependency": "none"
+        },
+        {
+          "id": "e0998742607f92243bed7cc4aaf85d85d5312fbfe88ffebe15cc760b487cd06b",
+          "reason": "明确规定当患者已经开始进食或可以耐受经口服肠内营养制剂时，仍继续使用静脉用PPI应在病程记录中记载原因，否则视为不合理。",
+          "dependency": "exception"
+        }
+      ],
+      "possible": []
+    },
+    {
+      "aspect_id": "aspect:3",
+      "suggested": [
+        {
+          "id": "380f8947025c28293ec8e7ba0a2ed4bb6b5d527648f866deae0adcd3013c7dce",
+          "reason": "规定应根据疾病特点和治疗目标确定疗程，且予适合所治疗疾病的最短疗程，是评估疗程的基本原则。",
+          "dependency": "none"
+        },
+        {
+          "id": "62503a65610f16d4398fd1da45cbe5ba3f9323e6357b476b2bbbccac8fd71b60",
+          "reason": "说明长期使用（超过6个月）应逐渐减量至停药，涉及长期疗程的管理。",
+          "dependency": "definition"
+        },
+        {
+          "id": "8c8f218978cf1d02ea18852100a58010b3b125192523e49026628c2d1b27ad66",
+          "reason": "提供上消化道出血等不同分级下PPI的具体推荐疗程，用于核对特定情况下的疗程合理性。",
+          "dependency": "definition"
+        }
+      ],
+      "possible": []
+    }
+  ],
+  "pages": [
+    {
+      "input_upper_tokens": 34012,
+      "output_reserve_tokens": 8000,
+      "payload_hash": "aeed40a4da1dbd29996272278e9855707e83608de197a4f8380571b6ee1dcc0d",
+      "candidate_count": 96,
+      "page_index": 0,
+      "prompt_hash": "499654b94ae56dd5f09360cb66ea7f60fe1c0b86e14bfe4f68249f92d5197af3"
+    }
+  ],
+  "route": {
+    "model_name": "qwen3.6-35b-a3b",
+    "model_id": "llmm_20c2c065f6864a4aa8fc458d74c25c53",
+    "provider_id": "llmp_0129f5bdaaf34b03bc89f4185efb68ef",
+    "config_version": 65
+  },
+  "model_calls": 1,
+  "hash": "ac0fc6d9c2295f8ab69a1f6e8942ea3bc65fd5324bab5a27e2d6b0d32108ad72"
+}

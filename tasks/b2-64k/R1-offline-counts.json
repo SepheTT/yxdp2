@@ -1,0 +1,1546 @@
+{
+  "schema_version": "r1-offline-counts/v1",
+  "model_calls": 0,
+  "default_transaction_read_only": "on",
+  "tokenizer_sha256": "5f9e4d4901a92b997e463c1f46055088b6cca5ca61a6522d1b9f64c4bb81cb42",
+  "W": 64000,
+  "O": 16384,
+  "input_budget": 47616,
+  "author_confirmation": "CLAUDE_AUTHORIZED_UNMODIFIED_SUGGESTIONS",
+  "cases": [
+    {
+      "case": "MC00761",
+      "material": "actual saved narrative; background v3; N1.5 projection",
+      "objects": 10,
+      "checks": 4,
+      "pairs": 40,
+      "pages": [
+        {
+          "object_index": 0,
+          "baseline_U": 45449,
+          "U": 44680,
+          "reference_tokens": 5892,
+          "reference_units": 53,
+          "followup_U": 45205,
+          "baseline_background_encoding": "background-rows/v3",
+          "background_encoding": "background-rows/v3",
+          "message_hash": "87af9006ce5a9e2184e327f3f173d437b0548cd0f850a6358fef7784b6c1968c",
+          "manifest_valid": true
+        },
+        {
+          "object_index": 1,
+          "baseline_U": 45477,
+          "U": 44687,
+          "reference_tokens": 5892,
+          "reference_units": 53,
+          "followup_U": 45215,
+          "baseline_background_encoding": "background-rows/v3",
+          "background_encoding": "background-rows/v3",
+          "message_hash": "d24969da493a18d0e86459496af91d4740768a18377cd9151a978d642a59fc24",
+          "manifest_valid": true
+        },
+        {
+          "object_index": 2,
+          "baseline_U": 45451,
+          "U": 44687,
+          "reference_tokens": 5892,
+          "reference_units": 53,
+          "followup_U": 45215,
+          "baseline_background_encoding": "background-rows/v3",
+          "background_encoding": "background-rows/v3",
+          "message_hash": "66bfdc981d14284ccf278d1713f33698edb984fa68a8c6863be7cee177d89741",
+          "manifest_valid": true
+        },
+        {
+          "object_index": 3,
+          "baseline_U": 45471,
+          "U": 44680,
+          "reference_tokens": 5892,
+          "reference_units": 53,
+          "followup_U": 45205,
+          "baseline_background_encoding": "background-rows/v3",
+          "background_encoding": "background-rows/v3",
+          "message_hash": "34d69d94e4bf1f2e33259ee0e294daf4232c0e857bcff3bc027b19a6467fbfa9",
+          "manifest_valid": true
+        },
+        {
+          "object_index": 4,
+          "baseline_U": 45489,
+          "U": 44699,
+          "reference_tokens": 5892,
+          "reference_units": 53,
+          "followup_U": 45235,
+          "baseline_background_encoding": "background-rows/v3",
+          "background_encoding": "background-rows/v3",
+          "message_hash": "b1005640d58622460d798b9b489ae0f5cc6ad6d83825249747144c547c89425f",
+          "manifest_valid": true
+        },
+        {
+          "object_index": 5,
+          "baseline_U": 45451,
+          "U": 44687,
+          "reference_tokens": 5892,
+          "reference_units": 53,
+          "followup_U": 45215,
+          "baseline_background_encoding": "background-rows/v3",
+          "background_encoding": "background-rows/v3",
+          "message_hash": "5c7636150cd19c48cb9ec95a3c9219e8319c8eb25734b12a9720b6842373656a",
+          "manifest_valid": true
+        },
+        {
+          "object_index": 6,
+          "baseline_U": 45463,
+          "U": 44699,
+          "reference_tokens": 5892,
+          "reference_units": 53,
+          "followup_U": 45235,
+          "baseline_background_encoding": "background-rows/v3",
+          "background_encoding": "background-rows/v3",
+          "message_hash": "29c1bd9b03e05ecc56aa279dcce4909525af9bc5a40a0ea7d2c6ca98f3c895f9",
+          "manifest_valid": true
+        },
+        {
+          "object_index": 7,
+          "baseline_U": 45457,
+          "U": 44693,
+          "reference_tokens": 5892,
+          "reference_units": 53,
+          "followup_U": 45225,
+          "baseline_background_encoding": "background-rows/v3",
+          "background_encoding": "background-rows/v3",
+          "message_hash": "df232bf968eeac61e779ca680e8644505f859b80a1b8a3f3f56ea2a65037405d",
+          "manifest_valid": true
+        },
+        {
+          "object_index": 8,
+          "baseline_U": 45456,
+          "U": 44687,
+          "reference_tokens": 5892,
+          "reference_units": 53,
+          "followup_U": 45215,
+          "baseline_background_encoding": "background-rows/v3",
+          "background_encoding": "background-rows/v3",
+          "message_hash": "b735bdcf95e81d70b939f44e150ef3b662bb9a0ce888c53a6a03f6cfa81d795a",
+          "manifest_valid": true
+        },
+        {
+          "object_index": 9,
+          "baseline_U": 45480,
+          "U": 44711,
+          "reference_tokens": 5892,
+          "reference_units": 53,
+          "followup_U": 45256,
+          "baseline_background_encoding": "background-rows/v3",
+          "background_encoding": "background-rows/v3",
+          "message_hash": "dd29dfd2386e0b3206815b948e3d3b5aaf621da5f01cf10845805b20ebdbaad9",
+          "manifest_valid": true
+        }
+      ],
+      "baseline_maximum_U": 45489,
+      "maximum_U": 44711,
+      "maximum_followup_U": 45256,
+      "reference_tokens": 5892,
+      "headroom": 2905
+    },
+    {
+      "case": "MC01674",
+      "material": "full_original_upper_bound",
+      "objects": 7,
+      "checks": 4,
+      "pairs": 28,
+      "pages": [
+        {
+          "object_index": 0,
+          "baseline_U": 47416,
+          "U": 32468,
+          "reference_tokens": 5892,
+          "reference_units": 53,
+          "followup_U": 33000,
+          "baseline_background_encoding": "original/v1",
+          "background_encoding": "original/v1",
+          "message_hash": "59722daa4e90fb1436a9aa23c6a412c224db8c6a9f66e3c800d6955f5d55af0e",
+          "manifest_valid": true
+        },
+        {
+          "object_index": 1,
+          "baseline_U": 47416,
+          "U": 32468,
+          "reference_tokens": 5892,
+          "reference_units": 53,
+          "followup_U": 33000,
+          "baseline_background_encoding": "original/v1",
+          "background_encoding": "original/v1",
+          "message_hash": "075caf17da9fbc9a1b6e8248c57a23d2fd6fc72276c7d9f9c12bedf537c894f8",
+          "manifest_valid": true
+        },
+        {
+          "object_index": 2,
+          "baseline_U": 47411,
+          "U": 32463,
+          "reference_tokens": 5892,
+          "reference_units": 53,
+          "followup_U": 32991,
+          "baseline_background_encoding": "original/v1",
+          "background_encoding": "original/v1",
+          "message_hash": "c5d8d92865ef34823dc0755e75e73dd0905be0280e00da166341fd45b1ab0f81",
+          "manifest_valid": true
+        },
+        {
+          "object_index": 3,
+          "baseline_U": 47421,
+          "U": 32473,
+          "reference_tokens": 5892,
+          "reference_units": 53,
+          "followup_U": 33010,
+          "baseline_background_encoding": "original/v1",
+          "background_encoding": "original/v1",
+          "message_hash": "5fe49f2a09f2b3ff1ce24165ee1834e41a70149a01e241f1bcc3aedd4cb20d10",
+          "manifest_valid": true
+        },
+        {
+          "object_index": 4,
+          "baseline_U": 47426,
+          "U": 32478,
+          "reference_tokens": 5892,
+          "reference_units": 53,
+          "followup_U": 33019,
+          "baseline_background_encoding": "original/v1",
+          "background_encoding": "original/v1",
+          "message_hash": "9fa6a64b9ea108d0ef7f7574b40c3ab1035315500c47139414b4f05d2036f83c",
+          "manifest_valid": true
+        },
+        {
+          "object_index": 5,
+          "baseline_U": 47406,
+          "U": 32458,
+          "reference_tokens": 5892,
+          "reference_units": 53,
+          "followup_U": 32982,
+          "baseline_background_encoding": "original/v1",
+          "background_encoding": "original/v1",
+          "message_hash": "f246ab5f50d551eedb56893241137cfacb791c4c84e4b3b85df51ec5611e861e",
+          "manifest_valid": true
+        },
+        {
+          "object_index": 6,
+          "baseline_U": 47421,
+          "U": 32473,
+          "reference_tokens": 5892,
+          "reference_units": 53,
+          "followup_U": 33010,
+          "baseline_background_encoding": "original/v1",
+          "background_encoding": "original/v1",
+          "message_hash": "dc23fc1089e8b11008a4b0f1e9aa34c2faf30075e30c017b1ee448e48f295757",
+          "manifest_valid": true
+        }
+      ],
+      "baseline_maximum_U": 47426,
+      "maximum_U": 32478,
+      "maximum_followup_U": 33019,
+      "reference_tokens": 5892,
+      "headroom": 15138
+    },
+    {
+      "case": "MC03844",
+      "material": "full_original_upper_bound",
+      "objects": 19,
+      "checks": 4,
+      "pairs": 76,
+      "pages": [
+        {
+          "object_index": 0,
+          "baseline_U": 51645,
+          "U": 42863,
+          "reference_tokens": 5892,
+          "reference_units": 53,
+          "followup_U": 43379,
+          "baseline_background_encoding": "background-rows/v3",
+          "background_encoding": "background-rows/v3",
+          "message_hash": "037143e2546f44dd5ec5d3b1c7e406d71db05bc230e800a4dad2e4c67d7d6340",
+          "manifest_valid": true
+        },
+        {
+          "object_index": 1,
+          "baseline_U": 51718,
+          "U": 42913,
+          "reference_tokens": 5892,
+          "reference_units": 53,
+          "followup_U": 43457,
+          "baseline_background_encoding": "background-rows/v3",
+          "background_encoding": "background-rows/v3",
+          "message_hash": "eb6a8cccc84deaa50a4f4e42fca6e98d77793609a5eb0b419d2b685ee1ae23d7",
+          "manifest_valid": true
+        },
+        {
+          "object_index": 2,
+          "baseline_U": 51693,
+          "U": 42888,
+          "reference_tokens": 5892,
+          "reference_units": 53,
+          "followup_U": 43417,
+          "baseline_background_encoding": "background-rows/v3",
+          "background_encoding": "background-rows/v3",
+          "message_hash": "3201567bc4c05afbee7bc5aa959bd0062e2cbad2c3a5e66c7da3457f5c298a7a",
+          "manifest_valid": true
+        },
+        {
+          "object_index": 3,
+          "baseline_U": 51700,
+          "U": 42894,
+          "reference_tokens": 5892,
+          "reference_units": 53,
+          "followup_U": 43427,
+          "baseline_background_encoding": "background-rows/v3",
+          "background_encoding": "background-rows/v3",
+          "message_hash": "5e7c430514087c3fc8fe48db6358f84d93a65c41e4426ccb5c1e44246288f4dd",
+          "manifest_valid": true
+        },
+        {
+          "object_index": 4,
+          "baseline_U": 51705,
+          "U": 42901,
+          "reference_tokens": 5892,
+          "reference_units": 53,
+          "followup_U": 43437,
+          "baseline_background_encoding": "background-rows/v3",
+          "background_encoding": "background-rows/v3",
+          "message_hash": "bd11fcd65d89f70d6a1297ca20550f8679063bf33058a8decc768371a289b472",
+          "manifest_valid": true
+        },
+        {
+          "object_index": 5,
+          "baseline_U": 51705,
+          "U": 42901,
+          "reference_tokens": 5892,
+          "reference_units": 53,
+          "followup_U": 43437,
+          "baseline_background_encoding": "background-rows/v3",
+          "background_encoding": "background-rows/v3",
+          "message_hash": "4f0355802bf06b8afdc9151891ef25a85567b5f56eb161b6587943216b8a4962",
+          "manifest_valid": true
+        },
+        {
+          "object_index": 6,
+          "baseline_U": 51688,
+          "U": 42882,
+          "reference_tokens": 5892,
+          "reference_units": 53,
+          "followup_U": 43406,
+          "baseline_background_encoding": "background-rows/v3",
+          "background_encoding": "background-rows/v3",
+          "message_hash": "1508b8e0f4f947d8e68f90b6d02a3e1d021cb93df069219452b67d374040b831",
+          "manifest_valid": true
+        },
+        {
+          "object_index": 7,
+          "baseline_U": 51711,
+          "U": 42907,
+          "reference_tokens": 5892,
+          "reference_units": 53,
+          "followup_U": 43447,
+          "baseline_background_encoding": "background-rows/v3",
+          "background_encoding": "background-rows/v3",
+          "message_hash": "d392022e88d11b3a4052988545dc94575753ea000c5f1112de8a60b78dcbe362",
+          "manifest_valid": true
+        },
+        {
+          "object_index": 8,
+          "baseline_U": 51718,
+          "U": 42913,
+          "reference_tokens": 5892,
+          "reference_units": 53,
+          "followup_U": 43457,
+          "baseline_background_encoding": "background-rows/v3",
+          "background_encoding": "background-rows/v3",
+          "message_hash": "85d8ff90e17df73703c8358bb94021325b1c4256cdd906c43933c3fd29d52f03",
+          "manifest_valid": true
+        },
+        {
+          "object_index": 9,
+          "baseline_U": 51724,
+          "U": 42919,
+          "reference_tokens": 5892,
+          "reference_units": 53,
+          "followup_U": 43468,
+          "baseline_background_encoding": "background-rows/v3",
+          "background_encoding": "background-rows/v3",
+          "message_hash": "45d9d71573294c5d08e7ab8fb0eecd8e772e56b757b320029521bc4539f2de3e",
+          "manifest_valid": true
+        },
+        {
+          "object_index": 10,
+          "baseline_U": 51700,
+          "U": 42894,
+          "reference_tokens": 5892,
+          "reference_units": 53,
+          "followup_U": 43427,
+          "baseline_background_encoding": "background-rows/v3",
+          "background_encoding": "background-rows/v3",
+          "message_hash": "11d3081cf508ccc27ad0f9a629d5ddbaec51ffc76e5ce29507061066eec312ea",
+          "manifest_valid": true
+        },
+        {
+          "object_index": 11,
+          "baseline_U": 51682,
+          "U": 42876,
+          "reference_tokens": 5892,
+          "reference_units": 53,
+          "followup_U": 43396,
+          "baseline_background_encoding": "background-rows/v3",
+          "background_encoding": "background-rows/v3",
+          "message_hash": "3a39860c74633924f5e4e755a83f5469d6a11032fe91e72a7f56080561bc8d98",
+          "manifest_valid": true
+        },
+        {
+          "object_index": 12,
+          "baseline_U": 51681,
+          "U": 42876,
+          "reference_tokens": 5892,
+          "reference_units": 53,
+          "followup_U": 43396,
+          "baseline_background_encoding": "background-rows/v3",
+          "background_encoding": "background-rows/v3",
+          "message_hash": "523525a3eec842deed0ace5c442296758a1a3ee55e1171e24d0157423eec4a01",
+          "manifest_valid": true
+        },
+        {
+          "object_index": 13,
+          "baseline_U": 51705,
+          "U": 42901,
+          "reference_tokens": 5892,
+          "reference_units": 53,
+          "followup_U": 43437,
+          "baseline_background_encoding": "background-rows/v3",
+          "background_encoding": "background-rows/v3",
+          "message_hash": "139d08b9059f658292e11bcf255692d96be2d943d3fa3fba2fd8ff350049d3d6",
+          "manifest_valid": true
+        },
+        {
+          "object_index": 14,
+          "baseline_U": 51681,
+          "U": 42876,
+          "reference_tokens": 5892,
+          "reference_units": 53,
+          "followup_U": 43396,
+          "baseline_background_encoding": "background-rows/v3",
+          "background_encoding": "background-rows/v3",
+          "message_hash": "71b084a59a5cb9677ccec9477643a4dad5bfda120f6c6ac601f6f652cef3db6d",
+          "manifest_valid": true
+        },
+        {
+          "object_index": 15,
+          "baseline_U": 51706,
+          "U": 42901,
+          "reference_tokens": 5892,
+          "reference_units": 53,
+          "followup_U": 43437,
+          "baseline_background_encoding": "background-rows/v3",
+          "background_encoding": "background-rows/v3",
+          "message_hash": "0827b98209a1ca2b8d4696f3649622b09348c38409298a4de505d9a3e65368fc",
+          "manifest_valid": true
+        },
+        {
+          "object_index": 16,
+          "baseline_U": 51699,
+          "U": 42901,
+          "reference_tokens": 5892,
+          "reference_units": 53,
+          "followup_U": 43437,
+          "baseline_background_encoding": "background-rows/v3",
+          "background_encoding": "background-rows/v3",
+          "message_hash": "cb247f9cd0cf7f11ba699eeccfe1b22cb4bb75142a22fea8d4605f2b17270a85",
+          "manifest_valid": true
+        },
+        {
+          "object_index": 17,
+          "baseline_U": 51699,
+          "U": 42894,
+          "reference_tokens": 5892,
+          "reference_units": 53,
+          "followup_U": 43427,
+          "baseline_background_encoding": "background-rows/v3",
+          "background_encoding": "background-rows/v3",
+          "message_hash": "0f9f3b127837651a2804ae310f3b049284e1d783c7ef9898df75f7e79478be11",
+          "manifest_valid": true
+        },
+        {
+          "object_index": 18,
+          "baseline_U": 51687,
+          "U": 42888,
+          "reference_tokens": 5892,
+          "reference_units": 53,
+          "followup_U": 43417,
+          "baseline_background_encoding": "background-rows/v3",
+          "background_encoding": "background-rows/v3",
+          "message_hash": "ad2955e71282ae41b40871bbe7e4c176fb2eb1da129ee4966fcd331b24925877",
+          "manifest_valid": true
+        }
+      ],
+      "baseline_maximum_U": 51724,
+      "maximum_U": 42919,
+      "maximum_followup_U": 43468,
+      "reference_tokens": 5892,
+      "headroom": 4697
+    }
+  ],
+  "historical_replay": [
+    {
+      "messages_equal": true,
+      "manifest_equal": true
+    },
+    {
+      "messages_equal": true,
+      "manifest_equal": true
+    },
+    {
+      "messages_equal": true,
+      "manifest_equal": true
+    },
+    {
+      "messages_equal": true,
+      "manifest_equal": true
+    },
+    {
+      "messages_equal": true,
+      "manifest_equal": true
+    }
+  ],
+  "suggestion_model_calls": 1,
+  "possible_related_count": 0,
+  "aspect_suggestions": [
+    {
+      "aspect_id": "aspect:0",
+      "suggested": [
+        {
+          "id": "c474074bd605acff48c867ce2684b608a5389b316e4295093ab255646c6b97f4",
+          "reason": "明确提到需严格遵循适应证用药，并指引查看表1-1和表1-2以确认不同PPI的适应证。",
+          "dependency": "none"
+        },
+        {
+          "id": "c632d0858af1d743daf1286bdfb3d0b359d93c5413f032a48ee47ab5f43e45c5",
+          "reason": "提供口服剂型的具体适应证列表（如GERD、消化性溃疡等），支持判断治疗性依据。",
+          "dependency": "definition"
+        },
+        {
+          "id": "cabf91bba83cd8ecac4f583c0c2e3b15b7cd482045e16c2a254ac7860bd1be03",
+          "reason": "提供注射剂型的具体适应证列表，包括预防应激性黏膜损伤，支持判断静脉用药适应证。",
+          "dependency": "definition"
+        },
+        {
+          "id": "d16b757f0f1abeb3cc5e3a7f4ad886f7c0a02bb045ab57139d30b01967b7a7b6",
+          "reason": "列出NSAIDs溃疡并发症的风险等级及预防建议，包含抗凝/抗血小板等危险因素，支持判断胃肠损伤预防适应证。",
+          "dependency": "cross_reference"
+        },
+        {
+          "id": "ad5b8a1c5a57e916ad437d0f161675de25b35234dae78c72d1a2c879f99f9f77",
+          "reason": "列出预防SRMD的药物使用指征，区分严重危险因素和潜在危险因素，支持判断重症应激预防适应证。",
+          "dependency": "definition"
+        }
+      ],
+      "possible": []
+    },
+    {
+      "aspect_id": "aspect:1",
+      "suggested": [
+        {
+          "id": "935d7ed929b74dd4211ce2ad5f2b74df0273a6547726c2098b2e5cb87f3b053b",
+          "reason": "规定根据治疗目的选择给药途径及频次，个体化制订方案，是核对剂量频次的原则依据。",
+          "dependency": "none"
+        },
+        {
+          "id": "564b08c9ff181940342f821119b923a6d9d902d8a4f65feed214a0d76d0cd325",
+          "reason": "提供各常用PPI口服剂的标准剂量和低维持剂量，用于核对具体药物剂量是否合理。",
+          "dependency": "definition"
+        },
+        {
+          "id": "8c8f218978cf1d02ea18852100a58010b3b125192523e49026628c2d1b27ad66",
+          "reason": "提供上消化道出血治疗方案中PPI的剂量及疗程参考，用于核对特定场景下的剂量频次。",
+          "dependency": "definition"
+        }
+      ],
+      "possible": []
+    },
+    {
+      "aspect_id": "aspect:2",
+      "suggested": [
+        {
+          "id": "935d7ed929b74dd4211ce2ad5f2b74df0273a6547726c2098b2e5cb87f3b053b",
+          "reason": "明确指出对于轻中度患者应予口服治疗，好转后转为口服治疗，是静脉转口服的核心原则。",
+          "dependency": "none"
+        },
+        {
+          "id": "e0998742607f92243bed7cc4aaf85d85d5312fbfe88ffebe15cc760b487cd06b",
+          "reason": "明确规定当患者已经开始进食或可以耐受经口服肠内营养制剂时，仍继续使用静脉用PPI应在病程记录中记载原因，否则视为不合理。",
+          "dependency": "exception"
+        }
+      ],
+      "possible": []
+    },
+    {
+      "aspect_id": "aspect:3",
+      "suggested": [
+        {
+          "id": "380f8947025c28293ec8e7ba0a2ed4bb6b5d527648f866deae0adcd3013c7dce",
+          "reason": "规定应根据疾病特点和治疗目标确定疗程，且予适合所治疗疾病的最短疗程，是评估疗程的基本原则。",
+          "dependency": "none"
+        },
+        {
+          "id": "62503a65610f16d4398fd1da45cbe5ba3f9323e6357b476b2bbbccac8fd71b60",
+          "reason": "说明长期使用（超过6个月）应逐渐减量至停药，涉及长期疗程的管理。",
+          "dependency": "definition"
+        },
+        {
+          "id": "8c8f218978cf1d02ea18852100a58010b3b125192523e49026628c2d1b27ad66",
+          "reason": "提供上消化道出血等不同分级下PPI的具体推荐疗程，用于核对特定情况下的疗程合理性。",
+          "dependency": "definition"
+        }
+      ],
+      "possible": []
+    }
+  ],
+  "suggestion_call_receipt": {
+    "pages": [
+      {
+        "input_upper_tokens": 34012,
+        "output_reserve_tokens": 8000,
+        "payload_hash": "aeed40a4da1dbd29996272278e9855707e83608de197a4f8380571b6ee1dcc0d",
+        "candidate_count": 96,
+        "page_index": 0,
+        "prompt_hash": "499654b94ae56dd5f09360cb66ea7f60fe1c0b86e14bfe4f68249f92d5197af3"
+      }
+    ],
+    "route": {
+      "model_name": "qwen3.6-35b-a3b",
+      "model_id": "llmm_20c2c065f6864a4aa8fc458d74c25c53",
+      "provider_id": "llmp_0129f5bdaaf34b03bc89f4185efb68ef",
+      "config_version": 65
+    },
+    "hash": "ac0fc6d9c2295f8ab69a1f6e8942ea3bc65fd5324bab5a27e2d6b0d32108ad72"
+  },
+  "algorithm": "author_semantic_scope/v1",
+  "proposal_hash": "ac0fc6d9c2295f8ab69a1f6e8942ea3bc65fd5324bab5a27e2d6b0d32108ad72",
+  "candidate_groups": 96,
+  "suggested_groups": 11,
+  "selected_units": 53,
+  "physical_materials": 53,
+  "scopes": {
+    "aspect:0:0c54cee6-2ead-48c3-973a-081b9eb6f63c": {
+      "schema_version": "confirmed_reference_scope/v1",
+      "identity": {
+        "exact": {
+          "doc_id": "d11fb7ad-f11f-446b-a295-f939817dfc5d",
+          "active_parse_run_id": "prun_c29d0c8d867248876ffa9d92aff2aa3e",
+          "active_projection_id": "drp_4ca57281b1b16170545104ba97ca0573",
+          "retrieval_tier": "canonical"
+        },
+        "document_ir_hash": "sha256:bdf3c9ffada76869c17423fd1628d087f265a7ca48f0b0204cae42495dc4cee1",
+        "projection_identity_hash": "sha256:fca86515278af49e0a93ed6a701a25703503a84bf509721953310b91f4f1e798",
+        "projection_hash": "sha256:7be2655b134ef92cccbe06ebc49b62dc85a51c73aa25512e7598986ee3b432ea",
+        "structure_annotation_id": "dsa_b83676c869791d633e93683176095d24",
+        "annotation_identity_hash": "sha256:d1cef70d797390f7d09b989f8c5be780fe72fe60a97bc29def2f7ad17d4f35ef",
+        "annotation_hash": "sha256:6be72413408469eee3343e57e614015eda67b4819b35c1382089992bff550f7a",
+        "file_id": "0c54cee6-2ead-48c3-973a-081b9eb6f63c",
+        "file_hash": "fab9244578f6537ba9a63847dcd6bf7b5f9e3798af6e697ae11ba9f5a08702d5"
+      },
+      "ranges": [
+        {
+          "chunk_id": "kbc_2b58edd055c93de6405166283f64af447e1e4c13",
+          "unit_id": "dsu_66769ee19ec1efb985322227e985cfc2",
+          "start": 0,
+          "end": 150,
+          "text_hash": "de0bb1d4f8ed9cd0f012e13160145ea25fc2f5cccb1982fd3f50a357b88892e5",
+          "page_no": 1,
+          "order": 8
+        },
+        {
+          "chunk_id": "kbc_35e9c678bcd212a2ca21bedb1ae9024865584837",
+          "unit_id": "dsu_b6127d74b9759aabfcd3bce7d467968e",
+          "start": 0,
+          "end": 23,
+          "text_hash": "ff4d12265bad66edb187290d9ebbddc0cebf11bfcfceedffcc42ff6700e5bb53",
+          "page_no": 2,
+          "order": 26
+        },
+        {
+          "chunk_id": "kbc_140f90e209adaf54005eb19371e4616bf9070192",
+          "unit_id": "dsu_d3191c521d025eeaa92cc947dedc41d6",
+          "start": 0,
+          "end": 83,
+          "text_hash": "206e717613893872853c5a73a7f54f2e1eded80eb3f0d17ca02eb8ac9abd3134",
+          "page_no": 2,
+          "order": 27
+        },
+        {
+          "chunk_id": "kbc_a487ae8c73ecdb73b45fe115b4fffea98e8e30c4",
+          "unit_id": "dsu_c42e5df1ce222c3585c84c651858e847",
+          "start": 0,
+          "end": 108,
+          "text_hash": "1886b65c4b8049b44eec1501252e552a550f0d64287cdca09335d8e744a6245a",
+          "page_no": 2,
+          "order": 28
+        },
+        {
+          "chunk_id": "kbc_ba48a8ae4f37d9a33035c05172f4b8dc94c78e43",
+          "unit_id": "dsu_b7aeeca14273ead1ce005f4daa6bb316",
+          "start": 0,
+          "end": 89,
+          "text_hash": "3655f3a30603c761b16207ffefa9989d3969590dea1d1fefb35e762bb46c7ad3",
+          "page_no": 2,
+          "order": 29
+        },
+        {
+          "chunk_id": "kbc_9b09ead99ea50fd733282a0c26e13d7a1f8b6270",
+          "unit_id": "dsu_4f3ac608919e872a04eac4ae2e4f5b31",
+          "start": 0,
+          "end": 79,
+          "text_hash": "00266c0a604f21db2da7a83705f4daf7afa779f49224193e5690303548a7ced5",
+          "page_no": 2,
+          "order": 30
+        },
+        {
+          "chunk_id": "kbc_651aa3ecc84bd7a59c47b82127d36e71d7798dfa",
+          "unit_id": "dsu_cc53b100304868b6700499c6231ea89a",
+          "start": 0,
+          "end": 89,
+          "text_hash": "71927d24e54d6086bdd8a3ee9dc98f67012deb8387dba93398f20b1a463b7c5d",
+          "page_no": 2,
+          "order": 31
+        },
+        {
+          "chunk_id": "kbc_930e3f17f2bf0a1f14f2ca89fc6c80fb78e5a11c",
+          "unit_id": "dsu_64510542a549ef9cb8b35aaa8bc9b89a",
+          "start": 0,
+          "end": 87,
+          "text_hash": "7e9d23468638fa56ddc7283dd325cf24679475f2e1558a40e1232b487143fec8",
+          "page_no": 2,
+          "order": 32
+        },
+        {
+          "chunk_id": "kbc_b4e7bd29817bcfc0ec5579d403d3ffcf9f27a6b0",
+          "unit_id": "dsu_05d830c3b2d631ca1c7b2600215211de",
+          "start": 0,
+          "end": 79,
+          "text_hash": "7131d9cae6eac26eb74cbe557f76622c17682043a5f2932da325f67d1b3b3bae",
+          "page_no": 2,
+          "order": 33
+        },
+        {
+          "chunk_id": "kbc_11858c5564802dc5d78244d9a336b79fb1a66a11",
+          "unit_id": "dsu_67fc442b9d6f0fac0b3e1ab8b313e1bf",
+          "start": 0,
+          "end": 92,
+          "text_hash": "99f085e3fda5ca18d3dc4d672f81c1bd45098cadeb869ac2fe9d9197ee189964",
+          "page_no": 2,
+          "order": 34
+        },
+        {
+          "chunk_id": "kbc_947f284daab0280f71697092577a045dfdc3374f",
+          "unit_id": "dsu_17a803975871514a06ff8b259cf1b39e",
+          "start": 0,
+          "end": 23,
+          "text_hash": "54cdae90029dffa43785f28c2435de81313e363c93b7cc84a73c0ce2b05c79f3",
+          "page_no": 2,
+          "order": 35
+        },
+        {
+          "chunk_id": "kbc_4bb0b7c5fa140a9253a8c321b1cb4361f7cc52dd",
+          "unit_id": "dsu_704d2f6db85ea7d78a6b1af2ea102179",
+          "start": 0,
+          "end": 85,
+          "text_hash": "b626b56386ce1d1382ff0d00e7494fb9f195f4c75c1aca61c75115d2c0d7abbd",
+          "page_no": 2,
+          "order": 36
+        },
+        {
+          "chunk_id": "kbc_0e7bc27361374e941fc2dd285ed664ff4a93a6c5",
+          "unit_id": "dsu_9b0616c9e8d2a1300359241bed374a53",
+          "start": 0,
+          "end": 109,
+          "text_hash": "69424f936e50a29d0e327e7b3b1ad472b0a1f5482a175f000383a7f82395aca2",
+          "page_no": 2,
+          "order": 37
+        },
+        {
+          "chunk_id": "kbc_9c5d33ba749d21570106e9830d6d415c30fb8c61",
+          "unit_id": "dsu_d81abd03a928544b7c556a9efb38be5c",
+          "start": 0,
+          "end": 63,
+          "text_hash": "b38d3cc55fd500c9819951d8820e4e3b533b2edfaf7a4cedac6d27d99098b0fe",
+          "page_no": 2,
+          "order": 38
+        },
+        {
+          "chunk_id": "kbc_cd4b6683f657e92a3ac3b2bdafd017cc9c6d03ae",
+          "unit_id": "dsu_8d9dd410ff754dcf8aa8969adad1a1ae",
+          "start": 0,
+          "end": 71,
+          "text_hash": "2005d14fbb9e286c5e09d1d4ea6274eea7de66ee6417028b418f66d965817ffc",
+          "page_no": 2,
+          "order": 39
+        },
+        {
+          "chunk_id": "kbc_6ce75afb6c4b2544c05567c65b48ebead841585e",
+          "unit_id": "dsu_a4c819b2469e7ee69549f94096298e66",
+          "start": 0,
+          "end": 54,
+          "text_hash": "8c9b31ca9f4c09ce74997c2ec206a6a43e143b52607ea0dc76c0d70bdbb29242",
+          "page_no": 2,
+          "order": 40
+        },
+        {
+          "chunk_id": "kbc_782ef7115a43dc8d2df824bb0ffc22e05fc670c4",
+          "unit_id": "dsu_f107815368b22311d95035daadfad617",
+          "start": 0,
+          "end": 77,
+          "text_hash": "0ed51f79b408ec87cfbf4bd7b8988d008391829255ba82d2465e5f0b99e2049e",
+          "page_no": 2,
+          "order": 41
+        },
+        {
+          "chunk_id": "kbc_f6f69d5bda84ad7dc65a1fd363bdfebfd776164b",
+          "unit_id": "dsu_5268cd351baf23f7f88e3a16a3bc494f",
+          "start": 0,
+          "end": 63,
+          "text_hash": "748984d883cf3fcf9c0f21a244a530e5838531f241d92f23a902c64a541613b6",
+          "page_no": 2,
+          "order": 42
+        },
+        {
+          "chunk_id": "kbc_38c8eac736f6a86c5b33626b4ea5b8fb404039c6",
+          "unit_id": "dsu_1ae71850614388c49dc358c7f7323034",
+          "start": 0,
+          "end": 48,
+          "text_hash": "2f10e5ec0abde37635676c39aa40fb373e2fe1bbc32d3d1487a46453e3685c3f",
+          "page_no": 2,
+          "order": 43
+        },
+        {
+          "chunk_id": "kbc_bbc7f4055653a377f96f66e057d41c5ff5766bf8",
+          "unit_id": "dsu_56f799938a1f04e9feb6d1a3704aa4e4",
+          "start": 0,
+          "end": 29,
+          "text_hash": "799aca89d49d10b21de045cecb7fafa7e686283e6a5a7b7106cc11379c963eb8",
+          "page_no": 6,
+          "order": 134
+        },
+        {
+          "chunk_id": "kbc_1722c445a681441d164ce0fe5d50e35196d88fb9",
+          "unit_id": "dsu_843a9d22585ad1ceb38f33d7517c0172",
+          "start": 0,
+          "end": 143,
+          "text_hash": "b108f89e63bc17650df9ca28d77dd9383b4fb89c809a63eb309fe885860934a1",
+          "page_no": 6,
+          "order": 135
+        },
+        {
+          "chunk_id": "kbc_fa1e0597ecfda422f935c7e55467a7e64e768e8d",
+          "unit_id": "dsu_86c0272935a8b55a9e59f3720d3660ec",
+          "start": 0,
+          "end": 140,
+          "text_hash": "83028f9b6cc5083b0b4230b6845bfebcaa4b82c7367071aee2051829adbe4d47",
+          "page_no": 6,
+          "order": 136
+        },
+        {
+          "chunk_id": "kbc_ff0c6ad925ffa2f3f53d9e28e17164bc2fca93c1",
+          "unit_id": "dsu_3dd4bb8e120b4585e8026b10d0a215f0",
+          "start": 0,
+          "end": 101,
+          "text_hash": "485fc08bb4799957d7805561e6477d99d6071640581bd8f713fa251f387d0fa0",
+          "page_no": 6,
+          "order": 137
+        },
+        {
+          "chunk_id": "kbc_b9640883a2e313c225695e65e98d721483a18f3f",
+          "unit_id": "dsu_6fe0fccd7aec37f96f7cd4037579b919",
+          "start": 0,
+          "end": 77,
+          "text_hash": "41f007df6bc25555513497abb9af6bae78206d7b122ecc35a3b1a6fcc938e704",
+          "page_no": 6,
+          "order": 138
+        },
+        {
+          "chunk_id": "kbc_f97f825c6898b5d273d303fc7b591760dfcb8313",
+          "unit_id": "dsu_34986833a644a13be80b7ccf4bdf33d2",
+          "start": 0,
+          "end": 93,
+          "text_hash": "55b74c4688cf9d5c879196a248a6dae29e1fca16a599d06369e80f47549f4138",
+          "page_no": 6,
+          "order": 139
+        },
+        {
+          "chunk_id": "kbc_d47847d14e1a6f7e8ba3b33419aac23dd3d5b4aa",
+          "unit_id": "dsu_c403511fb265a69d1b38ca3ba85a4dff",
+          "start": 0,
+          "end": 21,
+          "text_hash": "0dfe1e0ddbb77912e829283bc6b479bba8ef8a34c8d6b0e3700707b416f17503",
+          "page_no": 9,
+          "order": 167
+        },
+        {
+          "chunk_id": "kbc_44e72b787738b7aa5fb598168686ebaf6d46c4fe",
+          "unit_id": "dsu_7ba0227ab3af3a8d22ec01b6a5e3b927",
+          "start": 0,
+          "end": 33,
+          "text_hash": "b6f501d8ad1c6df0148df9d9efd14d597ec8249772b499d64c01b69da738e9d1",
+          "page_no": 9,
+          "order": 168
+        },
+        {
+          "chunk_id": "kbc_399fa70db00c89776371df762b75d815880952ec",
+          "unit_id": "dsu_6927b722892d7ddf3472dd334acb0479",
+          "start": 0,
+          "end": 337,
+          "text_hash": "72b51373fd4381900d3979a68095fdbb4bb58245514295d672b83e09b92b4d8e",
+          "page_no": 9,
+          "order": 169
+        },
+        {
+          "chunk_id": "kbc_3eb4603cef08fe056803cb409608885a3ae6c075",
+          "unit_id": "dsu_769cb59ef0a0fa7bab2a50ae1b51bfe3",
+          "start": 0,
+          "end": 137,
+          "text_hash": "ef65bc6eb614d71189c8d75b316ace4f9859ec2052ab659b518bc3cb8530e8ab",
+          "page_no": 9,
+          "order": 170
+        }
+      ],
+      "title": "质子泵抑制剂临床应用指导原则(2020年版).pdf",
+      "clauses": [
+        {
+          "title": "1.1.1 严格遵循适应证用药 依据《处方管理办法》，医师应当根据医疗、预防、保健需要，在明确诊断的基础上，按照诊疗规范、权威指南、药品说明书中的药品适应证、药理作用、用法用量、禁忌、不良反应和注意事",
+          "pages": [
+            1
+          ],
+          "chunk_ids": [
+            "kbc_2b58edd055c93de6405166283f64af447e1e4c13"
+          ]
+        },
+        {
+          "title": "表题：表1-1 不同质子泵抑制剂口服剂的适应证",
+          "pages": [
+            2
+          ],
+          "chunk_ids": [
+            "kbc_35e9c678bcd212a2ca21bedb1ae9024865584837",
+            "kbc_140f90e209adaf54005eb19371e4616bf9070192",
+            "kbc_a487ae8c73ecdb73b45fe115b4fffea98e8e30c4",
+            "kbc_ba48a8ae4f37d9a33035c05172f4b8dc94c78e43",
+            "kbc_9b09ead99ea50fd733282a0c26e13d7a1f8b6270",
+            "kbc_651aa3ecc84bd7a59c47b82127d36e71d7798dfa",
+            "kbc_930e3f17f2bf0a1f14f2ca89fc6c80fb78e5a11c",
+            "kbc_b4e7bd29817bcfc0ec5579d403d3ffcf9f27a6b0",
+            "kbc_11858c5564802dc5d78244d9a336b79fb1a66a11"
+          ]
+        },
+        {
+          "title": "表题：表1-2 不同质子泵抑制剂注射剂的适应证",
+          "pages": [
+            2
+          ],
+          "chunk_ids": [
+            "kbc_947f284daab0280f71697092577a045dfdc3374f",
+            "kbc_4bb0b7c5fa140a9253a8c321b1cb4361f7cc52dd",
+            "kbc_0e7bc27361374e941fc2dd285ed664ff4a93a6c5",
+            "kbc_9c5d33ba749d21570106e9830d6d415c30fb8c61",
+            "kbc_cd4b6683f657e92a3ac3b2bdafd017cc9c6d03ae",
+            "kbc_6ce75afb6c4b2544c05567c65b48ebead841585e",
+            "kbc_782ef7115a43dc8d2df824bb0ffc22e05fc670c4",
+            "kbc_f6f69d5bda84ad7dc65a1fd363bdfebfd776164b",
+            "kbc_38c8eac736f6a86c5b33626b4ea5b8fb404039c6"
+          ]
+        },
+        {
+          "title": "表题：表4-1 NSAIDs溃疡并发症的风险等级及预防建议",
+          "pages": [
+            6
+          ],
+          "chunk_ids": [
+            "kbc_bbc7f4055653a377f96f66e057d41c5ff5766bf8",
+            "kbc_1722c445a681441d164ce0fe5d50e35196d88fb9",
+            "kbc_fa1e0597ecfda422f935c7e55467a7e64e768e8d",
+            "kbc_ff0c6ad925ffa2f3f53d9e28e17164bc2fca93c1",
+            "kbc_b9640883a2e313c225695e65e98d721483a18f3f",
+            "kbc_f97f825c6898b5d273d303fc7b591760dfcb8313"
+          ]
+        },
+        {
+          "title": "表题：表4-4 预防SRMD的药物使用指征",
+          "pages": [
+            9
+          ],
+          "chunk_ids": [
+            "kbc_d47847d14e1a6f7e8ba3b33419aac23dd3d5b4aa",
+            "kbc_44e72b787738b7aa5fb598168686ebaf6d46c4fe",
+            "kbc_399fa70db00c89776371df762b75d815880952ec",
+            "kbc_3eb4603cef08fe056803cb409608885a3ae6c075"
+          ]
+        }
+      ],
+      "scope_hash": "a5680e2e6ff129f8271bbd2b21c7102b609e19557f5b9b4140ec5313d01a540c"
+    },
+    "aspect:1:0c54cee6-2ead-48c3-973a-081b9eb6f63c": {
+      "schema_version": "confirmed_reference_scope/v1",
+      "identity": {
+        "exact": {
+          "doc_id": "d11fb7ad-f11f-446b-a295-f939817dfc5d",
+          "active_parse_run_id": "prun_c29d0c8d867248876ffa9d92aff2aa3e",
+          "active_projection_id": "drp_4ca57281b1b16170545104ba97ca0573",
+          "retrieval_tier": "canonical"
+        },
+        "document_ir_hash": "sha256:bdf3c9ffada76869c17423fd1628d087f265a7ca48f0b0204cae42495dc4cee1",
+        "projection_identity_hash": "sha256:fca86515278af49e0a93ed6a701a25703503a84bf509721953310b91f4f1e798",
+        "projection_hash": "sha256:7be2655b134ef92cccbe06ebc49b62dc85a51c73aa25512e7598986ee3b432ea",
+        "structure_annotation_id": "dsa_b83676c869791d633e93683176095d24",
+        "annotation_identity_hash": "sha256:d1cef70d797390f7d09b989f8c5be780fe72fe60a97bc29def2f7ad17d4f35ef",
+        "annotation_hash": "sha256:6be72413408469eee3343e57e614015eda67b4819b35c1382089992bff550f7a",
+        "file_id": "0c54cee6-2ead-48c3-973a-081b9eb6f63c",
+        "file_hash": "fab9244578f6537ba9a63847dcd6bf7b5f9e3798af6e697ae11ba9f5a08702d5"
+      },
+      "ranges": [
+        {
+          "chunk_id": "kbc_397d5914ac313e0ebf2834ee3575719e83c5e95b",
+          "unit_id": "dsu_74e946fb2ea975f704a90b8f02f20018",
+          "start": 0,
+          "end": 187,
+          "text_hash": "809cd4ca2a80f36f86e92fef0d97439bfba5f4112f3fde9752fafb7b164b378d",
+          "page_no": 1,
+          "order": 11
+        },
+        {
+          "chunk_id": "kbc_f7036e3d2cdb96f0e77cc5457e30b4d07cfa57d3",
+          "unit_id": "dsu_84062bf134a0e3b5513a2b802e40fb64",
+          "start": 0,
+          "end": 22,
+          "text_hash": "d4c3c73d4448d5a5879a0803f931cc85a3bb4bf85e79fd60056ded3ee7c03cc8",
+          "page_no": 4,
+          "order": 73
+        },
+        {
+          "chunk_id": "kbc_6360b4bb2040e9885d0974adb64b2eec3b1c8445",
+          "unit_id": "dsu_2b8f3c89f5300e6dc0a5b1a79867dcdf",
+          "start": 0,
+          "end": 50,
+          "text_hash": "dbe91a9d3f2d299f61c0f091e780f246ef8063e40aa86f762458fb577c980992",
+          "page_no": 4,
+          "order": 74
+        },
+        {
+          "chunk_id": "kbc_b0b3fb09fcb60920c3ffc678938b4f3f1f2ff762",
+          "unit_id": "dsu_8ae7414defbd78851a61a5bb7fd5c2ca",
+          "start": 0,
+          "end": 70,
+          "text_hash": "ba124b707856b0b8e9566e2a4607540f7e79b0dc7d7e713c8199af0f0c33ad38",
+          "page_no": 4,
+          "order": 75
+        },
+        {
+          "chunk_id": "kbc_8f6ca60e4d0b904f1dd8c985844a67d5ac857455",
+          "unit_id": "dsu_7ed30a430502e98e52d7d70be4ee405b",
+          "start": 0,
+          "end": 70,
+          "text_hash": "f240957f0db0f9eeb9801341358444c6d5985abe58c331da6494d29a37032f6b",
+          "page_no": 4,
+          "order": 76
+        },
+        {
+          "chunk_id": "kbc_0099aca17f1ff7ae8ea5c1857cd752f878f726ef",
+          "unit_id": "dsu_7e4b3746db736d512fe24e593251a11c",
+          "start": 0,
+          "end": 70,
+          "text_hash": "9079c5cd0025443f565a142f724b3129a64cebb9ef029e8c1ebffea5703eb8cb",
+          "page_no": 4,
+          "order": 77
+        },
+        {
+          "chunk_id": "kbc_f50eabd38c2e85b002aa9df9d4659991649c7b92",
+          "unit_id": "dsu_398c5954e2864f4bb401abbc294eb9ea",
+          "start": 0,
+          "end": 70,
+          "text_hash": "5d25b7f6fb404b68e82dc6939ce0b50f6e774f09ea0fa740d4a07e5f0269ef56",
+          "page_no": 4,
+          "order": 78
+        },
+        {
+          "chunk_id": "kbc_99facba847709fa39c1953d15c9d4e3ac474a294",
+          "unit_id": "dsu_a66a011a5489570059176249281e88e2",
+          "start": 0,
+          "end": 122,
+          "text_hash": "f50606b02797c7686c8926ef9311378bcba012422a25911ef823ca257e684125",
+          "page_no": 4,
+          "order": 79
+        },
+        {
+          "chunk_id": "kbc_3125d6440064336b96b66d43ebbd949771e18205",
+          "unit_id": "dsu_5fc69f6434284322bc7014ea367ce89c",
+          "start": 0,
+          "end": 118,
+          "text_hash": "ef3a89bba835dbe7b5f8c7f63a7fb8b4eb68c6e89182338c58bebedcbe311a89",
+          "page_no": 4,
+          "order": 80
+        },
+        {
+          "chunk_id": "kbc_6b2697fb01fcbd1c5ff7e2f05ca21412c22c44c3",
+          "unit_id": "dsu_e9657ef8dcdea58222785281c4de29bc",
+          "start": 0,
+          "end": 21,
+          "text_hash": "22872c92712dfd55b6b0709d5c3a9704f20b0f24eb708d3dfe0c019acbdd88a1",
+          "page_no": 4,
+          "order": 81
+        },
+        {
+          "chunk_id": "kbc_688fedb2506d0975a00e7338ac24a4a2594e8453",
+          "unit_id": "dsu_f17015b1b7bfdd25053cd5cea338f089",
+          "start": 0,
+          "end": 27,
+          "text_hash": "4b868aa49f3d60184068ab427c7ee37210d8c68b720cf2d5c4b78fdf2c7a55d7",
+          "page_no": 8,
+          "order": 157
+        },
+        {
+          "chunk_id": "kbc_e40cf25e1f694dc7b2f5a1c2c6347dcbc495122e",
+          "unit_id": "dsu_f8801c822049e1ebad2b4860c4aabd90",
+          "start": 0,
+          "end": 73,
+          "text_hash": "f3620bf9a5d902b442cd8a934b873c09c70ad4052ef90e8b15f3eb04abfda63c",
+          "page_no": 8,
+          "order": 158
+        },
+        {
+          "chunk_id": "kbc_ecba02c854827355ef13036408321227816d4f44",
+          "unit_id": "dsu_3d35d2572e2060e271a8f74ed1193737",
+          "start": 0,
+          "end": 246,
+          "text_hash": "7595245b0cac447b8e4bdf188076f2d9dc71aeb802142cf4c0066dd548053e1a",
+          "page_no": 8,
+          "order": 159
+        },
+        {
+          "chunk_id": "kbc_87fd40a2fd51dc7c23fc0a3db226f0664ee37c9c",
+          "unit_id": "dsu_03f03003092c91c6282c7c5e048d9286",
+          "start": 0,
+          "end": 188,
+          "text_hash": "b276dfc67f673843738a7fb5f08c1c88c0c8339ac310451956ca455830dd1d56",
+          "page_no": 8,
+          "order": 160
+        },
+        {
+          "chunk_id": "kbc_c98877db63e732e18d38b6e5e913e0da5b8f16b7",
+          "unit_id": "dsu_5399627a5daf529061a4f53a738309dc",
+          "start": 0,
+          "end": 193,
+          "text_hash": "1ea5e6c15fa438ed1f3e41d0ae246609037c778a12ea2363d2892037279b0c05",
+          "page_no": 8,
+          "order": 161
+        },
+        {
+          "chunk_id": "kbc_f7d3a0afeaa16256394a29c820ac1c38c7be0fdb",
+          "unit_id": "dsu_280f751a0129da73e87bfee4cf0fc62a",
+          "start": 0,
+          "end": 168,
+          "text_hash": "d22dc1438c71524057cef6677c1368628cac99ec9392193608f6062ab58bd881",
+          "page_no": 8,
+          "order": 162
+        },
+        {
+          "chunk_id": "kbc_cdcedf92e90e2ac1d22daaad62e361fabcd4a697",
+          "unit_id": "dsu_e414f806bdc06a89f5f02dc10a52f646",
+          "start": 0,
+          "end": 118,
+          "text_hash": "914c6b7197d768747df0c3ab029d0bc699f15f0d2d9cb7cde5d7e85524984e4b",
+          "page_no": 8,
+          "order": 163
+        },
+        {
+          "chunk_id": "kbc_aef1e8d55cc01e3b0f3290ec19e88fe700344322",
+          "unit_id": "dsu_95b2c325abaf320a5fcc58c35a5fa9a9",
+          "start": 0,
+          "end": 268,
+          "text_hash": "a4a5280d9851273f067e29f1bca210baa0a46083ce47786d7e7fb985b570358f",
+          "page_no": 8,
+          "order": 164
+        }
+      ],
+      "title": "质子泵抑制剂临床应用指导原则(2020年版).pdf",
+      "clauses": [
+        {
+          "title": "1.1.2.2 用法用量 根据治疗目的选择药物的治疗剂量、给药途径及用药频次，个体化制订给药方案",
+          "pages": [
+            1
+          ],
+          "chunk_ids": [
+            "kbc_397d5914ac313e0ebf2834ee3575719e83c5e95b"
+          ]
+        },
+        {
+          "title": "表题：表3-1 质子泵抑制剂口服剂的标准剂量",
+          "pages": [
+            4
+          ],
+          "chunk_ids": [
+            "kbc_f7036e3d2cdb96f0e77cc5457e30b4d07cfa57d3",
+            "kbc_6360b4bb2040e9885d0974adb64b2eec3b1c8445",
+            "kbc_b0b3fb09fcb60920c3ffc678938b4f3f1f2ff762",
+            "kbc_8f6ca60e4d0b904f1dd8c985844a67d5ac857455",
+            "kbc_0099aca17f1ff7ae8ea5c1857cd752f878f726ef",
+            "kbc_f50eabd38c2e85b002aa9df9d4659991649c7b92",
+            "kbc_99facba847709fa39c1953d15c9d4e3ac474a294",
+            "kbc_3125d6440064336b96b66d43ebbd949771e18205",
+            "kbc_6b2697fb01fcbd1c5ff7e2f05ca21412c22c44c3"
+          ]
+        },
+        {
+          "title": "表题：表4-3 质子泵抑制剂用于上消化道出血的治疗方案",
+          "pages": [
+            8
+          ],
+          "chunk_ids": [
+            "kbc_688fedb2506d0975a00e7338ac24a4a2594e8453",
+            "kbc_e40cf25e1f694dc7b2f5a1c2c6347dcbc495122e",
+            "kbc_ecba02c854827355ef13036408321227816d4f44",
+            "kbc_87fd40a2fd51dc7c23fc0a3db226f0664ee37c9c",
+            "kbc_c98877db63e732e18d38b6e5e913e0da5b8f16b7",
+            "kbc_f7d3a0afeaa16256394a29c820ac1c38c7be0fdb",
+            "kbc_cdcedf92e90e2ac1d22daaad62e361fabcd4a697",
+            "kbc_aef1e8d55cc01e3b0f3290ec19e88fe700344322"
+          ]
+        }
+      ],
+      "scope_hash": "12169df78f1f7d0d6b6289d4b6e55c3edba7873ca392a7988267fc4ad437ed41"
+    },
+    "aspect:2:0c54cee6-2ead-48c3-973a-081b9eb6f63c": {
+      "schema_version": "confirmed_reference_scope/v1",
+      "identity": {
+        "exact": {
+          "doc_id": "d11fb7ad-f11f-446b-a295-f939817dfc5d",
+          "active_parse_run_id": "prun_c29d0c8d867248876ffa9d92aff2aa3e",
+          "active_projection_id": "drp_4ca57281b1b16170545104ba97ca0573",
+          "retrieval_tier": "canonical"
+        },
+        "document_ir_hash": "sha256:bdf3c9ffada76869c17423fd1628d087f265a7ca48f0b0204cae42495dc4cee1",
+        "projection_identity_hash": "sha256:fca86515278af49e0a93ed6a701a25703503a84bf509721953310b91f4f1e798",
+        "projection_hash": "sha256:7be2655b134ef92cccbe06ebc49b62dc85a51c73aa25512e7598986ee3b432ea",
+        "structure_annotation_id": "dsa_b83676c869791d633e93683176095d24",
+        "annotation_identity_hash": "sha256:d1cef70d797390f7d09b989f8c5be780fe72fe60a97bc29def2f7ad17d4f35ef",
+        "annotation_hash": "sha256:6be72413408469eee3343e57e614015eda67b4819b35c1382089992bff550f7a",
+        "file_id": "0c54cee6-2ead-48c3-973a-081b9eb6f63c",
+        "file_hash": "fab9244578f6537ba9a63847dcd6bf7b5f9e3798af6e697ae11ba9f5a08702d5"
+      },
+      "ranges": [
+        {
+          "chunk_id": "kbc_397d5914ac313e0ebf2834ee3575719e83c5e95b",
+          "unit_id": "dsu_74e946fb2ea975f704a90b8f02f20018",
+          "start": 0,
+          "end": 187,
+          "text_hash": "809cd4ca2a80f36f86e92fef0d97439bfba5f4112f3fde9752fafb7b164b378d",
+          "page_no": 1,
+          "order": 11
+        },
+        {
+          "chunk_id": "kbc_5ad0b9c61a30c79d5b9ead0ab4ee60df4ea1cc49",
+          "unit_id": "dsu_b7d03e80c5a321380c46aa14dadf4e4e",
+          "start": 0,
+          "end": 22,
+          "text_hash": "8e8031e9e99b0349e5d5fddbdf2f4b329cc7b14feb3e81ba3b2a14376d89862d",
+          "page_no": 3,
+          "order": 55
+        },
+        {
+          "chunk_id": "kbc_08317ed4cb2305216b685019ed140ceb86a3f23a",
+          "unit_id": "dsu_4ce1319c98aa511a730ace68413e636d",
+          "start": 0,
+          "end": 1,
+          "text_hash": "4e07408562bedb8b60ce05c1decfe3ad16b72230967de01f640b7e4729b49fce",
+          "page_no": 3,
+          "order": 56
+        },
+        {
+          "chunk_id": "kbc_46b680df09460a7312988db548e68d68af17b16d",
+          "unit_id": "dsu_b5aac775da2f7a0c0dfa099ad5f5a812",
+          "start": 0,
+          "end": 226,
+          "text_hash": "002eb1b8854aeedb004eedd97d84fbe322f4b4800e359712f214ea10c51b1a3d",
+          "page_no": 3,
+          "order": 57
+        }
+      ],
+      "title": "质子泵抑制剂临床应用指导原则(2020年版).pdf",
+      "clauses": [
+        {
+          "title": "1.1.2.2 用法用量 根据治疗目的选择药物的治疗剂量、给药途径及用药频次，个体化制订给药方案",
+          "pages": [
+            1
+          ],
+          "chunk_ids": [
+            "kbc_397d5914ac313e0ebf2834ee3575719e83c5e95b"
+          ]
+        },
+        {
+          "title": "2.3 质子泵抑制剂临床管理措施 临床科室是",
+          "pages": [
+            3
+          ],
+          "chunk_ids": [
+            "kbc_5ad0b9c61a30c79d5b9ead0ab4ee60df4ea1cc49",
+            "kbc_08317ed4cb2305216b685019ed140ceb86a3f23a",
+            "kbc_46b680df09460a7312988db548e68d68af17b16d"
+          ]
+        }
+      ],
+      "scope_hash": "48cebee36e439e4b7dcd3c2b6b1e50a77469d22c8a8beda16329a01ed8997f96"
+    },
+    "aspect:3:0c54cee6-2ead-48c3-973a-081b9eb6f63c": {
+      "schema_version": "confirmed_reference_scope/v1",
+      "identity": {
+        "exact": {
+          "doc_id": "d11fb7ad-f11f-446b-a295-f939817dfc5d",
+          "active_parse_run_id": "prun_c29d0c8d867248876ffa9d92aff2aa3e",
+          "active_projection_id": "drp_4ca57281b1b16170545104ba97ca0573",
+          "retrieval_tier": "canonical"
+        },
+        "document_ir_hash": "sha256:bdf3c9ffada76869c17423fd1628d087f265a7ca48f0b0204cae42495dc4cee1",
+        "projection_identity_hash": "sha256:fca86515278af49e0a93ed6a701a25703503a84bf509721953310b91f4f1e798",
+        "projection_hash": "sha256:7be2655b134ef92cccbe06ebc49b62dc85a51c73aa25512e7598986ee3b432ea",
+        "structure_annotation_id": "dsa_b83676c869791d633e93683176095d24",
+        "annotation_identity_hash": "sha256:d1cef70d797390f7d09b989f8c5be780fe72fe60a97bc29def2f7ad17d4f35ef",
+        "annotation_hash": "sha256:6be72413408469eee3343e57e614015eda67b4819b35c1382089992bff550f7a",
+        "file_id": "0c54cee6-2ead-48c3-973a-081b9eb6f63c",
+        "file_hash": "fab9244578f6537ba9a63847dcd6bf7b5f9e3798af6e697ae11ba9f5a08702d5"
+      },
+      "ranges": [
+        {
+          "chunk_id": "kbc_c02b2099e6f005d77e8e5952687c02e29eed0c76",
+          "unit_id": "dsu_39765798ee6362de4aad7ff1e8831759",
+          "start": 0,
+          "end": 96,
+          "text_hash": "838ed4f2bcb7b7c89b4a9470faff9dacbcd15480bbeba7105ee97629b6e26fb8",
+          "page_no": 1,
+          "order": 12
+        },
+        {
+          "chunk_id": "kbc_d8277ed883c1af7af51bd98cc0479105a24c6a11",
+          "unit_id": "dsu_83e10db0c3f9db83f2e577f02a0d994d",
+          "start": 0,
+          "end": 124,
+          "text_hash": "cec8e415fb709d16acefae04cf086a4cf165a3de11e4995ccb746658c0848f67",
+          "page_no": 4,
+          "order": 82
+        },
+        {
+          "chunk_id": "kbc_75ef6c592608c1cc60ef5a32755dbc0f95453290",
+          "unit_id": "dsu_b15cd7f5285ec0aa616beddd7fea6479",
+          "start": 0,
+          "end": 64,
+          "text_hash": "67d11fe2647bbd28fd78dde2080836829ca93c39a23b65f8da4b7012f4da9da5",
+          "page_no": 4,
+          "order": 83
+        },
+        {
+          "chunk_id": "kbc_688fedb2506d0975a00e7338ac24a4a2594e8453",
+          "unit_id": "dsu_f17015b1b7bfdd25053cd5cea338f089",
+          "start": 0,
+          "end": 27,
+          "text_hash": "4b868aa49f3d60184068ab427c7ee37210d8c68b720cf2d5c4b78fdf2c7a55d7",
+          "page_no": 8,
+          "order": 157
+        },
+        {
+          "chunk_id": "kbc_e40cf25e1f694dc7b2f5a1c2c6347dcbc495122e",
+          "unit_id": "dsu_f8801c822049e1ebad2b4860c4aabd90",
+          "start": 0,
+          "end": 73,
+          "text_hash": "f3620bf9a5d902b442cd8a934b873c09c70ad4052ef90e8b15f3eb04abfda63c",
+          "page_no": 8,
+          "order": 158
+        },
+        {
+          "chunk_id": "kbc_ecba02c854827355ef13036408321227816d4f44",
+          "unit_id": "dsu_3d35d2572e2060e271a8f74ed1193737",
+          "start": 0,
+          "end": 246,
+          "text_hash": "7595245b0cac447b8e4bdf188076f2d9dc71aeb802142cf4c0066dd548053e1a",
+          "page_no": 8,
+          "order": 159
+        },
+        {
+          "chunk_id": "kbc_87fd40a2fd51dc7c23fc0a3db226f0664ee37c9c",
+          "unit_id": "dsu_03f03003092c91c6282c7c5e048d9286",
+          "start": 0,
+          "end": 188,
+          "text_hash": "b276dfc67f673843738a7fb5f08c1c88c0c8339ac310451956ca455830dd1d56",
+          "page_no": 8,
+          "order": 160
+        },
+        {
+          "chunk_id": "kbc_c98877db63e732e18d38b6e5e913e0da5b8f16b7",
+          "unit_id": "dsu_5399627a5daf529061a4f53a738309dc",
+          "start": 0,
+          "end": 193,
+          "text_hash": "1ea5e6c15fa438ed1f3e41d0ae246609037c778a12ea2363d2892037279b0c05",
+          "page_no": 8,
+          "order": 161
+        },
+        {
+          "chunk_id": "kbc_f7d3a0afeaa16256394a29c820ac1c38c7be0fdb",
+          "unit_id": "dsu_280f751a0129da73e87bfee4cf0fc62a",
+          "start": 0,
+          "end": 168,
+          "text_hash": "d22dc1438c71524057cef6677c1368628cac99ec9392193608f6062ab58bd881",
+          "page_no": 8,
+          "order": 162
+        },
+        {
+          "chunk_id": "kbc_cdcedf92e90e2ac1d22daaad62e361fabcd4a697",
+          "unit_id": "dsu_e414f806bdc06a89f5f02dc10a52f646",
+          "start": 0,
+          "end": 118,
+          "text_hash": "914c6b7197d768747df0c3ab029d0bc699f15f0d2d9cb7cde5d7e85524984e4b",
+          "page_no": 8,
+          "order": 163
+        },
+        {
+          "chunk_id": "kbc_aef1e8d55cc01e3b0f3290ec19e88fe700344322",
+          "unit_id": "dsu_95b2c325abaf320a5fcc58c35a5fa9a9",
+          "start": 0,
+          "end": 268,
+          "text_hash": "a4a5280d9851273f067e29f1bca210baa0a46083ce47786d7e7fb985b570358f",
+          "page_no": 8,
+          "order": 164
+        }
+      ],
+      "title": "质子泵抑制剂临床应用指导原则(2020年版).pdf",
+      "clauses": [
+        {
+          "title": "1.1.2.3 疗程 根据疾病的特点和治疗目标确定质子泵抑制剂的治疗疗程, 应予适合所治疗疾病的最短疗程",
+          "pages": [
+            1
+          ],
+          "chunk_ids": [
+            "kbc_c02b2099e6f005d77e8e5952687c02e29eed0c76"
+          ]
+        },
+        {
+          "title": "使用质子泵抑制剂超过6个月的患者, 应逐渐减量至停药",
+          "pages": [
+            4
+          ],
+          "chunk_ids": [
+            "kbc_d8277ed883c1af7af51bd98cc0479105a24c6a11",
+            "kbc_75ef6c592608c1cc60ef5a32755dbc0f95453290"
+          ]
+        },
+        {
+          "title": "表题：表4-3 质子泵抑制剂用于上消化道出血的治疗方案",
+          "pages": [
+            8
+          ],
+          "chunk_ids": [
+            "kbc_688fedb2506d0975a00e7338ac24a4a2594e8453",
+            "kbc_e40cf25e1f694dc7b2f5a1c2c6347dcbc495122e",
+            "kbc_ecba02c854827355ef13036408321227816d4f44",
+            "kbc_87fd40a2fd51dc7c23fc0a3db226f0664ee37c9c",
+            "kbc_c98877db63e732e18d38b6e5e913e0da5b8f16b7",
+            "kbc_f7d3a0afeaa16256394a29c820ac1c38c7be0fdb",
+            "kbc_cdcedf92e90e2ac1d22daaad62e361fabcd4a697",
+            "kbc_aef1e8d55cc01e3b0f3290ec19e88fe700344322"
+          ]
+        }
+      ],
+      "scope_hash": "7a30c392364cd681cd93887bb22700b6a8f89c06a32c5c7a73ec836d8f16da03"
+    }
+  },
+  "clauses": [
+    {
+      "id": "c474074bd605acff48c867ce2684b608a5389b316e4295093ab255646c6b97f4",
+      "title": "1.1.1 严格遵循适应证用药 依据《处方管理办法》，医师应当根据医疗、预防、保健需要，在明确诊断的基础上，按照诊疗规范、权威指南、药品说明书中的药品适应证、药理作用、用法用量、禁忌、不良反应和注意事",
+      "pages": [
+        1
+      ],
+      "document_name": "质子泵抑制剂临床应用指导原则(2020年版).pdf"
+    },
+    {
+      "id": "935d7ed929b74dd4211ce2ad5f2b74df0273a6547726c2098b2e5cb87f3b053b",
+      "title": "1.1.2.2 用法用量 根据治疗目的选择药物的治疗剂量、给药途径及用药频次，个体化制订给药方案",
+      "pages": [
+        1
+      ],
+      "document_name": "质子泵抑制剂临床应用指导原则(2020年版).pdf"
+    },
+    {
+      "id": "380f8947025c28293ec8e7ba0a2ed4bb6b5d527648f866deae0adcd3013c7dce",
+      "title": "1.1.2.3 疗程 根据疾病的特点和治疗目标确定质子泵抑制剂的治疗疗程, 应予适合所治疗疾病的最短疗程",
+      "pages": [
+        1
+      ],
+      "document_name": "质子泵抑制剂临床应用指导原则(2020年版).pdf"
+    },
+    {
+      "id": "c632d0858af1d743daf1286bdfb3d0b359d93c5413f032a48ee47ab5f43e45c5",
+      "title": "表题：表1-1 不同质子泵抑制剂口服剂的适应证",
+      "pages": [
+        2
+      ],
+      "document_name": "质子泵抑制剂临床应用指导原则(2020年版).pdf"
+    },
+    {
+      "id": "cabf91bba83cd8ecac4f583c0c2e3b15b7cd482045e16c2a254ac7860bd1be03",
+      "title": "表题：表1-2 不同质子泵抑制剂注射剂的适应证",
+      "pages": [
+        2
+      ],
+      "document_name": "质子泵抑制剂临床应用指导原则(2020年版).pdf"
+    },
+    {
+      "id": "e0998742607f92243bed7cc4aaf85d85d5312fbfe88ffebe15cc760b487cd06b",
+      "title": "2.3 质子泵抑制剂临床管理措施 临床科室是",
+      "pages": [
+        3
+      ],
+      "document_name": "质子泵抑制剂临床应用指导原则(2020年版).pdf"
+    },
+    {
+      "id": "564b08c9ff181940342f821119b923a6d9d902d8a4f65feed214a0d76d0cd325",
+      "title": "表题：表3-1 质子泵抑制剂口服剂的标准剂量",
+      "pages": [
+        4
+      ],
+      "document_name": "质子泵抑制剂临床应用指导原则(2020年版).pdf"
+    },
+    {
+      "id": "62503a65610f16d4398fd1da45cbe5ba3f9323e6357b476b2bbbccac8fd71b60",
+      "title": "使用质子泵抑制剂超过6个月的患者, 应逐渐减量至停药",
+      "pages": [
+        4
+      ],
+      "document_name": "质子泵抑制剂临床应用指导原则(2020年版).pdf"
+    },
+    {
+      "id": "d16b757f0f1abeb3cc5e3a7f4ad886f7c0a02bb045ab57139d30b01967b7a7b6",
+      "title": "表题：表4-1 NSAIDs溃疡并发症的风险等级及预防建议",
+      "pages": [
+        6
+      ],
+      "document_name": "质子泵抑制剂临床应用指导原则(2020年版).pdf"
+    },
+    {
+      "id": "8c8f218978cf1d02ea18852100a58010b3b125192523e49026628c2d1b27ad66",
+      "title": "表题：表4-3 质子泵抑制剂用于上消化道出血的治疗方案",
+      "pages": [
+        8
+      ],
+      "document_name": "质子泵抑制剂临床应用指导原则(2020年版).pdf"
+    },
+    {
+      "id": "ad5b8a1c5a57e916ad437d0f161675de25b35234dae78c72d1a2c879f99f9f77",
+      "title": "表题：表4-4 预防SRMD的药物使用指征",
+      "pages": [
+        9
+      ],
+      "document_name": "质子泵抑制剂临床应用指导原则(2020年版).pdf"
+    }
+  ],
+  "reader_verified_exact_ranges": true,
+  "reference_original_tokens": 3349,
+  "search_calls": 0,
+  "result_hash": "6cc3842490f4e4055fb47f48e9283a0d522872f72085509de19512f64509a211"
+}

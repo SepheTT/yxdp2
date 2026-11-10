@@ -146,7 +146,7 @@ def validate_confirmation(checkpoint, confirmation, capabilities, *, complete=Fa
     return c
 
 
-def compile_bridge(checkpoint, confirmation, capabilities, *, name):
+def compile_bridge(checkpoint, confirmation, capabilities, *, name, reference_scopes=None):
     """Pure compiler. Runtime validation remains with the actual runtime owner."""
     c = validate_confirmation(checkpoint, confirmation, capabilities, complete=True)
     a = core_answers(checkpoint)
@@ -156,6 +156,8 @@ def compile_bridge(checkpoint, confirmation, capabilities, *, name):
     sources = source_map(capabilities)
     target = sources[c['target']['source_id']]
     refs = {r['file_id']: r for r in checkpoint.get('reference_bindings', [])}
+    if c.get('reference_scope') is not None and reference_scopes is None:
+        fail('bridge_reference_scope_required', '请先查看并确认参考资料范围。')
     body = checkpoint['body_text']
     body += '\n\n## 这一版的确认\n每条' + target['unit_label'] + '分别判断；同名多条记录分别检查。\n'
     rules = []
@@ -254,7 +256,13 @@ def compile_bridge(checkpoint, confirmation, capabilities, *, name):
             doc_id = ref.get('document_id') or ref.get('doc_id')
             if not doc_id:
                 fail('bridge_reference_unavailable', '所选资料还没有可核对的来源身份，请重新查看。')
-            references.append(dict(doc_id=doc_id))
+            selector = dict(doc_id=doc_id)
+            if c.get('reference_scope') is not None:
+                aspect_scopes = reference_scopes.get(aid,{}) if c['reference_scope'].get('by_aspect') is not None else reference_scopes
+                if fid not in aspect_scopes:
+                    fail('bridge_reference_scope_required', '每份使用的资料请至少选择一处内容。', 422)
+                selector['confirmed_scope'] = deepcopy(aspect_scopes[fid])
+            references.append(selector)
             role = 'standard' if standard['mode']=='reference' else next(r['role'] for r in c['reference_roles'] if r['aspect_id']==aid and r['file_id']==fid)
             rule('reference.'+aid+'.'+fid, aspect['label']+'的资料用法', '《'+ref['name']+'》'+('作为判断标准。' if role=='standard' else '作为补充说明。'), [cid])
         rids = [r['rule_id'] for r in rules if cid in r['check_ids']]
@@ -442,6 +450,13 @@ def project_bridge(row, checkpoint=None, *, conn=None, user_id=None, is_admin=Fa
             labels=deepcopy(((g.get('candidate') or {}).get('skill_spec') or {}).get('answer_contract',{}).get('label_aliases',{})))
         if confirmation.get('background_mode') is not None:
             entry['summary']['background_mode'] = confirmation['background_mode']
+        if confirmation.get('reference_scope') is not None:
+            selectors = [r for check in ((g.get('candidate') or {}).get('skill_spec') or {}).get('output_schema', {}).get('result_contract', {}).get('checks', []) for r in check.get('references') or []]
+            scopes = {r['confirmed_scope']['scope_hash']:r['confirmed_scope'] for r in selectors if r.get('confirmed_scope')}
+            clauses = {(scope['identity']['exact']['doc_id'],tuple(clause['chunk_ids'])):
+                dict(document_name=scope['title'],title=clause['title'],pages=deepcopy(clause['pages']))
+                for scope in scopes.values() for clause in scope.get('clauses') or []}
+            entry['summary']['reference_clauses'] = list(clauses.values())
         if entry['apply_result'] and conn is not None:
             entry['apply_result']=trial_result(entry['apply_result'],conn=conn)
             entry.update(version_number=entry['apply_result'].get('version_number'),created_at=entry['apply_result'].get('created_at'))
@@ -474,6 +489,18 @@ def get_bridge(conn, *, form_draft_id, user_id, is_admin=False, source_id=None):
     if not set(required) <= set(source_map(caps)):
         fail('bridge_source_changed', '已确认的参考记录类别已经变化，请重新核对。')
     result = propose(checkpoint, caps, source_id=selected, required_source_ids=required)
+    from app.services import authoring_reference_scope as reference_owner
+    proposal = None
+    if checkpoint.get('reference_bindings'):
+        try:
+            proposal = reference_owner.propose(conn, checkpoint, user_id=user_id)
+            proposal = reference_owner.with_suggestion(proposal, state.get('reference_suggestion'))
+        except ValueError:
+            result['reference_scope_unavailable'] = True
+        if proposal is not None:
+            result['reference_scope_proposal'] = reference_owner.public(proposal)
+            if proposal.get('status') == 'suggested':
+                result['confirmation']['reference_scope'] = reference_owner.default_choices(proposal)
     suggestions = deepcopy(result['confirmation'])
     state = _state(row)
     result.update(project_bridge(row, checkpoint, conn=conn, user_id=user_id, is_admin=is_admin), source_revision=row['revision'])
@@ -484,6 +511,7 @@ def get_bridge(conn, *, form_draft_id, user_id, is_admin=False, source_id=None):
     if state.get('confirmation') and result['confirmation_current']:
         try:
             validate_confirmation(checkpoint,state['confirmation'],caps)
+            _resolve_reference_scope(conn, checkpoint, state['confirmation'], user_id=user_id, proposal=proposal)
             validate_samples(conn,state['confirmation'],caps,user_id=user_id,is_admin=is_admin,prior=state.get('samples'),observed=observed)
         except Exception as exc:
             from fastapi import HTTPException
@@ -525,6 +553,7 @@ def save_bridge(conn, *, form_draft_id, payload, user_id, is_admin=False):
         expected_revision=payload['expected_revision'])
     state = deepcopy(_state(row))
     request_id, payload_hash = str(payload['request_id']), digest(payload)
+    _resolve_reference_scope(conn, checkpoint, payload['confirmation'], user_id=user_id, suggestion=state.get('reference_suggestion'))
     previous = state['receipts'].get(request_id)
     if previous:
         validate_confirmation(checkpoint, payload['confirmation'], caps)
@@ -547,6 +576,76 @@ def save_bridge(conn, *, form_draft_id, payload, user_id, is_admin=False):
     fetch_one(conn, '''UPDATE authoring_form_drafts SET generation_json=%s,updated_at=now()
         WHERE form_draft_id=%s AND owner_user_id=%s RETURNING *''', (Jsonb(data), form_draft_id, user_id))
     return get_bridge(conn, form_draft_id=form_draft_id, user_id=user_id, is_admin=is_admin)
+
+
+def suggest_bridge_references(conn, *, form_draft_id, payload, user_id, is_admin=False, llm_client=None):
+    """One explicit creation action. A saved exact result is reused on retry."""
+    from app.services import authoring_reference_scope as owner
+    from app.core.database import fetch_one
+    from psycopg.types.json import Jsonb
+    row,checkpoint,caps=_owned_context(conn,form_draft_id,user_id=user_id,is_admin=is_admin,
+        expected_revision=payload['expected_revision'])
+    state=deepcopy(_state(row))
+    try:
+        proposal=owner.propose(conn,checkpoint,user_id=user_id)
+        existing=owner.with_suggestion(proposal,state.get('reference_suggestion'))
+    except ValueError:
+        fail('bridge_reference_scope_changed','参考资料已更新，请重新查看原文后再建议。')
+    if proposal is None:fail('bridge_reference_unavailable','请先选择用于判断的参考资料。',422)
+    if existing.get('status')=='suggested':
+        return get_bridge(conn,form_draft_id=form_draft_id,user_id=user_id,is_admin=is_admin)
+    if state['revision']!=payload['expected_bridge_revision']:
+        fail('bridge_revision_conflict','这些选择已在其他页面修改，请重新查看。')
+    if not caps.get('packet_runtime'):
+        fail('bridge_runtime_profile_unavailable','暂时没有已核准的运行配置，草稿和选择已保留。',503)
+    try:
+        result=owner.make_suggestions(conn,checkpoint,proposal,caps['packet_runtime'],user_id=user_id,llm_client=llm_client)
+    except Exception:
+        fail('bridge_reference_suggestion_failed','这次没能完成参考范围建议，草稿和选择已保留。可以稍后重试。',502)
+    try:
+        fresh=owner.propose(conn,checkpoint,user_id=user_id)
+    except ValueError:
+        fail('bridge_reference_scope_changed','参考资料已更新，请重新查看原文后再建议。')
+    if fresh is None or fresh['catalog_hash']!=proposal['catalog_hash']:
+        fail('bridge_reference_scope_changed','参考资料已更新，请重新查看原文后再建议。')
+    state.update(reference_suggestion=result,revision=state['revision']+1,
+        reference_suggestion_request_id=str(payload['request_id']))
+    data=deepcopy(row.get('generation_json') or {});data['runtime_bridge']=state
+    fetch_one(conn,'''UPDATE authoring_form_drafts SET generation_json=%s,updated_at=now()
+        WHERE form_draft_id=%s AND owner_user_id=%s RETURNING *''',(Jsonb(data),form_draft_id,user_id))
+    return get_bridge(conn,form_draft_id=form_draft_id,user_id=user_id,is_admin=is_admin)
+
+
+def _resolve_reference_scope(conn, checkpoint, confirmation, *, user_id, proposal=None, suggestion=None, complete=False):
+    choices = confirmation.get('reference_scope')
+    if choices is None:
+        return None
+    from app.services import authoring_reference_scope as owner
+    try:
+        proposal = proposal or owner.with_suggestion(owner.propose(conn, checkpoint, user_id=user_id), suggestion)
+        if proposal is None:
+            raise ValueError('reference_scope_reconfirmation_required')
+        if choices.get('by_aspect') is not None:
+            aspects = core_answers(checkpoint)['C1']['aspects']
+            standards = core_answers(checkpoint)['C3']['standards']
+            if set(choices['by_aspect']) != {a['id'] for a in aspects}:
+                raise ValueError('reference_scope_reconfirmation_required')
+            if set(choices['selected_ids']) != {i for ids in choices['by_aspect'].values() for i in ids}:
+                raise ValueError('reference_scope_reconfirmation_required')
+            result={}
+            for a in aspects:
+                files=next(s['file_ids'] for s in standards if s['aspect_id']==a['id'])
+                entries={e['id']:e for e in proposal['entries']}
+                if any(i not in entries or entries[i]['file_id'] not in files for i in choices['by_aspect'][a['id']]):
+                    raise ValueError('reference_scope_reconfirmation_required')
+                result[a['id']]=owner.resolve_choices(proposal,choices,required_files=files if complete else [],aspect_id=a['id'])
+            return result
+        required = {fid for s in core_answers(checkpoint)['C3']['standards'] for fid in s['file_ids']}
+        return owner.resolve_choices(proposal, choices, required_files=required if complete else [])
+    except ValueError as exc:
+        if str(exc) == 'reference_scope_selection_required':
+            fail('bridge_reference_scope_required', '每份使用的资料请至少选择一处内容。', 422)
+        fail('bridge_reference_scope_changed', '参考资料或判断方法已更新，请查看原文后重新确认参考范围。')
 
 
 def candidates(conn, *, form_draft_id, source_id, version_id, user_id, is_admin=False, search='', page=1, page_size=50):
@@ -636,7 +735,9 @@ def prepare_bridge(conn, *, form_draft_id, expected_revision, user_id, is_admin=
     c = validate_confirmation(checkpoint,state['confirmation'],caps,complete=True)
     samples=validate_samples(conn,c,caps,user_id=user_id,is_admin=is_admin,prior=state.get('samples'))
     resources=_validate_references(conn,row,checkpoint,user_id=user_id,is_admin=is_admin)
-    compiled=compile_bridge(checkpoint,c,caps,name=row['form_json']['name'])
+    reference_scopes = _resolve_reference_scope(conn, checkpoint, c, user_id=user_id,
+        suggestion=state.get('reference_suggestion'),complete=True)
+    compiled=compile_bridge(checkpoint,c,caps,name=row['form_json']['name'],reference_scopes=reference_scopes)
     key=compiled['generation_key']
     generation=_bridge_generation(row,key)
     if generation and generation.get('started') and (not generation.get('failed')
@@ -690,6 +791,8 @@ def prepare_bridge(conn, *, form_draft_id, expected_revision, user_id, is_admin=
         issues=[],notices=list(dict.fromkeys(w for r in resources for w in r.get('warnings', []))),external_assets=[],candidate=candidate,
         preview=dict(body=candidate['skill_spec']['system_prompt'],bundle_files=deepcopy(candidate['skill_spec']['bundle_files'])),
         route=dict(object_type='skill',runtime_mode='deep_agent',execution_protocol='tool_runtime_v1'))
+    if c.get('reference_scope') is not None and state.get('reference_suggestion'):
+        g['reference_suggestion']=deepcopy(state['reference_suggestion'])
     if base:
         from app.services.skill_reference_scope_service import build_candidate
         g['reference_basis']=build_candidate(conn,skill_id=base['skill_id'],file_ids=[r['file_id'] for r in checkpoint.get('reference_bindings',[])],
@@ -719,6 +822,8 @@ def validate_bridge_source(conn, source, user_id, *, is_admin=False, candidate=N
         fail('bridge_source_changed','检查要求或选择已修改，请重新生成这一版。')
     validate_confirmation(checkpoint,g['confirmation'],caps,complete=True)
     validate_samples(conn,g['confirmation'],caps,user_id=user_id,is_admin=is_admin,prior=g['samples'])
+    _resolve_reference_scope(conn, checkpoint, g['confirmation'], user_id=user_id,
+        suggestion=_state(row).get('reference_suggestion'),complete=True)
     _validate_references(conn,row,checkpoint,user_id=user_id,is_admin=is_admin)
     return g
 
