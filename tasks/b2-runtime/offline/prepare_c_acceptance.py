@@ -231,7 +231,7 @@ def collect_snapshot():
     snapshot = dict(code_revision=git('rev-parse', 'HEAD'), dependencies=dependencies, bindings=bindings)
     snapshot['snapshot_hash'] = digest(snapshot)
     snapshot.update(schema_version='b2_c_binding_snapshot/v2', catalog_revision=admin['catalog_revision'],
-        dirty=bool(git('status', '--porcelain', '--untracked-files=no')), branch=git('symbolic-ref', '--short', 'HEAD'))
+        dirty=bool(git('status', '--porcelain', '--untracked-files=no')), branch=git('branch', '--show-current'))
     return snapshot
 
 
@@ -255,7 +255,9 @@ def main():
     group.add_argument('--register-pending', action='store_true')
     group.add_argument('--register-approved', action='store_true')
     args = parser.parse_args()
-    branch = git('symbolic-ref', '--short', 'HEAD')
+    # Empty for detached snapshots; read-only collection is still valid and
+    # registration remains rejected by the authorized-branch check below.
+    branch = git('branch', '--show-current')
     if (args.register_pending or args.register_approved) and branch not in (BRANCH, 'main'):
         parser.error('registration only allowed on an authorized local branch')
     if branch == 'main' and (args.register_pending or args.register_approved) and not args.scope:

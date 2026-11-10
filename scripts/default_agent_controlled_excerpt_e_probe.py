@@ -26,7 +26,10 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 import uuid
 
-import qfo_e_controlled_probe as fixture_probe
+if __package__:
+    from . import qfo_e_controlled_probe as fixture_probe
+else:
+    import qfo_e_controlled_probe as fixture_probe
 
 
 PORTS = dict(fixture_probe.PORTS)

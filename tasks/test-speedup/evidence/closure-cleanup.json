@@ -1,0 +1,41 @@
+{
+  "time": "2026-11-11T07:37:21.944417",
+  "no_force": true,
+  "no_session_termination": true,
+  "previous_cleanup_receipt": "tasks/test-speedup/evidence/stale-database-cleanup.json",
+  "previous_deleted_count": 17,
+  "databases": [
+    {
+      "database": "yxdp2_suite_closure_diag_20261111_test",
+      "bytes": 68410391,
+      "connections_before": 0,
+      "ownership_evidence": "/tmp/yxdp2-test-speedup/diagnose_pollution.py",
+      "deleted": true
+    }
+  ],
+  "clones": [
+    {
+      "path": "/tmp/yxdp2-test-speedup/latest-main",
+      "revision": "66b9375dd286ce521846b4292377ac74ca1896da",
+      "task_owned": true,
+      "deleted": true
+    },
+    {
+      "path": "/tmp/yxdp2-test-speedup/main-9119",
+      "revision": "9119c40868ff6963b62abb2b21f2036a2e5beadd",
+      "task_owned": true,
+      "deleted": true
+    }
+  ],
+  "previous_databases_verified_absent": 17,
+  "remaining_suite_databases": [],
+  "final_object_alternates": [
+    "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/.git/objects"
+  ],
+  "final_acceptance_copy_preserved": true,
+  "final_revision_after_cleanup": "9119c40868ff6963b62abb2b21f2036a2e5beadd",
+  "deleted_count": 1,
+  "bytes_reclaimed": 68410391,
+  "successful": true,
+  "final_commit_object_readable": true
+}

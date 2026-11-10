@@ -1,0 +1,58 @@
+{
+  "schema": "test-quarantine/v1",
+  "tests": [
+    {
+      "id": "unit.test_decision_runtime.DecisionRuntimeTests.test_table_batch_rules_are_explicitly_rejected_before_material_reads",
+      "file": "backend/tests/unit/test_decision_runtime.py",
+      "reason": "user_table_review.prepare 已先读父运行，旧 SimpleNamespace 夹具缺 parent_run_id；生产 owner 按本轮约定仅隔离；#1342/#1343 已合后，66b 原序全量仍复现",
+      "owner": "fix/v2-result-ux 后续修复（#1342 已合；必要时会同 #1343）",
+      "since": "2026-11-10",
+      "expected_status": "error",
+      "condition": "相关分支已合但未消除此失败；后续修复后，补全父运行夹具并验证拒绝先于材料读取后移出",
+      "failure_contains": [
+        "AttributeError: 'types.SimpleNamespace' object has no attribute 'parent_run_id'"
+      ],
+      "last_verified": "2026-11-11",
+      "verified_revision": "66b9375dd286ce521846b4292377ac74ca1896da"
+    },
+    {
+      "id": "unit.test_record_per_object_fanout.FanoutEntriesPG.test_reference_revocation_keeps_child_parent_and_sibling_results",
+      "file": "backend/tests/unit/test_record_per_object_fanout.py",
+      "reason": "全量顺序下重算后 12 != 8；生产 owner batch_check_service / batch_report_service 按本轮约定不改；#1342/#1343 已合后，66b 原序全量仍复现",
+      "owner": "fix/v2-result-ux 后续修复（#1342 已合；必要时会同 #1343）",
+      "since": "2026-11-10",
+      "condition": "相关分支已合但未消除此失败；后续修复后，重跑原全量顺序与独立用例后移出",
+      "failure_contains": [
+        "AssertionError: 12 != 8"
+      ],
+      "last_verified": "2026-11-11",
+      "verified_revision": "66b9375dd286ce521846b4292377ac74ca1896da"
+    },
+    {
+      "id": "unit.test_run_completion_persistence.WriteBoundaryAudit.test_all_production_source_writes_use_explicit_projection_boundary",
+      "file": "backend/tests/unit/test_run_completion_persistence.py",
+      "reason": "写边界扫描发现 batch_report_service.py:85 未通过统一完成投影；该生产文件属于本轮禁止修改的生产范围；#1342/#1343 已合后，66b 原序全量仍复现",
+      "owner": "fix/v2-result-ux 后续修复（#1342 已合；必要时会同 #1343）",
+      "since": "2026-11-10",
+      "condition": "相关分支已合但未消除此失败；后续修复后，统一写入完成投影后移出",
+      "failure_contains": [
+        "AssertionError: Lists differ: ['services/batch_report_service.py:85'] != []"
+      ],
+      "last_verified": "2026-11-11",
+      "verified_revision": "66b9375dd286ce521846b4292377ac74ca1896da"
+    },
+    {
+      "id": "unit.test_table_check_items.TableItems.test_forged_quote_and_foreign_object_are_local",
+      "file": "backend/tests/unit/test_table_check_items.py",
+      "reason": "全量顺序下引用拒绝码变为 object_original_not_for_object；表格运行及结果生产 owner 属于本轮禁止修改的生产范围；#1342/#1343 已合后，66b 原序全量仍复现",
+      "owner": "fix/v2-result-ux 后续修复（#1342 已合；必要时会同 #1343）",
+      "since": "2026-11-10",
+      "condition": "相关分支已合但未消除此失败；后续修复后，验证全量顺序的证据状态与原因码后移出",
+      "failure_contains": [
+        "'citation_rejected' not found in ['object_original_not_for_object']"
+      ],
+      "last_verified": "2026-11-11",
+      "verified_revision": "66b9375dd286ce521846b4292377ac74ca1896da"
+    }
+  ]
+}

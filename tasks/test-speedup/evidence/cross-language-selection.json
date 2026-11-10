@@ -1,0 +1,17 @@
+{
+  "changed": "frontend/src/components/skill-editor/workflow-mode/v2/workflow-v2-definition.ts",
+  "before": {
+    "backend_modules": 3,
+    "contract_selected": false
+  },
+  "after": {
+    "backend_modules": 73,
+    "contract_selected": true,
+    "reason": [
+      "frontend/src/components/skill-editor/workflow-mode/v2/workflow-v2-definition.ts",
+      "backend/tests/unit/test_capability_library_service.py"
+    ]
+  },
+  "unit_regressions": 24,
+  "unit_log": "/Users/ryan/.yxdp2/logs/test-speedup-20261110/preflight/cross-language-unit.log"
+}

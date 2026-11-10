@@ -88,6 +88,10 @@ def query_fixture(n, service=tool, *, measurement=False):
 
 
 def replay_query(n, service=tool, *, measurement=False, observer=None):
+    # Availability lazily imports this validator. Load its real DB bindings
+    # before the scoped provider patch, so it cannot retain the replay's mock.
+    from app.services import document_table_page_safety_service  # noqa: F401
+
     base, context, units, invocation, resolved = query_fixture(n, service, measurement=measurement)
     callbacks = []
     def measure(inv, result, projection):

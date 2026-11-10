@@ -1,0 +1,36 @@
+--- /Users/ryan/.yxdp2/ops/safe_merge.sh.bak-test-speedup-20261111-002950	2026-11-04 13:25:56
++++ /Users/ryan/.yxdp2/ops/safe_merge.sh	2026-11-11 00:29:50
+@@ -33,6 +33,24 @@
+ python3 -c "import json; json.load(open('scripts/acceptance/offline_manifest.json'))"
+ if git grep -n -E "^(<<<<<<<|>>>>>>>) " -- scripts backend frontend >/dev/null; then echo "【停止】发现冲突标记"; exit 3; fi
+ for pair in agent-runtime/node_modules backend/.venv frontend/node_modules; do [ -e "$pair" ] || ln -s $MAIN/$pair $pair; done
++# TEST_SPEEDUP_GATE_BEGIN: validation only; commit/push/merge stay outside this block.
++if [ -f scripts/dev/test-affected.sh ]; then
++  TASK_MERGE_REPORT="$S/test-runs/$(basename "$W")-$(date +%Y%m%d-%H%M%S)-$$"
++  LOG="$S/safe-merge-$(basename "$W").log"
++  if [ "${FULL:-0}" = "1" ] || [ "${PERF:-0}" = "1" ]; then
++    TASK_MERGE_COMMAND=(scripts/dev/test-full.sh)
++  else
++    TASK_MERGE_COMMAND=(scripts/dev/test-affected.sh origin/main)
++  fi
++  if ! PYTHON_BIN="$MAIN/backend/.venv/bin/python" "${TASK_MERGE_COMMAND[@]}" --report-dir "$TASK_MERGE_REPORT" > "$LOG" 2>&1; then
++    tail -3 "$LOG"
++    echo "【停止】新测试门禁失败，见 $TASK_MERGE_REPORT/summary.json；不按旧 known-failures 豁免"
++    exit 8
++  fi
++  tail -1 "$LOG"
++else
++  # Transitional only: concurrent branches before test-speedup reaches origin/main.
++  echo "[兼容旧分支] 未包含 test-affected.sh，保留原验收；本批合 main 后移除此兼容段"
+ export PGPASSWORD=postgres; DB="sm_$(basename $W | tr -c 'a-z0-9' '_')_$(date +%H%M%S)_test"
+ psql -h 127.0.0.1 -U postgres -qc "CREATE DATABASE $DB"
+ LOG=$S/safe-merge-$(basename $W).log
+@@ -93,6 +111,8 @@
+   [ -z "$NEWFAIL" ] || { echo "【停止】相关单测有主干已知清单外的失败，见 $RELLOG:"; echo "$NEWFAIL"; exit 8; }
+   echo "[相关单测] 失败均在主干已知失败清单内"
+ fi
++fi
++# TEST_SPEEDUP_GATE_END
+ git push -q -u origin HEAD
+ # 重跑时 PR 已存在就沿用（推送已更新它）
+ gh pr view --json number >/dev/null 2>&1 || gh pr create --title "$TITLE" --body-file "$BODY" >/dev/null

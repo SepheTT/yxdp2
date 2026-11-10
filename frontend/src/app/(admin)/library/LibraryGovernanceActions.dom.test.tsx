@@ -70,6 +70,15 @@ require.cache[linkPath] = {
   },
 } as never;
 
+// The admin menu now also reads the pending text-supplement count. Keep this
+// DOM contract offline rather than issuing a request to the local application.
+const apiPath = require.resolve("../../../lib/api");
+const api = require(apiPath);
+require.cache[apiPath] = {
+  id: apiPath, filename: apiPath, loaded: true,
+  exports: { ...api, getSupplementQueue: async () => ({ items: [], actionable_pending_count: 0, total: 0 }) },
+} as never;
+
 async function run() {
   const { cleanup, fireEvent, render, waitFor, within } = await import("@testing-library/react");
   const { LibraryManagementMenu } = await import("./LibraryManagementMenu");
@@ -133,6 +142,7 @@ async function run() {
     const { items } = await openMenu("admin");
     assert.deepEqual(items, [
       "文档知识任务",
+      "正文补录待确认",
       "资料提交与审批 /kb-submissions",
       "规则工作台 /rule-assets",
       "知识库管理 /kb",

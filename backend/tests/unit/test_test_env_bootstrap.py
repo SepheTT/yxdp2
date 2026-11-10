@@ -46,6 +46,8 @@ class TestEnvironmentBootstrapTests(unittest.TestCase):
         self.assertTrue(test_env.validate_test_pg_dsn(initial["PG_DSN"]))
         self.assertTrue(test_env.validate_test_redis_url(initial["REDIS_URL"]))
         self.assertTrue(Path(initial["STORAGE_ROOT"]).is_relative_to(Path(tempfile.gettempdir())))
+        self.assertEqual(initial["external_config_keys_present"], [])
+        self.assertEqual(initial["frontend_api_base"], "http://127.0.0.1:1/api/v1")
 
     def test_production_database_and_redis_db0_are_rejected(self):
         with self.assertRaises(ValueError):

@@ -1,0 +1,126 @@
+{
+  "time": "2026-11-11T06:27:45.900650",
+  "group2_modules_before_target": 149,
+  "binary_split": {
+    "first_half_module_range": [
+      0,
+      75
+    ],
+    "second_half_module_range": [
+      75,
+      149
+    ]
+  },
+  "polluting_test": "unit.test_deep_retrieval_reviewer_reserve.ReviewerReserveShapeTests.test_all_eight_frozen_full_results_and_every_shape_equal",
+  "polluting_helper": "backend/tests/unit/test_deep_retrieval_query_step.py:replay_query",
+  "consumer": "app.services.document_source_reading_service.read_bound_projection_availability",
+  "captured_binding": "app.services.document_table_page_safety_service.fetch_one",
+  "mock_response": {
+    "stats_json": {
+      "chunk_count": 20
+    }
+  },
+  "unsafe_result": {
+    "state": "indeterminate",
+    "content": ""
+  },
+  "observed_batch": [
+    "摘要：",
+    "摘要："
+  ],
+  "expected_batch": [
+    "摘要：第一份正文",
+    "摘要：第二份正文"
+  ],
+  "source_fix_alone_verified_before_reader_fixture_change": true,
+  "source_fix": "load the real validator dependency before the scoped database provider patch",
+  "reader_fix": "answer safety-module fetch_one/fetch_all with the existing SQL-shaped fixture under the same patch context",
+  "records": {
+    "half-first": {
+      "receipt": "/Users/ryan/.yxdp2/logs/test-speedup-20261110/closure-20261111/half-first.json",
+      "sha256": "4f4c405576e773794fd87d44f3723e40ba098dc55106acdfa4ca34e62d83f5bc",
+      "tests_run": 895,
+      "status": {
+        "passed": 890,
+        "skipped": 5
+      },
+      "missing": [],
+      "extra": []
+    },
+    "half-second": {
+      "receipt": "/Users/ryan/.yxdp2/logs/test-speedup-20261110/closure-20261111/half-second.json",
+      "sha256": "fcddaf674882d44688725108231dc903d6f3e202f064266a91574c8eaecaf7df",
+      "tests_run": 767,
+      "status": {
+        "passed": 765,
+        "skipped": 8,
+        "failed": 1
+      },
+      "missing": [],
+      "extra": []
+    },
+    "minimal-before": {
+      "receipt": "/Users/ryan/.yxdp2/logs/test-speedup-20261110/closure-20261111/minimal-before.json",
+      "sha256": "762e8c5acc24019a1ebb3ac7f2a62600963cc66d0074d14cd0b34bab07cd8d45",
+      "tests_run": 2,
+      "status": {
+        "passed": 1,
+        "failed": 1
+      },
+      "missing": [],
+      "extra": []
+    },
+    "source-fixed-bindings": {
+      "receipt": "/Users/ryan/.yxdp2/logs/test-speedup-20261110/closure-20261111/source-fixed-bindings.json",
+      "sha256": "2d66a5c7368cc9f0aeea1e7b67bee05241b7fa755955774fead2b2c60f139551",
+      "tests_run": 10,
+      "status": {
+        "passed": 10
+      },
+      "missing": [],
+      "extra": []
+    },
+    "catalog-before": {
+      "receipt": "/Users/ryan/.yxdp2/logs/test-speedup-20261110/closure-20261111/catalog-before.json",
+      "sha256": "f0d8ee0bda37ef89567d24bf64b29cf54538eeb6c04d48abcc871b9b4815ffdc",
+      "tests_run": 2,
+      "status": {
+        "failed": 1,
+        "passed": 1
+      },
+      "missing": [],
+      "extra": []
+    },
+    "catalog-after": {
+      "receipt": "/Users/ryan/.yxdp2/logs/test-speedup-20261110/closure-20261111/catalog-after.json",
+      "sha256": "e0e89b2ec1b941a26144cada36ab83dc1c11504a51bad577a9c55d6ef89e62de",
+      "tests_run": 72,
+      "status": {
+        "passed": 72
+      },
+      "missing": [],
+      "extra": []
+    }
+  },
+  "independent_environment_fixture": {
+    "test": "unit.test_patient_record_material_blocks.DeclarationTests.test_catalog_generated_and_save_validation_uses_same_definition",
+    "reason": "general_engine_disabled",
+    "observed_environment": "FEATURE_GENERAL_ENGINE absent; production default false",
+    "fix": "scope catalogue settings to feature_general_engine=true and deep_agent_tool_runtime_enabled=true with a restored method-level patch",
+    "production_default_unchanged": true,
+    "first_group_diagnostic": "/Users/ryan/.yxdp2/logs/test-speedup-20261110/closure-20261111/group2-inherited-feature-failed/result.json"
+  },
+  "group2_original_order": {
+    "receipt": "/Users/ryan/.yxdp2/logs/test-speedup-20261110/closure-20261111/group2/result.json",
+    "tests_run": 3817,
+    "seconds": 507.812,
+    "modules": 319,
+    "status": {
+      "passed": 3809,
+      "skipped": 24
+    },
+    "missing": [],
+    "extra": [],
+    "plan_identical_to_failed_group": true
+  }
+}

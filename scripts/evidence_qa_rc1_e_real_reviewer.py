@@ -23,10 +23,10 @@ import time
 from typing import Any
 import uuid
 
-try:
+if __package__:
+    from . import default_agent_controlled_excerpt_e_real as base
+else:
     import default_agent_controlled_excerpt_e_real as base
-except ModuleNotFoundError:  # Imported as scripts.evidence_qa_rc1_e_real_reviewer in conformance tests.
-    from scripts import default_agent_controlled_excerpt_e_real as base
 
 
 REPO = Path(__file__).resolve().parents[1]

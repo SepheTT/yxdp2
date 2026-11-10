@@ -356,21 +356,27 @@ class CatalogPg(unittest.TestCase):
             'pending',1,NULL,%s::jsonb,default_retrieval_excluded FROM kb_documents WHERE doc_id='d' ''',
             (json.dumps(dict(product=dict(generic_name='无关药片',approval_number='OTHER'))),))
         absent = dict(self.row, name='缺货药片',approval_number='REQUEST')
-        for product, expected in [
-                (dict(generic_name='无关药片',approval_number='OTHER'), 'no_drug_label'),
-                (dict(generic_name='缺货药注射液',approval_number='OTHER'), 'label_catalog_identity_incomplete'),
-                (dict(generic_name='无关药片',approval_number='REQUEST'), 'label_catalog_identity_incomplete'),
-                (dict(approval_number='OTHER'), 'label_catalog_identity_incomplete')]:
+        # A related draft has the more specific "unconfirmed" refusal; only
+        # an unidentified draft needs the catalogue-completeness refusal.
+        # Both paths must still withhold original label content.
+        for product, expected, complete in [
+                (dict(generic_name='无关药片',approval_number='OTHER'), 'no_drug_label', True),
+                (dict(generic_name='缺货药注射液',approval_number='OTHER'), 'label_unconfirmed', False),
+                (dict(generic_name='无关药片',approval_number='REQUEST'), 'label_unconfirmed', False),
+                (dict(approval_number='OTHER'), 'label_catalog_identity_incomplete', False)]:
             with self.subTest(product=product), self.conn.transaction(force_rollback=True):
                 self.conn.execute("UPDATE kb_documents SET identity_card_draft_json=%s::jsonb WHERE doc_id='pending'",
                     (json.dumps(dict(product=product)),))
+                self.assertEqual(cards.catalog_complete(self.conn, 'actor', absent), complete)
                 cards.freeze(self.conn,'run','actor',[absent])
                 record = LabelReader(self.conn,'run','actor',HostReceiptRegistry(request_id='test',run_id='run'))(absent)
                 self.assertEqual(record['reason_codes'],[expected])
+                self.assertEqual(record['results'], [])
                 with patch.object(tools,'label_package',return_value=(None,['label_package_unavailable'])):
                     built,dispatch,_=self.generic_tool()
                     result=built.dispatch('read_drug_label',dict(name=absent['name'],approval_number='REQUEST',sections=['适应症'])).payload
                 self.assertIn(expected,result['reason_codes'])
+                self.assertEqual(result['results'], [])
                 self.assertFalse(dispatch.reference_tool_gaps)
 
     def test_generic_tool_scope_never_replaces_record_selections(self):

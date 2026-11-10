@@ -1,0 +1,20 @@
+{
+  "shared_prefixes": [
+    "backend/app/core/", "backend/app/schemas/", "backend/tests/support/",
+    "backend/tests/__init__.py", "backend/tests/unit/__init__.py",
+    "backend/tests/integration/__init__.py", "scripts/dev/test_",
+    "scripts/dev/test-", "scripts/dev/suite_runner.py", "scripts/dev/affected_tests.py", "scripts/acceptance/", ".github/",
+    "frontend/src/lib/api.ts", "frontend/src/lib/api/",
+    "frontend/src/lib/product-capability-registry.json", ".env", "Dockerfile", "docker-compose",
+    "frontend/src/components/ui/", "frontend/src/components/layout/"
+  ],
+  "shared_names": [
+    "AGENTS.md", "CLAUDE.md", "pyproject.toml", "requirements.txt",
+    "package.json", "package-lock.json", "tsconfig.json", "next.config.js",
+    "next.config.mjs", "Dockerfile", "docker-compose.yml", "compose.yml"
+  ],
+  "smoke_modules": [
+    "unit.test_forbidden_models", "unit.test_check_items_contract",
+    "unit.test_test_env_bootstrap"
+  ]
+}

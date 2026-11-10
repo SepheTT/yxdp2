@@ -181,6 +181,23 @@ def bootstrap() -> None:
     # discover run errors in their setUpClass and they never actually execute.
     os.environ["TEST_PG_DSN"] = dsn
 
+    # An ignored .env is insufficient when the developer shell exports live
+    # asset paths and opt-in feature flags. Tests own their scenarios; restore
+    # these settings to code defaults before any app or frontend subprocess.
+    external_config = {
+        "LABEL_LIBRARY_PACKAGE", "CHECK_RUNNER_LABEL_PACKAGE",
+        "DEFAULT_AGENT_COMPOSABLE_QFO_ENABLED", "DEFAULT_AGENT_JSON_REVIEW_ENABLED",
+        "DOCUMENT_SOURCE_QUOTE_EXPERIMENT_ENABLED", "KNOWLEDGE_DOCUMENT_VISUAL_MODE",
+    }
+    for key in tuple(os.environ):
+        if key in external_config or key.startswith("NEXT_PUBLIC_"):
+            os.environ.pop(key, None)
+    # DOM subprocesses must not use api.ts's live localhost:8000 fallback.
+    # Tests mock fetch/API methods; an omitted mock fails against a closed port.
+    isolated_api = "http://127.0.0.1:1/api/v1"
+    os.environ["NEXT_PUBLIC_API_BASE_URL"] = isolated_api
+    os.environ["API_INTERNAL_URL"] = isolated_api
+
     # The existing isolated-Redis fixture owns a private loopback process and
     # its cleanup.  Never share the application's Redis instance, even on DB 15.
     redis_url = os.environ.get("TEST_REDIS_URL")
@@ -259,6 +276,11 @@ def bootstrap() -> None:
         key: os.environ[key]
         for key in ("YXDP2_TEST_MODE", "LLM_MOCK_MODE", "PG_DSN", "REDIS_URL", "STORAGE_ROOT")
     }
+    builtins._yxdp2_test_bootstrap_env["external_config_keys_present"] = sorted(
+        key for key in os.environ if key in external_config or (
+            key.startswith("NEXT_PUBLIC_") and key != "NEXT_PUBLIC_API_BASE_URL")
+    )
+    builtins._yxdp2_test_bootstrap_env["frontend_api_base"] = isolated_api
     builtins._yxdp2_test_bootstrap_done = True
 
 

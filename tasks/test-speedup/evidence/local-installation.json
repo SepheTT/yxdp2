@@ -1,0 +1,24 @@
+{
+  "safe_merge_sha256": "ba427f543cf2918911fa14185f0138414862a3547c1fc5e7ee0c69a30bf6b016",
+  "safe_merge_matches_routing_proof": true,
+  "installed_scripts_match": {
+    "test_nightly.py": true,
+    "test-nightly.sh": true
+  },
+  "calendar": {
+    "Hour": 2,
+    "Minute": 30
+  },
+  "session": "Aqua",
+  "run_at_load": false,
+  "loaded": false,
+  "load_returncode": 113,
+  "backups": [
+    "safe_merge.sh.bak-test-speedup-20261111-002950",
+    "README.md.bak-test-speedup-20261110-235407"
+  ],
+  "main_checkout_edited": false,
+  "time": "2026-11-11T06:35:10.409751",
+  "state_checked_read_only": true,
+  "load_state_log": "/Users/ryan/.yxdp2/logs/test-speedup-20261110/closure-20261111/nightly-load-state.txt"
+}

@@ -1,0 +1,32 @@
+{
+  "revision": "9119c40868ff6963b62abb2b21f2036a2e5beadd",
+  "discover": 16326,
+  "runner": 16326,
+  "modules": 1283,
+  "unique_ids": 16306,
+  "duplicates": {
+    "unit.test_authoring_runtime_bridge_pg.BridgePGTests.test_all_retained_names_survive_refresh_but_never_filter_or_create_a_version": 2,
+    "unit.test_authoring_runtime_bridge_pg.BridgePGTests.test_cas_duplicate_conflict_incomplete_and_cross_owner": 2,
+    "unit.test_authoring_runtime_bridge_pg.BridgePGTests.test_committed_version_recovers_after_lost_final_receipt_and_redis_expiry": 2,
+    "unit.test_authoring_runtime_bridge_pg.BridgePGTests.test_effective_edit_invalidates_new_generation_keeps_saved_version": 2,
+    "unit.test_authoring_runtime_bridge_pg.BridgePGTests.test_forged_or_stripped_questionnaire_provenance_does_not_open_sessions": 2,
+    "unit.test_authoring_runtime_bridge_pg.BridgePGTests.test_member_generate_exposes_pending_original_gate_then_accepts_five_scoped_proofs": 2,
+    "unit.test_authoring_runtime_bridge_pg.BridgePGTests.test_name_acl_and_source_change_rechecked_before_duplicate_generation": 2,
+    "unit.test_authoring_runtime_bridge_pg.BridgePGTests.test_new_proposal_defaults_to_full_background_through_save_and_generation": 2,
+    "unit.test_authoring_runtime_bridge_pg.BridgePGTests.test_pending_optional_writing_keeps_generation_and_double_complete_does_not_duplicate": 2,
+    "unit.test_authoring_runtime_bridge_pg.BridgePGTests.test_real_enumerator_candidates_preview_unknown_rows_and_exact_names": 2,
+    "unit.test_authoring_runtime_bridge_pg.BridgePGTests.test_real_reference_withdrawal_and_ambiguous_use_guard": 2,
+    "unit.test_authoring_runtime_bridge_pg.BridgePGTests.test_reference_scope_save_reload_two_versions_and_reconfirmation_on_drift": 2,
+    "unit.test_authoring_runtime_bridge_pg.BridgePGTests.test_reference_suggestions_are_explicit_cached_saved_and_version_bound": 2,
+    "unit.test_authoring_runtime_bridge_pg.BridgePGTests.test_relevant_confirmation_refresh_generation_and_version_baseline_keep_selection": 2,
+    "unit.test_authoring_runtime_bridge_pg.BridgePGTests.test_retry_old_failed_confirmation_after_another_success_revises_one_skill": 2,
+    "unit.test_authoring_runtime_bridge_pg.BridgePGTests.test_runtime_readiness_and_missing_approved_profile_cannot_be_bypassed": 2,
+    "unit.test_authoring_runtime_bridge_pg.BridgePGTests.test_saved_version_preview_dispatches_exact_version_and_rejects_other_owner": 2,
+    "unit.test_authoring_runtime_bridge_pg.BridgePGTests.test_stale_capabilities_get_new_suggestions_and_preserve_old_confirmation": 2,
+    "unit.test_authoring_runtime_bridge_pg.BridgePGTests.test_two_complete_b1_drafts_apply_reopen_exact_unpublished_declarations": 2,
+    "unit.test_authoring_runtime_bridge_pg.BridgePGTests.test_version_history_and_trial_recovery_are_bound_to_exact_saved_generation": 2
+  },
+  "runner_only": [],
+  "discover_only": [],
+  "identical": true
+}

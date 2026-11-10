@@ -16,6 +16,16 @@ ROOT = Path(__file__).resolve().parents[3]
 DOC_DIR = ROOT / "docs" / "skill-authoring"
 
 
+def _entry_content(path: Path) -> str:
+    content = path.read_text(encoding="utf-8")
+    if path.name == "CLAUDE.md":
+        # Claude loads this standalone directive inline. Validate the rules it
+        # actually sees, retaining duplicate/forbidden-wording checks below.
+        content = re.sub(r"^@AGENTS\.md$", lambda _: (path.parent / "AGENTS.md").read_text(encoding="utf-8"),
+                         content, flags=re.MULTILINE)
+    return content
+
+
 def _non_comment_lines(content: str, *, skip_hash_comments: bool) -> list[str]:
     return [
         line
@@ -292,7 +302,7 @@ class TestRepoEntryFactualCorrections(unittest.TestCase):
     ENTRY_FILES = (ROOT / "CLAUDE.md", ROOT / "AGENTS.md")
 
     def _entry_contents(self) -> list[tuple[Path, str]]:
-        return [(path, path.read_text(encoding="utf-8")) for path in self.ENTRY_FILES]
+        return [(path, _entry_content(path)) for path in self.ENTRY_FILES]
 
     def test_old_absolutized_evidence_and_audit_claims_are_gone(self) -> None:
         banned = (
@@ -331,8 +341,8 @@ class TestRepoEntryFactualCorrections(unittest.TestCase):
             "Evidence enforcement is runtime-specific",
             "Audit metadata is runtime- and lifecycle-specific",
         )
-        claude = (self.ENTRY_FILES[0]).read_text(encoding="utf-8")
-        agents = (self.ENTRY_FILES[1]).read_text(encoding="utf-8")
+        claude = _entry_content(self.ENTRY_FILES[0])
+        agents = _entry_content(self.ENTRY_FILES[1])
         for marker in markers:
             self.assertEqual(
                 _extract(claude, marker),
@@ -372,7 +382,7 @@ class TestSkillAuthoringEntryProtocol(unittest.TestCase):
 
     def test_entry_files_contain_skill_authoring_trigger_before_commands(self) -> None:
         for path in self.ENTRY_FILES:
-            content = path.read_text(encoding="utf-8")
+            content = _entry_content(path)
             self.assertEqual(
                 content.count("### Skill Authoring"),
                 1,
