@@ -84,14 +84,70 @@ class FieldSelector(ContentModel):
         return self
 
 
+class ReferenceRange(ContentModel):
+    chunk_id: str = Field(min_length=1, max_length=160)
+    unit_id: str = Field(min_length=1, max_length=160)
+    start: int = Field(ge=0)
+    end: int = Field(gt=0)
+    text_hash: str = Field(pattern=r'^[0-9a-f]{64}$')
+    page_no: int = Field(ge=1)
+    order: int = Field(ge=0)
+
+    @model_validator(mode='after')
+    def valid_range(self):
+        if self.end <= self.start:
+            raise ValueError('reference_scope_range_invalid')
+        return self
+
+
+class ReferenceClause(ContentModel):
+    title: str = Field(min_length=1, max_length=500)
+    pages: list[int] = Field(min_length=1)
+    chunk_ids: list[str] = Field(min_length=1)
+
+
+class ConfirmedReferenceScope(ContentModel):
+    schema_version: Literal['confirmed_reference_scope/v1']
+    # The existing document identity owner supplies parse/projection/IR hashes;
+    # file identity is pinned as well. The runtime rechecks every member.
+    identity: dict
+    ranges: list[ReferenceRange] = Field(min_length=1, max_length=10000)
+    title: str = Field(min_length=1, max_length=500)
+    clauses: list[ReferenceClause] | None = None
+    scope_hash: str = Field(pattern=r'^[0-9a-f]{64}$')
+
+    @model_validator(mode='after')
+    def valid_scope(self):
+        value = self.model_dump()
+        if (digest({k:v for k,v in value.items() if k != 'scope_hash'}) != self.scope_hash
+                or len({r.chunk_id for r in self.ranges}) != len(self.ranges)):
+            raise ValueError('reference_scope_invalid')
+        if self.clauses is not None:
+            ids = [c for clause in self.clauses for c in clause.chunk_ids]
+            pages = {r.chunk_id:r.page_no for r in self.ranges}
+            if (len(ids) != len(set(ids)) or set(ids) != set(pages)
+                    or any(sorted(set(pages.get(c) for c in clause.chunk_ids)) != clause.pages for clause in self.clauses)):
+                raise ValueError('reference_scope_clauses_invalid')
+        identity = self.identity
+        if (not isinstance(identity.get('exact'), dict)
+                or any(not identity.get(k) for k in ('file_id','file_hash','document_ir_hash','projection_identity_hash','projection_hash'))
+                or any(not identity['exact'].get(k) for k in ('doc_id','active_parse_run_id','active_projection_id'))):
+            raise ValueError('reference_scope_identity_required')
+        return self
+
+
 class ReferenceSelector(ContentModel):
     doc_id: str = Field(min_length=1, max_length=160)
     section_path: list[str] | None = None
+    confirmed_scope: ConfirmedReferenceScope | None = None
 
     @model_validator(mode='after')
     def validate_path(self):
         if not self.doc_id.strip() or self.section_path == [] or any(not p.strip() for p in self.section_path or []):
             raise ValueError('packet_reference_selector_invalid')
+        if self.confirmed_scope and (self.section_path is not None
+                or self.confirmed_scope.identity['exact']['doc_id'] != self.doc_id):
+            raise ValueError('reference_scope_selector_invalid')
         return self
 
 
@@ -320,6 +376,9 @@ def validate_packet_declaration(version, *, field_catalog=None, authorized_doc_i
         # Pending policy/associations are content, never an evidence grant. PR1
         # freezes them; require_packet_executor prevents all consumption.
         selectors = (content.get('focus_fields') or []) + (content['input_scope'].get('fields') or [])
+        if cfg['packet_execution']['mode'] != 'per_check_packet/v2' and any(
+                r.get('confirmed_scope') is not None for r in content.get('references') or []):
+            raise ValueError('reference_scope_requires_packet_v2')
         if cfg['packet_execution']['mode'] != 'per_check_packet/v2' and any(
                 (s.get('record_source') or {}).get('mode') == 'entire_input' for s in selectors):
             raise ValueError('packet_entire_input_requires_v2')

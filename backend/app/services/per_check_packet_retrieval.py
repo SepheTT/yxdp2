@@ -43,8 +43,12 @@ def select_references(check, manifest):
             gaps.append('packet_reference_outside_scope')
         elif reference.get('gap') or not reference.get('exact') or not reference.get('document_name'):
             gaps.append('packet_reference_unavailable')
+        elif selector.get('confirmed_scope') and selector['confirmed_scope']['identity']['exact'] != reference['exact']:
+            gaps.append('packet_reference_scope_reconfirmation_required')
         else:
             row = dict(reference, section_path=selector.get('section_path'))
+            if selector.get('confirmed_scope') is not None:
+                row['confirmed_scope'] = deepcopy(selector['confirmed_scope'])
             if row not in result:
                 result.append(row)
     if selected != [] and not result and not gaps:
@@ -256,8 +260,20 @@ def prepare_v2_references(conn, host, frozen, check, authority):
     refs, gaps = select_references(check, frozen['references'])
     if not refs:
         return [], gaps
+    confirmed = any(r.get('confirmed_scope') is not None for r in refs)
+    def current_scope():
+        try:
+            reference_scope(conn, host, refs)
+            return True
+        except ValueError as exc:
+            if not confirmed or isinstance(exc, ItemIdentityError):
+                raise
+            return False
+    def reconfirm():
+        return [], list(dict.fromkeys([*gaps, 'packet_reference_scope_reconfirmation_required']))
     authority()
-    reference_scope(conn, host, refs)
+    if not current_scope():
+        return reconfirm()
     registry = host.item_input.registry
     minter = _build_generic_kb_receipt_minter(registry, channel='packet_reference')
     actor = load_user(conn, host.item_input.context['user_id'])
@@ -267,27 +283,35 @@ def prepare_v2_references(conn, host, frozen, check, authority):
         kb_search_audit=[], kb_read_progress={})
     tasks = []
     for r in refs:
-        if r.get('section_path'):
-            tasks.append((r['doc_id'], dict(document_name=r['document_name'], section_path=r['section_path'])))
+        if r.get('confirmed_scope') is not None:
+            tasks.append((r['doc_id'], dict(document_name=r['document_name']), r['confirmed_scope']))
+        elif r.get('section_path'):
+            tasks.append((r['doc_id'], dict(document_name=r['document_name'], section_path=r['section_path']), None))
         else:
             execute = build_search_skill_kb_payload_executor(conn, skill_id=frozen['skill_id'],
                 bound_doc_ids=[r['doc_id']], linearrag_trace=[], actor_user_id=actor.user_id, query_title_context=True)
             query = build_packet_query(check, [], [r], frozen['field_catalog'])['query']
             found = execute(dict(query=query, top_k=TOP_K, _runtime_general_run_id=host.run_id))
-            tasks.extend((r['doc_id'], dict(source_chunk_id=h['source_chunk_id'])) for h in found.get('results', [])
+            tasks.extend((r['doc_id'], dict(source_chunk_id=h['source_chunk_id']), None) for h in found.get('results', [])
                 if h.get('document_id') == r['doc_id'])
             if not found.get('results'):
                 gaps.append('packet_reference_unavailable')
     materials = []
-    for doc_id, args in tasks:
-        tool = build_read_skill_kb_section_tool(conn, receipt_minter=minter, bound_document_id=doc_id)
+    for doc_id, args, confirmed_scope in tasks:
+        options = dict(confirmed_reference_scope=confirmed_scope) if confirmed_scope is not None else {}
+        tool = build_read_skill_kb_section_tool(conn, receipt_minter=minter, bound_document_id=doc_id, **options)
         executor = tool.build_executor(ctx, dispatch)
         seen = set()
         while True:
             authority()
-            reference_scope(conn, host, refs)
+            if not current_scope():
+                return reconfirm()
             result = executor(dict(args, max_chars=MAX_CHARS)).payload
             if result.get('ok') is False:
+                if confirmed_scope is not None:
+                    # No partial confirmed set may escape after identity/hash/
+                    # permission drift, and there is no retrieval fallback.
+                    return reconfirm()
                 gaps.append('packet_reference_read_failed')
                 break
             for hit in result.get('results', []):
@@ -307,5 +331,6 @@ def prepare_v2_references(conn, host, frozen, check, authority):
                 raise ItemIdentityError('packet_reference_continuation_stalled')
             seen.add(token)
             args = dict(continuation=token)
-    reference_scope(conn, host, refs)
+    if not current_scope():
+        return reconfirm()
     return materials, list(dict.fromkeys(gaps))

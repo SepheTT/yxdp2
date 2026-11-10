@@ -287,6 +287,97 @@ class BridgePGTests(unittest.TestCase):
         with self.assertRaises(forms.AuthoringFormError):self.generate(d,p)
         with self.connection() as conn:self.assertEqual(conn.execute('SELECT count(*) AS n FROM skill_versions WHERE skill_id=%s',(result['skill_id'],)).fetchone()['n'],1)
 
+    def test_reference_scope_save_reload_two_versions_and_reconfirmation_on_drift(self):
+        from app.services import authoring_reference_scope as reference_owner
+        from tests.unit.test_authoring_reference_scope import proposal_fixture
+        fid=self.file(formal=True);a=FIX['answers']('medication')
+        a['C3']['standards'][0].update(mode='combined',parts=['reference','own'],file_ids=[fid])
+        d=self.complete(self.confirmed(basis=[fid],answers=a))[0]
+        with self.connection() as conn:
+            doc=conn.execute('SELECT doc_id FROM kb_documents WHERE source_file_id=%s',(fid,)).fetchone()['doc_id']
+        proposal=proposal_fixture(fid,doc)
+        with patch.object(reference_owner,'propose',side_effect=lambda *args,**kwargs:deepcopy(proposal)):
+            payload=self.choices(d)
+            payload['confirmation']['reference_roles']=[dict(aspect_id='aspect:0',file_id=fid,role='standard')]
+            saved=self.save(d,payload)
+            self.assertEqual(saved['confirmation']['reference_scope'],payload['confirmation']['reference_scope'])
+            reopened=self.client().get(self.path(d)+'/bridge').json()['data']
+            self.assertEqual(reopened['confirmation'],saved['confirmation'])
+            first=self.generate(d,self.prepare(d))
+            with self.connection() as conn:
+                original=conn.execute('SELECT output_schema_json FROM skill_versions WHERE skill_version_id=%s',(first['version_id'],)).fetchone()['output_schema_json']
+            payload.update(expected_bridge_revision=saved['bridge_revision'],request_id=str(uuid4()))
+            payload['confirmation']['reference_scope']['selected_ids'].append(proposal['entries'][1]['id'])
+            payload['confirmation']['reference_scope']['by_aspect']['aspect:0'].append(proposal['entries'][1]['id'])
+            saved=self.save(d,payload)
+            second=self.generate(d,self.prepare(d))
+            self.assertNotEqual(first['version_id'],second['version_id'])
+            with self.connection() as conn:
+                self.assertEqual(conn.execute('SELECT output_schema_json FROM skill_versions WHERE skill_version_id=%s',(first['version_id'],)).fetchone()['output_schema_json'],original)
+                newer=json.loads(conn.execute('SELECT output_schema_json FROM skill_versions WHERE skill_version_id=%s',(second['version_id'],)).fetchone()['output_schema_json'])
+            old=json.loads(original)['result_contract']['checks'][0]['references'][0]['confirmed_scope']
+            new=newer['result_contract']['checks'][0]['references'][0]['confirmed_scope']
+            self.assertNotEqual(old['scope_hash'],new['scope_hash'])
+            proposal['proposal_hash']='e'*64
+            stale=self.client().get(self.path(d)+'/bridge').json()['data']
+            self.assertFalse(stale['confirmation_current'])
+            self.assertEqual(stale['stale_reason'],'bridge_reference_scope_changed')
+            payload.update(expected_bridge_revision=saved['bridge_revision'],request_id=str(uuid4()))
+            response=self.save(d,payload,status=409)
+            self.assertIn('重新确认',response.text)
+            self.prepare(d,status=409)
+
+    def test_reference_suggestions_are_explicit_cached_saved_and_version_bound(self):
+        from app.services import authoring_reference_scope as owner
+        from tests.unit.test_authoring_reference_scope import proposal_fixture
+        fid=self.file(formal=True);answers=FIX['answers']('medication')
+        answers['C3']['standards'][0].update(mode='combined',parts=['reference','own'],file_ids=[fid])
+        d=self.complete(self.confirmed(basis=[fid],answers=answers))[0]
+        with self.connection() as conn:
+            doc=conn.execute('SELECT doc_id FROM kb_documents WHERE source_file_id=%s',(fid,)).fetchone()['doc_id']
+        catalog=proposal_fixture(fid,doc)
+        result=dict(schema_version=owner.ALGORITHM,catalog_hash=catalog['catalog_hash'],aspects=deepcopy(catalog['aspects']),model_calls=1)
+        result['aspects'][0]['possible']=[dict(id=catalog['entries'][1]['id'],reason='需作者核对',dependency='exception')]
+        result['hash']=owner.digest(result)
+        catalog.update(status='not_suggested',selected_ids=[],aspect_files={'aspect:0':[fid],'aspect:1':[]})
+        catalog.pop('aspects')
+        with patch.object(owner,'propose',side_effect=lambda *a,**k:deepcopy(catalog)), \
+             patch.object(owner,'make_suggestions',return_value=result) as suggest:
+            data=self.client().get(self.path(d)+'/bridge').json()['data']
+            self.assertEqual(data['reference_scope_proposal']['status'],'not_suggested')
+            self.assertNotIn('reference_scope',data['suggestions']);suggest.assert_not_called()
+            payload=dict(expected_revision=d['revision'],expected_bridge_revision=data['bridge_revision'],request_id=str(uuid4()))
+            url=self.path(d)+'/bridge/reference-suggestions'
+            self.assertEqual(self.client(user=self.other).post(url,json=payload).status_code,404)
+            bad={**payload,'expected_bridge_revision':data['bridge_revision']+1}
+            self.assertEqual(self.client().post(url,json=bad).status_code,409);suggest.assert_not_called()
+            response=self.client().post(url,json=payload);self.assertEqual(response.status_code,200,response.text)
+            suggested=response.json()['data'];self.assertEqual(suggest.call_count,1)
+            self.assertEqual(suggested['reference_scope_proposal']['status'],'suggested')
+            self.assertEqual(suggested['suggestions']['reference_scope']['selected_ids'],[catalog['entries'][0]['id']])
+            # Lost-response retries (even with the old bridge revision) reuse the exact result.
+            again=self.client().post(url,json=payload);self.assertEqual(again.status_code,200,again.text)
+            self.assertEqual(again.json()['data']['reference_scope_proposal'],suggested['reference_scope_proposal'])
+            self.assertEqual(suggest.call_count,1)
+            choices=self.choices(d);choices['confirmation']['reference_roles']=[dict(aspect_id='aspect:0',file_id=fid,role='standard')]
+            saved=self.save(d,choices);generated=self.generate(d,self.prepare(d))
+            self.assertEqual(self.client().get(self.path(d)+'/bridge').json()['data']['confirmation'],saved['confirmation'])
+            self.assertEqual(suggest.call_count,1)
+            with self.connection() as conn:
+                row=conn.execute('SELECT generation_json FROM authoring_form_drafts WHERE form_draft_id=%s',(d['form_draft_id'],)).fetchone()
+                state=row['generation_json'];state=json.loads(state) if isinstance(state,str) else state
+                frozen=next(g for g in state['generations'] if (g.get('apply_result') or {}).get('version_id')==generated['version_id'])
+                self.assertEqual(frozen['reference_suggestion'],result)
+            catalog.update(catalog_hash='f'*64,proposal_hash='f'*64)
+            changed=self.client().get(self.path(d)+'/bridge').json()['data']
+            self.assertEqual(changed['reference_scope_proposal']['status'],'outdated')
+            self.assertFalse(changed['confirmation_current']);self.prepare(d,status=409)
+            self.assertEqual(suggest.call_count,1)
+            with patch.object(owner,'propose',side_effect=ValueError('reference_scope_reconfirmation_required')):
+                unavailable=self.client().post(url,json={**payload,'expected_bridge_revision':saved['bridge_revision']})
+                self.assertEqual(unavailable.status_code,409,unavailable.text)
+                self.assertIn('重新查看原文',unavailable.text);self.assertEqual(suggest.call_count,1)
+
     def test_saved_version_preview_dispatches_exact_version_and_rejects_other_owner(self):
         from app.api.v1 import skill_test
         from unittest.mock import AsyncMock

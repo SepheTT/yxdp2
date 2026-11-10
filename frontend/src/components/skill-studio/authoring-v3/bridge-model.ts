@@ -1,11 +1,17 @@
 import {lightSignature} from '@/lib/authoring-light';
 import {ApiRequestError,type AuthoringBridge,type BridgeConfirmation,type AuthoringFormApplyResult} from '@/lib/api';
 export type BridgeStep='draft'|'generate'|'version'|'trial'|'result'|'publish';
-export type BridgeSection='target'|'background'|'columns'|'labels'|'references';
-export const bridgeSections:Record<BridgeSection,string>={target:'检查哪些记录',background:'背景记录',columns:'病程先整理这些要点',labels:'结果用词放在哪一类',references:'这份资料怎样用'};
+export type BridgeSection='target'|'background'|'columns'|'labels'|'references'|'refscope';
+export const bridgeSections:Record<BridgeSection,string>={target:'检查哪些记录',background:'背景记录',columns:'病程先整理这些要点',labels:'结果用词放在哪一类',references:'这份资料怎样用',refscope:'参考资料范围'};
 export const bridgeCategoryLabels={no_concern:'正常',issue:'有问题',manual_required:'需人工'} as const;
 export function bridgeMissing(data:AuthoringBridge,value:BridgeConfirmation):{section:BridgeSection;message:string}[] {
   const errors:{section:BridgeSection;message:string}[]=[];
+  if(data.reference_scope_proposal?.status&&data.reference_scope_proposal.status!=='suggested'&&!value.reference_scope)errors.push({section:'refscope',message:'请先建议参考范围，再查看原文确认。'});
+  if(value.reference_scope){
+    const proposal=data.reference_scope_proposal;
+    if(!proposal||proposal.proposal_hash!==value.reference_scope.proposal_hash)errors.push({section:'refscope',message:'资料或判断方法已更新，请查看原文后重新确认参考范围。'});
+    else if(value.reference_scope.by_aspect?Object.entries(proposal.aspect_files||{}).some(([aid,files])=>files.some(fid=>!proposal.entries.some(e=>e.file_id===fid&&value.reference_scope!.by_aspect?.[aid]?.includes(e.id)))):proposal.entries.some(e=>!proposal.entries.some(row=>row.file_id===e.file_id&&value.reference_scope!.selected_ids.includes(row.id))))errors.push({section:'refscope',message:'每个方面使用的资料请至少选择一处内容。'});
+  }
   if(!value.target.source_id||!value.target.mode)errors.push({section:'target',message:'请选择从样例中选择名称，或这一类记录全部检查。'});
   else if(value.target.mode==='exact_names'&&(!value.target.exact_names.length||!value.target.sample_version_ids.length))errors.push({section:'target',message:'请勾选至少一个名称，或选择“这一类记录全部检查”。'});
   if(value.background_source_ids===null)errors.push({section:'background',message:'请选择记录类别，或明确选择“不额外参考其他记录”。'});
@@ -37,6 +43,9 @@ export function bridgeError(error:unknown) {
       bridge_narrative_scope_unavailable:'暂时无法确认哪些病程文字能用于整理。草稿已保留，请联系管理员处理。',
       bridge_checkpoint_required:'检查要求已修改。请先保存完整草稿，再生成新版本。',
       bridge_source_changed:'选用的材料已经变化，请重新查看后再生成。你的选择已保留。',
+      bridge_reference_scope_changed:'参考资料或判断方法已更新，请查看原文后重新确认参考范围。',
+      bridge_reference_scope_required:'每份使用的资料请至少选择一处内容。',
+      bridge_reference_suggestion_failed:'这次没能完成参考范围建议，草稿和选择已保留。可以稍后重试。',
       bridge_sample_changed:'选用的样例已经变化，请重新查看后再生成。你的选择已保留。',
       bridge_revision_conflict:'这些选择已在其他页面修改，请重新查看。本页选择仍保留。',
       form_revision_conflict:'草稿已在其他页面修改，请重新查看。本页选择仍保留。',
@@ -52,7 +61,7 @@ export function bridgeError(error:unknown) {
   return '操作未完成，草稿和选择已保留，请稍后重试。';
 }
 export function bridgeRequiresRefresh(error:unknown) {
-  return error instanceof ApiRequestError&&(error.status===410||error.status===409||['bridge_source_changed','bridge_sample_changed','bridge_reference_changed'].includes(error.error_code||''));
+  return error instanceof ApiRequestError&&(error.status===410||error.status===409||['bridge_source_changed','bridge_sample_changed','bridge_reference_changed','bridge_reference_scope_changed'].includes(error.error_code||''));
 }
 export function bridgeStepFromUrl():BridgeStep {
   if(typeof window==='undefined')return 'draft';
@@ -75,6 +84,9 @@ export function focusBridgeSection(section:BridgeSection) {
  */
 export function rebaseBridgeChoices(data:AuthoringBridge,draft:import('@/lib/api').AuthoringFormDraft):BridgeConfirmation {
   const previous=data.confirmation,next=structuredClone(data.suggestions);
+  // A new proposal is not permission to remap a saved range. Keep its anchor
+  // until the author explicitly reviews and adopts the new originals.
+  if(previous?.reference_scope)next.reference_scope=structuredClone(previous.reference_scope);
   if(!previous||previous.capabilities_hash!==next.capabilities_hash)return next;
   const old=draft.authoring_checkpoints?.find(c=>c.checkpoint_id===previous.checkpoint_id);
   const current=draft.authoring_checkpoints?.find(c=>c.checkpoint_id===next.checkpoint_id)||draft.authoring_checkpoint;

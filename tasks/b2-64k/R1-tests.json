@@ -1,0 +1,167 @@
+{
+  "schema_version": "r1-test-receipts/v1",
+  "backend_full_suite": false,
+  "business_database_writes": 0,
+  "test_database_suffix": "_test",
+  "backend_parallel_processes": 1,
+  "runs": [
+    {
+      "label": "initial-unit",
+      "log": "/private/tmp/b2-r1-backend-unit.log",
+      "sha256": "f8323141ba6c99642eadb6f93b5b22ca2ef7da4cc19f1aa956c32118d83b9611",
+      "passed": true,
+      "tests": 58,
+      "seconds": 4.425,
+      "phase": "before_semantic_suggestion"
+    },
+    {
+      "label": "persistence",
+      "log": "/private/tmp/b2-r1-persistence.log",
+      "sha256": "eefc7e3774a7cc0ed857974765cb8fc996923180c1b1f1d648942309f483c181",
+      "passed": true,
+      "tests": 27,
+      "seconds": 65.096,
+      "phase": "before_semantic_suggestion"
+    },
+    {
+      "label": "related",
+      "log": "/private/tmp/b2-r1-related.log",
+      "sha256": "4163086f1ba0f8fd844c77829a5931086060c2d763dbe17a7af523127df21779",
+      "passed": true,
+      "tests": 153,
+      "seconds": 78.457,
+      "phase": "before_semantic_suggestion"
+    },
+    {
+      "label": "final-backend",
+      "log": "/private/tmp/b2-r1-final-backend.log",
+      "sha256": "995cdb70588779f7880201a8add9bea1cf0d097f8a5a120307d1443b1c8eecbe",
+      "passed": true,
+      "tests": 76,
+      "seconds": 69.885,
+      "phase": "before_semantic_suggestion"
+    },
+    {
+      "label": "frontend",
+      "log": "/private/tmp/b2-r1-frontend.log",
+      "sha256": "641450d59aa7eaf1b0d08a3518560867fd05e21c37ae863c64024f254e63fea0",
+      "passed": true,
+      "tests": 84,
+      "phase": "before_semantic_suggestion"
+    },
+    {
+      "label": "tsc",
+      "log": "/private/tmp/b2-r1-tsc.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "passed": true,
+      "phase": "before_semantic_suggestion"
+    },
+    {
+      "label": "final-range-repair",
+      "log": "/private/tmp/b2-r1-range-final.log",
+      "sha256": "e7bff85b69edb793f6fd748bf124b60a81149192cef3f0fbd5b07b36e46897e5",
+      "tests": 10,
+      "seconds": 0.355,
+      "passed": true,
+      "phase": "before_semantic_suggestion"
+    },
+    {
+      "label": "semantic-focused",
+      "phase": "semantic_suggestion",
+      "log": "/private/tmp/b2-r1-semantic-focused.log",
+      "sha256": "a5bba6b23730debc2a3901253c5fa709614da635f778c2b3d5428b5b7901e230",
+      "tests": 35,
+      "seconds": 69.604,
+      "passed": true
+    },
+    {
+      "label": "semantic-related",
+      "phase": "semantic_suggestion",
+      "log": "/private/tmp/b2-r1-semantic-related.log",
+      "sha256": "e5409a181cdec291815d21db5c0d9ec2e47008bedeeda9a342466250d0b038fe",
+      "tests": 267,
+      "seconds": 86.86,
+      "passed": true
+    },
+    {
+      "label": "semantic-final-unit",
+      "phase": "semantic_suggestion",
+      "log": "/private/tmp/b2-r1-semantic-final-unit.log",
+      "sha256": "ef56565c356994b5b89ff083a03bf5cb87b29d53468706dc87a0e4c86510ad89",
+      "tests": 30,
+      "seconds": 2.297,
+      "passed": true
+    },
+    {
+      "label": "semantic-frontend",
+      "phase": "semantic_suggestion",
+      "log": "/private/tmp/b2-r1-semantic-frontend.log",
+      "sha256": "a4d90730a3d8968a8a56038f7c67f788d666436f7808265cc0eeb32eb3111ac2",
+      "tests": 87,
+      "passed": true
+    },
+    {
+      "label": "semantic-tsc",
+      "phase": "semantic_suggestion",
+      "log": "/private/tmp/b2-r1-semantic-tsc.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "passed": true
+    },
+    {
+      "label": "semantic-drift-final",
+      "phase": "semantic_suggestion",
+      "log": "/private/tmp/b2-r1-semantic-drift-final.log",
+      "sha256": "5c87f8caa459511ae82eee033e27fabbf3d19626d50a1db4f650a36cb035d30c",
+      "tests": 1,
+      "seconds": 5.27,
+      "passed": true
+    },
+    {
+      "label": "semantic-frontend-final",
+      "phase": "semantic_suggestion",
+      "log": "/private/tmp/b2-r1-semantic-frontend-final.log",
+      "sha256": "2a5f29e1fc61408e086abbf22691c91d126f1b5640759ad86e1e0311ede35393",
+      "tests": 87,
+      "passed": true
+    },
+    {
+      "label": "semantic-tsc-final",
+      "phase": "semantic_suggestion",
+      "log": "/private/tmp/b2-r1-semantic-tsc-final.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "passed": true
+    }
+  ],
+  "backend_unique_test_cases": 303,
+  "backend_modules": [
+    "backend.tests.unit.test_authoring_assist_service",
+    "backend.tests.unit.test_authoring_bridge_f5",
+    "backend.tests.unit.test_authoring_form_describe",
+    "backend.tests.unit.test_authoring_reference_scope",
+    "backend.tests.unit.test_authoring_runtime_bridge",
+    "backend.tests.unit.test_authoring_runtime_bridge_pg",
+    "backend.tests.unit.test_b6b_background",
+    "backend.tests.unit.test_b6b_background_grouping",
+    "backend.tests.unit.test_b6b_background_pg",
+    "backend.tests.unit.test_llm_client_determinism",
+    "backend.tests.unit.test_llm_client_url",
+    "backend.tests.unit.test_llm_client_visual_exact",
+    "backend.tests.unit.test_packet_v2",
+    "backend.tests.unit.test_packet_v2_capacity",
+    "backend.tests.unit.test_packet_v2_fixes",
+    "backend.tests.unit.test_packet_v2_gate_contract",
+    "backend.tests.unit.test_packet_v2_pg",
+    "backend.tests.unit.test_packet_v2_projection",
+    "backend.tests.unit.test_packet_v2_publish_proof_pg",
+    "backend.tests.unit.test_packet_v2_transport_pg",
+    "backend.tests.unit.test_per_check_packet_contract",
+    "backend.tests.unit.test_per_check_packet_plain_query",
+    "backend.tests.unit.test_per_check_packet_reference_tools",
+    "backend.tests.unit.test_per_check_packet_retrieval"
+  ],
+  "previous_literal_backend_unique_test_cases": 232,
+  "actual_semantic_model_calls": 1,
+  "offline_measurement_model_calls": 0,
+  "current_phase": "semantic_suggestion",
+  "independent_claude_review": "not_performed"
+}

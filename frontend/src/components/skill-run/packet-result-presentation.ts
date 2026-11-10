@@ -37,6 +37,7 @@ export function packetNotices(report: CheckItemsReportValue) {
 }
 export function unfinishedExplanation(item: CheckItem, hasColumns=true) {
   const codes=[...(item.gap_reasons || []),...(item.execution_errors || []),...(item.hard_failures || []),...(item.format_errors || []),...(item.rejected_citations || []).map(r=>r.code)];
+  if (codes.includes('packet_reference_scope_reconfirmation_required')) return {title:'参考资料范围需要重新确认',reason:'参考资料内容或读取权限已变化，这一项没有继续判断。',next:'请在创建页查看原文、重新确认参考范围，再生成新版本试跑。'};
   if (codes.some(c=>['packet_single_object_capacity_blocked','packet_context_length_rejected','input_cap'].includes(c))) return {title:'资料太多，超出一次能处理的量',reason:'这项需要一起查看的材料太多，本次没有处理完。',next:'可以在技能里缩小参考资料或背景记录的范围后重新生成版本。'};
   if (hasColumns && codes.some(c=>c==='material_preparation_incomplete'||c.startsWith('narrative_'))) return {title:'病程整理未完成',reason:'相关病程还没有整理完成，这一项暂时没有结果。',next:'可稍后再次试跑；仍未完成时联系管理员。'};
   if (codes.some(c=>['cancelled','user_cancelled','cancel_requested'].includes(c))) return {title:'检查已停止',reason:'本次检查已停止，这一项尚未完成。',next:'可重新试跑；其他已完成的结果仍保留。'};

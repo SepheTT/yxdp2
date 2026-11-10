@@ -97,7 +97,9 @@ def ordered_children(conn, exact):
 
 
 def build_read_skill_kb_section_tool(conn, *, receipt_minter, record_reader=None, bound_document_id=None,
-                                   max_units=8, ordinary_text=False):
+                                   max_units=8, ordinary_text=False, confirmed_reference_scope=None):
+    # Host-owned frozen ranges, never an additional model tool argument.
+    confirmed_reference_scope = deepcopy(confirmed_reference_scope)
     cursors = {}
     supplemental_admitted = set()
     schema = deepcopy(SCHEMA)
@@ -178,6 +180,14 @@ def build_read_skill_kb_section_tool(conn, *, receipt_minter, record_reader=None
             state = cursors.get(token) if token else None
             if token and state is None:
                 raise ValueError('section_cursor_unknown')
+            if confirmed_reference_scope is not None:
+                from app.services.authoring_reference_scope import validate_current
+                identity = confirmed_reference_scope['identity']['exact']
+                exact = next((e for e in scope.canonical_scopes if asdict(e) == identity
+                    and (not bound_document_id or e.doc_id == bound_document_id)), None)
+                if exact is None or section_item:
+                    raise ValueError('reference_scope_reconfirmation_required')
+                confirmed_units = validate_current(conn, exact, confirmed_reference_scope, ordered_children(conn, exact))
             if state:
                 exact = next((e for e in scope.canonical_scopes if asdict(e) == state['exact']), None)
                 if exact is None:
@@ -187,6 +197,11 @@ def build_read_skill_kb_section_tool(conn, *, receipt_minter, record_reader=None
                 start_page = state['start_page']
                 section = state['section']
                 read_scope = state.get('read_scope')
+            elif confirmed_reference_scope is not None:
+                units = confirmed_units
+                ids = [r['chunk_id'] for r in confirmed_reference_scope['ranges']]
+                index, offset, start_page = 0, 0, units[0]['page_no']
+                section, read_scope = [], 'confirmed_reference_scope'
             else:
                 anchor = None
                 if args.get('source_chunk_id'):
@@ -278,7 +293,7 @@ def build_read_skill_kb_section_tool(conn, *, receipt_minter, record_reader=None
                 ids, index, offset = chosen, 0, 0
                 units = selected
                 start_page = selected[0]['page_no']
-            ranges=None
+            ranges=confirmed_reference_scope['ranges'] if confirmed_reference_scope is not None else None
             if section_item:
                 if asdict(exact)!=section_item['identity']['exact']:
                     raise ValueError('document_section_scope_mismatch')
@@ -339,6 +354,11 @@ def build_read_skill_kb_section_tool(conn, *, receipt_minter, record_reader=None
                     raise ValueError('section_child_unavailable')
                 hit = hits[0]
                 text = hit['text']
+                if confirmed_reference_scope is not None:
+                    from app.services.authoring_reference_scope import text_hash
+                    span = ranges[index]
+                    if len(text) != span['end'] or text_hash(text) != span['text_hash']:
+                        raise ValueError('reference_scope_reconfirmation_required')
                 bound_end=ranges[index]['end'] if ranges else len(text)
                 served = text[offset:min(offset+remaining,bound_end)]
                 end = offset + len(served)
