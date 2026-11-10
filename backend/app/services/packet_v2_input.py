@@ -282,6 +282,11 @@ def material_basis_roles(wire_kind):
         calculation=['calculation'])[wire_kind]
 
 
+def plain_fits(frozen, count):
+    """Whether a page fits the frozen input budget (compact background forms are only a fallback)."""
+    return count['input_upper_tokens'] <= frozen['capacity_contract']['input_budget']
+
+
 def request(frozen, snapshot, preparation, pairs, *, round_index=0, page_key=None, repairs=None):
     object_ids = list(dict.fromkeys(o for o, _ in pairs))
     check_ids = list(dict.fromkeys(c for _, c in pairs))
@@ -397,9 +402,11 @@ def request(frozen, snapshot, preparation, pairs, *, round_index=0, page_key=Non
     messages = render(body)
     count = count_request(frozen, messages)
     encoded = False
-    if encoding and body['background_do_not_answer']:
-        # Compare final messages using the frozen counter, including all syntax.
-        # The original representation wins ties and is always a valid fallback.
+    if encoding and body['background_do_not_answer'] and not plain_fits(frozen, count):
+        # Plain rows are read more reliably by the model, so the lossless
+        # compact forms are used only when the plain page does not fit. Compare
+        # final messages with the frozen counter; stop at the first form that
+        # fits, otherwise keep the shortest for the normal admission refusal.
         original_background = body['background_do_not_answer']
         for templates in (False, True):
             candidate = dict(body, background_do_not_answer=encode(original_background, templates=templates))
@@ -407,6 +414,8 @@ def request(frozen, snapshot, preparation, pairs, *, round_index=0, page_key=Non
             candidate_count = count_request(frozen, candidate_messages)
             if candidate_count['input_upper_tokens'] < count['input_upper_tokens']:
                 messages, count, encoded = candidate_messages, candidate_count, True
+            if plain_fits(frozen, count):
+                break
         if encoded:
             body = json.loads(messages[1]['content'])
     content, spans = serialize_spans(body)

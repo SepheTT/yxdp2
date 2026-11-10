@@ -13,6 +13,20 @@ from app.services.check_items_contract import digest, ItemIdentityError
 
 
 class BackgroundTests(unittest.TestCase):
+    def setUp(self):
+        # These cases exercise the compact forms; production uses them only
+        # when the plain page does not fit (see test_plain_page_kept_when_it_fits).
+        patcher = patch.object(inputs, 'plain_fits', return_value=False)
+        patcher.start(); self.addCleanup(patcher.stop)
+
+    def test_plain_page_kept_when_it_fits(self):
+        patch.stopall()
+        _,f,s,p=self.fixture()
+        request=inputs.request(f,s,p,[('o1','c1')])
+        self.assertEqual(request['manifest']['schema_version'],'sent_manifest/v1')
+        self.assertIsInstance(json.loads(request['messages'][1]['content'])['background_do_not_answer'],list)
+        self.assertEqual(request['manifest'].get('background_encoding'),'original/v1')
+
     def fixture(self, n=32):
         rows = [row(i) for i in range(1,n+1)]
         f,s,p = frozen(modern=True),snapshot(rows),preparation(rows)
