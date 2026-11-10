@@ -349,6 +349,7 @@ class SkillDraftSpec(BaseModel):
     packet_runtime: dict[str, Any] | None = None
     answer_contract: dict[str, Any] | None = None
     judgement_policy: dict[str, Any] | None = None
+    background_selection: dict[str, Any] | None = None
     shared_instructions: str | None = None
     local_rules: list[LocalRule] | None = None
     tool_runtime_tools: list[str] = Field(default_factory=list, max_length=32)
@@ -359,7 +360,7 @@ class SkillDraftSpec(BaseModel):
     @model_serializer(mode='wrap')
     def serialize(self, handler):
         value = handler(self)
-        for key in ('packet_execution', 'packet_runtime', 'answer_contract', 'judgement_policy', 'shared_instructions', 'local_rules', 'object_scope', 'check_runner'):
+        for key in ('packet_execution', 'packet_runtime', 'answer_contract', 'judgement_policy', 'background_selection', 'shared_instructions', 'local_rules', 'object_scope', 'check_runner'):
             if value.get(key) is None:
                 value.pop(key, None)
         return value
@@ -425,6 +426,11 @@ class SkillDraftSpec(BaseModel):
 
     @model_validator(mode="after")
     def validate_runtime_shape(self, info: ValidationInfo) -> "SkillDraftSpec":
+        if self.background_selection is not None:
+            from app.services.packet_material_selection import BackgroundSelection
+            if (self.packet_execution or {}).get('mode') != 'per_check_packet/v2':
+                raise ValueError('background_selection_v2_required')
+            self.background_selection = BackgroundSelection.model_validate(self.background_selection).model_dump()
         v2_fields = ('packet_runtime', 'answer_contract', 'judgement_policy')
         if any(getattr(self, key) is not None for key in v2_fields):
             if (self.packet_execution or {}).get('mode') != 'per_check_packet/v2' or any(getattr(self, key) is None for key in v2_fields):
@@ -453,7 +459,7 @@ class SkillDraftSpec(BaseModel):
             packet_config['local_rules'] = [r.model_dump() for r in self.local_rules]
         if self.material_plan is not None:
             packet_config['material_plan'] = self.material_plan
-        for key in ('packet_runtime', 'answer_contract', 'judgement_policy'):
+        for key in ('packet_runtime', 'answer_contract', 'judgement_policy', 'background_selection'):
             if getattr(self, key) is not None:
                 packet_config[key] = getattr(self, key)
         normalized = normalize_runtime_declarations(

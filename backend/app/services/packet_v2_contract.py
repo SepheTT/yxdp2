@@ -17,12 +17,12 @@ NOTICE = '此项按通用判断（未定院内口径）'
 # Optional opt-ins stay absent on historical runs; never backfill live defaults.
 BOUND_FIELDS = ('packet_spec', 'judgement_policy', 'answer_contract', 'fact_preparation',
                 'route_identity', 'runtime_config', 'skill_version_id', 'content_hash',
-                'output_contract', 'answer_scope_policy', 'background_encoding')
+                'output_contract', 'answer_scope_policy', 'background_encoding', 'background_selection')
 
 
 def bound_content(frozen):
     return {key:deepcopy(frozen[key]) for key in BOUND_FIELDS
-            if key not in ('output_contract', 'answer_scope_policy', 'background_encoding') or key in frozen}
+            if key not in ('output_contract', 'answer_scope_policy', 'background_encoding', 'background_selection') or key in frozen}
 
 
 class TokenizerReference(ContentModel):
@@ -45,6 +45,13 @@ class NarrativeConfig(ContentModel):
     material_serialized_char_cap: int = Field(default=20000, gt=0)
 
 
+class SelectionConfig(ContentModel):
+    thinking: Literal['enabled', 'disabled']
+    thinking_budget: int | None = Field(default=None, gt=0)
+    max_tokens: int = Field(gt=0)
+    output_reserve_tokens: int = Field(gt=0)
+
+
 class GenerationDefaults(ContentModel):
     """Explicit platform approval, stored with route metadata, never author input.
 
@@ -64,6 +71,7 @@ class GenerationDefaults(ContentModel):
     authorized_batch_token_limit: int | None = Field(default=None, gt=0)
     tokenizer: TokenizerReference | PlatformTokenizerReference | None = None
     narrative_preparation: NarrativeConfig = Field(default_factory=NarrativeConfig)
+    background_selection: SelectionConfig | None = None
 
 
 class RuntimeConfig(GenerationDefaults):
@@ -71,7 +79,7 @@ class RuntimeConfig(GenerationDefaults):
 
 
 def approved_generation_defaults(value):
-    if not isinstance(value, dict) or set(GenerationDefaults.model_fields) - set(value):
+    if not isinstance(value, dict) or set(GenerationDefaults.model_fields) - {'background_selection'} - set(value):
         raise ValueError('packet_authoring_defaults_incomplete')
     narrative = value.get('narrative_preparation')
     if not isinstance(narrative, dict) or set(NarrativeConfig.model_fields) - set(narrative):
@@ -245,8 +253,15 @@ def validate(version, contract):
     references = {r['doc_id'] for c in contract['checks'] for r in c.get('references', [])}
     if any(not set(c['rule_refs']) <= rules or not set(c['reference_refs']) <= references for c in policy['checks'].values()):
         raise ValueError('packet_policy_basis_binding_invalid')
-    validate_locators(version, [contract['source_rows'], prep, cfg.get('local_rules', [])])
-    return dict(runtime_config=runtime, judgement_policy=policy, answer_contract=answers, fact_preparation=prep)
+    result = dict(runtime_config=runtime, judgement_policy=policy, answer_contract=answers, fact_preparation=prep)
+    if 'background_selection' in cfg:
+        from app.services.packet_material_selection import BackgroundSelection
+        selection = BackgroundSelection.model_validate(cfg['background_selection']).model_dump()
+        if (set(selection['check_ids']) != checks or not set(selection['candidate_source_set_refs']) <= {s['id'] for s in prep['source_sets']}):
+            raise ValueError('background_selection_binding_invalid')
+        result['background_selection'] = selection
+    validate_locators(version, [contract['source_rows'], prep, cfg.get('local_rules', []), result.get('background_selection')])
+    return result
 
 
 def route_identity(target):
@@ -292,6 +307,34 @@ def extraction_snapshot(frozen):
     stage = deepcopy(frozen)
     stage.update(deepcopy(frozen['extract_profile']))
     stage['stage'] = 'narrative_prepare/v1'
+    stage['packet_spec_hash'] = digest({k:v for k,v in stage.items() if k not in ('run_id','packet_spec_hash','snapshot_hash')})
+    stage['snapshot_hash'] = digest({k:v for k,v in stage.items() if k != 'snapshot_hash'})
+    return stage
+
+
+def selection_profile(frozen):
+    """Only opt-in versions resolve this independently approved stage."""
+    from types import SimpleNamespace
+    from app.services.packet_v2_capacity import freeze_capacity
+    overrides = frozen['runtime_config'].get('background_selection')
+    approved = (frozen['capacity_contract']['approved_policy'].get('authoring_defaults') or {}).get('background_selection')
+    if not overrides or not approved or SelectionConfig.model_validate(approved).model_dump() != overrides:
+        raise ValueError('background_selection_approval_required')
+    runtime = deepcopy(frozen['runtime_config'])
+    for field in ('thinking', 'thinking_budget', 'max_tokens', 'output_reserve_tokens'):
+        runtime.pop(field, None)
+    runtime.update(overrides)
+    cap = frozen['capacity_contract']
+    target = SimpleNamespace(model_capacity=dict(accepted_input_tokens=cap['route_input_limit'],
+        effective_input_tokens=cap['route_input_limit'], output_tokens=cap['output_capability_tokens'],
+        source=cap['capacity_source'], packet_v2=deepcopy(cap['approved_policy'])))
+    return dict(runtime_config=runtime,capacity_contract=freeze_capacity(target,runtime))
+
+
+def selection_snapshot(frozen):
+    stage = deepcopy(frozen)
+    stage.update(deepcopy(frozen['selection_profile']))
+    stage['stage'] = 'background_select/v1'
     stage['packet_spec_hash'] = digest({k:v for k,v in stage.items() if k not in ('run_id','packet_spec_hash','snapshot_hash')})
     stage['snapshot_hash'] = digest({k:v for k,v in stage.items() if k != 'snapshot_hash'})
     return stage

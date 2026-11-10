@@ -1,0 +1,18 @@
+{
+  "platform_files": 22,
+  "business_word_hits": [],
+  "english_token_boundaries": true,
+  "untouched_owners": {
+    "backend/app/services/runtime_limits.py": true,
+    "backend/app/services/patient_record_runtime_source.py": true,
+    "backend/app/services/workflow_v2_iteration_store.py": true,
+    "backend/app/services/packet_narrative_preparation.py": true
+  },
+  "condition_review": "New branches inspected: schema/mode, exact identity, source dependency consumers, coverage, budget, authorization and evidence. No host relevance classifier or fixed clinical name list.",
+  "parameter_thresholds": {
+    "candidate_rows": 48,
+    "directory_pages": 16,
+    "directory_input_upper": 24576,
+    "exclude_reason_chars": 40
+  }
+}

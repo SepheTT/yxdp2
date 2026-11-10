@@ -32,7 +32,7 @@ def confirmation(cp,domain='medication',columns=True):
     caps=FIX['capabilities']()
     c=bridge.propose(cp,caps)['confirmation']
     c.update(target=dict(source_id='orders' if domain=='medication' else 'results',mode='all',exact_names=[],sample_version_ids=[]),
-        background_source_ids=['orders','results'],label_categories=dict(ok='no_concern',issue='issue',manual='manual_required'),object_unit='source_row')
+        background_source_ids=['orders','results'],background_mode='all',label_categories=dict(ok='no_concern',issue='issue',manual='manual_required'),object_unit='source_row')
     if not columns:c['columns']=[]
     return c
 
@@ -44,6 +44,41 @@ def runtime_reference():
 
 
 class BridgeCompilerTests(unittest.TestCase):
+    def test_background_selection_uses_checkpoint_words_and_survives_draft_projection(self):
+        from app.schemas.general_authoring import SkillDraftSpec
+        from app.services.general_authoring_service import _draft_skill_config
+        cp=checkpoint('medication');caps=FIX['capabilities']()
+        caps['packet_runtime']['background_selection']=dict(thinking='disabled',max_tokens=8192,output_reserve_tokens=8192)
+        c=confirmation(cp);c.update(background_mode='author_relevant',capabilities_hash=bridge.capabilities_hash(caps))
+        first=bridge.compile_bridge(cp,c,caps,name='x')
+        selection=first['candidate']['skill_spec']['background_selection']
+        self.assertEqual(selection['author_requirement']['facts'],bridge.core_answers(cp)['C4']['facts'])
+        self.assertEqual(selection['author_requirement']['limit'],bridge.core_answers(cp)['C4']['limit'])
+        self.assertEqual(selection['mode'],'author_relevant')
+        parsed=SkillDraftSpec.model_validate(first['candidate']['skill_spec'],context={'inherited_bundle':True}).model_dump()
+        self.assertEqual(parsed['background_selection'],selection)
+        self.assertEqual(_draft_skill_config(first['candidate'])['background_selection'],selection)
+        self.assertNotEqual(first['generation_key'],bridge.compile_bridge(cp,dict(c,background_mode='all'),caps,name='x')['generation_key'])
+        changed=deepcopy(cp)
+        next(r for r in changed['core_rules'] if r['key']=='C4')['effective_answer']['limit']='修改后的合成限制'
+        self.assertNotEqual(first['generation_key'],bridge.compile_bridge(changed,c,caps,name='x')['generation_key'])
+        self.assertNotEqual(bridge.digest(bridge.effective_confirmation(c,cp)),bridge.digest(bridge.effective_confirmation(c,changed)))
+        legacy={k:v for k,v in c.items() if k!='background_mode'}
+        self.assertEqual(bridge.effective_confirmation(legacy,cp),bridge.effective_confirmation(legacy,changed))
+
+    def test_background_selection_recommendation_old_confirmation_and_approval_gap(self):
+        from app.schemas.authoring_form import BridgeConfirmation
+        cp=checkpoint('medication');caps=FIX['capabilities']();c=confirmation(cp)
+        self.assertEqual(bridge.propose(cp,caps)['confirmation']['background_mode'],'author_relevant')
+        c.pop('background_mode')
+        old=BridgeConfirmation.model_validate(c).model_dump(mode='json')
+        self.assertNotIn('background_mode',old)
+        self.assertEqual(bridge.effective_confirmation(c),bridge.effective_confirmation(old))
+        self.assertNotIn('background_selection',bridge.compile_bridge(cp,old,caps,name='x')['candidate']['skill_spec'])
+        with self.assertRaises(AuthoringFormError) as err:bridge.compile_bridge(cp,dict(c,background_mode='author_relevant'),caps,name='x')
+        self.assertEqual(err.exception.code,'background_selection_approval_required')
+        self.assertEqual(bridge.compile_bridge(cp,dict(c,background_mode='author_relevant',background_source_ids=[]),caps,name='x')['candidate']['skill_spec']['background_selection']['candidate_source_set_refs'],[])
+
     def test_two_domains_same_compiler_match_installed_contract_and_all_locators(self):
         with runtime_reference():
             from app.services.per_check_packet_contract import validate_packet_declaration

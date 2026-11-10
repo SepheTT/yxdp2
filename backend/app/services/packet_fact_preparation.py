@@ -71,6 +71,7 @@ class SourceSet(ContentModel):
     record_source: Literal['source_rows']
     data_types: list[str] = Field(min_length=1)
     name_field: str | None = None
+    display_label: str | None = None
     exact_names_ref: str | None = None
     field_value_sets: dict[str, str] = Field(default_factory=dict)
     unresolved_policy: Literal['retain_as_unknown']

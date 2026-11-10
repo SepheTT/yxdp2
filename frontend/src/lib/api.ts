@@ -4008,6 +4008,7 @@ export type BridgeConfirmation = {
   checkpoint_id: string; capabilities_hash: string;
   target: {source_id: string | null; mode: 'exact_names' | 'all' | null; exact_names: string[]; sample_version_ids: string[]};
   background_source_ids: string[] | null; columns: BridgeColumn[] | null;
+  background_mode?: 'all' | 'author_relevant';
   label_categories: Record<string, BridgeCategory>; reference_roles: BridgeReferenceRole[]; object_unit: 'source_row' | null;
 };
 export type BridgeGeneration = {
@@ -4016,7 +4017,7 @@ export type BridgeGeneration = {
   created_at: string | null; version_number: number | null; confirmation: BridgeConfirmation | null;
   preview_run_id: string | null; preview_run_ids: string[];
   summary: {target_label: string | null; mode: 'exact_names' | 'all' | null; exact_names: string[];
-    background_labels: (string | null)[]; columns: BridgeColumn[]; labels: Record<string, BridgeCategory>};
+    background_labels: (string | null)[]; background_mode?: 'all' | 'author_relevant'; columns: BridgeColumn[]; labels: Record<string, BridgeCategory>};
 };
 export type BridgeSample = {encounter_id: string; version_id: string; label: string};
 export type AuthoringBridge = {
@@ -7064,7 +7065,7 @@ export async function cancelSavedVersionPreview(runId: string): Promise<{
  * `/general-tasks/{run_id}` cannot see (it reads a production-only view), so
  * polling must use this owner-scoped Studio endpoint instead.
  */
-export type PacketTrialStageCode = 'source_read' | 'narrative' | 'judgement' | 'followup' | 'summarizing';
+export type PacketTrialStageCode = 'background_select' | 'source_read' | 'narrative' | 'judgement' | 'followup' | 'summarizing';
 export type PacketTrialStage = {
   code: PacketTrialStageCode; label: string; state: 'pending' | 'running' | 'completed' | 'not_required' | 'stopped';
   segments?: {total: number; completed: number; failed: number; running: number; pending: number} | null;

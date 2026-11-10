@@ -76,3 +76,21 @@ test('F4 a nonblocking unverified quotation stays visible with its warning and i
   const value=report('success');value.items[1].basis[0].wire_ref='E1';value.items[1].evidence_warnings=[{code:'literal_quote_unverified',ref:'E1'}];
   render(<CheckItemsReport report={value}/>);fireEvent.click(screen.getAllByRole('button',{name:'查看出处'})[0]);const dialog=screen.getByRole('dialog');assert.ok(within(dialog).getByText('这段引用文字尚未与原文对应，请打开原文核对。'));assert.equal(dialog.querySelector('mark'),null);
 });
+
+test('R2 result reports actual background deliveries and the two record lists',()=>{
+  const value=report('success');value.preparation_coverage={background_delivery:{referenced_count:2,not_used_count:1,unread_count:0,all_retained_fallback:false,
+    candidates:[{row_id:'b1',name:'合成记录甲',source:'合成来源',time:['2026-01-01'],reason:'按要求参考',referenced:true,unread:false},
+      {row_id:'b2',name:'合成记录乙',source:'合成来源',time:[],reason:'与本次要求无关',referenced:false,unread:false}]}};
+  render(<CheckItemsReport report={value}/>);
+  assert.ok(screen.getByText('背景按你的要求参考了 2 条，另有 1 条没用上。'));
+  assert.ok(screen.getByText('查看这些记录'));assert.ok(screen.getByRole('heading',{name:'本次参考'}));
+  assert.ok(within(screen.getByRole('region',{name:'本次没用上'})).getByText('合成记录乙'));
+});
+
+test('R2 unresolved all-retained and genuinely unread backgrounds have the approved minimal text',()=>{
+  const value=report('success');value.preparation_coverage={background_delivery:{referenced_count:2,not_used_count:0,unread_count:0,all_retained_fallback:true,candidates:[]}};
+  const view=render(<CheckItemsReport report={value}/>);assert.ok(screen.getByText('这次没能完成挑选，背景记录已全部参考。'));
+  value.preparation_coverage.background_delivery!.unread_count=3;view.rerender(<CheckItemsReport report={value}/>);
+  assert.ok(screen.getByText('还有 3 条背景记录没看完，相关判断未完成。'));
+  assert.equal(screen.queryByText('这次没能完成挑选，背景记录已全部参考。'),null);
+});

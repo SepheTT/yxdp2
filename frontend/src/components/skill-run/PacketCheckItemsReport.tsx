@@ -18,6 +18,7 @@ function frozenColumns(report:CheckItemsReportValue) {
 export function PacketCheckItemsReport({report,inProgress=false}:{report:CheckItemsReportValue;inProgress?:boolean}) {
   const [filter,setFilter]=useState<Filter>('pending'),[sourceItem,setSourceItem]=useState<CheckItem|null>(null);
   const c=report.completion,notices=packetNotices(report);
+  const background=report.preparation_coverage?.background_delivery;
   const counts:Record<PacketCategory,number>={no_concern:0,issue:0,manual_required:0,not_checked:0,not_applicable:0};
   report.items.forEach(i=>counts[packetCategory(i)]++);
   const unfinished=c.uncompleted_pairs ?? counts.not_checked;
@@ -37,6 +38,11 @@ export function PacketCheckItemsReport({report,inProgress=false}:{report:CheckIt
     </section>
     <div className="b2-counts" aria-label="结果数量">{(['no_concern','issue','manual_required','not_checked'] as const).map(code=><div key={code} data-category={code}><span>{packetLabels[code]}</span><strong>{code==='not_checked'?unfinished:counts[code]}</strong></div>)}</div>
     <p className="bl-help-text">按范围无需检查 {counts.not_applicable} 项 · 正常结果只计数量</p>
+    {background&&<section className="bl-callout" aria-label="背景记录">
+      <p>{background.all_retained_fallback&&background.unread_count===0?'这次没能完成挑选，背景记录已全部参考。':`背景按你的要求参考了 ${background.referenced_count} 条，另有 ${background.not_used_count} 条没用上。`}</p>
+      {background.unread_count>0&&<p>还有 {background.unread_count} 条背景记录没看完，相关判断未完成。</p>}
+      <details><summary>查看这些记录</summary><div className="grid gap-4 md:grid-cols-2">{[true,false].map(used=><section key={String(used)} aria-label={used?'本次参考':'本次没用上'}><h3>{used?'本次参考':'本次没用上'}</h3><table className="bl-table"><thead><tr><th>名称</th><th>来源</th><th>时间</th><th>简短理由</th></tr></thead><tbody>{background.candidates.filter(r=>r.referenced===used).map(r=><tr key={r.row_id}><td>{r.name||'未命名记录'}</td><td>{r.source}</td><td>{r.time.filter(Boolean).join('、')}</td><td>{r.reason}</td></tr>)}</tbody></table></section>)}</div></details>
+    </section>}
     {notices.generalCount>0&&<details className="bl-callout" aria-label="通用判断提醒"><summary>有 {notices.generalCount} 项使用通用判断（未定院内口径）。</summary><p>涉及方面：{notices.generalAspects.join('、')}。</p>{notices.generalNormalCount>0&&<p>其中包括只计数量的正常项；提醒在这里保留。</p>}<p>仅对实际采用通用判断的已完成项标注。</p></details>}
     {(notices.discardedCount>0||notices.preparationMessages.length>0)&&<details className="bl-callout bl-warning" aria-label="整理提醒"><summary>{notices.discardedCount>0?`整理提醒：有 ${notices.discardedCount} 条要点找不回原文，已丢弃。`:'整理提醒'}</summary>
       {notices.discardedCount>0&&<p>整理时有 {notices.discardedCount} 条要点无法对应到原文，已忽略。这不代表原文没有相关记载。</p>}<p>{notices.preparationAspects.length>0?`涉及方面：${notices.preparationAspects.join('、')}。`:''}数量已按要点去重，正常项涉及的提醒也保留。请结合原文核对。</p>

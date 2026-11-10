@@ -6,18 +6,27 @@ from app.services.check_items_contract import ItemIdentityError
 VERSION = 'required-source-rows/v1'
 
 
-def select(snapshot, sets):
+def select(snapshot, sets, *, selection=None):
     # Source sets declare confirmed existing material, not optional candidates.
     # Association fields are for computations/shape proofs, never a substitute
     # for a whole-category background declaration. Their operands/witnesses are
     # members of these same sets, so this union retains all dependencies too.
     background = {}
     rows = {}
+    selected = None
+    if selection is not None:
+        from app.services.packet_material_selection import validate_result
+        validate_result(selection)
+        selected = set(selection['kept_row_ids'])
+        candidates = set(selected) | set(selection['excluded_row_ids'])
+        if not candidates <= {m['row_id'] for prepared in sets.values() for m in prepared['members']}:
+            raise ItemIdentityError('background_result_membership_invalid')
     for key, prepared in sets.items():
         for member in prepared['members']:
             rid = member['row_id']
             rows[rid] = deepcopy(member['sources'])
-            background.setdefault(rid, []).append('source_set:'+key)
+            if selected is None or rid not in candidates or rid in selected:
+                background.setdefault(rid, []).append('source_set:'+key)
     by_object = {}
     for obj in snapshot['objects']:
         reasons = deepcopy(background)
@@ -25,7 +34,15 @@ def select(snapshot, sets):
             rid = member['row_id']
             rows[rid] = deepcopy(member['sources'])
             reasons.setdefault(rid, []).append('object_original')
+        if selection is not None:
+            for rid, bindings in selection['protected_by_object'][obj['object_id']].items():
+                if rid not in rows:
+                    raise ItemIdentityError('background_dependency_missing')
+                reasons.setdefault(rid, []).extend(b for b in bindings if b not in reasons.get(rid, []))
         by_object[obj['object_id']] = dict(row_ids=sorted(reasons), reasons=reasons)
+    if selection is not None:
+        wanted = {rid for binding in by_object.values() for rid in binding['row_ids']}
+        rows = {rid:locations for rid, locations in rows.items() if rid in wanted}
     return dict(schema_version=VERSION, by_object=by_object, rows=rows)
 
 

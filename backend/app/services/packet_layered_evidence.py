@@ -414,6 +414,13 @@ def validate_saved(saved, snapshot=None):
         raise ValueError('packet_saved_contract_invalid')
     coverage = saved['coverage_snapshot']
     validate_snapshot(coverage)
+    preparation = saved.get('preparation_coverage') or {}
+    if preparation.get('background_selection'):
+        from app.services.packet_material_selection import delivery_summary
+        delivery = preparation.get('background_delivery') or {}
+        if delivery_summary(preparation['background_selection'],coverage,preparation['background_required_sources'],
+                delivery.get('delivered_by_object',{})) != delivery:
+            raise ValueError('background_saved_delivery_invalid')
     if snapshot is not None and snapshot != coverage:
         raise ValueError('packet_saved_snapshot_mismatch')
     expected = [(o, c) for o in coverage['object_ids'] for c in coverage['check_ids']]
@@ -458,6 +465,12 @@ def render(saved):
         f"模型 {c['model_pairs']}，宿主不适用 {c['host_pairs']}，未完成 {c['uncompleted_pairs']}，主动待人工 {c['clinical_manual_pairs']}",
         '证据提示不等于临床判断已证实；临床结论待人工审核。']
     preparation = (saved.get('preparation_coverage') or {}).get('narrative')
+    background = (saved.get('preparation_coverage') or {}).get('background_delivery')
+    if background:
+        lines.append('这次没能完成挑选，背景记录已全部参考。' if background['all_retained_fallback'] and not background['unread_count'] else
+            f"背景按你的要求参考了 {background['referenced_count']} 条，另有 {background['not_used_count']} 条没用上。")
+        if background['unread_count']:
+            lines.append(f"还有 {background['unread_count']} 条背景记录没看完，相关判断未完成。")
     if preparation:
         counts = preparation.get('counts') or {}
         incomplete = sum(s['status'] != 'completed' for s in preparation.get('segments',[]))

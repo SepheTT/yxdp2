@@ -2,7 +2,7 @@ import {lightSignature} from '@/lib/authoring-light';
 import {ApiRequestError,type AuthoringBridge,type BridgeConfirmation,type AuthoringFormApplyResult} from '@/lib/api';
 export type BridgeStep='draft'|'generate'|'version'|'trial'|'result'|'publish';
 export type BridgeSection='target'|'background'|'columns'|'labels'|'references';
-export const bridgeSections:Record<BridgeSection,string>={target:'检查哪些记录',background:'还要参考哪些记录',columns:'病程先整理这些要点',labels:'结果用词放在哪一类',references:'这份资料怎样用'};
+export const bridgeSections:Record<BridgeSection,string>={target:'检查哪些记录',background:'背景记录',columns:'病程先整理这些要点',labels:'结果用词放在哪一类',references:'这份资料怎样用'};
 export const bridgeCategoryLabels={no_concern:'正常',issue:'有问题',manual_required:'需人工'} as const;
 export function bridgeMissing(data:AuthoringBridge,value:BridgeConfirmation):{section:BridgeSection;message:string}[] {
   const errors:{section:BridgeSection;message:string}[]=[];
@@ -18,7 +18,8 @@ export function bridgeMissing(data:AuthoringBridge,value:BridgeConfirmation):{se
   return errors;
 }
 export function bridgeBackground(data:AuthoringBridge,value:BridgeConfirmation) {
-  return value.background_source_ids?.length?`同一病历的全部${value.background_source_ids.map(id=>data.sources.find(s=>s.id===id)?.label||'所选记录').join('、')}作为参考背景。`:'不额外参考其他记录。';
+  const labels=value.background_source_ids?.map(id=>data.sources.find(s=>s.id===id)?.label||'所选记录').join('、');
+  return labels?(value.background_mode==='author_relevant'?`按你的要求挑相关的：${labels}。`:`同一病历的全部${labels}作为参考背景。`):'不额外参考其他记录。';
 }
 export function bridgeError(error:unknown) {
   if(error instanceof ApiRequestError){
@@ -98,6 +99,9 @@ export function rebaseBridgeChoices(data:AuthoringBridge,draft:import('@/lib/api
     &&same(oldStandards.standards.find(x=>x.aspect_id===a.id),newStandards.standards.find(x=>x.aspect_id===a.id))
     &&same(referenced(old,a.id),referenced(current,a.id))).map(a=>a.id));
   const unchanged=new Set([...sameJudgement].filter(()=>same(answer(old,'C4'),answer(current,'C4'))));
+  if(same(answer(old,'C4'),answer(current,'C4'))){
+    if(previous.background_mode)next.background_mode=previous.background_mode;else delete next.background_mode;
+  }
   if(previous.columns?.length===0)next.columns=[];
   else if(previous.columns){
     const retained=previous.columns.flatMap(c=>{const ids=c.aspect_ids.filter(id=>unchanged.has(id));return ids.length?[{...structuredClone(c),aspect_ids:ids}]:[];});

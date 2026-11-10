@@ -1,0 +1,186 @@
+[
+  {
+    "name": "disabled_total16k",
+    "gateway_verified": false,
+    "model_capacity": {
+      "source": "ILLUSTRATION_ONLY: requires gateway validation and admin approval",
+      "packet_v2": {
+        "top_p_range": [
+          0.95,
+          0.95
+        ],
+        "thinking_modes": [
+          "enabled",
+          "disabled"
+        ],
+        "tokenizer_sha256": "5f9e4d4901a92b997e463c1f46055088b6cca5ca61a6522d1b9f64c4bb81cb42",
+        "temperature_range": [
+          0.3,
+          0.3
+        ],
+        "authoring_defaults": {
+          "top_p": 0.95,
+          "thinking": "disabled",
+          "tokenizer": {
+            "sha256": "5f9e4d4901a92b997e463c1f46055088b6cca5ca61a6522d1b9f64c4bb81cb42",
+            "source": "platform_asset/v1",
+            "asset_id": "pta_ffcae15ddbe728d1943510aef79b11f8bfb7bdbf2f74e71c9de87a2929a6b501",
+            "count_policy": "packet-final-messages/v1",
+            "chat_template_identity": "qwen3.6-35b-a3b@aiapi.chocwell.com/v1;packet-final-messages/v1;tokenizer-sha256:5f9e4d49;verified: local count == provider prompt_tokens - 47 on 7 sent pages (3 shapes), 2026-11-10; approved by Claude for local business env"
+          },
+          "max_tokens": 16384,
+          "concurrency": 4,
+          "temperature": 0.3,
+          "thinking_budget": null,
+          "stage_token_limit": null,
+          "total_token_limit": 3000000,
+          "narrative_preparation": {
+            "thinking": "enabled",
+            "max_tokens": 16384,
+            "thinking_budget": null,
+            "output_reserve_tokens": 16384,
+            "material_serialized_char_cap": 20000
+          },
+          "output_reserve_tokens": 16384,
+          "authorized_batch_token_limit": null
+        },
+        "platform_tokenizer": {
+          "sha256": "5f9e4d4901a92b997e463c1f46055088b6cca5ca61a6522d1b9f64c4bb81cb42",
+          "source": "platform_asset/v1",
+          "asset_id": "pta_ffcae15ddbe728d1943510aef79b11f8bfb7bdbf2f74e71c9de87a2929a6b501",
+          "count_policy": "packet-final-messages/v1",
+          "chat_template_identity": "qwen3.6-35b-a3b@aiapi.chocwell.com/v1;packet-final-messages/v1;tokenizer-sha256:5f9e4d49;verified: local count == provider prompt_tokens - 47 on 7 sent pages (3 shapes), 2026-11-10; approved by Claude for local business env"
+        },
+        "thinking_transport": "top_level_enable_thinking",
+        "output_bound_source": null,
+        "max_tokens_semantics": "total_output",
+        "context_window_tokens": 65536,
+        "engineering_input_cap": 40000,
+        "chat_template_identity": "qwen3.6-35b-a3b@aiapi.chocwell.com/v1;packet-final-messages/v1;tokenizer-sha256:5f9e4d49;verified: local count == provider prompt_tokens - 47 on 7 sent pages (3 shapes), 2026-11-10; approved by Claude for local business env",
+        "thinking_budget_transport": "unsupported",
+        "total_output_limit_tokens": null,
+        "thinking_budget_max_tokens": null,
+        "thinking_output_limit_tokens": null
+      },
+      "output_tokens": 16384,
+      "accepted_input_tokens": 49152,
+      "effective_input_tokens": 40000
+    },
+    "code_validation": {
+      "judgement_input_budget": 40000,
+      "judgement_output_reserve": 16384,
+      "request_options": {
+        "response_format": {
+          "type": "json_object"
+        },
+        "extra_body": {
+          "reasoning_split": true
+        },
+        "enable_thinking": false
+      },
+      "preparation_input_budget": 40000,
+      "preparation_request_options": {
+        "response_format": {
+          "type": "json_object"
+        },
+        "extra_body": {
+          "reasoning_split": true
+        },
+        "enable_thinking": true
+      }
+    }
+  },
+  {
+    "name": "bounded_visible12k_thinking4k",
+    "gateway_verified": false,
+    "model_capacity": {
+      "source": "ILLUSTRATION_ONLY: requires gateway validation and admin approval",
+      "packet_v2": {
+        "top_p_range": [
+          0.95,
+          0.95
+        ],
+        "thinking_modes": [
+          "enabled",
+          "disabled"
+        ],
+        "tokenizer_sha256": "5f9e4d4901a92b997e463c1f46055088b6cca5ca61a6522d1b9f64c4bb81cb42",
+        "temperature_range": [
+          0.3,
+          0.3
+        ],
+        "authoring_defaults": {
+          "top_p": 0.95,
+          "thinking": "enabled",
+          "tokenizer": {
+            "sha256": "5f9e4d4901a92b997e463c1f46055088b6cca5ca61a6522d1b9f64c4bb81cb42",
+            "source": "platform_asset/v1",
+            "asset_id": "pta_ffcae15ddbe728d1943510aef79b11f8bfb7bdbf2f74e71c9de87a2929a6b501",
+            "count_policy": "packet-final-messages/v1",
+            "chat_template_identity": "qwen3.6-35b-a3b@aiapi.chocwell.com/v1;packet-final-messages/v1;tokenizer-sha256:5f9e4d49;verified: local count == provider prompt_tokens - 47 on 7 sent pages (3 shapes), 2026-11-10; approved by Claude for local business env"
+          },
+          "max_tokens": 12288,
+          "concurrency": 4,
+          "temperature": 0.3,
+          "thinking_budget": 4096,
+          "stage_token_limit": null,
+          "total_token_limit": 3000000,
+          "narrative_preparation": {
+            "thinking": "enabled",
+            "max_tokens": 12288,
+            "thinking_budget": 4096,
+            "output_reserve_tokens": 16384,
+            "material_serialized_char_cap": 20000
+          },
+          "output_reserve_tokens": 16384,
+          "authorized_batch_token_limit": null
+        },
+        "platform_tokenizer": {
+          "sha256": "5f9e4d4901a92b997e463c1f46055088b6cca5ca61a6522d1b9f64c4bb81cb42",
+          "source": "platform_asset/v1",
+          "asset_id": "pta_ffcae15ddbe728d1943510aef79b11f8bfb7bdbf2f74e71c9de87a2929a6b501",
+          "count_policy": "packet-final-messages/v1",
+          "chat_template_identity": "qwen3.6-35b-a3b@aiapi.chocwell.com/v1;packet-final-messages/v1;tokenizer-sha256:5f9e4d49;verified: local count == provider prompt_tokens - 47 on 7 sent pages (3 shapes), 2026-11-10; approved by Claude for local business env"
+        },
+        "thinking_transport": "top_level_enable_thinking",
+        "output_bound_source": "ILLUSTRATION_ONLY: gateway must enforce reasoning <=4096",
+        "max_tokens_semantics": "visible_output",
+        "context_window_tokens": 65536,
+        "engineering_input_cap": 40000,
+        "chat_template_identity": "qwen3.6-35b-a3b@aiapi.chocwell.com/v1;packet-final-messages/v1;tokenizer-sha256:5f9e4d49;verified: local count == provider prompt_tokens - 47 on 7 sent pages (3 shapes), 2026-11-10; approved by Claude for local business env",
+        "thinking_budget_transport": "top_level_thinking_budget",
+        "total_output_limit_tokens": 16384,
+        "thinking_budget_max_tokens": 4096,
+        "thinking_output_limit_tokens": 4096
+      },
+      "output_tokens": 16384,
+      "accepted_input_tokens": 49152,
+      "effective_input_tokens": 40000
+    },
+    "code_validation": {
+      "judgement_input_budget": 40000,
+      "judgement_output_reserve": 16384,
+      "request_options": {
+        "response_format": {
+          "type": "json_object"
+        },
+        "extra_body": {
+          "reasoning_split": true
+        },
+        "enable_thinking": true,
+        "thinking_budget": 4096
+      },
+      "preparation_input_budget": 40000,
+      "preparation_request_options": {
+        "response_format": {
+          "type": "json_object"
+        },
+        "extra_body": {
+          "reasoning_split": true
+        },
+        "enable_thinking": true,
+        "thinking_budget": 4096
+      }
+    }
+  }
+]

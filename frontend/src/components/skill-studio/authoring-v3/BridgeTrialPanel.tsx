@@ -49,9 +49,9 @@ export function BridgeTrialPanel({version,versionNumber,record,onRecord,columns,
     const key=[event.phase,event.stage,event.event_type].filter(Boolean).join(' ');
     return /summari|report|汇总/.test(key)?Math.max(stage,3):/check_packet|packet_progress|judg|逐项/.test(key)?Math.max(stage,2):/narrative|prepar|整理/.test(key)?Math.max(stage,1):/read|读取/.test(key)?Math.max(stage,0):stage;
   },-1);
-  const labels:Record<PacketTrialStageCode,[string,string]>={source_read:['正在读取材料…','已读取材料'],narrative:['正在整理病程…','已整理病程'],
+  const labels:Record<PacketTrialStageCode,[string,string]>={background_select:['正在挑选参考记录…','已挑选参考记录'],source_read:['正在读取材料…','已读取材料'],narrative:['正在整理病程…','已整理病程'],
     judgement:['正在逐项检查…','已逐项检查'],followup:['正在补充未完成项…','已返回补充结果'],summarizing:['正在汇总结果…','已汇总结果']};
-  const codes:PacketTrialStageCode[]=['source_read','narrative','judgement','followup','summarizing'];
+  const codes:PacketTrialStageCode[]=[...(projection?.stages.some(s=>s.code==='background_select')?['background_select' as const]:[]),'source_read','narrative','judgement','followup','summarizing'];
   const stages=codes.flatMap<{code:PacketTrialStageCode;state:PacketTrialStage['state'];detail:PacketTrialStage|undefined}>((code,index)=>{
     const saved=projection?.stages.find(s=>s.code===code);
     if(projection){
