@@ -1,0 +1,1049 @@
+test_background_gap_affects_every_dependent_object_not_only_related_detail (backend.tests.unit.test_b6b_background.BackgroundTests.test_background_gap_affects_every_dependent_object_not_only_related_detail) ... ok
+test_cached_unit_failure_is_assigned_to_all_rows_using_it (backend.tests.unit.test_b6b_background.BackgroundTests.test_cached_unit_failure_is_assigned_to_all_rows_using_it) ... ok
+test_calculation_operands_still_point_to_delivered_background (backend.tests.unit.test_b6b_background.BackgroundTests.test_calculation_operands_still_point_to_delivered_background) ... ok
+test_exact_text_and_metadata_roundtrip (backend.tests.unit.test_b6b_background.BackgroundTests.test_exact_text_and_metadata_roundtrip) ... ok
+test_historical_v1_manifest_retains_selection_order_and_exact_hash (backend.tests.unit.test_b6b_background.BackgroundTests.test_historical_v1_manifest_retains_selection_order_and_exact_hash) ... ok
+test_manifest_proves_shared_parts_and_exact_source_ranges (backend.tests.unit.test_b6b_background.BackgroundTests.test_manifest_proves_shared_parts_and_exact_source_ranges) ... ok
+test_missing_or_partial_required_span_cannot_claim_delivery (backend.tests.unit.test_b6b_background.BackgroundTests.test_missing_or_partial_required_span_cannot_claim_delivery) ... ok
+test_old_snapshot_stays_original_new_snapshot_is_versioned (backend.tests.unit.test_b6b_background.BackgroundTests.test_old_snapshot_stays_original_new_snapshot_is_versioned) ... ok
+test_original_fallback_and_frozen_counter_selects_final_messages (backend.tests.unit.test_b6b_background.BackgroundTests.test_original_fallback_and_frozen_counter_selects_final_messages) ... ok
+test_page_union_and_repair_preserve_required_members_without_other_targets (backend.tests.unit.test_b6b_background.BackgroundTests.test_page_union_and_repair_preserve_required_members_without_other_targets) ... ok
+test_plain_page_kept_when_it_fits (backend.tests.unit.test_b6b_background.BackgroundTests.test_plain_page_kept_when_it_fits) ... ok
+test_reconstructed_background_remains_citable_only_by_delivered_e_number (backend.tests.unit.test_b6b_background.BackgroundTests.test_reconstructed_background_remains_citable_only_by_delivered_e_number) ... ok
+test_tampering_shared_title_value_role_range_and_unproved_extra_row_rejected (backend.tests.unit.test_b6b_background.BackgroundTests.test_tampering_shared_title_value_role_range_and_unproved_extra_row_rejected) ... ok
+test_unread_target_does_not_block_an_independent_target_or_shrink_denominator (backend.tests.unit.test_b6b_background.BackgroundTests.test_unread_target_does_not_block_an_independent_target_or_shrink_denominator) ... ok
+test_all_empty_values_newlines_units_and_precision_roundtrip (backend.tests.unit.test_b6b_background_grouping.GroupingCodecTests.test_all_empty_values_newlines_units_and_precision_roundtrip) ... ok
+test_common_metadata_changes_never_merge_or_coerce_types (backend.tests.unit.test_b6b_background_grouping.GroupingCodecTests.test_common_metadata_changes_never_merge_or_coerce_types) ... ok
+test_english_time_roles_and_unknown_templates (backend.tests.unit.test_b6b_background_grouping.GroupingCodecTests.test_english_time_roles_and_unknown_templates) ... ok
+test_invalid_shared_values_or_time_rows_are_rejected (backend.tests.unit.test_b6b_background_grouping.GroupingCodecTests.test_invalid_shared_values_or_time_rows_are_rejected) ... ok
+test_missing_any_time_or_no_time_keeps_each_original_separate (backend.tests.unit.test_b6b_background_grouping.GroupingCodecTests.test_missing_any_time_or_no_time_keeps_each_original_separate) ... ok
+test_non_time_changes_never_merge (backend.tests.unit.test_b6b_background_grouping.GroupingCodecTests.test_non_time_changes_never_merge) ... ok
+test_only_times_stay_per_row_with_exact_e_identity_and_multiplicity (backend.tests.unit.test_b6b_background_grouping.GroupingCodecTests.test_only_times_stay_per_row_with_exact_e_identity_and_multiplicity) ... ok
+test_followup_uses_same_frozen_codec_and_required_sources (backend.tests.unit.test_b6b_background_grouping.GroupingRequestTests.test_followup_uses_same_frozen_codec_and_required_sources) ... ok
+test_historical_v2_golden_first_and_followup_requests_are_byte_identical (backend.tests.unit.test_b6b_background_grouping.GroupingRequestTests.test_historical_v2_golden_first_and_followup_requests_are_byte_identical) ... ok
+test_mixed_manifest_and_body_encoding_versions_are_rejected (backend.tests.unit.test_b6b_background_grouping.GroupingRequestTests.test_mixed_manifest_and_body_encoding_versions_are_rejected) ... ok
+test_new_freeze_identity_and_bound_projection_include_v3 (backend.tests.unit.test_b6b_background_grouping.GroupingRequestTests.test_new_freeze_identity_and_bound_projection_include_v3) ... ok
+test_plain_first_and_smallest_final_frozen_counter_representation (backend.tests.unit.test_b6b_background_grouping.GroupingRequestTests.test_plain_first_and_smallest_final_frozen_counter_representation) ... ok
+test_shared_public_metadata_tamper_is_rejected_with_fresh_hashes (backend.tests.unit.test_b6b_background_grouping.GroupingRequestTests.test_shared_public_metadata_tamper_is_rejected_with_fresh_hashes) ... ok
+test_shared_value_tamper_invalidates_every_dependent_e_even_with_fresh_spans (backend.tests.unit.test_b6b_background_grouping.GroupingRequestTests.test_shared_value_tamper_invalidates_every_dependent_e_even_with_fresh_spans) ... ok
+test_value_groups_are_last_resort_after_a_lighter_form_fits (backend.tests.unit.test_b6b_background_grouping.GroupingRequestTests.test_value_groups_are_last_resort_after_a_lighter_form_fits) ... ok
+test_encoded_delivery_evidence_and_saved_resume (backend.tests.unit.test_b6b_background_pg.BackgroundPG.test_encoded_delivery_evidence_and_saved_resume) ... /Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg_pool/pool.py:130: DeprecationWarning: the default for the ConnectionPool 'open' parameter will become 'False' in a future release. Please use open={True|False} explicitly, or use the pool as context manager using: `with ConnectionPool(...) as pool: ...`
+  warnings.warn(
+Docker configured but not available
+Docker configured but not available
+ok
+test_unrelated_detail_read_gap_blocks_all_dependent_objects (backend.tests.unit.test_b6b_background_pg.BackgroundPG.test_unrelated_detail_read_gap_blocks_all_dependent_objects) ... Docker configured but not available
+ok
+test_basis_correction_reuses_existing_record_ending_branch (backend.tests.unit.test_check_items_contract.CheckItemsRuntimePG.test_basis_correction_reuses_existing_record_ending_branch) ... Docker configured but not available
+ok
+test_real_cancellation_preserves_items_and_cancelled_status (backend.tests.unit.test_check_items_contract.CheckItemsRuntimePG.test_real_cancellation_preserves_items_and_cancelled_status) ... Docker configured but not available
+ok
+test_real_identity_failure_stops_and_keeps_only_protected_audit (backend.tests.unit.test_check_items_contract.CheckItemsRuntimePG.test_real_identity_failure_stops_and_keeps_only_protected_audit) ... Docker configured but not available
+ok
+test_real_loop_reads_appends_without_whole_report_and_exports (backend.tests.unit.test_check_items_contract.CheckItemsRuntimePG.test_real_loop_reads_appends_without_whole_report_and_exports) ... Docker configured but not available
+ok
+test_real_loop_truncation_and_interruption_keep_complete_item (backend.tests.unit.test_check_items_contract.CheckItemsRuntimePG.test_real_loop_truncation_and_interruption_keep_complete_item) ... Docker configured but not available
+Docker configured but not available
+ok
+test_T01_multibatch_unordered_pairs_freeze_and_no_final_report (backend.tests.unit.test_check_items_contract.CheckItemsTests.test_T01_multibatch_unordered_pairs_freeze_and_no_final_report) ... ok
+test_T02_same_names_new_generation_and_declaration_do_not_change_denominator (backend.tests.unit.test_check_items_contract.CheckItemsTests.test_T02_same_names_new_generation_and_declaration_do_not_change_denominator) ... ok
+test_T03_unknown_duplicate_replay_conflict_preserves_first_and_degrades (backend.tests.unit.test_check_items_contract.CheckItemsTests.test_T03_unknown_duplicate_replay_conflict_preserves_first_and_degrades) ... ok
+test_T04_bad_row_only_rejects_row_envelope_is_atomic (backend.tests.unit.test_check_items_contract.CheckItemsTests.test_T04_bad_row_only_rejects_row_envelope_is_atomic) ... ok
+test_T05_invalid_declarations_and_capacity_fail_before_model (backend.tests.unit.test_check_items_contract.CheckItemsTests.test_T05_invalid_declarations_and_capacity_fail_before_model) ... ok
+test_T06_no_judgement_keywords_does_not_exempt_floor (backend.tests.unit.test_check_items_contract.CheckItemsTests.test_T06_no_judgement_keywords_does_not_exempt_floor) ... ok
+test_T07_roles_cannot_be_declared_or_borrowed_scope_separate (backend.tests.unit.test_check_items_contract.CheckItemsTests.test_T07_roles_cannot_be_declared_or_borrowed_scope_separate) ... ok
+test_T08_bad_object_quote_keeps_guide_and_issue (backend.tests.unit.test_check_items_contract.CheckItemsTests.test_T08_bad_object_quote_keeps_guide_and_issue) ... ok
+test_T09_returned_unsent_gap_tail_and_navigation_are_not_basis (backend.tests.unit.test_check_items_contract.CheckItemsTests.test_T09_returned_unsent_gap_tail_and_navigation_are_not_basis) ... ok
+test_T10_quantities_dates_units_page_unicode_and_preserved_original (backend.tests.unit.test_check_items_contract.CheckItemsTests.test_T10_quantities_dates_units_page_unicode_and_preserved_original) ... ok
+test_T11_invented_local_real_foreign_fatal_and_no_later_rows (backend.tests.unit.test_check_items_contract.CheckItemsTests.test_T11_invented_local_real_foreign_fatal_and_no_later_rows) ... ok
+test_T12_host_status_fields_refused_snapshot_and_revocation_fatal (backend.tests.unit.test_check_items_contract.CheckItemsTests.test_T12_host_status_fields_refused_snapshot_and_revocation_fatal) ... ok
+test_T13_scope_missing_reason_or_source_not_resolved (backend.tests.unit.test_check_items_contract.CheckItemsTests.test_T13_scope_missing_reason_or_source_not_resolved) ... ok
+test_T14_synthetic_21_scope_and_8_mixed_all_unchecked_not_complete (backend.tests.unit.test_check_items_contract.CheckItemsTests.test_T14_synthetic_21_scope_and_8_mixed_all_unchecked_not_complete) ... ok
+test_T15_stop_cancel_truncated_preserves_saved_and_no_quote_recheck (backend.tests.unit.test_check_items_contract.CheckItemsTests.test_T15_stop_cancel_truncated_preserves_saved_and_no_quote_recheck) ... ok
+test_T16_fake_floor_missing_seal_and_tamper_refused_adopt_no_match (backend.tests.unit.test_check_items_contract.CheckItemsTests.test_T16_fake_floor_missing_seal_and_tamper_refused_adopt_no_match) ... ok
+test_T17_batch_projection_xlsx_match_pairs_manual_issue_and_scope_counts (backend.tests.unit.test_check_items_contract.CheckItemsTests.test_T17_batch_projection_xlsx_match_pairs_manual_issue_and_scope_counts) ... ok
+test_T18_save_declaration_and_new_routing_old_compatibility (backend.tests.unit.test_check_items_contract.CheckItemsTests.test_T18_save_declaration_and_new_routing_old_compatibility) ... ok
+test_T19_old_report_placeholders_path_is_not_upgraded (backend.tests.unit.test_check_items_contract.CheckItemsTests.test_T19_old_report_placeholders_path_is_not_upgraded) ... ok
+test_fatal_failed_submission_persists_audit_without_valid_report (backend.tests.unit.test_check_items_contract.CheckItemsTests.test_fatal_failed_submission_persists_audit_without_valid_report) ... ok
+test_genuine_window_role_run_and_hash_tampering_fatal (backend.tests.unit.test_check_items_contract.CheckItemsTests.test_genuine_window_role_run_and_hash_tampering_fatal) ... ok
+test_negation_cannot_be_deleted_from_quote_and_multispans_kept (backend.tests.unit.test_check_items_contract.CheckItemsTests.test_negation_cannot_be_deleted_from_quote_and_multispans_kept) ... ok
+test_new_artifact_rechecks_bound_and_supplement_acl (backend.tests.unit.test_check_items_contract.CheckItemsTests.test_new_artifact_rechecks_bound_and_supplement_acl) ... ok
+test_new_trial_proof_partial_allowed_all_unchecked_and_forged_refused (backend.tests.unit.test_check_items_contract.CheckItemsTests.test_new_trial_proof_partial_allowed_all_unchecked_and_forged_refused) ... ok
+test_nonclinical_explicit_qualification_can_use_only_object (backend.tests.unit.test_check_items_contract.CheckItemsTests.test_nonclinical_explicit_qualification_can_use_only_object) ... ok
+test_parent_explicit_roles_add_gap_without_changing_signed_child (backend.tests.unit.test_check_items_contract.CheckItemsTests.test_parent_explicit_roles_add_gap_without_changing_signed_child) ... ok
+test_reference_owner_rechecks_exact_frozen_scope_not_text (backend.tests.unit.test_check_items_contract.CheckItemsTests.test_reference_owner_rechecks_exact_frozen_scope_not_text) ... ok
+test_render_describes_literal_citation_check_only (backend.tests.unit.test_check_items_contract.CheckItemsTests.test_render_describes_literal_citation_check_only) ... ok
+test_search_exclusion_reaches_item_floor_without_licensing_affirmative_use (backend.tests.unit.test_check_items_contract.CheckItemsTests.test_search_exclusion_reaches_item_floor_without_licensing_affirmative_use) ... ok
+test_table_capture_cannot_bypass_new_schema_without_floor_or_seal (backend.tests.unit.test_check_items_contract.CheckItemsTests.test_table_capture_cannot_bypass_new_schema_without_floor_or_seal) ... ok
+test_xlsx_original_long_quote_is_split_losslessly (backend.tests.unit.test_check_items_contract.CheckItemsTests.test_xlsx_original_long_quote_is_split_losslessly) ... ok
+test_calculation_inputs_unchanged_and_dependencies_override_exclusion (backend.tests.unit.test_packet_material_selection.SelectionTests.test_calculation_inputs_unchanged_and_dependencies_override_exclusion) ... ok
+test_delivery_is_separate_from_selection_and_directory_read (backend.tests.unit.test_packet_material_selection.SelectionTests.test_delivery_is_separate_from_selection_and_directory_read) ... ok
+test_hard_dependencies_full_calculation_set_and_association_closure (backend.tests.unit.test_packet_material_selection.SelectionTests.test_hard_dependencies_full_calculation_set_and_association_closure) ... ok
+test_illegal_duplicate_truncated_tool_and_invalid_page_retain (backend.tests.unit.test_packet_material_selection.SelectionTests.test_illegal_duplicate_truncated_tool_and_invalid_page_retain) ... ok
+test_key_separates_context_profile_domain_and_kind (backend.tests.unit.test_packet_material_selection.SelectionTests.test_key_separates_context_profile_domain_and_kind) ... ok
+test_metadata_incomplete_and_page_limit_retain (backend.tests.unit.test_packet_material_selection.SelectionTests.test_metadata_incomplete_and_page_limit_retain) ... ok
+test_new_stage_requires_approval_and_old_frozen_content_is_unchanged (backend.tests.unit.test_packet_material_selection.SelectionTests.test_new_stage_requires_approval_and_old_frozen_content_is_unchanged) ... ok
+test_pages_cover_full_directory_once_with_final_token_receipts (backend.tests.unit.test_packet_material_selection.SelectionTests.test_pages_cover_full_directory_once_with_final_token_receipts) ... ok
+test_projection_hard_retention_manifest_and_followup_share_the_set (backend.tests.unit.test_packet_material_selection.SelectionTests.test_projection_hard_retention_manifest_and_followup_share_the_set) ... ok
+test_single_huge_row_is_not_clipped_and_fixed_context_is_not_split (backend.tests.unit.test_packet_material_selection.SelectionTests.test_single_huge_row_is_not_clipped_and_fixed_context_is_not_split) ... ok
+test_three_states_and_conservative_unknowns (backend.tests.unit.test_packet_material_selection.SelectionTests.test_three_states_and_conservative_unknowns) ... ok
+test_unused_unknown_association_does_not_invent_a_whole_set_dependency (backend.tests.unit.test_packet_material_selection.SelectionTests.test_unused_unknown_association_does_not_invent_a_whole_set_dependency) ... ok
+test_cancel_before_send_recovers_only_unattempted_segments (backend.tests.unit.test_packet_material_selection_pg.SelectionRuntimePG.test_cancel_before_send_recovers_only_unattempted_segments) ... Docker configured but not available
+Docker configured but not available
+ok
+test_frozen_plan_drift_is_rejected (backend.tests.unit.test_packet_material_selection_pg.SelectionRuntimePG.test_frozen_plan_drift_is_rejected) ... Docker configured but not available
+Docker configured but not available
+ok
+test_kind_is_signed_cache_isolated_and_raw_response_replayed (backend.tests.unit.test_packet_material_selection_pg.SelectionRuntimePG.test_kind_is_signed_cache_isolated_and_raw_response_replayed) ... Docker configured but not available
+Docker configured but not available
+ok
+test_no_background_categories_make_no_selection_call_or_progress_stage (backend.tests.unit.test_packet_material_selection_pg.SelectionRuntimePG.test_no_background_categories_make_no_selection_call_or_progress_stage) ... Docker configured but not available
+ok
+test_packet_prepares_once_all_objects_share_selection_and_repair_is_frozen (backend.tests.unit.test_packet_material_selection_pg.SelectionRuntimePG.test_packet_prepares_once_all_objects_share_selection_and_repair_is_frozen) ... Docker configured but not available
+Docker configured but not available
+ok
+test_selection_cancel_stops_reads_and_preserves_uncompleted_denominator (backend.tests.unit.test_packet_material_selection_pg.SelectionRuntimePG.test_selection_cancel_stops_reads_and_preserves_uncompleted_denominator) ... Docker configured but not available
+ok
+test_sent_unknown_is_never_resent_but_all_candidates_are_retained (backend.tests.unit.test_packet_material_selection_pg.SelectionRuntimePG.test_sent_unknown_is_never_resent_but_all_candidates_are_retained) ... Docker configured but not available
+Docker configured but not available
+ok
+test_bad_shape_still_rejected (backend.tests.unit.test_packet_narrative.HostSegmentTests.test_bad_shape_still_rejected) ... ok
+test_legacy_request_plan_result_and_cache_key_remain_byte_identical (backend.tests.unit.test_packet_narrative.HostSegmentTests.test_legacy_request_plan_result_and_cache_key_remain_byte_identical) ... ok
+test_missing_wrong_or_matching_returned_identity_uses_request_binding (backend.tests.unit.test_packet_narrative.HostSegmentTests.test_missing_wrong_or_matching_returned_identity_uses_request_binding) ... ok
+test_new_freeze_binds_contract_without_backfilling_historical_identity (backend.tests.unit.test_packet_narrative.HostSegmentTests.test_new_freeze_binds_contract_without_backfilling_historical_identity) ... ok
+test_quotes_remain_unique_contiguous_in_the_delivered_unit_and_segment (backend.tests.unit.test_packet_narrative.HostSegmentTests.test_quotes_remain_unique_contiguous_in_the_delivered_unit_and_segment) ... ok
+test_unknown_contract_and_host_identity_drift_fail_closed (backend.tests.unit.test_packet_narrative.HostSegmentTests.test_unknown_contract_and_host_identity_drift_fail_closed) ... ok
+test_cached_span_rebind_checks_acl_live_bytes_and_new_source_identity (backend.tests.unit.test_packet_narrative.NarrativeTests.test_cached_span_rebind_checks_acl_live_bytes_and_new_source_identity) ... ok
+test_empty_incomplete_directory_and_atomic_table_cannot_claim_absence (backend.tests.unit.test_packet_narrative.NarrativeTests.test_empty_incomplete_directory_and_atomic_table_cannot_claim_absence) ... ok
+test_explicit_document_scope_has_no_keyword_filter_and_changes_preparation_identity (backend.tests.unit.test_packet_narrative.NarrativeTests.test_explicit_document_scope_has_no_keyword_filter_and_changes_preparation_identity) ... ok
+test_explicit_relation_projects_both_sides_across_check_bindings (backend.tests.unit.test_packet_narrative.NarrativeTests.test_explicit_relation_projects_both_sides_across_check_bindings) ... ok
+test_final_serialized_materials_and_final_message_capacity_both_bind (backend.tests.unit.test_packet_narrative.NarrativeTests.test_final_serialized_materials_and_final_message_capacity_both_bind) ... ok
+test_isolated_rejection_and_broken_relation_preserve_valid_facts_with_notices (backend.tests.unit.test_packet_narrative.NarrativeTests.test_isolated_rejection_and_broken_relation_preserve_valid_facts_with_notices) ... ok
+test_local_dependencies_and_capacity_keep_denominator (backend.tests.unit.test_packet_narrative.NarrativeTests.test_local_dependencies_and_capacity_keep_denominator) ... ok
+test_neutral_content_roundtrip_changes_binding_without_mutating_old_version (backend.tests.unit.test_packet_narrative.NarrativeTests.test_neutral_content_roundtrip_changes_binding_without_mutating_old_version) ... ok
+test_parse_failures_and_rejected_only_column_never_mean_unmentioned (backend.tests.unit.test_packet_narrative.NarrativeTests.test_parse_failures_and_rejected_only_column_never_mean_unmentioned) ... ok
+test_physical_dedup_cannot_leak_a_broken_relation_into_an_independent_check (backend.tests.unit.test_packet_narrative.NarrativeTests.test_physical_dedup_cannot_leak_a_broken_relation_into_an_independent_check) ... ok
+test_physical_dedup_preserves_bindings_states_dates_and_overlap (backend.tests.unit.test_packet_narrative.NarrativeTests.test_physical_dedup_preserves_bindings_states_dates_and_overlap) ... ok
+test_recovery_is_unique_contiguous_and_only_whitespace_escape_normalization (backend.tests.unit.test_packet_narrative.NarrativeTests.test_recovery_is_unique_contiguous_and_only_whitespace_escape_normalization) ... ok
+test_stage_thinking_is_independent_and_frozen_in_content_identity (backend.tests.unit.test_packet_narrative.NarrativeTests.test_stage_thinking_is_independent_and_frozen_in_content_identity) ... ok
+test_three_node_relation_failure_closes_material_and_gap_dependencies (backend.tests.unit.test_packet_narrative.NarrativeTests.test_three_node_relation_failure_closes_material_and_gap_dependencies) ... ok
+test_unattributable_rejection_warns_all_applicable_columns_and_keeps_pairs (backend.tests.unit.test_packet_narrative.NarrativeTests.test_unattributable_rejection_warns_all_applicable_columns_and_keeps_pairs) ... ok
+test_host_single_scope_removes_closed_field_and_prose_is_never_inferred (backend.tests.unit.test_packet_narrative.OutputContractTests.test_host_single_scope_removes_closed_field_and_prose_is_never_inferred) ... ok
+test_menu_plus_evidence_fault_and_duplicate_evidence_fault_are_not_repaired (backend.tests.unit.test_packet_narrative.OutputContractTests.test_menu_plus_evidence_fault_and_duplicate_evidence_fault_are_not_repaired) ... ok
+test_pure_menu_repair_preserves_rejected_first_and_never_overwrites_adopted (backend.tests.unit.test_packet_narrative.OutputContractTests.test_pure_menu_repair_preserves_rejected_first_and_never_overwrites_adopted) ... ok
+test_rejected_http_send_requires_a_zero_settled_fee_receipt (backend.tests.unit.test_packet_narrative_pg.NarrativeDispatchEvidenceTests.test_rejected_http_send_requires_a_zero_settled_fee_receipt) ... ok
+test_zero_fee_cannot_override_unknown_send_or_observed_delivery (backend.tests.unit.test_packet_narrative_pg.NarrativeDispatchEvidenceTests.test_zero_fee_cannot_override_unknown_send_or_observed_delivery) ... ok
+test_all_shared_dependencies_failed_is_zero_judgment_not_unmentioned (backend.tests.unit.test_packet_narrative_pg.NarrativePG.test_all_shared_dependencies_failed_is_zero_judgment_not_unmentioned) ... Docker configured but not available
+ok
+test_boundary_stops_before_between_and_after_segments_seal_partial_results (backend.tests.unit.test_packet_narrative_pg.NarrativePG.test_boundary_stops_before_between_and_after_segments_seal_partial_results) ... Docker configured but not available
+Docker configured but not available
+Docker configured but not available
+Docker configured but not available
+Docker configured but not available
+Docker configured but not available
+ok
+test_cancel_preserves_completed_segments_and_never_replays_unknown (backend.tests.unit.test_packet_narrative_pg.NarrativePG.test_cancel_preserves_completed_segments_and_never_replays_unknown) ... Docker configured but not available
+Docker configured but not available
+ok
+test_cancel_with_all_shared_checks_blocked_still_marks_parent_cancelled (backend.tests.unit.test_packet_narrative_pg.NarrativePG.test_cancel_with_all_shared_checks_blocked_still_marks_parent_cancelled) ... Docker configured but not available
+ok
+test_competing_runs_prepare_each_segment_only_once (backend.tests.unit.test_packet_narrative_pg.NarrativePG.test_competing_runs_prepare_each_segment_only_once) ... Docker configured but not available
+Docker configured but not available
+ok
+test_crash_after_response_checkpoint_recovers_without_resend (backend.tests.unit.test_packet_narrative_pg.NarrativePG.test_crash_after_response_checkpoint_recovers_without_resend) ... Docker configured but not available
+Tool runtime execution failed for run 59b9bfcb-28c0-43ef-83e5-4f4cf89d19d4
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/deep_agent_tool_runtime_service.py", line 4476, in run_tool_runtime_agent
+    result=run_packets(table_rows,version_meta,budget=loop_budget,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/per_check_packet_service.py", line 381, in run
+    return _run_v2(host, version, budget=budget, call_model=call_model, kwargs=kwargs,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/per_check_packet_service.py", line 1028, in _run_v2
+    preparation = prepare_narrative(conn,host,frozen,snapshot,preparation,parent_budget,call_model,kwargs,check)
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/packet_narrative_runtime.py", line 254, in prepare
+    result = adapter.process(segment,response)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1124, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1128, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1189, in _execute_mock_call
+    result = effect(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/tests/unit/test_packet_narrative_pg.py", line 671, in crash_once
+    if len(processed)==2:raise RuntimeError('synthetic processing crash after durable raw response')
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+RuntimeError: synthetic processing crash after durable raw response
+Streamed deep_agent execution failed for run_id=59b9bfcb-28c0-43ef-83e5-4f4cf89d19d4
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/deep_agent_tool_runtime_service.py", line 4476, in run_tool_runtime_agent
+    result=run_packets(table_rows,version_meta,budget=loop_budget,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/per_check_packet_service.py", line 381, in run
+    return _run_v2(host, version, budget=budget, call_model=call_model, kwargs=kwargs,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/per_check_packet_service.py", line 1028, in _run_v2
+    preparation = prepare_narrative(conn,host,frozen,snapshot,preparation,parent_budget,call_model,kwargs,check)
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/packet_narrative_runtime.py", line 254, in prepare
+    result = adapter.process(segment,response)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1124, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1128, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1189, in _execute_mock_call
+    result = effect(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/tests/unit/test_packet_narrative_pg.py", line 671, in crash_once
+    if len(processed)==2:raise RuntimeError('synthetic processing crash after durable raw response')
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+RuntimeError: synthetic processing crash after durable raw response
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/skill_run_service.py", line 1251, in _finish_streamed_execution
+    result = execute_fn()
+             ^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/skill_run_service.py", line 978, in <lambda>
+    return _finish_streamed_execution(run_id, version, runtime_mode, lambda: _execute_deep_agent(
+                                                                             ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/general_run_lifecycle_service.py", line 464, in wrapped
+    result = fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/general_task_service.py", line 5938, in _execute_deep_agent
+    return run_tool_runtime_agent(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/deep_agent_tool_runtime_service.py", line 7030, in run_tool_runtime_agent
+    raise DeepAgentError(
+app.services.general_agent_runtime_service.DeepAgentError: tool runtime failed: synthetic processing crash after durable raw response
+public run-stream error for run_id=59b9bfcb-28c0-43ef-83e5-4f4cf89d19d4
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/deep_agent_tool_runtime_service.py", line 4476, in run_tool_runtime_agent
+    result=run_packets(table_rows,version_meta,budget=loop_budget,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/per_check_packet_service.py", line 381, in run
+    return _run_v2(host, version, budget=budget, call_model=call_model, kwargs=kwargs,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/per_check_packet_service.py", line 1028, in _run_v2
+    preparation = prepare_narrative(conn,host,frozen,snapshot,preparation,parent_budget,call_model,kwargs,check)
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/packet_narrative_runtime.py", line 254, in prepare
+    result = adapter.process(segment,response)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1124, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1128, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1189, in _execute_mock_call
+    result = effect(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/tests/unit/test_packet_narrative_pg.py", line 671, in crash_once
+    if len(processed)==2:raise RuntimeError('synthetic processing crash after durable raw response')
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+RuntimeError: synthetic processing crash after durable raw response
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/skill_run_service.py", line 997, in generate
+    result = await asyncio.to_thread(_run_deep_agent_sync)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/asyncio/threads.py", line 25, in to_thread
+    return await loop.run_in_executor(None, func_call)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/concurrent/futures/thread.py", line 58, in run
+    result = self.fn(*self.args, **self.kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/skill_run_service.py", line 978, in _run_deep_agent_sync
+    return _finish_streamed_execution(run_id, version, runtime_mode, lambda: _execute_deep_agent(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/skill_run_service.py", line 1251, in _finish_streamed_execution
+    result = execute_fn()
+             ^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/skill_run_service.py", line 978, in <lambda>
+    return _finish_streamed_execution(run_id, version, runtime_mode, lambda: _execute_deep_agent(
+                                                                             ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/general_run_lifecycle_service.py", line 464, in wrapped
+    result = fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/general_task_service.py", line 5938, in _execute_deep_agent
+    return run_tool_runtime_agent(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/deep_agent_tool_runtime_service.py", line 7030, in run_tool_runtime_agent
+    raise DeepAgentError(
+app.services.general_agent_runtime_service.DeepAgentError: tool runtime failed: synthetic processing crash after durable raw response
+Docker configured but not available
+ok
+test_crash_before_response_commit_never_reissues_that_segment (backend.tests.unit.test_packet_narrative_pg.NarrativePG.test_crash_before_response_commit_never_reissues_that_segment) ... Docker configured but not available
+Docker configured but not available
+ok
+test_failed_shared_column_blocks_only_its_checks_and_denominator_balances (backend.tests.unit.test_packet_narrative_pg.NarrativePG.test_failed_shared_column_blocks_only_its_checks_and_denominator_balances) ... Docker configured but not available
+ok
+test_fatal_extraction_stops_all_new_dispatch_and_preserves_denominator (backend.tests.unit.test_packet_narrative_pg.NarrativePG.test_fatal_extraction_stops_all_new_dispatch_and_preserves_denominator) ... Docker configured but not available
+ok
+test_format_followup_uses_one_repair_and_saved_first_answer_survives_readback (backend.tests.unit.test_packet_narrative_pg.NarrativePG.test_format_followup_uses_one_repair_and_saved_first_answer_survives_readback) ... Docker configured but not available
+Docker configured but not available
+ok
+test_gate_replacement_admission_uses_fresh_contract_same_input_and_original_pool (backend.tests.unit.test_packet_narrative_pg.NarrativePG.test_gate_replacement_admission_uses_fresh_contract_same_input_and_original_pool) ... Docker configured but not available
+Docker configured but not available
+Docker configured but not available
+ok
+test_half_commit_recovery_rejects_page_or_preparation_drift (backend.tests.unit.test_packet_narrative_pg.NarrativePG.test_half_commit_recovery_rejects_page_or_preparation_drift) ... Docker configured but not available
+Docker configured but not available
+General task 1437453f-1f03-40f3-8938-8a3ad4c322d0 failed
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/deep_agent_tool_runtime_service.py", line 4476, in run_tool_runtime_agent
+    result=run_packets(table_rows,version_meta,budget=loop_budget,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/per_check_packet_service.py", line 381, in run
+    return _run_v2(host, version, budget=budget, call_model=call_model, kwargs=kwargs,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/per_check_packet_service.py", line 1073, in _run_v2
+    raise ItemIdentityError('packet_v2_plan_identity_drift')
+app.services.check_items_contract.ItemIdentityError: packet_v2_plan_identity_drift
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/general_task_service.py", line 6223, in _run_task
+    result = _execute_deep_agent(
+             ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/general_run_lifecycle_service.py", line 464, in wrapped
+    result = fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/general_task_service.py", line 5938, in _execute_deep_agent
+    return run_tool_runtime_agent(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/deep_agent_tool_runtime_service.py", line 7021, in run_tool_runtime_agent
+    raise fatal from exc
+app.services.general_agent_runtime_service.DeepAgentError: packet_v2_plan_identity_drift
+Docker configured but not available
+Docker configured but not available
+General task f413fd1f-19aa-47b4-ac2a-2750c3a03dd5 failed
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/deep_agent_tool_runtime_service.py", line 4476, in run_tool_runtime_agent
+    result=run_packets(table_rows,version_meta,budget=loop_budget,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/per_check_packet_service.py", line 381, in run
+    return _run_v2(host, version, budget=budget, call_model=call_model, kwargs=kwargs,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/per_check_packet_service.py", line 1048, in _run_v2
+    raise ItemIdentityError('packet_v2_plan_preparation_drift')
+app.services.check_items_contract.ItemIdentityError: packet_v2_plan_preparation_drift
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/general_task_service.py", line 6223, in _run_task
+    result = _execute_deep_agent(
+             ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/general_run_lifecycle_service.py", line 464, in wrapped
+    result = fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/general_task_service.py", line 5938, in _execute_deep_agent
+    return run_tool_runtime_agent(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/deep_agent_tool_runtime_service.py", line 7021, in run_tool_runtime_agent
+    raise fatal from exc
+app.services.general_agent_runtime_service.DeepAgentError: packet_v2_plan_preparation_drift
+ok
+test_host_identity_mismatch_is_audited_and_cache_resume_do_not_resend (backend.tests.unit.test_packet_narrative_pg.NarrativePG.test_host_identity_mismatch_is_audited_and_cache_resume_do_not_resend) ... Docker configured but not available
+Docker configured but not available
+Docker configured but not available
+ok
+test_invalid_complete_aggregate_is_still_a_hard_identity_failure (backend.tests.unit.test_packet_narrative_pg.NarrativePG.test_invalid_complete_aggregate_is_still_a_hard_identity_failure) ... Docker configured but not available
+Docker configured but not available
+Streamed deep_agent execution failed for run_id=57a14b3f-9c89-49ac-b58e-d576b9130747
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/deep_agent_tool_runtime_service.py", line 4476, in run_tool_runtime_agent
+    result=run_packets(table_rows,version_meta,budget=loop_budget,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/per_check_packet_service.py", line 381, in run
+    return _run_v2(host, version, budget=budget, call_model=call_model, kwargs=kwargs,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/per_check_packet_service.py", line 1028, in _run_v2
+    preparation = prepare_narrative(conn,host,frozen,snapshot,preparation,parent_budget,call_model,kwargs,check)
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/packet_narrative_runtime.py", line 157, in prepare
+    result = unseal(cached,root_input,version_id=version_id)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/packet_narrative_runtime.py", line 31, in unseal
+    raise ItemIdentityError('narrative_checkpoint_seal_invalid')
+app.services.check_items_contract.ItemIdentityError: narrative_checkpoint_seal_invalid
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/skill_run_service.py", line 1251, in _finish_streamed_execution
+    result = execute_fn()
+             ^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/skill_run_service.py", line 978, in <lambda>
+    return _finish_streamed_execution(run_id, version, runtime_mode, lambda: _execute_deep_agent(
+                                                                             ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/general_run_lifecycle_service.py", line 464, in wrapped
+    result = fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/general_task_service.py", line 5938, in _execute_deep_agent
+    return run_tool_runtime_agent(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/deep_agent_tool_runtime_service.py", line 7021, in run_tool_runtime_agent
+    raise fatal from exc
+app.services.general_agent_runtime_service.DeepAgentError: narrative_checkpoint_seal_invalid
+public run-stream error for run_id=57a14b3f-9c89-49ac-b58e-d576b9130747
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/deep_agent_tool_runtime_service.py", line 4476, in run_tool_runtime_agent
+    result=run_packets(table_rows,version_meta,budget=loop_budget,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/per_check_packet_service.py", line 381, in run
+    return _run_v2(host, version, budget=budget, call_model=call_model, kwargs=kwargs,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/per_check_packet_service.py", line 1028, in _run_v2
+    preparation = prepare_narrative(conn,host,frozen,snapshot,preparation,parent_budget,call_model,kwargs,check)
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/packet_narrative_runtime.py", line 157, in prepare
+    result = unseal(cached,root_input,version_id=version_id)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/packet_narrative_runtime.py", line 31, in unseal
+    raise ItemIdentityError('narrative_checkpoint_seal_invalid')
+app.services.check_items_contract.ItemIdentityError: narrative_checkpoint_seal_invalid
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/skill_run_service.py", line 997, in generate
+    result = await asyncio.to_thread(_run_deep_agent_sync)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/asyncio/threads.py", line 25, in to_thread
+    return await loop.run_in_executor(None, func_call)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/concurrent/futures/thread.py", line 58, in run
+    result = self.fn(*self.args, **self.kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/skill_run_service.py", line 978, in _run_deep_agent_sync
+    return _finish_streamed_execution(run_id, version, runtime_mode, lambda: _execute_deep_agent(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/skill_run_service.py", line 1251, in _finish_streamed_execution
+    result = execute_fn()
+             ^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/skill_run_service.py", line 978, in <lambda>
+    return _finish_streamed_execution(run_id, version, runtime_mode, lambda: _execute_deep_agent(
+                                                                             ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/general_run_lifecycle_service.py", line 464, in wrapped
+    result = fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/general_task_service.py", line 5938, in _execute_deep_agent
+    return run_tool_runtime_agent(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/deep_agent_tool_runtime_service.py", line 7021, in run_tool_runtime_agent
+    raise fatal from exc
+app.services.general_agent_runtime_service.DeepAgentError: narrative_checkpoint_seal_invalid
+ok
+test_invalid_incomplete_aggregate_cannot_resend_unknown_segment (backend.tests.unit.test_packet_narrative_pg.NarrativePG.test_invalid_incomplete_aggregate_cannot_resend_unknown_segment) ... Docker configured but not available
+Docker configured but not available
+ok
+test_invalid_incomplete_aggregate_rebuilds_from_ledger_and_preserves_rejected_cache (backend.tests.unit.test_packet_narrative_pg.NarrativePG.test_invalid_incomplete_aggregate_rebuilds_from_ledger_and_preserves_rejected_cache) ... Docker configured but not available
+Docker configured but not available
+ok
+test_narrative_time_is_charged_to_the_frozen_whole_record_budget (backend.tests.unit.test_packet_narrative_pg.NarrativePG.test_narrative_time_is_charged_to_the_frozen_whole_record_budget) ... Docker configured but not available
+ok
+test_no_eligible_pairs_and_host_excluded_only_columns_skip_narrative (backend.tests.unit.test_packet_narrative_pg.NarrativePG.test_no_eligible_pairs_and_host_excluded_only_columns_skip_narrative) ... Docker configured but not available
+Docker configured but not available
+Docker configured but not available
+ok
+test_page_insert_failure_rolls_back_pages_and_plan_metadata (backend.tests.unit.test_packet_narrative_pg.NarrativePG.test_page_insert_failure_rolls_back_pages_and_plan_metadata) ... Docker configured but not available
+Tool runtime execution failed for run 1a3b6f2f-3e16-4c36-8512-28b6d29b18e6
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/deep_agent_tool_runtime_service.py", line 4476, in run_tool_runtime_agent
+    result=run_packets(table_rows,version_meta,budget=loop_budget,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/per_check_packet_service.py", line 381, in run
+    return _run_v2(host, version, budget=budget, call_model=call_model, kwargs=kwargs,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/per_check_packet_service.py", line 1078, in _run_v2
+    execute(conn,"UPDATE general_runs SET options_json=(options_json::jsonb || jsonb_build_object('_packet_v2_blocked',%s::jsonb,'_packet_v2_plan',%s::jsonb))::text WHERE run_id=%s",
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1124, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1128, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1189, in _execute_mock_call
+    result = effect(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/tests/unit/test_packet_narrative_pg.py", line 565, in before_metadata
+    if "jsonb_build_object('_packet_v2_blocked'" in sql:raise RuntimeError('synthetic transaction interruption')
+                                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+RuntimeError: synthetic transaction interruption
+Streamed deep_agent execution failed for run_id=1a3b6f2f-3e16-4c36-8512-28b6d29b18e6
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/deep_agent_tool_runtime_service.py", line 4476, in run_tool_runtime_agent
+    result=run_packets(table_rows,version_meta,budget=loop_budget,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/per_check_packet_service.py", line 381, in run
+    return _run_v2(host, version, budget=budget, call_model=call_model, kwargs=kwargs,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/per_check_packet_service.py", line 1078, in _run_v2
+    execute(conn,"UPDATE general_runs SET options_json=(options_json::jsonb || jsonb_build_object('_packet_v2_blocked',%s::jsonb,'_packet_v2_plan',%s::jsonb))::text WHERE run_id=%s",
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1124, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1128, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1189, in _execute_mock_call
+    result = effect(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/tests/unit/test_packet_narrative_pg.py", line 565, in before_metadata
+    if "jsonb_build_object('_packet_v2_blocked'" in sql:raise RuntimeError('synthetic transaction interruption')
+                                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+RuntimeError: synthetic transaction interruption
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/skill_run_service.py", line 1251, in _finish_streamed_execution
+    result = execute_fn()
+             ^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/skill_run_service.py", line 978, in <lambda>
+    return _finish_streamed_execution(run_id, version, runtime_mode, lambda: _execute_deep_agent(
+                                                                             ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/general_run_lifecycle_service.py", line 464, in wrapped
+    result = fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/general_task_service.py", line 5938, in _execute_deep_agent
+    return run_tool_runtime_agent(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/deep_agent_tool_runtime_service.py", line 7030, in run_tool_runtime_agent
+    raise DeepAgentError(
+app.services.general_agent_runtime_service.DeepAgentError: tool runtime failed: synthetic transaction interruption
+public run-stream error for run_id=1a3b6f2f-3e16-4c36-8512-28b6d29b18e6
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/deep_agent_tool_runtime_service.py", line 4476, in run_tool_runtime_agent
+    result=run_packets(table_rows,version_meta,budget=loop_budget,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/per_check_packet_service.py", line 381, in run
+    return _run_v2(host, version, budget=budget, call_model=call_model, kwargs=kwargs,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/per_check_packet_service.py", line 1078, in _run_v2
+    execute(conn,"UPDATE general_runs SET options_json=(options_json::jsonb || jsonb_build_object('_packet_v2_blocked',%s::jsonb,'_packet_v2_plan',%s::jsonb))::text WHERE run_id=%s",
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1124, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1128, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1189, in _execute_mock_call
+    result = effect(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/tests/unit/test_packet_narrative_pg.py", line 565, in before_metadata
+    if "jsonb_build_object('_packet_v2_blocked'" in sql:raise RuntimeError('synthetic transaction interruption')
+                                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+RuntimeError: synthetic transaction interruption
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/skill_run_service.py", line 997, in generate
+    result = await asyncio.to_thread(_run_deep_agent_sync)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/asyncio/threads.py", line 25, in to_thread
+    return await loop.run_in_executor(None, func_call)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/concurrent/futures/thread.py", line 58, in run
+    result = self.fn(*self.args, **self.kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/skill_run_service.py", line 978, in _run_deep_agent_sync
+    return _finish_streamed_execution(run_id, version, runtime_mode, lambda: _execute_deep_agent(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/skill_run_service.py", line 1251, in _finish_streamed_execution
+    result = execute_fn()
+             ^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/skill_run_service.py", line 978, in <lambda>
+    return _finish_streamed_execution(run_id, version, runtime_mode, lambda: _execute_deep_agent(
+                                                                             ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/general_run_lifecycle_service.py", line 464, in wrapped
+    result = fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/general_task_service.py", line 5938, in _execute_deep_agent
+    return run_tool_runtime_agent(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/deep_agent_tool_runtime_service.py", line 7030, in run_tool_runtime_agent
+    raise DeepAgentError(
+app.services.general_agent_runtime_service.DeepAgentError: tool runtime failed: synthetic transaction interruption
+ok
+test_page_plan_atomic_commit_and_legacy_half_commit_recovery (backend.tests.unit.test_packet_narrative_pg.NarrativePG.test_page_plan_atomic_commit_and_legacy_half_commit_recovery) ... Docker configured but not available
+Tool runtime execution failed for run 85acd01e-89ff-4c07-a358-f47c1ad567a3
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/deep_agent_tool_runtime_service.py", line 4476, in run_tool_runtime_agent
+    result=run_packets(table_rows,version_meta,budget=loop_budget,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/per_check_packet_service.py", line 381, in run
+    return _run_v2(host, version, budget=budget, call_model=call_model, kwargs=kwargs,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/per_check_packet_service.py", line 1081, in _run_v2
+    rows = store.packet_items(conn,run_id)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1124, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1128, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1189, in _execute_mock_call
+    result = effect(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/tests/unit/test_packet_narrative_pg.py", line 414, in after_commit
+    crashed.append(1);raise RuntimeError('synthetic crash after page plan commit')
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+RuntimeError: synthetic crash after page plan commit
+Streamed deep_agent execution failed for run_id=85acd01e-89ff-4c07-a358-f47c1ad567a3
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/deep_agent_tool_runtime_service.py", line 4476, in run_tool_runtime_agent
+    result=run_packets(table_rows,version_meta,budget=loop_budget,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/per_check_packet_service.py", line 381, in run
+    return _run_v2(host, version, budget=budget, call_model=call_model, kwargs=kwargs,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/per_check_packet_service.py", line 1081, in _run_v2
+    rows = store.packet_items(conn,run_id)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1124, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1128, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1189, in _execute_mock_call
+    result = effect(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/tests/unit/test_packet_narrative_pg.py", line 414, in after_commit
+    crashed.append(1);raise RuntimeError('synthetic crash after page plan commit')
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+RuntimeError: synthetic crash after page plan commit
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/skill_run_service.py", line 1251, in _finish_streamed_execution
+    result = execute_fn()
+             ^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/skill_run_service.py", line 978, in <lambda>
+    return _finish_streamed_execution(run_id, version, runtime_mode, lambda: _execute_deep_agent(
+                                                                             ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/general_run_lifecycle_service.py", line 464, in wrapped
+    result = fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/general_task_service.py", line 5938, in _execute_deep_agent
+    return run_tool_runtime_agent(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/deep_agent_tool_runtime_service.py", line 7030, in run_tool_runtime_agent
+    raise DeepAgentError(
+app.services.general_agent_runtime_service.DeepAgentError: tool runtime failed: synthetic crash after page plan commit
+public run-stream error for run_id=85acd01e-89ff-4c07-a358-f47c1ad567a3
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/deep_agent_tool_runtime_service.py", line 4476, in run_tool_runtime_agent
+    result=run_packets(table_rows,version_meta,budget=loop_budget,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/per_check_packet_service.py", line 381, in run
+    return _run_v2(host, version, budget=budget, call_model=call_model, kwargs=kwargs,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/per_check_packet_service.py", line 1081, in _run_v2
+    rows = store.packet_items(conn,run_id)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1124, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1128, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/unittest/mock.py", line 1189, in _execute_mock_call
+    result = effect(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/tests/unit/test_packet_narrative_pg.py", line 414, in after_commit
+    crashed.append(1);raise RuntimeError('synthetic crash after page plan commit')
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+RuntimeError: synthetic crash after page plan commit
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/skill_run_service.py", line 997, in generate
+    result = await asyncio.to_thread(_run_deep_agent_sync)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/asyncio/threads.py", line 25, in to_thread
+    return await loop.run_in_executor(None, func_call)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/concurrent/futures/thread.py", line 58, in run
+    result = self.fn(*self.args, **self.kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/skill_run_service.py", line 978, in _run_deep_agent_sync
+    return _finish_streamed_execution(run_id, version, runtime_mode, lambda: _execute_deep_agent(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/skill_run_service.py", line 1251, in _finish_streamed_execution
+    result = execute_fn()
+             ^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/skill_run_service.py", line 978, in <lambda>
+    return _finish_streamed_execution(run_id, version, runtime_mode, lambda: _execute_deep_agent(
+                                                                             ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/general_run_lifecycle_service.py", line 464, in wrapped
+    result = fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/general_task_service.py", line 5938, in _execute_deep_agent
+    return run_tool_runtime_agent(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/deep_agent_tool_runtime_service.py", line 7030, in run_tool_runtime_agent
+    raise DeepAgentError(
+app.services.general_agent_runtime_service.DeepAgentError: tool runtime failed: synthetic crash after page plan commit
+Docker configured but not available
+ok
+test_policy_reprocesses_signed_raw_response_without_new_extraction_or_attempt (backend.tests.unit.test_packet_narrative_pg.NarrativePG.test_policy_reprocesses_signed_raw_response_without_new_extraction_or_attempt) ... Docker configured but not available
+Docker configured but not available
+ok
+test_pre_send_refusal_can_resume_across_runs_but_sent_timeout_cannot (backend.tests.unit.test_packet_narrative_pg.NarrativePG.test_pre_send_refusal_can_resume_across_runs_but_sent_timeout_cannot) ... Docker configured but not available
+Docker configured but not available
+Docker configured but not available
+Docker configured but not available
+Docker configured but not available
+Docker configured but not available
+ok
+test_real_preparation_checkpoint_manifest_readback_and_cross_run_cache (backend.tests.unit.test_packet_narrative_pg.NarrativePG.test_real_preparation_checkpoint_manifest_readback_and_cross_run_cache) ... Docker configured but not available
+Docker configured but not available
+Docker configured but not available
+ok
+test_rejected_only_proposals_warn_items_and_judgment_still_runs (backend.tests.unit.test_packet_narrative_pg.NarrativePG.test_rejected_only_proposals_warn_items_and_judgment_still_runs) ... Docker configured but not available
+ok
+test_simultaneous_evidence_error_has_no_format_followup (backend.tests.unit.test_packet_narrative_pg.NarrativePG.test_simultaneous_evidence_error_has_no_format_followup) ... Docker configured but not available
+ok
+test_transport_fee_evidence_controls_cross_run_resume (backend.tests.unit.test_packet_narrative_pg.NarrativePG.test_transport_fee_evidence_controls_cross_run_resume) ... Docker configured but not available
+Docker configured but not available
+Docker configured but not available
+Docker configured but not available
+Docker configured but not available
+Docker configured but not available
+Docker configured but not available
+Docker configured but not available
+Docker configured but not available
+Docker configured but not available
+Docker configured but not available
+Docker configured but not available
+Docker configured but not available
+Docker configured but not available
+Docker configured but not available
+Docker configured but not available
+ok
+test_all_proposals_rejected_is_undetermined_not_unmentioned (backend.tests.unit.test_packet_narrative_policy.NarrativePolicyTests.test_all_proposals_rejected_is_undetermined_not_unmentioned) ... ok
+test_broken_column_binding_uses_trusted_unit_applicability (backend.tests.unit.test_packet_narrative_policy.NarrativePolicyTests.test_broken_column_binding_uses_trusted_unit_applicability) ... ok
+test_entire_segment_failure_blocks_bound_pairs_and_preserves_denominator (backend.tests.unit.test_packet_narrative_policy.NarrativePolicyTests.test_entire_segment_failure_blocks_bound_pairs_and_preserves_denominator) ... ok
+test_rejection_in_one_segment_and_valid_fact_in_another_keeps_notice (backend.tests.unit.test_packet_narrative_policy.NarrativePolicyTests.test_rejection_in_one_segment_and_valid_fact_in_another_keeps_notice) ... ok
+test_relation_missing_end_warns_transitive_dependencies_and_keeps_valid_text (backend.tests.unit.test_packet_narrative_policy.NarrativePolicyTests.test_relation_missing_end_warns_transitive_dependencies_and_keeps_valid_text) ... ok
+test_report_notices_survive_rebuild_without_changing_conclusions (backend.tests.unit.test_packet_narrative_policy.NarrativePolicyTests.test_report_notices_survive_rebuild_without_changing_conclusions) ... ok
+test_same_discard_across_columns_counts_once_per_object_check (backend.tests.unit.test_packet_narrative_policy.NarrativePolicyTests.test_same_discard_across_columns_counts_once_per_object_check) ... ok
+test_single_rejection_warns_column_and_pairs_without_blocking (backend.tests.unit.test_packet_narrative_policy.NarrativePolicyTests.test_single_rejection_warns_column_and_pairs_without_blocking) ... ok
+test_unattributable_proposal_warns_unit_columns_and_missing_unit_warns_segment (backend.tests.unit.test_packet_narrative_policy.NarrativePolicyTests.test_unattributable_proposal_warns_unit_columns_and_missing_unit_warns_segment) ... ok
+test_all_host_excluded_is_not_normal (backend.tests.unit.test_packet_v2.EvidenceTests.test_all_host_excluded_is_not_normal) ... ok
+test_bad_label_scope_and_exact_alias_raw_preserved (backend.tests.unit.test_packet_v2.EvidenceTests.test_bad_label_scope_and_exact_alias_raw_preserved) ... ok
+test_delivered_background_accepted_and_literal_gap_only_warns (backend.tests.unit.test_packet_v2.EvidenceTests.test_delivered_background_accepted_and_literal_gap_only_warns) ... ok
+test_empty_clinical_manual_is_completed_and_distinct_from_missing (backend.tests.unit.test_packet_v2.EvidenceTests.test_empty_clinical_manual_is_completed_and_distinct_from_missing) ... ok
+test_pair_shape_permissions_are_checked_on_host (backend.tests.unit.test_packet_v2.EvidenceTests.test_pair_shape_permissions_are_checked_on_host) ... ok
+test_range_requires_every_sent_member_and_known_rule_is_not_number (backend.tests.unit.test_packet_v2.EvidenceTests.test_range_requires_every_sent_member_and_known_rule_is_not_number) ... ok
+test_unknown_host_only_number_and_wrong_object_hard (backend.tests.unit.test_packet_v2.EvidenceTests.test_unknown_host_only_number_and_wrong_object_hard) ... ok
+test_unread_required_material_is_execution_incomplete_not_a_literal_downgrade (backend.tests.unit.test_packet_v2.EvidenceTests.test_unread_required_material_is_execution_incomplete_not_a_literal_downgrade) ... ok
+test_all_finite_operations_and_unknown_inputs_are_replayable (backend.tests.unit.test_packet_v2.FactsTests.test_all_finite_operations_and_unknown_inputs_are_replayable) ... ok
+test_all_hits_reads_multiple_complete_documents_and_keeps_counterevidence (backend.tests.unit.test_packet_v2.FactsTests.test_all_hits_reads_multiple_complete_documents_and_keeps_counterevidence) ... ok
+test_calculation_window_and_unknown_field_are_not_silently_ignored (backend.tests.unit.test_packet_v2.FactsTests.test_calculation_window_and_unknown_field_are_not_silently_ignored) ... ok
+test_conflicting_member_cannot_be_its_own_second_witness (backend.tests.unit.test_packet_v2.FactsTests.test_conflicting_member_cannot_be_its_own_second_witness) ... ok
+test_exact_names_unknown_retained_and_alias (backend.tests.unit.test_packet_v2.FactsTests.test_exact_names_unknown_retained_and_alias) ... ok
+test_finite_calculations_parameters_and_replay (backend.tests.unit.test_packet_v2.FactsTests.test_finite_calculations_parameters_and_replay) ... ok
+test_invalid_json_and_truncation_never_guess_partial_rows (backend.tests.unit.test_packet_v2.FactsTests.test_invalid_json_and_truncation_never_guess_partial_rows) ... ok
+test_only_explicit_v2_and_frozen_copy (backend.tests.unit.test_packet_v2.FactsTests.test_only_explicit_v2_and_frozen_copy) ... ok
+test_page_pair_limit_whole_objects_and_preflight (backend.tests.unit.test_packet_v2.FactsTests.test_page_pair_limit_whole_objects_and_preflight) ... ok
+test_preparation_records_missing_original_as_pair_execution_gap (backend.tests.unit.test_packet_v2.FactsTests.test_preparation_records_missing_original_as_pair_execution_gap) ... ok
+test_reference_union_deduplicates_same_physical_span_only (backend.tests.unit.test_packet_v2.FactsTests.test_reference_union_deduplicates_same_physical_span_only) ... ok
+test_tokenizer_is_bundle_bound_hashed_and_used_for_final_messages (backend.tests.unit.test_packet_v2.FactsTests.test_tokenizer_is_bundle_bound_hashed_and_used_for_final_messages) ... ok
+test_unique_needs_complete_but_positive_witnesses_do_not (backend.tests.unit.test_packet_v2.FactsTests.test_unique_needs_complete_but_positive_witnesses_do_not) ... ok
+test_v2_reference_preparation_reads_continuation_through_the_tail (backend.tests.unit.test_packet_v2.FactsTests.test_v2_reference_preparation_reads_continuation_through_the_tail) ... ok
+test_256k_baseline_wire_generation_is_byte_identical (backend.tests.unit.test_packet_v2_capacity.CapacityTests.test_256k_baseline_wire_generation_is_byte_identical) ... ok
+test_256k_capacity_metadata_does_not_change_messages_or_page_boundaries (backend.tests.unit.test_packet_v2_capacity.CapacityTests.test_256k_capacity_metadata_does_not_change_messages_or_page_boundaries) ... ok
+test_64k_128k_lower_route_and_output_reserve_boundaries (backend.tests.unit.test_packet_v2_capacity.CapacityTests.test_64k_128k_lower_route_and_output_reserve_boundaries) ... ok
+test_count_is_exact_boundary_and_margin_once (backend.tests.unit.test_packet_v2_capacity.CapacityTests.test_count_is_exact_boundary_and_margin_once) ... ok
+test_p2_3_one_count_receipt_admits_old_character_estimator_counterexample (backend.tests.unit.test_packet_v2_capacity.CapacityTests.test_p2_3_one_count_receipt_admits_old_character_estimator_counterexample) ... ok
+test_resolve_rejects_capacity_drift_even_without_registry_version_bump (backend.tests.unit.test_packet_v2_capacity.CapacityTests.test_resolve_rejects_capacity_drift_even_without_registry_version_bump) ... ok
+test_route_owns_tokenizer_and_old_capacityless_v2_cannot_resume (backend.tests.unit.test_packet_v2_capacity.CapacityTests.test_route_owns_tokenizer_and_old_capacityless_v2_cannot_resume) ... ok
+test_separate_total_output_reserve_visible_output_requires_verified_bound (backend.tests.unit.test_packet_v2_capacity.CapacityTests.test_separate_total_output_reserve_visible_output_requires_verified_bound) ... ok
+test_supported_params_freeze_and_unsupported_rejected_before_send (backend.tests.unit.test_packet_v2_capacity.CapacityTests.test_supported_params_freeze_and_unsupported_rejected_before_send) ... ok
+test_p1_1_unknown_association_cannot_witness_but_two_confirmed_can (backend.tests.unit.test_packet_v2_fixes.ReviewRegressions.test_p1_1_unknown_association_cannot_witness_but_two_confirmed_can) ... ok
+test_p1_2_swapping_bindings_changes_wire_and_targets_keep_meaning (backend.tests.unit.test_packet_v2_fixes.ReviewRegressions.test_p1_2_swapping_bindings_changes_wire_and_targets_keep_meaning) ... ok
+test_p1_3_all_v2_context_entry_points_require_all_hits (backend.tests.unit.test_packet_v2_fixes.ReviewRegressions.test_p1_3_all_v2_context_entry_points_require_all_hits) ... ok
+test_p1_3_genuine_absence_is_not_technical_failure_and_column_bindings_do_not_leak (backend.tests.unit.test_packet_v2_fixes.ReviewRegressions.test_p1_3_genuine_absence_is_not_technical_failure_and_column_bindings_do_not_leak) ... ok
+test_p1_3_material_read_failure_is_bound_to_affected_checks (backend.tests.unit.test_packet_v2_fixes.ReviewRegressions.test_p1_3_material_read_failure_is_bound_to_affected_checks) ... ok
+test_p2_1_comparison_cannot_feed_lookup_or_numeric_operations (backend.tests.unit.test_packet_v2_fixes.ReviewRegressions.test_p2_1_comparison_cannot_feed_lookup_or_numeric_operations) ... ok
+test_p2_1_factual_numeric_chain_still_works_and_bool_is_not_number (backend.tests.unit.test_packet_v2_fixes.ReviewRegressions.test_p2_1_factual_numeric_chain_still_works_and_bool_is_not_number) ... ok
+test_alias_cannot_redefine_a_canonical_label (backend.tests.unit.test_packet_v2_gate_contract.GateContractTests.test_alias_cannot_redefine_a_canonical_label) ... ok
+test_each_delivered_material_displays_its_legal_roles (backend.tests.unit.test_packet_v2_gate_contract.GateContractTests.test_each_delivered_material_displays_its_legal_roles) ... ok
+test_every_label_copied_from_the_frozen_menu_and_aliases_is_accepted (backend.tests.unit.test_packet_v2_gate_contract.GateContractTests.test_every_label_copied_from_the_frozen_menu_and_aliases_is_accepted) ... ok
+test_labels_are_exact_and_scope_is_never_inferred_from_shape_or_reason (backend.tests.unit.test_packet_v2_gate_contract.GateContractTests.test_labels_are_exact_and_scope_is_never_inferred_from_shape_or_reason) ... ok
+test_local_rule_is_a_standard_basis_without_claiming_a_kb_reference (backend.tests.unit.test_packet_v2_gate_contract.GateContractTests.test_local_rule_is_a_standard_basis_without_claiming_a_kb_reference) ... ok
+test_normalization_cannot_bypass_sent_binding_range_or_authority (backend.tests.unit.test_packet_v2_gate_contract.GateContractTests.test_normalization_cannot_bypass_sent_binding_range_or_authority) ... ok
+test_object_and_standard_identity_misuse_is_still_hard_including_known_rule_names (backend.tests.unit.test_packet_v2_gate_contract.GateContractTests.test_object_and_standard_identity_misuse_is_still_hard_including_known_rule_names) ... ok
+test_saved_requalification_json_readback_and_report_rebuild_are_identical (backend.tests.unit.test_packet_v2_gate_contract.GateContractTests.test_saved_requalification_json_readback_and_report_rebuild_are_identical) ... ok
+test_standard_text_roles_normalize_in_both_directions_without_state_leak (backend.tests.unit.test_packet_v2_gate_contract.GateContractTests.test_standard_text_roles_normalize_in_both_directions_without_state_leak) ... ok
+test_25_objects_four_checks_freeze_scaled_time_and_recover_the_same_snapshot (backend.tests.unit.test_packet_v2_pg.PacketV2PG.test_25_objects_four_checks_freeze_scaled_time_and_recover_the_same_snapshot) ... Docker configured but not available
+Docker configured but not available
+ok
+test_all_host_excluded_has_zero_calls_and_not_applicable (backend.tests.unit.test_packet_v2_pg.PacketV2PG.test_all_host_excluded_has_zero_calls_and_not_applicable) ... Docker configured but not available
+ok
+test_budget_limit_keeps_completed_page_and_names_remaining_uncompleted (backend.tests.unit.test_packet_v2_pg.PacketV2PG.test_budget_limit_keeps_completed_page_and_names_remaining_uncompleted) ... Docker configured but not available
+ok
+test_cancel_in_followup_preserves_signed_first_answer (backend.tests.unit.test_packet_v2_pg.PacketV2PG.test_cancel_in_followup_preserves_signed_first_answer) ... Docker configured but not available
+ok
+test_conflicting_duplicate_repairs_only_one_item_and_preserves_siblings_on_resume (backend.tests.unit.test_packet_v2_pg.PacketV2PG.test_conflicting_duplicate_repairs_only_one_item_and_preserves_siblings_on_resume) ... Docker configured but not available
+Docker configured but not available
+ok
+test_execution_owns_one_full_snapshot_validation_and_closes_it (backend.tests.unit.test_packet_v2_pg.PacketV2PG.test_execution_owns_one_full_snapshot_validation_and_closes_it) ... Docker configured but not available
+ok
+test_failed_followup_keeps_first_and_resume_does_not_replay (backend.tests.unit.test_packet_v2_pg.PacketV2PG.test_failed_followup_keeps_first_and_resume_does_not_replay) ... Docker configured but not available
+Docker configured but not available
+ok
+test_gate_contract_saved_readback_requalification_and_checkpoint_rebuild (backend.tests.unit.test_packet_v2_pg.PacketV2PG.test_gate_contract_saved_readback_requalification_and_checkpoint_rebuild) ... Docker configured but not available
+Docker configured but not available
+ok
+test_gate_preflight_clock_starts_only_for_a_wholly_unattempted_case (backend.tests.unit.test_packet_v2_pg.PacketV2PG.test_gate_preflight_clock_starts_only_for_a_wholly_unattempted_case) ... Docker configured but not available
+ok
+test_illegal_json_and_truncation_have_no_followup (backend.tests.unit.test_packet_v2_pg.PacketV2PG.test_illegal_json_and_truncation_have_no_followup) ... Docker configured but not available
+Docker configured but not available
+ok
+test_missing_twice_stays_execution_uncompleted (backend.tests.unit.test_packet_v2_pg.PacketV2PG.test_missing_twice_stays_execution_uncompleted) ... Docker configured but not available
+ok
+test_one_followup_only_for_missing_and_first_answers_not_reasked (backend.tests.unit.test_packet_v2_pg.PacketV2PG.test_one_followup_only_for_missing_and_first_answers_not_reasked) ... Docker configured but not available
+ok
+test_p1_4_fatal_transport_stops_run_and_keeps_first_answer (backend.tests.unit.test_packet_v2_pg.PacketV2PG.test_p1_4_fatal_transport_stops_run_and_keeps_first_answer) ... Docker configured but not available
+Docker configured but not available
+Docker configured but not available
+ok
+test_pending_page_resume_rejects_route_capacity_drift_without_http (backend.tests.unit.test_packet_v2_pg.PacketV2PG.test_pending_page_resume_rejects_route_capacity_drift_without_http) ... Docker configured but not available
+Docker configured but not available
+ok
+test_real_his_to_page_ledger_report_readback_and_resume (backend.tests.unit.test_packet_v2_pg.PacketV2PG.test_real_his_to_page_ledger_report_readback_and_resume) ... Docker configured but not available
+Docker configured but not available
+ok
+test_required_material_over_capacity_is_uncompleted_without_sending (backend.tests.unit.test_packet_v2_pg.PacketV2PG.test_required_material_over_capacity_is_uncompleted_without_sending) ... Docker configured but not available
+ok
+test_signed_response_checkpoint_recovers_crash_before_progress_without_http_replay (backend.tests.unit.test_packet_v2_pg.PacketV2PG.test_signed_response_checkpoint_recovers_crash_before_progress_without_http_replay) ... Docker configured but not available
+Docker configured but not available
+ok
+test_tolerant_duplicates_and_extra_basis_fields_survive_signed_checkpoint_rebuild (backend.tests.unit.test_packet_v2_pg.PacketV2PG.test_tolerant_duplicates_and_extra_basis_fields_survive_signed_checkpoint_rebuild) ... Docker configured but not available
+Docker configured but not available
+ok
+test_each_identity_owns_its_role_including_another_target (backend.tests.unit.test_packet_v2_projection.HostRoleTests.test_each_identity_owns_its_role_including_another_target) ... ok
+test_foreign_calculation_is_not_reclassified_as_background (backend.tests.unit.test_packet_v2_projection.HostRoleTests.test_foreign_calculation_is_not_reclassified_as_background) ... ok
+test_missing_and_wrong_roles_are_accepted_and_only_differences_are_recorded (backend.tests.unit.test_packet_v2_projection.HostRoleTests.test_missing_and_wrong_roles_are_accepted_and_only_differences_are_recorded) ... ok
+test_missing_object_original_is_a_warning_and_role_fault_does_not_trigger_repair (backend.tests.unit.test_packet_v2_projection.HostRoleTests.test_missing_object_original_is_a_warning_and_role_fault_does_not_trigger_repair) ... ok
+test_requalification_and_saved_report_preserve_the_frozen_policy (backend.tests.unit.test_packet_v2_projection.HostRoleTests.test_requalification_and_saved_report_preserve_the_frozen_policy) ... ok
+test_unmatched_literal_quote_stays_a_warning_under_tiered_policy (backend.tests.unit.test_packet_v2_projection.HostRoleTests.test_unmatched_literal_quote_stays_a_warning_under_tiered_policy) ... ok
+test_unsent_forged_range_cross_object_and_authority_faults_stay_hard (backend.tests.unit.test_packet_v2_projection.HostRoleTests.test_unsent_forged_range_cross_object_and_authority_faults_stay_hard) ... ok
+test_author_bytes_are_sent_once_and_every_alias_resolves_to_the_original (backend.tests.unit.test_packet_v2_projection.ProjectionTests.test_author_bytes_are_sent_once_and_every_alias_resolves_to_the_original) ... ok
+test_background_v3_and_original_rows_both_verify_under_new_contract (backend.tests.unit.test_packet_v2_projection.ProjectionTests.test_background_v3_and_original_rows_both_verify_under_new_contract) ... ok
+test_freeze_bound_identity_and_followup_keep_both_contracts (backend.tests.unit.test_packet_v2_projection.ProjectionTests.test_freeze_bound_identity_and_followup_keep_both_contracts) ... ok
+test_instruction_without_a_prepared_rule_still_has_one_authoritative_body (backend.tests.unit.test_packet_v2_projection.ProjectionTests.test_instruction_without_a_prepared_rule_still_has_one_authoritative_body) ... ok
+test_manifest_rejects_changed_author_bytes_aliases_metadata_and_target_link (backend.tests.unit.test_packet_v2_projection.ProjectionTests.test_manifest_rejects_changed_author_bytes_aliases_metadata_and_target_link) ... ok
+test_narrative_audit_stays_on_host_and_relations_bind_before_projection (backend.tests.unit.test_packet_v2_projection.ProjectionTests.test_narrative_audit_stays_on_host_and_relations_bind_before_projection) ... ok
+test_no_cycles_foreign_kind_or_invalid_ranges_in_author_references (backend.tests.unit.test_packet_v2_projection.ProjectionTests.test_no_cycles_foreign_kind_or_invalid_ranges_in_author_references) ... ok
+test_changed_version_or_wrong_version_run_is_rejected (backend.tests.unit.test_packet_v2_publish_proof_pg.PacketV2PublishProofPG.test_changed_version_or_wrong_version_run_is_rejected) ... Docker configured but not available
+ok
+test_complete_trial_uses_frozen_route_and_admin_can_approve (backend.tests.unit.test_packet_v2_publish_proof_pg.PacketV2PublishProofPG.test_complete_trial_uses_frozen_route_and_admin_can_approve) ... Docker configured but not available
+ok
+test_every_page_requires_its_own_successful_real_audit (backend.tests.unit.test_packet_v2_publish_proof_pg.PacketV2PublishProofPG.test_every_page_requires_its_own_successful_real_audit) ... Docker configured but not available
+ok
+test_failed_wrong_route_empty_hash_or_wrong_source_audits_fail_closed (backend.tests.unit.test_packet_v2_publish_proof_pg.PacketV2PublishProofPG.test_failed_wrong_route_empty_hash_or_wrong_source_audits_fail_closed) ... Docker configured but not available
+ok
+test_incomplete_report_cannot_be_a_publish_proof (backend.tests.unit.test_packet_v2_publish_proof_pg.PacketV2PublishProofPG.test_incomplete_report_cannot_be_a_publish_proof) ... Docker configured but not available
+ok
+test_malformed_or_wrong_execution_mode_report_fails_closed (backend.tests.unit.test_packet_v2_publish_proof_pg.PacketV2PublishProofPG.test_malformed_or_wrong_execution_mode_report_fails_closed) ... Docker configured but not available
+ok
+test_missing_tampered_or_replayed_page_seal_fails_closed (backend.tests.unit.test_packet_v2_publish_proof_pg.PacketV2PublishProofPG.test_missing_tampered_or_replayed_page_seal_fails_closed) ... Docker configured but not available
+ok
+test_mixed_host_scope_proofs_keep_the_real_model_page_requirement (backend.tests.unit.test_packet_v2_publish_proof_pg.PacketV2PublishProofPG.test_mixed_host_scope_proofs_keep_the_real_model_page_requirement) ... Docker configured but not available
+ok
+test_other_owners_record_binding_and_report_identity_are_rejected (backend.tests.unit.test_packet_v2_publish_proof_pg.PacketV2PublishProofPG.test_other_owners_record_binding_and_report_identity_are_rejected) ... Docker configured but not available
+ok
+test_report_answer_must_match_its_sealed_page (backend.tests.unit.test_packet_v2_publish_proof_pg.PacketV2PublishProofPG.test_report_answer_must_match_its_sealed_page) ... Docker configured but not available
+ok
+test_source_only_identity_checks_every_frozen_source_field (backend.tests.unit.test_packet_v2_publish_proof_pg.PacketV2PublishProofPG.test_source_only_identity_checks_every_frozen_source_field) ... Docker configured but not available
+ok
+test_wrong_stage_page_or_segment_cannot_borrow_another_audit (backend.tests.unit.test_packet_v2_publish_proof_pg.PacketV2PublishProofPG.test_wrong_stage_page_or_segment_cannot_borrow_another_audit) ... Docker configured but not available
+ok
+test_conflicting_quote_cannot_make_an_unsent_reference_eligible_for_repair (backend.tests.unit.test_packet_v2_tolerant_parse.TolerantParseTests.test_conflicting_quote_cannot_make_an_unsent_reference_eligible_for_repair) ... ok
+test_conflicting_quote_only_blocks_one_item_and_repairs_without_overwriting_sibling (backend.tests.unit.test_packet_v2_tolerant_parse.TolerantParseTests.test_conflicting_quote_only_blocks_one_item_and_repairs_without_overwriting_sibling) ... ok
+test_duplicate_identity_keys_do_not_choose_an_owner_or_discard_siblings (backend.tests.unit.test_packet_v2_tolerant_parse.TolerantParseTests.test_duplicate_identity_keys_do_not_choose_an_owner_or_discard_siblings) ... ok
+test_equal_duplicate_quote_is_adopted_warned_and_survives_json_requalification (backend.tests.unit.test_packet_v2_tolerant_parse.TolerantParseTests.test_equal_duplicate_quote_is_adopted_warned_and_survives_json_requalification) ... ok
+test_equal_identity_and_container_duplicates_warn_without_becoming_duplicate_answers (backend.tests.unit.test_packet_v2_tolerant_parse.TolerantParseTests.test_equal_identity_and_container_duplicates_warn_without_becoming_duplicate_answers) ... ok
+test_extra_basis_keys_are_ignored_but_raw_answer_and_warnings_are_retained (backend.tests.unit.test_packet_v2_tolerant_parse.TolerantParseTests.test_extra_basis_keys_are_ignored_but_raw_answer_and_warnings_are_retained) ... ok
+test_historical_policy_and_saved_report_bytes_stay_unchanged (backend.tests.unit.test_packet_v2_tolerant_parse.TolerantParseTests.test_historical_policy_and_saved_report_bytes_stay_unchanged) ... ok
+test_ignored_keys_never_bypass_unsent_range_object_acl_or_delivery_gates (backend.tests.unit.test_packet_v2_tolerant_parse.TolerantParseTests.test_ignored_keys_never_bypass_unsent_range_object_acl_or_delivery_gates) ... ok
+test_page_duplicate_values_are_type_aware_and_ambiguous_containers_still_fail (backend.tests.unit.test_packet_v2_tolerant_parse.TolerantParseTests.test_page_duplicate_values_are_type_aware_and_ambiguous_containers_still_fail) ... ok
+test_429_uses_new_attempt_releases_slots_in_backoff_and_preserves_config (backend.tests.unit.test_packet_v2_transport_pg.PacketV2TransportPG.test_429_uses_new_attempt_releases_slots_in_backoff_and_preserves_config) ... ok
+test_actual_http_inflight_never_exceeds_four_shared_slots (backend.tests.unit.test_packet_v2_transport_pg.PacketV2TransportPG.test_actual_http_inflight_never_exceeds_four_shared_slots) ... ok
+test_atomic_parent_pool_does_not_oversubscribe_concurrent_attempts (backend.tests.unit.test_packet_v2_transport_pg.PacketV2TransportPG.test_atomic_parent_pool_does_not_oversubscribe_concurrent_attempts) ... ok
+test_child_attempts_share_parent_and_tighter_stage_batch_ceiling (backend.tests.unit.test_packet_v2_transport_pg.PacketV2TransportPG.test_child_attempts_share_parent_and_tighter_stage_batch_ceiling) ... ok
+test_extract_and_judge_share_slots_attempt_budget_and_frozen_counts (backend.tests.unit.test_packet_v2_transport_pg.PacketV2TransportPG.test_extract_and_judge_share_slots_attempt_budget_and_frozen_counts) ... ok
+test_frozen_nonbaseline_params_retry_receipt_and_total_reserve_agree (backend.tests.unit.test_packet_v2_transport_pg.PacketV2TransportPG.test_frozen_nonbaseline_params_retry_receipt_and_total_reserve_agree) ... ok
+test_judgment_429_exhaustion_is_rejected_and_next_call_can_send (backend.tests.unit.test_packet_v2_transport_pg.PacketV2TransportPG.test_judgment_429_exhaustion_is_rejected_and_next_call_can_send) ... ok
+test_narrative_ledger_failure_does_not_erase_existing_transport_audit (backend.tests.unit.test_packet_v2_transport_pg.PacketV2TransportPG.test_narrative_ledger_failure_does_not_erase_existing_transport_audit) ... ok
+test_p2_2_real_quota_guard_explicit_rejection_and_local_open_are_zero (backend.tests.unit.test_packet_v2_transport_pg.PacketV2TransportPG.test_p2_2_real_quota_guard_explicit_rejection_and_local_open_are_zero) ... ok
+test_p2_3_actual_transport_uses_same_tokenizer_receipt_as_admission (backend.tests.unit.test_packet_v2_transport_pg.PacketV2TransportPG.test_p2_3_actual_transport_uses_same_tokenizer_receipt_as_admission) ... ok
+test_quota_or_processing_signs_in_429_are_not_replayed (backend.tests.unit.test_packet_v2_transport_pg.PacketV2TransportPG.test_quota_or_processing_signs_in_429_are_not_replayed) ... ok
+test_reservation_idempotent_settlement_unknown_cost_and_overrun_disclosure (backend.tests.unit.test_packet_v2_transport_pg.PacketV2TransportPG.test_reservation_idempotent_settlement_unknown_cost_and_overrun_disclosure) ... ok
+test_retry_after_precedence_and_exponential_jitter_cap (backend.tests.unit.test_packet_v2_transport_pg.PacketV2TransportPG.test_retry_after_precedence_and_exponential_jitter_cap) ... ok
+test_sent_timeouts_and_5xx_never_replay_and_cost_stays_unknown (backend.tests.unit.test_packet_v2_transport_pg.PacketV2TransportPG.test_sent_timeouts_and_5xx_never_replay_and_cost_stays_unknown) ... ok
+test_absent_declaration_is_noop_even_for_legacy_shape (backend.tests.unit.test_per_check_packet_contract.PacketContracts.test_absent_declaration_is_noop_even_for_legacy_shape) ... ok
+test_absent_packet_preserves_legacy_dto_role_sequence_normalization (backend.tests.unit.test_per_check_packet_contract.PacketContracts.test_absent_packet_preserves_legacy_dto_role_sequence_normalization) ... ok
+test_content_roundtrip_draft_and_normalizers_no_field_loss (backend.tests.unit.test_per_check_packet_contract.PacketContracts.test_content_roundtrip_draft_and_normalizers_no_field_loss) ... ok
+test_existing_version_fingerprint_includes_content_without_new_hash_policy (backend.tests.unit.test_per_check_packet_contract.PacketContracts.test_existing_version_fingerprint_includes_content_without_new_hash_policy) ... ok
+test_explicit_cross_check_dependency_and_missing_original_scope_rejected (backend.tests.unit.test_per_check_packet_contract.PacketContracts.test_explicit_cross_check_dependency_and_missing_original_scope_rejected) ... ok
+test_external_options_rejected_at_nested_boundary (backend.tests.unit.test_per_check_packet_contract.PacketContracts.test_external_options_rejected_at_nested_boundary) ... ok
+test_external_writes_and_delegated_writes_rejected (backend.tests.unit.test_per_check_packet_contract.PacketContracts.test_external_writes_and_delegated_writes_rejected) ... ok
+test_hash_stable_through_json_roundtrip_and_changes_with_content (backend.tests.unit.test_per_check_packet_contract.PacketContracts.test_hash_stable_through_json_roundtrip_and_changes_with_content) ... ok
+test_illegal_packet_spec_and_prerequisites_fail_closed (backend.tests.unit.test_per_check_packet_contract.PacketContracts.test_illegal_packet_spec_and_prerequisites_fail_closed) ... ok
+test_invalid_selector_shape_scope_and_unknown_key_rejected (backend.tests.unit.test_per_check_packet_contract.PacketContracts.test_invalid_selector_shape_scope_and_unknown_key_rejected) ... ok
+test_local_rule_association_and_locator_hash_are_structural_only (backend.tests.unit.test_per_check_packet_contract.PacketContracts.test_local_rule_association_and_locator_hash_are_structural_only) ... ok
+test_missing_optional_fields_leave_legacy_serialization_identical (backend.tests.unit.test_per_check_packet_contract.PacketContracts.test_missing_optional_fields_leave_legacy_serialization_identical) ... ok
+test_optional_null_normalization_is_hash_stable (backend.tests.unit.test_per_check_packet_contract.PacketContracts.test_optional_null_normalization_is_hash_stable) ... ok
+test_pending_content_does_not_change_legacy_prompt_or_v1_roles (backend.tests.unit.test_per_check_packet_contract.PacketContracts.test_pending_content_does_not_change_legacy_prompt_or_v1_roles) ... ok
+test_preview_explicitly_reports_unprepared_originals (backend.tests.unit.test_per_check_packet_contract.PacketContracts.test_preview_explicitly_reports_unprepared_originals) ... ok
+test_public_projection_excludes_original_and_internal_options (backend.tests.unit.test_per_check_packet_contract.PacketContracts.test_public_projection_excludes_original_and_internal_options) ... ok
+test_references_inherit_empty_and_acl_narrowing_are_distinct (backend.tests.unit.test_per_check_packet_contract.PacketContracts.test_references_inherit_empty_and_acl_narrowing_are_distinct) ... ok
+test_runtime_disabled_and_old_run_does_not_adopt_live_packet (backend.tests.unit.test_per_check_packet_contract.PacketContracts.test_runtime_disabled_and_old_run_does_not_adopt_live_packet) ... ok
+test_snapshot_detached_from_live_version_and_bound_to_run_version (backend.tests.unit.test_per_check_packet_contract.PacketContracts.test_snapshot_detached_from_live_version_and_bound_to_run_version) ... ok
+test_v2_fields_preserved_but_never_consumed_as_v1_policy (backend.tests.unit.test_per_check_packet_contract.PacketContracts.test_v2_fields_preserved_but_never_consumed_as_v1_policy) ... ok
+test_existing_old_run_does_not_adopt_later_live_packet_declaration (backend.tests.unit.test_per_check_packet_contract.PacketLaunchPG.test_existing_old_run_does_not_adopt_later_live_packet_declaration) ... ok
+test_external_snapshot_injection_rejected_before_persistence (backend.tests.unit.test_per_check_packet_contract.PacketLaunchPG.test_external_snapshot_injection_rejected_before_persistence) ... ok
+test_general_queue_freezes_internal_options_and_worker_stops (backend.tests.unit.test_per_check_packet_contract.PacketLaunchPG.test_general_queue_freezes_internal_options_and_worker_stops) ... General task c53f25ce-4374-48a8-8e22-630c0b924164 failed
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/general_task_service.py", line 6021, in _run_task
+    require_packet_executor(loads_json((run_row or {}).get('options_json'), {}))
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/per_check_packet_contract.py", line 497, in require_packet_executor
+    raise ValueError('packet_executor_not_available')
+ValueError: packet_executor_not_available
+ok
+test_resave_omitting_config_preserves_packet_content_and_existing_marker (backend.tests.unit.test_per_check_packet_contract.PacketLaunchPG.test_resave_omitting_config_preserves_packet_content_and_existing_marker) ... ok
+test_saved_preview_api_freezes_then_refuses_execution_without_model (backend.tests.unit.test_per_check_packet_contract.PacketLaunchPG.test_saved_preview_api_freezes_then_refuses_execution_without_model) ... Streamed deep_agent execution failed for run_id=49cdf307-d749-457a-895b-cba7d312ae65
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/skill_run_service.py", line 1251, in _finish_streamed_execution
+    result = execute_fn()
+             ^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/skill_run_service.py", line 978, in <lambda>
+    return _finish_streamed_execution(run_id, version, runtime_mode, lambda: _execute_deep_agent(
+                                                                             ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/general_run_lifecycle_service.py", line 464, in wrapped
+    result = fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/general_task_service.py", line 5704, in _execute_deep_agent
+    require_packet_executor(runtime_options)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/per_check_packet_contract.py", line 497, in require_packet_executor
+    raise ValueError('packet_executor_not_available')
+ValueError: packet_executor_not_available
+public run-stream error for run_id=49cdf307-d749-457a-895b-cba7d312ae65
+Traceback (most recent call last):
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/skill_run_service.py", line 997, in generate
+    result = await asyncio.to_thread(_run_deep_agent_sync)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/asyncio/threads.py", line 25, in to_thread
+    return await loop.run_in_executor(None, func_call)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/lib/python3.11/concurrent/futures/thread.py", line 58, in run
+    result = self.fn(*self.args, **self.kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/skill_run_service.py", line 978, in _run_deep_agent_sync
+    return _finish_streamed_execution(run_id, version, runtime_mode, lambda: _execute_deep_agent(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/skill_run_service.py", line 1251, in _finish_streamed_execution
+    result = execute_fn()
+             ^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/skill_run_service.py", line 978, in <lambda>
+    return _finish_streamed_execution(run_id, version, runtime_mode, lambda: _execute_deep_agent(
+                                                                             ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/general_run_lifecycle_service.py", line 464, in wrapped
+    result = fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/general_task_service.py", line 5704, in _execute_deep_agent
+    require_packet_executor(runtime_options)
+  File "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-wt-stamp/backend/app/services/per_check_packet_contract.py", line 497, in require_packet_executor
+    raise ValueError('packet_executor_not_available')
+ValueError: packet_executor_not_available
+ok
+test_capacity_keeps_original_deadline_and_input_output_caps (backend.tests.unit.test_per_check_packet_executor.PacketExecutorTests.test_capacity_keeps_original_deadline_and_input_output_caps) ... ok
+test_correction_does_not_carry_failed_answer_or_patient_values (backend.tests.unit.test_per_check_packet_executor.PacketExecutorTests.test_correction_does_not_carry_failed_answer_or_patient_values) ... ok
+test_payload_constant_when_unrelated_objects_and_checks_added (backend.tests.unit.test_per_check_packet_executor.PacketExecutorTests.test_payload_constant_when_unrelated_objects_and_checks_added) ... ok
+test_shape_rejects_multiple_rows_wrong_pair_and_extra_keys (backend.tests.unit.test_per_check_packet_executor.PacketExecutorTests.test_shape_rejects_multiple_rows_wrong_pair_and_extra_keys) ... ok
+test_transport_retry_is_not_blocked_by_its_own_cumulative_reservation (backend.tests.unit.test_per_check_packet_executor.PacketExecutorTests.test_transport_retry_is_not_blocked_by_its_own_cumulative_reservation) ... ok
+test_transport_retry_reuses_input_reservation_but_keeps_attempt_cap (backend.tests.unit.test_per_check_packet_executor.PacketExecutorTests.test_transport_retry_reuses_input_reservation_but_keeps_attempt_cap) ... ok
+test_two_logical_rounds_do_not_consume_final_reserve_or_disable_http_retry (backend.tests.unit.test_per_check_packet_executor.PacketExecutorTests.test_two_logical_rounds_do_not_consume_final_reserve_or_disable_http_retry) ... ok
+test_declared_table_field_values_only_and_missing_field_explicit (backend.tests.unit.test_per_check_packet_input.PacketInputs.test_declared_table_field_values_only_and_missing_field_explicit) ... ok
+test_explicit_empty_reference_does_not_inherit_or_search (backend.tests.unit.test_per_check_packet_input.PacketInputs.test_explicit_empty_reference_does_not_inherit_or_search) ... ok
+test_medication_related_fields_only_from_declared_group_sources (backend.tests.unit.test_per_check_packet_input.PacketInputs.test_medication_related_fields_only_from_declared_group_sources) ... ok
+test_scope_sent_bytes_never_grant_a_new_packet (backend.tests.unit.test_per_check_packet_input.PacketInputs.test_scope_sent_bytes_never_grant_a_new_packet) ... ok
+test_unknown_record_context_field_is_a_gap_without_synthetic_original (backend.tests.unit.test_per_check_packet_input.PacketInputs.test_unknown_record_context_field_is_a_gap_without_synthetic_original) ... ok
+test_cancel_during_input_freeze_has_full_sealed_denominator_without_calls (backend.tests.unit.test_per_check_packet_pg.PacketPG.test_cancel_during_input_freeze_has_full_sealed_denominator_without_calls) ... Docker configured but not available
+ok
+test_cancel_late_response_does_not_replace_cancelled_ledger (backend.tests.unit.test_per_check_packet_pg.PacketPG.test_cancel_late_response_does_not_replace_cancelled_ledger) ... Docker configured but not available
+Docker configured but not available
+ok
+test_cancel_late_response_retains_completed_packet_in_all_entries (backend.tests.unit.test_per_check_packet_pg.PacketPG.test_cancel_late_response_retains_completed_packet_in_all_entries) ... Docker configured but not available
+Docker configured but not available
+Docker configured but not available
+ok
+test_four_transport_slots_shared_by_scope_and_packets_across_connections (backend.tests.unit.test_per_check_packet_pg.PacketPG.test_four_transport_slots_shared_by_scope_and_packets_across_connections) ... ok
+test_last_round_real_wrapper_keeps_qualified_pair_and_common_seal (backend.tests.unit.test_per_check_packet_pg.PacketPG.test_last_round_real_wrapper_keeps_qualified_pair_and_common_seal) ... Docker configured but not available
+ok
+test_missing_reference_preserves_proposed_decision_and_manual (backend.tests.unit.test_per_check_packet_pg.PacketPG.test_missing_reference_preserves_proposed_decision_and_manual) ... Docker configured but not available
+ok
+test_one_basis_correction_reuses_v1_qualification (backend.tests.unit.test_per_check_packet_pg.PacketPG.test_one_basis_correction_reuses_v1_qualification) ... Docker configured but not available
+ok
+test_packet_attempt_status_and_profile_cas_across_connections (backend.tests.unit.test_per_check_packet_pg.PacketPG.test_packet_attempt_status_and_profile_cas_across_connections) ... Docker configured but not available
+ok
+test_parent_cancel_latch_rejects_terminal_result_before_ledger_cascade (backend.tests.unit.test_per_check_packet_pg.PacketPG.test_parent_cancel_latch_rejects_terminal_result_before_ledger_cascade) ... Docker configured but not available
+ok
+test_real_stream_saves_each_pair_artifact_and_common_seal (backend.tests.unit.test_per_check_packet_pg.PacketPG.test_real_stream_saves_each_pair_artifact_and_common_seal) ... Docker configured but not available
+ok
+test_restore_successes_no_model_reissue (backend.tests.unit.test_per_check_packet_pg.PacketPG.test_restore_successes_no_model_reissue) ... Docker configured but not available
+Docker configured but not available
+Docker configured but not available
+Docker configured but not available
+ok
+test_restore_unknown_call_closes_without_reissue (backend.tests.unit.test_per_check_packet_pg.PacketPG.test_restore_unknown_call_closes_without_reissue) ... Docker configured but not available
+Docker configured but not available
+ok
+test_scope_all_excluded_no_packets_and_full_sealed_matrix (backend.tests.unit.test_per_check_packet_pg.PacketPG.test_scope_all_excluded_no_packets_and_full_sealed_matrix) ... Docker configured but not available
+ok
+test_scope_cancel_still_seals_full_denominator_without_packets (backend.tests.unit.test_per_check_packet_pg.PacketPG.test_scope_cancel_still_seals_full_denominator_without_packets) ... Docker configured but not available
+ok
+test_scope_exclusion_only_dispatches_uncertain (backend.tests.unit.test_per_check_packet_pg.PacketPG.test_scope_exclusion_only_dispatches_uncertain) ... Docker configured but not available
+ok
+test_scope_partial_cancel_retains_already_sealed_exclusions (backend.tests.unit.test_per_check_packet_pg.PacketPG.test_scope_partial_cancel_retains_already_sealed_exclusions) ... Docker configured but not available
+ok
+test_second_shape_failure_is_technical_incomplete (backend.tests.unit.test_per_check_packet_pg.PacketPG.test_second_shape_failure_is_technical_incomplete) ... Docker configured but not available
+ok
+test_single_shape_correction_no_ack_or_history (backend.tests.unit.test_per_check_packet_pg.PacketPG.test_single_shape_correction_no_ack_or_history) ... Docker configured but not available
+ok
+test_sync_and_worker_have_same_frozen_dispatch (backend.tests.unit.test_per_check_packet_pg.PacketPG.test_sync_and_worker_have_same_frozen_dispatch) ... Docker configured but not available
+Docker configured but not available
+ok
+test_transport_failure_isolated_without_replay (backend.tests.unit.test_per_check_packet_pg.PacketPG.test_transport_failure_isolated_without_replay) ... Docker configured but not available
+ok
+test_direct_table_uses_only_single_pair_and_seals_export (backend.tests.unit.test_per_check_packet_table_pg.PacketTablePG.test_direct_table_uses_only_single_pair_and_seals_export) ... ok
+test_existing_grouped_table_adapter_dispatches_only_its_object (backend.tests.unit.test_per_check_packet_table_pg.PacketTablePG.test_existing_grouped_table_adapter_dispatches_only_its_object) ... ok
+
+----------------------------------------------------------------------
+Ran 320 tests in 165.393s
+
+OK

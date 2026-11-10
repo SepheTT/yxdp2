@@ -1,0 +1,13 @@
+test_tolerant_duplicates_and_extra_basis_fields_survive_signed_checkpoint_rebuild (backend.tests.unit.test_packet_v2_pg.PacketV2PG.test_tolerant_duplicates_and_extra_basis_fields_survive_signed_checkpoint_rebuild) ... /Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/.venv/lib/python3.11/site-packages/psycopg_pool/pool.py:130: DeprecationWarning: the default for the ConnectionPool 'open' parameter will become 'False' in a future release. Please use open={True|False} explicitly, or use the pool as context manager using: `with ConnectionPool(...) as pool: ...`
+  warnings.warn(
+Docker configured but not available
+Docker configured but not available
+ok
+test_conflicting_duplicate_repairs_only_one_item_and_preserves_siblings_on_resume (backend.tests.unit.test_packet_v2_pg.PacketV2PG.test_conflicting_duplicate_repairs_only_one_item_and_preserves_siblings_on_resume) ... Docker configured but not available
+Docker configured but not available
+ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 5.319s
+
+OK

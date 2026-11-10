@@ -1,0 +1,3 @@
+{"index": 0, "target_count": 8, "adopted": 6, "not_adopted": 2, "hard_failures": {}, "format_errors": {"packet_duplicate_json_key_conflict": 2}, "warning_codes": {"literal_quote_unverified": 2, "basis_extra_fields_ignored": 2, "object_original_basis_missing": 2, "literal_claim_unverified": 3}, "repair_targets": 2}
+{"index": 8, "target_count": 8, "adopted": 8, "not_adopted": 0, "hard_failures": {}, "format_errors": {}, "warning_codes": {"basis_extra_fields_ignored": 2, "object_original_basis_missing": 2, "reference_original_basis_missing": 6, "literal_claim_unverified": 4, "evidence_bound_to_other_check": 2}, "repair_targets": 0}
+{"case": "MC03844", "recovered_items": 8, "recovered_automatic_items": 5, "model_calls": 0, "business_writes": 0}

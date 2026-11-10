@@ -134,6 +134,57 @@ class PacketV2PG(unittest.TestCase):
         self.assertEqual(output['completion'],report['completion'])
         self.assertEqual(output['items'],report['items'])
 
+    def test_tolerant_duplicates_and_extra_basis_fields_survive_signed_checkpoint_rebuild(self):
+        from app.services.packet_v2_contract import OUTPUT_PARSE_POLICY
+        self.set_rows(2)
+        original = self.model
+        def model(*args, **kwargs):
+            response = original(*args, **kwargs)
+            body = json.loads(response['content'])
+            body['items'][1]['basis'][0]['comment'] = '合成备注'
+            wire = json.dumps(body,ensure_ascii=False)
+            quote = '"quote": ' + json.dumps(body['items'][0]['basis'][0]['quote'],ensure_ascii=False)
+            response['content'] = wire.replace(quote,quote+', '+quote,1)
+            return response
+        with patch.object(self,'model',side_effect=model):
+            parent,report,ledger = self.exercise(resume=True)
+        self.assertEqual(len(self.requests),1)
+        self.assertEqual(report['completion']['model_pairs'],6)
+        self.assertEqual(report['coverage_snapshot']['packet_v2']['output_parse_policy'],OUTPUT_PARSE_POLICY)
+        warnings = [w['code'] for i in report['items'] for w in i['evidence_warnings']]
+        self.assertIn('packet_duplicate_json_key_ignored',warnings)
+        self.assertIn('basis_extra_fields_ignored',warnings)
+        with self.connection() as conn:
+            binding = conn.execute('SELECT context_json FROM encounter_run_bindings WHERE run_id=%s',
+                (parent['run_id'],)).fetchone()
+            host = SimpleNamespace(run_id=parent['run_id'],item_snapshot=report['coverage_snapshot'],
+                item_contract=self.content['output_schema']['result_contract'],
+                item_input=SimpleNamespace(context=json.loads(binding['context_json'])))
+            rows,_ = packets._adopt_v2(conn,host,report['coverage_snapshot'],ledger[0])
+        sealed = json.loads(ledger[0]['result_json'])['submission']['output_object']['items']
+        self.assertEqual(list(rows.values()),sealed)
+
+    def test_conflicting_duplicate_repairs_only_one_item_and_preserves_siblings_on_resume(self):
+        self.set_rows(2)
+        original = self.model
+        def model(*args, **kwargs):
+            response = original(*args, **kwargs)
+            if len(self.requests) == 1:
+                body = json.loads(response['content'])
+                quote = '"quote": ' + json.dumps(body['items'][0]['basis'][0]['quote'],ensure_ascii=False)
+                response['content'] = response['content'].replace(quote,quote+', "quote": "另一合成片段"',1)
+            return response
+        with patch.object(self,'model',side_effect=model):
+            _,report,_ = self.exercise(resume=True)
+        self.assertEqual([len(r) for r in self.requests],[6,1])
+        self.assertEqual(report['completion']['model_pairs'],6)
+        repaired = [i for i in report['items'] if i.get('prior_answers')]
+        self.assertEqual(len(repaired),1)
+        self.assertEqual((repaired[0]['object_id'],repaired[0]['check_id']),self.requests[1][0])
+        self.assertEqual(repaired[0]['prior_answers'][0]['format_errors'],['packet_duplicate_json_key_conflict'])
+        self.assertTrue(repaired[0]['prior_answers'][0]['parse_diagnostics'])
+        self.assertEqual(len({i['request_id'] for i in report['items'] if not i.get('prior_answers')}),1)
+
     def test_25_objects_four_checks_freeze_scaled_time_and_recover_the_same_snapshot(self):
         from app.services.runtime_limits import freeze_packet_record_time_budget, apply_budget
         from app.services.tool_loop_budget import ToolLoopBudget, ACTIVE_TOOL_LOOP_BUDGET
