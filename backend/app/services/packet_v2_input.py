@@ -2,6 +2,7 @@
 from copy import deepcopy
 import json
 import math
+import re
 
 from app.services.check_items_contract import digest, ItemIdentityError
 from app.services.packet_fact_preparation import prepare_sets, event_shape, calculate
@@ -289,6 +290,138 @@ SYSTEM_UNIQUE_LABEL = SYSTEM_V2.replace(
     'response_requirements列出了必须作答的全部对象×项及总数，每个恰好答一次。'
     '补问须返回全部repair_requests，不能只回答其中一个对象；不再提供第二次补问。')
 
+AUTHOR_INSTRUCTIONS = ('作者正文只存一份：text_parts按顺序连接原文字符串和E编号引用；'
+    '引用中的start/end是该E号还原原文的字符区间，未给区间则取全文。'
+    'targets中的instruction同样指向正文。引用规则原句时沿编号找到原文，不把编号说明当原文。')
+
+
+def _request_materials(frozen, materials):
+    """Separate author fields before factoring; old preparations remain replayable."""
+    checks = frozen['checks']
+    result = []
+    for material in materials:
+        matches = [c for c in checks if c['check_id'] in material['check_ids'] and
+            material['text'] == '\n'.join(str(c[k]) for k in
+                ('instruction', 'local_instructions', 'source_quote') if c.get(k))]
+        if material['kind'] == 'rule' and not material.get('parameter_id') and matches:
+            check = matches[0]
+            for key in ('instruction', 'local_instructions', 'source_quote'):
+                if check.get(key):
+                    result.append(dict(deepcopy(material), text=check[key], author_field=key))
+        else:
+            result.append(material)
+    # Targets previously carried the instruction even when a preparation had
+    # no rule material (for example a calculation-only page). Its authoritative
+    # bytes must still be delivered before replacing that field by an E link.
+    for check in checks:
+        for key in ('instruction', 'local_instructions', 'source_quote'):
+            text = check.get(key)
+            if text and not any(m['kind'] in ('rule','local_rule') and text in m['text']
+                    and (not m['check_ids'] or check['check_id'] in m['check_ids']) for m in result):
+                result.append(dict(kind='rule',text=text,author_field=key,object_ids=[],check_ids=[check['check_id']]))
+    return result
+
+
+def _author_link(text, mapping, check_id=None):
+    candidates = [(ref, m) for ref, m in mapping.items() if m['kind'] in ('rule', 'local_rule')
+        and text in m['text'] and (check_id is None or not m['check_ids'] or check_id in m['check_ids'])]
+    candidates.sort(key=lambda pair: (pair[1]['text'] != text, len(pair[1]['text']), pair[0]))
+    if not candidates:
+        raise ItemIdentityError('packet_author_instruction_missing')
+    ref, material = candidates[0]
+    if material['text'] == text:
+        return dict(ref=ref)
+    start = material['text'].index(text)
+    return dict(ref=ref, start=start, end=start+len(text))
+
+
+def _project_authors(selected, mapping):
+    """Factor exact bytes only. References form an acyclic graph of existing E IDs."""
+    authors = [p for p in selected if p['kind'] in ('rule', 'local_rule')]
+    authors.sort(key=lambda p: (0 if p['kind'] == 'local_rule' else
+        1 if mapping[p['ref']].get('author_field') else 2, len(mapping[p['ref']]['text']), p['ref']))
+    previous = {}
+    for public in authors:
+        text = mapping[public['ref']]['text']
+        if not text:
+            previous[public['ref']] = mapping[public['ref']]
+            continue
+        containing = [(ref, m) for ref,m in previous.items() if text in m['text']]
+        if containing:
+            public['text_parts'] = [_author_link(text, previous)]
+        else:
+            # Source labels can be very short. Their occurrence inside prose
+            # is not another projection of that author field. Exact whole-field
+            # copies still use the containing branch above.
+            candidates = {m['text']:ref for ref,m in reversed(list(previous.items())) if m['text']
+                and m.get('author_field') != 'source_quote'}
+            parts, end = [], 0
+            if candidates:
+                pattern = re.compile('|'.join(re.escape(t) for t in sorted(candidates, key=len, reverse=True)))
+                for match in pattern.finditer(text):
+                    if match.start() > end:
+                        parts.append(text[end:match.start()])
+                    parts.append(dict(ref=candidates[match.group()]))
+                    end = match.end()
+            if parts:
+                if end < len(text):
+                    parts.append(text[end:])
+                public['text_parts'] = parts
+        if 'text_parts' in public:
+            del public['text']
+        previous[public['ref']] = mapping[public['ref']]
+
+
+def _project_narrative(public):
+    for annotation in public.get('annotations', []):
+        annotation.pop('segment_id', None)
+        annotation.pop('proposal_index', None)
+        if not annotation.get('relation'):
+            for key in ('column_ids', 'check_ids'):
+                if key in annotation and sorted(annotation[key]) == sorted(public.get(key, [])):
+                    del annotation[key]
+
+
+def _without_narrative_bookkeeping(value):
+    if isinstance(value, dict):
+        return {k:_without_narrative_bookkeeping(v) for k,v in value.items()
+            if k not in ('segment_id', 'proposal_index')}
+    if isinstance(value, list):
+        return [_without_narrative_bookkeeping(v) for v in value]
+    return value
+
+
+def _author_original(ref, public_map, trail=()):
+    """Resolve only author originals, including their precise delivery paths."""
+    if not isinstance(ref, str) or ref in trail or ref not in public_map:
+        raise ItemIdentityError('packet_author_reference_invalid')
+    public, paths = public_map[ref]
+    if public['kind'] not in ('rule', 'local_rule'):
+        raise ItemIdentityError('packet_author_reference_invalid')
+    if 'text' in public:
+        if 'text_parts' in public or not isinstance(public['text'], str):
+            raise ItemIdentityError('packet_author_reference_invalid')
+        return public['text'], list(paths)
+    parts = public.get('text_parts')
+    if not isinstance(parts, list) or not parts:
+        raise ItemIdentityError('packet_author_reference_invalid')
+    text, proof = [], list(paths)
+    for part in parts:
+        if isinstance(part, str):
+            text.append(part)
+            continue
+        if not isinstance(part, dict) or set(part) not in ({'ref'}, {'ref','start','end'}):
+            raise ItemIdentityError('packet_author_reference_invalid')
+        value, dependencies = _author_original(part['ref'], public_map, (*trail, ref))
+        if 'start' in part:
+            lo, hi = part['start'], part['end']
+            if type(lo) is not int or type(hi) is not int or not 0 <= lo < hi <= len(value):
+                raise ItemIdentityError('packet_author_reference_invalid')
+            value = value[lo:hi]
+        text.append(value)
+        proof.extend(p for p in dependencies if p not in proof)
+    return ''.join(text), proof
+
 
 def scope_owner(frozen, combinations):
     if len(combinations) == 1:
@@ -329,12 +462,17 @@ def request(frozen, snapshot, preparation, pairs, *, round_index=0, page_key=Non
     encoding = frozen.get('background_encoding')
     if encoding is not None and encoding not in ENCODINGS:
         raise ItemIdentityError('packet_background_encoding_invalid')
+    from app.services.packet_v2_contract import INPUT_PROJECTION, CITATION_ROLE_POLICY
+    projection, role_policy = frozen.get('input_projection'), frozen.get('citation_role_policy')
+    if projection not in (None, INPUT_PROJECTION) or role_policy not in (None, CITATION_ROLE_POLICY):
+        raise ItemIdentityError('packet_projection_contract_invalid')
     required = None
     if encoding or (frozen.get('background_selection') or {}).get('mode') == 'author_relevant':
         from app.services.packet_v2_required_sources import page_scope
         required = page_scope(preparation['required_sources'], object_ids)
     selected, mapping = [], {}
-    for material in preparation['materials']:
+    materials = _request_materials(frozen, preparation['materials']) if projection else preparation['materials']
+    for material in materials:
         if material['kind'] == 'source_row' and required is not None and not set(material['object_ids']).intersection(required['rows']):
             continue
         if material['kind'] != 'source_row' and material['check_ids'] and not set(check_ids).intersection(material['check_ids']):
@@ -344,6 +482,8 @@ def request(frozen, snapshot, preparation, pairs, *, round_index=0, page_key=Non
         ref = f'E{len(selected)+1:04d}'
         kind = ('target_row' if set(object_ids).intersection(material['object_ids']) else 'background_row') if material['kind'] == 'source_row' else material['kind']
         public = dict(ref=ref, kind=kind, basis_roles=material_basis_roles(kind), text=material['text'])
+        if role_policy:
+            del public['basis_roles']
         if material['check_ids']:
             public['check_ids'] = deepcopy(material['check_ids'])
         if material.get('column_id'):
@@ -363,20 +503,22 @@ def request(frozen, snapshot, preparation, pairs, *, round_index=0, page_key=Non
     for public in selected:
         material = mapping[public['ref']]
         _bind_relation_targets(public, mapping)
+        if projection and material['kind'] == 'narrative':
+            _project_narrative(public)
         if material['kind'] == 'calculation' and material.get('calculation'):
             receipt = material['calculation']
-            projection = {k:deepcopy(receipt[k]) for k in ('operation', 'operation_version', 'result', 'status',
+            calculation_public = {k:deepcopy(receipt[k]) for k in ('operation', 'operation_version', 'result', 'status',
                 'unit', 'time_role', 'coverage_complete', 'unknown_reasons')}
-            projection['operands'] = []
+            calculation_public['operands'] = []
             for operand in receipt['operands']:
                 rows = {s['row_id'] for s in operand.get('sources', [])}
                 ids = [ref for ref, m in mapping.items() if m['kind'] == 'source_row' and rows.intersection(m['object_ids'])
                     or operand.get('parameter_ref') and m.get('parameter_id') == operand['parameter_ref']
                     or operand.get('calculation_ref') and m.get('calculation_id') == operand['calculation_ref'] and
                         set(m['object_ids']).intersection(material['object_ids'])]
-                projection['operands'].append(dict(value=deepcopy(operand['value']), kind=operand['kind'],
+                calculation_public['operands'].append(dict(value=deepcopy(operand['value']), kind=operand['kind'],
                     unit=operand.get('unit'), time_role=operand.get('time_role'), evidence_refs=ids))
-            public['text'] = json.dumps(projection, ensure_ascii=False, separators=(',', ':'))
+            public['text'] = json.dumps(calculation_public, ensure_ascii=False, separators=(',', ':'))
             material['text'] = public['text']
             material['text_hash'] = digest(public['text'])
     from app.services.packet_v2_contract import combinations_for
@@ -401,6 +543,11 @@ def request(frozen, snapshot, preparation, pairs, *, round_index=0, page_key=Non
     for target in target_data:
         if target['object_shape']:
             target['object_shape'] = {k:target['object_shape'][k] for k in ('shape', 'display_label', 'source_dates', 'unresolved_peer', 'excluded_check_ids')}
+    if projection:
+        _project_authors(selected, mapping)
+        for target in target_data:
+            for check in target['checks']:
+                check['instruction'] = _author_link(check['instruction'], mapping, check['check_id'])
     coverage = preparation['coverage']
     model_coverage = dict(preparation_complete=coverage.get('preparation_complete'), gaps=deepcopy(coverage.get('gaps', [])),
         source_enumeration={k:deepcopy(v) for k,v in (coverage.get('source_enumeration') or {}).items() if k in ('complete', 'counts')},
@@ -417,6 +564,8 @@ def request(frozen, snapshot, preparation, pairs, *, round_index=0, page_key=Non
         model_coverage['background_selection'] = dict(mode='author_relevant',
             retained_rows=len(selection['kept_row_ids']),excluded_rows=len(selection['excluded_row_ids']),
             notice='背景已按作者要求选择；拿不准的已保留。选择不是证据，只使用本页实送原文。')
+    if projection:
+        model_coverage = _without_narrative_bookkeeping(model_coverage)
     body = dict(targets=target_data, label_aliases=frozen['answer_contract']['label_aliases'],
         target_materials=[m for m in selected if m['kind'] == 'target_row'],
         background_do_not_answer=[m for m in selected if m['kind'] == 'background_row'],
@@ -429,6 +578,19 @@ def request(frozen, snapshot, preparation, pairs, *, round_index=0, page_key=Non
     if modern and frozen.get('answer_scope_policy') == ANSWER_SCOPE_POLICY:
         system = SYSTEM_UNIQUE_LABEL
         body['response_requirements'] = dict(item_count=len(pairs), target_pairs=[list(p) for p in pairs])
+    if projection:
+        system += AUTHOR_INSTRUCTIONS
+        body['input_projection'] = projection
+    if role_policy:
+        system = system.replace('"role":"object_original",', '').replace(
+            'basis只能用本请求E编号与各材料basis_roles；object_original/calculation必须属于当前对象。'
+            '标准文字按材料身份使用reference_original或local_rule_original，背景不能冒充对象原文。',
+            'basis只给本页实送E编号与原句，角色由平台按实送身份确定；计算必须属于当前对象。').replace(
+            'basis.role仅object_original/background/reference_original/local_rule_original/calculation。', '').replace(
+            '每条材料的basis_roles列出可用角色；object_original和calculation还必须属于当前object_id。'
+            '标准文字按材料身份区分reference_original与local_rule_original，不按文字主题选择角色。',
+            'basis只给本页实送E编号与原句，角色由平台按实送身份确定；计算必须属于当前对象。')
+        body['citation_role_policy'] = role_policy
     from app.services.packet_v2_background import dumps, encode, publics, serialize_spans, instructions
     from app.services.packet_v2_capacity import count_request
     def render(candidate):
@@ -464,13 +626,18 @@ def request(frozen, snapshot, preparation, pairs, *, round_index=0, page_key=Non
     serialized = dumps(messages)
     entries = []
     delivered_publics = list(publics(body))
+    author_publics = {p['ref']:(p, paths) for p,paths in delivered_publics}
     if not encoded:
         # Historical v1 entries follow source-selection order, even though the
         # message groups targets before backgrounds. Preserve replay hashes.
         paths_by_ref = {public['ref']:paths for public,paths in delivered_publics}
         delivered_publics = [(public,paths_by_ref[public['ref']]) for public in selected]
     for public, paths in delivered_publics:
-        if encoded:
+        if projection and public['kind'] in ('rule', 'local_rule'):
+            original, paths = _author_original(public['ref'], author_publics)
+            if original != mapping[public['ref']]['text']:
+                raise ItemIdentityError('packet_author_projection_invalid')
+        if encoded or projection or role_policy:
             fragments = []
             for path in paths:
                 start, end = spans[path]
@@ -481,9 +648,14 @@ def request(frozen, snapshot, preparation, pairs, *, round_index=0, page_key=Non
             start, end = spans[paths[0]]
             entries.append(dict(ref=public['ref'], message_index=1, start=start, end=end,
                 serialized_hash=digest(content[start:end]), material_hash=digest(mapping[public['ref']])))
-    manifest = dict(schema_version='sent_manifest/v2' if encoded else 'sent_manifest/v1', messages_hash=digest(serialized),
+    manifest = dict(schema_version='sent_manifest/v3' if projection or role_policy else 'sent_manifest/v2' if encoded else 'sent_manifest/v1', messages_hash=digest(serialized),
         serialized_messages=serialized, entries=entries, host_map=mapping, round_index=round_index,
         target_pairs=[list(p) for p in pairs])
+    if projection:
+        manifest['input_projection'] = projection
+        manifest['target_instructions'] = {cid:semantics[cid]['instruction'] for cid in check_ids}
+    if role_policy:
+        manifest['citation_role_policy'] = role_policy
     if encoding or (frozen.get('background_selection') or {}).get('mode') == 'author_relevant':
         from app.services.packet_v2_required_sources import validate_delivery
         validate_delivery(required, mapping)
@@ -497,6 +669,9 @@ def request(frozen, snapshot, preparation, pairs, *, round_index=0, page_key=Non
         record_version=deepcopy(snapshot['encounter_ref']), page_target_pairs_hash=digest(pairs),
         sent_manifest_hash=manifest['manifest_hash'], policy_version=frozen['packet_spec']['evidence_policy'],
         round_index=round_index, page_key=page_key)
+    for key in ('input_projection', 'citation_role_policy'):
+        if key in frozen:
+            identity[key] = frozen[key]
     result = dict(messages=messages, manifest=manifest, request_identity=identity, request_id=digest(identity),
         capacity_receipt=count)
     if repairs is not None:
@@ -574,7 +749,9 @@ def validate_manifest(manifest):
     if len(set(refs)) != len(refs) or set(refs) != set(manifest['host_map']):
         raise ItemIdentityError('packet_sent_manifest_refs_invalid')
     schema = manifest.get('schema_version')
-    if schema == 'sent_manifest/v2':
+    if schema == 'sent_manifest/v3':
+        _validate_projected_manifest(manifest, messages)
+    elif schema == 'sent_manifest/v2':
         _validate_encoded_manifest(manifest, messages)
     elif schema != 'sent_manifest/v1':
         raise ItemIdentityError('packet_sent_manifest_version_invalid')
@@ -643,3 +820,85 @@ def _validate_encoded_manifest(manifest, messages):
             _bind_relation_targets(original, manifest['host_map'])
             if digest(public) != digest(original):
                 raise ItemIdentityError('packet_sent_manifest_range_invalid')
+
+
+def _validate_projected_manifest(manifest, messages):
+    from app.services.packet_v2_contract import INPUT_PROJECTION, CITATION_ROLE_POLICY
+    from app.services.packet_v2_background import ENCODINGS, publics, serialize_spans
+    projection, role_policy = manifest.get('input_projection'), manifest.get('citation_role_policy')
+    if (projection not in (None, INPUT_PROJECTION) or role_policy not in (None, CITATION_ROLE_POLICY)
+            or not (projection or role_policy)):
+        raise ItemIdentityError('packet_projection_contract_invalid')
+    content = messages[1]['content']
+    body = json.loads(content)
+    if any(body.get(k) != manifest.get(k) for k in ('input_projection','citation_role_policy')):
+        raise ItemIdentityError('packet_projection_contract_invalid')
+    background = body['background_do_not_answer']
+    if isinstance(background, dict):
+        if (background.get('schema_version') not in ENCODINGS
+                or background['schema_version'] != manifest.get('background_encoding')):
+            raise ItemIdentityError('packet_background_encoding_invalid')
+    elif manifest.get('background_encoding') not in (None, 'original/v1'):
+        raise ItemIdentityError('packet_background_encoding_invalid')
+    serialized, spans = serialize_spans(body)
+    if serialized != content:
+        raise ItemIdentityError('packet_sent_manifest_range_invalid')
+    decoded = list(publics(body))
+    public_map = {p['ref']:(p, paths) for p,paths in decoded}
+    mapping = manifest['host_map']
+    if len(decoded) != len(public_map) or set(public_map) != set(mapping):
+        raise ItemIdentityError('packet_sent_manifest_refs_invalid')
+    checks = {cid for _,cid in manifest['target_pairs']}
+    expected = []
+    for ref, material in mapping.items():
+        kind = material['wire_kind']
+        public = dict(ref=ref, kind=kind, text=material['text'])
+        if not role_policy:
+            public['basis_roles'] = material_basis_roles(kind)
+        for key in ('check_ids', 'column_id', 'column_ids', 'annotations'):
+            if material.get(key):
+                public[key] = deepcopy(material[key])
+        if material['object_ids'] and (kind != 'background_row' or not isinstance(background, dict)):
+            public['object_ids'] = deepcopy(material['object_ids'])
+        if public.get('annotations'):
+            public['annotations'] = [a for a in public['annotations'] if
+                set(a.get('check_ids',material['check_ids'])).intersection(checks)]
+        _bind_relation_targets(public, mapping)
+        if projection and kind == 'narrative':
+            _project_narrative(public)
+        expected.append(public)
+    if projection:
+        _project_authors(expected, mapping)
+    entries = {e['ref']:e for e in manifest['entries']}
+    for original in expected:
+        ref = original['ref']
+        public, paths = public_map[ref]
+        material, entry = mapping[ref], entries[ref]
+        if projection and public['kind'] in ('rule', 'local_rule'):
+            text, paths = _author_original(ref, public_map)
+        else:
+            text = public.get('text')
+        fragments = [dict(path=list(path),message_index=1,start=spans[path][0],end=spans[path][1],
+            serialized_hash=digest(content[slice(*spans[path])])) for path in paths]
+        if (digest(public) != digest(original) or text != material['text']
+                or material['text_hash'] != digest(material['text']) or entry['fragments'] != fragments
+                or entry['material_hash'] != digest(material)
+                or (material.get('source') or {}).get('citation_eligible') is False):
+            raise ItemIdentityError('packet_sent_manifest_range_invalid')
+    if projection:
+        instructions = manifest['target_instructions']
+        if set(instructions) != checks:
+            raise ItemIdentityError('packet_author_instruction_invalid')
+        for target in body['targets']:
+            for check in target['checks']:
+                link = check['instruction']
+                if not isinstance(link, dict) or set(link) not in ({'ref'}, {'ref','start','end'}):
+                    raise ItemIdentityError('packet_author_instruction_invalid')
+                text, _ = _author_original(link['ref'], public_map)
+                if 'start' in link:
+                    lo, hi = link['start'], link['end']
+                    if type(lo) is not int or type(hi) is not int or not 0 <= lo < hi <= len(text):
+                        raise ItemIdentityError('packet_author_instruction_invalid')
+                    text = text[lo:hi]
+                if text != instructions[check['check_id']]:
+                    raise ItemIdentityError('packet_author_instruction_invalid')

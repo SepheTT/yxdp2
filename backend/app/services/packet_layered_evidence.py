@@ -31,6 +31,12 @@ def evidence(acc, raw, oid, cid, request):
     if request['request_id'] not in acc.item_input.packet_sent_requests:
         raise ItemIdentityError('packet_request_not_sent')
     mapping = request['manifest']['host_map']
+    from app.services.packet_v2_contract import CITATION_ROLE_POLICY
+    frozen = acc.item_snapshot['packet_v2']
+    for key in ('input_projection', 'citation_role_policy'):
+        if frozen.get(key) != request['manifest'].get(key):
+            raise ItemIdentityError('packet_projection_contract_mismatch')
+    host_roles = frozen.get('citation_role_policy') == CITATION_ROLE_POLICY
     basis, rejected, warnings = [], [], []
     if not isinstance(raw, list):
         return basis, [dict(code='basis_shape_invalid')], warnings
@@ -40,13 +46,13 @@ def evidence(acc, raw, oid, cid, request):
             continue
         role, value = claim.get('role'), claim.get('ref')
         quote = claim.get('quote', '')
-        if role not in ROLES or not isinstance(quote, str):
+        if (not host_roles and role not in ROLES) or not isinstance(quote, str):
             rejected.append(dict(code='invalid_basis_claim', claim=deepcopy(claim)))
             continue
         # Exact known rule names are moved out of an original role, never
         # guessed into evidence numbers. Unknown R-like strings remain hard.
         rules = [m for m in mapping.values() if m.get('rule_id') == value]
-        if len(rules) == 1 and role == 'reference_original':
+        if not host_roles and len(rules) == 1 and role == 'reference_original':
             warnings.append(dict(code='known_rule_name_removed_from_original_role', raw=deepcopy(claim)))
             continue
         numbers = refs(value, mapping)
@@ -57,13 +63,16 @@ def evidence(acc, raw, oid, cid, request):
             material = mapping[number]
             kind, source = material['kind'], material.get('source')
             canonical_role = role
-            if role in ('reference_original', 'local_rule_original'):
+            if host_roles:
+                from app.services.packet_v2_codec import host_role
+                canonical_role = host_role(material, oid)
+            elif role in ('reference_original', 'local_rule_original'):
                 if kind == 'reference':
                     canonical_role = 'reference_original'
                 elif kind in ('local_rule', 'rule'):
                     canonical_role = 'local_rule_original'
             background = material['wire_kind'] in ('narrative', 'background_row')
-            if background and role != 'object_original':
+            if not host_roles and background and role != 'object_original':
                 canonical_role = 'background'
             allowed = (canonical_role in material_basis_roles(material['wire_kind'])
                 and (canonical_role not in ('object_original', 'calculation') or oid in material['object_ids']))
@@ -97,7 +106,10 @@ def evidence(acc, raw, oid, cid, request):
                     rejected.append(dict(code='unverified_calculation', ref=number, role=role))
                     continue
                 replay_calculation(material['calculation'])
-            if canonical_role != role:
+            if host_roles and 'role' in claim and canonical_role != role:
+                warnings.append(dict(code='evidence_role_overridden', ref=number,
+                    from_role=deepcopy(role), to_role=canonical_role))
+            elif not host_roles and canonical_role != role:
                 warnings.append(dict(code=('background_evidence_role_normalized' if background
                     else 'standard_evidence_role_normalized'), ref=number,
                     from_role=role, to_role=canonical_role))
@@ -108,6 +120,8 @@ def evidence(acc, raw, oid, cid, request):
             if not quote:
                 warnings.append(dict(code='quote_missing', ref=number))
             elif not item_quote_supported(quote, material['text']):
+                # Tiered policy: an unmatched literal is flagged, not treated as
+                # fabrication; identity, delivery, scope and ACL stay hard gates.
                 warnings.append(dict(code='literal_quote_unverified', ref=number))
             accepted = dict(role=canonical_role, source_ref=source['source_ref'] if source else number, quote=quote,
                 wire_ref=number, request_id=request['request_id'], material_hash=digest(material),

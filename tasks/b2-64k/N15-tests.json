@@ -1,0 +1,763 @@
+{
+  "baseline_commit": "0c4faa24bc778ef6efa2e30e69aad4dc3cbe8ce4",
+  "focused": {
+    "tests": 212,
+    "seconds": 207.042,
+    "result": "OK",
+    "log": "/private/tmp/n15-regression-current.log",
+    "sha256": "da9ce0dcd551a8de031cba47f87330a5bcb5373004f053f1e3dd238f21a0f1fd"
+  },
+  "baseline_compare": {
+    "tests": 12,
+    "seconds": 14.64,
+    "result": "FAILED (failures=8, errors=3)",
+    "failures": [
+      {
+        "kind": "ERROR",
+        "test": "test_table_batch_rules_are_explicitly_rejected_before_material_reads ",
+        "module": "backend.tests.unit.test_decision_runtime.DecisionRuntimeTests.test_table_batch_rules_are_explicitly_rejected_before_material_reads"
+      },
+      {
+        "kind": "ERROR",
+        "test": "test_canonical_ir_projection_and_persisted_raw_keep_exclusion_boundary ",
+        "module": "backend.tests.unit.test_document_partial_ingest.DocumentPartialIngestTests.test_canonical_ir_projection_and_persisted_raw_keep_exclusion_boundary"
+      },
+      {
+        "kind": "ERROR",
+        "test": "test_legacy_alignment_quarantine_is_detected_after_filtering ",
+        "module": "backend.tests.unit.test_kb_page_coverage.PageCoverageTests.test_legacy_alignment_quarantine_is_detected_after_filtering"
+      },
+      {
+        "kind": "FAIL",
+        "test": "test_default_host_snapshot_is_database_independent_and_preserves_structured_target ",
+        "module": "backend.tests.integration.test_agent_runtime_phase6_pg.AgentRuntimePhase6PostgresTests.test_default_host_snapshot_is_database_independent_and_preserves_structured_target"
+      },
+      {
+        "kind": "FAIL",
+        "test": "test_absence_completeness_is_request_scoped_for_record_and_tool ",
+        "module": "backend.tests.integration.test_label_catalog_pg.CatalogPg.test_absence_completeness_is_request_scoped_for_record_and_tool"
+      },
+      {
+        "kind": "FAIL",
+        "test": "test_absence_completeness_is_request_scoped_for_record_and_tool ",
+        "module": "backend.tests.integration.test_label_catalog_pg.CatalogPg.test_absence_completeness_is_request_scoped_for_record_and_tool"
+      },
+      {
+        "kind": "FAIL",
+        "test": "test_no_configuration_and_environment_path ",
+        "module": "backend.tests.unit.test_check_runner_label_package.PackageTest.test_no_configuration_and_environment_path"
+      },
+      {
+        "kind": "FAIL",
+        "test": "test_catalog_generated_and_save_validation_uses_same_definition ",
+        "module": "backend.tests.unit.test_patient_record_material_blocks.DeclarationTests.test_catalog_generated_and_save_validation_uses_same_definition"
+      },
+      {
+        "kind": "FAIL",
+        "test": "test_entry_handoff_and_unsent_draft_dom ",
+        "module": "backend.tests.unit.test_pinned_chat_first_send_frontend.PinnedChatFirstSendFrontendTests.test_entry_handoff_and_unsent_draft_dom"
+      },
+      {
+        "kind": "FAIL",
+        "test": "test_captured_stream_dom_and_accepted_attachment_cleanup ",
+        "module": "backend.tests.unit.test_pinned_skill_stream_frontend.PinnedSkillStreamFrontendTests.test_captured_stream_dom_and_accepted_attachment_cleanup"
+      },
+      {
+        "kind": "FAIL",
+        "test": "test_all_production_source_writes_use_explicit_projection_boundary ",
+        "module": "backend.tests.unit.test_run_completion_persistence.WriteBoundaryAudit.test_all_production_source_writes_use_explicit_projection_boundary"
+      }
+    ],
+    "log": "/private/tmp/n15-baseline-compare.log",
+    "sha256": "a9e58282ea0b846274a64f7ae3be1531691e94bd030b8355a3b0387f5d3824f1"
+  },
+  "current_compare": {
+    "tests": 12,
+    "seconds": 14.659,
+    "result": "FAILED (failures=8, errors=3)",
+    "failures": [
+      {
+        "kind": "ERROR",
+        "test": "test_table_batch_rules_are_explicitly_rejected_before_material_reads ",
+        "module": "backend.tests.unit.test_decision_runtime.DecisionRuntimeTests.test_table_batch_rules_are_explicitly_rejected_before_material_reads"
+      },
+      {
+        "kind": "ERROR",
+        "test": "test_canonical_ir_projection_and_persisted_raw_keep_exclusion_boundary ",
+        "module": "backend.tests.unit.test_document_partial_ingest.DocumentPartialIngestTests.test_canonical_ir_projection_and_persisted_raw_keep_exclusion_boundary"
+      },
+      {
+        "kind": "ERROR",
+        "test": "test_legacy_alignment_quarantine_is_detected_after_filtering ",
+        "module": "backend.tests.unit.test_kb_page_coverage.PageCoverageTests.test_legacy_alignment_quarantine_is_detected_after_filtering"
+      },
+      {
+        "kind": "FAIL",
+        "test": "test_default_host_snapshot_is_database_independent_and_preserves_structured_target ",
+        "module": "backend.tests.integration.test_agent_runtime_phase6_pg.AgentRuntimePhase6PostgresTests.test_default_host_snapshot_is_database_independent_and_preserves_structured_target"
+      },
+      {
+        "kind": "FAIL",
+        "test": "test_absence_completeness_is_request_scoped_for_record_and_tool ",
+        "module": "backend.tests.integration.test_label_catalog_pg.CatalogPg.test_absence_completeness_is_request_scoped_for_record_and_tool"
+      },
+      {
+        "kind": "FAIL",
+        "test": "test_absence_completeness_is_request_scoped_for_record_and_tool ",
+        "module": "backend.tests.integration.test_label_catalog_pg.CatalogPg.test_absence_completeness_is_request_scoped_for_record_and_tool"
+      },
+      {
+        "kind": "FAIL",
+        "test": "test_no_configuration_and_environment_path ",
+        "module": "backend.tests.unit.test_check_runner_label_package.PackageTest.test_no_configuration_and_environment_path"
+      },
+      {
+        "kind": "FAIL",
+        "test": "test_catalog_generated_and_save_validation_uses_same_definition ",
+        "module": "backend.tests.unit.test_patient_record_material_blocks.DeclarationTests.test_catalog_generated_and_save_validation_uses_same_definition"
+      },
+      {
+        "kind": "FAIL",
+        "test": "test_entry_handoff_and_unsent_draft_dom ",
+        "module": "backend.tests.unit.test_pinned_chat_first_send_frontend.PinnedChatFirstSendFrontendTests.test_entry_handoff_and_unsent_draft_dom"
+      },
+      {
+        "kind": "FAIL",
+        "test": "test_captured_stream_dom_and_accepted_attachment_cleanup ",
+        "module": "backend.tests.unit.test_pinned_skill_stream_frontend.PinnedSkillStreamFrontendTests.test_captured_stream_dom_and_accepted_attachment_cleanup"
+      },
+      {
+        "kind": "FAIL",
+        "test": "test_all_production_source_writes_use_explicit_projection_boundary ",
+        "module": "backend.tests.unit.test_run_completion_persistence.WriteBoundaryAudit.test_all_production_source_writes_use_explicit_projection_boundary"
+      }
+    ],
+    "log": "/private/tmp/n15-current-compare.log",
+    "sha256": "2910cffd1bca3a17391ae29b5d579bfeb3e8c74ecc248541810b835764f406a9"
+  },
+  "failure_identities_equal": true,
+  "full": {
+    "status": "completed_with_environment_errors",
+    "log": "/private/tmp/n15-release-full.log",
+    "database": "pharmacy_review_n15_release_full_test",
+    "implementation_sha256": {
+      "packet_v2_input.py": "5b37ad64a2022c206e00644ebc7394c7edf53a94b0d004ef79bc0dd2175c4cb7",
+      "packet_v2_contract.py": "3bbf6210d691fdc5f87521fc974114bed1044a6f2c1c0ce937604ca60651436c",
+      "per_check_packet_contract.py": "caaa59a61fe5be7fccc3108045729e6393b65f3aeddf64faff9f17aaa665dd91",
+      "packet_v2_codec.py": "332f43ca6925d0d169aa94987e665c1215802179640f3d03b3594e8382ede3c7",
+      "packet_layered_evidence.py": "91a19c02b46cdd82ea11321b3055027a9f56c85b6e139f04ba2c1735aae339a3"
+    },
+    "source_matches_current": true,
+    "tests": 15814,
+    "seconds": 2229.94,
+    "failures": 13,
+    "errors": 81,
+    "skipped": 96,
+    "log_sha256": "dc2205a25d594f6f7789674fab1ec1b8c15a9b98e0245a1035908b0262d7092b",
+    "direct_connection_quota_errors": 77,
+    "class_setup_failures": 53,
+    "all_failure_headers": [
+      {
+        "kind": "ERROR",
+        "header": "test_table_batch_rules_are_explicitly_rejected_before_material_reads (unit.test_decision_runtime.DecisionRuntimeTests.test_table_batch_rules_are_explicitly_rejected_before_material_reads)",
+        "quota": false,
+        "last_exception": "AttributeError"
+      },
+      {
+        "kind": "ERROR",
+        "header": "test_canonical_ir_projection_and_persisted_raw_keep_exclusion_boundary (unit.test_document_partial_ingest.DocumentPartialIngestTests.test_canonical_ir_projection_and_persisted_raw_keep_exclusion_boundary)",
+        "quota": false,
+        "last_exception": "AttributeError"
+      },
+      {
+        "kind": "ERROR",
+        "header": "test_legacy_alignment_quarantine_is_detected_after_filtering (unit.test_kb_page_coverage.PageCoverageTests.test_legacy_alignment_quarantine_is_detected_after_filtering)",
+        "quota": false,
+        "last_exception": "AttributeError"
+      },
+      {
+        "kind": "ERROR",
+        "header": "test_first_request_rule_windows_shared_accumulator_and_sealed_report (unit.test_local_rules_current_mode.LocalRulesRuntimePG.test_first_request_rule_windows_shared_accumulator_and_sealed_report)",
+        "quota": true,
+        "last_exception": "psycopg.OperationalError"
+      },
+      {
+        "kind": "ERROR",
+        "header": "setUpClass (unit.test_material_batch_lock_pg.MaterialBatchLockPG)",
+        "quota": true,
+        "last_exception": "sqlalchemy.exc.OperationalError"
+      },
+      {
+        "kind": "ERROR",
+        "header": "test_applied_template_bound_documents_host_drug_and_theme_search_reach_report (unit.test_medication_template_kb_lookup.BoundKbPG.test_applied_template_bound_documents_host_drug_and_theme_search_reach_report)",
+        "quota": false,
+        "last_exception": "json.decoder.JSONDecodeError"
+      },
+      {
+        "kind": "ERROR",
+        "header": "setUpClass (unit.test_nl_batch_flow.BatchFlowPGTests)",
+        "quota": true,
+        "last_exception": "sqlalchemy.exc.OperationalError"
+      },
+      {
+        "kind": "ERROR",
+        "header": "test_api_projection_and_old_or_malformed_receipts_fallback (unit.test_ocr_parse_progress.OcrParseProgressTests.test_api_projection_and_old_or_malformed_receipts_fallback)",
+        "quota": true,
+        "last_exception": "psycopg.OperationalError"
+      },
+      {
+        "kind": "ERROR",
+        "header": "test_progress_durable_monotonic_and_not_a_stage_completion (unit.test_ocr_parse_progress.OcrParseProgressTests.test_progress_durable_monotonic_and_not_a_stage_completion)",
+        "quota": true,
+        "last_exception": "psycopg.OperationalError"
+      },
+      {
+        "kind": "ERROR",
+        "header": "test_reclaimed_lease_resets_only_its_own_progress (unit.test_ocr_parse_progress.OcrParseProgressTests.test_reclaimed_lease_resets_only_its_own_progress)",
+        "quota": true,
+        "last_exception": "psycopg.OperationalError"
+      },
+      {
+        "kind": "ERROR",
+        "header": "test_stale_owner_terminal_and_invalid_progress_cannot_write (unit.test_ocr_parse_progress.OcrParseProgressTests.test_stale_owner_terminal_and_invalid_progress_cannot_write)",
+        "quota": true,
+        "last_exception": "psycopg.OperationalError"
+      },
+      {
+        "kind": "ERROR",
+        "header": "setUpClass (unit.test_organize_rows_rejected.OrganizeRowsRuntimePG)",
+        "quota": true,
+        "last_exception": "sqlalchemy.exc.OperationalError"
+      },
+      {
+        "kind": "ERROR",
+        "header": "setUpClass (unit.test_organize_section_cost_columns.SectionCostPG)",
+        "quota": true,
+        "last_exception": "sqlalchemy.exc.OperationalError"
+      },
+      {
+        "kind": "ERROR",
+        "header": "setUpClass (unit.test_organize_steps_basis.OrganizeStepsBasisPG)",
+        "quota": true,
+        "last_exception": "sqlalchemy.exc.OperationalError"
+      },
+      {
+        "kind": "ERROR",
+        "header": "setUpClass (unit.test_packet_material_selection_pg.SelectionRuntimePG)",
+        "quota": true,
+        "last_exception": "sqlalchemy.exc.OperationalError"
+      },
+      {
+        "kind": "ERROR",
+        "header": "setUpClass (unit.test_packet_narrative_pg.NarrativePG)",
+        "quota": true,
+        "last_exception": "sqlalchemy.exc.OperationalError"
+      },
+      {
+        "kind": "ERROR",
+        "header": "setUpClass (unit.test_packet_tokenizer_assets.TokenizerRegistryPGTests)",
+        "quota": true,
+        "last_exception": "sqlalchemy.exc.OperationalError"
+      },
+      {
+        "kind": "ERROR",
+        "header": "setUpClass (unit.test_packet_v2_pg.PacketV2PG)",
+        "quota": true,
+        "last_exception": "sqlalchemy.exc.OperationalError"
+      },
+      {
+        "kind": "ERROR",
+        "header": "setUpClass (unit.test_packet_v2_publish_proof_pg.PacketV2PublishProofPG)",
+        "quota": true,
+        "last_exception": "sqlalchemy.exc.OperationalError"
+      },
+      {
+        "kind": "ERROR",
+        "header": "setUpClass (unit.test_packet_v2_transport_pg.PacketV2TransportPG)",
+        "quota": true,
+        "last_exception": "sqlalchemy.exc.OperationalError"
+      },
+      {
+        "kind": "ERROR",
+        "header": "setUpClass (unit.test_patient_record_api.PatientRecordApiTests)",
+        "quota": true,
+        "last_exception": "sqlalchemy.exc.OperationalError"
+      },
+      {
+        "kind": "ERROR",
+        "header": "setUpClass (unit.test_patient_record_attached_runs.AttachedRunReadsPG)",
+        "quota": true,
+        "last_exception": "sqlalchemy.exc.OperationalError"
+      },
+      {
+        "kind": "ERROR",
+        "header": "setUpClass (unit.test_patient_record_audit.PatientRecordAuditTests)",
+        "quota": true,
+        "last_exception": "sqlalchemy.exc.OperationalError"
+      },
+      {
+        "kind": "ERROR",
+        "header": "test_transactional_backfill_dry_run_idempotency_and_hash_guard (unit.test_patient_record_coverage.CoverageBackfillTests.test_transactional_backfill_dry_run_idempotency_and_hash_guard)",
+        "quota": true,
+        "last_exception": "psycopg.OperationalError"
+      },
+      {
+        "kind": "ERROR",
+        "header": "setUpClass (unit.test_patient_record_dispatch_light.OwnershipTests)",
+        "quota": true,
+        "last_exception": "sqlalchemy.exc.OperationalError"
+      },
+      {
+        "kind": "ERROR",
+        "header": "test_encounter_document_can_own_all_four_sources_after_restart (unit.test_patient_record_document_ownership.PatientRecordDocumentOwnershipTests.test_encounter_document_can_own_all_four_sources_after_restart)",
+        "quota": true,
+        "last_exception": "sqlalchemy.exc.OperationalError"
+      },
+      {
+        "kind": "ERROR",
+        "header": "test_fresh_initialization_twice_is_identical (unit.test_patient_record_document_ownership.PatientRecordDocumentOwnershipTests.test_fresh_initialization_twice_is_identical)",
+        "quota": true,
+        "last_exception": "sqlalchemy.exc.OperationalError"
+      },
+      {
+        "kind": "ERROR",
+        "header": "test_kb_delete_retains_old_dependency_restriction_then_cleans_identity (unit.test_patient_record_document_ownership.PatientRecordDocumentOwnershipTests.test_kb_delete_retains_old_dependency_restriction_then_cleans_identity)",
+        "quota": true,
+        "last_exception": "sqlalchemy.exc.OperationalError"
+      },
+      {
+        "kind": "ERROR",
+        "header": "test_kb_insert_upsert_bulk_and_rollback_are_atomic (unit.test_patient_record_document_ownership.PatientRecordDocumentOwnershipTests.test_kb_insert_upsert_bulk_and_rollback_are_atomic)",
+        "quota": true,
+        "last_exception": "sqlalchemy.exc.OperationalError"
+      },
+      {
+        "kind": "ERROR",
+        "header": "test_legacy_backfill_preserves_ids_rows_and_switches_all_fks (unit.test_patient_record_document_ownership.PatientRecordDocumentOwnershipTests.test_legacy_backfill_preserves_ids_rows_and_switches_all_fks)",
+        "quota": true,
+        "last_exception": "sqlalchemy.exc.OperationalError"
+      },
+      {
+        "kind": "ERROR",
+        "header": "test_nonexistent_document_rejected_by_all_four_sources (unit.test_patient_record_document_ownership.PatientRecordDocumentOwnershipTests.test_nonexistent_document_rejected_by_all_four_sources)",
+        "quota": true,
+        "last_exception": "sqlalchemy.exc.OperationalError"
+      },
+      {
+        "kind": "ERROR",
+        "header": "test_owner_collision_is_rejected (unit.test_patient_record_document_ownership.PatientRecordDocumentOwnershipTests.test_owner_collision_is_rejected)",
+        "quota": true,
+        "last_exception": "sqlalchemy.exc.OperationalError"
+      },
+      {
+        "kind": "ERROR",
+        "header": "test_skipped_insert_on_other_unique_key_does_not_leave_identity (unit.test_patient_record_document_ownership.PatientRecordDocumentOwnershipTests.test_skipped_insert_on_other_unique_key_does_not_leave_identity)",
+        "quota": true,
+        "last_exception": "sqlalchemy.exc.OperationalError"
+      },
+      {
+        "kind": "ERROR",
+        "header": "test_version_pending_identity_lifecycle_and_idempotency_constraints (unit.test_patient_record_document_ownership.PatientRecordDocumentOwnershipTests.test_version_pending_identity_lifecycle_and_idempotency_constraints)",
+        "quota": true,
+        "last_exception": "sqlalchemy.exc.OperationalError"
+      },
+      {
+        "kind": "ERROR",
+        "header": "setUpClass (unit.test_patient_record_facts_fix8.Fix8RecordingIntegrationTests)",
+        "quota": true,
+        "last_exception": "sqlalchemy.exc.OperationalError"
+      },
+      {
+        "kind": "ERROR",
+        "header": "setUpClass (unit.test_patient_record_facts_pause_pg.PausedPdfFactsTests)",
+        "quota": true,
+        "last_exception": "sqlalchemy.exc.OperationalError"
+      },
+      {
+        "kind": "ERROR",
+        "header": "setUpClass (unit.test_patient_record_facts_pause_pg.PausedHisFactsTests)",
+        "quota": true,
+        "last_exception": "sqlalchemy.exc.OperationalError"
+      },
+      {
+        "kind": "ERROR",
+        "header": "setUpClass (unit.test_patient_record_facts_revalidate.IsolatedPublicationTests)",
+        "quota": true,
+        "last_exception": "sqlalchemy.exc.OperationalError"
+      },
+      {
+        "kind": "ERROR",
+        "header": "setUpClass (unit.test_patient_record_facts_speed.PipelineTests)",
+        "quota": true,
+        "last_exception": "sqlalchemy.exc.OperationalError"
+      },
+      {
+        "kind": "ERROR",
+        "header": "setUpClass (unit.test_patient_record_facts_storage.FactPersistenceTests)",
+        "quota": true,
+        "last_exception": "sqlalchemy.exc.OperationalError"
+      },
+      {
+        "kind": "ERROR",
+        "header": "setUpClass (unit.test_patient_record_facts_storage.FactStorageTests)",
+        "quota": true,
+        "last_exception": "sqlalchemy.exc.OperationalError"
+      },
+      {
+        "kind": "ERROR",
+        "header": "setUpClass (unit.test_patient_record_facts_storage.HorizontalPublicationTests)",
+        "quota": true,
+        "last_exception": "sqlalchemy.exc.OperationalError"
+      },
+      {
+        "kind": "ERROR",
+        "header": "setUpClass (unit.test_patient_record_facts_storage.IdentityMergePublicationTests)",
+        "quota": true,
+        "last_exception": "sqlalchemy.exc.OperationalError"
+      },
+      {
+        "kind": "ERROR",
+        "header": "setUpClass (unit.test_patient_record_facts_storage.NativeLayoutPublicationTests)",
+        "quota": true,
+        "last_exception": "sqlalchemy.exc.OperationalError"
+      },
+      {
+        "kind": "ERROR",
+        "header": "setUpClass (unit.test_patient_record_facts_storage.PublicationBoundaryTests)",
+        "quota": true,
+        "last_exception": "sqlalchemy.exc.OperationalError"
+      },
+      {
+        "kind": "ERROR",
+        "header": "setUpClass (unit.test_patient_record_facts_storage.VocabularyS3Storage)",
+        "quota": true,
+        "last_exception": "sqlalchemy.exc.OperationalError"
+      },
+      {
+        "kind": "ERROR",
+        "header": "setUpClass (unit.test_patient_record_historical_report.HistoricalReportPG)",
+        "quota": true,
+        "last_exception": "sqlalchemy.exc.OperationalError"
+      },
+      {
+        "kind": "ERROR",
+        "header": "setUpClass (unit.test_patient_record_identity.IdentityApiTests)",
+        "quota": true,
+        "last_exception": "sqlalchemy.exc.OperationalError"
+      },
+      {
+        "kind": "ERROR",
+        "header": "setUpClass (unit.test_patient_record_identity.IdentitySafetyTests)",
+        "quota": true,
+        "last_exception": "sqlalchemy.exc.OperationalError"
+      },
+      {
+        "kind": "ERROR",
+        "header": "setUpClass (unit.test_patient_record_m5a.M5ATests)",
+        "quota": true,
+        "last_exception": "sqlalchemy.exc.OperationalError"
+      },
+      {
+        "kind": "ERROR",
+        "header": "setUpClass (unit.test_patient_record_material_blocks_pg.MaterialPG)",
+        "quota": true,
+        "last_exception": "sqlalchemy.exc.OperationalError"
+      },
+      {
+        "kind": "ERROR",
+        "header": "setUpClass (unit.test_patient_record_material_blocks_pg.NotCompletedTrialPG)",
+        "quota": true,
+        "last_exception": "sqlalchemy.exc.OperationalError"
+      },
+      {
+        "kind": "ERROR",
+        "header": "setUpClass (unit.test_patient_record_medication_tool.MedicationServicePG)",
+        "quota": true,
+        "last_exception": "sqlalchemy.exc.OperationalError"
+      },
+      {
+        "kind": "ERROR",
+        "header": "setUpClass (unit.test_patient_record_p2m1_pg.PatientRecordM1PGTests)",
+        "quota": true,
+        "last_exception": "sqlalchemy.exc.OperationalError"
+      },
+      {
+        "kind": "ERROR",
+        "header": "setUpClass (unit.test_patient_record_p2m2_pg.PatientRecordM2PGTests)",
+        "quota": true,
+        "last_exception": "sqlalchemy.exc.OperationalError"
+      },
+      {
+        "kind": "ERROR",
+        "header": "setUpClass (unit.test_patient_record_processing.PatientRecordProcessingTests)",
+        "quota": true,
+        "last_exception": "sqlalchemy.exc.OperationalError"
+      },
+      {
+        "kind": "ERROR",
+        "header": "setUpClass (unit.test_patient_record_sourceqa_lock_boundary.LockBoundaryTests)",
+        "quota": true,
+        "last_exception": "sqlalchemy.exc.OperationalError"
+      },
+      {
+        "kind": "ERROR",
+        "header": "setUpClass (unit.test_patient_record_sourceqa_retry.RetryPostgres)",
+        "quota": true,
+        "last_exception": "sqlalchemy.exc.OperationalError"
+      },
+      {
+        "kind": "ERROR",
+        "header": "setUpClass (unit.test_patient_record_stale_facts_pg.StaleFactsPGTests)",
+        "quota": true,
+        "last_exception": "sqlalchemy.exc.OperationalError"
+      },
+      {
+        "kind": "ERROR",
+        "header": "setUpClass (unit.test_patient_record_stale_facts_pg.HisReplacementPGTests)",
+        "quota": true,
+        "last_exception": "sqlalchemy.exc.OperationalError"
+      },
+      {
+        "kind": "ERROR",
+        "header": "setUpClass (unit.test_patient_record_structure_storage.StructureStorageTests)",
+        "quota": true,
+        "last_exception": "sqlalchemy.exc.OperationalError"
+      },
+      {
+        "kind": "ERROR",
+        "header": "setUpClass (unit.test_patient_record_supplements.SupplementPG)",
+        "quota": true,
+        "last_exception": "sqlalchemy.exc.OperationalError"
+      },
+      {
+        "kind": "ERROR",
+        "header": "setUpClass (unit.test_per_check_packet_contract.PacketLaunchPG)",
+        "quota": true,
+        "last_exception": "sqlalchemy.exc.OperationalError"
+      },
+      {
+        "kind": "ERROR",
+        "header": "setUpClass (unit.test_per_check_packet_pg.PacketPG)",
+        "quota": true,
+        "last_exception": "sqlalchemy.exc.OperationalError"
+      },
+      {
+        "kind": "ERROR",
+        "header": "setUpClass (unit.test_per_check_packet_record_context_pg.RecordContextPG)",
+        "quota": true,
+        "last_exception": "sqlalchemy.exc.OperationalError"
+      },
+      {
+        "kind": "ERROR",
+        "header": "setUpClass (unit.test_per_check_packet_table_pg.PacketTablePG)",
+        "quota": true,
+        "last_exception": "sqlalchemy.exc.OperationalError"
+      },
+      {
+        "kind": "ERROR",
+        "header": "setUpClass (unit.test_per_object_context_txn.ObjectSQLIsolationPG)",
+        "quota": true,
+        "last_exception": "sqlalchemy.exc.OperationalError"
+      },
+      {
+        "kind": "ERROR",
+        "header": "setUpClass (unit.test_per_object_failure_isolation.UnknownObjectFailuresPG)",
+        "quota": true,
+        "last_exception": "sqlalchemy.exc.OperationalError"
+      },
+      {
+        "kind": "ERROR",
+        "header": "setUpClass (unit.test_per_object_fanout_budget_context.FanoutBudgetPathPG)",
+        "quota": true,
+        "last_exception": "sqlalchemy.exc.OperationalError"
+      },
+      {
+        "kind": "ERROR",
+        "header": "setUpClass (unit.test_per_object_scope_fanout_pg.ScopeFanoutPG)",
+        "quota": true,
+        "last_exception": "sqlalchemy.exc.OperationalError"
+      },
+      {
+        "kind": "ERROR",
+        "header": "test_committed_data_and_explicit_teardown_are_cleaned_once (unit.test_pg_temp_schema.TempSchemaCleanupTests.test_committed_data_and_explicit_teardown_are_cleaned_once)",
+        "quota": true,
+        "last_exception": "psycopg.OperationalError"
+      },
+      {
+        "kind": "ERROR",
+        "header": "test_full_schema_fixtures_clean_up_when_ddl_setup_fails (unit.test_pg_temp_schema.TempSchemaCleanupTests.test_full_schema_fixtures_clean_up_when_ddl_setup_fails) (fixture='PatientRecordApiTests')",
+        "quota": true,
+        "last_exception": "sqlalchemy.exc.OperationalError"
+      },
+      {
+        "kind": "ERROR",
+        "header": "test_full_schema_fixtures_clean_up_when_ddl_setup_fails (unit.test_pg_temp_schema.TempSchemaCleanupTests.test_full_schema_fixtures_clean_up_when_ddl_setup_fails) (fixture='AuthoringFormPGTests')",
+        "quota": true,
+        "last_exception": "sqlalchemy.exc.OperationalError"
+      },
+      {
+        "kind": "ERROR",
+        "header": "test_full_schema_fixtures_clean_up_when_ddl_setup_fails (unit.test_pg_temp_schema.TempSchemaCleanupTests.test_full_schema_fixtures_clean_up_when_ddl_setup_fails) (fixture='KbDocumentListContractTests')",
+        "quota": true,
+        "last_exception": "sqlalchemy.exc.OperationalError"
+      },
+      {
+        "kind": "ERROR",
+        "header": "test_nested_schemas_initialize_and_restore_the_outer_dsn (unit.test_pg_temp_schema.TempSchemaCleanupTests.test_nested_schemas_initialize_and_restore_the_outer_dsn)",
+        "quota": true,
+        "last_exception": "psycopg.OperationalError"
+      },
+      {
+        "kind": "ERROR",
+        "header": "test_schema_initialization_failure_still_runs_class_cleanup (unit.test_pg_temp_schema.TempSchemaCleanupTests.test_schema_initialization_failure_still_runs_class_cleanup)",
+        "quota": true,
+        "last_exception": "psycopg.OperationalError"
+      },
+      {
+        "kind": "ERROR",
+        "header": "test_concurrent_bind_requests_do_not_overwrite_siblings (unit.test_platform_acceptance.BindingAcceptance.test_concurrent_bind_requests_do_not_overwrite_siblings)",
+        "quota": true,
+        "last_exception": "psycopg.OperationalError"
+      },
+      {
+        "kind": "ERROR",
+        "header": "test_response_is_visible_from_an_independent_connection (unit.test_platform_acceptance.BindingAcceptance.test_response_is_visible_from_an_independent_connection)",
+        "quota": true,
+        "last_exception": "psycopg.OperationalError"
+      },
+      {
+        "kind": "ERROR",
+        "header": "setUpClass (unit.test_preserved_form_edit_pg.PreservedFormEditPGTests)",
+        "quota": true,
+        "last_exception": "sqlalchemy.exc.OperationalError"
+      },
+      {
+        "kind": "ERROR",
+        "header": "test_stop_is_durable_and_observable_while_host_holds_row_lock (unit.test_preview_cancel_intent_pg.PreviewCancelIntentPG.test_stop_is_durable_and_observable_while_host_holds_row_lock)",
+        "quota": true,
+        "last_exception": "psycopg.OperationalError"
+      },
+      {
+        "kind": "ERROR",
+        "header": "setUpClass (unit.test_publish_patient_record_trial.TrialGatePG)",
+        "quota": true,
+        "last_exception": "sqlalchemy.exc.OperationalError"
+      },
+      {
+        "kind": "FAIL",
+        "header": "test_default_host_snapshot_is_database_independent_and_preserves_structured_target (integration.test_agent_runtime_phase6_pg.AgentRuntimePhase6PostgresTests.test_default_host_snapshot_is_database_independent_and_preserves_structured_target)",
+        "quota": false,
+        "last_exception": "AssertionError"
+      },
+      {
+        "kind": "FAIL",
+        "header": "test_absence_completeness_is_request_scoped_for_record_and_tool (integration.test_label_catalog_pg.CatalogPg.test_absence_completeness_is_request_scoped_for_record_and_tool) (product={'generic_name': '缺货药注射液', 'approval_number': 'OTHER'})",
+        "quota": false,
+        "last_exception": "AssertionError"
+      },
+      {
+        "kind": "FAIL",
+        "header": "test_absence_completeness_is_request_scoped_for_record_and_tool (integration.test_label_catalog_pg.CatalogPg.test_absence_completeness_is_request_scoped_for_record_and_tool) (product={'generic_name': '无关药片', 'approval_number': 'REQUEST'})",
+        "quota": false,
+        "last_exception": "AssertionError"
+      },
+      {
+        "kind": "FAIL",
+        "header": "test_no_configuration_and_environment_path (unit.test_check_runner_label_package.PackageTest.test_no_configuration_and_environment_path)",
+        "quota": false,
+        "last_exception": "AssertionError"
+      },
+      {
+        "kind": "FAIL",
+        "header": "test_original_read_lock_then_case_index_can_complete (unit.test_middle_test_defects.RetrievalDDLTests.test_original_read_lock_then_case_index_can_complete)",
+        "quota": false,
+        "last_exception": "AssertionError"
+      },
+      {
+        "kind": "FAIL",
+        "header": "test_real_cancel_reaps_child_threads_and_connections (unit.test_patient_record_dispatch_light.ChildTests.test_real_cancel_reaps_child_threads_and_connections)",
+        "quota": false,
+        "last_exception": "AssertionError"
+      },
+      {
+        "kind": "FAIL",
+        "header": "test_real_timeout_reaps_child_threads_and_connections (unit.test_patient_record_dispatch_light.ChildTests.test_real_timeout_reaps_child_threads_and_connections)",
+        "quota": false,
+        "last_exception": "AssertionError"
+      },
+      {
+        "kind": "FAIL",
+        "header": "test_catalog_generated_and_save_validation_uses_same_definition (unit.test_patient_record_material_blocks.DeclarationTests.test_catalog_generated_and_save_validation_uses_same_definition)",
+        "quota": false,
+        "last_exception": "AssertionError"
+      },
+      {
+        "kind": "FAIL",
+        "header": "test_entry_handoff_and_unsent_draft_dom (unit.test_pinned_chat_first_send_frontend.PinnedChatFirstSendFrontendTests.test_entry_handoff_and_unsent_draft_dom)",
+        "quota": false,
+        "last_exception": "AssertionError"
+      },
+      {
+        "kind": "FAIL",
+        "header": "test_captured_stream_dom_and_accepted_attachment_cleanup (unit.test_pinned_skill_stream_frontend.PinnedSkillStreamFrontendTests.test_captured_stream_dom_and_accepted_attachment_cleanup)",
+        "quota": false,
+        "last_exception": "AssertionError"
+      },
+      {
+        "kind": "FAIL",
+        "header": "test_reference_revocation_keeps_child_parent_and_sibling_results (unit.test_record_per_object_fanout.FanoutEntriesPG.test_reference_revocation_keeps_child_parent_and_sibling_results)",
+        "quota": false,
+        "last_exception": "AssertionError"
+      },
+      {
+        "kind": "FAIL",
+        "header": "test_all_production_source_writes_use_explicit_projection_boundary (unit.test_run_completion_persistence.WriteBoundaryAudit.test_all_production_source_writes_use_explicit_projection_boundary)",
+        "quota": false,
+        "last_exception": "AssertionError"
+      },
+      {
+        "kind": "FAIL",
+        "header": "test_forged_quote_and_foreign_object_are_local (unit.test_table_check_items.TableItems.test_forged_quote_and_foreign_object_are_local)",
+        "quota": false,
+        "last_exception": "AssertionError"
+      }
+    ],
+    "recovery": {
+      "complete": true,
+      "processes": 52,
+      "tests": 415,
+      "skipped": 13,
+      "all_success": true,
+      "all_nonbaseline_failure_targets_covered": true,
+      "evidence": "tasks/b2-64k/N15-recovery.json"
+    }
+  },
+  "implementation_sha256": {
+    "packet_v2_input.py": "5b37ad64a2022c206e00644ebc7394c7edf53a94b0d004ef79bc0dd2175c4cb7",
+    "packet_v2_contract.py": "3bbf6210d691fdc5f87521fc974114bed1044a6f2c1c0ce937604ca60651436c",
+    "per_check_packet_contract.py": "caaa59a61fe5be7fccc3108045729e6393b65f3aeddf64faff9f17aaa665dd91",
+    "packet_v2_codec.py": "332f43ca6925d0d169aa94987e665c1215802179640f3d03b3594e8382ede3c7",
+    "packet_layered_evidence.py": "91a19c02b46cdd82ea11321b3055027a9f56c85b6e139f04ba2c1735aae339a3"
+  },
+  "consumer_chain": {
+    "tests": 1,
+    "seconds": 6.449,
+    "result": "OK",
+    "log": "/private/tmp/n15-consumer-chain.log",
+    "sha256": "ea85438209abec1411e6b611f4a49cbfd17d96379fc675f3fd1598f4e1e4d39d"
+  },
+  "background_metadata_and_projection": {
+    "tests": 28,
+    "seconds": 1.13,
+    "result": "OK",
+    "log": "/private/tmp/n15-preserve-background.log",
+    "sha256": "11fd33c134ee6537250e02b0d27627e74fd107621f2c90c9160b168dfbc9635a"
+  },
+  "transient_authoring_recheck": {
+    "prior_full_error": "candidate_invalid",
+    "current_log": "/private/tmp/n15-authoring-current.log",
+    "baseline_log": "/private/tmp/n15-authoring-baseline.log",
+    "both_single_tests_pass": true,
+    "absent_from_final_full": true
+  }
+}

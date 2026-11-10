@@ -1,0 +1,494 @@
+{
+  "model_calls": 5,
+  "hard_limit": 10,
+  "planned_calls": 5,
+  "calls": [
+    {
+      "call_number": 1,
+      "case": "MC00075",
+      "page": 0,
+      "repeat": 1,
+      "request_hash": "4454a3f48b0f8dfbb5f5d1cd94f9a1e86b70c5137971434d3f2c97e782003225",
+      "messages_hash": "94674f4047460f97ff3bd6d2e8ab9cec1d22dc0f40f46ed77d58acb5dd89edf0",
+      "input_U": 39067,
+      "http_status": 200,
+      "parse_success": true,
+      "parse_error": null,
+      "missing": 0,
+      "extras": 0,
+      "expected": 4,
+      "adopted": 2,
+      "hard_failures": {
+        "literal_quote_unverified": 2
+      },
+      "warning_codes": {
+        "literal_claim_unverified": 3,
+        "reference_original_basis_missing": 1
+      },
+      "items": [
+        {
+          "index": 0,
+          "adoption_status": "rejected",
+          "hard_failures": [
+            "literal_quote_unverified"
+          ],
+          "format_errors": [],
+          "execution_errors": [],
+          "warning_codes": []
+        },
+        {
+          "index": 1,
+          "adoption_status": "adopted",
+          "hard_failures": [],
+          "format_errors": [],
+          "execution_errors": [],
+          "warning_codes": [
+            "literal_claim_unverified"
+          ]
+        },
+        {
+          "index": 2,
+          "adoption_status": "rejected",
+          "hard_failures": [
+            "literal_quote_unverified"
+          ],
+          "format_errors": [],
+          "execution_errors": [],
+          "warning_codes": [
+            "reference_original_basis_missing",
+            "literal_claim_unverified"
+          ]
+        },
+        {
+          "index": 3,
+          "adoption_status": "adopted",
+          "hard_failures": [],
+          "format_errors": [],
+          "execution_errors": [],
+          "warning_codes": [
+            "literal_claim_unverified"
+          ]
+        }
+      ],
+      "role_rejections": 0,
+      "finish_reason": "stop",
+      "thinking": {
+        "reasoning_present": false,
+        "reasoning_chars": 0,
+        "reasoning_tokens": null,
+        "inline_reasoning_present": false,
+        "response_schema_valid": true,
+        "returned_reasoning_absent": true
+      },
+      "response_hash": "0ac258a410d1e979d52cd3da97ca2598d287a684645098cea9e9a79fcd0a4d23",
+      "usage": {
+        "prompt_tokens": 36248,
+        "completion_tokens": 1773,
+        "total_tokens": 38021
+      },
+      "elapsed_seconds": 13.126
+    },
+    {
+      "call_number": 2,
+      "case": "MC00040",
+      "page": 0,
+      "repeat": 1,
+      "request_hash": "4bb75ac814a4f19c99eae955a47aaed94ed244a08de13c4f0e0279a396564921",
+      "messages_hash": "da95d827c8f078d8f260758995e79d23e32e13cb749aec0af2ce8574ce992ba0",
+      "input_U": 33543,
+      "http_status": 200,
+      "parse_success": true,
+      "parse_error": null,
+      "missing": 0,
+      "extras": 0,
+      "expected": 8,
+      "adopted": 5,
+      "hard_failures": {
+        "literal_quote_unverified": 3
+      },
+      "warning_codes": {
+        "reference_original_basis_missing": 5,
+        "literal_claim_unverified": 3
+      },
+      "items": [
+        {
+          "index": 0,
+          "adoption_status": "rejected",
+          "hard_failures": [
+            "literal_quote_unverified"
+          ],
+          "format_errors": [],
+          "execution_errors": [],
+          "warning_codes": [
+            "reference_original_basis_missing"
+          ]
+        },
+        {
+          "index": 1,
+          "adoption_status": "rejected",
+          "hard_failures": [
+            "literal_quote_unverified"
+          ],
+          "format_errors": [],
+          "execution_errors": [],
+          "warning_codes": [
+            "reference_original_basis_missing",
+            "literal_claim_unverified"
+          ]
+        },
+        {
+          "index": 2,
+          "adoption_status": "adopted",
+          "hard_failures": [],
+          "format_errors": [],
+          "execution_errors": [],
+          "warning_codes": []
+        },
+        {
+          "index": 3,
+          "adoption_status": "rejected",
+          "hard_failures": [
+            "literal_quote_unverified"
+          ],
+          "format_errors": [],
+          "execution_errors": [],
+          "warning_codes": [
+            "literal_claim_unverified"
+          ]
+        },
+        {
+          "index": 4,
+          "adoption_status": "adopted",
+          "hard_failures": [],
+          "format_errors": [],
+          "execution_errors": [],
+          "warning_codes": [
+            "reference_original_basis_missing"
+          ]
+        },
+        {
+          "index": 5,
+          "adoption_status": "adopted",
+          "hard_failures": [],
+          "format_errors": [],
+          "execution_errors": [],
+          "warning_codes": [
+            "reference_original_basis_missing"
+          ]
+        },
+        {
+          "index": 6,
+          "adoption_status": "adopted",
+          "hard_failures": [],
+          "format_errors": [],
+          "execution_errors": [],
+          "warning_codes": []
+        },
+        {
+          "index": 7,
+          "adoption_status": "adopted",
+          "hard_failures": [],
+          "format_errors": [],
+          "execution_errors": [],
+          "warning_codes": [
+            "reference_original_basis_missing",
+            "literal_claim_unverified"
+          ]
+        }
+      ],
+      "role_rejections": 0,
+      "finish_reason": "stop",
+      "thinking": {
+        "reasoning_present": false,
+        "reasoning_chars": 0,
+        "reasoning_tokens": null,
+        "inline_reasoning_present": false,
+        "response_schema_valid": true,
+        "returned_reasoning_absent": true
+      },
+      "response_hash": "4a804f7d7458909fc5d6363e94eabd0e588fc31c0da92e00b8d80d42a945c698",
+      "usage": {
+        "prompt_tokens": 30832,
+        "completion_tokens": 2038,
+        "total_tokens": 32870
+      },
+      "elapsed_seconds": 13.63
+    },
+    {
+      "call_number": 3,
+      "case": "MC00040",
+      "page": 0,
+      "repeat": 2,
+      "request_hash": "4bb75ac814a4f19c99eae955a47aaed94ed244a08de13c4f0e0279a396564921",
+      "messages_hash": "da95d827c8f078d8f260758995e79d23e32e13cb749aec0af2ce8574ce992ba0",
+      "input_U": 33543,
+      "http_status": 200,
+      "parse_success": true,
+      "parse_error": null,
+      "missing": 0,
+      "extras": 0,
+      "expected": 8,
+      "adopted": 6,
+      "hard_failures": {
+        "literal_quote_unverified": 2
+      },
+      "warning_codes": {
+        "literal_claim_unverified": 4
+      },
+      "items": [
+        {
+          "index": 0,
+          "adoption_status": "rejected",
+          "hard_failures": [
+            "literal_quote_unverified"
+          ],
+          "format_errors": [],
+          "execution_errors": [],
+          "warning_codes": []
+        },
+        {
+          "index": 1,
+          "adoption_status": "adopted",
+          "hard_failures": [],
+          "format_errors": [],
+          "execution_errors": [],
+          "warning_codes": [
+            "literal_claim_unverified"
+          ]
+        },
+        {
+          "index": 2,
+          "adoption_status": "adopted",
+          "hard_failures": [],
+          "format_errors": [],
+          "execution_errors": [],
+          "warning_codes": []
+        },
+        {
+          "index": 3,
+          "adoption_status": "adopted",
+          "hard_failures": [],
+          "format_errors": [],
+          "execution_errors": [],
+          "warning_codes": [
+            "literal_claim_unverified"
+          ]
+        },
+        {
+          "index": 4,
+          "adoption_status": "rejected",
+          "hard_failures": [
+            "literal_quote_unverified"
+          ],
+          "format_errors": [],
+          "execution_errors": [],
+          "warning_codes": []
+        },
+        {
+          "index": 5,
+          "adoption_status": "adopted",
+          "hard_failures": [],
+          "format_errors": [],
+          "execution_errors": [],
+          "warning_codes": [
+            "literal_claim_unverified"
+          ]
+        },
+        {
+          "index": 6,
+          "adoption_status": "adopted",
+          "hard_failures": [],
+          "format_errors": [],
+          "execution_errors": [],
+          "warning_codes": []
+        },
+        {
+          "index": 7,
+          "adoption_status": "adopted",
+          "hard_failures": [],
+          "format_errors": [],
+          "execution_errors": [],
+          "warning_codes": [
+            "literal_claim_unverified"
+          ]
+        }
+      ],
+      "role_rejections": 0,
+      "finish_reason": "stop",
+      "thinking": {
+        "reasoning_present": false,
+        "reasoning_chars": 0,
+        "reasoning_tokens": null,
+        "inline_reasoning_present": false,
+        "response_schema_valid": true,
+        "returned_reasoning_absent": true
+      },
+      "response_hash": "87f09fa2f02d572a05fb3c4629d9ba47738c9b355063d2360fba69e61d002272",
+      "usage": {
+        "prompt_tokens": 30832,
+        "completion_tokens": 2786,
+        "total_tokens": 33618
+      },
+      "elapsed_seconds": 16.232
+    },
+    {
+      "call_number": 4,
+      "case": "MC00463",
+      "page": 0,
+      "repeat": 1,
+      "request_hash": "454dd9d0ba2f1e84c1b14165dfbe9e54f0a4f312a1322cdb4d932db7e43c8cf6",
+      "messages_hash": "d1c8c96365ab5b8fcfc951799f6b4c7aa219ee9a263c4f58cf3d5734164be63a",
+      "input_U": 33001,
+      "http_status": 200,
+      "parse_success": true,
+      "parse_error": null,
+      "missing": 0,
+      "extras": 0,
+      "expected": 4,
+      "adopted": 3,
+      "hard_failures": {
+        "literal_quote_unverified": 1
+      },
+      "warning_codes": {
+        "object_original_basis_missing": 1,
+        "literal_claim_unverified": 1
+      },
+      "items": [
+        {
+          "index": 0,
+          "adoption_status": "rejected",
+          "hard_failures": [
+            "literal_quote_unverified"
+          ],
+          "format_errors": [],
+          "execution_errors": [],
+          "warning_codes": [
+            "object_original_basis_missing",
+            "literal_claim_unverified"
+          ]
+        },
+        {
+          "index": 1,
+          "adoption_status": "adopted",
+          "hard_failures": [],
+          "format_errors": [],
+          "execution_errors": [],
+          "warning_codes": []
+        },
+        {
+          "index": 2,
+          "adoption_status": "adopted",
+          "hard_failures": [],
+          "format_errors": [],
+          "execution_errors": [],
+          "warning_codes": []
+        },
+        {
+          "index": 3,
+          "adoption_status": "adopted",
+          "hard_failures": [],
+          "format_errors": [],
+          "execution_errors": [],
+          "warning_codes": []
+        }
+      ],
+      "role_rejections": 0,
+      "finish_reason": "stop",
+      "thinking": {
+        "reasoning_present": false,
+        "reasoning_chars": 0,
+        "reasoning_tokens": null,
+        "inline_reasoning_present": false,
+        "response_schema_valid": true,
+        "returned_reasoning_absent": true
+      },
+      "response_hash": "38c931162a829b9353b9b3607fce0c5edcbfa24304c8f63a6441c3bbbddee607",
+      "usage": {
+        "prompt_tokens": 30301,
+        "completion_tokens": 1292,
+        "total_tokens": 31593
+      },
+      "elapsed_seconds": 10.203
+    },
+    {
+      "call_number": 5,
+      "case": "MC00590",
+      "page": 0,
+      "repeat": 1,
+      "request_hash": "5a8a85e60e294d7b4acb8dc04010bcc4933ec1f3981de7640c3452c1e3a3553e",
+      "messages_hash": "98af1ee27c2466405533e7d05b5df69febffc5dae1bd24ce3b6f9df29f6e5f31",
+      "input_U": 33367,
+      "http_status": 200,
+      "parse_success": true,
+      "parse_error": null,
+      "missing": 0,
+      "extras": 0,
+      "expected": 4,
+      "adopted": 3,
+      "hard_failures": {
+        "literal_quote_unverified": 1
+      },
+      "warning_codes": {
+        "reference_original_basis_missing": 1
+      },
+      "items": [
+        {
+          "index": 0,
+          "adoption_status": "rejected",
+          "hard_failures": [
+            "literal_quote_unverified"
+          ],
+          "format_errors": [],
+          "execution_errors": [],
+          "warning_codes": [
+            "reference_original_basis_missing"
+          ]
+        },
+        {
+          "index": 1,
+          "adoption_status": "adopted",
+          "hard_failures": [],
+          "format_errors": [],
+          "execution_errors": [],
+          "warning_codes": []
+        },
+        {
+          "index": 2,
+          "adoption_status": "adopted",
+          "hard_failures": [],
+          "format_errors": [],
+          "execution_errors": [],
+          "warning_codes": []
+        },
+        {
+          "index": 3,
+          "adoption_status": "adopted",
+          "hard_failures": [],
+          "format_errors": [],
+          "execution_errors": [],
+          "warning_codes": []
+        }
+      ],
+      "role_rejections": 0,
+      "finish_reason": "stop",
+      "thinking": {
+        "reasoning_present": false,
+        "reasoning_chars": 0,
+        "reasoning_tokens": null,
+        "inline_reasoning_present": false,
+        "response_schema_valid": true,
+        "returned_reasoning_absent": true
+      },
+      "response_hash": "df294d06403437081fc5eb7ab167e1b720798f5db99f8afc04db618f949a742a",
+      "usage": {
+        "prompt_tokens": 30659,
+        "completion_tokens": 1315,
+        "total_tokens": 31974
+      },
+      "elapsed_seconds": 10.975
+    }
+  ],
+  "business_rows_registry_routing_unchanged": true,
+  "before_hash": "2b431d9215fe0c2d3fe8a02bdbdfa14d630cf26865b93d0ca1c504d4a240562b",
+  "after_hash": "2b431d9215fe0c2d3fe8a02bdbdfa14d630cf26865b93d0ca1c504d4a240562b"
+}

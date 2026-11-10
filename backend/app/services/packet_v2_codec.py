@@ -69,6 +69,17 @@ def refs(value, host_map):
     return result if all(r in host_map for r in result) else None
 
 
+def host_role(material, object_id):
+    """The delivered identity owns the role; an answer cannot rename evidence."""
+    kind = material['wire_kind']
+    if kind == 'target_row':
+        return 'object_original' if object_id in material['object_ids'] else 'background'
+    if kind == 'calculation':
+        return 'calculation' if object_id in material['object_ids'] else None
+    return dict(background_row='background', narrative='background', reference='reference_original',
+        local_rule='local_rule_original', rule='local_rule_original')[kind]
+
+
 def submission(row, *, start_row):
     """The existing item entry receives raw content plus a frozen codec envelope."""
     oid, cid = row['object_id'], row['check_id']
