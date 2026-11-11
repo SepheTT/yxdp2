@@ -1,4 +1,4 @@
-"""Safety boundaries of affected selection, sharding and read-only nightly runs."""
+"""Safety boundaries of affected selection, sharding and snapshot nightly runs."""
 from __future__ import annotations
 
 import contextlib
@@ -274,35 +274,169 @@ class RunnerSafetyTests(unittest.TestCase):
 
 
 class NightlySafetyTests(unittest.TestCase):
-    def invoke(self, state, *extra):
-        with tempfile.TemporaryDirectory() as directory, patch.object(nightly, "source_state", return_value=state), \
-                patch.object(nightly.subprocess, "Popen") as spawn, \
-                patch.object(sys, "argv", ["nightly", "--logs", directory, *extra]), contextlib.redirect_stdout(io.StringIO()):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.repo = self.root / "source"
+        self.repo.mkdir()
+        self.logs = self.root / "logs"
+        self.remote = self.root / "remote.git"
+        self.git("init", "--bare", str(self.remote))
+        self.git("init", "-b", "main")
+        self.git("config", "user.name", "Nightly fixture")
+        self.git("config", "user.email", "nightly@example.invalid")
+        self.git("config", "commit.gpgsign", "false")
+        (self.repo / "tracked.txt").write_text("ancestor\n")
+        self.git("add", ".")
+        self.git("commit", "-m", "fixture ancestor")
+        self.ancestor = self.git("rev-parse", "HEAD")
+        script = self.repo / "scripts/dev/test-full.sh"
+        script.parent.mkdir(parents=True)
+        # This tiny committed fixture writes a summary, never a real full suite.
+        script.write_text('''#!/bin/bash
+exec "$PYTHON_BIN" -B - "$@" <<'PY'
+import json, os, pathlib, subprocess, sys
+root = pathlib.Path.cwd()
+revision = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+source = os.environ.get("NIGHTLY_FIXTURE_CHANGE_SOURCE")
+if source:
+    subprocess.run(["git", "-C", source, "update-ref", "HEAD", revision], check=True)
+    (pathlib.Path(source) / "tracked.txt").write_text("changed during fixture run\\n")
+summary = dict(revision=revision, backend_only=False, successful=True,
+               snapshot=str(root), tracked=(root / "tracked.txt").read_text(),
+               dependency_paths={p: str((root / p).resolve()) for p in
+                   ("backend/.venv", "frontend/node_modules", "agent-runtime/node_modules")})
+summary.update(json.loads(os.environ.get("NIGHTLY_FIXTURE_SUMMARY", "{}")))
+output = pathlib.Path(sys.argv[sys.argv.index("--report-dir") + 1])
+output.mkdir(parents=True)
+(output / "summary.json").write_text(json.dumps(summary))
+raise SystemExit(int(os.environ.get("NIGHTLY_FIXTURE_EXIT_CODE", "0")))
+PY
+''')
+        (self.repo / "tracked.txt").write_text("remote main\n")
+        for folder in ("backend", "frontend", "agent-runtime"):
+            (self.repo / folder).mkdir()
+            (self.repo / folder / "fixture.txt").write_text("tracked snapshot directory\n")
+        self.git("add", ".")
+        self.git("commit", "-m", "fixture full entry")
+        self.revision = self.git("rev-parse", "HEAD")
+        self.git("remote", "add", "origin", str(self.remote))
+        self.git("push", "-u", "origin", "main")
+        self.git("checkout", "-b", "feature")
+        (self.repo / "tracked.txt").write_text("local feature\n")
+        self.git("add", ".")
+        self.git("commit", "-m", "fixture local feature")
+        self.local_revision = self.git("rev-parse", "HEAD")
+        (self.repo / "tracked.txt").write_text("user dirty tracked file\n")
+        (self.repo / "untracked.txt").write_text("user untracked file\n")
+        for relative in ("backend/.venv", "frontend/node_modules", "agent-runtime/node_modules"):
+            (self.repo / relative).mkdir(parents=True)
+        interpreter = self.repo / "backend/.venv/bin/python"
+        interpreter.parent.mkdir()
+        interpreter.symlink_to(Path(sys.executable).resolve())
+
+    def git(self, *args):
+        return subprocess.check_output(["git", *args], cwd=self.repo, text=True, stderr=subprocess.DEVNULL).strip()
+
+    def invoke(self, *extra, env=None):
+        # Each invocation gets a separate log root, including table-driven cases.
+        logs = self.logs / str(len(list(self.logs.glob("*"))) if self.logs.exists() else 0)
+        with patch.dict(os.environ, env or {}), \
+                patch.object(sys, "argv", ["nightly", "--repo", str(self.repo), "--logs", str(logs), *extra]), \
+                contextlib.redirect_stdout(io.StringIO()):
             code = nightly.main()
-            receipt = json.loads(next(Path(directory).glob("*/receipt.json")).read_text())
-            spawn.assert_not_called()
+        self.output = next(logs.glob("*/receipt.json")).parent
+        receipt = json.loads((self.output / "receipt.json").read_text())
         return code, receipt
 
-    def test_dirty_main_skips_without_touching_repo_or_starting_tests(self):
-        code, receipt = self.invoke(("main", "a" * 40, " M synthetic.txt"))
+    def test_dirty_feature_dry_run_fetches_main_without_changing_worktree_or_starting_tests(self):
+        before = (self.git("status", "--porcelain"), self.git("rev-parse", "HEAD"),
+                  (self.repo / ".git/index").read_bytes())
+        # Force a stale tracking ref: only a real fetch can restore main's SHA.
+        self.git("update-ref", "refs/remotes/origin/main", self.ancestor)
+        with patch.object(nightly.subprocess, "Popen", wraps=subprocess.Popen) as spawn:
+            code, receipt = self.invoke("--dry-run")
         self.assertEqual(code, 0)
-        self.assertEqual(receipt["reason"], "source_has_changes")
+        self.assertEqual(receipt["status"], "dry_run")
+        self.assertEqual(receipt["revision"], self.revision)
+        self.assertEqual(self.git("rev-parse", "origin/main"), self.revision)
+        self.assertFalse(any(call.args[0][0] == "/bin/bash" for call in spawn.call_args_list))
+        self.assertEqual(before, (self.git("status", "--porcelain"), self.git("rev-parse", "HEAD"),
+                                  (self.repo / ".git/index").read_bytes()))
+        self.assertEqual((self.repo / "untracked.txt").read_text(), "user untracked file\n")
+        for relative, metadata in receipt["dependencies"].items():
+            self.assertEqual(metadata["path"], str((self.repo / relative).resolve()))
+            self.assertEqual(metadata["mtime_ns"], (self.repo / relative).stat().st_mtime_ns)
 
-    def test_non_main_skips(self):
-        _, receipt = self.invoke(("feature", "a" * 40, ""))
-        self.assertEqual(receipt["reason"], "source_is_not_on_main")
+    def test_dirty_main_runs_snapshot_entry_even_if_worktree_entry_is_deleted(self):
+        # Changing a branch name alone does not make the dirty worktree authoritative.
+        self.git("branch", "-m", "main", "old-main")
+        self.git("branch", "-m", "main")
+        (self.repo / "scripts/dev/test-full.sh").unlink()
+        code, receipt = self.invoke()
+        self.assertEqual((code, receipt["status"], receipt["revision"]), (0, "passed", self.revision))
+        summary = json.loads((self.output / "tests/summary.json").read_text())
+        self.assertEqual(summary["tracked"], "remote main\n")
+        self.assertNotEqual(summary["snapshot"], str(self.repo))
+        self.assertEqual(summary["dependency_paths"],
+                         {relative: data["path"] for relative, data in receipt["dependencies"].items()})
+        self.assertFalse(Path(summary["snapshot"]).exists())
+        self.assertFalse((self.repo / "scripts/dev/test-full.sh").exists())
 
-    def test_predeploy_dirty_or_wrong_revision_blocks(self):
-        for state in (("main", "a" * 40, " M x"), ("main", "a" * 40, "")):
-            with self.subTest(state=state):
-                code, receipt = self.invoke(state, "--purpose", "predeploy", "--revision", "b" * 40)
-                self.assertEqual(code, 1)
-                self.assertNotEqual(receipt["status"], "passed")
-        with patch.object(Path, "is_file", return_value=True):
-            code, receipt = self.invoke(("main", "a" * 40, ""), "--purpose", "predeploy",
-                                        "--revision", "a" * 40, "--dry-run")
+    def test_source_head_and_files_changing_during_tests_do_not_invalidate_snapshot(self):
+        code, receipt = self.invoke(env={"NIGHTLY_FIXTURE_CHANGE_SOURCE": str(self.repo)})
+        self.assertEqual((code, receipt["status"]), (0, "passed"))
+        self.assertNotEqual(self.git("rev-parse", "HEAD"), self.local_revision)
+        self.assertEqual((self.repo / "tracked.txt").read_text(), "changed during fixture run\n")
+
+    def test_predeploy_accepts_only_fetched_main_even_with_dirty_feature_source(self):
+        code, receipt = self.invoke("--purpose", "predeploy", "--revision", self.revision)
+        self.assertEqual((code, receipt["status"], receipt["revision"]), (0, "passed", self.revision))
+
+    def test_predeploy_rejects_missing_short_non_main_and_ancestor_revisions(self):
+        for revision in (None, self.revision[:12], "main", self.local_revision, self.ancestor, "f" * 40):
+            with self.subTest(revision=revision):
+                extra = ["--revision", revision] if revision else []
+                code, receipt = self.invoke("--purpose", "predeploy", *extra)
+                self.assertEqual((code, receipt["status"]), (1, "failed"))
+                self.assertEqual(receipt["reason"], "predeploy_requires_exact_origin_main_SHA")
+                self.assertFalse((self.output / "full.log").exists())
+
+    def test_predeploy_dry_run_is_never_a_pass(self):
+        code, receipt = self.invoke("--purpose", "predeploy", "--revision", self.revision, "--dry-run")
         self.assertEqual(code, 1)
         self.assertEqual(receipt["status"], "dry_run")
+
+    def test_fetch_failure_rejects_even_with_existing_tracking_main(self):
+        self.git("remote", "set-url", "origin", str(self.root / "missing.git"))
+        code, receipt = self.invoke("--dry-run")
+        self.assertEqual((code, receipt["status"]), (1, "failed"))
+        self.assertFalse((self.output / "full.log").exists())
+
+    def test_deleted_remote_main_cannot_reuse_stale_tracking_ref(self):
+        self.git("--git-dir", str(self.remote), "update-ref", "-d", "refs/heads/main")
+        code, receipt = self.invoke("--dry-run")
+        self.assertEqual((code, receipt["status"]), (1, "failed"))
+
+    def test_full_entry_must_be_committed_in_remote_main(self):
+        self.git("--git-dir", str(self.remote), "update-ref", "refs/heads/main", self.ancestor)
+        code, receipt = self.invoke("--dry-run")
+        self.assertEqual((code, receipt["status"]), (1, "failed"))
+        self.assertEqual(receipt["reason"], "test_speedup_not_merged_into_main_yet")
+
+    def test_mismatched_backend_only_or_unsuccessful_summary_blocks(self):
+        for changes in (dict(revision=self.local_revision), dict(backend_only=True),
+                        dict(backend_only=None), dict(successful=False)):
+            with self.subTest(changes=changes):
+                code, receipt = self.invoke(env={"NIGHTLY_FIXTURE_SUMMARY": json.dumps(changes)})
+                self.assertEqual((code, receipt["status"]), (1, "failed"))
+                self.assertEqual(receipt["reason"], "invalid_full_suite_receipt")
+
+    def test_failed_full_process_blocks_even_with_successful_summary(self):
+        code, receipt = self.invoke(env={"NIGHTLY_FIXTURE_EXIT_CODE": "7"})
+        self.assertEqual((code, receipt["status"]), (1, "failed"))
+        self.assertEqual(receipt["reason"], "full_suite_failed_see_tests_summary")
 
 
 if __name__ == "__main__":
