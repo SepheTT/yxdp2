@@ -50,6 +50,7 @@ import { getFileAvailabilityLabel } from "@/components/library/storage-status";
 import { resolveAvailabilityState } from "@/lib/document-availability";
 import { UNFILED_FOLDER_ID, systemSourceLabel } from "@/lib/library-file-navigation";
 import BatchFileActions from "./BatchFileActions";
+import { useLibrarySearch, useLatestLibraryRequest } from "@/hooks/use-library-search";
 
 type FileTableProps = {
   currentUserId?: string;
@@ -301,7 +302,7 @@ export default function FileTable({
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   const [loading, setLoading] = useState(false);
-  const [searchText, setSearchText] = useState(initialSearchText ?? "");
+  const { searchText, setSearchText, query: searchQuery, pending: searchPending, inputProps: searchInputProps } = useLibrarySearch(initialSearchText);
   const [lifecycleFilter, setLifecycleFilter] = useState<string>(DEFAULT_LIFECYCLE);
   const [storageStatusFilter, setStorageStatusFilter] = useState<string>(DEFAULT_STORAGE);
   const [moreFiltersOpen, setMoreFiltersOpen] = useState(false);
@@ -320,6 +321,9 @@ export default function FileTable({
   // would scan the workbench twice per page load), and one request when the user
   // presses 刷新 even though the document ids did not change.
   const [fileLoadToken, setFileLoadToken] = useState(0);
+  const beginFileRequest = useLatestLibraryRequest([page, pageSize, category, folderId, scope,
+    searchText.trim(), searchPending, lifecycleFilter, storageStatusFilter, indexFilter, docTypeFilter,
+    identityFilter, documentKnowledgeFilter, refreshKey]);
 
   useEffect(() => {
     setChecked(new Map()); setTypeEditorOpen(false); setBatchResult(null); setBatchError("");
@@ -332,6 +336,8 @@ export default function FileTable({
   }, [initialSearchText]);
 
   const loadFiles = useCallback(async (options: FileLoadOptions = {}) => {
+    if (searchPending) return;
+    const isCurrent = beginFileRequest();
     const background = options.background === true;
     if (!background) setLoading(true);
     try {
@@ -348,8 +354,8 @@ export default function FileTable({
       if ((category === "my_files" || category === "system_knowledge_base") && scope) {
         query.scope = scope as "system" | "user";
       }
-      if (searchText.trim()) {
-        query.q = searchText.trim();
+      if (searchQuery) {
+        query.q = searchQuery;
       }
       if (lifecycleFilter) {
         query.lifecycle_status = lifecycleFilter;
@@ -368,19 +374,20 @@ export default function FileTable({
         query.document_knowledge = documentKnowledgeFilter;
       }
       const res = await listLibraryFiles(query);
+      if (!isCurrent()) return;
       setFiles(res.items);
       setTotal(res.total);
     } catch (err: any) {
-      if (!background) {
+      if (isCurrent() && !background) {
         toast.error(err?.status === 403 ? "没有权限查看此文件夹的内容" : "加载文件列表失败");
       }
     } finally {
-      if (!background) {
+      if (isCurrent()) {
         setLoading(false);
-        setFileLoadToken((token) => token + 1);
+        if (!background) setFileLoadToken((token) => token + 1);
       }
     }
-  }, [page, pageSize, category, folderId, scope, searchText, lifecycleFilter, storageStatusFilter, indexFilter, docTypeFilter, identityFilter, documentKnowledgeFilter, refreshKey]);
+  }, [page, pageSize, category, folderId, scope, searchQuery, searchPending, beginFileRequest, lifecycleFilter, storageStatusFilter, indexFilter, docTypeFilter, identityFilter, documentKnowledgeFilter, refreshKey]);
 
   useEffect(() => {
     void loadFiles();
@@ -394,12 +401,12 @@ export default function FileTable({
     (file) => Boolean(file.doc_id) && (resolveAvailabilityState(file) === "processing" || ["queued", "running"].includes(file.latest_ingest_request_status ?? "")),
   );
   useEffect(() => {
-    if (!hasProcessingFiles) return;
+    if (!hasProcessingFiles || searchPending || loading) return;
     const timer = window.setTimeout(() => {
       void loadFiles({ background: true });
     }, 2000);
     return () => window.clearTimeout(timer);
-  }, [hasProcessingFiles, loadFiles, files]);
+  }, [hasProcessingFiles, loadFiles, files, searchPending, loading]);
 
   useEffect(() => {
     const selected = files.find((item) => item.file_id === selectedFileId);
@@ -583,8 +590,7 @@ export default function FileTable({
           placeholder="搜索文件名"
           aria-label="搜索文件名"
           className="h-8 min-w-[180px] flex-1 text-caption-light"
-          value={searchText}
-          onChange={(e) => setSearchText(e.target.value)}
+          {...searchInputProps}
         />
         <Select
           value={docTypeFilter ?? ALL}

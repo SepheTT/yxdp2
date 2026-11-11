@@ -57,6 +57,118 @@ class IdentityPgTests(unittest.TestCase):
             return mutate(self.conn,'d',action=action,actor=actor,expected_revision=rev,
                 operation_id=uuid.uuid4().hex,reason='核对原文',**kw)
 
+    def test_product_cleanup_preview_reads_only_and_reports_field_diff(self):
+        from scripts.ops.preview_identity_product_cleanup import preview
+        self.act('extract')
+        self.conn.execute("UPDATE kb_documents SET doc_type='drug_label',identity_card_draft_json=jsonb_set(identity_card_draft_json,'{product,manufacturer}','\"企业名称；甲厂\"')")
+        before = self.conn.execute('SELECT * FROM kb_documents').fetchone()
+        events = self.conn.execute('SELECT count(*) AS n FROM kb_document_identity_events').fetchone()['n']
+        self.conn.commit()
+        with self.conn.transaction():
+            self.conn.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
+            result = preview(self.conn)
+            self.assertEqual(result['changed_documents'], 1)
+            self.assertEqual(result['changed_fields'], {'manufacturer': 1})
+            self.assertEqual(result['documents'][0]['fields'], [dict(field='manufacturer', old='企业名称；甲厂', new='甲厂')])
+            self.assertEqual(result['database_writes'], 0)
+            # A real PostgreSQL read-only transaction enforces the safety claim.
+            with self.assertRaises(psycopg.errors.ReadOnlySqlTransaction), self.conn.transaction():
+                self.conn.execute("UPDATE kb_documents SET doc_title='forbidden'")
+        self.assertEqual(self.conn.execute('SELECT * FROM kb_documents').fetchone(), before)
+        self.assertEqual(self.conn.execute('SELECT count(*) AS n FROM kb_document_identity_events').fetchone()['n'], events)
+
+    def test_product_cleanup_preview_protects_manual_and_confirmed_cards(self):
+        from scripts.ops.preview_identity_product_cleanup import preview
+        self.act('extract')
+        self.act('edit', patch={'product': {'manufacturer': '人工厂家'}})
+        self.conn.execute("UPDATE kb_documents SET doc_type='drug_label'")
+        self.conn.commit()
+        with self.conn.transaction():
+            self.conn.execute('SET TRANSACTION READ ONLY')
+            result = preview(self.conn)
+            self.assertEqual(result['changed_documents'], 0)
+            self.assertEqual(result['skipped'], [dict(doc_id='d', reason='manual_edit_protected')])
+        self.act('confirm')
+        self.conn.commit()
+        with self.conn.transaction():
+            self.conn.execute('SET TRANSACTION READ ONLY')
+            result = preview(self.conn)
+            self.assertEqual(result['changed_documents'], 0)
+            self.assertEqual(result['skipped'], [dict(doc_id='d', reason='confirmed_or_formal_card_protected')])
+
+    def test_product_cleanup_preview_requires_read_only_transaction(self):
+        from scripts.ops.preview_identity_product_cleanup import preview
+        with self.assertRaisesRegex(ValueError, 'READ_ONLY_TRANSACTION_REQUIRED'):
+            preview(self.conn)
+
+    def test_product_cleanup_preview_compares_unconfirmed_formal_needs_review_separately(self):
+        from scripts.ops.preview_identity_product_cleanup import preview
+        self.act('extract')
+        self.conn.execute("""UPDATE kb_documents SET doc_type='drug_label',
+            identity_card_json=jsonb_set(identity_card_draft_json,'{product,manufacturer}','"企业名称；甲厂"'),
+            identity_card_draft_json=NULL,identity_card_state='needs_review'""")
+        before = self.conn.execute('SELECT * FROM kb_documents').fetchone()
+        self.conn.commit()
+        with self.conn.transaction():
+            self.conn.execute('SET TRANSACTION READ ONLY')
+            result = preview(self.conn)
+            self.assertEqual(result['comparison_counts'], {'formal_needs_review': 1})
+            self.assertEqual(result['compared_documents'], 1)
+            self.assertEqual(result['changed_documents'], 1)
+            self.assertEqual(result['skipped'], [])
+            change = result['formal_needs_review'][0]
+            self.assertEqual(change, result['documents'][0])
+            self.assertEqual(change['compared_card'], 'formal')
+            self.assertEqual(change['fields'], [dict(field='manufacturer', old='企业名称；甲厂', new='甲厂')])
+        self.assertEqual(self.conn.execute('SELECT * FROM kb_documents').fetchone(), before)
+        # Match the UI: if a draft exists, compare that currently displayed value.
+        self.conn.execute("""UPDATE kb_documents SET identity_card_draft_json=
+            jsonb_set(identity_card_json,'{product,manufacturer}','"待核对厂家"')""")
+        self.conn.commit()
+        with self.conn.transaction():
+            self.conn.execute('SET TRANSACTION READ ONLY')
+            change = preview(self.conn)['formal_needs_review'][0]
+            self.assertEqual(change['compared_card'], 'draft')
+            self.assertEqual(change['fields'][0]['old'], '待核对厂家')
+
+    def test_product_cleanup_formal_needs_review_keeps_all_human_guards(self):
+        from scripts.ops.preview_identity_product_cleanup import preview
+        self.act('extract')
+        base = self.conn.execute('SELECT identity_card_draft_json AS card FROM kb_documents').fetchone()['card']
+        cases = [('confirmed', 'confirmed', None, None), ('confirmer', 'needs_review', 'reviewer', None),
+                 ('confirmed_at', 'needs_review', None, '2026-11-11T00:00:00Z'),
+                 ('formal_basis', 'needs_review', None, None), ('draft_basis', 'needs_review', None, None)]
+        for label, state, actor, at in cases:
+            with self.subTest(guard=label):
+                card = json.loads(json.dumps(base))
+                draft = None
+                if label == 'formal_basis':
+                    card['provenance']['product.manufacturer'] = {'manual_basis': '人工核对'}
+                if label == 'draft_basis':
+                    draft = json.loads(json.dumps(base))
+                    draft['provenance']['product.manufacturer'] = {'manual_basis': '人工核对'}
+                self.conn.execute('''UPDATE kb_documents SET doc_type='drug_label',identity_card_state=%s,
+                    identity_confirmed_by=%s,identity_confirmed_at=%s,identity_card_json=%s::jsonb,
+                    identity_card_draft_json=%s::jsonb''',
+                    (state, actor, at, json.dumps(card), json.dumps(draft) if draft else None))
+                self.conn.commit()
+                with self.conn.transaction():
+                    self.conn.execute('SET TRANSACTION READ ONLY')
+                    result = preview(self.conn)
+                    self.assertEqual(result['compared_documents'], 0)
+                    self.assertEqual(result['formal_needs_review'], [])
+                    self.assertEqual(len(result['skipped']), 1)
+        # An edit event protects the whole document even without a manual_basis.
+        self.act('edit', patch={'product': {'manufacturer': '人工厂家'}})
+        self.conn.execute("""UPDATE kb_documents SET identity_card_draft_json=
+            identity_card_draft_json-'provenance'""")
+        self.conn.commit()
+        with self.conn.transaction():
+            self.conn.execute('SET TRANSACTION READ ONLY')
+            result = preview(self.conn)
+            self.assertEqual(result['compared_documents'], 0)
+            self.assertEqual(result['skipped'], [dict(doc_id='d', reason='manual_edit_protected')])
+
     def test_legacy_same_file_system_review_recovers_without_rewriting_and_human_edit_does_not(self):
         self.act('extract'); self.act('confirm')
         self.conn.execute("INSERT INTO document_parse_runs VALUES ('p','f','hash')")

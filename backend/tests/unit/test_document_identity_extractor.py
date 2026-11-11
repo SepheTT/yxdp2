@@ -1,7 +1,7 @@
 from tests.support import test_env  # noqa: F401
 import unittest
 from unittest.mock import patch
-from app.services.document_identity_extractor import extract, anchors
+from app.services.document_identity_extractor import extract, anchors, clean_product
 from app.services.document_retrieval_projection_service import chunk_text_hash
 
 
@@ -16,6 +16,166 @@ def chunk(text, start=0, unit='u', page=1, cid='c'):
 
 
 class ExtractorTests(unittest.TestCase):
+    def test_ocr_semicolon_only_after_known_product_labels_and_keeps_source(self):
+        for separator in (';', '；'):
+            with self.subTest(separator=separator):
+                text = ('【药品名称】通用名称'+separator+'盐酸甲氧氯普胺注射液\n商品名'+separator+'示例\n'
+                        '【生产企业】企业名称'+separator+'上海禾丰制药有限公司\n'
+                        '【上市许可持有人】上市许可持有人'+separator+'示例公司\n【规格】2ml:10mg')
+                card = extract(row(), [chunk(text)])
+                self.assertEqual(card['product']['manufacturer'], '上海禾丰制药有限公司')
+                self.assertEqual(card['product']['marketing_authorization_holder'], '示例公司')
+                self.assertEqual(card['product']['generic_name'], '盐酸甲氧氯普胺注射液')
+                self.assertEqual(card['product']['brand_name'], '示例')
+                self.assertEqual(card['product']['specifications'], ['2ml:10mg'])
+                anchor = card['provenance']['product.manufacturer'][0]
+                self.assertEqual(text[anchor['char_start']:anchor['char_end']],
+                                 '企业名称'+separator+'上海禾丰制药有限公司')
+        for label in ('企业名称', '生产企业', '名称', '上市许可持有人', '通用名称', '商品名称', '商品名'):
+            self.assertEqual(clean_product('manufacturer', label+'；示例公司'), '示例公司')
+        self.assertEqual(clean_product('manufacturer', '示例；公司'), '示例；公司')
+
+    def test_common_strengths_and_ocr_line_wraps(self):
+        cases = {
+            '2ml:10mg': ['2ml:10mg'], '1ml：25mg': ['1ml：25mg'],
+            '5ml:37.5mg（按 C14H22ClN3O2 计）': ['5ml:37.5mg(按 C14H22ClN3O2 计)'],
+            '0.5g': ['0.5g'], '10mg×24片': ['10mg×24片'],
+            '2ml:10mg\n（按C14H22ClN3O2计）': ['2ml:10mg(按C14H22ClN3O2计)'],
+            '5ml:37.5mg（按 C14H22ClN3O2\n计）': ['5ml:37.5mg(按 C14H22ClN3O2 计)'],
+            '2ml：\n10mg': ['2ml：10mg'],
+            '0.5g\n\n1g；': ['0.5g', '1g'],
+        }
+        for raw, expected in cases.items():
+            with self.subTest(raw=raw):
+                self.assertEqual(clean_product('specifications', raw), expected)
+                card = extract(row(), [chunk('【规格】'+raw+'\n【生产企业】甲厂')])
+                self.assertEqual(card['product']['specifications'], expected)
+                self.assertNotIn('invalid_specifications', card['issues'])
+
+    def test_narrative_and_other_fields_are_not_strengths(self):
+        for raw in ('详见外包装', '2ml:10mg\n地址：某地', '2ml:10mg 国药准字H20250001',
+                    '2ml:10mg；企业名称：某厂',
+                    '2ml:10mg\n按医嘱使用', '<b>2ml:10mg</b>', '5mg\n规格如下'):
+            with self.subTest(raw=raw):
+                self.assertIsNone(clean_product('specifications', raw))
+
+    def test_real_ocr_specification_samples_keep_original_anchors(self):
+        cases = {
+            r'2 \mathrm{ml}: 10 \mathrm{mg}': ['2ml:10mg'],
+            r'20\mu \mathrm{g}(9000\mathrm{U})': ['20μg(9000U)'],
+            r'乌美溴铵（以乌美铵计）62.5\mug 与三苯乙酸维兰特罗（以维兰特罗计）25\mu g':
+                ['乌美溴铵(以乌美铵计)62.5μg 与三苯乙酸维兰特罗(以维兰特罗计)25μg'],
+            '50万单位': ['50万单位'], '50万U': ['50万U'], '50万IU': ['50万IU'],
+            r'$2 \rm{~ m L}: 10 \text{mg}$': ['2mL:10mg'],
+            r'0.5\mathrm{g}（按 $C_{10}H_{20}FN_{3}O_{4}$计）': ['0.5g(按 C₁₀H₂₀FN₃O₄计)'],
+            r'10\mathrm{mg}/\mathrm{mL}（按 C^{14}H_{22}ClN_{3}O_{2}计）': ['10mg/mL(按 C¹⁴H₂₂ClN₃O₂计)'],
+            r'2ml:10mg(按 $C_{14}H_{22}ClN_{3}O_{2}$计)'+'\n表格行：':
+                ['2ml:10mg(按 C₁₄H₂₂ClN₃O₂计)'],
+        }
+        for raw, expected in cases.items():
+            with self.subTest(raw=raw):
+                self.assertEqual(clean_product('specifications', raw), expected)
+                text = '【规格】'+raw+'\n【生产企业】企业名称；上海禾丰制药有限公司'
+                card = extract(row(), [chunk(text)])
+                self.assertEqual(card['product']['specifications'], expected)
+                self.assertNotIn('invalid_specifications', card['issues'])
+                anchor = card['provenance']['product.specifications'][0]
+                self.assertEqual(text[anchor['char_start']:anchor['char_end']].strip(), raw)
+
+    def test_compound_preparation_and_legacy_narrative_behavior_are_preserved(self):
+        compound = '本品为复方制剂，每袋含：聚乙二醇 4000 64g，硫酸钠 5.7g，氯化钠 1.46g'
+        self.assertEqual(clean_product('specifications', compound), [compound])
+        # Roll back the unapproved opening-word filter, including its former negatives.
+        for raw in ('每次10mg，每日两次', '本品含10mg，用于治疗', '每日5mg', '一次10mg', '口服5mg'):
+            with self.subTest(raw=raw):
+                self.assertEqual(clean_product('specifications', raw), [raw])
+
+    def test_only_empty_platform_table_markers_are_ignored(self):
+        for marker in ('表格行：', '表题：', '表注：'):
+            with self.subTest(marker=marker):
+                self.assertEqual(clean_product('specifications', '2ml:10mg\n'+marker), ['2ml:10mg'])
+                self.assertEqual(clean_product('specifications', '2ml:10mg\n'+marker+'50mg'),
+                                 ['2ml:10mg', marker+'50mg'])
+                self.assertIsNone(clean_product('specifications', '2ml:10mg\n'+marker+'不含规格单位'))
+                self.assertIsNone(clean_product('specifications', marker))
+
+    def test_swallowed_sections_and_pollution_still_reject_the_entire_specification(self):
+        for raw in ('50mg\n米格列醇每次于正餐开始时服用，需遵医嘱',
+                    r'0.5g（按C_{10}H_{20}FN_{3}O_{4}计'+'\n1. 医院获得性肺炎',
+                    '2ml:10mg\n表格行：\n1. 医院获得性肺炎',
+                    r'2\mathrm{ml}:10\mathrm{mg}'+'\n用法用量：每次10mg',
+                    r'2\mathrm{ml}:10\mathrm{mg} > 5mg',
+                    r'2\mathrm{ml}:10\mathrm{mg} < 5mg'):
+            with self.subTest(raw=raw):
+                self.assertIsNone(clean_product('specifications', raw))
+                card = extract(row(), [chunk('【规格】'+raw+'\n【生产企业】甲厂')])
+                self.assertEqual(card['product']['specifications'], [])
+                self.assertIn('invalid_specifications', card['issues'])
+
+    def test_formula_scripts_nested_wrappers_and_quantities_preserve_source_meaning(self):
+        cases = {
+            r'1.35 \times 10^{8}IU(3.0mg):1.0ml': ['1.35 × 10⁸IU(3.0mg):1.0ml'],
+            r'10^{8}IU': ['10⁸IU'],
+            r'10^8IU': ['10⁸IU'],
+            r'10^{-1}g': ['10⁻¹g'],
+            r'10^{−1}g': ['10⁻¹g'],
+            r'0.75g(C_{25}H_{27}N_{9}O_{8}S_{2}0.5g)': ['0.75g(C₂₅H₂₇N₉O₈S₂0.5g)'],
+            r'2ml:10mg(按\mathrm{C_{14}H_{22}ClN_3O_2 \cdot HCl}计)':
+                ['2ml:10mg(按C₁₄H₂₂ClN₃O₂ · HCl计)'],
+            r'按\mathrm{C_{14}H_{26}N_4O_{11}P_2}计(1)2ml:10mg':
+                ['按C₁₄H₂₆N₄O₁₁P₂计(1)2ml:10mg'],
+            r'2\mathrm{\text{ml}}:10\rm{\mathrm{mg}}': ['2ml:10mg'],
+            r'10mg(C_{max}, x^{max})': ['10mg(C_(max), x^(max))'],
+            r'10mg(C_12, x^-2, x^{+3}, x^{1.5})': ['10mg(C₁₂, x⁻², x⁺³, x^(1.5))'],
+            r'5\%（\sim 10mg, \geq 2mg, \leq 20mg, \pm 1mg）':
+                ['5%(～ 10mg, ≥ 2mg, ≤ 20mg, ± 1mg)'],
+            r'10mg(\ge 2mg, \le 20mg)': ['10mg(≥ 2mg, ≤ 20mg)'],
+            '5mg(按C_{14}H_{22}\nN_3O_2计)': ['5mg(按C₁₄H₂₂N₃O₂计)'],
+        }
+        for raw, expected in cases.items():
+            with self.subTest(raw=raw):
+                self.assertEqual(clean_product('specifications', raw), expected)
+                text = '【规格】'+raw+'\n【生产企业】甲厂'
+                card = extract(row(), [chunk(text)])
+                self.assertEqual(card['product']['specifications'], expected)
+                anchor = card['provenance']['product.specifications'][0]
+                self.assertEqual(text[anchor['char_start']:anchor['char_end']].strip(), raw)
+
+    def test_unresolved_formula_markup_rejects_entire_specification(self):
+        cases = (r'10mg(\unknown{abc})', r'10mg(\frac{1}{2})', r'10mg(\mathrm{C_{14})',
+                 '10mg({C14})', r'10mg(\unhandled)', r'10mg(C_{})',
+                 r'5mg; 10mg(\unknown{abc})')
+        for raw in cases:
+            with self.subTest(raw=raw):
+                self.assertIsNone(clean_product('specifications', raw))
+                card = extract(row(), [chunk('【规格】'+raw+'\n【生产企业】甲厂')])
+                self.assertEqual(card['product']['specifications'], [])
+                self.assertIn('invalid_specifications', card['issues'])
+
+    def test_ocr_image_path_residue_rejects_entire_specification(self):
+        cases = (
+            r'2 0 0 \mathrm{mg} (\text {按} \mathrm{C} _ {2 2} \mathrm{H} _ {1 7} \mathrm{F} _ {2} \mathrm{N} _ {5} \mathrm{OS} \text {计})lateximages/82db9be3ee593e58c05ee5c5',
+            '10mg(C₁₉H₁₉N₃O₅S)lateximages/048348bebb8d14f02faff8e13f7541a56e7a07ea4ad4c2cf2ed413d2d3e6a2b8.jpg',
+            '10mg images/415993de873b99b4f08b905658e92b5d6e50c57ba98e85d405e97d8d26664510.jpg',
+            '10mg lateximages/82db9be3ee593e58c05ee5c5',
+            '5mg;10mg images/415993de873b99b4f08b905658e92b5d6e50c57ba98e85d405e97d8d26664510.jpg',
+        )
+        for raw in cases:
+            with self.subTest(raw=raw):
+                self.assertIsNone(clean_product('specifications', raw))
+                card = extract(row(), [chunk('【规格】'+raw+'\n【生产企业】甲厂')])
+                self.assertEqual(card['product']['specifications'], [])
+                self.assertIn('invalid_specifications', card['issues'])
+
+    def test_ocr_split_numeric_scripts_reject_without_guessing_digits(self):
+        for raw in (r'10mg(C_{2 2})', r'10mg(x^{1 0})',
+                    '10mg(C_(2 2), x^(1 0))', '5mg;10mg(C_{1 7})'):
+            with self.subTest(raw=raw):
+                self.assertIsNone(clean_product('specifications', raw))
+                card = extract(row(), [chunk('【规格】'+raw+'\n【生产企业】甲厂')])
+                self.assertEqual(card['product']['specifications'], [])
+                self.assertIn('invalid_specifications', card['issues'])
+
     def test_reuse_key_covers_every_metadata_input_and_extraction_mode(self):
         base = row()
         before = extract(base, [])['extraction_key']
