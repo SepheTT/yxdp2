@@ -150,6 +150,7 @@ let sourceText = "原文😀",
 let scenarioDrafts: any[] | null = null,
   traceItems: any[] = [];
 let queueParams: URLSearchParams | null = null;
+let includePrunedVersion = false;
 const confirmation = {
   render_id: "img",
   confirmer_type: "human",
@@ -350,6 +351,13 @@ require.cache[apiPath] = {
           can_rollback: false,
         },
         version,
+        ...(includePrunedVersion ? [{
+          ...version,
+          body_version_id: "pruned-v",
+          projection_id: "pruned-v",
+          can_rollback: false,
+          blocked_reason: "这个版本的检索数据已清理，不能退回。",
+        }] : []),
       ],
       activation_events: [],
     }),
@@ -1012,6 +1020,18 @@ async function run() {
   assert.equal(screen.queryByText("将恢复："),null);
   cleanup();
   version.effective_supplements=[];
+  // Pruned versions explain the block without opening details; the retained version still has its button.
+  includePrunedVersion = true;
+  render(<BodyVersionsDialog file={file} open onOpenChange={() => {}} onChanged={() => {}} />);
+  const prunedReason = await screen.findByText("这个版本的检索数据已清理，不能退回。");
+  assert.equal(prunedReason.closest("details"), null);
+  const prunedCard = prunedReason.parentElement!;
+  assert.equal(prunedCard.querySelector("details")?.open, false);
+  assert.equal(prunedCard.querySelector("button"), null);
+  assert.equal(screen.getAllByRole("button", {name: "退回到这个版本"}).length, 1);
+  cleanup();
+  includePrunedVersion = false;
+  console.log("pruned body version DOM: visible reason, no rollback button, retained version unchanged: passed");
   console.log("round6 DOM: active/inverse placement, inverse warning, frozen card context, queue context, popover context, real M25 preview, cumulative context, empty restoration: 8 passed");
   console.log("round5 DOM: inline drafts, scroll preservation, typo guide absent, red rollback, adjacent context, one-line preview, contextual summary: 7 passed");
   console.log("text supplement DOM: existing interactions + 11 round3 regression groups passed");

@@ -1380,6 +1380,10 @@ def version_manifest(ir: dict) -> list[dict]:
     return sorted(result, key=lambda x: x["change_id"])
 
 
+_ROLLBACK_RETRIEVAL_UNAVAILABLE_REASON = "这个版本的检索数据已清理，不能退回。"
+_ROLLBACK_RETRIEVAL_UNAVAILABLE_CODES = {"three_way_mismatch", "rollback_target_unavailable"}
+
+
 def body_versions(conn, row: dict, user) -> dict:
     rows = fetch_all(
         conn,
@@ -1396,6 +1400,21 @@ def body_versions(conn, row: dict, user) -> dict:
           AND p.status IN ('active','superseded','verified') ORDER BY p.created_at DESC,p.projection_id""",
         (row["doc_id"],),
     )
+    rollback_projection_ids = [
+        v["projection_id"]
+        for v in rows
+        if v.get("status") in {"superseded", "verified"}
+        and {"parse_run_id": v["parse_run_id"], "projection_id": v["projection_id"]} != pair(row)
+    ]
+    retained_projection_ids = {
+        v["projection_id"]
+        for v in fetch_all(
+            conn,
+            "SELECT DISTINCT projection_id FROM retrieval_chunks "
+            "WHERE source_scope='kb' AND doc_id=%s AND projection_id=ANY(%s)",
+            (row["doc_id"], rollback_projection_ids),
+        )
+    } if rollback_projection_ids else set()
     earliest_by_parse = {}
     for version in rows:
         key = version["parse_run_id"]
@@ -1419,6 +1438,8 @@ def body_versions(conn, row: dict, user) -> dict:
             loaded = {}
         if v.get("status") not in {"active", "superseded", "verified"}:
             blocked = "历史索引不可用。"
+        if v["projection_id"] in rollback_projection_ids and v["projection_id"] not in retained_projection_ids:
+            blocked = _ROLLBACK_RETRIEVAL_UNAVAILABLE_REASON
         base_parse = loaded.get("manifest", {}).get("base_parse_run_id")
         projection_rebuild = (
             v.get("activation_operation") == "projection_repair"
@@ -1509,16 +1530,18 @@ def rollback_preview(conn, row: dict, user, target_pair: dict, expected_active_p
         None,
     )
     if not current or not target or not target["can_rollback"] or current["blocked_reason"]:
+        blocked_reason = (target or {}).get("blocked_reason") or "不能精确退回该版本。"
         raise SupplementError(
             "supplement_rollback_unavailable",
             409,
-            blocked_reason=(target or {}).get("blocked_reason") or "不能精确退回该版本。",
+            blocked_reason=blocked_reason,
+            message=blocked_reason,
         )
     left = {x["change_id"]: x for x in current["repair_manifest"]}
     right = {x["change_id"]: x for x in target["repair_manifest"]}
     from app.services import document_retrieval_projection_repository_service as projection_repo
     from app.services import document_structure_annotation_repository_service as annotation_repo
-    from app.services.canonical_ingest_service import _verify_three_way_v3
+    from app.services.canonical_ingest_service import CanonicalIngestError, _verify_three_way_v3
 
     projection_row = fetch_one(
         conn,
@@ -1542,6 +1565,15 @@ def rollback_preview(conn, row: dict, user, target_pair: dict, expected_active_p
             projection=projection,
             write_token=projection_row["write_token"],
         )
+    except CanonicalIngestError as exc:
+        if exc.code not in _ROLLBACK_RETRIEVAL_UNAVAILABLE_CODES:
+            raise
+        raise SupplementError(
+            "supplement_rollback_unavailable",
+            409,
+            blocked_reason=_ROLLBACK_RETRIEVAL_UNAVAILABLE_REASON,
+            message=_ROLLBACK_RETRIEVAL_UNAVAILABLE_REASON,
+        ) from exc
     except (ValueError, OSError, RuntimeError) as exc:
         raise SupplementError(
             "supplement_rollback_unavailable", 409, blocked_reason="历史索引不可用，不能精确回退。"
@@ -1579,7 +1611,17 @@ def rollback(conn, row: dict, user, body: dict) -> dict:
             actor=user.user_id,
         )
     except CanonicalIngestError as exc:
-        raise SupplementError("supplement_rollback_unavailable", 409, blocked_reason=str(exc)) from exc
+        blocked_reason = (
+            _ROLLBACK_RETRIEVAL_UNAVAILABLE_REASON
+            if exc.code in _ROLLBACK_RETRIEVAL_UNAVAILABLE_CODES
+            else str(exc)
+        )
+        raise SupplementError(
+            "supplement_rollback_unavailable",
+            409,
+            blocked_reason=blocked_reason,
+            message=blocked_reason,
+        ) from exc
     audit(
         conn,
         "rollback",
