@@ -119,14 +119,15 @@ export function BatchResultTable({ runId, legacyDetail, refreshKey, onOverviewCh
 
 /** Same counts/filter controls in the result header, and in standalone trial summaries. */
 export function BatchResultOverview({data, display, pick}: {data: BatchResultView; display: string | null; pick: (value: string | null) => void}) {
-  const done = data.completion_counts ? data.total - data.completion_counts.processing : null;
+  const done = typeof data.counts.running === 'number' ? data.total - data.counts.running
+    : data.completion_counts ? data.total - data.completion_counts.processing : null;
   return <div className="space-y-3" data-testid="batch-result-overview">
-    <p role="status">{data.total} 份：有问题 {data.counts.problem || 0}、需人工 {data.counts.manual || 0}、未完成 {data.counts.not_finished || 0}、正常 {data.counts.clear || 0}</p>
+    <p role="status">{data.total} 份：有问题 {data.counts.problem || 0}、需人工 {data.counts.manual || 0}{data.counts.running > 0 ? `、运行中 ${data.counts.running}` : ''}、未完成 {data.counts.not_finished || 0}、正常 {data.counts.clear || 0}</p>
     {data.unfinished ? <div className="space-y-1"><p className="text-sm text-muted-foreground">{done === null ? "正在逐份处理" : `已处理 ${done} / ${data.total}`}，可以离开后回来查看。</p>
       {done !== null && <div className="h-2 overflow-hidden rounded-full bg-secondary"><div className="h-2 bg-primary" style={{width: `${data.total ? Math.round(done * 100 / data.total) : 0}%`}} /></div>}</div> : null}
     <div className="flex flex-wrap gap-2" role="group" aria-label="按结果筛选">
       <Button size="sm" variant={display === null ? "default" : "outline"} onClick={() => pick(null)}>全部 {data.total}</Button>
-      {([['problem', '有问题'], ['manual', '需人工'], ['not_finished', '未完成'], ['clear', '正常']] as const).map(([bucket, label]) =>
+      {([['problem', '有问题'], ['manual', '需人工'], ['running', '运行中'], ['not_finished', '未完成'], ['clear', '正常']] as const).filter(([bucket]) => bucket !== 'running' || data.counts.running > 0).map(([bucket, label]) =>
         <Button key={bucket} size="sm" variant={display === bucket ? 'default' : 'outline'} onClick={() => pick(bucket)}>{label} {data.counts[bucket] || 0}</Button>)}
     </div>
   </div>;

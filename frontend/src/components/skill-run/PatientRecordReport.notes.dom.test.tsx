@@ -32,9 +32,9 @@ const gaps = render(<PatientRecordReport report={{ ...report, gaps: [
   { code: 'basis_not_found', fact_ids: [], detail: '剂量依据', detail_origin: 'model', citation_eligible: false },
   { code: 'coverage_incomplete', fact_ids: [], detail: '宿主说明' },
 ] }} />);
-assert.ok(gaps.getByText('信息缺口：病历未记载：治疗开始时间（模型说明，不可引用）'));
-assert.ok(gaps.getByText('信息缺口：模型标注：病历中未找到所需记载，需人工核对'));
-assert.ok(gaps.getByText('信息缺口：剂量依据（模型说明，不可引用）'));
+assert.ok(gaps.getByText('信息缺口：病历未记载：治疗开始时间（回答自述，不能作为引用依据）'));
+assert.ok(gaps.getByText('信息缺口：本次回答提示：病历中未找到所需记载，需人工核对'));
+assert.ok(gaps.getByText('信息缺口：剂量依据（回答自述，不能作为引用依据）'));
 assert.ok(gaps.getByText('信息缺口：宿主说明'));
 cleanup();
 
@@ -46,7 +46,7 @@ assert.match(notes.textContent, /缺少体重\n请核对原文（引用的病历
 assert.match(notes.textContent, /旧说明 【未核实】；旧推理/);
 assert.doesNotMatch(notes.textContent, /问题 I|问题 1/);
 assert.equal(view.container.querySelectorAll('[id^="patient-record-issue-"]').length, 1);
-assert.ok(view.getByRole("region", { name: "模型分析（待药师审核）" })
+assert.ok(view.getByRole("region", { name: "分析结果（待人工审核）" })
   .compareDocumentPosition(notes) & dom.window.Node.DOCUMENT_POSITION_FOLLOWING);
 cleanup();
 

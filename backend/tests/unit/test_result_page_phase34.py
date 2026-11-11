@@ -95,7 +95,7 @@ class ResultPageTests(unittest.TestCase):
         with patch.object(views, 'batch_rows', return_value=(rows, None)):
             for bucket in views.BUCKET_LABELS:
                 data = views.batch_view(None, 'batch', user_id='u', role='reviewer', display=bucket)
-                self.assertEqual(data['counts'], dict(problem=1, manual=1, not_finished=1, clear=1))
+                self.assertEqual(data['counts'], dict(problem=1, manual=1, running=1, not_finished=0, clear=1))
                 self.assertEqual(data['filtered'], data['counts'][bucket])
                 self.assertEqual(data['rows'], picked(rows, bucket))
                 collision = dict(rows[0], bucket='clear', display=bucket)

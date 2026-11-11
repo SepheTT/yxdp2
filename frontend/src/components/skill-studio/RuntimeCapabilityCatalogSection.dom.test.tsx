@@ -33,6 +33,9 @@ const fixture = { schema_version: "runtime_capability_catalog_v2", catalog_revis
   availability_scope: "资源权限仍由宿主检查", categories, entries } as unknown as RuntimeCapabilityCatalog;
 let load = async () => fixture;
 const apiPath = require.resolve("@/lib/api");
+let role = 'admin';
+const authPath = require.resolve('@/lib/auth-context');
+require.cache[authPath] = {id: authPath, filename: authPath, loaded: true, exports: {useAuth: () => ({user: {role}})}} as never;
 const api = require("@/lib/api");
 require.cache[apiPath] = { id: apiPath, filename: apiPath, loaded: true,
   exports: { ...api, getRuntimeCapabilityCatalog: () => load() } } as never;
@@ -55,8 +58,8 @@ async function run() {
   assert.ok(container.textContent?.includes("真实业务待验收"));
   assert.ok(container.textContent?.includes("当前不可用 · 不可选择"));
   assert.ok(container.textContent?.includes("已验收"));
-  assert.ok(container.textContent?.includes("已批准·待重新验收 · 满足前提可选择"));
-  assert.ok(container.textContent?.includes("这项能力在当前代码上尚未重新验收"));
+  assert.ok(container.textContent?.includes("已批准·更新后待测试 · 满足前提可选择"));
+  assert.ok(container.textContent?.includes("程序更新后，这项能力还没有重新测试，请管理员安排验证。"));
   for (const detail of ["test-reviewer", "2026-11-01", "approved-code-fingerprint", "current-code-fingerprint", "tasks/synthetic-acceptance.md"]) {
     assert.ok(container.textContent?.includes(detail), detail);
   }
@@ -66,7 +69,7 @@ async function run() {
   load = async () => ({ ...fixture, entries: [template] });
   const noticeRoot = createRoot(container);
   await React.act(async () => noticeRoot.render(<RuntimeCapabilityAcceptanceNotice templateVariant="general_record_check" />));
-  assert.equal(container.querySelector('[role="status"]')?.textContent, "这项能力在当前代码上尚未重新验收");
+  assert.equal(container.querySelector('[role="status"]')?.textContent, "程序更新后，这项能力还没有重新测试，请管理员安排验证。");
   assert.equal(container.querySelectorAll('button, [role="alert"]').length, 0);
   await React.act(async () => noticeRoot.render(<RuntimeCapabilityAcceptanceNotice templateVariant="medication_review" />));
   assert.equal(container.textContent, ""); // Unrelated variants must not warn.
@@ -74,6 +77,14 @@ async function run() {
   await React.act(async () => noticeRoot.render(<RuntimeCapabilityAcceptanceNotice templateVariant="general_record_check" />));
   assert.equal(container.textContent, "");
   await React.act(async () => noticeRoot.unmount());
+  role = 'member';
+  load = async () => ({...fixture, entries: [template]});
+  const memberRoot = createRoot(container);
+  await React.act(async () => memberRoot.render(<><RuntimeCapabilityAcceptanceNotice templateVariant="general_record_check" /><RuntimeCapabilityCatalogSection /></>));
+  assert.ok(!container.textContent?.includes('程序更新后'));
+  assert.ok(!container.textContent?.includes('更新后待测试'));
+  await React.act(async () => memberRoot.unmount());
+  role = 'admin';
   load = async () => { throw new Error("offline"); };
   const errorRoot = createRoot(container);
   await React.act(async () => { errorRoot.render(<RuntimeCapabilityCatalogSection />); });

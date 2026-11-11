@@ -32,10 +32,10 @@ test("无条目段显示声明和原因，真实缺口同时保留人工核对�
     { status: "partial", entry_status: "no_entries_declared", row_count: 0, needs_manual: true,
       reason: "structure_gap", no_entries_reason: "可读范围没有条目", gap_units: [{ unit_id: "missing", page_no: 4, excerpt: "待核原文" }] }]);
   const rows = doc.querySelectorAll("table")[1].querySelectorAll("tbody tr");
-  assert.ok(rows[0].textContent?.includes("无条目（模型声明）"));
+  assert.ok(rows[0].textContent?.includes("本次回答称没有条目"));
   assert.ok(rows[0].textContent?.includes("本段只有标题"));
   assert.ok(!rows[0].textContent?.includes("需人工核对"));
-  assert.ok(rows[1].textContent?.includes("无条目（可读范围；模型声明）；需人工核对"));
+  assert.ok(rows[1].textContent?.includes("本次回答称可读范围内没有条目；需人工核对"));
   assert.ok(rows[1].textContent?.includes("结构缺口"));
   assert.ok(rows[1].textContent?.includes("待核原文"));
 });

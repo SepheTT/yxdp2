@@ -28,8 +28,8 @@ export function RunExecutionLog({ events, runStatus, durationMs, eventCount, bat
   const activePhase = [...calls].reverse().find(c => c.state === 'active')?.phase;
   return <section className="space-y-4 rounded-[10px] border border-faint bg-surface px-6 py-4" data-testid="run-execution-log">
     <div className="flex justify-between gap-3"><h2 className="font-semibold">做了哪些事</h2>
-      <span className="text-sm text-muted-foreground">{batchParent ? '批量进度' : `共 ${stages.length} 个阶段 · ${calls.length} 次调用`}</span></div>
-    {durationMs != null ? <p className="text-sm text-muted-foreground">共用时 {runDuration(durationMs)}{thinking != null ? `，其中模型思考/整理约 ${runDuration(thinking)}` : ''}</p> : null}
+      <span className="text-sm text-muted-foreground">{batchParent ? '批量进度' : `共 ${stages.length} 个阶段 · ${calls.length} 次处理`}</span></div>
+    {durationMs != null ? <p className="text-sm text-muted-foreground">共用时 {runDuration(durationMs)}{thinking != null ? `，其中分析和整理约 ${runDuration(thinking)}` : ''}</p> : null}
     {stages.map(stage => {
       const unknown = stage.calls.some(c => c.state === 'unknown' || (c.state === 'active' && terminal));
       const rejected = stage.calls.filter(c => c.state === 'rejected').length;
@@ -53,7 +53,7 @@ export function RunExecutionLog({ events, runStatus, durationMs, eventCount, bat
     })}
     {!visible.length ? <p className="text-sm text-muted-foreground">暂时没有保存的执行过程。</p> : null}
     {!batchParent && <details className="border-t border-faint pt-3">
-      <summary className="cursor-pointer text-sm text-muted-foreground">显示每一次调用（{calls.length} 次，含模型每轮思路）</summary>
+      <summary className="cursor-pointer text-sm text-muted-foreground">查看每一步的详细记录（{calls.length} 次，含每轮分析说明）</summary>
       <div className="mt-3 space-y-3">{[...calls.map(c => ({ seq: c.start?.seq || c.event.seq, call: c })), ...visible.filter(e => e.category === 'llm').map(event => ({ seq: event.seq, thought: event }))].sort((a,b) => a.seq-b.seq).map(item => 'call' in item ?
         <div key={`call-${item.seq}`} className="border-b border-faint pb-2 text-sm" data-testid="process-call">
           <span className="font-medium">{item.call.start?.title || item.call.event.title}</span> · {labels[item.call.state]} · {runDuration(item.call.end?.duration_ms)}
