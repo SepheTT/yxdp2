@@ -1,7 +1,7 @@
 import type { SkillRunProgressEvent } from '@/lib/api';
 import { isTerminalSkillRunStatus } from './skillRunStatus';
 
-export const PROCESS_PHASES = ['准备材料', '读病历原文', '在病历里查找', '查指南·查资料', '记录查到的事实', '整理结果', '其它'] as const;
+export const PROCESS_PHASES = ['准备材料', '读病历原文', '查找病历内容', '查指南和资料', '记录查到的事实', '整理结果', '处理其他步骤'] as const;
 export function processPhase(tool: string): string {
   if (['prepare_record_materials', 'patient_record_overview', 'patient_record_list_records', 'patient_record_medication_list', 'read_skill_rules'].includes(tool)) return PROCESS_PHASES[0];
   if (tool === 'patient_record_read_original') return PROCESS_PHASES[1];

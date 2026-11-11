@@ -59,7 +59,7 @@ export function CheckRunnerReport({report, frozenRefs, initialView = "report", o
     const ids=[...new Set([cell.target_id,...cell.unit_ids])];
     const originals=units[cell.target_id] ? ids.flatMap(id=>units[id] ? [units[id]] : []) : report.units;
     return <details className="mt-2"><summary className="cursor-pointer text-primary">查看出处</summary>
-      {cell.gap==='source_unresolved' && <p>待人工核对：出处未对上</p>}
+      {cell.gap==='source_unresolved' && <p>未能找到对应原文，请人工核对。</p>}
       {originals.map(unit=><div key={unit.unit_id}>{sourceMatches(report,unit,frozenRefs)
         ? <><p>{unit.source.sheet} · 第{unit.source.row}行{unit.source.item_index ? ` · 识别出的第 ${unit.source.item_index} 条` : ''}</p><blockquote className="whitespace-pre-wrap">{unit.text}</blockquote></>
         : <p>原表行未对上，待人工核对</p>}</div>)}

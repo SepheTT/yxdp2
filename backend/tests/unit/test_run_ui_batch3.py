@@ -21,7 +21,7 @@ class AttentionProjectionTests(unittest.TestCase):
     def test_unknown_warning_and_equivalent_reasons_share_one_message_and_keep_details(self):
         projected = views.with_run_warnings(dict(state='manual_required', notes=['缺少原文。'],
             reasons=['缺少原文', '缺少原文（模型说明，不可引用）']), ['unknown_warning', 'another_warning'])
-        self.assertEqual([m['text'] for m in projected['attention']], ['缺少原文。', '运行中有一条系统提示'])
+        self.assertEqual([m['text'] for m in projected['attention']], ['缺少原文。', '本次有一条提醒未能说明具体原因，请联系管理员查看详情；使用结果前请核对原文。'])
         self.assertEqual(projected['attention_technical'], ['unknown_warning', 'another_warning'])
         self.assertEqual(projected['attention'][1]['originals'], ['unknown_warning', 'another_warning'])
 
@@ -153,7 +153,7 @@ class BrowserRecheckProjectionTests(unittest.TestCase):
         self.assertEqual(views.with_run_warnings(v,quiet)['attention'],[])
         self.assertEqual(views.with_run_warnings(v,quiet,admin=True)['attention_technical'],quiet)
         unrecovered=views.with_run_warnings(v,['tool_runtime_protocol_error:tool_call_incomplete_finish_reason'])
-        self.assertEqual([m['text'] for m in unrecovered['attention']],['运行中有一条系统提示'])
+        self.assertEqual([m['text'] for m in unrecovered['attention']],['本次回答格式异常，结果可能不完整，请核对结果或重新运行。'])
         self.assertEqual(unrecovered['attention_technical'], ['tool_runtime_protocol_error:tool_call_incomplete_finish_reason'])
         no_docs=views.with_run_warnings(v,['tool_runtime_search_skill_kb_no_readable_docs'])
         self.assertIn('还没有可查的依据资料',no_docs['attention'][0]['text'])

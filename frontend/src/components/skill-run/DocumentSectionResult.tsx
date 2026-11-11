@@ -4,14 +4,14 @@ import type {CheckCompletionValue} from "@/lib/check-result-completion";
 
 const record = (value: unknown): Record<string, unknown> => value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
 const list = (value: unknown): unknown[] => Array.isArray(value) ? value : [];
-const labels: Record<string, string> = { complete: "有行完成", no_entries_declared: "无条目（模型声明）", partial: "部分完成", failed: "失败", pending: "待处理", running: "处理中" };
+const labels: Record<string, string> = { complete: "有行完成", no_entries_declared: "本次回答称没有条目", partial: "部分完成", failed: "失败", pending: "待处理", running: "运行中" };
 
 const reasons: Record<string, string> = { boundary_pending: "边界待补", unread_source: "原文尚未完整交付", structure_gap: "结构缺口", no_entries_declaration_missing: "空段缺少无条目说明或检查范围", invalid_json: "结果格式不完整", column_mismatch: "本段栏目不一致", table_alignment_unknown: "表格位置关系待核", table_matrix_untrusted: "表格矩阵需人工核对", unmapped_original_units: "部分原文尚未覆盖" };
 
 function sectionStatus(section: Record<string, unknown>) {
   const status = String(section.status ?? "pending");
   return section.entry_status === "no_entries_declared" && status !== "no_entries_declared"
-    ? "无条目（可读范围；模型声明）" : labels[status] ?? status;
+    ? "本次回答称可读范围内没有条目" : labels[status] ?? status;
 }
 
 function SectionGaps({ section }: { section: Record<string, unknown> }) {

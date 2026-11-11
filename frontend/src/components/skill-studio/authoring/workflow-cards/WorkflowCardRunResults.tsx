@@ -16,7 +16,16 @@ function NodeResult({ entry, purpose, grounding, sourceOwner }: {
   entry: WorkflowV2TraceNode; purpose?: string; grounding?: unknown; sourceOwner?: KnowledgeSourceOwner | null;
 }) {
   const inputs = stepInputFields(entry);
-  const outputs = stepOutputEntries(entry, key => ({ text: '文字结果', object: '数据结果', items: '逐项结果', item_statuses: '逐项状态', values: '整合结果' }[key] || '结果'))
+  // table_prepare consumes this start field as configuration, never a result.
+  // Historical flows without a card snapshot also render their start step here.
+  const summaries = entry.outputs_summary as Record<string, unknown> | undefined;
+  const candidate = entry.type === 'start_input' ? summaries?.mapping as {preview?: string} | undefined : undefined;
+  // Trace previews may be truncated JSON. Recognize its explicit column map
+  // without treating an ordinary author's same-named text input as settings.
+  const mapping = typeof candidate?.preview === 'string' && candidate.preview.trimStart().startsWith('{')
+    && /"column_mapping"\s*:\s*\{/.test(candidate.preview) ? candidate : undefined;
+  const outputEntry = mapping ? {...entry, outputs_summary: Object.fromEntries(Object.entries(summaries || {}).filter(([key]) => key !== 'mapping'))} : entry;
+  const outputs = stepOutputEntries(outputEntry, key => ({ text: '文字结果', object: '数据结果', items: '逐项结果', item_statuses: '逐项状态', values: '整合结果' }[key] || '结果'))
     .filter(o => !((o.count === 0 || o.count === null) && ['', '[]', '{}'].includes(o.preview.trim())));
   const ownGrounding = stepGrounding(entry, grounding);
   const child = typeof entry.child_run_id === 'string' ? entry.child_run_id : null;
@@ -35,8 +44,9 @@ function NodeResult({ entry, purpose, grounding, sourceOwner }: {
   return <div className="space-y-2 rounded-md border p-3 text-sm">
     <p>{entry.label || '处理步骤'} · {entry.status === 'success' ? '已完成' : entry.status === 'failed' ? '失败' : '未完成'}</p>
     {entry.error_code && <p role="alert">{workflowV2ReasonMessage(entry.error_code, '这一步未能完成，请核对输入及该次运行。')}</p>}
-    <p className="text-xs text-muted-foreground">{inputs.length ? '输入与输出为运行记录中的有界摘要' : '输出为运行记录中的有界摘要；本步未记录可展示的输入摘要'}；完整结果请打开子运行。</p>
+    <p className="text-xs text-muted-foreground">{inputs.length ? '这里只显示本次输入和结果的部分摘要' : '这里只显示部分结果摘要，本步没有保存输入摘要'}；完整结果请打开对应运行。</p>
     {inputs.map(i => <p key={i.label}>{i.label}：{i.value}</p>)}
+    {mapping?.preview && <details className="text-xs text-muted-foreground"><summary className="cursor-pointer">查看本次表格的列设置</summary><pre className="mt-2 whitespace-pre-wrap break-words">{mapping.preview}</pre></details>}
     {outputs.map((o, i) => <p className="whitespace-pre-wrap" key={i}>{o.label}{o.count !== null ? ` · ${o.count} 条` : ''}：{o.preview || '仅数量摘要'}</p>)}
     {!outputs.length && <p className="text-muted-foreground">无可展示的结果摘要。</p>}
     {child && (purpose === 'studio_eval' ? <Button size="sm" variant="outline" onClick={() => void openChild()}>打开子运行完整结果</Button>

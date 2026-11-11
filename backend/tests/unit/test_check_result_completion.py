@@ -83,7 +83,7 @@ class CompletionTests(unittest.TestCase):
         self.assertEqual(normal['status'],'success')
         self.assertFalse(normal['retry_available'])
         self.assertEqual(batch_counts([normal['result_completion']])['label'],
-            '共 1 份 = 已完成 1（其中需人工 0） + 未完成 0 + 处理中 0')
+            '共 1 份 = 已完成 1（其中需人工 0） + 未完成 0 + 运行中 0')
         for stop in ('tool_call_repeated','findings_required','input_cap','cumulative_input_cap',
                      'max_steps','time_cap','model_attempt_cap','unknown_protective_stop'):
             trace = dict(agent_trace=dict(steps=[dict(tool='tool_loop_finalize',reason=stop)]))
@@ -323,7 +323,7 @@ class CompletionTests(unittest.TestCase):
         c = batch_counts(values)
         self.assertEqual((c['completed'],c['manual'],c['incomplete'],c['processing'],c['coverage_unknown']), (2,1,1,1,1))
         self.assertEqual(c['total'], c['completed']+c['coverage_unknown']+c['incomplete']+c['processing'])
-        self.assertEqual(c['label'], '共 5 份 = 已完成 2（其中需人工 1） + 覆盖待核对 1 + 未完成 1 + 处理中 1')
+        self.assertEqual(c['label'], '共 5 份 = 已完成 2（其中需人工 1） + 覆盖待核对 1 + 未完成 1 + 运行中 1')
 
     def test_checker_manual_is_not_technical_missing(self):
         r = dict(schema_version='check_runner/v1', units=[dict(status='decided')], checks=[],

@@ -256,7 +256,8 @@ class BatchReportTests(unittest.TestCase):
         doc = Document(root / saved['docx_path'])
         text = '\n'.join(p.text for p in doc.paragraphs)
         message = saved['runtime_limits']['message']
-        self.assertIn('16335', message)
+        self.assertIn('还有部分内容未处理完', message)
+        self.assertEqual(saved['runtime_limits']['hits'][0]['unfinished'][0]['remaining'], 16335)
         self.assertIn(message, text)
         self.assertIn('检查完成情况', text)
         self.assertIn('引用核验', text)

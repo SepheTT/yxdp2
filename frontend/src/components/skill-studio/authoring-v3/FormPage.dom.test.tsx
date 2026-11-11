@@ -558,10 +558,10 @@ test("all three processing choices on ① persist and the cards support the keyb
   fireEvent.keyDown(screen.getByRole("radio", { name: /一份材料/ }), { key: "ArrowRight" }); await settle();
   assert.equal(screen.getByRole("radio", { name: /表格逐行或分组/ }).getAttribute("aria-checked"), "true");
 });
-test("expired capability approval informs a member and does not block generating the record trial version", async () => {
+test("internal revalidation notice stays hidden from a member and does not block generating the record trial version", async () => {
   capabilityStale = true; trialRole = "member";
   await generate({ processing: "encounter" });
-  assert.ok(screen.getByText("这项能力在当前代码上尚未重新验收"));
+  assert.equal(screen.queryByText("程序更新后，这项能力还没有重新测试，请管理员安排验证。"), null);
   assert.ok(screen.getByTestId("authoring-trial"));
   assert.ok(calls.some(call => call.name === "generate"));
 });

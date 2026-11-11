@@ -27,7 +27,7 @@ fireEvent.click(view.getByText('查看出处'));
 assert.match(view.container.textContent || '',/资料一〔匹配说明〕/);
 assert.match(view.container.textContent || '',/实际交付正文/);
 assert.match(view.container.textContent || '',/表1.*第2行/);
-assert.match(view.container.textContent || '',/待人工核对/);
+assert.match(view.container.textContent || '',/未能找到对应原文，请人工核对/);
 fireEvent.click(view.getByRole('button',{name:'查看更多原文'}));
 assert.match(view.container.textContent || '',/授权原文 ref1/);
 cleanup();

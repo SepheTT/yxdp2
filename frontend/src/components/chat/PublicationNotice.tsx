@@ -7,8 +7,11 @@ export function reviewText(text: string): string {
 }
 export function VerificationStatus({outcome, issues=[], label, children}:{outcome?:string;issues?:PublicationIssue[];label?:string;children?:ReactNode}) {
   const count=new Set(issues.map((issue,i)=>issue.segment_id || `overall-${i}`)).size;
-  const status=label || (outcome==='published_with_notice' ? `部分内容未核实${count ? `（${count} 处）` : ''}` : outcome==='verified' ? '资料支持核验通过' : '未经独立核验，请核对原文');
+  const status=label || (outcome==='published_with_notice' ? `部分内容未核实${count ? `（${count} 处）` : ''}，请核对原文` : outcome==='verified' ? '回答与所引原文已核对' : outcome==='withheld' ? '回答未通过原文核对，内容未发布' : '尚未确认全部内容都有原文支持，请核对原文');
   return <p className="text-sm text-muted-foreground" data-testid="verification-status">{status}{children}</p>;
+}
+export function EnhancedVerificationStatus({verification}:{verification?: string}) {
+  return <p className="text-xs text-muted-foreground">增强核验 · {verification === 'performed' ? '已做额外内容核查，具体核实范围见回答标记' : verification === 'incomplete' ? '额外内容核查未完成，请核对原文' : '尚未确认额外内容核查是否完成，请核对原文'}</p>;
 }
 export function VerificationDetails({children}:{children:ReactNode}) {
   return <details data-testid="verification-details" className="text-sm text-muted-foreground"><summary className="cursor-pointer">核验详情</summary><div className="mt-3 space-y-3">{children}</div></details>;

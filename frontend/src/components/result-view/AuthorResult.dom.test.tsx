@@ -27,10 +27,10 @@ const { AuthorResult } = require("@/components/result-view/AuthorResult");
 
 function view(): any {
   return { schema: "result_view/v1", source: "author", kind: "row", show: "problems_only", state: "manual_required",
-    state_label: "待人工判断", reasons: ["有内容的出处没有对上本次已核对的依据"], notes: [],
+    state_label: "待人工判断", reasons: ["部分内容未能找到对应的已核实原文，请人工核对。"], notes: [],
     conclusion: { label: "结论", options: ["合理", "不合理"], value: "不合理", display: "待人工判断" },
     fields: [], sections: [], refs: {}, revision: 0, stale_edits: [], editable: true,
-    attention: [{text: '有内容的出处没有对上本次已核对的依据', sources: ['reasons'], group: 'manual'}] };
+    attention: [{text: '部分内容未能找到对应的已核实原文，请人工核对。', sources: ['reasons'], group: 'manual'}] };
 }
 afterEach(() => { cleanup(); edits.length = 0; downloads.length = 0; });
 
@@ -112,10 +112,10 @@ test("backend attention is authoritative and raw warnings never regenerate a fro
   assert.deepEqual(resultAttention(done, ["tool_runtime_protocol_error:tool_call_incomplete_finish_reason",
     "tool_call_protocol_recovered", "tool_loop_cumulative_input_cap_reached"]), []);
   assert.deepEqual(resultAttention(done, ["tool_runtime_protocol_error:tool_call_incomplete_finish_reason"]), []);
-  const projected = { ...done, attention: [{text: '运行中有一条系统提示', sources: ['warnings'], group: 'manual'}],
+  const projected = { ...done, attention: [{text: '本次有一条提醒未能说明具体原因，请联系管理员查看详情；使用结果前请核对原文。', sources: ['warnings'], group: 'manual'}],
     attention_technical: ['unknown_warning'] };
   render(<AuthorResult runId="r" view={projected} warnings={['unknown_warning']} />);
-  assert.equal(screen.getAllByText('运行中有一条系统提示').length, 1);
+  assert.equal(screen.getAllByText('本次有一条提醒未能说明具体原因，请联系管理员查看详情；使用结果前请核对原文。').length, 1);
   assert.ok(screen.getByText('unknown_warning').closest('details'));
 });
 
@@ -125,14 +125,14 @@ test("a report keeps prose and tables intact and collects manual reasons after i
   report.sections[0].unverified = true;
   report.sections[0].text = "| 方面 | 评价 |\n|---|---|\n| 有效性 | 合理 |";
   report.sections.push({ key: "s2", title: "总结", text: "最后一段原文", sources: [], unverified: false });
-  report.attention = [{text: '申诉理由：这一段的出处没有对上本次已核对的依据', sources: ['unverified'], group: 'manual'}];
+  report.attention = [{text: '申诉理由：未能找到对应的已核实原文，请人工核对。', sources: ['unverified'], group: 'manual'}];
   const box = render(<AuthorResult runId="run-1" view={report} />);
   const footer = box.getByRole("region", { name: "需人工核实" });
   const body = box.getByText(report.sections[0].text, { exact: true, normalizer: (s: string) => s });
   assert.equal(body.textContent, report.sections[0].text);
   assert.ok(body.closest("section")!.querySelector("h3")!.parentElement!.textContent!.includes("待人工判断"));
   assert.ok(box.getByText("最后一段原文").compareDocumentPosition(footer) & Node.DOCUMENT_POSITION_FOLLOWING);
-  assert.ok(footer.textContent!.includes("申诉理由：这一段的出处没有对上本次已核对的依据"));
+  assert.ok(footer.textContent!.includes("申诉理由：未能找到对应的已核实原文，请人工核对。"));
   const { sectionsWordHtml } = require("./AuthorResult");
   const html = sectionsWordHtml(report);
   assert.ok(html.indexOf("需人工核实") > html.indexOf("最后一段原文"));

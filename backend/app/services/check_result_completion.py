@@ -9,7 +9,7 @@ import re
 
 from app.services.runtime_limits import stop_label, pending_reason
 
-ACTIVE = {'pending', 'queued', 'running', 'retrying'}
+ACTIVE = {'pending', 'queued', 'running', 'retrying', 'enqueueing', 'cancel_requested', 'cancelling'}
 FAILED = {'failed', 'error', 'cancelled', 'stopped', 'blocked'}
 TECHNICAL = {'not_submitted', 'invalid_submission', 'call_failed'}
 SECTION_REASONS = dict(boundary_pending='边界待补', unread_source='原文尚未完整交付',
@@ -365,7 +365,7 @@ def derive(report=None, *, status=None, trace=None, reason=None, version=None):
     if interrupted and not pending:
         pending.append(_pending('本次检查', '运行中断，未形成完整检查结论'))
     if status in ACTIVE:
-        state, label = 'processing', '处理中'
+        state, label = 'processing', '运行中'
     elif pending or interrupted:
         state, label = 'incomplete', '未完成'
     elif question_scoped_delivery(report, version) and material_delivery_missing(report):
@@ -404,7 +404,7 @@ def batch_counts(completions):
             counts['incomplete'] += 1
     counts['label'] = (f"共 {counts['total']} 份 = 已完成 {counts['completed']}（其中需人工 {counts['manual']}）"
         + (f" + 覆盖待核对 {counts['coverage_unknown']}" if counts['coverage_unknown'] else '')
-        + f" + 未完成 {counts['incomplete']} + 处理中 {counts['processing']}")
+        + f" + 未完成 {counts['incomplete']} + 运行中 {counts['processing']}")
     return counts
 
 

@@ -98,6 +98,7 @@ def append_host_accounting(document, rows, *, report_limit_hits=None):
     counts = Counter(row_bucket(r) for r in rows)
     doc.add_heading('处理记录与检查限制', level=1)
     doc.add_paragraph(f"对象共 {len(rows)} 个；发现问题 {counts['problem']} 个；需人工 {counts['manual']} 个；"
+                      + (f"运行中 {counts['running']} 个；" if counts['running'] else '') +
                       f"未完成 {counts['not_finished']} 个；未发现问题 {counts['clear']} 个。以逐对象明细和原文为准。")
     for row in rows:
         explanation = attention_explanation(row.get('view') or {})

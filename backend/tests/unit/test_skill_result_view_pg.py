@@ -51,7 +51,7 @@ class ResultViewTests(unittest.TestCase):
                 VALUES (%s,%s,%s,%s,%s)''', (self.wrapper, self.skill_id, 'batch', json.dumps(dict(frozen_dependencies=dict(
                     skills=dict(judge=dict(skill_id=self.skill_id, skill_version_id=self.reviewer))))), now))
             execute(conn, '''INSERT INTO general_runs(run_id, skill_id, skill_version_id, user_id, input_text, status, created_at)
-                VALUES (%s,%s,%s,%s,%s,%s,%s)''', (self.parent, self.skill_id, self.wrapper, 'u1', '', 'success', now))
+                VALUES (%s,%s,%s,%s,%s,%s,%s)''', (self.parent, self.skill_id, self.wrapper, 'u1', '', 'running', now))
             for index, (child, result) in enumerate(zip(self.children, results)):
                 execute(conn, '''INSERT INTO general_runs(run_id, skill_id, skill_version_id, user_id, input_text, inputs_json,
                     options_json, status, created_at, parent_run_id, author_result_json) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)''',
@@ -73,7 +73,7 @@ class ResultViewTests(unittest.TestCase):
             conn.commit()
             view = views.batch_view(conn, self.parent, user_id='u1', role='reviewer')
             only = views.batch_view(conn, self.parent, user_id='u1', role='reviewer', display='合理')
-        self.assertEqual(view['counts'], {'problem': 0, 'manual': 3, 'not_finished': 1, 'clear': 0})
+        self.assertEqual(view['counts'], {'problem': 0, 'manual': 3, 'running': 1, 'not_finished': 0, 'clear': 0})
         self.assertTrue(view['unfinished'])
         self.assertEqual([r['label'] for r in view['rows']], ['处方1', '处方2', '处方3', '处方4'])
         self.assertEqual(view['rows'][2]['view']['conclusion']['edit']['original'], '待人工判断')
@@ -139,7 +139,7 @@ class ResultViewTests(unittest.TestCase):
             conn.commit()
             view = views.batch_view(conn, self.parent, user_id='u1', role='reviewer')
             single = views.run_view(conn, self.children[1], user_id='u1', role='reviewer')
-        self.assertEqual(view['counts'], {'problem': 0, 'manual': 3, 'not_finished': 1, 'clear': 0})
+        self.assertEqual(view['counts'], {'problem': 0, 'manual': 3, 'running': 1, 'not_finished': 0, 'clear': 0})
         # Only objects already counted under "manual" can be split off as manual conclusions.
         self.assertEqual(view['completion_counts']['manual_conclusion'], 0)
         self.assertEqual((single['conclusion']['display'], single['conclusion']['value']), ('待人工判断', '合理'))
@@ -183,6 +183,7 @@ class ResultViewTests(unittest.TestCase):
 
     def test_single_view_access_and_legacy_fallback(self):
         with get_conn() as conn:
+            execute(conn, "UPDATE general_runs SET status='success' WHERE run_id=%s", (self.parent,))
             self.migrate(conn)
             mine = views.run_view(conn, self.children[0], user_id='u1', role='reviewer')
             legacy = views.run_view(conn, self.parent, user_id='u1', role='reviewer')

@@ -77,10 +77,10 @@ const restored=JSON.parse(JSON.stringify({...result,engine:'source_qa',facts:[],
   answer_segments:[{segment_id:'segment-1',text:'完整清单[S1]',handwriting_notices:['引用原文含未识别的手写内容']}],
   citations:[{citation:'S1',source_ref:'s',version_id:'v',page_no:3,excerpt:'原文'}]}));
 const restoredHtml=renderToStaticMarkup(<PatientRecordAnswer result={restored} onPage={()=>{}}/>);
-assert.ok(restoredHtml.includes('本答案未经独立核验，请对照原文与原页'));
-assert.ok(restoredHtml.indexOf('完整清单')<restoredHtml.indexOf('本答案未经独立核验'));
+assert.ok(restoredHtml.includes('尚未确认全部内容都有原文支持，请对照原文与原页。'));
+assert.ok(restoredHtml.indexOf('完整清单')<restoredHtml.indexOf('尚未确认全部内容都有原文支持，请对照原文与原页。'));
 assert.ok(restoredHtml.includes('data-testid="verification-status"'));
-assert.ok(restoredHtml.includes('未经独立核验，请核对原文'));
+assert.ok(restoredHtml.includes('尚未确认全部内容都有原文支持，请核对原文'));
 assert.ok(restoredHtml.includes('看原页'));
 assert.ok(restoredHtml.includes('引用原文含未识别的手写内容'));
 console.log('PatientRecordAnswer unverified history: passed');

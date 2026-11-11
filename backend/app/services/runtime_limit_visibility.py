@@ -487,9 +487,8 @@ def message(entries, *, report=None, completion=None, version=None):
         known = next((u for u in unfinished if u.get('known') and type(u.get('remaining')) is int and u['remaining'] > 0), None)
         if known:
             kind = (known.get('scope_ref') or {}).get('kind')
-            suffix = ('字' if entry.get('unit') == 'chars' else '条必需材料' if kind == 'required_material_objects'
-                else '条材料' if kind == 'material_objects' else '项')
-            text += f"；尚有{known['remaining']}{suffix}未完成"
+            suffix = ('条必需材料' if kind == 'required_material_objects' else '条材料' if kind == 'material_objects' else '项')
+            text += '；还有部分内容未处理完' if entry.get('unit') == 'chars' else f"；尚有{known['remaining']}{suffix}未完成"
         elif any(not u.get('known') for u in unfinished):
             text += '；材料清单为空，检查范围未知' if expected == 0 else '；未完成范围的数量暂时无法确定'
         if model_gap:

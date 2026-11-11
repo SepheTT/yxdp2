@@ -2,6 +2,7 @@
 import React, { useEffect, useState } from "react";
 import { getRuntimeCapabilityCatalog, type RuntimeCapabilityCatalog, type CatalogCategory } from "@/lib/api";
 import { PageSectionCard } from "@/components/shared/PageSectionCard";
+import { useAuth } from "@/lib/auth-context";
 
 export const CATALOG_CATEGORY_LABELS: Record<CatalogCategory, string> = {
   input: "输入类型", material: "材料获取", knowledge: "知识", computation: "计算",
@@ -10,6 +11,8 @@ export const CATALOG_CATEGORY_LABELS: Record<CatalogCategory, string> = {
 const STATUS = { trial: "试用 · 真实业务待验收", accepted: "已验收", unavailable: "当前不可用" };
 
 export function RuntimeCapabilityCatalogSection() {
+  const { user } = useAuth();
+  const admin = user?.role === 'admin';
   const [catalog, setCatalog] = useState<RuntimeCapabilityCatalog | null>(null);
   const [error, setError] = useState("");
   useEffect(() => {
@@ -26,8 +29,8 @@ export function RuntimeCapabilityCatalogSection() {
           <h3 className="font-semibold">{CATALOG_CATEGORY_LABELS[category]}</h3>
           {!catalog.entries.some((e) => e.category === category) ? <p className="text-sm text-muted-foreground">当前没有对你开放的条目。</p> :
             catalog.entries.filter((e) => e.category === category).map((entry) => <article key={`${entry.id}:${entry.version}:${entry.variant ?? ""}`} className="rounded-md border p-4 space-y-2">
-              <div className="flex flex-wrap justify-between gap-2"><h4 className="font-medium">{entry.label}</h4><span className="text-sm">{entry.status === "accepted" && entry.acceptance_stale ? "已批准·待重新验收" : STATUS[entry.status]} · {entry.selectable ? "满足前提可选择" : "不可选择"}</span></div>
-              {entry.acceptance_stale && <p role="status" className="text-sm text-muted-foreground">这项能力在当前代码上尚未重新验收</p>}
+              <div className="flex flex-wrap justify-between gap-2"><h4 className="font-medium">{entry.label}</h4><span className="text-sm">{admin && entry.status === "accepted" && entry.acceptance_stale ? "已批准·更新后待测试" : STATUS[entry.status]} · {entry.selectable ? "满足前提可选择" : "不可选择"}</span></div>
+              {admin && entry.acceptance_stale && <p role="status" className="text-sm text-muted-foreground">程序更新后，这项能力还没有重新测试，请管理员安排验证。</p>}
               <dl className="text-sm grid gap-1">
                 <div><dt className="inline font-medium">能做什么：</dt><dd className="inline">{entry.explanation.what}</dd></div>
                 <div><dt className="inline font-medium">何时用：</dt><dd className="inline">{entry.explanation.when}</dd></div>
