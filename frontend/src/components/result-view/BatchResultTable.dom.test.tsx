@@ -67,10 +67,14 @@ test('four fixed buckets show server summaries and export the selected bucket', 
 test('active objects are counted and filtered as running, then move to unfinished when stopped', async()=>{
   responseOverride = {schema:'result_view/v1',source:'batch',run_id:'b',total:2,
     counts:{running:2,not_finished:0},offset:0,unfinished:true,shape:null,
-    rows:[0,1].map(i=>({item_index:i,label:`对象${i}`,bucket:'running',state:'running',display:'运行中',summary:'运行中',view:null}))};
+    rows:[0,1].map(i=>({item_index:i,label:`对象${i}`,bucket:'running',state:'running',display:'运行中',summary:'',view:null}))};
   const {rerender} = render(<BatchResultTable runId="b" refreshKey={0} legacyDetail={()=>null}/>);
   await act(async()=>calls.at(-1)!.finish());
   assert.ok(screen.getByText('2 份：有问题 0、需人工 0、运行中 2、未完成 0、正常 0'));
+  for (const row of document.querySelectorAll('tbody tr')) {
+    assert.equal(row.children[1].textContent, '运行中');
+    assert.equal(row.children[2].textContent, '');
+  }
   fireEvent.click(screen.getByRole('button',{name:'运行中 2'}));
   await act(async()=>calls.at(-1)!.finish());
   assert.equal(calls.at(-1)!.display,'running');

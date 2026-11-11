@@ -24,18 +24,19 @@ export function BatchCheckSummary({ runId, runStatus, embedded = false, onReady,
   useEffect(() => {setDecisionFilter({display:'',problem:'',offset:0});}, [runId]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const refresh = useCallback(async () => {
-    // Drop the old details before each live authorization check.
+  const refresh = useCallback(async (background = false) => {
     const number = ++request.current;
-    setSummary(null); setError(''); onReady?.(false);
+    // Poll in place; initial/manual reads still clear details before checking access.
+    if (!background) { setSummary(null); onReady?.(false); }
+    setError('');
     try { const value = await getBatchCheckSummary(runId); if (number === request.current) { setSummary(value); onReady?.(true); } }
-    catch { if (number === request.current) setError('无法读取批次详情，请核对当前病历访问权限。'); }
+    catch { if (number === request.current) { setSummary(null); onReady?.(false); setError('无法读取批次详情，请核对当前病历访问权限。'); } }
   }, [runId, onReady]);
   useEffect(() => { void refresh(); return () => { request.current++; }; }, [refresh]);
   const status = summary?.status || runStatus;
   useEffect(() => {
     if (!status || isTerminalSkillRunStatus(status)) return;
-    const timer = window.setInterval(() => void refresh(), 4000);
+    const timer = window.setInterval(() => void refresh(true), 4000);
     return () => window.clearInterval(timer);
   }, [status, refresh]);
   const canExecute = canExecuteOwnedRun(user, summary?.owner_user_id);

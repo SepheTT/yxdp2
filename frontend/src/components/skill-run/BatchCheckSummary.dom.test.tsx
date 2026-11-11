@@ -10,6 +10,15 @@ for (const [key, value] of Object.entries({ window: dom.window, document: dom.wi
   getComputedStyle: dom.window.getComputedStyle.bind(dom.window),
 })) Object.defineProperty(globalThis, key, { value, configurable: true });
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true, React });
+const timers = new Map<number, () => void>();
+const timerDelays = new Map<number, number>();
+let timerNumber = 0;
+window.setInterval = ((callback: () => void, delay: number) => {
+  timers.set(++timerNumber, callback);
+  timerDelays.set(timerNumber, delay);
+  return timerNumber;
+}) as typeof window.setInterval;
+window.clearInterval = ((id: number) => { timers.delete(id); timerDelays.delete(id); }) as typeof window.clearInterval;
 function mock(path: string, exports: object) {
   const id = require.resolve(path);
   require.cache[id] = { id, filename: id, loaded: true, exports } as never;
@@ -27,23 +36,29 @@ const summary = { owner_user_id: 'test-owner', kind: "encounter_batch_summary_v1
       ledger_status: "partial", expected_complete: false, report_url: "/skill-runs/unchecked", issues: [] },
   ] };
 let denied = false;
+let holdReads = false;
+const pendingReads: { runId: string; resolve: (value: typeof summary) => void; reject: (error: Error) => void }[] = [];
 // The batch table reads one row per record from the result view; rows mirror the same synthetic records.
 const displays: Record<string, string> = { not_applicable: "未见问题", not_completed: "没查成" };
-function resultView() {
+function resultView(display?: string | null) {
   const rows = summary.items.map((item) => ({ item_index: item.item_index, label: item.record_label, child_run_id: null,
     state: item.status === "not_completed" ? "not_checked" : "legacy", bucket: item.status === "not_completed" ? "not_finished" : "clear", display: displays[item.status], view: null }));
   const counts: Record<string, number> = {problem:0,manual:0,not_finished:0,clear:0};
   for (const row of rows) counts[row.bucket]++;
-  return { schema: "result_view/v1", source: "batch", run_id: "batch", total: rows.length, counts, filtered: rows.length,
-    offset: 0, rows, shape: null, unfinished: false };
+  const picked = rows.filter(row => !display || row.bucket === display);
+  return { schema: "result_view/v1", source: "batch", run_id: "batch", total: rows.length, counts, filtered: picked.length,
+    offset: 0, rows: picked, shape: null, unfinished: false };
 }
-mock("@/lib/api", { getBatchReport: async () => ({status: "not_supported", can_generate: false}), getBatchCheckSummary: async () => { if (denied) throw new Error("revoked"); return summary; },
-  getResultViewItems: async () => resultView() });
+mock("@/lib/api", { getBatchReport: async () => ({status: "not_supported", can_generate: false}), getBatchCheckSummary: async (runId: string) => {
+  if (holdReads) return new Promise<typeof summary>((resolve, reject) => pendingReads.push({runId, resolve, reject}));
+  if (denied) throw new Error("revoked"); return summary;
+},
+  getResultViewItems: async (_runId: string, query: {display?: string | null}) => resultView(query.display) });
 mock("next/link", { __esModule: true, default: ({ href, children }: any) => <a href={href}>{children}</a> });
 const { canExecuteOwnedRun } = require('@/lib/auth-context');
 mock('@/lib/auth-context', { useAuth: () => ({ user: { user_id: 'test-owner', role: 'member' } }), canExecuteOwnedRun });
 const { BatchCheckSummary } = require("./BatchCheckSummary");
-const { render, cleanup, waitFor, fireEvent, screen, within } = require("@testing-library/react");
+const { render, cleanup, waitFor, fireEvent, screen, within, act } = require("@testing-library/react");
 void (async () => {
   const view = render(<BatchCheckSummary runId="batch" />);
   await waitFor(() => assert.ok(view.getByRole("region", { name: "汇总报告" })));
@@ -80,6 +95,67 @@ void (async () => {
   await waitFor(() => assert.ok(view.getByRole("alert")));
   assert.equal(view.queryByTestId("batch-result-table"), null);
   assert.equal(rows(), 0);
+  cleanup();
+
+  denied = false; summary.status = 'running';
+  const ready: boolean[] = [];
+  const onReady = (value: boolean) => ready.push(value);
+  const running = render(<BatchCheckSummary runId="batch" onReady={onReady} />);
+  await waitFor(() => assert.ok(running.getByTestId('batch-result-table')));
+  await waitFor(() => assert.equal(timers.size, 1));
+  assert.deepEqual([...timerDelays.values()], [4000]);
+  const table = running.getByTestId('batch-result-table');
+  fireEvent.click(running.getByRole('button', {name: '未完成 1'}));
+  await waitFor(() => assert.equal(running.container.querySelectorAll('tbody tr').length, 1));
+  const readyBeforePoll = ready.length;
+  holdReads = true;
+  await act(async () => { timers.values().next().value!(); });
+  assert.equal(pendingReads.length, 1);
+  assert.ok(!running.queryByText('正在读取批次…'), 'background reads retain the summary');
+  assert.ok(!running.queryByText('正在读取结果…'));
+  assert.ok(running.getByTestId('batch-result-table') === table, 'polling must not unmount the table');
+  assert.equal(ready.length, readyBeforePoll, 'polling must not hide the parent result area');
+  await act(async () => pendingReads.shift()!.resolve({...summary}));
+  assert.ok(running.getByTestId('batch-result-table') === table);
+  assert.equal(running.container.querySelectorAll('tbody tr').length, 1, 'selected filter survives polling');
+
+  // The existing request sequence discards an older response even during background reads.
+  await act(async () => { timers.values().next().value!(); });
+  await act(async () => { timers.values().next().value!(); });
+  const older = pendingReads.shift()!, newer = pendingReads.shift()!;
+  await act(async () => newer.resolve({...summary}));
+  await act(async () => older.reject(new Error('outdated denial')));
+  assert.ok(!running.queryByRole('alert'));
+  assert.ok(running.getByTestId('batch-result-table') === table);
+
+  // A current authorization failure still clears results and notifies the parent.
+  await act(async () => { timers.values().next().value!(); });
+  await act(async () => pendingReads.shift()!.reject(new Error('revoked')));
+  assert.equal(running.getByRole('alert').textContent, '无法读取批次详情，请核对当前病历访问权限。');
+  assert.equal(running.queryByTestId('batch-result-table'), null);
+  assert.equal(ready.at(-1), false);
+
+  holdReads = false;
+  fireEvent.click(running.getByRole('button', {name: '刷新结果'}));
+  await waitFor(() => assert.ok(running.getByTestId('batch-result-table')));
+  holdReads = true;
+  fireEvent.click(running.getByRole('button', {name: '刷新结果'}));
+  assert.ok(running.getByText('正在读取批次…'), 'manual refresh retains its existing reset behavior');
+  assert.equal(running.queryByTestId('batch-result-table'), null);
+  await act(async () => pendingReads.shift()!.resolve({...summary}));
+  await waitFor(() => assert.ok(running.getByTestId('batch-result-table')));
+
+  await act(async () => { timers.values().next().value!(); });
+  const previousRun = pendingReads.shift()!;
+  running.rerender(<BatchCheckSummary runId="other-batch" onReady={onReady} />);
+  assert.ok(running.getByText('正在读取批次…'), 'a new run clears the previous results');
+  assert.equal(running.queryByTestId('batch-result-table'), null);
+  assert.equal(pendingReads[0].runId, 'other-batch');
+  await act(async () => previousRun.resolve({...summary, status: 'success'}));
+  assert.equal(running.queryByTestId('batch-result-table'), null, 'the previous run response is ignored');
+  await act(async () => pendingReads.shift()!.resolve({...summary, status: 'success'}));
+  await waitFor(() => assert.ok(running.getByTestId('batch-result-table')));
+  await waitFor(() => assert.equal(timers.size, 0));
   cleanup();
   console.log("Batch summary DOM: table counts, per-record sheet links, collapsed notes/toggle, absent/empty notes and revoked-access refresh passed");
 })().catch((error) => { cleanup(); console.error(error); process.exitCode = 1; });

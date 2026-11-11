@@ -84,7 +84,9 @@ class ResultPageTests(unittest.TestCase):
         row['state'] = 'not_checked'; row['reasons'] = ['模型调用失败。第二句']
         self.assertEqual(views.project_batch_row(row)['summary'], '未完成：模型调用失败')
         row['state'] = 'running'; row['display'] = '运行中'; row['reasons'] = []
-        self.assertIn('运行中', views.project_batch_row(row)['summary'])
+        projected = views.project_batch_row(row)
+        self.assertEqual(projected['display'], '运行中')
+        self.assertEqual(projected['summary'], '')
 
     def test_counts_filter_and_export_pick_the_same_exclusive_rows(self):
         rows = []
