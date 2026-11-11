@@ -80,6 +80,17 @@ All AI agents and developers working in this repository must follow these rules:
 - **部署到任何一台之前，必须先得到用户对这一次部署的确认**（用户 2026-11-10：“部署中间机前与我确认”）。两机上会改变已有数据的修复或重建，随部署一起问；删除或覆盖已有数据先问。
 - 新功能先在本机验证通过再上机；部署前先备份。
 
+### 用户问“做过什么、没做什么、定了没做、试过什么”时去哪查
+
+不用等用户说“接手”，日常对话也照此办：
+
+1. 现状、进行中、待问、**已定未做**、暂缓：Claude 交接记录 `~/.claude/projects/-Users-ryan-Documents-dev-vscodeprjs-yxdp2/memory/MEMORY.md` 和它链接的条目文件。
+2. 历史、关键决定的来龙去脉、试过不行的路：`docs/handoff/HISTORY.md`；实验数字看条目里链接的报告。
+3. 用户原话、当时怎么问怎么答、记录里没写的细节：先运行 `python3 -I ~/.yxdp2/handoff/bin/build_digest.py`（增量，十几秒），再 `grep -rn 关键词 ~/.yxdp2/handoff/digest/`。这是 Claude 与 Codex 全部本项目对话的精简存档（用户原话、压缩摘要、选择题回答、每轮结论；对话原文 30 天后会被删，存档不删），可能含病历内容，只在本机看。
+4. 说出口前对照 git、PR、报告、数据库核实；记录和现场不一致，以现场为准并当场改记录。
+
+Codex 自带记忆（`~/.codex/memories`）里本项目内容截至 2026-10，只含 Codex 自己做过的活；与上面这些冲突时以上面为准。
+
 ### 接手（Claude Code ⇄ Codex）
 
 用户说“接手”时，按 work-continuity 技能（`~/.agents/skills/work-continuity/`）做：找到对方的记录 → 对照现场核实 → 在原授权范围内继续。记录只是线索，动手前对照 git、代码、数据库和正在跑的任务核实。本项目的记录位置：
