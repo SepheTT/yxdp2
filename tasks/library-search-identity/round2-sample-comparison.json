@@ -1,0 +1,75 @@
+{
+  "basis": "User supplied source fragments; truncated formulas/compound tails completed only as regression fixtures, not full remote-document replay.",
+  "samples": [
+    {
+      "doc_id_prefix": "879a5c27",
+      "input_fragment": "2 \\mathrm{ml}: 10 \\mathrm{mg}",
+      "old_v5": null,
+      "new_v6": [
+        "2ml:10mg"
+      ]
+    },
+    {
+      "doc_id_prefix": "ff6f76eb",
+      "input_fragment": "20\\mu \\mathrm{g}(9000\\mathrm{U})",
+      "old_v5": null,
+      "new_v6": [
+        "20μg(9000U)"
+      ]
+    },
+    {
+      "doc_id_prefix": "509897d5",
+      "input_fragment": "乌美溴铵（以乌美铵计）62.5\\mug 与三苯乙酸维兰特罗（以维兰特罗计）25\\",
+      "old_v5": null,
+      "new_v6": [
+        "乌美溴铵(以乌美铵计)62.5μg 与三苯乙酸维兰特罗(以维兰特罗计)25μg"
+      ]
+    },
+    {
+      "doc_id_prefix": "bf6225ad",
+      "input_fragment": "50万单位",
+      "old_v5": null,
+      "new_v6": [
+        "50万单位"
+      ]
+    },
+    {
+      "doc_id_prefix": "871183db",
+      "input_fragment": "2ml:10mg(按 $C_{14}H_{22}ClN_{3}O_{2}$计)\n",
+      "old_v5": null,
+      "new_v6": [
+        "2ml:10mg(按 C14H22ClN3O2计)"
+      ]
+    },
+    {
+      "doc_id_prefix": "3d7276b7",
+      "input_fragment": "本品为复方制剂，每袋含：聚乙二醇 4000 64g，硫酸钠 5.7g，氯化钠 1",
+      "old_v5": null,
+      "new_v6": [
+        "本品为复方制剂，每袋含：聚乙二醇 4000 64g，硫酸钠 5.7g，氯化钠 1.46g"
+      ]
+    },
+    {
+      "doc_id_prefix": "be4241ff",
+      "input_fragment": "50mg\n米格列醇每次于正餐开始时服用，需遵医嘱",
+      "old_v5": null,
+      "new_v6": null
+    },
+    {
+      "doc_id_prefix": "af8a6e65",
+      "input_fragment": "0.5g（按C_{10}H_{20}FN_{3}O_{4}计\n1. 医院获得性肺",
+      "old_v5": [
+        "0.5g(按C_{10}H_{20}FN_{3}O_{4}计1. 医院获得性肺炎"
+      ],
+      "new_v6": null
+    },
+    {
+      "doc_id_prefix": "same_pattern",
+      "input_fragment": "$2 \\rm{~ m L}: 10 \\text{mg}$",
+      "old_v5": null,
+      "new_v6": [
+        "2mL:10mg"
+      ]
+    }
+  ]
+}

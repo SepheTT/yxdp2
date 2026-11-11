@@ -12,7 +12,7 @@ from functools import lru_cache
 from app.retrieval.linearrag.medical_ner import _load_dictionary_sections
 from app.services.document_retrieval_projection_service import chunk_text_hash
 
-EXTRACTOR_VERSION = 'document_identity/v4'
+EXTRACTOR_VERSION = 'document_identity/v7'
 PRODUCT_FIELDS = ('generic_name', 'brand_name', 'manufacturer', 'marketing_authorization_holder',
                   'ingredient_qualifier', 'dosage_form', 'specifications', 'approval_number', 'revision_date')
 
@@ -120,9 +120,66 @@ def _store(card, field, value, spans, start, end, row):
     return True
 
 
-_LABEL_PREFIX = re.compile(r'^(?:(?:企业名称|生产企业|上市许可持有人|名称|通用名称|商品名称|商品名)\s*[:：]\s*)+')
+_LABEL_SEPARATOR = r'\s*[:：;；]\s*'
+_LABEL_PREFIX = re.compile(r'^(?:(?:企业名称|生产企业|上市许可持有人|名称|通用名称|商品名称|商品名)'+_LABEL_SEPARATOR+r')+')
 _APPROVAL = re.compile(r'国药准字\s*([A-Z]{1,2})\s*(\d{8})(?!\d)', re.I)
-_SPEC = re.compile(r'\d+(?:\.\d+)?\s*(?:mg|μg|ug|mcg|g|ml|l|IU|单位|毫克|微克|克|毫升|升|%)', re.I)
+_SPEC = re.compile(r'\d+(?:\.\d+)?(?:[⁺⁻]?[⁰¹²³⁴⁵⁶⁷⁸⁹]+)?\s*(?:万\s*(?:单位|IU|U)|mg|μg|ug|mcg|g|ml|l|IU|U|单位|毫克|微克|克|毫升|升|%)', re.I)
+_SCRIPT_TABLES = {
+    '_': str.maketrans('0123456789+-−=()', '₀₁₂₃₄₅₆₇₈₉₊₋₋₌₍₎'),
+    '^': str.maketrans('0123456789+-−=()', '⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁻⁼⁽⁾'),
+}
+_FORMULA_SYMBOLS = {'cdot': '·', 'times': '×', 'sim': '～', '%': '%', 'mu': 'μ',
+                    'geq': '≥', 'ge': '≥', 'leq': '≤', 'le': '≤', 'pm': '±'}
+
+
+def _specification_script(match):
+    content = (match[2] if match[2] is not None else match[3]).strip()
+    table = _SCRIPT_TABLES[match[1]]
+    if not content:
+        return match[0]  # Malformed empty scripts retain braces and fail validation.
+    if all(ord(character) in table for character in content):
+        return content.translate(table)
+    return match[1]+'('+content+')'
+
+
+def _plain_specification_markup(value):
+    # Formatting wrappers/operators follow the existing OCR helpers, but script
+    # levels must survive: 10^8 is not 108. Each pass removes inner markup, so
+    # nested wrappers terminate at a fixed point without discarding unknowns.
+    # Only stored values change; source text/ranges used by anchors stay intact.
+    while True:
+        previous = value
+        value = re.sub(r'\\(?:mathrm|text|rm)\s*\{([^{}]*)\}',
+                       lambda m: m[1].replace('~', ' ').strip(), value)
+        value = re.sub(r'([_^])\s*(?:\{([^{}]*)\}|([+\-−]?\d+))', _specification_script, value)
+        value = re.sub(r'\\mu\s*g\b', 'μg', value)
+        value = re.sub(r'\\([A-Za-z]+|%)', lambda m: _FORMULA_SYMBOLS.get(m[1], m[0]), value)
+        value = value.replace('$', '')
+        if value == previous:
+            break
+    # OCR may put spaces inside a unit, e.g. \\mathrm{~ m L}.
+    return re.sub(r'(?<=[0-9⁰¹²³⁴⁵⁶⁷⁸⁹])\s*((?:m\s*c\s*g|m\s*[lg]|[μu]\s*g|I\s*U|g|l))\b',
+                  lambda m: re.sub(r'\s+', '', m[1]), value, flags=re.I)
+
+
+def _specification_parts(value):
+    # A wrapped formula/strength is one specification, not a second unitless item.
+    # Semicolons remain item boundaries; only empty items and clear wraps are joined.
+    for item in re.split(r'[；;]+', value):
+        parts = []
+        for line in item.splitlines():
+            line = line.strip()
+            if not line or re.fullmatch(r'(?:表格行|表题|表注)\s*[:：]', line):
+                continue
+            formula_tail = re.fullmatch(r'[A-Za-z0-9₀₁₂₃₄₅₆₇₈₉⁰¹²³⁴⁵⁶⁷⁸⁹₊₋₌⁺⁻⁼\s.+·×\-]*计[）)][。.]?', line)
+            open_parenthesis = parts and parts[-1].count('(') + parts[-1].count('（') > parts[-1].count(')') + parts[-1].count('）')
+            if parts and ((open_parenthesis and formula_tail)
+                          or (re.search(r'[:：/×]$', parts[-1]) and _SPEC.search(line))
+                          or re.match(r'^[（(]\s*按', line)):
+                parts[-1] += (' ' if re.search(r'[A-Za-z0-9]$', parts[-1]) else '') + line
+            else:
+                parts.append(line)
+        yield from parts
 
 
 def clean_product(field, raw):
@@ -131,15 +188,18 @@ def clean_product(field, raw):
         numbers = list(dict.fromkeys('国药准字'+m[1].upper()+m[2] for m in _APPROVAL.finditer(value)))
         return numbers[0] if len(numbers) == 1 else None
     if field == 'specifications':
+        value = _plain_specification_markup(value)
         values = []
-        for part in re.split(r'[；;\n]+', value):
+        for part in _specification_parts(value):
             part = re.sub(r'^\s*(?:[（(]\d+[）)]|\d+[、.]\s*(?!\d))\s*', '', part).strip()
             part = re.sub(r'\s+', ' ', part).replace('（', '(').replace('）', ')')
             part = re.sub(r'(?<=\d)\s+(?=(?:mg|g|ml|μg|IU)\b)', '', part, flags=re.I)
             part = re.sub(r'\s*([/:：()])\s*', r'\1', part)
-            # Do not accept narrative, markup, or a strength mixed with approval/organization fields.
+            # Keep the existing contamination/length gates after OCR normalization.
+            # Reject image paths and split numeric scripts rather than guessing digits.
             if (not _SPEC.search(part) or len(part) > 120
-                    or re.search(r'<|>|准字|企业|地址|电话|生产|持有人|适应|用法|药品|见|如下', part)):
+                    or re.search(r'[\\{}<>]|准字|企业|地址|电话|生产|持有人|适应|用法|药品|见|如下', part)
+                    or re.search(r'(?:lateximages|images)/[0-9a-f]{8,}|[_^]\([0-9 ]+\)', part, re.I)):
                 return None
             if part not in values:
                 values.append(part)
@@ -161,10 +221,10 @@ def _product_matches(text, sections, field):
              'manufacturer': ('生产企业',), 'marketing_authorization_holder': ('上市许可持有人',),
              'approval_number': ('批准文号',), 'specifications': ('规格',),
              'ingredient_qualifier': ('成份', '成分')}
-    patterns = {'generic_name': r'通用名称\s*[:：]\s*([^\n]+)',
-                'brand_name': r'(?:商品名称|商品名)\s*[:：]\s*([^\n]+)',
-                'manufacturer': r'((?:企业名称|生产企业|名称)\s*[:：]\s*[^\n]+)',
-                'marketing_authorization_holder': r'((?:企业名称|名称)\s*[:：]\s*[^\n]+)',
+    patterns = {'generic_name': r'通用名称'+_LABEL_SEPARATOR+r'([^\n]+)',
+                'brand_name': r'(?:商品名称|商品名)'+_LABEL_SEPARATOR+r'([^\n]+)',
+                'manufacturer': r'((?:企业名称|生产企业|名称)'+_LABEL_SEPARATOR+r'[^\n]+)',
+                'marketing_authorization_holder': r'((?:企业名称|上市许可持有人|名称)'+_LABEL_SEPARATOR+r'[^\n]+)',
                 'approval_number': r'([\s\S]+)', 'specifications': r'([\s\S]+)',
                 'ingredient_qualifier': r'^\s*([^\n]+)'}
     matches = []

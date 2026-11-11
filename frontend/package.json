@@ -13,6 +13,7 @@
     "start": "NEXT_DIST_DIR=.next-build next start --hostname 0.0.0.0 --port 3000",
     "test:e2e": "playwright test",
     "test:record-picker": "node --import tsx --test src/components/chat/PatientRecordPicker.dom.test.tsx src/components/patient-records/RecordPickers.paging.dom.test.tsx src/components/skill-run/RunEntry.batch2.dom.test.tsx",
+    "test:library-search": "node --import tsx --test src/components/library/FileTable.search.dom.test.tsx",
     "test:e2e:capability-center": "playwright test --config playwright.capability-center.config.ts",
     "test:e2e:phase2-agent-catalog": "npm run test:e2e:capability-center",
     "test:e2e:case-platform-samples": "playwright test tests/e2e/case-platform-sample-skills.spec.ts",

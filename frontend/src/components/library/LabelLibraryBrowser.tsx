@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from 'react';
+import { useLibrarySearch } from '@/hooks/use-library-search';
 import { Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -36,7 +37,7 @@ export function LabelLibraryTab({ info }: { info: LabelLibraryPackage | null }) 
 }
 
 export default function LabelLibraryBrowser({ info }: { info: LabelLibraryPackage }) {
-  const [draft, setDraft] = useState('');
+  const { query: searchQuery, pending: searchPending, inputProps: searchInputProps } = useLibrarySearch();
   const [query, setQuery] = useState({ q: '', page: 1, pageSize: 20 });
   const [entries, setEntries] = useState<LabelLibraryEntry[]>([]);
   const [total, setTotal] = useState(0);
@@ -48,14 +49,11 @@ export default function LabelLibraryBrowser({ info }: { info: LabelLibraryPackag
   const [detailError, setDetailError] = useState('');
 
   useEffect(() => {
-    const timer = window.setTimeout(() => {
-      const q = draft.trim();
-      setQuery((previous) => previous.q === q ? previous : { ...previous, q, page: 1 });
-    }, 300);
-    return () => window.clearTimeout(timer);
-  }, [draft]);
+    if (!searchPending) setQuery((previous) => previous.q === searchQuery ? previous : { ...previous, q: searchQuery, page: 1 });
+  }, [searchQuery, searchPending]);
 
   useEffect(() => {
+    if (searchPending || query.q !== searchQuery) return;
     let cancelled = false;
     setLoading(true); setError(''); setEntries([]); setSelectedId(null); setDetail(null);
     void listLabelLibraryLabels(query.q, query.pageSize, (query.page - 1) * query.pageSize).then((result) => {
@@ -64,7 +62,7 @@ export default function LabelLibraryBrowser({ info }: { info: LabelLibraryPackag
       if (!cancelled) { setError(LOAD_FAILED); setTotal(0); }
     }).finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [query]);
+  }, [query, searchQuery, searchPending]);
 
   useEffect(() => {
     setDetail(null); setDetailError('');
@@ -94,7 +92,7 @@ export default function LabelLibraryBrowser({ info }: { info: LabelLibraryPackag
         </div>
         <div className="file-table-container" aria-busy={loading}>
           <div className="file-table-toolbar">
-            <Input aria-label="搜索说明书" value={draft} onChange={(event) => setDraft(event.target.value)}
+            <Input aria-label="搜索说明书" {...searchInputProps}
               placeholder="搜索名称、成分或批准文号" className="h-8 w-[160px] text-caption-light" />
           </div>
           {loading ? <div role="status" aria-label="正在查找说明书" className="flex justify-center py-12">
