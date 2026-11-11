@@ -126,6 +126,9 @@ export function BodyVersionsDialog({
                 </Button>
               ) : null}
             </div>
+            {v.blocked_reason ? (
+              <p className="mt-2 text-xs text-muted-foreground">{v.blocked_reason}</p>
+            ) : null}
             <details open={v.current}>
               <summary className="cursor-pointer text-xs text-muted-foreground">查看改动</summary>
               <div className="mt-3 space-y-2 text-sm">
@@ -192,9 +195,6 @@ export function BodyVersionsDialog({
                       </p>
                     </div>
                   ))}
-                {v.blocked_reason ? (
-                  <p className="text-xs text-muted-foreground">{v.blocked_reason}</p>
-                ) : null}
               </div>
             </details>
           </div>

@@ -172,6 +172,9 @@ _ALLOWED_DIRECT_SQL = {
     ("app/services/file_subject_conflict_service.py", "attach_subject_conflicts", "kb_chunks"),
     # Launch readiness returns only existence for one authorized active triple.
     ("app/services/reference_readiness_service.py", "unavailable", "kb_chunks"),
+    # Rollback readiness returns only projection existence for one ACL-checked
+    # document's listed old versions; no chunk text or ranked retrieval.
+    ("app/services/text_supplement_service.py", "body_versions", "retrieval_chunks"),
     # Questionnaire confirmation takes FOR SHARE locks on chunk ids of one
     # ACL-checked file so a concurrent re-ingest cannot change the cited source
     # mid-confirmation; no text, ranking or query. Text comes from parsed content.
@@ -231,6 +234,10 @@ _CASE_ONLY_QUERY_OWNERS = set()
 # that exact enclosing function.  This makes adding an allowlist exception an
 # explicit semantic choice instead of a comment beside a broad path rule.
 _EXACT_BROWSE_REQUIREMENTS = {
+    ("app/services/text_supplement_service.py", "body_versions", "retrieval_chunks"): frozenset({
+        "row[\"doc_id\"]", "select distinct projection_id", "source_scope='kb' and doc_id=%s",
+        "projection_id=any(%s)", "rollback_projection_ids", "retained_projection_ids",
+    }),
     ("app/services/document_section_attribution_service.py", "freeze_requirements", "kb_chunks"): frozenset({
         "requested_sections", "doc['source_document_id']", "doc['parse_run_id']", "doc['retrieval_projection_id']",
         "doc_id=%s and parse_run_id=%s and projection_id=%s", "retrieval_tier='canonical'",
