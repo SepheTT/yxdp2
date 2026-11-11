@@ -580,8 +580,11 @@ def _retrieve(frozen, query, budget, deadline, check_execution, previously_read=
         for doc in documents:
             check_execution()
             if budget.action_count >= budget.max_actions or not budget.remaining_bytes:
+                # The budget cut off explicit targets and documents retrieval
+                # selected; in a wide scope, never-selected documents were not unread.
+                selected = {c.get("doc_id") for c in admitted}
                 for decision in decisions:
-                    if not decision['attempted']:
+                    if not decision['attempted'] and (targets or decision['document_id'] in selected):
                         decision['rejection_reason'] = 'not_attempted:reading_budget_exhausted'
                 break
             group = [c for c in admitted if c.get("doc_id") == doc["source_document_id"]]

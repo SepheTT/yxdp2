@@ -57,6 +57,50 @@ class WholeDocumentRetrieveTests(unittest.TestCase):
         calls = self.retrieve(self.freeze(['x', 'y', 'z']), [candidate('a', 'x')])
         self.assertEqual([('x', None, None)], calls)
 
+    def budget_spent_trace(self, docs, pool, targets=None):
+        context = {'documents': [{'source_document_id': d, 'document_title': f'{d}-某某药业有限公司-规格说明书.pdf'}
+                                 for d in docs]}
+        if targets:
+            context['delivery_requirement'] = {'target_document_ids': targets}
+        frozen = contract.freeze(question='下一步如何用药？', actor='u', session_id='s',
+                                 context=context, history=[], scope={})
+
+        def read(**kw):
+            kw['budget'].action_count += 1
+            return {'citeable_units': kw['candidates'], 'status': 'ok'}
+        with patch.object(qa, 'get_conn', return_value=MagicMock()), \
+             patch('app.services.agent_controlled_excerpt_tool_service._controlled_retrieval_kwargs', return_value=({}, {})), \
+             patch('app.services.document_dual_layer_rag_service.retrieve_dual_layer_candidates', return_value=(pool, {'retrieval_status': 'complete'})), \
+             patch('app.services.document_source_reading_service.revalidate_query_candidates_before_model', side_effect=lambda conn, **kw: kw['candidates']), \
+             patch('app.services.document_source_reading_service.prepare_small_document_query_read', return_value=None), \
+             patch('app.services.document_source_reading_service.prepare_query_read', side_effect=read), \
+             patch('app.services.document_source_reading_service.read_bound_parent_siblings', return_value={'citeable_units': [], 'unread_siblings': []}):
+            _, trace = qa.retrieve(frozen, frozen['question'], ReadingBudget(max_actions=2),
+                                   time.monotonic() + 30, lambda: None)
+        return frozen, trace
+
+    def test_spent_budget_lists_only_documents_retrieval_selected_as_unread(self):
+        # 2026-11-10 middle machine: a library-wide turn ran out of reading
+        # budget and listed all 1334 never-selected documents as unread; that
+        # list alone (191KB) overflowed the 96KB model input on every question.
+        from app.services.runtime_limit_visibility import source_qa_unread_documents
+        docs = [f'doc-{i}' for i in range(1400)]
+        frozen, trace = self.budget_spent_trace(docs, [candidate('a', 'doc-0'), candidate('b', 'doc-1')])
+        spent = {d['document_id'] for d in trace['whole_document']
+                 if d['rejection_reason'] == 'not_attempted:reading_budget_exhausted'}
+        self.assertEqual({'doc-0', 'doc-1'}, spent)
+        self.assertEqual({'doc-0', 'doc-1'}, {d['document_id'] for d in source_qa_unread_documents(frozen, [trace])})
+        _, input_bytes = qa.generation_messages(frozen, {}, [trace], None, False)
+        self.assertLess(input_bytes, frozen['max_input_bytes'])
+
+    def test_spent_budget_still_lists_every_explicit_target_as_unread(self):
+        frozen, trace = self.budget_spent_trace(['x', 'y', 'z'], [candidate('a', 'x'), candidate('b', 'y')],
+                                                targets=['x', 'y', 'z'])
+        attempted = {d['document_id'] for d in trace['whole_document'] if d['attempted']}
+        spent = {d['document_id'] for d in trace['whole_document']
+                 if d['rejection_reason'] == 'not_attempted:reading_budget_exhausted'}
+        self.assertEqual({'x', 'y', 'z'} - attempted, spent)
+
     def test_legacy_freeze_and_supplement_reads_are_unchanged(self):
         legacy = self.freeze(['label'])
         legacy.pop('whole_document_policy')
