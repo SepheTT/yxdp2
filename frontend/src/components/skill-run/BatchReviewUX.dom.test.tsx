@@ -85,7 +85,10 @@ void(async()=>{
  failRead=true; await act(async()=>{timers.values().next().value!();});
  await waitFor(()=>assert.ok(view.getByRole('alert')));assert.equal(timers.size,1);assert.match(view.container.textContent || '',/已处理 1 \/ 3/);
  failRead=false; slowRead=true;
+ const tableBeforeSlowPoll=view.getByTestId('batch-result-table');
  await act(async()=>{timers.values().next().value!();});
+ assert.ok(view.getByTestId('batch-result-table')===tableBeforeSlowPoll,'table polling preserves the mounted result table');
+ assert.ok(!view.queryByText('正在读取结果…'));
  const beforeSlowTick=reads; await act(async()=>{timers.values().next().value!();});
  assert.equal(reads,beforeSlowTick,'slow reads must not overlap at the next 5-second tick');
  slowRead=false; await act(async()=>{releaseRead!();});

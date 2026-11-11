@@ -18,7 +18,8 @@ class RunningBucketTests(unittest.TestCase):
                     row = dict(state='running', execution_status=state, display='运行中',
                         is_check_result=check, result_completion=dict(state='processing', issue_count=1, manual_count=1))
                     self.assertEqual(views.project_batch_row(row)['bucket'], 'running')
-                    self.assertEqual(row['summary'], '运行中')
+                    self.assertEqual(row['display'], '运行中')
+                    self.assertEqual(row['summary'], '')
         self.assertEqual(views.row_bucket(dict(state='done', result_completion=dict(state='processing'))), 'running')
 
     def test_terminal_parent_does_not_leave_active_objects_in_reports(self):

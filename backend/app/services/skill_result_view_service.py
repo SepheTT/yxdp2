@@ -579,7 +579,7 @@ def row_summary(row):
     view, c = row.get('view') or {}, row.get('result_completion') or {}
     conclusion = _sentence(row.get('display'))
     if row['bucket'] == 'running':
-        return '运行中'
+        return ''
     if row.get('is_check_result'):
         groups = c.get('unfinished_reasons') or []
         unfinished = '；'.join(f"{g['count']} 项未完成：{g['reason']}" for g in groups)
