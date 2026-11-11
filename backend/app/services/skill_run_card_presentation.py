@@ -20,8 +20,8 @@ def present_card(conn, link, detail, *, current_user):
     card = dict(schema='chat_skill_run_card/v1', link_id=link['link_id'], run_id=run_id,
         title=detail.get('capability_name') or '技能运行', status=detail['status'],
         result_kind='check' if check else 'other', counts=None, issues_preview=[],
-        progress_label={'pending': '准备中', 'queued': '排队中', 'running': '运行中',
-            'retrying': '重试中', 'cancelling': '正在停止', 'success': '已完成',
+        progress_label={'pending': '准备中', 'queued': '排队中', 'enqueueing': '排队中', 'running': '运行中',
+            'retrying': '重试中', 'cancelling': '正在停止', 'cancel_requested': '正在停止', 'success': '已完成',
             'failed': '运行失败', 'cancelled': '已停止', 'stopped': '已停止'}.get(detail['status'], detail['status']),
         report_href=href, can_export=False, can_cancel=detail['status'] in ACTIVE,
         can_continue=False,
@@ -42,7 +42,7 @@ def present_card(conn, link, detail, *, current_user):
             unfinished=sum(r.get('bucket') == 'not_finished' for r in rows),
             unit='record' if record_batch else 'object',
             coverage_known=bool(rows) and all(c.get('coverage_known') is True for c in completions)) if detail['status'] == 'success' else None,
-            progress_label=f"已处理 {sum(r.get('execution_status') not in ACTIVE for r in rows)}/{len(rows)}"
+            progress_label=f"已处理 {sum(r.get('bucket') != 'running' for r in rows)}/{len(rows)}"
                 if detail['status'] == 'success' or detail['status'] in ACTIVE else card['progress_label'],
             can_export=bool(rows), can_continue=bool((record_batch or {}).get('can_continue')))
         if table_batch and detail['status'] not in ACTIVE:

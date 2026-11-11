@@ -11737,7 +11737,7 @@ export type ResultView = AuthorResultView | LegacyResultView;
 export type AuthorShapeValue = { kind: 'row' | 'sections'; conclusion: { label: string; options: string[] } | null;
   fields: { key: string; label: string; type: string; options: string[]; multi: boolean }[];
   sections: { key: string; title: string; cited: boolean }[]; show: string };
-export type BatchResultBucket = 'problem' | 'manual' | 'not_finished' | 'clear';
+export type BatchResultBucket = 'problem' | 'manual' | 'running' | 'not_finished' | 'clear';
 export type BatchResultRow = { bucket: BatchResultBucket; review_hash?: string; decision?: import('@/components/decision-rules/types').DecisionResult; effective_conclusion?: {id: string; label: string; reasons: string[]}; reviewed?: boolean; started_at?: string | null; ended_at?: string | null; duration_ms?: number | null; result_completion?: import('./check-result-completion').CheckCompletionValue; item_index: number; label: string; child_run_id: string | null;
   state: 'done' | 'manual_required' | 'not_checked' | 'running' | 'legacy'; display: string; summary?: string;
   reasons?: string[]; view: AuthorResultView | null };

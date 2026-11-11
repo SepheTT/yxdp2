@@ -184,7 +184,7 @@ export function AuthorResult({ runId, view, onChange, showExport = true, warning
             ? <div className="flex flex-wrap gap-1">{value.map(v => <Badge key={v} variant="outline">{v}</Badge>)}</div>
             : <p className="whitespace-pre-wrap break-words text-[15px] leading-8"><RefText text={value[0]} refs={view.refs} selected={selected} onSelect={setSelected} />
 </p>}
-          {field.unverified ? <p className="text-xs text-warning-fg">这一格的出处没有对上本次已核对的依据</p> : null}
+          {field.unverified ? <p className="text-xs text-warning-fg">这一格未能找到对应的已核实原文，请人工核对。</p> : null}
           <EditNote mark={field.edit} />
         </section>;
       })}

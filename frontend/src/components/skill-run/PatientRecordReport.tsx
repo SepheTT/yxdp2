@@ -37,15 +37,15 @@ export type PatientRecordReportValue = Statuses & {
 };
 // Fallback for old model gaps without detail; same sentences as the text report.
 const MODEL_GAP_DETAILS: Record<string, string> = {
-  record_evidence_missing: "模型标注：病历中未找到所需记载，需人工核对",
-  basis_not_found: "模型标注：未找到可核对的依据，需人工核实",
-  coverage_incomplete: "模型标注：部分内容未能完成核查，需人工复核",
-  recognition_uncertain: "模型标注：原文识别存疑，需人工核对",
+  record_evidence_missing: "本次回答提示：病历中未找到所需记载，需人工核对",
+  basis_not_found: "本次回答提示：未找到可核对的依据，需人工核实",
+  coverage_incomplete: "本次回答提示：部分内容未能完成核查，需人工复核",
+  recognition_uncertain: "本次回答提示：原文识别存疑，需人工核对",
 };
 
 function gapText(gap: PatientRecordReportValue['gaps'][number]) {
   if (gap.detail && gap.detail_origin === 'model') {
-    return `${gap.code === 'record_evidence_missing' ? '病历未记载：' : ''}${gap.detail}（模型说明，不可引用）`;
+    return `${gap.code === 'record_evidence_missing' ? '病历未记载：' : ''}${gap.detail}（回答自述，不能作为引用依据）`;
   }
   return gap.detail || MODEL_GAP_DETAILS[gap.code] || gap.code;
 }
@@ -129,7 +129,7 @@ function LegacyPatientRecordReport({ report }: { report: PatientRecordReportValu
       <p className="text-sm text-muted-foreground">仅核对字面来源；原文识别的不确定性仍需人工核对。</p>
       {!verified.length ? <p>暂无已核实原文事实。</p> : verified.map((fact) => <article key={fact.fact_id} className="space-y-2 rounded-md border border-border p-3 text-sm">
         <p title={fact.fact_id} className="whitespace-pre-wrap">{fact.assertion}</p>
-        {fact.model_text_status === "unverified" ? <p className="text-amber-700">模型填写的原文字段未核实；这里展示宿主补齐的原文。</p> : null}
+        {fact.model_text_status === "unverified" ? <p className="text-amber-700">回答中所写的原文未能核实；这里展示从材料中补齐的原文。</p> : null}
         <dl className="space-y-1">{Object.entries(fact.raw_fields).map(([key, value]) => <div key={key}><dt className="inline font-medium">{key}：</dt><dd className="inline">{value}</dd></div>)}</dl>
         {fact.source_type === "supplemental_patient_data" && <p>补充病人事实（独立列出，未合并病历中心）</p>}
         {fact.record_refs.map((ref, index) => {
@@ -165,9 +165,9 @@ function LegacyPatientRecordReport({ report }: { report: PatientRecordReportValu
     </div>)}
     {([false, true] as const).map(manual => {
       const group = issues.map((issue, index) => ({issue, index})).filter(({issue}) => (issue.evidence_floor_verdict === "需人工") === manual);
-      return <section key={String(manual)} className="space-y-3" aria-label={manual ? "待人工核对的问题" : "模型分析（待药师审核）"}>
-      <h2 className="text-base font-semibold text-primary">{manual ? "待人工核对的问题" : "模型分析（待药师审核）"}</h2>
-      {!group.length ? <p>{manual ? "暂无待人工问题。" : "暂无可展示的模型分析。"}</p> : group.map(({issue, index}) => <article key={index} id={`patient-record-issue-${issue.issue_id || `I${index + 1}`}`} className="space-y-2 rounded-md border border-border p-3 text-sm">
+      return <section key={String(manual)} className="space-y-3" aria-label={manual ? "待人工核对的问题" : "分析结果（待人工审核）"}>
+      <h2 className="text-base font-semibold text-primary">{manual ? "待人工核对的问题" : "分析结果（待人工审核）"}</h2>
+      {!group.length ? <p>{manual ? "暂无待人工问题。" : "暂无可展示的分析结果。"}</p> : group.map(({issue, index}) => <article key={index} id={`patient-record-issue-${issue.issue_id || `I${index + 1}`}`} className="space-y-2 rounded-md border border-border p-3 text-sm">
         <p className="font-medium">{issue.evidence_floor_verdict === "需人工" ? "待人工核对 · " : ""}问题 {issue.issue_id || `I${index + 1}`}</p>
         {issue.evidence_floor_verdict === "需人工" && <p>部分出处不足，保留已核实来源；{issue.evidence_floor_reasons?.join("；") || "请人工核对缺失依据"}</p>}
         <StatusLine value={issue} />
@@ -203,7 +203,7 @@ function LegacyPatientRecordReport({ report }: { report: PatientRecordReportValu
             </table></div>;
         })}
     </section>
-    {blocked ? <p role="status">已阻断 {blocked} 项，未作为已核实事实或模型分析展示。</p> : null}
+    {blocked ? <p role="status">有 {blocked} 项已被拦下，未作为已核实事实或分析结果展示。</p> : null}
     {report.gaps.map((gap, index) => <p key={index} className="text-sm">信息缺口：{gapText(gap)}</p>)}
     {report.material_coverage?.question_scoped ? <p className="text-sm">病历条目：预先整理 {report.material_coverage.expected_count} 条，本次按问题读取 {report.material_coverage.delivered_count} 条{report.material_coverage.pending_count ? "，其余未读取。" : "，已全部读取。"}</p> : null}
   </div>;

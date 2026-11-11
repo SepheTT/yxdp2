@@ -173,7 +173,7 @@ export function RunResultRenderer({ detail, sourceOwner, runPurpose, markdownOut
       {authorView ? <>
         {/* The run's own result stays one click away; when it could not be arranged, it is what the reader needs. */}
         <details className="rounded-[10px] border border-faint px-4 py-3" open={authorView.organized === false} data-testid="original-record">
-          <summary className="cursor-pointer text-sm text-muted-foreground">{authorView.organized === false ? "这次没能整理成结果样子，下面是原始记录" : "查看模型原始输出"}</summary>
+          <summary className="cursor-pointer text-sm text-muted-foreground">{authorView.organized === false ? "这次没能整理成报告，下面是整理前的内容" : "查看整理前的内容"}</summary>
           <div className="mt-4 space-y-6">{original}</div>
         </details>
       </> : null}

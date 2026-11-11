@@ -53,6 +53,7 @@ test('four fixed buckets show server summaries and export the selected bucket', 
       summary:`服务端摘要${i}`,view:{fields:[{key:'misleading',value:'前端不应选取的字段'}],sections:[]},child_run_id:null}))};
   render(<BatchResultTable runId="b" legacyDetail={()=>null}/>);await act(async()=>calls.at(-1)!.finish());
   assert.ok(screen.getByText('4 份：有问题 1、需人工 1、未完成 1、正常 1'));
+  assert.equal(screen.queryByRole('button', {name:'运行中 0'}), null);
   assert.equal(screen.queryByText('前端不应选取的字段'),null);
   for(const [bucket,label,i] of [['problem','有问题',0],['manual','需人工',1],['not_finished','未完成',2],['clear','正常',3]] as const){
     fireEvent.click(screen.getByRole('button',{name:`${label} 1`}));await act(async()=>calls.at(-1)!.finish());
@@ -61,4 +62,24 @@ test('four fixed buckets show server summaries and export the selected bucket', 
     await act(async()=>fireEvent.click(screen.getByRole('button',{name:'导出筛选明细'})));
     assert.deepEqual(exportsCalled.at(-1),{display:bucket});
   }
+});
+
+test('active objects are counted and filtered as running, then move to unfinished when stopped', async()=>{
+  responseOverride = {schema:'result_view/v1',source:'batch',run_id:'b',total:2,
+    counts:{running:2,not_finished:0},offset:0,unfinished:true,shape:null,
+    rows:[0,1].map(i=>({item_index:i,label:`对象${i}`,bucket:'running',state:'running',display:'运行中',summary:'运行中',view:null}))};
+  const {rerender} = render(<BatchResultTable runId="b" refreshKey={0} legacyDetail={()=>null}/>);
+  await act(async()=>calls.at(-1)!.finish());
+  assert.ok(screen.getByText('2 份：有问题 0、需人工 0、运行中 2、未完成 0、正常 0'));
+  fireEvent.click(screen.getByRole('button',{name:'运行中 2'}));
+  await act(async()=>calls.at(-1)!.finish());
+  assert.equal(calls.at(-1)!.display,'running');
+  await act(async()=>fireEvent.click(screen.getByRole('button',{name:'导出筛选明细'})));
+  assert.deepEqual(exportsCalled.at(-1),{display:'running'});
+  responseOverride = {...responseOverride, counts:{running:0,not_finished:2},unfinished:false,
+    rows:responseOverride.rows.map((r:any)=>({...r,bucket:'not_finished',state:'not_checked',display:'未完成'}))};
+  rerender(<BatchResultTable runId="b" refreshKey={1} legacyDetail={()=>null}/>);
+  await act(async()=>calls.at(-1)!.finish());
+  assert.equal(screen.queryByRole('button',{name:/运行中/}),null);
+  assert.ok(screen.getByText('2 份：有问题 0、需人工 0、未完成 2、正常 0'));
 });

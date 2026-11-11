@@ -108,7 +108,7 @@ test('one attention box deduplicates exact text while keeping coverage, per-prob
  assert.equal(within(box).getAllByText('缺出院小结').length,1);
  assert.equal(within(box).getByText('缺出院小结').getAttribute('data-sources'),'coverage,notes,reasons');
  for(const text of ['作者选择待人工判断','第 4 条要人工确认','停止原因：时间到了','问题 4：出处没对上'])assert.ok(within(box).getByText(text));
- assert.ok(screen.getByText('这一格的出处没有对上本次已核对的依据'));
+ assert.ok(screen.getByText('这一格未能找到对应的已核实原文，请人工核对。'));
  assert.match(screen.getByText(/已修改 ·/).textContent||'',/原文：原值/);
 });
 
@@ -129,7 +129,7 @@ test('Word moves to header, uses current edited sections, and raw model output l
  fireEvent.change(screen.getByLabelText('修改内容'),{target:{value:'药师改后的正文'}});fireEvent.click(screen.getByRole('button',{name:'保存'}));
  await screen.findByText('药师改后的正文');fireEvent.click(screen.getByRole('button',{name:'导出 Word'}));
  const html=await downloads[0].blob.text();assert.match(html,/药师改后的正文/);assert.match(html,/第 4 条要人工确认/);assert.equal((html.match(/缺出院小结/g)||[]).length,1);
- const renderer=screen.getByTestId('run-result-renderer');assert.equal(renderer.lastElementChild?.querySelector('summary')?.textContent,'查看模型原始输出');
+ const renderer=screen.getByTestId('run-result-renderer');assert.equal(renderer.lastElementChild?.querySelector('summary')?.textContent,'查看整理前的内容');
 });
 
 test('new repeated tool calls pair by ID and group pages, queries, rejection counts and recorded duration',()=>{
@@ -141,7 +141,7 @@ test('new repeated tool calls pair by ID and group pages, queries, rejection cou
  assert.equal(page.container.querySelectorAll('[data-testid="process-call"]').length,4);
  const group=page.container.querySelector('[data-phase="读病历原文"]')!;
  assert.match(group.textContent||'',/2 次/);assert.match(group.textContent||'',/第 3 页/);assert.match(group.textContent||'',/第 4 页/);assert.match(group.textContent||'',/1 次被退回/);assert.match(group.textContent||'',/—/);
- assert.match(page.container.textContent||'',/甲泼尼龙/);assert.match(page.container.textContent||'',/查指南·查资料/);assert.match(page.container.textContent||'',/合成指南查询/);
+ assert.match(page.container.textContent||'',/甲泼尼龙/);assert.match(page.container.textContent||'',/查指南和资料/);assert.match(page.container.textContent||'',/合成指南查询/);
  assert.equal(page.container.querySelectorAll('.animate-spin').length,0);
 });
 
@@ -164,7 +164,7 @@ test('batch parent only shows batch progress and does not reveal child parameter
  const events=[{...event(1,'tool_call_started'),args:{keywords:['不得泄漏的子查询词']}},{...event(2,'llm_round_started'),category:'llm',summary:'不得泄漏的思路'},
  {...event(3,'workflow_node_finished'),tool:undefined,category:'workflow',title:'已处理 2 / 3 份'}];
  const page=render(<RunExecutionLog runId="r" events={events} runStatus="success" batchParent/>);
- assert.match(page.container.textContent||'',/已处理 2 \/ 3 份/);assert.doesNotMatch(page.container.textContent||'',/不得泄漏/);assert.equal(page.queryByText(/显示每一次调用/),null);
+ assert.match(page.container.textContent||'',/已处理 2 \/ 3 份/);assert.doesNotMatch(page.container.textContent||'',/不得泄漏/);assert.equal(page.queryByText(/查看每一步的详细记录/),null);
 });
 
 test('running header shows current action, elapsed time, leave notice and stop; cancel stops animation',async()=>{
@@ -176,6 +176,13 @@ test('running header shows current action, elapsed time, leave notice and stop; 
  fireEvent.click(screen.getByRole('tab',{name:'执行过程'}));assert.equal(document.querySelectorAll('.animate-spin').length,1);
  fireEvent.click(screen.getByRole('button',{name:'停止'}));await waitFor(()=>assert.equal(cancelCount,1));
  await waitFor(()=>assert.ok(screen.getByText('已取消')));assert.equal(document.querySelectorAll('.animate-spin').length,0);assert.match(document.body.textContent||'',/未确认完成/);
+});
+
+for(const [tool, text] of [['patient_record_search','正在查找病历内容'],['unknown_step','正在处理其他步骤']]) test(`running header explains ${tool} without a doubled preposition`,async()=>{
+ author=result();detail={...run(),status:'running'};progress=[event(1,'tool_call_started',tool,'open')];
+ render(<SkillRunDetailPage runId="r"/>);await screen.findByRole('button',{name:'停止'});
+ const header=screen.getByTestId('run-result-header').textContent||'';
+ assert.ok(header.includes(text));assert.doesNotMatch(header,/正在在|正在其它|次调用/);
 });
 
 function batchRows():BatchResultView{return {schema:'result_view/v1',source:'batch',run_id:'batch',total:3,counts:{problem:1,manual:1,not_finished:1,clear:0},filtered:3,offset:0,unfinished:false,shape:null,
@@ -261,7 +268,7 @@ test('phase spans include gaps between calls; thinking subtracts execution durat
  const calls=pairProcessCalls(events,'success');assert.equal(phaseElapsed(calls),32000);assert.equal(modelElapsed(calls,126000),123000);
  let page=render(<RunExecutionLog runId="r" events={events} runStatus="success" durationMs={126000}/>);
  assert.match(page.container.querySelector('[data-phase="读病历原文"]')!.textContent||'',/32 秒/);
- assert.ok(screen.getByText('共用时 2 分 6 秒，其中模型思考/整理约 2 分 3 秒'));page.unmount();
+ assert.ok(screen.getByText('共用时 2 分 6 秒，其中分析和整理约 2 分 3 秒'));page.unmount();
  const missing=events.map(e=>e.seq===4?{...e,created_at:undefined,duration_ms:null}:e);
  assert.equal(phaseElapsed(pairProcessCalls(missing,'success')),null);assert.equal(modelElapsed(pairProcessCalls(missing,'success'),126000),null);
  assert.equal(modelElapsed(calls,1000),null);
@@ -377,7 +384,7 @@ test('missing view, running, failed, and failed author organization are never in
    {...run(),result_view:{...author,organized:false},result_view_source:'author'},
  ] as SkillRunDetail[]){
    const page=render(<RunResultRenderer detail={value}/>);assert.equal(screen.queryByTestId('legacy-run-result'),null);
-   if(value.result_view?.organized===false) assert.ok(screen.getByText('这次没能整理成结果样子，下面是原始记录'));
+   if(value.result_view?.organized===false) assert.ok(screen.getByText('这次没能整理成报告，下面是整理前的内容'));
    page.unmount();
  }
 });

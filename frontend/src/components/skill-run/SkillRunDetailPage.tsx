@@ -164,7 +164,7 @@ export function SkillRunDetailPage({ runId }: SkillRunDetailPageProps): JSX.Elem
         startedLabel={batchKind ? '本轮开始' : '开始时间'}
         startedAt={start ? new Date(start).toLocaleString('zh-CN', {hour12: false}) : null}
         operatorLabel={detail.operator_display_name} durationLabel={runDuration(elapsed)} active={active}
-        statusSummary={batchKind ? '正在逐份处理材料' : current ? `正在${current.phase}（已做 ${calls.length} 次调用）` : events[events.length-1]?.title || '正在准备材料'}
+        statusSummary={batchKind ? '正在逐份处理材料' : current ? `正在${current.phase}` : events[events.length-1]?.title || '正在准备材料'}
         actions={<>
           {(detail.result_view || batchKind) ? <Button variant="outline" disabled={exporting || !!batchKind && !batchReady} onClick={() => void excel()}>导出 Excel</Button> : null}
           {detail.result_view?.kind === 'sections' ? <Button variant="outline" onClick={() => downloadBlob(new Blob(['\ufeff' + wrapWordHtml(sectionsWordHtml(detail.result_view!))], {type: 'application/msword'}), '结果.doc')}>导出 Word</Button> : null}

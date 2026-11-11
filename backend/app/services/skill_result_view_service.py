@@ -55,6 +55,16 @@ ATTENTION_WORDS = {
     'patient_record_unreferenced_mentions': '部分病历内容没能对上原文，已查出的问题仍保留。',
     '平台底线规则变化：缺少本次已核对依据的判断改为需人工。': '有些判断缺少核对过的依据，已列为待人工判断。',
     'consistency_review_incomplete': '结论没有完成二次核对，请药师核对。',
+    '有内容的出处没有对上本次已核对的依据': '部分内容未能找到对应的已核实原文，请人工核对。',
+    'tool_runtime_file_operations_unavailable': '本次无法读取或保存文件，请核对所需材料和结果是否齐全。',
+    'tool_runtime_network_tools_disabled': '本次没有开放联网查询；需要网上资料时，请先补充资料再运行。',
+    'tool_runtime_search_skill_kb_document_context_unmapped': '部分依据资料无法打开原文，请核对资料是否可读。',
+    'tool_runtime_tool_call_batch_truncated': '本次有部分处理步骤没有执行，请核对未完成范围后重新运行。',
+    'tool_runtime_evidence_contract_failed': '本次结果的出处未通过核对，请人工核对原文。',
+    'tool_runtime_required_coverage_failed': '本次没有查完全部必需内容，请核对未完成范围。',
+    'child_skill_failure_observed': '流程中的一项能力运行失败，请查看分步结果。',
+    'terminal_result_failed': '本次未能形成符合要求的完整结果，请核对结果或重新运行。',
+    'completion_contract_failed': '本次结果未满足完成要求，请核对未完成范围。',
     'tool_runtime_search_skill_kb_no_readable_docs': '这个技能还没有可查的依据资料，查资料这一步没有结果；请在技能里选好依据资料。',
 }
 
@@ -63,8 +73,10 @@ def attention_text(text):
     import re
     text = str(text or '').strip()
     text = text.replace('（模型说明，不可引用）', '')
-    if text in ATTENTION_WORDS:
-        return ATTENTION_WORDS[text]
+    if text in ATTENTION_WORDS or text.split(':', 1)[0] in ATTENTION_WORDS:
+        return ATTENTION_WORDS.get(text) or ATTENTION_WORDS[text.split(':', 1)[0]]
+    if text.startswith('tool_runtime_protocol_error:'):
+        return '本次回答格式异常，结果可能不完整，请核对结果或重新运行。'
     text = text.replace('病历事实部分未完整核对，需人工核实。', '部分病历内容还没核实清楚')
     text = re.sub(r'独立复核发现结论与技能规则或所引原文矛盾，需按规则重判或改判(?:需人工|人工)。?',
                   '再次核对时发现判断与检查要求或所引原文不一致，需要重新判断。', text)
@@ -127,7 +139,7 @@ def attention_messages(view):
     if view.get('kind') == 'sections':
         for section in view.get('sections') or []:
             if section.get('unverified'):
-                add(section['title'] + '：这一段的出处没有对上本次已核对的依据', 'unverified')
+                add(section['title'] + '：未能找到对应的已核实原文，请人工核对。', 'unverified')
     return list(messages.values())
 
 
@@ -149,8 +161,9 @@ def with_run_warnings(view, warnings, *, admin=False):
     import re
     warnings = list(dict.fromkeys(str(w) for w in warnings or [] if w))
     shown = [w for w in warnings if not silent_warning(w, warnings)]
-    plain = [attention_text(w) if re.search(r'[\u3400-\u9fff]', w) or w in ATTENTION_WORDS
-             else '运行中有一条系统提示' for w in shown]
+    translated = [attention_text(w) for w in shown]
+    plain = [w if re.search(r'[\u3400-\u9fff]', w)
+             else '本次有一条提醒未能说明具体原因，请联系管理员查看详情；使用结果前请核对原文。' for w in translated]
     return with_attention({**view, 'warning_messages': plain, 'warning_originals': shown,
                            'attention_technical': warnings if admin else [w for w in shown if w not in ATTENTION_WORDS and not re.search(r'[\u3400-\u9fff]', w)]})
 
@@ -257,7 +270,8 @@ def run_view(conn, run_id, *, user_id, role) -> dict:
 
 
 BATCH_PROFILES = ('user_table_review/v1', 'encounter_batch_v1')
-RUNNING = ('pending', 'queued', 'running')
+RUNNING = ('pending', 'queued', 'running', 'retrying', 'cancelling', 'cancel_requested', 'enqueueing')
+TERMINAL = ('success', 'failed', 'error', 'cancelled', 'stopped', 'blocked', 'partial_failed')
 
 
 def _object_label(item) -> str:
@@ -294,6 +308,13 @@ def _legacy_summary(item, child) -> tuple[str | None, str]:
 
 
 def _row(item, child, edits, *, label, readable=True, parent_status=None) -> dict:
+    # A closed batch cannot continue its queued objects. Interpret stale active
+    # receipts as unfinished in this read-only projection; keep saved state intact.
+    execution_status = (child or {}).get('status') or item.get('status')
+    closed_active = parent_status in TERMINAL and execution_status in RUNNING
+    if closed_active:
+        item = {**item, 'status': 'stopped', 'safe_reason': '本批次已结束，这一份尚未完成'}
+        child = {**child, 'status': 'stopped'} if child else None
     row = _row_without_limits(item, child, edits, label=label, readable=readable, parent_status=parent_status)
     if readable and child:
         from app.services.runtime_limit_visibility import safe_build_visibility as build_visibility
@@ -308,6 +329,10 @@ def _row(item, child, edits, *, label, readable=True, parent_status=None) -> dic
                 row['view'] = {**row['view'], 'result_completion': row['result_completion']}
             if row['result_completion']['state'] == 'incomplete':
                 row['display'] = '未完成'
+    if closed_active:
+        row['execution_status'] = execution_status
+    elif readable and execution_status in RUNNING:
+        row.update(state='running', display='运行中')
     return row
 
 
@@ -355,7 +380,7 @@ def _decorate_row_completion(row, item, child, report, *, readable=True, parent_
         if readable and item['profile'] == 'user_table_review/v1':
             from app.services.runtime_limit_visibility import safe_table_item_completion as table_item_completion
             frozen = loads_json(item.get('frozen_input_json'), {}) or {}
-            c = table_item_completion(dict(item, result=nested, gaps=frozen.get('gaps') or []), error_target=row,
+            c = table_item_completion(dict(item, execution_status=row['execution_status'], result=nested, gaps=frozen.get('gaps') or []), error_target=row,
                 parent_status=parent_status, fallback_report=report, trace=completion_trace(child or {}))
         if c is None:
             return row
@@ -502,25 +527,27 @@ def batch_rows(conn, parent_run_id, *, user_id, role) -> tuple[list[dict], dict 
             shape = loads_json(child['author_result_json'], {})['shape']
         if decision_batch:
             row['decision_batch'] = True
-            if not row.get('decision'):
+            if not row.get('decision') and row.get('state') != 'running':
                 row.update(display='未完成', state='not_checked', reviewed=False)
         rows.append(project_batch_row(row))
     return rows, shape
 
 
-BUCKET_LABELS = dict(problem='有问题', manual='需人工', not_finished='未完成', clear='正常')
+BUCKET_LABELS = dict(problem='有问题', manual='需人工', running='运行中', not_finished='未完成', clear='正常')
 
 
 def row_bucket(row):
     """Mutually exclusive presentation buckets. Never changes a saved judgement or evidence."""
     c, view, decision = row.get('result_completion') or {}, row.get('view') or {}, row.get('decision') or {}
+    if row.get('state') == 'running' or c.get('state') == 'processing':
+        return 'running'
     if row.get('is_check_result'):
         if c.get('issue_count', 0):
             return 'problem'
         if c.get('manual_count', 0) or c.get('state') == 'coverage_unknown':
             return 'manual'
-        return 'not_finished' if c.get('state') in ('processing', 'incomplete') else 'clear'
-    if (row.get('state') in ('running', 'not_checked') or c.get('state') in ('processing', 'incomplete')
+        return 'not_finished' if c.get('state') == 'incomplete' else 'clear'
+    if (row.get('state') == 'not_checked' or c.get('state') == 'incomplete'
             or row.get('display') == NOT_CHECKED or view.get('organized') is False
             or (row.get('decision_batch') and not decision)):
         return 'not_finished'
@@ -551,6 +578,8 @@ def row_summary(row):
     """A bounded first sentence from the saved conclusion and first populated problem field."""
     view, c = row.get('view') or {}, row.get('result_completion') or {}
     conclusion = _sentence(row.get('display'))
+    if row['bucket'] == 'running':
+        return '运行中'
     if row.get('is_check_result'):
         groups = c.get('unfinished_reasons') or []
         unfinished = '；'.join(f"{g['count']} 项未完成：{g['reason']}" for g in groups)
@@ -567,7 +596,7 @@ def row_summary(row):
     if row['bucket'] == 'not_finished':
         reasons = (row.get('reasons') or view.get('reasons') or c.get('stop_reasons')
                    or [p.get('reason') for p in c.get('pending') or []] or ['这一份尚未完成'])
-        status = '运行中' if row.get('state') == 'running' else '运行失败' if row.get('execution_status') == 'failed' else '未完成'
+        status = '运行失败' if row.get('execution_status') == 'failed' else '未完成'
         return (status + '：' + _sentence(reasons[0]))[:60]
     problem = ''
     if row['bucket'] != 'clear':
@@ -595,7 +624,7 @@ def row_summary(row):
 
 def project_batch_row(row):
     row['bucket'] = row_bucket(row)
-    if row.get('is_check_result'):
+    if row.get('is_check_result') or row['bucket'] == 'running':
         row['display'] = BUCKET_LABELS[row['bucket']]
     row['summary'] = row_summary(row)
     return row
@@ -624,7 +653,7 @@ def batch_view(conn, parent_run_id, *, user_id, role, offset=0, limit=50, displa
                 **({'decision_projection': batch_projection(rows, rules=rules), 'decision_rules_unavailable': rules is None} if decision else {}),
                 completion_counts=completion_counts,
                 filtered=len(picked), offset=offset, rows=picked[offset:offset + limit], shape=shape,
-                unfinished=any(r['state'] == 'running' for r in rows))
+                unfinished=bool(counts['running']))
 
 
 def _cell(value) -> str:

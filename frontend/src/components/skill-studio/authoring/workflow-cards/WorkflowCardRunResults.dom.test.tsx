@@ -28,16 +28,36 @@ const trace={format:'general_workflow_v2',nodes:[{node_id:'each',label:'逐项�
   {node_id:'body',iteration_index:0,label:'初评',status:'success',child_run_id:'child-old',outputs_summary:{text:{preview:'有界摘要'}}},
   {node_id:'body',iteration_index:1,label:'初评',status:'failed',error_code:'workflow_skill_failed'}]};
 afterEach(()=>{cleanup();calls=[];});
+test('table mapping from a historical start step is retained only in a closed settings disclosure',()=>{
+  const mapping='{"sheet":"Sheet1","column_mapping":{"名称":"A"}}';
+  render(<WorkflowCardRunResults trace={{format:'general_workflow_v2',nodes:[{node_id:'start',type:'start_input',label:'开始',status:'success',
+    outputs_summary:{mapping:{preview:mapping},file:{preview:'已选表格'}}}]}} status="success" runId="mapping"/>);
+  const details=screen.getByText('查看本次表格的列设置').closest('details')!;
+  assert.equal(details.open,false);
+  assert.equal(screen.getByText(mapping).closest('details'),details);
+  assert.ok(screen.getByText('结果：已选表格'));
+  assert.equal(screen.queryByText(`结果：${mapping}`),null);
+});
+test('an ordinary same-named input is still a result; a truncated table-settings preview stays collapsed',()=>{
+  const truncated='{"sheet":"Sheet1","column_mapping":{"名称":"A",';
+  render(<WorkflowCardRunResults trace={{format:'general_workflow_v2',nodes:[
+    {node_id:'ordinary',type:'start_input',status:'success',outputs_summary:{mapping:{preview:'普通作者写的对应说明'}}},
+    {node_id:'table',type:'start_input',status:'success',outputs_summary:{mapping:{preview:truncated}}},
+  ]}} status="success" runId="mapping"/>);
+  assert.ok(screen.getByText('结果：普通作者写的对应说明'));
+  assert.equal(screen.getAllByText('查看本次表格的列设置').length,1);
+  assert.equal(screen.getByText(truncated).closest('details')?.open,false);
+});
 test('empty structured outputs collapse into one readable empty state without raw arrays',()=>{
   render(<WorkflowCardRunResults trace={{format:'general_workflow_v2',nodes:[{node_id:'call',label:'摘录',status:'success',outputs_summary:{artifacts:{count:0,preview:'[]'},source_refs:{count:0,preview:'[]'}}}]}} status="success" runId="empty"/>);
   assert.equal(screen.getAllByText('无可展示的结果摘要。').length,1);
   assert.equal(screen.queryByText(/0 条|\[\]/),null);
-  assert.ok(screen.getByText(/输出为运行记录中的有界摘要；本步未记录可展示的输入摘要/));
+  assert.ok(screen.getByText(/这里只显示部分结果摘要，本步没有保存输入摘要/));
 });
 test('nonempty output and recorded step input metadata are both displayed',()=>{
   render(<WorkflowCardRunResults trace={{format:'general_workflow_v2',nodes:[{node_id:'call',status:'success',provided_field_keys:['question'],outputs_summary:{text:{preview:'禁忌摘录'},object:{preview:'{}'}}}]}} status="success" runId="input"/>);
   assert.ok(screen.getByText(/已填写字段：question/)); assert.ok(screen.getByText('文字结果：禁忌摘录'));
-  assert.ok(screen.getByText(/输入与输出为运行记录中的有界摘要/)); assert.equal(screen.queryByText(/未记录可展示的输入摘要/),null);
+  assert.ok(screen.getByText(/这里只显示本次输入和结果的部分摘要/)); assert.equal(screen.queryByText(/本步没有保存输入摘要/),null);
 });
 test('per card and per object partial warning distinguishes bounded summary and full child result',async()=>{
   child={run_id:'child-old',run_purpose:'studio_eval',skill_version_id:'pinned-v1',status:'success',output:'真实完整输出',skill_version_snapshot:{version_label:'旧版'}};

@@ -432,7 +432,7 @@ def _record(shape: AuthorShape, args, refs: _Refs, mats) -> dict:
         if _unchecked(text, args.get(s.title), bad=s.key in bad_sources, must_cite=s.cited, cited=cited[s.key]):
             unverified.append(s.key)
     if unverified:
-        reasons.append('有内容的出处没有对上本次已核对的依据')
+        reasons.append('部分内容未能找到对应的已核实原文，请人工核对。')
     written = any(values.values()) or any(sections.values())
     if mats.get('found_problem') and (shape.fields or shape.sections) and not written:
         reasons.append('记录里查出了问题，结果里却没有写')

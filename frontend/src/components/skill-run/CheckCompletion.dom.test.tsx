@@ -180,7 +180,7 @@ test('#1150 保留的问题和来源进入待人工区域，未完成不隐藏�
   assert.ok(within(manual).getByText('合成来源摘录',{exact:false}));
   assert.ok(within(manual).getByText('问题点：',{exact:false}));
   assert.match(manual.textContent || '', /合成已保留问题/);
-  assert.match(page.getByRole('region',{name:'模型分析（待药师审核）'}).textContent || '', /已核实问题仍可见/);
+  assert.match(page.getByRole('region',{name:'分析结果（待人工审核）'}).textContent || '', /已核实问题仍可见/);
 });
 
 test('未完成项显示原因与下一步，缺旧投影也不声称完成', () => {

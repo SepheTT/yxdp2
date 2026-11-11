@@ -9,7 +9,7 @@ export function PatientRecordAnswer({result,onPage}:{result:PatientRecordResult;
   const gaps=[...new Map((result.gaps||[]).map(gap=>[JSON.stringify([gap.reason,gap.term,gap.page_no]),gap])).values()];
   const issues=result.publication_issues?.map(issue=>issue.verdict==='conflict'?{...issue,verdict:'unknown' as const,reason:`与原文矛盾：${issue.reason}`}:issue);
   const reviewLabels={partial:'部分内容未经核实',not_performed:'未独立语义核查',passed:'语义核验通过',revised:'修订后核验通过',rejected:'语义核验未通过',revision_failed:'修订失败',error:'语义核验未完成'};
-  const statusLabels:Record<string,string>={passed:'资料支持核验通过',revised:'资料支持核验通过',partial:'部分内容未核实',rejected:'资料支持核验未通过',revision_failed:'修订未完成，内容未核实',error:'核验未完成，请核对原文'};
+  const statusLabels:Record<string,string>={passed:'回答与所引原文已核对',revised:'回答与所引原文已核对',partial:'部分内容未核实，请核对原文',rejected:'回答未通过原文核对，请核对原文',revision_failed:'回答修改未完成，内容未核实，请核对原文',error:'内容核查未完成，请核对原文'};
   const roleLabels:Record<string,string>={answerability:'能否作答判断',generation:'候选生成',semantic_review:'独立语义核验',revision:'修订',semantic_recheck:'重新核验'};
   const citations=new Map((result.citations||[]).map(source=>[source.citation,source]));
   const seenNotices=new Set<string>();
@@ -61,7 +61,7 @@ export function PatientRecordAnswer({result,onPage}:{result:PatientRecordResult;
     {result.facts_availability?.notice ? <p role="status">{result.facts_availability.notice}</p> : null}
     {result.status==='failed' && !result.answer_body && gaps.length ? <p role="alert">{reviewText(gaps[0].reason)}</p> : null}
     <VerificationStatus outcome={result.publication_outcome} issues={issues}
-      label={result.publication_outcome==='published_with_notice'||result.publication_outcome==='unverified_with_notice' ? undefined : statusLabels[result.semantic_review||'']}>
+      label={result.publication_outcome==='published_with_notice'||result.publication_outcome==='unverified_with_notice'||result.publication_outcome==='withheld' ? undefined : statusLabels[result.semantic_review||'']}>
       {` · 第 ${result.upload_sequence ?? '—'} 版`}{result.source_metadata?.read_at?` · 读取于 ${localTime(result.source_metadata.read_at)}`:''}
     </VerificationStatus>
     {result.answer_body ? segments?.length ? segments.map(segment=><div key={segment.segment_id}>
@@ -80,7 +80,7 @@ export function PatientRecordAnswer({result,onPage}:{result:PatientRecordResult;
       <button className="underline" onClick={()=>onPage(source)}>第 {result.upload_sequence ?? '—'} 版 · {citationLocationLabel(source)} · {source.locator || source.locators?.length ? "看原文" : "看原页"}</button>
     </details>)}
     <VerificationDetails>
-      {result.publication_outcome==='unverified_with_notice'?<p>本答案未经独立核验，请对照原文与原页</p>:null}
+      {result.publication_outcome==='unverified_with_notice'?<p>尚未确认全部内容都有原文支持，请对照原文与原页。</p>:null}
       {result.comparison?<p>对照测试模型：{result.model_name}</p>:null}
       <p>使用第 {result.upload_sequence ?? '—'} 版{result.uploaded_at?`，上传于 ${localTime(result.uploaded_at)}`:''}</p>
       {result.source_kind==="mda_medcase" ? <p>读取时间：{localTime(result.source_metadata?.read_at)}。{result.source_metadata?.notice}</p> : null}
