@@ -1,0 +1,92 @@
+{
+  "basis": "Provided remote fragments completed only as minimal regression fixtures; no remote access or full-document replay.",
+  "samples": [
+    {
+      "doc_id_prefix": "0db2003d",
+      "input_fragment": "1.35 \\times 10^{8}IU(3.0mg):1.0ml",
+      "v6": [
+        "1.35 \\times 108IU(3.0mg):1.0ml"
+      ],
+      "v7": [
+        "1.35 × 10⁸IU(3.0mg):1.0ml"
+      ]
+    },
+    {
+      "doc_id_prefix": "879a5c27",
+      "input_fragment": "2ml:10mg(按\\mathrm{C_{14}H_{22}ClN_3O_2 \\",
+      "v6": [
+        "2ml:10mg(按\\mathrm{C14H22ClN_3O_2 \\cdot HCl}计)"
+      ],
+      "v7": [
+        "2ml:10mg(按C₁₄H₂₂ClN₃O₂ · HCl计)"
+      ]
+    },
+    {
+      "doc_id_prefix": "aeffc4f1",
+      "input_fragment": "按\\mathrm{C_{14}H_{26}N_4O_{11}P_2}计(1)2m",
+      "v6": [
+        "按\\mathrm{C14H26N_4O11P_2}计(1)2ml:10mg"
+      ],
+      "v7": [
+        "按C₁₄H₂₆N₄O₁₁P₂计(1)2ml:10mg"
+      ]
+    },
+    {
+      "doc_id_prefix": "1c7127f5",
+      "input_fragment": "0.75g(C_{25}H_{27}N_{9}O_{8}S_{2}0.5g)",
+      "v6": [
+        "0.75g(C25H27N9O8S20.5g)"
+      ],
+      "v7": [
+        "0.75g(C₂₅H₂₇N₉O₈S₂0.5g)"
+      ]
+    },
+    {
+      "doc_id_prefix": "non_numeric",
+      "input_fragment": "10mg(C_{max}, x^{max})",
+      "v6": [
+        "10mg(Cmax, xmax)"
+      ],
+      "v7": [
+        "10mg(C_(max), x^(max))"
+      ]
+    },
+    {
+      "doc_id_prefix": "negative_exponent",
+      "input_fragment": "10^{-1}g",
+      "v6": [
+        "10-1g"
+      ],
+      "v7": [
+        "10⁻¹g"
+      ]
+    },
+    {
+      "doc_id_prefix": "unresolved_command",
+      "input_fragment": "10mg(\\frac{1}{2})",
+      "v6": [
+        "10mg(\\frac{1}{2})"
+      ],
+      "v7": null
+    },
+    {
+      "doc_id_prefix": "unclosed_wrapper",
+      "input_fragment": "10mg(\\mathrm{C_{14})",
+      "v6": [
+        "10mg(\\mathrm{C14)"
+      ],
+      "v7": null
+    }
+  ],
+  "local_read_only_inventory": {
+    "drug_label_documents": 15,
+    "specification_sections": 12,
+    "accepted_sections": 12,
+    "no_specification_section": 2,
+    "source_unavailable_or_unordered": 1,
+    "unresolved_markup_sections": 0
+  },
+  "unresolved_examples": [],
+  "database_writes": 0,
+  "model_calls": 0
+}

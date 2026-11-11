@@ -1,5 +1,6 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { useLibrarySearch, useLatestLibraryRequest } from "@/hooks/use-library-search";
 import {
   getLibraryFile,
   getSupplementQueue,
@@ -45,12 +46,16 @@ export function TextSupplementQueue({
   const [data, setData] = useState<SupplementQueue | null>(null),
     [state, setState] = useState("pending"),
     [mine, setMine] = useState(false),
-    [q, setQ] = useState(""),
     [error, setError] = useState(""),
     [file, setFile] = useState<LibraryFile | null>(null),
     [page, setPage] = useState(1),
     [editorOpen, setEditorOpen] = useState(false);
-  const load = async (cursor?: string) => {
+  const { query: q, searchText, pending: searchPending, inputProps: searchInputProps } = useLibrarySearch();
+  const beginRequest = useLatestLibraryRequest([open, state, mine, searchText.trim(), searchPending]);
+  const load = useCallback(async (cursor?: string) => {
+    if (!open || searchPending) return;
+    const isCurrent = beginRequest();
+    if (!cursor) setData(null);
     try {
       const r = await getSupplementQueue(
         new URLSearchParams({
@@ -61,18 +66,16 @@ export function TextSupplementQueue({
           ...(cursor ? { cursor } : {}),
         }),
       );
+      if (!isCurrent()) return;
       setData((old) => (cursor && old ? { ...r, groups: [...old.groups, ...r.groups] } : r));
       setError("");
     } catch (e) {
-      setError(e instanceof Error ? e.message : "加载失败。");
+      if (isCurrent()) setError(e instanceof Error ? e.message : "加载失败。");
     }
-  };
+  }, [open, state, mine, q, searchPending, beginRequest]);
   useEffect(() => {
-    if (open) {
-      const timer = setTimeout(() => void load(), 200);
-      return () => clearTimeout(timer);
-    }
-  }, [open, state, mine, q]);
+    void load();
+  }, [load]);
   const openEditor = async (id: string, p: number) => {
     try {
       setFile(await getLibraryFile(id));
@@ -105,7 +108,7 @@ export function TextSupplementQueue({
             ))}
           </div>
           <div className="flex items-center gap-3">
-            <Input placeholder="搜索资料名" value={q} onChange={(e) => setQ(e.target.value)} />
+            <Input placeholder="搜索资料名" {...searchInputProps} />
             <label className="shrink-0 text-sm">
               <input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} />{" "}
               只看我的
@@ -190,7 +193,7 @@ export function TextSupplementQueue({
             </p>
           ) : null}
           {data?.next_cursor ? (
-            <Button variant="outline" onClick={() => void load(data.next_cursor!)}>
+            <Button variant="outline" disabled={searchPending} onClick={() => void load(data.next_cursor!)}>
               加载更多
             </Button>
           ) : null}

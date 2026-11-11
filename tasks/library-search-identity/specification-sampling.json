@@ -1,0 +1,133 @@
+{
+  "business_snapshot": {
+    "database": "pharmacy_review",
+    "documents": 73,
+    "drug_labels": 15,
+    "stored_draft_invalid_specifications": 0,
+    "stored_card_invalid_specifications": 0
+  },
+  "local_source_sections": {
+    "accepted": 12,
+    "no_specification_section": 2,
+    "source_unavailable_or_unordered": 1,
+    "accepted_examples": [
+      "500mg（25ml）/瓶，100mg（5ml）/瓶。",
+      "1875mg(15ml)/瓶"
+    ]
+  },
+  "synthetic_fallback": {
+    "basis": "User supplied middle-machine patterns; OCR wraps are synthetic, not a measured diagnosis of its 140 drafts.",
+    "positive_cases": [
+      {
+        "snippet": "2ml:10mg",
+        "baseline": [
+          "2ml:10mg"
+        ],
+        "v5": [
+          "2ml:10mg"
+        ],
+        "expected": [
+          "2ml:10mg"
+        ]
+      },
+      {
+        "snippet": "1ml：25mg",
+        "baseline": [
+          "1ml：25mg"
+        ],
+        "v5": [
+          "1ml：25mg"
+        ],
+        "expected": [
+          "1ml：25mg"
+        ]
+      },
+      {
+        "snippet": "5ml:37.5mg（按 C14H22ClN3O2 计）",
+        "baseline": [
+          "5ml:37.5mg(按 C14H22ClN3O2 计)"
+        ],
+        "v5": [
+          "5ml:37.5mg(按 C14H22ClN3O2 计)"
+        ],
+        "expected": [
+          "5ml:37.5mg(按 C14H22ClN3O2 计)"
+        ]
+      },
+      {
+        "snippet": "0.5g",
+        "baseline": [
+          "0.5g"
+        ],
+        "v5": [
+          "0.5g"
+        ],
+        "expected": [
+          "0.5g"
+        ]
+      },
+      {
+        "snippet": "10mg×24片",
+        "baseline": [
+          "10mg×24片"
+        ],
+        "v5": [
+          "10mg×24片"
+        ],
+        "expected": [
+          "10mg×24片"
+        ]
+      },
+      {
+        "snippet": "2ml:10mg\n（按C14H22ClN3O2计）",
+        "baseline": null,
+        "v5": [
+          "2ml:10mg(按C14H22ClN3O2计)"
+        ],
+        "expected": [
+          "2ml:10mg(按C14H22ClN3O2计)"
+        ]
+      },
+      {
+        "snippet": "5ml:37.5mg（按 C14H22ClN3O2\n计）",
+        "baseline": null,
+        "v5": [
+          "5ml:37.5mg(按 C14H22ClN3O2 计)"
+        ],
+        "expected": [
+          "5ml:37.5mg(按 C14H22ClN3O2 计)"
+        ]
+      },
+      {
+        "snippet": "2ml：\n10mg",
+        "baseline": [
+          "2ml：",
+          "10mg"
+        ],
+        "v5": [
+          "2ml：10mg"
+        ],
+        "expected": [
+          "2ml：10mg"
+        ]
+      },
+      {
+        "snippet": "0.5g\n\n1g；",
+        "baseline": null,
+        "v5": [
+          "0.5g",
+          "1g"
+        ],
+        "expected": [
+          "0.5g",
+          "1g"
+        ]
+      }
+    ],
+    "positive_passed": 9,
+    "baseline_wrong": 4,
+    "baseline_rejected": 3,
+    "negative_cases": 9,
+    "negative_rejected": 9
+  }
+}

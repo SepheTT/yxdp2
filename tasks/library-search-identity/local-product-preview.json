@@ -1,0 +1,75 @@
+{
+  "read_only": true,
+  "database_writes": 0,
+  "model_calls": 0,
+  "extractor_version": "document_identity/v5",
+  "scanned_documents": 15,
+  "changed_documents": 0,
+  "changed_fields": {},
+  "documents": [],
+  "skipped": [
+    {
+      "doc_id": "0085b589-382d-49bf-926a-386bf7128c4c",
+      "reason": "confirmed_or_formal_card_protected"
+    },
+    {
+      "doc_id": "10b76404-2c27-4f68-945f-1b339fd91447",
+      "reason": "confirmed_or_formal_card_protected"
+    },
+    {
+      "doc_id": "41731986-73bb-4c20-982d-278c1f165a75",
+      "reason": "confirmed_or_formal_card_protected"
+    },
+    {
+      "doc_id": "459126cb-fc83-4c22-b02d-843bc7159537",
+      "reason": "confirmed_or_formal_card_protected"
+    },
+    {
+      "doc_id": "49b65548-372c-4c0d-b6ff-544d828ac95c",
+      "reason": "confirmed_or_formal_card_protected"
+    },
+    {
+      "doc_id": "66d20800-cc80-492a-ba72-ffedecf1076a",
+      "reason": "confirmed_or_formal_card_protected"
+    },
+    {
+      "doc_id": "74061a80-cf2d-4395-8c3d-9b2671c0b5eb",
+      "reason": "confirmed_or_formal_card_protected"
+    },
+    {
+      "doc_id": "8582627a-bcc4-4788-b545-0d3afecf6b99",
+      "reason": "confirmed_or_formal_card_protected"
+    },
+    {
+      "doc_id": "a4be786c-9ec0-44e0-9742-2ad62e9b92f6",
+      "reason": "confirmed_or_formal_card_protected"
+    },
+    {
+      "doc_id": "b3cad7ed-4724-4306-9033-bc4a66d0a211",
+      "reason": "confirmed_or_formal_card_protected"
+    },
+    {
+      "doc_id": "c2ea8223-65e0-441e-8a64-9e748d6d1c80",
+      "reason": "confirmed_or_formal_card_protected"
+    },
+    {
+      "doc_id": "d9292460-92a4-406c-b4d0-46b27bc6f71f",
+      "reason": "confirmed_or_formal_card_protected"
+    },
+    {
+      "doc_id": "e2ae073a-4a4a-4661-8927-8d97c5e015e0",
+      "reason": "confirmed_or_formal_card_protected"
+    }
+  ],
+  "failures": [],
+  "never_reingest_refresh": [
+    {
+      "doc_id_prefix": "879a5c27-",
+      "present": false
+    },
+    {
+      "doc_id_prefix": "3fb79318-",
+      "present": false
+    }
+  ]
+}
