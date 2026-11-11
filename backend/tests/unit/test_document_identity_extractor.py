@@ -16,6 +16,63 @@ def chunk(text, start=0, unit='u', page=1, cid='c'):
 
 
 class ExtractorTests(unittest.TestCase):
+    def test_real_multi_strength_fields_preserve_all_readable_items(self):
+        cases = (
+            ('1c7127f5', [
+                r'0.75g(C_{25}H_{27}N_{9}O_{8}S_{2}0.5g与C_{8}H_{11}NO_{5}S0.25g)',
+                r'1.5g\left(\mathrm{C}_{25}\mathrm{H}_{27}\mathrm{N}_{9}\mathrm{O}_{8}\mathrm{S}_{2}\right.1.0g 与C_{8}H_{11}NO_{5}S0.5g',
+                r'3.0g(C_{25}H_{27}N_{9}O_{8}S_{2}2.0g与C_{8}H_{11}NO_{5}S1.0g)',
+            ], [
+                '0.75g(C₂₅H₂₇N₉O₈S₂0.5g与C₈H₁₁NO₅S0.25g)',
+                '1.5g(C₂₅H₂₇N₉O₈S₂1.0g 与C₈H₁₁NO₅S0.5g',
+                '3.0g(C₂₅H₂₇N₉O₈S₂2.0g与C₈H₁₁NO₅S1.0g)',
+            ]),
+            ('f35ccaa4', [
+                r'10ml:门冬氨酸钾1.712g(按C_{4}H_{6}KNO_{4}计)',
+                r'{20}\mathrm{{ml}}:门冬氨酸钾3.424g(按{\mathrm{C}}_{4}{\mathrm{H}}_{6}{\mathrm{{KNO}}}_{4}计)',
+            ], [
+                '10ml:门冬氨酸钾1.712g(按C₄H₆KNO₄计)',
+                '20ml:门冬氨酸钾3.424g(按C₄H₆KNO₄计)',
+            ]),
+        )
+        for doc_id, items, expected in cases:
+            for separator in ('\n', '；'):
+                with self.subTest(doc_id=doc_id, separator=separator):
+                    raw = separator.join(items)
+                    self.assertEqual(clean_product('specifications', raw), expected)
+                    text = '【规格】'+raw+'\n【生产企业】甲厂'
+                    card = extract(row(), [chunk(text)])
+                    self.assertEqual(card['product']['specifications'], expected)
+                    anchor = card['provenance']['product.specifications'][0]
+                    self.assertEqual(text[anchor['char_start']:anchor['char_end']].strip(), raw)
+
+    def test_formula_residue_skips_only_its_item_in_either_order(self):
+        bad_items = (r'10mg(\unknown{abc})', r'10mg(\frac{1}{2})',
+                     r'10mg(\mathrm{C_{14})', r'10mg(C_{})', r'10mg(C_ {})',
+                     '10mg images/415993de873b99b4f08b905658e92b5d6e50c57ba98e85d405e97d8d26664510.jpg',
+                     r'10mg(C_{2 2})', r'10mg(x^{1 0})')
+        for bad in bad_items:
+            for separator in ('\n', ';'):
+                for items in ((bad, '5mg'), ('5mg', bad)):
+                    with self.subTest(items=items, separator=separator):
+                        raw = separator.join(items)
+                        self.assertIsNone(clean_product('specifications', bad))
+                        self.assertEqual(clean_product('specifications', raw), ['5mg'])
+                        card = extract(row(), [chunk('【规格】'+raw+'\n【生产企业】甲厂')])
+                        self.assertEqual(card['product']['specifications'], ['5mg'])
+
+    def test_chapter_pollution_still_rejects_field_even_on_an_unclean_formula(self):
+        for pollution in ('国药准字H20250001', '企业名称：某厂', '地址：某地', '电话：123',
+                          '适应症：示例', '用法：每日一次', '<b>10mg</b>', '见外包装'):
+            for items in (('5mg', r'10mg(\unknown{abc}) '+pollution),
+                          (r'10mg(\unknown{abc}) '+pollution, '5mg')):
+                with self.subTest(items=items):
+                    raw = ';'.join(items)
+                    self.assertIsNone(clean_product('specifications', raw))
+                    card = extract(row(), [chunk('【规格】'+raw+'\n【生产企业】甲厂')])
+                    self.assertEqual(card['product']['specifications'], [])
+                    self.assertIn('invalid_specifications', card['issues'])
+
     def test_ocr_semicolon_only_after_known_product_labels_and_keeps_source(self):
         for separator in (';', '；'):
             with self.subTest(separator=separator):
@@ -131,6 +188,12 @@ class ExtractorTests(unittest.TestCase):
                 ['5%(～ 10mg, ≥ 2mg, ≤ 20mg, ± 1mg)'],
             r'10mg(\ge 2mg, \le 20mg)': ['10mg(≥ 2mg, ≤ 20mg)'],
             '5mg(按C_{14}H_{22}\nN_3O_2计)': ['5mg(按C₁₄H₂₂N₃O₂计)'],
+            '10mg({C14})': ['10mg(C14)'],
+            r'10mg({C}_{14}, x^ {8}, C_ {max})': ['10mg(C₁₄, x⁸, C_(max))'],
+            r'{10}mg\left[10^{-1}g\right]': ['10mg[10⁻¹g]'],
+            '0.1g(以C₂₀H₂₁N₂NaO₇S·4H₂O计)。': ['0.1g(以C₂₀H₂₁N₂NaO₇S·4H₂O计)。'],
+            '按C₁₆H₂₃N₆O₆S^(·)计,500mg。': ['按C₁₆H₂₃N₆O₆S^(·)计,500mg。'],
+            '按C₂₀H₂₀N₁/D_(x)计(1)1mg(2)2mg(3)5mg': ['按C₂₀H₂₀N₁/D_(x)计(1)1mg(2)2mg(3)5mg'],
         }
         for raw, expected in cases.items():
             with self.subTest(raw=raw):
@@ -141,10 +204,9 @@ class ExtractorTests(unittest.TestCase):
                 anchor = card['provenance']['product.specifications'][0]
                 self.assertEqual(text[anchor['char_start']:anchor['char_end']].strip(), raw)
 
-    def test_unresolved_formula_markup_rejects_entire_specification(self):
+    def test_unresolved_formula_markup_rejects_single_item_field(self):
         cases = (r'10mg(\unknown{abc})', r'10mg(\frac{1}{2})', r'10mg(\mathrm{C_{14})',
-                 '10mg({C14})', r'10mg(\unhandled)', r'10mg(C_{})',
-                 r'5mg; 10mg(\unknown{abc})')
+                 r'10mg(\unhandled)', r'10mg(C_{})')
         for raw in cases:
             with self.subTest(raw=raw):
                 self.assertIsNone(clean_product('specifications', raw))
@@ -152,13 +214,12 @@ class ExtractorTests(unittest.TestCase):
                 self.assertEqual(card['product']['specifications'], [])
                 self.assertIn('invalid_specifications', card['issues'])
 
-    def test_ocr_image_path_residue_rejects_entire_specification(self):
+    def test_ocr_image_path_residue_rejects_single_item_field(self):
         cases = (
             r'2 0 0 \mathrm{mg} (\text {按} \mathrm{C} _ {2 2} \mathrm{H} _ {1 7} \mathrm{F} _ {2} \mathrm{N} _ {5} \mathrm{OS} \text {计})lateximages/82db9be3ee593e58c05ee5c5',
             '10mg(C₁₉H₁₉N₃O₅S)lateximages/048348bebb8d14f02faff8e13f7541a56e7a07ea4ad4c2cf2ed413d2d3e6a2b8.jpg',
             '10mg images/415993de873b99b4f08b905658e92b5d6e50c57ba98e85d405e97d8d26664510.jpg',
             '10mg lateximages/82db9be3ee593e58c05ee5c5',
-            '5mg;10mg images/415993de873b99b4f08b905658e92b5d6e50c57ba98e85d405e97d8d26664510.jpg',
         )
         for raw in cases:
             with self.subTest(raw=raw):
@@ -169,7 +230,7 @@ class ExtractorTests(unittest.TestCase):
 
     def test_ocr_split_numeric_scripts_reject_without_guessing_digits(self):
         for raw in (r'10mg(C_{2 2})', r'10mg(x^{1 0})',
-                    '10mg(C_(2 2), x^(1 0))', '5mg;10mg(C_{1 7})'):
+                    '10mg(C_(2 2), x^(1 0))', '10mg(C_{1 7})'):
             with self.subTest(raw=raw):
                 self.assertIsNone(clean_product('specifications', raw))
                 card = extract(row(), [chunk('【规格】'+raw+'\n【生产企业】甲厂')])

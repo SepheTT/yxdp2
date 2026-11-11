@@ -12,7 +12,7 @@ from functools import lru_cache
 from app.retrieval.linearrag.medical_ner import _load_dictionary_sections
 from app.services.document_retrieval_projection_service import chunk_text_hash
 
-EXTRACTOR_VERSION = 'document_identity/v7'
+EXTRACTOR_VERSION = 'document_identity/v8'
 PRODUCT_FIELDS = ('generic_name', 'brand_name', 'manufacturer', 'marketing_authorization_holder',
                   'ingredient_qualifier', 'dosage_form', 'specifications', 'approval_number', 'revision_date')
 
@@ -149,9 +149,14 @@ def _plain_specification_markup(value):
     # Only stored values change; source text/ranges used by anchors stay intact.
     while True:
         previous = value
+        value = re.sub(r'\\(?:left|right)\s*([()\[\]|.])',
+                       lambda m: '' if m[1] == '.' else m[1], value)
         value = re.sub(r'\\(?:mathrm|text|rm)\s*\{([^{}]*)\}',
                        lambda m: m[1].replace('~', ' ').strip(), value)
         value = re.sub(r'([_^])\s*(?:\{([^{}]*)\}|([+\-−]?\d+))', _specification_script, value)
+        # Preserve command arguments for the next pass and unresolved scripts like `_ {}`.
+        value = re.sub(r'([_^]\s*|\\[A-Za-z]+\s*)?\{([^{}]*)\}',
+                       lambda m: m[0] if m[1] else m[2], value)
         value = re.sub(r'\\mu\s*g\b', 'μg', value)
         value = re.sub(r'\\([A-Za-z]+|%)', lambda m: _FORMULA_SYMBOLS.get(m[1], m[0]), value)
         value = value.replace('$', '')
@@ -195,12 +200,13 @@ def clean_product(field, raw):
             part = re.sub(r'\s+', ' ', part).replace('（', '(').replace('）', ')')
             part = re.sub(r'(?<=\d)\s+(?=(?:mg|g|ml|μg|IU)\b)', '', part, flags=re.I)
             part = re.sub(r'\s*([/:：()])\s*', r'\1', part)
-            # Keep the existing contamination/length gates after OCR normalization.
-            # Reject image paths and split numeric scripts rather than guessing digits.
+            # Keep the old whole-field gates: these can signal a swallowed section.
             if (not _SPEC.search(part) or len(part) > 120
-                    or re.search(r'[\\{}<>]|准字|企业|地址|电话|生产|持有人|适应|用法|药品|见|如下', part)
-                    or re.search(r'(?:lateximages|images)/[0-9a-f]{8,}|[_^]\([0-9 ]+\)', part, re.I)):
+                    or re.search(r'[<>]|准字|企业|地址|电话|生产|持有人|适应|用法|药品|见|如下', part)):
                 return None
+            # OCR residue invalidates this item, never its clean siblings.
+            if re.search(r'[\\{}]|(?:lateximages|images)/[0-9a-f]{8,}|[_^]\([0-9 ]+\)', part, re.I):
+                continue
             if part not in values:
                 values.append(part)
         return values or None
