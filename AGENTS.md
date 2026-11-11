@@ -92,6 +92,7 @@ All AI agents and developers working in this repository must follow these rules:
 - 已停用、只作历史（不是当前进度，也不要再维护）：`tasks/roadmap-2026-10.md`（11-02 后不更新）、`tasks/codex-master-board/`（11-04 核对快照，未纳入 git）。
 - Claude 账号里文档的本地副本：`~/Documents/yxdp2-claude-docs-backup/`（四份技术交底书 Word+纯文本、设计页 HTML）。
 - Codex 当主力时的分工（用户 2026-11-11 同意）：主会话用 `gpt-6-astra`（xhigh），负责设计、调度和审核；写代码、修复、实验、部署另派 `gpt-6.1-sol`（xhigh）会话执行，主会话审核结果并做真实验证。
+- Codex 当主力后，进度、待问、用户原话决定继续记在上面那份 `MEMORY.md` 和它链接的条目文件里，状态一变当场改（R12），不另建记录；这样谁当主力都只有一份现状。Codex 主会话没有 Claude 那层自动权限拦截，部署两机、改或删两机数据前必须自己停下来问用户（R2）。
 
 ## Commands
 
