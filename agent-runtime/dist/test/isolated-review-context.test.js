@@ -115,7 +115,7 @@ test("composable completion preflight sees exact candidate and only the verdict 
     assert.deepEqual(properties.evidence_requirement?.enum, [
         "not_required", "publication_only", "required", "uncertain",
     ]);
-    assert.equal(properties.completion_token?.const, preflight.completion_token);
+    assert.equal(properties.completion_token, undefined, "opaque identity is attached by Host, not echoed by model");
     assert.equal(JSON.stringify(context.messages).includes(candidate), true);
     assert.equal(JSON.stringify(context.messages).includes("run_skill"), false);
     assert.equal(String(context.systemPrompt).includes("publication_only"), true);
@@ -287,6 +287,15 @@ test("late completion-review failure cannot reactivate a completed check", () =>
         content: [{ type: "text", text: "agent_composable_completion_review_binding_invalid" }], timestamp: 3,
     });
     assert.throws(() => isolateComposableCompletionPreflightRequest(payload), /agent_completion_preflight_host_failure/);
+});
+test("a later Explain argument error does not become a completed preflight failure", () => {
+    const payload = completionPreflightPayload();
+    const context = payload.context;
+    context.messages.push({ role: "toolResult", toolName: "document_source_quote", toolCallId: "preflight",
+        content: [{ type: "text", text: JSON.stringify({ phase: "completion_review", terminal: false }) }], timestamp: 2 }, { role: "assistant", content: [{ type: "toolCall", id: "later-explain", name: "document_source_quote",
+                arguments: { action: "explain", evidence_refs: "invalid", explanation_segments: "invalid" } }], timestamp: 3 }, { role: "toolResult", toolName: "document_source_quote", toolCallId: "later-explain", isError: true,
+        content: [{ type: "text", text: "Validation failed for tool document_source_quote: unexpected evidence_refs" }], timestamp: 4 });
+    assert.equal(isolateComposableCompletionPreflightRequest(payload), payload, "the original error remains available to the existing generator recovery");
 });
 function payload() {
     const candidatePayload = {

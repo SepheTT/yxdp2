@@ -109,6 +109,8 @@ def create_effect_probe(
 
 
 def _receipt_payload(row: dict[str, Any]) -> dict[str, Any]:
+    from app.services.agent_tool_result_projection_service import project_document_source_failure_for_model
+
     payload = {
         "schema_version": "agent-runtime.v1",
         "receipt_id": str(row["receipt_id"]),
@@ -119,7 +121,9 @@ def _receipt_payload(row: dict[str, Any]) -> dict[str, Any]:
         "replay_policy": str(row["replay_policy"]),
         "effect_committed": bool(row["effect_committed"]),
         "termination_eligible": bool(row["termination_eligible"]),
-        "result": dict(row.get("result_json") or {}),
+        "result": project_document_source_failure_for_model(
+            str(row["tool_name"]), dict(row.get("result_json") or {}),
+        ),
         "error_code": row.get("error_code"),
         "error_message_safe": row.get("error_message_safe"),
         "business_refs": list(row.get("business_refs") or []),

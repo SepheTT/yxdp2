@@ -1,6 +1,7 @@
 import { canonicalSha256 } from "../contracts.js";
 import { providerAssistantMessage } from "../providers/yxdp-python-tool-gateway.js";
 import { projectControlledContinuation } from "./isolated-review-context.js";
+import { limitModelToolResults } from "./tool-result-limit.js";
 const invalid = "agent_runtime_input_measurement_invalid";
 function object(value) {
     if (typeof value !== "object" || value === null || Array.isArray(value))
@@ -60,7 +61,7 @@ export function measureControlledNextInput(runId, input, snapshot) {
         // the receipt hash names this measured template, not a future dispatch.
         timestamp: 9_999_999_999_999,
     });
-    const projected = projectControlledContinuation(next, typeof basis.generatorContractVersion === "string" ? basis.generatorContractVersion : undefined);
+    const projected = limitModelToolResults(projectControlledContinuation(next, typeof basis.generatorContractVersion === "string" ? basis.generatorContractVersion : undefined));
     return {
         schema_version: "agent-next-input-measurement/v1", run_id: runId,
         attempt_id: input.attempt_id, invocation_id: input.invocation_id,

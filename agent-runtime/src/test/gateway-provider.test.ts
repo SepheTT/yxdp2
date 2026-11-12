@@ -23,6 +23,35 @@ const authorization: GatewayAuthorization = {
 };
 const serviceToken = "python-service-token-32-characters-minimum";
 
+for (const modelToken of [undefined, "v2." + "x".repeat(46)]) {
+  test(`completion preflight attaches the dispatched Host token instead of a model echo: ${modelToken === undefined ? "omitted" : "wrong"}`, async () => {
+    const hostToken = "v2." + "a".repeat(43);
+    const args = {action: "completion_review", evidence_requirement: "not_required", delivery_coverage: "complete",
+      ...(modelToken === undefined ? {} : {completion_token: modelToken})};
+    const gateway = createYxdpPythonGateway({baseUrl: "http://fixture.invalid", serviceToken,
+      modelId: "default_agent_turn_v1", authorization: () => authorization,
+      beforeRequest: async (payload: JsonValue) => ({...payload as Record<string, JsonValue>, context: {
+        systemPrompt: "You are the completion preflight for one ordinary Chat turn.",
+        messages: [{role: "user", timestamp: 0, content: JSON.stringify({
+          schema_version: "default-agent-composable-completion-preflight/v4", completion_token: hostToken,
+        })}], tools: [{name: "document_source_quote", description: "Completion", parameters: {type: "object"}}],
+      }}),
+      fetch: async (_url, init) => {
+        const id = JSON.parse(String(init?.body)).logical_call_id;
+        const prefix = {schema_version: "agent-runtime.v1", logical_call_id: id};
+        return streamResponse([{...prefix, event: "model.tool_call_start", id: "review", name: "document_source_quote"},
+          {...prefix, event: "model.tool_call_done", id: "review", name: "document_source_quote", args},
+          {...prefix, event: "model.terminal", stop_reason: "toolUse", error_code: null, receipt: receipt(id, "default_agent_turn_v1")}]);
+      }});
+    const message = await gateway.models.completeSimple(gateway.model, requestContext());
+    assert.equal(message.stopReason, "toolUse");
+    const call = message.content.find(part => part.type === "toolCall");
+    assert.ok(call?.type === "toolCall");
+    assert.deepEqual(call.arguments, {...args, completion_token: hostToken});
+    assert.equal(args.completion_token, modelToken, "raw provider verdict is not mutated");
+  });
+}
+
 function receipt(logicalCallId: string, taskName = modelId) {
   return {
     schema_version: "agent-runtime.v1",

@@ -9,6 +9,7 @@ import { YxdpRunProjection } from "./event-projector.js";
 import { parseRuntimeProfile, runtimeProfilePolicy, } from "./runtime-profile.js";
 import { Phase2ManualDriveAdapter, persistedHostNoToolRecoveryMessage, } from "./manual-drive-adapter.js";
 import { DefaultAgentLocalTools } from "./default-agent-local-tools.js";
+import { limitModelToolResults } from "./tool-result-limit.js";
 import { isolateComposableCompletionPreflightRequest, isolateControlledReviewRequest, projectControlledContinuation, needsUnprojectedReviewReturnBudget, stripCompletedComposableQfoHistory, stripCompletedControlledToolHistory, } from "./isolated-review-context.js";
 function safeNumber(value) {
     const number = typeof value === "string" ? Number(value) : value;
@@ -597,7 +598,7 @@ export class AgentRuntimeService {
                 const continuationPayload = projectControlledContinuation(activePayload, executionProfile?.composableQfoEnabled === true
                     ? "default-agent-controlled-excerpt-tool/v14"
                     : undefined);
-                const dispatchedPayload = isolateComposableCompletionPreflightRequest(isolateControlledReviewRequest(continuationPayload));
+                const dispatchedPayload = limitModelToolResults(isolateComposableCompletionPreflightRequest(isolateControlledReviewRequest(continuationPayload)));
                 await toolGateway.prepareDefaultAgentModelRound({
                     run_id: current.runId,
                     attempt_id: current.attemptId,

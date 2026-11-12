@@ -881,9 +881,22 @@ function activeCompletionPreflight(payload: JsonRecord): ActiveCompletionPreflig
   if (promptIndex < 0 || parsed === undefined) return undefined;
   let completed = false;
   let correction: string | undefined;
+  const laterGeneratorCalls = new Set<string>();
   for (let index = promptIndex + 1; index < context.messages.length; index += 1) {
     const message = record(context.messages[index], "agent_completion_preflight_message_invalid");
+    if (completed && message.role === "assistant" && Array.isArray(message.content)) {
+      for (const part of message.content as JsonRecord[]) {
+        if (part.type === "toolCall" && part.name === "document_source_quote"
+            && typeof part.id === "string" && typeof part.arguments === "object"
+            && part.arguments !== null && (part.arguments as JsonRecord).action !== "completion_review") {
+          laterGeneratorCalls.add(part.id);
+        }
+      }
+    }
     if (message.role !== "toolResult" || message.toolName !== "document_source_quote") continue;
+    // The preflight has already handed control back. A later Explain/Read
+    // validation error belongs to its normal tool recovery, not this check.
+    if (completed && laterGeneratorCalls.has(String(message.toolCallId))) continue;
     const text = messageText(message);
     try {
       const result = record(JSON.parse(text), "agent_completion_preflight_result_invalid");
@@ -962,10 +975,10 @@ export function isolateComposableCompletionPreflightRequest(payload: JsonValue):
     parameters: {
       type: "object",
       additionalProperties: false,
-      required: ["action", "completion_token", "evidence_requirement", ...(deliveryReview ? ["delivery_coverage"] : [])],
+      required: ["action", ...(!publicationOnlyEnabled ? ["completion_token"] : []), "evidence_requirement", ...(deliveryReview ? ["delivery_coverage"] : [])],
       properties: {
         action: { type: "string", enum: ["completion_review"] },
-        completion_token: { type: "string", const: completionToken },
+        ...(!publicationOnlyEnabled ? {completion_token: {type: "string", const: completionToken}} : {}),
         evidence_requirement: {
           type: "string",
           enum: publicationOnlyEnabled
