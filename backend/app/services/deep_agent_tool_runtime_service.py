@@ -4610,6 +4610,7 @@ def run_tool_runtime_agent(
             unchanged_findings_count = 0
             table_output_stop_reason = None
             table_submit_only = False
+            items_final_reminded = False
             from app.services.structured_table_result_service import SubmissionProgress
             submission_progress = SubmissionProgress()
             output_limit_hits = []
@@ -5234,6 +5235,41 @@ def run_tool_runtime_agent(
                             '残缺JSON和工具参数未提交，不得猜测。完成后提交complete=true。'
                             + json.dumps(receipt, ensure_ascii=False) + table_rows.remaining_requirements())))
                         continue
+                    if table_items:
+                        try:
+                            direct = json.loads(content)
+                        except (ValueError, TypeError):
+                            direct = None
+                        receipt = None
+                        if isinstance(direct, dict) and 'rows' in direct:
+                            # Text submissions have exactly the same identity,
+                            # original-source and correction checks as tool rows.
+                            args = {**direct, 'start_row': direct.get('start_row', len(table_rows.item_rows))}
+                            table_rows.registry = dispatch_ctx.knowledge_receipt_registry
+                            receipt = table_rows.append(args)
+                            table_rows.returned('append_table_rows', receipt, args)
+                            from app.services.tool_runtime.table_rows_tool import redact_args
+                            trace_steps.append(dict(tool='table_items_direct_submission', args=redact_args(args),
+                                result_preview=json.dumps(receipt, ensure_ascii=False)))
+                            if table_rows.can_finish_items():
+                                content = '{"complete":true}'
+                        if direct != {'complete': True} and table_rows.items_remaining() and not items_final_reminded:
+                            missing = [dict(object_id=o, check_id=c)
+                                for o in table_rows.item_snapshot['object_ids']
+                                for c in table_rows.item_snapshot['check_ids'] if (o, c) not in table_rows.item_rows]
+                            items_final_reminded = True
+                            messages.extend([dict(role='assistant', content=content), dict(role='user', content=(
+                                '[宿主逐项提交提醒] 还有以下(对象,检查项)未保存：'
+                                + json.dumps(missing, ensure_ascii=False)
+                                + '。只能通过append_table_rows提交，按next_start_row补交未保存项；'
+                                '理由正文和最终文本不代表已保存。提交完后只输出{"complete":true}。'
+                                + (json.dumps(receipt, ensure_ascii=False) if receipt is not None else '')
+                                + table_rows.remaining_requirements()))])
+                            trace_steps.append(dict(tool='table_items_final_reminder', missing_pairs=missing))
+                            continue
+                        if receipt is not None and table_rows.item_correction_pending:
+                            messages.extend([dict(role='assistant', content=content),
+                                dict(role='user', content=json.dumps(receipt, ensure_ascii=False))])
                     if items_contract is not None and table_rows.item_correction_pending:
                         budget_stop_reason = 'item_submission_correction'
                         break
