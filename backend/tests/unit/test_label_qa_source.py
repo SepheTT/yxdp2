@@ -9,6 +9,7 @@ import sqlite3
 import tempfile
 import time
 from types import SimpleNamespace
+from tests.support.model_targets import exact_target
 import unittest
 from unittest.mock import MagicMock, patch
 
@@ -385,7 +386,7 @@ class LabelQaSourceTests(unittest.TestCase):
             yield SimpleNamespace(type='text', data=json.dumps(
                 {'kind': 'answer', 'body': '合成回答[S1]', 'completeness': 'answered'}))
             yield SimpleNamespace(type='terminal_receipt', data={'stop_reason': 'stop'})
-        target = SimpleNamespace(model_name='qwen3.8-27b', qwen36_thinking_mode='off',
+        target = exact_target(model_name='qwen3.8-27b', qwen36_thinking_mode='off',
             api_base='https://example.invalid', task_name='default_agent_turn_v1', resolved=None)
         with patch.object(qa, 'get_conn', return_value=MagicMock()), patch.object(qa, 'retrieve') as retrieve, \
                 patch('app.llm.chat_stream.stream_chat_completion_to_target', side_effect=stream):

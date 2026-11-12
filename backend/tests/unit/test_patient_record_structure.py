@@ -25,7 +25,7 @@ def semantic_double(task, context, schema, version_id, policy):
     if task == s.TYPE_TASK:
         text=' '.join(u['text'] for u in context['units'])
         category='护理记录' if any(t in text for t in ('护理记录','护理措施','护士签名')) else '未识别'
-        return {'document_type':category}, {'llm_mode':'remote_exact','model_name':s.MODEL}
+        return {'document_type':category}, {'llm_mode':'remote_exact','model_name':'qwen3.8-27b','resolved_model_name':'qwen3.8-27b'}
     units = {u['unit_id']:u for u in context['units']}
     result = []
     for c in context['candidates']:
@@ -46,7 +46,7 @@ def semantic_double(task, context, schema, version_id, policy):
         else:
             decision = 'continue'
         result.append({'unit_id':c['unit_id'], 'decision':decision})
-    return {'decisions':result}, {'llm_mode':'remote_exact','model_name':s.MODEL}
+    return {'decisions':result}, {'llm_mode':'remote_exact','model_name':'qwen3.8-27b','resolved_model_name':'qwen3.8-27b'}
 
 
 def segment(units):
@@ -93,7 +93,7 @@ class StructureTests(unittest.TestCase):
         state=s.initial_state(units,{})
         def uncertain(task,context,*args):
             if task==s.BOUNDARY_TASK:
-                return {'decisions':[{'unit_id':c['unit_id'],'decision':'uncertain'} for c in context['candidates']]}, {'llm_mode':'remote_exact','model_name':s.MODEL}
+                return {'decisions':[{'unit_id':c['unit_id'],'decision':'uncertain'} for c in context['candidates']]}, {'llm_mode':'remote_exact','model_name':'qwen3.8-27b','resolved_model_name':'qwen3.8-27b'}
             return semantic_double(task,context,*args)
         while not state.get('complete'): state=s.advance(state,units,'test',{},uncertain)
         self.assertEqual(len(state['nodes']),2)
@@ -124,7 +124,7 @@ class StructureTests(unittest.TestCase):
     def test_reject_model_mock_fallback_and_wrong_model(self):
         for meta in ({'llm_mode':'mock'}, {'llm_mode':'remote_exact','remote_error':'bad'},
                      {'llm_mode':'remote_exact','model_name':'other'},
-                     {'llm_mode':'remote_exact','model_name':s.MODEL,'tool_calls':[{'name':'schema_fallback'}]}):
+                     {'llm_mode':'remote_exact','model_name':'qwen3.8-27b','resolved_model_name':'qwen3.8-27b','tool_calls':[{'name':'schema_fallback'}]}):
             with self.assertRaises(ValueError): s.validate_meta(meta)
 
     def test_type_spelling_normalized_before_list_check(self):
@@ -136,7 +136,7 @@ class StructureTests(unittest.TestCase):
         def model(task,context,*args):
             if task!=s.TYPE_TASK: return semantic_double(task,context,*args)
             calls.append(task)
-            return {'document_type':'告知書'}, {'llm_mode':'remote_exact','model_name':s.MODEL}
+            return {'document_type':'告知書'}, {'llm_mode':'remote_exact','model_name':'qwen3.8-27b','resolved_model_name':'qwen3.8-27b'}
         state=s.initial_state(units,{})
         while not state.get('complete'): state=s.advance(state,units,'test',{},model)
         self.assertEqual(len(calls),1)
@@ -150,7 +150,7 @@ class StructureTests(unittest.TestCase):
         def model(task,context,*args):
             if task!=s.TYPE_TASK: return semantic_double(task,context,*args)
             calls.append(task)
-            return {'document_type':'清单外类型' if len(calls)==1 else '其他文书'}, {'llm_mode':'remote_exact','model_name':s.MODEL}
+            return {'document_type':'清单外类型' if len(calls)==1 else '其他文书'}, {'llm_mode':'remote_exact','model_name':'qwen3.8-27b','resolved_model_name':'qwen3.8-27b'}
         state=s.initial_state(units,{})
         while not state.get('complete'): state=s.advance(state,units,'test',{},model)
         self.assertEqual(len(calls),2)
@@ -165,7 +165,7 @@ class StructureTests(unittest.TestCase):
         def model(task,context,*args):
             if task!=s.TYPE_TASK: return semantic_double(task,context,*args)
             calls.append(task)
-            return {'document_type':'超出类型清单'*10}, {'llm_mode':'remote_exact','model_name':s.MODEL}
+            return {'document_type':'超出类型清单'*10}, {'llm_mode':'remote_exact','model_name':'qwen3.8-27b','resolved_model_name':'qwen3.8-27b'}
         state=s.initial_state(units,{})
         while not state.get('complete'): state=s.advance(state,units,'test',{},model)
         self.assertEqual(len(calls),2)
@@ -194,7 +194,7 @@ class StructureTests(unittest.TestCase):
         units=[unit(0,'未知表单'),unit(1,'正文'*30),unit(2,'入院记录',2),unit(3,'正文'*30,2)]
         def model(task,context,*args):
             if task!=s.TYPE_TASK: return semantic_double(task,context,*args)
-            return {'document_type':'清单外类型'}, {'llm_mode':'remote_exact','model_name':s.MODEL}
+            return {'document_type':'清单外类型'}, {'llm_mode':'remote_exact','model_name':'qwen3.8-27b','resolved_model_name':'qwen3.8-27b'}
         state=s.initial_state(units,{})
         while state['nodes'] is None: state=s.advance(state,units,'test',{},model)
         for key in ('boundary_degraded_count','type_invalid_outputs'): state.pop(key)
@@ -217,7 +217,7 @@ class StructureTests(unittest.TestCase):
                     if kind=='missing': decisions=decisions[1:]
                     if kind=='extra': decisions.append({'unit_id':'unknown','decision':'new'})
                     if kind=='duplicate': decisions.insert(1,{'unit_id':ids[0],'decision':'continue'})
-                    return {'decisions':decisions}, {'llm_mode':'remote_exact','model_name':s.MODEL}
+                    return {'decisions':decisions}, {'llm_mode':'remote_exact','model_name':'qwen3.8-27b','resolved_model_name':'qwen3.8-27b'}
                 state=s.initial_state(units,{})
                 while not state.get('complete'): state=s.advance(state,units,'test',{},model)
                 self.assertEqual(len(calls),2)
@@ -254,9 +254,9 @@ class StructureTests(unittest.TestCase):
     def test_missing_route_fails_closed(self):
         from app.services import patient_record_models as m
         from app.services import llm_registry_service as registry
-        with patch.object(m,'fetch_one',return_value=None), patch.object(m,'fetch_all',return_value=[]), \
+        with patch.object(m,'fetch_one',return_value=None), patch.object(registry,'fetch_all',return_value=[]), \
                 patch.object(registry,'seed_task_route_if_missing') as seed:
-            with self.assertRaisesRegex(ValueError,'PATIENT_RECORD_QWEN_NOT_REGISTERED'):
+            with self.assertRaisesRegex(ValueError,'PATIENT_RECORD_DEFAULT_CHAT_MODEL_NOT_REGISTERED'):
                 m.ensure_patient_record_task_routes(object())
             seed.assert_not_called()
 

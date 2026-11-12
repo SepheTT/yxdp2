@@ -52,7 +52,7 @@ class EncounterInputPGContracts(unittest.TestCase):
         self.stack.enter_context(patch('app.services.tool_runtime.search_skill_kb_tool._resolve_bound_doc_ids', return_value=[]))
         self.submit = self.stack.enter_context(patch.object(tasks, '_EXECUTOR'))
         self.stack.enter_context(patch.object(models, 'resolve_skill_run_model', return_value=MagicMock(
-            model_name=models.MODEL, task_name=models.SKILL_RUN_TASK, capability='chat')))
+            model_name='qwen3.8-27b', task_name=models.SKILL_RUN_TASK, capability='chat')))
 
     def raw(self):
         return {'record': {'encounter_id': self.eid, 'version_id': self.vid}, 'focus': '关注用药'}
@@ -126,7 +126,7 @@ class EncounterInputPGContracts(unittest.TestCase):
                     tasks._execute_deep_agent(run_id, self.version, run['input_text'], None, conn=conn,
                         run_user_id=self.owner, model_override='wrong-model')
                 self.assertEqual(agent.call_args.kwargs['run_tool_context'].encounter_context, snapshot)
-                self.assertEqual(agent.call_args.kwargs['llm_config']['model'], models.MODEL)
+                self.assertEqual(agent.call_args.kwargs['llm_config']['model'], 'qwen3.8-27b')
         self.assertEqual(rows[0], rows[1])
         self.submit.submit.assert_called_once()
 
@@ -289,8 +289,8 @@ class EncounterRouteSeedingPG(unittest.TestCase):
             provider, model_id = str(uuid.uuid4()), str(uuid.uuid4())
             conn.execute("""INSERT INTO llm_provider(provider_id,provider_name,display_name,api_base,api_key_cipher,api_key_kid)
                 VALUES(%s,%s,'test-only','http://127.0.0.1:9999/v1','test-only','test-only')""", (provider, provider))
-            conn.execute("""INSERT INTO llm_model_registry(model_id,provider_id,model_alias,model_name,display_name,capabilities)
-                VALUES(%s,%s,%s,%s,'fixture','["chat"]')""", (model_id, provider, model_id, models.MODEL))
+            conn.execute("""INSERT INTO llm_model_registry(model_id,provider_id,model_alias,model_name,display_name,capabilities,is_default_chat)
+                VALUES(%s,%s,%s,%s,'fixture','["chat"]',true)""", (model_id, provider, model_id, 'qwen3.8-27b'))
             conn.execute("INSERT INTO llm_task_routing(task_name,model_id,description) VALUES('general_task',%s,'unchanged')", (model_id,))
             before = conn.execute("SELECT * FROM llm_task_routing WHERE task_name='general_task'").fetchone()
             models.ensure_patient_record_task_routes(conn)
@@ -302,8 +302,8 @@ class EncounterRouteSeedingPG(unittest.TestCase):
             self.assertEqual(before, conn.execute("SELECT * FROM llm_task_routing WHERE task_name='general_task'").fetchone())
             with patch.object(registry, 'get_key_manager') as manager:
                 manager.return_value.decrypt.return_value = 'test-only'
-                self.assertEqual(models.resolve_skill_run_model(conn).model_name, models.MODEL)
+                self.assertEqual(models.resolve_skill_run_model(conn).model_name, 'qwen3.8-27b')
                 conn.execute("UPDATE llm_model_registry SET model_name='deepseek-v4-flash' WHERE model_id=%s", (model_id,))
-                with self.assertRaisesRegex(ValueError, 'MODEL_MISMATCH'): models.resolve_skill_run_model(conn)
+                self.assertEqual(models.resolve_skill_run_model(conn).model_name, 'deepseek-v4-flash')
                 conn.execute('DELETE FROM llm_task_routing WHERE task_name=%s', (models.SKILL_RUN_TASK,))
                 with self.assertRaisesRegex(ValueError, 'ROUTE_MISSING'): models.resolve_skill_run_model(conn)

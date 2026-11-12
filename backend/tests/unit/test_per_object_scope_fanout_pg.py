@@ -92,7 +92,8 @@ class ScopeFanoutPG(unittest.TestCase):
         self.assertEqual(report['object_execution']['called_objects'],1)
 
     def test_scope_trial_requires_matching_successful_parent_http_audit(self):
-        from app.services.patient_record_models import SKILL_RUN_TASK, MODEL
+        from app.services.patient_record_models import SKILL_RUN_TASK
+        MODEL = 'qwen3.8-27b'
         from app.services.per_object_scope_service import usage
         from uuid import uuid4
         rid,report=self.exercise()

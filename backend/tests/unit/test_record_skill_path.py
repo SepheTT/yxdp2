@@ -201,6 +201,22 @@ class RecordBatchPublishApiTests(unittest.TestCase):
 
 
 class ReadinessProjectionTests(unittest.TestCase):
+    def test_forbidden_trial_model_reaches_chinese_readiness_mapping(self):
+        from app.services import patient_record_publish_service as gate
+        from app.services.skill_normalizer.publish_gate_errors import readiness_for_publish_gate_error
+        run = dict(run_id='r', run_purpose='studio_eval', skill_id='s', skill_version_id='v', status='completed',
+            skill_version_snapshot_json={'skill_id':'s', 'skill_version_id':'v', 'encounter_trial_content_hash':'fp'},
+            options_json={})
+        with patch.object(gate, 'has_encounter_input', return_value=True), \
+             patch.object(gate, 'version_fingerprint', return_value='fp'), \
+             patch('app.services.record_per_object_fanout.enabled', return_value=False), \
+             patch.object(gate, 'fetch_one', side_effect=[{'skill_id':'s'}, run, {'model_name':'MiniMax-M2.7'}]):
+            with self.assertRaisesRegex(ValueError, '^encounter_trial_real_model$') as error:
+                gate.trial_proof(None, 's', 'v', 'r')
+        readiness = readiness_for_publish_gate_error(error.exception)
+        self.assertIn('禁用', readiness['message_zh'])
+        self.assertNotIn('encounter_', readiness['message_zh'])
+
     def test_pending_queue_reuses_gate_and_omits_approved_invalid_and_nonrecord(self):
         from app.services import patient_record_publish_service as gate
         base = dict(skill_id='s', skill_version_id='v', skill_name='合成能力',

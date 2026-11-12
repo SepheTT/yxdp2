@@ -746,7 +746,7 @@ export default function AdminSettingsPage() {
                   <div className="min-w-0">
                     <div className="text-sm font-medium">Qwen 兼容模型思考模式</div>
                     <div className="mt-1 text-xs text-muted-foreground">
-                      当前适用于 qwen3.8-27b，也兼容已接入的 Qwen3.6 模型
+                      控制支持此功能的模型是否先深度思考，再生成回答
                     </div>
                   </div>
                   <div className="flex flex-col gap-2 sm:flex-row sm:items-center">

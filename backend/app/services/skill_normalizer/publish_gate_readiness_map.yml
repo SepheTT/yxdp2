@@ -46,6 +46,11 @@ codes:
     message_zh: "当前版本的附件无法读取，请恢复附件后重新试跑。"
     fix_hint_zh: "当前版本的附件无法读取，请恢复附件后重新试跑。"
 
+  encounter_trial_real_model:
+    severity: error
+    message_zh: "试跑使用了平台禁用的模型，请调整模型配置后重新试跑。"
+    fix_hint_zh: "请管理员在模型配置中选择可用模型，再重新试跑。"
+
   encounter_trial_real_model_required:
     severity: error
     message_zh: "病历发布需要真实模型的成功试跑记录，请重新试跑。"

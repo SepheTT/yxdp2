@@ -234,10 +234,10 @@ class RuntimeTests(unittest.TestCase):
         settings = replace(get_settings(), llm_enabled=True, llm_mock_mode=False, llm_retry_attempts=0)
         target = ChatCompletionTarget(settings=settings, task_name=models.SKILL_RUN_TASK,
             source_context={'source_kind': 'general_run', 'source_id': 'run', 'run_id': 'run'},
-            model_name=models.MODEL, api_base='http://fixture/v1', api_key='test-only', registry_mode='true',
+            model_name='qwen3.8-27b', api_base='http://fixture/v1', api_key='test-only', registry_mode='true',
             qwen36_thinking_mode='disabled', qwen36_thinking_source='patient_record_required',
             resolved=SimpleNamespace(capability='chat', provider_id='fixture', provider_name='fixture',
-                api_base_fingerprint='fixture', model_id='fixture', model_alias=models.MODEL, config_version=1))
+                api_base_fingerprint='fixture', model_id='fixture', model_alias='qwen3.8-27b', config_version=1))
         request = httpx.Request('POST', target.url)
         rejected = httpx.Response(400, request=request,
             json={'error': {'param': 'response_format', 'message': 'echo 阿司匹林'}})

@@ -93,7 +93,7 @@ class NameCitationTests(unittest.TestCase):
                 "runtime_run_id": "r"}, "client_message_id": "c"}
         target = SimpleNamespace(model_name="qwen3.8-27b", qwen36_thinking_mode="off",
             api_base="https://unused.invalid", task_name="default_agent_turn_v1",
-            resolved=SimpleNamespace(config_version="fixture", provider_id="fixture"))
+            exact_route=True, resolved=SimpleNamespace(model_name="qwen3.8-27b", config_version="fixture", provider_id="fixture"))
         wrong = json.dumps({"kind": "answer", "body": "CURB-65评分[S3]。",
                             "completeness": "answered"}, ensure_ascii=False)
         outputs = iter([wrong, "{invalid"])
@@ -112,7 +112,7 @@ class NameCitationTests(unittest.TestCase):
              patch.object(qa, "admit_units", side_effect=issue), \
              patch.object(qa, "model_sources", return_value=[]), \
              patch.object(qa, "finish") as finish, \
-             patch("app.llm.registry_runtime.resolve_chat_completion_target", return_value=target), \
+             patch("app.services.source_qa_service.resolve_source_qa_target", return_value=target), \
              patch("app.llm.chat_stream.stream_chat_completion_to_target", side_effect=fake_stream):
             result = asyncio.run(qa.run_source_qa_job({}, "turn"))
         self.assertEqual(result, {"completed": True})

@@ -10,7 +10,7 @@ from typing import Literal
 from collections import Counter
 from difflib import SequenceMatcher
 from pydantic import BaseModel, ConfigDict, ValidationError, field_validator
-from app.services.patient_record_models import (MODEL, BOUNDARY_TASK, TYPE_TASK, call_model, validate_meta)
+from app.services.patient_record_models import (BOUNDARY_TASK, TYPE_TASK, call_model, validate_meta)
 from app.services.patient_record_reading import page_reading_view
 
 CANDIDATES_PER_WINDOW, OVERLAP, UNIT_CHARS = 8, 4, 1200

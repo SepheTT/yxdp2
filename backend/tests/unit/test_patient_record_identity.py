@@ -223,13 +223,13 @@ class BoundedParsingTests(unittest.TestCase):
         from app.services import patient_record_identity as service
         from app.services import patient_record_models as models
         from unittest.mock import Mock
-        route = Mock(api_base='http://model')
+        route = Mock(model_name='qwen3.8-27b', api_base='http://model')
         page = {'page_no': 1, 'text': '住院号：12345'}
         policy = {'model': {'configured': True, 'mode': 'local_trusted', 'endpoint': 'http://model'}}
         client = Mock()
         client.call_structured_exact.return_value = ({'candidates': [
             {'field': 'inpatient_no', 'value': '77777', 'snippet': '住院号：77777'},
-            {'field': 'inpatient_no', 'value': '12345', 'snippet': '住院号：12345'}]}, {'llm_mode': 'remote_exact', 'model_name': models.MODEL})
+            {'field': 'inpatient_no', 'value': '12345', 'snippet': '住院号：12345'}]}, {'llm_mode': 'remote_exact', 'model_name': 'qwen3.8-27b'})
         with patch.object(models, 'get_settings', return_value=Mock(llm_enabled=True, llm_mock_mode=False)), patch.object(
             models, 'get_conn'), patch.object(models, 'resolve_model', return_value=route), patch(
             'app.llm.client.get_llm_client', return_value=client):

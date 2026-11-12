@@ -6,25 +6,25 @@ from app.services import patient_record_models as m
 
 class PatientModelTests(unittest.TestCase):
     def target(self):
-        return {'model_id':'qwen-test','model_name':m.MODEL,'model_alias':'qwen-test','capabilities':'["chat"]','api_base':'http://127.0.0.1:9999/v1'}
+        return {'model_id':'qwen-test','model_name':'qwen3.8-27b','model_alias':'qwen-test','capabilities':'["chat"]','api_base':'http://127.0.0.1:9999/v1'}
 
     def test_all_three_routes_written_idempotently_without_default(self):
         from app.services import llm_registry_service as registry
-        with patch.object(m,'fetch_all',return_value=[self.target()]), patch.object(m,'fetch_one',return_value=None), patch.object(registry,'seed_task_route_if_missing') as upsert:
+        with patch.object(registry,'fetch_all',return_value=[self.target()]), patch.object(m,'fetch_one',return_value=None), patch.object(registry,'seed_task_route_if_missing') as upsert:
             m.ensure_patient_record_task_routes(object())
             self.assertEqual({c.kwargs['task_name'] for c in upsert.call_args_list},set(m.TASKS))
             self.assertTrue(all(c.kwargs['model_id']=='qwen-test' for c in upsert.call_args_list))
-        with patch.object(m,'fetch_all',return_value=[self.target()]), patch.object(m,'fetch_one',return_value={'model_id':'qwen-test','capability':'chat'}), patch.object(registry,'seed_task_route_if_missing') as upsert:
+        with patch.object(registry,'fetch_all',return_value=[self.target()]), patch.object(m,'fetch_one',return_value={'model_id':'qwen-test','capability':'chat'}), patch.object(registry,'seed_task_route_if_missing') as upsert:
             m.ensure_patient_record_task_routes(object()); upsert.assert_not_called()
 
-    def test_exact_resolver_rejects_wrong_target_and_never_uses_default(self):
+    def test_exact_resolver_accepts_registered_target_and_never_falls_back(self):
         from app.services import llm_registry_service as registry
         with patch.object(m,'ensure_patient_record_task_routes'), patch.object(registry,'resolve_provider_for_exact_task_route',return_value=Mock(model_name='other',api_base='http://local')):
-            with self.assertRaisesRegex(ValueError,'MODEL_MISMATCH'): m.resolve_model(object(),m.IDENTITY_TASK)
+            self.assertEqual(m.resolve_model(object(),m.IDENTITY_TASK).model_name, 'other')
 
     def test_skill_run_exact_route_fails_closed_and_never_seeds_at_runtime(self):
         from app.services import llm_registry_service as registry
-        target=Mock(model_name=m.MODEL,api_base='http://local',task_name=m.SKILL_RUN_TASK,capability='chat')
+        target=Mock(model_name='qwen3.8-27b',api_base='http://local',task_name=m.SKILL_RUN_TASK,capability='chat')
         with patch.object(m,'ensure_patient_record_task_routes',side_effect=AssertionError('runtime seed')), \
              patch.object(registry,'resolve_provider_for_task',side_effect=AssertionError('fallback')), \
              patch.object(registry,'resolve_provider_for_exact_task_route',return_value=target) as exact:
@@ -35,14 +35,14 @@ class PatientModelTests(unittest.TestCase):
                 self.assertIs(m.resolve_model(object(),m.SKILL_RUN_TASK),target)
                 self.assertEqual(exact.call_args.kwargs,{'task_name':m.SKILL_RUN_TASK,'capability':'chat'})
                 target.model_name='deepseek-v4-flash'
-                with self.assertRaisesRegex(ValueError,'MODEL_MISMATCH'):m.resolve_skill_run_model(object())
-                target.model_name=m.MODEL;target.task_name='general_task'
+                self.assertIs(m.resolve_skill_run_model(object()), target)
+                target.model_name='qwen3.8-27b';target.task_name='general_task'
                 with self.assertRaisesRegex(ValueError,'MODEL_MISMATCH'):m.resolve_skill_run_model(object())
 
     def test_forbidden_endpoint_rejected(self):
         from app.core.forbidden_models import ForbiddenModelError
         target=self.target(); target['api_base']='https://api.minimax.io/v1'
-        with patch.object(m,'fetch_all',return_value=[target]),patch.object(m,'fetch_one',return_value=None):
+        with patch('app.services.llm_registry_service.fetch_all',return_value=[target]),patch.object(m,'fetch_one',return_value=None):
             with self.assertRaises(ForbiddenModelError): m.ensure_patient_record_task_routes(object())
 
     def test_skill_run_target_cannot_use_mock_or_disabled_transport(self):
@@ -58,8 +58,8 @@ class PatientModelTests(unittest.TestCase):
         for task in m.TASKS:
             mode,source=get_effective_qwen36_thinking_mode(task_name=task)
             self.assertEqual((mode,source),('disabled','patient_record_required'))
-            payload={'model':m.MODEL}
-            apply_llm_request_options(payload,model_name=m.MODEL,qwen36_thinking_mode=mode,
+            payload={'model':'qwen3.8-27b'}
+            apply_llm_request_options(payload,model_name='qwen3.8-27b',qwen36_thinking_mode=mode,
                                       reasoning_split=True,legacy_enable_thinking=True)
             self.assertIs(payload['enable_thinking'],False)
 
@@ -118,10 +118,10 @@ class SkillRunUsageAuditTests(unittest.TestCase):
         run_id = str(uuid.uuid4())
         target = ChatCompletionTarget(settings=settings, task_name=m.SKILL_RUN_TASK,
             source_context={'source_kind': 'general_run', 'source_id': run_id, 'run_id': run_id},
-            model_name=m.MODEL, api_base='http://127.0.0.1:9999/v1', api_key='test-only',
+            model_name='qwen3.8-27b', api_base='http://127.0.0.1:9999/v1', api_key='test-only',
             registry_mode='true', qwen36_thinking_mode='disabled', qwen36_thinking_source='patient_record_required',
             resolved=SimpleNamespace(capability='chat', provider_id='fixture', provider_name='fixture',
-                api_base_fingerprint='fixture', model_id='fixture', model_alias=m.MODEL, config_version=1))
+                api_base_fingerprint='fixture', model_id='fixture', model_alias='qwen3.8-27b', config_version=1))
         usage = {'prompt_tokens': 1234, 'completion_tokens': 56}
         def post(*args, **kwargs):
             payload = kwargs['json']
@@ -156,7 +156,7 @@ class SkillRunUsageAuditTests(unittest.TestCase):
                 self.assertEqual(rows[0]['task_name'], m.SKILL_RUN_TASK)
                 self.assertEqual((rows[0]['prompt_tokens'], rows[0]['completion_tokens']),
                                  (1234, 56) if supplies_usage else (None, None))
-                self.assertEqual(rows[0]['model_name'], m.MODEL)
+                self.assertEqual(rows[0]['model_name'], 'qwen3.8-27b')
         finally:
             with get_conn() as conn:
                 conn.execute('DELETE FROM llm_call_audit WHERE run_id=%s', (run_id,))

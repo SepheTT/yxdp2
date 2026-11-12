@@ -6,7 +6,7 @@ import unittest
 from app.services import patient_record_facts as f
 from app.services.patient_record_fact_schema import FactCandidate
 
-META = {'llm_mode':'remote_exact','model_name':'qwen3.8-27b'}
+META = {'llm_mode':'remote_exact','model_name':'qwen3.8-27b','resolved_model_name':'qwen3.8-27b'}
 
 def unit(text='诊断：肺炎', **kw):
     return dict(unit_id='u',page_no=1,order_index=0,unit_type='paragraph',full_text=text,

@@ -614,7 +614,8 @@ def real_trial_audits(conn, parent):
             return _real_trial_audits_v2(conn, parent)
         except (ValueError, KeyError, TypeError, IndexError, AttributeError):
             return False
-    from app.services.patient_record_models import SKILL_RUN_TASK, MODEL
+    from app.services.patient_record_models import SKILL_RUN_TASK
+    expected_model = (loads_json(parent.get('skill_version_snapshot_json'), {}) or {}).get('_runtime_limits', {}).get('model_name')
     report=loads_json(parent.get('output_object_json'),{})
     validate_saved(report)
     if report.get('execution_mode')!=PROFILE:return False
@@ -635,11 +636,11 @@ def real_trial_audits(conn, parent):
             if not verify_submission(saved.get('submission',{}),run_id=parent['run_id'],version_id=parent['skill_version_id'],
                 original_input=packet_seal_input(item,loads_json(item['frozen_input_json'],{})),check_input=True):return False
             stage='check_packet'
-        audit=fetch_one(conn,'''SELECT audit_call_id FROM llm_call_audit WHERE run_id=%s AND task_name=%s AND model_name=%s
+        audit=fetch_one(conn,'''SELECT audit_call_id FROM llm_call_audit WHERE run_id=%s AND task_name=%s AND (%s::text IS NULL OR model_name=%s)
             AND source_kind='general_run' AND source_id=%s AND generation_params_json->'audit_metadata'->>'batch_id'=%s
             AND generation_params_json->'audit_metadata'->>'segment_index'=%s AND generation_params_json->'audit_metadata'->>'stage'=%s
             AND status_code BETWEEN 200 AND 299 AND error_kind IS NULL AND request_hash IS NOT NULL LIMIT 1''',
-            (parent['run_id'],SKILL_RUN_TASK,MODEL,parent['run_id'],item['item_key'],str(item['item_index']),stage))
+            (parent['run_id'],SKILL_RUN_TASK,expected_model,expected_model,parent['run_id'],item['item_key'],str(item['item_index']),stage))
         if not audit:return False
     return bool(report['items'])
 

@@ -398,8 +398,8 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
     planned = bool(plan)
     from app.core.config import get_settings
     from app.llm.request_options import patient_record_schema_enabled, response_format_rejected
-    from app.services.patient_record_models import MODEL
-    schema_enabled = planned and patient_record_schema_enabled(get_settings(), MODEL)
+    model_name = (version_meta.get('_runtime_limits') or {}).get('model_name') or llm_kwargs.get('model')
+    schema_enabled = planned and patient_record_schema_enabled(get_settings(), model_name)
     report_format = dict(type='json_schema', json_schema=dict(
         name='patient_record_report', strict=True, schema=gate.report_json_schema())) if schema_enabled else None
     if report_format and per_medication:

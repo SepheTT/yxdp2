@@ -12,6 +12,11 @@ class PatientRecordM2PGTests(fixture.PatientRecordM1PGTests):
         super().setUp()
         from app.services import patient_record_qa_store as store
         self.store=store
+        from unittest.mock import Mock
+        from app.services import patient_record_models as models
+        target=Mock(model_name='qwen3.8-27b')
+        route_patch=patch.object(models, 'resolve_model', return_value=target)
+        route_patch.start();self.addCleanup(route_patch.stop)
         @contextmanager
         def connection():
             with self.connection() as conn:yield conn
@@ -22,6 +27,16 @@ class PatientRecordM2PGTests(fixture.PatientRecordM1PGTests):
         self.assertEqual(self.client.put(self.base+'/patient-record',json={'encounter_id':self.eid,'version_id':self.version}).status_code,200)
         self.user=CurrentUser(self.owner,'member','test','test')
         self.request=SendMessageRequest(content='记录了什么',client_message_id='qa',patient_record_binding_revision=1)
+
+    def test_route_failure_settles_run_without_paid_call(self):
+        import asyncio
+        from app.services import patient_record_models as models
+        run, _, accepted = self.store.accept(self.session,self.user,self.request)
+        with patch.object(models,'resolve_model',side_effect=ValueError('route_missing')), \
+             patch('app.services.patient_record_qa_model.call',side_effect=AssertionError('paid call')) as paid:
+            asyncio.run(self.store.execute_run(self.session,self.user,run,accepted))
+        self.assertEqual(self.store.load(self.session,self.user,run)['status'],'failed')
+        paid.assert_not_called()
 
     def test_two_submissions_only_one_owner_and_durable_cancel(self):
         from concurrent.futures import ThreadPoolExecutor

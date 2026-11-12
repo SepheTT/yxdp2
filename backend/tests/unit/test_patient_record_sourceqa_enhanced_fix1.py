@@ -1,4 +1,5 @@
 """Offline regression for patient-only structured answerability and JSON parsing."""
+from tests.support.model_targets import exact_target
 import json
 import time
 import unittest
@@ -10,7 +11,7 @@ from app.services.patient_record_sourceqa_enhanced import Enhanced
 
 class Answerability(unittest.IsolatedAsyncioTestCase):
     async def test_mainline_arguments_exact_route_and_retry(self):
-        target = SimpleNamespace(model_name='qwen3.8-27b', qwen36_thinking_mode='disabled',
+        target = exact_target(model_name='qwen3.8-27b', qwen36_thinking_mode='disabled',
                                  qwen36_thinking_source='patient', resolved=object(),
                                  source_context={'source_kind':'patient_record','source_id':'v'})
         resolver = MagicMock(return_value=target)
@@ -38,7 +39,7 @@ class Answerability(unittest.IsolatedAsyncioTestCase):
         self.assertGreaterEqual(checkpoint.call_count, 2)
 
     async def test_structured_parse_failure_keeps_raw_only_in_patient_step(self):
-        target = SimpleNamespace(model_name='qwen3.8-27b', qwen36_thinking_mode='disabled',
+        target = exact_target(model_name='qwen3.8-27b', qwen36_thinking_mode='disabled',
                                  qwen36_thinking_source='patient', resolved=object(),
                                  source_context={'source_kind':'patient_record','source_id':'v'})
         runtime = Enhanced(frozen={'question':'q','max_input_bytes':100000},
@@ -61,7 +62,7 @@ class JsonVariants(unittest.IsolatedAsyncioTestCase):
         valid = '{"kind":"answer","body":"血氧98%[S1]","completeness":"answered"}'
         variants = [f'```json\n{valid}\n```', f'<think>reason</think>\n{valid}',
                     f'结果如下：{valid}\n以上。', valid]
-        target = SimpleNamespace(model_name='qwen3.8-27b', qwen36_thinking_mode='disabled',
+        target = exact_target(model_name='qwen3.8-27b', qwen36_thinking_mode='disabled',
                                  qwen36_thinking_source='patient')
         for role in ('semantic_review', 'semantic_recheck', 'revision'):
             for raw in variants:
@@ -80,7 +81,7 @@ class JsonVariants(unittest.IsolatedAsyncioTestCase):
 
     async def test_non_json_fails_and_saves_excerpt(self):
         raw = '这不是 JSON。' * 400
-        target = SimpleNamespace(model_name='qwen3.8-27b', qwen36_thinking_mode='disabled',
+        target = exact_target(model_name='qwen3.8-27b', qwen36_thinking_mode='disabled',
                                  qwen36_thinking_source='patient')
         runtime = Enhanced(frozen={'max_input_bytes': 10000},
                            resolve_target=MagicMock(return_value=target), checkpoint=MagicMock())
@@ -93,7 +94,7 @@ class JsonVariants(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(runtime.receipt['steps'][0]['status'], 'failed')
 
     async def test_review_accepts_schema_tool_result(self):
-        target = SimpleNamespace(model_name='qwen3.8-27b', qwen36_thinking_mode='disabled',
+        target = exact_target(model_name='qwen3.8-27b', qwen36_thinking_mode='disabled',
                                  qwen36_thinking_source='patient')
         runtime = Enhanced(frozen={'max_input_bytes':10000},
                            resolve_target=MagicMock(return_value=target), checkpoint=MagicMock())
