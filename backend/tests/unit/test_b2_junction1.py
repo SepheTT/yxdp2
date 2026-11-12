@@ -1,6 +1,8 @@
 """Approved authoring inputs and immutable generation selection, zero model."""
 from tests.support import test_env  # noqa: F401
 from copy import deepcopy
+import json
+from pathlib import Path
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -25,6 +27,53 @@ def approved_capacity():
 
 
 class JunctionInputs(unittest.TestCase):
+    def descriptor(self, asset=None):
+        if asset is None:
+            return sources.authoring_bridge_sources(None, user_id='author', is_admin=False)
+        with patch.object(Path, 'read_text', return_value=json.dumps(asset)):
+            return sources.authoring_bridge_sources(None, user_id='author', is_admin=False)
+
+    def test_named_single_type_keeps_every_existing_source_and_scope_unchanged(self):
+        asset = json.loads((Path(sources.__file__).resolve().parents[1] / 'assets/record_source_description.json').read_text())
+        current = self.descriptor()
+        asset['source_labels'].pop('MEDICATION')
+        previous = self.descriptor(asset)
+        projected = {s['id']: s for s in current['sources']}
+        self.assertEqual([s for s in current['sources'] if s['id'] != 'MEDICATION'], previous['sources'])
+        self.assertEqual({k: v for k, v in current.items() if k != 'sources'},
+                         {k: v for k, v in previous.items() if k != 'sources'})
+        self.assertEqual(projected['MEDICATION'], dict(projected['drug_name'],
+            id='MEDICATION', label='用药医嘱（不含按天展开）', data_types=['MEDICATION']))
+        self.assertEqual(projected['drug_name']['label'], '用药记录')
+        self.assertEqual(projected['drug_name']['data_types'], ['MEDICATION', 'V_MEDICATION'])
+        self.assertEqual(projected['item_name']['data_types'], ['LAB_ITEM'])
+        self.assertEqual(projected['treatment_name']['data_types'], ['TREATMENT', 'V_TREATMENT'])
+        self.assertEqual(projected['CASE_INFO']['data_types'], ['CASE_INFO'])
+        self.assertEqual(len(current['sources']), 5)
+
+    def test_single_type_projection_uses_only_non_medication_metadata(self):
+        asset = dict(version='synthetic/v1', source_kind='synthetic', description_sha256='synthetic',
+            directory_types_versions=['synthetic/v1'], row_unit='one_snapshot_detail',
+            verified_free_text_data_types=[], unknown_type_policy='range_gap_no_inference',
+            source_labels=dict(fee_title='合成收费记录', CHARGE='合成基础收费条目'),
+            entries=[dict(data_type=t, data_sources=['LONGTERM_ORDER'], document_types=['医嘱单（长期）'],
+                representation='structured_row', name_field='fee_title') for t in ('CHARGE', 'V_CHARGE')])
+        projected = {s['id']: s for s in self.descriptor(asset)['sources']}
+        self.assertEqual(projected['fee_title']['data_types'], ['CHARGE', 'V_CHARGE'])
+        self.assertEqual(projected['CHARGE'], dict(projected['fee_title'],
+            id='CHARGE', label='合成基础收费条目', data_types=['CHARGE']))
+        self.assertTrue(projected['CHARGE']['target_supported'])
+
+    def test_single_type_label_must_resolve_to_an_inspected_structured_row(self):
+        asset = json.loads((Path(sources.__file__).resolve().parents[1] / 'assets/record_source_description.json').read_text())
+        for typ in ('UNKNOWN_TYPE', 'COURSE_INFO'):
+            with self.subTest(data_type=typ):
+                changed = deepcopy(asset)
+                changed['source_labels'][typ] = '未经核准的来源'
+                with self.assertRaises(AuthoringFormError) as caught:
+                    self.descriptor(changed)
+                self.assertEqual(caught.exception.code, 'bridge_source_descriptor_changed')
+
     def target(self, capacity):
         return SimpleNamespace(model_name='junction1-synthetic-model', model_capacity=capacity)
 

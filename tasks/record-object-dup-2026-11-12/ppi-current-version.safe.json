@@ -1,0 +1,977 @@
+{
+  "state": {
+    "ro": "on",
+    "isolation": "repeatable read",
+    "captured_at": "2026-11-12 22:47:32.720954+08:00"
+  },
+  "version": {
+    "skill_id": "d4898708-9617-402f-8d56-159197c6c4ce",
+    "skill_version_id": "08357c6f-e9ef-4354-abc0-7ccac21f484d",
+    "version_label": "authoring-revise",
+    "is_published": 1,
+    "runtime_adapter": "deep_agent",
+    "execution_protocol": "tool_runtime_v1",
+    "authoring_meta_json": {
+      "form_source": {
+        "assembler_version": "authoring_runtime_bridge/v1",
+        "candidate_hash": "d329f7914f671526020753231615a569620000c3ccc81e4650641c61a7e5e21c",
+        "checks_review_hash": "535e805aee8afb0f04bc1c6ac3091115b56f3b6e7c702d7673e8c7f092b91bd1",
+        "checks_source": "deterministic",
+        "confirmed": true,
+        "external_assets": [],
+        "form_draft_id": "543d6f8e-e327-4bd7-9b4b-967a8537d5a2",
+        "prepared_asset_digest": "63aeb5d7cf990c197df768a8241a9f92406c728a35a2007463d20776ed544f25",
+        "processing": "encounter",
+        "runtime_bridge": {
+          "checkpoint_hash": "bb7937ca9dc60cc0800c66290f9a754ebd73183c49262d95df928c4726cf4cf6",
+          "checkpoint_id": "b99aeb9d-e1ec-4140-9551-559f31e44425",
+          "generation_key": "45071f94b8d3e1d7b7c28ea9a8e247b1b2d060028822316bcd67ae225a5cc03e",
+          "schema_version": "authoring_runtime_bridge/v1"
+        },
+        "session_id": "gas_ff1c8af223004528889f268882cfc6e1",
+        "source_hash": "2aee655ba6c8a759def699f94e2f3ed6964e2f2db7ae20dd102f7bcf002a64bc",
+        "source_revision": 19
+      },
+      "schema_version": "general_authoring_apply_v1",
+      "general_authoring_draft_id": "gas_ff1c8af223004528889f268882cfc6e1",
+      "general_authoring_session_id": "gas_ff1c8af223004528889f268882cfc6e1",
+      "request_id": "8d5d2262-35d1-4ba0-9ad4-0f49e59327da",
+      "model_id": null,
+      "model_alias": null,
+      "provider_id": null,
+      "config_version": null,
+      "prompt_hash": null,
+      "environment_requirements": [],
+      "evidence_required": true,
+      "bundle_assets": {
+        "schema_version": "authoring_bundle_assets/v1",
+        "asset_revision": 0,
+        "baseline": {
+          "skill_id": "d4898708-9617-402f-8d56-159197c6c4ce",
+          "version_id": "ff11fadb-ef54-4e1e-b222-c1ff0aa6a684",
+          "source_kind": "exact_snapshot",
+          "manifest_digest": "84d1d9c8b03b11089f4f21e1e786fa7ee19e68c43e7df160e3df8f4fee93edd3"
+        },
+        "operations": [],
+        "prepared_asset_digest": "63aeb5d7cf990c197df768a8241a9f92406c728a35a2007463d20776ed544f25",
+        "result_files": [
+          {
+            "asset_ref": "46e3a4469866463c24578a9f42ac81c86227abb43c398aba3e4b1e90e17f3e33",
+            "path": "SKILL.md",
+            "size_bytes": 22294,
+            "sha256": "30a1f28514bb7d82d5d376c14c906c4df580261c9648eb1068305c5a79ee2c02",
+            "editable": false,
+            "source_kind": "exact_snapshot"
+          },
+          {
+            "asset_ref": "d393206283a2df610394bc3dcb7f74f2e4a332c30c2abcf083911d4649660144",
+            "path": "references/authoring-rules.md",
+            "size_bytes": 22122,
+            "sha256": "5bd5be8fd4709b66b0fd361f149d6f3aee2c0f666cc27412be7bcd597e99d4fe",
+            "editable": true,
+            "source_kind": "exact_snapshot"
+          }
+        ],
+        "result_digest": "1ab86c597ea48f30e89a007d85dfcd74087875c0f5b365340130a5233029a772"
+      },
+      "reference_basis": {
+        "hash": "16d5a088f20bad242c8f3b35e1208175cd60712ed1c8d11595debbc5b8e3a549",
+        "source": {
+          "assembler_version": "authoring_runtime_bridge/v1",
+          "candidate_hash": "d329f7914f671526020753231615a569620000c3ccc81e4650641c61a7e5e21c",
+          "checks_review_hash": "535e805aee8afb0f04bc1c6ac3091115b56f3b6e7c702d7673e8c7f092b91bd1",
+          "checks_source": "deterministic",
+          "confirmed": true,
+          "external_assets": [],
+          "form_draft_id": "543d6f8e-e327-4bd7-9b4b-967a8537d5a2",
+          "prepared_asset_digest": "63aeb5d7cf990c197df768a8241a9f92406c728a35a2007463d20776ed544f25",
+          "processing": "encounter",
+          "runtime_bridge": {
+            "checkpoint_hash": "bb7937ca9dc60cc0800c66290f9a754ebd73183c49262d95df928c4726cf4cf6",
+            "checkpoint_id": "b99aeb9d-e1ec-4140-9551-559f31e44425",
+            "generation_key": "45071f94b8d3e1d7b7c28ea9a8e247b1b2d060028822316bcd67ae225a5cc03e",
+            "schema_version": "authoring_runtime_bridge/v1"
+          },
+          "session_id": "gas_ff1c8af223004528889f268882cfc6e1",
+          "source_hash": "2aee655ba6c8a759def699f94e2f3ed6964e2f2db7ae20dd102f7bcf002a64bc",
+          "source_revision": 19,
+          "skill_id": "d4898708-9617-402f-8d56-159197c6c4ce",
+          "version_id": "08357c6f-e9ef-4354-abc0-7ccac21f484d"
+        },
+        "members": [
+          {
+            "doc_id": "d11fb7ad-f11f-446b-a295-f939817dfc5d",
+            "enabled": true,
+            "file_id": "0c54cee6-2ead-48c3-973a-081b9eb6f63c",
+            "identity": "b281066ec3a6a6d2937c13349375edb77d8e0b4cd65b4bf31aaf58844ec88403",
+            "priority": 0,
+            "binding_role": "reference",
+            "binding_scope": "specific_skill"
+          }
+        ],
+        "baseline": {
+          "hash": "16d5a088f20bad242c8f3b35e1208175cd60712ed1c8d11595debbc5b8e3a549",
+          "members": [
+            {
+              "doc_id": "d11fb7ad-f11f-446b-a295-f939817dfc5d",
+              "enabled": true,
+              "file_id": "0c54cee6-2ead-48c3-973a-081b9eb6f63c",
+              "identity": "b281066ec3a6a6d2937c13349375edb77d8e0b4cd65b4bf31aaf58844ec88403",
+              "priority": 0,
+              "binding_role": "reference",
+              "binding_scope": "specific_skill"
+            }
+          ],
+          "skill_id": "d4898708-9617-402f-8d56-159197c6c4ce",
+          "version_id": "ff11fadb-ef54-4e1e-b222-c1ff0aa6a684"
+        },
+        "schema_version": "skill_reference_basis/v1"
+      },
+      "encounter_trial_approval": {
+        "run_id": "3d6ef26a-325d-4a56-a117-d55b8003bd76",
+        "skill_id": "d4898708-9617-402f-8d56-159197c6c4ce",
+        "skill_version_id": "08357c6f-e9ef-4354-abc0-7ccac21f484d",
+        "encounter_id": "5429ef16-6e20-42aa-8f4a-433a41fafa31",
+        "record_version_id": "0d1de60f-83e2-4fbc-8576-54817bb5e852",
+        "content_hash": "a8de716fc35b26866d003d80053c831d608a2c285140982dfb2c286738bb54a0",
+        "report_hash": "13e668425010a91393ed4bf0864b9cfafa2312928b2d657b2f3d9ced96a4c34c",
+        "approved_by": "0e4039da-86f6-4705-8017-c33d7a84a8d7",
+        "approver_role": "admin",
+        "approved_at": "2026-11-10T18:37:17.314015+00:00",
+        "scope": "record_facts_and_source_locations",
+        "audit_event_id": "716eb72a-d4d1-432e-aa1d-bb898081f471",
+        "note": "Claude 代审：核对MC00463本版本真实试跑4/4项、记录身份和原文出处；第四轮用户定口径。新冻结confirmed_scope、host-segment/v1、packet-input/v2、host-evidence-role/v1、background-rows/v3已回读；验收范围record_facts_and_source_locations。"
+      },
+      "published_reference_basis": {
+        "hash": "16d5a088f20bad242c8f3b35e1208175cd60712ed1c8d11595debbc5b8e3a549",
+        "source": {
+          "assembler_version": "authoring_runtime_bridge/v1",
+          "candidate_hash": "d329f7914f671526020753231615a569620000c3ccc81e4650641c61a7e5e21c",
+          "checks_review_hash": "535e805aee8afb0f04bc1c6ac3091115b56f3b6e7c702d7673e8c7f092b91bd1",
+          "checks_source": "deterministic",
+          "confirmed": true,
+          "external_assets": [],
+          "form_draft_id": "543d6f8e-e327-4bd7-9b4b-967a8537d5a2",
+          "prepared_asset_digest": "63aeb5d7cf990c197df768a8241a9f92406c728a35a2007463d20776ed544f25",
+          "processing": "encounter",
+          "runtime_bridge": {
+            "checkpoint_hash": "bb7937ca9dc60cc0800c66290f9a754ebd73183c49262d95df928c4726cf4cf6",
+            "checkpoint_id": "b99aeb9d-e1ec-4140-9551-559f31e44425",
+            "generation_key": "45071f94b8d3e1d7b7c28ea9a8e247b1b2d060028822316bcd67ae225a5cc03e",
+            "schema_version": "authoring_runtime_bridge/v1"
+          },
+          "session_id": "gas_ff1c8af223004528889f268882cfc6e1",
+          "source_hash": "2aee655ba6c8a759def699f94e2f3ed6964e2f2db7ae20dd102f7bcf002a64bc",
+          "source_revision": 19,
+          "skill_id": "d4898708-9617-402f-8d56-159197c6c4ce",
+          "version_id": "08357c6f-e9ef-4354-abc0-7ccac21f484d"
+        },
+        "members": [
+          {
+            "doc_id": "d11fb7ad-f11f-446b-a295-f939817dfc5d",
+            "enabled": true,
+            "file_id": "0c54cee6-2ead-48c3-973a-081b9eb6f63c",
+            "identity": "b281066ec3a6a6d2937c13349375edb77d8e0b4cd65b4bf31aaf58844ec88403",
+            "priority": 0,
+            "binding_role": "reference",
+            "binding_scope": "specific_skill"
+          }
+        ],
+        "baseline": {
+          "hash": "16d5a088f20bad242c8f3b35e1208175cd60712ed1c8d11595debbc5b8e3a549",
+          "members": [
+            {
+              "doc_id": "d11fb7ad-f11f-446b-a295-f939817dfc5d",
+              "enabled": true,
+              "file_id": "0c54cee6-2ead-48c3-973a-081b9eb6f63c",
+              "identity": "b281066ec3a6a6d2937c13349375edb77d8e0b4cd65b4bf31aaf58844ec88403",
+              "priority": 0,
+              "binding_role": "reference",
+              "binding_scope": "specific_skill"
+            }
+          ],
+          "skill_id": "d4898708-9617-402f-8d56-159197c6c4ce",
+          "version_id": "ff11fadb-ef54-4e1e-b222-c1ff0aa6a684"
+        },
+        "schema_version": "skill_reference_basis/v1"
+      },
+      "record_batch_entry": {
+        "skill_id": "b07cb1f2-2607-44f8-833e-7ccecc707034",
+        "version_id": "c1ef9557-b019-4000-a449-ddae9ef5fa3a",
+        "single_version_id": "08357c6f-e9ef-4354-abc0-7ccac21f484d",
+        "editor_kind": "workflow_v2",
+        "editor_url": "/skill-studio/flow/b07cb1f2-2607-44f8-833e-7ccecc707034?format=general_workflow_v2&from=general_authoring&version_id=c1ef9557-b019-4000-a449-ddae9ef5fa3a"
+      }
+    },
+    "authoring_source": "manual",
+    "package_id": "13e328b3-f686-4331-840c-0ea22eb8a74f"
+  },
+  "config": {
+    "material_plan": {
+      "blocks": [
+        {
+          "block": "record.original_pages",
+          "key": "original",
+          "params": {},
+          "version": 1
+        }
+      ],
+      "fact_preparation": {
+        "calculations": [],
+        "columns": [
+          {
+            "check_ids": [
+              "check_18850ed9100072d361894fc2"
+            ],
+            "id": "column_18850ed9100072d361894fc2",
+            "preserve": [
+              "肯定与否定",
+              "条件与适用边界",
+              "时间与先后",
+              "计划与已发生的区别",
+              "冲突与更正",
+              "原文出处"
+            ],
+            "purpose": "适应证相关记载\n按以下顺序判断，满足任一条即为有适应证（未见问题）：①有治疗性依据：消化性溃疡、消化道出血、反流病、胃黏膜损伤或酸相关症状等（看诊断、病程和背景记录）；②PPI使用当日或相关时段，背景用药中有抗血小板、抗凝或NSAIDs任一类用药记录，即支持胃肠损伤预防适应证，不要求病历写明预防目的，也不套用应激预防的危险因素标准；③以重症应激为理由的预防：有严重危险因素，或至少两类潜在危险因素；单用糖皮质激素只算一类潜在因素，大剂量也只算一类。三条都不满足时：常规化疗伴随或笼统“护胃/减轻胃肠反应”不构成适应证，判有问题（无适应证）。有依据但不足以确定时判待人工。不能由诊断推定已用药。缺执行日期不妨碍评价，按医嘱来源日期和同期病情评价。\n用药原行证明实际用药与时间；病程和诊断用来找适应证、进食/鼻饲与改静脉理由，肯定、否定和更正都要保留；其他用药（抗血小板、抗凝、NSAIDs、激素）只作背景。\n概括性病程可以提示适应证，但不能单独证明已实施用药。\n所用资料：《质子泵抑制剂临床应用指导原则(2020年版).pdf》。按以下顺序判断，满足任一条即为有适应证（未见问题）：①有治疗性依据：消化性溃疡、消化道出血、反流病、胃黏膜损伤或酸相关症状等（看诊断、病程和背景记录）；②PPI使用当日或相关时段，背景用药中有抗血小板、抗凝或NSAIDs任一类用药记录，即支持胃肠损伤预防适应证，不要求病历写明预防目的，也不套用应激预防的危险因素标准；③以重症应激为理由的预防：有严重危险因素，或至少两类潜在危险因素；单用糖皮质激素只算一类潜在因素，大剂量也只算一类。三条都不满足时：常规化疗伴随或笼统“护胃/减轻胃肠反应”不构成适应证，判有问题（无适应证）。有依据但不足以确定时判待人工。不能由诊断推定已用药。缺执行日期不妨碍评价，按医嘱来源日期和同期病情评价。",
+            "reading_scope": "document_types",
+            "required": true,
+            "selector": {
+              "field_key": "column_18850ed9100072d361894fc2",
+              "record_source": {
+                "document_types": [
+                  "入院记录",
+                  "出院记录",
+                  "日常病程记录",
+                  "病案首页"
+                ],
+                "keywords": [],
+                "mode": "all_hits"
+              },
+              "scope": "context"
+            },
+            "source_locator": {
+              "end": 4866,
+              "path": "references/authoring-rules.md",
+              "start": 4094,
+              "text_hash": "d373d1d886630c2f6ddc2185a01d4315a22dcac778f697bd107553b7b133bfde"
+            }
+          },
+          {
+            "check_ids": [
+              "check_0c95012357a1ec58fe8730b2"
+            ],
+            "id": "column_0c95012357a1ec58fe8730b2",
+            "preserve": [
+              "肯定与否定",
+              "条件与适用边界",
+              "时间与先后",
+              "计划与已发生的区别",
+              "冲突与更正",
+              "原文出处"
+            ],
+            "purpose": "剂量频次相关记载\n按指导原则核对剂量与频次，治疗场景与疾病阶段要分开核实。同一PPI临时静脉医嘱出现在2个及以上不同日期（或同日多条泵入）时视为临时方案，按实际执行信息评价：每日实际用量能从医嘱直接算出就照常评；泵入未写速率、每日实际量算不出或执行记录缺失时判待人工。多条原行不等于多次真实执行，频次“临时”不等于每日一次。只核实确实不能核实的项待人工，不虚构执行频次或额外问题。\n用药原行证明实际用药与时间；病程和诊断用来找适应证、进食/鼻饲与改静脉理由，肯定、否定和更正都要保留；其他用药（抗血小板、抗凝、NSAIDs、激素）只作背景。\n概括性病程可以提示适应证，但不能单独证明已实施用药。\n所用资料：《质子泵抑制剂临床应用指导原则(2020年版).pdf》。按指导原则核对剂量与频次，治疗场景与疾病阶段要分开核实。同一PPI临时静脉医嘱出现在2个及以上不同日期（或同日多条泵入）时视为临时方案，按实际执行信息评价：每日实际用量能从医嘱直接算出就照常评；泵入未写速率、每日实际量算不出或执行记录缺失时判待人工。多条原行不等于多次真实执行，频次“临时”不等于每日一次。只核实确实不能核实的项待人工，不虚构执行频次或额外问题。",
+            "reading_scope": "document_types",
+            "required": true,
+            "selector": {
+              "field_key": "column_0c95012357a1ec58fe8730b2",
+              "record_source": {
+                "document_types": [
+                  "入院记录",
+                  "出院记录",
+                  "日常病程记录",
+                  "病案首页"
+                ],
+                "keywords": [],
+                "mode": "all_hits"
+              },
+              "scope": "context"
+            },
+            "source_locator": {
+              "end": 5385,
+              "path": "references/authoring-rules.md",
+              "start": 4881,
+              "text_hash": "24017b28124e838b840e983b41697b350961a3886aaaf6b2b92084acbdd1b30e"
+            }
+          },
+          {
+            "check_ids": [
+              "check_9d2f9ba8ade82f5e66060a2d"
+            ],
+            "id": "column_9d2f9ba8ade82f5e66060a2d",
+            "preserve": [
+              "肯定与否定",
+              "条件与适用边界",
+              "时间与先后",
+              "计划与已发生的区别",
+              "冲突与更正",
+              "原文出处"
+            ],
+            "purpose": "静脉转口服相关记载\n已经明确能口服或进食后继续静脉PPI、病程没有继续静脉理由，判有问题；必须证明静脉执行晚于口服或进食依据，同日、口服依据更晚、缺执行日期或只有开立日期时按未见问题，不转人工。肠内进食/鼻饲作为途径评价依据；该时段有不能耐受、暂停鼻饲、返流、肠梗阻、再出血、禁食或病程写明改静脉理由时，不判延迟转换。不同阶段分别判断，能分清阶段按阶段判，分不清判待人工。病程在该时段缺失时，不能把“病程未写理由”当证据。\n用药原行证明实际用药与时间；病程和诊断用来找适应证、进食/鼻饲与改静脉理由，肯定、否定和更正都要保留；其他用药（抗血小板、抗凝、NSAIDs、激素）只作背景。\n概括性病程可以提示适应证，但不能单独证明已实施用药。\n所用资料：《质子泵抑制剂临床应用指导原则(2020年版).pdf》。已经明确能口服或进食后继续静脉PPI、病程没有继续静脉理由，判有问题；必须证明静脉执行晚于口服或进食依据，同日、口服依据更晚、缺执行日期或只有开立日期时按未见问题，不转人工。肠内进食/鼻饲作为途径评价依据；该时段有不能耐受、暂停鼻饲、返流、肠梗阻、再出血、禁食或病程写明改静脉理由时，不判延迟转换。不同阶段分别判断，能分清阶段按阶段判，分不清判待人工。病程在该时段缺失时，不能把“病程未写理由”当证据。",
+            "reading_scope": "document_types",
+            "required": true,
+            "selector": {
+              "field_key": "column_9d2f9ba8ade82f5e66060a2d",
+              "record_source": {
+                "document_types": [
+                  "入院记录",
+                  "出院记录",
+                  "日常病程记录",
+                  "病案首页"
+                ],
+                "keywords": [],
+                "mode": "all_hits"
+              },
+              "scope": "context"
+            },
+            "source_locator": {
+              "end": 5945,
+              "path": "references/authoring-rules.md",
+              "start": 5401,
+              "text_hash": "e524eab4de34b7c519e72f8da1ac3abe461ddd8821c04a386bf3699a1cf2474d"
+            }
+          },
+          {
+            "check_ids": [
+              "check_493a0e74ece74d94b96aaf7c"
+            ],
+            "id": "column_493a0e74ece74d94b96aaf7c",
+            "preserve": [
+              "肯定与否定",
+              "条件与适用边界",
+              "时间与先后",
+              "计划与已发生的区别",
+              "冲突与更正",
+              "原文出处"
+            ],
+            "purpose": "疗程相关记载\n按指导原则核对疗程。出院带药或院外计划不作为住院期间已执行的证据；已列出的出院PPI计划没有写明疗程或停药时间时判待人工，写明了就按写明的评。单次临时PPI只评适应证，不因缺少持续频次或完整疗程判不足。有治疗依据不等于疗程已确定；后续计划不足时只把确实不能核实的疗程项判待人工，不虚构总疗程。\n用药原行证明实际用药与时间；病程和诊断用来找适应证、进食/鼻饲与改静脉理由，肯定、否定和更正都要保留；其他用药（抗血小板、抗凝、NSAIDs、激素）只作背景。\n概括性病程可以提示适应证，但不能单独证明已实施用药。\n所用资料：《质子泵抑制剂临床应用指导原则(2020年版).pdf》。按指导原则核对疗程。出院带药或院外计划不作为住院期间已执行的证据；已列出的出院PPI计划没有写明疗程或停药时间时判待人工，写明了就按写明的评。单次临时PPI只评适应证，不因缺少持续频次或完整疗程判不足。有治疗依据不等于疗程已确定；后续计划不足时只把确实不能核实的疗程项判待人工，不虚构总疗程。",
+            "reading_scope": "document_types",
+            "required": true,
+            "selector": {
+              "field_key": "column_493a0e74ece74d94b96aaf7c",
+              "record_source": {
+                "document_types": [
+                  "入院记录",
+                  "出院记录",
+                  "日常病程记录",
+                  "病案首页"
+                ],
+                "keywords": [],
+                "mode": "all_hits"
+              },
+              "scope": "context"
+            },
+            "source_locator": {
+              "end": 6392,
+              "path": "references/authoring-rules.md",
+              "start": 5958,
+              "text_hash": "bc7cbd6183bd3b8d9df2ff1512a7ccda168e6d6a58e36116db3cdd22d870f048"
+            }
+          }
+        ],
+        "parameters": {},
+        "schema_version": "fact_preparation/v1",
+        "source_sets": [
+          {
+            "association_fields": [
+              "detail_id"
+            ],
+            "data_types": [
+              "CASE_INFO"
+            ],
+            "id": "background_1a7b2da50afd651f727d81aa",
+            "member_identity_fields": [
+              "detail_id"
+            ],
+            "record_source": "source_rows",
+            "source_locator": {
+              "end": 4043,
+              "path": "references/authoring-rules.md",
+              "start": 4017,
+              "text_hash": "28626f911a605cfb32b6ed9f42f83858dbce27d88455f7fa424728ac298c9eee"
+            },
+            "unresolved_policy": "retain_as_unknown"
+          },
+          {
+            "association_fields": [
+              "detail_id"
+            ],
+            "data_types": [
+              "MEDICATION",
+              "V_MEDICATION"
+            ],
+            "id": "background_b7acf383f82e241d280d0dba",
+            "member_identity_fields": [
+              "detail_id"
+            ],
+            "record_source": "source_rows",
+            "source_locator": {
+              "end": 4080,
+              "path": "references/authoring-rules.md",
+              "start": 4054,
+              "text_hash": "038f06cc912b45c07811c8bebfd4e127a81125b9dd48b902feae2e472ee58120"
+            },
+            "unresolved_policy": "retain_as_unknown"
+          }
+        ],
+        "value_sets": {}
+      },
+      "ledger_mode": "not_applicable",
+      "limits": {
+        "max_supplement_rounds": 2,
+        "max_supplement_calls": 4,
+        "max_calls_per_round": 2,
+        "max_qa_calls": 1,
+        "max_kb_queries_total": 3,
+        "max_prompt_tokens": 48000,
+        "max_total_prompt_tokens": 360000,
+        "max_outer_model_attempts": 5,
+        "max_model_attempts_total": 12,
+        "max_qa_model_attempts": 6,
+        "max_run_seconds": 900,
+        "stop_supplement_seconds": 720,
+        "max_prefetch_seconds": 45,
+        "max_prefetch_responses": 128,
+        "max_prepared_chars": 1000000
+      },
+      "schema_version": "material_plan_v1"
+    },
+    "packet_execution": {
+      "mode": "per_check_packet/v2",
+      "packet_spec_version": 2,
+      "group_by": "record",
+      "page_unit": "object_with_all_checks",
+      "evidence_policy": "layered_evidence/v1"
+    },
+    "shared_instructions": "# 住院PPI用药点评（参照口径·准确率验证 v2）\n\n## 用途 · 什么时候用\n检查方面\n本次检查：适应证、剂量频次、静脉转口服、疗程。\n\n## 输入说明\n对象与范围\n检查范围：本次住院中选定名称的每条PPI用药记录，包括出院带药。\n判断对象：每条原始用药记录独立给结果；其他用药和病案摘要作背景。\n\n## 检查项和判断规则\n判断所用记录\n判断所用记录：用药原行证明实际用药与时间；病程和诊断用来找适应证、进食/鼻饲与改静脉理由，肯定、否定和更正都要保留；其他用药（抗血小板、抗凝、NSAIDs、激素）只作背景。\n概括性说明：只能支持一部分判断。概括性病程可以提示适应证，但不能单独证明已实施用药。\n\n一次性记录\n先分清单次还是方案。确认真正只用一次时，仅评适应证，剂量频次、静脉转口服、疗程都写“不适用”；一条原行或“临时”字样不能单独证明单次。明确每日频次、跨日医嘱或反复临时用药按方案评；同一PPI临时静脉医嘱在2个及以上不同日期出现，或同日多条泵入，算临时方案。多条医嘱不等于多次执行，“临时”不等于每日一次。\n\n范围外与计划\n只检查前面选定范围内的记录；范围外记录、未实施计划和跨界部分不参与本次判断。\n\n时间与先后\n需要时间判断。时间记录：原始用药记录的开始、结束、执行日期与病程中的明确日期。\n足够判断的条件：只按可核对的日期比较；静脉转口服需证明先后，证明不了按该项规则处理。\n\n多条记录\n相关记录合在一起判断；结合同一病历其他记录理解背景，每条用药仍独立给结果。\n\n信息不足时\n共同办法用于：适应证、剂量频次、静脉转口服、疗程。\n先判是否适用，再按本方面的规则给结论；确认不适用写“不适用”。适用而仍缺形成结论的关键资料，才写“待人工”（显示为“需人工”），说清缺项；静脉转口服按其专门办法，技术未完成单列。\n不同处理：静脉转口服的专门办法 → 静脉转口服：静脉转口服按其专门办法，技术未完成单列。\n\n## 输出要求\n结果用词\n“未见问题”：按所写标准没有发现问题。\n“有问题”：已有证据不符合所写标准。\n“待人工”：现有记录不足以形成确定判断，需要人工核实。\n结论边界：只说明本次选定用药和所选方面，不代表整体用药评价。\n\n## 依据资料说明\n判断标准\n适应证：几种办法一起用。将使用：《质子泵抑制剂临床应用指导原则(2020年版).pdf》（保存于 2026-09-23 00:46:28 · 版本 prun_c29）。一起使用：使用所选资料、我来写判断标准。先看送来的诊断和病程，按三条找本条用药的支持：①有消化性溃疡、消化道出血、反流病、胃黏膜损伤或酸相关症状等治疗性依据；②PPI使用当日或相关时段，背景有抗血小板、抗凝或NSAIDs任一类用药，即支持胃肠损伤预防，不另要预防目的，不套应激危险因素标准；③重症应激预防有严重危险因素，或至少两类潜在危险因素，单用糖皮质激素即使大剂量也只算一类。缺执行日期按医嘱来源日期和同期病情评，不由诊断推定已用药。\n未见问题：找到三条中的任一支持，且对应本条用药时段，就判正常。\n有问题：诊断和病程记录都已送来，三条均找不到支持，就判有问题；不要因“可能有没记录的适应证”转人工。常规化疗或笼统“护胃/减轻胃肠反应”不构成适应证。\n需人工：只有诊断或病程记录整类没有送来，或记录互相矛盾时使用；写清缺哪类或哪里矛盾，缺单个细节不等于整类缺失。\n不适用：选定范围内PPI都应评，包括单次与出院带药，不因临时、一次或缺日期免评。\n\n剂量频次：几种办法一起用。将使用：《质子泵抑制剂临床应用指导原则(2020年版).pdf》（保存于 2026-09-23 00:46:28 · 版本 prun_c29）。一起使用：使用所选资料、我来写判断标准。不适用：按共同办法确认真正单次。\\n需人工：缺少影响每日用量或频次核算的剂量、频次、必要泵入参数或必需执行记录，或医嘱与执行记录冲突；写清缺项或冲突。\\n未见问题：固定剂量×频次可直接核算，或临时方案实际每日用量可核对，且符合指导原则对应场景、阶段标准。能直接算清就不另要执行记录，也不为不影响核算的参数缺失转人工。\\n有问题：可核实的剂量或频次明确不符该场景、阶段标准；只评本条所在方案，不混入其他阶段或虚构执行。\n\n静脉转口服：几种办法一起用。将使用：《质子泵抑制剂临床应用指导原则(2020年版).pdf》（保存于 2026-09-23 00:46:28 · 版本 prun_c29）。一起使用：使用所选资料、我来写判断标准。不适用：确认真正单次，或本条仅口服；全程静脉、没见口服医嘱不能据此免评。\\n需人工：阶段分不清，或该阶段病程本身缺失，无法判断进食及继续静脉理由。病程存在但没记载能进食，不等于病程缺失。\\n未见问题：先排除上述阶段不清或病程缺失；有不能耐受、暂停鼻饲、返流、肠梗阻、再出血、禁食或病程写明继续静脉理由，或不能证明延迟转换，均归此。同日、口服依据更晚、仅缺执行日期或只有开立日期也归此，不为该日期问题待人工。\\n有问题：同一阶段已明确能口服、进食或肠内进食/鼻饲，静脉实际执行在其后，且该时段病程无继续静脉理由。病程缺失不能当作无理由，不能用假设判有问题。\n\n疗程：几种办法一起用。将使用：《质子泵抑制剂临床应用指导原则(2020年版).pdf》（保存于 2026-09-23 00:46:28 · 版本 prun_c29）。一起使用：使用所选资料、我来写判断标准。不适用：按共同办法确认真正单次。\\n需人工：本条或所在同PPI连续方案已记录的起止、治疗阶段或继续/停药依据仍不足以按指导原则核对。已列出的出院PPI计划无疗程或停药时间，也待人工。\\n未见问题：仅核对住院本条或同PPI连续方案已记录区间，已按适应证及相应阶段标准核实无不符。起止齐全只说明能计算，不代表合理；未列院外计划不追问假设未来疗程。\\n有问题：已有足够时段及治疗依据，能证明实际疗程不符指导原则。出院或院外计划不当作住院执行，不虚构总疗程。\n\n## 注意事项和举例\n没有填写的细节，在你确定的范围内按已选标准和通常的判断方法处理；结果会标明“此项按通常的判断方法处理（尚未补充院内要求）”。信息不足仍按你确认的办法处理，不据此补造事实或默认判正常。\n系统统一处理（无需填写）\n出处可以查到：保留原文、位置、版本与整理过程；换算或合并不覆盖原始记录。\n没读到与没记载分开：分别说明尚未读取、没有记载、看不清和记录矛盾，不相互替代。\n每项检查都有交代：列出已检查、未检查及不适用的部分；不适用需要有实际范围和记录支持。\n系统中断不当成检查结论：系统未完成的部分单独标明；已经完成的其他结果仍保留。\n核对提醒与检查结论分开：出处不足等核对提示单独显示，不自动把检查结论改成正常或需人工。\n只使用有权查看、对应正确的资料：核对资料权限、版本和所对应的记录；无权使用资料、认错记录或超出约定范围的内容不采纳。\n保留结果的适用限制：部分完成时会说明未完成部分，不能把局部结果说成全部检查完成。\n\n## 这一版的确认\n每条原始记录分别判断；同名多条记录分别检查。\n\n### 对象与范围\n检查范围：本次住院中选定名称的每条PPI用药记录，包括出院带药。\n判断对象：每条原始用药记录独立给结果；其他用药和病案摘要作背景。\n\n### 判断所用记录\n判断所用记录：用药原行证明实际用药与时间；病程和诊断用来找适应证、进食/鼻饲与改静脉理由，肯定、否定和更正都要保留；其他用药（抗血小板、抗凝、NSAIDs、激素）只作背景。\n概括性说明：只能支持一部分判断。概括性病程可以提示适应证，但不能单独证明已实施用药。\n\n### 一次性记录\n先分清单次还是方案。确认真正只用一次时，仅评适应证，剂量频次、静脉转口服、疗程都写“不适用”；一条原行或“临时”字样不能单独证明单次。明确每日频次、跨日医嘱或反复临时用药按方案评；同一PPI临时静脉医嘱在2个及以上不同日期出现，或同日多条泵入，算临时方案。多条医嘱不等于多次执行，“临时”不等于每日一次。\n\n### 范围外与计划\n只检查前面选定范围内的记录；范围外记录、未实施计划和跨界部分不参与本次判断。\n\n### 时间与先后\n需要时间判断。时间记录：原始用药记录的开始、结束、执行日期与病程中的明确日期。\n足够判断的条件：只按可核对的日期比较；静脉转口服需证明先后，证明不了按该项规则处理。\n\n### 多条记录\n相关记录合在一起判断；结合同一病历其他记录理解背景，每条用药仍独立给结果。\n\n### 结果用词\n“未见问题”：按所写标准没有发现问题。\n“有问题”：已有证据不符合所写标准。\n“待人工”：现有记录不足以形成确定判断，需要人工核实。\n结论边界：只说明本次选定用药和所选方面，不代表整体用药评价。\n\n### 信息不足的共同办法\n先判是否适用，再按本方面的规则给结论；确认不适用写“不适用”。适用而仍缺形成结论的关键资料，才写“待人工”（显示为“需人工”），说清缺项；静脉转口服按其专门办法，技术未完成单列。\n\n### 静脉转口服的专门办法\n静脉转口服按其专门办法，技术未完成单列。\n\n### 检查对象\n只检查已选择的精确名称：[\"注射用奥美拉唑钠\", \"注射用艾司奥美拉唑钠\", \"雷贝拉唑钠肠溶片\", \"艾司奥美拉唑镁肠溶片\", \"注射用艾司奧美拉唑钠\", \"艾司奥美拉唑钠\", \"注射用泮托拉唑钠\", \"奥美拉唑肠溶胶囊\", \"注射用艾普拉唑钠\", \"奥美拉唑钠\", \"雷贝拉唑\", \"注射用艾可奥美拉唑钠\", \"艾司奥美拉唑钠注射液\", \"注射用艾司奥美拉唑\", \"艾司奥美拉唑注射液\", \"泮托拉唑钠\", \"注射用兰索拉唑\", \"注射用兰紫拉唑\"]；不自动扩展同义名称。\n\n### 参考背景\n同一病历的全部病案摘要只作参考背景，不增加检查对象。\n\n### 参考背景\n同一病历的全部用药记录只作参考背景，不增加检查对象。\n\n### 适应证相关记载\n按以下顺序判断，满足任一条即为有适应证（未见问题）：①有治疗性依据：消化性溃疡、消化道出血、反流病、胃黏膜损伤或酸相关症状等（看诊断、病程和背景记录）；②PPI使用当日或相关时段，背景用药中有抗血小板、抗凝或NSAIDs任一类用药记录，即支持胃肠损伤预防适应证，不要求病历写明预防目的，也不套用应激预防的危险因素标准；③以重症应激为理由的预防：有严重危险因素，或至少两类潜在危险因素；单用糖皮质激素只算一类潜在因素，大剂量也只算一类。三条都不满足时：常规化疗伴随或笼统“护胃/减轻胃肠反应”不构成适应证，判有问题（无适应证）。有依据但不足以确定时判待人工。不能由诊断推定已用药。缺执行日期不妨碍评价，按医嘱来源日期和同期病情评价。\n用药原行证明实际用药与时间；病程和诊断用来找适应证、进食/鼻饲与改静脉理由，肯定、否定和更正都要保留；其他用药（抗血小板、抗凝、NSAIDs、激素）只作背景。\n概括性病程可以提示适应证，但不能单独证明已实施用药。\n所用资料：《质子泵抑制剂临床应用指导原则(2020年版).pdf》。按以下顺序判断，满足任一条即为有适应证（未见问题）：①有治疗性依据：消化性溃疡、消化道出血、反流病、胃黏膜损伤或酸相关症状等（看诊断、病程和背景记录）；②PPI使用当日或相关时段，背景用药中有抗血小板、抗凝或NSAIDs任一类用药记录，即支持胃肠损伤预防适应证，不要求病历写明预防目的，也不套用应激预防的危险因素标准；③以重症应激为理由的预防：有严重危险因素，或至少两类潜在危险因素；单用糖皮质激素只算一类潜在因素，大剂量也只算一类。三条都不满足时：常规化疗伴随或笼统“护胃/减轻胃肠反应”不构成适应证，判有问题（无适应证）。有依据但不足以确定时判待人工。不能由诊断推定已用药。缺执行日期不妨碍评价，按医嘱来源日期和同期病情评价。\n\n### 剂量频次相关记载\n按指导原则核对剂量与频次，治疗场景与疾病阶段要分开核实。同一PPI临时静脉医嘱出现在2个及以上不同日期（或同日多条泵入）时视为临时方案，按实际执行信息评价：每日实际用量能从医嘱直接算出就照常评；泵入未写速率、每日实际量算不出或执行记录缺失时判待人工。多条原行不等于多次真实执行，频次“临时”不等于每日一次。只核实确实不能核实的项待人工，不虚构执行频次或额外问题。\n用药原行证明实际用药与时间；病程和诊断用来找适应证、进食/鼻饲与改静脉理由，肯定、否定和更正都要保留；其他用药（抗血小板、抗凝、NSAIDs、激素）只作背景。\n概括性病程可以提示适应证，但不能单独证明已实施用药。\n所用资料：《质子泵抑制剂临床应用指导原则(2020年版).pdf》。按指导原则核对剂量与频次，治疗场景与疾病阶段要分开核实。同一PPI临时静脉医嘱出现在2个及以上不同日期（或同日多条泵入）时视为临时方案，按实际执行信息评价：每日实际用量能从医嘱直接算出就照常评；泵入未写速率、每日实际量算不出或执行记录缺失时判待人工。多条原行不等于多次真实执行，频次“临时”不等于每日一次。只核实确实不能核实的项待人工，不虚构执行频次或额外问题。\n\n### 静脉转口服相关记载\n已经明确能口服或进食后继续静脉PPI、病程没有继续静脉理由，判有问题；必须证明静脉执行晚于口服或进食依据，同日、口服依据更晚、缺执行日期或只有开立日期时按未见问题，不转人工。肠内进食/鼻饲作为途径评价依据；该时段有不能耐受、暂停鼻饲、返流、肠梗阻、再出血、禁食或病程写明改静脉理由时，不判延迟转换。不同阶段分别判断，能分清阶段按阶段判，分不清判待人工。病程在该时段缺失时，不能把“病程未写理由”当证据。\n用药原行证明实际用药与时间；病程和诊断用来找适应证、进食/鼻饲与改静脉理由，肯定、否定和更正都要保留；其他用药（抗血小板、抗凝、NSAIDs、激素）只作背景。\n概括性病程可以提示适应证，但不能单独证明已实施用药。\n所用资料：《质子泵抑制剂临床应用指导原则(2020年版).pdf》。已经明确能口服或进食后继续静脉PPI、病程没有继续静脉理由，判有问题；必须证明静脉执行晚于口服或进食依据，同日、口服依据更晚、缺执行日期或只有开立日期时按未见问题，不转人工。肠内进食/鼻饲作为途径评价依据；该时段有不能耐受、暂停鼻饲、返流、肠梗阻、再出血、禁食或病程写明改静脉理由时，不判延迟转换。不同阶段分别判断，能分清阶段按阶段判，分不清判待人工。病程在该时段缺失时，不能把“病程未写理由”当证据。\n\n### 疗程相关记载\n按指导原则核对疗程。出院带药或院外计划不作为住院期间已执行的证据；已列出的出院PPI计划没有写明疗程或停药时间时判待人工，写明了就按写明的评。单次临时PPI只评适应证，不因缺少持续频次或完整疗程判不足。有治疗依据不等于疗程已确定；后续计划不足时只把确实不能核实的疗程项判待人工，不虚构总疗程。\n用药原行证明实际用药与时间；病程和诊断用来找适应证、进食/鼻饲与改静脉理由，肯定、否定和更正都要保留；其他用药（抗血小板、抗凝、NSAIDs、激素）只作背景。\n概括性病程可以提示适应证，但不能单独证明已实施用药。\n所用资料：《质子泵抑制剂临床应用指导原则(2020年版).pdf》。按指导原则核对疗程。出院带药或院外计划不作为住院期间已执行的证据；已列出的出院PPI计划没有写明疗程或停药时间时判待人工，写明了就按写明的评。单次临时PPI只评适应证，不因缺少持续频次或完整疗程判不足。有治疗依据不等于疗程已确定；后续计划不足时只把确实不能核实的疗程项判待人工，不虚构总疗程。\n\n### 结果词归类\n未见问题：按所写标准没有发现问题。；显示为正常。\n\n### 结果词归类\n有问题：已有证据不符合所写标准。；显示为有问题。\n\n### 结果词归类\n待人工：现有记录不足以形成确定判断，需要人工核实。；显示为需人工。\n\n### 适应证的判断标准\n先看送来的诊断和病程，按三条找本条用药的支持：①有消化性溃疡、消化道出血、反流病、胃黏膜损伤或酸相关症状等治疗性依据；②PPI使用当日或相关时段，背景有抗血小板、抗凝或NSAIDs任一类用药，即支持胃肠损伤预防，不另要预防目的，不套应激危险因素标准；③重症应激预防有严重危险因素，或至少两类潜在危险因素，单用糖皮质激素即使大剂量也只算一类。缺执行日期按医嘱来源日期和同期病情评，不由诊断推定已用药。\n未见问题：找到三条中的任一支持，且对应本条用药时段，就判正常。\n有问题：诊断和病程记录都已送来，三条均找不到支持，就判有问题；不要因“可能有没记录的适应证”转人工。常规化疗或笼统“护胃/减轻胃肠反应”不构成适应证。\n需人工：只有诊断或病程记录整类没有送来，或记录互相矛盾时使用；写清缺哪类或哪里矛盾，缺单个细节不等于整类缺失。\n不适用：选定范围内PPI都应评，包括单次与出院带药，不因临时、一次或缺日期免评。\n\n### 适应证的资料用法\n《质子泵抑制剂临床应用指导原则(2020年版).pdf》作为判断标准。\n\n### 剂量频次的判断标准\n不适用：按共同办法确认真正单次。\\n需人工：缺少影响每日用量或频次核算的剂量、频次、必要泵入参数或必需执行记录，或医嘱与执行记录冲突；写清缺项或冲突。\\n未见问题：固定剂量×频次可直接核算，或临时方案实际每日用量可核对，且符合指导原则对应场景、阶段标准。能直接算清就不另要执行记录，也不为不影响核算的参数缺失转人工。\\n有问题：可核实的剂量或频次明确不符该场景、阶段标准；只评本条所在方案，不混入其他阶段或虚构执行。\n\n### 剂量频次的资料用法\n《质子泵抑制剂临床应用指导原则(2020年版).pdf》作为判断标准。\n\n### 静脉转口服的判断标准\n不适用：确认真正单次，或本条仅口服；全程静脉、没见口服医嘱不能据此免评。\\n需人工：阶段分不清，或该阶段病程本身缺失，无法判断进食及继续静脉理由。病程存在但没记载能进食，不等于病程缺失。\\n未见问题：先排除上述阶段不清或病程缺失；有不能耐受、暂停鼻饲、返流、肠梗阻、再出血、禁食或病程写明继续静脉理由，或不能证明延迟转换，均归此。同日、口服依据更晚、仅缺执行日期或只有开立日期也归此，不为该日期问题待人工。\\n有问题：同一阶段已明确能口服、进食或肠内进食/鼻饲，静脉实际执行在其后，且该时段病程无继续静脉理由。病程缺失不能当作无理由，不能用假设判有问题。\n\n### 静脉转口服的资料用法\n《质子泵抑制剂临床应用指导原则(2020年版).pdf》作为判断标准。\n\n### 疗程的判断标准\n不适用：按共同办法确认真正单次。\\n需人工：本条或所在同PPI连续方案已记录的起止、治疗阶段或继续/停药依据仍不足以按指导原则核对。已列出的出院PPI计划无疗程或停药时间，也待人工。\\n未见问题：仅核对住院本条或同PPI连续方案已记录区间，已按适应证及相应阶段标准核实无不符。起止齐全只说明能计算，不代表合理；未列院外计划不追问假设未来疗程。\\n有问题：已有足够时段及治疗依据，能证明实际疗程不符指导原则。出院或院外计划不当作住院执行，不虚构总疗程。\n\n### 疗程的资料用法\n《质子泵抑制剂临床应用指导原则(2020年版).pdf》作为判断标准。\n\n仅使用已确认的结果词及含义；未完成和不适用单独交代，不计为正常。\n",
+    "local_rules": [
+      {
+        "rule_id": "rule_9685eb765661ea3b95f31e1b",
+        "label": "对象与范围",
+        "text": "检查范围：本次住院中选定名称的每条PPI用药记录，包括出院带药。\n判断对象：每条原始用药记录独立给结果；其他用药和病案摘要作背景。",
+        "check_ids": [
+          "check_18850ed9100072d361894fc2",
+          "check_0c95012357a1ec58fe8730b2",
+          "check_9d2f9ba8ade82f5e66060a2d",
+          "check_493a0e74ece74d94b96aaf7c"
+        ],
+        "source_locator": {
+          "path": "references/authoring-rules.md",
+          "start": 2943,
+          "end": 3008,
+          "text_hash": "f30a70fce79e030ba0fb3b1c48df4b325cec60ba2ba34bff429bcd29cece2498"
+        }
+      },
+      {
+        "rule_id": "rule_08d1623c441b55a6989fce10",
+        "label": "判断所用记录",
+        "text": "判断所用记录：用药原行证明实际用药与时间；病程和诊断用来找适应证、进食/鼻饲与改静脉理由，肯定、否定和更正都要保留；其他用药（抗血小板、抗凝、NSAIDs、激素）只作背景。\n概括性说明：只能支持一部分判断。概括性病程可以提示适应证，但不能单独证明已实施用药。",
+        "check_ids": [
+          "check_18850ed9100072d361894fc2",
+          "check_0c95012357a1ec58fe8730b2",
+          "check_9d2f9ba8ade82f5e66060a2d",
+          "check_493a0e74ece74d94b96aaf7c"
+        ],
+        "source_locator": {
+          "path": "references/authoring-rules.md",
+          "start": 3021,
+          "end": 3150,
+          "text_hash": "5cb91e3c3dd3b9c18d7ede8aaa23eff49953e6635709329694e0a9a859badca9"
+        }
+      },
+      {
+        "rule_id": "rule_1d96682bdb05ed312e0ce774",
+        "label": "一次性记录",
+        "text": "先分清单次还是方案。确认真正只用一次时，仅评适应证，剂量频次、静脉转口服、疗程都写“不适用”；一条原行或“临时”字样不能单独证明单次。明确每日频次、跨日医嘱或反复临时用药按方案评；同一PPI临时静脉医嘱在2个及以上不同日期出现，或同日多条泵入，算临时方案。多条医嘱不等于多次执行，“临时”不等于每日一次。",
+        "check_ids": [
+          "check_18850ed9100072d361894fc2",
+          "check_0c95012357a1ec58fe8730b2",
+          "check_9d2f9ba8ade82f5e66060a2d",
+          "check_493a0e74ece74d94b96aaf7c"
+        ],
+        "source_locator": {
+          "path": "references/authoring-rules.md",
+          "start": 3162,
+          "end": 3314,
+          "text_hash": "189a92b7ea68faed88f139b61b95143c859adb9734667699c393e471275a5fcb"
+        }
+      },
+      {
+        "rule_id": "rule_90fce73cb7c144cf09bf1f8c",
+        "label": "范围外与计划",
+        "text": "只检查前面选定范围内的记录；范围外记录、未实施计划和跨界部分不参与本次判断。",
+        "check_ids": [
+          "check_18850ed9100072d361894fc2",
+          "check_0c95012357a1ec58fe8730b2",
+          "check_9d2f9ba8ade82f5e66060a2d",
+          "check_493a0e74ece74d94b96aaf7c"
+        ],
+        "source_locator": {
+          "path": "references/authoring-rules.md",
+          "start": 3327,
+          "end": 3365,
+          "text_hash": "6e94911b0dbef004c2b7de0781af34a8736ae5b9d9a0274c944e755415365a54"
+        }
+      },
+      {
+        "rule_id": "rule_f167717fb2ed36e774225dd5",
+        "label": "时间与先后",
+        "text": "需要时间判断。时间记录：原始用药记录的开始、结束、执行日期与病程中的明确日期。\n足够判断的条件：只按可核对的日期比较；静脉转口服需证明先后，证明不了按该项规则处理。",
+        "check_ids": [
+          "check_18850ed9100072d361894fc2",
+          "check_0c95012357a1ec58fe8730b2",
+          "check_9d2f9ba8ade82f5e66060a2d",
+          "check_493a0e74ece74d94b96aaf7c"
+        ],
+        "source_locator": {
+          "path": "references/authoring-rules.md",
+          "start": 3377,
+          "end": 3459,
+          "text_hash": "bc51e56622decb10279f66c89b203d8f979de38263fa6f8039a32e5532fd8212"
+        }
+      },
+      {
+        "rule_id": "rule_f09d8479566a0c7cdb156fa8",
+        "label": "多条记录",
+        "text": "相关记录合在一起判断；结合同一病历其他记录理解背景，每条用药仍独立给结果。",
+        "check_ids": [
+          "check_18850ed9100072d361894fc2",
+          "check_0c95012357a1ec58fe8730b2",
+          "check_9d2f9ba8ade82f5e66060a2d",
+          "check_493a0e74ece74d94b96aaf7c"
+        ],
+        "source_locator": {
+          "path": "references/authoring-rules.md",
+          "start": 3470,
+          "end": 3507,
+          "text_hash": "a0394808e6a9f64eef859e9b9e44b5495ba5ef40bc22d185b4e03c7d22129729"
+        }
+      },
+      {
+        "rule_id": "rule_908d72900e2475921b580e97",
+        "label": "结果用词",
+        "text": "“未见问题”：按所写标准没有发现问题。\n“有问题”：已有证据不符合所写标准。\n“待人工”：现有记录不足以形成确定判断，需要人工核实。\n结论边界：只说明本次选定用药和所选方面，不代表整体用药评价。",
+        "check_ids": [
+          "check_18850ed9100072d361894fc2",
+          "check_0c95012357a1ec58fe8730b2",
+          "check_9d2f9ba8ade82f5e66060a2d",
+          "check_493a0e74ece74d94b96aaf7c"
+        ],
+        "source_locator": {
+          "path": "references/authoring-rules.md",
+          "start": 3518,
+          "end": 3615,
+          "text_hash": "64117eba7e1047c625fa356fa6fe6b36c8e2da0464f91db34d3d70c043770c10"
+        }
+      },
+      {
+        "rule_id": "rule_edc312597ab91dace8e366ff",
+        "label": "信息不足的共同办法",
+        "text": "先判是否适用，再按本方面的规则给结论；确认不适用写“不适用”。适用而仍缺形成结论的关键资料，才写“待人工”（显示为“需人工”），说清缺项；静脉转口服按其专门办法，技术未完成单列。",
+        "check_ids": [
+          "check_18850ed9100072d361894fc2",
+          "check_0c95012357a1ec58fe8730b2",
+          "check_9d2f9ba8ade82f5e66060a2d",
+          "check_493a0e74ece74d94b96aaf7c"
+        ],
+        "source_locator": {
+          "path": "references/authoring-rules.md",
+          "start": 3631,
+          "end": 3720,
+          "text_hash": "d234bfa708a0e9dd109529a4789ea170396149ec852c2837ffe808c55268aeeb"
+        }
+      },
+      {
+        "rule_id": "rule_cb4c27cbcfeebfba14329158",
+        "label": "静脉转口服的专门办法",
+        "text": "静脉转口服按其专门办法，技术未完成单列。",
+        "check_ids": [
+          "check_9d2f9ba8ade82f5e66060a2d"
+        ],
+        "source_locator": {
+          "path": "references/authoring-rules.md",
+          "start": 3737,
+          "end": 3757,
+          "text_hash": "7762dabf64d50e3408e278c02970a26765538d62229d8b575bc2243906893936"
+        }
+      },
+      {
+        "rule_id": "rule_65e13ecb617f4797e55ac13e",
+        "label": "适应证的判断标准",
+        "text": "先看送来的诊断和病程，按三条找本条用药的支持：①有消化性溃疡、消化道出血、反流病、胃黏膜损伤或酸相关症状等治疗性依据；②PPI使用当日或相关时段，背景有抗血小板、抗凝或NSAIDs任一类用药，即支持胃肠损伤预防，不另要预防目的，不套应激危险因素标准；③重症应激预防有严重危险因素，或至少两类潜在危险因素，单用糖皮质激素即使大剂量也只算一类。缺执行日期按医嘱来源日期和同期病情评，不由诊断推定已用药。\n未见问题：找到三条中的任一支持，且对应本条用药时段，就判正常。\n有问题：诊断和病程记录都已送来，三条均找不到支持，就判有问题；不要因“可能有没记录的适应证”转人工。常规化疗或笼统“护胃/减轻胃肠反应”不构成适应证。\n需人工：只有诊断或病程记录整类没有送来，或记录互相矛盾时使用；写清缺哪类或哪里矛盾，缺单个细节不等于整类缺失。\n不适用：选定范围内PPI都应评，包括单次与出院带药，不因临时、一次或缺日期免评。",
+        "check_ids": [
+          "check_18850ed9100072d361894fc2"
+        ],
+        "source_locator": {
+          "path": "references/authoring-rules.md",
+          "start": 6524,
+          "end": 6928,
+          "text_hash": "2382d578322a8f6a4e77970e5bd51fd7bb3d031a6caea670015cd7c580c91b94"
+        }
+      },
+      {
+        "rule_id": "rule_eb2a42f0e50d2d8acf9e99cc",
+        "label": "适应证的资料用法",
+        "text": "《质子泵抑制剂临床应用指导原则(2020年版).pdf》作为判断标准。",
+        "check_ids": [
+          "check_18850ed9100072d361894fc2"
+        ],
+        "source_locator": {
+          "path": "references/authoring-rules.md",
+          "start": 6943,
+          "end": 6978,
+          "text_hash": "90919a0e555b8dd52db64c8ee71a3b8e13b1d2eccd7317eca1b81b4975418134"
+        }
+      },
+      {
+        "rule_id": "rule_51987253445bd29c2c047a95",
+        "label": "剂量频次的判断标准",
+        "text": "不适用：按共同办法确认真正单次。\\n需人工：缺少影响每日用量或频次核算的剂量、频次、必要泵入参数或必需执行记录，或医嘱与执行记录冲突；写清缺项或冲突。\\n未见问题：固定剂量×频次可直接核算，或临时方案实际每日用量可核对，且符合指导原则对应场景、阶段标准。能直接算清就不另要执行记录，也不为不影响核算的参数缺失转人工。\\n有问题：可核实的剂量或频次明确不符该场景、阶段标准；只评本条所在方案，不混入其他阶段或虚构执行。",
+        "check_ids": [
+          "check_0c95012357a1ec58fe8730b2"
+        ],
+        "source_locator": {
+          "path": "references/authoring-rules.md",
+          "start": 6994,
+          "end": 7202,
+          "text_hash": "d8ed3c1ca776f5014dd2061902c3b78a2639f59f5443a40828456e1b9ea75c3a"
+        }
+      },
+      {
+        "rule_id": "rule_afc2917fa961550518889d56",
+        "label": "剂量频次的资料用法",
+        "text": "《质子泵抑制剂临床应用指导原则(2020年版).pdf》作为判断标准。",
+        "check_ids": [
+          "check_0c95012357a1ec58fe8730b2"
+        ],
+        "source_locator": {
+          "path": "references/authoring-rules.md",
+          "start": 7218,
+          "end": 7253,
+          "text_hash": "90919a0e555b8dd52db64c8ee71a3b8e13b1d2eccd7317eca1b81b4975418134"
+        }
+      },
+      {
+        "rule_id": "rule_03f3e68a2ab0ffc9593e1bbe",
+        "label": "静脉转口服的判断标准",
+        "text": "不适用：确认真正单次，或本条仅口服；全程静脉、没见口服医嘱不能据此免评。\\n需人工：阶段分不清，或该阶段病程本身缺失，无法判断进食及继续静脉理由。病程存在但没记载能进食，不等于病程缺失。\\n未见问题：先排除上述阶段不清或病程缺失；有不能耐受、暂停鼻饲、返流、肠梗阻、再出血、禁食或病程写明继续静脉理由，或不能证明延迟转换，均归此。同日、口服依据更晚、仅缺执行日期或只有开立日期也归此，不为该日期问题待人工。\\n有问题：同一阶段已明确能口服、进食或肠内进食/鼻饲，静脉实际执行在其后，且该时段病程无继续静脉理由。病程缺失不能当作无理由，不能用假设判有问题。",
+        "check_ids": [
+          "check_9d2f9ba8ade82f5e66060a2d"
+        ],
+        "source_locator": {
+          "path": "references/authoring-rules.md",
+          "start": 7270,
+          "end": 7547,
+          "text_hash": "75835252dcacc8c0913e00a4a39e74e654509bc5fe8f9b75217ab03dfe4cdb49"
+        }
+      },
+      {
+        "rule_id": "rule_18b3a77a3ef7adb3d7a93c1c",
+        "label": "静脉转口服的资料用法",
+        "text": "《质子泵抑制剂临床应用指导原则(2020年版).pdf》作为判断标准。",
+        "check_ids": [
+          "check_9d2f9ba8ade82f5e66060a2d"
+        ],
+        "source_locator": {
+          "path": "references/authoring-rules.md",
+          "start": 7564,
+          "end": 7599,
+          "text_hash": "90919a0e555b8dd52db64c8ee71a3b8e13b1d2eccd7317eca1b81b4975418134"
+        }
+      },
+      {
+        "rule_id": "rule_b711c32df8e6acc8055580b3",
+        "label": "疗程的判断标准",
+        "text": "不适用：按共同办法确认真正单次。\\n需人工：本条或所在同PPI连续方案已记录的起止、治疗阶段或继续/停药依据仍不足以按指导原则核对。已列出的出院PPI计划无疗程或停药时间，也待人工。\\n未见问题：仅核对住院本条或同PPI连续方案已记录区间，已按适应证及相应阶段标准核实无不符。起止齐全只说明能计算，不代表合理；未列院外计划不追问假设未来疗程。\\n有问题：已有足够时段及治疗依据，能证明实际疗程不符指导原则。出院或院外计划不当作住院执行，不虚构总疗程。",
+        "check_ids": [
+          "check_493a0e74ece74d94b96aaf7c"
+        ],
+        "source_locator": {
+          "path": "references/authoring-rules.md",
+          "start": 7613,
+          "end": 7838,
+          "text_hash": "d326180d3d4c606e6cd0f4d89726f094c1b7eeb52a53b87a7befa78f0247e5a7"
+        }
+      },
+      {
+        "rule_id": "rule_b482d0ac566fd97e39ec76a2",
+        "label": "疗程的资料用法",
+        "text": "《质子泵抑制剂临床应用指导原则(2020年版).pdf》作为判断标准。",
+        "check_ids": [
+          "check_493a0e74ece74d94b96aaf7c"
+        ],
+        "source_locator": {
+          "path": "references/authoring-rules.md",
+          "start": 7852,
+          "end": 7887,
+          "text_hash": "90919a0e555b8dd52db64c8ee71a3b8e13b1d2eccd7317eca1b81b4975418134"
+        }
+      }
+    ],
+    "packet_runtime": {
+      "temperature": 0.3,
+      "top_p": 0.95,
+      "thinking": "disabled",
+      "max_tokens": 16384,
+      "output_reserve_tokens": 16384,
+      "concurrency": 4,
+      "total_token_limit": 3000000,
+      "tokenizer": {
+        "source": "platform_asset/v1",
+        "asset_id": "pta_ffcae15ddbe728d1943510aef79b11f8bfb7bdbf2f74e71c9de87a2929a6b501",
+        "sha256": "5f9e4d4901a92b997e463c1f46055088b6cca5ca61a6522d1b9f64c4bb81cb42",
+        "count_policy": "packet-final-messages/v1",
+        "chat_template_identity": "qwen3.6-35b-a3b@aiapi.chocwell.com/v1;packet-final-messages/v1;tokenizer-sha256:5f9e4d49;verified: local count == provider prompt_tokens - 47 on 7 sent pages (3 shapes), 2026-11-10; approved by Claude for local business env"
+      },
+      "narrative_preparation": {
+        "thinking": "disabled",
+        "max_tokens": 16384,
+        "output_reserve_tokens": 16384,
+        "material_serialized_char_cap": 20000
+      },
+      "background_selection": {
+        "thinking": "disabled",
+        "max_tokens": 8192,
+        "output_reserve_tokens": 8192
+      },
+      "model": "qwen3.6-35b-a3b"
+    },
+    "answer_contract": {
+      "label_aliases": {
+        "待人工": "manual_required",
+        "有问题": "issue",
+        "未见问题": "no_concern"
+      },
+      "allowed_combinations": {
+        "check_0c95012357a1ec58fe8730b2": {
+          "applicable": [
+            "no_concern",
+            "issue",
+            "manual_required"
+          ],
+          "excluded": [
+            "not_applicable"
+          ]
+        },
+        "check_18850ed9100072d361894fc2": {
+          "applicable": [
+            "no_concern",
+            "issue",
+            "manual_required"
+          ],
+          "excluded": [
+            "not_applicable"
+          ]
+        },
+        "check_493a0e74ece74d94b96aaf7c": {
+          "applicable": [
+            "no_concern",
+            "issue",
+            "manual_required"
+          ],
+          "excluded": [
+            "not_applicable"
+          ]
+        },
+        "check_9d2f9ba8ade82f5e66060a2d": {
+          "applicable": [
+            "no_concern",
+            "issue",
+            "manual_required"
+          ],
+          "excluded": [
+            "not_applicable"
+          ]
+        }
+      },
+      "allowed_combinations_by_shape": {}
+    },
+    "judgement_policy": {
+      "schema_version": "judgement_policy/v1",
+      "policy_id": "b1-45071f94b8d3e1d7b7c28ea9a8e247b1b2d060028822316bcd67ae225a5cc03e",
+      "policy_version": "1",
+      "authoring_checkpoint_ref": {
+        "general_policy_version": "authoring_general_policy/v1",
+        "hash": "bb7937ca9dc60cc0800c66290f9a754ebd73183c49262d95df928c4726cf4cf6",
+        "id": "b99aeb9d-e1ec-4140-9551-559f31e44425",
+        "platform_policy_version": "authoring_platform_policy/v1",
+        "source_description_ref": {
+          "hash": "861b6b7bb239587c10d2064c8f3f29f8e32f627ea1f645b89f27b0d76a4e3270",
+          "version": "his-inspected-20261109-R1"
+        }
+      },
+      "platform_policy_ref": "layered_evidence/v1",
+      "checks": {
+        "check_0c95012357a1ec58fe8730b2": {
+          "local_policy_state": "partly_unspecified",
+          "general_policy_topic_refs": [
+            "T1",
+            "T2",
+            "T3",
+            "T4",
+            "T5",
+            "T6",
+            "T7",
+            "T8",
+            "remaining_details"
+          ],
+          "rule_refs": [
+            "rule_9685eb765661ea3b95f31e1b",
+            "rule_08d1623c441b55a6989fce10",
+            "rule_1d96682bdb05ed312e0ce774",
+            "rule_90fce73cb7c144cf09bf1f8c",
+            "rule_f167717fb2ed36e774225dd5",
+            "rule_f09d8479566a0c7cdb156fa8",
+            "rule_908d72900e2475921b580e97",
+            "rule_edc312597ab91dace8e366ff",
+            "rule_51987253445bd29c2c047a95",
+            "rule_afc2917fa961550518889d56"
+          ],
+          "reference_refs": [
+            "d11fb7ad-f11f-446b-a295-f939817dfc5d"
+          ]
+        },
+        "check_18850ed9100072d361894fc2": {
+          "local_policy_state": "partly_unspecified",
+          "general_policy_topic_refs": [
+            "T1",
+            "T2",
+            "T3",
+            "T4",
+            "T5",
+            "T6",
+            "T7",
+            "T8",
+            "remaining_details"
+          ],
+          "rule_refs": [
+            "rule_9685eb765661ea3b95f31e1b",
+            "rule_08d1623c441b55a6989fce10",
+            "rule_1d96682bdb05ed312e0ce774",
+            "rule_90fce73cb7c144cf09bf1f8c",
+            "rule_f167717fb2ed36e774225dd5",
+            "rule_f09d8479566a0c7cdb156fa8",
+            "rule_908d72900e2475921b580e97",
+            "rule_edc312597ab91dace8e366ff",
+            "rule_65e13ecb617f4797e55ac13e",
+            "rule_eb2a42f0e50d2d8acf9e99cc"
+          ],
+          "reference_refs": [
+            "d11fb7ad-f11f-446b-a295-f939817dfc5d"
+          ]
+        },
+        "check_493a0e74ece74d94b96aaf7c": {
+          "local_policy_state": "partly_unspecified",
+          "general_policy_topic_refs": [
+            "T1",
+            "T2",
+            "T3",
+            "T4",
+            "T5",
+            "T6",
+            "T7",
+            "T8",
+            "remaining_details"
+          ],
+          "rule_refs": [
+            "rule_9685eb765661ea3b95f31e1b",
+            "rule_08d1623c441b55a6989fce10",
+            "rule_1d96682bdb05ed312e0ce774",
+            "rule_90fce73cb7c144cf09bf1f8c",
+            "rule_f167717fb2ed36e774225dd5",
+            "rule_f09d8479566a0c7cdb156fa8",
+            "rule_908d72900e2475921b580e97",
+            "rule_edc312597ab91dace8e366ff",
+            "rule_b711c32df8e6acc8055580b3",
+            "rule_b482d0ac566fd97e39ec76a2"
+          ],
+          "reference_refs": [
+            "d11fb7ad-f11f-446b-a295-f939817dfc5d"
+          ]
+        },
+        "check_9d2f9ba8ade82f5e66060a2d": {
+          "local_policy_state": "partly_unspecified",
+          "general_policy_topic_refs": [
+            "T1",
+            "T2",
+            "T3",
+            "T4",
+            "T5",
+            "T6",
+            "T7",
+            "T8",
+            "remaining_details"
+          ],
+          "rule_refs": [
+            "rule_9685eb765661ea3b95f31e1b",
+            "rule_08d1623c441b55a6989fce10",
+            "rule_1d96682bdb05ed312e0ce774",
+            "rule_90fce73cb7c144cf09bf1f8c",
+            "rule_f167717fb2ed36e774225dd5",
+            "rule_f09d8479566a0c7cdb156fa8",
+            "rule_908d72900e2475921b580e97",
+            "rule_edc312597ab91dace8e366ff",
+            "rule_cb4c27cbcfeebfba14329158",
+            "rule_03f3e68a2ab0ffc9593e1bbe",
+            "rule_18b3a77a3ef7adb3d7a93c1c"
+          ],
+          "reference_refs": [
+            "d11fb7ad-f11f-446b-a295-f939817dfc5d"
+          ]
+        }
+      }
+    },
+    "background_selection": {
+      "schema_version": "background-selection/v1",
+      "mode": "all",
+      "candidate_source_set_refs": [
+        "background_1a7b2da50afd651f727d81aa",
+        "background_b7acf383f82e241d280d0dba"
+      ],
+      "check_ids": [
+        "check_18850ed9100072d361894fc2",
+        "check_0c95012357a1ec58fe8730b2",
+        "check_9d2f9ba8ade82f5e66060a2d",
+        "check_493a0e74ece74d94b96aaf7c"
+      ],
+      "author_requirement": {
+        "facts": "用药原行证明实际用药与时间；病程和诊断用来找适应证、进食/鼻饲与改静脉理由，肯定、否定和更正都要保留；其他用药（抗血小板、抗凝、NSAIDs、激素）只作背景。",
+        "limit": "概括性病程可以提示适应证，但不能单独证明已实施用药。",
+        "overview": "limited",
+        "source_locator": {
+          "path": "references/authoring-rules.md",
+          "start": 3021,
+          "end": 3150,
+          "text_hash": "5cb91e3c3dd3b9c18d7ede8aaa23eff49953e6635709329694e0a9a859badca9"
+        }
+      }
+    },
+    "record_reading_contract": "bound_document_items_v1",
+    "external_operations": [],
+    "launch_contract": {},
+    "clinical_domains": [],
+    "required_case_views": [],
+    "required_assets": [],
+    "run_contract": {
+      "needs_case": false,
+      "supports_case_upload": false,
+      "needs_data_source": false,
+      "needs_kb_selector": false,
+      "needs_rule_selector": false
+    },
+    "derived_views": {
+      "enabled": false,
+      "optional_views": [],
+      "required_local_views": [],
+      "persistence": "run_local"
+    },
+    "evidence_policy": {
+      "priority": []
+    },
+    "ui_manifest": {
+      "display_name": "",
+      "short_description": "",
+      "badges": [],
+      "empty_state_hint": ""
+    }
+  }
+}
