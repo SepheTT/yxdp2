@@ -91,7 +91,7 @@ def render_figure_mermaid(
         alias = alias_by_id.get(str(node.get("node_id") or ""))
         if not alias:
             continue
-        label = _mermaid_label(node.get("text"))
+        label = _mermaid_label(node.get("text")) or "（文字缺失）"
         kind = str(node.get("node_kind") or "")
         if kind in {"start", "terminal"}:
             lines.append(f'  {alias}(["{label}"])')
@@ -112,7 +112,7 @@ def render_figure_mermaid(
 def _figure_node_text(figure: dict[str, Any], nodes: list[dict[str, Any]]) -> dict[str, str]:
     figure_id = str(figure.get("figure_id") or "")
     return {
-        str(node.get("node_id") or ""): re.sub(r"\s+", " ", str(node.get("text") or "")).strip()
+        str(node.get("node_id") or ""): re.sub(r"\s+", " ", str(node.get("text") or "")).strip() or "（文字缺失）"
         for node in nodes
         if str(node.get("figure_id") or "") == figure_id
     }

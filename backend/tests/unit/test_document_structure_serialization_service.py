@@ -11,6 +11,35 @@ from app.services.document_structure_serialization_service import (
 
 
 class DocumentStructureSerializationTests(unittest.TestCase):
+    def test_blank_node_labels_are_readable_without_losing_paths(self) -> None:
+        figure = {"figure_id": "f1"}
+        kinds = ("start", "terminal", "decision", "process", "annotation", "unknown")
+        for kind in kinds:
+            for text in ("", " \t\n"):
+                with self.subTest(kind=kind, text=text):
+                    nodes = [
+                        {"figure_id": "f1", "node_id": "a", "node_kind": kind, "text": text},
+                        {"figure_id": "f1", "node_id": "b", "node_kind": "process", "text": "下一步"},
+                    ]
+                    edges = [
+                        {"figure_id": "f1", "from_node_id": "a", "to_node_id": "b", "condition_label": "分支"},
+                        {"figure_id": "f1", "from_node_id": "b", "to_node_id": "a", "condition_label": ""},
+                    ]
+                    mermaid = render_figure_mermaid(figure, nodes, edges)
+                    if kind in {"start", "terminal"}:
+                        self.assertIn('n1(["（文字缺失）"])', mermaid)
+                    elif kind == "decision":
+                        self.assertIn('n1{"（文字缺失）"}', mermaid)
+                    else:
+                        self.assertIn('n1["（文字缺失）"]', mermaid)
+                    self.assertIn("n1 -->|分支| n2", mermaid)
+                    self.assertIn("n2 --> n1", mermaid)
+                    self.assertEqual(linearize_figure_graph(figure, nodes, edges), [
+                        "流程图路径：从“（文字缺失）”在“分支”条件下进入“下一步”。",
+                        "流程图路径：从“下一步”进入“（文字缺失）”。",
+                    ])
+                    self.assertEqual(nodes[0]["text"], text)
+
     def test_table_html_preserves_spans_and_escapes_source_text(self) -> None:
         table = {
             "table_id": "t1",

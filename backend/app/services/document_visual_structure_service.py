@@ -65,7 +65,7 @@ class VisualNodeCandidate(BaseModel):
 
     node_key: str = Field(min_length=1, max_length=128)
     node_kind: Literal["start", "process", "decision", "terminal", "annotation", "unknown"]
-    text: str = Field(min_length=1, max_length=1000)
+    text: str = Field(max_length=1000)
     bbox: list[VisualCoordinate] = Field(min_length=4, max_length=4)
 
     @field_validator("bbox")
@@ -421,6 +421,8 @@ def _normalize_graph(
             }
         )
     ambiguities = [str(value).strip() for value in candidate.get("ambiguities") or [] if str(value).strip()]
+    if any(not node["text"] for node in nodes):
+        ambiguities.append("node_text_missing")
     normalized_texts = [unicodedata.normalize("NFKC", str(node.get("text") or "")).casefold() for node in nodes]
     if len(normalized_texts) != len(set(normalized_texts)):
         ambiguities.append("duplicate_node_text")
