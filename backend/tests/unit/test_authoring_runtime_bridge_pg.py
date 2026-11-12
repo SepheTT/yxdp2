@@ -59,7 +59,7 @@ class BridgePGTests(unittest.TestCase):
         for owner in (sessions,apply_owner):self.guards.enter_context(patch.object(owner,'_runtime_model_ready',return_value=True))
         for target in ('app.llm.client.LLMClient.call_structured','app.llm.client.LLMClient.call_structured_exact',
                        'app.services.general_authoring_session_service._resolve_route','app.services.general_authoring_session_service.organize_checks',
-                       'app.services.general_authoring_session_service.route_is_qualified','app.services.general_authoring_session_service.run_turn'):
+                       'app.services.general_authoring_session_service.route_is_available','app.services.general_authoring_session_service.run_turn'):
             self.guards.enter_context(patch(target,side_effect=AssertionError('bridge must never call a creation model')))
         self.store=GeneralAuthoringDraftStore(redis.Redis.from_url(os.environ['REDIS_URL'],decode_responses=True))
 

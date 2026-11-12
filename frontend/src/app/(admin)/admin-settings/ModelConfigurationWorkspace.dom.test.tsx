@@ -108,7 +108,7 @@ const REGISTRY = {
     { task_name: "document_rag_answerability", capability: "chat" as const, model_id: "model-balanced", description: "文档问答生成", is_bootstrap: false },
     { task_name: "general_capability_authoring_v1", capability: "chat" as const, model_id: "model-quality", description: "智能能力制作", is_bootstrap: false },
   ],
-  authoring_qualified_model_ids: ["model-quality"],
+  authoring_model_checks: [{ model_id: "model-quality", total_cases: 6, passed_cases: 5, checked_at: "2026-11-12T09:00:00Z" }],
   model_health: [
     { model_id: "model-fast", provider_id: "provider-1", passed: false, gate_phase: "daily" as const, case_results: [{ name: "basic_chat", passed: false }], created_at: "2026-08-09T08:00:00Z" },
     { model_id: "model-quality", provider_id: "provider-1", passed: true, gate_phase: "manual" as const, case_results: [{ name: "document_distillation_extract", passed: true }], created_at: "2026-08-09T09:00:00Z" },
@@ -144,6 +144,10 @@ async function run() {
     fireEvent.click(tab);
   };
   assert.ok(screen.getByRole("combobox", { name: "日常对话模型" }));
+  assert.match(document.body.textContent || "", /最近检测：6 题过 5 题/);
+  assert.doesNotMatch(document.body.textContent || "", /制作验证通过|尚未通过制作验证|资格|收据|指纹/);
+  const authoringSelect = screen.getByRole("combobox", { name: "智能能力制作模型" }) as HTMLSelectElement;
+  assert.equal(Array.from(authoringSelect.options).find((option) => option.value === "model-quality")?.disabled, false);
   assert.match(document.body.textContent || "", /其他未单独设置的工作，将使用日常对话模型/);
 
   chooseTab("模型服务");
@@ -190,7 +194,10 @@ async function run() {
   cleanup();
 
   requests.length = 0;
-  const zeroQualificationRegistry = { ...REGISTRY, authoring_qualified_model_ids: [] };
+  const zeroQualificationRegistry = { ...REGISTRY, authoring_model_checks: [], models: [...REGISTRY.models,
+    { ...REGISTRY.models[1], model_id: "embedding-only", capabilities: ["embedding"] },
+    { ...REGISTRY.models[1], model_id: "disabled-chat", status: "disabled" as const },
+  ] };
   render(
     <ModelConfigurationWorkspace
       registry={zeroQualificationRegistry}
@@ -201,11 +208,26 @@ async function run() {
       onRefresh={async () => zeroQualificationRegistry}
     />
   );
-  const dailyModel = screen.getByRole("combobox", { name: "日常对话模型" });
-  fireEvent.change(dailyModel, { target: { value: "model-balanced" } });
+  assert.match(document.body.textContent || "", /尚未检测/);
+  const authoringModel = screen.getByRole("combobox", { name: "智能能力制作模型" }) as HTMLSelectElement;
+  for (const id of ["model-fast", "model-balanced", "model-quality"]) {
+    assert.equal(Array.from(authoringModel.options).find((option) => option.value === id)?.disabled, false);
+  }
+  assert.equal(Array.from(authoringModel.options).some((option) => option.value === "embedding-only"), false);
+  assert.equal(Array.from(authoringModel.options).some((option) => option.value === "disabled-chat"), false);
+  fireEvent.change(authoringModel, { target: { value: "model-balanced" } });
   fireEvent.click(screen.getByRole("button", { name: "保存设置" }));
   await waitFor(() => assert.equal(requests.length, 1));
   assert.match(requests[0].url, /\/admin\/llm\/scenario-assignments$/);
+  assert.equal((requests[0].body as unknown as { authoring_model_id: string }).authoring_model_id, "model-balanced");
+  requests.length = 0;
+  chooseTab("高级设置");
+  const authoringRoute = screen.getByRole("combobox", { name: "能力制作使用模型" }) as HTMLSelectElement;
+  assert.equal(Array.from(authoringRoute.options).find((option) => option.value === "model-fast")?.disabled, false);
+  fireEvent.change(authoringRoute, { target: { value: "model-fast" } });
+  fireEvent.click(screen.getByRole("button", { name: "保存高级设置" }));
+  await waitFor(() => assert.equal(requests.length, 1));
+  assert.match(requests[0].url, /\/admin\/llm\/task-routing\/batch$/);
   cleanup();
 
   const disabledProviderRegistry = {

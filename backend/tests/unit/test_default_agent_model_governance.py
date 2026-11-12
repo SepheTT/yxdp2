@@ -10,6 +10,7 @@ from app.services.default_agent_model_governance import (
     QUALIFICATION_CASES,
     QUALIFICATION_SUITE,
     list_qualified_models,
+    route_is_qualified,
 )
 
 
@@ -49,6 +50,23 @@ class DefaultAgentModelGovernanceTests(unittest.TestCase):
         self.assertFalse(self.qualifies(
             self.row(), configuration_matches=lambda *args, **kwargs: False,
         ))
+
+    def test_default_agent_keeps_latest_single_receipt_rule(self) -> None:
+        for passed in (True, False):
+            with self.subTest(passed=passed):
+                queries = []
+
+                def fetcher(conn, sql, params):
+                    queries.append((sql, params))
+                    return self.row(passed=passed)
+
+                self.assertEqual(route_is_qualified(
+                    object(), self.resolved, fetcher=fetcher,
+                    configuration_matches=lambda *args, **kwargs: True,
+                ), passed)
+                self.assertEqual(len(queries), 1)
+                self.assertIn("LIMIT 1", queries[0][0])
+                self.assertEqual(queries[0][1][0], "manual")
 
     def test_catalog_default_comes_from_default_agent_task_route(self) -> None:
         rows = [

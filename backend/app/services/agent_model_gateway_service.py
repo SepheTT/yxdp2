@@ -23,7 +23,7 @@ from app.services.agent_runtime_contracts import (
 from app.services.authoring_model_governance import (
     route_change_descriptor,
     route_identity,
-    route_is_qualified,
+    route_is_available,
 )
 from app.services.default_agent_model_governance import (
     DEFAULT_AGENT_TASK,
@@ -124,9 +124,9 @@ def _session_task_name(conn, *, session_id: str, for_update: bool = False) -> st
     return synthetic_model_id_for_runtime_profile(str(row.get("runtime_profile") or ""))
 
 
-def _route_is_qualified(conn, resolved: Any, task_name: str) -> bool:
+def _route_is_eligible(conn, resolved: Any, task_name: str) -> bool:
     if task_name == GENERAL_CAPABILITY_AUTHORING_ROUTE:
-        return route_is_qualified(conn, resolved)
+        return route_is_available(conn, resolved)
     if task_name == DEFAULT_AGENT_TASK:
         return default_agent_route_is_qualified(conn, resolved)
     raise AgentModelGatewayError("agent_model_task_invalid", status_code=403)
@@ -159,21 +159,21 @@ def _resolve_current(conn, task_name: str, *, session_id: str | None = None) -> 
         )
     )
     assert_exact_resolved_provider(task_name, resolved)
-    return resolved, route_identity(conn, resolved), _route_is_qualified(conn, resolved, task_name)
+    return resolved, route_identity(conn, resolved), _route_is_eligible(conn, resolved, task_name)
 
 
 def ensure_route_binding(conn, *, session_id: str) -> tuple[dict[str, Any], Any] | tuple[None, dict[str, Any]]:
     """Return the active binding+route or a credential-free deferred descriptor."""
 
     task_name = _session_task_name(conn, session_id=session_id, for_update=True)
-    resolved, identity, qualified = _resolve_current(conn, task_name, session_id=session_id)
+    resolved, identity, eligible = _resolve_current(conn, task_name, session_id=session_id)
     active = fetch_one(
         conn,
         "SELECT * FROM agent_model_route_bindings WHERE session_id = %s AND task_name = %s AND state = 'active'",
         (session_id, task_name),
     )
     if active is None:
-        if not qualified:
+        if not eligible:
             raise ProviderNotConfigured("agent_runtime_model_unqualified")
         active = fetch_one(
             conn,
@@ -201,7 +201,7 @@ def ensure_route_binding(conn, *, session_id: str) -> tuple[dict[str, Any], Any]
         if active is None:
             raise AgentModelGatewayError("agent_model_route_binding_insert_failed")
         return active, resolved
-    if not qualified or str(active["route_fingerprint"]) != identity["route_fingerprint"]:
+    if not eligible or str(active["route_fingerprint"]) != identity["route_fingerprint"]:
         return None, _route_change_descriptor(conn, resolved, task_name)
     return active, resolved
 
@@ -213,8 +213,8 @@ def rebind_route(
     expected_new_route_fingerprint: str,
 ) -> dict[str, Any]:
     task_name = _session_task_name(conn, session_id=session_id, for_update=True)
-    resolved, identity, qualified = _resolve_current(conn, task_name, session_id=session_id)
-    if not qualified:
+    resolved, identity, eligible = _resolve_current(conn, task_name, session_id=session_id)
+    if not eligible:
         raise AgentModelGatewayError("agent_runtime_model_unqualified")
     if identity["route_fingerprint"] != expected_new_route_fingerprint:
         raise AgentModelGatewayError("agent_route_rebind_fingerprint_mismatch")
@@ -394,10 +394,10 @@ def _dispatch_target(request: dict[str, Any], binding: dict[str, Any]) -> ChatCo
         "run_id": request["run_id"],
     }
     with get_conn() as conn:
-        resolved, dispatch_identity, qualified = _resolve_current(
+        resolved, dispatch_identity, eligible = _resolve_current(
             conn, str(request["task_name"]), session_id=str(request["session_id"]),
         )
-        if not qualified:
+        if not eligible:
             raise AgentModelGatewayError("agent_runtime_model_unqualified")
         from app.services.system_settings_service import get_effective_qwen36_thinking_mode
 
