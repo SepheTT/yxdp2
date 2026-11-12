@@ -530,6 +530,23 @@ def validate_skill_candidate(candidate: dict[str, Any], *, inherited_bundle: boo
             if issue_details is not None:
                 issue_details.append(dict(code="authoring_candidate_shape_invalid", location=location,
                     rule_label="字段结构约束", message=blocking[-1]))
+        # Explain how to undo a check-only declaration without changing the
+        # validator's acceptance rules or silently rewriting the candidate.
+        output = spec.get("output_schema") if isinstance(spec, dict) else None
+        contract = output.get("result_contract") if isinstance(output, dict) else None
+        if isinstance(contract, dict) and contract.get("kind") in ("file", "text", "json"):
+            fields = [key for key in ("schema_version", "object_collection", "source_rows", "scopes", "result_scope", "display", "checks")
+                      if contract.get(key) is not None]
+            location = "skill_spec.output_schema.result_contract"
+            if fields and any(message.startswith(location + ":") or message.startswith(location + ".") for message in blocking):
+                keep = "kind、description"
+                if contract["kind"] == "json":
+                    keep += "、required_keys（非空）；仅导出表格时可加 export_formats，且 required_keys 必须为 columns、rows"
+                blocking.append(f"{location}: 结果类型为 {contract['kind']} 时不需要以下检查类字段：{'、'.join(fields)}；"
+                                f"请删除这些字段，只保留该类型需要的字段：{keep}。不要补充检查类字段，也不要改换结果类型。")
+                if issue_details is not None:
+                    issue_details.append(dict(code="authoring_candidate_shape_invalid", location=location,
+                        rule_label="字段结构约束", message=blocking[-1]))
         return blocking
     # Keep authoring defaults visible in the reviewable candidate. Validation
     # alone would discard the schema-normalized plan in conversational creation.

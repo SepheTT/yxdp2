@@ -1,5 +1,6 @@
 """Lossless authoring checks with synthetic model responses and fake Redis."""
 import json
+from copy import deepcopy
 from types import SimpleNamespace
 import unittest
 from unittest.mock import MagicMock, patch
@@ -8,9 +9,19 @@ from app.core.general_authoring_limits import AUTHORING_MESSAGE_TOO_LONG
 from app.schemas.general_authoring import AuthoringTurnRequest, CreateAuthoringSessionRequest, GenerateAuthoringDraftRequest, ExperimentalAgentAuthoringRunCreateRequest
 from app.services import general_authoring_session_service as svc
 from app.services import runtime_capability_catalog_service as catalog
-from app.services.general_authoring_agent_service import AuthoringToolLoop
+from app.services.general_authoring_agent_service import AuthoringToolLoop, SkillCandidateTools
 from tests.unit.test_general_authoring_session import _store, _seed_session, _skill_snapshot
 from tests.unit.test_general_authoring_clarify_refuse import Model, call, draft_rounds
+
+
+def _contract_candidate(contract):
+    candidate = _skill_snapshot()
+    spec = candidate["skill_spec"]
+    spec.pop("prompt_template")
+    spec.update(runtime_mode="deep_agent", execution_protocol="tool_runtime_v1", system_prompt="按用户要求处理输入并输出结果",
+                evidence_required=True, bundle_files=[dict(path="references/method.md", content="按用户要求处理输入并输出结果")])
+    spec["output_schema"]["result_contract"] = contract
+    return candidate
 
 
 class AuthoringLimitsTests(unittest.TestCase):
@@ -101,6 +112,67 @@ class AuthoringLimitsTests(unittest.TestCase):
         agent.run(system_prompt="检查", user_message="需求", tool_names=["check", "done"], schemas={"check": schema, "done": schema},
                   executor=lambda name, args: {"ok": True, "blocking": errors} if name == "check" else {"ok": True}, finalize_tool="done")
         self.assertEqual(json.loads(model.seen[1]["messages"][-1]["content"])["blocking"], errors)
+
+    def test_non_check_contract_feedback_tells_model_to_remove_check_fields(self):
+        cases = (
+            ({"object_collection": "table_objects", "display": {"shown": ["issue"], "counts": ["no_concern"]}}, "result_display_partition_invalid"),
+            ({"object_collection": "table_objects"}, "check_items_schema_required"),
+            ({"schema_version": "check_items/v1", "object_collection": "table_objects"}, "check_items_collection_invalid"),
+            ({"schema_version": "check_items/v1", "checks": []}, "at least 1 item"),
+            ({"schema_version": "check_runner/v1", "scopes": [], "result_scope": "issues"}, "check_runner_marker_mismatch"),
+            ({"source_rows": {}}, "Field required"),
+        )
+        for kind in ("file", "text", "json"):
+            for extra, error in cases:
+                with self.subTest(kind=kind, extra=extra):
+                    contract = dict(kind=kind, description="输出结果", **extra)
+                    if kind == "json":
+                        contract["required_keys"] = ["answer"]
+                    candidate = _contract_candidate(contract)
+                    tools = SkillCandidateTools(candidate=candidate, operation="create", allowed_resources={}, validate=svc.validate_skill_candidate)
+                    before = deepcopy(tools.candidate)
+                    result = tools.execute("validate_skill_candidate", {})
+                    self.assertFalse(result["valid"])
+                    self.assertIn(error, "\n".join(result["blocking"]))
+                    hint = result["blocking"][-1]
+                    self.assertIn(f"结果类型为 {kind}", hint)
+                    self.assertIn("请删除这些字段", hint)
+                    self.assertIn("kind、description", hint)
+                    for field in extra:
+                        self.assertIn(field, hint)
+                    if kind == "json":
+                        self.assertIn("required_keys（非空）", hint)
+                    self.assertEqual(tools.candidate, before)
+                    finalized = tools.execute("finalize_skill_candidate", {"summary": "完成"})
+                    self.assertFalse(finalized["ok"])
+                    self.assertEqual(finalized["blocking"], result["blocking"])
+                    for field in extra:
+                        del contract[field]
+                    tools.execute("set_skill_spec", candidate["skill_spec"])
+                    self.assertEqual(tools.execute("validate_skill_candidate", {})["blocking"], [])
+
+    def test_valid_check_and_non_check_contracts_keep_validation_behavior(self):
+        from app.services.check_items_contract import table_declaration
+
+        contracts = [dict(kind=kind, description="输出结果") for kind in ("file", "text")]
+        contracts += [dict(kind="json", description="输出结果", required_keys=["answer"]),
+                      dict(kind="json", description="输出表格", required_keys=["columns", "rows"], export_formats=["xlsx"])]
+        for label in ("用药", "医保收费", "检查检验"):
+            contracts.append(table_declaration([dict(check_id="check1", label=label, instruction="按用户声明核对对象")], description="输出检查结果"))
+        for contract in contracts:
+            with self.subTest(kind=contract["kind"], description=contract["description"]):
+                candidate = _contract_candidate(contract)
+                before = deepcopy(candidate)
+                self.assertEqual(svc.validate_skill_candidate(candidate), [])
+                self.assertEqual(candidate, before)
+
+    def test_contract_correction_does_not_mask_unrelated_errors(self):
+        candidate = _skill_snapshot()
+        candidate["skill_spec"]["prompt_template"] = ""
+        candidate["skill_spec"]["output_schema"]["result_contract"]["display"] = {}
+        blocking = svc.validate_skill_candidate(candidate)
+        self.assertTrue(blocking)
+        self.assertNotIn("请删除这些字段", "\n".join(blocking))
 
     def test_diff_preview_total_marker_and_full_recovery(self):
         candidate = _skill_snapshot()

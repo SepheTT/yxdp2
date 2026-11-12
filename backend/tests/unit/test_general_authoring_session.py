@@ -275,6 +275,27 @@ class TestSkillCandidateTools(unittest.TestCase):
         with self.assertRaises(ValueError):
             tools.execute("put_bundle_file", {"path": "scripts/run.py", "content": "print(1)"})
 
+    def test_set_spec_preserves_existing_protocol_only_when_omitted(self):
+        for operation, previous, explicit, expected in (
+            ("revise", "tool_runtime_v1", None, "tool_runtime_v1"),
+            ("create", None, None, "code_block_v1"),
+            ("revise", "tool_runtime_v1", "code_block_v1", "code_block_v1"),
+        ):
+            with self.subTest(operation=operation, previous=previous, explicit=explicit):
+                spec = {"tool_runtime_tools": ["search_skill_kb"]}
+                if previous is not None:
+                    spec["execution_protocol"] = previous
+                tools = self._tools(operation=operation, candidate={"skill_spec": spec})
+                args = {"runtime_mode": "deep_agent", "system_prompt": "按用户要求处理输入",
+                        "input_schema": {"fields": []},
+                        "output_schema": {"result_contract": {"kind": "text", "description": "输出结果"}}}
+                if explicit is not None:
+                    args["execution_protocol"] = explicit
+                self.assertTrue(tools.execute("set_skill_spec", args)["ok"])
+                actual = tools.candidate["skill_spec"]
+                self.assertEqual(actual["execution_protocol"], expected)
+                self.assertEqual(actual["tool_runtime_tools"], [])
+
     def test_unknown_tool_field_is_rejected_before_execution(self):
         from app.services.general_authoring_agent_service import _SKILL_TOOL_SCHEMAS, _check_arguments
 

@@ -1338,7 +1338,7 @@ class SkillCandidateTools:
             spec["bundle_files"] = []
         else:
             spec["system_prompt"] = str(args.get("system_prompt") or "").strip()
-            spec["execution_protocol"] = str(args.get("execution_protocol") or "code_block_v1")
+            spec["execution_protocol"] = str(args.get("execution_protocol") or spec.get("execution_protocol") or "code_block_v1")
             spec.pop("prompt_template", None)
             spec.setdefault("bundle_files", [])
         if args.get("use_bound_references_when_relevant"):
