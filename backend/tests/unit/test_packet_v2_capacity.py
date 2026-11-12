@@ -117,6 +117,9 @@ class CapacityTests(unittest.TestCase):
         f=frozen();messages=[dict(role='user',content='合成原始请求')]
         old=dict(model=f['runtime_config']['model'],messages=messages,temperature=.3,top_p=.95,max_tokens=16384,response_format=dict(type='json_object'))
         apply_llm_request_options(old,model_name=f['runtime_config']['model'],qwen36_thinking_mode='enabled',reasoning_split=True)
+        # The shared builder now writes both Qwen3.6 transports; a v2 route
+        # sends only the single transport its approved policy names.
+        old.pop('enable_thinking')
         self.assertEqual(json.dumps(old,ensure_ascii=False),json.dumps(payload_for(f,messages),ensure_ascii=False))
 
     def test_route_owns_tokenizer_and_old_capacityless_v2_cannot_resume(self):
