@@ -7,7 +7,11 @@ const component = readFileSync(
   "utf8",
 );
 const page = readFileSync(
-  new URL("../app/(admin)/document-distillation/page.tsx", import.meta.url),
+  new URL("../app/(admin)/document-distillation/documents/[documentId]/page.tsx", import.meta.url),
+  "utf8",
+);
+const feedback = readFileSync(
+  new URL("../components/document-distillation/DocumentFeedbackWorkspace.tsx", import.meta.url),
   "utf8",
 );
 
@@ -29,9 +33,14 @@ const tests: Array<[string, () => void]> = [
     assert.match(component, /完成此反馈/);
     assert.match(component, /知识修复已生效，Skill 暂不可用/);
   }],
-  ["old manual backend workflow is absent from the page", () => {
-    assert.match(page, /DocumentRepairWorkspace/);
+  ["document feedback routes to repair without the old manual backend workflow", () => {
+    assert.match(page, /tab === "feedback".*<DocumentFeedbackWorkspace/);
+    assert.match(page, /cases=\{detail\.remediation_cases\} initialCaseId=\{caseId\}/);
+    assert.match(feedback, /import \{ caseStatusLabel, DocumentRepairWorkspace \}/);
+    assert.match(feedback, /selectedCase \? <DocumentRepairWorkspace/);
+    assert.match(feedback, /runId=\{selectedCase\.run_id\} currentUserId=\{currentUserId\} cases=\{\[selectedCase\]\} initialCaseId=\{selectedCase\.case_id\}/);
     assert.doesNotMatch(page, /通过草案|暂存待审|激活替换|请先在知识审核中批准修复项/);
+    assert.doesNotMatch(feedback, /通过草案|暂存待审|激活替换|请先在知识审核中批准修复项/);
   }],
   ["business labels replace backend state names", () => {
     assert.match(component, /待处理/);

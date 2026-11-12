@@ -594,9 +594,8 @@ class LLMClient:
         qwen36_mode, qwen36_source = get_effective_qwen36_thinking_mode(
             settings=self.settings, task_name=task_name,
         )
-        if is_qwen36_model(str(payload["model"])):
-            # Same gateway constraint as the structured path: thinking mode must
-            # be off before the provider accepts function tools reliably.
+        if is_qwen36_model(str(payload["model"])) and qwen36_source != "system_settings_task":
+            # Keep the non-thinking tool default unless this task explicitly opts in.
             qwen36_mode = "disabled"
             qwen36_source = "authoring_tool_loop"
         apply_llm_request_options(
@@ -1081,7 +1080,8 @@ class LLMClient:
             )
         else:
             qwen36_mode, qwen36_source = thinking_mode_override, "call_override"
-        if structured_output_tool_name and is_qwen36_model(str(payload["model"])):
+        if (structured_output_tool_name and is_qwen36_model(str(payload["model"]))
+                and qwen36_source != "system_settings_task"):
             qwen36_mode = "disabled"
             qwen36_source = "structured_output_required"
         apply_llm_request_options(

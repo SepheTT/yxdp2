@@ -108,6 +108,76 @@ def _settings() -> SimpleNamespace:
 
 
 class TestLLMClientDeterminism(unittest.TestCase):
+    def test_qwen36_tool_round_only_honors_explicit_task_thinking(self) -> None:
+        from app.llm.client import LLMClient
+
+        for mode, source, expected in (
+            ("provider_default", "default", False),
+            ("enabled", "system_settings", False),
+            ("enabled", "env", False),
+            ("enabled", "legacy_env", False),
+            ("enabled", "system_settings_task", True),
+            ("disabled", "system_settings_task", False),
+            ("provider_default", "system_settings_task", None),
+        ):
+            with self.subTest(mode=mode, source=source):
+                client = LLMClient.__new__(LLMClient)
+                client.settings = _settings()
+                client._http = _StructuredFakeHttp()
+                resolved = SimpleNamespace(
+                    model_name="qwen3.6-35b-a3b", api_base="https://example.test/v1", api_key="test",
+                )
+                with patch("app.llm.client.assert_exact_resolved_provider", return_value=resolved), patch(
+                    "app.llm.client.get_effective_qwen36_thinking_mode", return_value=(mode, source),
+                ), patch.object(client, "_record_attempt_audit") as audit:
+                    client.chat_tools_exact(
+                        task_name="general_capability_authoring_v1", resolved=resolved,
+                        messages=[{"role": "user", "content": "submit"}], tools=[],
+                    )
+                payload = client._http.payload
+                if expected is None:
+                    self.assertNotIn("enable_thinking", payload)
+                    self.assertNotIn("chat_template_kwargs", payload)
+                else:
+                    self.assertIs(payload["enable_thinking"], expected)
+                    self.assertIs(payload["chat_template_kwargs"]["enable_thinking"], expected)
+                self.assertEqual(
+                    audit.call_args.kwargs["generation_controls"]["qwen36_thinking_source"],
+                    source if source == "system_settings_task" else "authoring_tool_loop",
+                )
+
+    def test_qwen36_structured_output_only_honors_explicit_task_thinking(self) -> None:
+        from app.llm.client import LLMClient
+
+        schema = {"type": "object", "required": ["ok"], "properties": {"ok": {"type": "boolean"}}}
+        for mode, source, expected in (
+            ("provider_default", "default", False),
+            ("enabled", "system_settings", False),
+            ("enabled", "env", False),
+            ("enabled", "legacy_env", False),
+            ("enabled", "system_settings_task", True),
+            ("disabled", "system_settings_task", False),
+            ("provider_default", "system_settings_task", None),
+        ):
+            with self.subTest(mode=mode, source=source):
+                client = LLMClient.__new__(LLMClient)
+                client.settings = _settings()
+                client._http = _AuthoringStructuredFakeHttp()
+                with patch("app.llm.client.get_effective_qwen36_thinking_mode", return_value=(mode, source)):
+                    parsed, _, _ = client._remote_response(
+                        task_name="general_capability_authoring_v1", context={}, output_model=_SentinelModel,
+                        response_json_schema=schema, system_prompt="system", task_prompt="task",
+                        template_prompt="", allowed_tools=[], model_override="qwen3.6-35b-a3b",
+                    )
+                self.assertEqual(parsed, {"ok": True})
+                payload = client._http.payload
+                if expected is None:
+                    self.assertNotIn("enable_thinking", payload)
+                    self.assertNotIn("chat_template_kwargs", payload)
+                else:
+                    self.assertIs(payload["enable_thinking"], expected)
+                    self.assertIs(payload["chat_template_kwargs"]["enable_thinking"], expected)
+
     def test_chat_tools_exact_omits_empty_tools_and_preserves_tool_request_bytes(self) -> None:
         from app.llm.client import LLMClient
 
