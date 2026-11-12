@@ -606,8 +606,6 @@ class LLMClient:
             reasoning_split=self.settings.llm_reasoning_split,
             legacy_enable_thinking=getattr(self.settings, "llm_enable_thinking", False),
         )
-        if is_qwen36_model(str(payload["model"])):
-            payload["enable_thinking"] = False
         qwen36_meta = qwen36_thinking_metadata(
             model_name=str(payload["model"]),
             qwen36_thinking_mode=qwen36_mode,
@@ -1093,10 +1091,6 @@ class LLMClient:
             reasoning_split=self.settings.llm_reasoning_split,
             legacy_enable_thinking=getattr(self.settings, "llm_enable_thinking", False),
         )
-        if structured_output_tool_name and is_qwen36_model(str(payload["model"])):
-            # The Chocwell gateway requires both transports to exit thinking mode
-            # before it accepts a directed function tool_choice.
-            payload["enable_thinking"] = False
         from app.llm.request_options import apply_background_priority
         apply_background_priority(payload, task_name=task_name,
                                   priority=getattr(self.settings, "patient_record_fact_request_priority", None))
