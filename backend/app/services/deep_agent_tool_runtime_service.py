@@ -1720,6 +1720,11 @@ def _append_generic_kb_marker_prompt(
     # Encounter reports have one structured basis_refs contract, not prose citations.
     if _uses_patient_record_report(version_meta):
         return prompt
+    # check_items/v1 uses basis too, but is not the JSON/XLSX table contract.
+    # Its item prompt is appended by the owning runtime below.
+    from app.services.check_items_contract import declaration as items_declaration
+    if items_declaration(version_meta) is not None:
+        return prompt
     # Structured rows carry refs in basis objects. Prose marker instructions
     # would put private markers into JSON cells and the exported workbook.
     if table_contract(version_meta):
@@ -1882,12 +1887,14 @@ def _build_tool_runtime_prompt(
             "- 本轮仅使用列出的工具，完成后直接给出最终回复；不得声称已完成不可用的文件交付。\n"
         )
         from app.services.general_task_service import _SOURCE_JUDGMENT_PROMPT
+        from app.services.check_items_contract import declaration as items_declaration
         text_citation_rule = (
             '- 每个判断必须附本次检索实际返回的出处和原文，格式：依据：《文件名》第N页；'
             '下一行写 原文：“检索返回的原文片段”。原文不得改写，文件名与页码不得猜测。\n'
             '- 工具返回 source_ref 时，保留文字引用标记 [[source:<source_ref>]]，原样复制；'
             '标记不能替代上述文件名、页码和原文。缺少原文写“资料未提及，需人工核实”，不作无依据判断。\n'
             if not table_contract(version_meta) and not _uses_patient_record_report(version_meta)
+            and items_declaration(version_meta) is None
             and {'search_skill_kb', 'read_skill_kb_section'}.intersection(_tool_names_from_schemas(tool_schemas)) else ''
         )
         return (
