@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import json
 import sys
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import httpx
 from pydantic import BaseModel
 
 _BACKEND_DIR = Path(__file__).resolve().parent.parent.parent
@@ -106,6 +108,51 @@ def _settings() -> SimpleNamespace:
 
 
 class TestLLMClientDeterminism(unittest.TestCase):
+    def test_chat_tools_exact_omits_empty_tools_and_preserves_tool_request_bytes(self) -> None:
+        from app.llm.client import LLMClient
+
+        tool = {
+            "type": "function",
+            "function": {"name": "lookup", "parameters": {"type": "object", "properties": {}}},
+        }
+        # Frozen HTTP body from origin/main before the empty-tools fix.
+        expected_with_tools = (
+            '{"model":"qwen3.6-35b-a3b","messages":[{"role":"user","content":"答复"}],'
+            '"temperature":0.0,"top_p":1.0,"max_tokens":321,'
+            '"tools":[{"type":"function","function":{"name":"lookup",'
+            '"parameters":{"type":"object","properties":{}}}}],"tool_choice":"auto",'
+            '"seed":0,"chat_template_kwargs":{"enable_thinking":false},"enable_thinking":false}'
+        ).encode("utf-8")
+        for tools in ([], [tool]):
+            with self.subTest(has_tools=bool(tools)):
+                requests = []
+
+                def respond(request):
+                    requests.append(request)
+                    return httpx.Response(200, json=_FakeResponse().json())
+
+                client = LLMClient.__new__(LLMClient)
+                client.settings = _settings()
+                resolved = SimpleNamespace(
+                    model_name="qwen3.6-35b-a3b", api_base="https://example.test/v1", api_key="test",
+                )
+                with httpx.Client(transport=httpx.MockTransport(respond)) as client._http, patch(
+                    "app.llm.client.assert_exact_resolved_provider", return_value=resolved,
+                ), patch(
+                    "app.llm.client.get_effective_qwen36_thinking_mode", return_value=("disabled", "offline"),
+                ), patch.object(client, "_record_attempt_audit"):
+                    client.chat_tools_exact(
+                        task_name="default_agent_turn_v1", resolved=resolved,
+                        messages=[{"role": "user", "content": "答复"}], tools=tools,
+                    )
+                self.assertEqual(len(requests), 1)
+                if tools:
+                    self.assertEqual(requests[0].content, expected_with_tools)
+                else:
+                    payload = json.loads(requests[0].content)
+                    self.assertNotIn("tools", payload)
+                    self.assertNotIn("tool_choice", payload)
+
     def test_qwen38_structured_request_keeps_task_thinking_and_schema(self) -> None:
         from app.llm.client import LLMClient
 
