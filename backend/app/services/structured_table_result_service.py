@@ -1,6 +1,7 @@
 """Host qualification of generic structured rows; uses the shared passage matcher."""
 import hashlib
 import json
+import re
 from copy import deepcopy
 
 from app.services.evidence_floor_service import delivered_sources, REASONS
@@ -780,7 +781,10 @@ class TableRowAccumulator:
             codes = list(self.item_correction_pending[o,c])
             gaps = [dict(code=g, reason=ITEM_REASONS[g]) for g in codes]
             for gap in gaps:
-                if gap['code'] == 'citation_rejected':
+                if (gap['code'] == 'reference_original_basis_missing'
+                        and self.item_contract['object_collection'] == 'table_objects'):
+                    gap['fix'] = self._reference_basis_correction(item)
+                elif gap['code'] == 'citation_rejected':
                     gap['rejected_citations'] = [dict(deepcopy(r), reason=r.get('correction_hint') or CITATION_CORRECTION_REASONS.get(
                         r['code'], '该引用未通过来源/交付核验：'+r['code']+'；请补读有效原文或改判需人工'))
                         for r in item['rejected_citations']]
@@ -799,6 +803,28 @@ class TableRowAccumulator:
                 reason=item['reason'],
                 fix='按上述缺口补读并引用对应对象/资料原文后重交，或改判需人工并说明缺口；reason须以所选结论对应中文标签开头。每项每种缺口仅提供一次纠正，重新提交完整cells与basis，全部依据重新核验；仅提交收尾禁止补读，只能引用此前实际交付原文。start_row使用next_start_row，其他已保存项不可改写。'))
         return rows
+
+    def _reference_basis_correction(self, item):
+        # Resolve aliases only to explain feedback. Prose markers never become
+        # accepted basis, and the model must still copy and submit the quote.
+        fix = ('理由正文reason里的[[source:…]]标记不算依据。将支持本项的资料原文放进'
+            'rows[].basis数组（与cells并列）：source_ref复制该资料返回编号，quote逐字复制同条content原文。'
+            '示例：rows[0].basis=[{"cell_ref":"c1"},{"source_ref":"该资料返回编号",'
+            '"quote":"逐字复制该条content中的原文"}]。')
+        seen = set()
+        for marker in re.findall(r'\[\[source:([^\]]+)\]\]', item['reason']):
+            ref = original_ref(self.registry, marker)
+            window = self.registry.delivery_windows.get(ref)
+            if (ref in seen or not window or not window.get('actually_sent') or not window.get('sent_ranges')
+                    or window['source'].get('source_role') != 'reference'
+                    or window['source'].get('origin_run_id') != self.run_id):
+                continue
+            seen.add(ref)
+            number = re.fullmatch(r'src([1-9][0-9]*)-[A-Za-z0-9]+', ref)
+            label = '第'+number[1]+'条资料' if number else '已交付资料'
+            fix += ('你在理由正文引用的是'+label+'（source_ref='+marker+'），'
+                '请把支持本项的那段逐字原文放进该行basis的quote，并在同条basis填写此source_ref。')
+        return fix + '不能取得支持本项的原文则改判需人工；重交完整cells与basis，全部依据仍须核对。'
 
     def _offer_item_correction(self, key, gaps):
         from app.services.check_items_contract import CORRECTABLE_ITEM_GAPS
