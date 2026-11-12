@@ -1606,6 +1606,19 @@ def _assert_route_stable(conn, session: dict[str, Any]) -> Any:
     return resolved
 
 
+def _skill_catalog_model_projection(value: Any) -> Any:
+    """Keep selection contracts; acceptance receipts stay on the host."""
+    if isinstance(value, dict):
+        return {
+            key: _skill_catalog_model_projection(item)
+            for key, item in value.items()
+            if key not in {"acceptance_refs", "consistency_refs", "implementation_hash"}
+        }
+    if isinstance(value, list):
+        return [_skill_catalog_model_projection(item) for item in value]
+    return value
+
+
 def _skill_context_message(
     session: dict[str, Any],
     message: str,
@@ -1633,7 +1646,7 @@ def _skill_context_message(
         # it: business names, effect and field contracts only. Address, auth
         # method, secret state and host internals are structurally absent from
         # `build_operation_catalog`, so they cannot leak through here.
-        "runtime_capability_catalog": runtime_catalog or {},
+        "runtime_capability_catalog": _skill_catalog_model_projection(runtime_catalog or {}),
         "available_external_operations": [
             {
                 "connection_id": connection.get("connection_id"),
