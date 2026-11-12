@@ -11,19 +11,41 @@ class TestQwen36ModelMatch(unittest.TestCase):
 
     def test_matches_qwen36_35b_alias_and_provider_name(self):
         self.assertTrue(is_qwen36_model("qwen3.6-35b"))
+        self.assertTrue(is_qwen36_model("QWEN3.6-35B"))
+        self.assertTrue(is_qwen36_model("qwen3.6-35b-a3b"))
         self.assertTrue(is_qwen36_model("Qwen3.6-35B-A3B"))
         self.assertTrue(is_qwen36_model("Qwen/Qwen3.6-35B-A3B"))
+
+    def test_matches_qwen36_model_prefix_with_suffix(self):
+        for model_name in (
+            "Qwen/Qwen3.6-35B-A3B-FP8",
+            "Qwen3.6-35B-A3B-NoThinking",
+            "Qwen/Qwen3.6-27B-FP8",
+            "  provider/QWEN3.6-27B-NoThinking  ",
+        ):
+            with self.subTest(model_name=model_name):
+                self.assertTrue(is_qwen36_model(model_name))
 
     def test_matches_qwen38_27b_case_insensitive(self):
         self.assertTrue(is_qwen38_model("qwen3.8-27b"))
         self.assertTrue(is_qwen38_model("Qwen3.8-27B"))
         self.assertTrue(is_qwen38_model("Qwen/Qwen3.8-27B"))
+        self.assertFalse(is_qwen38_model("Qwen3.8-27B-FP8"))
 
     def test_does_not_match_other_models(self):
-        self.assertFalse(is_qwen36_model("qwen3.5-27b"))
-        self.assertFalse(is_qwen36_model("qwen3-32b"))
-        self.assertFalse(is_qwen36_model("legacy-model-x"))
-        self.assertFalse(is_qwen36_model("deepseek-v4-flash"))
+        for model_name in (
+            "qwen3.8-27b",
+            "Qwen3.8-27B-FP8",
+            "qwen3.5-35b-a3b",
+            "qwen3.5-27b",
+            "qwen3-32b",
+            "legacy-model-x",
+            "deepseek-v4-flash",
+            "",
+            None,
+        ):
+            with self.subTest(model_name=model_name):
+                self.assertFalse(is_qwen36_model(model_name))
         self.assertFalse(is_qwen38_model("qwen3.6-27b"))
 
 
@@ -48,6 +70,18 @@ class TestApplyLlmRequestOptions(unittest.TestCase):
             reasoning_split=False,
         )
         self.assertFalse(payload["chat_template_kwargs"]["enable_thinking"])
+        self.assertNotIn("enable_thinking", payload)
+        self.assertNotIn("extra_body", payload)
+
+    def test_disabled_writes_chat_template_kwargs_for_qwen36_fp8(self):
+        payload = {"model": "Qwen/Qwen3.6-35B-A3B-FP8", "messages": []}
+        apply_llm_request_options(
+            payload,
+            model_name=payload["model"],
+            qwen36_thinking_mode="disabled",
+            reasoning_split=False,
+        )
+        self.assertIs(payload["chat_template_kwargs"]["enable_thinking"], False)
         self.assertNotIn("enable_thinking", payload)
         self.assertNotIn("extra_body", payload)
 
