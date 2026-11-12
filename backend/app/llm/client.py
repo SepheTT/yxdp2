@@ -585,9 +585,10 @@ class LLMClient:
             "temperature": controls["temperature"],
             "top_p": controls["top_p"],
             "max_tokens": max_tokens,
-            "tools": tools,
-            "tool_choice": "auto",
         }
+        if tools:
+            payload["tools"] = tools
+            payload["tool_choice"] = "auto"
         if controls.get("seed") is not None:
             payload["seed"] = controls["seed"]
         qwen36_mode, qwen36_source = get_effective_qwen36_thinking_mode(

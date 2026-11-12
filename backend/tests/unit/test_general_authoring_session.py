@@ -1002,6 +1002,114 @@ def _prompt_sections() -> dict[str, list[str]]:
     return sections
 
 
+class TestSkillCatalogModelProjection(unittest.TestCase):
+    def _catalog(self):
+        receipt = {"dependencies": {"source.py": "source-hash"}, "result_ref": "host-receipt"}
+        return {
+            "catalog_revision": "exact-revision",
+            "selection_policy": {"template_required_for": ["encounter"]},
+            "entries": [{
+                "id": "tool.search_skill_kb", "version": 3, "variant": "exact-variant",
+                "selectable": True, "status": "trial", "acceptance_stale": True,
+                "availability": {"available": True, "prerequisites": ["bound-reference"]},
+                "inputs": {"question": "text"}, "outputs": {"answer": "text"},
+                "acceptance_refs": [receipt],
+                "bindings": [{
+                    "id": "exact-binding", "variant": "exact-variant",
+                    "runtime_mode": "deep_agent", "protocol": "tool_runtime_v1",
+                    "selectable_as": ["tool_runtime_tools"],
+                    "availability": {"available": True, "reasons": [], "prerequisites": ["bound-reference"]},
+                    "parameters": {"limit": 5}, "inputs": {"question": "text"}, "outputs": {"answer": "text"},
+                    "acceptance_refs": [receipt], "consistency_refs": [receipt],
+                    "implementation_hash": "host-implementation-hash",
+                }],
+            }],
+            "tools": [{"id": "search_skill_kb", "available": True, "acceptance_refs": [receipt]}],
+            "resources": {"documents": [], "collections": [], "capabilities": []},
+            "operations": {"connections": []},
+        }
+
+    def test_context_removes_only_host_receipts_at_every_catalog_depth(self):
+        import json
+        from copy import deepcopy
+        from app.services.general_authoring_session_service import _skill_context_message
+
+        full = self._catalog()
+        before = deepcopy(full)
+        context = json.loads(_skill_context_message({"operation": "create"}, "request", runtime_catalog=full))
+        projected = context["runtime_capability_catalog"]
+        self.assertEqual(full, before)
+        self.assertEqual(context["user_request"], "request")
+
+        def check(original, model):
+            if isinstance(original, dict):
+                forbidden = {"acceptance_refs", "consistency_refs", "implementation_hash"}
+                self.assertEqual(set(model), set(original) - forbidden)
+                for key in model:
+                    check(original[key], model[key])
+            elif isinstance(original, list):
+                self.assertEqual(len(original), len(model))
+                for old, new in zip(original, model):
+                    check(old, new)
+            else:
+                self.assertEqual(original, model)
+
+        check(full, projected)
+        self.assertNotIn("host-receipt", json.dumps(projected))
+        self.assertNotIn("source-hash", json.dumps(projected))
+
+    def test_exact_selection_and_unavailable_rejection_survive_projection(self):
+        from app.services.general_authoring_session_service import _skill_catalog_model_projection
+        from app.services.runtime_capability_catalog_service import validate_catalog_selection
+
+        full = self._catalog()
+        candidate = {"skill_spec": {"runtime_mode": "deep_agent", "execution_protocol": "tool_runtime_v1",
+                                    "tool_runtime_tools": ["search_skill_kb"]}}
+        self.assertEqual(validate_catalog_selection(candidate, full), [])
+        self.assertEqual(validate_catalog_selection(candidate, _skill_catalog_model_projection(full)), [])
+        full["entries"][0]["bindings"][0]["availability"]["available"] = False
+        errors = validate_catalog_selection(candidate, full)
+        self.assertEqual(errors, ["runtime_tool_unavailable:search_skill_kb"])
+        self.assertEqual(validate_catalog_selection(candidate, _skill_catalog_model_projection(full)), errors)
+        full["entries"][0]["bindings"][0]["availability"]["available"] = True
+        full["entries"][0]["selectable"] = False
+        self.assertEqual(validate_catalog_selection(candidate, full), errors)
+        self.assertEqual(validate_catalog_selection(candidate, _skill_catalog_model_projection(full)), errors)
+
+    def test_turn_validates_with_complete_host_catalog(self):
+        import json
+        from copy import deepcopy
+        from app.services import general_authoring_session_service as sessions
+        from app.services import runtime_capability_catalog_service as catalog
+
+        full = self._catalog()
+        before = deepcopy(full)
+        seen = []
+
+        def run(**kwargs):
+            model_catalog = json.loads(kwargs["user_message"])["runtime_capability_catalog"]
+            self.assertNotIn("acceptance_refs", model_catalog["entries"][0])
+            self.assertTrue(kwargs["executor"]("validate_skill_candidate", {})["ok"])
+            return {"summary": "checked", "trace": []}
+
+        def validate(candidate, host_catalog):
+            seen.append(host_catalog)
+            self.assertIs(host_catalog, full)
+            self.assertEqual(host_catalog, before)
+            return []
+
+        loop = MagicMock()
+        loop.run.side_effect = run
+        with patch.object(catalog, "build_runtime_capability_catalog", return_value=full), \
+             patch.object(catalog, "catalog_for_authoring_session", return_value=full), \
+             patch.object(catalog, "validate_catalog_selection", side_effect=validate), \
+             patch.object(sessions, "AuthoringToolLoop", return_value=loop):
+            sessions._run_skill_turn(None, session={"operation": "create", "current_valid_snapshot": _skill_snapshot()},
+                                     message="request", resolved=MagicMock(), llm_client=MagicMock(), user_id="u")
+        self.assertTrue(seen)
+        self.assertEqual(full, before)
+
+
 class TestAuthoringPromptStageScoping(unittest.TestCase):
     def test_tool_loop_prompts_explain_full_replace_and_terminal_actions(self):
         from app.services.general_authoring_session_service import (
