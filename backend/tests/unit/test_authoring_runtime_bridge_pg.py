@@ -59,7 +59,7 @@ class BridgePGTests(unittest.TestCase):
         for owner in (sessions,apply_owner):self.guards.enter_context(patch.object(owner,'_runtime_model_ready',return_value=True))
         for target in ('app.llm.client.LLMClient.call_structured','app.llm.client.LLMClient.call_structured_exact',
                        'app.services.general_authoring_session_service._resolve_route','app.services.general_authoring_session_service.organize_checks',
-                       'app.services.general_authoring_session_service.route_is_qualified','app.services.general_authoring_session_service.run_turn'):
+                       'app.services.general_authoring_session_service.route_is_available','app.services.general_authoring_session_service.run_turn'):
             self.guards.enter_context(patch(target,side_effect=AssertionError('bridge must never call a creation model')))
         self.store=GeneralAuthoringDraftStore(redis.Redis.from_url(os.environ['REDIS_URL'],decode_responses=True))
 
@@ -97,6 +97,120 @@ class BridgePGTests(unittest.TestCase):
                     checks_review_hash=p['checks_review_hash'],user_id=self.owner,is_admin=True,store=self.store)
             except sessions.AuthoringError as exc:
                 self.fail(str(exc.detail))
+
+    def inspected_capabilities(self):
+        from app.services.patient_record_snapshots import authoring_bridge_sources
+        caps = authoring_bridge_sources(None, user_id=self.owner, is_admin=True)
+        caps['packet_runtime'] = deepcopy(self.caps['packet_runtime'])
+        return caps
+
+    def test_single_type_names_preview_and_frozen_version_keep_complete_background(self):
+        from types import SimpleNamespace
+        from app.services.patient_record_snapshots import enumerate_source_rows
+        self.caps = self.inspected_capabilities()
+        d = self.drafted(); payload = self.choices(d); vid = str(uuid4())
+        payload['confirmation'].update(background_source_ids=['CASE_INFO', 'drug_name'])
+        payload['confirmation']['target'].update(source_id='MEDICATION', mode='exact_names',
+            exact_names=['合成基础名称'], sample_version_ids=[vid])
+        details, units = [], []
+        for i, (typ, code, name) in enumerate([
+            ('MEDICATION', 'LONGTERM_ORDER', '合成基础名称'),
+            ('MEDICATION', 'TEMPORARY_ORDER', '合成基础名称'),
+            ('V_MEDICATION', 'LONGTERM_ORDER', '合成基础名称'),
+            ('V_MEDICATION', 'LONGTERM_ORDER', '仅按天展开的名称')]):
+            did, uid = 'detail-' + str(i), 'unit-' + str(i)
+            details.append(dict(id=did, data_type=typ, data_source=code, visit_date='2026-01-01',
+                source_order=i, data_json=dict(drug_name=name), decode_status='decoded_object'))
+            units.append(dict(unit_id=uid, full_text='合成原文' + str(i),
+                source=dict(locator=dict(detail_id=did, manifest_sha256='manifest'))))
+        snapshot = dict(manifest=dict(version_id=vid, parse_run_id='synthetic', snapshot_sha256='synthetic'),
+            units=units, payload=SimpleNamespace(data=details))
+        directory = dict(items=[dict(document_id='structure:one', unit_ids=[u['unit_id'] for u in units])])
+        version = dict(encounter_id='synthetic', source_kind='mda_medcase',
+            source_metadata_json=dict(directory_types_version='mda-source-types/v3'))
+        with patch('app.services.patient_record_access.version', return_value=version), \
+             patch('app.services.patient_record_run_context.authorized_version', return_value=(version, {})), \
+             patch('app.services.patient_record_runtime_source.snapshot_material', return_value=(snapshot, directory)), \
+             patch('app.services.patient_record_report_presentation.record_identity', return_value=dict(label='合成样例')):
+            listed = self.client().get(self.path(d) + '/bridge/candidates', params=dict(source_id='MEDICATION', version_id=vid))
+            self.assertEqual(listed.status_code, 200, listed.text)
+            self.assertEqual(listed.json()['data']['items'], [dict(name='合成基础名称', count=2)])
+            bad = deepcopy(payload)
+            bad['confirmation']['target']['exact_names'] = ['仅按天展开的名称']
+            denied = self.save(d, bad, status=422)
+            self.assertEqual(denied.json()['detail']['code'], 'bridge_name_not_in_sample')
+            preview = self.client().post(self.path(d) + '/bridge/preview', json=dict(
+                expected_revision=d['revision'], confirmation=payload['confirmation']))
+            self.assertEqual(preview.status_code, 200, preview.text)
+            self.assertEqual({k: preview.json()['data'][k] for k in ('object_count', 'item_count', 'background_count')},
+                dict(object_count=2, item_count=4, background_count=2))
+            self.save(d, payload)
+            prepared = self.prepare(d); result = self.generate(d, prepared)
+        with self.connection() as conn:
+            baseline = sessions.project_baseline_snapshot(conn, skill_id=result['skill_id'],
+                version_id=result['version_id'], user_id=self.owner, is_admin=True)
+        spec = baseline['snapshot']['skill_spec']
+        self.assertEqual(spec['output_schema']['result_contract'],
+            prepared['candidate']['skill_spec']['output_schema']['result_contract'])
+        rows = spec['output_schema']['result_contract']['source_rows']
+        self.assertEqual([s['data_types'] for s in rows['selections']], [['MEDICATION']])
+        self.assertEqual(rows['selections'][0]['name_field'], 'drug_name')
+        self.assertEqual([s['data_types'] for s in spec['material_plan']['fact_preparation']['source_sets']],
+            [['CASE_INFO'], ['MEDICATION', 'V_MEDICATION']])
+        self.assertEqual(spec['background_selection']['mode'], 'all')
+        enumerated = enumerate_source_rows(snapshot, directory, rows)
+        self.assertEqual(len(enumerated['objects']), 2)
+        self.assertEqual({m['data_type'] for o in enumerated['objects'].values() for m in o['members']}, {'MEDICATION'})
+
+    def test_added_source_invalidates_draft_but_keeps_published_version_reopen_and_saved_result(self):
+        from app.api.v1 import skill_test
+        self.caps = self.inspected_capabilities()
+        new_caps = deepcopy(self.caps)
+        self.caps['sources'] = [s for s in self.caps['sources'] if s['id'] != 'MEDICATION']
+        d = self.drafted(); payload = self.choices(d)
+        payload['confirmation']['target']['source_id'] = 'drug_name'
+        payload['confirmation']['background_source_ids'] = ['CASE_INFO', 'drug_name']
+        saved = self.save(d, payload)
+        prepared = self.prepare(d); result = self.generate(d, prepared)
+        run_id = self.trial_row(result)
+        report = dict(schema_version='synthetic-saved-result/v1', items=[dict(reason='旧结果原文')])
+        with self.connection() as conn:
+            conn.execute('UPDATE general_runs SET output_object_json=%s WHERE run_id=%s', (json.dumps(report), run_id))
+            conn.execute('UPDATE skill_versions SET is_published=1 WHERE skill_version_id=%s', (result['version_id'],))
+            frozen = conn.execute('SELECT * FROM skill_versions WHERE skill_version_id=%s', (result['version_id'],)).fetchone()
+            old_baseline = sessions.project_baseline_snapshot(conn, skill_id=result['skill_id'],
+                version_id=result['version_id'], user_id=self.owner, is_admin=True)
+        self.caps = new_caps
+        self.assertNotEqual(saved['confirmation']['capabilities_hash'], bridge.capabilities_hash(self.caps))
+        data = self.client().get(self.path(d) + '/bridge').json()['data']
+        self.assertFalse(data['confirmation_current'])
+        self.assertEqual(data['stale_reason'], 'bridge_source_changed')
+        self.assertEqual(data['confirmation'], saved['confirmation'])
+        self.assertIsNone(data['generation'])
+        self.prepare(d, status=409)
+        with self.connection() as conn:
+            baseline = sessions.project_baseline_snapshot(conn, skill_id=result['skill_id'],
+                version_id=result['version_id'], user_id=self.owner, is_admin=True)
+            self.assertEqual(baseline, old_baseline)
+            reopened = forms.reopen_version_form(conn, skill_id=result['skill_id'], version_id=result['version_id'],
+                create_request_id=str(uuid4()), user_id=self.owner, is_admin=True)
+            self.assertEqual(reopened['form']['authoring_questions'], d['form']['authoring_questions'])
+            self.assertEqual(reopened['runtime_bridge']['generations'][0]['apply_result']['version_id'], result['version_id'])
+            self.assertIsNone(reopened['authoring_checkpoint'])  # Published versions fork an editable draft.
+            self.assertEqual(conn.execute('SELECT * FROM skill_versions WHERE skill_version_id=%s',
+                (result['version_id'],)).fetchone(), frozen)
+        client = self.client(); client.app.include_router(skill_test.router, prefix='/api/v1')
+        readback = client.get('/api/v1/skill-editor/previews/' + run_id)
+        self.assertEqual(readback.status_code, 200, readback.text)
+        self.assertEqual(readback.json()['output_object'], report)
+        self.assertEqual(readback.json()['skill_version_id'], result['version_id'])
+        # Reconfirm current metadata explicitly; keep the original mixed category.
+        payload.update(expected_bridge_revision=saved['bridge_revision'], request_id=str(uuid4()))
+        payload['confirmation']['capabilities_hash'] = bridge.capabilities_hash(self.caps)
+        self.save(d, payload)
+        refreshed = self.prepare(d)
+        self.assertEqual(refreshed['candidate']['skill_spec']['output_schema']['result_contract']['source_rows']['selections'][0]['data_types'],
+            ['MEDICATION', 'V_MEDICATION'])
 
     def test_two_complete_b1_drafts_apply_reopen_exact_unpublished_declarations(self):
         for domain in ('medication','laboratory'):

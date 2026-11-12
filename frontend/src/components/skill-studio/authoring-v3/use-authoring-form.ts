@@ -139,7 +139,6 @@ export function formError(error: unknown) {
       form_describe_text_too_large: "这段描述太长，没法一次整理。请先写主要要求再整理，或直接填表。原文仍保留在本页。",
       form_text_invalid_character: "描述里有无法保存的特殊字符，请删除后重试。原文仍保留在本页。",
       route_unavailable: "生成所需的模型当前不可用，请联系管理员检查模型配置后重试。",
-      authoring_model_unqualified: "生成所需的模型未通过平台核验，请联系管理员检查模型配置后重试。",
       authoring_route_changed: "生成所用的模型配置刚刚变化，请重新核对后生成。",
       apply_in_progress: "这份草稿正在生成中，请稍后刷新页面查看结果。",
       base_version_conflict: "原能力版本已变化，请刷新页面后重新核对。",

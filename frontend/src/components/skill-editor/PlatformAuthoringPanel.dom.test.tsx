@@ -3,6 +3,7 @@
  * Run with: npx tsx src/components/skill-editor/PlatformAuthoringPanel.dom.test.tsx
  */
 import assert from "node:assert/strict";
+import { mock } from "node:test";
 import React, { useState } from "react";
 import { JSDOM } from "jsdom";
 import type { StructuredDraftObject } from "./types";
@@ -143,12 +144,26 @@ async function run() {
       assert.match(view.getByTestId("section-schema-state").textContent || "", /"sections"/);
     });
 
-    fireEvent.click(within(sectionList).getByTestId("structured-list-delete-0"));
-    sectionSchemaTextarea = view.getByPlaceholderText('{"schema_id":"inpatient_cn_base_v1","sections":[...]}') as HTMLTextAreaElement;
-    await waitFor(() => {
-      assert.doesNotMatch(sectionSchemaTextarea.value, /"code": ""/);
-      assert.equal(view.getByTestId("section-schema-state").textContent, '{"schema_id":"inpatient_cn_base_v1","sections":[]}');
-    });
+    // jsdom has no confirm dialog. Exercise both choices through the real UI.
+    const confirmation = mock.method(window, "confirm", () => false);
+    try {
+      fireEvent.click(within(sectionList).getByTestId("structured-list-delete-0"));
+      assert.equal(confirmation.mock.callCount(), 1);
+      assert.equal(confirmation.mock.calls[0].arguments[0], "确定删除第 1 项吗？");
+      assert.match(sectionSchemaTextarea.value, /"code": ""/, "cancelling must preserve the item");
+      assert.equal(JSON.parse(view.getByTestId("section-schema-state").textContent!).sections.length, 1);
+
+      confirmation.mock.mockImplementation(() => true);
+      fireEvent.click(within(sectionList).getByTestId("structured-list-delete-0"));
+      assert.equal(confirmation.mock.callCount(), 2);
+      sectionSchemaTextarea = view.getByPlaceholderText('{"schema_id":"inpatient_cn_base_v1","sections":[...]}') as HTMLTextAreaElement;
+      await waitFor(() => {
+        assert.doesNotMatch(sectionSchemaTextarea.value, /"code": ""/);
+        assert.equal(view.getByTestId("section-schema-state").textContent, '{"schema_id":"inpatient_cn_base_v1","sections":[]}');
+      });
+    } finally {
+      confirmation.mock.restore();
+    }
   });
 
   await test("raw JSON editor updates the structured list summary", async () => {

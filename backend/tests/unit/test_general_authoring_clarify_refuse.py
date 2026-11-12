@@ -339,7 +339,7 @@ class OneShotDecisions(unittest.TestCase):
         model = MagicMock()
         model.call_structured_exact.return_value = (raw, {})
         with patch.object(legacy, "resolve_provider_for_exact_task_route"), \
-             patch.object(legacy, "route_is_qualified", return_value=True), \
+             patch.object(legacy, "route_is_available", return_value=True), \
              patch.object(legacy, "_runtime_model_ready", return_value=True), \
              patch.object(catalog, "build_runtime_capability_catalog", return_value=catalog.build_runtime_capability_catalog(None)):
             return legacy.generate_authoring_draft(MagicMock(), payload=GenerateAuthoringDraftRequest(

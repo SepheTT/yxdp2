@@ -298,11 +298,13 @@ async function run() {
     });
   });
 
-  await test("knowledgeSourceErrorText does not treat a non-404 status as unavailable", () => {
+  await test("knowledgeSourceErrorText keeps non-404 errors retryable and user-facing", () => {
     const error = new ApiRequestError(500, "boom");
     const mapped = knowledgeSourceErrorText(error);
     assert.equal(mapped.unavailable, false);
-    assert.equal(mapped.text, "boom");
+    assert.equal(mapped.text, "操作未完成，请稍后重试。");
+    assert.equal(error.status, 500);
+    assert.equal(error.detail, "boom", "raw detail stays available for diagnostics, not display");
   });
 
   await test("knowledgeSourceErrorText falls back to the fixed failure copy for a non-Error", () => {

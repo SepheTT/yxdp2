@@ -174,6 +174,46 @@ class AuthoringLimitsTests(unittest.TestCase):
         self.assertTrue(blocking)
         self.assertNotIn("请删除这些字段", "\n".join(blocking))
 
+    def test_file_input_type_error_has_actionable_upload_hint_only_when_rejected(self):
+        for field_type in ("file", "unknown", "text"):
+            with self.subTest(field_type=field_type):
+                candidate = _contract_candidate(dict(kind="file", description="输出文件"))
+                candidate["skill_spec"]["input_schema"]["fields"] = [
+                    dict(key="source", label="输入", type=field_type, required=True)]
+                before = deepcopy(candidate)
+                details = []
+                errors = svc.validate_skill_candidate(candidate, issue_details=details)
+                message = "\n".join(errors)
+                self.assertEqual("上传文件不在输入字段里声明" in message, field_type == "file")
+                if field_type == "file":
+                    self.assertIn("skill_spec.input_schema.fields.0.type: Input should be", message)
+                    self.assertIn("/input", message)
+                    self.assertIn("kind=file", message)
+                    self.assertIn("上传文件不在输入字段里声明", details[0]["message"])
+                if field_type == "text":
+                    self.assertEqual(errors, [])
+                self.assertEqual(candidate, before)
+
+    def test_file_export_error_retains_original_error_and_adds_correction(self):
+        for kind in ("file", "text", "json"):
+            with self.subTest(kind=kind):
+                contract = dict(kind=kind, description="输出结果", export_formats=["xlsx"])
+                if kind == "json":
+                    contract["required_keys"] = ["columns", "rows"]
+                candidate = _contract_candidate(contract)
+                before = deepcopy(candidate)
+                tools = SkillCandidateTools(candidate=candidate, operation="create", allowed_resources={}, validate=svc.validate_skill_candidate)
+                result = tools.execute("validate_skill_candidate", {})
+                message = "\n".join(result["blocking"])
+                self.assertEqual("kind=file 不带 export_formats" in message, kind == "file")
+                if kind == "file":
+                    self.assertIn("table export requires json columns and rows", message)
+                    self.assertIn("kind=json 加 columns、rows", message)
+                    self.assertEqual(tools.execute("finalize_skill_candidate", {"summary": "完成"})["blocking"], result["blocking"])
+                if kind == "json":
+                    self.assertTrue(result["valid"])
+                self.assertEqual(tools.candidate, before)
+
     def test_diff_preview_total_marker_and_full_recovery(self):
         candidate = _skill_snapshot()
         candidate["workflow_spec"] = {"workflow_definition": {"nodes": [{"id": f"n{i}", "type": "template"} for i in range(240)]}}

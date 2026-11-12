@@ -179,7 +179,7 @@ class CreationPG(unittest.TestCase):
                         material_plan=chosen['default_material_plan'])
                     if len(observed)>1:value['skill_spec']['material_plan']['blocks'][0]['block']='invented'
                     return {k:v for k,v in value.items() if k not in ("draft_id","request_id","resources")},{}
-            with patch.object(catalog,'get_settings',return_value=settings),patch.object(service,'resolve_provider_for_exact_task_route'),patch.object(service,'route_is_qualified',return_value=True),patch.object(service,'_runtime_model_ready',return_value=True):
+            with patch.object(catalog,'get_settings',return_value=settings),patch.object(service,'resolve_provider_for_exact_task_route'),patch.object(service,'route_is_available',return_value=True),patch.object(service,'_runtime_model_ready',return_value=True):
                 result=service.generate_authoring_draft(conn,payload=GenerateAuthoringDraftRequest(request_id='l5-known',object_type='skill',description='检查一份病历'),
                     user_id=self.owner,is_admin=True,store=GeneralAuthoringDraftStore(_FakeRedis()),llm_client=Fake())
                 self.assertEqual(result['skill_spec']['template'],TEMPLATES[0].reference())

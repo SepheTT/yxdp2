@@ -61,18 +61,18 @@ def _new_deep_agent_policy(spec: dict[str, Any]) -> dict[str, Any]:
 
 
 
-def route_is_qualified(conn, resolved: Any) -> bool:
-    """Preserve the legacy patch seam while sharing the canonical gate.
+def route_is_available(conn, resolved: Any) -> bool:
+    """Share the session availability check without a module cycle.
 
     The session service imports ``_runtime_model_ready`` from this module, so
     this compatibility facade must resolve lazily to avoid a module cycle.
     """
 
     from app.services.general_authoring_session_service import (
-        route_is_qualified as session_route_is_qualified,
+        route_is_available as session_route_is_available,
     )
 
-    return session_route_is_qualified(conn, resolved)
+    return session_route_is_available(conn, resolved)
 
 
 def authoring_readiness(conn, *, store: GeneralAuthoringDraftStore | None = None) -> dict[str, Any]:
@@ -90,10 +90,9 @@ def authoring_readiness(conn, *, store: GeneralAuthoringDraftStore | None = None
         return {"authoring_ready": False, "reason_code": "route_unavailable"}
     except Exception as exc:  # banned/decryption failures must remain distinct
         return {"authoring_ready": False, "reason_code": _reason_code(exc)}
-    # Same gate as the session path: an exact route that has not passed the
-    # current six-case manual qualification is not ready.
-    if not route_is_qualified(conn, resolved):
-        return {"authoring_ready": False, "reason_code": "authoring_model_unqualified"}
+    # Availability is shared with the session path; manual checks never block.
+    if not route_is_available(conn, resolved):
+        return {"authoring_ready": False, "reason_code": "route_unavailable"}
     return {"authoring_ready": True, "reason_code": None}
 
 
@@ -116,7 +115,6 @@ def _reason_code(exc: Exception) -> str:
         "deep_agent_preflight_failed",
         "candidate_invalid",
         "base_version_conflict",
-        "authoring_model_unqualified",
     }
     if value in known:
         return value
@@ -323,11 +321,10 @@ def generate_authoring_draft(
             task_name=GENERAL_AUTHORING_TASK,
             capability="chat",
         )
-        # The compatibility one-shot adapter must pass the same gate as the
-        # session path: exact route *and* a current, complete six-case manual
-        # qualification for that exact provider/model/config_version.
-        if not route_is_qualified(conn, provider):
-            raise ValueError("authoring_model_unqualified")
+        # Share the exact route and current availability checks with sessions;
+        # manual detection reports do not grant or deny permission.
+        if not route_is_available(conn, provider):
+            raise ValueError("route_unavailable")
         if payload.object_type == "workflow":
             from app.services.general_authoring_session_service import _run_workflow_v2_turn
             from app.services.general_workflow_v2_service import require_workflow_v2_enabled

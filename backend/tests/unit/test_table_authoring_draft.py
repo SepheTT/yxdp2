@@ -76,7 +76,7 @@ class ConfirmedDraftPG(unittest.TestCase):
         for owner in ("app.core.config", "app.services.runtime_capability_catalog_service"):
             self.enterContext(patch(owner + ".get_settings", return_value=self.settings))
         self.enterContext(patch.object(authoring, "_resolve_route", return_value=self.route))
-        self.enterContext(patch.object(authoring, "route_is_qualified", return_value=True))
+        self.enterContext(patch.object(authoring, "route_is_available", return_value=True))
         self.enterContext(patch.object(governance, "qualification_model_configuration_fingerprint", return_value="offline-config"))
         for owner in ("app.services.general_authoring_service", "app.services.general_authoring_session_service"):
             self.enterContext(patch(owner + "._runtime_model_ready", return_value=True))

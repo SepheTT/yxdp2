@@ -48,7 +48,7 @@ class FormCompilePGTests(unittest.TestCase):
                                     api_base='https://example.invalid/v1', api_base_fingerprint='offline', config_version=1)
         self.enterContext(patch.object(sessions, '_resolve_route', return_value=self.route))
         self.enterContext(patch.object(sessions, '_assert_route_stable', return_value=self.route))
-        self.enterContext(patch.object(sessions, 'route_is_qualified', return_value=True))
+        self.enterContext(patch.object(sessions, 'route_is_available', return_value=True))
         self.enterContext(patch.object(governance, 'qualification_model_configuration_fingerprint', return_value='offline-config'))
         for owner in (sessions, apply_owner):
             self.enterContext(patch.object(owner, '_runtime_model_ready', return_value=True))
