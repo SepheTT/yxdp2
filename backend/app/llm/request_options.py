@@ -3,10 +3,9 @@ from __future__ import annotations
 from typing import Any
 import httpx
 
-# The Chocwell Qwen3.6 gateway only disables thinking when the flag is passed
-# through chat_template_kwargs. The current qwen3.8-27b route uses the top-level
-# enable_thinking field instead; chat_template_kwargs is accepted but ignored.
-QWEN36_THINKING_TRANSPORT = "chat_template_kwargs"
+# The aiapi Qwen3.6 route uses the top-level flag; vLLM uses chat_template_kwargs.
+# Send the same value through both transports. Qwen3.8 keeps its current route.
+QWEN36_THINKING_TRANSPORT = "top_level_enable_thinking+chat_template_kwargs"
 QWEN38_THINKING_TRANSPORT = "top_level_enable_thinking"
 QWEN36_THINKING_MODES = ("provider_default", "enabled", "disabled")
 QWEN36_THINKING_MODE_SET = frozenset(QWEN36_THINKING_MODES)
@@ -28,7 +27,7 @@ def is_qwen36_model(model_name: str | None) -> bool:
     name = str(model_name or "").strip().lower()
     if "/" in name:
         name = name.rsplit("/", 1)[-1]
-    return name in {"qwen3.6-27b", "qwen3.6-35b", "qwen3.6-35b-a3b"}
+    return name.startswith(("qwen3.6-35b", "qwen3.6-27b"))
 
 
 def is_qwen38_model(model_name: str | None) -> bool:
@@ -61,21 +60,9 @@ def _ensure_dict(parent: dict[str, Any], key: str) -> dict[str, Any]:
 
 
 def _set_qwen36_thinking(payload: dict[str, Any], enabled: bool) -> None:
-    if QWEN36_THINKING_TRANSPORT == "extra_body.chat_template_kwargs":
-        payload.pop("enable_thinking", None)
-        extra_body = _ensure_dict(payload, "extra_body")
-        chat_template_kwargs = _ensure_dict(extra_body, "chat_template_kwargs")
-        chat_template_kwargs["enable_thinking"] = bool(enabled)
-        return
-    if QWEN36_THINKING_TRANSPORT == "chat_template_kwargs":
-        payload.pop("enable_thinking", None)
-        chat_template_kwargs = _ensure_dict(payload, "chat_template_kwargs")
-        chat_template_kwargs["enable_thinking"] = bool(enabled)
-        return
-    if QWEN36_THINKING_TRANSPORT == "top_level_enable_thinking":
-        payload["enable_thinking"] = bool(enabled)
-        return
-    raise RuntimeError(f"unsupported Qwen3.6 thinking transport: {QWEN36_THINKING_TRANSPORT}")
+    chat_template_kwargs = _ensure_dict(payload, "chat_template_kwargs")
+    chat_template_kwargs["enable_thinking"] = bool(enabled)
+    payload["enable_thinking"] = bool(enabled)
 
 
 def _set_qwen38_thinking(payload: dict[str, Any], enabled: bool) -> None:

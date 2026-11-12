@@ -991,12 +991,12 @@ class TestRegistryRuntimeAuditGuard(unittest.TestCase):
 
         payload = captured_payloads[0]
         self.assertFalse(payload["chat_template_kwargs"]["enable_thinking"])
-        self.assertNotIn("enable_thinking", payload)
+        self.assertIs(payload["enable_thinking"], False)
         self.assertEqual(captured_audits[0]["request_hash_value"], request_hash(payload))
         self.assertTrue(captured_audits[0]["generation_params"]["qwen36_thinking_injected"])
         self.assertEqual(
             captured_audits[0]["generation_params"]["qwen36_thinking_transport"],
-            "chat_template_kwargs",
+            "top_level_enable_thinking+chat_template_kwargs",
         )
 
     def test_caller_owned_request_options_are_not_overwritten_by_model_logic(self):
