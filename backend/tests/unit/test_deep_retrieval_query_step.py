@@ -125,6 +125,8 @@ class DeepRetrievalQueryStepTests(unittest.TestCase):
     # documents have details; unread documents are summarized. For n >= 150,
     # the old baseline terminated on input exhaustion; Query now returns
     # normally and permits Explain. Derived budgets/control/hashes change too.
+    # 2026-11-13: refresh for the enhanced-verify recovery guidance; replay
+    # against main showed answer_guidance is the only changed public field.
     def test_full_query_result_bytes_equal_frozen_preoptimization_baseline(self):
         golden = json.loads((Path(__file__).parents[1] / "fixtures/deep_retrieval_query_step.json").read_text())
         for item in golden:
