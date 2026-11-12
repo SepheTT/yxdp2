@@ -28,7 +28,7 @@ def is_qwen36_model(model_name: str | None) -> bool:
     name = str(model_name or "").strip().lower()
     if "/" in name:
         name = name.rsplit("/", 1)[-1]
-    return name in {"qwen3.6-27b", "qwen3.6-35b", "qwen3.6-35b-a3b"}
+    return name.startswith(("qwen3.6-35b", "qwen3.6-27b"))
 
 
 def is_qwen38_model(model_name: str | None) -> bool:
