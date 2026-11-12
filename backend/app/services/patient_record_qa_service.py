@@ -206,7 +206,7 @@ class QAService:
                 row['meta']=meta
                 if (meta.get('prompt_tokens') or 0)>cap or (meta.get('completion_tokens') or 0)>out:
                     raise BudgetStop('模型用量超过请求预算')
-                if meta.get('model_name')!='qwen3.8-27b' or meta.get('llm_mode')!='remote_exact':
+                if meta.get('model_name')!=self.context.get('model_name') or meta.get('llm_mode')!='remote_exact':
                     raise Fatal('模型精确路由不符')
                 if meta.get('finish_reason')=='length':raise ValueError('MODEL_OUTPUT_TRUNCATED')
                 data=SCHEMAS[stage].model_validate(data).model_dump(exclude_none=True)

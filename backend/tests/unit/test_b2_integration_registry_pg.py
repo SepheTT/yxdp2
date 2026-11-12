@@ -13,6 +13,9 @@ from app.services.check_runner import llm as checker
 from tests.unit import test_patient_record_api as fixtures
 
 
+DEFAULT_MODEL = 'qwen3.8-27b'  # Synthetic default, not a production model constraint.
+
+
 class IntegrationRegistryPG(unittest.TestCase):
     setUpClass = classmethod(fixtures.PatientRecordApiTests.setUpClass.__func__)
     tearDownClass = classmethod(fixtures.PatientRecordApiTests.tearDownClass.__func__)
@@ -24,12 +27,12 @@ class IntegrationRegistryPG(unittest.TestCase):
             provider = registry.create_provider(conn, provider_name='synthetic-' + uuid4().hex,
                 display_name='Synthetic', api_base='http://127.0.0.1:9/v1', api_key='synthetic-test-only')
             self.models = {}
-            for name in (records.MODEL, 'qwen3.6-35b-a3b'):
+            for name in (DEFAULT_MODEL, 'qwen3.6-35b-a3b'):
                 self.models[name] = registry.create_model(conn, provider_id=provider['provider_id'],
                     model_alias='synthetic-' + uuid4().hex[:12], model_name=name,
-                    display_name='Synthetic', capabilities=['chat'], is_default_chat=False)['model_id']
-            # Other test rows must not create ambiguity in automatic 27B seeding.
-            conn.execute("UPDATE llm_model_registry SET status='disabled' WHERE model_id NOT IN (%s,%s)",
+                    display_name='Synthetic', capabilities=['chat'], is_default_chat=(name == DEFAULT_MODEL))['model_id']
+            # Only the explicit synthetic default may seed missing routes.
+            conn.execute("UPDATE llm_model_registry SET status='disabled',is_default_chat=false WHERE model_id NOT IN (%s,%s)",
                          tuple(self.models.values()))
         self.capacity = dict(accepted_input_tokens=200000, effective_input_tokens=180000,
                              output_tokens=16000, source='synthetic-test-only')
@@ -48,7 +51,7 @@ class IntegrationRegistryPG(unittest.TestCase):
         self.ensure_startup()
         rows, _ = self.routes()
         self.assertEqual({r['task_name'] for r in rows}, set(records.TASKS + checker.TASKS))
-        self.assertTrue(all(r['model_id'] == self.models[records.MODEL] for r in rows))
+        self.assertTrue(all(r['model_id'] == self.models[DEFAULT_MODEL] for r in rows))
         with self.connection() as conn:
             registry.upsert_task_route(conn, task_name=records.SKILL_RUN_TASK,
                 model_id=self.models['qwen3.6-35b-a3b'], description='synthetic admin-approved route')
@@ -58,24 +61,22 @@ class IntegrationRegistryPG(unittest.TestCase):
         with self.connection() as conn:
             for task in records.TASKS:
                 if task == records.SKILL_RUN_TASK:
-                    # The legacy resolver rejects 35B explicitly, leaving the v2 route intact.
-                    with self.assertRaisesRegex(ValueError, 'PATIENT_RECORD_SKILL_MODEL_MISMATCH'):
-                        records.resolve_model(conn, task)
+                    self.assertEqual(records.resolve_model(conn, task).model_name, 'qwen3.6-35b-a3b')
                 else:
-                    self.assertEqual(records.resolve_model(conn, task).model_name, records.MODEL)
+                    self.assertEqual(records.resolve_model(conn, task).model_name, DEFAULT_MODEL)
             for task in checker.TASKS:
-                self.assertEqual(checker.resolve(conn, task).model_name, checker.MODEL)
+                self.assertEqual(checker.resolve(conn, task).model_name, DEFAULT_MODEL)
         self.assertEqual(self.routes(), before)
 
-    def test_explicit_wrong_model_or_capability_fails_without_repair(self):
+    def test_explicit_other_model_resolves_and_wrong_capability_fails_without_repair(self):
         self.ensure_startup()
-        for task, resolver, expected in [
-                (records.IDENTITY_TASK, records.resolve_model, 'PATIENT_RECORD_MODEL_MISMATCH'),
-                (checker.CELLS_TASK, checker.resolve, 'CHECK_RUNNER_MODEL_MISMATCH')]:
+        for task, resolver in [(records.IDENTITY_TASK, records.resolve_model),
+                               (checker.CELLS_TASK, checker.resolve)]:
             with self.subTest(task=task), self.connection() as conn:
                 registry.upsert_task_route(conn, task_name=task, model_id=self.models['qwen3.6-35b-a3b'])
-                with self.assertRaisesRegex(ValueError, expected):
-                    resolver(conn, task)
+                target = resolver(conn, task)
+                self.assertEqual(target.model_name, 'qwen3.6-35b-a3b')
+                self.assertEqual(target.model_id, self.models['qwen3.6-35b-a3b'])
             before = self.routes()
             self.ensure_startup()
             self.assertEqual(self.routes(), before)
@@ -90,24 +91,24 @@ class IntegrationRegistryPG(unittest.TestCase):
         self.ensure_startup()
         with self.connection() as conn:
             conn.execute('UPDATE llm_task_routing SET model_id=%s', (self.models['qwen3.6-35b-a3b'],))
-            conn.execute("UPDATE llm_model_registry SET status='disabled' WHERE model_id=%s", (self.models[records.MODEL],))
+            conn.execute("UPDATE llm_model_registry SET status='disabled' WHERE model_id=%s", (self.models[DEFAULT_MODEL],))
         before = self.routes()
         self.ensure_startup()
         self.assertEqual(self.routes(), before)
         with self.connection() as conn:
             conn.execute('DELETE FROM llm_task_routing WHERE task_name=%s', (records.TYPE_TASK,))
         missing = self.routes()
-        with self.connection() as conn, self.assertRaisesRegex(ValueError, 'PATIENT_RECORD_QWEN_NOT_REGISTERED'):
+        with self.connection() as conn, self.assertRaisesRegex(ValueError, 'PATIENT_RECORD_DEFAULT_CHAT_MODEL_NOT_REGISTERED'):
             records.ensure_patient_record_task_routes(conn)
         self.assertEqual(self.routes(), missing)
         with self.connection() as conn:
-            conn.execute("UPDATE llm_model_registry SET status='enabled' WHERE model_id=%s", (self.models[records.MODEL],))
+            conn.execute("UPDATE llm_model_registry SET status='enabled' WHERE model_id=%s", (self.models[DEFAULT_MODEL],))
         self.ensure_startup()
         after, _ = self.routes()
         previous = {r['task_name']: r for r in before[0]}
         for r in after:
             if r['task_name'] == records.TYPE_TASK:
-                self.assertEqual(r['model_id'], self.models[records.MODEL])
+                self.assertEqual(r['model_id'], self.models[DEFAULT_MODEL])
             else:
                 self.assertEqual(r, previous[r['task_name']])
 
@@ -119,7 +120,7 @@ class IntegrationRegistryPG(unittest.TestCase):
         before = self.routes()
         with self.connection() as conn:
             self.assertFalse(registry.seed_task_route_if_missing(conn, task_name=records.SKILL_RUN_TASK,
-                model_id=self.models[records.MODEL]))
+                model_id=self.models[DEFAULT_MODEL]))
         self.assertEqual(self.routes(), before)
 
     def client(self, role='admin'):

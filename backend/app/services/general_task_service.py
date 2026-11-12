@@ -5880,7 +5880,7 @@ def _execute_deep_agent(
         encounter_context = None
         if conn is not None and fetch_one(conn, "SELECT run_id FROM encounter_run_bindings WHERE run_id=%s", (run_id,)):
             from app.services.patient_record_run_context import start_run_context
-            from app.services.patient_record_models import resolve_skill_run_model, MODEL
+            from app.services.patient_record_models import resolve_skill_run_model
 
             encounter_context, _, _ = start_run_context(conn, run_id)
             # Exact Version requirements for host arithmetic/scope screening.
@@ -5891,8 +5891,7 @@ def _execute_deep_agent(
                     temperature=packet_frozen['runtime_config']['temperature'],
                     max_tokens=packet_frozen['runtime_config']['max_tokens'])
             else:
-                resolve_skill_run_model(conn)
-                llm_config["model"] = MODEL
+                llm_config["model"] = resolve_skill_run_model(conn).model_name
             frozen_inputs = fetch_one(conn, "SELECT inputs_json,skill_version_snapshot_json FROM general_runs WHERE run_id=%s", (run_id,))
             version_meta["material_inputs"] = (loads_json((frozen_inputs or {}).get("inputs_json"), {}) or {}).get("general_input", {})
             frozen_plan = (loads_json((frozen_inputs or {}).get("skill_version_snapshot_json"), {}) or {}).get("_material_plan_snapshot")

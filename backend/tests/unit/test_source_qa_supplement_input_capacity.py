@@ -4,6 +4,7 @@ import copy
 import json
 import unittest
 from types import SimpleNamespace
+from tests.support.model_targets import exact_target
 from unittest.mock import MagicMock, patch
 
 from app.services import source_qa_service as qa
@@ -133,7 +134,7 @@ class SupplementInputCapacityTests(unittest.TestCase):
             yield SimpleNamespace(type="text", data=next(outputs))
             yield SimpleNamespace(type="terminal_receipt", data={"stop_reason": "stop"})
 
-        target = SimpleNamespace(model_name="qwen3.8-27b", qwen36_thinking_mode="off",
+        target = exact_target(model_name="qwen3.8-27b", qwen36_thinking_mode="off",
             api_base="https://unused.invalid", task_name="default_agent_turn_v1",
             resolved=SimpleNamespace(config_version="fixture", provider_id="fixture"))
         sent = []
@@ -149,7 +150,7 @@ class SupplementInputCapacityTests(unittest.TestCase):
              patch.object(qa, "revalidate"), \
              patch.object(qa, "retrieve", side_effect=retrieve), \
              patch.object(qa, "finish") as finish, \
-             patch("app.llm.registry_runtime.resolve_chat_completion_target", return_value=target), \
+             patch.object(qa, "resolve_source_qa_target", return_value=target), \
              patch("app.llm.chat_stream.stream_chat_completion_to_target", side_effect=record_stream):
             result = asyncio.run(qa.run_source_qa_job({}, "turn"))
         self.assertEqual(result, {"completed": True})

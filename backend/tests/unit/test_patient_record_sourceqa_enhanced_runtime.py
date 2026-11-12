@@ -1,4 +1,5 @@
 """Offline enhanced orchestration tests, authored before production wiring."""
+from tests.support.model_targets import exact_target
 import json
 import time
 import unittest
@@ -60,7 +61,7 @@ class EnhancedPaths(unittest.IsolatedAsyncioTestCase):
 
     async def test_legacy_never_checks_qualification(self):
         from app.services.patient_record_sourceqa_enhanced import Enhanced
-        target=SimpleNamespace(model_name='qwen3.8-27b',qwen36_thinking_mode='disabled',
+        target=exact_target(model_name='qwen3.8-27b',qwen36_thinking_mode='disabled',
                                qwen36_thinking_source='patient',resolved=object(),source_context={})
         resolver=MagicMock(return_value=target)
         runtime=Enhanced(frozen={'question':'血氧是多少','max_input_bytes':200000},resolve_target=resolver,checkpoint=MagicMock())
@@ -76,20 +77,20 @@ class EnhancedPaths(unittest.IsolatedAsyncioTestCase):
 class Resolver(unittest.TestCase):
     def test_all_roles_exact_and_original_task(self):
         row=dict(model_name='qwen3.8-27b',capabilities=['chat'],api_base='http://model')
-        resolved=SimpleNamespace(model_name='qwen3.8-27b',api_base='http://model',api_key='fixture')
+        resolved=exact_target(model_name='qwen3.8-27b',api_base='http://model',api_key='fixture')
         for task in ['default_agent_turn_v1','document_rag_answerability']:
-            with self.subTest(task=task),patch.object(patient,'get_conn',return_value=MagicMock()),patch.object(patient,'fetch_all',return_value=[row]),patch('app.core.config.get_settings',return_value=SimpleNamespace(llm_mock_mode=False,llm_enabled=True)),patch('app.services.llm_registry_service._resolved_from_row',return_value=resolved) as resolve,patch('app.services.llm_registry_service.get_config_version',return_value=1),patch('app.services.llm_registry_service.upsert_task_route',side_effect=AssertionError('global route')):
+            with self.subTest(task=task),patch.object(patient,'get_conn',return_value=MagicMock()),patch.object(patient,'fetch_all',return_value=[row]),patch('app.core.config.get_settings',return_value=SimpleNamespace(llm_mock_mode=False,llm_enabled=True)),patch('app.services.llm_registry_service.resolve_provider_for_exact_task_route',return_value=resolved) as resolve,patch('app.services.llm_registry_service.get_config_version',return_value=1),patch('app.services.llm_registry_service.upsert_task_route',side_effect=AssertionError('global route')):
                 target=patient.model_target(task_name=task,source_context={},policy={'model':{'configured':True,'endpoint':'http://model','mode':'local_trusted'}})
             self.assertEqual(target.model_name,'qwen3.8-27b')
-            self.assertEqual(target.task_name,task)
-            self.assertEqual(resolve.call_args.kwargs['task_name'],task)
+            self.assertEqual(target.task_name,'default_agent_turn_v1')
+            self.assertEqual(resolve.call_args.kwargs['task_name'],'default_agent_turn_v1')
             self.assertEqual(target.qwen36_thinking_mode,'disabled')
             self.assertEqual(target.qwen36_thinking_source,'病历单次调用显式 disabled（不读取全局设置）')
 
 class Transport(unittest.IsolatedAsyncioTestCase):
     async def test_every_role_has_disabled_thinking_audit_and_uses_injected_resolver(self):
         from app.services.patient_record_sourceqa_enhanced import Enhanced, CONFIG_SOURCE
-        target=SimpleNamespace(model_name='qwen3.8-27b',qwen36_thinking_mode='disabled',qwen36_thinking_source=CONFIG_SOURCE)
+        target=exact_target(model_name='qwen3.8-27b',qwen36_thinking_mode='disabled',qwen36_thinking_source=CONFIG_SOURCE)
         resolver=MagicMock(return_value=target)
         runtime=Enhanced(frozen={'max_input_bytes':10000},resolve_target=resolver,checkpoint=MagicMock())
         async def stream(actual,**kw):
@@ -109,7 +110,7 @@ class Transport(unittest.IsolatedAsyncioTestCase):
 
     async def test_incomplete_transport_fails_and_records_attempt(self):
         from app.services.patient_record_sourceqa_enhanced import Enhanced, CONFIG_SOURCE
-        target=SimpleNamespace(model_name='qwen3.8-27b',qwen36_thinking_mode='disabled',qwen36_thinking_source=CONFIG_SOURCE)
+        target=exact_target(model_name='qwen3.8-27b',qwen36_thinking_mode='disabled',qwen36_thinking_source=CONFIG_SOURCE)
         runtime=Enhanced(frozen={'max_input_bytes':10000},resolve_target=MagicMock(return_value=target),checkpoint=MagicMock())
         async def stream(*a,**kw):
             yield SimpleNamespace(type='text',data='{}')
@@ -128,9 +129,9 @@ class Transport(unittest.IsolatedAsyncioTestCase):
 
     async def test_wrong_model_or_thinking_never_sent(self):
         from app.services.patient_record_sourceqa_enhanced import Enhanced
-        for model,thinking in [('other','disabled'),('qwen3.8-27b','enabled')]:
-            runtime=Enhanced(frozen={'max_input_bytes':10000},resolve_target=MagicMock(return_value=SimpleNamespace(model_name=model,qwen36_thinking_mode=thinking)),checkpoint=MagicMock())
-            with self.assertRaisesRegex(ValueError,'model_mismatch'):
+        for model,thinking in [('qwen3.8-27b','enabled')]:
+            runtime=Enhanced(frozen={'max_input_bytes':10000},resolve_target=MagicMock(return_value=exact_target(model_name=model,qwen36_thinking_mode=thinking)),checkpoint=MagicMock())
+            with self.assertRaisesRegex(ValueError,'model_route_mismatch'):
                 await runtime.call('answerability','document_rag_answerability',[],time.monotonic()+5)
 
 class ReviewBinding(unittest.IsolatedAsyncioTestCase):

@@ -7,7 +7,6 @@ import time
 from app.core.database import bounded_run_connection, get_conn, fetch_all, fetch_one, execute
 from app.services import patient_record_sourceqa_reading as reading
 from app.services import patient_record_sourceqa_index as index
-from app.services.patient_record_models import MODEL
 from app.services.patient_record_scan_hint import SCAN_HINT, HANDWRITING_HINT
 
 from app.services.patient_record_sourceqa_enhanced import Enhanced, CONFIG_SOURCE
@@ -27,23 +26,15 @@ def model_target(*,task_name,source_context,policy):
     from app.core.config import get_settings
     from app.core.forbidden_models import assert_model_allowed, assert_api_base_allowed
     from app.llm.registry_runtime import ChatCompletionTarget
-    from app.services.llm_registry_service import _resolved_from_row, _capability_json, get_config_version
+    from app.services.llm_registry_service import resolve_provider_for_exact_task_route
     from app.services.patient_record_identity import _authorize_transmission
     if task_name not in {'default_agent_turn_v1','document_rag_answerability'}:raise ValueError('PATIENT_RECORD_SOURCEQA_TASK_UNKNOWN')
     settings=get_settings()
     if settings.llm_mock_mode or not settings.llm_enabled:raise ValueError('MODEL_MOCK_REJECTED')
     with get_conn() as conn:
-        rows=fetch_all(conn,'''SELECT p.*,m.model_id,m.model_name,m.model_alias,m.capabilities
-            FROM llm_model_registry m JOIN llm_provider p ON p.provider_id=m.provider_id
-            WHERE m.model_name=%s AND m.status='enabled' AND p.status='enabled' ''',(MODEL,))
-        rows=[r for r in rows if r['model_name']==MODEL and 'chat' in _capability_json(r['capabilities'])]
-        if len(rows)!=1:raise ValueError('PATIENT_RECORD_SOURCEQA_MODEL_MISSING_OR_AMBIGUOUS')
-        row=rows[0]
-        assert_model_allowed(row['model_name'],row.get('model_alias'),where=TASK)
-        assert_api_base_allowed(row['api_base'],where=TASK)
-        target=_resolved_from_row(row,task_name=task_name,capability='chat',config_version=get_config_version(conn))
+        target=resolve_provider_for_exact_task_route(conn,task_name='default_agent_turn_v1',capability='chat')
     _authorize_transmission(policy,'model',target.api_base)
-    return ChatCompletionTarget(settings=settings,task_name=task_name,source_context=source_context,
+    return ChatCompletionTarget(settings=settings,task_name='default_agent_turn_v1',source_context=source_context,
         model_name=target.model_name,api_base=target.api_base,api_key=target.api_key,registry_mode='true',
         resolved=target,exact_route=True,qwen36_thinking_mode='disabled',qwen36_thinking_source=CONFIG_SOURCE)
 
@@ -89,7 +80,7 @@ def public_result(conn,context,answer,sources):
             (SCAN_HINT,unit.get('scan_origin')),(unit.get('handwriting_notice') or HANDWRITING_HINT,unit.get('page_handwriting_signal'))) if enabled))
         citations.append(source)
     result.update(kind='patient_record_qa',engine='source_qa',qa_run_id=context['qa_run_id'],
-        version_id=context['version_id'],model_name=MODEL,comparison=False,semantic_review='not_performed',
+        version_id=context['version_id'],model_name=context.get('model_name'),comparison=False,semantic_review='not_performed',
         facts=[],citations=citations,**{k:context[k] for k in ('source_kind','source_metadata') if k in context},notice='试验：资料问答；未执行独立模型语义核查。')
     if not context.get('general_run_id'):
         mark_returned(conn,context,context['qa_run_id'],result)
@@ -144,7 +135,7 @@ async def execute_run(session_id,user,run_id,accepted,*,execute_source_qa_fn=Non
                 row=fetch_one(conn,'SELECT cancel_requested,state_json FROM patient_record_qa_runs WHERE qa_run_id=%s FOR UPDATE',(run_id,))
                 if not row or json.loads(row['state_json'])['status']!='running':return
                 result=dict(kind='patient_record_qa',engine='source_qa',qa_run_id=run_id,version_id=context['version_id'],
-                    model_name=MODEL,comparison=False,answer_body='',citations=[],facts=[],gaps=[],status='failed')
+                    model_name=context.get('model_name'),comparison=False,answer_body='',citations=[],facts=[],gaps=[],status='failed')
                 if row['cancel_requested']:
                     result.update(status='cancelled')
                     error='source_qa_cancelled'
@@ -173,6 +164,7 @@ async def execute_run(session_id,user,run_id,accepted,*,execute_source_qa_fn=Non
                     result.update(publication_outcome='withheld', publication_issues=[], answer_segments=[])
                     execution.setdefault('enhanced', {}).update(publication_outcome='withheld', publication_issues=[], answer_segments=[])
                 route=execution.get('model_route') or {}
+                if route.get('model'):result['model_name']=route['model']
                 result['steps']=generation_steps(route,execution.get('attempts',[])) + result.get('steps',[])
                 result['steps'].sort(key=lambda step:step.get('started_epoch',0))
                 result['calls']=len(result['steps'])
@@ -186,6 +178,7 @@ async def execute_run(session_id,user,run_id,accepted,*,execute_source_qa_fn=Non
                 else:result['binding_revision']=context['revision']
                 state.update(status=result['status'],result=result,source_qa_execution=execution)
                 write_terminal(conn,run_id,state);conn.commit()
+    targets = {}
     def resolve(**kwargs):
         checkpoint(run_id,token)
         # Refresh consent immediately before outbound; acceptance's policy is not a grant forever.
@@ -197,7 +190,13 @@ async def execute_run(session_id,user,run_id,accepted,*,execute_source_qa_fn=Non
             from app.services.patient_record_models import skill_run_target
 
             return skill_run_target(run_id=context['general_run_id'], source_context=source_context)
-        return model_target(task_name=kwargs['task_name'],source_context=source_context,policy=current_policy)
+        # Standalone record QA freezes the default chat route once for all roles.
+        task = 'default_agent_turn_v1'
+        if task not in targets:
+            targets[task] = model_target(task_name=task, source_context=source_context, policy=current_policy)
+        from app.services.patient_record_identity import _authorize_transmission
+        _authorize_transmission(current_policy, 'model', targets[task].api_base)
+        return targets[task]
     with runtime_source.qa_validation_session(frozen) as validation:
         try:
             try:

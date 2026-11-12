@@ -1,4 +1,5 @@
 """Offline regression for workset review capacity and per-step audit."""
+from tests.support.model_targets import exact_target
 import json
 import time
 import unittest
@@ -18,7 +19,7 @@ def unit(ref, text):
 
 class ReviewWorkset(unittest.IsolatedAsyncioTestCase):
     def runtime(self, limit=100000):
-        target = SimpleNamespace(model_name='qwen3.8-27b', qwen36_thinking_mode='disabled',
+        target = exact_target(model_name='qwen3.8-27b', qwen36_thinking_mode='disabled',
                                  qwen36_thinking_source=CONFIG_SOURCE)
         return Enhanced(frozen={'question':'q', 'version':VERSION, 'max_input_bytes':limit},
                         resolve_target=MagicMock(return_value=target), checkpoint=MagicMock())

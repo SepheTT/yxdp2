@@ -9,6 +9,7 @@ from pathlib import Path
 import unittest
 import uuid
 from types import SimpleNamespace
+from tests.support.model_targets import exact_target
 from contextlib import ExitStack
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -166,7 +167,7 @@ class SelfContainedCompletenessTests(unittest.TestCase):
             )
             yield SimpleNamespace(type="terminal_receipt", data={"stop_reason": "stop"})
 
-        target = SimpleNamespace(
+        target = exact_target(
             model_name="qwen3.8-27b",
             qwen36_thinking_mode="off",
             api_base="https://unused.invalid",
