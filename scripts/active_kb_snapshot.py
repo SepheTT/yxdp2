@@ -39,6 +39,37 @@ _PARSE_MEMBER_TABLES = (
 )
 
 
+def select_active_kb_documents(conn: Any, doc_ids: list[str] | None = None) -> list[dict[str, Any]]:
+    """Shared current-version authority used by snapshots and offline packages."""
+    query = """SELECT d.* FROM kb_documents d
+        JOIN documents n ON n.document_id=d.doc_id AND n.owner_kind='knowledge'
+        JOIN document_parse_runs p ON p.parse_run_id=d.active_parse_run_id
+          AND p.source_document_id=d.doc_id
+        JOIN document_retrieval_projections r
+          ON r.projection_id=d.active_retrieval_projection_id
+          AND r.source_document_id=d.doc_id AND r.parse_run_id=p.parse_run_id
+        WHERE r.projection_hash=d.active_projection_hash AND r.status='active'"""
+    params: tuple[Any, ...] = ()
+    if doc_ids is not None:
+        query += " AND d.doc_id=ANY(%s)"
+        params = (doc_ids,)
+    return [dict(row) for row in conn.execute(query + " ORDER BY d.doc_id", params)]
+
+
+def rewrite_path_prefixes(value: Any, mapping: dict[str, str]) -> Any:
+    """Rewrite longest directory prefixes in nested JSON and JSON/text columns."""
+    if isinstance(value, dict):
+        return {key: rewrite_path_prefixes(item, mapping) for key, item in value.items()}
+    if isinstance(value, list):
+        return [rewrite_path_prefixes(item, mapping) for item in value]
+    if isinstance(value, str):
+        for source in sorted(mapping, key=len, reverse=True):
+            value = value.replace(source.rstrip('/') + '/', mapping[source].rstrip('/') + '/')
+            if value == source:
+                value = mapping[source]
+    return value
+
+
 def _parent_first_structure_nodes(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Order rows so each optional parent is inserted before its children."""
     remaining = list(rows)
@@ -308,6 +339,9 @@ def copy_active_kb_documents(
             expected_file_hash = str(expected.get("file_sha256") or "").strip()
             if not all((key, doc_id, parse_run_id, projection_id, projection_hash, expected_file_hash)):
                 raise ActiveKbSnapshotError(f"snapshot_manifest_identity_incomplete:{key}")
+            selected = select_active_kb_documents(source, [doc_id])
+            if len(selected) != 1:
+                raise ActiveKbSnapshotError(f"snapshot_active_document_missing:{key}")
             current = source.execute(
                 """SELECT d.*,f.*
                      FROM kb_documents d JOIN files f ON f.file_id=d.source_file_id
