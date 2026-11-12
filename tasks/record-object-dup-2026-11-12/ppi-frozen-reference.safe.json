@@ -1,0 +1,89 @@
+{
+  "source": "/Users/ryan/.yxdp2/ppi-small-model-exp/realrun3",
+  "hashes": {
+    "cohort.json": "5ff9baed629ce0a73077fa77ed798df77134acfa9d14b0c6694c005c7da06ccb",
+    "cohort55.json": "e0267a64148e5377457f1767ccf18b64785e4e9ac42b6cd95170b718a62d2c77",
+    "score.py": "801bd13c578297ef5ecad046e4af2954f8e92306a1b48951e24a270c40a5a25a"
+  },
+  "case_reference_count": 11,
+  "records": [
+    {
+      "encounter_id": "b97c05dd-9440-428a-a08e-26df74db533e",
+      "version_id": "eeb87d84-c982-499b-952c-a6331d303e6c",
+      "reference": "有问题",
+      "reference_source": "realrun-64k/cohort55.json"
+    },
+    {
+      "encounter_id": "73480c54-266d-406e-8f7f-e2c7b38996f8",
+      "version_id": "70d00e85-4108-420f-81ad-be02daa3b31f",
+      "reference": "有问题",
+      "reference_source": "wording/REPORT.md 第9节（对应保存batch-results.reference回执）"
+    },
+    {
+      "encounter_id": "1d58c473-a691-45bc-a6f9-1dbd23d55774",
+      "version_id": "601135f7-2e04-45cc-bc28-1ebff389604d",
+      "reference": "未见问题",
+      "reference_source": "wording/REPORT.md 第9节（对应保存batch-results.reference回执）"
+    },
+    {
+      "encounter_id": "7d892281-28fa-4df0-8977-43dbc9b7e40c",
+      "version_id": "fd8281e3-2b6f-4811-a8ba-e84db20a89f6",
+      "reference": "未见问题",
+      "reference_source": "wording/REPORT.md 第9节（对应保存batch-results.reference回执）"
+    },
+    {
+      "encounter_id": "8ab79959-206c-431e-85f1-c7adc553eba9",
+      "version_id": "46f0bee1-bb4a-4a43-8a02-be3c3bbe8b45",
+      "reference": "未见问题",
+      "reference_source": "wording/REPORT.md 第9节（对应保存batch-results.reference回执）"
+    },
+    {
+      "encounter_id": "a1f9cdc0-f836-47dd-bab6-eaf6895a6307",
+      "version_id": "c3c88569-9ad6-4d40-8009-c4686a78db90",
+      "reference": "待人工",
+      "reference_source": "wording/REPORT.md 第9节（对应保存batch-results.reference回执）"
+    },
+    {
+      "encounter_id": "5429ef16-6e20-42aa-8f4a-433a41fafa31",
+      "version_id": "0d1de60f-83e2-4fbc-8576-54817bb5e852",
+      "reference": "有问题",
+      "reference_source": "wording/REPORT.md 第9节（对应保存batch-results.reference回执）"
+    },
+    {
+      "encounter_id": "d472b830-811e-4188-bf98-d52d66e8feeb",
+      "version_id": "306729a1-5c50-46f9-abef-754ba9538695",
+      "reference": "未见问题",
+      "reference_source": "wording/REPORT.md 第9节（对应保存batch-results.reference回执）"
+    },
+    {
+      "encounter_id": "7af4dff4-7fa1-4928-95f5-15d8a1997290",
+      "version_id": "62e50dd0-7d3b-4ae1-a7d8-50701d74fd8e",
+      "reference": "待人工",
+      "reference_source": "wording/REPORT.md 第9节（对应保存batch-results.reference回执）"
+    },
+    {
+      "encounter_id": "d4e8bdd4-1cd1-435e-afa4-eb32bd82cd50",
+      "version_id": "419ad715-8c42-4ba4-99b8-13a4c75f5c43",
+      "reference": "有问题",
+      "reference_source": "realrun-64k/cohort55.json"
+    },
+    {
+      "encounter_id": "9d51fb83-7685-4c80-b7bd-d26bafe550c2",
+      "version_id": "9fedb195-4f68-4df3-b99c-4c9ce4b38fdf",
+      "reference": "待人工",
+      "reference_source": "realrun-64k/cohort55.json"
+    },
+    {
+      "encounter_id": "4ca6d41b-d84c-4110-9ff2-ceaa1fc43fd4",
+      "version_id": "68cb7a20-6430-4a1a-a86d-53037b915b4e",
+      "reference": null,
+      "reference_source": "未提供；只报告完成度"
+    },
+    {
+      "encounter_id": "8c09c370-9985-407d-9374-3385b674d445",
+      "version_id": "605e53a4-b45b-445d-9779-c725afbc0909",
+      "reference": null,
+      "reference_source": "未提供；只报告完成度"
+    }
+  ]
+}

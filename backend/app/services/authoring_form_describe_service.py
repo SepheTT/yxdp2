@@ -220,7 +220,7 @@ def draft_form_from_text(conn, *, text: str, user_id: str, llm_client=None) -> d
         raise AuthoringFormError('form_text_invalid_utf8') from exc
     if size > DESCRIBE_TEXT_MAX_BYTES:
         raise AuthoringFormError('form_describe_text_too_large')
-    # Same exact route and qualification gate as checklist organizing; route errors map to 409.
+    # Same exact route and availability check as checklist organizing; route errors map to 409.
     resolved = sessions._assert_route_stable(conn, {})
     client = llm_client or LLMClient()
     context = dict(object_type='form_sections', user_text=text, section_guide=_SECTION_GUIDE,
@@ -237,7 +237,7 @@ def draft_form_from_text(conn, *, text: str, user_id: str, llm_client=None) -> d
             logger.warning('form_describe_failed exception_type=%s cause_type=%s reason_code=%s',
                 type(exc).__name__, type(exc.__cause__).__name__ if exc.__cause__ else 'none', reason)
             # A model failure is not the author's fault: keep their text and let them split it by hand.
-            # Route/qualification failures were raised above and still fail closed.
+            # Route/availability failures were raised above and still fail closed.
             return _fallback(text, output, 'model_failed')
         sections, errors = place_sections(text, output['sections'])
         # Valid quotes can still be assigned to the wrong column. Repair an

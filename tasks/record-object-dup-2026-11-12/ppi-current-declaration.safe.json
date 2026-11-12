@@ -1,0 +1,145 @@
+{
+  "state": {
+    "ro": "on",
+    "isolation": "repeatable read",
+    "captured_at": "2026-11-12 22:47:32.720954+08:00"
+  },
+  "skill_id": "d4898708-9617-402f-8d56-159197c6c4ce",
+  "skill_version_id": "08357c6f-e9ef-4354-abc0-7ccac21f484d",
+  "source_rows": {
+    "selections": [
+      {
+        "data_types": [
+          "MEDICATION",
+          "V_MEDICATION"
+        ],
+        "exact_names": {
+          "aliases": {},
+          "confirmed": true,
+          "source_locator": {
+            "end": 4006,
+            "path": "references/authoring-rules.md",
+            "start": 3768,
+            "text_hash": "13d25e1cb8708f8a4f5eb4d15965ff1a1b9a2dfa13118a029a9df55967af62b9"
+          },
+          "values": [
+            "注射用奥美拉唑钠",
+            "注射用艾司奥美拉唑钠",
+            "雷贝拉唑钠肠溶片",
+            "艾司奥美拉唑镁肠溶片",
+            "注射用艾司奧美拉唑钠",
+            "艾司奥美拉唑钠",
+            "注射用泮托拉唑钠",
+            "奥美拉唑肠溶胶囊",
+            "注射用艾普拉唑钠",
+            "奥美拉唑钠",
+            "雷贝拉唑",
+            "注射用艾可奥美拉唑钠",
+            "艾司奥美拉唑钠注射液",
+            "注射用艾司奥美拉唑",
+            "艾司奥美拉唑注射液",
+            "泮托拉唑钠",
+            "注射用兰索拉唑",
+            "注射用兰紫拉唑"
+          ]
+        },
+        "field_value_sets": {},
+        "name_field": "drug_name",
+        "source_locator": {
+          "end": 4006,
+          "path": "references/authoring-rules.md",
+          "start": 3768,
+          "text_hash": "13d25e1cb8708f8a4f5eb4d15965ff1a1b9a2dfa13118a029a9df55967af62b9"
+        }
+      }
+    ]
+  },
+  "background_selection": {
+    "schema_version": "background-selection/v1",
+    "mode": "all",
+    "candidate_source_set_refs": [
+      "background_1a7b2da50afd651f727d81aa",
+      "background_b7acf383f82e241d280d0dba"
+    ],
+    "check_ids": [
+      "check_18850ed9100072d361894fc2",
+      "check_0c95012357a1ec58fe8730b2",
+      "check_9d2f9ba8ade82f5e66060a2d",
+      "check_493a0e74ece74d94b96aaf7c"
+    ],
+    "author_requirement": {
+      "facts": "用药原行证明实际用药与时间；病程和诊断用来找适应证、进食/鼻饲与改静脉理由，肯定、否定和更正都要保留；其他用药（抗血小板、抗凝、NSAIDs、激素）只作背景。",
+      "limit": "概括性病程可以提示适应证，但不能单独证明已实施用药。",
+      "overview": "limited",
+      "source_locator": {
+        "path": "references/authoring-rules.md",
+        "start": 3021,
+        "end": 3150,
+        "text_hash": "5cb91e3c3dd3b9c18d7ede8aaa23eff49953e6635709329694e0a9a859badca9"
+      }
+    }
+  },
+  "source_sets": [
+    {
+      "association_fields": [
+        "detail_id"
+      ],
+      "data_types": [
+        "CASE_INFO"
+      ],
+      "id": "background_1a7b2da50afd651f727d81aa",
+      "member_identity_fields": [
+        "detail_id"
+      ],
+      "record_source": "source_rows",
+      "source_locator": {
+        "end": 4043,
+        "path": "references/authoring-rules.md",
+        "start": 4017,
+        "text_hash": "28626f911a605cfb32b6ed9f42f83858dbce27d88455f7fa424728ac298c9eee"
+      },
+      "unresolved_policy": "retain_as_unknown"
+    },
+    {
+      "association_fields": [
+        "detail_id"
+      ],
+      "data_types": [
+        "MEDICATION",
+        "V_MEDICATION"
+      ],
+      "id": "background_b7acf383f82e241d280d0dba",
+      "member_identity_fields": [
+        "detail_id"
+      ],
+      "record_source": "source_rows",
+      "source_locator": {
+        "end": 4080,
+        "path": "references/authoring-rules.md",
+        "start": 4054,
+        "text_hash": "038f06cc912b45c07811c8bebfd4e127a81125b9dd48b902feae2e472ee58120"
+      },
+      "unresolved_policy": "retain_as_unknown"
+    }
+  ],
+  "checks": [
+    {
+      "check_id": "check_18850ed9100072d361894fc2",
+      "label": "适应证"
+    },
+    {
+      "check_id": "check_0c95012357a1ec58fe8730b2",
+      "label": "剂量频次"
+    },
+    {
+      "check_id": "check_9d2f9ba8ade82f5e66060a2d",
+      "label": "静脉转口服"
+    },
+    {
+      "check_id": "check_493a0e74ece74d94b96aaf7c",
+      "label": "疗程"
+    }
+  ],
+  "source_form": "543d6f8e-e327-4bd7-9b4b-967a8537d5a2",
+  "checkpoint_id": "b99aeb9d-e1ec-4140-9551-559f31e44425"
+}

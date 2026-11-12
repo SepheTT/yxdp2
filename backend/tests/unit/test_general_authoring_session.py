@@ -2,8 +2,7 @@
 
 Covers the invariants the frozen plan calls out: atomic turns, failed turns not
 polluting the last valid revision, one-step undo, revise resource read-only
-boundary, deterministic graph edits, redacted diffs and manual-only model
-qualification.
+boundary, deterministic graph edits, redacted diffs and technical model availability.
 """
 
 from __future__ import annotations
@@ -634,7 +633,7 @@ class TestReviseSessionBaselineValidation(unittest.TestCase):
         resolved = MagicMock()
         resolved.provider_id, resolved.model_id, resolved.config_version, resolved.api_base = "p1", "m1", 22, "http://x"
         with patch("app.services.general_authoring_session_service._resolve_route", return_value=resolved), \
-             patch("app.services.general_authoring_session_service.route_is_qualified", return_value=True), \
+             patch("app.services.general_authoring_session_service.route_is_available", return_value=True), \
              patch("app.services.general_authoring_session_service.route_provenance", return_value={"provider_id": "p1", "model_id": "m1", "config_version": 22}), \
              patch("app.services.general_authoring_session_service._runtime_model_ready", return_value=True), \
              patch("app.services.general_authoring_session_service._inherited_resources", return_value=[]), \
@@ -669,134 +668,62 @@ class TestReviseSessionBaselineValidation(unittest.TestCase):
         )
 
 
-class TestModelQualification(unittest.TestCase):
+class TestModelAvailability(unittest.TestCase):
     def _resolved(self):
-        resolved = MagicMock()
-        resolved.provider_id = "p1"
-        resolved.model_id = "m1"
-        resolved.config_version = 22
-        return resolved
+        from types import SimpleNamespace
+        return SimpleNamespace(provider_id="p1", model_id="m1", config_version=22)
 
-    def test_latest_failing_record_blocks_and_does_not_fall_back(self):
-        from app.services.general_authoring_session_service import route_is_qualified
-
-        row = {"passed": False, "case_results": [{"suite": "general_authoring_v1", "case": "a", "passed": False}]}
-        with patch("app.services.general_authoring_session_service.fetch_one", return_value=row):
-            self.assertFalse(route_is_qualified(MagicMock(), self._resolved()))
-
-    def test_missing_record_blocks(self):
-        from app.services.general_authoring_session_service import route_is_qualified
-
-        with patch("app.services.general_authoring_session_service.fetch_one", return_value=None):
-            self.assertFalse(route_is_qualified(MagicMock(), self._resolved()))
-
-    def test_candidate_qualification_reads_identity_without_decrypting_provider_key(self):
-        from app.services.general_authoring_session_service import authoring_model_is_qualified
-
-        row = {
-            "provider_id": "p1",
-            "api_base": "https://models.example.com/v1",
-            "model_id": "m1",
-            "model_alias": "qwen-strong",
-            "model_name": "qwen-strong",
-            "capabilities": ["chat"],
-        }
-        with patch("app.services.general_authoring_session_service.fetch_one", return_value=row), patch(
-            "app.services.general_authoring_session_service.route_is_qualified",
-            return_value=True,
-        ) as qualified:
-            self.assertTrue(authoring_model_is_qualified(MagicMock(), "m1"))
-
-        self.assertEqual(qualified.call_args.args[1].provider_id, "p1")
-        self.assertEqual(qualified.call_args.args[1].model_id, "m1")
-
-    def test_candidate_qualification_does_not_hide_database_failures(self):
-        from app.services.general_authoring_session_service import authoring_model_is_qualified
-
-        with patch(
-            "app.services.general_authoring_session_service.fetch_one",
-            side_effect=RuntimeError("database unavailable"),
-        ):
-            with self.assertRaisesRegex(RuntimeError, "database unavailable"):
-                authoring_model_is_qualified(MagicMock(), "m1")
-
-    def _full_suite(self, passed=True):
-        from app.services.general_authoring_session_service import (
-            QUALIFICATION_CASES,
-            QUALIFICATION_SUITE,
-        )
-
-        return [
-            {"suite": QUALIFICATION_SUITE, "case": name, "passed": passed}
-            for name in sorted(QUALIFICATION_CASES)
-        ]
-
-    def test_passing_manual_record_for_exact_route_qualifies(self):
-        from app.services.general_authoring_session_service import route_is_qualified
-
-        row = {"passed": True, "case_results": self._full_suite(), "config_version": 21}
-        with patch("app.services.general_authoring_session_service.fetch_one", return_value=row) as fetch, patch(
-            "app.services.general_authoring_session_service.qualification_model_configuration_matches",
-            return_value=True,
-        ):
-            self.assertTrue(route_is_qualified(MagicMock(), self._resolved()))
+    def test_available_route_never_reads_detection_history(self):
+        from app.services import general_authoring_session_service as service
+        row = dict(model_id="m1", model_name="qwen3.6-35b-a3b", api_base="https://models.example.com/v1")
+        with patch.object(service, "fetch_one", return_value=row) as fetch:
+            self.assertTrue(service.route_is_available(MagicMock(), self._resolved()))
+        self.assertEqual(fetch.call_count, 1)
         sql = fetch.call_args.args[1]
-        params = fetch.call_args.args[2]
-        self.assertIn("gate_phase = %s", sql)
-        self.assertEqual(params[0], "manual")
-        self.assertIn("ORDER BY created_at DESC", sql)
-        # JSONB containment, not a text LIKE probe.
-        self.assertIn("case_results @> %s::jsonb", sql)
-        self.assertNotIn("like", sql.lower())
-        # Must not filter on passed in SQL: newest record wins, then must pass.
-        self.assertNotIn("passed = true", sql.lower())
-        # Qualification follows the exact provider/model technical identity,
-        # not unrelated global Registry version increments.
-        self.assertNotIn("config_version = %s", sql)
+        self.assertIn("m.status = 'enabled'", sql)
+        self.assertIn("p.status = 'enabled'", sql)
+        self.assertIn("chat", sql)
+        self.assertNotIn("llm_capability_health", sql)
 
-    def test_partial_suite_never_qualifies(self):
-        from app.services.general_authoring_session_service import route_is_qualified
+    def test_unavailable_route_and_database_failure_still_block(self):
+        from app.services import general_authoring_session_service as service
+        with patch.object(service, "fetch_one", return_value=None):
+            self.assertFalse(service.route_is_available(MagicMock(), self._resolved()))
+        with patch.object(service, "fetch_one", side_effect=RuntimeError("database unavailable")):
+            with self.assertRaisesRegex(RuntimeError, "database unavailable"):
+                service.route_is_available(MagicMock(), self._resolved())
 
-        partial = self._full_suite()[:-1]
-        row = {"passed": True, "case_results": partial}
-        with patch("app.services.general_authoring_session_service.fetch_one", return_value=row):
-            self.assertFalse(route_is_qualified(MagicMock(), self._resolved()))
-
-    def test_one_failing_case_blocks_the_whole_suite(self):
-        from app.services.general_authoring_session_service import route_is_qualified
-
-        cases = self._full_suite()
-        cases[0]["passed"] = False
-        with patch(
-            "app.services.general_authoring_session_service.fetch_one",
-            return_value={"passed": True, "case_results": cases},
-        ):
-            self.assertFalse(route_is_qualified(MagicMock(), self._resolved()))
-
-    def test_frozen_case_set_has_the_six_production_paths(self):
-        from app.services.general_authoring_session_service import QUALIFICATION_CASES
-
-        self.assertEqual(
-            QUALIFICATION_CASES,
-            {
-                "default_skill_tool_loop",
-                "deep_agent_skill_tool_loop",
-                "skill_partial_revise",
-                "workflow_v2_build",
-                "workflow_v2_revise",
-                "illegal_request_rejected",
-            },
-        )
-
-    def test_readiness_reports_unqualified_reason(self):
-        from app.services.general_authoring_session_service import authoring_readiness
-
-        store = _store()
-        with patch("app.services.general_authoring_session_service._resolve_route", return_value=self._resolved()), \
-             patch("app.services.general_authoring_session_service.route_is_qualified", return_value=False):
-            result = authoring_readiness(MagicMock(), store=store)
+    def test_readiness_explains_unavailable_route(self):
+        from app.services import general_authoring_session_service as service
+        with patch.object(service, "_resolve_route", return_value=self._resolved()), \
+             patch.object(service, "fetch_one", return_value=None):
+            result = service.authoring_readiness(MagicMock(), store=_store())
         self.assertFalse(result["authoring_ready"])
-        self.assertEqual(result["reason_code"], "authoring_model_unqualified")
+        self.assertEqual(result["reason_code"], "route_unavailable")
+        self.assertNotIn("资格", result["message"])
+
+    def test_no_detection_history_can_create_session_and_run_first_turn(self):
+        from app.services import general_authoring_session_service as service
+        from app.services import runtime_capability_catalog_service as catalog
+        from tests.unit.test_general_authoring_clarify_refuse import Model, call
+        store = _store()
+        row = dict(model_id="m1", model_name="qwen3.6-35b-a3b", api_base="https://models.example.com/v1")
+        with patch.object(service, "_resolve_route", return_value=self._resolved()), \
+             patch.object(service, "route_provenance", return_value={"provider_id": "p1", "model_id": "m1"}), \
+             patch.object(service, "fetch_one", return_value=row) as fetch, \
+             patch.object(catalog, "build_runtime_capability_catalog", return_value=catalog.build_runtime_capability_catalog(None)), \
+             patch.object(service, "_assert_skill_operations_from_catalog", return_value=[]):
+            self.assertTrue(service.authoring_readiness(MagicMock(), store=store)["authoring_ready"])
+            session = service.create_session(MagicMock(), payload=dict(request_id="req_no_checks", object_type="skill", operation="create", description="整理文本"), user_id="u1", is_admin=False, store=store)
+            result = service.run_turn(MagicMock(), session_id=session["session_id"], turn_id="turn_no_checks", expected_revision=0, message="请先确认输入范围", user_id="u1", is_admin=False, store=store,
+                llm_client=Model([call("respond_authoring_turn", turn_type="ask", text="请说明需要整理的输入范围。")]))
+        self.assertEqual(result["active_turn"]["turn_type"], "ask")
+        self.assertEqual(result["active_turn"]["state"], "succeeded")
+        self.assertTrue(all("llm_capability_health" not in c.args[1] for c in fetch.call_args_list))
+
+    def test_frozen_case_set_is_still_six_for_reporting(self):
+        from app.services.general_authoring_session_service import QUALIFICATION_CASES
+        self.assertEqual(len(QUALIFICATION_CASES), 6)
 
 
 class TestReviseResourceBoundary(unittest.TestCase):

@@ -38,7 +38,9 @@ export type CheckItemsReportValue = {
   schema_version: 'check_items/v1'; record_reading_contract?: 'bound_document_items_v1';
   table_review_contract?: 'frozen_table_items_v1'; table_ref?: {file_id: string; sheet: string; row_indices: number[]; source_type: string}; overall_verdict?: string;
   evidence_policy?: string;
-  coverage_snapshot?: {local_rule_snapshot?: unknown; object_ids?: string[]; check_ids?: string[]; packet_v2?: {answer_contract?: {label_aliases: Record<string, string>}; [key: string]: unknown}};
+  coverage_snapshot?: {local_rule_snapshot?: unknown; object_ids?: string[]; check_ids?: string[];
+    objects?: {object_id: string; name?: string; members?: {sources?: {source_date?: string | null}[]}[]}[];
+    packet_v2?: {answer_contract?: {label_aliases: Record<string, string>}; [key: string]: unknown}};
   preparation_coverage?: {narrative?: {counts?: {rejected?: number}; segments?: {status: string}[]};
     background_delivery?: {referenced_count:number;not_used_count:number;unread_count:number;all_retained_fallback:boolean;
       candidates:{row_id:string;name:string|null;source:string;time:(string|null)[];reason:string;referenced:boolean;unread:boolean}[]}};

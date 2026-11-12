@@ -258,7 +258,7 @@ class _LateCancelStore:
 class TestAuthoringService(unittest.TestCase):
     @patch("app.services.general_authoring_service._runtime_model_ready", return_value=True)
     @patch("app.services.general_authoring_service.resolve_provider_for_exact_task_route", return_value=SimpleNamespace())
-    @patch("app.services.general_authoring_session_service.route_is_qualified", return_value=True)
+    @patch("app.services.general_authoring_session_service.route_is_available", return_value=True)
     @patch("app.services.general_authoring_service._resolve_resources", return_value=[])
     def test_late_cancel_rejects_model_result(self, _resources, _qualified, _resolver, _runtime):
         from app.schemas.general_authoring import GenerateAuthoringDraftRequest
@@ -465,14 +465,14 @@ class TestEditorDeepLink(unittest.TestCase):
         )
 
 
-class TestLegacyDraftQualificationGate(unittest.TestCase):
-    """The compatibility one-shot adapter shares the session's qualification gate."""
+class TestLegacyDraftAvailabilityGate(unittest.TestCase):
+    """The compatibility one-shot adapter shares the session's availability check."""
 
     @patch("app.services.general_authoring_service._runtime_model_ready", return_value=True)
     @patch("app.services.general_authoring_service.resolve_provider_for_exact_task_route", return_value=SimpleNamespace())
-    @patch("app.services.general_authoring_session_service.route_is_qualified", return_value=False)
+    @patch("app.services.general_authoring_session_service.route_is_available", return_value=False)
     @patch("app.services.general_authoring_service._resolve_resources", return_value=[])
-    def test_unqualified_route_blocks_generation_before_the_model_is_called(
+    def test_unavailable_route_blocks_generation_before_the_model_is_called(
         self, _resources, _qualified, _resolver, _runtime
     ):
         from app.schemas.general_authoring import GenerateAuthoringDraftRequest
@@ -481,7 +481,7 @@ class TestLegacyDraftQualificationGate(unittest.TestCase):
         llm = MagicMock()
         store = MagicMock()
         store.create_request.return_value = {"state": "generating"}
-        with self.assertRaisesRegex(ValueError, "authoring_model_unqualified"):
+        with self.assertRaisesRegex(ValueError, "route_unavailable"):
             generate_authoring_draft(
                 MagicMock(),
                 payload=GenerateAuthoringDraftRequest(
@@ -498,7 +498,7 @@ class TestLegacyDraftQualificationGate(unittest.TestCase):
         llm.call_structured_exact.assert_not_called()
         store.fail_request.assert_called_once()
         self.assertEqual(
-            store.fail_request.call_args.kwargs["reason_code"], "authoring_model_unqualified"
+            store.fail_request.call_args.kwargs["reason_code"], "route_unavailable"
         )
 
 
