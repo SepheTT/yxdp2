@@ -1,9 +1,30 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { afterEach, test } from "node:test";
+import { fileURLToPath } from "node:url";
 import React from "react";
 import { JSDOM } from "jsdom";
 import type { AuthoringAnnotation } from "@/lib/api";
 import type { AuthoringAnalysisState } from "./use-authoring-analysis";
+
+// The Python owner builds a real host projection from its public synthetic
+// fixture, then invokes this file with ANNOTATION_TEST_PROJECTION. Reuse that
+// entry point for direct runs instead of inventing an already-projected fixture.
+if (process.env.ANNOTATION_TEST_PROJECTION === undefined) {
+  const root = fileURLToPath(new URL("../../../../../", import.meta.url));
+  const localPython = join(root, "backend/.venv/bin/python");
+  const commonDir = execFileSync("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd: root, encoding: "utf8" }).trim();
+  const python = existsSync(localPython) ? localPython : join(dirname(commonDir), "backend/.venv/bin/python");
+  execFileSync(python, ["-B", "-m", "unittest", "tests.unit.test_authoring_annotation_user_facing.UserFacingAnnotationDOMTests"], {
+    cwd: join(root, "backend"),
+    env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1" },
+    stdio: "inherit",
+    timeout: 90_000,
+  });
+  process.exit(0);
+}
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://localhost" });
 for (const key of ["window", "document", "navigator", "HTMLElement", "Node", "MutationObserver"] as const) {
