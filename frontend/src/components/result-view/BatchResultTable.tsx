@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { ApiRequestError, getSavedVersionPreview, getUnifiedSkillRunDetail, getResultViewItems, downloadResultView, type SkillRunDetail, type BatchResultRow, type BatchResultView } from "@/lib/api";
 import { Button } from "@/components/ui/button";
-import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { ExternalLink } from "lucide-react";
 import { runDuration } from "@/components/skill-run/runProcess";
 import { previewRunResultDetail } from "@/components/skill-run/runResultDetail";
 import { LegacyRunResult } from "@/components/skill-run/LegacyRunResult";
@@ -58,7 +59,10 @@ export function BatchResultTable({ runId, legacyDetail, refreshKey, onOverviewCh
     const number = ++request.current;
     try {
       const value = await getResultViewItems(runId, { offset, limit: PAGE, display });
-      if (number === request.current) { setData(value); setError(""); }
+      if (number === request.current) {
+        setData(value); setError("");
+        setOpen(current => current ? value.rows.find(row => row.item_index === current.item_index) || current : null);
+      }
     } catch {
       if (number === request.current) setError("读取结果失败，请稍后重试。");
     } finally {
@@ -75,6 +79,9 @@ export function BatchResultTable({ runId, legacyDetail, refreshKey, onOverviewCh
   if (error && !data) return <p role="alert">{error}</p>;
   if (!data) return <p role="status">正在读取结果…</p>;
   const shape = data.shape;
+  const openIndex = open ? data.rows.findIndex(row => row.item_index === open.item_index) : -1;
+  const verdictColor = {problem: 'bg-[#FEF2F2] text-[#B91C1C]', manual: 'bg-[#FFF7E8] text-[#B45309]',
+    not_finished: 'bg-[#FFF7E8] text-[#B45309]', clear: 'bg-[#EFF8F2] text-[#15803D]', running: 'bg-[#EAF1FE] text-[#1B5FE0]'};
   async function exportRows() {
     try { downloadBlob(await downloadResultView(runId, {display}), '筛选明细.xlsx'); }
     catch { setError('导出失败，请稍后重试。'); }
@@ -108,10 +115,19 @@ export function BatchResultTable({ runId, legacyDetail, refreshKey, onOverviewCh
     </div> : null}
     {error ? <p role="alert" className="text-sm">{error}</p> : null}
     <Sheet open={open !== null} onOpenChange={value => { if (!value) { setOpen(null); void load(); } }}>
-      <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-[min(1440px,calc(100vw-3rem))]">
-        <SheetHeader><SheetTitle>{open?.label} 的完整结果</SheetTitle>
-          <SheetDescription>{open?.display}</SheetDescription></SheetHeader>
-        <div className="space-y-3 px-4 pb-6">{open?.child_run_id ? <a className="text-sm text-primary underline" href={`/skill-runs/${encodeURIComponent(open.child_run_id)}`}>打开结果页</a> : null}{open ? (open.child_run_id ? <ChildResult key={open.child_run_id} runId={open.child_run_id} /> : open.state === "legacy" ? <LegacyRunResult runId={runId} unavailableReason="未记录子运行编号，无法读取原始结果。" /> : legacyDetail(open)) : null}</div>
+      <SheetContent side="right" aria-describedby={undefined} className="w-full gap-0 sm:max-w-[min(1440px,calc(100vw-3rem))]">
+        <SheetHeader className="shrink-0 flex-row flex-wrap items-center gap-3 border-b border-[#D3E0EE] pr-12">
+          <SheetTitle className="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-left"><span className="break-words">{open?.label}</span>
+            {open && <span className={`rounded px-2 py-0.5 text-xs font-medium ${verdictColor[open.bucket] || 'bg-secondary text-muted-foreground'}`}>{open.display}</span>}
+          </SheetTitle>
+          <div className="flex shrink-0 items-center gap-2">
+            <Button type="button" variant="outline" size="sm" disabled={openIndex <= 0} onClick={() => setOpen(data.rows[openIndex - 1])}>‹ 上一份</Button>
+            <span className="text-xs text-muted-foreground">{openIndex >= 0 ? `第 ${data.offset + openIndex + 1} / ${data.filtered} 份` : '当前记录不在本页'}</span>
+            <Button type="button" variant="outline" size="sm" disabled={openIndex < 0 || openIndex >= data.rows.length - 1} onClick={() => setOpen(data.rows[openIndex + 1])}>下一份 ›</Button>
+            {open?.child_run_id && <Button asChild variant="outline" size="icon" className="size-9"><a aria-label="在新页面打开" title="在新页面打开" href={`/skill-runs/${encodeURIComponent(open.child_run_id)}`} target="_blank" rel="noopener noreferrer"><ExternalLink aria-hidden="true"/></a></Button>}
+          </div>
+        </SheetHeader>
+        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 pb-6 pt-4">{open ? (open.child_run_id ? <ChildResult key={open.child_run_id} runId={open.child_run_id} /> : open.state === "legacy" ? <LegacyRunResult runId={runId} unavailableReason="未记录子运行编号，无法读取原始结果。" /> : legacyDetail(open)) : null}</div>
       </SheetContent>
     </Sheet>
   </section>;
