@@ -6,7 +6,7 @@ import { getDocumentDistillationPrimaryAction } from "./document-distillation-wo
 test("scope pending exposes scope confirmation as the single next primary action", () => {
   const action = getDocumentDistillationPrimaryAction({ next_action: "confirm_scope" });
   assert.equal(action.kind, "confirm-scope");
-  assert.equal(action.label, "确认蒸馏范围");
+  assert.equal(action.label, "确认提炼范围");
 });
 
 test("coverage blockers do not fall through to content review", () => {
